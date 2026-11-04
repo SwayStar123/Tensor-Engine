@@ -17,33 +17,41 @@ of a depth-alpha > 1/2 residual stack) is reported by `solve.Derivation.noise_ra
 """
 from __future__ import annotations
 
+import functools
 import math
 
-from .. import rules
+from .. import rulelang, rules
 from ..assumptions import Stated
-from ..claims.dropout import DROPOUT_FORWARD, DROPOUT_NOISE
 from ..capture import averaged
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import scaled
-from .base import Primitive
+from ..lipschitz import factor, scaled
+from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
+from .base import KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled
 from .dependence import pointwise
 
-PER = ("coordinate", "example")
+NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
+PER = tuple(NOISE_CHANNEL)
+NOISE = StrIn(Str("channel"), tuple(c.value for c in rules.NOISE_CHANNELS))
+# the context's channel is the one the op's own mask injects its noise into (`Dropout.noise_channel`)
+OWN_CHANNEL = functools.reduce(Or, (And(str_eq(Str("per"), per), str_eq(Str("channel"), channel.value))
+                                    for per, channel in NOISE_CHANNEL.items()))
 
 MASK_INDEPENDENCE = Stated(
     "fresh masks",
     "a dropout mask is drawn fresh every step, independently per block and of the inputs and weights; per coordinate "
     "(independent across coordinates, positions and examples) or per example (one value per example, shared over "
     "its positions and features). Scales are second moments: for a growing ratio r (keep probability -> 0) the kept "
-    "entries are rare and large, and an RMS reading of 'entries O(1)' says less")
+    "entries are rare and large, and an RMS reading of 'entries O(1)' says less",
+    consequence=("dropout_forward", "dropout_noise", "dropout_fresh_pair"))
 
 MASK_INDEPENDENT_GRADIENT = Stated(
     "mask-independent gradient",
     "the backward rule reads the input gradient m g / q with claims.DROPOUT_FORWARD, which needs the mask independent "
     "of the output gradient g; in a real backward pass g = dL/dy depends on the mask through the downstream "
     "computation, so this is an approximation (exact for a loss linear in y, and asymptotically when the mask's "
-    "effect on g is spread over many coordinates)")
+    "effect on g is spread over many coordinates)",
+    consequence=("dropout_forward",))
 
 
 class Dropout(Primitive):
@@ -51,10 +59,11 @@ class Dropout(Primitive):
     elementwise = True
     layout_preserving = True
 
-    claims = ("DROPOUT_FORWARD", "DROPOUT_NOISE")
     assumes = (MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT)
 
     builders = ("dropout",)
+
+    sums = Sums.NONE  # elementwise
 
     @staticmethod
     def dropout(graph: Graph, x: Tensor, p: float = 0.1, name: str | None = None, ratio: Mono | None = ONE,
@@ -73,40 +82,44 @@ class Dropout(Primitive):
         return averaged(laws[0])             # fresh masks: a dictionary's mean stays, its finite support does not
 
     # ----- theory: mean passes, noise of relative size r is injected -----------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        r = ctx.factor(op)
-        if not isinstance(r, Mono):
-            # a derived ratio (an LP variable): the desideratum, noise at most the signal at the op's own output
-            ctx.require_le(r, ONE, f"{op.output.name}: the mask's noise is at most its signal (r = O(1))")
-        return DROPOUT_FORWARD.exponent(x=xs[0], ratio=r)
-
-    def delta(self, op, xs, dxs, p, ctx):
-        r = ctx.factor(op)
-        if ctx.channel in rules.NOISE_CHANNELS:
-            # input noise is masked as the input is (second moment times 1 + r^2, claims.DROPOUT_FORWARD), and the
-            # op's own channel gets the fresh noise of the input at its trained scale (which bounds its change, so
-            # this also holds the masked part of a change, r dx: noise, independent over blocks)
-            passed = [] if dxs[0] is None else DROPOUT_FORWARD.exponent(x=dxs[0], ratio=r)
-            return passed + (DROPOUT_NOISE.exponent(x=xs[0], ratio=r) if ctx.channel == self.noise_channel(op) else [])
-        # a change: its mean passes with factor exactly 1 (a fresh mask has mean 1, claims.DROPOUT_FRESH_PAIR); its
-        # masked part r dx is fresh noise, counted in the noise channel above
-        return rules._keep(dxs[0])
-
-    def backward(self, op, xs, g, p, factor, a):
-        # m g / q: the same identity; its terms are a max for the one input (a list entry per input)
-        return [mono_max(DROPOUT_FORWARD.exponent(x=g, ratio=factor))]
+    rule_set = rulelang.RuleSet(
+        "dropout",
+        # a derived ratio (an LP variable): the desideratum, noise at most the signal at the op's own output
+        forward=Do(If(Flag("factor_unknown"), Require(K, "{name}: the mask's noise is at most its signal (r = O(1))"),
+                      NOTHING),
+                   claim("DROPOUT_FORWARD", x=X, ratio=K)),
+        # input noise is masked as the input is (second moment times 1 + r^2, claims.DROPOUT_FORWARD), and the op's own
+        # channel gets the fresh noise of the input at its trained scale (which bounds its change, so this also holds
+        # the masked part of a change, r dx: noise, independent over blocks). A change: its mean passes with factor
+        # exactly 1 (a fresh mask has mean 1, claims.DROPOUT_FRESH_PAIR); its masked part is the noise above
+        delta=If(NOISE,
+                 Cat(present("DROPOUT_FORWARD", x=DX, ratio=K),
+                     If(OWN_CHANNEL, claim("DROPOUT_NOISE", x=X, ratio=K), NOTHING)),
+                 DX),
+        # m g / q: the same identity
+        backward=(claim("DROPOUT_FORWARD", x=G, ratio=K),))
+    claims = rule_set.claims()
 
     def noise_channel(self, op):
-        return rules.Channel.NOISE if op.attrs["per"] == "coordinate" else rules.Channel.EXAMPLE_NOISE
+        return NOISE_CHANNEL[op.attrs["per"]]
 
-    def homogeneous(self, op):
-        return (0,)  # m x / q
+    def rescaling(self, op):
+        return rescaled(op, {0: 1})  # m x / q
+
+    def hidden_after(self, op, hidden):
+        return KEPT if hidden == ZERO else None     # a kept or dropped zero weight stays 0; -inf times 0 is NaN
+
+    def linear_inputs(self, op):
+        return (0,)
 
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]                       # the mask's mean is 1
+    def dependence(self, op):
+        return Dependence()     # a mask drawn independently of every source
+
+    def own_gains(self, op):
+        return own_first()                  # the mask's mean is 1, independent of the rows
 
     # ----- structural zeros: m x / q -------------------------------------------------------------------------------
     def forward_zero(self, op, z, pz):
@@ -133,7 +146,8 @@ class Dropout(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         # for one mask (the same draw at both points) m x / q scales each entry by 0 or 1 / q; eval mode: the identity
-        return scaled(xs[0], 1 / (1 - rate(op, ctx)) if ctx.training else 1.0)
+        p0 = op.attrs["p"]                # 1 / (1 - p) = 1 + r^2, r = r0 x the factor (`rate`)
+        return scaled(xs[0], 1 + p0 / (1 - p0) * factor(ctx, op) ** 2 if ctx.training else 1.0)
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
@@ -235,7 +249,7 @@ class Dropout(Primitive):
         per-example one (drop-path: stochastic depth); a mask shared by the whole batch (torchvision's mode "batch") and
         a drop-path without the 1 / q rescaling are not inverted dropout and are refused."""
         import torch.nn.functional as F
-        from ..frontend import FrontendError
+        from ..errors import FrontendError
 
         def arg(index, key, default=None):
             return builder.literal(node, index, key, default)
@@ -262,7 +276,7 @@ class Dropout(Primitive):
         first (the op is named ``name``, default the node's). Identity when no build drops."""
         from dataclasses import replace
 
-        from ..frontend import FrontendError
+        from ..errors import FrontendError
         if len(set(training)) != 1:
             raise FrontendError(f"{node.name}: the training flag differs between builds")
         if not training[0] or all(p == 0 for p in rates):

@@ -148,8 +148,8 @@ DELTA_RULE_STATE_BOUND = Claim(
 
 DELTA_RULE_READOUT_MOMENT = Claim(
     name="delta_rule_readout_moment",
-    used_by=("the delta_rule primitive's sum over the memory's positions (forward at init: CLT; delta, and backward "
-             "at the training scale: aligned)"),
+    used_by=("the delta_rule primitive's sum over the memory's positions (forward at init: CLT, or (1) where scores "
+             "and values meet, `Assumptions.coherent_averages`; delta, and backward at the training scale: aligned)"),
     statement=("A sum over T positions of weights times values, o = sum_s a_s v_s (the read of `delta_rule_unroll` "
                "with a_s = beta_s (q . Phi k_s), or the value gradient sum_t a_ts do_t). (1) Deterministic, any "
                "weights and values: o^2 <= T sum_s (a_s v_s)^2 (Cauchy-Schwarz): at most T times a term, attained "
@@ -369,8 +369,9 @@ BOUNDED_DECAY_FORWARD = Claim(
     used_by=("rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below "
              "supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings)"),
     statement=("For g_min <= 0, the uncapped core h(x) = exp(g_min sigmoid(x)) lies in [exp(g_min), 1] "
-               "and has derivative magnitude at most |g_min| / 4. The shipped g_min = -5 cap preserves these "
-               "bounds and enforces the float32 contraction gap."),
+               "and has derivative magnitude at most |g_min| / 4. Lean covers the uncapped core only; the executed "
+               "float32 cap min(h, 1 - 2^-24) is in `act_lipschitz`'s Lean, and its contraction gap is a Python "
+               "certificate (`activations.Float32Contraction`)."),
     terms=((),),
     lean_identity="""
 ∀ (gmin : ℝ), gmin ≤ 0 → ∀ x : ℝ,
@@ -405,7 +406,8 @@ _COHERENT_KEYS = ("the coherent reading of the key-channel sum (q and k one tens
 _FIRST_ORDER = "one input's first-order change through the read (stated: first-order change)"
 _ALIGNED = "assumed alignment of the changed sums (activation_alignment aligned)"
 _ERASURE = ("erasure path: at most the write path's while the memory is fixed (delta_rule_contraction's condition); "
-            "the two paths are bounded separately (dk^2 <= 2 (write^2 + erase^2)) and can cancel")
+            "the two paths are bounded separately (dk^2 <= 2 (write^2 + erase^2)); attained under the stated "
+            "write/erasure path noncancellation")
 _DECAY_CHANGE = ("a decay change rescales the state at every step of the memory: read with the state's bound "
                  "(delta_rule_state_bound, an upper bound) and the memory's sum taken twice")
 _TRAINING_SUMS = "training-scale gradient: the backward sums are assumed aligned (gradient_scale training)"
@@ -431,10 +433,16 @@ ATTAINS_ENTRIES: dict = {
         _DECAY_GATE_CHANGE,
     ('act', 'forward', 'bounded_decay_forward', 0, 'bounded_decay: 1'):
         'lower: bounded_decay_forward',
+    ('delta_rule', 'backward', 'delta_rule_backward_beta', 0, 'in3: g+gain+gain+x0+x1+x2'):
+        'upper_only: ' + _WRITE_PATH,
     ('delta_rule', 'backward', 'delta_rule_backward_beta', 1, 'in3: g+2*gain+gain+x0+3*x1+x2+x3'):
         'upper_only: ' + _ERASURE,
+    ('delta_rule', 'backward', 'delta_rule_backward_decay', 0, 'in4: g+gain+x0+x1+x2+x3'):
+        'upper_only: ' + _WRITE_PATH,
     ('delta_rule', 'backward', 'delta_rule_backward_decay', 1, 'in4: g+gain+gain+x0+3*x1+x2+2*x3'):
         'upper_only: ' + _ERASURE,
+    ('delta_rule', 'backward', 'delta_rule_backward_key', 0, 'in1: g+gain+x0+x2+x3'):
+        'upper_only: ' + _WRITE_PATH,
     ('delta_rule', 'backward', 'delta_rule_backward_key', 1, 'in1: g+gain+gain+x0+2*x1+x2+2*x3'):
         'upper_only: ' + _ERASURE,
     ('delta_rule', 'backward', 'delta_rule_backward_query', 0, 'in0: g+gain+x1+x2+x3'):
@@ -445,22 +453,34 @@ ATTAINS_ENTRIES: dict = {
         'upper_only: ' + _TRAINING_SUMS,
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in1: g+gain+gain+x0+2*x1+x2+2*x3'):
         'upper_only: ' + _TRAINING_SUMS,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in1: g+gain+x0+x2+x3'):
+        'upper_only: ' + _TRAINING_SUMS,
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in2: g+gain+x0+x1+x3'):
         'upper_only: ' + _TRAINING_SUMS,
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in3: g+2*gain+gain+x0+3*x1+x2+x3'):
         'upper_only: ' + _TRAINING_SUMS,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in3: g+gain+gain+x0+x1+x2'):
+        'upper_only: ' + _TRAINING_SUMS,
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in4: g+gain+gain+x0+3*x1+x2+2*x3'):
+        'upper_only: ' + _TRAINING_SUMS,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in4: g+gain+x0+x1+x2+x3'):
         'upper_only: ' + _TRAINING_SUMS,
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in0: g+gain+x1+x2+x3'):
         'exact',
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in1: g+gain+gain+x0+2*x1+x2+2*x3'):
         'upper_only: ' + _ERASURE,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in1: g+gain+x0+x2+x3'):
+        'upper_only: ' + _WRITE_PATH,
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in2: g+gain+x0+x1+x3'):
         'exact',
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in3: g+2*gain+gain+x0+3*x1+x2+x3'):
         'upper_only: ' + _ERASURE,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in3: g+gain+gain+x0+x1+x2'):
+        'upper_only: ' + _WRITE_PATH,
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in4: g+gain+gain+x0+3*x1+x2+2*x3'):
         'upper_only: ' + _ERASURE,
+    ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in4: g+gain+x0+x1+x2+x3'):
+        'upper_only: ' + _WRITE_PATH,
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx0+gain+x1+x2+x3'):
         'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx1+gain+x0+x2+x3'):

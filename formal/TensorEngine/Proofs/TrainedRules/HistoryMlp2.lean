@@ -43,9 +43,9 @@ theorem mlp2Chg_of_history (M : Mlp2Net Ω d0 n1 n2 n3) {E : ∀ N, Set (Ω N)} 
     (hz2 : ∀ N i, AEStronglyMeasurable (fun ω => M.z2 N ω i) volume)
     (hB1 : ∀ N i, MemLp (fun ω => M.ΔB1 N ω i) 2) (hB2 : ∀ N i, MemLp (fun ω => M.ΔB2 N ω i) 2)
     (hB3 : ∀ N i, MemLp (fun ω => M.ΔB3 N ω i) 2) : Mlp2Chg M := by
-  have hnc : ∀ c N j, MemLp (fun ω => (noChange : Fin 3 → ∀ N, Ω N → Fin (d0 N) → ℝ) c N ω j) 2 :=
+  have hnc : ∀ c N j, MemLp (fun ω => (noChange : Fin 4 → ∀ N, Ω N → Fin (d0 N) → ℝ) c N ω j) 2 :=
     fun c N j => MemLp.zero
-  have hnz : ∀ c N ω, ω ∉ E N → (noChange : Fin 3 → ∀ N, Ω N → Fin (d0 N) → ℝ) c N ω = 0 := fun _ _ _ _ => rfl
+  have hnz : ∀ c N ω, ω ∉ E N → (noChange : Fin 4 → ∀ N, Ω N → Fin (d0 N) → ℝ) c N ω = 0 := fun _ _ _ _ => rfl
   have a1 : ∀ c N i, MemLp (fun ω => M.dy1 c N ω i) 2 := fun c N i =>
     memLp_chg hL1 M.X0 noChange hX0 hnc hnz c N i
   have a2 : ∀ c N i, MemLp (fun ω => M.dz1 c N ω i) 2 := fun c N i =>

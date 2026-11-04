@@ -38,21 +38,24 @@ noncomputable def q10 (β KS M0 M1 : ℝ) : ChangeQ :=
   (fun N => p.ko N ^ 2 * rho (PS H D) (NW A r) N * p.sO N ^ 2 * (NW A r N * (q9 A r p V H D T net E β KS M0 M1).1 N),
    tE E fun N ω => meanSquare (H N * D N) ((net N ω).dO 0),
    tE E fun N ω => meanSquare (H N * D N) ((net N ω).dO 1),
-   tE E fun N ω => meanSquare (H N * D N) ((net N ω).dO 2))
+   tE E fun N ω => meanSquare (H N * D N) ((net N ω).dO 2),
+   tE E fun N ω => meanSquare (H N * D N) ((net N ω).dO 3))
 
 /-- res: forward 2 (embed + W_o), changes the realisation's truncated expectations. -/
 noncomputable def q11 (β KS M0 M1 : ℝ) : ChangeQ :=
   (fun N => 2 * ((q1 p V H D).1 N + (q10 A r p V H D T net E β KS M0 M1).1 N),
    tE E fun N ω => meanSquare (H N * D N) ((net N ω).dres 0),
    tE E fun N ω => meanSquare (H N * D N) ((net N ω).dres 1),
-   tE E fun N ω => meanSquare (H N * D N) ((net N ω).dres 2))
+   tE E fun N ω => meanSquare (H N * D N) ((net N ω).dres 2),
+   tE E fun N ω => meanSquare (H N * D N) ((net N ω).dres 3))
 
 /-- ln_f: forward γf², changes the realisation's truncated expectations. -/
 noncomputable def q12 : ChangeQ :=
   (fun N => p.γf N ^ 2,
    tE E fun N ω => meanSquare (H N * D N) ((net N ω).dy 0),
    tE E fun N ω => meanSquare (H N * D N) ((net N ω).dy 1),
-   tE E fun N ω => meanSquare (H N * D N) ((net N ω).dy 2))
+   tE E fun N ω => meanSquare (H N * D N) ((net N ω).dy 2),
+   tE E fun N ω => meanSquare (H N * D N) ((net N ω).dy 3))
 
 /-- The spectral gain count of the unembedding (d_model → V) and its forward factor max(1, K_U n / N^w) (the readout's
     forward is the base point's CLT claim, not its operator norm). -/
@@ -64,7 +67,8 @@ noncomputable def q13 (KU : ℝ) : ChangeQ :=
   (fun N => p.ku N ^ 2 * rhoU A r H D KU N * p.sU N ^ 2 * (NW A r N * p.γf N ^ 2),
    tE E fun N ω => meanSquare (V N) ((net N ω).dlg 0),
    tE E fun N ω => meanSquare (V N) ((net N ω).dlg 1),
-   tE E fun N ω => meanSquare (V N) ((net N ω).dlg 2))
+   tE E fun N ω => meanSquare (V N) ((net N ω).dlg 2),
+   tE E fun N ω => meanSquare (V N) ((net N ω).dlg 3))
 
 /-- All the block's quantities, indexed by the graph's tensors (tokens, embed, ln, W_q, W_k, W_v, scores, probs, attn,
     merge, W_o, res, ln_f, unembed). -/

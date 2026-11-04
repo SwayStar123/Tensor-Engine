@@ -296,7 +296,8 @@ STEP_FUNCTION_SPACE_COHERENT = ConstClaim(
                "(Sum_i |J_i|)^2 S_qq. (2) For Jacobian entries W_k,vi (position k, logit v, row i) with covariance "
                "E W_k,vi W_k',wi' = sigma^2 rho_kk' [v = w, i = i'] (second moments only) and row signals g_ki = Sum_w W_k,wi l_kw "
                "of the loss gradient l, the Jacobian and the row's gamma are correlated: E W_q,vi gamma_qi = sigma^2 Sum_k S_qk rho_qk "
-               "l_kv (linearity). Consequence used by the engine (stated, not a Lean theorem: the rows' Jacobian entries "
+               "l_kv (linearity). Consequence used by the engine (stated as `first-step coherence ratios`, not a "
+               "Lean theorem: the rows' Jacobian entries "
                "independent, gamma^2 / w replaced by its mean tr(S Gamma S) / sum(Gamma o S), loss gradients independent "
                "across positions): the coherent part of the logit change at q is kappa (l_q + Sum_k r_qk l_k) with "
                "r_qk = S_qk rho_qk, its energy over all positions is (aligned energy) (1 + (K - 1) r^2) with r^2 the mean "
@@ -338,31 +339,63 @@ def wishart_inv_width(w: float, fan_in: float) -> float:
     return w * (1.0 + 1.0 / fan_in) + 1.0 / fan_in
 
 
-def quintic_divided_difference(a: float, b: float, c: float, s: float, t: float) -> float:
-    """The proved divided difference of ``p(x) = a*x + b*x^3 + c*x^5``."""
-    if s == t:
-        if s <= 0:
-            raise ValueError("quintic_divided_difference repeated limit requires a positive input")
-        return a + 2 * b * s ** 2 + 3 * c * s ** 4
-    if s == -t:
+def quintic_divided_difference(a: float, b: float, c: float, steps: int, s: float, t: float) -> float:
+    """D_steps(s, t) = (t p^steps(t) - s p^steps(s)) / (t^2 - s^2) of ``p(x) = a*x + b*x^3 + c*x^5``, by the recurrence
+    of the claim."""
+    if s == -t and s != 0:
         raise ValueError("quintic_divided_difference is undefined for opposite inputs")
-    return a + b * (t ** 2 + s ** 2) + c * (t ** 4 + t ** 2 * s ** 2 + s ** 4)
+    divided, companion = 1.0, 0.0
+    for _ in range(steps):
+        local = a + b * (s ** 2 + t ** 2) + c * (s ** 4 + s ** 2 * t ** 2 + t ** 4)
+        local_companion = s * t * (b + c * (s ** 2 + t ** 2))
+        divided, companion = (local * divided + local_companion * companion,
+                              local * companion + local_companion * divided)
+        s = a * s + b * s ** 3 + c * s ** 5
+        t = a * t + b * t ** 3 + c * t ** 5
+    return divided
 
+
+def _quintic_local(u: str, v: str) -> tuple[str, str]:
+    return (f"(a + b * ({u} ^ 2 + {v} ^ 2) + c * ({u} ^ 4 + {u} ^ 2 * {v} ^ 2 + {v} ^ 4))",
+            f"({u} * {v} * (b + c * ({u} ^ 2 + {v} ^ 2)))")
+
+
+_LOCAL, _LOCAL_COMPANION = _quintic_local("p^[k] s", "p^[k] t")
 
 QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
     name="quintic_divided_difference",
-    used_by=(_USED_BY_SIDE + ": `ns_divided_difference`, while composing the executed Newton--Schulz quintic"),
-    statement=("For the Newton--Schulz quintic, prove the distinct divided difference and its repeated-positive limit. "
-               "The matrix derivative, zero case, and Stein bridge remain open."),
+    used_by=(_USED_BY_SIDE + ": `ns_divided_difference`, the composed Newton--Schulz quintic's scalar divided "
+                             "difference"),
+    statement=("The scalar divided difference of the composed Newton--Schulz quintic, as executed. For p(x) = a x + "
+               "b x^3 + c x^5 "
+               "and P = p^k, D = (t P(t) - s P(s)) / (t^2 - s^2) and its companion C = (s P(t) - t P(s)) / (t^2 - "
+               "s^2) "
+               "obey the odd-map chain rule D' = L D + M C, C' = L C + M D with L = a + b (u^2 + v^2) + c (u^4 + u^2 "
+               "v^2 + v^4), "
+               "M = u v (b + c (u^2 + v^2)) at (u, v) = (P(s), P(t)), from D_0 = 1, C_0 = 0 (the polynomial identity "
+               "(t^2 - s^2) D_k = t P(t) - s P(s), (t^2 - s^2) C_k = s P(t) - t P(s) for all s, t). Hence for s != "
+               "+-t "
+               "the quotients; for s = t != 0 D = (P(s) + s P'(s)) / (2 s), C = (s P'(s) - P(s)) / (2 s); at 0, D = "
+               "P'(0) = a^k, "
+               "C = 0. The last conjunct identifies Muon's executed polynomial as such a p (`Updates.nsPoly`, a = "
+               "3.4445, "
+               "b = -4.7750, c = 2.0315, the one `step_first_order_gain` and the Newton--Schulz identity iterate). "
+               "The matrix derivative (Daleckii--Krein) and Stein bridge remain open (stated as `first-step "
+               "coherence ratios`)."),
     terms=(),
     formula=quintic_divided_difference,
-    lean_identity="""
-(∀ (a b c s t : ℝ), s ≠ t → s ≠ -t →
-  (t * (a * t + b * t ^ 3 + c * t ^ 5) - s * (a * s + b * s ^ 3 + c * s ^ 5)) /
-      (t ^ 2 - s ^ 2) = a + b * (t ^ 2 + s ^ 2) + c * (t ^ 4 + t ^ 2 * s ^ 2 + s ^ 4)) ∧
-(∀ (a b c s : ℝ), s ≠ 0 →
-  ((a * s + b * s ^ 3 + c * s ^ 5) + s * (a + 3 * b * s ^ 2 + 5 * c * s ^ 4)) / (2 * s)
-    = a + 2 * b * s ^ 2 + 3 * c * s ^ 4)
+    lean_identity=f"""
+(∀ (a b c : ℝ) (p : ℝ → ℝ), (∀ x, p x = a * x + b * x ^ 3 + c * x ^ 5) →
+  ∀ (D C : ℕ → ℝ → ℝ → ℝ), (∀ s t, D 0 s t = 1 ∧ C 0 s t = 0) →
+  (∀ k s t, D (k + 1) s t = {_LOCAL} * D k s t + {_LOCAL_COMPANION} * C k s t ∧
+    C (k + 1) s t = {_LOCAL} * C k s t + {_LOCAL_COMPANION} * D k s t) →
+  ∀ k, (∀ s t, s ≠ t → s ≠ -t →
+      D k s t = (t * p^[k] t - s * p^[k] s) / (t ^ 2 - s ^ 2) ∧
+      C k s t = (s * p^[k] t - t * p^[k] s) / (t ^ 2 - s ^ 2)) ∧
+    (∀ s, s ≠ 0 → D k s s = (p^[k] s + s * deriv (p^[k]) s) / (2 * s) ∧
+      C k s s = (s * deriv (p^[k]) s - p^[k] s) / (2 * s)) ∧
+    (D k 0 0 = a ^ k ∧ C k 0 0 = 0 ∧ deriv (p^[k]) 0 = a ^ k)) ∧
+(∀ x : ℝ, Updates.nsPoly x = 3.4445 * x + -4.7750 * x ^ 3 + 2.0315 * x ^ 5)
 """,
 )
 
@@ -376,7 +409,8 @@ READOUT_COHERENCE = ConstClaim(
                "p x p matrix (A = J^T J for the Jacobian J from the map's output to the logits). Then B = W^T A W has exactly "
                "E tr(B) = n tr(A) and E tr(B^2) = n (n + 1) tr(A^2) + n tr(A)^2 (the columns' quadratic forms: "
                "E (W_a^T A W_a)^2 = tr(A)^2 + 2 tr(A^2) for a Gaussian vector, E (W_a^T A W_b)^2 = tr(A^2) for two independent "
-               "ones). Consequence used by the engine (ratio of expectations, not a Lean theorem): the Gram matrix H' = J W W^T J^T "
+               "ones). Consequence used by the engine (ratio of expectations, stated as `first-step coherence "
+               "ratios`, not a Lean theorem): the Gram matrix H' = J W W^T J^T "
                "of the composed Jacobian has V tr(H'^2) / tr(H')^2 = (1 + 1/n) V tr(H^2) / tr(H)^2 + V / n; starting from the "
                "logits (H = I: 1), a readout of fan-in d gives 1 + (V + 1) / d, and every further independent map of fan-in n "
                "adds (V + 1) / n up to the factor (1 + 1/n) (`wishart_inv_width`). The coherent part of a step's change of the "

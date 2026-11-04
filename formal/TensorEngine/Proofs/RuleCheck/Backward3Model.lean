@@ -2,7 +2,7 @@
    `delta`, `backward`). -/
 import TensorEngine.Proofs.RuleCheck.Backward2Basic
 import TensorEngine.Proofs.RuleCheck.Backward3
-import TensorEngine.Proofs.RuleCheck.Backward3Rule
+import TensorEngine.Proofs.RuleCheck.Concat
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Rules.Backward
@@ -17,6 +17,16 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
+/-- A kind with a generated backward rule runs it. -/
+theorem backward_of_gen {op : OpInfo} {rs : RuleSet} (h : Gen.backwardRules op.kind = some rs) (xs : List Exp)
+    (g : Exp) (p : Option ParamScales) (f : Option Exp) (a : Assumptions) :
+    backward op xs g p f a = rs.runBackward op xs g p f a := by
+  simp only [backward, h, bind_pure]
+
+theorem backward_concat {op : OpInfo} (hk : op.kind = "concat") (xs : List Exp) (g : Exp) (p : Option ParamScales)
+    (f : Option Exp) (a : Assumptions) : backward op xs g p f a = Gen.concat.runBackward op xs g p f a :=
+  backward_of_gen (by rw [hk]; rfl) xs g p f a
+
 /-- `backward` of `concat`, at "init" scale: every input gets its slice of g (claims.RESHAPE_FORWARD: g's scale when
     g's entries are alike over the parts). -/
 theorem backward_concat_init_sound (op : OpInfo) (hk : op.kind = "concat") (a : Assumptions)
@@ -24,13 +34,10 @@ theorem backward_concat_init_sound (op : OpInfo) (hk : op.kind = "concat") (a : 
     (s : Effects) (out : List (Option Exp)) (s' : Effects) (h : (backward op xs g p f a).run s = .ok (out, s'))
     (qg : ℝ → ℝ) (hg : Upper A r qg g) (h0 : Nonneg qg) :
     ∀ o ∈ out, ∃ e, o = some e ∧ ∀ (qi : ℝ → ℝ) (K : ℝ), (∀ N : ℝ, 1 ≤ N → qi N ≤ K * qg N) → Upper A r qi e := by
-  simp [backward, hk, htr, concat_slices] at h
+  rw [backward_concat hk, concat_backward_init_eq op xs g p f a htr] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro o ho
-  have ho' : o = some (one.add g) := by
-    simp at ho
-    first | exact ho.2 | exact ho | (obtain ⟨_, _, rfl⟩ := ho; rfl)
-  subst ho'
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp ho
   exact ⟨_, rfl, fun qi K hid => upper_of_val_eq (upper_of_single hg K hid h0) (by simp)⟩
 
 /-- `backward` of `concat`, at "training" scale: slice i is max(g, g + x_i - cat): g's slice plus the part a
@@ -47,7 +54,10 @@ theorem backward_concat_training_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk
     (hqs : ∀ pq ∈ xs.zip qs, Upper A r pq.2.2 pq.1 ∧ Nonneg pq.2.2 ∧
       ∀ N : ℝ, 1 ≤ N → pq.2.1 N ≤ K * (qg N + qg N * pq.2.2 N / qc N)) :
     ∀ t ∈ (out.zip (xs.zip qs)), ∃ e, t.1 = some e ∧ Upper A r t.2.2.1 e := by
-  simp [backward, hk, htr, concat_slices, hconcat, maxOf_of_some hcat] at h
+  rw [backward_concat hk, concat_backward_training_eq op xs g p f a htr cts cat hconcat hcat] at h
+  split at h
+  swap
+  · cases h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro t ht
   obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ht

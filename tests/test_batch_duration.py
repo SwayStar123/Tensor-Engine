@@ -1,20 +1,25 @@
 """Two-moment batch/duration rule."""
 
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
 import torch
 
 from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, Exposure, Mono,
-                           NO_JOINT_DRIFT_DIFFUSION_SCALING, Sphere, MultiplierFree, TrainingScale, UnitInit,
+                           NO_JOINT_DRIFT_DIFFUSION_SCALING, SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
-from tensor_engine.calculus import (Chain, Elementwise, Identity, MemoryClass, MemoryClocks, Orthogonal,
-                                    TransformRuleData)
+from tensor_engine.calculus import (Chain, Elementwise, Grafted, Identity, MemoryClass, MemoryClocks, Momentum,
+                                    Orthogonal, TransformRuleData, executed_transforms, transform_rule_data)
 from tensor_engine.exponents import ONE
+from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import (FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Undetermined,
-                               momentum_filter_tau, schedule)
+from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FILTERED_RMS,
+                               FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Innovations, Undetermined,
+                               _filter_gain, momentum_filter_tau, schedule)
 from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import references as ref
 
 
@@ -67,10 +72,10 @@ def test_fixed_offset_certificate_uses_exposure_scale_and_constant():
     exposure = Exposure(Mono.of(experts=-1), Fraction(1, 2))
     ranged_experts = TrainingScale(
         axis_ranges=(("batch", 100, 100), ("tokens", 100, 100), ("experts", 1, 100)),
-        rho3=1, eps_bias=0.3, mean_noise_ratio=0.001, stationary_response="centred")
+        rho3=1, eps_bias=0.3, mean_noise_ratio=0.001, stationary_response="centred", innovations=None)
     base_experts = TrainingScale(
         axis_ranges=(("batch", 100, 100), ("tokens", 100, 100), ("experts", 1, 1)),
-        rho3=1, eps_bias=0.3, mean_noise_ratio=0.001, stationary_response="centred")
+        rho3=1, eps_bias=0.3, mean_noise_ratio=0.001, stationary_response="centred", innovations=None)
 
     assert schedule(transform, base_experts, betas=(0.9, 0.99),
                     exposure=exposure).offset_certificate_status.value == "passed"
@@ -79,7 +84,7 @@ def test_fixed_offset_certificate_uses_exposure_scale_and_constant():
 
     constant_threshold = TrainingScale(
         axis_ranges=ranged_experts.axis_ranges, rho3=1, eps_bias=0.7,
-        mean_noise_ratio=0.001, stationary_response="centred")
+        mean_noise_ratio=0.001, stationary_response="centred", innovations=None)
     assert schedule(transform, constant_threshold, betas=(0.9, 0.99),
                     exposure=Exposure(Mono.of(experts=-1), Fraction(1))).offset_certificate_status.value == "passed"
     assert schedule(transform, constant_threshold, betas=(0.9, 0.99),
@@ -192,8 +197,7 @@ def test_memory_clocks_and_hybrid_all_regimes():
 
 
 def _clock_data(base, memory, clocks):
-    return TransformRuleData(base, memory, base.output_homogeneity, base.damping_homogeneity, True,
-                             base.stationary_response_degree, True, clocks)
+    return transform_rule_data(base, memory_class=memory, memory_clocks=clocks)
 
 
 def test_declared_clocks_pass_through_and_lr_matches_declared_response():
@@ -232,7 +236,7 @@ def test_nonstandard_clocks_need_a_declared_response():
     missing = schedule(data, ranged(Mono.of(tokens="-1/2")))
     assert missing.one_minus_beta1 == delta
     assert isinstance(missing.lr, Undetermined)
-    assert str(base) in missing.lr.reason
+    assert base.name in missing.lr.reason
     m = h * Fraction(1, 4)
     declared = schedule(data, ranged(Mono.of(tokens="-1/2"), stationary_mean_response=m,
                                      integrated_covariance=m * 2 - h))
@@ -331,36 +335,26 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
     assert unit.weight_decay == Mono.of(tokens="-1/2", width="-3/2")
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mup},
                           {"width": 2, "batch": 16, "tokens": 4096}, 0.1,
-                          optimizer=optimizer, graph=graph, base_weight_decay=0.01)
+                          optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_weight_decay=0.01,
+                              base_betas=(0.9, 0.99))
     assert groups[0]["gradient_coupled_l2"] is True
 
 
-def test_declared_clocks_reach_anytime_beta_updates():
+def test_declared_clocks_reach_the_rendered_betas():
+    """Declared memory clocks are the rule's beta clocks, and `param_groups` renders them: 4x the tokens at a fixed
+    batch (h = 1/4) gives 1 - beta1 = 0.2 h^(1/2) and 1 - beta2 = 0.4 h^2."""
     h = Mono.of(batch=1, tokens=-1)
     clocks = MemoryClocks(h * Fraction(1, 2), h * 2)
     optimizer = Chain(Elementwise(), memory_clocks=clocks)
     graph = mlp(biases=False)
     training = ranged(Mono.of(tokens=-1), stationary_mean_response=Mono(), integrated_covariance=-h)
-    rules = parameterize(derive_for(graph, optimizer), optimizer, training=training)
-    parameter = torch.nn.Parameter(torch.ones(2, 2))
-    groups = param_groups({"W_h1": parameter}, {"W_h1": rules["W_h1"]},
-                          {"width": 1, "batch": 1, "tokens": 1}, 1.0,
-                          optimizer=optimizer, graph=graph, base_betas=(0.8, 0.6), base_weight_decay=0.0)
-    anchor = torch.nn.Parameter(torch.eye(2))
-    groups.append({"params": [anchor], "lr": 1.0, "transform": Elementwise(),
-                   "sphere": True, "step": "normalized", "betas": (0.8, 0.6)})
-    engine = EngineOptimizer(groups, lr_free=True, anytime=True,
-                             window=2, check_every=1)
-
-    assert (engine.beta_duration_rules[0].one_minus_beta1,
-            engine.beta_duration_rules[0].one_minus_beta2) == (clocks.first, clocks.second)
-    engine.t0 = 1
-    engine.t = 3
-    engine.eta0 = 0.01
-    parameter.grad = torch.ones_like(parameter)
-    anchor.grad = torch.ones_like(anchor)
-    engine.step()
-    assert engine.param_groups[0]["betas"] == pytest.approx((0.9, 0.975))
+    rule = parameterize(derive_for(graph, optimizer), optimizer, training=training)["W_h1"]
+    assert (rule.one_minus_beta1, rule.one_minus_beta2) == (clocks.first, clocks.second)
+    groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
+                          {"width": 1, "batch": 1, "tokens": 4}, 1.0,
+                          optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_betas=(0.8, 0.6),
+                          base_weight_decay=0.0)
+    assert groups[0]["betas"] == pytest.approx((0.9, 0.975))
 
 
 def test_gradient_coupled_l2_one_step_is_gauge_invariant():
@@ -380,11 +374,15 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
         parameter = torch.nn.Parameter(effective.clone() / multiplier)
         parameter.grad = effective_grad.clone() * multiplier
         groups = param_groups({"W_h1": parameter}, {"W_h1": rule}, ratios, 0.01,
-                              optimizer=optimizer, graph=graph, base_weight_decay=0.1)
+                              optimizer=optimizer, graph=graph, base_weight_decay=0.1, base_betas=(0.9, 0.99))
         EngineOptimizer(groups, momentum=None).step()
         results.append(parameter.detach() * multiplier)
 
-    expected = effective - 0.0025 * (effective_grad + 0.1 * 4096**-0.5 * 16**-0.5 * effective)
+    # one step at the rendered coefficients (their magnitudes over B, D are covered by the heavy-ball tests);
+    # multiplier-free: the stored weight is the effective one
+    rule = rules[0]["W_h1"]
+    lr, decay = 0.01 * rule.lr.value(ratios), 0.1 * rule.weight_decay.value(ratios)
+    expected = effective - lr * (effective_grad + decay * effective)
     torch.testing.assert_close(results[0], expected, rtol=0, atol=1e-7)
     torch.testing.assert_close(results[0], results[1], rtol=0, atol=1e-7)
 
@@ -428,8 +426,8 @@ def test_explicitly_undetermined_stationary_response_forces_underived():
 
 
 def test_fixed_offset_certificate_is_checked_only_for_centred_entrywise_response():
-    passing = ranged(rho3=1e-9, eps_bias=1, stationary_response="centred")
-    failing = ranged(rho3=1, eps_bias=1e-9, stationary_response="centred")
+    passing = ranged(rho3=1e-9, eps_bias=1, stationary_response="centred", innovations=None)
+    failing = ranged(rho3=1, eps_bias=1e-9, stationary_response="centred", innovations=None)
     passed = schedule(Identity(memory_class="fixed"), passing, betas=(0.9, 0.99))
     failed = schedule(Identity(memory_class="fixed"), failing, betas=(0.9, 0.99))
     assert passed.offset_certificate_status.value == "passed"
@@ -449,6 +447,320 @@ def test_fixed_offset_certificate_is_checked_only_for_centred_entrywise_response
     assert joint_text.endswith("control of joint third cumulants is required.")
 
 
+EXPONENTS = ("steps", "lr", "eps", "weight_decay", "weight_decay_decoupled", "weight_decay_gradient_coupled",
+             "one_minus_beta1", "one_minus_beta2")
+FIXED_ADAM = Elementwise(memory_class="fixed")
+EXPERT_EXPOSURE = Exposure(Mono.of(experts=-1), Fraction(1, 4))
+DETERMINED_SCALES = [  # (scale, exposure) with a determined fixed-memory schedule
+    (TrainingScale.weak_force(), Exposure()), (ranged(Mono.of(tokens="-1/2")), Exposure()),
+    (TrainingScale(Mono.of(tokens="-1/2", experts="1/2"), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1),
+                                                                         ("experts", 1, 1)),
+                   mean_noise_ratio=0.5), EXPERT_EXPOSURE)]
+
+
+NO_CLAIMS = [LION.transform, Elementwise(power=2), Elementwise(damped=False), Identity(), MUON.transform,
+             *(Elementwise(moment=moment) for moment in ("block", "factored"))]
+NO_CLAIMS_FIXED = [LION.transform, MUON.transform, Orthogonal(), Identity(memory_class="fixed"),
+                   Elementwise(power=2, memory_class="fixed"),
+                   *(Elementwise(moment=moment, memory_class="fixed")
+                     for moment in ("block", "factored"))]
+
+
+def with_innovations(scale, innovations):
+    return replace(scale, innovations=innovations)
+
+
+def exponents(result):
+    return tuple(getattr(result, name) for name in EXPONENTS)
+
+
+def assumption(result, name):
+    return [item for item in result.assumes if item.name == name]
+
+
+def test_gaussian_innovations_are_the_default_law():
+    assert TrainingScale().innovations is Innovations.GAUSSIAN
+    assert TrainingScale.weak_force().innovations is Innovations.GAUSSIAN
+    assert with_innovations(TrainingScale(), None).innovations is None
+
+
+@pytest.mark.parametrize("scale,exposure", DETERMINED_SCALES)
+def test_default_gaussian_innovations_derive_the_fixed_adam_response_without_moving_an_exponent(scale, exposure):
+    stated = schedule(FIXED_ADAM, with_innovations(scale, None), exposure=exposure)
+    default = schedule(FIXED_ADAM, scale, exposure=exposure)
+    symmetric = schedule(FIXED_ADAM, with_innovations(scale, Innovations.SIGN_SYMMETRIC), exposure=exposure)
+    gaussian = schedule(FIXED_ADAM, with_innovations(scale, Innovations.GAUSSIAN), exposure=exposure)
+    assert not any(isinstance(value, Undetermined) for value in exponents(stated)[1:5])
+    assert exponents(default) == exponents(gaussian) == exponents(symmetric) == exponents(stated)
+    assert default == gaussian
+    assert default.response_source == "derived"
+    assert default.offset_certificate_status.value == "passed"
+    assert stated.offset_certificate_status.value == "unchecked"
+    assert stated.response_source == "transform_declared"
+    assert CENTRED_RESPONSE_LAW in stated.assumes
+    assert CENTRED_RESPONSE_SUSCEPTIBILITY in stated.assumes
+    assert not {CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY} & set(default.assumes)
+    assert not any(item.name == "fixed-memory offset condition" for item in default.assumes)
+    for item in stated.assumes:      # no law: nothing about innovations is stated or explained
+        assert "innovations" not in item.name.lower() and "Gaussian" not in item.name
+
+
+@pytest.mark.parametrize("scale,exposure", DETERMINED_SCALES)
+def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale, exposure):
+    gaussian = schedule(FIXED_ADAM, scale, exposure=exposure)
+    assert gaussian.response_source == "derived"
+    response = next(item for item in gaussian.assumes if item.name == "iid Gaussian innovations, frozen parameter")
+    assert "under iid Gaussian innovations" in response.statement
+    for claim in FIXED_ADAM.response_claims:
+        assert claim.name in response.statement
+    scope = FIXED_ADAM.response_scope
+    assert scope.proved in response.statement and scope.gaps in response.statement
+    for hypothesis in ("frozen parameter", "weak force", "co-scaled", "Theta only", "K >= phi^2"):
+        assert hypothesis in scope.proved, hypothesis
+    assert "Paper proofs only" in response.statement and "(C5" in response.statement
+    assert "Var M_K asymptotics" in response.statement and "Lemma N" not in response.statement
+    for gap in ("beta-clock exponents", "frozen model is indifferent to the clocks", "moving-parameter SDE limit",
+                "non-Gaussian innovations"):
+        assert gap in scope.gaps, gap
+    window = "uniform over the window when beta2 > 0 (betas not given, so not checked)"
+    assert window in response.statement.lower()
+    assert scope.window_why in response.statement and "adam_sde_ema_linear_response_efree" in scope.window_why
+    assert not assumption(gaussian, "Gaussian response not derived")
+
+
+@pytest.mark.parametrize("law", [Innovations.GAUSSIAN, Innovations.SIGN_SYMMETRIC])
+@pytest.mark.parametrize("scale,exposure", DETERMINED_SCALES)
+def test_the_offset_read_states_only_sign_symmetry(scale, exposure, law):
+    result = schedule(FIXED_ADAM, with_innovations(scale, law), exposure=exposure)
+    offset = next(item for item in result.assumes if item.name == "independent sign-symmetric innovations")
+    assert "gaussian" not in offset.statement.lower()
+    assert "adam_sde_centring" in offset.statement and "adam_sde_executed_tie" in offset.statement
+    assert "constant betas" in offset.statement
+    assert "E|xi| < infinity" in offset.statement
+    assert result.offset_certificate_status.value == "passed"
+
+
+UNDETERMINED_FIXED_SCALES = [
+    TrainingScale(Mono.of(tokens="-1/4"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                  mean_noise_ratio=0.25),
+    TrainingScale(axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=2),      # strong force
+]
+
+
+@pytest.mark.parametrize("scale", UNDETERMINED_FIXED_SCALES)
+def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved(scale):
+    result = schedule(FIXED_ADAM, scale)
+    stated_only = schedule(FIXED_ADAM, with_innovations(scale, None))
+    assert isinstance(result.lr, Undetermined) and result.lr.reason == NO_JOINT_DRIFT_DIFFUSION_SCALING
+    assert exponents(result) == exponents(stated_only)
+    assert result.response_source == "transform_declared"
+    assert not assumption(result, "iid Gaussian innovations, frozen parameter")
+    assert CENTRED_RESPONSE_LAW in result.assumes
+    (stays,) = assumption(result, "Gaussian response not derived")
+    assert "violate 2 * mean_response - integrated_covariance = batch/tokens" in stays.statement
+    assert "proved weak-force class does not apply" in stays.statement
+
+
+GAUSSIAN_SCALE = ranged(Mono.of(tokens="-1/2"))
+
+
+@pytest.mark.parametrize("betas", [(0.9, 0.99), (0.9, 0.7), (0.5, 0.25)])
+def test_gaussian_response_is_derived_wherever_the_second_moment_has_memory(betas):
+    """The remainder is uniform in t for any beta2 > 0 (adam_sde_ema_linear_response), also where beta1^2 >= beta2."""
+    stated_only = schedule(FIXED_ADAM, with_innovations(GAUSSIAN_SCALE, None), betas=betas)
+    derived = schedule(FIXED_ADAM, GAUSSIAN_SCALE, betas=betas)
+    assert derived.response_source == "derived" and not assumption(derived, "Gaussian response not derived")
+    assert f"checked at betas {betas}" in assumption(derived, "iid Gaussian innovations, frozen parameter")[0].statement
+    assert exponents(derived) == exponents(stated_only)
+
+
+@pytest.mark.parametrize("betas", [(0.9, 0.0)])
+def test_gaussian_response_is_not_derived_without_a_second_moment_memory(betas):
+    stated_only = schedule(FIXED_ADAM, with_innovations(GAUSSIAN_SCALE, None), betas=betas)
+    result = schedule(FIXED_ADAM, GAUSSIAN_SCALE, betas=betas)
+    assert result.response_source == "transform_declared"
+    assert CENTRED_RESPONSE_LAW in result.assumes
+    assert not assumption(result, "iid Gaussian innovations, frozen parameter")
+    (stays,) = assumption(result, "Gaussian response not derived")
+    assert "beta2 > 0" in stays.statement and str(betas) in stays.statement
+    assert FIXED_ADAM.response_scope.window_why in stays.statement
+    assert result.offset_certificate_status.value == "passed"      # centring holds for any betas
+    assert exponents(result) == exponents(stated_only)
+
+
+def test_a_fixed_epsilon_keeps_the_stated_response_and_certifies_the_offset():
+    scale = ranged(Mono.of(tokens=-1), epsilon_response="fixed_dominant")
+    result = schedule(FIXED_ADAM, scale)
+    assert result.response_source == "transform_declared"
+    assert CENTRED_RESPONSE_LAW in result.assumes
+    assert result.offset_certificate_status.value == "passed"
+    assert "co-scaled" in assumption(result, "Gaussian response not derived")[0].statement
+
+
+@pytest.mark.parametrize("scale,exposure", DETERMINED_SCALES)
+def test_sign_symmetric_innovations_certify_the_offset_but_keep_the_response_stated(scale, exposure):
+    stated = schedule(FIXED_ADAM, with_innovations(scale, None), exposure=exposure)
+    symmetric = schedule(FIXED_ADAM, with_innovations(scale, Innovations.SIGN_SYMMETRIC), exposure=exposure)
+    assert exponents(symmetric) == exponents(stated)
+    assert symmetric.offset_certificate_status.value == "passed"
+    assert symmetric.response_source == "transform_declared"
+    assert CENTRED_RESPONSE_LAW in symmetric.assumes
+    assert CENTRED_RESPONSE_SUSCEPTIBILITY in symmetric.assumes
+    assert not assumption(symmetric, "iid Gaussian innovations, frozen parameter")
+    (stays,) = assumption(symmetric, "Gaussian response not derived")
+    assert "need Gaussian innovations" in stays.statement and "sign-symmetric" in stays.statement
+
+
+@pytest.mark.parametrize("moment", ["rows", "columns"])
+@pytest.mark.parametrize("law", [Innovations.GAUSSIAN, Innovations.SIGN_SYMMETRIC])
+def test_block_second_moments_get_the_exact_offset_but_a_stated_response(moment, law):
+    block = Elementwise(moment=moment, memory_class="fixed")
+    assert block.centring_claims and not block.response_claims
+    scale = with_innovations(GAUSSIAN_SCALE, law)
+    stated = schedule(block, with_innovations(GAUSSIAN_SCALE, None), betas=(0.9, 0.99))
+    result = schedule(block, scale, betas=(0.9, 0.99))
+    assert result.offset_certificate_status.value == "passed"
+    assert stated.offset_certificate_status.value == "unchecked"
+    assert result.response_source == stated.response_source == "transform_declared"
+    assert CENTRED_RESPONSE_LAW in result.assumes and CENTRED_RESPONSE_SUSCEPTIBILITY in result.assumes
+    assert exponents(result) == exponents(stated)
+    offset = assumption(result, "independent sign-symmetric innovations")[0].statement
+    assert "across steps and across the entries the step's second moment pools" in offset
+    assert not assumption(result, "iid Gaussian innovations, frozen parameter")
+    assert not assumption(result, "Gaussian response not derived")     # it has no response claims to leave unused
+
+
+@pytest.mark.parametrize("betas,derived", [((0.9, 0.99), True), ((0.9, 0.98), True), ((0.9, 0.0), False)])
+def test_ademamix_reads_its_own_window(betas, derived):
+    mixture = AdEMAMix(FIXED_ADAM, alpha=3.0, memory=10.0)       # beta3 = 0.99 at beta1 = 0.9
+    stated = schedule(mixture, with_innovations(GAUSSIAN_SCALE, None), betas=betas)
+    result = schedule(mixture, GAUSSIAN_SCALE, betas=betas)
+    assert exponents(result) == exponents(stated)
+    assert result.offset_certificate_status.value == "passed"
+    assert result.response_source == ("derived" if derived else "transform_declared")
+    assert bool(assumption(result, "iid Gaussian innovations, frozen parameter")) == derived
+    stays = assumption(result, "Gaussian response not derived")
+    assert len(stays) == (not derived)
+    if stays:
+        assert "beta2 > 0" in stays[0].statement and str(betas) in stays[0].statement
+
+
+def test_a_user_stated_centred_response_stays_stated_under_the_default_law():
+    scale = ranged(Mono.of(tokens="-1/2"), stationary_response="centred")
+    result = schedule(FIXED_ADAM, scale)
+    assert result.response_source == "stated"
+    assert CENTRED_RESPONSE_LAW in result.assumes
+    assert result.offset_certificate_status.value == "passed"
+    assert "centred" in assumption(result, "Gaussian response not derived")[0].statement
+
+
+@pytest.mark.parametrize("law", [None, Innovations.SIGN_SYMMETRIC])
+@pytest.mark.parametrize("memory", ["slow", "hybrid"])
+def test_slow_and_hybrid_memory_cite_the_frozen_response_claims_only_under_gaussian_innovations(memory, law):
+    transform = Elementwise(memory_class=memory)
+    scale = ranged(Mono.of(tokens="-1/2"))
+    none = schedule(transform, with_innovations(scale, None), betas=(0.9, 0.99))
+    assert schedule(transform, with_innovations(scale, law), betas=(0.9, 0.99)) == none
+    assert not assumption(none, "iid Gaussian innovations, frozen parameter")
+    gaussian = schedule(transform, scale, betas=(0.9, 0.99))
+    assert gaussian == schedule(transform, with_innovations(scale, Innovations.GAUSSIAN), betas=(0.9, 0.99))
+    assert exponents(gaussian) == exponents(none)
+    assert gaussian.response_source == none.response_source
+    (cited,) = assumption(gaussian, "iid Gaussian innovations, frozen parameter")
+    assert tuple(a for a in gaussian.assumes if a != cited) == none.assumes      # the citation is the only addition
+    stated_limit = "slow-memory OU limit" if memory == "slow" else "hybrid two-moment limit"
+    assert assumption(gaussian, stated_limit)
+    for claim in transform.response_claims:
+        assert claim.name in cited.statement
+    assert "adam_sde_limit_classes" in cited.statement
+    scope = transform.response_scope
+    assert scope.proved in cited.statement and scope.gaps in cited.statement
+    assert f"The {memory}-memory limit stated above" in cited.statement and "stays assumed" in cited.statement
+    assert "checked at betas (0.9, 0.99)" in cited.statement
+
+
+@pytest.mark.parametrize("memory", ["slow", "hybrid"])
+def test_slow_and_hybrid_memory_keep_their_limit_assumptions_without_claims_to_cite(memory):
+    for transform in (Elementwise(memory_class=memory, power=2), Elementwise(memory_class=memory, moment="block")):
+        assert not transform.response_claims
+        none = schedule(transform, with_innovations(ranged(Mono.of(tokens="-1/2")), None), betas=(0.9, 0.99))
+        assert schedule(transform, ranged(Mono.of(tokens="-1/2")), betas=(0.9, 0.99)) == none
+
+
+@pytest.mark.parametrize("memory,betas", [("slow", (0.9, 0.0)), ("hybrid", (0.9, 0.0))])
+def test_slow_and_hybrid_memory_cite_the_claims_only_inside_their_window(memory, betas):
+    transform = Elementwise(memory_class=memory)
+    scale = ranged(Mono.of(tokens="-1/2"))
+    result = schedule(transform, scale, betas=betas)
+    assert not assumption(result, "iid Gaussian innovations, frozen parameter")
+    assert result == schedule(transform, with_innovations(scale, None), betas=betas)
+    eps = ranged(Mono.of(tokens="-1/2"), epsilon_response="fixed_dominant")
+    assert not assumption(schedule(transform, eps, betas=(0.9, 0.99)), "iid Gaussian innovations, frozen parameter")
+
+
+def test_a_declared_response_wins_over_the_default_law_and_says_so():
+    declared = dict(stationary_mean_response=Mono.of(batch="1/2", tokens="-1/2"), integrated_covariance=Mono())
+    scale = TrainingScale(Mono.of(batch="-1/4"), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
+                          mean_noise_ratio=0.1, **declared)
+    before = schedule(FIXED_ADAM, with_innovations(scale, None))
+    after = schedule(FIXED_ADAM, scale)
+    assert after.response_source == before.response_source == "stated"
+    (stays,) = assumption(after, "Gaussian response not derived")
+    assert "declared response" in stays.statement
+    assert after.assumes == before.assumes + (stays,)
+    assert replace(after, assumes=before.assumes) == before
+
+
+def test_the_innovation_claims_are_transform_data_of_per_entry_adam_only():
+    assert [claim.name for claim in FIXED_ADAM.centring_claims] == ["adam_sde_executed_tie", "adam_sde_centring"]
+    assert {"adam_sde_susceptibility", "adam_sde_linear_response", "adam_sde_susceptibility_bounds",
+            "adam_sde_integrated_covariance", "adam_sde_cross_covariance", "adam_sde_scale_invariance",
+            "adam_sde_var_m_lower", "adam_sde_neg_moment", "adam_sde_linear_response_uniform",
+            "adam_sde_ema_linear_response", "adam_sde_ema_neg_moment", "adam_sde_ema_linear_response_efree",
+            "adam_sde_ema_integrated_covariance_efree", "adam_sde_limit_column_sums", "adam_sde_limit_classes",
+            "adam_sde_limit_decay"} <= {claim.name for claim in FIXED_ADAM.response_claims}
+    assert "adam_sde_ema_lambda" not in {claim.name for claim in FIXED_ADAM.response_claims}      # context only
+    assert set(FIXED_ADAM.centring_claims) <= set(FIXED_ADAM.response_claims)
+    assert FIXED_ADAM.response_scope.window_holds((0.9, 0.99)) and FIXED_ADAM.response_scope.window_holds((0.9, 0.7))
+    assert not FIXED_ADAM.response_scope.window_holds((0.9, 0.0))
+    for transform in NO_CLAIMS:
+        assert (transform.centring_claims, transform.response_claims, transform.response_scope) == ((), (), None), \
+            transform
+    carried = transform_rule_data(FIXED_ADAM)
+    assert (carried.centring_claims, carried.response_scope) == (FIXED_ADAM.centring_claims, FIXED_ADAM.response_scope)
+
+
+@pytest.mark.parametrize("transform", NO_CLAIMS_FIXED)
+@pytest.mark.parametrize("innovations", [None, *Innovations])
+def test_innovations_leave_transforms_without_claims_unchanged_and_unstated(transform, innovations):
+    scale = ranged(Mono.of(tokens="-1/2"), stationary_response="centred")
+    before = schedule(transform, with_innovations(scale, None), betas=(0.9, 0.99))
+    assert schedule(transform, with_innovations(scale, innovations), betas=(0.9, 0.99)) == before
+    assert schedule(transform, scale, betas=(0.9, 0.99)) == before
+    assert before.offset_certificate_status.value != "passed"
+
+
+@pytest.mark.parametrize("field", ["rho3", "eps_bias"])
+def test_innovations_exclude_the_skewed_law_inputs(field):
+    with pytest.raises(ValueError, match="symmetric law.*skewed.*innovations=None"):
+        TrainingScale(**{field: 0.1})        # the default law is Gaussian
+    with pytest.raises(ValueError, match="symmetric law.*skewed.*innovations=None"):
+        TrainingScale(innovations="gaussian", **{field: 0.1})
+    with pytest.raises(ValueError, match="symmetric law.*skewed.*innovations=None"):
+        TrainingScale(innovations="sign_symmetric", **{field: 0.1})
+    assert TrainingScale(innovations=None, **{field: 0.1}).innovations is None
+
+
+def test_innovations_exclude_a_skewed_stationary_response():
+    for law in ({}, {"innovations": "sign_symmetric"}):
+        with pytest.raises(ValueError, match="symmetric law.*skewed.*innovations=None"):
+            TrainingScale(stationary_response="skewed", skew_batch_regime="sqrt_duration", **law)
+    assert TrainingScale(innovations=None, stationary_response="skewed",
+                         skew_batch_regime="sqrt_duration").innovations is None
+    with pytest.raises(ValueError, match="unknown innovations"):
+        TrainingScale(innovations="heavy_tailed")
+
+
 def test_epsilon_constant_offset_is_derived():
     result = schedule(Elementwise(), ranged(Mono.of(tokens=-1), epsilon_response="fixed_dominant"))
     assert result.eps == Mono()
@@ -459,7 +771,7 @@ def test_epsilon_constant_offset_is_derived():
 def test_offset_certificate_inputs_are_nonnegative(field):
     with pytest.raises(ValueError, match=field + " must be nonnegative"):
         TrainingScale(**{field: -1})
-    TrainingScale(**{field: 0})
+    TrainingScale(innovations=None, **{field: 0})
 
 
 @pytest.mark.parametrize("damping", [(1, 0), (0, 1)])
@@ -497,51 +809,34 @@ def test_parameterize_passes_transform_data():
     assert rule.one_minus_beta2 == Mono.of(batch=1, tokens=-1)
 
 
+@pytest.mark.parametrize("training", [ranged, TrainingScale.weak_force])
 @pytest.mark.parametrize("inner", [ADAM, LION, Chain(Elementwise(damped=False), "sign"), MUON])
-def test_parameterize_passes_normalised_sphere_rule_data(inner):
+def test_parameterize_passes_normalised_sphere_rule_data(inner, training):
+    """The engine derives fixed memory for a normalised sphere step: no beta clock moves, also under the execution
+    convention (`TrainingScale.weak_force`)."""
     optimizer = Sphere(inner)
-    rule = parameterize(derive_for(mlp(biases=False), optimizer), optimizer,
-                        training=ranged())["W_h1"]
+    rule = parameterize(derive_for(mlp(biases=False), optimizer), optimizer, training=training())["W_h1"]
     assert rule.memory_class == "fixed"
     assert rule.one_minus_beta1 == Mono()
     assert rule.one_minus_beta2 == Mono()
     assert rule.response_source == "underived"
 
 
-@pytest.mark.parametrize("transform", [ADAM.transform, LION.transform,
-                                        Elementwise(damped=False), MUON.transform])
-def test_engine_optimizer_schedules_normalised_sphere_rule_data(transform):
-    parameter = torch.nn.Parameter(torch.ones(4, 4))
-    optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.1, "transform": transform,
-                                  "sphere": True, "step": "normalized"}])
-    rule = optimizer.beta_duration_rules[0]
-    assert optimizer.param_groups[0]["memory_class"] == "fixed"
-    assert rule.one_minus_beta1 == Mono()
-    assert rule.one_minus_beta2 == Mono()
-    assert rule.response_source == "underived"
+def test_innovations_do_not_reach_a_sphere_normalised_step():
+    optimizer = Sphere(ADAM)
+    derivation = derive_for(mlp(biases=False), optimizer)
+    training = [ranged(stationary_response="centred", innovations=law) for law in (None, "gaussian")]
+    rules = [parameterize(derivation, optimizer, training=scale)["W_h1"] for scale in training]
+    assert rules[0].offset_certificate_status.value == rules[1].offset_certificate_status.value == "unchecked"
+    assert rules[0].assumes == rules[1].assumes
+    assert rules[0].response_source == rules[1].response_source == "stated"
 
 
-def test_engine_optimizer_anytime_uses_explicit_weak_force_scale():
-    parameter = torch.nn.Parameter(torch.ones(4, 4))
-    optimizer = EngineOptimizer([{"params": [parameter], "lr": 0.1, "transform": Elementwise(),
-                                  "sphere": True, "step": "normalized"}],
-                                lr_free=True, anytime=True, window=10, check_every=5)
-    assert optimizer.duration_rules.lr == Mono.of(batch="1/2", tokens="-1/2")
-    optimizer.t0 = 1000
-    optimizer.t = 3999
-    optimizer.eta0 = 0.3
-    assert optimizer.angle / optimizer.eta0 == pytest.approx(0.5)
-
-
-def test_engine_optimizer_beta_duration_rules_cover_memory_classes():
-    parameters = [torch.nn.Parameter(torch.ones(2, 2)) for _ in range(3)]
-    optimizer = EngineOptimizer([
-        {"params": [parameters[0]], "lr": 0.1, "transform": Elementwise()},
-        {"params": [parameters[1]], "lr": 0.1, "transform": Elementwise(memory_class="hybrid")},
-        {"params": [parameters[2]], "lr": 0.1, "transform": Elementwise(memory_class="fixed")},
-    ])
+def test_memory_classes_set_the_beta_clocks_at_the_execution_scale():
     h = Mono.of(batch=1, tokens=-1)
-    clocks = [(rule.one_minus_beta1, rule.one_minus_beta2) for rule in optimizer.beta_duration_rules]
+    clocks = [(rule.one_minus_beta1, rule.one_minus_beta2)
+              for rule in (schedule(Elementwise(memory_class=memory), TrainingScale.weak_force(), betas=(0.9, 0.99))
+                           for memory in ("slow", "hybrid", "fixed"))]
     assert clocks == [(h, h), (Mono(), h), (Mono(), Mono())]
 
 
@@ -556,3 +851,215 @@ def test_fixed_memory_ignores_unused_first_moment_crossing():
     result = schedule(Identity(memory_class="fixed"), scale)
     assert not isinstance(result.lr, Undetermined)
     assert result.lr == Mono.of(batch="1/2", tokens="-1/2")
+
+
+WEAK = TrainingScale.weak_force()      # A ~ D^-1/2, noise dominant at the base: a = -D/2, b = -B/2
+MEAN = TrainingScale(Mono(), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)), mean_noise_ratio=4)    # a = b = A = 0
+HALF = Mono.of(batch="1/2", tokens="-1/2")
+DRIFT = Mono.of(batch=1, tokens=-1)
+
+
+@pytest.mark.parametrize("transform, scale, lr, update", [
+    # slow Adam (p = (1, -1)): lr = h - (a - b) = B/2 - D/2; the slow first moment's RMS is a, so update = lr + a - b
+    (Elementwise(), WEAK, HALF, DRIFT),
+    # slow SGD (p = (1, 0)): heavy ball keeps the uncorrected sum of its filter, gain 1/(1 - beta) = D/B, so its first
+    # moment is a + D - B and lr = h - (a + D - B) = B^2 D^-3/2; update = lr + a + D - B = h
+    (Identity(), WEAK, Mono.of(batch=2, tokens="-3/2"), DRIFT),
+    # hybrid Adam: the drift reads a (lr = h - (a - b)) but its fixed first moment's RMS is b: update = lr + b - b,
+    # where drift and noise exponents differ the step RMS is not the mean response
+    (Elementwise(memory_class="hybrid"), WEAK, HALF, HALF),
+    # with the mean dominant a = b = 0, so drift and RMS agree: update = lr = h
+    (Elementwise(memory_class="hybrid"), MEAN, DRIFT, DRIFT),
+    (Elementwise(), MEAN, DRIFT, DRIFT),
+    # fixed Adam, centred: lr = h - (A - b) = B/2 - D/2; both states at b: update = lr
+    (Elementwise(memory_class="fixed"), TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges,
+                                                      mean_noise_ratio=0.5, stationary_response="centred"),
+     HALF, HALF),
+])
+def test_step_rms_hand_derived(transform, scale, lr, update):
+    exps = schedule(transform, scale)
+    assert (exps.lr, exps.update) == (lr, update)
+
+
+def test_heavy_ball_decay_carries_its_gain():
+    # slow SGD: decay matches the drift's response, its first moment a + D - B = B^-1 D^(1/2) (heavy ball's gain);
+    # executed in `test_heavy_ball_decay_equilibrium_is_iso_horizon`
+    assert schedule(Identity(), WEAK).weight_decay == Mono.of(batch=-1, tokens="1/2")
+
+
+def test_step_rms_undetermined():
+    # no fixed-memory matching with the mean dominant: lr and step both undetermined, with the same reason
+    exps = schedule(Elementwise(memory_class="fixed"), MEAN)
+    assert isinstance(exps.update, Undetermined) and exps.update == exps.lr
+    # the bias-corrected first moment averages max(1 - beta, 1/steps): a first clock (B/D)^2, slower than the run,
+    # still averages only the run's D/B steps, so its noise is -B/2 + (B - D)/2 = -D/2 (as the default clock B/D)
+    declared = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
+    slow = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT * 2, DRIFT))
+    slow_scale = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=0.5, **declared)
+    exps = schedule(slow, slow_scale)
+    assert (exps.lr, exps.update) == (HALF, DRIFT)
+    assert FILTERED_RMS in exps.assumes        # the step RMS rests on its stated model where it is derived
+    # a clock (B/D)^(1/2), faster than the run: noise -B/2 + (B - D)/4 = -B/4 - D/4, above the mean D^-1/2 at the
+    # base, so step = lr - B/4 - D/4 + B/2
+    fast = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT / 2, DRIFT))
+    assert schedule(fast, slow_scale).update == Mono.of(batch="3/4", tokens="-3/4")
+    # a clock 1/B is not a power of B/D: with constants dropped it compares with 1/steps only up to Theta(1)
+    other = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(batch=-1), DRIFT))
+    exps = schedule(other, slow_scale)
+    assert exps.lr == HALF and isinstance(exps.update, Undetermined)
+    assert "is not a power of B/D" in exps.update.reason
+    assert FILTERED_RMS not in exps.assumes
+
+
+def _geometric(transform) -> bool:
+    filt = transform.momentum_filter((0.9, 0.99))
+    return len(filt.taps) == len(filt.tails) == 1
+
+
+# every executed transform whose step scales with one geometric first-moment filter (the flag sets `sde._filter_gain`),
+# plus grafts, whose scale is the norm's (a mixture's flag is its inner's: docs/todo.md)
+SCALED = [t for t in executed_transforms() if t.output_homogeneity[0] and _geometric(t)] + [
+    Grafted(Elementwise(), Elementwise()), Grafted(Identity(), Elementwise())]
+
+
+@pytest.mark.parametrize("transform", SCALED, ids=str)
+def test_bias_corrected_flag_matches_execution(transform):
+    # on a constant gradient a bias-corrected first moment equals it whatever beta1; an uncorrected geometric filter
+    # carries its partial sum, which depends on beta1
+    outputs = []
+    for beta1 in (0.5, 0.9):
+        state, g = {}, torch.ones(6, 4, dtype=torch.float64)
+        for t in range(1, 4):
+            out = transform.execute(g, state, t, (beta1, 0.99), 1e-12, weight=torch.ones_like(g))
+        outputs.append(out)
+    assert torch.allclose(outputs[0], outputs[1]) == transform.bias_corrected
+
+
+def _sgd_filtered(coefficients):
+    """SGD whose declared first-moment filter is h_0 = a, h_j = c beta1^j, (a, c) = coefficients(beta1)."""
+    class Constructed(Identity):
+        def step_scale_filter(self, betas):
+            return Filter.geometric(*coefficients(betas[0]), betas[0])
+    return Constructed()
+
+
+@pytest.mark.parametrize("form, lasting", [(Momentum.HEAVY_BALL, True), (Momentum.NESTEROV, True),
+                                           (Momentum.EMA, False), (Momentum.NESTEROV_EMA, False)], ids=str)
+def test_shipped_momentum_forms_have_a_partial_sum_gain(form, lasting):
+    # on the slow clock B/D the partial sum is min(k, 1/(1 - beta1)) = D/B, times c: Theta(1) or Theta(1 - beta1)
+    filtered = _sgd_filtered(lambda beta: (form.filter(beta).taps[0], form.filter(beta).tails[0][0]))
+    assert _filter_gain(transform_rule_data(filtered), DRIFT) == ((-DRIFT) if lasting else Mono(), None)
+
+
+@pytest.mark.parametrize("coefficients", [
+    lambda beta: (1.0, (1 - beta) ** 2),        # a and c of different exponents
+    lambda beta: ((1 - beta) ** 2, (1 - beta) ** 2),   # a shared exponent other than 0 or 1
+    lambda beta: (-1.0, 1.0),                   # a negative tap
+    lambda beta: (0.0, 1.0),                    # no head tap
+], ids=["mixed", "squared", "negative", "zero"])
+def test_filters_outside_the_partial_sum_claim_are_refused(coefficients):
+    gain, error = _filter_gain(transform_rule_data(_sgd_filtered(coefficients)), DRIFT)
+    assert gain is None and "coefficient" in error
+    assert isinstance(schedule(_sgd_filtered(coefficients), WEAK).lr, Undetermined)
+
+
+POINTS = ((16, 2048), (64, 2048), (16, 8192), (64, 32768))      # B, D: k = D/B from 32 to 512 steps
+
+
+FIXED_CENTRED = {"stationary_response": "centred"}
+DECLARED = dict(stationary_mean_response=HALF, integrated_covariance=Mono())
+
+
+@pytest.mark.parametrize("data, extra, power, mean", [
+    (Elementwise(memory_class="fixed"), FIXED_CENTRED, 0, 0.01),
+    (Elementwise(memory_class="hybrid"), {}, 0, 100.0),       # the mean branch (fixed first clock): output 0
+    (transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT / 2, DRIFT)), DECLARED, Fraction(1, 2), 0.01),
+    (Elementwise(), {}, 1, 0.01),
+    (transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(DRIFT * 2, DRIFT)), DECLARED, 2, 0.01),
+    (Identity(), {}, 1, 0.01),          # heavy ball: the filter's partial sum, output B^-1 D^1/2
+], ids=["adam_fixed", "adam_hybrid_mean", "adam_faster", "adam_slow", "adam_slower", "heavy_ball_slow"])
+def test_first_moment_step_rms_executed(data, extra, power, mean, one_thread):
+    # the shipped `execute` of the transform, run for the k = D/B steps of each (B, D) on gradients of mean `mean` D^-1/2 plus
+    # noise of variance 1/B, first clock 1 - beta1 = (B/D)^power (0.1 when fixed). Its last step over lr is the
+    # transform output, whose exponent is update - lr. Tolerance 10%: the factor (1 + beta^k)/(1 - beta^k) moves the RMS
+    # by about 3.5% between k = 32 and 512 at beta = 0.9, 1/(1 + beta) by at most 4%, v's spread sqrt(2/k) biases
+    # 1/sqrt(v) by about (3/4)/k <= 2.5%, and N = 4000 coordinates give about 1% per point. Adam's beta2 is 1 - 1e-6,
+    # not the declared clock: any beta2 with k (1 - beta2) <= 1 keeps v at the mean of g^2, the scale b
+    exps = schedule(data, TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=mean,
+                                        **extra))
+    output = exps.update - exps.lr
+    gen = torch.Generator().manual_seed(7)
+    rms = []
+    for batch, tokens in POINTS:
+        transform = data.transform if isinstance(data, TransformRuleData) else data
+        betas, state = (0.9 if power == 0 else 1 - (batch / tokens) ** float(power), 1 - 1e-6), {}
+        for t in range(1, tokens // batch + 1):
+            g = mean / tokens ** 0.5 + torch.randn(4000, generator=gen, dtype=torch.float64) / batch ** 0.5
+            out = transform.execute(g, state, t, betas, 1e-12)
+        rms.append(out.square().mean().sqrt().item())
+    for (batch, tokens), measured in zip(POINTS[1:], rms[1:]):
+        predicted = output.value({"batch": batch / POINTS[0][0], "tokens": tokens / POINTS[0][1]})
+        assert measured / rms[0] == pytest.approx(predicted, rel=0.1), (batch, tokens)
+
+
+HEAVY_BALL = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges, mean_noise_ratio=0.5)
+
+
+def _heavy_ball_run(batch, tokens, init, base_weight_decay=None, ungained=False):
+    """The final weights of a W_h1 (20000 entries, all ``init``) after the k = D/B steps of shipped SGD
+    (`EngineOptimizer` on `param_groups` of the rendered rule, base lr 0.01 and betas (0.9, 0.99) at B, D = 16, 2048),
+    on gradients of mean 0.5 D^-1/2 plus noise of variance 1/B, and its param group. ``ungained``: decay without heavy
+    ball's gain (master's wd D^-1/2), the rendered wd times the rendered 1 - beta1 ratio."""
+    graph = mlp(biases=False)
+    rule = parameterize(derive_for(graph, SGD), SGD, training=HEAVY_BALL)["W_h1"]
+    ratios = {"width": 1, "batch": batch / 16, "tokens": tokens / 2048}
+    weight = torch.nn.Parameter(torch.full((100, 200), init, dtype=torch.float64))
+    groups = param_groups({"W_h1": weight}, {"W_h1": rule}, ratios, 0.01, optimizer=SGD, graph=graph,
+                          base_betas=(0.9, 0.99), base_weight_decay=base_weight_decay)
+    if ungained:
+        groups[0]["weight_decay"] *= rule.one_minus_beta1.value(ratios)
+    optimizer, gen = EngineOptimizer(groups, momentum=None), torch.Generator().manual_seed(0)
+    for _ in range(tokens // batch):
+        weight.grad = 0.5 / tokens ** 0.5 + torch.randn(weight.shape, generator=gen, dtype=torch.float64) / batch ** 0.5
+        optimizer.step()
+    return weight.detach(), groups[0]
+
+
+@pytest.mark.parametrize("batch, tokens", [(64, 2048), (16, 8192), (16, 32768)])
+def test_heavy_ball_displacement_is_iso_horizon(batch, tokens, one_thread):
+    # shipped SGD at the engine's rendered lr and beta1 (`_heavy_ball_run`) moves the weights by O(1) over the run, as
+    # at the base: its lr absorbs the gain 1/(1 - beta1). Tolerance 10%: beta1^k = (1 - 0.1 B/D)^(D/B) is e^-0.1 up to
+    # O(B/D), and 20000 coordinates give about 0.7% per run
+    def displacement(b, d):
+        return _heavy_ball_run(b, d, 0.0)[0].square().mean().sqrt().item()
+
+    assert displacement(batch, tokens) / displacement(16, 2048) == pytest.approx(1.0, rel=0.1)
+
+
+def _relaxed_mean(weight, group, batch, tokens):
+    """The final mean of weights started at 1 under k steps of decay lr wd and steady heavy-ball drift lr g / (1 -
+    beta1), g = 0.5 D^-1/2, and its error bound: the momentum's warm-up leaves the drift short by at most
+    lr g beta1 / (1 - beta1)^2, plus three standard errors of the mean."""
+    lr, decay, beta1 = group["lr"], group["weight_decay"], group["betas"][0]
+    keep, drift = (1 - lr * decay) ** (tokens // batch), 0.5 / tokens ** 0.5
+    equilibrium = -drift / ((1 - beta1) * decay)
+    bound = lr * drift * beta1 / (1 - beta1) ** 2 + 3 * weight.std().item() / weight.numel() ** 0.5
+    return equilibrium + (1 - equilibrium) * keep, bound
+
+
+@pytest.mark.parametrize("batch, tokens", [(64, 2048), (16, 8192)])
+def test_heavy_ball_decay_equilibrium_is_iso_horizon(batch, tokens, one_thread):
+    """With decoupled decay at base 0.8 (lr wd k = 1.024 at the base), weights started at 1 relax as
+    (1 - lr wd)^k toward the equilibrium -m / wd of the drift's first moment m = g / (1 - beta1) (`_relaxed_mean`).
+    Under the rendered wd (heavy ball's gain carried) lr wd k and m / wd are the base's, so the final mean weight is the
+    base's within 5% (the discrete (1 - lr wd)^k and beta1^k differ from their continuous limits by O(B/D) = 1/32).
+    Without the gain (master's wd D^-1/2) the run follows the same relaxation at lr wd k moved by B/D, so it misses the
+    base for the predicted reason."""
+    runs = {}
+    for b, d, without in ((16, 2048, False), (batch, tokens, False), (batch, tokens, True)):
+        weight, group = _heavy_ball_run(b, d, 1.0, 0.8, without)
+        predicted, bound = _relaxed_mean(weight, group, b, d)
+        assert weight.mean().item() == pytest.approx(predicted, abs=bound), (b, d, without)
+        runs[b, d, without] = weight.mean().item()
+    assert runs[batch, tokens, False] / runs[16, 2048, False] == pytest.approx(1.0, rel=0.05)
+    assert runs[batch, tokens, True] / runs[16, 2048, False] != pytest.approx(1.0, rel=0.05)

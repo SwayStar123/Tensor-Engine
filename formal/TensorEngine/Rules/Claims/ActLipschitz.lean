@@ -8,6 +8,6 @@ open TensorEngine.Rules
 
 /-- `act_lipschitz` -/
 def ACT_LIPSCHITZ : Claim :=
-  { name := "act_lipschitz", terms := [[("dx", (1 : Rat))]], constants := [] }
+  { name := "act_lipschitz", terms := [[("dx", (1 : Rat))]], constants := [("lipschitz_identity", (1 : Rat)), ("lipschitz_relu", (1 : Rat)), ("lipschitz_relu6", (1 : Rat)), ("lipschitz_hardsigmoid", (1 / 6 : Rat)), ("lipschitz_hardswish", (3 / 2 : Rat)), ("lipschitz_tanh", (1 : Rat)), ("lipschitz_gelu", (5 / 4 : Rat)), ("lipschitz_gelu_tanh", (7 / 4 : Rat)), ("lipschitz_silu", (3 / 2 : Rat)), ("lipschitz_sigmoid", (1 / 4 : Rat)), ("lipschitz_sin", (1 : Rat)), ("lipschitz_bounded_decay", (5 / 4 : Rat)), ("decay_log_floor", (-5 : Rat)), ("decay_float32_gap", (1 / 16777216 : Rat))] }
 
 end TensorEngine.Rules.Claims

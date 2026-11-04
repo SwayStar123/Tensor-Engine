@@ -26,7 +26,7 @@ variable {m nn : ℝ → ℕ}
 /-- **A trained layer's actions from Adam's executed step**, no independence: the field `ActionsHyp` with the
     update gains `[fi]` (the model's gains for the sign structure with one position, and for the aligned one). -/
 theorem actionsHyp_of_adam_layer {L : LinLayer Ω m nn} {X : ∀ N, Ω N → Fin (nn N) → ℝ}
-    {DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ} {σ k fi fo μ gr : Exp} {E : ∀ N, Set (Ω N)}
+    {DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ} {σ k fi fo μ gr : Exp} {E : ∀ N, Set (Ω N)}
     (hb : TBase L A r X DX σ k fi fo)
     (hop : ∀ N, ∀ ω ∈ E N, OpBound (m N) (nn N) (64 * L.sd N ^ 2) (fun i j => L.W0 N i j ω))
     (hDz : ∀ c N ω, ω ∉ E N → DX c N ω = 0) (hAd : AdamLayer L A r μ gr) :

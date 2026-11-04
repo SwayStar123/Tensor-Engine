@@ -5,16 +5,18 @@ import pytest
 
 from tests.lean_runner import requires_lean
 from tools import lean_imports
+from tools.lean_import_closure import strip_comments
 from tools.lean_import_graph import import_graph, reverse_dependents
 
 FORMAL = Path(__file__).parents[1] / "formal"
-# Rebuild sizes (the module and its transitive importers) measured on 2026-10-14 after the split, rounded up to the
-# next ten; before it they were 347 (Generated.Norm, the largest area), 228 (Rules.Model), 229 (the claim table) and
-# 432 (Ops.Norm). Master's trained-stack modules genuinely use Norm; the merged sizes are 114 and 143, and 151 once
-# the attention-ball claims (statements about the executed RMS-norm VJP) joined Ops.Norm's importers.
-BUDGETS = {"TensorEngine.Rules.Model": 70, "TensorEngine.Rules.Forward": 80, "TensorEngine.Rules.Delta": 90,
-           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 160}
-GENERATED_BUDGET = 120
+# Rebuild sizes (the module and its transitive importers), rounded up to the next ten. After the 2026-10-14 split;
+# before it: 347 (Generated.Norm), 228 (Rules.Model), 229 (the claim table), 432 (Ops.Norm). Ops.Norm is 201 with
+# every claim about the executed norm (attention-ball VJP and query bounds, NormAdam, certificates, the pre-norm
+# transformer, DepthRay; BlockDepthTwo reads only DepthRay's norm-free modules); Rules.Model / Rules.Forward are 74 / 92
+# since the trained-claim statements read the model's evaluation (`EvaluatesTo`).
+BUDGETS = {"TensorEngine.Rules.Model": 80, "TensorEngine.Rules.Forward": 100, "TensorEngine.Rules.Delta": 90,
+           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 210}
+GENERATED_BUDGET = 130
 
 
 def test_transitive_reverse_dependents(tmp_path: Path):
@@ -43,6 +45,15 @@ def test_import_graph_accepts_lean_import_forms(tmp_path: Path):
     assert graph["TensorEngine.Root"] == {
         "TensorEngine.Plain", "TensorEngine.Public", "TensorEngine.Meta", "TensorEngine.All",
     }
+
+
+@pytest.mark.parametrize("source, stripped", [
+    ("a -- b\nc", "a \nc"), ("a /- b -/ c", "a  c"), ("a /- x /- y -/ z -/ b", "a  b"), ("a /-- doc -/ b", "a  b"),
+    ("a -/ b", "a -/ b"), ("a /- -- -/ b", "a  b"), ("-/- x", "-"), ("a /- open", "a "),
+    ("a --", "a "), ("a --- b\nc", "a \nc"),
+])
+def test_strip_comments_handles_nesting_and_line_comments(source, stripped):
+    assert strip_comments(source) == stripped
 
 
 def test_import_graph_ignores_comments_and_reads_multi_module_lines(tmp_path: Path):
@@ -109,6 +120,20 @@ def test_declaration_dump_imports_every_checked_module(tmp_path: Path, monkeypat
     assert kwargs == {"cwd": lean_imports.FORMAL, "check": True}
 
 
+def test_external_closure_is_the_cached_union_of_module_closures(tmp_path: Path, monkeypatch):
+    package = tmp_path / ".lake" / "packages" / "dep"
+    package.mkdir(parents=True)
+    for name, text in {"A": "", "B": "import A\n", "C": "import B\nimport D\n", "D": "import A\n", "E": ""}.items():
+        (package / f"{name}.lean").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(lean_imports, "FORMAL", tmp_path)
+    external = lean_imports.External()
+    for _ in range(2):
+        assert external.closure(["C"]) == {"A", "B", "C", "D"}
+        assert external.closure(["D", "E"]) == {"A", "D", "E"}
+        assert external.closure([]) == set()
+    assert external.reduce({"A", "B", "C", "E"}) == ["C", "E"]
+
+
 def test_checker_reports_redundant_project_and_keeps_sole_external_import(tmp_path: Path, monkeypatch):
     uses = _fixture(tmp_path, monkeypatch, {
         "A": "import TensorEngine.B\nimport Mathlib.A\ndef a := 1\n", "B": "def b := 1\n",
@@ -172,10 +197,19 @@ def test_checker_rejects_unresolved_printed_name(tmp_path: Path, monkeypatch):
         lean_imports.check(uses)
 
 
-def test_checker_rejects_ambiguous_printed_name(tmp_path: Path, monkeypatch):
+def test_checker_resolves_printed_name_in_innermost_namespace(tmp_path: Path, monkeypatch):
+    # as Lean does: inside `namespace N`, `t` is `N.t` even when a root `t` exists
     uses = _fixture(tmp_path, monkeypatch, {
         "One": "theorem t : True := trivial\n", "Two": "namespace N\ntheorem t : True := trivial\nend N\n",
         "Axioms": "import TensorEngine.One\nimport TensorEngine.Two\nnamespace N\n#print axioms t\nend N\n",
+    }, [_decl("t", "One"), _decl("N.t", "Two")])
+    assert lean_imports.check(uses) == {"TensorEngine.Axioms": (["TensorEngine.One"], [], [])}
+
+
+def test_checker_rejects_ambiguous_root_and_opened_printed_name(tmp_path: Path, monkeypatch):
+    uses = _fixture(tmp_path, monkeypatch, {
+        "One": "theorem t : True := trivial\n", "Two": "namespace N\ntheorem t : True := trivial\nend N\n",
+        "Axioms": "import TensorEngine.One\nimport TensorEngine.Two\nopen N\n#print axioms t\n",
     }, [_decl("t", "One"), _decl("N.t", "Two")])
     with pytest.raises(ValueError, match="TensorEngine.Axioms.*t.*TensorEngine.One.*TensorEngine.Two"):
         lean_imports.check(uses)

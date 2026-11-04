@@ -1,31 +1,37 @@
-"""Round-2 decisions on three round-1 formalization findings, each recorded with a small numeric check.
-
-1. softmax_derivative (rules.delta / rules.backward softmax, exponent v - keys in every regime): not a rule
-   error. For any scores, sum_k dS_k^2 <= (max_k p_k)^2 sum_k v_k^2 and >= (min_k p_k)^2 sum_k (v_k - vbar)^2,
-   so a bounded score range (|s_k - s_j| <= 2M) gives the -keys exponent with constants e^{+-4M}. The rule
-   assumes spread attention; sharp attention needs a score range growing like log K, which exponents do not
-   see (scores stay "O(1)" in exponent), and then the derivative is O(v), not O(v / K).
-2. contract backward at init (value_independence beta < 1): a stated assumption. The beta model is right
-   for repeated content (keys equal for repeated tokens, so dS repeats with them); a common part constant
-   over the keys is annihilated exactly by the softmax's zero row sums (the rule over-estimates by
-   T^((1 - beta)/2)); keys and values computed from the same input add a T-independent term of relative
-   size n^-1/2 (n = their fan-in), which the init reading misses (already measured in
-   test_conformance.test_attention_sequence_gradients).
-3. rms_norm_backward (the rule reads the bound mean(u^2)/(ms + eps)): exact in exponent. The deficit is the
-   radial fraction cos^2(u, x): ~1/n for a gradient independent of x's direction (init), and a constant
-   below 1 in training (docs: measured), never dominant in exponent, because the tangential part is the
-   gradient that trains everything before the norm.
-CPU, float64, fixed seeds.
+"""Decisions on the open rule findings (todo P2.13-15), each with a numeric check on the shipped path (CPU, float64,
+fixed seeds); verdicts and numbers in docs/findings_log.md, 2026-10-29. Sections: 1 softmax / sharp attention,
+2 contract backward at init, 3 norm radial share, 4 gain / lerp grown terms (the derivation grid:
+`test_rule_findings_grid.py`), 5 positions sum and batch noise, 6 batch / token eps, 7 concat part sizes.
 """
-from tensor_engine.primitives.softmax import causal_softmax
-from tensor_engine.primitives.attend import attend
-
 import math
+from fractions import Fraction
 
 import numpy as np
+import pytest
 import torch
 
-from tensor_engine import torch_ops
+from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
+                           parameterize, rules as R, torch_ops, validate)
+from tensor_engine.assumptions import INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions, GradientScale
+from tensor_engine.calculus import Elementwise
+from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA
+from tensor_engine.claims.core import gradient_of
+from tensor_engine.exponents import mono_max
+from tensor_engine.graph import total_size
+from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
+from tensor_engine.primitives.attend import attend
+from tensor_engine.primitives.contract import Contract
+from tensor_engine.primitives.gain import Gain
+from tensor_engine.primitives.lerp import Lerp
+from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
+from tensor_engine.sde import schedule
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.validate import conformance
+from tests import references as ref
+from tests.cached import copied
+
+pytestmark = pytest.mark.usefixtures("one_thread")
+
 
 DT = torch.float64
 
@@ -38,7 +44,21 @@ def _gen(seed: int) -> torch.Generator:
     return torch.Generator().manual_seed(seed)
 
 
-# ----- 1. softmax derivative ------------------------------------------------------------------------------------
+def _rms(t: torch.Tensor) -> float:
+    return float(t.pow(2).mean().sqrt())
+
+
+@copied
+def _derived(make, optimizer, args: tuple = (), training: TrainingScale | None = None,
+             assumptions: Assumptions = Assumptions(), init_independent_of: tuple[str, ...] = ()):
+    """(graph, derivation, rules) of ``make(*args)``, a fresh copy per call. Under a monkeypatched rule call
+    ``_derived.__wrapped__`` (the cache would return the unpatched derivation)."""
+    graph = make(*args)
+    d = derive_for(graph, optimizer, assumptions, init_independent_of)
+    return graph, d, parameterize(d, optimizer, training=training)
+
+
+# ----- 1. softmax derivative (and under sharp attention) --------------------------------------------------------------
 
 def _softmax_vjp(s: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     """Backward map of causal_softmax for one batch of rows (torch autograd), (T, T) -> (T, T)."""
@@ -100,7 +120,113 @@ def test_sharp_attention_breaks_inverse_keys():
     assert abs(_slope(Ks, ys)) < 0.05
 
 
-# ----- 2. contract backward at init -----------------------------------------------------------------------------
+def test_softmax_derivative_gain_is_set_by_effective_keys():
+    """sum_k (J v)_k^2 = sum_k p_k^2 (v_k - <p, v>)^2, so for v with i.i.d. entries of variance 1 independent of p,
+    E sum (J v)^2 = S2 - 2 S3 + S2^2 (S_n = sum p^n): the per-entry gain RMS(J v) / RMS(v) is ~ (S2 / K)^(1/2), i.e.
+    K^-1 when spread (S2 ~ 1/K, the rule) and K^-1/2 at a Theta(1) top weight (S2 = Theta(1))."""
+    Ks, samples = [64, 256, 1024], 4000
+    for gap, slope in ((0.0, -1.0), (1.0, -0.5)):       # top key's score lead: gap * ln K (p_top -> 1/2 at gap 1)
+        ys = []
+        for K in Ks:
+            s = torch.zeros(samples, 1, K, dtype=DT)
+            s[..., 0] = gap * math.log(K)
+            s.requires_grad_(True)
+            p = softmax(s, "none")                                     # the executed softmax, every key visible
+            v = torch.randn(samples, 1, K, generator=_gen(K), dtype=DT)
+            (jv,) = torch.autograd.grad(p, s, v)
+            s2, s3 = p.detach()[0, 0].pow(2).sum(), p.detach()[0, 0].pow(3).sum()
+            measured = float(jv.pow(2).sum(2).mean())
+            assert abs(measured / float(s2 - 2 * s3 + s2 ** 2) - 1) < 0.1, (gap, K)
+            ys.append(math.sqrt(measured / K))
+        assert abs(_slope(Ks, ys) - slope) < 0.05, (gap, _slope(Ks, ys))
+
+
+def _sharpen(monkeypatch, gap: float) -> None:
+    """Offset key 0's score by gap * ln(visible keys) in every row of every executed softmax (scores laid out
+    (batch, queries, keys, ...)). The offset is a constant, not a function of any parameter: it moves p, not the
+    gradients' paths."""
+    run = Softmax.run
+
+    def offset(self, op, xs, w, ctx):
+        s = xs[0]
+        bias = torch.zeros(s.shape[1:3], dtype=s.dtype)
+        bias[:, 0] = gap * torch.log(torch.arange(1, s.shape[1] + 1, dtype=s.dtype))
+        return run(self, op, [s + bias.view(1, *bias.shape, *[1] * (s.dim() - 3))], w, ctx)
+    monkeypatch.setattr(Softmax, "run", offset)
+
+
+_SCORE_PARAMS = ("W_q", "W_k")
+
+
+def _score_steps(T: int, seed: int, optimizer) -> np.ndarray:
+    """Per parameter of `_SCORE_PARAMS`, one step of it alone at its derived lr from the same state and gradient on the
+    executed `attention_block` (causal, T positions), over the queries with >= T/2 visible keys: (RMS change of the
+    probabilities, RMS change of the attention output, mean sum_k p_k^2)."""
+    graph, d, rules = _derived(attention_block, optimizer)
+    torch.manual_seed(seed)
+    base = {"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8}
+    model = GraphModel(graph, d, rules, Shape(base, {"seq": T / 16, "width": 1}, {})).double()
+    groups = param_groups(model, 1e-2, 1e-12, optimizer=optimizer, base_betas=(0.9, 0.99))
+    tokens, targets = torch.randint(0, 64, (1, T)), torch.randint(0, 64, (1, T))
+    (y,), before = model(tokens, record=True)
+    loss_fn([y], targets).backward()
+    start = {key: w.detach().clone() for key, w in model.params.items()}
+    p, rows = before["probs"][0], slice(T // 2, T)
+    visible = torch.ones(T, T, dtype=torch.bool).tril().view(1, T, T, 1).expand_as(p)[:, rows]
+    energy = float(p[:, rows].pow(2).sum(2).mean())
+    out = []
+    for name in _SCORE_PARAMS:
+        EngineOptimizer([g for g in groups if g["name"].startswith(name)]).step()
+        with torch.no_grad():
+            _, after = model(tokens, record=True)
+            for key, w in model.params.items():
+                w.copy_(start[key])
+        out.append((_rms((after["probs"][0] - p)[:, rows][visible]),
+                    _rms((after["attn"][0] - before["attn"][0])[:, rows]), energy))
+    return np.array(out)
+
+
+def _regime(optimizer, gap: float, monkeypatch, seeds: int) -> np.ndarray:
+    """`_score_steps` per T in `_TS` and seed (paired across gaps): (T, seed, parameter, (dp, dout, sum p^2))."""
+    _sharpen(monkeypatch, gap)
+    r = np.array([[_score_steps(T, 1000 * seed + T, optimizer) for seed in range(seeds)] for T in _TS])
+    monkeypatch.undo()
+    return r
+
+
+_TS = [32, 64, 128, 256, 512, 1024]
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_sharp_attention_keeps_the_score_lrs(optimizer, monkeypatch):
+    """Score offsets of 0, 1, 3 ln T on key 0 (spread; sharp; saturated). Delta out_i = Cov_p(Delta s_i, v)
+    <= (Var_p Delta s_i Var_p v)^1/2, and a row's gradient mass sum_k |dL/ds_ik| = E_p|g_i . (v_k - out_i)| does not
+    grow with sharpness, so neither W_q's nor W_k's step (key 0's self term q_i q_i^T included) exceeds the aligned
+    reading the lr is derived from: sharp/spread output slope 0. The alternative (Delta s independent of v) is the
+    softmax gain sqrt(S2 ratio), slope ~1/2 from the measured S2; the decision is at the midpoint, with the per-seed
+    slopes' 2 SE.
+    The probabilities' change grows (the per-entry rule under-estimates); saturated falls (lazy). The spread slope (Adam
+    0, SGD -1/2: the use-mean step's incoherent cross-position term, item 5) is pinned only. W_v reads no softmax
+    derivative: not a case."""
+    _, d, rules = _derived(attention_block, optimizer)
+    assert "spread attention" in {s.name for s in d.stated}
+    spread, sharp = (_regime(optimizer, gap, monkeypatch, 12) for gap in (0.0, 1.0))
+    saturated = _regime(optimizer, 3.0, monkeypatch, 3).mean(1)
+    for i, name in enumerate(_SCORE_PARAMS):
+        assert rules[name].lr.get("seq") == 0, name
+        spread_i, sharp_i, saturated_i = spread[:, :, i], sharp[:, :, i], saturated[:, i]
+        assert spread_i[-1, :, 2].mean() < 0.01 and sharp_i[:, :, 2].min() > 0.1 and saturated_i[:, 2].min() > 0.99
+        mean_spread, mean_sharp = spread_i.mean(1), sharp_i.mean(1)
+        assert _slope(_TS, mean_sharp[:, 0] / mean_spread[:, 0]) > 0.3, name
+        alternative = _slope(_TS, np.sqrt(mean_sharp[:, 2] / mean_spread[:, 2]))
+        slopes = np.array([_slope(_TS, sharp_i[:, s, 1] / spread_i[:, s, 1]) for s in range(spread_i.shape[1])])
+        upper = slopes.mean() + 2 * slopes.std(ddof=1) / math.sqrt(len(slopes))
+        assert upper < alternative / 2, (name, slopes, alternative)
+        assert _slope(_TS, saturated_i[:, 1] / mean_spread[:, 1]) < -1.25, name
+        assert abs(_slope(_TS, mean_spread[:, 1]) - (0.0 if optimizer is ADAM else -0.5)) < 0.2, name
+
+
+# ----- 2. contract backward at init -----------------------------------------------------------------------------------
 
 def _uniform_ds(g: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     """Score gradient at constant scores (uniform causal attention) for output gradient g, values v."""
@@ -122,41 +248,129 @@ def test_common_part_constant_over_keys_is_annihilated():
     assert torch.allclose(ds @ (m + xi), ds @ xi, rtol=0, atol=1e-11)
 
 
-def _da_ratio(T: int, beta: float, shared: bool, seed: int, D: int = 32) -> float:
-    """RMS(da) / (RMS(dP) RMS(b)) over mid rows, tokens uniform over T^beta types (repeated content)."""
+def _da_ratio(T: int, beta: float, seed: int, D: int = 32) -> float:
+    """RMS(da) / (RMS(dP) RMS(b)) over mid rows, tokens uniform over T^beta types (repeated content), keys and values
+    from separate tables."""
     g = _gen(seed)
     V = round(T ** beta)
     tok = torch.randint(0, V, (T,), generator=g)
     x = torch.randn(V, D, generator=g, dtype=DT)[tok]
-    xv = x if shared else torch.randn(V, D, generator=g, dtype=DT)[tok]
+    xv = torch.randn(V, D, generator=g, dtype=DT)[tok]
     wk, wv = (torch.randn(D, D, generator=g, dtype=DT) / D ** 0.5 for _ in range(2))
     b, v = x @ wk, xv @ wv
     grad = torch.randn(T, D, generator=g, dtype=DT)
     da = _uniform_ds(grad, v) @ b
     mask = torch.ones(T, T, dtype=torch.bool).tril()
     mid = slice(T // 4, 3 * T // 4)
-    rms = lambda t: float(t.pow(2).mean().sqrt())   # noqa: E731
-    return rms(da[mid]) / rms((grad @ v.T)[mask]) / rms(b)
+    return _rms(da[mid]) / _rms((grad @ v.T)[mask]) / _rms(b)
 
 
 def test_repeated_content_matches_beta_model():
     """Repeated tokens (K_eff = T^beta) with keys and values from separate tables: da ~ T^-beta/2 relative
     (rule's init reading, beta = 1/2: slope -1/4; independent positions would give -1/2)."""
     Ts = [64, 256, 1024]
-    slopes = [_slope(Ts, [_da_ratio(T, 0.5, False, seed) for T in Ts]) for seed in range(2)]
+    slopes = [_slope(Ts, [_da_ratio(T, 0.5, seed) for T in Ts]) for seed in range(2)]
     assert abs(np.mean(slopes) + 0.25) < 0.08, slopes
 
 
-def test_shared_input_adds_a_term_the_init_reading_misses():
-    """Keys and values from the same input (real attention), independent positions (beta = 1): the key-value
-    correlation through the input gives da a T-independent part of relative size n^-1/2, so at T >> n the slope
-    is well above the rule's -1/2 (it tends to 0)."""
-    Ts = [256, 1024]
-    slope = np.mean([_slope(Ts, [_da_ratio(T, 1.0, True, seed) for T in Ts]) for seed in range(2)])
-    assert slope > -0.3, slope
+def _attention_query_grad(T: int, D: int, n: int, shared: bool, seed: int, batch: int = 4):
+    """dq of one head through the executed ops (q, k, v = x W, contract with factor 1/n, causal softmax, attend), the
+    keys' and values' input x (B, T, D), the weights, probabilities and output gradient; ``shared``: v reads x
+    (real attention), else an independent table (the null: no key-value correlation)."""
+    g = _gen(seed)
+    x = torch.randn(batch, T, D, generator=g, dtype=DT)
+    xv = x if shared else torch.randn(batch, T, D, generator=g, dtype=DT)
+    wq, wk, wv = (torch.randn(D, n, generator=g, dtype=DT) / D ** 0.5 for _ in range(3))
+    q = (x @ wq).requires_grad_(True)
+    p = causal_softmax(torch_ops.contract(q, x @ wk, 1, 1 / n))
+    out = attend(p, xv @ wv)
+    grad = torch.randn(out.shape, generator=g, dtype=DT)
+    (dq,) = torch.autograd.grad(out, q, grad)
+    return dq, x, xv, wk, wv, p.detach(), grad
 
 
-# ----- 3. norm backward: radial fraction ------------------------------------------------------------------------
+def test_query_gradient_is_the_attended_cross_covariance():
+    """Exact on the executed ops: dq_t = f W_k^T Cov_p_t(x, x_v) W_v g_t, the covariance under row t's weights, for keys
+    and values read from one input (x_v = x) and from independent tables (the null)."""
+    for shared in (True, False):
+        dq, x, xv, wk, wv, p, grad = _attention_query_grad(40, 12, 4, shared, 0, batch=2)
+        mean, mean_v = p @ x, p @ xv
+        cov = torch.einsum("btk,bki,bkj->btij", p, x, xv) - mean[..., :, None] * mean_v[..., None, :]
+        expected = torch.einsum("in,btij,jm,btm->btn", wk, cov, wv, grad) / 4
+        assert torch.allclose(dq, expected, rtol=0, atol=1e-12)
+
+
+def _excess(T: int, D: int, n: int, shared: bool, seeds: range = range(24)) -> tuple[float, float]:
+    """(ms(dq) / ms(dq of the null) - 1, mean T_eff / D) over the rows past T/2, T_eff = (1 - sum p^2)^2 / sum p^2."""
+    rows = slice(T // 2, None)
+    ms, null, t_eff = [], [], []
+    for seed in seeds:
+        dq, *_, p, _ = _attention_query_grad(T, D, n, shared, seed)
+        ms.append(float(dq[:, rows].pow(2).mean()))
+        null.append(float(_attention_query_grad(T, D, n, False, 1000 + seed)[0][:, rows].pow(2).mean()))
+        energy = p[:, rows].pow(2).sum(-1)
+        t_eff.append(float(((1 - energy) ** 2 / energy).mean()))
+    return np.mean(ms) / np.mean(null) - 1, np.mean(t_eff) / D
+
+
+@pytest.mark.parametrize("D, T, n", [(16, 64, 8), (16, 256, 8), (32, 256, 8), (16, 128, 4), (16, 128, 16)])
+def test_shared_input_excess_is_effective_keys_over_fan_in(D, T, n):
+    """Mean square of W_k^T Cov_p(x) W_v g: coherent (1 - sum p^2)^2 |W_k^T W_v g|^2 ~ n/D against the independent
+    reading's sum p^2 n (per |g|^2; Var(g.(v_k - vbar)) = (1 - 2 p_k + sum p^2) |g|^2 taken as |g|^2, near-uniform
+    rows), so ms(dq) = reading x (1 + T_eff / D): the crossover is T_eff ~ D, the keys' and values' fan-in, whatever
+    the head dim n. Band: +-25%, holding the measured spread over these cases."""
+    excess, predicted = _excess(T, D, n, True)
+    assert predicted > 2 and 0.75 < excess / predicted < 1.25, (excess, predicted)
+
+
+def test_independent_tables_add_no_excess():
+    """The null: values from an independent table. Threshold: 3 seed spreads of its excess over another null draw
+    (six groups of 24 seeds at D = 16, T = 128)."""
+    excess, _ = _excess(128, 16, 8, False)
+    assert abs(excess) < 0.17, excess
+
+
+def _with_shared_input_term(monkeypatch):
+    """Contract's backward to the queries also carrying the shared-input term: keys' mean part of relative size D^-1/2,
+    D the width of the input the keys are read from (`_attention_query_grad`)."""
+    real = Contract.backward
+
+    def backward(self, op, xs, g, p, factor, a):
+        dq, dk = real(self, op, xs, g, p, factor, a)
+        width = total_size(op.inputs[1].producer.inputs[0].dims)
+        with gradient_of(0):                                    # the term is part of the queries' gradient
+            term = CONTRACT_BACKWARD_KEYS.exponent(grad=g, factor=factor, count=op.attrs["keys"],
+                                                   mean=xs[1] - width * Fraction(1, 2), noise=xs[1])
+        return [mono_max([dq, *term]), dk]
+    monkeypatch.setattr(Contract, "backward", backward)
+
+
+FIELDS = ("multiplier", "init_std", "lr", "eps")
+
+
+@pytest.mark.parametrize("name, read", [("SGD", "lr"), ("ADAM", "eps"), ("MUON", "eps"), ("LION", None)])
+def test_shared_input_term_reaches_rules_only_under_the_init_reading(monkeypatch, name, read):
+    """Every emitted multiplier, init, lr and eps of attention_block with and without the missed term. Under the
+    default (training) reading none changes: the aligned reading bounds the term, and the init gradient enters only
+    through `ParamResult.grad_peak`, the max of the two. Under `gradient_scale=INIT` the gradient-reading coefficient
+    of W_q and of the norm gain feeding it moves by (T / D)^(1/2) once T > D: SGD's lr is overstated (unsafe), Adam's
+    and Muon's eps understated; Lion reads no gradient scale."""
+    optimizer = getattr(calculus, name)
+    plain = {s: _derived(attention_block, optimizer, assumptions=Assumptions(gradient_scale=s))[2]
+             for s in GradientScale}
+    _with_shared_input_term(monkeypatch)
+    shift = Mono.of(seq=Fraction(1, 2), width=Fraction(-1, 2))
+    for scale in GradientScale:
+        patched = _derived.__wrapped__(attention_block, optimizer, assumptions=Assumptions(gradient_scale=scale))[2]
+        changed = {(p, f): (getattr(r, f), getattr(patched[p], f)) for p, r in plain[scale].items() for f in FIELDS
+                   if getattr(r, f) != getattr(patched[p], f)}
+        expected = {("W_q", read), ("ln", read)} if scale == GradientScale.INIT and read else set()
+        assert set(changed) == expected, (scale, changed)
+        for old, new in changed.values():
+            assert new == (old.min(old - shift) if read == "lr" else old.max(old + shift)), (old, new)
+
+
+# ----- 3. norm backward: radial fraction ------------------------------------------------------------------------------
 
 def _exact_over_bound(u: torch.Tensor, x: torch.Tensor, eps: float = 1e-12) -> float:
     """rms_norm_backward's exact mean(dx^2) over the rule's bound mean(u^2) / (ms + eps), summed over rows."""
@@ -174,7 +388,8 @@ def test_norm_backward_exact_formula_is_autograd():
     u = u + 3 * x.detach()                              # a large radial part, so the deficit is visible
     (dx,) = torch.autograd.grad(torch_ops.norm(x, (-1,)), x, u)
     ms = x.detach().pow(2).mean(-1) + 1e-12
-    assert abs(float(dx.pow(2).mean(-1).sum() / (u.pow(2).mean(-1) / ms).sum()) - _exact_over_bound(u, x.detach())) < 1e-12
+    ratio = float(dx.pow(2).mean(-1).sum() / (u.pow(2).mean(-1) / ms).sum())
+    assert abs(ratio - _exact_over_bound(u, x.detach())) < 1e-12
 
 
 def test_random_gradient_radial_fraction_is_inverse_width():
@@ -200,3 +415,655 @@ def test_radial_part_lowers_by_a_constant_only():
         t = t - (t * x).sum(-1, keepdim=True) / x.pow(2).sum(-1, keepdim=True) * x   # exactly tangential
         u = t + 1.0 * x
         assert abs(_exact_over_bound(u, x) - 0.5) < 0.05
+
+
+def _radial_shares(model, tokens, loss) -> dict[str, float]:
+    """cos^2(u, x) of every norm (u = gain * output gradient), |u|^2-weighted over its rows, on the shipped
+    GraphModel."""
+    model.tape = []
+    model.zero_grad()
+    outs, _ = model(tokens)
+    norms = [(op, layer, xs[0].detach(), out) for op, layer, xs, out in model.tape if op.kind == "norm"]
+    model.tape = None
+    for *_, out in norms:
+        out.retain_grad()
+    loss(outs).backward()
+    shares = {}
+    for op, layer, x, out in norms:
+        assert op.attrs["over"].axes is None     # a trailing reduction: its statistic's axes are the last ones
+        axes = tuple(range(-len(op.attrs["over"].extents), 0))
+        u = out.grad if op.param is None else out.grad * model.used_parameter(op, layer).detach()
+        radial = (u * x).sum(axes) ** 2 / x.pow(2).sum(axes)     # rows without gradient drop out of the weighting
+        shares[f"{op.output.name}@{layer}"] = float(radial.sum() / u.pow(2).sum())
+    return shares
+
+
+def _qk_transformer(stream: str) -> Graph:
+    return deep_transformer(stream=stream, qk_norm=True)
+
+
+def _trained_transformer_shares(stream: str, widths=(64, 128, 256), steps: int = 30,
+                                seed: int = 0) -> dict[int, dict[str, float]]:
+    """Radial share of every norm (in execution order) of the zoo transformer (qk-norm) after engine-Adam steps on a
+    learnable task (next token = token + 1)."""
+    graph, d, rules = _derived(_qk_transformer, ADAM, (stream,), init_independent_of=("depth",))
+    base = {"vocab": 16, "d_model": widths[0], "heads": widths[0] // 8, "head_dim": 8, "d_ff": 2 * widths[0]}
+    result = {}
+    for n in widths:
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d, rules, Shape(base, {"width": n / widths[0], "depth": 1.0}, {"stream": 2})).to(DT)
+        opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99)))
+        g = _gen(100 + seed)
+        for _ in range(steps):
+            tokens = torch.randint(0, 16, (4, 8), generator=g)
+            opt.zero_grad()
+            loss_fn(model(tokens)[0], (tokens + 1) % 16).backward()
+            opt.step()
+        probe = torch.randint(0, 16, (8, 8), generator=g)
+        result[n] = _radial_shares(model, probe, lambda outs: loss_fn(outs, (probe + 1) % 16))
+    return result
+
+
+_NORM_SLOPE_SD = 0.033   # per-seed sd of a non-final norm's slope, pooled over both streams' norms (seeds 0-5)
+
+
+def test_trained_tangential_share_excludes_the_inverse_width_rate():
+    """Pre-norm and normalised-stream (nGPT stream, not the Sphere optimizer) zoo transformers after engine-Adam
+    training, widths 64-256, 3 seeds. Every norm's tangential share 1 - cos^2 (= exact / bound) has a seed-mean width
+    slope above -1/2, half the alternative's -1 (`test_radial_loss_head_makes_the_engine_over_estimate`): the rate at
+    which the bound over-estimates in exponent is excluded. The final norm before the readout may carry a small
+    exponent: its slope is below 0 plus 3 SE of its seeds. Every other norm is flat with a small radial share: seed-mean
+    cos^2 <= 0.3 at each width, |slope| below 3 SE of a 3-seed mean at the pooled per-seed spread."""
+    for stream in ("prenorm", "normalized"):
+        runs = [_trained_transformer_shares(stream, seed=seed) for seed in range(3)]
+        ws = sorted(runs[0])
+        *inner, final = runs[0][ws[0]]
+        for name in (*inner, final):
+            cos2 = np.array([[run[n][name] for n in ws] for run in runs])
+            slopes = np.array([_slope(ws, 1 - c) for c in cos2])
+            assert slopes.mean() > -0.5, (stream, name, slopes)
+            if name == final:
+                assert slopes.mean() < 3 * slopes.std(ddof=1) / math.sqrt(len(runs)), (stream, name, slopes)
+            else:
+                assert cos2.mean(0).max() <= 0.3, (stream, name, cos2)
+                assert abs(slopes.mean()) < 3 * _NORM_SLOPE_SD / math.sqrt(len(runs)), (stream, name, slopes)
+
+
+def _radial_head_graph(radial: bool) -> Graph:
+    """input -> W_in (width) -> norm (gain) -> readout; with ``radial`` the norm output also feeds a loss itself."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    y = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "W_in"), "ln")
+    if radial:
+        g.loss(y)
+    g.loss(g.linear(y, g.dim("out"), "W_out"))
+    return g
+
+
+def _radial_head_slopes(radial: bool, seed: int, widths=(64, 128, 256, 512, 1024)):
+    """At init, with a linear loss on the readout (an O(1) output gradient) and 1/2 |y|^2 on a radial head: the
+    width slope of the measured gradient RMS at the norm's input, the exponent `derive` emits for it, and the slope
+    of 1 - cos^2(u, x)."""
+    graph, d, rules = _derived(_radial_head_graph, ADAM, (radial,))
+    (norm,) = [op for op in graph.ops if op.kind == "norm"]
+    grads, tangential = [], []
+    for n in widths:
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d, rules, Shape({"in": 16, "hidden": widths[0], "out": 8},
+                                                  {"width": n / widths[0]}, {})).to(DT)
+        g = _gen(100 + seed)
+        x, target = torch.randn(32, 4, 16, generator=g, dtype=DT), torch.randn(32, 4, 8, generator=g, dtype=DT)
+        outs, rec = model(None, inputs={"x": x}, record=True, retain_grad=True)
+        ((outs[-1] * target).sum(-1).mean() + sum(0.5 * o.pow(2).sum(-1).mean() for o in outs[:-1])).backward()
+        (h,), (y,) = rec["W_in"], rec["ln"]
+        grads.append(float(h.grad.pow(2).mean().sqrt()))
+        h, u = h.detach(), y.grad * model.used_parameter(norm, 0).detach()
+        tangential.append(float(1 - ((u * h).sum(-1) ** 2 / (u.pow(2).sum(-1) * h.pow(2).sum(-1))).mean()))
+    return _slope(widths, grads), float(d.grad[norm.inputs[0].name].get("width")), _slope(widths, tangential)
+
+
+def test_radial_loss_head_makes_the_engine_over_estimate():
+    """A loss read off a norm's output with O(1) per-entry sensitivity (1/2 |y|^2, a function of |y| alone) adds a
+    gradient along x that the norm annihilates. Predicted: 1 - cos^2 ~ n^-1, and the gradient reaching the norm's
+    input falls n^-1/2 below the exponent `derive` emits (the rule reads |u|, the tangential part is n^-1/2 of it).
+    Null (no radial head): the measured slope matches the engine's. Thresholds: half of each predicted gap."""
+    for seed in range(3):
+        measured, engine, _ = _radial_head_slopes(False, seed)
+        assert abs(measured - engine) < 0.25, (seed, measured, engine)
+        measured, engine, tangential = _radial_head_slopes(True, seed)
+        assert measured - engine < -0.25, (seed, measured, engine)
+        assert tangential < -0.5, (seed, tangential)
+
+
+# ----- 4. gain / lerp second-order terms ------------------------------------------------------------------------------
+
+LOGIT_RATIOS = [1, 2, 4, 8]                        # d_model 32..256
+
+
+def _first_order(monkeypatch):
+    """Gain and lerp deltas without their grown (second-order) terms: GAIN_DELTA / LERP_DELTA read without ``grown``."""
+    monkeypatch.setattr(Gain, "delta", lambda self, op, xs, dxs, p, ctx: R._present(
+        GAIN_DELTA, sigma=p.sigma, dx=dxs[0], mu=p.mu, x=xs[0]))
+    monkeypatch.setattr(Lerp, "delta", lambda self, op, xs, dxs, p, ctx: R._present(
+        LERP_DELTA, da=dxs[0], db=dxs[1], sigma=p.sigma, mu=p.mu, a=xs[0], b=xs[1]))
+
+
+def _second_order_step(derived, shape: Shape, param: str, forward, loss, parts) -> dict[str, float]:
+    """One `EngineOptimizer` Adam step of every group under ``derived``; ``parts(rec0, rec1, w, dw)`` splits the exact
+    output change into (input x, its change dx, first-order part, second-order part) of ``param``'s op."""
+    graph, d, rules = derived
+    model = GraphModel(graph, d, rules, shape).double()
+    groups = param_groups(model, 0.03, 1e-12, optimizer=ADAM, base_betas=(0.9, 0.99))
+    (lr,) = [g["lr"] for g in groups if g["name"].startswith(f"{param}__")]
+    opt = EngineOptimizer(groups)
+    w0 = model.params[f"{param}__0"].detach().clone()
+    (y0,), rec0 = forward(model)
+    loss(y0).backward()
+    opt.step()
+    with torch.no_grad():
+        (y1,), rec1 = forward(model)
+    dw = model.params[f"{param}__0"].detach() - w0
+    x, dx, first, second = parts(rec0, rec1, w0, dw)
+    torch.testing.assert_close(y1 - y0.detach(), first + second, rtol=0, atol=1e-12)
+    return {"lr": lr, "x": _rms(x), "dx": _rms(dx), "dw/w": _rms(dw) / _rms(w0),
+            "second/first": _rms(second) / _rms(first)}
+
+
+def _logit_scale_graph() -> Graph:
+    return deep_transformer(logit_scale=True)
+
+
+def _logit_gain_step(derived, ratio: float, seed: int) -> dict[str, float]:
+    """`deep_transformer(logit_scale=True)`: the logit scale's exact change (x + dx)(w + dw) - x w = dx w + x dw + dx dw
+    (claims.GAIN_DELTA)."""
+    base = {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}
+    tokens = torch.randint(0, 32, (4, 8), generator=_gen(100 + seed))
+
+    def parts(rec0, rec1, w0, dw):
+        x0 = rec0["unembed"][0]
+        dx = rec1["unembed"][0] - x0
+        return x0, dx, dx * w0 + x0 * dw, dx * dw
+
+    torch.manual_seed(seed)
+    return _second_order_step(derived, Shape(base, {"width": ratio, "depth": 1.0}, {"stream": 1}), "logit_scale",
+                              lambda model: model(tokens, record=True), lambda y: loss_fn([y], tokens), parts)
+
+
+def _mean_slope(runs, key) -> float:
+    """Slope over LOGIT_RATIOS of ``key``, per seed (runs[seed][ratio]), averaged over the seeds."""
+    return float(np.mean([_slope(LOGIT_RATIOS, [r[key] for r in seed]) for seed in runs]))
+
+
+def test_logit_gain_second_order_term_binds_the_logit_scale_lr(monkeypatch):
+    """GAIN_DELTA's dx dw (grown + dx) dominates only if dx > x and dw > w. The logit scale's input (muP logits) is
+    n^-1/2 at init and changes by ~1 in one step, so the term is what sets its lr: with it, lr 1 and dx dw / (first
+    order) is constant in n; derived without it, lr n^1/2 and the dropped term outgrows every kept one (slope +1/2)."""
+    engine = _derived(_logit_scale_graph, ADAM, init_independent_of=("depth",))
+    _first_order(monkeypatch)
+    first_order = _derived.__wrapped__(_logit_scale_graph, ADAM, init_independent_of=("depth",))
+    assert first_order[2]["logit_scale"].lr == engine[2]["logit_scale"].lr + Mono.of(width=Fraction(1, 2))
+    for derived, shift in ((engine, 0.0), (first_order, 0.5)):
+        runs = [[_logit_gain_step(derived, r, seed) for r in LOGIT_RATIOS] for seed in range(3)]
+        assert abs(_mean_slope(runs, "lr") - shift) < 1e-9                       # the executed group's lr
+        assert abs(_mean_slope(runs, "x") + 0.5) < 0.05                           # muP logits at init
+        # dx = a + b n^-1/2 (readout update + W0 dh): dx / x between 0 (dx ~ x, the null) and 1/2
+        assert 0.25 < _mean_slope(runs, "dx") - _mean_slope(runs, "x") < 0.55
+        assert abs(_mean_slope(runs, "second/first") - shift) < 0.05, shift
+        if derived is engine:                                                     # dw << w, constant in n
+            assert all(r["dw/w"] < 0.1 for seed in runs for r in seed) and abs(_mean_slope(runs, "dw/w")) < 1e-6
+
+
+def _lerp_heads() -> Graph:
+    """Two muP readouts (n^-1/2 at init, changing by ~1) mixed by a learned lerp: LERP_DELTA's grown + da / db case."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h")
+    g.loss(g.lerp(g.linear(h, d_out, "W_a"), g.linear(h, d_out, "W_b"), "mix", "fac", dims=(d_out,)))
+    return g
+
+
+def _lerp_heads_step(derived, ratio: float, seed: int) -> dict[str, float]:
+    """`_lerp_heads`: the mix's exact change (1 - w) da + w db + dw (b - a) + dw (db - da) (claims.LERP_DELTA); x is
+    the endpoint a."""
+    gen = _gen(100 + seed)
+    x = torch.randn(16, 8, generator=gen, dtype=DT)
+    t = torch.randn(16, 64, generator=gen, dtype=DT)
+
+    def parts(rec0, rec1, w0, dw):
+        a, b = rec0["W_a"][0], rec0["W_b"][0]
+        da, db = rec1["W_a"][0] - a, rec1["W_b"][0] - b
+        return a, da, (1 - w0) * da + w0 * db + dw * (b - a), dw * (db - da)
+
+    torch.manual_seed(seed)
+    return _second_order_step(derived, Shape({"in": 8, "hidden": 32, "out": 64}, {"width": ratio}, {}), "fac",
+                              lambda model: model(None, inputs={"x": x}, record=True),
+                              lambda y: ((y - t) ** 2).sum(-1).mean(), parts)
+
+
+def test_lerp_second_order_term_binds_a_mix_of_readouts(monkeypatch):
+    """LERP_DELTA's dw da (grown + da) dominates only if an endpoint changes by more than its init scale (da > a): a
+    lerp of two muP readouts. With it the weight's lr is 1; derived without it, n^1/2, and dw (db - da) / (first order)
+    grows like n^1/2. The paired (same seed) slope difference cancels the finite-width drift of both."""
+    engine = _derived(_lerp_heads, ADAM)
+    _first_order(monkeypatch)
+    first_order = _derived.__wrapped__(_lerp_heads, ADAM)
+    assert first_order[2]["fac"].lr == engine[2]["fac"].lr + Mono.of(width=Fraction(1, 2))
+    kept, dropped = ([[_lerp_heads_step(derived, n, seed) for n in LOGIT_RATIOS] for seed in range(3)]
+                     for derived in (engine, first_order))
+    assert abs(_mean_slope(kept, "lr")) < 1e-9 and abs(_mean_slope(dropped, "lr") - 0.5) < 1e-9
+    assert abs(_mean_slope(kept, "x") + 0.5) < 0.1                               # muP readouts at init
+    assert 0.25 < _mean_slope(kept, "dx") - _mean_slope(kept, "x") < 0.55       # da / a grows: the binding case
+    for key in ("dw/w", "second/first"):                                         # 0 vs 1/2: the dropped term outgrows
+        assert abs(_mean_slope(dropped, key) - _mean_slope(kept, key) - 0.5) < 0.05, key
+    assert _mean_slope(kept, "second/first") < 0.25                              # nearer 0 than 1/2
+
+
+# ----- 5. positions sum and batch noise -------------------------------------------------------------------------------
+
+def _mlp() -> Graph:
+    return mlp(biases=False)
+
+
+_MLP_BASE = {"in": 8, "hidden": 32, "out": 16}
+WEAK = TrainingScale.weak_force()
+_DOMINANCE = WEAK.moments()[2]   # sde's two-moment dominance, the noise-count condition
+
+
+def _mlp_model(batch: float = 1, tokens: float = 1) -> GraphModel:
+    torch.manual_seed(0)
+    shape = Shape(_MLP_BASE, {"width": 1, "batch": batch, "tokens": tokens}, {})
+    return GraphModel(*_derived(_mlp, ADAM, training=WEAK), shape).to(DT)
+
+
+def _noise_targets(x: torch.Tensor, gen: torch.Generator) -> torch.Tensor:
+    return torch.randn(*x.shape[:-1], _MLP_BASE["out"], generator=gen, dtype=DT)
+
+
+def _mse(model: GraphModel, x: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
+    (y,), _ = model(None, inputs={"x": x})
+    return ((y - t) ** 2).sum(-1).mean()
+
+
+def _per_draw_grads(model: GraphModel, x: torch.Tensor, t: torch.Tensor) -> dict[str, torch.Tensor]:
+    params = {name: p.detach() for name, p in model.named_parameters()}
+
+    def loss(p, xs, ts):
+        (y,), _ = torch.func.functional_call(model, p, (None,), {"inputs": {"x": xs}})
+        return ((y - ts) ** 2).sum(-1).mean()
+
+    return torch.func.vmap(torch.func.grad(loss), in_dims=(None, 0, 0))(params, x, t)
+
+
+def _gradient_noise(B: int, P: int, r: int, draws: int, seed: int) -> dict[str, float]:
+    """RMS over entries of the across-draw std of the mean-loss gradient; each draw is B sequences of P positions
+    holding P / r distinct inputs repeated r times (targets too), so the noise count is B P / r."""
+    gen = _gen(seed)
+    x = torch.randn(draws, B, P // r, _MLP_BASE["in"], generator=gen, dtype=DT)
+    t = _noise_targets(x, gen)
+    grads = _per_draw_grads(_mlp_model(), x.repeat_interleave(r, 2), t.repeat_interleave(r, 2))
+    return {name: float(g.var(0).mean().sqrt()) for name, g in grads.items()}
+
+
+def test_use_mean_gradient_noise_is_one_use_over_sqrt_p_noise():
+    """The CLT on a mean of iid / exactly repeated draws: the step's gradient (the mean over its K = B P uses) has noise
+    one use's sigma / sqrt(P_noise), P_noise = B P / r distinct draws however they split into sequences and positions;
+    dividing by sqrt(K) instead is off by sqrt(r)."""
+    single = _gradient_noise(1, 1, 1, draws=8000, seed=0)
+    for B, P, r in ((1, 8, 1), (4, 8, 1), (1, 8, 4), (4, 8, 4), (2, 16, 2)):
+        noise = _gradient_noise(B, P, r, draws=2000, seed=1)
+        for name, std in noise.items():
+            assert abs(std * math.sqrt(B * P / r) / single[name] - 1) < 0.05, (B, P, r, name)
+            if r == 4:
+                assert abs(std * math.sqrt(B * P) / single[name] - 1) > 0.5, (B, P, r, name)
+
+
+def _positions_graph(positions: Mono = Mono.of(positions=1)) -> Graph:
+    graph = Graph(positions=positions)
+    n = graph.dim("hidden", width=1)
+    h = graph.input("x", graph.dim("in"))
+    h = graph.act(graph.linear(h, n, "W_in"), "relu", name="h0")
+    h = graph.act(graph.linear(h, n, "W_h1"), "relu", name="h1")
+    graph.loss(graph.linear(h, graph.dim("out"), "W_out"))
+    return graph
+
+
+def test_engine_eps_is_one_use_gradient_times_batch_noise():
+    """eps = one use's gradient (rules.param_activation, the use-mean step's) x B^-1/2: the positions axis adds no sum
+    factor (the readout's eps has none; the hidden weights' sqrt(positions) is the readout's sign-diluted trained
+    size)."""
+    _, derivation, rules = _derived(_positions_graph, ADAM, training=WEAK)
+    readout = derivation.params["W_out"]
+    assert readout.grad == Mono()
+    assert rules["W_out"].eps == Mono.of(batch="-1/2")
+    assert readout.mu.value({"width": 64, "positions": 4}) == 2 * readout.mu.value({"width": 64, "positions": 1})
+    for name in ("W_in", "W_h1"):
+        assert derivation.params[name].grad == readout.mu, name
+        assert rules[name].eps == readout.mu + Mono.of(batch="-1/2"), name
+
+
+def test_parameterize_composes_sign_coherence_and_sde_factors():
+    """Documents the composition `PER_TOKEN_POSITIONS` forbids: parameterize's lr is the sign-coherence lr
+    (positions) times the SDE factor, so on a ray with positions grown with B both carry B^1/2. Held positions
+    (ratio 1) leave every coefficient of every group equal to the graph without the axis: the SDE's sqrt(B) / n
+    alone."""
+    width = _derived(_positions_graph, ADAM)[2]
+    pos_rules = _derived(_positions_graph, ADAM, training=WEAK)[2]
+    sde_lr = schedule(Elementwise(), WEAK).lr
+    assert sde_lr == Mono.of(batch="1/2", tokens="-1/2")
+    for name, rule in pos_rules.items():
+        assert rule.lr == width[name].lr + sde_lr, name
+    held_ray = {"batch": 1, "width": 2}
+    assert pos_rules["W_out"].lr.at(held_ray) == (sde_lr + Mono.of(width=-1)).at(held_ray)
+    assert all(_DOMINANCE in r.assumes and PER_TOKEN_POSITIONS in r.assumes for r in pos_rules.values())
+    plain = _derived(_positions_graph, ADAM, (Mono(),), training=WEAK)[2]
+    assert all(_DOMINANCE in r.assumes and PER_TOKEN_POSITIONS not in r.assumes for r in plain.values())
+    assert all(PER_TOKEN_POSITIONS not in r.assumes for r in width.values())
+    coefficients = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+    for p in (1 / 16, 4):
+        for name, rule in pos_rules.items():
+            for c in coefficients:
+                held = getattr(rule, c).value({"width": 1, "positions": 1, "batch": p, "tokens": 1})
+                assert held == getattr(plain[name], c).value({"width": 1, "batch": p, "tokens": 1}), (name, c)
+
+
+@pytest.mark.parametrize("axis", ["batch", "tokens"])
+def test_positions_grown_by_the_training_scale_are_refused(axis):
+    """Only literal axis sharing is caught (positions naming batch / tokens); positions = seq with seq growing B is
+    not visible in the IR and stays a stated assumption (`PER_TOKEN_POSITIONS`)."""
+    d = derive_for(_positions_graph(Mono.of(**{axis: 1})), ADAM)
+    with pytest.raises(ValueError, match="per token"):
+        parameterize(d, ADAM, training=WEAK)
+    parameterize(d, ADAM)
+
+
+_POS_BASE = {"in": 8, "hidden": 32, "out": 4}
+_POS_B0 = 256
+
+
+def _sde_displacement(T: int, positions_grow: bool, seed: int, base_steps: int = 8) -> float:
+    """Mean-square output change on fixed probes after D = base_steps * 256 tokens of EngineOptimizer Adam on
+    pure-noise targets (noise-dominated), one sequence of T positions per step, the engine's lr / betas at
+    batch = T / 256 and positions = batch (grown) or 1 (held, the per-token reading); T = 256 is both base points."""
+    p = T / _POS_B0
+    torch.manual_seed(0)
+    shape = Shape(_POS_BASE, {"width": 1, "positions": p if positions_grow else 1, "batch": p, "tokens": 1}, {})
+    model = GraphModel(*_derived(_positions_graph, ADAM, training=WEAK), shape).to(DT)
+    opt = EngineOptimizer(param_groups(model, 2e-3, 1e-12, optimizer=ADAM, base_betas=(0.9, 0.98)), momentum=None)
+    gen = _gen(seed)
+    probe = torch.randn(1, 256, _POS_BASE["in"], generator=_gen(99), dtype=DT)
+    with torch.no_grad():
+        (before,), _ = model(None, inputs={"x": probe})
+    for _ in range(base_steps * _POS_B0 // T):
+        x = torch.randn(1, T, _POS_BASE["in"], generator=gen, dtype=DT)
+        t = 100 * torch.randn(1, T, _POS_BASE["out"], generator=gen, dtype=DT)
+        opt.zero_grad()
+        (y,), _ = model(None, inputs={"x": x})
+        ((y - t) ** 2).sum(-1).mean().backward()
+        opt.step()
+    with torch.no_grad():
+        (after,), _ = model(None, inputs={"x": probe})
+    return float((after - before).pow(2).mean())
+
+
+def test_sde_batch_factor_alone_keeps_the_trajectory():
+    """T = 16 vs 256 tokens per step at fixed D, lr / betas from the shipped rules, log2 RMS change over 8 seeds:
+    positions held (lr ~ sqrt(B)) predicts shift 0, positions grown with B (lr ~ B on W_h1, W_out: 1/4 at T = 16)
+    predicts -2 bits. The band is 3 standard errors of a shift, from the null's seed spread (two 8-seed base sets);
+    it must separate the predictions (< 1 bit), and an independent base set must fall inside it. Grown is read by the
+    nearer prediction (< -1). Its shortfall from -2 (about 0.4 bit) is mostly the held run's own offset (about +0.3,
+    inside the band; grown - held is about -1.9): the SDE's finite-step error, 128 steps at T = 16 against 8 at
+    T = 256 under the same beta clock, common to both T = 16 runs. W_in (lr ~ sqrt(B) either way) is not the cause:
+    trained alone it moves the output 300x less in mean square than W_h1 and W_out."""
+    def draws(T, grow, seeds):
+        return np.array([_sde_displacement(T, grow, s) for s in seeds])
+
+    def bits(d):
+        return 0.5 * math.log2(d.mean())
+
+    seeds = range(1, 9)
+    base, other = draws(256, False, seeds), draws(256, False, range(101, 109))
+    pooled = np.concatenate([base, other])
+    band = 3 * math.sqrt(2) * 0.5 * pooled.std(ddof=1) / pooled.mean() / math.sqrt(len(seeds)) / math.log(2)
+    null = bits(other) - bits(base)
+    held, grown = bits(draws(16, False, seeds)) - bits(base), bits(draws(16, True, seeds)) - bits(base)
+    assert band < 1 and abs(null) < band and abs(held) < band, (band, null, held)
+    assert grown < -band and grown < -1, (band, grown)
+
+
+def test_sgd_attention_use_mean_step_is_the_incoherent_cross_term():
+    """Item 1's SGD -1/2 (output change vs T at the derived seq^0 lr, the use-mean step): the cross-position term
+    sqrt(fan_in / P) of (1 / P) sum_p g_p x_p^T x_q, which dominates the self term fan_in / P at P = T > d_model (random
+    targets: the scores' gradient is incoherent over positions), i.e. the step's noise. A position-summed step would
+    give +1/2."""
+    Ts = [64, 256, 1024]
+    mean = [np.mean([_score_steps(T, T + s, SGD)[0, 1] for s in range(3)]) for T in Ts]
+    assert abs(_slope(Ts, mean) + 0.5) < 0.1, _slope(Ts, mean)
+
+
+def _sgd_positions_step(T: int, seed: int, targets: str) -> float:
+    """RMS change of h1 after one EngineOptimizer SGD step of W_h1 alone at its derived lr (`_positions_graph`, hidden
+    16, batch 2 of T positions), loss averaged over positions (the engine's use-mean step); targets a fixed linear
+    teacher (gradient coherent over positions) or noise around the current output (incoherent)."""
+    torch.manual_seed(seed)
+    model = GraphModel(*_derived(_positions_graph, SGD), Shape({**_POS_BASE, "hidden": 16}, {"width": 1}, {})).to(DT)
+    opt = EngineOptimizer([g for g in param_groups(model, 1e-4, optimizer=SGD, base_betas=(0.9, 0.99))
+                           if g["name"].startswith("W_h1")])
+    gen = _gen(seed)
+    x = torch.randn(2, T, _POS_BASE["in"], generator=gen, dtype=DT)
+    (y,), before = model(None, inputs={"x": x}, record=True)
+    if targets == "teacher":
+        t = x @ torch.randn(_POS_BASE["in"], _POS_BASE["out"], generator=_gen(0), dtype=DT)
+    else:
+        t = y.detach() + torch.randn(y.shape, generator=gen, dtype=DT)
+    loss = ((y - t) ** 2).sum(-1)
+    loss.mean().backward()
+    opt.step()
+    with torch.no_grad():
+        _, after = model(None, inputs={"x": x}, record=True)
+    return _rms(after["h1"][0] - before["h1"][0])
+
+
+@pytest.mark.parametrize("targets,use_mean", [("teacher", 0.0), ("noise", -0.5)])
+def test_sgd_lr_holds_for_the_use_mean_step(targets, use_mean):
+    """SGD's lr has no positions factor; its step on x_q is lr / P sum_p g_p x_p^T x_q (the use mean): the self term
+    fan_in / P, the incoherent cross term sqrt(fan_in / P) and the coherent E[g x^T] x_q (P^0, the aligned reading).
+    Over P = 64..1024 > fan_in = 16 (3 seeds): coherent gradients give P^0 (the engine's lr holds), incoherent P^-1/2
+    (the step noise; the lr is conservative); each is read by the nearer prediction (threshold 1/4). A position-summed
+    step is P times this (slopes + 1, +1/2 for the incoherent case as in attention), which no SGD rule carries."""
+    assert all(r.lr.get("positions") == 0 for r in _derived(_positions_graph, SGD)[2].values())
+    Ts = [64, 256, 1024]
+    mean = [np.mean([_sgd_positions_step(T, T + s, targets) for s in range(3)]) for T in Ts]
+    assert abs(_slope(Ts, mean) - use_mean) < 0.25, _slope(Ts, mean)
+
+
+# ----- 6. batch/token eps vs Complete(d)P -----------------------------------------------------------------------------
+
+def test_engine_eps_is_root_v_in_both_regimes():
+    """eps follows the root second moment b: sigma B^-1/2 noise-dominated, |A| (no B or D) signal-dominated;
+    Complete(d)P's sqrt(D / B) differs by exactly D^1/2."""
+    ranges = (("batch", 16, 64), ("tokens", 4096, 16384))
+    noisy = schedule(Elementwise(), WEAK)
+    signal = schedule(Elementwise(), TrainingScale(axis_ranges=ranges, mean_noise_ratio=100))
+    assert noisy.eps == Mono.of(batch="-1/2")
+    assert signal.eps == Mono()
+    assert ref.COMPLETE_D_P_SCHEDULE["eps"] - noisy.eps == Mono.of(tokens="1/2")
+
+
+def _root_v_over_one_use(batch: int, tokens: int, seed: int, base_batch: int = 8,
+                         base_steps: int = 64) -> dict[str, float]:
+    """log2(sqrt(v_hat) / sigma_1) per parameter after EngineOptimizer Adam with the engine's rules at these
+    batch / tokens ratios, on pure-noise targets; sigma_1 is the one-sample gradient RMS at the final state."""
+    model = _mlp_model(batch, tokens)
+    gen = _gen(seed)
+    opt = EngineOptimizer(param_groups(model, 3e-3, 1e-12, optimizer=ADAM, base_betas=(0.9, 0.99)), momentum=None)
+    for _ in range(base_steps * tokens // batch):
+        x = torch.randn(base_batch * batch, 1, _MLP_BASE["in"], generator=gen, dtype=DT)
+        opt.zero_grad()
+        _mse(model, x, _noise_targets(x, gen)).backward()
+        opt.step()
+    x = torch.randn(512, 1, 1, _MLP_BASE["in"], generator=gen, dtype=DT)
+    one = _per_draw_grads(model, x, _noise_targets(x, gen))
+    out = {}
+    for name, p in model.named_parameters():
+        state = opt.state[p]
+        v_hat = state["v"] / (1 - state["v_beta_product"])
+        out[name] = 0.5 * math.log2(float(v_hat.mean() / one[name].pow(2).mean()))
+    return out
+
+
+def test_adam_root_v_scales_with_batch_not_tokens():
+    """sqrt(v) per batch doubling: -1/2 (engine); per token doubling: 0 (engine) vs +1/2 (Complete(d)P's eps read
+    with its own 'eps matches the gradient scale'). Mean shifts over 3 seeds (the null pairs the same seeds) are read
+    by the nearer prediction, threshold 1/4. Caveats: noise dominance holds by construction (pure-noise targets), not
+    by measurement, and the residual signal pulls the batch shift toward 0; sigma_1 removes the trained state's drift
+    (raw sqrt(v) falls with D, opposite to Complete(d)P). This shows what eps must track (sqrt(v), which is the
+    gradient noise here by construction), not which eps minimises the loss."""
+    seeds = (1, 2, 3)
+    cells = {cell: [_root_v_over_one_use(*cell, seed) for seed in seeds] for cell in ((1, 1), (2, 1), (1, 2), (2, 2))}
+    null = [_root_v_over_one_use(1, 1, seed + 10) for seed in seeds]
+
+    def shift(a, b, name):
+        return float(np.mean([y[name] - x[name] for x, y in zip(a, b)]))
+
+    for name in cells[1, 1][0]:
+        assert abs(shift(cells[1, 1], null, name)) < 0.25, name
+        assert abs(shift(cells[1, 1], cells[2, 1], name) + 0.5) < 0.25, name
+        assert abs(shift(cells[1, 2], cells[2, 2], name) + 0.5) < 0.25, name
+        assert abs(shift(cells[1, 1], cells[1, 2], name)) < 0.25, name
+        assert abs(shift(cells[2, 1], cells[2, 2], name)) < 0.25, name
+
+
+# ----- 7. concat part sizes -------------------------------------------------------------------------------------------
+
+CONCAT_BASE = {"in": 16, "out": 16, "h": 32}
+CONCAT_RATIOS = (4, 16, 128)                                   # n = 128..4096
+
+
+class _SumShape(Shape):
+    """The concatenated dim "cat" at the sum of its parts' extents (one power law cannot state n + k)."""
+
+    def size(self, graph, dim_name):
+        size = super().size                     # zero-argument super() is not available inside the generator
+        return sum(size(graph, part) for part in ("h", "c")) if dim_name == "cat" else size(graph, dim_name)
+
+
+def _concat_graph(c_axes: dict, frozen: str | None) -> Graph:
+    """loss(W_out cat(relu(W_h x), W_c t)): a width part h next to a part c of size ``c_axes``."""
+    g = Graph()
+    d_in, d_out = g.dim("in"), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in, encoding="dense"), g.dim("h", width=1), "W_h"), "relu", name="hh")
+    c = g.linear(g.input("t", d_in, encoding="dense"), g.dim("c", **c_axes), "W_c")
+    g.loss(g.linear(g.concat([h, c], (g.dim("cat", width=1),), "y"), d_out, "W_out"))
+    if frozen is not None:
+        g.freeze(frozen)
+    return g
+
+
+def _concat_checks(monkeypatch, c_axes: dict, c_base: int, frozen=None) -> dict:
+    """`validate.conformance` (Adam) along width, by (quantity, name)."""
+    monkeypatch.setattr(validate, "Shape", _SumShape)
+    checks = conformance(_concat_graph(c_axes, frozen), ADAM, "width", ratios=CONCAT_RATIOS,
+                         base={**CONCAT_BASE, "c": c_base, "cat": CONCAT_BASE["h"] + c_base}, batch=4, seq=1, seeds=3)
+    return {(c.quantity, c.name): c for c in checks}
+
+
+@pytest.mark.parametrize("c_axes,c_base", [({"width": 1}, 32), ({"width": 1}, 8), ({}, 8)],
+                         ids=["equal", "quarter", "fixed"])
+def test_concat_unequal_parts_conform(monkeypatch, c_axes, c_base):
+    """Parts n and n (null), n and n/4, n and a fixed k (a conditioning embedding): forward, per-part gradients,
+    parameter gradients and one-step changes all at the engine's exponents."""
+    checks = _concat_checks(monkeypatch, c_axes, c_base)
+    assert {("grad", "hh"), ("grad", "W_c"), ("delta", "y")} <= set(checks)
+    assert [str(c) for c in checks.values() if c.exceeds(0.1)] == []
+
+
+def test_concat_dilution_is_size_weighted(monkeypatch):
+    """A trained fixed-size part next to a frozen width part: cat and its change are diluted to n^-1/2 (the
+    size-weighted mean square), where the max of the part scales would say 1; with the width part trained instead
+    (null) both readings agree."""
+    diluted = _concat_checks(monkeypatch, {}, 8, frozen="W_h")
+    null = _concat_checks(monkeypatch, {}, 8, frozen="W_c")
+    for key in (("forward", "y"), ("delta", "y")):
+        assert abs(diluted[key].engine + 0.5) < 1e-9 and abs(diluted[key].error) < 0.1
+        assert abs(diluted[key].measured) > 0.4               # the max-of-scales reading (0) is off
+        assert abs(null[key].engine) < 1e-9 and abs(null[key].error) < 0.1
+
+
+def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4, positions: int = 8) -> np.ndarray:
+    """Mean squares of the trained part dW^T g' on h's and on c's slice: one engine step of W_out, then g' on a fresh
+    batch."""
+    shape = _SumShape({**CONCAT_BASE, "c": 8, "cat": CONCAT_BASE["h"] + 8}, validate._ratios("width", ratio), {})
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, parameterize(d, optimizer), shape)
+    opt = EngineOptimizer(param_groups(model, 1e-3, validate.BASE_EPS / positions, optimizer=optimizer,
+                                       base_betas=(0.9, 0.99)))
+
+    def gradient(record: bool):
+        inputs = validate._inputs(graph, shape, batch, positions)
+        targets = torch.randint(0, validate._classes(graph, shape), (batch, positions))
+        opt.zero_grad()
+        logits, rec = model(None, inputs=inputs, record=record, retain_grad=record)
+        validate._mean_loss(graph, logits, targets, batch).backward()
+        return rec
+
+    before = model.params["W_out__0"].detach().clone()
+    gradient(False)
+    opt.step()
+    rec = gradient(True)
+    trained = rec["W_out"][0].grad @ (model.params["W_out__0"].detach() - before)   # stored scale: a common factor
+    n = shape.size(graph, "h")
+    return np.array([trained[..., :n].pow(2).mean().item(), trained[..., n:].pow(2).mean().item()])
+
+
+@pytest.mark.parametrize("frozen", ["W_h", "W_c"], ids=["diluted", "null"])
+@pytest.mark.parametrize("optimizer,proportional", [(SGD, True), (MUON, True), (ADAM, False)],
+                         ids=["sgd", "muon", "adam"])
+def test_concat_training_slice_needs_an_input_proportional_update(frozen, optimizer, proportional):
+    """The backward's training term reads the trained part dW^T g' of g's slice i at xs_i - x_cat, i.e. slices
+    differing by x_c - x_h: right when the update's input factor is proportional to cat(xs) (SGD: dW = -lr sum g y^T;
+    Muon: dW's row space is the span of the y's), so the slices are in the ratio of y's entries. Adam normalises
+    each input coordinate (dW is invariant to rescaling a column of y), so its slices are alike (slope 0). Exact for
+    one step (no lr or step count to tune). Diluted (W_h frozen): engine gap 1/2, Adam measures 0, an over-estimate
+    by n^(1/2); null (W_c frozen, x_h = x_c): engine gap 0, every optimizer measures 0."""
+    graph = _concat_graph({}, frozen)
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    gap = float(d.grad["W_c"].get("width") - d.grad["hh"].get("width"))
+    assert gap == (0.5 if frozen == "W_h" else 0.0)
+    energies = [sum(_trained_slices(graph, optimizer, d, r, seed) for seed in range(3)) for r in CONCAT_RATIOS]
+    ratios = [math.sqrt(c / h) for h, c in energies]           # rms of c's slice over h's, pooled over seeds
+    measured = _slope(CONCAT_RATIOS, ratios)
+    assert abs(measured - (gap if proportional else 0.0)) < 0.1, measured
+    if frozen == "W_h" and not proportional:
+        assert measured < gap - 0.3                          # the engine over-estimates the diluted part's slice
+
+
+def test_concat_training_backward_states_the_input_proportional_update():
+    """The training backward's term rests on `INPUT_PROPORTIONAL_UPDATE` (violated under Adam, above): a training
+    derivation of a feature concat states it; the init reading and a positions concat (no column normalisation over
+    the parts) do not."""
+    graph = _concat_graph({}, None)
+    g = Graph(positions=Mono.of(positions=1))
+    x = g.input("x", g.dim("in"), encoding="dense")
+    n = g.dim("h", width=1)
+    parts = [g.act(g.linear(x, n, f"W_{i}"), "relu", name=f"h{i}") for i in range(2)]
+    g.loss(g.linear(g.concat(parts, (n,), "y", along="positions"), g.dim("out"), "W_out"))
+    for optimizer in (SGD, ADAM):
+        d = derive_for(graph, optimizer)
+        assert INPUT_PROPORTIONAL_UPDATE in d.stated
+        init = derive_for(graph, optimizer, Assumptions(gradient_scale=GradientScale.INIT))
+        assert INPUT_PROPORTIONAL_UPDATE not in init.stated
+        assert INPUT_PROPORTIONAL_UPDATE not in derive_for(g, optimizer).stated
+
+
+def test_concat_dim_must_carry_the_parts_leading_order():
+    """The joined dim's size must be the leading order of the parts' sum: a mismatch (the downstream fan-in would
+    read another size than the rule's total) and parts on incomparable axes (no single power law) are refused."""
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    h, c, k = (g.linear(x, g.dim(name, **axes), f"W_{name}")
+               for name, axes in (("h", {"width": 1}), ("c", {"heads": 1}), ("k", {})))
+    with pytest.raises(ValueError, match=r"cat scales as 1, but the sum of the parts' extents \(n, 1\) as n"):
+        g.concat([h, k], (g.dim("cat"),), "y")
+    with pytest.raises(ValueError, match=r"no part dominates the size \(n, heads\)"):
+        g.concat([h, c], (g.dim("cat2", width=1),), "z")
+    assert g.concat([h, k], (g.dim("cat3", width=1),), "w").producer.attrs["axis"].name == "cat3"

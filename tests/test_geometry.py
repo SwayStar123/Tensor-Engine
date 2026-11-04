@@ -4,7 +4,7 @@ import torch
 
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.calculus import Chain, Orthogonal
-from tensor_engine.capture import CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, Law
+from tensor_engine.capture import CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, NORMALISATION_FLOOR, Law
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -58,7 +58,7 @@ def test_normalized_stream_capture_uses_derived_steps_and_reports_obligations():
     graph = deep_transformer(stream=PRESETS["ngpt"].stream)
     d = derive_for(graph, Chain(Orthogonal(rank="one"), "rank_one"), init_independent_of=("depth",))
     assert d.capture["W_o"].law is Law.MEAN
-    assert d.capture["W_o"].population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER)
+    assert d.capture["W_o"].population.stated == (COTANGENT_MEAN_SHARE, CENTERED_REMAINDER, NORMALISATION_FLOOR)
     for name in ("step_attn", "step_mlp"):
         assert d.params[name].sigma == d.scales[name].grown == Mono.of(depth=-1)
 
@@ -88,7 +88,7 @@ def test_every_preset_trains_and_keeps_its_spheres(preset):
     base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}), unit=geometry.unit)
-    groups = param_groups(model, 1e-2, 1e-8, optimizer=geometry.optimizer)
+    groups = param_groups(model, 1e-2, 1e-8, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
     opt = EngineOptimizer(groups)
     tokens = torch.randint(0, 32, (2, 8))
     radii = {}

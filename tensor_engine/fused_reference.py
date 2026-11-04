@@ -31,6 +31,8 @@ class Reference:
 
 def sdpa(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, scale=None, enable_gqa=False):
     """Roles: scores (q.k * scale, unmasked), masked (hidden entries -inf, with a mask), probs, key/value_shared (gqa).
+    A floating ``attn_mask`` hides its -inf and dtype-lowest entries and adds the others after the mask, as the
+    frontend's keymask then score bias (`_Builder.score_bias`).
 
     A fully masked row has zero probabilities and a zero output and gradient, as in torch's fused op.
     """
@@ -46,8 +48,12 @@ def sdpa(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, scal
         visible = torch.ones(query.size(-2), key.size(-2), dtype=torch.bool, device=query.device).tril()
         masked = roles[MASKED] = scores.masked_fill(~visible, -math.inf)
     elif attn_mask is not None:
-        masked = roles[MASKED] = (scores.masked_fill(~attn_mask, -math.inf) if attn_mask.dtype == torch.bool
-                                  else scores + attn_mask)
+        if attn_mask.dtype == torch.bool:
+            masked = roles[MASKED] = scores.masked_fill(~attn_mask, -math.inf)
+        else:
+            fills = torch.isneginf(attn_mask) | (attn_mask == torch.finfo(attn_mask.dtype).min)
+            roles[MASKED] = scores.masked_fill(fills, -math.inf)
+            masked = roles[MASKED] + attn_mask.masked_fill(fills, 0.0)
     hidden = torch.isneginf(masked).all(-1, keepdim=True)
     probs = roles[PROBS] = torch.softmax(masked.masked_fill(hidden, 0.0), dim=-1).masked_fill(hidden, 0.0)
     return probs @ value, roles

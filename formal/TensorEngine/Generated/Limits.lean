@@ -20,13 +20,13 @@ def mlp_layer_concentration_identity : Prop :=
           ∂(Limits.weightLaw m d)
         = 2 * (σ ^ 2 * Ops.meanSquare d a) ^ 2 / m
 
-/-- Infinite-width (Gaussian-process) limit of an MLP at init, in probability, for a SINGLE input (the variance / diagonal kernel q_l; the cross-input covariance of two inputs is matrix reuse, not covered). Setting (`Limits.law`, `Limits.pre`): fixed input x in R^d0 (d0 FIXED as the width n -> infinity); layer l+1 computes h^(l+1) = `Ops.linear (σ/√fan_in) W^(l+1) a^l` with a^0 = x, a^l = φ(h^l) coordinatewise, fan_in = d0 for the first layer and n after, every hidden width n; the weight matrices are independent with iid N(0, 1) entries (a product measure over layers). Hypotheses on φ: continuous and polynomially bounded, |φ y| <= Cφ (1 + |y|^pφ) (covers relu, tanh, sigmoid, silu, gelu; NOT assumed Lipschitz). Then for every depth l and ε > 0: P(|ms(h^(l+1)) - q_l| >= ε) -> 0 as n -> infinity, where q_0 = σ² ms(x), q_(l+1) = σ² E φ(√(q_l) Z)², Z ~ N(0, 1) (`Limits.kernel`); more generally (1/n) Σ_i ψ(h^(l+1)_i) -> E ψ(√(q_l) Z) in probability for every continuous polynomially bounded ψ (the MLP case of the Tensor Programs master theorem, for test functions of one coordinate; no rate is stated, the proof gives O(1/n) + the previous layer's deviation probability). Gaussian weights are assumed (the proof uses that W a is exactly Gaussian given a), and no biases. Exponent reading: each layer is `linear_init_forward` (output exponent sigma + fan_in/2 + x + factor, the same coefficients); with the GP init (sigma + factor = -fan_in/2) the composed map leaves the exponent unchanged at every depth, i.e. hidden activations are Θ(1) (width-independent), provided the limit q_l is > 0.
+/-- Infinite-width (Gaussian-process) limit of an MLP at init, in probability, for a SINGLE input (the variance / diagonal kernel q_l; the cross-input covariance of two inputs is matrix reuse, not covered). Setting (`Limits.law`, `Limits.pre`): fixed input x in R^d0 (d0 FIXED as the width n -> infinity); layer l+1 computes h^(l+1) = `Ops.linear (σ/√fan_in) W^(l+1) a^l` with a^0 = x, a^l = φ(h^l) coordinatewise, fan_in = d0 for the first layer and n after, every hidden width n; the weight matrices are independent with iid N(0, 1) entries (a product measure over layers). Hypotheses on φ: continuous and polynomially bounded, |φ y| <= Cφ (1 + |y|^pφ) (covers relu, tanh, sigmoid, silu, gelu; NOT assumed Lipschitz). Then for every depth l and ε > 0: P(|ms(h^(l+1)) - q_l| >= ε) -> 0 as n -> infinity, where q_0 = σ² ms(x), q_(l+1) = σ² E φ(√(q_l) Z)², Z ~ N(0, 1) (`Limits.kernel`); more generally (1/n) Σ_i ψ(h^(l+1)_i) -> E ψ(√(q_l) Z) in probability for every continuous polynomially bounded ψ (the MLP case of the Tensor Programs master theorem, for test functions of one coordinate; no rate is stated, the proof gives O(1/n) + the previous layer's deviation probability). Gaussian weights are assumed (the proof uses that W a is exactly Gaussian given a), and no biases. Exponent reading: each layer is `linear_init_forward` (output exponent sigma + fan_in/2 + x + factor, the same coefficients); with the GP init (sigma + factor = -fan_in/2) the composed map leaves the exponent unchanged at every depth, i.e. hidden activations are Θ(1) (width-independent), provided the limit q_l is > 0; the last conjunct proves q_l > 0 at every depth when σ ≠ 0, ms(x) > 0 and φ is not identically zero.
     Used by: validation of rules.forward (linear, random init: `linear_init_forward`) composed over an MLP's hidden layers at init (tests/test_claims_limits.py: the engine's init activation exponents of tests/models.py mlp graphs; the numeric recursion check).
     Read by (generated): tp.claim_bridge.gaussian_weight_power. -/
 def mlp_gaussian_process_limit_identity : Prop :=
   ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (Cφ : ℝ) (pφ : ℕ),
     Continuous φ → (∀ y, |φ y| ≤ Cφ * (1 + |y| ^ pφ)) →
-    ∀ (l : ℕ) (ε : ℝ), 0 < ε →
+    (∀ (l : ℕ) (ε : ℝ), 0 < ε →
       Filter.Tendsto (fun n => Limits.law d0 n (l + 1)
           {z | ε ≤ |Ops.meanSquare n (Limits.pre d0 n σ φ x l z) - Limits.kernel σ φ (Ops.meanSquare d0 x) l|})
         Filter.atTop (nhds 0) ∧
@@ -34,7 +34,8 @@ def mlp_gaussian_process_limit_identity : Prop :=
         Filter.Tendsto (fun n => Limits.law d0 n (l + 1)
             {z | ε ≤ |(∑ i, ψ (Limits.pre d0 n σ φ x l z i)) / n
                       - Limits.gaussAvg ψ (Limits.kernel σ φ (Ops.meanSquare d0 x) l).toNNReal|})
-          Filter.atTop (nhds 0)
+          Filter.atTop (nhds 0)) ∧
+    (σ ≠ 0 → 0 < Ops.meanSquare d0 x → (∃ y, φ y ≠ 0) → ∀ l, 0 < Limits.kernel σ φ (Ops.meanSquare d0 x) l)
 
 /-- Exponent reading of `mlp_gaussian_process_limit_identity` (coefficients generated from the engine). -/
 def mlp_gaussian_process_limit_scaling : Prop :=

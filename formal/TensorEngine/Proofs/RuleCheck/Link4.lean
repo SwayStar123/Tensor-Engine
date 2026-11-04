@@ -1,13 +1,14 @@
 /- Forward per-op hypotheses discharged from the proven claim identities, continued (the semantics of Link3.lean:
    a tensor's quantity is its expected mean square `EQ`): the linear map at init, the score contraction at init (one
    query row of scores), the causal softmax row under spread (bounded-score) attention, attention over
-   mean-plus-noise values, and a two-part concatenation. The claims' own hypotheses remain hypotheses (stated in each
-   docstring). -/
+   mean-plus-noise values, attention read coherent (weights depending on the values), and a two-part concatenation.
+   The claims' own hypotheses remain hypotheses (stated in each docstring). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.RuleBundles.Attend
 import TensorEngine.Proofs.RuleCheck.Link4Claims
 import TensorEngine.Proofs.RuleCheck.Link4Rule
 
@@ -68,10 +69,12 @@ theorem fwdHyp_softmax_of_claim {op : OpInfo} (hk : op.kind = "softmax") {kx : E
     mean-zero noise ξ_·c of second moment s²), from claims.ATTEND_MEAN_PLUS_NOISE applied to every feature c, with the
     weights p FIXED (not random: the claim's hypothesis; a softmax of random scores is not covered). The output's
     expected mean square is at most T² ms(p) m² + T ms(p) (m² + s²) over the T keys, T of order N^keys (`SizeTheta`); the
-    values' common part is read with the effective count `eff` (`hcommon`: m² N^eff ≤ Km (m² + s²), the value-independence assumption).
+    values' common part is read with the effective count `eff` (`hcommon`: m² N^eff ≤ Km (m² + s²), the value-independence
+    assumption). An average read coherent, whose weights may depend on the values: `fwdHyp_attend_coherent_of_claim`.
     The inputs' quantities: ms(p) and the values' second moment m² + s². -/
 theorem fwdHyp_attend_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff : Exp} (hkeys : op.keys = some kx)
-    {p : Option ParamScales} {ctx : Ctx} (heff : effectiveCount kx ctx.assumptions.valueIndependence = pure eff)
+    {p : Option ParamScales} {ctx : Ctx}
+    (heff : effectiveCount kx (averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence) = pure eff)
     {rest : List (ℝ → ℝ)} (T d : ℝ → ℕ) (hd : ∀ N, 0 < d N) (pw : ∀ N, Fin (T N) → ℝ) (mv sv : ℝ → ℝ)
     (ξ : ∀ N, Fin (T N) → Fin (d N) → Ω N → ℝ)
     (hξ2 : ∀ N k c, MemLp (ξ N k c) 2) (horth : ∀ N c k k', k ≠ k' → ∫ ω, ξ N k c ω * ξ N k' c ω = 0)
@@ -135,11 +138,84 @@ theorem fwdHyp_attend_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff :
       = cT ^ 2 * (n ^ 2 * Q * mv N ^ 2) + cT * (n * Q * (mv N ^ 2 + sv N ^ 2)) := by ring
   nlinarith [mul_nonneg hcT.le a1, mul_nonneg (sq_nonneg cT) a2, mul_nonneg hcT.le a2]
 
+/-- One output row of attention read coherent (the rule model's `averageCoherence` aligned, K_eff = 1: the values'
+    common part is their whole second moment, `hcommon`; `hcoh`), the weights depending on the values, from
+    claims.ATTEND_COHERENT_BOUND (its lemmas `Bundles.attend_ms_le`, `ms_prob_ge`, imported without the claim bundle,
+    whose witnesses would put this module among Rules.Forward's importers) and SOFTMAX_UNIFORM_INIT
+    (`softmax_row_ms_le`): for every draw ms(z) ≤ T² ms(P) avgMs(V), and the causal softmax row P of scores within 2M
+    on the q + 1 keys it attends (`hM`) with T ≤ c (q + 1) (`hc`) has T² ms(P) ≤ e^(4M) |c|; as a probability row
+    T² ms(P) ≥ 1. So E ms(z) ≤ K n² E ms(P) E avgMs(V), T of order N^keys (`SizeTheta`), for ANY joint law of scores
+    and values. Both `hM` and `hc` are hypotheses that can fail at a Gaussian init: its scores are unbounded (`hM`
+    fails without QK-norm or softcapping) and `hc` leaves out the first ~T/c rows of a causal mask. The inputs'
+    quantities: E ms(P) and E avgMs(V). -/
+theorem fwdHyp_attend_coherent_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx : Exp} (hkeys : op.keys = some kx)
+    {p : Option ParamScales} {ctx : Ctx}
+    (hcoh : averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence = "aligned")
+    {rest : List (ℝ → ℝ)} (T d : ℝ → ℕ) (hd : ∀ N, 0 < d N) (q : ∀ N, Fin (T N))
+    (s : ∀ N, Ω N → Fin (T N) → ℝ) (V : ∀ N, Ω N → Fin (T N) → Fin (d N) → ℝ) (M c : ℝ)
+    (hM : ∀ N ω j k, j ≤ q N → k ≤ q N → s N ω j - s N ω k ≤ 2 * M)
+    (hc : ∀ N, (T N : ℝ) ≤ c * (((q N : ℕ) : ℝ) + 1)) (hT : SizeTheta A r T kx)
+    (hP : MsInt Ω T fun N ω => Ops.causalSoftmaxRow (q N) (s N ω))
+    (hV : ∀ N, Integrable fun ω => Bundles.avgMs (V N ω)) :
+    FwdHypPrim A r op p ctx
+      ((EQ Ω T fun N ω => Ops.causalSoftmaxRow (q N) (s N ω)) :: (fun N => ∫ ω, Bundles.avgMs (V N ω)) :: rest)
+      (EQ Ω d fun N ω j => Ops.attend (Ops.causalSoftmaxRow (q N) (s N ω)) fun k => V N ω k j) := by
+  obtain ⟨c1, cT, hc1, hcT, hb⟩ := hT
+  have heff : effectiveCount kx (averageCoherence op ctx.assumptions ctx.assumptions.valueIndependence)
+      = pure (kx.smul 0) := by
+    rw [hcoh]
+    simp [effectiveCount, Claim.value, EQUICORRELATED_SUM]
+  have hqs : Nonneg fun N => ∫ ω, Bundles.avgMs (V N ω) :=
+    fun N _ => integral_nonneg fun ω => Bundles.avgMs_nonneg _
+  refine FwdHypPrim.attend hk hkeys heff (n := fun N => N ^ val A r kx) (qm := fun N => ∫ ω, Bundles.avgMs (V N ω))
+    (fun N _ => rfl) ⟨EQ_nonneg T _, hqs, hqs⟩ 1 (fun N _ => by simp) (Real.exp (4 * M) * |c| * cT ^ 2)
+    (fun N hN => ?_)
+  have hn : (0 : ℝ) < N ^ val A r kx := Real.rpow_pos_of_pos (by linarith) _
+  have hTpos : (0 : ℝ) < T N := lt_of_lt_of_le (mul_pos hc1 hn) (hb N hN).1
+  have hTn : (T N : ℝ) ≤ cT * N ^ val A r kx := (hb N hN).2
+  have hT0 : 0 < T N := by exact_mod_cast hTpos
+  have hB : 0 ≤ Real.exp (4 * M) * |c| := by positivity
+  set qs := ∫ ω, Bundles.avgMs (V N ω)
+  set qw := EQ Ω T (fun N ω => Ops.causalSoftmaxRow (q N) (s N ω)) N
+  have h0s : 0 ≤ qs := hqs N hN
+  -- pathwise: ms(z) ≤ T² ms(P) avgMs(V) ≤ e^(4M) |c| avgMs(V)
+  have hz : EQ Ω d (fun N ω j => Ops.attend (Ops.causalSoftmaxRow (q N) (s N ω)) fun k => V N ω k j) N
+      ≤ Real.exp (4 * M) * |c| * qs := by
+    rw [← integral_const_mul]
+    refine E_le (fun ω => Ops.meanSquare_nonneg _ _) ((hV N).const_mul _) fun ω => ?_
+    have h1 := Bundles.attend_ms_le hT0 (hd N) (Ops.causalSoftmaxRow (q N) (s N ω)) (V N ω)
+    have h2 := softmax_row_ms_le (q N) (s N ω) M c (hM N ω) (hc N)
+    calc _ ≤ (T N : ℝ) ^ 2 * Ops.meanSquare (T N) (Ops.causalSoftmaxRow (q N) (s N ω)) * Bundles.avgMs (V N ω) := h1
+      _ ≤ Real.exp (4 * M) * |c| * Bundles.avgMs (V N ω) :=
+          mul_le_mul_of_nonneg_right (by linarith) (Bundles.avgMs_nonneg _)
+  -- a probability row: E ms(P) ≥ 1 / T²
+  have hw : 1 / (T N : ℝ) ^ 2 ≤ qw := by
+    have hlow : ∀ ω, 1 / (T N : ℝ) ^ 2 ≤ Ops.meanSquare (T N) (Ops.causalSoftmaxRow (q N) (s N ω)) := fun ω =>
+      Bundles.ms_prob_ge hT0 _ (Ops.causalSoftmaxRow_sum _ _)
+    have := integral_mono (integrable_const (1 / (T N : ℝ) ^ 2)) (hP N) hlow
+    simpa [qw, EQ] using this
+  have hnw : 1 ≤ cT ^ 2 * ((N ^ val A r kx) ^ 2 * qw) := by
+    have hsq : (T N : ℝ) ^ 2 ≤ cT ^ 2 * (N ^ val A r kx) ^ 2 := by
+      rw [← mul_pow]
+      exact pow_le_pow_left₀ hTpos.le hTn 2
+    have hq0 : 0 ≤ qw := EQ_nonneg T _ N hN
+    calc (1 : ℝ) = (T N : ℝ) ^ 2 * (1 / (T N : ℝ) ^ 2) := by field_simp
+      _ ≤ cT ^ 2 * (N ^ val A r kx) ^ 2 * qw :=
+          mul_le_mul hsq hw (by positivity) (by positivity)
+      _ = cT ^ 2 * ((N ^ val A r kx) ^ 2 * qw) := by ring
+  have hq0 : 0 ≤ qw := EQ_nonneg T _ N hN
+  have hextra : 0 ≤ N ^ val A r kx * qw * qs := by positivity
+  calc _ ≤ Real.exp (4 * M) * |c| * qs := hz
+    _ ≤ Real.exp (4 * M) * |c| * (cT ^ 2 * ((N ^ val A r kx) ^ 2 * qw) * qs) :=
+        mul_le_mul_of_nonneg_left (le_mul_of_one_le_left h0s hnw) hB
+    _ ≤ Real.exp (4 * M) * |c| * cT ^ 2 * ((N ^ val A r kx) ^ 2 * qw * qs + N ^ val A r kx * qw * qs) := by
+        nlinarith [mul_nonneg (mul_nonneg hB (sq_nonneg cT)) hextra]
+
 /-- A concatenation of two parts of sizes m, n of orders N^sa and N^sb (`op.inputSizes = [sa, sb]`, `SizeTheta`),
     from claims.CONCAT_FORWARD: (m + n) ms(cat) = m ms a + n ms b, and N^total is at most a constant times m + n
     (the total is a part's size). -/
 theorem fwdHyp_concat_of_claim {op : OpInfo} (hk : op.kind = "concat") {p : Option ParamScales} {ctx : Ctx}
-    {sa sb tot : Exp} (hsz : op.inputSizes = [sa, sb]) (htot : concatTotal op = pure tot) (m n : ℝ → ℕ)
+    {sa sb tot : Exp} (hsz : op.inputSizes = [sa, sb]) (htot : dominantInputSize op = pure tot) (m n : ℝ → ℕ)
     (hm : SizeTheta A r m sa) (hn : SizeTheta A r n sb)
     (X : ∀ N, Ω N → Fin (m N) → ℝ) (Y : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω m X) (hY : MsInt Ω n Y) :
     FwdHypPrim A r op p ctx [EQ Ω m X, EQ Ω n Y]
@@ -153,7 +229,7 @@ theorem fwdHyp_concat_of_claim {op : OpInfo} (hk : op.kind = "concat") {p : Opti
   refine FwdHypPrim.concat hk htot [fun N => N ^ val A r sa, fun N => N ^ val A r sb] hns
     (by simp only [List.mem_cons, List.mem_nil_iff, or_false]; rintro q (rfl | rfl) <;> exact EQ_nonneg _ _)
     (max a2 b2 / min a1 b1) (fun N hN => ?_)
-  have hmem := concatTotal_mem htot
+  have hmem := dominantInputSize_mem htot
   rw [hsz] at hmem
   have hN0 : (0 : ℝ) < N := by linarith
   have hPa : 0 < N ^ val A r sa := Real.rpow_pos_of_pos hN0 _

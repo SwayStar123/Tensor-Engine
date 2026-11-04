@@ -289,6 +289,15 @@ lemma idealZ_eq (u m : ℕ → ℝ) (e : ℕ) :
   rw [idealZ_unfold]
   exact evIdeal_congr Fs Gs _ _ _ _ _ _ e (fun _ _ => rfl) (fun _ _ => rfl) fun e' he => by rw [if_pos he]
 
+variable {Fs Gs} in
+/-- The output event of slot (t, b) is the stored moment f_(t,b). -/
+lemma idealZ_eO (u m : ℕ → ℝ) {t b : ℕ} (hb : b < c.B) :
+    idealZ c Fs Gs u m (eO c.B t b) = m (oI c.B d t b) := by
+  rw [idealZ_eq]
+  unfold evIdeal
+  rw [if_neg (by unfold eO; omega), if_pos (by unfold eO; omega),
+    show eO c.B t b / 3 = t * c.B + b by unfold eO; omega, tOf_slot hb, bOf_slot hb]
+
 end Ideal
 
 end TensorEngine.Programs.AdamBatch

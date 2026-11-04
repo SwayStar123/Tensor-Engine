@@ -34,10 +34,12 @@ the vectors applied at once (batch x positions).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 
-from .series import odd_product, par_merge, par_mul, source, without_own, zdot_parity
+from ..provenance import source, without_own, zdot_parity
+from .series import Families, Parity, odd_product, par_merge, par_mul
 
 PINV_RTOL = 1e-9
 
@@ -94,7 +96,7 @@ class _Basis:
         self.along = along or (lambda parity: parity)     # the parity's sources that vary along the n coordinates
         self.cols = _Growing(n, dtype)
         self.L = torch.zeros(0, 0, dtype=dtype)
-        self.parities: list = []                    # distinct parities (dicts, or None)
+        self.parities: list = []                    # distinct parities (`Parity`, or None)
         self.parity_of = torch.zeros(0, dtype=torch.long)     # per column: index into parities
         self.zero_odd = zero_odd
         self._masks: dict = {}
@@ -104,22 +106,22 @@ class _Basis:
         return self.cols.size
 
     def _parity_index(self, parity) -> int:
-        parity = None if parity is None else self.along(parity)
+        parity = None if parity is None else Parity.of(self.along(parity))
         for i, p in enumerate(self.parities):
             if p == parity:
                 return i
-        self.parities.append(None if parity is None else dict(parity))
+        self.parities.append(parity)
         self._masks = {}
         return len(self.parities) - 1
 
     def odd(self, parity: dict) -> torch.Tensor:
         """The columns whose product with a vector of ``parity`` is odd under a source (boolean, one per column)."""
-        parity = self.along(parity)
-        key = tuple(sorted(parity.items()))
-        table = self._masks.get(key)
+        parity = Parity.of(self.along(parity))
+        table = self._masks.get(parity)
         if table is None:
-            table = torch.tensor([p is not None and odd_product(p, parity) for p in self.parities], dtype=torch.bool)
-            self._masks[key] = table
+            table = torch.tensor([p is not None and odd_product(self.along(par_mul(p, parity)), {})
+                                  for p in self.parities], dtype=torch.bool)
+            self._masks[parity] = table
         return table[self.parity_of] if len(self.parities) else torch.zeros(0, dtype=torch.bool)
 
     def gram_with(self, x: torch.Tensor, parity: dict) -> torch.Tensor:
@@ -180,7 +182,7 @@ class _Family:
         self.controls = 0
         self.regression: _Basis | None = None
         self.fed: _Growing | None = None
-        self.fed_dependencies: list[frozenset] = []
+        self.fed_dependencies: list[Families] = []
         self.pairs: list[tuple] = []
         self.pair_of = torch.zeros(0, dtype=torch.long)
         self.included = 0                           # other family's blocks in the regression basis
@@ -191,12 +193,17 @@ class _Family:
         return self.count > 0
 
 
-def _total(parts: list[tuple[torch.Tensor, dict, frozenset]]) -> tuple[torch.Tensor, dict]:
-    """The sum of the parts and its (conservative) parity."""
-    z, par, _ = parts[0]
-    for c, p, _ in parts[1:]:
-        z, par = z + c, par_merge(par, p)
-    return z, par
+class Parts(NamedTuple):
+    """W-hat x as its Gaussian part Z-hat and its Z-dot part (None where zero), each (array, parity, dependencies)."""
+    hat: tuple[torch.Tensor, Parity, Families]
+    dot: tuple[torch.Tensor, Parity, Families] | None
+
+    def total(self) -> tuple[torch.Tensor, Parity]:
+        """The sum of the parts and its (conservative) parity."""
+        z, par, _ = self.hat
+        if self.dot is None:
+            return z, par
+        return z + self.dot[0], par_merge(par, self.dot[1])
 
 
 class GaussianMatrix:
@@ -221,18 +228,18 @@ class GaussianMatrix:
 
     def apply(self, x: torch.Tensor, parity: dict) -> tuple[torch.Tensor, dict]:
         """W-hat x for x (c_in, m) of the given parity: (c_out, m) and its parity (the parts' sum, `parts`)."""
-        return _total(self.parts(x, parity))
+        return self.parts(x, parity).total()
 
     def apply_t(self, y: torch.Tensor, parity: dict) -> tuple[torch.Tensor, dict]:
         """W-hat^T y for y (c_out, m)."""
-        return _total(self.parts(y, parity, transpose=True))
+        return self.parts(y, parity, transpose=True).total()
 
     def family(self, transpose: bool) -> tuple[str, bool]:
         return self.source, transpose
 
     def parts(self, x: torch.Tensor, parity: dict, transpose: bool = False,
-              dependencies=None) -> list[tuple[torch.Tensor, dict, frozenset]]:
-        """Return separate Z-hat and optional Z-dot parts so their parity remains distinguishable."""
+              dependencies=None) -> Parts:
+        """W-hat x (W-hat^T x) as separate parts, so their parity and order remain distinguishable."""
         if transpose:
             return self._apply(x, parity, self.bwd, self.fwd, var=self.rho, s2=self.rho, n_out=self.c_in,
                                independent=dependencies is not None and self.family(False) not in dependencies,
@@ -250,13 +257,14 @@ class GaussianMatrix:
         matrices of the conditioning ill-conditioned."""
         scale = x.pow(2).mean(0).sqrt()
         scale = torch.where(scale > 0, scale, torch.ones_like(scale))
-        return [(z * scale, par, deps) for z, par, deps in
-                self._apply_unit(x / scale, parity, same, other, var, s2, n_out, independent, direction,
-                                 dependencies)]
+        hat, dot = self._apply_unit(x / scale, parity, same, other, var, s2, n_out, independent, direction,
+                                    dependencies)
+        return Parts((hat[0] * scale, *hat[1:]), None if dot is None else (dot[0] * scale, *dot[1:]))
 
     def _apply_unit(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int,
                     independent: bool, direction: str, dependencies):
         m = x.shape[1]
+        parity = Parity.of(parity)
         # the exact flips of x's sources flip W-hat x too; their own-values flips (key~) do not: W-hat x is a leaf of
         # W's Gaussian family, whose law depends on its inputs only through deterministic Gram entries (provenance.source)
         leaf_par = par_mul(without_own(parity), source(self.source))
@@ -269,24 +277,24 @@ class GaussianMatrix:
         residual_tol = var * _residual_tolerance(x, self.tol)
         z_hat = (same.leaves.value @ basis.coefficients(a) + noise @ sqrt_psd(var * residual, residual_tol)
                  if repeated is None else repeated)
-        dependencies = frozenset(dependencies or ())
+        dependencies = Families.of(dependencies or ())
         family = self.family(direction == "transpose")
-        out = [(z_hat, leaf_par, dependencies | {family})]
+        dot = None
         if other and not independent:
             zdot, zdot_par, zdot_dependencies = self._zdot(x, parity, same, other, direction, same.count)
             if zdot is not None:
-                out.append((s2 * zdot, zdot_par, dependencies | zdot_dependencies | {family}))
+                dot = (s2 * zdot, zdot_par, dependencies | zdot_dependencies | {family})
         start = basis.size
         added = basis.extend(x, parity, a, residual, self.tol)
         if added.shape[1]:
             same.leaves.append(z_hat @ added)
-            same.blocks.append((start, added.shape[1], dict(parity), leaf_par, dependencies))
+            same.blocks.append((start, added.shape[1], parity, leaf_par, dependencies))
             if not other:
-                same.repeat_controls.append((x, dict(parity), z_hat))
+                same.repeat_controls.append((x, parity, z_hat))
         if not other:
             same.controls = basis.size
         same.count += 1
-        return out
+        return Parts((z_hat, leaf_par, dependencies | {family}), dot)
 
     def _zdot(self, x, parity, same: _Family, other: _Family, direction: str, application: int):
         """sum_y y E[dx / dZ-hat^{W^T y}] over the other family's inputs y (the regression of x on their Gaussian parts,
@@ -294,7 +302,7 @@ class GaussianMatrix:
         reg = self._regression(same, other)
         live = same.pair_of >= 0
         if not bool(live.any()):
-            return None, None, frozenset()
+            return None, None, Families()
         g = reg.cols.value.T @ x / x.shape[0]
         odd = reg.odd(parity)
         g[odd] = 0                                 # the other family's leaves of odd product with x (controls: never)
@@ -306,19 +314,19 @@ class GaussianMatrix:
             self.zdot_raw_moment_standard_errors.append(RawMomentSEM(
                 direction, application, sampled.nonzero().flatten(), g[sampled].clone(), standard_errors))
         if not bool(torch.any(g[live] != 0)):
-            return None, None, frozenset()
+            return None, None, Families()
         c = reg.coefficients(reg.whiten(g))
         c[~live] = 0
         nonzero = torch.any(c != 0, dim=1)
         if not bool(nonzero.any()):
-            return None, None, frozenset()
+            return None, None, Families()
         out_par = None
         for i in torch.unique(same.pair_of[nonzero & live]).tolist():
             fed, leaf = same.pairs[i]
             par = zdot_parity(fed, parity, leaf)
             out_par = par if out_par is None else par_merge(out_par, par)
         used = torch.any(c != 0, dim=1) & live
-        dependencies = frozenset().union(*(same.fed_dependencies[i] for i in used.nonzero().flatten().tolist()))
+        dependencies = Families().union(*(same.fed_dependencies[i] for i in used.nonzero().flatten().tolist()))
         return same.fed.value @ c, out_par, dependencies
 
     def _regression(self, same: _Family, other: _Family) -> _Basis:
@@ -332,7 +340,7 @@ class GaussianMatrix:
                 v = same.basis.cols.value[:, :same.controls]
                 kept = reg.extend(v, None, v.new_zeros(0, v.shape[1]), v.T @ v / v.shape[0], self.tol)
                 same.fed.append(v.new_zeros(same.fed.data.shape[0], kept.shape[1]))
-                same.fed_dependencies.extend([frozenset()] * kept.shape[1])
+                same.fed_dependencies.extend([Families()] * kept.shape[1])
                 same.pair_of = torch.full((kept.shape[1],), -1, dtype=torch.long)
         reg = same.regression
         while same.included < len(other.blocks):

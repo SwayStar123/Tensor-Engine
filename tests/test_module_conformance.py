@@ -10,7 +10,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, parameterize
-from tensor_engine.frontend import FrontendError, Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, trace
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, VALUE_SHARED,
                                            matmul, sdpa, usable_roles)
 from tensor_engine.graph import Graph
@@ -20,8 +21,6 @@ from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, 
                                     expected_quantities, measured, module_conformance)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
-
-torch.fx.wrap("multiplier")
 
 
 class BiaslessMLP(nn.Module):
@@ -66,6 +65,38 @@ def _gpt_case():
     traced = trace(build, GPT_EXAMPLE, None, {"idx": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
     derivation = derive(traced.graph)
     return build, traced, derivation, parameterize(derivation, ADAM)
+
+
+def _recording_betas(monkeypatch) -> list:
+    """The betas of every group the measurement's optimizers execute."""
+    import tensor_engine.validate as validate
+    seen = []
+
+    class Recording(EngineOptimizer):
+        def __init__(self, groups, **options):
+            groups = list(groups)
+            seen.extend(tuple(group["betas"]) for group in groups)
+            super().__init__(groups, **options)
+    monkeypatch.setattr(validate, "EngineOptimizer", Recording)
+    return seen
+
+
+def test_module_conformance_steps_at_the_given_betas(monkeypatch):
+    """The executed steps take the caller's betas (two steps: an Adam step after the first reads them)."""
+    seen = _recording_betas(monkeypatch)
+    traced, derivation, rules = _case()
+    module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=1, steps=2, base_betas=(0.5, 0.75))
+    assert seen and set(seen) == {(0.5, 0.75)}
+
+
+def test_graph_measurement_steps_at_the_given_betas(monkeypatch):
+    """`measure` steps the graph at the caller's betas."""
+    from tensor_engine.model_zoo.models import mlp
+    from tensor_engine.validate import measure
+    seen = _recording_betas(monkeypatch)
+    measure(mlp(depth=1), ADAM, "width", (1, 2), {"in": 8, "hidden": 16, "out": 4}, {}, seq=2, batch=2, seeds=1,
+            step=2, base_betas=(0.5, 0.75))
+    assert seen and set(seen) == {(0.5, 0.75)}
 
 
 @pytest.mark.slow
@@ -466,15 +497,17 @@ def _projection_values(cls, name):
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
     values = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM, "width",
-                             (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu", stack_sizes={})
+                             (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1, steps=1,
+                             device="cpu", stack_sizes={})
     values = {ratio: {key: _aggregate(key, v) for key, v in per_seed.items()} for ratio, per_seed in values.items()}
     return traced, values, [captured[i:i + 3] for i in range(0, len(captured), 3)]    # per width: probe, step, after
 
 
 def test_aliased_layout_steps_measure_the_values_of_the_tensor_they_hold():
     traced, values, passes = _projection_values(SharedHeadsAttention, "k")
+    uses = SDPA_EXAMPLE(None)[0][..., 0].numel()   # the probe steps the mean loss; its gradient is reported x B T
     for (probe, _, after), measured_values in zip(passes, values.values()):
-        expected = {"forward": _rms([probe]), "grad": _rms([probe.grad], [probe]),
+        expected = {"forward": _rms([probe]), "grad": uses * _rms([probe.grad], [probe]),
                     "delta": _rms([after - probe.detach()])}
         assert {key for key in measured_values if "_key_" in key[1]} == {
             (quantity, f"{SDPA}key_{step}") for step in ("singletons", "canonical", "shared")
@@ -503,8 +536,8 @@ def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_
     assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
     derivation = derive(traced.graph)
     values = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                             "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, seeds=1, steps=1, device="cpu",
-                             stack_sizes={})
+                             "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
+                             steps=1, device="cpu", stack_sizes={})
     values = {ratio: {key: _aggregate(key, v) for key, v in per_seed.items()} for ratio, per_seed in values.items()}
     held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
     for measured_values in values.values():
@@ -617,6 +650,40 @@ def test_module_conformance_holds_each_top_k_selection_fixed_through_the_measure
         assert (step[0] == probe[0]).all() and (after[0] == probe[0]).all()
         moved |= bool((step[1] != probe[0]).any() or (after[1] != probe[0]).any())
     assert moved, "no selection moved: the test would not tell holding from redrawing"
+
+
+def test_the_module_loss_is_the_mean_over_batch_and_positions_with_pairwise_scores_counting_queries():
+    traced = trace(TopKAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    model = TopKAttention(16)
+    recorder = _ModuleRecorder(model, traced.stacks)
+    out = recorder.run(*SDPA_EXAMPLE(model))
+    roles_at = {recorder.positions[node]: roles for node, roles in traced.loss_roles.items()}
+    (index,) = recorder.objectives
+    assert traced.loss_roles[index] == ("batch", "pos", "key")
+    assert recorder.rows(roles_at) == (2, 6)
+    scores = recorder.values[index]
+    total = out.sum() + scores[~torch.isneginf(scores)].sum()
+    assert recorder.loss(roles_at).item() == pytest.approx(total.item() / 12, rel=1e-6)
+
+
+class FlatScores(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.q = nn.Linear(16, width, bias=False)
+        self.k = nn.Linear(16, width, bias=False)
+
+    def forward(self, x):
+        return (self.q(x) @ self.k(x).transpose(-1, -2)).flatten(1)
+
+
+def test_scores_with_keys_flattened_into_the_queries_have_no_loss_roles():
+    """The merged axis is (query, key) pairs: neither the queries a pairwise loss averages over nor plain positions."""
+    traced = trace(FlatScores, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
+    assert traced.loss_roles == {}
+    recorder = _ModuleRecorder(FlatScores(16), traced.stacks)
+    recorder.run(*SDPA_EXAMPLE(None))
+    with pytest.raises(ValueError, match="no traced axis roles"):
+        recorder.rows({})
 
 
 def _topk(selector):
@@ -899,7 +966,8 @@ def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
     x = torch.randn(8, 16)
     for model in models:
         model(x).sum().backward()
-    groups = [traced.param_groups(model, rules, {"width": 32}, 1e-3, 1e-4, optimizer=ADAM) for model in models]
+    groups = [traced.param_groups(model, rules, {"width": 32}, 1e-3, 1e-4, optimizer=ADAM,
+                                  base_betas=(0.9, 0.99)) for model in models]
     EngineOptimizer(groups[0]).step()
     torch.optim.Adam(groups[1]).step()
     for left, right in zip(models[0].parameters(), models[1].parameters()):

@@ -203,12 +203,7 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
       hrun _ _ _ _ _ hG hx hkk hGq ⟨h0.1, h0.2.1, h0.2.2.1, h0.2.2.2⟩ K hid
     exact fin m hm hU
   | concat hk htot ns hns h0 K hid =>
-    have hrun' : (concat op (es.map some)).run {} = .ok (ts, eff) := by
-      have : (forwardPrim op es p ctx).run {} = (concat op (es.map some)).run {} := by
-        cases es with
-        | nil => cases hes; simp [forwardPrim, hk, nth, need] at hrun; cases hrun
-        | cons x es => simp [forwardPrim, hk, nth, need]
-      rw [← this]; exact hrun
+    have hrun' := forwardPrim_concat_run hk htot hrun
     have hsum := concat_sound hr op (es.map some) _ htot {} ts eff hrun' qOut (qIn.zip ns)
       (forall₂_zip_concat hes hns h0) K hid
     exact ⟨fun m hm' => upper_of_upperSum hr hsum hm', fun h => absurd hk h⟩

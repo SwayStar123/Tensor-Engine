@@ -33,7 +33,7 @@ def main():
         tgt = (tok * 7 + 3) % 256
         L = m.shape.blocks(graph, "stream")
         W0 = [m.params[m.key("W_down", l)].detach().clone() for l in range(L)]
-        opt = torch.optim.Adam(param_groups(m, 3e-3, 1e-12))
+        opt = torch.optim.Adam(param_groups(m, 3e-3, 1e-12, base_betas=(0.9, 0.99)))
         with torch.no_grad():
             _, before = m(tok, record=True)
         for _ in range(5):

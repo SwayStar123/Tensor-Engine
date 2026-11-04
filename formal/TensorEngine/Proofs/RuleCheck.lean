@@ -41,7 +41,6 @@
      requirement (sound where no violation is upstream; not in general downstream). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.RuleCheck
-import TensorEngine.Proofs.RuleCheck.Backward3Model
 import TensorEngine.Proofs.RuleCheck.Bridge3
 import TensorEngine.Proofs.RuleCheck.ConcreteCatNorm
 import TensorEngine.Proofs.RuleCheck.ConcreteMuon
@@ -55,7 +54,6 @@ import TensorEngine.Proofs.RuleCheck.LinkBundlesRuleClaims
 import TensorEngine.Proofs.RuleCheck.LinkContract
 import TensorEngine.Proofs.RuleCheck.LinkMlp2
 import TensorEngine.Proofs.RuleCheck.Param
-import TensorEngine.Proofs.RuleCheck.SweepConv
 import TensorEngine.Proofs.RuleCheck.SweepConvDepth
 import TensorEngine.Proofs.RuleCheck.SweepSlow
 import TensorEngine.Proofs.RuleCheck.WitnessDropout
@@ -82,11 +80,12 @@ theorem rule_model_evaluate_sound_identity_holds : rule_model_evaluate_sound_ide
   fun _ _ hr q ops nIn vals S k h hin hnode => Rules.evaluate_sound hr q ops nIn vals S k h hin hnode
 
 theorem rule_model_mlp2_real_identity_holds : rule_model_mlp2_real_identity :=
-  by intro _ _ hr _ _ _ _ _ _ _ M hM; exact Rules.mlp2_relu_adam_bounds_real hr M hM
+  by intro _ _ hr _ _ _ _ _ _ _ M hM; exact ⟨Rules.Mlp2.evaluates, Rules.mlp2_relu_adam_bounds_real hr M hM⟩
 
 theorem rule_model_mlp2_real_nonvacuous_identity_holds : rule_model_mlp2_real_nonvacuous_identity :=
   ⟨Rules.witnessNet_claims, Rules.sizeTheta_wn1, Rules.sizeTheta_wn1, Rules.wr_nonneg,
-    Rules.mlp2_relu_adam_bounds_real Rules.wr_nonneg Rules.witnessNet Rules.witnessNet_claims,
+    ⟨Rules.Mlp2.evaluates,
+      Rules.mlp2_relu_adam_bounds_real Rules.wr_nonneg Rules.witnessNet Rules.witnessNet_claims⟩,
     fun c v hc hv => Rules.exact_size_law_unsat c v hc hv⟩
 
 theorem rule_model_pretrained_head_nonvacuous_identity_holds : rule_model_pretrained_head_nonvacuous_identity :=

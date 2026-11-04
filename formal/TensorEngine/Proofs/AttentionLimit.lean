@@ -5,8 +5,10 @@
    `Net` / `Grad` (the executed network and its gradient), `Exec1`-`Exec5` (the program is T executed SGD steps),
    `Init` (the sign-flip symmetry), `Limit` (the limits); round 6: `Step2` (the algebra of the limit calculus for the
    second step's scores); round 7 (T14 A): `MCalc` (the limit row map as a calculus on L²(γ), in `Programs/General/X`), `Pos` (instruction positions
-   by tag), `RowEval` (limit moments from the row map), `Gram` / `Gram2` (the limit Gram table of the step-2 setting), `Chain` (the moments
-   from the table), `Step2Forms`, `Step2Limit` (step 2 as a theorem about `attnMomStar`), `AdamFirst` (Adam's first update on a zero-limit gradient). -/
+   by tag), `RowEval` (limit moments from the row map), `Gram` / `LinForm` / `Recon` (the row map by tag; G-vars as linear forms, Gaussian parts and Ż terms), `Gram2` /
+   `Gram3` (the limit Gram table of the step-2 setting for any S, no pivot hypothesis), `Chain` (the moments from the table),
+   `Step2Forms`, `Step2G` (the closed form for any S), `Step2Limit` (step 2 for any S as a theorem about `attnMomStar`, S = 2 as
+   a corollary), `AdamFirst` (Adam's first update on a zero-limit gradient). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AttentionLimit
 import TensorEngine.Proofs.AttentionLimit.AdamFirst
@@ -27,7 +29,7 @@ theorem attention_backward_is_gradient_identity_holds : attention_backward_is_gr
   exact Programs.AttnNet.net_hasDerivAt_dir ℓ dl hℓ W D H
 
 theorem attention_limit_identity_holds : attention_limit_identity := by
-  refine ⟨fun y => Programs.AttnNet.lip_sub y, ?_⟩
+  refine ⟨fun y => Programs.GenX.lip_sub y, ?_⟩
   intro S d T x η dl hl
   exact Programs.AttnNet.attn_limit hl
 
@@ -46,16 +48,29 @@ theorem attention_step2_closed_form_identity_holds : attention_step2_closed_form
   exact ⟨Programs.AttnNet.Step2.score2_closed η y, Programs.AttnNet.Step2.score2_antisymm η y,
     fun q => Programs.AttnNet.Step2.score2_row0 η y q, Programs.AttnNet.Step2.score2_ne_zero η y⟩
 
+theorem attention_step2_limit_general_identity_holds : attention_step2_limit_general_identity :=
+  ⟨fun η y => ⟨Programs.AttnNet.Step2L.gramTable_δ η y, Programs.AttnNet.Step2L.attnMomStar_sc1 _ η y,
+    Programs.AttnNet.Step2L.attnMomStar_f1_δ η y,
+    Programs.AttnNet.Step2L.attnMomStar_dP1_δ η y, Programs.AttnNet.Step2L.attnMomStar_sc2_δ η y,
+    Programs.AttnNet.Step2L.attn_exec_score2_limit_δ η y,
+    fun p q hη hc hP hg => Programs.AttnNet.Step2L.attnMomStar_sc2_ne_zero η y p q hη hc hP hg⟩,
+  fun hS => Programs.AttnNet.Step2L.step2_witness3 hS⟩
+
+theorem attention_step2_tokens_identity_holds : attention_step2_tokens_identity :=
+  ⟨fun x η y => ⟨Programs.AttnNet.Gm2.gramTable x η y, Programs.AttnNet.Step2L.attnMomStar_sc1 x η y,
+    Programs.AttnNet.Step2L.attnMomStar_f1 x η y, Programs.AttnNet.Step2L.attnMomStar_dP1 x η y,
+    Programs.AttnNet.Step2L.attnMomStar_sc2 x η y, Programs.AttnNet.Step2L.attn_exec_score2_limit x η y⟩,
+  Programs.AttnNet.Step2L.step2_witness_rep⟩
+
 theorem attention_step2_limit_identity_holds : attention_step2_limit_identity := by
-  intro η y hy
-  refine ⟨fun e => Programs.AttnNet.Step2L.step2_gram_executed η y hy e,
-    fun p q => Programs.AttnNet.Step2L.attnMomStar_step2 η y hy p q,
-    fun p => Programs.AttnNet.Step2L.attnMomStar_f1 η y hy p,
-    fun p q => Programs.AttnNet.Step2L.attnMomStar_dP1 η y hy p q,
-    fun p q => Programs.AttnNet.Step2L.attn_exec_score2_limit η y hy p q,
-    fun hη hc => Programs.AttnNet.Step2L.attnMomStar_step2_ne_zero η y hy hη hc, ?_⟩
-  rw [Programs.AttnNet.Step2L.attnMomStar_step2 (1 / 2 : ℝ) ![1, 1] (by simp) 1 0]
-  exact Programs.AttnNet.Step2.score2_example
+  intro η y
+  refine ⟨Programs.AttnNet.Step2L.attnMomStar_sc2_two η y, Programs.AttnNet.Step2L.attnMomStar_f1_two η y,
+    Programs.AttnNet.Step2L.attnMomStar_dP1_two η y, Programs.AttnNet.Step2L.attn_exec_score2_limit_two η y,
+    fun hη hy hc => ?_, ?_⟩
+  · rw [Programs.AttnNet.Step2L.attnMomStar_sc2_two]
+    exact Programs.AttnNet.Step2.score2_ne_zero η y hη hy hc
+  · rw [Programs.AttnNet.Step2L.attnMomStar_sc2_two]
+    exact Programs.AttnNet.Step2.score2_example
 
 theorem attention_step2_general_closed_form_identity_holds :
     attention_step2_general_closed_form_identity := by

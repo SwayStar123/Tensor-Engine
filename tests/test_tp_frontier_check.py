@@ -11,12 +11,12 @@ from experiments.tp_frontier_check import RunConfig, measured_fill, print_report
 
 def test_frontier_report_labels_zero_fill_configuration(capsys):
     config = RunConfig("replica", "adam", steps=3, batch=2, positions=5, virtual=8, sample=64, depth=1.5,
-                       base_lr=0.03, seed=7, robust=True, randomize=("gate",),
+                       base_lr=0.03, seed=7, robust=4, randomize=("gate",),
                        limit_kwargs=(("test_updates", True),))
     print_report(config, [Row("limit", "fill", 0, None, None, 0.0)])
     output = capsys.readouterr().out
     assert output.splitlines()[0] == ("== model='replica' / optimizer='adam' / steps=3 / batch=2 / positions=5 / "
-                                      "virtual=8 / sample=64 / depth=1.5 / base_lr=0.03 / seed=7 / robust=True / "
+                                      "virtual=8 / sample=64 / depth=1.5 / base_lr=0.03 / seed=7 / robust=4 / "
                                       "randomize=('gate',) / test_updates=True / fill=0.000")
 
 
@@ -52,16 +52,16 @@ def test_frontier_main_uses_and_prints_the_complete_execution_config(monkeypatch
     monkeypatch.setattr(sys, "argv", ["tp_frontier_check", "--model", "replica", "--optimizer", "adam",
                                       "--steps", "3", "--batch", "2", "--positions", "5", "--virtual", "8",
                                       "--sample", "64", "--depth", "1.5", "--base-lr", "0.03", "--seed", "7",
-                                      "--robust", "--randomize", "gate", "--test-updates"])
+                                      "--robust", "4", "--randomize", "gate", "--test-updates"])
     frontier.main()
     output = capsys.readouterr().out
     assert output.splitlines()[0] == ("== model='replica' / optimizer='adam' / steps=3 / batch=2 / positions=5 / "
-                                      "virtual=8 / sample=64 / depth=1.5 / base_lr=0.03 / seed=7 / robust=True / "
+                                      "virtual=8 / sample=64 / depth=1.5 / base_lr=0.03 / seed=7 / robust=4 / "
                                       f"randomize=('gate',) / test_updates=True / fill={fill:.3f}")
     assert seen == {"steps": 3, "tokens": (2, 5),
                     "kwargs": {"base_depth": {"block": 1}, "ratios": {"depth": 1.5},
                                "init_derivation": derivation, "base_lr": 0.03,
-                               "virtual": 8, "sample": 64, "seed": 7, "robust": True, "test_updates": True}}
+                               "virtual": 8, "sample": 64, "seed": 7, "robust": 4, "test_updates": True}}
 
 
 def test_frontier_runner_does_not_share_randomized_initialization_between_configurations(monkeypatch):

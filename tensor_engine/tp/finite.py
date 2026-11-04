@@ -2,35 +2,32 @@
 
 Records, per step, every tensor (block tensors per layer) and its loss gradient, with the same
 semantics as `LimitModel.train`: values[t] is the forward pass before update t+1, grads[t] its
-gradients. Loss: mean cross-entropy (`torch_model.loss_fn`). float32 (GraphModel's one-hot inputs).
+gradients. Loss: the mean loss over the batch and positions (`validate._mean_loss`). float32 (GraphModel's one-hot
+inputs).
 """
 from __future__ import annotations
 
 import torch
 
 from . import BASE_EPS
-from ..torch_model import GraphModel, Shape, loss_fn, param_groups
-from ..validate import _objective
-from ..torch_optim import EngineOptimizer
-
-
-class _Ones(dict):
-    """Axis ratios, 1 for axes not given."""
-    def __missing__(self, key):
-        return 1.0
+from ..torch_model import AxisRatios, GraphModel, Shape, param_groups
+from ..validate import _mean_loss
+from ..torch_optim import DEFAULT_EPS, EngineOptimizer
 
 
 def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, tokens, targets, steps: int, *,
                  base_depth: dict | None = None, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
-                 betas=(0.9, 0.99), momentum: float = 0.95, seed: int = 0, inputs: dict | None = None) -> dict:
+                 betas=(0.9, 0.99), momentum: float | None = None, seed: int = 0, inputs: dict | None = None) -> dict:
     """``inputs``: graph inputs not built from ``tokens`` (dense ones), as `GraphModel.forward`.
 
     ``base_eps`` scales the engine epsilon; the zero-gradient limit assumes damping dominates finite-width noise.
+    None: the damping-free limit, run at `torch_optim.DEFAULT_EPS` (times each rule's eps exponent).
     """
     torch.manual_seed(seed)
-    model = GraphModel(graph, derivation, rules, Shape(base, _Ones(ratios), base_depth or {}))
-    groups = param_groups(model, base_lr, base_eps, optimizer=optimizer)
-    opt = EngineOptimizer(groups, betas=betas, momentum=momentum)
+    model = GraphModel(graph, derivation, rules, Shape(base, AxisRatios(ratios), base_depth or {}))
+    groups = param_groups(model, base_lr, DEFAULT_EPS if base_eps is None else base_eps, optimizer=optimizer,
+                          base_betas=betas)
+    opt = EngineOptimizer(groups, momentum=momentum)
     values, grads, params = [], [], []
     for t in range(steps + 1):
         logits, rec = model(tokens, record=True, retain_grad=t < steps, inputs=inputs)
@@ -39,9 +36,7 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
         if t == steps:
             break
         opt.zero_grad()
-        loss = loss_fn(logits, targets) if len(logits) == 1 else sum(
-            _objective(t, y, targets, targets.shape[0]) for t, y in zip(graph.loss_inputs, logits))
-        loss.backward()
+        _mean_loss(graph, logits, targets, targets.shape[0]).backward()
         grads.append({(name, i): x.grad.detach().clone() for name, xs in rec.items() for i, x in enumerate(xs)
                       if x.grad is not None})
         opt.step()

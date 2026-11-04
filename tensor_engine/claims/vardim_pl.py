@@ -1,0 +1,306 @@
+"""The real-ratio VarDim master theorem for pseudo-Lipschitz moment-free programs and tests (p7c rounds C and D):
+width-uniform all-order moments (the Lipschitz stage, the clipping defect from predecessor moments, the layer-cake
+closure and the induction), then truncation, law stability and the headline. No rule computes from these claims; the
+headline's evaluator is checked against the TP calculator's VarDim limit.
+"""
+from .core import Claim, claim_exports
+from .vardim_recursion import real_ratio_limit
+
+AREA = "VardimPL"
+LEAN_IMPORTS = ("TensorEngine.Proofs.VardimPL.MasterWitness",)
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology")
+_USED = ("Ingredient of netsor_master_vardim_real_pl, the real-ratio VarDim limit for pseudo-Lipschitz programs and "
+         "tests; no engine rule consumes it.")
+
+UNIFORM_MOMENTS_PL = Claim(
+    name="uniform_moments_pl",
+    used_by=_USED,
+    statement=(
+        "p7c Theorem 1 on the shipped evaluator, for vector-only, moment-free programs with no initial arrays (the "
+        "first input is the constant f0 1); empirical class-averaged moments, natural q: if the nonlinearities satisfy "
+        "p7c (1.1), |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such as SiLU(a) b allowed), "
+        "with arbitrary matrix reuse and transposes and biases |f_k(0)| <= B, there are constants M k q such that at "
+        "every width profile with class sizes in [nu, R nu] (nu >= 1, R >= 1) every instruction's empirical moment "
+        "(1/n) sum_i |h_i^k|^q is integrable with mean <= M k q, for every order q. M does not depend on the widths. "
+        "Proof: clip every argument at K, bound the clipped (l1-Lipschitz, constant L(1+2K)^p) program by Gaussian "
+        "Poincare on the operator-norm event plus the complement tail, bound the clipping defect by earlier "
+        "instructions' moments only, take K = t^(1/2a) and integrate the tail (layer cake). NOT covered: initial "
+        "arrays, scalar instructions or moment feedback into nonlinearities, per-coordinate bounds E|h_i^k|^q "
+        "(p7c 1.5), real q, normalisation layers (RMSNorm / LayerNorm need moment feedback)."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {L B R : ℝ} {p : ℕ},
+  VardimReal.PLProgram S T L p → (∀ k < T, |S.σ k * S.φ k 0 0| ≤ B) →
+  ∃ M : ℕ → ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), VardimReal.Balanced N R ν → ∀ k < T, ∀ q : ℕ,
+    Integrable (fun W => VardimReal.empMoment S N W k q) (VardimReal.law S N) ∧
+      ∫ W, VardimReal.empMoment S N W k q ∂VardimReal.law S N ≤ M k q
+""",
+)
+
+PL_WITNESS_MOMENTS = Claim(
+    name="pl_witness_moments",
+    used_by="Nondegenerate witnesses for uniform_moments_pl; no engine rule",
+    statement=(
+        "Two concrete programs meet every hypothesis of uniform_moments_pl, which is satisfiable (equal class sizes "
+        "1 are balanced at R = 1), and so have width-uniform moments at every ratio bound R. SwiGLU-type (model / "
+        "hidden classes): h0 = W 1, h1 = V 1, h2 = U (SiLU(h0) h1), h3 = W^T (SiLU(h0) h1), h4 = W (SiLU(h3) h3), "
+        "which reuses W forward, transposed and forward again on the transpose's output; it is pseudo-Lipschitz of "
+        "degree 1 (L = 2) and of degree 0 for no L. Gram type: h0 = A 1, h1 = A^T ReLU(h0), a Lipschitz (p = 0) "
+        "transpose-reusing instance."),
+    terms=(),
+    lean_identity="""
+∀ R : ℝ,
+  VardimReal.PLProgram VardimReal.swigluSpec 5 2 1 ∧
+  (∀ L, ¬ VardimReal.PLProgram VardimReal.swigluSpec 5 L 0) ∧
+  VardimReal.swigluSpec.mat 3 = VardimReal.swigluSpec.mat 0 ∧ VardimReal.swigluSpec.tr 3 = true ∧
+  VardimReal.swigluSpec.mat 4 = VardimReal.swigluSpec.mat 0 ∧ VardimReal.swigluSpec.tr 4 = false ∧
+  VardimReal.PLProgram VardimReal.reluGramSpec 2 1 0 ∧ VardimReal.Balanced (fun _ : Bool => (1 : ℕ)) 1 1 ∧
+  (∃ M : ℕ → ℕ → ℝ, ∀ (N : Bool → ℕ) (ν : ℝ), VardimReal.Balanced N R ν → ∀ k < 5, ∀ q : ℕ,
+    Integrable (fun W => VardimReal.empMoment VardimReal.swigluSpec N W k q)
+      (VardimReal.law VardimReal.swigluSpec N) ∧
+      ∫ W, VardimReal.empMoment VardimReal.swigluSpec N W k q ∂VardimReal.law VardimReal.swigluSpec N ≤ M k q) ∧
+  (∃ M : ℕ → ℕ → ℝ, ∀ (N : Unit → ℕ) (ν : ℝ), VardimReal.Balanced N R ν → ∀ k < 2, ∀ q : ℕ,
+    Integrable (fun W => VardimReal.empMoment VardimReal.reluGramSpec N W k q)
+      (VardimReal.law VardimReal.reluGramSpec N) ∧
+      ∫ W, VardimReal.empMoment VardimReal.reluGramSpec N W k q ∂VardimReal.law VardimReal.reluGramSpec N ≤ M k q)
+""",
+)
+
+LIPSCHITZ_PROGRAM_MOMENTS = Claim(
+    name="lipschitz_program_moments",
+    used_by=_USED,
+    statement=(
+        "p7c (3.4)-(3.5) on the shipped evaluator: for a moment-free L-Lipschitz program with biases <= B, at class "
+        "sizes in [nu, R nu] and J >= max(1, #matrices), every coordinate satisfies ||h_i^k||_(L^2a) <= "
+        "lipMoment(R, J, B, a, k) (1 + L)^k, the constant free of the widths and polynomial in L of degree k (the "
+        "clipping induction needs that fixed degree). Sum of the operator-event mean, the Poincare fluctuation on "
+        "the event (W-Lipschitz constant lipD) and the complement tail."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L B R ν J : ℝ},
+  VardimReal.LipschitzProgram S T L → (∀ k < T, |S.σ k * S.φ k 0 0| ≤ B) → VardimReal.Balanced N R ν →
+  (S.M : ℝ) ≤ J → 1 ≤ J → ∀ {k : ℕ}, k < T → ∀ {a : ℕ}, 1 ≤ a → ∀ i : Fin (N (S.outputClass k)),
+    eLpNorm (fun W => VardimReal.outVec S N W k i) (2 * a : ℕ) (VardimReal.law S N) ≤
+      ENNReal.ofReal (VardimReal.lipMoment R J B a k * (1 + L) ^ k)
+""",
+)
+
+CLIPPING_DEFECT = Claim(
+    name="clipping_defect_from_predecessor_moments",
+    used_by=_USED,
+    statement=(
+        "p7c (5.7): for a pseudo-Lipschitz program, the normalised l2 gap e_k between the execution and the "
+        "K-clipped execution (same seed), K >= 1, satisfies E e_k^2 <= clipErr K^(2(k+1)p) / K^(2 beta) for every "
+        "integer beta, where clipErr uses only moment bounds Mo j r of instructions j < k (at order 4(p+1+beta)), "
+        "never instruction k's own output nor regression coefficients (p7b's no-moments obstruction)."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L : ℝ} {p : ℕ},
+  VardimReal.PLProgram S T L p → ∀ {R ν J : ℝ}, VardimReal.Balanced N R ν → (S.M : ℝ) ≤ J → 1 ≤ J →
+  ∀ {k : ℕ}, k < T → ∀ {Mo : ℕ → ℕ → ℝ},
+  (∀ j < k, ∀ r : ℕ, ∫⁻ W, ENNReal.ofReal (VardimReal.empMoment S N W j r) ∂VardimReal.law S N ≤
+    ENNReal.ofReal (Mo j r)) →
+  ∀ (β : ℕ) {K : ℝ}, 1 ≤ K →
+    ∫⁻ W, ENNReal.ofReal (VardimReal.clipGap S N K W k ^ 2) ∂VardimReal.law S N ≤
+      ENNReal.ofReal (VardimReal.clipErr R J L p Mo k β * K ^ (2 * ((k + 1) * p)) / K ^ (2 * β))
+""",
+)
+
+ADAPTIVE_CLIPPING = Claim(
+    name="adaptive_clipping_closes_moments",
+    used_by=_USED,
+    statement=(
+        "p7c (5.13)-(5.17), abstract: if for every K >= 1 approximants z_K of a random vector y have "
+        "E avg |z_K|^(4q) <= C1 K^(4qP) and E avg (y - z_K)^2 <= C2 / K^(2a(q+1)) with P <= a, then "
+        "E avg |y|^q <= 1 + 2^(4q) C1 + (4q/3) C2 (K = t^(1/2a), Markov, layer cake). The clipped moments may grow "
+        "polynomially in K as long as the root-moment exponent P does not grow with q."),
+    terms=(),
+    lean_identity="""
+∀ {Ω ι : Type} [MeasurableSpace Ω] {μ : Measure Ω} [Fintype ι] [Nonempty ι] [IsProbabilityMeasure μ]
+  {q a P : ℕ}, 1 ≤ q → 1 ≤ a → P ≤ a → ∀ {C₁ C₂ : ℝ}, 0 ≤ C₁ → 0 ≤ C₂ → ∀ {y : ι → Ω → ℝ}
+  {z : ℝ → ι → Ω → ℝ}, (∀ i, Measurable (y i)) → (∀ K i, Measurable (z K i)) →
+  (∀ K : ℝ, 1 ≤ K → ∫⁻ ω, ENNReal.ofReal ((∑ i, |z K i ω| ^ (4 * q)) / Fintype.card ι) ∂μ ≤
+    ENNReal.ofReal (C₁ * K ^ (4 * q * P))) →
+  (∀ K : ℝ, 1 ≤ K → ∫⁻ ω, ENNReal.ofReal ((∑ i, (y i ω - z K i ω) ^ 2) / Fintype.card ι) ∂μ ≤
+    ENNReal.ofReal (C₂ / K ^ (2 * a * (q + 1)))) →
+  ∫⁻ ω, ENNReal.ofReal ((∑ i, |y i ω| ^ q) / Fintype.card ι) ∂μ ≤
+    ENNReal.ofReal (1 + 2 ^ (4 * q) * C₁ + 4 * q / 3 * C₂)
+""",
+)
+
+EVENT_POINCARE = Claim(
+    name="event_poincare_moments",
+    used_by=_USED,
+    statement=(
+        "p7c (2.10)/(3.15) on the seed law: a statistic f that is D-Lipschitz in the raw Gaussian entries on the "
+        "shipped operator event S at K_* (J >= max(1, #matrices), class sizes in [nu, R nu]) satisfies "
+        "||1_S (f - E[f | S])||_(L^2r) <= (r + sqrt 2) D. Via Mathlib's map_pi_eq_stdGaussian, the restricted-event "
+        "Poincare moment bound and P(S) >= 1/2; f need not be measurable or Lipschitz off S."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} (S : VardimReal.Spec C) {N : C → ℕ} {R ν J D : ℝ}, VardimReal.Balanced N R ν →
+  (S.M : ℝ) ≤ J → 1 ≤ J → ∀ {f : (VardimReal.WIdx S N → ℝ) → ℝ}, 0 ≤ D →
+  (∀ W ∈ VardimReal.operatorEvent S N (VardimReal.Kstar R J),
+    ∀ W' ∈ VardimReal.operatorEvent S N (VardimReal.Kstar R J),
+      |f W - f W'| ≤ D * Real.sqrt (∑ x, (W x - W' x) ^ 2)) → ∀ r : ℕ, 1 ≤ r →
+  eLpNorm ((VardimReal.operatorEvent S N (VardimReal.Kstar R J)).indicator
+      (fun W => f W - VardimReal.eventMean S N (VardimReal.Kstar R J) f)) (2 * r : ℕ) (VardimReal.law S N) ≤
+    ENNReal.ofReal ((r + Real.sqrt 2) * D)
+""",
+)
+
+PROGRAM_ESTIMATES = Claim(
+    name="lipschitz_program_estimates",
+    used_by=_USED,
+    statement=(
+        "p7c (3.8) and (3.17) for the shipped evaluator, discharging #96's deterministic hypotheses: for a "
+        "moment-free L-Lipschitz program with biases <= B at class sizes in [nu, R nu], on the operator event at "
+        "K >= 0 the k-th vector is lipD(R, B, L, K, k)-Lipschitz in the raw entries (Euclidean norms), and at every "
+        "seed ||h^k||_2 <= sqrt(R nu) B (1+L)^k (1 + opNormMax)^(k+1). Arbitrary reuse and transposes."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {N : C → ℕ} {T : ℕ} {L B R ν K : ℝ},
+  VardimReal.LipschitzProgram S T L → (∀ k < T, |S.σ k * S.φ k 0 0| ≤ B) → VardimReal.Balanced N R ν →
+  0 ≤ K → ∀ {k : ℕ}, k < T →
+  (∀ {W W' : VardimReal.WIdx S N → ℝ}, W ∈ VardimReal.operatorEvent S N K → W' ∈ VardimReal.operatorEvent S N K →
+    ‖VardimReal.outVec S N W k - VardimReal.outVec S N W' k‖ ≤
+      VardimReal.lipD R B L K k * Real.sqrt (∑ x, (W x - W' x) ^ 2)) ∧
+  ∀ W : VardimReal.WIdx S N → ℝ,
+    ‖VardimReal.outVec S N W k‖ ≤ Real.sqrt (R * ν) * (B * (1 + L) ^ k) * (1 + VardimReal.opNormMax S N W) ^ (k + 1)
+""",
+)
+
+NETSOR_MASTER_VARDIM_REAL_PL = Claim(
+    name="netsor_master_vardim_real_pl",
+    used_by=("the TP calculator's VarDim limit for SwiGLU/GELU at non-commensurate shapes: tp/program.py "
+             "LimitModel from base sizes rho = (sqrt 2, 1) on SwiGLU/GEGLU-type graphs with W^T reuse, checked against "
+             "this claim's evaluator with wrong-ratio controls (tests/test_claims_vardim_pl.py). No rule consumes it."),
+    statement=(
+        "p7c Theorem 9.1-9.2 on the shipped evaluator: for a moment-free engine program (VardimReal.execute) whose "
+        "nonlinearities are pseudo-Lipschitz, |f(u) - f(v)| <= L (1 + |u|_inf + |v|_inf)^p |u - v|_inf (products such "
+        "as SiLU(a) b and GELU(a) b allowed, arbitrary matrix reuse and transposes), and a test psi pseudo-Lipschitz "
+        "of any degree pPsi (the energy x^2, cross moments x_j x_l, polynomials), every width sequence with "
+        "n_c(m)/m -> rho_c > 0 has its class-c average of psi converge in probability and in every L^r (r >= 1 "
+        "natural; the r-th absolute deviation is eventually integrable) to E psi(Z_rho) "
+        "(VardimReal.Spec.realLimit, the real-ratio Z_VarDim recursion of cdc_master_real_ratios), and rho -> E "
+        "psi(Z_rho) is continuous at rho. Proof: clip every argument at K (the clipped program is l1-Lipschitz, the "
+        "clipped test degree-1 pseudo-Lipschitz, so cdc_master_real_ratios applies), the clipping error is O(1/K) in "
+        "L1 uniformly over balanced widths (truncation_l1, from uniform_moments_pl), the clipped limits converge "
+        "(vardim_pl_law_stability), epsilon/3 split; L^r from eventually bounded 2r-th moments of the class average "
+        "(uniform_moments_pl at balanced widths). NOT covered: scalar "
+        "instructions or moment feedback into "
+        "nonlinearities (so no RMSNorm / LayerNorm), initial arrays (the first input is a constant), uniform "
+        "moments with moment feedback (open)."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ},
+  VardimReal.PLProgram S T L p → ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Limits.PseudoLipschitz ψ Lψ pψ →
+  ∀ (ρ : C → ℝ), (∀ c, 0 < ρ c) → ∀ n : ℕ → C → ℕ, (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) →
+    Programs.CvP (fun m => VardimReal.law S (n m))
+      (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ) ∧
+      ContinuousAt (fun ρ' => S.realLimit ρ' c ψ) ρ ∧
+      ∀ r : ℕ, 1 ≤ r →
+        (∀ᶠ m in atTop, Integrable (fun W => |VardimReal.empiricalAverage S (n m)
+          (VardimReal.execute S (n m) W T) c ψ - S.realLimit ρ c ψ| ^ r) (VardimReal.law S (n m))) ∧
+        Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
+          S.realLimit ρ c ψ| ^ r ∂VardimReal.law S (n m)) atTop (𝓝 0)
+""",
+    evaluator=real_ratio_limit,
+)
+
+VARDIM_PL_LAW_STABILITY = Claim(
+    name="vardim_pl_law_stability",
+    used_by=_USED,
+    statement=(
+        "p7 Theorem vardim_pl_law_stability: along ratios rho_j -> rho (all positive), nonlinearities phi_j -> phi "
+        "pointwise (sigma_k phi_j,k(0, u) -> sigma_k phi_k(0, u)) with common pseudo-Lipschitz constants (L, p) and "
+        "tests psi_j -> psi pointwise with common constants (L_psi, p_psi), the real-ratio limits converge: E "
+        "psi_j(Z_(rho_j) of S with phi_j) -> E psi(Z_rho of S). Through the Gaussian covariance square roots, the "
+        "coefficient normal equations and dominated convergence on the recursion's stages. Moment-free programs "
+        "only."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
+  (φs : ℕ → (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), VardimReal.PLProgram S T L p →
+  (∀ j, VardimReal.PLProgram ({ S with φ := φs j } : VardimReal.Spec C) T L p) →
+  (∀ k < T, ∀ u, Tendsto (fun j => S.σ k * φs j k 0 u) atTop (𝓝 (S.σ k * S.φ k 0 u))) →
+  ∀ (ψs : ℕ → (Fin T → ℝ) → ℝ) (ψ : (Fin T → ℝ) → ℝ), (∀ j, Limits.PseudoLipschitz (ψs j) Lψ pψ) →
+  (∀ x, Tendsto (fun j => ψs j x) atTop (𝓝 (ψ x))) →
+  ∀ {ρs : ℕ → C → ℝ} {ρ : C → ℝ}, (∀ j c, 0 < ρs j c) → (∀ c, 0 < ρ c) → Tendsto ρs atTop (𝓝 ρ) → ∀ c : C,
+    Tendsto (fun j => ({ S with φ := φs j } : VardimReal.Spec C).realLimit (ρs j) c (ψs j)) atTop
+      (𝓝 (S.realLimit ρ c ψ))
+""",
+)
+
+TRUNCATION_L1 = Claim(
+    name="truncation_l1",
+    used_by=_USED,
+    statement=(
+        "p7c Lemma 7.3 / p7 execution_clip_l1 on the shipped evaluator: for a pseudo-Lipschitz moment-free program "
+        "and pseudo-Lipschitz test psi, there is Ctr such that at every width profile with class sizes in [nu, R nu] "
+        "and every K >= 1 the class average of psi on the execution and the class average of psi o clip_K on the "
+        "K-clipped execution (same seed) differ by an integrable quantity with L1 norm <= Ctr / K, Ctr independent "
+        "of the widths and K. From uniform_moments_pl and the clipping defect bound; biases are bounded by the "
+        "maximum over instructions."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {L B Lψ R : ℝ} {p pψ : ℕ},
+  VardimReal.PLProgram S T L p → (∀ k < T, |S.σ k * S.φ k 0 0| ≤ B) →
+  ∀ {ψ : (Fin T → ℝ) → ℝ}, Limits.PseudoLipschitz ψ Lψ pψ →
+  ∃ Ctr : ℝ, ∀ (N : C → ℕ) (ν : ℝ), VardimReal.Balanced N R ν → ∀ (c : C) {K : ℝ}, 1 ≤ K →
+    Integrable (fun W => |VardimReal.empiricalAverage S N (VardimReal.execute S N W T) c ψ -
+      VardimReal.empiricalAverage (S.clipped K) N (VardimReal.execute (S.clipped K) N W T) c
+        (VardimReal.clipTest K ψ)|) (VardimReal.law S N) ∧
+    ∫ W, |VardimReal.empiricalAverage S N (VardimReal.execute S N W T) c ψ -
+      VardimReal.empiricalAverage (S.clipped K) N (VardimReal.execute (S.clipped K) N W T) c
+        (VardimReal.clipTest K ψ)| ∂VardimReal.law S N ≤ Ctr / K
+""",
+)
+
+def _limit(spec, act):
+    lim = f"VardimReal.{spec}.realLimit (T := 5)"
+    e = f"({lim} VardimReal.tanhRatio false (fun u => u 3 * u 3))"
+    return f"""{e} = (∫ x, {act} x ^ 2 ∂gaussianReal 0 1) / Real.sqrt 2 ∧ 0 < {e} ∧
+    {lim} (fun _ => 1) false (fun u => u 3 * u 3) = Real.sqrt 2 * {e}"""
+
+
+def _instance(spec):
+    return f"""∀ (c : Bool) (j l : Fin 5) (n : ℕ → Bool → ℕ),
+    (∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (VardimReal.tanhRatio c))) →
+    Programs.CvP (fun m => VardimReal.law VardimReal.{spec} (n m))
+      (fun m W => VardimReal.empiricalAverage VardimReal.{spec} (n m)
+        (VardimReal.execute VardimReal.{spec} (n m) W 5) c fun u => u j * u l)
+      (VardimReal.{spec}.realLimit VardimReal.tanhRatio c fun u => u j * u l) ∧
+      ContinuousAt (fun ρ => VardimReal.{spec}.realLimit ρ c fun u => u j * u l) VardimReal.tanhRatio"""
+
+
+PL_MASTER_WITNESSES = Claim(
+    name="pl_master_witnesses",
+    used_by="Nondegenerate witnesses for netsor_master_vardim_real_pl; no engine rule",
+    statement=(
+        "netsor_master_vardim_real_pl applies to the SwiGLU-type program of pl_witness_moments and to its GEGLU "
+        "twin (same wiring, GELU(a) b): both are pseudo-Lipschitz of degree 1 (L = 2) and the GEGLU one is "
+        "Lipschitz for no constant (degree 0 fails, so cdc_master_real_ratios does not apply). At the irrational "
+        "ratios (sqrt 2, 1) (model class false at sqrt 2, hidden class true at 1) with product tests u_j u_l "
+        "(the energy for j = l) the class averages converge in probability to the real-ratio limit, which is "
+        "continuous in the ratios. "
+        "Hence the headline is satisfiable and its hypotheses are met by programs with W^T reuse. The limits are "
+        "nondegenerate and ratio-dependent: the class-false energy of h3 = W^T(f(h0) h1) is (rho_true / rho_false) "
+        "E[f(g)^2] (the transpose's correction vanishes since E[g0 f(g0)] E[g1] = 0), i.e. E[f(g)^2] / sqrt 2 > 0 at "
+        "(sqrt 2, 1) and sqrt 2 times that at equal widths."),
+    terms=(),
+    lean_identity=f"""
+VardimReal.PLProgram VardimReal.gegluSpec 5 2 1 ∧ (∀ L, ¬ VardimReal.PLProgram VardimReal.gegluSpec 5 L 0) ∧
+  ({_instance("swigluSpec")}) ∧
+  ({_instance("gegluSpec")}) ∧
+  ({_limit("swigluSpec", "Ops.silu")}) ∧
+  ({_limit("gegluSpec", "Ops.gelu")})
+""",
+)
+
+CLAIMS = (NETSOR_MASTER_VARDIM_REAL_PL, VARDIM_PL_LAW_STABILITY, TRUNCATION_L1, PL_MASTER_WITNESSES,
+          UNIFORM_MOMENTS_PL, PL_WITNESS_MOMENTS, LIPSCHITZ_PROGRAM_MOMENTS, CLIPPING_DEFECT, ADAPTIVE_CLIPPING,
+          EVENT_POINCARE, PROGRAM_ESTIMATES)
+EXTRA_THEOREMS: tuple[str, ...] = ()
+
+__all__ = claim_exports(globals())

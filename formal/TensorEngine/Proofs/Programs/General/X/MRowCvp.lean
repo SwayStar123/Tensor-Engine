@@ -93,6 +93,15 @@ lemma momStar_eq {K k b : ℕ} (hb : b < k) :
 
 end Struct
 
+/-- The stage-`k` Gram integrand of `a, b`, at the limit parameters of stage `k`, is continuous. -/
+def StageCont (K k a b : ℕ) : Prop :=
+  Continuous fun η : Fin k → ℝ =>
+    inpM σ φ (thetaStarG mat tr σ φ ψ K k) k a (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η)
+      * inpM σ φ (thetaStarG mat tr σ φ ψ K k) k b (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η)
+
+/-- Every Gram integrand of the stages `j < k` is continuous. -/
+def GramCont (K k : ℕ) : Prop := ∀ j < k, ∀ a b, StageCont mat tr σ φ ψ K j a b
+
 section Lim
 
 variable {φ} {ψ}
@@ -102,7 +111,8 @@ include hφ
 lemma continuous_zGM {k : ℕ} (θ₀ : ParG k) : Continuous (zG mat tr σ φ k θ₀) :=
   continuous_pi fun j => (locPL_stGM mat tr σ φ hφ k θ₀ j 0).continuous_at₀
 
-lemma gramGM_succ {K k a b : ℕ} (ha : a ≤ k) (hb : b ≤ k) :
+omit hφ in
+lemma gramGM_succ {K k a b : ℕ} (ha : a ≤ k) (hb : b ≤ k) (hc : StageCont mat tr σ φ ψ K k a b) :
     gramG mat tr σ φ (k + 1) (thetaStarG mat tr σ φ ψ K (k + 1)) a b
       = gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) a b := by
   unfold gramG
@@ -119,18 +129,26 @@ lemma gramGM_succ {K k a b : ℕ} (ha : a ≤ k) (hb : b ≤ k) :
     intro ξ
     simp only [inpM_init σ φ _ _ (hθ a ha) ha, inpM_init σ φ _ _ (hθ b hb) hb, init_zGM, hrest]
   simp_rw [hfun]
-  have hc : Continuous fun η => inpM σ φ (thetaStarG mat tr σ φ ψ K k) k a
-        (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η)
-      * inpM σ φ (thetaStarG mat tr σ φ ψ K k) k b (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) η) :=
-    (locPL_inp_zGM mat tr σ φ hφ _ a).continuous_at₀.mul (locPL_inp_zGM mat tr σ φ hφ _ b).continuous_at₀
   rw [← integral_map (measurable_init k).aemeasurable hc.aestronglyMeasurable, stdPi_map_init]
 
-lemma gramGM_stage {K j k : ℕ} (hjk : j ≤ k) {a b : ℕ} (ha : a ≤ j) (hb : b ≤ j) :
+omit hφ in
+lemma gramGM_stage_of_cont {K j k : ℕ} (hGC : GramCont mat tr σ φ ψ K k) (hjk : j ≤ k) {a b : ℕ} (ha : a ≤ j)
+    (hb : b ≤ j) :
     gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) a b
       = gramG mat tr σ φ j (thetaStarG mat tr σ φ ψ K j) a b := by
   induction k, hjk using Nat.le_induction with
   | base => rfl
-  | succ k hjk ih => rw [gramGM_succ mat tr σ hφ (ha.trans hjk) (hb.trans hjk), ih]
+  | succ k hjk ih =>
+    rw [gramGM_succ mat tr σ (ha.trans hjk) (hb.trans hjk) (hGC k (Nat.lt_succ_self k) a b),
+      ih fun i hi => hGC i (hi.trans (Nat.lt_succ_self k))]
+
+lemma gramCont_of_jointPL {K k : ℕ} : GramCont mat tr σ φ ψ K k := fun j _ a b =>
+  (locPL_inp_zGM mat tr σ φ hφ _ a).continuous_at₀.mul (locPL_inp_zGM mat tr σ φ hφ _ b).continuous_at₀
+
+lemma gramGM_stage {K j k : ℕ} (hjk : j ≤ k) {a b : ℕ} (ha : a ≤ j) (hb : b ≤ j) :
+    gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) a b
+      = gramG mat tr σ φ j (thetaStarG mat tr σ φ ψ K j) a b :=
+  gramGM_stage_of_cont mat tr σ (gramCont_of_jointPL mat tr σ hφ) hjk ha hb
 
 include hψ
 

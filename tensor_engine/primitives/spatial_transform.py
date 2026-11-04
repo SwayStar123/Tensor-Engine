@@ -5,7 +5,7 @@ from .. import provenance, rulelang
 from ..exponents import ONE
 from ..lipschitz import OpBound, const, feature_axes, largest, no_rule
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
-from .base import Primitive, passes
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
 
 
@@ -20,6 +20,8 @@ class SpatialTransform(Gather, Primitive):
     affine = True
     builders = ("spatial_transform",)
 
+    sums = Sums.NONE  # padding and nearest resizing: its backward adds a fixed window of copies, not a scaling axis
+
     @staticmethod
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):
         return graph._op(SpatialTransform.kind, (x,), x.dims, name, transform=tuple(transform),
@@ -28,17 +30,23 @@ class SpatialTransform(Gather, Primitive):
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
 
-    def homogeneous(self, op):
-        return () if inserts_constant(op.attrs["transform"]) else (0,)
+    def rescaling(self, op):
+        return rescaled(op, {} if inserts_constant(op.attrs["transform"]) else {0: 1})   # zeros or a crop: linear
+
+    def law(self, op, ins, sweep):
+        return None if inserts_constant(op.attrs["transform"]) else super().law(op, ins, sweep)    # padding constants
 
     def coordinate_scale_input(self, op, dims):
-        return 0 if self.homogeneous(op) else None
+        return 0 if self.rescaling(op).homogeneous else None
 
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return ins[0]
+    def dependence(self, op):
+        return Dependence()     # its input's entries rearranged
+
+    def own_gains(self, op):
+        return own_first(MOVES_COORDINATES)
 
     def forward_zero(self, op, z, pz):
         return z[0] and not inserts_constant(op.attrs["transform"])

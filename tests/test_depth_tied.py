@@ -13,12 +13,21 @@ Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3
 """
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Mono, derive_for, roles
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, roles
 from tensor_engine.solve import DerivationError
 from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives import of
 from tests.patching import patch_depth_coherence
+from tests.cached import copied
 
 HALF = Mono.of(depth="-1/2")
+ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
+              "depth-tied blocks' near-identical ones, stated)")
+
+
+@copied
+def _deep(tied, optimizer=ADAM, assumptions=Assumptions()):
+    return derive_for(M.deep_transformer(tied_depth=tied), optimizer, assumptions, init_independent_of=("depth",))
 
 
 def test_a_tied_block_is_one_whose_every_weight_is_shared_across_depth():
@@ -34,9 +43,8 @@ def test_a_tied_block_is_one_whose_every_weight_is_shared_across_depth():
 @pytest.mark.parametrize("opt", [ADAM, SGD])
 def test_depth_tied_is_derived_from_the_tie_per_stream(opt):
     for tied, expected in ((False, ()), (True, ("res_attn", "res_mlp"))):
-        d = derive_for(M.deep_transformer(tied_depth=tied), opt, init_independent_of=("depth",))
-        assert d.assumptions.depth_tied == expected
-    d = derive_for(M.deep_transformer(tied_depth=True), opt, Assumptions(depth_tied=()), init_independent_of=("depth",))
+        assert _deep(tied, opt).assumptions.depth_tied == expected
+    d = _deep(True, opt, Assumptions(depth_tied=()))
     assert d.assumptions.depth_tied == ()                             # given: not derived
 
 
@@ -46,7 +54,7 @@ def test_a_tied_graph_derives_what_the_hand_set_worst_case_gave(monkeypatch):
     patch_depth_coherence(monkeypatch, prop="aligned")
     by_hand = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",))
     monkeypatch.undo()
-    derived = derive_for(M.deep_transformer(tied_depth=True), ADAM, init_independent_of=("depth",))
+    derived = _deep(True)
     assert {n: (r.sigma, r.mu) for n, r in derived.params.items()} == {n: (r.sigma, r.mu) for n, r in by_hand.params.items()}
     assert derived.delta == by_hand.delta and derived.factors == by_hand.factors
 
@@ -83,8 +91,7 @@ def test_the_executor_shares_a_tied_weight_across_layers():
 def test_the_tied_weights_gradient_sums_coherently_over_depth_and_the_reading_is_stated():
     """A weight shared by every layer of a tied block sums the L layers' gradients coherently: L times the per-layer
     gradient, so its gradient exponent loses the untied stack's L^-1 (the branch multiplier). The assumption is stated."""
-    tied = derive_for(M.deep_transformer(tied_depth=True), ADAM, init_independent_of=("depth",))
-    untied = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",))
+    tied, untied = _deep(True), _deep(False)
     for name in ("W_q", "W_o"):
         assert untied.params[name].grad == Mono.of(depth=-1, width=-1)
         assert tied.params[name].grad == Mono.of(width=-1)
@@ -93,7 +100,7 @@ def test_the_tied_weights_gradient_sums_coherently_over_depth_and_the_reading_is
     assert not any(s.name == "depth-tied blocks" for s in untied.stated)
     # the tie declared but the coherence assumption turned off: the shared weight still sums L layers' gradients, as a CLT
     # sum (sqrt L) between the untied L^-1 and the coherent L^0 (the reading is a derived assumption, not a code path)
-    off = derive_for(M.deep_transformer(tied_depth=True), ADAM, Assumptions(depth_tied=()), init_independent_of=("depth",))
+    off = _deep(True, ADAM, Assumptions(depth_tied=()))
     assert off.params["W_q"].grad == Mono.of(depth="-1/2", width=-1)
     assert not any(s.name == "depth-tied blocks" for s in off.stated)
 
@@ -113,6 +120,144 @@ def test_a_tied_stream_is_read_per_stream_not_by_one_global_flag():
     assert tied.factors == untied.factors
     stated = [s for s in tied.stated if s.name == "depth-tied blocks"]
     assert len(stated) == 1 and "mid" in stated[0].statement and "enc" not in stated[0].statement
+
+
+def _added_every_block(write: str, scale: Mono) -> Graph:
+    """A pre-norm MLP stream whose every block also adds, at the fixed ``scale``, a write built from the input ``c``: its
+    RMS norm without ("free") or with a gain (ones in every block), or a projection of it shared across depth ("tied")
+    or each block's own ("per block"), optionally plus each block's own zero-initialised bias (", zero bias")."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(g.linear(g.norm(h, "ln"), d, "W_a"), "relu", name="act"), d, "W_b"), "res_mlp")
+    if write in ("free", "gain"):
+        w = g.norm(g.input("c", d, encoding="dense"), "c_norm", gain=write == "gain")
+    else:
+        w = g.linear(g.input("c", g.dim("cond"), encoding="dense"), d, "W_c")
+    if write.endswith(", zero bias"):
+        w = g.bias(w, "b_c")
+    h = g.residual(h, w, "res_c", scale=scale)
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    if write.startswith("tied"):
+        g.tie_depth("W_c")
+    return g
+
+
+@pytest.mark.parametrize("write", ["free", "gain", "tied", "tied, zero bias"])
+def test_writes_identical_in_every_block_add_coherently(write):
+    """A write built from nothing that differs across blocks at init (no stream, no per-block random parameter: a
+    gain's ones and a zero bias are the same in every block) is one vector in every block: derived as depth-tied with
+    no weight tie on the stream, it sums coherently, L. At the factor L^-1 the L writes are Theta(1) of the stream at
+    init (`depth_share`); at L^-1/2 they would outgrow it (L^1/2), which the forward rule's bound rejects (read as a
+    CLT sum, ``depth_tied=()``, it was accepted)."""
+    g = _added_every_block(write, Mono.of(depth=-1))
+    assert roles.identical_writes(g) == ["res_c"] and roles.depth_tied_streams(g) == []
+    d = derive_for(g, ADAM)
+    assert d.assumptions.depth_tied == ("res_c",)
+    op = g.tensors["res_c"].producer
+    share = of(op).depth_share(op, d)
+    assert (share.init - d.forward["stream"], share.init_reading) == (Mono(), ONE_VECTOR)
+    with pytest.raises(DerivationError, match="'res_c' has imposed scale on input 1.*cannot be honoured"):
+        derive_for(_added_every_block(write, HALF), ADAM)
+    assert derive_for(_added_every_block(write, HALF), ADAM, Assumptions(depth_tied=())).issues == []
+
+
+@pytest.mark.parametrize("write", ["per block", "per block, zero bias"])
+def test_per_block_writes_of_the_same_input_stay_a_clt_sum(write):
+    """The silent twins: each block's own random projection of the same input (with or without a zero bias) writes
+    independent vectors, a CLT sum: L^-1/2 of the stream at L^-1, and L^-1/2 is stable."""
+    g = _added_every_block(write, Mono.of(depth=-1))
+    assert roles.identical_writes(g) == []
+    d = derive_for(g, ADAM)
+    assert d.assumptions.depth_tied == ()
+    op = g.tensors["res_c"].producer
+    share = of(op).depth_share(op, d)
+    assert (share.init - d.forward["stream"], share.init_reading) == (
+        HALF, "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+    assert derive_for(_added_every_block(write, HALF), ADAM).issues == []
+
+
+def test_a_pretrained_per_block_gain_differs_across_blocks():
+    """The norm's gain pretrained per block (frozen, `pretrained=True`): no longer its ones in every block, so the writes
+    differ and stay a CLT sum."""
+    g = _added_every_block("gain", Mono.of(depth=-1))
+    g.freeze("c_norm", pretrained=True)
+    assert roles.identical_writes(g) == []
+    d = derive_for(g, ADAM)
+    op = g.tensors["res_c"].producer
+    share = of(op).depth_share(op, d)
+    assert (d.assumptions.depth_tied, share.init - d.forward["stream"], share.init_reading) == (
+        (), HALF, "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
+
+
+@pytest.mark.parametrize("source", ["table", "buffer", "noise"])
+def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
+    """The parameter-free write shifted by a fixed table (one vector in every block) or by a per-layer fixed buffer (as
+    the frontend records BatchNorm's running mean, `GraphModel.fixed_buffer`), or masked by a fresh dropout draw per
+    block: the latter two are not one vector."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
+    w = g.norm(g.input("c", d, encoding="dense"), "c_norm", gain=False)
+    if source == "noise":
+        w = g.dropout(w, name="c_drop")
+    else:
+        w = g.offset(w, "c_shift", table="shift")
+        if source == "buffer":
+            w.producer.attrs.update(buffer="shift", buffer_axis=-1)
+    h = g.residual(h, w, "res_c", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "W_out"))
+    assert roles.identical_writes(g) == (["res_c"] if source == "table" else [])
+    assert roles.buffered_writes(g) == (["res_c"] if source == "buffer" else [])
+    stated = [item.name for item in derive_for(g, ADAM).stated]
+    assert ("per-layer buffers differ" in stated) == (source == "buffer")
+
+
+def _two_streams(b_first: bool) -> Graph:
+    """Stream ``sb`` adds the normalised ``sb`` itself (its own evolving write ``res_b``); stream ``sa`` adds a projection
+    of ``res_b`` shared across depth, so ``res_b`` is an op of ``sa``'s block. Both streams start from parameter-free
+    inputs, so nothing but the other stream's evolution makes ``res_a`` differ across blocks."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    starts = {}
+    for name in (("b", "a") if b_first else ("a", "b")):
+        x = g.norm(g.input(f"x_{name}", d, encoding="dense"), f"norm_x_{name}", gain=False)
+        starts[name] = g.stream(x, f"s{name}", depth=Mono.of(depth=1))
+    res_b = g.residual(starts["b"], g.norm(starts["b"], "ln_b"), "res_b", scale=Mono.of(depth=-1))
+    res_a = g.residual(starts["a"], g.linear(res_b, d, "W_x"), "res_a", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(res_a, "ln_f"), g.dim("out"), "W_out"))
+    g.tie_depth("W_x")
+    return g
+
+
+@pytest.mark.parametrize("b_first", [True, False])
+def test_another_streams_updates_evolve_with_depth_inside_a_block(b_first):
+    """``res_b`` is read by ``sa``'s block, but it is another stream's update, whose value changes with depth: it is
+    neither listed as ``sa``'s write nor a constant input to it (``res_a`` reads it through the tied ``W_x``: not
+    the same vector in every block). Neither write is derived as one vector. With ``sb`` started first ``res_b`` is
+    an update of the other stream; with ``sa`` first ``sb``'s start is also inside ``sa``'s block."""
+    g = _two_streams(b_first)
+    assert "res_b" in {op.output.name for op in roles.blocks(g)["sa"].ops}
+    assert [op.output.name for op in roles.blocks(g)["sa"].updates] == ["res_a"]
+    assert roles.identical_writes(g) == []
+    assert roles.depth_tied_residuals(g) == []
+    assert derive_for(g, ADAM).assumptions.depth_tied == ()
+
+
+def test_a_stream_finished_before_this_one_starts_is_read_once_by_every_block():
+    """``res_b`` is computed before ``sa`` starts, so every block of ``sa`` reads the same ``res_b`` (through a gain's
+    ones): ``res_a`` is one vector in every block and adds coherently, while ``sb``'s own write still evolves."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    inp = g.dim("in")
+    sb = g.stream(g.linear(g.input("x_b", inp, encoding="dense"), d, "W_b"), "sb", depth=Mono.of(depth=1))
+    res_b = g.residual(sb, g.norm(sb, "ln_b"), "res_b", scale=Mono.of(depth=-1))
+    sa = g.stream(g.linear(g.input("x_a", inp, encoding="dense"), d, "W_a"), "sa", depth=Mono.of(depth=1))
+    res_a = g.residual(sa, g.norm(res_b, "ln_c"), "res_a", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(res_a, "ln_f"), g.dim("out"), "W_out"))
+    assert "res_b" not in {op.output.name for op in roles.blocks(g)["sa"].ops}
+    assert roles.identical_writes(g) == ["res_a"]
+    assert derive_for(g, ADAM).assumptions.depth_tied == ("res_a",)
 
 
 def test_an_explicit_depth_tied_assumption_overrides_the_derived_one():

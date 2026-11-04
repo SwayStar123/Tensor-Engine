@@ -31,10 +31,10 @@ import torch
 
 from tensor_engine import Mono, rules, torch_ops
 from tensor_engine.assumptions import Coherence
-from tensor_engine.claims import (ATTEND_CLAIMS_REAL, ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS,
-                                  ATTEND_SPREAD_PRODUCT, RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_CLAIMS_REAL,
-                                  RESIDUAL_DEPTH_SUMS, RESIDUAL_STACK_FORWARD_REAL, FORCED_RESPONSE_EXACT,
-                                  FORCED_RESPONSE_NEAR_IDENTITY)
+from tensor_engine.claims import (ATTEND_CLAIMS_REAL, ATTEND_CLAIMS_SPREAD, ATTEND_COHERENT_BOUND,
+                                  ATTEND_RANDOM_WEIGHTS, ATTEND_SPREAD_PRODUCT, RESIDUAL_BRANCH_ORTHOGONAL,
+                                  RESIDUAL_CLAIMS_LAST_MATRIX, RESIDUAL_CLAIMS_REAL, RESIDUAL_DEPTH_SUMS,
+                                  RESIDUAL_STACK_FORWARD_REAL, FORCED_RESPONSE_EXACT, FORCED_RESPONSE_NEAR_IDENTITY)
 
 D = torch.float64
 ROOT = Path(__file__).resolve().parent.parent
@@ -71,9 +71,9 @@ def softmax_jvp(p: torch.Tensor, ds: torch.Tensor) -> torch.Tensor:
 
 def test_claims_registered():
     for claim in (ATTEND_COHERENT_BOUND, ATTEND_RANDOM_WEIGHTS, ATTEND_SPREAD_PRODUCT, ATTEND_CLAIMS_REAL,
-                  RESIDUAL_DEPTH_SUMS, FORCED_RESPONSE_EXACT,
+                  ATTEND_CLAIMS_SPREAD, RESIDUAL_DEPTH_SUMS, FORCED_RESPONSE_EXACT,
                   RESIDUAL_BRANCH_ORTHOGONAL, RESIDUAL_STACK_FORWARD_REAL,
-                  RESIDUAL_CLAIMS_REAL):
+                  RESIDUAL_CLAIMS_REAL, RESIDUAL_CLAIMS_LAST_MATRIX):
         assert claim.theorems() == [f"{claim.name}_identity_holds"]
         assert claim.statement and claim.used_by
     assert FORCED_RESPONSE_NEAR_IDENTITY.theorems() == [
@@ -498,11 +498,13 @@ def test_engine_depth_readings_match_lean_ods():
     assert independent == [Mono.of(depth=Fraction(1, 2))]            # second moment L: `upperSum_orth`
     lean = (ROOT / "formal/TensorEngine/Proofs/RuleCheck/ConcreteDeepBasic.lean").read_text(encoding="utf8")
     block = re.search(r"def Deep\.ods.*?\n\n", lean, re.S).group(0)
-    assert block.count("Deep.depth 1]") == 2 and "Deep.depth (1/2)]" in block
+    readings = dict(re.findall(r"\| (\d) => \[Deep\.depth (1|\(1/2\))\]", block))
+    assert readings == {"0": "1", "1": "1", "2": "(1/2)", "3": "1"}    # shared, local, prop, prop_grown
     # stated depth-coherence policy: own updates aligned, propagated changes independent; the graph-derived tied/untied
     # selector changes tied propagation to aligned, while per-block noise remains independent
     C = rules.Channel
-    assert [rules.depth_coherence(c) for c in (C.SHARED, C.LOCAL, C.DEVIATION, C.PROP, C.NOISE)] == [
-        Coherence.ALIGNED, Coherence.ALIGNED, Coherence.ALIGNED, Coherence.INDEPENDENT, Coherence.INDEPENDENT]
+    assert [rules.depth_coherence(c) for c in (C.SHARED, C.LOCAL, C.DEVIATION, C.PROP, C.PROP_GROWN, C.NOISE)] == [
+        Coherence.ALIGNED, Coherence.ALIGNED, Coherence.ALIGNED, Coherence.INDEPENDENT, Coherence.ALIGNED,
+        Coherence.INDEPENDENT]
     assert rules.depth_coherence(C.PROP, tied=True) == Coherence.ALIGNED
     assert rules.depth_coherence(C.EXAMPLE_NOISE, tied=True) == Coherence.INDEPENDENT

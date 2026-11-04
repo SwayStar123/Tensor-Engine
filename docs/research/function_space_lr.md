@@ -110,7 +110,7 @@ transfer (consistent with Modula's "mass" argument).
    special-case readout layers (row independence) and biases (diagonal). Use it to
    (a) *verify* derived scaling rules: per-layer ‖Δ_ℓ f‖ at LR=1·rule should be width-invariant (and the
    depth-summed value depth-invariant); (b) *calibrate* empirical constants the analysis can't supply
-   (attention/gating fits, embedding LR exponent, τ); (c) *drive* an online controller (see 5).
+   (attention/gating fits, embedding LR exponent, τ).
 2. **Exact alternative**: Δ_ℓ f is a JVP; forward-mode AD gives it exactly (zero variance) at the cost of one
    JVP per tensor group (or batched), vs. the MC/KFAC reverse-mode estimator that gets all layers at once
    with bias/variance. The engine should choose per budget; exact JVPs are ideal for verification tests.
@@ -125,12 +125,7 @@ transfer (consistent with Modula's "mass" argument).
    coherently (aligned), the total hidden-block change stays constant; if they are independent it shrinks as
    1/sqrt(m). Depth-μP's 1/sqrt(L) branch multiplier with Adam's 1/sqrt(L) LR corresponds to the aligned
    case. The split exponent encodes an alignment assumption and should be an engine parameter.
-5. **Bridge to parameter-free step sizes**: FSLR provides the natural "units" for a Prodigy/D-adaptation
-   style controller: estimate the distance-to-solution D per module *in function space*, or use the base
-   model's FSLR trajectory as the target and adapt parameter-space η_ℓ online. Their finding that one-shot
-   matching at step ~40 suffices suggests the scale ratios are set early (consistent with μP), while the
-   *global* schedule is what a Prodigy-like estimator must supply.
-6. **Width-scaling invariants to test**: with Kaiming init + FLeRM, optimal η_0 fixed across 32× width for
+5. **Width-scaling invariants to test**: with Kaiming init + FLeRM, optimal η_0 fixed across 32× width for
    ResMLP and transformers; the engine's analytic rules (u-μP/μS) should reproduce the ratios
    ‖Δ_ℓ f‖^{scaled}/‖Δ_ℓ f‖^{base} ≈ 1 without measurement — this is a clean pass/fail test.
 

@@ -79,7 +79,7 @@ theorem frobenius_sgdBuf {m n : ℕ} {b : ℝ} (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (
     draw (the gradient's own scale, not an expectation): every gradient matrix has ΣΣ g² ≤ m n γ. Then the `actions`
     field holds with Gq = n² and qmu ~ t² ηm² γ (`hmu`: ηm² γ has the scale μ, learning rate times gradient). -/
 theorem actions_of_sgd {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
     (hm : ∀ N, 0 < m N) (hn : ∀ N, 0 < nn N)
     (hX2 : ∀ N j, MemLp (fun ω => X N ω j) 2) (hD2 : ∀ c N j, MemLp (fun ω => DX c N ω j) 2)
     (hW2 : ∀ N i j, MemLp (L.W0 N i j) 2)

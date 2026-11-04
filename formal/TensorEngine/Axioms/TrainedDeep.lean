@@ -44,6 +44,8 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.uniform_of_ctrl
 #print axioms Rules.TrainedDeep.prenorm_stream_uniform_one
 #print axioms Rules.TrainedDeep.prenorm_stream_uniform_half
+#print axioms Rules.TrainedDeep.changeR_qStream
+#print axioms Rules.TrainedDeep.q_le_qStream
 #print axioms Rules.TrainedDeep.integral_ind_odd
 #print axioms Rules.TrainedDeep.BSymAt.state
 #print axioms Rules.TrainedDeep.BSymAt.dbW_fix
@@ -52,14 +54,17 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.BSymAt.b_flip
 #print axioms Rules.TrainedDeep.horth_of_sym
 #print axioms Rules.TrainedDeep.E_ms_Sw
-#print axioms Rules.TrainedDeep.agg_bound_at
-#print axioms Rules.TrainedDeep.stream_half_sym
+#print axioms Rules.TrainedDeep.dbW_le
+#print axioms Rules.TrainedDeep.ss_pt
+#print axioms Rules.TrainedDeep.pnHalf_of_sym
 #print axioms Rules.TrainedDeep.prenorm_trained_half_sym
 #print axioms Rules.TrainedDeep.prenorm_trained_half_sym_natural
-#print axioms Rules.TrainedDeep.PNNet.db_two
+#print axioms Rules.TrainedDeep.PNNet.db_prop
 #print axioms Rules.TrainedDeep.Witness.wnet_bsym
 #print axioms Rules.TrainedDeep.Witness.hist_adamHalf
 #print axioms Rules.TrainedDeep.Witness.histHalf_nonzero
 #print axioms Rules.TrainedDeep.Witness.witness_half_hist
+#print axioms Rules.TrainedDeep.PNNet.db_two
+#print axioms Rules.TrainedDeep.Witness.histNetH_half0
 
 end TensorEngine

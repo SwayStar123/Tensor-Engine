@@ -2,8 +2,8 @@
 on Float by `primcheck_elementwise`, helpers: tests/lean_runner.py) against the torch computations the engine
 executes (float64):
 
-  * activations: `torch_ops.act` (relu, tanh, sigmoid, silu, exact gelu with a Lean-computed erf) and their backward
-    maps against `torch.autograd` of it;
+  * activations: `torch_ops.act` (relu, tanh, sigmoid, silu, exact gelu with a Lean-computed erf, tanh-approximated
+    gelu (forward only), relu6, hardsigmoid) and their backward maps against `torch.autograd` of it;
   * `torch_ops.bias`, `torch_ops.gain` (parameter tiled along x's suffix), `torch_ops.residual` (and L of them in a
     row), `torch_ops.normalized_residual`; the `add`, `mul`, `scale`, `offset` ops (GraphModel executes them as
     the torch expressions `a + b`, `a * b`, `x * factor`; there is no torch_ops function for them), and the mul
@@ -13,9 +13,11 @@ executes (float64):
 
 The claims in Generated/Elementwise.lean are proved about these Lean definitions at ℝ, so this test ties them to
 the computation torch runs. Tolerance as in tests/test_lean_differential.py (summation-order rounding); cases
-include saturating inputs, x = 0 (relu's kink), both branches of torch.lerp's formula, and tiny normalised-residual
-inputs where eps matters at O(1).
+include saturating inputs, the kinks of relu, relu6 and hardsigmoid, both branches of torch.lerp's formula, and tiny
+normalised-residual inputs where eps matters at O(1).
 """
+import math
+
 import mpmath
 import pytest
 import torch
@@ -72,6 +74,13 @@ def test_activation_forward(lean):
     assert (by_fn["relu"] - torch.nn.functional.softplus(x)).abs().max() > 1e-2
 
 
+def test_gelu_tanh_forward(lean):
+    gen = torch.Generator().manual_seed(46)
+    xs = _inputs(gen)
+    outs = lean([["act", "gelu_tanh", str(x.numel()), *floats(x)] for x in xs])
+    _check(outs, [torch_ops.act(x, "gelu_tanh") for x in xs], "gelu_tanh forward")
+
+
 def test_activation_backward(lean):
     gen = torch.Generator().manual_seed(41)
     cases, refs = [], []
@@ -89,11 +98,28 @@ def test_activation_backward(lean):
     assert zero.tolist() == [0.0, 1.0, 0.0]
 
 
-def test_hardsigmoid_forward(lean):
-    x = torch.tensor([-4.0, -3.0000001, -3.0, -2.9999999, 0.0,
-                      2.9999999, 3.0, 3.0000001, 4.0], dtype=torch.float64)
-    (actual,) = lean([["act", "hardsigmoid", str(x.numel()), *floats(x)]])
-    _check([actual], [torch.nn.functional.hardsigmoid(x)], "hardsigmoid forward")
+def test_flat_edged_activations(lean):
+    """relu6 and hardsigmoid, forward and autograd backward, on the generic inputs and around every kink: torch's
+    backward is 0 at the kinks (open intervals (0, 6) and (-3, 3)) and hardsigmoid's slope is ATen's float32 1/6."""
+    gen = torch.Generator().manual_seed(45)
+    kinks = {"relu6": (0.0, 6.0), "hardsigmoid": (-3.0, 3.0)}
+    cases, refs = [], []
+    for fn, edges in kinks.items():
+        near = torch.tensor([x for e in edges for x in (e - 1e-7, math.nextafter(e, -math.inf), e,
+                                                       math.nextafter(e, math.inf), e + 1e-7)], dtype=torch.float64)
+        for x in [*_inputs(gen), near]:
+            dy = _randn(gen, x.numel())
+            cases.append(["act", fn, str(x.numel()), *floats(x)])
+            refs.append(torch_ops.act(x, fn))
+            cases.append(["act_vjp", fn, str(x.numel()), *floats(dy), *floats(x)])
+            refs.append(_grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])[0])
+    _check(lean(cases), refs, "relu6 / hardsigmoid")
+    edges = torch.tensor([-3.0, 0.0, 3.0, 6.0, 1.0], dtype=torch.float64)
+    ones = floats(torch.ones(5, dtype=torch.float64))
+    r6, hs = lean([["act_vjp", fn, "5", *ones, *floats(edges)] for fn in kinks])
+    assert r6.tolist() == [0.0, 0.0, 1.0, 0.0, 1.0]
+    sixth = float(torch.tensor(1 / 6, dtype=torch.float32))
+    assert hs.tolist() == [0.0, sixth, 0.0, 0.0, sixth] and sixth != 1 / 6
 
 
 def test_gelu_dense(lean):

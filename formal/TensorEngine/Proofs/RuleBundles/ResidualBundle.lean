@@ -2,8 +2,8 @@
 
    The stream's start X (n entries), L = c_L N^d branches B_l, the multiplier kf: Z_i = `Ops.residualStack` kf X_i
    (B_·i) = X_i + kf Σ_l B_li (the executed ops, entrywise), its change in channel c when the inputs move by their
-   channel-c changes (`ResData.chg`, = DX_c + kf Σ_l DB_c,l: the stack is linear), and the stream's real change carried
-   in the prop channel (`streamChg`, the sum of the three channels).
+   channel-c changes (`ResData.chg`, = DX_c + kf Σ_l DB_c,l: the stack is linear), and the stream's real change routed
+   into the propagated channels (`streamChg`: prop as is, prop_grown with shared and local summed in).
 
    The branch tensor of the graph is ONE representative layer: its quantities are the averages over the L blocks of
    the blocks' own (`EQL`). The forward identity (claims.RESIDUAL_FORWARD) is exact under orthogonality of the
@@ -47,8 +47,8 @@ theorem EQL_nonneg (n Lb : ℝ → ℕ) (B : ∀ N, Fin (Lb N) → Ω N → Fin 
 structure ResData (n Lb : ℝ → ℕ) where
   X : ∀ N, Ω N → Fin (n N) → ℝ
   B : ∀ N, Fin (Lb N) → Ω N → Fin (n N) → ℝ
-  DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ
-  DB : Fin 3 → ∀ N, Fin (Lb N) → Ω N → Fin (n N) → ℝ
+  DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ
+  DB : Fin 4 → ∀ N, Fin (Lb N) → Ω N → Fin (n N) → ℝ
   kf : ℝ → ℝ
 
 variable {Ω} {n Lb : ℝ → ℕ}
@@ -58,7 +58,7 @@ noncomputable def ResData.out (D : ResData Ω n Lb) : ∀ N, Ω N → Fin (n N) 
   fun N ω i => Ops.residualStack (D.kf N) (D.X N ω i) (fun l => D.B N l ω i)
 
 /-- Its change in channel c: the executed stack at the moved inputs minus at the base point. -/
-noncomputable def ResData.chg (D : ResData Ω n Lb) : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ :=
+noncomputable def ResData.chg (D : ResData Ω n Lb) : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ :=
   fun c N ω i => Ops.residualStack (D.kf N) (D.X N ω i + D.DX c N ω i) (fun l => D.B N l ω i + D.DB c N l ω i)
     - Ops.residualStack (D.kf N) (D.X N ω i) (fun l => D.B N l ω i)
 
@@ -67,21 +67,22 @@ noncomputable def ResData.qx (D : ResData Ω n Lb) : ChangeQ := CQ Ω n D.X D.DX
 
 /-- The representative branch's quantities (layer averages). -/
 noncomputable def ResData.qb (D : ResData Ω n Lb) : ChangeQ :=
-  (EQL Ω n Lb D.B, EQL Ω n Lb (D.DB 0), EQL Ω n Lb (D.DB 1), EQL Ω n Lb (D.DB 2))
+  (EQL Ω n Lb D.B, EQL Ω n Lb (D.DB 0), EQL Ω n Lb (D.DB 1), EQL Ω n Lb (D.DB 2), EQL Ω n Lb (D.DB 3))
 
-/-- The stack's quantities: forward, and the real change in the prop channel (the sum of the three channels). -/
+/-- The stack's quantities: forward, and the real change routed into the propagated channels (`streamChg`). -/
 noncomputable def ResData.qz (D : ResData Ω n Lb) : ChangeQ := CQ Ω n D.out (streamChg D.chg)
 
-/-- The change per channel, before the channels are summed into the prop channel. -/
+/-- The change per channel, before the channels are routed into the propagated ones. -/
 noncomputable def ResData.qv (D : ResData Ω n Lb) : ChangeQ := CQ Ω n D.out D.chg
 
-theorem ResData.chq_qb (D : ResData Ω n Lb) (c : Fin 3) : chq D.qb c = EQL Ω n Lb (D.DB c) := by
+theorem ResData.chq_qb (D : ResData Ω n Lb) (c : Fin 4) : chq D.qb c = EQL Ω n Lb (D.DB c) := by
   match c with
   | 0 => rfl
   | 1 => rfl
   | 2 => rfl
+  | 3 => rfl
 
-theorem ResData.chg_eq (D : ResData Ω n Lb) (c : Fin 3) (N : ℝ) (ω : Ω N) (i : Fin (n N)) :
+theorem ResData.chg_eq (D : ResData Ω n Lb) (c : Fin 4) (N : ℝ) (ω : Ω N) (i : Fin (n N)) :
     D.chg c N ω i = D.DX c N ω i + (∑ l, D.DB c N l ω i) * D.kf N := by
   simp only [ResData.chg, Ops.residualStack_eq, Finset.sum_mul, add_mul, Finset.sum_add_distrib]
   ring

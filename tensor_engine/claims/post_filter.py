@@ -4,7 +4,8 @@ from __future__ import annotations
 from .core import F, Claim, claim_exports
 
 AREA = "PostFilter"
-LEAN_IMPORTS = ("Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.Basic.Real.Sign", "TensorEngine.OpsReal.Gelu")
+LEAN_IMPORTS = ("Mathlib.Basic.Real.Sign", "Mathlib.Probability.Distributions.Gaussian.Real",
+                "TensorEngine.Ops.Updates", "TensorEngine.OpsReal.Gelu")
 
 FILTER_MOMENTS = Claim(
     name="post_filter_moments",
@@ -81,6 +82,95 @@ SIGN_RESPONSE = Claim(
 """,
 )
 
-CLAIMS = (FILTER_MOMENTS, JOINT_CLOCK_ALGEBRA, RESPONSE_EXPONENT_ALGEBRA, SIGN_RESPONSE)
+MUON_ODD = Claim(
+    name="post_filter_muon_odd",
+    used_by="not yet consumed by the engine; exact oddness of the executed Muon map `Ops.orthogonalise` over the reals",
+    statement=("The executed Newton-Schulz orthogonalisation (any step count and eps, any shape) is odd in the "
+               "gradient: orthogonalise(-g) = -orthogonalise(g). Over ℝ with Lean's x/0 = 0: at eps = 0 and g = 0 the "
+               "Lean op returns 0 where torch returns NaN."),
+    terms=(),
+    lean_identity="""
+∀ (m n steps : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ),
+  Ops.orthogonalise steps eps (-g) = -Ops.orthogonalise steps eps g
+""",
+)
+
+MUON_SCALE = Claim(
+    name="post_filter_muon_scale",
+    used_by="not yet consumed by the engine; scale covariance of `Ops.orthogonalise` (eps co-scales with the input)",
+    statement=("For c > 0, scaling the gradient by c and eps by c leaves the executed Muon direction unchanged: "
+               "orthogonalise(c g, c eps) = orthogonalise(g, eps). Over ℝ with Lean's x/0 = 0: at eps = 0 and g = 0 the "
+               "Lean op returns 0 where torch returns NaN."),
+    terms=(),
+    lean_identity="""
+∀ (m n steps : ℕ) (c eps : ℝ) (g : Fin m → Fin n → ℝ), 0 < c →
+  Ops.orthogonalise steps (c * eps) (c • g) = Ops.orthogonalise steps eps g
+""",
+)
+
+MUON_ZERO_MEAN = Claim(
+    name="post_filter_muon_zero_mean",
+    used_by=("not yet consumed by the engine; a negation-invariant law of the filtered gradient (e.g. any centred "
+             "Gaussian) gives the executed Muon direction mean zero"),
+    statement=("For eps > 0 and any probability law of the gradient matrix invariant under g -> -g, the executed "
+               "Muon map is integrable (it is bounded and continuous) and its mean is zero."),
+    terms=(),
+    lean_identity="""
+∀ (m n steps : ℕ) (eps : ℝ), 0 < eps → ∀ μ : MeasureTheory.Measure (Fin m → Fin n → ℝ),
+  MeasureTheory.IsProbabilityMeasure μ → μ.map (fun g => -g) = μ →
+  MeasureTheory.Integrable (fun g => Ops.orthogonalise steps eps g) μ ∧
+  MeasureTheory.integral μ (fun g => Ops.orthogonalise steps eps g) = 0
+""",
+)
+
+MUON_DESCENT_MEAN = Claim(
+    name="post_filter_muon_descent_mean",
+    used_by=("not yet consumed by the engine; the integral inequality behind `post_filter_muon_susceptibility_trace` "
+             "(tr J > 0 for the trace of Muon's susceptibility under isotropic noise)"),
+    statement=("For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), <G, orthogonalise(G)> and "
+               "‖G‖_F²/(‖G‖_F + eps) are integrable and E<G, orthogonalise(G)> ≥ (17/25) E[‖G‖_F²/(‖G‖_F + eps)] > 0. "
+               "The pointwise inequality holds for every G (Capture.orthogonalise_descent); the Gaussian law supplies "
+               "integrability and E[‖G‖_F²/(‖G‖_F + eps)] > 0."),
+    terms=(),
+    lean_identity="""
+∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 → 0 < m → 0 < n →
+  let μ : MeasureTheory.Measure (Fin m → Fin n → ℝ) :=
+    MeasureTheory.Measure.pi fun _ => MeasureTheory.Measure.pi fun _ => ProbabilityTheory.gaussianReal 0 v
+  let D : (Fin m → Fin n → ℝ) → ℝ := fun g =>
+    (∑ i, ∑ j, g i j ^ 2) / (Real.sqrt (∑ i, ∑ j, g i j ^ 2) + eps)
+  let P : (Fin m → Fin n → ℝ) → ℝ := fun g => ∑ i, ∑ j, g i j * Ops.orthogonalise steps eps g i j
+  MeasureTheory.Integrable P μ ∧ MeasureTheory.Integrable D μ ∧
+  17 / 25 * MeasureTheory.integral μ D ≤ MeasureTheory.integral μ P ∧ 0 < MeasureTheory.integral μ D
+""",
+)
+
+MUON_SUSCEPTIBILITY_TRACE = Claim(
+    name="post_filter_muon_susceptibility_trace",
+    used_by=("not yet consumed by the engine; the identification tr J = E<G, orthogonalise(G)>/v for the trace of "
+             "Muon's susceptibility (tr J) under isotropic noise (docs/research/adam_sde_theorem.md, Muon section 3; "
+             "the isotropy of J itself, J = jI, is paper-only), whence tr J > 0"),
+    statement=("For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), every entry response "
+               "tau -> E orthogonalise(G + tau E_ij)_ij is differentiable at 0 with derivative "
+               "E[G_ij orthogonalise(G)_ij]/v (Gaussian shift), these derivatives sum to "
+               "E<G, orthogonalise(G)>/v, and this trace is at least (17/25) E[‖G‖_F²/(‖G‖_F + eps)]/v > 0."),
+    terms=(),
+    lean_identity="""
+∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 → 0 < m → 0 < n →
+  let μ : MeasureTheory.Measure (Fin m → Fin n → ℝ) :=
+    MeasureTheory.Measure.pi fun _ => MeasureTheory.Measure.pi fun _ => ProbabilityTheory.gaussianReal 0 v
+  let D : (Fin m → Fin n → ℝ) → ℝ := fun g =>
+    (∑ i, ∑ j, g i j ^ 2) / (Real.sqrt (∑ i, ∑ j, g i j ^ 2) + eps)
+  let R : Fin m → Fin n → ℝ → ℝ := fun i j τ => MeasureTheory.integral μ fun g =>
+    Ops.orthogonalise steps eps (g + τ • (Pi.single i (Pi.single j 1) : Fin m → Fin n → ℝ)) i j
+  (∀ i j, HasDerivAt (R i j)
+    ((MeasureTheory.integral μ fun g => g i j * Ops.orthogonalise steps eps g i j) / v) 0) ∧
+  ∑ i, ∑ j, deriv (R i j) 0 =
+    MeasureTheory.integral μ (fun g => ∑ i, ∑ j, g i j * Ops.orthogonalise steps eps g i j) / v ∧
+  17 / 25 * MeasureTheory.integral μ D / v ≤ ∑ i, ∑ j, deriv (R i j) 0 ∧ 0 < ∑ i, ∑ j, deriv (R i j) 0
+""",
+)
+
+CLAIMS = (FILTER_MOMENTS, JOINT_CLOCK_ALGEBRA, RESPONSE_EXPONENT_ALGEBRA, SIGN_RESPONSE, MUON_ODD, MUON_SCALE,
+          MUON_ZERO_MEAN, MUON_DESCENT_MEAN, MUON_SUSCEPTIBILITY_TRACE)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

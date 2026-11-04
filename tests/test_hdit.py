@@ -3,11 +3,13 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Envelope, Mono, derive, parameterize
-from tensor_engine.exponents import mono_max
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.exponents import mono_max, mono_min
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import trace
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.models import hdit_graph
+from tests.cached import copied
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 DEPTHS = ("depth_outer", "depth_mid")
@@ -23,6 +25,16 @@ def hdit_derivation():
 def hdit_half_derivation():
     """The same with alpha = 1/2 in both stacks (each stack's branch scale imposed as depth^-1/2)."""
     return derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS)
+
+
+@copied
+def declared_stacks():
+    """HDiT traced with its stacks declared, its derivation and rules; the tests only read them."""
+    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
+    t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"},
+              stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False)
+    d = derive(t.graph)
+    return t, d, parameterize(d, ADAM)
 
 
 @pytest.mark.slow
@@ -82,11 +94,7 @@ def test_shared_conditioning_couples_stack_depths(hdit_half_derivation):
 def test_hdit_depth_from_code_gives_each_stack_its_own_axis():
     """From ordinary code with the stacks declared: each stack's zero-initialised output projections
     get lr ~ 1/L of that stack's own depth; nothing else carries a depth factor in its lr."""
-    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
-    t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"},
-              stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False)
-    d = derive(t.graph)
-    r = parameterize(d, ADAM)
+    _, d, r = declared_stacks()
     assert d.issues == [] and d.lazy() == {}
     for name, axis in (("down.0.attn.out_proj.weight", "depth_outer"), ("up.0.ff.down_proj.weight", "depth_outer"),
                        ("mid.0.ff.down_proj.weight", "depth_mid")):
@@ -102,15 +110,13 @@ def test_hdit_stacks_found_by_building_two_depths():
     the stacks found are the ones declared above, with the same rules."""
     images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))  # noqa: E731
     layouts = {"x": "BCHW", "c_noise": "BF"}
-    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
-    declared = trace(HDiT, images, (32, 64), layouts,
-                     stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False)
+    declared, _, r_declared = declared_stacks()
     # check=False: same missing HDiT sliced-feature physical reshape rule (todo P0.10.1).
     found = trace(lambda width, depth_outer, depth_mid: HDiT(width, depth_outer=depth_outer, depth_mid=depth_mid),
                   images, None, layouts, axes={"width": (32, 64), "depth_outer": (1, 2), "depth_mid": (1, 2)},
                   check=False)
     assert found.stacks == declared.stacks and found.bases == declared.bases
-    r_declared, r_found = (parameterize(derive(t.graph), ADAM) for t in (declared, found))
+    r_found = parameterize(derive(found.graph), ADAM)
     assert r_declared.keys() == r_found.keys()
     for k in r_declared:
         assert (r_found[k].init_std, r_found[k].lr, r_found[k].eps) == \
@@ -135,20 +141,45 @@ def test_couplings_only_where_a_quantity_feeds_several_stacks(hdit_derivation, h
 @pytest.mark.slow
 def test_independent_level_widths_derive_cross_level_rules():
     """width_outer and width_mid as separate axes: merge (outer -> middle) is a readout along the
-    outer axis and an input layer along the middle axis, so init and lr ~ 1/width_outer; split is the
-    mirror image; each level's own weights see only their own axis; nothing couples."""
+    outer axis and an input layer along the middle axis, so lr ~ 1/width_outer and, per axis, init ~ 1/width_outer;
+    split is the mirror image. Their inits couple the two axes: min(fan_in^-1/2, fan_out^1/2 / fan_in), which on the
+    diagonal is the one-width trace's n^-1/2 (above), not the per-axis product's 1/n. Each level's own weights see only
+    their own axis."""
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), None, {"x": "BCHW", "c_noise": "BF"},
               axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False)
     d = derive(t.graph)
     r = parameterize(d, ADAM)
-    assert d.issues == [] and d.lazy() == {} and d.coupled == {}
+    assert d.issues == [] and d.lazy() == {} and d.joint_optimality_unchecked == []
+    assert sorted(d.coupled) == ["sigma[merge.proj.weight]", "sigma[split.proj.weight]"]
     o = lambda p: Mono.of(width_outer=p)  # noqa: E731
     m = lambda p: Mono.of(width_mid=p)    # noqa: E731
-    assert (r["merge.proj.weight"].init_std, r["merge.proj.weight"].lr) == (o(-1), o(-1))
-    assert (r["split.proj.weight"].init_std, r["split.proj.weight"].lr) == (m(-1), m(-1))
+    assert r["merge.proj.weight"].init_std == mono_min([o("-1/2"), o(-1) + m("1/2")])
+    assert r["split.proj.weight"].init_std == mono_min([m("-1/2"), m(-1) + o("1/2")])
+    assert (r["merge.proj.weight"].lr, r["split.proj.weight"].lr) == (o(-1), m(-1))
     assert r["down.0.attn.qkv_proj.weight"].lr == o(-1) and r["mid.0.attn.qkv_proj.weight"].lr == m(-1)
     assert r["mid.0.attn.norm.linear.weight"].lr == o(-1)       # fan-in: the (outer-width) conditioning
+
+
+@pytest.mark.slow
+def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
+    """Widths and stack depths on four axes: the middle stack's stream starts at merge's output (w_outer^-1/2 at init
+    along w_outer, Theta(1) after merge's first update), so its writers' lr is L_mid^-1 w_mid^-1 on every ray, with no
+    w_outer factor; merge's and split's inits are the certified two-width envelopes."""
+    # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
+    t = trace(lambda width_outer, width_mid, depth_outer, depth_mid: HDiT(
+        width_outer=width_outer, width_mid=width_mid, depth_outer=depth_outer, depth_mid=depth_mid),
+        lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), None, {"x": "BCHW", "c_noise": "BF"},
+        axes={"width_outer": (32, 64), "width_mid": (64, 128), "depth_outer": (1, 2), "depth_mid": (1, 2)}, check=False)
+    d = derive(t.graph)
+    r = parameterize(d, ADAM)
+    assert d.issues == [] and d.joint_optimality_unchecked == []
+    for name in ("mid.0.attn.out_proj.weight", "mid.0.ff.down_proj.weight"):
+        assert r[name].lr == Mono.of(depth_mid=-1, width_mid=-1), name
+    o = lambda p: Mono.of(width_outer=p)  # noqa: E731
+    m = lambda p: Mono.of(width_mid=p)    # noqa: E731
+    assert r["merge.proj.weight"].init_std == mono_min([o("-1/2"), o(-1) + m("1/2")])
+    assert r["split.proj.weight"].init_std == mono_min([m("-1/2"), m(-1) + o("1/2")])
 
 
 @pytest.mark.slow

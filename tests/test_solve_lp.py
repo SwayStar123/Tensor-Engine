@@ -1,17 +1,28 @@
 """The LP loop of `solve._solve_axis` (sparse matrix, `scipy.optimize.milp`) and its per-`derive` memo."""
+import itertools
 import pickle
 import random
 import traceback
 from fractions import Fraction
+from types import SimpleNamespace
 
+import highspy
 import numpy as np
 import pytest
+from scipy import sparse
 from scipy.optimize import linprog
 
-from tensor_engine import ADAM, Graph, Mono, derive, derive_for, solve
+from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
+from tensor_engine._parametric_affine import WorkBudgetExceeded
+from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Var
-from tensor_engine.lp import exact_dual, farkas_support
-from tensor_engine.model_zoo.models import mlp, transformer
+from tensor_engine.graph import Param
+from tensor_engine.lp import (Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational, satisfies,
+                              violated)
+from tensor_engine.model_zoo.models import (deep_transformer, hourglass, mlp, mlp_with_positions, readout_into_stack,
+                                           transformer)
+from tensor_engine.parametric_explore import AtlasUncertified
+from tensor_engine.primitives.route import moe_block
 
 F = Fraction
 A, B, C = Var("mu", "a"), Var("mu", "b"), Var("mu", "c")
@@ -21,6 +32,23 @@ def _rows(rows):
     """'sum coef * var <= bound' over the width axis, as the rows of `solve._build` (expr <= 0)."""
     return [(Affine(Mono.of(width=-bound), tuple((v, F(c)) for v, c in coefs.items())), f"row {k}")
             for k, (coefs, bound) in enumerate(rows)]
+
+
+def test_violated_rows_are_the_rows_dot_finds_violated():
+    """`violated` (integers over the point's common denominator) agrees with `dot` and Fraction comparison, rows with
+    fractional coefficients, integer entries and bounds within 1/1000 of the value included."""
+    rng = random.Random(0)
+    for _ in range(3000):
+        n = rng.randint(1, 8)
+        point = [rng.choice([F(rng.randint(-50, 50), rng.randint(1, 1000)), rng.randint(-3, 3)]) for _ in range(n)]
+        rows = []
+        for _ in range(rng.randint(0, 6)):
+            form = {i: rng.choice([F(rng.randint(-3, 3)), F(rng.randint(-9, 9), rng.randint(1, 7))])
+                    for i in rng.sample(range(n), rng.randint(0, n))}
+            rows.append((form, dot(form, point) + rng.choice([0, F(1, 1000), -F(1, 1000), F(rng.randint(-3, 3), 7)])))
+        expected = [r for r, (form, bound) in enumerate(rows) if dot(form, point) > bound]
+        assert list(violated(rows, point)) == expected
+        assert satisfies(rows, point) == (not expected)
 
 
 def test_lexicographic_maximum_of_a_small_lp():
@@ -133,12 +161,125 @@ def test_memo_returns_copies():
         solve._solve_memo.reset(token)
 
 
+@pytest.mark.parametrize("with_desideratum", [False, True])
+def test_memo_hit_on_an_infeasible_solve_names_its_own_rows(with_desideratum):
+    """Two infeasible solves of the same expressions under different reasons, in one memo: each conflict names the
+    rows of its own call, not those of the first."""
+    from tensor_engine.desiderata import Desideratum
+    desiderata = (Desideratum("non_lazy", (Affine(Mono.of(width=-5), ((B, F(1)),)), Affine(Mono.of(width=-6), ((B, F(1)),))),
+                              "b <= 5 or b <= 6"),) if with_desideratum else ()
+    token = solve._solve_memo.set({})
+    try:
+        conflicts = []
+        for names in (("first a <= -1", "first a >= 1"), ("second a <= -1", "second a >= 1")):
+            rows = [(expr, name) for (expr, _), name in zip(_rows([({A: 1}, -1), ({A: -1}, -1), ({B: -1}, 0)]),
+                                                            (*names, "b >= 0"))]
+            with pytest.raises(solve.Infeasible) as raised:
+                solve._solve_axis(rows, [A, B], [A, B], "width", {}, desiderata)
+            conflicts.append(set(raised.value.conflict.rows))
+        assert conflicts == [{"first a <= -1", "first a >= 1"}, {"second a <= -1", "second a >= 1"}]
+    finally:
+        solve._solve_memo.reset(token)
+
+
+def _lexmax_fresh(*args):
+    """`_lexicographic_max` outside any memo: (solution, last solve's values, certificates)."""
+    point, certificates = [], []
+    memo_token, token = solve._solve_memo.set(None), solve._solve_certificates.set(certificates)
+    try:
+        return solve._lexicographic_max(*args, point), point, certificates
+    finally:
+        solve._solve_certificates.reset(token)
+        solve._solve_memo.reset(memo_token)
+
+
+def test_lexicographic_memo_hit_is_a_fresh_solve_and_every_keyed_input_misses():
+    """Inside `derive`'s memo an equal LP returns what a fresh solve does (solution, ``point``, certificate) in
+    containers of its own; a change of any input the solve reads is a new entry, again equal to a fresh solve."""
+    rows = _rows([({A: 1, B: 1}, 1), ({A: -1}, 0), ({B: -1}, 0), ({C: 1, A: -1}, 2), ({C: -1}, 0)])
+    base = (rows, [A, B, C], [A, B, C], "width", {})
+    variants = [
+        (rows[:-1] + [(rows[-1][0], "renamed")], [A, B, C], [A, B, C], "width", {}),       # a why
+        (rows[:-1] + _rows([({C: -1}, 1)]), [A, B, C], [A, B, C], "width", {}),             # a row
+        (rows, [B, A, C], [A, B, C], "width", {}),                                          # variable numbering
+        (rows, [A, B, C], [B, A, C], "width", {}),                                          # objective order
+        (rows, [A, B, C], [A, B, C], {"width": F(1)}, {}),                                  # axis as rates
+        (rows, [A, B, C], [A, B, C], {"width": F(2)}, {}),                                  # rates
+        (rows, [A, B, C], [A, B, C], "width", {A: F(0)}),                                   # a pin
+        (rows, [A, B, C], [A, B, C], "width", {A: 0}),                                      # its type (it is returned)
+        (rows, [A, B, C], [A, B, C], "width", {A: F(0), B: F(1)}),                          # pin values
+        (rows, [A, B, C], [A, B, C], "width", {B: F(1), A: F(0)}),                          # and their order
+    ]
+    memo, certificates = {}, []
+    memo_token, token = solve._solve_memo.set(memo), solve._solve_certificates.set(certificates)
+    try:
+        for args in [base, base, *variants, *variants]:
+            fresh = _lexmax_fresh(*args)
+            point = []
+            solution = solve._lexicographic_max(*args, point)
+            assert (solution, point, certificates[-1:]) == fresh
+            assert type(solution[A]) is type(fresh[0][A])
+            solution[A] += 1                     # a caller's changes reach neither the memo nor a later hit
+            certificates[-1].point[0] += 1
+            certificates[-1].rows[0][0][0] += 1
+            certificates[-1].steps[0][1].clear()
+        assert len([key for key in memo if key[0] == "lexmax"]) == 1 + len(variants)
+        solve._solve_certificates.set(None)         # (reset with ``token``)
+        assert solve._lexicographic_max(*base) == _lexmax_fresh(*base)[0]      # not certifying: an entry of its own
+        assert len([key for key in memo if key[0] == "lexmax"]) == 2 + len(variants)
+    finally:
+        solve._solve_certificates.reset(token)
+        solve._solve_memo.reset(memo_token)
+
+
+def test_row_forms_are_shared_only_between_equal_index_and_weights():
+    """`_row_forms` in `derive`'s memo equals its computation outside, per (index, weights), and is shared by the
+    expression object; `_exact_rows` is its exact part."""
+    exprs = [expr for expr, _ in _rows([({A: 1, B: F(1, 3)}, 1), ({C: -2}, 0)])] + [Affine(Mono.of(depth=1), ((A, F(1)),))]
+    cases = [([A, B, C], {"width": F(1)}), ([C, B, A], {"width": F(1)}), ([A, B, C], {"width": F(2)}),
+             ([A, B, C], {"width": F(1), "depth": F(1)})]
+    indexed = [({v: i for i, v in enumerate(variables)}, weights) for variables, weights in cases]
+    fresh = [solve._row_forms(exprs, index, weights) for index, weights in indexed]
+    assert len({repr(forms) for forms in fresh}) == len(cases)
+    memo = {}
+    token = solve._solve_memo.set(memo)
+    try:
+        for _ in range(2):
+            assert [solve._row_forms(exprs, index, weights) for index, weights in indexed] == fresh
+        first = solve._row_forms(exprs, *indexed[0])
+        assert all(a is b for a, b in zip(first, solve._row_forms(exprs, *indexed[0])))
+        equal = [Affine(e.const, e.coeffs) for e in exprs]       # equal expressions, other objects: their own rows
+        assert solve._row_forms(equal, *indexed[0]) == first
+        assert all(a is not b for a, b in zip(first, solve._row_forms(equal, *indexed[0])))
+        assert [exact for exact, _ in solve._exact_rows(exprs, *indexed[0])] == [form[0] for form in first]
+    finally:
+        solve._solve_memo.reset(token)
+    assert len([key for key in memo if key[0] == "rows"]) == len(cases)
+
+
+def test_lexicographic_memo_keeps_no_failure_but_the_infeasible_one_names_its_own_rows():
+    """An unbounded solve raises again on a repeat; an infeasible one is remembered (as `_solve_axis` does) and its
+    conflict names the repeat's rows and its constraint set."""
+    token = solve._solve_memo.set({})
+    try:
+        for _ in range(2):
+            with pytest.raises(solve.Unbounded):
+                solve._lexicographic_max(_rows([({A: 1}, 1)]), [A, B], [B], "width", {})
+        conflicts = []
+        for name in ("first", "second"):
+            rows = [(expr, f"{name} {why}") for expr, why in _rows([({A: 1}, -1), ({A: -1}, -1)])]
+            with pytest.raises(solve.Infeasible) as raised:
+                solve._lexicographic_max(rows, [A], [A], "width", {}, None, name)
+            assert name in str(raised.value)
+            conflicts.append(set(raised.value.conflict.rows))
+        assert conflicts == [{"first row 0", "first row 1"}, {"second row 0", "second row 1"}]
+    finally:
+        solve._solve_memo.reset(token)
+
+
 @pytest.mark.parametrize("rows, expected", [([], "kUnbounded"), ([([1.0, 0.0], -1.0), ([-1.0, 0.0], -1.0)], "kInfeasible")])
 def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expected):
     """HiGHS may answer "unbounded or infeasible"; `_run` settles it (feasible rows: unbounded) and leaves the objective."""
-    import highspy
-    from scipy import sparse
-
     status = highspy.HighsModelStatus
     lp = highspy.HighsLp()
     lp.num_col_, lp.num_row_ = 2, len(rows)
@@ -170,8 +311,6 @@ def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expect
 
 @pytest.mark.parametrize("infeasible", [True, False])
 def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
-    from types import SimpleNamespace
-
     graph = SimpleNamespace(params={})
     variable = Var("mu", "weight")
     unmet, conflicts = {}, {}
@@ -186,25 +325,24 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
         return {variable: Fraction(0)}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    solve._couplings(graph, [], (), [variable], [variable], ["width", "depth"],
-                     {variable: {}}, lambda w: {}, lambda values, w: object(),
-                     lambda: (object(),), lambda d, w: True, unmet=unmet,
-                     conflicts=conflicts)
+    solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
+                     {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
+                     lambda: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
+                     conflicts=conflicts, describe=lambda error, w: solve._conflict(error, ""))
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
         assert unmet == {} and set(conflicts) == {ray}
-        assert "HiGHS Infeasible; stability constraints are infeasible" in conflicts[ray]
+        assert "HiGHS Infeasible; stability constraints are infeasible" in str(conflicts[ray])
     else:
         assert conflicts == {} and set(unmet) == {ray}
-        assert "still violates" in unmet[ray]
-    assert "Fraction(" not in conflicts.get(ray, unmet.get(ray))
-    assert "{'" not in conflicts.get(ray, unmet.get(ray))
+        assert unmet[ray] == ("order solution kept: the enforced solution still violates non_lazy (the desiderata are "
+                              "not shown unattainable)")
+    reported = str(conflicts.get(ray, unmet.get(ray)))
+    assert "Fraction(" not in reported and "{'" not in reported
 
 
 def test_couplings_combine_independent_axis_groups(monkeypatch):
     """Independent envelopes f=min(a,b) and g=min(c,d) combine into all four pieces of f + g."""
-    from types import SimpleNamespace
-
     axes = ["a", "b", "c", "d"]
     variable = Var("mu", "weight")
 
@@ -213,9 +351,9 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
         return {variable: min(rate("a"), rate("b")) + min(rate("c"), rate("d"))}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    envelopes, _, _ = solve._couplings(
-        SimpleNamespace(params={}), [], (), [variable], [variable], axes,
-        {variable: {axis: F(0) for axis in axes}}, lambda weights: {},
+    envelopes, _, _, _ = solve._couplings(
+        SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], axes,
+        {variable: {axis: F(0) for axis in axes}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
 
@@ -232,8 +370,6 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
 
 def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
     """An exact component must not overwrite a sampled coupling of the same variable."""
-    from types import SimpleNamespace
-
     axes = ["a", "b", "c", "d"]
     variable = Var("mu", "weight")
     left, right = Var("bound", "left"), Var("bound", "right")
@@ -253,10 +389,11 @@ def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
         return real_explore(family, max_regions=max_regions)
 
     monkeypatch.setattr(solve, "explore", explore)
-    envelopes, labels, unchecked = solve._couplings(
-        SimpleNamespace(params={}), rows, (), [variable, left, right], [variable, left, right], axes,
+    envelopes, labels, unchecked, _ = solve._couplings(
+        SimpleNamespace(params={}), rows, (), lambda weights: (), [variable, left, right], [variable, left, right],
+        axes,
         {item: {axis: solve._solve_axis(rows, [variable, left, right], [variable, left, right], axis, {})[item]
-                for axis in axes} for item in (variable, left, right)}, lambda weights: {},
+                for axis in axes} for item in (variable, left, right)}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
 
@@ -270,9 +407,7 @@ def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
 
 def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     """The solve-level result keeps an exact component when another component exhausts its atlas budget."""
-    from types import SimpleNamespace
 
-    from tensor_engine.graph import Param
 
     graph = Graph()
     graph.params["weight"] = Param("weight", ())
@@ -291,8 +426,9 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     order = [variable, left, right, sigma]
     pruning = solve.Pruning((), (), ())
     built = solve.Build(rows=rows, stability=(), desiderata=(), reads=(), exempt=(), divided=frozenset(),
-                        forward_attainment={}, imposed=(), pruning=pruning)
-    monkeypatch.setattr(solve, "_build", lambda *args: built)
+                        forward_attainment={}, imposed=(), pruning=pruning, terms={},
+                        frozen_terms=frozenset(), pieces={})
+    monkeypatch.setattr(solve, "_build", lambda *args, **kwargs: built)
     monkeypatch.setattr(solve, "_objective_order", lambda *args: list(order))
 
     def evaluated(g, scales, assumptions, factors):
@@ -319,8 +455,6 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
 
 
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
-    from types import SimpleNamespace
-
     variable = Var("mu", "weight")
 
     def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
@@ -328,9 +462,9 @@ def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
         return {variable: min(rate("a") / 65, rate("b") / 65)}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    envelopes, _, _ = solve._couplings(
-        SimpleNamespace(params={}), [], (), [variable], [variable], ["a", "b"],
-        {variable: {"a": F(0), "b": F(0)}}, lambda weights: {},
+    envelopes, _, _, _ = solve._couplings(
+        SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+        {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
 
@@ -341,17 +475,16 @@ def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
 
 def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
     """A verified piece is adopted even when the old small ray grid cannot see it."""
-    from types import SimpleNamespace
-
     variable = Var("mu", "weight")
     bounds = (Mono.of(u=1, v=F(-1499, 1000)),
               Mono.of(u=-1, v=F(1501, 1000)), Mono())
     rows = [(Affine(-bound, ((variable, F(1)),)), f"bound {index}")
             for index, bound in enumerate(bounds)]
     values = {variable: {"u": F(-1), "v": F(-1499, 1000)}}
-    envelopes, labels, unchecked = solve._couplings(
-        SimpleNamespace(params={}), rows, (), [variable], [variable], ["u", "v"], values,
-        lambda weights: {}, lambda values, weights: SimpleNamespace(params={}),
+    envelopes, labels, unchecked, _ = solve._couplings(
+        SimpleNamespace(params={}), rows, (), lambda weights: (), [variable], [variable], ["u", "v"],
+        values,
+        lambda weights, hold=False: {}, lambda values, weights: SimpleNamespace(params={}),
     )
 
     envelope = envelopes[("mu", "weight")]
@@ -361,8 +494,6 @@ def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
 
 
 def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
-    from types import SimpleNamespace
-
     variable = Var("mu", "weight")
     interior = solve._rays(2, (1, 2, 4))
     failed_ray = interior[len(interior) // 2]
@@ -375,19 +506,21 @@ def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
         return {variable: min(weights.get("a", F(0)), weights.get("b", F(0)))}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    envelopes, sampled, unchecked = solve._couplings(
-        SimpleNamespace(params={}), [], (), [variable], [variable], ["a", "b"],
-        {variable: {"a": F(0), "b": F(0)}}, lambda weights: {},
+    envelopes, sampled, unchecked, _ = solve._couplings(
+        SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+        {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
 
     assert envelopes == {}
     assert sampled == {}
-    assert unchecked == [f"every mu / alpha over (a, b): no stable point with the inits held along "
+    assert unchecked == [f"every sigma / mu / alpha over (a, b): no stable point along "
                          f"a={failed_ray[0]}, b={failed_ray[1]} (probe failure); {solve.PRODUCT_KEPT}"]
 
 
 def test_coupled_unmet_is_reported_when_axis_checks_pass():
+    """No shipped or zoo-variant model reaches the enforced-axis exact-check fallback (660 derivations), so a patched
+    `coupled_unmet` tests its reporting."""
     d = derive_for(mlp(), ADAM)
     assert d.unmet() == {}
     d.coupled_unmet["depth=1, width=1"] = "order solution kept: conflicting requirements"
@@ -399,8 +532,6 @@ def test_coupled_unmet_is_reported_when_axis_checks_pass():
 
 @pytest.mark.parametrize("coefficient", [-1.0, 1.0])
 def test_polyhedron_equality_dual_certifies_objective(coefficient):
-    from tensor_engine.lp import Polyhedron
-
     rows = [({0: F(1)}, F(2))]
     equalities = [({0: F(1)}, F(1))]
     result = Polyhedron(rows, 1).maximize({0: coefficient}, equalities=equalities)
@@ -451,26 +582,47 @@ def _feasible(exact_rows, n, pins=None):
     return result.status == 0
 
 
-def _deletion_filter(exact_rows, n, pins):
-    """The canonical conflict by its definition: in reverse row order, drop each row the remaining rows do not need."""
-    kept = list(range(len(exact_rows)))
-    for r in reversed(range(len(exact_rows))):
+def _some_case_feasible(elements, n, pins):
+    """Whether one choice of an alternative per element has a point (every choice tried)."""
+    return any(_feasible(list(case), n, pins) for case in itertools.product(*elements))
+
+
+def _deletion_filter(elements, n, pins):
+    """The canonical conflict by its definition: in reverse order, drop each element the remaining ones do not need,
+    then each pin the kept ones do not need."""
+    kept = list(range(len(elements)))
+    for r in reversed(range(len(elements))):
         rest = [i for i in kept if i != r]
-        if not _feasible([exact_rows[i] for i in rest], n, pins):
+        if not _some_case_feasible([elements[i] for i in rest], n, pins):
             kept = rest
-    return kept
+    held = dict(pins)
+    for i in sorted(pins, reverse=True):
+        free = {j: value for j, value in held.items() if j != i}
+        if not _some_case_feasible([elements[r] for r in kept], n, free):
+            held = free
+    return kept, sorted(held)
 
 
-def _random_infeasible_systems(count):
-    rng = random.Random(0)
+def _conflict(elements, n, pins):
+    kept, needed = solve._minimal_conflict(elements, n, pins)
+    return sorted(kept), needed
+
+
+def _random_row(rng, n):
+    return {i: F(rng.randint(-3, 3)) for i in range(n) if rng.random() < 0.6}, F(rng.randint(-3, 2))
+
+
+def _random_infeasible_systems(count, cases=False):
+    """Random infeasible elements (some with pins); with ``cases``, some of at most 8 elements have two alternatives."""
+    rng = random.Random(1 if cases else 0)
     while count:
         n = rng.randint(1, 4)
-        rows = [({i: F(rng.randint(-3, 3)) for i in range(n) if rng.random() < 0.6}, F(rng.randint(-3, 2)))
-                for _ in range(rng.randint(2, 12))]
-        pins = {0: F(rng.randint(-2, 2))} if rng.random() < 0.3 else {}
-        if not _feasible(rows, n, pins):
+        elements = [[_random_row(rng, n) for _ in range(2 if cases and rng.random() < 0.4 else 1)]
+                    for _ in range(rng.randint(2, 8 if cases else 12))]
+        pins = {i: F(rng.randint(-2, 2)) for i in range(n) if rng.random() < 0.25}
+        if not _some_case_feasible(elements, n, pins):
             count -= 1
-            yield rows, n, pins
+            yield elements, n, pins
 
 
 def test_conflict_rows_are_minimal():
@@ -478,7 +630,7 @@ def test_conflict_rows_are_minimal():
     order (row 1 is dropped since rows 0 and 2 still conflict) and every named row is needed."""
     rows = _rows([({A: 1}, -1), ({A: 1}, -2), ({A: -1}, -1), ({B: 1}, 5)])
     exact = [({0: F(1)}, F(-1)), ({0: F(1)}, F(-2)), ({0: F(-1)}, F(-1)), ({1: F(1)}, F(5))]
-    named = sorted(solve._minimal_conflict(exact, 2, {}))
+    named = _conflict([[row] for row in exact], 2, {})[0]
     assert named == [0, 2]
     assert not _feasible([exact[r] for r in named], 2)
     for dropped in named:
@@ -487,18 +639,22 @@ def test_conflict_rows_are_minimal():
         solve._solve_axis(rows, [A, B], [B], "width", {})
 
 
-def test_conflict_is_the_reverse_row_order_deletion_filter():
-    """On random infeasible systems (some with a pin) the named rows are exactly the plain reverse deletion filter's."""
-    for rows, n, pins in _random_infeasible_systems(80):
-        assert sorted(solve._minimal_conflict(rows, n, pins)) == _deletion_filter(rows, n, pins), (rows, pins)
+@pytest.mark.parametrize("cases", [False, True])
+def test_conflict_is_the_reverse_order_deletion_filter(cases):
+    """On random infeasible systems (some with pins; with ``cases``, some elements are case splits) the named elements
+    and pins are exactly the plain reverse deletion filter's."""
+    for elements, n, pins in _random_infeasible_systems(80, cases):
+        assert _conflict(elements, n, pins) == _deletion_filter(elements, n, pins), (elements, pins)
 
 
-def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch):
-    """Witnesses steered by random objectives (other vertices, as another HiGHS build may return) differ, yet the
-    named rows do not."""
-    systems = list(_random_infeasible_systems(20))
-    expected = [sorted(solve._minimal_conflict(*system)) for system in systems]
-    first_supports = [set() for _ in systems]
+@pytest.mark.parametrize("cases", [False, True])
+def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch, cases):
+    """Witnesses steered by random objectives, and case splits chosen at random vertices (as another HiGHS build may
+    return), differ, yet the named elements and pins do not."""
+    systems = list(_random_infeasible_systems(20, cases))
+    expected = [_conflict(*system) for system in systems]
+    searches = [set() for _ in systems]
+    real = solve.Polyhedron
     for seed in range(5):
         rng = random.Random(seed)
         seen = []
@@ -508,18 +664,24 @@ def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch):
             seen.append(None if support is None else tuple(support))
             return support
 
+        class Vertex(real):
+            def maximize(self, objective, fixed=None):        # a random vertex of a box-bounded copy
+                box = [({i: F(sign)}, F(10**4)) for i in range(self.n) for sign in (1, -1)]
+                return real(self.rows + box, self.n).maximize({i: rng.uniform(-1, 1) for i in range(self.n)}, fixed)
+
         monkeypatch.setattr(solve, "farkas_support", steered)
+        monkeypatch.setattr(solve, "Polyhedron", Vertex)
         for k, system in enumerate(systems):
             seen.clear()
-            assert sorted(solve._minimal_conflict(*system)) == expected[k]
-            first_supports[k].add(seen[0])
-    assert sum(len(supports) > 1 for supports in first_supports) >= 5
+            assert _conflict(*system) == expected[k]
+            searches[k].add(tuple(seen))
+    assert sum(len(supports) > 1 for supports in searches) >= 5
 
 
 def test_a_conflict_of_pins_alone_is_minimal():
     """Pinning a = 1 against a <= 0 is infeasible with one row and no free variable, and dropping it is feasible."""
     exact = [({0: F(1)}, F(0)), ({1: F(1)}, F(5))]
-    assert sorted(solve._minimal_conflict(exact, 2, {0: F(1)})) == [0]
+    assert _conflict([[row] for row in exact], 2, {0: F(1)}) == ([0], [0])
 
 
 def _broken_witness(monkeypatch):
@@ -538,7 +700,7 @@ def _assert_every_read_raises(error):
         with pytest.raises(solve.CertificateValidationError, match=UNCERTIFIED):
             error.reason
         with pytest.raises(solve.CertificateValidationError, match=UNCERTIFIED):
-            solve._conflict(error)
+            solve._conflict(error, "")
 
 
 def test_conflict_is_computed_only_when_read(monkeypatch):
@@ -608,6 +770,36 @@ def test_a_missing_witness_is_visible_in_tracebacks(monkeypatch):
     assert "str() failed" not in text
 
 
+def test_a_too_small_witness_is_caught_by_the_exact_refutation(monkeypatch):
+    """A support that names only the first row lets the filter drop the second without a search; the kept row alone
+    has a point, which the final exact refutation finds."""
+    monkeypatch.setattr(solve, "farkas_support",
+                        lambda rows, n, pins, cost: None if farkas_support(rows, n, pins, cost) is None else [0])
+    exact = [({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))]
+    with pytest.raises(ValueError, match="the exact refutation of the conflict finds a point"):
+        solve._minimal_conflict([[row] for row in exact], 1, {})
+
+
+def test_an_unnamed_conflict_pickles_and_says_why(monkeypatch):
+    monkeypatch.setattr(solve, "MAX_CASES", 0)
+    with pytest.raises(solve.Infeasible) as raised:
+        solve._solve_axis(_rows([({A: 1}, -1), ({A: -1}, -1)]), [A], [A], "width", {})
+    assert raised.value.conflict is None
+    assert raised.value.reason.endswith("are infeasible; no conflict is named: the conflict search is too large")
+    copy = pickle.loads(pickle.dumps(raised.value))
+    assert copy.conflict is None and copy.reason == raised.value.reason and str(copy) == str(raised.value)
+
+
+def test_an_unexpected_conflict_error_is_raised_on_every_read():
+    def broken():
+        raise RuntimeError("search bug")
+
+    error = solve.Infeasible("x", find=broken)
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="search bug"):
+            error.conflict
+
+
 def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(monkeypatch):
     rows = _rows([({A: 1}, 1), ({A: -1}, 0)])
 
@@ -619,7 +811,7 @@ def test_a_failed_exact_reconstruction_of_a_feasible_lp_is_a_certificate_error(m
         _certifying(lambda: solve._solve_axis(rows, [A], [], "width", {}))
 
 
-def test_a_parameter_free_growing_sum_has_no_stable_parameterization():
+def test_a_parameterless_growing_sum_has_no_stable_parameterization():
     """A feature sum over the width grows like n^(1/2) and no scale restores it: `derive_for` says so and names
     the op."""
     def graph(operation):
@@ -640,7 +832,7 @@ def test_each_kept_row_is_proved_needed_by_an_exact_point(monkeypatch):
     monkeypatch.setattr(solve, "rational_point", broken)
     exact = [({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))]
     with pytest.raises(ValueError, match="could not reconstruct exact primal point"):
-        solve._minimal_conflict(exact, 1, {})
+        solve._minimal_conflict([[row] for row in exact], 1, {})
 
 
 @pytest.mark.parametrize("certifying", [False, True])
@@ -697,3 +889,222 @@ def test_exact_dual_of_a_dependent_support_is_basic():
     sets y_1 = 0 and y_0 = -1, so the dual is solved on a basic support: y = (0, 1/1001)."""
     rows = [({0: F(-1)}, F(0)), ({0: F(1001)}, F(1001))]
     assert exact_dual(rows, (), {0: F(1)}, [0.5, 1.5 / 1001]) == {1: F(1, 1001)}
+
+
+def _random_forms(rng, count=40):
+    value = lambda: F(rng.randint(-40, 40), rng.choice([1, 2, 3, 7, 1000]))
+    forms = [{i: value() for i in rng.sample(range(8), rng.randint(0, 6))} for _ in range(count)]
+    return forms, [value() for _ in range(8)]
+
+
+def test_dot_and_combination_equal_the_fraction_sums():
+    rng = random.Random(0)
+    forms, point = _random_forms(rng)
+    for form in forms:
+        assert dot(form, point) == sum(c * point[i] for i, c in form.items())
+    dual = {r: F(rng.randint(0, 9), rng.choice([1, 4, 1000])) for r in range(len(forms))}
+    rows = [(form, F(0)) for form in forms]
+    expected: dict[int, F] = {}
+    for r, y in dual.items():
+        for i, c in forms[r].items():
+            expected[i] = expected.get(i, F(0)) + y * c
+    assert combination(rows, dual) == expected and list(combination(rows, dual)) == list(expected)
+
+
+def test_adjusted_equals_the_fraction_difference():
+    rng = random.Random(1)
+    forms, point = _random_forms(rng)
+    for form in forms:
+        fixed = {i: point[i] for i in rng.sample(range(8), rng.randint(0, 8))}
+        bound = F(rng.randint(-9, 9), rng.choice([1, 3, 1000]))
+        got = adjusted((form, bound), fixed)
+        assert type(got) is F and got == bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)
+
+
+def test_a_polyhedron_built_from_the_row_forms_floats_is_the_one_built_from_its_rows():
+    """`Polyhedron` given `solve._row_forms`'s floats has the matrix, bounds and optima of the one converting the rows."""
+    rng = random.Random(3)
+    variables = [Var("mu", str(k)) for k in range(6)]
+    index = {v: i for i, v in enumerate(variables)}
+    for _ in range(60):
+        exprs = [Affine(Mono.of(width=F(rng.randint(-9, 9), rng.choice([1, 2, 7]))),
+                        tuple((v, F(rng.randint(-5, 5), rng.choice([1, 3, 1000])))
+                              for v in rng.sample(variables, rng.randint(0, 4))))
+                 for _ in range(rng.randint(0, 12))]
+        exprs += [Affine(Mono.of(width=-3), ((v, F(sign)),)) for v in variables for sign in (1, -1)]    # bounded
+        forms = solve._row_forms(exprs, index, {"width": F(1)})
+        rows = [(exact, bound) for exact, bound, *_ in forms]
+        built, given = Polyhedron(rows, 6), Polyhedron(rows, 6, [(floats, bound) for _, _, floats, bound in forms])
+        for name in ("data", "indices", "indptr"):
+            assert np.array_equal(getattr(built._matrix, name), getattr(given._matrix, name))
+        assert np.array_equal(built._upper, given._upper) and built._upper.dtype == given._upper.dtype
+        objective = {i: float(rng.randint(-2, 2)) for i in range(6)}
+        fixed = {i: F(rng.randint(-2, 2)) for i in rng.sample(range(6), rng.randint(0, 2))}
+        first, second = built.maximize(objective, fixed), given.maximize(objective, fixed)
+        assert (first.status, first.value) == (second.status, second.value)
+        for name in ("x", "dual"):
+            assert np.array_equal(getattr(first, name), getattr(second, name))
+
+
+def test_rational_cache_equals_a_fresh_rationalisation_for_every_float():
+    for value in [0.0, -0.0, 1 / 3, 0.1, 2.5, -7.123456, 1e-12, 1e12, np.float64(0.3), np.float64(1 / 7)]:
+        assert rational(value) == F(float(value)).limit_denominator(1000)
+        assert rational(value) == F(float(value)).limit_denominator(1000)       # the cached answer
+    assert rational(1 / 3) != rational(0.1) and rational(0.1) != rational(0.1 + 1e-4)
+
+
+def test_joint_rays_require_the_imposed_scales_of_their_axes(monkeypatch):
+    """A branch scale imposed along depth (alpha = 1/2) must hold on every ray along depth, the joint ones too: their
+    solves request the imposed-scale desideratum, which held inits used to stand in for."""
+    joint = []
+    real = solve._solve_axis
+
+    def recording(rows, variables, order, axis, pinned, desiderata=()):
+        if not isinstance(axis, str) and axis.get("depth"):
+            joint.append({item.family for item in desiderata})
+        return real(rows, variables, order, axis, pinned, desiderata)
+
+    monkeypatch.setattr(solve, "_solve_axis", recording)
+    derive_for(deep_transformer(branch_scale=Mono.of(depth=Fraction(-1, 2))), ADAM)
+    assert joint and all("imposed_scale" in families for families in joint)
+
+
+def test_an_uncertified_atlas_holds_the_crossed_fans_inits(monkeypatch):
+    """Where the explorer certifies no atlas for a component whose inits are solved, they are held and reported."""
+
+    def uncertified(family, max_regions=None):
+        raise AtlasUncertified("probe")
+
+    monkeypatch.setattr(solve, "explore", uncertified)
+    d = derive_for(hourglass(), ADAM)
+    assert d.params["merge"].sigma == Mono.of(outer=-1) and d.params["split"].sigma == Mono.of(inner=-1)
+    assert any(note.startswith("every sigma over (inner, outer): held") and "(probe)" in note
+               for note in d.joint_optimality_unchecked)
+
+
+@pytest.mark.slow
+def test_moe_block_derives_under_sgd():
+    """The router is a crossed fan (width -> experts). Under SGD the coupled derivation does not verify (an open defect:
+    envelope-valued shares need not commute with the projection to an axis, docs/todo.md), so it derives again with the
+    crossed fans' inits held: the derivation completes, with the router at its per-axis rule."""
+    d = derive_for(moe_block("sqrt_softplus"), SGD)
+    assert d.issues == [] and d.params["W_router"].sigma == Mono.of(width=-1)
+
+
+def test_a_derivation_read_at_trained_streams_refuses_a_gradient_growing_step():
+    """`derive` reads a stream after a readout at its start's change, which SGD's steps do not support: parameterize
+    refuses rather than render rates that `derive_for(graph, SGD)` would not give."""
+    d = derive(readout_into_stack(final_norm=True))
+    assert d.assumptions.grown_starts == ("mid",)
+    parameterize(d, ADAM)
+    with pytest.raises(ValueError, match="a step growing with the gradient does not support"):
+        parameterize(d, SGD)
+
+
+def test_a_weight_read_both_ways_holds_its_init_where_the_desiderata_bind_off_the_atlas():
+    """W (a x b) read as declared from x_b into the loss and transposed from x_a into a returned output: per axis the
+    desiderata take its init below the stability atlas's min(a^-1/2, b^-1/2) (a^-1 along a). So the atlas is not
+    returned (the step is sampled, the init held and reported), and the superseded per-axis solves certify nothing."""
+    g = Graph()
+    a, b = g.dim("a", a=1), g.dim("b", b=1)
+    g.loss(g.linear(g.input("x_b", b, "dense"), a, "W"))
+    g.return_inputs.append(g.linear(g.input("x_a", a, "dense"), b, "W.t", shared="W"))
+    d = derive(g)
+    assert d.issues == [] and d.params["W"].sigma == Mono.of(a=-1, b=-1)
+    assert d.params["W"].mu == Mono.min(Mono.of(a=-1), Mono.of(b=-1)) and "mu[W]" in d.coupled
+    assert [note for note in d.joint_optimality_unchecked if "desiderata leave the certified" in note]
+    assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note]
+
+
+def test_a_component_whose_floated_atlas_fails_is_regrouped_with_the_inits_held(monkeypatch):
+    """A crossed init floated on the diagonals joins ``a`` to the (b, c) coupling of a step. When that atlas is not
+    certified the inits are held, and the axes are grouped again by the held diagonals: only (b, c) is coupled."""
+    sigma, mu = Var("sigma", "w"), Var("mu", "v")
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        free = -weights.get("a", F(0)) + weights.get("c", F(0)) / 2      # off the product on (a, c) and (b, c)
+        return {sigma: pinned.get(sigma, free), mu: -max(weights.get("b", F(0)), weights.get("c", F(0)))}
+
+    explored = []
+
+    def over_budget(family, max_regions=None):
+        explored.append(family.parameters)
+        raise WorkBudgetExceeded("probe")
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    monkeypatch.setattr(solve, "explore", over_budget)
+    certificates, requests = solve._solve_certificates.set([]), solve._branch_requests.set([])
+    try:
+        envelopes, _, unchecked, _ = solve._couplings(
+            SimpleNamespace(params={}), [], (), lambda weights: (), [sigma, mu], [sigma, mu], ["a", "b", "c"],
+            {sigma: {"a": F(-1), "b": F(0), "c": F(0)}, mu: {"a": F(0), "b": F(-1), "c": F(-1)}},
+            lambda weights, hold=False: {sigma: -weights.get("a", F(0))} if hold else {},
+            lambda values, weights: SimpleNamespace(params={}))
+    finally:
+        solve._branch_requests.reset(requests)
+        solve._solve_certificates.reset(certificates)
+    assert explored == [("a", "b", "c"), ("b", "c")]
+    assert [note for note in unchecked if note.startswith("every sigma over (a, b, c): held")]
+    assert set(envelopes) == {("mu", "v")} and envelopes[("mu", "v")] == Mono.min(Mono.of(b=-1), Mono.of(c=-1))
+
+
+def test_a_sampled_group_with_an_unidentified_piece_is_kept_at_the_product(monkeypatch):
+    """One step's coupled rule fits pieces, the other's (a harmonic mean, no min or max of linear pieces) does not: the
+    first alone with the second at its product is a rule vector no sampled solve took, so both keep the product."""
+    fits, curved = Var("mu", "u"), Var("mu", "v")
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        a, b = weights.get("a", F(0)), weights.get("b", F(0))
+        return {fits: -max(a, b), curved: -a * b / (a + b) if a + b else F(0)}
+
+    def over_budget(family, max_regions=None):
+        raise WorkBudgetExceeded("probe")
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    monkeypatch.setattr(solve, "explore", over_budget)
+    envelopes, _, unchecked, _ = solve._couplings(
+        SimpleNamespace(params={}), [], (), lambda weights: (), [fits, curved], [fits, curved], ["a", "b"],
+        {fits: {"a": F(-1), "b": F(-1)}, curved: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
+        lambda values, weights: SimpleNamespace(params={}))
+    assert envelopes == {}
+    assert sorted(note.split(":")[0] for note in unchecked) == ["mu[u]", "mu[v]"]
+    assert [note for note in unchecked if note.startswith("mu[u]: a, b coupled with mu[v], whose pieces")]
+
+
+def test_only_a_floated_crossed_init_is_recorded():
+    """mlp_with_positions has no crossed fan (its envelope shares come from a step's coupling): it floats no init, so
+    no retry holds one. hourglass's merge and split cross (outer, inner): their inits are floated."""
+    assert derive_for(mlp_with_positions(), ADAM).floated_inits == ()
+    assert derive_for(hourglass(), ADAM).floated_inits == ("merge", "split")
+
+
+def test_an_uncertified_atlas_discards_the_floated_diagonal_searches(monkeypatch):
+    """When a component's atlas is not certified, its inits are held and the searches its diagonal solve made with them
+    free are discarded from the live context lists, the first pair's too (an empty live list is still the live one)."""
+    variable = Var("sigma", "w")
+    made = []
+
+    def axis_solver(rows, variables, order, weights, pinned, desiderata=()):
+        request = [rows, variables, order, dict(weights), dict(pinned), desiderata, None]
+        solve._branch_requests.get().append(request)
+        made.append(request)
+        return {variable: pinned.get(variable, F(0))}
+
+    def uncertified(family, max_regions=None):
+        raise AtlasUncertified("probe")
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    monkeypatch.setattr(solve, "explore", uncertified)
+    certificates, requests = solve._solve_certificates.set([]), solve._branch_requests.set([])
+    try:
+        solve._couplings(SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+                         {variable: {"a": F(-1), "b": F(0)}},
+                         lambda weights, hold=False: {variable: -weights.get("a", F(0))} if hold else {},
+                         lambda values, weights: SimpleNamespace(params={}))
+        live = solve._branch_requests.get()
+    finally:
+        solve._branch_requests.reset(requests)
+        solve._solve_certificates.reset(certificates)
+    floated = made[0]                           # the (a, b) diagonal, inits free: its sigma is off the product
+    assert floated[3] == {"a": 1, "b": 1} and not floated[4]
+    assert all(request is not floated for request in live)

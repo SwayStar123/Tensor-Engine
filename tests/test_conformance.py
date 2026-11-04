@@ -7,15 +7,17 @@ rule, a missing sum, or drift between the rules and the executor shows up here.
 """
 import math
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
 import torch
 from torch import nn
 
-from tensor_engine import DUAL, Graph, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine import validate
-from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
+from tensor_engine.calculus import ADAM, MUON, SGD, Assignment, Chain, Manifold, Stiefel, executed_transforms
+from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
@@ -23,6 +25,9 @@ from tensor_engine.assumptions import GradientScale
 from tensor_engine.solve import _evaluate, evaluate
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
+from tensor_engine.rules import Assumptions
+from tensor_engine.solve import derive_for
+from tests.cached import cache, copied
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 
@@ -113,17 +118,47 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
     assert of(op).backward(op, [Mono()], Mono(), None, op.attrs["factor"], None) == [expected]
 
 
+# Explained first-step deviations. AdaMuon: one use, no momentum history yet, so Sign(M) is exactly rank one and acts
+# aligned, above the flat full-rank rule its training steps follow (`update_norms.SIGN_RANK_ONE_STEP`)
+FIRST_STEP_EXPECTED = {"sign_muon_entry_moment_rms": {("delta", n) for n in ("W_h1", "b_h1", "h1", "W_out", "b_out")}}
+
+
 @pytest.mark.parametrize("opt, init_law", [(Chain(t), "gaussian") for t in executed_transforms()]
-                         + [(DUAL, "gaussian"), (ADAM, "orthogonal"), (MUON, "orthogonal")],
+                         + [(DUAL, "gaussian"), (ADAM, "orthogonal"), (MUON, "orthogonal"), (ADAM, "uniform"),
+                            (SGD, "uniform")],
                          ids=lambda v: getattr(v, "name", v))
 def test_mlp_width(opt, init_law):
     """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
     DUAL's step is resolved per parameter (no bare executed instance).
     The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
-    noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). Orthogonal init changes no exponent
-    (`init_law`)."""
-    checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+    noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02). No init law changes an exponent
+    (`init_law`). A weight-relative step has no rule from a zero init (`calculus._weight_scale`; tests/test_relative.py
+    checks it is undetermined), so its biases start at unit scale."""
+    graph = mlp(zero_bias=not opt.transform.weight_relative)
+    checks = conformance(graph, opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4, init_law=init_law)
+    assert measured(checks) == expected_quantities(graph)
+    deviating = [c for c in checks if c.exceeds(0.15)]
+    assert {(c.quantity, c.name) for c in deviating} == FIRST_STEP_EXPECTED.get(opt.name, set())
+    assert all(c.measured > c.engine for c in deviating)
+
+
+def _tangent(opt, manifold):
+    return Assignment([(is_vector, opt, None), (is_matrix, opt, manifold)], f"{opt.name}+{manifold.description}")
+
+
+@pytest.mark.parametrize("opt", [_tangent(Chain(t), Manifold(step="tangent")) for t in executed_transforms()
+                                 if t.unit_ball() is not None]
+                         + [_tangent(MUON, Stiefel(step="tangent")), _tangent(DUAL, Stiefel(step="tangent"))],
+                         ids=lambda v: v.name)
+@pytest.mark.usefixtures("one_thread")
+def test_mlp_width_tangent_step(opt):
+    """Every transform with a unit ball (`Transform.unit_ball`) taking the tangent step on the Frobenius sphere, and
+    Muon's and DUAL's on the Stiefel manifold (the ℓ∞ ball's ADMM is too slow there at width 1024): the measured
+    slopes, the per-step change included, are the engine's (`calculus.TANGENT_STEP`: the tangent step keeps the
+    transform's step size)."""
+    checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+                         batch=1, seq=1, seeds=4)
     assert measured(checks) == expected_quantities(mlp())
     assert off(checks, 0.15) == []
 
@@ -138,11 +173,11 @@ def test_mlp_width_bounded_activation(activation):
     assert off(checks, 0.15) == []
 
 
-ORTHOGONAL_SLOW = ["gaussian", pytest.param("orthogonal", marks=pytest.mark.slow)]
+SLOW_LAWS = ["gaussian", pytest.param("uniform", marks=pytest.mark.slow), pytest.param("orthogonal", marks=pytest.mark.slow)]
 
 
-@pytest.mark.parametrize("init_law", ORTHOGONAL_SLOW)
-@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL], ids=lambda o: o.name)
+@pytest.mark.parametrize("init_law", SLOW_LAWS)
+@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL, NORMUON, ADAMUON], ids=lambda o: o.name)
 def test_transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init", init_law=init_law)
@@ -152,7 +187,7 @@ def test_transformer_width(opt, init_law):
     assert off(checks, 0.3, expected={("delta", "unembed")}) == []
 
 
-@pytest.mark.parametrize("init_law", ORTHOGONAL_SLOW)
+@pytest.mark.parametrize("init_law", SLOW_LAWS)
 def test_transformer_depth(init_law):
     checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=2, seq=8, seeds=4, init_law=init_law)
@@ -162,26 +197,57 @@ def test_transformer_depth(init_law):
     assert off(checks, 0.25, expected={("delta", "res_mlp"), ("delta", "res_attn")}) == []
 
 
+@pytest.mark.parametrize("rank", [1, 2])
 @pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
-def test_frontend_conv2d_padding_mode_conformance(padding_mode):
+def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
     """Fixed padding only repeats a bounded number of input coordinates, so it changes constants but not the
-    channel fan-in, fan-out, gradient or update exponents.  Vary both channel dimensions read by those rules."""
+    channel fan-in, fan-out, gradient or update exponents, whatever the spatial rank.  Vary both channel dimensions
+    read by those rules."""
     class Convolution(nn.Module):
         def __init__(self, fan_in, fan_out):
             super().__init__()
-            self.conv = nn.Conv2d(fan_in, fan_out, 3, padding=1, padding_mode=padding_mode, bias=False)
+            self.conv = (nn.Conv1d, nn.Conv2d)[rank - 1](fan_in, fan_out, 3, padding=1, padding_mode=padding_mode,
+                                                         bias=False)
 
         def forward(self, x):
             return self.conv(x)
 
     def example(model):
-        return (torch.randn(2, model.conv.in_channels, 6, 6),)
+        return (torch.randn(2, model.conv.in_channels, *[6] * rank),)
 
     axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
-    traced = trace(Convolution, example, None, {"x": "BCHW"}, axes=axes, check=True)
+    traced = trace(Convolution, example, None, {"x": ("BCT", "BCHW")[rank - 1]}, axes=axes, check=True)
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
         Convolution, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+        ratios=(1, 2, 4), seeds=3, device="cpu")
+    for axis in axes:
+        assert expected_quantities(traced.graph) <= measured(checks[axis])
+        assert off(checks[axis], 0.3) == []
+
+
+@pytest.mark.parametrize("rank", [1, 3])
+def test_frontend_strided_convolution_conformance(rank):
+    """A zero-padded strided convolution over one and three spatial axes (Whisper's front end; volumes) has the
+    channel exponents of the dense map, with its kernel taps as a constant fan factor."""
+    convolution, layout = {1: (nn.Conv1d, "BCT"), 3: (nn.Conv3d, "BCDHW")}[rank]
+
+    class Strided(nn.Module):
+        def __init__(self, fan_in, fan_out):
+            super().__init__()
+            self.conv = convolution(fan_in, fan_out, 3, stride=2, padding=1, bias=False)
+
+        def forward(self, x):
+            return self.conv(x)
+
+    def example(model):
+        return (torch.randn(2, model.conv.in_channels, *[6] * rank),)
+
+    axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
+    traced = trace(Strided, example, None, {"x": layout}, axes=axes, check=True)
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(
+        Strided, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
         ratios=(1, 2, 4), seeds=3, device="cpu")
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])
@@ -252,8 +318,8 @@ def test_attention_sequence_gradients():
     """The audit's bug: dq_i = sum_j dS_ij k_j sums over keys (the engine said T^-1 before the fix).
     Measured at init, each q, k, v gradient slope must lie between the engine's init-scale value (the
     keys' terms independent: CLT) and its training-scale value (coherent): at init dS correlates with k
-    only through the shared input (relative size n^-1/2), so at d_model 64 the two parts cross near
-    T ~ 64 and the slope sits in between."""
+    only through the shared input, adding T_eff / d_model to dq's mean square (tests/test_rule_findings.py), so
+    over T = 16..256 at d_model 64 the slope sits in between."""
     kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=3, positions=Mono.of(seq=1),
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
     training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
@@ -393,11 +459,30 @@ def _case_ids():
             for axis in case.axes for opt in case.optimizers]
 
 
-@pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
-def test_primitive_case(kind, axis, opt):
+@cache
+def _cases():
+    """The cases once, so that cases built from a lambda keep one builder (the key of `_case_derivation`)."""
     from tensor_engine.primitives import conformance_cases
-    case = conformance_cases()[kind]
+    return conformance_cases()
+
+
+@copied
+def _case_derivation(build, opt, arguments, options):
+    """`derive_for` of a case's graph, rebuilt so that one entry serves every axis and every primitive sharing the
+    builder."""
+    return derive_for(build(), _optimizer(opt), *arguments, **dict(options))
+
+
+@pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
+def test_primitive_case(kind, axis, opt, monkeypatch):
+    def shared(graph, optimizer, *arguments, **options):
+        assert optimizer is _optimizer(opt)
+        assert _structure(graph) == _structure(case.graph()), "the cache key does not stand for the graph run built"
+        return _case_derivation(case.graph, opt, arguments, tuple(sorted(options.items())))
+
+    case = _cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
+    monkeypatch.setattr(validate, "derive_for", shared)
     assert case.run(axis, _optimizer(opt)) == []
 
 
@@ -420,6 +505,35 @@ def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_n
         assert (after[0] == before[0]).all()
         moved |= bool((after[1] != before[0]).any())
     assert moved, "no selection moved: the test would not tell holding from redrawing"
+
+
+def _structure(graph):
+    return repr(vars(graph))
+
+
+def test_every_case_graph_is_rebuilt_identically():
+    for kind, case in _cases().items():
+        assert _structure(case.graph()) == _structure(case.graph()), kind
+
+
+@pytest.mark.parametrize("arguments, options", [
+    ((), ()),
+    ((replace(Assumptions(), gradient_scale="init"),), ()),
+    ((), (("init_independent_of", ()),)),
+])
+def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(arguments, options):
+    def observed(d):
+        return repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.assumptions))
+
+    build = _cases()["pool"].graph
+
+    def fresh(opt):
+        return derive_for(build(), _optimizer(opt), *arguments, **dict(options))
+
+    first = _case_derivation(build, "adam", arguments, options)
+    assert first is not _case_derivation(build, "adam", arguments, options)
+    assert observed(first) == observed(fresh("adam"))
+    assert observed(_case_derivation(build, "muon", arguments, options)) == observed(fresh("muon")) != observed(first)
 
 
 # Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and input-backward
@@ -512,3 +626,42 @@ def test_a_quantity_present_only_at_one_ratio_raises(monkeypatch, ratio):
     monkeypatch.setattr(validate, "measure_seeds", measure)
     with pytest.raises(ValueError, match="not measured at every ratio"):
         conformance(mlp(), ADAM, "width", **MLP)
+
+
+def _measure_with_edit(edit):
+    return validate.measure(mlp(1), ADAM, "width", (1,), {"in": 4, "hidden": 8, "out": 4}, {}, batch=2, seq=2,
+                            seeds=1, init_independent_of=("depth",), edit_rules=edit)
+
+
+def test_measure_refuses_edited_rules_with_dropped_or_extra_keys():
+    def drop(rules):
+        return {k: v for k, v in rules.items() if k != "W_out"}
+
+    def add(rules):
+        return {**rules, "W_extra": rules["W_out"]}
+
+    def drop_in_place(rules):
+        del rules["W_out"]
+        return rules
+
+    def add_in_place(rules):
+        rules["W_extra"] = rules["W_out"]
+        return rules
+
+    for edit in (drop, drop_in_place):
+        with pytest.raises(ValueError, match=r"dropped \['W_out'\]"):
+            _measure_with_edit(edit)
+    for edit in (add, add_in_place):
+        with pytest.raises(ValueError, match=r"added \['W_extra'\]"):
+            _measure_with_edit(edit)
+    with pytest.raises(ValueError, match="must return the rules dict, got NoneType"):
+        _measure_with_edit(lambda rules: None)
+
+
+def test_measure_accepts_an_in_place_value_edit_and_runs_the_edited_rule():
+    def widen(rules):
+        rules["W_in"] = replace(rules["W_in"], init_std=rules["W_in"].init_std + Mono.of(width=Fraction(1, 2)))
+        return rules
+
+    _, rules, _ = _measure_with_edit(widen)
+    assert rules["W_in"].init_std == Mono.of(width=Fraction(1, 2))

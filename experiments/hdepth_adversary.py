@@ -1,4 +1,5 @@
-"""Optimize an input and fixed loss probe through differentiable Adam to search for propagated-channel coherence.
+"""Optimize an input and fixed loss probe through differentiable Adam to search for coherence of the prop channel
+(the change through the init maps).
 
 Small-width results do not establish asymptotic HDEPTH.
 """
@@ -71,7 +72,7 @@ def _engine(depth: int, width: int, seed: int, cfg: SearchConfig, *, tied: bool 
     with torch.random.fork_rng():
         torch.manual_seed(seed)
         model = GraphModel(graph, derivation, rules, shape).to(dtype=DTYPE)
-    groups = [group for group in param_groups(model, cfg.train_lr, cfg.adam_eps, ADAM)
+    groups = [group for group in param_groups(model, cfg.train_lr, cfg.adam_eps, ADAM, base_betas=(0.9, 0.99))
               if not group["name"].startswith("head")]
     weights = tuple((model.params[GraphModel.key("Wa", layer)], model.params[GraphModel.key("Wb", layer)])
                     for layer in range(depth))
@@ -82,7 +83,7 @@ def _engine(depth: int, width: int, seed: int, cfg: SearchConfig, *, tied: bool 
         weights = (weights[0],) * depth
         shared = {id(parameter) for parameter in weights[0]}
         groups = [group for group in groups if id(group["params"][0]) in shared]
-    optimizer = EngineOptimizer(groups, betas=(0.9, 0.99), eps=cfg.adam_eps)
+    optimizer = EngineOptimizer(groups, eps=cfg.adam_eps)
     return model, optimizer, weights, model.factor(residual)
 
 
@@ -171,14 +172,18 @@ def _adam_history(initial, x, probe_vector, cfg: SearchConfig, *, return_states:
 
 
 def _linear_channels(w0, grown, delta, value, changes):
-    shared, local, propagated = changes
+    """A linear layer's change in the Lean model's four channels (`linChg`): shared, local, prop (through the init map
+    w0) and prop_grown (through the grown part), the propagated input change being the sum of the last two."""
+    shared, local, prop, prop_grown = changes
+    propagated = prop + prop_grown
     return (delta @ value + delta @ shared + grown @ shared,
             w0 @ local + grown @ local + w0 @ shared,
-            w0 @ propagated + grown @ propagated)
+            w0 @ propagated, grown @ propagated)
 
 
 def _propagated_parts(initial, snapshots, x, cfg: SearchConfig, *, return_channels=False):
-    """Evaluate the three channels in ``PNNet.state`` using the last step and prior grown part."""
+    """Evaluate the four channels of the Lean model's stream using the last step and prior grown part; the parts are
+    each block's prop channel (its change through the init maps), the one HDEPTH bounds."""
     previous, final = snapshots[-2], snapshots[-1]
     scale = len(initial) ** -0.5
     stream = _norm(x, cfg.norm_eps)
@@ -190,7 +195,7 @@ def _propagated_parts(initial, snapshots, x, cfg: SearchConfig, *, return_channe
         dwa, dwb = waf - wap, wbf - wbp
         u = _norm(stream, cfg.norm_eps)
         du = _norm(stream + change, cfg.norm_eps) - u
-        da = _linear_channels(wa0, ga, dwa, u, (zero, zero, du))
+        da = _linear_channels(wa0, ga, dwa, u, (zero, zero, zero, du))
         a = wa0 @ u
         h = torch.relu(a)
         dh = tuple(torch.relu(a + channel) - h for channel in da)

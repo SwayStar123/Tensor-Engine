@@ -19,7 +19,7 @@ import copy
 import math
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from typing import Union
+from typing import Any, Union
 
 from .assumptions import Stated
 from .activations import of_scale
@@ -256,6 +256,7 @@ class Op:
     output: Tensor
     param: Param | None = None
     attrs: dict = field(default_factory=dict)
+    own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
 
     @property
     def has_copies(self) -> bool:
@@ -315,6 +316,7 @@ class Graph:
         ``positions``: how P_eff, the effective number of independent positions a weight gradient
         sums over per step, grows (default: fixed). It dilutes directions shared through the
         gradient: how coherently sign-like updates (Adam) act; see `rules.update_gains`.
+        Under `sde` batch scaling, P_eff / B, fixed when B grows.
         ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount)."""
         self.seq = seq
         self.positions = positions
@@ -424,7 +426,9 @@ class Graph:
 
     def loss(self, logits: Tensor) -> None:
         """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""
+        from .primitives.base import read_pairs
         self.loss_inputs.append(logits)
+        read_pairs(logits)
 
     # ----- internals ----------------------------------------------------------------
     @staticmethod
@@ -458,6 +462,7 @@ class Graph:
     def _op(self, kind: str, inputs: tuple[Tensor, ...], dims: tuple[Dim, ...], name: str,
             param: Param | None = None, **attrs) -> Tensor:
         from .primitives import of
+        from .primitives.base import read_by
 
         reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
         if reductions:
@@ -472,6 +477,7 @@ class Graph:
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)
         self.ops.append(op)
+        read_by(op)
         return op.output
 
     @staticmethod
@@ -535,6 +541,9 @@ class Graph:
                     op.attrs[key] = value.mapped(mapped)
             if op.free_axes is not None:
                 op.attrs["free_axes"] = (axis,) if set(rates) <= set(op.free_axes) else ()
+            if op.own_pairs is not None:
+                own = op.own_pairs
+                op.own_pairs = own._replace(keys=mapped(own.keys), queries=mapped(own.queries))
         return g
 
     @property

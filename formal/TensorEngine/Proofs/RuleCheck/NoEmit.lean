@@ -1,6 +1,6 @@
 /- Which rules emit: `KE m` says the computation leaves the emitted terms unchanged. Every helper and the delta rule of
-   every op kind except `linear` and `grouped` (the kinds that call `emit`) keep them; so `deltaChannels` of any other op is
-   just its three channels' delta terms. -/
+   every op kind outside `emittingKinds` (the kinds that call `emit`, or route a map's parts between the propagated
+   channels) keep them; so `deltaChannels` of any other op is just its four channels' delta terms. -/
 import TensorEngine.Proofs.RuleCheck.BackwardBasic
 import TensorEngine.Proofs.RuleCheck.Forward3Basic
 import TensorEngine.Proofs.RuleCheck.GenRules
@@ -85,7 +85,7 @@ theorem ke_foldlM {α β : Type} (f : β → α → RuleM β) (hf : ∀ b a, KE 
   | nil => intro b; exact ke_pure _
   | cons a l ih => intro b; rw [List.foldlM_cons]; exact ke_bind (hf b a) ih
 
-theorem ke_requireAll : ∀ ts, KE (requireAll ts) := by
+theorem ke_requireAll (b : Exp) : ∀ ts, KE (requireAll b ts) := by
   intro ts
   induction ts with
   | nil => exact ke_pure _
@@ -98,14 +98,12 @@ theorem ke_oneTerm (ts : List Exp) : KE (oneTerm ts) := by
 /-- Discharge a `KE` goal by structure. -/
 macro "ke_tac" : tactic => `(tactic| repeat' (first
   | exact ke_pure _ | exact ke_throw _ | exact ke_need _ _ | exact ke_requireLe _ _ | exact ke_present _ _
-  | exact ke_exponent _ _ | exact ke_lift _ | exact ke_requireAll _ | exact ke_oneTerm _
+  | exact ke_exponent _ _ | exact ke_lift _ | exact ke_requireAll _ _ | exact ke_oneTerm _
   | refine ke_bind ?_ (fun _ => ?_) | refine ke_ite _ ?_ ?_ | refine ke_map _ ?_ | refine ke_mapM _ (fun _ => ?_) _
   | refine ke_forIn _ _ _ (fun _ _ => ?_) | refine ke_foldlM _ (fun _ _ => ?_) _ _ | split
   | assumption | dsimp only))
 
 theorem ke_nth {α : Type} (xs : List α) (i : Nat) (w : String) : KE (nth xs i w) := ke_need _ _
-theorem ke_bounded (x : Exp) : KE (bounded x) := ke_requireLe _ _
-theorem ke_ctxFactor (ctx : Ctx) : KE (ctxFactor ctx) := ke_need _ _
 theorem ke_maxOf (ts : List Exp) : KE (maxOf ts) := ke_need _ _
 
 theorem ke_effectiveCount (size : Exp) (how : String) (d : Exp) : KE (effectiveCount size how d) := by
@@ -116,12 +114,6 @@ theorem ke_sumGains (size : Exp) (how : String) (d : Exp) : KE (sumGains size ho
   have := ke_effectiveCount size how d
   ke_tac
 
-theorem ke_alignedGain (size : Exp) (how : String) : KE (alignedGain size how) := by
-  unfold alignedGain
-  have := ke_sumGains size how one
-  have := ke_effectiveCount size how one
-  ke_tac
-
 theorem ke_l2Shift (op : OpInfo) : KE (l2Shift op) := by unfold l2Shift; ke_tac
 
 theorem ke_normOutput (op : OpInfo) (p : Option ParamScales) : KE (normOutput op p) := by
@@ -129,18 +121,10 @@ theorem ke_normOutput (op : OpInfo) (p : Option ParamScales) : KE (normOutput op
   have := ke_l2Shift op
   ke_tac
 
-theorem ke_concatTotal (op : OpInfo) : KE (concatTotal op) := by
-  unfold concatTotal
+theorem ke_dominantInputSize (op : OpInfo) : KE (dominantInputSize op) := by
+  unfold dominantInputSize
   have := ke_maxOf op.inputSizes
   ke_tac
-
-theorem ke_concat (op : OpInfo) (parts : List (Option Exp)) : KE (concat op parts) := by
-  unfold concat
-  have := ke_concatTotal op
-  ke_tac
-
-theorem ke_productDelta (a da b db : Option Exp) (g : Exp) : KE (productDelta a da b db g) := by
-  unfold productDelta; ke_tac
 
 theorem ke_structureOf (op : OpInfo) (a : Assumptions) : KE (structureOf op a) := by unfold structureOf; ke_tac
 
@@ -158,31 +142,25 @@ theorem ke_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Op
 theorem ke_propagationGain (fi fo : Exp) (s : Option Exp) : KE (propagationGain fi fo s) := by
   unfold propagationGain; ke_tac
 
-theorem ke_depthReadLogitChanges (op : OpInfo) (ds : List (Option Exp)) (p : Option ParamScales) (a : Assumptions) :
-    KE (depthReadLogitChanges op ds p a) := by
-  unfold depthReadLogitChanges
-  have := ke_structureOf
-  have := ke_rankOf
-  have := ke_updateGains
-  have := ke_propagationGain op.outputSize Exp.one (shareOf op a)
-  ke_tac
-
 theorem ke_residualFactor (op : OpInfo) (p : Option ParamScales) (k : Exp) : KE (residualFactor op p k) := by
   unfold residualFactor; ke_tac
 
 mutual
-/-- The expression has no `emit` (its evaluation emits nothing, `ke_eval`). -/
+/-- The expression has no `emit` and no `acting` (its evaluation emits nothing, `ke_eval`). -/
 def Expr.emitFree : Expr → Bool
-  | .emit _ _ => false
+  | .emit _ _ | .acting _ _ _ _ | .actingClaim _ _ _ _ _ => false
   | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .seq a b | .letE _ a b | .regime a b _ =>
     a.emitFree && b.emitFree
-  | .scale _ _ e | .maxOf e | .term e _ _ | .need e _ | .require e | .sumGains e _ => e.emitFree
+  | .require e bound => e.emitFree && bound.emitFree
+  | .scale _ _ _ e | .deviation _ _ e | .maxOf e | .prune e | .effectiveCount e _ | .each _ e | .term e _ _
+  | .need e _ | .sumGains e _ =>
+    e.emitFree
   | .claim _ args _ => args.emitFree
   | .ite c a b => c.emitFree && a.emitFree && b.emitFree
   | .case _ cases => cases.emitFree
   | .updateGains fi fo _ positions rank => fi.emitFree && fo.emitFree && positions.emitFree && rank.emitFree
   | .propagationGain fi fo share => fi.emitFree && fo.emitFree && share.emitFree
-  | .input _ | .change _ | .var _ | .attr _ | .unit | .none | .ref _ | .fail _ => true
+  | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .ref _ | .fail _ => true
 
 def Args.emitFree : Args → Bool
   | .nil => true
@@ -197,18 +175,39 @@ def Cond.emitFree : Cond → Bool
   | .le a b => a.emitFree && b.emitFree
   | .not c => c.emitFree
   | .and a b | .or a b => a.emitFree && b.emitFree
-  | .flag _ | .strIn _ _ => true
+  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
 end
 
 theorem ke_envVar (env : Env) (v : Var) : KE (env.var v) := by
   have := ke_rankOf
   cases v <;> simp only [Env.var] <;> ke_tac
-  all_goals exact ke_broadcastMeanOf _ _
+  all_goals first | exact ke_broadcastMeanOf _ _ | exact ke_dominantInputSize _
+
+theorem ke_itemRead (env : Env) (i : Nat) (r : ItemRead) : KE (env.itemRead i r) := by
+  cases r <;> simp only [Env.itemRead] <;> ke_tac
 
 theorem ke_envStr (env : Env) (s : Str) : KE (env.str s) := by
   cases s with
   | lit s => exact ke_pure _
-  | var v => cases v <;> first | exact ke_structureOf _ _ | exact ke_pure _
+  | var v =>
+    cases v <;> first
+      | exact ke_structureOf _ _
+      | exact ke_pure _
+      | exact ke_bind (ke_need _ _) fun _ => ke_need _ _
+
+theorem ke_copyDeviation (env : Env) (input : Nat) (axis : String) : KE (env.copyDeviation input axis) := by
+  unfold Env.copyDeviation
+  have := ke_nth (α := Option (Option Exp))
+  ke_tac
+
+theorem ke_deviatingAlong (env : Env) (axis : String) : KE (env.deviatingAlong axis) := by
+  unfold Env.deviatingAlong
+  ke_tac
+
+theorem ke_fixedSums (env : Env) (input : Nat) (axis : String) : KE (env.fixedSums input axis) := by
+  unfold Env.fixedSums
+  have := ke_nth (α := Bool)
+  ke_tac
 
 theorem ke_claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
     KE (claimTerms c args present) := by
@@ -233,6 +232,18 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
   | .input i, _ => by simp only [eval]; ke_tac
   | .change i, _ => by simp only [eval]; ke_tac
   | .var v, _ => by simp only [eval]; exact ke_envVar env v
+  | .item r none, _ => by
+    simp only [eval]
+    exact ke_bind (ke_need _ _) fun i => ke_itemRead env i r
+  | .item r (some name), _ => by
+    simp only [eval]
+    split
+    · exact ke_itemRead env _ r
+    · exact ke_pure _
+  | .each first body, h => by
+    simp only [Expr.emitFree] at h
+    simp only [eval]
+    exact ke_foldlM _ (fun _ i => ke_bind (ke_eval { env with item := some i } body h) fun _ => ke_pure _) _ _
   | .attr a, _ => by simp only [eval]; exact ke_pure _
   | .unit, _ => by simp only [eval]; exact ke_pure _
   | .none, _ => by simp only [eval]; exact ke_pure _
@@ -246,7 +257,7 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     have := ke_eval env a h.1
     have := ke_eval env b h.2
     simp only [eval]; ke_tac
-  | .scale c name e, h => by
+  | .scale c name term e, h => by
     simp only [Expr.emitFree] at h
     have := ke_eval env e h
     have := ke_claimValue c name
@@ -259,6 +270,16 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
   | .maxOf e, h => by
     simp only [Expr.emitFree] at h
     have := ke_eval env e h
+    simp only [eval]; ke_tac
+  | .prune e, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_eval env e h
+    simp only [eval]; ke_tac
+  | .effectiveCount size how, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_eval env size h
+    have := ke_envStr env how
+    have := ke_effectiveCount
     simp only [eval]; ke_tac
   | .saturate a b, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h
@@ -301,9 +322,10 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     simp only [eval]; ke_tac
     exact ke_eval _ body h.2
   | .ref name, _ => by simp only [eval]; exact ke_need _ _
-  | .require e, h => by
-    simp only [Expr.emitFree] at h
-    have := ke_eval env e h
+  | .require e bound, h => by
+    simp only [Expr.emitFree, Bool.and_eq_true] at h
+    have := ke_eval env e h.1
+    have := ke_eval env bound h.2
     simp only [eval]; ke_tac
   | .fail what, _ => by simp only [eval]; ke_tac
   | .regime operand gain saturates, h => by
@@ -312,6 +334,14 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     have := ke_eval env gain h.2
     simp only [eval]; ke_tac
   | .emit channel e, h => by simp [Expr.emitFree] at h
+  | .deviation input axis otherwise, h => by
+    simp only [Expr.emitFree] at h
+    have := ke_eval env otherwise h
+    simp only [eval]
+    refine ke_bind (ke_copyDeviation env input axis) fun d => ?_
+    cases d <;> simp only [] <;> first | exact ke_pure _ | assumption
+  | .acting _ _ _ _, h => by simp [Expr.emitFree] at h
+  | .actingClaim _ _ _ _ _, h => by simp [Expr.emitFree] at h
   | .seq effect next, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h
     have := ke_eval env effect h.1
@@ -362,6 +392,15 @@ theorem ke_holds (env : Env) : ∀ c : Cond, c.emitFree = true → KE (holds env
     have := ke_eval env e h
     simp only [holds]; ke_tac
   | .flag f, _ => by simp only [holds]; exact ke_pure _
+  | .deviatingAlong axis, _ => by
+    simp only [holds]
+    exact ke_deviatingAlong env axis
+  | .onCopies input axis, _ => by
+    simp only [holds]
+    exact ke_bind (ke_copyDeviation env input axis) fun _ => ke_pure _
+  | .fixedSums input axis, _ => by
+    simp only [holds]
+    exact ke_fixedSums env input axis
   | .strIn s values, _ => by
     have := ke_envStr env s
     simp only [holds]; ke_tac
@@ -386,48 +425,28 @@ theorem ke_holds (env : Env) : ∀ c : Cond, c.emitFree = true → KE (holds env
     simp only [holds]; ke_tac
 end
 
-/-- Every generated delta rule but `linear`'s (which `grouped` shares) is free of `emit` (computed by the kernel over
-    the dispatch table). -/
-theorem delta_emitFree (kind : String) (hl : kind ≠ "linear") (hg : kind ≠ "grouped") (rs : RuleSet)
-    (hrs : Gen.deltaRules kind = some rs) : rs.delta.emitFree = true :=
-  (by decide +kernel : ∀ p ∈ Gen.deltaTable, p.1 ≠ "linear" → p.1 ≠ "grouped" → p.2.delta.emitFree = true) _
-    (lookup_mem hrs) hl hg
+/-- The kinds whose delta rule may emit: `linear` (and `grouped`, which runs its rules) calls `emit`; these and `gain`,
+    `lerp`, `shortconv`, `depth_read` and `hyper_residual` route a map's init and grown parts between the propagated
+    channels (`actingRoutes`). -/
+def emittingKinds : List String := ["linear", "grouped", "gain", "lerp", "shortconv", "depth_read", "hyper_residual"]
 
-/-- The generated delta rules of the kinds that are neither `linear` nor `grouped` emit nothing. -/
-theorem ke_runDelta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "grouped") (rs : RuleSet)
+/-- Every generated delta rule of a kind outside `emittingKinds` is free of `emit` and `acting` (computed by the kernel
+    over the dispatch table). -/
+theorem delta_emitFree (kind : String) (hk : kind ∉ emittingKinds) (rs : RuleSet)
+    (hrs : Gen.deltaRules kind = some rs) : rs.delta.emitFree = true :=
+  (by decide +kernel : ∀ p ∈ Gen.deltaTable, p.1 ∉ emittingKinds → p.2.delta.emitFree = true) _ (lookup_mem hrs) hk
+
+/-- The generated delta rules of the kinds outside `emittingKinds` emit nothing. -/
+theorem ke_runDelta (op : OpInfo) (hk : op.kind ∉ emittingKinds) (rs : RuleSet)
     (hrs : Gen.deltaRules op.kind = some rs) (xs : List Exp) (ds : List (Option Exp)) (p : Option ParamScales)
     (ctx : Ctx) : KE (rs.runDelta op xs ds p ctx) :=
-  ke_eval _ _ (delta_emitFree op.kind hl hg rs hrs)
+  ke_eval _ _ (delta_emitFree op.kind hk rs hrs)
 
-theorem ke_hyperMixed (op : OpInfo) (dMixing : Option Exp) (deviations means : List Exp) (sources : Exp) :
-    KE (hyperMixed op dMixing deviations means sources) := by
-  unfold hyperMixed
-  ke_tac
-
-/-- The delta rule of every op kind but `linear` and `grouped` emits nothing. -/
-theorem ke_delta (op : OpInfo) (hl : op.kind ≠ "linear") (hg : op.kind ≠ "grouped")
-    (xs : List Exp) (ds : List (Option Exp))
+/-- The delta rule of every op kind outside `emittingKinds` emits nothing. -/
+theorem ke_delta (op : OpInfo) (hk : op.kind ∉ emittingKinds) (xs : List Exp) (ds : List (Option Exp))
     (p : Option ParamScales) (ctx : Ctx) : KE (delta op xs ds p ctx) := by
   unfold delta
-  have h1 := ke_effectiveCount
-  have h2 := ke_sumGains
-  have h3 := ke_alignedGain
-  have h4 := ke_normOutput
-  have h5 := ke_concat
-  have h6 := ke_productDelta
-  have h7 := ke_residualFactor
-  have h8 := ke_nth (α := Exp)
-  have h9 := ke_nth (α := Option Exp)
-  have h10 := ke_ctxFactor
-  have h11 := ke_bounded
-  have h12 := ke_depthReadLogitChanges
-  have h13 := ke_hyperMixed
-  have h14 := ke_propagationGain
   ke_tac
-  all_goals first
-    | exact h1 _ _ _ | exact h2 _ _ _ | exact h3 _ _ | exact h4 _ _ | exact h5 _ _ | exact h6 _ _ _ _ _
-    | exact h7 _ _ _ | exact h8 _ _ _ | exact h9 _ _ _ | exact h10 _ | exact h11 _ | exact h12 _ _ _ _
-    | exact h13 _ _ _ _ _ | exact h14 _ _ _
-    | exact ke_runDelta op hl hg _ ‹_› _ _ _ _
+  all_goals exact ke_runDelta op hk _ ‹_› _ _ _ _
 
 end TensorEngine.Rules

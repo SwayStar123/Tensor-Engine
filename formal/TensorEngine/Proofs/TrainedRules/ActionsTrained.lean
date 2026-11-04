@@ -34,17 +34,17 @@ def zeroInit (L : LinLayer Ω m nn) : LinLayer Ω m nn := { L with W0 := fun _ _
 theorem zeroInit_memLp (L : LinLayer Ω m nn) : ∀ N i j, MemLp ((zeroInit L).W0 N i j) 2 :=
   fun _ _ _ => MemLp.zero
 
-theorem zeroInit_indep (L : LinLayer Ω m nn) (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) :
+theorem zeroInit_indep (L : LinLayer Ω m nn) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) :
     ∀ c N i, IndepFun (fun ω j => (zeroInit L).W0 N i j ω) (fun ω j => DX c N ω j) :=
   fun _ _ _ => indepFun_const_left (fun _ : Fin (nn _) => (0 : ℝ)) _
 
 /-- The init part's action on a change that vanishes off E (where W0 has the operator-norm bound) has integrable
     mean square. -/
-theorem msInt_init_of_event (L : LinLayer Ω m nn) (E : ∀ N, Set (Ω N)) (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ)
+theorem msInt_init_of_event (L : LinLayer Ω m nn) (E : ∀ N, Set (Ω N)) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
     (hm : ∀ N, 0 < m N) (hn : ∀ N, 0 < nn N) (hD2 : ∀ c N j, MemLp (fun ω => DX c N ω j) 2)
     (hW2 : ∀ N i j, MemLp (L.W0 N i j) 2)
     (hop : ∀ N, ∀ ω ∈ E N, OpBound (m N) (nn N) (64 * L.sd N ^ 2) (fun i j => L.W0 N i j ω))
-    (hDz : ∀ c N ω, ω ∉ E N → DX c N ω = 0) (c : Fin 3) : MsInt Ω m (linRV m nn L.kf L.W0' (DX c)) := by
+    (hDz : ∀ c N ω, ω ∉ E N → DX c N ω = 0) (c : Fin 4) : MsInt Ω m (linRV m nn L.kf L.W0' (DX c)) := by
   intro N
   have hint : Integrable (fun ω => Ops.meanSquare (nn N) (DX c N ω)) := msInt_of_memLp nn (DX c) (hD2 c) N
   have hK : 0 ≤ L.kf N ^ 2 * (64 * L.sd N ^ 2) * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / m N) := by positivity
@@ -75,7 +75,7 @@ theorem msInt_init_of_event (L : LinLayer Ω m nn) (E : ∀ N, Set (Ω N)) (DX :
     the field for `zeroInit L` (which does not involve W0) and the integrability of the init part's action, the
     field for L. The shape is that of `LinLayer.Claims.actions`. -/
 theorem actionsHyp_of_zeroInit (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) {μ gr : Exp} {gs : List Exp}
     (h : Actions.ActionsField (zeroInit L) A r X DX μ gr gs)
     (iPA : ∀ c, MsInt Ω m (linRV m nn L.kf L.W0' (DX c))) : ActionsHyp L A r X DX μ gr gs := by
   obtain ⟨qmu, qG, Gq, Ka, hmu, hG, hGq, hKa, hn, iUA, iUA2, iGA, -, hUA, hUA2, hGA⟩ := h

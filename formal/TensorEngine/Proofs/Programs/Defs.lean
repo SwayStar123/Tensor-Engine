@@ -2,11 +2,12 @@
    without transposes in which the SAME matrix may be used by several instructions, executed with the
    engine's `Ops.linear (σ/√n)`; the Gram-Schmidt (Cholesky) coefficients of the inputs of each matrix; the
    resampled program (an iid Gaussian array with those coefficients); and the limit coefficient matrix.
-   No proofs here; they are in `Proofs/Programs/*.lean` and `Proofs/Programs.lean`.
+   No proofs here except `isOpenPosMeasure_stdPi`; they are in `Proofs/Programs/*.lean` and `Proofs/Programs.lean`.
 
    Width n: every matrix is n × n. The program has M matrices; instruction k uses matrix `mat k`. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Ops
+import TensorEngine.Proofs.GaussPi
 
 open MeasureTheory ProbabilityTheory
 
@@ -23,8 +24,12 @@ def matsLaw (M n : ℕ) : Measure (Idx M n → ℝ) := Measure.pi fun _ => gauss
 /-- Matrix w of the family, in the weight format of `Ops.linear`. -/
 def blk {M n : ℕ} (Ws : Idx M n → ℝ) (w : Fin M) : Fin n → Fin n → ℝ := fun i j => Ws (w, i, j)
 
-/-- The standard Gaussian vector N(0, I_k). -/
-def stdPi (k : ℕ) : Measure (Fin k → ℝ) := Measure.pi fun _ => gaussianReal 0 1
+/-- Gaussian measures charge every nonempty open set. -/
+lemma isOpenPosMeasure_stdPi (k : ℕ) : (stdPi k).IsOpenPosMeasure := by
+  haveI : (gaussianReal 0 1).IsOpenPosMeasure :=
+    ⟨fun U hU hne h0 => (hU.measure_ne_zero volume hne) (gaussianReal_absolutelyContinuous' 0 one_ne_zero h0)⟩
+  unfold stdPi
+  infer_instance
 
 /-- Matrix-vector product (A u)_a = Σ_b A_ab u_b. -/
 def mv {k : ℕ} (A : Fin k → Fin k → ℝ) (u : Fin k → ℝ) : Fin k → ℝ := fun a => ∑ b, A a b * u b

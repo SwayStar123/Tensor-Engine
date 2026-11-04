@@ -3,7 +3,7 @@ lists."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 class Expr:
     """A rule expression; its value is a list of exponent terms."""
@@ -28,6 +28,13 @@ class Change(Expr):
 @dataclass(frozen=True, eq=False)
 class Var(Expr):
     name: str                   # a quantity of the op, its parameter, context or assumptions (`VARS`)
+
+
+@dataclass(frozen=True, eq=False)
+class Item(Expr):
+    what: str                   # a read of an input: its scale, change, size or feature size (`ITEMS`)
+    slot: str | None = None     # the input the op names so (`attrs["slots"]`; absent if it has none); None: the one an
+                                # `Each` is at
 
 
 @dataclass(frozen=True, eq=False)
@@ -56,9 +63,10 @@ class Sub(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Scale(Expr):
-    claim: str                  # e's terms times a claim's named constant (`Claim.value`)
-    constant: str
-    e: Expr                     # one term when the coefficient is negative
+    claim: str                  # e's terms times a claim's named constant (`Claim.value`), or, if ``term`` is set, the
+    name: str                   # coefficient of the input ``name`` in that term (`Claim.coef`)
+    e: Expr                     # one term when the factor is negative
+    term: int | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -70,8 +78,28 @@ class Cat(Expr):
 
 
 @dataclass(frozen=True, eq=False)
+class Each(Expr):
+    """``body`` at every input from ``first`` on (a variable-arity op's), their terms concatenated in input order;
+    ``Item`` reads the input it is at. As a rule set's ``backward``: the gradient of every input is ``body`` at it
+    (the max of its terms)."""
+    body: Expr
+    first: int = 0
+
+
+@dataclass(frozen=True, eq=False)
 class MaxOf(Expr):
     e: Expr                     # the componentwise max of the terms, one term (none if there are none)
+
+
+@dataclass(frozen=True, eq=False)
+class Prune(Expr):
+    e: Expr                     # e's terms without those another term dominates (`rules._prune`)
+
+
+@dataclass(frozen=True, eq=False)
+class EffectiveCount(Expr):
+    size: Expr                  # one term: the number of terms of a sum, whose effective independent count it is
+    how: Any                    # a `Str` or a literal coherence (`rules._effective_count`)
 
 
 @dataclass(frozen=True, eq=False)
@@ -147,15 +175,34 @@ class Ref(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Fail(Expr):
-    """The rule does not apply to this op: it raises ``what`` (which may name {kind}, {name})."""
+    """The rule does not apply to this op: it raises ``what``, which may name {kind}, {name}, {inputs[i]} (an input's
+    name) and the named expressions ``args`` (one term each) formatted in Python; Lean raises the raw text."""
     what: str
+    args: tuple[tuple[str, Expr], ...]
+
+    def __init__(self, what: str, **args: Expr):
+        for name, e in args.items():
+            effects = {type(n).__name__ for n in walk(e) if isinstance(n, (Acting, Emit, Fail, Regime, Require))}
+            if effects:
+                raise ValueError(f"Fail argument {name} must be pure, not {sorted(effects)}")
+        object.__setattr__(self, "what", what)
+        object.__setattr__(self, "args", tuple(args.items()))
+
+
+@dataclass(frozen=True, eq=False)
+class Deviation(Expr):
+    """The terms of the context's deviation of input ``input`` from its copies along the axis the op records as the dim in
+    its attribute ``axis`` (`Context.deviation`): none for exact copies; ``otherwise`` when the context has no deviation
+    (the input is off that copy flow)."""
+    input: int
+    axis: str
+    otherwise: Expr
 
 
 @dataclass(frozen=True, eq=False)
 class Require(Expr):
-    """``ctx.require_le(term, bound, why)`` for every term of e (no terms of its own); ``why`` may name {kind}, {name}.
-    Lean, which reads exact exponents, requires each term of e - bound to be O(1) (no rule it reads has a bound yet:
-    residual's grown-map row is on a channel it does not have)."""
+    """``ctx.require_le(term, bound, why)`` for every term of e (no terms of its own; the bound is read only if e has
+    terms); ``why`` may name {kind}, {name}."""
     e: Expr
     why: str
     bound: Expr = Unit()        # one term
@@ -168,7 +215,7 @@ BOUNDED_CHANGE = "input change of {kind} {name} must be O(1)"      # a `Require`
 class Regime(Expr):
     """Declare an operand read against an O(1) reference and, when saturating, require its scaled value bounded.
     Which reads are declared depends on the op alone (`semantics.regime_reads` raises otherwise)."""
-    input_index: int | None
+    input_index: int | str | None       # an input, or the one the op names so; None: the parameter
     what: str
     saturates: bool = True
     gain: Expr = Unit()
@@ -184,9 +231,9 @@ class Emit(Expr):
 @dataclass(frozen=True, eq=False)
 class Acting(Expr):
     """``e`` (a `Cat`, or a present `Claim`) whose components ``init`` and ``grown`` (part or claim-term indices) are a
-    parameter map's init and grown parts acting on an input change, the others its own terms. Python sends the two
-    parts to their channels (`rules.acting_routes`); Lean reads ``e``: its one propagated channel takes them together
-    (decision B, docs/formalization.md "Depth coherence gap")."""
+    map's init and grown parts acting on an input change, the others its own terms: the two parts are sent to their
+    channels (`rules.acting_routes`). The map is a parameter or, if the op has none, an input (an activation, read as a
+    fixed matrix: ``decorrelates`` false)."""
     e: Expr
     init: tuple[int, ...]
     grown: tuple[int, ...]
@@ -211,6 +258,28 @@ class Acting(Expr):
 class Do(Expr):
     effect: Expr                # evaluated for its effects, then the value of `then`
     then: Expr
+
+
+@dataclass(frozen=True, eq=False)
+class Under(Expr):
+    """``e``, a reading that rests on the ``stated`` assumptions (`claims.core.read_under`); ``over`` (one term): the
+    count of the sum they are statements about, if they are. Lean reads ``e``: its model states no assumptions."""
+    stated: tuple
+    e: Expr
+    over: Expr | None = None
+    python_only: ClassVar[tuple[str, ...]] = ("over",)      # fields `walk(lean=True)` skips
+
+
+@dataclass(frozen=True, eq=False)
+class OnTestedInput(Expr):
+    """The `UpdateGains` ``e`` acting on its tested input: it reads the tested-use conditions of its structure
+    (`rules.tested_use_stated`), ``routed`` where its positions are a routed member's M. Lean reads ``e``."""
+    e: Expr
+    routed: Cond | None = None
+
+    def __post_init__(self):
+        if not isinstance(self.e, UpdateGains):
+            raise TypeError(f"OnTestedInput over {type(self.e).__name__}: not an UpdateGains")
 
 
 @dataclass(frozen=True, eq=False)
@@ -270,6 +339,28 @@ def str_eq(s, value: str) -> StrIn:
 
 
 @dataclass(frozen=True, eq=False)
+class DeviatingAlong(Cond):
+    """The context's deviation axis (`Context.deviation_axis`) is the axis recorded in attribute ``axis``."""
+    axis: str
+
+
+@dataclass(frozen=True, eq=False)
+class OnCopies(Cond):
+    """The context has input ``input``'s deviation along the axis recorded in attribute ``axis`` (`Deviation` reads it,
+    not its ``otherwise``)."""
+    input: int
+    axis: str
+
+
+@dataclass(frozen=True, eq=False)
+class FixedSums(Cond):
+    """Input ``input``'s producer fixes its sums over the axis recorded in attribute ``axis`` exactly
+    (`Primitive.fixed_sums`); false if the op records no such axis."""
+    input: int
+    axis: str
+
+
+@dataclass(frozen=True, eq=False)
 class Le(Cond):
     a: Expr                     # one term each, compared on every axis (`Mono.le`)
     b: Expr
@@ -292,22 +383,66 @@ class Or(Cond):
     b: Cond
 
 
+TRAINING = str_eq(Str("gradient_scale"), "training")     # the gradients are read at their trained scale
+COHERENT_AVERAGE = Flag("coherent_average")     # the op's average adds aligned at init (`rules.average_coherence`)
+
+
+def param_part(name: str) -> Expr:
+    """A part of the parameter's scales (sigma, mu, grown), absent without a parameter (a call on the inputs alone)."""
+    return If(Flag("has_param"), Var(name), NOTHING)
+
+
+UPDATE = param_part("mu")      # the parameter's change per step (absent: none)
+
+
 def present_(e: Expr) -> Cond:
     return Not(Absent(e))
 
 
 def pick(e: Expr, also: Cond | None = None) -> If:
-    """Of a sum's coherent (training) and independent (CLT) terms, the one the gradient scale picks (`rules._pick`);
-    ``also``: a further condition for the coherent one (a sum over copies: `copy_common`)."""
-    training = str_eq(Str("gradient_scale"), "training")
-    return If(training if also is None else And(also, training), Term(e, 0), Term(e, 1))
+    """Of a sum's coherent (training) and independent (CLT) terms, the one the gradient scale picks; ``also``: a
+    further condition for the coherent one (a sum over copies: `copy_common`)."""
+    return If(TRAINING if also is None else And(also, TRAINING), Term(e, 0), Term(e, 1))
 
 
 def broadcast_pick(e: Expr) -> If:
     """Of a broadcast sum's coherent and independent terms, the independent one when the use's mean vanishes (or is
-    not yet built, at init), else the larger of it and the coherent one shifted by that mean (`rules._pick`)."""
+    not yet built, at init), else the larger of it and the coherent one shifted by that mean."""
     mean = Var("broadcast_mean")
     return If(Absent(mean), Term(e, 1), MaxOf(Cat(Sum(Term(e, 0), mean), Term(e, 1))))
+
+
+def common_part(size: Expr, how) -> Expr:
+    """The exponent of the common direction of a sum of ``size`` terms read with coherence ``how``: relative size
+    K_eff^-1/2 (the `effective` coefficient of claims.EQUICORRELATED_SUM's first term)."""
+    return Scale("EQUICORRELATED_SUM", "effective", EffectiveCount(size, how), 0)
+
+
+def trained_common(size: Expr, init) -> Expr:
+    """`common_part` of a sum training has aligned, else read as ``init`` (aligned in training and independent at init
+    is `common_part(size, Str("gradient_coherence"))`)."""
+    return If(TRAINING, common_part(size, "aligned"), common_part(size, init))
+
+
+def aligned_gain(size: Expr, how) -> Expr:
+    """The one term of the gain of a sum of ``size`` terms read with coherence ``how`` (`rules.aligned_gain`)."""
+    return Term(SumGains(size, how), 0, 1)
+
+
+def value_change_gains(size: Expr) -> Expr:
+    """The gains of an averaged values' change over ``size`` positions (`rules.value_change_gains`): the more coherent
+    of the alignment's and the values' own (value_independence)."""
+    return Prune(Cat(SumGains(size, Str("activation_alignment")), SumGains(size, Str("value_independence"))))
+
+
+def averaged_product_delta(weight: Expr, dweights: Expr, values: Expr, dvalues: Expr, size: Expr) -> Expr:
+    """The change of a normalised average sum_k w_k v_k over ``size`` positions (claims.MUL_DELTA): each weights' change
+    (its terms ``dweights``, summing to zero over the positions, so it reads the values' deviation) on the values and on
+    their change with the alignment gain, the weights on the values' change with `value_change_gains`."""
+    return Let("moved", dweights, Let("gain", aligned_gain(size, Str("activation_alignment")), Cat(
+        Sum(present("MUL_DELTA", da=Ref("moved"), b=values), Ref("gain")),
+        Sum(present("MUL_DELTA", a=weight, b=values, db=dvalues), value_change_gains(size)),
+        Sum(present("MUL_DELTA", da=Ref("moved"), db=dvalues), Ref("gain")))))
 
 
 # ----- rule sets ---------------------------------------------------------------------------------------------------
@@ -318,21 +453,27 @@ DIRECTIONS = ("forward", "delta", "backward", "param_activation")
 @dataclass(frozen=True, eq=False)
 class RuleSet:
     """A primitive's four rules. ``backward``: one expression per input, each read as the max of its terms (None if
-    it has none); ``param_activation``: one term (None: the op has no parameter)."""
+    it has none), or an `Each` for a variable number of inputs; ``param_activation``: one term (None: the op has no
+    parameter)."""
     name: str                   # its Lean name (`Rules/Gen.lean`)
     forward: Expr
     delta: Expr
-    backward: tuple[Expr, ...]
+    backward: tuple[Expr, ...] | Each
     param_activation: Expr | None = None
     forward_homogeneity: str | None = None      # the Lean theorem that its forward is covariant under exponent shifts
 
+    def __post_init__(self):
+        if isinstance(self.backward, Each) and self.backward.first:
+            raise ValueError(f"{self.name}: a backward Each reads every input, not from {self.backward.first}")
+
     def roots(self) -> list[tuple[str, tuple]]:
-        return [("forward", (self.forward,)), ("delta", (self.delta,)), ("backward", self.backward),
+        backward = (self.backward,) if isinstance(self.backward, Each) else self.backward
+        return [("forward", (self.forward,)), ("delta", (self.delta,)), ("backward", backward),
                 ("param_activation", () if self.param_activation is None else (self.param_activation,))]
 
-    def claims(self, direction: str | None = None, view=lambda n: n) -> tuple[str, ...]:
-        """The names of the claims its rules (or the one rule ``direction``) read (through ``view``, `walk`)."""
-        nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r, view)]
+    def claims(self, direction: str | None = None, lean: bool = False) -> tuple[str, ...]:
+        """The names of the claims its rules (or the one rule ``direction``) read; ``lean``: those Lean reads."""
+        nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r, lean)]
         return tuple(sorted({n.name for n in nodes if isinstance(n, Claim)}
                             | {n.claim for n in nodes if isinstance(n, Scale)}))
 
@@ -342,14 +483,22 @@ def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:
     return RuleSet(name, forward=X, delta=DX, backward=(G,), forward_homogeneity=forward_homogeneity)
 
 
-def walk(node, view=lambda n: n):
-    """The node and everything under it (expressions, conditions, strings), in pre-order; ``view``: the node read in
-    place of each node."""
-    node = view(node)
+def linear_reduction(name: str, size, coherent: Cond | None = None) -> RuleSet:
+    """The rules of a fixed sum over ``size`` coordinates times the multiplier (claims.EQUICORRELATED_SUM): independent at
+    init (aligned where ``coherent`` holds), aligned in a change."""
+    init = Sum(X, SumGains(size, "independent"), K)
+    return RuleSet(name, forward=init if coherent is None else If(coherent, Sum(X, SumGains(size, "aligned"), K), init),
+                   delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
+
+
+def walk(node, lean: bool = False):
+    """The node and everything under it (expressions, conditions, strings), in pre-order; ``lean``: only what Lean
+    reads (not a node's `python_only` fields)."""
     yield node
-    for value in vars(node).values():
+    skipped = getattr(node, "python_only", ()) if lean else ()
+    for name, value in vars(node).items():
         for child in (value if isinstance(value, tuple) else (value,)):
             if isinstance(child, tuple):        # a claim's (name, argument) or a case's (values, expression)
                 child = child[1]
-            if isinstance(child, (Expr, Cond, Str)):
-                yield from walk(child, view)
+            if name not in skipped and isinstance(child, (Expr, Cond, Str)):
+                yield from walk(child, lean)

@@ -43,9 +43,11 @@ def test_claims_registered():
     from tensor_engine.claims import trained_stack
     claim = next(c for c in trained_stack.CLAIMS if c.name == "prenorm_muon_trained_nonvacuous")
     assert claim is trained_stack.PRENORM_MUON_TRAINED_NONVACUOUS
-    assert "with the ZERO history" in claim.statement
-    assert "Witness.net1.q" in claim.lean_identity
+    assert "NONZERO Muon history" in claim.statement
+    assert "Witness.muonNet ks ε t c).q" in claim.lean_identity
+    assert "Witness.Hist.muon ks ε t c a).stA N ≠ 0" in claim.lean_identity
     assert "Rules.TrainedDeep.Witness.witness_one_muon" in trained_stack.EXTRA_THEOREMS
+    assert "Rules.TrainedDeep.Witness.hist_muon_nonzero" in trained_stack.EXTRA_THEOREMS
 
     generated = claims.GENERATED_DIR / "TrainedStack.lean"
     axioms = claims.AXIOMS_DIR / "TrainedStack.lean"
@@ -63,7 +65,7 @@ def test_first_muon_step_rank_one_closed_form(shape, rate):
     momentum = 0.95
     eps = 1.0
     parameter = torch.nn.Parameter(torch.zeros(shape, dtype=torch.float64))
-    optimizer = EngineOptimizer([{"params": [parameter], "lr": rate, "direction": "muon"}],
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": rate, "direction": "muon"}],
                                 momentum=momentum, eps=eps)
     parameter.grad = torch.ones_like(parameter)
     optimizer.step()
@@ -109,10 +111,24 @@ def test_engine_muon_flat_gains_have_the_lean_exponents(alpha, block_depth):
 @pytest.mark.parametrize("alpha", ["1", "1/2"])
 def test_muon_and_adam_derivations_agree_on_init_and_branch(alpha):
     """Init scales (and the engine's branch multiplier) are the same for Muon and Adam: the stack's forward rules, hence
-    `PreNorm.vals` / `valsHalf`, do not depend on the optimizer; only the learning rates differ (Muon's in operator-norm units)."""
+    the Lean model's evaluation of `PreNorm.ops` / `opsHalf`, do not depend on the optimizer; only the learning rates
+    differ (Muon's in operator-norm units)."""
     ra, rm = _rules(alpha, "adam"), _rules(alpha, "muon")
     for name in ra:
         assert ra[name].init_std == rm[name].init_std, name
+
+
+@pytest.mark.parametrize("alpha", ["1", "1/2"])
+def test_muon_final_evaluation_equals_the_differentially_checked_adam_one(alpha):
+    """The Muon theorems conclude on the Lean model's evaluation of `PreNorm.ops` / `opsHalf`, which `sweep_builtin`
+    checks against the Adam derivation only. Tied here: the engine's final evaluation of the stack under the shipped
+    Muon (every tensor's forward scale and shared, local and merged change) is Adam's, at alpha = 1 (derived) and
+    alpha = 1/2 (imposed)."""
+    from tests.rulecheck_differential_shared import final_values
+    scale, iio = ALPHAS[alpha]
+    adam, muon = (final_values(prenorm_mlp_stack(scale), opt, Assumptions(), iio) for opt in (ADAM, MUON))
+    assert adam.keys() == muon.keys() and len(adam) > 5
+    assert {k: (adam[k], muon[k]) for k in adam if adam[k] != muon[k]} == {}
 
 
 class _MuonStack(PrenormStack):
@@ -126,8 +142,8 @@ class _MuonStack(PrenormStack):
 
     def train(self, steps):
         group = lambda k: k.rstrip("0123456789")                 # noqa: E731
-        groups = [{"params": [self.p[k]], "lr": self.lr[group(k)], "direction": "muon"} for k in self.p]
-        opt = EngineOptimizer(groups, betas=BETAS)
+        groups = [{"betas": BETAS, "params": [self.p[k]], "lr": self.lr[group(k)], "direction": "muon"} for k in self.p]
+        opt = EngineOptimizer(groups)
         snaps = [{k: v.detach().clone() for k, v in self.p.items()}]
         for _ in range(steps):
             opt.zero_grad()
@@ -221,9 +237,9 @@ class _GainStack(PrenormStack):
 
     def train(self, steps):
         group = lambda k: "ln" if k.startswith("ln") and k != "ln_f" else k.rstrip("0123456789")      # noqa: E731
-        groups = [{"params": [self.p[k]], "lr": self.hp[group(k)][1], "eps": self.hp[group(k)][2],
+        groups = [{"betas": BETAS, "params": [self.p[k]], "lr": self.hp[group(k)][1], "eps": self.hp[group(k)][2],
                    "direction": "adam"} for k in self.p]
-        opt = EngineOptimizer(groups, betas=BETAS)
+        opt = EngineOptimizer(groups)
         for _ in range(steps):
             opt.zero_grad()
             torch.log1p(torch.exp(-self.forward(self.p)[0])).backward()

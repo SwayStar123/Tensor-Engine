@@ -7,6 +7,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 (`EXTRA_THEOREMS`)."""
 from __future__ import annotations
 
+from ..assumptions import CONTRACT_GRADIENT_INDEPENDENCE
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Attention"
@@ -222,14 +223,12 @@ CONTRACT_BACKWARD_KEYS = Claim(
                "that used the keys, so treating it as independent of their noise is the gradient-independence "
                "approximation (as in `linear_backward_random`), not part of this identity. "
                "The init reading (mean = keys' scale - beta count/2) is an assumption on how dS correlates with "
-               "the keys, outside this identity, exact for one structure only (measured: docs/findings.md, "
-               "round-2 rule findings; checked loosely by tests/test_rule_findings.py): repeated content (keys equal for repeated tokens, so dP and dS "
-               "repeat with them) matches (slope -0.25 at beta = 1/2); a part constant over all keys is "
-               "annihilated (softmax rows sum to 0), so the reading over-estimates by T^((1-beta)/2); keys and "
-               "values computed from the same input correlate dS with the keys through it, a T-independent "
-               "part of relative size n^-1/2 (n = their fan-in) that the reading misses, dominant for T >> n "
-               "(slope about -0.1 to -0.2 vs -1/2 at beta = 1, d_model 32-64, seed-dependent). The training (aligned) reading bounds all "
-               "three."),
+               "the keys, outside this identity (tests/test_rule_findings.py): exact for repeated content (keys "
+               "equal for repeated tokens); a part constant over all keys is annihilated (softmax rows sum to 0), "
+               "an over-estimate by T^((1-beta)/2); keys and values read from one input x of width D give "
+               "da_q = factor W_k^T Cov_p(x) W_v g_q, whose T-independent mean adds T_eff / D to the mean "
+               "square (T_eff = (1 - sum p^2)^2 / sum p^2), missed once T_eff > D. The training (aligned) "
+               "reading bounds all three."),
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     lean_identity=PROBABILITY + """
@@ -249,27 +248,27 @@ CONTRACT_BACKWARD_KEYS = Claim(
     = (N ^ ({c0_grad} * γ + {c0_factor} * κ + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_factor} * κ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
+    regime=CONTRACT_GRADIENT_INDEPENDENCE,
+    over="count",
 )
 
 CONTRACT_BACKWARD_QUERIES = Claim(
     name="contract_backward_queries",
     used_by="rules.backward (contract: gradient to the second input, a sum over the queries)",
-    statement=("The gradient of a score contraction to the keys as executed (`Ops.contractBackB`, torch "
-               "autograd of `torch_ops.contract`; `contract_vjp`): db_kc = sum_q (dS_qk * factor) a_qc, a sum "
-               "over the queries. For queries a_qc = mu_q + xi_q (column c; xi_q pairwise uncorrelated over q (the "
-               "independent case: corollary `contract_backward_queries_independent`), mean zero, "
-               "second moment s^2) and a fixed dS: E[db_kc^2] = factor^2 ((sum_q dS_qk mu_q)^2 + "
-               "(sum_q dS_qk^2) s^2), with (sum_q dS_qk mu_q)^2 <= (sum_q dS_qk^2)(sum_q mu_q^2). Exponent "
-               "reading as `contract_backward_keys`, with count = the number of queries attending to key k. "
-               "Causal attention: key k is attended by the T - k queries q >= k (dS_qk = 0 for q < k), with "
-               "weights ~ 1/(q+1) at init; for a typical key that is Theta(T) queries (the rule's count = T: "
-               "right in exponent), but the sums differ by log factors and early keys get larger gradients "
-               "(sum_{q>=k} 1/(q+1)^2 ~ 1/k - 1/T), which exponents do not see. The identity takes dS as fixed "
-               "(deterministic): treating it as independent of the queries' noise is the gradient-independence "
-               "approximation, not part of this identity. At init the reading assumes the output gradient at "
-               "query q repeats with the query's content; with gradients independent across positions db adds "
-               "incoherently (measured -0.45 vs -1/4 at beta = 1/2: over-estimate); repeating by token it "
-               "matches (-0.235) (docs/findings.md, round-2 rule findings; not a test)."),
+    statement=("The gradient of a score contraction to the keys as executed (`Ops.contractBackB`, torch autograd of `torch_ops.contract`; `contract_vjp`): "
+               "db_kc = sum_q (dS_qk * factor) a_qc. For queries a_qc = mu_q + xi_q (xi_q pairwise uncorrelated over "
+               "q, mean zero, second moment s^2; the independent case: corollary "
+               "`contract_backward_queries_independent`) and a fixed dS: E[db_kc^2] = factor^2 ((sum_q dS_qk "
+               "mu_q)^2 + (sum_q dS_qk^2) s^2), with (sum_q dS_qk mu_q)^2 <= (sum_q dS_qk^2)(sum_q mu_q^2). "
+               "Exponent reading as `contract_backward_keys`, count = the queries that see key k (the op's "
+               "``queries``: a key mask's attending count, claims.KEYMASK_ATTENDING_COUNTS). Causal "
+               "attention: key k has T - k queries with weights ~ 1/(q+1) at init, so the rule's count = T is right "
+               "in exponent; the sums differ by log factors and early keys get larger gradients, which exponents do "
+               "not see. dS is fixed: its independence of the queries' noise is the gradient-independence "
+               "approximation, not part of this identity. At init the reading assumes the output gradient at query "
+               "q repeats with the query's content; independent across positions db adds incoherently (measured "
+               "-0.45 vs -1/4 at beta = 1/2: over-estimate), repeating by token it matches (-0.235) "
+               "(docs/findings.md, round-2 rule findings; not a test)."),
     terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
            (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
     lean_identity=PROBABILITY + """
@@ -289,6 +288,8 @@ CONTRACT_BACKWARD_QUERIES = Claim(
     = (N ^ ({c0_grad} * γ + {c0_factor} * κ + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_factor} * κ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
+    regime=CONTRACT_GRADIENT_INDEPENDENCE,
+    over="count",
 )
 
 # ----- causal softmax ------------------------------------------------------------------------------------------
@@ -447,7 +448,8 @@ ATTEND_BACKWARD_VALUES = Claim(
                "over q (the independent case: corollary `attend_backward_values_independent`), "
                "mean zero, second moment s^2) and fixed weights p: E[dv_kc^2] = (sum_q p_qk mu_q)^2 + "
                "(sum_q p_qk^2) s^2, with (sum_q p_qk mu_q)^2 <= (sum_q p_qk^2)(sum_q mu_q^2) (Cauchy-Schwarz, "
-               "equality iff aligned). Exponent reading (upper bound): T = N^count queries, weights N^weight, "
+               "equality iff aligned). Exponent reading (upper bound): T = N^count queries that see key k (the op's "
+               "``queries``), weights N^weight, "
                "mu entries N^mean: max(weight + count + mean, weight + count/2 + noise). The rule's 'training' "
                "case is the aligned one (mean = g's scale), its 'init' case a common part of relative size "
                "T^-beta/2 (value_independence: an assumption). Causal count: T - k queries (see "

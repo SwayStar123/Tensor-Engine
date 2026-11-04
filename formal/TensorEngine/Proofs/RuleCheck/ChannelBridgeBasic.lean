@@ -13,33 +13,37 @@ open Exp
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- Channel c (0 shared, 1 local, 2 prop) of a change quantity / value; its name, parameters (live only in shared),
-    context. -/
-def chq (q : ChangeQ) : Fin 3 → (ℝ → ℝ)
+/-- Channel c (0 shared, 1 local, 2 prop, 3 prop_grown) of a change quantity / value; its name, parameters (live only
+    in shared), context. -/
+def chq (q : ChangeQ) : Fin 4 → (ℝ → ℝ)
   | 0 => q.2.1
   | 1 => q.2.2.1
-  | 2 => q.2.2.2
+  | 2 => q.2.2.2.1
+  | 3 => q.2.2.2.2
 
-def chv (v : ChangeVal) : Fin 3 → Option Exp
+def chv (v : ChangeVal) : Fin 4 → Option Exp
   | 0 => v.2.1
   | 1 => v.2.2.1
-  | 2 => v.2.2.2
+  | 2 => v.2.2.2.1
+  | 3 => v.2.2.2.2
 
-def chName : Fin 3 → String
+def chName : Fin 4 → String
   | 0 => "shared"
   | 1 => "local"
   | 2 => "prop"
+  | 3 => "prop_grown"
 
 theorem ChangeR.fwd {q : ChangeQ} {v : ChangeVal} (h : ChangeR A r q v) : Upper A r q.1 v.1 := h.1
 
-theorem ChangeR.ch {q : ChangeQ} {v : ChangeVal} (h : ChangeR A r q v) (c : Fin 3) : OptScale A r (chq q c) (chv v c) := by
-  obtain ⟨_, h1, h2, h3⟩ := h
+theorem ChangeR.ch {q : ChangeQ} {v : ChangeVal} (h : ChangeR A r q v) (c : Fin 4) : OptScale A r (chq q c) (chv v c) := by
+  obtain ⟨_, h1, h2, h3, h4⟩ := h
   match c with
   | 0 => exact h1
   | 1 => exact h2
   | 2 => exact h3
+  | 3 => exact h4
 
-theorem forall₂_zip_concat_ch (c : Fin 3) {qIn : List ChangeQ} {vs : List ChangeVal} {sizes : List Exp}
+theorem forall₂_zip_concat_ch (c : Fin 4) {qIn : List ChangeQ} {vs : List ChangeVal} {sizes : List Exp}
     {ns : List (ℝ → ℝ)} (hvs : List.Forall₂ (ChangeR A r) qIn vs)
     (hns : List.Forall₂ (fun n sz => ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r sz) ns sizes)
     (h0 : ∀ q ∈ qIn, Nonneg (chq q c)) :

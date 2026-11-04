@@ -34,7 +34,7 @@ variable {d0 n1 n2 n3 : ℝ → ℕ}
 theorem mlp2_relu_adam_trained_adam (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (M : Mlp2Net Ω d0 n1 n2 n3)
     (hop : Mlp2Hop M E) (hM : Mlp2TBase M A r) (hvan : ∀ N, ∀ ω, ω ∉ E N → Mlp2Vanish M N ω)
     (hAd : Mlp2Adam M A r) : ∀ i (hi : i < Mlp2.vals.length), ChangeR A r (M.q i) Mlp2.vals[i] := by
-  have hDz0 : ∀ c N ω, ω ∉ E N → (noChange : Fin 3 → ∀ N, Ω N → Fin (d0 N) → ℝ) c N ω = 0 := fun _ _ _ _ => rfl
+  have hDz0 : ∀ c N ω, ω ∉ E N → (noChange : Fin 4 → ∀ N, Ω N → Fin (d0 N) → ℝ) c N ω = 0 := fun _ _ _ _ => rfl
   refine mlp2_relu_adam_trained hr M hop ⟨hM.hx, ?_, ?_, ?_, hvan, hM.hB1, hM.hB2, hM.hB3, hM.hΔB1, hM.hΔB2,
     hM.hΔB3, hM.iB, hM.iY, hM.iD, hM.iRest⟩
   · exact TBase.toClaims hM.hL1

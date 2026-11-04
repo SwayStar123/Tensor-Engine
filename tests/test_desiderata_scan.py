@@ -26,42 +26,46 @@ EXPECTED_LABELS = (
     | {f"frontend/{model}/{optimizer}" for model in FRONTEND for optimizer in OPTIMIZERS}
     | {f"geometry/{geometry}" for geometry in GEOMETRIES}
 )
-CONFLICT = ("the stated desiderata conflict with stability (no stable parameterization exists: HiGHS Infeasible; "
-            "stability and desiderata constraints are infeasible; conflicting rows: {})")
-UNSATISFIED = "order solution kept: enforced solution still violates the requested desiderata"
-COUPLED_REASONS = {f"model_zoo/completep_transformer/{optimizer}": UNSATISFIED for optimizer in OPTIMIZERS}
-# The canonical conflict rows of each stability conflict (the same under every optimizer): the stream's grown-map
-# change, read coherently over depth
+CONFLICT = ("the stated desiderata conflict with stability (no stable parameterization exists: every case of the "
+            "stability and desiderata constraints is infeasible; conflicting rows: {})")
+# CompleteP's literal 1/N score factor caps the scores' change at N^-1 times the O(1) q / k changes (b_q, b_k: the
+# biased projections), while ALiBi keeps scores_alibi Theta(1): non-lazy scores_alibi is infeasible on width
+SCORES = ("b_q is O(1) at init; b_q changes by O(1) per step; b_k is O(1) at init; b_k changes by O(1) per step, "
+          "with desiderata: scores_alibi's own change is not below its init scale; Dshared[scores] attains one of its "
+          "terms; Dlocal[scores] attains one of its terms")
+# The canonical conflict (rows, then desiderata) of each stability conflict (the same under every optimizer); the
+# stream rows are its grown-map change, read coherently over depth
 STREAM = "stream stream's grown-map change is O(1) per step"
 GROWN = "grown-map change of stream stream"
 CONFLICT_ROWS = {
+    "completep_transformer": {"width=1": SCORES, "depth=1, width=1": SCORES},
     "deep_transformer_alpha_half": {
         "depth=1": (
             f"{STREAM}; term of Dshared[ln_attn]; term of Dlocal[W_v]; term of F[probs]; term of Dlocal[attn]; "
-            f"term of Dlocal[merge]; term of Dlocal[W_o]; {GROWN}; residual op 'res_attn' has imposed scale on input 1 "
-            "(parameters 'W_o', 'W_v', 'ln_attn'); ln_attn's own change is not below its init scale"),
+            f"term of Dlocal[merge]; term of Dlocal[W_o]; {GROWN}, with desiderata: residual op 'res_attn' has imposed "
+            "scale on input 1 (parameters 'W_o', 'W_v', 'ln_attn'); ln_attn's own change is not below its init scale"),
         "depth=1, width=1": (
             f"{STREAM}; term of Dshared[ln_attn]; term of Dlocal[W_v]; term of F[probs]; term of Dlocal[attn]; "
-            f"term of Dlocal[merge]; term of Dlocal[W_o]; {GROWN}; ln_attn's own change is not below its init scale, "
-            "under the pinned values of sigma[W_o], sigma[W_v], sigma[ln_attn]"),
+            f"term of Dlocal[merge]; term of Dlocal[W_o]; {GROWN}, with desiderata: ln_attn's own change is not below "
+            "its init scale, under the pinned values of sigma[W_o], sigma[W_v], sigma[ln_attn]"),
     },
     "dropout_stack_alpha_half": {
         "depth=1": (
             f"{STREAM}; term of Dshared[ln]; term of Dlocal[W_up]; term of Dlocal[u]; term of Dlocal[W_down]; "
-            f"term of Dlocal[drop]; {GROWN}; residual op 'res' has imposed scale on input 1 (parameters 'W_down', "
-            "'W_up', 'ln'); ln's own change is not below its init scale"),
+            f"term of Dlocal[drop]; {GROWN}, with desiderata: residual op 'res' has imposed scale on input 1 "
+            "(parameters 'W_down', 'W_up', 'ln'); ln's own change is not below its init scale"),
         "depth=1, width=1": (
             f"{STREAM}; term of Dshared[ln]; term of Dlocal[W_up]; term of Dlocal[u]; term of Dlocal[W_down]; "
-            f"term of Dlocal[drop]; {GROWN}; ln's own change is not below its init scale, under the pinned values of "
-            "sigma[W_down], sigma[W_up], sigma[ln]"),
+            f"term of Dlocal[drop]; {GROWN}, with desiderata: ln's own change is not below its init scale, under the "
+            "pinned values of sigma[W_down], sigma[W_up], sigma[ln]"),
     },
     "prenorm_tanh_stack": {
         "depth=1": (
-            f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}; residual op 'res' has imposed "
-            "scale on input 1 (parameter 'W'); W's own change is not below its init scale"),
+            f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}, with desiderata: residual op 'res' "
+            "has imposed scale on input 1 (parameter 'W'); W's own change is not below its init scale"),
         "depth=1, width=1": (
-            f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}; W's own change is not below its "
-            "init scale, under the pinned values of sigma[W]"),
+            f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}, with desiderata: W's own change is "
+            "not below its init scale, under the pinned values of sigma[W]"),
     },
 }
 CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) for ray, witness in rays.items()}
@@ -72,11 +76,8 @@ CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) fo
 def test_shipped_derivation_desiderata_outcomes_are_stable():
     """Freeze the manifest, enforced axes, coupled rays, fallback reasons and stability conflicts."""
     outcomes = scan(jobs=3)
-    assert len(EXPECTED_LABELS) == 183
     assert set(outcomes) == EXPECTED_LABELS
     expected = {label: {"enforced": (), "coupled_unmet": {}, "conflicts": {}} for label in EXPECTED_LABELS}
-    for label, reason in COUPLED_REASONS.items():
-        expected[label]["coupled_unmet"] = {"depth=1, width=1": reason}
     for label, rays in CONFLICTS.items():
         expected[label]["conflicts"] = rays
     assert outcomes == expected

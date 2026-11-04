@@ -19,6 +19,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.Heads
 
+open Programs.AttnNet (bs)
+
 variable {H S d T : ℕ}
 
 /-- The two moment arrays agree on the tags of rank < κ. -/
@@ -122,7 +124,7 @@ lemma Sup.sum {ι : Type*} (s : Finset ι) {F : ι → (Tag H S d T → ℝ) →
 
 lemma Bd.zero : Bd κ κ' (fun _ : Tag H S d T → ℝ => (0 : LF H S d T)) := ⟨Sup.zero, Dep.zero⟩
 
-lemma Bd.bs (a : Tag H S d T) (h : a.rk < κ) : Bd κ κ' (fun _ : Tag H S d T → ℝ => Heads.bs a) :=
+lemma Bd.bs (a : Tag H S d T) (h : a.rk < κ) : Bd κ κ' (fun _ : Tag H S d T → ℝ => AttnNet.bs a) :=
   ⟨Sup.bs a h, Dep.const _⟩
 
 lemma Bd.add {F G : (Tag H S d T → ℝ) → LF H S d T} (hF : Bd κ κ' F) (hG : Bd κ κ' G) :

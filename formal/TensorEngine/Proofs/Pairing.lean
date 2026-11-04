@@ -9,6 +9,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Pairing
 import TensorEngine.Proofs.Pairing.Lemmas
+import TensorEngine.Proofs.L2Basics
 import TensorEngine.Proofs.Updates
 
 open MeasureTheory ProbabilityTheory
@@ -82,6 +83,77 @@ theorem sgd_pairing_identity_holds : sgd_pairing_identity := by
   refine ⟨hsq, fun hG => hsq ▸ dsum_sq_pos hG, fun hb t => ?_⟩
   simp only [hrec, hb, zero_mul, zero_add, sq]
 
+theorem gain_sgd_step_identity_holds : gain_sgd_step_identity := by
+  intro Ω _ _ n k η d v g δ x change
+  have hchange : ∀ ω i, change ω i = -(η * k ^ 2 * δ i ω * x i ω ^ 2) := by
+    intro ω i
+    simp only [change, Ops.gainMul, Ops.gainVjpW_eq, Fin.sum_univ_one]
+    ring
+  refine ⟨hchange, fun hind hδ hx2 hd hv0 hv => ?_⟩
+  have hc : 0 ≤ η ^ 2 * k ^ 4 := by positivity
+  have hcoord : ∀ i, η ^ 2 * k ^ 4 * d * v ^ 2 ≤ ∫ ω, (change ω i) ^ 2 := by
+    intro i
+    have hpt : ∀ ω, (change ω i) ^ 2 = η ^ 2 * k ^ 4 * ((δ i ω) ^ 2 * (x i ω ^ 2) ^ 2) := fun ω => by
+      rw [hchange]
+      ring
+    have hind' : IndepFun (fun ω => (δ i ω) ^ 2) (fun ω => (x i ω ^ 2) ^ 2) :=
+      (hind i).comp (φ := fun t : ℝ => t ^ 2) (ψ := fun t : ℝ => (t ^ 2) ^ 2) (by fun_prop) (by fun_prop)
+    have hprod := hind'.integral_fun_mul_eq_mul_integral ((hδ i).aestronglyMeasurable.pow 2)
+      ((hx2 i).aestronglyMeasurable.pow 2)
+    have hjensen := L2.sq_integral_le (hx2 i)
+    have hD : 0 ≤ ∫ ω, (δ i ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
+    have hvv : v ^ 2 ≤ (∫ ω, (x i ω) ^ 2) ^ 2 := pow_le_pow_left₀ hv0 (hv i) 2
+    have hdv : d * v ^ 2 ≤ (∫ ω, (δ i ω) ^ 2) * ∫ ω, (x i ω ^ 2) ^ 2 :=
+      (mul_le_mul_of_nonneg_right (hd i) (sq_nonneg v)).trans
+        (mul_le_mul_of_nonneg_left (hvv.trans hjensen) hD)
+    simp_rw [hpt]
+    rw [integral_const_mul, hprod, mul_assoc (η ^ 2 * k ^ 4)]
+    exact mul_le_mul_of_nonneg_left hdv hc
+  calc η ^ 2 * k ^ 4 * d * v ^ 2 * n = ∑ _i : Fin n, η ^ 2 * k ^ 4 * d * v ^ 2 := by
+        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+        ring
+    _ ≤ _ := Finset.sum_le_sum fun i _ => hcoord i
+
+/-- Non-vacuity: on two independent fair coins, δ = ±1 and x ∈ {0, 2} (both nonconstant) are independent with
+E δ² = 1, E x² = 2 and E x⁴ = 8 > 4 = (E x²)², so with η = k = 1, d = 1, v = 2 the claimed bound 4 is strict below
+the change's second moment E (δ x²)² = 8. -/
+theorem gain_sgd_step_witness :
+    let μ : Measure (Fin 2) := (2 : ENNReal)⁻¹ • Measure.count
+    let δ : Fin 2 × Fin 2 → ℝ := fun z => if z.1 = 0 then 1 else -1
+    let x : Fin 2 × Fin 2 → ℝ := fun z => if z.2 = 0 then 0 else 2
+    IndepFun δ x (μ.prod μ) ∧ (∫ z, (δ z) ^ 2 ∂(μ.prod μ)) = 1 ∧ (∫ z, (x z) ^ 2 ∂(μ.prod μ)) = 2 ∧
+      (∫ z, (x z ^ 2) ^ 2 ∂(μ.prod μ)) = 8 ∧ (∫ z, (δ z * x z ^ 2) ^ 2 ∂(μ.prod μ)) = 8 := by
+  intro μ δ x
+  have : IsProbabilityMeasure μ := by
+    constructor
+    simp [μ, Measure.smul_apply, Measure.count_apply_finite]
+    exact ENNReal.inv_mul_cancel (by norm_num) (by norm_num)
+  have hδ : ∫ a, (if a = (0 : Fin 2) then (1 : ℝ) else -1) ^ 2 ∂μ = 1 := by
+    simp [μ]
+  have hx2 : ∫ b, (if b = (0 : Fin 2) then (0 : ℝ) else 2) ^ 2 ∂μ = 2 := by
+    simp [μ, Fin.sum_univ_two]
+    norm_num
+  have hx4 : ∫ b, ((if b = (0 : Fin 2) then (0 : ℝ) else 2) ^ 2) ^ 2 ∂μ = 8 := by
+    simp [μ, Fin.sum_univ_two]
+    norm_num
+  refine ⟨indepFun_prod (X := fun a : Fin 2 => if a = 0 then (1 : ℝ) else -1)
+    (Y := fun b : Fin 2 => if b = 0 then (0 : ℝ) else 2) Measurable.of_discrete Measurable.of_discrete, ?_, ?_, ?_, ?_⟩
+  · have h := integral_fun_fst (μ := μ) (ν := μ) fun a : Fin 2 => (if a = 0 then (1 : ℝ) else -1) ^ 2
+    simp only [probReal_univ, one_smul] at h
+    exact h.trans hδ
+  · have h := integral_fun_snd (μ := μ) (ν := μ) fun b : Fin 2 => (if b = 0 then (0 : ℝ) else 2) ^ 2
+    simp only [probReal_univ, one_smul] at h
+    exact h.trans hx2
+  · have h := integral_fun_snd (μ := μ) (ν := μ) fun b : Fin 2 => ((if b = 0 then (0 : ℝ) else 2) ^ 2) ^ 2
+    simp only [probReal_univ, one_smul] at h
+    exact h.trans hx4
+  · have h := integral_prod_mul (μ := μ) (ν := μ) (fun a : Fin 2 => (if a = 0 then (1 : ℝ) else -1) ^ 2)
+      (fun b : Fin 2 => ((if b = 0 then (0 : ℝ) else 2) ^ 2) ^ 2)
+    rw [hδ, hx4] at h
+    simp only [δ, x, mul_pow]
+    rw [h]
+    norm_num
+
 /-! ### Sign descent / Lion -/
 
 theorem sign_pairing_identity_holds : sign_pairing_identity := by
@@ -110,7 +182,7 @@ theorem adam_first_step_pairing_identity_holds : adam_first_step_pairing_identit
     rw [hU 1 i j, hM 0 i j, hV 0 i j, hM0, hV0, pow_one, pow_one, mul_zero, zero_add, mul_zero, zero_add,
       mul_div_cancel_left₀ _ h1, mul_div_cancel_left₀ _ h2, Real.sqrt_sq_eq_abs]
   have hpair : ∀ i j, G 0 i j * U 1 i j = G 0 i j * (G 0 i j / (|G 0 i j| + ε)) := fun i j => by rw [hU1]
-  refine ⟨hU1, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨hU1, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [hpair]
     exact Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun j _ => damped_pair_nonneg _ hε
   · intro hG
@@ -118,19 +190,25 @@ theorem adam_first_step_pairing_identity_holds : adam_first_step_pairing_identit
     simp only [hpair]
     exact dsum_pos (fun i j => damped_pair_nonneg _ hε) ⟨i, j, damped_pair_pos hij hε⟩
   · simp only [hpair]
-    calc ∑ i, ∑ j, |G 0 i j| - (∑ i, ∑ j, if G 0 i j = 0 then (0 : ℝ) else 1) * ε
-        = ∑ i, ∑ j, (|G 0 i j| - (if G 0 i j = 0 then (0 : ℝ) else 1) * ε) := by
-          simp only [Finset.sum_sub_distrib, Finset.sum_mul]
-      _ ≤ _ := by
-          refine Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => ?_
-          split_ifs with h0
-          · rw [h0]; simp
-          · rw [one_mul]; exact damped_pair_ge _ hε
-  · simp only [hpair]
-    calc ∑ i, ∑ j, |G 0 i j| - m * n * ε = ∑ i : Fin m, ∑ j : Fin n, (|G 0 i j| - ε) := by
-          simp only [Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-          ring
-      _ ≤ _ := Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => damped_pair_ge _ hε
+    set S := ∑ i, ∑ j, |G 0 i j|
+    set Z := ∑ i, ∑ j, if G 0 i j = 0 then (0 : ℝ) else 1
+    have hP : 0 ≤ ∑ i, ∑ j, G 0 i j * (G 0 i j / (|G 0 i j| + ε)) :=
+      Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun j _ => damped_pair_nonneg _ hε
+    have key : ∀ l, 2 * l * S - l ^ 2 * (S + Z * ε) ≤ ∑ i, ∑ j, G 0 i j * (G 0 i j / (|G 0 i j| + ε)) := by
+      intro l
+      calc 2 * l * S - l ^ 2 * (S + Z * ε)
+          = ∑ i, ∑ j, (2 * l * |G 0 i j| - l ^ 2 * (|G 0 i j| + (if G 0 i j = 0 then (0 : ℝ) else 1) * ε)) := by
+            simp only [S, Z, Finset.sum_sub_distrib, Finset.sum_add_distrib, ← Finset.mul_sum, ← Finset.sum_mul]
+        _ ≤ _ := Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => damped_pair_tangent _ l hε
+    have hS : 0 ≤ S := Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun j _ => abs_nonneg _
+    have hZ : 0 ≤ Z := Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun j _ => by split_ifs <;> norm_num
+    rcases (add_nonneg hS (mul_nonneg hZ hε)).eq_or_lt with hD | hD
+    · rw [← hD, div_zero]
+      exact hP
+    · calc S ^ 2 / (S + Z * ε) = 2 * (S / (S + Z * ε)) * S - (S / (S + Z * ε)) ^ 2 * (S + Z * ε) := by
+            field_simp
+            ring
+        _ ≤ _ := key _
   · intro i j hG hεg
     rw [hU1]
     exact damped_pair_half hG hε hεg
@@ -236,8 +314,8 @@ theorem orthogonal_pairing_identity_holds : orthogonal_pairing_identity := by
       = ∑ k, s k * d k := by
     simp only [hO]
     exact frob_inner_svd hU hV s d
-  have hterm : ∀ k, s k * min (3 ^ steps * (s k / c)) (17 / 25) ≤ s k * d k := fun k =>
-    mul_le_mul_of_nonneg_left (Updates.nsPoly_iterate (ht k).1 (ht k).2 steps).1 (hs k)
+  have hterm : ∀ k, s k * min ((321 / 100) ^ steps * (s k / c)) (17 / 25) ≤ s k * d k := fun k =>
+    mul_le_mul_of_nonneg_left (Updates.nsPoly_iterate_growth (ht k).1 (ht k).2 steps).1 (hs k)
   have hterm0 : ∀ k, 0 ≤ s k * d k := fun k =>
     le_trans (mul_nonneg (hs k) (le_min (mul_nonneg (by positivity) (ht k).1) (by norm_num))) (hterm k)
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
@@ -268,8 +346,8 @@ theorem orthogonal_pairing_identity_holds : orthogonal_pairing_identity := by
     · rw [h0]; simp
     · rcases (hs k).lt_or_eq with hkpos | h0
       · have hcpos : 0 < c := lt_of_lt_of_le hkpos (hsc k)
-        have hδt : ((7 : ℝ) / 2500) ≤ s k / c := by rw [le_div_iff₀ hcpos]; linarith
-        have hband' := newton_schulz_band_identity_holds steps (s k / c) h5 hδt
+        have hδt : ((1 : ℝ) / 500) ≤ s k / c := by rw [le_div_iff₀ hcpos]; linarith
+        have hband' := newton_schulz_band_identity_holds.1 steps (s k / c) h5 hδt
           (div_le_one_of_le₀ (hsc k) hc0)
         rw [mul_comm]
         exact mul_le_mul_of_nonneg_left hband'.1 (hs k)
@@ -505,9 +583,9 @@ theorem sphere_step_no_pairing_identity_holds : sphere_step_no_pairing_identity 
     have hs0 : s 0 = 1 := by simp [hs]
     have hs1 : s 1 = 1 / 10 := by simp [hs]
     have hcpos : 0 < Real.sqrt (∑ k', s k' ^ 2) + eps := by linarith
-    have hb0 := newton_schulz_band_identity_holds steps (s 0 / (Real.sqrt (∑ k', s k' ^ 2) + eps)) h5
+    have hb0 := newton_schulz_band_identity_holds.1 steps (s 0 / (Real.sqrt (∑ k', s k' ^ 2) + eps)) h5
       (by rw [le_div_iff₀ hcpos, hs0]; linarith) (by rw [div_le_one hcpos, hs0]; linarith)
-    have hb1 := newton_schulz_band_identity_holds steps (s 1 / (Real.sqrt (∑ k', s k' ^ 2) + eps)) h5
+    have hb1 := newton_schulz_band_identity_holds.1 steps (s 1 / (Real.sqrt (∑ k', s k' ^ 2) + eps)) h5
       (by rw [le_div_iff₀ hcpos, hs1]; linarith) (by rw [div_le_one hcpos, hs1]; linarith)
     simp only [hO]
     generalize hD : (fun k => (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[steps]

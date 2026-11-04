@@ -30,7 +30,7 @@ theorem deltaHyp_linear_of_actions {op : OpInfo} (hk : op.kind = "linear") {σ :
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
     (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (m nn : ℝ → ℕ) (kf : ℝ → ℝ) (W0 G ΔW : ∀ N, Ω N → Fin (m N) → Fin (nn N) → ℝ)
-    (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ)
+    (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
     (qmu qG s2 P Gq : ℝ → ℝ) (hmu : OptScale A r qmu mu) (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ)
     (hkk : Upper A r (fun N => kf N ^ 2) k) (hP : Upper A r P pg) (hGq : UpperSum A r Gq gs)
     (h0 : Nonneg qmu ∧ Nonneg qG ∧ Nonneg s2 ∧ Nonneg Gq ∧ Nonneg P)
@@ -46,11 +46,10 @@ theorem deltaHyp_linear_of_actions {op : OpInfo} (hk : op.kind = "linear") {σ :
       EQ Ω m (linRV m nn kf W0 (DX c)) N ≤ Ka * (kf N ^ 2 * s2 N * P N * EQ Ω nn (DX c) N)) :
     DeltaHyp A r op (some ⟨some σ, mu, gr⟩) ctx (CQ Ω nn X DX :: rest)
       (CQ Ω m (linRV m nn kf W0 X) (linearChange m nn kf W0 G ΔW X DX)) := by
-  obtain ⟨hbS, hbL, hbP⟩ := linearChange_bounds m nn kf W0 G ΔW X DX qmu qG s2 P Gq h0 iUA iUA2 iGA iPA Ka hKa
+  obtain ⟨hbS, hbL, hbP, hbG⟩ := linearChange_bounds m nn kf W0 G ΔW X DX qmu qG s2 P Gq h0 iUA iUA2 iGA iPA Ka hKa
     hUA hUA2 hGA hPA
   obtain ⟨nmu, nG, ns2, nGq, nP⟩ := h0
   exact DeltaHyp.linear hk hst hrank hug hf hpg hmu hG hs2 hkk hP hGq
-    ⟨EQ_nonneg nn X, CQ_nonneg nn X DX 0, CQ_nonneg nn X DX 1, CQ_nonneg nn X DX 2, nmu, nG, ns2,
-      fun N _ => sq_nonneg _, nGq, nP⟩ (6 * Ka) hbS hbL hbP
+    ⟨EQ_nonneg nn X, CQ_nonneg nn X DX, nmu, nG, ns2, fun N _ => sq_nonneg _, nGq, nP⟩ (6 * Ka) hbS hbL hbP hbG
 
 end TensorEngine.Rules

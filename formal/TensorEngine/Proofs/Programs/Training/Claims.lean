@@ -185,7 +185,7 @@ theorem training_batch_sgd_limit :
 theorem training_adam_multistep_limit :
     ∀ {d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (Lφ η ε β₁ β₂ : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ),
       (∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) → (∀ b, Continuous (dloss b)) →
-      0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε →
+      0 ≤ β₁ → β₁ < 1 → 0 ≤ β₂ → β₂ < 1 → 0 < ε →
       (∀ {n : ℕ} (E : Fin n → Fin (d + 1) → ℝ) (t : ℕ) (i : Fin n),
         (trajA φ φ' dloss η ε β₁ β₂ B ξs E t).U i
           = (rsA φ φ' η ε β₁ β₂ B ξs t (chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (E i)).u ∧
@@ -199,7 +199,7 @@ theorem training_adam_multistep_limit :
         = dloss (p % B) ((∑ i, fRowA φ φ' η ε β₁ β₂ B ξs p (chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (E i)) / n)) ∧
       (∀ p, thetaStarA φ φ' dloss η ε β₁ β₂ B ξs p = dloss (p % B)
         (∫ r, fRowA φ φ' η ε β₁ β₂ B ξs p (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r ∂(stdPi (d + 1)))) ∧
-      (∀ (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) (j : Fin d),
+      ((β₂ = 0 → β₁ = 0) → ∀ (t : ℕ) (θ : ℕ → ℝ) (r : Fin (d + 1) → ℝ) (j : Fin d),
         |(rsA φ φ' η ε β₁ β₂ B ξs t θ r).m j| ≤ momK β₁ β₂ t * (rsA φ φ' η ε β₁ β₂ B ξs t θ r).N j) ∧
       ((∃ L', ∀ x y, |φ' x - φ' y| ≤ L' * |x - y|) ∨
         (Measurable φ' ∧ ∃ M L', (∀ x, |φ' x| ≤ M) ∧ 0 ≤ L' ∧
@@ -222,11 +222,11 @@ theorem training_adam_multistep_limit :
               - hu (Fin.init r) x) ^ 2 ∂(stdPi (d + 1))))) := by
   intro d φ φ' dloss Lφ η ε β₁ β₂ B ξs hφ hℓ hβ₁ hβ₁lt hβ₂ hβ₂' hε
   have hβ₁' : β₁ ≤ 1 := hβ₁lt.le
-  refine ⟨fun E t i => ?_, fun E p => chiHatA_eq φ φ' dloss η ε β₁ β₂ hβ₂.le hβ₂'.le ξs E p,
+  refine ⟨fun E t i => ?_, fun E p => chiHatA_eq φ φ' dloss η ε β₁ β₂ hβ₂ hβ₂'.le ξs E p,
     progStar_eq _ _ (fRowA_congr φ φ' η ε β₁ β₂ B ξs),
-    fun t θ r j => ((rsA_moment_bound φ φ' (η := η) (ε := ε) hβ₁ hβ₁' hβ₂ hβ₂' B ξs t θ r).1 j).2,
+    fun h₁₂ t θ r j => ((rsA_moment_bound φ φ' (η := η) (ε := ε) hβ₁ hβ₁' hβ₂ hβ₂' h₁₂ B ξs t θ r).1 j).2,
     fun h => ?_⟩
-  · obtain ⟨h1, h2, h3, -, h5, -⟩ := trajA_rows φ φ' dloss η ε β₁ β₂ hβ₂.le hβ₂'.le ξs E t i
+  · obtain ⟨h1, h2, h3, -, h5, -⟩ := trajA_rows φ φ' dloss η ε β₁ β₂ hβ₂ hβ₂'.le ξs E t i
     exact ⟨h1, h5, h2, h3⟩
   rcases h with ⟨L', hφ'⟩ | ⟨hm, M, L', hM, hL', hpos, hneg, hatom⟩
   · exact adamT_limit hφ hφ' hℓ hβ₁ hβ₁' hβ₂ hβ₂' hε ξs

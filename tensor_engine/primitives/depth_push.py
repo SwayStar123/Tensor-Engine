@@ -12,15 +12,18 @@ later read of the stack, `solve._repeated_reads`, reaching this op through the s
 """
 from __future__ import annotations
 
-from .. import provenance, rules
+from .. import provenance, rulelang
 from ..capture import join_scaled, leading_indices
-from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
-from ..exponents import ONE, mono_max
+from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from .base import Primitive
+from ..rulelang import G, Cat, Change, Do, Input, Need, Require, Str, Sub, Sum, SumGains, Var
+from ..rulelang import semantics
+from .base import MOVES_COORDINATES, Dependence, DepthShare, Primitive, Sums, backward_sum, gradient_formed, own_sum
 from .dependence import Gather
-from .depth_stack import DepthStack, _count_key, stack_start
+from .depth_stack import DepthStack, _count_key, stack_start, uniform_weight
+
+STACK, ENTRY, DEPTH = Input(0), Input(1), Need(Var("stack_depth"), "the stream's depth")
 
 
 class DepthPush(Gather, Primitive):
@@ -29,9 +32,17 @@ class DepthPush(Gather, Primitive):
     first_step_excluded = (
         "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")
     stream_role = "update"
-    claims = ("DEPTHMIX_UNIFORM_WEIGHTS",)
 
     builders = ("depth_push",)
+
+    sums = Sums.DECLARED
+
+    def sum_rule(self, op, d):
+        """Its forward concatenates; backward, an entry's gradient sums the reads of every later block over the stack's
+        depth (`solve._repeated_reads`: independent at init, read aligned in training, `backward_sum`)."""
+        if not gradient_formed(op, d, 0):
+            return ()
+        return (backward_sum("stack gradient", semantics.quantity(DEPTH, op), d),)
 
     @staticmethod
     def depth_push(graph: Graph, stack: Tensor, entry: Tensor, name: str) -> Tensor:
@@ -58,29 +69,37 @@ class DepthPush(Gather, Primitive):
         return self.capture_inputs(op, laws, scales)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
-        stack, entry = xs
+    rule_set = rulelang.RuleSet(
+        "depth_push",
         # the stack's scale is its entries' (the start's): the representative block reads it before this push
-        ctx.require_le(entry - stack, ONE, f"{op.output.name}: the pushed entry stays within the stack's entry scale")
-        return [stack]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        start = stack_start(op.inputs[0])
-        depth = start.attrs["depth"]
-        (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=depth)
+        forward=Do(Require(Sub(ENTRY, STACK), "{name}: the pushed entry stays within the stack's entry scale"), STACK),
         # the n blocks' sums, each 1/n of the mixture, summed over the blocks with the channel's depth coherence
-        tied = rules.stream_depth_tied(op, ctx.assumptions)
-        gains = rules.sum_gains(depth, rules.depth_coherence(ctx.channel, tied))
-        return rules._keep(dxs[0], *(rules._sum(dxs[1], gain, weight) for gain in gains))
+        delta=Cat(Change(0), Sum(Change(1), SumGains(DEPTH, Str("depth_how")), uniform_weight(DEPTH))),
+        backward=(G, G))                    # the stack's gradient, and the new entry's (an entry's: the stack's)
+    claims = rule_set.claims()
 
-    def backward(self, op, xs, g, p, factor, a):
-        return [g, g]                       # the stack's gradient, and the new entry's (an entry's: the stack's)
+    def depth_share(self, op, derivation):
+        """The n entries as the rules hold them (`Primitive.depth_rules`): no sum at init (each its own slot), per step the
+        uniform mixture's change summed coherently. One entry's share whatever the depth: a push fades only with its entry."""
+        stack, entry = op.inputs
+        forward = derivation.forward
+        each_change = derivation.delta[entry.name]
+        required, changes = self.depth_rules(op, derivation, [None, each_change])
+        (init,) = required
+        return DepthShare(stack, (entry,), forward[entry.name], each_change, init + forward[stack.name],
+                          mono_max(changes) if changes else None,
+                          "no sum: each entry its own slot of the stack, the forward rule",
+                          "the uniform mixture's change, each entry 1/n summed coherently, "
+                          "claims.DEPTHMIX_UNIFORM_WEIGHTS and claims.RESIDUAL_DEPTH_SUMS (2)")
 
     def carried(self, op):
         return op.inputs
 
-    def own_through(self, op, ins, fwd, scales, ctx):
-        return mono_max([v for v in ins if v is not None])
+    def dependence(self, op):
+        return Dependence()     # the stack and the entry in their own slots: the mean of their second moments
+
+    def own_gains(self, op):
+        return own_sum(MOVES_COORDINATES)
 
     # ----- structural zeros: the stack with one more entry -----------------------------------------------------------
     def forward_zero(self, op, z, pz):

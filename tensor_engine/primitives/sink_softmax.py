@@ -19,16 +19,21 @@ do not cover.
 """
 from __future__ import annotations
 
-from functools import lru_cache
-
-from .. import provenance, rules
+from .. import provenance, rulelang, rules
 from ..assumptions import SPREAD_ATTENTION
-from ..claims import BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const
-from .base import Primitive, RegimeRead, finite_keys
-from .softmax import MASKS, readable, softmax_keys
+from ..lipschitz import OpBound, const, key_count
+from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
+                        present)
+from ..rulelang import semantics
+from . import softmax
+from .base import (MASKED, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums, gradient_formed,
+                   visible_counts, weight_gradient)
+from .softmax import MASKS, readable, row_visibility, softmax_pairs, softmax_sums
+
+
+WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 
 
 class SinkSoftmax(Primitive):
@@ -38,51 +43,47 @@ class SinkSoftmax(Primitive):
         "sink attention needs the joint per-key attention-mass moments E[(sum_q p_qk)(sum_q' p_q'l)] in "
         "every shared-value and values-gradient term, and the sink logit's own gradient law is not derived")
 
-    claims = ("SINK_SOFTMAX_NORMALISATION", "BLOCK_SOFTMAX_DERIVATIVE", "CONVEX_MEAN_PLUS_NOISE")
     assumes = (SPREAD_ATTENTION,)
 
     builders = ("sink_softmax",)
 
+    sums = Sums.DECLARED
+
     @staticmethod
     def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: str = "none",
-                     keys: Mono | None = None, zero_init: bool = True) -> Tensor:
+                     keys: Mono | None = None, queries: Mono | None = None, zero_init: bool = True) -> Tensor:
         """Softmax of the scores ``x`` over the implicit keys with a learned sink logit per entry of x's feature dims
         (e.g. per head; parameter ``sink``, default ``{name}_sink``, zero at init by default) in the denominator.
         ``mask``: "causal" or "none" (`Graph.softmax`; "none" for keys restricted upstream, e.g. by a `keymask`).
-        ``keys``: as `Graph.softmax`."""
+        ``keys``, ``queries``: as `Graph.softmax`."""
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
         p = graph._param(sink or f"{name}_sink", x.dims, zero_init=zero_init)
         uses = graph._parameter_uses(x, x.dims, name=sink or name)
-        return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=softmax_keys(graph, x, mask, keys),
+        shown = softmax_pairs(graph, x, mask, keys, queries)
+        return graph._op(SinkSoftmax.kind, (x,), x.dims, name, param=p, keys=shown.keys, queries=shown.queries,
                          mask=mask, uses=uses)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     def local_along(self, op, dim, index):
         return True       # normalises a query's scores over its keys: the query position is kept
 
-    def declared_regime_reads(self, op):
-        return (RegimeRead(0, "input"), RegimeRead(None, "sink logit"))
-
-    def forward(self, op, xs, p, ctx):
-        return SINK_SOFTMAX_NORMALISATION.exponent(keys=op.attrs["keys"])
-
-    def delta(self, op, xs, dxs, p, ctx):
-        keys = op.attrs["keys"]
-        dx, db = dxs[0], (p.mu if p is not None else None)
-        terms = []
-        if dx is not None:          # the softmax derivative over the keys and the sink slot
-            rules._bounded(ctx, op, dx, "input change")
-            terms += BLOCK_SOFTMAX_DERIVATIVE.exponent(v=dx, size=keys)
-        if db is not None:          # d p_k = -p_k p_sink db (claims.SINK_SOFTMAX_NORMALISATION)
-            rules._bounded(ctx, op, db, "sink logit's change")
-            (weight,) = SINK_SOFTMAX_NORMALISATION.exponent(keys=keys)
-            terms.append(db + weight + weight)
-        return terms
-
-    def backward(self, op, xs, g, p, factor, a):
+    rule_set = rulelang.RuleSet(
+        "sink_softmax",
+        forward=Do(Regime(0, "input"),
+                   Do(Regime(None, "sink logit"), claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE))),
+        # the softmax derivative over the keys and the sink slot (input change), and the sink change: d p_k = -p_k
+        # p_sink db (claims.SINK_SOFTMAX_NORMALISATION)
+        delta=Cat(Do(Require(DX, BOUNDED_CHANGE), present("BLOCK_SOFTMAX_DERIVATIVE", v=DX, size=softmax.VISIBLE)),
+                  Do(Require(UPDATE, "sink logit's change of {kind} {name} must be O(1)"),
+                     Sum(UPDATE, WEIGHT, WEIGHT))),
         # ds_k = p_k (g_k - sum_j p_j g_j): the softmax derivative (the sink slot's weight gradient is 0)
-        return [mono_max(BLOCK_SOFTMAX_DERIVATIVE.exponent(v=g, size=op.attrs["keys"]))]
+        backward=(claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=softmax.VISIBLE),),
+        # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys,
+        # whose common part is all of it once training aligns the terms, else of relative size keys^-1/2
+        param_activation=Sum(WEIGHT, broadcast_pick(
+            claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_))))
+    claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """First-order centering of the smooth block-softmax Jacobian applied to the cotangent."""
@@ -100,21 +101,26 @@ class SinkSoftmax(Primitive):
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
 
-    def param_activation(self, op, xs, a, factor=ONE):
-        # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys,
-        # whose common part is all of it once training aligns the terms, else of relative size keys^-1/2
-        keys = op.attrs["keys"]
-        (weight,) = SINK_SOFTMAX_NORMALISATION.exponent(keys=keys)
-        return weight + rules._pick(CONVEX_MEAN_PLUS_NOISE.exponent(size=keys, mean=ONE, noise=ONE), a, op)
+    def sum_rule(self, op, d):
+        """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
+        uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the weighted gradient sum."""
+        backward = d.grad.get(op.output.name) is not None and (gradient_formed(op, d, 0) or op.param.trainable)
+        sums = softmax_sums(semantics.quantity(softmax.VISIBLE, op), d, backward)
+        if op.param.trainable:
+            sums += (weight_gradient(op, d, d.graph.positions),)
+        return sums
 
     def visible_keys(self, op):
-        return op.attrs["keys"]
+        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO)
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
+
+    def dependence(self, op):
+        return Dependence()     # as softmax
 
     # ----- structural zeros: weights are never zero; db = -p_sink <p, g> -----------------------------------------------
     def forward_zero(self, op, z, pz):
@@ -133,7 +139,7 @@ class SinkSoftmax(Primitive):
         # softmax over the keys and the sink slot: its weights' l1 change is at most the largest change of a logit
         # (`Softmax.lipschitz`), max(|ds|, |db|) <= |ds| + |db|, and dropping the sink's weight only lowers it
         return OpBound(("max",), (const(1.0),), const(1.0), "keys_l1", weight=const(1.0),
-                       keys=finite_keys(op, ctx), also={"max": const(1.0)})
+                       keys=key_count(op, ctx), also={"max": const(1.0)})
 
     def constants(self, op, step):
         from .dependence import softmax_constants
@@ -152,11 +158,8 @@ class SinkSoftmax(Primitive):
         return sink_softmax(scores, w, causal=op.attrs["mask"] == "causal").movedim((-2, -1), (1, 2))
 
     def predict(self, op, xs, ctx):
-        from .keymask import Visibility
-        restricted = ctx.notes.get(op.inputs[0])
-        base = restricted if isinstance(restricted, Visibility) else Visibility(op.attrs["mask"])
         # the sink logit at init: zero, or a draw of mean zero (a typical value)
-        ctx.notes[op.output] = (xs[0][0], base.with_sink(0.0))
+        ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx).with_sink(0.0))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
     def init(self, op, shape, scale, ctx):
@@ -191,12 +194,12 @@ class SinkSoftmax(Primitive):
         return (sink_softmax,)
 
     def trace(self, builder, node, args):
-        from ..frontend import FrontendError, Value
-        from .keymask import _argument
+        from ..errors import FrontendError
+        from ..frontend import Value
         scores = args[0]
         if [a.role for a in scores.axes[-2:]] != ["pos", "pos"]:
             raise FrontendError(f"{node.name}: sink_softmax needs (..., queries, keys) position axes last")
-        sink = _argument(builder, node, args, 1, "sink")
+        sink = builder.argument(node, "sink", 1)
         if sink is None or sink.kind != "param":
             raise FrontendError(f"{node.name}: the sink must be a parameter used directly")
         weight = builder.params[0][sink.param]
@@ -205,8 +208,10 @@ class SinkSoftmax(Primitive):
             raise FrontendError(f"{node.name}: sink shape {tuple(weight.shape)} is not the scores' features {feats}")
         builder.record_param(sink.param, weight)
         causal = bool(builder.literal(node, 2, "causal", False)[0])
+        shown = builder.traced_pair_counts(visible_counts(scores.tensor, MASKED), builder.sizes(node.args[0], -2),
+                                           builder.sizes(node.args[0], -1))
         out = builder.g.sink_softmax(scores.tensor, node.name, sink=sink.param, mask="causal" if causal else "none",
-                                     zero_init=builder.is_zero(sink.param))
+                                     keys=shown.keys, queries=shown.queries, zero_init=builder.is_zero(sink.param))
         feature_axes = tuple(i for i, axis in enumerate(scores.axes) if axis.role == "feat")
         out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
         return Value(out, list(scores.axes))
@@ -235,16 +240,3 @@ def sink_softmax(scores, sink, causal: bool = False):
     slot = sink.reshape((1,) + tuple(lead) + (1, 1)).expand(scores.shape[:-1] + (1,))
     return torch.softmax(torch.cat([scores, slot], dim=-1), dim=-1)[..., :-1]
 
-
-@lru_cache(maxsize=None)
-def mean_visible_weight_energy(keys: int, score_rms: float, sink: float | None,
-                               samples: int = 20000) -> float:
-    """Expected squared energy of visible weights when a sink logit is in the denominator."""
-    import numpy as np
-    if keys == 0:
-        return 0.0
-    s = np.random.default_rng(0).standard_normal((samples, keys)) * score_rms
-    top = s.max(axis=1, keepdims=True) if sink is None else np.maximum(s.max(axis=1, keepdims=True), sink)
-    e = np.exp(s - top)
-    total = e.sum(axis=1, keepdims=True) + (0.0 if sink is None else np.exp(sink - top))
-    return float(((e / total) ** 2).sum(axis=1).mean())

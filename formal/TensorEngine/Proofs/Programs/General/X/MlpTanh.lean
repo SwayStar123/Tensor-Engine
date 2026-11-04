@@ -47,6 +47,12 @@ lemma tanh_sq_le_one (x : ℝ) : Real.tanh x ^ 2 ≤ 1 := by
   have := Real.abs_tanh_lt_one x
   nlinarith [abs_nonneg (Real.tanh x), sq_abs (Real.tanh x)]
 
+lemma abs_dtanh_le_one (x : ℝ) : |1 - Real.tanh x ^ 2| ≤ 1 := by
+  have h1 := tanh_sq_le_one x
+  have h2 : 0 ≤ Real.tanh x ^ 2 := sq_nonneg _
+  rw [abs_le]
+  constructor <;> linarith
+
 /-- (1 − tanh²)' = −2 tanh (1 − tanh²). -/
 lemma hasDerivAt_dtanh (x : ℝ) :
     HasDerivAt (fun y => 1 - Real.tanh y ^ 2) (-(2 * Real.tanh x * (1 - Real.tanh x ^ 2))) x := by
@@ -56,16 +62,12 @@ lemma hasDerivAt_dtanh (x : ℝ) :
   ring
 
 lemma lip_tanh : Lip Real.tanh :=
-  lip_of_deriv hasDerivAt_tanh zero_le_one fun x => by
-    rw [abs_of_nonneg (by nlinarith [tanh_sq_le_one x, sq_nonneg (Real.tanh x)])]
-    nlinarith [sq_nonneg (Real.tanh x)]
+  lip_of_deriv hasDerivAt_tanh zero_le_one abs_dtanh_le_one
 
 lemma lip_dtanh : Lip fun y => 1 - Real.tanh y ^ 2 :=
   lip_of_deriv hasDerivAt_dtanh zero_le_two fun x => by
     have h1 : |Real.tanh x| ≤ 1 := (Real.abs_tanh_lt_one x).le
-    have h2 : |1 - Real.tanh x ^ 2| ≤ 1 := by
-      rw [abs_of_nonneg (by linarith [tanh_sq_le_one x])]
-      nlinarith [sq_nonneg (Real.tanh x)]
+    have h2 := abs_dtanh_le_one x
     rw [abs_neg, abs_mul, abs_mul, abs_two]
     nlinarith [abs_nonneg (Real.tanh x), abs_nonneg (1 - Real.tanh x ^ 2)]
 
@@ -105,6 +107,11 @@ lemma lip_dlogistic : Lip dlogistic :=
 lemma dlogistic_zero : dlogistic 0 ≠ 0 := by
   unfold dlogistic
   norm_num
+
+lemma dlogistic_ne_zero (f : ℝ) : dlogistic f ≠ 0 := by
+  unfold dlogistic
+  have : 0 < 1 + Real.exp f := by positivity
+  exact neg_ne_zero.2 (inv_ne_zero this.ne')
 
 /-- The squared loss with target y: ℓ'(f) = f − y is Lipschitz, and ℓ'(0) ≠ 0 iff y ≠ 0. -/
 lemma squared_loss_hyps (y : ℝ) (hy : y ≠ 0) :

@@ -9,8 +9,9 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Programs.Defs
 import TensorEngine.Proofs.Programs.Plumbing
+import TensorEngine.Proofs.Programs.Rate.Rows
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -89,6 +90,18 @@ lemma PseudoLipschitz.mul' {k : ℕ} {f g : (Fin k → ℝ) → ℝ} {Lf Lg : �
 lemma norm_comp_castLE_le {k a : ℕ} (h : a ≤ k) (u : Fin k → ℝ) : ‖(fun i : Fin a => u (Fin.castLE h i))‖ ≤ ‖u‖ :=
   (pi_norm_le_iff_of_nonneg (norm_nonneg u)).2 fun i => norm_le_pi_norm u _
 
+lemma norm_append_le {a b : ℕ} (u : Fin a → ℝ) (v : Fin b → ℝ) : ‖Fin.append u v‖ ≤ ‖u‖ + ‖v‖ := by
+  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => ?_
+  refine Fin.addCases (fun j => ?_) (fun j => ?_) i
+  · simp only [Fin.append_left, Real.norm_eq_abs]
+    have := norm_le_pi_norm u j
+    simp only [Real.norm_eq_abs] at this
+    linarith [norm_nonneg v]
+  · simp only [Fin.append_right, Real.norm_eq_abs]
+    have := norm_le_pi_norm v j
+    simp only [Real.norm_eq_abs] at this
+    linarith [norm_nonneg u]
+
 lemma pseudoLipschitz_inp {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
     (hφ : ∀ m, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ m) L p) (k a : ℕ) :
     ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (inp σ φ k a) L p := by
@@ -123,18 +136,8 @@ lemma memLp_two_of_pl {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ
 
 /-- LLN for the rows: (1/n) Σ_i f(E i) → E f(ξ) in probability, f pseudo-Lipschitz. -/
 lemma lln_rows {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p) :
-    CvP (fun n => Limits.weightLaw n k) (fun n E => (∑ i, f (E i)) / n) (∫ ξ, f ξ ∂(stdPi k)) := by
-  refine CvP.of_le (fun ε n => ENNReal.ofReal (Var[f; stdPi k] / (n * ε ^ 2))) (fun ε hε => ?_)
-    (fun ε hε => ?_)
-  · rw [← ENNReal.ofReal_zero]
-    refine ENNReal.tendsto_ofReal ?_
-    have : Tendsto (fun n : ℕ => Var[f; stdPi k] / ε ^ 2 / (n : ℝ)) atTop (𝓝 0) :=
-      tendsto_const_div_atTop_nhds_zero_nat _
-    refine this.congr fun n => ?_
-    rw [div_div, mul_comm (ε ^ 2)]
-  · filter_upwards [eventually_gt_atTop 0] with n hn
-    rw [weightLaw_eq_pi]
-    exact lln_pi_gen (stdPi k) (memLp_two_of_pl hf) hn hε
+    CvP (fun n => Limits.weightLaw n k) (fun n E => (∑ i, f (E i)) / n) (∫ ξ, f ξ ∂(stdPi k)) :=
+  Rate.lln_rows_I Rate.rateIdeal_probRate hf
 
 /-- **LLN with a random coefficient matrix.** If C n E → Cs entrywise in probability, then
     (1/n) Σ_i ψ(C (E i)) → E ψ(Cs ξ), ξ ~ N(0, I_k), for pseudo-Lipschitz ψ. -/
@@ -187,7 +190,7 @@ theorem lln_mv {k : ℕ} {ψ : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hψ
       rw [mv_sub_left]
       exact (norm_mv_le _ e).trans (mul_le_mul_of_nonneg_right hsumDiff (norm_nonneg e))
     have hb1 : 1 + ‖mv D e‖ + ‖mv Cs e‖ ≤ (1 + 2 * A) * (1 + ‖e‖) := by
-      nlinarith [norm_nonneg e, mul_nonneg hA (norm_nonneg e)]
+      linarith [norm_nonneg e, mul_nonneg hA (norm_nonneg e)]
     have hb2 : ‖e‖ ≤ 1 + ‖e‖ := by linarith
     calc |ψ (mv D e) - ψ (mv Cs e)| ≤ |L| * (1 + ‖mv D e‖ + ‖mv Cs e‖) ^ p * ‖mv D e - mv Cs e‖ :=
           hψ.abs_const _ _

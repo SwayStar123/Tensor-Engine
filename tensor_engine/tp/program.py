@@ -21,11 +21,14 @@ Scope and approximations (each one says where a mismatch with finite width could
 * backward passes retain the represented series window; a normaliser uses its exact derivative at the full series
   (`Tape.smooth`'s ``radial``);
 * moments are their LLN limits; their r^-1/2 fluctuations are dropped, except that a moment whose LLN limit is
-  exactly zero and whose output has fixed dimension (the logits of a muP head, a LoRA's A x with the rank fixed) is
-  kept as its fluctuation: a sampled Gaussian term of the series (`series.bilinear`), shared by every later use.
-  Other zero-limit moments (growing output) are reported with their fluctuation at init in `Trace.fluctuations`
-  (exact at init: coordinates are i.i.d. there); `fluctuations=False` reports all of them there (the LLN-only limit,
-  in which a LoRA's adapters never move);
+  exactly zero (the logits of a muP head, a LoRA's A x with the rank fixed, per-head scores over growing heads) is
+  kept as its fluctuation: a scaled particle contraction per output coordinate (`series.bilinear`,
+  `Layout.collapsed`), shared by every later use. For a normalized fresh Gaussian readout with V particles this is
+  V^-1/2 sum_i v_i F_i, conditionally Gaussian with covariance V^-1 sum_i F_i F_i^T. This is a Monte Carlo
+  approximation of the limiting covariance; under the fresh-readout theorem's assumptions its error vanishes as
+  V -> infinity. The unconditional finite-V law can be a Gaussian mixture (the unit-variance linear witness has excess
+  kurtosis 6/V). `fluctuations=False` reports them at init in `Trace.fluctuations` instead (an RMS estimate under
+  independent centered-coordinate assumptions; the LLN-only limit, in which a LoRA's adapters never move);
 * entrywise updates (Adam) integrate over a fixed sample of coordinates (`sample`);
 * Gaussian conditioning and Z-dot regressions are in-sample over the particles: their error grows with `Trace.fill`,
   which every step raises
@@ -50,20 +53,16 @@ from ..exponents import Envelope
 from ..graph import Dim, Graph, Op, Tensor
 from ..primitives import of
 from ..primitives.base import weight_std
-from ..torch_model import Shape
+from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS
 from .gaussian import GaussianMatrix
 from .claim_bridge import gaussian_weight_power, sum_power
-from .series import Saturated, Scalar, Series, Term, par_generic, source
+from ..provenance import source
+from .series import Saturated, Scalar, Series, Term, par_generic
 from .nulltest import Resolution
 from .tape import Layout, Node, Tape
 from .updates import Hyper, take_unreached
 from ..sde import Undetermined
-
-
-class _Ones(dict):
-    def __missing__(self, key):
-        return 1.0
 
 
 def to_scalar(m, ratios: dict) -> Scalar:
@@ -71,7 +70,7 @@ def to_scalar(m, ratios: dict) -> Scalar:
     keeps the term that dominates as r -> infinity."""
     if isinstance(m, Undetermined):
         raise ValueError(f"coefficient is undetermined: {m.reason}")
-    at = _Ones({**ratios, "width": 1.0})
+    at = AxisRatios({**ratios, "width": 1.0})
     groups = m.groups if isinstance(m, Envelope) else ((m,),)
     e, c = max(min((t.get("width"), t.value(at)) for t in g) for g in groups)
     return Scalar(c, e)
@@ -149,8 +148,8 @@ class GrownMatrix:
     def __init__(self, key: str, layout: Layout, out_dims, in_dims, scale: Scalar | None, hyper: Hyper,
                  gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
         self.key, self.hyper, self.gen, self.sample, self.resolution = key, hyper, gen, sample, resolution
-        self.c_out, self.base_out, _ = layout.space(out_dims)
-        self.c_in, self.base_in, _ = layout.space(in_dims)
+        self.c_out, self.base_out, self.grow_out = layout.space(out_dims)
+        self.c_in, self.base_in, self.grow_in = layout.space(in_dims)
         self.scale = scale
         self.members = 1                          # members of a stack that a per-member rule treats on their own
         # the parities that can zero a moment over the input side and over the output side (`Layout.along`)
@@ -171,14 +170,20 @@ class GrownMatrix:
             self.updates.append(self.own)
 
     def act(self, x: Series, transpose: bool) -> Series:
-        """W x (or W^T x) for x a series of (coords, columns) arrays."""
+        """W x (or W^T x) for x a series of (coords, columns) arrays. The Gaussian's variance ratio and Z-dot factor
+        (rho = fan_out / fan_in in `GaussianMatrix`) carry the base sizes; their powers of r are added here: W^T y is
+        r^((p_out - p_in) / 2) larger than ``scale`` says and its Z-dot r^(p_out - p_in), W x's Z-dot
+        r^((p_in - p_out) / 2) (p: a side's number of growing dims)."""
         out = Series()
         if self.gauss is not None:
+            skew = Fraction(self.grow_out - self.grow_in, 2)
+            hat_shift, dot_shift = (skew, 2 * skew) if transpose else (Fraction(0), -skew)
             for e, t in x.terms.items():
                 parts = self.gauss.parts(t.coef, t.parity, transpose, t.dependencies)
-                out.add_parts(e + self.scale.exp,
-                              [(z * self.scale.coef, par, dependencies)
-                               for z, par, dependencies in parts], t.origin)
+                for shift, part in ((hat_shift, parts.hat), (dot_shift, parts.dot)):
+                    if part is not None:
+                        z, par, dependencies = part
+                        out.add_parts(e + self.scale.exp + shift, [(z * self.scale.coef, par, dependencies)], t.origin)
         for u in self.updates:
             out = out + u.apply(x, transpose)
         return out.prune()
@@ -241,10 +246,13 @@ class LimitModel:
     `docs/findings_log.md`), and no residue of an update sum has been found; ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
     mean-field network, every mask replaced by its mean)."""
 
+    VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
+
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
-                 betas=(0.9, 0.99), momentum: float | None = None, virtual: int = 64, sample: int = 1024, seed: int = 0,
-                 dtype=torch.float64, fluctuations: bool = True, training: bool = True, test_updates: bool = False):
+                 betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
+                 seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
+                 test_updates: bool = False):
         if any(p.ball is not None for p in graph.params.values()):
             raise NotImplementedError("a parameter with a norm ball: the limit does not execute the forward-time "
                                       "renormalisation")
@@ -257,7 +265,7 @@ class LimitModel:
         self.dtype, self.sample = dtype, sample
         self.gen = torch.Generator().manual_seed(seed)
         self.betas = betas
-        self.shape = Shape(self.layout.base, _Ones({**self.ratios, "width": 1.0}), self.base_depth)
+        self.shape = Shape(self.layout.base, AxisRatios({**self.ratios, "width": 1.0}), self.base_depth)
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self.factors = {name: to_scalar(m, self.ratios) for name, m in derivation.factors.items()}
@@ -331,9 +339,9 @@ class LimitModel:
         grows_in = any(self.layout.grows(d) for d in p.in_dims)
         if of(op).applies_matrix and grows_out and grows_in and (not group_grows or stacked):
             scale = None
-            if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r)
-                _, base_in, _ = self.layout.space(p.in_dims)
-                scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + gaussian_weight_power())
+            if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r^growing)
+                _, base_in, growing = self.layout.space(p.in_dims)
+                scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + gaussian_weight_power(growing))
             if group and not stacked:
                 return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype,
                                      self.sample, self.update_resolution)
@@ -583,9 +591,9 @@ class LimitModel:
             self.issues.append(message)
 
     def moment_fluctuation(self, fn, a: Series, b: Series, summed) -> tuple | None:
-        """At init, a moment ``fn(a, b)`` over growing dims whose LLN limit is exactly zero (odd integrand)
-        fluctuates by r^-1/2: (1/sqrt n) sum_j a_j b_j -> N(0, base * E[a^2 b^2]) per output entry
-        (independent coordinates). (exponent, RMS coefficient) of its leading order."""
+        """Estimate the CLT-order exponent and RMS coefficient of a zero-limit moment at init.
+        The RMS formula assumes independent centered coordinate products with finite second moment;
+        parity alone does not establish those assumptions or a Gaussian limit."""
         coef, power = self.layout.sum_factor(summed)
         best = None
         for ea, ta in a.terms.items():
@@ -654,18 +662,19 @@ class LimitModel:
     def backward(self, targets: torch.Tensor, weights: torch.Tensor | None = None,
                  loss_grads: dict[str, torch.Tensor] | None = None) -> None:
         """Seed every loss input and differentiate the tape once. Explicit ``loss_grads`` (fixed cotangents per loss
-        input, the same at every step) replace the cross-entropy seed; otherwise a loss input is the cross-entropy over its classes
-        against ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise (batch,
-        queries, keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), the
-        cross-entropy over its visible keys against a uniformly random visible key per row, summed over positions and
-        averaged over the batch (as `validate._objective`); with several loss inputs every one is normalised that way, a
-        single one is the mean over positions (`torch_model.loss_fn`). ``weights`` (batch, positions), summing to 1: the loss is
-        instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target distributions (batch,
-        positions, classes): a batch of repeated examples given by their counts, at the cost of its distinct ones."""
+        input, the same at every step) replace the cross-entropy seed; otherwise a loss input is the cross-entropy over
+        its classes against ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise
+        (batch, queries, keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`),
+        the cross-entropy over its visible keys against a uniformly random visible key per row; the loss is their sum
+        divided by B T, T the loss inputs' common position count (a pairwise input's: its queries), as
+        `validate._mean_loss` (different counts raise, as there). ``weights`` (batch, positions), summing to 1: the
+        loss is instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target
+        distributions (batch, positions, classes): a batch of repeated examples given by their counts, at the cost of
+        its distinct ones."""
         expected_losses = {t.name for t in self.graph.loss_inputs}
         if loss_grads is not None and set(loss_grads) != expected_losses:
             raise ValueError(f"loss gradients name {set(loss_grads)}, expected {expected_losses}")
-        seeds = []
+        seeds, counts = [], set()
         for t in self.graph.loss_inputs:
             node = self.values[(t.name, self._final_layer(t))]
             lead = node.value.lead
@@ -679,7 +688,9 @@ class LimitModel:
                 if grad.shape != base.shape:
                     raise ValueError(f"loss gradient for {t.name!r} has shape {tuple(grad.shape)}, expected {tuple(base.shape)}")
             elif "K" in node.axes:
-                grad = self._objective_seed(node, base)
+                batch, positions = self._loss_rows(node)
+                counts.add(positions)
+                grad = self._objective_seed(node, base) / (batch * positions)
             else:
                 if len(t.dims) != 1 or t.dims[0] not in node.axes:
                     raise NotImplementedError(f"cross-entropy over {t.name!r} requires one traced class axis")
@@ -705,21 +716,32 @@ class LimitModel:
                                          f"physical target shape {tuple(expected)}")
                     grad = (probabilities - dist) * weights[slices].to(self.dtype).unsqueeze(-1)
                 else:
-                    norm = math.prod(expected) if len(self.graph.loss_inputs) == 1 else node.shape[node.axes.index("B")]
-                    grad = (probabilities - dist) / norm
+                    batch, positions = self._loss_rows(node)
+                    counts.add(positions)
+                    grad = (probabilities - dist) / (batch * positions)
                 grad = grad.movedim(-1, class_axis)
             seeds.append((node, Series.of(grad, 0, par_generic(par))))
+        if len(counts) > 1:
+            raise NotImplementedError(f"a mean loss over loss inputs of different position counts {sorted(counts)}")
         self.tape.backward(seeds)
 
+    @staticmethod
+    def _loss_rows(node: Node) -> tuple[int, int]:
+        """(batch, positions) of a loss input: its "B" axis and its position axes (a pairwise tensor's queries, not its
+        keys "K")."""
+        positions = math.prod(size for axis, size in zip(node.axes, node.shape)
+                              if axis == "P" or isinstance(axis, tuple) and axis[0] == "P")
+        return node.shape[node.axes.index("B")], positions
+
     def _objective_seed(self, node: Node, scores: torch.Tensor) -> torch.Tensor:
-        """The gradient of a pairwise objective (see `backward`) at the scores' limit (0 where they vanish)."""
+        """The summed gradient of a pairwise objective (see `backward`) at the scores' limit (0 where they vanish)."""
         visible = torch.ones(node.shape, dtype=torch.bool) if node.mask is None else ~node.mask
         rows = visible.movedim(2, -1).reshape(-1, node.shape[2])
         live = rows.any(1, keepdim=True)
         logits = scores.masked_fill(~visible, float("-inf")).movedim(2, -1).reshape(-1, node.shape[2])
         p = torch.softmax(torch.where(live, logits, torch.zeros_like(logits)), -1) * live
         chosen = torch.multinomial(torch.where(live, rows, torch.ones_like(rows)).to(self.dtype), 1, generator=self.gen)
-        grad = (p - F.one_hot(chosen.squeeze(1), node.shape[2]).to(self.dtype) * live) / node.shape[0]
+        grad = p - F.one_hot(chosen.squeeze(1), node.shape[2]).to(self.dtype) * live
         shape = (node.shape[0], node.shape[1]) + tuple(node.shape[3:]) + (node.shape[2],)
         return grad.reshape(shape).movedim(-1, 2)
 

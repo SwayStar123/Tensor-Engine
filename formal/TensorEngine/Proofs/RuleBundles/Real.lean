@@ -59,7 +59,7 @@ theorem AttendReal.claims {keys eff ag : Exp} {Ω : ℝ → Type} [∀ N, Measur
     orthogonal to the start and to each other (forward, claims.RESIDUAL_FORWARD), and each channel's depth sum
     bounded by `Dsum` times the blocks' average (`hDsum`), `Dsum` of the scale the engine's `sum_gains` gives
     (`hDups`). -/
-structure ResidualReal (A : Finset String) (r : String → ℝ) (k d : Exp) (ods : Fin 3 → List Exp) (Ω : ℝ → Type)
+structure ResidualReal (A : Finset String) (r : String → ℝ) (k d : Exp) (ods : Fin 4 → List Exp) (Ω : ℝ → Type)
     [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] (n Lb : ℝ → ℕ) where
   D : ResData Ω n Lb
   hL : SizeTheta A r Lb d
@@ -70,13 +70,13 @@ structure ResidualReal (A : Finset String) (r : String → ℝ) (k d : Exp) (ods
   hDB2 : ∀ c N l i, MemLp (fun ω => D.DB c N l ω i) 2
   horthX : ∀ N l, ∫ ω, cross (fun i => D.X N ω i) (fun i => D.B N l ω i) = 0
   horthB : ∀ N l l', l ≠ l' → ∫ ω, cross (fun i => D.B N l ω i) (fun i => D.B N l' ω i) = 0
-  Dsum : Fin 3 → ℝ → ℝ
+  Dsum : Fin 4 → ℝ → ℝ
   hDnn : ∀ c, Nonneg (Dsum c)
   hDups : ∀ c, UpperSum A r (Dsum c) (ods c)
   hDsum : ∀ c (N : ℝ), 1 ≤ N →
     ∫ ω, Ops.meanSquare (n N) (fun i => ∑ l, D.DB c N l ω i) ≤ Dsum c N * EQL Ω n Lb (D.DB c) N
 
-theorem ResidualReal.claims {k d : Exp} {ods : Fin 3 → List Exp} {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
+theorem ResidualReal.claims {k d : Exp} {ods : Fin 4 → List Exp} {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
     [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {n Lb : ℝ → ℕ} (R : ResidualReal A r k d ods Ω n Lb) :
     ResidualClaims A r R.D.qx R.D.qb R.D.qz k d ods :=
   residualClaims_of_real R.D R.hL R.hk2 R.hX2 R.hB2 R.hDX2 R.hDB2 R.horthX R.horthB R.Dsum R.hDnn

@@ -17,7 +17,8 @@ from tensor_engine.parametric import (
 )
 from tensor_engine._parametric_affine import WorkBudgetExceeded
 from tensor_engine.parametric_explore import explore
-from tensor_engine.parametric_verify import certificate_primal, region_implies_nonnegative, verify_atlas
+from tensor_engine.parametric_verify import (_relative_interior, certificate_primal, region_implies_nonnegative,
+                                             verify_atlas)
 from tensor_engine.exponents import Envelope, Mono, mono_min
 
 
@@ -611,6 +612,49 @@ def test_sparse_factorization_shares_rank_selection_and_affine_solve():
     )
 
 
+def test_sparse_factorization_eliminates_exactly_as_a_pass_over_every_row():
+    """`_SparseFactorization.add` visits only the rows whose pivot the new row holds: the rows, and so the solve, are
+    those of eliminating against every earlier row in order, on random sparse systems with cancellations."""
+    from tensor_engine._parametric_affine import _affine_add, _affine_scale
+    from tensor_engine.parametric_explore import _SparseFactorization
+
+    def every_row(rows, form, rhs):
+        row = {column: value for column, value in form.items() if value}
+        for pivot, existing, existing_rhs in rows:
+            factor = row.pop(pivot, None)
+            if factor is None:
+                continue
+            for column, value in existing.items():
+                if column == pivot:
+                    continue
+                updated = row.get(column, Fraction(0)) - factor * value
+                if updated:
+                    row[column] = updated
+                else:
+                    row.pop(column, None)
+            rhs = _affine_add(rhs, _affine_scale(-factor, existing_rhs))
+        return row, rhs
+
+    rng = random.Random(0)
+    for _ in range(200):
+        n = rng.randint(2, 9)
+        factorization = _SparseFactorization(n, 1, {c: rng.randint(0, 3) for c in range(n)})
+        for _ in range(2 * n):
+            form = {c: Fraction(rng.choice([-2, -1, 1, 2, 3]), rng.choice([1, 2]))
+                    for c in rng.sample(range(n), rng.randint(1, n))}
+            right = affine(rng.randint(-3, 3), rng.randint(-3, 3))
+            expected = every_row(factorization.rows, form, right)
+            before = list(factorization.rows)
+            added = factorization.add(form, right)
+            assert added == bool(expected[0])
+            if added:
+                pivot, row, rhs = factorization.rows[-1]
+                scale = expected[0][pivot]
+                assert factorization.rows[:-1] == before and list(row.items()) == [
+                    (column, value / scale) for column, value in expected[0].items()]
+                assert rhs == _affine_scale(Fraction(1) / scale, expected[1])
+
+
 def test_explore_caches_identical_feasibility_queries(monkeypatch):
     """Split containment and final verification share exact feasibility answers."""
     import tensor_engine._parametric_affine as parametric
@@ -634,3 +678,12 @@ def test_explore_caches_identical_feasibility_queries(monkeypatch):
     atlas = explore(family)
     assert sorted(evaluate(certificate_primal(certificate)[0], (2, 1))
                   for certificate in atlas.regions if _contains(certificate.region, (2, 1))) == [Fraction(1)]
+
+
+def test_a_region_on_a_boundary_ray_of_the_cone_has_a_representative_point():
+    """{x <= 0, y >= x, y >= 0} meets the nonnegative cone only on the ray x = 0: that equality comes from the cone,
+    not the region, and the representative point lies on the ray (it is not asked to make x < 0)."""
+    F = Fraction
+    region = ParameterRegion(nonnegative=((F(0), (F(-1), F(0))), (F(0), (F(-1), F(1))), (F(0), (F(0), F(1)))))
+    point = _relative_interior(region, 2)
+    assert point is not None and point[0] == 0 and point[1] > 0

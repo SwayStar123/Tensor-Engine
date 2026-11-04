@@ -4,16 +4,16 @@
    parameters `thStar`, limit G-var row `uStar ξ` (ξ ~ N(0, I_K)), stored limit moments `mStar`, limit events
    `zStar ξ` and limit rows `PhiF t b ξ`, `PhiG t b ξ`. The pair is CONSISTENT when Fs t b, Gs t b are the limits of
    the outer averages under this limit law: Fs t b a = E QF(a, PhiF t b) and Gs t b a = E QG(a, PhiG t b)
-   (`Outer.outerLim`, `Fform`, `Gform`). A consistent pair with Lipschitz components exists (`exists_consistent`): the
-   functions are defined by recursion over the events (`outerRec`), each from the limit of the program whose earlier
-   outer functions are already defined, using that the limit of the instructions an event reads depends only on the
-   earlier outer functions (`star_agree`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). -/
+   (`Outer.outerLim`, `Fform`, `Gform`). The consistent pair (`Fstar`, `Gstar`, `consistent_star`) is defined by
+   recursion over the events (`EventRec.star` of `Programs/Adam/OuterRec.lean`), each from the limit of the program
+   whose earlier outer functions are already defined, using that the limit of the instructions an event reads depends
+   only on the earlier outer functions (`star_agree`, from `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). Its
+   Lipschitz regularity is `Exist.lean`. -/
 import TensorEngine.Proofs.AdamBatch.OuterDefs
+import TensorEngine.Proofs.Programs.Adam.OuterRec
 import TensorEngine.Proofs.Programs.Adam.ThetaCongr
 
 open MeasureTheory Finset
-
-set_option linter.deprecated false
 
 noncomputable section
 
@@ -86,7 +86,7 @@ lemma embB_iB (t : ℕ) (a : Fin (t * c.B) → ℝ) (s : Fin t) (b' : Fin c.B) :
   unfold embB iB
   have h1 : t * c.B ≤ t * c.B + (s * c.B + b') := by omega
   have h2 : t * c.B + (s * c.B + b') < t * c.B + t * c.B := by omega
-  simp only [h1, h2, and_self, dif_pos]
+  simp only [h1, h2, and_self, dite_eq_left]
   congr 2
   omega
 
@@ -114,7 +114,7 @@ lemma idealZ_pair (u m : ℕ → ℝ) : ∀ e < E, idealZ c Fs Gs u m e = idealZ
   have hle := tOf_mul_le c.B (e / 3)
   have hbB := bOf_lt c.Bpos (e / 3)
   by_cases h0 : e % 3 = 0
-  · rw [if_pos h0, if_pos h0, h.1 _ _ hbB (by omega)]
+  · rw [ite_eq_left h0, ite_eq_left h0, h.1 _ _ hbB (by omega)]
     congr 1
     funext r
     have hrt := r.isLt
@@ -124,10 +124,10 @@ lemma idealZ_pair (u m : ℕ → ℝ) : ∀ e < E, idealZ c Fs Gs u m e = idealZ
     unfold histD
     exact dd_congr _ _ _ _ _ _ (fun _ _ => rfl) fun e' he' =>
       ih e' (by unfold eO tOf bOf at *; omega) (by unfold eO tOf bOf at *; omega)
-  rw [if_neg h0, if_neg h0]
+  rw [ite_eq_right h0, ite_eq_right h0]
   by_cases h1 : e % 3 = 1
-  · rw [if_pos h1, if_pos h1]
-  rw [if_neg h1, if_neg h1, h.2 _ _ hbB (by omega)]
+  · rw [ite_eq_left h1, ite_eq_left h1]
+  rw [ite_eq_right h1, ite_eq_right h1, h.2 _ _ hbB (by omega)]
   congr 1
   funext r
   have hrt := r.isLt
@@ -160,7 +160,8 @@ lemma thStar_agree (s t : Fin (K c.B d T)) (hs : (s : ℕ) < min (E + (d + 1) + 
   have hkE : k ≤ E + (d + 1) + 1 := min_le_left _ _
   funext q
   have hpg : ∀ θ : GenX.ParG (K c.B d T), GenX.pg θ q s t = θ s t q := fun θ => by
-    unfold GenX.pg; rw [dif_pos s.isLt, dif_pos t.isLt]
+    unfold GenX.pg
+    rw [dite_eq_left s.isLt, dite_eq_left t.isLt]
   rw [← hpg (thStar c T Fs Gs), ← hpg (thStar c T Fs' Gs')]
   unfold thStar
   rw [pg_thetaStarGM_stage (aMat c.B d T) (aTr d) _ _ _ hk q hs ht,
@@ -176,17 +177,17 @@ lemma star_agree (ξ : Fin (K c.B d T) → ℝ) :
     intro b hb
     unfold uStar eg
     by_cases hK : b < K c.B d T
-    · rw [dif_pos hK, dif_pos hK]
+    · rw [dite_eq_left hK, dite_eq_left hK]
       exact zG_lt_congr (aMat c.B d T) (aTr d) _ (min_le_right _ _) (fun j hj => idealPhi_agree h j (by omega)) _ _
         (fun s t hs ht => thStar_agree h T s t hs ht) ξ ⟨b, hK⟩ (lt_min hb hK)
-    · rw [dif_neg hK, dif_neg hK]
+    · rw [dite_eq_right hK, dite_eq_right hK]
   have hm : ∀ b < E + (d + 1) + 1, mStar c T Fs Gs b = mStar c T Fs' Gs' b := by
     intro b hb
     unfold mStar GenX.pg
     by_cases hK : b < K c.B d T
-    · rw [dif_pos hK, dif_pos hK, dif_pos hK, dif_pos hK,
+    · rw [dite_eq_left hK, dite_eq_left hK, dite_eq_left hK, dite_eq_left hK,
         thStar_agree h T ⟨b, hK⟩ ⟨b, hK⟩ (lt_min hb hK) (lt_min hb hK)]
-    · rw [dif_neg hK, dif_neg hK]
+    · rw [dite_eq_right hK, dite_eq_right hK]
   refine ⟨hu, hm, fun e he => ?_⟩
   unfold zStar
   rw [idealZ_congr Fs Gs _ (uStar c T Fs' Gs' ξ) _ (mStar c T Fs' Gs') e (fun b hb => hu b (by omega))
@@ -244,56 +245,21 @@ lemma embA_pl {c : Cfg d} (t : ℕ) (e : Fin (t * c.B + t * c.B + 1)) :
     PseudoLipschitz (fun a : Fin (t * c.B) → ℝ => embA c t a e) 1 0 := by
   unfold embA
   by_cases hd : (e : ℕ) < t * c.B
-  · simp only [dif_pos hd]; exact Programs.pseudoLipschitz_coord _
-  · simp only [dif_neg hd]; intro u u'; simp
+  · simp only [dite_eq_left hd]
+    exact Programs.pseudoLipschitz_coord _
+  · simp only [dite_eq_right hd]
+    intro u u'
+    simp
 
 lemma embB_pl {c : Cfg d} (t : ℕ) (e : Fin (t * c.B + t * c.B + 1)) :
     PseudoLipschitz (fun a : Fin (t * c.B) → ℝ => embB c t a e) 1 0 := by
   unfold embB
   by_cases hd : t * c.B ≤ (e : ℕ) ∧ (e : ℕ) < t * c.B + t * c.B
-  · simp only [dif_pos hd]; exact Programs.pseudoLipschitz_coord _
-  · simp only [dif_neg hd]; intro u u'; simp
-
-section Reg
-
-variable {c : Cfg d} (hc : Reg c) (T : ℕ) {Fs Gs : OuterFns c.B} (hF : OuterPL Fs) (hG : OuterPL Gs)
-include hc hF hG
-
-lemma plx_uStar (b : ℕ) : Plx fun ξ => uStar c T Fs Gs ξ b := by
-  unfold uStar eg
-  by_cases hK : b < K c.B d T
-  · simp only [dif_pos hK]
-    obtain ⟨L, p, hpl⟩ := LocPL.pl_at (locPL_comp_zGM (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs)
-      (jointPL_idealPhi hc hF hG) (thStar c T Fs Gs) (Programs.pseudoLipschitz_coord ⟨b, hK⟩))
-    exact LocPL.of_pl hpl
-  · simp only [dif_neg hK]
-    exact plx_const 0
-
-lemma plx_zStar (e : ℕ) : Plx fun ξ => zStar c T Fs Gs ξ e :=
-  plx_idealZ hc hF hG (U := uStar c T Fs Gs) (M := fun _ => mStar c T Fs Gs) (plx_uStar hc T hF hG)
-    (fun b => plx_const _) e
-
-lemma PhiF_pl (t b : ℕ) (e : Fin (t * c.B + t * c.B + 1)) :
-    ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => PhiF c T Fs Gs t b ξ e) L p :=
-  (plx_rowF hc (plx_uStar hc T hF hG) (plx_zStar hc T hF hG) t b e).pl
-
-lemma PhiG_pl (t b : ℕ) (hb : b < c.B) (e : Fin (t * c.B + t * c.B + 1)) :
-    ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => PhiG c T Fs Gs t b ξ e) L p :=
-  (plx_rowG hc (plx_uStar hc T hF hG) (plx_zStar hc T hF hG) t b hb e).pl
-
-lemma Fform_pl (t b : ℕ) : ∃ L, PseudoLipschitz (Fform c T Fs Gs t b) L 0 := by
-  obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiF_pl hc T hF hG t b)
-  obtain ⟨B, L, -, hQ⟩ := regular_QF hc t
-  have h1 := Outer.outerLim_pl (stdPi (K c.B d T)) (PhiF c T Fs Gs t b) hcont.measurable.aemeasurable hmom hQ
-  exact ⟨_, Outer.pl_comp_lip h1 (embA_pl t)⟩
-
-lemma Gform_pl (t b : ℕ) (hb : b < c.B) : ∃ L, PseudoLipschitz (Gform c T Fs Gs t b) L 0 := by
-  obtain ⟨hcont, hmom⟩ := AdamMlp.gauss_row_regular _ (PhiG_pl hc T hF hG t b hb)
-  obtain ⟨B, L, -, hQ⟩ := regular_QG hc t
-  have h1 := Outer.outerLim_pl (stdPi (K c.B d T)) (PhiG c T Fs Gs t b) hcont.measurable.aemeasurable hmom hQ
-  exact ⟨_, Outer.pl_comp_lip h1 (embB_pl t)⟩
-
-end Reg
+  · simp only [dite_eq_left hd]
+    exact Programs.pseudoLipschitz_coord _
+  · simp only [dite_eq_right hd]
+    intro u u'
+    simp
 
 /-! ### Construction by recursion over the events -/
 
@@ -301,137 +267,66 @@ section Construct
 
 variable (c : Cfg d) (T : ℕ)
 
-/-- Extend a flat history by zeros. -/
-def extV {t : ℕ} (a : Fin (t * c.B) → ℝ) : ℕ → ℝ := fun r => if h : r < t * c.B then a ⟨r, h⟩ else 0
+/-- The outer events: (true, b) at step t is Fs t b (event 3(tB + b)), (false, b) is Gs t b (event 3(tB + b) + 2). -/
+abbrev Fam : Type := EventRec.Fam (Bool × Fin c.B) fun t => t * c.B
 
-/-- Read a pair from a sequence O of outer functions indexed by event (3(tB + b): Fs t b, 3(tB + b) + 2: Gs t b). -/
-def pairF (O : ℕ → (ℕ → ℝ) → ℝ) : OuterFns c.B := fun t b a => O (3 * (t * c.B + b)) (extV c a)
-def pairG (O : ℕ → (ℕ → ℝ) → ℝ) : OuterFns c.B := fun t b a => O (3 * (t * c.B + b) + 2) (extV c a)
+def evIdx (o : Bool × Fin c.B) (t : ℕ) : ℕ := 3 * (t * c.B + o.2) + bif o.1 then 0 else 2
 
-/-- The recursion: entry q from the limit of the program whose entries below q are already defined. -/
-def outerRec (q : ℕ) (h : ℕ → ℝ) : ℝ :=
-  if q % 3 = 0 then
-    Fform c T (pairF c fun q' => if hq : q' < q then outerRec q' else fun _ => 0)
-      (pairG c fun q' => if hq : q' < q then outerRec q' else fun _ => 0) (tOf c.B (q / 3)) (bOf c.B (q / 3))
-      (fun r => h r)
-  else if q % 3 = 2 then
-    Gform c T (pairF c fun q' => if hq : q' < q then outerRec q' else fun _ => 0)
-      (pairG c fun q' => if hq : q' < q then outerRec q' else fun _ => 0) (tOf c.B (q / 3)) (bOf c.B (q / 3))
-      (fun r => h r)
-  else 0
-termination_by q
-decreasing_by all_goals exact hq
+def evDec (q : ℕ) : Option ((Bool × Fin c.B) × ℕ) :=
+  if q % 3 = 1 then none else some ((decide (q % 3 = 0), ⟨bOf c.B (q / 3), bOf_lt c.Bpos _⟩), tOf c.B (q / 3))
 
-/-- The truncation of the recursion below q. -/
-def trunc (q : ℕ) : ℕ → (ℕ → ℝ) → ℝ := fun q' => if q' < q then outerRec c T q' else fun _ => 0
+lemma evDec_idx (o : Bool × Fin c.B) (t : ℕ) : evDec c (evIdx c o t) = some (o, t) := by
+  obtain ⟨_ | _, b, hb⟩ := o
+  · have h1 : (3 * (t * c.B + b) + 2) % 3 = 2 := by omega
+    have h2 : (3 * (t * c.B + b) + 2) / 3 = t * c.B + b := by omega
+    simp [evDec, evIdx, h1, h2, tOf_slot hb, bOf_slot hb]
+  · have h1 : 3 * (t * c.B + b) % 3 = 0 := by omega
+    have h2 : 3 * (t * c.B + b) / 3 = t * c.B + b := by omega
+    simp [evDec, evIdx, h1, h2, tOf_slot hb, bOf_slot hb]
 
-/-- The constructed pair. -/
-def Fstar : OuterFns c.B := pairF c (outerRec c T)
-def Gstar : OuterFns c.B := pairG c (outerRec c T)
+/-- The pair of a family (0 beyond the batch). -/
+def pairF (F : Fam c) : OuterFns c.B := fun t b => if h : b < c.B then F (true, ⟨b, h⟩) t else fun _ => 0
+def pairG (F : Fam c) : OuterFns c.B := fun t b => if h : b < c.B then F (false, ⟨b, h⟩) t else fun _ => 0
 
-lemma outerRec_eq (q : ℕ) (h : ℕ → ℝ) :
-    outerRec c T q h = if q % 3 = 0 then
-      Fform c T (pairF c (trunc c T q)) (pairG c (trunc c T q)) (tOf c.B (q / 3)) (bOf c.B (q / 3)) (fun r => h r)
-    else if q % 3 = 2 then
-      Gform c T (pairF c (trunc c T q)) (pairG c (trunc c T q)) (tOf c.B (q / 3)) (bOf c.B (q / 3)) (fun r => h r)
-    else 0 := by
-  rw [outerRec]
-  simp only [dite_eq_ite]
-  rfl
+/-- The form of a family: each event the limit of its outer average under the program of the family's pair. -/
+def Form (F : Fam c) : Fam c := fun o t =>
+  bif o.1 then Fform c T (pairF c F) (pairG c F) t o.2 else Gform c T (pairF c F) (pairG c F) t o.2
 
-lemma extV_apply {t : ℕ} (a : Fin (t * c.B) → ℝ) : (fun r : Fin (t * c.B) => extV c a r) = a := by
-  funext r; unfold extV; rw [dif_pos r.isLt]
-
-lemma Fstar_eq (t b : ℕ) (hb : b < c.B) :
-    Fstar c T t b = Fform c T (pairF c (trunc c T (3 * (t * c.B + b)))) (pairG c (trunc c T (3 * (t * c.B + b)))) t b := by
-  funext a
-  show outerRec c T (3 * (t * c.B + b)) (extV c a) = _
-  rw [outerRec_eq, if_pos (by omega), show 3 * (t * c.B + b) / 3 = t * c.B + b by omega, tOf_slot hb, bOf_slot hb,
-    extV_apply]
-
-lemma Gstar_eq (t b : ℕ) (hb : b < c.B) :
-    Gstar c T t b = Gform c T (pairF c (trunc c T (3 * (t * c.B + b) + 2))) (pairG c (trunc c T (3 * (t * c.B + b) + 2)))
-      t b := by
-  funext a
-  show outerRec c T (3 * (t * c.B + b) + 2) (extV c a) = _
-  rw [outerRec_eq, if_neg (by omega), if_pos (by omega), show (3 * (t * c.B + b) + 2) / 3 = t * c.B + b by omega,
-    tOf_slot hb, bOf_slot hb, extV_apply]
-
-lemma pairF_trunc (q t b : ℕ) :
-    pairF c (trunc c T q) t b = if 3 * (t * c.B + b) < q then Fstar c T t b else fun _ => 0 := by
-  funext a
-  unfold pairF trunc
-  split_ifs <;> rfl
-
-lemma pairG_trunc (q t b : ℕ) :
-    pairG c (trunc c T q) t b = if 3 * (t * c.B + b) + 2 < q then Gstar c T t b else fun _ => 0 := by
-  funext a
-  unfold pairG trunc
-  split_ifs <;> rfl
-
-lemma agree_F (t b : ℕ) : PairAgree (3 * (t * c.B + b)) (pairF c (trunc c T (3 * (t * c.B + b))))
-    (pairG c (trunc c T (3 * (t * c.B + b)))) (Fstar c T) (Gstar c T) :=
-  ⟨fun t' b' _ ht => by rw [pairF_trunc, if_pos ht], fun t' b' _ ht => by rw [pairG_trunc, if_pos (by omega)]⟩
-
-lemma agree_G (t b : ℕ) : PairAgree (3 * (t * c.B + b) + 2) (pairF c (trunc c T (3 * (t * c.B + b) + 2)))
-    (pairG c (trunc c T (3 * (t * c.B + b) + 2))) (Fstar c T) (Gstar c T) :=
-  ⟨fun t' b' _ ht => by rw [pairF_trunc, if_pos (by omega)], fun t' b' _ ht => by rw [pairG_trunc, if_pos ht]⟩
-
-/-- **The constructed pair is consistent.** -/
-theorem consistent_star : Consistent c T (Fstar c T) (Gstar c T) := by
-  refine ⟨fun t b hb a => ?_, fun t b hb a => ?_⟩
-  · rw [Fstar_eq c T t b hb]
-    unfold Fform
-    rw [PhiF_agree T t b hb (agree_F c T t b)]
-  · rw [Gstar_eq c T t b hb]
-    unfold Gform
-    rw [PhiG_agree T t b hb (agree_G c T t b)]
+/-- The constructed pair (`EventRec.star` over the event index of each slot). -/
+def Fstar : OuterFns c.B := pairF c (EventRec.star _ (evIdx c) (evDec c) (Form c T))
+def Gstar : OuterFns c.B := pairG c (EventRec.star _ (evIdx c) (evDec c) (Form c T))
 
 variable {c}
 
-lemma zero_pl {m : ℕ} : ∃ L, PseudoLipschitz (fun _ : Fin m → ℝ => (0 : ℝ)) L 0 := ⟨0, fun u u' => by simp⟩
+lemma pairAgree_of {F F' : Fam c} {E : ℕ} (h : ∀ o t, evIdx c o t < E → F o t = F' o t) :
+    PairAgree E (pairF c F) (pairG c F) (pairF c F') (pairG c F') :=
+  ⟨fun t b hb hE => by simp only [pairF, dite_eq_left hb]; exact h _ t (by simp only [evIdx, Bool.cond_true]; omega),
+    fun t b hb hE => by simp only [pairG, dite_eq_left hb]; exact h _ t (by simp only [evIdx, Bool.cond_false]; omega)⟩
 
-/-- **The constructed outer functions are Lipschitz.** -/
-theorem outerPL_star (hc : Reg c) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
-  have key : ∀ q, ∀ t b, b < c.B →
-      (3 * (t * c.B + b) = q → ∃ L, PseudoLipschitz (Fstar c T t b) L 0) ∧
-      (3 * (t * c.B + b) + 2 = q → ∃ L, PseudoLipschitz (Gstar c T t b) L 0) := by
-    intro q
-    induction q using Nat.strong_induction_on with
-    | _ q ih =>
-    intro t b hb
-    constructor
-    · intro hq
-      have hF : OuterPL (pairF c (trunc c T q)) := fun t' b' hb' => by
-        rw [pairF_trunc]
-        split_ifs with h
-        · exact (ih _ h t' b' hb').1 rfl
-        · exact zero_pl
-      have hG : OuterPL (pairG c (trunc c T q)) := fun t' b' hb' => by
-        rw [pairG_trunc]
-        split_ifs with h
-        · exact (ih _ h t' b' hb').2 rfl
-        · exact zero_pl
-      rw [Fstar_eq c T t b hb, hq]
-      exact Fform_pl hc T hF hG t b
-    · intro hq
-      have hF : OuterPL (pairF c (trunc c T q)) := fun t' b' hb' => by
-        rw [pairF_trunc]
-        split_ifs with h
-        · exact (ih _ (by omega) t' b' hb').1 rfl
-        · exact zero_pl
-      have hG : OuterPL (pairG c (trunc c T q)) := fun t' b' hb' => by
-        rw [pairG_trunc]
-        split_ifs with h
-        · exact (ih _ h t' b' hb').2 rfl
-        · exact zero_pl
-      rw [Gstar_eq c T t b hb, hq]
-      exact Gform_pl hc T hF hG t b hb
-  exact ⟨fun t b hb => (key _ t b hb).1 rfl, fun t b hb => (key _ t b hb).2 rfl⟩
+lemma Form_causal (F F' : Fam c) (o : Bool × Fin c.B) (t : ℕ)
+    (h : ∀ o' t', evIdx c o' t' < evIdx c o t → F o' t' = F' o' t') : Form c T F o t = Form c T F' o t := by
+  obtain ⟨_ | _, b, hb⟩ := o
+  · have ha := pairAgree_of h
+    funext a
+    simp only [Form, Gform, Bool.cond_false]
+    rw [PhiG_agree T t b hb (by simpa only [evIdx, Bool.cond_false] using ha)]
+  · have ha := pairAgree_of h
+    funext a
+    simp only [Form, Fform, Bool.cond_true]
+    rw [PhiF_agree T t b hb (by simpa only [evIdx, Bool.cond_true, add_zero] using ha)]
 
-/-- **A consistent pair of Lipschitz limit outer functions exists.** -/
-theorem exists_consistent (hc : Reg c) : ∃ Fs Gs, OuterPL Fs ∧ OuterPL Gs ∧ Consistent c T Fs Gs :=
-  ⟨Fstar c T, Gstar c T, (outerPL_star T hc).1, (outerPL_star T hc).2, consistent_star c T⟩
+variable (c)
+
+/-- **The constructed pair is consistent.** -/
+theorem consistent_star : Consistent c T (Fstar c T) (Gstar c T) := by
+  have hfix := EventRec.star_fix _ (evIdx c) (evDec c) (Form c T) (evDec_idx c) (Form_causal T)
+  refine ⟨fun t b hb a => ?_, fun t b hb a => ?_⟩
+  · simp only [Fstar, pairF, dite_eq_left hb]
+    rw [hfix]
+    rfl
+  · simp only [Gstar, pairG, dite_eq_left hb]
+    rw [hfix]
+    rfl
 
 end Construct
 

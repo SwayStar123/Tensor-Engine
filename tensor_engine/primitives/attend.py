@@ -6,44 +6,78 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import provenance, rules
-from ..assumptions import ALIGNED_HEAD_CHANGE, SPREAD_ATTENTION, Coherence, GradientScale
+from .. import provenance, rulelang, rules
+from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS,
+                           SPREAD_ATTENTION, TRAINED_GAIN_READING, UNIFORM_HEAD_SCORES, VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
-from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
-from ..exponents import Mono, mono_max
+from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
+from ..errors import DerivationError
+from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
-from ..lipschitz import OpBound, least
-from .base import (Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs, finite_keys,
-                   require_square_first_step, visible_keys)
-from .softmax import visibility
+from ..lipschitz import OpBound, extent, least, spread
+from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
+                        averaged_product_delta, claim, common_part, semantics, trained_common)
+from . import softmax
+from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
+                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, rescaled)
+from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
+                      visible_rows)
+
+
+SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
 
 
 class Attend(Primitive):
     kind = "attend"
-    assumes = (SPREAD_ATTENTION,)           # the average over keys at init
+    sums = Sums.DECLARED
+    assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)
     unit_constant = True
 
-    claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES")   # change: claims.MUL_DELTA
-
     builders = ("attend",)
+
+    def stated(self, op, assumptions=None):
+        sizes = self._score_sizes(op)
+        # a retained (head) axis grows at a fixed contracted size
+        heads = sizes is not None and any(power > 0 and sizes[1].get(axis) == 0 for axis, power in sizes[2].powers)
+        values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
+        return self.assumes + ((UNIFORM_HEAD_SCORES,) if heads else ()) + values
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
 
-    def declared_regime_reads(self, op):
-        # covers only scores that are a contraction behind a softmax; other score producers are not read
-        softmax = op.inputs[0].producer
-        if softmax is None or softmax.kind != "softmax":
-            return ()
+    @staticmethod
+    def _score_sizes(op):
+        """(scores, contracted size, retained size) when the scores are a contraction behind a softmax, else None."""
+        from . import of as primitive_of
+        softmax = softmax_of(op.inputs[0])
+        if softmax is None:
+            return None
         scores = softmax.inputs[0]
         contract = scores.producer
-        if contract is None or contract.kind != "contract":
+        if contract is None or not primitive_of(contract).contracts_pairs:
+            return None
+        return scores, total_size(contract.attrs["over"]), total_size(scores.dims)
+
+    def declared_regime_reads(self, op):
+        # covers only scores that are a contraction behind a softmax; other score producers are not read
+        sizes = self._score_sizes(op)
+        if sizes is None:
             return ()
-        contracted, retained = total_size(contract.attrs["over"]), total_size(scores.dims)
+        scores, contracted, retained = sizes
         if not any(power > 0 and retained.get(axis) == 0 for axis, power in contracted.powers):
             return ()       # no ray grows the contracted size while the retained (head) axes stay fixed
         return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
                            ratio_of=scores, diagnostic=True),)
+
+    def averaging(self, op, i):
+        # the claims are about `Ops.causalSoftmaxRow`s: softmax rows over a prefix of the keys, summing to 1
+        # (`softmax_of`), i.e. the rows of a softmax's own mask (`softmax.plain_rows`); zero keys keep it
+        softmax = softmax_of(op.inputs[0])
+        if i != 1 or softmax is None or not plain_rows(softmax.inputs[0]):
+            return None
+        return Averaging(op.output.name, op.attrs["keys"], op.inputs[0].dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
+                         ATTENTION_AVERAGE_ENERGY, "attended_input_correlation", "attention_conditional_law",
+                         "probabilities", "keys")
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered
@@ -51,15 +85,14 @@ class Attend(Primitive):
 
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None,
-               key_count=None) -> Tensor:
-        """Attention-weighted sum of values over key positions (``keys`` of them; default: the keys its probabilities
-        are spread over (`Primitive.visible_keys` of their softmax), else the graph's ``seq``); probs broadcast over v's
+               queries: Mono | None = None, key_count=None) -> Tensor:
+        """Attention-weighted sum of values over key positions (``keys`` of them per query, ``queries`` per key;
+        default: those of its weights, `softmax.pairs_of`, else the graph's ``seq``); probs broadcast over v's
         trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
-        if keys is None:
-            keys = visible_keys(probs)
-        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=graph.seq if keys is None else keys,
+        shown = pairs_of(graph, probs, keys, queries, ZERO)
+        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
                          **count_attrs(key_count))
 
     def capture_law(self, op, laws, scales):
@@ -69,41 +102,65 @@ class Attend(Primitive):
         return (1,)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
+    rule_set = rulelang.RuleSet(
+        "attend",
         # At init the weights (scale xs[0]) are spread over the T keys; how much the average shrinks
         # depends on how independent the values (scale xs[1]) are: T^beta effectively independent ones,
-        # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE).
-        keys = op.attrs["keys"]
-        common = -rules._effective_count(keys, ctx.assumptions.value_independence) / 2
-        return rules._prune(ATTEND_MEAN_PLUS_NOISE.exponent(size=keys, weight=xs[0], mean=xs[1] + common,
-                                                            noise=xs[1]))
+        # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE); weights meeting the values
+        # make it their coherent end, the values' scale (claims.ATTEND_COHERENT_BOUND, `rules.average_coherence`)
+        forward=Prune(claim("ATTEND_MEAN_PLUS_NOISE", size=softmax.VISIBLE, weight=X, noise=Input(1),
+                            mean=Sum(Input(1), If(COHERENT_AVERAGE, common_part(softmax.VISIBLE, "aligned"),
+                                                  common_part(softmax.VISIBLE, Str("value_independence")))))),
+        # the probabilities' change and the weights on the values' change (`averaged_product_delta`)
+        delta=averaged_product_delta(X, DX, Input(1), Change(1), softmax.VISIBLE),
+        backward=(
+            # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
+            # independent terms
+            Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
+                  claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
+                        mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))), SUMMED),
+            # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
+            # training, else a common part of relative size T^-beta/2 (value_independence)
+            Under((VALUES_GRADIENT_INDEPENDENCE,),
+                  claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.ATTENDING, noise=G,
+                        mean=Sum(G, trained_common(softmax.ATTENDING, Str("value_independence")))),
+                  softmax.ATTENDING)))
+    # the averaging's claims (`averaging`)
+    claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 
-    def delta(self, op, xs, dxs, p, ctx):
-        # Learned changes of the weights (or of the values) are aligned with what is attended to, so they add
-        # coherently over keys.
-        gain = rules.aligned_gain(op.attrs["keys"], ctx.assumptions.activation_alignment)
-        return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
+    def hidden_after(self, op, hidden):
+        return RELEASED if hidden == ZERO else None     # the weights are summed over the keys: no key axis is left
 
-    def backward(self, op, xs, g, p, factor, a):
+    def rescaling(self, op):
+        return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
+
+    def linear_inputs(self, op):
+        return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
+
+    def sum_rule(self, op, d):
+        """Trained readings: the values weighted over the keys each query sees; backward, a value's gradient over the
+        queries that see it and the weights' gradient over the value dims."""
         probs, v = op.inputs
-        training = a.gradient_scale == GradientScale.TRAINING
-        # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
-        # independent terms
-        summed = v.size - probs.size
-        v_common = -rules._effective_count(summed, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
-        d_probs = ATTEND_BACKWARD_PROBS.exponent(grad=g, count=summed, mean=xs[1] + v_common, noise=xs[1])
-        # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
-        # training, else a common part of relative size T^-beta/2 (value_independence)
-        keys = op.attrs["keys"]
-        g_common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
-        d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
-        return [mono_max(d_probs), mono_max(d_values)]
-
-    def homogeneous(self, op):
-        return (1,)  # sum_k p_k v_k: linear in the values
+        out, trained = op.output.name, (TRAINED_GAIN_READING,)
+        sums = [Accumulation("values", semantics.quantity(softmax.VISIBLE, op),
+                             d.trained(out) - d.trained(probs.name) - d.trained(v.name), trained)]
+        g = d.grad.get(out)
+        if g is not None and d.grad.get(v.name) is not None:
+            sums.append(Accumulation("value gradient", semantics.quantity(softmax.ATTENDING, op),
+                                     d.grad[v.name] - d.trained(probs.name) - g, trained))
+        if g is not None and d.grad.get(probs.name) is not None:
+            sums.append(Accumulation("probability gradient", v.size - probs.size,
+                                     d.grad[probs.name] - g - d.trained(v.name), trained))
+        return tuple(sums)
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions
+
+    def dependence(self, op):
+        # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and, over a fixed count, the input they
+        # share), averaged over the keys
+        keys = op.attrs["keys"]
+        return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys))
 
     # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
     def forward_zero(self, op, z, pz):
@@ -120,13 +177,17 @@ class Attend(Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         # per query and head h, ||sum_k p_kh u_kh|| <= ||p_.h||_1 max_k ||u_kh|| (u: a value or its change), and
-        # sum_h max_k ||u_kh||^2 <= H max_k ||u_k||^2: RMS at most sqrt(H) ||p|| RMS(u); entrywise at most ||p|| max |u|.
-        # dout = dp v + p' dv
+        # sum_h max_k ||u_kh||^2 <= s^2 N max_k RMS(u_k)^2 over the N features, s^2 = H at worst or the spread premise:
+        # RMS at most s ||p|| RMS(u); entrywise at most ||p|| max |u|. dout = dp v + p' dv
         p, v = xs
-        heads = ctx.numel(op.inputs[0].dims)
-        mass, values = p.size_in("keys_l1"), least(math.sqrt(heads) * v.size_in("rms"), v.size_in("max"))
-        return OpBound(("keys_l1", "rms"), (values, math.sqrt(heads) * mass), mass * values,
-                       also={"max": mass * v.size_in("max")})
+        s = extent(ctx, op.inputs[0].dims) ** 0.5
+        if self.spread_heads(op):
+            s = least(s, spread(op))
+        mass, values = p.size_in("keys_l1"), least(s * v.size_in("rms"), v.size_in("max"))
+        return OpBound(("keys_l1", "rms"), (values, s * mass), mass * values, also={"max": mass * v.size_in("max")})
+
+    def spread_heads(self, op):
+        return {1: op.inputs[0].dims} if op.inputs[0].dims else {}      # a value's features per probability (head)
 
     def constants(self, op, step):
         import torch
@@ -145,8 +206,7 @@ class Attend(Primitive):
 
     def predict(self, op, xs, ctx):
         score_rms, mask = ctx.notes[op.inputs[0]]
-        keys = finite_keys(op, ctx)
-        return attend_out(ctx.seq_len, score_rms, xs[1][0], xs[1][1], mask=mask, key_count=keys)
+        return attend_out(ctx.seq_len, finite_keys(op, ctx), score_rms, xs[1][0], xs[1][1], mask)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -155,17 +215,25 @@ class Attend(Primitive):
         from ..step_constants import StepRule, mixed_gaussian
         from ..use_kernels import Uses
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
-        t = sc.seq_len
-        require_square_first_step(op, finite_keys(op, sc.ctx), t)
-        value = xs[1].rho if xs[1].rho_across is None else xs[1].rho_across
-        across = attend_across(t, score_rms, value, mask)
+        t = sc.extent(xs[0])                                            # the queries
+        keys = first_step_keys(op, sc, xs[1])
+        visible = first_step_visibility(op, mask, t, keys, sc.seq_len)
+        # the rows' classes the softmax read (`softmax.ScoreClasses`); the values' zero positions enter through their
+        # covariance; the output's rms and uses follow this key-centred law, `predict` the uncentred score RMS
+        score_rms, constant = classified(op, xs[0].score_classes, score_rms, visible)
+        law = row_law(visible, score_rms, ATTEND_DEGREE, constant)
         probs, v = op.inputs
         d = sc.ctx.numel(v.dims[len(probs.dims):])                   # the value dims dp sums over
         ms_v = xs[1].rms ** 2
-        overlap = attend_overlap(t, score_rms, mask) if t > 1 else 0.0
-        out = Uses(attend_output_correlation(t, score_rms, sc.uses_of(xs[1]).within, mask), across)
-
         value_uses = sc.uses_of(xs[1])
+        overlap = attend_overlap(law)
+        dead = np.flatnonzero(~(visible & (np.diag(value_uses.within) > 0)).any(axis=1))
+        if dead.size:
+            raise UnsupportedFirstStepError(op.kind, op, f"query row {dead[0]} sees only zero-value positions: its output "
+                                                         "is exactly zero, so its correlations are undefined")
+        # a correlation: the positions' unequal powers are dropped (`SCORE_ROWS` reads them at their mean)
+        correlation, power = attend_output_correlation(law, value_uses.within)
+        out = Uses(correlation, attend_across(law, value_uses.across_matrix, power))
         value_across = float(np.diag(value_uses.across_matrix).mean())
 
         def backward(g):
@@ -176,17 +244,20 @@ class Attend(Primitive):
                 raise UnsupportedFirstStepError(op.kind, op, "its gradient carries no loss kernel to transport")
             gu = sc.uses_of(g)
             rows = Uses(gu.within, gu.across_matrix * value_across)
+            # the map V's input per query is its probs row: the keys (per head)
             dprobs = replace(
-                mixed_gaussian(g, d * g.rms ** 2 * ms_v, t * sc.ctx.numel(probs.dims)),
+                mixed_gaussian(g, d * g.rms ** 2 * ms_v, keys * sc.ctx.numel(probs.dims)),
                 uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap, key_uses=value_uses.within)
-            raw = attend_value_covariance(t, score_rms, gu.within, mask)
+            raw = attend_value_covariance(law, gu.within)
             scale = float(np.diag(raw).mean())
-            values = Uses(raw / max(scale, 1e-12),
-                          attend_between_sequence_covariance(t, gu.across_matrix, mask) / max(scale, 1e-12))
+            if scale <= 0:
+                raise UnsupportedFirstStepError(op.kind, op, "a value gradient with no energy carries no covariance")
+            between = attend_between_sequence_covariance(law, gu.across_matrix)
+            values = Uses(raw / scale, between / scale)
             return (dprobs, replace(
                 mixed_gaussian(g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean, uses=values,
-                loss_kernel=_transport_uses(g.loss_kernel, t, score_rms, mask, scale)))
-        return StepRule(backward, rho_across=across, uses=out, positions=t)
+                positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale)))
+        return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()))
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
@@ -205,85 +276,91 @@ def attend(p, v):
     return (p * v.unsqueeze(1)).sum(2)
 
 
+ATTEND_DEGREE = 2       # the most weights of one row the attend's moments read (E p_i p_j)
+
+
+def weight_moments(visible: np.ndarray, score_rms, sink: float | None = None,
+                   constant: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(S_t, M_tu, R_tu) under the row law (`softmax.row_law`) of each query row's ``visible`` keys (a sink slot of logit
+    ``sink``, ``constant`` keys): M_tu = E[p_t . p_u] (independent rows for t != u), S_t = M_tt = E Sum_k p_tk^2, and
+    the row masses' R_tu = E[m_t m_u], m_t = Sum_k p_tk (1 without a sink; below it, and 0 on a keyless row, with one)."""
+    return _moments(row_law(visible, score_rms, ATTEND_DEGREE, constant, sink))
+
+
+def _moments(law: RowLaw) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    overlap = law.pairs("a", "a", [], "tu")
+    # without a sink a row's mass is exactly 1: softmax rows sum to 1 and `visible_rows` raises on a keyless row
+    mass = np.ones_like(overlap) if law.sink is None else law.pairs("a", "b", [], "tu")
+    return np.diag(overlap).copy(), overlap, mass
+
+
 @lru_cache(maxsize=None)
-def attend_moments(seq_len: int, score_rms: float, mask="causal",
-                   key_count: int | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """Weight energy per query and mean overlap between query rows."""
-    if not isinstance(mask, str):
-        return mask.moments(seq_len, score_rms, key_count)
-    from .softmax import mean_sum_p2
-    key_count = seq_len if key_count is None else key_count
-    t = np.arange(seq_len)
-    if mask == "none":
-        return (np.full(seq_len, mean_sum_p2(key_count, score_rms)),
-                np.full((seq_len, seq_len), 1.0 / key_count))
-    if mask != "causal":
-        raise ValueError(f"unknown softmax mask {mask!r}")
-    visible = np.minimum(t + 1, key_count)
-    return (np.array([mean_sum_p2(int(k), score_rms) for k in visible]),
-            1.0 / np.minimum(np.maximum(t[:, None], t[None, :]) + 1, key_count))
+def attend_moments(queries: int, keys: int, score_rms: float, mask) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """`weight_moments` under ``mask`` (a `keymask.Visibility`) at an extent."""
+    return weight_moments(visible_rows(mask, queries, keys), score_rms, mask.sink)
 
 
-def _rows(seq_len: int, score_rms: float, mask: str):
-    """(visible keys, E p^2 and E p p' of a visible pair) of each query row, and the matrix of visible keys."""
-    energy, _ = attend_moments(seq_len, round(score_rms, 3), mask)
-    allowed = visibility(seq_len, mask)
-    keys = allowed.sum(axis=1)
-    e11 = np.divide(1.0 - energy, keys * (keys - 1), out=np.zeros(seq_len), where=keys > 1)
-    return allowed.astype(float), energy / keys, e11, keys
+# The first-step transports below read one `RowLaw` (`softmax.row_law` at `ATTEND_DEGREE`) of the attend's rows.
+
+def attend_output_correlation(law: RowLaw, value_cov):
+    """(correlation, variance) over the queries of Sum_s p_ts v_s for values with position covariance ``value_cov``."""
+    cov = law.pairs("a", "b", [(np.asarray(value_cov), "ab")], "tu")
+    power = np.diag(cov)
+    corr = cov / np.sqrt(np.outer(power, power))
+    if np.abs(corr).max() > 1 + 1e-9:
+        raise ValueError(f"attend_output_correlation: value_cov is not a covariance (output correlation "
+                         f"{np.abs(corr).max()})")
+    return np.clip(corr, -1.0, 1.0), power      # a correlation (Cauchy-Schwarz): rounding may give 1 + 1 ulp
 
 
-def attend_output_correlation(seq_len, score_rms, value_corr, mask="causal"):
-    allowed, e2, e11, keys = _rows(seq_len, score_rms, mask)
-    pbar = allowed / keys[:, None]
-    cov = pbar @ value_corr @ pbar.T
-    for t in range(seq_len):
-        c = value_corr[np.ix_(allowed[t] > 0, allowed[t] > 0)]
-        cov[t, t] = e2[t] * np.trace(c) + e11[t] * (c.sum() - np.trace(c))
-    d = np.sqrt(np.diag(cov))
-    return cov / d[:, None] / d[None, :]
+def attend_value_covariance(law: RowLaw, query_corr):
+    """Covariance on the source keys of Sum_t p_ts g_t for query signals g with correlation ``query_corr``: independent rows'
+    mean weights carry the cross-row terms, a row's own second moments its variance; a key no row sees has none."""
+    return law.pairs("a", "b", [(np.asarray(query_corr), "tu")], "ab")
 
 
-def attend_value_covariance(seq_len, score_rms, query_corr, mask="causal"):
-    """Covariance on the source keys of Sum_t p_ts g_t for query signals g with correlation ``query_corr``: the rows' mean
-    weights carry the cross-row terms, a row's own second moments (E p^2, E p p') its variance."""
-    allowed, e2, e11, keys = _rows(seq_len, score_rms, mask)
-    pbar = allowed / keys[:, None]
-    variance = np.diag(query_corr)
-    return (pbar.T @ (query_corr - np.diag(variance)) @ pbar + np.diag(((e2 - e11) * variance) @ allowed)
-            + allowed.T @ (allowed * (e11 * variance)[:, None]))
-
-
-def attend_between_sequence_covariance(seq_len, query_corr, mask="causal"):
+def attend_between_sequence_covariance(law: RowLaw, query_corr):
     """Covariance on source positions for two sequences, whose independently drawn weights have their row means."""
-    allowed = visibility(seq_len, mask).astype(float)
-    pbar = allowed / allowed.sum(axis=1)[:, None]
-    return pbar.T @ np.asarray(query_corr) @ pbar
+    return law.expect((("t", "a"), ("u", "b")), [(np.asarray(query_corr), "tu")], "ab")
 
 
-def _transport_uses(uses, seq_len, score_rms, mask, scale):
+def _transport_uses(uses, law: RowLaw, scale):
     """Push a query-axis covariance through the attention Jacobian, over the signals' mean source variance ``scale``."""
     from ..use_kernels import Uses
-    within = attend_value_covariance(seq_len, score_rms, uses.within, mask)
-    across = attend_between_sequence_covariance(seq_len, uses.across_matrix, mask)
+    within = attend_value_covariance(law, uses.within)
+    across = attend_between_sequence_covariance(law, uses.across_matrix)
     return Uses(within / scale, across / scale)
 
 
-def attend_overlap(seq_len, score_rms, mask="causal"):
-    energy, overlap = attend_moments(seq_len, round(score_rms, 3), mask)
-    cos = overlap / np.sqrt(energy[:, None] * energy[None, :])
-    return float((cos.sum() - np.trace(cos)) / (seq_len * (seq_len - 1))) if seq_len > 1 else 0.0
+def _mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:
+    """The rows' mean off-diagonal covariance over their mean power, as consumers read it (exact for equal live powers):
+    the mean cosine over distinct rows of nonzero power (a zero row has no direction and no covariance) times
+    (L - 1) / (T - 1) for L such rows of T; ``single`` for one row."""
+    live = np.flatnonzero(power > 0)
+    if not live.size:
+        raise DerivationError("every query row's output is exactly zero: its correlation is undefined")
+    if len(power) == 1:
+        return single
+    cos = cov[np.ix_(live, live)] / np.sqrt(np.outer(power[live], power[live]))
+    return float((cos.sum() - np.trace(cos)) / (len(live) * (len(power) - 1)))
 
 
-def attend_out(seq_len, score_rms, value_rms, value_rho, mask="causal", key_count=None):
-    energy, overlap = attend_moments(seq_len, round(score_rms, 3), mask, key_count)
-    power = (1 - value_rho) * energy + value_rho
-    cos = ((1 - value_rho) * overlap + value_rho) / np.sqrt(power[:, None] * power[None, :])
-    rho = float((cos.sum() - np.trace(cos)) / (seq_len * (seq_len - 1))) if seq_len > 1 else 1.0
-    return value_rms * math.sqrt(float(power.mean())), rho
+def attend_overlap(law: RowLaw) -> float:
+    overlap = law.pairs("a", "a", [], "tu")
+    return _mean_cosine(overlap, np.diag(overlap), 0.0)
 
 
-def attend_across(seq_len, score_rms, value_rho, mask="causal"):
-    energy, _ = attend_moments(seq_len, round(score_rms, 3), mask)
-    power = (1 - value_rho) * energy + value_rho
-    return float((value_rho / np.sqrt(power[:, None] * power[None, :])).mean())
+def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
+    # values with a common part of share value_rho: a row's output is its own weights' noise plus the common part times
+    # its row mass (below 1 with a sink)
+    energy, overlap, mass = attend_moments(queries, keys, round(score_rms, 3), mask)
+    power = (1 - value_rho) * energy + value_rho * np.diag(mass)
+    return value_rms * math.sqrt(float(power.mean())), _mean_cosine((1 - value_rho) * overlap + value_rho * mass,
+                                                                     power, 1.0)
+
+
+def attend_across(law: RowLaw, value_across, power):
+    """Mean correlation of the outputs of two sequences (independently drawn weights, at their row means) for values with
+    between-sequence covariance ``value_across`` and outputs of variance ``power``."""
+    cov = law.expect((("t", "a"), ("u", "b")), [(np.asarray(value_across), "ab")], "tu")
+    return float((cov / np.sqrt(np.outer(power, power))).mean())

@@ -6,11 +6,13 @@
    coefficients), `Net` / `Grad` (the executed network and its gradient, embedding included), `Exec1`-`Exec4` (the program
    is T executed SGD steps), `Init` (the sign-flip symmetry), `Limit` (the limits), `OneHot` (one-hot inputs), `FrozenEval` / `Dp0` /
    `FirstStep` (exact symmetry arguments on the frozen program: the first-step gradient at the attention logits and the
-   first-step scores vanish in the limit). -/
+   first-step scores vanish in the limit), `Step2H` / `GramH0`-`GramH4` / `Step2Limit` (the second step with distinct
+   one-hot tokens and the squared loss, from the limit row map). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AttentionHeads
 import TensorEngine.Proofs.AttentionHeads.FirstStep
 import TensorEngine.Proofs.AttentionHeads.Grad
+import TensorEngine.Proofs.AttentionHeads.Step2Limit
 
 open MeasureTheory ProbabilityTheory
 
@@ -31,7 +33,7 @@ theorem heads_backward_is_gradient_identity_holds : heads_backward_is_gradient_i
   exact Programs.Heads.net_hasDerivAt_dir ℓ dl hℓ W D x
 
 theorem heads_limit_identity_holds : heads_limit_identity := by
-  refine ⟨fun y => Programs.AttnNet.lip_sub y, ?_⟩
+  refine ⟨fun y => Programs.GenX.lip_sub y, ?_⟩
   intro H S d T x η dl hl
   exact Programs.Heads.heads_limit hl
 
@@ -59,5 +61,24 @@ theorem heads_onehot_embedding_identity_holds : heads_onehot_embedding_identity 
   exact ⟨fun W p i => Programs.Heads.nH_oneHot W tok p i, fun p p' => Programs.Heads.gx_oneHot tok p p',
     fun i c => Programs.Heads.inv_E_oneHot tok rfl (Programs.Heads.inv_all t) i c,
     fun i c hc => Programs.Heads.E_unseen tok rfl (Programs.Heads.inv_all t) i c hc⟩
+
+theorem heads_step2_limit_identity_holds : heads_step2_limit_identity := by
+  open Programs.Heads.Hs Programs.AttnNet.Ch in
+  refine ⟨fun η y => ⟨hd_sc1 xI η y, fun p => ?_, fun hd p q => ?_, fun p' p => ?_, fun r p => ?_, fun hd p q => ?_,
+    fun hd p q => ?_, fun r p => ?_⟩, fun H η => hd_sc2_e0 η H, hd_witness⟩
+  · rw [hd_f1, Gx_xI]
+  · rw [hd_dP1, Gx_xI]
+  · rw [hd_gh10, Gx_xI]
+    rfl
+  · rw [hd_gh21, Gx_xI]
+  · rw [hd_sc2, Gx_xI]
+  · simpa only [Gx_xI] using hd_exec_score2 xI η y hd p q
+  · simpa only [Gx_xI] using hd_exec_gram21 xI η y r p
+
+theorem heads_step2_tokens_identity_holds : heads_step2_tokens_identity :=
+  ⟨fun x η y => ⟨Programs.Heads.Hs.hd_sc1 x η y, Programs.Heads.Hs.hd_f1 x η y, Programs.Heads.Hs.hd_dP1 x η y,
+    Programs.Heads.Hs.hd_gh10 x η y, Programs.Heads.Hs.hd_gh21 x η y, Programs.Heads.Hs.hd_sc2 x η y,
+    Programs.Heads.Hs.hd_exec_score2 x η y, Programs.Heads.Hs.hd_exec_gram21 x η y⟩,
+    Programs.Heads.Hs.hd_witness_rep⟩
 
 end TensorEngine

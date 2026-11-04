@@ -2,6 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/StreamMix.lean. -/
 import Mathlib.Analysis.Calculus.Deriv.Basic
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Ops.HyperResidual
 import TensorEngine.Ops.Sinkhorn
 import TensorEngine.OpsReal
 open MeasureTheory
@@ -10,8 +11,8 @@ open ProbabilityTheory
 namespace TensorEngine
 
 /-- A weighted sum as executed (mix: y = s sum_i w_i x_i over n terms) satisfies, deterministically, (s sum_i w_i x_i)^2 <= n s^2 sum_i (w_i x_i)^2 (Cauchy-Schwarz), with equality when every term w_i x_i equals one value u (identical copies: the coherent sum, n s u). Exponent reading with n = N^size terms of scale N^(weight + x) (the products' second moments at one scale; exact when weights and values are independent, an upper bound for bounded weights) and s = N^factor: size + weight + x + factor (a law-of-large-numbers sum). An upper bound for every joint law; attained by equal terms.
-    Used by: the mix primitive's forward when the sum is coherent at init (the weights and values share a random source: `provenance`, e.g. streams that start as copies), and the multi-stream residual's branch gradient in training (sum_i c_i g_i over the streams, aligned).
-    Read by (generated): primitives.mix.Mix.forward, primitives.hyper_residual.HyperResidual.backward. -/
+    Used by: the mix primitive's forward when the sum is coherent at init (the weights and values share a random source: `provenance`, e.g. streams that start as copies), the route primitive's forward over a top k read coherent (`Assumptions.coherent_averages`), and the multi-stream residual's branch gradient in training (sum_i c_i g_i over the streams, aligned).
+    Read by (generated): primitives.mix.Mix.rule_set.forward, primitives.hyper_residual.HyperResidual.rule_set.backward, primitives.route.Route.rule_set.forward. -/
 def weighted_sum_coherent_identity : Prop :=
   ∀ (n : ℕ) (s : ℝ) (w x : Fin n → ℝ),
     (s * ∑ i, w i * x i) ^ 2 ≤ (n : ℝ) * (s ^ 2 * ∑ i, (w i * x i) ^ 2) ∧
@@ -26,7 +27,7 @@ def weighted_sum_coherent_scaling : Prop :=
 
 /-- A weighted sum y = s sum_i u_i (u_i = w_i x_i, random, in L^2) whose terms are pairwise orthogonal, E[u_i u_j] = 0 for i != j (e.g. mean zero and uncorrelated; independence and mean zero are not needed), has exactly E[y^2] = s^2 sum_i E[u_i^2]. Exponent reading with n = N^size terms of second moment N^(2 (weight + x)) and s = N^factor: size/2 + weight + x + factor (CLT). The orthogonality across terms is the reading's assumption (as for a contraction's coordinates); the provenance analysis decides between this and `weighted_sum_coherent`.
     Used by: the mix primitive's forward when the sum is not coherent at init (the products w_i x_i are odd under some random source, so E[w_i x_i] = 0: `provenance`), and the multi-stream residual's branch gradient at init (CLT over the streams).
-    Read by (generated): primitives.mix.Mix.forward, primitives.hyper_residual.HyperResidual.backward. -/
+    Read by (generated): primitives.mix.Mix.rule_set.forward, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
 def weighted_sum_orthogonal_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ),
@@ -42,7 +43,7 @@ def weighted_sum_orthogonal_scaling : Prop :=
 
 /-- The gradient of a coefficient that multiplies a vector, d = s sum_c g_c v_c over K coordinates, for a fixed output gradient g and v_c = mu_c + xi_c (xi_c in L^2, pairwise uncorrelated, mean zero, second moment sigma^2): E[d^2] = s^2 ((sum_c g_c mu_c)^2 + (sum_c g_c^2) sigma^2) exactly, and (sum_c g_c mu_c)^2 <= (sum_c g_c^2)(sum_c mu_c^2) (Cauchy-Schwarz, equality iff aligned). Exponent reading (upper bound) with K = N^count, g = N^grad, mu = N^mean, xi = N^noise, s = N^factor: max(grad + count + mean + factor, grad + count/2 + noise + factor). The rule's training case is the aligned one (mean = v's scale: an LLN sum), its init case independent terms (+ count/2). Taking g fixed (independent of v's noise) is the gradient-independence approximation.
     Used by: the mix primitive's weight gradient (dw_i = s sum_r g_r x_ir over the values' other coordinates, and the keys for pair-valued values) and the multi-stream residual's mixing and write gradients (dM_jk = sum_r g_kr X_jr, dc_k = s sum_r g_kr b_r over the stream's feature coordinates).
-    Read by (generated): primitives.mix.Mix.backward, primitives.mix.Mix.copy_backward, primitives.hyper_residual.HyperResidual.copy_backward, primitives.hyper_residual.HyperResidual.backward. -/
+    Read by (generated): primitives.mix.Mix.copy_backward, primitives.mix.Mix.rule_set.backward, primitives.hyper_residual.HyperResidual.copy_backward, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
 def coefficient_gradient_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
@@ -63,7 +64,7 @@ def coefficient_gradient_scaling : Prop :=
 
 /-- The backward maps of y_r = s sum_i w_i x_ir: the derivative at t = 0 of t -> sum_r g_r y_r(x + t v) is sum_ir (s w_i g_r) v_ir (the values' gradient is s w_i g_r), and of t -> sum_r g_r y_r(w + t u) is sum_i (s sum_r g_r x_ir) u_i (HasDerivAt); and sum_r (s w_i g_r)^2 = s^2 w_i^2 sum_r g_r^2 exactly. Deterministic. Exponent of the values' gradient: grad + weight + factor (the weights at one scale N^weight; an upper bound by the largest weight otherwise).
     Used by: the mix primitive's backward (the gradient to the values, s w_i g, and the weight gradient's formula, s sum_r g_r x_ir, whose moments are `coefficient_gradient`).
-    Read by (generated): primitives.mix.Mix.backward. -/
+    Read by (generated): primitives.mix.Mix.rule_set.backward. -/
 def weighted_sum_vjp_identity : Prop :=
   ∀ (n m : ℕ) (s : ℝ) (w u : Fin n → ℝ) (g : Fin m → ℝ) (x v : Fin n → Fin m → ℝ),
     HasDerivAt (fun t : ℝ => ∑ r, g r * (s * ∑ i, w i * (x i r + t * v i r)))
@@ -79,7 +80,7 @@ def weighted_sum_vjp_scaling : Prop :=
 
 /-- One Sinkhorn normalisation step y_i = x_i / sum_k x_k (positive x, along a column or a row) moves under a relative change x_i (1 + t w_i) by dy_i = y_i (w_i - sum_k y_k w_k) at t = 0 (HasDerivAt): the relative change loses its y-weighted mean, and the next step sees y's relative change w_i - m. For weights y_k >= 0 summing to 1 with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= 2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n (`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the same: exponent v - size, an upper bound (the composition's constant is not optimised, and the lower bound is not proved). The first step's softmax is the same map with x = exp(logits).
     Used by: the sinkhorn primitive's backward and change rules (derivative ~ v / n).
-    Read by (generated): primitives.sinkhorn.Sinkhorn.delta, primitives.sinkhorn.Sinkhorn.backward. -/
+    Read by (generated): primitives.sinkhorn.Sinkhorn.rule_set.delta, primitives.sinkhorn.Sinkhorn.rule_set.backward. -/
 def sinkhorn_step_derivative_identity : Prop :=
   (∀ (n : ℕ) (x w : Fin n → ℝ) (i : Fin n),
       (∀ k, 0 < x k) →
@@ -97,7 +98,7 @@ def sinkhorn_step_derivative_scaling : Prop :=
 
 /-- The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is positive with every column sum at most 1 - eps / (n (1 + n eps) + eps), for every iters and eps >= 0 and eps = 0 gives unit column sums. If |Z_ij| <= H and 4 exp(8 H) eps <= 1, every entry is between 1 / (4 exp(8 H) n) and 2 exp(8 H) / n, uniformly in the iteration count (with n = N^size, the entries' two-sided exponent is -size). Thus the deviation contraction is at most 1 - 1 / (4 exp(8 H)). If every pre-final column sum is at least m = 1 / (4 exp(8 H)), each defect lies between eps / (T + eps) and eps / (m + eps), hence is Theta(eps) when n eps = O(1) (in particular for fixed n). The final column-sum map is eps / m^2-Lipschitz on [m, infinity). A row or column normalization doubles any symmetric entrywise log-ratio bound between positive inputs. A pointwise v logit perturbation changes softmax-plus-eps entries by at most exp(+-2 v); each complete row/column round quadruples that log-ratio bound. After the initial column normalization and r further rounds, the bound is exp(+-4^(r+1) v); consequently each column sum changes by at most its original value times exp(4^(r+1) v) - 1. Under the bounded-logit assumptions, every pre-final column sum is at least 1 / (4 exp(8 H)). For two bounded-logit inputs, the next final column step has column-defect change at most eps / m^2 times the pre-final column-sum change, with the latter bounded by s_j (exp(2 * 4^(r+1) v) - 1). For a matrix size constant along every declared scaling axis, the resulting source-constant cotangent bound has exponent eps + cotangent; no growing-size dimension factor is claimed.
     Used by: the sinkhorn primitive's forward and fixed-size column-defect sensitivity rules, and the hyper_residual deviation rule.
-    Read by (generated): primitives.sinkhorn.Sinkhorn.forward, primitives.sinkhorn.Sinkhorn.fixed_sums, primitives.sinkhorn.Sinkhorn.mixing_bound, primitives.sinkhorn.Sinkhorn._source_constant. -/
+    Read by (generated): primitives.sinkhorn.Sinkhorn.fixed_sums, primitives.sinkhorn.Sinkhorn.mixing_bound, primitives.sinkhorn.Sinkhorn._source_constant, primitives.sinkhorn.Sinkhorn.rule_set.forward. -/
 def sinkhorn_executed_identity : Prop :=
   ∀ (n : ℕ) (κ ε ρlo ρhi T m : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
     (∀ i j, 0 < K i j) → (∀ i j k l, K i j ≤ κ * K k l) → (∀ i, 0 < a i) → (∀ j, 0 < b j) → 0 ≤ ε →
@@ -171,9 +172,13 @@ def sinkhorn_executed_scaling : Prop :=
     (N ^ (e + v)) ^ 2 = (N ^ ((1 : ℝ) * e + (1 : ℝ) * v)) ^ 2 ∧
       (N ^ k)⁻¹ = N ^ ((-1 : ℝ) * k)
 
+/-- Consequence `eps_zero_column_sums_one` of `sinkhorn_executed_identity`, read by the rules. -/
+def sinkhorn_executed_eps_zero_column_sums_one : Prop :=
+  ∀ (n iters : ℕ) (Z : Fin n → Fin n → ℝ) (j : Fin n), ∑ i, Ops.sinkhorn iters 0 Z i j = 1
+
 /-- A change D of weights acting on values X splits exactly into its action on the values' deviation and its sums times the mean: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) + (sum_j D_jk) m_r for every m. Weights whose sums over the summed index stay fixed (sum_j D_jk = 0) therefore annihilate values equal along it, and the change moves the output only through the values' deviation from their mean. Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + deviation (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`).
     Used by: the change of a weighted sum (`mix`, the multi-stream residual's mixing) when the values are copies plus a deviation: the weights' change acts on the deviation, and on the mean only through its sums.
-    Read by (generated): primitives.mix.Mix.delta, primitives.hyper_residual.HyperResidual._mixed. -/
+    Read by (generated): primitives.mix.Mix.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta. -/
 def fixed_sum_annihilation_identity : Prop :=
   ∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
     (∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r) + (∑ j, D j k) * m r) ∧
@@ -186,7 +191,7 @@ def fixed_sum_annihilation_scaling : Prop :=
 
 /-- A nonnegative M (n x n, [source, target]) with entries >= delta >= 0 and column sums in [1 - eta_hi, 1 - eta_lo] contracts the transpose action modulo copy-constant vectors by 1 - n delta - eta_lo and forces it from the mean by the spread of the column sums: if |v_j - m| <= R, every coordinate of M^T v differs from the copy-constant delta sum_j v_j + (1 - n delta - eta_lo) m by at most (1 - n delta - eta_lo) R + (eta_hi - eta_lo) |m|. A change dM acts on the mean only through its column sums. Conditional exponent reading: eps + change + mean; it is zero for exact column sums.
     Used by: the multi-stream residual's deviation (`Channel.DEVIATION`) and mixing change: the streams' deviation from their mean over streams is the earlier blocks' contracted, one block's write and the column sums' variation times the mean, not a sum over depth; a mixing change reaches the mean only through its column sums.
-    Read by (generated): primitives.hyper_residual.HyperResidual._mixed. -/
+    Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.delta. -/
 def hyper_stream_deviation_identity : Prop :=
   ∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (delta etaLo etaHi R : ℝ) (v : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
       0 ≤ delta → 0 ≤ R → (∀ j k, delta ≤ M j k) →
@@ -202,7 +207,7 @@ def hyper_stream_deviation_scaling : Prop :=
 
 /-- A nonnegative matrix with column sums at most one is nonexpansive in the forward maximum norm and backward summed norm. Products remain nonnegative and have column bound at most the product of the factor bounds. The exponent reading x is upper-only.
     Used by: the multi-stream residual's stream terms: the stream through the mixing (forward and delta) and the stream's gradient M g (backward), for the executed matrix whose rows are not normalised.
-    Read by (generated): primitives.hyper_residual.HyperResidual.delta, primitives.hyper_residual.HyperResidual.backward. -/
+    Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
 def column_substochastic_transport_identity : Prop :=
   (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (v : Fin n → Fin d → ℝ) (B : ℝ),
       (∀ j k, 0 ≤ M j k) → (∀ k, ∑ j, M j k ≤ 1) → 0 ≤ B → (∀ j r, |v j r| ≤ B) →
@@ -221,7 +226,7 @@ def column_substochastic_transport_scaling : Prop :=
 
 /-- With a depth multiplier s = c L^-alpha and per-block write moments E||c_l (x) b_l||^2 = s0^2 (orthogonal across blocks, each transported without expansion: `column_substochastic_transport`), the writes' share of the stream's second moment is at most n L (c L^-alpha)^2 s0^2 = n L^(1 - 2 alpha) c^2 s0^2: for alpha >= 1/2 and L >= 1 it is <= n c^2 s0^2 (bounded uniformly in depth), and for alpha < 1/2 and c s0 != 0 the bound L (c L^-alpha)^2 s0^2 exceeds every constant from some depth on. Real arithmetic. The reading is the gap of the rule's constraint: factor + depth/2 + write + branch - stream <= 0 (the stream is not dominated by the writes).
     Used by: the multi-stream residual's forward (the constraint require_le(gap, ONE): the writes summed over depth stay within the stream's scale).
-    Read by (generated): primitives.hyper_residual.HyperResidual.forward. -/
+    Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.forward. -/
 def hyper_depth_bound_identity : Prop :=
   (∀ (L : ℕ) (c α s : ℝ), 1 ≤ L → 1 / 2 ≤ α →
       (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2) ≤ c ^ 2 * s ^ 2) ∧
@@ -233,5 +238,28 @@ def hyper_depth_bound_scaling : Prop :=
   ∀ (N D φ ω β ς : ℝ), 0 < N →
     N ^ D * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2)) / (N ^ ς) ^ 2
       = (N ^ ((1 : ℝ) * φ + ((1 : ℝ) / 2) * D + (1 : ℝ) * ω + (1 : ℝ) * β + (-1 : ℝ) * ς)) ^ 2
+
+/-- The executed stack X_(l+1) = `Ops.hyperUpdate` s X_l M_l c_l b_l (`torch_ops.hyper_update`) with nonnegative mixings whose column sums are at most one, in real arithmetic, any mixings, writes and branches (no independence): its writes' part X_L - Y_L (Y the same stack at s = 0) has ||X_L - Y_L||_F^2 <= n L s^2 sum_(l<L) ||c_l||^2 ||b_l||^2 (each feature's streams move by at most the largest write per block, then Cauchy-Schwarz over the blocks). Column sums exactly one (the executed Sinkhorn at eps = 0) and one write c = 1, b in every block give X_L - Y_L = s L b on every stream, n s^2 L^2 ||b||^2. The reading (n = O(1), the sum over blocks at most L times the largest) is the gap of the rule's constraint: factor + depth + write + branch - stream <= 0.
+    Used by: the multi-stream residual's forward for writes read as one vector (`Assumptions.depth_tied`): the constraint require_le(gap, ONE) in place of `hyper_depth_bound`'s orthogonal reading.
+    Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.forward. -/
+def hyper_depth_sum_coherent_identity : Prop :=
+  (∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
+      (X Y : ℕ → Fin n → Fin d → ℝ),
+      (∀ l j k, 0 ≤ M l j k) → (∀ l k, ∑ j, M l j k ≤ 1) → Y 0 = X 0 →
+      (∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (c l) (b l)) →
+      (∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (c l) (b l)) →
+      ∑ k, ∑ r, (X L k r - Y L k r) ^ 2
+        ≤ (n : ℝ) * L * s ^ 2 * ∑ l ∈ Finset.range L, (∑ k, c l k ^ 2) * ∑ r, b l r ^ 2) ∧
+    ∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (b : Fin d → ℝ) (X Y : ℕ → Fin n → Fin d → ℝ),
+      (∀ l k, ∑ j, M l j k = 1) → Y 0 = X 0 →
+      (∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (fun _ => 1) b) →
+      (∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (fun _ => 1) b) →
+      ∀ k r, X L k r - Y L k r = s * L * b r
+
+/-- Exponent reading of `hyper_depth_sum_coherent_identity` (coefficients generated from the engine). -/
+def hyper_depth_sum_coherent_scaling : Prop :=
+  ∀ (N D φ ω β ς : ℝ), 0 < N →
+    (N ^ D) ^ 2 * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2)) / (N ^ ς) ^ 2
+      = (N ^ ((1 : ℝ) * φ + (1 : ℝ) * D + (1 : ℝ) * ω + (1 : ℝ) * β + (-1 : ℝ) * ς)) ^ 2
 
 end TensorEngine

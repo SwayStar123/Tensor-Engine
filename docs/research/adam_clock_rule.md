@@ -55,7 +55,7 @@ Theorem 4's bounds, the spectral exponents and the C1 exponents checked here; pr
   run cannot consistently tell zero mean from an O(D^−½) mean (bounded KL). A history-window mean estimator has error
   (Lh(m + 1)/2) + σ̄√(2ℓ/(Bm)), optimum ~ (σ̄² L ℓ / D)^⅓ (minimax under Lipschitz paths); half-batch differences
   estimate σ² unbiasedly. Intervals crossing a regime boundary should be reported unresolved.
-- **Online scales:** with variable β, γj = 1 − Π βj,r; a stochastic scale observer adds Itô terms
+- **Variable β and observed scales:** with variable β, γj = 1 − Π βj,r; a stochastic scale observer adds Itô terms
   (½ M d[A] − Γ d[W, A], 2V d[C]) that change the limit (exact finite-support check: 0.48185 vs 0.76902 without them).
   κ1 ~ log D flushes inherited momentum over a fixed interval but changes the limit (κ → ∞ turns momentum into SGD
   diffusion) and is not a reset; a drifting mean G ∝ D^−γs leaves m/G → c/(c − γ). Switching an exponent at a
@@ -240,9 +240,11 @@ lower bound on ‖Y‖F / (‖Y‖F + ε_NS), X the layer's input matrix (one co
   d_ℓ = K_ℓ ρ with K_ℓ ⪰ 0 (ρ the logit residual); if ‖P_ℓ ρ‖ ≥ ρ* ‖ρ‖ (P_ℓ the projection onto K_ℓ's range) and
   K_ℓ's largest / smallest positive eigenvalue is ≤ Q*, then cos(ρ, d_ℓ) ≥ ρ* 2√Q*/(1+Q*), so coherence is Θ(L) when
   the ‖d_ℓ‖ are comparable; a designed CE example with same-sign updates has coherence L/(L+1).
-- **Momentum persistence:** with q_t the backward RMS, d_t the paired input drift per step and F_t = ‖Y_t‖F, two scalar
-  recurrences bound the momentum outside the current frame; at β = 0.95 capture stays ≥ 4 c v0²(1 − ℓ²)/(9r) at every
-  step if 18.05 · max_t q_t · max_t d_t / min_t F_t ≤ ℓ < 1. Input drift alone cannot suffice (a constant-input example
+- **Momentum persistence:** with q_s the backward RMS and d_k the paired input drift per step, an old gradient leaves
+  the current frame by at most q_s Σ_{s<k≤T} d_k, so by the triangle inequality the filtered gradient's leak is at most
+  C · max q · max d, C the filter's closed form at unit DC gain (claim `momentum_ledger`, any taps-plus-tails
+  filter; Σ_k k |h_k| for one-signed tails; Nesterov at β = 0.95: 18.05). Capture stays ≥ 4 c v0²(1 − ℓ²)/(9r) at
+  every step if C max q max d / min_t ‖Y_t‖F ≤ ℓ < 1. Input drift alone cannot suffice (a constant-input example
   zeroes the Nesterov input).
 
 - **Proved here** (Lean, `Proofs/Capture.lean`): for `Ops.orthogonalise` at every step count, rule A with lower =
@@ -304,7 +306,8 @@ convention, b_{0,B} the stationary mean update at zero force, J its force respon
 - **Slow momentum keeps a state:** with 1−β1 = k1 h the limit is an integrated Ornstein–Uhlenbeck momentum, not a
   parameter diffusion. For stationary momentum at zero force Var(θ_T − θ_0) = η0²/(1+e)² · [T − (1 − exp(−k1 T))/k1],
   a factor exp(1) ≈ 2.7 below the Brownian value at k1 T = 1 (checked with Adam: 0.301 vs 0.304); a zero-initialised
-  momentum, as Adam starts, differs again, and bias correction leaves a factor 1 − exp(−k1 s). The lr exponent stays ½.
+  momentum, as Adam starts, differs again, and bias correction leaves a factor 1 − exp(−k1 s). The shipped step's slow-class
+  constant is the bias-corrected v(κ) ≥ 1 (`adam_sde_theorem.md` D3), not this value. The lr exponent stays ½.
 - **Exponents (e fixed):** fixed (centring certified), hybrid and slow-both all give η, λ ∝ √(B/D), raw ε ∝ B^−½ (decay as
   (1 − ηλ)θ). A changing e needs J/√Γ fixed, which need not hold; ε-dominated (fixed raw ε) gives η ∝ B/√D.
 - **Diagnostic:** split a batch into two independent halves with gradients g1, g2, set m = (g1+g2)/2, d = (g1−g2)/2,
@@ -435,9 +438,8 @@ diffusion $(\eta^2/h)\Gamma$; with $\eta\sim B^{r_B}D^{r_D}$, $\mu\sim B^{p_B}D^
 necessary matching is, componentwise in (B, D), $r+p=(1,-1)$ and $2r+q=(1,-1)$, so $2p-q=(1,-1)$. Matching can fail, in
 which case no joint drift-diffusion scaling exists.
 
-**Not engine rules.** Trajectory transfer, terminal-optimal and anytime targets are distinct; 0.36 belongs in a
-terminal-optimality certificate until interventions identify the mechanism; horizon-free (anytime) schedules are not
-equal to horizon-aware trajectories.
+**Not engine rules.** Trajectory transfer and terminal-optimal targets are distinct; 0.36 belongs in a
+terminal-optimality certificate until interventions identify the mechanism.
 
 **Validation.** Replay the executed optimizer to estimate drift, response and HAC covariance, and emit
 `NO_JOINT_DRIFT_DIFFUSION_SCALING` when the matching equations fail.

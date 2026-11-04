@@ -24,13 +24,14 @@ open Exp Claims
 variable {A : Finset String} {r : String → ℝ}
 
 /-- No training history: forward scale f, no change in any channel. -/
-def st (f : ℝ → ℝ) : ChangeQ := (f, fun _ => 0, fun _ => 0, fun _ => 0)
+def st (f : ℝ → ℝ) : ChangeQ := (f, fun _ => 0, fun _ => 0, fun _ => 0, fun _ => 0)
 
-theorem chq_st (f : ℝ → ℝ) (c : Fin 3) : chq (st f) c = fun _ => 0 := by
+theorem chq_st (f : ℝ → ℝ) (c : Fin 4) : chq (st f) c = fun _ => 0 := by
   match c with
   | 0 => rfl
   | 1 => rfl
   | 2 => rfl
+  | 3 => rfl
 
 theorem nonneg_zero : Nonneg (fun _ : ℝ => (0 : ℝ)) := fun _ _ => le_rfl
 
@@ -54,7 +55,8 @@ theorem linearInit_static (σ μ gr k fi pg : Exp) (gs : List Exp) (fx fy : ℝ 
   refine ⟨pw A r σ, pw A r k, fun N => N ^ val A r fi, fun _ => 0, fun _ => 0, fun _ => 0, fun _ => 0, 0,
     upper_pw σ, upper_pw k, fun N _ => rfl, upper_zero _, upper_zero _, upper_zero _, upperSum_zero _,
     ⟨nonneg_pw σ, nonneg_pw k, nonneg_zero, nonneg_zero, nonneg_zero, nonneg_zero⟩,
-    ⟨hfx, nonneg_zero, nonneg_zero, nonneg_zero⟩, ⟨nonneg_zero, nonneg_zero, nonneg_zero⟩, hfy, ?_, ?_, ?_⟩
+    ⟨hfx, fun c => by rw [chq_st]; exact nonneg_zero⟩, fun c => by rw [chq_st]; exact nonneg_zero, hfy, ?_, ?_, ?_,
+    ?_⟩
   all_goals intro N hN; simp [st]
 
 /-- The lower-bound companion of `linearInit_static`. -/
@@ -68,7 +70,7 @@ theorem norm_static (σ μ : Exp) (fx fy : ℝ → ℝ) (hfx : Nonneg fx) (hfy :
     (hg : Upper A r g σ) (hg0 : Nonneg g) (K : ℝ) (hy : ∀ N : ℝ, 1 ≤ N → fy N ≤ K * g N) :
     NormClaims A r (st fx) (st fy) σ μ := by
   refine ⟨g, fun _ => 0, fun _ _ => 0, K, 0, 0, hg, upper_zero _, ⟨hg0, nonneg_zero, fun c => ⟨nonneg_zero, ?_⟩⟩,
-    ⟨nonneg_zero, nonneg_zero, nonneg_zero⟩, hy, ?_, ?_, ?_⟩
+    ⟨nonneg_zero, nonneg_zero, nonneg_zero, nonneg_zero⟩, hy, ?_, ?_, ?_⟩
   · rw [chq_st]; exact nonneg_zero
   · intro c N hN; simp [chq_st]
   · intro c N hN; simp [hg0 N hN]
@@ -82,37 +84,38 @@ theorem contract_static (o k ag : Exp) (fa fb fz : ℝ → ℝ) (hfa : Nonneg fa
     (hfz : ∀ N : ℝ, 1 ≤ N → fz N = pw A r k N * N ^ val A r o * fa N * fb N) (hz : Nonneg fz) :
     ContractClaims A r (st fa) (st fb) (st fz) o k ag := by
   refine ⟨pw A r k, fun N => N ^ val A r o, fun _ => 0, 0, upper_pw k, fun N _ => rfl, upper_zero _,
-    ⟨nonneg_zero, nonneg_pw k, hfa, hfb, fun c => ⟨?_, ?_⟩⟩, ⟨nonneg_zero, nonneg_zero, nonneg_zero⟩, hfz, ?_⟩
+    ⟨nonneg_zero, nonneg_pw k, hfa, hfb, fun c => ⟨?_, ?_⟩⟩, ⟨nonneg_zero, nonneg_zero, nonneg_zero, nonneg_zero⟩, hfz, ?_⟩
   · rw [chq_st]; exact nonneg_zero
   · rw [chq_st]; exact nonneg_zero
   · intro c N hN; simp [chq_st]
 
 theorem softmax_static (keys : Exp) (fx fz : ℝ → ℝ) (K : ℝ) (hz : ∀ N : ℝ, 1 ≤ N → fz N * (N ^ val A r keys) ^ 2 ≤ K) :
     SoftmaxClaims A r (st fx) (st fz) keys := by
-  refine ⟨fun N => N ^ val A r keys, K, fun N _ => rfl, fun c => ?_, ⟨nonneg_zero, nonneg_zero, nonneg_zero⟩, hz, ?_⟩
+  refine ⟨fun N => N ^ val A r keys, K, fun N _ => rfl, fun c => ?_, ⟨nonneg_zero, nonneg_zero, nonneg_zero, nonneg_zero⟩, hz, ?_⟩
   · rw [chq_st]; exact nonneg_zero
   · intro c N hN; simp [chq_st]
 
 theorem reshape_static (fx fy : ℝ → ℝ) (K : ℝ) (hfx : Nonneg fx) (hy : ∀ N : ℝ, 1 ≤ N → fy N ≤ K * fx N) :
     ReshapeClaims A r (st fx) (st fy) := by
-  refine ⟨K, hfx, fun c => ?_, ⟨nonneg_zero, nonneg_zero, nonneg_zero⟩, hy, ?_⟩
+  refine ⟨K, hfx, fun c => ?_, ⟨nonneg_zero, nonneg_zero, nonneg_zero, nonneg_zero⟩, hy, ?_⟩
   · rw [chq_st]; exact nonneg_zero
   · intro c N hN; simp [chq_st]
 
 theorem add_static (fx fy fz : ℝ → ℝ) (K : ℝ) (hfx : Nonneg fx) (hfy : Nonneg fy)
     (hz : ∀ N : ℝ, 1 ≤ N → fz N ≤ K * (fx N + fy N)) : AddClaims A r (st fx) (st fy) (st fz) := by
-  refine ⟨K, ⟨hfx, hfy⟩, fun c => ⟨?_, ?_⟩, ⟨nonneg_zero, nonneg_zero, nonneg_zero⟩, hz, ?_⟩
+  refine ⟨K, ⟨hfx, hfy⟩, fun c => ⟨?_, ?_⟩, ⟨nonneg_zero, nonneg_zero, nonneg_zero, nonneg_zero⟩, hz, ?_⟩
   · rw [chq_st]; exact nonneg_zero
   · rw [chq_st]; exact nonneg_zero
   · intro c N hN; simp [chq_st]
 
 theorem relu_static (fx fy : ℝ → ℝ) (K : ℝ) (hfx : Nonneg fx) (hy : ∀ N : ℝ, 1 ≤ N → fy N ≤ K * fx N) :
     ReluClaims A r (st fx) (st fy) :=
-  ⟨K, ⟨hfx, nonneg_zero, nonneg_zero, nonneg_zero⟩, ⟨nonneg_zero, nonneg_zero, nonneg_zero⟩, hy,
-    fun N hN => by simp [st], fun N hN => by simp [st], fun N hN => by simp [st]⟩
+  ⟨K, ⟨hfx, fun c => by rw [chq_st]; exact nonneg_zero⟩, fun c => by rw [chq_st]; exact nonneg_zero, hy,
+    fun c N hN => by simp [chq_st]⟩
 
 theorem stream_static (fx : ℝ → ℝ) (hfx : Nonneg fx) : StreamClaims A r (st fx) (st fx) :=
   ⟨st 0, 0, fun N _ => rfl, fun c N hN => by simp [chq_st],
-    ⟨nonneg_zero, nonneg_zero, nonneg_zero, nonneg_zero⟩, fun N hN => ⟨rfl, rfl⟩, fun N hN => by simp [st]⟩
+    ⟨fun c => by rw [chq_st]; exact nonneg_zero, nonneg_zero, nonneg_zero⟩, fun N hN => ⟨rfl, rfl⟩,
+    fun N hN => by simp [st], fun N hN => by simp [st]⟩
 
 end TensorEngine.Rules.Bundles

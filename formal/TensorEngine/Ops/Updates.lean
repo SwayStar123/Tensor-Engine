@@ -1,7 +1,7 @@
 /- Executable definitions of area Updates's ops, mirroring `tensor_engine/torch_optim.py` (same conventions as
    `TensorEngine/Ops.lean`: generic over the scalar type, Lean core only, so the `primcheck_updates` exe
    links without Mathlib). Bridged to ℝ in `TensorEngine/OpsReal/Updates.lean`; evaluated on Float by
-   `PrimCheck/Updates.lean` and compared with `torch_optim.orthogonalise` by
+   `PrimCheck/Updates.lean` and compared with `torch_optim.orthogonalise` and `calculus.Elementwise.execute` by
    `tests/test_lean_differential_updates.py`.
 
    Ops here:
@@ -10,6 +10,10 @@
      (Python's `c * s @ s` is `(c * s) @ s`: `*` and `@` share a precedence level, left-associative);
      transpose back. (a, b, c) = (3.4445, -4.7750, 2.0315) as Float literals (`nsA nsB nsC`; the
      differential test checks their bit patterns against Python's).
+   * `adamUpdate`: one coordinate of `calculus.Elementwise.execute` (damped Adam, power 1), the update at
+     1-based step t for the gradients g_1..g_t: m ← b1 m + (1 - b1) g, v ← b2 v + ((1 - b2) g) g (the order of
+     torch's `addcmul_`), update = (m / (1 - b1^t)) / (sqrt(v / (1 - b2^t)) + eps). The corrections are
+     `calculus._bias_correction`'s: `beta ** t` computed afresh (the betas are constant), not a running product.
    * the pieces: `nsMatmul` (sum over the inner index, a left fold in index order; torch's BLAS sums in another
      order, so Float results agree up to summation-order rounding), `nsTranspose`, `nsFrob` (sqrt of the
      row-by-row sum of squares; torch's `norm()` reduces in another order), `nsStep`, `nsIter`.
@@ -80,5 +84,21 @@ def orthogonaliseStored [Zero α] [Add α] [Mul α] [Div α] [Neg α] [OfScienti
 def orthogonalise [Zero α] [Add α] [Mul α] [Div α] [Neg α] [OfScientific α] [Scalar α] {m n : Nat}
     (steps : Nat) (eps : α) (g : Fin m → Fin n → α) : Fin m → Fin n → α :=
   (orthogonaliseStored steps eps g).get
+
+/-- Adam's moment after t steps: s ← b s + inc_k, from s = 0 (`state["m"].mul_(b1).add_(...)`). -/
+def adamEma [Zero α] [Add α] [Mul α] (b : α) (inc : Nat → α) : Nat → α
+  | 0 => 0
+  | t + 1 => b * adamEma b inc t + inc (t + 1)
+
+/-- `calculus._bias_correction`: 1 - b^t. -/
+def biasCorrection [Sub α] [One α] [Scalar α] (b : α) (t : Nat) : α :=
+  1 - Scalar.rpow b (Scalar.ofNat t)
+
+/-- The damped Adam update at step t ≥ 1 for the gradient sequence g (g k is the gradient at step k):
+    `Elementwise().execute`'s `(m / m_correction) / (sqrt(v / v_correction) + eps)`. -/
+def adamUpdate [Zero α] [One α] [Add α] [Sub α] [Mul α] [Div α] [Scalar α] (b1 b2 eps : α) (g : Nat → α)
+    (t : Nat) : α :=
+  (adamEma b1 (fun k => (1 - b1) * g k) t / biasCorrection b1 t) /
+    (Scalar.sqrt (adamEma b2 (fun k => (1 - b2) * g k * g k) t / biasCorrection b2 t) + eps)
 
 end TensorEngine.Ops

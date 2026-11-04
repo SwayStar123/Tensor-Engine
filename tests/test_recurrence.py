@@ -20,11 +20,17 @@ from torch import nn
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
+from tensor_engine.primitives import of
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import conformance, expected_quantities, measured
+
+pytestmark = pytest.mark.usefixtures("one_thread")
+
 
 DT = torch.float64
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -375,8 +381,17 @@ def test_erasure_requires_beta_k_squared_bounded():
     assert parameterize(derive_for(_kda_graph(l2=False, erase=False), ADAM), ADAM)["W_k"].init_std == n("-1/2")
 
 
-def test_derivation_reports_the_stated_assumptions():
-    stated = {s.name for s in derive_for(_kda_graph(), ADAM).stated}
+def test_only_an_erasing_delta_rule_states_path_noncancellation():
+    name = "write/erasure path noncancellation"
+    assert name in {s.name for s in derive_for(_kda_graph(erase=True), ADAM).stated}
+    assert name not in {s.name for s in derive_for(_kda_graph(erase=False), ADAM).stated}
+
+
+@pytest.mark.parametrize("gradient_scale", ["init", "training"])
+def test_derivation_reports_the_stated_assumptions(gradient_scale):
+    """The scan's gradient independence at both gradient scales: its backward sums are read as CLT sums at init and
+    as aligned in training."""
+    stated = {s.name for s in derive_for(_kda_graph(), ADAM, Assumptions(gradient_scale=gradient_scale)).stated}
     assert {"uncorrelated scores", "effective memory", "first-order change", "scan gradient independence"} <= stated
 
 
@@ -408,32 +423,46 @@ def test_heads_regime_conforms(opt):
     assert [str(c) for c in checks if c.exceeds(0.2)] == []
 
 
-def _sequence_checks(memory, erase, decay=True):
+SEQUENCE_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
+                       batch=1, seq=8, seeds=3, positions=Mono.of(seq=1), gradient_scale="init")
+
+
+def _sequence_graph(memory, erase, decay=True, own_inputs=False):
+    """``own_inputs``: the values and gates read inputs of their own, not the scores' (a growing memory of maps of one
+    fixed-size input is read coherent: `test_a_growing_memory_over_maps_of_the_scores_input_is_coherent`)."""
     g = Graph(seq=Mono.of(seq=1))
     d_in, d, heads, dk, dv, hv, out = (g.dim(s) for s in ("in", "d", "heads", "dk", "dv", "hv", "out"))
-    h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in"), "h")
+
+    def normed(name):
+        return g.norm(g.linear(g.input(name, d_in, encoding="dense"), d, f"W_{name}"), f"h_{name}")
+    h = normed("x")
+    own = normed if own_inputs else lambda name: h
     q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), c, gain=False, over=(dk,), kind="l2") for c in "qk")
-    v = g.linear(h, (heads, dv), "W_v")
-    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
-    a = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
+    v = g.linear(own("x_v"), (heads, dv), "W_v")
+    beta = g.act(g.linear(own("x_beta"), (heads,), "W_beta"), "sigmoid", "beta")
+    a = g.act(g.linear(own("x_decay"), (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
     o = g.delta_rule(q, k, v, a, beta, "o", memory=memory, erase=erase)
     g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
-    kwargs = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
-                  batch=1, seq=8, seeds=3, positions=Mono.of(seq=1), gradient_scale="init")
-    checks = conformance(g, ADAM, "seq", **kwargs)
+    return g
+
+
+def _sequence_checks(memory, erase, decay=True, own_inputs=False):
+    g = _sequence_graph(memory, erase, decay, own_inputs)
+    checks = conformance(g, ADAM, "seq", **SEQUENCE_KWARGS)
     assert measured(checks) == expected_quantities(g)
     return {(c.quantity, c.name): c for c in checks}
 
 
 def test_fixed_memory_is_length_independent():
     """A bounded decay (Kimi K3) keeps the memory fixed: forward scales and gradients do not depend on the sequence
-    length (the parameter gradients sum over positions, +1/2, the engine's per-position convention)."""
+    length (the parameter gradients are the use mean of incoherent init gradients, -1/2 against the engine's one-use
+    gradient, `rules.param_activation`)."""
     checks = _sequence_checks(None, True)
     for key, c in checks.items():
         if key[0] in ("forward", "grad"):
             assert abs(c.error) < 0.15, str(c)
         if key[0] == "param":
-            assert abs(c.measured - c.engine - 0.5) < 0.15, str(c)
+            assert abs(c.measured - c.engine + 0.5) < 0.15, str(c)
 
 
 def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms():
@@ -442,38 +471,60 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
     with the desiderata the gate must learn and the values pay another 1/seq (W_v sigma seq^-2). Measured along the sequence
     length (3 seeds), neither derivation conforms (the read decays like seq^-1 where both state seq^-1/2 or seq^-3/2): the
     models to measure are the consistent ones above (`_sequence_checks`), whose derivations the desiderata leave unchanged."""
-    def graph():
-        g = Graph(seq=Mono.of(seq=1))
-        d_in, d, heads, dk, dv, hv, out = (g.dim(s) for s in ("in", "d", "heads", "dk", "dv", "hv", "out"))
-        h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in"), "h")
-        q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), c, gain=False, over=(dk,), kind="l2") for c in "qk")
-        v = g.linear(h, (heads, dv), "W_v")
-        beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
-        gate = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
-        o = g.delta_rule(q, k, v, gate, beta, "o", memory=Mono.of(seq=1), erase=False)
-        g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
-        return g
-
-    kwargs = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
-                  batch=1, seq=8, seeds=3, positions=Mono.of(seq=1), gradient_scale="init")
-    pure = derive_for(graph(), ADAM, Assumptions(desiderata=()))
-    default = derive_for(graph(), ADAM)
+    # own inputs: values and gates of the scores' input meet them at each position, a coherent read pinned below
+    graph = _sequence_graph(Mono.of(seq=1), False, own_inputs=True)
+    pure = derive_for(graph, ADAM, Assumptions(desiderata=()))
+    default = derive_for(graph, ADAM)
     assert pure.params["W_v"].sigma.get("seq") == -1 and default.params["W_v"].sigma.get("seq") == -2
     for assumptions in (Assumptions(desiderata=()), Assumptions()):
-        checks = conformance(graph(), ADAM, "seq", assumptions=assumptions, **kwargs)
+        checks = conformance(graph, ADAM, "seq", assumptions=assumptions, **SEQUENCE_KWARGS)
         assert max(abs(c.error) for c in checks) > 0.8 and len([c for c in checks if abs(c.error) > 0.25]) >= 15
 
 
 def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():
-    """Linear attention without decay (memory = T): at init the read grows at least like the CLT reading T^1/2 and at
-    most like the aligned T^1. Measured ~T^0.76: q, k and v are computed from the same input, so the scores' sum over
-    the memory has a coherent part of relative size ~ d^-1/2 that dominates once T exceeds ~ d (the stated
-    'uncorrelated scores' approximation; the same input-correlation as softmax attention's backward)."""
-    checks = _sequence_checks(Mono.of(seq=1), False, decay=False)
+    """Linear attention without decay (memory = T), values and gates of their own inputs: at init the read's measured
+    exponent along T lies within 0.1 of [1/2, 1] (the CLT and aligned readings; ~0.45 measured) and the engine reads
+    T^1/2. (Of the scores' input: coherent, `test_a_growing_memory_over_maps_of_the_scores_input_is_coherent`.)"""
+    # own inputs: values and gates of the scores' input meet them at each position, a coherent read pinned below
+    checks = _sequence_checks(Mono.of(seq=1), False, decay=False, own_inputs=True)
     c, v = checks[("forward", "o")], checks[("forward", "W_v")]
     memory_slope = c.measured - v.measured
     assert 0.5 - 0.1 <= memory_slope <= 1.0 + 0.1, memory_slope
     assert c.engine - v.engine == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("decay", [True, False])
+def test_a_growing_memory_over_maps_of_the_scores_input_is_coherent(decay):
+    """Values and gates of the fixed-size input the scores read meet them at each position (E[(q . k_s) v_s] does not
+    vanish with T): the read over the declared growing memory is read as a coherent sum (claims.DELTA_RULE_READOUT_MOMENT
+    (1): T, not the CLT T^1/2). With a decay gate the effective memory is O(1) and the reading is only an upper bound
+    (the declaration is inconsistent; this test checks the record and the derived assumption, not the executed read,
+    which `test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms` measures)."""
+    from tensor_engine.provenance import correlated_operands
+    graph = _sequence_graph(Mono.of(seq=1), False, decay)
+    assert str(correlated_operands(graph)[0][0]).startswith(
+        "o: delta_rule reads q and W_v as independent at init, but both read 'W_x', 'x' at the same coordinates, "
+        "averaged over a count growing along seq: read as a coherent (LLN) sum")
+    assert derive_for(graph, ADAM).assumptions.coherent_averages == ("o",)
+
+
+def test_a_coherent_growing_memory_conforms():
+    """Without decay, over a scores' input of 4 features its values and gates also map: the engine's read exponent along
+    T over the values' is the coherent 1 and the executed one over T = 32..512 is within 0.15 of the engine's (E[o^2]
+    = a T + b T^2: the CLT part fades as T grows; -0.18 over T = 8..128)."""
+    graph = _sequence_graph(Mono.of(seq=1), False, decay=False)
+    kwargs = {**SEQUENCE_KWARGS, "base": {**SEQUENCE_KWARGS["base"], "in": 4}, "ratios": (4, 16, 64)}
+    checks = {(c.quantity, c.name): c for c in conformance(graph, ADAM, "seq", **kwargs)}
+    c, v = checks[("forward", "o")], checks[("forward", "W_v")]
+    assert c.engine - v.engine == pytest.approx(1) and abs(c.error) < 0.15, str(c)
+
+
+def test_a_fixed_memory_over_maps_of_the_scores_input_is_read_given_it():
+    """Over a fixed memory the meeting across positions is an O(1) constant (`GIVEN_INPUT`, stated), as an attention's
+    over a fixed count: no refusal, nothing found."""
+    from tensor_engine.provenance import GIVEN_INPUT, correlated_operands
+    found, stated = correlated_operands(_sequence_graph(None, True))
+    assert found == [] and [s.name for s in stated] == [GIVEN_INPUT.name]
 
 
 # ===== the short convolution ========================================================================================
@@ -654,3 +705,23 @@ def test_frontend_refuses_a_short_conv_weight_that_is_not_a_parameter():
 
     with pytest.raises(FrontendError, match="parameter"):
         trace(Bad, TOKENS, (32, 64), {"idx": "BT"})
+
+
+@pytest.mark.parametrize("primitive", ["shortconv", "delta_rule"])
+def test_init_rms_prediction_needs_the_sequence_length(primitive):
+    """No silent T = 1 for a missing extent: the prediction raises (a TypeError from the position range)."""
+    if primitive == "shortconv":
+        g = Graph()
+        h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+        g.loss(g.linear(g.shortconv(h, g.dim("kernel"), "conv"), g.dim("out"), "W_out"))
+        sizes = {"in": 4, "d": 4, "kernel": 3, "out": 4}
+    else:
+        g = _sequence_graph(None, True)
+        sizes = {"in": 4, "d": 4, "heads": 2, "dk": 4, "dv": 4, "hv": 8, "out": 4}
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(sizes, {"width": 1.0}, {}))
+    op = next(op for op in g.ops if op.kind == primitive)
+    xs = [(1.0, 0.0)] * len(op.inputs)
+    assert of(op).predict(op, xs, replace(model.ctx, seq_len=4))[0] > 0
+    with pytest.raises(TypeError):
+        of(op).predict(op, xs, replace(model.ctx, seq_len=None))

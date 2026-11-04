@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 from functools import lru_cache
-import math
 
 import torch
 import torch.nn as nn
@@ -56,15 +55,13 @@ def initialize(cfg, model):
         with torch.random.fork_rng():   # building the probe models must not shift the init draws: muP = SP at base width
             shapes = _width_scaled_shapes(cfg) if cfg.arm == "mup" else {}
         ntilde = cfg.width / cfg.mup_base_width
+        # TP5 Table 3: init variance 1/fan_in (hidden), 1/fan_in² (output) against SP's constant std
+        std_factor = {"hidden": ntilde**-0.5, "output": 1 / ntilde}
         with torch.no_grad():
             for name, parameter in model.named_parameters():
                 if parameter.ndim < 2:
                     continue
-                std = cfg.sp_init_std
-                kind = shapes.get(name)
-                if cfg.arm == "mup" and kind == "output":
-                    std /= math.sqrt(ntilde)
-                parameter.normal_(0, std)
+                parameter.normal_(0, cfg.sp_init_std * std_factor.get(shapes.get(name), 1))
         info["mup_shapes"] = shapes
         return info
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
@@ -106,10 +103,7 @@ def make_groups(cfg, model, info):
     unknown = set(cfg.role_lr) - set(ROLES)
     if unknown:
         raise ValueError(f"unknown engine role names: {sorted(unknown)}")
-    for group in groups:
-        role = roles[traced.engine_name(group["name"])]
-        group["lr"] *= cfg.role_lr.get(role, 1.0)
-        group["role"] = role
+    apply_role_lr(traced, groups, roles, cfg.role_lr)
     if cfg.engine_hold_betas:
         for group in groups:
             group["betas"] = tuple(cfg.betas)
@@ -292,6 +286,14 @@ def engine_roles(traced, rules):
             raise ValueError(f"{name}: ambiguous role from graph dimensions")
         roles[name] = role
     return roles
+
+
+def apply_role_lr(traced, groups, roles, role_lr):
+    """Tag each engine group with its role and multiply its lr by that role's multiplier (default 1)."""
+    for group in groups:
+        role = roles[traced.engine_name(group["name"])]
+        group["lr"] *= role_lr.get(role, 1.0)
+        group["role"] = role
 
 
 def assert_sparse_matches_dense(model, *_):

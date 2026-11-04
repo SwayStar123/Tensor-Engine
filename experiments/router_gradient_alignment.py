@@ -11,9 +11,9 @@ import torch.nn as nn
 import torch.nn.functional as F
 from scipy.stats import binom
 
-from tensor_engine import ADAM, MUON, EngineOptimizer, derive_for, parameterize, trace
+from tensor_engine import ADAM, MUON, Assumptions, EngineOptimizer, derive_for, parameterize, trace
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.route import route
+from tensor_engine.primitives.route import Route, route
 
 
 class RoutedBlock(nn.Module):
@@ -131,10 +131,22 @@ def _score_sums(model: RoutedBlock, generator: torch.Generator, null_ensembles=5
 
 
 @functools.cache
+def derivation(optimizer, gradient_scale="training"):
+    return derive_for(_traced().graph, optimizer, Assumptions(gradient_scale=gradient_scale))
+
+
+@functools.cache
 def _rules(optimizer):
-    traced = _traced()
-    derivation = derive_for(traced.graph, optimizer)
-    return parameterize(derivation, optimizer)
+    return parameterize(derivation(optimizer), optimizer)
+
+
+def derived_alignment_gap(optimizer):
+    """The derived router-score gradient's exponent on the experts = width ray under the aligned (training) reading
+    over the independent (init) one, which the coordinate shuffle realises: a fully aligned sum's excess slope."""
+    (op,) = [op for op in _traced().graph.ops if op.kind == Route.kind]
+    scores = op.inputs[0].name
+    gap = derivation(optimizer, "training").grad[scores] - derivation(optimizer, "init").grad[scores]
+    return gap.at({"width": 1, "experts": 1})
 
 
 def measure(width: int, seed: int, optimizer, backward_steps: int = 8, batch: int = 4) -> Measurement:
@@ -148,8 +160,8 @@ def measure(width: int, seed: int, optimizer, backward_steps: int = 8, batch: in
     model = RoutedBlock(width, width)
     shape = {"width": width, "experts": width}
     traced.init_(model, rules, shape)
-    groups = traced.param_groups(model, rules, shape, 2e-2, 1e-8, optimizer=optimizer)
-    engine = EngineOptimizer(groups, betas=(0.0, 0.9), momentum=0.0)
+    groups = traced.param_groups(model, rules, shape, 2e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99))
+    engine = EngineOptimizer(groups, momentum=0.0)
     router_before = model.router.weight.detach().clone()
     generator = torch.Generator().manual_seed(10_000 + seed)
     for step in range(backward_steps):
@@ -205,7 +217,8 @@ def run(widths=(8, 12, 16, 24), seeds=(0, 1, 2), backward_steps=8, batch=4):
         calibration = calibrate_null_contrast(measured)
         control_calibration = calibrate_null_contrast(measured, control=True)
         interval = calibration.interval
-        print(f"{optimizer.name}: score {slope(measured, 'score_rms'):+.3f}, "
+        print(f"{optimizer.name}: derived aligned gap {float(derived_alignment_gap(optimizer)):+.3f}, "
+              f"score {slope(measured, 'score_rms'):+.3f}, "
               f"shuffle {slope(measured, 'shuffled_rms'):+.3f}, excess {slope(measured, 'excess'):+.3f}, "
               f"null 95% [{interval[0]:+.3f}, {interval[1]:+.3f}] "
               f"(endpoint 95% CIs [{calibration.endpoint_confidence[0][0]:+.3f}, "
