@@ -2690,17 +2690,16 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     return derivation
 
 
-def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies: dict[str, list[str]],
-                 tested: set[str], moved: dict[str, Mono] | None = None
-                 ) -> dict[tuple[Var, str], tuple[Fraction, Fraction | None]]:
-    """Per (variable, axis) of the parameters ``tested`` of ``graph`` (a copy of ``d.graph`` whose names ``copies`` maps
-    from the originals): its value at ``d``'s rules (a copy's mu times its ``moved`` factor) and its maximum over
-    stability and the imposed desiderata with every other sigma, mu and alpha at theirs (None: unbounded). A sigma ``d``
-    held (`Derivation.given_inits`, zero, ``init_independent_of``'s axes) is not tested."""
-    origin = {c: name for name, cs in copies.items() for c in cs}
+def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies, tested: set[str],
+                 moved: dict[str, Mono] | None = None) -> dict[tuple[Var, str], tuple[Fraction, Fraction | None]]:
+    """Per (variable, axis) of the parameters ``tested`` of ``graph`` (a copy of ``d.graph`` whose names ``copies``,
+    `parts.Copies`, maps from the originals): its value at ``d``'s rules (a copy's mu times its ``moved`` factor) and
+    its maximum over stability and the imposed desiderata with every other sigma, mu and alpha at theirs (None:
+    unbounded). A sigma ``d`` held (`Derivation.given_inits`, zero, ``init_independent_of``'s axes) is not tested."""
+    origin = {c: name for name, cs in copies.params.items() for c in cs}
     init_independent_of, init = d.derived_with
     known = _known(d.graph, d)
-    known.update({c: known[name] for c, name in origin.items() if name in known})
+    known.update({c: known[name] for name, cs in copies.tensors.items() if name in known for c in cs})
     grown = {name: scale for name, (_, scale) in d.pretraining.items()}
     grown.update({c: grown[name] for c, name in origin.items() if name in grown})
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(origin.get(name, name)) == "zero"}
@@ -2733,17 +2732,17 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies: 
     return out
 
 
-def evaluated_copy(d: Derivation, graph: Graph, assumptions: Assumptions, copies: dict[str, list[str]],
+def evaluated_copy(d: Derivation, graph: Graph, assumptions: Assumptions, copies,
                    gradient_scale: GradientScale | None = None) -> Derivation:
-    """``d``'s point evaluated on ``graph`` (a copy of ``d.graph`` whose names ``copies`` maps from the originals, each
-    copy at its original's scales and multipliers), at ``gradient_scale`` if given."""
-    def aliased(values: dict) -> dict:
-        return values | {c: values[name] for name, cs in copies.items() if name in values for c in cs}
+    """``d``'s point evaluated on ``graph`` (a copy of ``d.graph`` whose names ``copies``, `parts.Copies`, maps from the
+    originals, each copy at its original's scales and multipliers), at ``gradient_scale`` if given."""
+    def aliased(values: dict, of: dict[str, list[str]]) -> dict:
+        return values | {c: values[name] for name, cs in of.items() if name in values for c in cs}
 
     if gradient_scale is not None:
         assumptions = replace(assumptions, gradient_scale=gradient_scale)
-    scales = {name: s for name, s in aliased(d.scales).items() if name in graph.params}
-    return _evaluated(graph, scales, assumptions, aliased(d.evaluated_factors))
+    scales = {name: s for name, s in aliased(d.scales, copies.params).items() if name in graph.params}
+    return _evaluated(graph, scales, assumptions, aliased(d.evaluated_factors, copies.tensors))
 
 
 PIECE_STEP = Fraction(1, 8)
