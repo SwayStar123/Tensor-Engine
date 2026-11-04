@@ -456,6 +456,10 @@ class SignOrthogonal(Orthogonal):
         one = reading.rank == "one" and reading.base == 1 and self.momentum == 0
         return dataclasses.replace(self, rank="one" if one else "full")
 
+    def lag_response(self, t, betas, uses):
+        """None: Sign(M) mixes the lags' directions (it has no per-lag response)."""
+        return None
+
     def rank_reading(self, geometry):
         """Without crossings: Sign(M) is spread at every reading but one exact term, which no crossing reaches."""
         reading = super().rank_reading(geometry)

@@ -27,9 +27,9 @@ import torch
 
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
 from tensor_engine.assumptions import NOMINAL_SHAPE_RMS
-from tensor_engine.calculus import (MUON, ORTHOGONAL_LINEAR_BRANCH, RANK_READING, Chain, Elementwise, Grafted,
-                                    Identity, MemoryClass, MemoryClocks, Orthogonal, orthogonal_saturated_branch,
-                                    read_rank)
+from tensor_engine.calculus import (LAG_LIFT, MUON, ORTHOGONAL_LINEAR_BRANCH, RANK_READING, Chain, Elementwise,
+                                    Grafted, Identity, Kronecker, MemoryClass, MemoryClocks, Orthogonal, Rotated,
+                                    lag_count, orthogonal_saturated_branch, read_rank)
 from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP
 from tensor_engine.exponents import ONE
@@ -126,7 +126,8 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     graph = lambda: _transformer_with_uses(base_uses=base_uses)
     a, b = derive_for(graph(), AUTO), derive_for(graph(), explicit)
     geometry = param_geometry(graph())
-    readings = {name: read_rank(geometry[name]) for name, p in graph().params.items() if p.is_matrix}
+    readings = {name: read_rank(geometry[name], lag_count(Orthogonal(), None, geometry[name].base_uses))
+                for name, p in graph().params.items() if p.is_matrix}
     # the embedding reads one column (read fan-in 1 < R): "full", whose counted rank is 1 as well
     lookups = {name for name, g in geometry.items() if g.lookup_only}
     assert lookups and all(readings[name].rank == "full" for name in lookups)
@@ -137,7 +138,8 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
             == format_table(parameterize(b, explicit, MultiplierFree())))
     assert RANK_READING in a.stated
     for name in readings.keys() - lookups:      # no flat-spectrum assumption at rank one
-        assert [x for x in a.param_stated[name] if x is not RANK_READING] == list(b.param_stated[name]), name
+        own = [x for x in a.param_stated[name] if x not in (RANK_READING, LAG_LIFT)]
+        assert own == list(b.param_stated[name]), name
     assert any(r.crossings for r in readings.values()) == (base_uses == 4096)
     for name, reading in readings.items():
         for op in graph().ops:
@@ -405,14 +407,22 @@ def test_momentum_history_rank_and_its_lifted_count():
 
 
 @pytest.mark.parametrize("rank", ["one", "auto", ONE, Mono.of(width=1)])
-def test_a_counted_rank_refuses_slow_memory(rank):
-    """R counts one step's directions; a slow momentum lifts ~1 / (1 - momentum) steps of them, which grows."""
-    with pytest.raises(ValueError, match="slow memory"):
-        Orthogonal(rank=rank, memory_class="slow")
-    assert Orthogonal(rank=rank).memory_class == "fixed"
-    assert Orthogonal(memory_class="slow").cap is None      # "full": every fan is already counted
+def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused_along_the_horizon(rank):
+    """The betas do not scale with the graph's axes, so a slow memory's lag lift is a constant there: the derivation
+    is the fixed one's. Along batch and duration the clocks move the lift (`LAG_LIFT`), which the schedule does not
+    derive: one shared refusal for every transform counting a rank under non-fixed memory, none at "full"."""
+    graph = _transformer_with_uses()
+    slow, fixed = Chain(Orthogonal(rank=rank, memory_class="slow")), Chain(Orthogonal(rank=rank))
+    d = derive_for(graph, slow)
+    assert {n: (r.mu, r.structure) for n, r in d.params.items()} == {
+        n: (r.mu, r.structure) for n, r in derive_for(graph, fixed).params.items()}
+    for counted in (slow, Chain(Kronecker(rank=rank)), Chain(Rotated(rank=rank))):
+        assert counted.transform.memory_class == "slow"
+        with pytest.raises(ValueError, match="counts a rank R under slow memory"):
+            parameterize(derive_for(graph, counted), counted, training=TrainingScale())
+    full = Chain(Kronecker())
+    parameterize(derive_for(graph, full), full, training=TrainingScale())
     # a growing first-moment clock declared on the descriptor contradicts the fixed class wherever it is read
     growing = Chain(Orthogonal(rank=rank), "muon", memory_clocks=MemoryClocks(Mono.of(tokens=1), ONE))
-    graph = _transformer_with_uses()
     with pytest.raises(ValueError, match="first-moment clock D contradicts fixed memory"):
         parameterize(derive_for(graph, growing), growing, training=TrainingScale())

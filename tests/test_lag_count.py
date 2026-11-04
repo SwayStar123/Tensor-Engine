@@ -1,0 +1,88 @@
+"""The lag lift of a counted rank (`calculus.LAG_LIFT`, `lag_count`) against the shipped executors (`execute`, float64):
+on a history of fresh lags (each step's R outer products orthonormal to every earlier one), ||Q_t||_F^2 / ||Q_1||_F^2
+after t steps is the derived lag count L(t), at t = 1, 3 and past the horizon (the first step whose L(t) is within 1% of
+the stationary L, read off the derivation). Muon at its own momentum; Shampoo at its inverse-root refreshes (between
+them its stale roots divide a newer lag by eps, `Kronecker.lag_response`), at the param group's betas. SOAP declares no
+per-lag response: its executed ratio is far from Shampoo's, whose map it would equal in its own eigenbasis.
+
+The identity is exact on orthonormal lags without damping, so the seed null (Haar-random lag bases per seed) measures
+float64 roundoff; the tolerance is ten times its largest relative spread, plus the damping's derived bias where eps
+must stay (Shampoo's roots of the statistics' null space): the weights w_k + eps move L(t) and L(1) each by at most
+eps / min_k w_k(t). Muon runs undamped. The mutant reads the per-step R (L = 1, no lift) and fails.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine.calculus import Kronecker, Orthogonal, Rotated, lag_count
+
+D = torch.float64
+SEEDS = 4
+BETAS = (0.9, 0.95)        # the param group's (a short horizon keeps the history small)
+CASES = {"muon": (Orthogonal(), 0.0), "shampoo": (Kronecker(), 1e-12)}     # (transform, eps)
+
+
+def _horizon(transform, uses) -> int:
+    """The first executed check step whose L(t) is within 1% of the stationary L."""
+    stationary, t = lag_count(transform, BETAS, uses), 1
+    while abs(lag_count(transform, BETAS, uses, t) - stationary) > 1e-2 * stationary:
+        t += 1
+    every = getattr(transform, "every", 1)
+    return t + (-(t - 1)) % every       # a refresh step for a transform with periodic roots
+
+
+def _steps(transform, uses) -> tuple[int, ...]:
+    every = getattr(transform, "every", 1)
+    early = (1, 3) if every == 1 else (1, 1 + every)
+    return (*early, _horizon(transform, uses))
+
+
+def _damping_bias(transform, eps, t) -> float:
+    """The relative bias eps puts on L(t) / L(1): 2 eps / min_k w_k(t), w the bias-corrected statistics' weights."""
+    if eps == 0:
+        return 0.0
+    beta = BETAS[1]
+    return 2 * eps / ((1 - beta) * beta ** (t - 1) / (1 - beta ** t))
+
+
+def _measured(transform, uses, steps, seed, eps) -> dict[int, float]:
+    """||Q_t||_F^2 / ||Q_1||_F^2 at ``steps`` on fresh orthonormal lags of ``uses`` directions each."""
+    n = uses * max(steps) + 8
+    gen = torch.Generator().manual_seed(seed)
+    left, right = (torch.linalg.qr(torch.randn(n, n, generator=gen, dtype=D))[0] for _ in range(2))
+    state, out = {}, {}
+    for t in range(1, max(steps) + 1):
+        lag = slice((t - 1) * uses, t * uses)
+        step = transform.execute(left[:, lag] @ right[:, lag].T, state, t, BETAS, eps)
+        if t in steps:
+            out[t] = float(step.norm() ** 2)
+    return {t: value / out[1] for t, value in out.items()}
+
+
+@pytest.mark.parametrize("uses", [1, 2])
+@pytest.mark.parametrize("name", CASES)
+def test_the_executed_lift_is_the_derived_lag_count(name, uses):
+    transform, eps = CASES[name]
+    steps = _steps(transform, uses)
+    runs = [_measured(transform, uses, steps, seed, eps) for seed in range(SEEDS)]
+    for t in steps:
+        values = np.array([run[t] for run in runs])
+        tolerance = 10 * np.max(np.abs(values / values.mean() - 1)) + _damping_bias(transform, eps, t)
+        derived = lag_count(transform, BETAS, uses, t)
+        assert abs(values.mean() / derived - 1) <= tolerance, (t, values.mean(), derived, tolerance)
+        if t > 1:
+            assert abs(values.mean() / 1.0 - 1) > 100 * tolerance, (t, values.mean())    # the mutant: no lift
+    assert lag_count(transform, BETAS, uses, steps[-1]) > 1.3     # the lift past the horizon is not small
+
+
+def test_soap_has_no_per_lag_response():
+    """SOAP's second moment stays in the coordinates it was accumulated in; a refresh reorders the lags against it, so
+    past step one an older lag is divided by ~eps: the executed ratio is far from Shampoo's lag count, the map SOAP
+    would equal in its own eigenbasis, and no lag count is derived."""
+    soap, shampoo = Rotated(), Kronecker()
+    assert lag_count(soap, BETAS, 1) is None
+    t = 1 + soap.every
+    runs = [_measured(soap, 1, (1, t), seed, CASES["shampoo"][1])[t] for seed in range(SEEDS)]
+    assert min(runs) > 10 * lag_count(shampoo, BETAS, 1, t)

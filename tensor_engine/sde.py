@@ -73,6 +73,10 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
             raise ValueError(f"{name}: missing batch/duration assumptions")
         group = training[name] if isinstance(training, Mapping) else training
         data = optimizer.rule_data_for(r.param, r.geometry)
+        if data.memory_class is not MemoryClass.FIXED and data.transform.cap is not None:
+            raise ValueError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
+                             "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
+                             "with the memory clocks along batch and duration, and the schedule does not derive it")
         try:
             result[name] = schedule(data, group, exposure=exposures[name],
                                     parameter_scale=(parameter_scales or {}).get(name))
