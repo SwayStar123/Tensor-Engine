@@ -43,8 +43,9 @@ class Crossover:
     """At op ``tensor``'s ``quantity`` rule, the claim term of exponent ``dropped`` along ``axis`` falls below the one
     of exponent ``leading`` while the counts in ``base`` are fixed along it: ``leading`` holds above ``crossover``
     (``holds`` "above"). ``holds`` "below": a min's exponent ``leading`` holds only below it and is ``dropped`` past it
-    (the rank reading's: kind "alternatives", exact, at the conservative end of its step-one and lag-lifted ratios,
-    ``constant`` the lag lift, `calculus.LAG_LIFT`). ``crossover``: the ratio to the base build
+    (the rank reading's: kind "alternatives", per side the more conservative of its step-one and lag-lifted
+    crossings, ``constant`` the lift L the R term was multiplied by there, counts unlifted, `calculus.LAG_LIFT`).
+    ``crossover``: the ratio to the base build
     where they are equal (None: a base unknown); ``kind``: `Claim.terms_kind`; ``constant``: the terms' constants'
     ratio there (None: not derived, read as 1); ``unit``: the non-count arguments the terms differ in, read at 1 (both
     `UNIT_CROSSOVER_CONSTANT`); ``under``: the claim's `Claim.identity_under`; ``conservative``: ``crossover`` is an

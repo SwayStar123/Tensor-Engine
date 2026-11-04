@@ -623,9 +623,11 @@ class Wrapper(Transform):
     full_rank_rms = _inner_hook("full_rank_rms")
 
     def rank_reading(self, geometry):
-        """The inner's reading, lifted by this wrapper's own `lag_response` (none unless it declares one)."""
+        """The inner's reading, lifted by this wrapper (over the inner the reading was lifted by) through its own
+        `lag_response` (none unless it declares one)."""
         reading = self.inner.rank_reading(geometry)
-        return None if reading is None else dataclasses.replace(reading, lifted_by=self)
+        return None if reading is None else dataclasses.replace(
+            reading, lifted_by=dataclasses.replace(self, inner=reading.lifted_by))
 
     def __post_init__(self):
         self.memory_class       # raises at construction if the inner's class is not the one the wrapper imposes
@@ -1237,18 +1239,20 @@ LAG_LIFT = Stated(
     "lag lift",
     "Past step one the rank-dependent map acts on a filtered history whose lags bring fresh directions: its update is "
     "sum_k a_k U_k V_k^T over lag k's R directions, a_k the outermost transform's per-lag amplitude "
-    "(`Transform.lag_response`, from its declared filter and map), so the R term is L R with "
+    "(`Transform.lag_response`, from its declared filter and map), so the R term is L(R) R with "
     "L = sum_k a_k^2 / a_0(1)^2 (`lag_count`, stationary); the input-set cap is not lifted (every lag reads the same "
-    "inputs). The derived exponents hold on the stretch where both the step-one and the lifted terms give them, so a "
-    "rank crossing is the more conservative of the two (the lift can also add one: R below a fan at the base but "
-    "L R above it). L depends on R (Muon's quintic reads 1 / sqrt(R)): it is read at the base R, so it is derived "
-    "only along axes R does not grow on, and is undetermined (read at 1, `UNIT_CROSSOVER_CONSTANT`) along R's own. "
-    "The stationary sum spans many lags, so the fresh-lag premise holds only while L R is below the fan it is "
-    "compared with: a lifted crossing is where the lifted history first fills that fan, the end of the premise, not "
-    "a point past it. L is undetermined where the outermost transform declares no per-lag response: Shampoo (its "
-    "filters are the param group's betas, unknown at derivation), SOAP, Sinkhorn, Sign(M), grafts and wrappers that "
-    "change the filter, the map or the step's norm. The betas move along batch and duration with non-fixed memory, "
-    "which `sde.parameter_schedules` refuses for a counted rank.")
+    "inputs). The derived exponents hold where both the step-one and the lifted terms give them, so a rank crossing "
+    "is the more conservative of the two per side (the lift can also add one: R below a fan at the base but L R "
+    "above it); its constant is the L it was computed at (1 at step one), its counts unlifted. L depends on R (Muon's "
+    "quintic reads 1 / sqrt(R)) and L(R) R is not monotone, so along an axis R grows on the lifted term's meetings "
+    "are bracketed on a grid of 2^(1/8) in the ratio, up to past the L = 1 meeting and R = 2^40 (where L is taken "
+    "settled), and refined by bisection: two meetings within one grid step are missed. The stationary sum spans many "
+    "lags, so the fresh-lag premise holds only while L R is below the term it is compared with: a lifted crossing is "
+    "where the lifted history first fills that term, the end of the premise, not a point past it. L is undetermined "
+    "(the step-one crossing, read at 1, `UNIT_CROSSOVER_CONSTANT`) where the outermost transform declares no per-lag "
+    "response: Shampoo (its filters are the param group's betas, unknown at derivation), SOAP, Sinkhorn, Sign(M), "
+    "grafts, Dual in a max of uses, and every wrapper but UnitRMS by shape. The betas move along batch and duration "
+    "with non-fixed memory, which `sde.parameter_schedules` refuses for a counted rank.")
 
 
 @dataclass(frozen=True)
@@ -1277,40 +1281,101 @@ class RankReading:
     terms: tuple[BaseCount, ...]
     derived: tuple[tuple[str, Fraction], ...]
 
-    def lift(self, axis: str) -> float | None:
-        """L along ``axis`` (`LAG_LIFT`): None where the lifting transform declares no response or R grows on it."""
-        uses = self.terms[0]
-        if uses.size.get(axis) != 0 or self.lifted_by.lag_response(1, uses.base) is None:
-            return None
-        return lag_count(self.lifted_by, uses.base)
-
-    def lifted(self, axis: str) -> tuple[RankCrossing, ...] | None:
-        """The crossings along ``axis`` with R lifted by L (None: L undetermined)."""
-        if (lift := self.lift(axis)) is None:
-            return None
-        uses = self.terms[0]
-        terms = [dataclasses.replace(uses, what=f"{uses.what} x lag lift {lift:.4g}", base=lift * uses.base),
-                 *self.terms[1:]]
-        first = min(terms, key=lambda c: (c.base, c.size.get(axis), c.input not in ("uses", "input_set")))
-        return tuple(_crossings(axis, dict(self.derived)[axis], first, terms))
-
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
         """The crossings as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives"), per
-        axis and side the more conservative of the step-one and lifted ones, the lift L their constant (1 where R is
-        not one of their terms; None, read at 1, where L is undetermined)."""
+        axis and side the more conservative of the step-one ones (constant 1) and the lifted ones (`_lifted_crossings`,
+        constant the L they were computed at where R is one of their terms); the step-one ones with constant None
+        (read at 1) where R is one of their terms and L is undetermined."""
+        undetermined = self.lifted_by.lag_response(1, self.terms[0].base) is None
         out = []
-        for axis, _ in self.derived:
-            step = [c for c in self.crossings if c.axis == axis]
-            lifted, lift = self.lifted(axis), self.lift(axis)
+        for axis, derived in self.derived:
+            found = [(c, None if undetermined and _reads_uses(c) else 1.0) for c in self.crossings if c.axis == axis]
+            if not undetermined:
+                found += _lifted_crossings(axis, derived, self.terms, self.lifted_by)
             for holds, pick in (("above", max), ("below", min)):
-                found = [c for c in (*step, *(lifted or ())) if c.holds == holds]
-                if not found:
-                    continue
-                c = pick(found, key=lambda c: c.ratio)
-                involves = any(count.input == "uses" for count in c.counts)
-                out.append(Crossover(tensor, "delta", axis, RANK_READING.name, "alternatives", c.derived, c.other,
-                                     c.counts, c.ratio, 1, lift if involves else 1.0, (), True, self.stated, holds))
+                if side := [(c, constant) for c, constant in found if c.holds == holds]:
+                    c, constant = pick(side, key=lambda pair: pair[0].ratio)
+                    out.append(Crossover(tensor, "delta", axis, RANK_READING.name, "alternatives", c.derived, c.other,
+                                         c.counts, c.ratio, 1, constant, (), True, self.stated, holds))
         return tuple(out)
+
+
+def _reads_uses(crossing: RankCrossing) -> bool:
+    return any(count.input == "uses" for count in crossing.counts)
+
+
+_SETTLED = 2.0 ** 40        # the R past which a lag lift is taken settled (Muon's: 1 to 1e-4 from R = 2^28)
+
+
+@functools.lru_cache(maxsize=None)
+def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...],
+                      transform: Transform) -> tuple[tuple[RankCrossing, float], ...]:
+    """The crossings along ``axis`` (ratios >= 1) bounding where ``derived`` is the exponent of the min of ``terms``
+    with R (the first) lifted to L(R) R by ``transform`` (`LAG_LIFT`), each with its constant: the L at it where R is
+    one of its terms, else 1. The min's term changes only where two terms meet: the fixed terms' meetings in closed
+    form, the lifted R's with each fixed term bracketed and bisected; between meetings the min term is the one at the
+    midpoint. The first stretch of ``derived`` ends in a "below" crossing, the last starts with an "above" one."""
+    uses, others = terms[0], terms[1:]
+    e_r = float(uses.size.get(axis))
+
+    def lift(s):            # L at the R of log ratio s (the use count's own, also where a smaller term caps it)
+        return lag_count(transform, uses.base * math.exp(e_r * s))
+
+    def log_value(term, s):
+        own = math.log(term.base) + float(term.size.get(axis)) * s
+        return own + math.log(lift(s)) if term is uses else own
+
+    meetings = {0.0}
+    for i, a in enumerate(others):
+        for b in others[i + 1:]:
+            if (gap := float(a.size.get(axis) - b.size.get(axis))) != 0:
+                meetings.add((math.log(b.base) - math.log(a.base)) / gap)
+    step = math.log(2) / 8
+    for other in others:
+        slope = e_r - float(other.size.get(axis))
+
+        def gap(s):
+            return log_value(uses, s) - log_value(other, s)
+        if e_r == 0:            # L constant along the axis: one meeting in closed form, if the slopes differ
+            if slope != 0:
+                meetings.add(-gap(0.0) / slope)
+            continue
+        settled = (math.log(_SETTLED) - math.log(uses.base)) / e_r
+        asymptote = 0.0 if slope == 0 else (math.log(other.base) - math.log(uses.base)) / -slope
+        grid = np.arange(0.0, max(settled, asymptote, 0.0) + 2 * step, step)
+        values = [gap(s) for s in grid]
+        for (s0, g0), (s1, g1) in zip(zip(grid, values), zip(grid[1:], values[1:])):
+            if g0 == 0:
+                meetings.add(float(s0))
+            elif g0 * g1 < 0:
+                for _ in range(60):
+                    mid = (s0 + s1) / 2
+                    s0, s1 = (mid, s1) if gap(mid) * g0 > 0 else (s0, mid)
+                meetings.add(float((s0 + s1) / 2))
+    points = sorted(m for m in meetings if m >= 0)
+    mids = [(a + b) / 2 for a, b in zip(points, points[1:])] + [points[-1] + 1]
+    mins = [min(terms, key=lambda term: log_value(term, s)) for s in mids]
+    holds = [Fraction(term.size.get(axis)) == derived for term in mins]
+
+    def crossing(i, side):      # at points[i], between the min terms of intervals i - 1 and i
+        before, after = mins[i - 1], mins[i]
+        other = Fraction((after if side == "below" else before).size.get(axis))
+        c = RankCrossing(axis, side, derived, other, math.exp(points[i]), (before, after))
+        return c, lift(points[i]) if uses in c.counts else 1.0
+    if not any(holds):
+        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), 1.0, (mins[0],)),
+                 lift(0.0) if mins[0] is uses else 1.0),)
+    out = []
+    first = holds.index(True)
+    end = next((i for i in range(first, len(holds)) if not holds[i]), None)
+    if end is not None:
+        out.append(crossing(end, "below"))
+    start = len(holds) - 1 - holds[::-1].index(True)
+    while start > 0 and holds[start - 1]:
+        start -= 1
+    if start > 0:
+        out.append(crossing(start, "above"))
+    return tuple(out)
 
 
 def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:

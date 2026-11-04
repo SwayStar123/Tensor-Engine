@@ -1,10 +1,11 @@
 """The lag lift of a counted rank (`calculus.LAG_LIFT`, `lag_count`) against the shipped executors (`execute`, float64):
 on a history of fresh lags (each step's R outer products orthonormal to every earlier one), ||Q_t||_F^2 / ||Q_1||_F^2
 after t steps is the derived lag count L(t), at t = 1, 3 and past the horizon (the first step whose L(t) is within 1% of
-the stationary L). Muon through the engine's `Orthogonal.lag_response` at its own momentum. Shampoo declares none (its
-filters are the param group's betas, unknown at derivation): its per-lag response h_k w_k^-(e_left + e_right) is this
-test's oracle, checked at the group's betas at its inverse-root refreshes (between them its stale roots divide a newer
-lag by eps). SOAP has no per-lag response: its executed ratio is far from Shampoo's, whose map it would equal in its own
+the stationary L). Muon through the engine's `Orthogonal.lag_response` at its own momentum: an engine check. Shampoo
+declares none (its filters are the param group's betas, unknown at derivation), so its branch is not an engine check:
+it is the executor evidence behind the findings entry, its per-lag response h_k w_k^-(e_left + e_right) this test's own
+formula, checked at the group's betas at its inverse-root refreshes (between them its stale roots divide a newer lag
+by eps). SOAP has no per-lag response: its executed ratio is far from Shampoo's, whose map it would equal in its own
 eigenbasis.
 
 The identity is exact on orthonormal lags without damping, so the seed null (Haar-random lag bases per seed) measures
