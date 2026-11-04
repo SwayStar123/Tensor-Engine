@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import functools
 import sys
 import types
 from dataclasses import dataclass
@@ -142,6 +143,14 @@ class _Collector(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+@functools.cache
+def _collected(file: str, source: str) -> _Collector:
+    """The conditionals of ``source`` (read only once visited: one parse per process, not per recorder)."""
+    collector = _Collector(file, source)
+    collector.visit(ast.parse(source))
+    return collector
+
+
 def _code_objects(module: types.ModuleType) -> list[types.CodeType]:
     """The code objects of the functions the module defines (module level and class bodies, nested functions,
     lambdas and comprehensions through `co_consts`)."""
@@ -186,9 +195,7 @@ class BranchRecorder:
         self.collectors: dict[str, _Collector] = {}
         for module in modules:
             source = Path(module.__file__).read_text(encoding="utf-8")
-            collector = _Collector(self.files[module.__file__], source)
-            collector.visit(ast.parse(source))
-            self.collectors[module.__file__] = collector
+            self.collectors[module.__file__] = _collected(self.files[module.__file__], source)
         self._depth = 0
         self._branches: set[tuple[types.CodeType, int, int]] = set()
         self._handled: set[tuple[types.CodeType, int]] = set()
