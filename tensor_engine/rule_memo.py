@@ -1,41 +1,76 @@
 """A memo of the change rules a sweep runs (`solve._delta_terms` on a `solve._EvalContext`), scoped to the outermost
-`solve._derived_propagation` (`scope`: no op, claim or rule set changes inside). `recorded` also serves
-`provenance.built_parts`; `forward_terms` the forward rules; `once` other rule evaluations that read only their key."""
+`solve._derive` or `solve._derived_propagation` (`scope`: no op, claim or rule set changes inside). `recorded` also
+serves `provenance.built_parts`; `forward_terms` the forward rules; `once` other rule evaluations that read only their
+key. Assumptions are keyed by representation (`canonical`)."""
 from __future__ import annotations
 
 import contextlib
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
 
 from .claims.core import claim_terms_used, claims_used, log_claim_reads, regimes_active
-from .exponents import exact_key
+from .exponents import Envelope, exact_key
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS
 
 _MEMO: ContextVar[dict | None] = ContextVar("rule_memo", default=None)
 _POOL: ContextVar[dict | None] = ContextVar("rule_memo_pool", default=None)
 _ONCE: ContextVar[dict | None] = ContextVar("rule_memo_once", default=None)
+_CANONICAL: ContextVar[tuple[dict, dict] | None] = ContextVar("rule_memo_canonical", default=None)
 
 
 @contextlib.contextmanager
-def scope():
-    """A memo for the evaluations inside, unless an enclosing scope has one."""
-    if _MEMO.get() is not None:
-        yield
-        return
-    token, pool_token, once_token = _MEMO.set({}), _POOL.set({}), _ONCE.set({})
+def scope(derivation: bool = False):
+    """A memo for the evaluations inside, unless an enclosing scope has one. ``derivation``: one derivation's, whose
+    equal assumptions (`canonical`) are its own even inside an enclosing scope (another derivation's equal assumptions
+    can come with other hidden state, e.g. its zero set)."""
+    canonical_token = _CANONICAL.set(({}, {})) if derivation or _MEMO.get() is None else None
     try:
-        yield
+        if _MEMO.get() is not None:
+            yield
+            return
+        token, pool_token, once_token = _MEMO.set({}), _POOL.set({}), _ONCE.set({})
+        try:
+            yield
+        finally:
+            _ONCE.reset(once_token)
+            _POOL.reset(pool_token)
+            _MEMO.reset(token)
     finally:
-        _ONCE.reset(once_token)
-        _POOL.reset(pool_token)
-        _MEMO.reset(token)
+        if canonical_token is not None:
+            _CANONICAL.reset(canonical_token)
 
 
 def _pooled(key, value):
     """The scope's one ``value`` for an exact ``key`` (thousands of entries repeat a few hundred logs and terms)."""
     pool = _POOL.get()
     return value if pool is None else pool.setdefault(key, value)
+
+
+def _exact(value):
+    """``value`` as a key of its representation: `exact_key` on envelopes, frozen value dataclasses field by field,
+    objects compared by identity (a graph's tensors) as themselves."""
+    if isinstance(value, Envelope):
+        return exact_key(value)
+    if isinstance(value, tuple):
+        return tuple, tuple(map(_exact, value))
+    if is_dataclass(value) and type(value).__eq__ is not object.__eq__:
+        return type(value), tuple(_exact(getattr(value, f.name)) for f in fields(value))
+    return type(value), value
+
+
+def canonical(assumptions):
+    """The scope's (or its derivation's, `scope`) first assumptions object equal to ``assumptions`` in representation
+    (`_exact`), kept alive by the scope: memos key on its id, so equal assumptions built separately share entries
+    (outside a scope: itself)."""
+    maps = _CANONICAL.get()
+    if maps is None:
+        return assumptions
+    by_id, by_value = maps
+    found = by_id.get(id(assumptions))
+    if found is None:
+        found = by_id[id(assumptions)] = assumptions, by_value.setdefault(_exact(assumptions), assumptions)
+    return found[1]
 
 
 def _frozen(terms: dict) -> tuple:
@@ -196,8 +231,8 @@ def _call(key: tuple, ctx, compute, freeze, emitting: bool):
         if emitting:
             ctx.emitted = view.emitted
     if view.complete:
-        entries.append(_Entry(ctx.assumptions, tuple(view.reads), tuple(view.effects), _pooled_logs(logs), view.channel,
-                              _frozen(view.emitted) if emitting else None, freeze(terms)))
+        entries.append(_Entry(canonical(ctx.assumptions), tuple(view.reads), tuple(view.effects), _pooled_logs(logs),
+                              view.channel, _frozen(view.emitted) if emitting else None, freeze(terms)))
     return None, terms
 
 
@@ -208,7 +243,7 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     if memo is None or regimes_active():        # (a replay would skip the regimes the rule reads inside `regimes_read`)
         return compute(op, xs, change, live, frozen, ctx)
     # the rule's arguments; what else it reads of ``ctx`` is checked per entry (`_Entry.holds`)
-    key = (op, id(ctx.assumptions), ctx.deviation_axis, exact_key(xs),
+    key = (op, id(canonical(ctx.assumptions)), ctx.deviation_axis, exact_key(xs),
            tuple(exact_key(change[t][c]) for t in op.inputs for c in CHANGE_CHANNELS),
            param_key(live), param_key(frozen))
     replayed, terms = _call(key, ctx, lambda view: compute(op, xs, change, live, frozen, view), _frozen, True)
@@ -221,7 +256,7 @@ def forward_terms(compute, op, xs: list, p, ctx) -> list:
     memo = _MEMO.get()
     if memo is None or regimes_active():        # (a replay would skip the regimes the rule reads)
         return compute(op, xs, p, ctx)
-    key = ("forward", op, id(ctx.assumptions), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))
+    key = ("forward", op, id(canonical(ctx.assumptions)), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))
     replayed, terms = _call(key, ctx, lambda view: compute(op, xs, p, view),
                             lambda found: _pooled(("forward", exact_key(found)), tuple(found)), False)
     return terms if replayed is None else list(replayed)

@@ -1101,7 +1101,7 @@ def _along(d, axis: str) -> _Along:
     from . import solve
     from .rules import ParamScales
     rates = {axis: Fraction(1)}
-    graph = d.graph.along(rates)
+    graph = solve.along_graph(d.graph, rates)
     scales = {name: ParamScales(*(None if m is None else along_scale(m, rates) for m in (s.sigma, s.mu, s.grown)))
               for name, s in d.scales.items()}
     return _Along(graph, solve._along_assumptions(d.assumptions, rates, d.graph, graph), scales,

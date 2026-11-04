@@ -185,17 +185,20 @@ def _shifted_group(disjunctions: Sequence[Sequence[Row]], group: Sequence[int]) 
             and all(shifted(disjunctions[group[0]], disjunctions[d]) for d in group[1:]))
 
 
+def _offsets(alternatives: Sequence[Row]) -> tuple:
+    """A disjunction's alternatives less its first: equal for two disjunctions exactly when they are `shifted` (A_k -
+    B_k = A_0 - B_0 for every k is A_k - A_0 = B_k - B_0)."""
+    return tuple((frozenset(form.items()), bound)
+                 for form, bound in (_shift(row, alternatives[0]) for row in alternatives))
+
+
 def merged(disjunctions: Sequence[Sequence[Row]]) -> list[list[int]]:
     """The disjunctions' indices in groups `shifted` from their first member, ordered by it (`shifted` is an
-    equivalence)."""
-    groups: list[list[int]] = []
+    equivalence, keyed by `_offsets`)."""
+    groups: dict[tuple, list[int]] = {}
     for k, alternatives in enumerate(disjunctions):
-        group = next((group for group in groups if shifted(disjunctions[group[0]], alternatives)), None)
-        if group is None:
-            groups.append([k])
-        else:
-            group.append(k)
-    return groups
+        groups.setdefault(_offsets(alternatives), []).append(k)
+    return list(groups.values())
 
 
 def adjusted(row: Row, fixed: dict[int, Fraction]) -> Fraction:

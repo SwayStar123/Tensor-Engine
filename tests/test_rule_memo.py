@@ -10,7 +10,7 @@ import pytest
 import tensor_engine
 from tensor_engine import ADAM, DUAL, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
-from tensor_engine.assumptions import Stated
+from tensor_engine.assumptions import Propagation, Stated
 from tensor_engine.claims.core import (_TERMS_USED, _USED, claim_terms_used, claims_used, log_claim_reads, read_under,
                                        regimes_read)
 from tensor_engine.claims.linear import LINEAR_INIT_FORWARD
@@ -413,11 +413,13 @@ def test_forward_and_once_calls_inside_regimes_read_run_each_time():
 
 
 def test_the_unattained_gradients_memo_hits_equal_fresh_and_a_changed_key_misses(monkeypatch):
-    """`solve._unattained_gradients` is keyed on the graph, the assumptions object and the zero-init set."""
+    """`solve._unattained_gradients` is keyed on the graph, the assumptions by representation (`rule_memo.canonical`:
+    an equal copy hits, equal envelopes printed differently miss) and the zero-init set."""
     graph, _ = tied_depth_stack_case()
     other_graph, _ = tied_depth_stack_case()
     assumptions = derive_for(graph, ADAM).assumptions
     twin = replace(assumptions)
+    printed = [replace(assumptions, propagation=Propagation(default=envelope)) for envelope in EQUAL_ENVELOPES]
     computed = []
     real = solve._unattained_gradients_of
     monkeypatch.setattr(solve, "_unattained_gradients_of", lambda *args: computed.append(1) or real(*args))
@@ -432,12 +434,14 @@ def test_the_unattained_gradients_memo_hits_equal_fresh_and_a_changed_key_misses
         assert unattained() == fresh and unattained() == fresh and len(computed) == 1          # a hit equals fresh
         unattained()[0].add("mutated")
         assert unattained() == fresh                                                    # callers get copies
+        assert unattained(a=twin) == fresh and len(computed) == 1                      # an equal copy hits
         unattained(zero={"W_up"})
         unattained(zero=set())
-        unattained(a=twin)
+        unattained(a=printed[0])
+        unattained(a=printed[1])
         unattained(graph=other_graph)
-        assert len(computed) == 5                                      # each changed key component missed
-        assert unattained(zero={"W_up"}) == real(graph, assumptions, {"W_up"}) and len(computed) == 5
+        assert len(computed) == 6                                      # each changed key component missed
+        assert unattained(zero={"W_up"}) == real(graph, assumptions, {"W_up"}) and len(computed) == 6
 
 
 def _product(other_input: bool) -> Graph:
@@ -488,7 +492,8 @@ def test_replays_inside_a_derivation_reading_a_structural_fact_change_nothing(mo
 
 def test_a_shared_memo_replays_no_entry_of_another_derivation_of_the_same_graph(monkeypatch):
     """Two derivations of one graph (its ops the same objects) under one enclosing memo, differing in a zero set: the
-    second replays only its own entries (the key's `Assumptions` identity), and each equals its unmemoised result."""
+    second replays only its own entries (each derivation's own `rule_memo.canonical` assumptions), and each equals its
+    unmemoised result."""
     runs = [lambda: derive_for(_one_graph(), ADAM), DERIVATIONS["zero W_b"]]
     replays = counted_replays(monkeypatch)
     with rule_memo.scope():
@@ -501,3 +506,37 @@ def test_a_shared_memo_replays_no_entry_of_another_derivation_of_the_same_graph(
     monkeypatch.undo()
     memo_off(monkeypatch)
     assert [first, second] == [observed(run)[1] for run in runs]
+
+
+def test_along_copies_are_shared_per_graph_and_rates_within_a_scope():
+    """`solve.along_graph`: one `Graph.along` copy per graph and rates in a scope (equal to a fresh copy), another for
+    other rates or another graph, a fresh one outside a scope."""
+    graph, _ = tied_depth_stack_case()
+    rates = {"width": F(1), "depth": F(2)}
+    with rule_memo.scope():
+        copy = solve.along_graph(graph, rates)
+        assert solve.along_graph(graph, dict(rates)) is copy
+        assert solve.along_graph(graph, {"width": F(1)}) is not copy
+        assert solve.along_graph(tied_depth_stack_case()[0], rates) is not copy
+    assert solve.along_graph(graph, rates) is not copy
+
+    def described(g):
+        return ([(name, str(dim.size)) for name, dim in g.dims.items()]
+                + [(op.output.name, op.kind, str(op.attrs)) for op in g.ops] + [str(g.seq), str(g.positions)])
+    assert described(copy) == described(graph.along(rates))
+
+
+def test_the_held_retry_reuses_the_first_attempts_evaluations_and_changes_nothing(monkeypatch):
+    """moe_block under SGD refuses its floated router init and derives again with it held (`solve._derive`): the retry
+    shares the first attempt's memo (the cheap steps' implied shares are derived once each, equal assumptions share
+    entries by representation), and the result equals the unmemoised derivation's."""
+    implied = []
+    real = solve.derive_propagation
+    monkeypatch.setattr(solve, "derive_propagation", lambda d: implied.append(id(d)) or real(d))
+    memoised = observed(lambda: derive_for(moe_block(), SGD))
+    assert "every crossed fan's init: held" in memoised[1] and len(implied) == len(set(implied))
+    calls = len(implied)
+    implied.clear()
+    memo_off(monkeypatch)
+    plain = observed(lambda: derive_for(moe_block(), SGD))
+    assert len(implied) > calls and plain[1] == memoised[1]
