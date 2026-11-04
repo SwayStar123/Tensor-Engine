@@ -95,7 +95,7 @@ def own_rows(graph: Graph, prov: InitProvenance) -> dict[str, OwnRow]:
         key = p.name + OWN
         if key not in prov.parity[t.inputs[0].name]:
             continue
-        sources = [o for o in Graph._upstream_ops(t.inputs)
+        sources = [o for o in Graph.upstream_ops(t.inputs)
                    if o.param is p and o.attrs.get("transpose") != t.attrs.get("transpose")]
         if sources:                     # a use in the same orientation meets no own row (E[W_ij W_ji] = 0)
             out[t.output.name] = OwnRow(t, sources[0] if len(sources) == 1 else None, _missing(t, sources, key, prov))

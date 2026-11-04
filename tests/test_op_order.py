@@ -1,9 +1,9 @@
 """`derive_for` reads a graph's structure, not the order its ops were added in: every topological order of the ops gives
 the same rules, issues and statements, exactly (the lexicographic objective follows `Graph.canonical_ops`). Covered: a
 tied embedding / head (each order of its uses, the head owning the weight), a weight used in both orientations, a
-fused q / k / v projection (with and without its exchange), delta-rule scans with an unnormalised erasing key (one with
-a vanishing erasure), depth-scaled stacks (a residual stream, multi-stream mixing with deferred parameters), a scale
-read twice at the depth of a sibling it trades with."""
+fused q / k / v projection (with and without its exchange), delta-rule scans with an unnormalised erasing key (one
+deeper than v), depth-scaled stacks (a residual stream, multi-stream mixing with deferred parameters), a scale read
+twice at the depth of a sibling it trades with."""
 import copy
 import random
 
@@ -12,6 +12,7 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize, trace
+from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models
 from tests import test_delta_rule_value as delta
@@ -50,16 +51,23 @@ def delta_rule(deep_key=False):
                  (delta.BASE, 2 * delta.BASE), delta.LAYOUTS).graph
 
 
-def equal_depth(swap=False, normed=True, tied=True):
+def carried(g, x, carriers, name):
+    """``x`` through ops that only carry its scale: ``carriers`` of "scale" (multiplier 1) and "relu"."""
+    for i, kind in enumerate(carriers):
+        x = g.scale(x, ONE, name=f"{name}{i}") if kind == "scale" else g.act(x, "relu", name=f"{name}{i}")
+    return x
+
+
+def equal_depth(swap=False, normed=True, tied=True, on_u=(), on_w=()):
     """U and W project h and trade in their score s; W's scale is also read by a second branch at the same depth (a
     tied use, or W's own output read twice), through a norm if ``normed``; ``swap``: the loss adds the branches the
-    other way round."""
+    other way round; ``on_u``, ``on_w``: carrying ops (`carried`) between U and s, and on the second branch."""
     g = Graph()
     d, k = g.dim("d", width=1), g.dim("k")
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (k, d), "A")
     w = g.linear(h, (k, d), "W")
-    s = g.contract(g.linear(h, (k, d), "U"), w, over=d, name="s")
-    second = g.linear(h, (k, d), "W2", shared="W") if tied else w
+    s = g.contract(carried(g, g.linear(h, (k, d), "U"), on_u, "u"), w, over=d, name="s")
+    second = carried(g, g.linear(h, (k, d), "W2", shared="W") if tied else w, on_w, "w")
     r = g.linear(g.norm(second, "n") if normed else second, k, "R")
     g.loss(g.add(r, s, "y") if swap else g.add(s, r, "y"))
     return g
@@ -128,10 +136,21 @@ def test_a_tied_weight_is_derived_at_its_most_upstream_use(optimizer):
 @pytest.mark.parametrize("normed", [True, False], ids=["norm", "plain"])
 def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
     """W and U sit at one depth and trade in their score; W is read again by another branch. Swapping the loss's
-    commutative sum changes nothing: W, whose scale more ops read, is maximised first (U takes the trade), so the
-    second branch's norm reads W Theta(1) (no degenerate issue)."""
+    commutative sum changes nothing: W, whose scale a norm or a second read needs, is maximised first (U takes the
+    trade), so the second branch's norm reads W Theta(1) (no degenerate issue)."""
     expected = rules(equal_depth(False, normed, tied), optimizer)
     assert rules(equal_depth(True, normed, tied), optimizer) == expected
     assert not expected[2]
     init = {name: rule[1] for name, rule in expected[0].items()}
     assert init["W"].get("width") > init["U"].get("width")
+
+
+@pytest.mark.parametrize("on_u, on_w", [(("scale", "scale"), ()), (("relu", "relu"), ()),
+                                        (("scale", "relu", "scale"), ()), ((), ("scale", "relu")), (("relu",), ("scale",))])
+@pytest.mark.parametrize("tied", [True, False], ids=["tied", "read_twice"])
+def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
+    """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the rules are the
+    bare graph's, in both sum orders."""
+    expected = rules(equal_depth(tied=tied), ADAM)
+    for swap in (False, True):
+        assert rules(equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w), ADAM)[:3] == expected[:3]
