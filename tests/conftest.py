@@ -22,7 +22,8 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest -n 4 --dist loadfile --write-file-times   # complete run: update tests/file_times.json
     ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
 Under `--dist loadfile` the files of `HEAVY` (peak RSS above 2 GB) share one work scope: one worker, one after another;
-work units go out longest first (by file_times.json, as `--shard` weighs them), so the heavy scope starts first.
+work units go out longest first (by file_times.json, as `--shard` weighs them), so the heavy scope starts first,
+except the files that read the shared corpus: they go last, while it builds in the background (`tests.prebuild`).
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import ctypes
@@ -45,6 +46,7 @@ import pytest
 import torch
 
 from tests import cached, disk_cache
+from tests.prebuild import Prebuild, cache_root
 from tests.lean_runner import LEAN_SKIP_REASON
 
 ROOT = Path(__file__).parent.parent
@@ -263,7 +265,7 @@ HEAVY = frozenset(f"tests/{name}" for name in (
 HEAVY_SCOPE = "heavy files"
 
 # files that read the disk-cached rulecheck corpus (`tests.disk_cache`): every shard running one builds it again, so
-# `--shard` puts them all in one shard
+# `--shard` puts them all in one shard; a run selecting one builds it in the background from the start (`Prebuild`)
 SHARED_BUILD = frozenset(file.relative_to(ROOT).as_posix()
                          for file in ROOT.glob("tests/test_rulecheck_differential_attributes_*.py"))
 SHARED_BUILD_UNIT = "shared build"
@@ -367,6 +369,8 @@ def pytest_configure(config):
         parse_shard(shard)
     if not hasattr(config, "workerinput"):      # the workers and their build processes inherit it
         os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.source_key()
+        if not config.option.collectonly:
+            config.pluginmanager.register(Prebuild(config, SHARED_BUILD), "prebuild")
     if config.getoption("expect_failure") and not config.getoption("write_file_times"):
         raise pytest.UsageError("--expect-failure needs --write-file-times")
     if config.getoption("write_file_times"):
@@ -468,7 +472,9 @@ def pytest_xdist_make_scheduler(config, log):
                 return sum(self.weights[file] for file in {nodeid.split("::", 1)[0]
                                                            for nodeid, done in self.workqueue[scope].items()
                                                            if not done})
-            self.workqueue.move_to_end(min(self.workqueue, key=lambda scope: (-seconds(scope), scope)), last=False)
+            # the shared-build files go last, so the background build (`Prebuild`) overlaps every other scope
+            self.workqueue.move_to_end(min(self.workqueue, key=lambda scope: (scope in SHARED_BUILD, -seconds(scope),
+                                                                              scope)), last=False)
             super()._assign_work_unit(node)
 
         def remove_node(self, node):
@@ -536,12 +542,11 @@ def replica_tier(pytestconfig):
 
 
 @pytest.fixture(autouse=True, scope="session")
-def _disk_cache_root(tmp_path_factory):
-    """Where the workers of this run share `tests.disk_cache` entries: the parent of the per-worker temp roots, or
-    ``DISK_CACHE_ROOT`` (entries are keyed on their sources, so a directory may outlive the run)."""
+def _disk_cache_root(pytestconfig):
+    """Where the processes of this run share `tests.disk_cache` entries (`cache_root`; entries are keyed on their
+    sources, so a ``DISK_CACHE_ROOT`` directory may outlive the run)."""
     if disk_cache.ROOT is None:
-        root = tmp_path_factory.getbasetemp()
-        disk_cache.ROOT = root.parent if os.environ.get("PYTEST_XDIST_WORKER") else root
+        disk_cache.ROOT = cache_root(pytestconfig)
 
 
 def release_freed_memory():
