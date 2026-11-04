@@ -166,7 +166,7 @@ INIT: tuple[Obligation, ...] = (
           "b ≡ 0 at init (σ absent: the rule reads grown).",
           "Exponent max(ξ, grown): (lo_x, hi_x) when ξ ≥ grown, else upper only, hi = hi_x."),
     _init("offset_centered", "offset", "Add",
-          "Ops.offsetBy a constant c (exponent 0), E x_i = 0 for every entry i.",
+          "Ops.offsetBy a constant c ≠ 0 (exponent 0), E x_i = 0 for every entry i.",
           "Exponent max(ξ, 0), two-sided: E ms = E ms(x) + c²; lo = lo_x (ξ > 0), c² (ξ < 0), lo_x + c² (ξ = 0); "
           "hi = hi_x + c².", "add_forward_identity_holds"),
     _init("concat_parts", "concat", "Misc",
@@ -233,7 +233,7 @@ INIT: tuple[Obligation, ...] = (
           "Exponent ξ + size/2 + κ, exact: [k_lo c_K lo_x, k_hi C_K hi_x].",
           "sum_of_mean_plus_noise_identity_holds"),
     _init("feature_reduce_coherent", "feature_reduce", "Attn",
-          "Coherent init component: x_i = m + ξ_i, ξ pairwise uncorrelated, m² ≥ ρ₀ E x_i²; K ∈ [c_K, C_K] N^size, "
+          "Coherent init component: x_i = m + ξ_i, ξ pairwise uncorrelated, mean zero and uncorrelated with m, m² ≥ ρ₀ E x_i²; K ∈ [c_K, C_K] N^size, "
           "k² ∈ [k_lo, k_hi] N^(2κ).",
           "Exponent ξ + size + κ: [k_lo c_K² ρ₀ lo_x, k_hi (C_K² + C_K) hi_x].",
           "sum_of_mean_plus_noise_identity_holds"),
@@ -275,7 +275,7 @@ INIT: tuple[Obligation, ...] = (
           "Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)).", "gain_forward_identity_holds",
           pre="Pre.scale", params=_SCALE, proved_by="AbsInt.scale_kindSound"),
     _init("lerp_orthogonal", "lerp", "Misc",
-          "Deterministic w ∈ [w₋, w₊], 0 ≤ w₋ ≤ w₊ ≤ 1 (σ = 0), E⟨a, b⟩ = 0; Ops.lerpMix.",
+          "Deterministic w ∈ [w₋, w₊], 0 < w₋ ≤ w₊ < 1 (σ = 0), E⟨a, b⟩ = 0; Ops.lerpMix.",
           "Exponent max(α, σ + β, σ + α), exact: E ms = (1−w)² E ms(a) + w² E ms(b); lo = min((1−w₊)² lo_a, "
           "w₋² lo_b) (dominant part), hi = 3(hi_a + w₊²(hi_a + hi_b)).", "lerp_forward_identity_holds"),
     _init("linear_fresh_gaussian", "linear", "Linear",
@@ -352,8 +352,8 @@ INIT: tuple[Obligation, ...] = (
           "l2_norm_output_lower_identity_holds"),
     _init("pool_fixed_block", "pool", "Attn",
           "Block size r fixed, weights a probability vector over the r entries, values with an E ms certificate; "
-          "for the lower bound, values m + ξ_j (common part m, ξ_j pairwise uncorrelated, mean zero, of equal "
-          "second moment) independent of the weights.",
+          "for the lower bound, values m + ξ_j (common part m deterministic, ξ_j pairwise uncorrelated, mean "
+          "zero, of equal second moment) independent of the weights.",
           "Exponent ξ (size 0): hi = hi_x (convexity, any law); lo = lo_x/r (E ms = m² + E Σ_j p_j² E ξ_j², "
           "Σ_j p_j² ≥ 1/r).", "convex_mean_plus_noise_identity_holds"),
     _init("reshape_bijection", "reshape", "Shape",
@@ -394,7 +394,7 @@ INIT: tuple[Obligation, ...] = (
           "symmetric entries.",
           "Exponent ξ: average [lo_x/k, hi_x]; max [lo_x/2, k hi_x]."),
     _init("spatial_transform_fixed", "spatial_transform", "Misc",
-          "Padding fraction π < 1 with constant c, nearest resize, per-entry moments equal.",
+          "Padding fraction 0 < π < 1 with constant c, nearest resize, per-entry moments equal.",
           "Exponent max(ξ, 0 if a nonzero constant is inserted), E ms = (1−π) E ms(x) + π c²: lo = (1−π) lo_x for "
           "ξ ≥ 0 or c = 0, π c² for ξ < 0 and c ≠ 0; hi = hi_x + π c²."),
     _init("unfold_gather", "unfold", "Misc",

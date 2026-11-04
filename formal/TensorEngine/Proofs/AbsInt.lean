@@ -43,7 +43,7 @@ theorem obl_linear_step_unchanged_input_identity_holds : obl_linear_step_unchang
   fun _ _ C CΔ two => AbsInt.linear_step_kindSound C CΔ two
 
 theorem absint_step_witness_identity_holds : absint_step_witness_identity :=
-  AbsInt.absint_step_witness
+  fun asm => let ⟨h, hc, hs⟩ := AbsInt.absint_step_witness asm; ⟨h, hc, AbsInt.stepOut_twoSided, hs⟩
 
 theorem obl_reshape_step_identity_holds : obl_reshape_step_identity :=
   fun _ _ => AbsInt.reshape_stepKindSound

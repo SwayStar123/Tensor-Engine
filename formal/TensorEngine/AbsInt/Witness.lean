@@ -10,19 +10,11 @@ namespace TensorEngine.AbsInt
 
 open Rules Exp MeasureTheory ProbabilityTheory Pre
 
-/-- Known values pass `mapM id` unchanged. -/
-theorem mapM_map_ok (cs : List Cert) : (cs.map Except.ok).mapM id = (.ok cs : Except String _) := by
-  induction cs with
-  | nil => rfl
-  | cons c cs ih =>
-    simp only [List.map_cons, List.mapM_cons, ih]
-    rfl
-
 /-- On known inputs the transfer is the certificate. -/
 theorem Node.transfer_of_certify {Ω : Type*} {n : Node Ω} {cs : List Cert} {c : Cert} (h : n.certify cs = some c) :
     n.transfer (cs.map .ok) = .ok c := by
   unfold Node.transfer
-  rw [mapM_map_ok]
+  rw [mapM_ok_map]
   show (match n.certify cs with | some c => pure c | none => _) = _
   rw [h]
   rfl

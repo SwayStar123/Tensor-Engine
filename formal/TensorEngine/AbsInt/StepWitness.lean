@@ -10,14 +10,6 @@ namespace TensorEngine.AbsInt
 
 open Rules Exp MeasureTheory Pre
 
-/-- Known values pass `mapM id` unchanged. -/
-theorem mapM_ok_map {α : Type} (cs : List α) : (cs.map Except.ok).mapM id = (.ok cs : Except String _) := by
-  induction cs with
-  | nil => rfl
-  | cons c cs ih =>
-    simp only [List.map_cons, List.mapM_cons, ih]
-    rfl
-
 /-- On known inputs with no moment missing, the step transfer is the certificate. -/
 theorem StepNode.transfer_of_certify {Ω : Type*} {d : UpdateDecl} {n : StepNode Ω} {cs : List StepCert}
     {c : StepCert} (hm : n.missing d cs = none) (h : n.certify d cs = some c) : n.transfer d (cs.map .ok) = .ok c := by

@@ -119,7 +119,7 @@ ABSINT_STEP_WITNESS = Claim(
                "change), and every tensor's init and change lie within its step value in expected moment."),
     terms=(),
     lean_identity=("∀ asm : String → Prop, stepRun stepDecl [stepIn] stepNodes = some stepFinal ∧ "
-                   "stepOut.2.changed ∧ ∀ i (hi : i < stepFinal.length), StepConc AbsInt.wA (fun _ => 1) asm "
+                   "stepOut.2.changed ∧ stepOut.2.lo.isSome ∧ ∀ i (hi : i < stepFinal.length), StepConc AbsInt.wA (fun _ => 1) asm "
                    "gaussianEntries (.of stepNet0 stepNet i) stepFinal[i]"),
 )
 

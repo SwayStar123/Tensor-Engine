@@ -132,6 +132,14 @@ theorem propagate_eq_propagateV : ∀ (nodes : List GNode) (env : List Exp),
     intro env
     simp only [propagate, propagateV, List.map_cons, ih]
 
+/-- Known values pass `mapM id` unchanged. -/
+theorem mapM_ok_map {α : Type} (cs : List α) : (cs.map Except.ok).mapM id = (.ok cs : Except String _) := by
+  induction cs with
+  | nil => rfl
+  | cons c cs ih =>
+    simp only [List.map_cons, List.mapM_cons, ih]
+    rfl
+
 theorem mapM_ok_eq {α : Type} {vs : List (Except String α)} {cs : List α} (h : vs.mapM id = .ok cs) :
     vs = cs.map .ok := by
   induction vs generalizing cs with
