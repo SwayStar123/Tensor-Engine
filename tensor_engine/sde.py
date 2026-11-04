@@ -408,13 +408,13 @@ def _averaging(clock: Mono) -> tuple[Mono | None, str | None]:
 
 def _filter_gain(data: TransformRuleData, clock: Mono) -> tuple[Mono | None, str | None]:
     """Exponent of the executed first moment over the bias-corrected EMA: its filter's partial sum over the run unless
-    the transform divides it out. A geometric filter h_0 = a, h_j = c r^j with r = beta1 sums to Theta(c min(k,
-    1 / (1 - r))) over k steps (claim SDE_FILTER_PARTIAL_SUM); c is read from G (1 - r), G the DC gain (claim
-    SDE_STEP_DIFFUSION): G (1 - r) = 1 - r for an EMA (c = 1 - r, gain O(1)), Theta(1) for heavy ball and Nesterov
-    (c = Theta(1), gain 1 / averaging); any filter's gain is O(1) on a fixed clock."""
+    the transform divides it out. A geometric filter h_0 = a, h_j = c r^j with r = beta1 and a, c > 0 of one exponent
+    p in 1 - r sums to Theta(c min(k, 1 / (1 - r))) over k steps (claim SDE_FILTER_PARTIAL_SUM): p = 1 for an EMA
+    (gain O(1)), p = 0 for heavy ball and Nesterov (gain 1 / averaging); any filter's gain is O(1) on a fixed clock.
+    p is read from the declared filter at two beta1 probes; any other filter is refused."""
     if data.bias_corrected or clock == Mono():
         return Mono(), None
-    probes = ((0.9, 0.99), (0.5, 0.99))
+    probes = ((0.99, 0.9999), (0.999, 0.9999))
     try:
         filters = [data.step_scale_filter(betas) for betas in probes]
     except NotImplementedError:
@@ -423,15 +423,21 @@ def _filter_gain(data: TransformRuleData, clock: Mono) -> tuple[Mono | None, str
                     for f, (beta1, _) in zip(filters, probes))
     if not geometric:
         return None, f"transform {data.transform.name}: first-moment filter {filters[0]} is not geometric in beta1"
-    summed = [SDE_STEP_DIFFUSION.evaluate(a=f.taps[0], c=f.tails[0][0], r=f.tails[0][1]) for f in filters]
-    lasting = math.isclose(*(g * (1 - beta1) for g, (beta1, _) in zip(summed, probes)))
-    if not (lasting or math.isclose(*summed)):
-        return None, (f"transform {data.transform.name}: first-moment filter {filters[0]} has a DC gain neither O(1) "
-                      "nor O(1 / (1 - beta1))")
+    coefficients = [(f.taps[0], f.tails[0][0]) for f in filters]
+    if not all(a > 0 and c > 0 for a, c in coefficients):
+        return None, f"transform {data.transform.name}: first-moment filter {filters[0]} has a coefficient <= 0"
+    # each coefficient's exponent in 1 - beta1 between the probes: the shipped forms (1 + beta, beta (1 - beta), ...)
+    # sit O(1 - beta1) <= 0.004 off an integer
+    span = math.log((1 - probes[0][0]) / (1 - probes[1][0]))
+    powers = [math.log(first / last) / span for first, last in zip(*coefficients)]
+    power = round(powers[1])
+    if power not in (0, 1) or any(abs(p - power) > 0.02 for p in powers):
+        return None, (f"transform {data.transform.name}: first-moment filter {filters[0]} has coefficients a, c not "
+                      "both Theta(1) or both Theta(1 - beta1)")
     averaging, error = _averaging(clock)
     if error:
         return None, error
-    return SDE_FILTER_PARTIAL_SUM.exponent(coefficient=Mono() if lasting else clock, averaging=averaging)[0], None
+    return SDE_FILTER_PARTIAL_SUM.exponent(coefficient=clock * power, averaging=averaging)[0], None
 
 
 def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,

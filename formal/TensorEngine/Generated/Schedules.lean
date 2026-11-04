@@ -120,8 +120,8 @@ def sde_step_rms_scaling : Prop :=
     N ^ l * (N ^ x * N ^ y) = N ^ ((1 : ℝ) * l + (1 : ℝ) * x + (1 : ℝ) * y)
 
 /-- Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `linear_filter.Filter.geometric`) carries one input to a total weight sum_k h_k = a + c r / (1 - r); an EMA (a = c = 1 - beta) gives 1 and heavy ball (a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime displacement of one step's batch noise is lr times the update's response to it times that weight (truncated at the run's end: sde_filter_partial_sum). Exponent reading: step_diffusion = lr + response + gain.
-    Used by: sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its lifetime) and sde._filter_gain (the executed first moment's lifetime weight).
-    Read by (generated): sde._filter_gain, sde.schedule. -/
+    Used by: sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its lifetime).
+    Read by (generated): sde.schedule. -/
 def sde_step_diffusion_identity : Prop :=
   (∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r)) ∧
   (∀ (β : ℝ), 0 ≤ β → β < 1 → (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = 1) ∧
@@ -131,7 +131,7 @@ def sde_step_diffusion_identity : Prop :=
 def sde_step_diffusion_scaling : Prop :=
   ∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ((1 : ℝ) * l + (1 : ℝ) * r + (1 : ℝ) * g)
 
-/-- Lean: a filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)). Stated, not proved: a and c share one exponent, the coefficient (1 for heavy ball, the clock 1 - beta for an EMA: sde._filter_gain), and the clock's constant is dropped when 1 - r is compared with 1/k = B/D (as sde_filtered_noise). Exponent reading: gain = coefficient - averaging, averaging = max(clock, -steps).
+/-- Lean: a filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)). Checked at two beta probes, not proved (sde._filter_gain): a, c > 0 share one exponent, the coefficient (1 for heavy ball, the clock 1 - beta for an EMA). Stated: the clock's constant is dropped when 1 - r is compared with 1/k = B/D (as sde_filtered_noise). Exponent reading: gain = coefficient - averaging, averaging = max(clock, -steps).
     Used by: sde._filter_gain (the executed first moment's weight over the run when it is not bias-corrected).
     Read by (generated): sde._filter_gain. -/
 def sde_filter_partial_sum_identity : Prop :=
