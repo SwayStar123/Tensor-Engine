@@ -2831,6 +2831,7 @@ class _Builder:
             raise FrontendError("the builds trace to different graphs")
         self.find_stream_inputs(nodes[0])
         self.reject_runtime_masks(nodes[0])
+        creator = {}            # engine tensor -> the node whose lowering made it
         for group in zip(*nodes):
             n1 = group[0]
             if any((n.op, n.target, n.name) != (n1.op, n1.target, n1.name) for n in group):
@@ -2844,6 +2845,7 @@ class _Builder:
             self.values[n1.name] = value
             for op in self.g.ops[first_op:]:
                 self.alias_layout(op)
+                creator[op.output.name] = n1.name
             if isinstance(value, Value) and value.tensor is not None:
                 name = value.tensor.name
                 self.traced.tensor_nodes[name] = n1.name
@@ -2851,6 +2853,10 @@ class _Builder:
                 for quantity in ("forward", "grad", "delta"):
                     self.traced.unobservable.pop((quantity, name), None)
         self.current_stack = None
+        streams = {f"{prefix}.stream" for prefix in self.stacks}      # measured at the stack (`validate`)
+        for name, node in creator.items():
+            if not {name} & (self.traced.tensor_nodes.keys() | self.traced.layout_nodes.keys() | streams):
+                self.hide(name, f"internal to the lowering of {node}")
         self.hide_shared_layout_grads()
         uses = {name: [op for op in self.g.ops if op.param is param]
                 for name, param in self.g.params.items()}

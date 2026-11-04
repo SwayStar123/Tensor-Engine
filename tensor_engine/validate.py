@@ -535,7 +535,7 @@ def _recorded_values(recorder, name, position):
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
-                    steps: int, device,
+                    steps: int, device, first_seed: int = 0,
                     init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """Measure one scaling axis on fresh instances of the user's module."""
     base = {name: traced.bases[name] for name in traced.build_axes}
@@ -564,7 +564,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
             values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
             values[axis] = round(values[axis])
             acc: dict[tuple[str, str], list[float]] = {}
-            for seed in range(seeds):
+            for seed in range(first_seed, first_seed + seeds):
                 # every pass of this model reuses the first pass's top-k selections (SELECTION_FIXED)
                 with HeldSelection() as held:
                     torch.manual_seed(seed)
@@ -629,7 +629,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios=(1, 2, 4), *, base_lr: float = 1e-3, base_eps: float = BASE_EPS,
-                       base_betas: tuple[float, float] = DEFAULT_BETAS, seeds: int = 3, steps: int = 1, device="cpu",
+                       base_betas: tuple[float, float] = DEFAULT_BETAS, seeds: int = 3, first_seed: int = 0,
+                       steps: int = 1, device="cpu",
                        gradient_scale: GradientScale | str = GradientScale.TRAINING,
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN) -> ModuleConformance:
@@ -640,7 +641,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     (`keymask.SELECTION_FIXED`). Quantities no FX node observes (``Traced.unobservable``: a fused op's internals, e.g.
     ``F.scaled_dot_product_attention``'s scores) fail explicitly, or with ``allow_unobservable`` are listed in the
     result's ``unobservable``; any other missing quantity always fails. ``init_law``: how `Traced.init_` draws the
-    random parameters. ``base_betas``: the executed steps' (`Traced.param_groups`).
+    random parameters. ``base_betas``: the executed steps' (`Traced.param_groups`). Seeds run from ``first_seed``.
     """
     if len(ratios) < 3:
         raise ValueError("module conformance requires at least three size ratios")
@@ -662,8 +663,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             raise ValueError(f"{axis}: ratios produce fractional dimensions {sizes}")
         executed = tuple(size / base_size for size in rounded)
         data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
-                               base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds, steps=steps,
-                               device=device, init_law=init_law)
+                               base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds,
+                               first_seed=first_seed, steps=steps, device=device, init_law=init_law)
         result[axis] = _checks(traced.graph, derivation, rules, optimizer, axis, executed, data, gradient_scale,
                                init_independent_of=("depth",), positions=ONE, seq=16)
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
