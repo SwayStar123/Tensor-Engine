@@ -220,7 +220,7 @@ lemma tanh_rule (V : Ival) :
   have hT := Ival.mem_tanh hu
   have hU := Ival.memAt_sub Ival.mem_one (Ival.mem_sq hT)
   have h2 : (Ival.ofInt 2).Mem 2 := by simpa using Ival.mem_ofInt 2
-  have d : HasDerivAt Real.tanh (1 - Real.tanh u ^ 2) u := hasDerivAt_tanh u
+  have d : HasDerivAt Real.tanh (1 - Real.tanh u ^ 2) u := hasDerivAt_tanh' u
   exact ⟨⟨hT, hU, Ival.memAt_neg (Ival.mem_mul hT hU),
     mem_divNat (Ival.mem_mul hU (Ival.memAt_sub (mem_three (Ival.mem_sq hT)) Ival.mem_one)) 3,
     mem_divNat (Ival.mem_mul (Ival.mem_mul hT hU) (Ival.memAt_sub h2 (mem_three (Ival.mem_sq hT)))) 3⟩, d,

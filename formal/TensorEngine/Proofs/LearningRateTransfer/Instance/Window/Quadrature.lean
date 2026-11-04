@@ -439,7 +439,8 @@ theorem integrand_regular : IntegrandRegular := by
     · simp [dInt, innerV_neg, mixG_neg, d_neg]
     · exact (abs_mul_le_mul (abs_d_le u) (abs_mixG_le (h0 u) u)).trans (by norm_num)
     · simp [cInt', innerV_neg, innerV'_neg, mixMv_neg, Real.tanh_neg]
-    · exact (abs_mul_le_mul (abs_mul_le_mul ((Real.abs_tanh_lt_one _).le) (abs_mixMv_le (h0 u) u)) (hi u)).trans (by norm_num)
+    · exact (abs_mul_le_mul (abs_mul_le_mul (Real.abs_tanh_lt_one _).le (abs_mixMv_le (h0 u) u)) (hi u)).trans
+        (by norm_num)
     · simp [qInt', innerV_neg, innerV'_neg, mixGv_neg]
     · unfold qInt'
       rw [abs_neg]

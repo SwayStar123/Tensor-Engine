@@ -3,9 +3,10 @@ import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Mixture
 
 /-! The analytic replacement-error ledger of the two-step certificate (P5e (42)–(44)): from the uniform approximation
 (11), every true moment of `TwoStep` is within a stated allowance (P5e's `mixture_error_propagation` table, with n in
-place of its bound √(1 + s²/4)) of the integral of its erf-mixture integrand at the true upstream moments. The first row (`row_ledger`) rests on the tilt identities of `Tilt` and Cauchy–Schwarz with
-n = √(E a₁²) = √(1 + s²χ); the second column (`column_ledger`) and the output (`final_ledger`) on the exact
-reductions of `Reduce` and the convolution identities (13). -/
+place of its bound √(1 + s²/4)) of the integral of its erf-mixture integrand at the true upstream moments. The first
+row (`row_ledger`) rests on the tilt identities of `Tilt` and Cauchy–Schwarz with n = √(E a₁²) = √(1 + s²χ); the
+second column (`column_ledger`) and the output (`final_ledger`) on the exact reductions of `Reduce` and the
+convolution identities (13). -/
 
 open MeasureTheory ProbabilityTheory
 
@@ -15,7 +16,7 @@ namespace TensorEngine.LearningRateTransfer.Instance
 
 open Window
 
-attribute [local fun_prop] Instance.continuous_tanh continuous_H continuous_d continuous_Hplus continuous_dT
+attribute [local fun_prop] continuous_tanh' continuous_H continuous_d continuous_Hplus continuous_dT
 
 /-! ### Integration helpers -/
 
@@ -116,7 +117,7 @@ lemma integral_a1_sq (s : ℝ) : ∫ w, a1 s w ^ 2 ∂rowLaw = 1 + s ^ 2 * chi :
   have hc : Integrable (fun p : ℝ × ℝ => 2 * s * Real.tanh (H p.1)) (γ.prod γ) :=
     integrable_bounded (B := |2 * s|) (Continuous.aestronglyMeasurable (by fun_prop)) fun p => by
       rw [abs_mul]
-      exact mul_le_of_le_one_right (abs_nonneg _) (abs_tanh_le_one _)
+      exact mul_le_of_le_one_right (abs_nonneg _) (Real.abs_tanh_lt_one _).le
   have hm : Integrable (fun w : (ℝ × ℝ) × ℝ => 2 * s * Real.tanh (H w.1.1) * w.2) rowLaw :=
     hc.mul_prod integrable_id_gaussian
   have h0 : ∫ w : (ℝ × ℝ) × ℝ, 2 * s * Real.tanh (H w.1.1) * w.2 ∂rowLaw = 0 :=
@@ -220,11 +221,11 @@ lemma smooth_gap {g φ : ℝ → ℝ} (hg : Continuous g) (hφ : Continuous φ) 
   simpa only [Real.norm_eq_abs, probReal_univ, mul_one] using h
 
 lemma abs_phiT_le {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (x : ℝ) : |phiT x| ≤ 1 + δ₀ :=
-  abs_le_of_close (abs_tanh_le_one x) (hA x).1
+  abs_le_of_close (Real.abs_tanh_lt_one x).le (hA x).1
 
 lemma mS_gap {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (μ : ℝ) {v : ℝ} (hv : 0 ≤ v) : |mS μ v - mixM μ v| ≤ δ₀ := by
   rw [← (conv_identities μ v hv).1]
-  exact smooth_gap continuous_tanh continuous_phiT (fun x => by linarith [abs_tanh_le_one x, hA.nonneg.1])
+  exact smooth_gap continuous_tanh' continuous_phiT (fun x => by linarith [(Real.abs_tanh_lt_one x).le, hA.nonneg.1])
     (abs_phiT_le hA) (fun x => (hA x).1) μ v
 
 lemma kS_gap {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (μ : ℝ) {v : ℝ} (hv : 0 ≤ v) : |kS μ v - mixG μ v| ≤ δ₁ := by
@@ -362,16 +363,16 @@ theorem column_ledger {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (s : �
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · rw [k0_eq]
     exact (column_gap (by fun_prop) integrable_tanh_fst
-      (integrable_column3_reduce integrable_tanh_fst continuous_tanh abs_tanh_le_one s) (measurable_mixM_c s)
-      hmS).trans (mul_le_mul_of_nonneg_left integral_abs_tanh_fst ht)
+      (integrable_column3_reduce integrable_tanh_fst continuous_tanh' (fun x => (Real.abs_tanh_lt_one x).le) s)
+      (measurable_mixM_c s) hmS).trans (mul_le_mul_of_nonneg_left integral_abs_tanh_fst ht)
   · rw [kh_eq]
     exact (column_gap (continuous_X s) (integrable_X s)
-      (integrable_column3_reduce (integrable_X s) continuous_tanh abs_tanh_le_one s) (measurable_mixM_c s)
-      hmS).trans (mul_le_mul_of_nonneg_left (integral_abs_X s) ht)
+      (integrable_column3_reduce (integrable_X s) continuous_tanh' (fun x => (Real.abs_tanh_lt_one x).le) s)
+      (measurable_mixM_c s) hmS).trans (mul_le_mul_of_nonneg_left (integral_abs_X s) ht)
   · rw [mB_eq]
     exact (column_gap (by fun_prop) integrable_B
-      (integrable_column3_reduce integrable_B continuous_tanh abs_tanh_le_one s) (measurable_mixM_c s)
-      hmS).trans (mul_le_mul_of_nonneg_left integral_abs_B ht)
+      (integrable_column3_reduce integrable_B continuous_tanh' (fun x => (Real.abs_tanh_lt_one x).le) s)
+      (measurable_mixM_c s) hmS).trans (mul_le_mul_of_nonneg_left integral_abs_B ht)
   · rw [mN_eq]
     have hjc : Integrable (jc s) columnLaw :=
       integrable_bounded (continuous_jc s).aestronglyMeasurable fun w => abs_jc_le s w
@@ -465,7 +466,7 @@ lemma integral_abs_Ar_le {s : ℝ} (hs : 0 < sigmaSq s) : ∫ w, |Ar s w| ∂col
       exact ht x
   have hc : Integrable (fun x => 2 * s * rotT s x * Real.tanh (H x)) γ :=
     integrable_bounded (B := |2 * s|) (by fun_prop) fun x => by
-      have h1 := mul_le_mul (abs_rot_le hs x).1 (abs_tanh_le_one (H x)) (abs_nonneg _) zero_le_one
+      have h1 := mul_le_mul (abs_rot_le hs x).1 (Real.abs_tanh_lt_one (H x)).le (abs_nonneg _) zero_le_one
       rw [abs_mul, abs_mul]
       nlinarith [abs_nonneg (2 * s), abs_nonneg (rotT s x), abs_nonneg (Real.tanh (H x))]
   have i₁ : Integrable (fun w : ℝ × ℝ => rotT s w.1 ^ 2 * w.2 ^ 2) columnLaw := hT2.mul_prod integrable_sq_gaussian
@@ -520,7 +521,7 @@ theorem final_ledger {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) {s : �
       have h2 := kS_gap hA (mu2 s w) (add_nonneg hv2 (sq_nonneg (lam2 s w)))
       have hα : |disp2 s * Real.tanh (Y s w)| ≤ |disp2 s| := by
         rw [abs_mul]
-        exact mul_le_of_le_one_right (abs_nonneg _) (abs_tanh_le_one _)
+        exact mul_le_of_le_one_right (abs_nonneg _) (Real.abs_tanh_lt_one _).le
       have hY : |Ar s w + disp2 s * Real.tanh (Y s w)| ≤ |Ar s w| + |disp2 s| :=
         (abs_add_le _ _).trans (add_le_add le_rfl hα)
       have hN := abs_rotN_lam2_le hv w

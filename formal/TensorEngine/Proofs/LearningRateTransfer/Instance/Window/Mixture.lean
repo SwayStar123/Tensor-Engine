@@ -129,7 +129,7 @@ lemma le_of_nodes {g g' g'' : ℝ → ℝ} {N : ℕ} {M ε δ : ℝ} (hN : 0 < N
 
 /-- |tanh · d| ≤ 2/5 (t(1 − t²) ≤ 2/(3√3) for t = |tanh|). -/
 lemma abs_d1_le_sharp (x : ℝ) : |-2 * Real.tanh x * d x| ≤ 4 / 5 := by
-  have ht := abs_tanh_le_one x
+  have ht := (Real.abs_tanh_lt_one x).le
   have hd : d x = 1 - |Real.tanh x| ^ 2 := by
     simp only [d, sq_abs]
   have h0 : 0 ≤ 1 - |Real.tanh x| ^ 2 := by nlinarith [abs_nonneg (Real.tanh x)]
@@ -141,7 +141,7 @@ lemma tanh_near {N : ℕ} {ε₀ ε₁ δ₀ : ℝ} (hN : 0 < N) (h : NodeBounds
     (hδ : ε₀ + 41 / 20 / (8 * N ^ 2) ≤ δ₀) {x : ℝ} (hx0 : 0 ≤ x) (hx6 : x ≤ 6) :
     |Real.tanh x - phiT x| ≤ δ₀ := by
   refine le_of_nodes (g := fun x => Real.tanh x - phiT x) (g' := fun x => d x - dT x)
-    (g'' := fun x => -2 * Real.tanh x * d x - dT1 x) hN (fun t => (hasDerivAt_tanh t).fun_sub (hasDerivAt_phiT t))
+    (g'' := fun x => -2 * Real.tanh x * d x - dT1 x) hN (fun t => (hasDerivAt_tanh' t).fun_sub (hasDerivAt_phiT t))
     (fun t => (hasDerivAt_d t).fun_sub (hasDerivAt_dT t)) (fun t => ?_) (fun j hj => (h j hj).1) hδ hx0 hx6
   have h1 := abs_dT1_le t
   have h2 := abs_d1_le_sharp t
@@ -154,7 +154,7 @@ lemma d_near {N : ℕ} {ε₀ ε₁ δ₁ : ℝ} (hN : 0 < N) (h : NodeBoundsAt 
   refine le_of_nodes (g := fun x => d x - dT x) (g' := fun x => -2 * Real.tanh x * d x - dT1 x)
     (g'' := fun x => -2 * d x * d x + -2 * Real.tanh x * (-2 * Real.tanh x * d x) - dT2 x) hN
     (fun t => (hasDerivAt_d t).fun_sub (hasDerivAt_dT t))
-    (fun t => (((hasDerivAt_tanh t).const_mul (-2)).fun_mul (hasDerivAt_d t)).fun_sub (hasDerivAt_dT1 t))
+    (fun t => (((hasDerivAt_tanh' t).const_mul (-2)).fun_mul (hasDerivAt_d t)).fun_sub (hasDerivAt_dT1 t))
     (fun t => ?_) (fun j hj => (h j hj).2) hδ hx0 hx6
   have hd := d_bounds t
   have hdt : Real.tanh t ^ 2 = 1 - d t := by

@@ -13,7 +13,7 @@ namespace TensorEngine.LearningRateTransfer.Instance
 
 namespace IdentifyTwo
 
-attribute [local fun_prop] Instance.continuous_tanh continuous_H continuous_d continuous_u continuous_X continuous_Hplus
+attribute [local fun_prop] continuous_tanh' continuous_H continuous_d continuous_u continuous_X continuous_Hplus
 
 variable (η : ℝ)
 
@@ -172,7 +172,7 @@ lemma inp_eighteen (ζ : Fin 19 → ℝ) : inp η ζ 18 = Real.tanh (u2 η (colP
   simp only [preact_first, preact_second]
 
 lemma measurable_tanh_u2 : Measurable fun w => Real.tanh (u2 η w) :=
-  (continuous_tanh.comp (continuous_u2 η)).measurable
+  (continuous_tanh'.comp (continuous_u2 η)).measurable
 
 lemma mom_sixteen : mom η 16 = k0 η := by
   rw [mom_eq η (by norm_num)]
@@ -184,7 +184,7 @@ lemma mom_sixteen : mom η 16 = k0 η := by
     intro ζ
     rw [row_placeholder η (show 0 < 19 by norm_num) (by decide)]
   simp only [he]
-  exact integral_col η ((continuous_tanh.measurable.comp (measurable_fst.comp measurable_fst)).mul
+  exact integral_col η ((continuous_tanh'.measurable.comp (measurable_fst.comp measurable_fst)).mul
     (measurable_tanh_u2 η))
 
 lemma mom_seventeen : mom η 17 = kh η := by
@@ -200,7 +200,7 @@ lemma gram_eighteen : gram η 18 4 = k0 η ∧ gram η 18 11 = kh η ∧ gram η
   · change ∫ ζ, inp η ζ 18 * inp η ζ 4 ∂stdPi 19 = _
     simp only [inp_eighteen, inp_four, mul_comm (Real.tanh (u2 η _))]
     exact integral_col η (f := fun w => Real.tanh w.1.1 * Real.tanh (u2 η w))
-      ((continuous_tanh.measurable.comp (measurable_fst.comp measurable_fst)).mul (measurable_tanh_u2 η))
+      ((continuous_tanh'.measurable.comp (measurable_fst.comp measurable_fst)).mul (measurable_tanh_u2 η))
   · change ∫ ζ, inp η ζ 18 * inp η ζ 11 ∂stdPi 19 = _
     simp only [inp_eighteen, inp_eleven, mul_comm (Real.tanh (u2 η _))]
     exact integral_col η (f := fun w => X η w.1 * Real.tanh (u2 η w))

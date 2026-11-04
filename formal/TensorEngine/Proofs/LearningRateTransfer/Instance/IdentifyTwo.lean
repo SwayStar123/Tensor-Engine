@@ -357,7 +357,7 @@ lemma inp_four (ζ : Fin 19 → ℝ) : inp η ζ 4 = Real.tanh (eg ζ 0) := by
 lemma gram_four : gram η 4 4 = q := by
   change ∫ ζ, inp η ζ 4 * inp η ζ 4 ∂stdPi 19 = q
   simp only [inp_four, ← sq]
-  exact integral_eg_one (by norm_num) (continuous_tanh.measurable.pow_const 2)
+  exact integral_eg_one (by norm_num) (continuous_tanh'.measurable.pow_const 2)
 
 lemma chol_four : chol η 4 4 = Real.sqrt q := by
   have hc : ∀ t : Fin 4, cls (tMat 2) (tTr 2) t ≠ cls (tMat 2) (tTr 2) 4 := by decide
@@ -375,7 +375,7 @@ lemma mom_five : mom η 5 = 0 := by
   simp (disch := norm_num) only [eg_row_fin]
   simp only [row_four, row_placeholder η (show 1 < 19 by norm_num) (by decide)]
   rw [integral_eg_two (f := fun w => w.1 * Real.tanh (H w.2)) (by norm_num) (by norm_num) (by norm_num)
-    (measurable_fst.mul (continuous_tanh.measurable.comp (continuous_H.measurable.comp measurable_snd)))]
+    (measurable_fst.mul (continuous_tanh'.measurable.comp (continuous_H.measurable.comp measurable_snd)))]
   rw [integral_prod_mul (fun x : ℝ => x) (fun z => Real.tanh (H z))]
   simp
 
@@ -454,19 +454,19 @@ lemma mom_nine : mom η 9 = C η := by
     congr 2
     ring
   simp only [he]
-  exact integral_column_two (k := 19) (i := 0) (j := 8) (f := fun w => Real.tanh w.1 * X η w) (by norm_num) (by norm_num) (by norm_num)
-    ((continuous_tanh.measurable.comp measurable_fst).mul (continuous_X η).measurable)
+  exact integral_column_two (k := 19) (i := 0) (j := 8) (f := fun w => Real.tanh w.1 * X η w) (by norm_num)
+    (by norm_num) (by norm_num) ((continuous_tanh'.measurable.comp measurable_fst).mul (continuous_X η).measurable)
 
 lemma gram_eleven : gram η 11 4 = C η ∧ gram η 11 11 = Q η ∧ gram η 4 4 = q := by
   refine ⟨?_, ?_, gram_four η⟩
   · change ∫ ζ, inp η ζ 11 * inp η ζ 4 ∂stdPi 19 = C η
     simp only [inp_eleven, inp_four, mul_comm (X η _)]
-    exact integral_column_two (k := 19) (i := 0) (j := 8) (f := fun w => Real.tanh w.1 * X η w) (by norm_num) (by norm_num) (by norm_num)
-      ((continuous_tanh.measurable.comp measurable_fst).mul (continuous_X η).measurable)
+    exact integral_column_two (k := 19) (i := 0) (j := 8) (f := fun w => Real.tanh w.1 * X η w) (by norm_num)
+      (by norm_num) (by norm_num) ((continuous_tanh'.measurable.comp measurable_fst).mul (continuous_X η).measurable)
   · change ∫ ζ, inp η ζ 11 * inp η ζ 11 ∂stdPi 19 = Q η
     simp only [inp_eleven, ← sq]
-    exact integral_column_two (k := 19) (i := 0) (j := 8) (f := fun w => X η w ^ 2) (by norm_num) (by norm_num) (by norm_num)
-      ((continuous_X η).measurable.pow_const 2)
+    exact integral_column_two (k := 19) (i := 0) (j := 8) (f := fun w => X η w ^ 2) (by norm_num) (by norm_num)
+      (by norm_num) ((continuous_X η).measurable.pow_const 2)
 
 lemma cholRec_four : cholRec (cls (tMat 2) (tTr 2)) (gram η) 4 4 = Real.sqrt q := by
   rw [← chol_eq η (by norm_num) le_rfl, chol_four]
@@ -533,7 +533,7 @@ lemma preact_one (ζ : Fin 19 → ℝ) :
 
 lemma continuous_a1 : Continuous (a1 η) :=
   continuous_snd.add (continuous_const.mul
-    (continuous_tanh.comp (continuous_H.comp (continuous_fst.comp continuous_fst))))
+    (continuous_tanh'.comp (continuous_H.comp (continuous_fst.comp continuous_fst))))
 
 lemma continuous_p1 : Continuous (p1 η) := (continuous_a1 η).mul (continuous_d.comp (continuous_Hplus η))
 
@@ -544,7 +544,7 @@ lemma mom_twelve : mom η 12 = F η := by
   simp only [readout_one, preact_one]
   exact integral_eg_three (k := 19) (i := 4) (j := 11) (l := 1) (f := fun w => a1 η w * Real.tanh (Hplus η w))
     (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
-    ((continuous_a1 η).mul (continuous_tanh.comp (continuous_Hplus η))).measurable
+    ((continuous_a1 η).mul (continuous_tanh'.comp (continuous_Hplus η))).measurable
 
 /-! ### Instructions 13 and 15: the backward overlap and the second transposed use -/
 

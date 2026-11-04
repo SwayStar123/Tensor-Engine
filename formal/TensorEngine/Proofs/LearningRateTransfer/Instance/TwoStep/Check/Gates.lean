@@ -120,7 +120,8 @@ def firstOf (b : Base) (S : Ival) (c : Col1) (r : Row) : List Ival :=
 /-- The gates of one check (`two_step.gates` but the output's), the inverses the formulas take, and the channel
 boxes' containing the formulas' parameter enclosures. -/
 def checkGates (b : Base) (S : Ival) (c : Col1) (r : Row) (k : Col2) (B1 B2 B3 B4 : List Ival) : Bool :=
-  r.omega.pos && leOne r.omega && r.F.hiLt 1 && leOne r.disp2 && (envOf c k).hiLt 8 && S.pos && decide (S.hi ≤ (Ival.ofRat (7 / 4) (7 / 4)).hi) && b.q.invOk && b.beta.invOk &&
+  r.omega.pos && leOne r.omega && r.F.hiLt 1 && leOne r.disp2 && (envOf c k).hiLt 8 && S.pos &&
+    decide (S.hi ≤ (Ival.ofRat (7 / 4) (7 / 4)).hi) && b.q.invOk && b.beta.invOk &&
     (Ival.sqrt c.v0).invOk && (Ival.sqrt r.omega).invOk && (Ival.mul b.beta (Ival.sqrt r.omega)).invOk &&
     (Ival.mulNat (Ival.sqrt c.v0) 2).invOk && boxSub [b.beta, S] B1 && boxSub [S, b.q, c.C, c.Q, c.D] B2 &&
     boxSub (firstOf b S c r ++ [r.tau, r.eps]) B3 && boxSub (firstOf b S c r ++ [k.k0, k.kh, k.Q2, k.mB, k.mN]) B4

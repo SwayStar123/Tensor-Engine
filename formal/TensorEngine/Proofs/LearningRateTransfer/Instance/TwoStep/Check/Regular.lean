@@ -23,7 +23,7 @@ def Reg1 (g : ℝ → ℝ) : Prop := Continuous g ∧ (∀ x, g (-x) = g x) ∧ 
 def Reg2 (g : ℝ × ℝ → ℝ) : Prop :=
   Continuous g ∧ (∀ w, g (-w) = g w) ∧ ∀ w, |g w| ≤ 32 * (1 + w.1 ^ 2 + w.2 ^ 2)
 
-attribute [local fun_prop] Instance.continuous_tanh continuous_d continuous_erf continuous_H
+attribute [local fun_prop] continuous_tanh' continuous_d continuous_erf continuous_H
 
 lemma Regular.reg1 {g : ℝ → ℝ} (h : Regular g) : Reg1 g :=
   ⟨h.1, h.2.1, fun x => (h.2.2 x).trans (le_mul_of_one_le_right (by norm_num) (by nlinarith [sq_nonneg x]))⟩
@@ -56,7 +56,7 @@ lemma reg1_d_sq (p : ℝ) : Reg1 fun x => d (Real.sqrt p * x) ^ 2 := Regular.reg
 lemma reg1_tanh_sq_mul (p : ℝ) : Reg1 fun x => Real.tanh (Real.sqrt p * x) ^ 2 :=
   reg1_of_le (by fun_prop) (fun x => by simp [Real.tanh_neg]) (le_refl 32) fun x => by
     rw [abs_of_nonneg (sq_nonneg _)]
-    nlinarith [(tanh_sq_bounds (Real.sqrt p * x)).2, sq_nonneg x]
+    nlinarith [(Real.tanh_sq_lt_one (Real.sqrt p * x)).le, sq_nonneg x]
 
 lemma reg1_inner {b s : ℝ} (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (hs : |s| ≤ 5) :
     Reg1 (cInt b s) ∧ Reg1 (qInt b s) ∧ Reg1 (dInt b s) := by
@@ -152,7 +152,7 @@ lemma tiltXi_neg (A μ j v : ℝ) : tiltXi A (-μ) j v = -tiltXi A μ j v := by
 
 lemma abs_rowA_le' (s p x : ℝ) : |rowA s p x| ≤ |s| := by
   rw [rowA, abs_mul]
-  exact mul_le_of_le_one_right (abs_nonneg _) (abs_tanh_le_one _)
+  exact mul_le_of_le_one_right (abs_nonneg _) (Real.abs_tanh_lt_one _).le
 
 lemma rhoInt_eq (s p c qq dd x : ℝ) : rhoInt s p c qq dd x = ∑ j, tiltQuad (mixC j) ((mixK j : ℝ) ^ 2)
     (rowMu p c x) (rowJ s p c dd x) (rawV0 p c qq) 0 (d (Real.sqrt p * x) * rowA s p x)
@@ -325,11 +325,11 @@ theorem reg2_col (s : ℝ) (hα : |disp2 s| ≤ 1) (hω : omega s ≤ 1) :
   · rw [Prod.fst_neg, Real.tanh_neg, mc_odd, jc_even, mixM_neg]
     ring
   · rw [abs_mul]
-    nlinarith [abs_tanh_le_one w.1, abs_nonneg (Real.tanh w.1), hm w, hsq w]
+    nlinarith [(Real.abs_tanh_lt_one w.1).le, abs_nonneg (Real.tanh w.1), hm w, hsq w]
   · rw [u_odd, Real.tanh_neg, mc_odd, jc_even, mixM_neg]
     ring
   · rw [abs_mul]
-    nlinarith [abs_tanh_le_one (u s w), abs_nonneg (Real.tanh (u s w)), hm w, hsq w]
+    nlinarith [(Real.abs_tanh_lt_one (u s w)).le, abs_nonneg (Real.tanh (u s w)), hm w, hsq w]
   · rw [Prod.snd_neg, mc_odd, jc_even, mixM_neg]
     ring
   · have h2 : |Real.sqrt beta * w.2| ≤ |w.2| := by
@@ -414,7 +414,7 @@ theorem reg2_fin {s : ℝ} (hs : s ≠ 0) (hs4 : |s| ≤ 7 / 4) (hα : |disp2 s|
         exact mul_le_of_le_one_left (abs_nonneg _) (abs_rot_le hv w.1).1
       have h3 : |disp2 s * Real.tanh (Y s w)| ≤ 1 := by
         rw [abs_mul]
-        nlinarith [abs_tanh_le_one (Y s w), abs_nonneg (disp2 s), abs_nonneg (Real.tanh (Y s w))]
+        nlinarith [(Real.abs_tanh_lt_one (Y s w)).le, abs_nonneg (disp2 s), abs_nonneg (Real.tanh (Y s w))]
       have h2 := abs_rowA_le s w.1
       rw [Ar]
       linarith [abs_add_le (rotT s w.1 * w.2 + s * Real.tanh (H w.1)) (disp2 s * Real.tanh (Y s w)),

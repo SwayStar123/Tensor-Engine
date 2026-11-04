@@ -13,7 +13,7 @@ namespace TensorEngine.LearningRateTransfer.Instance
 
 open Window
 
-attribute [local fun_prop] Instance.continuous_tanh continuous_H continuous_d continuous_Hplus
+attribute [local fun_prop] continuous_tanh' continuous_H continuous_d continuous_Hplus
 
 /-! ### The tilt coefficients -/
 
@@ -395,7 +395,7 @@ lemma abs_d_mul_le (a : ℝ) {B : ℝ} (h : |a| ≤ B) (y : ℝ) : |d y * a| ≤
 
 lemma abs_rowA_le (s x : ℝ) : |s * Real.tanh (H x)| ≤ |s| := by
   rw [abs_mul]
-  exact mul_le_of_le_one_right (abs_nonneg _) (abs_tanh_le_one _)
+  exact mul_le_of_le_one_right (abs_nonneg _) (Real.abs_tanh_lt_one _).le
 
 lemma le_lin {a K : ℝ} (x : ℝ) (h : a ≤ K) (hK : 0 ≤ K) : a ≤ K * (1 + |x|) :=
   h.trans (le_mul_of_one_le_right hK (by linarith [abs_nonneg x]))

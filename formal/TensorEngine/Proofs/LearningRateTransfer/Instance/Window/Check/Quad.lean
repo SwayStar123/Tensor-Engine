@@ -304,6 +304,13 @@ theorem chainSum_mem {ks : List ℕ} {f : ℕ → ℝ → ℝ} (hc : ∀ k ∈ k
       ((hc k hk).intervalIntegrable _ _)]
     exact Ival.memAt_add hI hJ
 
+/-- The tail 2^−t at precision P. -/
+lemma pow2_tail {t : ℕ} (ht : t ≤ P) : (Ival.pow2 (P - t) : ℝ) / 2 ^ P = 2 ^ (-(t : ℤ)) := by
+  rw [Ival.pow2_eq, Int.cast_pow, Int.cast_ofNat, ← zpow_natCast, ← zpow_natCast, ← zpow_sub₀ two_ne_zero,
+    Nat.cast_sub ht]
+  congr 1
+  ring
+
 /-- The Gaussian expectation from an enclosure of twice the half-domain integral and the tail. -/
 lemma mem_gaussTail {t : ℕ} {I : Ival} {v E : ℝ} (hI : I.Mem v)
     (hE : |E - 2 * v| ≤ (Ival.pow2 (P - t) : ℝ) / 2 ^ P) : (gaussTail t I).Mem E := by
@@ -358,10 +365,7 @@ theorem Channel.mem (hM : MidpointRule) (hT : GaussianTail) {gs : List (ℝ → 
     (fun k g hgm J hkg hJ => ?_) hden (chainSum_mem hcont ch.chunks 0 hI hclaims))) hc
   simp only [CharP.cast_eq_zero, zero_div, show denote p k ρ = fun x => g x * gaussianPDFReal 0 1 x from
     funext hkg] at hJ
-  have h40 : (Ival.pow2 (P - 40) : ℝ) / 2 ^ P = 2 ^ (-40 : ℤ) := by
-    simp only [Ival.pow2_eq, P]
-    norm_num
-  exact mem_gaussTail hJ (h40 ▸ hT g (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2)
+  exact mem_gaussTail hJ (pow2_tail (t := 40) (by decide) ▸ hT g (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2)
 
 /-! ### Parameter vectors -/
 

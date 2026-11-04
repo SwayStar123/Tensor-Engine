@@ -356,7 +356,7 @@ lemma ApproxWithin.nonneg {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) : 
 
 /-- tanh against φ̃, with derivatives d and d̃. -/
 lemma tanh_pair {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) : ApproxPair δ₀ Real.tanh d phiT dT where
-  deriv₁ := hasDerivAt_tanh
+  deriv₁ := hasDerivAt_tanh'
   deriv₂ := hasDerivAt_phiT
   cont₁ := continuous_d
   cont₂ := continuous_dT
@@ -450,7 +450,7 @@ theorem ledger_value {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (hC : C
       unfold Ct
       exact integral_congr_ae (Eventually.of_forall fun x => by simp only [cInt, (conv_step hC x s).1])
     rw [e]
-    exact (column_value_gap (tanh_pair hA) continuous_tanh abs_tanh_le_one s).trans
+    exact (column_value_gap (tanh_pair hA) continuous_tanh' (fun x => (Real.abs_tanh_lt_one x).le) s).trans
       (mul_le_mul_of_nonneg_left mean_abs_tanh_le hA.nonneg.1)
   · have e1 : Q s = 1 + ∫ w, -1 * d (u s w) ∂columnLaw := by
       have hi : Integrable (fun w => X s w ^ 2) columnLaw := integrable_tanh_sq (continuous_u s).measurable
@@ -561,7 +561,7 @@ lemma integrable_outer (s : ℝ) {a b : ℝ → ℝ} (ha : Continuous a) (hb : C
       columnLaw := by
   have hY := continuous_Y s
   exact integrable_column (by fun_prop) fun w => (abs_add_le _ _).trans
-    (add_le_add (abs_mul_mul_le (abs_d_le _) (hab _).1) (abs_mul_mul_le ((Real.abs_tanh_lt_one _).le) (hab _).2))
+    (add_le_add (abs_mul_mul_le (abs_d_le _) (hab _).1) (abs_mul_mul_le (Real.abs_tanh_lt_one _).le (hab _).2))
 
 /-- The endpoint replacement error (19) for tolerances δ₀ (tanh) and δ₁ (d). -/
 theorem outer_bound_at {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (hC : ConvIdentities) : OuterBoundAt δ₀ δ₁ := by

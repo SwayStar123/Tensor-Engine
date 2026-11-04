@@ -16,7 +16,7 @@ namespace TensorEngine.LearningRateTransfer.Instance
 
 open Window
 
-attribute [local fun_prop] Instance.continuous_tanh continuous_H continuous_d continuous_u continuous_X continuous_Hplus
+attribute [local fun_prop] continuous_tanh' continuous_H continuous_d continuous_u continuous_X continuous_Hplus
 
 /-! ### Gaussian smoothings with a signed scale -/
 
@@ -34,7 +34,7 @@ lemma abs_smooth_le {g : ℝ → ℝ} (hg : ∀ x, |g x| ≤ 1) (μ v : ℝ) : |
     (ae_of_all _ fun z => by simpa only [Real.norm_eq_abs] using hg (μ + Real.sqrt v * z))
   simpa only [Real.norm_eq_abs, probReal_univ, mul_one] using h
 
-lemma abs_mS_le (μ v : ℝ) : |mS μ v| ≤ 1 := abs_smooth_le abs_tanh_le_one μ v
+lemma abs_mS_le (μ v : ℝ) : |mS μ v| ≤ 1 := abs_smooth_le (fun x => (Real.abs_tanh_lt_one x).le) μ v
 
 lemma abs_kS_le (μ v : ℝ) : |kS μ v| ≤ 1 := abs_smooth_le abs_d_le μ v
 
@@ -83,25 +83,25 @@ lemma integrable_column3_reduce {ω : ℝ × ℝ → ℝ} (hω : Integrable ω c
   (integrable_column3 hω hg hb s).integral_prod_left.congr (ae_of_all _ (inner_column3 ω g s))
 
 lemma integrable_tanh_fst : Integrable (fun w : ℝ × ℝ => Real.tanh w.1) columnLaw :=
-  integrable_bounded (by fun_prop) fun _ => abs_tanh_le_one _
+  integrable_bounded (by fun_prop) fun _ => (Real.abs_tanh_lt_one _).le
 
 lemma integrable_X (s : ℝ) : Integrable (X s) columnLaw :=
-  integrable_bounded (continuous_X s).aestronglyMeasurable fun _ => abs_tanh_le_one _
+  integrable_bounded (continuous_X s).aestronglyMeasurable fun _ => (Real.abs_tanh_lt_one _).le
 
 lemma integrable_B : Integrable (fun w : ℝ × ℝ => Real.sqrt beta * w.2) columnLaw :=
   (integrable_id_gaussian.const_mul _).comp_snd γ
 
 /-- (34) for k₀. -/
 theorem k0_eq (s : ℝ) : k0 s = ∫ w, Real.tanh w.1 * mS (mc s w) (jc s w ^ 2) ∂columnLaw :=
-  column3_reduce integrable_tanh_fst continuous_tanh abs_tanh_le_one s
+  column3_reduce integrable_tanh_fst continuous_tanh' (fun x => (Real.abs_tanh_lt_one x).le) s
 
 /-- (34) for k_h. -/
 theorem kh_eq (s : ℝ) : kh s = ∫ w, X s w * mS (mc s w) (jc s w ^ 2) ∂columnLaw :=
-  column3_reduce (integrable_X s) continuous_tanh abs_tanh_le_one s
+  column3_reduce (integrable_X s) continuous_tanh' (fun x => (Real.abs_tanh_lt_one x).le) s
 
 /-- (34) for m_B. -/
 theorem mB_eq (s : ℝ) : mB s = ∫ w, Real.sqrt beta * w.2 * mS (mc s w) (jc s w ^ 2) ∂columnLaw :=
-  column3_reduce integrable_B continuous_tanh abs_tanh_le_one s
+  column3_reduce integrable_B continuous_tanh' (fun x => (Real.abs_tanh_lt_one x).le) s
 
 /-- (34) for Q₂, from tanh² = 1 − d. -/
 theorem Q2_eq (s : ℝ) : Q2 s = 1 - ∫ w, kS (mc s w) (jc s w ^ 2) ∂columnLaw := by
@@ -116,8 +116,8 @@ theorem Q2_eq (s : ℝ) : Q2 s = 1 - ∫ w, kS (mc s w) (jc s w ^ 2) ∂columnLa
   rfl
 
 lemma integrable_mN3 (s : ℝ) : Integrable (fun w : (ℝ × ℝ) × ℝ => w.2 * Real.tanh (u2 s w)) columnLaw3 :=
-  (integrable_id_gaussian.comp_snd columnLaw).mul_bdd (continuous_tanh.comp (continuous_u2 s)).aestronglyMeasurable
-    (ae_of_all _ fun _ => by simpa only [Real.norm_eq_abs] using abs_tanh_le_one _)
+  (integrable_id_gaussian.comp_snd columnLaw).mul_bdd (continuous_tanh'.comp (continuous_u2 s)).aestronglyMeasurable
+    (ae_of_all _ fun _ => by simpa only [Real.norm_eq_abs] using (Real.abs_tanh_lt_one _).le)
 
 /-- Stein's identity in N. -/
 lemma inner_mN (s : ℝ) (w : ℝ × ℝ) :
@@ -150,8 +150,8 @@ theorem column_envelope (s : ℝ) (w : ℝ × ℝ) :
     exact mul_le_mul_of_nonneg_right (mul_le_of_le_one_right (abs_nonneg _) (d_bounds _).2) (Real.sqrt_nonneg _)
   refine ⟨?_, ?_, ?_, hk, ?_⟩
   all_goals rw [abs_mul]
-  · exact (mul_le_of_le_one_left (abs_nonneg _) (abs_tanh_le_one _)).trans hm
-  · exact (mul_le_of_le_one_left (abs_nonneg _) (abs_tanh_le_one _)).trans hm
+  · exact (mul_le_of_le_one_left (abs_nonneg _) (Real.abs_tanh_lt_one _).le).trans hm
+  · exact (mul_le_of_le_one_left (abs_nonneg _) (Real.abs_tanh_lt_one _).le).trans hm
   · exact (mul_le_of_le_one_right (abs_nonneg _) hm).trans hB
   · exact (mul_le_of_le_one_right (abs_nonneg _) hk).trans hj
 
@@ -360,12 +360,12 @@ lemma inner_row (c ν μ l : ℝ) {v : ℝ} (hv : 0 ≤ v) :
       c * mS μ (v + l ^ 2) + ν * l * kS μ (v + l ^ 2) := by
   have hc : Continuous fun w : ℝ × ℝ => μ + l * w.1 + Real.sqrt v * w.2 := by fun_prop
   have ht : Integrable (fun w : ℝ × ℝ => Real.tanh (μ + l * w.1 + Real.sqrt v * w.2)) columnLaw :=
-    integrable_bounded (by fun_prop) fun _ => abs_tanh_le_one _
+    integrable_bounded (by fun_prop) fun _ => (Real.abs_tanh_lt_one _).le
   have hd : Integrable (fun w : ℝ × ℝ => d (μ + l * w.1 + Real.sqrt v * w.2)) columnLaw :=
     integrable_bounded (by fun_prop) fun _ => abs_d_le _
   have hrt : Integrable (fun w : ℝ × ℝ => w.1 * Real.tanh (μ + l * w.1 + Real.sqrt v * w.2)) columnLaw :=
-    (integrable_id_gaussian.comp_fst γ).mul_bdd (continuous_tanh.comp hc).aestronglyMeasurable
-      (ae_of_all _ fun w => by simpa only [Real.norm_eq_abs] using abs_tanh_le_one _)
+    (integrable_id_gaussian.comp_fst γ).mul_bdd (continuous_tanh'.comp hc).aestronglyMeasurable
+      (ae_of_all _ fun w => by simpa only [Real.norm_eq_abs] using (Real.abs_tanh_lt_one _).le)
   have hsq : Real.sqrt (l ^ 2 + Real.sqrt v ^ 2) = Real.sqrt (v + l ^ 2) := by
     rw [Real.sq_sqrt hv, add_comm]
   have hstein : ∫ w, w.1 * Real.tanh (μ + l * w.1 + Real.sqrt v * w.2) ∂columnLaw =
@@ -380,7 +380,7 @@ lemma inner_row (c ν μ l : ℝ) {v : ℝ} (hv : 0 ≤ v) :
   rw [integral_congr_ae (g := fun w : ℝ × ℝ => c * Real.tanh (μ + l * w.1 + Real.sqrt v * w.2) +
       ν * (w.1 * Real.tanh (μ + l * w.1 + Real.sqrt v * w.2))) (ae_of_all _ fun w => by ring),
     integral_add (ht.const_mul c) (hrt.const_mul ν), integral_const_mul, integral_const_mul, hstein,
-    gaussian_affine_integral μ l (Real.sqrt v) Real.tanh continuous_tanh,
+    gaussian_affine_integral μ l (Real.sqrt v) Real.tanh continuous_tanh',
     gaussian_affine_integral μ l (Real.sqrt v) d continuous_d, hsq]
   simp only [mS, kS]
   ring
@@ -400,13 +400,13 @@ lemma integrable_rowInt (s : ℝ) : Integrable (rowInt s) rowLaw4 := by
     (ae_of_all _ fun w => ?_)
   change |rowInt s w| ≤ |w.1.2| + (|s| + |disp2 s|)
   rw [rowInt, abs_mul]
-  refine (mul_le_of_le_one_right (abs_nonneg _) (abs_tanh_le_one _)).trans ?_
+  refine (mul_le_of_le_one_right (abs_nonneg _) (Real.abs_tanh_lt_one _).le).trans ?_
   have h1 : |s * Real.tanh (H w.1.1.1)| ≤ |s| := by
     rw [abs_mul]
-    exact mul_le_of_le_one_right (abs_nonneg _) (abs_tanh_le_one _)
+    exact mul_le_of_le_one_right (abs_nonneg _) (Real.abs_tanh_lt_one _).le
   have h2 : |disp2 s * Real.tanh (Hplus s w.1)| ≤ |disp2 s| := by
     rw [abs_mul]
-    exact mul_le_of_le_one_right (abs_nonneg _) (abs_tanh_le_one _)
+    exact mul_le_of_le_one_right (abs_nonneg _) (Real.abs_tanh_lt_one _).le
   simp only [a1]
   linarith [abs_add_le (w.1.2 + s * Real.tanh (H w.1.1.1)) (disp2 s * Real.tanh (Hplus s w.1)),
     abs_add_le w.1.2 (s * Real.tanh (H w.1.1.1))]
@@ -456,10 +456,10 @@ theorem f2Int_envelope {s : ℝ} (hs : 0 < sigmaSq s) (w : ℝ × ℝ) :
       exact mul_le_of_le_one_left (abs_nonneg _) ht
     have h2 : |s * Real.tanh (H w.1)| ≤ |s| := by
       rw [abs_mul]
-      exact mul_le_of_le_one_right (abs_nonneg _) (abs_tanh_le_one _)
+      exact mul_le_of_le_one_right (abs_nonneg _) (Real.abs_tanh_lt_one _).le
     have h3 : |disp2 s * Real.tanh (Y s w)| ≤ |disp2 s| := by
       rw [abs_mul]
-      exact mul_le_of_le_one_right (abs_nonneg _) (abs_tanh_le_one _)
+      exact mul_le_of_le_one_right (abs_nonneg _) (Real.abs_tanh_lt_one _).le
     exact (abs_add_le _ _).trans (add_le_add ((abs_add_le _ _).trans (add_le_add h1 h2)) h3)
   have hB : |rotN s w.1 * lam2 s w * kS (mu2 s w) (v2 s + lam2 s w ^ 2)| ≤ |lam2 s w| := by
     rw [abs_mul, abs_mul]
