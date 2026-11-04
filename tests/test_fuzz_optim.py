@@ -195,21 +195,23 @@ def test_held_out_false_positive_rate_and_coverage(band):
 
 
 def test_fuzz_accounts_for_every_attempt_and_records_are_well_formed():
-    """Plumbing at 4 steps, 4 seeds and a wide band: not a calibrated gate, so no verdict is asserted."""
+    """Plumbing at 4 steps, 4 seeds and a wide band: not a calibrated gate, so no verdict is asserted. Seed 3 is chosen
+    to yield a judged row, so the Holm path runs."""
     attempts = 6
-    record = optim.fuzz(0, attempts, SMALL_BAND, steps=SMALL_STEPS, seeds=4, kinds=("fixed_tokens",))
-    constructed = optim.sweep(0, attempts)
+    record = optim.fuzz(3, attempts, SMALL_BAND, steps=SMALL_STEPS, seeds=4, kinds=("fixed_tokens",))
+    constructed = optim.sweep(3, attempts)
     refused_at_construction = sum(constructed.rejections.values())
     assert record["attempts"] == attempts and record["chains"] == attempts - refused_at_construction
     specs = [json.dumps(row["spec"]) for row in record["rows"]]
     after_construction = {json.dumps(optim.describe(c)) for c in constructed.chains}
     accounted = set(specs) | {json.dumps(c["spec"]) for c in record["crashed"]}
     assert set(specs) <= after_construction
+    # a lower bound: a chain refused on one path and measured on another counts twice
     assert len(accounted) + sum(record["refused"].values()) - refused_at_construction >= record["chains"]
     verdicts = {"mismatch", "consistent", "undetermined", "no interior optimum", "unresolved"}
     assert record["rows"] and all(row["verdict"] in verdicts for row in record["rows"])
     judged = [row for row in record["rows"] if row["verdict"] in ("mismatch", "consistent")]
-    assert record["judged"] == len(judged) and all(row["p"] is not None for row in judged)
+    assert judged and record["judged"] == len(judged) and all(row["p"] is not None for row in judged)
     assert all(row["p"] is None for row in record["rows"] if row not in judged)
     assert all(row["family_verdict"] in ("mismatch", "consistent") for row in judged)
     assert not [c for c in record["crashed"] if not c["error"]]
