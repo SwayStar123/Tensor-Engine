@@ -988,7 +988,7 @@ def test_the_concat_gate_fires_on_a_mutated_init(monkeypatch):
         return rules
 
     checks = _concat_checks(monkeypatch, {"width": 1}, 32, edit_rules=edit)
-    assert fired([checks["forward", "W_c"]], CONCAT_SIZES)
+    assert any(f.startswith("forward W_c ") for f in fired(list(checks.values()), CONCAT_SIZES))
 
 
 def test_concat_dilution_is_size_weighted(monkeypatch):
@@ -1000,7 +1000,8 @@ def test_concat_dilution_is_size_weighted(monkeypatch):
     for key in (("forward", "y"), ("delta", "y")):
         assert abs(diluted[key].engine + 0.5) < 1e-9 and abs(null[key].engine) < 1e-9
         assert off([diluted[key], null[key]], CONCAT_SIZES) == []
-        assert fired([replace(diluted[key], engine=0.0)], CONCAT_SIZES)       # the reading the dilution refutes
+        refuted = {**diluted, key: replace(diluted[key], engine=0.0)}      # the reading the dilution refutes
+        assert any(f.startswith(str(refuted[key])) for f in fired(list(refuted.values()), CONCAT_SIZES))
 
 
 def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4, positions: int = 8) -> np.ndarray:

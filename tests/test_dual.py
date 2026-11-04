@@ -14,7 +14,8 @@ from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall
-from tensor_engine.validate import conformance, expect, off
+from tensor_engine.bounds import UPPER
+from tensor_engine.validate import Deviation, conformance, expect, off, stale
 from tests import references as ref
 
 n = Mono.of(width=1)
@@ -277,6 +278,11 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
     torch.testing.assert_close(rows.square().mean(dim=1), torch.ones(64, dtype=torch.double))
 
 
+CROSSOVER = ("a crossover of the case's own sizes: at 4-16 heads the output change is still below its width-independent "
+             "exponent, and settles to it by 64-256 heads (`test_grouped_heads_crossover_settles_to_the_engines_"
+             "exponent`, findings 2026-10-23)")
+# the deviations DUAL adds to a case's own (`Primitive.conformance_case`, measured under Adam and Muon)
+DUAL_DEVIATIONS = {"grouped": (Deviation("delta", "W_o", UPPER, CROSSOVER, axis="groups"),)}
 # the finite-size allowance of a slope far past its crossover: W_o's output change over 64-256 heads keeps a residual
 # subleading term
 SETTLED_SIZES = 0.1
@@ -287,12 +293,13 @@ SETTLED_SIZES = 0.1
 def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
-    the deviations that apply to DUAL, which must be seen). grouped's W_o along groups, at 4-16 heads still below its
-    exponent (-0.26), is within the allowance plus its margin; it settles by 64-256 heads (findings 2026-10-23)."""
+    deviations, open on their side) and DUAL's own deviations (`DUAL_DEVIATIONS`), which must be seen in its runs."""
     case = conformance_cases()[kind]
+    own, runs = DUAL_DEVIATIONS.get(kind, ()), []
     for axis in case.axes:
-        checks = conformance(case.graph(), DUAL, axis, **dict(case.kwargs))
-        assert off(expect(checks, case.deviations, axis, DUAL), case.allowance) == []
+        runs.append(expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations + own, axis))
+        assert off(runs[-1], case.allowance) == []
+    assert stale(runs, own, case.allowance) == []
 
 
 @pytest.mark.slow

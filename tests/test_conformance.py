@@ -22,7 +22,9 @@ from tensor_engine.calculus import ADAM, MUON, SGD, Assignment, Chain, Manifold,
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.primitives import of
-from tensor_engine.validate import Check, Deviation, conformance, expect, expected_quantities, measured, off
+from tensor_engine.primitives.depth_read import HEAD_CHANGE
+from tensor_engine.validate import (Check, Deviation, Underpowered, conformance, expect, expected_quantities, gate,
+                                    measured, off, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
 
@@ -42,9 +44,9 @@ BRACKET_SIZES = 0.1         # 16-256 positions at d_model 64: the q, k, v gradie
 ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales, through the softmax's 1/T corrections
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
-# the optimizers whose head change is significantly below its exponent, by init law (`validate.HEAD_CHANGE`)
-HEAD_CHANGE = {"gaussian": ("adam", "adamuon"), "uniform": ("adam", "adamuon", "muon", "normuon"),
-               "orthogonal": ("adam", "adamuon", "muon", "dual", "normuon")}
+HEAD = (Deviation("delta", "unembed", UPPER, HEAD_CHANGE),)
+# the runs the power rule finds underpowered at their seeds, by test id: a heavy-tailed MoE re-selection change
+UNDERPOWERED = {"feature_softmax-experts-muon", "route-experts-muon"}
 
 
 class _FixedFactor:
@@ -139,9 +141,9 @@ def _lifts(graph, opt) -> bool:
 
 
 def _seen_above(checks, allowance) -> set[tuple[str, str]]:
-    """The checks above their exponent by more than the allowance plus their margin (`Check.margin`)."""
+    """The checks a two-sided gate would fail above their exponent (`Check.failure` without their bound)."""
     level = validate.ERROR_RATE / len(checks)
-    return {(c.quantity, c.name) for c in checks if c.error > allowance + c.margin(level)}
+    return {(c.quantity, c.name) for c in checks if c.error > 0 and replace(c, bound=None).failure(allowance, level)}
 
 
 @pytest.mark.parametrize("opt, init_law", [(Chain(t), "gaussian") for t in executed_transforms()]
@@ -160,7 +162,8 @@ def test_mlp_width(opt, init_law):
     assert measured(checks) == expected_quantities(graph)
     assert off(checks, MLP_SIZES) == []
     # one use, no history: a rule with a rank-one lift (AdaMuon's: Sign(M) is exactly rank one, above the flat rule,
-    # `update_norms.SIGN_FULL_RANK`) bounds the changes it reaches from below where the lift grows; exactly those are seen
+    # `update_norms.SIGN_FULL_RANK`) bounds the changes it reaches from below where the lift grows; exactly those are
+    # seen
     lifted = {(c.quantity, c.name) for c in checks if c.bound is not None}
     assert all(c.bound.side == LOWER for c in checks if c.bound is not None)
     assert bool(lifted) == _lifts(graph, opt)
@@ -197,15 +200,28 @@ def test_mlp_width_bounded_activation(activation):
 SLOW_LAWS = ["gaussian", pytest.param("uniform", marks=pytest.mark.slow), pytest.param("orthogonal", marks=pytest.mark.slow)]
 
 
-@pytest.mark.parametrize("init_law", SLOW_LAWS)
-@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL, NORMUON, ADAMUON], ids=lambda o: o.name)
-def test_transformer_width(opt, init_law):
-    checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS, gradient_scale="init",
-                         init_law=init_law)
+WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, MUON, DUAL, NORMUON, ADAMUON)}
+
+
+@cache
+def _transformer_width(opt, init_law):
+    """One width run of the transformer (the head's deviation attached), shared by the gate and the seen tests."""
+    checks = conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
+                         base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS,
+                         gradient_scale="init", init_law=init_law)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
-    head = [Deviation("delta", "unembed", UPPER, validate.HEAD_CHANGE)] if opt.name in HEAD_CHANGE[init_law] else []
-    assert off(expect(checks, head, "width", opt), TRANSFORMER_SIZES) == []
+    return tuple(expect(checks, HEAD, "width"))
+
+
+@pytest.mark.parametrize("init_law", SLOW_LAWS)
+@pytest.mark.parametrize("opt", list(WIDTH_OPTIMIZERS))
+def test_transformer_width(opt, init_law):
+    assert off(_transformer_width(opt, init_law), TRANSFORMER_SIZES) == []
+
+
+def test_transformer_width_head_change_is_seen():
+    """The head's change below its exponent (`HEAD`) is seen in some run under the Gaussian law."""
+    assert stale([_transformer_width(opt, "gaussian") for opt in WIDTH_OPTIMIZERS], HEAD, TRANSFORMER_SIZES) == []
 
 
 @pytest.mark.parametrize("init_law", SLOW_LAWS)
@@ -438,29 +454,30 @@ def test_an_upper_bounds_attained_floor_is_gated_from_below():
     assert "attained floor" in off([_check(-1.0, side=UPPER, floor=-0.5)], 0.15)[0]
 
 
-def test_an_expected_deviation_must_be_significant_on_its_side():
-    """Seen means beyond the allowance plus the one-sided margin: where the two-sided gate would fail the check."""
+def test_an_expected_deviation_is_open_on_its_side_and_must_be_seen_in_some_run():
+    """A deviation's closed side is gated as a bound's in every run; across the runs it must be seen somewhere: its
+    point estimate beyond the allowance on its side (`stale`)."""
     dev = Deviation("forward", "x", UPPER, "a test deviation")
-    margin = stats.t.ppf(1 - validate.ERROR_RATE, 20) * 0.01
-    assert off([_check(-(0.15 + margin + 1e-3), expected=dev)], 0.15) == []
-    assert "not seen" in off([_check(-(0.15 + margin - 1e-3), expected=dev)], 0.15)[0]   # not significant: stale
-    assert "not seen" in off([_check(1.0, expected=dev)], 0.15)[0]        # the other side
+    below, within, above = ([_check(error, expected=dev)] for error in (-0.2, -0.1, 1.0))
+    assert off(below, 0.15) == off(within, 0.15) == [] and off(above, 0.15) != []
+    assert stale([within, below], [dev], 0.15) == [] and stale([within], [dev], 0.15) == [dev]
     with pytest.raises(ValueError, match="side"):
         Deviation("forward", "x", "both", "no side")
 
 
-def test_an_expected_deviation_may_explain_a_bound_violated_only_on_its_closed_side():
+def test_expect_returns_new_checks_and_refuses_a_misplaced_deviation():
     checks = [_check(1.0, side=UPPER)]
-    expect(checks, [Deviation("forward", "x", LOWER, "violates the bound")], "width", ADAM)
-    assert off(checks, 0.15) == []
+    marked = expect(checks, [Deviation("forward", "x", LOWER, "violates the bound")], "width")
+    assert checks[0].expected is None and marked[0].expected is not None and off(marked, 0.15) == []
+    assert expect(checks, [Deviation("forward", "x", LOWER, "along depth only", axis="depth")], "width") == checks
     with pytest.raises(ValueError, match="the derivation marks it"):
-        expect([_check(-1.0, side=UPPER)], [Deviation("forward", "x", UPPER, "already a bound")], "width", ADAM)
+        expect([_check(-1.0, side=UPPER)], [Deviation("forward", "x", UPPER, "already a bound")], "width")
     with pytest.raises(ValueError, match="no such check"):
-        expect([_check(0.0)], [Deviation("grad", "x", UPPER, "misspelt")], "width", ADAM)
+        expect([_check(0.0)], [Deviation("grad", "x", UPPER, "misspelt")], "width")
 
 
 def test_an_underpowered_check_is_reported_apart_with_the_seeds_it_needs():
-    """Whatever its slope; the seeds are the power rule's at its spread (k se within the allowance)."""
+    """Whatever its slope within the gate; the seeds are the power rule's at its spread (k se within the allowance)."""
     check = _check(0.0, se=0.1)
     failing, underpowered = validate.gate([check], 0.15)
     level = validate.ERROR_RATE
@@ -468,6 +485,15 @@ def test_an_underpowered_check_is_reported_apart_with_the_seeds_it_needs():
     assert failing == [] and underpowered == [f"{check}: underpowered, k se {check.margin(level):.2f} > allowance "
                                              f"0.15: needs ~{needed} seeds"]
     assert check.margin(level, needed) <= 0.15 < check.margin(level, needed - 1)
+    with pytest.raises(ValueError, match="no finite standard error"):
+        _check(0.0, se=float("nan")).seeds_needed(0.15, level)
+
+
+def test_an_underpowered_check_beyond_its_margin_still_fails():
+    """`gate` judges every check first: a deviation too large for even an underpowered margin fails, not reported as
+    underpowered."""
+    failing, underpowered = validate.gate([_check(10.0, se=0.1)], 0.15)
+    assert len(failing) == 1 and underpowered == []
 
 
 def test_a_nan_slope_fails_and_fewer_than_two_seeds_refuse():
@@ -559,10 +585,20 @@ def _optimizer(name):
     return {"adam": ADAM, "muon": MUON, "sgd": SGD, "hyperp": HYPERP}[name]
 
 
+def _runs(case):
+    return [(axis, opt) for axis in case.axes for opt in case.optimizers]
+
+
 def _case_ids():
     from tensor_engine.primitives import conformance_cases
-    return [(kind, axis, opt) for kind, case in sorted(conformance_cases().items())
-            for axis in case.axes for opt in case.optimizers]
+
+    def marked(kind, axis, opt):
+        if f"{kind}-{axis}-{opt}" not in UNDERPOWERED:
+            return kind, axis, opt
+        return pytest.param(kind, axis, opt, marks=pytest.mark.xfail(strict=True, raises=Underpowered, reason=(
+            "underpowered at the case's seeds: a heavy-tailed MoE re-selection change (the seeds needed are in the "
+            "message)")))
+    return [marked(kind, axis, opt) for kind, case in sorted(conformance_cases().items()) for axis, opt in _runs(case)]
 
 
 @cache
@@ -579,8 +615,9 @@ def _case_derivation(build, opt, arguments, options):
     return derive_for(build(), _optimizer(opt), *arguments, **dict(options))
 
 
-@pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
-def test_primitive_case(kind, axis, opt, monkeypatch):
+@cache
+def _case_checks(kind, axis, opt):
+    """One run of a case (`ConformanceCase.measure`), its derivation shared across the case's runs."""
     def shared(graph, optimizer, *arguments, **options):
         assert optimizer is _optimizer(opt)
         assert _structure(graph) == _structure(case.graph()), "the cache key does not stand for the graph run built"
@@ -588,11 +625,27 @@ def test_primitive_case(kind, axis, opt, monkeypatch):
 
     case = _cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
-    monkeypatch.setattr(validate, "derive_for", shared)
-    failing, underpowered = case.run(axis, _optimizer(opt))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(validate, "derive_for", shared)
+        return tuple(case.measure(axis, _optimizer(opt)))
+
+
+@pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
+def test_primitive_case(kind, axis, opt):
+    """The run conforms: no check fails; no check is underpowered but in the pinned `UNDERPOWERED` runs, whose
+    underpowered checks are raised as `Underpowered` (a strict xfail: once powered, it must be unpinned)."""
+    failing, underpowered = gate(_case_checks(kind, axis, opt), _cases()[kind].allowance)
     assert failing == []
-    if underpowered:        # the powered checks conform; these cannot be judged at the case's seeds
-        pytest.xfail("; ".join(underpowered))
+    if f"{kind}-{axis}-{opt}" in UNDERPOWERED and underpowered:
+        raise Underpowered("; ".join(underpowered))
+    assert underpowered == []
+
+
+@pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations))
+def test_primitive_case_deviations_are_seen(kind):
+    """Each deviation of a case is seen, beyond the allowance on its side, in some run of the case (`stale`)."""
+    case = _cases()[kind]
+    assert stale([_case_checks(kind, axis, opt) for axis, opt in _runs(case)], case.deviations, case.allowance) == []
 
 
 def _structure(graph):
@@ -689,7 +742,7 @@ def test_primitive_case_rejects_a_quantity_missing_at_all_ratios(monkeypatch):
     monkeypatch.setattr(validate, "conformance", incomplete)
     case = validate.ConformanceCase(mlp, MLP_SIZES, kwargs=tuple(MLP.items()))
     with pytest.raises(ValueError, match="missing"):
-        case.run("width", ADAM)
+        case.measure("width", ADAM)
 
 
 def test_parameter_and_output_gradient_onsets_are_distinct():

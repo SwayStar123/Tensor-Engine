@@ -8,7 +8,7 @@ from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry
 from tensor_engine.bounds import UPPER
-from tensor_engine.validate import Deviation, conformance, expect, expected_quantities, measured, fired, off
+from tensor_engine.validate import Deviation, conformance, expect, expected_quantities, measured, fired, off, stale
 
 from tensor_engine.model_zoo.models import lookup_mlp
 
@@ -88,7 +88,8 @@ def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
     for name in ("embed", "pos_embed"):          # the used fraction of the rows falls like n^-1/2
         assert off([replace(by[("param", name)], engine=by[("param", name)].engine - 0.5)],
                    LOOKUP_SIZES) == []
-    assert off(expect(checks, SPARSE, "width", opt), LOOKUP_SIZES) == []
+    checks = expect(checks, SPARSE, "width")
+    assert off(checks, LOOKUP_SIZES) == [] and stale([checks], SPARSE, LOOKUP_SIZES) == []
 
 
 @pytest.mark.usefixtures("one_thread")
@@ -102,8 +103,7 @@ def test_conformance_sees_the_dense_reading(monkeypatch):
     checks = conformance(lookup_mlp(), ADAM, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
                          seeds=LOOKUP_SEEDS)
     assert measured(checks) == expected_quantities(lookup_mlp())
-    by = {(c.quantity, c.name): c for c in checks}
-    assert fired([by[("forward", "embed")]], LOOKUP_SIZES)
+    assert any(f.startswith("forward embed ") for f in fired(checks, LOOKUP_SIZES))
 
 
 def test_the_lookup_encodings_are_one_list():
