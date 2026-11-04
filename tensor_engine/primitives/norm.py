@@ -426,10 +426,11 @@ def _normalise(op, x, w, ctx, eps=None):
     """The executor's normalisation of ``x`` (without its gain unless ``w``); ``eps``: instead of the op's."""
     from .. import torch_ops
     reduction = op.attrs["over"]
-    return torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
-                          kind=op.attrs.get("norm_kind", "rms"), clamp=op.attrs.get("clamp", False),
-                          channel_axis=op.attrs.get("channel_axis"), split=reduction.split(x.dim())) \
-        * op.attrs.get("constant_gain", 1.0)
+    out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
+                         kind=op.attrs.get("norm_kind", "rms"), clamp=op.attrs.get("clamp", False),
+                         channel_axis=op.attrs.get("channel_axis"), split=reduction.split(x.dim()))
+    gain = op.attrs.get("constant_gain")            # absent for a unit gain (`norm`): no multiply by 1
+    return out if gain is None else out * gain
 
 
 def reduction_count(op, ctx) -> int:

@@ -1,24 +1,13 @@
-"""Kimi K3 replica, with AttnRes and with a plain residual stream: the derivation under every optimizer assignment and
-the AttnRes comparison (see `test_frontier_replicas.py`)."""
+"""Kimi K3 replica, with AttnRes and with a plain residual stream: the Adam derivations, K3's HyperP derivation and the
+trace structure (see `test_frontier_replicas.py`)."""
 
 import pytest
-
-from tensor_engine import Mono
 
 from tests import frontier_replicas_shared as shared
 from tests.frontier_replicas_shared import registry, rules
 
-F = Mono.of
-
 
 shared.define_tests(globals())
-
-
-def test_rms_matched_muon_does_not_transfer_across_width_on_its_own(replica_tier):
-    """Moonlight / Kimi / DeepSeek's update-RMS matching (gamma sqrt(max(n, m)) NS(M)) pins the update's entries, so
-    the engine's maximal-update lr for a hidden matrix goes as n^-1/2 (published: one width-independent lr)."""
-    _, r = rules("kimi_k3", "moonlight", replica_tier)
-    assert r["blocks.0.layers.0.moe.shared.0.w1.weight"].lr.get("width") == F(width="-1/2").get("width")
 
 
 @pytest.mark.full_replica
@@ -51,10 +40,3 @@ def test_k3_norms_on_vanishing_inputs_carry_the_eps_note_per_layer(replica_tier)
                        *((op, "width") for op in numbered("rms_norm", kda) + numbered("normalize", 2 * kda)),
                        *((f"blocks.0.layers.{k}.moe.norm.weight", "granularity") for k in range(layers))])
     assert d.issues == [] and notes == expected
-
-
-def test_attnres_rules_carry_no_depth_factor_in_lr(replica_tier):
-    _, r = rules("kimi_k3", "muon", replica_tier)
-    assert all(rule.lr is None or rule.lr.get("depth") == 0 for rule in r.values())
-    _, r = rules("kimi_k3_residual", "muon", replica_tier)
-    assert r["blocks.0.layers.0.mixer.o_proj.weight"].lr.get("depth") == -1

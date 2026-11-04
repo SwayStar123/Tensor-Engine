@@ -2,10 +2,10 @@
 
 A dev-loop convenience, never a replacement for the fast tier or the full suite. Conservative: a changed file that is
 not a module of the graph (Lean, JSON, goldens, pyproject, a deleted module) selects every test file, and a test
-reaching an opaque file (a non-literal import, a module loader, exec / eval, a python subprocess or a glob of source
-files) is selected by any change. A `# test-select: <reason>` comment on a statement's first line states why the
-statement loads nothing beyond its imports. A package `__init__` with a PEP 562 `__getattr__` lists its lazy names in
-literal `_EXPORTS` (submodule -> names) and `_MODULES` (public submodules).
+reaching an opaque file (a non-literal import, a module loader, exec / eval, a python subprocess whose `-m` module,
+`-c` code or script is not a literal, or a glob of source files) is selected by any change. A `# test-select: <reason>`
+comment on a statement's first line states why the statement loads nothing beyond its imports. A package `__init__`
+with a PEP 562 `__getattr__` lists its lazy names in literal `_EXPORTS` (submodule -> names) and `_MODULES`.
 """
 import argparse
 import ast
@@ -108,15 +108,24 @@ class Graph:
         nodes = list(ast.walk(tree))
         exempt = {line for stmt in nodes if isinstance(stmt, ast.stmt) and MARKER in lines[stmt.lineno - 1]
                   for line in range(stmt.lineno, stmt.end_lineno + 1)}
-        for node in nodes:
+        strings, resolved = {}, set()     # module-level string constants; the interpreters of resolved commands
+        for stmt in tree.body:
+            if isinstance(stmt, ast.Assign) and (value := _string(stmt.value, strings)) is not None:
+                strings |= {target.id: value for target in stmt.targets if isinstance(target, ast.Name)}
+        for node in nodes:      # breadth first: a command list comes before its interpreter
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 edges |= self._imported(node, rel)
             elif getattr(node, "lineno", None) in exempt:
                 continue
             elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.endswith(".py"):
                 edges |= {f for f in self.files if f == node.value or f.endswith("/" + node.value)}
-            elif isinstance(node, ast.Attribute) and node.attr == "executable" and _name(node.value) == "sys":
-                opaque = True    # a python subprocess may import anything
+            elif isinstance(node, (ast.List, ast.Tuple)) and (python := next(filter(_python, node.elts), None)):
+                found = self._command(node.elts[node.elts.index(python) + 1:], rel, strings)
+                edges |= found or set()
+                opaque |= found is None
+                resolved.add(id(python))
+            elif _python(node):
+                opaque |= id(node) not in resolved     # an interpreter started some other way may import anything
             elif isinstance(node, ast.Call):
                 func = node.func.attr if isinstance(node.func, ast.Attribute) else _name(node.func)
                 if func in IMPORTS and node.args:
@@ -129,6 +138,16 @@ class Graph:
                 else:
                     opaque |= func in LOADERS or _name(node.func) in BUILTINS
         return edges - {rel}, opaque
+
+    def _command(self, args: list[ast.expr], rel: str, strings: dict[str, str]) -> set[str] | None:
+        """The files a python command line (``args`` after the interpreter) may run; None when they are unknown."""
+        flag, value = (_string(arg, strings) for arg in [*args, None, None][:2])
+        if flag == "-m" and value is not None:
+            return self._resolve(value, rel)
+        if flag == "-c" and value is not None:
+            edges, opaque = self._scan(rel, ast.parse(value), value.splitlines())
+            return None if opaque else edges
+        return set() if flag is not None and flag.endswith(".py") else None     # a script: its path is an edge
 
     def _dynamic_import(self, arg: ast.expr, rel: str) -> set[str] | None:
         """The files a dynamic import of the module ``arg`` names may run; None when they are unknown."""
@@ -162,6 +181,18 @@ class Graph:
 
 def _name(node) -> str | None:
     return node.id if isinstance(node, ast.Name) else None
+
+
+def _python(node) -> bool:
+    return isinstance(node, ast.Attribute) and node.attr == "executable" and _name(node.value) == "sys"
+
+
+def _string(node, strings: dict[str, str]) -> str | None:
+    """A string expression's value, when it is made of literals and the module's string constants."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _string(node.left, strings), _string(node.right, strings)
+        return None if left is None or right is None else left + right
+    return _literal(node) if not isinstance(node, ast.Name) else strings.get(node.id)
 
 
 def changed_since(ref: str, root: Path = ROOT) -> set[str]:

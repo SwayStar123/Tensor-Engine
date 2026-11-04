@@ -1,4 +1,4 @@
-"""Shared by the Tensor Programs limit tests of the frontier primitives (`tests/test_tp_primitives.py`): a graph trained
+"""Shared by the Tensor Programs limit tests (`tests/test_tp_*.py`): their cases and assertions, and a graph trained
 in the infinite-width limit (`tensor_engine.tp`) against the same graph at finite widths (`tp.finite`).
 
 For every tensor and step the RMS of the limit's series evaluated at the width ratio r (all kept orders) is compared
@@ -16,7 +16,7 @@ from fractions import Fraction
 
 import torch
 
-from tensor_engine import derive_for, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.calculus import FLAT_SPECTRUM, Orthogonal, orthogonal_saturated_branch
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, spectrum_status
@@ -24,7 +24,48 @@ from tensor_engine import newton_schulz
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp import finite, limits, updates
+from tensor_engine.model_zoo.models import dropout_mlp
 from tensor_engine.tp.program import LimitModel
+
+
+# ----- shared cases and assertions ------------------------------------------------------------------------------------
+
+def data(batch=2, positions=8, vocab=16, dense=None, seed=0):
+    gen = torch.Generator().manual_seed(seed)
+    tokens = torch.randint(0, vocab, (batch, positions), generator=gen)
+    targets = torch.randint(0, vocab if dense is None else dense, (batch, positions), generator=gen)
+    inputs = None if dense is None else {"x": torch.randn(batch, positions, 16, generator=gen)}
+    return tokens, targets, inputs
+
+
+def assert_matches(cmp, ratio, names=None, at_least=3, issues=(), slack: float = 0.0):
+    """No converged tensor differs from the limit by more than its sampling tolerance (+ ``slack``); enough tensors
+    were compared."""
+    assert len(cmp.errors(ratio, names)) >= at_least, "too few converged tensors compared"
+    assert [(key, round(err, 3), round(tol + slack, 3)) for key, err, tol in cmp.errors(ratio, names)
+            if abs(err) > tol + slack] == []
+    assert [i for i in cmp.issues if not any(s in i for s in issues)] == []
+
+
+def assert_converges(cmp, names=None):
+    """The finite network approaches the limit with the width: the larger width's mean |error| over the tensors
+    converged at both is no larger than the smaller one's (up to the sampling noise of a few entries)."""
+    small, large = cmp.ratios[0], cmp.ratios[-1]
+    both = {key: (a, b) for (key, a, _), (k2, b, _) in zip(cmp.errors(small, names), cmp.errors(large, names)) if key == k2}
+    if both:
+        mean = lambda i: sum(abs(v[i]) for v in both.values()) / len(both)      # noqa: E731
+        assert mean(1) <= mean(0) + 0.03
+
+
+def dropout_case(seed: int):
+    """The dropout MLP of the particle-noise tests under Adam: (limit arguments, inputs) with data drawn at ``seed``."""
+    g = dropout_mlp(p=0.2)
+    d = derive_for(g, ADAM)
+    gen = torch.Generator().manual_seed(seed)
+    x = torch.randn(4, 1, 8, generator=gen)
+    return (g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 4}, torch.zeros(4, 1, dtype=torch.long),
+            torch.randint(0, 4, (4, 1), generator=gen), 2), {"x": x}
+
 
 CONVERGED = 0.25          # each lower order's share of the leading one at the compared width
 

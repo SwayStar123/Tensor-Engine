@@ -41,6 +41,8 @@ from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_gra
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import NORMALIZED_EPS, Encoding
 
+pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
+
 SLOPE_TOL = 0.08
 ROWS = 512
 RUNS = 4

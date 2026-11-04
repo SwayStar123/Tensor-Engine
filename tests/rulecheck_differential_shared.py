@@ -66,7 +66,7 @@ from tensor_engine.exponents import Envelope, exact_key
 from tensor_engine.assumptions import USES_RANK, BroadcastMean
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
-from tensor_engine.graph import Dim, Reduction, _TensorSource, along_scale, total_size
+from tensor_engine.graph import Dim, Op, Param, Reduction, Tensor, _TensorSource, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import disk_cache
@@ -773,11 +773,12 @@ def _declares_own_parameter_regime_read(op) -> bool:
     return op.param is not None and any(read.input_index is None for read in primitives.of(op).regime_reads(op))
 
 
-def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True) -> list:
+def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True, only=None) -> list:
     """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
     scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
     or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`). ``memoise``
-    records a repeated call (and a repeated `delta_terms` replay) once."""
+    records a repeated call (and a repeated `delta_terms` replay) once. ``only`` (rule, op kind): record only those
+    calls (the evaluation and the replays, whose rule calls are recorded too, run whole)."""
     real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     owner = {id(op): args[0] for op in args[0].ops}      # the graph of each op (projected graphs included)
     grown: dict = {}
@@ -837,6 +838,9 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True)
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
             copies=("", None)):
+        if only is not None and only != (fn, op.kind):
+            return
+
         def compute():
             (q, _), *_ = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
             rng = random.Random(q)
@@ -903,8 +907,9 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True)
             terms += ((None,) if i else ()) + tuple(expected[c])
         answer = (terms, (), ())
         _l([m for m in terms if m is not None])     # a piecewise term raises: the call is compared along rays
-        q = _query("delta_terms", fields)
-        assert queries.setdefault(q, answer) == answer, q
+        if only is None:
+            q = _query("delta_terms", fields)
+            assert queries.setdefault(q, answer) == answer, q
 
     def delta_terms(op, xs, change, live, frozen, ctx):
         out = real_terms(op, xs, change, live, frozen, ctx)
@@ -1104,6 +1109,24 @@ def test_record_skips_only_repeated_calls_of_the_recording_rules(monkeypatch):
     assert changed == recorded(False)
     assert {q: v for q, v in changed.items() if q.startswith("delta ")} != {
         q: v for q, v in first.items() if q.startswith("delta ")}
+
+
+@pytest.mark.parametrize("mutated", (False, True))
+def test_record_of_only_one_rule_and_kind_records_the_full_runs_calls_of_it(monkeypatch, mutated):
+    """`_record`'s ``only`` filter keeps exactly the full recording's queries of that rule and op kind, under the real
+    rules and under a changed one (the mutation test's use)."""
+    args = _final_evaluation(M.mlp(1, "relu"), ADAM, Assumptions())
+    if mutated:
+        real = rules.delta
+        monkeypatch.setattr(rules, "delta", lambda op, *a: [t + Mono.of(width=1) for t in real(op, *a)]
+                            if op.kind == "linear" else real(op, *a))
+    for fn, kind in (("delta", "linear"), ("backward", "act")):
+        full: dict = {}
+        _record(args, full)
+        only: dict = {}
+        _record(args, only, only=(fn, kind))
+        assert only == {q: v for q, v in full.items() if q.startswith(fn + " ") and f" kind={kind} " in q}
+        assert only and len(only) < len(full)
 
 
 @requires_lean
@@ -1800,9 +1823,8 @@ def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkey
 
     monkeypatch.setattr(rules, direction, wrong)
     changed: dict = {}
-    _record(args, changed)
-    changed = {q: answer for q, answer in changed.items()
-               if q.startswith(direction + " ") and f" kind={kind} " in q}
+    _record(args, changed, only=(direction, kind))      # the queries compared (a mutated stream sweeps to its cap)
+    assert changed and all(q.startswith(direction + " ") and f" kind={kind} " in q for q in changed)
     assert _mismatches(changed)
 
 
@@ -2453,12 +2475,53 @@ def _replay_attribute_reads(args, reads, active_reads):
     return _expected_answer(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
 
 
+_GRAPH_OBJECTS = (Op, Tensor, Param, Graph)      # the mutable ones
+
+
+class _SharedCopies:
+    """Deep copies sharing what they reach in common (two versions of an op with unchanged attrs share one copy, so
+    their calls of one query merge) while every graph object copied so far is as it was then, its fields and ``attrs``'
+    values compared one level deep; a change starts fresh copies."""
+
+    def __init__(self):
+        self.memo: dict = {}
+        self.copied: list = []      # the graph objects copied so far
+        self.fields: list = []      # their fields when copied
+
+    def __call__(self, value):
+        if list(map(vars, self.copied)) != self.fields:        # the snapshots' copied containers compare by value
+            self.__init__()
+        kept = self.memo.setdefault(id(self.memo), [])      # deepcopy's list of every object it copied
+        start, entries = len(kept), len(self.memo)
+        out = copy.deepcopy(value, self.memo)
+        # CPython's `copy` keeps each object it copies there: a copy it did not list would go unchecked
+        assert len(kept) - start == len(self.memo) - entries, (
+            "copy.deepcopy no longer keeps what it copies in memo[id(memo)]: list the copies another way")
+        self.copied += [obj for obj in kept[start:] if isinstance(obj, _GRAPH_OBJECTS)]
+        self.fields += map(_fields, self.copied[len(self.fields):])
+        return out
+
+
+def _shallow(value):
+    """``value``, a container copied (its items not)."""
+    return type(value)(value) if type(value) in (list, dict, set) else value
+
+
+def _fields(obj) -> dict:
+    """``obj``'s instance fields, its containers and ``attrs``' values copied one level deep."""
+    fields = {name: _shallow(value) for name, value in vars(obj).items()}
+    if "attrs" in fields:
+        fields["attrs"] = {name: _shallow(value) for name, value in fields["attrs"].items()}
+    return fields
+
+
 def _build_attribute_corpus(units=None):
     """The corpus of these ``units`` of `collect` (default all): its queries, failures, branch arms, the rule calls
     with the attributes each read, and the rule-set arms."""
     gather = collect if units is None else (lambda: _collect_units(units))
     calls = {}
     snapshots = {}
+    copies = _SharedCopies()
     real = _call
     module = importlib.import_module(__name__)
     active_reads = [None]
@@ -2475,7 +2538,7 @@ def _build_attribute_corpus(units=None):
         state = {owner: owner.attrs.copy() for owner in (*reads, original)}
         version = next((version for version in versions if version[0] == state), None)
         if version is None:
-            op, owners = copy.deepcopy((original, tuple(state)))
+            op, owners = copies((original, tuple(state)))
             version = (state, op, dict(zip(state, owners)))
             versions.append(version)
         _, op, owners = version
@@ -2593,12 +2656,11 @@ def _build_corpus_payloads(graphs=None, builtin: bool = True, workers: int | Non
                            per_task: int = UNITS_PER_TASK) -> bytes:
     """The corpus of the units of `collect` (``graphs``, ``builtin``): its summary and its calls in chunks, each pickled
     on its own, after a header of the part count and the parts' lengths. The units are independent: up to ``workers``
-    processes (default: every core available; the xdist workers that need the corpus wait on its lock meanwhile) build
-    runs of ``per_task`` and the results merge in order."""
+    processes (default: ``CORPUS_BUILD_WORKERS``, which the run's background build sets, else every core available)
+    build runs of ``per_task`` and the results merge in order."""
     count = len(_units(graphs, builtin))
     runs = [(lo, min(lo + per_task, count)) for lo in range(0, count, per_task)]
-    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    workers = min(workers or cores, len(runs))
+    workers = min(workers or int(os.environ.get("CORPUS_BUILD_WORKERS", disk_cache.cores())), len(runs))
     if workers <= 1:
         results = [_corpus_task(graphs, builtin, lo, hi) for lo, hi in runs]
     else:
@@ -2865,6 +2927,12 @@ def _attribute_witness_payload():
     return disk_cache.payload("witnesses", f"{__name__}:_build_witness_payload")
 
 
+def prebuild() -> None:
+    """Build (or read) the entries the attribute tests read: the run's background build (`tests.prebuild`)."""
+    _attribute_corpus_payloads()
+    _attribute_witness_payload()
+
+
 def _attribute_encoding_witnesses():
     return _loaded(_attribute_witness_payload())
 
@@ -3063,6 +3131,39 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
     assert len(calls) == 1
     recorded_args, reads = calls[0]
     assert reads[recorded_args[2]] == {"probe"}
+
+
+def _structure(value) -> bytes:
+    """``value`` pickled with its `_TensorSource`s numbered: equal for structurally equal copies."""
+    out = io.BytesIO()
+    _SourcePickler(out, {}).dump(value)
+    return out.getvalue()
+
+
+def test_shared_copies_share_a_graph_until_a_copied_object_changes():
+    """`_SharedCopies` copies an op's upstream once for every op of it, each copy equal to a fresh deep copy; a change
+    to any object copied so far (an op's ``attrs`` in place, a container inside them, another field, a tensor's)
+    starts fresh copies."""
+    graph = attnres_graph()
+    norm = next(op for op in graph.ops if op.output.name == "ln_attn0")
+    linear = next(op for op in graph.ops if op.output.name == "W_q0")
+    norm.attrs["probe_list"] = []
+    copies = _SharedCopies()
+    copied = copies(linear)
+    upstream = copies(norm)
+    assert upstream is copied.inputs[0].producer and upstream is not norm
+    assert _structure(upstream) == _structure(copy.deepcopy(norm))
+    assert _structure(copied) == _structure(copy.deepcopy(linear))
+    for change in (lambda: norm.attrs.update(probe=Mono()), lambda: norm.attrs["probe_list"].append(Mono()),
+                   lambda: setattr(norm, "own_pairs", "probe"), lambda: setattr(norm.inputs[0], "layout", ("probe",))):
+        change()
+        again = copies(linear)
+        assert again is not copied and again.inputs[0].producer is not upstream
+        assert _structure(again) == _structure(copy.deepcopy(linear))
+        copied, upstream = again, again.inputs[0].producer
+    assert upstream.attrs["probe"] == Mono() and upstream.attrs["probe_list"] == [Mono()]
+    assert upstream.own_pairs == "probe"
+    assert upstream.inputs[0].layout == ("probe",)
 
 
 def test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_attrs():

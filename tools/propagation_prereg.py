@@ -61,7 +61,7 @@ def tp_wanted(case: P.Case, opt: str) -> bool:
     return case.base is not None and (opt == "sgd" or "stream" not in case.base_depth)
 
 
-ROBUST = 16     # full-count replica seeds of the particle-noise test: power 0.93 on the dropout residue (test_tp_limit)
+ROBUST = 16     # full-count replica seeds of the particle-noise test: power 0.93 on the dropout residue (test_tp_particle_noise)
 
 
 def tp_size(case: P.Case) -> dict:

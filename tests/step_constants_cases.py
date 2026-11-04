@@ -42,6 +42,15 @@ def predict(graph, optimizer, base, ratios, batch, seq, data=None, init_law="gau
     return step_constants(model, optimizer, batch=batch, seq_len=seq, data=data)
 
 
+SELECTION_SEED_BLOCK, SIGNAL_SEED_BLOCK = 3, 2       # `hashed_seeds` blocks; 0 and 1 are `test_attention_mask_signals`'
+
+
+def hashed_seeds(count, block):
+    """``count`` torch seeds, hashed (`numpy.random.SeedSequence` of ``block``): consecutive integer seeds of torch's
+    generator give first-step statistics correlated over thousands of seeds (findings 2026-11-02)."""
+    return tuple(int(seed) for seed in np.random.SeedSequence(block).generate_state(count, np.uint64))
+
+
 def measure(graph, optimizer, base, ratios, batch, seq, seeds, **kw):
     # the seeds share one derivation (what `measure_first_step` derives by default for each); `_backward_pass` only reads it
     if "derivation" not in kw:
@@ -172,7 +181,7 @@ def test_selected_signals_keep_their_scatter_through_an_entrywise_map(index, dat
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     predicted = predict(graph, ADAM, base, {}, 4, 4, data=law).params[("W_in", 0)].law.delta.uses
     signals = np.stack([measure_signals(graph, ADAM, base, {}, batch=4, seq=4, seed=s, data=law,
-                                        derivation=derivation)["W_in"][0] for s in range(600)])
+                                        derivation=derivation)["W_in"][0] for s in hashed_seeds(600, SELECTION_SEED_BLOCK)])
     gram = np.einsum("sbth,scuh->sbctu", signals, signals) / signals.shape[-1]
     same = np.eye(4, dtype=bool)
     within, across = gram[:, same].mean(axis=1), gram[:, ~same].mean(axis=1)       # per seed (seed, 4, 4)
@@ -591,6 +600,7 @@ SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradi
 # within-sequence SE is 3-9% of the matrix's norm) the effective within budget is 20-35% for them, 13-17% for W_v.
 SIGNAL_MODEL_ERROR = 0.10
 SIGNAL_SEEDS = 1800
+SIGNAL_SEED_POOL = hashed_seeds(SIGNAL_SEEDS, SIGNAL_SEED_BLOCK)
 
 
 def _with_zero_slot(g, projected, label, suffix, count):
@@ -661,12 +671,12 @@ SIGNAL_CASES = {
     "key_bias": ({"mask": "none", "key_bias": True}, ATTENTION_BASE, 4),
 }
 # The approximation budget of the per-entry gradient mean square: an explicit budget, not derived. Inside it (1800 seeds):
-# W_q 0.85 dense at T = 4, 0.91 lookup; W_k 0.95-1.16 and W_v 0.86-1.00 below T = 16 (`test_attention_mask_signals`,
-# 10,000 seeds: W_q 0.82 for a window over 8 keys, the slots 0.82-1.00). Shipped values outside it are pinned two-sided
-# instead of passing through the three-standard-error term: T = 8 (W_q 0.799), the second layer's and the random key
-# bias's W_q (`OPEN_RMS`), and in `test_attention_mask_signals` the cells of its `OPEN_RMS` (0.76-0.80). Open: W_q
-# is low (0.75-0.85; dense 0.85 / 0.80 / 0.77 at T = 4 / 8 / 16), W_v falls with T
-# (0.90 / 0.85 / 0.78).
+# W_q 0.85 dense at T = 4, 0.96 lookup, 0.83 under a random key bias; W_k 0.98-1.01 and W_v 0.84-0.99 below T = 16
+# (`test_attention_mask_signals`, 10,000 seeds: W_q 0.82 for a window over 8 keys, the slots 0.82-1.00). Shipped values
+# outside it are pinned two-sided instead of passing through the three-standard-error term: the second layer's W_q and
+# W_k and the lookup's W_k (`OPEN_RMS`), and in `test_attention_mask_signals` the cells of its `OPEN_RMS` (0.76-0.80);
+# T = 8 is pinned as a recorded deficit (W_q 0.807). Open: W_q is low (0.74-0.85; dense 0.85 / 0.81 / 0.77 at T = 4 / 8 / 16), W_v
+# falls with T (0.90 / 0.84 / 0.78), W_k is high on correlated operands (1.21).
 RMS_MODEL_ERROR = 0.20
 
 
@@ -692,20 +702,21 @@ def _predict_case(case, data=None, batch=4, keywords=None):
 
 
 @functools.cache
-def _executed_passes(data, case, seeds=range(SIGNAL_SEEDS)):
-    """Per seed in ``seeds`` of the shipped model, every backward signal (`validate.measure_signals`) at ``data`` (None: the
-    i.i.d. target law), as arrays (seed, batch, positions, feature)."""
-    from tensor_engine.validate import measure_signals
+def _executed_passes(data, case, seeds):
+    """Per seed in ``seeds`` of the shipped model, every backward signal (`validate.measure_signals_batched`) at ``data``
+    (None: the i.i.d. target law), as arrays (seed, batch, positions, feature)."""
+    from tensor_engine.validate import measure_signals_batched
 
     keywords, base, seq = SIGNAL_CASES[case]
     graph = _attention_graph(**keywords)
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    passes = [measure_signals(graph, ADAM, base, {}, batch=4, seq=seq, seed=s, data=data, derivation=derivation) for s in seeds]
-    return {name: np.stack([p[name][0] for p in passes]) for name, values in passes[0].items() if values}
+    signals = measure_signals_batched(graph, ADAM, base, {}, batch=4, seq=seq, seeds=seeds, data=data,
+                                      derivation=derivation)
+    return {name: values[0] for name, values in signals.items() if values}
 
 
 @functools.cache
-def _executed_covariances(name, data, case="T4", seeds=range(SIGNAL_SEEDS)):
+def _executed_covariances(name, data, case, seeds):
     """The executed backward signal's within- and between-sequence position covariances per entry at ``name``'s output,
     per seed: arrays (seed, seq, seq)."""
     signals = _executed_passes(data, case, seeds)[name]
@@ -736,7 +747,7 @@ def _executed_signal_kernels(name, *laws, case="T4"):
     """``jackknife(stat)``: ``stat(within, across, ...)`` on the executed covariances at ``name``'s output (unit mean
     variance), one pair per law in ``laws`` (default skewed; None: i.i.d.), and its leave-50-groups-out standard error over
     the same seeds for every law."""
-    everything, leave_outs = _pooled_leave_groups_out(name, laws or (SKEWED_TARGETS,), case, range(SIGNAL_SEEDS))
+    everything, leave_outs = _pooled_leave_groups_out(name, laws or (SKEWED_TARGETS,), case, SIGNAL_SEED_POOL)
 
     def jackknife(stat):
         leave_out = np.array([stat(*pooled) for pooled in leave_outs])
@@ -804,7 +815,7 @@ def test_the_query_gradients_between_sequence_part_is_an_open_finite_width_term(
 
 
 # (case, name) -> the engine-over-executed per-entry mean square, outside `RMS_MODEL_ERROR` (open, todo P0.10.3; 1800 seeds)
-OPEN_RMS = {("two_layer", "W_q"): 0.749, ("key_bias", "W_q"): 0.796}
+OPEN_RMS = {("two_layer", "W_q"): 0.740, ("two_layer", "W_k"): 1.212, ("lookup", "W_k"): 1.214}
 
 
 def _check_rms(case, name):
@@ -829,22 +840,24 @@ def test_signal_rms_matches_the_executed_backward_signals(case, name):
 @pytest.mark.slow
 @pytest.mark.parametrize("case,name", OPEN_RMS)
 def test_pins_the_open_rms_deficits(case, name):
-    """Pins W_q's open deficit on a second attention layer and under a random key bias (todo P0.10.3), both ways."""
+    """Pins the open RMS errors on correlated operands (todo P0.10.3), both ways: W_q low and W_k high on a second
+    attention layer, W_k high on a lookup."""
     _check_rms(case, name)
 
 
 def _rms_ratio(case, name):
     """The engine's per-entry gradient mean square at ``name``'s output over the executed one, and its standard error."""
-    executed = np.array([np.diag(w).mean() for w in _executed_covariances(name, None, case, range(SIGNAL_SEEDS))[0]])
+    executed = np.array([np.diag(w).mean() for w in _executed_covariances(name, None, case, SIGNAL_SEED_POOL)[0]])
     ratio = _predict_case(case).backward[name][-1] / executed.mean()
     return ratio, ratio * executed.std() / np.sqrt(len(executed)) / executed.mean()
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name,recorded", [("W_q", 0.799), ("W_k", 0.980), ("W_v", 0.853)])
+@pytest.mark.parametrize("name,recorded", [("W_q", 0.807), ("W_k", 0.980), ("W_v", 0.837)])
 def test_pins_the_open_t8_rms_deficit(name, recorded):
     """Pins the open T = 8 RMS deficit (todo P0.10.3): the engine-over-executed per-entry mean square stays at its recorded
-    value within three standard errors, both ways (W_q and W_v low, W_k near 1), so a fix or a further degradation shows."""
+    value within three standard errors, both ways (W_q and W_v low, W_k near 1), so a fix or a further degradation shows.
+    Its own rule: every projection is pinned at its executed ratio at the pool, inside the budget or not (W_k always was)."""
     ratio, error = _rms_ratio("T8", name)
     assert abs(ratio - recorded) <= 3 * error, (ratio, error)
 
@@ -866,8 +879,8 @@ def _query_through_correlated_operands(rows, weights):
 ], ids=["query-through-correlated-operands", "key-without-value-covariance"])
 def test_signal_rms_mutants_fail_on_correlated_operands(monkeypatch, name, target, mutant):
     """The query side through the operands' mean correlations (3x low executed: the keys and the score gradient share each
-    position's input) and the key side without the values' covariance (1.6x high) fail the two-layer RMS check (W_q's
-    pin, W_k's budget)."""
+    position's input) and the key side without the values' covariance (1.6x high) fail the two-layer RMS check (their
+    pins)."""
     monkeypatch.setattr(ScoreRows, target, mutant)
     _fresh_predictions(monkeypatch)
     with pytest.raises(AssertionError):
@@ -881,7 +894,7 @@ def _assert_shared_matches_executed(shared, name, data, iid_mixing, case="T4"):
     ``iid_mixing`` (W_v, W_q: their Jacobians read the attention output's), else the loss kernel (W_k)."""
     from tensor_engine.use_kernels import Uses, coherence
 
-    positions = _executed_passes(data, case, range(SIGNAL_SEEDS))[name].shape[2]
+    positions = _executed_passes(data, case, SIGNAL_SEED_POOL)[name].shape[2]
 
     def formula(within, across, *iid):
         kernel = Uses(within, across)

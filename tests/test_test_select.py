@@ -27,11 +27,16 @@ FILES = {
     "tests/test_lazy_name.py": "from tensor_engine import Foo\n",
     "tests/test_package.py": "import tensor_engine as te\n",
     "tests/test_helper.py": "from . import helper\n",
-    "tests/test_dynamic.py": "import importlib\n\n\ndef load(name):\n    return importlib.import_module(name)\n",
+    "tests/test_dynamic.py": "import importlib\ndef load(name):\n    return importlib.import_module(name)\n",
     "tests/test_literal.py": 'import importlib\n\nimportlib.import_module("tensor_engine.extra")\n',
-    "tests/test_prefix.py": 'import importlib\n\n\ndef load(n):\n    return importlib.import_module(f"tensor_engine.{n}")\n',
-    "tests/test_marked.py": "import importlib\n\n\ndef load(n):\n    return importlib.import_module(n)  # test-select: torch\n",
-    "tests/test_subprocess.py": 'import subprocess\nimport sys\n\nsubprocess.run([sys.executable, "-c", "pass"])\n',
+    "tests/test_prefix.py": 'import importlib\ndef f(n):\n    return importlib.import_module(f"tensor_engine.{n}")\n',
+    "tests/test_marked.py": "import importlib\ndef load(n):\n    return importlib.import_module(n)  # test-select: x\n",
+    "tests/test_subprocess.py": ("import subprocess\nimport sys\n\n\ndef run(code):\n"
+                                 "    subprocess.run([sys.executable, '-c', code])\n"),
+    "tests/child.py": "",
+    "tests/test_dash_m.py": 'import subprocess\nimport sys\n\nsubprocess.run([sys.executable, "-m", "tests.child"])\n',
+    "tests/test_dash_c.py": ('import subprocess\nimport sys\n\nCODE = "import tests.child\\n"\n'
+                             'subprocess.run([sys.executable, "-c", CODE + "x = 1"])\n'),
     "tests/test_source.py": 'from pathlib import Path\n\nPath("tools/script.py").read_text()\n',
     "tools/script.py": "",
 }
@@ -47,7 +52,7 @@ def graph(tmp_path_factory):
     return Graph(root)
 
 
-def test_opaque_files_are_the_unresolved_dynamic_import_and_the_python_subprocess(graph):
+def test_opaque_files_are_the_unresolved_dynamic_import_and_the_python_subprocess_of_unknown_code(graph):
     assert sorted(graph.opaque) == OPAQUE
 
 
@@ -67,6 +72,7 @@ def test_imports_resolve_through_packages_relative_imports_and_lazy_names(graph)
     ("tensor_engine/base.py", ["test_lazy_name", "test_package", "test_prefix"]),
     ("tensor_engine/extra.py", ["test_literal", "test_package", "test_prefix"]),
     ("tests/helper.py", ["test_helper"]),
+    ("tests/child.py", ["test_dash_c", "test_dash_m"]),
     ("tools/script.py", ["test_source"]),
     ("tests/test_marked.py", ["test_marked"]),
 ])
