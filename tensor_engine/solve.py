@@ -1763,7 +1763,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
 
 def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
-    d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
+    d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init, optimizer)
     geometry = param_geometry(graph)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
@@ -1875,12 +1875,18 @@ def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
 
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
-           init: dict[str, Mono | str] | None = None) -> Derivation:
-    """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting them."""
+           init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
+    """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting them.
+    ``optimizer``: the step a fused parameter's row slices take (`parts.row_block_shifts`; None: each at the rule)."""
     from .provenance import memoized     # cycle: provenance imports solve
     with _certifying():
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
+            from .parts import check, row_block_shifts      # (imports solve) slices, each held to maximality
+            shifts, moved, stepped = ({}, [], ()) if optimizer is None else row_block_shifts(derivation, optimizer)
+            below, unchecked = check(derivation, shifts)
+            derivation.issues.extend(below + moved)
+            derivation.stated += unchecked + stepped
         _report_balls(graph, derivation)
         derivation.param_stated = backward_regimes(graph, derivation.assumptions, derivation.scales)
         held, by_param = _held_stated(graph, derivation)
@@ -2200,10 +2206,6 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
             derivation.stated += exact_copies(graph)
             derivation.issues.extend(derivation.degenerate_issues())
-            from .parts import check            # (imports solve) a parameter's slices, each held to maximality
-            below, unchecked = check(derivation)
-            derivation.issues.extend(below)
-            derivation.stated += unchecked
             return derivation
         known = _known(graph, derivation)
     raise DerivationError(f"forward scales did not settle between solves; last state: {derivation.forward}; "
@@ -2610,11 +2612,12 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
 
 def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies: dict[str, list[str]],
-                 tested: set[str]) -> dict[tuple[Var, str], Fraction | None]:
+                 tested: set[str], moved: dict[str, Mono] | None = None
+                 ) -> dict[tuple[Var, str], tuple[Fraction, Fraction | None]]:
     """Per (variable, axis) of the parameters ``tested`` of ``graph`` (a copy of ``d.graph`` whose names ``copies`` maps
-    from the originals): its maximum over stability and the imposed desiderata, every other sigma, mu and alpha pinned
-    at ``d``'s rules (None: unbounded). A sigma ``d`` held (`Derivation.given_inits`, zero, ``init_independent_of``'s
-    axes) is not tested."""
+    from the originals): its value at ``d``'s rules (a copy's mu times its ``moved`` factor) and its maximum over
+    stability and the imposed desiderata with every other sigma, mu and alpha at theirs (None: unbounded). A sigma ``d``
+    held (`Derivation.given_inits`, zero, ``init_independent_of``'s axes) is not tested."""
     origin = {c: name for name, cs in copies.items() for c in cs}
     init_independent_of, init = d.derived_with
     known = _known(d.graph, d)
@@ -2630,7 +2633,8 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies: 
     def value(v: Var, axis: str) -> Fraction:
         if v.kind == "alpha":
             return d.evaluated_factors[v.owner].get(axis)
-        return getattr(d.scales[origin.get(v.owner, v.owner)], v.kind).get(axis)
+        shift = (moved or {}).get(v.owner) if v.kind == "mu" else None
+        return getattr(d.scales[origin.get(v.owner, v.owner)], v.kind).get(axis) + (shift.get(axis) if shift else 0)
 
     out = {}
     for axis in sorted({ax for expr, _ in built.rows for ax in expr.const.axes}):
@@ -2642,11 +2646,25 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies: 
             if v.owner not in tested or held:
                 continue
             try:
-                out[v, axis] = _solve_axis(built.rows, variables, [v], axis, {u: x for u, x in at.items() if u != v},
-                                           required)[v]
+                alone = _solve_axis(built.rows, variables, [v], axis, {u: x for u, x in at.items() if u != v},
+                                    required)[v]
             except Unbounded:
-                out[v, axis] = None
+                alone = None
+            out[v, axis] = at[v], alone
     return out
+
+
+def evaluated_copy(d: Derivation, graph: Graph, assumptions: Assumptions, copies: dict[str, list[str]],
+                   gradient_scale: GradientScale | None = None) -> Derivation:
+    """``d``'s point evaluated on ``graph`` (a copy of ``d.graph`` whose names ``copies`` maps from the originals, each
+    copy at its original's scales and multipliers), at ``gradient_scale`` if given."""
+    def aliased(values: dict) -> dict:
+        return values | {c: values[name] for name, cs in copies.items() if name in values for c in cs}
+
+    if gradient_scale is not None:
+        assumptions = replace(assumptions, gradient_scale=gradient_scale)
+    scales = {name: s for name, s in aliased(d.scales).items() if name in graph.params}
+    return _evaluated(graph, scales, assumptions, aliased(d.evaluated_factors))
 
 
 PIECE_STEP = Fraction(1, 8)

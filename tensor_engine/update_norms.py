@@ -36,8 +36,8 @@ from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, USES_RANK, Stated, Structure
 from .calculus import (ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass, Momentum,
-                       OneUseDirection, Orthogonal, SecondMoment, Transform, Wrapper, _entails_attainment, _linear_map,
-                       orthogonal_saturated_branch)
+                       OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper, _entails_attainment,
+                       _linear_map, orthogonal_saturated_branch)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
@@ -429,6 +429,7 @@ class SignOrthogonal(Orthogonal):
     keeps_row_space = False         # Newton-Schulz's input is Sign(M)
     step_form = None
     one_use_direction = OneUseDirection.SIGN      # Sign(G) of a rank-one G is the sign outer product
+    row_blocks = RowBlocks.EQUAL    # Sign(M)'s slices have unit entries; comparable spectra (`parts.ROW_BLOCK_SPECTRA`)
 
     def __post_init__(self):
         super().__post_init__()

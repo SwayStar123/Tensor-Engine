@@ -1,7 +1,8 @@
 """A parameter whose parts reach the loss on their own paths (`parts`): a fused q / k / v projection.
 With an exchange for every part (q against k through their product, v against the output projection) the fused rule is
 the separate one's gauge image and every part binds; without one (no output projection) the shared rule starves the
-value slice, which the derivation reports. Measured on the user's module (`slope_null`)."""
+value slice, which the derivation reports. One row-coupled step (Muon, Shampoo) over slices of unequal gradients moves
+them by shares the slices' gradient spectra set (`calculus.RowBlocks`). Measured on the user's module (`slope_null`)."""
 import math
 from dataclasses import fields
 
@@ -10,11 +11,20 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+import numpy as np
+
 from tests.slope_null import band, lowered, slopes
-from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, derive_for, lint, parameterize, trace
+from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
 from tensor_engine import parts, solve
-from tensor_engine.assumptions import Assumptions, NotMaximal
+from tensor_engine.assumptions import Assumptions, NotDerived, NotMaximal
+from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Orthogonal, RowBlocks
+from tensor_engine.exponents import ONE
+from tensor_engine.filter_transforms import AdEMAMix, Corrected
+from tensor_engine.geometry import ROW_SPHERE_RAW, SPHERE
+from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.parts import below_maximum, sliced, split
+from tensor_engine.update_norms import SignOrthogonal
+from tensor_engine.validate import BASE_EPS
 
 T, V, HEADS = 4, 32, 2
 RATIOS = (2, 4, 8, 16)          # widths 16 to 128: the delta slopes' finite-width bias stays inside the band
@@ -61,7 +71,7 @@ def derived(build, optimizer=ADAM):
 
 
 def slices(derivation, param="qkv.weight"):
-    """The fused projection's q, k, v slices, in graph order."""
+    """The fused projection's slices (q, k, v), in graph order."""
     found = [s for s in sliced(derivation.graph) if s.param == param]
     readers = {p.reader for p in split(derivation.graph, found)[1].values() if p.param == param}
     return [op.output.name for op in derivation.graph.ops if op.output.name in readers]
@@ -327,3 +337,165 @@ def test_starved_value_slice_moves_the_stream_less_than_the_separate_one(float64
         assert engine < 0
         assert abs(diff - engine) <= null, quantity
         assert abs(diff) > null, quantity
+
+
+# ----- one step over the row slices (`calculus.RowBlocks`, `parts.row_block_shifts`) -------------------------------
+
+FEATURES, OUT = 16, 8
+
+
+class Pooled(nn.Module):
+    """Data into one projection fused from a hidden slice (added to a normalised stream read by a readout) and a slice
+    summed per group into a fixed readout: the second slice's gradient is the readout's, Theta(1), the first's the
+    stream's, n^-1. The data input holds the projection's input fixed, so a slice's delta is its rows' update."""
+
+    def __init__(self, width, groups=2):
+        super().__init__()
+        self.groups = groups
+        self.fused = nn.Linear(FEATURES, 2 * width, bias=False)
+        self.inp, self.norm = nn.Linear(FEATURES, width, bias=False), nn.LayerNorm(width, elementwise_affine=False)
+        self.head, self.pooled = nn.Linear(width, OUT, bias=False), nn.Linear(groups, OUT, bias=False)
+
+    def forward(self, x):
+        a, z = self.fused(x).chunk(2, -1)
+        pooled = self.pooled(z.view(x.shape[0], x.shape[1], self.groups, -1).sum(-1))
+        return self.head(self.norm(self.inp(x) + F.relu(a))) + pooled
+
+
+def features(tokens=(2, T)):
+    return lambda _model: (torch.randn(*tokens, FEATURES),)
+
+
+def pooled(optimizer, tokens=(2, T)):
+    """The traced `Pooled`, its derivation and its (hidden, pooled) slices."""
+    traced = trace(Pooled, features(tokens), (8, 16), {"x": "BTF"})
+    d = derive_for(traced.graph, optimizer)
+    return traced, d, slices(d, "fused.weight")
+
+
+def row_issues(d):
+    return [i for i in d.issues if isinstance(i, NotDerived) and "over slices of unequal gradients" in i]
+
+
+@pytest.mark.parametrize("optimizer", [MUON, SHAMPOO, SOAP, ADAM], ids=["muon", "shampoo", "soap", "adam"])
+def test_balanced_slices_take_one_step_at_the_rule(optimizer):
+    """Fused q / k / v with an output projection: the slices' gradients share one scale at the derived point, so the
+    step moves each at the rule; a row-coupled one rests on the slices' comparable spectra."""
+    _, d = derived(lambda w: Attention(w), optimizer)
+    assert len({d.grad[name] for name in slices(d)}) == 1
+    coupled = optimizer.transform.row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)
+    assert parts.row_block_shifts(d, optimizer) == ({}, [], (parts.ROW_BLOCK_SPECTRA,) if coupled else ())
+    assert not [i for i in d.issues if "qkv.weight" in i.params]
+
+
+OWN_ROWS = [SGD, ADAM, Chain(Elementwise(moment="columns"), "adam_mini_columns"),
+            Chain(Elementwise(power=2, moment="factored"), "adafactor"),
+            Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, ROW_SPHERE_RAW)], "row_sphere")]
+
+
+@pytest.mark.parametrize("optimizer", OWN_ROWS, ids=lambda o: o.name)
+def test_own_rows_step_moves_each_slice_by_its_gradient(optimizer):
+    """SGD's step is the gradient; an Adam-family one's eps, one per parameter at the largest slice's gradient, damps a
+    smaller slice (its own, factored or pooled statistic below eps), as does a per-row sphere's: the hidden slice moves
+    below the rule by its gradient ratio, and the slice maximality check reads that realised step."""
+    _, d, (a, z) = pooled(optimizer)
+    assert d.grad[a] != d.grad[z]
+    shifts, refused, _ = parts.row_block_shifts(d, optimizer)
+    assert refused == [] and shifts == {"fused.weight": {a: d.grad[a] - d.grad[z], z: ONE}}
+    (issue,) = [i for i in d.issues if isinstance(i, NotMaximal)]
+    mu = d.params["fused.weight"].mu + shifts["fused.weight"][a]
+    assert f"update scale from width^{mu.get('width')}" in issue and f"{a} by its rule times" in issue
+
+
+def test_sign_descent_moves_every_slice_at_the_rule():
+    _, d, _ = pooled(LION)
+    assert parts.row_block_shifts(d, LION) == ({}, [], ())
+
+
+@pytest.mark.parametrize("optimizer, why", [
+    (MUON, "moves by its rule times n^-1 to 1, as far as"), (SHAMPOO, "moves by its rule times n^-1 to 1, as far as"),
+    (SOAP, "declares no share"),
+    (Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, SPHERE)], "sphere"), "manifold's retraction")],
+    ids=["muon", "shampoo", "soap", "sphere"])
+def test_unbalanced_slices_under_a_coupled_step_are_reported(optimizer, why):
+    """Muon / Shampoo: the hidden slice moves between its gradient ratio and its own step, set by the pooled slice's
+    gradient spectrum (not derived): reported with the bracket. A step declaring no share and a whole-matrix sphere are
+    reported too."""
+    _, d, (a, _) = pooled(optimizer)
+    (issue,) = row_issues(d)
+    assert why in issue and a in issue
+
+
+def test_a_slice_shared_by_several_uses_states_its_step_unchecked():
+    """The packed in_proj's slices are not split, so their gradients are unknown: stated for every step whose share
+    reads them, not for sign descent."""
+    for optimizer, stated in ((MUON, True), (SGD, True), (ADAM, True), (LION, False)):
+        _, d = derived(lambda w: Packed(w), optimizer)
+        assert any(s.name == "row-block step unchecked" and "attn.in_proj_weight" in s.statement
+                   for s in d.stated) == stated, optimizer.name
+
+
+def test_row_block_declarations():
+    """Sign inputs are balanced whatever the gradient; a per-entry, per-row or factored estimator reads its own rows, a
+    column one pools them; Shampoo's roots are bracketed only up to e_left + e_right = 1/2, blocked Shampoo is not
+    declared; MARS's corrected gradient and AdEMAMix's numerator keep the inner's."""
+    assert SignOrthogonal().row_blocks is RowBlocks.EQUAL
+    assert Orthogonal().row_blocks is Kronecker().row_blocks is RowBlocks.SPANNED
+    assert Kronecker(0.5, 0.5).row_blocks is Kronecker(block=(ONE, ONE)).row_blocks is None
+    assert {m: Elementwise(moment=m).row_blocks for m in ("entry", "rows", "factored", "columns")} == {
+        "entry": RowBlocks.OWN, "rows": RowBlocks.OWN, "factored": RowBlocks.OWN, "columns": RowBlocks.POOLED}
+    assert Corrected(Orthogonal()).row_blocks is RowBlocks.SPANNED
+    assert AdEMAMix().row_blocks is RowBlocks.OWN
+
+
+EXECUTED = {"muon": lambda g: Orthogonal(momentum=0.0).execute(g, {}, 1, (0.0, 0.0), 0.0),
+            # damping far below the gradient's eigenvalues, above the null space's rounding
+            "shampoo": lambda g: Kronecker().execute(g, {}, 1, (0.0, 0.0), 1e-10 * g.pow(2).sum().item())}
+GAP, RANK, WIDTHS = 0.5, 4, (32, 64, 128, 256)
+
+
+def block_gap(step, ranks, seed):
+    """The slope of block 2's RMS over block 1's under ``step`` on G = [G_1; G_2]: n x n blocks reading the same rank-4
+    inputs (as a fused projection's rows do), G_2 n^-GAP below G_1, G_i of rank ``ranks[i]``."""
+    logs = []
+    for n in WIDTHS:
+        gen = torch.Generator().manual_seed(1000 * seed + n)
+        x = torch.randn(RANK, n, generator=gen, dtype=torch.float64)
+        g = torch.cat([torch.randn(n, r, generator=gen, dtype=torch.float64) @ x[:r] * n ** -a
+                       for r, a in zip(ranks, (0, GAP))])
+        first, second = step(g).split(n)
+        logs.append(math.log(second.pow(2).mean().sqrt() / first.pow(2).mean().sqrt()))
+    return float(np.polyfit(np.log(WIDTHS), logs, 1)[0])
+
+
+@pytest.mark.parametrize("step", ["muon", "shampoo"])
+@pytest.mark.parametrize("ranks, end", [((RANK, RANK), "ratio"), ((1, RANK), "fill")])
+def test_a_spanned_steps_shares_follow_the_largest_blocks_spectrum(step, ranks, end):
+    """The bracket's ends on the executed steps, over seeds: below a block covering the step's rank the smaller one
+    moves by its gradient ratio (n^-GAP); against one of rank 1 it fills the rest at the larger's scale. Each lands
+    nearer its end than the other by more than the seed band: the ends are asymptotic, and at these widths the fill
+    end carries a finite-width bias above the seed noise (Newton-Schulz ~0.1, shrinking with width; Shampoo ~0.007)."""
+    gaps = np.array([block_gap(EXECUTED[step], ranks, seed) for seed in range(6)])
+    expected, other = {"ratio": (-GAP, 0.0), "fill": (0.0, -GAP)}[end]
+    assert abs(gaps.mean() - expected) + band(gaps) < abs(gaps.mean() - other), gaps
+
+
+# Adam's base eps at the gradients' own scale: eps ~ the fused gradient's exponent damps the hidden slice from the
+# first width; a far smaller constant moves that crossover past every measured width (both are the rule's exponents)
+@pytest.mark.parametrize("optimizer, tokens, seeds, base_eps, end", [
+    (SGD, (2, T), 2, BASE_EPS, "ratio"), (ADAM, (2, T), 2, 10.0, "ratio"),
+    (MUON, (1, 1), 8, BASE_EPS, "ratio"),   # one token: the pooled slice's rank-one gradient covers the step's
+    (MUON, (2, T), 2, BASE_EPS, "fill")],   # the measured loss's gradient is one vector: the pooled slice's rank 1 of 8
+    ids=["sgd", "adam", "muon-one-token", "muon-tokens"])
+def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, base_eps, end):
+    """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD, Adam: derived;
+    Muon with one token: the bracket's ratio end) or at the rule (Muon over several tokens: the fill end); the other
+    end lies outside the band."""
+    traced, d, (a, z) = pooled(optimizer, tokens)
+    found, _ = slopes(Pooled, features(tokens), traced, d, parameterize(d, optimizer), optimizer, ratios=RATIOS,
+                      seeds=seeds, base_eps=base_eps)
+    engine, slope = found["delta", a]
+    ends = {"ratio": engine + (d.grad[a] - d.grad[z]).get("width"), "fill": engine}
+    expected, other = ends[end], ends["fill" if end == "ratio" else "ratio"]
+    assert abs(slope.mean() - expected) <= band(slope), (slope.mean(), expected)
+    assert abs(slope.mean() - other) > band(slope), (slope.mean(), other)
