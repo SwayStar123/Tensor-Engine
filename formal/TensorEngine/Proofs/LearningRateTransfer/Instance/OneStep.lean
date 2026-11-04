@@ -20,12 +20,16 @@ namespace TensorEngine.LearningRateTransfer.Instance
 abbrev γ : Measure ℝ := gaussianReal 0 1
 
 /-- The actual derivative of the tanh activation. -/
-def d (x : ℝ) : ℝ := 1 - Real.tanh x ^ 2
+abbrev d (x : ℝ) : ℝ := 1 - Real.tanh x ^ 2
 
 lemma d_bounds (x : ℝ) : 0 ≤ d x ∧ d x ≤ 1 := by
   have h0 := sq_nonneg (Real.tanh x)
   have h1 := (Real.tanh_sq_lt_one x).le
   constructor <;> dsimp [d] <;> linarith
+
+lemma abs_d_le (x : ℝ) : |d x| ≤ 1 := by
+  rw [abs_of_nonneg (d_bounds x).1]
+  exact (d_bounds x).2
 
 lemma continuous_d : Continuous d :=
   continuous_const.sub (continuous_tanh'.pow 2)

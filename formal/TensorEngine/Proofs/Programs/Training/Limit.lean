@@ -15,6 +15,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Gelu.Gaussian
+import TensorEngine.Proofs.Rates.Gaussian
 import TensorEngine.Proofs.Programs.Training.ParamLLN
 import TensorEngine.Proofs.Programs.Training.Step
 
@@ -60,15 +61,6 @@ lemma le_one_add_norm {k : ℕ} (r : Fin k → ℝ) : ‖r‖ ≤ 1 + ‖r‖ :=
 
 /-! ### Gaussian integrals over the readout coordinate (Fubini over the last coordinate) -/
 
-lemma integral_sq_std : ∫ x, x ^ 2 ∂(gaussianReal 0 1) = 1 := by
-  have h := variance_eq_sub (memLp_id_gaussianReal' (μ := 0) (v := 1) 2 (by simp))
-  simp only [variance_id_gaussianReal, id, integral_id_gaussianReal] at h
-  have h' : ∫ x, x ^ 2 ∂(gaussianReal 0 1) = ((gaussianReal 0 1)[(fun x : ℝ => x) ^ 2]) := by
-    simp [Pi.pow_apply]
-  rw [h']
-  simp at h
-  linarith
-
 /-- E[Z^v F(U-row)] = 0: the readout entry is centred and independent of the input-weight row. -/
 lemma integral_vrow_mul (F : (Fin d → ℝ) → ℝ)
     (hF : Integrable (fun r : Fin (d + 1) → ℝ => vrow r * F (Fin.init r)) (stdPi (d + 1))) :
@@ -85,7 +77,7 @@ lemma integral_vrow_sq_mul (F : (Fin d → ℝ) → ℝ)
   unfold stdPi at hF ⊢
   rw [Limits.integral_pi_snoc (fun _ => gaussianReal 0 1) hF]
   simp only [vrow, Fin.snoc_last, Fin.init_snoc]
-  simp only [integral_mul_const, integral_sq_std, one_mul]
+  simp only [integral_mul_const, Rates.integral_sq_std, one_mul]
 
 /-! ### At init -/
 

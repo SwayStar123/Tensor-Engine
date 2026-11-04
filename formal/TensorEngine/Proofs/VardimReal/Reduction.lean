@@ -304,27 +304,6 @@ theorem two_limit_cauchy
   obtain ⟨F, hF⟩ := cauchySeq_tendsto_of_complete hC
   exact ⟨F, hF, two_limit ν A hA μ π hπ B F' F hcv hF e he hc⟩
 
-/-- An irrational asymptotic ratio satisfies the rational-profile reduction hypotheses. -/
-theorem irrational_ratio_witness :
-    Irrational (Real.sqrt 2) ∧
-    Tendsto (fun m : ℕ => (⌊Real.sqrt 2 * m⌋₊ : ℝ) / m) atTop (𝓝 (Real.sqrt 2)) ∧
-    ∃ D : ℕ, 0 < D ∧ ∃ s : Unit → ℕ, (∀ c, 0 < s c) ∧
-      (∀ c, Real.sqrt 2 < (s c : ℝ) / D ∧ (s c : ℝ) / D < Real.sqrt 2 + 1 / 10) ∧
-      Tendsto (base D) atTop atTop ∧
-      (∀ᶠ m : ℕ in atTop, ∀ c, ⌊Real.sqrt 2 * m⌋₊ ≤ base D m * s c) ∧
-      (∀ᶠ m : ℕ in atTop, ∀ _c : Unit, 0 < ⌊Real.sqrt 2 * m⌋₊) ∧
-      (∀ᶠ m : ℕ in atTop, ∀ c,
-        1 - (⌊Real.sqrt 2 * m⌋₊ : ℝ) / (base D m * s c : ℕ) ≤ 1 / 10) := by
-  have hlim : Tendsto (fun m : ℕ => (⌊Real.sqrt 2 * m⌋₊ : ℝ) / m)
-      atTop (𝓝 (Real.sqrt 2)) := by
-    simpa only [Function.comp_def] using
-      (tendsto_nat_floor_mul_div_atTop (Real.sqrt_nonneg (2 : ℝ))).comp tendsto_natCast_atTop_atTop
-  refine ⟨irrational_sqrt_two, hlim, ?_⟩
-  obtain ⟨D, hD, s, hs, hq, hb, hp⟩ :=
-    rational_upper_approximation (η := (1 : ℝ) / 10) (fun _ : Unit => Real.sqrt 2)
-      (fun _ => Real.sqrt_pos.2 (by norm_num)) (by norm_num)
-  exact ⟨D, hD, s, hs, hq, hb, hp (fun _ m => ⌊Real.sqrt 2 * m⌋₊) (fun _ => hlim)⟩
-
 #print axioms base_tendsto
 #print axioms rational_upper_approximation
 #print axioms rationalApproximant_spec
@@ -332,6 +311,5 @@ theorem irrational_ratio_witness :
 #print axioms cvp_reindex
 #print axioms two_limit
 #print axioms two_limit_cauchy
-#print axioms irrational_ratio_witness
 
 end TensorEngine.VardimReal

@@ -109,11 +109,6 @@ section CompPL
 
 variable {K : ℕ} {θ₀ : Θ}
 
-lemma norm_le_sum_abs {r : ℕ} (v : Fin r → ℝ) : ‖v‖ ≤ ∑ i, |v i| :=
-  (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => by
-    rw [Real.norm_eq_abs]
-    exact single_le_sum (f := fun i => |v i|) (fun i _ => abs_nonneg _) (mem_univ i)
-
 /-- **A pseudo-Lipschitz function of finitely many LocReg functions is LocReg.** -/
 lemma LocReg.comp_pl {r : ℕ} {g : (Fin r → ℝ) → ℝ} {Lg : ℝ} {pg : ℕ} (hg : PseudoLipschitz g Lg pg)
     {F : Fin r → Θ → (Fin K → ℝ) → ℝ} (hF : ∀ i, LocReg (F i) θ₀) :
@@ -163,7 +158,7 @@ lemma LocReg.comp_pl {r : ℕ} {g : (Fin r → ℝ) → ℝ} {Lg : ℝ} {pg : �
       have : (1 : ℝ) ≤ (1 + ‖e‖) ^ P := one_le_pow₀ (one_le_one_add_norm e)
       nlinarith
     have hd : ‖(fun i => F i θ e) - fun i => F i θ₀ e‖ ≤ ∑ i, |D i j e| :=
-      (norm_le_sum_abs _).trans (sum_le_sum fun i _ => (hD i j θ e hθ).trans (le_abs_self _))
+      (Limits.pi_norm_le_sum_abs _).trans (sum_le_sum fun i _ => (hD i j θ e hθ).trans (le_abs_self _))
     calc |g (fun i => F i θ e) - g (fun i => F i θ₀ e)|
         ≤ |Lg| * (1 + ‖fun i => F i θ e‖ + ‖fun i => F i θ₀ e‖) ^ pg
             * ‖(fun i => F i θ e) - fun i => F i θ₀ e‖ := hg.abs_const _ _

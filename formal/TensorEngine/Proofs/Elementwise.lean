@@ -9,7 +9,6 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Elementwise
 import TensorEngine.OpsReal.GeluTanh
-import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Gelu.Elementwise
 import TensorEngine.Proofs.Norm
 
@@ -347,22 +346,13 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
         have h1 := Real.sigmoid_lt_one y
         rw [abs_of_nonneg (by nlinarith)]
         nlinarith [sq_nonneg (Real.sigmoid y - 1 / 2)]) a b
-  have hsilu : ∀ a b : ℝ, |Ops.silu a - Ops.silu b| ≤ 3 / 2 * |a - b| := fun a b => by
-    simp only [silu_real]
-    exact abs_sub_le_of_deriv (f := fun y => y * Real.sigmoid y)
-      (f' := fun y => 1 * Real.sigmoid y + y * (Real.sigmoid y * (1 - Real.sigmoid y)))
-      (fun y => (hasDerivAt_id' y).mul (Real.hasDerivAt_sigmoid y))
-      (fun y => by
-        have e : 1 * Real.sigmoid y + y * (Real.sigmoid y * (1 - Real.sigmoid y))
-            = Real.sigmoid y * (1 + y * (1 - Real.sigmoid y)) := by ring
-        rw [e]; exact silu_deriv_abs_le y) a b
   have hdecay : ∀ a b : ℝ, |min (Real.exp (-5 * Ops.sigmoid a)) (1 - (1 : ℝ) / 16777216)
       - min (Real.exp (-5 * Ops.sigmoid b)) (1 - (1 : ℝ) / 16777216)| ≤ 5 / 4 * |a - b| := fun a b => by
     refine (abs_min_sub_min_le_max _ _ _ _).trans ?_
     simp only [sub_self, abs_zero]
     exact max_le (decay_lipschitz a b) (by positivity)
   exact ⟨meanSquare_change_le (f := Ops.relu) hrelu n x d, meanSquare_change_le (f := Ops.tanhAct) htanh n x d,
-    meanSquare_change_le (f := Ops.sigmoid) hsig n x d, meanSquare_change_le (f := Ops.silu) hsilu n x d,
+    meanSquare_change_le (f := Ops.sigmoid) hsig n x d, meanSquare_change_le (f := Ops.silu) silu_lipschitz n x d,
     by simpa using Gelu.lipschitz n x d,
     meanSquare_change_le (f := id) hid n x d, meanSquare_change_le (f := Ops.relu6) hrelu6 n x d,
     meanSquare_change_le (f := Ops.hardSigmoid) hhs n x d,

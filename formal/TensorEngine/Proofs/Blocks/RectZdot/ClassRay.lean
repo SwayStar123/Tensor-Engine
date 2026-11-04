@@ -4,8 +4,8 @@
    with the identity activation; its limit is ρ_0/ρ_1 · E[ξ²] (`class_ray_witness`). At exact sizes n_c(N) = d_c N the
    class average of the executed program converges to the block limit (`class_ray_transfer`) and to d_0 / d_1, and
    limits in probability are unique, so the block limit is d_0 / d_1 (`class_ray_witness_block`). -/
-import TensorEngine.Proofs.Blocks.RectZdot.RectRay
 import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
+import TensorEngine.Proofs.Blocks.RectZdot.RectRay
 import TensorEngine.Proofs.ElementwiseBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology

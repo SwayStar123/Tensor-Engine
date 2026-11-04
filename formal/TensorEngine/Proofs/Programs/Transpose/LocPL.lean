@@ -3,7 +3,7 @@
    the resampled program is a NONLINEAR function of the row and of random scalar parameters. The law of large
    numbers with a parameter (`lln_param`) is in `Rate/Param.lean`. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.PseudoLipschitz
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

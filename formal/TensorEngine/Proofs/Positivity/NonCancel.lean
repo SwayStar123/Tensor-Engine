@@ -1,6 +1,6 @@
 /- Generic non-cancellation lemmas for the Positivity area (`Proofs/Positivity.lean`): the lower-bound dual of the
    max reading of sums. Sums of nonnegatively correlated terms are at least each term; a strictly dominant term
-   survives any other (reverse triangle inequality); and Jensen's (E Z)² ≤ E Z² for Z in L². -/
+   survives any other (reverse triangle inequality). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
@@ -11,6 +11,7 @@ import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
 import TensorEngine.OpsReal
+import TensorEngine.Proofs.L2Basics
 import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
@@ -20,17 +21,6 @@ namespace TensorEngine.Positivity
 variable {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
 
 set_option linter.unusedSectionVars false
-
-/-- E[(X + Y)²] = E X² + E Y² + 2 E[XY] for X, Y in L². -/
-lemma integral_add_sq (X Y : Ω → ℝ) (hX : MemLp X 2) (hY : MemLp Y 2) :
-    ∫ ω, (X ω + Y ω) ^ 2 = (∫ ω, (X ω) ^ 2) + (∫ ω, (Y ω) ^ 2) + 2 * ∫ ω, X ω * Y ω := by
-  have h1 := hX.integrable_sq
-  have h2 := hY.integrable_sq
-  have h3 : Integrable (fun ω => X ω * Y ω) := hX.integrable_mul hY
-  have : (fun ω => (X ω + Y ω) ^ 2) = fun ω => ((X ω) ^ 2 + (Y ω) ^ 2) + 2 * (X ω * Y ω) := by
-    funext ω; ring
-  rw [this, integral_add (f := fun ω => (X ω) ^ 2 + (Y ω) ^ 2) (g := fun ω => 2 * (X ω * Y ω)) (h1.add h2)
-    (h3.const_mul 2), integral_add h1 h2, integral_const_mul]
 
 /-- √(ab) ≤ (a + b) / 2 for a, b ≥ 0. -/
 lemma sqrt_mul_le_half_add {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) : Real.sqrt (a * b) ≤ (a + b) / 2 := by
@@ -42,7 +32,7 @@ lemma sqrt_mul_le_half_add {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) : Real.sqrt
 lemma correlated_lower (X Y : Ω → ℝ) (ρ : ℝ) (hX : MemLp X 2) (hY : MemLp Y 2) (hρ : 0 ≤ ρ)
     (hcorr : -(ρ * Real.sqrt ((∫ ω, (X ω) ^ 2) * ∫ ω, (Y ω) ^ 2)) ≤ ∫ ω, X ω * Y ω) :
     (1 - ρ) * ((∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ≤ ∫ ω, (X ω + Y ω) ^ 2 := by
-  rw [integral_add_sq X Y hX hY]
+  rw [L2.integral_add_sq hX hY]
   have ha : 0 ≤ ∫ ω, (X ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
   have hb : 0 ≤ ∫ ω, (Y ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
   have hs := sqrt_mul_le_half_add ha hb
@@ -89,19 +79,5 @@ lemma dominance_lower_vec {n : ℕ} (x y : Fin n → ℝ) (hdom : 4 * Ops.meanSq
   have h := div_le_div_of_nonneg_right hS (Nat.cast_nonneg n)
   have e : ((∑ i, x i ^ 2) / 2 - ∑ i, y i ^ 2) / n = (∑ i, x i ^ 2) / n / 2 - (∑ i, y i ^ 2) / n := by ring
   linarith
-
-/-- Jensen (Var ≥ 0): (E Z)² ≤ E Z² for Z in L². -/
-lemma sq_integral_le (Z : Ω → ℝ) (hZ : MemLp Z 2) : (∫ ω, Z ω) ^ 2 ≤ ∫ ω, (Z ω) ^ 2 := by
-  have hint : Integrable Z := hZ.integrable one_le_two
-  set m := ∫ ω, Z ω
-  have h0 : 0 ≤ ∫ ω, (Z ω - m) ^ 2 := integral_nonneg fun ω => sq_nonneg _
-  have hexp : (fun ω => (Z ω - m) ^ 2) = fun ω => (Z ω) ^ 2 - (2 * m) * Z ω + m ^ 2 := by
-    funext ω; ring
-  rw [hexp, integral_add (f := fun ω => (Z ω) ^ 2 - (2 * m) * Z ω) (g := fun _ => m ^ 2)
-    (hZ.integrable_sq.sub (hint.const_mul _)) (integrable_const _),
-    integral_sub (f := fun ω => (Z ω) ^ 2) (g := fun ω => (2 * m) * Z ω) hZ.integrable_sq (hint.const_mul _),
-    integral_const_mul, integral_const] at h0
-  simp only [probReal_univ, smul_eq_mul, one_mul] at h0
-  nlinarith
 
 end TensorEngine.Positivity

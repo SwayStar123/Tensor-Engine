@@ -95,8 +95,8 @@ variable {S T hD hs hle} {L : ℝ} (P : LipschitzProgram S T L) (hPL : BlockPL (
 include P in
 theorem continuous_stageInput {k i : ℕ} (hk : k ≤ T) (hik : i ≤ k) (hi : i < T) :
     Continuous fun h : EuclideanSpace ℝ (Fin k) => (S.stage ρₛ k).input S k i (padHats h) := by
-  obtain ⟨K, hK, hX⟩ := S.exists_prefixLip_rowInput P (S.stage ρₛ k).coef hk hik hi
-  exact hX.continuous hK k
+  obtain ⟨K, e, hX⟩ := S.exists_prefixPL_rowInput P.toPL (S.stage ρₛ k).coef hk hik hi
+  exact hX.continuous k
 
 theorem stageInput_congr (ρ : C → ℝ) {k : ℕ} (i : ℕ) {h h' : ℕ → ℝ} (hh : ∀ j < k, h j = h' j) :
     (S.stage ρ k).input S k i h = (S.stage ρ k).input S k i h' := by
@@ -153,7 +153,7 @@ theorem integral_cdcHat_mul_stageInput {k i : ℕ} (hk : k < T) (hi : i < k) (hm
       (S.stage ρₛ k).expect k (fun h => h i * (S.stage ρₛ k).input S k k h) := by
   refine integral_cdcHat_eq_expect S T hD hs hle _ hmap (fun h => h i * _)
     (fun _ _ hh => by rw [hh i hi, stageInput_congr _ k hh]) ?_
-  exact ((prefixLip_coord hi).continuous zero_le_one k).mul (continuous_stageInput P hk.le le_rfl hk)
+  exact ((prefixPL_coord hi).continuous k).mul (continuous_stageInput P hk.le le_rfl hk)
 
 include P in
 /-- The new hat covariances of stage k + 1 are the CDC hat covariances. -/
@@ -392,7 +392,7 @@ theorem agree_of_le : ∀ k ≤ T, RowsAgree hPL k ∧ ∀ t l : Fin k,
   | k + 1, hk => by
     obtain ⟨hrow, hcov⟩ := agree_of_le k (by omega)
     have hmap : HatsAgree S T hD hs hle k := map_cdcHat S T hD hs hle
-      (S.stage_posSemidef _ P (fun c => Nat.cast_pos.2 (hs c)) (by omega)) hcov
+      (S.stage_posSemidef _ P.toPL (fun c => Nat.cast_pos.2 (hs c)) (by omega)) hcov
     refine ⟨fun t ht ξ => ?_, fun t l => ?_⟩
     · rcases Nat.lt_succ_iff_lt_or_eq.mp ht with ht | ht
       · exact hrow t ht ξ
@@ -412,7 +412,7 @@ theorem integral_canonicalClassRow_eq_realLimit (c : C) {ψ : (Fin T → ℝ) �
       S.realLimit ρₛ c ψ := by
   obtain ⟨hrow, hcov⟩ := agree_of_le P hPL T le_rfl
   have hmap := map_cdcHat S T hD hs hle
-    (S.stage_posSemidef _ P (fun c => Nat.cast_pos.2 (hs c)) le_rfl) hcov
+    (S.stage_posSemidef _ P.toPL (fun c => Nat.cast_pos.2 (hs c)) le_rfl) hcov
   have hpad : ∀ ξ, padHats (WithLp.toLp 2 fun t : Fin T => cdcHat S T hD hs hle ξ t) =
       cdcHat S T hD hs hle ξ := fun ξ => funext fun i => by
     unfold padHats
@@ -428,8 +428,8 @@ theorem integral_canonicalClassRow_eq_realLimit (c : C) {ψ : (Fin T → ℝ) �
   have hc : Continuous (S.realRow ρₛ T c) := continuous_pi fun k => by
     unfold Spec.realRow
     split_ifs
-    · obtain ⟨K, hK, hX⟩ := S.exists_prefixLip_row P (S.stage ρₛ T).coef le_rfl k
-      exact hX.continuous hK T
+    · obtain ⟨K, e, hX⟩ := S.exists_prefixPL_row P.toPL (S.stage ρₛ T).coef le_rfl k
+      exact hX.continuous T
     · exact continuous_const
   simp_rw [he]
   rw [Spec.realLimit, ← hmap]

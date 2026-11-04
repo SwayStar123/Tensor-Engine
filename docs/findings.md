@@ -463,6 +463,8 @@ before they are relied on.
 - [Depth-tied hyper-residual writes are one vector: their depth sum is L](findings_log.md#2026-11-02--depth-tied-hyper-residual-writes-are-one-vector-their-depth-sum-is-l)
 - [Weighted reads of one input's maps over a growing count do not average down](findings_log.md#2026-11-02--weighted-reads-of-one-inputs-maps-over-a-growing-count-do-not-average-down)
 - [A softmax router's gradient is dense under unnormalised top-k weights](findings_log.md#2026-11-02--a-softmax-routers-gradient-is-dense-under-unnormalised-top-k-weights)
+- [At every horizon the order-one one-step optimum stays a zero-loss optimum, and the kernel benchmark is 1/K, not 1/(TK)](findings_log.md#2026-11-02--at-every-horizon-the-order-one-one-step-optimum-stays-a-zero-loss-optimum-and-the-kernel-benchmark-is-1k-not-1tk)
+- [At an order-one target the one-step loss-minimising lr on [1/4, 5] ∋ 1/K is more than twice the frozen-kernel optimum](findings_log.md#2026-11-02--at-an-order-one-target-the-one-step-loss-minimising-lr-on-14-5--1k-is-more-than-twice-the-frozen-kernel-optimum)
 - [SP's one-step argmin collapse depends on the selection](findings_log.md#2026-11-02--sps-one-step-argmin-collapse-depends-on-the-selection)
 - [HDiT's grown-start crossover: w* ≈ 135 at the coordinate check's lr, reached only at 512; above it merge / split fit flat](findings_log.md#2026-11-02--hdits-grown-start-crossover-w--135-at-the-coordinate-checks-lr-reached-only-at-512-above-it-merge--split-fit-flat)
 - [A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm](findings_log.md#2026-11-01--a-mean-over-the-width-of-entries-sharing-a-mean-is-θ1-not-n-½-fixed-fan-ins-share-their-inputs-norm)

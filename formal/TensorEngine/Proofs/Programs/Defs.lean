@@ -7,6 +7,7 @@
    Width n: every matrix is n × n. The program has M matrices; instruction k uses matrix `mat k`. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Ops
+import TensorEngine.Proofs.GaussPi
 
 open MeasureTheory ProbabilityTheory
 
@@ -22,9 +23,6 @@ def matsLaw (M n : ℕ) : Measure (Idx M n → ℝ) := Measure.pi fun _ => gauss
 
 /-- Matrix w of the family, in the weight format of `Ops.linear`. -/
 def blk {M n : ℕ} (Ws : Idx M n → ℝ) (w : Fin M) : Fin n → Fin n → ℝ := fun i j => Ws (w, i, j)
-
-/-- The standard Gaussian vector N(0, I_k). -/
-def stdPi (k : ℕ) : Measure (Fin k → ℝ) := Measure.pi fun _ => gaussianReal 0 1
 
 /-- Gaussian measures charge every nonempty open set. -/
 lemma isOpenPosMeasure_stdPi (k : ℕ) : (stdPi k).IsOpenPosMeasure := by

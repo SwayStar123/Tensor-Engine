@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.VardimReal.Exchange
 import TensorEngine.Proofs.VardimReal.Reduction
+import TensorEngine.Proofs.Limits.PseudoLipschitz
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal
@@ -12,33 +13,67 @@ attribute [local instance] Classical.propDecidable
 
 namespace TensorEngine.VardimReal
 
-private theorem abs_sum_le_norm {d : ℕ} (v : Vec d) :
-    |∑ i, v i| ≤ Real.sqrt d * ‖v‖ := by
-  have hh := sum_mul_sq_le_sq_mul_sq (univ : Finset (Fin d)) (fun _ => (1 : ℝ)) (fun i => v i)
-  simp only [one_mul, one_pow, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one] at hh
-  rw [← EuclideanSpace.real_norm_sq_eq] at hh
-  apply (sq_le_sq₀ (abs_nonneg _) (mul_nonneg (Real.sqrt_nonneg _) (norm_nonneg _))).1
-  simpa only [sq_abs, mul_pow, Real.sq_sqrt (Nat.cast_nonneg d)] using hh
+/-- An ℓ¹-Lipschitz test is pseudo-Lipschitz of degree 1 (sup norm). -/
+theorem pl1_of_lipschitz {k : ℕ} {Lψ : ℝ} {ψ : (Fin k → ℝ) → ℝ} (hLψ : 0 ≤ Lψ)
+    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) : Limits.PseudoLipschitz ψ (Lψ * k) 1 := by
+  intro u v
+  have hs : ∑ j, |u j - v j| ≤ k * ‖u - v‖ := Limits.sum_abs_comp_le id u v
+  have h1 : (1 : ℝ) ≤ (1 + ‖u‖ + ‖v‖) ^ 1 := by
+    rw [pow_one]
+    linarith [norm_nonneg u, norm_nonneg v]
+  calc |ψ u - ψ v| ≤ Lψ * (k * ‖u - v‖) := (hψ u v).trans (mul_le_mul_of_nonneg_left hs hLψ)
+    _ = Lψ * k * 1 * ‖u - v‖ := by ring
+    _ ≤ _ := by gcongr
+
+/-- Summing a degree-1 pseudo-Lipschitz test over rows: Cauchy–Schwarz over rows, Minkowski over columns. -/
+private theorem pl_rows_le {T A : ℕ} {ψ : (Fin T → ℝ) → ℝ} {L : ℝ} (hL : 0 ≤ L)
+    (hψ : Limits.PseudoLipschitz ψ L 1) (u v : Fin T → Vec A) :
+    ∑ i, |ψ (fun j => u j i) - ψ (fun j => v j i)| ≤
+      L * (Real.sqrt A + ∑ j, ‖u j‖ + ∑ j, ‖v j‖) * ∑ j, ‖u j - v j‖ := by
+  let o : Vec A := WithLp.toLp 2 fun _ => 1
+  let a : Vec A := WithLp.toLp 2 fun i => ‖fun j => u j i‖
+  let b : Vec A := WithLp.toLp 2 fun i => ‖fun j => v j i‖
+  let e : Vec A := WithLp.toLp 2 fun i => ‖(fun j => u j i) - fun j => v j i‖
+  have ho : ‖o‖ = Real.sqrt A := by simp [o, EuclideanSpace.norm_eq]
+  have ha : ‖a‖ ≤ 1 * ∑ j, ‖u j‖ := norm_le_sum a u zero_le_one fun i => by
+    simpa [a] using Limits.pi_norm_le_sum_abs fun j => u j i
+  have hb : ‖b‖ ≤ 1 * ∑ j, ‖v j‖ := norm_le_sum b v zero_le_one fun i => by
+    simpa [b] using Limits.pi_norm_le_sum_abs fun j => v j i
+  have he : ‖e‖ ≤ 1 * ∑ j, ‖u j - v j‖ := norm_le_sum e (fun j => u j - v j) zero_le_one fun i => by
+    simpa [e, Pi.sub_def] using Limits.pi_norm_le_sum_abs fun j => (u j - v j) i
+  have hr : ‖o + a + b‖ ≤ Real.sqrt A + ∑ j, ‖u j‖ + ∑ j, ‖v j‖ := by
+    linarith [norm_add₃_le (a := o) (b := a) (c := b)]
+  have hcs := real_inner_le_norm (o + a + b) e
+  have hi : inner ℝ (o + a + b) e =
+      ∑ i, (1 + ‖fun j => u j i‖ + ‖fun j => v j i‖) * ‖(fun j => u j i) - fun j => v j i‖ := by
+    simp [o, a, b, e, PiLp.inner_apply, mul_comm]
+  calc
+    _ ≤ ∑ i, L * ((1 + ‖fun j => u j i‖ + ‖fun j => v j i‖) * ‖(fun j => u j i) - fun j => v j i‖) :=
+      sum_le_sum fun i _ => by simpa [pow_one, mul_assoc] using hψ (fun j => u j i) (fun j => v j i)
+    _ = L * inner ℝ (o + a + b) e := by rw [hi, mul_sum]
+    _ ≤ L * (‖o + a + b‖ * ‖e‖) := mul_le_mul_of_nonneg_left hcs hL
+    _ ≤ _ := by
+      rw [mul_assoc]
+      exact mul_le_mul_of_nonneg_left (mul_le_mul hr (he.trans_eq (one_mul _)) (norm_nonneg _)
+        ((norm_nonneg _).trans hr)) hL
 
 /-- Centering cancels ψ(0); the two terms control coordinate errors and the denominator change. -/
 theorem vector_average_comparison {a A T : ℕ} (h : a ≤ A) (ha : 0 < a) (hA : 0 < A)
     (x : Fin T → Vec a) (y : Fin T → Vec A) (ψ : (Fin T → ℝ) → ℝ)
-    {L : ℝ} (hL : 0 ≤ L) (hψ : ∀ u v, |ψ u - ψ v| ≤ L * ∑ j, |u j - v j|) :
+    {L : ℝ} (hψ : Limits.PseudoLipschitz ψ L 1) :
     |(∑ i : Fin a, ψ (fun j => x j i)) / a - (∑ i : Fin A, ψ (fun j => y j i)) / A| ≤
-      ((A : ℝ) / a) * L * ∑ j, ‖pad (x j) - y j‖ / Real.sqrt A +
-      ((A : ℝ) / a - 1) * L * ∑ j, ‖y j‖ / Real.sqrt A := by
+      ((A : ℝ) / a) * |L| * (1 + ∑ j, ‖(pad (x j) : Vec A)‖ / Real.sqrt A + ∑ j, ‖y j‖ / Real.sqrt A) *
+        ∑ j, ‖pad (x j) - y j‖ / Real.sqrt A +
+      ((A : ℝ) / a - 1) * |L| * (1 + ∑ j, ‖y j‖ / Real.sqrt A) * ∑ j, ‖y j‖ / Real.sqrt A := by
   let z : Vec a := WithLp.toLp 2 fun i => ψ (fun j => x j i) - ψ 0
   let w : Vec A := WithLp.toLp 2 fun i => ψ (fun j => y j i) - ψ 0
-  have he : ‖pad z - w‖ ≤ L * ∑ j, ‖pad (x j) - y j‖ := by
-    apply norm_le_sum _ (fun j => pad (x j) - y j) hL
+  have hrow : ∀ i, pad z i - w i = ψ (fun j => pad (x j) i) - ψ (fun j => y j i) := by
     intro i
     by_cases hi : i.val < a
-    · simpa [z, w, pad, hi] using hψ (fun j => x j ⟨i, hi⟩) (fun j => y j i)
-    · simpa [z, w, pad, hi] using hψ 0 (fun j => y j i)
-  have hw : ‖w‖ ≤ L * ∑ j, ‖y j‖ := by
-    apply norm_le_sum _ y hL
-    intro i
-    simpa [w] using hψ (fun j => y j i) 0
+    · simp [z, w, pad, hi]
+    · have h0 : (fun j => (pad (x j) : Vec A) i) = 0 := funext fun j => by simp [pad, hi]
+      rw [h0]
+      simp [z, w, pad, hi]
   have hp : (∑ i : Fin A, pad z i) = ∑ i : Fin a, z i := by
     have hh := sum_pad h (fun i => pad z i)
     convert hh using 1
@@ -48,12 +83,16 @@ theorem vector_average_comparison {a A T : ℕ} (h : a ≤ A) (ha : 0 < a) (hA :
       all_goals simp [pad, hi]
     · simp [pad]
   have hs : |(∑ i : Fin a, z i) - ∑ i : Fin A, w i| ≤
-      Real.sqrt A * (L * ∑ j, ‖pad (x j) - y j‖) := by
+      |L| * (Real.sqrt A + ∑ j, ‖(pad (x j) : Vec A)‖ + ∑ j, ‖y j‖) * ∑ j, ‖pad (x j) - y j‖ := by
     rw [← hp, ← sum_sub_distrib]
-    exact (abs_sum_le_norm (pad z - w)).trans
-      (mul_le_mul_of_nonneg_left he (Real.sqrt_nonneg _))
-  have ht : |∑ i, w i| ≤ Real.sqrt A * (L * ∑ j, ‖y j‖) :=
-    (abs_sum_le_norm w).trans (mul_le_mul_of_nonneg_left hw (Real.sqrt_nonneg _))
+    refine (abs_sum_le_sum_abs _ _).trans ?_
+    simp only [hrow]
+    exact pl_rows_le (abs_nonneg L) hψ.abs_const (fun j => pad (x j)) y
+  have ht : |∑ i, w i| ≤ |L| * (Real.sqrt A + ∑ j, ‖y j‖) * ∑ j, ‖y j‖ := by
+    refine (abs_sum_le_sum_abs _ _).trans ?_
+    have hw : ∀ i, w i = ψ (fun j => y j i) - ψ (fun j => (0 : Fin T → Vec A) j i) := fun _ => rfl
+    simp only [hw]
+    simpa using pl_rows_le (abs_nonneg L) hψ.abs_const y 0
   have ha' : (0 : ℝ) < a := by exact_mod_cast ha
   have hA' : (0 : ℝ) < A := by exact_mod_cast hA
   have hd : 0 ≤ 1 / (a : ℝ) - 1 / (A : ℝ) := by
@@ -73,8 +112,9 @@ theorem vector_average_comparison {a A T : ℕ} (h : a ≤ A) (ha : 0 < a) (hA :
     _ = |(∑ i : Fin a, z i) - ∑ i : Fin A, w i| / a +
         (1 / (a : ℝ) - 1 / (A : ℝ)) * |∑ i : Fin A, w i| := by
       rw [abs_div, abs_of_pos ha', abs_mul, abs_of_nonneg hd]
-    _ ≤ (Real.sqrt A * (L * ∑ j, ‖pad (x j) - y j‖)) / a +
-        (1 / (a : ℝ) - 1 / (A : ℝ)) * (Real.sqrt A * (L * ∑ j, ‖y j‖)) :=
+    _ ≤ (|L| * (Real.sqrt A + ∑ j, ‖(pad (x j) : Vec A)‖ + ∑ j, ‖y j‖) *
+          ∑ j, ‖pad (x j) - y j‖) / a +
+        (1 / (a : ℝ) - 1 / (A : ℝ)) * (|L| * (Real.sqrt A + ∑ j, ‖y j‖) * ∑ j, ‖y j‖) :=
       add_le_add (div_le_div_of_nonneg_right hs ha'.le) (mul_le_mul_of_nonneg_left ht hd)
     _ = _ := by
       simp_rw [← sum_div]
@@ -82,11 +122,10 @@ theorem vector_average_comparison {a A T : ℕ} (h : a ≤ A) (ha : 0 < a) (hA :
       have hroot := (Real.sqrt_pos.2 hA').ne'
       field_simp
       rw [hsq]
-      ring
 
 variable {C : Type} [DecidableEq C] (S : Spec C) {n N : C → ℕ}
 
-/-- The empirical Lipschitz test on one class of the actual engine execution. -/
+/-- The empirical average of a test on one class of the actual engine execution. -/
 def empiricalAverage (N : C → ℕ) {T : ℕ} (H : Fin T → ℕ → ℝ) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) : ℝ :=
   (∑ i : Fin (N c), ψ (history S c H i)) / N c
@@ -128,11 +167,11 @@ private theorem history_size_le {T : ℕ} (H : Fin T → ℕ → ℝ) (c : C) (j
 /-- The centered comparison includes deleted coordinates in the padded error and controls the denominator. -/
 theorem empirical_comparison (h : ∀ c, n c ≤ N c) (hn : ∀ c, 0 < n c) (hN : ∀ c, 0 < N c)
     {T : ℕ} (G H : Fin T → ℕ → ℝ) (c : C) (ψ : (Fin T → ℝ) → ℝ)
-    {Lψ δ : ℝ} (hLψ : 0 ≤ Lψ)
-    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|)
+    {Lψ δ : ℝ} (hψ : Limits.PseudoLipschitz ψ Lψ 1)
     (hloss : 1 - (n c : ℝ) / N c ≤ δ) (hhalf : δ ≤ 1 / 2) :
     |empiricalAverage S n G c ψ - empiricalAverage S N H c ψ| ≤
-      2 * Lψ * ∑ j, error S n N G H j + 2 * δ * Lψ * ∑ j, historySize S N H j := by
+      2 * |Lψ| * (1 + 2 * ∑ j, historySize S N H j + ∑ j, error S n N G H j) * ∑ j, error S n N G H j +
+        2 * δ * |Lψ| * (1 + ∑ j, historySize S N H j) * ∑ j, historySize S N H j := by
   have hn' : (0 : ℝ) < n c := by exact_mod_cast hn c
   have hN' : (0 : ℝ) < N c := by exact_mod_cast hN c
   have hle : (n c : ℝ) ≤ N c := by exact_mod_cast h c
@@ -150,37 +189,49 @@ theorem empirical_comparison (h : ∀ c, n c ≤ N c) (hn : ∀ c, 0 < n c) (hN 
     apply (div_le_iff₀ hn').2
     nlinarith [mul_le_mul_of_nonneg_left ((div_le_iff₀ hn').1 hratio) hδ]
   have hden0 : 0 ≤ (N c : ℝ) / n c - 1 := sub_nonneg.2 ((one_le_div hn').2 hle)
-  have he := vector_average_comparison (h c) (hn c) (hN c)
-    (fun j => WithLp.toLp 2 fun i => history S c G i j)
-    (fun j => WithLp.toLp 2 fun i => history S c H i j) ψ hLψ hψ
+  let x := fun j => (WithLp.toLp 2 fun i => history S c G i j : Vec (n c))
+  let y := fun j => (WithLp.toLp 2 fun i => history S c H i j : Vec (N c))
+  let E := ∑ j, error S n N G H j
+  let U := ∑ j, historySize S N H j
+  have hE : ∑ j, ‖pad (x j) - y j‖ / Real.sqrt (N c) ≤ E :=
+    sum_le_sum fun j _ => history_error_le S G H c j
+  have hU : ∑ j, ‖y j‖ / Real.sqrt (N c) ≤ U := sum_le_sum fun j _ => history_size_le S H c j
+  have hX : ∑ j, ‖(pad (x j) : Vec (N c))‖ / Real.sqrt (N c) ≤ U + E := by
+    rw [add_comm, ← sum_add_distrib]
+    apply sum_le_sum
+    intro j _
+    calc
+      _ ≤ (‖pad (x j) - y j‖ + ‖y j‖) / Real.sqrt (N c) :=
+        div_le_div_of_nonneg_right ((norm_le_insert' _ _).trans_eq (add_comm _ _)) (Real.sqrt_nonneg _)
+      _ = ‖pad (x j) - y j‖ / Real.sqrt (N c) + ‖y j‖ / Real.sqrt (N c) := add_div _ _ _
+      _ ≤ _ := add_le_add (history_error_le S G H c j) (history_size_le S H c j)
+  have hU0 : 0 ≤ ∑ j, ‖y j‖ / Real.sqrt (N c) :=
+    sum_nonneg fun j _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)
+  have hE0 : 0 ≤ ∑ j, ‖pad (x j) - y j‖ / Real.sqrt (N c) :=
+    sum_nonneg fun j _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)
+  have hX0 : 0 ≤ ∑ j, ‖(pad (x j) : Vec (N c))‖ / Real.sqrt (N c) :=
+    sum_nonneg fun j _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)
+  have he := vector_average_comparison (h c) (hn c) (hN c) x y ψ hψ
   change |empiricalAverage S n G c ψ - empiricalAverage S N H c ψ| ≤ _ at he
+  have h1 : (1 + ∑ j, ‖(pad (x j) : Vec (N c))‖ / Real.sqrt (N c) + ∑ j, ‖y j‖ / Real.sqrt (N c)) *
+      ∑ j, ‖pad (x j) - y j‖ / Real.sqrt (N c) ≤ (1 + 2 * U + E) * E :=
+    mul_le_mul (by linarith) hE hE0 (by linarith)
+  have h2 : (1 + ∑ j, ‖y j‖ / Real.sqrt (N c)) * ∑ j, ‖y j‖ / Real.sqrt (N c) ≤ (1 + U) * U :=
+    mul_le_mul (by linarith) hU hU0 (by linarith)
+  have hL := abs_nonneg Lψ
+  have hp1 : 0 ≤ (1 + 2 * U + E) * E := (mul_nonneg (by positivity) hE0).trans h1
+  have hp2 : 0 ≤ (1 + U) * U := (mul_nonneg (by positivity) hU0).trans h2
   calc
     _ ≤ _ := he
-    _ ≤ ((N c : ℝ) / n c) * Lψ * ∑ j, error S n N G H j +
-        ((N c : ℝ) / n c - 1) * Lψ * ∑ j, historySize S N H j := by
-      gcongr with j _ j _
-      · exact history_error_le S G H c j
-      · exact history_size_le S H c j
-    _ ≤ _ := by
-      apply add_le_add
-      · exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hratio hLψ)
-          (sum_nonneg fun j _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _))
-      · exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hden hLψ)
-          (sum_nonneg fun j _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _))
-
-private theorem continuous_test {T : ℕ} {ψ : (Fin T → ℝ) → ℝ} {Lψ : ℝ} (hLψ : 0 ≤ Lψ)
-    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) : Continuous ψ := by
-  apply LipschitzWith.continuous (K := ⟨Lψ * T, by positivity⟩)
-  apply LipschitzWith.of_dist_le_mul
-  intro u v
-  have hh : ∑ j, |u j - v j| ≤ (T : ℝ) * dist u v := by
-    calc
-      _ ≤ ∑ _j : Fin T, dist u v := sum_le_sum fun j _ => by
-        simpa only [Real.dist_eq] using dist_le_pi_dist u v j
-      _ = _ := by simp
-  exact (hψ u v).trans (by
-    change Lψ * ∑ j, |u j - v j| ≤ (Lψ * (T : ℝ)) * dist u v
-    nlinarith [mul_le_mul_of_nonneg_left hh hLψ])
+    _ ≤ ((N c : ℝ) / n c) * |Lψ| * ((1 + 2 * U + E) * E) +
+        ((N c : ℝ) / n c - 1) * |Lψ| * ((1 + U) * U) := by
+      simp only [mul_assoc]
+      exact add_le_add (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left h1 hL) (by positivity))
+        (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left h2 hL) hden0)
+    _ ≤ 2 * |Lψ| * ((1 + 2 * U + E) * E) + 2 * δ * |Lψ| * ((1 + U) * U) :=
+      add_le_add (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hratio hL) hp1)
+        (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hden hL) hp2)
+    _ = _ := by ring
 
 private theorem continuous_average (N : C → ℕ) {T : ℕ} {L : ℝ}
     (P : LipschitzProgram S T L)
@@ -194,15 +245,14 @@ private theorem continuous_average (N : C → ℕ) {T : ℕ} {L : ℝ}
   intro j
   unfold history
   split_ifs
-  · exact continuous_execute S N P T le_rfl j i
+  · exact continuous_execute S N P.momentFree P.continuous T le_rfl j i
   · exact continuous_const
 
-/-- The empirical average of a Lipschitz test of the engine execution is measurable. -/
+/-- The empirical average of a pseudo-Lipschitz test of the engine execution is measurable. -/
 theorem measurable_empiricalAverage (N : C → ℕ) {T : ℕ} {L Lψ : ℝ}
-    (P : LipschitzProgram S T L) (c : C) (ψ : (Fin T → ℝ) → ℝ) (hLψ : 0 ≤ Lψ)
-    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) :
+    (P : LipschitzProgram S T L) (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ 1) :
     Measurable (fun W : WIdx S N → ℝ => empiricalAverage S N (execute S N W T) c ψ) :=
-  (continuous_average S N P c (continuous_test hLψ hψ)).measurable
+  (continuous_average S N P c hψ.continuous).measurable
 
 private theorem measurable_error (h : ∀ c, n c ≤ N c) {T : ℕ} {L : ℝ}
     (P : LipschitzProgram S T L)
@@ -215,24 +265,64 @@ private theorem measurable_error (h : ∀ c, n c ≤ N c) {T : ℕ} {L : ℝ}
     apply continuous_pi
     intro i
     split_ifs
-    · exact (continuous_execute S n P T le_rfl j _).comp hc
+    · exact (continuous_execute S n P.momentFree P.continuous T le_rfl j _).comp hc
     · exact continuous_const
   have hl := (PiLp.continuous_toLp 2 _).comp
-    (continuous_pi fun i : Fin (N (S.outputClass j)) => continuous_execute S N P T le_rfl j i)
+    (continuous_pi fun i : Fin (N (S.outputClass j)) => continuous_execute S N P.momentFree P.continuous T le_rfl j i)
   exact ((hs.sub hl).norm.div_const _).measurable
 
-/-- The centered test coefficient needs only its Lipschitz constant; ψ(0) cancels exactly. -/
+private theorem discarded_le {a A : ℕ} (h : a ≤ A) (x : Vec A) : discarded h x ≤ ‖x‖ / Real.sqrt A := by
+  apply div_le_div_of_nonneg_right _ (Real.sqrt_nonneg _)
+  apply (sq_le_sq₀ (norm_nonneg _) (norm_nonneg _)).1
+  simp only [EuclideanSpace.real_norm_sq_eq]
+  apply sum_le_sum
+  intro i _
+  by_cases hi : i.val < a
+  · simpa [project, pad, restrict, hi] using sq_nonneg (x i)
+  · simp [project, pad, restrict, hi]
+
+/-- On the operator event the propagated error is bounded by its own expectation coefficient (δ ≤ 1). -/
+private theorem execution_error_cap {W : WIdx S N → ℝ} {T : ℕ} {K L R δ : ℝ}
+    (P : PropagationAssumptions S n N W T K L R δ) (j : Fin T) :
+    error S n N (execute S n (crop S P.le W) T) (execute S N W T) j ≤ errorBudget S T K L R j := by
+  have hf : ∀ k ∈ range (j.val + 1), forcing S P.le W K R δ k ≤ forcingBudget S T K L R k := by
+    intro k hk
+    have hkT : k < T := (mem_range.1 hk).trans_le j.isLt
+    have hy := execution_norm_bound S P hkT
+    have hy0 := (div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans hy
+    have hx := (discarded_le (P.le (S.inputClass k)) (inputE S N (execute S N W k))).trans
+      (execution_input_norm_bound S P hkT)
+    have hd := (discarded_le (P.le (S.outputClass k)) (nextE S N W (execute S N W k))).trans hy
+    have ha : 0 ≤ Real.sqrt 2 * K * R :=
+      mul_nonneg (mul_nonneg (Real.sqrt_nonneg _) P.K_nonneg) (P.R_nonneg hkT)
+    have hxa := mul_le_mul_of_nonneg_left hx ha
+    have hδy := mul_le_mul_of_nonneg_left hy P.loss_nonneg
+    have hδ1 := mul_le_mul_of_nonneg_right (P.half.trans (by norm_num : (1 / 2 : ℝ) ≤ 1))
+      ((div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)).trans hy :
+        0 ≤ normBudget S T K L R k)
+    dsimp [forcing, localForcing, forcingBudget]
+    linarith
+  have hA : 0 ≤ (1 + Real.sqrt 2 * K * R * L) ^ (j.val + 1) := by
+    have := mul_nonneg (mul_nonneg (mul_nonneg (Real.sqrt_nonneg 2) P.K_nonneg) (P.R_nonneg j.isLt))
+      P.L_nonneg
+    positivity
+  calc
+    _ ≤ _ := execution_error_bound S P j.isLt
+    _ ≤ _ := mul_le_mul_of_nonneg_left (sum_le_sum hf) hA
+    _ = _ := by rw [errorBudget, Fin.sum_univ_eq_sum_range (fun k => forcingBudget S T K L R k)]
+
+/-- The coefficient of √δ: on the operator event every factor multiplying an error is deterministic. -/
 def testBudget (T : ℕ) (K L R Lψ : ℝ) : ℝ :=
-  2 * Lψ * (∑ j : Fin T, errorBudget S T K L R j) +
-    2 * Lψ * ∑ j : Fin T, normBudget S T K L R j
+  2 * |Lψ| * ((1 + 2 * ∑ j : Fin T, normBudget S T K L R j + ∑ j : Fin T, errorBudget S T K L R j) *
+      ∑ j : Fin T, errorBudget S T K L R j +
+    (1 + ∑ j : Fin T, normBudget S T K L R j) * ∑ j : Fin T, normBudget S T K L R j)
 
 /-- Expected absolute empirical discrepancy on the good event is explicitly O(√δ). -/
 theorem empirical_expectation {T : ℕ} {K L R δ Lψ : ℝ}
     (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
     (hInv : ∀ π : CoordinatePerm N, ∀ W, permuteWeights S π W ∈ G ↔ W ∈ G)
     (P : ∀ W ∈ G, PropagationAssumptions S n N W T K L R δ)
-    (h : ∀ c, n c ≤ N c) (c : C) (ψ : (Fin T → ℝ) → ℝ) (hLψ : 0 ≤ Lψ)
-    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) :
+    (h : ∀ c, n c ≤ N c) (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ 1) :
     (∫⁻ W, if W ∈ G then ENNReal.ofReal
         |empiricalAverage S n (execute S n (crop S h W) T) c ψ -
           empiricalAverage S N (execute S N W T) c ψ| else 0 ∂law S N) ≤
@@ -260,7 +350,12 @@ theorem empirical_expectation {T : ℕ} {K L R δ Lψ : ℝ}
       intro j
       unfold errorBudget forcingBudget inputBudget normBudget biasBudget
       positivity
-    have hUs : 0 ≤ ∑ j : Fin T, normBudget S T K L R j := sum_nonneg fun j _ => hU j
+    let U := ∑ j : Fin T, normBudget S T K L R j
+    let E := ∑ j : Fin T, errorBudget S T K L R j
+    have hUs : 0 ≤ U := sum_nonneg fun j _ => hU j
+    have hEs : 0 ≤ E := sum_nonneg fun j _ => hE j
+    let a := 2 * |Lψ| * (1 + 2 * U + E)
+    have ha : 0 ≤ a := by positivity
     have herr : ∀ W (j : Fin T), 0 ≤ error S n N
         (execute S n (crop S h W) T) (execute S N W T) j :=
       fun _ _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)
@@ -270,42 +365,53 @@ theorem empirical_expectation {T : ℕ} {K L R δ Lψ : ℝ}
       (ENNReal.measurable_ofReal.comp (measurable_error S h P₀.toLipschitzProgram j))
       measurable_const
     calc
-      _ ≤ ∫⁻ W, ENNReal.ofReal (2 * Lψ) * ∑ j, f j W +
-          ENNReal.ofReal (2 * δ * Lψ * ∑ j : Fin T, normBudget S T K L R j) ∂law S N := by
+      _ ≤ ∫⁻ W, ENNReal.ofReal a * ∑ j, f j W +
+          ENNReal.ofReal (2 * δ * |Lψ| * ((1 + U) * U)) ∂law S N := by
         apply lintegral_mono
         intro W
         by_cases hW : W ∈ G
         · simp only [f, hW, ite_true]
           rw [← ENNReal.ofReal_sum_of_nonneg (fun j _ => herr W j),
-            ← ENNReal.ofReal_mul (by positivity), ← ENNReal.ofReal_add
-              (mul_nonneg (by positivity) (sum_nonneg fun j _ => herr W j)) (by positivity)]
+            ← ENNReal.ofReal_mul ha, ← ENNReal.ofReal_add
+              (mul_nonneg ha (sum_nonneg fun j _ => herr W j)) (by positivity)]
           apply ENNReal.ofReal_le_ofReal
           have he := empirical_comparison S h (P W hW).small_pos (P W hW).large_pos
-            (execute S n (crop S h W) T) (execute S N W T) c ψ hLψ hψ ((P W hW).loss c) (P W hW).half
-          apply he.trans
-          gcongr with j _
-          simpa only [historySize, execute_at, nextE] using execution_norm_bound S (P W hW) j.isLt
+            (execute S n (crop S h W) T) (execute S N W T) c ψ hψ ((P W hW).loss c) (P W hW).half
+          have hs : ∑ j, historySize S N (execute S N W T) j ≤ U := sum_le_sum fun j _ => by
+            simpa only [historySize, execute_at, nextE] using execution_norm_bound S (P W hW) j.isLt
+          have hc : ∑ j, error S n N (execute S n (crop S h W) T) (execute S N W T) j ≤ E :=
+            sum_le_sum fun j _ => execution_error_cap S (P W hW) j
+          have hs0 : 0 ≤ ∑ j, historySize S N (execute S N W T) j :=
+            sum_nonneg fun j _ => div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)
+          have hc0 := sum_nonneg fun j (_ : j ∈ univ) => herr W j
+          have h1 := mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
+            (show 1 + 2 * ∑ j, historySize S N (execute S N W T) j +
+              ∑ j, error S n N (execute S n (crop S h W) T) (execute S N W T) j ≤ 1 + 2 * U + E by linarith)
+            (by positivity : 0 ≤ 2 * |Lψ|)) hc0
+          have h2 := mul_le_mul_of_nonneg_left (mul_le_mul (by linarith : 1 + ∑ j, historySize S N
+            (execute S N W T) j ≤ 1 + U) hs hs0 (by linarith)) (by positivity : 0 ≤ 2 * δ * |Lψ|)
+          simp only [a]
+          linarith
         · simp [hW]
-      _ = ENNReal.ofReal (2 * Lψ) * ∑ j, ∫⁻ W, f j W ∂law S N +
-          ENNReal.ofReal (2 * δ * Lψ * ∑ j : Fin T, normBudget S T K L R j) := by
-        rw [lintegral_add_left (f := fun W => ENNReal.ofReal (2 * Lψ) * ∑ j, f j W)
+      _ = ENNReal.ofReal a * ∑ j, ∫⁻ W, f j W ∂law S N +
+          ENNReal.ofReal (2 * δ * |Lψ| * ((1 + U) * U)) := by
+        rw [lintegral_add_left (f := fun W => ENNReal.ofReal a * ∑ j, f j W)
           (measurable_const.mul (Finset.measurable_sum _ fun j _ => hm j)),
           lintegral_const_mul' _ _ ENNReal.ofReal_ne_top, lintegral_finsetSum _ (fun j _ => hm j)]
         simp
-      _ ≤ ENNReal.ofReal (2 * Lψ) * ∑ j : Fin T,
-          ENNReal.ofReal (errorBudget S T K L R j * Real.sqrt δ) +
-          ENNReal.ofReal (2 * δ * Lψ * ∑ j : Fin T, normBudget S T K L R j) := by
+      _ ≤ ENNReal.ofReal a * ∑ j : Fin T, ENNReal.ofReal (errorBudget S T K L R j * Real.sqrt δ) +
+          ENNReal.ofReal (2 * δ * |Lψ| * ((1 + U) * U)) := by
         gcongr with j
         exact execution_error_expectation S G hG hInv P j.isLt h
       _ ≤ _ := by
         rw [← ENNReal.ofReal_sum_of_nonneg (fun j _ => mul_nonneg (hE j) (Real.sqrt_nonneg _)),
-          ← ENNReal.ofReal_mul (by positivity), ← ENNReal.ofReal_add
-            (mul_nonneg (by positivity) (sum_nonneg fun j _ => mul_nonneg (hE j) (Real.sqrt_nonneg _)))
+          ← ENNReal.ofReal_mul ha, ← ENNReal.ofReal_add
+            (mul_nonneg ha (sum_nonneg fun j _ => mul_nonneg (hE j) (Real.sqrt_nonneg _)))
             (by positivity)]
         apply ENNReal.ofReal_le_ofReal
         simp only [← sum_mul, testBudget]
         nlinarith [mul_le_mul_of_nonneg_right hδs
-          (mul_nonneg (by positivity : 0 ≤ 2 * Lψ) hUs)]
+          (mul_nonneg (by positivity : 0 ≤ 2 * |Lψ|) (mul_nonneg (by positivity : 0 ≤ 1 + U) hUs))]
   · have he : G = ∅ := Set.not_nonempty_iff_eq_empty.1 hne
     simp [he]
 
@@ -314,8 +420,8 @@ theorem empirical_probability {T : ℕ} {K L R δ Lψ : ℝ}
     (G : Set (WIdx S N → ℝ)) (hG : MeasurableSet G)
     (hInv : ∀ π : CoordinatePerm N, ∀ W, permuteWeights S π W ∈ G ↔ W ∈ G)
     (P : ∀ W ∈ G, PropagationAssumptions S n N W T K L R δ)
-    (h : ∀ c, n c ≤ N c) (c : C) (ψ : (Fin T → ℝ) → ℝ) (hLψ : 0 ≤ Lψ)
-    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|) {t : ℝ} (ht : 0 < t) :
+    (h : ∀ c, n c ≤ N c) (c : C) (ψ : (Fin T → ℝ) → ℝ)
+    (hψ : Limits.PseudoLipschitz ψ Lψ 1) {t : ℝ} (ht : 0 < t) :
     law S N {W | t ≤ |empiricalAverage S n (execute S n (crop S h W) T) c ψ -
         empiricalAverage S N (execute S N W T) c ψ|} ≤
       law S N Gᶜ + ENNReal.ofReal (testBudget S T K L R Lψ * Real.sqrt δ / t) := by
@@ -326,7 +432,7 @@ theorem empirical_probability {T : ℕ} {K L R δ Lψ : ℝ}
       empiricalAverage S N (execute S N W T) c ψ
     let f := fun W => if W ∈ G then ENNReal.ofReal |X W| else 0
     have hc : Continuous (crop S h) := continuous_pi fun _ => continuous_apply _
-    have hψc := continuous_test hLψ hψ
+    have hψc := hψ.continuous
     have hmX : Measurable X := ((continuous_average S n P₀.toLipschitzProgram c hψc).comp
       hc |>.sub (continuous_average S N P₀.toLipschitzProgram c hψc)).measurable
     have hm : Measurable f := Measurable.ite hG
@@ -344,7 +450,7 @@ theorem empirical_probability {T : ℕ} {K L R δ Lψ : ℝ}
           (ENNReal.ofReal_pos.2 ht).ne' (by simp))
       _ ≤ law S N Gᶜ + ENNReal.ofReal (testBudget S T K L R Lψ * Real.sqrt δ) / ENNReal.ofReal t := by
         gcongr
-        exact empirical_expectation S G hG hInv P h c ψ hLψ hψ
+        exact empirical_expectation S G hG hInv P h c ψ hψ
       _ = _ := by rw [ENNReal.ofReal_div_of_pos ht]
   · have hs : {W | t ≤ |empiricalAverage S n (execute S n (crop S h W) T) c ψ -
         empiricalAverage S N (execute S N W T) c ψ|} ⊆ Gᶜ := by
@@ -375,7 +481,7 @@ def couplingRate (T : ℕ) (K L R Lψ : ℝ) (η : ℕ → ℝ) (j : ℕ) (t : �
 
 /-- Structural profiles give the vanishing rate and closed-event bound he and hc consumed by two_limit. -/
 theorem coupling_two_limit_hc (n : ℕ → C → ℕ) (N : ℕ → ℕ → C → ℕ)
-    {T : ℕ} {Q L R Lψ : ℝ} (hR : 0 ≤ R) (hLψ : 0 ≤ Lψ)
+    {T : ℕ} {Q L R Lψ : ℝ} (hR : 0 ≤ R)
     (P : LipschitzProgram S T L)
     (η : ℕ → ℝ) (hη : ∀ j, 0 < η j) (hhalf : ∀ j, η j ≤ 1 / 2)
     (hηlim : Tendsto η atTop (nhds 0))
@@ -387,7 +493,7 @@ theorem coupling_two_limit_hc (n : ℕ → C → ℕ) (N : ℕ → ℕ → C →
       Real.sqrt (N j m (S.inputClass k)) ≤ R * Real.sqrt (N j m (S.outputClass k)))
     (hgrowth : ∀ j w, Tendsto (fun m => N j m (S.source w) + N j m (S.target w)) atTop atTop)
     (c : C) (ψ : (Fin T → ℝ) → ℝ)
-    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ l, |u l - v l|) :
+    (hψ : Limits.PseudoLipschitz ψ Lψ 1) :
     (∀ t > 0, Tendsto (fun j => couplingRate S T (8 * Real.sqrt (1 + Q)) L R Lψ η j t)
       atTop (nhds 0)) ∧
     ∀ j t, 0 < t → ∀ᶠ m in atTop,
@@ -420,7 +526,7 @@ theorem coupling_two_limit_hc (n : ℕ → C → ℕ) (N : ℕ → ℕ → C →
       intro W hW
       exact ⟨P, hmle, hmN, hmloss, hhalf j, hmaspect, hW⟩
     have hh := empirical_probability S G (measurableSet_operatorEvent S (N j m) K)
-      (fun π W => operatorEvent_permute_iff S π W K) P hmle c ψ hLψ hψ ht
+      (fun π W => operatorEvent_permute_iff S π W K) P hmle c ψ hψ ht
     simp_rw [cropSeed_eq S hmle]
     calc
       _ ≤ law S (N j m) Gᶜ + ENNReal.ofReal (testBudget S T K L R Lψ * Real.sqrt (η j) / t) := hh
@@ -462,15 +568,14 @@ private theorem rational_ratio_bound [Fintype C] (ρ : C → ℝ) (hρ : ∀ c, 
       simpa only [profileRatioBudget, B, div_eq_mul_inv, one_mul] using
         mul_le_mul_of_nonneg_left hinv hB
 
-/-- Rational upper approximation supplies all profile hypotheses of the Lipschitz-test coupling bound. -/
+/-- Rational upper approximation supplies all profile hypotheses of the pseudo-Lipschitz-test coupling bound. -/
 theorem rational_profiles_coupling [Fintype C] (ρ : C → ℝ) (n : ℕ → C → ℕ)
     (hρ : ∀ c, 0 < ρ c)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (nhds (ρ c)))
-    {T : ℕ} {L Lψ : ℝ} (hLψ : 0 ≤ Lψ)
-    (P : LipschitzProgram S T L)
+    {T : ℕ} {L Lψ : ℝ} (P : LipschitzProgram S T L)
     (η : ℕ → ℝ) (hη : ∀ j, 0 < η j) (hhalf : ∀ j, η j ≤ 1 / 2)
     (hηlim : Tendsto η atTop (nhds 0)) (c : C) (ψ : (Fin T → ℝ) → ℝ)
-    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ l, |u l - v l|) :
+    (hψ : Limits.PseudoLipschitz ψ Lψ 1) :
     let D := fun j => (rationalApproximant ρ (η j)).1
     let s := fun j => (rationalApproximant ρ (η j)).2
     (∀ j, 0 < D j) ∧ (∀ j c, 0 < s j c) ∧
@@ -526,7 +631,7 @@ theorem rational_profiles_coupling [Fintype C] (ρ : C → ℝ) (n : ℕ → C �
     apply tendsto_atTop_mono _ (hbase j)
     intro m
     exact (Nat.le_mul_of_pos_right _ (hs j (S.source w))).trans (Nat.le_add_right _ _)
-  have hh := coupling_two_limit_hc S n N (Real.sqrt_nonneg _) hLψ P η hη hhalf hηlim
+  have hh := coupling_two_limit_hc S n N (Real.sqrt_nonneg _) P η hη hhalf hηlim
     hN hle hloss hQ haspect hgrowth c ψ hψ
   exact ⟨hD, hs, hq, hh⟩
 
@@ -535,10 +640,10 @@ theorem rational_profiles_coupling [Fintype C] (ρ : C → ℝ) (n : ℕ → C �
 theorem rational_profiles_cvp [Fintype C] (ρ : C → ℝ) (n : ℕ → C → ℕ)
     (hρ : ∀ c, 0 < ρ c)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (nhds (ρ c)))
-    {T : ℕ} {L Lψ : ℝ} (P : LipschitzProgram S T L) (hLψ : 0 ≤ Lψ)
+    {T : ℕ} {L Lψ : ℝ} (P : LipschitzProgram S T L)
     (η : ℕ → ℝ) (hη : ∀ j, 0 < η j) (hhalf : ∀ j, η j ≤ 1 / 2)
     (hηlim : Tendsto η atTop (nhds 0)) (c : C) (ψ : (Fin T → ℝ) → ℝ)
-    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|)
+    (hψ : Limits.PseudoLipschitz ψ Lψ 1)
     (F' : ℕ → ℝ)
     (hcv : ∀ j, Programs.CvP (fun m => law S (rationalProfile ρ η j m))
       (fun m W => empiricalAverage S (rationalProfile ρ η j m)
@@ -547,12 +652,12 @@ theorem rational_profiles_cvp [Fintype C] (ρ : C → ℝ) (n : ℕ → C → �
     Programs.CvP (fun m => law S (n m))
       (fun m W => empiricalAverage S (n m) (execute S (n m) W T) c ψ) F := by
   obtain ⟨_, _, _, he, hc⟩ :=
-    rational_profiles_coupling S ρ n hρ hn hLψ P η hη hhalf hηlim c ψ hψ
+    rational_profiles_coupling S ρ n hρ hn P η hη hhalf hηlim c ψ hψ
   have hπ := fun j => cropSeed_measurePreserving S n (rationalProfile ρ η j)
     (rationalProfile_domination ρ hρ η hη n hn j)
   have hA : ∀ᶠ m in atTop,
       Measurable (fun W => empiricalAverage S (n m) (execute S (n m) W T) c ψ) :=
-    Eventually.of_forall fun m => measurable_empiricalAverage S (n m) P c ψ hLψ hψ
+    Eventually.of_forall fun m => measurable_empiricalAverage S (n m) P c ψ hψ
   exact two_limit (fun m => law S (n m))
     (fun m W => empiricalAverage S (n m) (execute S (n m) W T) c ψ) hA
     (fun j m => law S (rationalProfile ρ η j m))
@@ -565,10 +670,10 @@ theorem rational_profiles_cvp [Fintype C] (ρ : C → ℝ) (n : ℕ → C → �
 theorem rational_profiles_cvp_cauchy [Fintype C] (ρ : C → ℝ) (n : ℕ → C → ℕ)
     (hρ : ∀ c, 0 < ρ c)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (nhds (ρ c)))
-    {T : ℕ} {L Lψ : ℝ} (P : LipschitzProgram S T L) (hLψ : 0 ≤ Lψ)
+    {T : ℕ} {L Lψ : ℝ} (P : LipschitzProgram S T L)
     (η : ℕ → ℝ) (hη : ∀ j, 0 < η j) (hhalf : ∀ j, η j ≤ 1 / 2)
     (hηlim : Tendsto η atTop (nhds 0)) (c : C) (ψ : (Fin T → ℝ) → ℝ)
-    (hψ : ∀ u v, |ψ u - ψ v| ≤ Lψ * ∑ j, |u j - v j|)
+    (hψ : Limits.PseudoLipschitz ψ Lψ 1)
     (F' : ℕ → ℝ)
     (hcv : ∀ j, Programs.CvP (fun m => law S (rationalProfile ρ η j m))
       (fun m W => empiricalAverage S (rationalProfile ρ η j m)
@@ -583,12 +688,12 @@ theorem rational_profiles_cvp_cauchy [Fintype C] (ρ : C → ℝ) (n : ℕ → C
         Programs.CvP (fun m => law S (n' m))
           (fun m W => empiricalAverage S (n' m) (execute S (n' m) W T) c ψ) F := by
   obtain ⟨_, _, _, he, hc⟩ :=
-    rational_profiles_coupling S ρ n hρ hn hLψ P η hη hhalf hηlim c ψ hψ
+    rational_profiles_coupling S ρ n hρ hn P η hη hhalf hηlim c ψ hψ
   have hπ := fun j => cropSeed_measurePreserving S n (rationalProfile ρ η j)
     (rationalProfile_domination ρ hρ η hη n hn j)
   have hA : ∀ᶠ m in atTop,
       Measurable (fun W => empiricalAverage S (n m) (execute S (n m) W T) c ψ) :=
-    Eventually.of_forall fun m => measurable_empiricalAverage S (n m) P c ψ hLψ hψ
+    Eventually.of_forall fun m => measurable_empiricalAverage S (n m) P c ψ hψ
   obtain ⟨F, hF, hreal⟩ := two_limit_cauchy (fun m => law S (n m))
     (fun m W => empiricalAverage S (n m) (execute S (n m) W T) c ψ) hA
     (fun j m => law S (rationalProfile ρ η j m))
@@ -599,63 +704,9 @@ theorem rational_profiles_cvp_cauchy [Fintype C] (ρ : C → ℝ) (n : ℕ → C
   · intro G hG
     exact Programs.CvP.unique hG hreal
   · intro n' hn'
-    exact rational_profiles_cvp S ρ n' hρ hn' P hLψ η hη hhalf hηlim c ψ hψ F' hcv F hF
+    exact rational_profiles_cvp S ρ n' hρ hn' P η hη hhalf hηlim c ψ hψ F' hcv F hF
 
-/-- The witness uses a rectangular irrational profile and the nonzero sum test. -/
-theorem tanh_coupling_witness :
-    let η := fun j : ℕ => 1 / ((j : ℝ) + 2)
-    let ρ := fun c : Bool => if c then Real.sqrt 2 else 1
-    let n := fun (m : ℕ) (c : Bool) => if c then ⌊Real.sqrt 2 * m⌋₊ else m
-    let ψ := fun u : Fin 2 → ℝ => ∑ j, u j
-    Irrational (ρ true) ∧ ψ (fun _ => 1) ≠ 0 ∧
-      (∀ t > 0, Tendsto (fun j => couplingRate tanhSpec 2
-        (8 * Real.sqrt (1 + profileRatioBudget ρ)) 1 (Real.sqrt (profileRatioBudget ρ)) 1 η j t)
-        atTop (nhds 0)) ∧
-      ∀ j t, 0 < t → ∀ᶠ m in atTop,
-        law tanhSpec (rationalProfile ρ η j m) {W | t ≤
-          |empiricalAverage tanhSpec (n m)
-            (execute tanhSpec (n m) (cropSeed tanhSpec (n m) (rationalProfile ρ η j m) W) 2) false ψ -
-          empiricalAverage tanhSpec (rationalProfile ρ η j m)
-            (execute tanhSpec (rationalProfile ρ η j m) W 2) false ψ|} ≤
-          couplingRate tanhSpec 2 (8 * Real.sqrt (1 + profileRatioBudget ρ))
-            1 (Real.sqrt (profileRatioBudget ρ)) 1 η j t := by
-  let η := fun j : ℕ => 1 / ((j : ℝ) + 2)
-  have hη : ∀ j, 0 < η j := by
-    intro j
-    dsimp [η]
-    positivity
-  have hhalf : ∀ j, η j ≤ 1 / 2 := by
-    intro j
-    dsimp [η]
-    apply (div_le_iff₀ (by positivity : (0 : ℝ) < (j : ℝ) + 2)).2
-    linarith [Nat.cast_nonneg (α := ℝ) j]
-  have hηlim : Tendsto η atTop (nhds 0) := by
-    have ht : Tendsto (fun j : ℕ => (j : ℝ) + 2) atTop atTop :=
-      tendsto_atTop_mono (fun j => by linarith : ∀ j : ℕ, (j : ℝ) ≤ (j : ℝ) + 2)
-        tendsto_natCast_atTop_atTop
-    simpa only [η, one_div, Function.comp_def] using tendsto_inv_atTop_zero.comp ht
-  let ρ := fun c : Bool => if c then Real.sqrt 2 else 1
-  let n := fun (m : ℕ) (c : Bool) => if c then ⌊Real.sqrt 2 * m⌋₊ else m
-  have hρ : ∀ c, 0 < ρ c := by
-    intro c
-    cases c <;> simp [ρ, Real.sqrt_pos.2 (by norm_num : (0 : ℝ) < 2)]
-  have hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (nhds (ρ c)) := by
-    intro c
-    cases c
-    · have he : (fun m : ℕ => (n m false : ℝ) / m) =ᶠ[atTop] fun _ => 1 := by
-        filter_upwards [eventually_gt_atTop 0] with m hm
-        simp [n, (by exact_mod_cast hm.ne' : (m : ℝ) ≠ 0)]
-      exact tendsto_const_nhds.congr' he.symm
-    · simpa only [n, ρ, ite_true] using irrational_ratio_witness.2.1
-  obtain ⟨_, _, _, _, _, _, P, _, _⟩ := tanh_propagation_witness
-  have hψ : ∀ u v : Fin 2 → ℝ, |(∑ j, u j) - ∑ j, v j| ≤ 1 * ∑ j, |u j - v j| := by
-    intro u v
-    rw [← sum_sub_distrib, one_mul]
-    exact abs_sum_le_sum_abs _ _
-  obtain ⟨_, _, _, he, hc⟩ := rational_profiles_coupling tanhSpec ρ n hρ hn
-    (by norm_num : (0 : ℝ) ≤ 1) P.toLipschitzProgram η hη hhalf hηlim false (fun u => ∑ j, u j) hψ
-  exact ⟨irrational_sqrt_two, by norm_num, he, hc⟩
-
+#print axioms pl1_of_lipschitz
 #print axioms measurable_empiricalAverage
 #print axioms cropSeed_measurePreserving
 #print axioms vector_average_comparison
@@ -666,6 +717,5 @@ theorem tanh_coupling_witness :
 #print axioms rational_profiles_coupling
 #print axioms rational_profiles_cvp
 #print axioms rational_profiles_cvp_cauchy
-#print axioms tanh_coupling_witness
 
 end TensorEngine.VardimReal

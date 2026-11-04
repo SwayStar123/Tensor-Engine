@@ -26,17 +26,6 @@ theorem polySmooth_silu_coord {k : ℕ} (a : Fin k) :
     exact (polySmooth_const _).add (hh.mul (polySmooth_const _))
   simpa only [Ops.silu_real] using (polySmooth_coord a).mul hs
 
-lemma silu_lipschitz (x y : ℝ) : |Ops.silu x - Ops.silu y| ≤ 3 / 2 * |x - y| := by
-  simp only [Ops.silu_real]
-  exact abs_sub_le_of_deriv (f := fun z => z * Real.sigmoid z)
-    (f' := fun z => 1 * Real.sigmoid z + z * (Real.sigmoid z * (1 - Real.sigmoid z)))
-    (fun z => (hasDerivAt_id' z).mul (Real.hasDerivAt_sigmoid z))
-    (fun z => by
-      have he : 1 * Real.sigmoid z + z * (Real.sigmoid z * (1 - Real.sigmoid z)) =
-          Real.sigmoid z * (1 + z * (1 - Real.sigmoid z)) := by ring
-      rw [he]
-      exact silu_deriv_abs_le z) x y
-
 /-- Gaussian symmetry identifies the nonzero transpose-reuse coefficient exactly. -/
 theorem integral_silu_mul_gaussian :
     ∫ x, Ops.silu x * x ∂gaussianReal 0 1 = (1 / 2 : ℝ) := by

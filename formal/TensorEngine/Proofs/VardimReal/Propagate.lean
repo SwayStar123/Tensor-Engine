@@ -44,6 +44,27 @@ theorem norm_le_sum {d k : ℕ} (f : Vec d) (g : Fin k → Vec d) {L : ℝ} (hL 
     _ ≤ L * ∑ j, ‖g j‖ := mul_le_mul_of_nonneg_left
       (by simpa only [ha] using norm_sum_le Finset.univ a) hL
 
+/-- Cauchy–Schwarz against the all-ones vector. -/
+theorem sum_abs_le_sqrt_mul_norm {d : ℕ} (v : Vec d) : ∑ i, |v i| ≤ Real.sqrt d * ‖v‖ := by
+  have hcs := Real.sum_mul_le_sqrt_mul_sqrt Finset.univ (fun _ => (1 : ℝ)) fun i => |v i|
+  have hv : Real.sqrt (∑ i, |v i| ^ 2) = ‖v‖ := by
+    simp only [EuclideanSpace.norm_eq, Real.norm_eq_abs]
+  simpa only [one_mul, one_pow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one,
+    hv] using hcs
+
+theorem norm_const_vec {d : ℕ} (b : ℝ) : ‖(WithLp.toLp 2 fun _ : Fin d => b)‖ = |b| * Real.sqrt d := by
+  apply (sq_eq_sq₀ (norm_nonneg _) (by positivity)).1
+  simp [EuclideanSpace.real_norm_sq_eq, mul_pow, Real.sq_sqrt, sq_abs, mul_comm]
+
+omit [DecidableEq C] in
+/-- At equal widths the error is the plain normalised gap. -/
+theorem error_self {k : ℕ} (G H : Fin k → ℕ → ℝ) (j : Fin k) : error S n n G H j =
+    ‖(WithLp.toLp 2 fun i : Fin (n (S.outputClass j)) => G j i - H j i)‖ / Real.sqrt (n (S.outputClass j)) := by
+  unfold error classError
+  congr 2
+  ext i
+  simp [pad]
+
 /-- Moment-free Lipschitz inputs propagate retained history errors and the large input's tail. -/
 theorem input_error_bound (h : ∀ c, n c ≤ N c) (hN : ∀ c, 0 < N c)
     {k : ℕ} (G H : Fin k → ℕ → ℝ) {L : ℝ} (hL : 0 ≤ L)

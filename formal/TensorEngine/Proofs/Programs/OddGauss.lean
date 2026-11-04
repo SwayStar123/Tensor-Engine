@@ -1,7 +1,7 @@
 /- Odd functions of a standard Gaussian vector integrate to 0: negating a set of coordinates (`flipA`) preserves
    `stdPi`. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import TensorEngine.Proofs.Programs.Defs
+import TensorEngine.Proofs.GaussPi
 
 open MeasureTheory ProbabilityTheory
 

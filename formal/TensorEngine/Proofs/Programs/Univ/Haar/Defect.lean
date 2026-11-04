@@ -3,10 +3,10 @@
    ⟨u_a, u_b⟩ (Chebyshev over the independent rows, `rows_lln`, with fourth moments of sub-Gaussian rows:
    `gram_dev_le`); Gram-Schmidt is stable (`norm_gramSchmidtNormed_sub_le`), so
    P(δ ≤ gsDefect (1/√n) A X) ≤ C/n with C depending only on δ and K (`defect_le`). -/
-import TensorEngine.Proofs.Programs.Univ.Haar.Coupling
-import TensorEngine.Proofs.Programs.Univ.Layered.Rows
-import TensorEngine.Proofs.Programs.Univ.Laws
 import TensorEngine.Proofs.Programs.Kernel
+import TensorEngine.Proofs.Programs.Univ.Haar.Coupling
+import TensorEngine.Proofs.Programs.Univ.Laws
+import TensorEngine.Proofs.Programs.Univ.Layered.Rows
 
 open MeasureTheory ProbabilityTheory InnerProductSpace Finset
 open scoped NNReal

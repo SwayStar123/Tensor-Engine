@@ -99,7 +99,8 @@ def test_real_base_sizes_scale_out():
     graph, derivation, rules = _program()
 
     def run(base, virtual):
-        values = LimitModel(graph, derivation, rules, SGD, base, virtual=virtual, sample=16).forward(TOKENS, inputs=INPUTS)
+        model = LimitModel(graph, derivation, rules, SGD, base, virtual=virtual, sample=16)
+        values = model.forward(TOKENS, inputs=INPUTS)
         return [values[(k, 0)].value.coef(0) for k in NAMES]
     for a, b in zip(run(BASE, VIRTUAL), run({**BASE, "F": 1, "T": 1.5, "H": 0.5}, 2 * VIRTUAL)):
         torch.testing.assert_close(a, b, rtol=1e-12, atol=1e-12)
