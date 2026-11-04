@@ -98,7 +98,7 @@ def test_the_schedule_puts_heavy_ball_in_the_square_root_regime():
     exponents = schedule(Identity(), TrainingScale.weak_force())
     x, momentum = (Mono.of(tokens=e.get("tokens")) for e in (exponents.lr, exponents.one_minus_beta1))
     growth = EscapeScaling(x, Mono(), momentum).growth
-    assert growth == x * Fraction(1, 2)
+    assert growth == x * Fraction(1, 2)      # the sqrt(x) branch of x / max(sqrt x, 1 - beta1, lr wd)
     rates = {}
     for tokens in (4 ** 6, 4 ** 8):
         lr = 0.2 * x.value({"tokens": tokens})              # x = lr |cross| = lr / 2
