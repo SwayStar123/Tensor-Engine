@@ -51,6 +51,7 @@ AUDITED = (
     'tests/test_recurrence.py',
     'tests/test_routing.py',
     'tests/test_streammix.py',
+    'tests/test_tp_grouped.py',
     'tests/test_tp_primitives.py',
     'tests/test_update_norms.py',
     'tests/tp_models.py',
