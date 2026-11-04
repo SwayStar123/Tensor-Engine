@@ -188,7 +188,8 @@ def _unmeasurable(cfg, **options):
 
 @pytest.fixture(scope="module")
 def coord_run(tmp_path_factory):
-    return _run_coord(tmp_path_factory.mktemp("coord"), "128,256,512", 2, 3, engine_conformance=_unmeasurable)
+    return _run_coord(tmp_path_factory.mktemp("coord"), "128,256,512", 2, 3, engine_conformance=_unmeasurable,
+                      SEED_WIDTHS={"llama": (128, 256, 512)}, STEPS=2)    # registered for this run: a gate verdict
 
 
 def _row(result, arm, quantity, tensor):
