@@ -1,5 +1,5 @@
 """The abstract interpreter (task 70): the composition theorem over a graph and the per-kind obligations proved so far
-(`obligations.py`).
+(`obligations.py`), and a nondegenerate instance of it.
 
 Lean: statements in `formal/TensorEngine/Generated/AbsInt.lean` (each proved obligation reads `AbsInt.obl_<id>`,
 generated into `AbsInt/Obligations.lean`); proofs in `formal/TensorEngine/Proofs/AbsInt.lean` from
@@ -10,7 +10,8 @@ from .core import Claim, claim_exports
 from .obligations import OBLIGATIONS, generated_files
 
 AREA = "AbsInt"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.AbsInt.Obligations",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.AbsInt.Obligations", "TensorEngine.AbsInt.ObligationsStep",
+                                  "TensorEngine.AbsInt.Witness")
 LEAN_OPENS: tuple[str, ...] = ("TensorEngine.AbsInt", "TensorEngine.Rules", "MeasureTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -39,13 +40,73 @@ ABSINT_OF_KINDS = Claim(
                    "some es ∧ List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) final es)"),
 )
 
+_STEP_USED_BY = ("verification of the engine's change propagation over t steps (`changeNode`, the sweep of "
+                 "`solve._propagate`): every tensor's init and change within its step certificate")
+
+ABSINT_STEP_OF_KINDS = Claim(
+    name="absint_step_of_kinds",
+    used_by=_STEP_USED_BY,
+    statement=("Step-t soundness from per-kind obligations. Along a ray, r ≥ 0: for an update U having its declared "
+               "moments and the tensors their declared cross terms, a graph whose step run (`stepRun`: each node's "
+               "change rule, its moment-order needs and constants) succeeds, executed at init by X0 and at step t "
+               "by X (weights W0 + U), the inputs within their step values and every node's kind locally sound "
+               "under a precondition holding there (`StepKindSound`): every tensor's init and change lie within its "
+               "step value (or it is UNKNOWN). Proof: induction over the graph (`absint_step_sound`)."),
+    terms=(),
+    lean_identity=("∀ {Ω : Type} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop}, "
+                   "(∀ a, 0 ≤ r a) → ∀ (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω), d.MomentSat A r μ U → "
+                   "∀ (X0 X : Net Ω), (∀ a b e C, d.cross a b = some (e, C) → "
+                   "CrossBound A r μ (.of X0 X a) (.of X0 X b) e C) → "
+                   "∀ (nodes : List (StepNode Ω)) (env : List StepCert) (final : List (Except String StepCert)), "
+                   "stepRun d env nodes = some final → "
+                   "(∀ i (hi : i < env.length), StepConc A r asm μ (.of X0 X i) (.ok env[i])) → "
+                   "(∀ k (hk : k < nodes.length), X0.Computes (env.length + k) nodes[k].op.inputs nodes[k].exec) → "
+                   "(∀ k (hk : k < nodes.length), X.Computes (env.length + k) nodes[k].op.inputs "
+                   "(nodes[k].execT U)) → "
+                   "(∀ k (hk : k < nodes.length), ∃ pre, StepKindSound nodes[k].op.op.kind pre ∧ "
+                   "pre A r d nodes[k] μ U (nodes[k].op.inputs.map fun j => (j, .of X0 X j)) "
+                   "(X0.dim (env.length + k))) → "
+                   "∀ i (hi : i < final.length), StepConc A r asm μ (.of X0 X i) final[i]"),
+)
+
+ABSINT_STEP_SWEEP = Claim(
+    name="absint_step_sweep",
+    used_by=_STEP_USED_BY,
+    statement=("The step exponents are the engine's: when no tensor of a successful step run is UNKNOWN, its "
+               "exponents are the engine's sweep (`sweep`, `solve._propagate`) of the nodes without stream ops, "
+               "for any streams."),
+    terms=(),
+    lean_identity=("∀ {Ω : Type} (d : UpdateDecl) (nodes : List (StepNode Ω)) (env : List StepCert) "
+                   "(final : List (Except String StepCert)), stepRun d env nodes = some final → "
+                   "(∀ v ∈ final, ∃ c, v = .ok c) → ∀ (S : Streams), ∃ vals, "
+                   "sweep true (nodes.map fun n => ⟨n.op.op, n.op.inputs, n.op.p, n.op.ctx, none⟩) "
+                   "(env.map StepCert.val) S = some (vals, S) ∧ "
+                   "List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.val = e) final vals"),
+)
+
+ABSINT_WITNESS = Claim(
+    name="absint_witness",
+    used_by=_USED_BY,
+    statement=("The init theorem is not vacuous: on the width ray, an all-ones input of size ⌈N⌉, the engine's Mlp2 "
+               "hidden linear op with iid N(0, 1/N) weights (its output exactly N(0, ⌈N⌉/N) per entry), a relu on it "
+               "and the residual add of the two run with every tensor known (two-sided except the add, whose inputs "
+               "do not dominate), and every executed tensor lies within its certificate, the exponents the engine's."),
+    terms=(),
+    lean_identity=("∀ asm : String → Prop, certRun witnessEnv witnessNodes = some witnessFinal ∧ "
+                   "(∀ i (hi : i < witnessFinal.length), ConcE AbsInt.wA (fun _ => 1) asm gaussianEntries "
+                   "(witnessNet.dim i) (witnessNet.val i) witnessFinal[i]) ∧ "
+                   "∃ es, propagate (witnessEnv.map (·.exp)) (witnessNodes.map Node.rule) = some es ∧ "
+                   "List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) witnessFinal es"),
+)
+
 OBLIGATION_CLAIMS: tuple[Claim, ...] = tuple(
     Claim(name=f"obl_{o.id}",
           used_by=f"{_USED_BY}; the local transfer of kind {', '.join(o.kinds)} under `{o.pre}`",
           statement=o.math, terms=(), lean_identity=f"AbsInt.obl_{o.id}")
     for o in OBLIGATIONS if o.proved_by is not None)
 
-CLAIMS: tuple[Claim, ...] = (ABSINT_OF_KINDS, *OBLIGATION_CLAIMS)
+GENERIC: tuple[Claim, ...] = (ABSINT_OF_KINDS, ABSINT_WITNESS, ABSINT_STEP_OF_KINDS, ABSINT_STEP_SWEEP)
+CLAIMS: tuple[Claim, ...] = (*GENERIC, *OBLIGATION_CLAIMS)
 
 extra_generated_files = generated_files
 

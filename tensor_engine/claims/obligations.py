@@ -2,8 +2,8 @@
 the transfer of the kind's generated rule is locally sound (`AbsInt.KindSound`, init; `StepKindSound`, t steps).
 
 `python -m tensor_engine.claims.obligations --write` writes `formal/TensorEngine/AbsInt/Obligations.lean` (one
-`obl_<id>` per obligation whose precondition is stated in Lean, `STATED`) and, once a step precondition is stated,
-`ObligationsStep.lean`. A proved obligation is a claim of area AbsInt (`absint.py`), proved in `Proofs/AbsInt.lean`."""
+`obl_<id>` per init obligation whose precondition is stated in Lean, `STATED`) and `ObligationsStep.lean` (the step
+ones). `--queue <file>` writes the open obligations, each self-contained. A proved obligation is a claim of area AbsInt (`absint.py`), proved in `Proofs/AbsInt.lean`."""
 from __future__ import annotations
 
 import argparse
@@ -71,6 +71,7 @@ def _step(*args, **kwargs) -> Obligation:
 
 
 _LINEAR = ("(C : Pre.LinearConsts)",)
+_SCALE = ("(kf : ℝ → ℝ)", "(cHi cLo N0 : ℝ)")
 
 INIT: tuple[Obligation, ...] = (
     _init("act_relu_symmetric", "act", "Act",
@@ -81,7 +82,8 @@ INIT: tuple[Obligation, ...] = (
           "requires a bounded input); every input entry N(0, v_N); the witness's executed op entrywise. Exponent ξ: "
           "(ξ; m(hi_x) lo_x, hi_w hi_x, N0_x).",
           "act_silu_lower_identity_holds act_gelu_lower_identity_holds act_tanh_lower_identity_holds",
-          pre="Pre.gaussianInputAct", params=("{fn : String}", "(w : Pre.ActMoments fn)")),
+          pre="Pre.gaussianInputAct", params=("{fn : String}", "(w : Pre.ActMoments fn)"),
+          proved_by="AbsInt.act_kindSound"),
     _init("act_smooth_gaussian", "act", "Act",
           "fn ∈ {tanh, silu, gelu}; given G, x_i ~ N(0, V_i), V_i ≤ B a.s. (tanh), E[(1/n) Σ V_i] = E ms(x); regime "
           "ξ ≤ 0. Exponent ξ (ACT_BOUNDED_FORWARD), two-sided: silu/gelu (ξ; lo_x/4, hi_x/2), tanh "
@@ -212,7 +214,7 @@ INIT: tuple[Obligation, ...] = (
     _init("scale_constant", "scale", "Shape",
           "Ops.scaleBy by kf N with kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0), the input's size. Exponent κ + ξ: "
           "(κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)).", "gain_forward_identity_holds",
-          pre="Pre.scale", params=("(kf : ℝ → ℝ)", "(cHi cLo N0 : ℝ)"), proved_by="AbsInt.scale_kindSound"),
+          pre="Pre.scale", params=_SCALE, proved_by="AbsInt.scale_kindSound"),
     _init("lerp_orthogonal", "lerp", "Misc",
           "Deterministic w ∈ [w₋, w₊] (σ = 0), E⟨a, b⟩ = 0; Ops.lerpMix. Exponent max(α, σ + β, σ + α), exact: "
           "E ms = (1−w)² E ms(a) + w² E ms(b); lo = min((1−w₊)² lo_a, w₋² lo_b) (dominant part), "
@@ -225,7 +227,8 @@ INIT: tuple[Obligation, ...] = (
           proved_by="AbsInt.linear_init_kindSound"),
     _init("grouped_fresh_gaussian", "grouped", "Linear",
           "As linear_fresh_gaussian, per member (a batched input reads x[g]). The same certificate.",
-          "linear_init_forward_identity_holds", pre="Pre.freshGaussianLinear", params=_LINEAR),
+          "linear_init_forward_identity_holds", pre="Pre.freshGaussianLinear", params=_LINEAR,
+          proved_by="AbsInt.grouped_init_kindSound"),
     _init("linear_lookup", "linear", "Linear",
           "selects: x = e_J one-hot, J independent of W. Exponent σ + κ (LINEAR_LOOKUP), exact: [k_lo a, k_hi b]; the "
           "input's certificate is not its E ms.", "linear_lookup_identity_holds"),
@@ -319,6 +322,19 @@ INIT: tuple[Obligation, ...] = (
 )
 
 STEP: tuple[Obligation, ...] = (
+    _step("identity_step", "stream stop_gradient spatial_pool", "StepShape",
+          "One input with step certificate (init c_x; change of order k with constants (hi_Δ, lo_Δ, N0_Δ)), the "
+          "node's order k, executed as the identity at init and at step t. Change exponents per channel the input's "
+          "(rule change 0): (hi_Δ, lo_Δ when two-sided, N0_Δ); init as identity_exec.",
+          pre="Pre.identityStep", proved_by="AbsInt.identity_stepKindSound"),
+    _step("reshape_step", "reshape", "StepShape",
+          "As identity_step, executed as Ops.reindex by a bijection at init and at step t (rule RESHAPE_FORWARD of the "
+          "change). The input's change constants.", pre="Pre.reshapeStep", proved_by="AbsInt.reshape_stepKindSound"),
+    _step("scale_step", "scale", "StepShape",
+          "As identity_step, executed as Ops.scaleBy by a deterministic kf N at init and at step t, kf² ∈ [cLo, cHi] "
+          "N^(2κ) beyond N0 (cLo > 0). Channels shifted by κ (GAIN_FORWARD of the change); E dmom_k exactly |kf|^k "
+          "times the input's: (cHi^(k/2) hi_Δ, cLo^(k/2) lo_Δ when two-sided, max(N0_Δ, N0)).",
+          pre="Pre.scaleStep", params=_SCALE, proved_by="AbsInt.scale_stepKindSound"),
     _step("linear_step_independent_update", "linear grouped", "Linear",
           "linearDelta part 0, updateGains independent: U independent of x0, row entries orthogonal of second "
           "moment in [a, b] N^(2μ). Exponent μ + f/2 + ξ + κ, exact: [k_lo a c_f lo_x, k_hi b C_f hi_x].",
@@ -384,7 +400,8 @@ OBLIGATIONS: tuple[Obligation, ...] = INIT + STEP
 
 # preconditions stated in Lean (`Pre/<module>.lean`); only these obligations are generated
 STATED = frozenset({"Pre.freshGaussianLinear", "Pre.gaussianInputAct", "Pre.addDominant", "Pre.identityExec",
-                    "Pre.reshapeExec", "Pre.scale"})
+                    "Pre.reshapeExec", "Pre.scale", "Pre.identityStep", "Pre.reshapeStep",
+                    "Pre.scaleStep"})
 
 
 def _lean(stage: str) -> str:
@@ -401,26 +418,24 @@ def _lean(stage: str) -> str:
 
 
 def generated_files() -> dict[Path, str]:
-    """Obligations.lean, and ObligationsStep.lean once a step precondition is stated (not yet imported)."""
-    files = {ABSINT / "Obligations.lean": _lean("init")}
-    if any(o.stage == "step" and o.pre in STATED for o in OBLIGATIONS):
-        files[ABSINT / "ObligationsStep.lean"] = _lean("step")
-    return files
+    """Obligations.lean and ObligationsStep.lean."""
+    return {ABSINT / "Obligations.lean": _lean("init"), ABSINT / "ObligationsStep.lean": _lean("step")}
 
 
-def pre_todo() -> str:
-    """The preconditions still to state, for the statement-writing agents."""
-    lines = ["| obligation | stage | kinds | Pre name | module | precondition and transfer bound |",
-             "|---|---|---|---|---|---|"]
-    lines += [f"| {o.id} | {o.stage} | {' '.join(o.kinds)} | `{o.pre}` | `Pre/{o.module}.lean` | {o.math} |"
-              for o in OBLIGATIONS if o.pre not in STATED]
+def queue() -> str:
+    """The open obligations, each a self-contained statement under the conventions (the gpt-6-pro / Codex queue)."""
+    lines = [CONVENTIONS, "", "| obligation | stage | kinds | Pre (stated in Lean?) | module | precondition and transfer "
+             "bound | cites |", "|---|---|---|---|---|---|---|"]
+    lines += [f"| {o.id} | {o.stage} | {' '.join(o.kinds)} | `{o.pre}` ({'yes' if o.pre in STATED else 'no'}) | "
+              f"`Pre/{o.module}.lean` | {o.math} | {' '.join(o.existing) or '-'} |"
+              for o in OBLIGATIONS if o.proved_by is None]
     return "\n".join(lines) + "\n"
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--write", action="store_true", help="write the generated files that changed")
-    ap.add_argument("--todo", type=Path, help="write the preconditions still to state to this file")
+    ap.add_argument("--queue", type=Path, help="write the open obligations to this file")
     args = ap.parse_args()
     for path, text in generated_files().items():
         if not args.write:
@@ -428,8 +443,8 @@ def main():
         elif not path.exists() or path.read_text(encoding="utf-8") != text:
             path.write_text(text, encoding="utf-8", newline="\n")
             print(f"wrote {path}")
-    if args.todo:
-        args.todo.write_text(pre_todo(), encoding="utf-8", newline="\n")
+    if args.queue:
+        args.queue.write_text(queue(), encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

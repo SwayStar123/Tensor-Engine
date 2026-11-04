@@ -38,17 +38,22 @@ def test_every_forward_kind_has_an_init_obligation():
     assert stepped <= set(dispatch()["delta"]), sorted(stepped - set(dispatch()["delta"]))
 
 
+def _proof(name: str) -> str:
+    body = re.search(rf"theorem {name}_identity_holds : {name}_identity :=\n(.*?)\n\n", PROOFS, re.S)
+    assert body, name
+    return body.group(1)
+
+
 def test_proofs_are_the_absint_claims():
     claims = {c.name: c for c in absint.CLAIMS}
     proved = {f"obl_{o.id}": o for o in OBLIGATIONS if o.proved_by is not None}
-    assert set(claims) == set(proved) | {absint.ABSINT_OF_KINDS.name}
+    assert set(claims) == set(proved) | {c.name for c in absint.GENERIC}
     for name, o in proved.items():
         assert o.pre in STATED, o.id
         assert claims[name].lean_identity == f"AbsInt.obl_{o.id}"
-        body = re.search(rf"theorem {name}_identity_holds : {name}_identity :=\n(.*?)\n\n", PROOFS, re.S)
-        assert body and re.search(rf"\b{re.escape(o.proved_by)}\b", body.group(1)), (name, o.proved_by)
-    generic = r"theorem absint_of_kinds_identity_holds : absint_of_kinds_identity :=\n.*AbsInt\.absint_of_kinds "
-    assert re.search(generic, PROOFS)
+        assert re.search(rf"\b{re.escape(o.proved_by)}\b", _proof(name)), (name, o.proved_by)
+    for c in absint.GENERIC:
+        assert re.search(rf"\bAbsInt\.{c.name}\b", _proof(c.name)), c.name
 
 
 def test_cited_theorems_exist():

@@ -15,8 +15,12 @@ open Rules Exp MeasureTheory ProbabilityTheory Pre
 
 variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ}
 
-/-- The rule's output exponent for a linear op at init: σ + fan_in/2 + x + factor (claims.LINEAR_INIT_FORWARD). -/
-theorem linear_init_rule_val {op : OpInfo} (hk : op.kind = "linear") {js : List ℕ} {σ k x e : Exp}
+/-- The kinds whose forward rule is `linearForward`. -/
+def linearKinds : List String := ["linear", "grouped"]
+
+/-- The rule's output exponent for a linear (or grouped) op at init: σ + fan_in/2 + x + factor
+    (claims.LINEAR_INIT_FORWARD). -/
+theorem linear_init_rule_val {op : OpInfo} (hk : op.kind ∈ linearKinds) {js : List ℕ} {σ k x e : Exp}
     {mu g : Option Exp} {ctx : Ctx} (hng : pretrainedShape (some ⟨some σ, mu, g⟩) = false)
     (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (h : (forwardNode op js (some ⟨some σ, mu, g⟩) ctx).rule [x] = some e) :
@@ -25,7 +29,8 @@ theorem linear_init_rule_val {op : OpInfo} (hk : op.kind = "linear") {js : List 
   rw [forward_of_noGrown hng] at hrun
   have heq : (forwardPrim op [x] (some ⟨some σ, mu, g⟩) ctx).run {}
       = (Claims.LINEAR_INIT_FORWARD.exponent [("sigma", σ), ("fan_in", (fans op).1), ("x", x), ("factor", k)]).run {} := by
-    simp [forwardPrim, hk, hf, hcoh, nth, need]
+    simp only [linearKinds, List.mem_cons, List.not_mem_nil, or_false] at hk
+    rcases hk with hk | hk <;> simp [forwardPrim, hk, hf, hcoh, nth, need]
   rw [heq] at hrun
   simp [Claims.LINEAR_INIT_FORWARD, Claim.exponent, Claim.termValue, StateT.run, StateT.lift] at hrun
   obtain ⟨rfl, -⟩ := hrun
@@ -77,11 +82,12 @@ theorem linear_ems {μ : Measure Ω} [IsProbabilityMeasure μ] {d m : ℝ → �
   simp only [hY, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   field_simp
 
-/-- **A linear op at init is locally sound** under `Pre.freshGaussianLinear C`: on an input within a certificate of
-    exponent `x`, the executed `Ops.linear` is within the certificate of the engine's generated forward rule
-    (exponent σ + fan_in/2 + x + factor) with the constants `linearκ C`: upper `b sHi kHi hi`, lower `a sLo kLo lo`
-    when the input's is declared, threshold `max N0 C.N0`. -/
-theorem linear_init_kindSound (C : LinearConsts) : KindSound "linear" (freshGaussianLinear (Ω := Ω) C) := by
+/-- **A linear-forward op at init is locally sound** under `Pre.freshGaussianLinear C`: on an input within a
+    certificate of exponent `x`, the executed `Ops.linear` is within the certificate of the engine's generated forward
+    rule (exponent σ + fan_in/2 + x + factor) with the constants `linearκ C`: upper `b sHi kHi hi`, lower
+    `a sLo kLo lo` when the input's is declared, threshold `max N0 C.N0`. -/
+theorem linearKinds_init_kindSound {kind : String} (hkind : kind ∈ linearKinds) (C : LinearConsts) :
+    KindSound kind (freshGaussianLinear (Ω := Ω) C) := by
   intro A r _ asm n μ ins od hk hpre cs c hcs hc
   obtain ⟨d, v, σ, k, mu, g, kf, s, W, hd, hv, hp, hng, hf, hcoh, hexec, hκ, hμ, ha, hsLo, hkLo, hrows, hb⟩ := hpre
   have := hμ
@@ -92,7 +98,7 @@ theorem linear_init_kindSound (C : LinearConsts) : KindSound "linear" (freshGaus
   simp only [Node.certify, Node.rule, hp, hκ, List.map_cons, List.map_nil, Option.map_eq_some_iff] at hc
   obtain ⟨e, he, rfl⟩ := hc
   rw [hp] at hng
-  have hval := linear_init_rule_val (A := A) (r := r) hk hng hf hcoh he
+  have hval := linear_init_rule_val (A := A) (r := r) (hk ▸ hkind) hng hf hcoh he
   simp only [hv, hexec, List.map_cons, List.map_nil]
   intro hasm
   obtain ⟨hxint, hxhold⟩ := hcx fun t ht => hasm t (by simp [Cert.of, List.mem_eraseDups, ht])
@@ -142,6 +148,14 @@ theorem linear_init_kindSound (C : LinearConsts) : KindSound "linear" (freshGaus
             (C.a * N ^ vf * (l' * N ^ (2 * val A r cx.exp))) := by ring
       _ ≤ _ := mul_le_mul h1 h2 (by positivity) (mul_nonneg (sq_nonneg _) (sq_nonneg _))
 
+/-- **A linear op at init is locally sound** under `Pre.freshGaussianLinear C` (`linearKinds_init_kindSound`). -/
+theorem linear_init_kindSound (C : LinearConsts) : KindSound "linear" (freshGaussianLinear (Ω := Ω) C) :=
+  linearKinds_init_kindSound (by simp [linearKinds]) C
+
+/-- **A grouped op at init is locally sound** under `Pre.freshGaussianLinear C`: its forward rule is linear's. -/
+theorem grouped_init_kindSound (C : LinearConsts) : KindSound "grouped" (freshGaussianLinear (Ω := Ω) C) :=
+  linearKinds_init_kindSound (by simp [linearKinds]) C
+
 /-! ### Non-vacuity: Gaussian weights on a growing ray -/
 
 /-- iid N(0, 1) entries `ω (i, j)`. -/
@@ -152,10 +166,10 @@ instance : IsProbabilityMeasure gaussianEntries := by unfold gaussianEntries; in
 /-- The witness's constants: fan-in within `[1, 2] N`, `s²` and `k²` exact, from `N = 1`. -/
 def witnessConsts : LinearConsts := ⟨1, 2, 1, 1, 1, 1, 1⟩
 
-/-- `Mlp2`'s hidden linear op `W_h1` (σ = width^(-1/2), fan-in width, factor 1), executed with the `⌈N⌉ × ⌈N⌉`
-    weights `N^(-1/2) ω (i, j)`. -/
+/-- `Mlp2`'s hidden linear op `W_h1` (σ = width^(-1/2), fan-in width, factor 1) reading tensor 0, executed with the
+    `⌈N⌉ × ⌈N⌉` weights `N^(-1/2) ω (i, j)`. -/
 noncomputable def witnessNode : Node (ℕ × ℕ → ℝ) where
-  op := (Mlp2.linear "W_h1" 3 (Mlp2.width 1) (Mlp2.width 1) (Mlp2.width (-1/2)) (Mlp2.width (-1)) Exp.one).toFOp
+  op := (Mlp2.linear "W_h1" 0 (Mlp2.width 1) (Mlp2.width 1) (Mlp2.width (-1/2)) (Mlp2.width (-1)) Exp.one).toFOp
   exec := linearExec (fun N => ⌈N⌉₊) (fun N => ⌈N⌉₊) (fun _ => 1) fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j)
   κ := linearκ witnessConsts
 

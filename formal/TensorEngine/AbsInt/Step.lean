@@ -87,17 +87,18 @@ def StepNode.live (n : StepNode Ω) : Option String :=
 /-- The engine's change rule for the node (`changeNode`: forward max and channels' maxes). -/
 def StepNode.rule (n : StepNode Ω) : VNode ChangeVal := changeNode n.op.op n.op.inputs n.op.p n.op.ctx
 
-/-- The first moment the node's change transfer needs that is missing (`none`: all present). -/
+/-- The first moment the node's change transfer needs that is missing (`none`: all present): every input's change
+    certificate is of the order the node needs (its own when nothing changes; another order bounds neither the
+    moment's integrability below the certificate's threshold nor, without Lyapunov, its size), a live parameter's
+    declared. -/
 def StepNode.missing (d : UpdateDecl) (n : StepNode Ω) (cs : List StepCert) : Option String :=
   let changed := cs.filter (·.2.changed)
   let m := changed.length + if n.live.isSome then 1 else 0
-  if m = 0 then none else
-    match combine n.op.op.kind with
-    | none => some s!"{n.op.op.kind}: no moment rule for its change"
-    | some c =>
-      let k := needs c n.order m
-      if changed.any (·.2.order < k) then some s!"{n.op.op.kind}: moment {k} of a changed input"
-      else n.live.bind fun p => if (d.moment p k).isSome then none else some s!"moment {k} of the update of {p}"
+  match if m = 0 then some n.order else (combine n.op.op.kind).map (needs · n.order m) with
+  | none => some s!"{n.op.op.kind}: no moment rule for its change"
+  | some k =>
+    if cs.any (·.2.order != k) then some s!"{n.op.op.kind}: moment {k} of an input"
+    else n.live.bind fun p => if (d.moment p k).isSome then none else some s!"moment {k} of the update of {p}"
 
 /-- Whether a two-sided change bound is derivable: one change contribution, or a sum of changed inputs (no live
     parameter) whose every pair's cross term is declared. -/
@@ -135,7 +136,7 @@ noncomputable def dmom (k : ℕ) (t : Tensor Ω) (N : ℝ) (ω : Ω) : ℝ :=
   (∑ j ∈ Finset.range (t.dim N), |t.vt N ω j - t.v0 N ω j| ^ k) / t.dim N
 
 theorem StepNode.transfer_ok {d : UpdateDecl} {n : StepNode Ω} {vs : List (Except String StepCert)} {c : StepCert}
-    (h : n.transfer d vs = .ok c) : ∃ cs, vs = cs.map .ok ∧ n.certify d cs = some c := by
+    (h : n.transfer d vs = .ok c) : ∃ cs, vs = cs.map .ok ∧ n.missing d cs = none ∧ n.certify d cs = some c := by
   unfold StepNode.transfer at h
   cases hcs : vs.mapM id with
   | error m => simp [hcs, bind, Except.bind] at h
@@ -202,7 +203,7 @@ theorem absint_step_sweep (d : UpdateDecl) (nodes : List (StepNode Ω)) (env : L
     simp only [Option.some.injEq] at hv
     subst hv
     obtain ⟨_, c, hc, -⟩ := hvk
-    obtain ⟨cs, rfl, hcert⟩ := StepNode.transfer_ok hc
+    obtain ⟨cs, rfl, -, hcert⟩ := StepNode.transfer_ok hc
     rw [List.forall₂_map_left_iff] at hR
     have hws : ws = cs.map StepCert.val := by
       clear hcert hc
@@ -259,12 +260,13 @@ def StepConc (μ : Measure Ω) (t : Tensor Ω) : Except String StepCert → Prop
   | .error _ => True
 
 /-- Local soundness at step t, on the node's own data: when the update has its declared moments and its inputs
-    (with their tensor indices) their declared cross terms, inputs within `cs` give an output (of size `outDim`, run
-    at init and with `W0 + U`) within the node's certificate. -/
+    (with their tensor indices) their declared cross terms, inputs within `cs` with no needed moment missing give an
+    output (of size `outDim`, run at init and with `W0 + U`) within the node's certificate. -/
 def StepNode.LocalSound (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω) (n : StepNode Ω)
     (ins : List (ℕ × Tensor Ω)) (outDim : ℝ → ℕ) : Prop :=
   d.MomentSat A r μ U → d.CrossSat A r μ ins → ∀ cs c,
-    List.Forall₂ (fun t c => StepConc A r asm μ t.2 (.ok c)) ins cs → n.certify d cs = some c →
+    List.Forall₂ (fun t c => StepConc A r asm μ t.2 (.ok c)) ins cs → n.missing d cs = none →
+      n.certify d cs = some c →
       StepConc A r asm μ ⟨outDim, fun N ω => n.exec N ω (ins.map (·.2.v0 N ω)),
         fun N ω => n.execT U N ω (ins.map (·.2.vt N ω))⟩ (.ok c)
 
@@ -292,7 +294,7 @@ theorem absint_step_sound (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω) (hU
   cases ht : nodes[k].transfer d vs with
   | error m => trivial
   | ok c =>
-    obtain ⟨cs, rfl, hc⟩ := StepNode.transfer_ok ht
+    obtain ⟨cs, rfl, hm, hc⟩ := StepNode.transfer_ok ht
     rw [List.forall₂_map_right_iff] at hvs
     have hout : Tensor.of X0 X (env.length + k) = ⟨X0.dim (env.length + k),
         fun N ω => nodes[k].exec N ω ((nodes[k].op.inputs.map fun j => (j, Tensor.of X0 X j)).map (·.2.v0 N ω)),
@@ -301,7 +303,7 @@ theorem absint_step_sound (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω) (hU
       simp only [Tensor.of, Tensor.mk.injEq, true_and]
       constructor <;> funext N ω <;> simp [hcomp0 k hk N ω, hcomp k hk N ω, Function.comp_def]
     rw [hout]
-    refine hloc k hk hU (fun a ha b hb e C he => ?_) cs c ?_ hc
+    refine hloc k hk hU (fun a ha b hb e C he => ?_) cs c ?_ hm hc
     · obtain ⟨i, -, rfl⟩ := List.mem_map.mp ha
       obtain ⟨j, -, rfl⟩ := List.mem_map.mp hb
       exact hX i j e C he
