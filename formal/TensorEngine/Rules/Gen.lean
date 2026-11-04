@@ -177,7 +177,7 @@ def depthReadConvex : Expr :=
 
 /-- `primitives.depth_read.FORWARD` -/
 def depthReadForward : Expr :=
-  (.ite (.absent (.var .sigma)) (.ite (.flag .coherentAverage) depthReadConvex (.claim Claims.DEPTHMIX_MEAN (.cons "x" (.input 0) (.cons "sources" depthReadSources (.cons "p" depthReadPartial .nil))) true)) (.seq (.require (.sum (.var .sigma) (.term (.claim Claims.SUM_OF_MEAN_PLUS_NOISE (.cons "size" (.var .outputSize) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 (some 2))) .unit) depthReadConvex))
+  (.ite (.absent (.var .sigma)) (.ite (.flag .coherentAverage) (.cat (.claim Claims.DEPTHMIX_CONVEX_BOUND (.cons "x" (.input 0) .nil) false) (.each 1 (.sum (.item .input none) depthReadWeight))) (.claim Claims.DEPTHMIX_MEAN (.cons "x" (.input 0) (.cons "sources" depthReadSources (.cons "p" depthReadPartial .nil))) true)) (.seq (.require (.sum (.var .sigma) (.term (.claim Claims.SUM_OF_MEAN_PLUS_NOISE (.cons "size" (.var .outputSize) (.cons "mean" .unit (.cons "noise" .unit .nil))) false) 1 (some 2))) .unit) depthReadConvex))
 
 /-- `primitives.linear.DENSE_POSITIONS` -/
 def linearDensePositions : Expr :=

@@ -152,7 +152,7 @@ def _tied_attnres():
 
 def test_zero_query_reads_of_a_tied_stack_take_the_convex_bound():
     """A depth-tied stack's entries meet at init (`Assumptions.coherent_averages`): a zero-query read is their scale
-    (claims.DEPTHMIX_CONVEX_BOUND, on every source), not n^-1/2 of it (claims.DEPTHMIX_MEAN)."""
+    (claims.DEPTHMIX_CONVEX_BOUND), not n^-1/2 of it (claims.DEPTHMIX_MEAN); the in-block partial still weighs 1/n."""
     tied, untied = (derive_for(g, ADAM) for g in (_tied_attnres(), attnres_graph()))
     for name in ("read_attn0", "read_mlp1", "read_out"):
         assert (untied.forward[name], tied.forward[name]) == (L("-1/2"), Mono())
@@ -160,7 +160,7 @@ def test_zero_query_reads_of_a_tied_stack_take_the_convex_bound():
     ctx = _Ctx()
     ctx.assumptions = Assumptions(coherent_averages=(h.name,))
     x, p = Mono.of(width=1), Mono.of(width=-1)
-    assert rules.forward(h.producer, [x, p], rules.ParamScales(None, None), ctx) == [x, p]
+    assert rules.forward(h.producer, [x, p], rules.ParamScales(None, None), ctx) == [x, p + L(-1)]
 
 
 @pytest.mark.slow

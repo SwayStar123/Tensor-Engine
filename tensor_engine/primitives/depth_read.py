@@ -9,7 +9,8 @@ the current block's partial sum (``partial``, one more source), with a learned p
 large source cannot dominate the weights), values the raw sources. With n = the stack's depth sources:
 
 * forward: at a zero query the weights are exactly 1/n (claims.depthmix_uniform_weights), so a read is the mean of its
-  sources, n^-1/2 of their scale for pairwise-uncorrelated sources (claims.depthmix_mean; stated: `UNCORRELATED`).
+  sources, n^-1/2 of their scale for pairwise-uncorrelated sources (claims.depthmix_mean; stated: `UNCORRELATED`);
+  stack entries that meet (`rules.average_coherence`) read at their scale (the convex bound), the partial at 1/n.
   A random query makes the weights depend on the sources: then the convex bound, the sources' scale
   (claims.depthmix_convex_bound), with logits O(1) required.
 * change: sum_s alpha_s dv_s + sum_s dalpha_s v_s. Over the stack's entries the first is the change of the stack's
@@ -74,8 +75,9 @@ CONVEX = Each(claim("DEPTHMIX_CONVEX_BOUND", x=Item("input")))      # bounded by
 FORWARD = If(
     Absent(RANDOM),
     # a zero query: exactly uniform weights (claims.DEPTHMIX_UNIFORM_WEIGHTS), the mean of uncorrelated sources; of
-    # sources that meet (`rules.average_coherence`), bounded by them (claims.DEPTHMIX_CONVEX_BOUND)
-    If(COHERENT_AVERAGE, CONVEX, present("DEPTHMIX_MEAN", x=X, sources=SOURCES, p=PARTIAL)),
+    # sources that meet (`rules.average_coherence`), bounded by them (claims.DEPTHMIX_CONVEX_BOUND), the partial at 1/n
+    If(COHERENT_AVERAGE, Cat(claim("DEPTHMIX_CONVEX_BOUND", x=X), Each(Sum(Item("input"), WEIGHT), first=1)),
+       present("DEPTHMIX_MEAN", x=X, sources=SOURCES, p=PARTIAL)),
     # a random query: its logits sum over the features (CLT) and must be O(1); the weights then depend on the sources,
     # so the read is bounded by its sources (claims.DEPTHMIX_CONVEX_BOUND)
     Do(Require(Sum(RANDOM, Term(claim("SUM_OF_MEAN_PLUS_NOISE", size=Var("output_size"), mean=ONE_, noise=ONE_), 1, 2)),

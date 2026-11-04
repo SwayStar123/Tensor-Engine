@@ -57,7 +57,7 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
 - **single-source (claims the engine reads): 8%** (22201 of 269761 lines); **claim-count share: 22%** (197 of 905 claims).
 - **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 11%** (29946 of 269761 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 19%; 19% including TP. Generated Lean is not counted in those hand-written shares: 35028 lines, of which 19824 are verified by a certificate bridge.
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 19%; 19% including TP. Generated Lean is not counted in those hand-written shares: 35029 lines, of which 19824 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -102,7 +102,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Rates | 3690 | 63% | rule | 7 / 11 | min_width | 192 (0) |
 | TrainedRules | 3645 | 91% | rule model | 1 / 18 | rules | 279 (0) |
 | MuonBatch | 3618 | 5% | research | 1 / 9 | step_constants | 186 (0) |
-| TrainedDeep | 3609 | 98% | rule model | 0 / 10 | - | 204 (0) |
+| TrainedDeep | 3609 | 98% | rule model | 0 / 10 | - | 205 (0) |
 | AttentionHeads | 3596 | 0% | extra | 0 / 10 | - | 181 (0) |
 | AttentionAdam | 3504 | 0% | research | 0 / 11 | - | 145 (0) |
 | AdamSde | 3258 | 88% | rule | 15 / 22 | calculus, filter_transforms | 275 (0) |
