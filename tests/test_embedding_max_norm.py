@@ -228,7 +228,7 @@ def test_tracing_does_not_renormalise_the_callers_module(probe):
     loss = (lambda out: out.square().mean()) if probe else None
     traced = trace(build, example, (4, 8), {"tokens": "BT"}, probe_loss=loss)
     assert all(torch.equal(model.embed.weight.detach(), table) for model, table in zip(built, snapshot))
-    assert len(snapshot) == 2
+    assert len(snapshot) == 3          # the base build, its pair and its third (`frontend._third_value`)
     assert any("probed_effective_positions" in op.attrs for op in traced.graph.ops) is probe
 
 

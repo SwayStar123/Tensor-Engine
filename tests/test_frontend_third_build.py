@@ -1,0 +1,127 @@
+"""The third build per axis (`frontend._third_value`) that checks each exponent read from the traced pair."""
+import math
+from fractions import Fraction
+
+import pytest
+import torch
+from torch import nn
+
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import trace
+
+
+class Hidden(nn.Module):
+    def __init__(self, width, hidden):
+        super().__init__()
+        self.inp, self.mid = nn.Linear(32, width), nn.Linear(width, hidden(width))
+        self.out = nn.Linear(hidden(width), 4)
+
+    def forward(self, x):
+        return self.out(torch.relu(self.mid(torch.relu(self.inp(x)))))
+
+
+def _trace(hidden, widths):
+    return trace(lambda width: Hidden(width, hidden), lambda _: (torch.randn(4, 32),), widths, {"x": "BF"})
+
+
+def _exponents(traced, parameter):
+    param = traced.graph.params[parameter]
+    return [dict(dim.size.powers) for dim in (*param.out_dims, *param.in_dims)]
+
+
+@pytest.mark.parametrize("hidden", [lambda width: max(width, 128), lambda width: min(width, 128)], ids=["max", "min"])
+def test_a_clamped_width_refuses(hidden):
+    """At widths 64 and 128 the pair reads a clean exponent (0 for max, 1 for min); the build at 256 is off it."""
+    with pytest.raises(FrontendError, match=r"values \(\d+, \d+, \d+\) at width = \(64, 128, 256\) are not one power "
+                                            r"law: the pair reads width\^[01]"):
+        _trace(hidden, (64, 128))
+
+
+def test_a_clamped_head_count_refuses():
+    class Attention(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.attn = nn.MultiheadAttention(width, min(width // 8, 4), batch_first=True)
+
+        def forward(self, x):
+            return self.attn(x, x, x, need_weights=False)[0]
+
+    with pytest.raises(FrontendError, match=r"values \(2, 4, 4\) at width = \(16, 32, 64\) are not one power law"):
+        trace(Attention, lambda model: (torch.randn(2, 3, model.attn.embed_dim),), (16, 32), {"x": "BTF"})
+
+
+def test_a_clamped_scalar_refuses():
+    class Scaled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width, self.fc, self.head = width, nn.Linear(32, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            return self.head(self.fc(x) * max(1 / self.width, 1 / 32))
+
+    with pytest.raises(FrontendError, match=r"at width = \(16, 32, 64\) are not one power law: the pair reads "
+                                            r"width\^-1"):
+        trace(Scaled, lambda _: (torch.randn(4, 32),), (16, 32), {"x": "BF"})
+
+
+def test_a_buffer_whose_rms_is_clamped_refuses():
+    """A loaded table's RMS equal in the pair and halved at the third build (no sampling noise: a constant table)."""
+    class Table(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc, self.head = nn.Linear(32, width), nn.Linear(width, 4)
+            self.register_buffer("table", torch.ones(width) * min(1.0, 256 / width))
+
+        def forward(self, x):
+            return self.head(self.fc(x) + self.table)
+
+    with pytest.raises(FrontendError, match="the growing buffer 'table' has RMS .* that changes with width"):
+        trace(Table, lambda _: (torch.randn(4, 32),), (128, 256), {"x": "BF"})
+
+
+def test_a_clamped_init_std_is_not_a_reading():
+    """The module's init enters only through the base build (`init_law.base_law`): a std clamped above the base
+    widths changes no traced quantity, so there is nothing to refuse."""
+    def built(clamp):
+        def hidden(width):
+            return width
+
+        class Clamped(Hidden):
+            def __init__(self, width):
+                super().__init__(width, hidden)
+                nn.init.normal_(self.mid.weight, std=min(width, 32) ** -0.5 if clamp else width ** -0.5)
+        return trace(Clamped, lambda _: (torch.randn(4, 32),), (16, 32), {"x": "BF"})
+
+    clamped, plain = built(True), built(False)
+    assert clamped.base_init == plain.base_init
+    assert _exponents(clamped, "mid.weight") == _exponents(plain, "mid.weight") == [{"width": 1}, {"width": 1}]
+
+
+@pytest.mark.parametrize("hidden, widths, exponent", [
+    (lambda width: width, (16, 32), 1),
+    (math.isqrt, (16, 64), Fraction(1, 2)),
+    (lambda width: width * width // 16, (16, 32), 2),
+    (lambda width: int(8 * width / 3), (32, 64), 1),     # floored off the pair's exact multiples at the third build
+    (lambda width: 24, (16, 32), 0),
+], ids=["linear", "sqrt", "square", "floored", "fixed"])
+def test_power_laws_trace(hidden, widths, exponent):
+    traced = _trace(hidden, widths)
+    reads = {"width": exponent} if exponent else {}
+    assert _exponents(traced, "mid.weight") == [reads, {"width": 1}]
+    assert _exponents(traced, "inp.weight") == [{"width": 1}, {}]
+
+
+def test_each_axis_gets_its_own_third_build():
+    class Two(nn.Module):
+        def __init__(self, a, b):
+            super().__init__()
+            self.fc, self.mid, self.head = nn.Linear(8, a), nn.Linear(a, min(b, 40)), nn.Linear(min(b, 40), 4)
+
+        def forward(self, x):
+            return self.head(self.mid(self.fc(x)))
+
+    example = lambda _: (torch.randn(4, 8),)
+    traced = trace(Two, example, None, {"x": "BF"}, axes={"a": (4, 8), "b": (6, 12)})
+    assert _exponents(traced, "mid.weight") == [{"b": 1}, {"a": 1}]
+    with pytest.raises(FrontendError, match=r"at b = \(6, 18, 54\) are not one power law"):
+        trace(Two, example, None, {"x": "BF"}, axes={"a": (4, 8), "b": (6, 18)})

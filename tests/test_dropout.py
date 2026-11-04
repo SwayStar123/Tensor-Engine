@@ -339,12 +339,12 @@ def test_dropout_in_eval_mode_or_at_rate_zero_is_the_identity():
 
 
 def test_a_rate_that_scales_with_width_gives_the_ratio_an_exponent():
-    """p differs between the two builds: the noise ratio sqrt(p / (1 - p)) follows as a power of the width."""
-    r16 = (0.2 / 0.8) ** 0.5
-    r32 = r16 / 2 ** 0.5                                          # the ratio shrinks like width^-1/2
-    p32 = r32 ** 2 / (1 + r32 ** 2)
-    t = trace(lambda w: _Mlp(w, p=0.2 if w == 16 else p32), lambda m: (torch.randint(0, 32, (2, 8)),), (16, 32),
-              {"idx": "BT"})
+    """p differs between the builds: the noise ratio sqrt(p / (1 - p)) follows as a power of the width."""
+    def rate(width):
+        ratio = (0.2 / 0.8) ** 0.5 * (width / 16) ** -0.5          # the ratio shrinks like width^-1/2
+        return ratio ** 2 / (1 + ratio ** 2)
+
+    t = trace(lambda w: _Mlp(w, p=rate(w)), lambda m: (torch.randint(0, 32, (2, 8)),), (16, 32), {"idx": "BT"})
     (op,) = [op for op in t.graph.ops if op.kind == "dropout"]
     assert op.attrs["factor"] == Mono.of(width=-HALF) and op.attrs["p"] == pytest.approx(0.2)
 

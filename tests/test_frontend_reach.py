@@ -581,7 +581,7 @@ def test_runtime_selection_of_a_growing_table_that_is_no_buffer_rejects(use_expo
             self.table = torch.linspace(-1.0, 1.0, 8 * width).reshape(8, width)
 
     with pytest.raises(FrontendError, match=r"a fixed table selected by runtime extents grows with a scaling axis "
-                                            r"\[\(8, 8\), \(8, 16\)\] and is not a module buffer"):
+                                            r"\[\(8, 8\), \(8, 16\), \(8, 32\)\] and is not a module buffer"):
         trace(Growing, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
 
 
