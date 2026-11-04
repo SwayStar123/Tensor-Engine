@@ -1094,14 +1094,18 @@ as D/B. Executed `Identity.execute` at the rendered lr and beta1: 0.29, 0.076, 1
 (64, 2048), (16, 8192), (16, 32768), while Adam stayed flat. Fixed: the executed filter's gain, read from the declared
 filter (`Transform.bias_corrected`, `step_scale_filter`), enters the first-moment scale, so slow SGD gets lr
 B^2 D^-3/2 and weight decay times D/B; the displacement is then 0.294, 0.305, 0.300, 0.304
-(`test_heavy_ball_displacement_is_iso_horizon`). A fixed-beta1 SGD keeps the linear rule (lr ~ B).
+(`test_heavy_ball_displacement_is_iso_horizon`, through `param_groups` and `EngineOptimizer`). With decay, the final
+mean weight is 0.272, 0.265, 0.275 at the first three points (-0.025, 0.659 at the latter two without the gain in wd;
+`test_heavy_ball_decay_equilibrium_is_iso_horizon`). The truncated gain is Lean-proved within a factor 2
+(`sde_filter_partial_sum`: min(k, 1/(1 - beta1)) / 2 <= sum <= min(k, 1/(1 - beta1))). A fixed-beta1 SGD keeps the
+linear rule (lr ~ B).
 
 ## 2026-10-27 — A bias-corrected EMA's step RMS scales with max(1 - beta, B/D)
 
 A first moment whose clock is slower than the run averages only its D/B steps, so its noise RMS is sigma D^-1/2,
 not the stationary sigma sqrt((1 - beta)/B). The engine's step RMS (`ScheduleExponents.update`) now uses the finite-run
 bias-corrected weights; Lean bounds their squared sum by max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta)
-(`sde_filtered_noise`); checked on executed Adam and heavy ball at 4 (B, D) points. Clocks that are not powers of B/D
+(`sde_filtered_noise`; the noise-variance reading and the mean-or-noise dominance pick are stated); checked on executed Adam and heavy ball at 4 (B, D) points. Clocks that are not powers of B/D
 are Undetermined (their comparison with 1/steps needs a dropped constant).
 
 ## 2026-10-27 — Low-precision update stagnation follows the stall law
