@@ -1,5 +1,6 @@
 """GraphModel's execution of a graph (the primitives' execution halves, `roles`): structure read from the graph,
 not from names or fixed axes."""
+import math
 from fractions import Fraction
 
 import pytest
@@ -384,7 +385,10 @@ def test_a_tied_head_s_init_rms_adds_its_own_rows(vocab, width):
     _assert_rms_within_sampling(ms, rms["unembed"][0])
     head = graph.tensors["unembed"].producer
     clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
-    assert not width >= vocab or _rms_outside_sampling(ms, clt), (ms, clt)
+    if width >= vocab:
+        assert _rms_outside_sampling(ms, clt), (ms, clt)
+    else:       # the CLT holds up to the own term's O(width / vocab) share of the mean square
+        _assert_rms_within_sampling(ms, clt, allowance=math.sqrt(1 + width / vocab) - 1)
 
 
 def test_a_tied_head_over_a_vocabulary_growing_with_width_adds_its_own_rows():
