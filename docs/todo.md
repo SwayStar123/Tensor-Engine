@@ -1012,11 +1012,15 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
          in the copy deviations (≈ L^-2, n^-1.5); the init reading's stream-gradient independence fails for a stream read
          only through norms (its radial gradient is a depth sum of later write terms); declare RMSNorm's `SCALE`
          invariance so onset predicts the first block's zeros;
-       - `Route.delta` sums the k members' changes aligned (`_ROUTE_ALIGNED`); along granularity they add as √k
-         (`test_granularity_conformance` pins -0.47). Fix (task 37, `docs/cloud_leads/37.md`): aligned gain only for the
-         members' shared (coherent) part, √k for the rest, `max(w + coherent + k, w + whole + k/2)`; needs the SIGN /
-         FLAT fluctuation terms routed to the LOCAL channel and a built-part read of the route's values (check every
-         LOCAL reader);
+       - routed changes (task 37 done: members' own changes add as √k on a member-private input; findings
+         2026-10-31). Open: a flat (Muon) update has no coherent / fluctuation split, so `Route.delta` reads its
+         members' changes aligned (scores frozen: -0.54 for 0); its part along g_p needs E⟨g_p, polar(Σ_q g_q x_qᵀ)
+         x_p⟩, a spectral integral not derived. Inherited (prop) changes stay aligned at the route (a prop split is a
+         depth change). Muon's routed change stays 0.10-0.13 above the rule at 8-16 positions per step, normalised or
+         not (`routed flat-update rise`, stated). A shared input's fluctuations are read aligned: exact while k / N or
+         k is fixed, an over-estimate on joint experts × granularity rays (reading them needs a channel-model change).
+         `member_private` is conservative (a shared parameter or an input without the group makes it shared). The
+         joint rules of `moe_block(normalize=False)` are sampled-on-budget, with no CPU-sized check;
        - provenance reads a contraction's propagated change W₀·Δx as built (n^0) where DeepSeek measures it CLT-size
          (Δx's share in W₀'s row space ≈ random): a bound reported as attained (not what fails those checks);
        - 3 seeds do not resolve scalar gates (`Check.se` reports it; ~24 seeds would: a protocol decision);
