@@ -43,9 +43,8 @@ from ..capture import Law, averaged
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
-from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If,
-                        Input, Need, Not, Str, Sub, Sum, SumGains, Term, Under, Var, aligned_gain, claim, present,
-                        present_, str_eq)
+from ..rulelang import (COHERENT_AVERAGE, DX, G, K, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input, Need,
+                        Not, Str, Sub, Sum, SumGains, Under, Var, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
 from .base import (SCALE, Accumulation, Dependence, Primitive, Sums, backward_sum, derived_factor, gradient_formed,
