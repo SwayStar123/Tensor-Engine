@@ -19,6 +19,8 @@ from experiments.release.config import RunConfig
 from tensor_engine import ADAM, SGD, Mono
 from tensor_engine.validate import Check
 
+GATE_WIDTHS = (128, 256, 512, 1024)      # PROTOCOL 1a.1's registered llama widths
+
 
 def _load_generated(tmp_path, config):
     path = tmp_path / f"{config['name']}.json"
@@ -226,8 +228,9 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
 
 @pytest.mark.parametrize("power", [1.0, 0.3])
 def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_with_width(tmp_path, power):
-    """The low side can fire on a measured run: the engine arm with its lr shrinking like width^-power (Adam's update
-    with it), fast or slowly, keeps every change row under the upper check, and fails the low side on each."""
+    """The low side can fire on a measured run at llama's registered widths: the engine arm with its lr shrinking like
+    width^-power (Adam's update with it), fast or slowly, keeps every change row under the upper check, and fails the
+    low side on each (at three widths the slow one's stream change still fits the law: PROTOCOL change log)."""
     build = arms.build
 
     def vanishing(cfg, **options):
@@ -236,7 +239,7 @@ def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_with_width(tmp
             group["lr"] *= (cfg.mup_base_width / cfg.width) ** power
         return model, groups, info
 
-    code, result = _run_coord(tmp_path, "128,256,512", 2, 3, ARMS=("engine",), build=vanishing,
+    code, result = _run_coord(tmp_path, ",".join(map(str, GATE_WIDTHS)), 2, 3, ARMS=("engine",), build=vanishing,
                               engine_conformance=lambda cfg, **options: {})
     changes = [row for row in result["criteria"] if row["quantity"] == "delta"]
     assert changes and all(row["upper"] and row["low_side"] for row in changes)
@@ -376,16 +379,13 @@ def test_coord_keeps_the_two_sided_check_for_a_row_without_crossovers():
         assert row["one_sided"] is False and row["crossovers"] == [] and row["passed"] is passes
 
 
-LAW_WIDTHS = (128, 256, 512, 1024)
-
-
 def _law_row(derivation, key, mean_square, seeds, rng, noise=0.005):
     """The judged row of ``key`` measured with RMS = sqrt(mean_square(n / 128)) times 1 + N(0, noise^2) per seed and
     width (multiplicative, at the measured seed spread); every other row's seeds as noisy at RMS 1."""
-    rms = {width: {k: [(math.sqrt(mean_square(width / LAW_WIDTHS[0])) if k == key else 1.0)
+    rms = {width: {k: [(math.sqrt(mean_square(width / GATE_WIDTHS[0])) if k == key else 1.0)
                        * (1 + noise * rng.standard_normal()) for _ in range(seeds)] for k in KEYS}
-           for width in LAW_WIDTHS}
-    return _judged("mup", derivation, LAW_WIDTHS, rms)[key]
+           for width in GATE_WIDTHS}
+    return _judged("mup", derivation, GATE_WIDTHS, rms)[key]
 
 
 def test_coord_low_side_requires_the_crossover_laws_leading_term():
@@ -415,7 +415,7 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
         assert row["passed"] is False and row["low_side"] == [] and "no standard error" in row["undetermined"]
 
 
-@pytest.mark.parametrize("widths", [LAW_WIDTHS, LAW_WIDTHS[:3]])
+@pytest.mark.parametrize("widths", [GATE_WIDTHS, GATE_WIDTHS[:3]])
 @pytest.mark.parametrize("mean_square, error", [(lambda r: 0.2 / r, "pass"), (lambda r: 0.05 + 0.15 / r, "fail")])
 def test_coord_low_side_errs_at_its_level(widths, mean_square, error):
     """Calibrated at both nulls, 3 seeds, multiplicative seed noise at the measured spread (0.5%), both models'
@@ -470,7 +470,6 @@ def test_coord_reads_a_row_resting_on_a_forward_rules_crossover_as_undetermined(
     assert "a forward scale may be read inversely" in row["undetermined"] and str(forward) in row["undetermined"]
 
 
-GATE_WIDTHS = (128, 256, 512, 1024)
 
 
 @pytest.mark.slow
