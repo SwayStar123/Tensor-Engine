@@ -57,7 +57,6 @@ def _images(batch):
     return lambda model: (torch.randn(batch, 3, 4, 4, generator=torch.Generator().manual_seed(0)),)
 
 
-# name -> (build, example, layout, whether a statistic sums over the batch)
 CASES = {
     "batch_norm_1d": (MLP, _rows(8), "BF", True),
     "batch_norm_2d": (CNN, _images(2), "BCHW", True),
@@ -66,6 +65,7 @@ CASES = {
     "layer_norm": (lambda width: MLP(width, nn.LayerNorm), _rows(8), "BF", False),
     "group_norm": (lambda width: CNN(width, lambda c: nn.GroupNorm(2, c)), _images(2), "BCHW", False),
 }
+"""name -> (build, example, layout, whether a statistic sums over the batch)."""
 
 
 def _derived(build, example, layout, widths=(16, 32)):
@@ -75,8 +75,9 @@ def _derived(build, example, layout, widths=(16, 32)):
 
 @pytest.mark.parametrize("case", CASES)
 def test_coupling_is_stated_exactly_for_statistics_over_the_batch(case):
-    """The statement is in `Derivation.stated`, on the gains of a batch-statistics norm, and on every batch rule, exactly when a norm's statistic sums over the batch: BatchNorm in training and an l2 norm over the batch,
-    not eval BatchNorm (a loaded affine map), LayerNorm or GroupNorm (statistics within one example)."""
+    """The statement is in `Derivation.stated`, on a batch-statistics norm's gains and on every batch rule exactly when
+    a norm's statistic sums over the batch: BatchNorm in training, an l2 norm over the batch; not eval BatchNorm (a
+    loaded affine map), LayerNorm or GroupNorm (statistics within one example)."""
     build, example, layout, coupled = CASES[case]
     traced, d = _derived(build, example, layout)
     assert (BATCH_COUPLED_STATISTICS in d.stated) is coupled
@@ -136,25 +137,33 @@ def _slopes(case, base, *, wrong=None):
         torch.set_default_dtype(previous)
 
 
+def _offsets(measured, keys=None) -> dict:
+    """{(quantity, tensor): (measured slope - engine exponent, its band)} of the derived (non-input) tensors."""
+    return {key: (values.mean() - float(engine), band(values)) for key, (engine, values) in measured.items()
+            if keys is None or key in keys}
+
+
 @pytest.mark.parametrize("case, base", [("batch_norm_1d", 512), ("batch_norm_2d", 64)])
 def test_width_slopes_match_the_engine_under_batch_statistics(case, base):
-    """Forward, gradient and one-step change slopes along width of every observed tensor (the norms' outputs, the
-    weights' outputs and gradients) lie in the calibrated null band of the engine's exponents. Excluded: the graph input
-    (data), and the MLP readout's change, whose W dh part (init n^-1) is a relative n^-1/2 term at these widths
-    (measured slope -0.025, band 0.012; it shrinks with width and is the same with LayerNorm: not the statistic)."""
+    """Forward, gradient and one-step change slopes along width of every derived tensor (the norms' and weights'
+    outputs, the weights' gradients) lie in the calibrated null band of the engine's exponents. A slope outside it
+    must be a finite-width bias: its offset shrinks from a quarter of the widths and stays below 1/4, half the
+    nearest competing exponent (the MLP readout's change: its W dh part, init n^-1, is a relative n^-1/2 term)."""
     traced, measured = _slopes(case, base)
-    readout = {t.name for t in traced.graph.loss_inputs}
     inputs = {t.name for t in traced.graph.tensors.values() if t.producer is None}
-    checked = {key: value for key, value in measured.items()
-               if key[1] not in inputs and not (case == "batch_norm_1d" and key == ("delta", *readout))}
-    assert {("delta", "bn.bias"), ("grad", "bn2.bias"), ("param", "mid.weight"), ("delta", "mid.weight")} <= set(checked)
-    misses = {key: (float(engine), values.mean(), band(values)) for key, (engine, values) in checked.items()
-              if abs(values.mean() - float(engine)) > band(values)}
-    assert not misses
+    offsets = _offsets({key: value for key, value in measured.items() if key[1] not in inputs})
+    assert {("delta", "bn.bias"), ("grad", "bn2.bias"), ("param", "mid.weight"),
+            ("delta", "mid.weight")} <= set(offsets)
+    misses = {key: value for key, value in offsets.items() if abs(value[0]) > value[1]}
+    if misses:
+        smaller = _offsets(_slopes(case, base // 4)[1], misses)
+        assert all(abs(smaller[key][0]) > abs(offset) and abs(offset) + spread < 1 / 4
+                   for key, (offset, spread) in misses.items()), (misses, smaller)
 
 
-def test_a_wrong_lr_exponent_is_detected():
+@pytest.mark.parametrize("case, base", [("batch_norm_1d", 32), ("batch_norm_2d", 16)])
+def test_a_wrong_lr_exponent_is_detected(case, base):
     """The hidden weight stepped at n^0 instead of its n^-1 moves its output with slope near 1, outside the band."""
-    _, measured = _slopes("batch_norm_2d", 16, wrong="mid.weight")
+    _, measured = _slopes(case, base, wrong="mid.weight")
     engine, values = measured["delta", "mid.weight"]
     assert values.mean() - float(engine) > 0.5 > band(values)

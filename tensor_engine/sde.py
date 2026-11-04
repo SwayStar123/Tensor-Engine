@@ -63,8 +63,8 @@ def parameter_exposures(graph: Graph) -> dict[str, Exposure]:
 def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
                         parameter_scales: Mapping[str, Mono] | None = None) -> dict[str, ScheduleExponents]:
     """Each trainable parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
-    ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``). A graph whose
-    statistics couple the examples reads every step as a mean of per-example gradients (`BATCH_COUPLED_STATISTICS`)."""
+    ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); each carries
+    `BATCH_COUPLED_STATISTICS` where the derivation states it."""
     exposures = parameter_exposures(d.graph)
     coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}
