@@ -461,7 +461,8 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
 
     Returns:
         A check for every measured tensor and parameter quantity; one measured across a crossover of its derived
-        exponent (`Derivation.crossed_along`) is undetermined (`Check.undetermined`), not compared.
+        exponent (`Derivation.crossed_along`, at the measured ``step``) is undetermined (`Check.undetermined`), not
+        compared.
 
     Assumptions:
         Measurements execute :class:`torch_model.GraphModel`; comparison uses the
@@ -475,12 +476,13 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
     d, rules, data = measure(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
     return _checks(d.graph, d, rules, optimizer, axis, ratios, data, gradient_scale,
                    init_independent_of=kwargs.get("init_independent_of", ("depth",)),
-                   positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", SEQ))
+                   positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", SEQ), step=kwargs.get("step", 1))
 
 
 def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
-            init_independent_of, positions, seq) -> list[Check]:
-    """Fit measurements and compare them with a derivation (shared by both torch executors)."""
+            init_independent_of, positions, seq, step: int | None) -> list[Check]:
+    """Fit measurements and compare them with a derivation (shared by both torch executors); ``step``: the last
+    optimizer step the measured change covers (`Derivation.crossed_along`)."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
@@ -498,7 +500,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
     ray = {axis: Fraction(1)}
     unsound = {k: v for source, kinds in ((d, ("forward", "delta")), (grads, ("grad", "param")))
                for k, v in source.unsound_along(ray).items() if k[0] in kinds}
-    crossed = d.crossed_along(axis, ratios)
+    crossed = d.crossed_along(axis, ratios, step=step)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -794,7 +796,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds, steps=steps,
                                device=device, init_law=init_law)
         result[axis] = _checks(traced.graph, derivation, rules, optimizer, axis, executed, data, gradient_scale,
-                               init_independent_of=("depth",), positions=ONE, seq=16)
+                               init_independent_of=("depth",), positions=ONE, seq=16, step=steps)
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)
@@ -842,11 +844,11 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
     return {(c.quantity, c.name) for c in checks}
 
 
-def compare(graph, derivation: Derivation, axis: str, ratios, data) -> list[Check]:
-    """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): value}}), against the
-    derivation at its own gradient scale."""
+def compare(graph, derivation: Derivation, axis: str, ratios, data, *, step: int | None) -> list[Check]:
+    """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): value}}) of the change
+    through optimizer step ``step``, against the derivation at its own gradient scale."""
     return _checks(graph, derivation, None, None, axis, ratios, data, derivation.assumptions.gradient_scale,
-                   init_independent_of=("depth",), positions=ONE, seq=16)
+                   init_independent_of=("depth",), positions=ONE, seq=16, step=step)
 
 
 def _structural_zeros(graph):

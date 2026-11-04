@@ -1283,20 +1283,28 @@ class RankReading:
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
         """The crossings as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives"), per
-        axis and side the more conservative of the step-one ones (constant 1) and the lifted ones (`_lifted_crossings`,
-        constant the L they were computed at where R is one of their terms); the step-one ones with constant None
-        (read at 1) where R is one of their terms and L is undetermined."""
+        axis and side. Step one's (constant 1) bound step 1; past it, the more conservative of those and the lifted ones
+        (`_lifted_crossings`, constant the L they were computed at where R is one of their terms); one crossover of
+        regime "any" where the two coincide, and the step-one one, constant None (read at 1), where R is one of its
+        terms and L is undetermined."""
         undetermined = self.lifted_by.lag_response(1, self.terms[0].base) is None
         out = []
         for axis, derived in self.derived:
-            found = [(c, None if undetermined and _reads_uses(c) else 1.0) for c in self.crossings if c.axis == axis]
-            if not undetermined:
-                found += _lifted_crossings(axis, derived, self.terms, self.lifted_by)
+            step = [(c, None if undetermined and _reads_uses(c) else 1.0) for c in self.crossings if c.axis == axis]
+            lifted = [] if undetermined else list(_lifted_crossings(axis, derived, self.terms, self.lifted_by))
             for holds, pick in (("above", max), ("below", min)):
-                if side := [(c, constant) for c, constant in found if c.holds == holds]:
-                    c, constant = pick(side, key=lambda pair: pair[0].ratio)
-                    out.append(Crossover(tensor, "delta", axis, RANK_READING.name, "alternatives", c.derived, c.other,
-                                         c.counts, c.ratio, 1, constant, (), True, self.stated, holds))
+                first = [pair for pair in step if pair[0].holds == holds]
+                later = [pair for pair in (*step, *lifted) if pair[0].holds == holds]
+                first = pick(first, key=lambda pair: pair[0].ratio) if first else None
+                later = pick(later, key=lambda pair: pair[0].ratio) if later and not undetermined else None
+                regimes = []
+                if first is not None:
+                    regimes.append((first, "any" if later in (None, first) else "step one"))
+                if later not in (None, first):
+                    regimes.append((later, "past step one"))
+                out += [Crossover(tensor, "delta", axis, RANK_READING.name, "alternatives", c.derived, c.other,
+                                  c.counts, c.ratio, 1, constant, (), True, self.stated, holds, regime)
+                        for (c, constant), regime in regimes]
         return tuple(out)
 
 
@@ -1325,11 +1333,13 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
         own = math.log(term.base) + float(term.size.get(axis)) * s
         return own + math.log(lift(s)) if term is uses else own
 
-    meetings = {0.0}
+    meetings = {0.0: 1.0}           # log ratio -> ratio, the fixed terms' as `_crossings` computes them
     for i, a in enumerate(others):
         for b in others[i + 1:]:
-            if (gap := float(a.size.get(axis) - b.size.get(axis))) != 0:
-                meetings.add((math.log(b.base) - math.log(a.base)) / gap)
+            if a.size.get(axis) != b.size.get(axis):
+                term, c = (a, b) if a.size.get(axis) > b.size.get(axis) else (b, a)
+                ratio = (c.base / term.base) ** (1 / float(term.size.get(axis) - c.size.get(axis)))
+                meetings[math.log(ratio)] = ratio
     step = math.log(2) / 8
     for other in others:
         slope = e_r - float(other.size.get(axis))
@@ -1338,7 +1348,7 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
             return log_value(uses, s) - log_value(other, s)
         if e_r == 0:            # L constant along the axis: one meeting in closed form, if the slopes differ
             if slope != 0:
-                meetings.add(-gap(0.0) / slope)
+                meetings[-gap(0.0) / slope] = math.exp(-gap(0.0) / slope)
             continue
         settled = (math.log(_SETTLED) - math.log(uses.base)) / e_r
         asymptote = 0.0 if slope == 0 else (math.log(other.base) - math.log(uses.base)) / -slope
@@ -1346,12 +1356,12 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
         values = [gap(s) for s in grid]
         for (s0, g0), (s1, g1) in zip(zip(grid, values), zip(grid[1:], values[1:])):
             if g0 == 0:
-                meetings.add(float(s0))
+                meetings[float(s0)] = math.exp(s0)
             elif g0 * g1 < 0:
                 for _ in range(60):
                     mid = (s0 + s1) / 2
                     s0, s1 = (mid, s1) if gap(mid) * g0 > 0 else (s0, mid)
-                meetings.add(float((s0 + s1) / 2))
+                meetings[float((s0 + s1) / 2)] = math.exp((s0 + s1) / 2)
     points = sorted(m for m in meetings if m >= 0)
     mids = [(a + b) / 2 for a, b in zip(points, points[1:])] + [points[-1] + 1]
     mins = [min(terms, key=lambda term: log_value(term, s)) for s in mids]
@@ -1360,7 +1370,7 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     def crossing(i, side):      # at points[i], between the min terms of intervals i - 1 and i
         before, after = mins[i - 1], mins[i]
         other = Fraction((after if side == "below" else before).size.get(axis))
-        c = RankCrossing(axis, side, derived, other, math.exp(points[i]), (before, after))
+        c = RankCrossing(axis, side, derived, other, meetings[points[i]], (before, after))
         return c, lift(points[i]) if uses in c.counts else 1.0
     if not any(holds):
         return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), 1.0, (mins[0],)),

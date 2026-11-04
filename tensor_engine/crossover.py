@@ -20,6 +20,9 @@ UNIT_CROSSOVER_CONSTANT = Stated(
     "argument at 1. It locates where a derived exponent is measurable, not the exponent.")
 
 Key = tuple[str, str]      # (quantity, tensor): a derivation row
+# the optimizer steps a crossover bounds: every one, the first only, or the later ones only (the rank reading's, whose
+# R a momentum history lifts past step one, `calculus.LAG_LIFT`)
+REGIMES = ("any", "step one", "past step one")
 
 
 @dataclass(frozen=True)
@@ -44,7 +47,8 @@ class Crossover:
     of exponent ``leading`` while the counts in ``base`` are fixed along it: ``leading`` holds above ``crossover``
     (``holds`` "above"). ``holds`` "below": a min's exponent ``leading`` holds only below it and is ``dropped`` past it
     (the rank reading's: kind "alternatives", per side the more conservative of its step-one and lag-lifted
-    crossings, ``constant`` the lift L the R term was multiplied by there, counts unlifted, `calculus.LAG_LIFT`).
+    crossings, ``constant`` the lift L the R term was multiplied by there, counts unlifted, `calculus.LAG_LIFT`;
+    ``regime`` the optimizer steps it bounds, `REGIMES`, `applies`).
     ``crossover``: the ratio to the base build
     where they are equal (None: a base unknown); ``kind``: `Claim.terms_kind`; ``constant``: the terms' constants'
     ratio there (None: not derived, read as 1); ``unit``: the non-count arguments the terms differ in, read at 1 (both
@@ -65,10 +69,19 @@ class Crossover:
     conservative: bool
     under: tuple[Stated, ...] = ()
     holds: str = "above"
+    regime: str = "any"
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):
             raise ValueError(f"crossover holds {self.holds!r}: 'above' or 'below'")
+        if self.regime not in REGIMES:
+            raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
+
+    def applies(self, step: int | None) -> bool:
+        """Whether it bounds a measurement of the update at optimizer step ``step`` (or of the change through it): a
+        "step one" crossover only step 1's, a "past step one" one only later ones; None (the step not known): every
+        regime's."""
+        return self.regime == "any" or step is None or (self.regime == "step one") == (step == 1)
 
     def min_ratio(self, tolerance: float) -> float | None:
         """The ratio along the axis above which this crossover alone moves the local slope by at most ``tolerance``
@@ -110,12 +123,13 @@ class Crossover:
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
         kind = (f"; its terms are {self.kind}" if self.kind != "identity"
                 else "".join(f"; identity under {a.name}" for a in self.under))
+        steps = "" if self.regime == "any" else f", {self.regime}"
         if self.holds == "below":
             return (f"{self.tensor} {self.quantity}: {self.claim}'s exponent {self.leading} along {self.axis} holds "
-                    f"below {at}, {self.dropped} past it (set by {counts}; constant {constant})")
+                    f"below {at}, {self.dropped} past it (set by {counts}; constant {constant}{steps})")
         return (f"{self.tensor} {self.quantity}: {self.claim}'s term {self.dropped} along {self.axis} crosses its "
                 f"leading {self.leading} at {at} (set by {counts}; constant {constant}{unit}{kind}"
-                f"{'' if self.conservative else '; not an upper bound'})")
+                f"{'' if self.conservative else '; not an upper bound'}{steps})")
 
 
 def stated(found: Iterable[Crossover]) -> tuple[Stated, ...]:
