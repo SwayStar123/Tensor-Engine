@@ -577,9 +577,9 @@ def test_experiments_use_only_the_public_api():
 
 def conformance_result(exceeding):
     result = validate.ModuleConformance()
-    result["width_outer"] = [validate.Check("forward", "merge.proj.weight", -0.5, -0.51, se=0.01, df=2),
-                             validate.Check("delta", "lerp", 0.0, 1.0 if exceeding else 0.1, se=0.01, df=2),
-                             validate.Check("forward", "time_in.weight", 0.0, 0.0, se=0.01, df=2)]
+    result["width_outer"] = [validate.Check("forward", "merge.proj.weight", -0.5, -0.51, se=0.01, seeds=3),
+                             validate.Check("delta", "lerp", 0.0, 1.0 if exceeding else 0.1, se=0.01, seeds=3),
+                             validate.Check("forward", "time_in.weight", 0.0, 0.0, se=0.01, seeds=3)]
     result.unobservable = [validate.Unobservable("width_outer", "grad", "cos_shift", "offset", "a sum"),
                            validate.Unobservable("depth_mid", "grad", "cos_shift", "offset", "a sum")]
     return result
