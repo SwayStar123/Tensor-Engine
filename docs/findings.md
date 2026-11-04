@@ -216,7 +216,8 @@ before they are relied on.
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
-- A routed matrix use's members' own changes add as √k (member-private input), not aligned (2026-10-31).
+- A routed matrix use's members' own changes add as √k (member-private input), not aligned; at init the weights' change
+  splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
@@ -460,6 +461,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The MoE block's routed change along experts sits above the engine under Adam, below P_eff's crossover](findings_log.md#2026-11-04--the-moe-blocks-routed-change-along-experts-sits-above-the-engine-under-adam-below-p_effs-crossover)
 - [A raw softmax top-k's routed change along experts is not selection switching](findings_log.md#2026-11-04--a-raw-softmax-top-ks-routed-change-along-experts-is-not-selection-switching)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
 - [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)

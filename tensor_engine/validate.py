@@ -827,10 +827,10 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
     return {(c.quantity, c.name) for c in checks}
 
 
-def compare(graph, derivation: Derivation, axis: str, ratios, data) -> list[Check]:
-    """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}),
-    against the derivation at its own gradient scale."""
-    return _checks(graph, derivation, None, axis, ratios, data, derivation.assumptions.gradient_scale,
+def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None) -> list[Check]:
+    """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}), and
+    parameter gradients given the rendered ``rules``, against the derivation at its own gradient scale."""
+    return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale,
                    positions=ONE, seq=16)
 
 
