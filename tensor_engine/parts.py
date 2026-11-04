@@ -33,12 +33,19 @@ class Sliced:
 
 
 @dataclass(frozen=True)
+class Copies:
+    """Each split name's copies, parameters' and tensors' apart (a parameter may share a tensor's name)."""
+    params: dict[str, list[str]] = field(default_factory=dict)
+    tensors: dict[str, list[str]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Slices:
     """A graph's sliced parameters (`sliced`) and the split graph of the splittable ones (`split`; None: none)."""
     found: list[Sliced]
     graph: Graph | None = None
     parts: dict[str, Part] = field(default_factory=dict)
-    copies: dict[str, list[str]] = field(default_factory=dict)
+    copies: Copies = field(default_factory=Copies)
 
 
 def slices_of(graph: Graph) -> Slices:
@@ -310,12 +317,12 @@ def sliced(graph: Graph) -> list[Sliced]:
     return found
 
 
-def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part], dict[str, list[str]]]:
+def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part], Copies]:
     """A copy of ``graph`` where each slice of each ``splittable`` parameter has its own parameter ``param@slice``,
-    copied with the ops between (``tensor@slice``); also each split name's copies (parameters and tensors)."""
+    copied with the ops between (``tensor@slice``); also each split name's copies."""
     g = copy.deepcopy(graph)
     parts: dict[str, Part] = {}
-    copies: dict[str, list[str]] = {}       # a parameter's copies and a tensor's (an op output may share its name)
+    copies = Copies()
     for root in [g.ops[s.root] for s in splittable]:        # resolved before any op list changes
         paths = _paths(_readers(g), _kept(g), root.output)
         tree = list(dict.fromkeys([root, *(op for path in paths for op in path[:-1])]))
@@ -329,9 +336,8 @@ def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part
                         new = made[id(op), i].param = replace(op.param, name=f"{op.param.name}@{reader}")
                         g.params[new.name] = new
                         parts[new.name] = Part(op.param.name, reader)
-                        copies.setdefault(op.param.name, []).append(new.name)
-                    if made[id(op), i].output.name not in copies.get(op.output.name, ()):
-                        copies.setdefault(op.output.name, []).append(made[id(op), i].output.name)
+                        copies.params.setdefault(op.param.name, []).append(new.name)
+                    copies.tensors.setdefault(op.output.name, []).append(made[id(op), i].output.name)
                 previous = made[id(op), i].output
             path[-1].inputs = (previous,)                    # the slice reads its own copy
         for op in tree:
@@ -339,7 +345,7 @@ def split(graph: Graph, splittable: list[Sliced]) -> tuple[Graph, dict[str, Part
                 del g.params[op.param.name]
             del g.tensors[op.output.name]
         g.ops = [new for op in g.ops for new in ([made[k] for k in made if k[0] == id(op)] if op in tree else [op])]
-    g.depth_tied |= {c for name in g.depth_tied for c in copies.get(name, ())}
+    g.depth_tied |= {c for name in g.depth_tied for c in copies.params.get(name, ())}
     return g, parts, copies
 
 
@@ -418,26 +424,29 @@ def _copy(g: Graph, op: Op, source: Tensor | None, reader: str) -> Op:
     return made
 
 
-# `Assumptions` fields by what they hold: parameter or tensor names, (name, setting) pairs, or neither (the
+# `Assumptions` fields by what they hold: tensor names, (parameter or tensor name, setting) pairs, or neither (the
 # init-coherent tensors are matched by random source, which a copy shares: `_copy`)
 NAMES = ("coherent_averages", "depth_tied", "copy_common", "grown_starts")
-PAIRS = ("structures", "update_ranks", "broadcast_means")
+PARAM_PAIRS = ("structures", "update_ranks")
+TENSOR_PAIRS = ("broadcast_means",)
 UNNAMED = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence", "capture_joint_law",
            "init_coherent", "sinkhorn_defect_decay", "desiderata")
 
 
-def _aliased(assumptions: Assumptions, copies: dict[str, list[str]], originals: bool = True) -> Assumptions:
-    """``assumptions`` with each name it holds (`NAMES`, `PAIRS`, the propagation's uses) followed by its copies';
+def _aliased(assumptions: Assumptions, copies: Copies, originals: bool = True) -> Assumptions:
+    """``assumptions`` with each name it holds (`NAMES`, the pairs, the propagation's uses) followed by its copies';
     without ``originals``, the copied names (gone from the split graph) are dropped."""
-    def pairs(value):
-        kept = value if originals else tuple(p for p in value if p[0] not in copies)
-        return kept + tuple((c, setting) for name, setting in value for c in copies.get(name, ()))
+    def pairs(value, of):
+        kept = value if originals else tuple(p for p in value if p[0] not in of)
+        return kept + tuple((c, setting) for name, setting in value for c in of.get(name, ()))
 
-    changed = {f: pairs(getattr(assumptions, f)) for f in PAIRS if getattr(assumptions, f) is not None}
-    changed |= {f: tuple(n for n in value if originals or n not in copies) + tuple(c for n in value
-                                                                         for c in copies.get(n, ()))
+    changed = {f: pairs(value, of) for fields, of in ((PARAM_PAIRS, copies.params), (TENSOR_PAIRS, copies.tensors))
+               for f in fields if (value := getattr(assumptions, f)) is not None}
+    changed |= {f: tuple(n for n in value if originals or n not in copies.tensors)
+                + tuple(c for n in value for c in copies.tensors.get(n, ()))
                 for f in NAMES if (value := getattr(assumptions, f)) is not None}
     if assumptions.propagation is not None:
-        changed["propagation"] = replace(assumptions.propagation, shares=pairs(assumptions.propagation.shares))
+        changed["propagation"] = replace(assumptions.propagation,
+                                         shares=pairs(assumptions.propagation.shares, copies.tensors))
     changed = {f: value for f, value in changed.items() if value != getattr(assumptions, f)}
     return replace(assumptions, **changed) if changed else assumptions

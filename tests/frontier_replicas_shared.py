@@ -44,6 +44,7 @@ import pytest
 import torch
 
 from tensor_engine import derive_for
+from tensor_engine.assumptions import NotDerived
 from tensor_engine.exponents import Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
@@ -202,6 +203,16 @@ _V41_SINKHORN = [("sinkhorn", "enc.0.attn.hc.base_res"), ("sinkhorn_1", "enc.0.m
                  ("sinkhorn_2", "dec.0.attn.hc.base_res"), ("sinkhorn_3", "dec.0.moe.hc.base_res")]
 # mHC's Sinkhorn reads (op, parameter) per model; the models without mHC have none.
 SINKHORN_READS = {"deepseek_v4": _V4_SINKHORN, "deepseek_v41": _V41_SINKHORN}
+# mHC's coefficient projections: the weight each Sinkhorn's logits are sliced from (beside its read and write slices)
+MHC_PROJECTIONS = {model: [f"{param.rpartition('.')[0]}.fn.weight" for _, param in reads]
+                   for model, reads in SINKHORN_READS.items()}
+# The coefficient projection's read, write and mixing slices have unequal gradients (L^-2, L^-1, 1), so a step coupling
+# its rows leaves their shares not derived (findings 2026-11-04 'A fused projection's one exponent ...'), reported per
+# optimizer as: Muon's unit rows hold only while fixed-K Newton-Schulz saturates every slice; DUAL and the
+# Sinkhorn-balanced step (V4.1's tables) declare no share; HyperP's Adam is coupled by its Frobenius sphere. Adam's
+# own-row step sizes eps at the smallest slice and keeps every slice at the rule.
+ROW_COUPLED = {"muon": "fixed-K Newton-Schulz saturates every slice", "dual": "declares no share (`RowBlocks`)",
+               "deepseek_v41": "declares no share (`RowBlocks`)", "hyperp": "manifold's retraction couples them"}
 
 
 def _issue(kind, op, tensor, ray, scale):
@@ -238,6 +249,22 @@ def sinkhorn_reads(graph):
     return [(op.output.name, op.inputs[0].name) for op in graph.ops if op.kind == "sinkhorn"]
 
 
+def mhc_projections(graph):
+    """`MHC_PROJECTIONS` of a replica, generated from its graph: per Sinkhorn, the linear its logits are sliced from."""
+    found = []
+    for sinkhorn in (op for op in graph.ops if op.kind == "sinkhorn"):
+        pending = [sinkhorn.inputs[0]]
+        while pending:
+            op = pending.pop(0).producer
+            if op is None:
+                continue
+            if op.kind == "linear" and op.param is not None:
+                found.append(op.param.name)
+                break
+            pending += op.inputs
+    return found
+
+
 def define_tests(namespace):
     """Define in ``namespace`` the tests of the cases `shard` assigns to its file ("main" or the file's suffix)."""
     name = namespace["__name__"].rpartition("test_frontier_replicas")[2].removeprefix("_") or "main"
@@ -256,7 +283,11 @@ def define_tests(namespace):
         vanishing = sorted((read.op, read.tensor, ray_label(ray)) for read, ray in d.regimes().items()
                            if isinstance(ray, dict))
         assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
-        assert d.issues == [_issue(*row) for row in known]
+        projections = mhc_projections(t.graph) if optimizer in ROW_COUPLED else []
+        assert d.issues[:len(known)] == [_issue(*row) for row in known]
+        row_coupled = d.issues[len(known):]
+        assert [issue.params for issue in row_coupled] == [(name,) for name in projections]
+        assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
             routers = {name for name in d.params if ".router." in name}
             kept = {note.split(":")[0] for note in d.joint_optimality_unchecked
@@ -269,12 +300,13 @@ def define_tests(namespace):
 
     @pytest.mark.full_replica
     def test_known_reads_name_the_full_replicas_ops(model):
-        """The hand-written degenerate and Sinkhorn reads are the full replica's generated ones (op names depend on the
-        layer count)."""
+        """The hand-written degenerate and Sinkhorn reads and coefficient projections are the full replica's generated
+        ones (op names depend on the layer count)."""
         graph = traced(model, "full").graph
         for optimizer in (o for m, o in CASES if m == model):
             assert KNOWN_ISSUES.get((model, optimizer), []) == known_issues(graph, model, optimizer)
         assert SINKHORN_READS.get(model, []) == sinkhorn_reads(graph)
+        assert MHC_PROJECTIONS.get(model, []) == mhc_projections(graph)
 
     def test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate(model, optimizer, replica_tier):
         """Also: each positive epsilon is derived as the inverse composed depth (eps L fixed)."""
