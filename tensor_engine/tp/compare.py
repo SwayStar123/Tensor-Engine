@@ -18,7 +18,9 @@ order of the width series (the largest exponent with a nonzero term) and its coe
 * noise:       the particle error is told to dominate the leading term at the run's particle count N (a residue of
                a zero that parity bookkeeping did not catch, or a term too small to resolve at this N), from
                ``robust`` independent seed pairs at N and at N / `FEWER` (particles and coordinate sample;
-               `particle_noise`, at an approximate, unmeasured per-row level: `nulltest`); only with ``robust``.
+               `particle_noise`, at an approximate, unmeasured per-row level: `nulltest`); only with ``robust``;
+* unresolved:  a full-count replica seed leads the row at a larger order than this run (seeds disagree on the order);
+               that order is still judged against the engine's, so a "TP LARGER" it shows stays reported.
 
 Init values of moments whose LLN limit is exactly zero (logits, scores) are checked against their
 r^-1/2 fluctuation (`Trace.fluctuations`), which is exact at init.
@@ -35,7 +37,7 @@ from ..exponents import mono_max
 from ..onset import orders
 from ..primitives import of
 from . import BASE_EPS
-from .nulltest import ALPHA, particle_dominated, particle_threshold
+from .nulltest import particle_dominated, particle_t, particle_threshold
 from .program import LimitModel, Trace, to_scalar
 from .series import Series
 
@@ -55,7 +57,9 @@ class Row:
     verdict: str = ""
     note: str = ""         # a stated reading of an "agree" (`init_gradient_shifts`, `UNPHYSICAL`), an untested noise row
     floor: float | None = None   # the weakest mean (in per-term standard deviations) its sums tell from zero (`nulltest`)
-    tested: int | None = None    # the particle-noise summary row: the rows its t test covered (`particle_noise`)
+    t: float | None = None       # its particle-noise statistic (`nulltest.particle_t`), where `particle_noise` ran it
+    tested: int | None = None    # the particle-noise summary row: the rows its t test ran on (`particle_noise`)
+    family: int | None = None    # the particle-noise summary row: its Bonferroni family, every row with an order
 
     def __str__(self) -> str:
         e = "-" if self.engine is None else str(self.engine)
@@ -226,7 +230,6 @@ def replica_seed(seed: int, k: int) -> int:
 
 
 PARTICLE_DOMINATED = "particle error dominates the term at this particle count"
-LARGER_REPLICA = "a replica leads at a larger order: the order is not resolved at this particle count"
 
 
 @dataclass
@@ -234,20 +237,18 @@ class ParticleNoise:
     """`particle_noise`'s outcome over its family: every row with an order, fixed before any replica runs."""
     pairs: int
     family: int
-    flagged: dict = field(default_factory=dict)     # key -> why it is noise (`PARTICLE_DOMINATED`, `LARGER_REPLICA`)
-    untested: set = field(default_factory=set)      # keys a replica lacks (it saturated): reported, not tested
+    flagged: set = field(default_factory=set)       # keys the t test calls particle-error dominated
+    t: dict = field(default_factory=dict)           # key -> its `particle_t`, for every row the t test ran on
+    larger: dict = field(default_factory=dict)      # key -> the largest order a full-count replica leads it at
+    untested: dict = field(default_factory=dict)    # key -> why the t test did not run on it
 
     def summary(self) -> Row:
         threshold = particle_threshold(self.pairs, self.family)
-        larger = sum(why == LARGER_REPLICA for why in self.flagged.values())
         return Row("limit", "particle noise", 0, None, None, 0.0, "agree",
-                   f"{len(self.flagged)} of {self.family} rows (every row with an order) are noise: "
-                   f"{len(self.flagged) - larger} by a one-sided Student t over {self.pairs} seed pairs at 1 and "
-                   f"1/{FEWER} of the particles at {ALPHA:g} / {self.family} per row (called at t < -{threshold:.3g}: "
-                   f"only a residue whose statistic's seed mean exceeds about {threshold / self.pairs ** 0.5:.2g} of "
-                   f"its seed sd; this level is approximate and unmeasured, `nulltest`), {larger} by a replica leading "
-                   f"at a larger order; {len(self.untested)} untested (a replica lacks the row)",
-                   tested=self.family - len(self.untested))
+                   f"{len(self.flagged)} of {len(self.t)} rows tested are noise ({self.pairs} seed pairs, family "
+                   f"{self.family}, called at t < -{threshold:.3g}); {len(self.larger)} unresolved; "
+                   f"{len(self.untested)} untested (`nulltest.particle_threshold`)",
+                   tested=len(self.t), family=self.family)
 
 
 def particle_noise(rows, run, seed: int, pairs: int) -> ParticleNoise:
@@ -255,32 +256,38 @@ def particle_noise(rows, run, seed: int, pairs: int) -> ParticleNoise:
     ``run(s, fewer)`` the rows at seed s and 1 / ``fewer`` of the particles; replicas `replica_seed` (seed, 1 .. pairs -
     1) at the full count and (seed, pairs .. 2 pairs - 1) at 1 / `FEWER`. A seed's coefficient at the row's order is 0
     where its leading order is smaller, and the row is tested by `nulltest.particle_dominated` at ALPHA over the family.
-    A replica leading at a larger order makes the row noise: the limit has one order per row, so seeds that disagree on
-    it carry a term at the larger order that is particle error in some of them (a missed zero, or a term below the
-    resolution floor), and the row's order is not resolved at this particle count. A row a replica lacks is untested."""
-    if pairs < 2:
-        raise ValueError(f"{pairs} seed pairs: the particle-noise test needs at least two")
+    A full-count replica leading at a larger order leaves the row's order unresolved (`larger`: the limit has one order
+    per row, so in some seed a term at that order is particle error or was missed). A replica that lacks the row, or a
+    fewer-particle one leading it higher (its coefficient at the row's order is unknown), leaves it untested."""
     runs = [{row[:3]: row[3:] for row in run(replica_seed(seed, k), 1 if k < pairs else FEWER)}
             for k in range(1, 2 * pairs)]
+    full_runs, fewer_runs = runs[:pairs - 1], runs[pairs - 1:]
     ordered = [row for row in rows if row[3] is not None]
     out = ParticleNoise(pairs, len(ordered))
     for quantity, name, step, e, c in ordered:
         key = (quantity, name, step)
+        higher = [other[key][0] for other in full_runs if key in other and other[key][0] is not None
+                  and other[key][0] > e]
+        if higher:
+            out.larger[key] = max(higher)
         if any(key not in other for other in runs):
-            out.untested.add(key)
-        elif any(other[key][0] is not None and other[key][0] > e for other in runs):
-            out.flagged[key] = LARGER_REPLICA
-        else:
+            out.untested[key] = "a replica lacks the row"
+        elif any(other[key][0] is not None and other[key][0] > e for other in fewer_runs):
+            out.untested[key] = "a fewer-particle replica leads at a larger order"
+        elif not higher:
             full, fewer = ([c2 if e2 == e else 0.0 for e2, c2 in (other[key] for other in part)]
-                           for part in (runs[:pairs - 1], runs[pairs - 1:]))
+                           for part in (full_runs, fewer_runs))
+            out.t[key] = particle_t([c, *full], fewer, FEWER)
             if particle_dominated([c, *full], fewer, FEWER, out.family):
-                out.flagged[key] = PARTICLE_DOMINATED
+                out.flagged.add(key)
     return out
 
 
 def verdicts(rows, engine: dict, noise: ParticleNoise | None = None, shifts: dict | None = None) -> list[Row]:
     """Each row's verdict against the engine's order. A row ``noise`` flags (`particle_noise`) is "noise" whatever its
-    order: a term the particle error dominates is no evidence, not even of agreement; one it leaves untested says so."""
+    order: a term the particle error dominates is no evidence, not even of agreement. A row it finds unresolved is
+    judged at the larger order a full-count replica leads it at: "TP LARGER" where that order exceeds the engine's,
+    "unresolved" otherwise; one it leaves untested says why."""
     out = []
     for quantity, name, step, e, c in rows:
         key = (quantity.rstrip("*"), name)
@@ -290,8 +297,19 @@ def verdicts(rows, engine: dict, noise: ParticleNoise | None = None, shifts: dic
         if claim is None and e is None:
             continue
         row = Row(quantity, name, step, claim, e, c)
-        if noise is not None and (quantity, name, step) in noise.flagged:
-            row.verdict = f"noise ({noise.flagged[quantity, name, step]})"
+        tag = (quantity, name, step)
+        if noise is not None:
+            row.t = noise.t.get(tag)
+        if noise is not None and tag in noise.flagged:
+            row.verdict = f"noise ({PARTICLE_DOMINATED})"
+            out.append(row)
+            continue
+        if noise is not None and tag in noise.larger:
+            seen = noise.larger[tag]
+            row.verdict = ("TP LARGER" if claim is None or seen > claim else "unresolved") + \
+                f": seeds disagree on the order (r^{e} here, r^{seen} at a full-count replica)"
+            if tag in noise.untested:
+                _add_note(row, f"particle-noise test: untested, {noise.untested[tag]}")
             out.append(row)
             continue
         if claim is None:
@@ -318,8 +336,8 @@ def verdicts(rows, engine: dict, noise: ParticleNoise | None = None, shifts: dic
                                 f"gradient only beyond it (`Assumptions.gradient_scale`)")
                 else:
                     row.verdict += f"; eps-dominated expansion, valid only for r > {crossover:.0e}"
-        if noise is not None and (quantity, name, step) in noise.untested:
-            _add_note(row, "particle-noise test: untested, a replica lacks the row")
+        if noise is not None and tag in noise.untested:
+            _add_note(row, f"particle-noise test: untested, {noise.untested[tag]}")
         out.append(row)
     return out
 

@@ -197,8 +197,9 @@
   (findings 2026-10-25); the tied TP tests run at virtual 128 (seeds 0-3), where every row agrees. The INIT reading's
   fix is open.
 - **Particle-noise verdict (2026-10-25).** `compare(robust=K)`: K seed pairs at N and N/4, a one-sided Student t
-  against "a resolved term" at ALPHA / (rows with an order) per row (`nulltest.particle_dominated`); a row a replica
-  leads at a larger order is noise too, one a replica lacks is reported untested. Replaces the 1.4x cutoff everywhere.
+  against "a resolved term" at ALPHA / (rows with an order) per row (`nulltest.particle_dominated`); a row a full-count
+  replica leads at a larger order is "unresolved" (that order still judged against the engine's), one a replica lacks
+  or a fewer-particle one leads higher is reported untested. Replaces the 1.4x cutoff everywhere.
   Level measured only at nominal 0.05 on one boundary row (2/60); the per-row level is not. Replica seeds hash
   (seed, k) (`compare.replica_seed`), so runs at different seeds share no replica.
 - **P0.5 Muon's Newton–Schulz branches and momentum rank (2026-10-25).** `Orthogonal(branch="linear")` derives the
