@@ -54,6 +54,11 @@ no width). Muon (= Dual at square fans): −0.48 / −0.47 below, −0.986 / −
 width. Past step one the lag lift applies (entry below). Also: the engine reads a graft's action from its direction's structure and rank cap,
 so Q1#Q2's lr holds at any stable rank; at full rank it is outside Qiu et al.'s "lr as Q1" premise
 (`docs/papers/precond_transfer.md` L:428, L:1127) and is the srank undershoot the paper itself predicts (L:1732-1738).
+Its stable-rank appendix [L:1733-1738] reports Adam-grafted Shampoo losing lr transfer as the update's stable rank grows in
+late training: the graft keeps Q1's step size (Frobenius) while its action falls like srank^-1/2. That agrees with the
+engine (action read from Q2's rank, not step size from Q1's); it is not a disagreement, so it is not in
+`KNOWN_DISAGREEMENTS`. A graft's lr is still taken at one rank for all of training, so it transfers only while the counted
+rank stays in the regime derived at the base (`Derivation.crossovers`).
 
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 
