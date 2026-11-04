@@ -870,7 +870,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
           scale_bases: Mapping[str, float] | None = None,
           pretrained: object = None, check: bool = True, use_export: bool = False,
           probe_loss: Callable[[Any], torch.Tensor] | None = None) -> Traced:
-    """Trace ``build(width)`` at two widths into an engine graph.
+    """Trace ``build(width)`` at three widths per axis into an engine graph.
 
     Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
     (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the
@@ -911,7 +911,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     ``check=False`` only when deliberately tracing an op or input which :class:`GraphModel` cannot execute.
     Returns:
         A :class:`Traced` bridge containing the structural graph, base sizes, and
-        methods that apply rendered rules. The trace assumes the two builds differ
+        methods that apply rendered rules. The trace assumes the builds differ
         only along the declared axes; unsupported or inconsistent operations raise
         :class:`FrontendError` rather than being skipped.
     """

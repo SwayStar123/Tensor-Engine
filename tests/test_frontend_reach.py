@@ -564,7 +564,7 @@ GRID = lambda m: (torch.randn(2, 2, 3, m.width),)  # noqa: E731
 @pytest.mark.parametrize("view", ["2d", "prefix"])
 def test_runtime_selection_of_a_growing_buffer_replays_on_the_loaded_buffer(view):
     """The crop is replayed at the runtime grid on the buffer loaded at each width; the width-valued reshape reads the
-    feature `Dim` (8 and 16 in the two builds)."""
+    feature `Dim` (8, 16 and 32 in the three builds)."""
     traced = trace(lambda width: _GrowingCrop(width, view), GRID, (8, 16), {"x": "BHWF"}, use_export=True)
     offset = next(op for op in traced.graph.ops if op.kind == "offset")
     assert offset.attrs["buffer"] == "table" and "table_value" not in offset.attrs
