@@ -38,8 +38,8 @@ from pathlib import Path
 # An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
 # torch and OpenBLAS read OMP_NUM_THREADS at import, so set it first; the user's own setting wins.
 if "PYTEST_XDIST_WORKER" in os.environ:
-    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    share = max(1, cores // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
+    from tests.disk_cache import cores
+    share = max(1, cores() // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
     os.environ.setdefault("OMP_NUM_THREADS", str(share))
 
 import pytest
@@ -455,8 +455,9 @@ def pytest_xdist_make_scheduler(config, log):
     from xdist.scheduler import LoadFileScheduling
 
     class LongestScopeFirst(LoadFileScheduling):
-        """Heavy files share a scope; scopes are handed out longest first (as `--shard` weighs files), whatever
-        `--loadscope-reorder` says; a crashed test is not re-run, so the rest of its scope continues."""
+        """Heavy files share a scope; scopes are handed out longest first (as `--shard` weighs files), the shared-build
+        scopes last, whatever `--loadscope-reorder` says; a crashed test is not re-run, so the rest of its scope
+        continues."""
 
         def _split_scope(self, nodeid):
             return scope_of(nodeid)

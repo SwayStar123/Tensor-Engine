@@ -145,7 +145,8 @@ class _Collector(ast.NodeVisitor):
 
 @functools.cache
 def _collected(file: str, source: str) -> _Collector:
-    """The conditionals of ``source`` (read only once visited: one parse per process, not per recorder)."""
+    """The conditionals of ``source`` (named ``file``), parsed once per process for every recorder: a visited
+    collector is only read."""
     collector = _Collector(file, source)
     collector.visit(ast.parse(source))
     return collector

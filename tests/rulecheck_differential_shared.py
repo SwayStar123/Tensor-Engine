@@ -2480,8 +2480,10 @@ _GRAPH_OBJECTS = (Op, Tensor, Param, Graph)      # the mutable ones
 
 class _SharedCopies:
     """Deep copies that share what they reach in common (a graph is copied once, not once per op of it) while every
-    graph object copied so far is as it was then (its instance fields, compared shallowly, as versions compare
-    ``attrs``); a change starts fresh copies."""
+    graph object copied so far is as it was then; a change starts fresh copies. Fields are compared with their
+    containers and ``attrs``' values one level deep (deeper in-place changes are not seen, as versions compare
+    ``attrs``). Two versions of an op (another read-owner set, the attrs unchanged) now share one copy: their calls of
+    one query merge, their reads unioned."""
 
     def __init__(self):
         self.memo: dict = {}
@@ -2489,21 +2491,28 @@ class _SharedCopies:
         self.fields: list = []      # their fields when copied
 
     def __call__(self, value):
-        if list(map(vars, self.copied)) != self.fields:
+        if list(map(vars, self.copied)) != self.fields:        # the snapshots' copied containers compare by value
             self.__init__()
         kept = self.memo.setdefault(id(self.memo), [])      # deepcopy's list of every object it copied
-        start = len(kept)
+        start, entries = len(kept), len(self.memo)
         out = copy.deepcopy(value, self.memo)
+        # CPython's `copy` keeps each object it copies there: a copy it did not list would go unchecked
+        assert len(kept) - start == len(self.memo) - entries, "copy.deepcopy no longer lists what it copied"
         self.copied += [obj for obj in kept[start:] if isinstance(obj, _GRAPH_OBJECTS)]
         self.fields += map(_fields, self.copied[len(self.fields):])
         return out
 
 
+def _shallow(value):
+    """``value``, a container copied (its items not)."""
+    return type(value)(value) if type(value) in (list, dict, set) else value
+
+
 def _fields(obj) -> dict:
-    """``obj``'s instance fields, its ``attrs`` (mutated in place) copied."""
-    fields = dict(vars(obj))
+    """``obj``'s instance fields, its containers and ``attrs``' values copied one level deep."""
+    fields = {name: _shallow(value) for name, value in vars(obj).items()}
     if "attrs" in fields:
-        fields["attrs"] = fields["attrs"].copy()
+        fields["attrs"] = {name: _shallow(value) for name, value in fields["attrs"].items()}
     return fields
 
 
@@ -2652,8 +2661,7 @@ def _build_corpus_payloads(graphs=None, builtin: bool = True, workers: int | Non
     build runs of ``per_task`` and the results merge in order."""
     count = len(_units(graphs, builtin))
     runs = [(lo, min(lo + per_task, count)) for lo in range(0, count, per_task)]
-    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    workers = min(workers or int(os.environ.get("CORPUS_BUILD_WORKERS", cores)), len(runs))
+    workers = min(workers or int(os.environ.get("CORPUS_BUILD_WORKERS", disk_cache.cores())), len(runs))
     if workers <= 1:
         results = [_corpus_task(graphs, builtin, lo, hi) for lo, hi in runs]
     else:
@@ -3135,24 +3143,27 @@ def _structure(value) -> bytes:
 
 def test_shared_copies_share_a_graph_until_a_copied_object_changes():
     """`_SharedCopies` copies an op's upstream once for every op of it, each copy equal to a fresh deep copy; a change
-    to any object copied so far (an op's ``attrs`` in place, another field, a tensor's) starts fresh copies."""
+    to any object copied so far (an op's ``attrs`` in place, a container inside them, another field, a tensor's)
+    starts fresh copies."""
     graph = attnres_graph()
     norm = next(op for op in graph.ops if op.output.name == "ln_attn0")
     linear = next(op for op in graph.ops if op.output.name == "W_q0")
+    norm.attrs["probe_list"] = []
     copies = _SharedCopies()
     copied = copies(linear)
     upstream = copies(norm)
     assert upstream is copied.inputs[0].producer and upstream is not norm
     assert _structure(upstream) == _structure(copy.deepcopy(norm))
     assert _structure(copied) == _structure(copy.deepcopy(linear))
-    for change in (lambda: norm.attrs.update(probe=Mono()), lambda: setattr(norm, "own_pairs", "probe"),
-                   lambda: setattr(norm.inputs[0], "layout", ("probe",))):
+    for change in (lambda: norm.attrs.update(probe=Mono()), lambda: norm.attrs["probe_list"].append(Mono()),
+                   lambda: setattr(norm, "own_pairs", "probe"), lambda: setattr(norm.inputs[0], "layout", ("probe",))):
         change()
         again = copies(linear)
         assert again is not copied and again.inputs[0].producer is not upstream
         assert _structure(again) == _structure(copy.deepcopy(linear))
         copied, upstream = again, again.inputs[0].producer
-    assert upstream.attrs["probe"] == Mono() and upstream.own_pairs == "probe"
+    assert upstream.attrs["probe"] == Mono() and upstream.attrs["probe_list"] == [Mono()]
+    assert upstream.own_pairs == "probe"
     assert upstream.inputs[0].layout == ("probe",)
 
 
