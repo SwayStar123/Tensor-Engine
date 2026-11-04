@@ -462,6 +462,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Sign after a slow EMA needs lr ∝ K^-1: measured −1.00](findings_log.md#2026-11-04--sign-after-a-slow-ema-needs-lr--k-1-measured-100)
+- [One-step lr scales as B^((d+1)/2); the engine's slow-memory rule gets it wrong](findings_log.md#2026-11-04--one-step-lr-scales-as-bd12-the-engines-slow-memory-rule-gets-it-wrong)
 - [The theory fuzzer finds two coefficient bugs, an unchecked batch rule and a validator artefact](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
 - [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)

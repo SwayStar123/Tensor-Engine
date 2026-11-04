@@ -3,15 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-04 — Sign after a slow EMA needs lr ∝ K^-1: measured −1.00
+
+Lion with slow memory β1 = β2 on a frozen quadratic, fixed B along K: the lr exponent is −1.002 [−1.081, −0.923]
+(16 seeds, K0 = 128). The engine's −1 agrees with the unverified p9 Thm 14 (K^-1/2 is not tight;
+`tests/references.py` `PRO_ANSWER_CLAIMS`). With unequal betas (0.9, 0.99) the residual is still −0.13 at K0 = 1024.
+
+## 2026-11-04 — One-step lr scales as B^((d+1)/2); the engine's slow-memory rule gets it wrong
+
+One step on a frozen quadratic with fixed mean force: η* measures B^1.008 [0.960, 1.056] (SGD), B^0.507 (Adam, Lion)
+and B^0.518 (Muon), as p11 Thm 5.1 (unverified) states for Gaussian noise and an odd update
+homogeneous of degree d: B^((d+1)/2).
+The engine gives B^1/2 (SGD), B^0 (Adam), Undetermined (Lion, Muon). Root cause: the slow branch of `sde.py` lacks the
+joint-scaling check the fixed branch has (finding A3). Inside the weak-force family the engine is right: at K = 1 its
+B^0.500 matches.
+
 ## 2026-11-04 — The theory fuzzer finds two coefficient bugs, an unchecked batch rule and a validator artefact
 
 Random graphs (40 seeds, all primitive kinds, four optimizers, width / depth / seq) and optimizer chains on frozen
-quadratics against the derivation, TP and closed forms (`results/fuzz/REPORT.md`). Refines the theory:
-- A learned position table's gradient is seq^-1, not seq^0 (one position per row).
-- A scalar gain before a norm has an identically zero gradient.
-- Slow / hybrid memory lr rules need an iso-horizon family, which the engine does not check: at fixed mean force,
-  one-step η* ∝ B^((d+1)/2) (SGD B^1.01, Adam B^0.51), as p11 Thm 5.1 claims. p9's sign-after-slow-EMA K^-1 is
-  confirmed (−1.00).
+quadratics against the derivation, TP and closed forms (`results/fuzz/REPORT.md`; per-item cases in `docs/todo.md`):
+- A learned position table's gradient is seq^-1, not seq^0; a scalar gain before a norm has a zero gradient.
 - HyperP's sphere step assumes a full-rank gradient it does not state (width^+0.5 at vocab 64).
 - Fixed-memory Lion / Muon measure the (B/D)^½ the engine derives only for fixed-β Adam (open, Q1).
 - The depth-axis "delta" disagreement under α = 1 is `validate.measure` redrawing dropout masks, not alignment.

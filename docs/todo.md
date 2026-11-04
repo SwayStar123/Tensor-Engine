@@ -74,26 +74,60 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 
 ## Theory-fuzzer findings (2026-11-04, `results/fuzz/REPORT.md`)
 
-Ranked; each is its own follow-up PR. IDs are the report's.
-1. **A4 / B1 attainment coverage.** "0 matching positivity classifications" refuses hardswish / relu6 / hardsigmoid,
-   β-less or q-is-k delta_rule and zero-init shortconv before a norm (MobileNet, DeltaNet β = 1). Make
-   `test_claims_positivity` enumerate the builders' configuration space; slot-named roles; add the rows (a hardswish /
-   relu6 lower-bound claim is new).
-2. **A2.** A learned position table's gradient is seq^-1 (one position per row); the rules read one use's. Feed the
-   row-share law into the gradient scale.
-3. **A3 / A5 / A9 (sde).** Slow / hybrid memory returns an lr for scales with no iso-horizon family (fixed A: engine
-   K^-1/2, exact K^0); the displacement Δ = Θ(1) is unstated; `mean_noise_ratio`'s reading is undocumented.
-4. **A1.** HyperP-family sphere steps of flat transforms need `FULL_RANK_GRADIENT` (width^+0.5 drift at vocab 64).
-5. **A6.** A dimensionless gain before a norm has zero gradient but gets an lr and decay.
-6. **A12.** KeyError in `_unattained_divisors` for a dead branch ending in a norm: restrict divisors to loss
-   ancestors.
-7. **V1 / V2 (validate).** `measure` redraws dropout masks after the step (the depth "delta" group is dropout noise);
-   softmax RMS includes masked zeros. Add a dropout conformance case.
-8. **V3–V5 (tp / onset).** TP feature_reduce limit; onset's step-1 scores delta; compare's rank-assumption check.
-9. **A7 / A8.** State P·k/N ≳ 1 on the experts axis; refuse where a clip on a non-normalised inner binds.
-10. **Fuzzer power.** 87% of architecture verdicts unresolved at 12 seeds; seq uncalibrated. More seeds (24: resolved
-    ≈ 0.58) and a seq calibration set.
-Open questions Q1 (fixed-filter sign / polar batch rule) and Q2 (zero-init depth read) are in the report.
+One entry per bug or missing precondition; IDs are the report's. Each: minimal case, then fix scope.
+
+Engine bugs:
+- **A2 position-table gradient.** Case: `input(pos, position_index)` -> `linear(zero_init)` -> add to the embedding ->
+  tied unembed; gradient measured seq^-1, engine seq^0. Fix: feed the row-share law (linear.py:508-517) into the
+  parameter-gradient scale read by rules.py:456-467 / linear.py:92, so SGD lr, Adam eps and Muon column change follow.
+- **A3 slow-memory lr without an iso-horizon family.** Case: `schedule(Identity(), TrainingScale(Mono(), ...))`; at
+  fixed mean force the exact lr is K^0 / B^1, the engine gives K^-1/2 / B^1/2 (SGD), B^0 (Adam). Fix: run
+  `_has_joint_scaling` in the slow and hybrid branches too (sde.py:621-630, as :593, :617 do); state in `ISO_HORIZON`
+  that it needs a family; refuse otherwise. Also unblocks the p11 claim (`tests/references.py`).
+- **A4 / B1 positivity attainment keys.** Case: `linear(width)` -> hardswish -> norm -> linear -> loss raises "0
+  matching positivity classifications". Also relu6, hardsigmoid, β-less / q-is-k delta_rule, zero-init shortconv
+  before a norm. Fix: slot-named roles and alias canonicalisation in `positivity.ATTAINS` / `ATTAINS_ENTRIES`, the
+  missing rows, a hardswish / relu6 lower-bound claim; make test_claims_positivity.py:547 enumerate the builders'
+  configuration space, not its fixture.
+- **A6 gain before a norm.** Case: `norm(gain(x, dims=()))`; zero gradient but an lr and weight decay, so decay
+  shrinks g until the norm's eps binds. Fix: apply the norm's scale invariance (norm.py:153-155) to a dimensionless
+  gain (no lr, no decay).
+- **A12 dead branch ending in a norm.** Case: an unread `norm(linear(x))` beside `loss(linear(x))` gives KeyError in
+  `solve._unattained_divisors` (solve.py:558). Fix: collect `ctx.divided` over the loss's ancestors only.
+
+Missing preconditions (rule should refuse or state):
+- **A1 HyperP full-rank gradient.** Case: `conformance_cases()['grouped']` under HYPERP, ratios (4, 8, 16): width^+0.5
+  drift. Fix: `Orthogonal(rank="full")` states `FULL_RANK_GRADIENT` (calculus.py:1343) and `Manifold.lr`
+  (calculus.py:2280) refuses without it; HyperP-family presets declare the rank.
+- **A5 displacement scale.** Case: optim "offset" quadratic (Δ ∝ D^-1/2), exact K^-2, engine K^-3/2. Fix: state Δ = Θ(1)
+  in `ISO_HORIZON` / `weak_force` (sde.py:628), or add a displacement exponent to `TrainingScale`.
+- **A7 experts axis at fixed tokens per step.** Case: `conformance_cases()['route']`, Adam, experts at N = 32, P = 32,
+  k = 2 (20% of members empty). Fix: `BALANCED_EXPOSURE` (route.py) states P·k/N ≳ 1.
+- **A8 binding clip.** Case: optim chain `sgd_clipped`, residual −0.75 along B. Fix: `UPDATE_CLIPPING`
+  (update_norms.py:191) takes a base RMS / d and refuses where the clip binds on a non-normalised inner.
+- **A9 `mean_noise_ratio` reading.** Case: optim "input reading": absolute reading gives −2, base-relative −3/2,
+  near the crossover −1.86. Fix: document the reading (sde.py:237-257) and state the log relaxation factor outside
+  `regime_change`.
+
+Validator / diagnostics bugs (no shipped coefficient changes):
+- **V1 dropout masks.** Case: any dropout graph, depth axis, α = 1 / nGPT: ~160 spurious `delta` rows. Fix:
+  `validate.measure` shares masks across the step (validate.py:326-334); add a dropout conformance case.
+- **V2 masked zeros.** Case: keymask -> softmax along seq: forward −0.51 vs engine 0. Fix: `_rms` over visible keys
+  (validate.py:319).
+- **V3 TP feature_reduce.** Case: mean gives 0 (measured −0.41…−0.51), sum gives −1 (measured −0.48). Fix:
+  feature_reduce.py:193-194 adds the count factor and the zero-mean fluctuation.
+- **V4 onset step 1.** Case: 1-layer transformer, TP `delta scores0/probs0` n^-1/2 vs onset r^0 at step 1. Fix:
+  onset.py:393 reads the grown, not the propagated, Δq.
+- **V5 Muon rank assumption.** Case: 188 Muon `update` rows, TP smaller by r^-1/2. Fix: `tp/compare.py:224` checks that
+  the rank assumptions of the engine derivation and the TP limit match; `tp_check` stops deriving at rank "full".
+
+Open:
+- **(a) False-alarm rate on random graphs.** <<LEAD: status pending>>
+- **(b) Seq-axis calibration.** <<LEAD: status pending>>
+- **(c) Theory gaps.** Q1: fixed-filter sign / polar batch rule (A10; measured Lion B^+0.48, K^-0.57, Muon B^+0.51,
+  K^-0.56; engine Undetermined). Q2: depth read with a zero-init query (A11; Δu ∝ L^+0.8…1.0; engine reads the read's
+  scale as Θ(1)). Statements: `results/fuzz/REPORT.md`.
+- **Fuzzer power.** 87% of verdicts unresolved at 12 seeds; 24 seeds give about 0.58 resolved.
 
 ## P0 — generality and verification (in progress)
 
