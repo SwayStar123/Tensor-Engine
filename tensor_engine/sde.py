@@ -4,11 +4,11 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from .assumptions import MOVING_BETA_STEP_BOUND, Choice, Stated
+from .assumptions import BATCH_COUPLED_STATISTICS, MOVING_BETA_STEP_BOUND, Choice, Stated
 from .calculus import (MemoryClass, MemoryClocks, Optimizer, ResponseScope, Transform, TransformRuleData,
                        transform_rule_data)
 from .claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
@@ -63,8 +63,10 @@ def parameter_exposures(graph: Graph) -> dict[str, Exposure]:
 def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
                         parameter_scales: Mapping[str, Mono] | None = None) -> dict[str, ScheduleExponents]:
     """Each trainable parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
-    ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``)."""
+    ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``). A graph whose
+    statistics couple the examples reads every step as a mean of per-example gradients (`BATCH_COUPLED_STATISTICS`)."""
     exposures = parameter_exposures(d.graph)
+    coupled = (BATCH_COUPLED_STATISTICS,) if BATCH_COUPLED_STATISTICS in d.stated else ()
     result = {}
     for name, r in d.params.items():
         if not r.param.trainable:
@@ -74,10 +76,11 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         group = training[name] if isinstance(training, Mapping) else training
         data = optimizer.rule_data_for(r.param, r.geometry)
         try:
-            result[name] = schedule(data, group, exposure=exposures[name],
-                                    parameter_scale=(parameter_scales or {}).get(name))
+            scheduled = schedule(data, group, exposure=exposures[name],
+                                 parameter_scale=(parameter_scales or {}).get(name))
         except ValueError as error:
             raise ValueError(f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: {error}") from error
+        result[name] = replace(scheduled, assumes=scheduled.assumes + coupled)
     return result
 
 

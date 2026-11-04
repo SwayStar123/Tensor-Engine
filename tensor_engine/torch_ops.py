@@ -234,16 +234,16 @@ def norm(x: torch.Tensor, dims: tuple[int, ...], gain: torch.Tensor | None = Non
     """Normalise over ``dims``, optionally times a gain along the trailing dims: "rms" (RMSNorm, entries of size 1),
     "layer" (centred first) or "l2" (unit L2 norm, entries of size D^-1/2). ``clamp``: the l2 norm is clamped below at
     ``eps`` (``F.normalize``) instead of ``eps`` added to its square. ``channel_axis``: the gain lies along that axis;
-    without ``split``, BatchNorm (a layer norm over every other axis). ``split``: (axis, groups), the entries of that
+    one not in ``dims`` is BatchNorm's (a layer norm over every other axis). ``split``: (axis, groups), the entries of that
     reduced axis in ``groups`` contiguous groups, one statistic each (GroupNorm)."""
     dims = tuple(sorted(axis % x.dim() for axis in dims))
-    if channel_axis is not None and split is None:      # BatchNorm: torch's own kernel
-        channel = channel_axis % x.dim()
+    channel = None if channel_axis is None else channel_axis % x.dim()
+    if channel is not None and channel not in dims:      # BatchNorm: torch's own kernel
         if kind != "layer" or dims != tuple(k for k in range(x.dim()) if k != channel):
             raise ValueError(f"a channel axis is a layer norm's over every other axis, not a {kind} norm over {dims}")
         return F.batch_norm(x.movedim(channel, 1), None, None, gain, None, True, 0.0, eps).movedim(1, channel)
-    if channel_axis is not None and gain is not None:
-        gain = gain.reshape([gain.numel() if k == channel_axis % x.dim() else 1 for k in range(x.dim())])
+    if channel is not None and gain is not None:
+        gain = gain.reshape([gain.numel() if k == channel else 1 for k in range(x.dim())])
     if split is not None:
         axis, groups = split[0] % x.dim(), split[1]
         if axis not in dims or x.shape[axis] % groups:

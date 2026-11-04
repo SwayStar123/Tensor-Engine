@@ -613,6 +613,17 @@ SHARED_BATCH_MEAN = Stated(
     "the norm removes), so their sum is aligned (gain K); for centred entries this is an upper bound, so its "
     "round-to-nearest stagnation size (`breaks`) is early there")
 
+BATCH_COUPLED_STATISTICS = Stated(
+    "batch-coupled statistics",
+    "a norm's statistic over the batch couples the examples. Width and depth rules read it at a fixed batch (a "
+    "per-feature normalisation over a fixed count of batch x position entries) and its backward with the gradient's "
+    "batch-mean and radial parts below a fixed fraction of it (a loss gradient every example of a feature shares is "
+    "removed whole). The batch and duration rules read the step as a mean of B per-example gradients: through the "
+    "statistic (a mean over B x positions entries) their cross-example covariances are O(1/B), so its noise still "
+    "scales as B^-1 with a changed constant, and its mean is the gradient of a loss that moves with B by "
+    "O(1/(B positions)); leading order in B only, not where the statistic's noise is itself the regulariser (a "
+    "small batch)")
+
 
 # stated by `precision.accumulation`
 MEAN_INDEPENDENT_ROUNDING = Stated(

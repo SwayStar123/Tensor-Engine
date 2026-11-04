@@ -576,7 +576,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     traced.init_(model, rules, scale, init_law=init_law)
                     traced.apply_multipliers(model, rules, scale, d.factors)
                     inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
-                    model.eval()
+                    traced.hold_modes(model.eval())
                     recorder = _ModuleRecorder(model, traced.stacks)
                     recorder.run(*inputs)
                     recorder.loss(roles_at).backward()
@@ -597,7 +597,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     for step in range(steps):
                         opt.zero_grad()
                         held.rewind()
-                        model.train()
+                        traced.hold_modes(model.train())
                         stepper = _ModuleRecorder(model, traced.stacks)
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
@@ -608,7 +608,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                                     acc.setdefault(("param", name), []).append(p.grad.pow(2).mean().item())
                         opt.step()
                     held.rewind()
-                    model.eval()
+                    traced.hold_modes(model.eval())
                     with torch.no_grad():
                         after = _ModuleRecorder(model, traced.stacks)
                         after.run(*inputs)
@@ -636,7 +636,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        init_law: InitLaw | str = InitLaw.GAUSSIAN) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
-    Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
+    Probes run in eval mode; steps run in training mode; a module whose mode selects its traced function (BatchNorm's
+    statistics) runs in its traced mode throughout (`Traced.hold_modes`). With multiple steps, delta is cumulative and
     comparison uses a one-step prediction. A top-k key selection is held fixed through the measured passes
     (`keymask.SELECTION_FIXED`). Quantities no FX node observes (``Traced.unobservable``: a fused op's internals, e.g.
     ``F.scaled_dot_product_attention``'s scores) fail explicitly, or with ``allow_unobservable`` are listed in the
