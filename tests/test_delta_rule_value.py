@@ -26,7 +26,7 @@ from tests.test_liveness import delta_graph
 
 V, T, HEADS = 32, 4, 2
 LAYOUTS = {"tokens": "BT"}
-RATIOS = (1, 2, 4)
+RATIOS = (1, 2, 4)      # three widths: bands and detectors hold at 64..256 as at 64..512 (runtime)
 BASE = 64       # widths 64..256 with one sequence of T tokens: n >> tokens, the sign update's asymptotic regime
 
 
