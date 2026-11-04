@@ -266,7 +266,7 @@ def _softmax_graph() -> Graph:
     ("sink_softmax", lambda: PRIMITIVES["sink_softmax"].conformance_case().graph(),
      (("input", True), ("sink logit", True))),
     ("delta_rule", lambda: PRIMITIVES["delta_rule"].conformance_case().graph(),
-     (("decay", True), ("key length", False), ("write strength", False))),
+     (("decay", True), ("key length", True), ("write strength", True))),
     ("sinkhorn", lambda: PRIMITIVES["sinkhorn"].conformance_case().graph(), (("input", True),)),
 ])
 def test_every_regime_primitive_declares_its_reads(kind, graph, reads):

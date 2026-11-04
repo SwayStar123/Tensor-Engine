@@ -428,6 +428,9 @@ class _LPContext(_Channels):
         self.frozen = False            # rows being added come from such rules
         self.bounded: set[str] = set()     # tensors whose forward scale may rest on an unattained claim
         self.divided: set[str] = set()     # tensors a rule reads negatively (divides by)
+        # forward scales read negatively without an exact affine form: held at one of their terms (`_build`), so the
+        # read is exact, not the previous solve's
+        self.held: dict[Var, None] = {}
 
     def le(self, expr, bound: Mono, why: str) -> None:
         if not isinstance(expr, Affine):
@@ -456,23 +459,26 @@ class _LPContext(_Channels):
 
     def sound(self, expr):
         """``expr`` as an upper bound. A forward scale read negatively takes its exact affine form where every rule on
-        its path is single-term (`divisors`), else, as a trained scale does, the previous solve's (`derive` iterates to
-        the fixed point; the rows are `Frozen`); a change read negatively is an error. A forward scale read positively
-        is its ``exact`` affine form where given (`_build`'s exact-scale terms)."""
+        its path is single-term (`divisors`), else its variable held at one of its terms (`held`); a trained scale read
+        negatively takes the previous solve's (`derive` iterates to the fixed point; the rows are `Frozen`); a change
+        read negatively is an error. A forward scale read positively is its ``exact`` affine form where given (`_build`'s
+        exact-scale terms)."""
         if not isinstance(expr, Affine):
             return expr
         expr = self._known_reads(expr)
         return _substitute(expr, {v: self.exact[v.owner] for v, _ in expr.coeffs if v.kind == "F" and v.owner in self.exact})
 
     def _known_reads(self, expr: Affine) -> Affine:
-        """``expr`` with every forward or trained scale it reads negatively at its exact affine form or, where it has
-        none, the previous solve's forward scale."""
+        """``expr`` with every forward scale it reads negatively at its exact affine form or, where it has none, its
+        variable (held at one of its terms), and every trained scale at the previous solve's forward scale."""
         negative = [v for v, c in expr.coeffs if c < 0 and _bound(v)]
         wrong = [v for v in negative if v.kind not in ("F", "T")]
         if wrong:
             raise DerivationError(f"a rule reads the change {wrong[0]} negatively; the LP has no lower bound for it")
         exact = {v: self.divisors[v.owner] for v in negative if v.kind == "F" and v.owner in self.divisors}
-        known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact}
+        held = [v for v in negative if v.kind == "F" and v not in exact]
+        self.held.update(dict.fromkeys(held))
+        known = {v: self.known.get(v.owner, ONE) for v in negative if v.kind == "T"}
         self.used_known = self.used_known or bool(known)
         self.divided |= {v.owner for v in negative if v.kind == "F"}
         return _substitute(expr, {**exact, **known})
@@ -1037,7 +1043,14 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                          for term, role in zip(terms, roles)]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
     pruning = _pruned(desiderata)
-    return Build(rows=ctx.rows, stability=tuple(ctx.disjunctions), desiderata=pruning.after,
+    held, late = _held_at_terms(ctx.held, ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces)
+    for split in held:            # a split with one term is a row
+        if len(split.alternatives) == 1:
+            ctx.frozen = split in late
+            ctx.le(split.alternatives[0], ONE, split.why)
+    ctx.frozen = False
+    stability = tuple(ctx.disjunctions) + tuple(split for split in held if len(split.alternatives) > 1)
+    return Build(rows=ctx.rows, stability=stability, desiderata=pruning.after,
                  reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
                  terms=dict(ctx.terms), frozen_terms=frozenset(ctx.frozen_terms), pieces=dict(ctx.pieces))
@@ -1051,10 +1064,16 @@ def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], fr
     same rule exponents. A `Frozen` term reads the previous solve's divisor scales (`_frozen_note`), so a split on one
     (the second result, last in the first) can cut a point whose true divisor is smaller. A stream's variables (S, N, V)
     have no terms and stay loose: its change is the fixed point's."""
+    return _held_at_terms([v for d in desiderata for alternative in d.alternatives for v, c in alternative.coeffs
+                           if c < 0], terms, frozen_terms, pieces)
+
+
+def _held_at_terms(todo, terms: dict[Var, list], frozen_terms: frozenset[Var], pieces: dict[Var, tuple]):
+    """`_term_splits` from the variables ``todo``: each held at one of its terms, and so on through those terms."""
     found = []
     frozen = set()
     seen = set()
-    todo = [v for d in desiderata for alternative in d.alternatives for v, c in alternative.coeffs if c < 0]
+    todo = list(todo)
     while todo:
         v = todo.pop()
         if v in seen:
@@ -2501,8 +2520,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         return desiderata_build().desiderata
 
     def enforced() -> tuple[Desideratum, ...]:
-        """The desiderata with the case splits that make them exact (`_term_splits`): what a desiderata solve asks."""
-        return desiderata_build().desiderata + desiderata_build().splits
+        """The desiderata with the case splits that make them exact (`_term_splits`) and stability lacks: what a
+        desiderata solve asks."""
+        return desiderata_build().desiderata + tuple(s for s in desiderata_build().splits if s not in stability)
 
     def conflict(error: Infeasible, axis) -> DesiderataConflict:
         requested = stability + mandatory(axis) + enforced()
