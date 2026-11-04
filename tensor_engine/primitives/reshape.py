@@ -241,9 +241,10 @@ class Reshape(Gather, Primitive):
         if select:
             # Feature indices are recorded in the original executor layout; slice them before an integer
             # position selector can remove an axis and shift those indices.
+            lead = value.dim() - len(op.inputs[0].dims)       # batch and position axes in front of the features
             kept = [slice(round(select[k][0] * n), round(select[k][1] * n)) if k in select else slice(None)
-                    for k, n in enumerate(value.shape[2:])]
-            value = value[(slice(None), slice(None), *kept)]
+                    for k, n in enumerate(value.shape[lead:])]
+            value = value[(*[slice(None)] * lead, *kept)]
         if "position_index" in op.attrs:
             axis, index = op.attrs["position_index"]
             kept = [slice(None)] * value.ndim

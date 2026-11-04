@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
+from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -106,6 +106,40 @@ def test_unbind_last_feature_axis_executes_exactly(dim):
             return x.unbind(dim)[0]
 
     trace(LastAxis, lambda _: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})
+
+
+class _SplitHeads(nn.Module):
+    def __init__(self, width, pieces=2, operation="chunk"):
+        super().__init__()
+        self.pieces, self.operation = pieces, operation
+        self.fused = nn.Linear(width, pieces * width)
+        self.heads = nn.ModuleList(nn.Linear(width, width) for _ in range(pieces))
+
+    def forward(self, x):
+        y = self.fused(x)
+        if self.operation == "chunk":
+            parts = y.chunk(self.pieces, -1)
+        elif self.operation == "split":
+            parts = y.split(y.shape[-1] // self.pieces, -1)
+        else:
+            parts = y.view(y.shape[0], self.pieces, -1).unbind(1)
+        return sum(head(part) for head, part in zip(self.heads, parts))
+
+
+def _split_rules(pieces, operation, batch):
+    traced = trace(lambda width: _SplitHeads(width, pieces, operation),
+                   lambda m: (torch.randn(batch, m.fused.in_features),), (8, 16), {"x": "BF"})
+    return format_table(parameterize(derive_for(traced.graph, ADAM), ADAM))
+
+
+@pytest.mark.parametrize("operation", ["chunk", "split", "unbind"])
+@pytest.mark.parametrize("pieces", [2, 3, 4])
+def test_split_of_a_batch_feature_input_traces_at_coincident_batch_sizes(operation, pieces):
+    """The slice reads the layout's feature axes, never a size match: the batch equals the base width, the piece
+    count or the piece size without changing the graph check or the derived rules."""
+    expected = _split_rules(pieces, operation, 13)
+    for batch in (pieces, 8, 16, 8 * pieces, 8 // pieces if 8 % pieces == 0 else 5):
+        assert _split_rules(pieces, operation, batch) == expected
 
 
 @pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split", "feature"])
