@@ -1302,6 +1302,8 @@ def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, .
     if len(shares) > 1 or None in geometry.routed:
         raise ValueError(f"rank 'auto': the uses select it at different routed shares {geometry.routed}; give the rank")
     ((scale, constant),) = shares
+    if scale is None or constant is None:
+        raise ValueError("rank 'auto': a routed member's share k / N is not recorded (no route exposure); give the rank")
     size = geometry.uses + scale
     if not ONE.le(size):
         raise ValueError(f"rank 'auto': a routed member's terms per step {size} (k / N of its uses {geometry.uses}) "

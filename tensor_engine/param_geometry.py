@@ -347,7 +347,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
         # (a router) over all of them
         member = op.attrs.get("support_over") in op.param.group_dims
         routed.setdefault(op.param.name, []).append(
-            (op.attrs["exposure_scale"], op.attrs["exposure_constant"]) if member else None)
+            (op.attrs.get("exposure_scale"), op.attrs.get("exposure_constant")) if member else None)
         matrix_use = of(op).applies_matrix and len(op.inputs) == 1
         inputs.setdefault(op.param.name, []).append(use_bound(op, distinct) if matrix_use else None)
         # a weight matrix applied in its stored orientation (`Primitive.applies_matrix` / `param_transposed`)

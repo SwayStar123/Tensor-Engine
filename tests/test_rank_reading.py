@@ -307,6 +307,17 @@ def test_a_routed_member_whose_share_shrinks_is_refused():
         derive_for(_moe_graph(4 * MANY, experts_grow=True), Chain(Orthogonal(rank="auto")))
 
 
+def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():
+    """A routed member whose route exposure is not recorded has no share to read: "auto" refuses it, naming why."""
+    graph = _moe_graph(4 * MANY)
+    for op in graph.ops:
+        if op.output.name in ("up", "down"):
+            del op.attrs["exposure_scale"], op.attrs["exposure_constant"]
+    assert param_geometry(graph)["up"].routed == ((None, None),)
+    with pytest.raises(ValueError, match="parameter up: rank 'auto': a routed member's share k / N is not recorded"):
+        derive_for(graph, Chain(Orthogonal(rank="auto")))
+
+
 @pytest.mark.parametrize("base_uses", [FEW, MANY])
 def test_rank_crossovers_round_trip_through_the_rules_export(base_uses):
     optimizer = Chain(Orthogonal(rank="auto"))
