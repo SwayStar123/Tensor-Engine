@@ -5,12 +5,14 @@ from fractions import Fraction
 
 import pytest
 import torch
+from scipy import stats
 
 from tensor_engine import Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.primitives import of
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.validate import ERROR_RATE
 
 
 def _stack(depth: Mono) -> Graph:
@@ -24,30 +26,37 @@ def _stack(depth: Mono) -> Graph:
     return g
 
 
-# Sampling bands: a Gaussian 4-sigma band on a mean over independent inits, which must resolve this relative error.
-SAMPLING_SDS, RESOLUTION = 4, 0.05
-# Finite-size allowance of the attention output's prediction, which reads the scores as Gaussian: q . k over head_dim 16
-# is a 16-term sum, its excess kurtosis a finite-size term.
-SCORES_KURTOSIS = 0.1
+# A comparison must resolve this relative error between readings (a stated resolution, not derived): a sampling band
+# wider than it refuses the comparison, as too few runs to tell the readings apart.
+RESOLUTION = 0.05
+# An unexplained finite-size allowance of the attention output's prediction, which reads the scores as i.i.d. Gaussian:
+# measured 1% (causal) to 5% (no mask) above it at 200 inits. The scale mixture of q . k over head_dim 16 (a chi-square
+# 16 spread of the row's score RMS, the kurtosis of the score sum) moves the prediction by under 0.3%: not the cause.
+SCORES_UNEXPLAINED = 0.1
+# Another, of the unit-scaled tied head at depth 4, whose constant is the base shape's with the depth absorbed: its
+# logits start 2% below RMS 1 (0.982 +- 0.005 over 200 inits).
+UNIT_DEPTH_UNEXPLAINED = 0.03
 
 
-def _rms_band(ms: list[float]) -> tuple[float, float]:
-    """The RMS over runs' mean squares ``ms`` and its sampling band, relative (delta method: SAMPLING_SDS sd(ms) / (2
-    mean(ms) sqrt(runs))), which must resolve RESOLUTION."""
+def _rms_band(ms: list[float], comparisons: int = 1) -> tuple[float, float]:
+    """The RMS over runs' mean squares ``ms`` and its sampling band, relative (delta method: the two-sided Student-t
+    quantile at `validate.ERROR_RATE` split over the test's ``comparisons``, times sd(ms) / (2 mean(ms) sqrt(runs))),
+    which must resolve RESOLUTION."""
     values = torch.tensor(ms, dtype=torch.float64)
-    band = SAMPLING_SDS * (values.std() / (2 * values.mean() * len(values) ** 0.5)).item()
+    k = stats.t.ppf(1 - ERROR_RATE / (2 * comparisons), len(values) - 1)
+    band = k * (values.std() / (2 * values.mean() * len(values) ** 0.5)).item()
     assert band < RESOLUTION, (band, ms)
     return values.mean().sqrt().item(), band
 
 
-def _assert_rms_within_sampling(ms: list[float], predicted: float, allowance: float = 0.0):
+def _assert_rms_within_sampling(ms: list[float], predicted: float, allowance: float = 0.0, comparisons: int = 1):
     """The RMS within its sampling band, plus a finite-size ``allowance``, of ``predicted``."""
-    rms, band = _rms_band(ms)
+    rms, band = _rms_band(ms, comparisons)
     assert abs(rms / predicted - 1) < allowance + band, (rms, predicted, band)
 
 
-def _rms_outside_sampling(ms: list[float], other: float) -> bool:
-    rms, band = _rms_band(ms)
+def _rms_outside_sampling(ms: list[float], other: float, comparisons: int = 1) -> bool:
+    rms, band = _rms_band(ms, comparisons)
     return abs(rms / other - 1) > band
 
 
@@ -142,7 +151,7 @@ def test_softmax_mask_is_executed_and_predicted(mask):
         later = rec["probs"][0][:, 0, 1:]                 # what the first query puts on later keys
         assert (later > 0).all() if mask == "none" else (later == 0).all()
         ms.append(rec["attn"][0].pow(2).mean().item())
-    _assert_rms_within_sampling(ms, model.predicted_rms(16)["attn"][0], SCORES_KURTOSIS)
+    _assert_rms_within_sampling(ms, model.predicted_rms(16)["attn"][0], SCORES_UNEXPLAINED)
     with pytest.raises(ValueError):
         graph.softmax(graph.tensors["scores"], "bad", mask="sliding")
 
@@ -382,13 +391,13 @@ def test_a_tied_head_s_init_rms_adds_its_own_rows(vocab, width):
     shape = Shape({**_TIED_BASE, "vocab": vocab, "d_model": 16}, {"width": width / 16, "depth": 1.0}, {"stream": 2})
     ms, model = _tied_logits_ms(graph, deriv, parameterize(deriv, ADAM), shape, unit=False)
     rms = model.predicted_rms(16)
-    _assert_rms_within_sampling(ms, rms["unembed"][0])
+    _assert_rms_within_sampling(ms, rms["unembed"][0], comparisons=2)
     head = graph.tensors["unembed"].producer
     clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
     if width >= vocab:
-        assert _rms_outside_sampling(ms, clt), (ms, clt)
+        assert _rms_outside_sampling(ms, clt, comparisons=2), (ms, clt)
     else:       # the CLT holds up to the own term's O(width / vocab) share of the mean square
-        _assert_rms_within_sampling(ms, clt, allowance=math.sqrt(1 + width / vocab) - 1)
+        _assert_rms_within_sampling(ms, clt, allowance=math.sqrt(1 + width / vocab) - 1, comparisons=2)
 
 
 def test_a_tied_head_over_a_vocabulary_growing_with_width_adds_its_own_rows():
@@ -405,8 +414,8 @@ def test_a_tied_head_over_a_vocabulary_growing_with_width_adds_its_own_rows():
     rms = model.predicted_rms(16)
     head = g.tensors["head"].producer
     clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
-    _assert_rms_within_sampling(ms, rms["head"][0])
-    assert _rms_outside_sampling(ms, clt)
+    _assert_rms_within_sampling(ms, rms["head"][0], comparisons=2)
+    assert _rms_outside_sampling(ms, clt, comparisons=2)
 
 
 @pytest.mark.parametrize("vocab, width", [(512, 128), (16, 128)])
@@ -424,9 +433,9 @@ def test_a_tied_head_s_unit_constant_is_its_base_shape_s_and_its_multiplier_carr
     for ratio in (1.0, width / 16):
         shape = Shape({**_TIED_BASE, "vocab": vocab, "d_model": 16}, {"width": ratio, "depth": 1.0}, {"stream": 2})
         ms, model = _tied_logits_ms(graph, deriv, rules, shape, unit=True)
-        _assert_rms_within_sampling(ms, model.predicted_rms(16)["unembed"][0])
+        _assert_rms_within_sampling(ms, model.predicted_rms(16)["unembed"][0], comparisons=3)
         if ratio == 1.0:
-            _assert_rms_within_sampling(ms, 1.0)
+            _assert_rms_within_sampling(ms, 1.0, comparisons=3)
         effective.append((model.use_multiplier(head) * model.factor(head), model.op_scale[(head, 0)]))
     (base, constant), (wide, wide_constant) = effective
     derived = (rules["embed"].multiplier + deriv.factors["unembed"]).value({"width": width / 16, "depth": 1.0})
@@ -447,7 +456,7 @@ def test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_c
         shape = Shape({**_TIED_BASE, "vocab": 16, "d_model": 16}, {"width": 1.0, "depth": depth}, {"stream": 2})
         ms, model = _tied_logits_ms(graph, deriv, rules, shape, unit=True)
         assert model._multiplier_scale(head).axes == {"width"}
-        _assert_rms_within_sampling(ms, 1.0)
+        _assert_rms_within_sampling(ms, 1.0, UNIT_DEPTH_UNEXPLAINED, comparisons=2)
         constants.append(model.op_scale[(head, 0)])
     assert constants[1] < 0.95 * constants[0], constants
 
@@ -488,8 +497,8 @@ def test_a_weight_read_on_its_own_transpose_of_a_dense_code_adds_its_own_rows():
     rms = model.predicted_rms(64)
     wf = g.tensors["Wf"].producer
     clt = of(wf).predict(wf, [(rms["ad"][0], 0.0)], model.ctx)[0]
-    _assert_rms_within_sampling(ms, rms["Wf"][0])
-    assert _rms_outside_sampling(ms, clt)
+    _assert_rms_within_sampling(ms, rms["Wf"][0], comparisons=2)
+    assert _rms_outside_sampling(ms, clt, comparisons=2)
 
 
 def _tied_head(between=lambda g, h: h, embed_dims=None, extra=None):

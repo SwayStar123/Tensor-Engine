@@ -2,15 +2,17 @@
 maximality, not safety"): the aligned gain bounds every structure's, and of the update readings only a declared weaker
 coherence oversizes a step."""
 import itertools
-import math
 
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono
+from tensor_engine import ADAM, Graph, Mono, derive_for
 from tensor_engine.assumptions import Structure
 from tensor_engine.exponents import ONE
 from tensor_engine.rules import update_gains
-from tensor_engine.validate import measure, seed_mean
+from tensor_engine.bounds import UPPER
+from tensor_engine.validate import Deviation, _engine_slope, fired, measure, off
+
+from .slope_checks import slope_check
 
 n = Mono.of(width=1)
 FANS = (ONE, n, n + n, Mono.of(width=1, depth=1))
@@ -36,22 +38,35 @@ def _mlp(positions: Mono) -> Graph:
     return g
 
 
+# Finite-size allowance (`validate.off`) on the per-step change's slope over width 64..1024: the default is within it, the
+# misdeclared reading beyond it, the unaligned one's deviation beyond it; 3 seeds give every check k se within it
+READING_SIZES = 0.1
+UNALIGNED = Deviation("delta", "a2", UPPER, "executed positions growing with width dilute what the default reads as "
+                                            "aligned: its alignment fails and the step under-learns")
+
+
+def _change_check(declared, executed):
+    """The width slope of the hidden activation's per-step change against the engine's for the declared P_eff, with
+    ``executed`` the positions run."""
+    ratios = (1, 4, 16)
+    graph = _mlp(declared)
+    d = derive_for(graph, ADAM)
+    _, _, data, _ = measure(graph, ADAM, "width", ratios, {"in": 16, "hidden": 64, "out": 16}, {}, batch=1,
+                            seq=1 if executed == ONE else 4, positions=executed, seeds=3, derivation=d)
+    return slope_check("delta", "a2", _engine_slope(d.delta["a2"], "width", ratios), ratios,
+                       [data[r][("delta", "a2")] for r in ratios])
+
+
 def test_of_the_update_readings_only_a_misdeclared_one_oversizes_the_step():
     """Adam's per-step change of the hidden activation as width grows 16x, on the same seeds. Rank-one steps (P_eff = 1)
     read with the default are width-independent (within seed noise, slopes -0.1 to 0.07 over ten seed sets). Read with a
     declared P_eff ~ width (`Graph(positions=...)`, the sign reading under `derive_for`) they grow like n^1/2: too
-    large. Steps whose positions do grow with width, read with the default, shrink: where the default's alignment fails
-    it under-learns. The paired differences over the ten seed sets: misdeclared 0.42 to 0.43 above the default,
-    unaligned 0.11 to 0.30 below it."""
-    ratios = (1, 4, 16)
-
-    def slope(declared, executed):
-        _, _, data, _ = measure(_mlp(declared), ADAM, "width", ratios, {"in": 16, "hidden": 64, "out": 16}, {}, batch=1,
-                             seq=1 if executed == ONE else 4, positions=executed, seeds=3)
-        change = [seed_mean("delta", data[r][("delta", "a2")]) for r in (16, 1)]
-        return math.log(change[0] / change[1]) / math.log(16)
-
-    default, misdeclared, unaligned = slope(ONE, ONE), slope(n, ONE), slope(ONE, n)
-    assert abs(default) < 0.15
-    assert misdeclared - default > 0.3
-    assert default - unaligned > 0.1
+    large, beyond the gate. Steps whose positions do grow with width, read with the default, shrink: where the default's
+    alignment fails it under-learns (a stated deviation on the open side, which must be seen). The paired differences
+    over the ten seed sets: misdeclared 0.42 to 0.43 above the default, unaligned 0.11 to 0.30 below it."""
+    assert off([_change_check(ONE, ONE)], READING_SIZES) == []
+    assert fired([_change_check(n, ONE)], READING_SIZES)
+    unaligned = _change_check(ONE, n)
+    assert fired([unaligned], READING_SIZES)        # undeclared, the gate fires on it too
+    unaligned.expected = UNALIGNED
+    assert off([unaligned], READING_SIZES) == []
