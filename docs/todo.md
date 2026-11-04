@@ -35,7 +35,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      (bounded, `_own_row_floor`). The final gain's gradient mean (`depth_read.FINAL_GAIN_MEAN`) is a listed deviation;
      its crossover R = B T l^2 (1 - 1/V) / n is derivable for the gate.
    - The MoE router's Muon change above its exponent along experts (`route.ROUTER_RANK`: rank <= positions, at the
-     flat-spectrum edge) is a listed deviation; derive it in `bounds` from the rank reading, as `rank_one_lift`.
+     flat-spectrum edge) is a listed deviation; derive it in `bounds` through `calculus.read_rank` and its crossovers
+     once #111 (`cl-rank-auto`, task 64) lands (not on master at 2c87b333).
    - The HDiT conformance (`experiments/coord_check_axes.py`) keeps 3 seeds unchecked against the power rule (too slow
      to measure on the cloud box).
 3. **Code smell.**
