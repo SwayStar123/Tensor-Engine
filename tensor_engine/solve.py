@@ -68,7 +68,7 @@ from .crossover import Crossover, Rise
 from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
-from .claims.core import claim_reads, claim_terms_used, claims_used
+from .claims.core import claim_reads, claim_terms_used, claims_used, shifted
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, GradientScale, Propagation, Stated,
@@ -294,7 +294,8 @@ class Derivation(DesiderataReport):
     # (`_unsound`); quantity: forward, delta, grad, param. The noise sweep's, gradient rules' and the checks after the
     # sweep (O(1) changes, `_own_component_issues`) reach `issues` only
     unsound: dict[tuple[str, str], tuple[Violation, ...]] = field(default_factory=dict)
-    # (quantity, name) -> the crossovers its forward or change exponent rests on (`_crossovers`)
+    # (quantity, name) -> the crossovers its forward or change exponent rests on (`_crossovers`: a closure that
+    # over-includes; `crossover_reach` keeps the rows each one moves, with its direction)
     crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
     # the finite-size factors the rules read at their asymptote (`crossover.Rise`), from the ops stating them
     rises: tuple[Rise, ...] = ()
@@ -345,6 +346,7 @@ class Derivation(DesiderataReport):
     certificates: tuple[SolveCertificate | SearchCertificate, ...] = field(default=(), repr=False, compare=False)
     certification: tuple[str, ...] = ()
     settled: bool = True        # the residual streams' fixed points were reached (else `issues` says which not)
+    reach: dict[str, dict] = field(default_factory=dict, repr=False, compare=False)    # `crossover_reach`, by axis
 
     def unsound_along(self, rates: dict[str, Fraction]) -> dict[tuple[str, str], tuple[Violation, ...]]:
         """`unsound` on the ray ``rates`` (`Mono.at`): only the violations failing there."""
@@ -355,6 +357,12 @@ class Derivation(DesiderataReport):
         """`crossovers` along ``axis`` only."""
         along = {key: tuple(c for c in found if c.axis == axis) for key, found in self.crossovers.items()}
         return {key: found for key, found in along.items() if found}
+
+    def crossover_reach(self, axis: str) -> dict[tuple[str, str], tuple[crossover.Reach, ...]]:
+        """By forward or change row, the crossovers along ``axis`` that move its slope and how (`_reach`)."""
+        if axis not in self.reach:
+            self.reach[axis] = _reach(self, axis)
+        return self.reach[axis]
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -3116,8 +3124,10 @@ class _EvalContext(_Channels):
         """Attribute the requirements failing meanwhile to op's ``quantity`` rule, and keep its claim readings
         (`claim_reads`) under ``kept_as`` (default: ``quantity``)."""
         outer, self.reading = self.reading, (op.output.name, quantity)
+        probe = _PROBE.get()
         try:
-            with claim_reads() as reads:
+            with claim_reads() as reads, shifted(probe[1] if probe is not None and (probe[0].tensor, probe[0].quantity)
+                                                 == (op.output.name, kept_as or quantity) else None):
                 yield
             self.claim_reads[kept_as or quantity, op.output.name] = reads
         finally:
@@ -3707,9 +3717,9 @@ def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions
 def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions) -> dict:
     """By (quantity, name), forward and change rows only, the crossovers (`crossover.crossovers` of each rule's claim
     readings, with its primitive's `base_counts`) its exponent rests on: `_rests_on`'s closure, which over-includes (a
-    rule's crossovers reach every row reading it, whether or not the term they lower leads there). A copy deviation run
-    (`copies`) counts as its op's change rule. Gradient rules' readings are not recorded. Every rule must have run
-    (`_propagate` reads given init scales without running their rules)."""
+    rule's crossovers reach every row reading it, whether or not they move it there: `_reach` is precise). A copy
+    deviation run (`copies`) counts as its op's change rule. Gradient rules' readings are not recorded. Every rule must
+    have run (`_propagate` reads given init scales without running their rules)."""
     missing = [op.output.name for op in graph.ops for q in ("forward", "delta")
                if (q, op.output.name) not in ctx.claim_reads]
     if missing:
@@ -3721,6 +3731,67 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions) -> di
             row = "delta" if quantity.startswith(copies.DEVIATION_ROW) else quantity
             own[row, name] = _union(own.get((row, name), ()), found)
     return {key: found for key, found in _rests_on(graph, own, assumptions).items() if key[0] in ("forward", "delta")}
+
+
+_PROBE: ContextVar[tuple[Crossover, Callable] | None] = ContextVar("crossover_probe", default=None)
+
+
+def _reach(d: Derivation, axis: str) -> dict:
+    """By forward or change row, how each crossover along ``axis`` reaches it (`crossover.reach`): the derivation's
+    sweep re-run at its scales with the crossover's claim readings probed (`crossover.probe`, `_PROBE`); a row is
+    reached where a probe moves its slope along the axis, which the crossover's direction is read from. A probe whose
+    sweep fails or does not settle (or every probe, where the unprobed one does not) reaches the rows of its `_rests_on`
+    closure, mixed. The sweep re-run unprobed must give the derivation's rows."""
+    found = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if c.axis == axis))
+    if not found:
+        return {}
+    ray = {axis: Fraction(1)}
+    ops = {op.output.name: op for op in d.graph.ops}
+    out: dict = {}
+    with rule_memo.scope():
+        base = _probed_rows(d, None, ray)
+        if base is None:
+            return {key: tuple(crossover.Reach(c, crossover.MIXED, None) for c in cs if c.axis == axis)
+                    for key, cs in d.crossovers.items() if any(c.axis == axis for c in cs)}
+        derived = {(q, name): None if v is None else v.at(ray)
+                   for q, by in (("forward", d.forward), ("delta", d.delta)) for name, v in by.items()}
+        if any(derived.get(key) != slope for key, slope in base.items()):
+            raise RuntimeError("the derivation's sweep re-run at its scales does not give its rows")
+        for c in found:
+            counts = primitives.of(ops[c.tensor]).base_counts(ops[c.tensor], d.graph)
+            gap = c.leading - c.dropped
+            probes = []
+            for shift in (crossover.PROBE * gap, -crossover.PROBE * gap, gap):
+                try:
+                    probes.append(_probed_rows(d, (c, crossover.probe(c, shift, counts)), ray))
+                except (DerivationError, ScaleTooComplex):
+                    probes.append(None)
+            for key, slope in base.items():
+                if None in probes:
+                    reached = crossover.Reach(c, crossover.MIXED, None) if c in d.crossovers.get(key, ()) else None
+                else:
+                    reached = crossover.reach(c, slope, *(p[key] for p in probes))
+                if reached is not None:
+                    out.setdefault(key, []).append(reached)
+    return {key: tuple(found) for key, found in out.items()}
+
+
+def _probed_rows(d: Derivation, probe, ray: dict) -> dict | None:
+    """{(forward or delta, tensor): slope along ``ray``, None: no change} of the derivation's sweep under ``probe``
+    (`_PROBE`); None where it does not settle."""
+    token = _PROBE.set(probe)
+    try:
+        ctx, fwd, change, _ = _sweep(d.graph, d.scales, d.assumptions, d.evaluated_factors)
+    finally:
+        _PROBE.reset(token)
+    if not ctx.settled:
+        return None
+    rows = {}
+    for t, v in fwd.items():
+        rows["forward", t.name] = v.at(ray)
+        moved = mono_max(c for c in change[t].values() if c is not None)
+        rows["delta", t.name] = None if moved is None else moved.at(ray)
+    return rows
 
 
 def _rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions) -> dict:

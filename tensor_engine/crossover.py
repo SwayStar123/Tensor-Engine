@@ -1,6 +1,7 @@
 """Finite-width crossovers: where a claim's dropped term, dominated along an axis only because a count fixed along it
-(a base size: a use count, a fixed fan) exceeds 1, still outweighs the leading term at the base build; and the
-finite-size factors (`Rise`) a rule reads at their asymptote."""
+(a base size: a use count, a fixed fan) exceeds 1, still outweighs the leading term at the base build; which rows it
+reaches and in which direction (`Reach`, `probe`); and the finite-size factors (`Rise`) a rule reads at their
+asymptote."""
 from __future__ import annotations
 
 import math
@@ -86,6 +87,64 @@ class Crossover:
         return (f"{self.tensor} {self.quantity}: {self.claim}'s term {self.dropped} along {self.axis} crosses its "
                 f"leading {self.leading} at {at} (set by {counts}; constant {constant}{unit}{kind}"
                 f"{'' if self.conservative else '; not an upper bound'})")
+
+
+LOWERS, RAISES, MIXED = "lowers", "raises", "mixed"
+PROBE = Fraction(1, 1024)     # the infinitesimal probe's share of a crossover's gap (`probe`)
+
+
+@dataclass(frozen=True)
+class Reach:
+    """A crossover reaching a row (`Derivation.crossover_reach`): its dropped term ``direction`` "lowers" or "raises"
+    the row's local slope along the crossover's axis, or moves it both ways ("mixed": no one-sided reading).
+    ``coefficient``: d(row exponent) / d(claim's value exponent) along the axis, on the claim's path where it leads
+    (None: mixed)."""
+    crossover: Crossover
+    direction: str
+    coefficient: Fraction | None
+
+    def law(self) -> tuple[Fraction, Fraction]:
+        """(q, g) of the row's two-term law RMS^q = a r^(q e) + b r^(q (e - g)): the claim's power-p sum of terms
+        ``gap`` apart read through the row's power law RMS ~ value^coefficient (q = p / coefficient, g = coefficient
+        gap; q < 0 where the dropped term raises the row)."""
+        c = self.crossover
+        return Fraction(c.power) / self.coefficient, self.coefficient * (c.leading - c.dropped)
+
+
+def probe(target: Crossover, shift: Fraction, counts: tuple[BaseCount, ...]) -> Callable:
+    """`claims.core.shifted`'s shift of the readings of ``target``'s rule that carry it, along its axis: ``shift`` > 0
+    caps every term at the top rate minus ``shift`` (the claim's value lowered, as its dropped term lowers its local
+    slope at a finite size), < 0 raises the top terms by -``shift``. ``counts``: the rule's primitive's base counts."""
+    axis, ray = target.axis, {target.axis: Fraction(1)}
+
+    def shifted(claim, inputs, terms):
+        if claim.name != target.claim or target not in crossovers(target.tensor, target.quantity,
+                                                                  ((claim, tuple(inputs.items())),), counts):
+            return terms
+        rates = [term.at(ray) for term in terms]
+        top = max(rates)
+        if shift < 0:
+            return [term + Mono.of(**{axis: -shift}) if rate == top else term for term, rate in zip(terms, rates)]
+        return [term + Mono.of(**{axis: top - shift - rate}) if rate > top - shift else term
+                for term, rate in zip(terms, rates)]
+    return shifted
+
+
+def reach(target: Crossover, base, lowered, raised, far) -> Reach | None:
+    """How ``target`` reaches a row of slope ``base`` along its axis, which reads ``lowered`` / ``raised`` with the
+    claim's value moved down / up by the probe (`PROBE` times its gap) and ``far`` with it lowered by the whole gap
+    (each None: no row): None where none moves it. Monotone between the probes is assumed, not derived."""
+    if base is None or None in (lowered, raised, far):
+        return None if (base, lowered, raised, far) == (None,) * 4 else Reach(target, MIXED, None)
+    step = PROBE * (target.leading - target.dropped)
+    down, up = (base - lowered) / step, (raised - base) / step
+    if down == up == far - base == 0:
+        return None
+    if down >= 0 and up >= 0 and max(down, up) > 0 and far <= base:
+        return Reach(target, LOWERS, max(down, up))
+    if down <= 0 and up <= 0 and min(down, up) < 0 and far >= base:
+        return Reach(target, RAISES, min(down, up))
+    return Reach(target, MIXED, None)
 
 
 @dataclass(frozen=True)

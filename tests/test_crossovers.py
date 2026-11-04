@@ -1,5 +1,6 @@
 """`Derivation.crossovers`: where a dropped claim term outweighs the leading one below a width a base size sets (per op),
-and the crossovers each forward and change row rests on (the closure behind `Derivation.unsound`)."""
+and the crossovers each forward and change row rests on (the closure behind `Derivation.unsound`); which rows each one
+moves and how (`Derivation.crossover_reach`)."""
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -10,7 +11,10 @@ from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.core import TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
-from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT, BaseCount, crossovers
+from tensor_engine.crossover import (LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT, BaseCount, Reach,
+                                     crossovers, reach)
+from tensor_engine.primitives.route import moe_block
+from tensor_engine.rules import Assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph
 
 HALF = Fraction(1, 2)
@@ -143,3 +147,63 @@ def test_a_claim_states_the_assumption_its_identity_holds_under():
         Claim("two_terms", "a test", "x", terms, "True", counts=(), terms_kind="bound",
               identity_under=CANONICAL_BUILT_PART)
     assert [c.name for c in CLAIMS.values() if c.identity_under is not None] == ["propagation_split"]
+
+
+def _reach_of(d, axis, key):
+    return {(r.crossover.claim, r.crossover.tensor): (r.direction, r.coefficient) for r in d.crossover_reach(axis)[key]}
+
+
+def test_a_claim_read_with_a_negative_coefficient_raises_the_rows_it_reaches():
+    """The MoE block along experts under Adam: P_eff (claims.ROUTED_EFFECTIVE_POSITIONS, 1 + P k / N, its dropped term
+    P k / N leading at the base) enters a sign update's coherent part as fan_in^2 / P_eff, so each member's change
+    reads its value with coefficient -1/2: its crossover raises them (findings 2026-11-04, routed +0.27 above the
+    engine), while the router's propagation split lowers them; the routed change gets both."""
+    d = derive_for(moe_block(), ADAM, Assumptions(gradient_scale="init"))
+    assert _reach_of(d, "experts", ("delta", "gate")) == {
+        ("routed_effective_positions", "W_gate"): (RAISES, Fraction(-1, 2))}
+    routed = _reach_of(d, "experts", ("delta", "routed"))
+    assert routed[("routed_effective_positions", "W_down")] == (RAISES, Fraction(-1, 2))
+    assert routed[("propagation_split", "W_router")] == (LOWERS, 1)
+    (gate,) = d.crossover_reach("experts")["delta", "gate"]
+    assert gate.law() == (-2, Fraction(-1, 2))     # RMS^-2 = a + b / N: RMS^2 ~ 1 / P_eff
+
+
+def test_a_crossover_reaches_only_the_rows_it_moves():
+    """The closure (`Derivation.crossovers`) attaches every upstream crossover to a row reading it; the reach keeps the
+    rows whose slope a probe of the claim moves: the final norm's change reads the stream but is invariant to its
+    scale, and W1's crossover does not reach the head's init scale."""
+    d = derive_for(moe_block(), ADAM, Assumptions(gradient_scale="init"))
+    assert d.crossovers_along("experts")["delta", "ln_f"] and ("delta", "ln_f") not in d.crossover_reach("experts")
+    reached = {key for key in d.crossover_reach("width")}
+    assert reached <= set(d.crossovers_along("width")) and reached != set(d.crossovers_along("width"))
+
+
+def test_the_head_under_adam_is_lowered_by_its_own_and_w1s_crossovers():
+    d = derive_for(head(), ADAM)
+    assert _reach_of(d, "width", ("delta", "head")) == {
+        ("sign_update_coherence", "head"): (LOWERS, 1), ("propagation_split", "head"): (LOWERS, 1),
+        ("sign_update_coherence", "W1"): (LOWERS, 1)}
+    assert all(key[0] == "delta" for key in d.crossover_reach("width"))
+
+
+def test_reach_reads_the_direction_off_the_probes():
+    """``reach`` on slopes: moved with the claim (lowers), against it (raises), at a tie only one side moves (the
+    coefficient is the side that does), unmoved (None), or both ways (mixed)."""
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    step = PROBE * (c.leading - c.dropped)
+    assert reach(c, 0, -step, step, -1) == Reach(c, LOWERS, 1)
+    assert reach(c, 0, step / 2, -step / 2, 1) == Reach(c, RAISES, Fraction(-1, 2))
+    assert reach(c, 0, 0, step, 0) == Reach(c, LOWERS, 1)        # a tie: lowering one branch keeps the max
+    assert reach(c, 0, 0, 0, 0) is None and reach(c, None, None, None, None) is None
+    assert reach(c, 0, -step, -step, -1).direction == MIXED      # lowered and raised both lower it
+    assert reach(c, 0, -step, step, 1).direction == MIXED        # lowered by the whole gap, it rises
+    assert reach(c, 0, None, step, 0).direction == MIXED
+
+
+def test_reach_refuses_rows_that_are_not_its_sweeps():
+    """The probes compare with the derivation's own sweep, re-run at its scales: rows edited after the fact are
+    refused, not read."""
+    d = derive_for(head(), ADAM)
+    d.delta["head"] = d.delta["head"] + Mono.of(width=1)
+    with pytest.raises(RuntimeError, match="does not give its rows"):
+        d.crossover_reach("width")

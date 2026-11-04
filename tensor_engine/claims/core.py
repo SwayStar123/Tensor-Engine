@@ -25,6 +25,7 @@ _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
 _TERMS_USED: ContextVar[list | None] = ContextVar("claim_terms_used", default=None)
 _READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
 _REGIMES: ContextVar[tuple[list, int] | None] = ContextVar("regimes_read", default=None)
+_SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
 
 
 _GRADIENT_OF: ContextVar[int | None] = ContextVar("gradient_of", default=None)
@@ -62,6 +63,22 @@ def claim_reads():
         yield log
     finally:
         _READS.reset(token)
+
+
+@contextmanager
+def shifted(shift: Callable | None):
+    """Inside the block every exponent reading's terms are ``shift(claim, inputs, terms)`` (None: unshifted): a probe
+    of how a rule's result moves with a claim's value (`crossover.probe`)."""
+    token = _SHIFT.set(shift)
+    try:
+        yield
+    finally:
+        _SHIFT.reset(token)
+
+
+def shifting() -> bool:
+    """Whether a `shifted` block is open: a recorded rule call must not be replayed or recorded inside it."""
+    return _SHIFT.get() is not None
 
 
 def reads_active() -> bool:
@@ -218,6 +235,8 @@ class Claim:
             out = list(_reading(_ById(self), tuple((name, exact_key(m)) for name, m in inputs.items())))
         else:
             out = _evaluate(self, inputs)
+        if (shift := _SHIFT.get()) is not None:
+            out = shift(self, inputs, out)
         term_log = _TERMS_USED.get()
         if term_log is not None:
             indices = self.term_indices or tuple(range(len(out)))
