@@ -27,9 +27,9 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      switching terms.
    - The three-build check reads one power law over (low, high, high²/low) per width axis; a bend outside them, and
      a clamp past the traced depth, are stated (`traced_power_law`, `structural_depth`), not detected.
-   - First-step gains at power-rule seeds miss two predictions (pinned gaps, tests/step_constants_cases.py
-     `FACTORED_GAPS`): Adam-mini batch 1 `W_out` predicted/measured 1.26 (se 0.02), Adafactor batch 8 `W_h1` 1.20 (se
-     0.01), against 0.15; the old 3·se band hid them. Open: first-step model error or finite-size term.
+   - Drawn first steps read i.i.d. Gaussian rows and columns: Adafactor batch 8 `W_h1` 1.20 high (pinned,
+     `FACTORED_GAPS`; `step_constants.DRAWN_STEP` states it). Open: the rows' and columns' K-use norm law (entry kurtosis
+     plus the per-row / per-column weight scale the uses share) in the draw or a closed form.
    - Unexplained executor allowances: attention output 1.1-4.9% above the prediction at 16 keys (`SCORES_UNEXPLAINED`),
      unit-scaled tied head at depth 4 2% low (`UNIT_DEPTH_UNEXPLAINED`); the final norm gain's gradient 0.25-0.5 below
      its width exponent in four cases (`depth_read.FINAL_GAIN_UNEXPLAINED`).

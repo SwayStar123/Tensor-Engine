@@ -858,6 +858,12 @@ class SecondMoment(Choice):
         """A vector's row block is the whole vector: the first step is g / RMS(g) (at eps = 0)."""
         return self is SecondMoment.ROWS and not law.matrix
 
+    def rank_one_blocks(self, law) -> bool:
+        """A matrix's row or column blocks on one use's gradient k delta x^T (no population mean): a closed form
+        (`step_constants.block_rank_one_step`)."""
+        return (self in (SecondMoment.ROWS, SecondMoment.COLUMNS) and law.matrix and law.uses == 1
+                and not (law.mean or law.mean_sd))
+
 
 def _second_moment_memory_positive(betas) -> bool:
     return 0 < betas[1] < 1
@@ -1109,12 +1115,15 @@ class Elementwise(Transform):
         relative 1/P_eff coherent term, while the total second moment also carries w/eps^2. The engine makes that
         factor exponent zero only because `eps` tracks the gradient scale (`Elementwise.eps`). A vector in one block
         steps by g / RMS(g): the gain is sqrt(numel) ||g||_F, read as sqrt(numel E ||g||_F^2) (an upper bound by
-        Jensen, exact as the entries' squares concentrate), the size sqrt(numel). Block steps on matrices (g over its
-        row's or column's RMS) and factored steps on several uses (g_ij sqrt(Sum R) / sqrt(R_i C_j), R and C the row
-        and column sums of g^2) have no closed form over the law: they are read on its draw (`drawn_step`)."""
-        from .step_constants import StepResponse, drawn_step
+        Jensen, exact as the entries' squares concentrate), the size sqrt(numel). Block steps on a matrix's one-use
+        gradient have a closed form (`block_rank_one_step`); on several uses (g over its row's or column's RMS), and
+        factored steps on several uses (g_ij sqrt(Sum R) / sqrt(R_i C_j), R and C the row and column sums of g^2), they
+        have none over the law: they are read on its draw (`drawn_step`)."""
+        from .step_constants import StepResponse, block_rank_one_step, drawn_step
         if self.moment.whole_vector(law):
             return StepResponse(math.sqrt(law.numel * law.grad_f2()), math.sqrt(law.numel))
+        if self.moment.rank_one_blocks(law):
+            return block_rank_one_step(law, rows=self.moment is SecondMoment.ROWS)
         if not self.moment.sign_first_step(law):
             return drawn_step(law, self, betas)
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))

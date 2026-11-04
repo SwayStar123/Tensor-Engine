@@ -1520,9 +1520,10 @@ def test_drawn_steps_execute_the_transform_on_the_gradients_draw():
 @pytest.mark.parametrize("uses", [1, 8])
 def test_block_and_factored_first_steps_are_their_maps_on_the_draw(uses):
     """At t = 1 and eps = 0 Adam-mini's rows / columns steps are g over its row's / column's RMS and Adafactor's g_ij
-    sqrt(Sum R) / sqrt(R_i C_j) (the sign step on one use): the first steps are those maps on the gradient's draw."""
+    sqrt(Sum R) / sqrt(R_i C_j) (the sign step on one use): the first steps are those maps on the gradient's draw; on one
+    use (rank one) they are closed-form expectations instead."""
     from tensor_engine.calculus import Elementwise
-    from tensor_engine.step_constants import gradient_matrix
+    from tensor_engine.step_constants import block_rank_one_step, gradient_matrix
     law = _law(uses, rows=16, cols=24)
     g, _ = gradient_matrix(law)
     rows, cols = np.linalg.norm(g, axis=1, keepdims=True), np.linalg.norm(g, axis=0, keepdims=True)
@@ -1530,9 +1531,12 @@ def test_block_and_factored_first_steps_are_their_maps_on_the_draw(uses):
             "factored": g * np.linalg.norm(g) / np.sqrt(rows ** 2 * cols ** 2)}
     for moment, u in maps.items():
         step = Elementwise(moment=moment).first_step(law, DEFAULT_BETAS)
-        if moment == "factored" and uses == 1:          # rank one: the sign step's closed-form expectation
-            assert step == Elementwise().first_step(law, DEFAULT_BETAS)
-            np.testing.assert_allclose(u, np.sign(g), rtol=1e-12)
+        if uses == 1:
+            if moment == "factored":                    # the sign step's closed-form expectation
+                assert step == Elementwise().first_step(law, DEFAULT_BETAS)
+                np.testing.assert_allclose(u, np.sign(g), rtol=1e-12)
+            else:                                       # `test_a_block_step_on_one_use_is_the_closed_form_...`
+                assert step == block_rank_one_step(law, rows=moment == "rows")
             continue
         assert (step.gain, step.fro) == (pytest.approx(float(np.sum(g * u)), rel=1e-12),
                                          pytest.approx(float(np.linalg.norm(u)), rel=1e-12)), moment
@@ -1823,6 +1827,33 @@ def test_an_entry_moment_first_step_is_the_sign_step_with_the_inners_agreement()
     assert step.fro == pytest.approx(math.sqrt(nonzero / 0.05), rel=1e-12)
 
 
+def test_a_block_step_on_one_use_is_the_closed_form_of_its_signals_law():
+    """Adam-mini's row blocks on G = k delta x^T step sign(delta_i) x sqrt(n) / ||x||: the executed gain is |k|
+    ||delta||_1 sqrt(n) ||x||_2 (columns: |k| ||x||_1 sqrt(m) ||delta||_2) on a softmax residual delta (one entry near -1,
+    kurtosis 8), and the law's first step is its expectation, not the Gaussian draw's ||delta||_1 / ||delta||_2 over m =
+    10 entries (26% high on an MLP readout before)."""
+    from tensor_engine.calculus import Elementwise
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step, gamma_root
+    gen = torch.Generator().manual_seed(3)
+    delta = torch.full((10,), 0.1, dtype=torch.float64)
+    delta[4] = -0.9
+    x = F.gelu(torch.randn(128, generator=gen, dtype=torch.float64))
+    g = -2.0 * torch.outer(delta, x)
+    for moment, gain in (("rows", 2 * delta.abs().sum() * math.sqrt(128) * x.norm()),
+                         ("columns", 2 * x.abs().sum() * math.sqrt(10) * delta.norm())):
+        u = Elementwise(moment=moment).execute(g, {}, 1, DEFAULT_BETAS, 0.0)
+        assert float((g * u).sum()) == pytest.approx(float(gain), rel=1e-12)
+    xs, residual = Stat(0.4, abs_mean=0.26, kurt=7.5), Stat(0.3, abs_mean=0.18, kurt=8.1)
+    law = GradientLaw(10, dense_columns(128, 1, xs), -2.0, residual, 1.0, True, xs)
+    rows = Elementwise(moment="rows")
+    step = rows.first_step(law, DEFAULT_BETAS)
+    assert (step.gain, step.fro) == (pytest.approx(2 * 10 * 0.18 * math.sqrt(128) * gamma_root(128, 0.4, 7.5)),
+                                     pytest.approx(math.sqrt(1280)))
+    assert drawn_step(law, rows, DEFAULT_BETAS).gain > 1.2 * step.gain          # the draw this replaced
+    columns = Elementwise(moment="columns").first_step(law, DEFAULT_BETAS)
+    assert columns.gain == pytest.approx(2 * 128 * 0.26 * math.sqrt(10) * gamma_root(10, 0.3, 8.1))
+
+
 def test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms():
     """LAMB's first step is s Q(G) / RMS(Q(G)), s the init's RMS (the law's stored std): on the executed step with the
     sign inner (RMS 1) the gain is s ||G||_1; a law without an init scale (a vector, a zero init) is refused."""
@@ -1859,9 +1890,11 @@ def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law
     assert (f"{init_law} init law" in {s.name for s in sc.stated}) == (init_law != "gaussian")
 
 
-# Open gaps of the first-step model beyond the tolerance at the seeds the power rule needs (the 3 se they replaced hid
-# them): (optimizer, batch) -> the parameter, pinned beyond it (`assert_gains_within`).
-FACTORED_GAPS = {("adam_mini", 1): ("W_out", 0), ("adafactor", 8): ("W_h1", 0)}
+# Open gaps of the first-step model beyond the tolerance, pinned beyond it (`assert_gains_within`): (optimizer, batch)
+# -> the parameter. Adafactor's factored step on 8 uses is read on a Gaussian draw whose rows' and columns' 8-use norms
+# are too uniform (rho 0.97 each, measured 0.89 and 0.88: gelu kurtosis and per-row / per-column weight scales the uses
+# share), so its gain is ~20% high (`step_constants.DRAWN_STEP`).
+FACTORED_GAPS = {("adafactor", 8): ("W_h1", 0)}
 
 
 @pytest.mark.parametrize("optimizer", [ADAFACTOR, ADAM_MINI, started_matrices(LAMB), started_matrices(LARS), NORMUON,

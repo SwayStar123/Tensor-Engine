@@ -644,7 +644,11 @@ DRAWN_STEP = Stated(
     "unless the gradient is a single rank-one pair; a row, column or factored normalisation, Newton-Schulz of Sign(G), "
     "a post-step second moment, a Sinkhorn balance not reduced to a sign step) is read on one fixed-seed draw of the "
     "law's Gaussian ensemble (`_gradient_draw`): within O(1 / sqrt(rows cols)) of the ensemble's expectation by random "
-    "matrix theory (not proved); its Gaussian entries miss non-Gaussian signals")
+    "matrix theory (not proved); its i.i.d. Gaussian entries miss non-Gaussian signals and inputs and a scale a row or "
+    "column shares across uses. On K << rows, cols uses the factored step's gain is ~ sqrt(rows cols) rho_r rho_c "
+    "||G||_F (row blocks': rho_r alone), rho = E||a|| / sqrt(E||a||^2) of a row's (column's) K-use vector a: the "
+    "draw's rho is chi_mean(K) / sqrt(K) (0.97 at K = 8) where a gelu MLP's hidden matrix has 0.89 and 0.88, so "
+    "Adafactor's gain there is 20% high (docs/findings_log.md, 2026-11-04)")
 
 
 def _gradient_draw(law: GradientLaw, rng: np.random.Generator, spectral: bool = False):
@@ -861,6 +865,24 @@ def drawn_step(law: GradientLaw, transform, betas) -> StepResponse:
     g, _ = gradient_matrix(law)
     u = _executed_first(transform, g, betas)
     return StepResponse(float(np.sum(g * u)), float(np.linalg.norm(u)))
+
+
+def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
+    """Row (``rows``) or column blocks' step on one use's gradient G = k delta x^T (m x n, at eps = 0): row i is
+    sign(delta_i) x sqrt(n) / ||x||, so <G, Q(G)> = |k| ||delta||_1 sqrt(n) ||x||_2 exactly (columns: |k| ||x||_1 sqrt(m)
+    ||delta||_2), each nonzero row (column) of norm sqrt(n) (sqrt(m)). Its expectation takes delta and x independent, as
+    `expected_l1`, with the norms' Gamma-matched root means (`gamma_root`; a one-hot or constant input has |x_j| = x_j^2,
+    so ||x||_1 = ||x||_2^2 = Sum_j E X_j). The draw would read ||delta||_1 / ||delta||_2 on one Gaussian draw of m
+    entries, neither the signal's law nor its expectation."""
+    k, d, x, m, n = abs(law.multiplier), law.delta, law.x, law.rows, law.cols
+    if x is None:
+        x_l1 = sum(c.count * c.energy for c in law.columns)
+        x_l2 = math.sqrt(x_l1)
+    else:
+        x_l1, x_l2 = n * x.abs, gamma_root(n, x.rms, x.kurt)
+    if rows:
+        return StepResponse(k * m * d.abs * math.sqrt(n) * x_l2, math.sqrt(m * n))
+    return StepResponse(k * x_l1 * math.sqrt(m) * gamma_root(m, d.rms, d.kurt), math.sqrt(m * law.active_cols()))
 
 
 def drawn_signs(law: GradientLaw, transform, betas) -> tuple[float, int]:

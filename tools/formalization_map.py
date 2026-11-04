@@ -364,7 +364,9 @@ ASSUMPTION_DISPOSITIONS = {
                        "proves it"),
     "declared fixed-memory response exponents": "user declaration — the stationary mean response and integrated covariance exponents are inputs",
     "dense input law": "input law of the first-step constants — independent zero-mean Gaussian coordinates with the stated moments, not derived",
-    "drawn first step": "approximation, no error bound — the executed step on one fixed-seed draw of the gradient's law (`step_constants.drawn_step`); random matrix theory, not proved",
+    "drawn first step": ("approximation, no error bound — the executed step on one fixed-seed draw of the gradient's "
+                         "law (`step_constants.drawn_step`); random matrix theory, not proved; its Gaussian rows and "
+                         "columns are too uniform (Adafactor's gain 20% high at K = 8 on a gelu MLP)"),
     "depth-tied blocks": ("conditional modelling assumption — tied layers' inputs are read as near-identical, so their "
                           "sums over depth are coherent (`claims.RESIDUAL_DEPTH_SUMS`' worst case); how near-identical "
                           "is not derived"),
