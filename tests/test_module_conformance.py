@@ -228,9 +228,9 @@ def _projection_values(cls, name):
 
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
-    values, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM, "width",
-                             (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1, steps=1,
-                             device="cpu")
+    values, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
+                                steps=1, device="cpu")
     return traced, values, [captured[i:i + 3] for i in range(0, len(captured), 3)]    # per width: probe, step, after
 
 
@@ -246,7 +246,7 @@ def test_aliased_layout_steps_measure_the_values_of_the_tensor_they_hold():
             (quantity, f"{SDPA}key_{step}") for step, quantities in exact.items() for quantity in quantities}
         for (quantity, name), value in measured_values.items():
             if "_key_" in name:
-                assert value == pytest.approx(expected[quantity], rel=1e-5)
+                assert value == pytest.approx((expected[quantity],), rel=1e-5)     # one seed
 
 
 class ShiftedActivation(nn.Module):
@@ -268,8 +268,8 @@ def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_
     assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
     derivation = derive(traced.graph)
     values, _ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                             "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
-                             steps=1, device="cpu")
+                                "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
+                                steps=1, device="cpu")
     held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
     for measured_values in values.values():
         assert ("forward", shifted) not in measured_values
@@ -303,7 +303,7 @@ def test_a_layout_tensor_of_a_node_with_two_consumers_has_no_measured_gradient(c
         assert ("grad", name) in traced.unobservable
         for (probe, _, _), measured_values in zip(passes, values.values()):
             assert ("grad", name) not in measured_values
-            assert measured_values["forward", name] == pytest.approx(_rms([probe]), rel=1e-5)
+            assert measured_values["forward", name] == pytest.approx((_rms([probe]),), rel=1e-5)     # one seed
     assert ("grad", SDPA + "value_canonical") not in traced.unobservable
 
 
@@ -495,7 +495,7 @@ def test_coord_check_cli_smoke(monkeypatch, capsys):
     monkeypatch.setitem(cli.PROBES, "mlp", type("Spec", (), {
         "build": staticmethod(BiaslessMLP), "example": staticmethod(EXAMPLE), "layouts": {"x": "BF"}})())
     monkeypatch.setattr("sys.argv", ["coord_check_frontend", "--arch", "mlp",
-                                    "--widths", "7,29,56", "--seeds", "1", "--device", "cpu"])
+                                    "--widths", "7,29,56", "--seeds", "2", "--device", "cpu"])
     cli.main()
     output = capsys.readouterr().out
     assert "PASS: all 0 checks" not in output
@@ -512,7 +512,7 @@ def test_user_module_conformance_sets_and_restores_marker_factors():
     changed = replace(derivation, factors={"branch": Mono.of(width=1)})
     _MULTIPLIERS["branch"] = 17
     checks = module_conformance(MarkedMLP, EXAMPLE, traced, changed,
-                                parameterize(derivation, ADAM), ADAM, seeds=1)
+                                parameterize(derivation, ADAM), ADAM, seeds=2)
     assert off(checks["width"], 0.4)
     assert _MULTIPLIERS["branch"] == 17
     _MULTIPLIERS.clear()
