@@ -45,8 +45,6 @@ from experiments.hf_transfer import code_version, tree_hash, write_atomic
 
 EXPONENT_TOLERANCE = 0.2
 CONFORMANCE_TOLERANCE = 0.4
-CONFORMANCE_RATIOS = (1, 2, 4)
-STACK_RATIOS = (2, 4, 8)            # of the base size: a stack from 2 blocks (`validate.module_conformance`)
 AXES = tuple(BASES)
 CONDITIONS = [(a,) for a in AXES] + list(itertools.combinations(AXES, 2))
 RATIOS = (1, 2, 4, 8)
@@ -512,7 +510,8 @@ def analysis_text(records, engine):
 
 def conformance_text():
     traced, derivation, rules = hdit_engine()
-    ratios = {axis: STACK_RATIOS if axis in traced.stacks.values() else CONFORMANCE_RATIOS for axis in traced.build_axes}
+    ratios = {axis: validate.STACK_RATIOS if axis in traced.stacks.values() else validate.DEFAULT_RATIOS
+              for axis in traced.build_axes}
     result = validate.module_conformance(build_hdit, example, traced, derivation, rules, ADAM,
                                          ratios=ratios, seeds=3, allow_unobservable=True, device="cpu")
     tensors = module_tensors(traced, build_hdit(**BASES))

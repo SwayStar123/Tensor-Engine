@@ -11,7 +11,7 @@ import tarfile
 
 from . import analyze
 from . import sweep
-from .coord import ARMS, QUANTITIES, UNSOUND_REPORTED
+from .coord import ARMS, QUANTITIES, UNSOUND_REPORTED, on_gpu
 from .data import Order
 from .train import digest, next_logged
 
@@ -451,19 +451,24 @@ def _coord_passed(result):
 
 
 def _coord_result(directory, arch):
-    """``arch``'s coord JSON, None while its chain has not finished, or a failed result: a pilot that supports no seed
-    count (the chain stops before the gate), or a gate result not run at its count file's seeds and widths (a stale
-    gate output that coord skipped over)."""
+    """``arch``'s coord JSON, None while its chain has not finished, or a failed result with its ``reason``: a pilot
+    that supports no seed count (the chain stops before the gate), a gate result not run at its count file's seeds and
+    widths (a stale gate output that coord skipped over), or one that is not the registered gate on a GPU (PROTOCOL
+    1a.1 never uses a CPU number)."""
     path, count_path = directory / f"{arch}.json", directory / f"{arch}.count.json"
     count = json.loads(count_path.read_text()) if count_path.exists() else None
     if count is not None and count["seeds"] is None:
-        return {"passed": False}
+        return {"passed": False, "reason": f"{arch}: the pilot supports no seed count"}
     if not path.exists():
         return None
     result = json.loads(path.read_text())
     if count is None or (result.get("seeds"), result.get("widths")) != (list(range(1, count["seeds"] + 1)),
                                                                          count["widths"]):
-        return {"passed": False}
+        return {"passed": False, "reason": f"{arch}: not run at its count file's seeds and widths"}
+    device = result.get("device")
+    if result.get("kind") != "gate" or device is None or not on_gpu(device):
+        return {"passed": False, "reason": f"{arch}: not the gate on a GPU (kind {result.get('kind')}, device "
+                                           f"{device})"}
     return result
 
 
@@ -504,15 +509,18 @@ def gate_rows(stage, root, runs, output):
         return [
             (
                 "1a.1 coordinates",
-                "measured slopes match the engine's derived exponents (±0.15); engine module_conformance within 0.4 "
-                "on both models; undetermined: "
+                "on a GPU at the registered widths and each model's power-rule seed count: measured slopes within "
+                "±0.15 of the engine's derived exponents, one-sided where crossovers along width lower (≤ e + 0.15) "
+                "or raise (≥ e − 0.15) them, with the law they declare fitting the seeds and its leading term "
+                "significantly positive; engine module_conformance within 0.4 on both models; undetermined: "
                 + "; ".join(
                     f"{row['arch']} {item['arm']} {item['quantity']} {item['tensor']}"
                     for row in coords
                     if row is not None
                     for item in row.get("criteria", [])
                     if item.get("undetermined")
-                ),
+                )
+                + "".join(f"; {row['reason']}" for row in coords if row is not None and "reason" in row),
                 coord_status,
             ),
             (

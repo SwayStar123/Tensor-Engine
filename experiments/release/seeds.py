@@ -23,13 +23,13 @@ def seed_count(rows):
     and spread are the pilot's a and its per-seed standard deviation; the level is the gate's (`coord.fit_level`) over
     the pilot's fits, which are the gate's. A pilot row undetermined other than as reported, or with a <= 0 or a
     non-finite a or spread, leaves the count undetermined. Each effect records whether its row failed in the pilot
-    on what more seeds do not fix (the upper slope check, the lack-of-fit F)."""
+    on what more seeds do not fix (the slope check, the lack-of-fit F)."""
     reasons = [f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}"
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
     effects = [{"arm": row["arm"], "quantity": row["quantity"], "tensor": row["tensor"], "law": fit["law"],
                 "a": fit["a"], "spread": fit["se"] * math.sqrt(fit["df"] + 1),
-                "fails_regardless": not row["upper"] or fit["F"] > fit["F_threshold"]} for row, fit in fits]
+                "fails_regardless": not row["slope_holds"] or fit["F"] > fit["F_threshold"]} for row, fit in fits]
     reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: a = {e['a']:.4g}, spread {e['spread']:.4g}"
                 for e in effects if not (e["a"] > 0 and 0 < e["spread"] < math.inf and e["a"] < math.inf)]
     if reasons or not fits:
@@ -80,7 +80,7 @@ def main():
         below = "n/a" if e["power_below"] is None else f"{e['power_below']:.3f}"
         print(f"  {e['arm']:6s} {e['quantity']:7s} {e['tensor']:24s} a = {e['a']:.4g}, spread {e['spread']:.2g} "
               f"(a/spread {e['a'] / e['spread']:.2f}): power {e['power']:.3f} at {seeds} seeds, {below} at "
-              f"{seeds - 1}" + ("; FAILS in the pilot at any seed count (upper check or lack-of-fit F)"
+              f"{seeds - 1}" + ("; FAILS in the pilot at any seed count (slope check or lack-of-fit F)"
                                 if e["fails_regardless"] else ""))
     print(f"{pilot['arch']}: seed count {seeds} at widths {pilot['widths']}, {pilot['steps']} steps")
     return 0

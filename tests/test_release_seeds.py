@@ -21,7 +21,8 @@ def _rms(rng, count, noise=NOISE):
 def _rows(rng, count, quantities=("x", "y")):
     """A judged gate run at ``count`` seeds: one row per quantity, each with the gate's own low-side fit."""
     rows = [{"arm": "engine", "quantity": "forward", "tensor": q, "undetermined": None, "reported": False,
-             "upper": True, "low_side": [coord.low_side(0.0, 2, 1.0, RATIOS, _rms(rng, count))]} for q in quantities]
+             "slope_holds": True, "low_side": [coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, count))]}
+            for q in quantities]
     return coord.judge(rows)
 
 
@@ -46,7 +47,7 @@ def test_seed_count_predicts_the_gates_pass_rate():
     pilot = _rows(rng, 2000)
     n, effects = seeds.seed_count(pilot)
     assert 5 <= n <= 10
-    true = coord.low_side(0.0, 2, 1.0, RATIOS, _rms(rng, 20000))
+    true = coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, 20000))
     level = coord.fit_level(len(effects))
     for count in (n, n - 1):
         runs = 1500
@@ -60,7 +61,7 @@ def test_seed_count_predicts_the_gates_pass_rate():
 def test_seed_count_is_minimal_and_uses_the_gates_level():
     rng = np.random.default_rng(2)
     rows = _rows(rng, 30)
-    hard = coord.low_side(0.0, 2, 1.0, RATIOS, _rms(rng, 30, 0.08))
+    hard = coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, 30, 0.08))
     rows[1]["low_side"] = [hard]
     coord.judge(rows)
     n, effects = seeds.seed_count(rows)
@@ -107,7 +108,7 @@ def test_a_tiny_effect_gets_a_large_minimal_count_quickly():
 def test_refuses_an_undetermined_row_but_ignores_a_reported_one():
     rng = np.random.default_rng(4)
     rows = _rows(rng, 30)
-    unidentifiable = coord.low_side(0.0, 2, 1.0, RATIOS[:2], _rms(rng, 30))["unidentifiable"]
+    unidentifiable = coord.low_side(0.0, 2, [1.0], RATIOS[:2], _rms(rng, 30))["unidentifiable"]
     bad = {"arm": "engine", "quantity": "delta", "tensor": "z", "undetermined": unidentifiable, "reported": False,
            "low_side": []}
     n, reasons = seeds.seed_count(rows + [bad])
@@ -117,15 +118,15 @@ def test_refuses_an_undetermined_row_but_ignores_a_reported_one():
     assert seeds.seed_count(rows + [reported])[0] == seeds.seed_count(rows)[0] is not None
 
 
-def test_fails_regardless_marks_an_upper_failure_and_a_lack_of_fit():
+def test_fails_regardless_marks_a_slope_failure_and_a_lack_of_fit():
     rows = _rows(np.random.default_rng(7), 30)
     assert not any(e["fails_regardless"] for e in seeds.seed_count(rows)[1])
-    rows[0]["upper"] = False
+    rows[0]["slope_holds"] = False
     fit = rows[1]["low_side"][0]
     fit["F"] = fit["F_threshold"] + 1
     marked = {e["tensor"]: e["fails_regardless"] for e in seeds.seed_count(rows)[1]}
     assert marked == {"x": True, "y": True}
-    rows[0]["upper"] = True
+    rows[0]["slope_holds"] = True
     assert {e["tensor"]: e["fails_regardless"] for e in seeds.seed_count(rows)[1]} == {"x": False, "y": True}
 
 
@@ -158,7 +159,7 @@ def test_main_writes_the_seed_count(tmp_path, capsys, monkeypatch):
 
 def test_main_prints_the_fails_note_for_a_fails_regardless_effect(tmp_path, capsys, monkeypatch):
     rows = _rows(np.random.default_rng(5), 30)
-    rows[1]["upper"] = False
+    rows[1]["slope_holds"] = False
     code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows))
     assert code == 0 and count["seeds"] is not None
     lines = [line for line in capsys.readouterr().out.splitlines() if "FAILS in the pilot" in line]

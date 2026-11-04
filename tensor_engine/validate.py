@@ -168,6 +168,7 @@ def _ratios(axis: str, ratio: float) -> dict:
 # noise coordinate above eps O(1) or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
 BASE_EPS = 1e-4
 DEFAULT_RATIOS = (1, 2, 4)
+STACK_RATIOS = (2, 4, 8)        # a stack's ratios of a base depth of 1: from 2 blocks (`module_conformance`)
 
 
 def _rms(xs, likes=None) -> float:
@@ -416,7 +417,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, s
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
         grads = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
-                          d.evaluated_factors)
+                                  d.evaluated_factors)
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
@@ -730,8 +731,9 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     """Measure forward, gradient, and update slopes across traced axes.
 
     ``ratios``: ratios of the trace's base size for every axis, or a mapping of the axes that differ (the rest use
-    ``DEFAULT_RATIOS``); a stack needs at least 2 blocks (from a base depth of 1, e.g. ``{"depth": (2, 4, 8)}``), and
-    sits at its smallest size while another axis is measured. The first block of any stack has no in-stack update upstream: an O(1/L) share of the block average.
+    ``DEFAULT_RATIOS``); a stack needs at least 2 blocks (from a base depth of 1, e.g. ``STACK_RATIOS``), and sits
+    at its smallest size while another axis is measured. The first block of any stack has no in-stack update upstream:
+    an O(1/L) share of the block average.
     Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
     comparison uses a one-step prediction. Top-k selections (keys, routes) are held fixed through the measured passes
     (`HeldSelection`). A fused op's internals (SDPA scores, a broadcast matmul operand) are measured on its
