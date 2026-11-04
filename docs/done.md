@@ -2,7 +2,7 @@
 - **One `rank="auto"` rule (2026-11-04, task 64).** Every rank-reading transform (Orthogonal, Dual, Kronecker,
   Rotated, Balanced, SignOrthogonal, wrappers, grafts) reads r = min(R_base, b_in, b_out) at the base counts
   (`calculus.read_rank`): R the summed use count, capped by the distinct inputs of a position-wise function of lookup
-  inputs (`input_set`, `Primitive.position_wise`). Where r stops growing with the fans is a `Derivation.crossovers` entry
+  inputs (`input_set`, `Primitive.position_map`). Where r stops growing with the fans is a `Derivation.crossovers` entry
   (`Crossover.holds` "below"/"above"; the release gate reports rows past it undetermined). "auto" refuses unknown base
   counts, blocks and joint-ray ties; defaults are "full" (NorMuon / AdaMuon presets too); `USES_RANK` is gone; routed
   members read their k/N share of R (one share function for every count); past step one R carries the derived lag lift
