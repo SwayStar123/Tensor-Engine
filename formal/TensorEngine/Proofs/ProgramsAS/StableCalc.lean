@@ -1,6 +1,7 @@
 /- Closure calculus of `StableLipAt`: constants, Lipschitz functions of the row or of the moments (`MomLipAt`), sums,
    Lipschitz compositions, products (a q = 0 factor times a q = 0 factor bounded near m0 stays q = 0; in general q₁
    and q₂ give q₁ + q₂ + 1). -/
+import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Programs.General.RowBasic
 import TensorEngine.Proofs.Programs.General.X.MlpDefs
 import TensorEngine.Proofs.ProgramsAS.StableLip
@@ -127,10 +128,6 @@ theorem stableLipAt_comp (g : ℝ → ℝ) {Lg : ℝ} (hg : ∀ x y, |g x - g y|
         mul_le_mul_of_nonneg_left h1 (abs_nonneg _)
     _ = _ := by ring
 
-private lemma abs_mul_le_mul' {x y A B : ℝ} (hx : |x| ≤ A) (hy : |y| ≤ B) : |x * y| ≤ A * B := by
-  rw [abs_mul]
-  exact mul_le_mul hx hy (abs_nonneg _) ((abs_nonneg _).trans hx)
-
 /-- Products: the weights of the two factors stack, so degrees q₁ and q₂ give q₁ + q₂ + 1. -/
 theorem stableLipAt_mul {q₁ q₂ : ℕ} (h1 : StableLipAt q₁ h₁ m0) (h2 : StableLipAt q₂ h₂ m0) :
     StableLipAt (q₁ + q₂ + 1) (fun m u => h₁ m u * h₂ m u) m0 := by
@@ -158,7 +155,7 @@ theorem stableLipAt_mul {q₁ q₂ : ℕ} (h1 : StableLipAt q₁ h₁ m0) (h2 : 
             (‖u - u'‖ + (1 + ‖u'‖) ^ max p₁ p₂ * min 1 (‖m - m0‖ + ‖u - u'‖)))
         + |G₂| * (1 + ‖u‖ + ‖u'‖) ^ (q₂ + 1) * (|L₁| * (1 + ‖u‖ + ‖u'‖) ^ q₁ *
             (‖u - u'‖ + (1 + ‖u'‖) ^ max p₁ p₂ * min 1 (‖m - m0‖ + ‖u - u'‖))) :=
-        add_le_add (abs_mul_le_mul' g₁ c₂) (abs_mul_le_mul' g₂ c₁)
+        add_le_add (abs_mul_le_mul g₁ c₂) (abs_mul_le_mul g₂ c₁)
     _ = _ := by ring
 
 /-- A difference D ≤ 2B and D ≤ L (δ + w T) is at most (2B + L) T + L w T when min(1, δ) ≤ T. -/
@@ -220,7 +217,7 @@ theorem stableLipAt_mul_bdd (h1 : StableLipAt 0 h₁ m0) (h2 : StableLipAt 0 h�
       = |h₂ m u * (h₁ m u - h₁ m0 u') + h₁ m0 u' * (h₂ m u - h₂ m0 u')| := congrArg abs (by ring)
     _ ≤ |h₂ m u * (h₁ m u - h₁ m0 u')| + |h₁ m0 u' * (h₂ m u - h₂ m0 u')| := abs_add_le _ _
     _ ≤ |B| * (|L₁| * (‖u - u'‖ + w * T)) + |G| * s * ((2 * |B| + |L₂|) * T + |L₂| * s ^ p₂ * T) :=
-        add_le_add (abs_mul_le_mul' hB1 c₁) (abs_mul_le_mul' hg0 hD)
+        add_le_add (abs_mul_le_mul hB1 c₁) (abs_mul_le_mul hg0 hD)
     _ ≤ |B| * (|L₁| * (‖u - u'‖ + w * T)) + |G| * ((2 * |B| + 2 * |L₂|) * (w * T)) := by
         rw [mul_assoc]
         gcongr

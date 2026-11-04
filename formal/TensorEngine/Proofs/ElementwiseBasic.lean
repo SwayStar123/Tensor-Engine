@@ -4,6 +4,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Analysis.SpecialFunctions.Artanh
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.OpsReal.Elementwise
@@ -153,6 +154,15 @@ lemma abs_tanh_facts (z : ℝ) : |Real.tanh z| ≤ |z| ∧ |Real.tanh z| ≤ 1 �
   rw [abs_tanh_eq]
   exact ⟨tanh_le_self (abs_nonneg z), (Real.tanh_lt_one |z|).le, self_div_le_tanh (abs_nonneg z)⟩
 
+lemma tanh_strictMono : StrictMono Real.tanh := fun x y hxy => lt_of_not_ge fun hle => by
+  have h := Real.artanh_le_artanh (Real.neg_one_lt_tanh y) (Real.tanh_lt_one x) hle
+  rw [Real.artanh_tanh, Real.artanh_tanh] at h
+  linarith
+
+lemma abs_mul_le_mul {a b A B : ℝ} (ha : |a| ≤ A) (hb : |b| ≤ B) : |a * b| ≤ A * B := by
+  rw [abs_mul]
+  exact mul_le_mul ha hb (abs_nonneg _) ((abs_nonneg _).trans ha)
+
 lemma abs_silu_facts (z : ℝ) : |Ops.silu z| ≤ |z| ∧ |z| / (1 + Real.exp |z|) ≤ |Ops.silu z| := by
   rw [silu_real, abs_mul, abs_of_pos (Real.sigmoid_pos z)]
   refine ⟨mul_le_of_le_one_right (abs_nonneg z) (Real.sigmoid_le_one z), ?_⟩
@@ -263,6 +273,7 @@ lemma hasDerivAt_relu_term (dy x v : ℝ) (hx : x ≠ 0) :
 
 /-! ### Lipschitz bounds of the activations (the forward change) -/
 
+/-- Mean value theorem bound for a function with bounded derivative. -/
 lemma abs_sub_le_of_deriv {f f' : ℝ → ℝ} {C : ℝ} (hf : ∀ y, HasDerivAt f (f' y) y) (hb : ∀ y, |f' y| ≤ C)
     (a b : ℝ) : |f a - f b| ≤ C * |a - b| := by
   have := Convex.norm_image_sub_le_of_norm_deriv_le (f := f) (C := C) (s := Set.univ) (x := b) (y := a)
@@ -274,6 +285,18 @@ lemma abs_tanh_sub_le (x y : ℝ) : |Real.tanh x - Real.tanh y| ≤ |x - y| := b
   simpa only [one_mul] using abs_sub_le_of_deriv (C := 1) hasDerivAt_tanh' (fun t => by
     rw [abs_of_nonneg (by nlinarith [Real.tanh_sq_lt_one t])]
     nlinarith [sq_nonneg (Real.tanh t)]) x y
+
+/-- `Ops.silu` is 3/2-Lipschitz. -/
+lemma silu_lipschitz (x y : ℝ) : |Ops.silu x - Ops.silu y| ≤ 3 / 2 * |x - y| := by
+  simp only [Ops.silu_real]
+  exact abs_sub_le_of_deriv (f := fun z => z * Real.sigmoid z)
+    (f' := fun z => 1 * Real.sigmoid z + z * (Real.sigmoid z * (1 - Real.sigmoid z)))
+    (fun z => (hasDerivAt_id' z).mul (Real.hasDerivAt_sigmoid z))
+    (fun z => by
+      have he : 1 * Real.sigmoid z + z * (Real.sigmoid z * (1 - Real.sigmoid z)) =
+          Real.sigmoid z * (1 + z * (1 - Real.sigmoid z)) := by ring
+      rw [he]
+      exact silu_deriv_abs_le z) x y
 
 lemma abs_sub_sq_le {a b c : ℝ} (h : |a| ≤ c * |b|) : a ^ 2 ≤ c ^ 2 * b ^ 2 := by
   have := pow_le_pow_left₀ (abs_nonneg a) h 2

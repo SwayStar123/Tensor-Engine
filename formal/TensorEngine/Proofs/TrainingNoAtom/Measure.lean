@@ -7,7 +7,7 @@
      maps A_S applied to z (a piecewise linear map with invertible pieces; the choice S(z) may be arbitrary, no
      measurability of the pieces is needed), then G ∘ F is nonsingular. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Gauss
+import TensorEngine.Proofs.GaussPi
 
 open MeasureTheory ProbabilityTheory Finset
 

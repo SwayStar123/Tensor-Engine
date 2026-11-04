@@ -1,10 +1,9 @@
-/- Checked CDC-network claims: commensurate rays, and real ratios for Lipschitz moment-free programs. -/
+/- Checked CDC-network claims: commensurate rays, and real ratios with and without pseudo-Lipschitz moment feedback. -/
 import TensorEngine.Generated.Vardim
 import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
-import TensorEngine.Proofs.VardimReal.Identified
 
 namespace TensorEngine
 
@@ -72,6 +71,9 @@ theorem cdc_channel_witness_identity_holds : cdc_channel_witness_identity :=
     Blocks.CDC.constantUse_forward_variance, Blocks.CDC.constantUse_transpose_variance⟩
 
 theorem cdc_master_real_ratios_identity_holds : cdc_master_real_ratios_identity :=
-  fun S => VardimReal.netsor_master_vardim_real_lipschitz S
+  fun S => VardimReal.netsor_master_vardim_real_deg1_test S
+
+theorem cdc_plus_master_real_ratios_identity_holds : cdc_plus_master_real_ratios_identity :=
+  fun S => VardimReal.netsor_plus_master_vardim_real_pl S
 
 end TensorEngine

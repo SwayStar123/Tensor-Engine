@@ -2,8 +2,8 @@
    membership in a rate ideal (`lln_rows_I`); the in-probability `lln_rows` (Programs/Master) is the instance
    I = `ProbRate`. -/
 import Mathlib.MeasureTheory.Function.L2Space
+import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Limits.Netsor
-import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Rate.CvI
 import TensorEngine.Proofs.Programs.Rate.Fourth
 

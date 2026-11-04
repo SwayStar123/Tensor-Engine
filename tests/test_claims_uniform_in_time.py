@@ -1,4 +1,5 @@
-"""Area UniformInTime (tensor_engine/claims/uniform_in_time.py): the engine's μP SGD rules are the theorems' network.
+"""Area UniformInTime (tensor_engine/claims/uniform_in_time.py): the engine's μP SGD / Adam runs are the theorems'
+network.
 
 The Lean theorems are about MlpDefs' executed net: h1 = U x, h2 = W tanh(h1)/√n, f = (1/n) Σ v tanh(h2), U, W, v iid
 N(0, 1), input x = (1, 0), squared loss (f − y)²/2, SGD with lr η n on every weight (`netStepU/W/V`, i.e. `step`).
@@ -14,6 +15,8 @@ import torch
 from tensor_engine import SGD, derive_for, parameterize, torch_ops
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import EngineOptimizer
+
+from .adam_programs import BETAS, EPS0, ETA, groups
 
 D = torch.float64
 X = torch.tensor([1.0, 0.0], dtype=D)
@@ -84,3 +87,45 @@ def test_engine_sgd_rules_are_the_theorems_network():
 def test_engine_calls_no_group_lazy():
     """The feature-learning claims back `Derivation.lazy`: under SGD the engine marks no tensor of this MLP lazy."""
     assert derive_for(mlp(depth=2, act="tanh", biases=False), SGD).lazy() == {}
+
+
+def _upd(hist, eps=EPS0, betas=BETAS):
+    """`UniformInTime.Adam.upd`: the π-weighted (bias-corrected) Adam ratio of the history g_0..g_t (stacked)."""
+    t = hist.shape[0] - 1
+    w = [torch.tensor([b ** (t - s) for s in range(t + 1)], dtype=D) for b in betas]
+    w = [x / x.sum() for x in w]
+    mom = torch.tensordot(w[0], hist, dims=1)
+    return mom / (eps + torch.tensordot(w[1], hist ** 2, dims=1).sqrt())
+
+
+def test_adam_claim_network_is_the_shipped_adam():
+    """`adam_uniform_in_time`'s network: the shipped `EngineOptimizer` Adam (μP lr / eps, squared loss) moves the
+    coordinates u = U·0, A = W/√n, a = v exactly by `IsTraj`'s recursion (`traj_isTraj`): a ← a − η upd(r z),
+    u ← u − η upd(r c), A ← A − (η/n) upd(r p xᵀ)."""
+    n, y, steps = 64, 0.75, 4
+    gen = torch.Generator().manual_seed(11)
+    params = [torch.randn(n, 2, generator=gen, dtype=D).requires_grad_(True),
+              torch.randn(n, n, generator=gen, dtype=D).requires_grad_(True),
+              torch.randn(n, generator=gen, dtype=D).requires_grad_(True)]
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS) for g, p in zip(groups(n), params)])
+    hz, hc, hpx, fs = [], [], [], []
+    for _ in range(steps):
+        U, W, v = (p.detach().clone() for p in params)
+        u, A, a = U[:, 0], W / math.sqrt(n), v
+        x = torch.tanh(u)
+        h = A @ x
+        z, p = torch.tanh(h), a * (1 - torch.tanh(h) ** 2)
+        r = float((a * z).mean()) - y
+        hz.append(r * z)
+        hc.append(r * (1 - x ** 2) * (A.T @ p))
+        hpx.append(r * torch.outer(p, x))
+        f = _forward(*params)[2]
+        fs.append(float(f.detach()))
+        opt.zero_grad()
+        ((f - y) ** 2 / 2).backward()
+        opt.step()
+        a1, u1, A1 = params[2].detach(), params[0].detach()[:, 0], params[1].detach() / math.sqrt(n)
+        assert torch.allclose(a1, a - ETA * _upd(torch.stack(hz)), rtol=1e-9, atol=1e-12)
+        assert torch.allclose(u1, u - ETA * _upd(torch.stack(hc)), rtol=1e-9, atol=1e-12)
+        assert torch.allclose(A1, A - ETA / n * _upd(torch.stack(hpx)), rtol=1e-9, atol=1e-12)
+    assert abs(fs[-1] - fs[0]) > 1e-2   # training moves the output

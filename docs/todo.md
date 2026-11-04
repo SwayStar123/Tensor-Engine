@@ -251,9 +251,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Task 56: proved fixed natural CDC sizes, rank-stable class averages, literal iid channel law, every-degree
      smooth iid universality, scalar Gaussian/adjoint-regression representation (rank-stable Gaussian NETSOR+ too), executed rectangular
      ReLU MLP/broadcast-stack forward and transpose-cotangent limits, genuine moment feedback, and nonlinear SiLU
-     universality (`claims/vardim.py`). Real ratios `n_c(m)/m → ρ_c > 0`: limit E ψ(Z_ρ) for Lipschitz moment-free
-     programs and Lipschitz tests (`cdc_master_real_ratios`). Open there: pseudo-Lipschitz φ and tests (needs uniform
-     all-order moment tightness), moment-dependent inputs.
+     universality (`claims/vardim.py`). Real ratios `n_c(m)/m → ρ_c > 0`: limit E ψ(Z_ρ) for Lipschitz programs and
+     degree-1 pseudo-Lipschitz tests (energy x²), with pseudo-Lipschitz moment feedback by freezing (`cdc_master_real_ratios`,
+     `cdc_plus_master_real_ratios`) and pseudo-Lipschitz programs of any degree (`netsor_master_vardim_real_pl`). Open: uniform moments with
+     moment feedback (RMSNorm without ε, degree > 1 tests combined with feedback): `Energy`'s estimates,
+     `continuous_execute` and `Clip`'s defect must carry the moment channel (|μ| bounded on the operator event,
+     W-Lipschitz moments, clipped moment arguments); freezing gives only the frozen program's moments. Inputs with
+     initial arrays. Lʳ for real r (Lyapunov from the natural case; not stated).
      Layered Stiefel: rectangular Gaussian–Stiefel coupling;
      transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
@@ -448,8 +452,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         T≥3 learned moments, trained positive response energy, activation remainder, uniform loss/optimum control.
       - Task 57, long training (#80, `Proofs/UniformInTime/`): the executed μP tanh net's width limit holds for all t
         on the small-target basin (η ≤ 1/784, |y| ≤ 2⁻⁷⁹) and for order-one targets (|y| ≤ 1, η ≤ 2⁻⁹⁶⁰), reduced to the
-        repo's fixed-time limit, with certified first-step feature motion (claims area `UniformInTime`). Open: several
-        inputs, all-time rates (`uniform_in_time.md` §8), Adam.
+        repo's fixed-time limit, with certified first-step feature motion (claims area `UniformInTime`); under Adam
+        for |y| ≤ Y, η ≤ η₀(ε, β₁, Y) ≈ 2⁻⁵³¹³ (ε = Y = 1, β₁ = 0.9; `adam_uniform_in_time`, p8). Open: several inputs,
+        all-time rates (`uniform_in_time.md` §8), Adam at a practical η₀ (gaps G1–G3, `uniform_in_time.md` §9).
         #67 follow-up: #75's certificate-horizon sandwich (h ≤ H ≤ 4032768·h, H = Θ((log log n / log log log n)^¼);
         branch `cl-long-training`: Pivot*, Budget*, HorizonInverse, QuantitativeHorizon, RatePrefix, RateHorizon),
         to land after #67 as "certificate growth", not as a long-training result.
@@ -1363,13 +1368,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P3 — larger refactors
 
-- **Lean helper duplicates (train 7 audit; on master unless marked).** tanh: `hasDerivAt_tanh'` / `GenX.hasDerivAt_tanh` /
-  `UniformInTime.Tanh.tanh_deriv`; private `Training.tanh_lip` (`AdamMoveLimit.lean`) vs `GenX.lip_tanh`; `continuous_tanh'` / `ActLower.continuous_tanh` / `Univ.continuous_tanh`;
-  `GenX.tanh_sq_le_one` (Mathlib `Real.tanh_sq_lt_one`); `UniformInTime.D_interval`. Gaussian second moments:
-  `integral_sq_gaussianReal_zero`, `Rates.integral_sq_gaussian`, `ActLower.integral_sq_gauss`, `NonSmooth.gauss_sq`,
-  `Univ.integral_gaussian_sq`, `Training.integral_sq_std`, `sched_gauss_sq`. `Univ/Haar/Witness.isClosed_opNormLe`
-  (per-block `DepthRay.isClosed_opNormLe`). Near-duplicates: `CDC.Spec` vs `VardimReal.Spec` (train 7), `CDC.Backprop.Stacked`
-  vs `StackedMLP`, `CLT.cvp_of_tendsto` (train 7) vs `Blocks.cvp_of_tendsto`. One copy each where the import cost allows.
+- **Lean helper duplicates (trains 7 and 9 audits).** tanh: `hasDerivAt_tanh'` / `GenX.hasDerivAt_tanh` /
+  `Univ.hasDerivAt_tanh` / `UniformInTime.Tanh.tanh_deriv`; private `Training.tanh_lip` (`AdamMoveLimit.lean`) vs
+  `GenX.lip_tanh`; `continuous_tanh'` / `ActLower.continuous_tanh` / `Univ.continuous_tanh`; `GenX.tanh_sq_le_one` /
+  `ActLower.tanh_sq_le_one` (Mathlib `Real.tanh_sq_lt_one`); `UniformInTime.D_interval`. Gaussian second moments:
+  `integral_sq_gaussianReal_zero`, `Rates.integral_sq_gaussian` / `integral_sq_std`, `ActLower.integral_sq_gauss`,
+  `NonSmooth.gauss_sq` (kept: `Rates.Gaussian` is heavy for `MlpInit`); `integrable_one_add_norm_pow` ×4 (RatesGeneral,
+  Stein, RegLLN, `VardimPL.PLCovariance`). `Univ/Haar/Witness.isClosed_opNormLe` (per-block
+  `DepthRay.isClosed_opNormLe`). Near-duplicates: `CDC.Spec` vs `VardimReal.Spec`, `CDC.Backprop.Stacked` vs
+  `StackedMLP`, `CLT.cvp_of_tendsto` vs `Blocks.cvp_of_tendsto`. One copy each where the import cost allows.
 - **TorchLean / FloatLib (later).** github.com/lean-dojo/TorchLean (MIT; arXiv 2602.22631) is a Lean 4
   framework for neural networks: typed graph IR with semantics, verified autograd, CROWN/IBP certificate
   checking. It depends on FloatLib (proved rounding semantics, certified intervals).
@@ -1421,20 +1428,31 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## Open questions (not tasks yet)
 
-- **Nonlinear learning-rate transfer.** Every fixed-T Gaussian tanh uniform loss/conditional argmin transfer,
-  one-step zero-readout rates (loss exactly (ηqₙ − 1)²/2: LLN rates for one feature moment, not the T-step network),
-  and arbitrary-T stability at a sample-dependent η_n → deterministic η₀ are proved in Lean. Linear SP witness, all
-  groups trained: the smallest compact argmin →P 0, the largest does not →P 0 (n ≥ 10⁶ eventually). First missing lemmas:
-  root-n centered η-sensitivity/increment bound with uniform pivot control for the original Gaussian
-  fourth-root rate; limiting response after slowing one group. One-step transfer at y = 1/512 is
-  unconditional (`tanh_one_step_lr_transfer`). Open (`docs/research/lr_transfer_instance.md`): order-one
-  targets (§2 interval certificate); the rate. Argmin-set transfer without uniqueness (every T, t ≤ T) and
-  sign-change zero stability are proved (`tanh_argmin_set_transfer`, `tanh_crossing_zero_stability`); the sign
-  hypothesis is witnessed only at T = t = 1. Slope tyK at η = 0 holds at every horizon (`tanh_horizon_noncollapse`);
-  its explicit non-collapse radius (~1e-25) is vacuous in practice. Only T = t = 1 localises the optimum (1/K).
-  At a zero readout the hidden gradients vanish at step 1, so the first-step loss cannot detect the hidden lrs (a
-  step-1 fact; its engine bridge is tested). Task 53's engine tie (a changed exponent sends η_n to 0/∞) is not done. Adam needs optimizer-state continuity/tail bounds; growing T
-  needs uniform-in-T control of the recursion bounds.
+- **Nonlinear learning-rate transfer.** Every fixed-T Gaussian tanh uniform loss/conditional argmin transfer, one-step
+  zero-readout rates (loss exactly (ηqₙ − 1)²/2: LLN rates for one feature moment, not the T-step network), and
+  arbitrary-T stability at a sample-dependent η_n → deterministic η₀ are proved in Lean. Linear SP witness, all groups
+  trained: the smallest compact argmin →P 0, the largest does not →P 0 (n ≥ 10⁶ eventually). SP tanh, all groups
+  trained, any fixed T: nη̂_min = 1/K + O_P(n^-½). Open: a selector bounded away from 0 with probability ≥ p > 0 (then
+  no selector transfers, p6 (1.2)), and p6's law a* = √(2/π)(1 + e^{2q}). First missing piece: a uniform-in-n lower
+  bound on P(r₁ changes sign on [c, η̄]). At order-one η, tanh(h'_i) saturates to −sign(η r₀ g_i) off O(n^-½)
+  transition coordinates, so r₁/√n ≈ −m sign r₀ + η|r₀|Ŝ, Ŝ = Σ z_i sign(g_i)/√n; needs the deterministic saturation
+  error (p6 Lemmas 5.1–5.3, 6.1) and P(Ŝ > s, |r₀| ∈ [ρ₁, ρ₂]) ≥ p (Ŝ is not Gaussian given (u, A)). D_T grows like
+  T²·4^T (C_T ~ T·2^T from residual growth and kernel drift against Θ₀; D ∝ C²); a T-free one is open. First missing
+  lemmas: root-n centered η-sensitivity/increment bound with uniform pivot control for the original Gaussian
+  fourth-root rate; limiting response after slowing one group. One-step transfer is unconditional at y = 1/512
+  (`tanh_one_step_lr_transfer`) and at y = 1 on [1/4, 5] with an O_P(n^(−1/3)) argmin rate
+  (`tanh_one_step_lr_transfer_order_one`). Open (`docs/research/lr_transfer_instance.md`): the n^(−1/2) rate (a
+  width-independent second η-derivative bound on `initialGood`); p4b §7's y ∈ [1/2, 1] family. Argmin-set transfer
+  without uniqueness (every T, t ≤ T) and sign-change zero stability are proved (`tanh_argmin_set_transfer`,
+  `tanh_crossing_zero_stability`); the sign hypothesis is witnessed only at T = t = 1. Slope tyK at η = 0 holds at
+  every horizon (`tanh_horizon_noncollapse`); its explicit non-collapse radius (~1e-25) is vacuous in practice. Only T
+  = t = 1 localises the optimum (1/K). At target 1 on [1/4, 5], S_1 = {η*} and η* ∈ S_T ≠ {1/K} at every T
+  (`tanh_lr_transfer_order_one_every_horizon`). Open, pending pro P5d: the T = 2 zero set, i.e. the second root (≈
+  1.52 numerically, vs 1/K ≈ 1.28; p5c proves only a root in (3/10, 92/25)) and its displacement from 1/K, which needs
+  a 2-D certificate. At a zero readout the hidden gradients vanish at step 1, so the first-step loss cannot detect the
+  hidden lrs (a step-1 fact; its engine bridge is tested). Task 53's engine tie (a changed exponent sends η_n to 0/∞)
+  is not done. Adam needs optimizer-state continuity/tail bounds; growing T needs uniform-in-T control of the
+  recursion bounds.
 
 - Merge/split under-updating in HDiT with independent level widths.
 - CNN lr grid not bracketed.

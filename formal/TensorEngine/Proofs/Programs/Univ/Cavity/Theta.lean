@@ -5,7 +5,7 @@
    (`opNorm_bad_le_subG`), while on it Theta is polynomial in the entries. -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.MeasureTheory.Order.Group.Lattice
-import TensorEngine.Proofs.Programs.Univ.Cavity.Defs
+import TensorEngine.Proofs.DepthRay.OpNorm
 import TensorEngine.Proofs.Programs.Univ.Laws
 import TensorEngine.Proofs.Programs.Univ.OpNorm
 
@@ -95,7 +95,7 @@ lemma measure_good_compl {μ : Measure ℝ} [IsProbabilityMeasure μ] {c : NNRea
     simp only [Good, Set.mem_compl_iff, Set.mem_ofPred_eq, not_forall] at hW
     obtain ⟨m, hm⟩ := hW
     refine Set.mem_iUnion.2 ⟨m, fun hle => hm ?_⟩
-    exact opNormLe_mono hle (by positivity) h
+    exact DepthRay.opNormLe_mono hle (by positivity) h
   calc iidLaw μ M n (Good M n C₀)ᶜ ≤ iidLaw μ M n (⋃ m : Fin M, {W | ¬ Stab.OpNormLe
           (fun i j => blk W m i j / Real.sqrt n) (8 * Real.sqrt c)}) := measure_mono hsub
     _ ≤ ∑ m : Fin M, iidLaw μ M n {W | ¬ Stab.OpNormLe (fun i j => blk W m i j / Real.sqrt n)

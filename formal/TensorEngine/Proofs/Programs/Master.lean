@@ -9,6 +9,7 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Programs.Defs
 import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Rate.Rows
 

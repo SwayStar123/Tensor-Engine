@@ -2,6 +2,7 @@
    √((1/n) Σ_i R(θ̂, e_i)²) around √E R(θ*, ξ)², for R `QPL` at θ*, the limit pivot being 0 or ≥ lam (verifies
    `rDiag`). The ℓ² triangle inequality removes the n^-1/4 that a square root of an n^-1/2 quantity costs. -/
 import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.Programs.Defs
 import TensorEngine.Proofs.RatesGeneral.Gauss
 import TensorEngine.Proofs.RatesGeneral.Tail
 

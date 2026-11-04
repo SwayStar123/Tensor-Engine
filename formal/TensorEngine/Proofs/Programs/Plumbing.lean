@@ -7,8 +7,8 @@
      continuous-mapping lemmas (`CvP.comp`, `CvP.comp₂`), sums, and transport along measure-preserving maps: the
      instances I = `ProbRate` of the calculus of `CvI` (`Rate/CvI.lean`). -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Limits.Defs
-import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Rate.CvI
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -201,6 +201,20 @@ lemma CvP.congr_ae {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : ∀ᶠ n in atTop,
     (hX : CvP μ X c) : CvP μ Y c := fun ε hε =>
   (hX ε hε).congr' (h.mono fun n hn => measure_congr (Filter.eventuallyEq_set.2
     (hn.mono fun ω hω => by simp only [Set.mem_ofPred_eq, hω])))
+
+/-- A variable dominated on events of probability → 1 by one vanishing in probability vanishes in probability. -/
+lemma cvp_zero_of_le_on {Y Z : ∀ n, Ω n → ℝ} {G : ∀ n, Set (Ω n)} (hZ : CvP μ Z 0)
+    (hG : Tendsto (fun n => μ n (G n)ᶜ) atTop (𝓝 0)) (h : ∀ᶠ n in atTop, ∀ ω ∈ G n, |Y n ω| ≤ Z n ω) :
+    CvP μ Y 0 := by
+  intro ε hε
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds (by simpa using hG.add (hZ ε hε))
+    (Eventually.of_forall fun _ => zero_le)
+    (h.mono fun n hn => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
+  by_cases hg : ω ∈ G n
+  · right
+    simp only [Set.mem_ofPred_eq, sub_zero] at hω ⊢
+    exact hω.trans ((hn ω hg).trans (le_abs_self _))
+  · exact Or.inl hg
 
 lemma CvP.congr_lim {X : ∀ n, Ω n → ℝ} {c d : ℝ} (hcd : c = d) (h : CvP μ X c) : CvP μ X d :=
   hcd ▸ h

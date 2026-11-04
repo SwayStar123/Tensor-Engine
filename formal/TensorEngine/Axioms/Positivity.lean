@@ -51,7 +51,7 @@ namespace TensorEngine
 #print axioms Positivity.sum_lower
 #print axioms Positivity.dominance_lower
 #print axioms Positivity.dominance_lower_vec
-#print axioms Positivity.sq_integral_le
+#print axioms L2.sq_integral_le
 #print axioms Positivity.gaussian_layer_moments
 #print axioms Positivity.glu_inner
 #print axioms normalized_residual_forward_lower_flip
