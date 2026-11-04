@@ -55,8 +55,11 @@ theorem chanSum_ge_shared {c : DCert} {e : Exp} (h : c.chans.1 = some e) {N : �
     is `kf U x0`, with `E dmom₂ = kf² u² n_in E ms(x0)` exactly, of exponent `m + fan_in/2 + k + x`. The engine's rule
     gives the shared channel `m + gu + k + x` (`gu` the update gain of the declared structure, e.g. `fan_in/2` for
     "independent", `fan_in` for "aligned"), so the certificate is an upper bound when `val fan_in ≤ 2 val gu`
-    (constant `b sHi kHi hi`, threshold `max N0 CΔ.N0`), and two-sided when `two` (`2 val gu = val fan_in`, lower
-    constant `a sLo kLo lo`) and the input's change certificate is unchanged (else other channels may dominate). -/
+    (constant `b sHi kHi hi`, threshold `max N0 CΔ.N0`), loose by `N^(2 val gu − val fan_in)` in the second moment,
+    and two-sided only when `two` (`2 val gu = val fan_in`: the "independent" structure; lower constant
+    `a sLo kLo lo`) and the input's change certificate is unchanged (else other channels may dominate). U's rows are
+    independent of `x0` (an independence model, not a gradient update `g x0ᵀ`), and the proof uses the precondition's
+    `u²` bounds, not `d.MomentSat` / `d.CrossSat`. -/
 theorem linear_step_kindSound (C CΔ : LinearConsts) (two : Bool) :
     StepKindSound "linear" (Pre.linearStepUpdate (Ω := Ω) C CΔ two) := by
   rintro A r hr asm d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, u, W, rfl, hpre, hvt, hp, hpn, hf,

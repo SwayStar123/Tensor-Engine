@@ -23,8 +23,9 @@ theorem obl_act_gaussian_input_identity_holds : obl_act_gaussian_input_identity 
 theorem obl_add_dominant_identity_holds : obl_add_dominant_identity :=
   fun _ _ => AbsInt.add_kindSound
 
-theorem obl_depth_stack_identity_identity_holds : obl_depth_stack_identity_identity :=
-  fun _ _ => AbsInt.identity_kindSound "depth_stack" ⟨_, rfl, rfl⟩
+theorem obl_identity_exec_identity_holds : obl_identity_exec_identity :=
+  fun _ _ => ⟨AbsInt.identity_kindSound "depth_stack" ⟨_, rfl, rfl⟩,
+    AbsInt.identity_kindSound "stop_gradient" ⟨_, rfl, rfl⟩, AbsInt.identity_kindSound "stream" ⟨_, rfl, rfl⟩⟩
 
 theorem obl_scale_constant_identity_holds : obl_scale_constant_identity :=
   fun _ _ kf cHi cLo N0 => AbsInt.scale_kindSound kf cHi cLo N0
@@ -52,11 +53,5 @@ theorem obl_scale_step_identity_holds : obl_scale_step_identity :=
 
 theorem obl_reshape_bijection_identity_holds : obl_reshape_bijection_identity :=
   fun _ _ => AbsInt.reshape_kindSound
-
-theorem obl_stop_gradient_identity_identity_holds : obl_stop_gradient_identity_identity :=
-  fun _ _ => AbsInt.identity_kindSound "stop_gradient" ⟨_, rfl, rfl⟩
-
-theorem obl_stream_identity_identity_holds : obl_stream_identity_identity :=
-  fun _ _ => AbsInt.identity_kindSound "stream" ⟨_, rfl, rfl⟩
 
 end TensorEngine

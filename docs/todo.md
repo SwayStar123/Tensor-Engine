@@ -128,10 +128,10 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        check it against the "no per-group constant estimation" rule;
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
      pretrained derivation on the adapter stack and a case where an override changes a rule;
-   - composition theorem (task 70, `docs/formalization.md`): the open per-kind obligations
-     (`python -m tensor_engine.claims.obligations --queue <file>`); a step obligation with a live parameter (linear);
-     depth_stack's step, whose change rule is the uniformly-read share (`UNIFORM_WEIGHT`), not its executed change;
-     Lyapunov so an input certificate of higher moment order than a node needs is not UNKNOWN;
+   - composition theorem (task 70, `docs/formalization.md`): 93 open obligations (`python -m
+     tensor_engine.claims.obligations --queue <file>`); order lowering; interpreted stated assumptions (a
+     precondition that may read `asm`, and `stated` filled from the rule's assumptions); depth_stack / depth_push
+     step rules certify the read share, not the executed change; a two-sided step witness;
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
    - init positivity: the survey (`python tools/positivity_init_survey.py --no-frontier --models

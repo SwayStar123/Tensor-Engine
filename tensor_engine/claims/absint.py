@@ -89,11 +89,11 @@ ABSINT_STEP_SWEEP = Claim(
 ABSINT_WITNESS = Claim(
     name="absint_witness",
     used_by=_USED_BY,
-    statement=("The init theorem is not vacuous: on the width ray, an all-ones input of size ⌈N⌉, the engine's Mlp2 "
-               "hidden linear op with iid N(0, 1/N) weights (its output exactly N(0, ⌈N⌉/N) per entry), a relu on it "
-               "and the residual add of the two run with every tensor known (two-sided except the add, whose inputs "
-               "do not dominate), and every executed tensor's expected mean square lies within its certificate, the "
-               "exponents the engine's."),
+    statement=("The init theorem is not vacuous: on the width ray, an all-ones input of size ⌈N⌉ through the engine's "
+               "Mlp2 ops (a Gaussian linear map, an activation, a residual add, a scale by N^(-1/2), a second "
+               "Gaussian linear map on the random activation output, a second activation) runs with every tensor "
+               "known, and every executed tensor's expected mean square lies within its certificate, the exponents "
+               "the engine's (nonzero from the scale on)."),
     terms=(),
     lean_identity=("∀ asm : String → Prop, certRun witnessEnv witnessNodes = some witnessFinal ∧ "
                    "(∀ i (hi : i < witnessFinal.length), ConcE AbsInt.wA (fun _ => 1) asm gaussianEntries "
@@ -113,10 +113,10 @@ ABSINT_STEP_WITNESS = Claim(
     name="absint_step_witness",
     used_by=_STEP_USED_BY,
     statement=("The step theorem is not vacuous: on the width ray, an unchanged all-ones input, the engine's Mlp2 "
-               "hidden linear op with Gaussian init weights and an independent Gaussian update of the node's "
-               "declared update exponent, and a stop_gradient on it run with every step value known and the "
-               "linear output changed, and every tensor's init and change lie within its step value (upper only: "
-               "the op declares the sign structure, so the rule's change exponent exceeds the true one)."),
+               "hidden linear op declared with an independent update structure, Gaussian init weights and an "
+               "independent Gaussian update of the node's declared update exponent, and a stop_gradient on it run "
+               "with every step value known and the linear output changed, two-sided and tight (Θ(N^(-1/2)) RMS "
+               "change), and every tensor's init and change lie within its step value in expected moment."),
     terms=(),
     lean_identity=("∀ asm : String → Prop, stepRun stepDecl [stepIn] stepNodes = some stepFinal ∧ "
                    "stepOut.2.changed ∧ ∀ i (hi : i < stepFinal.length), StepConc AbsInt.wA (fun _ => 1) asm "

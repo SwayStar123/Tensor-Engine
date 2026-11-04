@@ -1,13 +1,14 @@
-/- Non-vacuity of the step theorem with a live parameter: a two-node graph on the width ray (`W_h1` with fresh
-   Gaussian init weights and an independent Gaussian update of variance N^(-2) on an unchanged all-ones input, then a
-   stop_gradient), every step value known, `W_h1`'s output changed, the hypotheses of `absint_step_of_kinds`
-   discharged by `linear_step_kindSound` and `identity_stepKindSound`, so its conclusion holds there. -/
+/- Non-vacuity of the step theorem with a live parameter: a two-node graph on the width ray (`W_h1` declaring the
+   "independent" update structure, with fresh Gaussian init weights and an independent Gaussian update of variance
+   N^(-2) on an unchanged all-ones input, then a stop_gradient), every step value known, `W_h1`'s output changed with
+   a two-sided Θ(N^(-1/2)) change, the hypotheses of `absint_step_of_kinds` discharged by `linear_step_kindSound` and
+   `identity_stepKindSound`, so its conclusion holds there. -/
 import TensorEngine.AbsInt.Kinds.StepLinear
 import TensorEngine.Proofs.RuleCheck.ConcreteRule
 
 namespace TensorEngine.AbsInt
 
-open Rules Exp MeasureTheory ProbabilityTheory Pre
+open Rules Exp MeasureTheory Pre
 
 /-- Known values pass `mapM id` unchanged. -/
 theorem mapM_ok_map {α : Type} (cs : List α) : (cs.map Except.ok).mapM id = (.ok cs : Except String _) := by
@@ -27,26 +28,6 @@ theorem StepNode.transfer_of_certify {Ω : Type*} {d : UpdateDecl} {n : StepNode
   rw [hm, h]
   rfl
 
-/-- Scaled iid standard Gaussians `c ω (g l)` at distinct coordinates: in L², pairwise orthogonal, second moment
-    `c²`. -/
-theorem gaussian_scaled_row {n : ℕ} (g : Fin n → ℕ × ℕ) (hg : Function.Injective g) (c : ℝ) :
-    (∀ l, MemLp (fun ω : ℕ × ℕ → ℝ => c * ω (g l)) 2 gaussianEntries) ∧
-      (∀ l l', l ≠ l' → ∫ ω, c * ω (g l) * (c * ω (g l')) ∂gaussianEntries = 0) ∧
-      ∀ l, ∫ ω, (c * ω (g l)) ^ 2 ∂gaussianEntries = c ^ 2 := by
-  let _ : MeasureSpace (ℕ × ℕ → ℝ) := ⟨gaussianEntries⟩
-  have : IsProbabilityMeasure (volume : Measure (ℕ × ℕ → ℝ)) := (inferInstance : IsProbabilityMeasure gaussianEntries)
-  have hind : iIndepFun (fun q (ω : ℕ × ℕ → ℝ) => ω q) gaussianEntries :=
-    iIndepFun_infinitePi (P := fun _ => gaussianReal 0 1) (X := fun _ => id) fun _ => measurable_id
-  have hrow : iIndepFun (fun (l : Fin n) (ω : ℕ × ℕ → ℝ) => ω (g l)) gaussianEntries := hind.precomp hg
-  obtain ⟨hL2, hmean, hvar, -⟩ := gaussian_row_hypotheses (n := n) 1 0 (fun l (ω : ℕ × ℕ → ℝ) => ω (g l)) 0
-    (fun l => ⟨(measurable_pi_apply (g l)).aemeasurable, Measure.infinitePi_map_eval _ (g l)⟩) hrow
-  have horth := uncorrelated_of_iIndepFun _ hL2 hrow hmean
-  refine ⟨fun l => (hL2 l).const_mul _, fun l l' h => ?_, fun l => ?_⟩
-  · simp only [mul_mul_mul_comm, integral_const_mul]
-    rw [show (∫ ω, ω (g l) * ω (g l') ∂gaussianEntries) = 0 from horth l l' h, mul_zero]
-  · simp only [mul_pow, integral_const_mul]
-    rw [show (∫ ω, ω (g l) ^ 2 ∂gaussianEntries) = 1 from (hvar l).trans NNReal.coe_one, mul_one]
-
 /-- The width `⌈N⌉`. -/
 noncomputable abbrev wdim : ℝ → ℕ := fun N => ⌈N⌉₊
 
@@ -60,13 +41,17 @@ noncomputable def stepDecl : UpdateDecl where
   moment p k := if p = "W_h1" ∧ k = 2 then some (Mlp2.width (-1), 1) else none
   cross _ _ := none
 
-/-- `W_h1` (`witnessNode`) at step t, its weights `W0 + U`, the change constants `linearStepκΔ` one-sided (its
-    declared structure "sign" gives the gain fan_in, above the independent update's fan_in/2). -/
+/-- `Mlp2`'s assumptions with `W_h1`'s update structure declared "independent". -/
+def indepAssumptions : Assumptions := { Mlp2.assumptions with structures := [("W_h1", "independent")] }
+
+/-- `W_h1` (`witnessNode`) declaring "independent" updates, at step t its weights `W0 + U`, the change constants
+    `linearStepκΔ` two-sided (the independent structure's gain fan_in/2 is the update's true gain). -/
 noncomputable def linearStepNode : StepNode (ℕ × ℕ → ℝ) :=
   { witnessNode with
+    op := { witnessNode.op with ctx := { witnessNode.op.ctx with assumptions := indepAssumptions } }
     execT := fun U => linearExec wdim wdim (fun _ => 1) fun N ω i l =>
       N ^ (-1/2 : ℝ) * ω (i, l) + updateRows U "W_h1" wdim N ω i l
-    κΔ := linearStepκΔ witnessConsts false }
+    κΔ := linearStepκΔ witnessConsts true }
 
 /-- A stop_gradient of tensor 1, the identity at init and at step t. -/
 def stopNode : StepNode (ℕ × ℕ → ℝ) where
@@ -81,8 +66,12 @@ noncomputable def stepNodes : List (StepNode (ℕ × ℕ → ℝ)) := [linearSte
 /-- The input: all ones, exactly Θ(1), unchanged. -/
 def stepIn : StepCert := (⟨Exp.one, 1, some 1, 1, []⟩, ⟨(none, none, none, none), 2, 0, some 1, 1, []⟩)
 
-/-- `W_h1`'s output: Θ(1) at init, a shared change of exponent 0 (upper constant 2). -/
-def stepOut : StepCert := (⟨Exp.one, 2, some 1, 1, []⟩, ⟨(some Exp.one, none, none, none), 2, 2, none, 1, []⟩)
+/-- `W_h1`'s output: Θ(1) at init, a shared change of exponent width^(-1/2) with constants `[1, 2]`. -/
+def stepOut : StepCert :=
+  (⟨Exp.one, 2, some 1, 1, []⟩, ⟨(some (Mlp2.width (-1/2)), none, none, none), 2, 2, some 1, 1, []⟩)
+
+/-- The change certificate is two-sided, so `absint_step_witness` bounds `W_h1`'s change from both sides. -/
+theorem stepOut_twoSided : stepOut.2.lo.isSome := rfl
 
 def stepFinal : List (Except String StepCert) := [.ok stepIn, .ok stepOut, .ok stepOut]
 
@@ -91,7 +80,7 @@ noncomputable def stepNet0 : Net (ℕ × ℕ → ℝ) where
   dim _ := wdim
   val
     | 0 => fun _ _ _ => 1
-    | _ => fun N ω => witnessNode.exec N ω [fun _ => 1]
+    | _ => fun N ω => linearStepNode.exec N ω [fun _ => 1]
 
 noncomputable def stepNet : Net (ℕ × ℕ → ℝ) where
   dim _ := wdim
@@ -100,18 +89,22 @@ noncomputable def stepNet : Net (ℕ × ℕ → ℝ) where
     | _ => fun N ω => linearStepNode.execT stepUpdate N ω [fun _ => 1]
 
 theorem stepRun_witness : stepRun stepDecl [stepIn] stepNodes = some stepFinal := by
-  have h1 : linearStepNode.rule.rule [stepIn.val] = some (Exp.one, (some Exp.one, none, none, none)) :=
-    (by decide +kernel : (changeNode witnessNode.op.op [0] witnessNode.op.p witnessNode.op.ctx).rule
-      [(Exp.one, none, none, none, none)] = some (Exp.one, some Exp.one, none, none, none))
-  have h2 : stopNode.rule.rule [stepOut.val] = some (Exp.one, (some Exp.one, none, none, none)) :=
+  have h1 : linearStepNode.rule.rule [stepIn.val] = some (Exp.one, (some (Mlp2.width (-1/2)), none, none, none)) :=
+    (by decide +kernel : (changeNode linearStepNode.op.op [0] linearStepNode.op.p linearStepNode.op.ctx).rule
+      [(Exp.one, none, none, none, none)] = some (Exp.one, some (Mlp2.width (-1/2)), none, none, none))
+  have h2 : stopNode.rule.rule [stepOut.val] = some (Exp.one, (some (Mlp2.width (-1/2)), none, none, none)) :=
     (by decide +kernel : (changeNode { kind := "stop_gradient" } [1] none {}).rule
-      [(Exp.one, some Exp.one, none, none, none)] = some (Exp.one, some Exp.one, none, none, none))
+      [(Exp.one, some (Mlp2.width (-1/2)), none, none, none)] =
+        some (Exp.one, some (Mlp2.width (-1/2)), none, none, none))
+  have h2s : linearStepNode.twoSided stepDecl [stepIn] = true := by
+    simp [StepNode.twoSided, StepNode.live, stepIn, DCert.changed, linearStepNode, witnessNode, Mlp2.linear,
+      GOp.toFOp]
   have t1 : linearStepNode.transfer stepDecl [.ok stepIn] = .ok stepOut :=
     StepNode.transfer_of_certify (cs := [_])
       (by simp [StepNode.missing, StepNode.live, stepIn, DCert.changed, stepDecl, linearStepNode, witnessNode,
         Mlp2.linear, GOp.toFOp])
       (by
-        simp only [StepNode.certify, List.map_cons, List.map_nil, h1, Option.map_some]
+        simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, Option.map_some, ite_true]
         norm_num [Cert.of, linearStepNode, witnessNode, linearκ, linearStepκΔ, witnessConsts, stepIn, stepOut])
   have t2 : stopNode.transfer stepDecl [.ok stepOut] = .ok stepOut :=
     StepNode.transfer_of_certify (cs := [_])
@@ -147,19 +140,19 @@ theorem stepUpdate_momentSat : stepDecl.MomentSat wA (fun _ => 1) gaussianEntrie
 
 /-- **The step theorem has a nondegenerate instance**: on the width ray, an unchanged all-ones input → `W_h1` with
     fresh Gaussian init weights and an independent Gaussian update of variance `N^(-2)` (its declared `mu`) → a
-    stop_gradient runs to `stepFinal` (every value known, `W_h1`'s output changed in the shared channel), the hypotheses
-    of `absint_step_of_kinds` hold with each node's precondition discharged, and its conclusion holds: every tensor's
-    init and change lie within its step value. -/
+    stop_gradient runs to `stepFinal` (every value known, `W_h1`'s output changed in the shared channel, two-sided:
+    `stepOut_twoSided`), the hypotheses of `absint_step_of_kinds` hold with each node's precondition discharged, and
+    its conclusion holds: every tensor's init and change lie within its step value. -/
 theorem absint_step_witness (asm : String → Prop) :
     stepRun stepDecl [stepIn] stepNodes = some stepFinal ∧ stepOut.2.changed ∧
       ∀ i (hi : i < stepFinal.length),
         StepConc wA (fun _ => 1) asm gaussianEntries (.of stepNet0 stepNet i) stepFinal[i] := by
-  have hlin := freshGaussianLinear_witness asm
+  have hlin := freshGaussianLinear_gaussian (n := linearStepNode.toNode) asm rfl rfl rfl rfl rfl rfl rfl
   refine ⟨stepRun_witness, rfl, absint_step_of_kinds (fun _ => zero_le_one) stepDecl gaussianEntries stepUpdate
     stepUpdate_momentSat stepNet0 stepNet (fun a b e C h => by simp [stepDecl] at h) stepNodes [stepIn] stepFinal
     stepRun_witness (fun i hi => ?_) (fun k hk => ?_) (fun k hk => ?_) fun k hk => ?_⟩
   · obtain rfl : i = 0 := by simpa using hi
-    refine ⟨hlin.2.1, fun _ => ⟨fun N _ _ => ?_, fun l hl => ?_, fun N _ _ => ?_⟩⟩
+    refine ⟨hlin.2, fun _ => ⟨fun N _ _ => ?_, fun l hl => ?_, fun N _ _ => ?_⟩⟩
     · exact (integrable_const 0).congr (Filter.Eventually.of_forall fun ω => by
         simp [dmom, stepIn, Tensor.of, stepNet0, stepNet])
     · rw [← Option.some.inj hl]
@@ -169,37 +162,33 @@ theorem absint_step_witness (asm : String → Prop) :
     interval_cases k <;> exact fun _ _ => rfl
   · simp only [stepNodes, List.length_cons, List.length_nil] at hk
     interval_cases k <;> exact fun _ _ => rfl
-  have hug : updateGains (fans linearStepNode.op.op).1 (fans linearStepNode.op.op).2 "sign"
-      (positionsOf linearStepNode.op.op) none = pure [Mlp2.width 1] :=
+  have hug : updateGains (fans linearStepNode.op.op).1 (fans linearStepNode.op.op).2 "independent"
+      (positionsOf linearStepNode.op.op) none = pure [Mlp2.width (1 / 2)] :=
     eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
   have hpg : propagationGain (fans linearStepNode.op.op).1 (fans linearStepNode.op.op).2
       (shareOf linearStepNode.op.op linearStepNode.op.ctx.assumptions) = pure (Mlp2.width (1 / 2)) :=
     eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)
+  have hf : (fans linearStepNode.op.op).1 = Mlp2.width 1 := rfl
+  have hgu : 2 * val wA (fun _ => 1) (Mlp2.width (1 / 2)) = val wA (fun _ => 1) (fans linearStepNode.op.op).1 := by
+    simp only [hf, val_wwidth]
+    norm_num
   simp only [stepNodes, List.length_cons, List.length_nil] at hk
   interval_cases k
   · show ∃ pre, StepKindSound linearStepNode.op.op.kind pre ∧ pre wA (fun _ => 1) stepDecl linearStepNode
       gaussianEntries stepUpdate [(0, .of stepNet0 stepNet 0)] wdim
-    refine ⟨_, linear_step_kindSound witnessConsts witnessConsts false, 0, _, _, _, _, "W_h1", _, "sign", none,
-      Mlp2.width 1, Mlp2.width (1 / 2), fun _ => 1, fun N => N ^ (-1 : ℝ), fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), rfl, hlin.1, rfl,
-      rfl, rfl, rfl, rfl, rfl, rfl, rfl, hug, hpg, rfl, rfl, rfl, one_pos, one_pos, one_pos,
-      fun N hN => ⟨fun _ => memLp_const 1, fun i => ?_⟩, ?_, fun h => absurd h (by decide), fun N hN _ => ?_⟩
-    · obtain ⟨hL2, horth, hvar⟩ := gaussian_scaled_row (n := ⌈N⌉₊) (fun l => (⌈N⌉₊ + (i * ⌈N⌉₊ + l), 0))
-        (fun l l' h => Fin.ext (by simpa using h)) (N ^ (-1 : ℝ))
-      refine ⟨hL2, horth, hvar, ?_⟩
-      show IndepFun (fun ω (l : Fin ⌈N⌉₊) => updateRows stepUpdate "W_h1" wdim N ω i l) (fun _ _ => (1 : ℝ))
-        gaussianEntries
-      exact indepFun_const_right _ _
-    · have hf : (fans linearStepNode.op.op).1 = Mlp2.width 1 := rfl
-      simp only [hf, val_wwidth]
+    refine ⟨_, linear_step_kindSound witnessConsts witnessConsts true, 0, _, _, _, _, "W_h1", _, "independent", none,
+      Mlp2.width (1 / 2), Mlp2.width (1 / 2), fun _ => 1, fun N => N ^ (-1 : ℝ),
+      fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), rfl, hlin.1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hug, hpg, rfl,
+      rfl, rfl, one_pos, one_pos, one_pos,
+      fun N _ => gaussian_freshRows _ (fun N i l => (⌈N⌉₊ + (i * ⌈N⌉₊ + l), 0))
+        fun i l l' h => Fin.ext (by simpa using h), hgu.ge, fun _ => hgu, fun N hN _ => ?_⟩
+    have hN' : 0 < N := by linarith
+    simp only [hf, val_wwidth, val_one, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one, one_mul, one_pow,
+      le_refl, and_true, witnessConsts, Tensor.of, stepNet0]
+    refine ⟨Nat.ceil_pos.mpr (by linarith), Nat.le_ceil N, ?_, ?_⟩
+    · linarith [Nat.ceil_lt_add_one hN'.le]
+    · rw [← Real.rpow_natCast, ← Real.rpow_mul hN'.le]
       norm_num
-    · have hN' : 0 < N := by linarith
-      have hf : (fans linearStepNode.op.op).1 = Mlp2.width 1 := rfl
-      simp only [hf, val_wwidth, val_one, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one, one_mul, one_pow,
-        le_refl, and_true, witnessConsts, Tensor.of, stepNet0]
-      refine ⟨Nat.ceil_pos.mpr (by linarith), Nat.le_ceil N, ?_, ?_⟩
-      · linarith [Nat.ceil_lt_add_one hN'.le]
-      · rw [← Real.rpow_natCast, ← Real.rpow_mul hN'.le]
-        norm_num
   · exact ⟨_, identity_stepKindSound "stop_gradient" ⟨_, rfl, rfl⟩ ⟨_, rfl, rfl⟩, 1, _, rfl,
       ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩
 

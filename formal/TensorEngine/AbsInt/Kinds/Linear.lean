@@ -161,6 +161,35 @@ noncomputable def gaussianEntries : Measure (ℕ × ℕ → ℝ) := Measure.infi
 
 instance : IsProbabilityMeasure gaussianEntries := by unfold gaussianEntries; infer_instance
 
+/-- Scaled iid standard Gaussians `c ω (g l)` at distinct coordinates: in L², pairwise orthogonal, second moment
+    `c²`. -/
+theorem gaussian_scaled_row {n : ℕ} (g : Fin n → ℕ × ℕ) (hg : Function.Injective g) (c : ℝ) :
+    (∀ l, MemLp (fun ω : ℕ × ℕ → ℝ => c * ω (g l)) 2 gaussianEntries) ∧
+      (∀ l l', l ≠ l' → ∫ ω, c * ω (g l) * (c * ω (g l')) ∂gaussianEntries = 0) ∧
+      ∀ l, ∫ ω, (c * ω (g l)) ^ 2 ∂gaussianEntries = c ^ 2 := by
+  let _ : MeasureSpace (ℕ × ℕ → ℝ) := ⟨gaussianEntries⟩
+  have : IsProbabilityMeasure (volume : Measure (ℕ × ℕ → ℝ)) := (inferInstance : IsProbabilityMeasure gaussianEntries)
+  have hind : iIndepFun (fun q (ω : ℕ × ℕ → ℝ) => ω q) gaussianEntries :=
+    iIndepFun_infinitePi (P := fun _ => gaussianReal 0 1) (X := fun _ => id) fun _ => measurable_id
+  have hrow : iIndepFun (fun (l : Fin n) (ω : ℕ × ℕ → ℝ) => ω (g l)) gaussianEntries := hind.precomp hg
+  obtain ⟨hL2, hmean, hvar, -⟩ := gaussian_row_hypotheses (n := n) 1 0 (fun l (ω : ℕ × ℕ → ℝ) => ω (g l)) 0
+    (fun l => ⟨(measurable_pi_apply (g l)).aemeasurable, Measure.infinitePi_map_eval _ (g l)⟩) hrow
+  have horth := uncorrelated_of_iIndepFun _ hL2 hrow hmean
+  refine ⟨fun l => (hL2 l).const_mul _, fun l l' h => ?_, fun l => ?_⟩
+  · simp only [mul_mul_mul_comm, integral_const_mul]
+    rw [show (∫ ω, ω (g l) * ω (g l') ∂gaussianEntries) = 0 from horth l l' h, mul_zero]
+  · simp only [mul_pow, integral_const_mul]
+    rw [show (∫ ω, ω (g l) ^ 2 ∂gaussianEntries) = 1 from (hvar l).trans NNReal.coe_one, mul_one]
+
+/-- Rows of scaled iid Gaussians `c N ω (g N i l)`, distinct coordinates within a row, against the all-ones input:
+    fresh at `N` with second moment `c²`. -/
+theorem gaussian_freshRows {d m : ℝ → ℕ} (c : ℝ → ℝ) (g : ℝ → ℕ → ℕ → ℕ × ℕ) {N : ℝ}
+    (hg : ∀ i, Function.Injective fun l : Fin (d N) => g N i l) :
+    FreshRows gaussianEntries d m (fun _ _ _ => 1) (fun N ω i l => c N * ω (g N i l)) c N :=
+  ⟨fun _ => memLp_const 1, fun i =>
+    let h := gaussian_scaled_row (fun l : Fin (d N) => g N i l) (hg i) (c N)
+    ⟨h.1, h.2.1, h.2.2, indepFun_const_right _ _⟩⟩
+
 /-- The witness's constants: fan-in within `[1, 2] N`, `s²` and `k²` exact, from `N = 1`. -/
 def witnessConsts : LinearConsts := ⟨1, 2, 1, 1, 1, 1, 1⟩
 
@@ -177,40 +206,26 @@ abbrev wA : Finset String := {"width"}
 theorem val_wwidth (q : ℚ) : val wA (fun _ => 1) (Mlp2.width q) = q := by
   simp [val, Mlp2.width, Exp.get]
 
-/-- **`freshGaussianLinear` is satisfiable on a growing ray**: on width `⌈N⌉` with iid Gaussian weights of variance
-    `N^(-1)`, the engine's `W_h1` op and an all-ones input (within the exact certificate of exponent 1), the
-    precondition holds and the rule certifies the output. -/
-theorem freshGaussianLinear_witness (asm : String → Prop) :
-    freshGaussianLinear witnessConsts wA (fun _ => 1) witnessNode gaussianEntries
+/-- **`freshGaussianLinear` is satisfiable on a growing ray**, for any op of σ = width^(-1/2), fan-in width,
+    factor 1, no pretrained part and no weight reuse, executed on width `⌈N⌉` with iid Gaussian weights of variance
+    `N^(-1)`: on an all-ones input (within the exact certificate of exponent 1) the precondition holds. -/
+theorem freshGaussianLinear_gaussian (asm : String → Prop) {n : Node (ℕ × ℕ → ℝ)} {mu g : Option Exp}
+    (hp : n.op.p = some ⟨some (Mlp2.width (-1/2)), mu, g⟩) (hng : pretrainedShape n.op.p = false)
+    (hf : n.op.ctx.factor = some Exp.one) (hcoh : initCoherent n.op.op n.op.ctx.assumptions = false)
+    (hfan : (fans n.op.op).1 = Mlp2.width 1) (hexec : n.exec = witnessNode.exec) (hκ : n.κ = linearκ witnessConsts) :
+    freshGaussianLinear witnessConsts wA (fun _ => 1) n gaussianEntries
         ⟨[fun N => ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => ⌈N⌉₊) ∧
-      Conc wA (fun _ => 1) asm gaussianEntries (fun N => ⌈N⌉₊) (fun _ _ _ => 1) ⟨Exp.one, 1, some 1, 1, []⟩ ∧
-      ∃ c, witnessNode.certify [⟨Exp.one, 1, some 1, 1, []⟩] = some c := by
-  let _ : MeasureSpace (ℕ × ℕ → ℝ) := ⟨gaussianEntries⟩
-  have : IsProbabilityMeasure (volume : Measure (ℕ × ℕ → ℝ)) := (inferInstance : IsProbabilityMeasure gaussianEntries)
+      Conc wA (fun _ => 1) asm gaussianEntries (fun N => ⌈N⌉₊) (fun _ _ _ => 1) ⟨Exp.one, 1, some 1, 1, []⟩ := by
   have hceil : ∀ N : ℝ, 1 ≤ N → 0 < ⌈N⌉₊ := fun N hN => Nat.ceil_pos.mpr (by linarith)
   have hms1 : ∀ N : ℝ, 1 ≤ N → ms ⌈N⌉₊ (fun _ => (1 : ℝ)) = 1 := fun N hN => by
     have : (⌈N⌉₊ : ℝ) ≠ 0 := by have := hceil N hN; positivity
     simp [ms, this]
-  have hlaw : ∀ q, HasLaw (fun ω : ℕ × ℕ → ℝ => ω q) (gaussianReal 0 1) gaussianEntries := fun q =>
-    ⟨(measurable_pi_apply q).aemeasurable, Measure.infinitePi_map_eval _ q⟩
-  have hind : iIndepFun (fun q (ω : ℕ × ℕ → ℝ) => ω q) gaussianEntries :=
-    iIndepFun_infinitePi (P := fun _ => gaussianReal 0 1) (X := fun _ => id) fun _ => measurable_id
-  refine ⟨⟨_, _, _, _, _, _, fun _ => 1, fun N => N ^ (-1/2 : ℝ), fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    inferInstance, one_pos, one_pos, one_pos, fun N hN => ⟨fun l => memLp_const 1, fun i => ?_⟩,
-    fun N hN hN0 => ?_⟩, fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, ?_⟩
-  · have hrow : iIndepFun (fun (l : Fin ⌈N⌉₊) (ω : ℕ × ℕ → ℝ) => ω (i, l)) gaussianEntries :=
-      hind.precomp fun l l' h => Fin.ext (by simpa using h)
-    obtain ⟨hL2, hmean, hvar, -⟩ :=
-      gaussian_row_hypotheses (n := ⌈N⌉₊) 1 0 (fun (l : Fin ⌈N⌉₊) (ω : ℕ × ℕ → ℝ) => ω (i, l)) 0 (fun l => hlaw _) hrow
-    have horth := uncorrelated_of_iIndepFun _ hL2 hrow hmean
-    refine ⟨fun l => (hL2 l).const_mul _, fun l l' h => ?_, fun l => ?_, indepFun_const_right _ _⟩
-    · simp only [mul_mul_mul_comm, integral_const_mul]
-      rw [show (∫ ω, ω (i.val, l.val) * ω (i.val, l'.val) ∂gaussianEntries) = 0 from horth l l' h, mul_zero]
-    · simp only [mul_pow, integral_const_mul]
-      rw [show (∫ ω, ω (i.val, l.val) ^ 2 ∂gaussianEntries) = 1 from (hvar l).trans NNReal.coe_one, mul_one]
+  refine ⟨⟨_, _, _, _, _, _, fun _ => 1, fun N => N ^ (-1/2 : ℝ), fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), rfl,
+    rfl, hp, hng, hf, hcoh, hexec, hκ, inferInstance, one_pos, one_pos, one_pos,
+    fun N _ => gaussian_freshRows _ (fun _ i l => (i, l)) fun i l l' h => Fin.ext (by simpa using h),
+    fun N hN hN0 => ?_⟩, fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩⟩
   · have hN' : 0 < N := by linarith
-    have hf : (fans witnessNode.op.op).1 = Mlp2.width 1 := rfl
-    simp only [hf, val_wwidth, val_one, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one, one_mul, one_pow,
+    simp only [hfan, val_wwidth, val_one, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one, one_mul, one_pow,
       le_refl, and_true, witnessConsts]
     refine ⟨hceil N hN, Nat.le_ceil N, ?_, ?_⟩
     · linarith [Nat.ceil_lt_add_one hN'.le]
@@ -220,8 +235,19 @@ theorem freshGaussianLinear_witness (asm : String → Prop) :
   · simp at hl
     simp [← hl]
   · simp [ems, hms1 N hN]
-  · have : ((forwardNode witnessNode.op.op witnessNode.op.inputs witnessNode.op.p witnessNode.op.ctx).rule
-        [Exp.one]).isSome = true := by decide +kernel
-    exact Option.isSome_iff_exists.mp (by simpa [Node.certify, Node.rule] using this)
+
+/-- **`freshGaussianLinear` is satisfiable on a growing ray**: on width `⌈N⌉` with iid Gaussian weights of variance
+    `N^(-1)`, the engine's `W_h1` op and an all-ones input (within the exact certificate of exponent 1), the
+    precondition holds and the rule certifies the output. -/
+theorem freshGaussianLinear_witness (asm : String → Prop) :
+    freshGaussianLinear witnessConsts wA (fun _ => 1) witnessNode gaussianEntries
+        ⟨[fun N => ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => ⌈N⌉₊) ∧
+      Conc wA (fun _ => 1) asm gaussianEntries (fun N => ⌈N⌉₊) (fun _ _ _ => 1) ⟨Exp.one, 1, some 1, 1, []⟩ ∧
+      ∃ c, witnessNode.certify [⟨Exp.one, 1, some 1, 1, []⟩] = some c := by
+  obtain ⟨hpre, hin⟩ := freshGaussianLinear_gaussian (n := witnessNode) asm rfl rfl rfl rfl rfl rfl rfl
+  refine ⟨hpre, hin, ?_⟩
+  have : ((forwardNode witnessNode.op.op witnessNode.op.inputs witnessNode.op.p witnessNode.op.ctx).rule
+      [Exp.one]).isSome = true := by decide +kernel
+  exact Option.isSome_iff_exists.mp (by simpa [Node.certify, Node.rule] using this)
 
 end TensorEngine.AbsInt

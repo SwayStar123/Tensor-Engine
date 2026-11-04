@@ -13,13 +13,11 @@ namespace TensorEngine
 #print axioms absint_step_witness_identity_holds
 #print axioms obl_act_gaussian_input_identity_holds
 #print axioms obl_add_dominant_identity_holds
-#print axioms obl_depth_stack_identity_identity_holds
+#print axioms obl_identity_exec_identity_holds
 #print axioms obl_scale_constant_identity_holds
 #print axioms obl_linear_fresh_gaussian_identity_holds
 #print axioms obl_grouped_fresh_gaussian_identity_holds
 #print axioms obl_reshape_bijection_identity_holds
-#print axioms obl_stop_gradient_identity_identity_holds
-#print axioms obl_stream_identity_identity_holds
 #print axioms obl_identity_step_identity_holds
 #print axioms obl_reshape_step_identity_holds
 #print axioms obl_scale_step_identity_holds

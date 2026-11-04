@@ -1,9 +1,9 @@
 # Done
 - **Composition theorem, an abstract interpreter (task 70, 2026-11-04).** Certificates (exponent, explicit
-  constants, threshold, stated assumptions, or UNKNOWN) over the generated rules; one induction proves the composed
-  init derivation and t steps sound given per-kind obligations, the exponents being `propagate`'s and the sweep's.
-  Generated obligations, 12 of 85 proved (linear, grouped, act, add, scale, reshape, identity kinds; identity, reshape,
-  scale at step), a nondegenerate 3-node witness, and the open queue (`obligations --queue`).
+  constants, threshold, or UNKNOWN) over the generated rules; one induction proves the composed init derivation and t
+  steps sound given per-kind obligations, exponents `propagate`'s and the sweep's. 106 generated obligations, 13
+  proved (linear, grouped, act on Gaussian mixtures, add, scale, reshape, identity; at step stop_gradient, reshape,
+  scale, linear with a live update), nondegenerate init and step witnesses, the open queue (`obligations --queue`).
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the

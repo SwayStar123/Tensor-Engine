@@ -13,6 +13,8 @@ import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..activations import ACTIVATIONS
+
 ABSINT = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "AbsInt"
 
 CONVENTIONS = ("Ray N ≥ 1. An init certificate (e; lo, hi, N0) is `AbsInt.Holds`: lo N^(2e) ≤ q(N) ≤ hi N^(2e) for "
@@ -26,7 +28,8 @@ CONVENTIONS = ("Ray N ≥ 1. An init certificate (e; lo, hi, N0) is `AbsInt.Hold
                "node's order k, bounds E dmom_k(Δ), dmom_k(Δ) = Σ_j |Δ_j|^k / dim: lo Σ_c N^(k e_c) ≤ E dmom_k(Δ) ≤ "
                "hi Σ_c N^(k e_c) beyond N0 (lo only when two-sided). An input's change certificate is (e_c; hi_Δ, "
                "lo_Δ, N0_Δ) at order k. Every certificate bounds an expectation only (the expected mean square or "
-               "moment): a lower bound does not imply non-collapse in probability.")
+               "moment): a lower bound does not imply non-collapse in probability. \"Given G\": conditionally on a "
+               "sub-σ-algebra G, the quantities named with it (V_i, A, B) G-measurable.")
 
 
 @dataclass(frozen=True)
@@ -94,8 +97,8 @@ def _step(*args, **kwargs) -> Obligation:
 
 _LINEAR = ("(C : Pre.LinearConsts)",)
 _SCALE = ("(kf : ℝ → ℝ)", "(cHi cLo N0 : ℝ)")
-_GAUSSIAN_LOGITS = ("given G, the logits over n ∈ [c_n, C_n] N^size slots are jointly Gaussian, each of variance ≤ v "
-                    "a.s.")
+_GAUSSIAN_LOGITS = ("given G, the logits over n ∈ [c_n, C_n] N^size slots are jointly Gaussian with equal "
+                    "conditional means (e.g. centred), each of conditional variance ≤ v a.s.")
 _SOFTMAX_CHANGE = ("the logits z (init) and z + Δ (step t) have range max − min ≤ 2M a.s.; Δ has an order-k change "
                    "certificate whose every channel the rule requires ≤ 0 (the change O(1))")
 _SOFTMAX_BOUND = ("upper only, along the segment z + sΔ every weight is ≤ e^(2M)/n, so Σ_j |Δp_j|^k ≤ 2^(k−1) "
@@ -107,11 +110,12 @@ INIT: tuple[Obligation, ...] = (
           "Exponent ξ (ACT_RELU_FORWARD), exact: (ξ; lo_x/2, hi_x/2).",
           "relu_second_moment_of_symmetric act_relu_forward_identity_holds"),
     _init("act_gaussian_input", "act", "Act",
-          "fn with a Gaussian moment witness w (Z ~ N(0, v): E φ(Z)² ≤ hi_w v, and m(V) v ≤ E φ(Z)², m(V) > 0, for "
-          "v ≤ V where the rule requires a bounded input, every v otherwise); every input entry a centred Gaussian "
-          "scale mixture (law ∫ N(0, v) dρ(v), e.g. a fresh Gaussian linear map's output on an input independent of "
-          "its weights); for a bounded-input fn the mixing variances a.s. ≤ E ms(x); the witness's executed op "
-          "entrywise, the input's size.",
+          "fn with a Gaussian moment witness w (Z ~ N(0, v): E φ(Z)² ≤ hi_w v for every v; with a lower moment m, "
+          "m(V) E_ρ v ≤ E_ρ E φ(Z_v)² on every mixing law ρ meeting the witness's condition at M = E ms(x), M ≤ V "
+          "where the rule requires a bounded input: no condition for relu, silu, gelu, identity; E_ρ v² ≤ K M E_ρ v "
+          "for tanh, m(V) = 1/(1 + 3KV)); every input entry a centred Gaussian scale mixture (law ∫ N(0, v) dρ(v), "
+          "e.g. a fresh Gaussian linear map's output on an input independent of its weights); the witness's "
+          "executed op entrywise, the input's size.",
           "Exponent ξ: (ξ; m(hi_x) lo_x, hi_w hi_x, N0_x).",
           "act_silu_lower_identity_holds act_gelu_lower_identity_holds act_tanh_lower_identity_holds",
           pre="Pre.gaussianMixtureAct", params=("{fn : String}", "(w : Pre.ActMoments fn)"),
@@ -128,9 +132,9 @@ INIT: tuple[Obligation, ...] = (
           "B < 12; sin (ξ; lo_x(1 − e^(−2B))/(2B), hi_x); identity exact."),
     _init("act_saturating", "act", "Act",
           "fn ∈ {sigmoid, softplus, sqrt_softplus, hardsigmoid, bounded_decay}, symmetric entries, E ms(x) ≤ hi_x "
-          "(ξ ≤ 0).",
+          "(ξ ≤ 0); bounded_decay is min(exp(g_min sigmoid(x)), 1 − 2^(−24)), g_min < 0.",
           "Exponent 0, N0 = 1: sigmoid, hardsigmoid [1/8, 1]; softplus [(log 2)²/2, 2 hi_x + 2 (log 2)²]; "
-          "sqrt_softplus [(log 2)/2, √hi_x + log 2]; bounded_decay [e^(2 g_min), 1].",
+          "sqrt_softplus [(log 2)/2, √hi_x + log 2]; bounded_decay [min(e^(g_min), 1 − 2^(−24))², 1].",
           "act_sigmoid_forward_identity_holds act_softplus_forward_identity_holds "
           "act_hardsigmoid_forward_identity_holds bounded_decay_forward_identity_holds"),
     _init("add_orthogonal", "add", "Add",
@@ -139,8 +143,9 @@ INIT: tuple[Obligation, ...] = (
           "add_forward_identity_holds"),
     _init("add_dominant", "add", "Add",
           "Ops.biasAdd of two inputs of the output's size, measurable entries, any joint law.",
-          "Exponent max(α, β) (ADD_FORWARD): hi = 2(hi_a + hi_b); when b's exponent ≤ a's componentwise and "
-          "hi_b < lo_a, lo = (√lo_a − √hi_b)² (L² Minkowski), else lo = none.", "add_bound_identity_holds",
+          "Exponent max(α, β) (ADD_FORWARD): hi = 2(hi_a + hi_b); when b's exponent ≤ a's componentwise: if "
+          "hi_b < lo_a, lo = (√lo_a − √hi_b)² (L² Minkowski); else if b's exponent is strictly below a's along the "
+          "ray (gap g), lo = lo_a/4 beyond N0 = (4 hi_b/lo_a)^(1/(2g)); else lo = none.", "add_bound_identity_holds",
           pre="Pre.addDominant", proved_by="AbsInt.add_kindSound"),
     _init("attend_coherent", "attend", "Attn",
           "Weights p a softmax of init scores, values v_k sharing an input with the scores (the rule reads the "
@@ -153,16 +158,17 @@ INIT: tuple[Obligation, ...] = (
           "Exponent ATTEND_MEAN_PLUS_NOISE (value independence), two-sided with the claim's constants and N0 the "
           "inputs' max.", "attend_mean_plus_noise_identity_holds attend_noise_lower_identity_holds"),
     _init("bias_random_init", "bias score_bias", "Add",
-          "b iid mean zero, second moment in [a, b] N^(2σ), independent of x; Ops.biasAdd (score_bias: the table "
-          "entry at a fixed index).",
-          "Exponent max(ξ, σ), exact: lo = lo_x or a (dominant part), hi = hi_x + b.",
+          "b iid mean zero, second moment in [s_lo, s_hi] N^(2σ), independent of x; Ops.biasAdd (score_bias: the "
+          "table entry at a fixed index).",
+          "Exponent max(ξ, σ), exact: lo = lo_x (ξ > σ), s_lo (σ > ξ), lo_x + s_lo (tie); hi = hi_x + s_hi.",
           "add_forward_identity_of_indep"),
     _init("bias_zero_init", "bias score_bias", "Add",
           "b ≡ 0 at init (σ absent: the rule reads grown).",
           "Exponent max(ξ, grown): (lo_x, hi_x) when ξ ≥ grown, else upper only, hi = hi_x."),
     _init("offset_centered", "offset", "Add",
-          "Ops.offsetBy a constant c (exponent 0), E x_i = 0 (or c E x_i ≥ 0).",
-          "Exponent max(ξ, 0), two-sided: lo the dominant part's, hi = hi_x + c².", "add_forward_identity_holds"),
+          "Ops.offsetBy a constant c (exponent 0), E x_i = 0 for every entry i.",
+          "Exponent max(ξ, 0), two-sided: E ms = E ms(x) + c²; lo = lo_x (ξ > 0), c² (ξ < 0), lo_x + c² (ξ = 0); "
+          "hi = hi_x + c².", "add_forward_identity_holds"),
     _init("concat_parts", "concat", "Misc",
           "Any law; part sizes in [c_i, C_i] N^(s_i), total in [c_t, C_t] N^t, t = max s_i; Ops.concat2 nested.",
           "Exponent max_i(e_i + (s_i − t)/2), two-sided: lo = c_i lo_i / C_t (argmax part), hi = Σ_i C_i hi_i / c_t.",
@@ -189,7 +195,7 @@ INIT: tuple[Obligation, ...] = (
           "Operands with a coherent init component, not the same input: shared projection W (iid N(0, s²)), "
           "E‖x‖² = E‖x'‖² = n, E⟨x, x'⟩ = ρn, ρ ∈ [ρ₀, 1].",
           "Exponent α + β + size + κ: c (f d s² n)² ≤ E S² ≤ C (f d s² n)² (1 + 1/(ρ₀² d)), c, C from ρ₀ and "
-          "K = E[‖x‖²‖x'‖²]/n² (O2)."),
+          "K = E[‖x‖²‖x'‖²]/n²: find c and C."),
     _init("delta_rule_coherent", "delta_rule", "Attn",
           "q, k, v projections of shared per-position inputs (coherent average: the memory sum's aligned term); "
           "β constant.",
@@ -204,9 +210,9 @@ INIT: tuple[Obligation, ...] = (
     _init("depth_push_append", "depth_push", "Misc",
           "Pushed entry's exponent ≤ the stack's (the rule requires it), L entries; concatenation along entries.",
           "Exponent ξ_stack: lo = lo_stack L/(L+1), hi = max(hi_stack, hi_entry).", "concat_forward_identity_holds"),
-    _init("depth_stack_identity", "depth_stack", "Shape",
+    _init("identity_exec", "depth_stack stop_gradient stream", "Shape",
           "One input, no pretrained part, executed as the identity, the input's size.",
-          "Exponent ξ, the input's certificate.", pre="Pre.identityExec", proved_by="AbsInt.identity_kindSound"),
+          "Exponent ξ, the input's certificate.", proved_by="AbsInt.identity_kindSound"),
     _init("depth_read_uniform", "depth_read", "Misc",
           "σ absent (zero pseudo-query: weights exactly 1/m), sources pairwise uncorrelated, n stack sources plus "
           "one partial, m = n + 1.",
@@ -217,8 +223,8 @@ INIT: tuple[Obligation, ...] = (
           "Exponent x, upper only: hi = max_s hi_s.", "depthmix_convex_bound_identity_holds"),
     _init("dropout_independent_mask", "dropout", "Misc",
           "Mask independent of x, keep probability q, r² = (1−q)/q ∈ [ρ_lo, ρ_hi] N^(2ρ).",
-          "Exponent max(ξ, ξ + ρ), exact: E ms = (1 + r²) E ms(x); lo = lo_x max(1, ρ_lo [ρ ≥ 0]), "
-          "hi = hi_x (1 + ρ_hi).", "dropout_forward_identity_holds"),
+          "Exponent max(ξ, ξ + ρ), exact: E ms = (1 + r²) E ms(x); lo = lo_x (1 + ρ_lo) for ρ = 0, lo_x ρ_lo for "
+          "ρ > 0, lo_x for ρ < 0; hi = hi_x (1 + ρ_hi).", "dropout_forward_identity_holds"),
     _init("expand_copies", "expand", "Misc",
           "Ops.expandCopies, any law.", "Exponent ξ, exact: (lo_x, hi_x).", "expand_forward_identity_holds"),
     _init("feature_reduce_orthogonal", "feature_reduce", "Attn",
@@ -246,10 +252,12 @@ INIT: tuple[Obligation, ...] = (
     _init("softmax_attention_scores", "softmax", "Attn",
           "Scores s_j = τ n^(−1/2) ⟨W_q x, W_k x_j⟩, fresh iid N(0, 1/D) projections, ‖x‖², ‖x_j‖² ∈ [D/2, 2D]; "
           "Ops.causalSoftmaxRow.",
-          "Exponent −keys: 1/K ≤ E Σ_j p_j² ≤ C(τ)/K for n ≥ n₀ (O4)."),
+          "Exponent −keys: 1/K ≤ E Σ_j p_j² ≤ C(τ)/K for n ≥ n₀; find C(τ) and n₀."),
     _init("sink_softmax_bounded_sink", "sink_softmax", "Attn",
-          f"Sink logit deterministic, |b| ≤ B; {_GAUSSIAN_LOGITS} (n = K keys, size = keys).",
-          "Exponent −keys, two-sided: lo = 1/(C_n + 1)², hi = e^(8v + 2B)/c_n².",
+          f"Sink logit deterministic, |b| ≤ B; {_GAUSSIAN_LOGITS} (n = K keys, size = keys); the key logits "
+          "centred (conditional mean 0); ms over the K key weights (the sink's discarded).",
+          "Exponent −keys, two-sided: lo = (3/16) e^(−2B − 4√v)/C_n² (Σ_j p_j² ≥ (1 − p_sink)²/n, 1 − p_sink ≥ "
+          "e^(−B − |z̄|)/2, Chebyshev on z̄), hi = e^(8v + 2B)/c_n².",
           "sink_softmax_normalisation_identity_holds"),
     _init("sinkhorn_fixed_size", "sinkhorn", "Attn",
           "Copy axis n fixed (exponent 0), E ms(logits) ≤ hi_x, 4 e^(8H) eps ≤ 1 with H = √(2 n² hi_x); "
@@ -257,7 +265,8 @@ INIT: tuple[Obligation, ...] = (
           "Exponent 0: [(1/2)(4 e^(8H) n)^(−2), 1].", "sinkhorn_executed_identity_holds"),
     _init("sinkhorn_growing", "sinkhorn", "Attn",
           "n ∈ [c_n, C_n] N^size, iid N(0, v) logits, eps = 0, r rounds.",
-          "Exponent −size: c(v)/n² ≤ E ms(P) ≤ C(v)/n² for n ≥ n₀ and every r, or the true order (O5)."),
+          "Exponent −size: find c(v), C(v), n₀ with c(v)/n² ≤ E ms(P) ≤ C(v)/n² for n ≥ n₀ and every r, or the "
+          "true order."),
     _init("gain_bounded", "gain", "Misc",
           "Deterministic gain, w_i² ∈ [lo_w, hi_w] N^(2σ); Ops.gainMul.",
           "Exponent σ + ξ: [lo_w lo_x, hi_w hi_x].", "gain_forward_identity_holds"),
@@ -266,7 +275,7 @@ INIT: tuple[Obligation, ...] = (
           "Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)).", "gain_forward_identity_holds",
           pre="Pre.scale", params=_SCALE, proved_by="AbsInt.scale_kindSound"),
     _init("lerp_orthogonal", "lerp", "Misc",
-          "Deterministic w ∈ [w₋, w₊] (σ = 0), E⟨a, b⟩ = 0; Ops.lerpMix.",
+          "Deterministic w ∈ [w₋, w₊], 0 ≤ w₋ ≤ w₊ ≤ 1 (σ = 0), E⟨a, b⟩ = 0; Ops.lerpMix.",
           "Exponent max(α, σ + β, σ + α), exact: E ms = (1−w)² E ms(a) + w² E ms(b); lo = min((1−w₊)² lo_a, "
           "w₋² lo_b) (dominant part), hi = 3(hi_a + w₊²(hi_a + hi_b)).", "lerp_forward_identity_holds"),
     _init("linear_fresh_gaussian", "linear", "Linear",
@@ -303,7 +312,7 @@ INIT: tuple[Obligation, ...] = (
           "Coherent init component: E iid N(0, 1/n) (V × n), J uniform, h = E_J + r with r independent of E, "
           "E‖r‖² = ρ² n, x = h/rms(h), Y = (k E x)_J.",
           "Exponent σ + f + ξ + κ (LINEAR_INIT_COHERENT) for the own-row entry: c(ρ) k² n ≤ E Y² ≤ C(ρ) k² n for "
-          "n ≥ n₀ (O6).", "linear_init_coherent_identity_holds"),
+          "n ≥ n₀; find c(ρ), C(ρ), n₀.", "linear_init_coherent_identity_holds"),
     _init("hyper_residual_upper", "hyper_residual", "Misc",
           "Nonnegative mixings with column sums ≤ 1, writes and branches arbitrary; the rule requires defect + depth "
           "≤ 0.",
@@ -313,7 +322,7 @@ INIT: tuple[Obligation, ...] = (
     _init("hyper_residual_lower", "hyper_residual", "Misc",
           "X_0 = x 1ᵀ, X_(l+1) = X_l M_l + s c_l b_lᵀ, M_l the executed Sinkhorn (eps > 0, r rounds) of logits with "
           "|Z| ≤ H, column defects δ with δL ≤ 1, writes orthogonal to the transported stream.",
-          "Lower half of exponent stream: ‖X_L‖_F² ≥ c(H, n) ‖X_0‖_F² (O7)."),
+          "Lower half of exponent stream: ‖X_L‖_F² ≥ c(H, n) ‖X_0‖_F²; find c(H, n) > 0."),
     _init("keymask_visible", "keymask", "Attn",
           "Any law.", "Exponent ξ, exact on the visible entries (ms over the visible set; masked entries are −inf).",
           "keymask_restriction_identity_holds"),
@@ -342,8 +351,11 @@ INIT: tuple[Obligation, ...] = (
           "rms_norm_output_identity_holds rms_norm_output_lower_identity_holds l2_norm_output_identity_holds "
           "l2_norm_output_lower_identity_holds"),
     _init("pool_fixed_block", "pool", "Attn",
-          "Block size r fixed, softmax weights over r with logit range ≤ 2M, values with an E ms certificate.",
-          "Exponent ξ (size 0): [lo_x e^(−2M)/r, hi_x].", "convex_mean_plus_noise_identity_holds"),
+          "Block size r fixed, weights a probability vector over the r entries, values with an E ms certificate; "
+          "for the lower bound, values m + ξ_j (common part m, ξ_j pairwise uncorrelated, mean zero, of equal "
+          "second moment) independent of the weights.",
+          "Exponent ξ (size 0): hi = hi_x (convexity, any law); lo = lo_x/r (E ms = m² + E Σ_j p_j² E ξ_j², "
+          "Σ_j p_j² ≥ 1/r).", "convex_mean_plus_noise_identity_holds"),
     _init("reshape_bijection", "reshape", "Shape",
           "One input, no pretrained part, Ops.reindex by a bijection of the entries.",
           "Exponent ξ, the input's certificate.", "reshape_forward_identity_holds", pre="Pre.reshapeExec",
@@ -383,19 +395,16 @@ INIT: tuple[Obligation, ...] = (
           "Exponent ξ: average [lo_x/k, hi_x]; max [lo_x/2, k hi_x]."),
     _init("spatial_transform_fixed", "spatial_transform", "Misc",
           "Padding fraction π < 1 with constant c, nearest resize, per-entry moments equal.",
-          "Exponent max(ξ, 0 if a nonzero constant is inserted): [(1−π) lo_x, hi_x + π c²]."),
-    _init("stop_gradient_identity", "stop_gradient", "Shape",
-          "One input, no pretrained part, executed as the identity, the input's size.",
-          "Exponent ξ, the input's certificate.", pre="Pre.identityExec", proved_by="AbsInt.identity_kindSound"),
-    _init("stream_identity", "stream", "Shape",
-          "One input, no pretrained part, executed as the identity, the input's size.",
-          "Exponent ξ, the input's certificate.", pre="Pre.identityExec", proved_by="AbsInt.identity_kindSound"),
+          "Exponent max(ξ, 0 if a nonzero constant is inserted), E ms = (1−π) E ms(x) + π c²: lo = (1−π) lo_x for "
+          "ξ ≥ 0 or c = 0, π c² for ξ < 0 and c ≠ 0; hi = hi_x + π c²."),
     _init("unfold_gather", "unfold", "Misc",
           "Fixed window w, padding fraction pad, per-entry moments equal.", "Exponent ξ: [(1 − pad) lo_x, hi_x]."),
     _init("zero_exact", "zero", "Misc",
           "Executed as the zero tensor.", "The rule gives [x]; q ≡ 0: upper only, hi = 0."),
 )
 
+# the activations whose input the act rule requires O(1) (`primitives/act.py`, `actBoundedFns` in Lean)
+_BOUNDED_FNS = ", ".join(sorted(fn for fn, a in ACTIVATIONS.items() if a.scale == "bounded_input"))
 _STEP_INPUT = ("One input with a step certificate (init certificate; change of order k with channel exponents e_c "
                "and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k")
 _ORDER4 = "a change of a product needs order 2k of each changed factor (Hölder)"
@@ -433,12 +442,13 @@ STEP: tuple[Obligation, ...] = (
           "≤ w hi_Δ. Lower only under a declared within-window non-cancellation (E Σ_win |mean_win Δ|^k ≥ c₀ "
           "E Σ_win mean_win |Δ|^k): lo = c₀ lo_Δ; else none."),
     _step("act_step", "act", "Misc",
-          f"{_STEP_INPUT}; the activation fn executed entrywise at init and at step t; for fn ∈ {{bounded_decay, "
-          "gelu, gelu_tanh, hardsigmoid, hardswish, relu6, sigmoid, silu, sin, softplus, sqrt_softplus, tanh}} the "
-          "rule requires every channel of the input change ≤ 0 (O(1)).",
+          f"{_STEP_INPUT}; the activation fn executed entrywise at init and at step t; for fn ∈ {{{_BOUNDED_FNS}}} "
+          "the rule requires every channel of the input change ≤ 0 (O(1)); bounded_decay is "
+          "min(exp(g_min sigmoid(x)), 1 − 2^(−24)), g_min ≤ 0.",
           "Per channel exponent e_c (ACT_LIPSCHITZ; softplus, sqrt_softplus: ACT_SOFTPLUS_LIPSCHITZ), upper: "
           "|φ(x + Δ) − φ(x)| ≤ c|Δ| entrywise with c = 1 (identity, relu, relu6, tanh, sin, softplus), 1/6 "
-          "(hardsigmoid), 3/2 (hardswish, silu), 5/4 (gelu, bounded_decay), 7/4 (gelu_tanh), 1/4 (sigmoid), 1/2 "
+          "(hardsigmoid), 3/2 (hardswish, silu), 5/4 (gelu), |g_min|/4 (bounded_decay; 5/4 at the shipped g_min = "
+          "−5), 7/4 (gelu_tanh), 1/4 (sigmoid), 1/2 "
           "(sqrt_softplus), so E dmom_k(Δout) ≤ c^k E dmom_k(Δ): (c^k hi_Δ, N0_Δ). Lower only under a declared "
           "derivative floor |φ(a) − φ(b)| ≥ ℓ|a − b| on the a.s. range of x^0, x^t: lo = ℓ^k lo_Δ; else none "
           "(relu annihilates a change on its zero side)."),
@@ -557,14 +567,17 @@ STEP: tuple[Obligation, ...] = (
           "terms^(k−1) times the per-term constants."),
     _step("linear_step_unchanged_input", "linear", "StepLinear",
           "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order "
-          "and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (as in linear_fresh_gaussian, "
-          "constants C) at init and W0 + U at step t; U's rows L²-orthogonal of second moment u², independent of "
-          "x0; the update's declared moment exponent is the node's μ; beyond CΔ.N0: fan-in in [a, b] N^f, u² ∈ "
-          "[sLo, sHi] N^(2μ), kf² ∈ [kLo, kHi] N^(2κ); the rule's update gain g (from the declared structure) has "
-          "f ≤ 2g.",
-          "The change kf U x0 has E ms = kf² u² n_in E ms(x0) exactly; the rule's shared channel μ + g + κ + ξ "
-          "bounds it: upper hi = b sHi kHi hi_x beyond max(N0_x, CΔ.N0); two-sided (lo = a sLo kLo lo_x) when the "
-          "structure is independent (2g = f).", "independent_update_action_identity_holds",
+          "and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (rows L²-orthogonal, independent of "
+          "x0, constants C) at init and W0 + U at step t. Independence model: U's rows L²-orthogonal of second "
+          "moment u², independent of x0 (a gradient update correlates with x0; this models only an update "
+          "independent of the input it acts on). Precondition, not derived from the update declaration (whose "
+          "moment bound is not used): beyond CΔ.N0, fan-in in [a, b] N^f, u² ∈ [sLo, sHi] N^(2μ) with μ the "
+          "node's update exponent, kf² ∈ [kLo, kHi] N^(2κ); the rule's update gain g (from the declared "
+          "structure) has f ≤ 2g.",
+          "The change kf U x0 has E ms = kf² u² n_in E ms(x0) exactly (exponent μ + f/2 + κ + ξ); the rule's "
+          "shared channel μ + g + κ + ξ bounds it from above: hi = b sHi kHi hi_x beyond max(N0_x, CΔ.N0), loose "
+          "by N^(g − f/2) in scale when 2g > f. Two-sided (lo = a sLo kLo lo_x) only for the independent "
+          "structure (2g = f).", "independent_update_action_identity_holds",
           pre="Pre.linearStepUpdate", params=("(C CΔ : Pre.LinearConsts)", "(two : Bool)"),
           proved_by="AbsInt.linear_step_kindSound"),
     _step("linear_step_independent_update", "linear grouped", "Linear",
@@ -576,7 +589,8 @@ STEP: tuple[Obligation, ...] = (
     _step("linear_step_aligned_update", "linear grouped", "Linear",
           "Part 0 (U x0), the update's gain fan_in: x_s = μ + ξ_s, ‖μ‖² ≥ ρ₀ n, ξ_s iid mean zero, E‖ξ_s‖² ≤ n; "
           "x0 = μ + ξ_0 independent; U = η Σ_(s≤t) g_s x_sᵀ with |E[(g_s)_i (g_r)_i]| ≥ γ₀ E (g_s)_i².",
-          "Exponent μ + f + ξ + κ: c η² t² n² E‖g‖²/m ≤ E‖U x0‖²/m ≤ C η² t² n² E‖g‖²/m (O8).",
+          "Exponent μ + f + ξ + κ: c η² t² n² E‖g‖²/m ≤ E‖U x0‖²/m ≤ C η² t² n² E‖g‖²/m; find c, C (from ρ₀, "
+          "γ₀).",
           "aligned_update_action_identity_holds linear_zero_init_grown_identity_holds"),
     _step("linear_step_init_on_change", "linear grouped", "Linear",
           "Part 1 (the init weights on the input's change, W0 Δx): W0 iid N(0, s²), Δx = b + e with b of any "
@@ -592,7 +606,7 @@ STEP: tuple[Obligation, ...] = (
     _step("linear_step_cross_nonaligned", "linear grouped", "Linear",
           "Part 2 (U Δx), the update's gains independent / flat / sign: U, Δx built by the same steps, U entries of "
           "second moment μ², ms(Δx) = δ².",
-          "Find declared hypotheses giving E ms(U Δx) ≤ C μ² n δ² and show them necessary (O9)."),
+          "Find declared hypotheses giving E ms(U Δx) ≤ C μ² n δ² and show them necessary."),
     _step("linear_step_sum", "linear grouped", "Linear",
           "The linear change Δy = U x0 + W0 Δx + U Δx (the rule's acting parts 0, 1, 2), with part certificates "
           "(e_p; hi_p, lo_p) at order 2.",
@@ -628,14 +642,14 @@ STEP: tuple[Obligation, ...] = (
           "max(γ + min(dx − ξ, 0), μ)."),
     _step("norm_step_lower", "norm", "Misc",
           "Δx with non-radial fraction ‖Δ_⊥‖² ≥ θ ‖Δx‖², ms(Δx) ≤ ε² a, ε ≤ 1/2, ms(x) ∈ [a, b].",
-          "Lower, exponent γ + dx − ξ: ms(N(x + Δx) − N(x)) ≥ c(θ) ms(Δx)/ms(x) (O10)."),
+          "Lower, exponent γ + dx − ξ: ms(N(x + Δx) − N(x)) ≥ c(θ) ms(Δx)/ms(x); find c(θ) > 0."),
     _step("softmax_param_step_upper", "depth_read pool sink_softmax", "Attn",
           "Logit change with an order-4 ‖Δl‖_∞ moment, per-source certificates.",
           "Upper: ‖Δp‖₁ ≤ 2 ‖Δl‖_∞, so ms(Σ_s Δp_s v_s) ≤ ‖Δp‖₁² max_s ms(v_s); exponent dl − sources + "
           "max(source)."),
     _step("softmax_param_step_lower", "depth_read pool sink_softmax", "Attn",
           "Logits of range ≤ 2M, ‖δ‖_∞ ≤ 1, p-variance of δ ≥ θ ‖δ‖²/K, value Gram c₀ I ≼ G ≼ C₀ I.",
-          "Lower: ‖Σ_j (softmax(z + δ) − p)_j v_j‖²/d ≥ c(M, θ, c₀) ‖δ‖²/K² (O11)."),
+          "Lower: ‖Σ_j (softmax(z + δ) − p)_j v_j‖²/d ≥ c(M, θ, c₀) ‖δ‖²/K²; find c(M, θ, c₀) > 0."),
     _step("residual_step_aligned_depth", "residual", "Misc",
           "Depth coherence aligned (over_depth = depth), per-block change certificates uniform in l, f² ≤ f_hi "
           "N^(2κ), L blocks.",
@@ -644,7 +658,7 @@ STEP: tuple[Obligation, ...] = (
           "Depth coherence independent (over_depth = depth/2), declared |E⟨Δb_l, Δb_l'⟩| ≤ ε_ll' with "
           "Σ_(l≠l') ε ≤ C L, f² ≤ f_hi N^(2κ), L ≤ C_L N^depth.",
           "Exponent κ + depth/2 + dbranch, upper hi = f_hi (1 + C) C_L hi; without the declaration UNKNOWN; "
-          "deriving the declaration is O12."),
+          "deriving the declaration from the update structure is open."),
 )
 
 OBLIGATIONS: tuple[Obligation, ...] = INIT + STEP

@@ -10,7 +10,8 @@
    bounds E dmom_k(Δ), dmom_k(Δ) = Σ_j |Δ_j|^k / dim: lo Σ_c N^(k e_c) ≤ E dmom_k(Δ) ≤ hi Σ_c N^(k e_c) beyond N0
    (lo only when two-sided). An input's change certificate is (e_c; hi_Δ, lo_Δ, N0_Δ) at order k. Every certificate
    bounds an expectation only (the expected mean square or moment): a lower bound does not imply non-collapse in
-   probability. -/
+   probability. "Given G": conditionally on a sub-σ-algebra G, the quantities named with it (V_i, A, B)
+   G-measurable. -/
 import TensorEngine.AbsInt.Pre.StepLinear
 import TensorEngine.AbsInt.Pre.StepShape
 
@@ -42,13 +43,15 @@ def obl_scale_step : Prop :=
     StepKindSound (Ω := Ω) "scale" (Pre.scaleStep kf cHi cLo N0)
 
 /-- `linear_step_unchanged_input`: Hypotheses: One input, unchanged (x^t = x^0), within its init certificate (ξ;
-    lo_x, hi_x, N0_x); the node's order and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (as in
-    linear_fresh_gaussian, constants C) at init and W0 + U at step t; U's rows L²-orthogonal of second moment u²,
-    independent of x0; the update's declared moment exponent is the node's μ; beyond CΔ.N0: fan-in in [a, b] N^f,
-    u² ∈ [sLo, sHi] N^(2μ), kf² ∈ [kLo, kHi] N^(2κ); the rule's update gain g (from the declared structure) has f
-    ≤ 2g. Conclusion: The change kf U x0 has E ms = kf² u² n_in E ms(x0) exactly; the rule's shared channel μ + g
-    + κ + ξ bounds it: upper hi = b sHi kHi hi_x beyond max(N0_x, CΔ.N0); two-sided (lo = a sLo kLo lo_x) when the
-    structure is independent (2g = f). -/
+    lo_x, hi_x, N0_x); the node's order and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (rows
+    L²-orthogonal, independent of x0, constants C) at init and W0 + U at step t. Independence model: U's rows L²-
+    orthogonal of second moment u², independent of x0 (a gradient update correlates with x0; this models only an
+    update independent of the input it acts on). Precondition, not derived from the update declaration (whose
+    moment bound is not used): beyond CΔ.N0, fan-in in [a, b] N^f, u² ∈ [sLo, sHi] N^(2μ) with μ the node's update
+    exponent, kf² ∈ [kLo, kHi] N^(2κ); the rule's update gain g (from the declared structure) has f ≤ 2g.
+    Conclusion: The change kf U x0 has E ms = kf² u² n_in E ms(x0) exactly (exponent μ + f/2 + κ + ξ); the rule's
+    shared channel μ + g + κ + ξ bounds it from above: hi = b sHi kHi hi_x beyond max(N0_x, CΔ.N0), loose by N^(g
+    − f/2) in scale when 2g > f. Two-sided (lo = a sLo kLo lo_x) only for the independent structure (2g = f). -/
 def obl_linear_step_unchanged_input : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C CΔ : Pre.LinearConsts) (two : Bool),
     StepKindSound (Ω := Ω) "linear" (Pre.linearStepUpdate C CΔ two)

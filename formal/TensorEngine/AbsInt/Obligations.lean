@@ -10,7 +10,8 @@
    bounds E dmom_k(Δ), dmom_k(Δ) = Σ_j |Δ_j|^k / dim: lo Σ_c N^(k e_c) ≤ E dmom_k(Δ) ≤ hi Σ_c N^(k e_c) beyond N0
    (lo only when two-sided). An input's change certificate is (e_c; hi_Δ, lo_Δ, N0_Δ) at order k. Every certificate
    bounds an expectation only (the expected mean square or moment): a lower bound does not imply non-collapse in
-   probability. -/
+   probability. "Given G": conditionally on a sub-σ-algebra G, the quantities named with it (V_i, A, B)
+   G-measurable. -/
 import TensorEngine.AbsInt.Pre.Act
 import TensorEngine.AbsInt.Pre.Add
 import TensorEngine.AbsInt.Pre.Linear
@@ -18,27 +19,31 @@ import TensorEngine.AbsInt.Pre.Shape
 
 namespace TensorEngine.AbsInt
 
-/-- `act_gaussian_input`: Hypotheses: fn with a Gaussian moment witness w (Z ~ N(0, v): E φ(Z)² ≤ hi_w v, and m(V)
-    v ≤ E φ(Z)², m(V) > 0, for v ≤ V where the rule requires a bounded input, every v otherwise); every input
-    entry a centred Gaussian scale mixture (law ∫ N(0, v) dρ(v), e.g. a fresh Gaussian linear map's output on an
-    input independent of its weights); for a bounded-input fn the mixing variances a.s. ≤ E ms(x); the witness's
+/-- `act_gaussian_input`: Hypotheses: fn with a Gaussian moment witness w (Z ~ N(0, v): E φ(Z)² ≤ hi_w v for every
+    v; with a lower moment m, m(V) E_ρ v ≤ E_ρ E φ(Z_v)² on every mixing law ρ meeting the witness's condition at
+    M = E ms(x), M ≤ V where the rule requires a bounded input: no condition for relu, silu, gelu, identity; E_ρ
+    v² ≤ K M E_ρ v for tanh, m(V) = 1/(1 + 3KV)); every input entry a centred Gaussian scale mixture (law ∫ N(0,
+    v) dρ(v), e.g. a fresh Gaussian linear map's output on an input independent of its weights); the witness's
     executed op entrywise, the input's size. Conclusion: Exponent ξ: (ξ; m(hi_x) lo_x, hi_w hi_x, N0_x). -/
 def obl_act_gaussian_input : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] {fn : String} (w : Pre.ActMoments fn),
     KindSound (Ω := Ω) "act" (Pre.gaussianMixtureAct w)
 
 /-- `add_dominant`: Hypotheses: Ops.biasAdd of two inputs of the output's size, measurable entries, any joint law.
-    Conclusion: Exponent max(α, β) (ADD_FORWARD): hi = 2(hi_a + hi_b); when b's exponent ≤ a's componentwise and
-    hi_b < lo_a, lo = (√lo_a − √hi_b)² (L² Minkowski), else lo = none. -/
+    Conclusion: Exponent max(α, β) (ADD_FORWARD): hi = 2(hi_a + hi_b); when b's exponent ≤ a's componentwise: if
+    hi_b < lo_a, lo = (√lo_a − √hi_b)² (L² Minkowski); else if b's exponent is strictly below a's along the ray
+    (gap g), lo = lo_a/4 beyond N0 = (4 hi_b/lo_a)^(1/(2g)); else lo = none. -/
 def obl_add_dominant : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "add" Pre.addDominant
 
-/-- `depth_stack_identity`: Hypotheses: One input, no pretrained part, executed as the identity, the input's size.
+/-- `identity_exec`: Hypotheses: One input, no pretrained part, executed as the identity, the input's size.
     Conclusion: Exponent ξ, the input's certificate. -/
-def obl_depth_stack_identity : Prop :=
+def obl_identity_exec : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
-    KindSound (Ω := Ω) "depth_stack" Pre.identityExec
+    KindSound (Ω := Ω) "depth_stack" Pre.identityExec ∧
+    KindSound (Ω := Ω) "stop_gradient" Pre.identityExec ∧
+    KindSound (Ω := Ω) "stream" Pre.identityExec
 
 /-- `scale_constant`: Hypotheses: Ops.scaleBy by kf N with kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0), the
     input's size. Conclusion: Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). -/
@@ -68,17 +73,5 @@ def obl_grouped_fresh_gaussian : Prop :=
 def obl_reshape_bijection : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "reshape" Pre.reshapeExec
-
-/-- `stop_gradient_identity`: Hypotheses: One input, no pretrained part, executed as the identity, the input's
-    size. Conclusion: Exponent ξ, the input's certificate. -/
-def obl_stop_gradient_identity : Prop :=
-  ∀ (Ω : Type) [MeasurableSpace Ω],
-    KindSound (Ω := Ω) "stop_gradient" Pre.identityExec
-
-/-- `stream_identity`: Hypotheses: One input, no pretrained part, executed as the identity, the input's size.
-    Conclusion: Exponent ξ, the input's certificate. -/
-def obl_stream_identity : Prop :=
-  ∀ (Ω : Type) [MeasurableSpace Ω],
-    KindSound (Ω := Ω) "stream" Pre.identityExec
 
 end TensorEngine.AbsInt

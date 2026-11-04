@@ -1,7 +1,8 @@
 /- Step precondition of a linear op with a live parameter on an unchanged input: at init `Pre.freshGaussianLinear`;
    at step t the executed `Ops.linear` with weights `W0 + U`, U's rows L²-orthogonal of second moment u² and
-   independent of the input, the fan-in, u² and the multiplier's square within explicit bounds, and the engine's
-   update gain (`updateGains` for the declared structure) at least half the fan-in, exactly half when two-sided. -/
+   independent of the input (an independence model of the update, not a gradient update), the fan-in, u² and the
+   multiplier's square within explicit bounds, and the engine's update gain (`updateGains` for the declared
+   structure) at least half the fan-in, exactly half when two-sided. -/
 import TensorEngine.AbsInt.Pre.Linear
 import TensorEngine.AbsInt.Step
 
@@ -27,7 +28,10 @@ def updateRows (U : Update Ω) (p : String) (n : ℝ → ℕ) : ℝ → Ω → �
     second moment `u²`, at every `N ≥ 1`); beyond `CΔ.N0` the output is nonempty and the fan-in, `u²` and `kf²` are
     within `CΔ`'s bounds of `N^(val fan_in)`, `N^(2 val m)`, `N^(2 val k)` (lower constants positive). The engine's
     update gain `gu` (`updateGains` for the declared structure and rank) is one term with `val fan_in ≤ 2 val gu`,
-    equal when `two`; constants `linearStepκΔ CΔ two`. -/
+    equal when `two` (the "independent" structure); constants `linearStepκΔ CΔ two`.
+    Rows independent of `x0` with exact second moment `u²` are an independence model: a gradient update `g x0ᵀ`
+    (SGD's, Adam's) is correlated with `x0`, so this does not cover those updates. The `u²` bounds are assumed here,
+    not derived from the declaration (`UpdateDecl.MomentSat` / `CrossSat` are not used). -/
 def linearStepUpdate (C CΔ : LinearConsts) (two : Bool) : StepPrecond Ω := fun A r _ n μ U ins od =>
   ∃ j t σ m g p k st rk gu pg kf u W, ins = [(j, t)] ∧
     freshGaussianLinear C A r n.toNode μ ⟨[t.dim], [t.v0]⟩ od ∧ t.vt = t.v0 ∧

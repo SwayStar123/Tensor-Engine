@@ -1818,21 +1818,25 @@ plus the stated desiderata).
 
 ## Composition theorem: an abstract interpreter (task 70; `formal/TensorEngine/AbsInt/`, claims `absint`)
 A tensor's abstract value is a certificate (`Cert`: the engine's exponent, explicit constants `lo`/`hi`, a width
-threshold, the stated assumptions) or UNKNOWN with its reason; a node's transfer is its generated rule (`forwardNode`;
-at step t `changeNode`) plus a constant map. Concretisation (`Conc`): the executed tensor's expected mean square lies
-within the certificate beyond the threshold.
-- Generic, proved by one induction over the graph: init (`absint_init_sound`, `absint_of_kinds`; the exponents are
-  `propagate`'s) and t steps with the cumulative update an abstract object declaring its moments and cross terms
-  (`absint_step_sound`, `absint_step_of_kinds`; the exponents are the engine's `sweep` without stream ops,
-  `absint_step_sweep`). A node's moment order and cross terms come from how its kind combines inputs (`needs`).
-- Per-kind obligations (`KindSound`, `StepKindSound`) are generated from `claims/obligations.py`. Proved: linear and
-  grouped with fresh Gaussian rows, act on Gaussian input with a moment witness (relu, tanh, silu, gelu, relu6,
-  identity), add (upper for any law, Minkowski lower bound under a dominant input), scale, reshape, the identity kinds;
-  at step t identity, reshape and scale. Non-vacuity: `absint_witness` (input → Gaussian linear → relu → residual
-  add on the width ray, every tensor known). The open ones: `python -m tensor_engine.claims.obligations --queue
-  <file>`, each self-contained.
-- Open (todo P0.2): the remaining obligations, a step obligation with a live parameter, depth_stack's step (its change
-  rule is the uniformly-read share, not the executed tensor's change).
+threshold, stated-assumption names) or UNKNOWN with its reason; a node's transfer is its generated rule
+(`forwardNode`; at step t `changeNode`) plus a constant map. Concretisation (`Conc`): the executed tensor's expected
+mean square lies within the certificate beyond the threshold (an expectation: no non-collapse in probability).
+- Generic, one induction over the graph: init (`absint_init_sound`, `absint_of_kinds`; exponents `propagate`'s) and
+  t steps (`absint_step_sound`, `absint_step_of_kinds`): the cumulative update declares its moments (exponent tied to
+  the node's μ) and the cross terms of tensors' changes; each node declares the change order its changed inputs need.
+  `absint_step_sweep`: the exponents are the engine's sweep for graphs with no stream-role op.
+- Obligations (`KindSound`, `StepKindSound`), generated from `claims/obligations.py`, one per kind and precondition
+  at init and at step; 13 of 106 proved: linear and broadcast grouped with fresh rows; act on Gaussian scale mixtures
+  with a moment witness (relu, tanh, silu, gelu, relu6, identity); add (any law; Minkowski lower bound under a
+  dominant input); scale, reshape, the identity kinds; at step t stop_gradient, reshape, scale, and linear with a
+  live update on an unchanged input (two-sided for an independent structure, upper otherwise).
+- Witnesses: `absint_witness` (6 nodes: Gaussian linear → relu → add, → scale → a second Gaussian linear on the
+  random relu output → relu; nonzero exponents), `absint_step_witness` (linear with an independent Gaussian update →
+  stop_gradient; upper only). The open queue: `python -m tensor_engine.claims.obligations --queue <file>`.
+- Open (todo P0.2): the other obligations; tanh after a random linear map (its lower moment needs a bounded mixing
+  law); order lowering (an input change certificate of another order is UNKNOWN); stated assumptions are names the
+  preconditions cannot interpret; depth_stack's and depth_push's step rules are the uniformly-read share, not the
+  executed change.
 
 ## Engine findings (wave 2)
 Recorded in `docs/findings.md`; each traceable to the claim or test that found it.

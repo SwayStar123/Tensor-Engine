@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tensor_engine.claims import absint
-from tensor_engine.claims.obligations import ABSINT, OBLIGATIONS, STATED, generated_files, queue
+from tensor_engine.claims.obligations import ABSINT, CONVENTIONS, OBLIGATIONS, STATED, generated_files, queue
 from tensor_engine.rulelang.lean import dispatch
 
 FORMAL = Path(__file__).parents[1] / "formal" / "TensorEngine"
@@ -80,15 +80,19 @@ def test_stated_preconditions_have_their_module():
 
 
 def test_queue_is_self_contained():
-    """No cross-reference to another obligation, no unexpanded reference, no Lean name of an unstated precondition."""
+    """No cross-reference to another obligation or undefined label (O<n>, an undefined G), no unexpanded reference, no
+    Lean name of an unstated precondition."""
     text = queue()
     ids = {o.id for o in OBLIGATIONS}
     bodies = text.split("\n## ")[1:]
+    defines_g = re.search(r'"Given G": conditionally on a sub-σ-algebra G\b', CONVENTIONS) is not None
     assert len(bodies) == sum(o.proved_by is None for o in OBLIGATIONS)
     for body in bodies:
         own, rest = body.split(" ", 1)
         statement = rest.split("\n\nRule claims")[0].split("\n\nRelated proved claims")[0]
         assert not ids & set(re.findall(r"\b\w+\b", statement)) - {own}, own
         assert "{hyp:" not in statement and "{concl:" not in statement, own
+        assert not re.search(r"\bO\d+\b", statement), own
+        assert not re.search(r"\bgiven G\b", statement, re.I) or defines_g, own
     unstated = {o.pre for o in OBLIGATIONS} - STATED
     assert not [pre for pre in unstated if pre in text]
