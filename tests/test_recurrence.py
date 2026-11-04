@@ -258,7 +258,8 @@ def test_bounded_decay_gap_survives_the_delta_rule_float32_cast(dtype, value):
     output = delta_rule(x, x, x, decay, erase=False)
     cap = 1.0 - DECAY_FLOAT32_GAP
     assert torch.all(decay.float() <= cap)
-    assert output[0, 1, 0, 0] == 1.0 + decay.float()[0, 1, 0, 0]
+    scan = torch.promote_types(dtype, torch.float32)        # the scan runs in at least float32, returns v's dtype
+    assert output[0, 1, 0, 0] == (1.0 + decay.to(scan)[0, 1, 0, 0]).to(x.dtype)
     assert output[0, 1, 0, 0] <= 1.0 + cap
 
 
