@@ -92,8 +92,14 @@ class Bound:
     def bounded(self) -> bool:
         return self.kind != "unbounded"
 
-    def symbols(self) -> set[str]:
-        return {node.name for node in postorder(self) if node.kind == "symbol"}
+    def symbols(self) -> frozenset[str]:
+        """The symbols below this node, memoised on each node (a bound is immutable)."""
+        for node in postorder(self, expanded=lambda n: "_symbols" not in n.__dict__):
+            if "_symbols" not in node.__dict__:
+                found = frozenset([node.name]) if node.kind == "symbol" else frozenset().union(
+                    *(a.__dict__["_symbols"] for a in node.args))
+                object.__setattr__(node, "_symbols", found)
+        return self.__dict__["_symbols"]
 
     def evaluate(self, values: Mapping[str, float]) -> float:
         """The bound at these symbol values (inf if unbounded)."""
@@ -118,8 +124,9 @@ class Bound:
         return f"<{self.kind} bound in {sum(n.kind == 'symbol' for n in nodes)} symbols>"
 
 
-def postorder(root: Bound) -> list[Bound]:
-    """The DAG's distinct nodes, children first (iterative: an unrolled network's bounds are deep)."""
+def postorder(root: Bound, expanded=lambda node: True) -> list[Bound]:
+    """The DAG's distinct nodes, children first (iterative: an unrolled network's bounds are deep); the children of a
+    node ``expanded`` rejects are left out."""
     seen, order, stack = set(), [], [(root, False)]
     while stack:
         node, done = stack.pop()
@@ -130,7 +137,8 @@ def postorder(root: Bound) -> list[Bound]:
             continue
         seen.add(id(node))
         stack.append((node, True))
-        stack.extend((a, False) for a in node.args)
+        if expanded(node):
+            stack.extend((a, False) for a in node.args)
     return order
 
 
