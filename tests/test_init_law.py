@@ -17,7 +17,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.base import base_std
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import expected_quantities, measured, off
+from tensor_engine.validate import expected_quantities, measured, fired, off
 
 
 @pytest.mark.parametrize("members, rows, cols", [(1, 64, 16), (1, 16, 64), (1, 32, 32), (3, 24, 8)])
@@ -234,9 +234,7 @@ def test_the_module_gate_fires_on_a_mutated_init():
         rules["fc2.weight"] = replace(rule, lr=rule.lr + Mono.of(width=1))
         return rules
 
-    checks = off(_module_checks("uniform", 8, mutate), MODULE_SIZES)
-    failing = [f for f in checks if f.startswith("delta   fc2.weight ")]
-    assert failing and "underpowered" not in failing[0]
+    assert any(f.startswith("delta   fc2.weight ") for f in fired(_module_checks("uniform", 8, mutate), MODULE_SIZES))
 
 
 def test_uniform_draw_is_bounded_with_the_moments_of_the_uniform_law():

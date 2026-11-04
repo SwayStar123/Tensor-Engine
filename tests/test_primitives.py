@@ -987,7 +987,7 @@ def test_conformance_measures_a_graph_without_token_inputs():
     g = Graph()
     h = g.act(g.linear(g.input("x", g.dim("feats"), encoding="dense"), g.dim("hidden", width=1), "W_in"), "relu")
     g.loss(g.linear(h, g.dim("classes"), "W_out"))
-    _, _, data = measure(g, ADAM, "width", (1, 2), {"feats": 8, "hidden": 16, "classes": 5}, {}, seq=2, batch=2,
+    _, _, data, _ = measure(g, ADAM, "width", (1, 2), {"feats": 8, "hidden": 16, "classes": 5}, {}, seq=2, batch=2,
                          seeds=1)
     assert {("forward", "W_out"), ("delta", "W_in"), ("param", "W_in")} <= set(data[2])
 

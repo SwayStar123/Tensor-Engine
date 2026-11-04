@@ -149,15 +149,15 @@ class Stated:
     hypothesis, or as the value of a parameter the claim leaves free). ``special_cases``: claims proving the
     assumption itself in a narrower setting their statements name. Neither discharges it;
     `tools/formalization_map.py` reports both with the flag. ``entails``: assumptions it includes (its statement
-    says so; `calculus.reduced` drops them beside it); not part of its identity. ``first_step``: the side ("lower":
-    above) on which a first step with one use departs from the rule resting on it (`bounds`); not part of its
-    identity."""
+    says so; `calculus.reduced` drops them beside it); not part of its identity. ``rank_one_lift``: the rule it
+    accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one step (a first step with one
+    use) is larger by that rank's square root (`bounds`); not part of its identity."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
     special_cases: tuple[str, ...] = ()
     entails: tuple = field(default=(), compare=False, repr=False)
-    first_step: str = field(default="", compare=False, repr=False)
+    rank_one_lift: bool = field(default=False, compare=False, repr=False)
 
 
 class NotDerived(str):

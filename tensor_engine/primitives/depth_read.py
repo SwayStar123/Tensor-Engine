@@ -430,24 +430,19 @@ _TRANSIENT = ("updates from zero queries without a depth multiplier: the n block
 _PROFILE = ("a read at layer l weighs every entry 1/l, not 1/n: a block's gradient at init goes as l^-1/2 in its own "
             "position l (measured 2-32 blocks: the first block's flat, slope +0.1; the last block's -0.43 to -0.5, the "
             "engine's typical layer); the first entry (read by every read) and the first read's queries are dominated "
-            "by the early reads: flat, not -1/2 (the layer-averaged blocks' slopes stay within the allowance)")
-_FINAL_GAIN = ("the final norm's gain gradient at 16 positions x 4: the plain pre-norm transformer measures -1.33 at the "
-               "same settings (a finite-size crossover, not depth mixing)")
-_HEAD = ("the head's per-step change approaches its width-independent limit from below at these widths, as in the "
-         "transformer width check")
+            "by the early reads: flat, not -1/2. The layer-averaged blocks' gradients sit between: some up to 0.43 "
+            "beyond the exponent, within the allowance plus their seeds' margin")
 
 
 def _deviations() -> tuple:
     """The known deviations (`validate.Deviation`): along depth, every per-step change downstream of the first read
     (`_TRANSIENT`), and the gradients of the first entry and of the first read's queries (`_PROFILE`); along width,
-    the final gain's gradient and the head's change (also the plain transformer's)."""
-    from ..validate import Deviation
+    Muon's head change (also the plain transformer's)."""
+    from ..validate import HEAD_CHANGE, Deviation
     g = attnres_graph()
     changing = [t.name for t in g.tensors.values() if t.producer is not None and t.name not in ("embed", "stack")]
     first_read = next(op for op in g.ops if op.kind == "depth_read").param.name
     return (tuple(Deviation("delta", name, "lower", _TRANSIENT, axis="depth") for name in changing)
             + tuple(Deviation(q, name, "lower", _PROFILE, axis="depth")
                     for q, name in (("grad", "embed"), ("grad", "stack"), ("param", "embed"), ("param", first_read)))
-            + (Deviation("param", "ln_f", "upper", _FINAL_GAIN, axis="width"),
-               *(Deviation("delta", "unembed", "upper", _HEAD, axis="width", optimizer=name)
-                 for name in ("adam", "muon"))))
+            + (Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width", optimizer="muon"),))

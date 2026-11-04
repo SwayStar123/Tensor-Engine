@@ -135,7 +135,7 @@ class FeatureSoftmax(Primitive):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation
-        from .route import FINAL_GAIN, MEMBER_CHANGE, MOE_BASE, moe_block
+        from .route import MEMBER_CHANGE, MOE_BASE, moe_block
         predicted = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
                      *((q, name) for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")))
         along = (("delta", "routed", SWITCHING), ("delta", "scores", WEIGHTS_CHANGE), ("param", "W_router", ROUTER_SUM),
@@ -143,11 +143,9 @@ class FeatureSoftmax(Primitive):
         return ConformanceCase(
             graph=lambda: moe_block("softmax", shared_act="softplus", normalize=False), allowance=SMALL_SIZES,
             axes=("width", "experts"), optimizers=("adam", "muon"),
-            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 16),
+            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 96),
                     ("gradient_scale", "init")),
-            deviations=(Deviation("param", "ln_f", "upper", FINAL_GAIN, axis="width"),
-                        *(Deviation(q, name, "lower", why, axis="experts") for q, name, why in along),
-                        Deviation("delta", "W_router", "lower", MUON_RANK, axis="experts", optimizer="muon"),
+            deviations=(*(Deviation(q, name, "lower", why, axis="experts") for q, name, why in along),
                         *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", optimizer="muon")
                           for name in ("glu", "W_down"))))
 
@@ -156,7 +154,6 @@ class FeatureSoftmax(Primitive):
 SELECTED_WEIGHTS = "`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor of the Gaussian logit law"
 ROUTER_SUM = "the logit gradient's law summed over positions; above the law, not derived"
 SWITCHING = "`SPREAD_MEMBERS`' order-statistic factor and `route.FIXED_SELECTION`'s switching, not separated"
-MUON_RANK = "Muon: the logit gradient's rank is N - 1, below the positions; not derived: measured above"
 WEIGHTS_CHANGE = "the weights' change: Adam matches -1 + sigma / sqrt(2 ln N); Muon has no law; not derived"
 
 

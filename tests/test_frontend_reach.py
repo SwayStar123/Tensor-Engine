@@ -777,7 +777,7 @@ class _GroupedStack(nn.Module):
 
 # Finite-size allowance (`validate.off`): widths 32-128 through a 3x3 conv, a group norm and a pooled head, the pooled
 # map's subleading terms; and the seeds giving every check k se within it (`validate.off`'s power rule)
-GROUP_NORM_SIZES, GROUP_NORM_SEEDS = 0.15, 48
+GROUP_NORM_SIZES, GROUP_NORM_SEEDS = 0.15, 72
 
 
 def _group_norm_checks(affine, seeds, edit=lambda rules: rules):
@@ -803,8 +803,7 @@ def test_the_group_norm_gate_fires_on_a_mutated_init():
         return rules
 
     checks = _group_norm_checks(False, 8, mutate)
-    failing = [f for f in validate.off(checks["width"], GROUP_NORM_SIZES) if f.startswith("forward mix.weight ")]
-    assert failing and "underpowered" not in failing[0]
+    assert any(f.startswith("forward mix.weight ") for f in validate.fired(checks["width"], GROUP_NORM_SIZES))
 
 
 @pytest.mark.slow

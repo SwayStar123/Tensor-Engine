@@ -23,9 +23,10 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 2. **Overstated or silent.**
    - `EngineOptimizer` fills a group without eps with `DEFAULT_EPS = 1e-12` (torch_optim.py:39); require eps on damped
      groups, as betas are.
-   - MoE routed change is heavy-tailed under re-selection; its conformance is underpowered at affordable seeds (needs
-     ~60-500; strict xfails, tests/test_conformance.py `HEAVY_TAILED`); open: a heavy-tail-robust slope statistic, or
-     derived switching terms.
+   - MoE routed change is heavy-tailed under re-selection; with the mean per-seed log-slope most MoE cases are powered
+     at 96 seeds, but route experts / Muon (and feature_softmax experts / Muon) still need ~150 (computed xfails in
+     `test_primitive_case`, `test_granularity_conformance*`); open: a heavy-tail-robust slope statistic, or derived
+     switching terms.
    - Conformance gate (`validate.off`: allowance + k·SE, `bounds` one-sided, `Deviation`s must be seen): the other
      callers still pass
      literal allowances (test_module_conformance, test_routing, test_dual*, test_piecewise, test_recurrence,

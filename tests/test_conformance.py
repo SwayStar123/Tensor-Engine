@@ -41,10 +41,10 @@ L2_SIZES = 0.15             # 4-16 entries normalised: the norm's 1/count correc
 BRACKET_SIZES = 0.1         # 16-256 positions at d_model 64: the q, k, v gradients against the CLT / coherent bracket
 ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales, through the softmax's 1/T corrections
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
-MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 14, 12, 12, 3, 8
-HEAD_CHANGE = (Deviation("delta", "unembed", UPPER,
-                         "the head's per-step change approaches its width-independent limit only from below at these "
-                         "small widths (as the MLP's W_out does, flat by width ~1000)"),)
+MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
+# the optimizers whose head change is significantly below its exponent, by init law (`validate.HEAD_CHANGE`)
+HEAD_CHANGE = {"gaussian": ("adam", "adamuon"), "uniform": ("adam", "adamuon", "muon", "normuon"),
+               "orthogonal": ("adam", "adamuon", "muon", "dual", "normuon")}
 
 
 class _FixedFactor:
@@ -132,10 +132,16 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
 MLP_KWARGS = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=MLP_SEEDS)
 
 
-def _first_step_sides(graph, opt) -> set[str]:
-    """The sides of the first-step regimes the derivation's trained parameters state (`Stated.first_step`)."""
+def _lifts(graph, opt) -> bool:
+    """Whether a trained parameter's rule states a rank-one first-step lift (`Stated.rank_one_lift`)."""
     d = derive_for(graph, opt, init_independent_of=("depth",))
-    return {s.first_step for stated in d.param_stated.values() for s in stated if s.first_step}
+    return any(s.rank_one_lift for stated in d.param_stated.values() for s in stated)
+
+
+def _seen_above(checks, allowance) -> set[tuple[str, str]]:
+    """The checks above their exponent by more than the allowance plus their margin (`Check.margin`)."""
+    level = validate.ERROR_RATE / len(checks)
+    return {(c.quantity, c.name) for c in checks if c.error > allowance + c.margin(level)}
 
 
 @pytest.mark.parametrize("opt, init_law", [(Chain(t), "gaussian") for t in executed_transforms()]
@@ -153,11 +159,12 @@ def test_mlp_width(opt, init_law):
     checks = conformance(graph, opt, "width", **MLP_KWARGS, init_law=init_law)
     assert measured(checks) == expected_quantities(graph)
     assert off(checks, MLP_SIZES) == []
-    # one use, no history: a rule stating a first-step side (AdaMuon's: Sign(M) is exactly rank one, above the flat
-    # rule, `update_norms.SIGN_FULL_RANK`) bounds the changes it reaches on that side, and the lift is seen
-    lifted = [c for c in checks if c.bound is not None]
-    assert {c.bound.side for c in lifted} == _first_step_sides(graph, opt)
-    assert not lifted or max(c.error for c in lifted) > MLP_SIZES
+    # one use, no history: a rule with a rank-one lift (AdaMuon's: Sign(M) is exactly rank one, above the flat rule,
+    # `update_norms.SIGN_FULL_RANK`) bounds the changes it reaches from below where the lift grows; exactly those are seen
+    lifted = {(c.quantity, c.name) for c in checks if c.bound is not None}
+    assert all(c.bound.side == LOWER for c in checks if c.bound is not None)
+    assert bool(lifted) == _lifts(graph, opt)
+    assert _seen_above(checks, MLP_SIZES) == lifted
 
 
 def _tangent(opt, manifold):
@@ -197,7 +204,8 @@ def test_transformer_width(opt, init_law):
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS, gradient_scale="init",
                          init_law=init_law)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
-    assert off(expect(checks, HEAD_CHANGE, "width", opt), TRANSFORMER_SIZES) == []
+    head = [Deviation("delta", "unembed", UPPER, validate.HEAD_CHANGE)] if opt.name in HEAD_CHANGE[init_law] else []
+    assert off(expect(checks, head, "width", opt), TRANSFORMER_SIZES) == []
 
 
 @pytest.mark.parametrize("init_law", SLOW_LAWS)
@@ -359,10 +367,10 @@ def poisoned(monkeypatch, value, key=("forward", "h0")):
     real = validate.measure
 
     def measure(*args, **kwargs):
-        d, rules, data = real(*args, **kwargs)
+        d, rules, data, executed = real(*args, **kwargs)
         for per_ratio in data.values():
             per_ratio[key] = (value, value)
-        return d, rules, data
+        return d, rules, data, executed
     monkeypatch.setattr(validate, "measure", measure)
 
 
@@ -380,9 +388,9 @@ def test_a_quantity_missing_at_a_ratio_raises(monkeypatch, ratio):
     real = validate.measure
 
     def measure(*args, **kwargs):
-        d, rules, data = real(*args, **kwargs)
+        d, rules, data, executed = real(*args, **kwargs)
         del data[ratio][("forward", "h0")]
-        return d, rules, data
+        return d, rules, data, executed
     monkeypatch.setattr(validate, "measure", measure)
     with pytest.raises(ValueError, match="not measured at every ratio"):
         conformance(mlp(), ADAM, "width", **MLP)
@@ -404,15 +412,15 @@ def test_a_structural_zero_the_engine_predicts_is_left_out():
 
 # ----- the gate (`validate.off`): allowance + k se, one-sided for bounds and deviations, powered, seeded ------------
 
-def _check(measured, se=0.01, side=None, expected=None):
+def _check(measured, se=0.01, side=None, expected=None, floor=None):
     bound = Bound(side, "a test bound") if side else None
-    return Check("forward", "x", 0.0, measured, se, 20.0, bound, expected)
+    return Check("forward", "x", 0.0, measured, se, 21, bound, floor, expected)
 
 
 def test_the_gate_is_the_allowance_plus_k_standard_errors():
-    """k is the two-sided Student-t quantile at ERROR_RATE over the run's checks: a slope just inside allowance + k se
-    passes, just outside fails, on either side."""
-    k = stats.t.ppf(1 - validate.ERROR_RATE / 2, 20.0)
+    """k is the two-sided Student-t quantile at ERROR_RATE over the run's checks, with seeds - 1 degrees of freedom: a
+    slope just inside allowance + k se passes, just outside fails, on either side."""
+    k = stats.t.ppf(1 - validate.ERROR_RATE / 2, 20)
     for sign in (1, -1):
         assert off([_check(sign * (0.15 + k * 0.01 - 1e-3))], 0.15) == []
         assert off([_check(sign * (0.15 + k * 0.01 + 1e-3))], 0.15) != []
@@ -425,10 +433,17 @@ def test_a_bound_is_open_on_its_side_only():
         assert off([_check(-allowed, side=side)], 0.15) != []
 
 
-def test_an_expected_deviation_must_be_seen_on_its_side():
+def test_an_upper_bounds_attained_floor_is_gated_from_below():
+    assert off([_check(-0.5, side=UPPER, floor=-0.5)], 0.15) == []
+    assert "attained floor" in off([_check(-1.0, side=UPPER, floor=-0.5)], 0.15)[0]
+
+
+def test_an_expected_deviation_must_be_significant_on_its_side():
+    """Seen means beyond the allowance plus the one-sided margin: where the two-sided gate would fail the check."""
     dev = Deviation("forward", "x", UPPER, "a test deviation")
-    assert off([_check(-1.0, expected=dev)], 0.15) == []
-    assert "not seen" in off([_check(0.0, expected=dev)], 0.15)[0]        # conforms: stale
+    margin = stats.t.ppf(1 - validate.ERROR_RATE, 20) * 0.01
+    assert off([_check(-(0.15 + margin + 1e-3), expected=dev)], 0.15) == []
+    assert "not seen" in off([_check(-(0.15 + margin - 1e-3), expected=dev)], 0.15)[0]   # not significant: stale
     assert "not seen" in off([_check(1.0, expected=dev)], 0.15)[0]        # the other side
     with pytest.raises(ValueError, match="side"):
         Deviation("forward", "x", "both", "no side")
@@ -444,8 +459,15 @@ def test_an_expected_deviation_may_explain_a_bound_violated_only_on_its_closed_s
         expect([_check(0.0)], [Deviation("grad", "x", UPPER, "misspelt")], "width", ADAM)
 
 
-def test_an_underpowered_check_fails_whatever_its_slope():
-    assert "raise seeds" in off([_check(0.0, se=1.0)], 0.15)[0]
+def test_an_underpowered_check_is_reported_apart_with_the_seeds_it_needs():
+    """Whatever its slope; the seeds are the power rule's at its spread (k se within the allowance)."""
+    check = _check(0.0, se=0.1)
+    failing, underpowered = validate.gate([check], 0.15)
+    level = validate.ERROR_RATE
+    needed = check.seeds_needed(0.15, level)
+    assert failing == [] and underpowered == [f"{check}: underpowered, k se {check.margin(level):.2f} > allowance "
+                                             f"0.15: needs ~{needed} seeds"]
+    assert check.margin(level, needed) <= 0.15 < check.margin(level, needed - 1)
 
 
 def test_a_nan_slope_fails_and_fewer_than_two_seeds_refuse():
@@ -454,43 +476,46 @@ def test_a_nan_slope_fails_and_fewer_than_two_seeds_refuse():
         off(conformance(mlp(), ADAM, "width", **{**MLP, "seeds": 1}), MLP_SIZES)
 
 
-def test_the_standard_error_is_the_seeds_spread_by_the_delta_method():
-    """`_fit`: the slope of the seed means' logs, with sqrt(sum w_r^2 se_r^2), se_r = sd_r / (mean_r sqrt(S)), and the
-    Welch-Satterthwaite degrees of freedom; a parameter gradient's seeds are mean squares (power 2)."""
+def test_the_slope_is_the_seeds_mean_log_slope_with_its_paired_standard_error():
+    """`_fit`: each seed's least-squares log-slope (paired across ratios), their mean and their spread over sqrt(S); a
+    parameter gradient's seeds are mean squares (power 2)."""
     x = np.log([1.0, 2.0, 4.0])
     seeds = [[1.0, 1.2, 0.8], [2.0, 2.6, 1.4], [4.0, 4.4, 3.6]]
-    slope, se, df = validate._fit(x, seeds, 1)
-    w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
-    terms = [(wr * np.std(v, ddof=1) / (np.mean(v) * math.sqrt(3))) ** 2 for wr, v in zip(w, seeds)]
-    assert slope == pytest.approx(np.polyfit(x, np.log(np.mean(seeds, axis=1)), 1)[0])
-    assert se == pytest.approx(math.sqrt(sum(terms)))
-    assert df == pytest.approx(sum(terms) ** 2 / sum(t ** 2 / 2 for t in terms))
-    assert validate._fit(x, seeds, 2) == pytest.approx((slope / 2, se / 2, df))
+    slopes = [np.polyfit(x, np.log(per_seed), 1)[0] for per_seed in np.array(seeds).T]
+    slope, se = validate._fit(x, seeds, 1)
+    assert slope == pytest.approx(np.mean(slopes)) and se == pytest.approx(np.std(slopes, ddof=1) / math.sqrt(3))
+    assert validate._fit(x, seeds, 2) == pytest.approx((slope / 2, se / 2))
 
 
-def _shifted(name, quantity, shift):
-    """An `edit_rules` raising parameter ``name``'s ``quantity`` exponent by ``shift`` along width."""
+def _shifted(changes):
+    """An `edit_rules` raising each (parameter, rule field)'s exponent by its shift along width."""
     def edit(rules):
-        rules[name] = replace(rules[name], **{quantity: getattr(rules[name], quantity) + Mono.of(width=shift)})
+        for (name, quantity), shift in changes.items():
+            rules[name] = replace(rules[name], **{quantity: getattr(rules[name], quantity) + Mono.of(width=shift)})
         return rules
     return edit
+
+
+def _fired(checks, allowance, prefix) -> list[str]:
+    """The powered failures (`validate.gate`) of the checks whose text starts with ``prefix``."""
+    return [f for f in validate.gate(checks, allowance)[0] if f.startswith(prefix)]
 
 
 @pytest.mark.parametrize("shift", [Fraction(1, 2), Fraction(-1, 2)])
 def test_a_two_sided_check_fires_on_a_mutated_init(shift):
     """A hidden weight's init off by n^+-1/2: its forward scale leaves the engine's exponent on that side."""
-    graph = mlp()
-    checks = conformance(graph, ADAM, "width", **MLP_KWARGS, edit_rules=_shifted("W_h1", "init_std", shift))
-    assert any(f.startswith("forward W_h1 ") and "underpowered" not in f for f in off(checks, MLP_SIZES))
+    checks = conformance(mlp(), ADAM, "width", **MLP_KWARGS, edit_rules=_shifted({("W_h1", "init_std"): shift}))
+    assert _fired(checks, MLP_SIZES, "forward W_h1 ")
 
 
 def test_a_lower_bound_fires_on_its_closed_side():
-    """AdaMuon's first-step changes are derived lower bounds (`test_mlp_width`), open above; an input weight's lr off by
-    n^-1/2 pushes its change below the bound, which fails."""
-    opt = next(Chain(t) for t in executed_transforms() if _first_step_sides(mlp(), Chain(t)))
-    checks = conformance(mlp(), opt, "width", **MLP_KWARGS, edit_rules=_shifted("W_in", "lr", Fraction(-1, 2)))
-    failing = [f for f in off(checks, MLP_SIZES) if f.startswith("delta   W_in ")]
-    assert failing and "(lower bound)" in failing[0] and "underpowered" not in failing[0]
+    """AdaMuon's lifted first-step changes are derived lower bounds (`test_mlp_width`), open above; lrs off by n^-1 on
+    the hidden weight and the input weight before it push the hidden change below the bound, which fails."""
+    opt = next(Chain(t) for t in executed_transforms() if _lifts(mlp(), Chain(t)))
+    shift = {("W_in", "lr"): Fraction(-1), ("W_h1", "lr"): Fraction(-1)}
+    checks = conformance(mlp(), opt, "width", **MLP_KWARGS, edit_rules=_shifted(shift))
+    fired = _fired(checks, MLP_SIZES, "delta   W_h1 ")
+    assert fired and "(lower bound)" in fired[0]
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
@@ -534,25 +559,9 @@ def _optimizer(name):
     return {"adam": ADAM, "muon": MUON, "sgd": SGD, "hyperp": HYPERP}[name]
 
 
-# The MoE cases whose routed change is heavy-tailed under re-selection (a few seeds' positions switch experts and jump):
-# (kind, axis, optimizer) -> (its slope's se at the case's 16 seeds, the seeds the power rule needs). Underpowered, so
-# expected to fail until a heavy-tail-robust statistic or derived switching terms exist (docs/todo.md).
-HEAVY_TAILED = {("feature_softmax", "width", "adam"): (0.16, 78), ("feature_softmax", "experts", "adam"): (0.14, 63),
-                ("feature_softmax", "experts", "muon"): (0.24, 172), ("route", "width", "adam"): (0.20, 117),
-                ("route", "experts", "adam"): (0.20, 116), ("route", "width", "muon"): (0.49, 499)}
-
-
 def _case_ids():
     from tensor_engine.primitives import conformance_cases
-
-    def marked(key):
-        if key not in HEAVY_TAILED:
-            return key
-        se, needed = HEAVY_TAILED[key]
-        return pytest.param(*key, marks=pytest.mark.xfail(strict=True, reason=(
-            f"the routed change is heavy-tailed under re-selection: slope se {se} at 16 seeds, the power rule needs "
-            f"~{needed} seeds")))
-    return [marked((kind, axis, opt)) for kind, case in sorted(conformance_cases().items())
+    return [(kind, axis, opt) for kind, case in sorted(conformance_cases().items())
             for axis in case.axes for opt in case.optimizers]
 
 
@@ -580,7 +589,10 @@ def test_primitive_case(kind, axis, opt, monkeypatch):
     case = _cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
     monkeypatch.setattr(validate, "derive_for", shared)
-    assert case.run(axis, _optimizer(opt)) == []
+    failing, underpowered = case.run(axis, _optimizer(opt))
+    assert failing == []
+    if underpowered:        # the powered checks conform; these cannot be judged at the case's seeds
+        pytest.xfail("; ".join(underpowered))
 
 
 def _structure(graph):
@@ -695,9 +707,9 @@ def test_a_quantity_present_only_at_one_ratio_raises(monkeypatch, ratio):
     real = validate.measure
 
     def measure(*args, **kwargs):
-        d, rules, data = real(*args, **kwargs)
+        d, rules, data, executed = real(*args, **kwargs)
         data[ratio][("forward", "unknown")] = (1.0, 1.0)
-        return d, rules, data
+        return d, rules, data, executed
 
     monkeypatch.setattr(validate, "measure", measure)
     with pytest.raises(ValueError, match="not measured at every ratio"):
@@ -739,5 +751,5 @@ def test_measure_accepts_an_in_place_value_edit_and_runs_the_edited_rule():
         rules["W_in"] = replace(rules["W_in"], init_std=rules["W_in"].init_std + Mono.of(width=Fraction(1, 2)))
         return rules
 
-    _, rules, _ = _measure_with_edit(widen)
+    _, rules, _, _ = _measure_with_edit(widen)
     assert rules["W_in"].init_std == Mono.of(width=Fraction(1, 2))

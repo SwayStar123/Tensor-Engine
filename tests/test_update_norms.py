@@ -635,7 +635,7 @@ def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
 
 # Finite-size allowance (`validate.off`): hidden widths 64-1024 around one hidden layer, the first-step regimes'
 # subleading terms; and the seeds giving every check k se within it (`validate.off`'s power rule)
-MOMENTUM_SIZES, MOMENTUM_SEEDS = 0.15, 10
+MOMENTUM_SIZES, MOMENTUM_SEEDS = 0.15, 14
 
 
 def _momentum_checks(chain, act, **kwargs):
@@ -650,15 +650,14 @@ def _momentum_checks(chain, act, **kwargs):
 @pytest.mark.slow
 def test_the_momentum_gate_fires_on_a_mutated_lr():
     """The hidden matrix's lr raised by n^1: its per-step change leaves the engine's exponent."""
-    from tensor_engine.validate import off
+    from tensor_engine.validate import fired
 
     def edit(rules):
         rules["W_h1"] = replace(rules["W_h1"], lr=rules["W_h1"].lr + Mono.of(width=1))
         return rules
 
     checks = _momentum_checks(NORMUON, "sin", edit_rules=edit)
-    failing = off([c for c in checks if (c.quantity, c.name) == ("delta", "W_h1")], MOMENTUM_SIZES)
-    assert failing and "underpowered" not in failing[0]
+    assert fired([c for c in checks if (c.quantity, c.name) == ("delta", "W_h1")], MOMENTUM_SIZES)
 
 
 @pytest.mark.slow
@@ -1102,9 +1101,8 @@ def test_bare_unit_rms_is_off_on_the_embedding_and_head():
     """The gate fires on bare `Chain(UnitRMS())`: its published shape factor sqrt(max(d, vocab)) is sqrt(vocab), a
     constant, while d_model < vocab, so the embedding's and head's changes are off by about -1/2 (the engine's
     -max(fans)/2 holds once the width exceeds the vocabulary)."""
-    from tensor_engine.validate import off
-    failing = off(_deepseek_checks(Chain(UnitRMS())), DEEPSEEK_SIZES)
-    assert any(f.startswith("delta   embed ") for f in failing) and not any("underpowered" in f for f in failing)
+    from tensor_engine.validate import fired
+    assert any(f.startswith("delta   embed ") for f in fired(_deepseek_checks(Chain(UnitRMS())), DEEPSEEK_SIZES))
 
 
 def test_post_second_moment_is_not_spectral_and_its_action_is_its_executed_steps():

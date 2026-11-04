@@ -163,19 +163,14 @@ class Grouped(Linear):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
+        from ..validate import FINAL_GAIN, HEAD_CHANGE, SMALL_SIZES, ConformanceCase, Deviation
         return ConformanceCase(
             graph=grouped_block, allowance=SMALL_SIZES, axes=("width", "groups"), optimizers=("adam", "muon", "hyperp"),
             kwargs=(("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 10),
                     ("gradient_scale", "init")),
             deviations=(
-                Deviation("delta", "unembed", "upper",
-                          "not grouping: the head's per-step change approaches its width-independent limit from below "
-                          "at these widths, as in the dense transformer (tests/test_conformance.py, "
-                          "test_transformer_width)", axis="width", optimizer="adam"),
-                Deviation("param", "ln_f", "upper",
-                          "not grouping: the final norm gain's gradient deviates the same way in the dense block "
-                          "(-1.25 to -1.5 for -1)", axis="width")))
+                Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width", optimizer="adam"),
+                Deviation("param", "ln_f", "upper", FINAL_GAIN, axis="width")))
 
 
 GROUPED_BASE = {"vocab": 64, "d_model": 32, "heads": 4, "head_dim": 16, "merged": 64}

@@ -376,8 +376,7 @@ def test_the_sgd_stack_gate_fires_on_a_mutated_lr():
     checks = validate.conformance(
         readout_into_stack(final_norm=True), SGD, "outer", base={"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
         base_depth={"mid": 2}, seeds=SGD_SEEDS, edit_rules=_shifted("mid.down", "lr", "outer", Fraction(1)))
-    failing = validate.off([c for c in checks if (c.quantity, c.name) == ("delta", "mid.down")], SGD_STACK_SIZES)
-    assert failing and "underpowered" not in failing[0]
+    assert validate.fired([c for c in checks if (c.quantity, c.name) == ("delta", "mid.down")], SGD_STACK_SIZES)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
@@ -827,7 +826,7 @@ def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_join
     _gate(graph, ADAM, "ffn", TRANSFORMER)
     _gate(graph, ADAM, "width", TRANSFORMER, deviations=tuple(
         validate.Deviation("delta", name, UPPER, "the crossed projections' changes fall below the engine's (an open "
-                           "crossover, docs/todo.md)") for name in ("W_up0", "act0", "W_down0")))
+                           "crossover, docs/todo.md)") for name in ("act0", "W_down0")))
 
 
 TWO_STAGE = {"a": 32, "b": 32, "fa": 64, "fb": 64, "in": 8, "out": 8}
@@ -837,17 +836,18 @@ TWO_STAGE = {"a": 32, "b": 32, "fa": 64, "fb": 64, "in": 8, "out": 8}
 def test_a_two_stage_stack_reads_its_second_stream_at_its_starts_change():
     """Stage b's stream starts at the merge projection, whose init vanishes along ``outer``: its zero-init writer is
     bounded at the start's change, so its lr carries no outer factor. Executed (Adam): the merge, the writer and the
-    stream conform along both widths; along ``outer`` the readers of stage b through its norm rise (slopes ~ +0.4,
-    below Theta(1) while the start's init still weighs at these widths)."""
+    stream conform along both widths; along ``outer`` the readers of stage b through its norm rise (slopes ~ +0.3,
+    while the start's init still weighs at these widths), within the allowance plus their margin."""
     d = derive_for(two_stage_stack(), ADAM)
     assert d.assumptions.grown_starts == ("b",) and d.issues == []
     assert d.params["b.down"].mu == Mono.of(inner=-1) and d.factors["b.res"] == Mono.of(depth_b=-1)
     _gate(two_stage_stack(), ADAM, "inner", TWO_STAGE, {"a": 2, "b": 2})
-    _gate(two_stage_stack(), ADAM, "outer", TWO_STAGE, {"a": 2, "b": 2}, deviations=_rise(
-        ("b.norm", "b.up", "gelu(b.up)", "b.final", "head"), "the start's init still weighs at these widths"))
+    _gate(two_stage_stack(), ADAM, "outer", TWO_STAGE, {"a": 2, "b": 2})
 
 
 READOUT_STACK = {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8}
+# the readers of the stream whose rise along ``outer`` is significant, by optimizer
+READOUT_RISE = {"adam": ("mid.norm", "mid.up", "final"), "muon": ("mid.norm", "mid.up", "gelu(mid.up)", "final", "W_out")}
 
 
 @pytest.mark.slow
@@ -857,8 +857,8 @@ def test_the_trained_stream_reading_conforms(optimizer):
     readers of the stream through a norm rise along ``outer`` (as in the two-stage stack)."""
     graph = readout_into_stack(final_norm=True)
     _gate(graph, optimizer, "inner", READOUT_STACK, {"mid": 2})
-    _gate(graph, optimizer, "outer", READOUT_STACK, {"mid": 2}, deviations=_rise(
-        ("mid.norm", "mid.up", "gelu(mid.up)", "final", "W_out"), "the start's init still weighs at these widths"))
+    _gate(graph, optimizer, "outer", READOUT_STACK, {"mid": 2},
+          deviations=_rise(READOUT_RISE[optimizer.name], "the start's init still weighs at these widths"))
 
 
 @pytest.mark.slow
