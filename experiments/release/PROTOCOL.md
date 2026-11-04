@@ -562,8 +562,13 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   significantly positive leading term (a's standard error from the per-seed fits): a fast vanishing update fails on
   a < 0, a slow one (lr ∝ width^-0.3) on the fit. The gate had no stated error rate; 0.05 is registered here as the
   rate of failing an arm whose law holds and of passing one with no leading term, split equally between the two models'
-  runs and then over a run's fits. At DeepSeek's three widths the fit has 1 df, so a decay close to the law (n^-0.05,
-  n^-0.45 at 0.5% seed noise) is caught only about half the time.
+  runs and then over a run's fits; the failing rate holds for a law that is exactly two-term, so a third
+  finite-width term, or a law the over-inclusive crossover closure attaches to a row it does not describe, fails the
+  row as an engine finding. On CPU the real llama arms' fits pass at the registered widths (F 0.16-2.57 against 10.23).
+  At three widths (the DeepSeek CPU run, 128-512: 1024 does not fit CPU memory) the fit has 1 df, so a decay close to
+  the law (n^-0.05, n^-0.45 at 0.5% seed noise) is caught only about half the time. As registered (3 seeds) the
+  DeepSeek CPU run fails μP's keymask_1 and mix_5 changes on the low side (t 7.5 and 2.9 against 14.1; their laws fit);
+  6 seeds give t 11.6 and 5.1 with a unchanged: a seed count for the user to decide, not changed here.
 - 2026-11-04, before any stage ran (user decision): SP's rows undetermined because SP violates the engine's own
   requirements (`Derivation.unsound`) are reported, not failed. Reason: SP is outside the theory's domain; that is
   the finding, not a baseline bug to fix. Undetermined rows for any other reason, and every undetermined Engine or μP

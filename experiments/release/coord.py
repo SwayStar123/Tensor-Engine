@@ -220,6 +220,8 @@ def low_side(e, power, gap, ratios, seeds):
         return {"law": law, "unidentifiable": f"{law}: a single seed gives no standard error"}
     r = np.asarray(ratios, dtype=float)
     ys = np.asarray(seeds, dtype=float) ** power                # seeds x widths
+    if not (np.isfinite(ys).all() and (ys > 0).all()):
+        return {"law": law, "unidentifiable": f"{law}: an RMS is zero or not finite"}
     mean = ys.mean(axis=0)
     terms = np.stack([r ** (power * e), r ** (power * (e - gap))], axis=1) / mean[:, None]
     ys = ys / mean

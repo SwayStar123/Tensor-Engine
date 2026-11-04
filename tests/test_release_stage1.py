@@ -418,8 +418,8 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
 @pytest.mark.parametrize("widths", [GATE_WIDTHS, GATE_WIDTHS[:3]])
 @pytest.mark.parametrize("mean_square, error", [(lambda r: 0.2 / r, "pass"), (lambda r: 0.05 + 0.15 / r, "fail")])
 def test_coord_low_side_errs_at_its_level(widths, mean_square, error):
-    """Calibrated at both nulls, 3 seeds, multiplicative seed noise at the measured spread (0.5%), both models'
-    registered widths: a law without its leading term (a = 0) passes, and a law that holds (a > 0) fails, at the
+    """Calibrated at both nulls, 3 seeds, multiplicative seed noise at the measured spread (0.5%), at llama's registered
+    widths and DeepSeek's CPU widths (128-512): a law without its leading term (a = 0) passes, and a law that holds (a > 0) fails, at the
     level `judge` gives one fit, within four binomial standard errors of it."""
     rng = np.random.default_rng(1)
     ratios = [width / widths[0] for width in widths]
