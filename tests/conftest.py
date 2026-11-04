@@ -22,7 +22,8 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest -n 4 --dist loadfile --write-file-times   # complete run: update tests/file_times.json
     ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
 Under `--dist loadfile` the files of `HEAVY` (peak RSS above 2 GB) share one work scope: one worker, one after another;
-work units go out longest first (by file_times.json, as `--shard` weighs them), so the heavy scope starts first.
+work units go out longest first (by file_times.json, as `--shard` weighs them), so the heavy scope starts first,
+except the files that read the shared corpus: they go last, while it builds in the background (`tests.prebuild`).
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import ctypes
@@ -37,14 +38,15 @@ from pathlib import Path
 # An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
 # torch and OpenBLAS read OMP_NUM_THREADS at import, so set it first; the user's own setting wins.
 if "PYTEST_XDIST_WORKER" in os.environ:
-    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    share = max(1, cores // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
+    from tests.disk_cache import cores
+    share = max(1, cores() // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
     os.environ.setdefault("OMP_NUM_THREADS", str(share))
 
 import pytest
 import torch
 
 from tests import cached, disk_cache
+from tests.prebuild import Prebuild, cache_root
 from tests.lean_runner import LEAN_SKIP_REASON
 
 ROOT = Path(__file__).parent.parent
@@ -121,17 +123,22 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontier_replicas_deepseek_v41_dual.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_frontier_replicas_deepseek_v41_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_deepseek_v41_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_deepseek_v4_adam_muon.py::"
-    "test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability",
-    "test_frontier_replicas_deepseek_v4_adam_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_deepseek_v4_adam_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_frontier_replicas_deepseek_v4_adam.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_deepseek_v4_adam.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_deepseek_v4_dual_hyperp.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_kimi_k3.py::test_attnres_rules_carry_no_depth_factor_in_lr",
+    "test_frontier_replicas_deepseek_v4_muon.py::test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability",
+    "test_frontier_replicas_deepseek_v4_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_deepseek_v4_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_frontier_replicas_kimi_k3.py::test_k3_norms_on_vanishing_inputs_carry_the_eps_note",
     "test_frontier_replicas_kimi_k3.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
-    "test_frontier_replicas_kimi_k3.py::test_rms_matched_muon_does_not_transfer_across_width_on_its_own",
     "test_frontier_replicas_kimi_k3.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_frontier_replicas_kimi_k3_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_kimi_k3_dual.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
+    "test_frontier_replicas_kimi_k3_muon.py::test_attnres_rules_carry_no_depth_factor_in_lr",
+    "test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
+    "test_frontier_replicas_kimi_k3_muon.py::test_rms_matched_muon_does_not_transfer_across_width_on_its_own",
+    "test_frontier_replicas_kimi_k3_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
     "test_gpu_experiment_smoke.py::test_gpu_harness_cpu_smoke[experiments.frontier_transfer-arguments2-smoke wrote]",
     "test_gpu_experiment_smoke.py::"
     "test_gpu_harness_cpu_smoke[experiments.lora_coord_check-arguments0-coord-median h.3.c_out]",
@@ -189,16 +196,17 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions",
     "test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised",
     "test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised",
-    "test_rulecheck_differential_attributes_core.py::test_finite_rank_helper_attribute_read_fails_encoding_coverage",
+    "test_rulecheck_differential_attributes_finite_rank.py::"
+    "test_finite_rank_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_a.py::test_init_only_helper_attribute_read_fails_encoding_coverage",
-    "test_rulecheck_differential_attributes_helpers_a.py::"
-    "test_other_owner_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_b.py::test_helper_only_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_c.py::test_helper_only_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_d.py::test_every_modelled_rule_attribute_has_a_protocol_encoding",
     "test_rulecheck_differential_attributes_helpers_d.py::test_helper_only_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_mutation.py::test_a_mutated_corpus_stream_leaves_later_streams_untouched",
     "test_rulecheck_differential_attributes_mutation.py::test_attribute_witness_search_restores_owner_attributes",
+    "test_rulecheck_differential_attributes_other_owner.py::"
+    "test_other_owner_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_branches.py::test_the_gate_catches_a_rule_branch_no_query_reaches",
     "test_rules_data.py::test_a_derivation_note_does_not_block_provenance",
     "test_rules_data.py::test_coupled_envelope_round_trip",
@@ -218,17 +226,17 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_streammix.py::test_hyper_residual_reports_the_executed_mixing",
     "test_tp_exact_zeros.py::test_the_first_read_gate_gradient_is_the_eps_term",
     "test_tp_exact_zeros.py::test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero",
+    "test_tp_grouped.py::test_grouped_heads_limit",
+    "test_tp_grouped.py::test_moe_limit[adam]",
+    "test_tp_grouped.py::test_moe_limit[muon]",
     "test_tp_limit.py::test_four_adam_steps_of_a_deep_transformer_match_the_executed_network",
-    "test_tp_limit.py::test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row",
-    "test_tp_limit.py::test_the_particle_noise_test_fires_on_the_dropout_residue",
-    "test_tp_limit.py::test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms",
+    "test_tp_particle_level.py::test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row",
+    "test_tp_particle_noise.py::test_the_particle_noise_test_fires_on_the_dropout_residue",
+    "test_tp_particle_noise.py::test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms",
     "test_tp_primitives.py::test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads",
     "test_tp_primitives.py::test_frozen_per_copy_parameter_has_no_update_readiness_dependency",
-    "test_tp_primitives.py::test_grouped_heads_limit",
     "test_tp_primitives.py::test_hyper_residual_limit",
     "test_tp_primitives.py::test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term",
-    "test_tp_primitives.py::test_moe_limit[adam]",
-    "test_tp_primitives.py::test_moe_limit[muon]",
     "test_tp_primitives.py::test_ready_copy_deviation_orders_are_reported",
     "test_tp_primitives.py::test_residual_gate_transient_disagreements_are_reported",
     "test_tp_transpose_reuse.py::test_tp_limit_matches_finite_width_on_transpose_reuse",
@@ -262,7 +270,7 @@ HEAVY = frozenset(f"tests/{name}" for name in (
 HEAVY_SCOPE = "heavy files"
 
 # files that read the disk-cached rulecheck corpus (`tests.disk_cache`): every shard running one builds it again, so
-# `--shard` puts them all in one shard
+# `--shard` puts them all in one shard; a run selecting one builds it in the background from the start (`Prebuild`)
 SHARED_BUILD = frozenset(file.relative_to(ROOT).as_posix()
                          for file in ROOT.glob("tests/test_rulecheck_differential_attributes_*.py"))
 SHARED_BUILD_UNIT = "shared build"
@@ -364,6 +372,10 @@ def pytest_configure(config):
     shard = config.getoption("shard")
     if shard is not None:
         parse_shard(shard)
+    if not hasattr(config, "workerinput"):      # the workers and their build processes inherit it
+        os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.source_key()
+        if not config.option.collectonly:
+            config.pluginmanager.register(Prebuild(config, SHARED_BUILD), "prebuild")
     if config.getoption("expect_failure") and not config.getoption("write_file_times"):
         raise pytest.UsageError("--expect-failure needs --write-file-times")
     if config.getoption("write_file_times"):
@@ -448,8 +460,9 @@ def pytest_xdist_make_scheduler(config, log):
     from xdist.scheduler import LoadFileScheduling
 
     class LongestScopeFirst(LoadFileScheduling):
-        """Heavy files share a scope; scopes are handed out longest first (as `--shard` weighs files), whatever
-        `--loadscope-reorder` says; a crashed test is not re-run, so the rest of its scope continues."""
+        """Heavy files share a scope; scopes are handed out longest first (as `--shard` weighs files), the shared-build
+        scopes last, whatever `--loadscope-reorder` says; a crashed test is not re-run, so the rest of its scope
+        continues."""
 
         def _split_scope(self, nodeid):
             return scope_of(nodeid)
@@ -465,7 +478,9 @@ def pytest_xdist_make_scheduler(config, log):
                 return sum(self.weights[file] for file in {nodeid.split("::", 1)[0]
                                                            for nodeid, done in self.workqueue[scope].items()
                                                            if not done})
-            self.workqueue.move_to_end(min(self.workqueue, key=lambda scope: (-seconds(scope), scope)), last=False)
+            # the shared-build files go last, so the background build (`Prebuild`) overlaps every other scope
+            self.workqueue.move_to_end(min(self.workqueue, key=lambda scope: (scope in SHARED_BUILD, -seconds(scope),
+                                                                              scope)), last=False)
             super()._assign_work_unit(node)
 
         def remove_node(self, node):
@@ -533,12 +548,11 @@ def replica_tier(pytestconfig):
 
 
 @pytest.fixture(autouse=True, scope="session")
-def _disk_cache_root(tmp_path_factory):
-    """Where the workers of this run share `tests.disk_cache` entries: the parent of the per-worker temp roots, or
-    ``DISK_CACHE_ROOT`` (entries are keyed on their sources, so a directory may outlive the run)."""
+def _disk_cache_root(pytestconfig):
+    """Where the processes of this run share `tests.disk_cache` entries (`cache_root`; entries are keyed on their
+    sources, so a ``DISK_CACHE_ROOT`` directory may outlive the run)."""
     if disk_cache.ROOT is None:
-        root = tmp_path_factory.getbasetemp()
-        disk_cache.ROOT = root.parent if os.environ.get("PYTEST_XDIST_WORKER") else root
+        disk_cache.ROOT = cache_root(pytestconfig)
 
 
 def release_freed_memory():

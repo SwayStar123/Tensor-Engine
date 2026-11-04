@@ -1,6 +1,8 @@
 """`tests/disk_cache.py`: a hit is the built value, any change to a keyed input misses, a damaged entry is rebuilt, and
 concurrent callers build once."""
 import os
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -154,6 +156,21 @@ def test_the_real_default_sources_include_the_known_modules_the_corpus_reads():
             "tests/test_rulecheck.py", "tests/branch_coverage.py", "tests/cached.py"} <= names
     assert not {n for n in names if n.startswith("tests/test_") and n != "tests/test_rulecheck.py"}
     assert "tests/conftest.py" not in names
+
+
+def test_the_controller_fixes_one_source_key_that_its_processes_read(monkeypatch):
+    """conftest computes the sources' key once, at configure, in the controller (or a serial run); this process, the
+    workers and the build processes they start inherit it and read it instead of hashing the sources again."""
+    assert os.environ["DISK_CACHE_SOURCE_KEY"] == disk_cache.source_key()
+    monkeypatch.delenv("DISK_CACHE_SOURCE_KEY")
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    assert pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider", __file__,
+                        "-k", "no_such_test"]) == pytest.ExitCode.NO_TESTS_COLLECTED
+    assert os.environ["DISK_CACHE_SOURCE_KEY"] == disk_cache.build_key(disk_cache.default_sources())
+    monkeypatch.setenv("DISK_CACHE_SOURCE_KEY", "fixed")
+    read = subprocess.run([sys.executable, "-c", "from tests import disk_cache; print(disk_cache.source_key())"],
+                          cwd=disk_cache.REPO, env=disk_cache.child_env(), capture_output=True, text=True, check=True)
+    assert read.stdout.strip() == "fixed"
 
 
 def canonical(payloads):

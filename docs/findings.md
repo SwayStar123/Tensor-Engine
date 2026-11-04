@@ -76,7 +76,8 @@ classes) fails only the value slots' gradients, 4 x 6's key slot and W_q's RMS (
 every key at the pair-averaged score RMS (sigma sqrt(4/5) at T = 4): the slot read as Gaussian with under-scaled real
 keys. Open (todo P0.10.3; numbers and pins in the log):
 the query side on correlated operands (realised position correlations; the values' shared part is not centred); W_q's
-RMS is low and W_v's falls with T; at T = 16 W_v's and W_q's within-sequence kernels are 15% and 20% off (the 10% budget;
+RMS is low, W_v's falls with T and W_k's is high on correlated operands (1.21, [log](findings_log.md#2026-11-04--square-attention-signal-checks-on-hashed-seeds-w_ks-rms-is-high-on-correlated-operands));
+at T = 16 W_v's and W_q's within-sequence kernels are 15% and 20% off (the 10% budget;
 hidden by the old three-SE term, [log](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds));
 W_q's and W_k's between-sequence parts at a skewed law and W_v's at i.i.d. targets (W_q's a 1/width term; the others,
 predicted zero, 0.46-1.46% of the kernel where pinned as not consistent with zero,
