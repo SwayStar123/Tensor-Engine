@@ -28,13 +28,10 @@ SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of e
 # crossover law has no leading term, and the rate at which they fail one whose law holds (each split equally between
 # the models' runs, then over a run's fits: `judge`)
 ERROR_RATE = 0.05
-# PROTOCOL 1a.1: each model's seed count, the power rule's (`seeds.seed_count`) on its pilot run
-SEEDS = {"llama": 3, "deepseek": 8}
-# the widths each count's pilot ran at (DeepSeek's 1024 does not fit CPU memory): a gate run elsewhere is no verdict
-SEED_WIDTHS = {"llama": (128, 256, 512, 1024), "deepseek": (128, 256, 512)}
+WIDTHS = (128, 256, 512, 1024)    # PROTOCOL 1a.1, both models; any other widths is a CPU check, not the gate
 STEPS = 10    # PROTOCOL 1a.1
-PILOT_SEEDS = range(101, 104)    # PROTOCOL 1a.1: the pilot's seeds, disjoint from the gate's 1..SEEDS[arch]
-POWER = 0.95    # PROTOCOL 1a.1: the power each low-side t-test must reach at the registered seed count
+PILOT_SEEDS = range(101, 104)    # PROTOCOL 1a.1: the pilot's seeds, disjoint from the gate's 1..count
+POWER = 0.95    # PROTOCOL 1a.1: the power each low-side t-test must reach at the seed count its pilot derives
 ARMS = ("sp", "mup", "engine")
 ARCHS = ("llama", "deepseek")
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
@@ -358,9 +355,11 @@ def judge(rows):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--arch", choices=ARCHS, required=True)
-    parser.add_argument("--widths", default="128,256,512,1024")
-    parser.add_argument("--seeds", type=int, help="default: the registered SEEDS[arch]")
-    parser.add_argument("--pilot", action="store_true", help="run PILOT_SEEDS (the power rule's input) instead")
+    parser.add_argument("--widths", default=",".join(map(str, WIDTHS)))
+    seeding = parser.add_mutually_exclusive_group(required=True)
+    seeding.add_argument("--pilot", action="store_true", help="run PILOT_SEEDS: the power rule's input")
+    seeding.add_argument("--count", type=Path, help="the seed count `seeds.py` derived from this run's pilot")
+    seeding.add_argument("--seeds", type=int, help="a diagnostic at seeds 1..N: no gate verdict")
     parser.add_argument("--steps", type=int, default=STEPS)
     parser.add_argument("--out", required=True)
     parser.add_argument(
@@ -371,9 +370,17 @@ def main():
     if output.exists():
         return 0
     widths = [int(value) for value in args.widths.split(",")]
-    if args.pilot and args.seeds is not None:
-        parser.error("--pilot runs the registered PILOT_SEEDS")
-    seeds = PILOT_SEEDS if args.pilot else range(1, (SEEDS[args.arch] if args.seeds is None else args.seeds) + 1)
+    run = (args.arch, widths, args.steps)
+    if args.count is not None:
+        count = json.loads(args.count.read_text())
+        if not isinstance(count["seeds"], int) or count["seeds"] < 2:
+            parser.error(f"{args.count} supports no seed count: {count.get('reasons')}")
+        if (count["arch"], count["widths"], count["steps"]) != run:
+            parser.error(f"{args.count} was derived for (arch, widths, steps) "
+                         f"{(count['arch'], count['widths'], count['steps'])}, not this run's {run}")
+    kind = ("pilot" if args.pilot else "diagnostic" if args.seeds is not None
+            else "gate" if (tuple(widths), args.steps) == (WIDTHS, STEPS) else "CPU check")
+    seeds = PILOT_SEEDS if args.pilot else range(1, (args.seeds if args.seeds is not None else count["seeds"]) + 1)
     rows, issues, gated = [], {}, {}
     for arm in ARMS:
         args.log2_lr = -8 if arm == "engine" else -10
@@ -420,13 +427,11 @@ def main():
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
     for arm, quantity, tensor in missing:
         print(f"{arm:6s} {quantity:7s} {tensor:24s} MISSING")
-    registered = (list(seeds) == list(range(1, SEEDS[args.arch] + 1)) and tuple(widths) == SEED_WIDTHS[args.arch]
-                  and args.steps == STEPS)
-    if not (args.pilot or registered):
-        print(f"seeds {list(seeds)}, widths {widths}, steps {args.steps} are not the registered "
-              f"1..{SEEDS[args.arch]}, {list(SEED_WIDTHS[args.arch])}, {STEPS}: not a gate verdict")
-    passed = (None if args.pilot else registered and all(gated.values()) and not missing
-              and all(row["passed"] or row["reported"] for row in rows) and not failures)
+    checks_passed = (all(gated.values()) and not missing and all(row["passed"] or row["reported"] for row in rows)
+                     and not failures)
+    if not args.pilot:
+        print(f"{kind}: {'PASS' if checks_passed else 'FAIL'} at seeds 1..{len(seeds)}, widths {widths}, "
+              f"{args.steps} steps" + ("" if kind == "gate" else " (not the registered gate: no verdict)"))
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
         json.dumps(
@@ -435,20 +440,21 @@ def main():
                 "widths": widths,
                 "steps": args.steps,
                 "seeds": list(seeds),
-                "pilot": args.pilot,
+                "kind": kind,
                 "gated": gated,
                 "missing": missing,
                 "criteria": rows,
                 "issues": issues,
                 "conformance_failures": failures,
                 "conformance_unmeasurable": unmeasurable,
-                "passed": passed,
+                "checks_passed": None if args.pilot else checks_passed,
+                "passed": checks_passed if kind == "gate" else None,
             },
             indent=2,
         )
         + "\n"
     )
-    return 0 if args.pilot else int(not passed)
+    return 0 if args.pilot else int(not checks_passed)
 
 
 if __name__ == "__main__":

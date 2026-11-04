@@ -450,6 +450,23 @@ def _coord_passed(result):
                     for row in rows))
 
 
+def _coord_result(directory, arch):
+    """``arch``'s coord JSON, None while its chain has not finished, or a failed result: a pilot that supports no seed
+    count (the chain stops before the gate), or a gate result not run at its count file's seeds and widths (a stale
+    gate output that coord skipped over)."""
+    path, count_path = directory / f"{arch}.json", directory / f"{arch}.count.json"
+    count = json.loads(count_path.read_text()) if count_path.exists() else None
+    if count is not None and count["seeds"] is None:
+        return {"passed": False}
+    if not path.exists():
+        return None
+    result = json.loads(path.read_text())
+    if count is None or (result.get("seeds"), result.get("widths")) != (list(range(1, count["seeds"] + 1)),
+                                                                         count["widths"]):
+        return {"passed": False}
+    return result
+
+
 def gate_rows(stage, root, runs, output):
     """The gate table for ``stage``; ``output`` holds the plots written before gating."""
     root = Path(root)
@@ -457,8 +474,7 @@ def gate_rows(stage, root, runs, output):
     if stage == "1a":
         coords = []
         for arch in ("llama", "deepseek"):
-            path = root / "coord" / f"{arch}.json"
-            coords.append(json.loads(path.read_text()) if path.exists() else None)
+            coords.append(_coord_result(root / "coord", arch))
         coord_status = (
             "MISSING"
             if any(row is None for row in coords)

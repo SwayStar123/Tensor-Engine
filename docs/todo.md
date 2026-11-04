@@ -1428,7 +1428,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     vocab / seq are measured first by the 1b environment job. Gate 1a.1 (findings 2026-11-03 'Adam's finite-width
     terms'): change rows are one-sided above and gated below by their crossovers' fitted law (it fits, a > 0); SP's
     rows resting on violated requirements are reported (PROTOCOL change log 2026-11-04). Seed counts come from the
-    power rule on a pilot (`seeds.py`): Llama 3, DeepSeek 8. Open: the pilot's 3-seed spread is a noisy plug-in; a row
+    power rule on a pilot at the registered widths, chained before the gate in Stage 1a (`slurm/coord_chain.sh`);
+    the CPU check gives Llama 3, DeepSeek 8 (at 128–512). Open (user, 2026-11-04: recorded, nothing changed):
+    (i) the 3-seed pilot's spread is noisy and reads low, so the true power is below 0.95 in about half of pilots
+    (review simulation); a fix is a larger pilot or an upper confidence bound on the spread; (ii) the power is per
+    row, not joint: with k rows near the edge the run passes with about 0.95^k if they are independent (floor 1 − 0.05k). Also open: a row
     resting on laws of different gaps fits each alone, not jointly (none does today); gradient rules' claim readings
     are not recorded as crossovers; `BaseCount` matches a claim argument by name and exponent.
 

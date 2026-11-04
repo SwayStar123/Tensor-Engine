@@ -21,9 +21,9 @@ for generated in \
         [[ -n $config ]] && printf '%s -m experiments.release.train %q\n' "$python_command" "$config" >>"$list"
     done <"$generated"
 done
-for arch in llama deepseek; do
-    printf '%s -m experiments.release.coord --arch %q --out %q\n' \
-        "$python_command" "$arch" "$RELEASE_ROOT/coord/$arch.json" >>"$list"
+for arch in llama deepseek; do    # gate 1a.1: pilot, seed count, gate (coord_chain.sh)
+    printf 'bash experiments/release/slurm/coord_chain.sh %q %q %s\n' \
+        "$arch" "$RELEASE_ROOT/coord" "$python_command" >>"$list"
 done
 count=$(awk 'NF && $1 !~ /^#/' "$list" | wc -l)
 elements=$(( (count + 3) / 4 ))

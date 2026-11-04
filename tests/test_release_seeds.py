@@ -130,53 +130,82 @@ def test_fails_regardless_marks_an_upper_failure_and_a_lack_of_fit():
 
 
 def _pilot(path, rows, **changes):
-    pilot = {"arch": "llama", "pilot": True, "seeds": list(coord.PILOT_SEEDS), "widths": [128, 256, 512, 1024],
+    pilot = {"arch": "llama", "kind": "pilot", "seeds": list(coord.PILOT_SEEDS), "widths": [128, 256, 512, 1024],
              "steps": coord.STEPS, "gated": {"engine": ["x", "y"]}, "missing": [], "criteria": rows, **changes}
     path.write_text(json.dumps(pilot))
-    return str(path)
+    return path
 
 
 def _main(monkeypatch, path):
-    monkeypatch.setattr("sys.argv", ["seeds", path])
-    return seeds.main()
+    """seeds.main on ``path``; (exit code, the count JSON it wrote)."""
+    out = path.with_name("count.json")
+    monkeypatch.setattr("sys.argv", ["seeds", str(path), "--out", str(out)])
+    return seeds.main(), json.loads(out.read_text())
 
 
-def test_main_prints_the_seed_count(tmp_path, capsys, monkeypatch):
+def test_main_writes_the_seed_count(tmp_path, capsys, monkeypatch):
     rows = _rows(np.random.default_rng(5), 30)
-    n, _ = seeds.seed_count(rows)
-    assert _main(monkeypatch, _pilot(tmp_path / "p.json", rows)) == 0
+    n, effects = seeds.seed_count(rows)
+    path = _pilot(tmp_path / "p.json", rows)
+    code, count = _main(monkeypatch, path)
+    assert code == 0
+    assert count == {"arch": "llama", "widths": [128, 256, 512, 1024], "steps": coord.STEPS, "pilot": str(path),
+                     "seeds": n, "effects": effects}
     out = capsys.readouterr().out
-    assert f"llama: seed count {n}" in out and "FAILS in the pilot" not in out
+    assert f"llama: seed count {n} at widths [128, 256, 512, 1024], {coord.STEPS} steps" in out
+    assert "FAILS in the pilot" not in out
 
 
 def test_main_prints_the_fails_note_for_a_fails_regardless_effect(tmp_path, capsys, monkeypatch):
     rows = _rows(np.random.default_rng(5), 30)
     rows[1]["upper"] = False
-    assert _main(monkeypatch, _pilot(tmp_path / "p.json", rows)) == 0
+    code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows))
+    assert code == 0 and count["seeds"] is not None
     lines = [line for line in capsys.readouterr().out.splitlines() if "FAILS in the pilot" in line]
     assert len(lines) == 1 and " y " in lines[0]
 
 
-def test_main_exits_one_with_the_reasons(tmp_path, capsys, monkeypatch):
+def test_main_exits_one_and_writes_the_reasons(tmp_path, capsys, monkeypatch):
     rows = _rows(np.random.default_rng(6), 30)
     rows[0]["low_side"][0]["a"] = 0.0
-    assert _main(monkeypatch, _pilot(tmp_path / "p.json", rows)) == 1
+    code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows))
+    assert code == 1
+    assert count["seeds"] is None and "effects" not in count
+    assert len(count["reasons"]) == 1 and "engine forward x" in count["reasons"][0]
+    assert (count["arch"], count["widths"], count["steps"]) == ("llama", [128, 256, 512, 1024], coord.STEPS)
     out = capsys.readouterr().out
     assert "pilot cannot support the power rule" in out and "engine forward x" in out
 
 
-@pytest.mark.parametrize("changes", [{"pilot": False, "seeds": [1, 2, 3]}, {"pilot": False}, {"seeds": [1, 2, 3]},
-                                     {"steps": 2}])
+@pytest.mark.parametrize("changes", [{"kind": "gate", "seeds": [1, 2, 3]}, {"kind": "diagnostic"},
+                                     {"kind": "CPU check", "seeds": [1, 2, 3]}, {"seeds": [1, 2, 3]}])
 def test_main_refuses_a_run_that_is_not_the_pilot(tmp_path, capsys, monkeypatch, changes):
     rows = _rows(np.random.default_rng(5), 30)
-    assert _main(monkeypatch, _pilot(tmp_path / "p.json", rows, **changes)) == 1
+    code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, **changes))
+    assert code == 1
+    assert count["seeds"] is None and len(count["reasons"]) == 1 and "not a pilot run" in count["reasons"][0]
+    assert "effects" not in count
     out = capsys.readouterr().out
     assert "not a pilot run" in out and "seed count" not in out
+
+
+def test_main_refuses_a_pilot_without_a_kind(tmp_path, capsys, monkeypatch):
+    path = _pilot(tmp_path / "p.json", _rows(np.random.default_rng(5), 30))
+    pilot = json.loads(path.read_text())
+    del pilot["kind"]
+    path.write_text(json.dumps(pilot))
+    code, count = _main(monkeypatch, path)
+    assert code == 1
+    assert count["seeds"] is None and "effects" not in count and "not a pilot run" in count["reasons"][0]
+    assert "seed count" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("changes", [{"missing": [["engine", "delta", "y"]]}, {"gated": {"engine": []}}])
 def test_main_refuses_a_pilot_missing_gated_rows(tmp_path, capsys, monkeypatch, changes):
     rows = _rows(np.random.default_rng(5), 30)
-    assert _main(monkeypatch, _pilot(tmp_path / "p.json", rows, **changes)) == 1
+    code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, **changes))
+    assert code == 1
+    assert count["seeds"] is None and len(count["reasons"]) == 1
+    assert "gated rows missing from the pilot" in count["reasons"][0] and "effects" not in count
     out = capsys.readouterr().out
     assert "gated rows missing from the pilot" in out and "seed count" not in out
