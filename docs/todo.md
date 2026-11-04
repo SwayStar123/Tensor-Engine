@@ -1371,11 +1371,15 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
       number ≈ 1e4 in a 2x2 family; (d) validated response declarations are not yet consumed by the joint lr / beta
       rule with an executed-path regression (the default Gaussian `TrainingScale.innovations` derive Adam's).
 
-12. **Test runtime** (targets 5 / 15 / 5 min on 4 cores, no file over 3 min; not met, CPU-bound over a broad tail,
-    `tests/file_times.json`). Open, largest first: replica derivations (exact duals per lexicographic stage on 4.4k-row
-    LPs); the rulecheck corpus build and `helper_only[contains]`; `test_lipschitz` and the `tp` files; the
-    consecutive-seed correlation of other `range(n)` seed pools (`step_constants_cases`). Diff-based selection needs a
-    lazy `tensor_engine/__init__` first.
+12. **Test runtime** (targets 5 / 15 / 5 min on 4 cores, no file over 3 min). Task 66 (same 4-core box, warm Lean):
+    full suite ≈ 60 → 55 min, still CPU-bound (≈ 3.4 CPU-h of tests plus the background corpus build); Lean
+    differential set under 5 min. Open, largest first: engine derivation time on the replicas and HDiT (rule
+    evaluation 25–45 %, HiGHS ≈ 30 %, Kimi K3's refused first coupled attempt ≈ 40 % of each K3 derivation); the
+    rulecheck corpus build (≈ 900–1000 CPU-s, now started at session start); `tp`'s per-run series bookkeeping
+    (`test_tp_particle_level`: 5440 `LimitModel` runs); `_radial`'s nested jvp per Taylor degree; files still over
+    3 min under load (`test_lipschitz`, `test_frontier_replicas_deepseek_v41_muon`, `test_tp_particle_level`,
+    `test_claims_blocks`). `--changed-since` selects every test file for any engine edit: the engine's modules reach
+    each other through imports inside functions.
 
 13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
     - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.

@@ -1,4 +1,9 @@
 # Done
+- **Test runtime, part 2 (task 66, 2026-11-05).** Byte-identical engine and goldens. Rule memo across the held
+  retry, value-keyed rows and assumptions; cheaper `tp` limit runs; Lipschitz symbol memo; batched, hashed-seed
+  first-step signal pools; corpus build started at session start with its files scheduled last; pruned backward in
+  the precision tests (peak 7.3 → 1.7 GB: master's full suite OOMs a 14 GB box there); lazy `tensor_engine/__init__`
+  and `pytest --changed-since REF`.
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the
