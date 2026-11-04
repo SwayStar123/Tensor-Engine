@@ -164,14 +164,14 @@ class Grouped(Linear):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation
-        from .depth_read import FINAL_GAIN_UNEXPLAINED, HEAD_CHANGE
+        from .depth_read import FINAL_GAIN_MEAN, HEAD_CHANGE
         return ConformanceCase(
             graph=grouped_block, allowance=SMALL_SIZES, axes=("width", "groups"), optimizers=("adam", "muon", "hyperp"),
             kwargs=(("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 10),
                     ("gradient_scale", "init")),
             deviations=(
                 Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"),
-                Deviation("param", "ln_f", "upper", FINAL_GAIN_UNEXPLAINED, axis="width")))
+                Deviation("param", "ln_f", "upper", FINAL_GAIN_MEAN, axis="width")))
 
 
 GROUPED_BASE = {"vocab": 64, "d_model": 32, "heads": 4, "head_dim": 16, "merged": 64}

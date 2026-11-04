@@ -135,7 +135,7 @@ class FeatureSoftmax(Primitive):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation
-        from .depth_read import FINAL_GAIN_UNEXPLAINED
+        from .depth_read import FINAL_GAIN_MEAN
         from .route import MEMBER_CHANGE, MOE_BASE, ROUTER_RANK, moe_block
         predicted = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
                      *((q, name) for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")))
@@ -150,7 +150,7 @@ class FeatureSoftmax(Primitive):
                         Deviation("delta", "W_router", "lower", ROUTER_RANK, axis="experts"),
                         *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts")
                           for name in ("glu", "W_down")),
-                        Deviation("param", "ln_f", "upper", FINAL_GAIN_UNEXPLAINED, axis="width")))
+                        Deviation("param", "ln_f", "upper", FINAL_GAIN_MEAN, axis="width")))
 
 
 # deviations of the case from the rules (measured in docs/findings_log.md, "A raw top-k of softmax router weights")

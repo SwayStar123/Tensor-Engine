@@ -222,6 +222,31 @@ def test_transformer_width_head_change_is_seen():
     assert stale([_transformer_width(opt, "gaussian") for opt in WIDTH_OPTIMIZERS], HEAD, TRANSFORMER_SIZES) == []
 
 
+@pytest.mark.parametrize("batch", [4, 16])
+@pytest.mark.usefixtures("one_thread")
+def test_final_gain_gradient_mean_bends_its_width_slope(batch):
+    """`depth_read.FINAL_GAIN_MEAN` in the plain pre-norm transformer at 16 positions, vocab 64 (the AttnRes case's): the
+    final gain's measured gradient slope is its exponent plus the least-squares slope over the widths of 1/2 log(1 + R),
+    R = B T l^2 (1 - 1/V) / n from the engine's predicted logits RMS l (measured -1.26 / -1.50 for -1.25 / -1.49 at
+    held-out seeds); the exponent alone is outside the margin."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    graph, base, seq, ratios = deep_transformer(modern=True), {**TRANSFORMER, "vocab": 64}, 16, (1, 2, 4, 8)
+    checks = conformance(graph, ADAM, "width", ratios=ratios, base=base, base_depth={"stream": 2}, batch=batch,
+                         seq=seq, seeds=8, gradient_scale="init")
+    (check,) = (c for c in checks if (c.quantity, c.name) == ("param", "ln_f"))
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rules = parameterize(d, ADAM)
+    bend = []
+    for ratio in ratios:
+        model = GraphModel(graph, d, rules, Shape(base, {"width": float(ratio), "depth": 1.0}, {"stream": 2}))
+        logits, n = model.predicted_rms(seq)["unembed"][0], model.ctx.numel(graph.tensors["ln_f"].dims)
+        bend.append(0.5 * math.log1p(batch * seq * logits ** 2 * (1 - 1 / base["vocab"]) / n))
+    expected = float(check.engine) + np.polyfit(np.log(ratios), bend, 1)[0]
+    margin = check.margin(validate.ERROR_RATE / 2)
+    assert abs(check.measured - expected) < margin, (check, expected, margin)
+    assert abs(check.measured - float(check.engine)) > margin, (check, margin)
+
+
 @pytest.mark.parametrize("init_law", SLOW_LAWS)
 def test_transformer_depth(init_law):
     checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,

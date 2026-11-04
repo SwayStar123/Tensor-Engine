@@ -29,13 +29,6 @@ def _stack(depth: Mono) -> Graph:
 # A comparison must resolve this relative error between readings (a stated resolution, not derived): a sampling band
 # wider than it refuses the comparison, as too few runs to tell the readings apart.
 RESOLUTION = 0.05
-# An unexplained finite-size allowance of the attention output's prediction, which reads the scores as i.i.d. Gaussian:
-# measured 1% (causal) to 5% (no mask) above it at 200 inits. The scale mixture of q . k over head_dim 16 (a chi-square
-# 16 spread of the row's score RMS, the kurtosis of the score sum) moves the prediction by under 0.3%: not the cause.
-SCORES_UNEXPLAINED = 0.05
-# Another, of the unit-scaled tied head's logits at depth (the constant is the base shape's, the depth absorbed): at depth 4
-# they start 2% below RMS 1 (0.982 +- 0.005 over 200 inits); applied at every depth tested.
-UNIT_DEPTH_UNEXPLAINED = 0.03
 
 
 def _rms_band(ms: list[float], comparisons: int = 1) -> tuple[float, float]:
@@ -136,22 +129,50 @@ def _attention(mask: str) -> Graph:
     return g
 
 
-_INITS_RMS, _INITS_SOFTMAX = 32, 8
+_INITS_RMS, _INITS_SOFTMAX = 32, 32
+
+
+def _shared_input_ms(keys: list[int], score_rms: float, fan_in: int, value_ms: float, repeat: float) -> float:
+    """The mean square Sum_j p_j v_j adds over the width limit's independent scores and values when keys and values are
+    independent Gaussian maps of one isotropic input of ``fan_in`` entries: given the weights each head's values regress
+    on the scores (s_j = u . h_j, v_j = W_v h_j: share ||W_v u||^2 / (||u||^2 ||W_v||_F^2 / fan_in) = 1/fan_in of their
+    energy on average), so ``value_ms`` / fan_in reads E(Sum p s)^2 / score_rms^2 for E Sum p^2, averaged over the rows'
+    ``keys`` under i.i.d. N(0, score_rms^2) scores (fixed-seed draws, `softmax.SAMPLES`), on the part not shared by
+    repeated tokens (``repeat``). The query's own key (also read through the query) is read as any other."""
+    import numpy as np
+    from tensor_engine.primitives.softmax import SAMPLES
+    gain = []
+    for k in keys:
+        s = np.random.default_rng(0).standard_normal((SAMPLES, k)) * score_rms
+        p = np.exp(s - s.max(axis=1, keepdims=True))
+        p /= p.sum(axis=1, keepdims=True)
+        gain.append(((p * s).sum(axis=1) ** 2).mean() / score_rms ** 2 - (p ** 2).sum(axis=1).mean())
+    return (1 - repeat) * value_ms * float(np.mean(gain)) / fan_in
 
 
 @pytest.mark.parametrize("mask", ["causal", "none"])
 def test_softmax_mask_is_executed_and_predicted(mask):
+    """The attention output at its width-limit prediction plus the finite-width term of keys and values sharing their
+    input (`_shared_input_ms`): 1.4% (causal) and 4.6% (no mask) of the RMS at fan-in 64, measured 1.2% and 4.8% over
+    200 held-out inits (residual -0.3% and +0.2%, unresolved at these inits); the band resolves the term."""
+    from tensor_engine.primitives.keymask import Visibility
+    from tensor_engine.primitives.softmax import visible_rows
     graph = _attention(mask)
+    sizes = {"vocab": 256, "d": 64, "heads": 4, "head_dim": 16}
     ms = []
     for seed in range(_INITS_SOFTMAX):
         torch.manual_seed(seed)
-        model = _model(graph, Shape({"vocab": 256, "d": 64, "heads": 4, "head_dim": 16}, {"width": 1.0}, {}))
+        model = _model(graph, Shape(sizes, {"width": 1.0}, {}))
         with torch.no_grad():
             _, rec = model(torch.randint(0, 256, (64, 16)), record=True)
         later = rec["probs"][0][:, 0, 1:]                 # what the first query puts on later keys
         assert (later > 0).all() if mask == "none" else (later == 0).all()
         ms.append(rec["attn"][0].pow(2).mean().item())
-    _assert_rms_within_sampling(ms, model.predicted_rms(16)["attn"][0], SCORES_UNEXPLAINED)
+    rms = model.predicted_rms(16)
+    keys = visible_rows(Visibility(mask), 16, 16).sum(axis=1).tolist()
+    shared = _shared_input_ms(keys, rms["scores"][0], sizes["d"], rms["W_v"][0] ** 2, 1 / sizes["vocab"])
+    _assert_rms_within_sampling(ms, math.sqrt(rms["attn"][0] ** 2 + shared), comparisons=2)
+    assert _rms_outside_sampling(ms, rms["attn"][0], comparisons=2)
     with pytest.raises(ValueError):
         graph.softmax(graph.tensors["scores"], "bad", mask="sliding")
 
@@ -444,7 +465,8 @@ def test_a_tied_head_s_unit_constant_is_its_base_shape_s_and_its_multiplier_carr
 
 def test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_carry():
     """The base-shape pass holds only the axes the head's derived multiplier carries (here the width): at depth 4 the
-    constant differs from the base's, so the logits still start at RMS 1 where the stream is deeper."""
+    constant differs from the base's, so the logits still start at RMS 1 where the stream is deeper, less the final
+    norm's spread on the own logit (O(1/n), down to `_own_row_floor`; measured 0.989 at depth 1, 0.976 at depth 4)."""
     from tensor_engine import UnitInit
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(tied=True)
@@ -456,9 +478,30 @@ def test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_c
         shape = Shape({**_TIED_BASE, "vocab": 16, "d_model": 16}, {"width": 1.0, "depth": depth}, {"stream": 2})
         ms, model = _tied_logits_ms(graph, deriv, rules, shape, unit=True)
         assert model._multiplier_scale(head).axes == {"width"}
-        _assert_rms_within_sampling(ms, 1.0, UNIT_DEPTH_UNEXPLAINED, comparisons=2)
+        rms, band = _rms_band(ms, comparisons=2)
+        floor = _own_row_floor(graph, model, 16)
+        assert floor * (1 - band) < rms < 1 + band, (rms, floor, band)
         constants.append(model.op_scale[(head, 0)])
     assert constants[1] < 0.95 * constants[0], constants
+
+
+def _own_row_floor(graph, model, vocab: int) -> float:
+    """The tied logits' RMS floor under the final norm's spread: the own logit k e . h / r (r the norm's per-position
+    RMS, read at its predicted value by `own_rows.OWN_ROW`) has E[y^2] >= k^2 (E e . h)^2 / E r^2 (Cauchy-Schwarz),
+    `claims.LINEAR_INIT_COHERENT`'s squared mean alone; the other logits read a unit direction, untouched by the spread.
+    The stream holds the embedding at coefficient 1 (h = e + z). Measured: the own logit 7% (depth 1) and 11% (depth 4)
+    below its prediction, the others at theirs (200 held-out inits)."""
+    from tensor_engine.claims import LINEAR_INIT_COHERENT
+    from tensor_engine.init_law import ENTRY_KURTOSIS
+    head = graph.tensors["unembed"].producer
+    rms = model.predicted_rms(16)
+    n, s = model.ctx.numel(head.inputs[0].dims), rms["embed"][0]
+    rest = n * (rms[graph.tensors["ln_f"].producer.inputs[0].name][-1] ** 2 - s ** 2)
+    full = LINEAR_INIT_COHERENT.evaluate(k=1.0, c=1.0, n=n, s=s, m4=ENTRY_KURTOSIS[model.init_law] * s ** 4, z=rest)
+    mean = LINEAR_INIT_COHERENT.evaluate(k=1.0, c=1.0, n=n, s=s, m4=s ** 4, z=0.0)
+    clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0] * model.op_scale[(head, 0)]
+    own = vocab * rms["unembed"][0] ** 2 - (vocab - 1) * clt ** 2
+    return math.sqrt((own * mean / full + (vocab - 1) * clt ** 2) / vocab)
 
 
 @pytest.mark.parametrize("tied, passes", [(False, 1), (True, 2)], ids=["untied", "tied"])

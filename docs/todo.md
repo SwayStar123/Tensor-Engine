@@ -30,9 +30,10 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
    - Drawn first steps read i.i.d. Gaussian rows and columns: Adafactor batch 8 `W_h1` 1.20 high (pinned,
      `FACTORED_GAPS`; `step_constants.DRAWN_STEP` states it). Open: the rows' and columns' K-use norm law (entry kurtosis
      plus the per-row / per-column weight scale the uses share) in the draw or a closed form.
-   - Unexplained executor allowances: attention output 1.1-4.9% above the prediction at 16 keys (`SCORES_UNEXPLAINED`),
-     unit-scaled tied head at depth 4 2% low (`UNIT_DEPTH_UNEXPLAINED`); the final norm gain's gradient 0.25-0.5 below
-     its width exponent in four cases (`depth_read.FINAL_GAIN_UNEXPLAINED`).
+   - Finite-width terms `predicted_rms` omits, derived only in tests/test_executor.py: keys and values sharing their
+     input (+1/fan_in of the value energy, `_shared_input_ms`), the final norm's spread on a tied head's own logit
+     (bounded, `_own_row_floor`). The final gain's gradient mean (`depth_read.FINAL_GAIN_MEAN`) is a listed deviation;
+     its crossover R = B T l^2 (1 - 1/V) / n is derivable for the gate.
    - The MoE router's Muon change above its exponent along experts (`route.ROUTER_RANK`: rank <= positions, at the
      flat-spectrum edge) is a listed deviation; derive it in `bounds` from the rank reading, as `rank_one_lift`.
    - The HDiT conformance (`experiments/coord_check_axes.py`) keeps 3 seeds unchecked against the power rule (too slow
