@@ -3,11 +3,13 @@ library path. The exponents under every law: `tests/test_conformance.py`; the un
 `tests/test_constants.py`; the first-step constants: `tests/step_constants_cases.py`; the generated file:
 `tests/test_codegen.py`."""
 
+from dataclasses import replace
+
 import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Graph, derive, derive_for, parameterize, trace, validate
+from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, trace, validate
 from tensor_engine.init_law import InitLaw, orthogonal_, plan_stated, stated, uniform_, vector_like
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.step_constants import haar_inv_width, step_constants
@@ -15,8 +17,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.base import base_std
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import expected_quantities, measured
-from tests.test_conformance import off
+from tensor_engine.validate import expected_quantities, measured, off
 
 
 @pytest.mark.parametrize("members, rows, cols", [(1, 64, 16), (1, 16, 64), (1, 32, 32), (3, 24, 8)])
@@ -202,19 +203,40 @@ class MLP(nn.Module):
         return self.head(torch.tanh(self.fc2(torch.tanh(self.fc1(x)))))
 
 
-@pytest.mark.parametrize("init_law", ["uniform", "orthogonal"])
-def test_traced_module_exponents_hold_under_non_gaussian_init(init_law):
-    """The library path: `Traced.init_(init_law=...)` on the user's own module, checked by `module_conformance` as the
-    README checks the Gaussian init."""
+# Finite-size allowance (`validate.off`): widths 64-256 around two tanh layers, the layers' subleading terms; and the
+# seeds giving every check k se within it (`validate.off`'s power rule)
+MODULE_SIZES, MODULE_SEEDS = 0.4, 40
+
+
+def _module_checks(init_law, seeds, edit=lambda rules: rules):
     def example(model):
         return (torch.randn(2, 8),)
 
     traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
     d = derive(traced.graph)
-    checks = validate.module_conformance(MLP, example, traced, d, parameterize(d, ADAM), ADAM, ratios=(4, 8, 16),
-                                         seeds=8, init_law=init_law)
+    checks = validate.module_conformance(MLP, example, traced, d, edit(parameterize(d, ADAM)), ADAM, ratios=(4, 8, 16),
+                                         seeds=seeds, init_law=init_law)
     assert measured(checks["width"]) - expected_quantities(traced.graph) == {("forward", "x")}   # plus the input
-    assert off(checks["width"], 0.4) == []
+    return checks["width"]
+
+
+@pytest.mark.parametrize("init_law", ["uniform", "orthogonal"])
+def test_traced_module_exponents_hold_under_non_gaussian_init(init_law):
+    """The library path: `Traced.init_(init_law=...)` on the user's own module, checked by `module_conformance` as the
+    README checks the Gaussian init."""
+    assert off(_module_checks(init_law, MODULE_SEEDS), MODULE_SIZES) == []
+
+
+def test_the_module_gate_fires_on_a_mutated_init():
+    """The middle layer's lr raised by n^1: its per-step change leaves the engine's exponent."""
+    def mutate(rules):
+        rule = rules["fc2.weight"]
+        rules["fc2.weight"] = replace(rule, lr=rule.lr + Mono.of(width=1))
+        return rules
+
+    checks = off(_module_checks("uniform", 8, mutate), MODULE_SIZES)
+    failing = [f for f in checks if f.startswith("delta   fc2.weight ")]
+    assert failing and "underpowered" not in failing[0]
 
 
 def test_uniform_draw_is_bounded_with_the_moments_of_the_uniform_law():

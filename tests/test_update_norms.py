@@ -4,6 +4,7 @@ update-RMS matching (`UnitRMS`), the Sinkhorn-balanced update (`Balanced`), and 
 
 """
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
@@ -632,21 +633,48 @@ def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
     assert lrs(graph, full)["W_h1"] == n * F(-1, 2) == lrs(graph, MUON_RMS)["W_h1"] == lrs(graph, ADAMUON)["W_h1"]
 
 
+# Finite-size allowance (`validate.off`): hidden widths 64-1024 around one hidden layer, the first-step regimes'
+# subleading terms; and the seeds giving every check k se within it (`validate.off`'s power rule)
+MOMENTUM_SIZES, MOMENTUM_SEEDS = 0.15, 10
+
+
+def _momentum_checks(chain, act, **kwargs):
+    from tensor_engine.model_zoo.models import mlp as zoo_mlp
+    from tensor_engine.validate import conformance, expected_quantities, measured
+    checks = conformance(zoo_mlp(act=act), chain, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+                         batch=1, seq=1, seeds=MOMENTUM_SEEDS, step=4, **kwargs)
+    assert measured(checks) == expected_quantities(zoo_mlp(act=act))
+    return checks
+
+
+@pytest.mark.slow
+def test_the_momentum_gate_fires_on_a_mutated_lr():
+    """The hidden matrix's lr raised by n^1: its per-step change leaves the engine's exponent."""
+    from tensor_engine.validate import off
+
+    def edit(rules):
+        rules["W_h1"] = replace(rules["W_h1"], lr=rules["W_h1"].lr + Mono.of(width=1))
+        return rules
+
+    checks = _momentum_checks(NORMUON, "sin", edit_rules=edit)
+    failing = off([c for c in checks if (c.quantity, c.name) == ("delta", "W_h1")], MOMENTUM_SIZES)
+    assert failing and "underpowered" not in failing[0]
+
+
+@pytest.mark.slow
 @pytest.mark.parametrize("chain, act, expected", [
     (NORMUON, "relu", ()), (ADAMUON, "sin", ()),
     # relu's inputs share a mean component across steps, which the spread step still acts on coherently (with
-    # zero-mean sin inputs the same layers conform): above the flat full-rank rule
-    (ADAMUON, "relu", ("W_h1", "b_h1", "h1", "W_out"))], ids=["normuon", "adamuon", "adamuon-relu"])
+    # zero-mean sin inputs the same layers conform): the changes rise above the flat full-rank rule
+    (ADAMUON, "relu", ("W_h1", "b_h1", "h1"))], ids=["normuon", "adamuon", "adamuon-relu"])
 def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain, act, expected):
     """At step 4 the momentum holds four terms: NorMuon follows its rank-one (aligned) rules, AdaMuon's spread
     Sign(M) its flat full-rank ones (`SIGN_FULL_RANK`), except on relu's shared mean (`SIGN_SHARED_INPUT`)."""
-    from tensor_engine.model_zoo.models import mlp as zoo_mlp
-    from tensor_engine.validate import conformance, expected_quantities, measured, off
-    checks = conformance(zoo_mlp(act=act), chain, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
-                         batch=1, seq=1, seeds=4, step=4)
-    assert measured(checks) == expected_quantities(zoo_mlp(act=act))
-    failing = [c for c in checks if off([c], 0.15)]
-    assert sorted(c.name for c in failing) == sorted(expected) and all(c.measured > c.engine for c in failing)
+    from tensor_engine.bounds import LOWER
+    from tensor_engine.validate import Deviation, expect, off
+    checks = _momentum_checks(chain, act)
+    shared_mean = [Deviation("delta", name, LOWER, "relu's shared input mean, acted on coherently") for name in expected]
+    assert off(expect(checks, shared_mean, "width", chain), MOMENTUM_SIZES) == []
 
 
 @pytest.mark.parametrize("chain", [NORMUON, ADAMUON], ids=lambda c: c.name)
@@ -1047,17 +1075,36 @@ def test_clip_factors_are_empty_without_a_score():
     assert score_clip_factors(derive_for(mlp(), MUON)) == {}
 
 
-def test_deepseek_v41_assignment_conforms_on_the_transformer():
-    """Measured vs engine slopes along width for RMS-matched Muon (hidden) + balanced embedding / head: within 0.3 on
-    every tensor (bare `Chain(UnitRMS())` on the embedding and head is off by up to -0.5 here: their published shape
-    factor sqrt(max(d, vocab)) is sqrt(vocab), a constant, while d_model < vocab; the engine's -max(fans)/2 holds
-    once the width exceeds the vocabulary)."""
-    from tensor_engine.validate import conformance, expected_quantities, measured, off
+# d_model 32-256 at two heads: a pre-norm block's subleading terms (norms, softmax rows); and the seeds giving every
+# check k se within it (`validate.off`'s power rule)
+DEEPSEEK_SIZES, DEEPSEEK_SEEDS = 0.3, 24
+
+
+def _deepseek_checks(optimizer):
+    from tensor_engine.validate import conformance, expected_quantities, measured
     base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
-    checks = conformance(deep_transformer(modern=True), DEEPSEEK_V41, "width", ratios=(1, 2, 4, 8), base=base,
-                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")
+    checks = conformance(deep_transformer(modern=True), optimizer, "width", ratios=(1, 2, 4, 8), base=base,
+                         base_depth={"stream": 2}, batch=1, seq=4, seeds=DEEPSEEK_SEEDS, gradient_scale="init")
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
-    assert off(checks, 0.3) == []
+    return checks
+
+
+@pytest.mark.slow
+def test_deepseek_v41_assignment_conforms_on_the_transformer():
+    """Measured vs engine slopes along width for RMS-matched Muon (hidden) + balanced embedding / head: within the
+    allowance on every tensor."""
+    from tensor_engine.validate import off
+    assert off(_deepseek_checks(DEEPSEEK_V41), DEEPSEEK_SIZES) == []
+
+
+@pytest.mark.slow
+def test_bare_unit_rms_is_off_on_the_embedding_and_head():
+    """The gate fires on bare `Chain(UnitRMS())`: its published shape factor sqrt(max(d, vocab)) is sqrt(vocab), a
+    constant, while d_model < vocab, so the embedding's and head's changes are off by about -1/2 (the engine's
+    -max(fans)/2 holds once the width exceeds the vocabulary)."""
+    from tensor_engine.validate import off
+    failing = off(_deepseek_checks(Chain(UnitRMS())), DEEPSEEK_SIZES)
+    assert any(f.startswith("delta   embed ") for f in failing) and not any("underpowered" in f for f in failing)
 
 
 def test_post_second_moment_is_not_spectral_and_its_action_is_its_executed_steps():

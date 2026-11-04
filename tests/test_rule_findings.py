@@ -4,6 +4,7 @@ fixed seeds); verdicts and numbers in docs/findings_log.md, 2026-10-29. Sections
 `test_rule_findings_grid.py`), 5 positions sum and batch noise, 6 batch / token eps, 7 concat part sizes.
 """
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
@@ -937,6 +938,8 @@ def test_adam_root_v_scales_with_batch_not_tokens():
 
 CONCAT_BASE = {"in": 16, "out": 16, "h": 32}
 CONCAT_RATIOS = (4, 16, 128)                                   # n = 128..4096
+CONCAT_SIZES = 0.1      # finite-size allowance (`validate.off`): n = 128..4096, the cat's n + k extent against its n^1
+CONCAT_SEEDS = 12       # seeds giving every check k se within the allowance (`validate.off`'s power rule)
 
 
 class _SumShape(Shape):
@@ -959,11 +962,12 @@ def _concat_graph(c_axes: dict, frozen: str | None) -> Graph:
     return g
 
 
-def _concat_checks(monkeypatch, c_axes: dict, c_base: int, frozen=None) -> dict:
-    """`validate.conformance` (Adam) along width, by (quantity, name)."""
+def _concat_checks(monkeypatch, c_axes: dict, c_base: int, frozen=None, **kwargs) -> dict:
+    """`validate.conformance` (Adam) along width, by (quantity, name); ``kwargs`` go to it."""
     monkeypatch.setattr(validate, "Shape", _SumShape)
     checks = conformance(_concat_graph(c_axes, frozen), ADAM, "width", ratios=CONCAT_RATIOS,
-                         base={**CONCAT_BASE, "c": c_base, "cat": CONCAT_BASE["h"] + c_base}, batch=4, seq=1, seeds=3)
+                         base={**CONCAT_BASE, "c": c_base, "cat": CONCAT_BASE["h"] + c_base}, batch=4, seq=1,
+                         seeds=CONCAT_SEEDS, **kwargs)
     return {(c.quantity, c.name): c for c in checks}
 
 
@@ -974,7 +978,18 @@ def test_concat_unequal_parts_conform(monkeypatch, c_axes, c_base):
     parameter gradients and one-step changes all at the engine's exponents."""
     checks = _concat_checks(monkeypatch, c_axes, c_base)
     assert {("grad", "hh"), ("grad", "W_c"), ("delta", "y")} <= set(checks)
-    assert off(list(checks.values()), 0.1) == []
+    assert off(list(checks.values()), CONCAT_SIZES) == []
+
+
+def test_the_concat_gate_fires_on_a_mutated_init(monkeypatch):
+    """The conditioning part's init raised by n^1/2: its forward scale leaves the engine's exponent."""
+    def edit(rules):
+        rules["W_c"] = replace(rules["W_c"], init_std=rules["W_c"].init_std + Mono.of(width=Fraction(1, 2)))
+        return rules
+
+    checks = _concat_checks(monkeypatch, {"width": 1}, 32, edit_rules=edit)
+    failing = off([checks["forward", "W_c"]], CONCAT_SIZES)
+    assert failing and "underpowered" not in failing[0]
 
 
 def test_concat_dilution_is_size_weighted(monkeypatch):

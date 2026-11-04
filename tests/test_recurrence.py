@@ -412,15 +412,33 @@ def test_builder_validates_dims():
 
 # ===== conformance beyond the primitive's own case ==================================================================
 
+# Finite-size allowance (`validate.off`): d 64-1024 with heads 4-64 at a fixed head dim, the scan's subleading terms
+HEADS_SIZES = 0.2
+HEADS_SEEDS = 10    # seeds giving every check k se within the allowance (`validate.off`'s power rule)
+
+
+HEADS_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 64, "heads": 4, "dk": 16, "dv": 16, "hv": 64, "out": 16},
+                    batch=1, seq=16, seeds=HEADS_SEEDS, gradient_scale="init")
+
+
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_heads_regime_conforms(opt):
     """Kimi K3's regime (heads grow with width, head dim fixed): every forward / gradient / parameter-gradient /
-    per-step-change slope within 0.2 of the engine (measured with no exceptions)."""
-    checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", ratios=(1, 4, 16),
-                         base={"in": 16, "d": 64, "heads": 4, "dk": 16, "dv": 16, "hv": 64, "out": 16},
-                         batch=1, seq=16, seeds=3, gradient_scale="init")
+    per-step-change slope within the allowance of the engine (measured with no exceptions)."""
+    checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", **HEADS_KWARGS)
     assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False))
-    assert off(checks, 0.2) == []
+    assert off(checks, HEADS_SIZES) == []
+
+
+def test_the_heads_gate_fires_on_a_mutated_init():
+    """The value projection's init raised by n^1/2: its forward scale leaves the engine's exponent."""
+    def edit(rules):
+        rules["W_v"] = replace(rules["W_v"], init_std=rules["W_v"].init_std + Mono.of(width=Fraction(1, 2)))
+        return rules
+
+    checks = conformance(_kda_graph(head_dim_grows=False), ADAM, "width", **HEADS_KWARGS, edit_rules=edit)
+    failing = off([c for c in checks if (c.quantity, c.name) == ("forward", "W_v")], HEADS_SIZES)
+    assert failing and "underpowered" not in failing[0]
 
 
 SEQUENCE_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
