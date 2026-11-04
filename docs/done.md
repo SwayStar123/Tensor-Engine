@@ -1,4 +1,8 @@
 # Done
+- **lr53-t2x: two-step order-one displacement, unconditional (2026-11-03).** `limitingOutput_two_step` identifies the
+  T = 2 limit with the closed law f₂; `tanh_two_step_order_one_displacement` gives the displaced root ρ ∈ (7/5, 7/4),
+  ρ − 1/K > 3/25, and excludes J ∋ 1/K from S₂ and from executed argmins, from `TwoStepBounds`, checked in Lean
+  (`two_step_bounds`, TwoStepCert library). `Claim.library` builds a claim's proof in a non-default Lake library.
 - **Integration train 9 (2026-11-03).** #94 (Adam uniform in time), #90, #97, #93 (lr transfer), #95, #98, #96,
   #101, #102 (VarDim pseudo-Lipschitz) landed together, merged on train 7's real history: stacks adapted to train 7's
   helpers and renames, declarations train 7 dropped restored only where #90 uses them, one copy of shared helpers.

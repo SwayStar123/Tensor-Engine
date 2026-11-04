@@ -351,22 +351,8 @@ theorem numeric_gates (h : AnalyticInputs) : WindowGates := cert_sound h Data.ce
 
 /-- The node checks (12). -/
 theorem node_bounds : NodeBounds := by
-  intro j hj
-  have h := Data.nodes_ok j (by omega)
-  have hx : (Ival.ofRat ((j : ℚ) / 32) ((j : ℚ) / 32)).Mem ((j : ℝ) / 32) := by
-    simpa using Ival.mem_rat ((j : ℚ) / 32)
-  unfold nodeOk at h
-  split at h
-  case h_2 => exact absurd h (by decide)
-  rename_i Is I J hIs
-  obtain ⟨F, hF, hm⟩ := ival_mem (ρ := params []) (inBox_params .nil) hIs
-  have hb := denote_nodeProg (params [])
-  simp only [nodeOuts, List.map_cons, List.map_nil, List.cons.injEq, and_true, List.forall₂_cons] at hF hm hb
-  obtain ⟨rfl, rfl⟩ := hF
-  obtain ⟨hb1, hb2, -⟩ := hb
-  simp only [Bool.and_eq_true] at h
-  refine ⟨?_, ?_⟩
-  · simpa [hb1] using within_sound (hm _ (by simp) _ hx) h.1
-  · simpa [hb2] using within_sound (hm _ (by simp) _ hx) h.2
+  have h := node_bounds_of (N := 32) (e₀ := 3 / 8192) (e₁ := 3 / 8192) fun j hj => Data.nodes_ok j (by omega)
+  push_cast at h
+  exact h
 
 end TensorEngine.LearningRateTransfer.Instance.Window.Check

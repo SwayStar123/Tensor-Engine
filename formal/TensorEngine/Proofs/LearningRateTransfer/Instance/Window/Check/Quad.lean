@@ -69,8 +69,8 @@ def chainSum (ks : List ℕ) : ℕ → List Chunk → Option (List Ival)
   | a, c :: cs => if c.start = a then (chainSum ks (lastPt c.start c.pts) cs).map (List.zipWith Ival.add c.claim)
     else none
 
-/-- 2·I ± 2^−40: the Gaussian expectation from ∫_0^8 g φ (`GaussianTail`). -/
-def gaussIval (I : Ival) : Ival := ⟨2 * I.lo - Ival.pow2 (P - 40), 2 * I.hi + Ival.pow2 (P - 40)⟩
+/-- 2·I ± 2^−t: a Gaussian expectation from an enclosure I of ∫_0^8 g φ and a tail bound 2^−t. -/
+def gaussTail (t : ℕ) (I : Ival) : Ival := ⟨2 * I.lo - Ival.pow2 (P - t), 2 * I.hi + Ival.pow2 (P - t)⟩
 
 /-- Chunks covering [0, 8] and enclosures of the Gaussian expectations of the output slots. -/
 structure Channel where
@@ -83,7 +83,7 @@ def Channel.val (ch : Channel) (i : ℕ) : Ival := nth Ival.zero ch.total i
 /-- The chunks are contiguous over [0, 8] and their claims give `total`. -/
 def Channel.chainOk (ks : List ℕ) (ch : Channel) : Bool :=
   match chainSum ks 0 ch.chunks with
-  | some I => boxSub (I.map gaussIval) ch.total
+  | some I => boxSub (I.map (gaussTail 40)) ch.total
   | none => false
 
 /-- A channel is certified for a program, its output slots and a parameter box. -/
@@ -118,17 +118,21 @@ lemma forall₂_exists {α β : Type} {R : α → β → Prop} :
     obtain ⟨b, hb, h⟩ := forall₂_exists t a ha
     exact ⟨b, List.mem_cons_of_mem _ hb, h⟩
 
+/-- A relation between two lists of the same length holds for every y with S y once it holds at each such y. -/
+lemma forall₂_forall {α β γ : Type} {R : γ → α → β → Prop} {S : γ → Prop} :
+    ∀ {as : List α} {bs : List β}, as.length = bs.length → (∀ y, S y → List.Forall₂ (R y) as bs) →
+      List.Forall₂ (fun a b => ∀ y, S y → R y a b) as bs
+  | [], [], _, _ => .nil
+  | _ :: _, _ :: _, hl, h => .cons (fun y hy => (List.forall₂_cons.mp (h y hy)).1)
+    (forall₂_forall (by simpa using hl) fun y hy => (List.forall₂_cons.mp (h y hy)).2)
+  | [], _ :: _, hl, _ => absurd hl (by simp)
+  | _ :: _, [], hl, _ => absurd hl (by simp)
+
 /-- A relation between output slots and functions holds at every x once it holds at each x: the bridges prove all
 outputs at one x, so the program's run unfolds once for all of them. -/
-lemma forall₂_of_forall {α β : Type} {R : α → β → ℝ → Prop} :
-    ∀ {ks : List α} {gs : List β}, (∀ x, List.Forall₂ (fun k g => R k g x) ks gs) →
-      List.Forall₂ (fun k g => ∀ x, R k g x) ks gs
-  | [], _, h => by
-    obtain rfl := List.forall₂_nil_left_iff.mp (h 0)
-    exact .nil
-  | _ :: _, _, h => by
-    obtain ⟨_, _, -, -, rfl⟩ := List.forall₂_cons_left_iff.mp (h 0)
-    exact .cons (fun x => (List.forall₂_cons.mp (h x)).1) (forall₂_of_forall fun x => (List.forall₂_cons.mp (h x)).2)
+lemma forall₂_of_forall {α β : Type} {R : α → β → ℝ → Prop} {ks : List α} {gs : List β}
+    (h : ∀ x, List.Forall₂ (fun k g => R k g x) ks gs) : List.Forall₂ (fun k g => ∀ x, R k g x) ks gs :=
+  (forall₂_forall (S := fun _ => True) (h 0).length_eq fun x _ => h x).imp fun _ _ h x => h x trivial
 
 lemma boxSub_forall₂ {α : Type} {f : α → ℝ} :
     ∀ {as : List α} {l box : List Ival}, List.Forall₂ (fun a (I : Ival) => I.Mem (f a)) as l →
@@ -272,11 +276,13 @@ theorem chunkSum_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {p
       ((hc k hk).intervalIntegrable _ _)]
     exact Ival.memAt_add (hF k hk) (hH k hk)
 
-/-- Contiguous checked chunks: the claims sum to enclosures of the integrals from a to 8. -/
-theorem chainSum_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {p : List Instr} {ks : List ℕ}
-    (hρ : InBox box ρ) (hc : ∀ k ∈ ks, Continuous (denote p k ρ)) :
-    ∀ (cs : List Chunk) (a : ℕ) {Is : List Ival}, chainSum ks a cs = some Is → (∀ c ∈ cs, c.check box p ks = true) →
-      List.Forall₂ (fun k (I : Ival) => I.Mem (∫ x in (a : ℝ) / 2 ^ G..8, denote p k ρ x)) ks Is
+/-- Contiguous chunks whose claims enclose their integrals: the claims sum to enclosures of the integrals from a
+to 8. -/
+theorem chainSum_mem {ks : List ℕ} {f : ℕ → ℝ → ℝ} (hc : ∀ k ∈ ks, Continuous (f k)) :
+    ∀ (cs : List Chunk) (a : ℕ) {Is : List Ival}, chainSum ks a cs = some Is →
+      (∀ c ∈ cs, List.Forall₂ (fun k (J : Ival) =>
+        J.Mem (∫ x in (c.start : ℝ) / 2 ^ G..(lastPt c.start c.pts : ℝ) / 2 ^ G, f k x)) ks c.claim) →
+      List.Forall₂ (fun k (I : Ival) => I.Mem (∫ x in (a : ℝ) / 2 ^ G..8, f k x)) ks Is
   | [], a, Is, h, _ => by
     simp only [chainSum] at h
     split_ifs at h with ha
@@ -291,20 +297,39 @@ theorem chainSum_mem (hM : MidpointRule) {box : List Ival} {ρ : ℕ → ℝ} {p
     simp only [chainSum] at h
     split_ifs at h with ha
     obtain ⟨K, hK, rfl⟩ := Option.map_eq_some_iff.mp h
-    have hchk := hcs c (List.mem_cons_self ..)
-    unfold Chunk.check at hchk
-    split at hchk
-    case h_2 => exact absurd hchk (by decide)
-    rename_i J hJ
-    obtain ⟨-, F, rfl, hF⟩ := chunkSum_mem hM hρ hc c.pts c.start hJ
-    have hclaim := boxSub_forall₂ (f := fun k => ∫ x in (c.start : ℝ) / 2 ^ G..(lastPt c.start c.pts : ℝ) / 2 ^ G,
-      denote p k ρ x) (forall₂_map_same.mpr hF) hchk
-    have hrest := chainSum_mem hM hρ hc cs _ hK fun c' hc' => hcs c' (List.mem_cons_of_mem _ hc')
+    have hrest := chainSum_mem hc cs _ hK fun c' hc' => hcs c' (List.mem_cons_of_mem _ hc')
     rw [← ha]
-    refine forall₂_zipWith (fun k hk I J hI hJ => ?_) hclaim hrest
+    refine forall₂_zipWith (fun k hk I J hI hJ => ?_) (hcs c List.mem_cons_self) hrest
     rw [← intervalIntegral.integral_add_adjacent_intervals ((hc k hk).intervalIntegrable _ _)
       ((hc k hk).intervalIntegrable _ _)]
     exact Ival.memAt_add hI hJ
+
+/-- The tail 2^−t at precision P. -/
+lemma pow2_tail {t : ℕ} (ht : t ≤ P) : (Ival.pow2 (P - t) : ℝ) / 2 ^ P = 2 ^ (-(t : ℤ)) := by
+  rw [Ival.pow2_eq, Int.cast_pow, Int.cast_ofNat, ← zpow_natCast, ← zpow_natCast, ← zpow_sub₀ two_ne_zero,
+    Nat.cast_sub ht]
+  congr 1
+  ring
+
+/-- The Gaussian expectation from an enclosure of twice the half-domain integral and the tail. -/
+lemma mem_gaussTail {t : ℕ} {I : Ival} {v E : ℝ} (hI : I.Mem v)
+    (hE : |E - 2 * v| ≤ (Ival.pow2 (P - t) : ℝ) / 2 ^ P) : (gaussTail t I).Mem E := by
+  obtain ⟨h1, h2⟩ := abs_le.mp hE
+  constructor
+  · simp only [gaussTail, Int.cast_sub, Int.cast_mul, sub_div]
+    have := hI.1
+    push_cast
+    rw [mul_div_assoc]
+    generalize ((Ival.pow2 (P - t) : ℤ) : ℝ) / 2 ^ P = c at h1 ⊢
+    generalize (I.lo : ℝ) / 2 ^ P = l at this ⊢
+    linarith
+  · simp only [gaussTail, Int.cast_add, Int.cast_mul, add_div]
+    have := hI.2
+    push_cast
+    rw [mul_div_assoc]
+    generalize ((Ival.pow2 (P - t) : ℤ) : ℝ) / 2 ^ P = c at h2 ⊢
+    generalize (I.hi : ℝ) / 2 ^ P = u at this ⊢
+    linarith
 
 /-- Slots ks of p compute the integrands gs times the Gaussian density. -/
 def Computes (p : List Instr) (ks : List ℕ) (ρ : ℕ → ℝ) (gs : List (ℝ → ℝ)) : Prop :=
@@ -326,26 +351,21 @@ theorem Channel.mem (hM : MidpointRule) (hT : GaussianTail) {gs : List (ℝ → 
   split at hc
   case h_2 => exact absurd hc (by decide)
   rename_i I hI
+  have hclaims (c : Chunk) (hcm : c ∈ ch.chunks) : List.Forall₂ (fun k (J : Ival) =>
+      J.Mem (∫ x in (c.start : ℝ) / 2 ^ G..(lastPt c.start c.pts : ℝ) / 2 ^ G, denote p k ρ x)) ks c.claim := by
+    have hchk := hk c hcm
+    unfold Chunk.check at hchk
+    split at hchk
+    case h_2 => exact absurd hchk (by decide)
+    rename_i J hJ
+    obtain ⟨-, F, rfl, hF⟩ := chunkSum_mem hM hρ hcont c.pts c.start hJ
+    exact boxSub_forall₂ (f := fun k => ∫ x in (c.start : ℝ) / 2 ^ G..(lastPt c.start c.pts : ℝ) / 2 ^ G,
+      denote p k ρ x) (forall₂_map_same.mpr hF) hchk
   refine boxSub_forall₂ (f := fun g : ℝ → ℝ => ∫ x, g x ∂γ) (List.forall₂_map_right_iff.mpr (forall₂_comb
-    (fun k g hgm J hkg hJ => ?_) hden (chainSum_mem hM hρ hcont ch.chunks 0 hI hk))) hc
+    (fun k g hgm J hkg hJ => ?_) hden (chainSum_mem hcont ch.chunks 0 hI hclaims))) hc
   simp only [CharP.cast_eq_zero, zero_div, show denote p k ρ = fun x => g x * gaussianPDFReal 0 1 x from
     funext hkg] at hJ
-  have ht := abs_le.mp (hT g (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2)
-  have h40 : (Ival.pow2 (P - 40) : ℝ) / 2 ^ P = 2 ^ (-40 : ℤ) := by
-    simp only [Ival.pow2_eq, P]
-    norm_num
-  rw [zpow_neg, zpow_ofNat] at ht h40
-  constructor
-  · simp only [gaussIval, Int.cast_sub, Int.cast_mul, sub_div, h40]
-    have := hJ.1
-    push_cast
-    rw [mul_div_assoc]
-    linarith [ht.1]
-  · simp only [gaussIval, Int.cast_add, Int.cast_mul, add_div, h40]
-    have := hJ.2
-    push_cast
-    rw [mul_div_assoc]
-    linarith [ht.2]
+  exact mem_gaussTail hJ (pow2_tail (t := 40) (by decide) ▸ hT g (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2)
 
 /-! ### Parameter vectors -/
 

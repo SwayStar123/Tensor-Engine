@@ -1447,10 +1447,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   `tanh_crossing_zero_stability`); the sign hypothesis is witnessed only at T = t = 1. Slope tyK at η = 0 holds at
   every horizon (`tanh_horizon_noncollapse`); its explicit non-collapse radius (~1e-25) is vacuous in practice. Only T
   = t = 1 localises the optimum (1/K). At target 1 on [1/4, 5], S_1 = {η*} and η* ∈ S_T ≠ {1/K} at every T
-  (`tanh_lr_transfer_order_one_every_horizon`). Open, pending pro P5d: the T = 2 zero set, i.e. the second root (≈
-  1.52 numerically, vs 1/K ≈ 1.28; p5c proves only a root in (3/10, 92/25)) and its displacement from 1/K, which needs
-  a 2-D certificate. At a zero readout the hidden gradients vanish at step 1, so the first-step loss cannot detect the
-  hidden lrs (a step-1 fact; its engine bridge is tested). Task 53's engine tie (a changed exponent sends η_n to 0/∞)
+  (`tanh_lr_transfer_order_one_every_horizon`). At T = 2, `tanh_two_step_order_one_displacement` holds
+  unconditionally (certificate checked in Lean, TwoStepCert library). Open: f₂ < 1 on [1/4, 7/5] would give
+  S₂ ⊆ [7/5, 5], i.e. the whole optimal set 3/25 from 1/K (more slabs of the same certificate). At a zero readout the
+  hidden gradients vanish at step 1, so the first-step loss cannot detect the hidden lrs (a step-1 fact; its engine
+  bridge is tested). Task 53's engine tie (a changed exponent sends η_n to 0/∞)
   is not done. Adam needs optimizer-state continuity/tail bounds; growing T needs uniform-in-T control of the
   recursion bounds.
 
