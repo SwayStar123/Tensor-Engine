@@ -117,7 +117,7 @@ class HyperResidual(Primitive):
     sums = Sums.DECLARED
 
     def position_wise(self, op):
-        return True         # mixes the streams of one position
+        return 1            # mixes the streams of one position
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (3, 2))

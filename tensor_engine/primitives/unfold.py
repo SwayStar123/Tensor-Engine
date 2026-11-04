@@ -22,7 +22,7 @@ class Unfold(Reshape):
 
     def position_wise(self, op):
         # not Reshape's True for a regrouping: windows over positions
-        return False
+        return None
 
     @staticmethod
     def unfold(graph, x, dims, name, config):

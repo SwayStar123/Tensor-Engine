@@ -27,7 +27,7 @@ class ScoreBias(Bias):
 
     def position_wise(self, op):
         # not Bias's True: a (query, key) table row by relative position
-        return False
+        return None
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],

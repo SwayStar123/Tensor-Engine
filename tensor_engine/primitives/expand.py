@@ -24,7 +24,7 @@ class Expand(Gather, Primitive):
     builders = ("expand",)
 
     def position_wise(self, op):
-        return True         # copies features within a position
+        return 1            # copies features within a position
 
     def sum_rule(self, op, d):
         """The gradient's sum over the copies, as the backward rule reads it."""

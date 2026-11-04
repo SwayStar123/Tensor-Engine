@@ -12,6 +12,7 @@ from ..rulelang import DX, G, K, X, claim, present
 from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, Primitive, Sums, every_entry, loaded_table_stated,
                    passes, rescaled)
 from .dependence import pointwise
+from .offset import _constant, table_rows
 
 
 def _multiplier(primitive, op, step):
@@ -33,8 +34,7 @@ class Scale(Primitive):
     sums = Sums.NONE  # a multiplier
 
     def position_wise(self, op):
-        # a table may vary with the position
-        return set(op.attrs) <= {"factor", "free_axes", "base_factor"}
+        return 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op)
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
@@ -165,6 +165,5 @@ class Scale(Primitive):
 def _table(op, like, ctx, whole=False):
     """The fixed table the op multiplies by (a buffer, after its rsqrt shift) or, with ``table_divide``, divides by;
     ``whole``: a runtime-selected table's whole source table, which holds every entry a selection reads."""
-    from .offset import _constant
     table = _constant(op, like, ctx, whole)
     return (table + op.attrs["buffer_rsqrt_shift"]).rsqrt() if "buffer_rsqrt_shift" in op.attrs else table

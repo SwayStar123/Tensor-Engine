@@ -330,10 +330,15 @@ class Primitive:
                 return layouts[0]
         return None
 
-    def position_wise(self, op: Op) -> bool:
-        """Whether the output at one position (one use) is a deterministic function of the inputs at that same position
-        and the parameter: no read of another position, of the position's index, or of fresh randomness
-        (`input_set`). Default False: unbounded."""
+    def position_wise(self, op: Op) -> int | None:
+        """With the output at one position (one use) a deterministic function of the inputs at that same position, the
+        parameter and that position's row of a fixed table: the table's distinct rows (1: no table). None: it reads
+        another position, an uncounted table or fresh randomness (`input_set`). Default None."""
+        return None
+
+    def gathers_positions(self, op: Op) -> bool:
+        """Whether the output at each position is a fixed map of one input's value at some position (`input_set`: it
+        takes at most the sum of their values)."""
         return False
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:

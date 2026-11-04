@@ -57,7 +57,10 @@ class Concat(Gather, Primitive):
 
     def position_wise(self, op):
         # a positions concat moves entries across positions
-        return op.attrs["along"] == "features"
+        return 1 if op.attrs["along"] == "features" else None
+
+    def gathers_positions(self, op):
+        return op.attrs["along"] == "positions"
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features",

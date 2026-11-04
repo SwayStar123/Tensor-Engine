@@ -252,6 +252,40 @@ def test_vocab_caps_the_rank_through_position_wise_ops():
     assert _rank_crossovers(d) == {("width", "below", crossing.ratio)}
 
 
+def _blocks(kind: str, vocab_size: int):
+    """A lookup -> norm feeding W (FAN x FAN) inside a residual stream's block, a depth stack's block, or as a routed
+    member of a stack of 8 (top-2), then a head; every use counted 1024 at the base."""
+    g = Graph(uses=Mono.of(batch=1))
+    vocab, d = g.dim("vocab", base_size=vocab_size), g.dim("d", width=1, base_size=FAN)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed", base_uses=1024), "ln")
+    if kind == "stream":
+        h = g.stream(x, "stream", depth=Mono.of(depth=1))
+        up = g.act(g.linear(g.norm(h, "ln_mlp"), d, "W", base_uses=1024), "relu", "act")
+        h = g.residual(h, g.linear(up, d, "W_down", base_uses=1024), "res")
+    elif kind == "depth_stack":
+        stack = g.depth_stack(x, "stack", depth=Mono.of(depth=1))
+        h = g.depth_push(stack, g.linear(g.norm(g.depth_read(stack, "read"), "ln_read"), d, "W", base_uses=1024),
+                         "push")
+    else:
+        experts, top = g.dim("experts", base_size=8), g.dim("top", base_size=2)
+        scores = g.act(g.linear(x, experts, "gate", base_uses=1024), "sigmoid", "scores")
+        h = g.route(scores, g.grouped(x, experts, d, "W", base_uses=1024), experts, top, "routed")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head", base_uses=1024))
+    return g
+
+
+@pytest.mark.parametrize("vocab_size", [1, 4])
+@pytest.mark.parametrize("kind", ["stream", "depth_stack", "grouped"])
+def test_stacked_blocks_and_members_read_the_vocab_cap(kind, vocab_size):
+    """W in a repeated block or a routed member still reads at most V inputs per step: a fixed V below its uses and
+    fans reads rank one (a single-token vocab included), at its base V."""
+    geometry = param_geometry(_blocks(kind, vocab_size))["W"]
+    assert geometry.input_set == (ONE, vocab_size)
+    reading = read_rank(geometry)
+    assert (reading.rank, reading.base) == ("one", vocab_size)
+    assert Orthogonal(rank="auto").resolved(geometry).rank == "one"
+
+
 def test_incomparable_input_sets_refuse_only_the_reading():
     """W reads two vocabs growing along different axes: a derivation reading no rank runs; "auto" is refused."""
     g = Graph(uses=Mono.of(batch=1))

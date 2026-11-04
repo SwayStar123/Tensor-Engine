@@ -37,7 +37,7 @@ class Gain(Primitive):
     builders = ("gain",)
 
     def position_wise(self, op):
-        return True
+        return 1
 
     @staticmethod
     def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:

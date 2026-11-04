@@ -96,7 +96,7 @@ class SpatialPool(Reshape):
 
     def position_wise(self, op):
         # not Reshape's True for a regrouping: windows over spatial positions
-        return False
+        return None
 
     def output_layout(self, op):
         """Pooling changes physical extents; its builder does not establish the output layout."""

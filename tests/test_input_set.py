@@ -1,13 +1,17 @@
 """`input_set`: the distinct values a tensor takes per step at one position, from lookup inputs through position-wise
-ops."""
+ops, tables read by position, positions concats and constants."""
 import pytest
+import torch
 
 from tensor_engine import Mono
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
 from tensor_engine.input_set import distinct_inputs, use_bound
-from tensor_engine.param_geometry import is_lookup_input
+from tensor_engine.param_geometry import is_lookup_input, param_geometry
+from tensor_engine.parameterize import Rule
 from tensor_engine.primitives import of
+from tensor_engine.roles import parameter_roles
+from tensor_engine.torch_model import GraphModel, Shape
 
 
 def _set(*dims):
@@ -207,3 +211,197 @@ def test_a_cycle_leaves_its_tensors_unread_and_a_matrix_use_of_them_refused():
     assert not {"product", "activated", "W_out"} & set(bounds)
     with pytest.raises(ValueError, match="W_out: its input activated is read before it is produced"):
         use_bound(readout.producer, bounds)
+
+
+def _distinct_rows(g, tokens, inputs=None):
+    """Per tensor, the distinct values it takes over the executed (batch, position) slots of one step."""
+    rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=role, plain_step=True)
+             for name, role in parameter_roles(g).items()}
+    base = {d.name: d.base_size for d in g.dims.values()}
+    torch.manual_seed(0)
+    model = GraphModel(g, None, rules, Shape(base, {"width": 1.0, "depth": 1.0}, {})).double()
+    _, recorded = model(tokens, inputs=inputs, record=True)
+    return {name: len(torch.unique(values[0].flatten(0, 1).flatten(1).round(decimals=9), dim=0))
+            for name, values in recorded.items()}
+
+
+def _table_rows(table):
+    return len({tuple(row) for row in table[0]})
+
+
+def test_tables_read_by_position_multiply_by_their_rows():
+    """A recorded table read by position adds a factor of its distinct rows (over features: a row counted once); two
+    tables multiply. Executed with every token at every position, the tensors take exactly the bound's values."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=3), g.dim("d", base_size=4, width=1)
+    positions = 6
+    tables = {"scaled": [[[1.0, 2.0, 3.0, 4.0], [1.0, 2.0, 3.0, 5.0]] * (positions // 2)],
+              "shifted": [[[0.0], [0.0], [1.0], [1.0], [2.0], [2.0]]]}
+    x = g.offset(g.scale(_embedded(g, vocab, d), Mono(), "scaled"), "shifted", table="positions")
+    for name, table in tables.items():
+        g.tensors[name].producer.attrs["table_value"] = table
+    out = g.linear(g.norm(x, "ln"), d, "W")
+    g.loss(out)
+    rows = {name: _table_rows(table) for name, table in tables.items()}
+    bounds = distinct_inputs(g)
+    assert bounds["scaled"] == (vocab.size, 3 * rows["scaled"])
+    assert bounds["ln"] == use_bound(out.producer, bounds) == (vocab.size, 3 * rows["scaled"] * rows["shifted"])
+    executed = _distinct_rows(g, torch.arange(3).repeat_interleave(positions).reshape(3, positions))
+    assert all(executed[t] == bounds[t][1] for t in ("embed", "scaled", "shifted", "ln", "W"))
+
+
+def test_traced_position_tables_count_their_buffers_rows():
+    """A traced model multiplying and offsetting by fixed per-position buffers: their rows multiply the vocab."""
+    from torch import nn
+
+    from tensor_engine import trace
+
+    vocab, positions = 12, 5
+    mask, shift = torch.tensor([1.0, 2.0, 1.0, 2.0, 3.0]), torch.tensor([0.0, 1.0, 0.0, 1.0, 0.0])
+
+    class Net(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed, self.fc = nn.Embedding(vocab, width), nn.Linear(width, width)
+            self.register_buffer("mask", mask.reshape(positions, 1))
+            self.register_buffer("shift", shift.reshape(positions, 1))
+
+        def forward(self, idx):
+            return self.fc(self.embed(idx) * self.mask + self.shift)
+
+    g = trace(Net, lambda m: (torch.randint(0, vocab, (2, positions)),), widths=(8, 16), layouts={"idx": "BT"}).graph
+    fc = next(op for op in g.ops if of(op).applies_matrix and not is_lookup_input(op.inputs[0]))
+    (lookup,) = (t for t in g.tensors.values() if is_lookup_input(t))
+    assert use_bound(fc, distinct_inputs(g)) == (lookup.size, vocab * len(set(mask.tolist())) * len(set(shift.tolist())))
+
+
+def test_a_positions_concat_sums_its_parts():
+    """Its values at a position are one part's at some position: the sum of the parts' counts, a repeated part
+    counted once; executed with every token present, exactly that many."""
+    g = Graph()
+    v1, v2, d = g.dim("v1", base_size=3), g.dim("v2", base_size=5), g.dim("d", base_size=4, width=1)
+    e1 = _embedded(g, v1, d)
+    e1b = g.act(e1, "tanh", "other")
+    e2 = g.linear(g.input("tokens2", v2), d, "embed2")
+    joined = g.concat([e1, e2], (d,), "joined", along="positions")
+    out = g.linear(g.norm(joined, "ln"), d, "W")
+    g.loss(out)
+    g.loss(g.concat([e1, e1], (d,), "repeated", along="positions"))
+    g.loss(g.concat([e1, e1b], (d,), "two_maps", along="positions"))
+    bounds = distinct_inputs(g)
+    assert bounds["joined"] == bounds["ln"] == use_bound(out.producer, bounds) == (ONE, 3 + 5)
+    assert bounds["repeated"] == (ONE, 3) and bounds["two_maps"] == (ONE, 3 + 3)
+    ids = torch.arange(5).reshape(1, 5)
+    executed = _distinct_rows(g, ids % 3, {"tokens2": torch.nn.functional.one_hot(ids, 5).double()})
+    assert all(executed[t] == bounds[t][1] for t in ("joined", "ln", "W", "repeated", "two_maps"))
+
+
+def test_a_positions_concat_of_growing_parts_takes_the_largest_exponent_per_axis():
+    g = Graph()
+    d = g.dim("d", width=1)
+    v1, v2 = g.dim("v1", base_size=4, width=1), g.dim("v2", base_size=8, depth=1)
+    parts = [g.linear(g.input(f"t{i}", v), d, f"e{i}") for i, v in enumerate((v1, v2))]
+    joined = g.concat(parts, (d,), "joined", along="positions")
+    unbounded = g.concat([parts[0], g.input("x", d, encoding="dense")], (d,), "unbounded", along="positions")
+    bounds = distinct_inputs(g)
+    assert bounds[joined.name] == (Mono.from_dict({"width": 1, "depth": 1}), 4 + 8)
+    assert bounds[unbounded.name] is None
+
+
+def test_a_constant_takes_one_value():
+    """A zero output takes one value whatever its input, a dense one included; it adds nothing to a sum."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=3), g.dim("d", base_size=4, width=1)
+    zeroed = g.zero(g.input("x", d, encoding="dense"), "zeroed")
+    summed = g.add(zeroed, _embedded(g, vocab, d), "summed")
+    out = g.linear(zeroed, d, "W")
+    g.loss(out)
+    g.loss(summed)
+    bounds = distinct_inputs(g)
+    assert bounds["x"] is None and bounds["zeroed"] == use_bound(out.producer, bounds) == (ONE, 1)
+    assert bounds["summed"] == (ONE, 3)
+    executed = _distinct_rows(g, torch.arange(3).reshape(1, 3), {"x": torch.randn(1, 3, 4, dtype=torch.float64)})
+    assert executed["zeroed"] == 1 and executed["summed"] == 3
+
+
+def test_tied_embedding_and_head_sum_their_uses_bounds():
+    """A tied embedding and head: the lookup use reads the vocab's ids, the head the hidden state they map to."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=16, width=1), g.dim("d", base_size=32, width=1)
+    head = g.linear(g.norm(_embedded(g, vocab, d), "ln"), vocab, "head", shared="embed")
+    g.loss(head)
+    bounds = distinct_inputs(g)
+    uses = [use_bound(op, bounds) for op in g.ops if op.param is not None and op.param.name == "embed"]
+    assert uses == [(vocab.size, 16)] * 2
+    assert param_geometry(g)["embed"].input_set == (vocab.size, 2 * 16)
+
+
+@pytest.mark.parametrize("sliced", [True, False])
+def test_traced_position_buffers_count_their_rows(sliced):
+    """``x + pe[:, :T]`` (a sinusoidal buffer growing with the width, loaded per scale) and ``x * gate[:, :T]`` (a
+    fixed recorded one), selected at the runtime length (or whole, at a fixed length): each one's rows over the slots,
+    the buffer's position extent (recorded by the frontend) and the gate's distinct rows. Executed over every token at every position, the sum
+    takes every one of its rows' values, the product at most its bound."""
+    import math
+
+    from torch import nn
+
+    from tensor_engine import trace
+    from tensor_engine.frontend import _build_check_graph
+
+    vocab, length = 5, 8
+
+    def sinusoid(width):
+        angle = torch.arange(length)[:, None] * torch.exp(torch.arange(0, width, 2) * (-math.log(100.0) / width))
+        return torch.stack((angle.sin(), angle.cos()), -1).reshape(1, length, width)
+
+    class Net(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed, self.fc = nn.Embedding(vocab, width), nn.Linear(width, width)
+            self.register_buffer("pe", sinusoid(width))
+            self.register_buffer("gate", torch.tensor([1.0, 2.0] * (length // 2)).reshape(1, length, 1))
+
+        def forward(self, idx):
+            steps = idx.shape[1]
+            pe, gate = (self.pe[:, :steps], self.gate[:, :steps]) if sliced else (self.pe, self.gate)
+            return self.fc((self.embed(idx) + pe) * gate)
+
+    example = (2, 5 if sliced else length)
+    traced = trace(Net, lambda m: (torch.randint(0, vocab, example),), widths=(8, 16), layouts={"idx": "BT"})
+    g, model = traced.graph, Net(8).double()
+    shifted, gated = (op for op in g.ops if op.kind in ("offset", "scale"))
+    rows = {"pe": model.pe.shape[1], "gate": len(torch.unique(model.gate.flatten()))}
+    assert of(shifted).position_wise(shifted) == rows["pe"] and of(gated).position_wise(gated) == rows["gate"]
+    fc = next(op for op in g.ops if of(op).applies_matrix and not is_lookup_input(op.inputs[0]))
+    (lookup,) = (t for t in g.tensors.values() if is_lookup_input(t))
+    bounds = distinct_inputs(g)
+    assert bounds[shifted.output.name] == (lookup.size, vocab * rows["pe"])
+    assert use_bound(fc, bounds) == (lookup.size, vocab * rows["pe"] * rows["gate"])
+    engine, _ = _build_check_graph(traced, model)
+    ids = torch.arange(vocab)[:, None].expand(vocab, length)
+    _, recorded = engine(None, inputs={lookup.name: torch.nn.functional.one_hot(ids, vocab).double()}, record=True)
+    executed = {name: len(torch.unique(values[0].flatten(0, 1).round(decimals=9), dim=0))
+                for name, values in recorded.items()}
+    assert executed[shifted.output.name] == bounds[shifted.output.name][1]
+    assert executed[gated.output.name] <= bounds[gated.output.name][1]
+
+
+def test_reshapes_selecting_or_moving_positions_gather_one_slot():
+    """A batch / position axis order, a position selection and a feature unbind: each output slot holds entries of one
+    input slot, so it takes at most the input's values; executed, exactly those of the slots it keeps."""
+    g = Graph()
+    vocab, heads, head_dim = g.dim("vocab", base_size=3), g.dim("heads", base_size=2), g.dim("hd", base_size=4)
+    x = g.reshape(_embedded(g, vocab, g.dim("d", base_size=8)), (heads, head_dim), "split")
+    moved = g.reshape(x, (heads, head_dim), "moved", order=(1, 0, 2, 3))
+    selected = g.slice(x, (heads, head_dim), "selected", position_index=(1, slice(0, 1)))
+    unbound = g.slice(x, (head_dim,), "unbound")
+    unbound.producer.attrs["physical_index"] = (2, 0)
+    for t in (moved, selected, unbound):
+        assert of(t.producer).gathers_positions(t.producer) and of(t.producer).position_wise(t.producer) is None
+        g.loss(g.linear(g.norm(t, f"ln_{t.name}"), head_dim, f"W_{t.name}", over=(head_dim,)))
+    bounds = distinct_inputs(g)
+    for t in (moved, selected, unbound):
+        assert bounds[t.name] == bounds[f"ln_{t.name}"] == (ONE, 3), t.name
+    executed = _distinct_rows(g, torch.arange(3)[:, None].expand(3, 4))
+    assert all(executed[t.name] == 3 for t in (moved, selected, unbound))
