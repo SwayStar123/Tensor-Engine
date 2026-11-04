@@ -39,6 +39,23 @@ stays unmeasured, so no family-wise level is claimed. The continuous statistic s
 the call does not: its t is -2.94 on average over draws 100-129 (sd 0.98), against -0.18 (sd 0.82, the 60 trials of
 its level test) at the null's boundary.
 
+## 2026-11-03 — Adam's finite-width terms explain gate 1a.1's logit-change slope
+
+Gate 1a.1's logits' change since init measured −0.21 (Engine) / −0.27 (μP) against the derived 0 (Llama, widths
+128–1024, vocab 320, 10 Adam steps on one batch of 8 × 128 tokens, 3 seeds; DeepSeek 128–512: −0.29 / −0.23).
+Δlogits = A + B + C with A = ΔW·h₀, B = W₀·Δh, C = ΔW·Δh (Engine RMS at n = 128 / 256 / 512 / 1024):
+- A 0.463 / 0.372 / 0.314 / 0.281, fits A² = 0.049 + 0.149·(128/n): `SIGN_UPDATE_COHERENCE`'s n²/P_eff + n with the
+  n term dropped; crossover ≈ 390, P_eff ≈ 250 < T. Slope −0.02 / −0.06 / −0.16 / −0.24 / −0.26 at T = 16 / 64 / 256 /
+  1024 / 8192 tokens per step (P_eff saturates below T for random tokens).
+- B 0.507 / 0.373 / 0.296 / 0.251, fits B² = 0.035 + 0.222·(128/n): `PROPAGATION_SPLIT`'s coherent (fan_in − fan_out/2)
+  over CLT (fan_in/2) term, fan_out = vocab; crossover ≈ 800 ≥ V, independent of T (−0.31 at T = 16).
+- C subleading (−0.48). Stream changes pass because the embedding's lookup update (fan-in 1, no crossover) leads Δh.
+So the derived exponent is right and the widths sit below the crossovers its own claims imply (base sizes: uses per
+step, the vocabulary). The engine now records these as `Derivation.crossovers`. The base constants are not derived,
+and a constant-free worst-case composition of the dropped terms' slope errors exceeds 0.15 at every feasible width,
+so gate 1a.1 compares a change row one-sided (identity claims' dropped terms only lower the slope). Scripts and data:
+PR into #47 (`cl-gate1a1`).
+
 ## 2026-11-03 — Attention-mask zero parts not consistent with zero: W_v's between-sequence part at i.i.d. targets
 
 `test_attention_mask_signals` now decides its pins by rule from the calibration block (10,000 hashed seeds), checked on

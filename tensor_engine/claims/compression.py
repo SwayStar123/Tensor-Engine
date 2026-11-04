@@ -109,6 +109,8 @@ CONVEX_MEAN_PLUS_NOISE = Claim(
                "(sum w^2 ~ 1/n): max(mean, noise - size/2): independent values average down by n^-1/2, a common "
                "part does not; sharp weights (sum w^2 ~ 1) would keep the noise (an assumption of the rule)."),
     terms=((("mean", F(1)),), (("noise", F(1)), ("size", F(-1, 2)))),
+    counts=("size",),                   # spread weights: sum w^2 ~ 1/n, no constants
+    terms_kind="identity",
     lean_identity="(" + PROBABILITY + """
   (n : ℕ) (w : Fin n → ℝ) (m s : ℝ) (ξ : Fin n → Ω → ℝ),
   (∀ j, MemLp (ξ j) 2) →
@@ -234,6 +236,8 @@ KEYMASK_ATTENDING_COUNTS = Claim(
                "causality). Exponent reading with w = N^window, T = N^queries: min(window, queries) (block "
                "causality: window = queries)."),
     terms=((("window", F(1)),), (("queries", F(1)),)),
+    counts=("window", "queries"),       # both counts of positions; min(window, queries): alternatives
+    terms_kind="alternatives",
     lean_identity="""
 (∀ (T s w : ℕ), s < T → ((Finset.range T).filter (fun t => s ≤ t ∧ t < s + w)).card = min w (T - s) ∧
     min w (T - s) ≤ min w T ∧ (2 * s ≤ T → min w T ≤ 2 * min w (T - s))) ∧

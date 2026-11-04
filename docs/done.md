@@ -7,6 +7,16 @@
   T = 2 limit with the closed law f₂; `tanh_two_step_order_one_displacement` gives the displaced root ρ ∈ (7/5, 7/4),
   ρ − 1/K > 3/25, and excludes J ∋ 1/K from S₂ and from executed argmins, from `TwoStepBounds`, checked in Lean
   (`two_step_bounds`, TwoStepCert library). `Claim.library` builds a claim's proof in a non-default Lake library.
+- **Gate 1a.1's logit-change miss explained (2026-11-03).** Finite-width terms the derivation drops (Adam's sign
+  law over the uses per step, the head's propagation split over the vocabulary) are `Derivation.crossovers`; violated
+  rule requirements are `Derivation.unsound`; gate 1a.1 reads both (findings 2026-11-03). Crossover rows' low side:
+  the declared two-term law fits the seeds and keeps its leading coefficient significantly positive (2026-11-04); SP's unsound rows
+  reported, not failed. Seed counts from a registered power rule on a pilot chained before the gate (CPU check: Llama 3, DeepSeek 8).
+- **JUPITER harness submit-ready (2026-11-03, task 23).** Atomic DCP checkpoints (model + optimizer, DDP and FSDP2 one
+  path), the log cut back to its checkpoint on resume, a requeue cap, a login-node preflight (aarch64 binaries,
+  shadowed torch, paths, disk, offline inputs), resumable download incl. the GPT-2 reference, gate 2.2 wired, a CPU
+  dry run of every stage, engine `lint()` recorded, a guard against rule fields AdamW would drop, gate 1a.1 against the
+  engine's exponents for every arm, and a per-stage checklist with GPU-hours.
 - **Integration train 9 (2026-11-03).** #94 (Adam uniform in time), #90, #97, #93 (lr transfer), #95, #98, #96,
   #101, #102 (VarDim pseudo-Lipschitz) landed together, merged on train 7's real history: stacks adapted to train 7's
   helpers and renames, declarations train 7 dropped restored only where #90 uses them, one copy of shared helpers.

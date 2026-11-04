@@ -1,8 +1,16 @@
 """Minimal GPT-2 reference forward used by parity evaluation."""
 
 from __future__ import annotations
+import argparse
+import json
+import os
+from pathlib import Path
+import numpy as np
 import torch
 from torch.nn import functional as F
+
+from . import sweep, train
+from .data import Shards
 
 
 def forward(state, tokens, *, n_head=12):
@@ -61,3 +69,48 @@ def load_checkpoint(directory):
 def loss(state, inputs, targets, **kwargs):
     logits = forward(state, inputs, **kwargs)
     return F.cross_entropy(logits.flatten(0, 1), targets.flatten()).item()
+
+
+def evaluate(source, data, variant, device, micro_seqs=16):
+    """Test loss of the checkpoint on the windows and token count of the parity run's final test eval."""
+    if not (source / "model.safetensors").exists():
+        raise FileNotFoundError(f"no model.safetensors in {source}; run `preprocess download`")
+    manifest = json.loads((data / "manifest.json").read_text())
+    if manifest["tokenizer"] != "gpt2":
+        raise ValueError(f"data tokenized with {manifest['tokenizer']!r}; the GPT-2 reference needs 'gpt2'")
+    (config,) = sweep.generate(variant, "2", "parity", Path("/nonexistent"))    # no results: the parity config is generated, not read
+    seq = config["seq"]
+    shards = Shards(data, "test")
+    world = sweep.GPUS_PER_NODE * config["nodes"]    # the parity run's final eval drops the windows beyond a multiple of its world
+    windows = sorted(
+        window
+        for rank in range(world)
+        for window in train._eval_windows(shards.windows(seq), config["final_eval_tokens"], seq, rank, world)
+    )
+    state = {k: v.to(device) for k, v in load_checkpoint(source).items()}
+    total = 0.0
+    with torch.no_grad():
+        for start in range(0, len(windows), micro_seqs):
+            chunk = windows[start : start + micro_seqs]
+            values = torch.from_numpy(np.stack([shards.window(i, seq) for i in chunk])).to(device)
+            total += loss(state, values[:, :-1], values[:, 1:]) * len(chunk)
+    return {"test_loss": total / len(windows), "tokens": len(windows) * seq}
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="Write <root>/gpt2_reference.json, the parity gate's reference loss")
+    p.add_argument("--source", required=True, help="directory with model.safetensors (preprocess download)")
+    p.add_argument("--data", required=True, help="the tokenized data directory")
+    p.add_argument("--variant", required=True)
+    p.add_argument("--root", required=True)
+    a = p.parse_args(argv)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    reference = evaluate(Path(a.source), Path(a.data), a.variant, device)
+    target = Path(a.root) / "gpt2_reference.json"
+    temporary = target.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(reference) + "\n")
+    os.replace(temporary, target)
+
+
+if __name__ == "__main__":
+    main()

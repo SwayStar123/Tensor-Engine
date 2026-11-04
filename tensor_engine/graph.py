@@ -332,6 +332,10 @@ class Graph:
         self.stated: list[Stated] = []
         # (graph input, axis) -> its traced base extent and how that extent scales (`torch_ops.Context.position_count`)
         self.position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = {}
+        # parameter use (its output's name) -> its hard use count (`_parameter_uses`) at the traced base build; residual
+        # stream (its start tensor's name) -> its blocks there
+        self.base_uses: dict[str, int] = {}
+        self.base_depths: dict[str, int] = {}
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, *, base_size: int | None = None, **axes: Number) -> Dim:
@@ -509,13 +513,19 @@ class Graph:
         return tuple(sorted(parameters))
 
     def _parameter_uses(self, x: Tensor, dims: tuple[Dim, ...], uses: Mono | None = None,
-                        name: str | None = None) -> Mono:
-        """Hard uses: external axes times feature axes on which the parameter is broadcast."""
+                        name: str | None = None, base: int | None = None) -> Mono:
+        """Hard uses: external axes times feature axes on which the parameter is broadcast. ``base``: the external
+        part's traced value at the base build, recorded with the broadcast axes' as use ``name``'s (`base_uses`)."""
         count = self.uses if uses is None else uses
         indexed = set(parameter_axes(x.dims, dims, name or x.name))
-        for axis, dim in enumerate(x.dims):
-            if axis not in indexed:
-                count += dim.size
+        broadcast = [dim for axis, dim in enumerate(x.dims) if axis not in indexed]
+        for dim in broadcast:
+            count += dim.size
+        sizes = [dim.base_size for dim in broadcast]
+        if base is not None and None not in sizes:
+            if name is None:
+                raise ValueError("a base use count is recorded under the parameter use's name")
+            self.base_uses[name] = base * math.prod(sizes)
         return count
 
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":

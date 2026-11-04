@@ -8,6 +8,7 @@ from functools import reduce
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
                            VANISHING_Z_DOT)
+from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import is_lookup_input
@@ -96,6 +97,15 @@ def read_fans(op) -> tuple:
     return semantics.quantity(FAN_IN, op), semantics.quantity(FAN_OUT, op)
 
 
+def _names(dims) -> str:
+    return " x ".join(d.name for d in dims)
+
+
+def _base_size(dims) -> int | None:
+    sizes = [d.base_size for d in dims]
+    return None if None in sizes else math.prod(sizes)
+
+
 def summed_side(op) -> tuple:
     """The dims a linear use sums over (its input side as used: a transposed shared weight sums its out dims)."""
     p = op.param
@@ -153,7 +163,7 @@ class Linear(Primitive):
     @staticmethod
     def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
                scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False,
-               positions: Mono | None = None, uses: Mono | None = None,
+               positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None,
                over: tuple[Dim, ...] | None = None, parameter_transpose: bool | None = None) -> Tensor:
         """Contract trailing feature dims with a weight matrix of shape ``out + over`` (default: all feature dims).
 
@@ -163,7 +173,8 @@ class Linear(Primitive):
         meaningful for a shared parameter: otherwise it duplicates the weight's own scale).
         ``positions``: P_eff, the independent positions this use's weight gradient sums over per step (default:
         the graph's ``positions``).
-        ``uses``: the hard count of this parameter use (default: the graph's ``uses``).
+        ``uses``: the hard count of this parameter use (default: the graph's ``uses``); ``base_uses``: its value at
+        the traced base build, before the broadcast feature dims (`Graph.base_uses`).
         """
         out = as_dims(out)
         positions = graph.positions if positions is None else positions
@@ -173,7 +184,7 @@ class Linear(Primitive):
         prefix = x.dims[:-len(over)]
         for dim in prefix:
             positions += dim.size
-        uses = graph._parameter_uses(x, over, uses, name)
+        uses = graph._parameter_uses(x, over, uses, name, base_uses)
         if shared is None:
             p = graph._param(name, out, over, zero_init=zero_init)
             return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=False,
@@ -192,13 +203,14 @@ class Linear(Primitive):
 
     @staticmethod
     def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
-             positions: Mono | None = None, uses: Mono | None = None) -> Tensor:
+             positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None) -> Tensor:
         """Convolution: a linear map from (x's feature dims x a fixed-size kernel window) to ``out``,
-        applied at every spatial position (positions are implicit, like token positions)."""
+        applied at every spatial position (positions are implicit, like token positions); ``uses`` and ``base_uses``
+        as `linear`'s."""
         p = graph._param(name, as_dims(out), x.dims + (kernel,), zero_init=zero_init)
         return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
                          positions=graph.positions if positions is None else positions,
-                         uses=graph._parameter_uses(x, x.dims, uses, name))
+                         uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     rule_set = rulelang.RuleSet("linear", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
                                 param_activation=PARAM_ACTIVATION)
@@ -351,6 +363,29 @@ class Linear(Primitive):
             gradient = weight_gradient(op, d, semantics.quantity(POSITIONS, op), share)
             sums.append(replace(gradient, assumes=gradient.assumes + routed))
         return tuple(sums)
+
+    def base_counts(self, op, graph):
+        fan_in, fan_out = read_fans(op)
+        summed = summed_side(op)
+        other = op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
+        selects = semantics.condition(Flag("selects"), op)
+        fans = (1 if selects else _base_size(summed), _base_size(other))
+        uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
+        counts = [BaseCount("fan_in", "a one-hot lookup's fan-in" if selects else f"fan-in {_names(summed)}", fan_in,
+                            fans[0]),
+                  BaseCount("fan_out", f"fan-out {_names(other)}", fan_out, fans[1]),
+                  # P_eff, the cap on a flat update's rank and a routed member's positions: at most the uses per step
+                  *(BaseCount(name, f"{op.output.name}'s uses per step (batch x positions)", *uses, bound=True)
+                    for name in ("positions", "cap")),
+                  BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
+                            None if None in fans else min(fans))]
+        over = op.attrs.get("support_over")
+        if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
+            top = None if over.base_size is None else op.attrs["exposure_constant"] * over.base_size
+            counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
+                       BaseCount("top", f"members selected of {over.name}", op.attrs["support"],
+                                 int(top) if top is not None and top.denominator == 1 else None)]
+        return tuple(counts)
 
     # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
     def lipschitz_layouts(self, op):

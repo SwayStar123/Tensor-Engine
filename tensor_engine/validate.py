@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from typing import Callable, Mapping, Sequence
 
 import numpy as np
@@ -386,6 +387,9 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
         x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
                             dtype=float)) / float(positions.get(axis))
     structural_zero = _structural_zeros(graph)
+    ray = {axis: Fraction(1)}
+    unsound = {k: v for source, kinds in ((d, ("forward", "delta")), (grads, ("grad", "param")))
+               for k, v in source.unsound_along(ray).items() if k[0] in kinds}
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -415,6 +419,9 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
             m = None if r is None else rules[name].multiplier + r.grad
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
+        if key in unsound:
+            raise ValueError(f"{quantity} {name}: the derivation's exponent rests on rule requirements violated along "
+                             f"{axis}, so bounds nothing: {[v.issue for v in unsound[key]]}")
         # the engine's slope over the same range (an envelope's slope can vary along the axis)
         engine = float(np.polyfit(np.log(np.array(ratios, dtype=float)),
                                   [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
@@ -533,6 +540,20 @@ def _recorded_values(recorder, name, position):
     return [recorder.values[node] for node in selected]
 
 
+def _structural_position(traced, base_positions, name):
+    """Where engine tensor ``name`` is recorded: its stack's stream, or its traced FX node's structural position
+    (``base_positions``: `_node_positions` of the base build)."""
+    prefix = name.removesuffix(".stream")
+    if prefix != name and prefix in traced.stacks and name in traced.graph.tensors:
+        return "stream", prefix
+    node = traced.tensor_nodes.get(name, traced.layout_nodes.get(name))
+    if node is None:
+        raise UnsupportedMeasurementError(f"{name}: no traced FX node records it")
+    if node not in base_positions:
+        raise ValueError(f"{name}: traced FX node {node!r} is absent from the base build")
+    return base_positions[node]
+
+
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                     steps: int, device,
@@ -546,15 +567,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 
     base_model = build_at(base)
     base_positions = _node_positions(_symbolic_trace(base_model), traced.stacks)
-    positions = {}
-    for name, node in {**traced.layout_nodes, **traced.tensor_nodes}.items():
-        if node not in base_positions:
-            raise ValueError(f"{name}: traced FX node {node!r} is absent from the base build")
-        positions[name] = base_positions[node]
-    for prefix in traced.stacks:
-        stream = f"{prefix}.stream"
-        if stream in traced.graph.tensors:
-            positions[stream] = ("stream", prefix)
+    streams = [f"{prefix}.stream" for prefix in traced.stacks if f"{prefix}.stream" in traced.graph.tensors]
+    positions = {name: _structural_position(traced, base_positions, name)
+                 for name in [*traced.layout_nodes, *traced.tensor_nodes, *streams]}
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out = {}
@@ -711,6 +726,13 @@ def expected_quantities(graph) -> set[tuple[str, str]]:
 def measured(checks: list[Check]) -> set[tuple[str, str]]:
     """The quantities represented by conformance checks."""
     return {(c.quantity, c.name) for c in checks}
+
+
+def compare(graph, derivation: Derivation, axis: str, ratios, data) -> list[Check]:
+    """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): value}}), against the
+    derivation at its own gradient scale."""
+    return _checks(graph, derivation, None, None, axis, ratios, data, derivation.assumptions.gradient_scale,
+                   init_independent_of=("depth",), positions=ONE, seq=16)
 
 
 def _structural_zeros(graph):

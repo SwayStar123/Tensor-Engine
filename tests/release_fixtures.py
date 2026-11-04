@@ -1,0 +1,55 @@
+"""Synthetic release runs as train.py leaves them, shared by the advance, ladder and tools tests."""
+
+import functools
+import json
+import math
+import random
+
+from experiments.release import sweep
+
+
+def seed_noise(config):
+    """A deterministic per-run loss offset: small for seed 1, large enough for seeds 2 and 3 to move the seed-averaged
+    best point off the seed-1 best (where the ladder ran them)."""
+    return (0.01 if config["seed"] == 1 else 0.08) * random.Random(config["name"]).uniform(-1, 1)
+
+
+@functools.cache
+def nonembedding_params(arch, width, depth):
+    """As train.py records them (the target SP grid is centred on the W fit at the target's count)."""
+    return sweep.nonembedding_params(sweep.base_config("small", "W", arch, "sp", width, depth, 0.0, 1))
+
+
+def write_run(root, config, events=(), **result):
+    """One run directory: its config, final.json (the config's fields, the embedded config and ``result``) and log."""
+    path = root / "runs" / config["name"]
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "config.json").write_text(json.dumps(config))
+    (path / "final.json").write_text(json.dumps({**config, "config": config, **result}))
+    (path / "log.jsonl").write_text("".join(json.dumps(event) + "\n" for event in events))
+
+
+def planted_optimum(config, engine_drift=0.0):
+    """SP's log2 lr optimum falls half an octave per width doubling from -10 at d256; the other arms' sits at -8, moved
+    by ``engine_drift`` per doubling."""
+    doublings = math.log2(config["width"] / 256)
+    return -10 - 0.5 * doublings if config["arm"] == "sp" else -8 + engine_drift * doublings
+
+
+def planted_result(config, engine_drift=0.0, noise=True):
+    """A finished run on the planted landscape; every role multiplier off 1 costs its squared octaves. Val loss gets
+    the seed noise, test loss stays exact (the target gates compare it)."""
+    loss = 1 + 0.2 * (config["log2_lr"] - planted_optimum(config, engine_drift)) ** 2
+    roles = sum(math.log2(value) ** 2 for value in config["role_lr"].values())
+    return {
+        "finished": True,
+        "val_loss": loss + roles + (seed_noise(config) if noise else 0),
+        "test_loss": loss + roles,
+        "gpu_seconds": 3600.0 * config["nodes"] * sweep.GPUS_PER_NODE,
+        "nonembedding_params": nonembedding_params(config["arch"], config["width"], config["depth"]),
+    }
+
+
+def write_planted(root, configs, engine_drift=0.0, noise=True):
+    for config in configs:
+        write_run(root, config, **planted_result(config, engine_drift, noise))

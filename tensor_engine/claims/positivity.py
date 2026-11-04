@@ -51,6 +51,8 @@ NONCANCEL_CORRELATED = Claim(
                "exponent max(a, b), attained. Negative correlation close to -1 (rho -> 1) is exactly the "
                "cancellation case this does not cover (see `noncancel_strict_dominance`)."),
     terms=ADD_FORWARD.terms,
+    counts=(),
+    terms_kind="lower",
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ) (ρ : ℝ),
   MemLp X 2 → MemLp Y 2 → 0 ≤ ρ →
@@ -409,6 +411,8 @@ LERP_LOWER = Claim(
                "The rule's third term sigma + a is an artefact of the upper bound (1 - w) a = a - w a and is "
                "never the attained one (ATTAINS: upper_only)."),
     terms=LERP_FORWARD.terms[:2],
+    counts=(),
+    terms_kind="lower",
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ) (w : ℝ),
   MemLp X 2 → MemLp Y 2 → ∫ ω, X ω * Y ω = 0 →
@@ -432,6 +436,8 @@ OFFSET_LOWER = Claim(
                "(c >= 0 after a relu) it is >= E[X^2] + c^2, attaining both terms. Cancellation needs c E[X] < 0 "
                "and a mean-dominated X (c = -E[X], Var X small): then only the fluctuation term remains."),
     terms=ADD_FORWARD.terms,
+    counts=(),
+    terms_kind="lower",
     lean_identity=PROBABILITY + """
   (X : Ω → ℝ) (c : ℝ),
   MemLp X 2 →

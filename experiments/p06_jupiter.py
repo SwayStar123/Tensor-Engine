@@ -2,11 +2,16 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
+import shlex
+import signal
 import subprocess
 import sys
+import tarfile
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,6 +19,7 @@ import numpy as np
 from scipy.stats import t
 
 from experiments.reporting import bootstrap_optimum, drift, quadratic_optimum  # shared release statistics
+from experiments.release.sweep import array_throttles
 
 SEEDS = range(5)
 EXPERIMENTS = ("lora", "hyperp", "rank", "frontier", "mhc")
@@ -23,6 +29,11 @@ RUN_HOURS = {("lora", 256): 0.4, ("lora", 512): 0.8, ("lora", 1024): 1.6,
              ("rank", "width"): 0.7, ("rank", "depth"): 0.7,
              ("frontier", 600): 0.5, ("frontier", 2000): 1.5,
              ("mhc", 600): 0.6, ("mhc", 2000): 1.8}
+REQUEUE_CODE = 3    # pack.sbatch requeues an element whose tasks exit with it
+CIFAR_URL = "https://www.cs.toronto.edu/~kriz/cifar-10-python.tar.gz"
+CIFAR_MD5 = "c58f30108f718f92721af3b95e74349a"    # published with the archive
+CIFAR_FILES = (*(f"data_batch_{i}" for i in range(1, 6)), "test_batch", "batches.meta")
+TINYSTORIES = ("roneneldan/TinyStories", "TinyStoriesV2-GPT4-valid.txt")
 
 
 @dataclass(frozen=True)
@@ -94,26 +105,53 @@ def selected(value: str) -> tuple[str, ...]:
     return names
 
 
-def release_root() -> Path:
+def _require_env(name: str) -> str:
     try:
-        return Path(os.environ["RELEASE_ROOT"])
+        return os.environ[name]
     except KeyError as error:
-        raise RuntimeError("RELEASE_ROOT is required") from error
+        raise RuntimeError(f"{name} is required: export it as for the other release stages "
+                           "(experiments/release/slurm/env.sh)") from error
+
+
+def release_root() -> Path:
+    return Path(_require_env("RELEASE_ROOT"))
+
+
+def staged_inputs(root: Path) -> dict[str, Path]:
+    """The input caches env.sh exports under RELEASE_ROOT; prefetch must fill the ones the tasks will read."""
+    return {"HF_HOME": root / "cache" / "hf", "TE_DATA": root / "p06" / "data",
+            "TE_BASES": root / "p06" / "bases"}
+
+
+def _in_release_env(command: str) -> str:
+    return f"source experiments/release/slurm/env.sh && {command}"
+
+
+def release_python() -> str:
+    """The `release_python` array of env.sh as a shell command (python cannot read a bash array, so this mirrors
+    env.sh, from the same RELEASE_VENV / RELEASE_CONTAINER): tasks run on the host under pack.sbatch, never the
+    generating shell's `python`."""
+    python = f"{_require_env('RELEASE_VENV')}/bin/python"
+    container = os.environ.get("RELEASE_CONTAINER")
+    return shlex.join(["apptainer", "exec", "--nv", container, python] if container else [python])
 
 
 def write_tasks(out_dir: Path, names: tuple[str, ...]) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    total = 0
-    for name in names:
+    python = release_python()
+    tasks = {name: [f"{python} -m experiments.p06_jupiter run {name} {task_id(i)}" for i in range(len(MATRIX[name]))]
+             for name in names}
+    elements = [math.ceil(len(lines) / 4) for lines in tasks.values()]    # pack.sbatch: 4 tasks per one-node element
+    throttles = array_throttles([(1, count) for count in elements])
+    for (name, lines), count, throttle in zip(tasks.items(), elements, throttles):
         path = out_dir / f"p06_{name}.txt"
-        lines = [f"python -m experiments.p06_jupiter run {name} {task_id(i)}" for i in range(len(MATRIX[name]))]
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        nodes = math.ceil(len(lines) / 4)
         estimate = sum(_run_hours(name, task) for task in MATRIX[name])
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"{path}: {len(lines)} tasks; estimated {estimate:.1f} GPU-hours (placeholder)")
-        print(f"sbatch --account=$ACCOUNT --array=0-{nodes - 1} experiments/release/slurm/pack.sbatch {path} 4")
-        total += len(lines)
-    print(f"total: {total} tasks")
+        print(f'sbatch --account="$ACCOUNT" --array=0-{count - 1}%{throttle} experiments/release/slurm/pack.sbatch {path} 4')
+    print(f"total: {sum(map(len, tasks.values()))} tasks")
+    print("before submitting, on the login node (compute nodes are offline): "
+          + _in_release_env(f"{python} -m experiments.p06_jupiter prefetch"))
 
 
 def _arg(task, name):
@@ -141,12 +179,69 @@ def run_task(name: str, identifier: str) -> int:
     if done.exists() and _validate_shard(name, task, _load(root / f"{identifier}.jsonl")):
         return 0
     shard = root / f"{identifier}.jsonl"
+    # A killed task leaves a partial shard: the scripts append cell by cell and skip cells already in --out, so
+    # the rerun resumes it, and only a clean exit plus a full validation writes the done marker.
     command = [sys.executable, "-m", f"experiments.{task.script}", *task.args, "--out", str(shard)]
-    result = subprocess.run(command, check=False)
-    if result.returncode == 0:
+    stopped = []
+    child = None
+
+    def stop(*_):    # pack.sbatch's SIGUSR1, ahead of the time limit
+        stopped.append(True)
+        if child is not None:
+            child.terminate()
+
+    previous = signal.signal(signal.SIGUSR1, stop)
+    try:
+        child = subprocess.Popen(command)
+        if stopped:    # the signal landed before child was bound
+            child.terminate()
+        code = child.wait()
+    finally:
+        signal.signal(signal.SIGUSR1, previous)
+    if code == 0:
         _validate_shard(name, task, _load(shard))
         done.touch()
-    return result.returncode
+    return REQUEUE_CODE if stopped and code != 0 else code
+
+
+def prefetch() -> int:
+    """Fetch the datasets the tasks read (login node: compute nodes are offline) and check every input."""
+    stray = [f"{name}={os.environ.get(name, '<unset>')} (env.sh: {path})"
+             for name, path in staged_inputs(release_root()).items() if os.environ.get(name) != str(path)]
+    if stray:
+        raise RuntimeError("prefetch would fill caches the tasks never read; source "
+                           f"experiments/release/slurm/env.sh first: {'; '.join(stray)}")
+    from experiments import tinystories
+    from experiments import xarch_common as xc
+    if not all((xc.data_root() / "cifar-10-batches-py" / name).is_file() for name in CIFAR_FILES):    # a partial extraction counts as absent
+        xc.data_root().mkdir(parents=True, exist_ok=True)
+        archive, _ = urllib.request.urlretrieve(CIFAR_URL)
+        try:
+            digest = hashlib.md5(Path(archive).read_bytes()).hexdigest()
+            if digest != CIFAR_MD5:
+                raise RuntimeError(f"{CIFAR_URL} has md5 {digest}, expected {CIFAR_MD5}")
+            with tarfile.open(archive) as tar:
+                tar.extractall(xc.data_root(), filter="data")
+        finally:
+            Path(archive).unlink()
+    try:
+        tinystories.path()
+    except FileNotFoundError:
+        from huggingface_hub import hf_hub_download
+        hf_hub_download(TINYSTORIES[0], TINYSTORIES[1], repo_type="dataset")
+    xc.dataset("cifar")
+    xc.dataset("stories")
+    sizes = {(int(_arg(task, "--width")), int(_arg(task, "--depth"))) for task in MATRIX["lora"]}
+    missing = sorted(size for size in sizes if not xc.base_path(*size).exists())
+    for depth in sorted({depth for _, depth in missing}):
+        widths = ",".join(str(width) for width, d in missing if d == depth)
+        pretrain = _in_release_env(f"{release_python()} -m experiments.xarch_pretrain --widths {widths} --depth {depth}")
+        print(f"missing LoRA bases in {xc.BASES}; pretrain them on a GPU node, from the repository: "
+              f"sbatch --account=$ACCOUNT --partition=booster --gres=gpu:1 --time=12:00:00 --wrap {shlex.quote(pretrain)}")
+    if missing:
+        return 1
+    print("prefetch complete")
+    return 0
 
 
 def _load(path: Path) -> list[dict]:
@@ -205,7 +300,7 @@ def _validate_shard(name: str, task: Task, rows: list[dict]) -> bool:
             high = [max(expected) + spacing * i for i in range(1, 4)]
             extra = actual - expected
             valid_extra = any(extra == set(side[:n]) for side in (low, high) for n in range(4))
-            valid = valid and valid_extra and len(actual) == len(rows)
+            valid = valid and valid_extra and expected <= actual and len(actual) == len(rows)
             expected_batch = TASKS[task_name].batch_size
             valid = valid and all(row.get("batch_size") == expected_batch and row.get("wd") == 0.0
                                   for row in rows)
@@ -706,6 +801,7 @@ def main(argv=None) -> int:
     run = sub.add_parser("run")
     run.add_argument("experiment", choices=EXPERIMENTS)
     run.add_argument("task_id")
+    sub.add_parser("prefetch")
     gather = sub.add_parser("collect")
     gather.add_argument("--experiments", default=",".join(EXPERIMENTS))
     args = parser.parse_args(argv)
@@ -714,6 +810,8 @@ def main(argv=None) -> int:
         return 0
     if args.command == "run":
         return run_task(args.experiment, args.task_id)
+    if args.command == "prefetch":
+        return prefetch()
     collect(selected(args.experiments))
     return 0
 

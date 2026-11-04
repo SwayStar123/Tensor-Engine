@@ -111,6 +111,9 @@ def _components(e: Expr, env) -> list[tuple[int, list]]:
     if isinstance(e, Cat):
         return [(i, evaluate(part, env)) for i, part in enumerate(e.parts)]
     c, combos = _claim_combinations(e, env)
+    if c.counts:
+        raise ValueError(f"claim {c.name}: an Acting reads each term as a single-term claim, which would drop its "
+                         "crossovers (it declares counts)")
     return [(i, rules._present_terms(c, (i,), **combo)) for combo in combos for i in range(len(c.terms))]
 
 

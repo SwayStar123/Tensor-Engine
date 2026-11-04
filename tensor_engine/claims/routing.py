@@ -182,6 +182,9 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
                "proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = "
                "s^positions, k = s^top, N = s^members: max(0, positions + top - members)."),
     terms=((), (("positions", F(1)), ("top", F(1)), ("members", F(-1)))),
+    counts=("positions", "top", "members"),
+    terms_kind="identity",
+    power=1,                            # M = 1 + n q, a count: its terms add linearly
     lean_identity="(" + PROBABILITY + """
   (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),
   (∀ i, Measurable (B i)) → (∀ i ω, B i ω = 0 ∨ B i ω = 1) → (∀ i, ∫ ω, B i ω = q) →

@@ -279,7 +279,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference | on failure |
 |---|---|---|---|
-| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models. Engine and μP: the per-width-doubling log₂ slope of the RMS of every block output, the final residual and the logits lies within ±0.15. SP after 10 steps: the logits' slope is ≥ +0.3. The engine arm also passes `validate.module_conformance` at tolerance 0.4 where the engine can measure the model; a model it cannot measure is reported with the reason, not gated (change log 2026-10-23). | width-independent RMS (Engine, μP); TP5's prediction that SP Adam updates grow with width (SP) | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
+| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, each model's seed count derived by the power rule below from a pilot at these widths, in the same job (`slurm/coord_chain.sh`: pilot, `seeds.py`, gate; the count is recorded in `coord/<arch>.count.json`; a CPU number is never used), at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models, every arm. The per-width-doubling log₂ slope of the RMS of every residual stream (over its blocks) and every loss input (the logits), at init and of its change since init, lies within ±0.15 of the exponent the engine derives for that arm and quantity (Engine: its derivation; SP, μP: `solve.evaluate` of the arm's init and lr width exponents); a quantity without a derived exponent fails (change log 2026-11-03). A quantity whose exponent e rests on crossovers along width (`Derivation.crossovers_along`: a claim's dropped finite-width term set by a fixed count) is compared one-sided above, measured ≤ e + 0.15; below, each distinct two-term law its crossovers declare, RMS^p = a·n^{pe} + b·n^{p(e−g)} (p the claim's power, g its leading minus dropped exponent; e.g. RMS² = a + b·n₀/n), is fitted per seed over the widths (least squares relative to each width's seed mean). The law must hold, its lack-of-fit F against the seeds' pure error ≤ the F quantile, and its a must be significantly positive, a's seed mean over its standard error ≥ the one-sided Student-t quantile (seeds − 1 df); both at 0.05 / 2 per model run over that run's low-side fits (Bonferroni). 0.05 is the gate's stated rate of failing an arm whose law holds and of passing one whose law has no leading term (registered 2026-11-04). Fewer than three widths or two seeds, or seeds that do not vary, leave the law unidentifiable: undetermined (change log 2026-11-04). **Seed count (power rule):** per model, the smallest count ≥ 2 at which every low-side t-test has power ≥ 0.95 at its level, the noncentral t with the effect a and the per-seed spread of a measured in that model's pilot (`coord.py --pilot`: seeds 101–103, disjoint from the gate's 1..n; `seeds.py`; the gate runs `coord.py --count`, which refuses a count derived at other widths or steps); a pilot with a ≤ 0, a non-finite or zero spread, or an undetermined or missing row supports no count and is reported (change log 2026-11-04, power rule). A row resting on a crossover of a claim that is not an identity or of a forward rule is undetermined and fails. A row of SP, outside the theory's domain, undetermined because it rests on a rule requirement violated along width (`Derivation.unsound`), is reported, not gated; every other undetermined row fails, on every arm (change log 2026-11-04); the others are two-sided (change log 2026-11-03, crossovers). The engine arm also passes `validate.module_conformance` (3 seeds; the power rule sets the low side's count only) at tolerance 0.4 where the engine can measure the model; a model it cannot measure is reported with the reason, not gated (change log 2026-10-23). | the engine's derived exponents per arm | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
 | 1a.2 tiny landscape | both models, widths 128 / 256 / 512, depth 2 (Llama 4), 7 lrs, all arms, 2000 steps × B 64 on FineWeb-Edu; `analyze.py` produces every plot and gate table | — (a dry run of the analysis; the numbers are not a claim) | fix the pipeline |
 | 1a.3 GPU resume | on one GPU, deterministic mode: STOP after step 30 and resume gives bit-identical records to the uninterrupted 60-step run (both models); in non-deterministic bf16 mode, the per-step losses agree within 1e-3 relative | the uninterrupted run | fix checkpoint / RNG / data position |
 
@@ -297,10 +297,10 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 | gate | criterion | reference / null | on failure |
 |---|---|---|---|
 | 2.1 engine optimum fixed | Engine's fitted optimum over W widths 256 to 2048 (Llama and DeepSeek): range ≤ 0.75 octaves, and the drift slope magnitude ≤ 0.25 octaves per width doubling. SP's drift slope < 0 (lr* falls with width). | the half-octave grid spacing; for SP, TP5 Table 3 (SP Adam needs lr ∝ 1/fan_in for hidden weights) | stop; diagnose the coefficients (coord check at the failing width, `module_conformance`); report as an engine finding; no MEDIUM |
-| 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `analyze.py --reference-gpt2` | stop; audit data / loss / loop |
-| 2.3 transfer | Engine's 3-seed mean test loss at the pilot target ≤ tuned SP's 3-seed mean + the larger of the two 3-seed ranges, for each architecture | tuned SP | stop and diagnose before MEDIUM |
+| 2.2 parity | SP Llama with d 768, L 12, B 512, lr 6e-4, warmup 715 steps, 10B tokens (build-nanogpt's GPT-2-124M settings) reaches a test loss below the OpenAI GPT-2 124M checkpoint's loss on our test split. build-nanogpt's 124M run passes that checkpoint within 10B FineWeb-Edu tokens; the margin is unpublished, so only the inequality is used. | `gpt2` checkpoint evaluated by `gpt2_reference.py` | stop; audit data / loss / loop |
+| 2.3 transfer | Engine's 3-seed mean test loss at the pilot target ≤ tuned SP's 3-seed mean + the larger of the two 3-seed ranges, for each architecture; FAIL if tuned SP diverged at every seed-1 target grid point (no baseline) | tuned SP | stop and diagnose before MEDIUM |
 | 2.4 β control | report the control − Engine gap. If the control is better by more than the Engine's seed range, flag it to the user before MEDIUM. The headline arm stays as pre-registered. | Engine headline run | decision for the user |
-| 2.5 stability | no divergence at the best grid point or its neighbours in any seed, and every curve has an interior minimum after at most one 2-point extension | — | widen / shift the grid for MEDIUM (logged) |
+| 2.5 stability | no divergence at the best grid point or its neighbours in any seed, and every curve, exploratory (X) ones included, has an interior minimum after at most one 2-point extension (both its seed-1 best and its seed-averaged minimum) | — | widen / shift the grid for MEDIUM (logged) |
 
 Analysis and plots must run end to end on the pilot data.
 
@@ -334,28 +334,171 @@ Starts only after every Stage 2 gate passes and the user gives go.
 
 ## Running on JUPITER
 
-1. On the login node: clone the repository; enter its root; export `ACCOUNT`, `RELEASE_ROOT`, and a
-   `RELEASE_VENV` path on `$SCRATCH`; then run `bash experiments/release/slurm/setup_env.sh`.
-2. Download there with `"$RELEASE_VENV/bin/python" -m experiments.release.preprocess download --out
-   "$RELEASE_ROOT/source" --files N`, then run `sbatch --account="$ACCOUNT"
-   experiments/release/slurm/preprocess.sbatch` to tokenize and verify it. Its log reports the train tokens. They
-   must be at least 11B for Stages 1–2 (the parity run needs 10B) and at least 26B for MEDIUM. If they fall short,
-   download more files, delete `$RELEASE_ROOT/data` and tokenize again.
-3. Run `bash experiments/release/slurm/stage1a.sh`, then `"$RELEASE_VENV/bin/python" -m
-   experiments.release.collect --stage 1a --root "$RELEASE_ROOT"`. If it passes, run `bash
-   experiments/release/slurm/stage1b.sh`, then the same collect command with `--stage 1b`.
-4. Run `bash experiments/release/slurm/stage2.sh`; when it finishes, collect Stage 2 with the command from step 3.
-5. If every Stage 2 gate passes and the user approves, run `touch "$RELEASE_ROOT/GO_MEDIUM" && bash
-   experiments/release/slurm/stage3.sh`; when it finishes, collect Stage 3.
+Every command runs from the repository root on a login node. In every new login shell, first run (after
+`jutil env activate -p <project>`, which sets `$SCRATCH`):
+
+```bash
+export ACCOUNT=<project> RELEASE_ROOT=$SCRATCH/release RELEASE_VENV=$SCRATCH/release-venv
+source experiments/release/slurm/env.sh
+```
+
+`env.sh` loads the modules that provide torch and numpy and sets `release_python` (the venv's Python, inside the
+container under the Apptainer fallback); a bare `$RELEASE_VENV/bin/python` would miss both. Every stage script checks
+its inputs and fails before `sbatch` with a one-line message naming the fix; `--dry-run` prints what it would submit.
+GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times assume the jobs start at once.
+
+0. **Locally (any CPU machine), before anything is submitted:** `python -m pytest tests/test_release_*.py` and the
+   end-to-end dry run, which runs download (from a local stand-in hub), tokenize, every arm × architecture, STOP /
+   SIGKILL / resume, advance and collect offline (≈ 5 min on 4 cores):
+
+   ```bash
+   python -m experiments.release.dryrun --root /tmp/release-dryrun
+   ```
+
+1. **Environment** (once; minutes):
+
+   ```bash
+   bash experiments/release/slurm/setup_env.sh
+   ```
+
+   `setup_env.sh` installs the pinned `slurm/requirements.txt` as binary wheels only and fails if any of them would
+   replace the module's torch or numpy.
+2. **Download** (login node, the only networked step; hours). It picks the file count for 26B train tokens (MEDIUM's
+   need, so the data is tokenized once) from the remote sizes at an assumed 2 bytes per token with a 25% margin.
+   Resumable: rerun after an interruption and it skips complete files. It also fetches the GPT-2 tokenizer and the
+   GPT-2 124M checkpoint for gate 2.2.
+
+   ```bash
+   "${release_python[@]}" -m experiments.release.preprocess download --out "$RELEASE_ROOT/source" --train-tokens 26000000000
+   ```
+
+3. **Tokenize** (1 booster node, CPU only, ≤ 4 h; billed as a node, ≤ 16 GPU-h). Its log reports the train tokens; they
+   must be ≥ 11B for Stages 1–2 (the parity run needs 10B) and ≥ 26B for MEDIUM. If short, download more files, delete
+   `$RELEASE_ROOT/data` and resubmit.
+
+   ```bash
+   sbatch --account="$ACCOUNT" experiments/release/slurm/preprocess.sbatch
+   ```
+
+4. **Preflight** (login node, minutes; it hashes every shard). It checks the install's binaries against the machine
+   (aarch64), that nothing shadows the module's torch / numpy, the paths (absolute, writable, not under `$HOME`), the
+   disk needed for the variant's checkpoints, and that everything later stages read is present offline. Fix every
+   `PREFLIGHT FAIL` line before submitting.
+
+   ```bash
+   "${release_python[@]}" -m experiments.release.check_env --preflight release --variant small
+   ```
+
+5. **Stage 1a** (one array of 1-node elements, 4 tasks each: 126 tiny-landscape runs, 8 resume runs, 2 coordinate
+   chains (pilot, seed count, gate: `slurm/coord_chain.sh`); ≈ 6 GPU-h of training at the assumed MFU, but start-up
+   dominated (compile, engine trace): budget ≤ 1 h per element apart from the coordinate chains (two coord runs each,
+   change log 2026-11-04), ≤ 140 GPU-h).
+
+   ```bash
+   bash experiments/release/slurm/stage1a.sh
+   ```
+
+   ```bash
+   "${release_python[@]}" -m experiments.release.collect --stage 1a --root "$RELEASE_ROOT"
+   ```
+
+6. **Stage 1b** (if 1a passes): the 2-node environment job (≤ 30 min, ≤ 4 GPU-h; it first reruns the environment preflight with CUDA and the
+   CPU mask on every rank), the throughput benches (60 steps per micro-batch per shape, ≈ 4 GPU-h) and then the 2-node
+   requeue job (two or three 20-min slices, ≤ 8 GPU-h; after the benches, which hold the 8 nodes).
+
+   ```bash
+   bash experiments/release/slurm/stage1b.sh
+   ```
+
+   ```bash
+   "${release_python[@]}" -m experiments.release.collect --stage 1b --root "$RELEASE_ROOT"
+   ```
+
+7. **GPT-2 reference for gate 2.2** (one node, minutes; after step 3, outside a Stage 2 phase, whose arrays hold the
+   8 nodes):
+
+   ```bash
+   sbatch --account="$ACCOUNT" experiments/release/slurm/reference.sbatch small
+   ```
+
+8. **Stage 2, SMALL** (after `collect --stage 1b` wrote `calibration/micro.json`; ≈ 850 GPU-h; ≥ 1.1 days on 32
+   GPUs: phases run in sequence, each as long as its longest run, ≈ 7 h for the targets). `advance.sh` submits one
+   phase at a time (one array per node count, together ≤ 8 nodes) and a follow-up job (≤ 30 min) that submits the
+   next; a failure in it is written to `STOPPED` too.
+   A diverged run is a result (loss ∞). The ladder stops, writing the reason to `$RELEASE_ROOT/advance/STOPPED`, when
+   a run crashes, a run is missing after its phase ends, or a curve has only diverged runs (a DeepSeek transfer
+   source whose seed-1 runs all diverged just does not qualify for the optional target run). After fixing the cause
+   (for a failed run, one whose `final.json` is neither finished nor diverged, delete `$RELEASE_ROOT/runs/<name>`;
+   a run without `final.json` resumes from its checkpoint), `bash experiments/release/slurm/stage2.sh --retry`
+   (`stage3.sh --retry`) resubmits the phase's missing runs.
+
+   ```bash
+   bash experiments/release/slurm/stage2.sh
+   ```
+
+   ```bash
+   "${release_python[@]}" -m experiments.release.collect --stage 2 --root "$RELEASE_ROOT"
+   ```
+
+9. **Stage 3, MEDIUM** (only after every Stage 2 gate passes and the user approves; ≈ 4000 GPU-h; ≥ 5.2 days on 32
+   GPUs, the Llama target ≈ 9 h per run on 4 nodes). Gate 2.4 reads FLAG when the β control beats the Engine by more
+   than its seed range; after reviewing it, record the row you accepted (a re-collect that changes it voids that):
+
+   ```bash
+   grep '^| 2\.4 ' "$RELEASE_ROOT/collect/2/summary.md" > "$RELEASE_ROOT/ACCEPT_2.4"
+   ```
+
+   Rerun the preflight for MEDIUM's disk and tokens first:
+
+   ```bash
+   "${release_python[@]}" -m experiments.release.check_env --preflight release --variant medium
+   ```
+
+   ```bash
+   touch "$RELEASE_ROOT/GO_MEDIUM" && bash experiments/release/slurm/stage3.sh
+   ```
+
+   ```bash
+   "${release_python[@]}" -m experiments.release.collect --stage 3 --root "$RELEASE_ROOT"
+   ```
+
+**Requeue and failures.** Training jobs checkpoint every 30 min and on SIGUSR1 (10 min before the 12-h limit),
+then requeue themselves. Checkpoints are written to `step_N.tmp` and renamed when complete, so a killed save leaves
+the previous checkpoint loadable, and a resumed run cuts `log.jsonl` back to its checkpoint, so its records equal an
+uninterrupted run's. A finished run deletes its checkpoints once `final.json` is written (nothing reads them), so the
+disk peak is the checkpoints in flight (the preflight prints the estimate). A job requeues at most
+`RELEASE_MAX_REQUEUES` (default 5) times; beyond that it exits with a message and keeps its checkpoint. A resume with a
+different number of processes than the checkpoint fails loudly. Compute jobs run with the Hugging Face libraries
+offline.
+
+**Host memory.** Each rank of an engine run traces its model at start (float64 graph check), > 11 GB host RAM at the
+release vocabulary and sequence length; the 1b environment job measures time, peak RSS and lint there (1b summary).
 
 Apptainer fallback:
-1. Build once: `apptainer build "$RELEASE_ROOT/release.sif" experiments/release/slurm/release.def`.
-2. Export `RELEASE_CONTAINER="$RELEASE_ROOT/release.sif"` before setup or submission.
+1. Build once: `apptainer build "$RELEASE_ROOT/release.sif" experiments/release/slurm/release.def` (the base image is
+   pinned by digest to a multi-arch manifest with an arm64 entry).
+2. Export `RELEASE_CONTAINER="$RELEASE_ROOT/release.sif"` and a new `RELEASE_VENV` (the host venv's Python is not the
+   container's) in every shell, then source `env.sh` again.
 3. Re-run `setup_env.sh`; all launchers then use the container with `--nv`.
 
-For other independent one-GPU commands, put one command per line in `TASKS` and submit `sbatch
-experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE]`. The packer assigns one GPU per command and requeues an
-array element when any trainer exits with the checkpoint code.
+For other independent one-GPU commands, put one command per line in `TASKS` and submit `sbatch --account="$ACCOUNT"
+--array=0-<elements - 1>%8 experiments/release/slurm/pack.sbatch TASKS [TASKS_PER_NODE]`. The packer assigns one GPU per
+command and requeues an array element when any trainer exits with the checkpoint code. The P0.6 bundle:
+`"${release_python[@]}" -m experiments.p06_jupiter prefetch` (it refuses unless `HF_HOME`, `TE_DATA` and `TE_BASES` are
+env.sh's, under `$RELEASE_ROOT`), then the `sbatch` lines `"${release_python[@]}" -m experiments.p06_jupiter tasks
+--out-dir DIR` prints.
+
+## Engine lint (2026-11-03)
+
+`lint(traced, ADAM, training=…)` on the engine arm's trace, at the tests' smoke vocab / seq / widths (lint reads the
+graph's structure, not its sizes; the 1b environment job reruns it at release size, over 11 GB):
+- Llama and DeepSeek: 0 derivation issues. Every finding is a rescaling gauge (the loss is invariant to rescaling
+  norm gains against the weights they feed, q/k under qk-norm, ...) or, for DeepSeek, the routed experts and routers
+  `starved` (exposure E ∝ 1/experts at fixed top-k, carried by the rules' batch / duration clocks). The arm executes
+  each gauge's fix: every parameter a gauge names has weight decay > 0. No dead, lazy, vanishing or undetermined
+  findings; DeepSeek's indexer is live through `keymask.objective` (its KL loss).
+- `arms.make_groups` refuses rules AdamW cannot execute (non-plain steps, ungrouped parameters, missing
+  coefficients). `tests/test_release_train.py::test_engine_arm_executes_every_lint_fix` pins this.
 
 ## Change log
 
@@ -366,6 +509,25 @@ array element when any trainer exits with the checkpoint code.
 - 2026-10-29: added "Noise floor and power", a power analysis derived from task 17 (pathwise precision) and checked by
   `experiments/optimum_power.py`. Reason: the seed count behind gates 2.1 / 2.3 had no stated power. It changes no
   arm, gate, grid or seed count; where it finds them under-powered it says so for the user to decide.
+- 2026-10-29, open, needs the user's decision (gate not edited): under Table 3 the logits at init scale like
+  width^-1/2 (TP5: a GP of variance Θ(σ²/width)), so 1a.1's ±0.15 logit criterion fails for μP and Engine by
+  construction (CPU, 1 seed: init slope −0.50 for both, −0.35 to −0.46 after 3 steps, the init part still dominating).
+  Options: (a) gate the logits' change since init, RMS(logits_t − logits_0), which Table 3 makes Θ(1), instead of
+  the logits themselves; (b) zero-init the output layer in both arms (TP5's recommendation; an arm change).
+  Recommendation: (a). Resolved 2026-11-03 (below): the gate compares with the engine's derived exponents.
+- 2026-10-30: implementation of the grid rules, as written above: a diverged run is loss = ∞ and never the minimum, so
+  it neither stops the ladder nor triggers an edge extension; whether a curve extends is decided from its 7 grid
+  points, so it extends at most once (the code had re-decided from the extended curve).
+- 2026-10-30: implementation, as written: the unit gauge's global grid runs seeds 2 and 3 at its seed-1 best (no
+  phase generated them); the optional DeepSeek target run is one run, among the (gauge, source) pairs qualifying on
+  the 3-seed val mean at the source's best point (the code chose by single test losses, one run per gauge, scaled from
+  the wrong reference); tuned SP's target grid is centred on the W fit at the target's non-embedding parameters (the
+  code used the largest W model); MEDIUM's W / L runs are named apart from SMALL's (the code reused SMALL's).
+- 2026-10-30: implementation: tuned SP's target centre requires every W SP curve's seed-1 best to be interior with
+  finite neighbours (gate 2.5's anchor; the location stays the seed-averaged parabola); a variant's runs are identified
+  by shape and tokens only, so 1b.2 adjustments between SMALL and MEDIUM keep the shared P, D and X results. Gate 2.3
+  reads FAIL (the code crashed) when tuned SP diverged at every seed-1 target grid point (no baseline): open for
+  the user to confirm (confirmed 2026-11-03).
 - 2026-10-31, before any stage ran: the σ_init law in "Where σ comes from" now carries the measured n^-0.38 (σ² ∝
   n^-0.76) instead of n^-½, says the rate after init is assumed, and marks the gate 1a.3 fp32-escape prediction
   unmeasured at release widths. Changes no arm, gate, grid or seed count.
@@ -373,3 +535,61 @@ array element when any trainer exits with the checkpoint code.
   base-width form). Against the constant-std SP init, hidden init variance ÷ ñ and output ÷ ñ²; the code had kept
   hidden constant and divided the output variance by ñ only. The arm row said "output init var ÷ ñ", which is Table 3
   only against TP5's 1/fan_in SP; it now states both factors against the constant-std SP.
+- 2026-11-03, before any stage ran (user decision): gate 1a.1 compares each measured slope with the exponent the
+  engine derives for that arm and quantity, ±0.15, replacing the fixed bands. Reason: TP5's μP readout init
+  (variance 1/fan_in²) gives logits ∝ width^-½ at init by design, so the old band failed μP and Engine by
+  construction; the engine predicts −½ there and 0 for the change since init. Arms unchanged.
+- 2026-11-03, before any stage ran (user decision): gate 2.3 reads FAIL (stop and diagnose) when tuned SP diverged at
+  every seed-1 target grid point; MISSING while some have not reported. No baseline must not pass vacuously.
+- 2026-11-03, before any stage ran (crossovers; the one-sided rows and SP's failure are user decisions): gate 1a.1
+  compares a slope resting on crossovers one-sided. Cause: the derivation drops finite-width terms, e.g. the head's
+  sign law n²/P_eff + n (P_eff ≤ 1024 uses per step) and its propagation split (crossover at fan-out = vocabulary 320),
+  so the logits' change measured −0.2…−0.3 (1 seed, CPU) against a derived 0. Rule: a row resting on crossovers
+  (`Derivation.crossovers_along`) passes iff measured ≤ e + 0.15, since an identity claim's dropped terms only lower
+  the local slope (a propagation split's identity holds under its stated canonical built part). At the registered
+  config every gated change row is one-sided: its low side is ungated. A crossover of a claim that is not an identity
+  (a bound, alternatives, a lower bound) or of a forward rule (a forward scale may be read inversely) leaves the row
+  undetermined; so do SP's rows resting on violated requirements (`Derivation.unsound`), and an undetermined row fails
+  the gate, so SP fails 1a.1 by construction. Not two-sided: base constants not derived. The measured change is
+  cumulative over 10 steps, the crossovers derived per step (stated). The engine traces the run's 8 sequences per
+  step. Arms and run config unchanged.
+- 2026-11-03, before any stage ran (user decision): gate 2.5's interior-minimum check covers every curve, exploratory
+  X curves included (the literal reading; the code already did). It now holds for the seed-averaged minimum as well
+  as the seed-1 best: anchoring on the seed-1 best alone (2026-10-30) had loosened it.
+- 2026-11-04, before any stage ran (user decision): a crossover row's low side is gated by the law the engine's own
+  crossovers declare. Reason: the one-sided check alone passed a vanishing update (every gated change row is
+  one-sided at the registered config). The law's form (power, exponents, size inputs) comes from the derivation; a
+  and b are fitted inside the gate only and never fed back. The law must fit the seeds (lack-of-fit F) and keep a
+  significantly positive leading term (a's standard error from the per-seed fits): a fast vanishing update fails on
+  a < 0, a slow one (lr ∝ width^-0.3) on the fit. The gate had no stated error rate; 0.05 is registered here as the
+  rate of failing an arm whose law holds and of passing one with no leading term, split equally between the two models'
+  runs and then over a run's fits; the failing rate holds for a law that is exactly two-term, so a third
+  finite-width term, or a law the over-inclusive crossover closure attaches to a row it does not describe, fails the
+  row as an engine finding. On CPU the real llama arms' fits pass at the registered widths (F 0.16-2.57 against 10.23).
+  At three widths (the DeepSeek CPU run, 128-512: 1024 does not fit CPU memory) the fit has 1 df, so a decay close to
+  the law (n^-0.05, n^-0.45 at 0.5% seed noise) is caught only about half the time. As registered (3 seeds) the
+  DeepSeek CPU run fails μP's keymask_1 and mix_5 changes on the low side (t 7.5 and 2.9 against 14.1; their laws fit);
+  6 seeds give t 11.6 and 5.1 with a unchanged: a seed count for the user to decide, not changed here.
+- 2026-11-04, before any stage ran (user decision, power rule): gate 1a.1's seed count is per model, the smallest
+  (≥ 2) at which every low-side t-test reaches power 0.95 at its registered level (0.05 kept), from the effect a and
+  the per-seed spread of a measured in the model's CPU pilot (`coord.py --pilot`, seeds 101–103, disjoint from the
+  gate's; `seeds.py`: the noncentral t, the per-seed a taken as normal). Reason: 3 seeds were hand-picked and left
+  DeepSeek's μP low side under-powered; a count derived from the gate's own test replaces the hand pick. A pilot with
+  a ≤ 0, a non-finite or zero spread, or an undetermined or missing row supports no count and is reported. Registered:
+  Llama 3 (lowest a/spread 25.5, power 1.000 at 3, 0.522 at 2), DeepSeek 8 (CPU widths 128–512; μP mix_5 a/spread
+  2.46: power 0.980 at 8, 0.930 at 7; keymask_1 2.67). The power is per fit; plugging in a 3-seed spread is noisy
+  (stated). A count holds at its pilot's widths and steps only; a gate run with other seeds, widths or steps is no verdict. DeepSeek's 1024 needs a pilot there (open, the user's decision). Arms, levels and thresholds unchanged.
+- 2026-11-04, before any stage ran (user decision): on JUPITER each model's count comes from a pilot at the
+  registered widths 128–1024, run in the same Stage 1a job before the gate (`slurm/coord_chain.sh`). Reason:
+  DeepSeek's 8 came from a 128–512 pilot (1024 does not fit CPU memory), and a count holds only where it was
+  derived. The CPU numbers above (Llama 3 at 128–1024, DeepSeek 8 at 128–512, both of which pass) are a CPU check and
+  are never reused on JUPITER: this entry supersedes the registered counts above. coord.py labels a `--count` run at
+  other than the registered widths or steps `CPU check` and a `--seeds` run `diagnostic`, neither a verdict; collect
+  fails a gate output not run at its count file's seeds and widths. The chain runs coord.py twice (pilot, gate), each
+  deriving every arm (DeepSeek: about 20 min on one CPU core), so its elements are outside Stage 1a's 1 h per element
+  estimate; a time-limit signal requeues it, and a rerun skips the finished steps. Arms, widths, levels and thresholds
+  unchanged.
+- 2026-11-04, before any stage ran (user decision): SP's rows undetermined because SP violates the engine's own
+  requirements (`Derivation.unsound`) are reported, not failed. Reason: SP is outside the theory's domain; that is
+  the finding, not a baseline bug to fix. Undetermined rows for any other reason, and every undetermined Engine or μP
+  row, still fail.

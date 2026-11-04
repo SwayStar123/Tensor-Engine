@@ -11,6 +11,7 @@ import tarfile
 
 from . import analyze
 from . import sweep
+from .coord import ARMS, QUANTITIES, UNSOUND_REPORTED
 from .data import Order
 from .train import digest, next_logged
 
@@ -75,7 +76,7 @@ def _environment(path):
         and payload.get("nodes", 0) >= 2
         and isinstance(payload.get("gpus_per_node"), list)
         and len(payload["gpus_per_node"]) == payload.get("nodes")
-        and all(count == 4 for count in payload["gpus_per_node"])
+        and all(count == sweep.GPUS_PER_NODE for count in payload["gpus_per_node"])
     )
     required &= all(
         payload.get(key)
@@ -142,7 +143,7 @@ BENCH_VARIANTS = ("small", "medium")    # Stage 1b calibrates the pilot's and ME
 def _bench_calibration(runs):
     bench = [row for row in runs if row.get("bench") is True]
     if not bench:
-        return "MISSING", {}
+        return "MISSING", {}, ""
     expected_rows = list({
         row["name"]: row
         for variant in BENCH_VARIANTS
@@ -151,7 +152,13 @@ def _bench_calibration(runs):
     expected = {(sweep.shape_key(row), row["micro_seqs"]) for row in expected_rows}
     actual = {(sweep.shape_key(row), row.get("micro_seqs")) for row in bench}
     if actual != expected:
-        return "FAIL", {}
+        return "FAIL", {}, ""
+    unmeasured = sorted(    # None: a job resumed in its last steps measured none; 1b.2 cannot compare its micro-batch
+        row["name"] for row in bench
+        if row.get("finished") is True and not ((row.get("tokens_per_s") or 0) > 0 and (row.get("mfu") or 0) > 0)
+    )
+    if unmeasured:
+        return "FAIL", {}, "no throughput measured for " + ", ".join(unmeasured)
     selected = {}
     for key in {sweep.shape_key(row) for row in expected_rows}:
         candidates = [
@@ -161,11 +168,9 @@ def _bench_calibration(runs):
             and row.get("steps", 0) >= 60
             and row.get("max_mem_gb") is not None
             and row["max_mem_gb"] <= 88
-            and row.get("tokens_per_s", 0) > 0
-            and row.get("mfu", 0) > 0
         ]
         if not candidates:
-            return "FAIL", {}
+            return "FAIL", {}, ""
         if candidates[0].get("arch") == "deepseek":
             pairs = {}
             for row in candidates:
@@ -177,7 +182,7 @@ def _bench_calibration(runs):
                 and (row["micro_seqs"], True) in pairs
             }
             if not micros:
-                return "FAIL", {}
+                return "FAIL", {}, ""
             micro = max(micros)
             sparse, dense = pairs[(micro, False)], pairs[(micro, True)]
             selected[key] = {
@@ -187,11 +192,7 @@ def _bench_calibration(runs):
             }
         else:
             selected[key] = max(candidates, key=lambda row: row["micro_seqs"])
-    return "PASS", selected
-
-
-def _throughput(runs):
-    return _bench_calibration(runs)[0]
+    return "PASS", selected, ""
 
 
 def _data_order(runs):
@@ -213,6 +214,18 @@ def _data_order(runs):
         valid &= event.get("indices") == indices.tolist()
         valid &= event.get("ranks") == expected
     return "PASS" if valid else "FAIL"
+
+
+def _parity(parity_rows, reference):
+    """Gate 2.2: the parity run's test loss below the GPT-2 reference, on the same number of test tokens."""
+    if len(parity_rows) != 1:
+        return "FAIL", f"; {len(parity_rows)} parity runs"
+    tests = [e for e in _log(parity_rows[0]) if e.get("kind") == "eval" and e.get("split") == "test"]
+    if not tests:
+        return "FAIL", "; the parity log has no test eval record"
+    if tests[-1]["tokens"] != reference["tokens"]:
+        return "FAIL", f"; parity evaluated {tests[-1]['tokens']} test tokens, the reference {reference['tokens']}"
+    return ("PASS" if analyze.measured_loss(parity_rows[0], "test_loss") < reference["test_loss"] else "FAIL"), ""
 
 
 def _stage2(runs, root):
@@ -260,32 +273,37 @@ def _stage2(runs, root):
     width_complete = True
     checked_curves = 0
     for key, values in curves.items():
+
+        def coordinate(row):
+            return math.log2(row["role_lr"][key[8]]) if key[8] else row["log2_lr"]
+
         by_lr = {}
         for row in values:
-            coordinate = (
-                math.log2(row["role_lr"][key[8]]) if key[8] else row["log2_lr"]
-            )
-            by_lr.setdefault(coordinate, []).append(analyze.measured_loss(row))
+            by_lr.setdefault(coordinate(row), []).append(analyze.measured_loss(row))
         xs = sorted(by_lr)
+        stage, source = key[0], key[10]
+        seeds = {seed: {coordinate(row) for row in values if row["seed"] == seed} for seed in (1, 2, 3)}
+        if stage == "X" and source in ("own", "llama-zero"):    # one lr, three seeds
+            complete &= all(seeds[seed] == set(xs) for seed in (1, 2, 3))
+            continue
         if len(xs) < 3:
             continue
         checked_curves += 1
         ys = [float(sum(losses) / len(losses)) for losses in map(by_lr.get, xs)]
-        if not ys or all(not math.isfinite(value) for value in ys):
+        try:
+            anchor = analyze.best_lr(values, coordinate)
+        except ValueError:    # every seed-1 run diverged: no finite minimum
+            stable = False
             continue
-        best = min(range(len(ys)), key=ys.__getitem__)
+        if anchor is None:    # no seed-1 run yet
+            complete = False
+            continue
+        best = xs.index(anchor)    # checked around the best seed-1 point, where the generator ran seeds 2 and 3
         neighbour_lrs = set(xs[max(0, best - 1) : min(len(xs), best + 2)])
-        stage, source = key[0], key[10]
-        seeds = {
-            seed: {
-                math.log2(row["role_lr"][key[8]]) if key[8] else row["log2_lr"]
-                for row in values if row.get("seed") == seed
-            }
-            for seed in (1, 2, 3)
-        }
         if stage in ("W", "L", "D", "P"):
             curve_complete = all(seeds[seed] >= neighbour_lrs for seed in (1, 2, 3))
-        elif stage == "T" or source == "llama-retuned":
+        elif stage == "T" or source == "llama-retuned" or (stage == "X" and not key[8] and not source):
+            # grids with seeds 2 and 3 at the best point: tuned SP, retuned transfer, the unit gauge's global grid
             curve_complete = seeds[1] >= set(xs) and all(xs[best] in seeds[seed] for seed in (2, 3))
         else:
             curve_complete = seeds[1] >= set(xs)
@@ -297,9 +315,9 @@ def _stage2(runs, root):
             math.isfinite(ys[index])
             for index in range(max(0, best - 1), min(len(ys), best + 2))
         )
-        if not math.isfinite(ys[best]):
-            continue
-        if key[0] == "W":
+        interior = analyze.interior_minimum(ys) is not None    # also required of the seed-averaged curve
+        stable &= interior
+        if key[0] == "W" and interior:    # located by the seed-averaged parabola
             optima[(key[1], key[2], key[3])] = analyze.parabola_optimum(xs, ys)
     gate21 = "MISSING"
     if all(
@@ -324,52 +342,34 @@ def _stage2(runs, root):
                 "PASS" if passed and width_complete else "MISSING" if not width_complete else "FAIL"
             )
         )
-    targets = {}
-    for row in runs:
-        if row.get("stage") == "T" and row.get("test_loss") is not None:
-            key = (
-                row["arch"],
-                row["arm"],
-                row.get("transfer_source"),
-                row.get("engine_hold_betas", False),
-            )
-            targets.setdefault(key, []).append(float(row["test_loss"]))
+    targets = {arch: analyze.target_losses(runs, arch) for arch in ("llama", "deepseek")}
     transfer = "MISSING"
-    beta = "MISSING"
-    if all(
-        (arch, arm, None, False) in targets
-        and len(targets[(arch, arm, None, False)]) == 3
-        for arch in ("llama", "deepseek")
-        for arm in ("sp", "engine")
-    ):
-        transfer = (
-            "PASS"
-            if all(
-                analyze.claim_verdict(
-                    targets[(arch, "engine", None, False)],
-                    targets[(arch, "sp", None, False)],
-                )["matches"]
-                for arch in ("llama", "deepseek")
-            )
-            else "FAIL"
+    sp_diverged = any(    # every seed-1 point of tuned SP's target grid reported, all diverged: no baseline (FAIL, not a vacuous pass)
+        not targets[arch]["tuned sp"]
+        and len({
+            row["log2_lr"] for row in runs
+            if row.get("stage") == "T" and row["arch"] == arch and row["seed"] == 1
+            and analyze.target_arm(row) == "tuned sp" and row.get("diverged") is not None
+        }) == sweep.TARGET_SP_POINTS
+        for arch in targets
+    )
+    if sp_diverged:
+        transfer = "FAIL"
+    elif all(len(arms["engine"]) == len(arms["tuned sp"]) == 3 for arms in targets.values()):
+        passed = all(analyze.within_seed_noise(arms["engine"], arms["tuned sp"], one_sided=True) for arms in targets.values())
+        transfer = "PASS" if passed else "FAIL"
+    beta, beta_detail = "MISSING", ""
+    if all(len(arms["engine"]) == 3 and arms["beta control"] for arms in targets.values()):
+        gaps = {arch: analyze.beta_control_gap(arms["engine"], arms["beta control"]) for arch, arms in targets.items()}
+        beta = "FLAG" if any(flagged for _, _, flagged in gaps.values()) else "PASS"
+        beta_detail = ": " + "; ".join(
+            f"{arch} control - engine {gap:+.4g} (engine range {spread:.4g})" for arch, (gap, spread, _) in gaps.items()
         )
-    if all(
-        (arch, "engine", None, True) in targets
-        and (arch, "engine", None, False) in targets
-        for arch in ("llama", "deepseek")
-    ):
-        beta = "PASS"
     parity_rows = [row for row in runs if row.get("stage") == "parity"]
     reference = root / "gpt2_reference.json"
-    parity = "MISSING"
+    parity, parity_detail = "MISSING", ""
     if parity_rows and reference.exists():
-        ref = json.loads(reference.read_text())["test_loss"]
-        parity = (
-            "PASS"
-            if len(parity_rows) == 1
-            and analyze.measured_loss(parity_rows[0], "test_loss") < ref
-            else "FAIL"
-        )
+        parity, parity_detail = _parity(parity_rows, json.loads(reference.read_text()))
     landscape_keys = set(curves)
     required = []
     for arch in ("llama", "deepseek"):
@@ -384,8 +384,8 @@ def _stage2(runs, root):
         for arm in ("sp", "engine"):
             required.extend(("D", arch, arm, factor) for factor in (0.25, 1.0, 4.0))
         required.append(("T", arch, "sp", None))
+        required.append(("X-global", arch, "unit", None))    # the μP gauge's global grid is P
         for gauge in ("mup", "unit"):
-            required.append(("X-global", arch, gauge, None))
             required.extend(("X-role", arch, gauge, role) for role in ("in", "hidden", "write", "out", "vector"))
     required.extend(("X-retuned", "deepseek", gauge, None) for gauge in ("mup", "unit"))
 
@@ -416,9 +416,13 @@ def _stage2(runs, root):
             "range <= 0.75; |slope| <= 0.25; SP slope < 0",
             gate21,
         ),
-        ("2.2 parity", "parity test loss below GPT-2 reference", parity),
+        ("2.2 parity", "parity test loss below GPT-2 reference" + parity_detail, parity),
         ("2.3 transfer", "Engine within larger three-seed range", transfer),
-        ("2.4 beta control", "control gap reported", beta),
+        (
+            "2.4 beta control",
+            "control better than the engine by more than its seed range is flagged to the user before MEDIUM" + beta_detail,
+            beta,
+        ),
         ("2.5 stability", "finite neighbour seeds and interior minima", stability),
     ]
 
@@ -429,28 +433,53 @@ def _tiny_runs(runs, root):
     return [row for row in runs if row.get("name") in planned], planned
 
 
+STAGE_VARIANTS = {"2": "small", "3": "medium"}
+
+
+def _coord_passed(result):
+    """A coord JSON passes only with a passing row (or one an `UNSOUND_REPORTED` arm reports) for every arm, quantity
+    and gated tensor: an incomplete file is a failed run (coord does not rerun over an existing output), not a missing
+    one."""
+    rows = result.get("criteria", [])
+    gated = result.get("gated", {})
+    covered = {(row.get("arm"), row.get("quantity"), row.get("tensor")) for row in rows}
+    required = {(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated.get(arm, ())}
+    return (result.get("passed") is True and result.get("conformance_failures") == []
+            and all(gated.get(arm) for arm in ARMS) and covered >= required
+            and all(row.get("passed") is True or (row.get("reported") is True and row.get("arm") in UNSOUND_REPORTED)
+                    for row in rows))
+
+
+def _coord_result(directory, arch):
+    """``arch``'s coord JSON, None while its chain has not finished, or a failed result: a pilot that supports no seed
+    count (the chain stops before the gate), or a gate result not run at its count file's seeds and widths (a stale
+    gate output that coord skipped over)."""
+    path, count_path = directory / f"{arch}.json", directory / f"{arch}.count.json"
+    count = json.loads(count_path.read_text()) if count_path.exists() else None
+    if count is not None and count["seeds"] is None:
+        return {"passed": False}
+    if not path.exists():
+        return None
+    result = json.loads(path.read_text())
+    if count is None or (result.get("seeds"), result.get("widths")) != (list(range(1, count["seeds"] + 1)),
+                                                                         count["widths"]):
+        return {"passed": False}
+    return result
+
+
 def gate_rows(stage, root, runs, output):
     """The gate table for ``stage``; ``output`` holds the plots written before gating."""
     root = Path(root)
-    failed = [row for row in runs if row.get("finished") is not True]
+    failed = [row for row in runs if row.get("finished") is not True and row.get("diverged") is None]
     if stage == "1a":
         coords = []
         for arch in ("llama", "deepseek"):
-            path = root / "coord" / f"{arch}.json"
-            coords.append(json.loads(path.read_text()) if path.exists() else None)
+            coords.append(_coord_result(root / "coord", arch))
         coord_status = (
             "MISSING"
             if any(row is None for row in coords)
             else (
-                "PASS"
-                if all(
-                    row.get("passed") is True
-                    and row.get("conformance_failures") == []
-                    and row.get("criteria")
-                    and all(item.get("passed") is True for item in row["criteria"])
-                    for row in coords
-                )
-                else "FAIL"
+                "PASS" if all(_coord_passed(row) for row in coords) else "FAIL"
             )
         )
         tiny, planned = _tiny_runs(runs, root)
@@ -475,7 +504,15 @@ def gate_rows(stage, root, runs, output):
         return [
             (
                 "1a.1 coordinates",
-                "all slopes satisfy arm criteria; unmeasurable conformance (reported): "
+                "measured slopes match the engine's derived exponents (±0.15); undetermined: "
+                + "; ".join(
+                    f"{row['arch']} {item['arm']} {item['quantity']} {item['tensor']}"
+                    for row in coords
+                    if row is not None
+                    for item in row.get("criteria", [])
+                    if item.get("undetermined")
+                )
+                + "; unmeasurable conformance (reported): "
                 + "; ".join(
                     f"{row['arch']}: {row['conformance_unmeasurable']}"
                     for row in coords
@@ -496,6 +533,7 @@ def gate_rows(stage, root, runs, output):
         ], failed
     if stage == "1b":
         env = root / "check_env.json"
+        throughput, _, throughput_detail = _bench_calibration(runs)
         return [
             (
                 "1b.1 environment",
@@ -504,8 +542,8 @@ def gate_rows(stage, root, runs, output):
             ),
             (
                 "1b.2 throughput",
-                "all planned W/L/T shapes, 60 steps",
-                _throughput(runs),
+                "all planned W/L/T shapes, 60 steps" + (f"; {throughput_detail}" if throughput_detail else ""),
+                throughput,
             ),
             ("1b.3 requeue", "checkpoint, requeue, resume", _requeue(runs)),
             (
@@ -526,6 +564,8 @@ def collect(stage, root):
         shutil.rmtree(output)
     output.mkdir(parents=True)
     runs = analyze.load_runs(root)
+    if stage in STAGE_VARIANTS:    # the variants share the runs directory; the parity run is variant-independent
+        runs = [row for row in runs if row["stage"] == "parity" or sweep.in_variant(STAGE_VARIANTS[stage], row)]
     analyze.plot_landscapes(_tiny_runs(runs, root)[0] if stage == "1a" else runs, output)
     rows, failed = gate_rows(stage, root, runs, output)
     lines = [f"# Stage {stage}", "", "| gate | criterion | status |", "|---|---|---|"]
@@ -533,8 +573,15 @@ def collect(stage, root):
         f"| {gate} | {criterion} | **{status}** |" for gate, criterion, status in rows
     )
     if stage == "1b":
+        env = root / "check_env.json"
+        traces = json.loads(env.read_text()).get("trace", {}) if env.exists() else {}
+        if traces:    # reported, not gated
+            lines.extend(("", "## Engine trace at release sizes", "",
+                          "| arch | seconds | cumulative peak RSS (GiB) | lint findings |", "|---|---:|---:|---:|"))
+            lines.extend(f"| {arch} | {item.get('seconds')} | {item.get('cumulative_peak_rss_gib')} | {item.get('lint_findings')} |"
+                         for arch, item in sorted(traces.items()))
         benches = [row for row in runs if row.get("bench") is True]
-        calibration_status, selected = _bench_calibration(benches)
+        calibration_status, selected, _ = _bench_calibration(benches)
         if calibration_status == "PASS":
             calibration = root / "calibration"
             calibration.mkdir(parents=True, exist_ok=True)
@@ -559,12 +606,16 @@ def collect(stage, root):
                     "small", row["planned_stage"], row["arch"], "engine",
                     row["width"], row["depth"], row["log2_lr"], row["seed"],
                 )
-                gpu_hours = planned["tokens"] * planned["nodes"] * 4 / rate / 3600 if rate else "missing"
+                gpu_hours = planned["tokens"] * planned["nodes"] * sweep.GPUS_PER_NODE / rate / 3600 if rate else "missing"
                 lines.append(
                     f"| {row['arch']} d{row['width']} L{row['depth']} micro {row['micro_seqs']} | "
                     f"{rate or 'missing'} | {row.get('mfu', 'missing')} | "
                     f"{memory if memory is not None else 'null'}{flag} | {gpu_hours} |"
                 )
+    diverged = [row for row in runs if row.get("diverged") is not None]
+    if diverged:
+        lines.extend(("", "## Diverged runs (loss = inf)"))
+        lines.extend(f"- `{row['name']}` at step {row['diverged']}" for row in diverged)
     if failed:
         lines.extend(("", "## Failed runs"))
         for row in failed:

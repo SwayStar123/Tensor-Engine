@@ -424,7 +424,9 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         d = derive_for(mlp(), optimizer)
         capture = {s for c in d.capture.values() for s in c.stated}
         assert capture <= set(d.stated)
-        return tuple(s for s in d.stated if s not in primitive | capture
+        crossover = {s for found in d.crossovers.values() for c in found for s in c.stated}
+        assert crossover <= set(d.stated)       # a recorded crossover's premises reach `stated` (tests/test_crossovers.py)
+        return tuple(s for s in d.stated if s not in primitive | capture | crossover
                      and not s.name.startswith((BROADCAST_MEAN_PREFIX, READOUT_COHERENCE)))
 
     assert transforms(MUON) == (*orthogonal, POST_FILTER_NORMALISATION_MEMORY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,

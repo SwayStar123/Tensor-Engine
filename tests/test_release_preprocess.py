@@ -1,6 +1,8 @@
 import argparse
 import hashlib
 import json
+from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -144,3 +146,115 @@ def test_select_data_files_uses_sample_100bt_folder():
     ]
     with pytest.raises(ValueError, match="requested 3.*repository has 2"):
         preprocess._select_data_files(paths, 3)
+
+
+class _Hub:
+    """huggingface_hub with two dataset files and the GPT-2 repository, counting downloads."""
+
+    def __init__(self, monkeypatch):
+        self.files = {
+            ("dataset", "sample/100BT/a.parquet"): b"aaaa",
+            ("dataset", "sample/100BT/b.parquet"): b"bb",
+            ("model", "tokenizer.json"): b"{}",
+            ("model", "model.safetensors"): b"weights",
+        }
+        self.downloads = []
+        hub = self
+
+        class Api:
+            def list_repo_files(self, repo, repo_type):
+                return [name for kind, name in hub.files if kind == repo_type]
+
+            def get_paths_info(self, repo, paths, repo_type):
+                def lfs(path):
+                    if path.endswith((".parquet", ".safetensors")):
+                        return SimpleNamespace(sha256=hashlib.sha256(hub.files[repo_type, path]).hexdigest())
+
+                return [
+                    SimpleNamespace(path=path, size=len(hub.files[repo_type, path]), lfs=lfs(path))
+                    for path in paths
+                ]
+
+        def hf_hub_download(repo, name, repo_type, local_dir):
+            hub.downloads.append(name)
+            target = Path(local_dir) / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(hub.files[repo_type, name])
+
+        monkeypatch.setattr("huggingface_hub.HfApi", Api)
+        monkeypatch.setattr("huggingface_hub.hf_hub_download", hf_hub_download)
+
+
+def _download(out, files=None, train_tokens=None):
+    preprocess.download(argparse.Namespace(out=str(out), files=files, train_tokens=train_tokens))
+
+
+def test_download_fetches_the_dataset_tokenizer_and_gpt2_reference_checkpoint(tmp_path, monkeypatch):
+    hub = _Hub(monkeypatch)
+    _download(tmp_path, 2)
+    assert sorted(hub.downloads) == sorted(name for _, name in hub.files)
+    sources = json.loads((tmp_path / "sources.json").read_text())
+    assert [item["path"] for item in sources["files"]] == ["sample/100BT/a.parquet", "sample/100BT/b.parquet"]
+    assert sources["tokenizer"] == {"path": "tokenizer.json", "sha256": hashlib.sha256(b"{}").hexdigest()}
+    assert sources["reference"]["path"] == "model.safetensors"
+    assert (tmp_path / "model.safetensors").read_bytes() == b"weights"    # what gpt2_reference.load_checkpoint reads
+    assert not (tmp_path / "sources.json.tmp").exists()    # sources.json is replaced atomically
+
+
+def test_download_resumes_after_an_interruption_without_refetching(tmp_path, monkeypatch):
+    hub = _Hub(monkeypatch)
+    _download(tmp_path, 2)
+    first = (tmp_path / "sources.json").read_text()
+    hub.downloads.clear()
+    _download(tmp_path, 2)
+    assert hub.downloads == []
+    assert (tmp_path / "sources.json").read_text() == first
+    (tmp_path / "sample/100BT/b.parquet").write_bytes(b"b")    # a truncated file
+    (tmp_path / "tokenizer.json").unlink()
+    _download(tmp_path, 2)
+    assert sorted(hub.downloads) == ["sample/100BT/b.parquet", "tokenizer.json"]
+    assert (tmp_path / "sources.json").read_text() == first
+
+
+def test_download_rejects_a_complete_looking_file_with_the_wrong_hash(tmp_path, monkeypatch):
+    _Hub(monkeypatch)
+    _download(tmp_path, 1)
+    (tmp_path / "sources.json").unlink()    # with a recorded hash the same-size file is trusted
+    (tmp_path / "sample/100BT/a.parquet").write_bytes(b"xxxx")
+    with pytest.raises(ValueError, match="delete it and rerun"):
+        _download(tmp_path, 1)
+
+
+def test_download_skips_hashing_a_complete_file_whose_hash_was_recorded(tmp_path, monkeypatch):
+    _Hub(monkeypatch)
+    _download(tmp_path, 2)
+    hashed = []
+    real = preprocess._sha256
+    monkeypatch.setattr(preprocess, "_sha256", lambda path: hashed.append(path.name) or real(path))
+    _download(tmp_path, 2)
+    assert hashed == ["tokenizer.json"]    # the only file without an LFS hash to compare
+    (tmp_path / "sources.json").unlink()
+    hashed.clear()
+    _download(tmp_path, 2)
+    assert sorted(hashed) == ["a.parquet", "b.parquet", "model.safetensors", "tokenizer.json"]
+
+
+def test_download_train_tokens_picks_the_smallest_sufficient_file_count(tmp_path, monkeypatch, capsys):
+    hub = _Hub(monkeypatch)
+    hub.files["dataset", "sample/100BT/a.parquet"] = b"a" * 1000
+    hub.files["dataset", "sample/100BT/b.parquet"] = b"b" * 1000
+    per_file = 1000 * preprocess.TRAIN_SHARE / preprocess.BYTES_PER_TOKEN / preprocess.SIZE_MARGIN
+    _download(tmp_path / "one", train_tokens=int(per_file))
+    assert [f["path"] for f in json.loads((tmp_path / "one/sources.json").read_text())["files"]] == ["sample/100BT/a.parquet"]
+    printed = capsys.readouterr().out
+    assert "1 files" in printed and "assumed" in printed
+    _download(tmp_path / "two", train_tokens=int(per_file) + 1)
+    assert len(json.loads((tmp_path / "two/sources.json").read_text())["files"]) == 2
+    with pytest.raises(ValueError, match="below the"):
+        _download(tmp_path / "three", train_tokens=int(2 * per_file) + 10)
+
+
+def test_download_requires_exactly_one_of_files_and_train_tokens():
+    for argv in ([], ["--files", "1", "--train-tokens", "5"]):
+        with pytest.raises(SystemExit):
+            preprocess.main(["download", "--out", "x", *argv])
