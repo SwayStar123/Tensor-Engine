@@ -216,6 +216,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_streammix.py::test_declared_sinkhorn_iteration_growth_contracts_the_mixing_gradient[True]",
     "test_streammix.py::test_hyper_residual_derived_multiplier_and_depth_rules",
     "test_streammix.py::test_hyper_residual_reports_the_executed_mixing",
+    "test_tied_head_gauge.py::test_measured_gauge_equivalence",
     "test_tp_exact_zeros.py::test_the_first_read_gate_gradient_is_the_eps_term",
     "test_tp_exact_zeros.py::test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero",
     "test_tp_limit.py::test_four_adam_steps_of_a_deep_transformer_match_the_executed_network",

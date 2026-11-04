@@ -44,15 +44,15 @@ def readout(read: str = "norm"):
     return g
 
 
-def attention(query: str = "identity", bias: str | None = None):
+def attention(query: str = "identity", bias: str | None = None, scale: Mono | None = None):
     """Single-head attention on a dense input; ``query``: the activation on the queries; ``bias``: "q" or "k", a bias on
-    the queries or the keys; the readout starts at zero."""
+    the queries or the keys; ``scale``: the scores' multiplier (None: derived); the readout starts at zero."""
     g = Graph()
     d, hd = g.dim("d", width=1), g.dim("hd", width=1)
     h = g.input("x", d, encoding="dense")
     q, k = g.act(g.linear(h, hd, "W_q"), query), g.linear(h, hd, "W_k")
     q, k = (g.bias(x, f"b_{name}") if bias == name else x for x, name in ((q, "q"), (k, "k")))
-    probs = g.softmax(g.contract(q, k, over=hd, name="scores"), "probs")
+    probs = g.softmax(g.contract(q, k, over=hd, name="scores", scale=scale), "probs")
     g.loss(g.linear(g.attend(probs, g.linear(h, d, "W_v"), "att"), g.dim("out"), "W_out", zero_init=True))
     return g
 

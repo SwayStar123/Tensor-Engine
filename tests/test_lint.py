@@ -584,7 +584,13 @@ def test_traced_fused_key_bias_slice_is_dead(bias):
         ("vanishing", ("qkv.weight",), "attend 'scaled_dot_product_attention' reads its head-specific score part "
                                        "'scaled_dot_product_attention_scores' below its trained scale"),   # 2 heads
         ("gauge", ("embed.weight", "qkv.weight"), "the loss is invariant to rescaling embed.weight by c, qkv.weight by "
-                                                  "c^-1")]
+                                                  "c^-1"),
+        # SDPA's fixed 1/sqrt(head dim) where the derived one is 1/head dim: q and k carry n^(-1/4) each, the head v's
+        ("gauge", ("head.weight", *(("qkv.bias",) if bias else ()), "qkv.weight"),
+         "fixed multipliers 'scaled_dot_product_attention_scores' = n^(-1/2) (derived n^-1): the rules carry their "
+         f"difference from the derived ones in qkv.weight by n^(-1/4), {'qkv.bias by n^(-1/4), ' if bias else ''}"
+         "head.weight by n^(1/4) (init and per-step change, lr, eps and weight decay with them), an exact rescaling of "
+         "the loss")]
     if not bias:
         return
     torch.manual_seed(0)

@@ -7,7 +7,8 @@ reads), desiderata that stability makes infeasible (`Derivation.desiderata_confl
 whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
 (`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
 parameters whose data exposure vanishes with scale (`starved`: routed experts), rescalings of parameters the loss is
-invariant to, which nothing restores (`rescaling.gauges`), and coefficients the theory leaves undetermined
+invariant to, which nothing restores (`rescaling.gauges`), fixed multipliers whose difference from the derived ones
+the rules carry in other parameters (`rescaling.placements`), and coefficients the theory leaves undetermined
 (`parameterize`; the structures it does not derive, which `Derivation.issues` carries as `NotDerived`: a norm ball
 against a weight manifold or a binding radius, a tied use the step overdrives); then, given a run's number formats, the
 precision analyses' findings (`precision.lint`).
@@ -24,7 +25,7 @@ from .findings import KINDS, Finding, nearest_params
 from .graph import Graph
 from .precision.lint import Precision, precision_findings
 from .primitives import of
-from .rescaling import LAYER, STREAM, gauges
+from .rescaling import LAYER, STREAM, gauges, placements
 from .roles import blocks
 from .sde import Undetermined
 
@@ -48,7 +49,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     found, whole = dead(model, optimizer, rules, sizes, seq)
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
               *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
-              *_gauges(graph, optimizer, derivation, rules, whole), *_undetermined(rules),
+              *_gauges(graph, optimizer, derivation, rules, whole), *_placements(derivation, optimizer, whole),
+              *_undetermined(rules),
               *_not_derived(derivation)]
     # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
     live = [(f, f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)))
@@ -242,6 +244,27 @@ def _lazy(graph, derivation) -> list[Finding]:
 def _gauges(graph, optimizer, derivation, rules, dead: set[str]) -> list[Finding]:
     return [Finding("gauge", gauge.params, _invariance(gauge), _drift(gauge, optimizer, derivation),
                     _gauge_fix(gauge, rules)) for gauge in gauges(graph, optimizer, ignored=dead)]
+
+
+def _placements(derivation, optimizer, dead: set[str]) -> list[Finding]:
+    """Fixed multipliers whose difference from the derived ones the rules carry (`rescaling.placements`)."""
+    found = []
+    for placement in placements(derivation, optimizer, ignored=dead):
+        sites = ", ".join(f"{name!r} = {fixed} (derived {derived})"
+                          for name, (fixed, derived) in placement.sites.items())
+        moved = ", ".join(f"{p} by {m}" for p, m in placement.moved.items())
+        returned = ", ".join(f"{t!r} by {m}" for t, m in placement.returned.items())
+        found.append(Finding(
+            "gauge", tuple(sorted(placement.moved)),
+            f"fixed multipliers {sites}: the rules carry their difference from the derived ones in {moved} (init and "
+            "per-step change, lr, eps and weight decay with them), an exact rescaling of the loss",
+            "the derived multipliers' training dynamics at every scale" + (
+                f"; but the outputs returned beside the loss input are rescaled, {returned}: equivalent only if "
+                "nothing reads them at Theta(1)" if returned else ""),
+            "none needed; to keep these parameters at their own scale, make the multipliers the derived ones (free: "
+            "`trace(free=...)` on a tied use's module, `scale=None` on a graph op; or fixed at the derived scale)",
+            placement.stated))
+    return found
 
 
 SCOPES = {LAYER: " [in each layer]", STREAM: " [moves the stream]", None: ""}     # `rescaling.Gauge.scopes`
