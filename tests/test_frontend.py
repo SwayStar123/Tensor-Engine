@@ -36,9 +36,9 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 
 
-
 def fixed_inits(traced) -> set[str]:
     return {name for name, p in traced.graph.params.items() if p.fixed_init}
+
 
 def _context(seq_len, extents=None, ratios=None, **fields) -> Context:
     """A real execution context for count and first-step rules: the sequence length, the graph's recorded input extents
@@ -2011,6 +2011,8 @@ def test_parameter_operations_are_classified_structurally(operation):
                    (16, 32), {"x": "BF"})
     if operation in {"neg", "mul", "abs", "exp", "sigmoid", "softplus"}:
         assert fixed_inits(traced) == {"weight"}
+        scales = derive_for(traced.graph, ADAM).params["weight"]
+        assert scales.sigma == Mono() and scales.mu.le(Mono())      # init pinned, step capped
         rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
         rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
         with pytest.raises(ValueError, match="value-changing map.*unit multiplier"):

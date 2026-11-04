@@ -188,9 +188,7 @@ class Param:
     # fans (and every per-matrix rule: init, update geometry, Muon's orthogonalisation, a sphere) are a member's
     group_dims: tuple[Dim, ...] = ()
     ball: NormBall | None = None    # the columns' norm ball (`Graph.limit_columns`)
-    # read through a value-changing map (e.g. exp) of its fixed O(1) initial constant, which no init exponent can
-    # rescale: the derivation holds its init scale at ONE
-    fixed_init: bool = False
+    fixed_init: bool = False        # read through a value-changing map (e.g. exp): its init is held at ONE
 
     @property
     def is_matrix(self) -> bool:

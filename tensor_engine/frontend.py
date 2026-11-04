@@ -3340,10 +3340,9 @@ class _Builder:
             assumption = Stated(
                 "regular map of a constant parameter",
                 "a value-changing elementwise map f of one parameter is represented by that parameter when its "
-                "initial value is a fixed O(1) constant (its init scale held at one: `Param.fixed_init`), its gauge "
-                "multiplier is one, and f and f' are finite and nonzero there; consequently its forward and "
-                "chain-rule exponents are unchanged, and a step moves f(p) by the order it moves p (first order for "
-                "a vanishing step; a Θ(1) step keeps f finite and moves it by Θ(1))")
+                "initial value is a fixed O(1) constant (`Param.fixed_init`: init held at one, steps O(1)), its "
+                "gauge multiplier is one, and f and f' are finite and nonzero there; consequently its forward, "
+                "chain-rule and step exponents are unchanged")
             if assumption not in self.g.stated:
                 self.g.stated.append(assumption)
             return replace(p, parameter_map=parameter_map)

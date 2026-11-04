@@ -86,6 +86,21 @@ def test_log_temperature_is_a_fixed_constant_of_the_graph():
     assert "regular map of a constant parameter" in [s.name for s in derive_for(traced.graph, ADAM).stated]
     with pytest.raises(DerivationError, match="fixed constant: \\['logit_scale'\\]"):
         derive_for(traced.graph, ADAM, init={"logit_scale": Mono.of(width=1)})
+    with pytest.raises(DerivationError, match="effective init cannot be zero"):
+        derive_for(traced.graph, ADAM, init={"logit_scale": "zero"})
+    zeroed = copy.deepcopy(traced.graph)
+    zeroed.params["logit_scale"].zero_init = True
+    with pytest.raises(DerivationError, match="effective init cannot be zero"):
+        derive_for(zeroed, ADAM)
+
+
+def test_pretrained_log_temperature_keeps_its_fixed_constant():
+    """Its pretraining derivation pins the same init, so the pin and the pretrained init agree."""
+    _, traced = clip(False)
+    graph = copy.deepcopy(traced.graph)
+    graph.freeze("logit_scale", pretrained=True)
+    d = derive_for(graph, ADAM)
+    assert d.params["logit_scale"].sigma == Mono() and d.pretraining["logit_scale"][0] == Mono()
 
 
 def test_log_temperature_conforms_under_adam():
@@ -94,6 +109,7 @@ def test_log_temperature_conforms_under_adam():
     build, traced = clip(False)
     d = derive_for(traced.graph, ADAM)
     logits = traced.graph.loss_inputs[0].name
+    # allow_unobservable: a biased Linear's matmul part has no FX node of its own
     measured = slopes(build, clip_example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
                       gradient_scale="init", allow_unobservable=True)
     for key in (("forward", logits), ("delta", logits), ("param", "logit_scale")):
@@ -111,6 +127,7 @@ def test_capped_temperature_step_conforms_and_a_wrong_lr_is_detected(optimizer):
     rules = parameterize(d, optimizer)
     assert d.params["logit_scale"].mu.le(d.params["logit_scale"].sigma)
     logits = traced.graph.loss_inputs[0].name
+    # the frozen towers' Linear internals have no FX node of their own
     engine, values = slopes(build, clip_example, traced, d, rules, optimizer, ratios=RATIOS,
                             allow_unobservable=True)[("delta", logits)]
     assert within(values, engine), (engine, values)
