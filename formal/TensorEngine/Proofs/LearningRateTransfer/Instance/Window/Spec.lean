@@ -158,30 +158,42 @@ def CriterionStatement : Prop :=
   ∀ s : ℝ, 0 < s → 0 < C s → C' s ≤ 0 → 0 ≤ eD s → 0 ≤ Bb s → 0 < Nn s →
     0 ≤ F s ∧ Nn s * F s / (J s * (1 + 2 * sigmaSq s + 2 * J s ^ 2)) ≤ F' s
 
-/-- The node checks (12) of the approximation: at x_j = j/32, 0 ≤ j ≤ 192. -/
-def NodeBounds : Prop :=
-  ∀ j : ℕ, j ≤ 192 →
-    |Real.tanh ((j : ℝ) / 32) - phiT ((j : ℝ) / 32)| < 3 / 8192 ∧
-      |d ((j : ℝ) / 32) - dT ((j : ℝ) / 32)| < 3 / 8192
+/-- Node checks on the grid x_j = j/N of [0, 6]: |tanh − φ̃| < ε₀ and |d − d̃| < ε₁ at each node. -/
+def NodeBoundsAt (N : ℕ) (ε₀ ε₁ : ℝ) : Prop :=
+  ∀ j : ℕ, j ≤ 6 * N →
+    |Real.tanh ((j : ℝ) / N) - phiT ((j : ℝ) / N)| < ε₀ ∧ |d ((j : ℝ) / N) - dT ((j : ℝ) / N)| < ε₁
+
+/-- The node checks (12) of the approximation: at x_j = j/32 within 3/8192. -/
+def NodeBounds : Prop := NodeBoundsAt 32 (3 / 8192) (3 / 8192)
+
+/-- The uniform approximation within δ₀ (tanh) and δ₁ (d). -/
+def ApproxWithin (δ₀ δ₁ : ℝ) : Prop := ∀ x : ℝ, |Real.tanh x - phiT x| ≤ δ₀ ∧ |d x - dT x| ≤ δ₁
 
 /-- The uniform approximation (11). -/
-def ApproxBound : Prop := ∀ x : ℝ, |Real.tanh x - phiT x| ≤ tol ∧ |d x - dT x| ≤ tol
+def ApproxBound : Prop := ApproxWithin tol tol
 
 /-- The exact convolution formulas (13). -/
 def ConvIdentities : Prop :=
   ∀ μ v : ℝ, 0 ≤ v →
     (∫ z, phiT (μ + Real.sqrt v * z) ∂γ) = mixM μ v ∧ (∫ z, dT (μ + Real.sqrt v * z) ∂γ) = mixG μ v
 
+/-- The value column of the ledger (16) for tolerances δ₀ (tanh) and δ₁ (d). -/
+def LedgerValueAt (δ₀ δ₁ : ℝ) : Prop :=
+  ∀ s : ℝ, |C s - Ct beta s| ≤ δ₀ * Real.sqrt q ∧ |Q s - Qt beta s| ≤ δ₁ ∧
+    |D s - Dt beta s| ≤ δ₁ * (1 - q)
+
 /-- The value column of the ledger (16). -/
-def LedgerValue : Prop :=
-  ∀ s : ℝ, |C s - Ct beta s| ≤ tol * Real.sqrt q ∧ |Q s - Qt beta s| ≤ tol ∧
-    |D s - Dt beta s| ≤ tol * (1 - q)
+def LedgerValue : Prop := LedgerValueAt tol tol
 
 /-- The derivative column of the ledger (16). -/
 def LedgerDeriv : Prop :=
   ∀ s : ℝ, 0 < s →
     |C' s - Ct' beta s| ≤ tol * Real.sqrt q / s ∧ |Q' s - Qt' beta s| ≤ tol / s ∧
       |D' s - Dt' beta s| ≤ tol * (1 - q) / s
+
+/-- The endpoint replacement error (19) for tolerances δ₀ (tanh) and δ₁ (d). -/
+def OuterBoundAt (δ₀ δ₁ : ℝ) : Prop :=
+  ∀ s : ℝ, |F s - Fout s q (C s) (D s) (sigmaSq s)| ≤ δ₁ * |J s| + δ₀ * (|s| * Real.sqrt q)
 
 /-- The endpoint replacement error (19). -/
 def OuterBound : Prop :=

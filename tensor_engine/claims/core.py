@@ -116,6 +116,9 @@ def growing(count: Mono | None) -> bool:
 # a claim about averaged inputs, stated for weights summing to 1 (`primitives.base.Averaging`)
 PROBABILITY_WEIGHTS = "probability_weights"
 
+# the Lake library of `lake build`'s default target, which builds every claim's proof unless the claim names another
+DEFAULT_LIBRARY = "TensorEngine"
+
 
 @dataclass(frozen=True)
 class Claim:
@@ -137,6 +140,9 @@ class Claim:
     ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
     Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
     ``evaluator``: optional executable reading whose exact constants come from ``constants``.
+    ``library``: the Lake library whose build checks the claim's proofs; a non-default one (a heavy certificate) holds
+    them in ``Proofs/<area><library>.lean``, axiom-checked by ``Axioms/<area><library>.lean``, a root of that library
+    that the default build never imports.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -152,6 +158,7 @@ class Claim:
     facts: Mapping[str, str] = field(default_factory=dict, hash=False)
     evaluator: Callable[..., Any] | None = None
     term_indices: tuple[int, ...] = ()
+    library: str = DEFAULT_LIBRARY
 
     def __post_init__(self):
         if self.over is not None and self.over not in {name for term in self.terms for name, _ in term}:

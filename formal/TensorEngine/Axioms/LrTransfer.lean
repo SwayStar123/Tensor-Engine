@@ -20,5 +20,6 @@ namespace TensorEngine
 #print axioms LearningRateTransfer.ZeroReadout.gaussian_any_argmin_rate
 #print axioms LearningRateTransfer.ZeroReadout.gaussian_compact_argmin_rate
 #print axioms LearningRateTransfer.Expansion.limitingOutput_indep
+#print axioms LearningRateTransfer.Instance.tanh_two_step_order_one_displacement_of_bounds
 
 end TensorEngine
