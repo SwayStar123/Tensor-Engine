@@ -9,8 +9,8 @@ from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
-from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, Primitive, every_entry, loaded_table_stated, passes,
-                   rescaled)
+from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, Primitive, Sums, every_entry, loaded_table_stated,
+                   passes, rescaled)
 from .dependence import pointwise
 
 
@@ -29,6 +29,8 @@ class Scale(Primitive):
     output_factor = True
 
     builders = ("scale",)
+
+    sums = Sums.NONE  # a multiplier
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,

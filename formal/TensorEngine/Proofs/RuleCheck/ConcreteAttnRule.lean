@@ -31,9 +31,9 @@ theorem pureLike_valueChangeGains (size : Exp) (a : Assumptions) : PureLike (val
     relative change of the input through the gain (`qrel c`, the claim's two readings: relative, `hrel1`, or
     saturated, `hrel2`), plus the gain's step (shared channel). -/
 def NormClaims (A : Finset String) (r : String → ℝ) (qx qy : ChangeQ) (σ μ : Exp) : Prop :=
-  ∃ (qg qmu : ℝ → ℝ) (qrel : Fin 3 → ℝ → ℝ) (K K1 K2 : ℝ), Upper A r qg σ ∧ Upper A r qmu μ ∧
+  ∃ (qg qmu : ℝ → ℝ) (qrel : Fin 4 → ℝ → ℝ) (K K1 K2 : ℝ), Upper A r qg σ ∧ Upper A r qmu μ ∧
     (Nonneg qg ∧ Nonneg qmu ∧ ∀ c, Nonneg (qrel c) ∧ Nonneg (chq qx c)) ∧
-    (Nonneg qy.2.1 ∧ Nonneg qy.2.2.1 ∧ Nonneg qy.2.2.2) ∧
+    (Nonneg qy.2.1 ∧ Nonneg qy.2.2.1 ∧ Nonneg qy.2.2.2.1 ∧ Nonneg qy.2.2.2.2) ∧
     (∀ N : ℝ, 1 ≤ N → qy.1 N ≤ K * qg N) ∧
     (∀ c (N : ℝ), 1 ≤ N → qrel c N * qx.1 N ≤ K1 * (qg N * chq qx c N)) ∧
     (∀ c (N : ℝ), 1 ≤ N → qrel c N ≤ K2 * qg N) ∧

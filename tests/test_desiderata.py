@@ -515,12 +515,19 @@ def _renamed(value, names):
     return value
 
 
+def _held_renamed(s, params):
+    """A held-init statement (its parameters, sorted, before the first colon) with its parameters renamed."""
+    names, rest = s.statement.split(": ", 1)
+    return dataclasses.replace(s, statement=", ".join(sorted(params[n] for n in names.split(", "))) + ": " + rest)
+
+
 def _rule_renamed(rule, tensors, params):
-    """``rule`` with the tensor named by its broadcast-mean assumption (the other statements name no tensor) and its
-    gating parameters renamed."""
+    """``rule`` with the tensor named by its broadcast-mean assumption, the parameters its held-init statement names
+    (the other statements name neither) and its gating parameters renamed."""
     gates = tuple(sorted(params[gate] for gate in rule.role.gates))
     return dataclasses.replace(rule, role=dataclasses.replace(rule.role, gates=gates), assumes=tuple(
-        _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at") else s for s in rule.assumes))
+        _renamed(s, tensors) if s.name.startswith("broadcast gradient mean at")
+        else _held_renamed(s, params) if s.name == "inits held on joint rays" else s for s in rule.assumes))
 
 
 def test_half_depth_attention_result_does_not_depend_on_names():
@@ -788,16 +795,18 @@ def test_an_imposed_alpha_below_one_is_not_absorbed_by_block_init(alpha):
 def test_no_desideratum_is_imposed_through_an_unattained_gradient():
     """An unattained Sinkhorn update cannot impose a nondegeneracy lower bound; copy-deviation scaling remains L^-1."""
     from dataclasses import replace
-    from tensor_engine.primitives import sinkhorn
+    from tensor_engine import claims
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d, off = derive_for(conformance_graph(), ADAM), derive_for(conformance_graph(), ADAM, OFF)
     (read,) = [read for read in d.reads if read.kind == "sinkhorn"]
     assert not read.attained and not read.enforced and d.regimes()[read] == "unknown"
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
     assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
-    attained = replace(sinkhorn.SINKHORN_STEP_DERIVATIVE, unattained="")
-    with mock.patch.object(sinkhorn, "SINKHORN_STEP_DERIVATIVE", attained):
+    attained = replace(claims.SINKHORN_STEP_DERIVATIVE, unattained="")
+    with mock.patch.object(claims, "SINKHORN_STEP_DERIVATIVE", attained):
         forced = derive_for(conformance_graph(), ADAM)
+    (forced_read,) = [read for read in forced.reads if read.kind == "sinkhorn"]
+    assert forced_read.attained and forced_read.enforced
     assert forced.factors["res"] == Mono.of(depth=-1) and forced.lazy() == {}
 
 

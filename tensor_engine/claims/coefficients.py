@@ -86,8 +86,8 @@ Coefficients.piInterval.Mem Real.pi
 
 COEF_ALGEBRAIC_ANALYTIC = Claim(
     name="coef_algebraic_analytic",
-    used_by=(f"{_USED_BY}: explanatory (plan D7): a coefficient that is not structurally zero vanishes only on a "
-             "measure-zero set of constants; the certificates do not depend on it"),
+    used_by=(f"{_USED_BY}: no engine reader or certificate depends on it; it is the analyticity step toward "
+             "a coefficient vanishing only on a measure-zero set of constants (the zero-set step is not formalised)"),
     statement=("Every coefficient expression is a real-analytic function of the constants wherever it is regular: "
                "for k constants (θ : Fin k → ℝ, extended by 0 to ℕ → ℝ), an expression whose constant indices are "
                "all < k and which is regular at θ0 (`Coefficients.Expr.Regular`: every inverse's argument is "

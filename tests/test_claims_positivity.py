@@ -232,8 +232,8 @@ def _instrument():
     def mono_max(self, other):
         out = orig_max(self, other)
         if not rec.depth and any(a.startswith(_SYM) for a in self.axes | other.axes):
-            if out is self or out is other:     # a fresh object: the max is recorded, not the operand it equals
-                out = Mono(out.powers)
+            # a fresh object (`max` caches: an equal result of another call, or an operand, would be this one's identity)
+            out = Mono(out.powers) if isinstance(out, Mono) else Envelope(out.groups)
             rec.maxes.append((self, other, out))
         return out
 
@@ -552,6 +552,14 @@ def test_attains_covers_every_returned_term(returned):
 def test_attains_has_no_stale_entries(returned):
     stale = sorted(k for k in ATTAINS if k not in returned)
     assert not stale, f"ATTAINS entries no rule returns: {stale}"
+
+
+def test_concat_slice_terms_are_attributed_to_their_own_input(returned):
+    """Input i's gradient is g or g + x_i - x_j: the recorded maxes of two inputs never lend each other their terms
+    (`Mono.max` results are cached, shared objects: attribution must not go by their identity)."""
+    own = {"in0: g", "in0: g+x0-x1", "in1: g", "in1: g-x0+x1"}      # roles list the symbols in name order
+    bad = sorted(k for k in returned if k[:2] == ("concat", "backward") and k[4] not in own)
+    assert not bad, bad
 
 
 def test_roles_separate_the_uses_of_one_claim_term(returned):

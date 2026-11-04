@@ -98,10 +98,11 @@ def derivation() -> str:
                   "adafactor": Clipped(Elementwise(power=2, moment="factored")),
                   "adam_mini": Elementwise(moment="block"), "muon": Orthogonal(), "muon1": Orthogonal("one"),
                   "sh": Kronecker(0.25, 0.25), "sh2": Kronecker(0.5, 0.5), "shfull": Kronecker(0.25, 0.25, rank="full"),
+                  "sh1": Kronecker(0.25, 0.25, rank="one"),
                   "shblock": Kronecker(0.25, 0.25, block=(Mono.of(block=1), Mono.of(block=1))),
                   "soap": Rotated(True, True), "soapL": Rotated(True, False),
-                  "soapfull": Rotated(True, True, rank="full"),
-                  "soapspread": Rotated(True, True, spread=(rules.frac("3/4"), 0)),
+                  "soapfull": Rotated(True, True, rank="full"), "soap1": Rotated(True, True, rank="one"),
+                  "soapspread": Rotated(True, True, rank="one", spread=(rules.frac("3/4"), 0)),
                   "graft": Grafted(Elementwise(), Elementwise())}
     for n, t in transforms.items():
         buf.append(f"calc {n}: entry={t.entry(g, fi, fo)} eps={t.eps(g, fi, fo)} struct={t.structure}")

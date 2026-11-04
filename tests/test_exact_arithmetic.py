@@ -11,7 +11,7 @@ arithmetic; a shuffled reduction order, stochastic rounding or (on some CPU kern
 import pytest
 import torch
 
-from experiments.compounding_bias import grid
+from experiments.precision_emulation import FORMAT_OF
 from experiments.exact_arithmetic import (SIZES, U, derived, first_block_ratios, kernel_case, key_bias_step,
                                           shuffled_matmul, stochastic_round)
 from tensor_engine import ADAM, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
@@ -91,7 +91,7 @@ def test_a_vanishing_eps_turns_the_zero_init_deadlock_into_nan(kind):
     """The deadlock's exact zero needs eps > 0 in the state's dtype (`compounding.vanishes`): fp16 states with
     eps = 1e-8 <= tiny / 2 give 0/0 = NaN for every direction that divides by the running scale, not a silent escape;
     in fp32 the same eps survives and the zero stays."""
-    assert vanishes(1e-8, grid(torch.float16).tiny) and not vanishes(1e-8, grid(torch.float32).tiny)
+    assert vanishes(1e-8, FORMAT_OF[torch.float16].min_subnormal) and not vanishes(1e-8, FORMAT_OF[torch.float32].min_subnormal)
     for dtype in (torch.float16, torch.float32):
         W = torch.zeros(6, 5, dtype=dtype, requires_grad=True)
         W.grad = torch.zeros_like(W)

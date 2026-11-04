@@ -168,6 +168,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_param_groups.py::test_traced_module_trains_with_engine_optimizer_on_the_sphere[row_sphere]",
     "test_param_groups.py::test_weight_decay_rules_reach_the_groups_and_the_engine_optimizer",
     "test_piecewise.py::test_an_evaluation_projects_to_the_evaluation_on_sampled_rays[moe_muon]",
+    "test_preconditioner_rank.py::test_executed_statistics_follow_the_derived_eps",
+    "test_precision_lint_executed.py::test_range_flags_exactly_the_tensors_whose_rms_drifts",
+    "test_precision_lint_executed.py::test_stagnation_flags_exactly_the_parameters_whose_stall_grows",
     "test_pretrained_pins.py::test_pinning_changes_nothing_where_the_derivations_agree",
     "test_propagation_prereg.py::test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new",
     "test_regimes.py::test_the_mhc_trained_reads_conform_to_the_engine[40-optimizer0]",
@@ -187,7 +190,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised",
     "test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised",
     "test_rulecheck_differential_attributes_core.py::test_finite_rank_helper_attribute_read_fails_encoding_coverage",
-    "test_rulecheck_differential_attributes_core.py::test_lean_below_merged_kinds_are_exercised",
     "test_rulecheck_differential_attributes_helpers_a.py::test_init_only_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_a.py::"
     "test_other_owner_helper_attribute_read_fails_encoding_coverage",
@@ -217,6 +219,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_tp_exact_zeros.py::test_the_first_read_gate_gradient_is_the_eps_term",
     "test_tp_exact_zeros.py::test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero",
     "test_tp_limit.py::test_four_adam_steps_of_a_deep_transformer_match_the_executed_network",
+    "test_tp_limit.py::test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row",
+    "test_tp_limit.py::test_the_particle_noise_test_fires_on_the_dropout_residue",
+    "test_tp_limit.py::test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms",
     "test_tp_primitives.py::test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads",
     "test_tp_primitives.py::test_frozen_per_copy_parameter_has_no_update_readiness_dependency",
     "test_tp_primitives.py::test_grouped_heads_limit",
@@ -548,3 +553,22 @@ def _clear_caches_after_module():
     yield
     cached.clear()
     release_freed_memory()
+
+
+@pytest.fixture
+def toy_engine(monkeypatch):
+    """The HDiT experiments' engine traces the two width axes only (faster to derive than the registered four)."""
+    import experiments.hdit_transfer as ht
+    from tests.experiment_helpers import toy_bases
+    monkeypatch.setattr(ht, "engine_bases", toy_bases)
+
+
+@pytest.fixture(scope="module")
+def toy():
+    """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
+    slow-marked)."""
+    import experiments.hdit_transfer as ht
+    from tests.experiment_helpers import TOY, toy_bases
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ht, "engine_bases", toy_bases)
+        return ht.derive_engine(TOY)

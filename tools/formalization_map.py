@@ -87,7 +87,8 @@ VALIDATION_MODULES = ("tp", "validate")
 DIFFERENTIAL_MODULES = {          # module roots -> bridge (what the differential tests execute)
     MODEL_ENTRY: MODEL_BRIDGE,
     "TensorEngine.Ops": "ops", "TensorEngine.Ops.Norm": "ops", "TensorEngine.Ops.Attention": "ops",
-    "TensorEngine.Ops.Elementwise": "ops", "TensorEngine.Ops.Gelu": "ops", "TensorEngine.Ops.Updates": "ops",
+    "TensorEngine.Ops.Elementwise": "ops", "TensorEngine.Ops.Gelu": "ops", "TensorEngine.Ops.GeluTanh": "ops",
+    "TensorEngine.Ops.Updates": "ops",
 }
 BRIDGE_TEXT = {
     "rule": "claims -> rule (single-source; the rule computes from the claim)",
@@ -132,6 +133,10 @@ ASSUMPTION_DISPOSITIONS = {
     "entry_reweight_aligned": "conditional modelling assumption, not proved: an entrywise reweighting of an aligned step stays aligned on its own input",
     "factored second moment tracks g^2": "conditional modelling assumption — exact on a rank-one gradient (tested); the many-use reading is a heuristic",
     "mars approximate correction": "conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
+    "moving-beta step bound": "conditional modelling assumption, not proved for b1 != b2: a second-moment-normalised "
+                              "step stays O(1) as b2 moves (false for a spike after zeros); proved for b1 = b2",
+    "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
+                              "within constant factors of the factors' (no magnitude conspiracy)",
     "post_moment_shared_damping": "conditional modelling assumption: one group eps serves the inner damping and the normaliser (min envelope); executed homogeneity checked",
     "relative step weight scale": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
     "second-moment blocks are dense": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
@@ -143,9 +148,6 @@ ASSUMPTION_DISPOSITIONS = {
     "unit_row_moment": "exact case under the stated saturated branch, decided only where fan_out's exponent is strictly below fan_in's and the rank cap's (equal exponents undecided, left on attainment): Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic",
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
-    "depth bound of one-vector writes": "open soundness gap, stated — the hyper-residual's depth bound "
-                                        "(claims.HYPER_DEPTH_BOUND) reads depth-tied one-vector writes as orthogonal "
-                                        "across blocks; their coherent sum needs a transported-sum claim (docs/todo.md)",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
                          "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "
                          "exponent 0; its entry law is not derived",
@@ -159,6 +161,14 @@ ASSUMPTION_DISPOSITIONS = {
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
                             "as Theta(1) when its RMS drifts by at most the two builds' sampling noise (a slow drift of "
                             "a small table passes); two builds do not determine its entry law",
+    "uniform head scores": "conditional modelling assumption, not proved: head scores, score changes and shares are "
+    "uniform in a growing head count (a max over heads grows logarithmically at Gaussian init)",
+    "decay equilibrium": "conditional modelling assumption — `claims.WEIGHT_DECAY_EQUILIBRIUM` is proved for updates "
+    "orthogonal to the weight; training gradients depend on W",
+    "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
+    "the matrix Daleckii-Krein step of the first-step diagnostics",
+    "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
+    "separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived",
     "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",
     "centred fixed-memory response law": ("conditional transfer regime — the degree-q fixed-memory response and "
                                           "matching laws are stated, not proved; `claims.SDE_FIXED_MEAN_RESPONSE`, "
@@ -204,6 +214,10 @@ ASSUMPTION_DISPOSITIONS = {
     "copy deviation": "conditional modelling assumption — the deviation from copies is read to first order, with copy axes matched by name",
     "coefficient-gradient independence": "conditional modelling assumption — learned mixing coefficients can correlate with their gradients; the regime of `claims.COEFFICIENT_GRADIENT` and of attend's probabilities' and the route's score gradients, carried by the parameters upstream (`provenance.backward_regimes`)",
     "conditionally Gaussian update coherence": "conditional modelling assumption — covariance predicts a normalised update response only under the stated conditional input law",
+    "crossed-fan inits held": (
+        "conditional modelling assumption — the init keeps its per-axis product where its joint maximal init is not "
+        "returned (no certified atlas, the desiderata off it, shares that do not settle, a failed evaluation, "
+        "init-independent rays): stable, not maximal there"),
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
     "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound is proved only in "
                                "expectation under a last-matrix sign symmetry that gradient histories break; "
@@ -221,8 +235,22 @@ ASSUMPTION_DISPOSITIONS = {
     "operands read given their shared input": "conditional modelling assumption — a contraction's or an attention's operands are read given the fixed-size input both read through its norm; the marginal moments' spread through that norm is not derived",
     "operand coordinates uncorrelated": "conditional modelling assumption — an operand's coordinates along a fixed contracted dim are read as uncorrelated where lineage repeats a source (a rotation keeps them so, a copy does not)",
     "independent score rows": "conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only",
+    "inits held on joint rays": (
+        "conditional modelling assumption — a non-crossed init keeps the product of its per-axis rules where axes "
+        "grow together: stable, its joint maximality is not derived"),
+    "per-axis product kept": (
+        "conditional modelling assumption — the joint rule is not derived (its pieces, its evaluation or its shares do "
+        "not settle): the per-axis product is returned, its joint maximality not checked"),
+    "streams not read at their start's change": (
+        "conditional modelling assumption — under a step sized by the run's largest gradient the zero-init writes keep "
+        "the init bound: the init-time gradient with the writes at zero is not read, so a trained reading is not "
+        "derived; non-maximal after the first step"),
+    "streams read at their start's change": (
+        "conditional modelling assumption — the start's change overtakes the stream's init only above a crossover "
+        "width set by the base lr; the zero-init writes' depth bound reads the larger"),
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
+    "full_rank_gradient": "conditional modelling assumption — whether per-step batch x positions exceed the fans, and the inputs and backward signals span them, at the trained sizes is not fixed by the graph's use count",
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",
     "gaussian_rotated_gradient": "conditional modelling assumption — Gaussianity after rotation is a distributional approximation",
     "gradient independence": "conditional modelling assumption — activation and backward-gradient independence is data- and state-dependent; the linked identities hold for a fixed score gradient dS, so they give the rule's reading conditionally on dS, which this independence licenses",
@@ -273,6 +301,10 @@ ASSUMPTION_DISPOSITIONS = {
     "depth cone geometry": ("conditional modelling assumption — conditioning, comparable size, transport and momentum "
                             "preservation are not derived; the linked consequence uses the conditioning part only"),
     "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
+    "nominal shape RMS": ("conditional modelling assumption — rho is read off the full-rank entry where the shape fixes "
+                          "no RMS; the transform does not execute, so nothing checks the reading"),
+    "orthogonal linear Newton-Schulz branch": ("conditional modelling assumption — a flat spectrum reaches the "
+                                               "quintic's linear branch only at counted ranks far above a^(2K)"),
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",
     "orthogonal_flat_spectrum": "conditional modelling assumption — an orthogonalised update need not have a flat nonzero spectrum",
     "positive sinkhorn epsilon transfer": "conditional modelling assumption — the epsilon * (composed depth) transfer is the numeric-scale record's choice, not derived beyond the mean-retention reading",
@@ -282,6 +314,9 @@ ASSUMPTION_DISPOSITIONS = {
                           "sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, "
                           "`calculus.Transform.keeps_sign`) at every base constant, checked numerically on a grid; "
                           "batches, reused matrices and later steps are not covered"),
+    "module init kept": "conditional modelling assumption — a traced fixed fan-in parameter whose base init is not read as an i.i.d. zero-mean draw keeps the module's own tensor; the engine's init claims assume zero-mean i.i.d. entries",
+    "module init redrawn": "conditional statistical model, not proved — the two-seed zero-mean test is calibrated under an i.i.d. zero-mean Gaussian null; dependence between the module's entries is not kept",
+    "rank_one_gradient": "conditional modelling assumption — a fixed number of examples and positions per step as the fans grow is a property of the training setup; the graph's fixed use count does not say how it compares with the fans",
     "readout coherence, generic constants": ("conditional modelling assumption — no sign argument covers every base "
                                              "constant: the coherence coefficient is assumed nonzero for generic base "
                                              "constants only; where it vanishes a larger init is stable"),
@@ -373,6 +408,27 @@ ASSUMPTION_DISPOSITIONS = {
     "two-moment dominance": ("conditional transfer regime — the first moment's dominance over the noise is compared "
                              "at the corners of stated axis ranges (`sde.TrainingScale.moments`), not between them"),
     "validation-only spectra": "validation input — measured spectra change diagnostic gains only; group constants use unprobed theory",
+    "Kahan stall bound": "conditional numerical regime — derived sure-stall bound of a compensated update, checked by torch emulation (tests/test_precision_stagnation.py), not proved in Lean",
+    "batch-noise entry scale": "conditional modelling assumption — the step's batch-noise part has the step's width and depth entry exponents",
+    "bounded partial sums": "conditional modelling assumption — partial sums no larger than the result (true for nonnegative uncentred products), first order in u K",
+    "dominant weight part": "conditional modelling assumption — the stored weight RMS is the larger of its init and grown parts",
+    "filtered step RMS": "conditional modelling assumption — a step's RMS is its declared first-moment filter's (bias-corrected or partial-sum gain); the filter law is Lean-proved (`claims.SDE_FILTERED_NOISE`), its use for the executed step is stated",
+    "gaussian entries": "conditional modelling assumption — stored entries i.i.d. Gaussian (exact at a Gaussian init); sets event fractions and stall fractions, not exponents",
+    "instantaneous second moment": "conditional modelling approximation — Adam's v read as one step's squared gradient; its EMA's narrower spread is not credited",
+    "linear step-diffusion response": "conditional modelling assumption — step diffusion linear in the filtered first moment (`claims.SDE_STEP_DIFFUSION`), else undetermined",
+    "mean loss": "conditional modelling assumption — the loss is the mean over the step's B tokens",
+    "mean-independent rounding": "conditional numerical regime — Connolly-Higham-Mary's Model 4.7 for round to nearest (deterministic, so a model); stochastic rounding needs none",
+    "normal-range storage": "conditional numerical regime — stepped values are normal numbers, so the grid spacing is relative (`claims.STOCHASTIC_ROUNDING_VARIANCE` proves the bound under it)",
+    "SR bound at RMS values": "conditional modelling approximation — the pointwise SR bound read at RMS values with the stored weight RMS for |w + Δ|; low when the step is not small against the weight",
+    "readout entries": "conditional modelling approximation, known to fail — the Gaussian entry law applied to readout tensors (softmax minus one-hot); stated so fractions there are flagged",
+    "rounding position": "conditional modelling approximation — the stochastic-rounding position is uniform in the many-ulp limit of a continuous step law",
+    "shared batch mean": "conditional modelling assumption — a batch-statistics norm's entries share a per-feature mean, so the sum is aligned (an upper bound for centred entries)",
+    "stationary step RMS": "conditional modelling assumption — the base step RMS is the stationary one at peak lr",
+    "step independent of the weight": "conditional modelling assumption — step entries symmetric, independent of the weight entry, with no atoms on grid half-spacings",
+    "trained gain reading": "conditional modelling assumption — a sum's gain read at trained scales (an upper bound at init): swamping onsets are early",
+    "weight binade phase at base": "conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS",
+    "uniform ids": "conditional modelling assumption — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained",
+    "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
 }
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).

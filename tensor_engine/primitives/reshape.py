@@ -13,7 +13,7 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MOVES_COORDINATES, POSITION, Dependence, Primitive, UnsupportedFirstStepError, own_first,
+from .base import (KEPT, MOVES_COORDINATES, POSITION, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first,
                    passes, rescaled)
 from .dependence import Gather
 
@@ -25,6 +25,8 @@ class Reshape(Gather, Primitive):
     affine = True
 
     builders = ("reshape", "slice")
+
+    sums = Sums.NONE  # regroups entries
 
     def output_layout(self, op):
         x = op.inputs[0]
@@ -133,8 +135,9 @@ class Reshape(Gather, Primitive):
         return 0 if not op.attrs else None
 
     def hidden_after(self, op, hidden):
-        # a regrouping or feature slice moves feature entries only: each (query, key) keeps its entries
-        return None if {"position_index", "physical_index"} & set(op.attrs) else KEPT
+        # a regrouping or feature slice moves feature entries only: each (query, key) keeps its entries; a position
+        # index, an axis order or a physical shape may move them across pairs
+        return None if {"position_index", "physical_index", "order", "physical_shape"} & set(op.attrs) else KEPT
 
     def carried(self, op):
         return op.inputs

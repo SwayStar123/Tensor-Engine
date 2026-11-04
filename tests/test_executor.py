@@ -702,3 +702,26 @@ def test_a_frontend_traced_graph_runs_in_graph_model_and_the_finite_trace():
     tokens = torch.randint(0, 64, (2, 6))
     trace_ = finite_trace(t.graph, d, rules, ADAM, base, {"width": 1.0}, tokens, tokens, 1, base_depth=blocks, seed=0)
     assert trace_["grads"][0] and all(torch.isfinite(g).all() for g in trace_["grads"][0].values())
+
+
+def _embed_graph() -> Graph:
+    g = Graph()
+    g.loss(g.linear(g.input("tokens", g.dim("vocab")), g.dim("d", width=1), "embed"))
+    return g
+
+
+_EMBED_SHAPE = Shape({"vocab": 4, "d": 4}, {"width": 1.0}, {})
+
+
+def test_a_trainable_parameter_without_a_rule_is_refused_at_init():
+    with pytest.raises(ValueError, match="missing rule for trainable parameter 'embed'"):
+        GraphModel(_embed_graph(), None, {}, _EMBED_SHAPE)
+
+
+def test_a_trainable_parameter_without_a_rule_has_no_multiplier():
+    graph = _embed_graph()
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM), _EMBED_SHAPE)
+    model.rules = {}
+    with pytest.raises(ValueError, match="missing rule for trainable parameter 'embed'"):
+        model.multiplier("embed")

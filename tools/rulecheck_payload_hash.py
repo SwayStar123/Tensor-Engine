@@ -14,8 +14,9 @@ def digest(payload) -> str:
 
 
 def main() -> None:
-    corpus = shared._attribute_corpus()
-    for name, part in zip(("queries", "failed", "arms", "calls"), corpus):
+    queries, failed, arms, rule_arms = shared._attribute_summary()
+    for name, part in (("queries", queries), ("failed", failed), ("arms", arms), ("rule_arms", rule_arms),
+                       ("calls", list(shared._attribute_calls()))):
         print(name, digest(part))
     print("witnesses", digest(shared._attribute_encoding_witnesses()))
 

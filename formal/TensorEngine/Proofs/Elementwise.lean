@@ -8,6 +8,7 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Elementwise
+import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.Proofs.Gelu.Elementwise
 import TensorEngine.Proofs.Norm
 
@@ -190,10 +191,147 @@ theorem act_lipschitz_scaling_holds : act_lipschitz_scaling := by
   simp only [rpow_sq_eq hN]
   congr 2; ring
 
+/-- hardswish x = x hardsigmoid(x) is 3/2-Lipschitz (its slope lies in [-1/2, 3/2]). -/
+private lemma hardswish_lipschitz (a b : ℝ) :
+    |a * Ops.hardSigmoid a - b * Ops.hardSigmoid b| ≤ 3 / 2 * |a - b| := by
+  have key : ∀ a b : ℝ, a ≤ b →
+      b * Ops.hardSigmoid b - a * Ops.hardSigmoid a ≤ 3 / 2 * (b - a) ∧
+      -(1 / 2) * (b - a) ≤ b * Ops.hardSigmoid b - a * Ops.hardSigmoid a := by
+    intro a b hab
+    have hv : ∀ x : ℝ, Ops.hardSigmoid x = if x ≤ -3 then 0 else if 3 ≤ x then 1 else x / 6 + 1 / 2 := fun x => by
+      simp only [hardSigmoid_real]
+      split_ifs with h1 h2
+      · rw [max_eq_right (by linarith)]; exact min_eq_left (by norm_num)
+      · rw [max_eq_left (by linarith)]; exact min_eq_right (by linarith)
+      · rw [max_eq_left (by linarith)]; exact min_eq_left (by linarith)
+    have hs : ∀ x : ℝ, x * Ops.hardSigmoid x =
+        if x ≤ -3 then 0 else if 3 ≤ x then x else x ^ 2 / 6 + x / 2 := fun x => by
+      rw [hv]
+      split_ifs <;> ring
+    rw [hs a, hs b]
+    split_ifs <;> constructor <;> nlinarith [sq_nonneg (a + 3), sq_nonneg (b - 3), sq_nonneg (a - b)]
+  rcases le_total a b with h | h
+  · obtain ⟨h1, h2⟩ := key a b h
+    have e : |a - b| = b - a := by rw [abs_sub_comm]; exact abs_of_nonneg (by linarith)
+    rw [e, abs_le]
+    constructor <;> linarith
+  · obtain ⟨h1, h2⟩ := key b a h
+    rw [abs_of_nonneg (by linarith : 0 ≤ a - b), abs_le]
+    constructor <;> linarith
+
+/-- The decay gate exp(-5 sigmoid) is 5/4-Lipschitz (|f'| = 5 sigmoid' exp(-5 sigmoid) <= 5/4). -/
+private lemma decay_lipschitz (a b : ℝ) :
+    |Real.exp (-5 * Ops.sigmoid a) - Real.exp (-5 * Ops.sigmoid b)| ≤ 5 / 4 * |a - b| := by
+  simp only [sigmoid_real]
+  refine abs_sub_le_of_deriv (f := fun y => Real.exp (-5 * Real.sigmoid y))
+    (f' := fun y => Real.exp (-5 * Real.sigmoid y) * (-5 * (Real.sigmoid y * (1 - Real.sigmoid y)))) (fun y => ?_)
+    (fun y => ?_) a b
+  · exact (((Real.hasDerivAt_sigmoid y).const_mul (-5)).exp).congr_deriv (by ring)
+  · have h0 := Real.sigmoid_pos y
+    have h1 := Real.sigmoid_lt_one y
+    have he0 := Real.exp_pos (-5 * Real.sigmoid y)
+    have he1 : Real.exp (-5 * Real.sigmoid y) ≤ 1 := Real.exp_le_one_iff.2 (by linarith)
+    have hq : Real.sigmoid y * (1 - Real.sigmoid y) ≤ 1 / 4 := by nlinarith [sq_nonneg (Real.sigmoid y - 1 / 2)]
+    have hq0 : 0 ≤ Real.sigmoid y * (1 - Real.sigmoid y) := by nlinarith
+    rw [abs_mul, abs_of_pos he0, abs_mul, abs_of_nonneg hq0, show |(-5 : ℝ)| = 5 by norm_num]
+    nlinarith [mul_le_mul he1 hq hq0 zero_le_one]
+
+/-- |u| (1 - tanh² u) <= 1/2 (1 - tanh² = 1 / cosh² and cosh² = 1 + sinh² >= 1 + u² >= 2 |u|). -/
+private lemma abs_mul_one_sub_tanh_sq_le (u : ℝ) : |u| * (1 - Real.tanh u ^ 2) ≤ 1 / 2 := by
+  have hc := Real.cosh_pos u
+  have hsq : 1 - Real.tanh u ^ 2 = 1 / Real.cosh u ^ 2 := by
+    rw [Real.tanh_eq_sinh_div_cosh]
+    field_simp
+    nlinarith [Real.cosh_sq u]
+  have hs : |u| ≤ |Real.sinh u| := by
+    rcases le_total 0 u with h | h
+    · rw [abs_of_nonneg h, abs_of_nonneg (Real.sinh_nonneg_iff.2 h)]
+      exact Real.self_le_sinh_iff.2 h
+    · have := Real.self_le_sinh_iff.2 (neg_nonneg.2 h)
+      rw [abs_of_nonpos h, abs_of_nonpos (Real.sinh_nonpos_iff.2 h)]
+      simpa [Real.sinh_neg] using this
+  have hcs : Real.cosh u ^ 2 = Real.sinh u ^ 2 + 1 := Real.cosh_sq u
+  rw [hsq, mul_one_div, div_le_iff₀ (by positivity)]
+  nlinarith [sq_abs u, sq_abs (Real.sinh u), abs_nonneg u, sq_nonneg (|u| - 1), mul_self_le_mul_self (abs_nonneg u) hs]
+
+/-- tanh-approximated GELU is 7/4-Lipschitz: with u = beta (y + kappa y³), f' = (1 + tanh u) / 2 + (y/2)(1 - tanh² u)
+    beta (1 + 3 kappa y²), and |y| beta (1 + 3 kappa y²) <= 3 |u|, |u| (1 - tanh² u) <= 1/2. -/
+private lemma geluTanh_lipschitz (a b : ℝ) : |Ops.geluTanh a - Ops.geluTanh b| ≤ 7 / 4 * |a - b| := by
+  simp only [geluTanh_real]
+  set c : ℝ := 7978845608028654 / 10000000000000000 with hc
+  set k : ℝ := 44715 / 1000000 with hk
+  have hc0 : 0 < c := by rw [hc]; norm_num
+  have hk0 : 0 < k := by rw [hk]; norm_num
+  refine abs_sub_le_of_deriv (f := fun y => y / 2 * (1 + Real.tanh (c * (y + k * (y * y * y)))))
+    (f' := fun y => (1 + Real.tanh (c * (y + k * (y * y * y)))) / 2 +
+      y / 2 * ((1 - Real.tanh (c * (y + k * (y * y * y))) ^ 2) * (c * (1 + k * (3 * y ^ 2))))) (fun y => ?_)
+    (fun y => ?_) a b
+  · have hin : HasDerivAt (fun y : ℝ => c * (y + k * (y * y * y))) (c * (1 + k * (3 * y ^ 2))) y := by
+      have h3 : HasDerivAt (fun y : ℝ => y * y * y) (3 * y ^ 2) y := by
+        convert hasDerivAt_pow 3 y using 1
+        funext z; ring
+      exact ((hasDerivAt_id' y).add (h3.const_mul k)).const_mul c |>.congr_deriv (by ring)
+    have ht := (hasDerivAt_tanh' (c * (y + k * (y * y * y)))).comp y hin
+    have := ((hasDerivAt_id' y).div_const 2).mul (ht.const_add 1)
+    refine this.congr_deriv ?_
+    simp only [Function.comp_def]
+    ring
+  · set u := c * (y + k * (y * y * y)) with hu
+    have hT := abs_mul_one_sub_tanh_sq_le u
+    have hT1 := Real.tanh_sq_lt_one u
+    have hT0 := sq_nonneg (Real.tanh u)
+    have htb : |1 + Real.tanh u| ≤ 2 := by
+      rw [abs_le]; constructor <;> nlinarith [abs_le.1 (Real.abs_tanh_lt_one u).le]
+    have hy : |y| * (c * (1 + k * (3 * y ^ 2))) ≤ 3 * |u| := by
+      have : |u| = |y| * (c * (1 + k * y ^ 2)) := by
+        have e : u = y * (c * (1 + k * y ^ 2)) := by rw [hu]; ring
+        rw [e, abs_mul, abs_of_pos (by positivity : 0 < c * (1 + k * y ^ 2))]
+      rw [this]
+      nlinarith [mul_nonneg (abs_nonneg y) hc0.le]
+    have h2 : |y / 2 * ((1 - Real.tanh u ^ 2) * (c * (1 + k * (3 * y ^ 2))))| ≤ 3 / 4 := by
+      rw [abs_mul, abs_mul, abs_of_nonneg (by linarith : 0 ≤ 1 - Real.tanh u ^ 2), abs_div,
+        abs_of_pos (by norm_num : (0 : ℝ) < 2), abs_of_pos (by positivity : 0 < c * (1 + k * (3 * y ^ 2)))]
+      have := mul_le_mul_of_nonneg_left hy (by linarith : 0 ≤ 1 - Real.tanh u ^ 2)
+      calc |y| / 2 * ((1 - Real.tanh u ^ 2) * (c * (1 + k * (3 * y ^ 2))))
+          = 1 / 2 * ((1 - Real.tanh u ^ 2) * (|y| * (c * (1 + k * (3 * y ^ 2))))) := by ring
+        _ ≤ 1 / 2 * ((1 - Real.tanh u ^ 2) * (3 * |u|)) := mul_le_mul_of_nonneg_left this (by norm_num)
+        _ = 3 / 2 * (|u| * (1 - Real.tanh u ^ 2)) := by ring
+        _ ≤ 3 / 4 := by linarith
+    calc _ ≤ |(1 + Real.tanh u) / 2| + _ := abs_add_le _ _
+      _ ≤ 1 + 3 / 4 := by
+        gcongr
+        rw [abs_div, abs_of_pos (by norm_num : (0 : ℝ) < 2)]
+        linarith
+      _ = 7 / 4 := by norm_num
+
+/-- A Lipschitz constant c of an entrywise map gives ms(f(x + d) - f(x)) <= c^2 ms d. -/
+private lemma meanSquare_change_le {f : ℝ → ℝ} {c : ℝ} (h : ∀ a b, |f a - f b| ≤ c * |a - b|) (n : ℕ)
+    (x d : Fin n → ℝ) : Ops.meanSquare n (fun i => f (x i + d i) - f (x i)) ≤ c ^ 2 * Ops.meanSquare n d :=
+  meanSquare_le_mul _ d (c ^ 2) fun i => by
+    have := h (x i + d i) (x i)
+    rw [add_sub_cancel_left] at this
+    exact abs_sub_sq_le this
+
 theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
   intro n x d
+  have hid : ∀ a b : ℝ, |id a - id b| ≤ 1 * |a - b| := fun a b => by simp
   have hrelu : ∀ a b : ℝ, |Ops.relu a - Ops.relu b| ≤ 1 * |a - b| := fun a b => by
     simpa using abs_max_sub_max_le_abs a b 0
+  have hrelu6 : ∀ a b : ℝ, |Ops.relu6 a - Ops.relu6 b| ≤ 1 * |a - b| := fun a b => by
+    simp only [relu6_real, one_mul]
+    refine (abs_min_sub_min_le_max _ _ _ _).trans ?_
+    simpa using abs_max_sub_max_le_abs a b 0
+  have hhs : ∀ a b : ℝ, |Ops.hardSigmoid a - Ops.hardSigmoid b| ≤ 1 / 6 * |a - b| := fun a b => by
+    simp only [hardSigmoid_real]
+    refine (abs_min_sub_min_le_max _ _ _ _).trans ?_
+    have h := abs_max_sub_max_le_abs (a / 6 + 1 / 2) (b / 6 + 1 / 2) 0
+    have e : |a / 6 + 1 / 2 - (b / 6 + 1 / 2)| = 1 / 6 * |a - b| := by
+      rw [← abs_of_pos (by norm_num : (0 : ℝ) < 1 / 6), ← abs_mul]
+      congr 1; ring
+    simp only [sub_self, abs_zero]
+    exact max_le (by rwa [e] at h) (by positivity)
+  have hsin : ∀ a b : ℝ, |Scalar.sin a - Scalar.sin b| ≤ 1 * |a - b| := fun a b => by
+    simpa using Real.abs_sin_sub_sin_le a b
   have htanh : ∀ a b : ℝ, |Ops.tanhAct a - Ops.tanhAct b| ≤ 1 * |a - b| := fun a b =>
     abs_sub_le_of_deriv hasDerivAt_tanh' (f' := fun y => 1 - Real.tanh y ^ 2)
       (fun y => by
@@ -208,20 +346,21 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
         have h1 := Real.sigmoid_lt_one y
         rw [abs_of_nonneg (by nlinarith)]
         nlinarith [sq_nonneg (Real.sigmoid y - 1 / 2)]) a b
-  have step : ∀ (c : ℝ) (f : ℝ → ℝ) (i : Fin n), (∀ a b, |f a - f b| ≤ c * |a - b|) →
-      (f (x i + d i) - f (x i)) ^ 2 ≤ c ^ 2 * d i ^ 2 := fun c f i h => by
-    have := h (x i + d i) (x i)
-    rw [add_sub_cancel_left] at this
-    exact abs_sub_sq_le this
-  refine ⟨?_, ?_, ?_, ?_, Gelu.lipschitz n x d⟩
-  · simpa using meanSquare_le_mul (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) d 1
-      fun i => by simpa using step 1 Ops.relu i hrelu
-  · simpa using meanSquare_le_mul (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) d 1
-      fun i => by simpa using step 1 Ops.tanhAct i htanh
-  · exact meanSquare_le_mul (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) d ((1 / 4) ^ 2)
-      fun i => step (1 / 4) Ops.sigmoid i hsig
-  · exact meanSquare_le_mul (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) d ((3 / 2) ^ 2)
-      fun i => step (3 / 2) Ops.silu i silu_lipschitz
+  have hdecay : ∀ a b : ℝ, |min (Real.exp (-5 * Ops.sigmoid a)) (1 - (1 : ℝ) / 16777216)
+      - min (Real.exp (-5 * Ops.sigmoid b)) (1 - (1 : ℝ) / 16777216)| ≤ 5 / 4 * |a - b| := fun a b => by
+    refine (abs_min_sub_min_le_max _ _ _ _).trans ?_
+    simp only [sub_self, abs_zero]
+    exact max_le (decay_lipschitz a b) (by positivity)
+  exact ⟨meanSquare_change_le (f := Ops.relu) hrelu n x d, meanSquare_change_le (f := Ops.tanhAct) htanh n x d,
+    meanSquare_change_le (f := Ops.sigmoid) hsig n x d, meanSquare_change_le (f := Ops.silu) silu_lipschitz n x d,
+    by simpa using Gelu.lipschitz n x d,
+    meanSquare_change_le (f := id) hid n x d, meanSquare_change_le (f := Ops.relu6) hrelu6 n x d,
+    meanSquare_change_le (f := Ops.hardSigmoid) hhs n x d,
+    meanSquare_change_le (f := fun a => a * Ops.hardSigmoid a) hardswish_lipschitz n x d,
+    meanSquare_change_le (f := Ops.geluTanh) geluTanh_lipschitz n x d,
+    meanSquare_change_le (f := Ops.Scalar.sin) hsin n x d,
+    meanSquare_change_le
+      (f := fun a => min (Real.exp (-5 * Ops.sigmoid a)) (1 - (1 : ℝ) / 16777216)) hdecay n x d⟩
 
 /-! ### mul -/
 

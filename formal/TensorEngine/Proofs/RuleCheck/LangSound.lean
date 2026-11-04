@@ -10,7 +10,7 @@
    (`Gen.forwardRules`), each with either `GenFwdHyp` (a `Reads` derivation) or the per-op hypotheses `FwdHyp` (the
    per-op theorems now run the generated rules too). `GenFwdHyp` is built for every activation at once
    (`genFwdHyp_act`: a newly registered activation is covered by its claim; `FwdHyp` names four), for a rule that is
-   its input (`genFwdHyp_identity`: stream, stop_gradient, spatial_pool; `FwdHyp` lacks the last
+   its input (`genFwdHyp_identity`: stream, stop_gradient, spatial_pool, depth_stack; `FwdHyp` lacks the last
    three) and for the linear op at init; `exGraph_bounds` runs the graph theorem on a concrete linear -> relu ->
    linear chain. -/
 import TensorEngine.Proofs.RuleCheck.BridgeGraph
@@ -656,12 +656,12 @@ theorem genFwdHyp_identity (o : FOp) {rs : RuleSet} (hrs : Gen.forwardRules o.op
     obtain ⟨rfl, -⟩ := hrun
     exact upperSum_of_le (upperSum_single hx) K hid h0
 
-/-- `genFwdHyp_identity` applies to the stream marker, a stop-gradient and a spatial pool. -/
-theorem identity_rule_sets : ∀ k ∈ ["stream", "stop_gradient", "spatial_pool"],
+/-- `genFwdHyp_identity` applies to the stream marker, a stop-gradient, a spatial pool and a depth stack. -/
+theorem identity_rule_sets : ∀ k ∈ ["stream", "stop_gradient", "spatial_pool", "depth_stack"],
     ∃ rs, Gen.forwardRules k = some rs ∧ rs.forward = .input 0 := by
   intro k hk
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-  rcases hk with rfl | rfl | rfl <;> exact ⟨_, rfl, rfl⟩
+  rcases hk with rfl | rfl | rfl | rfl <;> exact ⟨_, rfl, rfl⟩
 
 /-- **`GenFwdHyp` is inhabited for a linear op at init**, from the hypotheses of the hand-written per-op theorem. -/
 theorem genFwdHyp_linear_init (o : FOp) (σ k : Exp) (μ g : Option Exp) (hk : o.op.kind = "linear")

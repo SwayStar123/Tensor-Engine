@@ -6,49 +6,64 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import provenance, rules
-from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION,
-                           VALUES_GRADIENT_INDEPENDENCE)
+from .. import provenance, rulelang, rules
+from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS,
+                           SPREAD_ATTENTION, TRAINED_GAIN_READING, UNIFORM_HEAD_SCORES, VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
-from ..claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE,
-                      ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT)
-from ..claims.core import gradient_of, read_under
+from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
-from ..exponents import Mono, mono_max
+from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
-from .base import (RELEASED, ZERO, Averaging, Dependence, Primitive, RegimeRead, UnsupportedFirstStepError, count_attrs,
-                   finite_keys, first_step_keys, rescaled)
-from .softmax import (RowLaw, classified, first_step_visibility, keys_of, plain_rows, row_law, softmax_of,
+from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
+                        averaged_product_delta, claim, common_part, semantics, trained_common)
+from . import softmax
+from .base import (RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
+                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, rescaled)
+from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
+
+
+SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
 
 
 class Attend(Primitive):
     kind = "attend"
-    assumes = (SPREAD_ATTENTION,)           # the average over keys at init
+    sums = Sums.DECLARED
+    assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)
     unit_constant = True
-
-    claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES",   # change: claims.MUL_DELTA
-              "ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 
     builders = ("attend",)
 
     def stated(self, op, assumptions=None):
-        return self.assumes + (() if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions))
+        sizes = self._score_sizes(op)
+        # a retained (head) axis grows at a fixed contracted size
+        heads = sizes is not None and any(power > 0 and sizes[1].get(axis) == 0 for axis, power in sizes[2].powers)
+        values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
+        return self.assumes + ((UNIFORM_HEAD_SCORES,) if heads else ()) + values
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
 
-    def declared_regime_reads(self, op):
-        # covers only scores that are a contraction behind a softmax; other score producers are not read
+    @staticmethod
+    def _score_sizes(op):
+        """(scores, contracted size, retained size) when the scores are a contraction behind a softmax, else None."""
+        from . import of as primitive_of
         softmax = softmax_of(op.inputs[0])
         if softmax is None:
-            return ()
+            return None
         scores = softmax.inputs[0]
         contract = scores.producer
-        if contract is None or contract.kind != "contract":
+        if contract is None or not primitive_of(contract).contracts_pairs:
+            return None
+        return scores, total_size(contract.attrs["over"]), total_size(scores.dims)
+
+    def declared_regime_reads(self, op):
+        # covers only scores that are a contraction behind a softmax; other score producers are not read
+        sizes = self._score_sizes(op)
+        if sizes is None:
             return ()
-        contracted, retained = total_size(contract.attrs["over"]), total_size(scores.dims)
+        scores, contracted, retained = sizes
         if not any(power > 0 and retained.get(axis) == 0 for axis, power in contracted.powers):
             return ()       # no ray grows the contracted size while the retained (head) axes stay fixed
         return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
@@ -70,13 +85,14 @@ class Attend(Primitive):
 
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None,
-               key_count=None) -> Tensor:
-        """Attention-weighted sum of values over key positions (``keys`` of them; default: the keys its probabilities
-        are spread over (`Primitive.visible_keys` of their softmax), else the graph's ``seq``); probs broadcast over v's
+               queries: Mono | None = None, key_count=None) -> Tensor:
+        """Attention-weighted sum of values over key positions (``keys`` of them per query, ``queries`` per key;
+        default: those of its weights, `softmax.pairs_of`, else the graph's ``seq``); probs broadcast over v's
         trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
-        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=keys_of(graph, probs, keys, ZERO),
+        shown = pairs_of(graph, probs, keys, queries, ZERO)
+        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
                          **count_attrs(key_count))
 
     def capture_law(self, op, laws, scales):
@@ -86,38 +102,31 @@ class Attend(Primitive):
         return (1,)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def forward(self, op, xs, p, ctx):
+    rule_set = rulelang.RuleSet(
+        "attend",
         # At init the weights (scale xs[0]) are spread over the T keys; how much the average shrinks
         # depends on how independent the values (scale xs[1]) are: T^beta effectively independent ones,
         # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE); weights meeting the values
         # make it their coherent end, the values' scale (claims.ATTEND_COHERENT_BOUND, `rules.average_coherence`)
-        keys = op.attrs["keys"]
-        a = ctx.assumptions
-        common = -rules._effective_count(keys, rules.average_coherence(op, a, a.value_independence)) / 2
-        return rules._prune(ATTEND_MEAN_PLUS_NOISE.exponent(size=keys, weight=xs[0], mean=xs[1] + common,
-                                                            noise=xs[1]))
-
-    def delta(self, op, xs, dxs, p, ctx):
-        # the probabilities' change and the weights on the values' change (`rules.averaged_product_delta`)
-        return rules.averaged_product_delta(xs[0], dxs[:1], xs[1], dxs[1], op.attrs["keys"], ctx.assumptions)
-
-    def backward(self, op, xs, g, p, factor, a):
-        probs, v = op.inputs
-        # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
-        # independent terms
-        summed = v.size - probs.size
-        with gradient_of(0):
-            read_under(COEFFICIENT_GRADIENT_INDEPENDENCE, over=summed)
-            v_common = rules.gradient_common(summed, a)
-            d_probs = ATTEND_BACKWARD_PROBS.exponent(grad=g, count=summed, mean=xs[1] + v_common, noise=xs[1])
-        # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
-        # training, else a common part of relative size T^-beta/2 (value_independence)
-        keys = op.attrs["keys"]
-        with gradient_of(1):
-            read_under(VALUES_GRADIENT_INDEPENDENCE)    # ungated: its sum is over the queries per key, not represented
-            g_common = rules.gradient_common(keys, a, a.value_independence)
-            d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
-        return [mono_max(d_probs), mono_max(d_values)]
+        forward=Prune(claim("ATTEND_MEAN_PLUS_NOISE", size=softmax.VISIBLE, weight=X, noise=Input(1),
+                            mean=Sum(Input(1), If(COHERENT_AVERAGE, common_part(softmax.VISIBLE, "aligned"),
+                                                  common_part(softmax.VISIBLE, Str("value_independence")))))),
+        # the probabilities' change and the weights on the values' change (`averaged_product_delta`)
+        delta=averaged_product_delta(X, DX, Input(1), Change(1), softmax.VISIBLE),
+        backward=(
+            # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
+            # independent terms
+            Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
+                  claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
+                        mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))), SUMMED),
+            # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
+            # training, else a common part of relative size T^-beta/2 (value_independence)
+            Under((VALUES_GRADIENT_INDEPENDENCE,),
+                  claim("ATTEND_BACKWARD_VALUES", weight=X, count=softmax.ATTENDING, noise=G,
+                        mean=Sum(G, trained_common(softmax.ATTENDING, Str("value_independence")))),
+                  softmax.ATTENDING)))
+    # the averaging's claims (`averaging`)
+    claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 
     def hidden_after(self, op, hidden):
         return RELEASED if hidden == ZERO else None     # the weights are summed over the keys: no key axis is left
@@ -127,6 +136,22 @@ class Attend(Primitive):
 
     def linear_inputs(self, op):
         return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
+
+    def sum_rule(self, op, d):
+        """Trained readings: the values weighted over the keys each query sees; backward, a value's gradient over the
+        queries that see it and the weights' gradient over the value dims."""
+        probs, v = op.inputs
+        out, trained = op.output.name, (TRAINED_GAIN_READING,)
+        sums = [Accumulation("values", semantics.quantity(softmax.VISIBLE, op),
+                             d.trained(out) - d.trained(probs.name) - d.trained(v.name), trained)]
+        g = d.grad.get(out)
+        if g is not None and d.grad.get(v.name) is not None:
+            sums.append(Accumulation("value gradient", semantics.quantity(softmax.ATTENDING, op),
+                                     d.grad[v.name] - d.trained(probs.name) - g, trained))
+        if g is not None and d.grad.get(probs.name) is not None:
+            sums.append(Accumulation("probability gradient", v.size - probs.size,
+                                     d.grad[probs.name] - g - d.trained(v.name), trained))
+        return tuple(sums)
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions

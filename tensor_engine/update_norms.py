@@ -34,9 +34,10 @@ import dataclasses
 import math
 from dataclasses import dataclass
 
-from .assumptions import ATTAINED_STEP_MAGNITUDE, USES_RANK, Stated, Structure
-from .calculus import (ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, MemoryClass, Momentum, OneUseDirection, Orthogonal,
-                       SecondMoment, Transform, Wrapper, _entails_attainment, _linear_map, orthogonal_saturated_branch)
+from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, USES_RANK, Stated, Structure
+from .calculus import (ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass, Momentum,
+                       OneUseDirection, Orthogonal, SecondMoment, Transform, Wrapper, _entails_attainment, _linear_map,
+                       orthogonal_saturated_branch)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
@@ -100,7 +101,16 @@ class UnitRMS(Wrapper):
 
     @property
     def executable(self):
-        return self.inner.executable and (self.by == "actual" or self.inner.full_rank_rms(1, 1) is not None)
+        return self.inner.executable and (self.by == "actual" or self._shape_fixed)
+
+    @property
+    def own_assumptions(self):
+        return () if self.by == "actual" or self._shape_fixed else (NOMINAL_SHAPE_RMS,)
+
+    @property
+    def _shape_fixed(self) -> bool:
+        # `Transform.full_rank_rms` is None at every shape or at none: (1, 1) probes all
+        return self.inner.full_rank_rms(1, 1) is not None
 
     @property
     def entrywise(self):
@@ -435,7 +445,7 @@ class SignOrthogonal(Orthogonal):
 
     @property
     def assumes(self):
-        regime = () if self.rank == "one" else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
+        regime = (RANK_ONE_GRADIENT,) if self.rank == "one" else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
         return (SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, orthogonal_saturated_branch(),
                 ORTHOGONAL_INPUT_CAPTURE)
 

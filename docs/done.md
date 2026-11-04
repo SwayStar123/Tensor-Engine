@@ -1,4 +1,8 @@
 # Done
+- **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
+  engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
+  that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the
+  boundary row 6/120 at nominal 0.05 (findings 2026-11-04). Agreements are not tested.
 - **lr53-t2x: two-step order-one displacement, unconditional (2026-11-03).** `limitingOutput_two_step` identifies the
   T = 2 limit with the closed law f₂; `tanh_two_step_order_one_displacement` gives the displaced root ρ ∈ (7/5, 7/4),
   ρ − 1/K > 3/25, and excludes J ∋ 1/K from S₂ and from executed argmins, from `TwoStepBounds`, checked in Lean
@@ -12,18 +16,45 @@
   stability (`vardim_pl_law_stability`). SwiGLU/GEGLU witnesses with Wᵀ reuse at (√2, 1), non-degenerate
   (`pl_master_witnesses`). `LimitModel` from base sizes on these graphs matches the claim's evaluator; wrong ratios are
   rejected. Open: moment feedback with uniform moments, initial arrays.
+- **Precision theory (task 16, 2026-10-27).** `formats.py` (fp32, bf16, fp16, E4M3, E5M2 spec constants; MX block
+  scaling) and `precision/`: `stagnation` (exact round-to-nearest stall law, stalled-fraction crossings under a stated
+  step law, sure-stall bounds, fixes: fp32 master, Kahan, stochastic rounding), `rounding` (SR law, SR vs batch
+  diffusion, accumulation under an lr schedule), `range` (stored-tensor exponents per gauge and regime, format windows,
+  fp16 loss-scale windows, fixed-scale fp8 drift, MX), `accumulation` (`Primitive.accumulations`; u sqrt(K), u K and
+  round-to-nearest swamping). New claims `sde_filtered_noise` (Lean: the EMA's squared-weight bounds; the dominance
+  pick stated), `sde_step_diffusion` (Lean: the DC gain), `sde_filter_partial_sum` (Lean: the partial-sum gain within
+  2 max(a, c) / min(a, c); a factor 2 for a = c), `sde_step_rms` (an exp-composition identity); SGD's batch /
+  duration lr and decay fixed (heavy-ball gain). CPU validation in `experiments/precision_*.py` (3 seeds); paper notes
+  Higham-Mary, Connolly-Higham-Mary, MX. In `lint(..., precision=Precision(...))` as base-free findings
+  (stagnation, range, accumulation, rounding; unchecked where an analysis cannot run). Every primitive but sinkhorn
+  declares its sums (lookup rows by the encoding's id law, routed members by their support, the normalised stream's
+  1/c^2 memory); the stall law and the SR variance are Lean-checked claims (`round_nearest_stall`,
+  `stochastic_rounding_variance`) the code reads; piecewise scales are read per axis; `experiments/precision_lint.py`
+  checks lint's stagnation and range sets on executed bf16 / fp16 training (findings 2026-10-30).
 - **Suite speed (2026-11-03, task 52).** Engine output byte-identical. Shifted-equivalent desiderata split once per group
   (Lean `shiftedOk`); the rulecheck corpus built once per run on every core (`tests/disk_cache.py`); LP, row, quadrature
   and rule memos within a derive; `lean_decl_deps` by hash table; `--replicas reduced` for task PRs; the attention-mask
   statistics recalibrated (findings 2026-11-02); `tools/lean_cache.py` shares master Lean builds.
 - **`step_correlation` (2026-11-03).** Lag correlations of executed steps on Gaussian gradients, for the weight-decay
   equilibrium and the post-filter β-clock checks.
+- **Generality audit GA-1, GA-2 (2026-11-03).** A traced parameter's init law is read from two seeded builds; only
+  zero-mean draws are redrawn, others keep the module's tensor rescaled to the rule's RMS (`init_law.base_law`, both
+  stated). Shampoo / SOAP read the gradient rank from `ParamGeometry.uses` (`rank="auto"`); a fixed count states
+  `full_rank_gradient`, `rank="one"` states `rank_one_gradient`; checked against the executed preconditioners.
 - **Tied heads' init moment and unit scaling (2026-11-03).** A use reading its weight's own rows (`own_rows`) gets
   `claims.LINEAR_INIT_COHERENT`'s mean square in `predicted_rms` and a base-shape unit constant; one `own_gains` rule per
   primitive serves exponents and coefficients, refusing without an exact rule (findings 2026-11-03).
 - **Averages of meeting operands over a growing count are coherent (2026-11-03).** Attention (MLA's fixed kv latent
   included), pool, delta rule and a zero-query depth read derive the coherent exponent (`Assumptions.coherent_averages`,
   `COHERENT_AVERAGE` stated); their constants refuse (findings 2026-11-03).
+- **Depth-tied `hyper_residual` (2026-11-02).** Writes read as one vector (`Assumptions.depth_tied`) take the
+  coherent depth bound (claims.HYPER_DEPTH_SUM_COHERENT, proved on the executed `Ops.hyperUpdate` recursion):
+  writes bypassing the stream are rejected at L^-1/2; lint reads their init depth sum.
+- **Attention query counts (2026-11-02).** The keys' and values' gradients read the queries that see each key
+  (`attrs["queries"]`, carried by `KeyRestriction` through `hidden_after` ops: a window's min(w, Q), block causality's
+  Q, top-k's routed max(1, Q k / K) under balanced exposure) and gate their regimes on it; a contraction sums over the
+  union of its gradient readers' pairs (`base.read_pairs`); the frontend records the traced mask's. The five
+  fixed-sequence zoo graphs no longer state them (103 parameters before).
 - **Train 5b merges train 6 (2026-11-02).** Train 6's `coherence_sign` and `netsor` hooks sit beside this train's (new
   primitives keep the conservative defaults); its optimizer callers pass betas per group. A matrix tied across depth
   makes `predicted_rms` refuse the stream's residual sum, so `min_widths` reports a structural refusal first, else that
@@ -104,6 +135,19 @@
   the two-layer theorem is its l = 1 instance) replaces the TwoStage / TwoLayer* stacks. Claim evaluators for the
   layered recursions, checked against the executed `GraphModel`'s seed variances and cross covariance.
 - **Integration train 6 (2026-11-01).** #51, #62–#69 landed together (Lean TP part 2, a.s., universality, transformer under Adam, joint depth ray, rates and min_width, engine soundness, Adam SDE); one rate layer (explicit-constant rates bridge into the rate ideals), keeps_sign decided per transform over train 4's calculus.
+- **Lean statement audit (2026-11-01, task 58).** 27 must-fix / 12 should-fix adjudicated against the code: 9 already
+  covered, 3 false positives, 3 moot (#58), the rest fixed. The engine now states the premise behind each upper bound
+  it reads as attained (gradient-free steps, delta-rule write/erasure paths, centred pooled values, uniform head scores,
+  decay equilibrium, first-step coherence ratios). New Lean: Muon / learned-gain α = ½ under HDEPTH on the prop channel,
+  nonzero Muon and HDEPTH witnesses, L2 = RMS training, the composed Newton–Schulz divided difference, Lipschitz for
+  every routed activation, Adafactor's factored homogeneity; stated product change moments and the moving-beta step
+  bound.
+- **Task 29 (2026-10-30/11-03): every rule in the rule language, four-channel Lean model.** 42 of 42 kinds. `rulelang`
+  gained variable-arity ops (`Each` / `Item`), copy-axis reads (`Deviation`, `OnCopies`, `FixedSums`), `Acting` with an
+  input as its map, `EffectiveCount`, `Prune`, claim-coefficient `Scale`; `Primitive.issues` carries graph-only
+  diagnostics; an average read coherent is `Flag("coherent_average")`. Lean carries prop and prop_grown separately
+  (`rules.acting_routes`); the differential test compares all four channels. The stream's init-map part at alpha = 1 is bounded for Adam and Muon (`prenorm_stream_init_part_one`)
+  only for histories independent of the blocks' last init matrices: not a theorem about gradient training.
 - **Long training, task 57 (2026-11-01, #80).** The executed μP tanh net's width limit (one input, SGD) holds
   uniformly in time (small targets; order-one targets at η ≤ 2⁻⁹⁶⁰) and its first step moves features order one;
   claims area `UniformInTime`.
@@ -112,6 +156,10 @@
   cached by identity; `rule_memo` records every context call it replays and `_built` hits replay their logs; no memo
   replays inside a `regimes_read`. Files above 2 GB share one xdist scope, units go out longest first: `-n 4` with Lean
   fits a 14 GB cgroup (1:20 h; master hung after an OOM); `--expect-failure` refreshes the time table.
+- **Task 48: HDiT with independent stage widths and depths (2026-11-02).** `solve`: crossed fans' inits solved on joint
+  rays, and zero-init writes into a stream after a readout bounded at the start's trained scale; every held rule stated
+  (findings 2026-10-31, 2026-11-02). A four-axis CPU coordinate check, a crossover analysis, a pre-registered four-axis
+  CPU transfer (702 runs; findings 2026-11-01) and a JUPITER bundle (`experiments/hdit_jupiter/`, not run).
 - **Task 43: engine soundness (2026-11-01; findings too).** "derive() returns the maximal-update parametrization" is
   false pointwise; stated lexicographically over the executed network (`Soundness/Statement`), adversarially reviewed
   (three false drafts fixed: odd φ, `derivNull`, no raw probes). Proved at every depth (`stage1_all : Stage1`): the
@@ -169,6 +217,10 @@
   AdamSde claims, `sde.schedule` cites them for every memory class and calls a response derived only when the schedule
   is determined. Muon: M1, the descent step and tr J > 0 for isotropic noise in Lean; the counterexample is a rigorous
   interval enclosure (mpmath). Open lemmas: `docs/formalization.md`; theorem `docs/research/adam_sde_theorem.md`.
+- **Task 42: per-role lr diagnostic (2026-11-01).** `experiments/hf_pergroup.py` (pre-registered, two registered
+  follow-ups; `tests/test_hf_pergroup.py`): graph-derived role lr multipliers at d 128 / 512 on #53's matched ViT and
+  Llama settings. ViT's gap is per-role base constants that transfer; one exponent lead, Llama's norm-gain lr
+  (findings 2026-11-01).
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:
@@ -194,8 +246,9 @@
 - **Lint demo on real models (2026-10-31).** `experiments/lint_demo.py` (`tests/test_lint_demo.py`): HF Llama, HF / timm ViT
   and batched_mm MoE findings (README).
 - **Task 35: CPU transfer evidence on HF models (2026-10-31).** `experiments/hf_transfer.py` (pre-registered,
-  `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT through the public API (386 sweep
-  runs, 172 matched follow-up, 3 diagnostic); findings 2026-10-31. The release μP arm's init follows Table 3.
+  `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT through the public API, widths
+  64-512 and depths 2-8 (386 runs), a matched-policy follow-up at width 512 (172 runs) and an ε / matrix-decay
+  diagnostic (3 runs); findings 2026-10-31. The release μP arm's init follows Table 3.
 - **No silent failures on the library path (task 28, 2026-10-30).** `Primitive.dependence` and
   `provenance.correlated_operands` find operands sharing a source entry: constants reject, exponents state their
   non-cancellation, growing averages of dependent entries refuse; random biases enter init predictions. The frontend
@@ -266,9 +319,31 @@
   refuted; α = ½ drift a finite-depth correction (TP agrees); L^-1/2 score read a forced corner; attention transport
   flat in L; desiderata solves hold bound variables at their terms and name a canonical minimal conflict.
   `docs/research/normalized_stream.md`; leftovers: todo item 1.
+- **PR #40 review rounds (2026-10-29).** A real TP check against `Structure.FLAT` (`tests/tp_checks.flat_failures`:
+  the finite gradient's participation slope in r against the counted rank's exponent, null-calibrated); slow memory
+  is refused for every counted rank; a fixed Muon rank, given or resolved, is polar; `Transform.input_law`, checked by
+  `capture.require_input_laws` outside the certificates; `UnitRMS(by="shape")` without a shape-fixed RMS
+  (`full_rank_rms` None) does not execute and states `NOMINAL_SHAPE_RMS`; tagged Gaussian parts with a finite check of unequal growing sides;
+  derived-source dims carried in the key.
+- **Tied-head `k_norm` first step explained (2026-10-25).** Pre-asymptotic: an r^0 per-head Stein term through ln_f
+  (findings 2026-10-25); the tied TP tests run at virtual 128 (seeds 0-3), where every row agrees. The INIT reading's
+  fix is open.
+- **Particle-noise verdict (2026-10-25).** `compare(robust=K)`: replicas at N and N/4, a one-sided t against "a
+  resolved term" (`nulltest.particle_dominated`; its family and statistic since 2026-11-04); a row a full-count
+  replica leads at a larger order is "unresolved" (that order still judged against the engine's), one a replica lacks
+  or a fewer-particle one leads higher is reported untested. Replaces the 1.4x cutoff everywhere. Replica seeds hash
+  (seed, k) (`compare.replica_seed`), so runs at different seeds share no replica.
+- **P0.5 Muon's Newton–Schulz branches and momentum rank (2026-10-25).** `Orthogonal(branch="linear")` derives the
+  rule past the absolute crossover a^(2K) (lr x r^1/2, same mu / eps; needs a derived diffuse input law); checked on
+  the shipped quintic, dense `orthogonalise` and the limit's core path, with the momentum history's t B P rank and
+  bounded lifted count (findings 2026-10-25).
+- **P0.5 growing-output TP fluctuations (2026-10-25).** Zero-LLN forward moments keep their CLT term per output
+  coordinate; grown matrices with several growing dims per side scale by each side's powers of r (copy_sum's W_c init
+  was r^-1/2 too small). Checked against finite width at init; copy_sum's step-1 W_c gap is relu's pre-asymptotic
+  mask (todo item 5).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
-  `rulelang.lean.LEAN_CHANNELS`). `lint` moved to `tensor_engine.linting`.
+  `rulelang.lean.LEAN_CHANNELS`; superseded: the four-channel model, task 29). `lint` moved to `tensor_engine.linting`.
 - **Open rule findings, P2.13-15 (2026-10-29, task 21).** Gain / lerp grown terms confirmed; sharp attention, dependent
   contract values, the norm's radial share and concat's training backward narrowed to stated conditions
   (`SPREAD_ATTENTION`, `INPUT_PROPORTIONAL_UPDATE`); the concat builder refuses an off-order joined dim; positions grown
@@ -308,8 +383,9 @@
   coherent), each reading with its own assumption; depth_read routes its output terms and checks every logit change,
   including a random query's on a changed (unit) key.
   A grown-map response through a stream requires per-block action at most L^-1 (`forced_response_near_identity`,
-  proved, under the stated near-identity premise). Lean keeps 3 channels (decision B): `prop` reads max(PROP,
-  PROP_GROWN) independently; the gap is recorded in `docs/formalization.md`. Evidence: findings 2026-10-15.
+  proved, under the stated near-identity premise). Lean keeps 3 channels (decision B, superseded: task 29): `prop`
+  reads max(PROP, PROP_GROWN) independently; the gap is recorded in `docs/formalization.md`. Evidence: findings
+  2026-10-15.
 
 - **P0.9 routed sign coherence (2026-10-24).** Every routed parameter (values and router, through nonlinear paths)
   takes P_eff from `routed_effective_positions` (count 1 + Binomial(P - 1, k/N): Lean proves its mean and variance; the

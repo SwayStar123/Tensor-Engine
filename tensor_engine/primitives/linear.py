@@ -6,17 +6,20 @@ from dataclasses import replace
 from functools import reduce
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, VANISHING_Z_DOT
+from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
+                           VANISHING_Z_DOT)
 from ..exponents import ONE, Mono
-from ..graph import Dim, Graph, Tensor, as_dims
+from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import is_lookup_input
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
 from ..rulelang import semantics
-from ..rulelang import (DX, G, K, NOTHING, ONE_, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr, Flag, If, Let,
-                        MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, Under, UpdateGains, Var,
-                        claim, present_, str_eq)
-from .base import PARAM, POSITION, Dependence, Primitive, passes, rescaled, stored_std, weight_std
+from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
+                        Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, Under,
+                        UpdateGains, Var, claim, present_, str_eq)
+from .base import (PARAM, POSITION, Accumulation, Dependence, Primitive, Sums, derived_factor, gradient_formed, passes,
+                   rescaled, sequence_uses, stored_std, weight_gradient, weight_std)
+from .route import support_stated
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
@@ -42,7 +45,7 @@ BACKWARD_POSITIONS = Else(Attr("backward_action_positions"), POSITIONS)     # de
 READS_M = And(Absent(Attr("action_positions")), ROUTED_MEMBER)
 BACKWARD_READS_M = And(Absent(Attr("backward_action_positions")), READS_M)
 GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK)
-GROWN_ACTS = And(present_(GROWN), Or(str_eq(Str("gradient_scale"), "training"), Absent(SIGMA)))
+GROWN_ACTS = And(present_(GROWN), Or(TRAINING, Absent(SIGMA)))
 
 
 def routed_grown(active: Expr, blocks: Expr, block_fan_out: Expr, fan_in: Expr) -> Expr:
@@ -114,6 +117,7 @@ def spatial(op, ctx) -> dict:
 
 class Linear(Primitive):
     kind = "linear"
+    sums = Sums.DECLARED
     equivariant = True
     affine = True
     output_factor = True
@@ -317,6 +321,37 @@ class Linear(Primitive):
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
+    def sum_rule(self, op, d):
+        """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the
+        weight gradient. A one-hot input selects a column: no forward sum, and its weight gradient is a row's
+        (`_row_gradient`). A routed use's output gradient is nonzero on k of the N members (`Graph.route`; the others
+        add exact zeros): its sums count the nonzero terms, k / N of them, and the input gradient's gain is read over
+        their RMS, (N / k)^1/2 the RMS over all that the backward rule reads."""
+        if _selects(op):
+            return (_row_gradient(op, d),) if op.param.trainable else ()
+        fi, fo = read_fans(op)
+        x, y, s = op.inputs[0].name, op.output.name, d.scales[op.param.name]
+        entry = s.trained
+        factor = derived_factor(op, d)
+        trained = (TRAINED_GAIN_READING,)
+        over = op.attrs.get("support_over")
+        share = ONE if over is None else op.attrs["support"] - over.size
+        routed = support_stated(op)
+        sums = [Accumulation("forward", fi, d.trained(y) - factor - entry - d.trained(x), trained)]
+        if gradient_formed(op, d, 0):
+            p = d.params[op.param.name]
+            contribution, = self.backward(op, [d.trained(x)], p.grad_out, s, factor, d.assumptions)
+            members = () if op.attrs.get("batched") else op.param.group_dims     # dx = sum_g W_g^T dy_g
+            summed = members + (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims)
+            active = share if over in summed else ONE
+            sums.append(Accumulation("input gradient", fo + total_size(members) + active,
+                                     contribution - factor - entry - p.grad_out + active / 2,
+                                     trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())))
+        if op.param.trainable:
+            gradient = weight_gradient(op, d, semantics.quantity(POSITIONS, op), share)
+            sums.append(replace(gradient, assumes=gradient.assumes + routed))
+        return tuple(sums)
+
     # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
     def lipschitz_layouts(self, op):
         return True                    # checks a convolution's channel axis
@@ -468,3 +503,15 @@ def _product(op, model, x, layer: int, name: str):
         if out is not None:
             model.fluctuations[node.name] = out
     return node
+
+
+def _row_gradient(op, d) -> Accumulation:
+    """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
+    holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses one id
+    holds, its encoding's law (`torch_ops.Encoding.row_share`: a position index once per sequence, a token id 1 /
+    size of them under `UNIFORM_IDS`)."""
+    from ..torch_ops import ENCODINGS
+    x = op.inputs[0]
+    encoding = ENCODINGS[x.encoding]
+    s = weight_gradient(op, d, semantics.quantity(POSITIONS, op), encoding.row_share(x.size, sequence_uses(op)))
+    return replace(s, what="row gradient", assumes=s.assumes + encoding.row_stated)

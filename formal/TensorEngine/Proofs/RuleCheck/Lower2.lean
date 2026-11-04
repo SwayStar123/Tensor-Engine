@@ -53,7 +53,7 @@ theorem val_maxList_of_dom (hr : ∀ a, 0 ≤ r a) {ts : List Exp} {m t : Exp} (
     mean square is the size-weighted mean of the parts', at least one part's n_j ms_j over the total N^total;
     `hid`), given that part's lower bound. -/
 theorem concat_lower (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (parts : List (Option Exp)) (tot : Exp)
-    (htot : concatTotal op = pure tot) (s : Effects) (ts : List Exp) (s' : Effects)
+    (htot : dominantInputSize op = pure tot) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (concat op parts).run s = .ok (ts, s')) (x size : Exp)
     (hmem : (x, size) ∈ (parts.zip op.inputSizes).filterMap fun (part, size) => part.map fun x => (x, size))
     (hdom : ts.all (fun t' => t'.le (concatTerm x size tot)) = true)
@@ -81,7 +81,7 @@ theorem concat_lower (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (parts : List (Option
 /-- `concat_lower` in the form `BwdHyp.concatTraining` reads it: the concatenation's terms `cts` of the inputs `xs`
     and their max `cat`. -/
 theorem concat_total_lower (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (xs : List Exp) (tot : Exp)
-    (htot : concatTotal op = pure tot) (cts : List Exp) (hconcat : concat op (xs.map some) = pure cts) (cat : Exp)
+    (htot : dominantInputSize op = pure tot) (cts : List Exp) (hconcat : concat op (xs.map some) = pure cts) (cat : Exp)
     (hcat : maxList cts = some cat) (x size : Exp)
     (hmem : (x, size) ∈ ((xs.map some).zip op.inputSizes).filterMap fun (part, size) => part.map fun x => (x, size))
     (hdom : cts.all (fun t' => t'.le (concatTerm x size tot)) = true)
@@ -95,7 +95,7 @@ theorem concat_total_lower (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (xs : List Exp)
 theorem bwdHyp_concatTraining_of_parts (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {a : Assumptions} {xs : List Exp}
     {p : Option ParamScales} {f : Option Exp} {qg qc : ℝ → ℝ} {qs : List (ℝ → ℝ)} {cat tot : Exp} {cts : List Exp}
     (hk : op.kind = "concat") (htr : a.gradientScale = "training") (hconcat : concat op (xs.map some) = pure cts)
-    (hcat : maxList cts = some cat) (htot : concatTotal op = pure tot) (x size : Exp)
+    (hcat : maxList cts = some cat) (htot : dominantInputSize op = pure tot) (x size : Exp)
     (hmem : (x, size) ∈ ((xs.map some).zip op.inputSizes).filterMap fun (part, size) => part.map fun x => (x, size))
     (hdom : cts.all (fun t' => t'.le (concatTerm x size tot)) = true)
     (qpart n : ℝ → ℝ) (hx : Lower A r qpart x) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r size) (c : ℝ) (hc : 0 < c)

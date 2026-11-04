@@ -34,6 +34,7 @@ the vectors applied at once (batch x positions).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 
@@ -118,7 +119,8 @@ class _Basis:
         parity = Parity.of(self.along(parity))
         table = self._masks.get(parity)
         if table is None:
-            table = torch.tensor([p is not None and odd_product(p, parity) for p in self.parities], dtype=torch.bool)
+            table = torch.tensor([p is not None and odd_product(self.along(par_mul(p, parity)), {})
+                                  for p in self.parities], dtype=torch.bool)
             self._masks[parity] = table
         return table[self.parity_of] if len(self.parities) else torch.zeros(0, dtype=torch.bool)
 
@@ -191,12 +193,17 @@ class _Family:
         return self.count > 0
 
 
-def _total(parts: list[tuple[torch.Tensor, dict, Families]]) -> tuple[torch.Tensor, dict]:
-    """The sum of the parts and its (conservative) parity."""
-    z, par, _ = parts[0]
-    for c, p, _ in parts[1:]:
-        z, par = z + c, par_merge(par, p)
-    return z, par
+class Parts(NamedTuple):
+    """W-hat x as its Gaussian part Z-hat and its Z-dot part (None where zero), each (array, parity, dependencies)."""
+    hat: tuple[torch.Tensor, Parity, Families]
+    dot: tuple[torch.Tensor, Parity, Families] | None
+
+    def total(self) -> tuple[torch.Tensor, Parity]:
+        """The sum of the parts and its (conservative) parity."""
+        z, par, _ = self.hat
+        if self.dot is None:
+            return z, par
+        return z + self.dot[0], par_merge(par, self.dot[1])
 
 
 class GaussianMatrix:
@@ -221,18 +228,18 @@ class GaussianMatrix:
 
     def apply(self, x: torch.Tensor, parity: dict) -> tuple[torch.Tensor, dict]:
         """W-hat x for x (c_in, m) of the given parity: (c_out, m) and its parity (the parts' sum, `parts`)."""
-        return _total(self.parts(x, parity))
+        return self.parts(x, parity).total()
 
     def apply_t(self, y: torch.Tensor, parity: dict) -> tuple[torch.Tensor, dict]:
         """W-hat^T y for y (c_out, m)."""
-        return _total(self.parts(y, parity, transpose=True))
+        return self.parts(y, parity, transpose=True).total()
 
     def family(self, transpose: bool) -> tuple[str, bool]:
         return self.source, transpose
 
     def parts(self, x: torch.Tensor, parity: dict, transpose: bool = False,
-              dependencies=None) -> list[tuple[torch.Tensor, dict, Families]]:
-        """Return separate Z-hat and optional Z-dot parts so their parity remains distinguishable."""
+              dependencies=None) -> Parts:
+        """W-hat x (W-hat^T x) as separate parts, so their parity and order remain distinguishable."""
         if transpose:
             return self._apply(x, parity, self.bwd, self.fwd, var=self.rho, s2=self.rho, n_out=self.c_in,
                                independent=dependencies is not None and self.family(False) not in dependencies,
@@ -250,9 +257,9 @@ class GaussianMatrix:
         matrices of the conditioning ill-conditioned."""
         scale = x.pow(2).mean(0).sqrt()
         scale = torch.where(scale > 0, scale, torch.ones_like(scale))
-        return [(z * scale, par, deps) for z, par, deps in
-                self._apply_unit(x / scale, parity, same, other, var, s2, n_out, independent, direction,
-                                 dependencies)]
+        hat, dot = self._apply_unit(x / scale, parity, same, other, var, s2, n_out, independent, direction,
+                                    dependencies)
+        return Parts((hat[0] * scale, *hat[1:]), None if dot is None else (dot[0] * scale, *dot[1:]))
 
     def _apply_unit(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int,
                     independent: bool, direction: str, dependencies):
@@ -272,11 +279,11 @@ class GaussianMatrix:
                  if repeated is None else repeated)
         dependencies = Families.of(dependencies or ())
         family = self.family(direction == "transpose")
-        out = [(z_hat, leaf_par, dependencies | {family})]
+        dot = None
         if other and not independent:
             zdot, zdot_par, zdot_dependencies = self._zdot(x, parity, same, other, direction, same.count)
             if zdot is not None:
-                out.append((s2 * zdot, zdot_par, dependencies | zdot_dependencies | {family}))
+                dot = (s2 * zdot, zdot_par, dependencies | zdot_dependencies | {family})
         start = basis.size
         added = basis.extend(x, parity, a, residual, self.tol)
         if added.shape[1]:
@@ -287,7 +294,7 @@ class GaussianMatrix:
         if not other:
             same.controls = basis.size
         same.count += 1
-        return out
+        return Parts((z_hat, leaf_par, dependencies | {family}), dot)
 
     def _zdot(self, x, parity, same: _Family, other: _Family, direction: str, application: int):
         """sum_y y E[dx / dZ-hat^{W^T y}] over the other family's inputs y (the regression of x on their Gaussian parts,

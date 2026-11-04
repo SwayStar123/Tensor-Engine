@@ -206,12 +206,20 @@ def test_a_pretrained_zero_init_weight_is_not_a_structural_zero():
     assert [s.deficit for s in r.steps["W_h1"]] == [ONE, ONE, ONE]
 
 
-def test_qk_norm_gains_are_damped_at_the_first_step():
-    """The tied-head k_norm discrepancy (findings 2026-10-10): its gradient sums independent heads at init."""
-    for graph in (deep_transformer(tied=True), deep_transformer()):
-        r = _report(graph, ADAM)
-        assert r.damped == {"q_norm": [1], "k_norm": [1]}
-        assert r.steps["k_norm"][0].deficit == HALF
+def test_untied_qk_norm_gains_are_damped_at_the_first_step():
+    """Their init gradient sums independent heads (measured r^-0.49)."""
+    r = _report(deep_transformer(), ADAM)
+    assert r.damped == {"q_norm": [1], "k_norm": [1]}
+    assert r.steps["k_norm"][0].deficit == HALF
+
+
+def test_tied_qk_norm_damping_pins_the_init_reading_defect():
+    """Known wrong (todo item 5, findings 2026-10-25): a Stein term through ln_f gives the tied gains an r^0 init
+    gradient, so they are not damped asymptotically; the INIT reading still sums independent heads. Pinned so that the
+    fix shows up here."""
+    r = _report(deep_transformer(tied=True), ADAM)
+    assert r.damped == {"q_norm": [1], "k_norm": [1]}
+    assert r.steps["k_norm"][0].deficit == HALF
 
 
 def test_a_gradient_built_only_by_damped_changes_stays_damped():

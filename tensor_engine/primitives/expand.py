@@ -10,16 +10,29 @@ from .. import rulelang
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import KEPT, MOVES_COORDINATES, Dependence, Primitive, own_first, rescaled
+from .base import (KEPT, MOVES_COORDINATES, Accumulation, Dependence, Primitive, Sums, backward_coherence, own_first,
+                   rescaled)
 from .dependence import Gather
 
 
 class Expand(Gather, Primitive):
     kind = "expand"
+    sums = Sums.DECLARED
     equivariant = True
     affine = True
 
     builders = ("expand",)
+
+    def sum_rule(self, op, d):
+        """The gradient's sum over the copies, as the backward rule reads it."""
+        g = d.grad.get(op.output.name)
+        if g is None:
+            return ()
+        x = op.inputs[0]
+        copies = op.output.size - x.size        # exponents: the output's size over the input's
+        summed, = self.backward(op, [d.trained(x.name)], g, None, None, d.assumptions)
+        _, stated = backward_coherence(d)
+        return (Accumulation("copies gradient", copies, summed - g, stated),)
 
     def local_along(self, op, dim, index):
         x = op.inputs[0]

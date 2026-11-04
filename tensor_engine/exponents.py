@@ -281,6 +281,15 @@ def mono_max(items: Iterable[Scale]) -> Scale | None:
     return _normal(groups)
 
 
+def leading(sizes: list[Mono], what: str) -> Mono:
+    """Leading order of sum_i N^size_i: the largest size on every ray, which must be one of them (sizes growing along
+    different axes have no single leading one: their sum is an envelope, which one dim cannot carry)."""
+    largest = mono_max(sizes)
+    if largest not in sizes:
+        raise ValueError(f"{what}: no part dominates the size ({', '.join(map(str, sizes))})")
+    return largest
+
+
 def mono_min(items: Iterable[Scale]) -> Scale | None:
     """The min of scales on every ray (None for no scales): distributed into the max-of-mins form one scale at a time,
     each partial result in normal form. The form can need exponentially many groups (a min of k two-term maxes: up

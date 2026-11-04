@@ -4,13 +4,14 @@ from __future__ import annotations
 from collections import Counter
 import math
 
-from .. import lineage, provenance, rules
-from ..assumptions import Stated
-from ..claims import EQUICORRELATED_SUM
+from .. import lineage, provenance
+from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
-from .base import Dependence, Primitive, passes, rescaled
+from ..rulelang import Flag, Var, linear_reduction
+from ..rulelang import semantics
+from .base import Accumulation, Dependence, Primitive, Sums, derived_factor, passes, rescaled
 
 
 ALIGNED_CHANGES = Stated(
@@ -20,14 +21,15 @@ ALIGNED_CHANGES = Stated(
     consequence=("equicorrelated_sum",))
 
 
-def linear_reduction_forward(x, size, factor, how="independent"):
-    return rules._prune([x + gain + factor for gain in rules.sum_gains(size, how)])
+def reduction_sum(op, d, size, assumes: tuple[Stated, ...]) -> Accumulation:
+    """A linear reduction's sum over ``size`` terms (its gradient is broadcast: no backward sum), the gain read off the
+    derived scales, resting on the op's readings ``assumes`` and, once its input changes, a trained reading."""
+    x, y = op.inputs[0].name, op.output.name
+    trained = (TRAINED_GAIN_READING,) if d.delta.get(x) is not None else ()
+    return Accumulation("reduction", size, d.trained(y) - derived_factor(op, d) - d.trained(x), assumes + trained)
 
 
-def linear_reduction_delta(dx, size, factor):
-    if dx is None:
-        return []
-    return rules._prune([dx + gain + factor for gain in rules.sum_gains(size, "aligned")])
+SIZE = Var("over_size")
 
 
 class FeatureReduce(Primitive):
@@ -38,6 +40,10 @@ class FeatureReduce(Primitive):
     builders = ("feature_reduce",)
     output_factor = True
     assumes = (ALIGNED_CHANGES,)
+    # a sum of entries that may share a mean or a source (`init_parity`) is a law-of-large-numbers sum
+    rule_set = linear_reduction("feature_reduce", SIZE, Flag("init_coherent"))
+
+    sums = Sums.DECLARED
 
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]
@@ -99,18 +105,8 @@ class FeatureReduce(Primitive):
         return graph._op(FeatureReduce.kind, (x,), out, name, over=over, factor=factor,
                          operation=operation, reduce_axes=axes, keepdim=keepdim)
 
-    def forward(self, op, xs, p, ctx):
-        # a sum of entries that may share a mean or a source (`init_parity`) is a law-of-large-numbers sum
-        size = total_size(op.attrs["over"])
-        how = "aligned" if rules.init_coherent(op, ctx.assumptions) else "independent"
-        return linear_reduction_forward(xs[0], size, ctx.factor(op), how)
-
-    def delta(self, op, xs, dxs, p, ctx):
-        size = total_size(op.attrs["over"])
-        return linear_reduction_delta(dxs[0], size, ctx.factor(op))
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g + factor]
+    def sum_rule(self, op, d):
+        return (reduction_sum(op, d, semantics.quantity(SIZE, op), self.assumes),)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from .. import copies, rules

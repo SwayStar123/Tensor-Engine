@@ -122,7 +122,7 @@ theorem upper_ratio : Upper dA dr (fun N => (1 - qd N) / qd N) (dw (1 / 2)) := b
 def dOp : OpInfo := { kind := "dropout" }
 def dCtx : Ctx := { factor := some (dw (1 / 2)), channel := "noise" }
 
-theorem dCtx_own : dCtx.channel = dropoutNoiseChannel dOp := rfl
+theorem dCtx_own : dropoutNoiseChannel dOp = some dCtx.channel := by decide
 
 theorem dForward : ∃ ts s', (forward dOp [Exp.one] none dCtx).run {} = .ok (ts, s') := ⟨_, _, rfl⟩
 

@@ -3,7 +3,7 @@ import math
 
 from .. import provenance, rulelang
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
-from .base import Dependence, Primitive, passes
+from .base import Dependence, Primitive, Sums, passes
 from .reshape import Reshape
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
@@ -91,6 +91,8 @@ class SpatialPool(Reshape):
 
     claims = ()                             # no reshape claim: a pool is not a regrouping
     lineage = Primitive.lineage             # channel by channel over positions (untracked), not a regrouping
+
+    sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
 
     def output_layout(self, op):
         """Pooling changes physical extents; its builder does not establish the output layout."""

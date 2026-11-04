@@ -98,8 +98,8 @@ noncomputable def linQ (k s a g : ℝ → ℝ) (nn : ℝ → ℕ) (ρ P Nfi : �
    fun N => 3 * (k N ^ 2 * ρ N * s N ^ 2 * P N * qin.2.2.1 N
      + (nn N : ℝ) ^ 2 * (k N ^ 2 * ρ N * (a N ^ 2 + g N ^ 2) * qin.2.2.1 N)
      + k N ^ 2 * ρ N * s N ^ 2 * P N * qin.2.1 N),
-   fun N => 3 * (k N ^ 2 * ρ N * s N ^ 2 * P N * qin.2.2.2 N
-     + (nn N : ℝ) ^ 2 * (k N ^ 2 * ρ N * (a N ^ 2 + g N ^ 2) * qin.2.2.2 N)))
+   fun N => 3 * (k N ^ 2 * ρ N * s N ^ 2 * P N * (qin.2.2.2.1 N + qin.2.2.2.2 N)),
+   fun N => 3 * ((nn N : ℝ) ^ 2 * (k N ^ 2 * ρ N * (a N ^ 2 + g N ^ 2) * (qin.2.2.2.1 N + qin.2.2.2.2 N))))
 
 /-- The norm's relative-or-saturated change: 2 γ² min(4 b / xl, 4). -/
 noncomputable def relQ (γ xl b : ℝ → ℝ) : ℝ → ℝ := fun N => 2 * γ N ^ 2 * min (4 * b N / xl N) 4
@@ -109,7 +109,7 @@ section Defs
 variable (A : Finset String) (r : String → ℝ) (p : Par) (V H D : ℝ → ℕ)
 
 /-- tokens: the one-hot input (mean square 1/V), no change. -/
-noncomputable def q0 : ChangeQ := (fun N => 1 / (V N : ℝ), fun _ => 0, fun _ => 0, fun _ => 0)
+noncomputable def q0 : ChangeQ := (fun N => 1 / (V N : ℝ), fun _ => 0, fun _ => 0, fun _ => 0, fun _ => 0)
 
 /-- The spectral gain count of the embedding (V → d_model) and of a square d_model × d_model matrix. -/
 noncomputable def PE : ℝ → ℝ := fun N => 64 * ((V N : ℝ) + (V N : ℝ) ^ 2 / (nd H D N : ℝ))
@@ -123,7 +123,7 @@ noncomputable def q1 : ChangeQ :=
 
 noncomputable def q2 : ChangeQ :=
   (fun N => p.γ N ^ 2, fun N => relQ p.γ p.xl (q1 p V H D).2.1 N + 2 * p.aG N ^ 2,
-   relQ p.γ p.xl (q1 p V H D).2.2.1, relQ p.γ p.xl (q1 p V H D).2.2.2)
+   relQ p.γ p.xl (q1 p V H D).2.2.1, relQ p.γ p.xl (q1 p V H D).2.2.2.1, relQ p.γ p.xl (q1 p V H D).2.2.2.2)
 
 noncomputable def q3 : ChangeQ :=
   linQ p.kq p.sQ p.aQ p.gQ (nd H D) (rho (PS H D) (NW A r)) (PS H D) (NW A r) (q2 p V H D)
@@ -154,7 +154,7 @@ theorem one_le_rho (P Nfi : ℝ → ℝ) (N : ℝ) : 1 ≤ rho P Nfi N := le_max
 /-- The linear op's real bounds are below `linQ`'s quantities (k² spec ≤ k² ρ s² N^fi, k² ≤ k² ρ). -/
 theorem linQ_dominates {m nn : ℕ} (hm : 0 < m) (hnn : 0 < nn) (k s a g : ℝ) (W0 G ΔW : Fin m → Fin nn → ℝ)
     (hW0 : OpB m nn (64 * s ^ 2) W0) (hΔ : ∀ i j, |ΔW i j| ≤ a) (hG : ∀ i j, |G i j| ≤ g)
-    (x : Fin nn → ℝ) (dx : Fin 3 → Fin nn → ℝ) (ρ P Nf X : ℝ) (B : Fin 3 → ℝ) (hX : meanSquare nn x ≤ X)
+    (x : Fin nn → ℝ) (dx : Fin 4 → Fin nn → ℝ) (ρ P Nf X : ℝ) (B : Fin 4 → ℝ) (hX : meanSquare nn x ≤ X)
     (hB : ∀ c, meanSquare nn (dx c) ≤ B c) (hP : P = 64 * ((nn : ℝ) + (nn : ℝ) ^ 2 / m)) (hρ1 : 1 ≤ ρ)
     (hρ : P ≤ ρ * Nf) :
     meanSquare m (linear k W0 x) ≤ k ^ 2 * ρ * s ^ 2 * (Nf * X) ∧
@@ -162,9 +162,9 @@ theorem linQ_dominates {m nn : ℕ} (hm : 0 < m) (hnn : 0 < nn) (k s a g : ℝ) 
       + (nn : ℝ) ^ 2 * (k ^ 2 * ρ * (a ^ 2 + g ^ 2) * B 0)) ∧
     meanSquare m (lchg k W0 G ΔW x dx 1) ≤ 3 * (k ^ 2 * ρ * s ^ 2 * P * B 1
       + (nn : ℝ) ^ 2 * (k ^ 2 * ρ * (a ^ 2 + g ^ 2) * B 1) + k ^ 2 * ρ * s ^ 2 * P * B 0) ∧
-    meanSquare m (lchg k W0 G ΔW x dx 2) ≤ 3 * (k ^ 2 * ρ * s ^ 2 * P * B 2
-      + (nn : ℝ) ^ 2 * (k ^ 2 * ρ * (a ^ 2 + g ^ 2) * B 2)) := by
-  obtain ⟨h1, h2, h3, h4⟩ := linear_local hm hnn k s a g W0 G ΔW hW0 hΔ hG x dx X B hX hB
+    meanSquare m (lchg k W0 G ΔW x dx 2) ≤ 3 * (k ^ 2 * ρ * s ^ 2 * P * (B 2 + B 3)) ∧
+    meanSquare m (lchg k W0 G ΔW x dx 3) ≤ 3 * ((nn : ℝ) ^ 2 * (k ^ 2 * ρ * (a ^ 2 + g ^ 2) * (B 2 + B 3))) := by
+  obtain ⟨h1, h2, h3, h4, h5⟩ := linear_local hm hnn k s a g W0 G ΔW hW0 hΔ hG x dx X B hX hB
   have hX0 : 0 ≤ X := le_trans (meanSquare_nonneg _ _) hX
   have hB0 : ∀ c, 0 ≤ B c := fun c => le_trans (meanSquare_nonneg _ _) (hB c)
   have hk2 := sq_nonneg k
@@ -182,7 +182,7 @@ theorem linQ_dominates {m nn : ℕ} (hm : 0 < m) (hnn : 0 < nn) (k s a g : ℝ) 
     nlinarith [mul_le_mul_of_nonneg_left this hn2]
   have hsB : ∀ u : ℝ, 0 ≤ u → k ^ 2 * spec s m nn * u ≤ k ^ 2 * ρ * s ^ 2 * P * u := fun u hu =>
     mul_le_mul_of_nonneg_right hsP hu
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · refine h1.trans ?_
     rw [hspec]
     have : s ^ 2 * P ≤ s ^ 2 * (ρ * Nf) := mul_le_mul_of_nonneg_left hρ hs2
@@ -214,13 +214,15 @@ theorem linQ_dominates {m nn : ℕ} (hm : 0 < m) (hnn : 0 < nn) (k s a g : ℝ) 
     rw [r3, r4] at *
     linarith
   · refine h4.trans ?_
-    have e1 := hsB (B 2) (hB0 2)
-    have e3 := hka ((a ^ 2 + g ^ 2) * B 2) (by have := hB0 2; positivity)
-    have r3 : (nn : ℝ) ^ 2 * k ^ 2 * (a ^ 2 + g ^ 2) * B 2 = (nn : ℝ) ^ 2 * k ^ 2 * ((a ^ 2 + g ^ 2) * B 2) := by
-      ring
-    have r4 : (nn : ℝ) ^ 2 * (k ^ 2 * ρ * (a ^ 2 + g ^ 2) * B 2)
-        = (nn : ℝ) ^ 2 * (k ^ 2 * ρ * ((a ^ 2 + g ^ 2) * B 2)) := by ring
-    rw [r3, r4] at *
+    have e1 := hsB (B 2 + B 3) (add_nonneg (hB0 2) (hB0 3))
+    linarith
+  · refine h5.trans ?_
+    have e3 := hka ((a ^ 2 + g ^ 2) * (B 2 + B 3)) (by have := hB0 2; have := hB0 3; positivity)
+    have r3 : (nn : ℝ) ^ 2 * k ^ 2 * (a ^ 2 + g ^ 2) * (B 2 + B 3)
+        = (nn : ℝ) ^ 2 * k ^ 2 * ((a ^ 2 + g ^ 2) * (B 2 + B 3)) := by ring
+    have r4 : (nn : ℝ) ^ 2 * (k ^ 2 * ρ * (a ^ 2 + g ^ 2) * (B 2 + B 3))
+        = (nn : ℝ) ^ 2 * (k ^ 2 * ρ * ((a ^ 2 + g ^ 2) * (B 2 + B 3))) := by ring
+    rw [r3, r4]
     linarith
 
 end TensorEngine.Rules.TrainedAttn
@@ -235,32 +237,35 @@ variable (A : Finset String) (r : String → ℝ) (p : Par) (V H D T : ℝ → �
 
 theorem chq0 (q : ChangeQ) : chq q 0 = q.2.1 := rfl
 theorem chq1 (q : ChangeQ) : chq q 1 = q.2.2.1 := rfl
-theorem chq2 (q : ChangeQ) : chq q 2 = q.2.2.2 := rfl
+theorem chq2 (q : ChangeQ) : chq q 2 = q.2.2.2.1 := rfl
+theorem chq3 (q : ChangeQ) : chq q 3 = q.2.2.2.2 := rfl
 
-/-- A bound on all three channels from bounds on each. -/
-theorem all_ch {f : Fin 3 → ℝ} {q : ChangeQ} {N : ℝ} (h0 : f 0 ≤ q.2.1 N) (h1 : f 1 ≤ q.2.2.1 N)
-    (h2 : f 2 ≤ q.2.2.2 N) : ∀ c, f c ≤ chq q c N := by
+/-- A bound on all four channels from bounds on each. -/
+theorem all_ch {f : Fin 4 → ℝ} {q : ChangeQ} {N : ℝ} (h0 : f 0 ≤ q.2.1 N) (h1 : f 1 ≤ q.2.2.1 N)
+    (h2 : f 2 ≤ q.2.2.2.1 N) (h3 : f 3 ≤ q.2.2.2.2 N) : ∀ c, f c ≤ chq q c N := by
   intro c; fin_cases c
   · exact h0
   · exact h1
   · exact h2
+  · exact h3
 
 /-- A linear op of a realisation bounded by `linQ` in all channels. -/
 theorem linQ_chain {m nn : ℕ} (hm : 0 < m) (hnn : 0 < nn) (k s a g : ℝ) (W0 G ΔW : Fin m → Fin nn → ℝ)
     (hW0 : OpB m nn (64 * s ^ 2) W0) (hΔ : ∀ i j, |ΔW i j| ≤ a) (hG : ∀ i j, |G i j| ≤ g)
-    (x : Fin nn → ℝ) (dx : Fin 3 → Fin nn → ℝ) (kf sf af gf ρf Pf Nf : ℝ → ℝ) (nnf : ℝ → ℕ) (qin : ChangeQ) (N : ℝ)
+    (x : Fin nn → ℝ) (dx : Fin 4 → Fin nn → ℝ) (kf sf af gf ρf Pf Nf : ℝ → ℝ) (nnf : ℝ → ℕ) (qin : ChangeQ) (N : ℝ)
     (hk : k = kf N) (hs : s = sf N) (ha : a = af N) (hg : g = gf N) (hnnf : nnf N = nn)
     (hX : meanSquare nn x ≤ qin.1 N) (hB : ∀ c, meanSquare nn (dx c) ≤ chq qin c N)
     (hP : Pf N = 64 * ((nn : ℝ) + (nn : ℝ) ^ 2 / m)) (hρ1 : 1 ≤ ρf N) (hρ : Pf N ≤ ρf N * Nf N) :
     meanSquare m (linear k W0 x) ≤ (linQ kf sf af gf nnf ρf Pf Nf qin).1 N ∧
     ∀ c, meanSquare m (lchg k W0 G ΔW x dx c) ≤ chq (linQ kf sf af gf nnf ρf Pf Nf qin) c N := by
   subst hk hs ha hg
-  obtain ⟨h1, h2, h3, h4⟩ := linQ_dominates hm hnn (kf N) (sf N) (af N) (gf N) W0 G ΔW hW0 hΔ hG x dx (ρf N) (Pf N)
+  obtain ⟨h1, h2, h3, h4, h5⟩ := linQ_dominates hm hnn (kf N) (sf N) (af N) (gf N) W0 G ΔW hW0 hΔ hG x dx (ρf N) (Pf N)
     (Nf N) (qin.1 N) (fun c => chq qin c N) hX hB hP hρ1 hρ
-  refine ⟨h1, all_ch (f := fun c => meanSquare m (lchg (kf N) W0 G ΔW x dx c)) ?_ ?_ ?_⟩
+  refine ⟨h1, all_ch (f := fun c => meanSquare m (lchg (kf N) W0 G ΔW x dx c)) ?_ ?_ ?_ ?_⟩
   · show _ ≤ 3 * ((nnf N : ℝ) ^ 2 * _ + _); rw [hnnf]; exact h2
   · show _ ≤ 3 * (_ + (nnf N : ℝ) ^ 2 * _ + _); rw [hnnf]; exact h3
-  · show _ ≤ 3 * (_ + (nnf N : ℝ) ^ 2 * _); rw [hnnf]; exact h4
+  · exact h4
+  · show _ ≤ 3 * ((nnf N : ℝ) ^ 2 * _); rw [hnnf]; exact h5
 
 end Chain
 

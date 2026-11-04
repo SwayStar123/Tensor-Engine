@@ -36,22 +36,22 @@ theorem linear_zero_vector {k : ℝ} {a b : ℕ} (W : Fin a → Fin b → ℝ) :
 
 /-- A linear layer whose grown part and step vanish at a draw, fed vanishing changes, has vanishing change there. -/
 theorem linear_chg_zero (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ)
-    (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) (N : ℝ) (ω : Ω N) (hG : L.G N ω = fun _ _ => 0)
-    (hΔ : L.ΔW N ω = fun _ _ => 0) (hD : ∀ c, DX c N ω = 0) (c : Fin 3) : L.chg X DX c N ω = 0 := by
+    (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ) (N : ℝ) (ω : Ω N) (hG : L.G N ω = fun _ _ => 0)
+    (hΔ : L.ΔW N ω = fun _ _ => 0) (hD : ∀ c, DX c N ω = 0) (c : Fin 4) : L.chg X DX c N ω = 0 := by
   have hD' : ∀ c, DX c N ω = fun _ => 0 := hD
   unfold LinLayer.chg linearChange linRV
   funext i
   fin_cases c <;> simp [hG, hΔ, hD', linear_zero_matrix, linear_zero_vector]
 
-theorem bias_chg_zero {n : ℝ → ℕ} (X B ΔB : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ)
-    (N : ℝ) (ω : Ω N) (hΔ : ΔB N ω = 0) (hD : ∀ c, DX c N ω = 0) (c : Fin 3) :
+theorem bias_chg_zero {n : ℝ → ℕ} (X B ΔB : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ)
+    (N : ℝ) (ω : Ω N) (hΔ : ΔB N ω = 0) (hD : ∀ c, DX c N ω = 0) (c : Fin 4) :
     Mlp2Net.biasChg X B ΔB DX c N ω = 0 := by
   unfold Mlp2Net.biasChg
   funext i
   fin_cases c <;> simp [stepIn, hΔ, hD, Ops.biasAdd]
 
-theorem relu_chg_zero {n : ℝ → ℕ} (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 3 → ∀ N, Ω N → Fin (n N) → ℝ)
-    (N : ℝ) (ω : Ω N) (hD : ∀ c, DX c N ω = 0) (c : Fin 3) : Mlp2Net.reluChg X DX c N ω = 0 := by
+theorem relu_chg_zero {n : ℝ → ℕ} (X : ∀ N, Ω N → Fin (n N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ)
+    (N : ℝ) (ω : Ω N) (hD : ∀ c, DX c N ω = 0) (c : Fin 4) : Mlp2Net.reluChg X DX c N ω = 0 := by
   unfold Mlp2Net.reluChg
   funext i
   simp [hD]
@@ -69,14 +69,14 @@ def Mlp2Vanish (N : ℝ) (ω : Ω N) : Prop :=
   M.L1.G N ω = (fun _ _ => 0) ∧ M.L1.ΔW N ω = (fun _ _ => 0) ∧ M.ΔB1 N ω = 0 ∧
   M.L2.G N ω = (fun _ _ => 0) ∧ M.L2.ΔW N ω = (fun _ _ => 0) ∧ M.ΔB2 N ω = 0
 
-theorem mlp2_dh1_zero {N : ℝ} {ω : Ω N} (h : Mlp2Vanish M N ω) (c : Fin 3) : M.dh1 c N ω = 0 := by
+theorem mlp2_dh1_zero {N : ℝ} {ω : Ω N} (h : Mlp2Vanish M N ω) (c : Fin 4) : M.dh1 c N ω = 0 := by
   obtain ⟨hG1, hW1, hB1, -, -, -⟩ := h
-  have hnc : ∀ c : Fin 3, (noChange : Fin 3 → ∀ N, Ω N → Fin (d0 N) → ℝ) c N ω = 0 := fun _ => rfl
+  have hnc : ∀ c : Fin 4, (noChange : Fin 4 → ∀ N, Ω N → Fin (d0 N) → ℝ) c N ω = 0 := fun _ => rfl
   have h1 : ∀ c, M.dy1 c N ω = 0 := fun c => linear_chg_zero M.L1 M.X0 noChange N ω hG1 hW1 hnc c
   have h2 : ∀ c, M.dz1 c N ω = 0 := fun c => bias_chg_zero M.y1 M.B1 M.ΔB1 M.dy1 N ω hB1 h1 c
   exact relu_chg_zero M.z1 M.dz1 N ω h2 c
 
-theorem mlp2_dh2_zero {N : ℝ} {ω : Ω N} (h : Mlp2Vanish M N ω) (c : Fin 3) : M.dh2 c N ω = 0 := by
+theorem mlp2_dh2_zero {N : ℝ} {ω : Ω N} (h : Mlp2Vanish M N ω) (c : Fin 4) : M.dh2 c N ω = 0 := by
   have h1 : ∀ c, M.dh1 c N ω = 0 := mlp2_dh1_zero M h
   obtain ⟨-, -, -, hG2, hW2, hB2⟩ := h
   have h2 : ∀ c, M.dy2 c N ω = 0 := fun c => linear_chg_zero M.L2 M.h1 M.dh1 N ω hG2 hW2 h1 c

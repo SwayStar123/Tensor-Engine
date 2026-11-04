@@ -9,8 +9,8 @@ Adam (`EngineOptimizer`) with the engine's derived parameterization (`derive_for
   * the model's channel decomposition of the trained network (exactly the Lean definitions `PNNet.state`, `db`, ...:
     base point = init, the last step and the grown part of every block) has the engine's exponents: the stream's change
     and every block change stay O(1) as width and depth grow (the blocks' own changes L^-1/2 per step at alpha = 1/2);
-  * the alpha = 1/2 hypothesis (aggregate cross terms of different blocks' PROPAGATED changes small next to their
-    diagonal): near 0 for independently initialised blocks, of order L - 1 (coherent) for tied blocks.
+  * the alpha = 1/2 hypothesis HDEPTH (aggregate cross terms of different blocks' PROP changes, through their init
+    maps, small next to their diagonal): near 0 for independently initialised blocks, of order L - 1 for tied blocks.
 """
 from __future__ import annotations
 
@@ -101,7 +101,7 @@ def test_trained_stack_has_the_engine_exponents(alpha):
 
 def test_propagated_change_cross_terms():
     """The alpha = 1/2 hypothesis of `prenorm_adam_trained_alpha_half`: the aggregate cross terms of the blocks'
-    propagated changes over their diagonal, (ms(Σ P_l) - Σ ms P_l) / Σ ms P_l, is small for independently initialised
+    prop changes over their diagonal, (ms(Σ P_l) - Σ ms P_l) / Σ ms P_l, is small for independently initialised
     blocks and of order L - 1 (the coherent reading) for tied blocks."""
     L = 8
     for alpha in ("1", "1/2"):

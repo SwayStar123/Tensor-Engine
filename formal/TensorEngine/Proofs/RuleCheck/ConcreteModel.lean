@@ -23,40 +23,30 @@ theorem nodeHyp_linearInit {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : 
     (hc : LinearInitClaims A r (q i) qy σ μ gr k (fans op).1 pg gs) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
   obtain ⟨s2, kk, n, qmu, qG, P, Gq, K, hs2, hkk, hn, hmu, hG, hP, hGq, ⟨ns2, nkk, nmu, nG, nP, nGq⟩,
-    ⟨nx, nxS, nxL, nxP⟩, ⟨nyS, nyL, nyP⟩, hF, hS, hL, hPr⟩ := hc
-  refine ⟨FwdHyp.prim (FwdHypPrim.linearInit hk hf hcoh hs2 hkk hn ⟨ns2, nx, nkk⟩ hF) rfl, ?_, nyS, nyL, nyP⟩
+    ⟨nx, nxc⟩, nyc, hF, hS, hL, hPr, hGr⟩ := hc
+  refine ⟨FwdHyp.prim (FwdHypPrim.linearInit hk hf hcoh hs2 hkk hn ⟨ns2, nx, nkk⟩ hF) rfl, ?_, nyc 0, nyc 1, nyc 2,
+    nyc 3⟩
   exact DeltaHyp.linear hk hst hrank hug hf hpg hmu hG hs2 hkk hP hGq
-    ⟨nx, nxS, nxL, nxP, nmu, nG, ns2, nkk, nGq, nP⟩ K hS hL hPr
+    ⟨nx, nxc, nmu, nG, ns2, nkk, nGq, nP⟩ K hS hL hPr hGr
 
 theorem nodeHyp_biasZero {op : OpInfo} {i : Nat} {μ gr : Exp} {ctx : Ctx} {q : Nat → ChangeQ} {qy : ChangeQ}
     (hk : op.kind = "bias") (hc : BiasZeroClaims A r (q i) qy μ gr) :
     NodeHyp A r ⟨op, [i], some ⟨none, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
-  obtain ⟨qb, qmu, K, hb, hmu, nb, nmu, ⟨nx, nxS, nxL, nxP⟩, ⟨nyS, nyL, nyP⟩, hF, hS, hL, hP⟩ := hc
-  refine ⟨FwdHyp.prim (FwdHypPrim.biasZero hk hb ⟨nx, nb⟩ K hF) rfl, ?_, nyS, nyL, nyP⟩
-  refine DeltaHyp.bias hk hmu (fun c => ?_) nmu K (fun c N hN => ?_)
-  · match c with
-    | 0 => exact nxS
-    | 1 => exact nxL
-    | 2 => exact nxP
-  · match c with
-    | 0 => exact hS N hN
-    | 1 => simpa [chq, muQ] using hL N hN
-    | 2 => simpa [chq, muQ] using hP N hN
+  obtain ⟨qb, qmu, K, hb, hmu, nb, nmu, ⟨nx, nxc⟩, nyc, hF, hS, hrest⟩ := hc
+  refine ⟨FwdHyp.prim (FwdHypPrim.biasZero hk hb ⟨nx, nb⟩ K hF) rfl, ?_, nyc 0, nyc 1, nyc 2, nyc 3⟩
+  refine DeltaHyp.bias hk hmu nxc nmu K (fun c N hN => ?_)
+  match c with
+  | 0 => exact hS N hN
+  | 1 => simpa [muQ] using hrest 1 (by decide) N hN
+  | 2 => simpa [muQ] using hrest 2 (by decide) N hN
+  | 3 => simpa [muQ] using hrest 3 (by decide) N hN
 
 theorem nodeHyp_relu {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "act") (hf : op.fn = "relu") (hc : ReluClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
-  obtain ⟨K, ⟨nx, nxS, nxL, nxP⟩, ⟨nyS, nyL, nyP⟩, hF, hS, hL, hP⟩ := hc
-  refine ⟨FwdHyp.prim (FwdHypPrim.actRelu hk hf nx K hF) hng, ?_, nyS, nyL, nyP⟩
-  refine DeltaHyp.act hk (fun c => ?_) K (fun c N hN => ?_)
-  · match c with
-    | 0 => exact nxS
-    | 1 => exact nxL
-    | 2 => exact nxP
-  · match c with
-    | 0 => exact hS N hN
-    | 1 => exact hL N hN
-    | 2 => exact hP N hN
+  obtain ⟨K, ⟨nx, nxc⟩, nyc, hF, hD⟩ := hc
+  refine ⟨FwdHyp.prim (FwdHypPrim.actRelu hk hf nx K hF) hng, ?_, nyc 0, nyc 1, nyc 2, nyc 3⟩
+  exact DeltaHyp.act hk nxc K hD
 
 /-! ### the 2-hidden-layer ReLU MLP -/
 
@@ -75,7 +65,7 @@ theorem Mlp2.evaluates : EvaluatesTo 1 Mlp2.ops Mlp2.vals := evaluatesTo_of_run 
     width-independent constant times width^(2 e) for the exponent e the engine derives: the inputs and hidden
     activations Θ(1)-bounded with Θ(1) changes, the output width^(-1/2) at init with an O(1) change. -/
 theorem mlp2_relu_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
-    (hx : ChangeR A r (q 0) (one, none, none, none))
+    (hx : ChangeR A r (q 0) (one, none, none, none, none))
     (hW_in : LinearInitClaims A r (q 0) (q 1) one one one one one one [one])
     (hb_in : BiasZeroClaims A r (q 1) (q 2) one one)
     (hh0 : ReluClaims A r (q 2) (q 3))

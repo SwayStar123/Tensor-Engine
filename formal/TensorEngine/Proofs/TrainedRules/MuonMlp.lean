@@ -58,7 +58,7 @@ theorem upperSum_flat_sizes (hr : ∀ a, 0 ≤ r a) {fi fo pos : Exp} {gs : List
 
 /-- **A trained layer's actions from Muon's executed step**, no independence: `ActionsHyp` with the model's flat gains. -/
 theorem actionsHyp_of_muon_layer (hr : ∀ a, 0 ≤ r a) {L : LinLayer Ω m nn} {X : ∀ N, Ω N → Fin (nn N) → ℝ}
-    {DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ} {σ k fi fo μ gr pos : Exp} {gs : List Exp} {E : ∀ N, Set (Ω N)}
+    {DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ} {σ k fi fo μ gr pos : Exp} {gs : List Exp} {E : ∀ N, Set (Ω N)}
     (hb : TBase L A r X DX σ k fi fo) (hug : (updateGains fi fo "flat" pos none).run {} = .ok (gs, {}))
     (hop : ∀ N, ∀ ω ∈ E N, OpBound (m N) (nn N) (64 * L.sd N ^ 2) (fun i j => L.W0 N i j ω))
     (hDz : ∀ c N ω, ω ∉ E N → DX c N ω = 0) (hMu : MuonLayer L A r μ gr) :

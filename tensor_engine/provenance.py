@@ -819,14 +819,14 @@ def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple
     parameter's own gradient reading (`rules.param_activation`) must read only regimes its op's `Primitive.stated`
     gives the parameter (raises otherwise)."""
     from . import primitives, rules
-    from .claims.core import ALL_INPUTS, claim_terms_used, claims_used, regimes_read
+    from .claims.core import claim_terms_used, claims_used, regimes_read
     from .roles import blocks
     flows = {}       # op -> (input, the regimes its gradient rests on) for each input the gradient reaches
     for op in graph.ops:                # at unit tensor scales: the regimes read and the flow do not depend on them
         p = scales[op.param.name] if op.param is not None else None
         with claims_used(), claim_terms_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, [ONE] * len(op.inputs), ONE, p, ONE if op.has_factor else None, assumptions)
-        flows[op] = [(t.name, tuple(dict.fromkeys(r for index, r in regimes if index in (i, ALL_INPUTS))))
+        flows[op] = [(t.name, tuple(dict.fromkeys(r for index, r in regimes if index == i)))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         if op.param is not None and op.param.trainable:
             with claims_used(), claim_terms_used(), regimes_read(1) as regimes:      # one gradient: the parameter's
@@ -1124,13 +1124,14 @@ def damp_propagation(old: Propagation, new: Propagation, weight) -> Propagation:
 def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
     """Aitken's extrapolation of three successive damped iterates to their limit, per use and per axis: exact when the
     shares move along one linear piece of the (piecewise linear) map, where the damped sequence is geometric. A use whose
-    share is None in any of the three, or does not move, keeps its latest value. None if nothing moves."""
+    share is None or an envelope in any of the three, or does not move, keeps its latest value. None if nothing
+    moves."""
     a, b, c = trail[-3:]
     uses = sorted({u for p in (a, b, c) for u, _ in p.shares})
     shares = []
     for use in uses:
         x0, x1, x2 = a.share(use), b.share(use), c.share(use)
-        if x0 is None or x1 is None or x2 is None:
+        if not all(isinstance(x, Mono) for x in (x0, x1, x2)):
             shares.append((use, x2))
             continue
         d1, d2 = x1 - x0, x2 - x1

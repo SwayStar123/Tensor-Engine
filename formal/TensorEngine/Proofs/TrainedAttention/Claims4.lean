@@ -37,8 +37,9 @@ theorem down_pointwise (S : Scales A r p V H D T ed hk) (R : RandHyps A r p V H 
       (p.aO N ^ 2 + p.gO N ^ 2) * chq (q9 A r p V H D T net E β KS M0 M1) 1 N) + p.ko N ^ 2 *
       rho (PS H D) (NW A r) N * p.sO N ^ 2 * PS H D N * chq (q9 A r p V H D T net E β KS M0 M1) 0 N) ∧
     meanSquare (H N * D N) ((net N ω).dO 2) ≤ 3 * (p.ko N ^ 2 * rho (PS H D) (NW A r) N * p.sO N ^ 2 * PS H D N *
-      chq (q9 A r p V H D T net E β KS M0 M1) 2 N + (nd H D N : ℝ) ^ 2 * (p.ko N ^ 2 * rho (PS H D) (NW A r) N *
-      (p.aO N ^ 2 + p.gO N ^ 2) * chq (q9 A r p V H D T net E β KS M0 M1) 2 N)) := by
+      (chq (q9 A r p V H D T net E β KS M0 M1) 2 N + chq (q9 A r p V H D T net E β KS M0 M1) 3 N)) ∧
+    meanSquare (H N * D N) ((net N ω).dO 3) ≤ 3 * ((nd H D N : ℝ) ^ 2 * (p.ko N ^ 2 * rho (PS H D) (NW A r) N *
+      (p.aO N ^ 2 + p.gO N ^ 2) * (chq (q9 A r p V H D T net E β KS M0 M1) 2 N + chq (q9 A r p V H D T net E β KS M0 M1) 3 N))) := by
   have hC := R.cond N hN ω hω
   have hNW := NW_pos (A := A) (r := r) N hN
   obtain ⟨-, -, -, -, hZ, hdZ⟩ := attn_chain A r p V H D T N β KS M0 M1 (Zf V H D T net E) hNW (net N ω) hC
@@ -47,16 +48,17 @@ theorem down_pointwise (S : Scales A r p V H D T ed hk) (R : RandHyps A r p V H 
   have hn : 0 < H N * D N := Nat.mul_pos hH hD
   have hko : (net N ω).ko = p.ko N := hC.mult.2.2.2.2.1
   have hPS : PS H D N = 64 * (((H N * D N : ℕ) : ℝ) + ((H N * D N : ℕ) : ℝ) ^ 2 / ((H N * D N : ℕ) : ℝ)) := rfl
-  obtain ⟨h1, h2, h3, h4⟩ := linQ_dominates hn hn (net N ω).ko (p.sO N) (p.aO N) (p.gO N) (net N ω).Wo (net N ω).Go
+  obtain ⟨h1, h2, h3, h4, h5⟩ := linQ_dominates hn hn (net N ω).ko (p.sO N) (p.aO N) (p.gO N) (net N ω).Wo (net N ω).Go
     (net N ω).dWo hC.opO hC.eO.1 hC.eO.2 (net N ω).Z (net N ω).dZ (rho (PS H D) (NW A r) N) (PS H D N) (NW A r N)
     (meanSquare (H N * D N) (net N ω).Z) (fun c => chq (q9 A r p V H D T net E β KS M0 M1) c N) le_rfl hdZ hPS
     (one_le_rho _ _ _) (P_le_rho _ _ N hNW)
-  rw [hko] at h1 h2 h3 h4
-  refine ⟨hZ, hdZ, ?_, ?_, ?_, ?_⟩
+  rw [hko] at h1 h2 h3 h4 h5
+  refine ⟨hZ, hdZ, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [Inst.o, hko]; exact h1
   · simp only [Inst.dO, hko]; exact h2
   · simp only [Inst.dO, hko]; exact h3
   · simp only [Inst.dO, hko]; exact h4
+  · simp only [Inst.dO, hko]; exact h5
 
 end Down
 

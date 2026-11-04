@@ -185,7 +185,7 @@ POSITIONS_EFFECTIVE = Claim(
                "by the number K of positions: a test position whose own backward signal is small against the others' "
                "has P_eff >> K (its update is incoherent), so P_eff is the energy share of x_q's own gradient, "
                "not a count. (b) Independent positions (S = I, `idMat`): γ = g_q, w = Sum_k g_k², S_qq = 1; with "
-               "equal backward signals γ² K = S_qq w, i.e. P_eff = K (the batch x positions count of the engine's "
+               "equal nonzero backward signals P_eff = S_qq w/γ² = K (the batch x positions count of the engine's "
                "default reading). (c) Equally correlated positions (unit variance, pairwise correlation ρ ∈ [0, 1], "
                "`equiMat`, backward signals all equal): γ = 1 + (K − 1) ρ, w = K (1 + (K − 1) ρ), S_qq = 1, so "
                "P_eff = K / (1 + (K − 1) ρ) ∈ [1, K], P_eff ≤ 1/ρ: it SATURATES at 1/ρ however many positions "
@@ -202,8 +202,8 @@ POSITIONS_EFFECTIVE = Claim(
     §posGamma A g q ^ 2 ≤ §gram A q q * §posVar A g) ∧
 (∀ (K : ℕ) (g : Fin K → ℝ) (q : Fin K),
     §posGamma (§idMat K) g q = g q ∧ §posVar (§idMat K) g = ∑ k, g k ^ 2 ∧ §gram (§idMat K) q q = 1) ∧
-(∀ (K : ℕ) (c : ℝ) (q : Fin K),
-    §posGamma (§idMat K) (fun _ => c) q ^ 2 * K = §gram (§idMat K) q q * §posVar (§idMat K) (fun _ => c)) ∧
+(∀ (K : ℕ) (c : ℝ) (q : Fin K), c ≠ 0 →
+    §gram (§idMat K) q q * §posVar (§idMat K) (fun _ => c) / §posGamma (§idMat K) (fun _ => c) q ^ 2 = K) ∧
 (∀ (K : ℕ) (ρ : ℝ), 0 ≤ ρ → ρ ≤ 1 → ∀ q : Fin K,
     §posGamma (§equiMat K ρ) (fun _ => 1) q = 1 + (K - 1) * ρ ∧
     §posVar (§equiMat K ρ) (fun _ => 1) = K * (1 + (K - 1) * ρ) ∧ §gram (§equiMat K ρ) q q = 1) ∧

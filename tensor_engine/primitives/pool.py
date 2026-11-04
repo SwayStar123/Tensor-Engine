@@ -28,22 +28,33 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rules
-from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
+from .. import provenance, rulelang, rules
+from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, TRAINED_GAIN_READING, Coherence, JointLaw,
+                           Stated)
 from ..capture import Law, averaged
-from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEAN_PLUS_NOISE
-from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
-from .base import Dependence, Primitive, RegimeRead, rescaled, weight_std
+from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
+                        Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
+from .base import Accumulation, Dependence, Primitive, Sums, backward_coherence, rescaled, weight_gradient, weight_std
 
 SPREAD_POOLING = Stated(
     "spread pooling",
     "a softmax pooling's weights are spread over its block (logits whose range is O(1), as at init: each weight "
     "~ 1/n, sum w^2 ~ 1/n); sharp pooling (weights on O(1) of the n entries) keeps the values' independent part (an "
     "output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then under-estimate. Only a growing "
-    "block size makes this an exponent; at a fixed r it is a constant",
+    "block size makes this an exponent; at a fixed r it is a constant. The derivative readings also take the values "
+    "not concentrated on their weighted mean (their centred part at their own scale)",
     consequence=("convex_mean_plus_noise",))
+
+
+SIZE = Var("block_size")        # how the entries pooled per output grow (2r with overlap: the same exponent)
+WEIGHT = Term(claim("BLOCK_SOFTMAX_WEIGHTS", size=SIZE), 0, 1)
+
+
+def _moved(change: Expr) -> Expr:
+    """The weights' change from a change of the logits (or of the bias)."""
+    return present("BLOCK_SOFTMAX_DERIVATIVE", v=change, size=SIZE)
 
 
 class Pool(Primitive):
@@ -53,13 +64,14 @@ class Pool(Primitive):
         "and centered-value second moments depend on the logits and positional bias laws; "
         "overlap also gives the boundary block a different number of finite entries")
 
-    claims = ("BLOCK_SOFTMAX_WEIGHTS", "BLOCK_SOFTMAX_DERIVATIVE", "CONVEX_MEAN_PLUS_NOISE")
-    assumes = (SPREAD_POOLING,)
+    assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
 
     builders = ("pool",)
 
+    sums = Sums.DECLARED
+
     def stated(self, op, assumptions=None):
-        return self.assumes + (() if assumptions is None else rules.value_change_stated(_size(op), assumptions))
+        return self.assumes + (() if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
@@ -96,48 +108,48 @@ class Pool(Primitive):
     def capture_stated(self, op, laws, scales):
         return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
+    def sum_rule(self, op, d):
+        """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the
+        spread weight times a value, their gain the forward and change rules': a trained reading once the values,
+        logits or bias change) and, backward, the softmax's sum_j p_j (g v)_j (`backward_coherence`); a positional
+        bias's gradient: slot j's over the batch x T / r blocks, 1 / r of the logits' uses."""
+        size, (values, logits), out = semantics.quantity(SIZE, op), op.inputs, op.output.name
+        weight = semantics.quantity(WEIGHT, op)
+        changes = [d.delta.get(t.name) for t in op.inputs] + [None if op.param is None else d.params[op.param.name].mu]
+        trained = (TRAINED_GAIN_READING,) if any(c is not None for c in changes) else ()
+        sums = (Accumulation("denominator", size, rules.aligned_gain(size, Coherence.ALIGNED)),
+                Accumulation("pooled values", size, d.trained(out) - weight - d.trained(values.name),
+                             (SPREAD_POOLING,) + trained))
+        if d.grad.get(out) is not None and d.grad.get(logits.name) is not None:
+            how, stated = backward_coherence(d)
+            sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated),)
+        if op.param is not None and op.param.trainable:
+            # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
+            sums += (weight_gradient(op, d, d.graph.positions - size, -size),)
+        return sums
+
     # ----- theory ----------------------------------------------------------------------------------------------------
-    def declared_regime_reads(self, op):
-        return (RegimeRead(1, "logits"), *((RegimeRead(None, "positional bias"),) if op.param else ()))
-
-    def forward(self, op, xs, p, ctx):
-        x, z = xs
-        size = _size(op)
-        # a convex combination of the block's values: their common part (relative size n^-beta/2,
-        # value_independence; the whole scale where the logits meet the values, `rules.average_coherence`, the bound of
-        # claims.ATTEND_COHERENT_BOUND per channel) is kept,
-        # the rest averages down by n^-1/2 (claims.CONVEX_MEAN_PLUS_NOISE)
-        a = ctx.assumptions
-        common = -rules._effective_count(size, rules.average_coherence(op, a, a.value_independence)) / 2
-        return rules._prune(CONVEX_MEAN_PLUS_NOISE.exponent(size=size, mean=x + common, noise=x))
-
-    def delta(self, op, xs, dxs, p, ctx):
-        x, z = xs
-        dx, dz = dxs
-        db = p.mu if p is not None else None
-        for change, what in ((dz, "logits' change"), (db, "positional bias's change")):
-            if change is not None:
-                rules._bounded(ctx, op, change, what)
-        size = _size(op)
+    rule_set = rulelang.RuleSet(
+        "pool",
+        # a convex combination of the block's values: their common part (relative size n^-beta/2, value_independence;
+        # the whole scale where the logits meet the values, `rules.average_coherence`, the bound of
+        # claims.ATTEND_COHERENT_BOUND per channel) is kept, the rest averages down by n^-1/2
+        # (claims.CONVEX_MEAN_PLUS_NOISE)
+        forward=Do(Regime(1, "logits"), Do(If(Flag("owns_param"), Regime(None, "positional bias"), NOTHING), Prune(
+            claim("CONVEX_MEAN_PLUS_NOISE", size=SIZE, noise=X,
+                  mean=Sum(X, If(COHERENT_AVERAGE, common_part(SIZE, "aligned"),
+                                 common_part(SIZE, Str("value_independence")))))))),
         # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); the
-        # change of the average as attention's (`rules.averaged_product_delta`)
-        (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
-        moved = [t for change in (dz, db) if change is not None
-                 for t in BLOCK_SOFTMAX_DERIVATIVE.exponent(v=change, size=size)]
-        return rules.averaged_product_delta(weight, moved, x, dx, size, ctx.assumptions)
-
-    def backward(self, op, xs, g, p, factor, a):
-        size = _size(op)
+        # change of the average as attention's (`averaged_product_delta`)
+        delta=Do(Require(Change(1), "logits' change of {kind} {name} must be O(1)"),
+                 Do(Require(UPDATE, "positional bias's change of {kind} {name} must be O(1)"),
+                    averaged_product_delta(WEIGHT, Cat(_moved(Change(1)), _moved(UPDATE)), X, DX, SIZE))),
         # dv_j = p_j g (each value entry feeds one output entry); dz_j = p_j (v_j - out) g, the softmax derivative of
-        # the values times g (claims.BLOCK_SOFTMAX_DERIVATIVE)
-        (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
-        (d_logits,) = BLOCK_SOFTMAX_DERIVATIVE.exponent(v=g + xs[0], size=size)
-        return [g + weight, d_logits]
-
-    def param_activation(self, op, xs, a, factor=ONE):
+        # the values times g
+        backward=(Sum(G, WEIGHT), Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=Sum(G, X), size=SIZE), 0, 1)),
         # the bias's gradient (per position) is the logits': p_j (v_j - out) times the output gradient
-        (d_bias,) = BLOCK_SOFTMAX_DERIVATIVE.exponent(v=xs[0], size=_size(op))
-        return d_bias
+        param_activation=Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=X, size=SIZE), 0, 1))
+    claims = rule_set.claims()
 
     def param_roles(self, op):
         return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
@@ -153,8 +165,9 @@ class Pool(Primitive):
 
     def dependence(self, op):
         # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values (and, over a fixed block, the input
-        # they share, as attend's), averaged over the block
-        return Dependence(((0, 1),), averaged=_size(op), given_input=not provenance.count_grows(_size(op)))
+        # they share, as attend's), averaged over the block (2r entries with overlap: the same exponent)
+        size = op.attrs["block"].size
+        return Dependence(((0, 1),), averaged=size, given_input=not provenance.count_grows(size))
 
     # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
     def forward_zero(self, op, z, pz):
@@ -277,9 +290,9 @@ class Pool(Primitive):
             builder.record_param(name, weight)
         out = builder.g.pool(values.tensor, logits.tensor, block, node.name, overlap=overlap, bias=name,
                              out=builder.feat_dims(axes), zero_init=bool(name) and builder.is_zero(name))
-        if name:
-            feature_axes = tuple(i for i, axis in enumerate(axes) if axis.role == "feat")
-            out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
+        if name:     # the logits' count, as the builder's: the bias's gradient reads 1 / r of it (`sum_rule`)
+            feature_axes = tuple(i for i, axis in enumerate(logits.axes) if axis.role == "feat")
+            out.producer.attrs["uses"] = builder.parameter_uses(node.args[1].name, feature_axis=feature_axes)
         return Value(out, axes)
 
 
@@ -309,11 +322,6 @@ def _slots(op, step):
     (_, logit_index), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[1], step.shapes)
     finite = gather_constants([logit_index], inserted, step.constants[1:]) != float("-inf")
     return value_index, values, logit_index, finite
-
-
-def _size(op) -> Mono:
-    """How the number of entries pooled per output grows: the block size (2r with overlap: the same exponent)."""
-    return op.attrs["block"].size
 
 
 def pool(values, logits, ratio: int, bias=None, overlap: bool = False):

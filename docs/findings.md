@@ -4,7 +4,18 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-01)
+## Current beliefs (summary; updated 2026-11-04)
+
+Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
+effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
+
+A matrix whose fan-out grows faster than its fan-in along one axis and slower along another has the coupled init
+min(fan_in^-1/2, fan_out^1/2 / fan_in), derived as an envelope. Zero-init writes into a stream whose start vanishes at
+init are bounded at the start's trained scale for steps not growing with the gradient (ray-checked for Adam and Muon;
+SGD keeps the init), stated to hold above a crossover width: w_base (init / aligned change)^2 from base constants, 135
+at HDiT's check settings, reached only at 512 because the aligned change shrinks below it; above it merge / split fit
+flat but three outer and middle writers grow with width (findings 2026-11-02). HDiT's four-axis CPU transfer passes no gate on a noisy proxy; above
+it the optimum holds along width_outer and drifts like SP's along width_mid (findings 2026-11-01).
 
 At a frozen parameter with iid Gaussian innovations, weak force f/s = φ/√K and eps co-scaled with the noise, Adam's
 batch / duration exponents in all three memory classes equal `sde.schedule`'s (Lean, Θ only; explicit bounds for K ≥ φ²:
@@ -78,11 +89,13 @@ Feature means and sums are fixed linear maps with fan-in equal to the product of
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
 sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
 
-Under Muon or HyperP, a router at its per-axis rule has a vanishing trained score scale where its expert count and
-input width grow together, although either coordinate axis alone is nondegenerate. The sampled joint rule avoids it and
-is returned where its evaluation settles (the MoE block), not in the frontier replicas (their residual streams do not
-settle at it). A finite-width shipped-path measurement leaves Adam consistent with its shuffled-alignment null; Muon's
-contrast lies at the empirical interval boundary and remains unresolved at the calibration's Monte Carlo resolution.
+Under Muon or HyperP, a router at the per-axis product rule would have a vanishing trained score scale where its
+expert count and input width grow together, although either coordinate axis alone is nondegenerate. The joint-ray rule
+(crossed fans solved on the ray: n^-1/2 on experts = width) avoids it and is returned where its evaluation settles
+(the MoE block), not in the frontier replicas (their residual streams do not settle at it). At the joint-ray init a
+finite-width shipped-path measurement leaves both Adam and Muon consistent with their shuffled-alignment nulls (the
+init reading of the score-gradient sum), resolved from the aligned training reading
+([log](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)).
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
@@ -216,7 +229,8 @@ before they are relied on.
   2026-10-10 are eps-dominated linear-regime evidence for those checked rows, not validations of normalized Adam or a
   claim about every Adam parameter. Momentum non-cancellation is explicit. Built-gradient exponents are conditional on
   the reported `BUILT_DERIVATIVE_ORDER` generic-operating-point assumption; a structurally vanishing primitive makes the
-  result undetermined. Not explained: tied-head `k_norm` and PR #5's damped mHC recovery.
+  result undetermined. Not explained: PR #5's damped mHC recovery. The tied-head qk-norm gains are not damped
+  asymptotically: a Stein term through ln_f gives an r^0 init gradient the INIT reading misses (2026-10-25).
 - **Engine exponents match the real computation.**
   - Contraction premises describe the shipped numeric path: an ideal strict bound is unresolved when float execution
     can attain one, and value-preserving primitive rules carry established bounds without changing them.
@@ -250,9 +264,8 @@ before they are relied on.
     $\alpha=\beta=\min(\beta_0,2)$ and that joint optimisation cannot yield Power Lines' polynomial horizon, although
     a fixed-$\eta$ fit can. The global asymptotics still need proof; arm-D / arm-N validation needs a JUPITER Slurm
     bundle.
-  - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 30 op
-    kinds in about 159k queries. A coverage gate lists the 4 frontier kinds and 6 activations that are not modelled
-    yet. The pretrained-weight drift from cloud
+  - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers all 42
+    op kinds and every activation, and the rules are generated from the engine's rule sets. The pretrained-weight drift from cloud
     task T5 was closed in T14.
   - **Trained networks without the gradient-independence assumption:** the derived exponents bound
     - the 2-layer relu MLP (Adam, Muon);
@@ -310,6 +323,9 @@ before they are relied on.
     the parameter's lr nor removes the stated capture contract. Normalised residuals join the learned-step-scaled
     branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
     width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
+  - Fixed-K Newton–Schulz is polar below an absolute rank a^(2K) ≈ 2.4e5 and linear above (`branch="linear"`: lr
+    x r^1/2, only on a derived diffuse input law); momentum lifts ~k* B P directions (k* ≈ 100 at 0.95), constant in
+    t and width (2026-10-25).
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
     architecture/input dependent and correlated routing, products and several KDA operations remain unknown. The
     dense-linear identity does not cover convolutional or shared-use gradients.
@@ -326,6 +342,8 @@ before they are relied on.
     transfers along width and depth (four gates pass, three noise-limited, close to the limits); with no clipping and
     no 1-D decay the engine is within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds) and trails it
     on ViT, as μP does.
+  - That ViT gap is per-role base constants carried by the engine's exponents (task 42, 2026-11-01; post hoc, not
+    fully), no calibrated exponent; SP's single lr is no ceiling either (Llama, 3/3 seeds). Lead: Llama's norm-gain lr.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
   - SP drifts as theory predicts.
@@ -439,22 +457,31 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
+- [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)
+- [The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds](findings_log.md#2026-11-04--the-particle-noise-tests-power-on-the-dropout-residue-is-10-of-60-under-the-hashed-replica-seeds)
 - [Attention-mask zero parts not consistent with zero: W_v's between-sequence part at i.i.d. targets](findings_log.md#2026-11-03--attention-mask-zero-parts-not-consistent-with-zero-w_vs-between-sequence-part-at-iid-targets)
 - [Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds)
 - [A tied head's own-row term is derived; its coherent exponent holds only once d ≳ V](findings_log.md#2026-11-03--a-tied-heads-own-row-term-is-derived-its-coherent-exponent-holds-only-once-d--v)
 - [An average over a growing count whose operands meet is a coherent sum](findings_log.md#2026-11-03--an-average-over-a-growing-count-whose-operands-meet-is-a-coherent-sum)
+- [Depth-tied hyper-residual writes are one vector: their depth sum is L](findings_log.md#2026-11-02--depth-tied-hyper-residual-writes-are-one-vector-their-depth-sum-is-l)
 - [Weighted reads of one input's maps over a growing count do not average down](findings_log.md#2026-11-02--weighted-reads-of-one-inputs-maps-over-a-growing-count-do-not-average-down)
 - [A softmax router's gradient is dense under unnormalised top-k weights](findings_log.md#2026-11-02--a-softmax-routers-gradient-is-dense-under-unnormalised-top-k-weights)
 - [At every horizon the order-one one-step optimum stays a zero-loss optimum, and the kernel benchmark is 1/K, not 1/(TK)](findings_log.md#2026-11-02--at-every-horizon-the-order-one-one-step-optimum-stays-a-zero-loss-optimum-and-the-kernel-benchmark-is-1k-not-1tk)
 - [At an order-one target the one-step loss-minimising lr on [1/4, 5] ∋ 1/K is more than twice the frozen-kernel optimum](findings_log.md#2026-11-02--at-an-order-one-target-the-one-step-loss-minimising-lr-on-14-5--1k-is-more-than-twice-the-frozen-kernel-optimum)
 - [SP's one-step argmin collapse depends on the selection](findings_log.md#2026-11-02--sps-one-step-argmin-collapse-depends-on-the-selection)
+- [HDiT's grown-start crossover: w* ≈ 135 at the coordinate check's lr, reached only at 512; above it merge / split fit flat](findings_log.md#2026-11-02--hdits-grown-start-crossover-w--135-at-the-coordinate-checks-lr-reached-only-at-512-above-it-merge--split-fit-flat)
 - [A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm](findings_log.md#2026-11-01--a-mean-over-the-width-of-entries-sharing-a-mean-is-θ1-not-n-½-fixed-fan-ins-share-their-inputs-norm)
+- [HDiT on CPU along four axes: no sweep passes its gate; above the proxy the engine's optimum holds along width_outer, drifts like SP's along width_mid](findings_log.md#2026-11-01--hdit-on-cpu-along-four-axes-no-sweep-passes-its-gate-above-the-proxy-the-engines-optimum-holds-along-width_outer-drifts-like-sps-along-width_mid)
+- [Per-role lr on ViT and Llama: per-role base constants, no calibrated exponent; SP's single lr is no ceiling either](findings_log.md#2026-11-01--per-role-lr-on-vit-and-llama-per-role-base-constants-no-calibrated-exponent-sps-single-lr-is-no-ceiling-either)
 - [KinksOK alone gives no n^-1/2 rate for relu programs; a margin condition does](findings_log.md#2026-11-01--kinksok-alone-gives-no-n-12-rate-for-relu-programs-a-margin-condition-does)
 - [Usable proved widths come from coupling the executed program to its limit, not from the general master theorem](findings_log.md#2026-11-01--usable-proved-widths-come-from-coupling-the-executed-program-to-its-limit-not-from-the-general-master-theorem)
 - [At α = 1 one trained step forgets the hidden init weights on joint width–depth rays](findings_log.md#2026-11-01--at-α--1-one-trained-step-forgets-the-hidden-init-weights-on-joint-widthdepth-rays)
 - [The lexicographic maximum does not transfer to the shipped lr](findings_log.md#2026-11-01--the-lexicographic-maximum-does-not-transfer-to-the-shipped-lr)
+- [Lean audit: unstated attainment premises, and HDEPTH assumed incoherent grown maps](findings_log.md#2026-11-01--lean-audit-unstated-attainment-premises-and-hdepth-assumed-incoherent-grown-maps)
 - [The width limit holds for all time on a basin, not at a duration-scaled lr](findings_log.md#2026-11-01--the-width-limit-holds-for-all-time-on-a-basin-not-at-a-duration-scaled-lr)
 - [Writes identical in every block add coherently](findings_log.md#2026-10-31--writes-identical-in-every-block-add-coherently)
+- [HDiT merge / split: the inits couple the two widths; zero-init writes into a stream after a readout were capped by its init](findings_log.md#2026-10-31--hdit-merge--split-the-inits-couple-the-two-widths-zero-init-writes-into-a-stream-after-a-readout-were-capped-by-its-init)
 - [Proved finite-width rates certify the n^-1/2 exponent, not a usable width beyond the first layers](findings_log.md#2026-10-31--proved-finite-width-rates-certify-the-n-12-exponent-not-a-usable-width-beyond-the-first-layers)
 - [In the width limit at fixed ε₀, W_Q and W_K get no first Adam update; every other group does (small lr)](findings_log.md#2026-10-31--in-the-width-limit-at-fixed-ε₀-w_q-and-w_k-get-no-first-adam-update-every-other-group-does-small-lr)
 - [Without rank stability the NETSOR⊤+ gap is bounded moments; TP3's NoRS proof does not close it](findings_log.md#2026-10-31--without-rank-stability-the-netsor-gap-is-bounded-moments-tp3s-nors-proof-does-not-close-it)
@@ -467,6 +494,8 @@ before they are relied on.
 - [Hidden matrices are universal; vector-like parameters are not](findings_log.md#2026-10-31--hidden-matrices-are-universal-vector-like-parameters-are-not)
 - [Depth coherence on the joint ray: α = 1 upper-bound exponents hold for every history; α = ½ coherence stays bounded (κ ≤ 1.6) but untheorised](findings_log.md#2026-10-31--depth-coherence-on-the-joint-ray-α--1-upper-bound-exponents-hold-for-every-history-α--½-coherence-stays-bounded-κ--16-but-untheorised)
 - [The readout's coherent term can vanish for a monotone non-odd activation](findings_log.md#2026-10-31--the-readouts-coherent-term-can-vanish-for-a-monotone-non-odd-activation)
+- [A renormalised stream forgets its writes at rate c^2, not c](findings_log.md#2026-10-30--a-renormalised-stream-forgets-its-writes-at-rate-c2-not-c)
+- [lint's precision findings hold on executed low-precision training; the zero-init readout bias does not](findings_log.md#2026-10-30--lints-precision-findings-hold-on-executed-low-precision-training-the-zero-init-readout-bias-does-not)
 - [At a nonzero limit gradient the first Adam step has a limit even at ε = 0](findings_log.md#2026-10-30--at-a-nonzero-limit-gradient-the-first-adam-step-has-a-limit-even-at-ε--0)
 - [Act-generic Adam limits need no bounded act; relu Adam needs a no-atom device, disjoint supports give it for batches](findings_log.md#2026-10-30--act-generic-adam-limits-need-no-bounded-act-relu-adam-needs-a-no-atom-device-disjoint-supports-give-it-for-batches)
 - [A zero input breaks batch ReLU's syntactic KinksOK; at one step it is the only obstruction](findings_log.md#2026-10-30--a-zero-input-breaks-batch-relus-syntactic-kinksok-at-one-step-it-is-the-only-obstruction)
@@ -502,8 +531,19 @@ before they are relied on.
 - [Trained transport is open: decoupling fails, and ReLU flip sets leave a square-root coupling](findings_log.md#2026-10-29--trained-transport-is-open-decoupling-fails-and-relu-flip-sets-leave-a-square-root-coupling)
 - [Alpha-half drift is a finite-depth correction; its lr non-linearity is a |lr| kink and a chord (heuristic)](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord-heuristic)
 - [Normalised-stream attention: the score read is a forced corner; transport is flat in depth](findings_log.md#2026-10-29--normalised-stream-attention-the-score-read-is-a-forced-corner-transport-is-flat-in-depth)
+- [Muon's FLAT premise fails wherever the counted rank grows at fixed B P](findings_log.md#2026-10-29--muons-flat-premise-fails-wherever-the-counted-rank-grows-at-fixed-b-p)
 - [Gain lr rests on attained step magnitude, not cotangent alignment](findings_log.md#2026-10-28--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)
 - [Desiderata split change bounds at their terms; infeasible solves name a canonical minimal conflict](findings_log.md#2026-10-28--desiderata-split-change-bounds-at-their-terms-infeasible-solves-name-a-canonical-minimal-conflict)
+- [SGD's batch and duration lr ignored heavy ball's gain](findings_log.md#2026-10-27--sgds-batch-and-duration-lr-ignored-heavy-balls-gain)
+- [A bias-corrected EMA's step RMS scales with max(1 - beta, B/D)](findings_log.md#2026-10-27--a-bias-corrected-emas-step-rms-scales-with-max1---beta-bd)
+- [Low-precision update stagnation follows the stall law](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)
+- [Stochastic rounding competes with batch noise where round-to-nearest stalls](findings_log.md#2026-10-27--stochastic-rounding-competes-with-batch-noise-where-round-to-nearest-stalls)
+- [Accumulation error relative to the result does not need the condition number](findings_log.md#2026-10-27--accumulation-error-relative-to-the-result-does-not-need-the-condition-number)
+- [Range: unit scaling fixes stored weights but not gradients or updates](findings_log.md#2026-10-27--range-unit-scaling-fixes-stored-weights-but-not-gradients-or-updates)
+- [The tied head's qk-norm init gradient has an r^0 Stein term through the final norm](findings_log.md#2026-10-25--the-tied-heads-qk-norm-init-gradient-has-an-r0-stein-term-through-the-final-norm)
+- [The 1.4x noise cutoff called real seed-random terms noise](findings_log.md#2026-10-25--the-14x-noise-cutoff-called-real-seed-random-terms-noise)
+- [Muon's Newton–Schulz crossover is an absolute rank; momentum lifts a bounded number of lags](findings_log.md#2026-10-25--muons-newtonschulz-crossover-is-an-absolute-rank-momentum-lifts-a-bounded-number-of-lags)
+- [Growing-output CLT terms need per-source output axes, and their base correlation](findings_log.md#2026-10-25--growing-output-clt-terms-need-per-source-output-axes-and-their-base-correlation)
 - [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)

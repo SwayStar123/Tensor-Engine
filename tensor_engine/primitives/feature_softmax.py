@@ -20,8 +20,9 @@ from ..assumptions import Stated
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
-from .base import SCALE, Dependence, Primitive
-from .softmax import mean_sum_p2, softmax_draws
+from ..rulelang import semantics
+from .base import SCALE, Dependence, Primitive, Sums, gradient_formed
+from .softmax import mean_sum_p2, softmax_draws, softmax_sums
 
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
@@ -43,6 +44,8 @@ class FeatureSoftmax(Primitive):
     assumes = (SPREAD_MEMBERS,)
 
     builders = ("feature_softmax",)
+
+    sums = Sums.DECLARED
 
     @staticmethod
     def feature_softmax(graph: Graph, x: Tensor, over: Dim, name: str) -> Tensor:
@@ -67,6 +70,9 @@ class FeatureSoftmax(Primitive):
         if dim != op.attrs["over"]:
             return True
         return SCALE if op.output.dims == (dim,) else False
+
+    def sum_rule(self, op, d):
+        return softmax_sums(semantics.quantity(OVER, op), d, gradient_formed(op, d, 0))
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",

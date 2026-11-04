@@ -29,10 +29,12 @@ import numpy as np
 import torch
 from torch import nn
 
+from experiments.precision_emulation import FORMAT_OF
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.compounding import (Base, Execution, Grid, accumulation_path, constant_level, exponents,
+from tensor_engine.compounding import (Base, Execution, accumulation_path, constant_level, exponents,
                                        flush_gradient, flushed_fraction, freezes, onsets, ratchet_path, update_bias,
                                        vanishes)
+from tensor_engine.formats import FP32
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.torch_optim import EngineOptimizer
@@ -42,16 +44,8 @@ BETAS = (0.9, 0.999)
 D_IN = 16
 
 
-def grid(dtype) -> Grid:
-    info = torch.finfo(dtype)
-    return Grid(Fraction(info.eps) / 2, Fraction(info.smallest_normal) * Fraction(info.eps))
-
-
 def f32(x: float) -> Fraction:
     return Fraction(float(np.float32(x)))
-
-
-FP32 = grid(torch.float32)
 
 
 def adam(p, path: str, beta2: float = BETAS[1], lr: float = 1e-3, eps: float = 1e-8):
@@ -84,7 +78,7 @@ def kernels():
                 m /= 1 - BETAS[0] ** steps
                 execution = Execution.ONE_STEP if path == "fused" else Execution.TWO_STEP
                 decay = Fraction(float(torch.tensor(beta2, dtype=dtype))) if path == "foreach" else f32(beta2)
-                level, stop = constant_level(1, decay, f32(1 - beta2), grid(dtype), FP32, execution, steps)
+                level, stop = constant_level(1, decay, f32(1 - beta2), FORMAT_OF[dtype], FP32, execution, steps)
                 print(f"  {str(dtype)[6:]:9s} beta2 {beta2} {path:9s} measured {measured:.4f}  model ({execution}) "
                       f"{float(level) / (1 - beta2 ** steps):.4f} (stops at step {stop})  step ratio "
                       f"{1 / math.sqrt(measured):.3f}  m / (1 - beta1^t) {m:.4f}")
@@ -112,8 +106,8 @@ def stream(variances, dtype, beta2, seed, n=16384):
 def noise():
     steps, marks = 30000, (300, 1000, 3000, 10000, 30000)
     for dtype, beta2 in ((torch.bfloat16, 0.999), (torch.bfloat16, 0.99), (torch.float16, 0.999)):
-        store = grid(dtype)
-        frozen = freezes(f32(beta2), store.u)
+        store = FORMAT_OF[dtype]
+        frozen = freezes(f32(beta2), store.unit_roundoff)
         path = ratchet_path([1.0] * steps, beta2, 1 - beta2, store) if frozen else None
         runs = [stream([1.0] * steps, dtype, beta2, seed) for seed in SEEDS]
         print(f"{str(dtype)[6:]} beta2 {beta2}: frozen {frozen}; entries whose v ever decreased "
@@ -128,7 +122,7 @@ def noise():
 
 def shift():
     before, after = 3000, 6000
-    store = grid(torch.bfloat16)
+    store = FORMAT_OF[torch.bfloat16]
     for name, variances in (("drop 100x", [1.0] * before + [0.01] * after),
                             ("spike 30x once", [1.0] * before + [900.0] + [1.0] * (after - 1))):
         path = ratchet_path(variances, 0.999, 0.001, store)
@@ -227,7 +221,7 @@ def update():
     deciles (weighted by size). The feedback: each arm's ``short``-step displacement projected on the null's,
     sum(dW sign(dW_null)) / sum |dW_null|, and the held-out loss after ``steps``."""
     traced, d, rules = engine_mlp()
-    store, lr, short, steps = grid(torch.bfloat16), 1e-3, 20, 200
+    store, lr, short, steps = FORMAT_OF[torch.bfloat16], 1e-3, 20, 200
     torch.manual_seed(0)
     probe = mlp(64)
     traced.init_(probe, rules, {"width": 64})
@@ -238,7 +232,7 @@ def update():
                 gradient_rms=float(g.pow(2).mean().sqrt()), eps=1e-8)
     e = exponents(d, ADAM)["fc2.weight"]
     out = onsets(e, base, {"width": 64.0}, store, level=0.5)
-    print(f"fc2 update ratio {e.update}, {base.update / float(store.u):.2f} u at width 64 (|step| = 1): onsets along "
+    print(f"fc2 update ratio {e.update}, {base.update / float(store.unit_roundoff):.2f} u at width 64 (|step| = 1): onsets along "
           f"width stall {out['stall']['width']:.0f}, quantise {out['quantise']['width']:.0f}")
     for width in (64, 256, 1024, 2048):
         rows = []
@@ -249,7 +243,7 @@ def update():
             predicted = sum(qi * update_bias(rounded["lr"] * qi, rounded["rms"], store) for qi in q) / q.sum()
             feedback = [float(runs[arm]["moved"] @ null["moved"].sign() / null["moved"].abs().sum())
                         for arm in UPDATE_ARMS[1:]]
-            rows.append([rounded["lr"] / rounded["rms"] / float(store.u), float(np.median(q)), predicted,
+            rows.append([rounded["lr"] / rounded["rms"] / float(store.unit_roundoff), float(np.median(q)), predicted,
                          rounded["one step"], *feedback, *[runs[arm]["loss"] for arm in UPDATE_ARMS]])
         r, sd = np.array(rows).mean(0), np.array(rows).std(0)
         print(f"width {width:5d} lr/rms {r[0]:.2f} u  median |step| {r[1]:.2f}  one step: update_bias {r[2]:.3f} "
@@ -263,9 +257,9 @@ def flush():
     flushed entry steps |m_hat| / eps ~ |g| / eps per unit lr. The engine's eps scales like the gradient (width^-1 for
     the hidden layers), so a fixed base eps vanishes, or drops below the flush gradient, past a width."""
     traced, d, rules = engine_mlp()
-    store = grid(torch.float16)
-    edge = flush_gradient(f32(1 - BETAS[1]), store.tiny)
-    print(f"fp16 beta2 {BETAS[1]}: flush gradient {edge:.3e}; eps vanishes below {float(store.tiny) / 2:.3e}; "
+    store = FORMAT_OF[torch.float16]
+    edge = flush_gradient(f32(1 - BETAS[1]), store.min_subnormal)
+    print(f"fp16 beta2 {BETAS[1]}: flush gradient {edge:.3e}; eps vanishes below {float(store.min_subnormal) / 2:.3e}; "
           f"exponents (flush, eps) {[(n, str(e.flush), str(e.eps)) for n, e in exponents(d, ADAM).items()]}")
     for width in (64, 256, 1024):
         for base_eps in (1e-8, 1e-7, edge):
@@ -293,8 +287,8 @@ def flush():
                     bound = float((g[flushed] / eps).max()) if eps and bool(flushed.any()) else 0.0
                     stats.append((n, float((opt.state[p]["exp_avg_sq"] == 0).double().mean()),
                                   float(flushed.double().mean()),
-                                  flushed_fraction(float(g.pow(2).mean().sqrt()), f32(1 - BETAS[1]), store.tiny),
-                                  group["eps"], vanishes(group["eps"], store.tiny) and bool(flushed.any()),
+                                  flushed_fraction(float(g.pow(2).mean().sqrt()), f32(1 - BETAS[1]), store.min_subnormal),
+                                  group["eps"], vanishes(group["eps"], store.min_subnormal) and bool(flushed.any()),
                                   not bool(finite.all()), float(move[finite].max()) if bool(finite.any()) else math.nan,
                                   max(1.0, bound)))
             print(f"width {width} base eps {base_eps:.3g}")
@@ -313,7 +307,7 @@ def accumulate():
     Independent ones: `accumulation_path` per entry from its increments' mean and sd; the bias and the last quarter's
     realised share are signal-weighted, sum sign(mu) (S - S_exact) / sum |K mu|."""
     traced, _, rules = engine_mlp()
-    store = grid(torch.bfloat16)
+    store = FORMAT_OF[torch.bfloat16]
     for k in (16, 256, 1024):
         for repeat in (True, False):
             rows = []
@@ -373,7 +367,7 @@ ARMS = {    # parameter dtype, optimizer, base eps, bf16 states on fp32 paramete
     "fp32": (torch.float32, "torch", 1e-8, False),
     "bf16": (torch.bfloat16, "torch", 1e-8, False),
     "fp16": (torch.float16, "torch", 1e-8, False),
-    "fp16 eps at flush gradient": (torch.float16, "torch", flush_gradient(f32(1 - BETAS[1]), grid(torch.float16).tiny),
+    "fp16 eps at flush gradient": (torch.float16, "torch", flush_gradient(f32(1 - BETAS[1]), FORMAT_OF[torch.float16].min_subnormal),
                                    False),
     "engine fp32": (torch.float32, "engine", 1e-8, False),
     "engine bf16 states": (torch.float32, "engine", 1e-8, True),

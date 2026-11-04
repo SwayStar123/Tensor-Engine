@@ -118,14 +118,14 @@ theorem hop_lay (N : ℝ) : ∀ ω ∈ Ev N, OpBound (mm N) (nn N) (64 * lay.sd 
   have := hω v
   simpa [add_comm, lay, Fin.sum_univ_one] using this
 
-def Bz : Fin 3 → ∀ N, Om N → Fin (nn N) → ℝ := fun _ _ _ _ => 0
-def Ee : Fin 3 → ∀ N, Om N → Fin (nn N) → ℝ := fun _ N ω j => Ec N ω j
+def Bz : Fin 4 → ∀ N, Om N → Fin (nn N) → ℝ := fun _ _ _ _ => 0
+def Ee : Fin 4 → ∀ N, Om N → Fin (nn N) → ℝ := fun _ N ω j => Ec N ω j
 
 /-- The input change: the truncation to E of B + Ee = 0 + dx. -/
-noncomputable def DX : Fin 3 → ∀ N, Om N → Fin (nn N) → ℝ :=
+noncomputable def DX : Fin 4 → ∀ N, Om N → Fin (nn N) → ℝ :=
   fun c N ω j => (Ev N).indicator (fun ω => Bz c N ω j + Ee c N ω j) ω
 
-theorem ms_DX (c : Fin 3) (N : ℝ) (ω : Om N) :
+theorem ms_DX (c : Fin 4) (N : ℝ) (ω : Om N) :
     Ops.meanSquare (nn N) (DX c N ω) = (Ev N).indicator (fun ω => Ops.meanSquare (nn N) (Ec N ω)) ω := by
   by_cases h : ω ∈ Ev N
   · have : DX c N ω = Ec N ω := by funext j; simp [DX, Bz, Ee, Set.indicator_of_mem h]
@@ -146,7 +146,7 @@ theorem integral_ms_Ec (N : ℝ) : ∫ ω : Om N, Ops.meanSquare (nn N) (Ec N ω
   field_simp
 
 /-- E and the energy of the change are independent, so the truncation costs the probability of E. -/
-theorem EQ_DX (c : Fin 3) (N : ℝ) : EQ Om nn (DX c) N = (volume (Ev N)).toReal := by
+theorem EQ_DX (c : Fin 4) (N : ℝ) : EQ Om nn (DX c) N = (volume (Ev N)).toReal := by
   classical
   have h1 : EQ Om nn (DX c) N = ∫ ω, (Ev N).indicator (fun _ => (1 : ℝ)) ω * Ops.meanSquare (nn N) (Ec N ω) := by
     unfold EQ
@@ -235,7 +235,7 @@ theorem integrable_ms_lin_Ec (N : ℝ) :
   simp only [Ops.meanSquare_eq]
   exact (integrable_finset_sum _ fun i _ => (hY2 i).integrable_sq).div_const _
 
-theorem msInt_init_DX (c : Fin 3) :
+theorem msInt_init_DX (c : Fin 4) :
     MsInt Om mm (linRV mm nn lay.kf lay.W0' (DX c)) := by
   intro N
   refine (integrable_ms_lin_Ec N).mono' ?_ (ae_of_all _ fun ω => ?_)
@@ -257,7 +257,7 @@ theorem msInt_init_DX (c : Fin 3) :
       simp only [linRV, LinLayer.W0', lay, this, linear_zero_vector, ms_zero]
       exact Ops.meanSquare_nonneg _ _
 
-theorem msInt_DX (c : Fin 3) : MsInt Om nn (DX c) := by
+theorem msInt_DX (c : Fin 4) : MsInt Om nn (DX c) := by
   intro N
   have : (fun ω : Om N => Ops.meanSquare (nn N) (DX c N ω))
       = (Ev N).indicator (fun ω => Ops.meanSquare (nn N) (Ec N ω)) := funext (ms_DX c N)
@@ -317,7 +317,7 @@ theorem share_nonpos : ∀ x, get (wd (-1 / 2)) x ≤ 0 := by
 
 theorem r_nonneg : ∀ a, 0 ≤ r a := fun a => by simp [r]
 
-theorem hshare_lay (c : Fin 3) : ∃ qs : ℝ → ℝ, Upper A r qs (wd (-1 / 2)) ∧ Nonneg qs ∧ ∀ N : ℝ, 1 ≤ N →
+theorem hshare_lay (c : Fin 4) : ∃ qs : ℝ → ℝ, Upper A r qs (wd (-1 / 2)) ∧ Nonneg qs ∧ ∀ N : ℝ, 1 ≤ N →
     EQ Om nn (fun N ω j => (Ev N).indicator (fun ω => Bz c N ω j) ω) N ≤ qs N * EQ Om nn (DX c) N := by
   refine ⟨fun _ => 0, ⟨0, fun N _ => by simp⟩, fun _ _ => le_rfl, fun N _ => ?_⟩
   have : (fun (N : ℝ) (ω : Om N) (j : Fin (nn N)) => (Ev N).indicator (fun ω => Bz c N ω j) ω)
@@ -327,7 +327,7 @@ theorem hshare_lay (c : Fin 3) : ∃ qs : ℝ → ℝ, Upper A r qs (wd (-1 / 2)
   unfold EQ
   simp [ms_zero]
 
-theorem hrest_lay (c : Fin 3) : ∃ Ke : ℝ, 0 ≤ Ke ∧ ∀ N : ℝ, 1 ≤ N → EQ Om nn (Ee c) N ≤ Ke * EQ Om nn (DX c) N := by
+theorem hrest_lay (c : Fin 4) : ∃ Ke : ℝ, 0 ≤ Ke ∧ ∀ N : ℝ, 1 ≤ N → EQ Om nn (Ee c) N ≤ Ke * EQ Om nn (DX c) N := by
   refine ⟨2, by norm_num, fun N _ => ?_⟩
   have h1 : EQ Om nn (Ee c) N = 1 := integral_ms_Ec N
   rw [h1, EQ_DX]

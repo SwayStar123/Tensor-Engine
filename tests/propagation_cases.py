@@ -147,16 +147,16 @@ def read_snapshot(d) -> dict:
 def derived_from(graph, optimizer, start, assumptions: Assumptions | None = None, independent_of: tuple = ("depth",)):
     """The derivation with its share iteration started from ``start`` (a `Propagation`): the fixed point it reaches."""
     from tensor_engine import solve
-    a = solve.resolve_assumptions(graph, assumptions or Assumptions())
-    pretrained = {}
-    return solve._derived_propagation(
-        a, lambda x: solve._derive_with(graph, x, independent_of, None, a, pretrained), start)
+    with solve._certifying():
+        return solve._derive(graph, solve._for(graph, optimizer, assumptions or Assumptions()), independent_of, None,
+                             start)
 
 
-def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None = None, steps: int = 3, virtual: int = 128,
-            sample: int = 512) -> list:
+def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None, *, robust: int, steps: int = 3,
+            virtual: int = 128, sample: int = 512) -> list:
     """The Tensor Programs limit's verdicts (`tp.compare`) on the contractions' input and output changes and the
-    weights' update sizes: (quantity, name, step, engine, tp, verdict) as strings."""
+    weights' update sizes: (quantity, name, step, engine, tp, verdict) as strings; ``robust``: full-count replica
+    seeds of the particle-noise test (`compare`)."""
     from experiments.tp_engine_check import LR, data
     from tensor_engine import parameterize
     from tensor_engine.tp.compare import compare
@@ -167,8 +167,9 @@ def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None = N
     rules = parameterize(d, opt)
     tokens, targets = data(graph, case.base)
     try:
-        rows = compare(graph, d, rules, opt, case.base, tokens, targets, steps, base_depth=case.base_depth, robust=True,
-                       base_lr=LR[optimizer_name], virtual=virtual, sample=sample, init_derivation=at_init)
+        rows = compare(graph, d, rules, opt, case.base, tokens, targets, steps, base_depth=case.base_depth,
+                       robust=robust, base_lr=LR[optimizer_name], virtual=virtual, sample=sample,
+                       init_derivation=at_init)
     except RuntimeError as e:        # the limit refuses a parameterization whose logits grow with width
         return [["error", "limit", 0, None, None, str(e)]]
     names = set()

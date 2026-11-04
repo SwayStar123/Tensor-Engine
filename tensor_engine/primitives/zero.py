@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from .. import rulelang
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import Dependence, OwnGains, Primitive, rescaled
+from ..rulelang import NOTHING, X
+from .base import Dependence, OwnGains, Primitive, Sums, rescaled
 
 
 class Zero(Primitive):
@@ -13,6 +15,11 @@ class Zero(Primitive):
     layout_preserving = True
     affine = True
     builders = ("zero",)
+    # exponents have no additive zero: the forward keeps the source's finite upper bound while the exact-zero hooks below
+    # remove every value, change and backward path; no change, no gradient
+    rule_set = rulelang.RuleSet("zero", forward=X, delta=NOTHING, backward=())
+
+    sums = Sums.NONE  # a constant
 
     @staticmethod
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
@@ -20,17 +27,6 @@ class Zero(Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]
-
-    def forward(self, op, xs, p, ctx):
-        # Exponents do not contain an additive zero; retain the source's finite upper bound while the exact-zero
-        # hooks below remove every value, change, and backward path.
-        return [xs[0]]
-
-    def delta(self, op, xs, dxs, p, ctx):
-        return []
-
-    def backward(self, op, xs, g, p, factor, a):
-        return []
 
     def rescaling(self, op):
         return rescaled(op, {0: 0})        # zeros whatever x

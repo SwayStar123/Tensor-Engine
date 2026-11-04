@@ -17,6 +17,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules
 from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION
+from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph, depth_read
@@ -142,6 +143,58 @@ def test_depth_push_structural_tie_selects_the_stated_prop_policy():
     # A solver-visible consequence of the selected independent/aligned depth reading.
     assert untied.params["W_q0"].grad == L(-1) + n(-1)
     assert tied.params["W_q0"].grad == n(-1)
+
+
+def _tied_attnres():
+    g = attnres_graph()
+    g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
+    return g
+
+
+def test_zero_query_reads_of_a_tied_stack_take_the_convex_bound():
+    """A depth-tied stack's entries meet at init (`Assumptions.coherent_averages`): a zero-query read is their scale
+    (claims.DEPTHMIX_CONVEX_BOUND), not n^-1/2 of it (claims.DEPTHMIX_MEAN); the in-block partial still weighs 1/n."""
+    tied, untied = (derive_for(g, ADAM) for g in (_tied_attnres(), attnres_graph()))
+    for name in ("read_attn0", "read_mlp1", "read_out"):
+        assert (untied.forward[name], tied.forward[name]) == (L("-1/2"), Mono())
+    g, s, b, h = _small_stack(partial=True)
+    ctx = _Ctx()
+    ctx.assumptions = Assumptions(coherent_averages=(h.name,))
+    x, p = Mono.of(width=1), Mono.of(width=-1)
+    weight = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=s.producer.attrs["depth"])
+    assert rules.forward(h.producer, [x, p], rules.ParamScales(None, None), ctx) == [x, p + weight[0]]
+
+
+@pytest.mark.slow
+def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
+    """Executor at init (`attnres_graph`, depths 2 .. 32, seeds 3-5; both graphs run the untied parameterization):
+    log-log slope of RMS(read) / RMS(embedding) for the last block's first read and the final read. The engine reads
+    them L^0 tied, L^-1/2 untied; criterion: the midpoint -1/4 (chosen after exploring seeds 0-2). Measured
+    (read_attn0 / read_out): tied +0.17 / +0.15, untied -0.37 / -0.34; tied reads reach the entries' scale by L = 256."""
+    import numpy as np
+
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _inputs, _ratios
+    depths = (2, 4, 8, 16, 32)
+    d = derive_for(attnres_graph(), ADAM, init_independent_of=("depth",))
+    rules_ = parameterize(d, ADAM)
+    for graph, tied in ((attnres_graph(), False), (_tied_attnres(), True)):
+        sizes = {name: [] for name in ("read_attn0", "read_out")}
+        for depth in depths:
+            acc = {name: [] for name in sizes}
+            for seed in (3, 4, 5):
+                torch.manual_seed(seed)
+                shape = Shape(dict(ATTNRES_BASE), _ratios("depth", depth / 2), {"stack": 2})
+                with torch.no_grad():
+                    _, rec = GraphModel(graph, d, rules_, shape)(None, record=True, inputs=_inputs(graph, shape, 2, 8))
+                embed = rec["embed"][0].pow(2).mean().sqrt()
+                for name in acc:
+                    acc[name].append((rec[name][-1].pow(2).mean().sqrt() / embed).item())
+            for name in sizes:
+                sizes[name].append(np.mean(acc[name]))
+        for name, values in sizes.items():
+            slope = np.polyfit(np.log(depths), np.log(values), 1)[0]
+            assert slope > -0.25 if tied else slope < -0.25, (name, tied, slope)
 
 
 def test_query_update_moves_the_weights_like_a_readout():

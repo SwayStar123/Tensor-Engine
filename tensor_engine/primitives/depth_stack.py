@@ -19,13 +19,21 @@ Theory (the stream's single scale per tensor, as for a residual stream):
 """
 from __future__ import annotations
 
-from .. import rules
-from ..claims import DEPTHMIX_UNIFORM_WEIGHTS
+from .. import rulelang
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
-from .base import MOVES_COORDINATES, Dependence, Primitive, forward_homogeneous, own_first
+from ..rulelang import DX, G, X, Attr, Expr, Need, Sum, Term, claim
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
 from .dependence import Gather
+
+
+def uniform_weight(sources: Expr) -> Term:
+    """One entry's weight in the stack's uniform mixture over ``sources`` many (claims.depthmix_uniform_weights)."""
+    return Term(claim("DEPTHMIX_UNIFORM_WEIGHTS", sources=sources), 0, 1)
+
+
+UNIFORM_WEIGHT = uniform_weight(Need(Attr("depth"), "attrs[depth]"))
 
 
 def stack_start(t: Tensor):
@@ -46,9 +54,9 @@ class DepthStack(Gather, Primitive):
         "with weights and parameters see batch x seq x entries uses")
     stream_role = "start"
 
-    claims = ("DEPTHMIX_UNIFORM_WEIGHTS",)
-
     builders = ("depth_stack",)
+
+    sums = Sums.NONE  # starts a depth stack; its reads are summed by depth_read
 
     @staticmethod
     def depth_stack(graph: Graph, x: Tensor, name: str, depth: Mono = ONE) -> Tensor:
@@ -62,17 +70,14 @@ class DepthStack(Gather, Primitive):
         return laws[0]
 
     # ----- theory: the first entry; what it is read as is `depth_read`'s ---------------------------------------------
-    @forward_homogeneous("forwardPrim_depthStack_homogeneous")
-    def forward(self, op, xs, p, ctx):
-        return [xs[0]]
-
-    def delta(self, op, xs, dxs, p, ctx):
+    rule_set = rulelang.RuleSet(
+        "depth_stack",
+        forward=X,
         # the first entry is one of the n entries of the stack's uniform mixture (claims.depthmix_uniform_weights)
-        (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=op.attrs["depth"])
-        return rules._keep(rules._sum(dxs[0], weight))
-
-    def backward(self, op, xs, g, p, factor, a):
-        return [g]                          # the first entry's gradient: the stack's
+        delta=Sum(DX, UNIFORM_WEIGHT),
+        backward=(G,),                      # the first entry's gradient: the stack's
+        forward_homogeneity="forwardPrim_depthStack_homogeneous")
+    claims = rule_set.claims()
 
     def stream_depth(self, op):
         return op.attrs["depth"]
