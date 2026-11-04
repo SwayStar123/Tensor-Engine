@@ -1,0 +1,1754 @@
+**The right target is a compositional certificate theorem, with an exact finite-state theorem inside it. A fixed menu of means, Grams, conditional second moments and finitely many higher moments cannot close for your full library.**
+
+There is also a separate obstruction in the proposed training interface: **even the full joint conditional mean and covariance of the update do not determine the scale after one nonlinear forward pass.** Fixed training time does not remove that obstruction.
+
+The useful replacement is precise:
+
+> **Proposed theorem.** For a specified family of computation graphs and a specified family of observables, a finite collection of expectation queries propagates exactly if its query functions are closed under the primitives’ conditional-expectation pullbacks. This condition is necessary and sufficient over unrestricted input laws. When exact closure fails, verified inequalities can still yield compositional scale certificates. Otherwise the engine returns `UNKNOWN`, identifying the missing query or assumption.
+
+This provides a mathematical boundary between exact inference, sound bounds and insufficient information. In programming-language terminology, it is an *abstract interpretation*, with exactness on particular closed domains. The proofs below establish the particular version needed here. [cs.nyu.edu](https://cs.nyu.edu/~pcousot/COUSOTpapers/POPL77.shtml?utm_source=chatgpt.com)
+
+I will first specify the theorem and state, then prove the closure result, give concrete primitive contracts, and address training and growing axes.
+
+---
+
+# 1. The theorem I would formalize
+
+## 1.1 Specify the observable and scaling domain
+
+Let
+
+\[
+\mathbf d=(n,T,L,s,H,E,\ldots)\in\mathcal R\subseteq\mathbb N^r
+\]
+
+collect width, sequence length, depth, state size, heads, experts and any other declared axes. At each \(\mathbf d\), the graph is finite; its number of operations may depend on \(\mathbf d\).
+
+For a tensor \(X\), distinguish
+
+\[
+Q_X=\frac{\|X\|_F^2}{N_X}
+\qquad\text{from}\qquad
+q_X=\mathbb E Q_X.
+\]
+
+An exact formula for \(q_X\) does not automatically certify the typical realized value of \(Q_X\).
+
+Write
+
+\[
+s_a(\mathbf d)=\prod_{j=1}^r d_j^{a_j}.
+\]
+
+The two useful certificate forms are:
+
+\[
+\boxed{
+c\,s_a(\mathbf d)^2
+\le q_X(\mathbf d)
+\le C\,s_a(\mathbf d)^2
+}
+\tag{1.1}
+\]
+
+and
+
+\[
+\boxed{
+\Pr\!\left(
+c\,s_a(\mathbf d)^2\le Q_X(\mathbf d)
+\le C\,s_a(\mathbf d)^2
+\right)\ge1-\delta(\mathbf d).
+}
+\tag{1.2}
+\]
+
+Both must state:
+
+- the region \(\mathcal R\);
+- explicit thresholds \(\mathbf d\ge\mathbf N\);
+- constants \(0<c\le C<\infty\) independent of **every** scaling axis;
+- the probability bound, when applicable.
+
+Thus your outcome should really be something like
+
+\[
+\operatorname{EXACT}_{\rm mean}(a,c,C,\mathcal R,\mathbf N)
+\]
+
+or
+
+\[
+\operatorname{EXACT}_{\rm prob}
+(a,c,C,\mathcal R,\mathbf N,\delta).
+\]
+
+Here “EXACT” means a proved two-sided scale certificate, rather than an exact numerical equality.
+
+`NONPOWER` should carry a certified nonmonomial expression or bounds. `UNKNOWN` should carry the missing proof obligation. An infinite expected moment needs an explicit reason such as `INFINITE_MOMENT`; it is not a finite nonpower scale.
+
+## 1.2 Proposed main theorem — exact queries and sound certificates
+
+**[PROVED below.]** Fix a graph family \(P_{\mathbf d}\), including any fixed number \(t\) of training steps. Include all persistent parameters and other relevant history in the live state.
+
+Suppose that:
+
+1. Each primitive has a specified deterministic map or conditional transition law.
+2. Each live group carries finitely many measurable observable queries.
+3. For an exact transfer, the conditional expectation of every required output query is a verified linear combination of retained input queries.
+4. For an approximate transfer, a verified local enclosure and failure bound are supplied instead.
+5. All required integrability, dependence, denominator, support and routing conditions are proved on the declared scaling region.
+
+Then:
+
+- composing exact transfers gives **exactly the true queried expectations** at every node;
+- composing sound transfers gives valid simultaneous certificates, with an explicit accumulated failure bound and explicit error propagation;
+- these conclusions hold pointwise for every \(\mathbf d\), and uniformly over \(\mathcal R\) when the supplied bounds are uniform there;
+- for finite expectation-query states over unrestricted laws, the exact closure condition in item 3 is also **necessary**.
+
+The theorem does **not** assert that every graph admits a bounded-size closed query family. The full library does not.
+
+For your abstract updates, item 1 has to be interpreted carefully: if only conditional first and second moments are supplied, the transfer must hold for **every update law compatible with those moments**.
+
+---
+
+# 2. What the state should contain
+
+The proposed state is **a finite, graph-dependent set of joint observable queries, plus certificates describing the admissible laws**.
+
+For a live group \(G\), use
+
+\[
+\mathcal A_G
+=
+\bigl(
+\text{dependency information},
+\mathcal F_G,
+\text{query values or enclosures},
+\text{law/domain certificates}
+\bigr).
+\]
+
+Here
+
+\[
+\mathcal F_G=\{1,f_1,\ldots,f_m\}
+\]
+
+is a collection of functions of the **joint live state**, and the numerical part stores
+
+\[
+\mathbb E f_i(Z_G)
+\]
+
+or certified bounds on them.
+
+The following are useful query types.
+
+| Primitive or use | Queries or certificates it requires |
+|---|---|
+| Fresh Gaussian linear map | Realized input Gram, plus a freshness and independence certificate |
+| Reused or tied map | Joint queries involving the reused parameter and current inputs |
+| Sum or residual sum | Cross-Grams of all jointly contributing branches |
+| Activation | Queries such as \(\phi(X)\), \(\phi(X)\phi(Y)\), and whatever later continuations pull back to |
+| Product or gate | Mixed higher moments, with order determined by subsequent uses |
+| RMSNorm | Queries involving the realized squared norm and its denominator |
+| LayerNorm | Realized mean, centered Gram, and denominator queries |
+| Kernel contraction | Conditional raw Gram of the values given the kernel information |
+| Outer-product state and readout | Mixed state–key–value–query queries; fourth and sixth orders already occur in the polynomial case |
+| Softmax attention | Joint logit–value queries, or a conditional kernel certificate |
+| Concat | Size-weighted energies; cross-information is needed if later operations mix the pieces |
+| Fixed-index embedding | The selected coordinates’ joint law or queries; a bulk empirical limit alone is insufficient |
+| Top-\(k\) routing | Routing-event-conditioned output queries; margins or anti-concentration for approximate routing |
+| Abstract update | Joint update moments across interacting parameter blocks, at the orders the continuation requires |
+
+Your previous counterexamples already establish the necessity of several entries. The new point is that **this list is a query vocabulary, not a universally closed finite menu**.
+
+Two distinctions matter.
+
+### Realized statistics are not their expectations
+
+If
+
+\[
+q(x)=\frac{\|x\|^2}{n},
+\]
+
+then retaining \(\mathbb E q(X)\) does not retain the random variable \(q(X)\), its law, or an expectation such as
+
+\[
+\mathbb E\frac{q(X)}{q(X)+\varepsilon}.
+\]
+
+A query involving the realized denominator must remain such a query unless a concentration or structural certificate permits its replacement.
+
+### Conditional moments can hide infinite-dimensional state
+
+An object such as
+
+\[
+k\longmapsto \mathbb E[U\mid K=k]
+\]
+
+is generally an arbitrary function. Calling it “one component” does not make its information content bounded.
+
+A genuinely finite representation requires, for example, a verified expansion
+
+\[
+\mathbb E[U\mid K=k]
+=
+\sum_{\ell=1}^{m} b_\ell(k)c_\ell
+\]
+
+in a specified finite basis, together with the queries needed to integrate the \(b_\ell\).
+
+## Which tensors must be grouped?
+
+**[PROVED in §3.3.]** There is no universal bound on group size.
+
+The safe group is the live dependency frontier: tensors and parameters whose dependence can affect a future joint observable. Groups may be separated when a proved factorization permits it. Gaussian provenance, conditional independence, permutation symmetry and low-rank structure can all reduce the representation.
+
+Pairwise cross-Grams alone do not justify splitting a group that will later participate in products or routing.
+
+---
+
+# 3. Exact closure, composition and minimality
+
+## 3.1 Lemma: finite-query determination
+
+**[PROVED.]** Let \(D\) be a state space, and let
+
+\[
+f_0=1,f_1,\ldots,f_m:D\to\mathbb R.
+\]
+
+For a finite-valued function \(h:D\to\mathbb R\), the following are equivalent:
+
+1. Any two finitely supported probability laws with identical expectations of all \(f_i\) have identical expectations of \(h\).
+2. \(h\in\operatorname{span}\{f_0,\ldots,f_m\}\).
+
+### Proof
+
+The second condition implies the first by linearity.
+
+For the converse, put
+
+\[
+F(x)=(f_0(x),\ldots,f_m(x)).
+\]
+
+Suppose every finite relation
+
+\[
+\sum_j a_jF(x_j)=0
+\]
+
+also satisfies
+
+\[
+\sum_j a_jh(x_j)=0.
+\]
+
+Then
+
+\[
+\ell\!\left(\sum_j a_jF(x_j)\right)
+=
+\sum_j a_jh(x_j)
+\]
+
+defines a linear functional on the span of \(F(D)\). Extend it to \(\mathbb R^{m+1}\). Its coefficients express \(h\) as a linear combination of the \(f_i\).
+
+Therefore, if \(h\) lies outside that span, there are \(a_j,x_j\) with
+
+\[
+\sum_j a_jf_i(x_j)=0\quad\text{for every }i,
+\qquad
+\sum_j a_jh(x_j)\ne0.
+\]
+
+Because \(f_0=1\),
+
+\[
+A:=\sum_j(a_j)_+=\sum_j(-a_j)_+>0.
+\]
+
+Define
+
+\[
+\mu=\frac1A\sum_j(a_j)_+\delta_{x_j},
+\qquad
+\nu=\frac1A\sum_j(-a_j)_+\delta_{x_j}.
+\]
+
+These are probability laws with equal retained queries and unequal \(h\)-expectations. ∎
+
+This also shows why a nonlinear function of a finite moment vector does not solve the general closure problem.
+
+## 3.2 Theorem: exact local closure and composition
+
+**[PROVED.]** Let a primitive be a transition kernel \(K:D\rightsquigarrow D'\). A deterministic primitive \(p\) is the special case \(K(x,\cdot)=\delta_{p(x)}\).
+
+Define its pullback on observables by
+
+\[
+K^*g(x)=\int g(y)\,K(x,dy).
+\]
+
+Let \(f=(f_0,\ldots,f_m)\) be the retained input queries and \(g=(g_0,\ldots,g_\ell)\) the required output queries.
+
+Over all finitely supported input laws, an exact transfer from \(\mathbb E f\) to \(\mathbb E g\) exists **if and only if**
+
+\[
+K^*g_j\in\operatorname{span}\{f_0,\ldots,f_m\}
+\quad\text{for every }j.
+\tag{3.1}
+\]
+
+If the verified identities are
+
+\[
+K^*g_j=\sum_i A_{ji}f_i,
+\tag{3.2}
+\]
+
+then the exact transfer is
+
+\[
+\boxed{\mathbb E g(Z')=A\,\mathbb E f(Z).}
+\tag{3.3}
+\]
+
+For a finite sequence of primitives satisfying these identities, their transfer matrices compose exactly.
+
+### Proof
+
+Sufficiency follows from the tower property:
+
+\[
+\mathbb E g_j(Z')
+=
+\mathbb E[K^*g_j(Z)]
+=
+\sum_iA_{ji}\mathbb E f_i(Z).
+\]
+
+Necessity follows from the previous lemma applied to \(K^*g_j\). Induction through the graph proves composition. ∎
+
+All integrals here are assumed absolutely integrable. In the fragments below, that assumption is either proved or replaced by a concrete sufficient condition.
+
+### Restricted law families
+
+The necessity direction above concerns unrestricted laws. Within a restricted family \(\mathcal C\), the exact criterion is instead
+
+\[
+S(\mu)=S(\nu)
+\Longrightarrow
+S'(\mu K)=S'(\nu K),
+\qquad \mu,\nu\in\mathcal C.
+\tag{3.4}
+\]
+
+For example, mean and covariance determine a Gaussian law, so they determine nonlinear expectations **when Gaussianity is certified**.
+
+The problem is preserving an appropriate restricted family through subsequent primitives.
+
+### Minimal queries for a known finite graph
+
+**[PROVED.]** Let \(\mathcal H_j\) be the observables required at graph cut \(j\). Define backwards
+
+\[
+V_M=\operatorname{span}\mathcal H_M,
+\]
+
+\[
+V_j=
+\operatorname{span}\bigl(\mathcal H_j\cup K_j^*V_{j+1}\bigr).
+\tag{3.5}
+\]
+
+Each \(V_j\) is finite-dimensional for a finite graph and finite target lists. These spaces provide exact query closure, provided the initial integrals can be supplied.
+
+They are minimal among expectation-query spaces sufficient for all input laws: every sufficient space must contain the required pullbacks, by the determination lemma.
+
+**Crucial limitation:** a basis function in \(V_0\) may be the entire complicated output computation pulled back to the initial randomness. Finite symbolic description does not imply cheap integration, bounded expression size, or recoverability from previously discarded summaries.
+
+This is where an exact law-expression representation helps: it preserves the ability to request new queries. Without that representation, an unsupported extension must return `UNKNOWN`.
+
+## 3.3 Theorem: the semantic minimal state is generally the joint law
+
+**[PROVED.]** Define two live-state laws \(\mu,\nu\) to be equivalent if every permitted future continuation ending in an energy query has equal expectation under them.
+
+Then:
+
+1. Every primitive acts consistently on these equivalence classes.
+2. Every universally exact state must distinguish different classes.
+3. For the present library, these classes distinguish the full finite-dimensional joint law.
+
+### Proof
+
+For the first claim, a continuation after a primitive is itself a continuation of the earlier state. The second follows immediately: identifying distinguishable laws gives the wrong result for their distinguishing continuation.
+
+For the third, top-one routing with scores \(X_i\) and a constant \(a_i\), constant expert outputs \(1,0\), and a specified tie rule can implement
+
+\[
+I_i=1_{\{X_i>a_i\}}.
+\]
+
+Products and sums implement
+
+\[
+J=\prod_{i=1}^d(1-I_i)
+=
+1_{\{X_1\le a_1,\ldots,X_d\le a_d\}}.
+\]
+
+Since \(J^2=J\), its energy expectation is the joint distribution function. Equality for every threshold vector implies equality of the joint laws. ∎
+
+Thus the canonical exact state closes, but is generally a law rather than a bounded list of numerical summaries.
+
+This is an information-content statement. It does not rule out encoding a whole law into an unrestricted real number; such an encoding is not the finite-summary calculus being sought.
+
+### Lemma: bounded group arity also fails
+
+**[PROVED.]** For \(r\ge2\), consider the uniform laws on
+
+\[
+\{\sigma\in\{-1,1\}^r:\textstyle\prod_i\sigma_i=+1\}
+\]
+
+and
+
+\[
+\{\sigma\in\{-1,1\}^r:\textstyle\prod_i\sigma_i=-1\}.
+\]
+
+Every proper-subset marginal is identical under the two laws. Nevertheless,
+
+\[
+Y=1-\prod_i\sigma_i
+\]
+
+has energy \(0\) under the first law and \(4\) under the second.
+
+For any fixed assignment to \(k<r\) coordinates, there are exactly \(2^{r-k-1}\) completions of either parity, proving the marginal claim. The output claim is immediate. ∎
+
+Even full laws of all groups of bounded arity therefore fail for sufficiently large future products.
+
+---
+
+# 4. Where finite summaries cease to close
+
+## 4.1 Repeated products already force unbounded query order
+
+**[PROVED.]** Suppose a query space on \([0,1]\) contains \(x^2\) and is closed under the allowed primitive \(p(x)=x^2\). Then it contains
+
+\[
+x^2,x^4,x^8,x^{16},\ldots.
+\]
+
+These functions are linearly independent, so the query space is infinite-dimensional.
+
+The proof is repeated pullback, followed by the elementary fact that a polynomial vanishing on an interval has all coefficients zero. ∎
+
+Therefore **no fixed finite collection of moments or expectation queries is universally exact**, even with a certified bounded range.
+
+For a known finite graph, the required order is finite. It grows with the continuation. Special support assumptions, such as \(X\in\{0,1\}\), can collapse this hierarchy; they must be explicit.
+
+## 4.2 Nonpolynomial primitives require new function queries
+
+For an activation,
+
+\[
+Q(\phi(X))=\frac1N\sum_i\phi(X_i)^2.
+\]
+
+The exact extension is the corresponding function query. For two-score softmax, sigmoid queries already appear. For normalization, rational functions of realized empirical statistics appear. For routing, indicator functions appear.
+
+**[PROVED by §3.1.]** Such a query is recoverable from a finite retained menu for every admissible law precisely when it lies in that menu’s linear span, or when a stronger restricted-law certificate establishes determination.
+
+Failure of exact closure does not itself force `UNKNOWN` about scale: inequalities may suffice. But it prevents claiming that the composed summary is exact.
+
+## 4.3 Finite moments may cease to exist
+
+### Lemma: two exponentials can leave the finite-energy domain
+
+**[PROVED.]** Let \(Z\sim N(0,1)\) and \(Y=\exp(\exp Z)\). Then
+
+\[
+\mathbb E Y^2=\infty.
+\]
+
+Indeed,
+
+\[
+\mathbb E Y^2
+=
+\frac1{\sqrt{2\pi}}
+\int_{\mathbb R}
+\exp(2e^z-z^2/2)\,dz.
+\]
+
+For \(z\ge0\), \(e^z\ge z^2/2\), so the integrand is at least \(1/\sqrt{2\pi}\). The integral diverges. ∎
+
+A range certificate is sufficient for controlling `exp`, but a certified exponential-moment envelope is more general. Finite polynomial moments alone are insufficient.
+
+---
+
+# 5. Concrete primitive contracts at initialization
+
+The general closure theorem is useful only if the library contains substantive local contracts. Here are several that cover important portions of your library.
+
+## 5.1 Fresh Gaussian linear maps
+
+### Lemma: conditional Gaussian Gram transfer
+
+**[PROVED.]** Let \(X\in\mathbb R^{n\times p}\) be arbitrary, and let \(W\in\mathbb R^{m\times n}\) be independent of \(X\), with iid entries \(N(0,\sigma^2/n)\). Put
+
+\[
+Y=WX,\qquad
+A=\sigma^2X^\top X/n,\qquad
+\widehat A=Y^\top Y/m.
+\]
+
+Conditional on \(X\), the rows of \(Y\) are iid \(N(0,A)\), and
+
+\[
+\mathbb E[\widehat A\mid X]=A,
+\tag{5.1}
+\]
+
+\[
+\operatorname{Var}(\widehat A_{ab}\mid X)
+=
+\frac{A_{aa}A_{bb}+A_{ab}^2}{m}
+\le\frac{2A_{aa}A_{bb}}m.
+\tag{5.2}
+\]
+
+Consequently, for every \(\epsilon>0\),
+
+\[
+\Pr\!\left(
+\exists a,b:
+|\widehat A_{ab}-A_{ab}|
+>
+\epsilon\sqrt{A_{aa}A_{bb}}
+\ \middle|\ X
+\right)
+\le
+\frac{2p^2}{m\epsilon^2}.
+\tag{5.3}
+\]
+
+A sufficient threshold for failure at most \(\delta\) is
+
+\[
+m\ge
+\left\lceil\frac{2p^2}{\delta\epsilon^2}\right\rceil.
+\tag{5.4}
+\]
+
+### Proof
+
+Each output row is a linear function of a fresh Gaussian row, giving the conditional Gaussian law and covariance.
+
+For a centered Gaussian pair,
+
+\[
+\mathbb E[Z_a^2Z_b^2]
+=
+A_{aa}A_{bb}+2A_{ab}^2.
+\]
+
+This follows by expressing the pair as linear combinations of two independent standard Gaussians and using their second and fourth moments. Subtracting \(A_{ab}^2\), averaging independent rows, applying Chebyshev, and union-bounding the \(p^2\) entries gives the result.
+
+If a diagonal variance is zero, that coordinate vanishes almost surely, so its corresponding inequalities hold exactly. ∎
+
+The freshness condition is essential. This rule cannot be applied to a trained or reused matrix merely because its initialization was Gaussian.
+
+## 5.2 Activations following a Gaussian map
+
+**[PROVED.]** In the previous setting, let
+
+\[
+V_{ia}=\phi_a(Y_{ia}).
+\]
+
+Conditional on \(X\), define
+
+\[
+B_{ab}(A)
+=
+\mathbb E_{Z\sim N(0,A)}
+[\phi_a(Z_a)\phi_b(Z_b)].
+\]
+
+Then
+
+\[
+\mathbb E[V^\top V/m\mid X]=B(A).
+\tag{5.5}
+\]
+
+If
+
+\[
+M_a(A)=\mathbb E|\phi_a(Z_a)|^4<\infty,
+\]
+
+then Cauchy–Schwarz and Chebyshev give
+
+\[
+\Pr\!\left(
+\left|(V^\top V/m)_{ab}-B_{ab}(A)\right|>\epsilon
+\ \middle|\ X
+\right)
+\le
+\frac{\sqrt{M_a(A)M_b(A)}}{m\epsilon^2}.
+\tag{5.6}
+\]
+
+Useful explicit fourth-moment bounds for a centered Gaussian with variance \(v\) are:
+
+| Activation | Valid bound on \(\mathbb E|\phi(Z)|^4\) |
+|---|---:|
+| tanh, sigmoid | \(1\) |
+| ReLU, exact GELU, SiLU | \(3v^2\) |
+| softplus | \(8\bigl(3v^2+(\log2)^4\bigr)\) |
+| exp | \(e^{8v}\) |
+
+The first three rows follow from
+
+\[
+|\tanh x|,|\operatorname{sigmoid}x|\le1,
+\]
+
+\[
+|\operatorname{ReLU}x|,\ |\operatorname{GELU}x|,\ 
+|\operatorname{SiLU}x|\le|x|,
+\]
+
+\[
+0\le\operatorname{softplus}(x)\le |x|+\log2,
+\]
+
+and \((a+b)^4\le8(a^4+b^4)\). The exponential formula follows by completing the square in the Gaussian integral.
+
+These are legitimate finite conditional contracts. They do **not** justify replacing the random Gram \(A\) by \(\mathbb EA\): later unconditional queries may require \(\mathbb E B(A)\), or additional concentration.
+
+## 5.3 Normalization contracts
+
+Using your stated realized-statistic repair, RMSNorm without affine gain or bias satisfies
+
+\[
+Q\!\left(\frac{x}{\sqrt{Q(x)+\varepsilon}}\right)
+=
+\frac{Q(x)}{Q(x)+\varepsilon}.
+\tag{5.7}
+\]
+
+For LayerNorm, replace \(Q(x)\) by
+
+\[
+v(x)=Q(x)-m(x)^2.
+\]
+
+**[PROVED.]** If
+
+\[
+cr^2\le Q(x)\le Cr^2,\qquad
+e_-r^2\le\varepsilon\le e_+r^2,
+\]
+
+then
+
+\[
+\frac{c}{c+e_+}
+\le
+Q(\operatorname{RMSNorm}(x))
+\le
+\frac{C}{C+e_-}.
+\tag{5.8}
+\]
+
+This follows by monotonicity of \(q/(q+\varepsilon)\). The LayerNorm version requires the same bounds on \(v(x)\), not on \(Q(x)\).
+
+Thus a finite range certificate for the **realized denominator statistic** can be enough for scale even when its full distribution is unavailable.
+
+## 5.4 Kernel contractions and attention
+
+### Lemma: conditional kernel Gram identity
+
+**[PROVED.]** Let \(U\in\mathbb R^{T\times d}\), let \(K\) have \(T\) columns, and let \(\mathcal H\) contain \(K\). Assume
+
+\[
+\mathbb E[\|K\|_F^2\|U\|_F^2]<\infty.
+\]
+
+Define
+
+\[
+R_{sr}(\mathcal H)
+=
+\frac1d\mathbb E[\langle u_s,u_r\rangle\mid\mathcal H].
+\]
+
+For \(Y=KU\),
+
+\[
+\boxed{
+\mathbb E[YY^\top/d\mid\mathcal H]
+=
+K R(\mathcal H)K^\top.
+}
+\tag{5.9}
+\]
+
+For one row \(w\), writing
+
+\[
+m_s=\mathbb E[u_s\mid\mathcal H],
+\]
+
+\[
+\Gamma_{sr}
+=
+\frac1d\mathbb E[
+\langle u_s-m_s,u_r-m_r\rangle\mid\mathcal H],
+\]
+
+gives
+
+\[
+\boxed{
+\mathbb E Q\!\left(\sum_sw_su_s\right)\Bigm|\mathcal H
+=
+\frac1d\left\|\sum_sw_sm_s\right\|^2
++w^\top\Gamma w.
+}
+\tag{5.10}
+\]
+
+### Proof
+
+Expand the output Gram entrywise and pull the \(\mathcal H\)-measurable coefficients through conditional expectation. Splitting each value into its conditional mean and centered part eliminates the mixed terms. ∎
+
+For this isolated quadratic observation, the conditional **raw Gram** is sufficient; storing a full covariance operator would be unnecessary.
+
+### Corollary: when squared kernel mass suffices
+
+**[PROVED.]** If
+
+\[
+m_s=0,\qquad cI_T\preceq\Gamma\preceq CI_T
+\quad\text{almost surely},
+\]
+
+then
+
+\[
+c\,\mathbb E\|w\|_2^2
+\le
+\mathbb E Q\!\left(\sum_sw_su_s\right)
+\le
+C\,\mathbb E\|w\|_2^2.
+\tag{5.11}
+\]
+
+This follows directly from the quadratic-form inequalities.
+
+For softmax weights whose logits satisfy
+
+\[
+\max_s z_s-\min_s z_s\le\Delta,
+\]
+
+we have
+
+\[
+\frac1T\le\sum_sw_s^2\le\frac{e^\Delta}{T}.
+\tag{5.12}
+\]
+
+The lower bound is Cauchy–Schwarz. For the upper bound,
+
+\[
+\max_s w_s\le e^\Delta/T,
+\qquad
+\sum_sw_s^2\le(\max_sw_s)\sum_sw_s.
+\]
+
+Combining the two results yields
+
+\[
+\frac cT\le\mathbb E Q(Y)\le\frac{Ce^\Delta}{T}.
+\tag{5.13}
+\]
+
+The constants are uniform in \(T\) only if the logit-spread and covariance certificates are uniform in \(T\).
+
+### Outer-product states use the same contract
+
+The exact identity
+
+\[
+S_tq_t
+=
+\sum_sK_{ts}v_s(k_s^\top q_t)
+\]
+
+reduces the readout to the same contraction with
+
+\[
+w_s=K_{ts}(k_s^\top q_t),
+\qquad
+\mathcal H=\sigma(K,k,q).
+\]
+
+The required conditional value Gram explicitly retains the key–query–value dependence. No separate architecture-specific theorem is needed.
+
+## 5.5 Top-\(k\) approximation requires a margin contract
+
+**[PROVED.]** Let the score gap between ranks \(k\) and \(k+1\) be \(\gamma>0\). If
+
+\[
+\|\widehat z-z\|_\infty<\gamma/2,
+\]
+
+the selected set is unchanged: every selected–unselected score difference decreases by less than \(\gamma\).
+
+Exact routing queries do not require this margin assumption. Approximate routing does.
+
+For a probabilistic alternative, if every pairwise score difference has density bounded by \(M\), then
+
+\[
+\Pr(\gamma\le2\epsilon)
+\le
+2M E(E-1)\epsilon.
+\tag{5.14}
+\]
+
+Indeed, a small boundary gap implies that some pair differs by at most \(2\epsilon\). Each pair has probability at most \(4M\epsilon\); union-bound the \(E(E-1)/2\) pairs.
+
+This displays an explicit dependence on the expert axis.
+
+---
+
+# 6. Training: what conditional first and second moments do support
+
+## 6.1 A one-step impossibility with concentrated different scales
+
+### Lemma: identical update moments, different post-update exponents
+
+**[PROVED.]** For each \(n\), let
+
+\[
+\theta_0\sim N(0,I_n),\qquad
+U=-\theta_0+V,\qquad
+\theta_1=\theta_0+U=V.
+\]
+
+Take independent coordinates of \(V\), independent of \(\theta_0\), under either law:
+
+- **A:** \(V_i=\pm1\), each with probability \(1/2\).
+- **B:** \(V_i=0\) with probability \(1-n^{-1/2}\), and
+  \[
+  V_i=\pm n^{1/4}
+  \]
+  each with probability \(n^{-1/2}/2\).
+
+Both have
+
+\[
+\mathbb E[U\mid\theta_0]=-\theta_0,
+\qquad
+\operatorname{Cov}(U\mid\theta_0)=I_n.
+\tag{6.1}
+\]
+
+Apply the allowed product primitive:
+
+\[
+Y=\theta_1\odot\theta_1.
+\]
+
+Under A,
+
+\[
+Q(Y)=1.
+\]
+
+Under B,
+
+\[
+Q(Y)=N,\qquad
+N\sim\operatorname{Binomial}(n,n^{-1/2}).
+\]
+
+Therefore
+
+\[
+\mathbb E Q(Y)=\sqrt n,\qquad
+\operatorname{Var}Q(Y)\le\sqrt n,
+\]
+
+and
+
+\[
+\Pr\!\left(
+Q(Y)\notin[\tfrac12\sqrt n,\tfrac32\sqrt n]
+\right)
+\le\frac4{\sqrt n}.
+\tag{6.2}
+\]
+
+In particular, failure is at most \(\delta\) for
+
+\[
+n\ge\left\lceil16\delta^{-2}\right\rceil.
+\]
+
+### Proof
+
+Both laws have coordinate mean zero and variance one. Under B, each nonzero coordinate contributes \(V_i^4/n=1\) to \(Q(Y)\), giving the binomial count. Its variance is at most its mean; Chebyshev gives (6.2). ∎
+
+The RMS exponents are \(0\) and \(1/4\). Thus this is not merely a discrepancy in rare-event-dominated expectations.
+
+**The stipulated update interface forces `UNKNOWN` for this program unless it supplies an additional fourth-moment or law certificate.**
+
+Also, if “per-parameter covariance” excludes cross-parameter covariance, even affine outputs fail: \(U_1=Z,U_2=Z\) and \(U_1=Z,U_2=-Z\) have identical marginal moments, but \(U_1+U_2\) has energy \(4\) and \(0\).
+
+## 6.2 The sharp exact one-step theorem
+
+### Lemma: conditional affine propagation
+
+**[PROVED.]** Let \(\mathcal F\) contain the current state and let
+
+\[
+m=\mathbb E[U\mid\mathcal F],
+\qquad
+C=\operatorname{Cov}(U\mid\mathcal F).
+\]
+
+For \(\mathcal F\)-measurable \(A,b\), set \(Y=b+AU\). Then
+
+\[
+\mathbb E[Y\mid\mathcal F]=b+Am,
+\]
+
+\[
+\operatorname{Cov}(Y\mid\mathcal F)=ACA^\top,
+\]
+
+\[
+\boxed{
+\mathbb E[Q(Y)\mid\mathcal F]
+=
+\frac{\|b+Am\|^2+\operatorname{tr}(ACA^\top)}{\dim Y}.
+}
+\tag{6.3}
+\]
+
+### Proof
+
+Write \(U=m+\xi\). Conditional centering eliminates the terms linear in \(\xi\), and the quadratic term is \(ACA^\top\). Taking the trace gives the last identity. ∎
+
+### Theorem: quadratic observables are the maximal universally determined class
+
+**[PROVED.]** A finite-valued observable \(h(U)\) has the same expectation under every pair of finitely supported laws with equal first and second moments **if and only if** \(h\) is a polynomial of degree at most two.
+
+This is §3.1 applied to the query basis
+
+\[
+1,\quad u_i,\quad u_iu_j.
+\]
+
+For
+
+\[
+h(u)=a+b^\top u+u^\top H u,
+\]
+
+\[
+\mathbb Eh(U)
+=
+a+b^\top m+m^\top Hm+\operatorname{tr}(HC).
+\tag{6.4}
+\]
+
+The statement concerns the queried observable. A nonlinear output can occasionally have a quadratic energy. On a restricted support, it suffices that the observable agree there with a quadratic.
+
+Zero covariance also determines the update itself: \(U=m\) almost surely. Conditional Gaussianity would likewise determine its law, but is an additional assumption.
+
+## 6.3 A genuine exact finite-step fragment
+
+### Theorem: closed quadratic moment dynamics
+
+**[PROVED.]** Let \(Z_k\in\mathbb R^D\), with finite initial second moment. Suppose
+
+\[
+\mathbb E[Z_{k+1}\mid\mathcal F_k]=A_kZ_k+b_k,
+\tag{6.5}
+\]
+
+and
+
+\[
+\operatorname{Cov}(Z_{k+1}\mid\mathcal F_k)
+=
+C_{k,0}
++\sum_i C_{k,i}Z_{k,i}
++\sum_{i\le j}C_{k,ij}Z_{k,i}Z_{k,j}.
+\tag{6.6}
+\]
+
+The coefficients are deterministic, and the displayed covariance is positive semidefinite on the reachable state set.
+
+Then
+
+\[
+\mu_k=\mathbb EZ_k,\qquad M_k=\mathbb E Z_kZ_k^\top
+\]
+
+are exactly closed for every finite \(k\):
+
+\[
+\mu_{k+1}=A_k\mu_k+b_k,
+\tag{6.7}
+\]
+
+\[
+\begin{aligned}
+M_{k+1}
+={}&A_kM_kA_k^\top
++A_k\mu_kb_k^\top
++b_k\mu_k^\top A_k^\top
++b_kb_k^\top\\
+&+C_{k,0}
++\sum_iC_{k,i}\mu_{k,i}
++\sum_{i\le j}C_{k,ij}(M_k)_{ij}.
+\end{aligned}
+\tag{6.8}
+\]
+
+### Proof, including integrability
+
+The conditional raw second moment equals the outer product of (6.5) plus (6.6). Taking expectations gives the recurrence.
+
+For finiteness, define
+
+\[
+K_k=
+|\operatorname{tr}C_{k,0}|
++\sum_i|\operatorname{tr}C_{k,i}|
++\sum_{i\le j}|\operatorname{tr}C_{k,ij}|.
+\]
+
+Every displayed scalar monomial has magnitude at most \(1+\|z\|^2\), so
+
+\[
+\begin{aligned}
+\mathbb E[\|Z_{k+1}\|^2\mid\mathcal F_k]
+\le{}&
+(2\|A_k\|_{\rm op}^2+K_k)\|Z_k\|^2\\
+&+2\|b_k\|^2+K_k.
+\end{aligned}
+\tag{6.9}
+\]
+
+Induction proves finite second moments at every finite step. ∎
+
+This permits non-Gaussian, state-dependent update noise. It is an actual closed fragment under the supplied moment abstraction.
+
+Its state has
+
+\[
+1+D+\frac{D(D+1)}2
+\]
+
+entries. A size independent of \(D\) requires an additional proved structural compression, such as finitely many symmetry classes.
+
+### The polynomial extension
+
+**[PROVED from the closure theorem and your supplied polynomial premise.]**
+
+For a polynomial output of degree \(d\) in the jointly updated parameters, its energy generally requires update moments through degree \(2d\). Those conditional moments must be supplied or determined by an additional law assumption.
+
+Even an \(L\)-layer scalar linear network has degree \(L\) in the jointly updated weights. Thus **fixed training-step count does not bound required moment order when depth grows**.
+
+Your Gaussian polynomial theorem supplies an exact backend when the whole relevant program remains in that stipulated fragment. The query theorem identifies which moments it must compute; it does not re-prove that backend.
+
+For a resulting one-axis Laurent polynomial
+
+\[
+q(n)=a_dn^d+\sum_{j<d}a_jn^j,\qquad a_d>0,
+\]
+
+let \(S=\sum_{j<d}|a_j|\). Then, for integer exponents,
+
+\[
+n\ge
+\max\!\left(1,\left\lceil\frac{2S}{a_d}\right\rceil\right)
+\]
+
+implies
+
+\[
+\frac{a_d}{2}n^d
+\le q(n)\le
+\frac{3a_d}{2}n^d.
+\tag{6.10}
+\]
+
+Indeed, the lower-order terms have magnitude at most \(Sn^{d-1}\). This produces explicit scale constants and thresholds without fitting.
+
+## 6.4 A nonlinear extension for finite updates
+
+### Lemma: Taylor scale certificate
+
+**[PROVED.]** Condition on the current parameter \(\theta\). Use an arbitrary specified Hilbert norm \(\|\cdot\|_P\) for parameter changes and normalized output norm
+
+\[
+|y|_d=\|y\|_2/\sqrt d.
+\]
+
+Let \(J=Df(\theta)\). Suppose along every realized update segment,
+
+\[
+|D^2f(\theta+s\eta U)[v,v]|_d
+\le H\|v\|_P^2,
+\qquad 0\le s\le1,
+\]
+
+and
+
+\[
+M_4=\mathbb E[\|U\|_P^4\mid\mathcal F]<\infty.
+\]
+
+Define
+
+\[
+A=
+\mathbb E[|JU|_d^2\mid\mathcal F]
+=
+\frac{\|Jm\|^2+\operatorname{tr}(JCJ^\top)}d.
+\]
+
+For \(\eta\ge0\),
+
+\[
+\begin{aligned}
+\max\!\left(0,\eta\sqrt A-\frac{H\eta^2}{2}\sqrt{M_4}\right)
+&\le
+\sqrt{\mathbb E Q(f(\theta+\eta U)-f(\theta))\mid\mathcal F}\\
+&\le
+\eta\sqrt A+\frac{H\eta^2}{2}\sqrt{M_4}.
+\end{aligned}
+\tag{6.11}
+\]
+
+In particular, if \(A>0\) and
+
+\[
+\eta H\sqrt{M_4}\le\sqrt A,
+\tag{6.12}
+\]
+
+then
+
+\[
+\boxed{
+\frac14\eta^2A
+\le
+\mathbb E Q(f(\theta+\eta U)-f(\theta))\mid\mathcal F
+\le
+\frac94\eta^2A.
+}
+\tag{6.13}
+\]
+
+### Proof
+
+Taylor’s integral remainder gives
+
+\[
+f(\theta+\eta U)-f(\theta)=\eta JU+R,
+\qquad
+|R|_d\le\frac{H\eta^2}{2}\|U\|_P^2.
+\]
+
+Its conditional \(L^2\) norm is at most \(H\eta^2\sqrt{M_4}/2\). Apply the triangle and reverse triangle inequalities in conditional \(L^2\), then use (6.12). ∎
+
+A support certificate \(\|U\|_P\le R_0\) supplies
+
+\[
+M_4\le R_0^2\,\mathbb E[\|U\|_P^2\mid\mathcal F].
+\]
+
+For ReLU and routing, a smooth-region or no-crossing certificate can substitute where appropriate. A small probability of leaving the region is not by itself an expectation bound: the output contribution on that exceptional event must also be controlled.
+
+---
+
+# 7. Composition of bounds, and exactly when exponents suffice
+
+## 7.1 Theorem: simultaneous certificate composition
+
+**[PROVED.]** At size \(\mathbf d\), enumerate the graph’s operations \(1,\ldots,M(\mathbf d)\). Let \(E_j\) mean that operation \(j\)’s certificate is valid, and let
+
+\[
+E_{<j}=\bigcap_{i<j}E_i.
+\]
+
+Suppose each local rule proves
+
+\[
+\Pr(E_{<j}\cap E_j^c)\le\delta_j(\mathbf d).
+\tag{7.1}
+\]
+
+Then
+
+\[
+\boxed{
+\Pr\!\left(\bigcap_{j=1}^{M(\mathbf d)}E_j\right)
+\ge
+1-\sum_{j=1}^{M(\mathbf d)}\delta_j(\mathbf d).
+}
+\tag{7.2}
+\]
+
+### Proof
+
+Partition failure by its first failing operation. The corresponding events are disjoint and each has probability bounded by (7.1). Sum. ∎
+
+A sufficient local formulation is
+
+\[
+\Pr(E_j^c\mid\mathcal F_{j-1})
+\le\delta_j(\mathbf d)
+\quad\text{on }E_{<j}.
+\]
+
+No independence between operations is required.
+
+### Lemma: numerical or limit-approximation errors must propagate too
+
+**[PROVED.]** If
+
+\[
+e_{j+1}\le A_je_j+b_j,
+\qquad A_j,b_j,e_j\ge0,
+\]
+
+then
+
+\[
+e_M
+\le
+e_0\prod_{j=0}^{M-1}A_j
++
+\sum_{i=0}^{M-1}b_i\prod_{j=i+1}^{M-1}A_j.
+\tag{7.3}
+\]
+
+This is immediate by induction.
+
+If \(A_j\le1+c/L\) over \(L\) stages,
+
+\[
+e_L\le e^c\left(e_0+\sum_jb_j\right).
+\]
+
+If only \(A_j\le C>1\), the bound can grow as \(C^L\). Such a factor cannot be hidden in a constant when \(L\) is a scaling axis.
+
+Also, high-probability bounds do not give expected upper bounds without tail control. A valid conversion needs, for example, an explicit bound on
+
+\[
+\mathbb E[Q_X1_{\text{failure}}].
+\]
+
+## 7.2 The exact criterion for an exponent-only rule
+
+**[PROVED.]** Fix the admissible input class described by the exponent state and its permanent assumptions. Let \(H_{\mathbf d}(z)\) be the output energy, or the appropriate conditional expected energy, and let \(r(\mathbf d)\) be the proposed output scale.
+
+An exponent-only rule is uniformly sound exactly when
+
+\[
+0<
+\inf_{\mathbf d,z}
+\frac{H_{\mathbf d}(z)}{r(\mathbf d)^2}
+\le
+\sup_{\mathbf d,z}
+\frac{H_{\mathbf d}(z)}{r(\mathbf d)^2}
+<\infty,
+\tag{7.4}
+\]
+
+over the declared region, thresholds and admissible normalized states.
+
+This is a necessary-and-sufficient specification, not a general decision procedure. Useful local certificates make it checkable.
+
+Examples include:
+
+- **Fresh Gaussian contraction:** the conditional Gram rule supplies the scale and a quantitative concentration certificate.
+- **Products:** a certificate
+  \[
+  c\,\mathbb E X^2\,\mathbb E Y^2
+  \le\mathbb E X^2Y^2
+  \le C\,\mathbb E X^2\,\mathbb E Y^2
+  \]
+  justifies adding RMS exponents.
+- **Kernel contraction:** conditional centering and the uniform covariance bounds in (5.11).
+- **Normalization:** a nondegenerate denominator and a declared regime for \(\varepsilon\).
+- **Nonhomogeneous activation:** a proved scale-regime inequality for that activation and admissible law family.
+
+For a sum, let
+
+\[
+G_{ij}=\mathbb E\langle X_i,X_j\rangle/N,
+\qquad
+D=\operatorname{diag}(G).
+\]
+
+A sufficient noncancellation certificate is
+
+\[
+c_0D\preceq G\preceq C_0D.
+\tag{7.5}
+\]
+
+Then
+
+\[
+c_0\sum_i\alpha_i^2G_{ii}
+\le
+\mathbb E Q\!\left(\sum_i\alpha_iX_i\right)
+\le
+C_0\sum_i\alpha_i^2G_{ii}.
+\tag{7.6}
+\]
+
+This follows by applying the matrix inequalities to \(\alpha\).
+
+The constants in (7.5) must remain uniform as the number of branches, heads or layers grows. A bound that deteriorates with that number is part of the scale calculation.
+
+**Thus the cheap path is exponents plus certified structural hypotheses. Exponents alone do not establish those hypotheses.**
+
+---
+
+# 8. Sequence length and depth inside the same theorem
+
+## 8.1 A finite-state scan theorem for every sequence length
+
+### Corollary: affine independent-innovation scans
+
+**[PROVED.]** Suppose
+
+\[
+h_{t+1}=a_th_t+u_t,
+\]
+
+where \((a_t,u_t)\) is independent of \(h_t\), with finite second moments. No independence between \(a_t\) and \(u_t\) is required.
+
+Then the three-number state \((1,m_t,q_t)\), where
+
+\[
+m_t=\mathbb Eh_t,\qquad q_t=\mathbb Eh_t^2,
+\]
+
+closes exactly:
+
+\[
+m_{t+1}=(\mathbb Ea_t)m_t+\mathbb Eu_t,
+\]
+
+\[
+q_{t+1}
+=
+(\mathbb Ea_t^2)q_t
++2\mathbb E[a_tu_t]m_t
++\mathbb Eu_t^2.
+\tag{8.1}
+\]
+
+Expand the recurrence and use independence from \(h_t\). This proves the identities for every \(t\) by induction.
+
+The matrix version
+
+\[
+X_{t+1}=A_tX_t+b_t
+\]
+
+closes on \((1,\mathbb EX_t,\mathbb EX_tX_t^\top)\) under the same innovation independence. Vectorizing an outer-product state gives an instance; the innovation’s second moment explicitly requires the fourth-order value–key queries.
+
+State-dependent gates generally break this independence and introduce new mixed queries. The closure theorem says exactly which ones.
+
+### Example: finite closure with a joint regime switch
+
+**[PROVED.]** For
+
+\[
+h_t=(1-1/n)h_{t-1}+Z_t,
+\qquad
+h_0=0,\quad Z_t\stackrel{\rm iid}{\sim}N(0,1),
+\]
+
+the closed recurrence gives
+
+\[
+q(n,T)=\sum_{j=0}^{T-1}(1-1/n)^{2j}.
+\]
+
+For all integers \(n,T\ge1\),
+
+\[
+\boxed{
+\frac13\min(T,n)\le q(n,T)\le\min(T,n).
+}
+\tag{8.2}
+\]
+
+For the upper bound, use both \(q\le T\) and the infinite geometric sum, which is at most \(n\).
+
+For the lower bound, let \(M=\min(T,n)\). For \(0\le j<M\), Bernoulli’s inequality gives
+
+\[
+(1-1/n)^j\ge1-j/n\ge1-j/M.
+\]
+
+Therefore
+
+\[
+q(n,T)
+\ge
+\sum_{j=0}^{M-1}(1-j/M)^2
+=
+\frac{(M+1)(2M+1)}{6M}
+\ge M/3.
+\]
+
+The \(n=1\) case is immediate. ∎
+
+This is an exact finite-state calculation, with a nonmonomial global scale and simple regional power laws.
+
+## 8.2 Positive sums already require regions
+
+**[PROVED.]** Consider the allowed program
+
+\[
+Y_{n,T}=1+\frac1{\sqrt n}\sum_{s=1}^T Z_s,
+\qquad Z_s\stackrel{\rm iid}{\sim}N(0,1).
+\]
+
+Exactly,
+
+\[
+q(n,T)=1+T/n.
+\tag{8.3}
+\]
+
+There is no monomial \(n^uT^v\) comparable to this over the full cofinal quadrant.
+
+Indeed, the paths
+
+\[
+(n,T)=(k,k),\quad(k,k^2),\quad(k^2,k)
+\]
+
+would force respectively
+
+\[
+u+v=0,\qquad u+2v=1,\qquad 2u+v=0,
+\]
+
+which are inconsistent.
+
+But there are immediate regional certificates:
+
+\[
+T\le n:\quad 1\le q\le2,
+\]
+
+\[
+T\ge n:\quad T/n\le q\le2T/n.
+\tag{8.4}
+\]
+
+In RMS-exponent notation these are \(a=(0,0)\) and \(a=(-1/2,1/2)\).
+
+So “take the maximum exponent” must become a dominance check on the region, a piecewise result, or retention of a nonmonomial expression.
+
+## 8.3 Residual depth depends on cross-depth structure
+
+**[PROVED.]** For square-integrable branch outputs \(Z_1,\ldots,Z_L\), define
+
+\[
+G_{\ell r}=\mathbb E\langle Z_\ell,Z_r\rangle/d.
+\]
+
+Then
+
+\[
+\mathbb E Q\!\left(\sum_{\ell=1}^L\alpha_\ell Z_\ell\right)
+=
+\alpha^\top G\alpha.
+\tag{8.5}
+\]
+
+If
+
+\[
+cI_L\preceq G\preceq CI_L
+\]
+
+uniformly in \(L\), then \(\alpha_\ell=L^{-1/2}\) keeps the energy in \([c,C]\).
+
+A sufficient condition is that the branches are martingale differences with energies in \([c,C]\). For \(\ell<r\),
+
+\[
+\mathbb E\langle Z_\ell,Z_r\rangle
+=
+\mathbb E\langle Z_\ell,
+\mathbb E[Z_r\mid\mathcal F_{r-1}]\rangle
+=0.
+\]
+
+If instead every branch equals the same \(Z\),
+
+\[
+\mathbb E Q\!\left(\alpha\sum_{\ell=1}^LZ\right)
+=
+\alpha^2L^2\mathbb E Q(Z),
+\]
+
+so the preserving multiplier is \(L^{-1}\). Alternating branches can cancel.
+
+There is therefore no universal residual-depth exponent without a cross-depth certificate.
+
+## 8.4 An explicit joint width–depth guarantee
+
+### Lemma: normalized Gaussian linear chain
+
+**[PROVED.]** Let
+
+\[
+x_\ell=W_\ell x_{\ell-1},
+\qquad 1\le\ell\le L,
+\]
+
+with fresh independent Gaussian matrices whose entries have variance \(1/n_{\ell-1}\). Assume every output width is at least \(n_{\min}\), and \(Q(x_0)>0\).
+
+Then
+
+\[
+\Pr\!\left(
+\frac12Q(x_0)\le Q(x_\ell)\le2Q(x_0)
+\text{ for every }\ell\le L
+\right)
+\ge
+1-\frac{8L^3}{n_{\min}}.
+\tag{8.6}
+\]
+
+Thus
+
+\[
+n_{\min}\ge\left\lceil8L^3/\delta\right\rceil
+\tag{8.7}
+\]
+
+is a sufficient explicit joint regime.
+
+### Proof
+
+Conditional on the past,
+
+\[
+Q(x_\ell)/Q(x_{\ell-1})
+\overset d=\chi^2_{n_\ell}/n_\ell,
+\]
+
+so its mean is \(1\) and variance \(2/n_\ell\).
+
+Set \(\epsilon=1/(2L)\). Chebyshev bounds each relative-error failure by \(8L^2/n_\ell\). A union bound gives \(8L^3/n_{\min}\).
+
+On the common good event,
+
+\[
+(1-\tfrac1{2L})^\ell
+\le
+Q(x_\ell)/Q(x_0)
+\le
+(1+\tfrac1{2L})^\ell.
+\]
+
+The lower bound is at least \(1/2\) by Bernoulli’s inequality. For the upper bound,
+
+\[
+(1+\tfrac1{2L})^L
+\le
+\sum_{j=0}^L2^{-j}<2.
+\]
+
+∎
+
+This is deliberately conservative. It demonstrates a complete joint theorem using only local contracts and elementary probability inequalities.
+
+By contrast, fixed-depth convergence alone is insufficient. The deterministic residual recurrence
+
+\[
+x_{\ell+1}=(1+1/n)x_\ell,\qquad x_0=1
+\]
+
+has \(Q(x_L)\to1\) for every fixed \(L\), but at \(L=n^2\),
+
+\[
+Q(x_L)
+=
+\bigl((1+1/n)^n\bigr)^{2n}
+\ge 2^{2n}.
+\tag{8.8}
+\]
+
+The inequality follows from the first two binomial terms.
+
+This is also the limitation when importing a Tensor Programs result: the cited master theorem fixes the program and the number of jointly tested variables. A theorem for growing \(T,L,H,E\) needs additional uniform bounds of the kind above; they do not follow merely by relabeling axes. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c/yang21c-supp.pdf?utm_source=chatgpt.com)
+
+---
+
+# 9. What the engine can derive about hyperparameters
+
+The preceding results give a concrete scale-inference engine once the desired invariants are specified.
+
+## Initialization and forward multipliers
+
+**[PROVED.]** From the fresh Gaussian rule,
+
+\[
+\mathbb E[Q(Wx)\mid x]=\sigma^2Q(x).
+\]
+
+If \(Q(x)\) has scale \(r(\mathbf d)^2\), choosing \(\sigma\) proportional to \(r(\mathbf d)^{-1}\) preserves order-one output energy, subject to the stated probability or expectation contract.
+
+For any branch with certified energy scale \(r^2\), multiplying it by \(r^{-1}\) gives order-one energy. Combining several such branches still requires their joint Gram certificate.
+
+## Normalization \(\varepsilon\)
+
+**[PROVED.]** For the convention
+
+\[
+x/\sqrt{Q(x)+\varepsilon},
+\]
+
+a balanced damping regime has
+
+\[
+\varepsilon\asymp r^2
+\]
+
+when \(Q(x)\asymp r^2\). For the convention
+
+\[
+x/(\sqrt{Q(x)}+\varepsilon),
+\]
+
+the balanced regime instead has \(\varepsilon\asymp r\).
+
+Negligible, balanced and dominant damping are different declared regimes. The engine can certify each; it cannot select the intended regime from dimensional information alone.
+
+## Per-parameter update multipliers
+
+### Lemma: joint response Gram
+
+**[PROVED.]** Suppose an exact affine output change is
+
+\[
+\Delta f=\sum_p\eta_pJ_pU_p.
+\]
+
+Let \(m_p\) be the conditional means and \(C_{pq}\) the conditional cross-covariances. Define
+
+\[
+R_{pq}
+=
+\frac{
+\langle J_pm_p,J_qm_q\rangle
++
+\operatorname{tr}(J_pC_{pq}J_q^\top)
+}{d}.
+\]
+
+Then
+
+\[
+\boxed{
+\mathbb E[Q(\Delta f)\mid\mathcal F]
+=
+\eta^\top R\eta,
+\qquad R\succeq0.
+}
+\tag{9.1}
+\]
+
+Expand the squared norm to obtain the identity. Nonnegativity for every coefficient vector proves positive semidefiniteness.
+
+If
+
+\[
+c\,r_p(\mathbf d)^2\le R_{pp}\le C\,r_p(\mathbf d)^2,
+\]
+
+then
+
+\[
+|\eta_p|=r_p(\mathbf d)^{-1}
+\]
+
+certifies an order-one **isolated** effect of block \(p\).
+
+The total update requires cross-block control. For a nonlinear finite step, (6.11)–(6.13) give a sufficient remainder certificate. Without such a certificate, a tangent-effect rule is not a proved finite-update rule.
+
+These statements assume that \(U_p\) is the base update whose law was supplied. If changing \(\eta\) changes that law, the update-moment assumptions must also be verified for the candidate multipliers.
+
+## Weight decay
+
+**[PROVED.]** For an explicitly specified decoupled step
+
+\[
+\theta'=\theta+\eta U-d\theta,
+\qquad d=\eta\lambda,
+\]
+
+the conditional change has mean and covariance
+
+\[
+\eta m-d\theta,
+\qquad
+\eta^2C.
+\tag{9.2}
+\]
+
+Insert these into the same response contracts.
+
+This certifies the effect of a proposed decay coefficient. Selecting a unique decay rule requires a target, such as preserving relative shrinkage per step or preserving a ratio between decay and data-dependent update effects.
+
+For example, if the target is fixed relative shrinkage per step, the invariant is \(d=\eta\lambda\). If the target is an output effect, scale-invariant normalization can make a radial decay direction have exactly zero effect.
+
+---
+
+# 10. The resulting formalization target
+
+The strongest useful target has three distinct, provable parts:
+
+1. **Exact finite-query semantics.**  
+   Prove each primitive’s pullback identities. The closure theorem then gives equality with the true queried state. The span criterion establishes minimality relative to the admitted law class.
+
+2. **A sound scale-certificate calculus.**  
+   Carry regions, nondegeneracy conditions, dependence certificates, tails, failure budgets and error bounds. The composition theorem gives simultaneous conclusions for all requested axes.
+
+3. **Explicit failure information.**  
+   A node can request a mixed moment, a conditional query, a routing margin, a denominator bound or a uniform-in-depth estimate. If the retained state cannot supply it, the engine returns `UNKNOWN`. If the certified scale is nonmonomial, it returns that expression and regional power laws where available.
+
+This is stronger than a collection of architecture-specific scaling rules: the architecture enters through its graph, its dependency structure and its proof obligations. It also has an exact limitation: **with only the update moments you stipulated, no theorem can determine every nonlinear post-training scale.** The concentrated counterexample in §6 proves that additional information is sometimes mathematically necessary, even after one step.

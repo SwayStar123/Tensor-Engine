@@ -1,0 +1,1805 @@
+I would formulate the target as **a sound, incomplete calculus of finite certificates**.
+
+That changes three parts of the framing:
+
+1. **There is no fixed Hermite order that gives exact composition for this library.** There are useful exact finite closures for restricted classes, and useful finite approximations with certified remainders.
+2. **State grades determine equivariance and damping units.** Learning-rate exponents additionally require the scale of the mean and of the accumulated covariance. Beta transfer requires a specified clock.
+3. **Fast-state averaging does not require TV ergodicity or differentiability of the full kernel.** An observable-specific Poisson equation suffices. Wasserstein contraction supplies another route, including cases with atomic noise.
+
+Below I formulate that theorem and prove several substantial certificate classes. These include a smooth slow-memory chain, a fixed-beta adaptive chain, a hybrid chain, and Gaussian momentum followed by sign, polar, norm, or bounded Newton–Schulz readouts.
+
+All mathematical results below are labelled **PROVED**, including their stated hypotheses. No conclusion relies on a heuristic or numerical experiment. `UNKNOWN` denotes a legitimate engine output.
+
+# 1. The theorem I would target
+
+## Proposed theorem: sound compilation of optimizer certificates
+
+An optimizer is an executed state-transition program, including:
+
+- every persistent state;
+- initialization and bias correction;
+- the actual damping expressions;
+- update ordering;
+- the actual finite Newton–Schulz iterations;
+- the outer schedule and decay operation.
+
+The input also specifies:
+
+- the noise family;
+- the parameter domain on which conclusions are requested;
+- the clock \(t=k/K\), where \(K=D/B\);
+- the quantity to preserve: coordinate equivariance, finite drift, finite stochastic displacement, or a specified objective.
+
+The compiler propagates four kinds of finite information:
+
+\[
+\boxed{
+\text{grades}
+\quad+\quad
+\text{observable closures}
+\quad+\quad
+\text{derivative/moment bounds}
+\quad+\quad
+\text{mixing/Poisson bounds}.
+}
+\]
+
+It returns one of:
+
+- an exact identity;
+- a quantitative approximation, including its domain and remainder;
+- a conditional conclusion with the unproved assumptions listed;
+- `UNKNOWN`.
+
+The soundness theorem is:
+
+> **PROVED, for the certificate rules established below.** If the compiler accepts the required certificates, its equivariance identities, scaling balances, stationary-response enclosures, and finite-horizon error bounds hold. Acceptance does not assert that the selected scaling minimizes training loss.
+
+The soundness proof is structural induction for the local rules, followed by one of the global comparison theorems below.
+
+There is no generally strongest finite summary without specifying the allowed observables and approximation notion. The next result gives a precise answer for exact finite expectation propagation.
+
+---
+
+# 2. Exact finite closure: the right criterion
+
+## Lemma 1 — Invariant observable spaces
+
+**PROVED.** Let a primitive kernel \(P_j\) act on observables by
+
+\[
+(P_jf)(x)=\mathbb E[f(X_j)\mid X_{j-1}=x].
+\]
+
+Choose finite-dimensional spaces
+
+\[
+V_j=\operatorname{span}\{1,\phi_{j,1},\ldots,\phi_{j,m_j}\}.
+\]
+
+Exact linear propagation of these expectations, valid for every input law for which they exist, is possible if and only if
+
+\[
+\boxed{P_jV_j\subseteq V_{j-1}.}
+\tag{2.1}
+\]
+
+The matrices representing these restrictions compose by matrix multiplication.
+
+**Proof.** The inclusion expresses each \(P_j\phi_{j,i}\) pointwise in the preceding basis. Integrating gives the expectation rule. Conversely, apply a claimed expectation rule to every Dirac input law; this gives the required pointwise identities. ∎
+
+This captures:
+
+- affine state dynamics with first- and second-moment observables;
+- polynomial chains with a sufficiently large, graph-dependent degree bound;
+- finite-state chains;
+- other specially invariant observable families.
+
+One can always pull a final observable backward through the whole program. That leaves finitely many functions, but their complexity and their required integrals can grow without a fixed bound. This is a finite program representation, not a fixed finite moment calculus.
+
+## Lemma 2 — No fixed Hermite cutoff works for the library
+
+**PROVED.** Let \(Z\sim N(0,1)\), and let \(\Pi_R\) denote projection onto Hermite degrees at most \(R\).
+
+For every finite \(R\),
+
+\[
+\Pi_R H_{R+1}=0,
+\qquad
+\mathbb EH_{R+1}(Z)^2=(R+1)!.
+\]
+
+Thus ordinary multiplication can move discarded chaos into degree zero.
+
+For an example using your actual primitives, put \(S=\operatorname{sign}(Z)\). Then
+
+\[
+\mathbb ES^2=1,
+\qquad
+\mathbb E(\Pi_RS)^2<1
+\tag{2.2}
+\]
+
+for every finite \(R\).
+
+**Proof.** Hermite orthogonality follows by comparing coefficients in
+
+\[
+\mathbb E
+\left[e^{tZ-t^2/2}e^{sZ-s^2/2}\right]
+=e^{ts}.
+\]
+
+A finite Hermite expansion is a polynomial. No polynomial equals \(\operatorname{sign}(z)\) Gaussian-almost everywhere: equality on the positive half-line would force the polynomial to be identically \(1\), contradicting the negative half-line. Consequently \(S-\Pi_RS\) has strictly positive squared norm. Orthogonal decomposition gives (2.2). ∎
+
+A sign primitive followed by a squared-moment accumulator already defeats exact fixed-order chaos truncation.
+
+### What does compose finitely?
+
+**PROVED.**
+
+- A finite polynomial program has an exact finite chaos expansion, but the degree can grow as the product of primitive degrees and with the number of executed steps.
+- Finite Taylor jets in a deterministic small parameter compose through the truncated Taylor algebra.
+- Taylor jets with remainder bounds yield a finite approximate calculus.
+- A linear Gaussian fast state followed by a nonlinear readout can retain an exact finite Gaussian description **before the readout**. This will give a useful positive result for momentum-direction methods in §7.
+
+A primitive name does not, by itself, “force the full law.” Scalar sign can produce a two-point law. The correct question is whether the relevant observable family is closed, or whether a quantitative approximation certificate exists.
+
+---
+
+# 3. The complete grading calculus
+
+## 3.1 Amplitude grades
+
+Let positive amplitude rescaling act as
+
+\[
+g\mapsto c^qg,\qquad \theta\mapsto c^p\theta.
+\]
+
+Initial states must transform consistently. The following are **PROVED equivariance identities**, wherever the operations are defined with scale-equivariant zero conventions.
+
+| Primitive or expression | State/output grade | Required damping or threshold grade |
+|---|---:|---:|
+| Fixed linear map of \(g\) | \(q\) | — |
+| EMA, momentum, Nesterov, two-EMA states | \(q\) for each first-moment state | Betas have amplitude grade \(0\) |
+| Bias correction \(m/(1-\beta^k)\) | Same amplitude grade as \(m\) | Dimensionless factor |
+| \(v=\operatorname{EMA}(g\odot g)\) | \(2q\) | — |
+| \(m/(\sqrt v+\varepsilon)\), with \(m\) of grade \(q\) | \(0\) | \(\varepsilon:q\) |
+| \(m/\sqrt{v+\delta}\) | \(0\) | \(\delta:2q\) |
+| Factored row/column second moments \(r,c\) | \(2q,2q\) | Second-moment units |
+| Reconstructed \(\widetilde v=rc/\operatorname{mean}(r)\) | \(2q\) | Second-moment units |
+| Gram state \(C_i\) | \(2q\) | In \(C_i+\delta_iI\), \(\delta_i:2q\) |
+| \(G\times_i C_i^{-\alpha_i}\) | \(q(1-2\sum_i\alpha_i)\) | As above |
+| Scale-equivariant SOAP eigenbasis | \(0\) | Depends on the actual Gram expression |
+| SOAP rotated first/second moments | \(q,2q\) | Adam-type damping units |
+| SOAP rotated adaptive update | \(0\) | Adam-type damping units |
+| Sign, exact polar factor, unit-norm direction | \(0\) | — |
+| \(G(G^\top G+\varepsilon^2I)^{-1/2}\) | \(0\) | \(\varepsilon:q\) |
+| \(g/\sqrt{\|g\|^2+\varepsilon^2}\) | \(0\) | \(\varepsilon:q\) |
+| Clipping at threshold \(R\) | \(q\), if \(R\) scales with the input | \(R:q\) |
+| Weight-relative \(\|\theta\|u/\|u\|\) | \(p\) | Denominator damping has grade of \(u\) |
+| Grafting \(\|a\|b/\|b\|\) | Grade of \(a\) | Denominator damping has grade of \(b\) |
+| Outer step \(\eta u\) | \(p\) if \(\eta\) has grade \(p-\operatorname{grade}(u)\) | — |
+| Coupled decay \(g+\lambda_c\theta\) | \(q\) | \(\lambda_c:q-p\) |
+| Decoupled factor \(1-\eta\lambda_d\) | \(0\) | \(\lambda_d:\operatorname{grade}(u)-p\) |
+| Schedule \(s(k/K)\) | \(0\) | — |
+
+The original matrix Shampoo expression uses exponents \(1/4\) on each side; the table deliberately handles other executed powers too. SOAP’s rotated-coordinate construction is why its basis and its moment states need separate grades. [proceedings.mlr.press](https://proceedings.mlr.press/v80/gupta18a/gupta18a.pdf?utm_source=chatgpt.com)
+
+**Proof of the rules.** Substitute the rescaled variables. Products add grades; quotients subtract them. For positive \(c\),
+
+\[
+(c^{2q}C)^{-\alpha}=c^{-2q\alpha}C^{-\alpha}.
+\]
+
+The state rules then follow by induction over updates. ∎
+
+If a numerator has grade \(a\) rather than \(q\), replace the corresponding normalized output grade \(0\) by \(a-q\).
+
+### Finite Newton–Schulz must be recorded literally
+
+**PROVED.** The raw quintic
+
+\[
+X\mapsto aX+bXX^\top X+c(XX^\top)^2X
+\]
+
+contains grades \(q,3q,5q\). It is not homogeneous on raw grade-\(q\) input.
+
+If the seed is \(G/\|G\|\), its grade is zero, and every subsequent fixed polynomial iteration has grade zero. Its response sign still requires a separate certificate.
+
+Equal amplitude grades also do not establish a nonzero leading asymptotic term. Cancellation and vanishing response remain possible.
+
+## 3.2 Regularity is a separate certificate
+
+The following distinctions are **PROVED by differentiation**:
+
+- Positive \(\varepsilon\) in \(m/(\sqrt v+\varepsilon)\) does **not** give uniformly bounded derivatives in \(v\) near \(v=0\).
+- Positive damping inside the square root, \(m/\sqrt{v+\varepsilon^2}\), removes that particular singularity.
+- \(x/(|x|+\varepsilon)\) is not \(C^2\) at zero.
+- Adding \(\delta I\) to a matrix does not create an eigenvalue gap. A selected SOAP eigenbasis can still be nonsmooth at repeated eigenvalues.
+- Exact polar factors require rank/singular-value control for ordinary smooth-jet arguments; regularized polar factors admit different certificates.
+
+For inverse powers, there is a useful explicit primitive rule.
+
+**PROVED.** If \(A\succeq \delta I\), \(\delta>0\), and \(0<\alpha<1\), then
+
+\[
+\|D^j(A^{-\alpha})\|
+\le
+(\alpha)_j\,\delta^{-\alpha-j},
+\qquad
+(\alpha)_j=\alpha(\alpha+1)\cdots(\alpha+j-1).
+\tag{3.1}
+\]
+
+To prove it, differentiate the resolvent representation
+
+\[
+A^{-\alpha}
+=\frac{\sin(\pi\alpha)}{\pi}
+\int_0^\infty t^{-\alpha}(A+tI)^{-1}\,dt.
+\]
+
+The \(j!\) resolvent-product terms are dominated by an integrable scalar function; evaluating that integral gives (3.1). This also justifies differentiating under the integral.
+
+---
+
+# 4. Grades, memory clocks, and learning-rate exponents
+
+## 4.1 A beta exponent describes a chosen clock
+
+**PROVED.** For a prescribed family
+
+\[
+\beta_K=e^{-\lambda K^{-a}},
+\]
+
+the exact transfer identity is
+
+\[
+\boxed{\beta_{K'}=\beta_K^{(K/K')^a}.}
+\tag{4.1}
+\]
+
+The state-level classification is:
+
+| Gap \(1-\beta_K\) | State memory in steps | Interpretation on \(t=k/K\) |
+|---|---:|---|
+| Order one | Order one | Fast |
+| Order \(K^{-a}\), \(0<a<1\) | Order \(K^a\) | Fast relative to the horizon |
+| Order \(K^{-1}\) | Order \(K\) | Slow state retained in the limit |
+| Smaller than \(K^{-1}\) | Longer than the horizon | Initialization and bias correction become decisive |
+
+Hybrid optimizers assign different rows to different states.
+
+Preserving memory measured in examples instead gives
+
+\[
+\beta_{B'}=\beta_B^{B'/B}.
+\]
+
+Neither identity proves that preserving that clock is optimal.
+
+## Lemma 3 — Corrected EMA fluctuation grades
+
+**PROVED.** For independent standardized scalar innovations, let
+
+\[
+g_j=G+\frac{\sigma}{\sqrt B}\xi_j,\qquad
+m_k=(1-\beta)\sum_{j=1}^k\beta^{k-j}g_j,\qquad
+\widehat m_k=\frac{m_k}{1-\beta^k}.
+\]
+
+Then
+
+\[
+\mathbb E\widehat m_k=G,
+\]
+
+\[
+\operatorname{Var}(\widehat m_k)
+=
+\frac{\sigma^2}{B}
+\frac{1-\beta}{1+\beta}
+\frac{1+\beta^k}{1-\beta^k}.
+\tag{4.2}
+\]
+
+This follows by summing the squared coefficients of the independent innovations.
+
+For \(\beta=e^{-x}\), \(x=\lambda K^{-a}\le1\), and \(t_0K\le k\le K\),
+
+\[
+\boxed{
+\frac14\min(\lambda,1)K^{-\min(a,1)}
+\le
+\frac{B}{\sigma^2}\operatorname{Var}(\widehat m_k)
+\le
+\frac32\max(\lambda,t_0^{-1})K^{-\min(a,1)}.
+}
+\tag{4.3}
+\]
+
+For \(a>0\), the explicit threshold is
+\(K\ge\max(1,\lambda^{1/a})\).
+
+**Proof.** The variance factor is
+
+\[
+\tanh(x/2)\coth(kx/2).
+\]
+
+Use
+
+\[
+x/4\le\tanh(x/2)\le x/2,
+\]
+
+\[
+\max(1,2/(kx))\le\coth(kx/2)\le1+2/(kx).
+\]
+
+Their product lies between
+\(\frac14\max(x,1/k)\) and
+\(\frac32\max(x,1/k)\), which implies (4.3). ∎
+
+Thus, away from the initial boundary,
+
+\[
+\operatorname{sd}(\widehat m_k)
+\asymp
+\sigma B^{-1/2}K^{-\min(a,1)/2}.
+\]
+
+For \(a>1\), a zero-initialized, bias-corrected EMA has running-average-scale fluctuations. Calling that observable “frozen” would be wrong.
+
+Likewise, a sum-type momentum buffer \(m'=\beta m+g\) differs from an EMA by a factor \(1/(1-\beta)\). The executed recurrence determines its \(K\)-grade.
+
+## 4.2 The actual rule for the learning-rate exponent
+
+## Lemma 4 — Finite-horizon balance
+
+**PROVED.** Put \(h=1/K\). Suppose a frozen stationary update process has the certified form
+
+\[
+U_k^{B,h}
+=s_Bh^u\bigl(h^s b+V_k^h\bigr),
+\qquad \mathbb EV_k^h=0.
+\]
+
+Take
+
+\[
+\eta_{B,h}=a\,s_B^{-1}h^r.
+\]
+
+Define
+
+\[
+\Gamma_h(j)=\operatorname{Cov}(V_0^h,V_j^h)
+\]
+
+and the finite-horizon covariance sum
+
+\[
+S_h^{(K)}
+=
+\Gamma_h(0)+
+\sum_{j=1}^{K-1}
+\left(1-\frac jK\right)
+\bigl(\Gamma_h(j)+\Gamma_h(j)^\top\bigr).
+\]
+
+Then exactly,
+
+\[
+\mathbb E\!\left[-\eta_{B,h}\sum_{k=1}^KU_k^{B,h}\right]
+=
+-a h^{r+u+s-1}b,
+\tag{4.4}
+\]
+
+\[
+\operatorname{Cov}\!\left[-\eta_{B,h}\sum_{k=1}^KU_k^{B,h}\right]
+=
+a^2h^{2r+2u-1}S_h^{(K)}.
+\tag{4.5}
+\]
+
+**Proof.** Sum the means. In the covariance expansion there are \(K-j\) pairs at lag \(j\). ∎
+
+Suppose \(b\ne0\) and, on the relevant subspace, explicit positive constants certify
+
+\[
+c_-I\preceq h^\alpha S_h^{(K)}\preceq c_+I.
+\]
+
+Finite nonzero drift and covariance simultaneously force
+
+\[
+\boxed{
+r=\frac{1+\alpha}{2}-u,
+\qquad
+s=\frac{1-\alpha}{2}.
+}
+\tag{4.6}
+\]
+
+This is the conversion rule the engine can use.
+
+Crucially, \(\alpha\) is an **accumulated-covariance exponent**. It cannot be inferred from a beta label alone. A two-EMA high-pass combination can have vanishing long-run covariance despite order-one instantaneous variance.
+
+For a fixed nonzero normalized mean, \(s=0\), preserving finite drift instead forces
+
+\[
+\boxed{\eta\asymp s_B^{-1}K^{-(1-u)}.}
+\tag{4.7}
+\]
+
+A \(K^{-1/2}\) diffusion scaling generally needs centering or a weak signal. It is not the generic finite-drift scaling at a fixed nonzero gradient.
+
+### An explicit \(K^{-1}\) case
+
+**PROVED.** Let \(m_k\) be a stationary scalar EMA of iid \(N(0,\sigma^2/B)\) gradients, with
+
+\[
+\beta=e^{-\lambda/K},\qquad K\ge\max(1,\lambda).
+\]
+
+Set
+
+\[
+U_k=\frac{m_k}{\sigma/\sqrt B},
+\qquad
+V_k=\operatorname{sign}(m_k).
+\]
+
+Then
+
+\[
+\frac{\lambda e^{-\lambda}}4K
+\le
+\operatorname{Var}\!\left(\sum_{k=1}^KU_k\right)
+\le\frac\lambda2K,
+\tag{4.8}
+\]
+
+whereas
+
+\[
+\frac2\pi e^{-\lambda}K^2
+\le
+\operatorname{Var}\!\left(\sum_{k=1}^KV_k\right)
+\le K^2.
+\tag{4.9}
+\]
+
+**Proof.** The variance of \(U_k\) lies between \(\lambda/(4K)\) and \(\lambda/(2K)\); every correlation through lag \(K-1\) lies between \(e^{-\lambda}\) and \(1\). Sum the \(K^2\) covariances.
+
+For centered jointly Gaussian variables of correlation \(\rho\), angular integration in two dimensions gives
+
+\[
+\mathbb E[\operatorname{sign}(X)\operatorname{sign}(Y)]
+=\frac2\pi\arcsin\rho.
+\]
+
+Use \(\arcsin\rho\ge\rho\), then sum again. ∎
+
+Thus finite nonzero horizon noise requires \(K^{-1/2}\) for \(U\), and \(K^{-1}\) for \(V\). Your supplied slow-EMA sign limit is the corresponding path-level result.
+
+## 4.3 Epsilon and decay
+
+Under a certified noise-dominated regime:
+
+- damping a raw gradient-scale denominator follows \(B^{-1/2}\);
+- damping a second moment follows \(B^{-1}\);
+- damping a direction normalization of a slow first moment follows \(B^{-1/2}K^{-1/2}\);
+- damping \(\sqrt v\) in an Adam-type denominator generally follows \(B^{-1/2}\), because the mean of the corrected second moment is \(\mathbb Eg^2\).
+
+These are **PROVED conditional unit rules**. They do not select an optimal damping constant or prove noise domination.
+
+For decoupled decay there is an exact clock rule.
+
+**PROVED.** In
+
+\[
+\theta_{k+1}=(1-\eta_h\lambda_h)\theta_k-\eta_hU_k,
+\]
+
+a prescribed macroscopic shrinkage rate \(\kappa\ge0\) is represented exactly by
+
+\[
+\boxed{\eta_h\lambda_h=1-e^{-\kappa h}.}
+\tag{4.10}
+\]
+
+With \(U=0\), the horizon shrinkage is exactly \(e^{-\kappa}\). If
+\(\eta_h=ah^r\), \(a>0\), and \(\kappa h\le1\), then
+
+\[
+\frac{\kappa}{2a}h^{1-r}
+\le\lambda_h\le
+\frac{\kappa}{a}h^{1-r}.
+\]
+
+For coupled decay, \(\lambda_c\theta\) must be compared with the **mean-gradient scale** when preserving a weak-signal limit. Amplitude compatibility with the noisy gradient is insufficient.
+
+Finally, substitute \(h=B/D\). This converts a certified joint scaling into \(B,D\) powers; it does not supply the missing signal or covariance certificates.
+
+---
+
+# 5. A finite Gaussian certificate, including an explicit batch range
+
+A useful replacement for exact Hermite closure is a finite Gaussian shift expansion with a remainder.
+
+## Lemma 5 — Gaussian shift jet
+
+**PROVED.** Let \(Z\sim N(0,I_q)\), \(F\in L^2(\gamma_q;\mathbb R^d)\), and
+
+\[
+M=\bigl(\mathbb E\|F(Z)\|^2\bigr)^{1/2}.
+\]
+
+Let \(J_RF(u)\) denote the degree-\(R\) Taylor polynomial of
+\(\mathbb EF(Z+u)\) at \(u=0\). Then
+
+\[
+\boxed{
+\|\mathbb EF(Z+u)-J_RF(u)\|
+\le
+M\left(
+e^{\|u\|^2}
+-\sum_{j=0}^R\frac{\|u\|^{2j}}{j!}
+\right)^{1/2}.
+}
+\tag{5.1}
+\]
+
+**Proof.** Gaussian translation gives
+
+\[
+\mathbb EF(Z+u)
+=
+\mathbb E\!\left[
+F(Z)e^{u^\top Z-\|u\|^2/2}
+\right].
+\]
+
+The squared \(L^2\) norm of the degree-\(j\) chaos of the exponential is
+\(\|u\|^{2j}/j!\), by the generating-function identity used in Lemma 2. Project the exponential through degree \(R\), then apply Cauchy–Schwarz. ∎
+
+The coefficients are finite in number. They belong to the **composed map**. They cannot generally be obtained by multiplying independently truncated primitive expansions.
+
+For an odd \(F\), write \(J= D_u\mathbb EF(Z+u)|_{u=0}\). When \(\|u\|\le1\), the odd-chaos tail gives
+
+\[
+\boxed{\|\mathbb EF(Z+u)-Ju\|\le M\|u\|^3.}
+\tag{5.2}
+\]
+
+Indeed,
+
+\[
+\sinh(r^2)-r^2
+\le \sum_{j\ge3}\frac{r^{2j}}{j!}
+\le \frac e6r^6<r^6.
+\]
+
+## Corollary 5.1 — A certified local batch-scaling interval
+
+**PROVED.** Suppose the frozen update has the exact representation
+
+\[
+U_B=B^{-d/2}F(Z+\sqrt B\,w),
+\tag{5.3}
+\]
+
+where \(F\) is odd, \(w\ne0\), and \(G\ne0\). Let \(H\succeq0\), and define
+
+\[
+e=\frac w{\|w\|},
+\qquad
+j=\frac{G^\top}{\|G\|}Je>0,
+\]
+
+\[
+Q_0=\mathbb E[F(Z)^\top HF(Z)]>0,
+\]
+
+\[
+M_2=
+\left(\mathbb E[F(Z)^\top HF(Z)]^2\right)^{1/2}<\infty.
+\]
+
+For \(0<\tau<1\), set
+
+\[
+\boxed{
+B_{\mathrm{cert}}
+=
+\frac1{\|w\|^2}
+\min\left\{
+1,\frac{\tau j}{M},
+\frac{\tau Q_0}{2M_2}
+\right\}.
+}
+\tag{5.4}
+\]
+
+For every \(1\le B\le B_{\mathrm{cert}}\), your supplied one-step optimum satisfies
+
+\[
+\boxed{
+\frac{1-\tau}{1+\tau}\,cB^{(d+1)/2}
+\le\eta^*_{\mathrm{one}}(B)
+\le
+\frac{1+\tau}{1-\tau}\,cB^{(d+1)/2},
+}
+\tag{5.5}
+\]
+
+where
+
+\[
+c=\frac{\|G\|j\|w\|}{Q_0}.
+\]
+
+**Proof.** Put \(r=\sqrt B\|w\|\). Equation (5.2) bounds the relative error in the descent numerator by \(Mr^2/j\).
+
+The scalar function \(F^\top HF\) is even. Applying (5.1) to its constant term gives, for \(r\le1\),
+
+\[
+\left|
+\mathbb E[F(Z+re)^\top HF(Z+re)]-Q_0
+\right|
+\le2M_2r^2.
+\]
+
+Both relative errors are at most \(\tau\). Substitute their intervals into the one-step formula supplied in the question. ∎
+
+This adds what \(J\) alone was missing: a quantitative radius, obtained from additional moment bounds.
+
+**Interpretation:** \(B_{\mathrm{cert}}\) is a guaranteed validity range. Failure of its inequality does not prove that the true scaling law breaks there. The engine must report “certificate exhausted” or `UNKNOWN`, unless it has an additional failure certificate.
+
+For a finite Gaussian history the same lemma applies after stacking innovations. For an infinite stationary history, one must first justify a finite-history approximation; an infinite constant mean shift is not automatically a valid finite-norm Gaussian shift.
+
+---
+
+# 6. Making the smooth local-to-global theorem usable
+
+Here is a fully explicit sufficient theorem. I restrict its diffusion part to **additive diffusion**; this avoids leaving an unproved general semigroup regularity assertion inside the result.
+
+## Theorem 6 — Smooth small-increment certificate
+
+**PROVED.** Let \(h=1/K\), \(K\ge1\). Suppose the conditional increment is
+
+\[
+\Delta_h(x)
+=
+hb(x)+\sqrt h\,\Sigma\xi+R_h(x,\xi),
+\tag{6.1}
+\]
+
+where \(\Sigma\) is constant,
+
+\[
+\mathbb E\xi=0,\qquad \mathbb E\xi\xi^\top=I,
+\qquad q_3=\mathbb E\|\Sigma\xi\|^3<\infty.
+\]
+
+Assume uniformly in \(x,h\),
+
+\[
+\|\mathbb ER_h\|\le r_1h^{3/2},
+\quad
+\mathbb E\|R_h\|^2\le r_2^2h^2,
+\quad
+\mathbb E\|R_h\|^3\le r_3^3h^3.
+\tag{6.2}
+\]
+
+Assume \(b\in C^3\), with
+
+\[
+\|b\|_\infty\le b_0,\quad
+\|Db\|_\infty\le L,\quad
+\|D^2b\|_\infty\le b_2,\quad
+\|D^3b\|_\infty\le b_3.
+\tag{6.3}
+\]
+
+Let
+
+\[
+dX_t=b(X_t)\,dt+\Sigma\,dW_t.
+\]
+
+For \(f\in C_b^3\), put \(F_j=\|D^jf\|_\infty\) and
+
+\[
+\begin{aligned}
+M_1&=F_1e^L,\\
+M_2&=(F_2+b_2F_1)e^{2L},\\
+M_3&=\left[F_3+3b_2F_2+
+\left(b_3+\tfrac32b_2^2\right)F_1\right]e^{3L}.
+\end{aligned}
+\tag{6.4}
+\]
+
+Write \(s_\Sigma=\|\Sigma\|_F\), and define
+
+\[
+\begin{aligned}
+A_2&=b_0^2+2r_2\sqrt{b_0^2+s_\Sigma^2}+r_2^2,\\
+A_3&=(b_0+q_3^{1/3}+r_3)^3,\\
+c&=b_0/2+2s_\Sigma/3.
+\end{aligned}
+\]
+
+Then, from the same initial distribution,
+
+\[
+\boxed{
+|\mathbb Ef(X_K^h)-\mathbb Ef(X_1)|
+\le
+\frac{
+M_1(r_1+cL)
++M_2(A_2/2+cb_0)
++M_3(A_3/6+cs_\Sigma^2/2)
+}{\sqrt K}.
+}
+\tag{6.5}
+\]
+
+### Proof, including the missing local and semigroup certificates
+
+First,
+
+\[
+\|\mathbb E\Delta_h-hb\|\le r_1h^{3/2}.
+\]
+
+Set \(Y=hb+\sqrt h\,\Sigma\xi\). Since
+
+\[
+\mathbb EYY^\top=h\Sigma\Sigma^\top+h^2bb^\top,
+\]
+
+and
+
+\[
+\|\mathbb EYR_h^\top\|_*
+\le
+\sqrt{\mathbb E\|Y\|^2\,\mathbb E\|R_h\|^2},
+\]
+
+we obtain
+
+\[
+\|\mathbb E\Delta_h\Delta_h^\top-h\Sigma\Sigma^\top\|_*
+\le A_2h^{3/2}.
+\tag{6.6}
+\]
+
+Minkowski gives
+
+\[
+\mathbb E\|\Delta_h\|^3\le A_3h^{3/2}.
+\tag{6.7}
+\]
+
+Thus Taylor’s theorem gives the chain’s generator defect
+
+\[
+|Q_hf-f-h\mathcal Lf|
+\le h^{3/2}
+\left(r_1F_1+\frac{A_2F_2}{2}+\frac{A_3F_3}{6}\right).
+\tag{6.8}
+\]
+
+This must also be compared with an exact diffusion step. Here
+
+\[
+\operatorname{Lip}(\mathcal Lf)
+\le LF_1+b_0F_2+s_\Sigma^2F_3/2,
+\]
+
+while
+
+\[
+\mathbb E\|X_t^x-x\|\le b_0t+s_\Sigma\sqrt t.
+\]
+
+Dynkin’s formula therefore gives
+
+\[
+|P_hf-f-h\mathcal Lf|
+\le
+ch^{3/2}
+\left(LF_1+b_0F_2+s_\Sigma^2F_3/2\right).
+\tag{6.9}
+\]
+
+For the semigroup derivatives, additive noise makes dependence on the initial state a random ODE. Its first three variations \(J,V,W\) satisfy
+
+\[
+\dot J=Db(X)J,
+\]
+
+\[
+\dot V=Db(X)V+D^2b(X)[J,J],
+\]
+
+\[
+\dot W=Db(X)W+D^3b(X)[J,J,J]
++\sum_{\text{three pairings}}D^2b(X)[V,J].
+\]
+
+Integration gives deterministic bounds
+
+\[
+\|J_t\|\le e^{Lt},
+\]
+
+\[
+\|V_t\|\le b_2te^{2Lt},
+\]
+
+\[
+\|W_t\|
+\le
+\left(b_3t+\tfrac32b_2^2t^2\right)e^{3Lt}.
+\tag{6.10}
+\]
+
+These bounds justify differentiating the expectation by dominated convergence and give \(\|D^jP_tf\|_\infty\le M_j\) for \(t\le1\).
+
+Apply the supplied local-to-global argument to (6.8)–(6.10). There are \(K\) defects of size \(h^{3/2}\), giving (6.5). ∎
+
+## 6.1 How primitive derivatives imply the normal form
+
+## Lemma 6.1 — Composable stochastic Taylor jets
+
+**PROVED.** Suppose the executed normalized transition is
+
+\[
+X'=\Phi(x,\sqrt h\,\xi,h),
+\qquad \Phi(x,0,0)=x.
+\tag{6.11}
+\]
+
+At \((x,0,0)\), define
+
+\[
+\sigma(x)=D_u\Phi,
+\qquad
+Q(x)=D^2_{uu}\Phi,
+\]
+
+\[
+b(x)=D_t\Phi+\frac12\mathbb E Q(x)[\xi,\xi].
+\tag{6.12}
+\]
+
+Assume uniform bounds
+
+\[
+\|Q\|\le q,\quad
+\|D^2_{ut}\Phi\|\le c_2,\quad
+\|D^2_{tt}\Phi\|\le d_2,\quad
+\|D^3_{(u,t)}\Phi\|\le e_3.
+\]
+
+Let
+
+\[
+m=\max_{1\le p\le9}(\mathbb E\|\xi\|^p)^{1/p},
+\qquad
+z=c_2m+d_2/2+e_3(m+1)^3/6.
+\]
+
+Then the remainder in
+
+\[
+X'=x+hb(x)+\sqrt h\,\sigma(x)\xi+R_h
+\]
+
+satisfies (6.2) with
+
+\[
+\boxed{r_1=z,\qquad r_2=r_3=qm^2+z.}
+\tag{6.13}
+\]
+
+**Proof.** The quadratic term is
+
+\[
+\frac h2\left(Q[\xi,\xi]-\mathbb EQ[\xi,\xi]\right),
+\]
+
+which has mean zero and \(L^2,L^3\) norms at most \(hqm^2\). All remaining terms are bounded by
+
+\[
+h^{3/2}\left[
+c_2\|\xi\|+d_2/2+e_3(\|\xi\|+1)^3/6
+\right].
+\]
+
+Apply Minkowski. ∎
+
+For a \(q_0\)-dimensional \(\kappa\)-sub-Gaussian innovation, one may use
+
+\[
+m\le3\kappa\sqrt{q_0}.
+\tag{6.14}
+\]
+
+Indeed, the scalar sub-Gaussian tail inequality and integration give
+
+\[
+\mathbb E\|\xi\|^{10}
+\le7680\,\kappa^{10}q_0^5
+<(3\kappa\sqrt{q_0})^{10}.
+\]
+
+Lower moments follow by monotonicity of \(L^p\) norms.
+
+For composition of derivative bounds,
+
+\[
+\begin{aligned}
+c_1&\le b_1a_1,\\
+c_2&\le b_2a_1^2+b_1a_2,\\
+c_3&\le b_3a_1^3+3b_2a_1a_2+b_1a_3.
+\end{aligned}
+\tag{6.15}
+\]
+
+More generally,
+
+\[
+c_r\le
+\sum_{\pi\in\Pi_r}
+b_{|\pi|}\prod_{C\in\pi}a_{|C|}.
+\tag{6.16}
+\]
+
+These follow by the multilinear chain rule.
+
+Therefore a simple finite sufficient package is:
+
+- primitive derivative bounds through order five;
+- innovation moments through order nine;
+- a verified transition-to-identity condition;
+- positive denominator/spectral bounds in normalized coordinates;
+- constant \(\sigma(x)\) for Theorem 6.
+
+Order two identifies the local drift and diffusion. Order three controls the local remainder. Total order five is a convenient sufficient bound because taking three state derivatives of the drift can differentiate \(D^2_{uu}\Phi\).
+
+This is a finite approximate calculus. An order-one noisy input to a nonlinear primitive does not become small merely because a downstream learning rate is small; its expectation must still be evaluated or bounded.
+
+## 6.2 A concrete slow-memory chain
+
+Define
+
+\[
+S(g)=\frac g{\sqrt{1+\|g\|^2}},
+\qquad
+T_\varepsilon(m)=\frac m{\sqrt{\varepsilon^2+\|m\|^2}}.
+\]
+
+Run
+
+\[
+\begin{aligned}
+g_k&=G(\theta_k)+\xi_{k+1}/\sqrt B,\\
+m_{k+1}&=(1-\lambda/K)m_k+(\lambda/K)S(g_k),\\
+\theta_{k+1}&=\theta_k-(a/K)T_\varepsilon(m_{k+1}),
+\end{aligned}
+\tag{6.17}
+\]
+
+with \(\|m_0\|\le1\), \(\varepsilon>0\), and
+\(K\ge\max(1,\lceil\lambda\rceil)\).
+
+## Corollary 6.2 — Explicit weak rate for this chain
+
+**PROVED.** Let
+
+\[
+q_B(\theta)=\mathbb ES(G(\theta)+\xi/\sqrt B).
+\]
+
+The limiting ODE is
+
+\[
+\dot\theta=-aT_\varepsilon(m),
+\qquad
+\dot m=\lambda(q_B(\theta)-m).
+\tag{6.18}
+\]
+
+Assume \(g_j=\|D^jG\|_\infty<\infty\), \(j=1,2,3\). Set
+
+\[
+\begin{aligned}
+q_1&=g_1,\\
+q_2&=6g_1^2+g_2,\\
+q_3&=36g_1^3+18g_1g_2+g_3,
+\end{aligned}
+\]
+
+\[
+L=|a|/\varepsilon+\lambda(1+q_1),
+\]
+
+\[
+b_2=6|a|/\varepsilon^2+\lambda q_2,
+\qquad
+b_3=36|a|/\varepsilon^3+\lambda q_3.
+\]
+
+Use these in (6.4). With
+
+\[
+c_0=|a|+2\lambda,\qquad r=2|a|\lambda/\varepsilon,
+\]
+
+we have
+
+\[
+\boxed{
+|\mathbb Ef(\theta_K,m_K)-f(\theta(1),m(1))|
+\le
+\frac{
+M_1(r+c_0L/2)+M_2c_0^2+M_3c_0^3/6
+}{K}.
+}
+\tag{6.19}
+\]
+
+**Proof.** Direct differentiation gives
+
+\[
+\|T_\varepsilon\|\le1,\quad
+\|DT_\varepsilon\|\le\varepsilon^{-1},\quad
+\|D^2T_\varepsilon\|\le6\varepsilon^{-2},\quad
+\|D^3T_\varepsilon\|\le36\varepsilon^{-3}.
+\]
+
+These bounds dominate the derivatives inside the expectation defining \(q_B\), proving the displayed \(q_j\) bounds.
+
+Both processes preserve \(\|m\|\le1\): the discrete update is a convex combination, and the ODE has the variation-of-constants representation with \(\|q_B\|\le1\).
+
+On this invariant domain,
+
+\[
+\|\Delta\|\le c_0h,
+\qquad
+\|\mathbb E\Delta-hb\|\le rh^2.
+\]
+
+The latter uses
+
+\[
+|a|h\,\mathbb E\|T_\varepsilon(m')-T_\varepsilon(m)\|
+\le2|a|\lambda\varepsilon^{-1}h^2.
+\]
+
+Taylor expansion and the exact ODE generator remainder give the constant in (6.19); the flow derivative bounds are those already proved in (6.10). ∎
+
+This proves a concrete chain with
+
+\[
+\eta_K=a/K,\qquad
+\beta_K=1-\lambda/K,\qquad
+\varepsilon_K=\varepsilon
+\]
+
+in the displayed state coordinates. Batch dependence remains in \(q_B\).
+
+---
+
+# 7. Fast and hybrid memory
+
+The fast state should be eliminated by averaging rather than required to have small increments. Poisson equations and Wasserstein contraction are established tools for this purpose; the bounds below are derived explicitly here. [arxiv.org](https://arxiv.org/abs/2602.19119?utm_source=chatgpt.com)
+
+## Theorem 7 — Averaging from a Poisson certificate
+
+**PROVED.** Let
+
+\[
+z_{k+1}\sim P_{x_k}(z_k,\cdot),
+\qquad
+x_{k+1}=x_k+hH(x_k,z_k,z_{k+1}),
+\qquad h=1/K.
+\tag{7.1}
+\]
+
+An auxiliary innovation can be included in the transition if necessary. Define
+
+\[
+f_x(z)=\mathbb E[H\mid x,z],
+\qquad
+\bar f(x)=\pi_xf_x.
+\]
+
+Assume:
+
+\[
+\|H\|\le F,\qquad \operatorname{Lip}(\bar f)\le L,
+\]
+
+and there is a corrector satisfying
+
+\[
+u_x-P_xu_x=f_x-\bar f(x),
+\tag{7.2}
+\]
+
+\[
+\|u_x(z)\|\le U,
+\qquad
+\|u_x(z)-u_y(z)\|\le L_u\|x-y\|.
+\tag{7.3}
+\]
+
+Let \(\dot{\bar x}=\bar f(\bar x)\), with \(\bar x(0)=x_0\). Then
+
+\[
+\boxed{
+\mathbb E\max_{k\le K}\|x_k-\bar x(k/K)\|
+\le
+e^L\left[
+\frac{2(F+U)}{\sqrt K}
++\frac{2U+L_uF+LF/2}{K}
+\right].
+}
+\tag{7.4}
+\]
+
+### Proof
+
+Write \(u_k=u_{x_k}\), and define the martingale difference
+
+\[
+\Delta M_{k+1}
+=
+H_k-f_{x_k}(z_k)
++u_k(z_{k+1})-P_{x_k}u_k(z_k).
+\]
+
+The Poisson equation gives the exact decomposition
+
+\[
+H_k-\bar f(x_k)
+=
+\Delta M_{k+1}+u_k(z_k)-u_k(z_{k+1}).
+\tag{7.5}
+\]
+
+Conditional variance is bounded by \((F+U)^2\). Orthogonality of martingale increments and Doob’s inequality yield
+
+\[
+\mathbb E\max_{m\le K}
+\left\|\sum_{k<m}\Delta M_{k+1}\right\|
+\le2(F+U)\sqrt K.
+\tag{7.6}
+\]
+
+The other sum telescopes, leaving two endpoints and changes in the slow parameter:
+
+\[
+\max_{m\le K}
+\left\|\sum_{k<m}
+[u_k(z_k)-u_k(z_{k+1})]\right\|
+\le2U+L_uF.
+\tag{7.7}
+\]
+
+The ODE Euler quadrature error is at most \(LF/(2K)\), since
+\(\|\bar f\|\le F\). Discrete Gronwall proves (7.4). ∎
+
+### A sharper memory-dependent bound
+
+**PROVED.** Under the same hypotheses, the first term in (7.4) can be replaced to give
+
+\[
+\boxed{
+e^L\left[
+2\sqrt{
+\frac{2F^2+8UF}{K}
++\frac{2U^2+4UL_uF}{K^2}
+}
++\frac{2U+L_uF+LF/2}{K}
+\right].
+}
+\tag{7.8}
+\]
+
+To prove this, split the reward and corrector martingales. Writing
+\(q=f-\bar f\), the corrector variance obeys
+
+\[
+\begin{aligned}
+\operatorname{Var}(u_x(z')\mid x,z)
+&=P_x\|u_x\|^2-\|P_xu_x\|^2\\
+&\le P_x\|u_x\|^2-\|u_x\|^2+4UF.
+\end{aligned}
+\]
+
+Summation telescopes in expectation, with parameter-change cost at most
+\(U^2+2UL_uF\). Apply
+\(\|a+b\|^2\le2\|a\|^2+2\|b\|^2\), then Doob.
+
+If \(F,L\) are uniformly bounded and \(U,L_u=O(\tau)\), this gives
+
+\[
+O\!\left(\sqrt{\tau/K}+\tau/K\right).
+\]
+
+Thus the theorem can cover memory times \(\tau_K=o(K)\), provided those corrector bounds are certified.
+
+## 7.1 Structural sufficient conditions on a compact fast state
+
+## Corollary 7.1 — Wasserstein contraction
+
+**PROVED.** Let the fast state space be compact, of diameter \(D_z\). Suppose
+
+\[
+W_1(P_x(z),P_x(z'))\le\rho\,d(z,z'),\qquad 0\le\rho<1,
+\]
+
+\[
+W_1(P_x(z),P_y(z))\le\kappa\|x-y\|,
+\]
+
+and
+
+\[
+\operatorname{Lip}_z(f_x)\le L_z,
+\qquad
+\operatorname{Lip}_x(f_x)\le L_x.
+\]
+
+Set
+
+\[
+L=L_x+\frac{L_z\kappa}{1-\rho},
+\qquad
+U=\frac{L_zD_z}{1-\rho}.
+\]
+
+For \(0<\rho<1\), put
+
+\[
+J_K=\max\left(1,\left\lceil\frac{\log K}{-\log\rho}\right\rceil\right),
+\]
+
+and put \(J_K=1\) if \(\rho=0\). Then
+
+\[
+\boxed{
+\mathbb E\max_{k\le K}\|x_k-\bar x(k/K)\|
+\le
+e^L\left[
+\frac{2(F+U)}{\sqrt K}
++\frac{4U+2LFJ_K+LF/2}{K}
+\right].
+}
+\tag{7.9}
+\]
+
+**Proof.** Contraction gives a unique invariant law and
+
+\[
+W_1(\pi_x,\pi_y)
+\le\frac{\kappa}{1-\rho}\|x-y\|.
+\]
+
+For
+
+\[
+q_j(x,z)=P_x^jf_x(z)-\bar f(x),
+\]
+
+coupling gives
+
+\[
+\|q_j(x,z)\|\le L_zD_z\rho^j,
+\]
+
+\[
+\|q_j(x,z)-q_j(y,z)\|\le2L\|x-y\|.
+\]
+
+Hence the convergent Poisson series \(u_x=\sum_{j\ge0}q_j(x,\cdot)\) satisfies
+
+\[
+\|u_x-u_y\|_\infty
+\le2LJ\|x-y\|+2U\rho^J.
+\]
+
+Use \(J=J_K\) in the telescoping proof of Theorem 7. Since
+\(\rho^{J_K}\le1/K\), the corrector contribution is bounded by the second term of (7.9). ∎
+
+This is explicitly \(O(K^{-1/2})\) at fixed \(\rho\), because
+
+\[
+\frac{\log K}{K}\le\frac{2}{e\sqrt K}.
+\]
+
+### Concrete fixed-beta adaptive chain
+
+**PROVED.** Consider
+
+\[
+g=\operatorname{clip}_R(G(x)+\sigma\xi),
+\]
+
+\[
+m'=\beta_1m+(1-\beta_1)g,
+\qquad
+v'=\beta_2v+(1-\beta_2)g^2,
+\]
+
+\[
+x'=x-\frac aK\frac{m'}{\sqrt{v'+\varepsilon^2}}.
+\tag{7.10}
+\]
+
+Assume \(G\) is \(L_g\)-Lipschitz, \(R,\varepsilon>0\),
+\(0\le\beta_1,\beta_2<1\), and initially
+\((m,v)\in[-R,R]\times[0,R^2]\).
+
+Innovations may have any iid law.
+
+With metric
+
+\[
+d((m,v),(\widetilde m,\widetilde v))
+=
+|m-\widetilde m|+|v-\widetilde v|/R,
+\]
+
+valid constants for (7.9) are
+
+\[
+\begin{aligned}
+D_z&=3R,&
+\rho&=\max(\beta_1,\beta_2),\\
+\kappa&=L_g[(1-\beta_1)+2(1-\beta_2)],&
+F&=|a|R/\varepsilon,\\
+L_z&=|a|\max\left\{
+\beta_1/\varepsilon,\,
+R^2\beta_2/(2\varepsilon^3)
+\right\},\\
+L_x&=|a|L_g\left[
+(1-\beta_1)/\varepsilon+
+R^2(1-\beta_2)/\varepsilon^3
+\right].
+\end{aligned}
+\tag{7.11}
+\]
+
+**Proof.** Couple the same innovation. Clipping is \(1\)-Lipschitz, and
+\(|g^2-\widetilde g^2|\le2R|g-\widetilde g|\). The output derivatives are bounded using
+
+\[
+\left|\frac{d}{dv}(v+\varepsilon^2)^{-1/2}\right|
+\le\frac1{2\varepsilon^3}.
+\]
+
+These give every displayed constant directly. ∎
+
+For zero initialization, fixed-beta bias correction adds at most
+\(e^LC_{\rm bc}/K\), where
+
+\[
+C_{\rm bc}
+=
+|a|\left[
+\frac{R\beta_1}{\varepsilon(1-\beta_1)}
++
+\frac{R^3\beta_2}{2\varepsilon^3(1-\beta_2)}
+\right].
+\tag{7.12}
+\]
+
+Indeed,
+\(|\widehat m_t-m_t|\le R\beta_1^t\) and
+\(|\widehat v_t-v_t|\le R^2\beta_2^t\), and the geometric sums give (7.12).
+
+If a beta is slow, this correction need not vanish. Its clock must remain in the limiting state or time-dependent coefficients.
+
+## 7.2 A hybrid chain with an exact corrector
+
+Let
+
+\[
+g=\operatorname{clip}_R(G(\theta)+\sigma\xi),
+\qquad
+\mu(\theta)=\mathbb Eg,\qquad
+\nu(\theta)=\mathbb Eg^2.
+\]
+
+Take fixed \(\beta<1\), and
+
+\[
+m'=\beta m+(1-\beta)g,
+\]
+
+\[
+v'=v+\frac{\kappa}{K}(g^2-v),
+\qquad
+\theta'=\theta-\frac aK\frac{m'}{\sqrt{v+\varepsilon^2}}.
+\tag{7.13}
+\]
+
+## Corollary 7.2 — Hybrid averaging
+
+**PROVED.** For \(K\ge\max(1,\kappa)\), the limit is
+
+\[
+\boxed{
+\dot\theta=-a\frac{\mu(\theta)}{\sqrt{v+\varepsilon^2}},
+\qquad
+\dot v=\kappa(\nu(\theta)-v).
+}
+\tag{7.14}
+\]
+
+For slow state \(x=(\theta,v)\) and fast state \(m\), an exact corrector is
+
+\[
+\boxed{
+u_x(m)=
+\left(
+-\frac{a\beta[m-\mu(\theta)]}
+{(1-\beta)\sqrt{v+\varepsilon^2}},
+\,0
+\right).
+}
+\tag{7.15}
+\]
+
+Valid constants for Theorem 7 are
+
+\[
+\begin{aligned}
+F&=|a|R/\varepsilon+\kappa R^2,\\
+U&=\frac{2|a|\beta R}{(1-\beta)\varepsilon},\\
+L_u&=\frac{|a|\beta}{1-\beta}
+\left(L_g/\varepsilon+R/\varepsilon^3\right),\\
+L&=|a|L_g/\varepsilon+
+|a|R/(2\varepsilon^3)+\kappa(2RL_g+1).
+\end{aligned}
+\tag{7.16}
+\]
+
+**Proof.** The frozen fast kernel satisfies
+
+\[
+P_x(m-\mu)=\beta(m-\mu).
+\]
+
+Substitute this into (7.15) to verify the Poisson equation. Also,
+
+\[
+\operatorname{Lip}(\mu)\le L_g,
+\qquad
+\operatorname{Lip}(\nu)\le2RL_g,
+\]
+
+which gives the constants. Apply Theorem 7. ∎
+
+Using \(v'\) in the denominator adds at most
+
+\[
+\frac{e^L|a|\kappa R^3}{2\varepsilon^3K}
+\]
+
+to the bound.
+
+This is a concrete hybrid theorem whose stationary drift closes on two gradient moments. That closure follows from the executed structure: the fast numerator is linear and the denominator is held in the slow state.
+
+## 7.3 Raw Gaussian momentum with nonsmooth direction readouts
+
+To include unbounded momentum states, the compact theorem is insufficient. A block argument gives a useful explicit alternative.
+
+## Theorem 7.3 — Unbounded-state block averaging
+
+**PROVED.** Retain (7.1), \(\|H\|\le F\), the two Wasserstein bounds, and the \(L_x,L_z\) bounds above. On a complete separable fast-state space, assume
+
+\[
+\mathbb E[d(z',z_*)\mid x,z]
+\le\rho d(z,z_*)+b.
+\]
+
+Set
+
+\[
+M=\max\left\{\mathbb Ed(z_0,z_*),\frac b{1-\rho}\right\},
+\]
+
+\[
+L=L_x+\frac{L_z\kappa}{1-\rho},
+\qquad
+V=4F^2+\frac{8FL_zM}{1-\rho}.
+\]
+
+For every integer \(1\le m\le K\),
+
+\[
+\boxed{
+\mathbb E\max_{k\le K}\|x_k-\bar x(k/K)\|
+\le e^L\left[
+\frac{2F}{\sqrt K}
++\frac{2\sqrt V}{\sqrt m}
++\frac{2F(L+1)m}{K}
++\frac{LF}{2K}
+\right].
+}
+\tag{7.17}
+\]
+
+Taking \(m=\lceil K^{2/3}\rceil\) gives an explicit \(O(K^{-1/3})\) rate.
+
+**Proof.** The drift inequality gives the uniform first-moment bound \(M\). Contraction constructs \(\pi_x\) as the \(W_1\) limit of iterates, with stationary first moment at most \(b/(1-\rho)\).
+
+Split \(H-\bar f\) into \(H-f\) and \(f-\bar f\). Doob bounds the first accumulated term by \(2F/\sqrt K\).
+
+Freeze \(x\) at the start of each block of length \(m\). Coupling gives, at offset \(j\),
+
+\[
+\mathbb Ed(z_{r+j},\widetilde z_j)
+\le\frac{\kappa Fhj}{1-\rho}.
+\]
+
+The centered-observable replacement costs at most \(2LFhj\).
+
+For a frozen block, let \(q_j=f_x(\widetilde z_j)-\bar f(x)\). Then
+
+\[
+\|q_j\|\le2F,
+\]
+
+and for \(i<j\),
+
+\[
+|\mathbb E\langle q_i,q_j\rangle|
+\le4FL_zM\rho^{j-i}.
+\]
+
+Consequently,
+
+\[
+\mathbb E\left\|\sum_{j<\ell}q_j\right\|^2\le\ell V.
+\]
+
+There are at most \(2K/m\) blocks. Summing their expected norms gives
+\(2\sqrt V/\sqrt m\); an unfinished block contributes at most \(2Fm/K\). Add the freezing error, the ODE quadrature error, and apply Gronwall. ∎
+
+### Application to sign, polar, norm and normalized Newton–Schulz
+
+**PROVED.** Suppose
+
+\[
+g=G(x)+\xi/\sqrt B,\qquad
+\xi\sim N(0,\Sigma),\qquad
+\lambda_*=\lambda_{\min}(\Sigma)>0,
+\]
+
+\[
+m'=\beta m+(1-\beta)g,
+\qquad H=T(m'),
+\qquad \|T\|\le F.
+\]
+
+Assume \(\|G\|\le G_0\), \(\operatorname{Lip}(G)\le G_1\). Then valid constants for Theorem 7.3 are
+
+\[
+\begin{aligned}
+\rho&=\beta,\qquad \kappa=(1-\beta)G_1,\\
+b&=(1-\beta)\left(G_0+\sqrt{\operatorname{tr}(\Sigma)/B}\right),\\
+L_z&=\frac{F\beta\sqrt B}{(1-\beta)\sqrt{\lambda_*}},\\
+L_x&=\frac{FG_1\sqrt B}{\sqrt{\lambda_*}}.
+\end{aligned}
+\tag{7.18}
+\]
+
+No derivative of \(T\) is required.
+
+**Proof.** Synchronous coupling gives the state bounds. Gaussian convolution gives, for bounded measurable \(T\),
+
+\[
+\|D_\mu\mathbb ET(\mu+C^{1/2}Z)[v]\|
+\le
+F\mathbb E|\langle C^{-1/2}v,Z\rangle|
+\le F\|C^{-1/2}v\|.
+\]
+
+Apply this to the conditional mean of the readout. ∎
+
+This covers sign and norm directions, the exact polar factor with Frobenius bound \(\sqrt{\min(m,n)}\), and any finite normalized Newton–Schulz readout with a certified output bound. For the latter, such a bound follows recursively from
+
+\[
+R_{j+1}\le |a_j|R_j+|b_j|R_j^3+|c_j|R_j^5.
+\]
+
+At a frozen parameter, the stationary law is exactly
+
+\[
+m_{\rm stat}\sim
+N\left(G(x),\frac{1-\beta}{1+\beta}\frac{\Sigma}{B}\right).
+\tag{7.19}
+\]
+
+Thus the stationary response is a finite-dimensional Gaussian integral.
+
+For a two-beta readout
+
+\[
+T\bigl(\beta_{\rm out}m+(1-\beta_{\rm out})g\bigr),
+\]
+
+with momentum beta \(\beta_{\rm state}\), the stationary readout covariance is exactly
+
+\[
+\left[
+\beta_{\rm out}^2
+\frac{1-\beta_{\rm state}}{1+\beta_{\rm state}}
++(1-\beta_{\rm out})^2
+\right]\frac{\Sigma}{B}.
+\tag{7.20}
+\]
+
+This includes the relevant Lion-style structure. The proof uses independence of the fresh innovation and past momentum. It does not extend to the correlated \((m,v)\) state of Adam.
+
+## 7.4 Why TV and kernel differentiability are optional
+
+**PROVED counterexample.** Let
+
+\[
+z_{k+1}=\frac13z_k+\frac23\xi_{k+1},
+\qquad \xi_k\in\{-1,1\}
+\]
+
+with equal probabilities, and \(z_0\in[-1,1]\). Then
+
+\[
+\operatorname{sign}(z_{k+1})=\xi_{k+1}.
+\]
+
+The stationary law is the nonatomic law of
+
+\[
+\frac23\sum_{j=0}^\infty3^{-j}\xi_{-j}.
+\]
+
+Each \(n\)-digit cylinder has mass \(2^{-n}\), so there are no atoms. Every finite-time law from deterministic initialization is finitely supported; its TV distance to stationarity is \(1\).
+
+Nevertheless, for
+
+\[
+x_{k+1}=x_k-\frac aK\operatorname{sign}(z_{k+1}),
+\]
+
+Doob gives
+
+\[
+\boxed{
+\mathbb E\max_{k\le K}|x_k-x_0|
+\le2|a|/\sqrt K.
+}
+\tag{7.21}
+\]
+
+Averaging holds despite complete failure of TV convergence.
+
+For differentiating a stationary response, a useful sufficient formula is
+
+\[
+D\bar f(x)[v]
+=
+\pi_x(Df_x[v])
++
+\pi_x\bigl((DP_x[v])u_x\bigr),
+\tag{7.22}
+\]
+
+provided the displayed differentiations and invariant-law continuity are justified in the chosen observable norm. It follows by subtracting the two invariant-measure identities and using the Poisson equation.
+
+The required differentiability concerns the observables being used. It need not be TV differentiability on every bounded measurable function.
+
+---
+
+# 8. Finite approximation of stationary quantities
+
+Under the compact contraction assumptions, the engine can certify stationary calculations without fitting training runs.
+
+## Lemma 8 — Stationary mean and covariance truncation
+
+**PROVED.**
+
+\[
+\boxed{
+\|P_x^nf_x(z)-\bar f(x)\|
+\le L_zD_z\rho^n.
+}
+\tag{8.1}
+\]
+
+For stationary transition rewards \(H_k\), let
+
+\[
+\Gamma_n=\operatorname{Cov}(H_0,H_n).
+\]
+
+Then, for \(n\ge1\),
+
+\[
+\|\Gamma_n\|_{\rm op}
+\le2FL_zD_z\rho^{n-1}.
+\]
+
+Therefore truncating the long-run covariance after lag \(N\) costs at most
+
+\[
+\boxed{
+\left\|
+C_{\rm LR}
+-\left[\Gamma_0+\sum_{n=1}^N(\Gamma_n+\Gamma_n^\top)\right]
+\right\|_{\rm op}
+\le
+\frac{4FL_zD_z\rho^N}{1-\rho}.
+}
+\tag{8.2}
+\]
+
+**Proof.** Equation (8.1) is stationary coupling. For the covariance, condition the future reward on \(Z_1\), apply (8.1) with \(n-1\) steps, and use
+\(\|H_0-\bar f\|\le2F\). Sum the geometric tail. ∎
+
+The remaining finite integrals still need an evaluable noise law and certified integration. An unvalidated Monte Carlo estimate would be a **numerical** result, not a proof certificate.
+
+---
+
+# 9. What the engine can decide from structure, and what remains conditional
+
+| Quantity | Available from structure and the stated frozen noise law? | Additional requirement |
+|---|---|---|
+| State amplitude grades and damping units | Yes | Exact executed formulas and initialization |
+| Transfer preserving a chosen beta clock | Yes | Specify whether the clock is steps, examples, or normalized horizon |
+| Smoothness bounds | Often | Denominator floors, spectral domains, bounded inputs or suitable moment bounds |
+| Exact finite moment propagation | Sometimes | Invariant observable-space certificate |
+| Frozen Gaussian response jets | Yes in the stated class | Integrals or certified enclosures |
+| Frozen stationary response | Sometimes | Gaussian-state closure, contraction, or another stationary certificate |
+| Long-run covariance | Sometimes | Summable correlation or Poisson certificate |
+| Finite-horizon scaling limit | Yes in the proved classes | Uniform hypotheses over the reachable domain |
+| A guaranteed local batch range | Yes in the stated class | Nonzero response, moment bounds, and crossover conditions |
+| Exact critical batch for an arbitrary chain | Generally undetermined | A definition of breakdown and additional information |
+| Optimal duration exponent | Generally undetermined at initialization | The relevant trajectory/objective certificate |
+| Exact optimizer transfer of the minimizer | Not implied by a limit alone | The stronger objective relation in your premises |
+
+A trajectory requirement need not mean an empirical statistic from training runs. It can be supplied by a global analytic bound, a certified solution of the limiting dynamics, or a stated assumption. It simply cannot be replaced by initialization data without a theorem connecting the two.
+
+There are also explicit limits to the fragment proved here:
+
+- The smooth diffusion theorem has additive diffusion. State-dependent diffusion needs its own derivative-flow certificate.
+- The fast averaging theorems prove an ODE limit for increments \(H/K\). A \(K^{-1/2}\) fast-state diffusion limit additionally needs centering or weak signal, a martingale limit theorem, and identification of any correction drift.
+- Undamped singular normalizers, eigenbasis collisions, and slow bias-correction boundary layers need separate certificates.
+- If normalized \(\varepsilon_K\to0\), the derivative constants can diverge. The engine must retain that dependence and verify that the final error still tends to zero.
+
+## The formulation I would actually formalize
+
+I would organize the end-goal into five checked interfaces:
+
+1. **Equivariance:** per-state grades and exact hyperparameter-unit identities.
+2. **Observable closure:** the inclusion \(P_jV_j\subseteq V_{j-1}\), when available.
+3. **Local approximation:** finite stochastic jets or direct conditional moment bounds, with explicit remainders.
+4. **Memory reduction:** a Poisson, contraction, or block-averaging certificate.
+5. **Objective comparison:** a uniform risk bound strong enough to invoke the transfer statement you already have.
+
+The engine can then derive scaling rules **together with the mathematical statement they preserve**. It can certify a drift scaling, a stochastic-displacement scaling, a stationary-response approximation, or an objective-transfer guarantee. Keeping those outputs distinct is what prevents a valid local calculation from becoming another false universal optimizer theorem.
