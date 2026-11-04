@@ -189,16 +189,17 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions",
     "test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised",
     "test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised",
-    "test_rulecheck_differential_attributes_core.py::test_finite_rank_helper_attribute_read_fails_encoding_coverage",
+    "test_rulecheck_differential_attributes_finite_rank.py::"
+    "test_finite_rank_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_a.py::test_init_only_helper_attribute_read_fails_encoding_coverage",
-    "test_rulecheck_differential_attributes_helpers_a.py::"
-    "test_other_owner_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_b.py::test_helper_only_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_c.py::test_helper_only_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_helpers_d.py::test_every_modelled_rule_attribute_has_a_protocol_encoding",
     "test_rulecheck_differential_attributes_helpers_d.py::test_helper_only_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_attributes_mutation.py::test_a_mutated_corpus_stream_leaves_later_streams_untouched",
     "test_rulecheck_differential_attributes_mutation.py::test_attribute_witness_search_restores_owner_attributes",
+    "test_rulecheck_differential_attributes_other_owner.py::"
+    "test_other_owner_helper_attribute_read_fails_encoding_coverage",
     "test_rulecheck_differential_branches.py::test_the_gate_catches_a_rule_branch_no_query_reaches",
     "test_rules_data.py::test_a_derivation_note_does_not_block_provenance",
     "test_rules_data.py::test_coupled_envelope_round_trip",
@@ -364,6 +365,8 @@ def pytest_configure(config):
     shard = config.getoption("shard")
     if shard is not None:
         parse_shard(shard)
+    if not hasattr(config, "workerinput"):      # the workers and their build processes inherit it
+        os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.source_key()
     if config.getoption("expect_failure") and not config.getoption("write_file_times"):
         raise pytest.UsageError("--expect-failure needs --write-file-times")
     if config.getoption("write_file_times"):

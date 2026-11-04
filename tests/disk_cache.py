@@ -42,7 +42,9 @@ def default_sources() -> list[Path]:
 
 @functools.cache
 def source_key() -> str:
-    return build_key(default_sources())
+    """`default_sources`' key, or ``DISK_CACHE_SOURCE_KEY``: conftest fixes it once per run, so a file edited or a
+    package installed while the run goes on cannot give its workers different keys (and the corpus two builds)."""
+    return os.environ.get("DISK_CACHE_SOURCE_KEY") or build_key(default_sources())
 
 
 def _read(path: Path) -> memoryview | None:

@@ -156,6 +156,14 @@ def test_the_real_default_sources_include_the_known_modules_the_corpus_reads():
     assert "tests/conftest.py" not in names
 
 
+def test_the_run_has_one_source_key_the_sources_own(monkeypatch):
+    """conftest fixes the key once per run (every worker and build process reads it), and it is the sources' key."""
+    assert os.environ["DISK_CACHE_SOURCE_KEY"] == disk_cache.build_key(disk_cache.default_sources())
+    monkeypatch.setenv("DISK_CACHE_SOURCE_KEY", "fixed")
+    monkeypatch.setattr(disk_cache, "build_key", None)          # the fixed key is read, not recomputed
+    assert disk_cache.source_key.__wrapped__() == "fixed"
+
+
 def canonical(payloads):
     """Everything the corpus' consumers read, in comparable form."""
     summary, calls = payloads
