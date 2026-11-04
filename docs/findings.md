@@ -326,8 +326,8 @@ before they are relied on.
     branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
     width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
   - Fixed-K Newton–Schulz is polar below an absolute rank a^(2K) ≈ 2.4e5 and linear above (`branch="linear"`: lr
-    x r^1/2, only on a derived diffuse input law); momentum lifts ~k* B P directions (k* ≈ 100 at 0.95), constant in
-    t and width (2026-10-25).
+    x r^1/2, only on a derived diffuse input law); momentum lifts a counted rank by L = Σ a_k² / a_0²
+    (`LAG_LIFT`; 187 at R = 1, μ = 0.95), derived and matched to execution (2026-11-04).
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
     architecture/input dependent and correlated routing, products and several KDA operations remain unknown. The
     dense-linear identity does not cover convolutional or shared-use gradients.
@@ -459,6 +459,9 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The momentum lift of a counted rank is one formula; Muon's grows with the horizon, Shampoo's does not](findings_log.md#2026-11-04--the-momentum-lift-of-a-counted-rank-is-one-formula-muons-grows-with-the-horizon-shampoos-does-not)
+- [Muon's rank crossover meets at 55–57, not 64: a readout spike in the gradient, not Marchenko–Pastur](findings_log.md#2026-11-04--muons-rank-crossover-meets-at-5557-not-64-a-readout-spike-in-the-gradient-not-marchenkopastur)
+- [NorMuon's hidden lr is the full-rank n^-1/2 under the default rank, not Adam's n^-1](findings_log.md#2026-11-04--normuons-hidden-lr-is-the-full-rank-n-12-under-the-default-rank-not-adams-n-1)
 - [The rank regime's crossover is sharp at step one; Shampoo, SOAP and Muon leave it after](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
 - [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)
