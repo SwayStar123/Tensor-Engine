@@ -131,36 +131,48 @@ ROUTE_WEIGHTS_SPLIT = Claim(
              "sum_e dw_e (v_e - u) split along the output gradient and off it"),
     statement=("k vectors x_e in R^D (a selected member's weights' term dw_e (v_e - u)) and a unit vector g^ (the "
                "output gradient's direction): exactly, |sum_e x_e|^2 = (sum_e <x_e, g^>)^2 "
-               "+ |sum_e (x_e - <x_e, g^> g^)|^2 (Pythagoras, deterministic). Its two parts' moments under the "
-               "router's own descent (stated by the route primitive) on Gaussian values: unnormalised weights (u = 0), "
-               "dw_e = -c <g, v_e> and v_e i.i.d. N(0, sigma^2 I_D) independent of g, written in an orthonormal basis "
-               "whose first vector is g^ (coordinates v_e0 = <v_e, g^> and v_e(d+1), D = m + 1, all independent "
-               "N(0, sigma^2)): E |x_e|^2 = c^2 |g|^2 sigma^4 (D + 2), E (sum_e <x_e, g^>)^2 = c^2 |g|^2 sigma^4 "
-               "(k^2 + 2k) and E |sum_e (x_e - <x_e, g^> g^)|^2 = c^2 |g|^2 sigma^4 k (D - 1). So per coordinate the "
-               "routed weights' change is (k^2 + 2k + k (D - 1)) / (D + 2) times a member's term's mean square, "
-               "k^2 / D + k to leading order. Exponent reading with x_e of scale N^term per coordinate, k = N^top, "
-               "D = N^size: the part along g^ is term + top - size / 2 (aligned over the members, D^-1/2 of a "
-               "member's term), the rest term + top / 2 (an uncorrelated sum, stated by the route primitive); the "
-               "scaling statement checks these coefficients against the leading-order model k^2 / D + k, not against "
-               "the moments. The square is the two terms' squares' sum, so the dropped one only lowers the local "
-               "slope. The unit leading constants hold for this per-position descent step only; the engine reads the "
-               "split under other optimizers too (Adam: a toy layer ~40x below), so it does not read them."),
+               "+ |sum_e (x_e - <x_e, g^> g^)|^2 (Pythagoras, deterministic). The two parts' moments under the "
+               "router's own descent (stated by the route primitive): values v_e i.i.d. N(0, s I_D) (s = sigma^2, "
+               "the variance) independent of g, written in an orthonormal basis whose first vector is g^ "
+               "(coordinates v_e0 = <v_e, g^> and v_e(d+1), D = m + 1, all independent N(0, s); this rotation, by "
+               "the isotropic law's rotation invariance, is not formalised), |g| = G. Raw values (u = 0) with "
+               "per-member rates c_e (dw_e = -c_e <g, v_e>): E |x_e|^2 = c_e^2 G^2 s^2 (D + 2), along g^ "
+               "G^2 s^2 ((sum c_e)^2 + 2 sum c_e^2), off it G^2 s^2 (D - 1) sum c_e^2. Values centred at their mean "
+               "(u = the mean, normalised weights at spread routing's uniform 1/k) with one rate c: along g^ "
+               "c^2 G^2 s^2 ((k - 1)^2 + 2 (k - 1)), off it c^2 G^2 s^2 (k - 1)(D - 1): k - 1 members' worth, "
+               "selected-mean centering's (k - 1) / k per member. So at uniform rates the routed weights' change "
+               "per coordinate is (k'^2 + k' (D + 1)) / (D + 2) times a member's term's mean square (k' = k raw, "
+               "k - 1 centred), and for D >= 1 that lies within [1/3, 2] of the exponent model k'^2 / D + k'. "
+               "Exponent reading with x_e of scale N^term per coordinate, k = N^top, D = N^size: the part along g^ "
+               "is term + top - size / 2 (aligned over the members, D^-1/2 of a member's term), the rest "
+               "term + top / 2 (an uncorrelated sum); the scaling statement is the model k^2 / D + k. The square is "
+               "the two terms' squares' sum, so the dropped one only lowers the local slope. The unit constants hold "
+               "for this per-position descent step only; the engine reads the split under other updates too "
+               "(`summed router update`), so it does not read them."),
     terms=((("term", F(1)), ("top", F(1)), ("size", F(-1, 2))), (("term", F(1)), ("top", F(1, 2)))),
     counts=("top", "size"),
     terms_kind="identity",
     identity_under=ROUTER_OWN_DESCENT,
     lean_identity="""(
-∀ (k D : ℕ) (x : Fin k → Fin D → ℝ) (u : Fin D → ℝ), ∑ d, u d ^ 2 = 1 →
+∀ (k D : ℕ) (x : Fin k → Fin D → ℝ) (gh : Fin D → ℝ), ∑ d, gh d ^ 2 = 1 →
   ∑ d, (∑ e, x e d) ^ 2
-    = (∑ e, ∑ d, x e d * u d) ^ 2 + ∑ d, (∑ e, (x e d - (∑ c, x e c * u c) * u d)) ^ 2) ∧
+    = (∑ e, ∑ d, x e d * gh d) ^ 2 + ∑ d, (∑ e, (x e d - (∑ c, x e c * gh c) * gh d)) ^ 2) ∧
 (""" + PROBABILITY + """
-  (k m : ℕ) (s : NNReal) (c G : ℝ) (v : Fin k → Fin (m + 1) → Ω → ℝ),
+  (k m : ℕ) (s : NNReal) (c : Fin k → ℝ) (cu G : ℝ) (v : Fin k → Fin (m + 1) → Ω → ℝ),
   (∀ e i, Measurable (v e i)) → iIndepFun (fun p : Fin k × Fin (m + 1) => v p.1 p.2) →
   (∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) →
-  (∀ e, ∫ ω, ∑ i, (-(c * G * v e 0 ω) * v e i ω) ^ 2 = c ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (m + 3)) ∧
-  ∫ ω, (∑ e, -(c * G * v e 0 ω) * v e 0 ω) ^ 2 = c ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * ((k : ℝ) ^ 2 + 2 * k) ∧
-  ∫ ω, ∑ d : Fin m, (∑ e, -(c * G * v e 0 ω) * v e d.succ ω) ^ 2
-    = c ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * ((k : ℝ) * m))
+  (∀ e, ∫ ω, ∑ i, (-(c e * G * v e 0 ω) * v e i ω) ^ 2 = c e ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (m + 3)) ∧
+  ∫ ω, (∑ e, -(c e * G * v e 0 ω) * v e 0 ω) ^ 2
+    = G ^ 2 * (s : ℝ) ^ 2 * ((∑ e, c e) ^ 2 + 2 * ∑ e, c e ^ 2) ∧
+  ∫ ω, ∑ d : Fin m, (∑ e, -(c e * G * v e 0 ω) * v e d.succ ω) ^ 2 = G ^ 2 * (s : ℝ) ^ 2 * (m * ∑ e, c e ^ 2) ∧
+  (0 < k →
+    ∫ ω, (∑ e, -(cu * G * (v e 0 ω - (∑ f, v f 0 ω) / k)) * (v e 0 ω - (∑ f, v f 0 ω) / k)) ^ 2
+      = cu ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (((k : ℝ) - 1) ^ 2 + 2 * (k - 1)) ∧
+    ∫ ω, ∑ d : Fin m, (∑ e, -(cu * G * (v e 0 ω - (∑ f, v f 0 ω) / k))
+        * (v e d.succ ω - (∑ f, v f d.succ ω) / k)) ^ 2
+      = cu ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (((k : ℝ) - 1) * m))) ∧
+(∀ (k D : ℝ), 0 ≤ k → 1 ≤ D →
+  (k ^ 2 / D + k) / 3 ≤ (k ^ 2 + k * (D + 1)) / (D + 2) ∧ (k ^ 2 + k * (D + 1)) / (D + 2) ≤ 2 * (k ^ 2 / D + k))
 """,
     lean_scaling="""
 ∀ (N τ t σ : ℝ), 0 < N →
@@ -338,8 +350,8 @@ _ROUTE_ALIGNED = ("upper_only: the k selected members' coherent changes (shared 
                   "training, the weights' change read aligned (activation_alignment aligned): an upper bound")
 _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at the init reading, D^-1/2 of a member's "
                   "term: attained up to constants by the router's own per-position descent step (route_weights_split's "
-                  "Gaussian moments); under Adam over many positions measured ~40x below, and an upper bound for score "
-                  "changes uncorrelated with <g, v_e - u>")
+                  "Gaussian moments); a router update summed over positions is read through the same exponent, "
+                  "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
 _TIES = "upper_only: product terms of a change can cancel (ties)"
 _OWN = "exact: given uncorrelated members' own changes"
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {

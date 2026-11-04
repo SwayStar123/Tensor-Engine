@@ -502,12 +502,22 @@ ROUTER_OWN_DESCENT = Stated(
     "router's own descent",
     "at the init reading the weights' change of a route on member-private values is read along the output gradient's "
     "direction g^ as one-signed across the selected members (each member's dw_e <g^, v_e - u> is the router's own "
-    "per-position descent step on its score, dw_e proportional to -<g, v_e - u>) with <g^, v_e - u> a CLT sum over "
-    "the D value coordinates (coefficient-gradient independence). claims.ROUTE_WEIGHTS_SPLIT proves it for "
-    "unnormalised weights on i.i.d. Gaussian values (along g^: k^2 + 2k, off it: k (D - 1), a member's term: D + 2, "
-    "in units of c^2 |g|^2 sigma^4). An update summed over many positions is not that step: under Adam a toy layer "
-    "sits ~40x below these constants (the reading is then an upper bound); a flat update, `unsplit router update`",
+    "per-position descent step on its score, dw_e = -c_e <g, v_e - u> with c_e >= 0) with <g^, v_e - u> a CLT sum "
+    "over the D value coordinates (coefficient-gradient independence). claims.ROUTE_WEIGHTS_SPLIT proves its "
+    "consequence for i.i.d. Gaussian values: raw values (u = 0) with per-member rates, and values centred at their "
+    "mean under uniform weights (k - 1 members' worth). An update summed over positions: `summed router update`; a "
+    "flat one: `unsplit router update`",
     consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,))
+
+SUMMED_ROUTER_UPDATE = Stated(
+    "summed router update",
+    "a router (a trained parameter the route's scores are computed from) whose update sums its gradient over the "
+    "step's positions (a sign update such as Adam's, or SGD over more than one position) is not the per-position "
+    "descent of `router's own descent`: the init reading of the weights' change keeps its exponents, the part along "
+    "the output gradient as an upper bound (not derived: the members' terms need not share the descent's sign) and "
+    "the rest as an uncorrelated sum (`uncorrelated members' own changes`). Measured far below the unit constants "
+    "in a toy layer (findings 2026-10-31: 40x below the members' term in RMS at D = 32, k = 128, where unit constants "
+    "put it 2x above)")
 
 UNSPLIT_ROUTER_UPDATE = Stated(
     "unsplit router update",

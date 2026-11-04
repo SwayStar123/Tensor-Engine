@@ -31,7 +31,8 @@ from scipy.stats import binom
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
-from tensor_engine.assumptions import BALANCED_EXPOSURE, ROUTED_SIGN_COHERENCE, UNSPLIT_ROUTER_UPDATE
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
+                                       UNSPLIT_ROUTER_UPDATE)
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
@@ -1412,7 +1413,8 @@ def test_muon_router_change_exceeds_its_rises(normalize):
     """Open (todo P0.10.2, `unsplit router update`): at k_base = 8, N_base = 16 and 16 positions per step (router
     only, 32 seeds), Muon's routed change lies above the rule by more than the derivation's finite-size factors allow
     (`_rise`) plus the slope's Student-t margin, normalised or not (so not the centering), while Adam's on the same
-    design does not: the excess is the flat router update's. The derivation states the gap under Muon only."""
+    design does not: the excess is the flat router update's. The derivation states the gap under Muon, the summed
+    update's bound under Adam."""
     seeds, ratios = 32, (1, 2, 4)
     for optimizer, fires in ((MUON, True), (ADAM, False)):
         d, _, checks = _router_only_measured(optimizer, normalize, seeds=seeds, base=PAST_FACTORS_BASE, batch=1,
@@ -1420,7 +1422,8 @@ def test_muon_router_change_exceeds_its_rises(normalize):
         routed = checks["delta", "routed"]
         excess = routed.error > _rise(d, "t", PAST_FACTORS_BASE, 16) + _band(routed, seeds, ratios)
         assert excess == fires, (optimizer, routed)
-        assert (UNSPLIT_ROUTER_UPDATE in d.stated) == fires, optimizer
+        stated = (UNSPLIT_ROUTER_UPDATE in d.stated, SUMMED_ROUTER_UPDATE in d.stated)
+        assert stated == (fires, not fires), optimizer
 
 
 def test_granularity_conformance_muon():

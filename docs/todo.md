@@ -1019,9 +1019,11 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
          - a shared input's fluctuations correlate Θ(k / N) per pair (exponent max(top/2, top + (top − over)/2)); the
            engine reads top, an over-estimate where k grows while k / N shrinks. Needs the k / N correlation in the
            shared channel and a pair-moment claim;
-         - claims.ROUTE_WEIGHTS_SPLIT's unit constants are proved for one per-position descent step on Gaussian values;
-           under Adam a toy layer sits ~40× below them, so the engine reads no constants (crossover k = D at unit
-           ones). Needs the split's moments under a descent summed over positions (sign / Adam);
+         - claims.ROUTE_WEIGHTS_SPLIT's unit constants are proved for one per-position descent step on Gaussian values
+           (raw u = 0 with per-member rates; centred at uniform weights); a toy layer measures the along part far
+           below them (findings 2026-10-31), so the engine reads no constants and a summed update's along part is
+           stated as a bound (`summed router update`). Needs the split's moments under an update summed over positions
+           (sign / Adam, SGD) and at non-uniform normalised weights;
          - inherited (prop) changes stay aligned at the route; `member_private` is conservative; the joint rules of
            `moe_block(normalize=False)` have no CPU-sized check;
        - provenance reads a contraction's propagated change W₀·Δx as built (n^0) where DeepSeek measures it CLT-size

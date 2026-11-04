@@ -35,8 +35,8 @@ from fractions import Fraction
 
 from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE,
-                           PRODUCT_CHANGE_MOMENTS, ROUTER_OWN_DESCENT, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
-                           GradientScale, JointLaw, Stated, Structure)
+                           PRODUCT_CHANGE_MOMENTS, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTED_UPDATE,
+                           UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
@@ -69,19 +69,22 @@ def top_base(op: Op) -> Fraction:
     return op.attrs["exposure_constant"] * op.inputs[0].dims[0].base_size
 
 
-def _unsplit(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
-    """The trained uses whose update has no derived coherent / own split (`rules.update_gains`): a routed member's
-    upstream of the values (summed aligned, an upper bound) and, where the weights' change splits, a router upstream of
-    the scores (not the router's own descent)."""
+def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
+    """What the route's reading of the trained uses upstream rests on, by their update structure: a routed member's
+    (values) without a derived coherent / own split is summed aligned (an upper bound); where the weights' change
+    splits, a router's (scores) is per-position descent only at one position: a sign or aligned update sums over
+    positions, a flat one is unsplit."""
     from ..solve import upstream_ops
 
-    def unsplit(t: Tensor, routed: bool) -> bool:
-        return any(o.param is not None and o.param.trainable and (not routed or "support_over" in o.attrs)
-                   and rules.param_structure(o, assumptions) not in (Structure.SIGN, Structure.ALIGNED)
-                   for o in upstream_ops([t]))
+    def structures(t: Tensor, routed: bool) -> set:
+        return {rules.param_structure(o, assumptions) for o in upstream_ops([t])
+                if o.param is not None and o.param.trainable and (not routed or "support_over" in o.attrs)}
 
-    return (((UNSPLIT_ROUTED_UPDATE,) if unsplit(op.inputs[1], True) else ())
-            + ((UNSPLIT_ROUTER_UPDATE,) if split and unsplit(op.inputs[0], False) else ()))
+    summed = {Structure.SIGN, Structure.ALIGNED}
+    members, router = structures(op.inputs[1], True), structures(op.inputs[0], False) if split else set()
+    return (((UNSPLIT_ROUTED_UPDATE,) if members - summed else ())
+            + ((SUMMED_ROUTER_UPDATE,) if router & summed else ())
+            + ((UNSPLIT_ROUTER_UPDATE,) if router - summed else ()))
 
 
 SELECTED_MEAN_CENTERING = Stated(
@@ -192,7 +195,7 @@ class Route(Primitive):
         return (self.assumes + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ROUTER_OWN_DESCENT,) if split else ())
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
-                + (() if assumptions is None else _unsplit(op, assumptions, split)))
+                + (() if assumptions is None else _update_stated(op, assumptions, split)))
 
     def base_counts(self, op, graph):
         over, values = op.inputs[0].dims[0], op.output.dims
