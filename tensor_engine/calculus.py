@@ -51,7 +51,7 @@ from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
 from .newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN, NEWTON_SCHULZ_STEPS
-from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
+from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector, use_terms
 from .unit_ball import UnitBall
 
 if TYPE_CHECKING:
@@ -1304,15 +1304,11 @@ def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, .
     ((scale, constant),) = shares
     if scale is None or constant is None:
         raise ValueError("rank 'auto': a routed member's share k / N is not recorded (no route exposure); give the rank")
-    size = geometry.uses + scale
+    size, base = use_terms(geometry.uses, geometry.base_uses, (scale, constant))
     if not ONE.le(size):
         raise ValueError(f"rank 'auto': a routed member's terms per step {size} (k / N of its uses {geometry.uses}) "
                          "shrink along an axis, below one per step past some size; give the rank")
-    base = None if geometry.base_uses is None else geometry.base_uses * constant
-    if base is not None and base.denominator != 1:
-        raise ValueError(f"rank 'auto': a routed member's terms per step at the base, {base} (k / N of "
-                         f"{geometry.base_uses} uses), are not a whole count; give the rank")
-    return (BaseCount("uses", f"its routed share k / N of the {what}", size, None if base is None else int(base)),
+    return (BaseCount("uses", f"its routed share k / N of the {what}", size, base),
             (RANK_READING, BALANCED_EXPOSURE))
 
 

@@ -39,6 +39,7 @@ from ..capture import Law, averaged
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
+from ..param_geometry import routed_share
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, X, Attr, Change, Flag, If, Input, Need, Str, Sub, Sum, SumGains,
                         Term, Under, Var, claim, present)
 from ..rulelang import semantics
@@ -349,7 +350,9 @@ def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> Exposure:
 def reference_top(op: Op) -> int:
     """Route ``op``'s reference k: its top Dim's base size, else the k its exposure was built with."""
     top = op.attrs["top_dim"]
-    return top.base_size if top is not None else int(op.attrs["exposure_constant"] * op.inputs[0].dims[0].base_size)
+    if top is not None:
+        return top.base_size
+    return routed_share(op.inputs[0].dims[0].base_size, op.attrs["exposure_constant"], f"route {op.output.name}: reference k")
 
 
 def rebase_routes(graph: Graph, mono_tops: dict[str, int]) -> None:
