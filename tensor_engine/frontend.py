@@ -67,7 +67,7 @@ class ProbedEffectivePositions:
 
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, resolve, traced_formulas, traced_modules, traced_shifted
-from .assumptions import LOADED_SAMPLING_SDS, Stated
+from .assumptions import LOADED_COMPARISON_SDS, Stated, structural_depth, traced_power_law
 from .errors import FrontendError
 from .exponents import ONE, Mono
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE,
@@ -875,8 +875,11 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
     (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the
     base values and once more per axis with only that axis changed, so each tensor dimension gets an
-    exponent along every axis; a third build per (non-depth) axis at ``high**2 / low`` (`_third_value`) checks each
-    exponent, refusing a size or scalar that is not one power law over the three (e.g. ``max(width, 128)``).
+    exponent along every axis. Each such axis gets a third build at ``high**2 / low`` (`_third_value`; one more build
+    per axis, the largest of the three), which checks every exponent and refuses a size, scalar or RMS that is not
+    one power law over the three (e.g. ``max(width, 128)``); `assumptions.traced_power_law` states what stays unseen.
+    Depth axes get no third build: they are read from the block structure, not from sizes
+    (`assumptions.structural_depth`).
 
     ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
     ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
@@ -975,6 +978,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                        _rotary_candidates(gms, models, exact_records), redraw, pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
+    builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
+    builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
     if probe_loss is not None:
         _probe_effective_positions(builder, examples, probe_loss)
     for prefix in stacks:
@@ -2521,11 +2526,10 @@ class _Builder:
         self.redraw = redraw                   # parameter -> its value in the base build under another seed
         self.pretrained = pretrained
         self.unit_batch = False                    # an input's example has batch extent 1 (Dynamo erases it)
-        # the axis each later build moves and its ratio to the base value: one build per axis, then the third builds
+        # models[1:] are one build per axis, then the third builds of the axes the pair moves: build_axes gives each
+        # one's axis, third_builds each axis's third build's index (its pair build's for an axis the pair does not move)
         moving = [a for a, v in axes.items() if v[2] != v[1]]
         self.build_axes = [*axes, *moving]
-        self.build_ratios = [v[1] / v[0] for v in axes.values()] + [axes[a][2] / axes[a][0] for a in moving]
-        # each axis's third build (its pair build for an axis the pair does not move)
         self.third_builds = {a: 1 + len(axes) + moving.index(a) if a in moving else 1 + k for k, a in enumerate(axes)}
         self.current_node: str | None = None
         self.layouts, self.free, self.stacks = layouts, free, stacks
@@ -2554,13 +2558,13 @@ class _Builder:
         base, out = values[0], {}
         for k, (axis, values_along) in enumerate(self.axes.items()):
             pair, third = values[1 + k], values[self.third_builds[axis]]
-            if pair == base == third:
+            if pair == base == third:      # fixed along this axis
                 continue
             if any(v == 0 or (v < 0) != (base < 0) for v in (base, pair, third)):
                 raise FrontendError(f"{self.current_node}: cannot scale quantities that vanish or change sign: "
                                     f"{values}")
-            ratio, third_ratio = self.build_ratios[k], values_along[2] / values_along[0]
-            exponent = _exponent_reading(pair / base, ratio) if pair != base else Fraction(0)
+            ratio, third_ratio = values_along[1] / values_along[0], values_along[2] / values_along[0]
+            exponent = _exponent_reading(pair / base, ratio)
             if not math.isclose(ratio ** float(exponent), pair / base, rel_tol=1e-6):
                 raise FrontendError(f"{self.current_node}: {values} is not a power law along {axis} (e.g. a logarithm "
                                     "of a size)")
@@ -2569,7 +2573,7 @@ class _Builder:
                 fits = _rounds_power_law(triple, values_along, exponent)
             else:
                 fits = math.isclose(third_ratio ** float(exponent), third / base, rel_tol=1e-6)
-            if not fits:
+            if not fits:                   # the pair reads a power law the third build is off
                 raise FrontendError(f"{self.current_node}: values {triple} at {axis} = {values_along} are not one "
                                     f"power law: the pair reads {axis}^{exponent}, which the third build does not "
                                     "continue (e.g. a clamped size)")
@@ -3401,9 +3405,7 @@ class _Builder:
             "input feature map",
             "a feature map computed only from integer inputs, per-sample scalar inputs (no feature or position axis) "
             "and fixed tables (e.g. a sinusoidal timestep embedding) is a dense input of O(1) entries: on one draw of the "
-            "inputs its RMS in each build is nonzero, and its ratio to the base build's reads as exponent 0 "
-            f"(`exponents` reads the nearest rational of denominator at most {EXPONENT_DENOMINATOR}: a drift of "
-            f"width^e with |e| < 1/{2 * EXPONENT_DENOMINATOR} is accepted)")
+            "inputs its RMS in each build is nonzero and equals the base build's (to a relative 1e-6)")
         if assumption not in self.g.stated:
             self.g.stated.append(assumption)
         # Θ(1) RMS in every build, compared on one draw of the data the map reads (the base build's)
@@ -3419,19 +3421,19 @@ class _Builder:
         return Value(self.g.input(node.name, (features,), encoding="dense"), [Axis("batch"), Axis("feat", features)])
 
     def rms_exponent_drift(self, rms: list[float]) -> str | None:
-        """The first axis along which RMS values measured in each build (base first) vanish or read as a nonzero
-        exponent (`_exponent_reading`); None if all are zero or none does. For values compared on the same data in
-        every build."""
+        """The first axis along which RMS values measured in each build (base first) vanish or differ from the base
+        build's (relative 1e-6); None if all are zero or none does. For values compared on the same data in every
+        build."""
         if not any(rms):
             return None
-        for axis, ratio, value in zip(self.build_axes, self.build_ratios, rms[1:]):
-            if rms[0] == 0 or value == 0 or _exponent_reading(value / rms[0], ratio) != 0:
+        for axis, value in zip(self.build_axes, rms[1:]):
+            if rms[0] == 0 or not math.isclose(value, rms[0], rel_tol=1e-6):
                 return axis
         return None
 
     def sampling_drift(self, tables: list[torch.Tensor]) -> tuple[str | None, list[float]]:
         """The first axis along which a table's RMS in the next build vanishes or differs from the base build's by
-        more than `LOADED_SAMPLING_SDS` standard deviations of the two builds' sampling noise (`_rms_spread`), and the
+        more than `LOADED_COMPARISON_SDS` standard deviations of the two builds' sampling noise (`_rms_spread`), and the
         RMS in each build. For tables each build draws for itself, which two builds cannot resolve beyond that noise
         (a constant table is exactly equal, inside any band)."""
         stats = [_rms_spread(table) for table in tables]
@@ -3440,7 +3442,7 @@ class _Builder:
             return None, rms
         (base, base_spread), axes = stats[0], zip(self.build_axes, stats[1:])
         for axis, (value, spread) in axes:
-            if base == 0 or value == 0 or abs(math.log(value / base)) > LOADED_SAMPLING_SDS * math.hypot(
+            if base == 0 or value == 0 or abs(math.log(value / base)) > LOADED_COMPARISON_SDS * math.hypot(
                     spread, base_spread):
                 return axis, rms
         return None, rms

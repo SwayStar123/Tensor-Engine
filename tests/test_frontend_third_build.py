@@ -6,6 +6,7 @@ import pytest
 import torch
 from torch import nn
 
+from tensor_engine.assumptions import structural_depth, traced_power_law
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 
@@ -125,3 +126,35 @@ def test_each_axis_gets_its_own_third_build():
     assert _exponents(traced, "mid.weight") == [{"b": 1}, {"a": 1}]
     with pytest.raises(FrontendError, match=r"at b = \(6, 18, 54\) are not one power law"):
         trace(Two, example, None, {"x": "BF"}, axes={"a": (4, 8), "b": (6, 18)})
+
+
+def test_small_counts_are_read_up_to_one_rounding():
+    """(2, 4, 9) at widths (16, 32, 64) is floor(0.15 width); (2, 4, 10) is no single rounding of c * width."""
+    traced = _trace({16: 2, 32: 4, 64: 9}.get, (16, 32))
+    assert _exponents(traced, "mid.weight") == [{"width": 1}, {"width": 1}]
+    with pytest.raises(FrontendError, match=r"values \(2, 4, 10\) at width = \(16, 32, 64\) are not one power law"):
+        _trace({16: 2, 32: 4, 64: 10}.get, (16, 32))
+
+
+def test_width_axes_state_their_three_builds_and_depth_axes_their_structural_reading():
+    class Block(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc = nn.Linear(width, width)
+
+        def forward(self, h):
+            return h + torch.relu(self.fc(h))
+
+    class Deep(nn.Module):
+        def __init__(self, width, depth, fixed):
+            super().__init__()
+            self.inp, self.out = nn.Linear(8, width), nn.Linear(width, fixed)
+            self.blocks = nn.Sequential(*(Block(width) for _ in range(depth)))
+
+        def forward(self, x):
+            return self.out(self.blocks(self.inp(x)))
+
+    traced = trace(Deep, lambda _: (torch.randn(4, 8),), None, {"x": "BF"},
+                   axes={"width": (8, 16), "depth": (1, 2), "fixed": (3, 3)})
+    stated = [s for s in traced.graph.stated if s.name.startswith(("traced power laws", "structural depth"))]
+    assert stated == [traced_power_law("width", (8, 16, 32)), structural_depth("depth")]
