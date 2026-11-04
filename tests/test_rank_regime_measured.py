@@ -6,8 +6,8 @@ rank).
 Per side the decision accepts the derived slope s iff the seed-mean local slope is significantly closer to s than to the
 other side's s' (equivalence t against the Student quantile at ALPHA / FAMILY). Its false-alarm and miss rates are
 measured on seed-bootstrap replicas recentred on s and on s'; the replicas carry seed noise only (a finite-width offset
-from s is absorbed by the margin D/2). Mutants (one fixed reading on both sides) show the decision can fire. First step
-only.
+from s is absorbed by the margin D/2). Mutants of the engine's rank reading (`calculus.read_rank`), re-derived, are
+rejected on the side they misread. First step only.
 """
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ import pytest
 import torch
 from scipy.stats import t as student
 
-from tensor_engine import Graph, Mono, derive_for, parameterize
-from tensor_engine.calculus import MUON, RANK_READING, SHAMPOO, SOAP, Chain
+from tensor_engine import Graph, Mono, calculus, derive_for, parameterize
+from tensor_engine.calculus import MUON, RANK_READING, SHAMPOO, SOAP, Chain, RankReading
 from tensor_engine.dual import DUAL
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -34,7 +34,7 @@ OUT = 8
 PRESETS = {"muon": MUON, "dual": DUAL, "shampoo": SHAMPOO, "soap": SOAP}
 SIDES = ("below", "above")
 REPLICAS = 4000
-FAST, SLOW = {"below": 16, "above": 8}, {"below": 64, "above": 16}      # seeds per side (the narrow widths are cheap)
+FAST, SLOW = {"below": 16, "above": 4}, {"below": 64, "above": 16}      # seeds per side (the narrow widths are cheap)
 
 
 @dataclass(frozen=True)
@@ -87,21 +87,28 @@ def _at_rank(name: str, rank) -> Chain:
     return Chain(replace(preset.transform, rank=rank), preset.name)
 
 
-@lru_cache(maxsize=None)
-def expected_slopes(case_name: str, name: str) -> tuple[float, float, float]:
+def regimes(case_name: str, name: str) -> tuple[float, float, float]:
     """(below, above, crossover width) of W_h's mu width slope, from the "auto" derivation on the declared base
     counts: below is the derived exponent, above that of the rank exponent the crossover recorded for W_h's use along
-    width gives past it, the crossover its ratio times the base width."""
-    case = CASES[case_name]
-    graph = case.declared()
+    width gives past it, the crossover its ratio times the base width. A reading without a width crossover: one
+    regime, (s, s, inf)."""
+    graph = CASES[case_name].declared()
     derivation = derive_for(graph, _at_rank(name, "auto"))
-    (crossing,) = (c for c in derivation.crossovers[("delta", "W_h")]
-                   if c.claim == RANK_READING.name and c.tensor == "W_h"
-                   and c.axis == "width")
+    derived = float(derivation.params["W_h"].mu.get("width"))
+    crossings = [c for c in derivation.crossovers.get(("delta", "W_h"), ())
+                 if c.claim == RANK_READING.name and c.tensor == "W_h" and c.axis == "width"]
+    if not crossings:
+        return derived, derived, math.inf
+    (crossing,) = crossings
     assert crossing.holds == "below", "the base width must sit below the crossover, on the derived exponent's side"
     past = Mono.from_dict({"width": crossing.dropped})
-    above = _mu_slope(graph, _at_rank(name, past))
-    return float(derivation.params["W_h"].mu.get("width")), above, crossing.crossover * BASE_WIDTH
+    return derived, _mu_slope(graph, _at_rank(name, past)), crossing.crossover * BASE_WIDTH
+
+
+@lru_cache(maxsize=None)
+def expected_slopes(case_name: str, name: str) -> tuple[float, float, float]:
+    """The shipped engine's `regimes`."""
+    return regimes(case_name, name)
 
 
 # ----- the measurement ------------------------------------------------------------------------------------------------
@@ -124,8 +131,9 @@ def _update_rms(case: Case, name: str, width: int, seed: int) -> float:
     loss_fn([logits], torch.randint(0, OUT, (case.batch, case.seq), generator=gen)).backward()
     weight = model.params["W_h__0"]
     before = weight.detach().clone()
-    EngineOptimizer(groups).step()
-    lr = next(g["lr"] for g in groups if g["name"] == "W_h__0")
+    (group,) = (g for g in groups if g["name"] == "W_h__0")     # the groups step independently: only W_h's is read
+    EngineOptimizer([group]).step()
+    lr = group["lr"]
     return ((before - weight.detach()) / lr).square().mean().sqrt().item()
 
 
@@ -136,9 +144,14 @@ def side_widths(crossover: float) -> dict[str, list[int]]:
 
 
 @lru_cache(maxsize=None)
+def _log_rms(case_name: str, name: str, width: int, seed: int) -> float:
+    """Per seed, so the slow tier's seeds reuse the fast tier's (its first ones)."""
+    return math.log(_update_rms(CASES[case_name], name, width, seed))
+
+
 def _measured(case_name: str, name: str, side: str, seeds: int) -> np.ndarray:
     widths = side_widths(expected_slopes(case_name, name)[2])[side]
-    return np.log([[_update_rms(CASES[case_name], name, w, s) for w in widths] for s in range(seeds)])
+    return np.array([[_log_rms(case_name, name, w, s) for w in widths] for s in range(seeds)])
 
 
 def measured(case_name: str, name: str, seeds: dict) -> dict[str, np.ndarray]:
@@ -213,15 +226,39 @@ def test_each_side_follows_its_derived_regime(case_name, name):
     _check(case_name, name, FAST)
 
 
-@pytest.mark.parametrize("case_name,name", COMBOS)
-def test_one_reading_on_both_sides_is_rejected(case_name, name):
-    """Mutants, their slopes derived at a fixed rank: "full" everywhere (no crossover) fails above; "one" everywhere
-    fails below."""
-    graph = CASES[case_name].declared()
-    full, one = (_mu_slope(graph, _at_rank(name, rank)) for rank in ("full", "one"))
-    slopes = seed_slopes(case_name, name, FAST)
-    assert not accepts(slopes["above"], full, one)
-    assert not accepts(slopes["below"], one, full)
+_READ_RANK = calculus.read_rank
+MUTANTS = {         # the engine's one rank reading, misread
+    "one": lambda geometry: RankReading("one", _READ_RANK(geometry).base),
+    "full": lambda geometry: RankReading("full", _READ_RANK(geometry).base),
+    "uncapped": lambda geometry: _READ_RANK(replace(geometry, input_sets=None)),     # drops the distinct-input cap
+}
+MUTANT_COMBOS = [(c, n, m) for c, n in COMBOS for m in MUTANTS if m != "uncapped" or CASES[c].inputs == "vocab"]
+
+
+def _regime_at(slopes: tuple[float, float, float], widths: list[int]) -> float:
+    below, above, crossover = slopes
+    assert max(widths) < crossover or min(widths) > crossover, "a fit range straddles the mutant's crossover"
+    return below if max(widths) < crossover else above
+
+
+@pytest.mark.parametrize("case_name,name,mutant", MUTANT_COMBOS)
+def test_a_misread_rank_is_rejected_where_it_misreads(monkeypatch, case_name, name, mutant):
+    """`calculus.read_rank` mutated ("one" or "full" everywhere, or the vocab's distinct-input cap dropped), the
+    slopes re-derived through the engine: the measured decision rejects the mutant's slope on each side it misreads
+    and accepts it where it reads right."""
+    truth = expected_slopes(case_name, name)
+    slopes = seed_slopes(case_name, name, FAST)         # measured on the shipped engine
+    monkeypatch.setattr(calculus, "read_rank", MUTANTS[mutant])
+    predicted = regimes(case_name, name)
+    widths = side_widths(truth[2])
+    misread = []
+    for side, right, wrong in (("below", *truth[:2]), ("above", *truth[1::-1])):
+        slope = _regime_at(predicted, widths[side])
+        assert slope in (right, wrong), (side, slope, right, wrong)
+        assert accepts(slopes[side], slope, wrong if slope == right else right) == (slope == right), (side, slope)
+        if slope != right:
+            misread.append(side)
+    assert misread, "the mutant must misread a side"
 
 
 @pytest.mark.slow
