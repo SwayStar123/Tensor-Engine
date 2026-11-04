@@ -1,0 +1,129 @@
+"""The fuzzer's random-architecture generator and shrinker (experiments/fuzz/graphs.py, shrink.py)."""
+import random
+from collections import Counter
+
+import pytest
+
+from experiments.fuzz.graphs import (OPTIMIZERS, Recipe, RecipeError, Step, axes, build, check, measure_kwargs,
+                                     random_recipe, smoke)
+from experiments.fuzz.shrink import ddmin, describe, kept, shrink_recipe, signatures
+from tensor_engine.calculus import ADAM
+from tensor_engine.primitives import KINDS
+
+COVERAGE_SEEDS = range(200)
+DERIVE_SEEDS = range(8)
+# Each sampled recipe is derived under the four optimizers; a refusal is recorded with its message. Seeds 0-99 derive 85%
+# under each (every refusal one positivity-classification family, an engine-bug candidate); the floor of one half leaves
+# room for that family at 8 seeds, and below it the generator would mostly emit refused graphs, useless as a fuzzer.
+DERIVE_FLOOR = 0.5
+
+
+def structure(graph) -> list:
+    """A graph's structure, independent of object identity."""
+    return [(op.kind, op.output.name, tuple(t.name for t in op.inputs), tuple(d.name for d in op.output.dims),
+             None if op.param is None else (op.param.name, tuple(d.name for d in op.param.shape)))
+            for op in graph.ops]
+
+
+def test_json_round_trip():
+    for seed in range(20):
+        r = random_recipe(random.Random(seed))
+        back = Recipe.from_json(r.to_json())
+        assert back == r
+        assert structure(build(back)) == structure(build(r))
+
+
+def test_deterministic():
+    for seed in range(10):
+        a, b = random_recipe(random.Random(seed)), random_recipe(random.Random(seed))
+        assert a == b
+        assert structure(build(a)) == structure(build(b))
+    assert random_recipe(random.Random(0)) != random_recipe(random.Random(1))
+
+
+def test_sweep_covers_every_kind():
+    seen = set()
+    for seed in COVERAGE_SEEDS:
+        seen |= {op.kind for op in build(random_recipe(random.Random(seed))).ops}
+    assert seen == KINDS, f"missing {sorted(KINDS - seen)}"
+
+
+def test_invalid_recipes_raise_recipe_error():
+    r = random_recipe(random.Random(0))
+    for bad in (Step("no_such_builder"), Step("act", ({"ref": len(r.steps) + 5}, "relu", "x")),
+                Step("act", ({"ref": 0},), {"bogus": 1})):
+        with pytest.raises(RecipeError):
+            build(Recipe(r.dims, r.steps + (bad,)))
+    with pytest.raises(RecipeError, match="no loss"):
+        build(Recipe(r.dims, tuple(s for s in r.steps if s.builder != "loss")))
+
+
+def test_measurement_settings():
+    """The axes come from the graph's scales: width always; depth where a stack repeats; seq where positions grow."""
+    for seed in range(40):
+        r = random_recipe(random.Random(seed))
+        got, kwargs = set(axes(r)), measure_kwargs(r)
+        assert "width" in got
+        assert ("depth" in got) == bool(r.depth)
+        assert ("seq" in got) == bool(r.seq)
+        assert set(kwargs["base_depth"]) <= set(build(r).tensors)
+
+
+def test_derive_rate():
+    """Each recipe derives or is refused loudly (a crash is any other exception); report the rate per optimizer."""
+    outcomes = [check(random_recipe(random.Random(seed))) for seed in DERIVE_SEEDS]
+    rates = {o.name: sum(row[k].status == "derived" for row in outcomes) / len(outcomes)
+             for k, o in enumerate(OPTIMIZERS)}
+    refusals = Counter((o.status, o.message.split(":")[0]) for row in outcomes for o in row if o.status != "derived")
+    print(f"derive rate {rates}; refusals {dict(refusals)}")
+    assert all(o.message for row in outcomes for o in row if o.status != "derived")
+    assert all(rate >= DERIVE_FLOOR for rate in rates.values()), rates
+
+
+def test_smoke_measure():
+    """The executor accepts derived recipes: a one-seed measurement at width ratios (1, 2)."""
+    measured = []
+    for seed in range(6):
+        r = random_recipe(random.Random(seed))
+        if check(r, (ADAM,))[0].status == "derived":
+            measured.append((seed, smoke(r)))
+    assert len(measured) >= 3
+    assert all(o.status == "measured" for _, o in measured), [(s, o.message) for s, o in measured]
+
+
+def test_ddmin_finds_the_minimal_failing_subset():
+    calls = []
+
+    def fails(items):
+        calls.append(list(items))
+        return {3, 17, 42} <= set(items)
+    assert ddmin(range(64), fails) == [3, 17, 42]
+    assert ddmin(range(64), lambda items: 5 in items) == [5]
+    assert all(c == sorted(c) for c in calls)       # order kept
+
+
+def _kinds(recipe):
+    return {op.kind for op in build(recipe).ops}
+
+
+def test_shrink_recipe_keeps_only_what_the_predicate_needs():
+    """Planted predicate: the graph has a softmax and a mul. The shrunk recipe still has both, and dropping any one of
+    its steps (with the same rewiring) or shrinking any knob further loses one of them or stops it building."""
+    def fails(recipe):
+        return {"softmax", "mul"} <= _kinds(recipe)
+    seed = next(s for s in range(200) if fails(random_recipe(random.Random(s))))
+    original = random_recipe(random.Random(seed))
+    small = shrink_recipe(original, fails)
+    print(describe(small))
+    assert fails(small)
+    assert len(small.steps) < len(original.steps)
+    dims = signatures(small)
+    for i in range(len(small.steps)):
+        try:
+            still = fails(kept(small, set(range(len(small.steps))) - {i}, dims))
+        except RecipeError:
+            still = False
+        assert not still, f"step {i} is not needed"
+    assert all(d.base in (None, 1) for d in small.dims)       # sizes don't matter to this predicate: all minimal
+    assert (small.seq_len, small.batch) == (1, 1) and all(blocks == 1 for _, blocks in small.depth)
+    assert len(describe(small).splitlines()) == len(small.steps) + 2
