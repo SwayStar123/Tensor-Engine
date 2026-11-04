@@ -1,0 +1,57 @@
+== 2 positive control: engine's own torch_ops.delta_rule / short_conv on the same TokenLM
+FAIL  GLA via torch_ops.delta_rule(erase=False, decay): FrontendError: state_1: fixed table shape differs between builds [(2, 2, 4, 4), (2, 2, 8, 8)]; a multiplied table that grows with a scaling axis has no entry-scale rule (rotary tables are rope only in x * cos + rotate_half(x) * sin)
+FAIL  DeltaNet via torch_ops.delta_rule(erase=True, beta): FrontendError: getitem_24: position selection requires a canonical token layout
+FAIL  Gated DeltaNet via torch_ops.delta_rule(erase, beta, decay): FrontendError: state_1: fixed table shape differs between builds [(2, 2, 4, 4), (2, 2, 8, 8)]; a multiplied table that grows with a scaling axis has no entry-scale rule (rotary tables are rope only in x * cos + rotate_half(x) * sin)
+== 2c RWKV token shift
+FAIL  token shift via F.pad: FrontendError: pad: F.pad may pad only position axes
+FAIL  token shift via cat_zeros: FrontendError: zeros_like: operation zeros_like does not handle non-token physical layout
+FAIL  token shift via roll_no_mask: FrontendError: unsupported op <built-in method roll of type object at 0x7fb1a53e41a0> at roll
+== 3 recurrent
+FAIL  LSTM cell unrolled, zeros h0, last state: FrontendError: linear_2: operation linear on parameter 'wh.weight' is not an elementwise map
+FAIL  LSTM cell unrolled, learned h0, last state: IndexError: list index out of range
+FAIL  LSTM cell unrolled, learned h0, all states (stack): IndexError: list index out of range
+FAIL  single LSTM step on (B,F), h0=0 folded away: FrontendError: graph check could not run an engine op: getitem: sliced feature reshape requires (2, 8), but the input has 64 elements
+OK    2-step vanilla RNN (B,F), first step peeled: 5 params
+== 4 GNN dense adjacency
+FAIL  dense GCN nodes_as_pos, layout TF: FrontendError: matmul: operation matmul does not handle non-token physical layout
+FAIL  dense GCN nodes_as_pos, layout BF: FrontendError: matmul: matmul with a fixed left operand (a fixed map over the right operand's rows) is not supported; a fixed projection of features is x @ B
+FAIL  dense GCN nodes_as_pos_transpose, layout TF: FrontendError: t: operation t does not handle non-token physical layout
+FAIL  dense GCN nodes_as_pos_transpose, layout BF: FrontendError: unsupported op 't' at t
+== 5 ConvNeXt bisect
+OK    ConvNeXt-ish {'ls': False, 'ln': False, 'dw': True, 'mlp': False}: 6 params
+OK    ConvNeXt-ish {'ls': False, 'ln': True, 'dw': True, 'mlp': False}: 8 params
+OK    ConvNeXt-ish {'ls': False, 'ln': True, 'dw': True, 'mlp': True}: 12 params
+FAIL  ConvNeXt-ish {'ls': True, 'ln': True, 'dw': True, 'mlp': True}: FrontendError: mul: physical layout requires one batch and 1 position axes
+OK    ConvNeXt-ish {'ls': False, 'ln': True, 'dw': False, 'mlp': True}: 12 params
+FAIL  layer scale as gamma.view(1,1,1,-1): FrontendError: mul: physical layout requires one batch and 1 position axes
+FAIL  layer scale in NCHW (gamma.view(1,-1,1,1)): FrontendError: mul: physical layout requires one batch and 1 position axes
+FAIL  layer scale after pooling (a (B,F) gain): FrontendError: mul: physical layout requires one batch and 1 position axes
+== 6 Swin bisect
+FAIL  window attention, no roll / no bias / no mask (window partition via view+permute only): FrontendError: view_1: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'pos', 'pos', 'pos', 'feat']); splitting its features needs a redistribution rule
+FAIL  window attention + relative position bias table (rpb[rpi] gather): FrontendError: view_1: reshape changes the features of a tensor whose positions come from a conv or flatten (a recorded physical layout ['batch', 'pos', 'pos', 'pos', 'pos', 'feat']); splitting its features needs a redistribution rule
+== 7 MLA bisect
+FAIL  MLA with split kv_a / k_rope projections: FrontendError: expand: copies along axis 1 are ambiguous (positions or features?); copy along a size-1 axis placed after the position axes, among the features
+FAIL  MLA split projections, no rope rotation: FrontendError: expand: copies along axis 1 are ambiguous (positions or features?); copy along a size-1 axis placed after the position axes, among the features
+== 9 Perceiver bisect
+FAIL  cross-attn from a (L,W) latent parameter, no LN on latents: IndexError: list index out of range
+FAIL  cross-attn from latents, LN on latents: FrontendError: nq: normalized trailing axes must all be feature axes
+== 11 MTP / tied / label smoothing bisect
+OK    tied embedding head, logits out (1 head): 17 params
+FAIL  MTP k=2 tied head, logits summed: FrontendError: layer_norm_5: duplicate parameter 'norm.weight' (use linear(..., shared=name) to share weights)
+FAIL  MTP k=2 tied head, tuple of logits returned: FrontendError: layer_norm_5: duplicate parameter 'norm.weight' (use linear(..., shared=name) to share weights)
+FAIL  CE(label_smoothing=0.1), targets = input ids: FrontendError: no layout given for input 'targets'
+FAIL  CE(label_smoothing=0), targets = input ids: FrontendError: no layout given for input 'targets'
+FAIL  CE(label_smoothing=0), targets = separate input: FrontendError: cross_entropy: a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters the network only through a linear map
+FAIL  MTP with slicing instead of roll, CE inside: FrontendError: getitem_7: position selection requires a canonical token layout
+== 12 CLIP bisect
+FAIL  CLIP logits t(), no temperature: FrontendError: t_1: operation t does not handle non-token physical layout
+FAIL  CLIP logits transpose, no temperature: FrontendError: matmul: unsupported matmul pattern for a non-token physical layout
+FAIL  CLIP logits einsum, no temperature: FrontendError: einsum: operation einsum does not handle non-token physical layout
+OK    CLIP logits mul_sum_batchpairs, no temperature: 5 params
+OK    CLIP logits paired_only, no temperature: 5 params
+OK    CLIP logits paired_only with learned temperature (exp): 6 params
+== 13 VAE bisect
+OK    reparam, std=softplus, eps as input: 10 params
+FAIL  reparam, std=softplus, torch.randn(2,4) in forward: FrontendError: unsupported op <built-in method randn of type object at 0x7fb1a53e41a0> at e: a hand-written random mask. Dropout traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / StochasticDepth and tensor_engine.primitives.dropou
+FAIL  reparam, std=exp(0.5*logvar) (the standard form), eps input: FrontendError: unsupported op <built-in method exp of type object at 0x7fb1a53e41a0> at exp
+FAIL  KL term only (pow, exp on activations): FrontendError: unsupported op 'pow' at pow_1

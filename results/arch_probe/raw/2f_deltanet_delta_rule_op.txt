@@ -1,0 +1,35 @@
+=== 2f_deltanet_delta_rule_op ===
+-- adam: derived 9/9
+param           shape     multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+--------------  --------  ----------  --------  --------  --------  -------  -------  -------
+emb.weight      n8 x f32  1           1         1         n^-1      1        1        1
+norm.weight     n8        1           1         1         n^-1      1        1        1
+norm.bias       n8        1           0         1         n^-1      1        1        1
+mixer.q.weight  n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+mixer.k.weight  n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+mixer.v.weight  n8 x n8   1           n^-1      n^(-3/2)  n^(-1/2)  n^(3/2)  1        1
+mixer.b.weight  f2 x n8   1           n^-1      n^-1      1         n        1        1
+mixer.o.weight  n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+head.weight     f32 x n8  1           n^-1      n^-1      1         n        1        1
+-- lint(adam):
+[dead] [dead] mixer.g.weight: the traced forward never reads it; scaling: no gradient at all; fix: remove it, or use it in forward
+[gauge] [gauge] emb.weight, head.weight, mixer.o.weight: the loss is invariant to rescaling emb.weight by c, head.weight by c^-1, mixer.o.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+[gauge] [gauge] mixer.b.weight, mixer.q.weight, mixer.v.weight, norm.bias, norm.weight: the loss is invariant to rescaling mixer.b.weight by c^-1, mixer.q.weight by c^-1, mixer.v.weight by c^-1, norm.bias by c, norm.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; norm.bias starts at zero: no init scale to measure it against; fix: weight decay on each (the rules' weight_decay, base > 0), or a fi
+[gauge] [gauge] mixer.k.weight: the loss is invariant to rescaling mixer.k.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(n^(-1/2)) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+-- muon: derived 9/9
+param           shape     multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+--------------  --------  ----------  --------  --------  --------  --------  -------  -------
+emb.weight      n8 x f32  1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+norm.weight     n8        1           1         1         n^-1      1         1        1
+norm.bias       n8        1           0         1         n^-1      1         1        1
+mixer.q.weight  n8 x n8   1           n^(-1/2)  1         1         1         1        1
+mixer.k.weight  n8 x n8   1           n^(-1/2)  1         1         1         1        1
+mixer.v.weight  n8 x n8   1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+mixer.b.weight  f2 x n8   1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+mixer.o.weight  n8 x n8   1           n^(-1/2)  1         1         1         1        1
+head.weight     f32 x n8  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+-- lint(muon):
+[dead] [dead] mixer.g.weight: the traced forward never reads it; scaling: no gradient at all; fix: remove it, or use it in forward
+[gauge] [gauge] emb.weight, head.weight, mixer.o.weight: the loss is invariant to rescaling emb.weight by c, head.weight by c^-1, mixer.o.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+[gauge] [gauge] mixer.b.weight, mixer.q.weight, mixer.v.weight, norm.bias, norm.weight: the loss is invariant to rescaling mixer.b.weight by c^-1, mixer.q.weight by c^-1, mixer.v.weight by c^-1, norm.bias by c, norm.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; norm.bias starts at zero: no init scale to measure it against; fix: weight decay on each (the rules' weight_decay, base > 0), or a fi
+[gauge] [gauge] mixer.k.weight: the loss is invariant to rescaling mixer.k.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)

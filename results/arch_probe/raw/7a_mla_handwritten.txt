@@ -1,0 +1,26 @@
+=== 7a_mla_handwritten ===
+TRACE FAILED FrontendError: (8, 12) is not a power law along width (e.g. a logarithm of a size)
+last engine frame: tensor_engine/frontend.py:2528 in exponents
+Traceback (most recent call last):
+  File "/workspace/Tensor-Engine/results/arch_probe/probe.py", line 86, in run
+    traced = trace(build, example, None if "axes" in opts else (8, 16), layouts, **opts)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 974, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2843, in run
+    value = self.visit(n1)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2926, in visit
+    return self.visit_materialized(n1)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 3069, in visit_materialized
+    return self.call_module(n1)
+           ~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 3620, in call_module
+    out = self.dim(*self.sizes(n, -1))
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2536, in dim
+    exps = self.exponents(sizes)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2528, in exponents
+    raise FrontendError(f"{values} is not a power law along {axis} (e.g. a logarithm of a size)")
+tensor_engine.errors.FrontendError: (8, 12) is not a power law along width (e.g. a logarithm of a size)

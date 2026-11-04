@@ -1,0 +1,19 @@
+=== 3e_rnn_2step_peeled_BF ===
+-- adam: derived 5/5
+param        shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------  -------  ----------  --------  ----  ----  --  -------  -------
+inp.weight   n8 x f6  1           1         1     n^-1  1   1        1
+inp.bias     n8       1           1         1     n^-1  1   1        1
+wh.weight    n8 x n8  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight  f2 x n8  1           n^-1      n^-1  1     n   1        1
+head.bias    f2       1           1         1     1     1   1        1
+-- lint(adam):
+-- muon: derived 5/5
+param        shape    multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+-----------  -------  ----------  --------  --------  --------  --------  -------  -------
+inp.weight   n8 x f6  1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+inp.bias     n8       1           1         1         n^-1      1         1        1
+wh.weight    n8 x n8  1           n^(-1/2)  1         1         1         1        1
+head.weight  f2 x n8  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+head.bias    f2       1           1         1         1         1         1        1
+-- lint(muon):

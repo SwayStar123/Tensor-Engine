@@ -1,0 +1,19 @@
+=== 11b_tied_ls_ce ===
+TRACE FAILED FrontendError: cross_entropy: a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters the network only through a linear map
+last engine frame: tensor_engine/frontend.py:3096 in visit_materialized
+Traceback (most recent call last):
+  File "/workspace/Tensor-Engine/results/arch_probe/probe.py", line 86, in run
+    traced = trace(build, example, None if "axes" in opts else (8, 16), layouts, **opts)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 974, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2843, in run
+    value = self.visit(n1)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2926, in visit
+    return self.visit_materialized(n1)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 3096, in visit_materialized
+    raise FrontendError(f"{n1.name}: {EMBEDDED_FEATURE_MAP if n1.target is F.embedding else FEATURE_MAP_USE}")
+tensor_engine.errors.FrontendError: cross_entropy: a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters the network only through a linear map

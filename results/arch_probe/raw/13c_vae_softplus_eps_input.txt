@@ -1,0 +1,41 @@
+=== 13c_vae_softplus_eps_input ===
+-- adam: derived 14/14
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+enc.0.weight  n8 x f8  1           1         1     n^-1  1   1        1
+enc.0.bias    n8       1           1         1     n^-1  1   1        1
+enc.2.weight  n8 x n8  1           n^(-1/2)  n^-1  n^-1  n   1        1
+enc.2.bias    n8       1           1         1     n^-1  1   1        1
+mu.weight     f4 x n8  1           n^-1      n^-1  1     n   1        1
+mu.bias       f4       1           1         1     1     1   1        1
+s.weight      f4 x n8  1           n^-1      n^-1  1     n   1        1
+s.bias        f4       1           1         1     1     1   1        1
+dec.0.weight  n8 x f4  1           1         1     n^-1  1   1        1
+dec.0.bias    n8       1           1         1     n^-1  1   1        1
+dec.2.weight  n8 x n8  1           n^(-1/2)  n^-1  n^-1  n   1        1
+dec.2.bias    n8       1           1         1     n^-1  1   1        1
+dec.4.weight  f8 x n8  1           n^-1      n^-1  1     n   1        1
+dec.4.bias    f8       1           1         1     1     1   1        1
+-- lint(adam):
+[gauge] [gauge] dec.0.bias, dec.0.weight, dec.2.bias, dec.2.weight, dec.4.weight: the loss is invariant to 2 independent rescalings: (1) dec.2.bias by c, dec.2.weight by c, dec.4.weight by c^-1; (2) dec.0.bias by c, dec.0.weight by c, dec.2.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+[gauge] [gauge] enc.0.bias, enc.0.weight, enc.2.bias, enc.2.weight, mu.weight, s.weight: the loss is invariant to 2 independent rescalings: (1) enc.0.bias by c, enc.0.weight by c, enc.2.weight by c^-1; (2) enc.2.bias by c, enc.2.weight by c, mu.weight by c^-1, s.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`
+-- muon: derived 14/14
+param         shape    multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+------------  -------  ----------  --------  --------  --------  --------  -------  -------
+enc.0.weight  n8 x f8  1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+enc.0.bias    n8       1           1         1         n^-1      1         1        1
+enc.2.weight  n8 x n8  1           n^(-1/2)  1         1         1         1        1
+enc.2.bias    n8       1           1         1         n^-1      1         1        1
+mu.weight     f4 x n8  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+mu.bias       f4       1           1         1         1         1         1        1
+s.weight      f4 x n8  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+s.bias        f4       1           1         1         1         1         1        1
+dec.0.weight  n8 x f4  1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+dec.0.bias    n8       1           1         1         n^-1      1         1        1
+dec.2.weight  n8 x n8  1           n^(-1/2)  1         1         1         1        1
+dec.2.bias    n8       1           1         1         n^-1      1         1        1
+dec.4.weight  f8 x n8  1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1        1
+dec.4.bias    f8       1           1         1         1         1         1        1
+-- lint(muon):
+[gauge] [gauge] dec.0.bias, dec.0.weight, dec.2.bias, dec.2.weight, dec.4.weight: the loss is invariant to 2 independent rescalings: (1) dec.2.bias by c, dec.2.weight by c, dec.4.weight by c^-1; (2) dec.0.bias by c, dec.0.weight by c, dec.2.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+[gauge] [gauge] enc.0.bias, enc.0.weight, enc.2.bias, enc.2.weight, mu.weight, s.weight: the loss is invariant to 2 independent rescalings: (1) enc.0.bias by c, enc.0.weight by c, enc.2.weight by c^-1; (2) enc.2.bias by c, enc.2.weight by c, mu.weight by c^-1, s.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`

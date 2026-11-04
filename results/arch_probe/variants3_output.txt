@@ -1,0 +1,25 @@
+== delta_rule: growing head_dim (heads fixed) vs fixed head_dim (heads grow)
+FAIL  GLA (erase=False, decay), dk grows: FrontendError: state_1: fixed table shape differs between builds [(2, 2, 4, 4), (2, 2, 8, 8)]; a multiplied table that grows with a scaling axis has no entry-scale rule (rotary tables are rope only in x * cos + rotate_half(x) * sin)
+FAIL  DeltaNet (erase, beta), dk grows: FrontendError: getitem_24: position selection requires a canonical token layout
+FAIL  Gated DeltaNet, dk grows: FrontendError: state_1: fixed table shape differs between builds [(2, 2, 4, 4), (2, 2, 8, 8)]; a multiplied table that grows with a scaling axis has no entry-scale rule (rotary tables are rope only in x * cos + rotate_half(x) * sin)
+FAIL  GLA (erase=False, decay), dk fixed 4: FrontendError: state_1: fixed table shape differs between builds [(2, 2, 4, 4), (2, 4, 4, 4)]; a multiplied table that grows with a scaling axis has no entry-scale rule (rotary tables are rope only in x * cos + rotate_half(x) * sin)
+FAIL  DeltaNet (erase, beta), dk fixed 4: FrontendError: getitem_24: position selection requires a canonical token layout
+FAIL  Gated DeltaNet, dk fixed 4: FrontendError: state_1: fixed table shape differs between builds [(2, 2, 4, 4), (2, 4, 4, 4)]; a multiplied table that grows with a scaling axis has no entry-scale rule (rotary tables are rope only in x * cos + rotate_half(x) * sin)
+== crash tracebacks
+RNN cell, learned h0 param, last state: IndexError: list index out of range  @ tensor_engine/frontend.py:3616 in call_module
+(L,W) latent parameter expanded over batch: FrontendError: graph check could not run an engine op: permute(sparse_coo): number of dimensions in the tensor input does not match the length of the desired ordering of dimensions i.e. input.dim() = 2 is not equal to len(dims) = 3  @ tensor_engine/frontend.py:1282 in _run_check_graph
+nn.LSTM: AttributeError: 'tuple' object has no attribute 'shape'  @ tensor_engine/frontend.py:2551 in shapes
+nn.GRU: AttributeError: 'tuple' object has no attribute 'shape'  @ tensor_engine/frontend.py:2551 in shapes
+chunk(4) on (B,F) (no positions): FrontendError: graph check could not run an engine op: getitem: sliced feature reshape requires (2, 8), but the input has 64 elements  @ tensor_engine/frontend.py:1282 in _run_check_graph
+== gain / layer-scale minimal forms
+OK    conv -> gain (none) -> mean -> head: 4 params
+FAIL  conv -> gain (nchw_view) -> mean -> head: FrontendError: mul: physical layout requires one batch and 1 position axes
+FAIL  conv -> gain (nhwc) -> mean -> head: FrontendError: mul: physical layout requires one batch and 1 position axes
+FAIL  conv -> gain (pooled) -> mean -> head: FrontendError: mul: physical layout requires one batch and 1 position axes
+OK    token model: linear -> * gamma(F) -> head: 5 params
+OK    token model: linear -> * gamma.view(1,1,-1): 5 params
+OK    token model residual layer-scale h + h*gamma, gamma init 1e-6: 5 params
+== 7 HF DeepseekV3 (dense layer 0): kv_lora_rank growing vs fixed
+FAIL  HF DeepseekV3, kv_lora_rank fixed 8, q_lora = w/2: FrontendError: q1: a strided slice of a feature axis is not supported
+FAIL  HF DeepseekV3, kv_lora_rank = w/2 (grows): FrontendError: (8, 12) is not a power law along width (e.g. a logarithm of a size)
+FAIL  HF DeepseekV3, kv_lora_rank = 2w (grows): FrontendError: (20, 36) is not a power law along width (e.g. a logarithm of a size)

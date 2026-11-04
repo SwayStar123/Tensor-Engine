@@ -1,0 +1,722 @@
+[
+ {
+  "name": "10_uvit_long_skip",
+  "family": 10,
+  "traces": true,
+  "nparams": 58,
+  "adam": {
+   "derived": 58,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "vanishing",
+    "vanishing",
+    "vanishing",
+    "vanishing",
+    "vanishing",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "muon": {
+   "derived": 58,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "vanishing",
+    "vanishing",
+    "vanishing",
+    "vanishing",
+    "vanishing",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "secs": 7.4
+ },
+ {
+  "name": "10b_uvit_depth_axis",
+  "family": 10,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "stack 'down': repeated block connections are not sequential",
+  "where": "tensor_engine/frontend.py:2353 in _validate_stack_connections",
+  "secs": 0.1
+ },
+ {
+  "name": "11a_mtp_tied_ls",
+  "family": 11,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "unsupported op <built-in method roll of type object at 0x7f6cf33e41a0> at roll",
+  "where": "tensor_engine/frontend.py:4533 in call_function",
+  "secs": 3.3
+ },
+ {
+  "name": "11b_tied_ls_ce",
+  "family": 11,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "cross_entropy: a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters the network only through a linear map",
+  "where": "tensor_engine/frontend.py:3096 in visit_materialized",
+  "secs": 2.7
+ },
+ {
+  "name": "11c_untied_logits",
+  "family": 11,
+  "traces": true,
+  "nparams": 12,
+  "adam": {
+   "derived": 12,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "vanishing",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "muon": {
+   "derived": 12,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "vanishing",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "secs": 3.1
+ },
+ {
+  "name": "11d_tied_logits",
+  "family": 11,
+  "traces": true,
+  "nparams": 13,
+  "adam": {
+   "derived": 13,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "vanishing",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "muon": {
+   "derived": 13,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "vanishing",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "secs": 3.2
+ },
+ {
+  "name": "12_clip",
+  "family": 12,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "t: operation t does not handle non-token physical layout",
+  "where": "tensor_engine/frontend.py:3027 in visit_materialized",
+  "secs": 0.4
+ },
+ {
+  "name": "12b_clip_paired_temperature",
+  "family": 12,
+  "traces": true,
+  "nparams": 10,
+  "adam": {
+   "derived": 10,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "unchecked",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "muon": {
+   "derived": 10,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "unchecked",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "secs": 0.6
+ },
+ {
+  "name": "13a_vae_randn",
+  "family": 13,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "unsupported op <built-in method randn_like of type object at 0x7f05bb3e41a0> at randn_like: a hand-written random mask. Dropout traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them",
+  "where": "tensor_engine/frontend.py:4530 in call_function",
+  "secs": 0.3
+ },
+ {
+  "name": "13b_vae_eps_input",
+  "family": 13,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "unsupported op <built-in method exp of type object at 0x7f613d5e41a0> at exp",
+  "where": "tensor_engine/frontend.py:4533 in call_function",
+  "secs": 0.3
+ },
+ {
+  "name": "13c_vae_softplus_eps_input",
+  "family": 13,
+  "traces": true,
+  "nparams": 14,
+  "adam": {
+   "derived": 14,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "gauge",
+    "gauge"
+   ]
+  },
+  "muon": {
+   "derived": 14,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "gauge",
+    "gauge"
+   ]
+  },
+  "secs": 0.7
+ },
+ {
+  "name": "14_mlp_mixer",
+  "family": 14,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "t1: nn.Linear over a position axis (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does not have",
+  "where": "tensor_engine/frontend.py:3617 in call_module",
+  "secs": 0.4
+ },
+ {
+  "name": "1a_mamba_loop",
+  "family": 1,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "getitem_5: resolving a runtime position extent to its traced value is not supported",
+  "where": "tensor_engine/frontend.py:2676 in reject_runtime_literal",
+  "secs": 3.8
+ },
+ {
+  "name": "1b_mamba_cumprod",
+  "family": 1,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "getitem_5: resolving a runtime position extent to its traced value is not supported",
+  "where": "tensor_engine/frontend.py:2676 in reject_runtime_literal",
+  "secs": 0.3
+ },
+ {
+  "name": "1c_mamba_logcumsum",
+  "family": 1,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "getitem_5: resolving a runtime position extent to its traced value is not supported",
+  "where": "tensor_engine/frontend.py:2676 in reject_runtime_literal",
+  "secs": 0.3
+ },
+ {
+  "name": "2a_gla_loop",
+  "family": 2,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "a: selection on multiple or nonstandard position axes",
+  "where": "tensor_engine/frontend.py:6112 in index",
+  "secs": 3.0
+ },
+ {
+  "name": "2b_retnet_parallel",
+  "family": 2,
+  "traces": true,
+  "nparams": 8,
+  "adam": {
+   "derived": 8,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "dead",
+    "dead",
+    "dead",
+    "dead",
+    "gauge"
+   ]
+  },
+  "muon": {
+   "derived": 8,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "dead",
+    "dead",
+    "dead",
+    "dead",
+    "gauge"
+   ]
+  },
+  "secs": 0.9
+ },
+ {
+  "name": "2c_rwkv_wkv",
+  "family": 2,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "pad: F.pad may pad only position axes",
+  "where": "tensor_engine/frontend.py:4549 in spatial_pad",
+  "secs": 3.1
+ },
+ {
+  "name": "2d_deltanet_loop",
+  "family": 2,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "ki: selection on multiple or nonstandard position axes",
+  "where": "tensor_engine/frontend.py:6112 in index",
+  "secs": 3.3
+ },
+ {
+  "name": "2e_gla_delta_rule_op",
+  "family": 2,
+  "traces": true,
+  "nparams": 9,
+  "adam": {
+   "derived": 9,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "dead",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "muon": {
+   "derived": 9,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "dead",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "secs": 0.7
+ },
+ {
+  "name": "2f_deltanet_delta_rule_op",
+  "family": 2,
+  "traces": true,
+  "nparams": 9,
+  "adam": {
+   "derived": 9,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "dead",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "muon": {
+   "derived": 9,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "dead",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "secs": 0.8
+ },
+ {
+  "name": "2g_gated_deltanet_delta_rule_op",
+  "family": 2,
+  "traces": true,
+  "nparams": 10,
+  "adam": {
+   "derived": 10,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "muon": {
+   "derived": 10,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "secs": 0.8
+ },
+ {
+  "name": "3a_nn_lstm",
+  "family": 3,
+  "traces": false,
+  "error_type": "AttributeError",
+  "error": "'tuple' object has no attribute 'shape'",
+  "where": "tensor_engine/frontend.py:2551 in shapes",
+  "secs": 0.3
+ },
+ {
+  "name": "3b_nn_gru",
+  "family": 3,
+  "traces": false,
+  "error_type": "AttributeError",
+  "error": "'tuple' object has no attribute 'shape'",
+  "where": "tensor_engine/frontend.py:2551 in shapes",
+  "secs": 0.3
+ },
+ {
+  "name": "3c_cell_lstm",
+  "family": 3,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "linear_2: operation linear on parameter 'wh.weight' is not an elementwise map",
+  "where": "tensor_engine/frontend.py:2139 in _parameter_operation",
+  "secs": 2.7
+ },
+ {
+  "name": "3d_cell_gru",
+  "family": 3,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "linear_2: arithmetic between parameters ['wh.bias', 'wh.weight'] is not modelled",
+  "where": "tensor_engine/frontend.py:3125 in visit_materialized",
+  "secs": 2.6
+ },
+ {
+  "name": "3e_rnn_2step_peeled_BF",
+  "family": 3,
+  "traces": true,
+  "nparams": 5,
+  "adam": {
+   "derived": 5,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": []
+  },
+  "muon": {
+   "derived": 5,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": []
+  },
+  "secs": 0.5
+ },
+ {
+  "name": "4a_gcn_index_add",
+  "family": 4,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "getitem: indexing with a tensor of indices (a gather) is not supported",
+  "where": "tensor_engine/frontend.py:6059 in index",
+  "secs": 0.3
+ },
+ {
+  "name": "4b_gcn_scatter_add",
+  "family": 4,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "getitem_1: indexing with a tensor of indices (a gather) is not supported",
+  "where": "tensor_engine/frontend.py:6059 in index",
+  "secs": 0.3
+ },
+ {
+  "name": "4c_gat",
+  "family": 4,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "getitem: indexing with a tensor of indices (a gather) is not supported",
+  "where": "tensor_engine/frontend.py:6059 in index",
+  "secs": 0.4
+ },
+ {
+  "name": "5a_convnext_custom",
+  "family": 5,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "mul: physical layout requires one batch and 1 position axes",
+  "where": "tensor_engine/frontend.py:4956 in physical_token_order",
+  "secs": 0.4
+ },
+ {
+  "name": "5b_convnext_timm",
+  "family": 5,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "mul: operation mul does not handle non-token physical layout",
+  "where": "tensor_engine/frontend.py:3027 in visit_materialized",
+  "secs": 1.8
+ },
+ {
+  "name": "5c_convnext_no_layer_scale",
+  "family": 5,
+  "traces": true,
+  "nparams": 12,
+  "adam": {
+   "derived": 12,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "gauge",
+    "gauge"
+   ]
+  },
+  "muon": {
+   "derived": 12,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "gauge",
+    "gauge"
+   ]
+  },
+  "secs": 0.7
+ },
+ {
+  "name": "6a_swin_custom",
+  "family": 6,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "roll: operation roll does not handle non-token physical layout",
+  "where": "tensor_engine/frontend.py:3027 in visit_materialized",
+  "secs": 0.4
+ },
+ {
+  "name": "6b_swin_timm",
+  "family": 6,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "pad: resolving a runtime position extent to its traced value is not supported",
+  "where": "tensor_engine/frontend.py:2676 in reject_runtime_literal",
+  "secs": 2.0
+ },
+ {
+  "name": "7a_mla_handwritten",
+  "family": 7,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "(8, 12) is not a power law along width (e.g. a logarithm of a size)",
+  "where": "tensor_engine/frontend.py:2528 in exponents",
+  "secs": 0.5
+ },
+ {
+  "name": "7b_mla_hf_deepseekv3",
+  "family": 7,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "(8, 12) is not a power law along width (e.g. a logarithm of a size)",
+  "where": "tensor_engine/frontend.py:2528 in exponents",
+  "secs": 6.7
+ },
+ {
+  "name": "8a_resnet_bn_train",
+  "family": 8,
+  "traces": true,
+  "nparams": 20,
+  "adam": {
+   "derived": 20,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "muon": {
+   "derived": 20,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "secs": 2.1
+ },
+ {
+  "name": "8b_resnet_bn_eval",
+  "family": 8,
+  "traces": true,
+  "nparams": 20,
+  "adam": {
+   "derived": 20,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "unchecked",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "muon": {
+   "derived": 20,
+   "complete": true,
+   "missing": [],
+   "issues": [],
+   "desiderata_conflicts": {},
+   "coupled_unmet": {},
+   "lint": [
+    "unchecked",
+    "gauge",
+    "gauge",
+    "gauge",
+    "gauge"
+   ]
+  },
+  "secs": 2.1
+ },
+ {
+  "name": "9_perceiver",
+  "family": 9,
+  "traces": false,
+  "error_type": "FrontendError",
+  "error": "nq: normalized trailing axes must all be feature axes",
+  "where": "tensor_engine/frontend.py:3731 in call_module",
+  "secs": 0.4
+ }
+]

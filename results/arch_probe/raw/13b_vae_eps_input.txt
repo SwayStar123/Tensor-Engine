@@ -1,0 +1,22 @@
+=== 13b_vae_eps_input ===
+TRACE FAILED FrontendError: unsupported op <built-in method exp of type object at 0x7f613d5e41a0> at exp
+last engine frame: tensor_engine/frontend.py:4533 in call_function
+Traceback (most recent call last):
+  File "/workspace/Tensor-Engine/results/arch_probe/probe.py", line 86, in run
+    traced = trace(build, example, None if "axes" in opts else (8, 16), layouts, **opts)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 974, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2843, in run
+    value = self.visit(n1)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2926, in visit
+    return self.visit_materialized(n1)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 3343, in visit_materialized
+    return self.call_function(n1)
+           ~~~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 4533, in call_function
+    raise FrontendError(f"unsupported op {t!r} at {n1.name}")
+tensor_engine.errors.FrontendError: unsupported op <built-in method exp of type object at 0x7f613d5e41a0> at exp

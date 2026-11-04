@@ -1,0 +1,22 @@
+=== 14_mlp_mixer ===
+TRACE FAILED FrontendError: t1: nn.Linear over a position axis (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does not have
+last engine frame: tensor_engine/frontend.py:3617 in call_module
+Traceback (most recent call last):
+  File "/workspace/Tensor-Engine/results/arch_probe/probe.py", line 86, in run
+    traced = trace(build, example, None if "axes" in opts else (8, 16), layouts, **opts)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 974, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2843, in run
+    value = self.visit(n1)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2926, in visit
+    return self.visit_materialized(n1)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 3069, in visit_materialized
+    return self.call_module(n1)
+           ~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 3617, in call_module
+    raise FrontendError(TOKEN_MIXING.format(f"{path}: nn.Linear over a position axis"))
+tensor_engine.errors.FrontendError: t1: nn.Linear over a position axis (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does not have

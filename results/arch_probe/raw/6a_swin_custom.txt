@@ -1,0 +1,19 @@
+=== 6a_swin_custom ===
+TRACE FAILED FrontendError: roll: operation roll does not handle non-token physical layout
+last engine frame: tensor_engine/frontend.py:3027 in visit_materialized
+Traceback (most recent call last):
+  File "/workspace/Tensor-Engine/results/arch_probe/probe.py", line 86, in run
+    traced = trace(build, example, None if "axes" in opts else (8, 16), layouts, **opts)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 974, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2843, in run
+    value = self.visit(n1)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2926, in visit
+    return self.visit_materialized(n1)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 3027, in visit_materialized
+    raise FrontendError(f"{n1.name}: operation {target} does not handle non-token physical layout")
+tensor_engine.errors.FrontendError: roll: operation roll does not handle non-token physical layout

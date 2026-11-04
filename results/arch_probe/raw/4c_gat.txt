@@ -1,0 +1,28 @@
+=== 4c_gat ===
+TRACE FAILED FrontendError: getitem: indexing with a tensor of indices (a gather) is not supported
+last engine frame: tensor_engine/frontend.py:6059 in index
+Traceback (most recent call last):
+  File "/workspace/Tensor-Engine/results/arch_probe/probe.py", line 86, in run
+    traced = trace(build, example, None if "axes" in opts else (8, 16), layouts, **opts)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 974, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2843, in run
+    value = self.visit(n1)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2926, in visit
+    return self.visit_materialized(n1)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 3343, in visit_materialized
+    return self.call_function(n1)
+           ~~~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 4463, in call_function
+    return self.getitem(n1, args)
+           ~~~~~~~~~~~~^^^^^^^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 6227, in getitem
+    return self.index(n, container, index)
+           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 6059, in index
+    raise FrontendError(f"{n.name}: indexing with a tensor of indices (a gather) is not supported")
+tensor_engine.errors.FrontendError: getitem: indexing with a tensor of indices (a gather) is not supported

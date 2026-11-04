@@ -1,0 +1,27 @@
+=== 5a_convnext_custom ===
+TRACE FAILED FrontendError: mul: physical layout requires one batch and 1 position axes
+last engine frame: tensor_engine/frontend.py:4956 in physical_token_order
+Traceback (most recent call last):
+  File "/workspace/Tensor-Engine/results/arch_probe/probe.py", line 86, in run
+    traced = trace(build, example, None if "axes" in opts else (8, 16), layouts, **opts)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 974, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2843, in run
+    value = self.visit(n1)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2926, in visit
+    return self.visit_materialized(n1)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 3343, in visit_materialized
+    return self.call_function(n1)
+           ~~~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 4417, in call_function
+    return self.multiply(n1, args, divide=t in (operator.truediv, torch.div) or t == "div")
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 5175, in multiply
+    order = self.physical_token_order(n, x)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 4956, in physical_token_order
+    raise FrontendError(f"{n.name}: physical layout requires one batch and {positions} position axes")
+tensor_engine.errors.FrontendError: mul: physical layout requires one batch and 1 position axes

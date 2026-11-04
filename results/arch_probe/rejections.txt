@@ -1,0 +1,107 @@
+### 10b_uvit_depth_axis
+FrontendError: stack 'down': repeated block connections are not sequential
+  last engine frame: tensor_engine/frontend.py:2353 in _validate_stack_connections
+
+### 11a_mtp_tied_ls
+FrontendError: unsupported op <built-in method roll of type object at 0x7f6cf33e41a0> at roll
+  last engine frame: tensor_engine/frontend.py:4533 in call_function
+
+### 11b_tied_ls_ce
+FrontendError: cross_entropy: a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters the network only through a linear map
+  last engine frame: tensor_engine/frontend.py:3096 in visit_materialized
+
+### 12_clip
+FrontendError: t: operation t does not handle non-token physical layout
+  last engine frame: tensor_engine/frontend.py:3027 in visit_materialized
+
+### 13a_vae_randn
+FrontendError: unsupported op <built-in method randn_like of type object at 0x7f05bb3e41a0> at randn_like: a hand-written random mask. Dropout traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them
+  last engine frame: tensor_engine/frontend.py:4530 in call_function
+
+### 13b_vae_eps_input
+FrontendError: unsupported op <built-in method exp of type object at 0x7f613d5e41a0> at exp
+  last engine frame: tensor_engine/frontend.py:4533 in call_function
+
+### 14_mlp_mixer
+FrontendError: t1: nn.Linear over a position axis (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does not have
+  last engine frame: tensor_engine/frontend.py:3617 in call_module
+
+### 1a_mamba_loop
+FrontendError: getitem_5: resolving a runtime position extent to its traced value is not supported
+  last engine frame: tensor_engine/frontend.py:2676 in reject_runtime_literal
+
+### 1b_mamba_cumprod
+FrontendError: getitem_5: resolving a runtime position extent to its traced value is not supported
+  last engine frame: tensor_engine/frontend.py:2676 in reject_runtime_literal
+
+### 1c_mamba_logcumsum
+FrontendError: getitem_5: resolving a runtime position extent to its traced value is not supported
+  last engine frame: tensor_engine/frontend.py:2676 in reject_runtime_literal
+
+### 2a_gla_loop
+FrontendError: a: selection on multiple or nonstandard position axes
+  last engine frame: tensor_engine/frontend.py:6112 in index
+
+### 2c_rwkv_wkv
+FrontendError: pad: F.pad may pad only position axes
+  last engine frame: tensor_engine/frontend.py:4549 in spatial_pad
+
+### 2d_deltanet_loop
+FrontendError: ki: selection on multiple or nonstandard position axes
+  last engine frame: tensor_engine/frontend.py:6112 in index
+
+### 3a_nn_lstm
+AttributeError: 'tuple' object has no attribute 'shape'
+  last engine frame: tensor_engine/frontend.py:2551 in shapes
+
+### 3b_nn_gru
+AttributeError: 'tuple' object has no attribute 'shape'
+  last engine frame: tensor_engine/frontend.py:2551 in shapes
+
+### 3c_cell_lstm
+FrontendError: linear_2: operation linear on parameter 'wh.weight' is not an elementwise map
+  last engine frame: tensor_engine/frontend.py:2139 in _parameter_operation
+
+### 3d_cell_gru
+FrontendError: linear_2: arithmetic between parameters ['wh.bias', 'wh.weight'] is not modelled
+  last engine frame: tensor_engine/frontend.py:3125 in visit_materialized
+
+### 4a_gcn_index_add
+FrontendError: getitem: indexing with a tensor of indices (a gather) is not supported
+  last engine frame: tensor_engine/frontend.py:6059 in index
+
+### 4b_gcn_scatter_add
+FrontendError: getitem_1: indexing with a tensor of indices (a gather) is not supported
+  last engine frame: tensor_engine/frontend.py:6059 in index
+
+### 4c_gat
+FrontendError: getitem: indexing with a tensor of indices (a gather) is not supported
+  last engine frame: tensor_engine/frontend.py:6059 in index
+
+### 5a_convnext_custom
+FrontendError: mul: physical layout requires one batch and 1 position axes
+  last engine frame: tensor_engine/frontend.py:4956 in physical_token_order
+
+### 5b_convnext_timm
+FrontendError: mul: operation mul does not handle non-token physical layout
+  last engine frame: tensor_engine/frontend.py:3027 in visit_materialized
+
+### 6a_swin_custom
+FrontendError: roll: operation roll does not handle non-token physical layout
+  last engine frame: tensor_engine/frontend.py:3027 in visit_materialized
+
+### 6b_swin_timm
+FrontendError: pad: resolving a runtime position extent to its traced value is not supported
+  last engine frame: tensor_engine/frontend.py:2676 in reject_runtime_literal
+
+### 7a_mla_handwritten
+FrontendError: (8, 12) is not a power law along width (e.g. a logarithm of a size)
+  last engine frame: tensor_engine/frontend.py:2528 in exponents
+
+### 7b_mla_hf_deepseekv3
+FrontendError: (8, 12) is not a power law along width (e.g. a logarithm of a size)
+  last engine frame: tensor_engine/frontend.py:2528 in exponents
+
+### 9_perceiver
+FrontendError: nq: normalized trailing axes must all be feature axes
+  last engine frame: tensor_engine/frontend.py:3731 in call_module

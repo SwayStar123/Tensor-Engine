@@ -1,0 +1,37 @@
+=== 12b_clip_paired_temperature ===
+-- adam: derived 10/10
+param        shape     multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------  --------  ----------  --------  ----  ----  --  -------  -------
+i.0.weight   n8 x f6   1           1         1     n^-1  1   1        1
+i.0.bias     n8        1           1         1     n^-1  1   1        1
+i.2.weight   n8 x n8   1           n^(-1/2)  n^-1  n^-1  n   1        1
+i.2.bias     n8        1           1         1     n^-1  1   1        1
+emb.weight   n8 x f32  1           1         1     n^-1  1   1        1
+t.0.weight   n8 x n8   1           n^(-1/2)  n^-1  n^-1  n   1        1
+t.0.bias     n8        1           1         1     n^-1  1   1        1
+t.2.weight   n8 x n8   1           n^(-1/2)  n^-1  n^-1  n   1        1
+t.2.bias     n8        1           1         1     n^-1  1   1        1
+logit_scale            1           1         1     1     1   1        1
+-- lint(adam):
+[unchecked] [unchecked] -: liveness: the graph does not execute at these sizes after 'normalize_1': mul_operand0_layout: input has 1040 elements, but traced reshape requires 16; scaling: dead parameters not checked; fix: pass sizes= consistent with its reshapes (a trace records them); else the op that follows fails to execute
+[gauge] [gauge] emb.weight, t.0.weight: the loss is invariant to rescaling emb.weight by c, t.0.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+[gauge] [gauge] i.2.bias, i.2.weight: the loss is invariant to rescaling i.2.bias by c, i.2.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+[gauge] [gauge] t.2.bias, t.2.weight: the loss is invariant to rescaling t.2.bias by c, t.2.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+-- muon: derived 10/10
+param        shape     multiplier  init std  lr       eps       wd        1-beta1  1-beta2
+-----------  --------  ----------  --------  -------  --------  --------  -------  -------
+i.0.weight   n8 x f6   1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+i.0.bias     n8        1           1         1        n^-1      1         1        1
+i.2.weight   n8 x n8   1           n^(-1/2)  1        1         1         1        1
+i.2.bias     n8        1           1         1        n^-1      1         1        1
+emb.weight   n8 x f32  1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
+t.0.weight   n8 x n8   1           n^(-1/2)  1        1         1         1        1
+t.0.bias     n8        1           1         1        n^-1      1         1        1
+t.2.weight   n8 x n8   1           n^(-1/2)  1        1         1         1        1
+t.2.bias     n8        1           1         1        n^-1      1         1        1
+logit_scale            1           1         1        1         1         1        1
+-- lint(muon):
+[unchecked] [unchecked] -: liveness: the graph does not execute at these sizes after 'normalize_1': mul_operand0_layout: input has 1040 elements, but traced reshape requires 16; scaling: dead parameters not checked; fix: pass sizes= consistent with its reshapes (a trace records them); else the op that follows fails to execute
+[gauge] [gauge] emb.weight, t.0.weight: the loss is invariant to rescaling emb.weight by c, t.0.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+[gauge] [gauge] i.2.bias, i.2.weight: the loss is invariant to rescaling i.2.bias by c, i.2.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+[gauge] [gauge] t.2.bias, t.2.weight: the loss is invariant to rescaling t.2.bias by c, t.2.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)

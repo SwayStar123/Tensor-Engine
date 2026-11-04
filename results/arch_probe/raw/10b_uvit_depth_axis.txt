@@ -1,0 +1,14 @@
+=== 10b_uvit_depth_axis ===
+TRACE FAILED FrontendError: stack 'down': repeated block connections are not sequential
+last engine frame: tensor_engine/frontend.py:2353 in _validate_stack_connections
+Traceback (most recent call last):
+  File "/workspace/Tensor-Engine/results/arch_probe/probe.py", line 86, in run
+    traced = trace(build, example, None if "axes" in opts else (8, 16), layouts, **opts)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 933, in trace
+    _validate_stack_connections(built[None], built[a], prefixes)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2353, in _validate_stack_connections
+    raise FrontendError(f"stack {prefix!r}: repeated block connections are not sequential")
+tensor_engine.errors.FrontendError: stack 'down': repeated block connections are not sequential

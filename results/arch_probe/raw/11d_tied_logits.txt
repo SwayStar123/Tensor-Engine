@@ -1,0 +1,43 @@
+=== 11d_tied_logits ===
+-- adam: derived 13/13
+param             shape     multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+----------------  --------  ----------  --------  --------  --------  -------  -------  -------
+emb.weight        n8 x f32  1           1         1         n^-1      1        1        1
+trunk.n1.weight   n8        1           1         1         n^-1      1        1        1
+trunk.n1.bias     n8        1           0         1         n^-1      1        1        1
+trunk.qkv.weight  n24 x n8  1           n^(-3/4)  n^(-5/4)  n^(-3/4)  n^(5/4)  1        1
+trunk.o.weight    n8 x n8   1           n^(-1/4)  n^(-3/4)  n^(-5/4)  n^(3/4)  1        1
+trunk.n2.weight   n8        1           1         1         n^-1      1        1        1
+trunk.n2.bias     n8        1           0         1         n^-1      1        1        1
+trunk.fc1.weight  n32 x n8  1           n^(-1/2)  n^-1      n^-1      n        1        1
+trunk.fc1.bias    n32       1           1         1         n^-1      1        1        1
+trunk.fc2.weight  n8 x n32  1           n^(-1/2)  n^-1      n^-1      n        1        1
+trunk.fc2.bias    n8        1           1         1         n^-1      1        1        1
+norm.weight       n8        1           n^-1      n^-1      1         n        1        1
+norm.bias         n8        1           0         n^-1      1         n        1        1
+-- lint(adam):
+[vanishing] [vanishing] trunk.qkv.weight: attend 'scaled_dot_product_attention' reads its head-specific score part 'scaled_dot_product_attention_scores' below its trained scale; scaling: the read is n^(-1/2), vanishing on the ray width=1; fix: a diagnostic, not a failure: training dominates the init part of 'scaled_dot_product_attention_scores'; grow the axes that keep it Theta(1) along with this ray if that regime is unwanted
+[gauge] [gauge] emb.weight, norm.bias, norm.weight, trunk.fc2.bias, trunk.fc2.weight, trunk.o.weight: the loss is invariant to rescaling emb.weight by c, norm.bias by c^-1, norm.weight by c^-1, trunk.fc2.bias by c, trunk.fc2.weight by c, trunk.o.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; norm.bias starts at zero: no init scale to measure it against; fix: weight decay on each (the rules' we
+[gauge] [gauge] trunk.fc1.weight, trunk.n2.bias, trunk.n2.weight: the loss is invariant to rescaling trunk.fc1.weight by c^-1, trunk.n2.bias by c, trunk.n2.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; trunk.n2.bias starts at zero: no init scale to measure it against; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+[gauge] [gauge] trunk.n1.bias, trunk.n1.weight, trunk.qkv.weight: the loss is invariant to rescaling trunk.n1.bias by c, trunk.n1.weight by c, trunk.qkv.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; trunk.n1.bias starts at zero: no init scale to measure it against; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+-- muon: derived 13/13
+param             shape     multiplier  init std  lr        eps       wd        1-beta1  1-beta2
+----------------  --------  ----------  --------  --------  --------  --------  -------  -------
+emb.weight        n8 x f32  1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
+trunk.n1.weight   n8        1           1         1         n^-1      1         1        1
+trunk.n1.bias     n8        1           0         1         n^-1      1         1        1
+trunk.qkv.weight  n24 x n8  1           n^(-3/4)  n^(-1/4)  n^(1/4)   n^(1/4)   1        1
+trunk.o.weight    n8 x n8   1           n^(-1/4)  n^(1/4)   n^(-1/4)  n^(-1/4)  1        1
+trunk.n2.weight   n8        1           1         1         n^-1      1         1        1
+trunk.n2.bias     n8        1           0         1         n^-1      1         1        1
+trunk.fc1.weight  n32 x n8  1           n^(-1/2)  1         1         1         1        1
+trunk.fc1.bias    n32       1           1         1         n^-1      1         1        1
+trunk.fc2.weight  n8 x n32  1           n^(-1/2)  1         1         1         1        1
+trunk.fc2.bias    n8        1           1         1         n^-1      1         1        1
+norm.weight       n8        1           n^-1      n^-1      1         n         1        1
+norm.bias         n8        1           0         n^-1      1         n         1        1
+-- lint(muon):
+[vanishing] [vanishing] trunk.qkv.weight: attend 'scaled_dot_product_attention' reads its head-specific score part 'scaled_dot_product_attention_scores' below its trained scale; scaling: the read is n^(-1/2), vanishing on the ray width=1; fix: a diagnostic, not a failure: training dominates the init part of 'scaled_dot_product_attention_scores'; grow the axes that keep it Theta(1) along with this ray if that regime is unwanted
+[gauge] [gauge] emb.weight, norm.bias, norm.weight, trunk.fc2.bias, trunk.fc2.weight, trunk.o.weight: the loss is invariant to rescaling emb.weight by c, norm.bias by c^-1, norm.weight by c^-1, trunk.fc2.bias by c, trunk.fc2.weight by c, trunk.o.weight by c (resting on: norm eps dominance); scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; norm.bias starts at zero: no init scale to measure it against; fix: weight decay on each (the rules' we
+[gauge] [gauge] trunk.fc1.weight, trunk.n2.bias, trunk.n2.weight: the loss is invariant to rescaling trunk.fc1.weight by c^-1, trunk.n2.bias by c, trunk.n2.weight by c; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; trunk.n2.bias starts at zero: no init scale to measure it against; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)
+[gauge] [gauge] trunk.n1.bias, trunk.n1.weight, trunk.qkv.weight: the loss is invariant to rescaling trunk.n1.bias by c, trunk.n1.weight by c, trunk.qkv.weight by c^-1; scaling: sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is not conserved by this update (it is not gradient flow), restored by nothing: it drifts with the steps, each moving it by O(1) relative to the init scale; trunk.n1.bias starts at zero: no init scale to measure it against; fix: weight decay on each (the rules' weight_decay, base > 0), or a fixed-radius manifold (`Sphere`, an `Assignment`)

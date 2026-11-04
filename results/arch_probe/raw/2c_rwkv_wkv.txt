@@ -1,0 +1,25 @@
+=== 2c_rwkv_wkv ===
+TRACE FAILED FrontendError: pad: F.pad may pad only position axes
+last engine frame: tensor_engine/frontend.py:4549 in spatial_pad
+Traceback (most recent call last):
+  File "/workspace/Tensor-Engine/results/arch_probe/probe.py", line 86, in run
+    traced = trace(build, example, None if "axes" in opts else (8, 16), layouts, **opts)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 974, in trace
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2843, in run
+    value = self.visit(n1)
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 2926, in visit
+    return self.visit_materialized(n1)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 3343, in visit_materialized
+    return self.call_function(n1)
+           ~~~~~~~~~~~~~~~~~~^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 4402, in call_function
+    return self.spatial_pad(n1, args[0])
+           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/workspace/Tensor-Engine/tensor_engine/frontend.py", line 4549, in spatial_pad
+    raise FrontendError(f"{n.name}: F.pad may pad only position axes")
+tensor_engine.errors.FrontendError: pad: F.pad may pad only position axes

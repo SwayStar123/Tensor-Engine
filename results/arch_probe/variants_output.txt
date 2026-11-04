@@ -1,0 +1,52 @@
+== elementwise / tensor ops on a plain LM (is the op itself supported?)
+FAIL  torch.exp: FrontendError: unsupported op <built-in method exp of type object at 0x7efd689e41a0> at exp
+FAIL  x.exp(): FrontendError: unsupported op 'exp' at exp
+FAIL  torch.cumsum: FrontendError: unsupported op <built-in method cumsum of type object at 0x7efd689e41a0> at cumsum
+FAIL  torch.cumprod: FrontendError: unsupported op <built-in method cumprod of type object at 0x7efd689e41a0> at cumprod
+OK    F.softplus: 2 params
+OK    torch.sigmoid: 2 params
+OK    torch.tanh: 2 params
+OK    F.silu: 2 params
+FAIL  torch.log: FrontendError: log: log has no scale rule (unbounded near 0, undefined below it: not an O(1)-preserving map of an O(1) input); not supported
+FAIL  torch.roll(h,1,dim=1): FrontendError: unsupported op <built-in method roll of type object at 0x7efd689e41a0> at roll
+FAIL  torch.stack of T slices: FrontendError: stack: operation stack does not handle non-token physical layout
+OK    x.chunk(2): 2 params
+OK    x*x (square): 2 params
+FAIL  h.sum(-1,keepdim): FrontendError: sub: operation sub does not handle non-token physical layout
+OK    h.transpose(1,2).transpose(1,2): 2 params
+OK    x.shape unpack (b,t,_): 2 params
+FAIL  x[:, :t] runtime t: FrontendError: getitem_1: resolving a runtime position extent to its traced value is not supported
+OK    torch.zeros(b,..)+h: 2 params
+FAIL  randn_like noise: FrontendError: unsupported op <built-in method randn_like of type object at 0x7efd689e41a0> at randn_like: a hand-written random mask. Dropout traces as nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / StochasticDepth and tensor_engine.pri
+OK    F.normalize: 2 params
+FAIL  torch.sqrt: FrontendError: unsupported op <built-in method sqrt of type object at 0x7efd689e41a0> at sqrt
+FAIL  torch.abs: FrontendError: unsupported op 'abs' at abs_1
+FAIL  x.pow(2): FrontendError: unsupported op 'pow' at pow_1
+== 1 Mamba bisect
+FAIL  loop, conv trim [:t], exp: FrontendError: getitem_5: resolving a runtime position extent to its traced value is not supported
+FAIL  loop, conv trim [:T], exp: FrontendError: getitem_5: selection on multiple or nonstandard position axes
+FAIL  loop, conv padleft, exp: FrontendError: conv1d: operation conv1d does not handle non-token physical layout
+FAIL  loop, no conv, exp: FrontendError: exp: value-changing map exp of parameter 'mixer.A_log' requires a fixed O(1) initial constant
+FAIL  loop, no conv, sigmoid for exp: FrontendError: sigmoid: value-changing map sigmoid of parameter 'mixer.A_log' requires a fixed O(1) initial constant
+FAIL  loop, conv [:T], sigmoid for exp: FrontendError: getitem_5: selection on multiple or nonstandard position axes
+FAIL  loop, conv padleft, sigmoid for exp: FrontendError: conv1d: operation conv1d does not handle non-token physical layout
+FAIL  cumprod, no conv, sigmoid for exp: FrontendError: sigmoid: value-changing map sigmoid of parameter 'mixer.A_log' requires a fixed O(1) initial constant
+FAIL  logcumsum, no conv, sigmoid for exp: FrontendError: sigmoid: value-changing map sigmoid of parameter 'mixer.A_log' requires a fixed O(1) initial constant
+== 1 Mamba bisect 2 (A_log constant init)
+FAIL  loop, no conv, const A_log, exp: FrontendError: dA: broadcast expansion along pos axis 3 is not modelled
+FAIL  loop, no conv, const A_log, sigmoid-for-exp: FrontendError: dA: broadcast expansion along pos axis 3 is not modelled
+FAIL  cumprod, no conv, const A_log, exp: FrontendError: mul: broadcast expansion along pos axis 3 is not modelled
+FAIL  cumprod, no conv, const A_log, sigmoid-for-exp: FrontendError: mul: broadcast expansion along pos axis 3 is not modelled
+FAIL  logcumsum, no conv, const A_log, exp: FrontendError: mul: broadcast expansion along pos axis 3 is not modelled
+FAIL  logcumsum, no conv, const A_log, sigmoid-for-exp: FrontendError: mul: broadcast expansion along pos axis 3 is not modelled
+FAIL  loop, conv[:T], const A_log, sigmoid-for-exp: FrontendError: getitem_5: selection on multiple or nonstandard position axes
+FAIL  loop, conv padleft, const A_log, sigmoid-for-exp: FrontendError: conv1d: operation conv1d does not handle non-token physical layout
+== 1/2 minimal diagonal scan h_t = a_t*h_(t-1) + b_t (3-D tensors only)
+FAIL  loop_index: FrontendError: zeros_like: operation zeros_like does not handle non-token physical layout
+FAIL  loop_unbind_stack: FrontendError: h: operation zeros_like does not handle non-token physical layout
+FAIL  loop_index_cat: FrontendError: zeros_like: operation zeros_like does not handle non-token physical layout
+FAIL  loop_first_step_peeled: FrontendError: stack: operation stack does not handle non-token physical layout
+FAIL  cumsum: FrontendError: unsupported op <built-in method cumsum of type object at 0x7efd689e41a0> at cumsum
+FAIL  cumprod: FrontendError: unsupported op <built-in method cumprod of type object at 0x7efd689e41a0> at cumprod
+FAIL  matmul_decay_matrix: FrontendError: matmul: matmul with a fixed left operand (a fixed map over the right operand's rows) is not supported; a fixed projection of features is x @ B
+FAIL  causal_conv_as_linear_over_T: FrontendError: unsupported op <function einsum at 0x7efd44d32a20> at einsum
