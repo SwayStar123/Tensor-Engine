@@ -16,7 +16,7 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
 Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
 scores, nothing to the selector). The visible counts, the keys each query sees (claims.KEYMASK_VISIBLE_COUNTS for block
 causality: seq - ratio) and the queries that see each key (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream
-softmax / attend rules read (their ``keys`` / ``queries``, `Primitive.pair_counts`), and what the contraction behind
+softmax / attend rules read (their ``keys`` / ``queries``, `base.visible_counts`), and what the contraction behind
 the mask sums its backward over when the mask's output is read (the masked entries' score gradient is zero;
 `base.read_pairs`). A joint softmax over two key sets (a window of raw keys and selected compressed keys) is a
 concatenation of the masked scores along keys (`Graph.concat(..., along="positions")`, executed for pairwise tensors
