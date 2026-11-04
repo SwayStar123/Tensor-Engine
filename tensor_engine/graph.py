@@ -153,6 +153,11 @@ class Reduction:
             result = result + (extent.size if isinstance(extent, Dim) else extent.scale)
         return result
 
+    @property
+    def couples_examples(self) -> bool:
+        """Whether a statistic sums over the batch (`sde.B`), so each example's output reads the others."""
+        return any(isinstance(extent, Count) and "batch" in extent.scale.axes for extent in self.extents)
+
     def mapped(self, scale) -> "Reduction":
         return replace(self, extents=tuple(replace(e, scale=scale(e.scale)) if isinstance(e, Count) else e
                                            for e in self.extents))

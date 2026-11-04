@@ -56,6 +56,7 @@ FILE_TIMES = Path(__file__).with_name("file_times.json")
 # cases of the function staying in the fast tier.
 SLOW = frozenset(f"tests/{name}" for name in (
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
+    "test_batch_norm_statistics.py::test_width_slopes_match_the_engine_under_batch_statistics",   # 27 s, 6 s
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden",
     "test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden",
     "test_claims_adam_batch.py::test_adam_batch_limit",

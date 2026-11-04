@@ -6,7 +6,8 @@ import math
 from fractions import Fraction
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN, Coherence, Stated
+from ..assumptions import (BATCH_COUPLED_STATISTICS, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN,
+                           Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
 from ..exponents import ONE, Mono, mono_max
@@ -114,7 +115,8 @@ class Norm(Primitive):
         return grads, centered
 
     def stated(self, op, assumptions=None):
-        return self.assumes + ((LAYER_NORM_UNCORRELATED,) if op.attrs.get("norm_kind", "rms") == "layer" else ())
+        return (self.assumes + ((LAYER_NORM_UNCORRELATED,) if op.attrs.get("norm_kind", "rms") == "layer" else ())
+                + ((BATCH_COUPLED_STATISTICS,) if op.attrs["over"].couples_examples else ()))
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,

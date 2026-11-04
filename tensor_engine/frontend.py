@@ -533,6 +533,8 @@ class Traced:
     # where they are not located: module conformance then raises)
     loss_roles: dict[str, tuple[str, ...]] = field(default_factory=dict)
     stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> base-build shape
+    # module path -> the training flag that selects its traced function (BatchNorm: batch or running statistics)
+    held_modes: dict[str, bool] = field(default_factory=dict)
 
     def _unstacked_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
@@ -543,6 +545,12 @@ class Traced:
                 if indexed is not None:
                     torch_name = f"{prefix}.{self.stack_members[prefix][0]}.{m.group(2)}"
         return torch_name
+
+    def hold_modes(self, model: nn.Module) -> None:
+        """Put every module whose training flag selects its traced function (`held_modes`) in the traced mode."""
+        for name, module in model.named_modules():
+            if (training := self.held_modes.get(self._unstacked_name(name))) is not None:
+                module.train(training)
 
     def engine_name(self, torch_name: str) -> str:
         torch_name = self._unstacked_name(torch_name)
@@ -3719,6 +3727,7 @@ class _Builder:
                 if len(batch_statistics) != 1:
                     raise FrontendError(f"{path}: {type(mod).__name__} uses batch statistics in some builds only")
                 uses_batch_statistics = batch_statistics.pop()
+                self.traced.held_modes[path] = uses_batch_statistics
                 if x.axes[1].role != "feat" or [a.role for a in x.axes].count("feat") != 1:
                     raise FrontendError(f"{path}: {type(mod).__name__} over an input whose channel axis is not its "
                                         "one feature axis")
