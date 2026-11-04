@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-04 — The router score sum is consistent with its null under Muon at the joint-ray init
+
+#84 solves crossed fans on joint rays: on the experiment's experts = width ray the router gets n^-1/2 (was the
+per-axis product n^-1), and Adam's embed eps follows. Re-measured on the shipped path (`router_gradient_alignment`,
+widths 8-24, 3 seeds): Adam's excess slope is +0.019 inside its null interval [-0.160, +0.192]; Muon's is +0.123
+inside [-0.171, +0.163] (was +0.167 above [-0.154, +0.164], unresolved). Both are consistent with their nulls; the tail
+SE is unchanged (0.0069). The earlier Muon boundary reading came from the per-axis init, a rule this model no longer gets.
+
 ## 2026-11-04 — The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds
 
 `compare(robust=16)` at the dropout test's operating point (64 particles per unit, a 256-coordinate sample) flags the

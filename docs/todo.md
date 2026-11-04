@@ -995,8 +995,7 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        with envelope constants because each LP solve is along one ray, where `const.at` is exact; (d) closed by generated
        pruning replays checked against separately supplied base rows; accepted indexed rewrites Lean proves preserve the feasible union; (e) the router's joint-ray degeneracy under scale-invariant updates is
        derived (findings 2026-10-14); the shipped-path finite-width score-gradient sum is consistent with its
-       shuffled-alignment null for Adam, but Muon's boundary contrast needs a larger calibration or widths
-       (findings 2026-10-22). (f) A built share whose fixed point jumps inside the cone is read per axis
+       shuffled-alignment null for Adam and, at the joint-ray router init, Muon (findings 2026-11-04). (f) A built share whose fixed point jumps inside the cone is read per axis
        (findings 2026-10-14 'Built shares can jump inside the cone'): represent the jump (a share on each side of
        n = L) instead. (g) Runtime: DeepSeek-V4 `derive_for` 104-134 s per optimizer (task 36; was 297-376 s); what remains is item 12.
        **Regime reads:** enforce norm init reads; represent composite residual and `depth_read` gains; improve

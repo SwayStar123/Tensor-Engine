@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-03)
+## Current beliefs (summary; updated 2026-11-04)
 
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
 effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
@@ -89,11 +89,12 @@ Feature means and sums are fixed linear maps with fan-in equal to the product of
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
 sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
 
-Under Muon or HyperP, a router at its per-axis rule has a vanishing trained score scale where its expert count and
-input width grow together, although either coordinate axis alone is nondegenerate. The sampled joint rule avoids it and
-is returned where its evaluation settles (the MoE block), not in the frontier replicas (their residual streams do not
-settle at it). A finite-width shipped-path measurement leaves Adam consistent with its shuffled-alignment null; Muon's
-contrast lies at the empirical interval boundary and remains unresolved at the calibration's Monte Carlo resolution.
+Under Muon or HyperP, a router at the per-axis product rule would have a vanishing trained score scale where its
+expert count and input width grow together, although either coordinate axis alone is nondegenerate. The joint-ray rule
+(crossed fans solved on the ray: n^-1/2 on experts = width) avoids it and is returned where its evaluation settles
+(the MoE block), not in the frontier replicas (their residual streams do not settle at it). At the joint-ray init a
+finite-width shipped-path measurement leaves both Adam and Muon consistent with their shuffled-alignment nulls
+([log](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)).
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
@@ -455,6 +456,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)
 - [The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds](findings_log.md#2026-11-04--the-particle-noise-tests-power-on-the-dropout-residue-is-10-of-60-under-the-hashed-replica-seeds)
 - [Attention-mask zero parts not consistent with zero: W_v's between-sequence part at i.i.d. targets](findings_log.md#2026-11-03--attention-mask-zero-parts-not-consistent-with-zero-w_vs-between-sequence-part-at-iid-targets)
 - [Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds)

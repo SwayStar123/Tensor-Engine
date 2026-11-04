@@ -7,15 +7,18 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 @pytest.mark.slow
 def test_trained_router_score_sum_calibration_and_regression():
-    """Regress the slopes and resolve contrasts only beyond calibrated endpoint uncertainty."""
+    """Regress the slopes and resolve contrasts only beyond calibrated endpoint uncertainty.
+
+    Values follow #84's joint-ray crossed-fan router init (n^-1/2 on experts = width, was the per-axis n^-1).
+    """
     results = run(widths=(8, 12, 16, 24), seeds=(0, 1, 2), backward_steps=8, batch=4)
     expected = {
-        "adam": (-0.181, -0.189, 0.008, 0.510),
-        "muon": (-0.221, -0.388, 0.167, 0.553),
+        "adam": (-0.180, -0.199, 0.019, 0.505),
+        "muon": (-0.300, -0.423, 0.123, 0.536),
     }
     expected_calibration = {
-        "adam": (-0.160, 0.187, -0.188, -0.148, 0.169, 0.218, -0.286, 0.284, 0.259, 0.348),
-        "muon": (-0.154, 0.164, -0.184, -0.138, 0.155, 0.203, -0.233, 0.259, 0.251, 0.283),
+        "adam": (-0.160, 0.192, -0.180, -0.151, 0.173, 0.219, -0.291, 0.271, 0.252, 0.327),
+        "muon": (-0.171, 0.163, -0.192, -0.156, 0.154, 0.189, -0.270, 0.291, 0.258, 0.344),
     }
     for name, measured in results.items():
         calibration = calibrate_null_contrast(measured)
