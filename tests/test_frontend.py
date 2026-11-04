@@ -28,6 +28,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.graph import Count
 from tensor_engine.torch_ops import Context
+from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import read_fans
 from tests.cached import copied
@@ -2914,7 +2915,7 @@ def test_step_constants_refuse_an_input_with_several_position_axes(width):
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
     with pytest.raises(NotImplementedError,
                        match=rf"x: an input with several position axes \(extents \[4, {width}\]\)"):
-        step_constants(model, ADAM, batch=2, seq_len=4)
+        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
 def test_step_constant_input_positions_follow_the_ratios():
@@ -4498,7 +4499,7 @@ def test_rectangular_causal_attention_has_first_step_constants(queries, keys):
     from tensor_engine.primitives.softmax import SCORE_ROWS
     from tensor_engine.step_constants import step_constants
 
-    result = step_constants(_projected_causal_model(queries, keys), ADAM, batch=2, seq_len=queries)
+    result = step_constants(_projected_causal_model(queries, keys), ADAM, batch=2, seq_len=queries, betas=DEFAULT_BETAS)
     assert SCORE_ROWS in result.stated
     unseen = np.arange(keys) >= queries
     for name, extent in (("q.weight", queries), ("k.weight", keys), ("v.weight", keys)):
@@ -4584,7 +4585,7 @@ def test_window_attention_has_first_step_constants():
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(base, traced.ratios({"width": 8, "length": 1}), {}))
-    result = step_constants(model, ADAM, batch=2, seq_len=3)
+    result = step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
     assert SCORE_ROWS in result.stated
     delta = result.params[("proj.weight", 0)].law.delta
     within = delta.uses.within
@@ -8564,14 +8565,14 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     assert predicted["attn_attended"][0][0] == pytest.approx(
         attend_out(3, 6, predicted["attn_scores"][0][0], value_rms, value_rho, Visibility("none"))[0])
     with _rejects_random_appended_keys():
-        step_constants(model, ADAM, batch=2, seq_len=3)
+        step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
     traced.graph.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
         model.predicted_rms(3)
     traced, model = model_of(False, 3, 3)
-    assert step_constants(model, ADAM, batch=2, seq_len=3).params
+    assert step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params
     traced, model = model_of(False, 3, 5)
-    assert step_constants(model, ADAM, batch=2, seq_len=3).params[("attn.k_proj_weight", 0)].law.delta.positions == 5
+    assert step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params[("attn.k_proj_weight", 0)].law.delta.positions == 5
 
 
 def _rejects_random_appended_keys():
@@ -8614,9 +8615,9 @@ def test_multihead_attention_appended_zero_keys_have_first_step_constants(option
                        Shape(base, traced.ratios({"width": 8}), {}))
     if option == "bias_k":
         with _rejects_random_appended_keys():
-            step_constants(model, ADAM, batch=2, seq_len=4)
+            step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
         return
-    result = step_constants(model, ADAM, batch=2, seq_len=4)
+    result = step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     if zero_readout:            # nothing reaches the attention: only the readout steps
         assert {name for name, _ in result.params} == {"head.weight", "head.bias"}
         return
@@ -8712,7 +8713,7 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-    assert step_constants(model, ADAM, batch=2, seq_len=5).params[("k.weight", 0)].law.delta.positions == 3
+    assert step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS).params[("k.weight", 0)].law.delta.positions == 3
 
 
 def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_step():
@@ -8742,7 +8743,7 @@ def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_st
     with pytest.raises(NotImplementedError, match=r"^matmul_2: contract reads matmul_1 and k\.weight as independent at "
                                                   r"init, but both read 'k\.weight' at the same coordinates: its "
                                                   r"first-step constant has no rule for correlated operands$"):
-        step_constants(model, ADAM, batch=2, seq_len=5)
+        step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS)
 
 
 def test_coordinate_dropout_first_step_uses_unequal_source_extent():
