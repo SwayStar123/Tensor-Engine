@@ -54,102 +54,108 @@ theorem identity_rule (hk : op.kind ∈ Pre.identityKinds) (hng : pretrainedShap
 
 end rule
 
-/-- A one-input node's transfer: the input's certificate `c0` and the rule's exponent `e` for `[c0.exp]`. -/
-theorem transfer_one {n : Node Ω} {j : ℕ} (hin : n.op.inputs = [j]) {μ : Measure Ω} {X : Net Ω} {cs : List Cert}
-    {c : Cert} (hcs : List.Forall₂ (fun j c => Holds A r (X.q μ j) c) n.op.inputs cs) (h : n.transfer cs = some c) :
-    ∃ c0 e, Holds A r (X.q μ j) c0 ∧ (forwardNode n.op.op n.op.inputs n.op.p n.op.ctx).rule [c0.exp] = some e ∧
-      c = Cert.of e (n.κ [c0]) (n.stated ++ c0.stated) := by
-  rw [hin] at hcs
-  obtain ⟨c0, hc0, rfl⟩ : ∃ c0, Holds A r (X.q μ j) c0 ∧ cs = [c0] := by
+/-- A one-input node's certificate from the input's `c0` (the rule's exponent `e` for `[c0.exp]`), and what the
+    stated assumptions of the output give for the input's. -/
+theorem certify_one {n : Node Ω} {μ : Measure Ω} {asm : String → Prop} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ}
+    {ins : Inputs Ω} (hd : ins.dims = [d]) (hv : ins.vals = [v]) {cs : List Cert} {c : Cert}
+    (hcs : List.Forall₂ (fun t c => Conc A r asm μ t.1 t.2 c) (ins.dims.zip ins.vals) cs)
+    (h : n.certify cs = some c) :
+    ∃ c0 e, Conc A r asm μ d v c0 ∧ (forwardNode n.op.op n.op.inputs n.op.p n.op.ctx).rule [c0.exp] = some e ∧
+      c = Cert.of e (n.κ [c0]) (n.stated ++ c0.stated).eraseDups := by
+  rw [hd, hv] at hcs
+  obtain ⟨c0, h0, rfl⟩ : ∃ c0, Conc A r asm μ d v c0 ∧ cs = [c0] := by
+    simp only [List.zip_cons_cons, List.zip_nil_right] at hcs
     cases hcs with
     | cons h0 h1 => cases h1; exact ⟨_, h0, rfl⟩
-  simp only [Node.transfer, Node.rule, List.map_cons, List.map_nil, Option.map_eq_some_iff] at h
+  simp only [Node.certify, Node.rule, List.map_cons, List.map_nil, Option.map_eq_some_iff, List.flatMap_cons,
+    List.flatMap_nil, List.append_nil] at h
   obtain ⟨e, he, rfl⟩ := h
-  exact ⟨c0, e, hc0, he, by simp⟩
+  exact ⟨c0, e, h0, he, rfl⟩
 
-/-- Output equal to the input's quantity (same size, entries with the same mean square). -/
-theorem q_congr {μ : Measure Ω} {X : Net Ω} {out j : ℕ} (hd : ∀ N, X.dim out N = X.dim j N)
-    (hv : ∀ N ω, ms (X.dim out N) (X.val out N ω) = ms (X.dim j N) (X.val j N ω)) :
-    X.q μ out = X.q μ j := by
-  funext N
-  simp only [Net.q, hv]
+/-- A certificate's stated assumptions include the input's. -/
+theorem stated_sub (n : Node Ω) (c0 : Cert) : ∀ s ∈ c0.stated, s ∈ (n.stated ++ c0.stated).eraseDups := fun s hs =>
+  List.mem_eraseDups.mpr (List.mem_append_right _ hs)
+
+/-- Same mean squares (at the same `N`) and the exponents' values: the input's certificate holds of the output with
+    the same constants, whatever stated assumptions the output's certificate adds. -/
+theorem conc_pass {μ : Measure Ω} {asm : String → Prop} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {c0 : Cert}
+    (hms : ∀ N ω, ms (od N) (w N ω) = ms (d N) (v N ω)) (e : Exp) (hval : val A r e = val A r c0.exp)
+    (st : List String) (hst : ∀ s ∈ c0.stated, s ∈ st) (h0 : Conc A r asm μ d v c0) :
+    Conc A r asm μ od w ⟨e, c0.hi, c0.lo, c0.N0, st⟩ := by
+  intro hasm
+  obtain ⟨hi, hh⟩ := h0 fun s hs => hasm s (hst s hs)
+  have hf : ∀ N, (fun ω => ms (od N) (w N ω)) = fun ω => ms (d N) (v N ω) := fun N => funext (hms N)
+  have hq : ems μ od w = ems μ d v := funext fun N => by simp only [ems, hf N]
+  refine ⟨fun N hN => by rw [hf N]; exact hi N hN, ?_⟩
+  rw [hq]
+  refine ⟨hh.1, fun N hN hN0 => ?_⟩
+  simp only [hval]
+  exact hh.2 N hN hN0
 
 /-- **`identity` kinds** (stream, stop_gradient, spatial_pool, depth_stack: forward rule `input 0`) executed as the
     identity: the rule's exponent is the input's and the input's certificate holds unchanged. -/
 theorem identity_kindSound (k : String) (hk : k ∈ Pre.identityKinds) :
     KindSound k (Pre.identityExec (Ω := Ω)) := by
-  intro A r _ n μ X out hkind ⟨j, hin, hng, hexec, hκ, hd⟩ hcomp cs c hcs hc
-  obtain ⟨c0, e, h0, he, rfl⟩ := transfer_one hin hcs hc
-  have hq : X.q μ out = X.q μ j := by
-    refine q_congr hd fun N ω => ?_
-    rw [hcomp N ω, hexec, hin]
-    simp only [List.map_cons, List.map_nil, List.headD_cons, hd]
-  rw [hq]
-  obtain rfl := identity_rule (hkind ▸ hk) hng (by rwa [hin] at he)
+  intro A r _ asm n μ ins od hkind ⟨d, v, hd, hv, hng, hexec, hκ, hod⟩ cs c hcs hc
+  obtain ⟨c0, e, h0, he, rfl⟩ := certify_one hd hv hcs hc
+  obtain rfl := identity_rule (hkind ▸ hk) hng he
+  subst hod
+  simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]
   simp only [Cert.of, hκ, Pre.passκ]
-  exact h0
+  exact conc_pass (fun _ _ => rfl) _ rfl _ (stated_sub n c0) h0
 
 /-- **`reshape`** executed as `Ops.reindex` by a bijection: the mean square is preserved exactly, so the input's
     certificate (two-sided if the input's is) holds unchanged at the rule's exponent. -/
 theorem reshape_kindSound : KindSound "reshape" (Pre.reshapeExec (Ω := Ω)) := by
-  intro A r _ n μ X out hkind ⟨j, hin, hng, σ, hσ, hexec, hκ⟩ hcomp cs c hcs hc
-  obtain ⟨c0, e, h0, he, rfl⟩ := transfer_one hin hcs hc
-  have hbij : ∀ N, X.dim out N = X.dim j N := fun N => by
-    simpa using Fintype.card_congr (Equiv.ofBijective _ (hσ N))
-  have hq : X.q μ out = X.q μ j := by
-    refine q_congr hbij fun N ω => ?_
-    rw [hcomp N ω, hexec, hin, ms_eq_meanSquare, ms_eq_meanSquare]
-    simp only [List.map_cons, List.map_nil, List.headD_cons]
-    have := (reshape_forward_identity_holds _ _ (σ N) (fun t : Fin (X.dim j N) => X.val j N ω t)).2 (hσ N)
-    rw [← this]
-    simp [Ops.reindex]
-    rfl
-  have hv := reshape_rule_val (A := A) (r := r) hkind hng (by rwa [hin] at he)
-  rw [hq]
-  obtain ⟨hl, hh⟩ := h0
-  refine ⟨by simpa [Cert.of, hκ, Pre.passκ] using hl, fun N hN hN0 => ?_⟩
-  simp only [Cert.of, hκ, Pre.passκ, hv] at hN0 ⊢
-  exact hh N hN hN0
+  intro A r _ asm n μ ins od hkind ⟨d, v, hd, hv, hng, σ, hσ, hexec, hκ⟩ cs c hcs hc
+  obtain ⟨c0, e, h0, he, rfl⟩ := certify_one hd hv hcs hc
+  have hbij : ∀ N, od N = d N := fun N => by simpa using Fintype.card_congr (Equiv.ofBijective _ (hσ N))
+  simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]
+  simp only [Cert.of, hκ, Pre.passκ]
+  refine conc_pass (fun N ω => ?_) e (reshape_rule_val hkind hng he) _ (stated_sub n c0) h0
+  rw [ms_eq_meanSquare, ms_eq_meanSquare]
+  have := (reshape_forward_identity_holds _ _ (σ N) (fun t : Fin (d N) => v N ω t)).2 (hσ N)
+  rw [← this]
+  simp [Ops.reindex]
+  rfl
 
 /-- The expected mean square is nonnegative. -/
-theorem q_nonneg (μ : Measure Ω) (X : Net Ω) (i : ℕ) (N : ℝ) : 0 ≤ X.q μ i N :=
+theorem ems_nonneg (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (N : ℝ) : 0 ≤ ems μ d v N :=
   integral_nonneg fun _ => div_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (Nat.cast_nonneg _)
 
 /-- **`scale`** executed as `Ops.scaleBy` by `kf N` (`Pre.scale`: `kf²` within `[cLo, cHi] N^(2 val k)` for the rule's
-    factor `k` along the ray `(A, r)`): `E ms (kf x) = kf² E ms x`, so the output holds the certificate with exponent
-    `val k + val x` (the rule's), upper constant `cHi · hi`, lower constant `cLo · lo` when the input is two-sided, and
-    threshold `max N0 N0'`. -/
-theorem scale_sound (A : Finset String) (r : String → ℝ) (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) (n : Node Ω) (μ : Measure Ω)
-    (X : Net Ω) (out : ℕ) (hkind : n.op.op.kind = "scale") (hpre : Pre.scale A r kf cHi cLo N0 n μ X out) :
-    n.Sound A r μ X out := by
-  obtain ⟨j, k, hin, hng, hf, hexec, hκ, hd, hcLo, hk⟩ := hpre
-  intro hcomp cs c hcs hc
-  obtain ⟨c0, e, h0, he, rfl⟩ := transfer_one hin hcs hc
-  have hq : ∀ N, X.q μ out N = kf N ^ 2 * X.q μ j N := fun N => by
-    simp only [Net.q]
-    rw [← integral_const_mul]
-    refine integral_congr_ae (Filter.Eventually.of_forall fun ω => ?_)
-    simp only
-    rw [hcomp N ω, hexec, hin, hd N, ms_eq_meanSquare, ms_eq_meanSquare]
-    simpa [Ops.scaleBy] using (gain_forward_identity_holds (X.dim j N) 0 0 (fun _ => 0)
-      (fun t : Fin (X.dim j N) => X.val j N ω t)).2.1 (kf N)
-  have hv := scale_rule_val (A := A) (r := r) hkind hng hf (by rwa [hin] at he)
-  obtain ⟨hl, hh⟩ := h0
+    factor `k` along the ray): `E ms (kf x) = kf² E ms x`, so the output is integrable and holds the certificate with
+    exponent `val k + val x` (the rule's), upper constant `cHi · hi`, lower constant `cLo · lo` when the input is
+    two-sided, and threshold `max N0' N0`. -/
+theorem scale_kindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) : KindSound "scale" (Pre.scale kf cHi cLo N0 (Ω := Ω)) := by
+  intro A r _ asm n μ ins od hkind ⟨d, v, k, hd, hv, hng, hf, hexec, hκ, hod, hcLo, hk⟩ cs c hcs hc
+  obtain ⟨c0, e, h0, he, rfl⟩ := certify_one hd hv hcs hc
+  subst hod
+  simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]
+  have hval := scale_rule_val (A := A) (r := r) hkind hng hf he
+  have hms : ∀ N ω, ms (od N) (fun i => Ops.scaleBy (v N ω i) (kf N)) = kf N ^ 2 * ms (od N) (v N ω) := fun N ω => by
+    rw [ms_eq_meanSquare, ms_eq_meanSquare]
+    simpa [Ops.scaleBy] using (gain_forward_identity_holds (od N) 0 0 (fun _ => 0)
+      (fun t : Fin (od N) => v N ω t)).2.1 (kf N)
+  intro hasm
+  obtain ⟨hi, hh⟩ := h0 fun s hs => hasm s (stated_sub n c0 s hs)
+  have hq : ∀ N, ems μ od (fun N ω i => Ops.scaleBy (v N ω i) (kf N)) N = kf N ^ 2 * ems μ od v N := fun N => by
+    simp only [ems, hms, integral_const_mul]
+  refine ⟨fun N hN => by simp only [hms]; exact (hi N hN).const_mul _, ?_⟩
   refine ⟨fun l hl' => ?_, fun N hN hN0 => ?_⟩
   · simp only [Cert.of, hκ, Pre.scaleκ, Option.map_eq_some_iff] at hl'
     obtain ⟨l0, hl0, rfl⟩ := hl'
-    exact mul_pos hcLo (hl l0 hl0)
-  simp only [Cert.of, hκ, Pre.scaleκ, hv, max_le_iff] at hN0 ⊢
-  obtain ⟨hu, hlo⟩ := hh N hN hN0.1
+    exact mul_pos hcLo (hh.1 l0 hl0)
+  simp only [Cert.of, hκ, Pre.scaleκ, hval, max_le_iff] at hN0 ⊢
+  obtain ⟨hu, hlo⟩ := hh.2 N hN hN0.1
   obtain ⟨hku, hkl⟩ := hk N hN hN0.2
   have hN' : 0 < N := by linarith
   have hsplit : N ^ (2 * (val A r k + val A r c0.exp)) = N ^ (2 * val A r k) * N ^ (2 * val A r c0.exp) := by
     rw [← Real.rpow_add hN']; ring_nf
-  have hpow : 0 ≤ N ^ (2 * val A r k) := Real.rpow_nonneg hN'.le _
-  have hq0 := q_nonneg μ X j N
+  have hq0 := ems_nonneg μ od v N
   rw [hq N, hsplit]
   refine ⟨?_, fun l' hl' => ?_⟩
-  · calc kf N ^ 2 * X.q μ j N ≤ kf N ^ 2 * (c0.hi * N ^ (2 * val A r c0.exp)) :=
+  · calc kf N ^ 2 * ems μ od v N ≤ kf N ^ 2 * (c0.hi * N ^ (2 * val A r c0.exp)) :=
           mul_le_mul_of_nonneg_left hu (sq_nonneg _)
       _ ≤ cHi * N ^ (2 * val A r k) * (c0.hi * N ^ (2 * val A r c0.exp)) :=
           mul_le_mul_of_nonneg_right hku (hq0.trans hu)
@@ -158,35 +164,35 @@ theorem scale_sound (A : Finset String) (r : String → ℝ) (kf : ℝ → ℝ) 
     have hlp := hlo l0 hl0
     calc cLo * l0 * (N ^ (2 * val A r k) * N ^ (2 * val A r c0.exp))
         = (cLo * N ^ (2 * val A r k)) * (l0 * N ^ (2 * val A r c0.exp)) := by ring
-      _ ≤ kf N ^ 2 * X.q μ j N :=
-          mul_le_mul hkl hlp (mul_nonneg (hl l0 hl0).le (Real.rpow_nonneg hN'.le _)) (sq_nonneg _)
+      _ ≤ kf N ^ 2 * ems μ od v N :=
+          mul_le_mul hkl hlp (mul_nonneg (hh.1 l0 hl0).le (Real.rpow_nonneg hN'.le _)) (sq_nonneg _)
 
 /-! ### Non-vacuity -/
 
-/-- Every precondition is satisfiable. `Pre.scale` on the growing ray (one axis, `width ~ N`) with the multiplier
-    `N^(-1/2)`, whose exponent `width (-1/2)` is nonzero; `Pre.identityExec` and `Pre.reshapeExec` by any node of the
-    kind with one input (a one-entry tensor, the identity bijection). -/
-theorem scale_pre_witness (μ : Measure Ω) : ∃ (n : Node Ω) (X : Net Ω) (out : ℕ), n.op.op.kind = "scale" ∧
-    Pre.scale wA wr (fun N => N ^ (-1 / 2 : ℝ)) 1 1 1 n μ X out := by
+/-- Every precondition is satisfiable: `Pre.scale` on the growing ray (one axis, `width ~ N`) with the multiplier
+    `N^(-1/2)`, whose exponent `width (-1/2)` is nonzero; `Pre.identityExec` and `Pre.reshapeExec` by a one-input
+    node of the kind on a one-entry tensor (the identity bijection). -/
+theorem scale_pre_witness (μ : Measure Ω) : ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ),
+    n.op.op.kind = "scale" ∧ Pre.scale (fun N => N ^ (-1 / 2 : ℝ)) 1 1 1 wA wr n μ ins od := by
   refine ⟨⟨⟨{ kind := "scale" }, [0], none, { factor := some (Mlp2.width (-1 / 2)) }⟩,
     fun N _ xs i => Ops.scaleBy ((xs.headD fun _ => 0) i) (N ^ (-1 / 2 : ℝ)), Pre.scaleκ 1 1 1, []⟩,
-    ⟨fun _ _ => 1, fun _ _ _ _ => 0⟩, 1, rfl, 0, Mlp2.width (-1 / 2), rfl, rfl, rfl, rfl, rfl, fun _ => rfl,
-    one_pos, fun N hN _ => ?_⟩
+    ⟨[fun _ => 1], [fun _ _ _ => 0]⟩, fun _ => 1, rfl, _, _, Mlp2.width (-1 / 2), rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, one_pos, fun N hN _ => ?_⟩
   have hv : (2 : ℝ) * val wA wr (Mlp2.width (-1 / 2)) = -1 := by
     rw [val_width]; push_cast; norm_num
   rw [hv, ← Real.rpow_natCast, ← Real.rpow_mul (by linarith)]
   norm_num
 
-theorem identity_pre_witness (μ : Measure Ω) : ∃ (n : Node Ω) (X : Net Ω) (out : ℕ), n.op.op.kind = "stream" ∧
-    Pre.identityExec n μ X out :=
+theorem identity_pre_witness (A : Finset String) (r : String → ℝ) (μ : Measure Ω) :
+    ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ), n.op.op.kind = "stream" ∧ Pre.identityExec A r n μ ins od :=
   ⟨⟨⟨{ kind := "stream" }, [0], none, {}⟩, fun _ _ xs => xs.headD fun _ => 0, Pre.passκ, []⟩,
-    ⟨fun _ _ => 1, fun _ _ _ _ => 0⟩, 1, rfl, 0, rfl, rfl, rfl, rfl, fun _ => rfl⟩
+    ⟨[fun _ => 1], [fun _ _ _ => 0]⟩, fun _ => 1, rfl, _, _, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem reshape_pre_witness (μ : Measure Ω) : ∃ (n : Node Ω) (X : Net Ω) (out : ℕ), n.op.op.kind = "reshape" ∧
-    Pre.reshapeExec n μ X out :=
-  ⟨⟨⟨{ kind := "reshape" }, [0], none, {}⟩, fun N _ xs i => if h : i < 1 then
+theorem reshape_pre_witness (A : Finset String) (r : String → ℝ) (μ : Measure Ω) :
+    ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ), n.op.op.kind = "reshape" ∧ Pre.reshapeExec A r n μ ins od :=
+  ⟨⟨⟨{ kind := "reshape" }, [0], none, {}⟩, fun _ _ xs i => if h : i < 1 then
       Ops.reindex (fun _ : Fin 1 => (0 : Fin 1)) (fun t : Fin 1 => (xs.headD fun _ => 0) t) ⟨i, h⟩ else 0,
-    Pre.passκ, []⟩, ⟨fun _ _ => 1, fun _ _ _ _ => 0⟩, 1, rfl, 0, rfl, rfl, fun _ _ => 0,
-    fun _ => ⟨fun a b _ => Subsingleton.elim a b, fun b => ⟨0, Subsingleton.elim _ _⟩⟩, rfl, rfl⟩
+    Pre.passκ, []⟩, ⟨[fun _ => 1], [fun _ _ _ => 0]⟩, fun _ => 1, rfl, _, _, rfl, rfl, rfl, fun _ _ => 0,
+    fun _ => ⟨fun a b _ => Subsingleton.elim a b, fun _ => ⟨0, Subsingleton.elim _ _⟩⟩, rfl, rfl⟩
 
 end TensorEngine.AbsInt
