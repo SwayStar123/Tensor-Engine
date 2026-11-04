@@ -419,7 +419,7 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
         graph=attnres_graph, allowance=ATTNRES_SIZES, axes=axes, optimizers=optimizers,
         kwargs=(("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16), ("seeds", 24),
                 ("gradient_scale", "init")),
-        deviations=_deviations())
+        deviations=tuple(d for d in _deviations() if d.axis in (None, *axes)))
 
 
 _TRANSIENT = ("updates from zero queries without a depth multiplier: the n blocks' own updates add coherently into "
@@ -429,20 +429,33 @@ _TRANSIENT = ("updates from zero queries without a depth multiplier: the n block
               "calibration; see the dated AttnRes finding")
 _PROFILE = ("a read at layer l weighs every entry 1/l, not 1/n: a block's gradient at init goes as l^-1/2 in its own "
             "position l (measured 2-32 blocks: the first block's flat, slope +0.1; the last block's -0.43 to -0.5, the "
-            "engine's typical layer); the first entry (read by every read) and the first read's queries are dominated "
-            "by the early reads: flat, not -1/2. The layer-averaged blocks' gradients sit between: some up to 0.43 "
-            "beyond the exponent, within the allowance plus their seeds' margin")
+            "engine's typical layer), so the layer-averaged slope sits above the typical layer's -1/2; the first entry "
+            "(read by every read) and the queries are dominated by the early reads")
+_READS = ("as `_PROFILE`, seen from a read's output: its gradient is its layer's, which the early reads' 1/l weights "
+          "pull below the typical layer's")
+# finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)
+HEAD_CHANGE = ("the head's per-step change approaches its width-independent limit only from below at these small "
+               "widths (as an MLP's readout does, flat by width ~1000)")
+FINAL_GAIN = ("the final norm gain's gradient at these sizes: the plain pre-norm block measures the same (-1.25 to "
+              "-1.5 for -1)")
+
+
+# the profile's entries seen beyond the allowance (a block's gradient profile is not one-signed per tensor: q, k
+# measure at the typical layer's -1/2, the values and outputs above it)
+PROFILED = (("grad", "embed"), ("grad", "stack"), ("grad", "W_v1"), ("param", "embed"), ("param", "read_attn0"),
+            ("param", "read_attn1"), ("param", "read_mlp0"), ("param", "ln_attn1"), ("param", "W_v1"),
+            ("param", "W_o1"))
 
 
 def _deviations() -> tuple:
     """The known deviations (`validate.Deviation`): along depth, every per-step change downstream of the first read
-    (`_TRANSIENT`), and the gradients of the first entry and of the first read's queries (`_PROFILE`); along width,
-    Muon's head change (also the plain transformer's)."""
-    from ..validate import HEAD_CHANGE, Deviation
+    (`_TRANSIENT`), and the gradient profile's entries seen beyond the allowance (`_PROFILE`, `PROFILED`; a read's own,
+    `_READS`); along width, the final gain's gradient and the head's change (also the plain transformer's)."""
+    from ..validate import Deviation
     g = attnres_graph()
     changing = [t.name for t in g.tensors.values() if t.producer is not None and t.name not in ("embed", "stack")]
-    first_read = next(op for op in g.ops if op.kind == "depth_read").param.name
     return (tuple(Deviation("delta", name, "lower", _TRANSIENT, axis="depth") for name in changing)
-            + tuple(Deviation(q, name, "lower", _PROFILE, axis="depth")
-                    for q, name in (("grad", "embed"), ("grad", "stack"), ("param", "embed"), ("param", first_read)))
-            + (Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width", optimizer="muon"),))
+            + tuple(Deviation(q, name, "lower", _PROFILE, axis="depth") for q, name in PROFILED)
+            + (Deviation("grad", "read_mlp0", "upper", _READS, axis="depth"),
+               Deviation("param", "ln_f", "upper", FINAL_GAIN, axis="width"),
+               Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width")))

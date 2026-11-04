@@ -552,7 +552,7 @@ def test_user_module_conformance_detects_wrong_width_update_exponent():
              if name == "up.weight" else rule for name, rule in wrong.items()}
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM,
                                 ratios=(4, 8, 16), seeds=MODULE_SEEDS)
-    assert fired([check for check in checks["width"] if check.quantity == "delta"], MODULE_SIZES)
+    assert any(f.startswith("delta ") for f in fired(checks["width"], MODULE_SIZES))
 
 
 @pytest.mark.slow
@@ -687,7 +687,7 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
              if name.endswith("proj.weight") else rule for name, rule in rules.items()}
     wrong_checks = module_conformance(ReluStack, example, traced, derivation, wrong, ADAM,
                                       ratios=(4, 8, 16), seeds=MODULE_SEEDS)
-    assert fired([check for check in wrong_checks["depth"] if check.quantity == "delta"], MODULE_SIZES)
+    assert any(f.startswith("delta ") for f in fired(wrong_checks["depth"], MODULE_SIZES))
 
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups():

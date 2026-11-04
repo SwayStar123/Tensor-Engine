@@ -657,7 +657,7 @@ def test_the_momentum_gate_fires_on_a_mutated_lr():
         return rules
 
     checks = _momentum_checks(NORMUON, "sin", edit_rules=edit)
-    assert fired([c for c in checks if (c.quantity, c.name) == ("delta", "W_h1")], MOMENTUM_SIZES)
+    assert any(f.startswith("delta   W_h1 ") for f in fired(checks, MOMENTUM_SIZES))
 
 
 @pytest.mark.slow
@@ -670,10 +670,10 @@ def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain, act, exp
     """At step 4 the momentum holds four terms: NorMuon follows its rank-one (aligned) rules, AdaMuon's spread
     Sign(M) its flat full-rank ones (`SIGN_FULL_RANK`), except on relu's shared mean (`SIGN_SHARED_INPUT`)."""
     from tensor_engine.bounds import LOWER
-    from tensor_engine.validate import Deviation, expect, off
-    checks = _momentum_checks(chain, act)
+    from tensor_engine.validate import Deviation, expect, off, stale
     shared_mean = [Deviation("delta", name, LOWER, "relu's shared input mean, acted on coherently") for name in expected]
-    assert off(expect(checks, shared_mean, "width", chain), MOMENTUM_SIZES) == []
+    checks = expect(_momentum_checks(chain, act), shared_mean, "width")
+    assert off(checks, MOMENTUM_SIZES) == [] and stale([checks], shared_mean, MOMENTUM_SIZES) == []
 
 
 @pytest.mark.parametrize("chain", [NORMUON, ADAMUON], ids=lambda c: c.name)

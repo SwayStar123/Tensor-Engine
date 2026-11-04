@@ -135,7 +135,8 @@ class FeatureSoftmax(Primitive):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation
-        from .route import MEMBER_CHANGE, MOE_BASE, moe_block
+        from .depth_read import FINAL_GAIN
+        from .route import MEMBER_CHANGE, MOE_BASE, ROUTER_RANK, moe_block
         predicted = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
                      *((q, name) for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")))
         along = (("delta", "routed", SWITCHING), ("delta", "scores", WEIGHTS_CHANGE), ("param", "W_router", ROUTER_SUM),
@@ -146,8 +147,10 @@ class FeatureSoftmax(Primitive):
             kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 96),
                     ("gradient_scale", "init")),
             deviations=(*(Deviation(q, name, "lower", why, axis="experts") for q, name, why in along),
-                        *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", optimizer="muon")
-                          for name in ("glu", "W_down"))))
+                        Deviation("delta", "W_router", "lower", ROUTER_RANK, axis="experts"),
+                        *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts")
+                          for name in ("glu", "W_down")),
+                        Deviation("param", "ln_f", "upper", FINAL_GAIN, axis="width")))
 
 
 # deviations of the case from the rules (measured in docs/findings_log.md, "A raw top-k of softmax router weights")

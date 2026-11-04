@@ -15,6 +15,9 @@ from .base import ALL, KEYS, POSITION, SHIFTS, Dependence, Primitive, mix, passe
 from .bias import Bias
 
 
+# finite-size allowance (`validate.off`): d_model 32-512 (ratios to 16) with fixed scores over SEQ positions, whose
+# slopes settle closer than a block's
+SCORE_BIAS_SIZES = 0.2
 SEQ = 5                                     # the conformance graph's (query, key) extent, fixed by its index table
 
 
@@ -105,10 +108,9 @@ class ScoreBias(Bias):
     def conformance_case(self):
         from ..validate import ConformanceCase
         base = {"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8}
-        # d_model 32-512 (ratios to 16) with fixed scores over SEQ positions: its slopes settle closer than a block's
-        return ConformanceCase(conformance_graph, allowance=0.2, kwargs=(("ratios", (1, 4, 16)), ("seq", SEQ),
-                                                                           ("batch", 4),
-                                                                   ("seeds", 20), ("base", base)))
+        return ConformanceCase(conformance_graph, allowance=SCORE_BIAS_SIZES,
+                               kwargs=(("ratios", (1, 4, 16)), ("seq", SEQ), ("batch", 4), ("seeds", 20),
+                                       ("base", base)))
 
 
 def shared_row(index) -> float:
