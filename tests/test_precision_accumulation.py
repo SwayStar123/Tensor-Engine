@@ -636,8 +636,10 @@ HAND = {
     "route": ("route", moe_block, "routed", "training", [
         ("forward", G, G, (UNCORRELATED_MEMBERS,) + TR), ("normaliser", G, G, (SPREAD_ROUTING,)),
         ("score gradient", W, W, TR), ("normaliser gradient", G, G, TR)]),
+    # at init the trained output is the routed change (`Route.delta`'s init reading, below 1 off the granularity
+    # axis), over a term of 1/k
     "route-init": ("route", moe_block, "routed", "init", [
-        ("forward", G, G, (UNCORRELATED_MEMBERS,) + TR), ("normaliser", G, G, (SPREAD_ROUTING,)),
+        ("forward", G, lambda d: G + d.delta["routed"], (UNCORRELATED_MEMBERS,) + TR), ("normaliser", G, G, (SPREAD_ROUTING,)),
         ("score gradient", W, W / 2, STRUCTURAL), ("normaliser gradient", G, G / 2, STRUCTURAL)]),
     "feature_softmax": ("feature_softmax", lambda: moe_block("softmax"), "scores", "training", [
         ("denominator", N, N, STRUCTURAL), ("weighted gradient", N, N, TR)]),
@@ -733,6 +735,7 @@ def test_declared_sums_by_hand(case):
         assert d.forward[op.inputs[3].name] == d.own[op.inputs[3].name]
     if kind == "residual":
         assert d.trained(op.inputs[0].name) == d.trained(op.inputs[1].name) == ONE
+    expected = [(what, length, gain(d) if callable(gain) else gain, assumes) for what, length, gain, assumes in expected]
     assert [(s.what, s.length, s.gain, s.assumes) for s in of(op).accumulations(op, d)] == expected
 
 
