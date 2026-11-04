@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-04 — The rank regime's crossover is sharp at step one; Shampoo, SOAP and Muon leave it after
+
+`tests/test_rank_regime_measured.py` (shipped `EngineOptimizer`, one step, float64): RMS(ΔW_h)/lr of a hidden matrix
+along width, R = batch × positions = 64 (dense) or a one-hot vocab V = 64 under R = 4096, fits on c/16..c/4 and
+4c..16c. Predicted −1/2 below, −1 above (the auto reading and its crossover). Shampoo and SOAP: −0.500 / −1.000 to
+rounding, the fitted lines meet at 64.0 (they execute U Vᵀ, so ‖ΔW/lr‖²_F = min(R, n) exactly: the crossover has
+constant 1 and no width). Muon (= Dual at square fans): −0.49 below, −0.986 (dense) / −0.975 (vocab) above, lines
+meeting at 61 / 58: Newton–Schulz lifts ~0.85 of the counted directions with a width-dependent share. The vocab case
+confirms the input-set cap: the use count alone predicts full rank at every tested width. Past step one (probe, 3
+steps): Muon's momentum lifts ‖O‖²_F to ~2–2.7 R (crossover up by a constant); SOAP between refreshes runs Adam in a
+stale basis (slope ≈ 0, neither regime); Shampoo's stale inverse roots blow up new directions (~eps^-1/2). The per-step
+reading holds for the first step; slow-memory statistics read a counted R that Orthogonal refuses (todo P0.5 (e)).
+Also: the engine reads a graft's action from its direction's structure and rank cap, so Q1#Q2's lr holds at any stable
+rank; at full rank it differs from Qiu et al.'s "lr as Q1" (`docs/papers/precond_transfer.md` L:428, L:1127), the
+srank undershoot of L:1732-1738.
+
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 
 The 16-pair t over every row with an order had power 10/60 on the dropout logits' residue: Bonferroni over the

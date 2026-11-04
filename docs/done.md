@@ -1,4 +1,11 @@
 # Done
+- **One `rank="auto"` rule (2026-11-04, task 64).** Every rank-reading transform (Orthogonal, Dual, Kronecker,
+  Rotated, Balanced, SignOrthogonal, wrappers, grafts) reads r = min(R_base, b_in, b_out) at the base counts
+  (`calculus.read_rank`): R the summed use count, capped by the distinct inputs of a position-wise function of lookup
+  inputs (`input_set`, `Primitive.position_wise`). Where r stops growing with the fans is a `Derivation.crossovers` entry
+  (`Crossover.holds` "below"/"above"; the release gate reports rows past it undetermined). "auto" refuses unknown base
+  counts, blocks and joint-ray ties; defaults are "full"; `USES_RANK` is gone. Measured on Muon / Dual / Shampoo / SOAP,
+  dense and fixed-vocab, both sides (`tests/test_rank_regime_measured.py`). Grafts need no Θ(1) stable rank.
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the

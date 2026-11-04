@@ -313,8 +313,10 @@ before they are relied on.
 
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
-  - Muon's auto rank is capped by the product of all input extents over which the parameter is broadcast, not Adam's
-    correlation-discounted P_eff. Parameter dimensions match input dimensions from the right, consuming one occurrence.
+  - Every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts, R the summed hard use count (the product
+    of the input extents a parameter is broadcast over, not Adam's P_eff) capped by a fixed vocab feeding it
+    position-wise; past the crossover (≈ R) the other regime holds, sharply at step one
+    ([log](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)). Parameter dimensions match input dimensions from the right, consuming one occurrence.
   - A parameter shared across depth has one update from the summed layer gradients; its per-layer descent and depth
     capture remain undetermined rather than inheriting the independent-block common-cone certificate.
   - A co-leading unknown or second mean-carrying summand makes the propagated capture law unknown unless a
@@ -457,6 +459,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The rank regime's crossover is sharp at step one; Shampoo, SOAP and Muon leave it after](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
 - [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)
 - [The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds](findings_log.md#2026-11-04--the-particle-noise-tests-power-on-the-dropout-residue-is-10-of-60-under-the-hashed-replica-seeds)

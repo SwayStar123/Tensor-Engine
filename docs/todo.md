@@ -18,8 +18,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidates are in the audit PR body.
 
-1. **Wrong result.** None open: the init-law and Shampoo / SOAP rank items are fixed (`docs/done.md`; P0.5 (e)
-   remains).
+1. **Wrong result.** None open: the init-law and rank-reading items are fixed (`docs/done.md`).
 2. **Overstated or silent.**
    - `EngineOptimizer` fills a group without eps with `DEFAULT_EPS = 1e-12` (torch_optim.py:39); require eps on damped
      groups, as betas are.
@@ -332,11 +331,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      Layered Stiefel: rectangular Gaussian–Stiefel coupling;
      transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
-   - Muon's rank regime (flat vs `rank="one"`): the engine side is done as an option (2026-10-03, T3):
-     `Orthogonal(rank="auto")` reads R from `ParamGeometry.uses` (the componentwise max of its ops' hard use counts) and
-     the regime follows from min(R, fan_in, fan_out), with no threshold. `Orthogonal()`'s default stays "full".
-     ((a) decided 2026-10-23: the default stays "full"; "auto" would make every graph without declared `uses` rank
-     one, the opposite of real training (batch x sequence >> width); graphs that declare `uses` can opt in.) (c), (d)
+   - Rank regime: every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts (`calculus.read_rank`,
+     task 64, `docs/done.md`); defaults are "full". (c), (d)
      and the TP check against `Structure.FLAT` are done (`docs/done.md`; FLAT fails wherever the counted rank grows at
      the tests' fixed B P, findings 2026-10-29). Open:
      - a TP test where B P grows with width, so FLAT can hold with a growing counted rank;
@@ -352,10 +348,12 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        (executed polar below a^(2K)); no executed-optimizer check that its lr gives a Theta(1) output change on an
        injected sub-a^-K spectrum; a spectral `Dual` meets the same crossover but has no linear branch (it states the
        polar premise);
-     - (e) Shampoo / SOAP `rank="auto"` reads a fixed use count as full rank (`full_rank_gradient` stated), while
-       `Orthogonal(rank="auto")` reads it as rank one: align the two. Inputs from a fixed-size set (vocab < width
-       feeding a matrix) cap the rank too, unmodelled. `Grafted(..., Kronecker())`'s norm equivalence rests on
-       rank Θ(1) (Qiu et al.), unstated;
+     - (e) leftovers of the shared reading: Shampoo / SOAP read a counted R under slow-memory statistics, which
+       Orthogonal refuses (measured past step 1: SOAP's stale basis and Shampoo's stale roots leave both regimes,
+       Muon's momentum lifts R ~2-3x; findings 2026-11-04); "full" takes the smaller fan by exponents, so a fan-fan
+       crossing (growing fan-in, fixed vocab fan-out) is not reported; blocked transforms refuse "auto" (blocks have
+       no base size); the input-set cap is forward-only (a backward signal from few classes caps R too) and loose for
+       position tables, positions concats and `zero`;
    - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer iid-row statistics, fixed-depth single-input MLP
      hidden statistics for finite pseudo-Lipschitz test families, and fresh fixed-dimensional `GenX` readouts
      (including hidden transposes/reuse), with explicit covariance and a
