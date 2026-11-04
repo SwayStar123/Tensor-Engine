@@ -19,8 +19,8 @@ both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT), a
 op's ``memory``, a given scaling (default fixed: a decay bounded away from 1, or the erasure's), not derived. With
 erasure the transition is a contraction exactly when beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): the rule
 requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the key's length Theta(1) (a desideratum:
-an erasure that vanishes is degenerate). The state is at most memory x write (claims.DELTA_RULE_STATE_BOUND); the gradients are
-the exact vector-Jacobian products of the read and of one step (claims.DELTA_RULE_BACKWARD_*).
+an erasure that vanishes is degenerate). The state is at most memory x write (claims.DELTA_RULE_STATE_BOUND); the
+gradients are the exact vector-Jacobian products of the read and of one step (claims.DELTA_RULE_BACKWARD_*).
 """
 from __future__ import annotations
 

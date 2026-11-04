@@ -222,20 +222,17 @@ class Build:
     terms: dict = field(compare=False)
     frozen_terms: frozenset = field(compare=False)
     pieces: dict = field(compare=False)
+    held: frozenset = field(compare=False)     # the variables its rows and stability already hold at their terms
 
     @cached_property
-    def _splits(self) -> tuple[tuple[Desideratum, ...], tuple[Desideratum, ...]]:
-        return _term_splits(self.desiderata, self.terms, self.frozen_terms, self.pieces)
-
-    @property
     def splits(self) -> tuple[Desideratum, ...]:
         """What the desiderata solve adds to make them exact (`_term_splits`)."""
-        return self._splits[0]
+        return _term_splits(self.desiderata, self.terms, self.frozen_terms, self.pieces, self.held)
 
     @property
     def frozen_splits(self) -> tuple[Desideratum, ...]:
         """Those of them built on `Frozen` term rows."""
-        return self._splits[1]
+        return tuple(split for split in self.splits if split.frozen)
 
 
 @dataclass
@@ -418,6 +415,7 @@ class _LPContext(_Channels):
         self.minimums: dict[tuple, Affine] = {}
         self.terms: dict[Var, list] = {}       # each upper-bound variable's terms (`_bound_var`)
         self.frozen_terms: set[Var] = set()    # those whose term rows are `Frozen`
+        self.term_rows: dict[int, Var] = {}    # the index in `rows` of each term row, and its variable
         self.pieces: dict[Var, tuple] = {}     # each exact minimum's rows below its two pieces (`minimum`)
         # for the op being built: its operands (None outside its forward rule's first call), and the inputs its rule
         # reads against an O(1) scale of its own (`rules._regime`)
@@ -461,8 +459,8 @@ class _LPContext(_Channels):
         """``expr`` as an upper bound. A forward scale read negatively takes its exact affine form where every rule on
         its path is single-term (`divisors`), else its variable held at one of its terms (`held`); a trained scale read
         negatively takes the previous solve's (`derive` iterates to the fixed point; the rows are `Frozen`); a change
-        read negatively is an error. A forward scale read positively is its ``exact`` affine form where given (`_build`'s
-        exact-scale terms)."""
+        read negatively is an error. A forward scale read positively is its ``exact`` affine form where given
+        (`_build`'s exact-scale terms)."""
         if not isinstance(expr, Affine):
             return expr
         expr = self._known_reads(expr)
@@ -713,6 +711,7 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
     if ctx.frozen:
         ctx.frozen_terms.add(var)
     for term in terms:
+        ctx.term_rows[len(ctx.rows)] = var
         ctx.le(term - v, ONE, f"term of {var}")
     ctx.le(v, ONE, target_why)
     return v
@@ -1075,45 +1074,49 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     termless = [v for v in binding if v not in ctx.terms]
     if termless:
         raise DerivationError(f"{termless[0]} is read negatively but has no terms to hold it at")
-    held, late = _held_at_terms(binding, ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces)
+    held, holding = _held_at_terms(binding, ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces)
     for split in held:            # a split with one term is a row
         if len(split.alternatives) == 1:
-            ctx.frozen = split in late
+            ctx.frozen = split.frozen
             ctx.le(split.alternatives[0], ONE, split.why)
     ctx.frozen = False
     stability = tuple(ctx.disjunctions) + tuple(split for split in held if len(split.alternatives) > 1)
     return Build(rows=ctx.rows, stability=stability, desiderata=pruning.after,
                  reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
-                 terms=dict(ctx.terms), frozen_terms=frozenset(ctx.frozen_terms), pieces=dict(ctx.pieces))
+                 terms=dict(ctx.terms), frozen_terms=frozenset(ctx.frozen_terms), pieces=dict(ctx.pieces),
+                 held=holding)
 
 
 def _binding_reads(ctx: _LPContext) -> list[Var]:
     """The held forward scales (`_LPContext.held`) some row or stability alternative needs exact: one it reads them in
     that their term rows do not already prove (`_LPContext._proved`), or a case split's alternative."""
-    reading = list(ctx.rows) + [(alternative, None) for d in ctx.disjunctions for alternative in d.alternatives]
+    rows = [(expr, ctx.term_rows.get(i), True) for i, (expr, _) in enumerate(ctx.rows)]
+    reading = rows + [(alternative, None, False) for d in ctx.disjunctions for alternative in d.alternatives]
     return [v for v in ctx.held
-            if any(dict(expr.coeffs).get(v, 0) < 0 and why != f"term of {v}" and (why is None or not ctx._proved(expr))
-                   for expr, why in reading)]
+            if any(dict(expr.coeffs).get(v, 0) < 0 and owner != v and not (row and ctx._proved(expr))
+                   for expr, owner, row in reading)]
 
 
 def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], frozen_terms: frozenset[Var],
-                 pieces: dict[Var, tuple]) -> tuple[tuple[Desideratum, ...], tuple[Desideratum, ...]]:
+                 pieces: dict[Var, tuple], held: frozenset[Var] = frozenset()) -> tuple[Desideratum, ...]:
     """Stability case splits holding each upper-bound variable the desiderata bound from below at one of its terms, and
     so on through those terms and the pieces of exact minimums (`_LPContext.minimum`); pruned as the desiderata are
     (`_pruned`). Only the desiderata solve needs them: every point of the rows has a completion meeting them with the
     same rule exponents. A `Frozen` term reads the previous solve's scales (a saturation's divisor, a trained scale:
     `_frozen_note`), so a split on one (the second result, last in the first) can cut a point whose true divisor is
-    smaller. A stream's variables (S, N, V) have no terms and stay loose: its change is the fixed point's."""
+    smaller (marked ``frozen``). A stream's variables (S, N, V) have no terms and stay loose: its change is the fixed
+    point's. Variables the build already ``held`` (`_build`: their splits are its rows and stability) are skipped."""
     return _held_at_terms([v for d in desiderata for alternative in d.alternatives for v, c in alternative.coeffs
-                           if c < 0], terms, frozen_terms, pieces)
+                           if c < 0], terms, frozen_terms, pieces, held)[0]
 
 
-def _held_at_terms(todo, terms: dict[Var, list], frozen_terms: frozenset[Var], pieces: dict[Var, tuple]):
-    """`_term_splits` from the variables ``todo``: each held at one of its terms, and so on through those terms."""
+def _held_at_terms(todo, terms: dict[Var, list], frozen_terms: frozenset[Var], pieces: dict[Var, tuple],
+                   held: frozenset[Var] = frozenset()) -> tuple[tuple[Desideratum, ...], frozenset[Var]]:
+    """`_term_splits` from the variables ``todo``: each held at one of its terms, and so on through those terms, the
+    `Frozen` ones last; and every variable reached."""
     found = []
-    frozen = set()
-    seen = set()
+    seen = set(held)
     todo = list(todo)
     while todo:
         v = todo.pop()
@@ -1122,15 +1125,12 @@ def _held_at_terms(todo, terms: dict[Var, list], frozen_terms: frozenset[Var], p
         seen.add(v)
         if v in terms:
             alternatives = tuple(Affine.var(v) - term for term in terms[v])
-            found.append(Desideratum("stability", alternatives, f"{v} attains one of its terms"))
-            if v in frozen_terms:
-                frozen.add(found[-1].why)
+            found.append(Desideratum("stability", alternatives, f"{v} attains one of its terms", v in frozen_terms))
         else:
             alternatives = pieces.get(v, ())
         todo += [u for alternative in alternatives for u, c in alternative.coeffs if c < 0]
     kept = _pruned(found).after
-    late = tuple(d for d in kept if d.why in frozen)      # a split's why names its variable: unique, kept by pruning
-    return tuple(d for d in kept if d.why not in frozen) + late, late
+    return tuple(d for d in kept if not d.frozen) + tuple(d for d in kept if d.frozen), frozenset(seen - held)
 
 
 def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
@@ -1947,8 +1947,9 @@ def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
-    """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting them.
-    ``optimizer``: the step a fused parameter's row slices take (`parts.row_block_steps`; None: each at the rule)."""
+    """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting
+    them. ``optimizer``: the step a fused parameter's row slices take (`parts.row_block_steps`; None: each at the
+    rule)."""
     from .provenance import memoized     # cycle: provenance imports solve
     with _certifying():
         with memoized(dict(init or {})):
@@ -2569,14 +2570,13 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         return desiderata_build().desiderata
 
     def enforced() -> tuple[Desideratum, ...]:
-        """The desiderata with the case splits that make them exact (`_term_splits`), but those the rows or stability
-        already hold (by name: a split names its variable): what a desiderata solve asks."""
-        held = {why for _, why in rows} | {item.why for item in stability}
-        return desiderata_build().desiderata + tuple(s for s in desiderata_build().splits if s.why not in held)
+        """The desiderata with the case splits that make them exact (`_term_splits`; those the build holds are in its
+        rows and stability): what a desiderata solve asks."""
+        return desiderata_build().desiderata + desiderata_build().splits
 
     def conflict(error: Infeasible, axis) -> DesiderataConflict:
         requested = stability + mandatory(axis) + enforced()
-        return _conflict(error, _frozen_note(error, requested, desiderata_build().frozen_splits))
+        return _conflict(error, _frozen_note(error, requested, tuple(item for item in requested if item.frozen)))
 
     abandoned: dict[str, str] = {}
     conflicts: dict[str, DesiderataConflict] = {}
@@ -2803,9 +2803,9 @@ def _conflict(error: Infeasible, frozen: str) -> DesiderataConflict:
 
 
 def _frozen_note(error: Infeasible, requested: tuple[Desideratum, ...], frozen: tuple[Desideratum, ...]) -> str:
-    """The note for an infeasible desiderata solve on `Frozen` term splits (`_term_splits`): they come last, so its
-    canonical conflict (`_minimal_conflict`) names one exactly when the solve without them has a point; "may rest"
-    when no conflict is named, empty otherwise."""
+    """The note for an infeasible desiderata solve on `Frozen` term splits (``frozen``: `_term_splits` and the build's
+    held ones): they come last among their splits, so its canonical conflict (`_minimal_conflict`) names one exactly
+    when the solve without them has a point; "may rest" when no conflict is named, empty otherwise."""
     if not any(item in frozen for item in requested):
         return ""
     conflict = error.conflict

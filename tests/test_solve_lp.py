@@ -427,7 +427,7 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     pruning = solve.Pruning((), (), ())
     built = solve.Build(rows=rows, stability=(), desiderata=(), reads=(), exempt=(), divided=frozenset(),
                         forward_attainment={}, imposed=(), pruning=pruning, terms={},
-                        frozen_terms=frozenset(), pieces={})
+                        frozen_terms=frozenset(), pieces={}, held=frozenset())
     monkeypatch.setattr(solve, "_build", lambda *args, **kwargs: built)
     monkeypatch.setattr(solve, "_objective_order", lambda *args: list(order))
 
