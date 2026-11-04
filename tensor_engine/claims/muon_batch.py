@@ -337,7 +337,7 @@ _DELTA, _LO, _HI, _STEPS = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo",
 
 MUON_RANK_CAP = Claim(
     name="muon_rank_cap",
-    used_by=("`calculus.Orthogonal` with a rank cap (`rank=R`; `rank=\"auto\"` reads `ParamGeometry.uses`): "
+    used_by=("`calculus.Orthogonal` with a rank cap (`rank=R`; `rank=\"auto\"` reads it with `calculus.read_rank`): "
              "the entries of the flat update are "
              "sqrt(r/(m n)), r = min(R, m, n); `muon_actions` (its rank-independent product Gq qmu) and "
              "`flat_update_action` (the action of a rank-r orthonormal-column update)"),

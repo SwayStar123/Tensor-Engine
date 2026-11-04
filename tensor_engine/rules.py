@@ -29,7 +29,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from .assumptions import (ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION, USES_RANK, VALUE_CHANGE_COHERENCE,
+from .assumptions import (ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION, VALUE_CHANGE_COHERENCE,
                           Assumptions, Choice, Coherence, GradientScale, Propagation, Stated, Structure, coherence,
                           declared_positions)
 from . import claims
@@ -312,10 +312,8 @@ def param_structure(op: Op, a: Assumptions) -> Structure | str:
 
 
 def update_rank(op: Op, a: Assumptions) -> Mono | None:
-    """Cap R on the rank of op's parameter's "flat" updates (None: R >= every fan; `USES_RANK`: this use's hard
-    outer-product count, an unconditional bound on the rank of their sum)."""
-    cap = dict(a.update_ranks).get(op.param.name)
-    return op.attrs.get("uses", ONE) if cap == USES_RANK else cap
+    """Cap R on the rank of op's parameter's "flat" updates (None: R >= every fan)."""
+    return dict(a.update_ranks).get(op.param.name)
 
 
 def built_share(a: Assumptions, op: Op) -> Mono | None:

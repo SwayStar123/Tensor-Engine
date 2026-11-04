@@ -133,12 +133,6 @@ def structure(value) -> Structure | Beta:
     return _parse(value, Structure, True, "update structure")
 
 
-# A FLAT update's rank cap R that follows the hard number of outer-product terms in each use's gradient.
-# Correlation does not affect this unconditional cap (`Assumptions.update_ranks`; no transform sets it: theirs read
-# `calculus.read_rank`).
-USES_RANK = "uses"
-
-
 @dataclass(frozen=True)
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
@@ -745,8 +739,7 @@ class Assumptions:
         docs/findings.md for measured values.
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
-    update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `USES_RANK`
-        (R follows each use's hard per-step outer-product count; correlation does not affect this bound).
+    update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono.
     depth_tied: output names of the stream updates whose L writes are read as one vector: those whose block has the
         SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
         transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is
@@ -802,7 +795,7 @@ class Assumptions:
     gradient_scale: GradientScale = GradientScale.TRAINING
     value_independence: Beta = Beta("1")
     capture_joint_law: JointLaw = JointLaw.UNKNOWN
-    update_ranks: tuple[tuple[str, Mono | str], ...] = ()
+    update_ranks: tuple[tuple[str, Mono], ...] = ()
     init_coherent: tuple[Tensor, ...] | None = None
     coherent_averages: tuple[str, ...] | None = None
     depth_tied: tuple[str, ...] | None = None

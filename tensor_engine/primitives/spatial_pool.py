@@ -95,7 +95,7 @@ class SpatialPool(Reshape):
     sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
 
     def position_wise(self, op):
-        # windows over spatial positions
+        # not Reshape's True for a regrouping: windows over spatial positions
         return False
 
     def output_layout(self, op):

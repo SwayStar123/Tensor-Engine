@@ -111,7 +111,8 @@ def test_auto_resolves_to_the_uses_below_the_fans_and_full_above():
     assert Orthogonal(rank="auto").resolved(param_geometry(_transformer_with_uses())["W_o"]).rank == "one"
     many = param_geometry(_transformer_with_uses(base_uses=4096))["W_o"]
     assert Orthogonal(rank="auto").resolved(many).rank == "full"
-    assert Orthogonal(rank="auto").cap is None            # unresolved: uncapped, like "full"
+    with pytest.raises(ValueError, match="rank 'auto' is unresolved"):     # unresolved: no regime claimed
+        Orthogonal(rank="auto").cap
     with pytest.raises(ValueError, match="unknown base"):
         Orthogonal(rank="auto").resolved(param_geometry(M.deep_transformer())["W_o"])
     with pytest.raises(ValueError):

@@ -600,7 +600,11 @@ def test_assumptions_follow_the_rank_regime():
     assert Dual(rank=ONE).rank == "one" and Dual(rank=ONE).assumes == Orthogonal(rank="one").assumes
     assert Dual().assumes == Orthogonal().assumes
     full, grown = (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM), (FLAT_GRADIENT_SPECTRUM,)
-    assert Kronecker(rank="full").assumes == Kronecker().assumes == Kronecker(rank="auto").assumes == full
+    assert Kronecker(rank="full").assumes == Kronecker().assumes == full
+    for unresolved in (Kronecker(rank="auto"), Rotated(rank="auto"), Orthogonal(rank="auto"), Dual(rank="auto")):
+        for read in ("assumes", "cap", "structure"):     # an unresolved "auto" claims no regime
+            with pytest.raises(ValueError, match="rank 'auto' is unresolved"):
+                getattr(unresolved, read)
     assert Kronecker(rank=n(1)).assumes == grown
     assert Kronecker(rank="one").assumes == (RANK_ONE_GRADIENT,)
     assert Rotated(rank="full").assumes == Rotated().assumes == (*full, FLAT_SPECTRUM)

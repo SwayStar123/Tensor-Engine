@@ -41,9 +41,9 @@ class BaseCount:
 @dataclass(frozen=True)
 class Crossover:
     """At op ``tensor``'s ``quantity`` rule, the claim term of exponent ``dropped`` along ``axis`` falls below the one
-    of exponent ``leading`` while the counts in ``base`` are fixed along it. ``holds``: "above" (that) or "below": a
-    min's exponent ``leading`` holds only below ``crossover``, past which it is ``dropped`` (the rank reading's, kind
-    "alternatives", exact: ``constant`` 1, ``power`` unused). ``crossover``: the ratio to the base build
+    of exponent ``leading`` while the counts in ``base`` are fixed along it: ``leading`` holds above ``crossover``
+    (``holds`` "above"). ``holds`` "below": a min's exponent ``leading`` holds only below it and is ``dropped`` past it
+    (the rank reading's: kind "alternatives", exact, ``constant`` 1). ``crossover``: the ratio to the base build
     where they are equal (None: a base unknown); ``kind``: `Claim.terms_kind`; ``constant``: the terms' constants'
     ratio there (None: not derived, read as 1); ``unit``: the non-count arguments the terms differ in, read at 1 (both
     `UNIT_CROSSOVER_CONSTANT`); ``under``: the claim's `Claim.identity_under`; ``conservative``: ``crossover`` is an
@@ -74,11 +74,11 @@ class Crossover:
         past it the leading term is all of it)."""
         if self.holds == "below":
             return 0.0
-        if self.kind == "alternatives":
-            return self.crossover
         gap = float(self.leading - self.dropped)
         if gap <= tolerance:
             return 0.0
+        if self.kind == "alternatives":
+            return self.crossover
         if self.crossover is None:
             return None
         return self.crossover * (gap / tolerance - 1) ** (1 / (self.power * gap))

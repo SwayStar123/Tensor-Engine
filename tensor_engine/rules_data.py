@@ -7,7 +7,7 @@ from fractions import Fraction
 import math
 import typing
 
-from .assumptions import DESIDERATA, USES_RANK, Assumptions, Beta, Propagation, Stated
+from .assumptions import DESIDERATA, Assumptions, Beta, Propagation, Stated
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
@@ -191,10 +191,9 @@ def _ablations(derivation: Derivation):
                 if parameter in selected:
                     yield f"assumption:update_ranks:{parameter}:remove", replace(
                         assumptions, update_ranks=tuple(entry for entry in value if entry[0] != parameter))
-                for cap in (Mono(), USES_RANK):
-                    if selected.get(parameter) != cap:
-                        yield f"assumption:update_ranks:{parameter}:{cap}", replace(
-                            assumptions, update_ranks=_set_entry(value, parameter, cap))
+                if selected.get(parameter) != Mono():
+                    yield f"assumption:update_ranks:{parameter}:{Mono()}", replace(
+                        assumptions, update_ranks=_set_entry(value, parameter, Mono()))
             continue
         elif name == "propagation":
             selected = dict(value.shares)

@@ -73,7 +73,7 @@ def test_uses_above_the_fans_read_full_rank_with_its_crossover(name):
     assert format_table(rules) == format_table(full)
     assert all(rules[w].eps != one[w].eps for w in HIDDEN)
     assert {FULL_RANK_GRADIENT, RANK_READING} <= set(d.stated) and RANK_ONE_GRADIENT not in d.stated
-    assert all(RANK_READING in d.param_stated[w] for w in HIDDEN)
+    assert all({FULL_RANK_GRADIENT, RANK_READING} <= set(d.param_stated[w]) for w in HIDDEN)
     _crossovers_follow_the_reading(d, graph())
     for w in HIDDEN:
         (crossing,) = read_rank(param_geometry(graph())[w]).crossings

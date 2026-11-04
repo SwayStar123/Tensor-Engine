@@ -212,7 +212,7 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
         assert row["undetermined"] is None and math.isfinite(row["predicted"]) and row["reported"] is False
         along = derivations[row["arm"]].crossovers_along("width").get((row["quantity"], row["tensor"]), ())
         found = tuple(c for c in along if c.holds == "above")
-        assert row["one_sided"] is bool(found) and row["crossovers"] == [str(c) for c in found]
+        assert row["one_sided"] is bool(found) and row["crossovers"] == [str(c) for c in along]
         assert len(row["low_side"]) == len({(c.power, c.leading - c.dropped) for c in found})
         if row["arm"] != "sp":      # the engine and μP arms pass, the low side included
             assert row["passed"] is True, row
@@ -450,7 +450,7 @@ def test_coord_reads_a_row_resting_on_a_crossover_of_a_claim_not_an_identity_as_
 def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(crossover):
     """A crossover below which the exponent holds (the rank reading's) bounds the measured widths (128-512 here):
     measured past it, or with it unknown, the row is undetermined, naming it; within it, the row is compared as if
-    it rested on nothing (two-sided: the exponent holds exactly there)."""
+    it rested on nothing (two-sided: the exponent holds exactly there) and still reports it."""
     derivation = _derivation("mup")[1]
     key = ("forward", "out.weight")
     assert key not in derivation.crossovers_along("width")
@@ -459,7 +459,7 @@ def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(cross
     derivation.crossovers[key] = (below,)
     row = _slope_criteria("mup", derivation, key, -0.5)
     if crossover is not None and crossover >= 512 / 128:
-        assert row["undetermined"] is None and row["one_sided"] is False and row["crossovers"] == []
+        assert row["undetermined"] is None and row["one_sided"] is False and row["crossovers"] == [str(below)]
         assert row["passed"] is True
     else:
         assert row["passed"] is False and row["predicted"] is None

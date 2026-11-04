@@ -1860,7 +1860,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
 
 def _rank_crossovers(d: Derivation, optimizer, geometry) -> tuple[str, ...]:
     """Record in ``d`` the crossovers of the trained parameters' rank readings (`Optimizer.rank_reading`) at each use's
-    change row, closed like the rules' (`_rests_on`); the parameters that read one."""
+    change row, closed like the rules' (`_rests_on`); the parameters that read one (`_derive_for` states it at each)."""
     readings = {name: reading for name, p in d.graph.params.items()
                 if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
     own: dict[tuple[str, str], tuple] = {}
@@ -1871,9 +1871,6 @@ def _rank_crossovers(d: Derivation, optimizer, geometry) -> tuple[str, ...]:
     for key, found in _rests_on(d.graph, own, d.assumptions).items():
         if key[0] in ("forward", "delta"):
             d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
-    if readings:
-        from .calculus import RANK_READING
-        d.stated += (RANK_READING,)
     return tuple(readings)
 
 
@@ -1922,8 +1919,7 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
     starts = assumptions.grown_starts
     if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()
-    return replace(assumptions, update_alignment=optimizer.update_structure, structures=structures, update_ranks=ranks,
-                   grown_starts=starts)
+    return replace(assumptions, structures=structures, update_ranks=ranks, grown_starts=starts)
 
 
 def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
@@ -2450,8 +2446,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
             raise DerivationError(f"init_coherent {missing[0]!r}: tensor does not belong to the projected graph")
         coherent = tuple(outputs[t.source] for t in coherent)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
-                   update_ranks=tuple((name, m if isinstance(m, str) else along_scale(m, rates))
-                                      for name, m in assumptions.update_ranks),   # `USES_RANK` as is
+                   update_ranks=tuple((name, along_scale(m, rates)) for name, m in assumptions.update_ranks),
                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates))
 
 

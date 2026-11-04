@@ -265,10 +265,10 @@ def criteria(arm, derivation, widths, rms):
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}
     reasons, comparable, violations = {}, [], {}
     unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
-    resting = derivation.crossovers_along("width")
-    past = {key: [str(c) for c in found if c.holds == "below" and not max(ratios) <= (c.max_ratio() or 0)]
-            for key, found in resting.items()}
-    resting = {key: tuple(c for c in found if c.holds == "above") for key, found in resting.items()}
+    along = derivation.crossovers_along("width")
+    past = {key: [str(c) for c in found if c.holds == "below" and ((m := c.max_ratio()) is None or max(ratios) > m)]
+            for key, found in along.items()}
+    resting = {key: tuple(c for c in found if c.holds == "above") for key, found in along.items()}
     for quantity, name in keys:
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
@@ -324,9 +324,9 @@ def criteria(arm, derivation, widths, rms):
             "one_sided": bool(found),
             "measured": measured,
             "rms": {str(width): rms[width][key] for width in widths},
-            "crossovers": [str(c) for c in found],      # distinct (`Derivation.crossovers`)
+            "crossovers": [str(c) for c in along.get(key, ())],      # distinct (`Derivation.crossovers`)
             "local_min_widths": [None if (low := c.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
-                                 for c in found],
+                                 for c in along.get(key, ())],
             "low_side": [] if reason else fits,
             "violations": violations.get(key, []),
             "undetermined": reason,

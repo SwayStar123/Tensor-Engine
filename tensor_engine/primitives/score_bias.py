@@ -26,7 +26,7 @@ class ScoreBias(Bias):
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 
     def position_wise(self, op):
-        # a (query, key) table row by relative position
+        # not Bias's True: a (query, key) table row by relative position
         return False
 
     @staticmethod

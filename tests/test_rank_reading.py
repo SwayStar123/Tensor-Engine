@@ -7,14 +7,14 @@ import json
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.calculus import (RANK_READING, Chain, Elementwise, Grafted, Kronecker, Orthogonal, Rotated,
-                                    read_rank)
+from tensor_engine.calculus import (ADAM, RANK_READING, Assignment, Chain, Elementwise, Grafted, Kronecker,
+                                    Orthogonal, Rotated, Sphere, Wrapper, read_rank)
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import ParamGeometry, is_matrix, is_vector, param_geometry
 from tensor_engine.rules_data import export_rules, load_rules
-from tensor_engine.update_norms import Balanced, SignOrthogonal
+from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal, UnitRMS
 
 FAN = 64            # the hidden matrix W's base fans
 FEW, MANY = 16, 256     # R below and above them
@@ -54,11 +54,14 @@ def _rank_crossovers(d, tensor="W"):
 
 
 def _resolved_rank(transform):
-    return transform.direction.rank if isinstance(transform, Grafted) else transform.rank
+    if isinstance(transform, Grafted):
+        return transform.direction.rank
+    return transform.inner.rank if isinstance(transform, Wrapper) else transform.rank
 
 
 TRANSFORMS = [Orthogonal(rank="auto"), Dual(rank="auto"), Kronecker(rank="auto"), Rotated(rank="auto"),
-              Balanced(rank="auto"), Grafted(Elementwise(damped=False), Kronecker(rank="auto"))]
+              Balanced(rank="auto"), Grafted(Elementwise(damped=False), Kronecker(rank="auto")),
+              UnitRMS(Orthogonal(rank="auto")), PostSecondMoment(Orthogonal(rank="auto"), block="rows")]
 
 
 @pytest.mark.parametrize("base_uses", [FEW, MANY])
@@ -85,6 +88,75 @@ def test_auto_refuses_unknown_base_counts(transform):
     graph = _graph(None)
     with pytest.raises(ValueError, match="parameter W_in: rank 'auto': unknown base uses per step"):
         derive_for(graph, Chain(transform))
+
+
+@pytest.mark.parametrize("transform", [Kronecker, Rotated])
+def test_auto_refuses_blocks(transform):
+    """A block's rank is min(R, b_in, b_out) over the block's fans, which carry no base size to read it at."""
+    block = (Mono.of(width=1), ONE)
+    with pytest.raises(ValueError, match="rank 'auto' with block .*no base size"):
+        transform(rank="auto", block=block)
+    assert transform(rank="one", block=block).rank == "one"
+
+
+@pytest.mark.parametrize("optimizer", [
+    Assignment([(is_vector, ADAM, None), (is_matrix, Chain(Orthogonal(rank="auto")), None)], "assigned"),
+    Sphere(Chain(Orthogonal(rank="auto")))], ids=lambda o: o.name)
+def test_assignments_delegate_the_reading_to_each_parameters_optimizer(optimizer):
+    graph = _graph(MANY)
+    geometry = param_geometry(graph)
+    assert optimizer.rank_reading(graph.params["W"], geometry["W"]) == read_rank(geometry["W"])
+    assert _rank_crossovers(derive_for(graph, optimizer)) == _expected(geometry["W"])[1]
+
+
+def _geometry(fan_in, fan_out, uses, bases):
+    """A hand-built geometry: scales and base counts (fan_in, fan_out, uses)."""
+    return ParamGeometry(fan_in, fan_out, uses=uses, base_fan_in=bases[0], base_fan_out=bases[1], base_uses=bases[2])
+
+
+def test_ties_at_the_base_read_the_term_smallest_along_every_axis():
+    """Tied at the base, the term of smallest exponent reads (R first): a fixed R ties the fans and reads "one", with no
+    crossing; an R growing as the fans reads its Mono."""
+    n = Mono.of(width=1)
+    fixed = read_rank(_geometry(n, n, ONE, (FAN, FAN, FAN)))
+    assert (fixed.rank, fixed.base, fixed.crossings) == ("one", FAN, ())
+    grown = read_rank(_geometry(n, n, n, (FAN, FAN, FAN)))
+    assert (grown.rank, grown.crossings) == (n, ())
+
+
+def test_ties_smallest_along_different_axes_are_refused():
+    """R growing along batch and the fans along width, equal at the base: R is the smaller along width, a fan along
+    batch, and on a joint ray neither regime holds."""
+    with pytest.raises(ValueError, match="none is the smallest along every axis.*Graph.along"):
+        read_rank(_geometry(Mono.of(width=1), Mono.of(width=1), Mono.of(batch=1), (FAN, FAN, FAN)))
+
+
+def test_three_terms_along_one_axis_bound_the_derived_stretch_on_both_sides():
+    """fan_out ~ n^2 (base 4) is smallest at the base, fan_in ~ n (64) overtakes it at (64 / 4)^(1 / (2 - 1)) = 16,
+    a fixed R (2048) overtakes fan_in at 2048 / 64 = 32: "full" reads min(fans) ~ n, which holds between the two."""
+    reading = read_rank(_geometry(Mono.of(width=1), Mono.of(width=2), ONE, (64, 4, 2048)))
+    assert (reading.rank, reading.base) == ("full", 4)
+    above, below = reading.crossings
+    assert (above.axis, above.holds, above.derived, above.other) == ("width", "above", 1, 2)
+    assert above.ratio == pytest.approx(64 / 4) and [c.input for c in above.counts] == ["fan_out", "fan_in"]
+    assert (below.axis, below.holds, below.derived, below.other) == ("width", "below", 1, 0)
+    assert below.ratio == pytest.approx(2048 / 64) and [c.input for c in below.counts] == ["fan_in", "uses"]
+
+
+def test_a_derived_exponent_on_no_stretch_holds_nowhere_past_the_base():
+    """fan_out ~ n^2 (base 4) meets a fixed R (32) at sqrt(32 / 4) before fan_in ~ n (64) is ever the smallest: the
+    derived min(fans) ~ n is on no stretch, so it holds only at the base (a "below" crossing at ratio 1)."""
+    (crossing,) = read_rank(_geometry(Mono.of(width=1), Mono.of(width=2), ONE, (64, 4, 32))).crossings
+    assert (crossing.axis, crossing.holds, crossing.derived, crossing.other, crossing.ratio) == ("width", "below", 1,
+                                                                                              2, 1.0)
+    assert [c.input for c in crossing.counts] == ["fan_out"]
+
+
+def test_a_graft_carries_both_parts_crossings():
+    """Sign(M)'s direction reads no crossing; the graft keeps its Muon norm's."""
+    geometry = param_geometry(_graph(MANY, ONE))["W"]
+    graft = Grafted(Orthogonal(rank="auto"), SignOrthogonal(rank="auto"))
+    assert graft.rank_reading(geometry).crossings == read_rank(geometry).crossings != ()
 
 
 def test_one_sided_rotation_reads_rank_one_and_refuses_full():
@@ -125,7 +197,7 @@ def test_vocab_caps_the_rank_through_position_wise_ops():
     reading (fixed: rank one, at every width); a V above them reads "full", holding below the width where the fans
     reach V."""
     small = param_geometry(_vocab_graph(16))["W"]
-    assert (small.input_set, small.base_input_set) == (ONE, 16)
+    assert small.input_set == (ONE, 16)
     reading = read_rank(small)
     assert (reading.rank, reading.base, reading.crossings) == ("one", 16, ())
     assert Orthogonal(rank="auto").resolved(small).rank == "one"
@@ -136,6 +208,19 @@ def test_vocab_caps_the_rank_through_position_wise_ops():
     assert [c.input for c in crossing.counts] == ["fan_in", "input_set"]
     d = derive_for(_vocab_graph(4 * FAN), Chain(Orthogonal(rank="auto")))
     assert _rank_crossovers(d) == {("width", "below", crossing.ratio)}
+
+
+def test_incomparable_input_sets_refuse_only_the_reading():
+    """W reads two vocabs growing along different axes: a derivation reading no rank runs; "auto" is refused."""
+    g = Graph(uses=Mono.of(batch=1))
+    d = g.dim("d", width=1, base_size=FAN)
+    xs = [g.norm(g.linear(g.input(f"t{i}", vocab), d, f"e{i}", base_uses=1024), f"n{i}")
+          for i, vocab in enumerate((g.dim("v0", width=1, base_size=16), g.dim("v1", depth=1, base_size=16)))]
+    h = g.add(g.linear(xs[0], d, "W", base_uses=1024), g.linear(xs[1], d, "W1", shared="W", base_uses=1024), "s")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head", base_uses=1024))
+    derive_for(g, ADAM)
+    with pytest.raises(ValueError, match="parameter W: distinct-input bounds .* are incomparable"):
+        derive_for(g, Chain(Orthogonal(rank="auto")))
 
 
 @pytest.mark.parametrize("base_uses", [FEW, MANY])

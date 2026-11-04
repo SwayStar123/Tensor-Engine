@@ -291,7 +291,6 @@ class Balanced(Transform):
     executable = True
     normalises_after_filter = True
     output_homogeneity = (0, 0)
-    reads_rank = True
 
     def below_damping_degree(self):
         return None
@@ -324,7 +323,7 @@ class Balanced(Transform):
 
     @property
     def _sign_outer_product(self):
-        return self.rank == "one" and _rank_one_is_sign(self.iterations)
+        return _rank_cap(self.rank) == ONE and _rank_one_is_sign(self.iterations)
 
     @property
     def assumes(self):
@@ -446,7 +445,7 @@ class SignOrthogonal(Orthogonal):
 
     @property
     def assumes(self):
-        regime = (RANK_ONE_GRADIENT,) if self.rank == "one" else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
+        regime = (RANK_ONE_GRADIENT,) if self.cap == ONE else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
         return (SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, orthogonal_saturated_branch(),
                 ORTHOGONAL_INPUT_CAPTURE)
 

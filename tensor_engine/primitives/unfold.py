@@ -21,7 +21,7 @@ class Unfold(Reshape):
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
     def position_wise(self, op):
-        # windows over positions
+        # not Reshape's True for a regrouping: windows over positions
         return False
 
     @staticmethod
