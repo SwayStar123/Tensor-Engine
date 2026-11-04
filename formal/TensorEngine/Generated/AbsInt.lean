@@ -3,6 +3,7 @@
 import TensorEngine.AbsInt.Obligations
 import TensorEngine.AbsInt.ObligationsStep
 import TensorEngine.AbsInt.Witness
+import TensorEngine.AbsInt.StepWitness
 open TensorEngine.AbsInt
 open TensorEngine.Rules
 open MeasureTheory
@@ -14,79 +15,89 @@ namespace TensorEngine
 def absint_of_kinds_identity : Prop :=
   ∀ {Ω : Type} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop}, (∀ a, 0 ≤ r a) → ∀ (μ : Measure Ω) (X : Net Ω) (nodes : List (Node Ω)) (env : List Cert) (final : List (Except String Cert)), certRun env nodes = some final → (∀ i (hi : i < env.length), Conc A r asm μ (X.dim i) (X.val i) env[i]) → (∀ k (hk : k < nodes.length), X.Computes (env.length + k) nodes[k].op.inputs nodes[k].exec) → (∀ k (hk : k < nodes.length), ∃ pre, KindSound nodes[k].op.op.kind pre ∧ pre A r nodes[k] μ (X.inputs nodes[k].op.inputs) (X.dim (env.length + k))) → (∀ i (hi : i < final.length), ConcE A r asm μ (X.dim i) (X.val i) final[i]) ∧ ((∀ v ∈ final, ∃ c, v = .ok c) → ∃ es, propagate (env.map (·.exp)) (nodes.map Node.rule) = some es ∧ List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) final es)
 
-/-- The init theorem is not vacuous: on the width ray, an all-ones input of size ⌈N⌉, the engine's Mlp2 hidden linear op with iid N(0, 1/N) weights (its output exactly N(0, ⌈N⌉/N) per entry), a relu on it and the residual add of the two run with every tensor known (two-sided except the add, whose inputs do not dominate), and every executed tensor lies within its certificate, the exponents the engine's.
+/-- The init theorem is not vacuous: on the width ray, an all-ones input of size ⌈N⌉, the engine's Mlp2 hidden linear op with iid N(0, 1/N) weights (its output exactly N(0, ⌈N⌉/N) per entry), a relu on it and the residual add of the two run with every tensor known (two-sided except the add, whose inputs do not dominate), and every executed tensor's expected mean square lies within its certificate, the exponents the engine's.
     Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate. -/
 def absint_witness_identity : Prop :=
   ∀ asm : String → Prop, certRun witnessEnv witnessNodes = some witnessFinal ∧ (∀ i (hi : i < witnessFinal.length), ConcE AbsInt.wA (fun _ => 1) asm gaussianEntries (witnessNet.dim i) (witnessNet.val i) witnessFinal[i]) ∧ ∃ es, propagate (witnessEnv.map (·.exp)) (witnessNodes.map Node.rule) = some es ∧ List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) witnessFinal es
 
-/-- Step-t soundness from per-kind obligations. Along a ray, r ≥ 0: for an update U having its declared moments and the tensors their declared cross terms, a graph whose step run (`stepRun`: each node's change rule, its moment-order needs and constants) succeeds, executed at init by X0 and at step t by X (weights W0 + U), the inputs within their step values and every node's kind locally sound under a precondition holding there (`StepKindSound`): every tensor's init and change lie within its step value (or it is UNKNOWN). Proof: induction over the graph (`absint_step_sound`).
-    Used by: verification of the engine's change propagation over t steps (`changeNode`, the sweep of `solve._propagate`): every tensor's init and change within its step certificate. -/
+/-- Step-t soundness from per-kind obligations. Along a ray, r ≥ 0: for an update U having its declared moments and the tensors their declared cross terms, a graph whose step run (`stepRun`: each node's change rule, its moment-order needs and constants) succeeds, executed at init by X0 and at step t by X (weights W0 + U), the inputs within their step values and every node's kind locally sound under a precondition holding there (`StepKindSound`): every tensor's init expected mean square and its change's expected moment of the node's order lie within its step value (or it is UNKNOWN). Proof: induction over the graph (`absint_step_sound`).
+    Used by: verification of the engine's change propagation over t steps (`changeNode`; `solve._propagate`'s sweep for graphs without stream ops): every tensor's init expected mean square and its change's expected moment within its step certificate. -/
 def absint_step_of_kinds_identity : Prop :=
   ∀ {Ω : Type} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop}, (∀ a, 0 ≤ r a) → ∀ (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω), d.MomentSat A r μ U → ∀ (X0 X : Net Ω), (∀ a b e C, d.cross a b = some (e, C) → CrossBound A r μ (.of X0 X a) (.of X0 X b) e C) → ∀ (nodes : List (StepNode Ω)) (env : List StepCert) (final : List (Except String StepCert)), stepRun d env nodes = some final → (∀ i (hi : i < env.length), StepConc A r asm μ (.of X0 X i) (.ok env[i])) → (∀ k (hk : k < nodes.length), X0.Computes (env.length + k) nodes[k].op.inputs nodes[k].exec) → (∀ k (hk : k < nodes.length), X.Computes (env.length + k) nodes[k].op.inputs (nodes[k].execT U)) → (∀ k (hk : k < nodes.length), ∃ pre, StepKindSound nodes[k].op.op.kind pre ∧ pre A r d nodes[k] μ U (nodes[k].op.inputs.map fun j => (j, .of X0 X j)) (X0.dim (env.length + k))) → ∀ i (hi : i < final.length), StepConc A r asm μ (.of X0 X i) final[i]
 
-/-- The step exponents are the engine's: when no tensor of a successful step run is UNKNOWN, its exponents are the engine's sweep (`sweep`, `solve._propagate`) of the nodes without stream ops, for any streams.
-    Used by: verification of the engine's change propagation over t steps (`changeNode`, the sweep of `solve._propagate`): every tensor's init and change within its step certificate. -/
+/-- The step exponents are the sweep's: when no tensor of a successful step run is UNKNOWN, its exponents are the sweep (`sweep`) of the nodes with every op's stream field erased, for any streams. So they are the engine's `solve._propagate` sweep only for graphs where no op has a stream role (no residual streams): a stream op's change there is its stream's accumulated change, not its rule's.
+    Used by: verification of the engine's change propagation over t steps (`changeNode`; `solve._propagate`'s sweep for graphs without stream ops): every tensor's init expected mean square and its change's expected moment within its step certificate. -/
 def absint_step_sweep_identity : Prop :=
   ∀ {Ω : Type} (d : UpdateDecl) (nodes : List (StepNode Ω)) (env : List StepCert) (final : List (Except String StepCert)), stepRun d env nodes = some final → (∀ v ∈ final, ∃ c, v = .ok c) → ∀ (S : Streams), ∃ vals, sweep true (nodes.map fun n => ⟨n.op.op, n.op.inputs, n.op.p, n.op.ctx, none⟩) (env.map StepCert.val) S = some (vals, S) ∧ List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.val = e) final vals
 
-/-- fn with a Gaussian moment witness w (E φ(Z)² ≤ hi_w v, and m(V) v ≤ E φ(Z)² for v ≤ V where the rule requires a bounded input); every input entry N(0, v_N); the witness's executed op entrywise. Exponent ξ: (ξ; m(hi_x) lo_x, hi_w hi_x, N0_x).
-    Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate; the local transfer of kind act under `Pre.gaussianInputAct`. -/
+/-- The step theorem is not vacuous: on the width ray, an unchanged all-ones input, the engine's Mlp2 hidden linear op with Gaussian init weights and an independent Gaussian update of the node's declared update exponent, and a stop_gradient on it run with every step value known and the linear output changed, and every tensor's init and change lie within its step value (upper only: the op declares the sign structure, so the rule's change exponent exceeds the true one).
+    Used by: verification of the engine's change propagation over t steps (`changeNode`; `solve._propagate`'s sweep for graphs without stream ops): every tensor's init expected mean square and its change's expected moment within its step certificate. -/
+def absint_step_witness_identity : Prop :=
+  ∀ asm : String → Prop, stepRun stepDecl [stepIn] stepNodes = some stepFinal ∧ stepOut.2.changed ∧ ∀ i (hi : i < stepFinal.length), StepConc AbsInt.wA (fun _ => 1) asm gaussianEntries (.of stepNet0 stepNet i) stepFinal[i]
+
+/-- Hypotheses: fn with a Gaussian moment witness w (Z ~ N(0, v): E φ(Z)² ≤ hi_w v, and m(V) v ≤ E φ(Z)², m(V) > 0, for v ≤ V where the rule requires a bounded input, every v otherwise); every input entry a centred Gaussian scale mixture (law ∫ N(0, v) dρ(v), e.g. a fresh Gaussian linear map's output on an input independent of its weights); for a bounded-input fn the mixing variances a.s. ≤ E ms(x); the witness's executed op entrywise, the input's size. Conclusion: Exponent ξ: (ξ; m(hi_x) lo_x, hi_w hi_x, N0_x).
+    Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate; the local transfer of kind act under `Pre.gaussianMixtureAct`. -/
 def obl_act_gaussian_input_identity : Prop :=
   AbsInt.obl_act_gaussian_input
 
-/-- Ops.biasAdd of two inputs of the output's size, measurable entries, any joint law. Exponent max(α, β) (ADD_FORWARD): hi = 2(hi_a + hi_b); when b's exponent ≤ a's componentwise and hi_b < lo_a, lo = (√lo_a − √hi_b)² (L² Minkowski), else lo = none.
+/-- Hypotheses: Ops.biasAdd of two inputs of the output's size, measurable entries, any joint law. Conclusion: Exponent max(α, β) (ADD_FORWARD): hi = 2(hi_a + hi_b); when b's exponent ≤ a's componentwise and hi_b < lo_a, lo = (√lo_a − √hi_b)² (L² Minkowski), else lo = none.
     Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate; the local transfer of kind add under `Pre.addDominant`. -/
 def obl_add_dominant_identity : Prop :=
   AbsInt.obl_add_dominant
 
-/-- One input, no pretrained part, executed as the identity, the input's size. Exponent ξ, the input's certificate.
+/-- Hypotheses: One input, no pretrained part, executed as the identity, the input's size. Conclusion: Exponent ξ, the input's certificate.
     Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate; the local transfer of kind depth_stack under `Pre.identityExec`. -/
 def obl_depth_stack_identity_identity : Prop :=
   AbsInt.obl_depth_stack_identity
 
-/-- Ops.scaleBy by kf N with kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0), the input's size. Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)).
+/-- Hypotheses: Ops.scaleBy by kf N with kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0), the input's size. Conclusion: Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)).
     Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate; the local transfer of kind scale under `Pre.scale`. -/
 def obl_scale_constant_identity : Prop :=
   AbsInt.obl_scale_constant
 
-/-- Ops.linear by kf with rows orthogonal in L² of second moment s², independent of x; σ present, not initCoherent; beyond C.N0: fan-in in [a, b] N^f, s² ∈ [sLo, sHi] N^(2σ), kf² ∈ [kLo, kHi] N^(2κ). Exponent σ + f/2 + ξ + κ (LINEAR_INIT_FORWARD), exact: (a sLo kLo lo_x, b sHi kHi hi_x, max(N0_x, C.N0)).
+/-- Hypotheses: Ops.linear by kf with rows orthogonal in L² of second moment s², independent of x; σ present, no coherent init component; beyond N0_C: fan-in in [a, b] N^f, s² ∈ [sLo, sHi] N^(2σ), kf² ∈ [kLo, kHi] N^(2κ). Conclusion: Exponent σ + f/2 + ξ + κ (LINEAR_INIT_FORWARD), exact: (a sLo kLo lo_x, b sHi kHi hi_x, max(N0_x, N0_C)).
     Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate; the local transfer of kind linear under `Pre.freshGaussianLinear`. -/
 def obl_linear_fresh_gaussian_identity : Prop :=
   AbsInt.obl_linear_fresh_gaussian
 
-/-- As linear_fresh_gaussian, per member (a batched input reads x[g]). The same certificate.
+/-- Hypotheses: A broadcast grouped op (every member reads the whole input x; one dense Ops.linear by the members' stacked G·out × in matrix): Ops.linear by kf with rows orthogonal in L² of second moment s², independent of x; σ present, no coherent init component; beyond N0_C: fan-in in [a, b] N^f, s² ∈ [sLo, sHi] N^(2σ), kf² ∈ [kLo, kHi] N^(2κ). Conclusion: Exponent σ + f/2 + ξ + κ (LINEAR_INIT_FORWARD), exact: (a sLo kLo lo_x, b sHi kHi hi_x, max(N0_x, N0_C)).
     Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate; the local transfer of kind grouped under `Pre.freshGaussianLinear`. -/
 def obl_grouped_fresh_gaussian_identity : Prop :=
   AbsInt.obl_grouped_fresh_gaussian
 
-/-- One input, no pretrained part, Ops.reindex by a bijection of the entries. Exponent ξ, the input's certificate.
+/-- Hypotheses: One input, no pretrained part, Ops.reindex by a bijection of the entries. Conclusion: Exponent ξ, the input's certificate.
     Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate; the local transfer of kind reshape under `Pre.reshapeExec`. -/
 def obl_reshape_bijection_identity : Prop :=
   AbsInt.obl_reshape_bijection
 
-/-- One input, no pretrained part, executed as the identity, the input's size. Exponent ξ, the input's certificate.
+/-- Hypotheses: One input, no pretrained part, executed as the identity, the input's size. Conclusion: Exponent ξ, the input's certificate.
     Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate; the local transfer of kind stop_gradient under `Pre.identityExec`. -/
 def obl_stop_gradient_identity_identity : Prop :=
   AbsInt.obl_stop_gradient_identity
 
-/-- One input, no pretrained part, executed as the identity, the input's size. Exponent ξ, the input's certificate.
+/-- Hypotheses: One input, no pretrained part, executed as the identity, the input's size. Conclusion: Exponent ξ, the input's certificate.
     Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate; the local transfer of kind stream under `Pre.identityExec`. -/
 def obl_stream_identity_identity : Prop :=
   AbsInt.obl_stream_identity
 
-/-- One input with step certificate (init c_x; change of order k with constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k, executed as the identity at init and at step t. Change exponents per channel the input's (rule change 0): (hi_Δ, lo_Δ when two-sided, N0_Δ); init as identity_exec.
-    Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate; the local transfer of kind stream, stop_gradient, spatial_pool under `Pre.identityStep`. -/
+/-- Hypotheses: One input with a step certificate (init certificate; change of order k with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k; executed as the identity at init and at step t, the input's size; no pretrained part. Conclusion: Change exponents per channel the input's (rule: change 0): (hi_Δ, lo_Δ when two-sided, N0_Δ); init the input's certificate.
+    Used by: verification of the engine's change propagation over t steps (`changeNode`; `solve._propagate`'s sweep for graphs without stream ops): every tensor's init expected mean square and its change's expected moment within its step certificate; the local transfer of kind stop_gradient under `Pre.identityStep`. -/
 def obl_identity_step_identity : Prop :=
   AbsInt.obl_identity_step
 
-/-- As identity_step, executed as Ops.reindex by a bijection at init and at step t (rule RESHAPE_FORWARD of the change). The input's change constants.
-    Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate; the local transfer of kind reshape under `Pre.reshapeStep`. -/
+/-- Hypotheses: One input with a step certificate (init certificate; change of order k with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k; executed as Ops.reindex by a bijection of the entries at init and at step t. Conclusion: Change exponents per channel the input's (RESHAPE_FORWARD of the change): (hi_Δ, lo_Δ when two-sided, N0_Δ); init the input's certificate.
+    Used by: verification of the engine's change propagation over t steps (`changeNode`; `solve._propagate`'s sweep for graphs without stream ops): every tensor's init expected mean square and its change's expected moment within its step certificate; the local transfer of kind reshape under `Pre.reshapeStep`. -/
 def obl_reshape_step_identity : Prop :=
   AbsInt.obl_reshape_step
 
-/-- As identity_step, executed as Ops.scaleBy by a deterministic kf N at init and at step t, kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0). Channels shifted by κ (GAIN_FORWARD of the change); E dmom_k exactly |kf|^k times the input's: (cHi^(k/2) hi_Δ, cLo^(k/2) lo_Δ when two-sided, max(N0_Δ, N0)).
-    Used by: verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as `solve.evaluate` runs them): every tensor's executed expected mean square within its certificate; the local transfer of kind scale under `Pre.scaleStep`. -/
+/-- Hypotheses: One input with a step certificate (init certificate; change of order k with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k; executed as Ops.scaleBy by a deterministic kf N at init and at step t, kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0). Conclusion: Channels shifted by κ (GAIN_FORWARD of the change, sigma = κ); E dmom_k exactly |kf|^k times the input's: (cHi^(k/2) hi_Δ, cLo^(k/2) lo_Δ when two-sided, max(N0_Δ, N0)).
+    Used by: verification of the engine's change propagation over t steps (`changeNode`; `solve._propagate`'s sweep for graphs without stream ops): every tensor's init expected mean square and its change's expected moment within its step certificate; the local transfer of kind scale under `Pre.scaleStep`. -/
 def obl_scale_step_identity : Prop :=
   AbsInt.obl_scale_step
+
+/-- Hypotheses: One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (as in linear_fresh_gaussian, constants C) at init and W0 + U at step t; U's rows L²-orthogonal of second moment u², independent of x0; the update's declared moment exponent is the node's μ; beyond CΔ.N0: fan-in in [a, b] N^f, u² ∈ [sLo, sHi] N^(2μ), kf² ∈ [kLo, kHi] N^(2κ); the rule's update gain g (from the declared structure) has f ≤ 2g. Conclusion: The change kf U x0 has E ms = kf² u² n_in E ms(x0) exactly; the rule's shared channel μ + g + κ + ξ bounds it: upper hi = b sHi kHi hi_x beyond max(N0_x, CΔ.N0); two-sided (lo = a sLo kLo lo_x) when the structure is independent (2g = f).
+    Used by: verification of the engine's change propagation over t steps (`changeNode`; `solve._propagate`'s sweep for graphs without stream ops): every tensor's init expected mean square and its change's expected moment within its step certificate; the local transfer of kind linear under `Pre.linearStepUpdate`. -/
+def obl_linear_step_unchanged_input_identity : Prop :=
+  AbsInt.obl_linear_step_unchanged_input
 
 end TensorEngine

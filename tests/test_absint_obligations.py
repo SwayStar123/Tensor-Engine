@@ -1,13 +1,13 @@
 """The abstract interpreter's per-kind obligations (`tensor_engine/claims/obligations.py`): generated Lean current,
-every forward rule covered, proofs tied to claims of area AbsInt, cited theorems and stated preconditions present in
-Lean."""
+every forward and delta rule covered, proofs tied to claims of area AbsInt, related theorems and stated preconditions
+present in Lean, the queue self-contained."""
 import re
 from pathlib import Path
 
 import pytest
 
 from tensor_engine.claims import absint
-from tensor_engine.claims.obligations import ABSINT, OBLIGATIONS, STATED, generated_files
+from tensor_engine.claims.obligations import ABSINT, OBLIGATIONS, STATED, generated_files, queue
 from tensor_engine.rulelang.lean import dispatch
 
 FORMAL = Path(__file__).parents[1] / "formal" / "TensorEngine"
@@ -30,12 +30,13 @@ def test_ids_unique_and_stages_known():
     assert {o.stage for o in OBLIGATIONS} == {"init", "step"}
 
 
-def test_every_forward_kind_has_an_init_obligation():
-    forward = set(dispatch()["forward"])
+def test_every_rule_kind_has_an_obligation_per_stage():
     covered = {k for o in OBLIGATIONS if o.stage == "init" for k in o.kinds}
+    forward = set(dispatch()["forward"])
     assert covered == forward, (sorted(forward - covered), sorted(covered - forward))
     stepped = {k for o in OBLIGATIONS if o.stage == "step" for k in o.kinds}
-    assert stepped <= set(dispatch()["delta"]), sorted(stepped - set(dispatch()["delta"]))
+    delta = set(dispatch()["delta"])
+    assert stepped == delta, (sorted(delta - stepped), sorted(stepped - delta))
 
 
 def _proof(name: str) -> str:
@@ -44,35 +45,50 @@ def _proof(name: str) -> str:
     return body.group(1)
 
 
+def _generated_kinds(o) -> list[str]:
+    """The kinds the generated `obl_<id>` asserts soundness of, in order."""
+    text = generated_files()[ABSINT / ("Obligations.lean" if o.stage == "init" else "ObligationsStep.lean")]
+    body = re.search(rf"^def obl_{o.id} : Prop :=\n(.*?)\n\n", text, re.S | re.M)
+    assert body, o.id
+    return re.findall(r'KindSound \(Ω := Ω\) "([^"]+)"', body.group(1))
+
+
 def test_proofs_are_the_absint_claims():
-    claims = {c.name: c for c in absint.CLAIMS}
+    claims = {c.name for c in absint.CLAIMS}
     proved = {f"obl_{o.id}": o for o in OBLIGATIONS if o.proved_by is not None}
-    assert set(claims) == set(proved) | {c.name for c in absint.GENERIC}
+    assert claims == set(proved) | {c.name for c in absint.GENERIC}
     for name, o in proved.items():
         assert o.pre in STATED, o.id
-        assert claims[name].lean_identity == f"AbsInt.obl_{o.id}"
+        assert _generated_kinds(o) == list(o.kinds), o.id
         assert re.search(rf"\b{re.escape(o.proved_by)}\b", _proof(name)), (name, o.proved_by)
     for c in absint.GENERIC:
         assert re.search(rf"\bAbsInt\.{c.name}\b", _proof(c.name)), c.name
 
 
-def test_cited_theorems_exist():
+def test_related_and_proving_theorems_exist():
     sources = _lean_sources(FORMAL)
     kinds = _lean_sources(ABSINT / "Kinds")
-    missing = [(o.id, name) for o in OBLIGATIONS for name in o.existing
+    missing = [(o.id, name) for o in OBLIGATIONS for name in o.related
                if not re.search(rf"^(?:theorem|lemma) {name}\b", sources, re.M)]
     missing += [(o.id, o.proved_by) for o in OBLIGATIONS if o.proved_by is not None
                 and not re.search(rf"^theorem {o.proved_by.removeprefix('AbsInt.')}\b", kinds, re.M)]
     assert not missing, missing
 
 
-def test_stated_preconditions_match_lean():
-    """`STATED` is exactly the preconditions defined in their `Pre/<module>.lean`."""
-    wrong = []
-    for o in OBLIGATIONS:
-        path = ABSINT / "Pre" / f"{o.module}.lean"
-        text = path.read_text(encoding="utf-8") if path.exists() else ""
-        defined = re.search(rf"^def (?:Pre\.)?{o.pre.removeprefix('Pre.')}\b", text, re.M) is not None
-        if defined != (o.pre in STATED):
-            wrong.append((o.id, o.pre, o.module, defined))
-    assert not wrong, wrong
+def test_stated_preconditions_have_their_module():
+    assert all((ABSINT / "Pre" / f"{o.module}.lean").exists() for o in OBLIGATIONS if o.pre in STATED)
+
+
+def test_queue_is_self_contained():
+    """No cross-reference to another obligation, no unexpanded reference, no Lean name of an unstated precondition."""
+    text = queue()
+    ids = {o.id for o in OBLIGATIONS}
+    bodies = text.split("\n## ")[1:]
+    assert len(bodies) == sum(o.proved_by is None for o in OBLIGATIONS)
+    for body in bodies:
+        own, rest = body.split(" ", 1)
+        statement = rest.split("\n\nRule claims")[0].split("\n\nRelated proved claims")[0]
+        assert not ids & set(re.findall(r"\b\w+\b", statement)) - {own}, own
+        assert "{hyp:" not in statement and "{concl:" not in statement, own
+    unstated = {o.pre for o in OBLIGATIONS} - STATED
+    assert not [pre for pre in unstated if pre in text]

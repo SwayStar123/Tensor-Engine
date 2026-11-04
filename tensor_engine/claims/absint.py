@@ -11,7 +11,7 @@ from .obligations import OBLIGATIONS, generated_files
 
 AREA = "AbsInt"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.AbsInt.Obligations", "TensorEngine.AbsInt.ObligationsStep",
-                                  "TensorEngine.AbsInt.Witness")
+                                  "TensorEngine.AbsInt.Witness", "TensorEngine.AbsInt.StepWitness")
 LEAN_OPENS: tuple[str, ...] = ("TensorEngine.AbsInt", "TensorEngine.Rules", "MeasureTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -40,8 +40,9 @@ ABSINT_OF_KINDS = Claim(
                    "some es ∧ List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) final es)"),
 )
 
-_STEP_USED_BY = ("verification of the engine's change propagation over t steps (`changeNode`, the sweep of "
-                 "`solve._propagate`): every tensor's init and change within its step certificate")
+_STEP_USED_BY = ("verification of the engine's change propagation over t steps (`changeNode`; `solve._propagate`'s "
+                 "sweep for graphs without stream ops): every tensor's init expected mean square and its change's "
+                 "expected moment within its step certificate")
 
 ABSINT_STEP_OF_KINDS = Claim(
     name="absint_step_of_kinds",
@@ -50,8 +51,8 @@ ABSINT_STEP_OF_KINDS = Claim(
                "moments and the tensors their declared cross terms, a graph whose step run (`stepRun`: each node's "
                "change rule, its moment-order needs and constants) succeeds, executed at init by X0 and at step t "
                "by X (weights W0 + U), the inputs within their step values and every node's kind locally sound "
-               "under a precondition holding there (`StepKindSound`): every tensor's init and change lie within its "
-               "step value (or it is UNKNOWN). Proof: induction over the graph (`absint_step_sound`)."),
+               "under a precondition holding there (`StepKindSound`): every tensor's init expected mean square and "
+               "its change's expected moment of the node's order lie within its step value (or it is UNKNOWN). Proof: induction over the graph (`absint_step_sound`)."),
     terms=(),
     lean_identity=("∀ {Ω : Type} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop}, "
                    "(∀ a, 0 ≤ r a) → ∀ (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω), d.MomentSat A r μ U → "
@@ -72,9 +73,10 @@ ABSINT_STEP_OF_KINDS = Claim(
 ABSINT_STEP_SWEEP = Claim(
     name="absint_step_sweep",
     used_by=_STEP_USED_BY,
-    statement=("The step exponents are the engine's: when no tensor of a successful step run is UNKNOWN, its "
-               "exponents are the engine's sweep (`sweep`, `solve._propagate`) of the nodes without stream ops, "
-               "for any streams."),
+    statement=("The step exponents are the sweep's: when no tensor of a successful step run is UNKNOWN, its "
+               "exponents are the sweep (`sweep`) of the nodes with every op's stream field erased, for any streams. "
+               "So they are the engine's `solve._propagate` sweep only for graphs where no op has a stream role (no "
+               "residual streams): a stream op's change there is its stream's accumulated change, not its rule's."),
     terms=(),
     lean_identity=("∀ {Ω : Type} (d : UpdateDecl) (nodes : List (StepNode Ω)) (env : List StepCert) "
                    "(final : List (Except String StepCert)), stepRun d env nodes = some final → "
@@ -90,7 +92,8 @@ ABSINT_WITNESS = Claim(
     statement=("The init theorem is not vacuous: on the width ray, an all-ones input of size ⌈N⌉, the engine's Mlp2 "
                "hidden linear op with iid N(0, 1/N) weights (its output exactly N(0, ⌈N⌉/N) per entry), a relu on it "
                "and the residual add of the two run with every tensor known (two-sided except the add, whose inputs "
-               "do not dominate), and every executed tensor lies within its certificate, the exponents the engine's."),
+               "do not dominate), and every executed tensor's expected mean square lies within its certificate, the "
+               "exponents the engine's."),
     terms=(),
     lean_identity=("∀ asm : String → Prop, certRun witnessEnv witnessNodes = some witnessFinal ∧ "
                    "(∀ i (hi : i < witnessFinal.length), ConcE AbsInt.wA (fun _ => 1) asm gaussianEntries "
@@ -101,11 +104,27 @@ ABSINT_WITNESS = Claim(
 
 OBLIGATION_CLAIMS: tuple[Claim, ...] = tuple(
     Claim(name=f"obl_{o.id}",
-          used_by=f"{_USED_BY}; the local transfer of kind {', '.join(o.kinds)} under `{o.pre}`",
+          used_by=f"{_USED_BY if o.stage == 'init' else _STEP_USED_BY}; the local transfer of kind "
+                  f"{', '.join(o.kinds)} under `{o.pre}`",
           statement=o.math, terms=(), lean_identity=f"AbsInt.obl_{o.id}")
     for o in OBLIGATIONS if o.proved_by is not None)
 
-GENERIC: tuple[Claim, ...] = (ABSINT_OF_KINDS, ABSINT_WITNESS, ABSINT_STEP_OF_KINDS, ABSINT_STEP_SWEEP)
+ABSINT_STEP_WITNESS = Claim(
+    name="absint_step_witness",
+    used_by=_STEP_USED_BY,
+    statement=("The step theorem is not vacuous: on the width ray, an unchanged all-ones input, the engine's Mlp2 "
+               "hidden linear op with Gaussian init weights and an independent Gaussian update of the node's "
+               "declared update exponent, and a stop_gradient on it run with every step value known and the "
+               "linear output changed, and every tensor's init and change lie within its step value (upper only: "
+               "the op declares the sign structure, so the rule's change exponent exceeds the true one)."),
+    terms=(),
+    lean_identity=("∀ asm : String → Prop, stepRun stepDecl [stepIn] stepNodes = some stepFinal ∧ "
+                   "stepOut.2.changed ∧ ∀ i (hi : i < stepFinal.length), StepConc AbsInt.wA (fun _ => 1) asm "
+                   "gaussianEntries (.of stepNet0 stepNet i) stepFinal[i]"),
+)
+
+GENERIC: tuple[Claim, ...] = (ABSINT_OF_KINDS, ABSINT_WITNESS, ABSINT_STEP_OF_KINDS, ABSINT_STEP_SWEEP,
+                              ABSINT_STEP_WITNESS)
 CLAIMS: tuple[Claim, ...] = (*GENERIC, *OBLIGATION_CLAIMS)
 
 extra_generated_files = generated_files

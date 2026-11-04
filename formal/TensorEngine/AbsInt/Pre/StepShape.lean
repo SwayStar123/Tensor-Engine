@@ -7,10 +7,6 @@ namespace TensorEngine.AbsInt.Pre
 
 variable {Ω : Type*} [MeasurableSpace Ω]
 
-/-- The kinds whose generated forward and change rules are their input (`depth_stack`'s change rule weights the
-    input's change by `1/sources`, so it is not one). -/
-def identityStepKinds : List String := ["stream", "stop_gradient", "spatial_pool"]
-
 /-- The change constants of a transfer that keeps the input's change certificate. -/
 def passκΔ : UpdateDecl → List StepCert → ℝ × Option ℝ × ℝ
   | _, [c] => (c.2.hi, c.2.lo, c.2.N0)
@@ -23,12 +19,13 @@ noncomputable def scaleκΔ (cHi cLo N0 : ℝ) : UpdateDecl → List StepCert �
   | _, _ => (0, none, 0)
 
 /-- One input `t`, the init precondition `pre` on its init values, the op executed at step t as at init, change
-    constants `κΔ`. -/
+    constants `κΔ`, a positive order that a changed input's certificate must have. -/
 def stepOf (pre : Precond Ω) (κΔ : UpdateDecl → List StepCert → ℝ × Option ℝ × ℝ) : StepPrecond Ω :=
   fun A r _ n μ U ins od =>
-    ∃ j t, ins = [(j, t)] ∧ pre A r n.toNode μ ⟨[t.dim], [t.v0]⟩ od ∧ n.execT U = n.exec ∧ n.κΔ = κΔ
+    ∃ j t, ins = [(j, t)] ∧ pre A r n.toNode μ ⟨[t.dim], [t.v0]⟩ od ∧ n.execT U = n.exec ∧ n.κΔ = κΔ ∧
+      n.needs = n.order ∧ 0 < n.order
 
-/-- Identity kinds: `identityExec`, constants `passκΔ`. -/
+/-- A kind whose forward rule is `input 0` and change rule `change 0`: `identityExec`, constants `passκΔ`. -/
 def identityStep : StepPrecond Ω := stepOf identityExec passκΔ
 
 /-- Reshape: `reshapeExec` (a bijective `Ops.reindex`), constants `passκΔ`. -/

@@ -1,10 +1,11 @@
-/- Non-vacuity of the composition theorem: a three-node graph on the width ray (a fresh Gaussian `W_h1` on an
-   all-ones input, a ReLU on its output, their residual sum), every tensor known with explicit constants, the
+/- Non-vacuity of the composition theorem: a six-node graph on the width ray (a fresh Gaussian `W_h1` on an all-ones
+   input, a ReLU on its output, their residual sum, a `scale` of the ReLU by N^(-1/2), a second fresh Gaussian `W_h2`
+   on it and a ReLU on its output, a Gaussian scale mixture), every tensor known with explicit constants, the
    hypotheses of `absint_of_kinds` discharged by the per-kind obligations, so its conclusion holds there. -/
 import TensorEngine.AbsInt.Kinds.Linear
 import TensorEngine.AbsInt.Kinds.Act
 import TensorEngine.AbsInt.Kinds.Add
-import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
+import TensorEngine.AbsInt.Kinds.Shape
 
 namespace TensorEngine.AbsInt
 
@@ -30,28 +31,15 @@ theorem Node.transfer_of_certify {Ω : Type*} {n : Node Ω} {cs : List Cert} {c 
 /-- The draw: iid N(0, 1) entries `ω (i, j)` (`gaussianEntries`). -/
 abbrev WΩ := ℕ × ℕ → ℝ
 
-/-- A row of `n` scaled iid standard Gaussians sums to a centred Gaussian of variance `n c²`. -/
-theorem hasLaw_row_sum (i n : ℕ) (c : ℝ) :
-    HasLaw (fun ω : WΩ => ∑ j : Fin n, c * ω (i, j)) (gaussianReal 0 (n * c ^ 2).toNNReal) gaussianEntries := by
-  set X : Fin n → WΩ → ℝ := fun j ω => c * ω (i, j)
-  have hlaw : ∀ j, HasLaw (X j) (gaussianReal 0 (.mk (c ^ 2) (sq_nonneg _) * 1)) gaussianEntries := fun j => by
-    simpa [X] using gaussianReal_const_mul
-      (⟨(measurable_pi_apply (i, (j : ℕ))).aemeasurable, Measure.infinitePi_map_eval _ _⟩ :
-        HasLaw (fun ω : WΩ => ω (i, j)) (gaussianReal 0 1) gaussianEntries) c
-  have hind : iIndepFun X gaussianEntries :=
-    ((iIndepFun_infinitePi (P := fun _ => gaussianReal 0 1) (X := fun _ => id) fun _ => measurable_id).precomp
-      (g := fun j : Fin n => (i, (j : ℕ))) fun j j' h => Fin.ext (by simpa using h)).comp
-      (fun _ x => c * x) fun _ => measurable_const_mul c
-  have hL2 : ∀ j, MemLp (X j) 2 gaussianEntries := fun j => (hlaw j).hasGaussianLaw.memLp_two
-  have hY := hind.hasGaussianLaw_fun_sum fun j => (hlaw j).hasGaussianLaw
-  have hmean : ∫ ω, ∑ j, X j ω ∂gaussianEntries = 0 := by
-    rw [integral_finsetSum _ fun j _ => (hL2 j).integrable one_le_two]
-    exact Finset.sum_eq_zero fun j _ => by rw [(hlaw j).integral_eq, integral_id_gaussianReal]
-  have hvar : Var[fun ω => ∑ j, X j ω; gaussianEntries] = n * c ^ 2 := by
-    rw [show (fun ω => ∑ j, X j ω) = ∑ j, X j from (Finset.sum_fn _ _).symm,
-      IndepFun.variance_sum (fun j _ => hL2 j) fun j _ j' _ h => hind.indepFun h]
-    simp [fun j => (hlaw j).variance_eq, variance_id_gaussianReal]
-  exact ⟨hY.aemeasurable, by rw [hY.map_eq_gaussianReal, hmean, hvar]⟩
+theorem coord_hasLaw (q : ℕ × ℕ) : HasLaw (fun ω : WΩ => ω q) (gaussianReal 0 1) gaussianEntries :=
+  ⟨(measurable_pi_apply q).aemeasurable, Measure.infinitePi_map_eval _ q⟩
+
+theorem coord_iIndep : iIndepFun (fun q (ω : WΩ) => ω q) gaussianEntries :=
+  iIndepFun_infinitePi (P := fun _ => gaussianReal 0 1) (X := fun _ => id) fun _ => measurable_id
+
+/-- Row `a`'s first `n` entries are independent. -/
+theorem row_iIndep (a n : ℕ) : iIndepFun (fun (l : Fin n) (ω : WΩ) => ω (a, l)) gaussianEntries :=
+  coord_iIndep.precomp fun l l' h => Fin.ext (by simpa using h)
 
 /-- The hidden tensor: `W_h1` (`witnessNode`) on the all-ones input of size `⌈N⌉`. -/
 noncomputable def hidden (N : ℝ) (ω : WΩ) : ℕ → ℝ := witnessNode.exec N ω [fun _ => 1]
@@ -68,8 +56,8 @@ theorem hidden_hasLaw {N : ℝ} {i : ℕ} (hi : i < ⌈N⌉₊) :
   have hc : (N ^ (-1/2 : ℝ)) ^ 2 = N⁻¹ := by
     rw [← Real.rpow_natCast, ← Real.rpow_mul hN.le, ← Real.rpow_neg_one]
     norm_num
-  have h := hasLaw_row_sum i ⌈N⌉₊ (N ^ (-1/2 : ℝ))
-  rw [hc, ← div_eq_mul_inv] at h
+  have h := hasLaw_wsum (fun l => coord_hasLaw _) (row_iIndep i ⌈N⌉₊) fun _ => N ^ (-1/2 : ℝ)
+  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, hc, ← div_eq_mul_inv] at h
   simpa only [hidden_apply hi] using h
 
 theorem hidden_measurable (N : ℝ) (i : ℕ) : Measurable fun ω => hidden N ω i := by
@@ -78,10 +66,10 @@ theorem hidden_measurable (N : ℝ) (i : ℕ) : Measurable fun ω => hidden N ω
     exact Finset.measurable_sum _ fun j _ => (measurable_pi_apply _).const_mul _
   · simp [hidden, witnessNode, linearExec, hi]
 
-/-- `Mlp2`'s ReLU `h1` on tensor 1, executed entrywise. -/
-noncomputable def reluNode : Node WΩ where
-  op := (Mlp2.relu "h1" 1 (Mlp2.width 1)).toFOp
-  exec := fun _ _ xs i => reluMoments.φ ((xs.headD fun _ => 0) i)
+/-- `Mlp2`'s ReLU `name` on tensor `i`, executed entrywise. -/
+noncomputable def reluAt (name : String) (i : ℕ) : Node WΩ where
+  op := (Mlp2.relu name i (Mlp2.width 1)).toFOp
+  exec := fun _ _ xs j => reluMoments.φ ((xs.headD fun _ => 0) j)
   κ := actκ reluMoments
 
 /-- The residual sum of tensors 2 and 1 (an `add` op as in `Attn`), executed by `addExec`. -/
@@ -93,16 +81,130 @@ noncomputable def addNode : Node WΩ where
   exec := addExec
   κ := addκ
 
-/-- The graph: tensor 0 the input, then `W_h1`, ReLU, the residual sum. -/
-noncomputable def witnessNodes : List (Node WΩ) := [witnessNode, reluNode, addNode]
+/-- A `scale` of tensor 2 by the multiplier `N^(-1/2)` (factor `width^(-1/2)`), executed by `Ops.scaleBy`. -/
+noncomputable def scaleNode : Node WΩ where
+  op :=
+    { op := { kind := "scale", fn := "-", normKind := "-", inputSizes := [Mlp2.width 1], outputSize := Mlp2.width 1,
+              outputName := "scaled" }
+      inputs := [2], p := none,
+      ctx := { assumptions := Mlp2.assumptions, factor := some (Mlp2.width (-1/2)), exact := some Exp.one } }
+  exec := fun N _ xs i => Ops.scaleBy ((xs.headD fun _ => 0) i) (N ^ (-1/2 : ℝ))
+  κ := scaleκ 1 1 1
+
+/-- A second hidden linear op `W_h2` (`W_h1`'s scales) on tensor 4, its `⌈N⌉ × ⌈N⌉` weights
+    `N^(-1/2) ω (⌈N⌉ + i, j)` disjoint from `W_h1`'s. -/
+noncomputable def w2Node : Node WΩ where
+  op := (Mlp2.linear "W_h2" 4 (Mlp2.width 1) (Mlp2.width 1) (Mlp2.width (-1/2)) (Mlp2.width (-1)) Exp.one).toFOp
+  exec := linearExec (fun N => ⌈N⌉₊) (fun N => ⌈N⌉₊) (fun _ => 1) fun N ω i j => N ^ (-1/2 : ℝ) * ω (⌈N⌉₊ + i, j)
+  κ := linearκ witnessConsts
+
+/-- The graph: tensor 0 the input, then `W_h1`, ReLU, the residual sum, the scale, `W_h2`, ReLU. -/
+noncomputable def witnessNodes : List (Node WΩ) :=
+  [witnessNode, reluAt "h1" 1, addNode, scaleNode, w2Node, reluAt "h2" 5]
+
+noncomputable def act1 (N : ℝ) (ω : WΩ) : ℕ → ℝ := (reluAt "h1" 1).exec N ω [hidden N ω]
+
+noncomputable def scaled (N : ℝ) (ω : WΩ) : ℕ → ℝ := scaleNode.exec N ω [act1 N ω]
+
+noncomputable def hidden2 (N : ℝ) (ω : WΩ) : ℕ → ℝ := w2Node.exec N ω [scaled N ω]
+
+theorem scaled_hidden (N : ℝ) (ω : WΩ) (l : ℕ) :
+    scaled N ω l = Ops.scaleBy (Ops.relu (hidden N ω l)) (N ^ (-1/2 : ℝ)) := rfl
+
+/-- The entries `ω (l, j)`, `l, j < ⌈N⌉`, that `W_h1` reads. -/
+noncomputable def blockT (N : ℝ) : Finset (ℕ × ℕ) := Finset.range ⌈N⌉₊ ×ˢ Finset.range ⌈N⌉₊
+
+/-- Row `i` of `W_h2`'s weights at `N`. -/
+noncomputable def blockS (N : ℝ) (i : ℕ) : Finset (ℕ × ℕ) := {⌈N⌉₊ + i} ×ˢ Finset.range ⌈N⌉₊
+
+/-- `W_h2`'s input at `N`, read off `W_h1`'s block. -/
+noncomputable def scaledOf (N : ℝ) (y : blockT N → ℝ) (l : Fin ⌈N⌉₊) : ℝ :=
+  Ops.scaleBy (Ops.relu (∑ j : Fin ⌈N⌉₊, N ^ (-1/2 : ℝ) * y ⟨(l, j), by simp [blockT]⟩)) (N ^ (-1/2 : ℝ))
+
+theorem measurable_scaledOf (N : ℝ) : Measurable (scaledOf N) :=
+  Measurable.of_eval fun _ => (measurable_relu.comp
+    (Finset.measurable_sum _ fun _ _ => (measurable_pi_apply _).const_mul _)).mul_const _
+
+theorem scaled_eq (N : ℝ) (ω : WΩ) :
+    (fun l : Fin ⌈N⌉₊ => scaled N ω l) = scaledOf N fun q : blockT N => ω q :=
+  funext fun l => by rw [scaled_hidden, hidden_apply l.2]; rfl
+
+theorem measurable_scaled (N : ℝ) : Measurable fun (ω : WΩ) (l : Fin ⌈N⌉₊) => scaled N ω l := by
+  rw [show (fun (ω : WΩ) (l : Fin ⌈N⌉₊) => scaled N ω l) = fun ω => scaledOf N fun q : blockT N => ω q from
+    funext (scaled_eq N)]
+  exact (measurable_scaledOf N).comp (Measurable.of_eval fun _ => measurable_pi_apply _)
+
+/-- Row `i` of `W_h2`'s draw is independent of its input. -/
+theorem row2_indep (N : ℝ) (i : ℕ) : IndepFun (fun (ω : WΩ) (l : Fin ⌈N⌉₊) => ω (⌈N⌉₊ + i, l))
+    (fun ω (l : Fin ⌈N⌉₊) => scaled N ω l) gaussianEntries := by
+  have hST : Disjoint (blockS N i) (blockT N) := by
+    rw [Finset.disjoint_left]
+    rintro ⟨a, b⟩ h1 h2
+    simp only [blockS, blockT, Finset.mem_product, Finset.mem_singleton, Finset.mem_range] at h1 h2
+    omega
+  have h := (coord_iIndep.indepFun_finset _ _ hST fun q => measurable_pi_apply q).comp
+    (φ := fun (y : blockS N i → ℝ) (l : Fin ⌈N⌉₊) => y ⟨(⌈N⌉₊ + i, l), by simp [blockS]⟩)
+    (Measurable.of_eval fun _ => measurable_pi_apply _) (measurable_scaledOf N)
+  rw [show (fun (ω : WΩ) (l : Fin ⌈N⌉₊) => scaled N ω l) = fun ω => scaledOf N fun q : blockT N => ω q from
+    funext (scaled_eq N)]
+  exact h
+
+/-- `W_h2`'s output entries are Gaussian scale mixtures, of mixing law that of `N^(-1) ‖scaled‖²`. -/
+theorem hidden2_hasLaw {N : ℝ} {i : ℕ} (hi : i < ⌈N⌉₊) :
+    HasLaw (fun ω => hidden2 N ω i) (gaussMix (gaussianEntries.map fun ω =>
+      ((N ^ (-1/2 : ℝ)) ^ 2 * ∑ l : Fin ⌈N⌉₊, scaled N ω l ^ 2).toNNReal)) gaussianEntries := by
+  have hG : HasLaw (fun ω (l : Fin ⌈N⌉₊) => ω (⌈N⌉₊ + i, l)) (Measure.pi fun _ => gaussianReal 0 1)
+      gaussianEntries := (row_iIndep _ _).hasLaw_pi fun _ => coord_hasLaw _
+  refine (hasLaw_gaussMix_of_indep hG (measurable_scaled N).aemeasurable (row2_indep N i) (N ^ (-1/2 : ℝ))).congr
+    (Filter.Eventually.of_forall fun ω => ?_)
+  simp [hidden2, w2Node, linearExec, hi]
+
+/-- `W_h2` is a fresh Gaussian linear op on `scaled` (its rows' entries disjoint from the ones `scaled` reads). -/
+theorem w2_fresh : freshGaussianLinear witnessConsts wA (fun _ => 1) w2Node gaussianEntries
+    ⟨[fun N => ⌈N⌉₊], [scaled]⟩ (fun N => ⌈N⌉₊) := by
+  let _ : MeasureSpace WΩ := ⟨gaussianEntries⟩
+  have : IsProbabilityMeasure (volume : Measure WΩ) := (inferInstance : IsProbabilityMeasure gaussianEntries)
+  refine ⟨_, _, _, _, _, _, fun _ => 1, fun N => N ^ (-1/2 : ℝ), fun N ω i j => N ^ (-1/2 : ℝ) * ω (⌈N⌉₊ + i, j),
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, inferInstance, one_pos, one_pos, one_pos,
+    fun N hN => ⟨fun l => ?_, fun i => ?_⟩, fun N hN hN0 => ?_⟩
+  · have hh := (hidden_hasLaw l.2).memLp (memLp_id_gaussianReal (μ := 0) (v := (⌈N⌉₊ / N).toNNReal) 2)
+    refine (hh.const_mul (N ^ (-1/2 : ℝ))).of_le ((measurable_pi_apply l).comp (measurable_scaled N)).aestronglyMeasurable
+      (Filter.Eventually.of_forall fun ω => ?_)
+    have h := relu_sq_add (hidden N ω l)
+    have hr : |Ops.relu (hidden N ω l)| ≤ |hidden N ω l| :=
+      sq_le_sq.mp (by nlinarith [sq_nonneg (Ops.relu (-hidden N ω l))])
+    simp only [scaled_hidden, Ops.scaleBy, Real.norm_eq_abs, abs_mul]
+    rw [mul_comm]
+    exact mul_le_mul_of_nonneg_left hr (abs_nonneg _)
+  · obtain ⟨hL2, hmean, hvar, -⟩ := gaussian_row_hypotheses (n := ⌈N⌉₊) 1 0
+      (fun (l : Fin ⌈N⌉₊) (ω : WΩ) => ω (⌈N⌉₊ + i, l)) 0 (fun _ => coord_hasLaw _) (row_iIndep _ _)
+    have horth := uncorrelated_of_iIndepFun _ hL2 (row_iIndep _ _) hmean
+    refine ⟨fun l => (hL2 l).const_mul _, fun l l' h => ?_, fun l => ?_,
+      (row2_indep N i).comp (φ := fun g l => N ^ (-1/2 : ℝ) * g l)
+        (Measurable.of_eval fun _ => (measurable_pi_apply _).const_mul _) measurable_id⟩
+    · simp only [mul_mul_mul_comm, integral_const_mul]
+      rw [show (∫ ω, ω (⌈N⌉₊ + i.val, l.val) * ω (⌈N⌉₊ + i.val, l'.val) ∂gaussianEntries) = 0 from horth l l' h,
+        mul_zero]
+    · simp only [mul_pow, integral_const_mul]
+      rw [show (∫ ω, ω (⌈N⌉₊ + i.val, l.val) ^ 2 ∂gaussianEntries) = 1 from (hvar l).trans NNReal.coe_one, mul_one]
+  · have hN' : 0 < N := by linarith
+    have hf : (fans w2Node.op.op).1 = Mlp2.width 1 := rfl
+    simp only [hf, val_wwidth, val_one, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one, one_mul, one_pow,
+      le_refl, and_true, witnessConsts]
+    refine ⟨Nat.ceil_pos.mpr (by linarith), Nat.le_ceil N, ?_, ?_⟩
+    · linarith [Nat.ceil_lt_add_one hN'.le]
+    · rw [← Real.rpow_natCast, ← Real.rpow_mul hN'.le]
+      norm_num
 
 /-- The input's certificate: all ones, exactly Θ(1). -/
 def witnessEnv : List Cert := [⟨Exp.one, 1, some 1, 1, []⟩]
 
-/-- The abstract values: every tensor Θ(1), two-sided except the sum (no input dominates the other). -/
+/-- The abstract values: Θ(1) up to the residual sum (two-sided except the sum: no input dominates the other), then
+    Θ(N^(-1/2)) two-sided from the scale on. -/
 noncomputable def witnessFinal : List (Except String Cert) :=
   [.ok ⟨Exp.one, 1, some 1, 1, []⟩, .ok ⟨Exp.one, 2, some 1, 1, []⟩, .ok ⟨Exp.one, 1, some (1 / 2), 1, []⟩,
-    .ok ⟨Exp.one, 6, none, 1, []⟩]
+    .ok ⟨Exp.one, 6, none, 1, []⟩, .ok ⟨Mlp2.width (-1/2), 1, some (1 / 2), 1, []⟩,
+    .ok ⟨Mlp2.width (-1/2), 2, some (1 / 2), 1, []⟩, .ok ⟨Mlp2.width (-1/2), 1, some (1 / 4), 1, []⟩]
 
 /-- The executed tensors, each of size `⌈N⌉`. -/
 noncomputable def witnessNet : Net WΩ where
@@ -110,33 +212,59 @@ noncomputable def witnessNet : Net WΩ where
   val
     | 0 => fun _ _ _ => 1
     | 1 => hidden
-    | 2 => fun N ω => reluNode.exec N ω [hidden N ω]
-    | _ => fun N ω => addNode.exec N ω [reluNode.exec N ω [hidden N ω], hidden N ω]
+    | 2 => act1
+    | 3 => fun N ω => addNode.exec N ω [act1 N ω, hidden N ω]
+    | 4 => scaled
+    | 5 => hidden2
+    | _ => fun N ω => (reluAt "h2" 5).exec N ω [hidden2 N ω]
 
 theorem witness_certRun : certRun witnessEnv witnessNodes = some witnessFinal := by
   have h1 : witnessNode.rule.rule [Exp.one] = some Exp.one := by decide +kernel
-  have h2 : reluNode.rule.rule [Exp.one] = some Exp.one := by decide +kernel
+  have h2 : (reluAt "h1" 1).rule.rule [Exp.one] = some Exp.one := by decide +kernel
   have h3 : addNode.rule.rule [Exp.one, Exp.one] = some Exp.one := by decide +kernel
+  have h4 : scaleNode.rule.rule [Exp.one] = some (Mlp2.width (-1/2)) := by decide +kernel
+  have h5 : w2Node.rule.rule [Mlp2.width (-1/2)] = some (Mlp2.width (-1/2)) := by decide +kernel
+  have h6 : (reluAt "h2" 5).rule.rule [Mlp2.width (-1/2)] = some (Mlp2.width (-1/2)) := by decide +kernel
   have t1 : witnessNode.transfer [.ok ⟨Exp.one, 1, some 1, 1, []⟩] = .ok ⟨Exp.one, 2, some 1, 1, []⟩ :=
     Node.transfer_of_certify (cs := [_]) (by
       simp only [Node.certify, List.map_cons, List.map_nil, h1, Option.map_some]
       norm_num [Cert.of, witnessNode, linearκ, witnessConsts])
-  have t2 : reluNode.transfer [.ok ⟨Exp.one, 2, some 1, 1, []⟩] = .ok ⟨Exp.one, 1, some (1 / 2), 1, []⟩ :=
+  have t2 : (reluAt "h1" 1).transfer [.ok ⟨Exp.one, 2, some 1, 1, []⟩] = .ok ⟨Exp.one, 1, some 2⁻¹, 1, []⟩ :=
     Node.transfer_of_certify (cs := [_]) (by
       simp only [Node.certify, List.map_cons, List.map_nil, h2, Option.map_some]
-      norm_num [Cert.of, reluNode, actκ, reluMoments])
-  have t3 : addNode.transfer [.ok ⟨Exp.one, 1, some (1 / 2), 1, []⟩, .ok ⟨Exp.one, 2, some 1, 1, []⟩] =
+      norm_num [Cert.of, reluAt, actκ, reluMoments])
+  have t3 : addNode.transfer [.ok ⟨Exp.one, 1, some 2⁻¹, 1, []⟩, .ok ⟨Exp.one, 2, some 1, 1, []⟩] =
       .ok ⟨Exp.one, 6, none, 1, []⟩ :=
     Node.transfer_of_certify (cs := [_, _]) (by
       simp only [Node.certify, List.map_cons, List.map_nil, h3, Option.map_some]
       norm_num [Cert.of, addNode, addκ, addLo])
+  have t4 : scaleNode.transfer [.ok ⟨Exp.one, 1, some 2⁻¹, 1, []⟩] =
+      .ok ⟨Mlp2.width (-1/2), 1, some 2⁻¹, 1, []⟩ :=
+    Node.transfer_of_certify (cs := [_]) (by
+      simp only [Node.certify, List.map_cons, List.map_nil, h4, Option.map_some]
+      norm_num [Cert.of, scaleNode, scaleκ])
+  have t5 : w2Node.transfer [.ok ⟨Mlp2.width (-1/2), 1, some 2⁻¹, 1, []⟩] =
+      .ok ⟨Mlp2.width (-1/2), 2, some 2⁻¹, 1, []⟩ :=
+    Node.transfer_of_certify (cs := [_]) (by
+      simp only [Node.certify, List.map_cons, List.map_nil, h5, Option.map_some]
+      norm_num [Cert.of, w2Node, linearκ, witnessConsts])
+  have t6 : (reluAt "h2" 5).transfer [.ok ⟨Mlp2.width (-1/2), 2, some 2⁻¹, 1, []⟩] =
+      .ok ⟨Mlp2.width (-1/2), 1, some 4⁻¹, 1, []⟩ :=
+    Node.transfer_of_certify (cs := [_]) (by
+      simp only [Node.certify, List.map_cons, List.map_nil, h6, Option.map_some]
+      norm_num [Cert.of, reluAt, actκ, reluMoments])
   have i1 : witnessNode.op.inputs = [0] := rfl
-  have i2 : reluNode.op.inputs = [1] := rfl
+  have i2 : (reluAt "h1" 1).op.inputs = [1] := rfl
   have i3 : addNode.op.inputs = [2, 1] := rfl
-  simpa [certRun, witnessEnv, witnessNodes, witnessFinal, propagateV, i1, i2, i3, t1, t2] using t3
+  have i4 : scaleNode.op.inputs = [2] := rfl
+  have i5 : w2Node.op.inputs = [4] := rfl
+  have i6 : (reluAt "h2" 5).op.inputs = [5] := rfl
+  simpa [certRun, witnessEnv, witnessNodes, witnessFinal, propagateV, i1, i2, i3, i4, i5, i6, t1, t2, t3, t4, t5]
+    using t6
 
 /-- **The composition theorem is not vacuous**: on the width ray, the graph input → `W_h1` (fresh Gaussian) → ReLU,
-    plus the residual sum of the ReLU and `W_h1`'s output, runs to `witnessFinal` (every tensor known, Θ(1), two-sided
+    the residual sum of the ReLU and `W_h1`'s output, and ReLU → scale by N^(-1/2) → `W_h2` (fresh Gaussian) →
+    ReLU (on a Gaussian scale mixture) runs to `witnessFinal` (every tensor known, exponents 0 then -1/2, two-sided
     except the sum), the hypotheses of `absint_of_kinds` hold with each node's precondition discharged, and its
     conclusion holds: every executed tensor lies within its certificate, and the exponents are `propagate`'s. -/
 theorem absint_witness (asm : String → Prop) :
@@ -146,6 +274,7 @@ theorem absint_witness (asm : String → Prop) :
       ∃ es, propagate (witnessEnv.map (·.exp)) (witnessNodes.map Node.rule) = some es ∧
         List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) witnessFinal es := by
   have hlin := freshGaussianLinear_witness asm
+  have hrelu : "relu" ∉ actBoundedFns := by simp [actBoundedFns, Gen.act]
   obtain ⟨hsound, hexp⟩ := absint_of_kinds (A := wA) (r := fun _ => 1) (asm := asm) (fun _ => zero_le_one)
     gaussianEntries witnessNet witnessNodes witnessEnv witnessFinal witness_certRun
     (fun i hi => by
@@ -158,13 +287,24 @@ theorem absint_witness (asm : String → Prop) :
       simp only [witnessNodes, List.length_cons, List.length_nil] at hk
       interval_cases k
       · exact ⟨_, linear_init_kindSound witnessConsts, hlin.1⟩
-      · refine ⟨_, act_kindSound reluMoments, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-          fun N => (⌈N⌉₊ / N).toNNReal, fun N i hi => hidden_hasLaw hi⟩
+      · exact ⟨_, act_kindSound reluMoments, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+          fun N _ => Measure.dirac (⌈N⌉₊ / N).toNNReal, fun N _ i hi =>
+            ⟨by rw [gaussMix_dirac]; exact hidden_hasLaw hi, fun h => absurd h hrelu⟩⟩
       · exact ⟨_, add_kindSound, _, _, rfl, rfl, rfl, rfl, rfl, fun N j =>
           ⟨(measurable_relu.comp (hidden_measurable N j)).aestronglyMeasurable,
-            (hidden_measurable N j).aestronglyMeasurable⟩⟩)
+            (hidden_measurable N j).aestronglyMeasurable⟩⟩
+      · refine ⟨_, scale_kindSound _ _ _ _, _, _, Mlp2.width (-1/2), rfl, rfl, rfl, rfl, rfl, rfl, rfl, one_pos,
+          fun N hN _ => ?_⟩
+        have hv : (2 : ℝ) * val wA (fun _ => 1) (Mlp2.width (-1/2)) = -1 := by
+          rw [val_wwidth]
+          norm_num
+        rw [hv, ← Real.rpow_natCast, ← Real.rpow_mul (by linarith)]
+        norm_num
+      · exact ⟨_, linear_init_kindSound witnessConsts, w2_fresh⟩
+      · exact ⟨_, act_kindSound reluMoments, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, _, fun N _ i hi =>
+          ⟨hidden2_hasLaw hi, fun h => absurd h hrelu⟩⟩)
   exact ⟨witness_certRun, hsound, hexp fun v hv => by
     simp only [witnessFinal, List.mem_cons, List.not_mem_nil, or_false] at hv
-    rcases hv with rfl | rfl | rfl | rfl <;> exact ⟨_, rfl⟩⟩
+    rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨_, rfl⟩⟩
 
 end TensorEngine.AbsInt

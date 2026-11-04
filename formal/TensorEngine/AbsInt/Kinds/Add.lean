@@ -6,17 +6,13 @@
 import TensorEngine.AbsInt.Pre.Add
 import TensorEngine.AbsInt.Kinds.Shape
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
-import TensorEngine.Proofs.TrainedAttention.Det
 
 namespace TensorEngine.AbsInt
 
 open Rules Exp Claims MeasureTheory
 
-theorem ms_nonneg (d : ℕ) (x : ℕ → ℝ) : 0 ≤ ms d x :=
-  div_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (Nat.cast_nonneg _)
-
 theorem ms_add_le (d : ℕ) (x y : ℕ → ℝ) : ms d (fun j => x j + y j) ≤ 2 * (ms d x + ms d y) := by
-  simpa only [ms_eq_meanSquare] using TrainedAttn.ms_add2 d (fun i => x i) (fun i => y i)
+  simpa only [ms_eq_meanSquare, Ops.biasAdd] using add_bound_identity_holds.2.2 d (fun i => x i) (fun i => y i)
 
 /-- The pointwise Minkowski step: `s t (x+y)² − (s−t)(t x² − s y²) = (t x + s y)²`. -/
 theorem ms_add_ge (d : ℕ) (x y : ℕ → ℝ) (s t : ℝ) :
@@ -59,12 +55,6 @@ theorem minkowski_lower {qz qx qy M l h : ℝ} (hM : 0 < M)
     exact key t ht'.1 ht'.2 (by rw [← hh0]; positivity)
 
 variable {A : Finset String} {r : String → ℝ}
-
-/-- A certificate held by a nonnegative quantity has a nonnegative upper constant. -/
-theorem Holds.hi_nonneg {q : ℝ → ℝ} {c : Cert} (h : Holds A r q c) (h0 : ∀ N, 0 ≤ q N) : 0 ≤ c.hi := by
-  have hN : 1 ≤ max c.N0 1 := le_max_right _ _
-  exact nonneg_of_mul_nonneg_left ((h0 _).trans (h.2 _ hN (le_max_left _ _)).1)
-    (Real.rpow_pos_of_pos (by linarith) _)
 
 /-- The lower half of a dominant input's transfer: `addLo ca cb = some l` and the output exponent's value is
     `ca`'s give `l N^(2 val m) ≤ qz N` beyond both thresholds. -/

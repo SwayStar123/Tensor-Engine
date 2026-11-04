@@ -1,9 +1,10 @@
 /- t fixed steps. The cumulative update `U` over the t steps is an abstract random object known through its
-   declaration (`UpdateDecl`: moments with explicit constants, cross terms of two changes). A tensor's abstract value
-   is its init certificate and a change certificate whose exponents are the engine's change channels (`changeNode`,
-   one op of `solve._propagate`), bounding the change's k-th moment by the sum over channels. The moment order and
-   cross terms a node needs are derived from how its inputs combine (`needs`); a missing moment gives UNKNOWN.
-   Soundness is `graph_soundV` again (`absint_step_sound`); without stream ops the exponents are the engine's sweep
+   declaration (`UpdateDecl`: moments with explicit constants, cross terms of two tensors' changes). A tensor's
+   abstract value is its init certificate and a change certificate whose exponents are the engine's change channels
+   (`changeNode`, one op of `solve._propagate`), bounding the change's k-th moment by the sum over channels. The moment
+   order a node needs of its changed inputs and its live parameter's update (`StepNode.needs`) is pinned by its
+   kind's precondition; a missing moment, or a declared update that is not the engine's, gives UNKNOWN. Soundness is
+   `graph_soundV` again (`absint_step_sound`); without stream roles the exponents are the engine's sweep
    (`absint_step_sweep`). -/
 import TensorEngine.AbsInt.Compose
 import TensorEngine.Proofs.RuleCheck.ChannelGraph
@@ -14,8 +15,8 @@ namespace TensorEngine.AbsInt
 open Rules Exp MeasureTheory
 
 /-- The declared cumulative update: each parameter's k-th moment (exponent and constant), and the cross term of the
-    changes of two named tensors (p14 §6.1: mean and covariance bound neither a product of updated tensors, which
-    needs order 4, nor the energy of a sum of two changes, which needs their cross term). -/
+    changes of two tensors, by tensor index (p14 §6.1: mean and covariance bound neither a product of updated
+    tensors, which needs order 4, nor the energy of a sum of two changes, which needs their cross term). -/
 structure UpdateDecl where
   moment : String → ℕ → Option (Exp × ℝ)
   cross : ℕ → ℕ → Option (Exp × ℝ)
@@ -54,30 +55,15 @@ def StepCert.val (c : StepCert) : ChangeVal := (c.1.exp, c.2.chans)
 def DCert.changed (c : DCert) : Bool :=
   c.chans.1.isSome || c.chans.2.1.isSome || c.chans.2.2.1.isSome || c.chans.2.2.2.isSome
 
-/-- How a kind's output change combines its inputs' changes and its parameter's update, for moment orders: a sum, a
-    product, or a map of one input (a kind not listed: no moment rule, UNKNOWN). -/
-inductive Combine
-  | sum
-  | product
-  | unary
-
-def combine (kind : String) : Option Combine :=
-  if kind ∈ ["add", "concat", "bias", "offset", "residual", "stream"] then some .sum
-  else if kind ∈ ["mul", "linear", "contract", "gain", "grouped"] then some .product
-  else if kind ∈ ["scale", "reshape", "expand", "stop_gradient", "spatial_pool", "depth_stack"] then some .unary
-  else none
-
-/-- The moment order each change contribution needs for an output moment of order `k`, given `m` contributions
-    (changed inputs and a live parameter): a product of `m ≥ 2` needs order `m k` of each (Hölder), else `k`. -/
-def needs (c : Combine) (k m : ℕ) : ℕ := if c matches .product ∧ 2 ≤ m then m * k else k
-
 variable {Ω : Type*}
 
 /-- An op at step t: its init node, the op executed with the weights `W0 + U` (`execT U`), the moment order its
-    change certificate bounds, and its change's constant map. -/
+    change certificate bounds, the order `needs` each changed input's certificate and its live parameter's declared
+    update must have (pinned by its kind's precondition), and its change's constant map. -/
 structure StepNode (Ω : Type*) extends Node Ω where
   execT : Update Ω → ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ
   order : ℕ := 2
+  needs : ℕ := 2
   κΔ : UpdateDecl → List StepCert → ℝ × Option ℝ × ℝ
 
 /-- The node's parameter, if it is updated (`paramName`, with an update scale). -/
@@ -87,26 +73,21 @@ def StepNode.live (n : StepNode Ω) : Option String :=
 /-- The engine's change rule for the node (`changeNode`: forward max and channels' maxes). -/
 def StepNode.rule (n : StepNode Ω) : VNode ChangeVal := changeNode n.op.op n.op.inputs n.op.p n.op.ctx
 
-/-- The first moment the node's change transfer needs that is missing (`none`: all present): every input's change
-    certificate is of the order the node needs (its own when nothing changes; another order bounds neither the
-    moment's integrability below the certificate's threshold nor, without Lyapunov, its size), a live parameter's
-    declared. -/
+/-- The first moment the node's change transfer needs that is missing (`none`: all present): every changed input's
+    certificate is of order `needs` (an unchanged one is zero beyond its threshold), and a live parameter's update is
+    declared at order `needs` with the engine's update exponent (`mu`). -/
 def StepNode.missing (d : UpdateDecl) (n : StepNode Ω) (cs : List StepCert) : Option String :=
-  let changed := cs.filter (·.2.changed)
-  let m := changed.length + if n.live.isSome then 1 else 0
-  match if m = 0 then some n.order else (combine n.op.op.kind).map (needs · n.order m) with
-  | none => some s!"{n.op.op.kind}: no moment rule for its change"
-  | some k =>
-    if cs.any (·.2.order != k) then some s!"{n.op.op.kind}: moment {k} of an input"
-    else n.live.bind fun p => if (d.moment p k).isSome then none else some s!"moment {k} of the update of {p}"
+  if cs.any fun c => c.2.changed && c.2.order != n.needs then some s!"{n.op.op.kind}: moment {n.needs} of an input"
+  else n.live.bind fun p => match d.moment p n.needs with
+    | some (e, _) => if n.op.p.bind (·.mu) = some e then none else some s!"the declared update of {p} is not mu"
+    | none => some s!"moment {n.needs} of the update of {p}"
 
-/-- Whether a two-sided change bound is derivable: one change contribution, or a sum of changed inputs (no live
-    parameter) whose every pair's cross term is declared. -/
+/-- Whether the transfer asks for a lower change constant (the kind's constants `κΔ` decide whether there is one):
+    one change contribution, or changed inputs alone whose every pair's cross term is declared. -/
 def StepNode.twoSided (d : UpdateDecl) (n : StepNode Ω) (cs : List StepCert) : Bool :=
   let changed := (n.op.inputs.zip cs).filter (·.2.2.changed)
-  let m := changed.length + if n.live.isSome then 1 else 0
-  m ≤ 1 || (combine n.op.op.kind matches some .sum) && n.live.isNone &&
-    changed.all fun a => changed.all fun b => (d.cross a.1 b.1).isSome
+  (cs.filter (·.2.changed)).length + (if n.live.isSome then 1 else 0) ≤ 1 ||
+    n.live.isNone && changed.all fun a => changed.all fun b => (d.cross a.1 b.1).isSome
 
 /-- The node's step certificate from known inputs: the engine's exponents, the node's constants (the change's lower
     constant only when two-sided), stated assumptions. -/
@@ -184,7 +165,8 @@ theorem sweep_eq_propagateV (S : Streams) : ∀ (ops : List FOp) (env : List Cha
       | some v => simp [hn, ih]
 
 /-- **The step exponents are the engine's.** When no tensor is UNKNOWN, the run's exponents are the propagation of
-    the engine's change nodes and, for a graph without stream ops, `solve._propagate`'s sweep (any streams `S`). -/
+    the engine's change nodes, which is `solve._propagate`'s sweep (any streams `S`) of the ops with their stream
+    fields erased: the engine's sweep only for graphs where no op has a stream role (no residual streams). -/
 theorem absint_step_sweep (d : UpdateDecl) (nodes : List (StepNode Ω)) (env : List StepCert)
     (final : List (Except String StepCert)) (h : stepRun d env nodes = some final)
     (hknown : ∀ v ∈ final, ∃ c, v = .ok c) (S : Streams) :
@@ -193,35 +175,13 @@ theorem absint_step_sweep (d : UpdateDecl) (nodes : List (StepNode Ω)) (env : L
   have := sweep_eq_propagateV S (nodes.map (·.op)) (env.map StepCert.val)
   simp only [List.map_map, Function.comp_def] at this
   rw [this]
-  let R := fun (v : Except String StepCert) (e : ChangeVal) => ∃ c, v = .ok c ∧ c.val = e
-  have hnodes : List.Forall₂ (fun n n' => n'.inputs = n.inputs ∧ ∀ vs ws v, List.Forall₂ R vs ws →
-      n.rule vs = some v → (∃ w, R v w) → ∃ w, n'.rule ws = some w ∧ R v w)
-      (nodes.map fun n => (⟨n.op.inputs, fun vs => some (n.transfer d vs)⟩ : VNode _))
-      (nodes.map fun n => changeNode n.op.op n.op.inputs n.op.p n.op.ctx) := by
-    rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
-    refine List.forall₂_same.mpr fun n _ => ⟨rfl, fun vs ws v hR hv hvk => ?_⟩
-    simp only [Option.some.injEq] at hv
-    subst hv
-    obtain ⟨_, c, hc, -⟩ := hvk
-    obtain ⟨cs, rfl, -, hcert⟩ := StepNode.transfer_ok hc
-    rw [List.forall₂_map_left_iff] at hR
-    have hws : ws = cs.map StepCert.val := by
-      clear hcert hc
-      induction hR with
-      | nil => rfl
-      | cons h _ ih => obtain ⟨_, h1, h2⟩ := h; cases h1; simp [h2, ih]
-    subst hws
-    unfold StepNode.certify at hcert
-    cases he : n.rule.rule (cs.map StepCert.val) with
-    | none => simp [he] at hcert
-    | some e =>
-      simp only [he, Option.map_some, Option.some.injEq] at hcert
-      exact ⟨e, he, c, hc, by rw [← hcert]; rfl⟩
-  have henv : List.Forall₂ R (env.map .ok) (env.map StepCert.val) := by
-    rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
-    exact List.forall₂_same.mpr fun c _ => ⟨c, rfl, rfl⟩
-  obtain ⟨vals, hv, hF⟩ := propagateV_sim R _ _ _ final _ hnodes h
-    (fun v hv => let ⟨c, hc⟩ := hknown v hv; ⟨c.val, c, hc, rfl⟩) henv
+  obtain ⟨vals, hv, hF⟩ := propagateV_known StepCert.val _ (nodes.map fun n => changeNode n.op.op n.op.inputs n.op.p
+    n.op.ctx) (by
+      rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+      refine List.forall₂_same.mpr fun n _ => ⟨rfl, fun vs c hc => ?_⟩
+      obtain ⟨cs, rfl, -, hcert⟩ := StepNode.transfer_ok (Option.some.inj hc)
+      obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hcert
+      exact ⟨cs, rfl, he⟩) env final h hknown
   exact ⟨vals, by rw [hv]; rfl, hF⟩
 
 variable [MeasurableSpace Ω] (A : Finset String) (r : String → ℝ) (asm : String → Prop)
@@ -238,7 +198,7 @@ def CrossBound (μ : Measure Ω) (a b : Tensor Ω) (e : Exp) (C : ℝ) : Prop :=
     |∫ ω, (∑ j ∈ Finset.range (a.dim N), (a.vt N ω j - a.v0 N ω j) * (b.vt N ω j - b.v0 N ω j)) / a.dim N ∂μ| ≤
       C * N ^ (2 * val A r e)
 
-/-- The declared cross terms among the tensors `ins` hold. -/
+/-- The declared cross terms among the tensors `ins` (by tensor index) hold. -/
 def UpdateDecl.CrossSat (d : UpdateDecl) (μ : Measure Ω) (ins : List (ℕ × Tensor Ω)) : Prop :=
   ∀ a ∈ ins, ∀ b ∈ ins, ∀ e C, d.cross a.1 b.1 = some (e, C) → CrossBound A r μ a.2 b.2 e C
 
@@ -247,10 +207,11 @@ noncomputable def chanSum (c : DCert) (N : ℝ) : ℝ :=
   ([c.chans.1, c.chans.2.1, c.chans.2.2.1, c.chans.2.2.2].filterMap id |>.map fun e =>
     N ^ ((c.order : ℝ) * val A r e)).sum
 
-/-- The change lies within `c`: given its stated assumptions, its `c.order`-th moment is integrable and, beyond
-    `N0`, within `lo` and `hi` times the channels' scale. -/
+/-- The change lies within `c`: given its stated assumptions, beyond `N0` its `c.order`-th moment is integrable and
+    within `lo` and `hi` times the channels' scale. -/
 def DConc (μ : Measure Ω) (t : Tensor Ω) (c : DCert) : Prop :=
-  (∀ s ∈ c.stated, asm s) → (∀ N : ℝ, 1 ≤ N → Integrable (dmom c.order t N) μ) ∧ (∀ l, c.lo = some l → 0 < l) ∧
+  (∀ s ∈ c.stated, asm s) → (∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (dmom c.order t N) μ) ∧
+    (∀ l, c.lo = some l → 0 < l) ∧
     ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → ∫ ω, dmom c.order t N ω ∂μ ≤ c.hi * chanSum A r c N ∧
       ∀ l, c.lo = some l → l * chanSum A r c N ≤ ∫ ω, dmom c.order t N ω ∂μ
 

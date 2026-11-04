@@ -7,6 +7,8 @@ import TensorEngine.AbsInt.Kinds.Linear
 import TensorEngine.AbsInt.Kinds.Shape
 import TensorEngine.AbsInt.Kinds.StepShape
 import TensorEngine.AbsInt.Witness
+import TensorEngine.AbsInt.StepWitness
+import TensorEngine.AbsInt.Kinds.StepLinear
 
 namespace TensorEngine
 
@@ -30,7 +32,7 @@ theorem obl_add_dominant_identity_holds : obl_add_dominant_identity :=
   fun _ _ => AbsInt.add_kindSound
 
 theorem obl_depth_stack_identity_identity_holds : obl_depth_stack_identity_identity :=
-  fun _ _ => AbsInt.identity_kindSound "depth_stack" (by simp [AbsInt.Pre.identityKinds])
+  fun _ _ => AbsInt.identity_kindSound "depth_stack" ⟨_, rfl, rfl⟩
 
 theorem obl_scale_constant_identity_holds : obl_scale_constant_identity :=
   fun _ _ kf cHi cLo N0 => AbsInt.scale_kindSound kf cHi cLo N0
@@ -42,9 +44,13 @@ theorem obl_grouped_fresh_gaussian_identity_holds : obl_grouped_fresh_gaussian_i
   fun _ _ C => AbsInt.grouped_init_kindSound C
 
 theorem obl_identity_step_identity_holds : obl_identity_step_identity :=
-  fun _ _ => ⟨AbsInt.identity_stepKindSound "stream" (by simp [AbsInt.Pre.identityStepKinds]),
-    AbsInt.identity_stepKindSound "stop_gradient" (by simp [AbsInt.Pre.identityStepKinds]),
-    AbsInt.identity_stepKindSound "spatial_pool" (by simp [AbsInt.Pre.identityStepKinds])⟩
+  fun _ _ => AbsInt.identity_stepKindSound "stop_gradient" ⟨_, rfl, rfl⟩ ⟨_, rfl, rfl⟩
+
+theorem obl_linear_step_unchanged_input_identity_holds : obl_linear_step_unchanged_input_identity :=
+  fun _ _ C CΔ two => AbsInt.linear_step_kindSound C CΔ two
+
+theorem absint_step_witness_identity_holds : absint_step_witness_identity :=
+  AbsInt.absint_step_witness
 
 theorem obl_reshape_step_identity_holds : obl_reshape_step_identity :=
   fun _ _ => AbsInt.reshape_stepKindSound
@@ -56,9 +62,9 @@ theorem obl_reshape_bijection_identity_holds : obl_reshape_bijection_identity :=
   fun _ _ => AbsInt.reshape_kindSound
 
 theorem obl_stop_gradient_identity_identity_holds : obl_stop_gradient_identity_identity :=
-  fun _ _ => AbsInt.identity_kindSound "stop_gradient" (by simp [AbsInt.Pre.identityKinds])
+  fun _ _ => AbsInt.identity_kindSound "stop_gradient" ⟨_, rfl, rfl⟩
 
 theorem obl_stream_identity_identity_holds : obl_stream_identity_identity :=
-  fun _ _ => AbsInt.identity_kindSound "stream" (by simp [AbsInt.Pre.identityKinds])
+  fun _ _ => AbsInt.identity_kindSound "stream" ⟨_, rfl, rfl⟩
 
 end TensorEngine

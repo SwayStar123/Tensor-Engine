@@ -28,6 +28,10 @@ variable {Ω : Type*}
 def Net.Computes (X : Net Ω) (out : ℕ) (inputs : List ℕ) (exec : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ) : Prop :=
   ∀ N ω, X.val out N ω = exec N ω (inputs.map fun j => X.val j N ω)
 
+/-- The mean square is nonnegative. -/
+theorem ms_nonneg (d : ℕ) (x : ℕ → ℝ) : 0 ≤ ms d x :=
+  div_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (Nat.cast_nonneg _)
+
 /-- The tensors `js` of `X`, as an op's inputs. -/
 def Net.inputs (X : Net Ω) (js : List ℕ) : Inputs Ω := ⟨js.map X.dim, js.map X.val⟩
 
@@ -35,6 +39,10 @@ variable [MeasurableSpace Ω]
 
 /-- The expected mean square of a tensor of size `d` with entries `v`. -/
 noncomputable def ems (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (N : ℝ) : ℝ := ∫ ω, ms (d N) (v N ω) ∂μ
+
+/-- The expected mean square is nonnegative. -/
+theorem ems_nonneg (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (N : ℝ) : 0 ≤ ems μ d v N :=
+  integral_nonneg fun _ => ms_nonneg _ _
 
 variable (A : Finset String) (r : String → ℝ) (asm : String → Prop)
 

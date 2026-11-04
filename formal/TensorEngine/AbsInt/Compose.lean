@@ -91,6 +91,36 @@ theorem propagateV_sim (R : V → W → Prop) :
         refine ⟨finalW, ?_, hF⟩
         simp only [propagateV, Option.bind_eq_bind, hin, hws, hw, Option.bind_some, hW]
 
+/-- **An ok transfer's exponent is the rule's.** If each node giving a certificate `c` read known inputs `cs` on which
+    its rule gives `val c`, a run with no UNKNOWN value is matched by the rules' run on the inputs' `val`. -/
+theorem propagateV_known {C : Type} (val : C → W) (nodes : List (VNode (Except String C))) (rules : List (VNode W))
+    (hn : List.Forall₂ (fun n n' => n'.inputs = n.inputs ∧ ∀ vs c, n.rule vs = some (.ok c) →
+      ∃ cs : List C, vs = cs.map .ok ∧ n'.rule (cs.map val) = some (val c)) nodes rules)
+    (env : List C) (final : List (Except String C)) (h : propagateV (env.map .ok) nodes = some final)
+    (hknown : ∀ v ∈ final, ∃ c, v = .ok c) :
+    ∃ vals, propagateV (env.map val) rules = some vals ∧
+      List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ val c = e) final vals := by
+  let R := fun (v : Except String C) (e : W) => ∃ c, v = .ok c ∧ val c = e
+  have hsim : List.Forall₂ (fun n n' => n'.inputs = n.inputs ∧ ∀ vs ws v, List.Forall₂ R vs ws → n.rule vs = some v →
+      (∃ w, R v w) → ∃ w, n'.rule ws = some w ∧ R v w) nodes rules := by
+    refine List.Forall₂.imp (fun n n' (hnn : n'.inputs = n.inputs ∧ ∀ vs c, n.rule vs = some (.ok c) →
+      ∃ cs : List C, vs = cs.map .ok ∧ n'.rule (cs.map val) = some (val c)) =>
+        ⟨hnn.1, fun vs ws v hR hv hvk => ?_⟩) hn
+    obtain ⟨_, c, rfl, -⟩ := hvk
+    obtain ⟨cs, rfl, hc⟩ := hnn.2 vs c hv
+    rw [List.forall₂_map_left_iff] at hR
+    have hws : ws = cs.map val := by
+      clear hc hv
+      induction hR with
+      | nil => rfl
+      | cons h _ ih => obtain ⟨_, h1, h2⟩ := h; cases h1; simp [h2, ih]
+    exact ⟨val c, by rw [hws]; exact hc, c, rfl, rfl⟩
+  refine propagateV_sim R nodes rules _ final _ hsim h (fun v hv => ?_) ?_
+  · obtain ⟨c, hc⟩ := hknown v hv
+    exact ⟨val c, c, hc, rfl⟩
+  · rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+    exact List.forall₂_same.mpr fun c _ => ⟨c, rfl, rfl⟩
+
 end generic
 
 theorem propagate_eq_propagateV : ∀ (nodes : List GNode) (env : List Exp),
@@ -202,28 +232,11 @@ theorem absint_init_sound (μ : Measure Ω) (X : Net Ω) (nodes : List (Node Ω)
       exact hvs
   · intro hknown
     rw [propagate_eq_propagateV, List.map_map]
-    refine propagateV_sim (fun v e => ∃ c, v = .ok c ∧ c.exp = e) _ _ _ final _ ?_ h
-      (fun v hv => let ⟨c, hc⟩ := hknown v hv; ⟨c.exp, c, hc, rfl⟩) ?_
-    · rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
-      refine List.forall₂_same.mpr fun n _ => ⟨rfl, fun vs ws v hR hv hvk => ?_⟩
-      simp only [Option.some.injEq] at hv
-      subst hv
-      obtain ⟨_, c, hc, -⟩ := hvk
-      obtain ⟨cs, rfl, hcert⟩ := Node.transfer_ok hc
-      rw [List.forall₂_map_left_iff] at hR
-      have hws : ws = cs.map (·.exp) := by
-        clear hcert hc
-        induction hR with
-        | nil => rfl
-        | cons h _ ih => obtain ⟨_, h1, h2⟩ := h; cases h1; simp [h2, ih]
-      subst hws
-      unfold Node.certify at hcert
-      cases he : n.rule.rule (cs.map (·.exp)) with
-      | none => simp [he] at hcert
-      | some e =>
-        simp only [he, Option.map_some, Option.some.injEq] at hcert
-        exact ⟨e, he, c, hc, by rw [← hcert]; rfl⟩
-    · rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
-      exact List.forall₂_same.mpr fun c _ => ⟨c, rfl, rfl⟩
+    refine propagateV_known (·.exp) _ _ ?_ env final h hknown
+    rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+    refine List.forall₂_same.mpr fun n _ => ⟨rfl, fun vs c hc => ?_⟩
+    obtain ⟨cs, rfl, hcert⟩ := Node.transfer_ok (Option.some.inj hc)
+    obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hcert
+    exact ⟨cs, rfl, he⟩
 
 end TensorEngine.AbsInt

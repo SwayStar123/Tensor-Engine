@@ -15,22 +15,20 @@ open Rules Exp MeasureTheory ProbabilityTheory Pre
 
 variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ}
 
-/-- The kinds whose forward rule is `linearForward`. -/
-def linearKinds : List String := ["linear", "grouped"]
-
 /-- The rule's output exponent for a linear (or grouped) op at init: σ + fan_in/2 + x + factor
     (claims.LINEAR_INIT_FORWARD). -/
-theorem linear_init_rule_val {op : OpInfo} (hk : op.kind ∈ linearKinds) {js : List ℕ} {σ k x e : Exp}
+theorem linear_init_rule_val {op : OpInfo}
+    (hk : ∃ rs, Gen.forwardRules op.kind = some rs ∧ rs.forward = Gen.linearForward) {js : List ℕ} {σ k x e : Exp}
     {mu g : Option Exp} {ctx : Ctx} (hng : pretrainedShape (some ⟨some σ, mu, g⟩) = false)
     (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (h : (forwardNode op js (some ⟨some σ, mu, g⟩) ctx).rule [x] = some e) :
     val A r e = val A r σ + val A r (fans op).1 / 2 + val A r x + val A r k := by
   obtain ⟨ts, eff, hrun, -, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
+  obtain ⟨rs, hrs, hlf⟩ := hk
   have heq : (forwardPrim op [x] (some ⟨some σ, mu, g⟩) ctx).run {}
       = (Claims.LINEAR_INIT_FORWARD.exponent [("sigma", σ), ("fan_in", (fans op).1), ("x", x), ("factor", k)]).run {} := by
-    simp only [linearKinds, List.mem_cons, List.not_mem_nil, or_false] at hk
-    rcases hk with hk | hk <;> simp [forwardPrim, hk, hf, hcoh, nth, need]
+    simp [forwardPrim_gen hrs, RuleSet.runForward, hlf, Gen.linearForward, hf, hcoh, nth, need]
   rw [heq] at hrun
   simp [Claims.LINEAR_INIT_FORWARD, Claim.exponent, Claim.termValue, StateT.run, StateT.lift] at hrun
   obtain ⟨rfl, -⟩ := hrun
@@ -86,7 +84,8 @@ theorem linear_ems {μ : Measure Ω} [IsProbabilityMeasure μ] {d m : ℝ → �
     certificate of exponent `x`, the executed `Ops.linear` is within the certificate of the engine's generated forward
     rule (exponent σ + fan_in/2 + x + factor) with the constants `linearκ C`: upper `b sHi kHi hi`, lower
     `a sLo kLo lo` when the input's is declared, threshold `max N0 C.N0`. -/
-theorem linearKinds_init_kindSound {kind : String} (hkind : kind ∈ linearKinds) (C : LinearConsts) :
+theorem linearForward_init_kindSound {kind : String}
+    (hkind : ∃ rs, Gen.forwardRules kind = some rs ∧ rs.forward = Gen.linearForward) (C : LinearConsts) :
     KindSound kind (freshGaussianLinear (Ω := Ω) C) := by
   intro A r _ asm n μ ins od hk hpre cs c hcs hc
   obtain ⟨d, v, σ, k, mu, g, kf, s, W, hd, hv, hp, hng, hf, hcoh, hexec, hκ, hμ, ha, hsLo, hkLo, hrows, hb⟩ := hpre
@@ -120,7 +119,7 @@ theorem linearKinds_init_kindSound {kind : String} (hkind : kind ∈ linearKinds
     have : (0 : ℝ) < d N := lt_of_lt_of_le (by positivity) hnlo
     exact_mod_cast this
   have hq := (linear_ems (kf := kf) (hrows N hN)).2 hm hn
-  have hqx : 0 ≤ ems μ d v N := integral_nonneg fun ω => by unfold ms; positivity
+  have hqx := ems_nonneg μ d v N
   have hPσ : 0 ≤ N ^ (2 * val A r σ) := by positivity
   have hPf : 0 ≤ N ^ vf := by positivity
   have hPx : 0 ≤ N ^ (2 * val A r cx.exp) := by positivity
@@ -148,13 +147,13 @@ theorem linearKinds_init_kindSound {kind : String} (hkind : kind ∈ linearKinds
             (C.a * N ^ vf * (l' * N ^ (2 * val A r cx.exp))) := by ring
       _ ≤ _ := mul_le_mul h1 h2 (by positivity) (mul_nonneg (sq_nonneg _) (sq_nonneg _))
 
-/-- **A linear op at init is locally sound** under `Pre.freshGaussianLinear C` (`linearKinds_init_kindSound`). -/
+/-- **A linear op at init is locally sound** under `Pre.freshGaussianLinear C` (`linearForward_init_kindSound`). -/
 theorem linear_init_kindSound (C : LinearConsts) : KindSound "linear" (freshGaussianLinear (Ω := Ω) C) :=
-  linearKinds_init_kindSound (by simp [linearKinds]) C
+  linearForward_init_kindSound ⟨_, rfl, rfl⟩ C
 
 /-- **A grouped op at init is locally sound** under `Pre.freshGaussianLinear C`: its forward rule is linear's. -/
 theorem grouped_init_kindSound (C : LinearConsts) : KindSound "grouped" (freshGaussianLinear (Ω := Ω) C) :=
-  linearKinds_init_kindSound (by simp [linearKinds]) C
+  linearForward_init_kindSound ⟨_, rfl, rfl⟩ C
 
 /-! ### Non-vacuity: Gaussian weights on a growing ray -/
 

@@ -43,9 +43,9 @@ theorem reshape_rule_val (hk : op.kind = "reshape") (hng : pretrainedShape p = f
   simp
 
 /-- The rule's output exponent for a kind whose forward rule is its input: the input's. -/
-theorem identity_rule (hk : op.kind ∈ Pre.identityKinds) (hng : pretrainedShape p = false)
+theorem identity_rule (hk : ∃ rs, Gen.forwardRules op.kind = some rs ∧ rs.forward = .input 0) (hng : pretrainedShape p = false)
     (h : (forwardNode op inputs p ctx).rule [x] = some e) : e = x := by
-  obtain ⟨rs, hrs, hf⟩ := identity_rule_sets _ hk
+  obtain ⟨rs, hrs, hf⟩ := hk
   obtain ⟨ts, eff, hrun, -, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng, forwardPrim_gen hrs] at hrun
   simp [RuleSet.runForward, hf, eval, nth, need] at hrun
@@ -92,9 +92,9 @@ theorem conc_pass {μ : Measure Ω} {asm : String → Prop} {d od : ℝ → ℕ}
   simp only [hval]
   exact hh.2 N hN hN0
 
-/-- **`identity` kinds** (stream, stop_gradient, spatial_pool, depth_stack: forward rule `input 0`) executed as the
-    identity: the rule's exponent is the input's and the input's certificate holds unchanged. -/
-theorem identity_kindSound (k : String) (hk : k ∈ Pre.identityKinds) :
+/-- **Kinds whose forward rule is `input 0`** executed as the identity: the rule's exponent is the input's and the
+    input's certificate holds unchanged. -/
+theorem identity_kindSound (k : String) (hk : ∃ rs, Gen.forwardRules k = some rs ∧ rs.forward = .input 0) :
     KindSound k (Pre.identityExec (Ω := Ω)) := by
   intro A r _ asm n μ ins od hkind ⟨d, v, hd, hv, hng, hexec, hκ, hod⟩ cs c hcs hc
   obtain ⟨c0, e, h0, he, rfl⟩ := certify_one hd hv hcs hc
@@ -118,10 +118,6 @@ theorem reshape_kindSound : KindSound "reshape" (Pre.reshapeExec (Ω := Ω)) := 
   rw [← this]
   simp [Ops.reindex]
   rfl
-
-/-- The expected mean square is nonnegative. -/
-theorem ems_nonneg (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (N : ℝ) : 0 ≤ ems μ d v N :=
-  integral_nonneg fun _ => div_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (Nat.cast_nonneg _)
 
 /-- **`scale`** executed as `Ops.scaleBy` by `kf N` (`Pre.scale`: `kf²` within `[cLo, cHi] N^(2 val k)` for the rule's
     factor `k` along the ray): `E ms (kf x) = kf² E ms x`, so the output is integrable and holds the certificate with

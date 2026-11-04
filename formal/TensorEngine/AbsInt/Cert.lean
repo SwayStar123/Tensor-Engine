@@ -7,12 +7,6 @@ namespace TensorEngine.AbsInt
 
 open Rules Exp
 
-/-- A result's type: derived (two-sided or one-sided; resting on the stated assumptions, unconditional when none),
-    or not derived, naming what is missing. -/
-inductive Outcome
-  | known (twoSided : Bool) (stated : List String)
-  | unknown (missing : String)
-
 /-- A tensor's certificate: exponent, upper constant `hi`, lower constant `lo` (`some`: two-sided), width threshold
     `N0`, and the names of the stated assumptions (`assumptions.py`) it rests on. -/
 structure Cert where
@@ -25,11 +19,6 @@ structure Cert where
 /-- The certificate of exponent `e` with constants `(hi, lo, N0)`. -/
 def Cert.of (e : Exp) (k : ℝ × Option ℝ × ℝ) (stated : List String) : Cert := ⟨e, k.1, k.2.1, k.2.2, stated⟩
 
-/-- A tensor's outcome (`error m`: UNKNOWN, `m` the reason). -/
-def Cert.outcome : Except String Cert → Outcome
-  | .error m => .unknown m
-  | .ok c => .known c.lo.isSome c.stated
-
 variable (A : Finset String) (r : String → ℝ)
 
 /-- `q` lies within the certificate beyond its threshold: `q N ≤ hi N^(2 val exp)`, and `≥ lo N^(2 val exp)` with
@@ -40,23 +29,10 @@ def Holds (q : ℝ → ℝ) (c : Cert) : Prop :=
 
 variable {A r}
 
-/-- A certificate with weaker constants (larger `hi` and `N0`, smaller positive `lo` or none) still holds. -/
-theorem Holds.mono {q : ℝ → ℝ} {c c' : Cert} (h : Holds A r q c) (he : c'.exp = c.exp) (hhi : c.hi ≤ c'.hi)
-    (hN0 : c.N0 ≤ c'.N0) (hlo : ∀ l, c'.lo = some l → 0 < l ∧ ∃ l', c.lo = some l' ∧ l ≤ l') :
-    Holds A r q c' := by
-  refine ⟨fun l hl => (hlo l hl).1, fun N hN hN' => ?_⟩
-  obtain ⟨hu, hl⟩ := h.2 N hN (hN0.trans hN')
-  have hp : 0 ≤ N ^ (2 * val A r c.exp) := Real.rpow_nonneg (by linarith) _
-  rw [he]
-  refine ⟨hu.trans (mul_le_mul_of_nonneg_right hhi hp), fun l hl' => ?_⟩
-  obtain ⟨-, l', hl'', hll⟩ := hlo l hl'
-  exact (mul_le_mul_of_nonneg_right hll hp).trans (hl l' hl'')
-
-/-- A two-sided certificate (outcome `known true _`) is two-sided beyond `N0`, with a positive lower constant. -/
-theorem Holds.exact {q : ℝ → ℝ} {c : Cert} (h : Holds A r q c) (ho : c.lo.isSome) :
-    ∃ l, 0 < l ∧ ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N →
-      l * N ^ (2 * val A r c.exp) ≤ q N ∧ q N ≤ c.hi * N ^ (2 * val A r c.exp) := by
-  obtain ⟨l, hl'⟩ := Option.isSome_iff_exists.mp ho
-  exact ⟨l, h.1 l hl', fun N hN hN0 => ⟨(h.2 N hN hN0).2 l hl', (h.2 N hN hN0).1⟩⟩
+/-- A certificate held by a nonnegative quantity has a nonnegative upper constant. -/
+theorem Holds.hi_nonneg {q : ℝ → ℝ} {c : Cert} (h : Holds A r q c) (h0 : ∀ N, 0 ≤ q N) : 0 ≤ c.hi := by
+  have hN : 1 ≤ max c.N0 1 := le_max_right _ _
+  exact nonneg_of_mul_nonneg_left ((h0 _).trans (h.2 _ hN (le_max_left _ _)).1)
+    (Real.rpow_pos_of_pos (by linarith) _)
 
 end TensorEngine.AbsInt

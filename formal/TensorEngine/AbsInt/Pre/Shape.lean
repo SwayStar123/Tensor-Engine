@@ -1,6 +1,7 @@
 /- Preconditions of the shape-preserving kinds: `scale` (the executed `Ops.scaleBy` by a multiplier within explicit
    bounds of the rule's factor), `reshape` (the executed `Ops.reindex` by a bijection of the entries) and the kinds
-   whose forward rule is their input (stream, stop_gradient, spatial_pool, depth_stack: executed as the identity). -/
+   whose forward rule is their input and whose executed op keeps the entries (stream, stop_gradient, depth_stack's
+   unsqueeze). -/
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.Ops.Elementwise
 
@@ -9,9 +10,6 @@ namespace TensorEngine.AbsInt.Pre
 open Rules
 
 variable {Ω : Type*} [MeasurableSpace Ω]
-
-/-- The kinds whose generated forward rule is their input. -/
-def identityKinds : List String := ["stream", "stop_gradient", "spatial_pool", "depth_stack"]
 
 /-- The constants of a transfer that keeps the input's certificate. -/
 def passκ : List Cert → ℝ × Option ℝ × ℝ
@@ -25,7 +23,7 @@ def scaleκ (cHi cLo N0 : ℝ) : List Cert → ℝ × Option ℝ × ℝ
   | _ => (0, none, 0)
 
 /-- Identity: one input `v` of size `d`, no pretrained grown part, `exec` returns the input's entries, the output has
-    the input's size, constants `passκ` (the kind is restricted by `KindSound` to `identityKinds`). -/
+    the input's size, constants `passκ` (the kind's forward rule is its input: `identity_kindSound`). -/
 def identityExec : Precond Ω := fun _ _ n _ ins od =>
   ∃ d v, ins.dims = [d] ∧ ins.vals = [v] ∧ pretrainedShape n.op.p = false ∧
     n.exec = (fun _ _ xs => xs.headD fun _ => 0) ∧ n.κ = passκ ∧ od = d

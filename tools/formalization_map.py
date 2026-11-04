@@ -485,7 +485,7 @@ RESEARCH_AREA_REASONS = {
     "StreamTransport": ("generic normalised-stream transport lemmas behind the stated hypothesis "
                         "NORMALIZED_STREAM_TRANSPORT, not a shipped rule"),
     "CLT": "Gaussian limits of network statistics (central limit theorems), not a shipped rule",
-    "AbsInt": "abstract-interpretation soundness of the composed init derivation (composition theorem, per-kind obligations), not a shipped rule's claim",
+    "AbsInt": "abstract-interpretation soundness of the composed derivation at init and over t steps (composition theorems, per-kind obligations), not a shipped rule's claim",
 }
 
 
