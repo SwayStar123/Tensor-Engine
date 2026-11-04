@@ -63,7 +63,8 @@ theorem upperSum_keep_map (gs : List Exp) (k : Exp) (o y : Option Exp) (Gq kk qo
     y = k (W0 + G) x: the step's action k dW x (scale mu + gain + factor + x), the grown part's k G dx
     (grown + gain + factor + dx), and the init part's k W0 dx (sigma + propagation gain + dx + factor), which the
     shared channel emits to the local one (`hloc`); prop_grown routes the init part to prop and prop the grown part
-    to prop_grown (`actingRoutes`); the terms the channel keeps are bounded by `hid`. -/
+    to prop_grown (`actingRoutes`); the terms the channel keeps are bounded by `hid`. A use not under a route, or any
+    use in prop or prop_grown (`Unsplit`). -/
 theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (pg k : Exp)
@@ -78,7 +79,7 @@ theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (
       + (if ctx.channel = "shared" ∨ ctx.channel = "prop_grown" then 0 else kk N * s2 N * P N * qdx N)
       + (if ctx.channel = "prop" then 0 else Gq N * (kk N * qG N * qdx N))))
     (hloc : ∀ N : ℝ, 1 ≤ N → qloc N ≤ K * (kk N * s2 N * P N * qdx N))
-    (hplain : Plain op) :
+    (hun : Unsplit op ctx) :
     UpperSum A r q ts ∧
       (ctx.channel = "shared" → ∀ d, dx = some d → ∃ e, s'.emits = s.emits ++ [("local", e)] ∧ Upper A r qloc e) := by
   obtain ⟨nx, ndx, nmu, nG, ns2, nkk, nGq, nP⟩ := h0
@@ -100,7 +101,7 @@ theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (
     mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nG N hN)) (ndx N hN))
   have uAC := upperSum_append uA uC (q := fun N => Gq N * (kk N * qmu N * qx N) +
     Gq N * (kk N * qG N * qdx N)) (fun N _ => le_refl _)
-  rw [delta_linear_run op hk ctx st hst rk hrank gs hug pg k hf hpg x σ mu gr dx xr dr s hplain] at h
+  rw [delta_linear_run op hk ctx st hst rk hrank gs hug pg k hf hpg x σ mu gr dx xr dr s hun] at h
   by_cases hsh : ctx.channel = "shared"
   · cases dx with
     | none =>

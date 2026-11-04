@@ -129,7 +129,7 @@ theorem upperSum_linearGrown {gs : List Exp} {k : Exp} {gr : Option Exp} {Gq kk 
     change (`hidS`); the local channel its own init and grown parts plus the init part's action on the SHARED change that
     the shared call emitted (`hidL`); prop the init part's action on both propagated changes (`hidP`: its own, and the
     one the prop_grown call routed to it); prop_grown the grown part's on both (`hidG`); frozen parameters (no step)
-    outside the shared channel. -/
+    outside the shared channel. A use not under a route (`Plain`). -/
 theorem deltaChannels_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (pg k : Exp)
@@ -153,11 +153,11 @@ theorem deltaChannels_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx 
     UpperSum A r qS tS ∧ UpperSum A r qL tL ∧ UpperSum A r qP tP ∧ UpperSum A r qGr tG := by
   obtain ⟨nx, ndS, ndL, ndP, ndG, nmu, nG, ns2, nkk, nGq, nP⟩ := h0
   have e1 := delta_linear_eq op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x σ mu gr dS
-    xr dr1 hplain
-  have e2 := delta_linear_eq op hk { ctx with channel := "local" } st hst rk hrank gs hug pg k hf hpg x σ none gr dL xr dr2 hplain
-  have e3 := delta_linear_eq op hk { ctx with channel := "prop" } st hst rk hrank gs hug pg k hf hpg x σ none gr dP xr dr3 hplain
+    xr dr1 (.inl hplain)
+  have e2 := delta_linear_eq op hk { ctx with channel := "local" } st hst rk hrank gs hug pg k hf hpg x σ none gr dL xr dr2 (.inl hplain)
+  have e3 := delta_linear_eq op hk { ctx with channel := "prop" } st hst rk hrank gs hug pg k hf hpg x σ none gr dP xr dr3 (.inl hplain)
   have e4 := delta_linear_eq op hk { ctx with channel := "prop_grown" } st hst rk hrank gs hug pg k hf hpg x σ none gr dG
-    xr dr4 hplain
+    xr dr4 (.inl hplain)
   simp [deltaChannels, e1, e2, e3, e4] at h
   obtain ⟨hts, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
   simp only [Prod.mk.injEq] at hts

@@ -82,8 +82,8 @@ theorem upperSum_of_prune {q : ℝ → ℝ} {ts : List Exp} (h : UpperSum A r q 
     `g` with the input unchanged has the terms g + gain + factor + x, one per gain (a sign update's coherent and own
     gains `t0`, `t1` are its whole gains `prune [t0, t1]` unpruned, `updateGainsPart_split`). `qg` is the quantity of
     the grown part's action on the input, at most `K Gq kk qmu qx` (`hid`: n entries of size `qmu` summed with the
-    update structure's action `Gq`, as for a live step). Its only concrete instance (`WitnessGrown`) is a plain op with
-    an aligned update: no routed or sign-update witness discharges `hid`. -/
+    update structure's action `Gq`, as for a live step). Instances (`WitnessGrown`): an aligned update, plain
+    (`headFwdHyp`) and routed (`routedGrownDelta`); a sign update's (own terms emitted) has none. -/
 theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "linear") {st : String}
     {rk : Option Exp} {gs : List Exp} {pg k : Exp} (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
@@ -105,7 +105,7 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
     cases hso : op.supportOver with
     | none =>
       rw [delta_linear_run op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x σ (some g) none
-        none xr _ s hso] at hd
+        none xr _ s (.inl hso)] at hd
       simp [sumOpt_none3, linearUpdates, linearInit, linearGrown, List.map_map] at hd
       obtain ⟨rfl, rfl⟩ := hd
       simp only [List.drop_length, List.map_nil, List.append_nil]

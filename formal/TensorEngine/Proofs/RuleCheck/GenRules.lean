@@ -20,8 +20,12 @@ def fans (op : OpInfo) : Exp × Exp :=
   if op.selects then (fi.smul lookupFanIn, fo) else (fi, fo)
 
 /-- A matrix use not under a route (`support_over` absent). A routed use's change splits by coherence into the shared
-    and local channels (`primitives.linear.SPLIT_DELTA`); its per-channel soundness is open. -/
+    and local channels (`primitives.linear.SPLIT_DELTA`); only those two channels' routed soundness is open. -/
 def Plain (op : OpInfo) : Prop := op.supportOver = none
+
+/-- `Gen.linearDelta` takes its unsplit branch: a use not under a route, or a channel other than shared and local (prop
+    and prop_grown read a routed use's change unsplit). -/
+def Unsplit (op : OpInfo) (ctx : Ctx) : Prop := Plain op ∨ (ctx.channel ≠ "shared" ∧ ctx.channel ≠ "local")
 
 /-- `primitives.norm.L2_SHIFT`: a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1). -/
 def l2Shift (op : OpInfo) : RuleM Exp := do

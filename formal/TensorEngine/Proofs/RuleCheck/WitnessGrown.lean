@@ -13,6 +13,8 @@
    * `head_logits_upper`: by `forwardNode_localSound`, E y² ≤ C along the ray; `head_logits_lower`: E y² ≥ 1, so the
      exponent is attained and the grown part's term is not slack; `head_random_part_small`: the random part alone is
      ≤ 3/N.
+   * `routedGrownDelta`, `routed_run`, `routed_grown_upper`: the same head under a route meets `grownDelta_linear`'s
+     routed branch (an aligned update has no own terms, so nothing is emitted).
    What it does not show: a grown part produced by training (here a constant matrix; its alignment with the input is
    what makes n entries of size N^-1 add to Θ(1)), nor the delta rule's action claim for the structures a real
    pretraining run has (the aligned reading is the hypothesis `hid` of `grownDelta_linear`, met here exactly). -/
@@ -165,6 +167,24 @@ noncomputable abbrev qb : ℝ → ℝ := EQ WΩ wn3 (fun N ω => Ops.linear ((fu
 noncomputable abbrev qg : ℝ → ℝ := EQ WΩ wn3 (linRV wn3 wn2 (fun _ => 1) Gm X)
 noncomputable abbrev qy : ℝ → ℝ := EQ WΩ wn3 (linRV wn3 wn2 (fun _ => 1) Wfull X)
 
+/-- The grown part's action bound (`hid` of `grownDelta_linear`, aligned): n entries of size N^-1 on the input 1. -/
+theorem qg_le (N : ℝ) (hN : 1 ≤ N) : qg N ≤ 1 * ((wn2 N : ℝ) ^ 2 * ((1 : ℝ) ^ 2 * gc N ^ 2 * EQ WΩ wn2 X N)) := by
+  change EQ WΩ wn3 (linRV wn3 wn2 (fun _ => 1) Gm X) N ≤ _
+  rw [qg_eq, X_ms N hN]
+  nlinarith [sq_nonneg ((wn2 N : ℝ) * gc N)]
+
+/-- `grownDelta_linear` for a head-shaped op (aligned update, gain and propagation gain `width`). -/
+theorem alignedGrownDelta {op : OpInfo} (hk : op.kind = "linear")
+    (hst : structureOf op headCtx.assumptions = pure "aligned") (hrank : rankOf op headCtx.assumptions = pure none)
+    (hug : updateGains (fans op).1 (fans op).2 "aligned" (positionsOf op) none = pure [Mlp2.width 1])
+    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op headCtx.assumptions) = pure (Mlp2.width 1)) :
+    GrownDelta wA wr op (Mlp2.width (-1)) (Mlp2.width (-1)) headCtx [EQ WΩ wn2 X] qg :=
+  grownDelta_linear (k := Exp.one) (qmu := fun N => gc N ^ 2) (kk := fun _ => (1 : ℝ) ^ 2)
+    (Gq := fun N => (wn2 N : ℝ) ^ 2) hk hst hrank hug rfl hpg upper_gc upper_one_sq (upperSum_single n_upper_sq)
+    ⟨EQ_nonneg _ _, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _⟩ 1 qg_le
+
+theorem X_upper : Upper wA wr (EQ WΩ wn2 X) Exp.one := ⟨1, fun N hN => by rw [X_ms N hN]; simp [val_one']⟩
+
 theorem headFwdHyp : FwdHyp wA wr headOp headP headCtx [EQ WΩ wn2 X] qy := by
   have hb : FwdHypPrim wA wr headOp headP headCtx [EQ WΩ wn2 X] qb := by
     have := fwdHyp_linearInit_of_claim (A := wA) (r := wr) (op := headOp) (σ := Mlp2.width (-1)) (k := Exp.one)
@@ -172,17 +192,9 @@ theorem headFwdHyp : FwdHyp wA wr headOp headP headCtx [EQ WΩ wn2 X] qy := by
       wn3 wn2 wn3_pos (fun _ => 1) sd3 L.W0 X head_claims.hW2 head_claims.hX2 head_claims.horth head_claims.hsd
       head_claims.hind sizeTheta_wn1 upper_sd3 upper_one_sq
     exact this
-  have hd : GrownDelta wA wr headOp (Mlp2.width (-1)) (Mlp2.width (-1)) headCtx [EQ WΩ wn2 X] qg := by
-    refine grownDelta_linear (st := "aligned") (rk := none) (gs := [Mlp2.width 1]) (pg := Mlp2.width 1)
-      (k := Exp.one) (qmu := fun N => gc N ^ 2) (kk := fun _ => (1 : ℝ) ^ 2) (Gq := fun N => (wn2 N : ℝ) ^ 2)
-      rfl rfl rfl (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)) rfl
-      (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) upper_gc upper_one_sq
-      (upperSum_single n_upper_sq) ⟨EQ_nonneg _ _, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _,
-        fun N _ => sq_nonneg _⟩ 1 (fun N hN => ?_)
-    change EQ WΩ wn3 (linRV wn3 wn2 (fun _ => 1) Gm X) N ≤ 1 * ((wn2 N : ℝ) ^ 2 * ((1 : ℝ) ^ 2 * gc N ^ 2 *
-      EQ WΩ wn2 X N))
-    rw [qg_eq, X_ms N hN]
-    nlinarith [sq_nonneg ((wn2 N : ℝ) * gc N)]
+  have hd := alignedGrownDelta (op := headOp) rfl rfl rfl
+    (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+    (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))
   refine FwdHyp.grown (by decide) hb hd ⟨EQ_nonneg _ _, EQ_nonneg _ _⟩ 2 (fun N hN => ?_)
   have hle := EQ_le_two (Ω := WΩ) (m := wn3) (n := wn3)
     (linRV wn3 wn2 (fun _ => 1) Wfull X)
@@ -201,9 +213,42 @@ theorem headFwdHyp : FwdHyp wA wr headOp headP headCtx [EQ WΩ wn2 X] qy := by
 /-- By the node theorem: the logits' second moment is at most a constant along the ray. -/
 theorem head_logits_upper : Upper wA wr qy Exp.one := by
   have hloc := forwardNode_localSound (A := wA) (r := wr) wr_nonneg headFwdHyp [0]
-  have hX : Upper wA wr (EQ WΩ wn2 X) Exp.one := ⟨1, fun N hN => by
-    rw [X_ms N hN]; simp [val_one']⟩
-  exact hloc [Exp.one] Exp.one head_forward_exponent (List.Forall₂.cons hX List.Forall₂.nil)
+  exact hloc [Exp.one] Exp.one head_forward_exponent (List.Forall₂.cons X_upper List.Forall₂.nil)
+
+/-! ### The head under a route -/
+
+/-- The head under a route (`support_over` present), its input member-private or not (`private_input`). -/
+def routedOp (pv : Bool) : OpInfo := { headOp with supportOver := some (Mlp2.width 1), privateInput := pv }
+
+theorem routed_ug (pv : Bool) : updateGains (fans (routedOp pv)).1 (fans (routedOp pv)).2 "aligned"
+    (positionsOf (routedOp pv)) none = pure [Mlp2.width 1] :=
+  eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by cases pv <;> decide +kernel)
+
+theorem routed_pg (pv : Bool) : propagationGain (fans (routedOp pv)).1 (fans (routedOp pv)).2
+    (shareOf (routedOp pv) headCtx.assumptions) = pure (Mlp2.width 1) :=
+  eq_pure_of_run (pureLike_propagationGain _ _ _) (by cases pv <;> decide +kernel)
+
+/-- `grownDelta_linear`'s routed branch for the routed head (aligned: its gains are all coherent, no own part). -/
+theorem routedGrownDelta (pv : Bool) :
+    GrownDelta wA wr (routedOp pv) (Mlp2.width (-1)) (Mlp2.width (-1)) headCtx [EQ WΩ wn2 X] qg :=
+  alignedGrownDelta rfl rfl rfl (routed_ug pv) (routed_pg pv)
+
+/-- The routed delta call `GrownDelta` quantifies over succeeds (by `delta_linear_split_shared_run`): one coherent
+    term g + gain + factor + x = N^0 in the shared channel and nothing emitted, on either `private_input`. -/
+theorem routed_run (pv : Bool) :
+    (withEmits (delta (routedOp pv) [Exp.one] [none] (some ⟨some (Mlp2.width (-1)), some (Mlp2.width (-1)), none⟩)
+      { headCtx with channel := "shared" })).run {} = .ok ([Exp.one], {}) := by
+  have h := delta_linear_split_shared_run (routedOp pv) rfl _ rfl { headCtx with channel := "shared" } rfl "aligned" rfl
+    none rfl [Mlp2.width 1] [] (by simpa [updateGainsPart] using routed_ug pv) (by simp [updateGainsPart])
+    (Mlp2.width 1) (routed_pg pv) Exp.one rfl Exp.one (Mlp2.width (-1)) (Mlp2.width (-1)) [] [] {}
+  have he : (((Mlp2.width (-1)).add (Mlp2.width 1)).add Exp.one).add Exp.one = Exp.one := by decide +kernel
+  cases pv <;> simp [withEmits, StateT.run_bind, h, he]
+
+/-- The routed head's grown action is at most a constant, by its `GrownDelta` on the run above (it is (n N^-1)²,
+    `qg_eq`: the bound is attained). -/
+theorem routed_grown_upper (pv : Bool) : Upper wA wr qg Exp.one :=
+  upper_of_upperSum wr_nonneg (routedGrownDelta pv [Exp.one] (List.Forall₂.cons X_upper .nil) {} [Exp.one] {}
+    (routed_run pv)) rfl
 
 /-- The logits' second moment is at least 1: E y² ≥ (n N^-1)² ≥ 1 (the random part has mean zero). -/
 theorem head_logits_lower (N : ℝ) (hN : 1 ≤ N) : 1 ≤ qy N := by

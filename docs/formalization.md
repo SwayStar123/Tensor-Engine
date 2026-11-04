@@ -557,8 +557,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `deltaChannels_linear_sound` has no real quantity to discharge it. It needs a layer with ΔW = ΔWc + ΔWo, a
   coherent / own action claim per part and the built / CLT split of the shared change's propagation. Covered: a routed
   linear pretrained weight's grown part (`grownDelta_linear`: all-channel terms equal the plain use's up to `prune`),
-  conditional on its action bound `hid`, which no routed or sign-update witness discharges yet. Excluded
-  by `Plain` (`op.supportOver = none`): `delta_linear_run`, `delta_linear_eq`, `delta_linear_sound`,
+  conditional on its action bound `hid` (routed aligned witness: `GrownWitness.routedGrownDelta`; a sign-update one,
+  with own terms emitted, is open). `delta_linear_run`, `delta_linear_eq`, `delta_linear_sound` cover routed uses in
+  prop / prop_grown (`Unsplit`). Excluded by `Plain` (`op.supportOver = none`):
   `delta_linear_shared_aligned_sound`, `deltaChannels_linear_sound`, `deltaHyp_linear_sound`, `DeltaHyp.linear`,
   `deltaHyp_linear_of_actions`, `nodeHyp_linearInit`, `nodeHyp_linear_real`, `nodeHyp_linear_trained`,
   `nodeHyp_linear_split`. Grouped ops (routed MoE experts) have no grown theorem (`withEmits_delta_ke`).

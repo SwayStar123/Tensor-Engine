@@ -22,7 +22,8 @@ variable {A : Finset String} {r : String → ℝ}
     mu + fan_in + factor + x and grown + fan_in + factor + dx (`hsh`: its mean square is ≤ K1 (kk qmu n² qx +
     kk qG n² qdx), n = fan_in); the init part's action k W0 dx is emitted to the local channel with the scale
     sigma + propagation gain + dx + factor (`hloc`: ≤ K2 kk s2 P qdx, P of the propagation gain's scale: the
-    claims.TRANSPOSE_REUSE_ACTION / LINEAR_INIT_FORWARD reading, `hpg` the model's gain). -/
+    claims.TRANSPOSE_REUSE_ACTION / LINEAR_INIT_FORWARD reading, `hpg` the model's gain). A use not under a route
+    (`Plain`). -/
 theorem delta_linear_shared_aligned_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx)
     (hst : structureOf op ctx.assumptions = pure "aligned") (rk : Option Exp)
     (hrank : rankOf op ctx.assumptions = pure rk) (hch : ctx.channel = "shared") (pg k : Exp)
