@@ -25,11 +25,14 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import functools
 import math
 from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
+
+import numpy as np
 
 from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, Stated, Structure)
@@ -451,9 +454,18 @@ class Transform:
         return getattr(self, "rank", None) == "auto"
 
     def rank_reading(self, geometry: ParamGeometry) -> RankReading | None:
-        """The rank reading (`read_rank`) its exponents at this geometry rest on: its ``rank`` field's, if "auto"; None:
-        it reads none."""
-        return read_rank(geometry) if self.unresolved_rank else None
+        """The rank reading (`read_rank`) its exponents at this geometry rest on: its ``rank`` field's, if "auto", with
+        its lag lift at the base use count (`lag_count`, its own filters); None: it reads none."""
+        if not self.unresolved_rank:
+            return None
+        uses = _outer_products(geometry)[0].base
+        return read_rank(geometry, None if uses is None else lag_count(self, None, uses))
+
+    def lag_response(self, t: int, betas, uses: int):
+        """Its rank-dependent map's per-lag amplitudes a_0..a_(t-1) at step t on a history of unit fresh lags of
+        ``uses`` orthonormal directions each (`LAG_LIFT`), a numpy array; None: not derived (no per-lag response, or one
+        resting on ``betas`` when they are None: the param group's, unknown at derivation)."""
+        return None
 
     def _read_rank(self, geometry: ParamGeometry):
         """Its rank with "auto" read off ``geometry`` (`rank_reading`)."""
@@ -1171,7 +1183,6 @@ class Elementwise(Transform):
     def correlation_map(self, rows, cols):
         if self.damped:          # every estimator: a slowly varying positive rescaling of the filtered gradient
             return _linear_map(rows, cols)
-        import numpy as np
         return lambda rho: 2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0))     # sign, exact
 
 
@@ -1219,43 +1230,59 @@ RANK_READING = Stated(
     "terms per step summed over its uses (a routed member's: the share k / N selecting it), capped by the distinct "
     "inputs they read (a vocab smaller than the width), b_in, b_out its read fans; the regime of the smallest term "
     "there is derived. Past a crossover (`Derivation.crossovers`) another term is the smallest and its regime's "
-    "exponents apply: the derived ones do not transfer across it. A momentum history lifts R by its lag count, not "
-    "modelled (todo P0.5 (e)).")
+    "exponents apply: the derived ones do not transfer across it. Exponents and crossover ratios are read at step one "
+    "(one lag); past it the momentum history lifts R by the lag count (`LAG_LIFT`), the R term's constant.")
+
+LAG_LIFT = Stated(
+    "lag lift",
+    "Past step one the rank-dependent map acts on a filtered history whose lags bring fresh directions (orthogonal "
+    "while t R stays below the fans): its update is sum_k a_k U_k V_k^T over lag k's R directions, a_k the map's "
+    "per-lag amplitude (`Transform.lag_response`, from its declared filters), so the counted R is L R with "
+    "L = sum_k a_k^2 / a_0(1)^2 (`lag_count`, stationary). The input-set cap is not lifted (every lag reads the same "
+    "inputs). L is constant along the graph's axes (the betas do not scale with them); it moves with the memory clocks "
+    "along batch and duration, which `sde.parameter_schedules` refuses for a counted rank under non-fixed memory. None "
+    "where the map has no per-lag response or it rests on the param group's betas (not known at derivation).")
 
 
 @dataclass(frozen=True)
 class RankCrossing:
     """Along ``axis`` the derived rank exponent ``derived`` holds only ``holds`` ("below" / "above") ``ratio`` times the
-    base, where the terms ``counts`` meet; on the other side the rank grows with exponent ``other``."""
+    base (at step one), where the terms ``counts`` meet; on the other side the rank grows with exponent ``other``.
+    ``constant``: the meeting terms' constants' ratio past step one (the lag lift if R meets another term; None: not
+    derived)."""
     axis: str
     holds: str
     derived: Fraction
     other: Fraction
     ratio: float
     counts: tuple[BaseCount, ...]
+    constant: float | None = 1.0
 
 
 @dataclass(frozen=True)
 class RankReading:
     """`read_rank`'s result: ``rank`` "full" (a fan is the smallest term at the base), "one" or a Mono (R is);
     ``base``: r at the base build; ``crossings``: where its exponents stop holding; ``stated``: what the reading rests
-    on."""
+    on; ``lags``: the lag lift L of R (`LAG_LIFT`; None: not derived)."""
     rank: str | Mono
     base: int
-    crossings: tuple[RankCrossing, ...] = ()
-    stated: tuple[Stated, ...] = (RANK_READING,)
+    crossings: tuple[RankCrossing, ...]
+    stated: tuple[Stated, ...]
+    lags: float | None
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
-        """The crossings as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives")."""
+        """The crossings as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives"), the
+        lag lift their terms' constant."""
         return tuple(Crossover(tensor, "delta", c.axis, RANK_READING.name, "alternatives", c.derived, c.other,
-                               c.counts, c.ratio, 1, 1.0, (), True, self.stated, c.holds)
+                               c.counts, c.ratio, 1, c.constant, (), True, self.stated, c.holds)
                      for c in self.crossings)
 
 
-def read_rank(geometry: ParamGeometry) -> RankReading:
+def read_rank(geometry: ParamGeometry, lags: float | None) -> RankReading:
     """The gradient's rank r = min(R, b_in, b_out) read at the base build (`RANK_READING`): R the use count and the
-    distinct-input cap, b_in / b_out the read fans. The term smallest at the base (ties: the smallest exponent along
-    the axis, then R; refused where no tied term is smallest along every axis) gives the reading: a fan "full"
+    distinct-input cap, b_in / b_out the read fans; ``lags``: the use count's lift past step one (`LAG_LIFT`). The term
+    smallest at the base (ties: the smallest exponent along the axis, then R; refused where no tied term is smallest
+    along every axis) gives the reading: a fan "full"
     (r = min(b_in, b_out) by exponents), R its Mono (`counted_rank` takes its min with the fans). Along each axis r
     follows the smallest term, its exponent falling at each meeting; the crossings bound the stretch on which it has
     the derived exponent."""
@@ -1289,7 +1316,30 @@ def read_rank(geometry: ParamGeometry) -> RankReading:
         fans = (geometry.read_fan_in.get(axis), geometry.fan_out.get(axis))     # `counted_rank` along the axis
         derived = min(fans) if cap is None else min(*fans, cap.get(axis))
         crossings += _crossings(axis, derived, chosen[axis][0], [count for count, _ in terms])
-    return RankReading(rank, base, tuple(crossings), stated)
+    crossings = [dataclasses.replace(c, constant=lags) if uses in c.counts else c for c in crossings]
+    return RankReading(rank, base, tuple(crossings), (*stated, LAG_LIFT), lags)
+
+
+@functools.lru_cache(maxsize=None)
+def lag_count(transform: Transform, betas, uses: int, steps: int | None = None) -> float | None:
+    """L = sum_k a_k(t)^2 / a_0(1)^2 (`LAG_LIFT`) of ``transform``'s `lag_response` at step ``steps`` (None: the
+    stationary limit, refused where the response is not summable); None where the response is not derived."""
+    first = transform.lag_response(1, betas, uses)
+    if first is None:
+        return None
+
+    def at(t):
+        return float(np.sum(transform.lag_response(t, betas, uses) ** 2) / first[0] ** 2)
+    if steps is not None:
+        return at(steps)
+    t, count = 64, at(64)
+    while t < 1 << 20:
+        t *= 2
+        longer = at(t)
+        if abs(longer - count) <= 1e-9 * longer:
+            return longer
+        count = longer
+    raise ValueError(f"transform {transform.name}: its lag response is not summable (no stationary lag count)")
 
 
 def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, ...]]:
@@ -1443,9 +1493,8 @@ class Orthogonal(Transform):
     directions, R the gradient's rank per step (at most its hard outer-product terms). Damping normalises G by
     ||G||_F + eps; vectors run Adam.
     ``rank``: R. "full" (default): R >= every fan; "one": R = 1 (O(1) examples a step; the Tensor Programs limit); a
-    Mono: R grows like it; "auto": read off the graph (`read_rank`). A fixed momentum's history lifts a bounded
-    multiple of R (k* lags, independent of step and width); slow memory, whose k* grows with the horizon, is rejected
-    for every R but "full".
+    Mono: R grows like it; "auto": read off the graph (`read_rank`). Its momentum history lifts R by the lag count
+    (`LAG_LIFT`: lags the quintic lifts, independent of step and width past the horizon).
     ``branch``: "polar" (default, `orthogonal_saturated_branch`): unit singular values, entries
     sqrt(r / (fan_in fan_out)); "linear" (`ORTHOGONAL_LINEAR_BRANCH`): a^K G / ||G||_F, entries 1/sqrt(fan_in fan_out),
     on a diffuse input law only. A fixed counted rank is polar (a given fixed R refuses "linear")."""
@@ -1474,10 +1523,6 @@ class Orthogonal(Transform):
         except ValueError:
             raise ValueError(f"transform {self.name}: unknown momentum form {self.form!r}") from None
         object.__setattr__(self, "rank", _checked_rank("Orthogonal", self.rank))
-        if self.rank != "full" and self.memory_class is MemoryClass.SLOW:
-            raise ValueError(f"Orthogonal rank {self.rank!r} with slow memory: R counts one step's directions, and the "
-                             "momentum history lifts ~1 / (1 - momentum) steps of them, a count that grows with the "
-                             "horizon")
         if self.branch not in ("polar", "linear"):
             raise ValueError(f"Orthogonal branch {self.branch!r}: 'polar' or 'linear'")
         if self.rank == "one" and self.branch == "linear":
@@ -1550,6 +1595,12 @@ class Orthogonal(Transform):
 
     def filtered(self, g, state, betas):
         return self.form.step(g, state, self.momentum)
+
+    def lag_response(self, t, betas, uses):
+        """The executed quintic of lag k's normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F)."""
+        from .newton_schulz import newton_schulz_polynomial
+        h = self.momentum_filter(betas)(np.arange(t))
+        return newton_schulz_polynomial(h / (np.linalg.norm(h) * math.sqrt(uses)))
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
@@ -1786,6 +1837,15 @@ class Kronecker(Transform):
         self._executed()
         return Filter.ema(betas[0])
 
+    def lag_response(self, t, betas, uses):
+        """h_k w_k^-(e_left + e_right): lag k's bias-corrected first moment h_k over its statistics' weight w_k on both
+        sides (EMAs of beta1, beta2), at a step whose inverse roots are current (stale roots divide a newer lag by eps)."""
+        if betas is None or self.block is not None:
+            return None
+        k = np.arange(t)
+        h, w = (Filter.ema(beta)(k) / (1 - beta ** t) for beta in betas)
+        return h * w ** -(self.e_left + self.e_right)
+
     def correlation_map(self, rows, cols):
         self._executed()
         return _linear_map(rows, cols)
@@ -1813,7 +1873,8 @@ class Rotated(Transform):
     `gradient_spectrum.participation` gives the finite-width value).
     ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided "one" only (given, or read by
     "auto": another reading is refused).
-    Vectors run Adam. Executed two-sided and unblocked."""
+    Vectors run Adam. Executed two-sided and unblocked. No `lag_response`: its second moment stays in the coordinates
+    it was accumulated in, which a basis refresh reorders, so past step one an older lag is divided by ~eps."""
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks

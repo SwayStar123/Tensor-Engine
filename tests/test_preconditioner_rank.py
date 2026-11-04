@@ -53,10 +53,11 @@ def _counted(base_uses, uses=None):
 
 
 def _crossovers_follow_the_reading(d, graph):
-    """Each hidden use's change row carries its parameter's reading's crossovers (`read_rank`, declared counts)."""
+    """Each hidden use's change row carries its parameter's reading's crossovers (`read_rank`, declared counts), with no
+    lag lift: Shampoo's filters are the param group's betas, SOAP has no per-lag response (`calculus.LAG_LIFT`)."""
     geometry = param_geometry(graph)
     for w in HIDDEN:
-        expected = read_rank(geometry[w]).crossovers_at(w)
+        expected = read_rank(geometry[w], None).crossovers_at(w)
         assert set(expected) <= set(d.crossovers.get(("delta", w), ())), w
 
 
@@ -76,7 +77,7 @@ def test_uses_above_the_fans_read_full_rank_with_its_crossover(name):
     assert all({FULL_RANK_GRADIENT, RANK_READING} <= set(d.param_stated[w]) for w in HIDDEN)
     _crossovers_follow_the_reading(d, graph())
     for w in HIDDEN:
-        (crossing,) = read_rank(param_geometry(graph())[w]).crossings
+        (crossing,) = read_rank(param_geometry(graph())[w], None).crossings
         g = param_geometry(graph())[w]
         assert (crossing.holds, crossing.ratio) == ("below", 512 / min(g.base_read_fan_in, g.base_fan_out))
 
@@ -97,7 +98,7 @@ def test_uses_below_the_fans_read_the_use_count(name, rho):
     geometry = param_geometry(graph())
     _crossovers_follow_the_reading(d, graph())
     for w in HIDDEN:
-        assert read_rank(geometry[w]).rank == rho
+        assert read_rank(geometry[w], None).rank == rho
         fans = geometry[w].fan_in.min(geometry[w].fan_out)
         counted = fans.min(rho)
         assert d.params[w].structure is Structure.FLAT
