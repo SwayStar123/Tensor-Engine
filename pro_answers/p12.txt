@@ -1,0 +1,2176 @@
+# The requested exponent-only composition theorem is false
+
+**Proved.** The graph, tensor exponents, optimizer homogeneity, normalization type, and scalar participation counts do **not** determine the scaling of a general sequence-mixing program. This fails already at initialization, including for bounded inputs and a softmax kernel.
+
+There is a sound compositional replacement, but its primitive interface must retain more information:
+
+- joint or conditional moments at contractions;
+- value ranges or suitable moment bounds for nonlinear maps;
+- directional update effects, including parameter sharing;
+- spectral geometry for spectral normalizers;
+- quantitative bounds uniform in every axis being sent to infinity.
+
+Below I give:
+
+1. a complete counterexample to the proposed summaries;
+2. exact forward, backward, and update rules for the primitives;
+3. a quantitative composition theorem under explicit certificates;
+4. the sequence-length and depth learning-rate laws that actually follow;
+5. a two-layer scan with a fully proved feature-learning limit, learning-rate transfer, and joint width–length limit;
+6. the additional obstructions for selective models, delta rules, and recurrent gates.
+
+All mathematical results below are labelled **proved**, including conditional results whose hypotheses are explicitly stated. I use no numerical evidence.
+
+---
+
+## 1. What a scaling statement means
+
+**Definition.** For a random vector \(X\in\mathbb R^d\), write
+
+\[
+\|X\|_{\mathrm{rms},2}
+=
+\left(\mathbb E\frac{\|X\|_2^2}{d}\right)^{1/2}.
+\]
+
+A statement \(X=\Theta(s)\) means explicit positive constants bound this normalized RMS above and below by multiples of \(s\). When a statement instead holds on a specified event, I say so.
+
+Two corrections to the proposed desiderata are necessary.
+
+**Proved.**
+
+1. Raw gradients need not be \(\Theta(1)\) in μP. For example, a readout
+   \[
+   f=\frac1n\sum_i c_i h_i
+   \]
+   has \(\partial f/\partial c_i=h_i/n\). The normalized gradient can have a nontrivial limit while the raw gradient vanishes.
+
+2. μP permits selected initial quantities to vanish. In particular, independent order-one queries and keys with the usual μP score multiplier \(1/d\) give initial attention logits of size \(d^{-1/2}\). Requiring every initial intermediate to be \(\Theta(1)\) excludes this familiar μP construction. The official μP implementation explicitly identifies vanishing initial outputs and attention logits as permitted cases. [GitHub](https://github.com/microsoft/mup/blob/main/README.md?utm_source=chatgpt.com)
+
+Thus a correct specification separates:
+
+- boundedness;
+- nondegeneracy of selected features and observables;
+- nondegeneracy of specified update effects.
+
+A nonzero lower bound on every update also requires a nonzero loss signal: at a stationary point, a gradient-based update can be zero.
+
+---
+
+# 2. A complete impossibility theorem
+
+## Theorem 1 — Separate kernel statistics and input covariance are insufficient
+
+**Proved.** There are two input laws with:
+
+- the same primitive graph;
+- the same complete input temporal covariance;
+- the same joint law of the kernel;
+- the same joint law of the values being contracted;
+- the same distribution of \(P_{\mathrm{eff}}\);
+
+but whose outputs have different sequence-length exponents.
+
+### Construction
+
+At each position, let the input be
+
+\[
+x_s=(\epsilon_s,\nu_s,\zeta_s).
+\]
+
+Compare two laws, independently sampled over positions:
+
+- **Law I:** all three coordinates are independent Rademachers;
+- **Law II:** \(\epsilon_s,\nu_s\) are independent Rademachers and
+  \(\zeta_s=\epsilon_s\nu_s\).
+
+Under both laws,
+
+\[
+\mathbb E x_s=0,\qquad
+\mathbb E[x_sx_s^\top]=I_3,
+\qquad
+\operatorname{Cov}(x_s,x_r)=0\quad(s\ne r).
+\]
+
+Use the same graph under both laws:
+
+\[
+v_s=\epsilon_s\nu_s,
+\qquad
+z_s=\log(1+\zeta_s/2),
+\qquad
+p_s=\frac{e^{z_s}}{\sum_r e^{z_r}},
+\qquad
+Y_T=\sum_s p_s v_s.
+\]
+
+This is an elementwise product followed by a softmax position contraction. All inputs and scores are uniformly bounded.
+
+The kernel is explicitly
+
+\[
+p_s=\frac{1+\zeta_s/2}{T+\frac12\sum_r\zeta_r}.
+\]
+
+The processes \((v_s)_s\) and \((\zeta_s)_s\) are each IID Rademacher under both laws. Consequently the kernel law, value law, and participation-count law are identical.
+
+### Law I
+
+Conditional on the kernel, the values remain independent centered Rademachers. Therefore
+
+\[
+\mathbb E[Y_T^2\mid p]=\sum_s p_s^2.
+\]
+
+Since \(\sum_s p_s=1\) and \(p_s\le 3/T\),
+
+\[
+\frac1T\le \mathbb E Y_T^2\le \frac3T.
+\tag{2.1}
+\]
+
+Thus \(Y_T=\Theta(T^{-1/2})\).
+
+### Law II
+
+Here \(v_s=\zeta_s\). Set \(m_T=T^{-1}\sum_s\zeta_s\). Then
+
+\[
+Y_T=\frac{m_T+1/2}{1+m_T/2}.
+\]
+
+On \(|m_T|\le1/4\),
+
+\[
+Y_T\ge \frac{2}{9}.
+\]
+
+Chebyshev gives
+
+\[
+\Pr(|m_T|>1/4)\le \frac{16}{T}.
+\]
+
+Also \(|Y_T|\le1\), since it is a convex combination of signs. Hence, for every \(T\ge32\),
+
+\[
+\frac{2}{81}\le \mathbb E Y_T^2\le1.
+\tag{2.2}
+\]
+
+Thus \(Y_T=\Theta(1)\). ∎
+
+### Consequence
+
+**Proved.** No rule using only the listed separate summaries can distinguish these cases. The missing quantity is the **joint dependence between kernel and values**, equivalently appropriate conditional value moments.
+
+This is a failure at initialization, so adding optimizer invariants cannot repair it.
+
+---
+
+## Theorem 2 — Pure power exponents are not sufficient even for a diagonal scan
+
+**Proved.** Let \(a\) be uniform on \((0,1)\), independent of IID centered unit-variance \(U_t\), and define
+
+\[
+h_T=\sum_{j=0}^{T-1}a^j U_{T-j}.
+\]
+
+Then
+
+\[
+\mathbb E h_T^2
+=
+\sum_{j=0}^{T-1}\frac1{2j+1}.
+\tag{2.3}
+\]
+
+In particular, for every \(T\ge1\),
+
+\[
+\frac12\log(T+1)
+\le
+\mathbb E h_T^2
+\le
+1+\log T.
+\tag{2.4}
+\]
+
+**Proof.** Conditional independence removes cross terms, and
+\(\mathbb E a^{2j}=1/(2j+1)\). Compare the resulting sum with
+\(\frac12\sum_{j=1}^T1/j\) and \(\sum_{j=1}^T1/j\), then use the elementary integral bounds for harmonic sums. ∎
+
+The state scale is \(\sqrt{\log T}\). No pure power of \(T\) normalizes it to \(\Theta(1)\).
+
+**Therefore the engine must support nonmonomial scale functions, or restrict decay spectra sufficiently to exclude them.**
+
+---
+
+# 3. The exact primitive calculus
+
+The useful common operation is a contraction over an index set. The index can represent width, state size, positions, heads, or residual blocks.
+
+## Lemma 3 — Contraction moment identity
+
+**Proved.** Let \(w\in\mathbb R^d\) be deterministic and \(U\in\mathbb R^d\) have mean \(m\) and covariance \(\Gamma\). Then
+
+\[
+\boxed{
+\mathbb E(w^\top U)^2
+=
+(w^\top m)^2+w^\top\Gamma w.
+}
+\tag{3.1}
+\]
+
+If \(w\) is random, then
+
+\[
+\boxed{
+\mathbb E(w^\top U)^2
+=
+\mathbb E\!\left[
+\bigl(w^\top\mathbb E[U\mid w]\bigr)^2
++
+w^\top\operatorname{Cov}(U\mid w)w
+\right].
+}
+\tag{3.2}
+\]
+
+**Proof.** Expand the finite sum in the deterministic case. For the random case, apply the deterministic identity conditionally and take expectations. ∎
+
+This is the exact forward scaling rule for P1, P3, state contractions in P5, and each contraction inside P4.
+
+### Participation counts
+
+For nonnegative nonzero weights, set
+
+\[
+S_1=\sum_s w_s,\qquad S_2=\sum_s w_s^2.
+\]
+
+**Proved.**
+
+\[
+P_{\mathrm{eff}}=\frac{S_1^2}{S_2},
+\qquad
+1\le P_{\mathrm{eff}}\le d.
+\tag{3.3}
+\]
+
+For \(U_s=\mu+\sigma\xi_s\), with \(\mathbb E\xi_s=0\) and correlation matrix \(R\),
+
+\[
+\mathbb E(w^\top U)^2
+=
+\mu^2S_1^2+\sigma^2w^\top Rw.
+\tag{3.4}
+\]
+
+The correlation-adjusted count is
+
+\[
+\boxed{
+P_{\mathrm{corr}}(w,R)
+=
+\frac{S_1^2}{w^\top Rw},
+}
+\tag{3.5}
+\]
+
+when the denominator is positive. It is the reciprocal variance factor of the normalized weighted average.
+
+The structural part is \(w\), including its signs and amplitudes. The statistical part is the conditional mean and covariance of the actual contracted values.
+
+For signed or complex kernels, \(S_1\) can cancel. Equation (3.1), with conjugation in the complex case, remains valid; a scalar positive-weight participation count no longer summarizes the contraction.
+
+Also, a variance of order \(d\) establishes a **CLT-sized fluctuation**, not a central limit theorem. Gaussian convergence requires additional hypotheses.
+
+---
+
+## 3.1 Forward and backward rules
+
+**Proved.** The following are exact identities. Any forward multiplier multiplies the corresponding backward expressions as well.
+
+| Primitive | Forward | Backward |
+|---|---|---|
+| P1: prefix sum | \(c_t=\sum_{r\le t}x_r\) | \(\bar x_r=\sum_{t\ge r}\bar c_t\) |
+| P2: scalar map | \(z=f(x)\) | \(\bar x=f'(x)\bar z\) |
+| P3: kernel contraction | \(y_t=\sum_sK_{t,s}u_s\) | \(\bar u_s=\sum_tK_{t,s}\bar y_t\), \(\bar K_{t,s}=\langle\bar y_t,u_s\rangle\) |
+| P4: state read | \(y=S q\) | \(\bar S=\bar yq^\top\), \(\bar q=S^\top\bar y\) |
+| P4: outer product | \(S\mathrel{+}=v k^\top\) | \(\bar v=\bar S k\), \(\bar k=\bar S^\top v\) |
+| P5: gate | \(z=g\odot u\) | \(\bar g=\bar z\odot u\), \(\bar u=\bar z\odot g\) |
+| P5: state readout | \(y=\sum_jC_jh_j\) | \(\bar C_j=\bar y h_j\), \(\bar h_j=\bar y C_j\) |
+
+**Proof.** Expand the differential of each finite sum or product and collect coefficients of its input differentials. ∎
+
+Two consequences matter.
+
+**Proved.**
+
+- Forward position scaling uses kernel **rows**; backward position scaling uses kernel **columns**. One forward participation count does not determine the backward rule.
+- A shared parameter’s gradient adds contributions from every use. Its scaling depends on the correlations of those contributions and on whether the loss is summed or averaged over positions.
+
+For example, changing a sum loss to a mean loss multiplies every raw gradient by \(1/T\).
+
+---
+
+## 3.2 P2 needs value information
+
+## Lemma 4 — Interval certificates for nonlinear maps
+
+**Proved.** On an interval \([-M,M]\),
+
+\[
+e^{-M}\le e^x\le e^M,\qquad
+e^{-M}\le (e^x)'\le e^M,
+\]
+
+\[
+\frac1{1+e^M}
+\le \operatorname{softplus}'(x)\le1,
+\]
+
+and
+
+\[
+\frac{e^{-M}}{(1+e^{-M})^2}
+\le \sigma'(x)\le\frac14.
+\]
+
+For \(x\in[m,M]\), \(m>0\),
+
+\[
+\frac1M\le (\log x)'\le\frac1m.
+\]
+
+Corresponding second-derivative upper bounds are
+
+\[
+e^M,\qquad \frac14,\qquad \frac14,\qquad \frac1{m^2}.
+\]
+
+These follow by differentiation and elementary monotonicity. ∎
+
+Such certificates support finite-update bounds through the mean-value theorem and Taylor’s theorem.
+
+An RMS statement \(X=\Theta(1)\) is insufficient for accepting \(\exp X\).
+
+**Proved counterexample.** Let \(X_m=1\) with probability \(1-e^{-m}\), and \(X_m=m+1\) otherwise. For \(m\ge1\),
+
+\[
+1\le \mathbb E X_m^2\le3,
+\qquad
+\mathbb E e^{2X_m}\ge e^{m+2}.
+\tag{3.6}
+\]
+
+The first inequality follows from
+\(e^m\ge1+m+m^2/2\); the second follows from the exceptional event.
+
+Thus the proposed P2 guard is sound only if “\(\Theta(1)\) argument” includes an adequate range or exponential-moment certificate.
+
+---
+
+## 3.3 Exact scan-kernel sensitivities
+
+Assume \(h_0=0\), write \(\ell_r=\log a_r\), and define
+
+\[
+K_{t,s}
+=
+\exp\left(\sum_{r=s+1}^t\ell_r\right).
+\]
+
+## Lemma 5 — Shared and unshared gate derivatives
+
+**Proved.**
+
+\[
+\boxed{
+\frac{\partial K_{t,s}}{\partial \ell_j}
+=
+\mathbf 1_{\{s<j\le t\}}K_{t,s}.
+}
+\tag{3.7}
+\]
+
+If every \(\ell_r\) equals one shared parameter \(\ell\), then
+
+\[
+\boxed{
+\frac{\partial K_{t,s}}{\partial\ell}
+=
+(t-s)K_{t,s}.
+}
+\tag{3.8}
+\]
+
+For an arbitrary parameter \(p\),
+
+\[
+\boxed{
+\partial_pK_{t,s}
+=
+K_{t,s}\sum_{r=s+1}^t\partial_p\ell_r.
+}
+\tag{3.9}
+\]
+
+For a finite gate change,
+
+\[
+K^+_{t,s}
+=
+K_{t,s}e^{d_{t,s}},
+\qquad
+d_{t,s}=\sum_{r=s+1}^t(\ell_r^+-\ell_r).
+\tag{3.10}
+\]
+
+If \(|d_{t,s}|\le R\),
+
+\[
+e^{-R}|d_{t,s}|
+\le
+\left|\frac{K^+_{t,s}}{K_{t,s}}-1\right|
+\le e^R|d_{t,s}|,
+\tag{3.11}
+\]
+
+and
+
+\[
+\left|e^{d_{t,s}}-1-d_{t,s}\right|
+\le\frac12e^R d_{t,s}^2.
+\tag{3.12}
+\]
+
+**Proof.** Differentiate the exponential of a finite sum. For the finite-change inequalities, use
+\(e^d-1=d\int_0^1e^{ud}\,du\) and the integral Taylor remainder. ∎
+
+The full output differential is
+
+\[
+dy_t
+=
+\sum_s K_{t,s}\,du_s
++
+\sum_s u_s\,dK_{t,s}.
+\tag{3.13}
+\]
+
+Both terms are necessary when the same parameter controls decay and injection.
+
+The corresponding finite difference is
+
+\[
+\Delta y
+=
+K\,\Delta u+\Delta K\,u+\Delta K\,\Delta u.
+\tag{3.14}
+\]
+
+The last term cannot generally be discarded in a finite feature-learning update.
+
+---
+
+# 4. Sequence-length scaling: what is actually forced
+
+## Theorem 6 — A fixed context fraction determines integrated decay
+
+**Proved.** For a homogeneous gate \(a_T=e^{-\lambda_T}\), requiring
+
+\[
+a_T^T=r,\qquad 0<r<1,
+\]
+
+is equivalent to
+
+\[
+\boxed{\lambda_T=\frac{-\log r}{T}.}
+\tag{4.1}
+\]
+
+For \(\lambda_T=A_T\Delta_T\), this determines the product \(A_T\Delta_T\), not its allocation between \(A_T\) and \(\Delta_T\).
+
+For an inhomogeneous gate, the corresponding condition is on
+
+\[
+\sum_{r=s+1}^t\lambda_r,
+\]
+
+not on every individual \(\lambda_r\).
+
+**Proof.** Take logarithms of the kernel. ∎
+
+**Proved.** Bounded forward activations alone do not force (4.1). A fixed \(a<1\) has a fixed memory horizon and can have uniformly bounded states. The additional requirement that a nonvanishing fraction of the context remain influential forces the macroscopic integrated decay to stay of order one.
+
+A convenient parameterization is
+
+\[
+\boxed{\lambda_t=\frac{\rho(z_t)}{T},}
+\tag{4.2}
+\]
+
+where a certificate ensures
+
+\[
+0<c_-\le \rho(z_t)\le c_+<\infty.
+\]
+
+Then, deterministically,
+
+\[
+e^{-c_+(t-s)/T}
+\le K_{t,s}
+\le e^{-c_-(t-s)/T}.
+\tag{4.3}
+\]
+
+This keeps the deterministic \(1/T\) factor outside the value-dependent map.
+
+---
+
+## 4.1 State normalization depends on temporal correlation
+
+Take
+
+\[
+a=e^{-c/T},\qquad c\in[c_-,c_+],
+\qquad
+h_T=\gamma_T\sum_{j=0}^{T-1}a^jU_{T-j}.
+\]
+
+**Proved.** Since \(e^{-c_+}\le a^j\le1\),
+
+| Input law | Explicit terminal RMS bounds | Required \(\gamma_T\) |
+|---|---|---|
+| IID, centered, variance one | \(e^{-c_+}|\gamma_T|\sqrt T\le\|h_T\|_2\le|\gamma_T|\sqrt T\) | \(T^{-1/2}\) |
+| \(U_t=Z\), \(\mathbb EZ^2=1\) | \(e^{-c_+}|\gamma_T|T\le\|h_T\|_2\le|\gamma_T|T\) | \(T^{-1}\) |
+| \(U_t=(-1)^tZ\) | \(\frac{1-e^{-c_-}}2|\gamma_T|\le\|h_T\|_2\le|\gamma_T|\) | \(1\) |
+
+The first two rows follow from Lemma 3. For the third,
+
+\[
+\left|\sum_{s=1}^T a^{T-s}(-1)^s\right|
+=
+\frac{|1-(-a)^T|}{1+a}.
+\]
+
+There is no universal temporal injection exponent.
+
+For the positive geometric kernel,
+
+\[
+P_{\mathrm{eff}}
+=
+\frac{1+a}{1-a}\frac{1-a^T}{1+a^T},
+\tag{4.4}
+\]
+
+and
+
+\[
+e^{-2c_+}T\le P_{\mathrm{eff}}\le T.
+\]
+
+These kernel facts are compatible with all three rows: the input correlation still matters.
+
+### The initial boundary
+
+**Proved.** With zero initial state and IID inputs normalized by \(T^{-1/2}\),
+
+\[
+e^{-c_+}\sqrt{t/T}
+\le \|h_t\|_2\le \sqrt{t/T}.
+\tag{4.5}
+\]
+
+A nonzero lower bound uniform over every prefix is impossible. It holds on \(t\ge\rho T\), with lower constant \(e^{-c_+}\sqrt\rho\).
+
+---
+
+## 4.2 Shared-rate gradients and learning rates
+
+## Lemma 7 — Explicit temporal sensitivity
+
+**Proved.** Let \(T\ge2\), let \(U_t\) be independent centered unit-variance variables, and set
+
+\[
+h_T(\lambda)
+=
+T^{-1/2}\sum_{j=0}^{T-1}e^{-\lambda j}U_{T-j},
+\qquad
+\lambda=\frac cT.
+\]
+
+Then
+
+\[
+e^{-c_+}\le\|h_T\|_2\le1,
+\]
+
+\[
+\boxed{
+\frac{e^{-c_+}}{\sqrt8}T
+\le
+\|\partial_\lambda h_T\|_2
+\le
+\frac{T}{\sqrt3},
+}
+\tag{4.6}
+\]
+
+and, writing \(\theta=\log\lambda\),
+
+\[
+\boxed{
+\frac{c_-e^{-c_+}}{\sqrt8}
+\le
+\|\partial_\theta h_T\|_2
+\le
+\frac{c_+}{\sqrt3}.
+}
+\tag{4.7}
+\]
+
+**Proof.**
+
+\[
+\partial_\lambda h_T
+=
+-T^{-1/2}\sum_jj e^{-\lambda j}U_{T-j}.
+\]
+
+Independence removes cross terms. Use
+
+\[
+\frac{T^3}{8}
+\le
+\sum_{j=0}^{T-1}j^2
+=
+\frac{(T-1)T(2T-1)}6
+\le\frac{T^3}{3},
+\]
+
+valid for \(T\ge2\), then multiply by \(\lambda\) for the log derivative. ∎
+
+For coherent inputs normalized by \(T^{-1}\), the corresponding bounds are
+
+\[
+\frac{e^{-c_+}}4T
+\le\|\partial_\lambda h_T\|_2
+\le\frac T2.
+\tag{4.8}
+\]
+
+Thus the raw shared rate has sensitivity \(\Theta(T)\), while its logarithm has sensitivity \(\Theta(1)\), under either of these explicitly normalized input laws.
+
+---
+
+## Lemma 8 — Exact learning-rate conversion under a change of coordinates
+
+**Proved.** Let \(q=sp\), \(s>0\). Suppose the update satisfies the joint scaling identity
+
+\[
+U_{s^{d_\varepsilon}\varepsilon}(s g)
+=
+s^hU_\varepsilon(g),
+\tag{4.9}
+\]
+
+with the same identity for whole gradient histories and consistently scaled optimizer state.
+
+Then training \(p\) induces exactly the same \(q\)-update if
+
+\[
+\boxed{
+\eta_p=\eta_qs^{-(h+1)},
+\qquad
+\varepsilon_p=s^{d_\varepsilon}\varepsilon_q.
+}
+\tag{4.10}
+\]
+
+**Proof.** The chain rule gives \(g_p=sg_q\), so
+
+\[
+q^+
+=
+sp-s\eta_pU_{s^{d_\varepsilon}\varepsilon}(sg_q)
+=
+q-\eta_ps^{h+1}U_\varepsilon(g_q).
+\]
+
+Substitute (4.10). The same calculation inducts over optimizer steps. ∎
+
+For \(c=T\lambda\), this gives
+
+\[
+\boxed{\eta_\lambda=\eta_cT^{-(h+1)}.}
+\tag{4.11}
+\]
+
+For a centered log-rate \(\lambda=e^\theta/T\), there is no additional temporal power in the learning rate.
+
+Under the nondegeneracy hypotheses of Lemma 7, the resulting conditional rules are:
+
+| Parameter coordinate | Raw-gradient scale in \(T\) | LR factor | Damping factor, in gradient units |
+|---|---:|---:|---:|
+| Shared raw rate \(\lambda\) | \(T\) | \(T^{-(h+1)}\) | \(T\) |
+| Shared raw gate \(a\) near \(e^{-c/T}\) | \(T\) | \(T^{-(h+1)}\), locally | \(T\) |
+| Centered log-rate \(\theta\) | \(1\) | \(1\) | \(1\) |
+
+These are coordinate and sensitivity statements. They require a nondegenerate loss signal and update direction to become maximal-update statements.
+
+---
+
+## 4.3 Softplus bias and selective gate weights
+
+For \(A>0\), initialize
+
+\[
+\Delta_T=\frac{c}{AT},
+\qquad
+b_T=\log(e^{\Delta_T}-1).
+\]
+
+**Proved.**
+
+\[
+0\le
+b_T+\log T-\log(c/A)
+\le\frac{c}{AT}.
+\tag{4.12}
+\]
+
+Moreover,
+
+\[
+\frac{\partial}{\partial b}
+=
+r(\Delta_T)\frac{\partial}{\partial\log\Delta},
+\qquad
+r(\Delta)=\frac{1-e^{-\Delta}}{\Delta}.
+\tag{4.13}
+\]
+
+If \(A\ge A_->0\) and \(T\ge c_+/A_-\),
+
+\[
+\frac12\le r(\Delta_T)\le1.
+\tag{4.14}
+\]
+
+**Proof.** Use
+\(\Delta\le e^\Delta-1\le\Delta e^\Delta\), and
+\(\Delta/(1+\Delta)\le1-e^{-\Delta}\le\Delta\). ∎
+
+Hence the softplus bias has the same temporal sensitivity exponent as a log-\(\Delta\) coordinate in this regime.
+
+However, gate **weights** do not automatically inherit the bias’s rule.
+
+For a general selected injection
+
+\[
+u_s=\Delta_s b_s,\qquad
+\lambda_s=A\Delta_s,\qquad
+\Delta_s=\operatorname{softplus}(z_s),
+\]
+
+define \(r_s=\sigma(z_s)/\Delta_s\). Holding \(b_s\) fixed, Lemma 5 gives the exact identities
+
+\[
+\partial_{A_{\log}}h_t
+=
+-\sum_sK_{t,s}u_s
+\sum_{r=s+1}^t\lambda_r,
+\tag{4.15}
+\]
+
+\[
+\partial_bh_t
+=
+\sum_sK_{t,s}u_s
+\left[
+r_s-\sum_{r=s+1}^t\lambda_rr_r
+\right],
+\tag{4.16}
+\]
+
+for a shared additive bias in \(z_s\), and
+
+\[
+\partial_{w_j}h_t
+=
+\sum_sK_{t,s}u_s
+\left[
+r_sx_{s,j}
+-
+\sum_{r=s+1}^t\lambda_rr_rx_{r,j}
+\right]
+\tag{4.17}
+\]
+
+when \(z_s=w^\top x_s+b\).
+
+**Proved.** If \(\lambda_r\le c_+/T\), the coefficient in (4.16) is bounded by \(1+c_+\). A lower bound requires noncancellation or a conditional covariance lower bound.
+
+Here is an explicit difference between a bias and a centered gate feature.
+
+Take
+
+\[
+\lambda_r(w)=\frac cT e^{wz_r},
+\]
+
+where \(z_r\) are independent centered unit-variance variables, independent of IID innovations \(\xi_s\). At \(w=0\), with \(T^{-1/2}\) injection,
+
+\[
+\mathbb E|\partial_wh_T|^2
+=
+\frac{c^2}{T^3}\sum_{j<T}j e^{-2cj/T}.
+\]
+
+Therefore, for \(T\ge2\),
+
+\[
+\boxed{
+\frac{c^2e^{-2c}}{4T}
+\le
+\mathbb E|\partial_wh_T|^2
+\le
+\frac{c^2}{2T}.
+}
+\tag{4.18}
+\]
+
+The sensitivity is \(T^{-1/2}\), whereas a shared log-rate bias has sensitivity one. The difference comes from the temporal statistics of the feature multiplying the parameter.
+
+This is why a universal temporal LR exponent for \(W_\Delta\) cannot be read from its shape.
+
+---
+
+## 4.4 A short convolution can change the temporal exponent
+
+## Lemma 9 — A fixed convolution can remove the accumulating mode
+
+**Proved.** Let \(\epsilon_t\) be IID centered unit-variance and use the two-tap convolution
+
+\[
+U_t=\epsilon_t-\epsilon_{t-1}.
+\]
+
+For any \(0<a<1\),
+
+\[
+\sum_{s=1}^T a^{T-s}U_s
+=
+\epsilon_T-a^{T-1}\epsilon_0
+-(1-a)\sum_{s=1}^{T-1}a^{T-s-1}\epsilon_s.
+\]
+
+Consequently,
+
+\[
+\boxed{
+1\le
+\operatorname{Var}\!\left(\sum_{s=1}^T a^{T-s}U_s\right)
+=
+1+a^{2T-2}
++(1-a)^2\sum_{j=0}^{T-2}a^{2j}
+\le3.
+}
+\tag{4.19}
+\]
+
+**Proof.** Collect coefficients of each \(\epsilon_s\), then use independence. The last term is at most
+\((1-a)^2/(1-a^2)\le1\). ∎
+
+Thus a short convolution before a long-memory scan is handled by composition, but its induced temporal covariance must be propagated. Fixed support does not make it irrelevant to the \(T\)-exponent.
+
+---
+
+# 5. Width, state size, and optimizer geometry
+
+## 5.1 The affine contraction rule
+
+Let
+
+\[
+y_i=m\sum_{j=1}^dW_{ij}x_j,
+\]
+
+with centered independent weights of variance \(\sigma_W^2\), independent of \(x\).
+
+**Proved.**
+
+\[
+\mathbb E y_i^2
+=
+m^2\sigma_W^2\sum_j\mathbb E x_j^2.
+\tag{5.1}
+\]
+
+If each input coordinate has second moment \(s_x^2\), unit output variance is obtained by
+
+\[
+\boxed{\sigma_W^2=\frac1{m^2d\,s_x^2}.}
+\tag{5.2}
+\]
+
+No independence between input coordinates is needed for this particular identity: independence and centering of the weights eliminate the cross terms.
+
+For an entrywise update, write
+
+\[
+G=s_g\bar G,
+\qquad
+U(G)=s_g^h\bar U.
+\]
+
+Suppose the actual update-input alignment satisfies
+
+\[
+a_-\le
+\left|
+\frac1d\sum_j\bar U_{ij}\frac{x_j}{s_x}
+\right|
+\le a_+,
+\tag{5.3}
+\]
+
+with \(a_->0\).
+
+Then the update effect is exactly bounded by
+
+\[
+a_-\,\eta |m|d\,s_xs_g^h
+\le |\Delta y_i|
+\le
+a_+\,\eta |m|d\,s_xs_g^h.
+\]
+
+Therefore
+
+\[
+\boxed{
+\eta
+\asymp
+\frac1{|m|d\,s_xs_g^h}.
+}
+\tag{5.4}
+\]
+
+This rule applies to any contraction axis. The gradient scale \(s_g\) comes from the backward program, including sharing and loss normalization.
+
+### A familiar width specialization
+
+**Proved, conditional on the stated gradient and alignment scales.** Suppose the scalar objective has the usual mean-readout scaling, so the listed gradient entries are \(\Theta(n^{-1})\).
+
+| Structural role | Initialization | Entrywise LR factor for degree \(h\) |
+|---|---|---:|
+| Dense \(n\to n\) map \(Wx\) | \(\operatorname{Var}W_{ij}\asymp1/n\) | \(n^{h-1}\) |
+| Coordinatewise parameter \(v_i x_i\) | \(v_i=\Theta(1)\) | \(n^h\) |
+| Fixed-dimensional input \(\to n\) projection | Constant fan-in initialization | \(n^h\) |
+| Stored readout \(f=n^{-1}c^\top h\) | \(c_i=\Theta(1)\) | \(n^h\) |
+
+The first row follows from \(d=n,m=1\); the coordinatewise row has no growing contraction; the readout has \(d=n,m=1/n\).
+
+These are specializations of one primitive rule. They are not a blanket table for a selector broadcast across channels: such a selector has a different backward aggregation.
+
+---
+
+## 5.2 A state contraction is CLT-sized or LLN-sized according to dependence
+
+Take
+
+\[
+f_N=s_N\sum_{j=1}^N C_jH_j.
+\]
+
+**Proved.**
+
+- Independent centered unit-variance \(C_j,H_j\) give
+  \[
+  \mathbb Ef_N^2=Ns_N^2.
+  \]
+- If \(C_j=H_j\) with unit second moment, then
+  \[
+  \mathbb Ef_N=Ns_N.
+  \]
+
+An update can create an LLN contraction even when initialization used a CLT contraction. For linear loss \(\ell=f_N\), updating \(H\) by SGD gives
+
+\[
+H_j^+=H_j-\eta_Ns_NC_j,
+\]
+
+and exactly
+
+\[
+\boxed{
+f_N^+-f_N
+=
+-\eta_Ns_N^2\sum_jC_j^2.
+}
+\tag{5.5}
+\]
+
+For standard Gaussian \(C_j\),
+
+\[
+\Pr\!\left(
+\left|\frac1N\sum_jC_j^2-1\right|>\epsilon
+\right)
+\le\frac{2}{N\epsilon^2}.
+\tag{5.6}
+\]
+
+Thus, with \(s_N=N^{-1/2}\), order-one output movement requires \(\eta_N=\Theta(1)\), while the hidden-coordinate movement is only \(\Theta(N^{-1/2})\). Making that feature movement order one instead produces an output movement of order \(\sqrt N\).
+
+This proves that nondegenerate independent CLT initialization, bounded output updates, and nonvanishing hidden-feature movement are not automatically compatible. A mean-style \(1/N\) readout can resolve the feature-learning scaling while allowing its initial branch output to vanish.
+
+The same issue occurs in P4: at one position, independent centered \(k,q\) give a \(\sqrt N\) dot product, whereas \(q=k\) gives an \(N\) dot product.
+
+---
+
+## 5.3 Spectral normalization needs an action rule
+
+## Lemma 10 — Polar action for an outer-product gradient
+
+**Proved.** If \(G=gx^\top\ne0\), then its minimal polar factor is
+
+\[
+P(G)
+=
+\frac g{\|g\|_2}
+\frac{x^\top}{\|x\|_2},
+\]
+
+and
+
+\[
+\boxed{
+P(G)x=\|x\|_2\frac g{\|g\|_2}.
+}
+\tag{5.7}
+\]
+
+By comparison,
+
+\[
+\boxed{
+\operatorname{sign}(G)x
+=
+\operatorname{sign}(g)\|x\|_1.
+}
+\tag{5.8}
+\]
+
+**Proof.** The displayed rank-one singular-value decomposition has singular value \(\|g\|\|x\|\). The sign identity follows entrywise. ∎
+
+For \(x=g=\mathbf1_n\), these become
+
+\[
+P(G)x=\mathbf1_n,
+\qquad
+\operatorname{sign}(G)x=n\mathbf1_n.
+\]
+
+Both updates have degree zero. Their required LR multipliers differ by \(n\).
+
+More generally, for rank \(r\), \(G\in\mathbb R^{p\times q}\),
+
+\[
+\|P(G)\|_F^2=r,
+\qquad
+\operatorname{RMS}_{\text{entries}}P(G)
+=
+\sqrt{\frac r{pq}}.
+\tag{5.9}
+\]
+
+Rank, aspect ratio, and the action on the actual input therefore matter.
+
+For vector and diagonal representations,
+
+\[
+P(g\in\mathbb R^{d\times1})=\frac g{\|g\|_2},
+\]
+
+whereas
+
+\[
+P(\operatorname{diag}g)=\operatorname{diag}(\operatorname{sign}g).
+\tag{5.10}
+\]
+
+A vector polar normalizer reduces to Euclidean normalization; a diagonal-operator polar normalizer reduces to sign. They are different operations.
+
+### Damping
+
+**Proved.** Fixed damping can change the effective homogeneity. For
+
+\[
+U_\varepsilon(g)=\frac{g}{|g|+\varepsilon},
+\]
+
+and \(0<g\le\varepsilon\),
+
+\[
+\frac{g}{2\varepsilon}
+\le U_\varepsilon(g)\le\frac{g}{\varepsilon}.
+\tag{5.11}
+\]
+
+Thus a nominally degree-zero normalizer behaves linearly in this regime.
+
+Damping must be scaled in the units of its denominator:
+
+- gradient units for \(\sqrt v+\varepsilon\);
+- squared-gradient units for \(\sqrt{v+\varepsilon}\);
+- singular-value units for \(G(G^\top G+\varepsilon^2I)^{-1/2}\).
+
+For spectral normalization, entry RMS is generally not the appropriate singular-value reference scale.
+
+Finally, homogeneity alone does not specify an update: \(U_d(G)\) and \(d^\gamma U_d(G)\) have the same homogeneity and normalization type but different dimensional gain. A complete interface must specify that gain or prohibit such dimension dependence.
+
+---
+
+## 5.4 Structural parameter types
+
+**Proved.** The relevant structural property is the parameter’s incidence in contractions and broadcasts.
+
+| Parameter role | Structural classification |
+|---|---|
+| \(A_{\log}[i,j]\) applied elementwise to state coordinates | Diagonal/coordinatewise, even if stored as a 2-D array |
+| Channelwise \(D_i\), gate bias, normalization scale | Coordinatewise |
+| Fixed-support depthwise convolution coefficients | Local in channels; shared over positions |
+| Dense gate projection \(W_\Delta\) | Dense contraction over its input axis |
+| \(W_B,W_C\in\mathbb R^{N\times n}\) | Rectangular maps; contract over \(n\), output over \(N\) |
+| \(C^\top h\) | State-axis contraction over \(N\) |
+| Hidden in/out projection with both dimensions growing | Dense matrix role |
+| Fixed-dimensional input/output projection | Input-vector/readout role relative to the growing axis |
+
+For a shared selector, for example,
+
+\[
+\frac{\partial\mathcal L}{\partial C_j}
+=
+\sum_i\bar y_i h_{ij}.
+\tag{5.12}
+\]
+
+That channel sum can be coherent or cancel. Its scale is part of the backward contraction certificate.
+
+“Vector-like” therefore does not mean “never contracts over a wide axis”: a readout vector does. Storage rank alone is not a sound classification.
+
+---
+
+# 6. A quantitative composition theorem
+
+The following is a sound theorem for a compiler that carries certificates. It does not claim that the certificates follow from shapes.
+
+## Theorem 11 — Quantitative local-to-global update soundness
+
+**Proved.** Consider a finite acyclic program after unrolling a fixed number of optimizer steps. Normalize each intermediate by its proposed scale, and each parameter increment by its proposed movement scale.
+
+Suppose:
+
+1. Every normalized primitive \(F_v\) is \(C^2\) on a neighborhood containing the update segments.
+2. Its derivatives satisfy
+   \[
+   \|DF_v\|\le L_v,\qquad
+   \|D^2F_v\|\le H_v.
+   \]
+3. The input and contraction certificates establish the desired two-sided initial moment bounds using Lemma 3.
+4. The normalized optimizer direction \(U\) satisfies \(\|U\|\le M\).
+5. For the selected observable \(F\), its directional derivative satisfies
+   \[
+   c\le\|DF\,U\|\le C,\qquad c>0.
+   \tag{6.1}
+   \]
+6. The available normalized parameter-neighborhood radius is \(r>0\).
+
+For parameter leaves set \(A_v=1,B_v=0\), and for fixed-data leaves set \(A_v=B_v=0\). Recursively define
+
+\[
+A_v=L_v\sum_{w\in\operatorname{parents}(v)}A_w,
+\]
+
+\[
+B_v=
+H_v\left(\sum_wA_w\right)^2
++
+L_v\sum_wB_w.
+\tag{6.2}
+\]
+
+Then the output satisfies \(\|DF\|\le A_{\mathrm{out}}\) and
+\(\|D^2F\|\le B_{\mathrm{out}}\).
+
+For
+
+\[
+0<\eta\le
+\min\left\{
+\frac rM,\,
+\frac{c}{B_{\mathrm{out}}M^2}
+\right\},
+\tag{6.3}
+\]
+
+with the second restriction omitted when \(B_{\mathrm{out}}=0\),
+
+\[
+\boxed{
+\frac{c\eta}{2}
+\le
+\|F(\theta-\eta U)-F(\theta)\|
+\le
+\eta\left(C+\frac c2\right).
+}
+\tag{6.4}
+\]
+
+### Proof
+
+The first derivative recursion follows from the chain rule and the triangle inequality. The second derivative chain rule gives
+
+\[
+D^2(F_v\circ X)
+=
+D^2F_v[DX,DX]+DF_vD^2X,
+\]
+
+which yields (6.2).
+
+Taylor’s theorem along the update segment gives
+
+\[
+F(\theta-\eta U)-F(\theta)
+=
+-\eta DF\,U+R,
+\]
+
+with
+
+\[
+\|R\|\le \frac12B_{\mathrm{out}}\eta^2M^2.
+\]
+
+Use (6.1), the reverse triangle inequality, and (6.3). ∎
+
+### Scaling the physical learning rate
+
+**Proved.** If a parameter has physical gradient scale \(s_g\), optimizer shape gain \(r_U\), and desired physical movement scale \(d_\theta\), joint homogeneity gives
+
+\[
+\boxed{
+\eta_{\mathrm{physical}}
+=
+\eta_{\mathrm{base}}
+\frac{d_\theta}{s_g^h r_U}.
+}
+\tag{6.5}
+\]
+
+The derivative and alignment certificates determine whether this movement scale really produces a maximal observable update.
+
+For \(k\) optimizer steps, the theorem applies at every step if the same certificates hold throughout the reachable neighborhood. A sufficient displacement condition is \(k\eta M\le r\).
+
+If certificate failures have probabilities \(\delta_1,\ldots,\delta_m\), all conclusions hold simultaneously with probability at least
+
+\[
+1-\sum_{j=1}^m\delta_j.
+\tag{6.6}
+\]
+
+No independence is required for this union bound.
+
+**This is the exact point where composition needs more than exponents:** lower bounds such as (6.1), conditional covariance bounds, and preservation of the value-domain certificates are not consequences of homogeneity.
+
+---
+
+# 7. Tensor Programs and the joint width–length obstruction
+
+## 7.1 Fixed positions admit a finite representation
+
+**Proved, conditional on the applicable Master Theorem hypotheses.** For fixed \(T,N\), a diagonal scan can be represented using:
+
+- matrix-vector products for projections;
+- coordinatewise products and nonlinear maps;
+- finitely many additions for the unrolled scan;
+- normalized averages for readouts and inner products;
+- the corresponding backward operations.
+
+For each state coordinate \(j\), one can use a separate width-\(n\) vector \(h_t^{(j)}\). The time loop is a finite list of program instructions.
+
+For entrywise adaptive updates, the relevant Tensor Programs extension explicitly represents functions of gradient histories through nonlinear outer products. Its hypotheses include regularity and moment conditions; it does not follow merely from knowing the update’s homogeneity. [arxiv.org](https://arxiv.org/html/2308.01814v2?utm_source=chatgpt.com)
+
+Two qualifications are essential.
+
+**Proved.**
+
+- Exp and log must satisfy the chosen theorem’s regularity/moment assumptions on the actual composed program.
+- The cited entrywise-update theorem does not itself establish an exact-polar optimizer limit. A spectral theorem or a justified approximation argument is additionally needed.
+
+Fixed-dimensional shared random bottlenecks also require treatment. For example, with \(N=T=1\), \(x_i=1\),
+
+\[
+B=\frac1{\sqrt n}\sum_i b_i,\qquad
+C=\frac1{\sqrt n}\sum_i c_i,
+\]
+
+where \(b_i,c_i\) are independent standard Gaussians, every channel can have \(y_i=BC\). Then
+
+\[
+\frac1n\sum_i y_i^2=B^2C^2
+\]
+
+has mean \(1\) and variance \(8\) for every \(n\). It does not concentrate to a deterministic empirical moment. A random or conditional limiting law remains possible.
+
+---
+
+## Theorem 12 — Fixed-\(T\) width scaling need not survive joint growth
+
+**Proved.** Let \(x_t\in\{-1,1\}^n\) have independent Rademacher coordinates, independently over positions. Let
+
+\[
+w\sim N(0,I_n/n)
+\]
+
+be shared over positions, independently of the inputs, and define
+
+\[
+U_t=(w^\top x_t)x_{t,1}.
+\]
+
+This is the value-dependent projected injection occurring in a selective state-space channel.
+
+Then
+
+\[
+\mathbb E U_t=0,\qquad
+\mathbb E U_t^2=1,\qquad
+\mathbb E U_sU_t=\frac1n\quad(s\ne t).
+\tag{7.1}
+\]
+
+For \(a=e^{-c/T}\), define
+
+\[
+h_T=T^{-1/2}\sum_{j<T}a^jU_{T-j}.
+\]
+
+Writing \(Q_1=\sum_{j<T}a^j\), \(Q_2=\sum_{j<T}a^{2j}\),
+
+\[
+\boxed{
+\mathbb E h_T^2
+=
+\left(1-\frac1n\right)\frac{Q_2}{T}
++
+\frac{Q_1^2}{nT}.
+}
+\tag{7.2}
+\]
+
+Therefore
+
+\[
+\boxed{
+e^{-2c}\left(1-\frac1n+\frac Tn\right)
+\le
+\mathbb E h_T^2
+\le
+1-\frac1n+\frac Tn.
+}
+\tag{7.3}
+\]
+
+### Proof
+
+Expand
+
+\[
+U_t=w_1+\sum_{j=2}^nw_j(x_{t,j}x_{t,1}).
+\]
+
+Conditional on \(w\), the mean is \(w_1\). The remaining signs are independent centered Rademachers over positions and coordinates. Thus the shared conditional mean contributes \(\mathbb Ew_1^2=1/n\) to every off-diagonal covariance. Equation (7.2) follows from Lemma 3; geometric-weight bounds give (7.3). ∎
+
+For every fixed \(T\), the \(1/n\) correlations disappear as width grows. For \(T/n\to\infty\), their accumulated contribution diverges.
+
+A single power pair in \(n,T\) cannot normalize all regimes: the RMS is order one when \(T\ll n\), and order \(\sqrt{T/n}\) when \(T\gg n\).
+
+This is a concrete reason that fixed-position Tensor Programs results cannot establish an unrestricted joint limit.
+
+---
+
+# 8. A complete positive two-layer scan theorem
+
+The following is a genuine example where the primitive rules give feature learning, learning-rate transfer, and a joint limit with explicit bounds.
+
+## Theorem 13 — Two-layer scan μP and one-step LR transfer
+
+**Proved.** Let \(n,T\ge1\), \(a=e^{-1/T}\), and
+
+\[
+h_{i,t}=a h_{i,t-1}+\frac{b_i}{T},
+\]
+
+\[
+z_{i,t}=a z_{i,t-1}+\frac{c_i h_{i,t}}{T},
+\]
+
+with zero initial states and independent standard Gaussian \(b_i,c_i\).
+
+Define
+
+\[
+d_T=\frac1{T^2}\sum_{j=0}^{T-1}(j+1)e^{-j/T},
+\]
+
+and the output and loss
+
+\[
+f=1+\frac1{nd_T}\sum_i z_{i,T},
+\qquad
+\mathcal L=\frac12f^2.
+\tag{8.1}
+\]
+
+Then:
+
+1. Terminal state coordinates and initial output have nonzero bounded RMS uniformly in \(n,T\).
+2. Raw SGD learning rate \(n\eta\) produces order-one parameter and feature movement for fixed nonzero \(\eta\).
+3. The optimal one-step base learning rate on \([0,1]\) converges to \(1/2\), with the explicit probability bound below.
+4. The conclusions are uniform in \(T\).
+
+### Exact forward reduction
+
+Unrolling the two scans gives
+
+\[
+z_{i,T}=d_Tb_ic_i.
+\]
+
+Also,
+
+\[
+\frac1{2e}\le d_T\le1,
+\tag{8.2}
+\]
+
+because \(e^{-1}\le e^{-j/T}\le1\) and
+\(\sum_{j<T}(j+1)=T(T+1)/2\).
+
+Therefore
+
+\[
+\boxed{f=1+\frac1n\sum_i b_ic_i.}
+\tag{8.3}
+\]
+
+The first-layer terminal coefficient lies in \([e^{-1},1]\). Thus both state layers have bounded nonzero terminal second moments, and
+
+\[
+\mathbb E f^2=1+\frac1n.
+\]
+
+### Exact update
+
+Set
+
+\[
+p=\frac1n\sum_i b_i^2,\qquad
+q=\frac1n\sum_i c_i^2,\qquad
+r=\frac1n\sum_i b_ic_i.
+\]
+
+With raw LR \(n\eta\),
+
+\[
+b_i^+=b_i-\eta(1+r)c_i,
+\qquad
+c_i^+=c_i-\eta(1+r)b_i.
+\tag{8.4}
+\]
+
+Hence the post-update output is exactly
+
+\[
+F_n(\eta)
+=
+1+r-\eta(1+r)(p+q)+\eta^2(1+r)^2r.
+\tag{8.5}
+\]
+
+The limiting output is
+
+\[
+F_\infty(\eta)=1-2\eta.
+\tag{8.6}
+\]
+
+### Explicit concentration and optimizer bound
+
+For \(0<\delta\le1/8\), define
+
+\[
+E_\delta=
+\left\{
+|r|\le\delta,\quad
+|p-1|\le\delta/2,\quad
+|q-1|\le\delta/2
+\right\}.
+\]
+
+Gaussian moments give
+
+\[
+\operatorname{Var}(r)=\frac1n,\qquad
+\operatorname{Var}(p)=\operatorname{Var}(q)=\frac2n.
+\]
+
+Chebyshev and a union bound yield
+
+\[
+\boxed{\Pr(E_\delta^c)\le\frac{17}{n\delta^2}.}
+\tag{8.7}
+\]
+
+On \(E_\delta\),
+
+\[
+F_n(0)>0,\qquad F_n(1)<0,
+\]
+
+and for every \(\eta\in[0,1]\),
+
+\[
+F_n'(\eta)
+=
+-(1+r)\left[p+q-2\eta(1+r)r\right]
+\le-\frac{357}{256}<-1.
+\tag{8.8}
+\]
+
+Furthermore,
+
+\[
+|F_n(1/2)|\le\frac{225}{256}\delta.
+\tag{8.9}
+\]
+
+The intermediate value theorem and strict monotonicity therefore give a unique root \(\widehat\eta_n\in[0,1]\). It is the unique minimizer of \(\frac12F_n(\eta)^2\) on this interval, and
+
+\[
+\boxed{
+\Pr\left(
+|\widehat\eta_n-\tfrac12|>\delta
+\right)
+\le
+\frac{17}{n\delta^2}.
+}
+\tag{8.10}
+\]
+
+For confidence \(1-\rho\), the explicit sufficient width is
+
+\[
+n\ge\left\lceil\frac{17}{\rho\delta^2}\right\rceil.
+\]
+
+The compact LR interval is part of the theorem; unrestricted global uniqueness is not claimed.
+
+### Feature learning
+
+Exactly,
+
+\[
+\frac1n\sum_i(b_i^+-b_i)^2
+=
+\eta^2(1+r)^2q.
+\]
+
+On \(E_\delta\),
+
+\[
+\frac{3\eta}{4}
+\le
+\left(\frac1n\sum_i(b_i^+-b_i)^2\right)^{1/2}
+\le
+\frac{5\eta}{4},
+\tag{8.11}
+\]
+
+and the same holds for \(c\). The first-layer state movement additionally has a coefficient at least \(e^{-1}\).
+
+This is nonvanishing feature learning, not merely readout learning. ∎
+
+---
+
+## 8.1 Any fixed number of training steps
+
+**Proved.** At every step, the exact empirical moment recursion is
+
+\[
+\begin{aligned}
+p^+&=p-2\eta(1+r)r+\eta^2(1+r)^2q,\\
+q^+&=q-2\eta(1+r)r+\eta^2(1+r)^2p,\\
+r^+&=r-\eta(1+r)(p+q)+\eta^2(1+r)^2r.
+\end{aligned}
+\tag{8.12}
+\]
+
+For \(0\le\eta\le1\), on a cube of radius \(M\ge1\):
+
+- the image has radius at most \(9M^3\);
+- the infinity-norm Lipschitz constant is at most \(15M^2\).
+
+The first bound follows by bounding the three polynomial terms. The second follows by differentiating them and summing the absolute values in each Jacobian row.
+
+Define explicit constants
+
+\[
+M_0=2,\qquad M_{j+1}=9M_j^3,
+\]
+
+\[
+D_0=1,\qquad D_{j+1}=15M_j^2D_j.
+\tag{8.13}
+\]
+
+In particular,
+
+\[
+M_j=9^{(3^j-1)/2}2^{3^j}.
+\]
+
+Let \((p_j,q_j,r_j)\) denote the deterministic recursion initialized at \((1,1,0)\). For \(0<\delta\le1\),
+
+\[
+\boxed{
+\Pr\left(
+\max_{j\le k}
+\|(p_j^n,q_j^n,r_j^n)-(p_j,q_j,r_j)\|_\infty
+>D_k\delta
+\right)
+\le\frac5{n\delta^2}.
+}
+\tag{8.14}
+\]
+
+**Proof.** The initial three-moment event has failure at most
+\((2+2+1)/(n\delta^2)\). On that one event, induct using the displayed radius and Lipschitz bounds. No union over training steps is needed. ∎
+
+### Explicit Tensor Programs coordinate law
+
+Let \(P\) swap the two coordinates. Then
+
+\[
+\binom{b_i^j}{c_i^j}=A_j^n\binom{b_i^0}{c_i^0},
+\]
+
+\[
+A_{j+1}^n
+=
+\left(I-\eta(1+r_j^n)P\right)A_j^n.
+\tag{8.15}
+\]
+
+The limiting matrices \(A_j\) use \(r_j\). This is an explicit program consisting of Gaussian initial vectors, coordinatewise polynomial operations, and averages.
+
+For completeness, a quantitative empirical-law bound is available. Define
+
+\[
+H_0=1,\quad H_{j+1}=3M_jH_j,
+\]
+
+\[
+E_0=0,\quad E_{j+1}=3M_jE_j+D_jH_j.
+\]
+
+Let \(\phi\) be pseudo-Lipschitz of integer order \(q\ge1\), with constant \(C\):
+
+\[
+|\phi(x)-\phi(y)|
+\le C\|x-y\|
+\bigl(1+\|x\|^{q-1}+\|y\|^{q-1}\bigr).
+\]
+
+Set
+
+\[
+m_q=1+\sqrt{2^q q!},
+\qquad
+B_j=2Cm_qE_j(1+2H_j^{q-1}).
+\]
+
+For \(Z\sim N(0,I_2)\),
+
+\[
+\begin{aligned}
+\Pr\left(
+\left|
+\frac1n\sum_i\phi(b_i^j,c_i^j)
+-\mathbb E\phi(A_jZ)
+\right|
+>B_j\delta+\epsilon
+\right)
+\le{}&
+\frac5{n\delta^2}
++\frac{2^q q!}{n}\\
+&+
+\frac{2C^2H_j^{2q}(8+2^q q!)}
+{n\epsilon^2}.
+\end{aligned}
+\tag{8.16}
+\]
+
+**Proof.** On the initial moment event,
+
+\[
+\|A_j^n\|,\|A_j\|\le H_j,
+\qquad
+\|A_j^n-A_j\|\le E_j\delta.
+\]
+
+Apply the pseudo-Lipschitz inequality and use
+
+\[
+\mathbb E\|Z\|^{2q}=2^q q!.
+\]
+
+Chebyshev bounds the empirical average of \(1+\|Z_i\|^q\); a second Chebyshev inequality bounds the IID average of \(\phi(A_jZ_i)\). For the latter, use
+
+\[
+|\phi(A_jZ)-\phi(0)|
+\le C\left(2H_j\|Z\|+H_j^q\|Z\|^q\right).
+\]
+
+Squaring and taking expectations gives the last constant in (8.16). ∎
+
+Tests of the entire fixed training trajectory use the same proof with
+\(H_j,E_j\) replaced by \(\sqrt{k+1}H_k,\sqrt{k+1}E_k\). Scan states are polynomial functions of these coordinates with bounded deterministic coefficients, so the same argument supplies their empirical limits.
+
+---
+
+## 8.2 Joint width–sequence-length limit
+
+**Proved.** For \(0\le t\le T\), the scan coefficients satisfy
+
+\[
+\left|
+\frac1T\sum_{j<t}e^{-j/T}
+-
+(1-e^{-t/T})
+\right|
+\le\frac1{2T},
+\tag{8.17}
+\]
+
+and
+
+\[
+\left|
+\frac1{T^2}\sum_{j<t}(j+1)e^{-j/T}
+-
+\int_0^{t/T}u e^{-u}\,du
+\right|
+\le\frac3{2T}.
+\tag{8.18}
+\]
+
+**Proof.** On \([0,1]\), both \(e^{-u}\) and \(ue^{-u}\) are \(1\)-Lipschitz. Bound the left-Riemann-sum error on each cell by \(1/(2T^2)\). The extra \(T^{-2}\sum e^{-j/T}\) in the second expression is at most \(1/T\). ∎
+
+All finite-width probability bounds above are independent of \(T\). Therefore this example has a joint limit along **every** path \(n\to\infty,\ T\to\infty\), at fixed training step and fixed rescaled observation times.
+
+This is a complete positive instance. It does not establish the corresponding theorem for arbitrary learned selective gates.
+
+---
+
+# 9. Depth from the same contraction rule
+
+## Theorem 14 — Exact depth LR and damping factors
+
+**Proved.** Consider
+
+\[
+f_L=x_0+L^{-\alpha}\sum_{\ell=1}^L\theta_\ell,
+\qquad
+r=\ell'(f_L).
+\]
+
+Every raw parameter gradient is \(L^{-\alpha}r\). Suppose
+
+\[
+U(cg;c\varepsilon)=c^hU(g;\varepsilon).
+\]
+
+Choose
+
+\[
+\boxed{
+\eta_L=\eta L^{\alpha(h+1)-1},
+\qquad
+\varepsilon_L=L^{-\alpha}\varepsilon.
+}
+\tag{9.1}
+\]
+
+Then, exactly for every \(L\ge1\),
+
+\[
+\boxed{f_L^+-f_L=-\eta U(r;\varepsilon).}
+\tag{9.2}
+\]
+
+**Proof.**
+
+\[
+\Delta f_L
+=
+-L\cdot L^{-\alpha}\cdot
+\eta L^{\alpha(h+1)-1}\cdot
+L^{-\alpha h}U(r;\varepsilon)
+=
+-\eta U(r;\varepsilon).
+\]
+
+The parameter movement is
+
+\[
+\Delta\theta_\ell
+=
+-\eta L^{\alpha-1}U(r;\varepsilon).
+\tag{9.3}
+\]
+
+If damping is added in squared-gradient units, its factor is \(L^{-2\alpha}\). ∎
+
+| Branch multiplier | Degree-one LR factor | Degree-zero LR factor | Internal movement |
+|---|---:|---:|---:|
+| \(L^{-1/2}\) | \(1\) | \(L^{-1/2}\) | \(L^{-1/2}\) |
+| \(L^{-1}\) | \(L\) | \(1\) | \(1\) |
+
+### Why stability and maximal total update do not uniquely choose \(\alpha\)
+
+**Proved.** If \(\theta_{\ell,0}\) are independent centered variance-one variables and \(x_0=1\),
+
+\[
+\mathbb E f_{L,0}^2=1+L^{1-2\alpha}.
+\]
+
+Every \(\alpha\in[1/2,1]\) gives bounded nonzero total output and admits the exact update (9.2).
+
+An additional nonlinear-feature criterion can distinguish \(\alpha=1\). For a two-parameter block \(uv\), at \(u=v=1\), take both increments equal to \(d_L=\eta L^{\alpha-1}\). Then
+
+\[
+(1+d_L)^2-1=2d_L+d_L^2,
+\]
+
+and the ratio of nonlinear to linear movement is
+
+\[
+\frac{\eta}{2}L^{\alpha-1}.
+\tag{9.4}
+\]
+
+It vanishes for \(\alpha<1\) and remains \(\eta/2\) for \(\alpha=1\).
+
+**Heuristic beyond the displayed model.** Extending this calculation to a full residual network requires bounded propagated Jacobians and coherent nonvanishing accumulation of branch updates. The rigorous scope of Depth-μP and the additional complete-feature-learning motivation of CompleteP should not be conflated; CompleteP’s paper explicitly presents its general transformer desiderata argument as a theoretical heuristic. [arxiv.org](https://arxiv.org/abs/2310.02244?utm_source=chatgpt.com)
+
+The depth factors are uniform in sequence length only when the branch certificates are uniform in sequence length.
+
+---
+
+# 10. Delta rules require an ordered-transition primitive
+
+The scalar/diagonal cumulative-log primitive does not cover general delta transitions.
+
+## Lemma 15 — Delta transitions are noncommutative
+
+**Proved.** Let
+
+\[
+P_1=I-e_1e_1^\top,\qquad
+P_2=I-\frac12(e_1+e_2)(e_1+e_2)^\top.
+\]
+
+Then
+
+\[
+P_1P_2=
+\begin{pmatrix}0&0\\-\frac12&\frac12\end{pmatrix},
+\qquad
+P_2P_1=
+\begin{pmatrix}0&-\frac12\\0&\frac12\end{pmatrix}.
+\]
+
+They differ. Hence the expanded delta recurrence requires
+
+\[
+S_T
+=
+S_0P_1\cdots P_T
++
+\sum_{s=1}^T
+\beta_sv_sk_s^\top P_{s+1}\cdots P_T,
+\tag{10.1}
+\]
+
+with ordered matrix products.
+
+Scalar participation counts cannot retain this orientation and ordering information. ∎
+
+---
+
+## Lemma 16 — What key normalization actually guarantees
+
+**Proved.** For \(\|k\|=1\), \(0<\beta<2\),
+
+\[
+S^+=S(I-\beta kk^\top)+\beta vk^\top
+\]
+
+satisfies
+
+\[
+\boxed{
+\|S^+\|_F^2-\|S\|_F^2
+=
+-\beta(2-\beta)
+\left\|Sk-\frac{1-\beta}{2-\beta}v\right\|^2
++
+\frac{\beta}{2-\beta}\|v\|^2.
+}
+\tag{10.2}
+\]
+
+**Proof.** Decompose
+
+\[
+S=S(I-kk^\top)+(Sk)k^\top
+\]
+
+into Frobenius-orthogonal components, expand the changed key-direction component, and complete the square. ∎
+
+The homogeneous transition is nonexpansive. Forced states need not be uniformly bounded.
+
+**Proved counterexample.** Take scalar values, state dimension two, \(\beta_t=v_t=1\). Choose each unit key perpendicular to the current row state \(r_{t-1}\). Then
+
+\[
+r_t=r_{t-1}+k_t^\top,
+\qquad
+\|r_t\|^2=\|r_{t-1}\|^2+1.
+\]
+
+Starting from zero,
+
+\[
+\|r_T\|=\sqrt T.
+\]
+
+The unit query \(q_T=r_T^\top/\sqrt T\) produces output \(\sqrt T\).
+
+---
+
+## Lemma 17 — An exact conditional delta-rule scaling law
+
+**Proved.** Suppose keys are independent of the past and isotropic:
+
+\[
+\|k_t\|=1,\qquad
+\mathbb E[k_tk_t^\top]=I/N.
+\]
+
+Let scalar values be independent centered variables with variance \(\sigma^2\), let \(0<\beta<2\) be constant, and start from zero. Set \(\gamma=\beta(2-\beta)\). Then
+
+\[
+\boxed{
+\mathbb E\|r_T\|^2
+=
+\frac{N\beta\sigma^2}{2-\beta}
+\left[
+1-\left(1-\frac{\gamma}{N}\right)^T
+\right].
+}
+\tag{10.3}
+\]
+
+For \(1\le T\le N/\gamma\),
+
+\[
+\frac12\beta^2\sigma^2T
+\le\mathbb E\|r_T\|^2
+\le\beta^2\sigma^2T.
+\]
+
+For \(T\ge N/\gamma\),
+
+\[
+\frac{N\beta\sigma^2}{2(2-\beta)}
+\le\mathbb E\|r_T\|^2
+\le\frac{N\beta\sigma^2}{2-\beta}.
+\]
+
+**Proof.** Conditional isotropy gives
+\(\mathbb E(r_{t-1}k_t)^2=\mathbb E\|r_{t-1}\|^2/N\), while the value cross term vanishes. Thus
+
+\[
+e_t=(1-\gamma/N)e_{t-1}+\beta^2\sigma^2.
+\]
+
+Solve this scalar recurrence. Use
+\(1-(1-x)^T\le Tx\),
+\((1-x)^T\le e^{-Tx}\), and
+\(1-e^{-u}\ge u/2\) for \(u\le1\). ∎
+
+An independent isotropic unit query has output variance \(e_T/N\). A current-key query has different behavior; for \(\beta=1\), its output is exactly the current value.
+
+Thus normalized delta keys create an \(N\)-dependent horizon, and query alignment remains part of the rule.
+
+---
+
+# 11. Feedback gates and attention need further invariants
+
+## 11.1 LSTM/GRU gates do not control the full temporal Jacobian
+
+**Proved counterexample.** A scalar GRU with fixed update and reset gates \(1/2\) can implement
+
+\[
+h_t=\frac12h_{t-1}+\frac12\tanh(wh_{t-1}+b).
+\]
+
+At \(h_0=b=0\), every state is zero, but
+
+\[
+\frac{\partial h_T}{\partial h_0}
+=
+\left(\frac{1+w}{2}\right)^T,
+\]
+
+\[
+\frac{\partial h_T}{\partial b}
+=
+\frac12\sum_{j=0}^{T-1}
+\left(\frac{1+w}{2}\right)^j.
+\tag{11.1}
+\]
+
+For \(w=3\), these are \(2^T\) and \((2^T-1)/2\).
+
+**Proof.** Differentiate the recurrence at zero, where \(\tanh'(0)=1\), and solve the resulting linear recurrences. ∎
+
+An LSTM with forget, input, and output gates all \(1/2\),
+
+\[
+c_t=\frac12c_{t-1}+\frac12\tanh(wh_{t-1}),
+\qquad
+h_t=\frac12\tanh(c_t),
+\]
+
+has cell-transition derivative \(1/2+w/4\) at zero. Taking \(w=6\) again gives \(2^T\).
+
+The primitive interface must therefore retain bounds on the **full recurrent Jacobian product**, including candidate and gate dependence on the previous state.
+
+---
+
+## 11.2 Attention recovers the usual μP score rule
+
+**Proved.** For independent centered unit-variance coordinate pairs,
+
+\[
+\operatorname{RMS}(q^\top k)=\sqrt d.
+\]
+
+If training produces a nonzero empirical cross-moment
+
+\[
+\frac1d q^\top k\longrightarrow m\ne0,
+\]
+
+the same contraction has scale \(d\). The multiplier \(1/d\) keeps the latter finite while allowing initial logits to vanish.
+
+This is the usual μP attention score multiplier, explicitly prescribed in Tensor Programs V. [arxiv.org](https://arxiv.org/pdf/2203.03466?utm_source=chatgpt.com)
+
+For a softmax row \(p=\operatorname{softmax}(z)\) and \(y=\sum_sp_su_s\),
+
+\[
+\boxed{
+\partial_{z_s}y=p_s(u_s-y).
+}
+\tag{11.2}
+\]
+
+**Proof.** Differentiate \(p_r=e^{z_r}/\sum_je^{z_j}\) and collect terms. ∎
+
+Two additional certificates are unavoidable:
+
+- a score perturbation proportional to \(\mathbf1\) changes no attention weights;
+- a lower update bound requires nonconstant values and a nondegenerate score direction modulo that nullspace.
+
+For uniformly bounded logits \(|z_s|\le M\), the weights are diffuse:
+
+\[
+\frac{e^{-2M}}T\le p_s\le\frac{e^{2M}}T.
+\]
+
+Independent centered values therefore have output variance of order \(1/T\). Coherent or selected values can have order-one variance or mean, as Theorem 1 demonstrates.
+
+---
+
+# 12. Architecture instances of the primitive rules
+
+**Proved as algebraic decompositions.** No separate architecture-specific scaling derivation is needed.
+
+| Instance | Primitive composition | Extra certificate needed |
+|---|---|---|
+| Positive diagonal LRU/S4D-style scan | P2 → P1 → P2 → P3 → P5 | Decay spectrum; innovation covariance; state-readout dependence |
+| Complex/oscillatory diagonal scan | Same, with complex arithmetic | Phases and covariance quadratic forms |
+| Selective SSM / Mamba-1 | Projections and P5 injection; P1–P2 kernel; P3 scan; P5 readout | Joint gate–innovation law; shared-selector backward sums |
+| Mamba-2 / GLA | P4 with scalar or diagonal P1–P2 decay | Key/query alignment and temporal covariance |
+| RetNet-style retention | P4 with fixed decay and positional transforms | Decay/phase spectrum and key/query statistics |
+| DeltaNet | P4 plus ordered matrix-transition products | Key geometry, transition-product bounds, query alignment |
+| LSTM / GRU | P5 gates and a causally unrolled feedback program | Full state-Jacobian product |
+| Softmax attention | State-axis dot products, softmax, P3 | Learned query/key cross-moments; softmax tangent direction; kernel–value dependence |
+| Short convolution before any of these | Fixed P3 composed with the following primitives | Propagated temporal covariance, including cancellation of low-frequency modes |
+
+The learned parameters \(A_{\log},b_\Delta,W_\Delta,W_B,W_C,D\), gate projections, and in/out projections enter through the same chain-rule and contraction rules. Their learning rates require their actual backward scales and directional update certificates; a universal table for them does not follow from the supplied invariants.
+
+---
+
+# 13. The information the engine must carry
+
+A sufficient certification interface needs the following.
+
+1. **Contraction statistics.** Conditional means and covariance quadratic forms of the actual contracted quantities, including products such as \(B_tx_t\), \(C_th_t\), and \(k_s^\top q_t\). Raw input covariance alone is insufficient.
+
+2. **Nonlinear value certificates.** Ranges, distance from singularities, derivative bounds, and appropriate polynomial or exponential moments. An exponent does not determine softplus, sigmoid, log, or exp behavior.
+
+3. **Decay and transition information.** Integrated decay over relevant intervals, distribution of decay rates near zero, phases, and ordered matrix-product bounds where transitions do not commute.
+
+4. **Parameter incidence and coordinates.** Which uses are tied; which dimensions are contracted or broadcast; explicit forward multipliers; the coordinate in which the optimizer acts; initialization scale versus movement scale.
+
+5. **Optimizer information beyond degree.** Joint homogeneity including damping and state, dimensional gain, normalized gradient-history behavior, rank and singular-value information for spectral normalization, and action on the relevant input directions.
+
+6. **Objective and nondegeneracy.** Loss normalization over positions and examples, nonzero loss signals, avoidance of null directions, and quantitative update-alignment bounds.
+
+7. **Limit regime and uniformity.** Which dimensions grow, their relative growth rates when relevant, and error estimates uniform in the other growing axes. A fixed-\(T\) Master Theorem supplies no unrestricted \(T=T(n)\) conclusion.
+
+8. **Depth and feedback conditions.** Correlation of residual contributions, propagated Jacobian bounds, and the additional criterion—such as nonvanishing nonlinear internal movement—that selects a particular depth parameterization.
+
+The mathematically sound compiler output is consequently one of:
+
+- a scale function and a proved certificate;
+- a conditional scale rule with its explicit unresolved assumptions;
+- an incompatibility or nondegeneracy failure.
+
+The universal theorem requested in the question is ruled out by Theorems 1, 2, and 12. The exact primitive identities, coordinate-conversion law, quantitative composition theorem, and two-layer scan theorem above give a rigorous compositional foundation without asserting that the missing statistical and spectral information can be recovered from exponents alone.

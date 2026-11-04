@@ -1,0 +1,2034 @@
+## Verdict
+
+**Proved: the universal theorem you ask for is false with the proposed invariants.** There are three separate obstructions:
+
+1. **The proposed linear-response invariant does not compose.** A nonlinear primitive changes the *law* of its output, and its perturbation need not be a translation of that law.
+2. **Even an ordinary allowed wrapper can destroy the asserted pure-power form.** Below, fixed weight decay changes an optimal rate from \(\Theta(T^{-3/5})\) to \(\Theta(\log T/T)\), while leaving the entire initial update law unchanged.
+3. **Additive and exact least-squares noise give different answers.** For the same \((\alpha,\beta)=(2,4)\) and cosine schedule, I prove \(\eta_0^*=\Theta(T^{-1/2})\) under additive noise, but \(\eta_0^*=\Theta(1)\) under exact noiseless Gaussian least-squares sampling.
+
+There is, however, a complete answer for a substantial, precisely specified subclass: **a fixed linear preconditioner, additive gradient noise, and a fixed schedule shape**. Write
+
+\[
+P_k=\lambda_k^{-\delta},\qquad
+a=\alpha(1-\delta),\qquad
+p=\frac{\beta-1}{a},
+\]
+
+and let \(r\) be the schedule’s order of vanishing at the endpoint:
+
+\[
+r=0\quad\text{constant},\qquad
+r=1\quad\text{linear cooldown},\qquad
+r=2\quad\text{cosine}.
+\]
+
+Then, away from a logarithmic boundary,
+
+\[
+\boxed{
+\mathbb E L(\theta_T)
+\asymp
+A(\eta_0T)^{-p}
++
+\frac{\sigma^2}{BT}(\eta_0T)^v,
+\qquad
+v=\max\!\left\{\frac1a,\frac1{r+1}\right\}.
+}
+\tag{1}
+\]
+
+Consequently, over a declared stable interval,
+
+\[
+\boxed{
+\eta_0^*(T,B)
+\asymp
+\min\left\{
+\eta_{\mathrm{cap}},
+\left(\frac{AB}{\sigma^2}\right)^{1/(p+v)}
+T^{\,1/(p+v)-1}
+\right\}.
+}
+\tag{2}
+\]
+
+All constants and a threshold for these statements are given below.
+
+**Proved: the external cosine formula is a special case, not the general answer.**
+
+\[
+\gamma=\frac{3q-2}{3q+1}
+\]
+
+holds in this subclass when
+
+\[
+\boxed{a>3,\qquad q=p=\frac{\beta-1}{a},\qquad p>\frac23.}
+\]
+
+For \(a<3\), the interior cosine answer is instead
+
+\[
+\boxed{\gamma=1-\frac a\beta.}
+\]
+
+At \(a=3\), a logarithmic correction is necessary.
+
+I will separate the complete discrete theorems from the continuous schedule-optimization results and from any interpretation of your transformer experiment.
+
+---
+
+# 1. Why the proposed primitive invariants do not compose
+
+## Lemma 1 — Translation response is not compositional
+
+**Proved.**
+
+For a primitive \(F\) and a noise law \(\mu\), define
+
+\[
+J_F(\mu)
+=
+\left.\frac{d}{dh}\right|_{h=0}
+\mathbb E_{Z\sim\mu}F(Z+h).
+\]
+
+Let \(Z\sim N(0,1)\), and take two permitted direction normalisers,
+
+\[
+F=G=\operatorname{sign}.
+\]
+
+Then
+
+\[
+J_F(\mathcal L(Z))=\sqrt{\frac2\pi},
+\]
+
+but, for \(Y=F(Z)\),
+
+\[
+J_G(\mathcal L(Y))=0.
+\]
+
+Nevertheless,
+
+\[
+J_{G\circ F}(\mathcal L(Z))=\sqrt{\frac2\pi}.
+\]
+
+### Proof
+
+The first identity follows from
+
+\[
+\mathbb E\operatorname{sign}(Z+h)=2\Phi(h)-1.
+\]
+
+The variable \(Y\) is Rademacher. For every \(|h|<1\),
+
+\[
+\operatorname{sign}(Y+h)=Y,
+\]
+
+so its translation response is zero. Finally,
+
+\[
+\operatorname{sign}(\operatorname{sign}(z))=\operatorname{sign}(z)
+\]
+
+away from zero. ∎
+
+The exact failure is that the first sign changes **the probabilities of two atoms**. It does not translate those atoms. Applying the second primitive’s translation-response coefficient therefore linearises the wrong perturbation.
+
+This problem remains even if the engine carries the actual incoming noise law.
+
+## Lemma 2 — Mean and covariance do not specify the missing perturbation
+
+**Proved.**
+
+For \(|h|\le1/8\), assign probabilities
+
+\[
+\left(\frac14+h,\frac14-2h,\frac14+2h,\frac14-h\right)
+\]
+
+to \((-2,-1,1,2)\). Then, for every such \(h\),
+
+\[
+\mathbb E X_h=0,\qquad
+\mathbb E X_h^2=\frac52,
+\]
+
+while
+
+\[
+\mathbb E\operatorname{sign}(X_h)=2h.
+\]
+
+These identities follow by direct finite sums. Thus even the entire dependence of the first two moments on \(h\) misses a subsequent primitive’s response. ∎
+
+There is also an explicit homogeneous version of this obstruction. Let \(Z=(X,Y)\sim N(0,I_2)\), \(c=\sqrt5/2\), and
+
+\[
+F(x,y)=
+\frac32\{\operatorname{sign}(x+cy)+\operatorname{sign}(x-cy)\}
+-2\operatorname{sign}(x).
+\]
+
+It equals \(\operatorname{sign}(x)\) on \(|x|\ge c|y|\), and \(-2\operatorname{sign}(x)\) elsewhere. Both \(F\) and \(-F\) have degree zero, no memory, the same output noise law, and zero translation-response matrix. But
+
+\[
+J_{\operatorname{sign}\circ F}
+=
+\left(\frac13\sqrt{\frac2\pi},0\right),
+\qquad
+J_{\operatorname{sign}\circ(-F)}
+=
+-\left(\frac13\sqrt{\frac2\pi},0\right).
+\]
+
+To verify this, use Gaussian translation differentiation,
+
+\[
+J_F=\mathbb E[F(Z)Z^\top],
+\]
+
+and polar coordinates to obtain
+
+\[
+\mathbb E\!\left[|X|\mathbf1_{\{|X|\ge c|Y|\}}\right]
+=\frac23\mathbb E|X|.
+\]
+
+This gives a collision of the proposed signatures followed by different composite responses.
+
+## Lemma 3 — The correct response composition law
+
+**Proved.**
+
+A sufficient compositional object is a **signed tangent law**, together with the transition kernel on the full primitive state.
+
+Suppose
+
+\[
+\mu_h=\mu_0+h\nu+R_h,
+\qquad
+\|R_h\|_{\mathrm{TV}}\le |h|\varepsilon(h).
+\]
+
+For any Markov kernel \(K\),
+
+\[
+K\mu_h=K\mu_0+hK\nu+KR_h,
+\]
+
+and
+
+\[
+\boxed{\|KR_h\|_{\mathrm{TV}}\le |h|\varepsilon(h).}
+\]
+
+### Proof
+
+A Markov kernel maps functions bounded by one to functions bounded by one. Therefore
+
+\[
+\|K\rho\|_{\mathrm{TV}}\le\|\rho\|_{\mathrm{TV}}
+\]
+
+for every finite signed measure \(\rho\). Apply linearity. ∎
+
+Thus the exact composition law is
+
+\[
+\nu\longmapsto K_1\nu\longmapsto K_2K_1\nu.
+\]
+
+For stateful primitives, the state must include momentum, second moments, rotation estimates, delay buffers, parameters, and their joint law. A response coefficient is an observable of this tangent law; it is not generally a sufficient representation of it.
+
+**Proved conclusion:** the four proposed invariants are not a closed calculus. Full transition kernels always compose, but they do not imply that an optimal learning rate has a power-law asymptotic.
+
+---
+
+# 2. Complete additive-noise theorem
+
+This section supplies matching bounds, explicit constants, a minimizer enclosure, and the resulting exponents.
+
+## 2.1 Assumptions
+
+**Proved results below assume:**
+
+\[
+\lambda_k=k^{-\alpha},\qquad \alpha>1,
+\]
+
+\[
+P_k=\lambda_k^{-\delta},\qquad
+a=\alpha(1-\delta)>\frac12,
+\]
+
+and
+
+\[
+\lambda_k(\theta_{0,k}-\theta_k^*)^2=A k^{-\beta},
+\qquad A>0,\quad \beta>1.
+\tag{3}
+\]
+
+With \(\theta_0=0\), this is your target-energy assumption. For another initialization, it is the **initial error energy**, rather than target energy alone, that enters the theorem.
+
+The update is
+
+\[
+\theta_{t+1}
+=
+\theta_t-\eta_tP\bigl(H(\theta_t-\theta^*)+\xi_t\bigr),
+\]
+
+where
+
+\[
+\mathbb E[\xi_t\mid\mathcal F_t]=0,
+\qquad
+\mathbb E[\xi_t\xi_t^\top\mid\mathcal F_t]
+=\frac{\sigma^2}{B}H,
+\qquad \sigma>0.
+\tag{4}
+\]
+
+Gaussian noise is unnecessary here.
+
+Use energy coordinates
+
+\[
+z_{k,t}=\sqrt{\lambda_k}(\theta_{k,t}-\theta_k^*).
+\]
+
+Their drift eigenvalues are
+
+\[
+h_k=P_k\lambda_k=k^{-a},
+\]
+
+and their injected variance is
+
+\[
+\frac{\sigma^2}{B}\eta_t^2h_k^2.
+\]
+
+The state space is the finite-loss space \(\sum_k z_k^2<\infty\).
+
+We optimize over
+
+\[
+0\le\eta_0\le\eta_{\mathrm{cap}},
+\qquad
+0<\eta_{\mathrm{cap}}\le\frac12.
+\tag{5}
+\]
+
+This is an explicit safe stability interval. The theorem does not need it to be the maximal stability interval.
+
+## Lemma 4 — Exact expected loss
+
+**Proved.**
+
+For every finite \(T\),
+
+\[
+\begin{aligned}
+R_T:=\mathbb E L(\theta_T)
+={}&
+\frac A2\sum_{k\ge1}k^{-\beta}
+\prod_{t=0}^{T-1}(1-\eta_th_k)^2\\
+&+
+\frac{\sigma^2}{2B}
+\sum_{j=0}^{T-1}\eta_j^2
+\sum_{k\ge1}h_k^2
+\prod_{t=j+1}^{T-1}(1-\eta_th_k)^2.
+\end{aligned}
+\tag{6}
+\]
+
+### Proof
+
+Conditioning on \(\mathcal F_t\) gives the exact identity
+
+\[
+\mathbb E[z_{k,t+1}^2\mid\mathcal F_t]
+=
+(1-\eta_th_k)^2z_{k,t}^2
++\frac{\sigma^2}{B}\eta_t^2h_k^2.
+\]
+
+The cross term is exactly zero by (4). Iterate and sum. Tonelli applies because every term is nonnegative.
+
+The uniform summable domination
+
+\[
+\frac A2 k^{-\beta}
++\frac{\sigma^2}{2B}
+T\eta_{\mathrm{cap}}^2k^{-2a}
+\tag{7}
+\]
+
+also proves finiteness and continuity in \(\eta_0\) on the compact interval (5). ∎
+
+**Proved:** \(\beta>1\) and \(a>1/2\) are necessary for finite risk in this infinite-dimensional model with nonzero additive noise and a nonzero update. A finite product tends to one as \(k\to\infty\), so the corresponding sums diverge when either exponent is at most one.
+
+In particular, undamped full whitening cannot simply be inserted into this infinite-rank model: it injects infinite expected loss.
+
+## Lemma 5 — An elementary spectral-sum certificate
+
+**Proved.**
+
+For \(a>0\), \(b>1\), define
+
+\[
+u_b=\frac{b-1}{a},\qquad
+N_b=\left\lceil\frac ba\right\rceil,
+\]
+
+\[
+L_b=\frac{2^{1-b}}{3(b-1)},
+\]
+
+\[
+U_b=
+2^{u_b}
+\left[
+N_b!\,2^{aN_b-b+1}+\frac b{b-1}
+\right].
+\]
+
+Then, for every \(x\ge0\),
+
+\[
+\boxed{
+L_b(1+x)^{-u_b}
+\le
+\sum_{k\ge1}k^{-b}e^{-xk^{-a}}
+\le
+U_b(1+x)^{-u_b}.
+}
+\tag{8}
+\]
+
+### Proof
+
+For the lower bound, put \(N=\lceil(1+x)^{1/a}\rceil\). For \(k\ge N\),
+
+\[
+e^{-xk^{-a}}\ge e^{-1}\ge\frac13,
+\qquad
+N\le2(1+x)^{1/a}.
+\]
+
+Therefore
+
+\[
+\sum_{k\ge1}k^{-b}e^{-xk^{-a}}
+\ge
+\frac13\int_N^\infty y^{-b}\,dy
+\ge L_b(1+x)^{-u_b}.
+\]
+
+For \(x\le1\), the upper bound follows from
+
+\[
+\sum_{k\ge1}k^{-b}\le\frac b{b-1}.
+\]
+
+For \(x\ge1\), let \(N=\lceil x^{1/a}\rceil\). Using
+\(e^{-y}\le N_b!y^{-N_b}\) and \(aN_b-b\ge0\),
+
+\[
+\begin{aligned}
+\sum_{k\le N}k^{-b}e^{-xk^{-a}}
+&\le
+N_b!x^{-N_b}N^{aN_b-b+1}\\
+&\le
+N_b!2^{aN_b-b+1}x^{-u_b}.
+\end{aligned}
+\]
+
+The remaining tail is at most \(x^{-u_b}/(b-1)\). Finally,
+
+\[
+x^{-u_b}\le2^{u_b}(1+x)^{-u_b}.
+\]
+
+This proves (8). ∎
+
+No Gaussian comparison, Tauberian theorem, or numerical quadrature is required.
+
+## Theorem 6 — Matching discrete loss bounds
+
+**Proved.**
+
+Reverse the schedule index and assume
+
+\[
+\eta_{T-l}=\eta_0s_l,\qquad l=1,\ldots,T,
+\]
+
+\[
+m(l/T)^r\le s_l\le M(l/T)^r,
+\qquad 0\le s_l\le1,
+\tag{9}
+\]
+
+where \(r\ge0\) and \(0<m\le M\).
+
+Define
+
+\[
+X=\eta_0T,\qquad
+p=\frac{\beta-1}{a},
+\]
+
+\[
+\kappa=2-\frac1a,\qquad
+d=\frac{2r+1}{r+1},
+\]
+
+\[
+\Delta=d-\kappa=\frac1a-\frac1{r+1},
+\qquad
+v=\max\left\{\frac1a,\frac1{r+1}\right\},
+\]
+
+and
+
+\[
+\ell(X)=
+\begin{cases}
+1+\log X,&a=r+1,\\
+1,&a\ne r+1.
+\end{cases}
+\]
+
+For every \(X\ge1\) and \(0<\eta_0\le\eta_{\mathrm{cap}}\),
+
+\[
+\boxed{
+A b_-X^{-p}
++\frac{\sigma^2}{BT}w_-X^v\ell(X)
+\le R_T
+\le
+A b_+X^{-p}
++\frac{\sigma^2}{BT}w_+X^v\ell(X).
+}
+\tag{10}
+\]
+
+The following constants are explicit and valid:
+
+\[
+b_-=\frac12L_\beta5^{-p},
+\qquad
+b_+=\frac12U_\beta
+\left(\frac{2m}{r+1}\right)^{-p}.
+\]
+
+Let
+
+\[
+G=\max\left\{2^{2r},(2r+1)(3/2)^\kappa\right\},
+\]
+
+\[
+H_\Delta=
+\begin{cases}
+1/\Delta,&\Delta>0,\\
+1/d+1/(-\Delta),&\Delta<0,\\
+1,&\Delta=0.
+\end{cases}
+\]
+
+Then take
+
+\[
+w_-=
+\frac{
+m^2L_{2a}
+\max(1,4M/(r+1))^{-\kappa}
+2^{-\kappa(r+2)}
+}{
+2(r+1)d
+},
+\tag{11}
+\]
+
+\[
+w_+=
+\frac{
+3M^2U_{2a}
+\min(1,2m/(r+1))^{-\kappa}
+GH_\Delta
+}{
+2(r+1)
+}.
+\tag{12}
+\]
+
+### Proof
+
+For \(0\le u\le1/2\),
+
+\[
+-2u\le\log(1-u)\le-u.
+\tag{13}
+\]
+
+Also,
+
+\[
+\frac{mT}{r+1}\le\sum_{l=1}^Ts_l\le T.
+\]
+
+Thus the bias product in (6) lies between
+
+\[
+e^{-4Xh_k}
+\quad\text{and}\quad
+e^{-\frac{2m}{r+1}Xh_k}.
+\]
+
+Applying Lemma 5 gives the stated bias bounds.
+
+For the noise injected \(l\) steps before the end,
+
+\[
+e^{-\frac{4M}{r+1}Xh_k(l/T)^{r+1}}
+\le
+\prod_{i=1}^{l-1}(1-\eta_0s_ih_k)^2
+\le
+3e^{-\frac{2m}{r+1}Xh_k(l/T)^{r+1}}.
+\tag{14}
+\]
+
+For the lower bound use
+
+\[
+\sum_{i=1}^{l-1}i^r\le\frac{l^{r+1}}{r+1}.
+\]
+
+For the upper bound, include \(i=l\), use
+
+\[
+\sum_{i=1}^li^r\ge\frac{l^{r+1}}{r+1},
+\]
+
+and then remove that term at a cost
+
+\[
+e^{2\eta_0s_lh_k}\le e<3.
+\]
+
+Apply Lemma 5 with \(b=2a\). The remaining sum reduces, with the constants above, to the Riemann sum for
+
+\[
+f(u)=u^{2r}(1+Xu^{r+1})^{-\kappa}.
+\]
+
+The concrete comparisons are
+
+\[
+2^{-\kappa(r+1)}\int_0^1f(u)\,du
+\le
+\frac1T\sum_{l=1}^Tf(l/T)
+\le
+G\int_0^1f(u)\,du.
+\tag{15}
+\]
+
+For \(l\ge2\), compare \(u\in[(l-1)/T,l/T]\) with \(l/T\), whose ratio is at most two. On the first interval use
+
+\[
+X/T^{r+1}\le\eta_{\mathrm{cap}}\le\frac12.
+\]
+
+Now substitute \(y=Xu^{r+1}\):
+
+\[
+\int_0^1f(u)\,du
+=
+\frac{X^{-d}}{r+1}
+\int_0^Xy^{d-1}(1+y)^{-\kappa}\,dy.
+\tag{16}
+\]
+
+Splitting the integral at one bounds it between \(2^{-\kappa}\) and one times
+
+\[
+\frac{X^{-d}}{r+1}
+\begin{cases}
+1/d+(X^\Delta-1)/\Delta,&\Delta\ne0,\\
+1/d+\log X,&\Delta=0.
+\end{cases}
+\]
+
+For \(\Delta>0\), the bracket lies between \(X^\Delta/d\) and \(X^\Delta/\Delta\). For \(\Delta<0\), it lies between \(1/d\) and \(1/d+1/(-\Delta)\). At \(\Delta=0\), it lies between \((1+\log X)/d\) and \(1+\log X\).
+
+Finally use
+
+\[
+\eta_0^2T=X^2/T.
+\]
+
+This gives exactly (10)–(12). ∎
+
+## 2.2 The requested schedules
+
+**Proved.**
+
+The theorem covers:
+
+| Schedule | \(r\) | Valid \(m,M\) |
+|---|---:|---|
+| Constant | \(0\) | \(m=M=1\) |
+| Cosine \(s(t/T)=\frac12(1+\cos(\pi t/T))\) | \(2\) | \(m=1,\ M=\pi^2/4\) |
+| Plateau followed by linear decay over fraction \(c\) | \(1\) | \(m=1,\ M=1/c\) |
+
+For cosine, the required inequalities are
+
+\[
+u^2\le\sin^2(\pi u/2)\le(\pi^2/4)u^2,
+\qquad 0\le u\le1.
+\]
+
+### Fixed-fraction warmup extension
+
+**Proved.**
+
+It suffices that the lower bound in (9) hold only for \(l\le\rho T\), while the upper bound holds globally. Assume
+
+\[
+T\ge2/\rho,\qquad X\ge X_0:=(2/\rho)^2.
+\]
+
+Then Theorem 6 remains valid with:
+
+\[
+m\ \text{replaced by}\ 
+m_{\mathrm{eff}}=m(\rho/2)^{r+1}
+\quad\text{in }b_+,w_+;
+\]
+
+\(b_-\) unchanged; and \(w_-\) multiplied by
+
+\[
+(\rho/2)^{2r+\max(v-1,0)},
+\]
+
+with an additional factor \(1/2\) at \(a=r+1\).
+
+To prove this, put \(N=\lfloor\rho T\rfloor\). Then \(N/T\ge\rho/2\), and
+
+\[
+\sum_{i=1}^ls_i
+\ge
+\frac{m_{\mathrm{eff}}}{(r+1)T^r}l^{r+1}.
+\]
+
+This proves the upper estimates. For the lower variance, retain only the last \(N\) steps and apply Theorem 6 to that tail. The conversion is
+
+\[
+\frac1N(\eta_0N)^v
+=
+\frac1T(N/T)^{v-1}X^v.
+\]
+
+At the logarithmic boundary,
+
+\[
+1+\log(\eta_0N)\ge\frac12(1+\log X)
+\]
+
+under the stated threshold.
+
+A WSD schedule with arbitrary earlier warmup and a final linear tail of fraction \(c\) fits with
+
+\[
+r=1,\qquad \rho=c,\qquad m=M=1/c.
+\]
+
+Thus a fixed warmup fraction changes constants, not the exponents established here.
+
+---
+
+# 3. Optimal peak: explicit enclosure and threshold
+
+## Theorem 7 — Every minimizer has the claimed scale
+
+**Proved.**
+
+Use the constants in Theorem 6 and define
+
+\[
+P=p+v,\qquad Q=b_++w_+,
+\]
+
+\[
+J=\max\left\{1,(324Q)^{1/p}\right\}.
+\]
+
+Let \(Y\ge1\) solve
+
+\[
+Y^P\ell(Y)=\frac{ABT}{\sigma^2},
+\tag{17}
+\]
+
+and set
+
+\[
+Z=\min\{\eta_{\mathrm{cap}}T,Y\}.
+\]
+
+It is sufficient to assume
+
+\[
+\boxed{
+T\ge
+\left\lceil
+\max\left\{
+1,\frac J{\eta_{\mathrm{cap}}},
+\frac{\sigma^2}{AB}J^P\ell(J)
+\right\}
+\right\rceil.
+}
+\tag{18}
+\]
+
+Every minimizer over \([0,\eta_{\mathrm{cap}}]\) then satisfies
+
+\[
+\boxed{
+c_-Z
+\le
+\eta_0^*T
+\le
+\min\{\eta_{\mathrm{cap}}T,c_+Z\},
+}
+\tag{19}
+\]
+
+where
+
+\[
+c_-=(b_-/Q)^{1/p},
+\qquad
+c_+=\max\{1,(Q/w_-)^{1/v}\}.
+\]
+
+### Proof
+
+Existence follows from continuity and compactness, justified by (7).
+
+At the candidate \(X=Z\),
+
+\[
+R_T(Z/T)\le AQZ^{-p},
+\]
+
+because \(Z^P\ell(Z)\le ABT/\sigma^2\).
+
+For any \(X\le1\), the \(k=1\) bias term gives
+
+\[
+R_T\ge\frac A2e^{-4}\ge\frac A{162}.
+\]
+
+The candidate has loss at most \(A/324\), so the minimizer satisfies \(X>1\).
+
+The bias lower bound gives
+
+\[
+Ab_-X^{-p}\le AQZ^{-p},
+\]
+
+which proves the lower enclosure.
+
+If \(Z=\eta_{\mathrm{cap}}T\), the domain supplies the upper enclosure. Otherwise \(Z=Y\). When \(X>Y\), use \(\ell(X)\ge\ell(Y)\) and the variance lower bound:
+
+\[
+\frac{\sigma^2}{BT}w_-X^v\ell(Y)
+\le AQY^{-p}
+=
+\frac{\sigma^2}{BT}QY^v\ell(Y).
+\]
+
+This gives the upper enclosure. ∎
+
+For the warmup extension, replace \(J\) by
+
+\[
+J=
+\max\left\{
+X_0,[4e^{4X_0}Q]^{1/p}
+\right\},
+\]
+
+and also impose \(T\ge2/\rho\). The same proof excludes \(X\le X_0\) using \(R_T\ge(A/2)e^{-4X_0}\).
+
+This supplies explicit thresholds rather than an unspecified “large enough \(T\).”
+
+---
+
+# 4. What determines \(\gamma\)
+
+## 4.1 Schedule and spectral regimes
+
+**Proved.**
+
+Away from \(a=r+1\), Theorem 7 gives (2). At fixed \(A,B,\sigma\), the interior exponent is
+
+\[
+\boxed{\gamma=1-\frac1{p+v}.}
+\tag{20}
+\]
+
+If this exponent is negative, a fixed stability cap controls the optimum and the optimal peak is of constant order. At exponent zero, the peak is also of constant order away from the logarithmic boundary.
+
+The two regimes are:
+
+| Effective spectrum | Interior exponent |
+|---|---|
+| \(a<r+1\) | \(\displaystyle \gamma=1-\frac a\beta\) |
+| \(a>r+1\) | \(\displaystyle \gamma=\frac{(r+1)p-r}{(r+1)p+1}\) |
+
+These expressions describe a decaying interior optimum only when positive.
+
+At \(a=r+1\),
+
+\[
+\boxed{
+\eta_0^*
+\asymp
+\frac1T
+\left(
+\frac{ABT/\sigma^2}{\log(ABT/\sigma^2)}
+\right)^{1/(p+v)}
+}
+\tag{21}
+\]
+
+when the cap is inactive and the argument grows. Equation (17) is the precise finite-threshold definition.
+
+For example, if \(p+v=1\) at this boundary, the peak decreases logarithmically. It is not of constant order despite having logarithmic power exponent zero.
+
+## 4.2 Exactly when the half-power law holds
+
+**Proved, within the additive linear theorem.**
+
+Away from the logarithmic boundary and with a fixed positive batch size,
+
+\[
+\boxed{
+\eta_0^*=\Theta(T^{-1/2})
+\quad\Longleftrightarrow\quad
+p+v=2.
+}
+\tag{22}
+\]
+
+Equivalently:
+
+\[
+a<r+1:\qquad \beta=2a,
+\]
+
+\[
+a>r+1:\qquad p=2-\frac1{r+1}.
+\]
+
+At \(a=r+1,\ \beta=2a\),
+
+\[
+\eta_0^*
+=
+\Theta\!\left(T^{-1/2}(\log T)^{-1/2}\right),
+\]
+
+so a matching \(\Theta(T^{-1/2})\) assertion is false.
+
+For unpreconditioned constant-step training, \(a=\alpha>1\), and
+
+\[
+\gamma=\frac{\beta-1}{\alpha+\beta-1}.
+\]
+
+Thus \(\gamma=1/2\) precisely when \(\beta=\alpha+1\).
+
+These are specific relationships between source energy and noise forgetting. Homogeneity does not enforce them.
+
+**Proved distinction:** preserving the accumulated variance of an unfiltered random walk would impose \(\eta_0^2T=\text{constant}\). Minimizing final loss imposes a different condition: balancing the propagated noise against the unresolved target energy. Equation (22), not random-walk variance preservation, is the corresponding optimality condition.
+
+## 4.3 Check of the external cosine formula
+
+**Proved.**
+
+For cosine, \(r=2\). The external formula follows from
+
+\[
+a>3,\qquad v=\frac13:
+\]
+
+\[
+\gamma
+=
+1-\frac1{p+1/3}
+=
+\frac{3p-2}{3p+1}.
+\]
+
+Therefore
+
+\[
+\boxed{q=p=\frac{\beta-1}{a}.}
+\]
+
+In particular:
+
+- Without preconditioning: \(a=\alpha\), requiring \(\alpha>3\).
+- For a frozen undamped normalizer \(P_k\propto\lambda_k^{-1/2}\): \(a=\alpha/2\), requiring \(\alpha>6\).
+- At \(a=3\): the power exponent has this expression, but a logarithmic correction remains.
+- At \(a<3\): \(p\) alone is insufficient; the answer is \(1-a/\beta\).
+
+Solving the external expression at \(0.36=9/25\) gives
+
+\[
+q=\frac{59}{48}=1.229166\ldots.
+\]
+
+That arithmetic does not establish the required spectral regime.
+
+For an explicit counterexample to its general use, take
+
+\[
+a=2,\qquad \beta=4.
+\]
+
+Then \(p=3/2\), but cosine gives
+
+\[
+\gamma=\frac12,
+\]
+
+whereas the external expression gives \(5/11\).
+
+## 4.4 Joint batch law
+
+**Proved.**
+
+For a preconditioner independent of \(B\), equation (2) is the joint law.
+
+At fixed data budget \(D=BT\), the uncapped rule becomes
+
+\[
+\boxed{
+\eta_0^*(D,B)
+\asymp
+B\left(\frac A{\sigma^2}\right)^{1/(p+v)}
+D^{\,1/(p+v)-1}.
+}
+\tag{23}
+\]
+
+The optimal exposure \(X=\eta_0T\) is independent of batch before the cap becomes active.
+
+If the preconditioner itself tracks the **minibatch** noise standard deviation,
+
+\[
+P_{B,k}=\frac{\sqrt B}{\sigma}\lambda_k^{-1/2},
+\]
+
+then the theorem applies to
+
+\[
+\eta_{\mathrm{eff}}=\eta_{\mathrm{physical}}\frac{\sqrt B}{\sigma}.
+\]
+
+Hence physical peak learning rate acquires an extra factor \(\sigma/\sqrt B\). Its fixed-\(D\) scaling is therefore \(\sqrt B\), under this exact frozen-normalizer model.
+
+This is a distinction between physical and effective step sizes; it is not an optimizer-name rule.
+
+## 4.5 Fixed damping changes the eventual spectrum
+
+**Proved.**
+
+For the frozen normalizer
+
+\[
+P_k=\frac1{\sigma\sqrt{\lambda_k}+\varepsilon},
+\qquad \varepsilon>0,
+\]
+
+the drift eigenvalues are
+
+\[
+h_k=\frac{\lambda_k}{\sigma\sqrt{\lambda_k}+\varepsilon}.
+\]
+
+They scale as \(\sqrt{\lambda_k}/\sigma\) above the damping crossover, but as \(\lambda_k/\varepsilon\) in the tail. Thus the eventual effective exponent is
+
+\[
+\boxed{a=\alpha,}
+\]
+
+while \(a=\alpha/2\) describes an undamped or intermediate regime.
+
+When the crossover lies in the spectrum,
+
+\[
+\lambda_{\mathrm{cross}}=(\varepsilon/\sigma)^2,
+\qquad
+h_{\mathrm{cross}}=\frac{\varepsilon}{2\sigma^2}.
+\]
+
+The associated exposure scale is therefore of order \(\sigma^2/\varepsilon\).
+
+A damping crossover must be tracked against the modes learned at the proposed optimum. Merely recording that the optimizer has damping does not select the applicable exponent.
+
+---
+
+# 5. Exact multiplicative noise: a different theorem
+
+## Lemma 8 — Gaussian least-squares covariance and recurrence
+
+**Proved.**
+
+Let \(x\sim N(0,H)\), \(y=x^\top\theta^*\), and \(e=\theta-\theta^*\). The sample gradient is
+
+\[
+g=x(x^\top e).
+\]
+
+Then
+
+\[
+\mathbb E[g\mid e]=He,
+\]
+
+\[
+\boxed{
+\operatorname{Cov}(g\mid e)
+=(e^\top He)H+(He)(He)^\top.
+}
+\tag{24}
+\]
+
+For a batch mean, divide the covariance by \(B\).
+
+### Proof
+
+Independence and the scalar Gaussian moments
+\(\mathbb EZ^2=1,\ \mathbb EZ^4=3\) give
+
+\[
+\mathbb E[x_ix_j(x^\top e)^2]
+=
+H_{ij}(e^\top He)+2(He)_i(He)_j.
+\]
+
+Subtract the mean outer product. For infinite sums, truncation is justified by the exact bound
+
+\[
+\mathbb E|x^\top(e-e^{(N)})|^4
+=
+3\left(\sum_{k>N}\lambda_ke_k^2\right)^2\longrightarrow0.
+\]
+
+The batch identity follows from independence. ∎
+
+Set
+
+\[
+w_{k,t}=\lambda_k\mathbb E e_{k,t}^2,\qquad
+W_t=\sum_kw_{k,t}.
+\]
+
+For diagonal \(P\), \(h_k=P_k\lambda_k\), the exact recurrence is
+
+\[
+\boxed{
+w_{k,t+1}
+=
+\left[
+1-2\eta_th_k+
+\left(1+\frac1B\right)\eta_t^2h_k^2
+\right]w_{k,t}
++
+\frac{\eta_t^2}{B}h_k^2W_t.
+}
+\tag{25}
+\]
+
+This follows by conditional square expansion using (24).
+
+The stochastic forcing now vanishes with the loss. Replacing it by a constant additive covariance changes the optimization problem.
+
+## Theorem 9 — A complete multiplicative counterexample with \(\gamma=0\)
+
+**Proved.**
+
+Take
+
+\[
+\lambda_k=k^{-2},\qquad
+\theta_k^*=k^{-1},\qquad
+\theta_0=0,\qquad P=I.
+\]
+
+Thus \(\alpha=2,\beta=4\).
+
+For any integer \(B\ge1\), define
+
+\[
+\bar\eta=\min\left\{\frac14,\frac B{768}\right\},
+\qquad
+A_t=\sum_{j<t}\eta_j.
+\]
+
+For every deterministic schedule satisfying \(0\le\eta_t\le\bar\eta\),
+
+\[
+\boxed{
+\frac1{486}(1+A_T)^{-3/2}
+\le
+\mathbb E L(\theta_T)
+\le
+8(1+A_T)^{-3/2}.
+}
+\tag{26}
+\]
+
+### Proof
+
+Put \(F(u)=(1+u)^{-3/2}\). For \(h_k=k^{-2}\), the coefficient in (25) satisfies
+
+\[
+e^{-4\eta_th_k}
+\le
+1-2\eta_th_k+(1+1/B)\eta_t^2h_k^2
+\le
+e^{-\eta_th_k}.
+\tag{27}
+\]
+
+The upper bound uses \(1+1/B\le2\) and \(\eta_th_k\le1/4\). The lower bound follows from \(1-2u\ge e^{-4u}\) for \(u\le1/4\).
+
+The following explicit spectral bounds hold for every \(x\ge0\):
+
+\[
+\sum_{k\ge1}k^{-4}e^{-x/k^2}\le8F(x),
+\]
+
+\[
+\sum_{k\ge1}k^{-4}e^{-4x/k^2}\ge\frac1{243}F(x).
+\tag{28}
+\]
+
+For the upper bound when \(x\ge1\), split at \(\lceil\sqrt x\rceil\), use \(z^2e^{-z}\le1\) on the head, and integrate the \(k^{-4}\) tail. This gives at most \((7/3)x^{-3/2}\le8F(x)\). For \(x\le1\), use \(\sum k^{-4}\le4/3\).
+
+For the lower bound, retain \(k\ge m=\lceil2\sqrt{1+x}\rceil\). Then \(e^{-4x/k^2}\ge1/3\), \(m\le3\sqrt{1+x}\), and
+
+\[
+\frac13\int_m^\infty y^{-4}\,dy
+\ge\frac1{243}F(x).
+\]
+
+Next,
+
+\[
+\boxed{
+\sum_{s<t}\eta_s^2F(A_s)F(A_t-A_{s+1})
+\le48\bar\eta F(A_t).
+}
+\tag{29}
+\]
+
+Indeed, on \(u\in[A_s,A_{s+1}]\), each endpoint-to-interior ratio of the two \(F\) factors is below two. The sum is therefore at most
+
+\[
+4\bar\eta\int_0^{A_t}F(u)F(A_t-u)\,du.
+\]
+
+Splitting at \(A_t/2\), using \(2^{3/2}<3\) and \(\int_0^\infty F=2\), bounds the integral by \(12F(A_t)\).
+
+Unroll (25). Equations (27)–(28) give
+
+\[
+W_t=f_t+\frac1B\sum_{s<t}\eta_s^2W_sH_{s+1,t},
+\]
+
+with
+
+\[
+F(A_t)/243\le f_t\le8F(A_t),
+\qquad
+H_{s+1,t}\le8F(A_t-A_{s+1}).
+\]
+
+Inductively assuming \(W_s\le16F(A_s)\), equation (29) yields
+
+\[
+W_t
+\le
+\left(8+\frac{6144\bar\eta}{B}\right)F(A_t)
+\le16F(A_t).
+\]
+
+The lower bound follows from \(W_t\ge f_t\). Divide by two. ∎
+
+## Corollary 10 — Explicit optimal-peak bounds
+
+**Proved.**
+
+Write \(\eta_t=\eta_0s_t\), \(S_T=\sum_{t<T}s_t\). If
+
+\[
+S_T\ge510/\bar\eta,
+\]
+
+then every minimizer over \([0,\bar\eta]\) satisfies
+
+\[
+\boxed{\bar\eta/512\le\eta_0^*\le\bar\eta.}
+\tag{30}
+\]
+
+### Proof
+
+Compare the lower bound at the minimizer with the upper bound at \(\bar\eta\):
+
+\[
+\frac1{486}(1+\eta_0^*S_T)^{-3/2}
+\le8(1+\bar\eta S_T)^{-3/2}.
+\]
+
+Because \(3888<256^{3/2}\),
+
+\[
+1+\eta_0^*S_T
+\ge\frac{1+\bar\eta S_T}{256}.
+\]
+
+Rearrange under the stated threshold. ∎
+
+This also gives a lower bound for a global minimizer: if it exceeds \(\bar\eta\), the lower bound is automatic.
+
+For constant schedules, global minimizers obey
+
+\[
+\eta_0^*<\frac{2B}{B+1}.
+\]
+
+Beyond that value, the first-coordinate coefficient in (25) is at least one, so \(W_T\ge1\).
+
+For cosine, global minimizers obey
+
+\[
+\eta_0^*<2(1+\sqrt{B+1}).
+\]
+
+At least half the steps have \(s_t\ge1/2\). Above this peak, their first-coordinate factors are at least \(B+1\); every remaining factor is at least \(1/(B+1)\). Their product is therefore at least one.
+
+The candidate \(\bar\eta\) has \(W_T<1\) once \(S_T\ge6/\bar\eta\), by (26). The stronger threshold used in (30) suffices. Coercivity of the first-coordinate product and continuity ensure global minimizers exist.
+
+Since
+
+\[
+S_T=T\quad\text{for constant scheduling},
+\qquad
+S_T=(T+1)/2\quad\text{for cosine},
+\]
+
+we have proved globally that
+
+\[
+\boxed{\eta_0^*(T)=\Theta(1),\qquad \gamma=0}
+\]
+
+for both schedules in this exact multiplicative example.
+
+This is not a claim that all multiplicative models have \(\gamma=0\). For example, strong preconditioning can eliminate any horizon-independent mean-square stability cap. Equation (25), rather than the additive theorem, is the correct starting object.
+
+---
+
+# 6. An allowed wrapper changes the exponent and introduces a logarithm
+
+## Theorem 11 — Fixed weight decay gives \(\Theta(\log T/T)\)
+
+**Proved.**
+
+Again take
+
+\[
+\lambda_k=k^{-2},\qquad \theta_k^*=k^{-1},\qquad \theta_0=0,
+\]
+
+but use additive Gaussian noise of covariance \(H\), batch one, constant scheduling, and weight decay coefficient one:
+
+\[
+\theta_{t+1}
+=
+(1-\eta)\theta_t
+-\eta\bigl(H(\theta_t-\theta^*)+\xi_t\bigr),
+\qquad 0\le\eta\le1/4.
+\]
+
+For every integer \(T\ge2^{20}\), every minimizer satisfies
+
+\[
+\boxed{
+\frac{\log T}{8T}<\eta_T^*\le\frac{64\log T}{T}.
+}
+\tag{31}
+\]
+
+### Proof
+
+Set
+
+\[
+\kappa_k=1+\lambda_k,\qquad q_k=1-\eta\kappa_k,
+\]
+
+and define the deterministic equilibrium bias floor
+
+\[
+R_{\mathrm{floor}}
+=
+\frac12\sum_{k\ge1}\frac{k^{-4}}{\kappa_k^2}.
+\]
+
+Solving the scalar recursions gives, with
+\(\Delta_T=2(R_T-R_{\mathrm{floor}})\),
+
+\[
+\begin{aligned}
+\Delta_T
+={}&
+\sum_{k\ge1}\frac{k^{-4}}{\kappa_k^2}
+\left(2\lambda_kq_k^T+\lambda_k^2q_k^{2T}\right)\\
+&+
+\eta\sum_{k\ge1}
+\frac{\lambda_k^2}{\kappa_k(2-\eta\kappa_k)}
+(1-q_k^{2T}).
+\end{aligned}
+\tag{32}
+\]
+
+The \(k=1\) terms imply
+
+\[
+\Delta_T\ge\frac12e^{-4\eta T},
+\tag{33}
+\]
+
+\[
+\Delta_T\ge\frac\eta4(1-e^{-4\eta T}).
+\tag{34}
+\]
+
+Using \(q_k^T\le e^{-\eta T}\), \(2-\eta\kappa_k\ge3/2\), and
+\(\sum k^{-4}\le4/3\), we obtain
+
+\[
+\Delta_T\le6e^{-\eta T}+\frac43\eta.
+\tag{35}
+\]
+
+For \(T\ge16\), the admissible candidate \(\eta_c=\log T/T\) satisfies
+
+\[
+\Delta_T(\eta_c)<8\log T/T.
+\]
+
+If \(\eta\le\log T/(8T)\), then
+
+\[
+\Delta_T(\eta)\ge\frac12T^{-1/2}.
+\]
+
+For \(T\ge2^{20}\), use \(\log T\le T^{1/4}\) and \(T^{1/4}\ge32\) to see that this exceeds \(8\log T/T\). Hence the minimizer satisfies the lower bound in (31).
+
+That lower bound implies \(\eta_T^*T>1\). Equation (34) then gives \(\Delta_T(\eta_T^*)\ge\eta_T^*/8\), proving the upper bound.
+
+Continuity follows from summable domination of the terms in (32), so minimizers exist. ∎
+
+Without the wrapper, Theorem 7 gives
+
+\[
+\eta_T^*=\Theta(T^{-3/5})
+\]
+
+for this constant-schedule model.
+
+The wrapper leaves the stochastic gradient’s degree, its noise law, its gradient susceptibility, and its memory unchanged. At \(\theta_0=0\), it even leaves the entire first update law unchanged.
+
+What it adds is a **deterministic drift, a shifted equilibrium, and a spectral gap**. Those must be represented separately. The whole update containing weight decay does not have a single homogeneity degree in the gradient.
+
+Moreover, \(\Theta(\log T/T)\) is not \(\Theta(T^{-\gamma})\) for any fixed \(\gamma\). Its limiting logarithmic power exponent is one, but a matching pure-power assertion is false.
+
+---
+
+# 7. Which information is sufficient, and what must be measured?
+
+## 7.1 In the specified frozen quadratic model
+
+**Proved.**
+
+With \(\theta_0=0\), let \(m_0=\mathbb E g_0=-H\theta^*\). Then
+
+\[
+\lambda_k(\theta_k^*)^2=\frac{m_{0,k}^2}{\lambda_k}.
+\tag{36}
+\]
+
+Thus full knowledge of \(H\) and the initial gradient mean identifies the source energy and \(\beta\). In the additive model, initial covariance identifies \(H\) up to its scalar noise amplitude. In the Gaussian multiplicative model,
+
+\[
+\operatorname{Cov}(g_0)-m_0m_0^\top
+=
+(2L(\theta_0))H.
+\]
+
+The frozen preconditioner supplies the effective drift spectrum.
+
+Therefore **no fitted trajectory statistic is needed for the exact fixed quadratic model once its structure is known**.
+
+A useful generalization is to carry the two weighted spectral objects
+
+\[
+F(x)=\sum_k z_{k,0}^2e^{-2h_kx},
+\qquad
+K(x)=\sum_k Q_{kk}e^{-2h_kx},
+\tag{37}
+\]
+
+where \(Q\) is the update-noise covariance in energy coordinates before multiplication by the scalar learning rate.
+
+If explicit bounds give
+
+\[
+F(x)\asymp(1+x)^{-p},
+\qquad
+K(x)\asymp(1+x)^{-\kappa},
+\]
+
+the same integral proof gives
+
+\[
+v=\max\left\{2-\kappa,\frac1{r+1}\right\},
+\]
+
+with a logarithm when
+
+\[
+\kappa=2-\frac1{r+1}.
+\]
+
+This is the useful extra invariant for the linear subclass: **weighted signal and noise spectral measures**, not homogeneity alone.
+
+For filters with correlated outputs, a one-time covariance is insufficient; the propagation formula contains the two-time covariance or the equivalent augmented-state impulse response.
+
+## 7.2 What a trajectory measurement would need to identify
+
+**Proved sufficiency statement; measurement procedure is a proposed diagnostic.**
+
+In the frozen linear model, the two functions in (37) can be identified by:
+
+- deterministic relaxation of the current residual, giving \(F\);
+- injecting a mean-zero perturbation with known covariance and measuring its subsequently propagated loss, giving \(K\).
+
+For a nonlinear adaptive optimizer, the corresponding response depends on both injection time and evaluation time, and on optimizer state. A sufficient object is the conditional transition law of that augmented state.
+
+A practical diagnostic would therefore use paired perturbations at checkpoints, preserve optimizer state, and use the same subsequent minibatches to estimate drift and impulse propagation. A scalar signal-to-noise ratio generally discards the spectral location and temporal correlation of the noise.
+
+**Heuristic for your transformer:** replacing these response functions by a few power exponents may be useful, but it requires a separate approximation theorem or empirical validation. If the engine prohibits that empirical identification and has no structural theorem supplying the exponents, the correct output is **undetermined**.
+
+## 7.3 A \(\beta_2\) clock alone does not determine scaling
+
+**Proved.**
+
+At the zero-force noise law, feed a normalizer independent Rademacher gradients \(g_t=\pm\sigma\), initialize \(v_0=0\), and use
+
+\[
+v_t=\beta_2v_{t-1}+(1-\beta_2)g_t^2.
+\]
+
+Then exactly
+
+\[
+v_t=\sigma^2(1-\beta_2^t),
+\]
+
+whereas bias correction gives \(\widehat v_t=\sigma^2\).
+
+Let \(\beta_2=1-T^{-\nu}\), \(\nu\ge1\). For \(1\le t\le T\),
+
+\[
+\frac t2T^{-\nu}
+\le1-\beta_2^t
+\le tT^{-\nu}.
+\tag{38}
+\]
+
+The upper inequality is Bernoulli’s inequality. The lower follows from
+\(1-(1-x)^t\ge1-e^{-tx}\ge tx/2\) when \(tx\le1\).
+
+At a constant learning rate, uncorrected normalized updates therefore have accumulated variance between
+
+\[
+\eta^2T^\nu\sum_{t=1}^T\frac1t
+\quad\text{and}\quad
+2\eta^2T^\nu\sum_{t=1}^T\frac1t,
+\]
+
+while bias-corrected updates have accumulated variance exactly \(\eta^2T\).
+
+This is a primitive-stream calculation, not an optimal-learning-rate theorem. It proves that the nominal memory clock omits material information. Initialization, bias correction, schedule interaction, and joint numerator–denominator behavior must be specified before a formula such as \(\gamma=1-\nu/2\) can follow.
+
+---
+
+# 8. A feature-learning model with an evolving spectrum
+
+## Theorem 12 — Identical initial gradient laws can lead to different modal learning-time powers
+
+**Proved.**
+
+Take \(\alpha>\beta>1\), and
+
+\[
+\lambda_k=k^{-\alpha},
+\qquad
+a_k=\theta_k^*=k^{(\alpha-\beta)/2}.
+\]
+
+Compare two Gaussian-feature regression models:
+
+- fixed coefficients \(v_k\), with unused dummy parameters \(u_k\);
+- factorized coefficients \(u_kv_k\).
+
+Initialize \(u_k=1,\ v_k=0\). Both models have exactly the same initial sample-gradient law:
+
+\[
+g_u=0,\qquad g_v=-yx.
+\]
+
+The target is well-defined since
+
+\[
+\mathbb Ey^2=\sum_k\lambda_ka_k^2=\sum_kk^{-\beta}<\infty.
+\]
+
+For population gradient flow in the factorized model,
+
+\[
+\dot u_k=-\lambda_k(u_kv_k-a_k)v_k,
+\qquad
+\dot v_k=-\lambda_k(u_kv_k-a_k)u_k.
+\]
+
+Therefore \(u_k^2-v_k^2=1\). Writing \(\theta_k=u_kv_k\),
+
+\[
+\boxed{
+\dot\theta_k
+=
+-\lambda_k\sqrt{1+4\theta_k^2}\,(\theta_k-a_k).
+}
+\tag{39}
+\]
+
+The effective drift spectrum evolves from \(\lambda_k\) toward
+
+\[
+\lambda_k\sqrt{1+4a_k^2}
+\asymp k^{-(\alpha+\beta)/2}.
+\]
+
+Let \(\tau_k\) be the time at which \(\theta_k=a_k/2\). Separation of variables gives
+
+\[
+\frac{\operatorname{asinh}(a_k)}{2\lambda_ka_k}
+\le\tau_k
+\le
+\frac{\operatorname{asinh}(a_k)}{\lambda_ka_k}.
+\]
+
+Put
+
+\[
+d=\frac{\alpha-\beta}{2}>0,
+\qquad
+a=\frac{\alpha+\beta}{2}.
+\]
+
+For every \(k\ge2\),
+
+\[
+\boxed{
+\frac d2\,k^a\log k
+\le\tau_k
+\le(d+2)k^a\log k.
+}
+\tag{40}
+\]
+
+Indeed,
+
+\[
+\log a_k\le\operatorname{asinh}(a_k)\le\log(3a_k).
+\]
+
+The fixed-feature half-target time is exactly
+
+\[
+\tau_k^{\mathrm{fixed}}=(\log2)k^\alpha.
+\]
+
+Thus the modal learning-time powers differ despite identical full initial gradient laws. ∎
+
+For finite flow time \(s\),
+
+\[
+0\le\theta_k(s)
+\le se^{2s}k^{-(\alpha+\beta)/2}.
+\]
+
+This follows from \(\dot\theta_k\le\lambda_ka_k(1+2\theta_k)\). It ensures that the natural parameter variables \(u-1\) and \(v\) remain in \(\ell^2\); the constant baseline \(u=(1,1,\ldots)\) need not itself belong to \(\ell^2\).
+
+**Scope:** this is an exact feature-learning theorem about evolving spectra. It does not establish a stochastic optimal-\(\eta\) exponent for the factorized model. Substituting its terminal spectral exponent into the frozen additive formula would be **heuristic**.
+
+Complete model structure and initial law determine the trajectory in principle. The impossibility concerns compressing that structure into the proposed signatures, or inferring future feature learning from initial gradient statistics alone.
+
+---
+
+# 9. Optimal decay horizons
+
+There are two different quantities here: the final learning-rate cooldown duration, and the forgetting timescale induced by weight decay.
+
+## 9.1 Exact optimization of a continuous linear noise functional
+
+**Proved for the continuous model stated here.**
+
+Consider the exact continuous linear diffusion functional
+
+\[
+R[\eta]
+=
+b(X)+qN[\eta],
+\qquad
+X=\int_0^T\eta(t)\,dt,
+\]
+
+\[
+N[\eta]
+=
+\int_0^T
+\eta(t)^2K\!\left(\int_t^T\eta(v)\,dv\right)dt,
+\tag{41}
+\]
+
+where \(q>0\), \(K>0\). For a diagonal linear diffusion,
+
+\[
+K(z)=\sum_kh_k^2e^{-2h_kz}.
+\]
+
+Use remaining intrinsic time \(z=\int_t^T\eta(v)\,dv\), and denote the rate at remaining budget \(z\) by \(a(z)\). Then
+
+\[
+N[a]=\int_0^Xa(z)K(z)\,dz,
+\qquad
+T=\int_0^X\frac{dz}{a(z)}.
+\]
+
+Let
+
+\[
+J(X)=\int_0^X\sqrt{K(z)}\,dz.
+\]
+
+Cauchy–Schwarz proves
+
+\[
+\boxed{N[a]\ge J(X)^2/T,}
+\]
+
+with equality at
+
+\[
+\boxed{a^*(z)=\frac{J(X)}{T\sqrt{K(z)}}.}
+\tag{42}
+\]
+
+With a peak cap \(M\), the exact optimum is
+
+\[
+\boxed{a^*(z)=\min\{M,c/\sqrt{K(z)}\},}
+\tag{43}
+\]
+
+where \(c\) is fixed by the duration constraint.
+
+To prove (43), minimize pointwise
+
+\[
+xK(z)+c^2/x,\qquad 0<x\le M,
+\]
+
+integrate, and cancel the common \(c^2T\). For continuous positive decreasing \(K\), the duration equation determines \(c\) uniquely when \(T>X/M\).
+
+This is a complete variational solution for the stated functional.
+
+## 9.2 An exact polynomial cooldown theorem
+
+**Proved for an explicitly defined ideal continuous model.**
+
+Define, exactly,
+
+\[
+K(z)=(1+z)^{-\kappa},
+\qquad
+b(X)=C(1+X)^{-p},
+\]
+
+with
+
+\[
+1<\kappa<2,\qquad 0<p<\kappa-1.
+\]
+
+Optimize \(b(X)+qN\) over duration \(T\) and peak cap \(M\).
+
+The optimal schedule has a long plateau followed by a decay interval of length
+
+\[
+\boxed{
+H=\Theta\!\left(T^{(p+1)/\kappa}\right).
+}
+\tag{44}
+\]
+
+Here is an explicit certificate.
+
+Set
+
+\[
+u=\kappa/2,\quad
+\delta=1-u,\quad
+d=\kappa-p-1,\quad
+h=(p+1)/\kappa,\quad
+e=p+2-\kappa,
+\]
+
+\[
+A=\frac{qM}{Cp},
+\qquad
+C_-=A^{1/\kappa}2^{-h},
+\qquad
+C_+=(2A)^{1/\kappa}2^h,
+\]
+
+and
+
+\[
+m_0=\max\left\{
+1,\
+\left(\frac{4A2^e}{\delta}\right)^{1/d},\
+\left(\frac2A\right)^{1/(p+1)},\
+\left(\frac{2uC_+}{\delta}\right)^{1/(1-h)},\
+\left(\frac{2^{1/\delta}}{C_-}\right)^{1/h}
+\right\}.
+\]
+
+For every \(MT\ge m_0\), every optimum has a cap-active plateau and obeys
+
+\[
+\boxed{
+\frac{C_-}{2M\delta}(MT)^h
+\le H\le
+\frac{C_+}{M\delta}(MT)^h.
+}
+\tag{45}
+\]
+
+### Proof
+
+Let \(z\) be the remaining intrinsic budget at the transition to decay. Then
+
+\[
+J(z)=\frac{(1+z)^\delta-1}{\delta},
+\]
+
+\[
+H=\frac{J(z)}{M\sqrt{K(z)}},
+\qquad
+X=MT-D(z),
+\]
+
+\[
+D(z)=\frac{J(z)}{\sqrt{K(z)}}-z.
+\]
+
+Differentiating the optimized noise with respect to \(X\) gives the exact identity
+
+\[
+\frac{dN}{dX}=M[K(X)+K(z)].
+\]
+
+Thus interior optimality is
+
+\[
+Cp(1+X)^{-p-1}=qM[K(X)+K(z)].
+\]
+
+Writing \(Z=1+z\),
+
+\[
+Z^\kappa
+=
+A(1+X)^{p+1}
+\left[1+\left(\frac Z{1+X}\right)^\kappa\right].
+\tag{46}
+\]
+
+The first two nontrivial thresholds in \(m_0\) ensure that the objective decreases throughout its uncapped branch and has positive left derivative at \(X=MT\): respectively, the noise-to-bias derivative ratio is at most
+
+\[
+\frac{2A2^e}{\delta}(MT)^{-d}\le\frac12,
+\]
+
+and the endpoint derivative is at least
+
+\[
+Cp[A-(MT)^{-p-1}]>0.
+\]
+
+Hence every optimum is interior and cap-active.
+
+Equation (46) gives
+
+\[
+A^{1/\kappa}(1+X)^h
+\le Z\le
+(2A)^{1/\kappa}(1+X)^h.
+\]
+
+Also \(D(z)\le(u/\delta)Z\). The fourth threshold gives \(D(z)\le MT/2\), hence \(X\ge MT/2\). Therefore
+
+\[
+C_-(MT)^h\le Z\le C_+(MT)^h.
+\]
+
+Finally,
+
+\[
+H=\frac{Z(1-Z^{-\delta})}{M\delta}.
+\]
+
+The last threshold makes \(Z^{-\delta}\le1/2\), proving (45). ∎
+
+The exact final decay profile is
+
+\[
+\eta(t)
+=
+c[1+c\delta(T-t)]^{\kappa/(2-\kappa)},
+\]
+
+capped above by \(M\). Its terminal rate is positive. A pure power ending at zero is an asymptotic shape away from the terminal boundary.
+
+Substituting
+
+\[
+p=\frac{\beta-1}{a},
+\qquad
+\kappa=2-\frac1a
+\]
+
+into this **ideal continuous model** gives
+
+\[
+\boxed{
+H=\Theta\!\left(
+T^{(a+\beta-1)/(2a-1)}
+\right),
+\qquad
+\beta<a,
+}
+\]
+
+and a decay-shape power \(2a-1\).
+
+Using these identities as an exact statement for discrete adaptive training would require another theorem. The discrete fixed-shape result in Sections 2–4 does not by itself prove optimality of this cooldown duration.
+
+## 9.3 Weight-decay horizon and “Power Lines”
+
+**Proved identity.** For decay coefficient \(\rho\), the direct forgetting factor is
+
+\[
+\prod_{t<T}(1-\rho\eta_t).
+\]
+
+If \(0\le\rho\eta_t\le1/2\), then
+
+\[
+e^{-2\rho\sum_t\eta_t}
+\le
+\prod_{t<T}(1-\rho\eta_t)
+\le
+e^{-\rho\sum_t\eta_t}.
+\]
+
+For constant learning rate, its horizon-normalized timescale is
+
+\[
+\tau_{\mathrm{wd}}=\frac1{\rho\eta_0T}
+=\frac B{\rho\eta_0D}.
+\]
+
+**Numerical, as reported in the paper:** *Power Lines* studies this weight-decay timescale and reports a power-law dependence on tokens per parameter. It does not establish a universal optimizer-primitive theorem for the length of a learning-rate cooldown. [papers.nips.cc](https://papers.nips.cc/paper_files/paper/2025/hash/b5f78a17a94da3e34c935515d1b6adae-Abstract-Conference.html?utm_source=chatgpt.com)
+
+Theorem 11 already gives a counterexample to universal constant or polynomial weight-decay-horizon prescriptions: with fixed \(\rho=1\),
+
+\[
+\tau_{\mathrm{wd}}=\Theta(1/\log T).
+\]
+
+---
+
+# 10. What this establishes about the observed \(0.36\)
+
+**Numerical, user-reported:** your tuned AdamW peaks over \(1\mathrm{k}\)–\(16\mathrm{k}\) steps follow approximately \(T^{-0.36}\).
+
+**Proved:** that exponent is compatible with a purely spectral mechanism without slow optimizer memory. For example, in the additive theorem, cosine with
+
+\[
+a=2,\qquad \beta=\frac{25}{8}
+\]
+
+gives
+
+\[
+\gamma=1-\frac{2}{25/8}=\frac9{25}=0.36.
+\]
+
+This is an existence example, not an inference about your transformer.
+
+**Heuristic:** interpreting AdamW through the frozen noise-scale preconditioner may explain part of the measured behavior. It requires control of the evolving normalizer, damping regime, source energy, spectral noise propagation, weight-decay drift, and schedule range. The measured exponent alone does not distinguish those mechanisms.
+
+The rigorous rule for your engine is therefore:
+
+- **For a certified linear reduction:** carry the weighted signal and noise spectral exponents, the schedule endpoint order, batch normalization, and stability cap; then apply the explicit theorem above.
+- **For a nonlinear or stateful composition:** propagate a sufficient law or response kernel, with uniform error and integrability bounds. Homogeneity and memory class alone do not supply those bounds.
+- **When those quantities cannot be derived from structure:** return the exponent as an undetermined input.
+
+There is no justified universal default of \(1/2\). In the class where the optimization can be solved here, \(1/2\) is the particular condition \(p+v=2\); outside that class, the allowed primitives and wrappers already provide exact counterexamples to both universality and the existence of a matching pure-power law.

@@ -1,0 +1,1662 @@
+**The unrestricted target is false.** Scalar exponents, provenance, and the optimizer invariants you listed do not determine trained tensor scales. This fails after one maximal-update step, even for a linear model.
+
+A correct composition theorem is possible, but its state must contain **joint information**: cross-moments, realized Grams, conditional means, higher moments where needed, and quantitative nondegeneracy certificates. The optimizer’s homogeneity determines part of a candidate scaling rule; it does not establish alignment or prevent cancellation.
+
+I will give:
+
+1. A counterexample to the unrestricted training theorem.
+2. A general, quantitative certificate-composition theorem, with a full proof.
+3. A complete, effective theorem for Gaussian polynomial tensor programs, including fixed-step training and arbitrary reuse.
+4. Exact alignment laws and explicit conditions giving LLN or CLT scaling.
+5. The requested repair rules.
+6. A polynomial-time certificate checker, with its precise limitations.
+7. Growing-time, growing-depth, and undecidability results.
+
+All mathematical results below are **proved under their stated hypotheses**. No numerical evidence is used.
+
+---
+
+# 1. Definitions and the one-step obstruction
+
+For a tensor with \(N\) entries, write
+\[
+Q(X)=\frac{\|X\|_F^2}{N},
+\qquad
+\mathcal E(X)=\mathbb E Q(X).
+\]
+
+An **expected-energy exponent certificate** for \(X_n\) is
+\[
+(a,c,C,N_0),\qquad 0<c\le C<\infty,
+\]
+proving
+\[
+c n^{2a}\le \mathcal E(X_n)\le Cn^{2a}
+\qquad(n\ge N_0).
+\tag{1.1}
+\]
+
+This is an expectation statement. It does not, by itself, assert concentration or a samplewise lower bound.
+
+An identically zero tensor receives a separate `ZERO` certificate.
+
+## Proposition 1 — Maximal-update scaling does not preserve output exponents
+
+**Proved.** Let
+\[
+x=\mathbf 1_n,\qquad
+w_{0j}\stackrel{\mathrm{iid}}{\sim}N(0,1/n),
+\qquad
+f_0=w_0^\top x,
+\]
+and train on
+\[
+L(w)=\frac12(w^\top x)^2.
+\]
+
+Then \(f_0\sim N(0,1)\). One gradient step with \(\eta_n=1/n\) gives
+\[
+\Delta w=-\frac{f_0}{n}\mathbf 1_n,
+\qquad
+\Delta w^\top x=-f_0,
+\qquad
+f_1=0.
+\tag{1.2}
+\]
+
+Thus the update effect has exactly order-one energy, but the trained output vanishes.
+
+Moreover,
+\[
+\mathcal E(w_1)=\frac{n-1}{n^2},
+\tag{1.3}
+\]
+so, for \(n\ge2\), the weight tensor retains exponent \(-1/2\).
+
+**Proof.** The gradient is \(f_0x\), giving (1.2). Also
+\[
+w_1=Pw_0,\qquad
+P=I-\frac{\mathbf1\mathbf1^\top}{n}.
+\]
+Since \(P\) is an orthogonal projection of rank \(n-1\),
+\[
+\mathbb E\|w_1\|^2
+=\frac1n\operatorname{tr}P
+=\frac{n-1}{n}.
+\]
+Divide by \(n\). ∎
+
+The obstruction is not confined to exact zero. For any \(\kappa>0\), choosing
+\[
+\eta_n=\frac{1-n^{-\kappa}}n
+\]
+gives
+\[
+f_1=n^{-\kappa}f_0.
+\tag{1.4}
+\]
+For \(n\ge 2^{1/\kappa}\), the learning rate remains between \(1/(2n)\) and \(1/n\), and its update effect remains order one. Nevertheless, the trained output exponent is \(-\kappa\).
+
+Choosing \(\eta_n=(1-e^{-n})/n\) instead gives \(f_1=e^{-n}f_0\), which has no finite pure-power exponent.
+
+**Consequence.** A theorem covering trained tensors must certify the nondegeneracy of the **post-update expression**, including its cross-terms.
+
+There is also a distinction between a frozen-input effect and the actual activation change:
+\[
+(W+\Delta W)(x+\Delta x)-Wx
+=
+W\Delta x+\Delta W x+\Delta W\Delta x.
+\tag{1.5}
+\]
+At maximal-update scale, the last term cannot generally be discarded.
+
+---
+
+# 2. The general composition theorem
+
+The appropriate abstraction is a **relational moment certificate**. Its state may include:
+
+- normalized energies;
+- means and cross-Grams;
+- higher mixed moments;
+- conditional innovation covariances;
+- spectral quantities;
+- certified expressions for joint limiting laws.
+
+The state need not contain all of these for every operation. It must contain enough information for each particular rule.
+
+## Theorem 2 — Quantitative relational composition
+
+**Proved.**
+
+Let a finite proof graph have scalar observables
+\[
+m_1(n),\ldots,m_s(n)
+\]
+in topological order. These are deterministic quantities such as expectations of normalized tensor expressions.
+
+For each node \(i\), specify:
+
+- parent indices \(\operatorname{par}(i)\);
+- a transfer function \(F_i\);
+- a reference value
+  \[
+  m_i^*=F_i\bigl((m_j^*)_{j\in\operatorname{par}(i)}\bigr);
+  \]
+- constants \(b_i\ge0\), \(L_{ij}\ge0\), \(r_i>0\);
+- a common rate \(\rho>0\) and base threshold \(N_0\).
+
+Assume the following **proved local contracts** hold for \(n\ge N_0\), whenever the parent observables lie in their reference boxes
+\[
+|m_j(n)-m_j^*|\le r_j.
+\]
+
+First, the local approximation:
+\[
+\left|
+m_i(n)-F_i\bigl((m_j(n))_{j\in\operatorname{par}(i)}\bigr)
+\right|
+\le b_i n^{-\rho}.
+\tag{2.1}
+\]
+
+Second, on those boxes,
+\[
+|F_i(u)-F_i(v)|
+\le
+\sum_{j\in\operatorname{par}(i)}L_{ij}|u_j-v_j|.
+\tag{2.2}
+\]
+
+Roots are included as parentless nodes with certified reference errors.
+
+Define recursively
+\[
+D_i=b_i+\sum_{j\in\operatorname{par}(i)}L_{ij}D_j.
+\tag{2.3}
+\]
+
+For each tensor \(X_v\) whose exponent is to be certified, require an observable \(i(v)\) satisfying the exact identity
+\[
+m_{i(v)}(n)=n^{-2a_v}\mathcal E(X_v),
+\tag{2.4}
+\]
+and a reference nondegeneracy witness
+\[
+0<\ell_v\le m_{i(v)}^*\le u_v.
+\tag{2.5}
+\]
+
+Choose the explicit integer threshold
+\[
+N=
+\max\left\{
+N_0,\ 1,\
+\max_i\left\lceil(D_i/r_i)^{1/\rho}\right\rceil,\
+\max_v\left\lceil(2D_{i(v)}/\ell_v)^{1/\rho}\right\rceil
+\right\}.
+\tag{2.6}
+\]
+
+Then, simultaneously for every accepted tensor and every integer \(n\ge N\),
+\[
+\boxed{
+\frac{\ell_v}{2}n^{2a_v}
+\le
+\mathcal E(X_v)
+\le
+\frac{3u_v}{2}n^{2a_v}.
+}
+\tag{2.7}
+\]
+
+### Proof
+
+Fix \(n\ge N\). Induct over the proof graph.
+
+Suppose the preceding observables satisfy
+\[
+|m_j(n)-m_j^*|\le D_jn^{-\rho}.
+\]
+By the choice of \(N\), these errors are at most \(r_j\), so the local contracts apply. Therefore
+\[
+\begin{aligned}
+|m_i(n)-m_i^*|
+&\le
+b_i n^{-\rho}
++
+\left|
+F_i(m_{\operatorname{par}(i)}(n))
+-
+F_i(m_{\operatorname{par}(i)}^*)
+\right|\\
+&\le
+\left(
+b_i+\sum_jL_{ij}D_j
+\right)n^{-\rho}\\
+&=D_i n^{-\rho}.
+\end{aligned}
+\]
+The root case is its supplied error contract.
+
+For an energy observable, (2.6) gives
+\[
+|m_{i(v)}(n)-m_{i(v)}^*|\le\ell_v/2.
+\]
+Consequently
+\[
+m_{i(v)}(n)\ge\ell_v/2,
+\qquad
+m_{i(v)}(n)\le u_v+\ell_v/2\le3u_v/2.
+\]
+Multiply by \(n^{2a_v}\). ∎
+
+### What this theorem establishes
+
+**Proved.** The theorem applies unchanged to a finite unrolling of training:
+
+- forward tensors;
+- backward tensors;
+- optimizer state;
+- parameter updates;
+- recomputed activations;
+- differences \(X_{t+1}-X_t\).
+
+There is no freshness hypothesis in the composition theorem.
+
+Freshness is instead one way to prove a local contract. After training, other contracts must replace it.
+
+### What is a genuine obligation
+
+The identities and bounds in (2.1)–(2.5) must be proved from the operation semantics. Supplying the sentence “the output has a nonzero limiting moment” is not a verified witness.
+
+In particular:
+
+- tensor-program syntax does not itself prove positivity;
+- convergence without a quantitative modulus does not provide (2.6);
+- a zero leading moment does not identify the next exponent.
+
+If \(m_i^*=0\), Theorem 2 only gives an upper bound
+\[
+\mathcal E(X_i)\le D_i n^{2a_i-\rho}.
+\]
+A smaller exponent requires another expansion or another lower-bound certificate.
+
+The next theorem gives a substantial language in which all these obligations can be discharged mechanically.
+
+---
+
+# 3. A complete theorem for Gaussian polynomial tensor programs
+
+This is a complete effective result, including training and reuse. Its restriction is the primitive language, not the number of reuse patterns.
+
+## Theorem 3 — Exact Gaussian polynomial calculus
+
+**Proved.**
+
+Consider a fixed finite tensor-index template with:
+
+1. Growing index sets \([n]\), and fixed finite axes.
+2. Independent centered Gaussian root arrays. Within each array, entries are independent with variance
+   \[
+   q_\alpha n^{r_\alpha},
+   \qquad q_\alpha\in\mathbb Q_{\ge0},\quad r_\alpha\in\mathbb Q.
+   \]
+3. Rational scalar coefficients multiplied by rational powers of \(n\).
+4. Sums, products, contractions, axis permutations, polynomial coordinate functions, and equality indicators.
+5. Equality indicators of the forms \(i=j\) and \(i=c\), where \(c\) is a fixed positive integer.
+6. Output sizes \(c_v n^{k_v}\), with fixed positive integer \(c_v\).
+7. Data, losses, and optimizer transformations generated by the same grammar.
+
+Reusing an array identifier means reusing the same random entries.
+
+Let
+\[
+N_{\mathrm{shape}}
+=
+\max\{1,\text{all fixed positive index constants in the template}\}.
+\]
+
+Then, for every tensor \(X_v\), there is an effectively computable finite generalized Laurent polynomial
+\[
+P_v(n)=\sum_{\lambda\in\Lambda_v}c_{v,\lambda}n^\lambda,
+\qquad c_{v,\lambda},\lambda\in\mathbb Q,
+\tag{3.1}
+\]
+such that
+\[
+\boxed{
+\mathcal E(X_v)=P_v(n)
+\qquad(n\ge N_{\mathrm{shape}}).
+}
+\tag{3.2}
+\]
+
+After combining equal exponents:
+
+- If every coefficient is zero, \(X_v=0\) almost surely at every admissible width.
+- Otherwise, let \(R\) be the largest exponent with nonzero coefficient, and let \(C=c_{v,R}\). Then \(C>0\), and the exact tensor exponent is \(R/2\).
+
+If lower terms exist, define
+\[
+B=\sum_{\lambda<R}|c_{v,\lambda}|,
+\qquad
+\Delta=R-\max_{\lambda<R}\lambda>0.
+\]
+For
+\[
+N_v=
+\max\left\{
+N_{\mathrm{shape}},1,
+\left\lceil(2B/C)^{1/\Delta}\right\rceil
+\right\},
+\tag{3.3}
+\]
+one has
+\[
+\boxed{
+\frac C2 n^R
+\le
+\mathcal E(X_v)
+\le
+\frac{3C}{2}n^R
+\qquad(n\ge N_v).
+}
+\tag{3.4}
+\]
+If there are no lower terms, the identity is exactly \(Cn^R\).
+
+### Proof
+
+**Step 1: finite polynomial expansion.**
+
+Inductively, each output coordinate is a finite sum of monomials in Gaussian root entries, scalar powers of \(n\), and equality indicators. Every allowed operation preserves this form.
+
+**Step 2: Gaussian moments.**
+
+For a standard Gaussian \(Z\),
+\[
+\mathbb EZ^{2k+1}=0,\qquad
+\mathbb EZ^{2k}=(2k-1)!!.
+\]
+The odd identity follows by symmetry. Integration by parts gives
+\[
+\mathbb EZ^{m}=(m-1)\mathbb EZ^{m-2}
+\]
+for even \(m\ge2\); the boundary term vanishes because a polynomial times \(e^{-z^2/2}\) tends to zero.
+
+For independent Gaussian entries, moments factor over distinct entries. Equivalently, the expectation of a product is the sum over pairings, where each pair contributes its covariance. This follows because a group of \(2k\) identical entries has exactly \((2k-1)!!\) pairings, while an odd group contributes zero.
+
+**Step 3: count the indices.**
+
+Expand \(\mathbb E\|X_v\|_F^2\). For each pairing:
+
+- different independent root identifiers give covariance zero;
+- matching root identifiers impose equality of their ordered index tuples;
+- inconsistent fixed-index equalities give zero;
+- an equivalence class pinned to one fixed index contributes \(1\);
+- each unpinned growing index class contributes exactly \(n\).
+
+Thus each nonzero contribution is a rational coefficient times a rational power of \(n\). Divide by \(c_vn^{k_v}\) to obtain (3.1)–(3.2).
+
+**Step 4: identify the leading term.**
+
+For \(n\ge1\),
+\[
+|P_v(n)-Cn^R|\le Bn^{R-\Delta}.
+\tag{3.5}
+\]
+If \(C<0\), taking \(n^\Delta\ge2B/|C|\) would make \(P_v(n)<0\), contradicting \(\mathcal E(X_v)\ge0\). Hence \(C>0\).
+
+Equation (3.5) and (3.3) prove (3.4).
+
+If \(P_v\equiv0\), nonnegativity of \(Q(X_v)\) implies \(Q(X_v)=0\) almost surely, and hence \(X_v=0\) almost surely. ∎
+
+## Corollary 3.1 — Fixed-step trained programs
+
+**Proved.** The theorem covers any fixed number \(t\) of training steps when the forward graph, loss, optimizer state transforms, and multipliers belong to this grammar.
+
+**Proof.** Differentiating a polynomial tensor-index expression produces another expression using sums, products, and index equalities. Updating parameters by polynomial expressions preserves the grammar. Induct over training steps, then apply Theorem 3. ∎
+
+This includes arbitrary ties, transposes, cancellation, and correlations induced by training. It also includes explicitly represented finite differences.
+
+It does **not** automatically include random reciprocals, softmax, sign, or exact polar factors. Those require analytic contracts such as the ones below.
+
+Two scope details matter:
+
+- Arbitrary width-dependent index permutations require their own counting certificates; they need not reduce to equality classes.
+- The certificate can be enormous. The theorem proves decidability and finite certificates, not polynomial certificate size in the original graph.
+
+A deterministic nonmonomial tensor size can also be handled: if
+\[
+\mathbb E\|X\|_F^2=A(n),\qquad N_X=S(n),
+\]
+with known positive generalized Laurent polynomials, then
+\[
+\mathcal E(X)=A(n)/S(n).
+\]
+The leading exponents subtract, and explicit bounds follow by dividing their leading-term bounds.
+
+---
+
+# 4. Fresh Gaussian maps and their replacement after training
+
+## Lemma 4 — Fresh Gaussian contraction
+
+**Proved.** Let \(X\in\mathbb R^{d\times p}\) be measurable with respect to \(\mathcal F\), and let
+\[
+W_{ij}\stackrel{\mathrm{iid}}{\sim}N(0,s^2/d)
+\]
+independently of \(\mathcal F\). Put
+\[
+Y=WX,\qquad K=X^\top X/d.
+\]
+
+Conditional on \(\mathcal F\), the rows of \(Y\) are independent \(N(0,s^2K)\), and
+\[
+\mathbb E[Q(Y)\mid\mathcal F]=s^2Q(X).
+\tag{4.1}
+\]
+
+If \(W\) has \(m\) rows and \(\mu=s^2Q(X)>0\), then
+\[
+\operatorname{Var}(Q(Y)\mid\mathcal F)
+=
+\frac{2s^4\operatorname{tr}(K^2)}{mp^2}
+\le\frac{2\mu^2}{m},
+\tag{4.2}
+\]
+and
+\[
+\mathbb P\!\left(
+|Q(Y)-\mu|\ge\delta\mu\mid\mathcal F
+\right)
+\le\frac{2}{m\delta^2}.
+\tag{4.3}
+\]
+
+**Proof.** Each row is a linear transformation of independent Gaussian weights, giving the conditional law and (4.1). The Gaussian fourth-moment identity gives
+\[
+\operatorname{Cov}(Y_{ir}^2,Y_{is}^2\mid\mathcal F)
+=2s^4K_{rs}^2.
+\]
+Sum over coordinates and independent rows. Since \(K\succeq0\),
+\(\operatorname{tr}K^2\le(\operatorname{tr}K)^2\). Apply Chebyshev. ∎
+
+Taking \(s=n^w\) gives the exact expected-energy rule \(a_Y=a_X+w\).
+
+If another summand \(Z\) is \(\mathcal F\)-measurable and has the same shape, then
+\[
+\mathbb E\langle Y,Z\rangle=0
+\]
+because \(\mathbb E[Y\mid\mathcal F]=0\). This is the precise fresh-innovation noncancellation argument.
+
+After training, one must retain
+\[
+W_t=W_0+\sum_{s<t}\Delta W_s
+\]
+with its actual joint history. Reclassifying \(W_t\) as fresh is invalid.
+
+---
+
+# 5. Alignment is a derived joint-moment quantity
+
+## Theorem 5 — Exact conditional alignment decomposition
+
+**Proved.**
+
+Let \(U\in\mathbb R^{m\times d}\), \(x\in\mathbb R^d\), and define
+\[
+z_{ij}=n^{-a-b}U_{ij}x_j.
+\]
+Assume all \(z_{ij}\) are square-integrable.
+
+For a specified sigma-algebra \(\mathcal F\), set
+\[
+h_i=\frac1d\sum_j\mathbb E[z_{ij}\mid\mathcal F],
+\qquad
+R_i=\sum_j\left(z_{ij}-\mathbb E[z_{ij}\mid\mathcal F]\right),
+\]
+and
+\[
+H_n=\frac1m\sum_i\mathbb Eh_i^2,\qquad
+V_n=\frac1m\sum_i\mathbb ER_i^2.
+\]
+
+Then
+\[
+\boxed{
+\mathcal E(Ux)
+=
+n^{2(a+b)}\left(d^2H_n+V_n\right).
+}
+\tag{5.1}
+\]
+
+**Proof.** The normalized row sum is \(dh_i+R_i\). Because
+\[
+\mathbb E[R_i\mid\mathcal F]=0,
+\]
+conditional expectation gives \(\mathbb E[h_iR_i]=0\). Expand the square and average over rows. ∎
+
+For \(d=n^\delta\), this gives the following explicit certificates.
+
+| Certificate, valid for \(n\ge N_0\) | Energy bounds after dividing by \(n^{2(a+b)}\) | Effect exponent |
+|---|---:|---:|
+| \(h_0\le H_n\le h_1\), \(V_n\le v_1d\) | \(h_0d^2\le\cdot\le(h_1+v_1)d^2\) | \(a+b+\delta\) |
+| \(H_n=0\), \(v_0d\le V_n\le v_1d\) | \(v_0d\le\cdot\le v_1d\) | \(a+b+\delta/2\) |
+
+Here all lower-bound constants are strictly positive.
+
+These are LLN and CLT **scale** statements. A central limit theorem is not needed to prove the second row.
+
+## Proposition 5.1 — CLT and LLN are not exhaustive
+
+**Proved.** Let \(S,\eta_1,\ldots,\eta_d\) be independent standard Gaussians, and set
+\[
+z_j=d^{-\kappa}S+\eta_j.
+\]
+Then
+\[
+\mathbb Ez_j^2=1+d^{-2\kappa},
+\qquad
+\mathbb E\left(\sum_jz_j\right)^2=d^{2-2\kappa}+d.
+\tag{5.2}
+\]
+For \(0<\kappa<1/2\), the contraction has an intermediate exponent \(1-\kappa\).
+
+Smaller-than-CLT scales also occur. With
+\[
+z_j=\eta_j-(1-d^{-\kappa})\bar\eta,
+\qquad
+\bar\eta=d^{-1}\sum_j\eta_j,
+\]
+one has
+\[
+\mathbb E\left(\sum_jz_j\right)^2=d^{1-2\kappa},
+\]
+while
+\[
+\mathbb Ez_j^2=1-\frac1d+d^{-2\kappa-1}\in[1/2,1]
+\qquad(d\ge2).
+\]
+All formulas follow by expanding Gaussian second moments. ∎
+
+Thus an engine needs a contraction exponent certificate, not a universal binary “independent versus correlated” flag.
+
+## Lemma 5.2 — Entrywise history-kernel certificate
+
+**Proved.** Suppose
+\[
+U_{ij}=n^bK(A_i,B_j),\qquad x_j=n^aX_j.
+\]
+Conditional on the entire row history \(A\), assume the column histories \((B_j,X_j)\) are iid. Define
+\[
+h_i(A)=\mathbb E[K(A_i,B)X\mid A],
+\]
+\[
+v_i(A)=\operatorname{Var}(K(A_i,B)X\mid A).
+\]
+Then
+\[
+\mathcal E(Ux)
+=n^{2(a+b)}(d^2H+dV),
+\tag{5.3}
+\]
+where
+\[
+H=\frac1m\sum_i\mathbb Eh_i^2,\qquad
+V=\frac1m\sum_i\mathbb Ev_i.
+\]
+
+**Proof.** Conditional off-diagonal products equal \(h_i^2\); diagonal products equal \(h_i^2+v_i\). Sum and take expectations. ∎
+
+In particular, \(H\ge h_0>0\) and \(H+V\le M\) imply
+\[
+h_0d^2n^{2(a+b)}
+\le\mathcal E(Ux)
+\le Md^2n^{2(a+b)}
+\]
+for every \(d\ge1\).
+
+**The conditional iid hypothesis must itself be certified.** It cannot be inferred merely because the histories are wide.
+
+### Quantitative transfer and the missing CLT argument
+
+**Proved.** If actual and ideal product arrays satisfy
+\[
+\frac1{md}\sum_{i,j}\mathbb E|z_{ij}-z_{ij}^*|^2
+\le\epsilon_n^2,
+\]
+then Cauchy–Schwarz gives
+\[
+\frac1m\sum_i
+\mathbb E\left|
+\frac1d\sum_j(z_{ij}-z_{ij}^*)
+\right|^2
+\le\epsilon_n^2.
+\tag{5.4}
+\]
+
+A positive LLN lower bound \(h_0\) therefore transfers when
+\(\epsilon_n\le\sqrt{h_0}/2\), with lower constant \(h_0/4\).
+
+At CLT normalization, the corresponding error is \(\sqrt d\,\epsilon_n\). Consequently, a qualitative law with zero LLN limit proves only an \(o(d)\) contraction. It does not prove a \(\Theta(\sqrt d)\) contraction.
+
+## Lemma 5.3 — Finite-rank history Grams
+
+**Proved.** Suppose, with arbitrary dependence,
+\[
+U=n^bACB^\top,
+\quad
+A\in\mathbb R^{m\times r},
+\quad
+B\in\mathbb R^{d\times r},
+\quad
+x=n^aX.
+\]
+Set
+\[
+G_A=A^\top A/m,\qquad
+G_B=B^\top B/d,\qquad
+k=B^\top X/d.
+\]
+Then, samplewise,
+\[
+Q(U)=n^{2b}\operatorname{tr}(C^\top G_ACG_B),
+\tag{5.5}
+\]
+\[
+\boxed{
+Q(Ux)=n^{2(a+b)}d^2k^\top C^\top G_ACk.
+}
+\tag{5.6}
+\]
+
+**Proof.** Substitute the factorizations and use
+\(A^\top A=mG_A\), \(B^\top B=dG_B\), and \(B^\top X=dk\). ∎
+
+This is a direct replacement for freshness for sums of outer-product updates. It requires only finite history Grams when \(r\) is fixed. LLN alignment is certified by an order-one positive bound on the quadratic in (5.6).
+
+## Corollary 5.4 — Learning-rate exponent
+
+**Proved.** Let an unscaled optimizer update \(U\) have contraction exponent \(\gamma\), meaning
+\[
+\mathcal E(Ux)=\Theta\!\left(n^{2(a+b+\delta\gamma)}\right),
+\qquad d=n^\delta.
+\]
+For \(\Delta W=n^\lambda U\), an order-one frozen-input effect requires
+\[
+\boxed{\lambda=-a-b-\delta\gamma.}
+\tag{5.7}
+\]
+
+This follows by multiplying the energy by \(n^{2\lambda}\).
+
+The substantive issue is certifying \(b\) and \(\gamma\). Homogeneity alone supplies neither of their required lower bounds.
+
+---
+
+# 6. What each optimizer invariant does—and does not—supply
+
+## Proposition 6 — The listed metadata is insufficient
+
+**Proved**, by the following examples.
+
+### Damping
+
+For
+\[
+F_\varepsilon(g)=\frac{g}{|g|+\varepsilon},
+\]
+\[
+F_\varepsilon(cg)=F_{\varepsilon/c}(g).
+\]
+It is jointly homogeneous under scaling of gradient and damping, not degree zero in the gradient with fixed damping.
+
+For \(\alpha>0\),
+\[
+\frac12n^{-\alpha}
+\le F_1(n^{-\alpha})\le n^{-\alpha}
+\qquad(n\ge1).
+\tag{6.1}
+\]
+
+### Spectral normalization
+
+Let
+\[
+G_1=\sqrt n I_n,\qquad G_2=ne_1e_1^\top.
+\]
+Both have \(Q(G_i)=1\). For
+\[
+P_1(G)=G(G^\top G+I)^{-1/2},
+\]
+direct diagonal calculation gives
+\[
+Q(P_1(G_1))=\frac1{n+1},
+\qquad
+Q(P_1(G_2))=\frac1{n^2+1}.
+\tag{6.2}
+\]
+The same input exponent and spectral-normalization flag produce different output exponents.
+
+In general, for singular values \(\sigma_k\),
+\[
+Q(P_\varepsilon(G))
+=
+\frac1{mn}\sum_k
+\frac{\sigma_k^2}{\sigma_k^2+\varepsilon^2}.
+\tag{6.3}
+\]
+Its action on \(x\) also needs the masses \(|v_k^\top x|^2\) in the right singular directions.
+
+### Linear filters
+
+For
+\[
+m=\beta g_0+g_1,
+\]
+the order-one inputs \(g_0=1\), \(g_1=-\beta\) give \(m=0\).
+
+Even without cancellation,
+\[
+m_1=(1-\beta_n)g_0,\qquad
+\beta_n=1-n^{-\kappa},
+\]
+changes the exponent by \(-\kappa\). The coefficient scale and bias correction matter.
+
+The resulting requirements are:
+
+| Primitive invariant | What it contributes | Additional certificate |
+|---|---|---|
+| Gradient homogeneity | Candidate radial scaling | Joint scaling of state and damping; nonzero normalized output |
+| Entrywise transform | A coordinate/history kernel | Mixed moments with the activation; conditional mean and fluctuation bounds |
+| Spectral transform | Singular-value transformation | Rank, singular-value distribution, damping ratios, activation mass in singular directions |
+| Linear filter | A weighted history sum | Temporal cross-Gram, actual coefficient scales, initial state |
+| Positive damping | Well-defined finite-width denominator | Relative damping scale and quantitative denominator/moment bounds |
+
+### Tensor Programs connection
+
+The adaptive-optimization Tensor Programs paper introduces \(\mathrm{NE}\otimes\mathrm{OR}^{\top}\), extending earlier languages with nonlinear outer products, to represent entrywise adaptive matrix updates. Its theorems also impose regularity assumptions. Thus “has a \(\mathrm{NETSOR}^{\top+}\) representation” is not an adequate blanket justification for arbitrary adaptive matrix updates. [arxiv.org](https://arxiv.org/pdf/2308.01814?utm_source=chatgpt.com)
+
+For the present certificate theorem, a Tensor Programs result can supply local law and approximation contracts. It must still supply, or be supplemented by:
+
+- the joint law relevant to the contraction;
+- positive limiting energy for the actual output or difference;
+- integrability sufficient to control expectations;
+- explicit constants and thresholds.
+
+Exact growing-dimensional spectral functions and width-dependent iteration counts require their own representation and quantitative contracts.
+
+---
+
+# 7. The requested repair rules
+
+Write
+\[
+\langle x,y\rangle_d=\frac1d\sum_jx_jy_j,
+\qquad
+q(x)=\langle x,x\rangle_d,
+\qquad
+m(x)=\frac1d\sum_jx_j.
+\]
+
+Define
+\[
+\operatorname{RMS}_\varepsilon(x)
+=
+\frac{x}{\sqrt{q(x)+\varepsilon^2}}.
+\tag{7.1}
+\]
+Here \(\varepsilon\) has RMS units. If code uses \(\sqrt{q+\varepsilon_{\rm var}}\), the damping exponent in the rules below is half the exponent of \(\varepsilon_{\rm var}\).
+
+## 7.1 RMS normalization
+
+### Lemma 7 — Exact realized-Gram transform
+
+**Proved.** For row-normalized \(X\in\mathbb R^{r\times d}\), let
+\[
+G=XX^\top/d,\qquad m=X\mathbf1/d,
+\qquad
+D_{ii}=\sqrt{G_{ii}+\varepsilon_i^2}.
+\]
+Then
+\[
+\boxed{
+G_{\rm out}=D^{-1}GD^{-1},
+\qquad
+m_{\rm out}=D^{-1}m.
+}
+\tag{7.2}
+\]
+
+**Proof.** The output is \(D^{-1}X\). Multiply it by its transpose and by \(\mathbf1/d\). ∎
+
+This is a transform of the **realized random Gram**. In general,
+\[
+\mathbb E[D^{-1}GD^{-1}]
+\]
+cannot be recovered from \(\mathbb EG\).
+
+### Lemma 7.1 — Explicit normalization exponent
+
+**Proved.** Suppose, for every \(n\ge N_0\),
+\[
+R=n^{-2a}q(X),\qquad
+c\le\mathbb ER\le C,\qquad
+\mathbb ER^2\le M,
+\tag{7.3}
+\]
+and almost surely
+\[
+d_0n^e\le\varepsilon\le D_0n^e,
+\qquad c,d_0>0.
+\tag{7.4}
+\]
+No independence between \(\varepsilon\) and \(X\) is required.
+
+Put \(b=\max(a,e)\). Then
+\[
+L\,n^{2(a-b)}
+\le
+\mathcal E(\operatorname{RMS}_\varepsilon X)
+\le
+U\,n^{2(a-b)},
+\tag{7.5}
+\]
+where
+\[
+L=\frac{c^3}{4M(c+2D_0^2)},
+\qquad
+U=
+\begin{cases}
+1,&a\ge e,\\
+C/d_0^2,&a<e.
+\end{cases}
+\]
+
+Hence
+\[
+\boxed{a_{\rm out}=a-\max(a,e).}
+\]
+
+**Proof.** Let \(A=\{R\ge c/2\}\). Cauchy–Schwarz gives
+\[
+c\le\mathbb ER
+\le c/2+\sqrt{M\mathbb P(A)},
+\]
+so
+\[
+\mathbb P(A)\ge c^2/(4M).
+\tag{7.6}
+\]
+
+Set
+\[
+t=n^{2(a-b)}\le1,\qquad
+u=\varepsilon^2/n^{2b}\le D_0^2.
+\]
+Then
+\[
+n^{-2(a-b)}q(\operatorname{RMS}_\varepsilon X)
+=\frac{R}{tR+u}.
+\]
+On \(A\), this is at least
+\[
+\frac{R}{R+D_0^2}\ge\frac{c}{c+2D_0^2}.
+\]
+This proves the lower bound.
+
+If \(a\ge e\), then \(t=1\), so the quotient is at most \(1\). If \(a<e\), then \(u\ge d_0^2\), so its expectation is at most \(C/d_0^2\). ∎
+
+**Proved obstruction.** Expected energy alone is insufficient. Let \(q(X)=n^2\) with probability \(n^{-2}\), and \(q(X)=n^{-4}\) otherwise. Then
+\[
+1\le\mathbb Eq(X)\le2,
+\]
+but, with \(\varepsilon=1\),
+\[
+\frac1{2n^2}
+\le
+\mathbb E\frac{q(X)}{q(X)+1}
+\le\frac2{n^2}.
+\]
+All inputs are nonzero. The missing condition is quantitative control of energy concentration or lower mass.
+
+## 7.2 Residual sums
+
+### Lemma 8 — Directional cross-Gram rule
+
+**Proved.** For same-shaped square-integrable tensors, define
+\[
+G_{ij}=\mathbb E\langle X_i,X_j\rangle.
+\]
+For deterministic coefficients \(\alpha\),
+\[
+\boxed{
+\mathcal E\left(\sum_i\alpha_iX_i\right)
+=\alpha^\top G\alpha.
+}
+\tag{7.7}
+\]
+
+**Proof.** Expand the square and take expectations. ∎
+
+Only the actual coefficient direction needs a lower bound. Requiring all eigenvalues of \(G\) to be bounded below is unnecessarily strong.
+
+For normalized equal-scale summands, suppose
+\[
+\|G_n-G_*\|_{\max}\le A n^{-\rho},
+\qquad
+\ell\le\alpha^\top G_*\alpha\le u,
+\quad \ell>0.
+\]
+Then
+\[
+|\alpha^\top(G_n-G_*)\alpha|
+\le A\|\alpha\|_1^2n^{-\rho}.
+\]
+For
+\[
+n\ge
+\max\left\{N_0,1,
+\left\lceil
+(2A\|\alpha\|_1^2/\ell)^{1/\rho}
+\right\rceil\right\},
+\]
+the normalized sum energy lies between \(\ell/2\) and \(3u/2\).
+
+### Lemma 8.1 — Unique dominant exponent
+
+**Proved.** Suppose
+\[
+c n^{2A}\le\mathcal E(X_1)\le C_1n^{2A},
+\]
+and
+\[
+\mathcal E(X_j)\le C_j n^{2(A-\Delta)}
+\quad(j>1),\qquad \Delta>0.
+\]
+Let \(S=\sum_{j>1}\sqrt{C_j}\). For
+\[
+n\ge
+\max\left\{N_0,1,
+\left\lceil(2S/\sqrt c)^{1/\Delta}\right\rceil
+\right\},
+\]
+\[
+\frac c4n^{2A}
+\le\mathcal E\left(\sum_jX_j\right)
+\le(\sqrt{C_1}+S)^2n^{2A}.
+\tag{7.8}
+\]
+
+**Proof.** Apply the triangle and reverse-triangle inequalities in normalized \(L^2\) of the random tensors. ∎
+
+Thus the max rule is justified for a unique dominant exponent. Equal leading exponents require a directional cross-Gram witness.
+
+## 7.3 LayerNorm chains and nonzero means
+
+### Lemma 9 — LayerNorm is a centered-Gram transform
+
+**Proved.** With the realized \(G,m\) above, let
+\[
+C=G-mm^\top,\qquad
+D_{ii}=\sqrt{C_{ii}+\varepsilon_i^2}.
+\]
+For LayerNorm without affine gain or bias,
+\[
+\boxed{
+G_{\rm out}=D^{-1}CD^{-1},
+\qquad m_{\rm out}=0.
+}
+\tag{7.9}
+\]
+
+**Proof.** Centering gives \(X_c=X-m\mathbf1^\top\), and direct multiplication gives
+\[
+X_cX_c^\top/d=G-mm^\top,\qquad X_c\mathbf1=0.
+\]
+Apply Lemma 7. ∎
+
+The relevant input exponent is the exponent of
+\[
+v(x)=q(x)-m(x)^2,
+\]
+not the exponent of \(q(x)\). If \(v\) satisfies Lemma 7.1 with exponent \(a_c\), then
+\[
+a_{\rm LN}=a_c-\max(a_c,e).
+\tag{7.10}
+\]
+
+The required mean is the **realized coordinate mean**. For example, \(X=R\mathbf1\), with \(R\) Rademacher, has \(\mathbb EX_i=0\) and \(q(X)=1\), but \(v(X)=0\).
+
+Also, nonzero mean does not violate iidness. It invalidates a centered-sum calculation when centering was assumed without justification.
+
+### Lemma 9.1 — Exact LayerNorm-chain reduction
+
+**Proved.** Put
+\[
+z=x-m(x)\mathbf1,\qquad v=q(z).
+\]
+After \(k\) LayerNorms without affine parameters,
+\[
+y_k=\frac z{\sqrt{D_k}},
+\]
+where
+\[
+D_1=v+\varepsilon_1^2,\qquad
+D_k=v+\varepsilon_k^2D_{k-1}.
+\tag{7.11}
+\]
+Equivalently,
+\[
+D_k=
+v\sum_{j=1}^k\prod_{r=j+1}^k\varepsilon_r^2
++
+\prod_{r=1}^k\varepsilon_r^2.
+\tag{7.12}
+\]
+
+**Proof.** After the first normalization, the mean is exactly zero. If the preceding output is \(z/\sqrt{D_{k-1}}\), its energy is \(v/D_{k-1}\). Substitute that energy into the next denominator to obtain (7.11). Expand the recurrence to obtain (7.12). ∎
+
+Zero-damping LayerNorm is therefore exactly idempotent whenever \(v>0\). No iid assumption is involved.
+
+Scalar affine gains and biases can be propagated algebraically. Coordinate-dependent gains and biases require their weighted mixed moments as additional state.
+
+## 7.4 Tied readouts
+
+### Lemma 10 — Tied-product readout
+
+**Proved.** Suppose \((A_j,B_j)\), \(j=1,\ldots,d\), are iid pairs, allowing arbitrary dependence within each pair. Let
+\[
+\mu=\mathbb E[AB],\qquad
+\nu=\operatorname{Var}(AB)<\infty.
+\]
+Then
+\[
+\boxed{
+\mathbb E\left(\sum_jA_jB_j\right)^2
+=d^2\mu^2+d\nu.
+}
+\tag{7.13}
+\]
+
+**Proof.** The \(d\) diagonal terms contribute \(\mu^2+\nu\); each of the \(d(d-1)\) off-diagonal terms contributes \(\mu^2\). ∎
+
+For
+\[
+y=n^{a+b-r}\sum_{j=1}^{n^\delta}A_jB_j,
+\]
+the exponent is:
+
+- \(a+b-r+\delta\), if \(\mu^2\) is bounded below positively;
+- \(a+b-r+\delta/2\), if \(\mu=0\) and \(\nu\) is bounded below positively.
+
+For a common tie \(A=G,\ B=\phi(G)\), the witness is
+\[
+\mu=\mathbb E[G\phi(G)],
+\qquad
+\nu=\mathbb E[G^2\phi(G)^2]-\mu^2.
+\]
+Thus a mixed second moment and a mixed fourth moment are needed.
+
+For \(\phi(g)=g\),
+\[
+\mathbb E\left(\sum_{j=1}^dG_j^2\right)^2=d^2+2d.
+\]
+For an independent Gaussian readout,
+\[
+\mathbb E\left(\sum_{j=1}^dG_jH_j\right)^2=d.
+\]
+The tie changes the contraction exponent by \(1/2\).
+
+When pairs are not iid after training, use Theorem 5 or the full product cross-Gram. The iid formula is not silently retained.
+
+## 7.5 \(x\odot\operatorname{RMS}(x)\)
+
+### Lemma 11 — Self-product repair
+
+**Proved.** Define
+\[
+m_4(x)=\frac1d\sum_jx_j^4.
+\]
+Then
+\[
+\boxed{
+q\bigl(x\odot\operatorname{RMS}_\varepsilon(x)\bigr)
+=
+\frac{m_4(x)}{q(x)+\varepsilon^2}.
+}
+\tag{7.14}
+\]
+
+Under Lemma 7.1’s assumptions, additionally suppose
+\[
+m_4(X)\le Kq(X)^2\quad\text{almost surely}.
+\tag{7.15}
+\]
+Then the exact exponent is
+\[
+\boxed{2a-\max(a,e).}
+\tag{7.16}
+\]
+Explicit lower and upper constants are
+\[
+L_{\rm prod}=\frac{c^4}{8M(c+2D_0^2)},
+\qquad
+U_{\rm prod}=
+\begin{cases}
+KC,&a\ge e,\\
+KM/d_0^2,&a<e.
+\end{cases}
+\]
+
+**Proof.** Expanding coordinates proves (7.14). Put
+\[
+R=n^{-2a}q(X),\qquad S=n^{-4a}m_4(X).
+\]
+Jensen gives \(S\ge R^2\), while (7.15) gives \(S\le KR^2\).
+
+Using \(t,u\) from Lemma 7.1, the normalized product energy is
+\[
+\frac{S}{tR+u}.
+\]
+On \(\{R\ge c/2\}\), it is at least
+\[
+\frac{R^2}{R+D_0^2}
+\ge\frac{c^2}{2(c+2D_0^2)}.
+\]
+Multiply by the probability bound (7.6).
+
+For \(a\ge e\), the quotient is at most \(KR\). For \(a<e\), it is at most \(KR^2/d_0^2\). Take expectations. ∎
+
+The stronger samplewise condition (7.15) can be replaced by the weaker witnesses
+\[
+\mathbb E(S/R)\le A,\qquad \mathbb ES\le B,
+\]
+with \(S/R=0\) at \(R=0\). The corresponding upper constants are \(A\) and \(B/d_0^2\).
+
+**Proved necessity of additional state.** Compare:
+
+- a vector of iid Rademacher coordinates;
+- \(X=\sqrt n\,R e_J\), where \(J\) is uniform and \(R\) is an independent Rademacher.
+
+Both have mean zero, covariance \(I_n\), and \(q=1\) exactly. Their fourth coordinate moments are respectively \(1\) and \(n\). Their normalized self-products therefore have exponents differing by \(1/2\).
+
+If your notation means a dot product instead, then
+\[
+\langle x,\operatorname{RMS}_\varepsilon(x)\rangle_d
+=
+\frac{q(x)}{\sqrt{q(x)+\varepsilon^2}}.
+\]
+Its exponent is \(2a-\max(a,e)\) under Lemma 7.1 alone. An unnormalized dot product adds the exponent of \(d\).
+
+## 7.6 Normalization update effects require orientation
+
+### Lemma 12 — Exact finite-difference rule
+
+**Proved.** Let
+\[
+d=\sqrt{q(x)+\varepsilon^2},
+\qquad
+d'=\sqrt{q(x+h)+\varepsilon^2}.
+\]
+Then
+\[
+\boxed{
+\operatorname{RMS}_\varepsilon(x+h)
+-\operatorname{RMS}_\varepsilon(x)
+=
+\frac h{d'}+x\left(\frac1{d'}-\frac1d\right).
+}
+\tag{7.17}
+\]
+
+Its energy is therefore an exact quadratic form in the realized Gram of \((x,h)\).
+
+For an infinitesimal update, write \(h=h_\parallel+h_\perp\), with
+\[
+h_\parallel=\frac{\langle x,h\rangle_d}{q(x)}x.
+\]
+Then
+\[
+D\operatorname{RMS}_\varepsilon(x)[h]
+=
+\frac{h_\perp}{d}+\frac{\varepsilon^2h_\parallel}{d^3}.
+\tag{7.18}
+\]
+
+**Proof.** Equation (7.17) follows by subtraction. Differentiating \(q(x+th)\) gives \(2\langle x,h\rangle_d\); differentiation of (7.1) then yields
+\[
+h/d-x\langle x,h\rangle_d/d^3,
+\]
+which equals (7.18). ∎
+
+Thus normalizing the update separately does not compute its actual effect.
+
+For an explicit positive-damping example, let
+\[
+x=n^au,\quad q(u)=1,\quad h=x,\quad \varepsilon=n^e,\quad a>e.
+\]
+Put \(\delta=n^{2(e-a)}\le1\). The finite change equals
+\[
+u\left[(1+\delta/4)^{-1/2}-(1+\delta)^{-1/2}\right].
+\]
+Integrating \(\frac12(1+s)^{-3/2}\) over \([\delta/4,\delta]\) gives
+\[
+\frac{3\delta}{32}\le\text{coefficient}\le\frac{3\delta}{8}.
+\]
+Hence
+\[
+\frac9{1024}n^{4(e-a)}
+\le Q(\Delta y)\le
+\frac9{64}n^{4(e-a)}.
+\tag{7.19}
+\]
+The update-effect exponent is \(2(e-a)\), although both normalized endpoints have exponent zero.
+
+---
+
+# 8. Pooling, attention, concatenation, and index reuse
+
+## Lemma 13 — Exact contraction identities
+
+**Proved.** For \(X\in\mathbb R^{L\times d}\), let \(K=XX^\top/d\). Then
+\[
+Q(u^\top X)=u^\top Ku.
+\tag{8.1}
+\]
+For \(A\in\mathbb R^{r\times L}\),
+\[
+\boxed{
+Q(AX)=\frac1r\operatorname{tr}(AKA^\top).
+}
+\tag{8.2}
+\]
+These hold samplewise, even when \(A\) depends on \(X\).
+
+For concatenated tensors,
+\[
+\boxed{
+Q(\operatorname{concat}(X_1,\ldots,X_k))
+=
+\frac{\sum_jN_jQ(X_j)}{\sum_jN_j}.
+}
+\tag{8.3}
+\]
+
+**Proof.** Expand the squared norms. ∎
+
+Consequences:
+
+- Attention with dependent scores and values is not inherently uncertifiable. It needs a joint certificate for (8.2).
+- Fresh values given scores simplify the conditional expectation, but do not by themselves imply independent positions.
+- If \(\mathbb E[K\mid A]=\sigma^2I\), then
+  \[
+  \mathcal E(AX)=\frac{\sigma^2}{r}\mathbb E\|A\|_F^2.
+  \]
+  A uniform attention row contributes \(1/L\); a one-hot row contributes \(1\).
+- If \(N_j\asymp n^{\nu_j}\), fixed \(k\), and \(X_j\) has exponent \(a_j\), then concat has exponent
+  \[
+  \boxed{
+  \max_j\left(a_j+\frac{\nu_j-\nu_{\max}}2\right),
+  \qquad \nu_{\max}=\max_j\nu_j.
+  }
+  \tag{8.4}
+  \]
+  This follows from the positive sum in (8.3), so no cancellation witness is needed.
+
+For a permutation matrix \(\Pi\) and \(g\sim N(0,I_n)\),
+\[
+\mathcal E(g-\Pi g)
+=
+2-\frac{2\operatorname{tr}\Pi}{n}.
+\tag{8.5}
+\]
+Thus a permutation moving only a fixed number of coordinates has a different exponent from one moving a fixed positive fraction. Index information matters beyond a shared-provenance flag.
+
+Finally, causal averaging of independent unit-variance values gives
+\[
+\mathcal E(Y)=\frac1n\sum_{t=1}^n\frac1t=\frac{H_n}{n},
+\tag{8.6}
+\]
+with
+\[
+\log(n+1)\le H_n\le1+\log n.
+\]
+These bounds follow by comparing the decreasing function \(1/x\) with its rectangle sums. Therefore no pure-power exponent exists in the sense of (1.1). A power-only engine must refuse or extend its scale language.
+
+---
+
+# 9. Checkability and nonstructural witnesses
+
+## Theorem 14 — Polynomial-time verification of a supplied certificate
+
+**Proved.** There is a sound verifier, polynomial in the combined bit length \(L\) of the graph and its explicit certificate, for a restricted certificate language containing:
+
+- rational exponents, bounds, and integer thresholds;
+- provenance sets and index/alias derivations;
+- applications of a fixed library of proved operation lemmas;
+- rational arithmetic and interval steps;
+- explicit moment-expansion and Gaussian-pairing derivations;
+- explicit matrix factorizations or directional quadratic-form witnesses;
+- finite analytic enclosure certificates.
+
+Require every arithmetic intermediate and every expansion step to be present in the certificate. Arbitrarily long computations may not be hidden inside one “witness node.”
+
+**Proof.**
+
+1. Provenance propagation and checking declared index transformations are finite operations on the explicit graph.
+2. Each lemma application is checked against a fixed template and previously verified premises.
+3. Each rational arithmetic step can be verified by integer arithmetic. With operands of at most \(L\) bits, schoolbook multiplication takes \(O(L^2)\) bit operations.
+4. There are at most \(L\) explicitly encoded elementary steps, giving a polynomial bound; \(O(L^4)\) is a conservative bound for a straightforward encoding including syntactic checks.
+5. Gaussian pairing completeness is checked recursively: pair the first occurrence with every permitted partner exactly once, then check the child derivations. Index equalities are checked by equivalence classes.
+6. Soundness follows by induction over certificate nodes, using the proved lemma templates. ∎
+
+This does **not** prove:
+
+- polynomial certificate size in the graph alone;
+- polynomial certificate discovery;
+- polynomial checking time for unrestricted Lean proof terms.
+
+For Lean, the clean statement is a theorem about a restricted validator, such as `verify_sound`, proved once. Arbitrary elaboration and definitional reduction should not be part of the complexity claim.
+
+## Structural versus semantic obligations
+
+| Obligation | Structural certificate sufficient? |
+|---|---|
+| Shapes, normalization axes, scalar multipliers | Yes, in a specified index language |
+| Reuse of identical expressions and declared views | Yes |
+| Independence from disjoint independent root sources | Yes |
+| Independence despite shared provenance | Generally no |
+| Nonzero activation moment | Generally requires an analytic or algebraic witness |
+| Noncancelling residual/history sum | Requires a directional cross-Gram witness |
+| LLN alignment | Requires a mixed conditional mean or equivalent Gram witness |
+| CLT scale after a zero LLN limit | Requires a fluctuation covariance/rate witness |
+| Spectral normalization | Requires spectral/rank and orientation information |
+| Expectation limit exchange | Requires integrability or a quantitative moment bound |
+
+### Lemma 14.1 — A computable Gaussian nondegeneracy witness
+
+**Proved.** Let \(\phi\) be globally \(L\)-Lipschitz, \(L>0\). Suppose the witness provides
+\[
+|\phi(x_0)|\ge\delta>0,
+\qquad 0<q_-\le q\le q_+.
+\]
+Choose
+\[
+r=\min\{1,\delta/(2L)\}.
+\]
+For \(X\sim N(0,q)\),
+\[
+\mathbb E\phi(X)^2
+\ge
+\frac{\delta^2r}{2\sqrt{2\pi q_+}}
+\exp\left(
+-\frac{(|x_0|+r)^2}{2q_-}
+\right)>0,
+\tag{9.1}
+\]
+and
+\[
+\mathbb E\phi(X)^2
+\le2|\phi(0)|^2+2L^2q_+.
+\tag{9.2}
+\]
+
+**Proof.** On \([x_0-r,x_0+r]\),
+\[
+|\phi(x)|\ge\delta-Lr\ge\delta/2.
+\]
+On this interval, the Gaussian density is at least
+\[
+(2\pi q_+)^{-1/2}
+\exp\left(-\frac{(|x_0|+r)^2}{2q_-}\right).
+\]
+Integrate over length \(2r\). The upper bound follows from
+\[
+|\phi(x)|\le|\phi(0)|+L|x|
+\]
+and \((u+v)^2\le2u^2+2v^2\). ∎
+
+For standard specified functions, rational interval evaluation can certify the point value and the displayed constants. Polynomial moments can instead be computed exactly by Theorem 3.
+
+For scale-changing activations, the witness must apply uniformly to the normalized family
+\[
+f_n(z)=n^{-b}\phi(n^az).
+\]
+One numerical evaluation at one width is not a witness for that uniform statement.
+
+---
+
+# 10. Growing training time and depth
+
+## Theorem 15 — Uniform quantitative extension to \(T=T(n)\)
+
+**Proved.** Suppose a blockwise certificate has error recursion
+\[
+D_t\le A+KD_{t-1},\qquad D_0\le A,
+\]
+multiplying a common finite-width rate \(n^{-\rho}\). Then
+\[
+D_t\le A S_{t+1}(K),
+\qquad
+S_{t+1}(K)=\sum_{j=0}^tK^j.
+\tag{10.1}
+\]
+
+Assume every required reference energy, for all \(t\le T(n)\), lies in a common interval
+\[
+[\ell,u],\qquad \ell>0.
+\]
+Then all those energies have the desired two-sided scale whenever
+\[
+\boxed{
+A S_{T(n)+1}(K)n^{-\rho}\le\ell/2,
+}
+\tag{10.2}
+\]
+together with the certificate’s domain-radius conditions.
+
+**Proof.** Induct on the recursion to obtain (10.1), then apply the same lower- and upper-bound argument as Theorem 2. ∎
+
+Explicit regimes are:
+
+- \(K>1\):
+  \[
+  S_{T+1}(K)=\frac{K^{T+1}-1}{K-1}.
+  \]
+- \(K=1\): \(S_{T+1}=T+1\).
+- \(0\le K<1\): \(S_{T+1}\le1/(1-K)\).
+
+The uniform lower bound \(\ell\) is essential. For
+\[
+w_t=2^{-t}w_0,
+\]
+every fixed \(t\) preserves the width exponent. At \(T=\lceil\log_2n\rceil\),
+\[
+\frac{|w_0|}{2n}\le|w_T|\le\frac{|w_0|}{n},
+\]
+so the exponent decreases by one.
+
+### Probabilistic certificates
+
+**Proved.** If local good events have failure bounds \(\delta_j\), their common event fails with probability at most
+\[
+\delta=\sum_j\delta_j.
+\]
+If normalized energy \(R\) satisfies \(c\le R\le C\) on that event and \(\mathbb ER^2\le M\) globally, then
+\[
+c(1-\delta)\le\mathbb ER\le C+\sqrt{M\delta}.
+\tag{10.3}
+\]
+
+**Proof.** Use positivity for the lower bound and Cauchy–Schwarz on the bad event for the upper bound. ∎
+
+Thus growing \(T\) requires both uniform moment/nondegeneracy constants and control of the accumulated failure budget.
+
+## Proposition 15.1 — Depth-coherent residual sums
+
+**Proved.** For residual increments \(F_1,\ldots,F_L\),
+\[
+\mathcal E\left(\sum_{\ell=1}^L\lambda_\ell F_\ell\right)
+=\lambda^\top G_L\lambda,
+\qquad
+(G_L)_{ij}=\mathbb E\langle F_i,F_j\rangle.
+\tag{10.4}
+\]
+
+If
+\[
+cI\preceq G_L\preceq CI,
+\]
+then
+\[
+c\|\lambda\|^2
+\le\lambda^\top G_L\lambda
+\le C\|\lambda\|^2.
+\]
+Equal coefficients therefore require \(L^{-1/2}\) scaling.
+
+If \(F_\ell=F\) for every \(\ell\), then
+\[
+\mathcal E\left(\sum_\ell\lambda_\ell F_\ell\right)
+=
+\left(\sum_\ell\lambda_\ell\right)^2\mathcal E(F),
+\]
+so equal coefficients require \(L^{-1}\) scaling.
+
+These follow directly from the quadratic form. Cross-depth coherence must be certified; it is not determined by the exponents of individual blocks.
+
+---
+
+# 11. Where moments form a closed calculus
+
+## Proposition 16 — Means and covariances do not close universally
+
+**Proved.** For \(n\ge2\), let \(X_n\) take the four values
+\[
+\pm\sqrt{1+1/n},\qquad
+\pm\sqrt{1-1/n}
+\]
+with probability \(1/4\) each. Let \(Y\) take \(0,\sqrt2,-\sqrt2\) with probabilities \(1/2,1/4,1/4\).
+
+Then
+\[
+\mathbb EX_n=\mathbb EY=0,\qquad
+\mathbb EX_n^2=\mathbb EY^2=1.
+\]
+All variables are uniformly bounded.
+
+For the same activation \(\phi(x)=x^2-1\),
+\[
+\mathbb E\phi(X_n)^2=n^{-2},
+\qquad
+\mathbb E\phi(Y)^2=1.
+\]
+Thus identical input means and covariances can produce different output exponents. ∎
+
+The exact closed cases are:
+
+- **Affine operations:** complete joint means and block covariances close.
+- **Actually Gaussian inputs:** nonlinear first and second moments are determined by Gaussian integrals of the mean and covariance. The resulting outputs are generally not Gaussian.
+- **Fresh Gaussian matrix operations:** the conditional law closes through the realized input Gram; the unconditional law is generally a mixture.
+- **Fixed polynomial graphs:** a sufficiently large finite hierarchy of joint moments closes, as in Theorem 3.
+- **Normalization:** realized Grams transform exactly, but expected Grams alone do not generally close through the random denominator.
+
+For example, if
+\[
+y=Ax+b+\xi,\quad
+\mathbb E[\xi\mid\mathcal F]=0,\quad
+\mathbb E[\xi\xi^\top\mid\mathcal F]=S,
+\]
+where \(x\) and previous variables are \(\mathcal F\)-measurable and \(S\) is deterministic, then
+\[
+\mu_y=A\mu_x+b,\qquad
+\Sigma_y=A\Sigma_xA^\top+S,
+\]
+and
+\[
+\operatorname{Cov}(y,z)=A\operatorname{Cov}(x,z).
+\]
+These identities follow by expanding centered products and conditioning.
+
+---
+
+# 12. `UNKNOWN` and the impossibility of completeness
+
+Your proposed interpretation
+
+> `UNKNOWN` means no finite witness exists
+
+cannot be implemented in general. Failure to find a certificate does not establish absence of a certificate.
+
+## Theorem 17 — Unrestricted exact exponent inference is undecidable
+
+**Proved.** Allow activations specified by arbitrary executable code, even with a certified global Lipschitz constant \(1\).
+
+Given a machine \(M\), let its halting time be
+\[
+H_M\in\{1,2,\ldots\}\cup\{\infty\}.
+\]
+Define the fixed activation
+\[
+\phi_M(x)=\min(|x|,H_M),
+\]
+with \(\min(|x|,\infty)=|x|\).
+
+This is \(1\)-Lipschitz and computable: to evaluate it at a rational \(x\), simulate \(M\) for \(\lceil|x|\rceil\) steps. If it has not halted, the answer is \(|x|\); a later halt cannot change that answer. The Lipschitz bound supplies computable real extension.
+
+Consider
+\[
+X_n=\phi_M(nZ),\qquad Z\sim N(0,1).
+\]
+
+If \(M\) never halts,
+\[
+\mathcal E(X_n)=n^2,
+\]
+so its exponent is \(1\).
+
+If \(M\) halts at time \(H\), then, for every \(n\ge H\),
+\[
+\frac{2e^{-2}}{\sqrt{2\pi}}H^2
+\le
+\mathcal E(X_n)
+\le H^2.
+\tag{12.1}
+\]
+Indeed, on \(|Z|\ge1\), the output magnitude is \(H\), and
+\[
+\mathbb P(|Z|\ge1)
+\ge
+2\int_1^2\frac{e^{-z^2/2}}{\sqrt{2\pi}}\,dz
+\ge\frac{2e^{-2}}{\sqrt{2\pi}}.
+\]
+Its exponent is therefore \(0\).
+
+Every graph in this family has a genuine pure-power exponent. An algorithm returning the correct exponent for every member would decide whether \(M\) halts, which is impossible by the diagonal halting argument. ∎
+
+This is an impossibility result for executable arbitrary activations. It is not a claim of undecidability for every narrowly fixed library containing only particular elementary functions.
+
+## Corollary 17.1 — No complete sound effective finite-witness system
+
+**Proved.** Suppose a computable sound verifier accepted some finite certificate of the correct exponent for every graph in Theorem 17.
+
+Given \(M\), enumerate all finite certificates and check them for its graph. Completeness guarantees that an accepted one is eventually found. Its exponent, \(0\) or \(1\), decides halting. Contradiction. ∎
+
+Thus some true scale assertions lack certificates in any chosen sound effective system of this generality. Polynomial-time verification is not the source of the obstruction.
+
+A sound engine should distinguish:
+
+| Result | Meaning |
+|---|---|
+| `EXACT(a,c,C,N)` | A checked two-sided power bound |
+| `ZERO(N)` | A checked eventual zero statement |
+| `NONPOWER` | A checked obstruction to every pure-power answer, such as \(H_n/n\) |
+| `UNKNOWN` | The available rules and resources have not established an answer |
+
+`UNKNOWN` can arise from unsupported semantics, an unresolved leading cancellation, missing fluctuation information, missing moment bounds, or exhausted certificate search. It must not assert that no finite witness exists.
+
+**The theorem your engine can support is therefore:** local rules compose exactly when they compose **proved relational contracts**, and every claimed leading energy—including each actual update difference—has a quantitative positive witness. Scalar exponents can be the reported result, but they cannot be the entire state on which the proof depends.

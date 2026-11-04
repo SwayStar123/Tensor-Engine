@@ -1,0 +1,1590 @@
+# The universal theorem is false
+
+**Proved.** The stated primitive invariants do **not** determine a global critical batch size, a uniformly valid learning-rate interpolation, or even a nonzero validity radius for the weak-force scaling law. This failure already occurs for scalar sign updates with bounded noise and \(\Sigma\propto H\).
+
+There is also a separate obstruction: **even scalar SGD on a positive quadratic can have a steps/samples Pareto frontier consisting of a single point.** Consequently, the model in the question does not guarantee the existence of a nontrivial Pareto knee.
+
+The rigorous replacement has three levels:
+
+1. An **exact one-step theorem** for any optimizer, expressed through its actual batch-dependent update moments.
+2. An **exact matrix composition law** for fixed linear transforms, and an exact **distributional composition law** for arbitrary primitives.
+3. **Quantitative local scaling theorems**, provided the invariants include response remainder bounds, nondegeneracy, and the relevant optimizer state and temporal correlations.
+
+I will prove these statements and address the requested primitives, regimes, width dependence, training dependence, heavy tails, and routing.
+
+All mathematical lemmas and theorems below are labelled **proved** under their displayed hypotheses. Applications of a frozen approximation to live training are labelled **heuristic**. No numerical experiments or numerical certificates are used.
+
+---
+
+## 1. The global knee and the local noise scale are different objects
+
+**Heuristic — the global McCandlish model.** The fitted relation is
+\[
+\left(\frac{S}{S_{\min}}-1\right)
+\left(\frac{E}{E_{\min}}-1\right)=1,
+\qquad E=BS,
+\]
+equivalently
+\[
+S(B)=S_{\min}+\frac{E_{\min}}B.
+\]
+Its critical batch is
+\[
+B_{\mathrm{crit}}=\frac{E_{\min}}{S_{\min}}.
+\]
+McCandlish et al. explicitly obtain this quantity by fitting training-to-target curves. Their Hessian-weighted noise scale comes from a local progress calculation and is used to predict the fitted quantity. These are not a universal exact identity. [arxiv.org](https://arxiv.org/pdf/1812.06162?utm_source=chatgpt.com)
+
+**Proved.** A theorem about \(B_{\mathrm{crit}}\) therefore needs, at minimum:
+
+- a specified target;
+- a definition of success, such as expected loss;
+- an admissible learning-rate policy class;
+- optimizer-state initialization;
+- a mathematical definition of the knee when the curve does not have the fitted form.
+
+The counterexamples below persist after making conventional choices for all of these.
+
+I will write \(\mathcal B\) for a **local quadratic noise scale**, reserving \(B_{\mathrm{crit}}\) for a global training-to-target quantity.
+
+---
+
+## 2. The exact theorem that holds for every optimizer
+
+### Lemma 2.1 — `QuadraticUpdateIdentity` **[proved]**
+
+Let
+\[
+H=H^\top\succeq0,\qquad
+e=\theta-\theta_*,
+\qquad G=He,\qquad
+L(\theta)=\frac12e^\top He.
+\]
+
+Condition on the current parameters and the complete optimizer state. Let \(U_B\) be the resulting random update direction, with finite second moment. Define
+\[
+\mu_B=\mathbb E U_B,\qquad
+C_B=\operatorname{Cov}(U_B),
+\]
+\[
+A_B=G^\top\mu_B,\qquad
+Q_B=\mu_B^\top H\mu_B+\operatorname{tr}(HC_B).
+\]
+
+Then, for every deterministic scalar \(\eta\),
+\[
+\boxed{
+\mathbb E L(\theta-\eta U_B)
+=
+L(\theta)-\eta A_B+\frac{\eta^2}{2}Q_B.
+}
+\tag{2.1}
+\]
+
+If \(Q_B>0\), the unique optimum over \(\eta\ge0\) is
+\[
+\boxed{
+\eta_{\mathrm{one}}^*(B)=\frac{(A_B)_+}{Q_B},
+\qquad
+\Delta_{\mathrm{one}}^*(B)=\frac{(A_B)_+^2}{2Q_B}.
+}
+\tag{2.2}
+\]
+
+**Proof.** Expand the quadratic and take expectations:
+\[
+L(\theta-\eta U_B)
+=
+L(\theta)-\eta G^\top U_B
++\frac{\eta^2}{2}U_B^\top HU_B.
+\]
+Also,
+\[
+\mathbb E[U_B^\top HU_B]
+=
+\mu_B^\top H\mu_B+\operatorname{tr}(HC_B).
+\]
+Complete the square. \(\square\)
+
+If \(Q_B=0\), then \(H^{1/2}U_B=0\) almost surely, hence \(A_B=0\), and every learning rate gives the same loss.
+
+This theorem accommodates clipping, grafting, weight-relative scaling, decay, nonlinear normalizers, and memory. Their effects enter through the **actual conditional law of \(U_B\)**.
+
+### Theorem 2.2 — `FixedMetricNoiseScale` **[proved]**
+
+Suppose
+\[
+U_B=P\left(G+\frac{\xi}{\sqrt B}\right),
+\quad
+\mathbb E\xi=0,\quad
+\operatorname{Cov}(\xi)=\Sigma,
+\]
+where \(P\) is deterministic conditional on the current state and independent of the fresh noise.
+
+Define
+\[
+a=G^\top PG>0,
+\quad
+d=G^\top P^\top HPG>0,
+\quad
+v=\operatorname{tr}(P^\top HP\Sigma).
+\]
+
+Then
+\[
+\boxed{
+\mathcal B_P=\frac vd
+=\frac{\operatorname{tr}(P^\top HP\Sigma)}
+       {G^\top P^\top HPG}
+}
+\tag{2.3}
+\]
+and
+\[
+\boxed{
+\eta_{\mathrm{one}}^*(B)
+=
+\frac ad\,\frac{B}{B+\mathcal B_P}.
+}
+\tag{2.4}
+\]
+Likewise,
+\[
+\boxed{
+\Delta_{\mathrm{one}}^*(B)
+=
+\frac{a^2}{2d}\,\frac{B}{B+\mathcal B_P}.
+}
+\tag{2.5}
+\]
+
+**Proof.**
+\[
+\mu_B=PG,\qquad C_B=P\Sigma P^\top/B.
+\]
+Substitute into Lemma 2.1. \(\square\)
+
+Thus \(\mathcal B_P\) is exactly the **half-saturation batch of optimized one-step expected progress**.
+
+For \(0<\delta\le1\) and \(\mathcal B_P>0\), the following explicit bounds hold:
+\[
+B\le\delta\mathcal B_P
+\Longrightarrow
+\frac1{1+\delta}
+\le
+\frac{\eta_{\mathrm{one}}^*(B)}
+     {(a/d)B/\mathcal B_P}
+\le1,
+\tag{2.6}
+\]
+\[
+B\ge\mathcal B_P/\delta
+\Longrightarrow
+\frac1{1+\delta}
+\le
+\frac{\eta_{\mathrm{one}}^*(B)}{a/d}
+\le1.
+\tag{2.7}
+\]
+
+These follow directly by dividing (2.4) by the corresponding approximation.
+
+### The diagonal weights
+
+**Proved.** The relevant metric is
+\[
+\boxed{W=P^\top HP.}
+\]
+
+If both \(P=\operatorname{diag}(p_i)\) and \(H=\operatorname{diag}(h_i)\),
+\[
+\boxed{
+\mathcal B_P
+=
+\frac{\sum_i h_i p_i^2\Sigma_{ii}}
+     {\sum_i h_i p_i^2G_i^2}.
+}
+\tag{2.8}
+\]
+
+For a frozen diagonal normalizer \(p_i=(\sqrt{v_i}+\varepsilon_i)^{-1}\), the weights are
+\[
+\boxed{\frac{h_i}{(\sqrt{v_i}+\varepsilon_i)^2}.}
+\]
+
+For general \(H\), cross terms remain:
+\[
+\operatorname{tr}(P^\top HP\Sigma)
+=
+\sum_{i,j}H_{ij}p_ip_j\Sigma_{ij}.
+\]
+
+A denominator updated from the **current** noisy gradient is random and correlated with that gradient. Treating it as a deterministic \(P\) does not satisfy this theorem’s hypotheses.
+
+### Linear composition
+
+**Proved.** For \(P=P_r\cdots P_1\), define
+\[
+W_r=H,\qquad W_{j-1}=P_j^\top W_jP_j.
+\]
+Repeated substitution gives
+\[
+W_0=P^\top HP,
+\qquad
+\boxed{
+\mathcal B_P=\frac{\operatorname{tr}(W_0\Sigma)}
+                   {G^\top W_0G}.
+}
+\tag{2.9}
+\]
+
+This is a genuine composition rule. It retains matrix orientations; scalar noise scales alone do not supply these data.
+
+As a special case, if \(H\succ0\), \(\Sigma=cH\), and \(P=H^{-1}\),
+\[
+\boxed{
+\mathcal B_{H^{-1}}=\frac{c\,\dim(\theta)}{2L(\theta)}.
+}
+\tag{2.10}
+\]
+
+---
+
+## 3. Complete counterexamples to the requested global theorem
+
+### Theorem 3.1 — `ScalarSGDParetoDegeneracy` **[proved]**
+
+Consider
+\[
+L(e)=\frac h2e^2,\qquad h>0,\quad e_0\ne0,
+\]
+\[
+e_{k+1}=(1-h\eta_k)e_k-\eta_k\frac{\xi_k}{\sqrt B},
+\]
+where the noises are independent, mean zero, and have variance \(\sigma^2>0\).
+
+Learning rates are deterministic and nonnegative. They may depend on \(B,k,h,\sigma,e_0\), but not on realized noise.
+
+Let \(\ell_0=he_0^2/2\). Then, for every integer \(K\ge0\),
+\[
+\boxed{
+\inf_{\eta_0,\ldots,\eta_{K-1}\ge0}
+\mathbb E L(e_K)
+=
+\left(\frac1{\ell_0}+\frac{2hBK}{\sigma^2}\right)^{-1}.
+}
+\tag{3.1}
+\]
+
+**Proof.** Put
+\[
+v_k=\mathbb E e_k^2,\qquad
+c=\frac{\sigma^2}{Bh^2},\qquad z=h\eta_k.
+\]
+Independence gives
+\[
+v_{k+1}=(1-z)^2v_k+z^2c.
+\]
+The exact square completion is
+\[
+(1-z)^2v+z^2c
+=
+\frac{cv}{c+v}
++(c+v)\left(z-\frac v{c+v}\right)^2.
+\tag{3.2}
+\]
+The map \(\phi(v)=cv/(c+v)\) is increasing, because
+\[
+\phi(v)-\phi(u)
+=
+\frac{c^2(v-u)}{(c+v)(c+u)}
+\quad(v\ge u\ge0).
+\]
+Therefore induction gives
+\[
+v_K\ge\phi^{\circ K}(v_0)
+=
+\left(\frac1{v_0}+\frac Kc\right)^{-1}.
+\]
+Equality is attained by
+\[
+\eta_k
+=
+\frac1{h(k+1+b_0/B)},
+\qquad
+b_0=\frac{\sigma^2}{h^2e_0^2}.
+\]
+Multiply by \(h/2\). \(\square\)
+
+Now fix a target \(0<\ell_{\rm tar}<\ell_0\), and define
+\[
+C=\frac{\sigma^2}{2h}
+\left(\frac1{\ell_{\rm tar}}-\frac1{\ell_0}\right).
+\]
+Equation (3.1) proves
+\[
+\boxed{S(B)=\left\lceil\frac CB\right\rceil.}
+\tag{3.3}
+\]
+
+For integer batches, every successful run uses at least \(\lceil C\rceil\) samples. But the run
+\[
+B_*=\lceil C\rceil,\qquad K_*=1
+\]
+attains the target with both the smallest possible number of steps and the smallest possible sample count.
+
+Hence the nondominated Pareto frontier is
+\[
+\boxed{\{(1,\lceil C\rceil)\}.}
+\tag{3.4}
+\]
+
+This conclusion also holds if competing runs must use a **constant** learning rate: the lower bound applies to every constant-rate run, and the dominating one-step run is itself constant-rate.
+
+Gaussian noise is allowed. This is an ordinary positive quadratic with nonzero noise.
+
+If one nevertheless defines a “critical batch” by \(E_{\min}/S_{\min}\), its value here is \(\lceil C\rceil\), and
+\[
+C=b_0\left(\frac{\ell_0}{\ell_{\rm tar}}-1\right).
+\tag{3.5}
+\]
+The initial noise scale \(b_0\) remains fixed while this ratio becomes arbitrarily large as the target tightens.
+
+---
+
+### Theorem 3.2 — `SignInvariantNonidentifiability` **[proved]**
+
+There are two bounded, symmetric, absolutely continuous noise laws with identical:
+
+- covariance;
+- degree;
+- memory class;
+- linear response;
+- entire zero-force sign-output distribution;
+- damping data;
+
+but different optimal learning rates and different steps-to-target.
+
+Define
+\[
+f_A(t)=
+\begin{cases}
+1/4,& |t|\le1\ \text{or}\ 2\le|t|\le3,\\
+0,&\text{otherwise},
+\end{cases}
+\]
+and
+\[
+f_B(t)=
+\begin{cases}
+1/4,&|t|\le1,\\
+3/20,&1<|t|\le2,\\
+1/10,&3\le|t|\le4,\\
+0,&\text{otherwise}.
+\end{cases}
+\]
+
+Both integrate to one and have mean zero. Their variances are
+\[
+\mathbb E\xi_A^2=\frac16+\frac{19}{6}=\frac{10}{3},
+\]
+\[
+\mathbb E\xi_B^2
+=\frac16+\frac7{10}+\frac{37}{15}
+=\frac{10}{3}.
+\]
+
+For either law, \(\operatorname{sign}(\xi)\) is a fair Rademacher variable. Its variance is one, and its additive-shift response is
+\[
+J=\left.\frac d{dr}\mathbb E\operatorname{sign}(\xi+r)\right|_{r=0}
+=2f(0)=\frac12.
+\]
+
+Let
+\[
+m(r)=\mathbb E\operatorname{sign}(\xi+r).
+\]
+Symmetry gives
+\[
+m(r)=2\int_0^r f(t)\,dt\qquad(r\ge0).
+\]
+In particular,
+\[
+m_A(2)=\frac12,\qquad m_B(2)=\frac45.
+\]
+
+Take
+\[
+L(x)=x^2/2,\qquad x_0=G=1,\qquad B=4.
+\]
+For sign updates,
+\[
+\mathbb E L(x_1)
+=
+\frac12-\eta m(2)+\frac{\eta^2}{2}.
+\]
+Therefore
+\[
+\boxed{
+\eta_{*,A}=\frac12,\qquad
+\eta_{*,B}=\frac45,
+}
+\tag{3.6}
+\]
+with optimal next losses
+\[
+\boxed{\frac38\quad\text{and}\quad\frac9{50}.}
+\tag{3.7}
+\]
+
+All listed invariant data coincide, including \(\Sigma=(10/3)H\).
+
+For an actual steps-to-target discrepancy, choose
+\[
+\ell_{\rm tar}=\frac7{32}.
+\]
+Law \(A\) cannot reach it in one step. With constant rate \(\eta=1/2\), however:
+
+- \(x_1=1/2\) with probability \(3/4\), and \(x_1=3/2\) with probability \(1/4\);
+- from \(1/2\), the next state is \(0\) with probability \(3/4\), otherwise \(1\);
+- from \(3/2\), the next state is \(1\) almost surely.
+
+Thus
+\[
+\Pr(x_2=0)=\frac9{16},\qquad
+\Pr(x_2=1)=\frac7{16},
+\]
+and \(\mathbb E L(x_2)=7/32\). Law \(B\) reaches the target in one step because \(9/50<7/32\). Hence
+\[
+\boxed{S_A(4)=2,\qquad S_B(4)=1.}
+\tag{3.8}
+\]
+
+This proves nonidentifiability of the actual training-to-target curve, rather than only a local surrogate. \(\square\)
+
+Since the polar factor of a \(1\times1\) matrix is sign, the same counterexample applies to the polar primitive.
+
+---
+
+### Lemma 3.3 — `NoUniformResponseRadius` **[proved]**
+
+Even a strictly positive response \(J\) does not determine a quantitative weak-force threshold.
+
+For \(0<\delta\le1/4\), let \(\xi_\delta\) have density \(1/4\) on \([-\delta,\delta]\), together with equal atoms of mass \((1-\delta/2)/2\) at \(\pm a_\delta\), where
+\[
+a_\delta^2=\frac{1-\delta^3/6}{1-\delta/2}\ge1.
+\]
+Then
+\[
+\mathbb E\xi_\delta=0,\qquad
+\mathbb E\xi_\delta^2
+=\frac{\delta^3}{6}+(1-\delta/2)a_\delta^2=1.
+\]
+Every member has sign response \(J=1/2\) and zero-force output variance one.
+
+Nevertheless,
+\[
+m_\delta(r)=
+\begin{cases}
+r/2,&0\le r\le\delta,\\
+\delta/2,&\delta\le r<1.
+\end{cases}
+\tag{3.9}
+\]
+Indeed, for \(r<1\) the two atoms retain opposite signs and cancel; the displayed values are the contribution of the central interval.
+
+For fixed \(r\in(0,1)\),
+\[
+\frac{m_\delta(r)}{Jr}=\frac{\delta}{r}\longrightarrow0.
+\tag{3.10}
+\]
+
+Given any proposed positive validity radius \(r_0\) based only on these invariants, choose
+\[
+r=\min(r_0/2,1/2),\qquad
+0<\delta<\min(1/4,r/100).
+\]
+The linear-response approximation then has relative error exceeding \(99\%\) inside the proposed radius. \(\square\)
+
+**Consequently, a rigorous scaling engine needs a response remainder bound and a validity radius. A derivative alone cannot provide them.**
+
+---
+
+## 4. Where nonlinear composition breaks
+
+### Lemma 4.1 — `AdditiveResponsesDoNotCompose` **[proved]**
+
+Let \(X\sim N(0,1)\), and let both primitives be sign:
+\[
+F=T=\operatorname{sign}.
+\]
+The first response is
+\[
+J_F=\sqrt{2/\pi}.
+\]
+The intermediate zero-force law is \(Y=F(X)\in\{-1,1\}\). For every \(|h|<1\),
+\[
+T(Y+h)=Y,
+\]
+so the second primitive’s response to an additive shift is
+\[
+J_T(Y)=0.
+\]
+But
+\[
+T(F(X+r))=\operatorname{sign}(X+r),
+\]
+and therefore
+\[
+\boxed{
+J_{T\circ F}=\sqrt{2/\pi}\ne J_T(Y)J_F.
+}
+\tag{4.1}
+\]
+
+The first primitive changes the probabilities of the intermediate atoms. It does not translate those atoms. \(\square\)
+
+### Lemma 4.2 — `TangentMeasureComposition` **[proved]**
+
+Suppose a family of input laws has an expansion in signed measures
+\[
+\mu_r=\mu_0+r\nu+R_r.
+\]
+A measurable primitive \(F\) propagates it exactly as
+\[
+F_\#\mu_r
+=
+F_\#\mu_0+rF_\#\nu+F_\#R_r.
+\tag{4.2}
+\]
+Furthermore,
+\[
+\|F_\#R_r\|_{\rm TV}\le\|R_r\|_{\rm TV}.
+\tag{4.3}
+\]
+
+**Proof.** For a measurable set \(A\), evaluate every measure on \(F^{-1}(A)\). The total-variation inequality follows by pulling back bounded measurable test functions. \(\square\)
+
+Pushforwards compose:
+\[
+(T\circ F)_\#=T_\#F_\#.
+\]
+
+Thus a correct exact compositional object is the **input law and its signed response measure**, augmented by optimizer state for memory. For finite shifts, the full family of shifted laws is needed. Conditional transition kernels give the corresponding composition law for stateful primitives.
+
+---
+
+## 5. The correct weak-force exponent, with explicit Gaussian error bounds
+
+The following supplies a substantial positive theorem for nonlinear transforms, including discontinuous sign and polar maps.
+
+### Theorem 5.1 — `GaussianWeakForceScaling` **[proved]**
+
+Let \(Z\sim N(0,\Sigma)\) with \(\Sigma\succ0\). Let \(T:\mathbb R^p\to\mathbb R^p\) be measurable, odd, and homogeneous of degree \(d\):
+\[
+T(cx)=c^dT(x)\qquad(c>0).
+\]
+Assume
+\[
+M_T=\bigl(\mathbb E\|T(Z)\|^2\bigr)^{1/2}<\infty,
+\]
+\[
+R_T=\bigl(\mathbb E[T(Z)^\top HT(Z)]^2\bigr)^{1/2}<\infty.
+\]
+
+Define
+\[
+J=\mathbb E[T(Z)Z^\top]\Sigma^{-1},
+\]
+\[
+q_0=\mathbb E[T(Z)^\top HT(Z)]>0,
+\quad
+a_0=G^\top JG>0,
+\quad
+\gamma=(G^\top\Sigma^{-1}G)^{1/2}.
+\]
+
+For \(0<\delta\le1/2\), set
+\[
+\boxed{
+B_{\max}(\delta)=
+\min\left\{
+\frac1{\gamma^2},
+\frac{\delta a_0}{\|G\|M_T\gamma^3},
+\frac{\delta q_0}{2R_T\gamma^2}
+\right\}.
+}
+\tag{5.1}
+\]
+
+For every \(0<B\le B_{\max}(\delta)\), the one-step optimal learning rate for
+\[
+U_B=T(G+Z/\sqrt B)
+\]
+satisfies
+\[
+\boxed{
+\left|
+\frac{\eta_{\mathrm{one}}^*(B)}
+     {B^{(d+1)/2}a_0/q_0}
+-1
+\right|
+\le\frac{2\delta}{1-\delta}\le4\delta.
+}
+\tag{5.2}
+\]
+
+In particular, the conditional weak-force exponent is
+\[
+\boxed{\frac{d+1}{2}.}
+\tag{5.3}
+\]
+
+It agrees with \(1/(2-d)\) at \(d=0,1\), but not generally.
+
+#### Proof
+
+Homogeneity gives the exact identity
+\[
+U_B=B^{-d/2}T(Z+\sqrt B\,G).
+\tag{5.4}
+\]
+
+Put \(s=\sqrt B\,\gamma\) and
+\[
+X=\frac{G^\top\Sigma^{-1}Z}{\gamma}\sim N(0,1).
+\]
+The Gaussian shift density ratio is
+\[
+\exp(sX-s^2/2).
+\]
+Because \(T\) is odd, only its odd part contributes to the mean. Because \(T^\top HT\) is even, only its even part contributes to the second moment.
+
+Completing the square in the Gaussian integral gives
+\[
+\mathbb E\!\left[
+\left(e^{-s^2/2}\sinh(sX)-sX\right)^2
+\right]
+=\sinh(s^2)-s^2,
+\]
+\[
+\mathbb E\!\left[
+\left(e^{-s^2/2}\cosh(sX)-1\right)^2
+\right]
+=\cosh(s^2)-1.
+\]
+For \(0\le s\le1\),
+\[
+\sinh(s^2)-s^2\le s^6,\qquad
+\cosh(s^2)-1\le4s^4.
+\]
+These inequalities follow by bounding the exponential Taylor remainders by \(e^{s^2}\).
+
+Cauchy–Schwarz therefore yields
+\[
+\left\|
+\mathbb ET(Z+\sqrt B\,G)-\sqrt B\,JG
+\right\|
+\le M_T B^{3/2}\gamma^3,
+\tag{5.5}
+\]
+and
+\[
+\left|
+\mathbb E[T(Z+\sqrt B\,G)^\top HT(Z+\sqrt B\,G)]
+-q_0
+\right|
+\le2R_TB\gamma^2.
+\tag{5.6}
+\]
+
+The assumptions in (5.1) make the relative errors of the scalar numerator and denominator at most \(\delta\). Apply Lemma 2.1 and
+\[
+\left|\frac{1+x}{1+y}-1\right|
+\le\frac{|x|+|y|}{1-\delta}
+\quad(|x|,|y|\le\delta<1).
+\]
+This proves (5.2). All shifted integrals are finite by the same Cauchy–Schwarz bounds; no unproved limit exchange is needed. \(\square\)
+
+**Proved qualification.** A nonzero first response is essential. For example, the symmetric density
+\[
+f(t)=|t|\mathbf1_{\{|t|\le1\}}
+\]
+has
+\[
+\mathbb E\operatorname{sign}(\xi+r)=r^2
+\qquad(0\le r\le1).
+\]
+On \(L(x)=x^2/2\), sign therefore has
+\[
+\eta_{\mathrm{one}}^*(B)=x^3B
+\quad\text{when }x\sqrt B\le1,
+\]
+despite degree zero. Here \(J=0\), so Theorem 5.1 correctly does not apply.
+
+The square-root rules proved through adaptive-optimizer SDE approximations likewise have hypotheses and approximation errors; they do not identify a universally optimal learning rate or a global Pareto knee. [papers.neurips.cc](https://papers.neurips.cc/paper_files/paper/2022/file/32ac710102f0620d0f28d5d05a44fe08-Paper-Conference.pdf?utm_source=chatgpt.com)
+
+---
+
+## 6. What the requested primitives actually do
+
+### 6.1 Sign: an exact interpolation under Gaussian noise **[proved]**
+
+For scalar curvature \(h>0\), positive gradient \(G\), and noise \(N(0,\sigma^2)\), put
+\[
+x=\frac{G\sqrt B}{\sigma},
+\qquad
+m(x)=2\Phi(x)-1.
+\]
+Then
+\[
+\boxed{
+\eta_{\mathrm{one}}^*(B)=\frac Gh\,m(x).
+}
+\tag{6.1}
+\]
+
+This follows from Lemma 2.1 because the sign direction has second moment one.
+
+Writing \(c=\sqrt{2/\pi}\),
+\[
+m(x)=c\int_0^x e^{-t^2/2}\,dt,
+\]
+so
+\[
+e^{-x^2/2}\le\frac{m(x)}{cx}\le1.
+\]
+Consequently,
+\[
+B\le\frac{2\delta\sigma^2}{G^2}
+\Longrightarrow
+1-\delta
+\le
+\frac{\eta_{\mathrm{one}}^*(B)}
+     {cG^2\sqrt B/(h\sigma)}
+\le1.
+\tag{6.2}
+\]
+
+For the other side, the Gaussian Chernoff bound gives
+\[
+1-m(x)\le2e^{-x^2/2}.
+\]
+Hence
+\[
+B\ge\frac{2\sigma^2}{G^2}\log\frac2\delta
+\Longrightarrow
+1-\delta\le
+\frac{\eta_{\mathrm{one}}^*(B)}{G/h}
+\le1.
+\tag{6.3}
+\]
+
+Thus this particular transform and noise law have a uniform exact interpolation, with square-root growth followed by saturation. The matched-law counterexample proves that its shape cannot be recovered from \(J\), output variance, and input covariance alone.
+
+---
+
+### 6.2 Polar: exact isotropic Gaussian invariants **[proved]**
+
+Let \(Z\in\mathbb R^{m\times n}\), \(m\le n\), have independent \(N(0,\sigma^2)\) entries. Use the partial polar factor \(P(Z)\), with zero singular directions mapped to zero.
+
+Then
+\[
+\boxed{
+\mathbb EP(Z)=0,\qquad
+\operatorname{Cov}(\operatorname{vec}P(Z))=\frac1nI_{mn},
+}
+\tag{6.4}
+\]
+and
+\[
+\boxed{
+J(M)=c_{m,n,\sigma}M,\qquad
+c_{m,n,\sigma}
+=
+\frac{\mathbb E\|Z\|_*}{mn\sigma^2}.
+}
+\tag{6.5}
+\]
+
+**Proof.** Gaussian \(Z\) has full row rank almost surely: condition on earlier rows, and use that an independent Gaussian row has probability zero of belonging to their proper linear span. Therefore
+\[
+\|P(Z)\|_F^2=m.
+\]
+Row and column sign flips force distinct-entry covariances to vanish. Permutations make all entry variances equal, giving \(1/n\).
+
+The Gaussian response formula from Theorem 5.1 gives
+\[
+J_{ab,cd}=\sigma^{-2}\mathbb E[P(Z)_{ab}Z_{cd}].
+\]
+The same symmetries make this a scalar multiple of the identity. Summing diagonal entries and using
+\[
+\langle P(Z),Z\rangle_F=\|Z\|_*
+\]
+gives (6.5). \(\square\)
+
+Explicit elementary bounds are
+\[
+\boxed{
+\frac{\sqrt{2/\pi}}{\sigma\sqrt{mn}}
+\le c_{m,n,\sigma}
+\le\frac1{\sigma\sqrt n}.
+}
+\tag{6.6}
+\]
+For the lower bound, use
+\[
+\|Z\|_*\ge\|Z\|_F
+\ge\frac{\sum_{ij}|Z_{ij}|}{\sqrt{mn}}.
+\]
+For the upper bound, use
+\[
+\|Z\|_*\le\sqrt m\,\|Z\|_F
+\]
+and Cauchy–Schwarz.
+
+For curvature \(H\) on vectorized matrices,
+\[
+q_0=\frac{\operatorname{tr}H}{n},
+\qquad
+a_0=c_{m,n,\sigma}\|G\|_F^2.
+\]
+Substitution into Theorem 5.1 gives an explicit weak-force theorem. One may use
+\[
+M_T=\sqrt m,\qquad R_T\le m\|H\|_{\rm op}
+\]
+in its threshold.
+
+These are response and noise-transfer invariants. They do not determine a global polar critical batch.
+
+---
+
+### 6.3 Damping introduces an independent crossover **[proved]**
+
+An exact illustrative case is the scalar **oracle second-moment normalizer**
+\[
+U_B=
+\frac{G+\xi/\sqrt B}
+     {\sqrt{G^2+\sigma^2/B}+\varepsilon}.
+\]
+The denominator is deterministic here. Lemma 2.1 gives
+\[
+\boxed{
+\eta_{\mathrm{one}}^*(B)
+=
+\frac{G^2}{h}
+\frac{\sqrt{G^2+\sigma^2/B}+\varepsilon}
+     {G^2+\sigma^2/B}.
+}
+\tag{6.7}
+\]
+
+Define
+\[
+r=\frac{BG^2}{\sigma^2},
+\qquad
+z=\frac{\varepsilon\sqrt B}{\sigma}.
+\]
+Then
+\[
+\frac{\eta_{\mathrm{one}}^*(B)}
+     {G^2\sqrt B/(h\sigma)}
+=
+\frac{\sqrt{1+r}+z}{1+r}.
+\tag{6.8}
+\]
+
+For \(0<\delta\le1\):
+
+| Conditions | Reference learning rate | Exact multiplicative bounds |
+|---|---:|---:|
+| \(r\le\delta,\ z\le\delta\) | \(G^2\sqrt B/(h\sigma)\) | \([1/(1+\delta),\,1+\delta]\) |
+| \(r\le\delta,\ z\ge1/\delta\) | \(\varepsilon G^2B/(h\sigma^2)\) | \([1/(1+\delta),\,1+2\delta]\) |
+| \(\sigma^2/(BG^2)\le\delta\) | \((|G|+\varepsilon)/h\) | \([1/(1+\delta),\,1]\) |
+
+Each bound follows directly from (6.8), or its signal-scaled version.
+
+Thus the two distinct crossover quantities are
+\[
+\boxed{
+B_{\rm signal}=\frac{\sigma^2}{G^2},
+\qquad
+B_{\varepsilon}=\frac{\sigma^2}{\varepsilon^2}.
+}
+\tag{6.9}
+\]
+
+In several coordinates these become coordinate-dependent. For regularized polar normalization, damping must instead be compared with the relevant singular values.
+
+The scaling identities
+\[
+\frac{cg}{|cg|+c\varepsilon}
+=\frac g{|g|+\varepsilon},
+\]
+\[
+P_\varepsilon(cX)=P_{\varepsilon/c}(X)
+\]
+explain why \(\varepsilon\sqrt B\) is a dimensionless damping parameter in the weak-force scaling. They do not make a fixed-\(\varepsilon\) transform homogeneous.
+
+---
+
+### 6.4 Momentum: marginal noise and accumulated noise differ **[proved]**
+
+First freeze the force:
+\[
+g_t=G+\xi_t/\sqrt B,\qquad
+m_t=\beta m_{t-1}+(1-\beta)g_t,\qquad m_0=0,
+\]
+with independent noises and \(0\le\beta<1\).
+
+Unrolling the recurrence and summing geometric series gives
+\[
+\mathbb Em_t=(1-\beta^t)G,
+\]
+\[
+\operatorname{Cov}(m_t)
+=
+\frac{\Sigma}{B}\frac{1-\beta}{1+\beta}(1-\beta^{2t}).
+\]
+The bias-corrected estimate therefore has
+\[
+\boxed{
+\operatorname{Cov}(\widehat m_t)
+=
+\frac{\Sigma}{B}
+\underbrace{\frac{1-\beta}{1+\beta}
+\frac{1+\beta^t}{1-\beta^t}}_{c_{\beta,t}}.
+}
+\tag{6.10}
+\]
+
+For a frozen one-step calculation, its local noise scale is \(c_{\beta,t}\) times the raw-gradient scale.
+
+However, in stationarity,
+\[
+\operatorname{Cov}(m_t,m_{t+\ell})
+=
+\beta^\ell\frac{1-\beta}{1+\beta}\frac{\Sigma}{B}.
+\]
+Summing every pairwise covariance yields
+\[
+\boxed{
+\operatorname{Cov}\left(\sum_{t=1}^K m_t\right)
+=
+\frac{\Sigma}{B}
+\left[
+K-\frac{2\beta(1-\beta^K)}{1-\beta^2}
+\right].
+}
+\tag{6.11}
+\]
+The finite-sum identity used here is
+\[
+\sum_{\ell=1}^{K-1}(K-\ell)\beta^\ell
+=
+\frac{K\beta}{1-\beta}
+-\frac{\beta(1-\beta^K)}{(1-\beta)^2}.
+\]
+
+Since the correction in (6.11) is at most \(1/(1-\beta)\),
+\[
+K\ge\frac1{\delta(1-\beta)}
+\Longrightarrow
+(1-\delta)\frac{K\Sigma}{B}
+\preceq
+\operatorname{Cov}\left(\sum_{t=1}^K m_t\right)
+\preceq
+\frac{K\Sigma}{B}.
+\tag{6.12}
+\]
+
+Thus the marginal variance reduction disappears from the leading long-horizon accumulated-noise coefficient.
+
+For live training, current state matters additionally:
+\[
+\mathbb E[m_{t+1}\mid\theta_t,m_t]
+=
+\beta m_t+(1-\beta)G_t.
+\]
+This may point against \(G_t\). A memory-class label cannot determine even the sign of the local progress coefficient.
+
+Finally, exact preservation of an exponential memory timescale measured in samples is
+\[
+\boxed{\beta_B=e^{-B/\tau}.}
+\]
+The familiar linear rule follows with an explicit error:
+\[
+B/\tau\le\delta
+\Longrightarrow
+1-\delta/2
+\le
+\frac{1-\beta_B}{B/\tau}
+\le1,
+\tag{6.13}
+\]
+using \(x-x^2/2\le1-e^{-x}\le x\).
+
+---
+
+## 7. The three proposed regimes concern different approximations
+
+### Theorem 7.1 — `FrozenHorizonIdentity` **[proved]**
+
+Let \(U_1,\ldots,U_K\) be independent directions sampled at a **fixed** initial state, each with mean \(\mu_B\) and covariance \(C_B\). Apply their sum to the initial quadratic:
+\[
+\theta_K=\theta_0-\eta\sum_{k=1}^K U_k.
+\]
+
+Write
+\[
+a_B=G^\top\mu_B>0,\qquad
+b_B=\mu_B^\top H\mu_B,\qquad
+v_B=\operatorname{tr}(HC_B).
+\]
+Then
+\[
+\boxed{
+\eta_{\rm frozen}^*(B,K)
+=
+\frac{a_B}{v_B+Kb_B}.
+}
+\tag{7.1}
+\]
+
+**Proof.** The sum has mean \(K\mu_B\) and covariance \(KC_B\). Apply Lemma 2.1. \(\square\)
+
+This gives exact boundaries:
+\[
+Kb_B\le\delta v_B
+\Longrightarrow
+\frac1{1+\delta}
+\le
+\frac{\eta_{\rm frozen}^*}{a_B/v_B}
+\le1,
+\tag{7.2}
+\]
+\[
+v_B\le\delta Kb_B
+\Longrightarrow
+\frac1{1+\delta}
+\le
+\frac{\eta_{\rm frozen}^*}{a_B/(Kb_B)}
+\le1.
+\tag{7.3}
+\]
+
+Suppose, additionally, the directions obey the exact power model
+\[
+\mu_B=B^{(1-d)/2}u,\qquad
+C_B=B^{-d}C.
+\]
+With \(K=D/B\), substitution gives
+\[
+\boxed{
+\eta_{\rm frozen}^*
+=
+B^{(d+1)/2}
+\frac{G^\top u}
+{\operatorname{tr}(HC)+D\,u^\top Hu}.
+}
+\tag{7.4}
+\]
+
+Therefore:
+
+- The noise-dominated endpoint condition is
+  \[
+  D\,u^\top Hu\le\delta\,\operatorname{tr}(HC).
+  \]
+- The coherent-drift condition is
+  \[
+  \operatorname{tr}(HC)\le\delta D\,u^\top Hu.
+  \]
+  For degree zero, this yields the reference law
+  \[
+  \eta\propto\frac{\sqrt B}{D},
+  \]
+  with the factor bounds in (7.3).
+- If instead \(\mu_B=u\) is batch-independent and its accumulated drift dominates, (7.3) yields
+  \[
+  \eta\propto\frac BD.
+  \]
+
+**Heuristic.** Applying this frozen-direction calculation to a live optimizer requires a bound on how its force, curvature, state, and correlations change during the horizon. Those bounds are absent from the proposed invariants.
+
+**Proved.** These are not three universal, mutually exclusive regimes of the original quadratic dynamics. In particular, with noiseless scalar SGD,
+\[
+\eta=1/h
+\]
+reaches the optimum in one step for every horizon. A mandatory optimal law \(\eta\propto B/D\) is therefore false even in the fully signal-dominated case.
+
+The weak-force exponent describes a local response. Coherence describes accumulation over a horizon. They are separate conditions.
+
+---
+
+## 8. Width and depth: explicit two-layer \(\mu\)P results
+
+For this section, the network’s **local quadratic model** must be specified. Its actual parameter loss need not be globally quadratic.
+
+Consider the two-layer linear network
+\[
+f_n(x)=\frac1n\sum_{i=1}^n a_iw_i x,
+\qquad
+a_i,w_i\stackrel{\rm iid}{\sim}N(0,1),
+\]
+with raw-parameter rates
+\[
+\eta_a=\eta n\lambda_a,\qquad
+\eta_w=\eta n\lambda_w,
+\qquad \lambda_a,\lambda_w>0.
+\]
+This is the one-hidden-layer SGD maximal-update scaling in equivalent coordinates. [proceedings.mlr.press](https://proceedings.mlr.press/v139/yang21c/yang21c.pdf?utm_source=chatgpt.com)
+
+### Lemma 8.1 — `CollinearNoiseCancellation` **[proved]**
+
+At one input, suppose the target is
+\[
+Y=y+\varepsilon,\qquad
+\mathbb E\varepsilon=0,\quad
+\operatorname{Var}\varepsilon=\sigma^2.
+\]
+For any differentiable scalar-output network, write
+\[
+e=f-y,\qquad j=\nabla f.
+\]
+Then
+\[
+G=ej,\qquad \Sigma=\sigma^2jj^\top.
+\]
+For every deterministic update matrix \(P\) and symmetric curvature \(H\) with
+\[
+j^\top P^\top HPj>0,
+\]
+\[
+\boxed{\mathcal B_P=\frac{\sigma^2}{e^2}.}
+\tag{8.1}
+\]
+
+**Proof.** The numerator and denominator are respectively
+\[
+\sigma^2j^\top P^\top HPj,\qquad
+e^2j^\top P^\top HPj.
+\]
+Cancel the common factor. \(\square\)
+
+This cancellation is independent of architecture, width, depth, and layer multipliers, **conditional on the residual**.
+
+### Lemma 8.2 — `MuPInitializationIngredients` **[proved]**
+
+For the displayed two-layer network at \(x=1\),
+\[
+P_n=n\,\operatorname{diag}(\lambda_aI,\lambda_wI),
+\qquad
+j_n=\frac1n\binom{w}{a},
+\]
+and
+\[
+\kappa_n=j_n^\top P_nj_n
+=
+\frac{\lambda_a\|w\|^2+\lambda_w\|a\|^2}{n}.
+\]
+
+In coordinates that absorb \(P_n\), the Gauss–Newton ingredients are
+\[
+\|\widetilde G\|^2=e^2\kappa_n,\qquad
+\operatorname{tr}\widetilde\Sigma=\sigma^2\kappa_n,
+\]
+\[
+\operatorname{tr}(\widetilde H_{\rm GN}\widetilde\Sigma)
+=\sigma^2\kappa_n^2,
+\qquad
+\widetilde G^\top\widetilde H_{\rm GN}\widetilde G
+=e^2\kappa_n^2.
+\tag{8.2}
+\]
+
+Furthermore,
+\[
+\mathbb Ef_n^2=\frac1n,\qquad
+\mathbb E\kappa_n=\lambda_a+\lambda_w,
+\]
+\[
+\operatorname{Var}\kappa_n
+=
+\frac{2(\lambda_a^2+\lambda_w^2)}n.
+\tag{8.3}
+\]
+
+**Proof.** Direct multiplication gives (8.2). Independence and the Gaussian second and fourth moments \(1,3\) give (8.3). \(\square\)
+
+Consequently, for \(u,v>0\),
+\[
+\Pr(|f_n|>u)\le\frac1{nu^2},
+\]
+\[
+\Pr\!\left(
+|\kappa_n-(\lambda_a+\lambda_w)|>v
+\right)
+\le
+\frac{2(\lambda_a^2+\lambda_w^2)}{nv^2}.
+\tag{8.4}
+\]
+
+If \(y\ne0\), then for \(0<r<1\), with probability at least
+\[
+1-\frac1{nr^2y^2},
+\]
+\[
+\boxed{
+\frac{\sigma^2}{(1+r)^2y^2}
+\le\mathcal B_{P_n}^{\rm GN}
+\le
+\frac{\sigma^2}{(1-r)^2y^2}.
+}
+\tag{8.5}
+\]
+An explicit sufficient width for failure probability at most \(\alpha\) is
+\[
+\boxed{n\ge\left\lceil\frac1{\alpha r^2y^2}\right\rceil.}
+\]
+
+This proves a width-independent limit under a nonvanishing-signal condition.
+
+### Theorem 8.3 — `MuPDoesNotGuaranteeWidthIndependentNoiseScale` **[proved]**
+
+Keep the same network and initialization, but use the fixed task
+\[
+X\in\{-1,1\}\ \text{uniformly},\qquad Y=1.
+\]
+Let \(v_n=a^\top w/n\). Then
+\[
+L=\frac12\mathbb E(v_nX-1)^2=\frac12(1+v_n^2).
+\]
+Writing \(j=\nabla v_n\), each example has gradient
+\[
+(v_n-X)j.
+\]
+Thus
+\[
+G=v_nj,\qquad \Sigma=jj^\top,
+\qquad
+\boxed{\mathcal B_{P_n}=\frac1{v_n^2}.}
+\tag{8.6}
+\]
+
+This holds for Gauss–Newton curvature. It also holds for the true Hessian because its common directional curvature factor is
+\[
+\kappa_n^2+2\lambda_a\lambda_wv_n^2>0
+\]
+almost surely.
+
+For every \(T>0\), Markov’s inequality gives
+\[
+\boxed{
+\Pr(\mathcal B_{P_n}\le T)
+=
+\Pr(v_n^2\ge1/T)
+\le T\mathbb Ev_n^2
+=\frac Tn.
+}
+\tag{8.7}
+\]
+In particular,
+\[
+\Pr(\mathcal B_{P_n}\ge n/2)\ge1/2.
+\]
+
+The task is width-independent, and
+\[
+\mathbb EL(\theta_0)=\frac12+\frac1{2n}\to\frac12.
+\]
+The local ratio nevertheless diverges with width. \(\square\)
+
+The issue is degeneration of the population gradient. Maximal-update scaling alone does not exclude it.
+
+### General depth criterion **[proved, conditional]**
+
+Suppose an output Jacobian \(J\), output-space vectors/matrices \(r,A,C\), and layer metric \(P\) satisfy
+\[
+G=J^\top r,\qquad
+\Sigma=J^\top CJ,\qquad
+H_{\rm GN}=J^\top AJ.
+\]
+Set
+\[
+K=JPJ^\top.
+\]
+Cyclic permutation inside the trace gives
+\[
+\boxed{
+\mathcal B_P^{\rm GN}
+=
+\frac{\operatorname{tr}(AKCK)}
+     {r^\top KAKr}.
+}
+\tag{8.8}
+\]
+
+Thus common scalar changes \(K\mapsto cK\) cancel, while changes in kernel shape generally remain.
+
+For an explicit continuity certificate, suppose \(\|K_n-K\|\le\epsilon\le1\), \(\|K\|\le M\), and put
+\[
+D_0=r^\top KAKr>0,\quad N_0=\operatorname{tr}(AKCK),
+\]
+\[
+c_D=\|r\|^2\|A\|(2M+1),\qquad
+c_N=m\|A\|\|C\|(2M+1),
+\]
+where \(m\) is the output dimension. If \(c_D\epsilon\le D_0/2\), then
+\[
+\boxed{
+|\mathcal B_n-\mathcal B_0|
+\le
+\frac{2\epsilon}{D_0}
+\left(c_N+\mathcal B_0c_D\right).
+}
+\tag{8.9}
+\]
+Expand the two quadratic expressions in \(K_n-K\), bound their differences by \(c_N\epsilon,c_D\epsilon\), and apply the quotient identity.
+
+**Heuristic for unrestricted deeper networks.** Width independence is plausible when these task-dependent kernels, residuals, and noise laws have nondegenerate limits. A width parametrization by itself does not prove those hypotheses, and supplies no general depth law.
+
+---
+
+## 9. During training: growth with falling loss is not a theorem
+
+### Theorem 9.1 — `NoiseScaleNeedNotIncrease` **[proved]**
+
+Take
+\[
+H=\operatorname{diag}(1,2),\qquad
+\theta_*=0,\qquad \theta_0=(2,0),\qquad B=1.
+\]
+Let
+\[
+\xi=\pm(2,-2)\quad\text{each with probability }1/6,
+\]
+\[
+\xi=\pm(1,2)\quad\text{each with probability }1/3.
+\]
+Direct calculation gives
+\[
+\Sigma=\operatorname{diag}(2,4)=2H.
+\]
+Initially,
+\[
+L_0=2,\qquad
+\mathcal B_0=\frac{\operatorname{tr}(H\Sigma)}
+                  {G_0^\top HG_0}
+=\frac{10}{4}=\frac52.
+\]
+
+Use the exact one-step optimal SGD rate
+\[
+\eta_*=\frac4{4+10}=\frac27.
+\]
+On the outcome \(\xi=(-1,-2)\), whose probability is \(1/3\),
+\[
+\theta_1=(12/7,4/7),
+\]
+so
+\[
+L_1=\frac{88}{49}<2,
+\qquad
+\mathcal B_1=\frac{245}{136}<\frac52.
+\tag{9.1}
+\]
+
+The claim also fails in expectation. The four possible local ratios are
+\[
+\frac{245}{82},\ \frac{245}{162},\
+\frac{245}{96},\ \frac{245}{136},
+\]
+with probabilities \(1/6,1/6,1/3,1/3\). They are respectively less than \(3,2,3,2\). Hence
+\[
+\mathbb E\mathcal B_1
+<
+\frac{3+2}{6}+\frac{3+2}{3}
+=\frac52,
+\]
+while direct evaluation gives
+\[
+\mathbb EL_1=\frac{10}{7}<2.
+\]
+\(\square\)
+
+### What does hold **[proved]**
+
+For fixed \(H\succ0\), fixed \(\Sigma\), and eigenvalues in \([\lambda_{\min},\lambda_{\max}]\),
+\[
+2\lambda_{\min}^2L
+\le G^\top HG
+\le2\lambda_{\max}^2L.
+\]
+Therefore, with \(C=\operatorname{tr}(H\Sigma)>0\),
+\[
+\boxed{
+\frac{C}{2\lambda_{\max}^2L}
+\le\mathcal B_I
+\le
+\frac{C}{2\lambda_{\min}^2L}.
+}
+\tag{9.2}
+\]
+This follows by diagonalizing \(H\) and comparing \(\lambda_i^3e_i^2\) with \(\lambda_i e_i^2\).
+
+Thus \(L\to0\) forces this local scale to diverge, but does not imply monotonicity.
+
+For a fixed metric, the current quantities sufficient for the exact one-step calculation are
+\[
+\boxed{
+G^\top PG,\quad
+G^\top P^\top HPG,\quad
+\operatorname{tr}(P^\top HP\Sigma).
+}
+\tag{9.3}
+\]
+For nonlinear/stateful transforms, the sufficient quantities are \(A_B,Q_B\) from Lemma 2.1, conditional on the current state. A global target calculation additionally needs the transition law.
+
+An initialization-only rule cannot generally remain correct: even in the scalar fixed-covariance case,
+\[
+\mathcal B_I(\theta)=\frac{\sigma^2}{2hL(\theta)}.
+\]
+
+---
+
+## 10. Heavy tails and routed experts
+
+### 10.1 Heavy-tailed noise **[proved]**
+
+If the noise has finite covariance, every fixed-linear-transform result in §2 remains valid. Gaussianity was unnecessary there.
+
+If \(\mathbb E\xi^2=\infty\), scalar SGD on a positive quadratic has infinite expected next loss for every nonzero deterministic learning rate. Indeed,
+\[
+(a-b\xi)^2\ge\frac{b^2}{2}\xi^2-a^2.
+\]
+A covariance-based critical-batch theorem is then undefined.
+
+Bounded transforms such as sign retain finite one-step quadratic loss, but their behavior depends on the shifted noise distribution.
+
+**Proved, conditional extension.** Suppose actual minibatch averages have a symmetric \(\alpha\)-stable noise law, \(1<\alpha<2\). Its characteristic function implies
+\[
+\frac1B\sum_{i=1}^B\xi_i
+\overset d=
+B^{1/\alpha-1}\xi.
+\]
+Put \(\kappa=1-1/\alpha\). For a homogeneous degree-\(d\) transform with nonzero linear response and finite transformed second moment, the same algebra as (5.4) gives the weak-force exponent
+\[
+\boxed{\kappa(d+1).}
+\tag{10.1}
+\]
+For sign this is \(1-1/\alpha\), rather than \(1/2\).
+
+The finite-second-moment hypothesis on the transformed update is essential; it excludes the identity transform in this infinite-variance example. Quantitative error bounds require the corresponding response remainder modulus.
+
+---
+
+### 10.2 Routed exposure **[proved]**
+
+Let an expert receive each example with probability
+\[
+p=k/N.
+\]
+Let \(R_i\sim\operatorname{Bernoulli}(p)\), and let its conditional example gradients \(X_i\) have mean \(\mu\) and covariance \(C\), independently across examples.
+
+The unbiased expert-gradient estimator
+\[
+\widehat g=\frac1{Bp}\sum_{i=1}^B R_iX_i
+\]
+satisfies
+\[
+\boxed{
+\operatorname{Cov}(\widehat g)
+=
+\frac{C+(1-p)\mu\mu^\top}{Bp}.
+}
+\tag{10.2}
+\]
+
+**Proof.**
+\[
+\mathbb E[RX]=p\mu,\qquad
+\mathbb E[RXX^\top]=p(C+\mu\mu^\top).
+\]
+Subtract the outer product of the mean, sum independent terms, and divide by \(B^2p^2\). \(\square\)
+
+For a fixed curvature metric \(W\), define
+\[
+\mathcal B_{\rm expert}
+=
+\frac{\operatorname{tr}(WC)}{\mu^\top W\mu}.
+\]
+The local scale measured in **global batch units** is
+\[
+\boxed{
+\mathcal B_{\rm global}
+=
+\frac{\mathcal B_{\rm expert}+1-p}{p}.
+}
+\tag{10.3}
+\]
+
+The additional \(1-p\) term is routing-count variance.
+
+If \(M\sim\operatorname{Binomial}(B,p)\),
+\[
+\Pr(M=0)=(1-p)^B\le e^{-Bp}.
+\]
+Therefore
+\[
+\boxed{
+B\ge\left\lceil\frac{\log(1/\delta)}p\right\rceil
+}
+\tag{10.4}
+\]
+ensures empty-expert probability at most \(\delta\).
+
+If the implementation averages only selected examples and returns zero when \(M=0\), put \(q=1-(1-p)^B\). Conditioning on \(M\) gives instead
+\[
+\mathbb E\widehat g=q\mu,
+\]
+\[
+\operatorname{Cov}(\widehat g)
+=
+\mathbb E\!\left[\frac{\mathbf1_{\{M>0\}}}{M}\right]C
++q(1-q)\mu\mu^\top.
+\tag{10.5}
+\]
+Thus substituting \(B_{\rm eff}=Bk/N\) alone is not exact. Normalization, routing correlations, and whether memory advances on inactive steps are additional inputs.
+
+---
+
+## 11. The resulting theorem for your scaling engine
+
+**Proved.** The requested universal function
+\[
+B_{\mathrm{crit}}
+=
+F(\text{listed primitive invariants},H,\Sigma,G)
+\]
+does not exist with the stated meaning and hypotheses:
+
+- The Pareto knee need not exist.
+- The full Pareto data can differ while all listed local invariants agree.
+- A positive linear response does not determine any uniform weak-force validity radius.
+- Additive-response matrices do not compose through arbitrary nonlinear primitives.
+- Memory requires state and temporal covariance information.
+- \(\mu\)P does not guarantee a nondegenerate signal or width-independent noise scale.
+- Falling loss does not imply increasing local noise scale.
+
+A mathematically valid engine can certify the following:
+
+| Scope | Sufficient information | Exact or certified result |
+|---|---|---|
+| One quadratic step, arbitrary chain | Actual conditional \(A_B,Q_B\) | \(\eta_{\mathrm{one}}^*=(A_B)_+/Q_B\) |
+| Fixed linear chain | Full matrices and covariance | Metric \(P^\top HP\), interpolation (2.4) |
+| Nonlinear weak-force regime | Response, transformed moments, remainder bounds, validity radius | Exponent \((d+1)/2\) with explicit errors |
+| Memory primitives | State and lag covariances, or a state-space transition law | Correct finite-horizon noise propagation |
+| Arbitrary primitive composition | Laws/transition kernels and signed response measures | Exact distributional composition |
+| Global steps-to-target | Complete dynamics, policy class, target, and knee definition | A task-specific optimization problem |
+
+The central correction is to make **local response scales, damping scales, memory scales, and a global Pareto critical batch separate outputs**. Their equality requires additional theorems about the trajectory. The counterexamples above prove that those theorems cannot follow from the proposed invariant tuple alone.
