@@ -513,8 +513,7 @@ def optimizer_section() -> list[str]:
     for dname, transform in directions.items():
         for sname, scfg in spheres.items():
             run(f"engine {dname} {sname}", {"transform": transform, **scfg})
-    run("engine adam free betas/momentum/eps", {"transform": transforms["adam"], **spheres["free"]},
-        betas=(0.8, 0.9), eps=1e-6)
+    run("engine adam free betas", {"transform": transforms["adam"], **spheres["free"]}, betas=(0.8, 0.9))
     run("engine muon free momentum", {"transform": transforms["muon"], **spheres["free"]}, momentum=0.5)
 
     # every kind with default and non-default transform settings on free groups (the matrices the transform, the
