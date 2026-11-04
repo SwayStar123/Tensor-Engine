@@ -4,7 +4,8 @@ The read o_t = sum_s beta_s (q_t . Phi(t, s) k_s) v_s is bilinear in (q, v): W_q
 the loss (`DeltaRule.rescaling`), so the engine's point (q hidden, v init n^-1 / lr n^-3/2 under Adam, against a
 normalised key's Theta(n^(1/2)) trained score) and the exchanged one (v hidden, q small) are one gauge orbit; the
 lexicographic solve picks the point by graph order. An erasing scan needs beta ||k||^2 = O(1) once trained as at init,
-so an unnormalised key gets a normalised key's scale.
+so an unnormalised key gets a normalised key's scale, and reads it Theta(1): a key the order shrinks until the erasure
+vanishes is reported.
 """
 import math
 from dataclasses import replace
@@ -14,7 +15,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, derive_for, parameterize, trace
+from tensor_engine import ADAM, derive_for, lint, parameterize, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import slots
 from tensor_engine.rescaling import gauges, kernel
@@ -197,3 +198,16 @@ def test_an_unnormalised_erasing_key_is_kept_a_contraction_once_trained(float64)
     assert 2 * result["delta", K][0] + 1 <= 0         # ||dk||^2 over dk ~ n key channels
     fast = measured(build, traced, d, with_rule(rules, K, Q, "lr"))
     assert not within(fast, ("delta", K)), fast["delta", K]
+
+
+def test_an_erasure_the_projection_order_makes_vanish_is_reported(float64):
+    """An unnormalised erasing key projected after q and v: the solve shrinks it until beta ||k||^2 vanishes, and the
+    derivation (a degenerate issue) and lint (a vanishing finding) report the scan's key length read. Projected first,
+    the same key keeps every read of the scan Theta(1) and nothing is reported."""
+    _, traced, d, _ = derived(normalize=False, order="qvk")
+    assert any("key length" in issue for issue in d.issues), d.issues
+    assert any(f.kind == "vanishing" and "key length" in f.reason for f in lint(traced, ADAM))
+    _, traced, d, _ = derived(normalize=False, order="kqv")
+    assert not d.issues
+    assert all(ray is None for read, ray in d.regimes().items() if read.kind == "delta_rule")
+    assert not [f for f in lint(traced, ADAM) if f.kind in ("vanishing", "conflict")]

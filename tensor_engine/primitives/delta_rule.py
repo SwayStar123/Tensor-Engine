@@ -18,9 +18,9 @@ unnormalised sum over the effective memory of positions (like `attend` without t
 both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT), aligned once trained. The memory is the
 op's ``memory``, a given scaling (default fixed: a decay bounded away from 1, or the erasure's), not derived. With
 erasure the transition is a contraction exactly when beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): the rule
-requires beta ||k||^2 = O(1) at init and once trained. The state is at most memory x write
-(claims.DELTA_RULE_STATE_BOUND); the gradients are the exact vector-Jacobian products of the read and of one step
-(claims.DELTA_RULE_BACKWARD_*).
+requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the key's length against O(1) (an erasure
+that vanishes is degenerate). The state is at most memory x write (claims.DELTA_RULE_STATE_BOUND); the gradients are
+the exact vector-Jacobian products of the read and of one step (claims.DELTA_RULE_BACKWARD_*).
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
-                        Item, Le, Let, Need, Not, Or, Ref, Regime, Require, Str, Sum, SumGains, Term, Under, claim,
+                        Item, Le, Let, Need, Not, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under, claim,
                         present, present_, str_eq)
 from ..rulelang import semantics
 from .base import Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, rescaled
@@ -108,10 +108,17 @@ def _contraction(beta: Expr, k: Expr) -> Require:
                    "(claims.DELTA_RULE_CONTRACTION)")
 
 
+# the erasure beta ||k||^2 reads the write strength and the key's length ||k|| (its entry scale times dk^(1/2), the root
+# of dk) against O(1), not saturating (`_contraction` bounds them): either vanishing makes the erasure vanish, which the
+# derivation then reports (`EFFECTIVE_MEMORY` reads it Theta(1)); the key a divisor (`KEY_STEP` reads it negatively)
+ERASURE = Do(Regime("k", "key length", False, _gain(KEY_SIZE, "independent"), divisor=True),
+             If(present_(Item("input", "beta")), Regime("beta", "write strength", False), NOTHING))
+
+
 COHERENT = Or(Flag("same_inputs"), Flag("init_coherent"))      # q and k are one tensor, or coherent at init
 FORWARD = Do(
     If(present_(Item("input", "decay")), Regime("decay", "decay"), NOTHING),
-    Do(If(Flag("erase"), _contraction(WRITE, KEY), NOTHING),
+    Do(If(Flag("erase"), Do(ERASURE, _contraction(WRITE, KEY)), NOTHING),
        claim("DELTA_RULE_UNROLL", beta=WRITE, q=QUERY, k=KEY, v=VALUE,
              key_sum=If(COHERENT, _gain(KEY_SIZE, "aligned"), _gain(KEY_SIZE, "independent")),
              # the memory sum: CLT at init, the Cauchy-Schwarz bound where scores and values meet
@@ -134,7 +141,10 @@ STATE = Term(claim("DELTA_RULE_STATE_BOUND", memory=Ref("memory"), write=Sum(WRI
 # the trained transition stays a contraction: (beta + dbeta) ||k + dk||^2 = O(1) term by term (the forward's at init)
 TRAINED_CONTRACTION = Do(_contraction(WRITE, _change("k")),
                          Do(_contraction(_change("beta"), KEY), _contraction(_change("beta"), _change("k"))))
-DELTA = Do(If(Flag("erase"), TRAINED_CONTRACTION, NOTHING), Let("key", _gain(KEY_SIZE, Str("activation_alignment")),
+# the erasing key moves by at most its own scale: `FIRST_ORDER_CHANGE`'s premise, read where the erasure's products
+# with a key change are dropped (the key a divisor: `ERASURE`)
+KEY_STEP = Require(Sub(_change("k"), KEY), "{name}: the delta rule's erasing key changes by at most its own scale")
+CHANGE = Let("key", _gain(KEY_SIZE, Str("activation_alignment")),
             Let("memory", _memory_gain(Str("activation_alignment")),
                 Let("state", STATE, Cat(
                     *(_unroll(**{name: _change(name)}) for name in ("q", "k", "v", "beta")),
@@ -144,7 +154,8 @@ DELTA = Do(If(Flag("erase"), TRAINED_CONTRACTION, NOTHING), Let("key", _gain(KEY
                     If(Flag("erase"), Cat(
                         Sum(QUERY, Ref("key"), Ref("memory"), _change("k"), WRITE, KEY, Ref("key"), Ref("state")),
                         Sum(QUERY, Ref("key"), Ref("memory"), _change("beta"), KEY, KEY, Ref("key"), Ref("state"))),
-                        NOTHING))))))
+                        NOTHING)))))
+DELTA = Do(If(Flag("erase"), Do(KEY_STEP, TRAINED_CONTRACTION), NOTHING), CHANGE)
 
 
 # the decay has no key channel (one per head): its size falls below the query's
