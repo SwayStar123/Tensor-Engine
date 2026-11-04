@@ -504,19 +504,14 @@ def gate_rows(stage, root, runs, output):
         return [
             (
                 "1a.1 coordinates",
-                "measured slopes match the engine's derived exponents (±0.15); undetermined: "
+                "measured slopes match the engine's derived exponents (±0.15); engine module_conformance within 0.4 "
+                "on both models; undetermined: "
                 + "; ".join(
                     f"{row['arch']} {item['arm']} {item['quantity']} {item['tensor']}"
                     for row in coords
                     if row is not None
                     for item in row.get("criteria", [])
                     if item.get("undetermined")
-                )
-                + "; unmeasurable conformance (reported): "
-                + "; ".join(
-                    f"{row['arch']}: {row['conformance_unmeasurable']}"
-                    for row in coords
-                    if row is not None and row.get("conformance_unmeasurable")
                 ),
                 coord_status,
             ),

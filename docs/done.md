@@ -1,4 +1,8 @@
 # Done
+- **Task 34: module conformance on both release models (2026-10-30, landed in train 10).** `module_conformance`
+  measures every quantity of the release Llama and DeepSeek (P0.10.2 below), and `gradient_scale` re-reads the shipped
+  scales (it re-solved a new parameterization, `Infeasible` on DeepSeek). Gate 1a.1 gates
+  it on both models (PROTOCOL change log 2026-10-30; results in findings 2026-10-30).
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the
@@ -1329,11 +1333,19 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P0.10.2:** module conformance checks width/depth coefficients and detects incorrect init and depth factors. Tests:
   `tests/test_module_conformance.py`.
+  Every `Check` reports the slope's standard error from the seeds (`Check.se`, delta method, relative variance pooled
+  over sizes; NaN with one seed); gating unchanged.
   Release-model features, tested on small modules (the DeepSeek / Llama replicas are only run by hand): masked `-inf`
   scores leave the measured delta, top-k selections are held fixed through the measured passes, `objective` outputs
   enter the loss, layout steps of fused attention are measured through their node only for the quantities they keep exactly
   (a reshape: all; an expand: value and change; an offset: change and gradient; a scale or slice: not aliased), gradients
   only where the node has one gradient-carrying consumer, and `allow_unobservable=True` lists the rest in `result.unobservable`.
+  Fused SDPA's scores / probs and the shared key / value copies (SDPA `enable_gqa`, broadcasting matmul) are recorded on
+  an explicit reference path (`fused_reference`, `Traced.internal_nodes`) that the measured passes execute, checked equal to
+  the fused op (value and one vector-Jacobian product, float64) at each pass.
+  `ratios` (of the trace's base size) is per axis (a sequence, or a mapping overriding some axes); a stack is measured
+  from 2 blocks, as a one-block stack has no in-stack update upstream of its first block. Every top-k selection
+  (keymask, route: `torch_ops.select`) is held through the measured passes in both executors.
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and

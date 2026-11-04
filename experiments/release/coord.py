@@ -23,6 +23,7 @@ from .train import training_loss
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
 CONFORMANCE_SEEDS = 3    # PROTOCOL 1a.1: module_conformance's seeds (the power rule sets the low side's only)
+STACK_RATIOS = (2, 4, 8)    # PROTOCOL 1a.1: each stack axis's ratios of the trace's base size (depth 1: 2 / 4 / 8 blocks)
 SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of every gated quantity
 # PROTOCOL 1a.1: the rate at which the gate's low-side checks, all together over both models, pass an arm whose
 # crossover law has no leading term, and the rate at which they fail one whose law holds (each split equally between
@@ -101,27 +102,28 @@ def _config(args, arch, arm, width, seed, widths):
 
 
 def conformance_failures(args, widths):
-    """(engine-arm checks missing the measured slope by more than TOLERANCE, the reason the engine could not measure
-    the model or None); PROTOCOL 1a.1 gates the former and reports the latter."""
+    """Engine-arm checks missing the measured slope by more than TOLERANCE, or the error that stopped the measurement
+    (its type and message); PROTOCOL 1a.1 gates both."""
     cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
     try:
+        traced, _ = predicted(cfg)
         checks = engine_conformance(
-            cfg, ratios=(1, 2, 4), seeds=CONFORMANCE_SEEDS, steps=1, device=args.device
+            cfg, ratios={axis: STACK_RATIOS for axis in set(traced.stacks.values())}, seeds=CONFORMANCE_SEEDS,
+            steps=1, device=args.device
         )
-    except (UnsupportedMeasurementError, ValueError) as error:
-        return [], f"{type(error).__name__}: {error}"
-    failures = [
+    except Exception as error:  # broad on purpose: any measurement error fails the gate with its cause
+        return [f"{type(error).__name__}: {error}"]
+    return [
         f"{axis}: {check}"
         for axis, axis_checks in checks.items()
         for check in axis_checks
         if check.exceeds(TOLERANCE)
     ]
-    return failures, None
 
 
 def gated_positions(cfg, traced):
-    """{engine tensor: structural position} of every stack's stream and every loss input, mapped from the trace's base
-    build as `validate._module_measure` maps them."""
+    """{engine tensor: (structural position, reference-path role or None)} of every stack's stream and every loss
+    input, mapped from the trace's base build as `validate._module_measure` maps them."""
     builder, _ = _builders(_engine_key(cfg))
     base = {axis: traced.bases[axis] for axis in traced.build_axes}
     with torch.random.fork_rng():
@@ -152,9 +154,9 @@ def _record(model, inputs, stacks, positions):
     """(the values at ``positions`` of one eval-mode pass, the number of `objective` values it executed)."""
     model.eval()
     with torch.no_grad(), _without_indexer_kl(model):
-        recorder = _ModuleRecorder(model, stacks)
+        recorder = _ModuleRecorder(model, stacks, frozenset(at for at, role in positions.values() if role is not None))
         recorder.run(inputs)
-    values = {name: [x.detach().clone() for x in _recorded_values(recorder, name, position)]
+    values = {name: [x.detach().clone() for x in _recorded_values(recorder, name, *position)]
               for name, position in positions.items()}
     return values, len(recorder.objectives)
 
@@ -287,7 +289,7 @@ def criteria(arm, derivation, widths, rms):
                                        "reading is not derived: " + "; ".join(not_identity))
         else:
             comparable.append((quantity, name))
-    data = {ratio: {key: mean[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
+    data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
     checks = {(check.quantity, check.name): check
               for check in compare(derivation.graph, derivation, "width", ratios, data)} if comparable else {}
     rows = []
@@ -405,11 +407,9 @@ def main():
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
         rows += criteria(arm, derivation, widths, rms)
     judge(rows)
-    failures, unmeasurable = ([], "not run: a pilot") if args.pilot else conformance_failures(args, widths)
-    for failure in failures:
+    failures = None if args.pilot else conformance_failures(args, widths)    # None: not run
+    for failure in failures or []:
         print(f"conformance FAIL {failure}")
-    if unmeasurable is not None:
-        print(f"conformance unmeasurable (reported, not gated): {unmeasurable}")
     for row in rows:
         verdict = ("PASS" if row["passed"] else f"REPORTED ({row['undetermined']})" if row["reported"]
                    else f"UNDETERMINED ({row['undetermined']})" if row["undetermined"] else "FAIL")
@@ -446,7 +446,6 @@ def main():
                 "criteria": rows,
                 "issues": issues,
                 "conformance_failures": failures,
-                "conformance_unmeasurable": unmeasurable,
                 "checks_passed": None if args.pilot else checks_passed,
                 "passed": checks_passed if kind == "gate" else None,
             },

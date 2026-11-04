@@ -1054,25 +1054,78 @@ def test_traced_param_groups_step_each_member():
     assert not torch.allclose(before, model.w_gate.detach())
 
 
+# ----- routes held fixed through measured passes -------------------------------------------------------------------
+
+UP, DOWN = torch.tensor([[0.0, 1.0, 2.0]]), torch.tensor([[2.0, 1.0, 0.5]])
+
+
+@pytest.mark.parametrize("configuration", [None, AuxFreeBias(3, step=0.25)], ids=["ordinary", "configured"])
+def test_held_selection_replays_a_routes_first_draw(configuration):
+    from tensor_engine.validate import HeldSelection
+    values = torch.eye(3).expand(1, 3, 3)
+
+    def routed(scores):
+        return route(scores, values, 1, normalize=False, configuration=configuration)
+
+    with HeldSelection() as held:
+        routed(UP)
+        held.rewind()
+        assert torch.equal(routed(DOWN), torch.tensor([[0.0, 0.0, 0.5]]))     # member 2 again (DOWN picks 0 afresh)
+    assert torch.equal(routed(DOWN), torch.tensor([[2.0, 0.0, 0.0]]))
+
+
+def test_module_conformance_holds_each_route_selection_fixed_through_the_measured_step(monkeypatch):
+    from tensor_engine.frontend import trace
+    from tensor_engine.validate import HeldSelection, module_conformance
+    example = lambda m: (torch.randint(0, 64, (2, 8)),)  # noqa: E731
+    build = lambda width: MoE(width)  # noqa: E731
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64)})
+    derivation = derive_for(traced.graph, ADAM)
+    draws = []
+    mask = HeldSelection.mask
+
+    def spy(self, draw):
+        used = mask(self, draw)
+        draws.append((used, draw()))                                # (the selection used, the one drawn afresh)
+        return used
+
+    monkeypatch.setattr(HeldSelection, "mask", spy)
+    module_conformance(build, example, traced, derivation, parameterize(derivation, ADAM), ADAM, seeds=1)
+    assert len(draws) == 3 * 3                                      # probe, step, after for each of three ratios
+    moved = False
+    for probe, step, after in (draws[i:i + 3] for i in range(0, len(draws), 3)):
+        assert (step[0] == probe[0]).all() and (after[0] == probe[0]).all()
+        moved |= bool((step[1] != probe[0]).any() or (after[1] != probe[0]).any())
+    assert moved, "no selection moved: the test would not tell holding from redrawing"
+
+
 # ----- conformance along granularity --------------------------------------------------------------------------------
 
 def test_granularity_conformance():
     """Fine-grained experts (N and k grow, each expert's hidden width shrinks): forward scales, gradients, parameter
-    gradients and the changes conform with Adam. Under the whole-change-built reading the changes did not: it started the
+    gradients and the changes conform with Adam, except the routed output's change (a known engine over-estimate, pinned
+    below). Under the whole-change-built reading the changes did not: it started the
     experts' hidden activations at granularity^(-1/2) (the spectral init of a narrowing matrix), so the second-order term
     d(gate) d(up) bounded the glu's change, which a first step at a small lr does not reach (glu engine 0, measured -0.64;
     W_down -0.76). The derived reading gives the narrow experts the CLT init, their built share of the stream's change being
     g^-1/2 (`provenance.derive_propagation`), and the glu's change measures +0.02 against the engine's 0."""
     from tensor_engine.validate import conformance, expected_quantities, measured
-    checks = conformance(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, "granularity", ratios=(1, 2, 4),
-                         base=MOE_BASE, batch=2, seq=16, seeds=3, gradient_scale="init")
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    checks = conformance(graph, ADAM, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=3,
+                         gradient_scale="init")
     # the router's scores: measured 0.3 above the engine (0.23 before the share was derived), as in the route case
     # (`route.MOE_EXPECTED`)
-    known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores")}
+    # ("delta", "routed"): pinned below
+    known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores"), ("delta", "routed")}
     off = [str(c) for c in checks if c.exceeds(0.25) and (c.quantity, c.name) not in known]
-    assert measured(checks) == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
+    assert measured(checks) == expected_quantities(graph)
     assert off == []
     assert sum(c.quantity == "delta" for c in checks) > 10
+    # a known engine over-estimate, pinned until `Route.delta` is fixed (todo P0.10 item 2): the engine adds the k
+    # members' changes aligned, the measurement as sqrt(k)
+    (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
+    top = next(op for op in graph.ops if op.kind == "route").attrs["top"].get("granularity")
+    assert routed.exceeds(0.25) and abs(routed.measured - (routed.engine - top / 2)) <= 0.25, routed
 
 
 def test_granularity_conformance_muon():
@@ -1080,7 +1133,7 @@ def test_granularity_conformance_muon():
     The router entries are the pre-asymptotic score normaliser of `route.MOE_EXPECTED`. The experts' changes
     (gate, glu, W_down) and everything downstream of them (routed, moe, res) measure 0.3-1.0 below the engine's
     exponent 0, identically on master and at 8x the positions per step (so not the rank regime): an open Muon
-    deviation along granularity, not covered by the theory."""
+    deviation along granularity, not covered by the theory; routed also carries the Adam test's over-estimate."""
     from tensor_engine.validate import conformance, expected_quantities, measured
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     checks = conformance(graph, MUON, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=3,

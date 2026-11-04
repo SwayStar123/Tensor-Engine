@@ -155,7 +155,7 @@ def _coord_args(**changes):
 
 
 def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
-    checks = {"width": [Check("forward", "ok", 0.0, 0.1), Check("grad", "off", 0.0, 0.5)], "depth": []}
+    checks = {"width": [Check("forward", "ok", 0.0, 0.1, 0.05), Check("grad", "off", 0.0, 0.5, 0.05)], "depth": []}
     seen = {}
 
     def conformance(cfg, **options):
@@ -163,10 +163,12 @@ def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
         return checks
 
     monkeypatch.setattr(coord, "engine_conformance", conformance)
-    failures, unmeasurable = coord.conformance_failures(_coord_args(), [128, 256, 512])
+    failures = coord.conformance_failures(_coord_args(), [128, 256, 512])
     assert len(failures) == 1 and failures[0].startswith("width: ") and "off" in failures[0]
-    assert unmeasurable is None
-    assert seen["arm"] == "engine"
+    assert seen["arm"] == "engine" and seen["seeds"] == coord.CONFORMANCE_SEEDS
+    traced, _ = predicted(coord._config(_coord_args(), "llama", "engine", 128, 1, [128, 256, 512]))
+    assert set(seen["ratios"]) == set(traced.stacks.values()) and traced.stacks    # every stack axis, from 2 blocks
+    assert all(min(ratios) * traced.bases[axis] >= 2 for axis, ratios in seen["ratios"].items())
 
 
 def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
@@ -188,13 +190,10 @@ def _run_coord(tmp_path, widths, steps, seeds=1, pilot=False, count=None, **patc
     return code, json.loads(out.read_text())
 
 
-def _unmeasurable(cfg, **options):
-    raise ValueError("delta keymask: non-finite or negative RMS")
-
-
 @pytest.fixture(scope="module")
 def coord_run(tmp_path_factory):
-    return _run_coord(tmp_path_factory.mktemp("coord"), "128,256,512", 2, 3, engine_conformance=_unmeasurable)
+    return _run_coord(tmp_path_factory.mktemp("coord"), "128,256,512", 2, 3,
+                      engine_conformance=lambda cfg, **options: {})
 
 
 def _row(result, arm, quantity, tensor):
@@ -227,7 +226,6 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
     assert _row(result, "sp", "forward", "out.weight")["predicted"] != pytest.approx(-0.5)
     assert result["issues"]["sp"] and not result["issues"]["engine"]
     assert result["conformance_failures"] == []
-    assert result["conformance_unmeasurable"] == "ValueError: delta keymask: non-finite or negative RMS"
     assert result["kind"] == "diagnostic" and result["passed"] is None
     assert result["checks_passed"] is all(row["passed"] or row["reported"] for row in result["criteria"])
     assert code == int(not result["checks_passed"])
@@ -594,7 +592,7 @@ def test_coord_pilot_runs_the_pilot_seeds_without_a_verdict(tmp_path):
                               engine_conformance=lambda cfg, **options: conformance.append(cfg) or {})
     assert result["kind"] == "pilot" and result["seeds"] == list(coord.PILOT_SEEDS)
     assert result["passed"] is None and result["checks_passed"] is None and code == 0 and not conformance
-    assert result["conformance_unmeasurable"] == "not run: a pilot"
+    assert result["conformance_failures"] is None
 
 
 def test_coord_needs_exactly_one_of_pilot_count_or_seeds(tmp_path):
@@ -685,3 +683,19 @@ def test_ordinary_scales_reject_an_init_zero_at_some_sizes_only(monkeypatch):
         0.0 if name == "out.weight" and cfg.width == 128 else ordinary_init_std(cfg, shapes, name, parameter)))
     with pytest.raises(ValueError, match=r"out\.weight: init std \[0\.0, .*\] .* is zero at some sizes only"):
         arms.ordinary_scales(cfg, traced, ADAM)
+
+
+@pytest.mark.parametrize("error", [
+    ValueError("delta keymask: non-finite or negative RMS"),
+    AssertionError("sdpa: the reference path's value differs from the fused op's"),
+    RuntimeError("held top-k selection was not recorded"),
+], ids=lambda error: type(error).__name__)
+def test_coord_gates_a_conformance_measurement_error(tmp_path, error):
+    def failing(cfg, **options):
+        raise error
+
+    code, result = _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path), WIDTHS=(128, 256), STEPS=1,
+                              **{**_ALL_PASS, "engine_conformance": failing})
+    assert all(row["passed"] for row in result["criteria"])
+    assert result["conformance_failures"] == [f"{type(error).__name__}: {error}"]
+    assert result["kind"] == "gate" and result["passed"] is False and code == 1

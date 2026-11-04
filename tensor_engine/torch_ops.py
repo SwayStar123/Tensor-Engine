@@ -11,6 +11,8 @@ Layouts: activations are ``(batch, positions, *dims)`` and weights are ``(*out_d
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Callable, Mapping
 
@@ -150,6 +152,25 @@ def grouped(x: torch.Tensor, w: torch.Tensor, n_group: int, n_out: int, n_in: in
     return y.reshape(*y.shape[:-2], *group, *out) * factor
 
 
+_chooser: ContextVar = ContextVar("selection_chooser", default=None)
+
+
+@contextmanager
+def selection_chooser(choose):
+    """Within the block every top-k selection is ``choose(draw)`` (``draw()`` ranks afresh), e.g. a cache."""
+    token = _chooser.set(choose)
+    try:
+        yield
+    finally:
+        _chooser.reset(token)
+
+
+def select(draw):
+    """A top-k selection the engine's rules hold fixed over a step (the `selection_chooser`'s, else ``draw()``)."""
+    choose = _chooser.get()
+    return draw() if choose is None else choose(draw)
+
+
 def route(scores: torch.Tensor, values: torch.Tensor, k: int, normalize: bool = True, scale: float = 1.0,
           bias: torch.Tensor | None = None, index: torch.Tensor | None = None) -> torch.Tensor:
     """Top-k routing: scores (..., N), values (..., N, *d). Per position the k members with the largest
@@ -159,7 +180,7 @@ def route(scores: torch.Tensor, values: torch.Tensor, k: int, normalize: bool = 
     flat = values.reshape(*values.shape[:lead + 1], -1)                      # (..., N, D)
     if index is None:
         biased = scores if bias is None else scores + bias.detach()
-        index = biased.detach().topk(k, dim=-1).indices                      # (..., k)
+        index = select(lambda: biased.detach().topk(k, dim=-1).indices)      # (..., k)
     elif index.shape != scores.shape[:-1] + (k,):
         raise ValueError(f"route: selection has shape {tuple(index.shape)}, expected {scores.shape[:-1] + (k,)}")
     weights = scores.gather(-1, index)
