@@ -55,9 +55,12 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 58 | adjudicate and fix the Lean statement audit (27 must-fix) |
 | 59 | integration train 6, Lean TP: #51, #62–#69 |
 | 60 | moonshots lead (local): tasks 53–57 and the gpt-6-pro proofs, formalised with local sol |
-| 61 | integration train 7, moonshots: #76–#79, #81, #83, #86, #88, #89, #92 |
-| 62 | integration train 8, engine: #74, #82, #91, #99, #84, #70, #103, #40, #41 |
-| 63 | integration train 9, moonshots 2: #90, #93, #97, #94, #95, #96, #98, #101, #102 |
+| 61 | done (train 7, #106) |
+| 62 | done (train 8, #109) |
+| 63 | done (train 9, #108) |
+| 64 | one `rank="auto"` rule for every rank-reading optimizer (P0.5 (e)); on `cl-gate1a1` |
+| 65 | generality audit: the overstated-or-silent batch, plus the hf_transfer version test |
+| 66 | test runtime part 2 (P0.12) |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
