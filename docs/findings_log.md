@@ -5,7 +5,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-04 — The probe's suspect rules: fused slices, delta-rule v, tied head, log-temperature, BatchNorm
 
-Task 68, each measured on the user's module (`module_conformance`, band = 3 sd over 4-6 independent seed sets).
+Task 68, each measured on the user's module (`module_conformance`, band = 3 sd of the mean over 4-6 independent
+seed sets).
 - **Fused qkv (S1): correct with an output projection, silently wrong without one.** The fused rule is the separate
   rule's exact gauge image (q, v ×n^-1/4; k, o ×n^1/4; Adam lr·c, eps/c; SGD lr·c²). Fused minus separate, widths
   16-128: q -0.250, k +0.250, v -0.250 (nulls ≤ 0.11); attention branch and stream ±0.001. Without o, the one

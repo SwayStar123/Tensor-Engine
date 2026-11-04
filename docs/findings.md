@@ -8,8 +8,9 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 One exponent per parameter is maximal for every output slice only where an exchange symmetry reconciles them (fused
 qkv with an output projection); otherwise a starved slice is now reported. The delta rule's readout-like v is a q↔v
-gauge point; a tied head's n^-1 in the final norm gain is a placement lint reports. A parameter read through a value map (exp, 1 + g) keeps its traced constant and an O(1) step. BatchNorm's
-batch rules hold at leading order in B (stated) ([findings log](findings_log.md#2026-11-04--the-probes-suspect-rules-fused-slices-delta-rule-v-tied-head-log-temperature-batchnorm)).
+gauge point; a tied head's n^-1 in the final norm gain is a placement lint reports. A parameter read through a
+value map (exp, 1 + g) keeps its traced constant and an O(1) step. BatchNorm's batch rules hold at leading order in
+B (stated) ([findings log](findings_log.md#2026-11-04--the-probes-suspect-rules-fused-slices-delta-rule-v-tied-head-log-temperature-batchnorm)).
 
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
 effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).

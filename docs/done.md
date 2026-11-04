@@ -1,7 +1,8 @@
 # Done
 - **Probe's suspect rules (task 68, 2026-11-04).** `parts`: starved slices of a fused parameter reported, unsplittable
   ones stated; `DeltaRule.rescaling`, its trained contraction and key step; value-mapped parameters pinned at their
-  constant (`Param.fixed_init`); lint reports fixed-multiplier placements as gauges (`rescaling.placements`); `batch-coupled statistics` stated; `module_conformance` holds BatchNorm's traced
+  constant (`Param.fixed_init`); lint reports fixed-multiplier placements as gauges (`rescaling.placements`);
+  `batch-coupled statistics` stated; `module_conformance` holds BatchNorm's traced
   mode and lists a lowering's internals as unobservable; `first_seed` and `tests/slope_null.py` for calibrated slope
   bands (findings 2026-11-04).
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
