@@ -1050,7 +1050,16 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        - rope frequencies computed in forward from a literal pow base are checked at the traced head sizes only;
        - Lean: `gelu_tanh` has no claim of its own (reads ACT_LIPSCHITZ / ACT_BACKWARD like sin);
        - GroupNorm (a grouped `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit,
-         unit-scaling constants or Lipschitz bound.
+         unit-scaling constants or Lipschitz bound (all refuse). Batch statistics: the batch / duration rules are
+         stated at leading order in B (`batch-coupled statistics`); `LayerNorm uncorrelated coordinates` over-states
+         BatchNorm (its readers refuse); an l2 over the batch composes its derived batch exponents with the SDE
+         factors additively (stated, not derived); B·T = 2 centred entries (zero gradient) is undetected; `lint`
+         liveness cannot execute BatchNorm1d over (B, F) (`[unchecked]`).
+       - Rule suspects (task 68) open: a fused parameter's row blocks under row-coupled transforms (Muon, Shampoo) are
+         assumed to share the update scale (true at the gauge point, not checked); shared parameters per use (tied
+         heads, packed MHA in_proj) are only stated unchecked; an unnormalised erasing delta-rule key projected after
+         q and v makes the erasure vanish: reported, not prevented (needs regime gains that read operands);
+         `liveness.executed` gives a BF input's position slot seq extent (probe 12b `[unchecked]`).
        Value ops on float-cast integer ids (`torch.tanh(ids.float())`, `ids.float() + 1`) crash or reject imprecisely;
        only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check

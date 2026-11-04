@@ -1,4 +1,9 @@
 # Done
+- **Probe's suspect rules (task 68, 2026-11-04).** `parts`: starved slices of a fused parameter reported, unsplittable
+  ones stated; `DeltaRule.rescaling`, its trained contraction and key step; value-mapped parameters pinned at their
+  constant (`Param.fixed_init`); `batch-coupled statistics` stated; `module_conformance` holds BatchNorm's traced
+  mode and lists a lowering's internals as unobservable; `first_seed` and `tests/slope_null.py` for calibrated slope
+  bands (findings 2026-11-04).
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the
