@@ -2,7 +2,9 @@
 by the final norm's gain and bias instead, an exact rescaling of the loss (logits = E (g z + b): (g, b) / c with the
 head's multiplier c). Expected values come from the derivation with the multiplier freed; the measurement runs the
 user's module (`validate.module_conformance`) under both rule sets."""
+import copy
 import os
+from dataclasses import replace
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
@@ -14,7 +16,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, lint, parameterize, trace
 from tensor_engine.exponents import ONE
-from tensor_engine.rescaling import placements
+from tensor_engine.rescaling import NoPlacement, placements
 from tests.slope_null import band, slopes
 from tests.test_lint_gauge import attention
 
@@ -50,56 +52,101 @@ def traced(free=None, widths=(8, 16), **kwargs):
     return trace(lambda w: TiedHead(w, **kwargs), example, widths, {"tokens": "BT"}, free=free)
 
 
-def shift(default, free):
-    """Each parameter whose (sigma, mu) differ between the two derivations: the one shift of both (init and change)."""
-    moved = {}
-    for name, r in default.params.items():
-        other = free.params[name]
-        shifts = {a - b for a, b in ((r.sigma, other.sigma), (r.mu, other.mu)) if a is not None}
-        assert len(shifts) == 1
-        if (m := shifts.pop()) != ONE:
-            moved[name] = m
-    return moved
+class TwoReads(nn.Module):
+    """The tied weight read by the embedding, by a head on a dense input's normed features and by the head on the
+    tokens' normed embedding."""
+    def __init__(self, width):
+        super().__init__()
+        self.emb, self.fx, self.nx, self.ne = nn.Embedding(V, width), nn.Linear(4, width), *(
+            nn.LayerNorm(width) for _ in range(2))
+        self.lm = nn.Linear(width, V, bias=False)
+        self.lm.weight = self.emb.weight
+
+    def forward(self, tokens, x):
+        e = self.emb(tokens)
+        return self.lm(self.nx(self.fx(x))) + self.lm(self.ne(e))
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON, SGD], ids=["adam", "muon", "sgd"])
 @pytest.mark.parametrize("aux", [None, "sum", "hidden"])
 def test_the_absorbed_head_multiplier_is_a_placement(optimizer, aux):
     """Without `free=` the rules equal the freed derivation's moved along one rescaling: the multiplier at 'lm' (1,
-    derived n^-1 with `free=`), the final norm's gain and bias by its inverse, and a second reader of the norm's output
-    in the loss (an untied head) by the multiplier. lint names the site and the moved parameters; with `free=` there is
-    nothing to report. A second output returned beside the logits is rescaled: the finding names it."""
+    derived f = n^-1 with `free=`) and the final norm's gain and bias by f, a second reader of the norm's output in the
+    loss (an untied head) by f^-1; each moved rule follows the optimizer's step ~ g^e with damping on ~ g^p
+    (`noise_powers`): lr by f^(1+e), eps by f^-p, weight decay by f^-(1+e). lint names the site and the moved
+    parameters; with `free=` there is nothing to report. A second output returned beside the logits is rescaled."""
     model = traced(aux=aux)
     default, free = derive_for(model.graph, optimizer), derive_for(traced(HEAD, aux=aux).graph, optimizer)
+    f = free.factors["lm"]
+    assert f != ONE
     (placement,) = placements(default, optimizer)
-    assert placement.sites == {"lm": (ONE, free.factors["lm"])} and free.factors["lm"] != ONE
-    assert placement.moved == shift(default, free)
-    assert {"norm.weight", "norm.bias"} <= set(placement.moved) and ("aux.weight" in placement.moved) == (aux == "sum")
+    assert placement.sites == {"lm": (ONE, f)}
+    assert placement.moved == {"norm.weight": f, "norm.bias": f, **({"aux.weight": -f} if aux == "sum" else {})}
+    rules, free_rules = parameterize(default, optimizer), parameterize(free, optimizer)
+    for name in ("norm.weight", "norm.bias"):
+        r = default.params[name]
+        e, p = optimizer.noise_powers(r.param, r.geometry)
+        assert rules[name].lr == free_rules[name].lr + f * (1 + e)
+        assert rules[name].weight_decay == free_rules[name].weight_decay - f * (1 + e)
+        assert rules[name].eps == (None if p is None else free_rules[name].eps - f * p)
     output = default.graph.return_inputs[-1].name
-    assert placement.returned == ({output: placement.moved["norm.weight"]} if aux == "hidden" else {})
+    assert placement.returned == ({output: f} if aux == "hidden" else {})
     (finding,) = [f for f in lint(model, optimizer, derivation=default) if "'lm'" in f.reason]
     assert finding.kind == "gauge" and finding.params == tuple(sorted(placement.moved))
     assert (repr(output) in finding.scaling) == (aux == "hidden")
     assert placements(free, optimizer) == []
 
 
+def test_the_placement_does_not_depend_on_which_use_comes_first():
+    """Each use of a tied weight is held fixed in turn and the difference moved so the weight's own scale does not
+    change: with the dense head's ops put before the embedding (still a topological order) the derivation's placement
+    is the same, both heads' multipliers carried by their norms. (The base derivation is the original graph's: deriving
+    the reordered graph itself gives other scales, an op-order dependence of `derive_for`, docs/findings.md.)"""
+    model = trace(TwoReads, lambda _m: (torch.randint(0, V, (8, T)), torch.randn(8, T, 4)), (8, 16),
+                  {"tokens": "BT", "x": "BTF"})
+    reordered = copy.deepcopy(model.graph)
+    dense = [i for i, op in enumerate(reordered.ops) if op.output.name in ("fx.weight", "lm")]
+    reordered.ops[:] = reordered.ops[dense[0]:dense[1] + 1] + reordered.ops[:dense[0]] + reordered.ops[dense[1] + 1:]
+    assert reordered.ops[0].output.name == "fx.weight"
+    derivation = derive_for(model.graph, ADAM)
+    found = [placements(replace(derivation, graph=graph), ADAM) for graph in (model.graph, reordered)]
+    assert found[0] == found[1]
+    (placement,) = found[0]
+    f = placement.sites["lm"][1]
+    assert placement.sites == {"lm": (ONE, f), "lm_1": (ONE, f)} and f != ONE
+    assert placement.moved == {f"{norm}.{p}": f for norm in ("nx", "ne") for p in ("weight", "bias")}
+
+
+def test_a_failing_rederivation_propagates(monkeypatch):
+    """lint does not swallow a failure of the freed graph's derivation."""
+    def fail(*args, **kwargs):
+        raise RuntimeError("freed derivation failed")
+
+    model = traced()
+    default = derive_for(model.graph, ADAM)
+    monkeypatch.setattr("tensor_engine.rescaling.derive_for", fail)
+    with pytest.raises(RuntimeError, match="freed derivation failed"):
+        lint(model, ADAM, derivation=default)
+
+
 def test_no_norm_before_the_tied_head_is_no_placement():
     """Without the final norm the fixed multiplier changes the parameterization: the stream would carry n^(-1/2)
-    against the block's norm eps (a vanishing read); lint reports that read, not a placement."""
+    against the block's norm eps (a vanishing read); placements says so, and lint reports that read, not a
+    placement."""
     model = traced(norm=False)
     default = derive_for(model.graph, ADAM)
-    assert placements(default, ADAM) == []
+    assert placements(default, ADAM) == NoPlacement("the vanishing reads, issues, eps notes differ", True)
     kinds = {f.kind: f for f in lint(model, ADAM, derivation=default)}
-    assert kinds["vanishing"].params == ("emb.weight",)
+    assert kinds["vanishing"].params == ("emb.weight",) and "unchecked" not in kinds
 
 
 def test_an_unscaled_score_is_a_placement():
     """The same analysis at a parameter-free op: q . k with multiplier 1 where the derived one is 1/head dim; the rules
     carry the difference in W_k (which of the pair carries it is the solve's choice)."""
-    default, free = (derive_for(attention(scale=scale), ADAM) for scale in (ONE, None))
-    (placement,) = placements(default, ADAM)
+    free = derive_for(attention(), ADAM)
+    (placement,) = placements(derive_for(attention(scale=ONE), ADAM), ADAM)
     assert placement.sites == {"scores": (ONE, free.factors["scores"])} and free.factors["scores"] != ONE
-    assert placement.moved == shift(default, free) == {"W_k": free.factors["scores"]}
+    assert placement.moved == {"W_k": free.factors["scores"]}
 
 
 @pytest.fixture
