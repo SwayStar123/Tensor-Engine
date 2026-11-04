@@ -196,8 +196,8 @@ def test_tables_read_by_position_permute_within_their_rows():
     assert not any(out for op, ok, out in _executed(g, {"d": 4}) if op.output.name in tables)
 
 
-# Not executed here: a convolution, spatial_pool and unfold (their spatial attributes come from the frontend's trace) and
-# pairwise ops (attend, contract, softmax, keyed mix: tensors over (query, key) pairs, not slots).
+# Not executed here: a convolution, spatial_pool and unfold (their spatial attributes come from the frontend's trace)
+# and pairwise ops (attend, contract, softmax, keyed mix: tensors over (query, key) pairs, not slots).
 
 
 def test_dropout_in_training_does_not_permute():

@@ -612,17 +612,20 @@ def test_assumptions_follow_the_rank_regime():
     assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, DAMPING_ABOVE_ROUNDOFF)
     assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT,)
     # one-sided rotation has only the rank-one model: "auto" reads it where R is the smallest fixed term at the base,
-    # any other reading is refused; there is no default
+    # any other reading (the fans "full", or a growing R below them: its Mono) is refused; there is no default
     assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT,)
     one_sided = Rotated(True, False, rank="auto")
     few = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=8)
     many = dataclasses.replace(few, base_uses=1024)
+    growing = dataclasses.replace(few, uses=Mono.of(batch=1))
     assert one_sided.resolved(few).rank == "one" and Rotated(rank="auto").resolved(many).rank == "full"
+    assert Rotated(rank="auto").resolved(growing).rank == growing.uses
     for rank in ("full", n(1)):
         with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
             Rotated(False, True, rank=rank)
-    with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
-        one_sided.resolved(many)
+    for refused in (many, growing):
+        with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
+            one_sided.resolved(refused)
     with pytest.raises(ValueError, match="only at rank 'one'"):
         Rotated(spread=Fraction(1, 2))
     with pytest.raises(ValueError, match="cannot shrink"):
