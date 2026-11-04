@@ -35,14 +35,12 @@ part) in every channel, so the existing rules give its effect on a change throug
 one (`Param.pretrained`) also carries the grown part training gave it: (sigma, no update, grown), with sigma and
 grown = mu read off the pretraining derivation (`_pretraining`); its grown part acts like an update (aligned).
 
-Maximality is lexicographic in the graph's canonical order (`Graph.canonical_ops`: by depth from the inputs, not
-the order ops were added in): each op's exponents are maximised with all earlier ones fixed. Maximising a *sum* of exponents is wrong: the graph
-has reparameterisation symmetries (e.g. a norm gain feeding three projections can
-shrink while all three weights grow), and a sum rewards making an upstream tensor
-vanish so that downstream parameters get larger. Upstream-first means no tensor is
-sacrificed for later ones, and the result is unique by construction. "Upstream" is that of the
-unrolled network: a residual stream's change is maximised before the representative block that
-reads it (`_objective_order`).
+Maximality is lexicographic in the structural op order (`Graph.canonical_ops`): each op's exponents are maximised
+with all earlier ones fixed. Maximising a *sum* of exponents is wrong: the graph has reparameterisation symmetries (e.g.
+a norm gain feeding three projections can shrink while all three weights grow), and a sum rewards making an upstream
+tensor vanish so that downstream parameters get larger. Upstream-first means no tensor is sacrificed for later ones,
+and the result is unique by construction. "Upstream" is that of the unrolled network: a residual stream's change is
+maximised before the representative block that reads it (`_objective_order`).
 
 The solution is then re-evaluated exactly with `Mono` arithmetic, which checks all
 constraints and assumptions and computes backward (gradient) scales.
@@ -1140,22 +1138,15 @@ def _noise_terms(op: Op, xs: list, dxs: list, frozen, ctx, channel) -> list:
 
 
 def _objective_order(graph: Graph, zero: set[str], streams=frozenset()) -> list[Var]:
-    """Lexicographic maximisation order: the canonical op order (`Graph.canonical_ops`), which is the network's
-    upstream-first order except inside a residual stream. A stream's ops are one representative block standing for all L of them, and every block but the
-    first reads the change the earlier blocks' updates made to the stream. In the unrolled network those updates come
-    before the init scales of the ops that read the stream, so its init-map and grown-map changes
-    (``Var("Sprop", stream)`` and ``Var("S", stream)``) are maximised where the stream starts, before the block's own
-    variables. Otherwise the block's stream-reading inits
-    would take the value only the first block can afford (its input may not move, e.g. after frozen layers), capping
-    the stream's change for the others: a lazy stack (docs/findings.md 2026-10-02). The maximised change must be one
-    the stream's own update terms attain; `_solve` lowers it to the attained change if not. ``streams``: the streams
-    whose change is ordered (`derive` leaves them out where op order already attains it: the same optimum).
-    A parameter's variables come at its first use in that order, its most upstream one.
-
-    By the same argument, a block's parameters that act only on what earlier blocks wrote into the stream (e.g. a
-    multi-stream mixing, which moves the stream only through its deviation from its mean over streams:
-    `Primitive.deferred_inputs`) come after the block's write (its branch and multiplier) in the unrolled network:
-    they are ordered right after the op that writes."""
+    """Lexicographic maximisation order: `Graph.canonical_ops`, upstream first; a parameter at its first use there.
+    Inside a residual stream, the ops are one representative block standing for all L, and every block but the first
+    reads the change earlier blocks made to the stream, which the unrolled network computes before the block's
+    stream-reading inits: so the stream's init-map and grown-map changes (``Var("Sprop", stream)``, ``Var("S",
+    stream)``) are maximised where it starts. Otherwise those inits take what only the first block can afford (e.g.
+    after frozen layers), capping the others' change: a lazy stack (docs/findings.md 2026-10-02). `_solve` lowers the
+    maximised change to the one the stream's own update terms attain; ``streams``: those ordered (`derive` leaves out
+    the ones the op order already attains: the same optimum). Likewise a block's parameters acting only on what earlier
+    blocks wrote (`Primitive.deferred_inputs`, e.g. multi-stream mixing) come right after the op that writes."""
     deferred = _deferred_params(graph)
     late = {name for names in deferred.values() for name in names}
     order, seen = [], set()
@@ -3694,14 +3685,14 @@ def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[st
     then overestimates the output), by the use's output name."""
     issues = {}
     algebra = OwnExponents(scales, ctx)
-    for target in graph.ops:
+    ops = graph.canonical_ops()
+    for target in ops:
         # a use of a weight matrix (a contraction coherent at init has no own row to propagate)
         if not primitives.of(target).applies_matrix or not rules.init_coherent(target, ctx.assumptions):
             continue
         own: dict[Tensor, Mono] = {}
-        for op in graph.ops:
-            if op is target:
-                break
+        upstream = {id(op) for op in Graph._upstream_ops(target.inputs)}
+        for op in (op for op in ops if id(op) in upstream):
             if op.param is target.param:
                 own[op.output] = fwd[op.output]
                 continue

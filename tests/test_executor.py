@@ -512,7 +512,7 @@ def test_a_tied_head_with_two_sources_has_no_own_row_rule():
     from tensor_engine.provenance import init_provenance
     graph = _tied_head(_normed, extra=_second_lookup)
     (row,) = own_rows(graph, init_provenance(graph)).values()
-    assert row.source is None and row.missing == "embed has 2 earlier uses in the other orientation, not one"
+    assert row.source is None and row.missing == "embed has 2 upstream uses in the other orientation, not one"
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
