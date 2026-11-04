@@ -1,28 +1,25 @@
-"""The optimizer fuzzer (experiments/fuzz/optim.py): generator, shrinker, measurement calibration, engine comparisons."""
+"""The optimizer fuzzer (experiments/fuzz/optim.py): generator, shrinker, gate logic, band calibration, power, cases."""
 import json
+from fractions import Fraction
 
+import numpy as np
 import pytest
-import torch
+from scipy.stats import binomtest
 
 from experiments.fuzz import optim
-from experiments.fuzz.optim import Condition, Quadratic
+from experiments.fuzz.optim import Band, Comparison, Condition, Quadratic, Slope
 from tensor_engine import ADAM, LION, SGD, Chain, Mono
 from tensor_engine.calculus import Elementwise, executed_transforms
 
-BASE = Condition(1, 64)
+pytestmark = pytest.mark.usefixtures("one_thread")
 
-
-@pytest.fixture(scope="module", autouse=True)
-def one_thread():
-    threads = torch.get_num_threads()
-    torch.set_num_threads(1)
-    yield
-    torch.set_num_threads(threads)
+K0 = optim.FUZZ_STEPS
+LARGE = Condition(1, optim.SCALE_UP * K0)
 
 
 @pytest.fixture(scope="module")
-def tolerance():
-    return optim.finite_grid_tolerance()
+def band():
+    return optim.calibrated_band(SGD)
 
 
 def test_sweep_is_deterministic_and_round_trips_through_json():
@@ -54,30 +51,106 @@ def test_shrink_reaches_a_locally_minimal_failing_chain():
     assert optim.build(minimal).transform == Elementwise(damped=False)
 
 
-def test_measurement_recovers_the_closed_form_sgd_exponent(tolerance):
-    exact, exact_optima = optim.exact_residual(Quadratic(), "fixed_tokens", BASE)
-    measured = optim.slope(SGD, Quadratic(), "fixed_tokens", BASE)
-    assert measured.ci[0] <= exact <= measured.ci[1]
-    assert measured.predicted == 2 and not measured.flagged(tolerance)
+def synthetic(residual, steps, degenerate=0.0, sd=0.01) -> Slope:
+    return Slope("lr", "fixed_batch", steps, Fraction(0), None, None, residual, sd, degenerate, ())
 
 
-def test_a_planted_wrong_lr_exponent_is_flagged(tolerance):
-    planted = optim.compare(SGD, Quadratic(), "fixed_tokens", 64, tolerance, mutant={"lr": Mono.of(batch="1/2")})
-    assert planted.verdict == "mismatch"
-    assert planted.large.ci[0] - tolerance <= -0.5 <= planted.large.ci[1] + tolerance
+def test_verdict_decides_on_the_larger_run_and_names_the_trend():
+    band = Band(((K0, 0.05), (LARGE.steps, 0.01)))
+    growing = Comparison(synthetic(0.0, K0), synthetic(0.2, LARGE.steps), band)
+    persistent = Comparison(synthetic(0.2, K0), synthetic(0.2, LARGE.steps), band)
+    shrunk = Comparison(synthetic(0.2, K0), synthetic(0.0, LARGE.steps), band)
+    assert (growing.verdict, growing.trend) == ("mismatch", "growing")
+    assert (persistent.verdict, persistent.trend) == ("mismatch", "persistent")
+    assert (shrunk.verdict, shrunk.trend) == ("consistent", None)
+    with pytest.raises(ValueError, match="not calibrated at 64"):
+        Comparison(synthetic(0.0, 16), synthetic(0.2, 64), band).verdict
 
 
-def test_adam_and_sign_after_a_slow_ema_match_their_schedules(tolerance):
-    adam = optim.slope(ADAM, Quadratic(), "fixed_batch", BASE)
-    sign = optim.slope(Chain(Elementwise(damped=False, memory_class="slow")), Quadratic(), "fixed_batch", BASE)
+def test_degenerate_draws_count_inside_the_band_and_refuse_above_the_limit():
+    band = Band(((K0, 0.05), (LARGE.steps, 0.01)))
+    clear = synthetic(0.2, LARGE.steps)
+    assert clear.p_value(0.01) < 1e-6
+    assert synthetic(0.2, LARGE.steps, degenerate=0.04).p_value(0.01) == pytest.approx(0.04 + clear.p_value(0.01))
+    refused = Comparison(synthetic(0.0, K0), synthetic(0.2, LARGE.steps, degenerate=optim.MAX_DEGENERATE + 0.01),
+                         band)
+    assert refused.verdict == "unresolved"
+
+
+def test_a_vertex_outside_its_fit_window_is_degenerate_not_clipped():
+    grid = np.arange(5.0)
+    assert optim._vertex(grid, np.exp((grid - 2.0) ** 2)) == (pytest.approx(2.0), None)
+    zigzag = optim._vertex(grid, np.exp([1.8, 0.1, 2.2, 0.0, 2.3]))
+    assert zigzag == (3.0, "parabola vertex outside its fit window")
+
+
+def test_holm_steps_down():
+    assert optim.holm([0.001, 0.02, 0.04], 0.05) == [True, True, True]
+    assert optim.holm([0.001, 0.03, 0.04], 0.05) == [True, False, False]
+    assert optim.holm([0.02, 0.02], 0.03) == [False, False]
+
+
+def test_the_closed_form_refuses_a_step_that_is_not_heavy_ball():
+    with pytest.raises(ValueError, match="adam's executed step is not"):
+        optim.exact_residuals(ADAM, Quadratic(), "fixed_batch", Condition(1, K0))
+
+
+def test_measurement_recovers_the_closed_form_sgd_exponent(band):
+    limit = optim.exact_residuals(SGD, Quadratic(), "fixed_tokens", LARGE)
+    measured = optim.slope(SGD, Quadratic(), "fixed_tokens", LARGE)
+    lo, hi = measured.ci()
+    assert lo <= limit.estimate <= hi
+    assert measured.predicted == limit.predicted and not measured.flagged(band(LARGE.steps))
+
+
+@pytest.mark.parametrize("chain, kind, quantity, mutant", [
+    (SGD, "fixed_tokens", "lr", {"lr": Mono.of(batch="1/2")}),
+    (SGD, "fixed_batch", "one_minus_beta1", {"one_minus_beta1": Mono.of(batch=-1, tokens=1)}),
+    (ADAM, "fixed_tokens", "lr", {"lr": Mono.of(batch="1/2")}),
+    (ADAM, "fixed_tokens", "eps", {"eps": Mono.of(batch="1/2")}),
+])
+def test_a_planted_exponent_is_flagged_and_the_unplanted_rule_is_not(band, chain, kind, quantity, mutant):
+    clean = optim.compare(chain, Quadratic(), kind, K0, band, quantity)
+    planted = optim.compare(chain, Quadratic(), kind, K0, band, quantity, mutant=mutant)
+    assert clean.verdict == "consistent", clean.large
+    assert planted.verdict == "mismatch" and planted.trend == "persistent"
+    offset = float(optim.path_exponent(mutant[quantity], kind))
+    lo, hi = planted.large.ci()
+    assert lo - band(LARGE.steps) <= -offset <= hi + band(LARGE.steps)
+
+
+def test_adam_and_sign_after_a_slow_ema_match_their_schedules(band):
+    adam = optim.slope(ADAM, Quadratic(), "fixed_batch", LARGE)
+    sign = optim.slope(Chain(Elementwise(damped=False, memory_class="slow")), Quadratic(), "fixed_batch", LARGE)
     assert (adam.predicted, sign.predicted) == (-0.5, -1)        # lr ~ (B / D)^(1/2), and lr ~ K^-1 at fixed B
-    assert not adam.flagged(tolerance) and not sign.flagged(tolerance)
+    assert not adam.flagged(band(LARGE.steps)) and not sign.flagged(band(LARGE.steps))
 
 
-def test_an_undetermined_rule_is_recorded_with_its_reason(tolerance):
-    lion = optim.compare(LION, Quadratic(), "fixed_tokens", 16, tolerance, seeds=16)
+def test_an_undetermined_rule_is_recorded_with_its_reason(band):
+    lion = optim.compare(LION, Quadratic(), "fixed_tokens", K0, band)
     assert lion.verdict == "undetermined"
     assert "fixed-beta stationary response and integrated covariance are underived" in lion.large.reason
+
+
+def test_one_training_scale_does_not_fix_the_exponent(band):
+    """"force" and "offset" realise one TrainingScale (same engine exponent) but heavy ball's exact optima differ."""
+    force, offset = (optim.exact_residuals(SGD, Quadratic(scaling=s), "fixed_batch", LARGE)
+                     for s in ("force", "offset"))
+    assert force.predicted == offset.predicted
+    assert abs(offset.exact - force.exact) > 10 * band(LARGE.steps)
+
+
+def test_the_two_readings_of_mean_noise_ratio_disagree_and_the_closed_form_sides_with_the_absolute_one():
+    """Deep in the mean-dominated first moment (A / (sigma / sqrt D) >= 4.5) heavy ball's exact exponent is nearer the
+    absolute reading; near the crossover it is not (results/fuzz/optim/cases.json probes)."""
+    case = next(c for c in optim.named_cases() if c.name.startswith("input reading"))
+    base = Condition(1, case.steps)
+    absolute, relative = (optim.engine_exponent(case.chain, case.quad, case.kind, base, base_relative=r)[0]
+                          for r in (False, True))
+    assert absolute != relative
+    exact = optim.exact_residuals(case.chain, case.quad, case.kind, base)
+    exponent = float(exact.predicted) + exact.exact
+    assert abs(exponent - absolute) < abs(exponent - relative)
 
 
 def test_stacked_seeds_equal_members_for_every_entrywise_chain():
@@ -88,16 +161,23 @@ def test_stacked_seeds_equal_members_for_every_entrywise_chain():
 
 
 @pytest.mark.slow
-def test_named_cases_run_end_to_end(tolerance):
-    rows = {row["case"] + " " + row["path"]: row for row in map(lambda c: optim.run_case(c, tolerance),
-                                                                optim.named_cases())}
+def test_named_cases_run_end_to_end(band):
+    rows = {row["case"] + " " + row["path"]: row for row in (optim.run_case(c, band) for c in optim.named_cases())}
     assert rows["p9 sign after a slow EMA fixed_batch"]["engine_verdict"] == "consistent"
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["claim_verdict"] == "consistent"
+    assert rows["p11 one step, sgd (d=1) fixed_steps"]["engine_verdict"] == "mismatch"
     assert rows["fixed-beta lion fixed_tokens"]["engine"] is None
 
 
 @pytest.mark.slow
-def test_held_out_sgd_false_positive_rate(tolerance):
-    verdicts = [optim.compare(SGD, q, kind, 64, tolerance, seed=10).verdict
-                for q in optim.HELD_OUT for kind in ("fixed_tokens", "fixed_batch")]
-    assert verdicts.count("mismatch") <= 1, verdicts
+def test_the_sd_inflation_is_the_one_calibration_selects(band):
+    assert optim.select_inflation(SGD, band, 12) == optim.SD_INFLATION
+
+
+@pytest.mark.slow
+def test_held_out_false_positive_rate_and_coverage(band):
+    rates = optim.held_out_rates(SGD, band, repeats=3)
+    assert rates["judged"] == len(rates["rows"]), rates["not_judged"]
+    assert binomtest(rates["false_positives"], rates["judged"], optim.LEVEL, alternative="greater").pvalue > 0.01
+    coverage = 1 - optim.LEVEL
+    assert binomtest(rates["covered"], rates["slopes"], coverage, alternative="less").pvalue > 0.01

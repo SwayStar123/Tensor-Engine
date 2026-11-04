@@ -1,26 +1,16 @@
 """The optimizer fuzzer: random optimizer-calculus chains run by the shipped `EngineOptimizer` on frozen noisy
-quadratics, their measured optimal lr / eps / 1 - beta scaling along batch B and steps K (tokens D = B K) checked
+quadratics; the measured optimal lr / eps / 1 - beta scaling along batch B and steps K (tokens D = B K) is checked
 against the exponents `sde.schedule` derives through `parameterize`.
 
-Setting. One parameter W (an n x n matrix, or an n-vector), loss L(W) = 1/2 tr((W - W*)^T H (W - W*)) with H diagonal,
-eigenvalues h_i = h0 i^-p (p = 0: isotropic), per-sample gradient noise iid per entry (Gaussian, or a centred Exp(1),
-skewness 2), sigma = 1, a step's gradient the mean of B samples. The offset W0 - W* is one fixed unit-RMS draw. How
-the quadratic moves with D (`Quadratic.scaling`) sets the TrainingScale it realises (`Quadratic.training`):
-  * "force": H ~ D^-1/2 at an O(1) offset. At the O(1) states a matched trajectory visits the mean gradient A scales as
-    D^-1/2 with sigma fixed: `TrainingScale.weak_force`'s convention, whose iso-horizon premise (an O(1) parameter
-    displacement over the run) this realises;
-  * "offset": the offset ~ D^-1/2 at a fixed H. A ~ D^-1/2 and sigma fixed again, so it is the same TrainingScale,
-    but the parameter only moves O(D^-1/2): the premise the TrainingScale does not state;
-  * "fixed": nothing moves (A, sigma fixed), the frozen one-step setting of the noise-scale claims.
-A/sigma at the base point is `Quadratic.ratio` (the base batch is 1, so one sample's noise is the step's), and the
-axis ranges are the grid's, so the engine checks the dominance over every condition measured.
+Setting: one parameter W (n x n, or an n-vector), L(W) = 1/2 tr((W - W*)^T H (W - W*)), H diagonal with h_i = h0 i^-p,
+iid per-entry per-sample noise (Gaussian, or a centred Exp(1)) of sigma = 1, a step's gradient the mean of B samples.
+`Quadratic.scaling`: "force" (H ~ D^-1/2 at an O(1) offset: `TrainingScale.weak_force`'s convention), "offset" (offset
+~ D^-1/2 at a fixed H: the same TrainingScale without its O(1)-displacement premise) or "fixed" (nothing moves).
 
-Measurement. The engine renders the group (lr, eps, betas: `torch_model.param_groups` on a one-layer graph, so the
-executed transform is the descriptor's). A hyperparameter's multiplier c on its rendered value is swept on a log grid,
-the seed-averaged loss after K steps fitted by a parabola in log c around the grid's argmin, with a seed-bootstrap
-draw set. If the engine's exponent is right, c* is the same at every condition, so the measured exponent is the
-engine's plus the slope of log c* (`Slope.residual`). An Undetermined lr or eps is rendered without batch/duration
-factors and its raw slope recorded beside the engine's reason. Seeds share their noise across grid points.
+Measurement: a multiplier c on one rendered hyperparameter is swept on a log grid and the seed-mean loss after K steps
+fitted by a parabola in log c around its argmin, with a seed bootstrap. A right exponent leaves c* fixed along the
+path, so the slope of log c* is the residual (`Slope.residual`), tested against a band selected on heavy-ball SGD's
+closed form (`calibrated_band`).
 """
 from __future__ import annotations
 
@@ -35,11 +25,14 @@ from typing import Callable
 
 import numpy as np
 import torch
+from scipy.optimize import minimize_scalar
+from scipy.stats import norm
 
 import tensor_engine.dual  # noqa: F401  (registers its transform classes)
 import tensor_engine.filter_transforms  # noqa: F401
 import tensor_engine.relative  # noqa: F401
 import tensor_engine.update_norms  # noqa: F401
+from experiments.fuzz.gate import clopper_pearson
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Choice
 from tensor_engine.calculus import _TRANSFORMS, Chain, MemoryClass, Transform, executed_transforms
@@ -242,6 +235,7 @@ def shrink_chain(spec: dict, fails: Callable[[dict], bool]) -> dict:
             return current
 
 
+
 # ----- the quadratic setting -------------------------------------------------------------------------------------
 
 FIXED_MEMORY = 2           # base 1 / (1 - beta) of a fixed memory, in steps
@@ -324,14 +318,16 @@ class Quadratic:
         draws = torch.empty((batch, seeds, *self.shape), dtype=torch.float64).exponential_(generator=generator)
         return (draws - 1).mean(0)
 
-    def training(self, conditions, base: Condition) -> TrainingScale:
-        """The TrainingScale this quadratic realises over ``conditions`` (module docstring)."""
-        batches = [c.batch / base.batch for c in conditions]
-        tokens = [c.tokens / base.tokens for c in conditions]
+    def training(self, conditions, base: Condition, base_relative: bool = False) -> TrainingScale:
+        """The TrainingScale this quadratic realises over ``conditions``. The engine reads A/sigma where every axis is 1
+        (`TrainingScale._dominant`), so ranges are absolute B, D and the ratio is extrapolated there along A's
+        monomial; ``base_relative``: the reading the docs leave open (ranges over the base, the base point's ratio)."""
         mean = Mono() if self.scaling == "fixed" else Mono.of(tokens="-1/2")
-        return TrainingScale(mean, axis_ranges=(("batch", min(batches), max(batches)),
-                                                ("tokens", min(tokens), max(tokens))),
-                             mean_noise_ratio=self.ratio,
+        unit = base if base_relative else Condition(1, 1)
+        point = lambda c: {"batch": c.batch / unit.batch, "tokens": c.tokens / unit.tokens}
+        ranges = tuple((axis, min(point(c)[axis] for c in conditions), max(point(c)[axis] for c in conditions))
+                       for axis in ("batch", "tokens"))
+        return TrainingScale(mean, axis_ranges=ranges, mean_noise_ratio=self.ratio / mean.value(point(base)),
                              innovations=Innovations.GAUSSIAN if self.law == "gaussian" else None)
 
 
@@ -347,21 +343,19 @@ class Rendered:
 
 
 def class_betas(chain: Chain, quad: Quadratic, steps: int) -> tuple[float, float]:
-    """Base betas inside the parameter's declared memory class at a base run of ``steps``: a fixed memory of
-    `FIXED_MEMORY` steps (well inside the run), a slow one of steps / `SLOW_FRACTION` (beta 0 below one step), both moments alike (Lion's
-    sign argument is then its EMA); hybrid: a fixed first and a slow second moment. A base constant, not a rule."""
+    """Base betas inside the parameter's declared memory class at a base run of ``steps`` (a base constant): fixed
+    `FIXED_MEMORY` steps, slow steps / `SLOW_FRACTION` (beta 0 below one step), hybrid a fixed first and slow second."""
     memory = (chain.vectors if quad.vector else chain.transform).memory_class
     fixed, slow = 1 - 1 / FIXED_MEMORY, max(0.0, 1 - SLOW_FRACTION / steps)
-    return {MemoryClass.FIXED: (fixed, fixed), MemoryClass.SLOW: (slow, slow), MemoryClass.HYBRID: (fixed, slow)}[memory]
+    return {MemoryClass.FIXED: (fixed, fixed), MemoryClass.SLOW: (slow, slow),
+            MemoryClass.HYBRID: (fixed, slow)}[memory]
 
 
 def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition, training: TrainingScale,
            mutant: dict[str, Mono] | None = None, base_betas: tuple[float, float] | None = None,
            base_eps: float = BASE_EPS) -> Rendered:
-    """The engine's group for the quadratic's parameter at ``condition`` (base betas: `class_betas`); ``mutant``: a
-    planted extra exponent per rendered quantity ("lr", "eps", "one_minus_beta1", "one_minus_beta2")."""
-    if base.batch != 1:
-        raise ValueError("the base batch must be 1: TrainingScale's A/sigma is then the step's")
+    """The engine's group for the quadratic's parameter at ``condition``; ``mutant``: a planted extra exponent per
+    rendered quantity ("lr", "eps", "one_minus_beta1", "one_minus_beta2")."""
     d = derive_for(GRAPH, chain)
     rules = parameterize(d, chain, training=training)
     name = "b_out" if quad.vector else "W_out"
@@ -387,6 +381,23 @@ def _scaled(group: dict, quantity: str, factor: float) -> dict:
     betas = list(group["betas"])
     betas[index] = 1 - (1 - betas[index]) * factor
     return {**group, "betas": tuple(betas)}
+
+
+def _predicted(rendered: Rendered, quantity: str, kind: str,
+               mutant: dict[str, Mono] | None) -> tuple[Fraction | None, str | None]:
+    """The engine's exponent of ``quantity`` along the path (plus the mutant's), or why there is none."""
+    value = getattr(rendered.rule, quantity)
+    if rendered.undetermined is not None:
+        return None, rendered.undetermined
+    if not isinstance(value, Mono):
+        return None, f"{quantity} rule {value} is not a monomial"
+    return path_exponent(value + (mutant or {}).get(quantity, Mono()), kind), None
+
+
+def engine_exponent(chain: Chain, quad: Quadratic, kind: str, base: Condition, quantity: str = "lr",
+                    factors=(1, 2, 4), base_relative: bool = False) -> tuple[Fraction | None, str | None]:
+    training = quad.training(path(kind, base, factors), base, base_relative)
+    return _predicted(render(chain, quad, base, base, training), quantity, kind, None)
 
 
 def _seed(*parts) -> int:
@@ -441,6 +452,14 @@ def _layout(transform: Transform, quad: Quadratic, seeds: int) -> dict:
     return {"group_ndim": 1, "out_ndim": 1}
 
 
+Measure = Callable[[np.ndarray], np.ndarray]    # log2 multipliers -> (grid, seeds) losses over the initial loss
+
+
+def measured(rendered: Rendered, quad: Quadratic, condition: Condition, base: Condition, quantity: str, seeds: int,
+             seed: int = 0, fixed: dict[str, float] | None = None) -> Measure:
+    return lambda grid: losses(rendered, quad, condition, base, quantity, grid, seeds, seed, fixed)
+
+
 # ----- optima and slopes -----------------------------------------------------------------------------------------
 
 FINE = np.arange(-2.5, 2.51, 0.5)      # log2 grid around the predicted optimum
@@ -448,12 +467,18 @@ COARSE = np.arange(-16.0, 8.01, 1.0)   # log2 grid locating the base optimum
 WINDOW = 2                             # parabola half-window (grid points)
 BOOT = 200
 RECENTRES = 2
+SEEDS = 16                             # the calibrated operating point's seeds
+EDGE = "optimum at the grid's edge"
+LEVEL = 0.05            # per-comparison false-positive level (one-sided: the residual's excess over the band)
+FAMILY = 0.05           # family-wise level of a sweep (Holm over its comparisons)
+MAX_DEGENERATE = 0.05   # largest fraction of bootstrap draws without an interior vertex before a slope is unresolved
+SD_INFLATION = 1.55     # `select_inflation(SGD, calibrated_band(SGD), 12)` (worst: spectrum 2); re-selected in tests
 
 
 @dataclass(frozen=True)
 class Optimum:
     log2_c: float               # the fitted optimum's log2 multiplier on the rendered value
-    draws: np.ndarray           # its seed-bootstrap draws
+    draws: np.ndarray           # its seed-bootstrap draws, nan where a draw has no interior vertex
     reason: str | None = None   # why it is not an interior optimum (then log2_c is the grid's argmin)
 
 
@@ -464,7 +489,7 @@ def _vertex(grid: np.ndarray, mean: np.ndarray) -> tuple[float, str | None]:
     y = np.where(finite, np.log(np.where(finite, mean, 1.0)), np.inf)
     i = int(np.argmin(y))
     if i in (0, len(grid) - 1):
-        return float(grid[i]), "optimum at the grid's edge"
+        return float(grid[i]), EDGE
     lo, hi = max(0, i - WINDOW), min(len(grid), i + WINDOW + 1)
     x, w = grid[lo:hi], y[lo:hi]
     keep = np.isfinite(w)
@@ -473,35 +498,38 @@ def _vertex(grid: np.ndarray, mean: np.ndarray) -> tuple[float, str | None]:
     a, b, _ = np.polyfit(x[keep], w[keep], 2)
     if a <= 0:
         return float(grid[i]), "loss not convex around the optimum"
-    return float(np.clip(-b / (2 * a), x[0], x[-1])), None
+    vertex = -b / (2 * a)
+    if not x[0] <= vertex <= x[-1]:
+        return float(grid[i]), "parabola vertex outside its fit window"
+    return float(vertex), None
 
 
 def fit_optimum(grid: np.ndarray, values: np.ndarray, rng: np.random.Generator) -> Optimum:
     """The parabola optimum of the seed-mean losses, and its seed-bootstrap draws."""
     centre, reason = _vertex(grid, values.mean(1))
     seeds = values.shape[1]
-    draws = np.array([_vertex(grid, values[:, rng.integers(0, seeds, seeds)].mean(1))[0] for _ in range(BOOT)])
-    return Optimum(centre, draws, reason)
+    draws = []
+    for _ in range(BOOT):
+        vertex, why = _vertex(grid, values[:, rng.integers(0, seeds, seeds)].mean(1))
+        draws.append(math.nan if why else vertex)
+    return Optimum(centre, np.array(draws), reason)
 
 
-def optimum(rendered: Rendered, quad: Quadratic, condition: Condition, base: Condition, quantity: str,
-            centre: float, seeds: int, seed: int = 0, fixed: dict[str, float] | None = None) -> Optimum:
+def optimum(measure: Measure, centre: float, rng: np.random.Generator) -> Optimum:
     """The fine-grid optimum around ``centre``, re-centred where it sits at an edge."""
-    rng = np.random.default_rng(_seed(seed, "boot", condition.batch, condition.steps) % 2 ** 32)
     for _ in range(RECENTRES + 1):
         grid = centre + FINE
-        found = fit_optimum(grid, losses(rendered, quad, condition, base, quantity, grid, seeds, seed, fixed), rng)
-        if found.reason != "optimum at the grid's edge":
+        found = fit_optimum(grid, measure(grid), rng)
+        if found.reason != EDGE:
             return found
         centre = found.log2_c
     return found
 
 
-def base_centre(rendered: Rendered, quad: Quadratic, base: Condition, quantity: str, seeds: int, seed: int = 0,
-                fixed: dict[str, float] | None = None) -> float:
-    """The coarse-grid argmin at the base condition (where the fine grids start)."""
+def base_centre(measure: Measure, quantity: str) -> float:
+    """The coarse-grid argmin (where the fine grids start)."""
     grid = COARSE if quantity in ("lr", "eps") else COARSE[COARSE <= 0]
-    mean = losses(rendered, quad, base, base, quantity, grid, seeds, seed, fixed).mean(1)
+    mean = measure(grid).mean(1)
     finite = np.isfinite(mean)
     if not finite.any():
         raise ValueError("every coarse grid point diverged")
@@ -512,31 +540,59 @@ def base_centre(rendered: Rendered, quad: Quadratic, base: Condition, quantity: 
 class Slope:
     quantity: str
     path: str
+    steps: int                      # the base run's
     predicted: Fraction | None      # the engine's exponent along the path (None: undetermined)
     reason: str | None              # the engine's Undetermined reason
     boundary: str | None            # why a condition's optimum is not interior (its slope is then not an exponent)
     residual: float                 # slope of log c* (measured exponent = predicted + residual; raw if undetermined)
-    ci: tuple[float, float]
-    curvature: float                # last minus first segment's slope (0 for a clean power)
-    curvature_ci: tuple[float, float]
+    sd: float                       # bootstrap sd of the residual over its non-degenerate draws (raw)
+    degenerate: float               # fraction of bootstrap draws in which some condition has no interior vertex
     optima: tuple[float, ...]       # log2 c* per condition
 
     @property
     def measured(self) -> float:
         return (float(self.predicted) if self.predicted is not None else 0.0) + self.residual
 
-    def flagged(self, tolerance: float) -> bool:
-        """The whole bootstrap interval of the residual is outside [-tolerance, tolerance] (interior optima only)."""
-        return (self.predicted is not None and self.boundary is None
-                and (self.ci[0] > tolerance or self.ci[1] < -tolerance))
+    @property
+    def unresolved(self) -> bool:
+        return self.degenerate > MAX_DEGENERATE
+
+    def ci(self, level: float = LEVEL) -> tuple[float, float]:
+        half = float(norm.ppf(1 - level / 2)) * self.sd * SD_INFLATION
+        return self.residual - half, self.residual + half
+
+    def p_value(self, tolerance: float) -> float:
+        """Of |residual| <= tolerance: the normal tail of the excess (sd inflated by `SD_INFLATION`) plus every
+        degenerate draw (counted as inside)."""
+        tail = norm.cdf((tolerance - abs(self.residual)) / (self.sd * SD_INFLATION))
+        return min(1.0, float(tail) + self.degenerate)
+
+    def flagged(self, tolerance: float, level: float = LEVEL) -> bool:
+        return (self.predicted is not None and self.boundary is None and not self.unresolved
+                and self.p_value(tolerance) < level)
+
+    def against(self, exponent: float) -> "Slope":
+        """The same measurement read against another predicted exponent."""
+        return dataclasses.replace(self, predicted=exponent, residual=self.measured - exponent)
 
 
-def _ci(x: np.ndarray) -> tuple[float, float]:
-    finite = x[np.isfinite(x)]
-    return (float(np.percentile(finite, 2.5)), float(np.percentile(finite, 97.5))) if finite.size else (math.nan,) * 2
+def _slope(quantity: str, kind: str, base: Condition, conditions, optima: list[Optimum], predicted,
+           reason) -> Slope:
+    x = np.log2([getattr(c, PATHS[kind]) for c in conditions])
+    draws = np.stack([o.draws for o in optima])
+    whole = np.isfinite(draws).all(0)
+    fits = np.polyfit(x, draws[:, whole], 1)[0] if whole.sum() > 1 else np.array([math.nan])
+    boundary = next((f"{c}: {o.reason}" for c, o in zip(conditions, optima) if o.reason), None)
+    points = [o.log2_c for o in optima]
+    return Slope(quantity, kind, base.steps, predicted, reason, boundary, float(np.polyfit(x, points, 1)[0]),
+                 float(np.std(fits, ddof=1)) if fits.size > 1 else math.nan, float(1 - whole.mean()), tuple(points))
 
 
-def slope(chain: Chain, quad: Quadratic, kind: str, base: Condition, quantity: str = "lr", *, seeds: int = 64,
+def _rng(seed: int, condition: Condition) -> np.random.Generator:
+    return np.random.default_rng(_seed(seed, "boot", condition.batch, condition.steps) % 2 ** 32)
+
+
+def slope(chain: Chain, quad: Quadratic, kind: str, base: Condition, quantity: str = "lr", *, seeds: int = SEEDS,
           seed: int = 0, factors=(1, 2, 4), mutant: dict[str, Mono] | None = None,
           base_betas: tuple[float, float] | None = None) -> Slope:
     """The measured slope of ``quantity``'s optimal multiplier along path ``kind``. For a quantity other than lr,
@@ -545,36 +601,40 @@ def slope(chain: Chain, quad: Quadratic, kind: str, base: Condition, quantity: s
     training = quad.training(conditions, base)
     eps = ACTIVE_EPS if quantity == "eps" else BASE_EPS
     rendered = [render(chain, quad, c, base, training, mutant, base_betas, eps) for c in conditions]
+    coarse = lambda q, fixed: measured(rendered[0], quad, base, base, q, max(8, seeds // 4), seed, fixed)
     fixed = None
     if quantity != "lr":
-        lr = base_centre(rendered[0], quad, base, "lr", max(8, seeds // 4), seed)
-        fixed = {"lr": 2.0 ** optimum(rendered[0], quad, base, base, "lr", lr, seeds, seed).log2_c}
-    centre = base_centre(rendered[0], quad, base, quantity, max(8, seeds // 4), seed, fixed)
-    optima = [optimum(r, quad, c, base, quantity, centre, seeds, seed, fixed) for r, c in zip(rendered, conditions)]
-    rule_value = getattr(rendered[0].rule, quantity)
-    undetermined = rendered[0].undetermined
-    predicted = None
-    if undetermined is None and isinstance(rule_value, Mono):
-        predicted = path_exponent(rule_value + (mutant or {}).get(quantity, Mono()), kind)
-    elif undetermined is None:
-        undetermined = f"{quantity} rule {rule_value} is not a monomial"
-    x = np.log2([getattr(c, PATHS[kind]) for c in conditions])
-    points = np.array([o.log2_c for o in optima])
-    draws = np.stack([o.draws for o in optima])
-    fit = lambda y: np.polyfit(x, y, 1)[0]
-    bend = lambda y: (y[-1] - y[-2]) / (x[-1] - x[-2]) - (y[1] - y[0]) / (x[1] - x[0])
-    residual_draws = np.array([fit(draws[:, i]) for i in range(BOOT)])
-    bend_draws = np.array([bend(draws[:, i]) for i in range(BOOT)])
-    boundary = next((f"{c}: {o.reason}" for c, o in zip(conditions, optima) if o.reason), None)
-    return Slope(quantity, kind, predicted, undetermined, boundary, float(fit(points)), _ci(residual_draws),
-                 float(bend(points)), _ci(bend_draws), tuple(points))
+        lr = optimum(measured(rendered[0], quad, base, base, "lr", seeds, seed), base_centre(coarse("lr", None), "lr"),
+                     _rng(seed, base))
+        fixed = {"lr": 2.0 ** lr.log2_c}
+    centre = base_centre(coarse(quantity, fixed), quantity)
+    optima = [optimum(measured(r, quad, c, base, quantity, seeds, seed, fixed), centre, _rng(seed, c))
+              for r, c in zip(rendered, conditions)]
+    return _slope(quantity, kind, base, conditions, optima, *_predicted(rendered[0], quantity, kind, mutant))
 
 
 # ----- the closed form (heavy-ball SGD on the quadratic) ----------------------------------------------------------
 
+def _heavy_ball(rendered: Rendered, quad: Quadratic) -> None:
+    """Raise unless the group's executed step is the closed form's: m <- beta m + g, W <- W - lr m."""
+    lr, beta = rendered.group["lr"], rendered.group["betas"][0]
+    generator = torch.Generator().manual_seed(1)
+    expected = torch.randn((1, *quad.shape), generator=generator, dtype=torch.float64)
+    p = expected.clone().requires_grad_(True)
+    optimizer = EngineOptimizer([{**rendered.group, "params": [p], **_layout(rendered.group["transform"], quad, 1)}])
+    m = torch.zeros_like(expected)
+    for _ in range(3):
+        p.grad = torch.randn(expected.shape, generator=generator, dtype=torch.float64)
+        optimizer.step()
+        m = beta * m + p.grad
+        expected = expected - lr * m
+    if not torch.allclose(p.detach(), expected, rtol=1e-10, atol=1e-12):
+        raise ValueError(f"the closed form is heavy ball; {rendered.group['transform'].name}'s executed step is not")
+
+
 def exact_loss(quad: Quadratic, condition: Condition, base: Condition, lr: float, beta: float) -> float:
-    """E L_K / L_0 for `Identity`'s executed step (m <- beta m + g, W <- W - lr m) by the exact second-moment
-    recursion of the linear system (exact for any noise law of the stated variance, sigma^2 / B per entry)."""
+    """E L_K / L_0 of heavy ball (m <- beta m + g, W <- W - lr m) by the exact second-moment recursion of the linear
+    system (exact for any noise law of variance sigma^2 / B per entry)."""
     tokens_ratio = condition.tokens / base.tokens
     h = quad.curvature(tokens_ratio).flatten().numpy()
     offset2 = (quad.offset(tokens_ratio) ** 2).reshape(quad.n, -1).sum(1).numpy()
@@ -590,146 +650,256 @@ def exact_loss(quad: Quadratic, condition: Condition, base: Condition, lr: float
     return total / (float((h * offset2).sum()) / 2) if math.isfinite(total) else math.inf
 
 
+def exact_measure(rendered: Rendered, quad: Quadratic, condition: Condition, base: Condition) -> Measure:
+    """`measured`'s infinite-seed limit for heavy ball: the closed form at each grid point (one column)."""
+    lr, beta = rendered.group["lr"], rendered.group["betas"][0]
+    return lambda grid: np.array([[exact_loss(quad, condition, base, lr * 2.0 ** m, beta)] for m in grid])
+
+
 def exact_optimum(quad: Quadratic, condition: Condition, base: Condition, rendered: Rendered) -> float:
     """log2 of the exact optimal lr multiplier on the rendered heavy-ball group."""
-    from scipy.optimize import minimize_scalar
-
     lr, beta = rendered.group["lr"], rendered.group["betas"][0]
     loss = lambda m: math.log(exact_loss(quad, condition, base, lr * 2.0 ** m, beta))
     grid = np.arange(-20.0, 10.01, 0.5)
-    values = np.array([loss(m) for m in grid])
-    i = int(np.argmin(values))
+    i = int(np.argmin([loss(m) for m in grid]))
     if i in (0, len(grid) - 1):
         raise ValueError("exact optimum outside the search range")
     return float(minimize_scalar(loss, bounds=(grid[i - 1], grid[i + 1]), method="bounded",
                                  options={"xatol": 1e-6}).x)
 
 
-def exact_residual(quad: Quadratic, kind: str, base: Condition, factors=(1, 2, 4),
-                   mutant: dict[str, Mono] | None = None) -> tuple[float, tuple[float, ...]]:
-    """The exact slope of log2 c* for heavy-ball SGD along the path (its finite-grid departure from the engine's
-    exponent), and the exact log2 c* per condition."""
-    chain = Chain(next(t for t in executed_transforms() if t.name == "sgd"))
+@dataclass(frozen=True)
+class Exact:
+    """A heavy-ball chain's lr residual along a path, in closed form."""
+    predicted: Fraction | None      # the engine's lr exponent (None: undetermined; residuals are then raw slopes)
+    exact: float                    # slope of log2 c* at the exact optimum
+    estimate: float                 # slope of the estimator's infinite-seed limit (same grids, parabola, re-centring)
+    optima: tuple[float, ...]       # exact log2 c* per condition
+
+
+def exact_residuals(chain: Chain, quad: Quadratic, kind: str, base: Condition, factors=(1, 2, 4),
+                    mutant: dict[str, Mono] | None = None) -> Exact:
     conditions = path(kind, base, factors)
     training = quad.training(conditions, base)
-    optima = tuple(exact_optimum(quad, c, base, render(chain, quad, c, base, training, mutant)) for c in conditions)
+    rendered = [render(chain, quad, c, base, training, mutant) for c in conditions]
+    _heavy_ball(rendered[0], quad)
+    measures = [exact_measure(r, quad, c, base) for r, c in zip(rendered, conditions)]
+    centre = base_centre(measures[0], "lr")
+    estimates = [optimum(m, centre, np.random.default_rng(0)) for m in measures]
+    if any(o.reason for o in estimates):
+        raise ValueError(f"the estimator's limit has no interior optimum: {[o.reason for o in estimates]}")
+    optima = tuple(exact_optimum(quad, c, base, r) for r, c in zip(rendered, conditions))
     x = np.log2([getattr(c, PATHS[kind]) for c in conditions])
-    return float(np.polyfit(x, optima, 1)[0]), optima
+    fit = lambda y: float(np.polyfit(x, y, 1)[0])
+    return Exact(_predicted(rendered[0], "lr", kind, mutant)[0], fit(optima), fit([o.log2_c for o in estimates]),
+                 optima)
 
 
-# ----- comparisons, calibration and the named cases ---------------------------------------------------------------
+# ----- the band, comparisons, calibration and the named cases -----------------------------------------------------
 
-SCALE_UP = 4        # the larger base run's steps over the smaller's
-SHRINK = 0.5        # a residual shrinking at least like K^-1/2 over SCALE_UP x the steps is finite-size
+SCALE_UP = 4            # the larger base run's steps over the smaller's
+FUZZ_STEPS = 32         # the smaller base run of `fuzz` (the band is calibrated here and at SCALE_UP x)
+ONE_STEP_SEEDS = 4096   # one step's loss change is O(ratio^2): many cheap seeds
+CALIBRATION = (*(Quadratic(ratio=r) for r in (0.05, 0.1, 0.2)), Quadratic(spectrum=2.0),
+               Quadratic(law=SKEWED_LAW, ratio=0.2), Quadratic(vector=True), Quadratic(n=4, spectrum=0.5))
+ONE_STEP_CALIBRATION = tuple(Quadratic(scaling="fixed", ratio=r) for r in (0.02, 0.05, 0.1))
+HELD_OUT = (Quadratic(spectrum=1.0), Quadratic(law=SKEWED_LAW), Quadratic(vector=True, n=16),
+            Quadratic(n=16, spectrum=0.5, ratio=0.05))
+ONE_STEP_FACTORS = (1, 2, 4, 8)
+
+
+@dataclass(frozen=True)
+class Band:
+    """Per base-run steps: the largest |residual| a correct exponent shows through the estimator."""
+    by_steps: tuple[tuple[int, float], ...]
+
+    def __call__(self, steps: int) -> float:
+        found = dict(self.by_steps)
+        if steps not in found:
+            raise ValueError(f"the band is not calibrated at {steps} base steps")
+        return found[steps]
+
+
+def calibrated_band(chain: Chain, steps=(FUZZ_STEPS, SCALE_UP * FUZZ_STEPS)) -> Band:
+    """Selected on `CALIBRATION` with the heavy-ball ``chain``: per base steps the largest |estimate - engine| over
+    both paths (finite size plus grid bias). At one step (p11's setting, no engine-correct reference) only the grid
+    bias: the largest |estimate - exact| on `ONE_STEP_CALIBRATION` along fixed_steps."""
+    multi = [(k, max(abs(e.estimate) for q in CALIBRATION for kind in ("fixed_tokens", "fixed_batch")
+                     for e in [exact_residuals(chain, q, kind, Condition(1, k))]))
+             for k in steps]
+    one = max(abs(e.estimate - e.exact) for q in ONE_STEP_CALIBRATION
+              for e in [exact_residuals(chain, q, "fixed_steps", Condition(1, 1), ONE_STEP_FACTORS)])
+    return Band((*multi, (1, one)))
 
 
 @dataclass(frozen=True)
 class Comparison:
-    """One quantity's slope along one path at a base run of K0 and SCALE_UP x K0 steps."""
+    """One quantity's slope along one path at base runs of K0 and SCALE_UP x K0 steps; the larger decides."""
     small: Slope
     large: Slope
-    tolerance: float
+    band: Band
+    level: float = LEVEL
+
+    @property
+    def p_value(self) -> float:
+        return self.large.p_value(self.band(self.large.steps))
 
     @property
     def verdict(self) -> str:
-        """"undetermined" (the engine's reason in ``large.reason``); "no interior optimum" (``boundary``);
-        "consistent": the larger run's residual interval meets the band; "mismatch": both runs' intervals miss it and
-        the residual does not shrink; else "shrinking"."""
+        """"undetermined" (the engine's reason in ``large.reason``), "no interior optimum", "unresolved" (more than
+        `MAX_DEGENERATE` degenerate draws), else "mismatch" when the larger run's residual leaves the band at
+        ``level``, "consistent" otherwise."""
         if self.large.predicted is None:
             return "undetermined"
-        if self.small.boundary or self.large.boundary:
+        if self.large.boundary:
             return "no interior optimum"
-        if not self.large.flagged(self.tolerance):
-            return "consistent"
-        persists = abs(self.large.residual) > SHRINK * abs(self.small.residual)
-        return "mismatch" if self.small.flagged(self.tolerance) and persists else "shrinking"
+        if self.large.unresolved:
+            return "unresolved"
+        return "mismatch" if self.p_value < self.level else "consistent"
+
+    @property
+    def trend(self) -> str | None:
+        """A mismatch's "growing" (inside the band at K0) or "persistent"; None when K0 has no resolved optimum."""
+        if self.verdict != "mismatch" or self.small.boundary or self.small.unresolved:
+            return None
+        return "persistent" if self.small.flagged(self.band(self.small.steps), self.level) else "growing"
 
 
-def compare(chain: Chain, quad: Quadratic, kind: str, steps: int, tolerance: float, quantity: str = "lr",
-            **kwargs) -> Comparison:
-    """`slope` at base runs of ``steps`` and SCALE_UP x ``steps`` (batch 1), gated at ``tolerance``."""
+def compare(chain: Chain, quad: Quadratic, kind: str, steps: int, band: Band, quantity: str = "lr",
+            level: float = LEVEL, **kwargs) -> Comparison:
+    """`slope` at base runs of ``steps`` and SCALE_UP x ``steps`` (batch 1)."""
     return Comparison(*(slope(chain, quad, kind, Condition(1, k), quantity, **kwargs)
-                        for k in (steps, SCALE_UP * steps)), tolerance)
+                        for k in (steps, SCALE_UP * steps)), band, level)
 
 
-ONE_STEP_SEEDS = 4096     # one step's loss change is O(ratio^2): many cheap seeds
-CALIBRATION = tuple(Quadratic(ratio=r) for r in (0.05, 0.1, 0.2))
-HELD_OUT = (Quadratic(spectrum=1.0), Quadratic(law=SKEWED_LAW), Quadratic(vector=True, n=16),
-            Quadratic(n=16, spectrum=0.5, ratio=0.05))
+def holm(p_values: list[float], family: float = FAMILY) -> list[bool]:
+    """Holm's step-down rejections at family-wise level ``family``."""
+    rejected = [False] * len(p_values)
+    for rank, i in enumerate(sorted(range(len(p_values)), key=p_values.__getitem__)):
+        if p_values[i] >= family / (len(p_values) - rank):
+            break
+        rejected[i] = True
+    return rejected
 
 
-def finite_grid_tolerance(quads=CALIBRATION, steps=(64, 256), kinds=("fixed_tokens", "fixed_batch")) -> float:
-    """The largest exact departure of heavy-ball SGD's c* slope from the engine's exponent (0) over calibration
-    quadratics: the finite-grid bias a correct exponent shows on this grid."""
-    return max(abs(exact_residual(q, kind, Condition(1, k))[0]) for q in quads for k in steps for kind in kinds)
+def _runs(chain: Chain, quads, band: Band, repeats: int, steps: int, seeds: int, first_seed: int) -> list[tuple]:
+    """``repeats`` comparisons per quadratic and path, each with the estimator's infinite-seed residual per steps."""
+    runs = []
+    for q in quads:
+        for kind in ("fixed_tokens", "fixed_batch"):
+            limits = {k: exact_residuals(chain, q, kind, Condition(1, k)).estimate for k in (steps, SCALE_UP * steps)}
+            runs += [(q, kind, seed, compare(chain, q, kind, steps, band, seeds=seeds, seed=first_seed + seed), limits)
+                     for seed in range(repeats)]
+    return runs
+
+
+def _errors(runs) -> list[float]:
+    """|residual - infinite-seed residual| / bootstrap sd of every resolved interior slope."""
+    return [abs(s.residual - limits[s.steps]) / s.sd for *_, c, limits in runs for s in (c.small, c.large)
+            if s.boundary is None and not s.unresolved]
+
+
+def select_inflation(chain: Chain, band: Band, repeats: int, steps: int = FUZZ_STEPS, seeds: int = SEEDS) -> float:
+    """Selected on `CALIBRATION`: the smallest factor on the bootstrap sd (at least 1, rounded up to 0.05) at which
+    `Slope.ci` covers the infinite-seed residual at 1 - `LEVEL` on every calibration quadratic."""
+    worst = max(float(np.quantile(_errors(_runs(chain, (q,), band, repeats, steps, seeds, 3000)), 1 - LEVEL))
+                for q in CALIBRATION)
+    return max(1.0, math.ceil(worst / float(norm.ppf(1 - LEVEL / 2)) * 20) / 20)
+
+
+def held_out_rates(chain: Chain, band: Band, repeats: int, steps: int = FUZZ_STEPS, seeds: int = SEEDS) -> dict:
+    """On `HELD_OUT` with the heavy-ball ``chain`` (its exponents right up to the band): the false-positive rate of
+    `Comparison.verdict` and the coverage of `Slope.ci` for the infinite-seed residual, with Clopper-Pearson
+    intervals; unjudged comparisons counted by verdict."""
+    runs = _runs(chain, HELD_OUT, band, repeats, steps, seeds, 1000)
+    rows = [{"quad": repr(q), "path": kind, "seed": seed, "verdict": c.verdict, "p": c.p_value,
+             "residual": c.large.residual, "ci": c.large.ci(), "limit": limits[c.large.steps]}
+            for q, kind, seed, c, limits in runs]
+    errors = _errors(runs)
+    covered = sum(e <= float(norm.ppf(1 - LEVEL / 2)) * SD_INFLATION for e in errors)
+    judged = [r for r in rows if r["verdict"] in ("mismatch", "consistent")]
+    false = sum(r["verdict"] == "mismatch" for r in judged)
+    return {"steps": steps, "seeds": seeds, "level": LEVEL, "inflation": SD_INFLATION, "band": band(steps * SCALE_UP),
+            "rows": rows, "not_judged": dict(Counter(r["verdict"] for r in rows if r not in judged)),
+            "false_positives": false, "judged": len(judged), "fpr_cp": clopper_pearson(false, len(judged)),
+            "covered": covered, "slopes": len(errors), "coverage_cp": clopper_pearson(covered, len(errors))}
+
+
+def power_curve(chain: Chain, band: Band, offsets=("1/20", "1/10", "1/5", "1/2"), repeats: int = 8,
+                quad: Quadratic = Quadratic(), kind: str = "fixed_tokens", steps: int = FUZZ_STEPS) -> list[dict]:
+    """The mismatch rate of a planted extra lr exponent along the path per offset, with Clopper-Pearson intervals."""
+    rows = []
+    for offset in offsets:
+        mutant = {"lr": Mono.of(**{"tokens" if kind == "fixed_batch" else "batch": offset})}
+        verdicts = [compare(chain, quad, kind, steps, band, mutant=mutant, seed=2000 + s).verdict
+                    for s in range(repeats)]
+        fired = verdicts.count("mismatch")
+        rows.append({"offset": offset, "fired": fired, "n": repeats, "cp": clopper_pearson(fired, repeats),
+                     "verdicts": dict(Counter(verdicts))})
+    return rows
 
 
 @dataclass(frozen=True)
 class Case:
-    """A pro-answer claim or a precondition probe: the chain, the setting, and what each source predicts."""
+    """A pro-answer claim or an engine rule as a runnable measurement: the chain, the setting and the claim."""
     name: str
     chain: Chain
     quad: Quadratic
     kind: str
     steps: int
-    claim: str                      # the pro answer's (or closed form's) prediction, as text
+    claim: str                      # the pro answer's prediction, as text
     claimed: float | None           # its exponent along the path's variable
     factors: tuple[int, ...] = (1, 2, 4)
-    seeds: int = 64
+    seeds: int = SEEDS
 
 
 def named_cases() -> tuple[Case, ...]:
-    """The pro answers' optimizer claims (`git show origin/pro-answers:pro_answers/p9.txt`, p11.txt) and the
-    fixed-memory classes, as runnable cases."""
+    """The pro answers' optimizer claims (`git show origin/pro-answers:pro_answers/p9.txt`, p11.txt), the fixed and
+    hybrid memory classes, and the TrainingScale input-reading gap (`Quadratic.training`)."""
     from tensor_engine import ADAM, LION, MUON, SGD
     from tensor_engine.calculus import Elementwise, Orthogonal
 
-    sign_slow = Chain(Elementwise(damped=False, memory_class="slow"))
+    steps = SCALE_UP * FUZZ_STEPS
     one_step = Quadratic(scaling="fixed", ratio=0.05)
     return (
-        Case("p9 sign after a slow EMA", sign_slow, Quadratic(), "fixed_batch", 64,
-             "p9 Thm 14: lr ~ K^-1 at fixed B (K^-1/2 not tight)", -1.0),
+        Case("p9 sign after a slow EMA", Chain(Elementwise(damped=False, memory_class="slow")), Quadratic(),
+             "fixed_batch", steps, "p9 Thm 14: lr ~ K^-1 at fixed B (K^-1/2 not tight)", -1.0),
         *(Case(f"p11 one step, {name} (d={d})", chain, one_step, "fixed_steps", 1,
-               f"p11 Thm 5.1: one-step eta* ~ B^((d+1)/2) below the noise scale, d={d}", (d + 1) / 2, (1, 2, 4, 8),
-               ONE_STEP_SEEDS)
+               f"p11 Thm 5.1: one-step eta* ~ B^((d+1)/2) below the noise scale, d={d}", (d + 1) / 2,
+               ONE_STEP_FACTORS, ONE_STEP_SEEDS)
           for name, chain, d in (("sgd", SGD, 1), ("adam", ADAM, 0), ("lion", LION, 0), ("muon", MUON, 0))),
-        *(Case(f"fixed-beta {name}", chain, Quadratic(), kind, 64, "no pro claim; the engine's rule", None)
+        *(Case(f"fixed-beta {name}", chain, Quadratic(), kind, steps, "no pro claim; the engine's rule", None)
           for name, chain in (("adam", Chain(Elementwise(memory_class="fixed"))), ("lion", LION),
                               ("muon (momentum 0.5)", Chain(Orthogonal(momentum=0.5))),
                               ("adam hybrid", Chain(Elementwise(memory_class="hybrid"))))
           for kind in ("fixed_tokens", "fixed_batch")),
+        Case("input reading: fixed A, A / (sigma / sqrt D) from 4.5 to 9.1", SGD,
+             Quadratic(scaling="fixed", ratio=0.4), "fixed_batch", steps,
+             "no pro claim; the engine's two readings of mean_noise_ratio", None),
     )
 
 
-def run_case(case: Case, tolerance: float) -> dict:
-    """A case's engine prediction, claim and measurement, each prediction judged like `Slope.flagged`."""
-    found = slope(case.chain, case.quad, case.kind, Condition(1, case.steps), seeds=case.seeds, factors=case.factors)
-    lo, hi = (found.ci[0] + (float(found.predicted) if found.predicted is not None else 0.0),
-              found.ci[1] + (float(found.predicted) if found.predicted is not None else 0.0))
+def run_case(case: Case, band: Band) -> dict:
+    """A case's measurement judged against the engine's exponent (under both input readings) and the claim."""
+    base = Condition(1, case.steps)
+    found = slope(case.chain, case.quad, case.kind, base, seeds=case.seeds, factors=case.factors)
+    relative, relative_reason = engine_exponent(case.chain, case.quad, case.kind, base, factors=case.factors,
+                                                base_relative=True)
 
     def judge(exponent):
-        if exponent is None or found.boundary:
+        if exponent is None or found.boundary or found.unresolved:
             return None
-        return "consistent" if lo - tolerance <= exponent <= hi + tolerance else "mismatch"
+        return "mismatch" if found.against(float(exponent)).flagged(band(case.steps)) else "consistent"
 
-    return {"case": case.name, "path": case.kind, "engine": None if found.predicted is None else str(found.predicted),
-            "engine_reason": found.reason, "boundary": found.boundary, "claim": case.claim, "measured": found.measured,
-            "ci": (lo, hi),
-            "bend": found.curvature, "bend_ci": found.curvature_ci,
-            "engine_verdict": judge(None if found.predicted is None else float(found.predicted)),
-            "claim_verdict": judge(case.claimed)}
-
-
-def precondition_probe(scaling: str, kind: str, steps: int = 64) -> tuple[Fraction, float]:
-    """(engine exponent, exact heavy-ball SGD exponent) of the optimal lr along a path on a quadratic of the same
-    TrainingScale as "force" but another ``scaling``: whether the TrainingScale fixes the exponent."""
-    from tensor_engine import SGD
-
-    quad, base = Quadratic(scaling=scaling, ratio=0.1), Condition(1, steps)
-    residual, _ = exact_residual(quad, kind, base)
-    conditions = path(kind, base)
-    predicted = path_exponent(render(SGD, quad, base, base, quad.training(conditions, base)).rule.lr, kind)
-    return predicted, float(predicted) + residual
+    lo, hi = found.ci()
+    shift = found.measured - found.residual
+    return {"case": case.name, "path": case.kind, "steps": case.steps, "seeds": case.seeds, "band": band(case.steps),
+            "engine": None if found.predicted is None else str(found.predicted), "engine_reason": found.reason,
+            "engine_base_relative": None if relative is None else str(relative),
+            "engine_base_relative_reason": relative_reason, "boundary": found.boundary,
+            "degenerate": found.degenerate, "claim": case.claim, "measured": found.measured,
+            "ci": (lo + shift, hi + shift), "engine_verdict": judge(found.predicted),
+            "engine_base_relative_verdict": judge(relative), "claim_verdict": judge(case.claimed)}
 
 
 def stacked_matches_members(chain: Chain, quad: Quadratic, steps: int = 4, seeds: int = 3) -> bool:
@@ -752,11 +922,12 @@ def stacked_matches_members(chain: Chain, quad: Quadratic, steps: int = 4, seeds
     return torch.allclose(*results, rtol=1e-10, atol=1e-12)
 
 
-def fuzz(seed: int, attempts: int, tolerance: float, *, steps: int = 32, seeds: int = 16,
-         kinds=("fixed_tokens", "fixed_batch")) -> dict:
-    """A seeded sweep: each accepted executable chain compared along ``kinds`` on the default quadratic; each
-    mismatch shrunk to a minimal chain. Refusals at construction, scheduling or execution are counted by reason; a
-    shipped step that fails at run time is kept with its chain."""
+def fuzz(seed: int, attempts: int, band: Band, *, steps: int = FUZZ_STEPS, seeds: int = SEEDS,
+         kinds=("fixed_tokens", "fixed_batch"), family: float = FAMILY) -> dict:
+    """A seeded sweep: each accepted executable chain compared along ``kinds`` on the default quadratic, mismatches
+    decided by Holm at ``family`` over the sweep's judged comparisons and each shrunk to a minimal chain (at the
+    Bonferroni level). Refusals at construction, scheduling or execution are counted by reason; a shipped step that
+    fails at run time is kept with its chain."""
     found = sweep(seed, attempts)
     refused, rows, crashed = Counter(found.rejections), [], []
     quad = Quadratic()
@@ -768,21 +939,26 @@ def fuzz(seed: int, attempts: int, tolerance: float, *, steps: int = 32, seeds: 
             continue
         for kind in kinds:
             try:
-                result = compare(chain, quad, kind, steps, tolerance, seeds=seeds)
+                result = compare(chain, quad, kind, steps, band, seeds=seeds)
             except (ValueError, NotImplementedError) as error:
                 refused[_reason(error)] += 1
                 break
             except RuntimeError as error:       # the shipped step failed: a finding, kept with its chain
                 crashed.append({"spec": spec, "path": kind, "error": _reason(error)})
                 break
-            row = {"spec": spec, "name": transform.name, "path": kind, "verdict": result.verdict,
-                   "predicted": None if result.large.predicted is None else str(result.large.predicted),
-                   "residual": result.large.residual, "ci": result.large.ci, "small_residual": result.small.residual,
-                   "reason": result.large.reason, "boundary": result.large.boundary or result.small.boundary,
-                   "bend": result.large.curvature}
-            if result.verdict == "mismatch":
-                fails = lambda s, kind=kind: compare(build(s), quad, kind, steps, tolerance,
-                                                     seeds=seeds).verdict == "mismatch"
-                row["minimal"] = shrink_chain(spec, fails)
-            rows.append(row)
-    return {"rows": rows, "refused": dict(refused), "crashed": crashed, "chains": len(found.chains)}
+            rows.append({"spec": spec, "name": transform.name, "path": kind, "verdict": result.verdict,
+                         "p": result.p_value if result.verdict in ("mismatch", "consistent") else None,
+                         "trend": result.trend,
+                         "predicted": None if result.large.predicted is None else str(result.large.predicted),
+                         "residual": result.large.residual, "ci": result.large.ci(),
+                         "small_residual": result.small.residual, "degenerate": result.large.degenerate,
+                         "reason": result.large.reason, "boundary": result.large.boundary})
+    judged = [r for r in rows if r["verdict"] in ("mismatch", "consistent")]
+    for row, rejected in zip(judged, holm([r["p"] for r in judged], family)):
+        row["family_verdict"] = "mismatch" if rejected else "consistent"
+        if rejected:
+            fails = lambda s, kind=row["path"]: compare(build(s), quad, kind, steps, band, seeds=seeds,
+                                                        level=family / len(judged)).verdict == "mismatch"
+            row["minimal"] = shrink_chain(row["spec"], fails)
+    return {"rows": rows, "refused": dict(refused), "crashed": crashed, "chains": len(found.chains),
+            "family": family, "judged": len(judged)}
