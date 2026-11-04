@@ -56,7 +56,6 @@ FILE_TIMES = Path(__file__).with_name("file_times.json")
 # cases of the function staying in the fast tier.
 SLOW = frozenset(f"tests/{name}" for name in (
     "test_attention_coherence.py::test_the_statistic_fires_on_a_coherent_stack",
-    "test_batch_norm_statistics.py::test_width_slopes_match_the_engine_under_batch_statistics",   # 27 s, 6 s
     "test_behaviour_dump.py::test_derivation_behaviour_matches_golden",
     "test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden",
     "test_claims_adam_batch.py::test_adam_batch_limit",
@@ -133,8 +132,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_frontier_replicas_kimi_k3.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_kimi_k3.py::test_rms_matched_muon_does_not_transfer_across_width_on_its_own",
     "test_frontier_replicas_kimi_k3.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_fused_slices.py::test_fused_projection_is_the_separate_rule_up_to_exchanges",       # 30 s
-    "test_fused_slices.py::test_starved_value_slice_moves_the_stream_less_than_the_separate_one",  # 26 s
+    "test_fused_slices.py::test_a_depth_stacked_fused_projection_is_checked_along_both_axes",  # 134 s: the solve
     "test_gpu_experiment_smoke.py::test_gpu_harness_cpu_smoke[experiments.frontier_transfer-arguments2-smoke wrote]",
     "test_gpu_experiment_smoke.py::"
     "test_gpu_harness_cpu_smoke[experiments.lora_coord_check-arguments0-coord-median h.3.c_out]",
@@ -206,7 +204,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_rules_data.py::test_a_derivation_note_does_not_block_provenance",
     "test_rules_data.py::test_coupled_envelope_round_trip",
     "test_rules_data.py::test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count",
-    "test_scalar_temperature.py::test_capped_temperature_step_conforms_and_a_wrong_lr_is_detected[adam]",
     "test_sde_post_filter.py::test_fixed_beta_transfer_prediction_and_measurements",
     "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor-deep_modern]",
     "test_second_moment.py::test_derive_and_execute_on_zoo_models[adafactor_relative_matrices-deep_modern]",
@@ -220,7 +217,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_streammix.py::test_declared_sinkhorn_iteration_growth_contracts_the_mixing_gradient[True]",
     "test_streammix.py::test_hyper_residual_derived_multiplier_and_depth_rules",
     "test_streammix.py::test_hyper_residual_reports_the_executed_mixing",
-    "test_tied_head_gauge.py::test_measured_gauge_equivalence",
     "test_tp_exact_zeros.py::test_the_first_read_gate_gradient_is_the_eps_term",
     "test_tp_exact_zeros.py::test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero",
     "test_tp_limit.py::test_four_adam_steps_of_a_deep_transformer_match_the_executed_network",

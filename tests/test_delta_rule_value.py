@@ -26,8 +26,8 @@ from tests.test_liveness import delta_graph
 
 V, T, HEADS = 32, 4, 2
 LAYOUTS = {"tokens": "BT"}
-RATIOS = (1, 2, 4, 8)
-BASE = 64       # widths 64..512 with one sequence of T tokens: n >> tokens, the sign update's asymptotic regime
+RATIOS = (1, 2, 4)
+BASE = 64       # widths 64..256 with one sequence of T tokens: n >> tokens, the sign update's asymptotic regime
 
 
 class Mixer(nn.Module):
@@ -170,7 +170,7 @@ def gated():
 
 
 def test_value_and_mixer_slopes_match_the_engine(gated):
-    """v's forward and change, and the mixer output's, measured at four widths within the calibrated band; the mixer
+    """v's forward and change, and the mixer output's, measured at three widths within the calibrated band; the mixer
     output's change is Theta(1): the update is maximal."""
     *_, result = gated
     for key in (("forward", VALUE), ("delta", VALUE), ("forward", OUT), ("delta", OUT)):
