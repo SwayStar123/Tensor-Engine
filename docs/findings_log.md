@@ -3,6 +3,12 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-04 — A raw softmax top-k's routed change along experts is not selection switching
+
+With the selection held through the measured passes (task 34), the routed change of the raw softmax top-k case still
+measures -0.16 (Adam) and -0.28 (Muon) for the engine's -1, as unheld: switching contributes nothing. The
+order-statistic factor (about +0.5) leaves +0.3 to +0.4 underived (`feature_softmax.ROUTED_CHANGE`, was `SWITCHING`).
+
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 
 The 16-pair t over every row with an order had power 10/60 on the dropout logits' residue: Bonferroni over the
