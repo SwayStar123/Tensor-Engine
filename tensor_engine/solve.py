@@ -1884,6 +1884,8 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     with _certifying():
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
+            from .parts import issues       # cycle: parts reads solve's LP
+            derivation.issues.extend(issues(derivation))
         _report_balls(graph, derivation)
         derivation.param_stated = backward_regimes(graph, derivation.assumptions, derivation.scales)
         held, by_param = _held_stated(graph, derivation)
