@@ -311,6 +311,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 
             inputs, targets = batch_and_targets()
             opt.zero_grad()
+            masks = torch.get_rng_state()           # the after-step forward redraws the same random ops (dropout)
             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
             _mean_loss(graph, logits, targets, batch).backward()
             # the mean's batch x T, rescaling tensor gradients to the summed loss's
@@ -325,6 +326,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     acc.setdefault(("param", name), []).append(p.grad.pow(2).mean().item())
             before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
             opt.step()
+            torch.set_rng_state(masks)
             with torch.no_grad():
                 _, rec2 = model(None, record=True, inputs=inputs)
             for name, xs in rec2.items():
