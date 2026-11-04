@@ -19,60 +19,58 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidates are in the audit PR body.
 
 1. **Wrong result.** None open: the init-law and Shampoo / SOAP rank items are fixed (`docs/done.md`; P0.5 (e)
-   remains); the anytime-lr item went with the lr-free removal.
+   remains).
 2. **Overstated or silent.**
    - `EngineOptimizer` fills a group without eps with `DEFAULT_EPS = 1e-12` (torch_optim.py:39); require eps on damped
      groups, as betas are.
-   - Conformance opt-outs (`off(..., expected=)`, tests/test_conformance.py:29; `ConformanceCase.expected`) skip named
+   - Conformance opt-outs (`off(..., expected=)`, tests/test_conformance.py:33; `ConformanceCase.expected`) skip named
      checks in both directions. The derivation should mark stated bounds; test them one-sided.
-   - Conformance tolerances are hand literals (`Check.exceeds(tol)`, validate.py:113; 0.1-0.4 across tests;
+   - Conformance tolerances are hand literals (`Check.exceeds(tol)`, validate.py:114; 0.1-0.4 across tests;
      experiments/release/coord.py:16; tests/test_executor.py 5%). Give `Check` a fitted SE; gate at k·SE plus a stated
      finite-size allowance.
-   - `adam_noise.EXACT_STEPS = 40` and `remainder`'s lags ≤ 10 (adam_noise.py:36, :126) are tuned for b1 = 0.9; at
-     (0.99, 0.999) the floor is 3.3x below the measured gap. Scale both with 1/(1 - b1).
-   - Extent and RMS exponents are read as power laws from two builds (`_exponent_reading`, frontend.py:1662, :2504),
+   - Extent and RMS exponents are read as power laws from two builds (`_exponent_reading`, frontend.py:1684, :2527),
      so clamped sizes pass. State it or add a third build per axis. Extends P0.10.
-   - `step_constants()` renders first steps at `DEFAULT_BETAS` (step_constants.py:1233), which AdEMAMix's first step
-     reads, unstated; `walk.BETAS` (walk.py:41) duplicates it. Take `betas`, record them in `stated`.
-   - `group_constants(by="rms"/"greedy")` (step_constants.py:1095) returns ratios of one-sided bounds as lr
+   - `step_constants()` renders first steps at `DEFAULT_BETAS` (step_constants.py:1230), which AdEMAMix's first step
+     reads, unstated. Take `betas`, record them in `stated`.
+   - `group_constants(by="rms"/"greedy")` (step_constants.py:1094) returns ratios of one-sided bounds as lr
      multipliers. Drop them or carry the bound direction.
    - Soundness x* is tied to `derive_for` only at k ≤ 4 (tests/test_claims_soundness.py:18, :27) for a claim at
      every k. Extend the range or state it.
 3. **Code smell.**
-   - Manifolds dispatched by `"stiefel"` / `"spectral_ball"` strings (torch_optim.py:290, :609; tangent.py:43;
+   - Manifolds dispatched by `"stiefel"` / `"spectral_ball"` strings (torch_optim.py:114, :172; tangent.py:43;
      lipschitz.py:694); damping.py:142 restates `Manifold.noise_powers`. Move retraction, checks and degree onto
      `Constraint` / `Manifold`.
-   - Ops selected by concrete class outside their rules: own_rows.py:93 (`Linear.kind`), primitives/base.py:596
+   - Ops selected by concrete class outside their rules: own_rows.py:93 (`Linear.kind`), primitives/base.py:635
      (`isinstance(self, Gather)`).
-   - Cross-primitive reaches: primitives/keymask.py:96 mutates its producer's `keys`; primitives/attend.py:49
-     (`kind != "contract"`); score_clip.py:99 (`kind == "concat"`). Add a score-producer description hook.
+   - Cross-primitive reaches: a consumer's read updates its contraction's `attrs` (`base.read_pairs`,
+     primitives/base.py:1210); score_clip.py:99 (`kind == "concat"`). Add a score-producer description hook.
    - claims/coefficient_certificates.py:1535-1600 restates the SGD / Adam / Muon step laws and per-op changes; :157-176
      keys activation sups by name. Move them to transform, primitive and `Activation` metadata.
    - Encoding strings `"one_hot"` / `"position_index"` / `"dense"` compared in six places (roles.py:412,
-     capture.py:185, min_width.py:112, :221, claims/coefficient_certificates.py:157, step_constants.py:588). Use
+     capture.py:188, min_width.py:114, :223, claims/coefficient_certificates.py:157, step_constants.py:588). Use
      `is_lookup_input` / `LOOKUP_ENCODINGS`.
    - Measured-slope tests with hand exponents and cutoffs (tests/test_propagation_measured.py:94,
      tests/test_depth_tied.py:283, tests/test_gain_lr.py:298). Use derived predictions and `_assert_exponent_ci`.
-   - Paper tables inside tests (tests/test_calculus.py:114 Qiu; tests/test_depth.py:16 CompleteP);
+   - Paper tables inside tests (tests/test_calculus.py:118 Qiu; tests/test_depth.py:16 CompleteP);
      tests/test_references_completep.py:115 pins disagreements by name. Move them to tests/references.py.
-   - Tests pin engine factors by HF or traced name (tests/test_hf_transfer.py:341, tests/test_frontend.py:3381,
-     :3396). Compare against derived rule values.
-   - Experiment roles: experiments/release/arms.py:287 takes "write" from an lr exponent's sign, sweep.py / advance.py
-     restate the role tuple, experiments/geometry_presets.py:43 and group_lr.py:25 group by name. Use structural roles.
-   - `Transform` hooks grow per family (calculus.py:340-375: Adam-SDE claims, `null_map_sampler`, `uses`, `cap`,
+   - Tests pin engine factors by HF or traced name (tests/test_hf_transfer.py:335, tests/test_frontend.py:3382,
+     :3397). Compare against derived rule values.
+   - Experiment roles: experiments/release/arms.py:284 takes "write" from an lr exponent's sign, sweep.py / advance.py
+     restate the role tuple. Use structural roles.
+   - `Transform` hooks grow per family (calculus.py:345-381: Adam-SDE claims, `null_map_sampler`, `uses`, `cap`,
      `StepForm`). Add to the P3 hook review.
-   - Fixed-seed Monte Carlo or measured theory constants carry no error (constants.py:276, primitives/softmax.py:254,
-     newton_schulz.py:46). Quadrature, or state the error.
-   - primitives/delta_rule.py:404 `min(decay, 1.0)` silently caps a decay RMS above 1; refuse or state it.
-   - Verdicts parsed from strings: sde.py:336 `startswith("passes")`, solve.py:1872 `startswith(("mu[", "alpha["))`.
-   - Hand coverage lists (tests/test_lipschitz.py:598 `VARIANTS`, tests/test_conformance.py:444 `WITHOUT_OWN_CASE`)
+   - Fixed-seed Monte Carlo or measured theory constants carry no error (constants.py:320, primitives/softmax.py:273,
+     newton_schulz.py:47). Quadrature, or state the error.
+   - primitives/delta_rule.py:476 `min(decay, 1.0)` silently caps a decay RMS above 1; refuse or state it.
+   - Verdicts parsed from strings: sde.py:387 `startswith("passes")`, solve.py:1981 `startswith(("sigma[", "mu[", "alpha["))`.
+   - Hand coverage lists (tests/test_lipschitz.py:598 `VARIANTS`, tests/test_conformance.py:496 `WITHOUT_OWN_CASE`)
      should be derived from primitives.
    - Duplicates and dead code: test-only `chain_direction` / `KINDS` / re-exports (torch_precond.py:11-43);
-     executor defaults restating their dataclasses (update_norms.py:363, dual.py:182, torch_ops.py:55);
-     `SignOrthogonal.execute` (update_norms.py:454); `Chain.normalises_gradient` (calculus.py:1972); unreachable
-     `ROPE_BASE` fallbacks (frontend.py:1996, :2933); Lean `MAX_STREAM_ITERATIONS = 20`
-     (formal/TensorEngine/Rules/Values.lean:20) named like solve's 200, with stale "20" texts
-     (ExamplesMore.lean:159, tests/rulecheck_differential_shared.py:1248).
+     executor defaults restating their dataclasses (update_norms.py:373, dual.py:178, torch_ops.py:56);
+     `SignOrthogonal.execute` (update_norms.py:464); `Chain.normalises_gradient` (calculus.py:2093); unreachable
+     `ROPE_BASE` fallbacks (frontend.py:2018, :2956); Lean `MAX_STREAM_ITERATIONS = 20`
+     (formal/TensorEngine/Rules/Values.lean:24) named like solve's 200, with stale "20" texts
+     (ExamplesMore.lean:160, tests/rulecheck_differential_shared.py:1337).
 
 ## P0 — generality and verification (in progress)
 

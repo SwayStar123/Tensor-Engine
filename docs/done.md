@@ -170,10 +170,6 @@
   follow-ups; `tests/test_hf_pergroup.py`): graph-derived role lr multipliers at d 128 / 512 on #53's matched ViT and
   Llama settings. ViT's gap is per-role base constants that transfer; one exponent lead, Llama's norm-gain lr
   (findings 2026-11-01).
-- **Task 35: CPU transfer evidence on HF models (2026-10-31).** `experiments/hf_transfer.py` (pre-registered,
-  tested in `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT through the public API,
-  widths 64-512 and depths 2-8 (386 runs), plus a matched-policy follow-up at width 512 (172 runs) and an ε / matrix-decay
-  diagnostic (3 runs); findings 2026-10-31. The release μP arm's init now follows its registered Table 3 form.
 - **Task 32: Tensor Programs part 2 (2026-10-30; findings too).** Batch ReLU SGD: `KinksOK` from nonzero inputs plus
   freshness (`batch_relu_kinks_ok`), iff nonzero inputs at T = 1 (`_one_step`), with limits, averages, network laws;
   freshness witnessed at B = 1, B = 2 (T = 1) and orthogonal B = 2, T = 2 (`wit2Cfg`, `batch_relu_fresh_witness`). Adam:
@@ -199,8 +195,9 @@
 - **Lint demo on real models (2026-10-31).** `experiments/lint_demo.py` (`tests/test_lint_demo.py`): HF Llama, HF / timm ViT
   and batched_mm MoE findings (README).
 - **Task 35: CPU transfer evidence on HF models (2026-10-31).** `experiments/hf_transfer.py` (pre-registered,
-  `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT through the public API (386 sweep
-  runs, 172 matched follow-up, 3 diagnostic); findings 2026-10-31. The release μP arm's init follows Table 3.
+  `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT through the public API, widths
+  64-512 and depths 2-8 (386 runs), a matched-policy follow-up at width 512 (172 runs) and an ε / matrix-decay
+  diagnostic (3 runs); findings 2026-10-31. The release μP arm's init follows Table 3.
 - **No silent failures on the library path (task 28, 2026-10-30).** `Primitive.dependence` and
   `provenance.correlated_operands` find operands sharing a source entry: constants reject, exponents state their
   non-cancellation, growing averages of dependent entries refuse; random biases enter init predictions. The frontend
