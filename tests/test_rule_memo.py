@@ -1,7 +1,7 @@
 """`rule_memo`: the memo of change-rule calls inside a derivation or evaluation changes no observable result, and an
 entry is replayed only where everything it read of the context is the same."""
 import functools
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from fractions import Fraction as F
 from types import SimpleNamespace
 
@@ -413,7 +413,7 @@ def test_forward_and_once_calls_inside_regimes_read_run_each_time():
 
 
 def test_the_unattained_gradients_memo_hits_equal_fresh_and_a_changed_key_misses(monkeypatch):
-    """`solve._unattained_gradients` is keyed on the graph, the assumptions by representation (`rule_memo.canonical`:
+    """`solve._unattained_gradients` is keyed on the graph, the assumptions by representation (`rule_memo.token`:
     an equal copy hits, equal envelopes printed differently miss) and the zero-init set."""
     graph, _ = tied_depth_stack_case()
     other_graph, _ = tied_depth_stack_case()
@@ -492,7 +492,7 @@ def test_replays_inside_a_derivation_reading_a_structural_fact_change_nothing(mo
 
 def test_a_shared_memo_replays_no_entry_of_another_derivation_of_the_same_graph(monkeypatch):
     """Two derivations of one graph (its ops the same objects) under one enclosing memo, differing in a zero set: the
-    second replays only its own entries (each derivation's own `rule_memo.canonical` assumptions), and each equals its
+    second replays only its own entries (each derivation's own `rule_memo.token` assumptions), and each equals its
     unmemoised result."""
     runs = [lambda: derive_for(_one_graph(), ADAM), DERIVATIONS["zero W_b"]]
     replays = counted_replays(monkeypatch)
@@ -540,3 +540,47 @@ def test_the_held_retry_reuses_the_first_attempts_evaluations_and_changes_nothin
     memo_off(monkeypatch)
     plain = observed(lambda: derive_for(moe_block(), SGD))
     assert len(implied) > calls and plain[1] == memoised[1]
+
+
+def test_an_entry_is_not_replayed_under_another_zero_set():
+    """The zero set rules read without an argument (`provenance.memoized`) keys the assumptions' `rule_memo.token`: one
+    outer scope spanning two `memoized` states replays an entry only under its own; equal assumptions share a token,
+    differently printed ones do not."""
+    calls, call = fixture()
+    with rule_memo.scope():
+        with provenance.memoized({}):
+            call(L, MONO)
+            call(L, MONO)
+            twin = rule_memo.token(replace(ASSUMPTIONS))
+            assert twin is rule_memo.token(ASSUMPTIONS)
+            printed = [rule_memo.token(Assumptions(propagation=Propagation(default=e))) for e in EQUAL_ENVELOPES]
+            assert printed[0] is not printed[1]
+        assert len(calls) == 1
+        with provenance.memoized({"x": "zero"}):
+            call(L, MONO)
+            assert rule_memo.token(ASSUMPTIONS) is not twin
+        assert len(calls) == 2
+
+
+class _Opaque:
+    """Compared by value, but neither an atom, a tuple nor a value dataclass."""
+
+    def __eq__(self, other):
+        return isinstance(other, _Opaque)
+
+    __hash__ = object.__hash__
+
+
+@dataclass(frozen=True)
+class _Holding:
+    """A value dataclass with a field of any type (a future `Assumptions` field)."""
+    field: object
+
+
+def test_a_token_refuses_a_value_without_an_exact_key():
+    """`rule_memo._exact` keys only atoms, tuples, value dataclasses and identity-compared objects: a field compared by
+    an arbitrary `__eq__` raises rather than merging assumptions it cannot tell apart by representation."""
+    with rule_memo.scope():
+        assert rule_memo.token(_Holding((1, "a", MONO))) is rule_memo.token(_Holding((1, "a", MONO)))
+        with pytest.raises(TypeError, match="no exact key for a _Opaque"):
+            rule_memo.token(_Holding(_Opaque()))

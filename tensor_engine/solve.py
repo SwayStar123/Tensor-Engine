@@ -740,8 +740,8 @@ def _unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple
     and `param_activation` reads none. One attained path suffices (the paths add). Which claims a rule reads does not
     depend on the scale values, so they are evaluated at O(1). The claims a backward call reads are not attributed to its
     results: a primitive that reads an unattained claim for one input only says so in `unattained_inputs`. Once per
-    graph, assumptions (`rule_memo.canonical`) and zero set within a `rule_memo` scope."""
-    same = rule_memo.canonical(a)
+    graph, assumptions (`rule_memo.token`) and zero set within a `rule_memo` scope."""
+    same = rule_memo.token(a)
     weak, unattained = rule_memo.once(("unattained gradients", graph, id(same), frozenset(zero)), same,
                                       lambda: _unattained_gradients_of(graph, a, zero))
     return set(weak), set(unattained)
@@ -1077,10 +1077,10 @@ def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     memo = _solve_memo.get()
     if memo is None:
         return _build(graph, a, known, zero, grown, with_desiderata, structure)
-    # the graph hashes by identity; ``a`` by its `rule_memo.canonical` object's (its propagation shares can be equal
+    # the graph hashes by identity; ``a`` by its `rule_memo.token`'s (its propagation shares can be equal
     # `Envelope`s that print differently), both kept alive by the entry; scales by representation (`Envelope` equality
     # is semantic); ``structure`` is not keyed: it is a function of the graph and ``zero``
-    same = rule_memo.canonical(a)
+    same = rule_memo.token(a)
     key = ("build", graph, id(same), tuple((n, exact_key(v)) for n, v in known.items()), frozenset(zero),
            tuple((n, exact_key(v)) for n, v in grown.items()), with_desiderata)
     if key not in memo:
@@ -3139,7 +3139,7 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
 
 @rule_memo.scope()
 def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None, final=None,
-                         floated=None, implied=derive_propagation) -> Derivation:
+                         floated=None, implied=None) -> Derivation:
     """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: the
     fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from the whole change
     built (the operator-norm bound).
@@ -3156,8 +3156,10 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     the fixed point of the cheaper ``step``, whose shares it re-checks. ``floated``: a derivation's floated crossed
     inits (`_couplings`); where there are some and the shares oscillate as envelopes, the derivation is refused
     (`_UnverifiedInits`, `_derive` holds them): damping envelopes exact is the iteration's cost, and an init's coupling
-    is returned from a settled derivation only. ``implied``: the shares a result implies."""
+    is returned from a settled derivation only. ``implied``: the shares a result implies (default
+    `provenance.derive_propagation`)."""
     final = final or step
+    implied = implied or derive_propagation
     if assumptions.propagation is not None:
         return final(assumptions)
 

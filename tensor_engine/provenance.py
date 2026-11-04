@@ -276,6 +276,11 @@ def zero_at_init(p: Param) -> bool:
     return _zero(p, (_memo.get() or {}).get("init", {}))
 
 
+def memoized_state() -> dict | None:
+    """The enclosing `memoized`'s state (its ``init``: a zero set the rules read without an argument), or None."""
+    return _memo.get()
+
+
 @contextmanager
 def memoized(init: dict):
     """Within it (one derive, the graph unchanged), `init_provenance` and `correlated_operands` run once per graph, for

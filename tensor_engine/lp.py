@@ -186,8 +186,8 @@ def _shifted_group(disjunctions: Sequence[Sequence[Row]], group: Sequence[int]) 
 
 
 def _offsets(alternatives: Sequence[Row]) -> tuple:
-    """A disjunction's alternatives less its first: equal for two disjunctions exactly when they are `shifted` (A_k -
-    B_k = A_0 - B_0 for every k is A_k - A_0 = B_k - B_0)."""
+    """A disjunction's alternatives less its first (an empty one: ()): equal for two disjunctions exactly when they are
+    `shifted` (A_k - B_k = A_0 - B_0 for every k is A_k - A_0 = B_k - B_0)."""
     return tuple((frozenset(form.items()), bound)
                  for form, bound in (_shift(row, alternatives[0]) for row in alternatives))
 
