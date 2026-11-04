@@ -1810,7 +1810,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
         # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
         # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
         init_scale = replace(d.assumptions, gradient_scale=GradientScale.INIT)
-        at_init = _evaluate(graph, d.scales, init_scale, d.evaluated_factors)
+        at_init = evaluate_resolved(graph, d.scales, init_scale, d.evaluated_factors)
         init_regimes = backward_regimes(graph, init_scale, d.scales)
         for name, r in d.params.items():
             if name in at_init.params:
@@ -3176,7 +3176,7 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
     missing = [op.output.name for op in graph.free_scales if op.output.name not in factors]
     if missing:
         raise DerivationError(f"free multipliers need values to evaluate: {missing}")
-    return _derived_propagation(assumptions, lambda a: _evaluate(graph, scales, a, factors))
+    return _derived_propagation(assumptions, lambda a: evaluate_resolved(graph, scales, a, factors))
 
 
 @rule_memo.scope()
@@ -3354,9 +3354,10 @@ def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
     return fwd
 
 
-def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
-              factors: dict[str, Mono]) -> Derivation:
-    """`evaluate` with every assumption resolved."""
+def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
+                      factors: dict[str, Mono]) -> Derivation:
+    """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
+    scales re-read with nothing re-derived and nothing reported."""
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     crossovers = _crossovers(graph, ctx, assumptions)     # before the gradients' deviation runs (`copies`)
     for t in graph.tensors.values():

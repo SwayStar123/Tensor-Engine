@@ -37,7 +37,7 @@ from .onset import forward_sweep, onset
 from .parameterize import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .primitives.keymask import objective
-from .solve import Derivation, _evaluate, derive_for   # _evaluate: the shipped scales under another gradient scale
+from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -415,7 +415,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, s
     grads = d
     # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
-        grads = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
+        grads = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
                           d.evaluated_factors)
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis

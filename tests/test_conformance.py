@@ -22,7 +22,7 @@ from tensor_engine.validate import Check, conformance, expected_quantities, meas
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
 from tensor_engine.assumptions import GradientScale
-from tensor_engine.solve import _evaluate, evaluate
+from tensor_engine.solve import evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.rules import Assumptions
@@ -339,7 +339,7 @@ def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_so
     scales = {n: replace(s, sigma=s.sigma + Mono.of(width=-1)) if n == "W_v" else s for n, s in maximal.scales.items()}
     shipped = evaluate(graph, scales, maximal.assumptions, maximal.evaluated_factors)
     init = replace(shipped.assumptions, gradient_scale=GradientScale.INIT)
-    reading = _evaluate(graph, shipped.scales, init, shipped.evaluated_factors)
+    reading = evaluate_resolved(graph, shipped.scales, init, shipped.evaluated_factors)
     assert reading.params["W_q"].grad != derive_for(graph, ADAM, init).params["W_q"].grad
     ratios = (1, 2, 4)
     checks = conformance(graph, ADAM, "width", ratios=ratios, base={"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8},

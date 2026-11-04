@@ -1,7 +1,7 @@
 # Done
 - **Task 34: module conformance on both release models (2026-10-30, landed in train 10).** `module_conformance`
   measures every quantity of the release Llama and DeepSeek (P0.10.2 below), and `gradient_scale` re-reads the shipped
-  scales (it re-solved a new parameterization, `Infeasible` on DeepSeek). Gate 1a.1 gates
+  scales (`solve.evaluate_resolved`; it re-solved a new parameterization, `Infeasible` on DeepSeek). Gate 1a.1 gates
   it on both models (PROTOCOL change log 2026-10-30; results in findings 2026-10-30).
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
