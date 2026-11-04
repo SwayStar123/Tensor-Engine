@@ -159,8 +159,14 @@ ASSUMPTION_DISPOSITIONS = {
                             "at its zero init",
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
-                            "as Theta(1) when its RMS drifts by at most the two builds' sampling noise (a slow drift of "
-                            "a small table passes); two builds do not determine its entry law",
+                            "as Theta(1) when its RMS drifts by at most the builds' sampling noise (a slow drift of "
+                            "a small table passes); three builds do not determine its entry law",
+    "traced power laws along …": "conditional modelling assumption, checked not proved — every traced extent, scalar "
+                                 "and RMS is one power law over three builds per width axis; a bend outside them is "
+                                 "not seen",
+    "structural depth …": "conditional modelling assumption — depth is read from one block repeated with identical "
+                          "operations; a dependence on depth past the traced blocks is not seen",
+    "first-step betas": "user input, stated — the betas the first steps were rendered at",
     "uniform head scores": "conditional modelling assumption, not proved: head scores, score changes and shares are "
     "uniform in a growing head count (a max over heads grows logarithmically at Gaussian init)",
     "decay equilibrium": "conditional modelling assumption — `claims.WEIGHT_DECAY_EQUILIBRIUM` is proved for updates "
