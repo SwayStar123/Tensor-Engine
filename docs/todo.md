@@ -1029,12 +1029,24 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        with held-out null/power and a preregistered GPU run. See `docs/research/adam_clock_rule.md` (external response
        laws remain unverified). Prove the ordinary-exposure product limit under a vanishing-maximum hypothesis (the
        exact-log identity alone is trivial and not claimed).
-    7. **Public transfer evidence.** CPU evidence on HF Llama and timm ViT is in (findings 2026-10-31). Open:
+    7. **Public transfer evidence.** CPU evidence on HF Llama and timm ViT is in (findings 2026-10-31); on ViT the
+       width-512 gap is per-role base constants (task 42, findings 2026-11-01). Open:
        - one GPT run at ≥ 2k width transferred from a small proxy, base constants tuned on the proxy;
-       - on ViT, which of the engine's init and per-group lr makes it trail tuned SP at width 512 under matched policies
-         (ε and matrix decay do not), and whether that closes with training length;
        - μP across the full sweeps has one seed (pre-registered budget drop; 3 seeds only at the width target);
        - batch and duration transfer are the weakest axes (P1.7's γ ≈ 0.36 vs ½): state them as such until validated;
+       - from task 42, derivation first, then a coordinate check, before calling anything a bug:
+         - Llama's RMSNorm-gain lr (lr 1; 1-D, undecayed here) gains at d 512 and not at d 128, also with out at its
+           optimum (registered): re-derive its width exponent.
+         - ViT out (`head.weight`: lr n^-1, wd n; shift +0.71; Llama's head, same rule, +0.12) and hidden (`qkv`, `fc1`:
+           lr n^-1, wd n; shift +0.93, gain not above null): null-fired, noise-limited leads.
+         - ViT vector (norm gains, `qkv` / `fc1` biases: lr 1; `proj` / `fc2` biases: lr L^-1) and other (`head.bias`:
+           lr 1): null-fired, gains not above the null role's; vector's same-sign seeds are by construction: leads.
+         - ViT write (`proj`, `fc2`: lr L^-1 n^-1, wd L n): optima flat at both widths (registered); the registration is
+           silent on flat optima, and not re-deriving it is a decision. Recheck it, best near frozen (post hoc), at a
+           longer horizon and at zero init.
+         - Document per-group constants: editing `group["lr"]` after `Traced.param_groups` sets one, and under torch
+           AdamW also scales lr·wd, while the engine's decay rule is derived at its own lr. The engine's structural role
+           is `Rule.role`; task 42's six labels are experiment code (`experiments.release.arms.engine_roles`).
        - depth-axis discovery on HF blocks: `repeated_blocks` traces a standalone decoder layer without inputs (FX and
          export both reject it), so HF models need `stacks=`; capture each block's call inputs instead.
     8. **Muon width rule under a fixed-depth quintic (partial).** The fixed-K per-direction criterion and joint

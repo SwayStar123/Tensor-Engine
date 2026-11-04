@@ -147,6 +147,10 @@
   AdamSde claims, `sde.schedule` cites them for every memory class and calls a response derived only when the schedule
   is determined. Muon: M1, the descent step and tr J > 0 for isotropic noise in Lean; the counterexample is a rigorous
   interval enclosure (mpmath). Open lemmas: `docs/formalization.md`; theorem `docs/research/adam_sde_theorem.md`.
+- **Task 42: per-role lr diagnostic (2026-11-01).** `experiments/hf_pergroup.py` (pre-registered, two registered
+  follow-ups; `tests/test_hf_pergroup.py`): graph-derived role lr multipliers at d 128 / 512 on #53's matched ViT and
+  Llama settings. ViT's gap is per-role base constants that transfer; one exponent lead, Llama's norm-gain lr
+  (findings 2026-11-01).
 - **Task 35: CPU transfer evidence on HF models (2026-10-31).** `experiments/hf_transfer.py` (pre-registered,
   tested in `tests/test_hf_transfer.py`): SP / μP / Engine on `LlamaForCausalLM` and timm ViT through the public API,
   widths 64-512 and depths 2-8 (386 runs), plus a matched-policy follow-up at width 512 (172 runs) and an ε / matrix-decay

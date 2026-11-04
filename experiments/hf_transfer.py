@@ -8,8 +8,9 @@
     python -m experiments.hf_transfer analyze --diagnostic --compare results/hf_transfer_matched
 
 The engine arm uses only the public API (`trace`, `derive`, `parameterize`, `Traced.init_`, `apply_multipliers`,
-`param_groups`). Everything the schedule decides is a pure function of the run files, so a sweep resumes and the
-analysis recomputes every grid centre.
+`param_groups`); per-role lr multipliers also use the release experiment's graph-derived `engine_roles`.
+Everything the schedule decides is a pure function of the run files, so a sweep resumes and the analysis recomputes
+every grid centre.
 """
 from __future__ import annotations
 
@@ -247,8 +248,8 @@ class Fit:
     seed_optima: list
 
 
-def fit_condition(val, centre: int | None, p: Protocol, seeds: tuple = SEEDS) -> Fit:
-    """The pre-registered optimum location of one arm at one condition."""
+def fit_condition(val, centre: int | None, p: Protocol, seeds: tuple = SEEDS, step: float = LOG2_STEP) -> Fit:
+    """The pre-registered optimum location of one arm at one condition; grid indices are `step` apart (log2 lr)."""
     missing, points = plan(val, centre, p, seeds) if centre is not None else (True, [])
     if missing:
         return Fit([], None, None, "incomplete", [None] * len(seeds))
@@ -259,7 +260,7 @@ def fit_condition(val, centre: int | None, p: Protocol, seeds: tuple = SEEDS) ->
     if best in (points[0], points[-1]):
         return Fit(points, best, None, "edge", [None] * len(seeds))
     trio = (best - 1, best, best + 1)
-    xs = [k * LOG2_STEP for k in trio]
+    xs = [k * step for k in trio]
     seed_optima = [seed_optimum(xs, [val[(k, s)] for k in trio]) for s in seeds]
     optimum = vertex(xs, [means[k] for k in trio])
     why = None
@@ -598,7 +599,19 @@ def _mup_groups(net: nn.Module, roles: dict, lr: float) -> list[dict]:
     return ordinary_groups(net, lr, lr_scale)
 
 
-def _engine_groups(p: Protocol, arm: str, net: nn.Module, setup: tuple, scale: dict, lr: float) -> list[dict]:
+def _scale_role_lr(traced, rules, groups: list[dict], role_lr: dict) -> None:
+    """Multiply each group's lr by the multiplier of its graph-derived role; AdamW's lr-coupled decay follows."""
+    from experiments.release.arms import apply_role_lr, engine_roles   # the release stack loads only for role runs
+    roles = engine_roles(traced, rules)
+    absent = set(role_lr) - set(roles.values())
+    if absent:
+        raise ValueError(f"role_lr names roles no parameter has: {sorted(absent)} "
+                         f"(the model's: {sorted(set(roles.values()))})")
+    apply_role_lr(traced, groups, roles, role_lr)
+
+
+def _engine_groups(p: Protocol, arm: str, net: nn.Module, setup: tuple, scale: dict, lr: float,
+                   role_lr: dict | None) -> list[dict]:
     traced, derivation, rules = setup
     traced.init_(net, rules, scale)
     traced.apply_multipliers(net, rules, scale, factors=derivation.factors)
@@ -610,14 +623,21 @@ def _engine_groups(p: Protocol, arm: str, net: nn.Module, setup: tuple, scale: d
             group["eps"], group["weight_decay"] = EPS, 0.0 if vector else WEIGHT_DECAY
         elif p.matched_policies and vector:    # base weight decay 0 for these groups; every rule factor is untouched
             group["weight_decay"] = 0.0
+    if role_lr:
+        _scale_role_lr(traced, rules, groups, role_lr)
     return groups
 
 
-def make_arm(p: Protocol, model: str, arm: str, width: int, depth: int, log2_lr: float, seed: int):
+def make_arm(p: Protocol, model: str, arm: str, width: int, depth: int, log2_lr: float, seed: int,
+             role_lr: dict | None = None):
     """Seeded network and AdamW of one arm; the seed controls the init and nothing else.
+
+    `role_lr` (engine arms only) maps a graph-derived role to a multiplier on that role's groups' lr.
 
     SP and muP groups decay only ndim >= 2 tensors already; `matched_policies` gives the engine's 1-D groups the same.
     """
+    if role_lr and arm not in ENGINE_ARMS:
+        raise ValueError(f"role_lr applies to the engine arms, not {arm}")
     lr = 2.0 ** log2_lr
     setup = engine(model, p) if arm in ENGINE_ARMS else width_roles(model, depth, p) if arm == "mup" else None
     torch.manual_seed(seed)          # after the cached setup: tracing and probe builds draw random numbers
@@ -627,7 +647,7 @@ def make_arm(p: Protocol, model: str, arm: str, width: int, depth: int, log2_lr:
     elif arm == "mup":
         groups = _mup_groups(net, setup, lr)
     else:
-        groups = _engine_groups(p, arm, net, setup, {"width": width, "depth": depth}, lr)
+        groups = _engine_groups(p, arm, net, setup, {"width": width, "depth": depth}, lr, role_lr)
     return net, torch.optim.AdamW(groups)
 
 
@@ -675,14 +695,14 @@ def finite(x: float) -> float | None:
     return x if math.isfinite(x) else None
 
 
-def train(p: Protocol, model: str, point: Point, source) -> dict:
+def train(p: Protocol, model: str, point: Point, source, role_lr: dict | None = None) -> dict:
     """One run: p.steps of the arm's AdamW, then val and test loss (None if non-finite).
 
     `diverged`: the training or val loss went non-finite; a non-finite test loss alone does not void val.
     """
     data = load_data(model, source, p)
     start = time.time()
-    net, optimizer = make_arm(p, model, point.arm, point.width, point.depth, point.k * LOG2_STEP, point.seed)
+    net, optimizer = make_arm(p, model, point.arm, point.width, point.depth, point.k * LOG2_STEP, point.seed, role_lr)
     peaks = [g["lr"] for g in optimizer.param_groups]
     rng = np.random.default_rng(point.seed)
     clips = point.arm not in ENGINE_ARMS and not p.matched_policies
@@ -701,10 +721,13 @@ def train(p: Protocol, model: str, point: Point, source) -> dict:
         optimizer.step()
     if not blew_up:
         val, test = finite(evaluate(net, data.val)), finite(evaluate(net, data.test))
-    return {"model": model, "arm": point.arm, "width": point.width, "depth": point.depth,
-            "log2_lr": point.k * LOG2_STEP, "seed": point.seed, "steps": p.steps, "val": val, "test": test,
-            "diverged": blew_up or val is None, "seconds": time.time() - start,
-            "clipped_fraction": clipped / p.steps if clips else None, "code": code_version()}
+    record = {"model": model, "arm": point.arm, "width": point.width, "depth": point.depth,
+              "log2_lr": point.k * LOG2_STEP, "seed": point.seed, "steps": p.steps, "val": val, "test": test,
+              "diverged": blew_up or val is None, "seconds": time.time() - start,
+              "clipped_fraction": clipped / p.steps if clips else None, "code": code_version()}
+    if role_lr:
+        record["role_lr"] = role_lr
+    return record
 
 
 # ---------------------------------------------------------------- execution

@@ -333,6 +333,8 @@ before they are relied on.
     transfers along width and depth (four gates pass, three noise-limited, close to the limits); with no clipping and
     no 1-D decay the engine is within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds) and trails it
     on ViT, as μP does.
+  - That ViT gap is per-role base constants carried by the engine's exponents (task 42, 2026-11-01; post hoc, not
+    fully), no calibrated exponent; SP's single lr is no ceiling either (Llama, 3/3 seeds). Lead: Llama's norm-gain lr.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
   - SP drifts as theory predicts.
@@ -457,6 +459,7 @@ before they are relied on.
 - [HDiT's grown-start crossover: w* ≈ 135 at the coordinate check's lr, reached only at 512; above it merge / split fit flat](findings_log.md#2026-11-02--hdits-grown-start-crossover-w--135-at-the-coordinate-checks-lr-reached-only-at-512-above-it-merge--split-fit-flat)
 - [A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm](findings_log.md#2026-11-01--a-mean-over-the-width-of-entries-sharing-a-mean-is-θ1-not-n-½-fixed-fan-ins-share-their-inputs-norm)
 - [HDiT on CPU along four axes: no sweep passes its gate; above the proxy the engine's optimum holds along width_outer, drifts like SP's along width_mid](findings_log.md#2026-11-01--hdit-on-cpu-along-four-axes-no-sweep-passes-its-gate-above-the-proxy-the-engines-optimum-holds-along-width_outer-drifts-like-sps-along-width_mid)
+- [Per-role lr on ViT and Llama: per-role base constants, no calibrated exponent; SP's single lr is no ceiling either](findings_log.md#2026-11-01--per-role-lr-on-vit-and-llama-per-role-base-constants-no-calibrated-exponent-sps-single-lr-is-no-ceiling-either)
 - [KinksOK alone gives no n^-1/2 rate for relu programs; a margin condition does](findings_log.md#2026-11-01--kinksok-alone-gives-no-n-12-rate-for-relu-programs-a-margin-condition-does)
 - [Usable proved widths come from coupling the executed program to its limit, not from the general master theorem](findings_log.md#2026-11-01--usable-proved-widths-come-from-coupling-the-executed-program-to-its-limit-not-from-the-general-master-theorem)
 - [At α = 1 one trained step forgets the hidden init weights on joint width–depth rays](findings_log.md#2026-11-01--at-α--1-one-trained-step-forgets-the-hidden-init-weights-on-joint-widthdepth-rays)
