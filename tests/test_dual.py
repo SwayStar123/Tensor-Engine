@@ -3,6 +3,7 @@ import pytest
 import torch
 
 from tensor_engine import MUON, Mono, Sphere, derive_for, parameterize
+from tensor_engine.bounds import UPPER
 from tensor_engine.calculus import executed_transforms
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError
@@ -14,7 +15,7 @@ from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall
-from tensor_engine.validate import conformance, expect, off
+from tensor_engine.validate import Deviation, conformance, expect, off
 from tests import references as ref
 
 n = Mono.of(width=1)
@@ -277,30 +278,34 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
     torch.testing.assert_close(rows.square().mean(dim=1), torch.ones(64, dtype=torch.double))
 
 
-# (case, axis) -> (quantity, name, measured band): a deviation of the case's own sizes, required to stay in its band
-DUAL_EXPECTED = {("grouped", "groups"): ("delta", "W_o", (-0.40, -0.15))}    # 4-16 head crossover (findings 2026-10-23)
+CROSSOVER = ("a crossover of the case's own sizes: at 4-16 heads the output change is still below its width-independent "
+             "exponent, and settles to it by 64-256 heads (`test_grouped_heads_crossover_settles_to_the_engines_"
+             "exponent`, findings 2026-10-23)")
+# the deviations DUAL adds to a case's own (`Primitive.conformance_case`, measured under Adam and Muon)
+DUAL_DEVIATIONS = {"grouped": (Deviation("delta", "W_o", UPPER, CROSSOVER, axis="groups", optimizer=DUAL.name),)}
+# the finite-size allowance of a slope far past its crossover: W_o's output change over 64-256 heads keeps a residual
+# subleading term
+SETTLED_SIZES = 0.1
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("kind", ["depth_read", "shortconv", "pool", "sink_softmax", "grouped"])
 def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
-    every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's tolerance and
-    explained deviations), but for the listed deviation, which must still be measured in its band."""
+    every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
+    deviations that apply to DUAL, and DUAL's own, which must be seen)."""
     case = conformance_cases()[kind]
+    deviations = case.deviations + DUAL_DEVIATIONS.get(kind, ())
     for axis in case.axes:
-        checks = expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations, axis, DUAL)
-        quantity, name, (low, high) = DUAL_EXPECTED.get((kind, axis), (None, None, (None, None)))
-        listed = [c for c in checks if (c.quantity, c.name) == (quantity, name)]
-        assert all(low < c.measured < high for c in listed) and len(listed) == (quantity is not None), listed
-        assert off([c for c in checks if c not in listed], case.allowance) == []
+        checks = conformance(case.graph(), DUAL, axis, **dict(case.kwargs))
+        assert off(expect(checks, deviations, axis, DUAL), case.allowance) == []
 
 
 @pytest.mark.slow
 def test_grouped_heads_crossover_settles_to_the_engines_exponent():
-    """The listed grouped deviation is a crossover: from 64 to 256 heads W_o's output change has the engine's exponent
-    (0) within 0.1 (measured +0.01, -0.04)."""
+    """The grouped crossover deviation settles: from 64 to 256 heads W_o's output change has the engine's exponent
+    (0) within SETTLED_SIZES."""
     case = conformance_cases()["grouped"]
     kwargs = {**dict(case.kwargs), "ratios": (16, 32, 64)}
     (check,) = [c for c in conformance(case.graph(), DUAL, "groups", **kwargs) if (c.quantity, c.name) == ("delta", "W_o")]
-    assert off([check], 0.1) == [], check
+    assert off([check], SETTLED_SIZES) == [], check

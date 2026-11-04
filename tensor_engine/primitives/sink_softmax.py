@@ -187,7 +187,7 @@ class SinkSoftmax(Primitive):
                 "slower: not the sink's rule")
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, optimizers=("adam",),
                                kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 36)),
-                               deviations=(Deviation("delta", "W_out", "upper", sign),))
+                               deviations=(Deviation("delta", "W_out", "upper", sign, optimizer="adam"),))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):
