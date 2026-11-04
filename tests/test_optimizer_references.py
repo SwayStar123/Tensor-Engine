@@ -4,10 +4,11 @@ import pytest
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, MARS, NORMUON, Mono,
                            TrainingScale, Undetermined, derive_for, parameterize)
-from tensor_engine.calculus import Chain
+from tensor_engine.calculus import Chain, Elementwise, Grafted, Kronecker, with_settings
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.relative import Relative
 from tensor_engine.sde import schedule
+from tensor_engine.update_norms import NORMUON_STEP
 from tests import references as ref
 from tests.cached import copied
 
@@ -91,8 +92,22 @@ def test_adamuon_hidden_lr_against_the_adam_vectors():
     assert _one(adamuon[name].lr for name in HIDDEN) == Mono.of(width="-1/2")
 
 
-def _normuon_and_adam_hidden_lr(graph):
-    rules = [_rules(optimizer, graph, init_independent_of=("depth",)) for optimizer in (NORMUON, ADAM)]
+def test_grafted_hidden_lr_against_its_norms():
+    """Q1#Q2 at a given gradient rank against Q1 alone: the graft acts as its direction's structure and rank cap
+    (`Grafted`), so the two agree at rank one and differ at full rank (`KNOWN_DISAGREEMENTS`)."""
+    q1 = Chain(Elementwise(damped=False), "signum")
+    norm = _default_rules(q1)
+
+    def over_q1(rank):
+        graft = Chain(Grafted(Elementwise(damped=False), Kronecker(rank=rank)), f"signum#shampoo_{rank}")
+        rules = _rules(graft, deep_transformer())
+        return _one(rules[name].lr - norm[name].lr for name in HIDDEN)
+
+    _compare("GRAFTING_LR", {"hidden_over_q1_rank_one": over_q1("one"), "hidden_over_q1_full_rank": over_q1("full")})
+
+
+def _normuon_and_adam_hidden_lr(graph, normuon=NORMUON):
+    rules = [_rules(optimizer, graph, init_independent_of=("depth",)) for optimizer in (normuon, ADAM)]
     return tuple(_one(rule[name].lr for name in HIDDEN) for rule in rules)
 
 
@@ -104,10 +119,13 @@ def test_normuon_hidden_depth_lr_of_the_engine_derivation():
 
 def test_normuon_lr_given_depth_mup_branches():
     """With Depth-muP's L^-1/2 branches imposed (the paper's parameterization, an input) the derived NorMuon lr has the
-    paper's depth part, and is Adam's: its rank-one update acts on its input like Adam's."""
-    normuon, adam = _normuon_and_adam_hidden_lr(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True))
-    assert Mono.of(depth=normuon.get("depth")) == ref.NORMUON_LR["hidden_depth"]
-    assert normuon == adam
+    paper's depth part at any gradient rank; at rank one it is Adam's (its update acts on its input like Adam's)."""
+    graph = deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True)
+    rank_one = Chain(with_settings(NORMUON_STEP, rank="one"), "normuon_rank_one")
+    for normuon in (NORMUON, rank_one):
+        lr, adam = _normuon_and_adam_hidden_lr(graph, normuon)
+        assert Mono.of(depth=lr.get("depth")) == ref.NORMUON_LR["hidden_depth"]
+    assert lr == adam
 
 
 def test_lamb_and_lars_batch_rules():

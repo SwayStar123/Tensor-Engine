@@ -716,10 +716,10 @@ STATED_DESIDERATA = {"nondegenerate": NONDEGENERATE, "non_lazy": NON_LAZY}
 class Assumptions:
     """Modelling choices that the derivation depends on. They are config, not truths.
 
-    update_alignment: the `Structure` of matrix updates (or a coherence beta). It belongs to the optimizer
-        (see `solve.derive_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon, MuonH), whose
-        same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a random
-        matrix. ``structures``: per-parameter overrides.
+    structures: each parameter's `Structure` of matrix updates (or a coherence beta), set by `solve.derive_for` from
+        its optimizer (`Optimizer.structure_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon,
+        MuonH), whose same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a
+        random matrix. update_alignment: the structure of a parameter with no entry (a bare `derive`).
     propagation: how a fixed initial W acts on a *change* of its input (`Propagation`): the share of the change that
         was built through W^T, per use. None (default): derived from the graph and the parameterization by
         `derive` / `evaluate` (`provenance.derive_propagation`); rule-level calls read it as fully built

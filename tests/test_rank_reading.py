@@ -3,6 +3,8 @@ the declared base counts, the regime of the smallest term there, and the crossov
 carried by the derivation at the use's change row with its premise stated. Expected values come from the declared
 counts through a two-term oracle (`_expected`), independent of the engine's walk."""
 import json
+import math
+from dataclasses import replace
 
 import pytest
 
@@ -81,6 +83,37 @@ def test_every_rank_reading_transform_reads_the_shared_rank_and_its_crossover(tr
         assert next(c for a, h, c in found if (a, h) == (axis, holds)) == pytest.approx(ratio, rel=1e-12)
     assert RANK_READING in d.stated and RANK_READING in d.param_stated["W"]
     assert all(RANK_READING in c.stated for c in d.crossovers[("delta", "W")] if c.claim == RANK_READING.name)
+
+
+@pytest.mark.parametrize("base_uses", [FEW, MANY])
+def test_a_rank_crossovers_ratio_bounds_the_side_its_exponent_holds_on(base_uses):
+    """A min's exponent is exact on its stretch: an "above" crossing's minimum ratio is the crossing itself (0 for a
+    tolerance past the exponents' gap), a "below" one bounds the ratio from above only."""
+    d = derive_for(_graph(base_uses), Chain(Orthogonal(rank="auto")))
+    found = [c for c in d.crossovers[("delta", "W")] if c.claim == RANK_READING.name]
+    assert {c.holds for c in found} == {h for _, h, _ in _expected(param_geometry(_graph(base_uses))["W"])[1]}
+    for c in found:
+        gap = abs(float(c.leading - c.dropped))
+        if c.holds == "above":
+            assert c.leading < c.dropped and c.min_ratio(gap / 2) == c.crossover > 1 and c.max_ratio() == math.inf
+        else:
+            assert c.leading > c.dropped and c.min_ratio(gap / 2) == 0.0 and c.max_ratio() == c.crossover > 1
+        assert c.min_ratio(gap) == 0.0
+
+
+def test_an_entrywise_post_moment_checks_its_inner_rank_once_it_is_read():
+    """PostSecondMoment's default (entrywise) block refuses a rank-capped flat inner: an "auto" inner constructs, and is
+    checked at each parameter's reading (rank one and full derive; a growing R, flat and capped, is refused)."""
+    transform = PostSecondMoment(Orthogonal(rank="auto"))
+    for graph in (_graph(FEW, ONE), _graph(MANY)):
+        geometry = param_geometry(graph)["W"]
+        rank, crossings = _expected(geometry)
+        assert transform.resolved(geometry).inner.rank == rank
+        assert _rank_crossovers(derive_for(graph, Chain(transform))) == crossings
+    capped = param_geometry(_graph(FEW))["W"]
+    assert read_rank(capped).rank == capped.uses != ONE
+    with pytest.raises(ValueError, match=f"rank cap {capped.uses}: an entrywise division .* not derived"):
+        derive_for(_graph(FEW), Chain(transform))
 
 
 @pytest.mark.parametrize("transform", TRANSFORMS, ids=lambda t: t.name)
@@ -221,6 +254,45 @@ def test_incomparable_input_sets_refuse_only_the_reading():
     derive_for(g, ADAM)
     with pytest.raises(ValueError, match="parameter W: distinct-input bounds .* are incomparable"):
         derive_for(g, Chain(Orthogonal(rank="auto")))
+
+
+def _moe_graph(base_uses: int, experts_grow: bool = False):
+    """Dense input -> norm -> a top-2 of 8 experts (up, down: FAN x FAN, width) -> head, every use counted
+    ``base_uses`` at the base."""
+    g = Graph(uses=Mono.of(batch=1))
+    d, ff = g.dim("d", width=1, base_size=FAN), g.dim("ff", width=1, base_size=FAN)
+    experts, top = g.dim("experts", base_size=8, width=int(experts_grow)), g.dim("top", base_size=2)
+    x = g.norm(g.input("x", d, encoding="dense"), "ln")
+    scores = g.act(g.linear(x, experts, "gate", base_uses=base_uses), "sigmoid", "scores")
+    hidden = g.act(g.grouped(x, experts, ff, "up", base_uses=base_uses), "relu", "expert_hidden")
+    h = g.route(scores, g.grouped(hidden, experts, d, "down", base_uses=base_uses), experts, top, "routed")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head", base_uses=base_uses))
+    return g
+
+
+@pytest.mark.parametrize("base_uses", [4 * FEW, 4 * MANY])
+def test_a_routed_member_reads_its_share_of_the_uses(base_uses):
+    """An expert's gradient sums over the k / N of the positions that select it (the route's exposure): R is that
+    share of the uses, so 4 * FEW uses at top-2 of 8 read FEW (R the smallest), 4 * MANY read MANY ("full"). The
+    router's one matrix spans the members: its gradient sums over every use."""
+    graph = _moe_graph(base_uses)
+    gate = next(op for op in graph.ops if op.param is not None and op.param.name == "gate")
+    assert "support_over" in gate.attrs and param_geometry(graph)["gate"].routed == (None,)
+    (op,) = (op for op in graph.ops if op.output.name == "up")
+    geometry = param_geometry(graph)["up"]
+    assert geometry.routed == ((op.attrs["exposure_scale"], op.attrs["exposure_constant"]),)
+    share = geometry.base_uses * op.attrs["exposure_constant"]
+    assert share in (FEW, MANY) and geometry.uses + op.attrs["exposure_scale"] == geometry.uses
+    rank, crossings = _expected(replace(geometry, base_uses=int(share), routed=()))
+    assert read_rank(geometry).rank == rank and read_rank(geometry).base == min(share, FAN)
+    assert _rank_crossovers(derive_for(graph, Chain(Orthogonal(rank="auto"))), "up") == crossings
+
+
+def test_a_routed_member_whose_share_shrinks_is_refused():
+    """Experts growing with the width at a fixed k: each sees a shrinking share of the uses, below one term per step
+    past some width, so no rank is read."""
+    with pytest.raises(ValueError, match="parameter up: rank 'auto': a routed member's terms per step .* shrink"):
+        derive_for(_moe_graph(4 * MANY, experts_grow=True), Chain(Orthogonal(rank="auto")))
 
 
 @pytest.mark.parametrize("base_uses", [FEW, MANY])

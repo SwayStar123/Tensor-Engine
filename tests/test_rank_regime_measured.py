@@ -1,11 +1,13 @@
 """Measured gradient-rank regime of Muon / Dual / Shampoo / SOAP through the shipped path (`GraphModel`,
 `param_groups`, one `EngineOptimizer` step, float64): the width slope of RMS(dW_h) / lr on both sides of the engine's
-rank crossover (`expected_slopes`), for a dense-input case (R = 64 outer products) and a vocab case (V = 64 caps the rank).
+rank crossover (`expected_slopes`), for a dense-input case (R = 64 outer products) and a vocab case (V = 64 caps the
+rank).
 
 Per side the decision accepts the derived slope s iff the seed-mean local slope is significantly closer to s than to the
 other side's s' (equivalence t against the Student quantile at ALPHA / FAMILY). Its false-alarm and miss rates are
 measured on seed-bootstrap replicas recentred on s and on s'; the replicas carry seed noise only (a finite-width offset
-from s is absorbed by the margin D/2). Mutants (one fixed reading on both sides) show the decision can fire. First step only.
+from s is absorbed by the margin D/2). Mutants (one fixed reading on both sides) show the decision can fire. First step
+only.
 """
 from __future__ import annotations
 
@@ -172,8 +174,8 @@ def accepts(slopes: np.ndarray, expected: float, other: float) -> np.ndarray:
 
 def replica_rate(slopes: np.ndarray, centre: float, expected: float, other: float, seed: int = 0) -> float:
     """The rate at which the decision for ``expected`` errs on null replicas: the per-seed slopes recentred on
-    ``centre`` and resampled. centre = expected: its false-alarm rate (rejecting a true regime); centre = other: its miss
-    rate (accepting the wrong one)."""
+    ``centre`` and resampled. centre = expected: its false-alarm rate (rejecting a true regime); centre = other: its
+    miss rate (accepting the wrong one)."""
     rng = np.random.default_rng(seed)
     replicas = rng.choice(slopes - slopes.mean() + centre, size=(REPLICAS, len(slopes)))
     verdicts = accepts(replicas, expected, other)
@@ -187,23 +189,6 @@ def measured_crossover(case_name: str, name: str, seeds: dict) -> float:
              for side, logs in measured(case_name, name, seeds).items()}
     (b_lo, a_lo), (b_hi, a_hi) = lines["below"], lines["above"]
     return math.exp((a_hi - a_lo) / (b_lo - b_hi))
-
-
-def report(seeds: dict = SLOW) -> list[str]:
-    """The measured-vs-predicted table."""
-    rows = []
-    for case_name in CASES:
-        for name in PRESETS:
-            below, above, crossover = expected_slopes(case_name, name)
-            slopes = seed_slopes(case_name, name, seeds)
-            for side, expected, other in (("below", below, above), ("above", above, below)):
-                b = slopes[side]
-                rows.append(f"{case_name:6} {name:8} {side:6} {expected:+.3f}  {b.mean():+.4f} ({b.std(ddof=1):.1e})  "
-                            f"t={float(closer_t(b, expected, other)):9.3g}  fa={replica_rate(b, expected, expected, other):.4f}"
-                            f"  miss={replica_rate(b, other, expected, other):.4f}")
-            rows.append(f"{case_name:6} {name:8} crossover {crossover:g}, measured "
-                        f"{measured_crossover(case_name, name, seeds):.4g}")
-    return rows
 
 
 # ----- tests ----------------------------------------------------------------------------------------------------------

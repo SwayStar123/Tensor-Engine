@@ -576,7 +576,8 @@ class PostSecondMoment(Wrapper):
         if self.inner_unit_rows and self.block is not SecondMoment.ROWS:
             raise ValueError(f"transform {self.name}: unit inner rows make a rows block's V deterministic, not this "
                              "block's")
-        if self.block is SecondMoment.ENTRY and self.inner.structure == Structure.FLAT and self.inner.cap is not None:
+        if (self.block is SecondMoment.ENTRY and not self.inner.unresolved_rank
+                and self.inner.structure == Structure.FLAT and self.inner.cap is not None):
             raise ValueError(f"PostSecondMoment of {self.inner.name} with rank cap {self.inner.cap}: an entrywise "
                              "division of a rank-capped flat update is not derived")
 

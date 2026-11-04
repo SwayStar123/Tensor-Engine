@@ -259,8 +259,9 @@ class ParamGeometry:
     exponent over the scaling axes. A sum of K outer products has rank at most K without any independence
     assumption: the use count of the rank reading (`calculus.read_rank`). ``input_sets``: each use's (bound, base) on
     the distinct inputs it reads per step (`input_set.distinct_inputs`; None: some use's are unbounded), which caps
-    that rank too. ``base_*``: those counts at the trace's base build (None: unknown). ``norm``: its `ParamNorm` (None
-    only for a geometry built by hand)."""
+    that rank too. ``routed``: each use's share k / N of the positions selecting a routed member of a stack, (scale,
+    base value) from its route (`route.ROUTED_ATTRS`; None: not a routed member). ``base_*``: those counts at the trace's base build (None:
+    unknown). ``norm``: its `ParamNorm` (None only for a geometry built by hand)."""
     fan_in: Mono
     fan_out: Mono
     input_norm: str = "RMS"
@@ -272,6 +273,7 @@ class ParamGeometry:
     base_fan_in: int | None = None
     base_fan_out: int | None = None
     base_uses: int | None = None
+    routed: tuple[tuple[Mono, Fraction] | None, ...] = ()
 
     @property
     def read_fan_in(self) -> Mono:
@@ -328,6 +330,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     counts: dict[str, list] = {}          # per parameter: each use's (hard outer-product terms, at the base build)
     inputs: dict[str, list] = {}          # per parameter: each use's bound on its distinct inputs (None: unbounded)
     applied: dict[str, list] = {}         # per parameter: (op using it, whether it reads a one-hot input)
+    routed: dict[str, list] = {}          # per parameter: each use's routed share (None: not routed)
     for op in graph.ops:
         if op.param is None:
             continue
@@ -340,6 +343,11 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                 "must not shrink along any axis"
             )
         counts.setdefault(op.param.name, []).append((count, graph.base_uses.get(op.output.name)))
+        # a member of a stacked parameter: its matrix sums over the positions selecting it; one spanning the members
+        # (a router) over all of them
+        member = op.attrs.get("support_over") in op.param.group_dims
+        routed.setdefault(op.param.name, []).append(
+            (op.attrs["exposure_scale"], op.attrs["exposure_constant"]) if member else None)
         matrix_use = of(op).applies_matrix and len(op.inputs) == 1
         inputs.setdefault(op.param.name, []).append(use_bound(op, distinct) if matrix_use else None)
         # a weight matrix applied in its stored orientation (`Primitive.applies_matrix` / `param_transposed`)
@@ -355,7 +363,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
         out[name] = ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if any(uses.get(name, ())) else "RMS", not p.is_matrix,
                                   p.is_matrix and bool(uses.get(name)) and all(uses[name]), count,
                                   _param_norm(p, applied.get(name, [])), None if None in bounds else tuple(bounds),
-                                  _base(p.in_dims), _base(p.out_dims), base_uses)
+                                  _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())))
     return out
 
 

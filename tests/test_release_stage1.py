@@ -465,6 +465,8 @@ def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(cross
     below = replace(first, quantity="delta", holds="below", crossover=crossover)
     derivation.crossovers[key] = (below,)
     row = _slope_criteria("mup", derivation, key, -0.5)
+    assert row["local_min_widths"] == []
+    assert row["local_max_widths"] == [None if crossover is None else crossover * 128]
     if crossover is not None and crossover >= 512 / 128:
         assert row["undetermined"] is None and row["one_sided"] is False and row["crossovers"] == [str(below)]
         assert row["passed"] is True
