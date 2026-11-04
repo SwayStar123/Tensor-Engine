@@ -232,6 +232,18 @@ def test_the_sdpa_reference_of_a_fully_masked_row_equals_the_fused_op_in_value_a
         torch.testing.assert_close(g, w)
 
 
+@pytest.mark.parametrize("fill", [-torch.inf, torch.finfo(torch.float32).min], ids=["-inf", "lowest"])
+def test_the_sdpa_reference_masks_a_float_score_bias_before_adding_it(fill):
+    """A learned score bias passed as ``attn_mask`` (the frontend's keymask then `score_bias`): the masked role is the
+    scores with the fills hidden and without the bias; the output is the fused op's."""
+    q, k, v = _sdpa_inputs()
+    visible = _visible(5, 5)
+    bias = torch.randn(5, 5, generator=torch.Generator().manual_seed(2)).masked_fill(~visible, fill)
+    out, roles = sdpa(q, k, v, attn_mask=bias)
+    torch.testing.assert_close(out, F.scaled_dot_product_attention(q, k, v, attn_mask=bias))
+    assert torch.equal(roles[MASKED], roles[SCORES].masked_fill(~visible, -torch.inf))
+
+
 def test_the_reference_registry_declares_when_a_reference_cannot_reproduce_its_op():
     sdpa_node = SimpleNamespace(op="call_function", target=F.scaled_dot_product_attention)
     roles, obstacle = usable_roles(sdpa_node, dropout_p=(0.0, 0.0))
