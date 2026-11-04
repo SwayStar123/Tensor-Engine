@@ -263,7 +263,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         gradient g of the stored matrix ``weight`` at step state["t"] (already incremented); the transform keeps its
         moments in ``state``."""
         rows = g.shape[0]
-        u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group.get("eps"),    # add_param_group checked it: None = undamped or tangent
+        # eps None: an undamped or tangent group (`add_param_group` checked it)
+        u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group.get("eps"),
                                        weight=weight.reshape(rows, -1))
         if group["sphere"] and group["step"] == "normalized":
             u = u * state["radius"] / self._norms(u, group["per"], group["side"]).clamp_min(1e-12)
