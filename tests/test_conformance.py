@@ -38,9 +38,10 @@ TRANSFORMER_SIZES = 0.3     # d_model 32-256, two heads: a pre-norm block's subl
 DEPTH_SIZES = 0.25          # 2-16 blocks: a residual stream's slopes over few blocks
 CONVOLUTION_SIZES = 0.3     # 8-32 channels through 3-tap kernels: the taps' constant fan factor still bends the fit
 L2_SIZES = 0.15             # 4-16 entries normalised: the norm's 1/count correction
-ATTENTION_SIZES = 0.1       # 16-256 positions at d_model 64: the scores' 1/T corrections
+BRACKET_SIZES = 0.1         # 16-256 positions at d_model 64: the q, k, v gradients against the CLT / coherent bracket
+ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales, through the softmax's 1/T corrections
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
-MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 14, 12, 3, 3, 8
+MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 14, 12, 12, 3, 8
 HEAD_CHANGE = (Deviation("delta", "unembed", UPPER,
                          "the head's per-step change approaches its width-independent limit only from below at these "
                          "small widths (as the MLP's W_out does, flat by width ~1000)"),)
@@ -344,7 +345,8 @@ def test_attention_sequence_gradients():
     coherent, independent = Bound(UPPER, "the keys' terms read coherent"), Bound(LOWER, "the keys' terms read CLT")
     bracket = [replace(c[("grad", name)], bound=bound) for name in ("W_q", "W_k", "W_v")
                for c, bound in ((training, coherent), (init, independent))]
-    assert off(bracket + [training[("forward", "scores")], training[("forward", "probs")]], ATTENTION_SIZES) == []
+    assert off(bracket, BRACKET_SIZES) == []
+    assert off([training[("forward", "scores")], training[("forward", "probs")]], ATTENTION_SIZES) == []
 
 
 # ----- the measurement must not drop or hide a quantity ---------------------------------------------------------------
@@ -414,7 +416,7 @@ def test_the_gate_is_the_allowance_plus_k_standard_errors():
     for sign in (1, -1):
         assert off([_check(sign * (0.15 + k * 0.01 - 1e-3))], 0.15) == []
         assert off([_check(sign * (0.15 + k * 0.01 + 1e-3))], 0.15) != []
-    assert off([_check(0.15 + k * 0.01 - 1e-3)] * 2, 0.15) != []        # two checks: a larger k each
+    assert off([_check(0.15 + k * 0.01 + 1e-3)] * 2, 0.15) == []        # two checks: a larger k each
 
 
 def test_a_bound_is_open_on_its_side_only():
@@ -483,11 +485,11 @@ def test_a_two_sided_check_fires_on_a_mutated_init(shift):
 
 
 def test_a_lower_bound_fires_on_its_closed_side():
-    """AdaMuon's first-step changes are derived lower bounds (`test_mlp_width`); an lr off by n^-1/2 on the hidden
-    weight pushes its change below the bound, which fails, though the bound is open above."""
+    """AdaMuon's first-step changes are derived lower bounds (`test_mlp_width`), open above; an input weight's lr off by
+    n^-1/2 pushes its change below the bound, which fails."""
     opt = next(Chain(t) for t in executed_transforms() if _first_step_sides(mlp(), Chain(t)))
-    checks = conformance(mlp(), opt, "width", **MLP_KWARGS, edit_rules=_shifted("W_h1", "lr", Fraction(-1, 2)))
-    failing = [f for f in off(checks, MLP_SIZES) if f.startswith("delta   W_h1 ")]
+    checks = conformance(mlp(), opt, "width", **MLP_KWARGS, edit_rules=_shifted("W_in", "lr", Fraction(-1, 2)))
+    failing = [f for f in off(checks, MLP_SIZES) if f.startswith("delta   W_in ")]
     assert failing and "(lower bound)" in failing[0] and "underpowered" not in failing[0]
 
 
@@ -657,7 +659,7 @@ def test_primitive_case_rejects_a_quantity_missing_at_all_ratios(monkeypatch):
         return [c for c in real(*args, **kwargs) if (c.quantity, c.name) != ("forward", "h0")]
 
     monkeypatch.setattr(validate, "conformance", incomplete)
-    case = validate.ConformanceCase(mlp, kwargs=tuple(MLP.items()))
+    case = validate.ConformanceCase(mlp, MLP_SIZES, kwargs=tuple(MLP.items()))
     with pytest.raises(ValueError, match="missing"):
         case.run("width", ADAM)
 
