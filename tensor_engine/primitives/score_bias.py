@@ -105,8 +105,10 @@ class ScoreBias(Bias):
     def conformance_case(self):
         from ..validate import ConformanceCase
         base = {"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8}
-        return ConformanceCase(conformance_graph, tol=0.2, kwargs=(("ratios", (1, 4, 16)), ("seq", SEQ), ("batch", 4),
-                                                                   ("seeds", 3), ("base", base)))
+        # d_model 32-512 (ratios to 16) with fixed scores over SEQ positions: its slopes settle closer than a block's
+        return ConformanceCase(conformance_graph, allowance=0.2, kwargs=(("ratios", (1, 4, 16)), ("seq", SEQ),
+                                                                           ("batch", 4),
+                                                                   ("seeds", 20), ("base", base)))
 
 
 def shared_row(index) -> float:

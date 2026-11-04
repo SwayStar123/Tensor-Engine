@@ -23,11 +23,14 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 2. **Overstated or silent.**
    - `EngineOptimizer` fills a group without eps with `DEFAULT_EPS = 1e-12` (torch_optim.py:39); require eps on damped
      groups, as betas are.
-   - Conformance opt-outs (`off(..., expected=)`, tests/test_conformance.py:33; `ConformanceCase.expected`) skip named
-     checks in both directions. The derivation should mark stated bounds; test them one-sided.
-   - Conformance tolerances are hand literals (`Check.exceeds(tol)`, validate.py:114; 0.1-0.4 across tests;
-     experiments/release/coord.py:16; tests/test_executor.py 5%). Give `Check` a fitted SE; gate at k·SE plus a stated
-     finite-size allowance.
+   - MoE routed change is heavy-tailed under re-selection; its conformance is underpowered at affordable seeds (needs
+     ~60-500; strict xfails, tests/test_conformance.py `HEAVY_TAILED`); open: a heavy-tail-robust slope statistic, or
+     derived switching terms.
+   - Conformance gate (`validate.off`: allowance + k·SE, `bounds` one-sided, `Deviation`s must be seen): the other
+     callers still pass
+     literal allowances (test_module_conformance, test_routing, test_dual*, test_piecewise, test_recurrence,
+     test_lookup_growth, test_update_norms, test_frontend_reach, test_rule_findings, experiments/release/coord.py,
+     coord_check_*): name each allowance and set seeds by the power rule.
    - Extent and RMS exponents are read as power laws from two builds (`_exponent_reading`, frontend.py:1684, :2527),
      so clamped sizes pass. State it or add a third build per axis. Extends P0.10.
    - Soundness x* is tied to `derive_for` only at k ≤ 4 (tests/test_claims_soundness.py:18, :27) for a claim at

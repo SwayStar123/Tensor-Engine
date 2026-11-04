@@ -518,10 +518,10 @@ def conformance_text():
     focus = {tensors[name] for name in FOCUS}
     lines, exceed = [], 0
     for axis, checks in result.items():
-        failures = [c for c in checks if c.exceeds(CONFORMANCE_TOLERANCE)]
+        failures = validate.off(checks, CONFORMANCE_TOLERANCE)
         exceed += len(failures)
         lines.append(f"{axis}: {len(checks)} checks, {len(failures)} exceed {CONFORMANCE_TOLERANCE}")
-        lines += [f"  {c} error {c.error:+.2f}" for c in failures]
+        lines += [f"  {f}" for f in failures]
         lines += [f"  focus {c} error {c.error:+.2f}" for c in checks if c.name in focus]
     unobservable = sorted({f"{u.quantity} {u.name}" for u in result.unobservable})
     lines.append(f"unobservable, not checked ({len(unobservable)}): " + "; ".join(unobservable))

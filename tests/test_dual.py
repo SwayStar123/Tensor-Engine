@@ -14,7 +14,7 @@ from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall
-from tensor_engine.validate import conformance
+from tensor_engine.validate import conformance, expect, off
 from tests import references as ref
 
 n = Mono.of(width=1)
@@ -288,14 +288,12 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's tolerance and
     explained deviations), but for the listed deviation, which must still be measured in its band."""
     case = conformance_cases()[kind]
-    known = {key for key, _ in case.expected}
     for axis in case.axes:
-        checks = conformance(case.graph(), DUAL, axis, **dict(case.kwargs))
+        checks = expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations, axis, DUAL)
         quantity, name, (low, high) = DUAL_EXPECTED.get((kind, axis), (None, None, (None, None)))
         listed = [c for c in checks if (c.quantity, c.name) == (quantity, name)]
         assert all(low < c.measured < high for c in listed) and len(listed) == (quantity is not None), listed
-        assert [str(c) for c in checks if c.exceeds(case.tol) and c not in listed and (c.quantity, c.name) not in known
-                and (axis, c.quantity, c.name) not in known] == []
+        assert off([c for c in checks if c not in listed], case.allowance) == []
 
 
 @pytest.mark.slow
@@ -305,4 +303,4 @@ def test_grouped_heads_crossover_settles_to_the_engines_exponent():
     case = conformance_cases()["grouped"]
     kwargs = {**dict(case.kwargs), "ratios": (16, 32, 64)}
     (check,) = [c for c in conformance(case.graph(), DUAL, "groups", **kwargs) if (c.quantity, c.name) == ("delta", "W_o")]
-    assert not check.exceeds(0.1), check
+    assert off([check], 0.1) == [], check

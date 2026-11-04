@@ -401,6 +401,9 @@ def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono
 
 
 ATTNRES_BASE = (("vocab", 64), ("d_model", 32), ("heads", 2), ("head_dim", 16), ("d_ff", 64))
+# the finite-size allowance (`validate.off`) of the transformer width check at the same settings: d_model 32-256 with a
+# fixed head count, where a pre-norm block's slopes still carry its subleading terms
+ATTNRES_SIZES = 0.3
 
 
 def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[str, ...] = ("adam", "muon")):
@@ -413,10 +416,10 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
     pre-norm transformer shows at the same settings."""
     from ..validate import ConformanceCase
     return ConformanceCase(
-        graph=attnres_graph, axes=axes, optimizers=optimizers, tol=0.3,
-        kwargs=(("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16), ("seeds", 4),
+        graph=attnres_graph, allowance=ATTNRES_SIZES, axes=axes, optimizers=optimizers,
+        kwargs=(("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16), ("seeds", 24),
                 ("gradient_scale", "init")),
-        expected=_expected())
+        deviations=_deviations())
 
 
 _TRANSIENT = ("updates from zero queries without a depth multiplier: the n blocks' own updates add coherently into "
@@ -426,25 +429,24 @@ _TRANSIENT = ("updates from zero queries without a depth multiplier: the n block
               "calibration; see the dated AttnRes finding")
 _PROFILE = ("a read at layer l weighs every entry 1/l, not 1/n: a block's gradient at init goes as l^-1/2 in its own "
             "position l (measured 2-32 blocks: the first block's flat, slope +0.1; the last block's -0.43 to -0.5, the "
-            "engine's typical layer), so the layer-averaged slope (-0.1 to -0.3) is not the typical layer's -1/2; the "
-            "first entry (read by every read) and the queries are dominated by the early reads")
+            "engine's typical layer); the first entry (read by every read) and the first read's queries are dominated "
+            "by the early reads: flat, not -1/2 (the layer-averaged blocks' slopes stay within the allowance)")
 _FINAL_GAIN = ("the final norm's gain gradient at 16 positions x 4: the plain pre-norm transformer measures -1.33 at the "
                "same settings (a finite-size crossover, not depth mixing)")
 _HEAD = ("the head's per-step change approaches its width-independent limit from below at these widths, as in the "
          "transformer width check")
 
 
-def _expected() -> tuple:
-    """The known deviations: along depth, every per-step change downstream of the first read (`_TRANSIENT`) and every
-    gradient of a block tensor, a read, the stack or the first entry (`_PROFILE`); along width, the final gain's
-    gradient and the head's change (also the plain transformer's)."""
-    from ..roles import blocks
+def _deviations() -> tuple:
+    """The known deviations (`validate.Deviation`): along depth, every per-step change downstream of the first read
+    (`_TRANSIENT`), and the gradients of the first entry and of the first read's queries (`_PROFILE`); along width,
+    the final gain's gradient and the head's change (also the plain transformer's)."""
+    from ..validate import Deviation
     g = attnres_graph()
-    block = {op.output.name for op in blocks(g)["stack"].ops}
     changing = [t.name for t in g.tensors.values() if t.producer is not None and t.name not in ("embed", "stack")]
-    profiled = sorted(block | {op.output.name for op in g.ops if op.kind == "depth_read"} | {"embed", "stack"})
-    params = sorted({op.param.name for op in g.ops if op.param is not None and op.output.name in profiled})
-    return (tuple((("depth", "delta", name), _TRANSIENT) for name in changing)
-            + tuple((("depth", "grad", name), _PROFILE) for name in profiled)
-            + tuple((("depth", "param", name), _PROFILE) for name in params)
-            + ((("width", "param", "ln_f"), _FINAL_GAIN), (("width", "delta", "unembed"), _HEAD)))
+    first_read = next(op for op in g.ops if op.kind == "depth_read").param.name
+    return (tuple(Deviation("delta", name, "lower", _TRANSIENT, axis="depth") for name in changing)
+            + tuple(Deviation(q, name, "lower", _PROFILE, axis="depth")
+                    for q, name in (("grad", "embed"), ("grad", "stack"), ("param", "embed"), ("param", first_read)))
+            + (Deviation("param", "ln_f", "upper", _FINAL_GAIN, axis="width"),
+               Deviation("delta", "unembed", "upper", _HEAD, axis="width")))

@@ -83,10 +83,10 @@ class Zero(Primitive):
         return model.tape.scale(xs[0], Scalar(0.0), name)
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
-        return ConformanceCase(conformance_graph, optimizers=("adam",),
+        from ..validate import SMALL_SIZES, ConformanceCase
+        return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, optimizers=("adam",),
                                kwargs=(("base", {"in": 16, "width": 32, "out": 8}),
-                                       ("seq", 3), ("batch", 2)))
+                                       ("seq", 3), ("batch", 2), ("seeds", 8)))
 
 
 def conformance_graph():

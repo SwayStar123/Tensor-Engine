@@ -7,7 +7,7 @@ from tensor_engine import Law, Mono, derive_for, parameterize
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry
-from tensor_engine.validate import conformance, expected_quantities, measured
+from tensor_engine.validate import conformance, expected_quantities, measured, off
 
 from tensor_engine.model_zoo.models import lookup_mlp
 
@@ -71,7 +71,7 @@ def test_lookup_only_geometry_reads_one_column():
 
 
 def _off(checks, tol, expected=()):
-    return [str(c) for c in checks if c.exceeds(tol) and (c.quantity, c.name) not in expected]
+    return off([c for c in checks if (c.quantity, c.name) not in expected], tol)
 
 
 @pytest.mark.usefixtures("one_thread")

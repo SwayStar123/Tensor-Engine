@@ -788,7 +788,7 @@ def test_group_norm_coefficients_conform_across_widths(affine):
     norm = "norm.weight" if affine else "norm"
     assert {(check.quantity, check.name) for check in checks["width"]} >= {
         ("forward", norm), ("grad", norm), ("delta", norm), ("forward", "mix.weight")}
-    failures = [check for axis_checks in checks.values() for check in axis_checks if check.exceeds(0.15)]
+    failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, 0.15)]
     assert not failures, "\n".join(map(str, failures))
 
 

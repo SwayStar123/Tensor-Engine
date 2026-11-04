@@ -26,7 +26,7 @@ from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
 from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.validate import conformance
+from tensor_engine.validate import conformance, off
 from tests import references as ref
 from tests.cached import copied
 
@@ -974,7 +974,7 @@ def test_concat_unequal_parts_conform(monkeypatch, c_axes, c_base):
     parameter gradients and one-step changes all at the engine's exponents."""
     checks = _concat_checks(monkeypatch, c_axes, c_base)
     assert {("grad", "hh"), ("grad", "W_c"), ("delta", "y")} <= set(checks)
-    assert [str(c) for c in checks.values() if c.exceeds(0.1)] == []
+    assert off(list(checks.values()), 0.1) == []
 
 
 def test_concat_dilution_is_size_weighted(monkeypatch):

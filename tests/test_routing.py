@@ -1063,35 +1063,35 @@ def test_granularity_conformance():
     d(gate) d(up) bounded the glu's change, which a first step at a small lr does not reach (glu engine 0, measured -0.64;
     W_down -0.76). The derived reading gives the narrow experts the CLT init, their built share of the stream's change being
     g^-1/2 (`provenance.derive_propagation`), and the glu's change measures +0.02 against the engine's 0."""
-    from tensor_engine.validate import conformance, expected_quantities, measured
+    from tensor_engine.validate import conformance, expected_quantities, measured, off
     checks = conformance(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, "granularity", ratios=(1, 2, 4),
                          base=MOE_BASE, batch=2, seq=16, seeds=3, gradient_scale="init")
     # the router's scores: measured 0.3 above the engine (0.23 before the share was derived), as in the route case
-    # (`route.MOE_EXPECTED`)
+    # (`route.MOE_DEVIATIONS`)
     known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores")}
-    off = [str(c) for c in checks if c.exceeds(0.25) and (c.quantity, c.name) not in known]
+    failing = off([c for c in checks if (c.quantity, c.name) not in known], 0.25)
     assert measured(checks) == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
-    assert off == []
+    assert failing == []
     assert sum(c.quantity == "delta" for c in checks) > 10
 
 
 def test_granularity_conformance_muon():
     """Muon along granularity, except the listed quantities.
-    The router entries are the pre-asymptotic score normaliser of `route.MOE_EXPECTED`. The experts' changes
+    The router entries are the pre-asymptotic score normaliser of `route.MOE_DEVIATIONS`. The experts' changes
     (gate, glu, W_down) and everything downstream of them (routed, moe, res) measure 0.3-1.0 below the engine's
     exponent 0, identically on master and at 8x the positions per step (so not the rank regime): an open Muon
     deviation along granularity, not covered by the theory."""
-    from tensor_engine.validate import conformance, expected_quantities, measured
+    from tensor_engine.validate import conformance, expected_quantities, measured, off
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     checks = conformance(graph, MUON, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=3,
                          gradient_scale="init")
     known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores"),
              ("delta", "gate"), ("delta", "glu"), ("delta", "W_down"), ("delta", "routed"), ("delta", "moe"),
              ("delta", "res")}
-    off = [str(c) for c in checks if c.exceeds(0.25) and (c.quantity, c.name) not in known]
+    failing = off([c for c in checks if (c.quantity, c.name) not in known], 0.25)
     assert measured(checks) == expected_quantities(graph)
-    assert off == []
-    assert sum(c.quantity == "delta" and not c.exceeds(0.25) for c in checks) > 5
+    assert failing == []
+    assert sum(c.quantity == "delta" and not off([c], 0.25) for c in checks) > 5
 
 
 # ----- router-score activations -------------------------------------------------------------------------------------

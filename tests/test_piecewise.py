@@ -350,7 +350,7 @@ def test_sgd_on_a_stack_after_a_readout_conforms():
         readout_into_stack(final_norm=True), SGD, "outer", base={"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
         base_depth={"mid": 2})}
     assert not [str(checks[("delta", name)]) for name in ("merge", "mid.down", "mid.res")
-                if checks[("delta", name)].exceeds(0.4)]
+                if validate.off([checks[("delta", name)]], 0.4)]
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
@@ -773,7 +773,8 @@ def _beyond(graph, optimizer, axis, base, base_depth=None, tolerance=0.35) -> di
     """The forward and change checks of an executed conformance run whose slope misses the engine's by more than
     ``tolerance``: name -> measured minus engine slope (widths base x 1..8)."""
     checks = validate.conformance(graph, optimizer, axis, ratios=(1, 2, 4, 8), base=base, base_depth=base_depth)
-    return {c.name: c.measured - c.engine for c in checks if c.quantity in ("delta", "forward") and c.exceeds(tolerance)}
+    return {c.name: c.measured - c.engine for c in checks
+            if c.quantity in ("delta", "forward") and validate.off([c], tolerance)}
 
 
 TRANSFORMER = {"vocab": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 32}
