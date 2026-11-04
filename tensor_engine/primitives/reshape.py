@@ -256,11 +256,12 @@ class Reshape(Gather, Primitive):
                 raise ValueError(f"{op.output.name}: sliced feature reshape requires {shape}, "
                                  f"but the input has {value.numel()} elements")
             return value.reshape(*shape)
-        if op.attrs.get("slice") and math.prod(sizes) != math.prod(xs[0].shape[2:]):
+        prefix_rank = xs[0].dim() - len(op.inputs[0].dims)
+        features = math.prod(xs[0].shape[prefix_rank:])
+        if op.attrs.get("slice") and math.prod(sizes) != features:
             # which features it keeps (or which positions it folds in) is not recorded
             raise NotImplementedError(f"slice {op.output.name} changes the number of features "
-                                      f"({math.prod(xs[0].shape[2:])} -> {math.prod(sizes)}): not executed")
-        prefix_rank = xs[0].dim() - len(op.inputs[0].dims)
+                                      f"({features} -> {math.prod(sizes)}): not executed")
         return xs[0].reshape(*xs[0].shape[:prefix_rank], *sizes)
 
     def predict(self, op, xs, ctx):

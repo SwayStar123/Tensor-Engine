@@ -184,7 +184,9 @@ def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
 
 @pytest.mark.slow
 def test_hdit_remaining_execution_diagnostic_names_unsupported_reshape():
-    with pytest.raises(FrontendError, match=r"graph check could not run an engine op: getitem: sliced feature reshape"):
+    # the (B, F) feature slice executes since task 68; what remains is a slice whose kept features are not recorded
+    with pytest.raises(FrontendError, match=r"graph check could not run an engine op: slice getitem_11 changes the "
+                                            r"number of features \(96 -> 32\): not executed"):
         trace(HDiT, lambda _: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)),
               (32, 64), {"x": "BCHW", "c_noise": "BF"})
 
@@ -220,6 +222,8 @@ def test_hdit_attention_remaining_slice_diagnostic_names_op():
             torch.nn.init.normal_(block.norm.linear.weight, std=0.1)
         return block
 
-    with pytest.raises(FrontendError, match=r"slice getitem_5 changes the number of features \(192 -> 32\): not executed"):
+    # the count is the input's own features (q, k, v: 96), not a spatial axis folded in
+    with pytest.raises(FrontendError,
+                       match=r"slice getitem_5 changes the number of features \(96 -> 32\): not executed"):
         trace(build, lambda block: (torch.randn(2, 2, 2, block.d_model), torch.randn(2, block.d_model)),
               (32, 64), {"x": "BHWF", "cond": "BF"})
