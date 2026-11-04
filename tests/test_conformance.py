@@ -23,7 +23,7 @@ from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.primitives import of
 from tensor_engine.primitives.depth_read import HEAD_CHANGE
-from tensor_engine.validate import (Check, Deviation, Underpowered, conformance, expect, expected_quantities, gate,
+from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate,
                                     measured, off, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
@@ -45,8 +45,6 @@ ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales,
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
 HEAD = (Deviation("delta", "unembed", UPPER, HEAD_CHANGE),)
-# the runs the power rule finds underpowered at their seeds, by test id: a heavy-tailed MoE re-selection change
-UNDERPOWERED = {"feature_softmax-experts-muon", "route-experts-muon"}
 
 
 class _FixedFactor:
@@ -434,12 +432,14 @@ def _check(measured, se=0.01, side=None, expected=None, floor=None):
 
 
 def test_the_gate_is_the_allowance_plus_k_standard_errors():
-    """k is the two-sided Student-t quantile at ERROR_RATE over the run's checks, with seeds - 1 degrees of freedom: a
-    slope just inside allowance + k se passes, just outside fails, on either side."""
-    k = stats.t.ppf(1 - validate.ERROR_RATE / 2, 20)
-    for sign in (1, -1):
-        assert off([_check(sign * (0.15 + k * 0.01 - 1e-3))], 0.15) == []
-        assert off([_check(sign * (0.15 + k * 0.01 + 1e-3))], 0.15) != []
+    """k is the two-sided Student-t quantile at ERROR_RATE over the run's checks, with h - 1 degrees of freedom (h the
+    seeds kept: all 21, or 13 with 4 far-out seeds trimmed from each end): a slope just inside allowance + k se passes,
+    just outside fails, on either side."""
+    for cut, df in ((0, 20), (4, 12)):
+        k = stats.t.ppf(1 - validate.ERROR_RATE / 2, df)
+        for sign in (1, -1):
+            assert off([replace(_check(sign * (0.15 + k * 0.01 - 1e-3)), cut=cut)], 0.15) == []
+            assert off([replace(_check(sign * (0.15 + k * 0.01 + 1e-3)), cut=cut)], 0.15) != []
     assert off([_check(0.15 + k * 0.01 + 1e-3)] * 2, 0.15) == []        # two checks: a larger k each
 
 
@@ -504,15 +504,66 @@ def test_a_nan_slope_fails_and_fewer_than_two_seeds_refuse():
         off(conformance(mlp(), ADAM, "width", **{**MLP, "seeds": 1}), MLP_SIZES)
 
 
-def test_the_slope_is_the_seeds_mean_log_slope_with_its_paired_standard_error():
-    """`_fit`: each seed's least-squares log-slope (paired across ratios), their mean and their spread over sqrt(S); a
-    parameter gradient's seeds are mean squares (power 2)."""
+def test_the_slope_is_the_seeds_mean_log_slope_trimmed_of_far_out_seeds():
+    """`_fit`: each seed's least-squares log-slope (paired across ratios); with no far-out seed (`validate.FAR` robust
+    sds from the median) their mean and spread over sqrt(S); with two jumps above, two slopes cut from each end, the
+    trimmed mean and Yuen's standard error (Winsorised sum of squares over h (h - 1)); a parameter gradient's seeds are
+    mean squares (power 2)."""
     x = np.log([1.0, 2.0, 4.0])
-    seeds = [[1.0, 1.2, 0.8], [2.0, 2.6, 1.4], [4.0, 4.4, 3.6]]
-    slopes = [np.polyfit(x, np.log(per_seed), 1)[0] for per_seed in np.array(seeds).T]
-    slope, se = validate._fit(x, seeds, 1)
-    assert slope == pytest.approx(np.mean(slopes)) and se == pytest.approx(np.std(slopes, ddof=1) / math.sqrt(3))
-    assert validate._fit(x, seeds, 2) == pytest.approx((slope / 2, se / 2))
+    rng = np.random.default_rng(0)
+    seeds = np.exp(np.outer(x, rng.normal(1.0, 0.1, 12)) + rng.normal(0, 0.05, (3, 12)))
+    slopes = np.sort([np.polyfit(x, np.log(per_seed), 1)[0] for per_seed in seeds.T])
+    assert validate._fit(x, seeds, 1) == pytest.approx((slopes.mean(), slopes.std(ddof=1) / math.sqrt(12), 0))
+    seeds[2, :2] *= 100.0                                   # two re-selection jumps
+    slopes = np.sort([np.polyfit(x, np.log(per_seed), 1)[0] for per_seed in seeds.T])
+    winsorised = np.clip(slopes, slopes[2], slopes[-3])
+    slope, se, cut = validate._fit(x, seeds, 1)
+    assert cut == 2 and slope == pytest.approx(slopes[2:-2].mean())
+    assert se == pytest.approx(math.sqrt(((winsorised - winsorised.mean()) ** 2).sum() / (8 * 7)))
+    assert abs(slope - 1.0) < 0.1 < abs(np.mean(slopes) - 1.0)
+    assert validate._fit(x, seeds, 2) == pytest.approx((slope / 2, se / 2, 2))
+
+
+def test_far_out_cuts_keep_two_seeds_and_need_a_spread():
+    """`_cut`: identical slopes (no spread) cut nothing; a majority far out still leaves two seeds."""
+    assert validate._cut(np.zeros(8)) == 0
+    assert validate._cut(np.array([0.0, 0.01, -0.01, 0.0, 9.0, 9.0, 9.0])) == 2
+
+
+def _gated(slopes, allowance, shift=0.0):
+    """Whether the gate at ERROR_RATE fails one run whose per-seed slopes are ``slopes`` + ``shift`` (engine 0), fitted
+    by `_fit` over two ratios e apart."""
+    return _fitted(np.asarray(slopes) + shift).failure(allowance, validate.ERROR_RATE) is not None
+
+
+def _fitted(slopes):
+    """The check of engine 0 fitted (`_fit`) to per-seed slopes ``slopes`` over two ratios e apart."""
+    slope, se, cut = validate._fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1)
+    return Check("delta", "x", 0.0, slope, se, len(slopes), cut=cut)
+
+
+def _moe_slopes(rng, size):
+    """Per-seed slopes like a routed MoE change under Muon (tests/test_routing.py granularity, route / feature_softmax
+    experts): a bulk of sd 0.05, and re-selection jumps of about +2 in 17% of seeds and -2 in 3%."""
+    jump = rng.choice([0.0, 2.0, -2.0], size=size, p=[0.8, 0.17, 0.03])
+    return rng.normal(0.0, 0.05, size) + np.where(jump != 0, jump + rng.normal(0.0, 0.3, size), 0.0)
+
+
+@pytest.mark.parametrize("law", ["gaussian", "moe"])
+def test_the_gate_holds_its_error_rate_and_sees_half_a_unit(law):
+    """The gate's calibration at ERROR_RATE (allowance 0, slopes centred at the statistic's population value, its
+    measured value at 4000 seeds: the jumps' trimmed mean) and its power against a +-0.5 shift at the MoE cases'
+    allowance, on a Gaussian (nominal: ~0.05) and on the measured heavy-tailed MoE law (conservative: 0.03-0.05), at 16
+    and 48 seeds."""
+    rng = np.random.default_rng(1)
+    draw = {"gaussian": lambda size: rng.normal(0.0, 0.05, size), "moe": lambda size: _moe_slopes(rng, size)}[law]
+    centre = np.mean([_fitted(draw(4000)).measured for _ in range(100)])
+    for seeds in (16, 48):
+        runs = [draw(seeds) - centre for _ in range(4000)]
+        false_alarms = np.mean([_gated(s, 0.0) for s in runs])
+        power = np.mean([_gated(s, validate.SMALL_SIZES, shift) for s, shift in zip(runs, (-0.5, 0.5) * 2000)])
+        assert (0.04 if law == "gaussian" else 0.02) < false_alarms < 0.06, (seeds, false_alarms)
+        assert power > 0.97, (seeds, power)
 
 
 def _shifted(changes):
@@ -593,14 +644,7 @@ def _runs(case):
 
 def _case_ids():
     from tensor_engine.primitives import conformance_cases
-
-    def marked(kind, axis, opt):
-        if f"{kind}-{axis}-{opt}" not in UNDERPOWERED:
-            return kind, axis, opt
-        return pytest.param(kind, axis, opt, marks=pytest.mark.xfail(strict=True, raises=Underpowered, reason=(
-            "underpowered at the case's seeds: a heavy-tailed MoE re-selection change (the seeds needed are in the "
-            "message)")))
-    return [marked(kind, axis, opt) for kind, case in sorted(conformance_cases().items()) for axis, opt in _runs(case)]
+    return [(kind, axis, opt) for kind, case in sorted(conformance_cases().items()) for axis, opt in _runs(case)]
 
 
 @cache
@@ -634,13 +678,8 @@ def _case_checks(kind, axis, opt):
 
 @pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
 def test_primitive_case(kind, axis, opt):
-    """The run conforms: no check fails; no check is underpowered but in the pinned `UNDERPOWERED` runs, whose
-    underpowered checks are raised as `Underpowered` (a strict xfail: once powered, it must be unpinned)."""
-    failing, underpowered = gate(_case_checks(kind, axis, opt), _cases()[kind].allowance)
-    assert failing == []
-    if f"{kind}-{axis}-{opt}" in UNDERPOWERED and underpowered:
-        raise Underpowered("; ".join(underpowered))
-    assert underpowered == []
+    """The run conforms: no check fails or is underpowered."""
+    assert gate(_case_checks(kind, axis, opt), _cases()[kind].allowance) == ([], [])
 
 
 @pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations))

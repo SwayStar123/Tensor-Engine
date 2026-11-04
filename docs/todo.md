@@ -21,10 +21,10 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 1. **Wrong result.** None open: the init-law and Shampoo / SOAP rank items are fixed (`docs/done.md`; P0.5 (e)
    remains).
 2. **Overstated or silent.**
-   - MoE routed change is heavy-tailed under re-selection; with the mean per-seed log-slope most MoE cases are powered
-     at 96 seeds, but route experts / Muon and feature_softmax experts / Muon still need ~105-150, and granularity /
-     Muon ~80 (pinned strict xfails after the powered checks pass); open: a heavy-tail-robust slope statistic, or derived
-     switching terms.
+   - MoE re-selection: a seed whose step re-selects an expert jumps its slope by ~2 (15-21% of seeds under Muon); the
+     slope trims such far-out seeds (`validate._fit`), so the pinned Muon runs are powered (12-15 seeds needed, 13 for
+     granularity), but the gate then sees only seeds without a re-selection (mean - trimmed up to +0.27 on route experts
+     / Muon). Open: derived switching terms, so the switching share is gated rather than cut.
    - The three-build check reads one power law over (low, high, high²/low) per width axis; a bend outside them, and
      a clamp past the traced depth, are stated (`traced_power_law`, `structural_depth`), not detected.
    - First-step gains at power-rule seeds miss two predictions (pinned gaps, tests/step_constants_cases.py

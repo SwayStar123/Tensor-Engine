@@ -12,5 +12,5 @@ def slope_check(quantity: str, name: str, engine: float, ratios, per_ratio_seeds
     """The check of ``engine`` against the log-log slope over ``ratios`` of a quantity with one value per seed at each
     ratio (``per_ratio_seeds``, seeds paired across ratios; ``power``: as `validate._POWER`); ``bound`` / ``expected`` /
     ``floor`` as `Check`."""
-    slope, se = validate._fit(np.log(np.array(ratios, dtype=float)), per_ratio_seeds, power)
-    return Check(quantity, name, engine, slope, se, len(per_ratio_seeds[0]), **kwargs)
+    slope, se, cut = validate._fit(np.log(np.array(ratios, dtype=float)), per_ratio_seeds, power)
+    return Check(quantity, name, engine, slope, se, len(per_ratio_seeds[0]), cut=cut, **kwargs)

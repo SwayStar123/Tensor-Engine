@@ -17,8 +17,8 @@ Conventions matching the engine's: the step is the mean loss's (over the batch a
 loss summed over the batch and positions (`Derivation.grad`, O(1) per output entry); base_eps is relative to the
 position-summed loss's gradient at the run's base seq (`BASE_EPS`, held as positions grow), so the step runs
 base_eps / seq; block tensors are averaged over layers.
-A slope's standard error comes from the seeds (`_fit`); finite sizes bias slopes from the exponent, which the gate
-(`off`) admits as a stated allowance.
+A slope and its standard error come from the seeds (`_fit`, far-out seeds trimmed); finite sizes bias slopes from
+the exponent, which the gate (`off`) admits as a stated allowance.
 """
 from __future__ import annotations
 
@@ -110,6 +110,26 @@ SMALL_SIZES = 0.25
 # (`gate`); per run, so a suite of runs fails some correct check more often. A deviation's "seen" is a powered point
 # estimate beyond the allowance (`stale`), not a test at this rate.
 ERROR_RATE = 0.05
+# A per-seed slope further than FAR robust standard deviations (MAD / 0.6745) from the median is far out (`_cut`): a
+# Gaussian seed is with probability ~6e-7; a seed whose step re-selects an MoE expert, its slope jumping by ~2, is.
+FAR = 5.0
+
+
+def _cut(slopes) -> int:
+    """The seeds `_fit` trims from each end: the far-out ones (`FAR`) on the side with more, at least two kept."""
+    med = np.median(slopes)
+    scale = FAR * np.median(np.abs(slopes - med)) / 0.6745
+    if scale == 0:
+        return 0
+    far = max(int((slopes > med + scale).sum()), int((slopes < med - scale).sum()))
+    return min(far, (len(slopes) - 2) // 2)
+
+
+def _spread(seeds: int, cut: int) -> float:
+    """Yuen's standard error of a mean trimmed by ``cut`` per end, per unit Winsorised spread: sqrt((S - 1) / (h (h -
+    1))), h = S - 2 cut kept."""
+    h = seeds - 2 * cut
+    return math.sqrt((seeds - 1) / (h * (h - 1)))
 
 
 @dataclass(frozen=True)
@@ -139,6 +159,7 @@ class Check:
     bound: Bound | None = None      # the side on which the engine's exponent is only a bound (`bounds`)
     floor: float | None = None      # an upper bound's attained part's slope (`Bound.floor`): gated from below
     expected: Deviation | None = None
+    cut: int = 0                    # far-out seeds trimmed from each end (`_fit`)
 
     @property
     def error(self) -> float:
@@ -150,13 +171,14 @@ class Check:
         return self.expected.side if self.expected else self.bound.side if self.bound else None
 
     def margin(self, level: float, seeds: int | None = None) -> float:
-        """k se at ``seeds`` (default: the check's), k the Student-t quantile at ``level`` with seeds - 1 degrees of
-        freedom, one-sided for a bound or a deviation."""
+        """k se at ``seeds`` (default: the check's, trimmed in the same proportion), k the Student-t quantile at
+        ``level`` with h - 1 degrees of freedom (h the seeds kept, `_fit`), one-sided for a bound or a deviation."""
         n = seeds or self.seeds
         if n < 2:
             raise ValueError(f"{self.quantity} {self.name}: fewer than two seeds give no standard error, so no gate")
-        k = float(stats.t.ppf(1 - level / (1 if self.side else 2), n - 1))
-        return k * self.se * math.sqrt(self.seeds / n)
+        cut = min(round(self.cut * n / self.seeds), (n - 2) // 2)
+        k = float(stats.t.ppf(1 - level / (1 if self.side else 2), n - 2 * cut - 1))
+        return k * self.se * _spread(n, cut) / _spread(self.seeds, self.cut)
 
     def seeds_needed(self, allowance: float, level: float) -> int | None:
         """None if k se is within ``allowance`` (powered), else the seeds the power rule needs at this spread."""
@@ -187,8 +209,9 @@ class Check:
 
     def __str__(self) -> str:
         side = f" ({self.side} bound)" if self.side else ""
+        cut = f" ({2 * self.cut} of {self.seeds} seeds trimmed)" if self.cut else ""
         return (f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f} "
-                f"se {self.se:.3f}{side}")
+                f"se {self.se:.3f}{cut}{side}")
 
 
 def gate(checks: Sequence[Check], allowance: float) -> tuple[list[str], list[str]]:
@@ -231,10 +254,6 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
             raise ValueError(f"deviation {dev.quantity} {dev.name}: the derivation marks it ({check.bound.why})")
         by_key[dev.quantity, dev.name] = replace(check, expected=dev)
     return list(by_key.values())
-
-
-class Underpowered(AssertionError):
-    """Checks whose k se exceeds their allowance (`gate`): a run that cannot judge them at its seeds."""
 
 
 def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allowance: float) -> list[Deviation]:
@@ -513,16 +532,20 @@ def seed_mean(quantity: str, values) -> float:
     return float(np.mean(values)) ** (1 / _POWER.get(quantity, 1))
 
 
-def _fit(x, seeds, power: int) -> tuple[float, float]:
-    """The mean over the seeds of each seed's least-squares slope of log(value) / power over ``x`` (``seeds``: ratios x
-    seeds; the seeds are paired across ratios, as `measure` draws them), and its standard error, the slopes' spread over
-    sqrt(S), with S - 1 degrees of freedom (`Check.margin`). Logs tame a heavy-tailed seed (an MoE re-selection jump).
-    NaN below two seeds."""
+def _fit(x, seeds, power: int) -> tuple[float, float, int]:
+    """Each seed's least-squares slope of log(value) / power over ``x`` (``seeds``: ratios x seeds; the seeds are paired
+    across ratios, as `measure` draws them), their mean trimmed of the far-out seeds (`_cut`; none: the plain mean),
+    Yuen's standard error (the Winsorised slopes' spread times `_spread`, h - 1 degrees of freedom: `Check.margin`), and
+    the cut. NaN below two seeds."""
     v = np.asarray(seeds, dtype=float)
     w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
-    slopes = (w[:, None] * np.log(v)).sum(axis=0) / power
-    se = float(slopes.std(ddof=1) / math.sqrt(len(slopes))) if len(slopes) > 1 else math.nan
-    return float(slopes.mean()), se
+    slopes = np.sort((w[:, None] * np.log(v)).sum(axis=0) / power)
+    n = len(slopes)
+    if n < 2:
+        return float(slopes.mean()), math.nan, 0
+    cut = _cut(slopes)
+    winsorised = np.clip(slopes, slopes[cut], slopes[n - 1 - cut])
+    return float(slopes[cut:n - cut].mean()), float(winsorised.std(ddof=1) * _spread(n, cut)), cut
 
 
 def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, executed: Executed, *,
@@ -558,7 +581,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, exec
             raise ValueError(f"{quantity} {name}: unexpected zero RMS {ys} along {axis}")
         if any(y == 0 for v in seeds for y in v):
             raise ValueError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: {seeds} along {axis}")
-        slope, se = _fit(x, seeds, _POWER.get(quantity, 1))
+        slope, se, cut = _fit(x, seeds, _POWER.get(quantity, 1))
         if not math.isfinite(slope):
             raise ValueError(f"{quantity} {name}: non-finite slope from {ys} along {axis}")
         if quantity == "forward":
@@ -581,7 +604,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, exec
             floor = _engine_slope(bound.floor, axis, ratios)
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
-        checks.append(Check(quantity, name, engine, slope, se, len(seeds[0]), bound, floor))
+        checks.append(Check(quantity, name, engine, slope, se, len(seeds[0]), bound, floor, cut=cut))
     return checks
 
 
