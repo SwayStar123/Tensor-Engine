@@ -36,7 +36,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      its crossover R = B T l^2 (1 - 1/V) / n is derivable for the gate.
    - The MoE router's Muon change above its exponent along experts (`route.ROUTER_RANK`: rank <= positions, at the
      flat-spectrum edge) is a listed deviation; derive it in `bounds` through `calculus.read_rank` and its crossovers
-     once #111 (`cl-rank-auto`, task 64) lands (not on master at 2c87b333).
+     once #111 (`cl-rank-auto`, task 64) lands (not on master at 2c87b333); `Stated.rank_one_lift` is likewise declared
+     on the assumption, not derived.
    - The HDiT conformance (`experiments/coord_check_axes.py`) keeps 3 seeds unchecked against the power rule (too slow
      to measure on the cloud box).
 3. **Code smell.**
@@ -124,7 +125,7 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
    - Lean audit leftovers (task 58):
      - the desiderata read `Claim.unattained` only; ATTAINS `upper_only` rows whose reason names no emitted assumption
        (the `_TIES` rows of add / bias / lerp / mul) still count as attained. General fix: `_attained_change` /
-       `_unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
+       `unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
      - unproved, stated: Muon's matrix Daleckii–Krein step and `readout_coherence`'s concentration (`first-step
        coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is proved); the O(1) step of a
        running second moment with b2 moving and b1 != b2 (`moving-beta step bound`, false for a spike after zeros);
