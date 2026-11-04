@@ -27,7 +27,11 @@ from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import conformance, expected_quantities, measured, fired, off
+from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.validate import (Deviation, _engine_slope, conformance, expect, expected_quantities, fired, measure,
+                                    measured, off)
+
+from .slope_checks import slope_check
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -437,7 +441,7 @@ def test_the_heads_gate_fires_on_a_mutated_init():
         return rules
 
     checks = conformance(_kda_graph(head_dim_grows=False), ADAM, "width", **HEADS_KWARGS, edit_rules=edit)
-    assert fired([c for c in checks if (c.quantity, c.name) == ("forward", "W_v")], HEADS_SIZES)
+    assert any(f.startswith(f"forward {'W_v':16s} ") for f in fired(checks, HEADS_SIZES))
 
 
 SEQUENCE_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
@@ -477,14 +481,20 @@ def _sequence_checks(memory, erase, decay=True, own_inputs=False):
     return {(c.quantity, c.name): c for c in checks}
 
 
+# The parameter gradients' mean over the T uses of init gradients that are incoherent across positions (gradient scale
+# init) is one use's / sqrt(T); the engine's exponent is the aligned reading, one use's (`rules.param_activation`).
+USE_MEAN = ("the mean over the T uses of a parameter's incoherent init gradients is one use's / sqrt(T), below the "
+            "engine's one-use exponent (`rules.param_activation`)")
+
+
 def test_fixed_memory_is_length_independent():
     """A bounded decay (Kimi K3) keeps the memory fixed: forward scales and gradients do not depend on the sequence
-    length (the parameter gradients are the use mean of incoherent init gradients, -1/2 against the engine's one-use
-    gradient, `rules.param_activation`)."""
-    checks = _sequence_checks(None, True)
-    gated = [replace(c, engine=c.engine - 0.5) if key[0] == "param" else c
-             for key, c in checks.items() if key[0] in ("forward", "grad", "param")]
-    assert off(gated, SEQUENCE_SIZES) == []
+    length, and the parameter gradients are the use mean's (`USE_MEAN`), stated as a deviation on every one."""
+    checks = [c for key, c in _sequence_checks(None, True).items() if key[0] in ("forward", "grad", "param")]
+    deviations = [Deviation("param", c.name, UPPER, USE_MEAN) for c in checks if c.quantity == "param"]
+    failing = fired(checks, SEQUENCE_SIZES)
+    assert {f.split()[1] for f in failing} == {d.name for d in deviations} and all(f.startswith("param") for f in failing)
+    assert off(expect(checks, deviations, "seq", ADAM), SEQUENCE_SIZES) == []
 
 
 def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms():
@@ -506,16 +516,45 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
             assert any(f.startswith(f"forward {name:16s} ") for f in failing), (name, failing)
 
 
+# Finite-size allowance (`validate.off`) on the memory read's slope over the values' (T = 8..128), as the bounds below
+MEMORY_SIZES = 0.1
+
+
+def _memory_read_checks(graph):
+    """The read's slope along T over the values' (forward o over W_v, per seed) against the engine's under its default
+    CLT reading (a lower bound: coherence only adds) and under the aligned one (`Assumptions.coherent_averages`, an upper
+    bound: the triangle inequality)."""
+    kwargs = {k: v for k, v in SEQUENCE_KWARGS.items() if k not in ("ratios", "base", "gradient_scale", "seeds")}
+    ratios = SEQUENCE_KWARGS["ratios"]
+    d, _, data, _ = measure(graph, ADAM, "seq", ratios, SEQUENCE_KWARGS["base"], {}, seeds=SEQUENCE_SEEDS, **kwargs)
+    aligned = derive_for(graph, ADAM, Assumptions(coherent_averages=("o",)))
+    read = [[o / v for o, v in zip(data[r][("forward", "o")], data[r][("forward", "W_v")])] for r in ratios]
+
+    def engine(derivation):
+        slope = lambda name: _engine_slope(derivation.forward[name], "seq", ratios)  # noqa: E731
+        return slope("o") - slope("W_v")
+
+    return [slope_check("memory", "CLT reading", engine(d), ratios, read,
+                        bound=Bound(LOWER, "the CLT part of the read; coherence only adds")),
+            slope_check("memory", "aligned reading", engine(aligned), ratios, read,
+                        bound=Bound(UPPER, "the aligned sum bounds the read (triangle inequality)"))]
+
+
 def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():
     """Linear attention without decay (memory = T), values and gates of their own inputs: at init the read's measured
-    exponent along T lies within 0.1 of [1/2, 1] (the CLT and aligned readings; ~0.45 measured) and the engine reads
-    T^1/2. (Of the scores' input: coherent, `test_a_growing_memory_over_maps_of_the_scores_input_is_coherent`.)"""
+    exponent along T lies between the engine's CLT and aligned readings (1/2 and 1; ~0.47 measured), within the
+    finite-size allowance. (Of the scores' input: coherent, `test_a_growing_memory_over_maps_of_the_scores_input_is_
+    coherent`.)"""
     # own inputs: values and gates of the scores' input meet them at each position, a coherent read pinned below
-    checks = _sequence_checks(Mono.of(seq=1), False, decay=False, own_inputs=True)
-    c, v = checks[("forward", "o")], checks[("forward", "W_v")]
-    memory_slope = c.measured - v.measured
-    assert 0.5 - 0.1 <= memory_slope <= 1.0 + 0.1, memory_slope
-    assert c.engine - v.engine == pytest.approx(0.5)
+    checks = _memory_read_checks(_sequence_graph(Mono.of(seq=1), False, decay=False, own_inputs=True))
+    assert [c.engine for c in checks] == [pytest.approx(0.5), pytest.approx(1)]
+    assert off(checks, MEMORY_SIZES) == []
+
+
+def test_the_memory_read_gate_fires_on_a_read_that_does_not_grow():
+    """A decay gate bounds the memory: the read no longer grows with T, below the CLT reading."""
+    checks = _memory_read_checks(_sequence_graph(Mono.of(seq=1), False, decay=True, own_inputs=True))
+    assert any(f.startswith("memory  CLT reading") for f in fired(checks, MEMORY_SIZES))
 
 
 @pytest.mark.parametrize("decay", [True, False])

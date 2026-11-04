@@ -21,6 +21,8 @@ from tensor_engine.primitives.base import Primitive
 from tensor_engine import rules
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
+from tensor_engine.validate import _engine_slope, fired, measure, off
+from tests.slope_checks import slope_check
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
 
@@ -543,25 +545,46 @@ def _mhc_derivation(optimizer):
     return derive_for(conformance_graph(), optimizer)
 
 
+# Finite-size allowance (`validate.off`) on the trained read's slope along depth 2..16, and the seeds giving every check
+# k se within it (the power rule)
+MHC_SIZES = 0.1
+MHC_SEEDS = 6
+MHC_RATIOS = (1, 2, 4, 8)
+MHC_BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
+
+
+def _mhc_checks(optimizer, step, edit_rules=None):
+    """The trained reads of S_pre and S_res (the larger forward / change RMS per seed) against the derivation's."""
+    d = _mhc_derivation(optimizer)
+    _, _, data, _ = measure(d.graph, optimizer, "depth", MHC_RATIOS, MHC_BASE, {"stream": 2}, batch=2, seq=4,
+                            seeds=MHC_SEEDS, step=step, init_independent_of=(), derivation=d, edit_rules=edit_rules)
+    return d, [slope_check("trained", tensor, _engine_slope(d.trained(tensor), "depth", MHC_RATIOS), MHC_RATIOS,
+                           [[max(f, c) for f, c in zip(data[r][("forward", tensor)], data[r][("delta", tensor)])]
+                            for r in MHC_RATIOS]) for tensor in ("S_pre", "S_res")]
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
 @pytest.mark.parametrize("step", [1, 10, 40])
 def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
     """The shipped trained read (the larger forward/change RMS) must have the engine's depth exponent."""
-    import numpy as np
-    from tensor_engine.validate import measure, seed_mean
-    ratios = (1, 2, 4, 8)
-    d = _mhc_derivation(optimizer)
-    g = d.graph
+    d, checks = _mhc_checks(optimizer, step)
     assert _rays(d)[("B", "S_res")] == "unknown" and _rays(d)[("A", "S_pre")] is None
-    _, _, data, _ = measure(g, optimizer, "depth", ratios, {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, {"stream": 2},
-                         batch=2, seq=4, seeds=3, step=step, init_independent_of=(), derivation=d)
-    for tensor in ("S_pre", "S_res"):
-        measured = [max(seed_mean("forward", data[r][("forward", tensor)]),
-                        seed_mean("delta", data[r][("delta", tensor)])) for r in ratios]
-        slope = np.polyfit(np.log(ratios), np.log(measured), 1)[0]
-        expected = float(d.trained(tensor).get("depth"))
-        assert abs(slope - expected) < 0.1, (tensor, slope, expected)
+    assert off(checks, MHC_SIZES) == []
+
+
+@pytest.mark.slow
+def test_the_mhc_gate_fires_on_a_shifted_init():
+    """The pre and residual maps' init raised by depth^1/2: each trained read leaves the engine's."""
+    def edit(rules):
+        for name in ("W_pre", "W_res"):
+            rules[name] = replace(rules[name], init_std=rules[name].init_std + Mono.of(depth=Fraction(1, 2)))
+        return rules
+
+    _, checks = _mhc_checks(ADAM, 1, edit)
+    failing = fired(checks, MHC_SIZES)
+    assert all(any(f.startswith(f"trained {t}") for f in failing) for t in ("S_pre", "S_res"))
+    assert any(f.startswith("trained S_res") for f in fired(checks, MHC_SIZES))
 
 
 def test_a_primitive_declares_only_diagnostic_reads():

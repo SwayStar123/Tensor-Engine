@@ -140,11 +140,14 @@ traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 checks = validate.module_conformance(
     MLP, example, traced, derivation, rules, ADAM,
-    ratios=(4, 8, 16), seeds=40, device="cpu",
+    ratios=(4, 8, 16), seeds=60, device="cpu",
 )
 failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, validate.SMALL_SIZES)]
 assert not failures, "\n".join(failures)
 ```
+
+`validate.SMALL_SIZES` is a stated finite-size allowance for these small sizes, not derived; `off` fails any check whose
+sampling margin exceeds it ("underpowered") and names the seeds needed (the 60 seeds above suffice for this model).
 
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded
 trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown

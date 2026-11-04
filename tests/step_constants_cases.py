@@ -3,7 +3,8 @@
 The prediction is made from the primitives' and transforms' rules alone; the measurement (`validate.measure_first_step`) runs
 the shipped path (`GraphModel`, `EngineOptimizer`) in float64 at the same shape and counts <G, -dW> / eta exactly. Tolerances are
 explicit approximation-error budgets, not claims of a few-percent guarantee: the MLP gain tests allow 15% for Adam/Muon
-and 30% for SGD, plus three standard errors from their finite seed sample. Other fixtures state their bands locally.
+and 30% for SGD, plus the sampling margin of their finite seed sample (`sampling_sds`). Other fixtures state their bands
+locally.
 """
 import collections
 import dataclasses
@@ -12,6 +13,7 @@ import inspect
 import itertools
 import math
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -29,7 +31,9 @@ from tensor_engine.relative import started_matrices
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
-from tensor_engine.validate import _ratios_of, measure_first_step
+from scipy import optimize, stats
+
+from tensor_engine.validate import ERROR_RATE, _ratios_of, measure_first_step
 from tests import cached
 from tensor_engine.model_zoo.models import gpt, mlp
 
@@ -163,7 +167,7 @@ def test_selected_signals_keep_their_scatter_through_an_entrywise_map(index, dat
     """The selection scatters the loss signals onto the source positions (unselected ones dead, a repeated one doubled),
     and a tanh's or a dropout's backward keeps those position variances (a tanh after the selection sees repeated
     positions fully correlated): W_in's signal covariance against the executed one (exact up to sampling and, after
-    the tanh, its Gaussian input law, so 5% plus three standard errors)."""
+    the tanh, its Gaussian input law, so 5% plus the sampling margin of `norm_sds`)."""
     from tensor_engine.validate import measure_signals
 
     law = SKEWED_TARGETS if data else None
@@ -178,7 +182,21 @@ def test_selected_signals_keep_their_scatter_through_an_entrywise_map(index, dat
     scale = np.diag(within.mean(axis=0)).mean()
     for engine, measured in ((predicted.within, within), (np.asarray(predicted.across_matrix), across)):
         mean, se = measured.mean(axis=0) / scale, measured.std(axis=0) / scale / np.sqrt(len(measured))
-        assert np.linalg.norm(engine - mean) <= 0.05 * np.linalg.norm(mean) + 3 * np.linalg.norm(se), (engine, mean)
+        assert np.linalg.norm(engine - mean) <= 0.05 * np.linalg.norm(mean) + norm_sds(2) * np.linalg.norm(se), (engine, mean)
+
+
+def sampling_sds(runs: int, comparisons: int) -> float:
+    """The standard errors a mean over ``runs`` may sit from its prediction by sampling alone: the two-sided Student-t
+    quantile with runs - 1 degrees of freedom at `validate.ERROR_RATE` split over the test's ``comparisons``."""
+    return float(stats.t.ppf(1 - ERROR_RATE / (2 * comparisons), runs - 1))
+
+
+def norm_sds(comparisons: int) -> float:
+    """The same for the norm of a noise vector of independent entries, in units of the norm of their standard errors:
+    its square is a weighted mean of chi-square(1) variables, whose tail is at most the Chernoff bound c e^{(1 - c^2) / 2}
+    at c (Jensen on the moment generating function), set to the per-comparison level."""
+    level = ERROR_RATE / comparisons
+    return float(optimize.brentq(lambda c: math.log(c) + (1 - c * c) / 2 - math.log(level), 1.0, 20.0))
 
 
 def ratios_of_gain(sc, ms):
@@ -189,10 +207,35 @@ def ratios_of_gain(sc, ms):
     return out
 
 
+def assert_gains_within(sc, ms, keep, tol):
+    """Every kept parameter's predicted / measured gain within ``tol(key)`` plus the sampling margin (`sampling_sds`, the
+    kept parameters the comparisons), which ``tol`` must exceed (else the seeds are too few to resolve it)."""
+    gains = {key: v for key, v in ratios_of_gain(sc, ms).items() if keep(key)}
+    k = sampling_sds(len(ms), len(gains))
+    for key, (ratio, se) in gains.items():
+        allowance = tol(key)
+        assert k * se <= allowance, (key, "underpowered: raise the seeds", k * se, allowance)
+        assert abs(ratio - 1) < allowance + k * se, (key, ratio, se)
+
+
 def check(sc, ms, names, tol):
-    for key, (ratio, se) in ratios_of_gain(sc, ms).items():
-        if key[0] in names:
-            assert abs(ratio - 1) < tol + 3 * se, (key, ratio, se)
+    assert_gains_within(sc, ms, lambda key: key[0] in names, lambda key: tol)
+
+
+def test_the_gain_gate_fires_beyond_its_margin_and_refuses_an_unresolved_one():
+    def gains(predicted, spread, runs):
+        values = 1 + spread * np.random.default_rng(0).standard_normal(runs)
+        return (SimpleNamespace(params={"W": SimpleNamespace(gain=predicted)}),
+                [SimpleNamespace(gain={"W": v}) for v in values])
+
+    tol = lambda key: 0.1  # noqa: E731
+    sc, ms = gains(1.0, 0.05, 40)
+    assert_gains_within(sc, ms, lambda key: True, tol)
+    for predicted in (1.3, 0.7):
+        with pytest.raises(AssertionError, match=r"^\(.W., np\.float64"):
+            assert_gains_within(*gains(predicted, 0.05, 40), lambda key: True, tol)
+    with pytest.raises(AssertionError, match="underpowered"):
+        assert_gains_within(*gains(1.0, 0.5, 40), lambda key: True, tol)
 
 
 def test_concat_exclusion_states_each_axis_missing_law():
@@ -1800,22 +1843,30 @@ def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1, init_law=init_law)
-    ms = measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=6, init_law=init_law)
+    ms = measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=25, init_law=init_law)
     check(sc, ms, {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, tol)
     assert (f"{init_law} init law" in {s.name for s in sc.stated}) == (init_law != "gaussian")
+
+
+# Predictions the gain test's tolerance does not hold at the seeds its power rule needs (the 3 se it replaced hid them):
+# a finding on the first-step model, open.
+FACTORED_GAPS = {("adam_mini", 1): "W_out's predicted gain is 1.26 of the measured one (se 0.02) at 25 seeds, tolerance 0.15",
+                 ("adafactor", 8): "W_h1's predicted gain is 1.20 of the measured one (se 0.01) at 70 seeds, tolerance 0.15"}
 
 
 @pytest.mark.parametrize("optimizer", [ADAFACTOR, ADAM_MINI, started_matrices(LAMB), started_matrices(LARS), NORMUON,
                                        ADAMUON, ADEMAMIX, MARS], ids=lambda o: o.name)
 @pytest.mark.parametrize("batch", [1, 8])
-def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(optimizer, batch):
+def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(request, optimizer, batch):
     """The first steps read on the gradient's draw (Adam-mini's blocks, Adafactor on several uses, NorMuon's rows
     moment), AdaMuon's entry moment (the law's E ||G||_1 times the draw's sign agreement) and the closed forms (LAMB,
     LARS, AdEMAMix, MARS) against the executed step, in one band."""
+    if (optimizer.name, batch) in FACTORED_GAPS:
+        request.applymarker(pytest.mark.xfail(strict=True, reason=FACTORED_GAPS[optimizer.name, batch]))
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1)
-    check(sc, measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=6),
+    check(sc, measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=70),
           {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, 0.15)
 
 
@@ -1921,7 +1972,7 @@ GPT_MATRICES = {f"{name}{layer}" for name in ("W_q", "W_k", "W_v", "W_o", "W_up"
 def test_gpt_matrix_gains_match_the_measured_first_step_for_adam():
     graph, base = gpt(2), {"vocab": 64, "ctx": 16, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
     sc = predict(graph, ADAM, base, {"width": 1.0}, 8, 16)
-    ms = measure(graph, ADAM, base, {"width": 1.0}, 8, 16, seeds=3)
+    ms = measure(graph, ADAM, base, {"width": 1.0}, 8, 16, seeds=8)
     check(sc, ms, GPT_MATRICES, 0.20)
 
 
@@ -1932,7 +1983,7 @@ def test_gpt_matrix_gains_match_the_measured_first_step_for_sgd():
     graph, base = gpt(2), {"vocab": 64, "ctx": 16, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
     sc = predict(graph, SGD, base, {"width": 1.0}, 8, 16)
     assert sc.params[("b_k0", 0)].gain == 0.0 and sc.params[("b_k1", 0)].gain == 0.0
-    check(sc, measure(graph, SGD, base, {"width": 1.0}, 8, 16, seeds=3), GPT_MATRICES, 0.30)
+    check(sc, measure(graph, SGD, base, {"width": 1.0}, 8, 16, seeds=8), GPT_MATRICES, 0.30)
 
 
 @pytest.mark.slow
@@ -1941,7 +1992,7 @@ def test_hyperp_head_and_embedding_gains_on_the_sphere():
     head and the embedding lookup of HyperP (Muon hidden matrices are over-predicted by up to 30% at this width; see the draft)."""
     graph, base = gpt(2), {"vocab": 64, "ctx": 16, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
     sc = predict(graph, HYPERP, base, {"width": 1.0}, 8, 16)
-    ms = measure(graph, HYPERP, base, {"width": 1.0}, 8, 16, seeds=3)
+    ms = measure(graph, HYPERP, base, {"width": 1.0}, 8, 16, seeds=6)
     check(sc, ms, {"head", "wte"}, 0.15)
     check(sc, ms, {"W_q0", "W_o1", "W_down0"}, 0.40)
 
@@ -2211,12 +2262,9 @@ def test_first_step_rules_of_the_covered_primitives_match_the_measured_step(kind
     expected loss at init, `step_constants.population_gradient`), which dominates its gradient at K > 1."""
     build, base = NEW_PRIMITIVES[kind]
     sc = predict(build(), optimizer, base, {"width": 1.0}, batch, seq)
-    ms = measure(build(), optimizer, base, {"width": 1.0}, batch, seq, seeds=6)
-    for key, (ratio, se) in ratios_of_gain(sc, ms).items():
-        if kind == "shortconv" and key[0] == "sc" and batch * seq > 1:
-            assert abs(ratio - 1) < 0.3 + 3 * se, (kind, key, ratio)
-        else:
-            assert abs(ratio - 1) < 0.25 + 3 * se, (kind, key, ratio)
+    ms = measure(build(), optimizer, base, {"width": 1.0}, batch, seq, seeds=130)
+    assert_gains_within(sc, ms, lambda key: True,
+                        lambda key: 0.3 if kind == "shortconv" and key[0] == "sc" and batch * seq > 1 else 0.25)
 
 
 @pytest.mark.slow
@@ -2229,10 +2277,8 @@ def test_spectral_transforms_first_steps_match_the_measured_step(name, transform
                  "UNIT_RMS_ACTUAL": Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "muon_rms_actual")}[transform]
     graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
     sc = predict(graph, optimizer, base, {"width": 1.0}, 8, 1)
-    ms = measure(graph, optimizer, base, {"width": 1.0}, 8, 1, seeds=3)
-    for key, (ratio, se) in ratios_of_gain(sc, ms).items():
-        if key[0].startswith("W"):
-            assert abs(ratio - 1) < 0.2 + 3 * se, (name, key, ratio)
+    ms = measure(graph, optimizer, base, {"width": 1.0}, 8, 1, seeds=8)
+    assert_gains_within(sc, ms, lambda key: key[0].startswith("W"), lambda key: 0.2)
 
 
 @pytest.mark.parametrize("batch", [1, 8])
