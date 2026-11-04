@@ -105,10 +105,10 @@ def test_the_exact_relative_rule_keeps_the_depth_trade_off_for_nonunit_inputs():
     def reading(graph, scale):
         normed = {op.inputs[0].name for op in graph.ops if op.kind == "norm"}
 
-        def known_reads(self, expr):
+        def known_reads(self, expr, hold=True):
             self.divisors = {name: x for name, x in self.divisors.items() if name not in normed}
             self.known = {**self.known, **dict.fromkeys(normed, scale)}
-            return real(self, expr)
+            return real(self, expr, hold)
         return known_reads
 
     real = solve._LPContext._known_reads
