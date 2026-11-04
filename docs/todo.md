@@ -346,9 +346,12 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        injected sub-a^-K spectrum; a spectral `Dual` meets the same crossover but has no linear branch (it states the
        polar premise);
      - (e) leftovers of the shared reading:
-       - the lag lift (`calculus.LAG_LIFT`, `lag_count`) is derived and matched to execution, but Shampoo's needs the
-         group's base betas, unknown at derivation (its crossovers carry no constant); SOAP has no per-lag response
-         (its v stays in pre-refresh coordinates: carry v across refreshes?); Balanced / Sign-Muon mix lags;
+       - the lag lift (`calculus.LAG_LIFT`, `lag_count`) is derived for Muon (and Dual's spectral step, UnitRMS by
+         shape) and matched to execution; Shampoo's needs the group's base betas, unknown at derivation (formula only
+         in its test oracle); SOAP has no per-lag response (its v stays in pre-refresh coordinates: carry v across
+         refreshes?); Balanced / Sign-Muon / other wrappers and grafts mix or rescale lags (L undetermined);
+       - along R's own axes L(R) moves (Muon: 187 at R = 1, 31 at 1024): solve L(R) R = fan for the lifted crossing
+         there (read at 1 today, stated);
        - L's horizon exponent in `sde.schedule` (0 for Shampoo under joint slow clocks, ~1 for polar Muon below
          a^(2K)): until then a counted rank under non-fixed memory is refused in `parameter_schedules`;
        - blocked transforms refuse "auto" (blocks have no base size); BatchNorm's running-stat tables are uncounted;

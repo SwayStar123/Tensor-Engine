@@ -322,8 +322,9 @@ ASSUMPTION_DISPOSITIONS = {
     "rank reading": ("conditional modelling assumption — min(R, b_in, b_out) only bounds the gradient's rank; "
                      "attaining it needs generic per-step inputs and gradients, its regime holds within the recorded "
                      "crossovers; past step one the use count carries its lag lift (`lag lift`)"),
-    "lag lift": ("conditional modelling assumption — L = sum a_k^2 / a_0^2 holds for fresh orthonormal lags (t R "
-                 "below the fans); shared directions lift less; checked against execution (tests/test_lag_count.py)"),
+    "lag lift": ("conditional modelling assumption — L = sum a_k^2 / a_0^2 holds for fresh orthonormal lags (L R "
+                 "below the fan it meets); shared directions lift less; checked against execution "
+                 "(tests/test_lag_count.py)"),
     "readout coherence, generic constants": ("conditional modelling assumption — no sign argument covers every base "
                                              "constant: the coherence coefficient is assumed nonzero for generic base "
                                              "constants only; where it vanishes a larger init is stable"),

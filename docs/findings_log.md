@@ -5,21 +5,26 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-04 — The momentum lift of a counted rank is one formula; Muon's grows with the horizon, Shampoo's does not
 
-On fresh orthonormal lags (t R below the fans) every rank-reading transform's step after t steps is Σ_k a_k U_k V_kᵀ, so
-its counted rank is L R with L = Σ_k a_k(t)² / a_0(1)² (`calculus.LAG_LIFT`, `lag_count`); the shipped executors match
-it to 1e-11 (`tests/test_lag_count.py`, mutant L = 1 off by > 100x). Muon at momentum 0.95 (quintic of its filter): L =
-6.98 at t = 3, 186.9 stationary at R = 1, 71.4 at R = 2, 127 at R = 64; it grows with the horizon until R / (1 − μ)
-passes a^(2K). Shampoo (h_k w_k^-(e_l+e_r) at refresh steps): L = (1 − β1)² / ((1 − β2)(1 − β1²/β2)), 1.357 at (0.9,
-0.95), constant under joint slow clocks. SOAP has no per-lag response as executed: its Adam v stays in pre-refresh
-coordinates and divides older lags by ~eps (1e3–1e6x at step 11). The old "at most 1/(1 − μ)" was wrong (polar
-Newton–Schulz lifts lags down to a^-K). Along width and depth L is a constant (the R term's crossover constant;
-exponents unchanged); where the horizon moves (`sde.parameter_schedules`) a counted rank under non-fixed memory is
-refused for every transform, replacing Orthogonal's construction-time refusal. The 3-step network probe (2–2.7 R) sits
-below the fresh-lag 3.6: real lags share directions.
+On fresh orthonormal lags (L R below the fan it meets) every rank-reading transform's step after t steps is Σ_k a_k U_k
+V_kᵀ, so its counted rank is L R with L = Σ_k a_k(t)² / a_0(1)² (`calculus.LAG_LIFT`, `lag_count`).
+`tests/test_lag_count.py` drives the shipped `execute` on Haar-random lags: within 10x the seed spread (1e-14–1e-12;
+observed ≤ 1e-11) plus Shampoo's damping bias; the mutant L = 1 misses by > 100x that. Muon at momentum 0.95 (quintic of
+its filter): L = 6.98 at t = 3, 186.9 stationary at R = 1, 71.4 at R = 2, 127 at R = 64, 30.6 at R = 1024; it grows with
+the horizon until R / (1 − μ) passes a^(2K). Shampoo (h_k w_k^-(e_l+e_r) at refresh steps, a test oracle: its betas are
+base constants): L = (1 − β1)² / ((1 − β2)(1 − β1²/β2)), 1.357 at (0.9, 0.95), constant under joint slow clocks. SOAP
+has no per-lag response as executed: its Adam v stays in pre-refresh coordinates and divides older lags by ~eps
+(1e3–1e6x at step 11). The old "at most 1/(1 − μ)" was wrong (polar Newton–Schulz lifts lags down to a^-K). The reading
+keeps step one's regime and exponents; per axis and side each rank crossover is the more conservative of the step-one
+and lifted readings (the lift can add one: R = 16 under a fan of 64 lifts past it), L read at the base R and
+undetermined along R's own axes; only the outermost transform's declared response lifts (wrappers and grafts other than
+`UnitRMS(by="shape")` none). A counted rank under non-fixed memory (slow or hybrid) is refused in
+`sde.parameter_schedules`: the moving clocks move its lift, which the schedule does not derive; this replaces
+Orthogonal's construction-time refusal. The 3-step network probe (2–2.7 R) sits below the fresh-lag 3.6: real lags share
+directions.
 
 ## 2026-11-04 — Muon's rank crossover meets at 55–57, not 64: a readout spike in the gradient, not Marchenko–Pastur
 
-Executed Muon is U p5(S / ‖G‖_F) Vᵀ (to 1e-11; eps negligible), so RMS(ΔW) = √(share · min(R, n)) / n with share = mean
+Executed Muon is U p5(S / ‖G‖_F) Vᵀ (observed to 1e-11; eps negligible), so RMS(ΔW) = √(share · min(R, n)) / n with share = mean
 p5(t)²; p5 oscillates in [0.68, 1.20], so the share depends on where the spectrum sits. Measured shares 0.76–0.89 below,
 0.835–0.909 above; lines meet at 54.6 (95% CI 49.6–60.3, dense) and 57.1 (52.1–63.6, vocab). Gaussian factors
 (free-product quadrature / Monte Carlo of the Marchenko–Pastur law, and `step_constants`' ensemble) predict slopes
