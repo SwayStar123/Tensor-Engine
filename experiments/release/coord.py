@@ -256,10 +256,10 @@ def criteria(arm, derivation, widths, rms):
     forward rule (a forward scale may be read inversely, so the crossover's sign is not derived), or on one of a claim
     that is not an identity), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope
     is still reported (None only where the RMS is zero). So is one measured past a crossover below which its exponent
-    holds (``holds="below"``, the rank reading's: `Crossover.max_ratio` under the widest ratio, or unknown). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
-    requirements are reported, not gated. Each crossover's own minimum width (`Crossover.min_ratio` at SLOPE_TOLERANCE
-    times ``widths[0]``, the traced base width) is reported, not gated: it bounds nothing about the row. ``passed`` is
-    set by `judge`."""
+    holds (``holds="below"``, the rank reading's: `Crossover.max_ratio` under the widest ratio, or unknown). Rows of
+    a `UNSOUND_REPORTED` arm undetermined only by violated requirements are reported, not gated. Each crossover's own
+    minimum width (`Crossover.min_ratio` at SLOPE_TOLERANCE times ``widths[0]``, the traced base width) is reported,
+    not gated: it bounds nothing about the row. ``passed`` is set by `judge`."""
     ratios = tuple(width / widths[0] for width in widths)
     keys = list(rms[widths[0]])
     mean = {width: {key: float(np.mean(seeds)) for key, seeds in by.items()} for width, by in rms.items()}

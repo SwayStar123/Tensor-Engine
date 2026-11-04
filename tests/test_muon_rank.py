@@ -109,7 +109,8 @@ def test_auto_resolves_to_the_uses_below_the_fans_and_full_above():
     geometry = param_geometry(_transformer_with_uses(Mono.of(width=F(1, 2)), Mono.of(width=2)))["W_o"]
     assert Orthogonal(rank="auto").resolved(geometry).rank == Mono.of(width=F(1, 2))
     assert Orthogonal(rank="auto").resolved(param_geometry(_transformer_with_uses())["W_o"]).rank == "one"
-    assert Orthogonal(rank="auto").resolved(param_geometry(_transformer_with_uses(base_uses=4096))["W_o"]).rank == "full"
+    many = param_geometry(_transformer_with_uses(base_uses=4096))["W_o"]
+    assert Orthogonal(rank="auto").resolved(many).rank == "full"
     assert Orthogonal(rank="auto").cap is None            # unresolved: uncapped, like "full"
     with pytest.raises(ValueError, match="unknown base"):
         Orthogonal(rank="auto").resolved(param_geometry(M.deep_transformer())["W_o"])
@@ -131,7 +132,8 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     assert {n: r.mu for n, r in a.params.items()} == {n: r.mu for n, r in b.params.items()}
     assert ({n: r.structure for n, r in a.params.items() if n not in lookups}
             == {n: r.structure for n, r in b.params.items() if n not in lookups})
-    assert format_table(parameterize(a, AUTO, MultiplierFree())) == format_table(parameterize(b, explicit, MultiplierFree()))
+    assert (format_table(parameterize(a, AUTO, MultiplierFree()))
+            == format_table(parameterize(b, explicit, MultiplierFree())))
     assert RANK_READING in a.stated
     for name in readings.keys() - lookups:      # no flat-spectrum assumption at rank one
         assert [x for x in a.param_stated[name] if x is not RANK_READING] == list(b.param_stated[name]), name
@@ -139,7 +141,8 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     for name, reading in readings.items():
         for op in graph().ops:
             if op.param is not None and op.param.name == name:
-                assert set(reading.crossovers_at(op.output.name)) <= set(a.crossovers.get(("delta", op.output.name), ()))
+                found = a.crossovers.get(("delta", op.output.name), ())
+                assert set(reading.crossovers_at(op.output.name)) <= set(found)
 
 
 @pytest.mark.parametrize("rho", [F(0), F(1, 4), F(1, 2), F(1), F(2)])

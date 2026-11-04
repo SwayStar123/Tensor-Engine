@@ -1275,8 +1275,8 @@ def read_rank(geometry: ParamGeometry) -> RankReading:
 
 def _crossings(axis: str, derived: Fraction, first: BaseCount, counts: list[BaseCount]) -> list[RankCrossing]:
     """Along ``axis`` from ``first`` (the smallest term at the base), r = min of ``counts`` follows a term until one of
-    smaller exponent meets it: the stretch of exponent ``derived`` is bounded by an "above" crossing at
-    its start (past the base) and a "below" one at its end; a ``derived`` no stretch has holds below the base only."""
+    smaller exponent meets it: the stretch of exponent ``derived`` is bounded by an "above" crossing at its start
+    (past the base) and a "below" one at its end; a ``derived`` on no stretch holds nowhere past the base (ratio 1)."""
     path = [(1.0, first)]           # (ratio to the base where the term starts to be the min, the term)
     while True:
         term = path[-1][1]
@@ -1397,8 +1397,9 @@ class Orthogonal(Transform):
     directions, R the gradient's rank per step (at most its hard outer-product terms). Damping normalises G by
     ||G||_F + eps; vectors run Adam.
     ``rank``: R. "full" (default): R >= every fan; "one": R = 1 (O(1) examples a step; the Tensor Programs limit); a
-    Mono: R grows like it; "auto": read off the graph (`read_rank`). A fixed momentum's history lifts a bounded multiple of R (k* lags, independent of step and width);
-    slow memory, whose k* grows with the horizon, is rejected for every R but "full".
+    Mono: R grows like it; "auto": read off the graph (`read_rank`). A fixed momentum's history lifts a bounded
+    multiple of R (k* lags, independent of step and width); slow memory, whose k* grows with the horizon, is rejected
+    for every R but "full".
     ``branch``: "polar" (default, `orthogonal_saturated_branch`): unit singular values, entries
     sqrt(r / (fan_in fan_out)); "linear" (`ORTHOGONAL_LINEAR_BRANCH`): a^K G / ||G||_F, entries 1/sqrt(fan_in fan_out),
     on a diffuse input law only. A fixed counted rank is polar (a given fixed R refuses "linear")."""
@@ -1596,7 +1597,8 @@ class Kronecker(Transform):
     (eigenvalue units). e_left = e_right = 1/4 is the original Shampoo (~ orthogonalisation).
     ``block=(b_in, b_out)``: blocked Shampoo; each block has its own eigenvalue g^2 b_in b_out, and the
     blocks' contributions to an output add coherently (Qiu et al. B.5), so the action stays aligned.
-    ``rank``: R as `Orthogonal`'s. Vectors run Adam. Executed unblocked: EMA statistics, inverse roots every ``every`` steps."""
+    ``rank``: R as `Orthogonal`'s. Vectors run Adam. Executed unblocked: EMA statistics, inverse roots every
+    ``every`` steps."""
     e_left: float = 0.25
     e_right: float = 0.25
     block: tuple[Mono, Mono] | None = None
@@ -1954,10 +1956,11 @@ class Rotated(Transform):
 @dataclass(frozen=True)
 class Grafted(Transform):
     """Q1#Q2: the direction of Q2 with the Frobenius norm of Q1 (e.g. Adam#Shampoo): entries as Q1 (claim
-    `graft_norm`), action on inputs as Q2's (its structure and rank cap: a positive multiple of Q2(G)), so the lr holds at
-    any stable rank the cap reads, not only Qiu et al.'s Θ(1) one (B.4). Vectors follow Q1 (the norm's transform). If both components use damping, execution requires
-    their exponents to agree because an optimizer group supplies only one damping scalar. Its rows are the direction's,
-    so its capture is the direction's (the norm's shape is not executed); the lr from the norm rests on it."""
+    `graft_norm`), action on inputs as Q2's (its structure and rank cap: a positive multiple of Q2(G)), so the lr
+    holds at any stable rank the cap reads, not only Qiu et al.'s Θ(1) one (B.4). Vectors follow Q1 (the norm's
+    transform). If both components use damping, execution requires their exponents to agree because an optimizer
+    group supplies only one damping scalar. Its rows are the direction's, so its capture is the direction's (the
+    norm's shape is not executed); the lr from the norm rests on it."""
     norm: Transform
     direction: Transform
 

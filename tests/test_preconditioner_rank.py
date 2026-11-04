@@ -53,7 +53,7 @@ def _counted(base_uses, uses=None):
 
 
 def _crossovers_follow_the_reading(d, graph):
-    """Each hidden use's change row carries its parameter's reading's crossovers (`read_rank` on the declared counts)."""
+    """Each hidden use's change row carries its parameter's reading's crossovers (`read_rank`, declared counts)."""
     geometry = param_geometry(graph)
     for w in HIDDEN:
         expected = read_rank(geometry[w]).crossovers_at(w)
@@ -85,7 +85,7 @@ def test_uses_above_the_fans_read_full_rank_with_its_crossover(name):
 @pytest.mark.parametrize("name", PRESETS)
 def test_uses_below_the_fans_read_the_use_count(name, rho):
     """R = 4 width^rho, below the fans at the base: equal to an explicit ``rank=R``, nothing stated about a full or
-    rank-one gradient at the hidden matrices, the regime min(R, fans) by exponents, and the crossovers the reading computes."""
+    rank-one gradient at the hidden matrices, the regime min(R, fans) by exponents, and the reading's crossovers."""
     preset, graph = PRESETS[name], lambda: _counted(4, rho)
     d, rules = _derived(graph(), _ranked(preset, "auto"))
     _, explicit = _derived(graph(), _ranked(preset, rho))

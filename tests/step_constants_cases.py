@@ -1532,7 +1532,8 @@ def _unexecuted_cases():
     block before it resolves to rows or columns): their declaration cannot be checked against a step, so it is None."""
     from tensor_engine.calculus import Elementwise, Kronecker, Rotated
     block = (Mono.of(width=1), Mono.of(width=1))
-    return (Rotated(True, False, rank="one"), Rotated(False, True, rank="one"), Rotated(block=block), Kronecker(0.5, 0.5, block=block),
+    return (Rotated(True, False, rank="one"), Rotated(False, True, rank="one"),
+            Rotated(block=block), Kronecker(0.5, 0.5, block=block),
             Elementwise(moment="block"))
 
 

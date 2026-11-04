@@ -36,8 +36,8 @@ from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass, Momentum,
-                       OneUseDirection, Orthogonal, SecondMoment, Transform, Wrapper, _checked_rank, _entails_attainment,
-                       _linear_map, _rank_cap, orthogonal_saturated_branch)
+                       OneUseDirection, Orthogonal, SecondMoment, Transform, Wrapper, _checked_rank,
+                       _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
@@ -271,7 +271,8 @@ class Balanced(Transform):
     fan-in vector per output coordinate, e.g. a head's per-vocabulary rows) or "out" (columns: one fan-out vector per
     input coordinate, e.g. an embedding's per-token columns); `transposed` swaps it, so a table stored (vocab, d)
     normalises its token rows either way. ``rank``: R, the rank of the gradient it balances, as for `Orthogonal`:
-    "full" (default: R >= every fan), "one", a Mono or "auto" (`calculus.read_rank`). ``momentum``: b (not published; Muon's 0.95 by default).
+    "full" (default: R >= every fan), "one", a Mono or "auto" (`calculus.read_rank`). ``momentum``: b (not published;
+    Muon's 0.95 by default).
 
     Exponents (claims): entries O(1), exponent 0, whatever the gradient's scale (BALANCED_UNIT_ROWS: unit-RMS rows,
     degree-0 homogeneous, no damping: ``tau`` is relative); structure "flat" with cap R (BALANCED_DIAGONAL: the step is
@@ -421,8 +422,9 @@ class SignOrthogonal(Orthogonal):
     damped quantity ||Sign(M)||_F = sqrt(fan_in fan_out) does not depend on the gradient (degree 0, never damped by
     it). Rank: Sign(M) of a rank-one M is the sign outer product (`SIGN_RANK_ONE_STEP`); of two or more terms it is
     spread (`SIGN_FULL_RANK`), so "auto" resolves to "full" unless the reading (`calculus.read_rank`) is exactly one
-    term at the base and there is no momentum; a growing rank cap R is refused (Sign does not keep it). Its rows leave M's row space: its capture certificate has only the flat
-    saturated branch (`capture.py`). Not a variant on its own (`ADAMUON`)."""
+    term at the base and there is no momentum; a growing rank cap R is refused (Sign does not keep it). Its rows leave
+    M's row space: its capture certificate has only the flat saturated branch (`capture.py`). Not a variant on its own
+    (`ADAMUON`)."""
     spectral = False                # Sign(M) mixes M's singular directions
     damping_homogeneity = (0, 0)
     keeps_row_space = False         # Newton-Schulz's input is Sign(M)

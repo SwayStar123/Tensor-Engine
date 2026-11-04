@@ -210,8 +210,8 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
             assert row["undetermined"] and row["predicted"] is None and row["passed"] is False and row["reported"]
             continue
         assert row["undetermined"] is None and math.isfinite(row["predicted"]) and row["reported"] is False
-        found = tuple(c for c in derivations[row["arm"]].crossovers_along("width").get((row["quantity"], row["tensor"]), ())
-                      if c.holds == "above")
+        along = derivations[row["arm"]].crossovers_along("width").get((row["quantity"], row["tensor"]), ())
+        found = tuple(c for c in along if c.holds == "above")
         assert row["one_sided"] is bool(found) and row["crossovers"] == [str(c) for c in found]
         assert len(row["low_side"]) == len({(c.power, c.leading - c.dropped) for c in found})
         if row["arm"] != "sp":      # the engine and μP arms pass, the low side included
