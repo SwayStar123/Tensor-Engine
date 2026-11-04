@@ -1884,8 +1884,6 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     with _certifying():
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
-            from .parts import issues       # cycle: parts reads solve's LP
-            derivation.issues.extend(issues(derivation))
         _report_balls(graph, derivation)
         derivation.param_stated = backward_regimes(graph, derivation.assumptions, derivation.scales)
         held, by_param = _held_stated(graph, derivation)
@@ -2192,6 +2190,10 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
             derivation.stated += exact_copies(graph)
             derivation.issues.extend(derivation.degenerate_issues())
+            from .parts import check            # (imports solve) a parameter's slices, each held to maximality
+            starved, unchecked = check(derivation)
+            derivation.issues.extend(starved)
+            derivation.stated += unchecked
             return derivation
         known = _known(graph, derivation)
     raise DerivationError(f"forward scales did not settle between solves; last state: {derivation.forward}; "
@@ -2597,6 +2599,44 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     return derivation
 
 
+
+
+def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies: dict[str, list[str]],
+                 tested: set[str]) -> dict[tuple[Var, str], Fraction | None]:
+    """Per (variable, axis) of the parameters ``tested`` of ``graph`` (a copy of ``d.graph`` whose names ``copies`` maps
+    from the originals): its maximum over stability and the imposed desiderata, every other sigma, mu and alpha pinned
+    at ``d``'s rules (None: unbounded). A sigma the caller held (``init``, ``init_independent_of``) is not tested."""
+    origin = {c: name for name, cs in copies.items() for c in cs}
+    init_independent_of, init = d.derived_with
+    known = _known(d.graph, d)
+    known.update({c: known[name] for c, name in origin.items() if name in known})
+    grown = {name: scale for name, (_, scale) in d.pretraining.items()}
+    grown.update({c: grown[name] for c, name in origin.items() if name in grown})
+    zero = {name for name, p in graph.params.items() if p.zero_init or init.get(origin.get(name, name)) == "zero"}
+    built = _built(graph, assumptions, known, zero, grown, structure=_init_structure(graph, zero))
+    variables = sorted({v for expr in [*(e for e, _ in built.rows), *(x for s in built.stability for x in s.alternatives)]
+                        for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
+    order = [v for v in _objective_order(graph, zero) if v.kind in ("sigma", "mu", "alpha")]
+
+    def value(v: Var, axis: str) -> Fraction:
+        if v.kind == "alpha":
+            return d.evaluated_factors[v.owner].get(axis)
+        return getattr(d.scales[origin.get(v.owner, v.owner)], v.kind).get(axis)
+
+    out = {}
+    for axis in sorted({ax for expr, _ in built.rows for ax in expr.const.axes}):
+        at = {v: value(v, axis) for v in order}
+        required = built.stability + tuple(item for axes, item in built.imposed if axis in axes)
+        for v in at:
+            held = v.kind == "sigma" and (origin.get(v.owner, v.owner) in init or axis in init_independent_of)
+            if v.owner not in tested or held:
+                continue
+            try:
+                out[v, axis] = _solve_axis(built.rows, variables, [v], axis, {u: x for u, x in at.items() if u != v},
+                                           required)[v]
+            except Unbounded:
+                out[v, axis] = None
+    return out
 
 PIECE_STEP = Fraction(1, 8)
 PARAMETRIC_REGION_BUDGET = 256

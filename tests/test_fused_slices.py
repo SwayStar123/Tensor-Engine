@@ -11,7 +11,8 @@ import torch.nn.functional as F
 
 from tests.slope_null import band, slopes
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize, trace
-from tensor_engine.parts import split, starved
+from tensor_engine import parts, solve
+from tensor_engine.parts import sliced, split, starved
 
 T, V, HEADS = 4, 32, 2
 RATIOS = (2, 4, 8, 16)          # widths 16 to 128: the delta slopes' finite-width bias stays inside the band
@@ -59,7 +60,8 @@ def derived(build, optimizer=ADAM):
 
 def slices(derivation):
     """The fused projection's q, k, v slices, in graph order."""
-    readers = {p.reader for p in split(derivation.graph)[1].values() if p.param == "qkv.weight"}
+    found = [s for s in sliced(derivation.graph) if s.param == "qkv.weight"]
+    readers = {p.reader for p in split(derivation.graph, found)[1].values() if p.param == "qkv.weight"}
     return [op.output.name for op in derivation.graph.ops if op.output.name in readers]
 
 
@@ -83,16 +85,95 @@ def test_value_slice_without_exchange_is_reported_with_its_separate_rule(slicing
     _, fused = derived(lambda w: Attention(w, slicing, out_proj=False), optimizer)
     _, separate = derived(lambda w: Attention(w, "separate", out_proj=False), optimizer)
     value = slices(fused)[2]
-    found = {(s.part.reader, s.kind): s.alone for s in starved(fused) if s.part.param == "qkv.weight"}
+    found = {(part.reader, kind, axis): alone for (part, kind, axis), (_, alone) in
+             starved(fused, sliced(fused.graph)).items() if part.param == "qkv.weight"}
     v = separate.params["v.weight"]
-    assert found == {(value, "sigma"): v.sigma.get("width"), (value, "mu"): v.mu.get("width")}
+    assert found == {(value, "sigma", "width"): v.sigma.get("width"), (value, "mu", "width"): v.mu.get("width")}
     assert any("qkv.weight" in issue.params and value in issue for issue in fused.issues)
     _, exchanged = derived(lambda w: Attention(w, slicing), optimizer)
-    assert not starved(exchanged)
+    assert not starved(exchanged, sliced(exchanged.graph))
+
+
+class SwiGLU(nn.Module):
+    """A fused gate / up projection chunked in two: both slices read alike (silu(a) * b), so one rule fits both."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.emb, self.norm = nn.Embedding(V, width), nn.LayerNorm(width)
+        self.up, self.down = nn.Linear(width, 4 * width, bias=False), nn.Linear(2 * width, width, bias=False)
+        self.head = nn.Linear(width, V, bias=False)
+
+    def forward(self, tokens):
+        x = self.emb(tokens)
+        gate, up = self.up(self.norm(x)).chunk(2, -1)
+        return self.head(x + self.down(F.silu(gate) * up))
+
+
+def test_fused_gate_and_up_bind_together():
+    _, d = derived(SwiGLU)
+    assert [s.param for s in sliced(d.graph)] == ["up.weight"]
+    assert starved(d, sliced(d.graph)) == {}
+    assert not [issue for issue in d.issues if "up.weight" in issue]
+
+
+def test_a_model_without_slices_skips_the_check(monkeypatch):
+    """No parameter reaches two slices: neither the graph copy nor the lineage sweep runs, and nothing is added."""
+    def refuse(*args, **kwargs):
+        raise AssertionError("the slice check ran")
+    monkeypatch.setattr(parts, "split", refuse)
+    monkeypatch.setattr(parts, "init_provenance", refuse)
+    _, d = derived(lambda w: Attention(w, "separate"))
+    assert parts.check(d) == ([], ())
+
+
+def test_an_infeasible_held_point_is_reported_not_raised(monkeypatch):
+    _, d = derived(lambda w: Attention(w, out_proj=False))
+
+    def infeasible(*args, **kwargs):
+        raise solve.Infeasible("stale pin")
+    monkeypatch.setattr(solve, "maxima_alone", infeasible)
+    (issue,), stated = parts.check(d)
+    assert issue.params == ("qkv.weight",) and "maximality check failed" in issue and "stale pin" in issue
+    assert stated == ()
+
+
+class Packed(nn.Module):
+    """nn.MultiheadAttention's packed in_proj (one matrix used three times), or a LayerNorm over the fused output."""
+
+    def __init__(self, width, packed=True):
+        super().__init__()
+        self.packed = packed
+        self.emb = nn.Embedding(V, width)
+        if packed:
+            self.attn = nn.MultiheadAttention(width, HEADS, bias=False, batch_first=True)
+        else:
+            self.qkv, self.norm = nn.Linear(width, 3 * width, bias=False), nn.LayerNorm(3 * width)
+        self.head = nn.Linear(width, V, bias=False)
+
+    def forward(self, tokens):
+        x = self.emb(tokens)
+        if self.packed:
+            a = self.attn(x, x, x, need_weights=False)[0]
+        else:
+            b = x.shape[0]
+            q, k, v = (t.view(b, T, HEADS, -1).transpose(1, 2) for t in self.norm(self.qkv(x)).chunk(3, -1))
+            a = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, T, -1)
+        return self.head(x + a)
+
+
+@pytest.mark.parametrize("packed, param, reason", [
+    (True, "attn.in_proj_weight", "shared by 3 uses"),
+    (False, "qkv.weight", "a reader on the way to its slices mixes rows or reads another input")])
+def test_a_sliced_parameter_that_cannot_be_split_is_stated(packed, param, reason):
+    _, d = derived(lambda w: Packed(w, packed))
+    assert (param, reason) in [(s.param, s.reason) for s in sliced(d.graph)]
+    (statement,) = [s for s in d.stated if s.name == "slice maximality unchecked"]
+    assert f"{param} ({reason})" in statement.statement
 
 
 def measured(build):
     traced, d = derived(build)
+    # the attention scores and probabilities live inside F.scaled_dot_product_attention: listed, not measured
     return d, slopes(build, example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS, allow_unobservable=True)
 
 
