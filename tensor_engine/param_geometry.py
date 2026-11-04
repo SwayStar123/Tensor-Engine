@@ -308,6 +308,27 @@ def _base(dims) -> int | None:
     return None if None in sizes else math.prod(sizes)
 
 
+def routed_share(count: int, constant: Fraction, what: str) -> int:
+    """The share ``constant`` = k / N (`route.ROUTED_ATTRS`'s exposure constant) of a base ``count``: refused where not a
+    whole count, never truncated."""
+    share = count * constant
+    if share.denominator != 1:
+        raise ValueError(f"{what}: k / N = {constant} of {count} is {share}, not a whole count at the base build")
+    return int(share)
+
+
+def use_terms(uses: Mono, base: int | None, routed: tuple[Mono | None, Fraction | None] | None):
+    """A use's per-step outer-product terms as (scale, base value): all ``uses`` for an unrouted use or a router (its
+    matrix spans the members), the share k / N selecting a routed member (``routed``, `ParamGeometry.routed`) of
+    them. None: a member whose share is not recorded."""
+    if routed is None:
+        return uses, base
+    scale, constant = routed
+    if scale is None or constant is None:
+        return None
+    return uses + scale, None if base is None else routed_share(base, constant, "a routed member's terms per step")
+
+
 def _summed(what: str, counts) -> tuple[Mono, int | None]:
     """A count summed over a parameter's uses: the largest scale (refusing incomparable ones), the bases' sum."""
     total = ONE

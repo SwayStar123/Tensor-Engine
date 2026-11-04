@@ -5,17 +5,20 @@ counts through a two-term oracle (`_expected`), independent of the engine's walk
 import json
 import math
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine import Mono, derive_for, parameterize, primitives
+from tensor_engine.claims import FLAT_UPDATE_ACTION
 from tensor_engine.assumptions import BALANCED_EXPOSURE
 from tensor_engine.calculus import (ADAM, RANK_READING, Assignment, Chain, Elementwise, Grafted, Kronecker,
-                                    Orthogonal, Rotated, Sphere, Wrapper, read_rank)
+                                    Orthogonal, Rotated, Sphere, Wrapper, _outer_products, read_rank)
+from tensor_engine.crossover import crossovers
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
-from tensor_engine.param_geometry import ParamGeometry, is_matrix, is_vector, param_geometry
+from tensor_engine.param_geometry import ParamGeometry, is_matrix, is_vector, param_geometry, routed_share
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal, UnitRMS
 
@@ -298,6 +301,40 @@ def test_a_routed_member_reads_its_share_of_the_uses(base_uses):
     assert _rank_crossovers(derivation, "up") == crossings
     found = [c for c in derivation.crossovers.get(("delta", "up"), ()) if c.claim == RANK_READING.name]
     assert len(found) == len(crossings) and all(BALANCED_EXPOSURE in c.under for c in found)
+
+
+@pytest.mark.parametrize("base_uses", [4 * FEW, 4 * MANY])
+def test_a_routed_members_base_counts_agree_with_the_rank_readings_share(base_uses):
+    """The member's cap on a flat update's rank is the share the rank reading reads (one `use_terms`); the router's
+    stays the full uses. A member's `positions` stays the full uses: `ROUTED_EFFECTIVE_POSITIONS` takes them as its
+    argument and applies k / N itself (a P_eff bound). The claim crossover on the cap sits at the reading's count."""
+    graph = _moe_graph(base_uses)
+    geometry = param_geometry(graph)
+    reading = _outer_products(geometry["up"])[0]
+    counts = {}
+    for op in graph.ops:
+        if op.output.name in ("up", "gate"):
+            counts[op.output.name] = {c.input: c for c in primitives.of(op).base_counts(op, graph)}
+    cap, positions = counts["up"]["cap"], counts["up"]["positions"]
+    assert (cap.size, cap.base) == (reading.size, reading.base) and cap.base < base_uses
+    assert (positions.size, positions.base) == (geometry["up"].uses, geometry["up"].base_uses)
+    for name in ("cap", "positions"):
+        assert (counts["gate"][name].size, counts["gate"][name].base) == (geometry["gate"].uses,
+                                                                          geometry["gate"].base_uses)
+    inputs = (("update", ONE), ("fan_in", Mono.of(width=1)), ("rank", Mono.of(width=1)), ("cap", reading.size),
+              ("x", ONE))
+    (found,) = (c for c in crossovers("up", "delta", [(FLAT_UPDATE_ACTION, inputs)], tuple(counts["up"].values()))
+                if c.axis == "width")
+    assert found.base == (cap,) and found.crossover == pytest.approx(reading.base / FAN)
+
+
+def test_a_routed_share_that_is_not_a_whole_count_is_refused_not_truncated():
+    """k / N of a count that does not divide is refused by the one share function every reader uses."""
+    graph = _moe_graph(4 * MANY + 1)
+    with pytest.raises(ValueError, match="not a whole count"):
+        derive_for(graph, Chain(Orthogonal(rank="auto")))
+    with pytest.raises(ValueError, match="not a whole count"):
+        routed_share(5, Fraction(1, 4), "terms")
 
 
 def test_a_routed_member_whose_share_shrinks_is_refused():
