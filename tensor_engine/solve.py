@@ -1232,19 +1232,23 @@ def _deferred_params(graph: Graph) -> dict[int, list[str]]:
     return out
 
 
-def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> set[str]:
-    """The parameters of the ops the tensors are computed from (only ops in ``within``, by id, if given)."""
-    names, seen, todo = set(), set(), list(tensors)
+def upstream_ops(tensors: list[Tensor], within: set[int] | None = None) -> list[Op]:
+    """The ops the tensors are computed from (only ops in ``within``, by id, if given)."""
+    found, seen, todo = [], set(), list(tensors)
     while todo:
         t = todo.pop()
         op = t.producer
         if op is None or id(op) in seen or (within is not None and id(op) not in within):
             continue
         seen.add(id(op))
-        if op.param is not None:
-            names.add(op.param.name)
+        found.append(op)
         todo.extend(op.inputs)
-    return names
+    return found
+
+
+def upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> set[str]:
+    """The parameters of the ops the tensors are computed from (only ops in ``within``, by id, if given)."""
+    return {op.param.name for op in upstream_ops(tensors, within) if op.param is not None}
 
 
 _solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)     # `_solve_axis` solutions, `_built`
@@ -1858,10 +1862,14 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
 
 
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:
-    """The finite-size factors (`Stated.rise`) each op's rules and its parameter's capture certificate state, at the
-    trained updates' largest degree in the gradient."""
-    degree = max((sum(optimizer.output_homogeneity_for(p, geometry[name])) for name, p in graph.params.items()
-                  if p.trainable), default=0)
+    """The finite-size factors (`Stated.rise`) each op's rules and its parameter's capture certificate state, with the
+    trained updates' degrees in the gradient."""
+    degrees = {name: sum(optimizer.output_homogeneity_for(p, geometry[name])) for name, p in graph.params.items()
+               if p.trainable}
+
+    def degree(t: Tensor) -> int:
+        return max((degrees[name] for name in upstream_params([t]) if name in degrees), default=0)
+
     found = []
     for op in graph.ops:
         capture = d.capture.get(op.param.name) if op.param is not None else None

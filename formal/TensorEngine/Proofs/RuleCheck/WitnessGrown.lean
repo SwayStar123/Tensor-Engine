@@ -13,8 +13,9 @@
    * `head_logits_upper`: by `forwardNode_localSound`, E y² ≤ C along the ray; `head_logits_lower`: E y² ≥ 1, so the
      exponent is attained and the grown part's term is not slack; `head_random_part_small`: the random part alone is
      ≤ 3/N.
-   * `routedGrownDelta`, `routed_run`, `routed_grown_upper`: the same head under a route meets `grownDelta_linear`'s
-     routed branch (an aligned update has no own terms, so nothing is emitted).
+   * `routedGrownDelta`, `routed_run`, `routed_grown_upper`: the head's op marked routed (`supportOver` set; no route
+     is executed and `qg` is still the plain head's G 1) meets `grownDelta_linear`'s routed branch (an aligned update
+     has no own terms, so nothing is emitted).
    What it does not show: a grown part produced by training (here a constant matrix; its alignment with the input is
    what makes n entries of size N^-1 add to Θ(1)), nor the delta rule's action claim for the structures a real
    pretraining run has (the aligned reading is the hypothesis `hid` of `grownDelta_linear`, met here exactly). -/
@@ -217,7 +218,7 @@ theorem head_logits_upper : Upper wA wr qy Exp.one := by
 
 /-! ### The head under a route -/
 
-/-- The head under a route (`support_over` present), its input member-private or not (`private_input`). -/
+/-- The head's op marked routed (`support_over` set, either `private_input`); no route is executed. -/
 def routedOp (pv : Bool) : OpInfo := { headOp with supportOver := some (Mlp2.width 1), privateInput := pv }
 
 theorem routed_ug (pv : Bool) : updateGains (fans (routedOp pv)).1 (fans (routedOp pv)).2 "aligned"
@@ -244,8 +245,8 @@ theorem routed_run (pv : Bool) :
   have he : (((Mlp2.width (-1)).add (Mlp2.width 1)).add Exp.one).add Exp.one = Exp.one := by decide +kernel
   cases pv <;> simp [withEmits, StateT.run_bind, h, he]
 
-/-- The routed head's grown action is at most a constant, by its `GrownDelta` on the run above (it is (n N^-1)²,
-    `qg_eq`: the bound is attained). -/
+/-- The routed head's grown action is at most a constant, by its `GrownDelta` on the run above (attained: `qg_eq`
+    gives it as (n N^-1)²). -/
 theorem routed_grown_upper (pv : Bool) : Upper wA wr qg Exp.one :=
   upper_of_upperSum wr_nonneg (routedGrownDelta pv [Exp.one] (List.Forall₂.cons X_upper .nil) {} [Exp.one] {}
     (routed_run pv)) rfl

@@ -1,7 +1,8 @@
 /- Proofs of the generated claim statements of area Routing (`TensorEngine/Generated/Routing.lean`, generated
    from `tensor_engine/claims/routing.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds` when the
-   claim has an exponent reading) per claim. Everything is elementary: finite sums (Cauchy-Schwarz over a support,
-   the expansion of a square), one second moment of uncorrelated terms, and the calculus of softplus. -/
+   claim has an exponent reading) per claim. Finite sums (Cauchy-Schwarz over a support, the expansion of a square),
+   second moments of uncorrelated terms, the weights' split's Gaussian moments (independence and E z^4 = 3 sigma^4),
+   and the calculus of softplus. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
@@ -13,6 +14,7 @@ import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 import TensorEngine.Generated.Routing
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory
 
@@ -231,8 +233,141 @@ theorem route_weight_change_scaling_holds : route_weight_change_scaling := by
 
 /-! ### route_weights_split -/
 
+section WeightsSplit
+
+variable {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  {k m : ℕ} {s : NNReal} {v : Fin k → Fin (m + 1) → Ω → ℝ}
+
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
+lemma split_moment (hm : ∀ e i, Measurable (v e i)) (hlaw : ∀ e i, Measure.map (v e i) volume = gaussianReal 0 s)
+    (e : Fin k) (i : Fin (m + 1)) (p : ℕ) :
+    Integrable (fun ω => v e i ω ^ p) ∧ ∫ ω, v e i ω ^ p = ∫ x, x ^ p ∂gaussianReal 0 s := by
+  have hi : Integrable (fun x : ℝ => x ^ p) (gaussianReal 0 s) :=
+    (Limits.integrable_abs_pow_gaussian p s).mono' (by fun_prop)
+      (Filter.Eventually.of_forall fun x => by simp)
+  rw [← hlaw e i] at hi ⊢
+  exact ⟨hi.comp_measurable (hm e i), (integral_map (hm e i).aemeasurable (measurable_id.pow_const p).aestronglyMeasurable).symm⟩
+
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
+lemma split_integrable4 (hm : ∀ e i, Measurable (v e i))
+    (hlaw : ∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) (a b c d : Fin k × Fin (m + 1)) :
+    Integrable (fun ω => v a.1 a.2 ω * v b.1 b.2 ω * (v c.1 c.2 ω * v d.1 d.2 ω)) := by
+  have h4 := fun x : Fin k × Fin (m + 1) => (split_moment hm hlaw x.1 x.2 4).1
+  refine ((((h4 a).add (h4 b)).add (h4 c)).add (h4 d)).mono' (by fun_prop)
+    (Filter.Eventually.of_forall fun ω => ?_)
+  simp only [Real.norm_eq_abs, Pi.add_apply]
+  set A := v a.1 a.2 ω
+  set B := v b.1 b.2 ω
+  set C := v c.1 c.2 ω
+  set D := v d.1 d.2 ω
+  rw [abs_le]
+  constructor <;> nlinarith [sq_nonneg (A ^ 2 - B ^ 2), sq_nonneg (C ^ 2 - D ^ 2), sq_nonneg (A * B + C * D),
+    sq_nonneg (A * B - C * D), sq_nonneg (A ^ 2 + B ^ 2 - C ^ 2 - D ^ 2), sq_nonneg (A + B), sq_nonneg (A - B),
+    sq_nonneg (C + D), sq_nonneg (C - D)]
+
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
+/-- E[(v_a v_b)(v_c v_d)] = E[v_a v_b] E[v_c v_d] for two disjoint pairs of distinct coordinates. -/
+lemma split_pairs (hm : ∀ e i, Measurable (v e i)) (hind : iIndepFun (fun p : Fin k × Fin (m + 1) => v p.1 p.2))
+    (a b c d : Fin k × Fin (m + 1)) (hac : a ≠ c) (had : a ≠ d) (hbc : b ≠ c) (hbd : b ≠ d) :
+    ∫ ω, v a.1 a.2 ω * v b.1 b.2 ω * (v c.1 c.2 ω * v d.1 d.2 ω)
+      = (∫ ω, v a.1 a.2 ω * v b.1 b.2 ω) * ∫ ω, v c.1 c.2 ω * v d.1 d.2 ω := by
+  have h := (hind.indepFun_prodMk_prodMk (fun p => hm p.1 p.2) a b c d hac had hbc hbd).comp
+    (φ := fun q : ℝ × ℝ => q.1 * q.2) (ψ := fun q : ℝ × ℝ => q.1 * q.2) (by fun_prop) (by fun_prop)
+  exact h.integral_fun_mul_eq_mul_integral (by fun_prop) (by fun_prop)
+
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
+/-- E[v_a v_b] = E[v_a] E[v_b] for two distinct coordinates. -/
+lemma split_two (hm : ∀ e i, Measurable (v e i)) (hind : iIndepFun (fun p : Fin k × Fin (m + 1) => v p.1 p.2))
+    (a b : Fin k × Fin (m + 1)) (hab : a ≠ b) (p q : ℕ) :
+    ∫ ω, v a.1 a.2 ω ^ p * v b.1 b.2 ω ^ q = (∫ ω, v a.1 a.2 ω ^ p) * ∫ ω, v b.1 b.2 ω ^ q := by
+  have h := (hind.indepFun hab).comp (φ := fun x : ℝ => x ^ p) (ψ := fun x : ℝ => x ^ q) (by fun_prop) (by fun_prop)
+  exact h.integral_fun_mul_eq_mul_integral (by fun_prop) (by fun_prop)
+
+omit [IsProbabilityMeasure (volume : Measure Ω)] in
+/-- The weights' split's moments under the router's own descent on i.i.d. Gaussian values. -/
+theorem weights_split_gaussian (hm : ∀ e i, Measurable (v e i))
+    (hind : iIndepFun (fun p : Fin k × Fin (m + 1) => v p.1 p.2))
+    (hlaw : ∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) (c G : ℝ) :
+    (∀ e, ∫ ω, ∑ i, (-(c * G * v e 0 ω) * v e i ω) ^ 2 = c ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (m + 3)) ∧
+    ∫ ω, (∑ e, -(c * G * v e 0 ω) * v e 0 ω) ^ 2 = c ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * ((k : ℝ) ^ 2 + 2 * k) ∧
+    ∫ ω, ∑ d : Fin m, (∑ e, -(c * G * v e 0 ω) * v e d.succ ω) ^ 2
+      = c ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * ((k : ℝ) * m) := by
+  have mom := split_moment hm hlaw
+  have m2 := integral_sq_gaussianReal_zero s
+  have m4 := Limits.integral_pow_four_gaussianReal s
+  have q4 := fun e i => (mom e i 4).2.trans m4
+  have q2 := fun e i => (mom e i 2).2.trans m2
+  have q1 : ∀ e i, ∫ ω, v e i ω = 0 := fun e i => by
+    simpa [integral_id_gaussianReal] using (mom e i 1).2
+  have i4 := split_integrable4 hm hlaw
+  -- E[v_a^2 v_b^2] for distinct coordinates
+  have sq2 : ∀ a b : Fin k × Fin (m + 1), a ≠ b →
+      ∫ ω, v a.1 a.2 ω ^ 2 * v b.1 b.2 ω ^ 2 = (s : ℝ) ^ 2 := fun a b hab => by
+    rw [split_two hm hind a b hab, q2, q2]; ring
+  refine ⟨fun e => ?_, ?_, ?_⟩
+  · have hpt : ∀ ω, ∑ i, (-(c * G * v e 0 ω) * v e i ω) ^ 2
+        = c ^ 2 * G ^ 2 * ∑ i, v e 0 ω * v e 0 ω * (v e i ω * v e i ω) := fun ω => by
+      rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun i _ => by ring
+    simp_rw [hpt]
+    rw [integral_const_mul, integral_finsetSum _ fun i _ => i4 (e, 0) (e, 0) (e, i) (e, i),
+      Fin.sum_univ_succ]
+    have h0 : ∫ ω, v e 0 ω * v e 0 ω * (v e 0 ω * v e 0 ω) = 3 * (s : ℝ) ^ 2 := by
+      rw [← q4 e 0]; congr 1; funext ω; ring
+    have hs : ∀ d : Fin m, ∫ ω, v e 0 ω * v e 0 ω * (v e d.succ ω * v e d.succ ω) = (s : ℝ) ^ 2 := fun d => by
+      rw [← sq2 (e, 0) (e, d.succ) (by simp [Prod.ext_iff, Fin.succ_ne_zero d |>.symm])]
+      congr 1; funext ω; ring
+    rw [h0, Finset.sum_congr rfl fun d _ => hs d]
+    simp; ring
+  · have hpt : ∀ ω, (∑ e, -(c * G * v e 0 ω) * v e 0 ω) ^ 2
+        = c ^ 2 * G ^ 2 * ∑ e, ∑ f, v e 0 ω * v e 0 ω * (v f 0 ω * v f 0 ω) := fun ω => by
+      rw [sq, Finset.sum_mul_sum, Finset.mul_sum]
+      exact Finset.sum_congr rfl fun e _ => by rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun f _ => by ring
+    simp_rw [hpt]
+    rw [integral_const_mul, integral_finsetSum _ fun e _ => integrable_finsetSum _ fun f _ =>
+      i4 (e, 0) (e, 0) (f, 0) (f, 0)]
+    have he : ∀ e f : Fin k, ∫ ω, v e 0 ω * v e 0 ω * (v f 0 ω * v f 0 ω)
+        = (s : ℝ) ^ 2 + if e = f then 2 * (s : ℝ) ^ 2 else 0 := fun e f => by
+      by_cases hef : e = f
+      · subst hef
+        rw [ite_eq_left_iff.mpr fun h => absurd rfl h, show (fun ω => v e 0 ω * v e 0 ω * (v e 0 ω * v e 0 ω)) = fun ω => v e 0 ω ^ 4 from
+          funext fun ω => by ring, q4]; ring
+      · rw [ite_eq_right_iff.mpr fun h => absurd h hef, ← sq2 (e, 0) (f, 0) (by simp [hef])]
+        simp only [add_zero]; congr 1; funext ω; ring
+    simp_rw [integral_finsetSum _ fun f _ => i4 (_, 0) (_, 0) (f, 0) (f, 0), he, Finset.sum_add_distrib,
+      Finset.sum_ite_eq, Finset.mem_univ, ite_true]
+    simp; ring
+  · have hpt : ∀ ω, ∑ d : Fin m, (∑ e, -(c * G * v e 0 ω) * v e d.succ ω) ^ 2
+        = c ^ 2 * G ^ 2 * ∑ d : Fin m, ∑ e, ∑ f, v e 0 ω * v e d.succ ω * (v f 0 ω * v f d.succ ω) :=
+      fun ω => by
+      rw [Finset.mul_sum]
+      refine Finset.sum_congr rfl fun d _ => ?_
+      rw [sq, Finset.sum_mul_sum, Finset.mul_sum]
+      exact Finset.sum_congr rfl fun e _ => by rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun f _ => by ring
+    simp_rw [hpt]
+    rw [integral_const_mul, integral_finsetSum _ fun d _ => integrable_finsetSum _ fun e _ =>
+      integrable_finsetSum _ fun f _ => i4 (e, 0) (e, d.succ) (f, 0) (f, d.succ)]
+    have he : ∀ (d : Fin m) (e f : Fin k), ∫ ω, v e 0 ω * v e d.succ ω * (v f 0 ω * v f d.succ ω)
+        = if e = f then (s : ℝ) ^ 2 else 0 := fun d e f => by
+      have h0d : (0 : Fin (m + 1)) ≠ d.succ := (Fin.succ_ne_zero d).symm
+      by_cases hef : e = f
+      · subst hef
+        rw [ite_eq_left_iff.mpr fun h => absurd rfl h, ← sq2 (e, 0) (e, d.succ) (by simp [h0d])]
+        congr 1; funext ω; ring
+      · rw [ite_eq_right_iff.mpr fun h => absurd h hef, split_pairs hm hind (e, 0) (e, d.succ) (f, 0) (f, d.succ) (by simp [hef])
+          (by simp [hef]) (by simp [hef]) (by simp [hef])]
+        have h1 := split_two hm hind (e, 0) (e, d.succ) (by simp [h0d]) 1 1
+        simp only [pow_one] at h1
+        rw [h1, q1]; ring
+    simp_rw [integral_finsetSum _ fun e _ => integrable_finsetSum _ fun f _ =>
+      i4 (e, 0) (e, _) (f, 0) (f, _)]
+    simp_rw [integral_finsetSum _ fun f _ => i4 (_, 0) (_, _) (f, 0) (f, _), he, Finset.sum_ite_eq,
+      Finset.mem_univ, ite_true]
+    simp; ring
+
+end WeightsSplit
+
 theorem route_weights_split_identity_holds : route_weights_split_identity := by
-  intro k D x u hu
+  refine ⟨fun k D x u hu => ?_, fun k m s c G v hm hind hlaw => weights_split_gaussian hm hind hlaw c G⟩
   have hrow : ∀ d, ∑ e, (x e d - (∑ c, x e c * u c) * u d)
       = ∑ e, x e d - (∑ e, ∑ c, x e c * u c) * u d := fun d => by
     rw [Finset.sum_sub_distrib, Finset.sum_mul]

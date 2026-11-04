@@ -10,7 +10,7 @@ from fractions import Fraction
 
 from .assumptions import Stated
 from .exponents import Mono
-from .graph import Dim, Op
+from .graph import Dim, Op, Tensor
 
 UNIT_CROSSOVER_CONSTANT = Stated(
     "unit crossover constant",
@@ -92,14 +92,15 @@ class Crossover:
 class Rise:
     """A factor at most 1 that op ``op``'s rules read at its asymptote 1 (``stated``, with its closed form
     `Stated.rise`): at a finite size the changes resting on it sit below the rules by the factor, so they rise toward
-    them as it grows. ``degree``: the trained updates' largest degree in the gradient (a factor the gradient carries
-    enters the update that often)."""
+    them as it grows. ``degree``: a tensor's trained updates' largest degree in the gradient (a factor the gradient
+    carries enters the update that often)."""
     stated: Stated
     op: Op = field(compare=False)
-    degree: int
+    degree: Callable[[Tensor], int] = field(compare=False)
 
-    def factor(self, size: Callable[[Dim], int], uses: int) -> float:
-        """Its value with dims of sizes ``size`` and ``uses`` positions per step."""
+    def factor(self, size: Callable[[Dim | Mono], float], uses: int) -> float:
+        """Its value with ``uses`` positions per step and ``size`` a dim's size (a `Mono`'s: its factor over the
+        base)."""
         return self.stated.rise(self.op, size, uses, self.degree)
 
 

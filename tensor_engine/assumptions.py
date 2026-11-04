@@ -494,9 +494,27 @@ ROUTED_SIGN_COHERENCE = Stated(
 
 UNSPLIT_ROUTED_UPDATE = Stated(
     "unsplit routed update",
-    "a routed matrix use's update whose structure has no derived coherent / own split (`rules.update_gains` reads it "
-    "whole as coherent: flat, independent or a fraction) is summed aligned across the selected members by the route: "
-    "an upper bound in exponent, approached at a rate not derived")
+    "a routed member's update whose structure has no derived coherent / own split (`rules.update_gains` reads it whole "
+    "as coherent: flat, independent or a fraction) is summed aligned across the selected members by the route: an "
+    "upper bound in exponent (the triangle inequality over the k members), approached at a rate not derived")
+
+ROUTER_OWN_DESCENT = Stated(
+    "router's own descent",
+    "at the init reading the weights' change of a route on member-private values is read along the output gradient's "
+    "direction g^ as one-signed across the selected members (each member's dw_e <g^, v_e - u> is the router's own "
+    "per-position descent step on its score, dw_e proportional to -<g, v_e - u>) with <g^, v_e - u> a CLT sum over "
+    "the D value coordinates (coefficient-gradient independence). claims.ROUTE_WEIGHTS_SPLIT proves it for "
+    "unnormalised weights on i.i.d. Gaussian values (along g^: k^2 + 2k, off it: k (D - 1), a member's term: D + 2, "
+    "in units of c^2 |g|^2 sigma^4). An update summed over many positions is not that step: under Adam a toy layer "
+    "sits ~40x below these constants (the reading is then an upper bound); a flat update, `unsplit router update`",
+    consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,))
+
+UNSPLIT_ROUTER_UPDATE = Stated(
+    "unsplit router update",
+    "a router (a trained parameter the route's scores are computed from) whose update has no derived coherent / own "
+    "split (flat, independent or a fraction: Muon's polar update) is not the router's own descent, so the init "
+    "reading of the weights' change (claims.ROUTE_WEIGHTS_SPLIT) is neither derived nor a bound for it: under Muon the "
+    "router-only change measures above it (findings 2026-10-31, open; todo P0.10.2)")
 
 JOINT_CAPTURE_INDEPENDENCE = Stated(
     "joint capture independence",

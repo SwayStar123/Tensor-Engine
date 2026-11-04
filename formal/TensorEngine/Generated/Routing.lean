@@ -2,6 +2,8 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Routing.lean. -/
 import Mathlib.Analysis.Calculus.Deriv.Basic
 import Mathlib.Probability.Moments.Basic
+import Mathlib.Probability.Distributions.Gaussian.Real
+import Mathlib.Probability.Independence.Basic
 open MeasureTheory
 open ProbabilityTheory
 
@@ -64,13 +66,22 @@ def route_weight_change_identity : Prop :=
 def route_weight_change_scaling : Prop :=
   ∀ (N δ σ : ℝ), 0 < N → N ^ δ / N ^ σ = N ^ ((1 : ℝ) * δ + (-1 : ℝ) * σ)
 
-/-- k vectors x_e in R^D (a selected member's weights' term dw_e (v_e - u)) and a unit vector u (the output gradient's direction): exactly, |sum_e x_e|^2 = (sum_e <x_e, u>)^2 + |sum_e (x_e - <x_e, u> u)|^2 (Pythagoras). Deterministic. Exponent reading with x_e of scale N^term per coordinate, k = N^top, D = N^size: the part along u adds aligned over the members (the router's descent moves each selected score along u) and is D^-1/2 of a member's term at init (<g, v_e - u> a CLT sum over the D value coordinates), term + top - size / 2; the rest adds as an uncorrelated sum (stated by the route primitive), term + top / 2. The square is the two terms' squares' sum, so the dropped one only lowers the local slope; their constants are not derived.
+/-- k vectors x_e in R^D (a selected member's weights' term dw_e (v_e - u)) and a unit vector g^ (the output gradient's direction): exactly, |sum_e x_e|^2 = (sum_e <x_e, g^>)^2 + |sum_e (x_e - <x_e, g^> g^)|^2 (Pythagoras, deterministic). Its two parts' moments under the router's own descent (stated by the route primitive) on Gaussian values: unnormalised weights (u = 0), dw_e = -c <g, v_e> and v_e i.i.d. N(0, sigma^2 I_D) independent of g, written in an orthonormal basis whose first vector is g^ (coordinates v_e0 = <v_e, g^> and v_e(d+1), D = m + 1, all independent N(0, sigma^2)): E |x_e|^2 = c^2 |g|^2 sigma^4 (D + 2), E (sum_e <x_e, g^>)^2 = c^2 |g|^2 sigma^4 (k^2 + 2k) and E |sum_e (x_e - <x_e, g^> g^)|^2 = c^2 |g|^2 sigma^4 k (D - 1). So per coordinate the routed weights' change is (k^2 + 2k + k (D - 1)) / (D + 2) times a member's term's mean square, k^2 / D + k to leading order. Exponent reading with x_e of scale N^term per coordinate, k = N^top, D = N^size: the part along g^ is term + top - size / 2 (aligned over the members, D^-1/2 of a member's term), the rest term + top / 2 (an uncorrelated sum, stated by the route primitive); the scaling statement checks these coefficients against the leading-order model k^2 / D + k, not against the moments. The square is the two terms' squares' sum, so the dropped one only lowers the local slope. The unit leading constants hold for this per-position descent step only; the engine reads the split under other optimizers too (Adam: a toy layer ~40x below), so it does not read them.
     Used by: the route primitive's change at the init reading on member-private values: the weights' part sum_e dw_e (v_e - u) split along the output gradient and off it.
     Read by (generated): primitives.route.Route.rule_set.delta. -/
 def route_weights_split_identity : Prop :=
+  (
   ∀ (k D : ℕ) (x : Fin k → Fin D → ℝ) (u : Fin D → ℝ), ∑ d, u d ^ 2 = 1 →
     ∑ d, (∑ e, x e d) ^ 2
-      = (∑ e, ∑ d, x e d * u d) ^ 2 + ∑ d, (∑ e, (x e d - (∑ c, x e c * u c) * u d)) ^ 2
+      = (∑ e, ∑ d, x e d * u d) ^ 2 + ∑ d, (∑ e, (x e d - (∑ c, x e c * u c) * u d)) ^ 2) ∧
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (k m : ℕ) (s : NNReal) (c G : ℝ) (v : Fin k → Fin (m + 1) → Ω → ℝ),
+    (∀ e i, Measurable (v e i)) → iIndepFun (fun p : Fin k × Fin (m + 1) => v p.1 p.2) →
+    (∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) →
+    (∀ e, ∫ ω, ∑ i, (-(c * G * v e 0 ω) * v e i ω) ^ 2 = c ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (m + 3)) ∧
+    ∫ ω, (∑ e, -(c * G * v e 0 ω) * v e 0 ω) ^ 2 = c ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * ((k : ℝ) ^ 2 + 2 * k) ∧
+    ∫ ω, ∑ d : Fin m, (∑ e, -(c * G * v e 0 ω) * v e d.succ ω) ^ 2
+      = c ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * ((k : ℝ) * m))
 
 /-- Exponent reading of `route_weights_split_identity` (coefficients generated from the engine). -/
 def route_weights_split_scaling : Prop :=

@@ -426,7 +426,9 @@ three. By area:
 - **Routing:** normalised top-k weights; the second moment of a weighted sum of uncorrelated selected members; the
   sparse-RMS and sparse aligned sums (Cauchy-Schwarz over the support); the softplus / sqrt(softplus) router scores;
   the routed selection count's mean, variance and max bounds (`routed_effective_positions`, 2026-10-24; its coherence
-  step is stated).
+  step is stated); the weights' change split along the output gradient (Pythagoras) and its two parts' moments under
+  the router's own descent on i.i.d. Gaussian values, k² + 2k and k(D − 1) (`route_weights_split`, 2026-11-04;
+  that descent is stated, `router's own descent`).
 - **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums (eps = 0), entries in
   [0, 1], cross-ratio bounds, one step's derivative; the executed eps-final map (`sinkhorn_executed`, 2026-10-14):
   `Ops.sinkhorn` itself is positive with column sums at most 1 - eps / (n (1 + n eps) + eps), the last step's entry
@@ -557,8 +559,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `deltaChannels_linear_sound` has no real quantity to discharge it. It needs a layer with ΔW = ΔWc + ΔWo, a
   coherent / own action claim per part and the built / CLT split of the shared change's propagation. Covered: a routed
   linear pretrained weight's grown part (`grownDelta_linear`: all-channel terms equal the plain use's up to `prune`),
-  conditional on its action bound `hid` (routed aligned witness: `GrownWitness.routedGrownDelta`; a sign-update one,
-  with own terms emitted, is open). `delta_linear_run`, `delta_linear_eq`, `delta_linear_sound` cover routed uses in
+  conditional on its action bound `hid` (aligned witness: `GrownWitness.routedGrownDelta`, the head's op marked routed,
+  no route executed; a sign-update one, with own terms emitted, is open). `delta_linear_run`, `delta_linear_eq`, `delta_linear_sound` cover routed uses in
   prop / prop_grown (`Unsplit`). Excluded by `Plain` (`op.supportOver = none`):
   `delta_linear_shared_aligned_sound`, `deltaChannels_linear_sound`, `deltaHyp_linear_sound`, `DeltaHyp.linear`,
   `deltaHyp_linear_of_actions`, `nodeHyp_linearInit`, `nodeHyp_linear_real`, `nodeHyp_linear_trained`,

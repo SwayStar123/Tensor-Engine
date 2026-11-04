@@ -616,8 +616,8 @@ the update's degree) and, under Muon, the router update's row-space share (√(r
 The engine computes both (`Derivation.rises`); at k_base = 8 with 4 positions per step all three optimizers conform.
 
 **Open.** Muon's routed change at k_base = 8 with 8 / 16 / 32 positions per step measures −0.40 / −0.37 / −0.32 for
-−1/2, normalised or not, beyond both factors: a flat update has no derived coherent / own split (`unsplit routed
-update`: the aligned reading is an upper bound with no derived approach rate).
+−1/2, normalised or not, beyond both factors: a flat router update has no derived coherent / own split, so the
+weights' split is neither derived nor a bound for it (`unsplit router update`).
 
 **Coefficients.** The init-reading routed change (normalised Adam) 1 → max(min(1, g^-1/2 n^1/2), n^-1/4); unnormalised
 Adam and nGPT on joint width × granularity rays: W_down's lr min(g^-1/2 n^-1/2, n^-1) → min(g^-1/2 n^1/2, n^-1) and

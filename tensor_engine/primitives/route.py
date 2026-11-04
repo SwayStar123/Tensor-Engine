@@ -33,9 +33,10 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import provenance, rulelang
+from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE,
-                           PRODUCT_CHANGE_MOMENTS, JointLaw, Stated)
+                           PRODUCT_CHANGE_MOMENTS, ROUTER_OWN_DESCENT, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
+                           GradientScale, JointLaw, Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
@@ -56,10 +57,31 @@ SPREAD_ROUTING = Stated(
     "the routed output and its gradients",
     consequence=("route_normalizer",))
 
-def _centering(op: Op, size, uses: int, degree: int) -> float:
-    """`SELECTED_MEAN_CENTERING`'s factor: ((k - 1) / k)^((1 + degree) / 2)."""
-    k = size(op.attrs["top_dim"])
-    return ((k - 1) / k) ** ((1 + degree) / 2)
+def _centering(op: Op, size, uses: int, degree) -> float:
+    """`SELECTED_MEAN_CENTERING`'s factor: ((k - 1) / k)^((1 + degree) / 2), the degree of the scores' updates."""
+    top = op.attrs["top_dim"]
+    k = size(top) if top is not None else top_base(op) * size(op.attrs["top"])
+    return ((k - 1) / k) ** ((1 + degree(op.inputs[0])) / 2)
+
+
+def top_base(op: Op) -> Fraction:
+    """A route's k at the base build: its exposure constant k / N times N's base size."""
+    return op.attrs["exposure_constant"] * op.inputs[0].dims[0].base_size
+
+
+def _unsplit(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
+    """The trained uses whose update has no derived coherent / own split (`rules.update_gains`): a routed member's
+    upstream of the values (summed aligned, an upper bound) and, where the weights' change splits, a router upstream of
+    the scores (not the router's own descent)."""
+    from ..solve import upstream_ops
+
+    def unsplit(t: Tensor, routed: bool) -> bool:
+        return any(o.param is not None and o.param.trainable and (not routed or "support_over" in o.attrs)
+                   and rules.param_structure(o, assumptions) not in (Structure.SIGN, Structure.ALIGNED)
+                   for o in upstream_ops([t]))
+
+    return (((UNSPLIT_ROUTED_UPDATE,) if unsplit(op.inputs[1], True) else ())
+            + ((UNSPLIT_ROUTER_UPDATE,) if split and unsplit(op.inputs[0], False) else ()))
 
 
 SELECTED_MEAN_CENTERING = Stated(
@@ -164,14 +186,20 @@ class Route(Primitive):
         return sums
 
     def stated(self, op, assumptions=None):
+        # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
+        split = op.attrs["member_values"] and (assumptions is None
+                                               or assumptions.gradient_scale != GradientScale.TRAINING)
         return (self.assumes + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
-                + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ()))
+                + ((ROUTER_OWN_DESCENT,) if split else ())
+                + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
+                + (() if assumptions is None else _unsplit(op, assumptions, split)))
 
     def base_counts(self, op, graph):
-        over, top, values = op.inputs[0].dims[0], op.attrs.get("top_dim"), op.output.dims
+        over, values = op.inputs[0].dims[0], op.output.dims
         sizes = [d.base_size for d in values]
+        top = top_base(op)
         return (BaseCount("top", f"members selected of {over.name}", op.attrs["top"],
-                          None if top is None else top.base_size),
+                          int(top) if top.denominator == 1 else None),
                 BaseCount("size", f"value coordinates {' x '.join(d.name for d in values)}", op.output.size,
                           None if None in sizes else math.prod(sizes)))
 
