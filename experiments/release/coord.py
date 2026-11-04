@@ -22,6 +22,7 @@ from .train import training_loss
 
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
+CONFORMANCE_SEEDS = 3    # PROTOCOL 1a.1: module_conformance's seeds (the power rule sets the low side's only)
 SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of every gated quantity
 # PROTOCOL 1a.1: the rate at which the gate's low-side checks, all together over both models, pass an arm whose
 # crossover law has no leading term, and the rate at which they fail one whose law holds (each split equally between
@@ -105,7 +106,7 @@ def conformance_failures(args, widths):
     cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
     try:
         checks = engine_conformance(
-            cfg, ratios=(1, 2, 4), seeds=args.seeds, steps=1, device=args.device
+            cfg, ratios=(1, 2, 4), seeds=CONFORMANCE_SEEDS, steps=1, device=args.device
         )
     except (UnsupportedMeasurementError, ValueError) as error:
         return [], f"{type(error).__name__}: {error}"
@@ -390,10 +391,10 @@ def main():
                     0, cfg.vocab, (cfg.batch_seqs, cfg.seq + 1), generator=generator, device=args.device
                 )
                 samples.append(measure(model, groups, tokens, args.steps, traced.stacks, positions))
+                del model, groups    # freed before the next seed's build: one model in memory at a time
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
         rows += criteria(arm, derivation, widths, rms)
     judge(rows)
-    args.seeds = len(seeds)    # the engine arm's conformance check runs as many
     failures, unmeasurable = ([], "not run: a pilot") if args.pilot else conformance_failures(args, widths)
     for failure in failures:
         print(f"conformance FAIL {failure}")
