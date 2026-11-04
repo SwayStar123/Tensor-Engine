@@ -80,6 +80,10 @@ class UnitRMS(Wrapper):
     by: str = "shape"
     scalar_multiple = True
 
+    def lag_response(self, t, uses):
+        """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
+        return self.inner.lag_response(t, uses) if self.by == "shape" else None
+
     def __post_init__(self):
         if self.by not in ("shape", "actual"):
             raise ValueError(f"UnitRMS by={self.by!r}: 'shape' or 'actual'")
@@ -456,7 +460,7 @@ class SignOrthogonal(Orthogonal):
         one = reading.rank == "one" and reading.base == 1 and self.momentum == 0
         return dataclasses.replace(self, rank="one" if one else "full")
 
-    def lag_response(self, t, betas, uses):
+    def lag_response(self, t, uses):
         """None: Sign(M) mixes the lags' directions (it has no per-lag response)."""
         return None
 

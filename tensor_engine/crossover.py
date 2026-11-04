@@ -43,7 +43,8 @@ class Crossover:
     """At op ``tensor``'s ``quantity`` rule, the claim term of exponent ``dropped`` along ``axis`` falls below the one
     of exponent ``leading`` while the counts in ``base`` are fixed along it: ``leading`` holds above ``crossover``
     (``holds`` "above"). ``holds`` "below": a min's exponent ``leading`` holds only below it and is ``dropped`` past it
-    (the rank reading's: kind "alternatives", exact, ``constant`` 1). ``crossover``: the ratio to the base build
+    (the rank reading's: kind "alternatives", exact, at the conservative end of its step-one and lag-lifted ratios,
+    ``constant`` the lag lift, `calculus.LAG_LIFT`). ``crossover``: the ratio to the base build
     where they are equal (None: a base unknown); ``kind``: `Claim.terms_kind`; ``constant``: the terms' constants'
     ratio there (None: not derived, read as 1); ``unit``: the non-count arguments the terms differ in, read at 1 (both
     `UNIT_CROSSOVER_CONSTANT`); ``under``: the claim's `Claim.identity_under`; ``conservative``: ``crossover`` is an
@@ -110,7 +111,7 @@ class Crossover:
                 else "".join(f"; identity under {a.name}" for a in self.under))
         if self.holds == "below":
             return (f"{self.tensor} {self.quantity}: {self.claim}'s exponent {self.leading} along {self.axis} holds "
-                    f"below {at}, {self.dropped} past it (set by {counts})")
+                    f"below {at}, {self.dropped} past it (set by {counts}; constant {constant})")
         return (f"{self.tensor} {self.quantity}: {self.claim}'s term {self.dropped} along {self.axis} crosses its "
                 f"leading {self.leading} at {at} (set by {counts}; constant {constant}{unit}{kind}"
                 f"{'' if self.conservative else '; not an upper bound'})")

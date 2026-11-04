@@ -21,7 +21,7 @@ import torch
 from scipy.stats import t as student
 
 from tensor_engine import Graph, Mono, calculus, derive_for, parameterize
-from tensor_engine.calculus import MUON, RANK_READING, SHAMPOO, SOAP, Chain, RankReading
+from tensor_engine.calculus import MUON, RANK_READING, SHAMPOO, SOAP, Chain
 from tensor_engine.dual import DUAL
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -34,7 +34,7 @@ OUT = 8
 PRESETS = {"muon": MUON, "dual": DUAL, "shampoo": SHAMPOO, "soap": SOAP}
 SIDES = ("below", "above")
 REPLICAS = 4000
-FAST, SLOW = {"below": 16, "above": 4}, {"below": 64, "above": 16}      # seeds per side (the narrow widths are cheap)
+FAST, SLOW = {"below": 16, "above": 8}, {"below": 64, "above": 16}      # seeds per side (the narrow widths are cheap)
 
 
 @dataclass(frozen=True)
@@ -228,9 +228,9 @@ def test_each_side_follows_its_derived_regime(case_name, name):
 
 _READ_RANK = calculus.read_rank
 MUTANTS = {         # the engine's one rank reading, misread
-    "one": lambda geometry: RankReading("one", _READ_RANK(geometry).base),
-    "full": lambda geometry: RankReading("full", _READ_RANK(geometry).base),
-    "uncapped": lambda geometry: _READ_RANK(replace(geometry, input_sets=None)),     # drops the distinct-input cap
+    "one": lambda geometry, lifted_by: replace(_READ_RANK(geometry, lifted_by), rank="one", crossings=(), derived=()),
+    "full": lambda geometry, lifted_by: replace(_READ_RANK(geometry, lifted_by), rank="full", crossings=(), derived=()),
+    "uncapped": lambda geometry, lifted_by: _READ_RANK(replace(geometry, input_sets=None), lifted_by),  # no input cap
 }
 MUTANT_COMBOS = [(c, n, m) for c, n in COMBOS for m in MUTANTS if m != "uncapped" or CASES[c].inputs == "vocab"]
 

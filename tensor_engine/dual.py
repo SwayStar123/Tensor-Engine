@@ -117,9 +117,14 @@ class Dual(Transform):
                                    flipped=norm.flipped, uses=norm.uses, rank=rank)
 
     def rank_reading(self, geometry):
-        """Orthogonal's, on a spectral block only (a vector block has rank one)."""
+        """Orthogonal's, on a spectral block only (a vector block has rank one), lifted by Muon's response where the
+        step is the orthogonalised momentum times the ball's radius (not in a max of uses: its rescale depends on the
+        gradient)."""
         norm = geometry.norm
-        return self._orthogonal.rank_reading(geometry) if norm is not None and norm.kind == "spectral" else None
+        if norm is None or norm.kind != "spectral":
+            return None
+        reading = self._orthogonal.rank_reading(geometry)
+        return dataclasses.replace(reading, lifted_by=self) if reading is not None and norm.uses else reading
 
     def stored_rows(self, param, transposed: bool = False) -> int:
         if self.rows is None:

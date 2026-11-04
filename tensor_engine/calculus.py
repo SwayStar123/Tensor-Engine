@@ -454,17 +454,13 @@ class Transform:
         return getattr(self, "rank", None) == "auto"
 
     def rank_reading(self, geometry: ParamGeometry) -> RankReading | None:
-        """The rank reading (`read_rank`) its exponents at this geometry rest on: its ``rank`` field's, if "auto", with
-        its lag lift at the base use count (`lag_count`, its own filters); None: it reads none."""
-        if not self.unresolved_rank:
-            return None
-        uses = _outer_products(geometry)[0].base
-        return read_rank(geometry, None if uses is None else lag_count(self, None, uses))
+        """The rank reading (`read_rank`) its exponents at this geometry rest on: its ``rank`` field's, if "auto", lifted
+        past step one by its own `lag_response`; None: it reads none."""
+        return read_rank(geometry, self) if self.unresolved_rank else None
 
-    def lag_response(self, t: int, betas, uses: int):
-        """Its rank-dependent map's per-lag amplitudes a_0..a_(t-1) at step t on a history of unit fresh lags of
-        ``uses`` orthonormal directions each (`LAG_LIFT`), a numpy array; None: not derived (no per-lag response, or one
-        resting on ``betas`` when they are None: the param group's, unknown at derivation)."""
+    def lag_response(self, t: int, uses: float):
+        """Its step's per-lag amplitudes a_0..a_(t-1) at step t on a history of unit fresh lags of ``uses`` orthonormal
+        directions each (`LAG_LIFT`), a numpy array; None: not derived."""
         return None
 
     def _read_rank(self, geometry: ParamGeometry):
@@ -625,7 +621,11 @@ class Wrapper(Transform):
     correlation_map = _inner_hook("correlation_map")
     stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
-    rank_reading = _inner_hook("rank_reading")
+
+    def rank_reading(self, geometry):
+        """The inner's reading, lifted by this wrapper's own `lag_response` (none unless it declares one)."""
+        reading = self.inner.rank_reading(geometry)
+        return None if reading is None else dataclasses.replace(reading, lifted_by=self)
 
     def __post_init__(self):
         self.memory_class       # raises at construction if the inner's class is not the one the wrapper imposes
@@ -1235,57 +1235,91 @@ RANK_READING = Stated(
 
 LAG_LIFT = Stated(
     "lag lift",
-    "Past step one the rank-dependent map acts on a filtered history whose lags bring fresh directions (orthogonal "
-    "while t R stays below the fans): its update is sum_k a_k U_k V_k^T over lag k's R directions, a_k the map's "
-    "per-lag amplitude (`Transform.lag_response`, from its declared filters), so the counted R is L R with "
-    "L = sum_k a_k^2 / a_0(1)^2 (`lag_count`, stationary). The input-set cap is not lifted (every lag reads the same "
-    "inputs). L is constant along the graph's axes (the betas do not scale with them); it moves with the memory clocks "
-    "along batch and duration, which `sde.parameter_schedules` refuses for a counted rank under non-fixed memory. None "
-    "where the map has no per-lag response or it rests on the param group's betas (not known at derivation).")
+    "Past step one the rank-dependent map acts on a filtered history whose lags bring fresh directions: its update is "
+    "sum_k a_k U_k V_k^T over lag k's R directions, a_k the outermost transform's per-lag amplitude "
+    "(`Transform.lag_response`, from its declared filter and map), so the R term is L R with "
+    "L = sum_k a_k^2 / a_0(1)^2 (`lag_count`, stationary); the input-set cap is not lifted (every lag reads the same "
+    "inputs). The derived exponents hold on the stretch where both the step-one and the lifted terms give them, so a "
+    "rank crossing is the more conservative of the two (the lift can also add one: R below a fan at the base but "
+    "L R above it). L depends on R (Muon's quintic reads 1 / sqrt(R)): it is read at the base R, so it is derived "
+    "only along axes R does not grow on, and is undetermined (read at 1, `UNIT_CROSSOVER_CONSTANT`) along R's own. "
+    "The stationary sum spans many lags, so the fresh-lag premise holds only while L R is below the fan it is "
+    "compared with: a lifted crossing is where the lifted history first fills that fan, the end of the premise, not "
+    "a point past it. L is undetermined where the outermost transform declares no per-lag response: Shampoo (its "
+    "filters are the param group's betas, unknown at derivation), SOAP, Sinkhorn, Sign(M), grafts and wrappers that "
+    "change the filter, the map or the step's norm. The betas move along batch and duration with non-fixed memory, "
+    "which `sde.parameter_schedules` refuses for a counted rank.")
 
 
 @dataclass(frozen=True)
 class RankCrossing:
     """Along ``axis`` the derived rank exponent ``derived`` holds only ``holds`` ("below" / "above") ``ratio`` times the
-    base (at step one), where the terms ``counts`` meet; on the other side the rank grows with exponent ``other``.
-    ``constant``: the meeting terms' constants' ratio past step one (the lag lift if R meets another term; None: not
-    derived)."""
+    base, where the terms ``counts`` meet; on the other side the rank grows with exponent ``other``."""
     axis: str
     holds: str
     derived: Fraction
     other: Fraction
     ratio: float
     counts: tuple[BaseCount, ...]
-    constant: float | None = 1.0
 
 
 @dataclass(frozen=True)
 class RankReading:
     """`read_rank`'s result: ``rank`` "full" (a fan is the smallest term at the base), "one" or a Mono (R is);
-    ``base``: r at the base build; ``crossings``: where its exponents stop holding; ``stated``: what the reading rests
-    on; ``lags``: the lag lift L of R (`LAG_LIFT`; None: not derived)."""
+    ``base``: r at the base build; ``crossings``: where its exponents stop holding at step one; ``stated``: what the
+    reading rests on; ``lifted_by``: the transform whose `lag_response` lifts R past step one (`LAG_LIFT`);
+    ``terms``: the min's terms (R first); ``derived``: the rank exponent along each axis."""
     rank: str | Mono
     base: int
     crossings: tuple[RankCrossing, ...]
     stated: tuple[Stated, ...]
-    lags: float | None
+    lifted_by: Transform
+    terms: tuple[BaseCount, ...]
+    derived: tuple[tuple[str, Fraction], ...]
+
+    def lift(self, axis: str) -> float | None:
+        """L along ``axis`` (`LAG_LIFT`): None where the lifting transform declares no response or R grows on it."""
+        uses = self.terms[0]
+        if uses.size.get(axis) != 0 or self.lifted_by.lag_response(1, uses.base) is None:
+            return None
+        return lag_count(self.lifted_by, uses.base)
+
+    def lifted(self, axis: str) -> tuple[RankCrossing, ...] | None:
+        """The crossings along ``axis`` with R lifted by L (None: L undetermined)."""
+        if (lift := self.lift(axis)) is None:
+            return None
+        uses = self.terms[0]
+        terms = [dataclasses.replace(uses, what=f"{uses.what} x lag lift {lift:.4g}", base=lift * uses.base),
+                 *self.terms[1:]]
+        first = min(terms, key=lambda c: (c.base, c.size.get(axis), c.input not in ("uses", "input_set")))
+        return tuple(_crossings(axis, dict(self.derived)[axis], first, terms))
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
-        """The crossings as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives"), the
-        lag lift their terms' constant."""
-        return tuple(Crossover(tensor, "delta", c.axis, RANK_READING.name, "alternatives", c.derived, c.other,
-                               c.counts, c.ratio, 1, c.constant, (), True, self.stated, c.holds)
-                     for c in self.crossings)
+        """The crossings as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives"), per
+        axis and side the more conservative of the step-one and lifted ones, the lift L their constant (1 where R is
+        not one of their terms; None, read at 1, where L is undetermined)."""
+        out = []
+        for axis, _ in self.derived:
+            step = [c for c in self.crossings if c.axis == axis]
+            lifted, lift = self.lifted(axis), self.lift(axis)
+            for holds, pick in (("above", max), ("below", min)):
+                found = [c for c in (*step, *(lifted or ())) if c.holds == holds]
+                if not found:
+                    continue
+                c = pick(found, key=lambda c: c.ratio)
+                involves = any(count.input == "uses" for count in c.counts)
+                out.append(Crossover(tensor, "delta", axis, RANK_READING.name, "alternatives", c.derived, c.other,
+                                     c.counts, c.ratio, 1, lift if involves else 1.0, (), True, self.stated, holds))
+        return tuple(out)
 
 
-def read_rank(geometry: ParamGeometry, lags: float | None) -> RankReading:
+def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
     """The gradient's rank r = min(R, b_in, b_out) read at the base build (`RANK_READING`): R the use count and the
-    distinct-input cap, b_in / b_out the read fans; ``lags``: the use count's lift past step one (`LAG_LIFT`). The term
-    smallest at the base (ties: the smallest exponent along the axis, then R; refused where no tied term is smallest
-    along every axis) gives the reading: a fan "full"
-    (r = min(b_in, b_out) by exponents), R its Mono (`counted_rank` takes its min with the fans). Along each axis r
-    follows the smallest term, its exponent falling at each meeting; the crossings bound the stretch on which it has
-    the derived exponent."""
+    distinct-input cap, b_in / b_out the read fans; ``lifted_by``: the transform whose `lag_response` lifts R past
+    step one (`LAG_LIFT`). The term smallest at the base (ties: the smallest exponent along the axis, then R; refused
+    where no tied term is smallest along every axis) gives the reading: a fan "full" (r = min(b_in, b_out) by
+    exponents), R its Mono (`counted_rank` takes its min with the fans). Along each axis r follows the smallest term,
+    its exponent falling at each meeting; the crossings bound the stretch on which it has the derived exponent."""
     uses, stated = _outer_products(geometry)
     terms = [(uses, True),
              (BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in), False),
@@ -1311,27 +1345,25 @@ def read_rank(geometry: ParamGeometry, lags: float | None) -> RankReading:
     else:
         rank = "full"
     cap = _rank_cap(rank)
-    crossings = []
+    crossings, derived = [], []
     for axis in axes:
         fans = (geometry.read_fan_in.get(axis), geometry.fan_out.get(axis))     # `counted_rank` along the axis
-        derived = min(fans) if cap is None else min(*fans, cap.get(axis))
-        crossings += _crossings(axis, derived, chosen[axis][0], [count for count, _ in terms])
-    crossings = [dataclasses.replace(c, constant=lags) if uses in c.counts else c for c in crossings]
-    return RankReading(rank, base, tuple(crossings), (*stated, LAG_LIFT), lags)
+        derived.append((axis, min(fans) if cap is None else min(*fans, cap.get(axis))))
+        crossings += _crossings(axis, derived[-1][1], chosen[axis][0], [count for count, _ in terms])
+    return RankReading(rank, base, tuple(crossings), (*stated, LAG_LIFT), lifted_by,
+                       tuple(count for count, _ in terms), tuple(derived))
 
 
 @functools.lru_cache(maxsize=None)
-def lag_count(transform: Transform, betas, uses: int, steps: int | None = None) -> float | None:
-    """L = sum_k a_k(t)^2 / a_0(1)^2 (`LAG_LIFT`) of ``transform``'s `lag_response` at step ``steps`` (None: the
-    stationary limit, refused where the response is not summable); None where the response is not derived."""
-    first = transform.lag_response(1, betas, uses)
+def lag_count(transform: Transform, uses: float) -> float | None:
+    """The stationary L = sum_k a_k^2 / a_0(1)^2 (`LAG_LIFT`) of ``transform``'s `lag_response` at ``uses`` directions
+    per lag (refused where it is not summable); None where the response is not derived."""
+    first = transform.lag_response(1, uses)
     if first is None:
         return None
 
     def at(t):
-        return float(np.sum(transform.lag_response(t, betas, uses) ** 2) / first[0] ** 2)
-    if steps is not None:
-        return at(steps)
+        return float(np.sum(transform.lag_response(t, uses) ** 2) / first[0] ** 2)
     t, count = 64, at(64)
     while t < 1 << 20:
         t *= 2
@@ -1490,7 +1522,7 @@ class Orthogonal(Transform):
     ||G||_F + eps; vectors run Adam.
     ``rank``: R. "full" (default): R >= every fan; "one": R = 1 (O(1) examples a step; the Tensor Programs limit); a
     Mono: R grows like it; "auto": read off the graph (`read_rank`). Its momentum history lifts R by the lag count
-    (`LAG_LIFT`: lags the quintic lifts, independent of step and width past the horizon).
+    (`LAG_LIFT`: the lags its quintic lifts).
     ``branch``: "polar" (default, `orthogonal_saturated_branch`): unit singular values, entries
     sqrt(r / (fan_in fan_out)); "linear" (`ORTHOGONAL_LINEAR_BRANCH`): a^K G / ||G||_F, entries 1/sqrt(fan_in fan_out),
     on a diffuse input law only. A fixed counted rank is polar (a given fixed R refuses "linear")."""
@@ -1592,10 +1624,10 @@ class Orthogonal(Transform):
     def filtered(self, g, state, betas):
         return self.form.step(g, state, self.momentum)
 
-    def lag_response(self, t, betas, uses):
+    def lag_response(self, t, uses):
         """The executed quintic of lag k's normalised singular value h_k / (||h|| sqrt(uses)) (eps << ||M||_F)."""
         from .newton_schulz import newton_schulz_polynomial
-        h = self.momentum_filter(betas)(np.arange(t))
+        h = self.form.filter(self.momentum)(np.arange(t))
         return newton_schulz_polynomial(h / (np.linalg.norm(h) * math.sqrt(uses)))
 
     def limit_rule(self):
@@ -1832,15 +1864,6 @@ class Kronecker(Transform):
     def momentum_filter(self, betas):
         self._executed()
         return Filter.ema(betas[0])
-
-    def lag_response(self, t, betas, uses):
-        """h_k w_k^-(e_left + e_right): lag k's bias-corrected first moment h_k over its statistics' weight w_k on both
-        sides (EMAs of beta1, beta2), at a step whose inverse roots are current (stale roots divide a newer lag by eps)."""
-        if betas is None or self.block is not None:
-            return None
-        k = np.arange(t)
-        h, w = (Filter.ema(beta)(k) / (1 - beta ** t) for beta in betas)
-        return h * w ** -(self.e_left + self.e_right)
 
     def correlation_map(self, rows, cols):
         self._executed()
@@ -2170,14 +2193,15 @@ class Grafted(Transform):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))
 
     def rank_reading(self, geometry):
-        """One geometry, one reading (the direction's or the norm's), with both parts' crossings."""
+        """One geometry, one reading (the direction's or the norm's), with both parts' crossings, lifted by none (the
+        norm part sets the step's Frobenius norm)."""
         readings = [reading for part in (self.direction, self.norm)
                     if (reading := part.rank_reading(geometry)) is not None]
         if not readings:
             return None
         crossings = tuple(dict.fromkeys(c for reading in readings for c in reading.crossings))
         stated = tuple(dict.fromkeys(s for reading in readings for s in reading.stated))
-        return dataclasses.replace(readings[0], crossings=crossings, stated=stated)
+        return dataclasses.replace(readings[0], crossings=crossings, stated=stated, lifted_by=self)
 
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))

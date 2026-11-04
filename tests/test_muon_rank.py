@@ -29,7 +29,7 @@ from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table,
 from tensor_engine.assumptions import NOMINAL_SHAPE_RMS
 from tensor_engine.calculus import (LAG_LIFT, MUON, ORTHOGONAL_LINEAR_BRANCH, RANK_READING, Chain, Elementwise,
                                     Grafted, Identity, Kronecker, MemoryClass, MemoryClocks, Orthogonal, Rotated,
-                                    lag_count, orthogonal_saturated_branch, read_rank)
+                                    orthogonal_saturated_branch, read_rank)
 from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP
 from tensor_engine.exponents import ONE
@@ -126,8 +126,7 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     graph = lambda: _transformer_with_uses(base_uses=base_uses)
     a, b = derive_for(graph(), AUTO), derive_for(graph(), explicit)
     geometry = param_geometry(graph())
-    readings = {name: read_rank(geometry[name], lag_count(Orthogonal(), None, geometry[name].base_uses))
-                for name, p in graph().params.items() if p.is_matrix}
+    readings = {name: read_rank(geometry[name], AUTO.transform) for name, p in graph().params.items() if p.is_matrix}
     # the embedding reads one column (read fan-in 1 < R): "full", whose counted rank is 1 as well
     lookups = {name for name, g in geometry.items() if g.lookup_only}
     assert lookups and all(readings[name].rank == "full" for name in lookups)

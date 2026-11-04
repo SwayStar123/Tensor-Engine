@@ -52,13 +52,14 @@ def _counted(base_uses, uses=None):
     return with_base_counts(graph, BASE, base_uses)
 
 
-def _crossovers_follow_the_reading(d, graph):
-    """Each hidden use's change row carries its parameter's reading's crossovers (`read_rank`, declared counts), with no
-    lag lift: Shampoo's filters are the param group's betas, SOAP has no per-lag response (`calculus.LAG_LIFT`)."""
+def _crossovers_follow_the_reading(d, graph, transform):
+    """Each hidden use's change row carries its parameter's reading's crossovers (`read_rank`, declared counts), lifted by
+    none: Shampoo's filters are the param group's betas, SOAP has no per-lag response (`calculus.LAG_LIFT`)."""
     geometry = param_geometry(graph)
     for w in HIDDEN:
-        expected = read_rank(geometry[w], None).crossovers_at(w)
+        expected = read_rank(geometry[w], transform).crossovers_at(w)
         assert set(expected) <= set(d.crossovers.get(("delta", w), ())), w
+        assert all(c.constant is None for c in expected if any(b.input == "uses" for b in c.base)), w
 
 
 # ----- the derivation -------------------------------------------------------------------------------------------------
@@ -75,9 +76,9 @@ def test_uses_above_the_fans_read_full_rank_with_its_crossover(name):
     assert all(rules[w].eps != one[w].eps for w in HIDDEN)
     assert {FULL_RANK_GRADIENT, RANK_READING} <= set(d.stated) and RANK_ONE_GRADIENT not in d.stated
     assert all({FULL_RANK_GRADIENT, RANK_READING} <= set(d.param_stated[w]) for w in HIDDEN)
-    _crossovers_follow_the_reading(d, graph())
+    _crossovers_follow_the_reading(d, graph(), _ranked(preset, "auto").transform)
     for w in HIDDEN:
-        (crossing,) = read_rank(param_geometry(graph())[w], None).crossings
+        (crossing,) = read_rank(param_geometry(graph())[w], SHAMPOO.transform).crossings
         g = param_geometry(graph())[w]
         assert (crossing.holds, crossing.ratio) == ("below", 512 / min(g.base_read_fan_in, g.base_fan_out))
 
@@ -96,9 +97,9 @@ def test_uses_below_the_fans_read_the_use_count(name, rho):
     assert not {FULL_RANK_GRADIENT, RANK_ONE_GRADIENT} & {s for w in HIDDEN for s in d.param_stated[w]}
     assert RANK_READING in d.stated
     geometry = param_geometry(graph())
-    _crossovers_follow_the_reading(d, graph())
+    _crossovers_follow_the_reading(d, graph(), _ranked(preset, "auto").transform)
     for w in HIDDEN:
-        assert read_rank(geometry[w], None).rank == rho
+        assert read_rank(geometry[w], SHAMPOO.transform).rank == rho
         fans = geometry[w].fan_in.min(geometry[w].fan_out)
         counted = fans.min(rho)
         assert d.params[w].structure is Structure.FLAT
