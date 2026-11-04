@@ -12,10 +12,13 @@ from tensor_engine import ADAM, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
+from tensor_engine.graph import Reduction
+from tensor_engine.primitives import of
+from tensor_engine.primitives.base import Primitive
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
-from tests.slope_null import band, slopes
+from tests.slope_null import band, lowered, slopes
 
 
 class MLP(nn.Module):
@@ -89,6 +92,18 @@ def test_coupling_is_stated_exactly_for_statistics_over_the_batch(case):
     assert without == (set(gains) if coupled else set())       # without batch rules: the gains its rules read
 
 
+@pytest.mark.parametrize("case", CASES)
+def test_coupling_is_stated_by_the_base_primitive_from_any_batch_reduction(case):
+    """The base `Primitive.stated`, which every primitive inherits, states the coupling for an op exactly when one of
+    its attributes is a `Reduction` over the batch, whatever the op's kind."""
+    traced, _ = _derived(*CASES[case][:3])
+    for op in traced.graph.ops:
+        coupled = any(isinstance(v, Reduction) and v.couples_examples for v in op.attrs.values())
+        assert (BATCH_COUPLED_STATISTICS in Primitive.stated(of(op), op)) is coupled, op.output.name
+        assert (BATCH_COUPLED_STATISTICS in of(op).stated(op)) is coupled, op.output.name
+    assert any(BATCH_COUPLED_STATISTICS in of(op).stated(op) for op in traced.graph.ops) is CASES[case][3]
+
+
 def test_constants_reading_a_batch_statistic_refuse():
     """The init moment prediction and the first-step constants read a norm's statistic as one over its trailing
     features: over the batch they refuse."""
@@ -132,7 +147,9 @@ def _slopes(case, base, *, wrong=None):
         rules = parameterize(d, ADAM)
         if wrong is not None:
             rules[wrong] = replace(rules[wrong], lr=rules[wrong].lr + Mono.of(width=1))
-        return traced, slopes(build, example, traced, d, rules, ADAM, seeds=1, sets=6, allow_unobservable=True)
+        found, hidden = slopes(build, example, traced, d, rules, ADAM, seeds=1, sets=6, allow_unobservable=True)
+        assert hidden == lowered("bn.weight", "bn2.weight")
+        return traced, found
     finally:
         torch.set_default_dtype(previous)
 
@@ -166,4 +183,5 @@ def test_a_wrong_lr_exponent_is_detected(case, base):
     """The hidden weight stepped at n^0 instead of its n^-1 moves its output with slope near 1, outside the band."""
     _, measured = _slopes(case, base, wrong="mid.weight")
     engine, values = measured["delta", "mid.weight"]
+    # outside the band, and past halfway to the wrong exponent (engine + 1): the detector reads the error, not noise
     assert values.mean() - float(engine) > 0.5 > band(values)

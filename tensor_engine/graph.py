@@ -193,7 +193,6 @@ class Param:
     # fans (and every per-matrix rule: init, update geometry, Muon's orthogonalisation, a sphere) are a member's
     group_dims: tuple[Dim, ...] = ()
     ball: NormBall | None = None    # the columns' norm ball (`Graph.limit_columns`)
-    fixed_init: bool = False        # read through a value-changing map (e.g. exp): its init is held at ONE
 
     @property
     def is_matrix(self) -> bool:
@@ -292,6 +291,12 @@ class Op:
     def free_axes(self):
         """The scaling axes a free multiplier may depend on (None: all of them)."""
         return self.attrs.get("free_axes")
+
+    @property
+    def value_mapped(self) -> bool:
+        """It reads its parameter through a value-changing map (e.g. exp, 1 + w; the ``parameter_map`` attr)."""
+        mapped = self.attrs.get("parameter_map")
+        return mapped is not None and mapped.value_changing
 
 
 # Elementwise nonlinearities by scale class (`activations.ACTIVATIONS`). Homogeneous ones pass any scale
@@ -561,6 +566,11 @@ class Graph:
                   *(v.size for op in self.ops for v in op.attrs.values() if isinstance(v, Reduction)),
                   *(scale for _, scale in self.position_extents.values() if scale is not None)]
         return {axis for scale in scales for axis in scale.axes}
+
+    @property
+    def fixed_inits(self) -> set[str]:
+        """Parameters some use reads through a value-changing map (`Op.value_mapped`): their init is held at one."""
+        return {op.param.name for op in self.ops if op.param is not None and op.value_mapped}
 
     @property
     def free_scales(self) -> list[Op]:

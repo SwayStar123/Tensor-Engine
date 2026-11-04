@@ -156,14 +156,21 @@ class Stated:
     entails: tuple = field(default=(), compare=False, repr=False)
 
 
-class NotDerived(str):
-    """A `Derivation.issues` entry for coefficients the theory does not determine, carrying the parameters they
-    concern (`lint` reports it)."""
+class ParamIssue(str):
+    """A `Derivation.issues` entry carrying the parameters it concerns (`lint` reports it by its type)."""
 
     def __new__(cls, text: str, params: tuple[str, ...]):
         self = super().__new__(cls, text)
         self.params = tuple(params)
         return self
+
+
+class NotDerived(ParamIssue):
+    """Coefficients the theory does not determine."""
+
+
+class NotMaximal(ParamIssue):
+    """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule)."""
 
 
 @dataclass(frozen=True)

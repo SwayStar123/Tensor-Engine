@@ -1,5 +1,5 @@
-"""A parameter read through a value-changing map of its fixed initial constant (`Param.fixed_init`): CLIP's learned
-log-temperature ``logits = cos(i, t) * exp(s)`` and a ``(1 + g)`` residual gain. Measured on the user's module
+"""A parameter read through a value-changing map of its fixed initial constant (`Graph.fixed_inits`): CLIP's
+learned log-temperature ``logits = cos(i, t) * exp(s)`` and a ``(1 + g)`` residual gain. Measured on the user's module
 (`module_conformance`) against the derivation, with the calibrated seed-set null (`tests/slope_null.py`)."""
 import copy
 import math
@@ -12,10 +12,11 @@ from torch import nn
 
 from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize, trace
 from tensor_engine.errors import DerivationError
-from tests.slope_null import band, slopes
+from tests.slope_null import band, lowered, slopes
 
 V, T, B = 32, 4, 64
 RATIOS = (1, 2, 4, 8)
+TOWERS = ("i.0.weight", "i.2.weight", "t.0.weight", "t.2.weight")     # biased Linears: their matmul part is internal
 
 
 class ClipPaired(nn.Module):
@@ -82,7 +83,7 @@ def within(measured, engine) -> bool:
 
 def test_log_temperature_is_a_fixed_constant_of_the_graph():
     _, traced = clip(False)
-    assert {name for name, p in traced.graph.params.items() if p.fixed_init} == {"logit_scale"}
+    assert traced.graph.fixed_inits == {"logit_scale"}
     assert "regular map of a constant parameter" in [s.name for s in derive_for(traced.graph, ADAM).stated]
     with pytest.raises(DerivationError, match="fixed constant: \\['logit_scale'\\]"):
         derive_for(traced.graph, ADAM, init={"logit_scale": Mono.of(width=1)})
@@ -109,9 +110,9 @@ def test_log_temperature_conforms_under_adam():
     build, traced = clip(False)
     d = derive_for(traced.graph, ADAM)
     logits = traced.graph.loss_inputs[0].name
-    # allow_unobservable: a biased Linear's matmul part has no FX node of its own
-    measured = slopes(build, clip_example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
-                      gradient_scale="init", allow_unobservable=True)
+    measured, hidden = slopes(build, clip_example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
+                              gradient_scale="init", allow_unobservable=True)
+    assert hidden == lowered(*TOWERS)
     for key in (("forward", logits), ("delta", logits), ("param", "logit_scale")):
         engine, values = measured[key]
         assert within(values, engine), (key, engine, values)
@@ -127,14 +128,19 @@ def test_capped_temperature_step_conforms_and_a_wrong_lr_is_detected(optimizer):
     rules = parameterize(d, optimizer)
     assert d.params["logit_scale"].mu.le(d.params["logit_scale"].sigma)
     logits = traced.graph.loss_inputs[0].name
-    # the frozen towers' Linear internals have no FX node of their own
-    engine, values = slopes(build, clip_example, traced, d, rules, optimizer, ratios=RATIOS,
-                            allow_unobservable=True)[("delta", logits)]
-    assert within(values, engine), (engine, values)
     slow = replace(rules["logit_scale"], lr=rules["logit_scale"].lr + Mono.of(width=-1))
-    _, wrong = slopes(build, clip_example, traced, d, {**rules, "logit_scale": slow}, optimizer,
-                      ratios=RATIOS, allow_unobservable=True)[("delta", logits)]
+    (engine, values), (_, wrong) = (logits_change(build, traced, d, r, optimizer, logits)
+                                    for r in (rules, {**rules, "logit_scale": slow}))
+    assert within(values, engine), (engine, values)
     assert not within(wrong, engine), (engine, wrong)
+
+
+def logits_change(build, traced, d, rules, optimizer, logits):
+    """The logits' measured change with the towers frozen: of the towers' Linears only the forward is observed, and
+    their matmul parts are internal to the lowering."""
+    measured, hidden = slopes(build, clip_example, traced, d, rules, optimizer, ratios=RATIOS, allow_unobservable=True)
+    assert hidden == lowered(*TOWERS, quantities=("forward",))
+    return measured["delta", logits]
 
 
 def test_mapped_gain_init_is_held_fixed():
@@ -144,12 +150,16 @@ def test_mapped_gain_init_is_held_fixed():
         return (torch.randn(B, 6),)
 
     traced = trace(GatedStack, example, None, {"x": "BF"}, axes={"depth": (1, 2)})
-    gate = next(op.output.name for op in traced.graph.ops if op.param is not None and op.param.fixed_init)
+    gate = next(op.output.name for op in traced.graph.ops if op.value_mapped)
     unpinned = copy.deepcopy(traced.graph)
-    for p in unpinned.params.values():
-        p.fixed_init = False
+    for op in unpinned.ops:         # the same map, read as not changing the value: nothing pins its init
+        if op.value_mapped:
+            op.attrs["parameter_map"] = replace(op.attrs["parameter_map"], value_changing=False)
+    assert not unpinned.fixed_inits
     for graph, conforms in ((traced.graph, True), (unpinned, False)):
         d = derive_for(graph, ADAM)
-        engine, values = slopes(GatedStack, example, traced, d, parameterize(d, ADAM), ADAM,
-                                allow_unobservable=True)[("forward", gate)]
+        measured, hidden = slopes(GatedStack, example, traced, d, parameterize(d, ADAM), ADAM,
+                                  allow_unobservable=True)
+        assert hidden == lowered("inp.weight", "blocks.0.f.weight", "out.weight")      # biased Linears
+        engine, values = measured["forward", gate]
         assert within(values, engine) == conforms, (conforms, engine, values)

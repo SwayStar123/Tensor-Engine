@@ -144,7 +144,8 @@ STATE = Term(claim("DELTA_RULE_STATE_BOUND", memory=Ref("memory"), write=Sum(WRI
 TRAINED_CONTRACTION = Do(_contraction(WRITE, _change("k")),
                          Do(_contraction(_change("beta"), KEY), _contraction(_change("beta"), _change("k"))))
 # the erasing key moves by at most its own scale: `FIRST_ORDER_CHANGE`'s premise (the key a divisor: `ERASURE`). Only
-# the erasure is nonlinear in k (beta k k^T in every transition), so only there does dk > k leave the first-order reading
+# the erasure is nonlinear in k (beta k k^T in every transition), so only there does dk > k leave the first-order
+# reading
 KEY_STEP = Require(Sub(_change("k"), KEY), "{name}: the delta rule's erasing key changes by at most its own scale")
 CHANGE = Let("key", _gain(KEY_SIZE, Str("activation_alignment")),
             Let("memory", _memory_gain(Str("activation_alignment")),

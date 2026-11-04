@@ -3,16 +3,18 @@ With an exchange for every part (q against k through their product, v against th
 the separate one's gauge image and every part binds; without one (no output projection) the shared rule starves the
 value slice, which the derivation reports. Measured on the user's module (`slope_null`)."""
 import math
+from dataclasses import fields
 
 import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tests.slope_null import band, slopes
-from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize, trace
+from tests.slope_null import band, lowered, slopes
+from tensor_engine import ADAM, MUON, SGD, derive_for, lint, parameterize, trace
 from tensor_engine import parts, solve
-from tensor_engine.parts import sliced, split, starved
+from tensor_engine.assumptions import Assumptions, NotMaximal
+from tensor_engine.parts import below_maximum, sliced, split
 
 T, V, HEADS = 4, 32, 2
 RATIOS = (2, 4, 8, 16)          # widths 16 to 128: the delta slopes' finite-width bias stays inside the band
@@ -67,8 +69,8 @@ def slices(derivation):
 
 def outputs(derivation, projections):
     """The q, k, v tensors of the separate model: its projections' outputs."""
-    return [next(op.output.name for op in derivation.graph.ops if op.param is not None and op.param.name == f"{p}.weight")
-            for p in projections]
+    return [next(op.output.name for op in derivation.graph.ops
+                 if op.param is not None and op.param.name == f"{p}.weight") for p in projections]
 
 
 def branch(derivation):
@@ -86,12 +88,43 @@ def test_value_slice_without_exchange_is_reported_with_its_separate_rule(slicing
     _, separate = derived(lambda w: Attention(w, "separate", out_proj=False), optimizer)
     value = slices(fused)[2]
     found = {(part.reader, kind, axis): alone for (part, kind, axis), (_, alone) in
-             starved(fused, sliced(fused.graph)).items() if part.param == "qkv.weight"}
+             below_maximum(fused, sliced(fused.graph)).items() if part.param == "qkv.weight"}
     v = separate.params["v.weight"]
     assert found == {(value, "sigma", "width"): v.sigma.get("width"), (value, "mu", "width"): v.mu.get("width")}
-    assert any("qkv.weight" in issue.params and value in issue for issue in fused.issues)
+    (issue,) = [issue for issue in fused.issues if "qkv.weight" in getattr(issue, "params", ())]
+    assert isinstance(issue, NotMaximal) and value in issue
     _, exchanged = derived(lambda w: Attention(w, slicing), optimizer)
-    assert not starved(exchanged, sliced(exchanged.graph))
+    assert not below_maximum(exchanged, sliced(exchanged.graph))
+
+
+def test_a_slice_below_its_maximum_is_linted_as_not_maximal():
+    """Its own lint kind, not "undetermined": the theory determines what the slice attains alone."""
+    traced, d = derived(lambda w: Attention(w, out_proj=False))
+    (finding,) = [f for f in lint(traced, derivation=d) if "qkv.weight" in f.params and f.kind in
+                  ("not_maximal", "undetermined")]
+    (issue,) = [issue for issue in d.issues if isinstance(issue, NotMaximal)]
+    assert finding.kind == "not_maximal" and finding.reason == str(issue)
+
+
+@pytest.mark.parametrize("held", ["pretrained", "init"])
+def test_a_given_init_is_held_not_raised(held):
+    """A fused projection whose init the derivation was given (pretrained, or ``init=``) is not reported as able to
+    raise its init scale: that sigma is not the solve's; its update, when trained, still is."""
+    traced, free = derived(lambda w: Attention(w, out_proj=False))
+    if held == "pretrained":
+        traced.graph.freeze("qkv.weight", pretrained=True)
+        d = derive_for(traced.graph, ADAM)
+    else:
+        d = derive_for(traced.graph, ADAM, init={"qkv.weight": free.params["qkv.weight"].sigma})
+    assert "qkv.weight" in d.given_inits
+    kinds = {kind for (part, kind, _) in below_maximum(d, sliced(d.graph)) if part.param == "qkv.weight"}
+    assert kinds == ({"mu"} if held == "init" else set())
+
+
+def test_every_assumption_field_is_classified_for_aliasing():
+    """`parts._aliased` decides per field whether it holds names: a new field must be classified."""
+    assert sorted(parts.NAMES + parts.PAIRS + parts.UNNAMED + ("propagation",)) == sorted(
+        f.name for f in fields(Assumptions))
 
 
 class SwiGLU(nn.Module):
@@ -112,7 +145,7 @@ class SwiGLU(nn.Module):
 def test_fused_gate_and_up_bind_together():
     _, d = derived(SwiGLU)
     assert [s.param for s in sliced(d.graph)] == ["up.weight"]
-    assert starved(d, sliced(d.graph)) == {}
+    assert below_maximum(d, sliced(d.graph)) == {}
     assert not [issue for issue in d.issues if "up.weight" in issue]
 
 
@@ -174,7 +207,11 @@ def test_a_sliced_parameter_that_cannot_be_split_is_stated(packed, param, reason
 def measured(build):
     traced, d = derived(build)
     # the attention scores and probabilities live inside F.scaled_dot_product_attention: listed, not measured
-    return d, slopes(build, example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS, allow_unobservable=True)
+    found, hidden = slopes(build, example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
+                           allow_unobservable=True)
+    assert hidden == lowered("norm1.weight", "norm2.weight", "scaled_dot_product_attention_scores",
+                             "scaled_dot_product_attention_probs")
+    return d, found
 
 
 @pytest.fixture
