@@ -164,7 +164,7 @@ class ParamIssue(str):
         self.params = tuple(params)
         return self
 
-    def __getnewargs__(self):
+    def __getnewargs__(self):       # copy and pickle rebuild it with its parameters
         return str(self), self.params
 
 

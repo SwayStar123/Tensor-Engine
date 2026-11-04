@@ -467,19 +467,19 @@ def test_fixed_memory_is_length_independent():
 
 
 def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms():
-    """The one model the desiderata change in this family is the inconsistent one: a memory declared growing with the
-    sequence length (`memory=seq`) next to a decay gate, which keeps it bounded. Under the pure order the gate is lazy;
-    with the desiderata the gate must learn and the values pay another 1/seq (W_v sigma seq^-2). Measured along the sequence
-    length (3 seeds), neither derivation conforms (the read decays like seq^-1 where both state seq^-1/2 or seq^-3/2): the
-    models to measure are the consistent ones above (`_sequence_checks`), whose derivations the desiderata leave unchanged."""
+    """The inconsistent model of this family: a memory declared growing with the sequence length (`memory=seq`) next to
+    a decay gate, which keeps it bounded. The gate learns and the values pay another 1/seq (W_v sigma seq^-2), with or
+    without the desiderata: the gate's projection reaches more ops than W_v's (`Graph.canonical_ops`), so the order
+    maximises it first. Measured along the sequence length (3 seeds), the derivation does not conform (the read decays
+    like seq^-1 where it states seq^-3/2): the models to measure are the consistent ones above (`_sequence_checks`)."""
     # own inputs: values and gates of the scores' input meet them at each position, a coherent read pinned below
     graph = _sequence_graph(Mono.of(seq=1), False, own_inputs=True)
     pure = derive_for(graph, ADAM, Assumptions(desiderata=()))
     default = derive_for(graph, ADAM)
-    assert pure.params["W_v"].sigma.get("seq") == -1 and default.params["W_v"].sigma.get("seq") == -2
-    for assumptions in (Assumptions(desiderata=()), Assumptions()):
-        checks = conformance(graph, ADAM, "seq", assumptions=assumptions, **SEQUENCE_KWARGS)
-        assert max(abs(c.error) for c in checks) > 0.8 and len([c for c in checks if abs(c.error) > 0.25]) >= 15
+    # seq^-1 under insertion order was an order artefact: W_v before the gate, which then read W_decay seq^-1 (lazy)
+    assert pure.params == default.params and default.params["W_v"].sigma.get("seq") == -2 and not pure.lazy()
+    checks = conformance(graph, ADAM, "seq", **SEQUENCE_KWARGS)
+    assert max(abs(c.error) for c in checks) > 0.8 and len([c for c in checks if abs(c.error) > 0.25]) >= 15
 
 
 def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():
