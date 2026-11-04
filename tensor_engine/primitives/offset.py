@@ -162,8 +162,11 @@ class Offset(Primitive):
 
 
 def table_rows(op) -> int | None:
-    """The distinct rows of the op's recorded fixed table over its input's slot (batch, position) axes; None where it
-    is not recorded (a buffer loaded per scale), selected at runtime extents, or not laid out like its input."""
+    """The rows of the op's fixed table over its input's slot (batch, position) axes: the frontend's count
+    (``table_rows``) of a table loaded per scale or selected at runtime extents, else the distinct rows of a recorded
+    one laid out like its input; None otherwise."""
+    if "table_rows" in op.attrs:
+        return op.attrs["table_rows"]
     if "table_value" not in op.attrs or {"buffer", "table_selection"} & set(op.attrs):
         return None
     import torch
@@ -172,10 +175,48 @@ def table_rows(op) -> int | None:
         return 1
     if layout is None or len(layout) != table.ndim:
         return None
-    slots = [k for k, axis in enumerate(layout) if not isinstance(axis, Dim)]
-    features = [k for k, axis in enumerate(layout) if isinstance(axis, Dim)]
-    rows = table.permute(*slots, *features).reshape(math.prod(table.shape[k] for k in slots), -1)
-    return len(torch.unique(rows, dim=0))
+    return slot_rows(table.shape, [k for k, axis in enumerate(layout) if isinstance(axis, Dim)], table)
+
+
+def slot_rows(shape, features: list[int], values=None) -> int:
+    """A table's rows over its axes not in ``features`` (sorted): the distinct ones of ``values``, else their number."""
+    slots = [k for k in range(len(shape)) if k not in features]
+    count = math.prod(shape[k] for k in slots)
+    if values is None:
+        return count
+    import torch
+    return len(torch.unique(values.permute(*slots, *features).reshape(count, -1), dim=0))
+
+
+def table_axes(rank: int, steps) -> list[int | None] | None:
+    """Per axis of a table of ``rank`` after views and selections ``steps`` (`selected_table`'s), the source axis it
+    indexes (None: an inserted one); None where a step regroups entries (a reshape)."""
+    axes: list[int | None] = list(range(rank))
+    for method, args in steps:
+        if method == "getitem":
+            items = list(args)
+            if Ellipsis in items:
+                k = items.index(Ellipsis)
+                items[k:k + 1] = [slice(None)] * (len(axes) - sum(item is not None for item in items) + 1)
+            kept, k = [], 0
+            for item in items:
+                if item is None:
+                    kept.append(None)
+                    continue
+                if isinstance(item, slice):
+                    kept.append(axes[k])
+                k += 1                      # an integer index drops the axis
+            axes = kept + axes[k:]
+        elif method == "unsqueeze":
+            (k,) = args
+            axes.insert(k if k >= 0 else len(axes) + 1 + k, None)
+        elif method == "permute":
+            axes = [axes[k] for k in args]
+        elif method == "expand":
+            axes = [None] * (len(args) - len(axes)) + axes
+        else:
+            return None
+    return axes
 
 
 def selected_table(table, steps, leaf):

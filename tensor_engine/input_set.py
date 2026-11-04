@@ -3,7 +3,7 @@
 A weight gradient G = sum_u delta_u x_u^T has rank at most the number of distinct x_u. A tensor computed position-wise
 (`Primitive.position_wise`) is at each position a function of factors taking few values there: lookup inputs
 (`param_geometry.is_lookup_input`: one id per position out of a fixed set), the rows of fixed tables read by position,
-and tensors gathered across positions (`Primitive.gathers_positions`: the union of their inputs' values, a sum). It
+and tensors gathered across positions (`Primitive.gathers_positions`: at most the sum of their inputs' values). It
 takes at most the product of their counts per step, whatever the batch and sequence length; a constant output (zero
 whatever its inputs, `Primitive.forward_zero`) takes one. Parameters are fixed within a step and add nothing. A sum's
 growth is its terms' largest exponent per axis, sound as the axes grow.

@@ -50,6 +50,13 @@ class Reshape(Gather, Primitive):
             return None                     # moves a position axis
         return 1 if "physical_shape" not in attrs or _positions_kept(layout, op.output.physical_layout) else None
 
+    def gathers_positions(self, op):
+        # a position selection, a feature unbind, or an axis order over a known layout (its slot axes stay the input's
+        # slot axes): each output slot holds entries of one input slot
+        attrs, layout = op.attrs, op.inputs[0].physical_layout
+        ordered = "order" in attrs and layout is not None and len(attrs["order"]) == len(layout)
+        return self.position_wise(op) is None and (bool({"position_index", "physical_index"} & set(attrs)) or ordered)
+
     def output_layout(self, op):
         x = op.inputs[0]
         layout = x.physical_layout

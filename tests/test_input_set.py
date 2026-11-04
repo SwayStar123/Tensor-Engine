@@ -334,3 +334,74 @@ def test_tied_embedding_and_head_sum_their_uses_bounds():
     uses = [use_bound(op, bounds) for op in g.ops if op.param is not None and op.param.name == "embed"]
     assert uses == [(vocab.size, 16)] * 2
     assert param_geometry(g)["embed"].input_set == (vocab.size, 2 * 16)
+
+
+@pytest.mark.parametrize("sliced", [True, False])
+def test_traced_position_buffers_count_their_rows(sliced):
+    """``x + pe[:, :T]`` (a sinusoidal buffer growing with the width, loaded per scale) and ``x * gate[:, :T]`` (a
+    fixed recorded one), selected at the runtime length (or whole, at a fixed length): each one's rows over the slots,
+    the buffer's position extent (recorded by the frontend) and the gate's distinct rows. Executed over every token at every position, the sum
+    takes every one of its rows' values, the product at most its bound."""
+    import math
+
+    from torch import nn
+
+    from tensor_engine import trace
+    from tensor_engine.frontend import _build_check_graph
+
+    vocab, length = 5, 8
+
+    def sinusoid(width):
+        angle = torch.arange(length)[:, None] * torch.exp(torch.arange(0, width, 2) * (-math.log(100.0) / width))
+        return torch.stack((angle.sin(), angle.cos()), -1).reshape(1, length, width)
+
+    class Net(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed, self.fc = nn.Embedding(vocab, width), nn.Linear(width, width)
+            self.register_buffer("pe", sinusoid(width))
+            self.register_buffer("gate", torch.tensor([1.0, 2.0] * (length // 2)).reshape(1, length, 1))
+
+        def forward(self, idx):
+            steps = idx.shape[1]
+            pe, gate = (self.pe[:, :steps], self.gate[:, :steps]) if sliced else (self.pe, self.gate)
+            return self.fc((self.embed(idx) + pe) * gate)
+
+    example = (2, 5 if sliced else length)
+    traced = trace(Net, lambda m: (torch.randint(0, vocab, example),), widths=(8, 16), layouts={"idx": "BT"})
+    g, model = traced.graph, Net(8).double()
+    shifted, gated = (op for op in g.ops if op.kind in ("offset", "scale"))
+    rows = {"pe": model.pe.shape[1], "gate": len(torch.unique(model.gate.flatten()))}
+    assert of(shifted).position_wise(shifted) == rows["pe"] and of(gated).position_wise(gated) == rows["gate"]
+    fc = next(op for op in g.ops if of(op).applies_matrix and not is_lookup_input(op.inputs[0]))
+    (lookup,) = (t for t in g.tensors.values() if is_lookup_input(t))
+    bounds = distinct_inputs(g)
+    assert bounds[shifted.output.name] == (lookup.size, vocab * rows["pe"])
+    assert use_bound(fc, bounds) == (lookup.size, vocab * rows["pe"] * rows["gate"])
+    engine, _ = _build_check_graph(traced, model)
+    ids = torch.arange(vocab)[:, None].expand(vocab, length)
+    _, recorded = engine(None, inputs={lookup.name: torch.nn.functional.one_hot(ids, vocab).double()}, record=True)
+    executed = {name: len(torch.unique(values[0].flatten(0, 1).round(decimals=9), dim=0))
+                for name, values in recorded.items()}
+    assert executed[shifted.output.name] == bounds[shifted.output.name][1]
+    assert executed[gated.output.name] <= bounds[gated.output.name][1]
+
+
+def test_reshapes_selecting_or_moving_positions_gather_one_slot():
+    """A batch / position axis order, a position selection and a feature unbind: each output slot holds entries of one
+    input slot, so it takes at most the input's values; executed, exactly those of the slots it keeps."""
+    g = Graph()
+    vocab, heads, head_dim = g.dim("vocab", base_size=3), g.dim("heads", base_size=2), g.dim("hd", base_size=4)
+    x = g.reshape(_embedded(g, vocab, g.dim("d", base_size=8)), (heads, head_dim), "split")
+    moved = g.reshape(x, (heads, head_dim), "moved", order=(1, 0, 2, 3))
+    selected = g.slice(x, (heads, head_dim), "selected", position_index=(1, slice(0, 1)))
+    unbound = g.slice(x, (head_dim,), "unbound")
+    unbound.producer.attrs["physical_index"] = (2, 0)
+    for t in (moved, selected, unbound):
+        assert of(t.producer).gathers_positions(t.producer) and of(t.producer).position_wise(t.producer) is None
+        g.loss(g.linear(g.norm(t, f"ln_{t.name}"), head_dim, f"W_{t.name}", over=(head_dim,)))
+    bounds = distinct_inputs(g)
+    for t in (moved, selected, unbound):
+        assert bounds[t.name] == bounds[f"ln_{t.name}"] == (ONE, 3), t.name
+    executed = _distinct_rows(g, torch.arange(3)[:, None].expand(3, 4))
+    assert all(executed[t.name] == 3 for t in (moved, selected, unbound))

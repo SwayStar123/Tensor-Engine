@@ -337,8 +337,8 @@ class Primitive:
         return None
 
     def gathers_positions(self, op: Op) -> bool:
-        """Whether the output at each position is one input's value at some position, unchanged (`input_set`: its
-        values are the union of theirs)."""
+        """Whether the output at each position is a fixed map of one input's value at some position (`input_set`: it
+        takes at most the sum of their values)."""
         return False
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
