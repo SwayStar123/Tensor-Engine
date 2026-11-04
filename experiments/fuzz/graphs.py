@@ -1,7 +1,7 @@
 """Random small architectures over the `Graph` IR, as serialisable recipes.
 
 A `Recipe` is graph-level settings (dims, sequence / position monomials, base sizes) plus an ordered tuple of `Step`s,
-each a call of one `Graph` builder on JSON-able arguments and earlier step values (``{"ref": i}``). `build` replays it.
+each a call of one `Graph` builder on JSON-able arguments and earlier step values (``{"$ref": i}``). `build` replays it.
 How each builder is called with valid random arguments (`_Writer` and the motifs below) is fuzzer data: none of it is
 engine knowledge, and nothing measured on a recipe feeds the engine.
 """
@@ -11,7 +11,8 @@ import inspect
 import json
 import math
 import random
-from dataclasses import asdict, dataclass, field
+import re
+from dataclasses import asdict, dataclass, field, replace
 from fractions import Fraction
 
 from tensor_engine import Graph, Mono
@@ -27,8 +28,12 @@ BUILDERS = frozenset(b for p in PRIMITIVES.values() for b in p.builders) | {"inp
 OPTIMIZERS = (SGD, ADAM, MUON, LION)
 # derived as `validate.measure` derives (init held independent of depth), so a recipe that derives is one it measures
 INIT_INDEPENDENT_OF = ("depth",)
-# what an engine refusal raises (anything else escaping `build` or a derivation is a crash, not a rejection)
+# What an engine refusal raises: the engine refuses with a plain ValueError, so a ValueError is a refusal (the message
+# says which), and anything else escaping `build` or a derivation is a crash, not a rejection.
 REFUSALS = (ValueError, NotImplementedError, DerivationError)
+# reserved keys tagging an encoded reference, dim name or monomial (a one-key dict with one of them is never plain data)
+REF, PARAM, DIM, MONO = "$ref", "$param", "$dim", "$mono"
+REF_KINDS = (REF, PARAM)    # REF: step i's value; PARAM: the name of the parameter step i's op uses
 
 
 class RecipeError(ValueError):
@@ -87,9 +92,6 @@ def _mono(axes: tuple) -> Mono:
     return Mono.from_dict(dict(axes))
 
 
-REF_KINDS = ("ref", "param")     # {"ref": i}: step i's value; {"param": i}: the name of the parameter step i's op uses
-
-
 def _ref(v) -> tuple[str, int] | None:
     if isinstance(v, dict) and len(v) == 1:
         (kind, i), = v.items()
@@ -100,7 +102,7 @@ def _ref(v) -> tuple[str, int] | None:
 
 def _leaves(v):
     """The (kind, value) of every reference and dim name an encoded argument holds."""
-    if isinstance(v, dict) and len(v) == 1 and next(iter(v)) in (*REF_KINDS, "dim"):
+    if isinstance(v, dict) and len(v) == 1 and next(iter(v)) in (*REF_KINDS, DIM):
         yield next(iter(v.items()))
     elif isinstance(v, (dict, tuple)):
         for x in (v.values() if isinstance(v, dict) else v):
@@ -117,7 +119,7 @@ def consumes(step: Step, kinds: tuple[str, ...] = REF_KINDS) -> set[int]:
 
 
 def dim_names(step: Step) -> set[str]:
-    return {name for kind, name in _leaves(_fields(step)) if kind == "dim"}
+    return {name for kind, name in _leaves(_fields(step)) if kind == DIM}
 
 
 def remap(v, mapping: dict[int, int]):
@@ -132,7 +134,8 @@ def remap(v, mapping: dict[int, int]):
 
 
 def remapped(step: Step, mapping: dict[int, int]) -> Step:
-    return Step(step.builder, *(remap(f, mapping) for f in _fields(step)))
+    args, kwargs, attrs, layout = (remap(f, mapping) for f in _fields(step))
+    return replace(step, args=args, kwargs=kwargs, attrs=attrs, layout=layout)
 
 
 def base_sizes(recipe: Recipe) -> dict[str, int]:
@@ -168,18 +171,18 @@ def _decode(v, values: list, graph: Graph, at: int):
         kind, i = ref
         if not 0 <= i < at or values[i] is None:
             raise RecipeError(f"step {at} reads value {i}, which is no earlier tensor")
-        if kind == "ref":
+        if kind == REF:
             return values[i]
         if values[i].producer is None or values[i].producer.param is None:
             raise RecipeError(f"step {at} reads the parameter of step {i}, which has none")
         return values[i].producer.param.name
     if isinstance(v, dict):
-        if set(v) == {"dim"}:
-            if v["dim"] not in graph.dims:
-                raise RecipeError(f"step {at} reads undeclared dim {v['dim']!r}")
-            return graph.dims[v["dim"]]
-        if set(v) == {"mono"}:
-            return Mono.from_dict(v["mono"])
+        if set(v) == {DIM}:
+            if v[DIM] not in graph.dims:
+                raise RecipeError(f"step {at} reads undeclared dim {v[DIM]!r}")
+            return graph.dims[v[DIM]]
+        if set(v) == {MONO}:
+            return Mono.from_dict(v[MONO])
         return {k: _decode(x, values, graph, at) for k, x in v.items()}
     if isinstance(v, tuple):
         return tuple(_decode(x, values, graph, at) for x in v)
@@ -209,6 +212,8 @@ def replay(recipe: Recipe) -> tuple[Graph, list]:
             out = method(*args, **kwargs)
         except REFUSALS as e:
             raise RecipeError(f"step {at} {step.builder}: {e}") from e
+        if (step.attrs or step.layout is not None) and out is None:
+            raise RecipeError(f"step {at} {step.builder}: attrs or a layout on a step with no output")
         if step.attrs:
             out.producer.attrs.update(_decode(step.attrs, values, graph, at))
         if step.layout is not None:
@@ -240,12 +245,21 @@ def _failure(e: Exception) -> tuple[str, str]:
     return status, f"{type(e).__name__}: {e}"
 
 
+def refusal_family(message: str) -> str:
+    """The message with quoted names, identifiers carrying digits and numbers replaced, to group refusals."""
+    message = re.sub(r"(['\"]).*?\1", "'_'", message)
+    message = re.sub(r"\b\w*\d\w*\b", "N", message)
+    return re.sub(r"\s+", " ", message).strip()
+
+
 def check(recipe: Recipe, optimizers=OPTIMIZERS) -> tuple[Outcome, ...]:
     """Build, then derive under each optimizer (a recipe that does not build is rejected under every one)."""
     try:
         graph = build(recipe)
     except RecipeError as e:
         return tuple(Outcome(o.name, "rejected", f"build: {e}") for o in optimizers)
+    except Exception as e:     # a builder crashing on a valid-looking step: an engine-bug candidate, recorded as such
+        return tuple(Outcome(o.name, "crashed", f"build: {type(e).__name__}: {e}") for o in optimizers)
     out = []
     for o in optimizers:
         try:
@@ -260,9 +274,15 @@ def smoke(recipe: Recipe, optimizer=ADAM) -> Outcome:
     """A one-seed `validate.measure` along width at ratios (1, 2): whether the executor accepts the graph."""
     from tensor_engine import validate
     try:
-        validate.measure(build(recipe), optimizer, "width", (1, 2), seeds=1, **measure_kwargs(recipe))
-        return Outcome(optimizer.name, "measured")
+        graph = build(recipe)
+    except RecipeError as e:
+        return Outcome(optimizer.name, "rejected", f"build: {e}")
     except Exception as e:     # recorded with its reason, like `check`
+        return Outcome(optimizer.name, "crashed", f"build: {type(e).__name__}: {e}")
+    try:
+        validate.measure(graph, optimizer, "width", (1, 2), seeds=1, **measure_kwargs(recipe))
+        return Outcome(optimizer.name, "measured")
+    except Exception as e:
         return Outcome(optimizer.name, *_failure(e))
 
 
@@ -288,13 +308,13 @@ class _D:
 
 def _encode(v):
     if isinstance(v, _V):
-        return {"ref": v.index}
+        return {REF: v.index}
     if isinstance(v, _P):
-        return {"param": v.index}
+        return {PARAM: v.index}
     if isinstance(v, _D):
-        return {"dim": v.name}
+        return {DIM: v.name}
     if isinstance(v, Mono):
-        return {"mono": {a: str(p) for a, p in v.powers}}
+        return {MONO: {a: str(p) for a, p in v.powers}}
     if isinstance(v, (list, tuple)):
         return tuple(_encode(x) for x in v)
     if isinstance(v, dict):
@@ -666,7 +686,8 @@ def random_recipe(rng: random.Random, *, blocks: tuple[int, int] = (1, 3), width
     h = w("linear", x, D, w.name("embed"))
     ctx.embed = _P(h.index)
     if w.p(0.15):       # a learned absolute position table, added
-        pos = w("input", "pos", (w.dim("ctx", ctx.seq_len, **({"seq": 1} if ctx.seq_axis else {})),), "position_index")
+        grows = {"seq": 1} if ctx.seq_axis else {}
+        pos = w("input", "pos", (w.dim("ctx", ctx.seq_len, **grows),), "position_index")
         h = w("add", h, w("linear", pos, D, w.name("pos_embed"), zero_init=w.p(0.5)), w.name("embed_pos"))
     ctx.embedding = h
     trunk = rng.choices(list(TRUNKS), [t[1] for t in TRUNKS.values()])[0]
@@ -695,6 +716,5 @@ def _tied(recipe: Recipe) -> Recipe:
     for i, v in enumerate(values):
         if v is not None and v.producer is not None and v.producer.param is not None:
             owners.setdefault(v.producer.param.name, i)
-    steps = tuple(Step("tie_depth", ({"param": owners[name]},)) for name in sorted(tied))
-    return Recipe(recipe.dims, recipe.steps + steps, recipe.seq, recipe.executed, recipe.depth, recipe.seq_len,
-                  recipe.batch)
+    steps = tuple(Step("tie_depth", ({PARAM: owners[name]},)) for name in sorted(tied))
+    return replace(recipe, steps=recipe.steps + steps)

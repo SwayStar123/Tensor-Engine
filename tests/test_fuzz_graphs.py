@@ -1,20 +1,22 @@
 """The fuzzer's random-architecture generator and shrinker (experiments/fuzz/graphs.py, shrink.py)."""
 import random
 from collections import Counter
+from dataclasses import replace
 
 import pytest
 
 from experiments.fuzz.graphs import (OPTIMIZERS, Recipe, RecipeError, Step, axes, build, check, measure_kwargs,
-                                     random_recipe, smoke)
+                                     random_recipe, refusal_family, smoke)
 from experiments.fuzz.shrink import ddmin, describe, kept, shrink_recipe, signatures
+from tensor_engine import Graph
 from tensor_engine.calculus import ADAM
 from tensor_engine.primitives import KINDS
 
 COVERAGE_SEEDS = range(200)
 DERIVE_SEEDS = range(8)
-# Each sampled recipe is derived under the four optimizers; a refusal is recorded with its message. Seeds 0-99 derive 85%
-# under each (every refusal one positivity-classification family, an engine-bug candidate); the floor of one half leaves
-# room for that family at 8 seeds, and below it the generator would mostly emit refused graphs, useless as a fuzzer.
+# Each sampled recipe is derived under the four optimizers; a refusal is recorded with its message. Seeds 0-99 derive
+# 85% under each (every refusal one positivity-classification family, an engine-bug candidate); the floor of one half
+# leaves room for that family at 8 seeds, and below it the generator would mostly emit refused graphs.
 DERIVE_FLOOR = 0.5
 
 
@@ -50,12 +52,37 @@ def test_sweep_covers_every_kind():
 
 def test_invalid_recipes_raise_recipe_error():
     r = random_recipe(random.Random(0))
-    for bad in (Step("no_such_builder"), Step("act", ({"ref": len(r.steps) + 5}, "relu", "x")),
-                Step("act", ({"ref": 0},), {"bogus": 1})):
+    for bad in (Step("no_such_builder"), Step("act", ({"$ref": len(r.steps) + 5}, "relu", "x")),
+                Step("act", ({"$ref": 0},), {"bogus": 1})):
         with pytest.raises(RecipeError):
             build(Recipe(r.dims, r.steps + (bad,)))
     with pytest.raises(RecipeError, match="no loss"):
         build(Recipe(r.dims, tuple(s for s in r.steps if s.builder != "loss")))
+
+
+def test_attrs_on_a_step_without_an_output_are_a_recipe_error():
+    r = random_recipe(random.Random(0))
+    at = next(i for i, s in enumerate(r.steps) if s.builder == "loss")
+    steps = r.steps[:at] + (replace(r.steps[at], attrs={"a": 1}),) + r.steps[at + 1:]
+    with pytest.raises(RecipeError, match="no output"):
+        build(replace(r, steps=steps))
+
+
+@pytest.mark.parametrize("run", [check, smoke], ids=["check", "smoke"])
+def test_a_builder_crash_is_a_recorded_crash(monkeypatch, run):
+    def boom(*args, **kwargs):
+        raise KeyError("boom")
+    monkeypatch.setattr(Graph, "input", boom)
+    outcomes = run(random_recipe(random.Random(0)))
+    for o in [outcomes] if run is smoke else outcomes:
+        assert o.status == "crashed" and "KeyError" in o.message and "boom" in o.message
+
+
+def test_refusal_family_groups_refusals_across_names_and_numbers():
+    a = "ValueError: step 12 linear: weight 'W_h1' of dims (d3, ff4) is shared"
+    b = "ValueError: step 40 linear: weight 'W_out' of dims (d7, ff9) is shared"
+    assert refusal_family(a) == refusal_family(b)
+    assert refusal_family(a) != refusal_family("ValueError: step 12 norm: no gain")
 
 
 def test_measurement_settings():
@@ -69,37 +96,43 @@ def test_measurement_settings():
         assert set(kwargs["base_depth"]) <= set(build(r).tensors)
 
 
+@pytest.mark.slow
 def test_derive_rate():
     """Each recipe derives or is refused loudly (a crash is any other exception); report the rate per optimizer."""
     outcomes = [check(random_recipe(random.Random(seed))) for seed in DERIVE_SEEDS]
     rates = {o.name: sum(row[k].status == "derived" for row in outcomes) / len(outcomes)
              for k, o in enumerate(OPTIMIZERS)}
-    refusals = Counter((o.status, o.message.split(":")[0]) for row in outcomes for o in row if o.status != "derived")
+    refusals = Counter((o.status, refusal_family(o.message)) for row in outcomes for o in row if o.status != "derived")
     print(f"derive rate {rates}; refusals {dict(refusals)}")
     assert all(o.message for row in outcomes for o in row if o.status != "derived")
     assert all(rate >= DERIVE_FLOOR for rate in rates.values()), rates
 
 
+@pytest.mark.slow
 def test_smoke_measure():
     """The executor accepts derived recipes: a one-seed measurement at width ratios (1, 2)."""
-    measured = []
+    measured, refused = [], []
     for seed in range(6):
         r = random_recipe(random.Random(seed))
         if check(r, (ADAM,))[0].status == "derived":
             measured.append((seed, smoke(r)))
-    assert len(measured) >= 3
+        else:
+            refused.append(seed)
+    assert len(measured) >= 3, f"{len(refused)} of 6 seeds refused under adam: {refused}"
     assert all(o.status == "measured" for _, o in measured), [(s, o.message) for s, o in measured]
 
 
 def test_ddmin_finds_the_minimal_failing_subset():
+    items = list(range(64))
+    random.Random(0).shuffle(items)
     calls = []
 
-    def fails(items):
-        calls.append(list(items))
-        return {3, 17, 42} <= set(items)
-    assert ddmin(range(64), fails) == [3, 17, 42]
-    assert ddmin(range(64), lambda items: 5 in items) == [5]
-    assert all(c == sorted(c) for c in calls)       # order kept
+    def fails(subset):
+        calls.append(list(subset))
+        return {3, 17, 42} <= set(subset)
+    assert ddmin(items, fails) == [x for x in items if x in {3, 17, 42}]
+    assert ddmin(items, lambda subset: 5 in subset) == [5]
+    assert all(c == [x for x in items if x in set(c)] for c in calls)       # order kept
 
 
 def _kinds(recipe):

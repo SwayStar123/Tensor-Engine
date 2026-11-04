@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Callable, Sequence
 
-from .graphs import DimSpec, Recipe, RecipeError, consumes, dim_names, remapped, replay
+from .graphs import DIM, MONO, PARAM, REF, DimSpec, Recipe, RecipeError, consumes, dim_names, remapped, replay
 
 
 def ddmin(items: Sequence, fails: Callable[[list], bool]) -> list:
@@ -43,10 +43,10 @@ def kept(recipe: Recipe, keep: set[int], signatures: list) -> Recipe:
     Dims no step reads are dropped."""
     mapping, steps = {}, []
     for i, step in enumerate(recipe.steps):
-        if i not in keep or any(j not in mapping for j in consumes(step, ("param",))):
+        if i not in keep or any(j not in mapping for j in consumes(step, (PARAM,))):
             continue
-        substitute = {j: mapping[j] for j in consumes(step, ("param",))}
-        for j in consumes(step, ("ref",)):
+        substitute = {j: mapping[j] for j in consumes(step, (PARAM,))}
+        for j in consumes(step, (REF,)):
             k = j if j in mapping else next((k for k in range(j - 1, -1, -1)
                                              if k in mapping and signatures[k] == signatures[j]), None)
             if k is None:
@@ -133,14 +133,14 @@ def shrink_recipe(recipe: Recipe, fails: Callable[[Recipe], bool]) -> Recipe:
 
 def _show(v) -> str:
     if isinstance(v, dict):
-        if set(v) == {"ref"}:
-            return f"%{v['ref']}"
-        if set(v) == {"param"}:
-            return f"param(%{v['param']})"
-        if set(v) == {"dim"}:
-            return v["dim"]
-        if set(v) == {"mono"}:
-            return "*".join(f"{a}^{p}" for a, p in v["mono"].items()) or "1"
+        if set(v) == {REF}:
+            return f"%{v[REF]}"
+        if set(v) == {PARAM}:
+            return f"param(%{v[PARAM]})"
+        if set(v) == {DIM}:
+            return v[DIM]
+        if set(v) == {MONO}:
+            return "*".join(f"{a}^{p}" for a, p in v[MONO].items()) or "1"
         return "{" + ", ".join(f"{k}: {_show(x)}" for k, x in v.items()) + "}"
     if isinstance(v, tuple):
         return "(" + ", ".join(map(_show, v)) + ")"
@@ -155,7 +155,7 @@ def _dim(d: DimSpec) -> str:
 
 def describe(recipe: Recipe) -> str:
     """One line per step (``%i`` is step i's value), after the dims (``!``: an exact extent) and graph settings."""
-    seq, executed = (_show({"mono": dict(m)}) for m in (recipe.seq, recipe.executed))
+    seq, executed = (_show({MONO: dict(m)}) for m in (recipe.seq, recipe.executed))
     lines = ["dims: " + " ".join(map(_dim, recipe.dims)),
              f"seq: {seq}  positions: {recipe.seq_len} x {executed}  batch: {recipe.batch}  "
              f"depth: {dict(recipe.depth)}"]
