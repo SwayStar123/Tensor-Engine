@@ -170,6 +170,16 @@ def test_a_depth_stacked_fused_projection_is_checked_along_both_axes():
     assert any(isinstance(issue, NotMaximal) and issue.params == (s.param,) for issue in fused.issues)
 
 
+def test_a_param_issue_keeps_its_type_and_params_through_copy_and_pickle():
+    """Cached derivations are deep-copied (`tests/cached.py`) and parallel runs pickle them."""
+    import copy
+    import pickle
+    from tensor_engine.assumptions import NotMaximal
+    issue = NotMaximal("w: a slice below its maximum", ("w",))
+    for copied in (copy.deepcopy(issue), pickle.loads(pickle.dumps(issue))):
+        assert (type(copied), copied, copied.params) == (NotMaximal, issue, ("w",))
+
+
 def test_a_slice_below_its_maximum_is_linted_as_not_maximal():
     """Its own lint kind, not "undetermined": the theory determines what the slice attains alone."""
     traced, d = derived(lambda w: Attention(w, out_proj=False))
