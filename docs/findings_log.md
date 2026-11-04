@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-04 — The theory fuzzer finds two coefficient bugs, an unchecked batch rule and a validator artefact
+
+Random graphs (40 seeds, all primitive kinds, four optimizers, width / depth / seq) and optimizer chains on frozen
+quadratics against the derivation, TP and closed forms (`results/fuzz/REPORT.md`). Refines the theory:
+- A learned position table's gradient is seq^-1, not seq^0 (one position per row).
+- A scalar gain before a norm has an identically zero gradient.
+- Slow / hybrid memory lr rules need an iso-horizon family, which the engine does not check: at fixed mean force,
+  one-step η* ∝ B^((d+1)/2) (SGD B^1.01, Adam B^0.51), as p11 Thm 5.1 claims. p9's sign-after-slow-EMA K^-1 is
+  confirmed (−1.00).
+- HyperP's sphere step assumes a full-rank gradient it does not state (width^+0.5 at vocab 64).
+- Fixed-memory Lion / Muon measure the (B/D)^½ the engine derives only for fixed-β Adam (open, Q1).
+- The depth-axis "delta" disagreement under α = 1 is `validate.measure` redrawing dropout masks, not alignment.
+
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 
 The 16-pair t over every row with an order had power 10/60 on the dropout logits' residue: Bonferroni over the

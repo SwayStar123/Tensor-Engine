@@ -72,6 +72,29 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      (formal/TensorEngine/Rules/Values.lean:24) named like solve's 200, with stale "20" texts
      (ExamplesMore.lean:160, tests/rulecheck_differential_shared.py:1337).
 
+## Theory-fuzzer findings (2026-11-04, `results/fuzz/REPORT.md`)
+
+Ranked; each is its own follow-up PR. IDs are the report's.
+1. **A4 / B1 attainment coverage.** "0 matching positivity classifications" refuses hardswish / relu6 / hardsigmoid,
+   β-less or q-is-k delta_rule and zero-init shortconv before a norm (MobileNet, DeltaNet β = 1). Make
+   `test_claims_positivity` enumerate the builders' configuration space; slot-named roles; add the rows (a hardswish /
+   relu6 lower-bound claim is new).
+2. **A2.** A learned position table's gradient is seq^-1 (one position per row); the rules read one use's. Feed the
+   row-share law into the gradient scale.
+3. **A3 / A5 / A9 (sde).** Slow / hybrid memory returns an lr for scales with no iso-horizon family (fixed A: engine
+   K^-1/2, exact K^0); the displacement Δ = Θ(1) is unstated; `mean_noise_ratio`'s reading is undocumented.
+4. **A1.** HyperP-family sphere steps of flat transforms need `FULL_RANK_GRADIENT` (width^+0.5 drift at vocab 64).
+5. **A6.** A dimensionless gain before a norm has zero gradient but gets an lr and decay.
+6. **A12.** KeyError in `_unattained_divisors` for a dead branch ending in a norm: restrict divisors to loss
+   ancestors.
+7. **V1 / V2 (validate).** `measure` redraws dropout masks after the step (the depth "delta" group is dropout noise);
+   softmax RMS includes masked zeros. Add a dropout conformance case.
+8. **V3–V5 (tp / onset).** TP feature_reduce limit; onset's step-1 scores delta; compare's rank-assumption check.
+9. **A7 / A8.** State P·k/N ≳ 1 on the experts axis; refuse where a clip on a non-normalised inner binds.
+10. **Fuzzer power.** 87% of architecture verdicts unresolved at 12 seeds; seq uncalibrated. More seeds (24: resolved
+    ≈ 0.58) and a seq calibration set.
+Open questions Q1 (fixed-filter sign / polar batch rule) and Q2 (zero-init depth read) are in the report.
+
 ## P0 — generality and verification (in progress)
 
 1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-14, 2026-10-28 to

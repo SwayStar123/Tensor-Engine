@@ -6,6 +6,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-04)
 
+The theory fuzzer (2026-11-04) finds learned position tables' gradients at seq^-1 (engine seq^0), slow-memory lr rules returned without an iso-horizon family, and HyperP's unstated full-rank gradient; fixed-memory Lion / Muon batch rules remain open ([findings log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)).
+
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
 effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
 
@@ -457,6 +459,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The theory fuzzer finds two coefficient bugs, an unchecked batch rule and a validator artefact](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
 - [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)
 - [The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds](findings_log.md#2026-11-04--the-particle-noise-tests-power-on-the-dropout-residue-is-10-of-60-under-the-hashed-replica-seeds)

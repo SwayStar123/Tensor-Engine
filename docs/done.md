@@ -1,4 +1,8 @@
 # Done
+- **Theory fuzzer (2026-11-04, task 69).** `experiments/fuzz/`: random graphs over every primitive kind and random
+  optimizer chains, measured against the derivation and the TP limit with a calibrated gate (band 0.15; held-out 0/22
+  runs fire; planted-mutant power 158/171 at ±1/2), ddmin shrinking. Findings and math questions in
+  `results/fuzz/REPORT.md`; follow-ups in todo.
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the
