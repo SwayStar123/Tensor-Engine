@@ -28,12 +28,11 @@ import torch
 from tensor_engine.primitives import KINDS
 
 from . import gate, tp_check
-from .graphs import (OPTIMIZERS, REFUSALS, Recipe, axes, build, check, measure_kwargs, random_recipe,
-                     refusal_family)
+from .graphs import OPTIMIZERS, Recipe, axes, build, check, failure, measure_kwargs, random_recipe, refusal_family
 from .shrink import describe, shrink_recipe
 
 BY_NAME = {o.name: o for o in OPTIMIZERS}
-# The gate's calibrated operating point (`gate.case_runs`): ratios spanning 8, `gate.CASE_SEEDS` seeds, `gate.STEPS`.
+# The ratios of the gate's calibrated operating point (`gate.case_runs`' default ones, extended to span 8)
 RATIOS = (1, 2, 4, 8)
 # Gradients are measured at init, where their sums are incoherent (CLT): compared with the engine's init-scale ones.
 GRADIENT_SCALE = "init"
@@ -55,19 +54,27 @@ def op_kinds(graph) -> dict[str, str]:
     return kinds
 
 
-def blamed_kind(message: str, recipe: Recipe) -> str | None:
-    """The op kind a refusal names: the builder of the step a build refusal names, else the kind of the first tensor or
-    parameter of the graph the message names."""
-    if (step := re.search(r"build: step \d+ (\w+)", message)) is not None:
-        return step.group(1)
-    kinds = op_kinds(build(recipe))
-    return next((kinds[w] for w in re.findall(r"\w+", message) if w in kinds), None)
+def blamed_kind(message: str, kinds: dict[str, str]) -> tuple[str | None, str | None]:
+    """(builder, op kind) a refusal names: the builder of the step a build refusal names, else the kind of the first
+    quoted tensor or parameter name of the graph (``kinds``, `op_kinds`) in the message."""
+    if message.startswith("build:"):
+        step = re.match(r"build: step \d+ (\w+):", message)
+        return (step.group(1) if step else None), None
+    quoted = (m.group(2) for m in re.finditer(r"(['\"])(.*?)\1", message))
+    return None, next((kinds[n] for n in quoted if n in kinds), None)
 
 
-def failure(error: Exception) -> dict:
-    message = f"{type(error).__name__}: {error}"
-    return {"status": "rejected" if isinstance(error, REFUSALS) else "crashed", "message": message[:2000],
-            "family": refusal_family(message)}
+def graph_kinds(recipe: Recipe) -> dict[str, str]:
+    """`op_kinds` of the recipe's graph, empty when it does not build."""
+    try:
+        return op_kinds(build(recipe))
+    except Exception:       # the build failure is the outcome `check` records
+        return {}
+
+
+def failure_record(error: Exception) -> dict:
+    status, message = failure(error)
+    return {"status": status, "message": message[:2000], "family": refusal_family(message)}
 
 
 def stats(recipe: Recipe, optimizer, axis: str) -> list[gate.SlopeStat]:
@@ -80,12 +87,14 @@ def encode_stat(s: gate.SlopeStat) -> dict:
     return asdict(s)
 
 
-def decode_stat(raw: dict, axis: str) -> gate.SlopeStat:
-    """A recorded stat of a run along ``axis``."""
+def decode_stat(raw: dict) -> gate.SlopeStat:
     def tupled(v):
         return tuple(map(tupled, v)) if isinstance(v, list) else v
-    return gate.SlopeStat(**{f.name: tupled(raw[f.name]) for f in fields(gate.SlopeStat) if f.name in raw}
-                          | {"axis": axis})
+    return gate.SlopeStat(**{f.name: tupled(raw[f.name]) for f in fields(gate.SlopeStat)})
+
+
+class _NoTimeCap(BaseException):
+    """No SIGALRM on this platform (a BaseException: not recorded as a TP crash, it stops the sweep)."""
 
 
 class _Overtime(BaseException):
@@ -94,6 +103,8 @@ class _Overtime(BaseException):
 
 @contextmanager
 def _time_cap(seconds: int):
+    if not hasattr(signal, "SIGALRM"):
+        raise _NoTimeCap("the TP cost cap needs SIGALRM (POSIX); run the sweep on Linux or macOS")
     def stop(*_):
         raise _Overtime
     previous = signal.signal(signal.SIGALRM, stop)
@@ -114,7 +125,7 @@ def tp_entry(recipe: Recipe, graph, optimizer, kinds: dict) -> dict:
     except _Overtime:
         return {"optimizer": optimizer.name, "status": "skipped", "reason": f"over the {TP_SECONDS} s cost cap"}
     except Exception as e:      # the adapter or the limit failing outside its declared refusals: rejected or crashed
-        return {"optimizer": optimizer.name, **failure(e)}
+        return {"optimizer": optimizer.name, **failure_record(e)}
     if not result.applicable:
         return {"optimizer": optimizer.name, "status": "not_applicable", "reason": result.reason[:2000],
                 "triage": result.triage, "error_type": result.error_type, "where": result.where}
@@ -124,21 +135,34 @@ def tp_entry(recipe: Recipe, graph, optimizer, kinds: dict) -> dict:
     return {"optimizer": optimizer.name, "status": "ran", "rows": rows}
 
 
+def run_config(optimizers, only_axes=None) -> dict:
+    """What a record's measurements depend on; a results file holds one config."""
+    return {"optimizers": [o.name for o in optimizers], "axes": None if only_axes is None else list(only_axes),
+            "ratios": list(RATIOS), "seeds": gate.CASE_SEEDS, "band": gate.CALIBRATED.tolerance}
+
+
 def run_seed(seed: int, optimizers, only_axes=None) -> dict:
-    """One recipe: its outcome under each optimizer, a gate run per derived optimizer and axis, TP along width."""
+    """One recipe: its outcome under each optimizer, a gate run per derived optimizer and axis, TP along width.
+    ``status``: "measured", "unbuilt" (`check` carries the build failure) or "crashed" (reading the built graph)."""
     start = time.time()
     recipe = random_recipe(random.Random(seed))
-    record = {"seed": seed, "recipe": recipe.to_json(), "outcomes": [], "runs": [], "tp": []}
+    record = {"seed": seed, "config": run_config(optimizers, only_axes), "recipe": recipe.to_json(),
+              "status": "measured", "kinds": [], "op_kinds": {}, "axes": [], "outcomes": [], "runs": [], "tp": []}
     try:
         graph = build(recipe)
-        record["kinds"], record["op_kinds"] = sorted({op.kind for op in graph.ops}), op_kinds(graph)
-        record["axes"] = [a for a in axes(recipe) if only_axes is None or a in only_axes]
     except Exception:       # `check` records the build failure under every optimizer
-        record["kinds"], record["op_kinds"], record["axes"] = [], {}, []
+        graph, record["status"] = None, "unbuilt"
+    if graph is not None:
+        try:
+            record["kinds"], record["op_kinds"] = sorted({op.kind for op in graph.ops}), op_kinds(graph)
+            record["axes"] = [a for a in axes(recipe) if only_axes is None or a in only_axes]
+        except Exception as e:
+            record |= {"status": "crashed", "kinds": [], "op_kinds": {}, "axes": [], **failure_record(e)}
     for outcome in check(recipe, optimizers):
         entry = {"optimizer": outcome.optimizer, "status": outcome.status, "message": outcome.message[:2000]}
         if outcome.status != "derived":
-            entry |= {"family": refusal_family(outcome.message), "op_kind": blamed_kind(outcome.message, recipe)}
+            builder, kind = blamed_kind(outcome.message, record["op_kinds"])
+            entry |= {"family": refusal_family(outcome.message), "builder": builder, "op_kind": kind}
         record["outcomes"].append(entry)
         if outcome.status != "derived":
             continue
@@ -147,7 +171,7 @@ def run_seed(seed: int, optimizers, only_axes=None) -> dict:
             try:
                 run = {"stats": [encode_stat(s) for s in stats(recipe, optimizer, axis)]}
             except Exception as e:      # a measurement refusal or crash: recorded with its family
-                run = failure(e)
+                run = failure_record(e)
             record["runs"].append({"optimizer": outcome.optimizer, "axis": axis, **run})
         if "width" in record["axes"]:
             record["tp"].append(tp_entry(recipe, graph, optimizer, record["op_kinds"]))
@@ -158,16 +182,18 @@ def run_seed(seed: int, optimizers, only_axes=None) -> dict:
 # ----- mismatch groups and their shrinks ---------------------------------------------------------------------------
 
 def verdicts(run: dict, judge: gate.Gate) -> list[gate.Verdict]:
-    return judge.judge(decode_stat(s, run["axis"]) for s in run["stats"])
+    return judge.judge(decode_stat(s) for s in run["stats"])
 
 
 def mismatch_key(v: gate.Verdict, kinds: dict, optimizer: str, axis: str) -> tuple:
-    return v.quantity, kinds.get(v.name), optimizer, axis
+    """The group of a fired verdict: (quantity, op kind, step, verdict, sign of the deviation, optimizer, axis)."""
+    sign = None if v.deviation is None else int(np.sign(v.deviation))
+    return v.quantity, kinds.get(v.name), v.step, v.verdict, sign, optimizer, axis
 
 
 def still_mismatches(key: tuple):
-    """Whether a recipe still has a mismatch of the group ``key`` (quantity, op kind, optimizer, axis) under the gate."""
-    quantity, kind, optimizer, axis = key
+    """Whether a recipe still has a mismatch of the group ``key`` (`mismatch_key`) under the gate."""
+    optimizer, axis = key[-2:]
 
     def fails(recipe: Recipe) -> bool:
         if axis not in axes(recipe):
@@ -178,35 +204,51 @@ def still_mismatches(key: tuple):
     return fails
 
 
-def still_refused(status: str, family: str, kind: str | None, optimizer: str):
-    """Whether a recipe is still refused (or crashes) under ``optimizer`` in the same family, at the same op kind."""
+def still_refused(status: str, family: str, builder: str | None, op_kind: str | None, optimizer: str):
+    """Whether a recipe is still refused (or crashes) under ``optimizer`` in the same family, at the same builder and
+    op kind."""
     def fails(recipe: Recipe) -> bool:
         outcome, = check(recipe, (BY_NAME[optimizer],))
         return (outcome.status == status and refusal_family(outcome.message) == family
-                and blamed_kind(outcome.message, recipe) == kind)
+                and blamed_kind(outcome.message, graph_kinds(recipe)) == (builder, op_kind))
     return fails
 
 
 def budgeted_shrink(recipe: Recipe, fails, budget: int) -> dict:
-    """`shrink_recipe` with at most ``budget`` predicate calls (later calls count as passing); a candidate whose
-    predicate raises counts as passing."""
-    calls = 0
+    """`shrink_recipe` with at most ``budget`` predicate calls (later calls count as passing; "exhausted" if any was
+    refused). A candidate whose predicate raises counts as passing, counted in ``predicate_errors`` with the first
+    message; one that raises on ``recipe`` itself is "crashed". The minimal recipe is confirmed once, outside the
+    budget."""
+    calls, errors, first_error, cut = 0, 0, None, False
 
     def test(candidate: Recipe) -> bool:
-        nonlocal calls
+        nonlocal calls, errors, first_error, cut
         if calls >= budget:
+            cut = True
             return False
         calls += 1
         try:
             return fails(candidate)
-        except Exception:       # a measurement error or refusal in a candidate: not the failure being shrunk
+        except Exception as e:      # a measurement error or refusal in a candidate: not the failure being shrunk
+            errors += 1
+            first_error = first_error or failure(e)[1][:500]
             return False
+
+    def counts() -> dict:
+        return {"calls": calls, "predicate_errors": errors, "first_error": first_error}
     try:
         small = shrink_recipe(recipe, test)
     except ValueError as e:
-        return {"status": "not_reproduced", "message": str(e), "calls": calls}
-    return {"status": "exhausted" if calls >= budget else "minimal", "calls": calls, "steps_before": len(recipe.steps),
-            "steps_after": len(small.steps), "recipe": small.to_json(), "describe": describe(small)}
+        crashed = errors > 0 and calls == 1
+        return {"status": "crashed" if crashed else "not_reproduced", "message": first_error if crashed else str(e),
+                **counts()}
+    try:
+        confirmed = fails(small)
+    except Exception as e:
+        confirmed, errors, first_error = False, errors + 1, first_error or failure(e)[1][:500]
+    return {"status": "exhausted" if cut else "minimal", **counts(), "confirmed": confirmed,
+            "steps_before": len(recipe.steps), "steps_after": len(small.steps), "recipe": small.to_json(),
+            "describe": describe(small)}
 
 
 def pending_shrinks(records: list[dict], done: set[str]) -> list[dict]:
@@ -225,7 +267,7 @@ def pending_shrinks(records: list[dict], done: set[str]) -> list[dict]:
         for o in record["outcomes"]:
             if o["status"] != "derived":
                 offer(json.dumps(["refusal", o["status"], o["family"]]), record,
-                      refusal=[o["status"], o["family"], o["op_kind"], o["optimizer"]])
+                      refusal=[o["status"], o["family"], o["builder"], o["op_kind"], o["optimizer"]])
         for run in record["runs"]:
             if "stats" not in run:
                 continue
@@ -237,13 +279,17 @@ def pending_shrinks(records: list[dict], done: set[str]) -> list[dict]:
 
 
 def run_shrink(task: dict, budget: int = SHRINK_BUDGET, refusal_budget: int = REFUSAL_SHRINK_BUDGET) -> dict:
-    recipe = Recipe.from_json(task["recipe"])
-    if "refusal" in task:
-        fails, budget = still_refused(*task["refusal"]), refusal_budget
-    else:
-        fails = still_mismatches(tuple(task["mismatch"]))
+    """One task's shrink record; any exception is recorded as "crashed" with its message."""
     start = time.time()
-    out = budgeted_shrink(recipe, fails, budget)
+    try:
+        recipe = Recipe.from_json(task["recipe"])
+        if "refusal" in task:
+            fails, budget = still_refused(*task["refusal"]), refusal_budget
+        else:
+            fails = still_mismatches(tuple(task["mismatch"]))
+        out = budgeted_shrink(recipe, fails, budget)
+    except Exception as e:
+        return {"key": task["key"], "status": "crashed", "message": failure(e)[1][:2000]}
     return {"key": task["key"], "seed": task["seed"], "band": gate.CALIBRATED.tolerance,
             "seconds": round(time.time() - start, 1), **out}
 
@@ -280,7 +326,11 @@ def sweep(seeds, optimizers, out: Path, *, workers: int = 1, only_axes=None, bud
     """Measure the seeds not yet in ``out``, then shrink what is pending (both resumable, one JSON line each)."""
     out.mkdir(parents=True, exist_ok=True)
     seeds_path, shrinks_path = out / SEEDS_FILE, out / SHRINKS_FILE
-    have = {r["seed"] for r in read_lines(seeds_path)}
+    config = run_config(optimizers, only_axes)
+    existing = read_lines(seeds_path)
+    if mixed := [r["seed"] for r in existing if r["config"] != config]:
+        raise ValueError(f"{seeds_path} holds seeds {mixed[:5]} run with another config than {config}: use a new --out")
+    have = {r["seed"] for r in existing}
     todo = [(s, optimizers, only_axes) for s in seeds if s not in have]
     with seeds_path.open("a") as f:
         for record in _map(_seed_task, todo, workers):
@@ -326,13 +376,17 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
     shrunk = {s["key"]: s for s in shrinks}
     covered = set().union(*(r["kinds"] for r in records)) if records else set()
     outcomes = Counter((o["optimizer"], o["status"]) for r in records for o in r["outcomes"])
-    families = defaultdict(lambda: {"count": 0, "seeds": set(), "op_kinds": set()})
+    configs = {json.dumps(r["config"]) for r in records}
+    if len(configs) > 1:
+        raise ValueError(f"records of {len(configs)} configs: {sorted(configs)}")
+    families = defaultdict(lambda: {"count": 0, "seeds": set(), "builders": set(), "op_kinds": set()})
     for r in records:
         for o in r["outcomes"]:
             if o["status"] != "derived":
                 f = families[(o["status"], o["family"])]
                 f["count"] += 1
                 f["seeds"].add(r["seed"])
+                f["builders"].add(o["builder"])
                 f["op_kinds"].add(o["op_kind"])
     runs = Counter((run["optimizer"], run["axis"], "measured" if "stats" in run else run["status"])
                    for r in records for run in r["runs"])
@@ -355,6 +409,10 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
                                         "measured": v.measured, "deviation": v.deviation,
                                         "half_width": v.half_width, "reason": v.reason, "tp": tp})
     tp_status = Counter((t["optimizer"], t["status"]) for r in records for t in r["tp"])
+    tp_rows = Counter((t["optimizer"], row["kind"] or "agree") for r in records for t in r["tp"]
+                      for row in t.get("rows", []))
+    tp_no_width = Counter(o["optimizer"] for r in records if "width" not in r["axes"]
+                          for o in r["outcomes"] if o["status"] == "derived")
     tp_reasons = Counter((t["status"], refusal_family(t.get("reason") or t.get("message", "")))
                          for r in records for t in r["tp"] if t["status"] != "ran")
     tp_real = defaultdict(list)
@@ -368,15 +426,19 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
                              width[(r["seed"], t["optimizer"])].get((row["quantity"], row["name"], row["step"])))})
     return {
         "band": judge.tolerance, "provenance": judge.provenance, "axes": sorted(judge.axes), "seeds": len(records),
+        "config": next((r["config"] for r in records), None),
+        "record_status": dict(Counter(r["status"] for r in records)),
         "kinds_covered": sorted(covered), "kinds_missing": sorted(KINDS - covered),
         "outcomes": dict(outcomes),
-        "families": {k: {"count": f["count"], "seeds": sorted(f["seeds"]), "op_kinds": sorted(map(str, f["op_kinds"])),
+        "families": {k: {"count": f["count"], "seeds": sorted(f["seeds"]), "builders": sorted(map(str, f["builders"])),
+                         "op_kinds": sorted(map(str, f["op_kinds"])),
                          "shrunk": shrunk.get(json.dumps(["refusal", *k]))} for k, f in families.items()},
         "runs": dict(runs), "run_errors": dict(run_errors), "verdicts": {v: counts[v] for v in VERDICTS},
         "uncalibrated": {v: uncalibrated[v] for v in VERDICTS},
         "mismatches": {k: {"occurrences": g, "shrunk": shrunk.get(json.dumps(["mismatch", *k]))}
                        for k, g in groups.items()},
-        "tp_status": dict(tp_status), "tp_not_run": dict(tp_reasons), "tp_real": dict(tp_real),
+        "tp_status": dict(tp_status), "tp_rows": dict(tp_rows), "tp_no_width": dict(tp_no_width),
+        "tp_not_run": dict(tp_reasons), "tp_real": dict(tp_real),
     }
 
 
@@ -384,26 +446,30 @@ def _shrunk_text(s: dict | None) -> list[str]:
     if s is None:
         return ["    (no shrink recorded: pending, or the group is new under today's band)"]
     if "describe" not in s:
-        return [f"    shrink {s['status']}: {s.get('message', '')}"]
-    head = (f"    minimal ({s['status']}, {s['calls']} calls, {s['steps_before']} -> {s['steps_after']} steps, "
-            f"band {s['band']}, seed {s['seed']}):")
+        return [f"    shrink {s['status']}: {s['message']}"]
+    head = (f"    minimal ({s['status']}, {s['calls']} calls, {s['predicate_errors']} predicate errors"
+            + (f" first: {s['first_error']}" if s["first_error"] else "")
+            + f", {s['steps_before']} -> {s['steps_after']} steps, band {s['band']}, seed {s['seed']}, "
+            + ("confirmed" if s["confirmed"] else "NOT confirmed by a final run") + "):")
     return [head, *("      " + line for line in s["describe"].splitlines())]
 
 
 def format_summary(s: dict) -> str:
     lines = [f"seeds {s['seeds']}; gate band {s['band']} ({s['provenance']})",
+             f"config {s['config']}; records {s['record_status']}",
              f"kinds covered {len(s['kinds_covered'])}; missing {s['kinds_missing']}",
              "outcomes: " + ", ".join(f"{o}/{st} {n}" for (o, st), n in sorted(s["outcomes"].items())),
              "refusal / crash families:"]
     for (status, family), f in sorted(s["families"].items(), key=lambda kv: -kv[1]["count"]):
-        lines.append(f"  [{status}] x{f['count']} seeds {f['seeds']} at {f['op_kinds']}: {family[:300]}")
+        lines.append(f"  [{status}] x{f['count']} seeds {f['seeds']} at builders {f['builders']} op kinds "
+                     f"{f['op_kinds']}: {family[:300]}")
         lines += _shrunk_text(f["shrunk"])
     lines.append("runs: " + ", ".join(f"{o}/{a}/{st} {n}" for (o, a, st), n in sorted(s["runs"].items())))
     lines += [f"  run {st} x{n}: {fam[:300]}" for (st, fam), n in sorted(s["run_errors"].items())]
     lines.append("verdicts: " + ", ".join(f"{v} {n}" for v, n in s["verdicts"].items())
                  + " (on uncalibrated axes: " + ", ".join(f"{v} {n}" for v, n in s["uncalibrated"].items()) + ")")
-    lines.append(f"mismatch groups {gate.FIRES} (quantity, op kind, optimizer, axis; axes outside {sorted(s['axes'])} "
-                 "uncalibrated):")
+    lines.append(f"mismatch groups {gate.FIRES} (quantity, op kind, step, verdict, sign of X, optimizer, axis; axes "
+                 f"outside {sorted(s['axes'])} uncalibrated):")
     for key, g in sorted(s["mismatches"].items(), key=lambda kv: -len(kv[1]["occurrences"])):
         occ = g["occurrences"]
         dev = [o["deviation"] for o in occ if o["deviation"] is not None]
@@ -417,6 +483,10 @@ def format_summary(s: dict) -> str:
                          + (f"; {o['tp']}" if o["tp"] else ""))
         lines += _shrunk_text(g["shrunk"])
     lines.append("TP: " + ", ".join(f"{o}/{st} {n}" for (o, st), n in sorted(s["tp_status"].items())))
+    if s["tp_no_width"]:
+        lines.append("  TP not run (no width axis): "
+                     + ", ".join(f"{o} {n}" for o, n in sorted(s["tp_no_width"].items())))
+    lines.append("  TP rows: " + ", ".join(f"{o}/{k} {n}" for (o, k), n in sorted(s["tp_rows"].items())))
     lines += [f"  TP {st} x{n}: {fam[:300]}" for (st, fam), n in sorted(s["tp_not_run"].items(), key=lambda kv: -kv[1])]
     lines.append("TP real disagreements (quantity, op kind, optimizer):")
     for key, rows in sorted(s["tp_real"].items(), key=lambda kv: -len(kv[1])):

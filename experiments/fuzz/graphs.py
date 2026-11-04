@@ -240,7 +240,8 @@ class Outcome:
     message: str = ""
 
 
-def _failure(e: Exception) -> tuple[str, str]:
+def failure(e: Exception) -> tuple[str, str]:
+    """(status, message) of a failed derivation or build: "rejected" for an engine refusal, else "crashed"."""
     status = "rejected" if isinstance(e, REFUSALS) else "crashed"
     return status, f"{type(e).__name__}: {e}"
 
@@ -265,8 +266,8 @@ def check(recipe: Recipe, optimizers=OPTIMIZERS) -> tuple[Outcome, ...]:
         try:
             derive_for(graph, o, init_independent_of=INIT_INDEPENDENT_OF)
             out.append(Outcome(o.name, "derived"))
-        except Exception as e:     # recorded, never dropped: a refusal or a crash, told apart by `_failure`
-            out.append(Outcome(o.name, *_failure(e)))
+        except Exception as e:     # recorded, never dropped: a refusal or a crash, told apart by `failure`
+            out.append(Outcome(o.name, *failure(e)))
     return tuple(out)
 
 
@@ -283,7 +284,7 @@ def smoke(recipe: Recipe, optimizer=ADAM) -> Outcome:
         validate.measure(graph, optimizer, "width", (1, 2), seeds=1, **measure_kwargs(recipe))
         return Outcome(optimizer.name, "measured")
     except Exception as e:
-        return Outcome(optimizer.name, *_failure(e))
+        return Outcome(optimizer.name, *failure(e))
 
 
 # ----- the generator -------------------------------------------------------------------------------------------------
