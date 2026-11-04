@@ -207,8 +207,8 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
                 "the coherent gain (claims.PROPAGATION_SPLIT); that reading is attained, and W's derived init maximal, "
                 "only while the coherence coefficient (1/n) sum_j Z_W,j dx_j stays bounded away from zero (Lean "
                 "`Soundness.Coherence k`, claims.SOUNDNESS_STAGE1).")
-    covered = [name for name, reasons in readouts.items() if not reasons]
-    generic = {name: reasons for name, reasons in readouts.items() if reasons}
+    covered = [name for name, reasons in sorted(readouts.items()) if not reasons]
+    generic = {name: reasons for name, reasons in sorted(readouts.items()) if reasons}
     out = []
     if covered:
         out.append(Stated(READOUT_COHERENCE, condition(covered) + " For the first step on one sample at one position "

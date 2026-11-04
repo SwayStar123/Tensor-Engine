@@ -73,10 +73,11 @@ def sliced(graph: Graph) -> list[Sliced]:
     cannot be split by them (`split`), if it cannot. Structural; lineage only for those that pass the rest."""
     readers, kept = _readers(graph), _kept(graph)
     uses = Counter(op.param.name for op in graph.ops if op.param is not None)
-    roots: dict[str, list[int]] = {}
-    for i, op in enumerate(graph.ops):
+    roots: dict[str, list[int]] = {}         # each parameter's uses, by index in the ops, most upstream first
+    index = {id(op): i for i, op in enumerate(graph.ops)}
+    for op in graph.canonical_ops():
         if op.param is not None:
-            roots.setdefault(op.param.name, []).append(i)
+            roots.setdefault(op.param.name, []).append(index[id(op)])
     candidates = {}         # name -> its uses' indices, for those reaching two or more slices
     for name, at in roots.items():
         if len({t for i in at for t in _reached(readers, kept, graph.ops[i].output)}) >= 2:

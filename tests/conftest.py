@@ -161,6 +161,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_normalized_stream_depth.py::test_flip_free_monte_carlo_matches_the_one_layer_closed_form",
     "test_normalized_stream_depth.py::test_kink_coefficient_matches_a_finite_width_monte_carlo",
     "test_normalized_stream_depth.py::test_output_identifies_base_learning_rate",
+    "test_op_order.py::test_every_topological_order_derives_the_same_rules[multi_stream]",      # 11 s
     "test_optimizer_references.py::test_normuon_lr_given_depth_mup_branches",
     "test_param_groups.py::test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere",
     "test_param_groups.py::test_frozen_parameters_get_no_group",
