@@ -18,7 +18,8 @@ from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for
 from tensor_engine import parts, solve
 from tensor_engine.assumptions import Assumptions, NotDerived, NotMaximal
 from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Orthogonal, RowBlocks
-from tensor_engine.exponents import ONE
+from tensor_engine.errors import DerivationError
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.geometry import ROW_SPHERE_RAW, SPHERE
 from tensor_engine.param_geometry import is_matrix, is_vector
@@ -394,13 +395,16 @@ def test_balanced_slices_take_one_step_at_the_rule(optimizer):
     _, d = derived(lambda w: Attention(w), optimizer)
     assert len({d.grad[name] for name in slices(d)}) == 1
     coupled = optimizer.transform.row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)
-    stated = (parts.ROW_BLOCK_SPECTRA,) if coupled else ()
-    assert parts.row_block_steps(d, optimizer) == parts.RowBlockSteps({}, {}, [], stated)
+    steps = parts.row_block_steps(d, optimizer)
+    assert (steps.shifts, steps.eps_gradients, steps.issues) == ({}, {}, [])
+    assert steps.stated == ((parts.ROW_BLOCK_SPECTRA,) if coupled else ())
+    assert steps.param_stated == ({"qkv.weight": (parts.ROW_BLOCK_SPECTRA,)} if coupled else {})
+    assert (parts.ROW_BLOCK_SPECTRA in parameterize(d, optimizer)["qkv.weight"].assumes) == coupled
     assert not [i for i in d.issues if "qkv.weight" in i.params]
 
 
 COLUMNS = Chain(Elementwise(moment="columns"), "adam_mini_columns")
-DAMPED_OWN_ROWS = [ADAM, Chain(Elementwise(power=2, moment="factored"), "adafactor"),
+DAMPED_OWN_ROWS = [ADAM, Chain(Elementwise(power=2, moment="factored"), "factored_adam"),
                    Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, ROW_SPHERE_RAW)], "row_sphere")]
 
 
@@ -421,7 +425,7 @@ def test_a_step_no_eps_can_hold_moves_each_slice_by_its_gradient(optimizer):
 
 @pytest.mark.parametrize("optimizer", DAMPED_OWN_ROWS, ids=lambda o: o.name)
 def test_a_damped_own_row_steps_eps_tracks_the_smallest_slice(optimizer):
-    """Adam, Adafactor, a per-row sphere's Adam: each slice's step reads its own statistic, so an eps sized at the
+    """Adam, factored Adam, a per-row sphere's Adam: each slice's step reads its own statistic, so an eps sized at the
     smallest slice's gradient (the quantity it is added to, entry by entry) damps none and every slice moves at the
     rule; the rule's eps is that slice's."""
     _, d, (a, z) = pooled(optimizer)
@@ -438,20 +442,33 @@ def test_a_damped_own_row_steps_eps_tracks_the_smallest_slice(optimizer):
 
 def test_sign_descent_moves_every_slice_at_the_rule():
     _, d, _ = pooled(LION)
-    assert parts.row_block_steps(d, LION) == parts.RowBlockSteps({}, {}, [], ())
+    assert parts.row_block_steps(d, LION) == parts.RowBlockSteps({}, {}, [], (), {})
 
 
-def test_unit_row_muon_moves_every_slice_at_the_rule():
-    """mHC's coefficient projection: fixed rows (pre, post, mixing) read a growing stream, so Muon's step has unit rows
-    (`Transform.unit_rows`) and every slice moves at the rule although their gradients differ along depth."""
+def test_unit_row_muon_over_unequal_slices_is_bracketed():
+    """mHC's coefficient projection: fixed rows (pre, post, mixing) read a growing stream, so Muon's exact polar factor
+    has unit rows; but the slices' gradients differ along depth (L^-2, L^-1, 1), and fixed-K Newton-Schulz maps a
+    slice below its band linearly: each smaller slice moves between its gradient ratio and the rule (reported)."""
     from tests.test_streammix import mhc_derivation
     d = mhc_derivation(MUON)
-    found = [s for s in sliced(d.graph) if s.param == "h.0.hc_attn.fn.weight"]
-    gradients = {g for g, _ in parts._slice_gradients(d, MUON, found)["h.0.hc_attn.fn.weight"].values()}
-    assert len(gradients) > 1
-    steps = parts.row_block_steps(d, MUON)
-    assert (steps.shifts, steps.eps_gradients, steps.issues) == ({}, {}, [])
-    assert not [i for i in d.issues if "fn.weight" in i]
+    name = "h.0.hc_attn.fn.weight"
+    (blocks,) = [b for p, b in parts._slice_gradients(d, MUON, parts.slices_of(d.graph), {name}) if p == name]
+    ratios = sorted((g for g, _ in blocks.values()), key=lambda g: g.get("depth"))
+    assert [g.get("depth") for g in ratios] == [-2, -1, 0]
+    (issue,) = [i for i in d.issues if name in i.params]
+    assert isinstance(issue, NotDerived) and "fixed-K Newton-Schulz saturates every slice" in issue
+    assert f"by its rule times {ratios[0]} to 1" in issue and f"by its rule times {ratios[1]} to 1" in issue
+
+
+def test_an_envelope_slice_gradient_is_refused():
+    with pytest.raises(DerivationError, match="envelope"):
+        parts._axiswise(max, ONE, Mono.of(width=1).max(Mono.of(depth=1)))
+
+
+def test_a_shared_slices_unchecked_step_is_in_its_rule():
+    _, d = derived(lambda w: Packed(w), MUON)
+    (statement,) = [s for s in d.stated if s.name == "row-block step unchecked"]
+    assert statement in parameterize(d, MUON)["attn.in_proj_weight"].assumes
 
 
 @pytest.mark.parametrize("optimizer, why", [
