@@ -240,14 +240,15 @@ class ParticleNoise:
     flagged: set = field(default_factory=set)       # keys the t test calls particle-error dominated
     t: dict = field(default_factory=dict)           # key -> its `particle_t`, for every row the t test ran on
     larger: dict = field(default_factory=dict)      # key -> the largest order a full-count replica leads it at
-    untested: dict = field(default_factory=dict)    # key -> why the t test did not run on it
+    untested: dict = field(default_factory=dict)    # key -> why the t test did not run on it (may be in `larger`)
 
     def summary(self) -> Row:
         threshold = particle_threshold(self.pairs, self.family)
         return Row("limit", "particle noise", 0, None, None, 0.0, "agree",
                    f"{len(self.flagged)} of {len(self.t)} rows tested are noise ({self.pairs} seed pairs, family "
                    f"{self.family}, called at t < -{threshold:.3g}); {len(self.larger)} unresolved; "
-                   f"{len(self.untested)} untested (`nulltest.particle_threshold`)",
+                   f"{len(self.untested.keys() - self.larger.keys())} otherwise untested "
+                   f"(`nulltest.particle_threshold`)",
                    tested=len(self.t), family=self.family)
 
 

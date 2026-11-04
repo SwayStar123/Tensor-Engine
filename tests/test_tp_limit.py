@@ -788,13 +788,13 @@ def test_dropout_noise_orders_agree_with_the_engine():
 
 
 @pytest.mark.slow
-def test_the_particle_noise_statistic_separates_the_dropout_residue_from_a_resolved_term():
+def test_the_particle_noise_statistic_is_strongly_negative_on_the_dropout_residue():
     """The particle-noise statistic (`compare(robust=16)`, `nulltest.particle_t`) on the logits' known residue (above):
-    over 30 held-out draws (inputs and seeds 100-129) its t is -2.94 on average (sd 0.98; 5 of 30 called noise). At the
-    null's boundary, a resolved term (`test_particle_dominated_at_level_005_...`), it is -0.18 (sd 0.82, 60 trials).
-    The mean of 16 draws below -1.5, about midway, fails on the residue with probability ~2e-9 and passes at the
-    boundary with ~1e-10 (normal approximation at those sds). Every run t-tests its whole family (49 rows: none
-    untested or unresolved) and flags nothing else."""
+    over 30 held-out draws (inputs and seeds 100-129) its t is -2.94 on average (sd 0.98; 5 of 30 called noise). The
+    assertion, the mean of 16 draws below -1.5, fails on the residue with probability ~2e-9; a resolved term at the
+    null's boundary (t -0.18, sd 0.82 over the 60 trials of `test_particle_dominated_at_level_005_...`, measured, not
+    asserted here) would pass it with ~1e-10 (normal approximation at those sds). Every run t-tests its whole family
+    (49 rows: none untested or unresolved) and flags nothing else."""
     t = []
     for seed in range(16):
         rows = _dropout_compare(16, seed)
@@ -876,8 +876,9 @@ def test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms
 def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger_order(monkeypatch):
     """Constructed replicas: a real term (seed spread 1%), a residue (mean square ~ 1 / N), rows a full-count replica
     leads at a larger order (against an engine order below it: "TP LARGER" stays visible; above it: "unresolved"), a row
-    only a fewer-particle replica leads higher (its verdict unchanged, untested), a row one replica lacks (untested) and
-    an exactly-zero row (outside the family). The family, the Bonferroni count, is the six rows with an order."""
+    only a fewer-particle replica leads higher (its verdict unchanged, untested), a row one replica lacks (untested),
+    one both (unresolved and untested: the summary counts it once) and an exactly-zero row (outside the family). The family,
+    the Bonferroni count, is the seven rows with an order, partitioned by the summary's counts."""
     from tensor_engine.tp import compare as C
     from tensor_engine.tp.compare import PARTICLE_DOMINATED, particle_noise, replica_seed, verdicts
     from tensor_engine.tp.nulltest import particle_dominated, particle_threshold
@@ -895,19 +896,21 @@ def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger
                 ("delta", "below", 1, half if seed == full_seed else Fraction(0), 1.0),
                 ("delta", "fewer", 1, half if seed == fewer_seed else Fraction(0), 1.0),
                 ("delta", "zero", 1, None, 0.0),
-                *([] if seed == fewer_seed else [("delta", "lacking", 1, Fraction(0), 1.0)])]
+                *([] if seed == fewer_seed else [
+                    ("delta", "lacking", 1, Fraction(0), 1.0),
+                    ("delta", "both", 1, half if seed == full_seed else Fraction(0), 1.0)])]
     own = rows(0, 1)
     noise = particle_noise(own, rows, 0, pairs)
-    assert noise.family == 6 and families == [6, 6]        # the t test ran on the real term and the residue only
+    assert noise.family == 7 and families == [7, 7]        # the t test ran on the real term and the residue only
     assert noise.flagged == {("delta", "residue", 1)}
     assert noise.t.keys() == {("delta", "real", 1), ("delta", "residue", 1)}
-    assert noise.larger == {("delta", "above", 1): half, ("delta", "below", 1): half}
-    assert noise.untested.keys() == {("delta", "fewer", 1), ("delta", "lacking", 1)}
+    assert noise.larger == {("delta", name, 1): half for name in ("above", "below", "both")}
+    assert noise.untested.keys() == {("delta", "fewer", 1), ("delta", "lacking", 1), ("delta", "both", 1)}
     summary = noise.summary()
-    assert (summary.tested, summary.family) == (2, 6)
-    assert summary.note.startswith("1 of 2 rows tested are noise (4 seed pairs, family 6, called at t < -"
-                                   f"{particle_threshold(pairs, 6):.3g}); 2 unresolved; 2 untested")
-    engine = {("delta", name): Fraction(0) for name in ("real", "residue", "above", "fewer", "zero", "lacking")}
+    assert (summary.tested, summary.family) == (2, 7)
+    assert summary.note.startswith("1 of 2 rows tested are noise (4 seed pairs, family 7, called at t < -"
+                                   f"{particle_threshold(pairs, 7):.3g}); 3 unresolved; 2 otherwise untested")
+    engine = {("delta", name): Fraction(0) for name in ("real", "residue", "above", "fewer", "zero", "lacking", "both")}
     judged = {r.name: r for r in verdicts(own, {**engine, ("delta", "below"): Fraction(1)}, noise)}
     assert judged["real"].verdict == "agree" and not judged["real"].note and judged["real"].t > 0
     assert judged["residue"].verdict == f"noise ({PARTICLE_DOMINATED})" and judged["residue"].t < 0
@@ -916,6 +919,7 @@ def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger
     assert judged["fewer"].verdict == "agree" and judged["fewer"].note == (
         "particle-noise test: untested, a fewer-particle replica leads at a larger order")
     assert judged["lacking"].verdict == "agree" and judged["lacking"].note.endswith("a replica lacks the row")
+    assert judged["both"].verdict.startswith("TP LARGER") and judged["both"].note.endswith("a replica lacks the row")
 
 
 def test_compare_refuses_a_seed_pair_count_that_is_not_one(monkeypatch):

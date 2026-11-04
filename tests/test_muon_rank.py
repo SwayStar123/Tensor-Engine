@@ -313,6 +313,7 @@ def test_a_shape_rms_without_a_shape_fixed_rms_states_its_nominal_reading(inner)
     graph = dense_tanh_mlp(hidden_bias=True)
     geometry = param_geometry(graph)
     assert any(g.vector for g in geometry.values())
+    # the engine's own `full_rank_rms` probe; only the Orthogonal case below derives the set independently
     unfixed = {name for name, g in geometry.items()
                if not g.vector and inner.resolved(g).full_rank_rms(1, 1) is None}
     if isinstance(inner, Orthogonal):
