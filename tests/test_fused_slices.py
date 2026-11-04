@@ -3,6 +3,7 @@ With an exchange for every part (q against k through their product, v against th
 the separate one's gauge image and every part binds; without one (no output projection) the shared rule starves the
 value slice, which the derivation reports. One row-coupled step (Muon, Shampoo) over slices of unequal gradients moves
 them by shares the slices' gradient spectra set (`calculus.RowBlocks`). Measured on the user's module (`slope_null`)."""
+import copy
 import math
 from dataclasses import fields
 
@@ -207,8 +208,23 @@ def test_a_given_init_is_held_not_raised(held):
 
 def test_every_assumption_field_is_classified_for_aliasing():
     """`parts._aliased` decides per field whether it holds names: a new field must be classified."""
-    assert sorted(parts.NAMES + parts.PAIRS + parts.UNNAMED + ("propagation",)) == sorted(
+    assert sorted(parts.NAMES + parts.PARAM_PAIRS + parts.TENSOR_PAIRS + parts.UNNAMED + ("propagation",)) == sorted(
         f.name for f in fields(Assumptions))
+
+
+def test_a_parameter_named_as_another_uses_output_keeps_its_copies_apart():
+    """Parameter and tensor names are apart: the fused weight renamed to a broadcast gain's use output (and the gain to
+    the weight's name) derives the same rules and issues under the names swapped."""
+    traced, d = derived(lambda w: Attention(w), MUON)
+    swap = {"qkv.weight": "norm1.bias", "norm1.bias": "qkv.weight"}
+    renamed = copy.deepcopy(traced.graph)
+    renamed.params = {swap.get(name, name): param for name, param in renamed.params.items()}
+    for name, param in renamed.params.items():
+        param.name = name
+    r = derive_for(renamed, MUON)
+    assert {swap.get(name, name): (p.sigma, p.mu) for name, p in r.params.items()} == {
+        name: (p.sigma, p.mu) for name, p in d.params.items()}
+    assert [str(i).replace("norm1.bias", "qkv.weight") for i in r.issues] == [str(i) for i in d.issues]
 
 
 class SwiGLU(nn.Module):
