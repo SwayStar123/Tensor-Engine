@@ -35,8 +35,8 @@ part) in every channel, so the existing rules give its effect on a change throug
 one (`Param.pretrained`) also carries the grown part training gave it: (sigma, no update, grown), with sigma and
 grown = mu read off the pretraining derivation (`_pretraining`); its grown part acts like an update (aligned).
 
-Maximality is lexicographic in graph order: each op's exponents are maximised
-with all earlier ones fixed. Maximising a *sum* of exponents is wrong: the graph
+Maximality is lexicographic in the graph's canonical order (`Graph.canonical_ops`: by depth from the inputs, not
+the order ops were added in): each op's exponents are maximised with all earlier ones fixed. Maximising a *sum* of exponents is wrong: the graph
 has reparameterisation symmetries (e.g. a norm gain feeding three projections can
 shrink while all three weights grow), and a sum rewards making an upstream tensor
 vanish so that downstream parameters get larger. Upstream-first means no tensor is
@@ -1140,8 +1140,8 @@ def _noise_terms(op: Op, xs: list, dxs: list, frozen, ctx, channel) -> list:
 
 
 def _objective_order(graph: Graph, zero: set[str], streams=frozenset()) -> list[Var]:
-    """Lexicographic maximisation order: graph order, which is the network's upstream-first order except inside a
-    residual stream. A stream's ops are one representative block standing for all L of them, and every block but the
+    """Lexicographic maximisation order: the canonical op order (`Graph.canonical_ops`), which is the network's
+    upstream-first order except inside a residual stream. A stream's ops are one representative block standing for all L of them, and every block but the
     first reads the change the earlier blocks' updates made to the stream. In the unrolled network those updates come
     before the init scales of the ops that read the stream, so its init-map and grown-map changes
     (``Var("Sprop", stream)`` and ``Var("S", stream)``) are maximised where the stream starts, before the block's own
@@ -1149,7 +1149,8 @@ def _objective_order(graph: Graph, zero: set[str], streams=frozenset()) -> list[
     would take the value only the first block can afford (its input may not move, e.g. after frozen layers), capping
     the stream's change for the others: a lazy stack (docs/findings.md 2026-10-02). The maximised change must be one
     the stream's own update terms attain; `_solve` lowers it to the attained change if not. ``streams``: the streams
-    whose change is ordered (`derive` leaves them out where graph order already attains it: the same optimum).
+    whose change is ordered (`derive` leaves them out where op order already attains it: the same optimum).
+    A parameter's variables come at its first use in that order, its most upstream one.
 
     By the same argument, a block's parameters that act only on what earlier blocks wrote into the stream (e.g. a
     multi-stream mixing, which moves the stream only through its deviation from its mean over streams:
@@ -1165,7 +1166,7 @@ def _objective_order(graph: Graph, zero: set[str], streams=frozenset()) -> list[
         if p.trainable:
             order.append(Var("mu", p.name))
 
-    for op in graph.ops:
+    for op in graph.canonical_ops():
         if primitives.of(op).stream_role == "start" and op.output.name in streams:
             order.extend((Var("Sprop", op.output.name), Var("S", op.output.name)))
         p = op.param
@@ -1183,9 +1184,10 @@ def _objective_order(graph: Graph, zero: set[str], streams=frozenset()) -> list[
 
 def _deferred_params(graph: Graph) -> dict[int, list[str]]:
     """id(op) -> the parameters ordered right after that op (`Primitive.deferred_inputs`): those upstream of its
-    deferred inputs within its stream's block and not upstream of its other inputs, in graph order."""
+    deferred inputs within its stream's block and not upstream of its other inputs, in canonical order."""
     out: dict[int, list[str]] = {}
-    for op in graph.ops:
+    ops = graph.canonical_ops()
+    for op in ops:
         inputs = primitives.of(op).deferred_inputs(op)
         if not inputs:
             continue
@@ -1194,7 +1196,7 @@ def _deferred_params(graph: Graph) -> dict[int, list[str]]:
         keep = upstream_params([t for i, t in enumerate(op.inputs) if i not in inputs])
         late = upstream_params([op.inputs[i] for i in inputs], within=block) - keep
         names: list[str] = []
-        for o in graph.ops:
+        for o in ops:
             if o.param is not None and o.param.name in late and o.param.name not in names:
                 names.append(o.param.name)
         out[id(op)] = names
@@ -2166,7 +2168,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             if streams and _same_scales(derivation, _solve(graph, assumptions, init_independent_of, known, zero,
                                                            fixed, grown, frozenset(), pinned_factors=pinned_factors,
                                                            hold_inits=hold_inits)):
-                streams = frozenset()     # graph order already attains every stream's maximal change: same optimum
+                streams = frozenset()     # op order already attains every stream's maximal change: same optimum
             # the coupled rules may move a stream's start: its trained reads are re-read from them until they settle
             for _ in range(MAX_FIXED_POINT_ITERATIONS):
                 since = _Since()

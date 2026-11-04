@@ -4,7 +4,6 @@ head's multiplier c). Expected values come from the derivation with the multipli
 user's module (`validate.module_conformance`) under both rule sets."""
 import copy
 import os
-from dataclasses import replace
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
@@ -100,17 +99,15 @@ def test_the_absorbed_head_multiplier_is_a_placement(optimizer, aux):
 
 def test_the_placement_does_not_depend_on_which_use_comes_first():
     """Each use of a tied weight is held fixed in turn and the difference moved so the weight's own scale does not
-    change: with the dense head's ops put before the embedding (still a topological order) the derivation's placement
-    is the same, both heads' multipliers carried by their norms. (The base derivation is the original graph's: deriving
-    the reordered graph itself gives other scales, an op-order dependence of `derive_for`, docs/findings.md.)"""
+    change: with the dense head's ops put before the embedding (still a topological order) the reordered graph's
+    derivation and placement are the original's, both heads' multipliers carried by their norms."""
     model = trace(TwoReads, lambda _m: (torch.randint(0, V, (8, T)), torch.randn(8, T, 4)), (8, 16),
                   {"tokens": "BT", "x": "BTF"})
     reordered = copy.deepcopy(model.graph)
     dense = [i for i, op in enumerate(reordered.ops) if op.output.name in ("fx.weight", "lm")]
     reordered.ops[:] = reordered.ops[dense[0]:dense[1] + 1] + reordered.ops[:dense[0]] + reordered.ops[dense[1] + 1:]
     assert reordered.ops[0].output.name == "fx.weight"
-    derivation = derive_for(model.graph, ADAM)
-    found = [placements(replace(derivation, graph=graph), ADAM) for graph in (model.graph, reordered)]
+    found = [placements(derive_for(graph, ADAM), ADAM) for graph in (model.graph, reordered)]
     assert found[0] == found[1]
     (placement,) = found[0]
     f = placement.sites["lm"][1]
