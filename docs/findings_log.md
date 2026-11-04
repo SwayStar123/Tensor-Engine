@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-04 — Adam-mini's one-use block step has a closed form; Adafactor's 8-use gap is the draw's too-uniform rows
+
+Both pinned first-step gaps (mlp depth 2, gelu, 32/128/10) are the drawn step's i.i.d. Gaussian entries. Adam-mini
+batch 1: row blocks on G = k delta x^T step sign(delta_i) x sqrt(n) / ||x||, so the gain is |k| ||delta||_1 sqrt(n)
+||x||_2 exactly; the draw read ||delta||_1 / ||delta||_2 on 10 Gaussian entries where the readout's softmax residual
+has E|delta| / rms 0.60, not 0.80. Now a closed form (`step_constants.block_rank_one_step`): held-out seeds 100-169,
+`W_out` 1.26 -> 0.99, `W_h1` 1.21 -> 1.00, `W_in` (lookup columns) 1.01 -> 1.00 (se ≤ 0.023). Adafactor batch 8
+`W_h1`: ||G||_F is right (predicted E||G||^2 within 4%); the gain per ||G||_F is 118 drawn, 97 measured. For K <<
+rows, cols the factored gain is ~ sqrt(mn) rho_r rho_c ||G||_F, rho = E||a|| / sqrt(E||a||^2) of a row's (column's)
+8-use vector: 0.97 each for Gaussian entries, measured 0.89 (signals) and 0.88 (inputs), giving 101 against 97 (4%
+finite size, as the Gaussian draw's 118 against 120). Entry kurtosis alone (5.9, 7.3, Gamma-matched) gives 0.93 and
+0.91; the rest is a scale each row and column shares across uses (fixed weights, gelu's mean), which the law does
+not carry. Stated in `DRAWN_STEP` with its size; the pin stays.
+
 ## 2026-11-04 — Most named conformance opt-outs were seed noise
 
 Conformance now gates each slope (the mean per-seed log-slope, paired se) at a named finite-size allowance plus k se

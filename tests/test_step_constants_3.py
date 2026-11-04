@@ -24,6 +24,7 @@ from tests.step_constants_cases import (
     test_sign_orthogonal_takes_the_sign_outer_product_on_one_use,
     test_post_second_moment_first_step_is_each_block_at_unit_rms,
     test_an_entry_moment_first_step_is_the_sign_step_with_the_inners_agreement,
+    test_a_block_step_on_one_use_is_the_closed_form_of_its_signals_law,
     test_one_use_direction_is_what_the_executed_step_does,
     test_one_use_mis_declarations_fail_the_check,
     test_keeps_sign_is_what_the_executed_step_does,
