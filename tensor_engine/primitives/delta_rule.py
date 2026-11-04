@@ -18,7 +18,8 @@ unnormalised sum over the effective memory of positions (like `attend` without t
 both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT), aligned once trained. The memory is the
 op's ``memory``, a given scaling (default fixed: a decay bounded away from 1, or the erasure's), not derived. With
 erasure the transition is a contraction exactly when beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): the rule
-requires beta ||k||^2 = O(1). The state is at most memory x write (claims.DELTA_RULE_STATE_BOUND); the gradients are
+requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the key's length against O(1) (an erasure
+that vanishes is degenerate). The state is at most memory x write (claims.DELTA_RULE_STATE_BOUND); the gradients are
 the exact vector-Jacobian products of the read and of one step (claims.DELTA_RULE_BACKWARD_*).
 """
 from __future__ import annotations
@@ -34,10 +35,10 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
-                        Item, Le, Let, Need, Not, Or, Ref, Regime, Require, Str, Sum, SumGains, Term, Under, claim,
+                        Item, Le, Let, Need, Not, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under, claim,
                         present, present_, str_eq)
 from ..rulelang import semantics
-from .base import Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed
+from .base import Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, rescaled
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -101,13 +102,25 @@ def _memory_gain(how) -> If:
     return If(str_eq(how, "aligned"), Term(MOMENT, 0, 2), Term(MOMENT, 1, 2))
 
 
+def _contraction(beta: Expr, k: Expr) -> Require:
+    return Require(present("DELTA_RULE_CONTRACTION", beta=beta, k=k, size=KEY_SIZE),
+                   "{name}: beta ||k||^2 = O(1) keeps the delta rule's transition a contraction "
+                   "(claims.DELTA_RULE_CONTRACTION)")
+
+
+# the erasure beta ||k||^2 reads the write strength and the key's length against O(1), not saturating (`_contraction`
+# bounds them): either vanishing makes the erasure vanish, which the derivation reports (`EFFECTIVE_MEMORY` reads it
+# Theta(1)). ||k|| = entry scale x dk^(1/2), the root of an aligned sum of dk squares, written with the independent
+# sum's gain, whose literal is dk^(1/2).
+# The key is a divisor: `KEY_STEP` reads its forward scale negatively (exact where its path is single-term).
+ERASURE = Do(Regime("k", "key length", False, _gain(KEY_SIZE, "independent"), divisor=True),
+             If(present_(Item("input", "beta")), Regime("beta", "write strength", False), NOTHING))
+
+
 COHERENT = Or(Flag("same_inputs"), Flag("init_coherent"))      # q and k are one tensor, or coherent at init
 FORWARD = Do(
     If(present_(Item("input", "decay")), Regime("decay", "decay"), NOTHING),
-    Do(If(Flag("erase"),
-          Require(claim("DELTA_RULE_CONTRACTION", beta=WRITE, k=KEY, size=KEY_SIZE),
-                  "{name}: beta ||k||^2 = O(1) keeps the delta rule's transition a contraction "
-                  "(claims.DELTA_RULE_CONTRACTION)"), NOTHING),
+    Do(If(Flag("erase"), Do(ERASURE, _contraction(WRITE, KEY)), NOTHING),
        claim("DELTA_RULE_UNROLL", beta=WRITE, q=QUERY, k=KEY, v=VALUE,
              key_sum=If(COHERENT, _gain(KEY_SIZE, "aligned"), _gain(KEY_SIZE, "independent")),
              # the memory sum: CLT at init, the Cauchy-Schwarz bound where scores and values meet
@@ -127,7 +140,13 @@ def _unroll(**changed) -> Claim:
 
 # first order in the inputs' changes, learned ones aligned with what the sums read; the state's scale is memory x write
 STATE = Term(claim("DELTA_RULE_STATE_BOUND", memory=Ref("memory"), write=Sum(WRITE, KEY, VALUE)), 0, 1)
-DELTA = Let("key", _gain(KEY_SIZE, Str("activation_alignment")),
+# the trained transition stays a contraction: (beta + dbeta) ||k + dk||^2 = O(1) term by term (the forward's at init)
+TRAINED_CONTRACTION = Do(_contraction(WRITE, _change("k")),
+                         Do(_contraction(_change("beta"), KEY), _contraction(_change("beta"), _change("k"))))
+# the erasing key moves by at most its own scale: `FIRST_ORDER_CHANGE`'s premise (the key a divisor: `ERASURE`). Only
+# the erasure is nonlinear in k (beta k k^T in every transition), so only there does dk > k leave the first-order reading
+KEY_STEP = Require(Sub(_change("k"), KEY), "{name}: the delta rule's erasing key changes by at most its own scale")
+CHANGE = Let("key", _gain(KEY_SIZE, Str("activation_alignment")),
             Let("memory", _memory_gain(Str("activation_alignment")),
                 Let("state", STATE, Cat(
                     *(_unroll(**{name: _change(name)}) for name in ("q", "k", "v", "beta")),
@@ -138,6 +157,7 @@ DELTA = Let("key", _gain(KEY_SIZE, Str("activation_alignment")),
                         Sum(QUERY, Ref("key"), Ref("memory"), _change("k"), WRITE, KEY, Ref("key"), Ref("state")),
                         Sum(QUERY, Ref("key"), Ref("memory"), _change("beta"), KEY, KEY, Ref("key"), Ref("state"))),
                         NOTHING)))))
+DELTA = Do(If(Flag("erase"), Do(KEY_STEP, TRAINED_CONTRACTION), NOTHING), CHANGE)
 
 
 # the decay has no key channel (one per head): its size falls below the query's
@@ -234,8 +254,8 @@ class DeltaRule(Primitive):
         (`_read_sum`); backward (`backward_sum`, claims.DELTA_RULE_BACKWARD_*), the state gradient's sum over the
         memory, the query's S do, the key's G v, the write strength's and a per-channel decay's over dv, the value's
         G^T k, the write strength's and the erasure's k^T G over dk, a scalar decay's (`SCALAR_DECAY`) over dk x dv.
-        The shipped executor (`torch_ops.delta_rule`) runs the scan in float32: these describe a kernel accumulating in
-        the run's format."""
+        The shipped executor (`torch_ops.delta_rule`) runs the scan in at least float32: these describe a kernel
+        accumulating in the run's format."""
         key_size, value_size, memory = (semantics.quantity(e, op) for e in (KEY_SIZE, VALUE_SIZE, MEMORY))
         slots = {slot: gradient_formed(op, d, i) for i, slot in enumerate(op.attrs["slots"])}
         erase = op.attrs["erase"]
@@ -307,6 +327,15 @@ class DeltaRule(Primitive):
                     f"whose primitive rule establishes the float32 contraction gap {certificate.gap:g}",)
         return (f"{op.output.name}: delta_rule growing memory {memory} is unresolved: the decay gate's "
                 "primitive rule does not establish a contraction gap",)
+
+    def rescaling(self, op):
+        # o = sum_s beta_s (q . Phi k_s) v_s: degree one in q, v, k and beta; the erasure's I - beta k k^T ties k and
+        # beta (beta k^2 fixed), and pins k without a beta slot; the decay enters Phi's products: pinned
+        index = {slot: i for i, slot in enumerate(op.attrs["slots"])}
+        tied = op.attrs["erase"] and "beta" in index
+        free = ("q", "v") if op.attrs["erase"] and not tied else ("q", "v", "k", "beta")
+        ties = ({index["k"]: 2, index["beta"]: 1},) if tied else ()
+        return rescaled(op, {index[slot]: 1 for slot in free if slot in index}, ties)
 
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions

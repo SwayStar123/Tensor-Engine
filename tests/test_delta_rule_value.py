@@ -1,0 +1,212 @@
+"""The delta rule's value projection: why a hidden-to-hidden v gets a readout-like rule, measured on the user's module.
+
+The read o_t = sum_s beta_s (q_t . Phi(t, s) k_s) v_s is bilinear in (q, v): W_q c, W_v / c is an exact symmetry of
+the loss (`DeltaRule.rescaling`), so the engine's point (q hidden, v init n^-1 / lr n^-3/2 under Adam, against a
+normalised key's Theta(n^(1/2)) trained score) and the exchanged one (v hidden, q small) are one gauge orbit; the
+lexicographic solve picks the point by graph order. An erasing scan needs beta ||k||^2 = O(1) once trained as at init,
+so an unnormalised key gets a normalised key's scale, and reads it Theta(1): a key the order shrinks until the erasure
+vanishes is reported.
+"""
+import math
+from dataclasses import replace
+
+import pytest
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from tensor_engine import ADAM, derive_for, lint, parameterize, trace
+from tensor_engine.primitives import of
+from tensor_engine.primitives.base import slots
+from tensor_engine.rescaling import gauges, kernel
+from tensor_engine.torch_ops import delta_rule  # bare name: fx autowrap sees module globals only
+from tests.slope_null import band, slopes
+from tests.test_liveness import delta_graph
+
+V, T, HEADS = 32, 4, 2
+LAYOUTS = {"tokens": "BT"}
+RATIOS = (1, 2, 4, 8)
+BASE = 64       # widths 64..512 with one sequence of T tokens: n >> tokens, the sign update's asymptotic regime
+
+
+class Mixer(nn.Module):
+    """Gated DeltaNet's read through the engine's `delta_rule` op; ``order``: the order the projections run in."""
+
+    def __init__(self, w, erase=True, decay=True, normalize=True, order="qvk"):
+        super().__init__()
+        self.erase, self.normalize, self.order = erase, normalize, order
+        self.q, self.k, self.v, self.o = (nn.Linear(w, w, bias=False) for _ in range(4))
+        self.b = nn.Linear(w, HEADS, bias=False) if erase else None
+        self.g = nn.Linear(w, w, bias=False) if decay else None
+
+    def forward(self, x):
+        b, t, w = x.shape
+        shape = (b, t, HEADS, w // HEADS)
+        projected = {name: getattr(self, name)(x).view(shape) for name in self.order}
+        q, k, v = projected["q"], projected["k"], projected["v"]
+        if self.normalize:
+            k = F.normalize(k, dim=-1)
+        beta = None if self.b is None else torch.sigmoid(self.b(x))
+        decay = None if self.g is None else torch.sigmoid(self.g(x)).view(shape)
+        return self.o(delta_rule(q, k, v, decay, beta, erase=self.erase).reshape(b, t, w))
+
+
+class LM(nn.Module):
+    def __init__(self, w, **mixer):
+        super().__init__()
+        self.emb, self.norm, self.head = nn.Embedding(V, w), nn.LayerNorm(w), nn.Linear(w, V, bias=False)
+        self.mixer = Mixer(w, **mixer)
+
+    def forward(self, tokens):
+        h = self.emb(tokens)
+        return self.head(h + self.mixer(self.norm(h)))
+
+
+def example(_model):
+    return (torch.randint(0, V, (1, T)),)
+
+
+@pytest.fixture
+def float64():
+    previous = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    yield
+    torch.set_default_dtype(previous)
+
+
+def derived(**mixer):
+    build = lambda w: LM(w, **mixer)       # noqa: E731
+    traced = trace(build, example, (BASE, 2 * BASE), LAYOUTS)
+    d = derive_for(traced.graph, ADAM)
+    return build, traced, d, parameterize(d, ADAM)
+
+
+def measured(build, traced, d, rules):
+    return slopes(build, example, traced, d, rules, ADAM, ratios=RATIOS, allow_unobservable=True)
+
+
+def within(result, key) -> bool:
+    engine, values = result[key]
+    return abs(values.mean() - engine) <= band(values)
+
+
+def with_rule(rules, name, source, *fields):
+    """``rules`` with parameter ``name``'s ``fields`` taken from ``source``'s rule."""
+    return {**rules, name: replace(rules[name], **{f: getattr(rules[source], f) for f in fields})}
+
+
+FIELDS = ("init_std", "lr", "eps", "weight_decay")
+Q, K, VALUE, OUT = "mixer.q.weight", "mixer.k.weight", "mixer.v.weight", "mixer.o.weight"
+
+
+@pytest.mark.parametrize("erase", [False, True])
+@pytest.mark.parametrize("decay", [None, "channel", "head"])
+@pytest.mark.parametrize("beta", [False, True])
+def test_the_rescaling_rule_holds_on_the_executed_scan(erase, decay, beta):
+    """Random positive factors on the slots satisfying the rule's ties give f(c . x) = prod c^a f(x) to float64
+    precision, with the erasure's k / beta tie exercised when both are present."""
+    (op,) = [op for op in delta_graph(erase, decay, beta).ops if op.kind == "delta_rule"]
+    rule = of(op).rescaling(op)
+    present = slots(op)
+    basis = kernel([[tie.get(s, 0) for s in present] for tie in rule.ties], len(present))
+    gen = torch.Generator().manual_seed(0)
+    shapes = {"q": (2, T, HEADS, 5), "k": (2, T, HEADS, 5), "v": (2, T, HEADS, 3), "beta": (2, T, HEADS),
+              "decay": (2, T, HEADS, 5) if decay == "channel" else (2, T, HEADS)}
+    xs = [torch.rand(shapes[slot], generator=gen, dtype=torch.float64) * (1 if slot in ("beta", "decay") else 2) - (
+        0 if slot in ("beta", "decay") else 1) for slot in op.attrs["slots"]]
+    weights = torch.randn(len(basis), generator=gen, dtype=torch.float64).tolist()
+    factor = [math.exp(sum(float(v[i]) * r for v, r in zip(basis, weights))) for i in range(len(present))]
+
+    def run(inputs):
+        named = dict(zip(op.attrs["slots"], inputs))
+        return delta_rule(named["q"], named["k"], named["v"], named.get("decay"), named.get("beta"), erase=erase)
+
+    out = run(xs)
+    expected = out * math.prod(factor[s] ** float(a) for s, a in rule.degrees.items())
+    assert torch.allclose(run([x * c for x, c in zip(xs, factor)]), expected, rtol=1e-10, atol=0)
+    assert {op.attrs["slots"][s] for s in rule.homogeneous} == (
+        {"q", "v"} if erase else {"q", "v", "k"} | ({"beta"} if beta else set()))
+
+
+def test_the_query_value_exchange_is_a_reported_exact_gauge(float64):
+    """The gauge analysis finds W_q c, W_v / c from the scan's rule, and the module's logits are invariant to it."""
+    build, traced, _, _ = derived()
+    found = [v for g in gauges(traced.graph, ADAM) for v in g.basis]
+    assert any(set(v) == {Q, VALUE} and v[Q] == -v[VALUE] for v in found), found
+    torch.manual_seed(0)
+    model, (tokens,) = build(BASE), example(None)
+    before = model(tokens)
+    with torch.no_grad():
+        model.mixer.q.weight.mul_(7.0)
+        model.mixer.v.weight.div_(7.0)
+    assert torch.allclose(model(tokens), before, rtol=1e-12, atol=1e-14)
+
+
+def test_graph_order_picks_the_point_on_the_orbit(float64):
+    """Running v's projection first swaps q's and v's rules and changes no other: the solve's upstream-first order
+    breaks the tie between the two siblings, along the exchange gauge."""
+    _, _, _, query_first = derived()
+    _, _, _, value_first = derived(order="vqk")
+    swap = {Q: VALUE, VALUE: Q}
+    for name, rule in query_first.items():
+        other = value_first[swap.get(name, name)]
+        assert [getattr(rule, f) for f in FIELDS] == [getattr(other, f) for f in FIELDS], name
+    assert query_first[VALUE].init_std != query_first[Q].init_std
+
+
+@pytest.fixture(scope="module")
+def gated():
+    previous = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    try:
+        build, traced, d, rules = derived()
+        yield build, traced, d, rules, measured(build, traced, d, rules)
+    finally:
+        torch.set_default_dtype(previous)
+
+
+def test_value_and_mixer_slopes_match_the_engine(gated):
+    """v's forward and change, and the mixer output's, measured at four widths within the calibrated band; the mixer
+    output's change is Theta(1): the update is maximal."""
+    *_, result = gated
+    for key in (("forward", VALUE), ("delta", VALUE), ("forward", OUT), ("delta", OUT)):
+        assert within(result, key), (key, result[key])
+    assert result["delta", OUT][0] == 0
+
+
+def test_a_hidden_value_rule_is_detected_and_the_exchanged_point_is_not(gated, float64):
+    """v with q's (hidden) rule: v's forward and change and the mixer output's change leave the band (the output's
+    change grows like the trained score, n^(1/2)). The exchanged point (q's and v's rules swapped) moves the mixer
+    output exactly as the engine's does."""
+    build, traced, d, rules, _ = gated
+    hidden = measured(build, traced, d, with_rule(rules, VALUE, Q, *FIELDS))
+    for key in (("forward", VALUE), ("delta", VALUE), ("delta", OUT)):
+        assert not within(hidden, key), (key, hidden[key])
+    swapped = {**rules, Q: with_rule(rules, Q, VALUE, *FIELDS)[Q], VALUE: with_rule(rules, VALUE, Q, *FIELDS)[VALUE]}
+    exchanged = measured(build, traced, d, swapped)
+    for key in (("forward", OUT), ("delta", OUT)):
+        assert within(exchanged, key), (key, exchanged[key])
+
+
+def test_an_unnormalised_erasing_key_is_kept_a_contraction_once_trained(float64):
+    """Erasure with an unnormalised key projected first (it takes the largest scale the contraction allows): the
+    derived key change keeps beta ||k + dk||^2 = O(1) (entries n^-1/2, as at init), measured within the band; the key
+    at q's (hidden) lr moves like n^0 and is detected."""
+    build, traced, d, rules = derived(normalize=False, order="kqv")
+    result = measured(build, traced, d, rules)
+    assert within(result, ("delta", K)), result["delta", K]
+    fast = measured(build, traced, d, with_rule(rules, K, Q, "lr"))
+    assert not within(fast, ("delta", K)), fast["delta", K]
+
+
+def test_an_erasure_the_projection_order_makes_vanish_is_reported(float64):
+    """An unnormalised erasing key projected after q and v: the solve shrinks it until beta ||k||^2 vanishes, and the
+    derivation (a degenerate issue) and lint (a vanishing finding) report the scan's key length read. Projected first,
+    the same key keeps every read of the scan Theta(1) and nothing is reported."""
+    _, traced, d, _ = derived(normalize=False, order="qvk")
+    assert any("key length" in issue for issue in d.issues), d.issues
+    assert any(f.kind == "vanishing" and "key length" in f.reason for f in lint(traced, ADAM))
+    _, traced, d, _ = derived(normalize=False, order="kqv")
+    assert not d.issues
+    assert all(ray is None for read, ray in d.regimes().items() if read.kind == "delta_rule")
+    assert not [f for f in lint(traced, ADAM) if f.kind in ("vanishing", "conflict")]

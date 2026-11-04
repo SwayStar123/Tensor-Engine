@@ -30,15 +30,18 @@ ACTIVATIONS = torch_functions()      # name -> executed function (`activations.A
 
 def delta_rule(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, decay: torch.Tensor | None = None,
                beta: torch.Tensor | None = None, erase: bool = True) -> torch.Tensor:
-    """The gated delta-rule scan, computed in float32 as required by the recurrent state."""
+    """The gated delta-rule scan, computed in its inputs' promoted dtype, at least float32 (the recurrent state)."""
     B, T, dk, dv = q.shape[0], q.shape[1], q.shape[-1], v.shape[-1]
     lead = tuple(q.shape[2:-1])
     H = math.prod(lead)
-    qf, kf = q.reshape(B, T, H, dk).float(), k.reshape(B, T, H, dk).float()
-    vf = v.reshape(B, T, H, dv).float()
-    af = None if decay is None else decay.reshape(B, T, H, -1).float()
-    bf = None if beta is None else beta.reshape(B, T, H, 1, 1).float()
-    state = torch.zeros(B, H, dk, dv, dtype=torch.float32, device=q.device)
+    dtype = torch.float32
+    for x in (q, k, v, decay, beta):
+        dtype = dtype if x is None else torch.promote_types(dtype, x.dtype)
+    qf, kf = q.reshape(B, T, H, dk).to(dtype), k.reshape(B, T, H, dk).to(dtype)
+    vf = v.reshape(B, T, H, dv).to(dtype)
+    af = None if decay is None else decay.reshape(B, T, H, -1).to(dtype)
+    bf = None if beta is None else beta.reshape(B, T, H, 1, 1).to(dtype)
+    state = torch.zeros(B, H, dk, dv, dtype=dtype, device=q.device)
     outs = []
     for t in range(T):
         if af is not None:

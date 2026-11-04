@@ -258,19 +258,21 @@ def _softmax_graph() -> Graph:
     return g
 
 
-@pytest.mark.parametrize("kind, graph, whats, saturates", [
-    ("act", lambda: _act_on("gelu", ONE), ("input",), True),
-    ("norm", lambda: _norm_on(ONE), ("input",), False),
-    ("softmax", _softmax_graph, ("input",), True),
-    ("pool", lambda: PRIMITIVES["pool"].conformance_case().graph(), ("logits", "positional bias"), True),
-    ("sink_softmax", lambda: PRIMITIVES["sink_softmax"].conformance_case().graph(), ("input", "sink logit"), True),
-    ("delta_rule", lambda: PRIMITIVES["delta_rule"].conformance_case().graph(), ("decay",), True),
-    ("sinkhorn", lambda: PRIMITIVES["sinkhorn"].conformance_case().graph(), ("input",), True),
+@pytest.mark.parametrize("kind, graph, reads", [     # reads: (what, saturates)
+    ("act", lambda: _act_on("gelu", ONE), (("input", True),)),
+    ("norm", lambda: _norm_on(ONE), (("input", False),)),
+    ("softmax", _softmax_graph, (("input", True),)),
+    ("pool", lambda: PRIMITIVES["pool"].conformance_case().graph(), (("logits", True), ("positional bias", True))),
+    ("sink_softmax", lambda: PRIMITIVES["sink_softmax"].conformance_case().graph(),
+     (("input", True), ("sink logit", True))),
+    ("delta_rule", lambda: PRIMITIVES["delta_rule"].conformance_case().graph(),
+     (("decay", True), ("key length", False), ("write strength", False))),
+    ("sinkhorn", lambda: PRIMITIVES["sinkhorn"].conformance_case().graph(), (("input", True),)),
 ])
-def test_every_regime_primitive_declares_its_reads(kind, graph, whats, saturates):
+def test_every_regime_primitive_declares_its_reads(kind, graph, reads):
     d = derive_for(graph(), ADAM)
     assert {(r.what, r.saturates, r.attained, r.enforced) for r in d.reads if r.kind == kind} == {
-        (what, saturates, True, saturates) for what in whats}
+        (what, saturates, True, saturates) for what, saturates in reads}
 
 
 def test_regime_declarations_drive_the_runtime_reads():
