@@ -15,7 +15,7 @@ import torch
 from tensor_engine import ADAM, DUAL, MUON, derive_for
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import DEEPSEEK_V41, HYPERP, MOONLIGHT, PRESETS
-from tensor_engine.parameterize import format_table, parameterize
+from tensor_engine.parameterization import format_table, parameterize
 
 OPTIMIZERS = {"adam": ADAM, "muon": MUON, "dual": DUAL, "hyperp": HYPERP, "moonlight": MOONLIGHT,
               "deepseek_v41": DEEPSEEK_V41}

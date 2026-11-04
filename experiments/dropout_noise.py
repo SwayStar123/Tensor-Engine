@@ -32,7 +32,7 @@ import torch.nn.functional as F
 
 from tensor_engine import Mono
 from tensor_engine.calculus import ADAM
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer

@@ -12,7 +12,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.calculus import Chain, Orthogonal
-from tensor_engine.damping import damping
+from tensor_engine.step_damping import damping
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.linear_filter import Filter

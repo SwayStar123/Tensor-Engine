@@ -411,7 +411,7 @@ by a few large files, so neither percentage is a fraction of engine behavior pro
 
 | Path | Contents |
 |---|---|
-| `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterize` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `codegen` (the rules as a standalone file), `torch_model` / `torch_optim` (execution), `claims/` (the formal claims). |
+| `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterization` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `codegen` (the rules as a standalone file), `torch_model` / `torch_optim` (execution), `claims/` (the formal claims). |
 | `tensor_engine/` (analysis) | `roles` (residual streams and per-row sphere sides, read from graph structure), `provenance` (Tensor Programs bookkeeping: where each vector came from), `onset` (which tensors and updates are zero at which step), `capture` (Muon's input-capture obligations), `nondegeneracy` (when each rate switches on, and the LP rows that witness it), `uniqueness` (whether the derivation follows from the constraints or from the priority order), `param_geometry` (each parameter's operator geometry), `assumptions`, `constants`, `validate` (conformance checks), `lipschitz` (Lipschitz certificates of a model's maps), `lipschitz_growth` (how a certificate's constants grow along each axis). |
 | `tensor_engine/tp/` | The Tensor Programs infinite-width limit of engine graphs: a validation of the engine, never an input to it. |
 | `tensor_engine/` (optimizer execution) | `torch_precond` (the update direction of each calculus transform), `newton_schulz` (Muon's orthogonalisation), `unit_ball` (a norm's ball: value, LMO, projection, dual norm), `max_norm` (DUAL's step in a max of uses' norms), `tangent` (steepest descent on a manifold's tangent space), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `gradient_spectrum` (SOAP's spread), `step_correlation` (lag correlations of executed steps: the weight-decay equilibrium's correlation factor). |
@@ -448,6 +448,7 @@ python -m pytest -n 4 --dist loadfile --basetemp=<dir>                          
 python -m pytest                                                                    # serial
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
 python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
+python -m pytest -n 4 --dist loadfile --changed-since master                        # dev loop: test / tool edits
 # refresh tests/file_times.json from a complete Linux run (the execution golden is made on Windows)
 python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
@@ -464,6 +465,9 @@ them): `lean` runs `lake`, `slow` takes more than about 10 s.
 task PRs run `reduced` (every sublayer kind of a block once, `experiments.models.frontier.REDUCED`; the structural bug
 classes are listed in `tests/frontier_replicas_shared.py`), integration trains `full`. `full_replica` tests assert the
 full replicas' exact configuration and skip under `reduced`.
+`--changed-since REF` (`tools/test_select.py`) runs the test files whose static import closure holds a file changed
+since REF, every file for a non-Python change: a dev-loop convenience, never a substitute for the fast tier or suite.
+It helps for edits to tests, tools and experiments; an engine edit selects every file (`graph` reaches the engine).
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
 tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; instead fetch the

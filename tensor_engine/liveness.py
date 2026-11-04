@@ -26,7 +26,7 @@ from . import roles
 from .assumptions import Stated
 from .exponents import ONE
 from .graph import Dim
-from .parameterize import Rule
+from .parameterization import Rule
 from .primitives import of
 from .primitives.base import ALL, ANY
 from .primitives.dependence import Step, varying

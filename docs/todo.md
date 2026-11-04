@@ -38,7 +38,7 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      every k. Extend the range or state it.
 3. **Code smell.**
    - Manifolds dispatched by `"stiefel"` / `"spectral_ball"` strings (torch_optim.py:114, :172; tangent.py:43;
-     lipschitz.py:694); damping.py:142 restates `Manifold.noise_powers`. Move retraction, checks and degree onto
+     lipschitz.py:694); step_damping.py:142 restates `Manifold.noise_powers`. Move retraction, checks and degree onto
      `Constraint` / `Manifold`.
    - Ops selected by concrete class outside their rules: own_rows.py:93 (`Linear.kind`), primitives/base.py:635
      (`isinstance(self, Gather)`).

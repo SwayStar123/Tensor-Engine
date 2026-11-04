@@ -31,6 +31,7 @@ import json
 import os
 import platform
 import statistics
+import subprocess
 import sys
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -48,8 +49,10 @@ import torch
 from tests import cached, disk_cache
 from tests.prebuild import Prebuild, cache_root
 from tests.lean_runner import LEAN_SKIP_REASON
+from tools import test_select
 
 ROOT = Path(__file__).parent.parent
+CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test files to collect
 FILE_TIMES = Path(__file__).with_name("file_times.json")
 
 # tests that take more than ~10 s, measured under `-n 4 --dist loadfile` on 4 cores in the full run and in the run
@@ -261,7 +264,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
 
 # files whose own-process peak RSS exceeds 2 GB: overlapping ones were OOM-killed, so under `--dist loadfile` they
 # share one scope
-HEAVY = frozenset(f"tests/{name}" for name in (
+HEAVY = frozenset(f"tests/{name}" for name in (  # test-select: names only
     "test_claims_blocks.py",
     "test_copy_sum.py",
     "test_release_train.py",
@@ -271,8 +274,8 @@ HEAVY_SCOPE = "heavy files"
 
 # files that read the disk-cached rulecheck corpus (`tests.disk_cache`): every shard running one builds it again, so
 # `--shard` puts them all in one shard; a run selecting one builds it in the background from the start (`Prebuild`)
-SHARED_BUILD = frozenset(file.relative_to(ROOT).as_posix()
-                         for file in ROOT.glob("tests/test_rulecheck_differential_attributes_*.py"))
+SHARED_BUILD = frozenset(file.relative_to(ROOT).as_posix() for file in ROOT.glob(  # test-select: names only
+    "tests/test_rulecheck_differential_attributes_*.py"))
 SHARED_BUILD_UNIT = "shared build"
 
 
@@ -284,6 +287,8 @@ def pytest_addoption(parser):
                      help="with --write-file-times: a test that is known to fail here; the run must fail exactly these")
     parser.addoption("--replicas", choices=("full", "reduced"), default="full",
                      help="frontier replicas the replica tests use: full (trains, default) or reduced (task PRs)")
+    parser.addoption("--changed-since", metavar="REF",
+                     help="collect only the test files a change since the git REF can affect (tools/test_select.py)")
 
 
 def pytest_report_header(config):
@@ -293,7 +298,8 @@ def pytest_report_header(config):
 # (flag, option destination) of what makes a run partial; the cache options exist only with the cacheprovider plugin
 PARTIAL_RUN_OPTIONS = (("--shard", "shard"), ("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "maxfail"),
                        ("--lf", "lf"), ("--ff", "failedfirst"), ("--nf", "newfirst"), ("--sw", "stepwise"),
-                       ("--sw-skip", "stepwise_skip"), ("--deselect", "deselect"))
+                       ("--sw-skip", "stepwise_skip"), ("--deselect", "deselect"),
+                       ("--changed-since", "changed_since"))
 
 
 class FileTimes:
@@ -387,6 +393,32 @@ def pytest_configure(config):
             raise pytest.UsageError(f"--write-file-times needs a complete run, not {', '.join(partial)}")
         if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes
             config.pluginmanager.register(FileTimes(config.getoption("expect_failure")))
+    ref = config.getoption("changed_since")
+    if ref is not None:     # computed once, by the controller; the xdist workers get it in their workerinput
+        config.stash[CHANGED_SELECTION] = (config.workerinput["changed_selection"] if hasattr(config, "workerinput")
+                                           else changed_selection(ref))
+
+
+def changed_selection(ref):
+    """The test files a change since ``ref`` can affect (a test file named on the command line runs regardless)."""
+    try:
+        changed = test_select.changed_since(ref, ROOT)
+    except subprocess.CalledProcessError as error:
+        raise pytest.UsageError(f"--changed-since {ref}: {error.stderr.strip()}") from None
+    return test_select.Graph(ROOT).select(changed)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node):
+    if CHANGED_SELECTION in node.config.stash:
+        node.workerinput["changed_selection"] = node.config.stash[CHANGED_SELECTION]
+
+
+def pytest_ignore_collect(collection_path, config):
+    selected = config.stash.get(CHANGED_SELECTION, None)
+    if selected is None or collection_path.parent != ROOT / "tests" or not collection_path.name.startswith("test_"):
+        return None
+    return True if collection_path.relative_to(ROOT).as_posix() not in selected else None
 
 
 def parse_shard(text):
@@ -427,7 +459,8 @@ def shard_units(weights):
 
 
 def suite_files():
-    return [path.relative_to(ROOT).as_posix() for path in (ROOT / "tests").glob("test_*.py")]
+    files = (ROOT / "tests").glob("test_*.py")  # test-select: names only
+    return [path.relative_to(ROOT).as_posix() for path in files]
 
 
 def select_shard(config, items):
@@ -567,22 +600,3 @@ def _clear_caches_after_module():
     yield
     cached.clear()
     release_freed_memory()
-
-
-@pytest.fixture
-def toy_engine(monkeypatch):
-    """The HDiT experiments' engine traces the two width axes only (faster to derive than the registered four)."""
-    import experiments.hdit_transfer as ht
-    from tests.experiment_helpers import toy_bases
-    monkeypatch.setattr(ht, "engine_bases", toy_bases)
-
-
-@pytest.fixture(scope="module")
-def toy():
-    """A real derivation of HDiT's two width axes at the toy protocol (about 15 s; the four-axis one, about 90 s, is
-    slow-marked)."""
-    import experiments.hdit_transfer as ht
-    from tests.experiment_helpers import TOY, toy_bases
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(ht, "engine_bases", toy_bases)
-        return ht.derive_engine(TOY)

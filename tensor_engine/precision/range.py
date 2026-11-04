@@ -19,7 +19,7 @@ from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import Optimizer
 from ..exponents import Mono, Scale
 from ..formats import BlockScaled, Format, floor_log2
-from ..parameterize import Gauge, MultiplierFree
+from ..parameterization import Gauge, MultiplierFree
 from ..sde import B, D, TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
 from .quantity import Open, Quantity, monomial, scheduled, weight_scale

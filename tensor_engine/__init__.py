@@ -2,35 +2,13 @@
 
 Only names in :data:`__all__` are public.
 Other modules (tensor_engine.solve and so on) are importable by path for the repository's
-tests, tools and experiments, but are private by convention.  Torch-backed public
-entry points are loaded on first access so importing :mod:`tensor_engine` stays light.
+tests, tools and experiments, but are private by convention.  Public names load on first
+access (PEP 562): importing :mod:`tensor_engine` loads only `graph` and what it imports (the primitives it installs).
 """
 from importlib import import_module
 
+from . import graph  # noqa: F401  (first: it anchors the import cycle through the primitives it installs)
 from ._version import __version__
-
-from .assumptions import (Assumptions, Beta, BroadcastMean, Coherence, GradientScale, JointLaw, Propagation,
-                          Structure)
-from .capture import Capture, Law, Obligation, Outcome
-from .graph import Graph
-from .init_law import InitLaw
-from .calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
-                       DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, ManifoldPer, ManifoldStep,
-                       MemoryClass, MemoryClocks, Momentum, Optimizer,
-                       Orthogonal, Rotated, SecondMoment,
-                       SpectralBall, Sphere, Stiefel, Transform, Wrapper)
-from .dual import DUAL, Dual
-from .relative import LAMB, LARS, Relative, started_matrices
-from .update_norms import ADAFACTOR, ADAMUON, NORMUON, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
-from .filter_transforms import ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, AdEMAMix, Corrected
-from .geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
-from .parameterize import Gauge, MultiplierFree, Rule, UnitInit, format_table, parameterize
-from .rules_data import LoadedRules, export_rules, load_rules
-from .exponents import Envelope, Mono
-from .sde import (NO_JOINT_DRIFT_DIFFUSION_SCALING, CorrectorStatus, EpsilonResponse, Exposure, SkewBatchRegime,
-                  StationaryResponse, TrainingScale, Undetermined)
-from .solve import Derivation, DerivationError, ParamResult, derive, derive_for
-from .damping import Damping, damping
 
 __all__ = [
     "__version__", "derive", "derive_for", "parameterize", "format_table", "damping", "Damping",
@@ -52,26 +30,50 @@ __all__ = [
     "lipschitz_growth", "min_width", "lint", "Finding", "Precision",
 ]
 
+# submodule -> the public names it defines (literal: tools/test_select.py reads it)
+_EXPORTS = {
+    "assumptions": ("Assumptions", "Beta", "BroadcastMean", "Coherence", "GradientScale", "JointLaw", "Propagation",
+                    "Structure"),
+    "capture": ("Capture", "Law", "Obligation", "Outcome"),
+    "graph": ("Graph",),
+    "init_law": ("InitLaw",),
+    "calculus": ("ADAM", "ADAM_MINI", "LION", "MUON", "SGD", "SHAMPOO", "SHAMPOO2", "SOAP", "Assignment", "Chain",
+                 "DecayRadius", "Elementwise", "Grafted", "Identity", "Kronecker", "Manifold", "ManifoldPer",
+                 "ManifoldStep", "MemoryClass", "MemoryClocks", "Momentum", "Optimizer", "Orthogonal", "Rotated",
+                 "SecondMoment", "SpectralBall", "Sphere", "Stiefel", "Transform", "Wrapper"),
+    "dual": ("DUAL", "Dual"),
+    "relative": ("LAMB", "LARS", "Relative", "started_matrices"),
+    "update_norms": ("ADAFACTOR", "ADAMUON", "NORMUON", "Clipped", "PostSecondMoment", "SignOrthogonal", "UnitRMS"),
+    "filter_transforms": ("ADEMAMIX", "MARS", "MARS_LION", "MARS_SHAMPOO", "AdEMAMix", "Corrected"),
+    "geometry": ("BLOCK_UNIT_RMS", "DEEPSEEK_V41", "HYPERP", "MOONLIGHT", "NGPT", "PRESETS", "SYNTHESIS", "Geometry"),
+    "parameterization": ("Gauge", "MultiplierFree", "Rule", "UnitInit", "format_table", "parameterize"),
+    "rules_data": ("LoadedRules", "export_rules", "load_rules"),
+    "exponents": ("Envelope", "Mono"),
+    "sde": ("NO_JOINT_DRIFT_DIFFUSION_SCALING", "CorrectorStatus", "EpsilonResponse", "Exposure", "SkewBatchRegime",
+            "StationaryResponse", "TrainingScale", "Undetermined"),
+    "solve": ("Derivation", "DerivationError", "ParamResult", "derive", "derive_for"),
+    "step_damping": ("Damping", "damping"),
+    "frontend": ("trace", "Traced"),
+    "errors": ("FrontendError",),
+    "torch_optim": ("EngineOptimizer",),
+    "probes": ("linear_effective_positions", "optimizer_response_fraction"),
+    "linting": ("lint",),
+    "findings": ("Finding",),
+    "precision.lint": ("Precision",),
+}
+_MODULES = ("codegen", "validate", "lipschitz", "lipschitz_growth", "min_width")  # public as whole modules
 # public name -> (module, attribute); attribute None means the module itself
-_LAZY = {"trace": ("frontend", "trace"), "Traced": ("frontend", "Traced"),
-         "FrontendError": ("errors", "FrontendError"),
-         "EngineOptimizer": ("torch_optim", "EngineOptimizer"),
-         "linear_effective_positions": ("probes", "linear_effective_positions"),
-         "optimizer_response_fraction": ("probes", "optimizer_response_fraction"),
-         "codegen": ("codegen", None), "validate": ("validate", None),
-         "lipschitz": ("lipschitz", None), "lipschitz_growth": ("lipschitz_growth", None),
-         "min_width": ("min_width", None),
-         "lint": ("linting", "lint"), "Finding": ("findings", "Finding"),
-         "Precision": ("precision.lint", "Precision")}
+_LAZY = {name: (module, name) for module, names in _EXPORTS.items() for name in names} | {
+    module: (module, None) for module in _MODULES}
 
 
 def __getattr__(name):
-    """Load optional torch-facing public modules and names on first access."""
+    """Load a public name on first access."""
     if name not in _LAZY:
         raise AttributeError(name)
     module, attribute = _LAZY[name]
     try:
-        value = import_module(f".{module}", __name__)
+        value = import_module(f".{module}", __name__)  # test-select: the targets are _EXPORTS and _MODULES
     except ModuleNotFoundError as error:
         if error.name != "torch":
             raise
@@ -81,3 +83,7 @@ def __getattr__(name):
         value = getattr(value, attribute)
     globals()[name] = value
     return value
+
+
+def __dir__():
+    return sorted({*globals(), *__all__})

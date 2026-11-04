@@ -415,7 +415,7 @@ def test_dead_slices_are_reported_per_dim():
 
 def dead_whole(model) -> set[str]:
     """The parameters `lint` finds dead whole in every layer of ``model`` (under ADAM)."""
-    from tensor_engine.parameterize import parameterize
+    from tensor_engine.parameterization import parameterize
     return linting.dead(model, ADAM, parameterize(derive_for(model.graph, ADAM), ADAM))[1]
 
 
@@ -830,7 +830,7 @@ def test_a_softmax_with_another_feature_dim_is_read_dense_under_normalised_weigh
 def unselected_leak(graph, base):
     """Whether `route.carried_selections` reads the logits ``W_router`` dense along the experts, and per position the
     largest executed (float64) gradient of the unselected members' logits relative to the selected ones'."""
-    from tensor_engine.parameterize import parameterize
+    from tensor_engine.parameterization import parameterize
     from tensor_engine.primitives.route import DENSE, carried_selections
     from tensor_engine.torch_model import GraphModel, Shape
     dense = carried_selections(graph, graph.dims["experts"])[id(graph.tensors["W_router"])] == DENSE

@@ -17,7 +17,7 @@ import torch.nn.functional as F
 
 from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
 from tensor_engine.claims import coefficient_certificates as cc
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tests.cached import cache
 from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, lean_file, optimizers
 

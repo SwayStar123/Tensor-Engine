@@ -27,12 +27,25 @@ def test_no_lazy_attribute_is_named_like_a_submodule():
     assert not {name for name, (_, attribute) in tensor_engine._LAZY.items() if attribute is not None} & submodules
 
 
-def test_root_import_loads_neither_scipy_optimize_nor_torch():
-    result = subprocess.run(
-        [sys.executable, "-c", "import sys, tensor_engine; assert not {'scipy.optimize', 'torch'} & set(sys.modules)"],
-        check=False, capture_output=True, text=True,
-    )
-    assert result.returncode == 0, result.stderr
+def test_every_public_name_is_lazy():
+    import tensor_engine
+
+    assert set(tensor_engine.__all__) == set(tensor_engine._LAZY) | {"__version__"}
+
+
+def test_dir_lists_the_public_names_before_they_load():
+    import tensor_engine
+
+    assert set(tensor_engine.__all__) <= set(dir(tensor_engine))
+
+
+def test_root_import_loads_only_the_ir_not_the_solver_the_torch_side_or_torch():
+    heavy = ["scipy.optimize", "torch", *(f"tensor_engine.{module}" for module in (
+        "solve", "parameterization", "geometry", "frontend", "torch_optim", "codegen", "validate"))]
+    probe = ("import sys, tensor_engine; "
+             f"print(sorted(set({heavy}) & set(sys.modules)), 'tensor_engine.graph' in sys.modules)")
+    result = subprocess.run([sys.executable, "-c", probe], check=True, capture_output=True, text=True)
+    assert result.stdout.split() == ["[]", "True"]
 
 
 def test_without_torch_the_readme_derivation_runs_and_torch_names_name_the_extra():

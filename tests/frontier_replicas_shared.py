@@ -47,7 +47,7 @@ from tensor_engine import derive_for
 from tensor_engine.exponents import Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS

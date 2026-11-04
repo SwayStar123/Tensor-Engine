@@ -67,7 +67,7 @@ class Prebuild:
                     os.killpg(self.process.pid, signal.SIGKILL)
             self.process.wait()
             if "DISK_CACHE_ROOT" not in os.environ:
-                for temp in (cache_root(self.config) / "disk_cache").glob("tmp*"):
+                for temp in (cache_root(self.config) / "disk_cache").glob("tmp*"):  # test-select: cache entries
                     temp.unlink(missing_ok=True)
         self.process.stdin.close()         # the pipe `tests.prebuild_watchdog` watches: nothing is left to end
 

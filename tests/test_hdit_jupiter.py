@@ -23,7 +23,8 @@ from experiments import hf_transfer as hf
 from experiments.hdit_jupiter import budget, data, pin, probe, run, stage
 from experiments.hdit_jupiter.config import JUPITER, RunConfig
 from experiments.release.pack import commands
-from tests.experiment_helpers import SYNTHETIC, TOY, InlinePool, landscape_train, synthetic_cifar
+from tests.experiment_helpers import (SYNTHETIC, TOY, InlinePool, landscape_train, synthetic_cifar, toy,  # noqa: F401
+                                      toy_engine)
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
