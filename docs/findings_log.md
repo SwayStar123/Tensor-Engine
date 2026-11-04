@@ -5,15 +5,16 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-04 — Most named conformance opt-outs were seed noise
 
-Conformance now gates each slope at a named finite-size allowance plus k standard errors (the mean per-seed log-slope
-and its paired se, k at a run's 0.05 Bonferroni level, `validate.off`), and fails a check whose k·se exceeds its
-allowance. With seeds set by that power rule (8-96 instead of 3-4), most hand-named deviations were within the
-allowance: keymask's first steps, attnres's ~60 profile gradients, route / feature_softmax router and `ln_f` entries,
-sink_softmax `W_out`, DUAL's grouped `W_o`, the piecewise stacks' and routing's lists. The real ones are one-sided:
-derived (unattained claims, coherent depth sums, `rank_one_lift` first steps: `bounds.py`) or explicit `Deviation`s
-that must be significant. Some checks beyond the old literal pass only through the noise margin (attnres depth params
-up to +0.43, k·se 0.21); none is significantly beyond its allowance. Open: routed-MoE changes under Muon are too
-heavy-tailed to power at affordable seeds (~80-150 needed).
+Conformance now gates each slope (the mean per-seed log-slope, paired se) at a named finite-size allowance plus k se
+(k at a run's 0.05 Bonferroni level, `validate.off`) and fails a check whose k se exceeds its allowance. With seeds
+set by that power rule (6-96 instead of 3-4), many hand-named deviations sat within the allowance in every run:
+keymask's first steps, most of attnres's block profile, route's `W_router` entries, sink_softmax `W_out`, hyper_residual's
+head_pre entries. The old seed-mean estimator at the new seeds agrees within 0.03 on each, so seeds, not the estimator,
+removed them. The real ones are one-sided: derived (unattained claims, coherent depth sums, `rank_one_lift` first
+steps: `bounds.py`) or explicit `Deviation`s, open in every run of their case and seen in at least one. Open:
+routed-MoE changes under Muon are too heavy-tailed to power at affordable seeds (~80-150 needed). At power-rule seeds
+two first-step gain predictions miss by 20-26% (Adam-mini batch 1 `W_out` 1.26, Adafactor batch 8 `W_h1` 1.20; se ≤
+0.02), which the old 3·se band hid; open (todo, generality audit item 2).
 
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 
