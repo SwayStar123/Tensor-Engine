@@ -193,19 +193,31 @@ def model_at(width: float, seed: int = 0, setup: str = "block", depth: float = 1
     return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, ratios, base_depth)).double()
 
 
-def run(width: float, seq: int, batch: int, seed: int = 0, setup: str = "block", depth: float = 1.0, axes=None):
-    """The model's recorded tensors (with gradients) at init, float64: each tensor at its first layer, and every
-    layer's under ``"@layers"``. A setup without a dense input reads tokens, each id equally often (`UNIFORM_IDS`, its
-    count exact); else every dense input is drawn (``"x"`` the main one)."""
+def run(width: float, seq: int, batch: int, seed: int, setup: str, depth: float, axes, reads: tuple[str, ...]):
+    """The model's recorded tensors at init, float64: each tensor at its first layer, and every layer's under
+    ``"@layers"``. The backward is pruned to the gradients ``reads`` names (those tensors' at every layer and their
+    ops' parameters'; tensors on the way get theirs too, all complete); none: no autograd graph. A setup without a dense
+    input reads tokens, each id equally often (`UNIFORM_IDS`, its count exact); else every dense input is drawn (``"x"``
+    the main one)."""
     model = model_at(width, seed, setup, depth, axes)
     graph, _, base, _ = SETUPS[setup]
     inputs = {t.name: torch.randn(batch, seq, model.shape.size(graph, t.dims[0].name), dtype=torch.float64)
               for t in graph.tensors.values() if t.producer is None and t.encoding == "dense"}
     tokens = None if inputs else (torch.randperm(batch * seq) % base["vocab"]).reshape(batch, seq)
     x = inputs["x"] if inputs else tokens
-    losses, recorded = model(tokens, record=True, retain_grad=True, inputs=inputs)
-    sum((y * torch.randn_like(y)).sum() for y in losses).backward(retain_graph=True)    # kept for contributions
+    with torch.set_grad_enabled(bool(reads)):
+        losses, recorded = model(tokens, record=True, retain_grad=bool(reads), inputs=inputs)
+    if reads:
+        read = [t for name in reads for t in _with_parameters(model, name, recorded[name])]
+        loss = sum((y * torch.randn_like(y)).sum() for y in losses)
+        loss.backward(retain_graph=True, inputs=read)    # the graph kept for contributions
     return model, {"x": x, "@layers": recorded, **{name: values[0] for name, values in recorded.items()}}
+
+
+def _with_parameters(model, name, layers):
+    """``name``'s recorded tensors and its op's stored parameter at each of their layers."""
+    op = model.graph.tensors[name].producer
+    return layers + ([model.params[model._key(op, layer)] for layer in range(len(layers))] if op.param else [])
 
 
 def weight(model, name):
@@ -220,7 +232,8 @@ def rows(terms, seed: int = 1):
     return flat[torch.randperm(flat.shape[0], generator=torch.Generator().manual_seed(seed))[:ROWS]]
 
 
-# (kind, what) -> (op name, axis, terms(model, rec) -> (terms (..., K), computed from the terms, as shipped))
+# (kind, what) -> (setup, op name, axis, terms(model, rec) -> (terms (..., K), computed from the terms, as shipped),
+# the tensors whose gradients it reads)
 def _forward(model, rec):
     _, _, w, f = weight(model, "W_o")
     terms = rec["merge"][..., None, :] * w
@@ -512,50 +525,52 @@ def _route_normaliser(model, rec):
 
 
 CASES = {
-    ("linear", "forward"): ("block", "W_o", "width", _forward),
-    ("linear", "input gradient"): ("block", "W_o", "width", _input_gradient),
+    ("linear", "forward"): ("block", "W_o", "width", _forward, ()),
+    ("linear", "input gradient"): ("block", "W_o", "width", _input_gradient, ("W_o", "merge")),
     ("linear", "weight gradient"): ("block", "W_o", "batch", _parameter_gradient(
-        "W_o", lambda rec, w: rec["W_o"].grad[..., :, None] * rec["merge"][..., None, :])),
-    ("bias", "weight gradient"): ("block", "b_o", "batch", _parameter_gradient("b_o", lambda rec, w: rec["b_o"].grad)),
+        "W_o", lambda rec, w: rec["W_o"].grad[..., :, None] * rec["merge"][..., None, :]), ("W_o",)),
+    ("bias", "weight gradient"): ("block", "b_o", "batch", _parameter_gradient(
+        "b_o", lambda rec, w: rec["b_o"].grad), ("b_o",)),
     ("gain", "weight gradient"): ("block", "gate", "batch", _parameter_gradient(
-        "gate", lambda rec, w: rec["gate"].grad * rec["b_o"])),
+        "gate", lambda rec, w: rec["gate"].grad * rec["b_o"]), ("gate",)),
     ("lerp", "weight gradient"): ("block", "mix", "batch", _parameter_gradient(
-        "mix", lambda rec, w: rec["mix"].grad * (rec["res"] - rec["x"]))),
+        "mix", lambda rec, w: rec["mix"].grad * (rec["res"] - rec["x"])), ("mix",)),
     ("norm", "weight gradient"): ("block", "ln", "batch", _parameter_gradient(
-        "ln", lambda rec, w: rec["ln"].grad * rec["ln"] / w)),
-    ("norm", "mean square"): ("block", "ln", "width", _mean_square("ln")),
-    ("norm", "mean"): ("block", "ln_f", "width", _mean),
-    ("contract", "contraction"): ("block", "scores", "width", _contraction),
-    ("softmax", "denominator"): ("block", "probs", "seq", _denominator),
-    ("attend", "values"): ("block", "attn", "seq", _values),
-    ("attend", "value gradient"): ("block", "attn", "seq", _value_gradient),
-    ("attend", "probability gradient"): ("block", "attn", "width", _probability_gradient),
-    ("softmax", "weighted gradient"): ("block", "probs", "seq", _weighted_gradient),
-    ("contract", "query gradient"): ("block", "scores", "seq", _query_gradient),
-    ("contract", "key gradient"): ("block", "scores", "seq", _key_gradient),
-    ("norm", "radial gradient"): ("stack", "ln", "width", _radial_gradient("ln")),
-    ("norm", "mean gradient"): ("block", "ln_f", "width", _mean_gradient),
-    ("residual", "depth gradient"): ("stack", "res", "depth", _depth_gradient),
-    ("residual", "depth"): ("stack", "res", "depth", _depth),
-    ("expand", "copies gradient"): ("copies", "copied", "width", _copies_gradient),
-    ("linear", "row gradient"): ("lookup", "embed", "batch", _row_gradient),
-    ("position_reduce", "reduction"): ("reductions", "pooled", "seq", _position_reduction),
-    ("feature_reduce", "reduction"): ("reductions", "mean", "width", _feature_reduction),
-    ("pool", "denominator"): ("pooled", "pooled", "compression", _pool_denominator),
-    ("pool", "pooled values"): ("pooled", "pooled", "compression", _pooled_values),
-    ("pool", "weighted gradient"): ("pooled", "pooled", "compression", _pool_weighted_gradient),
-    ("pool", "weight gradient"): ("pooled", "pooled", "compression", _pool_bias_gradient),
-    ("grouped", "forward"): ("grouped", "W_q", "width", _grouped_forward),
-    ("grouped", "input gradient"): ("grouped", "W_q", "groups", _grouped_input_gradient),
+        "ln", lambda rec, w: rec["ln"].grad * rec["ln"] / w), ("ln",)),
+    ("norm", "mean square"): ("block", "ln", "width", _mean_square("ln"), ()),
+    ("norm", "mean"): ("block", "ln_f", "width", _mean, ()),
+    ("contract", "contraction"): ("block", "scores", "width", _contraction, ()),
+    ("softmax", "denominator"): ("block", "probs", "seq", _denominator, ()),
+    ("attend", "values"): ("block", "attn", "seq", _values, ()),
+    ("attend", "value gradient"): ("block", "attn", "seq", _value_gradient, ("attn", "W_v")),
+    ("attend", "probability gradient"): ("block", "attn", "width", _probability_gradient, ("attn", "probs")),
+    ("softmax", "weighted gradient"): ("block", "probs", "seq", _weighted_gradient, ("probs", "scores")),
+    ("contract", "query gradient"): ("block", "scores", "seq", _query_gradient, ("scores", "W_q")),
+    ("contract", "key gradient"): ("block", "scores", "seq", _key_gradient, ("scores", "W_k")),
+    ("norm", "radial gradient"): ("stack", "ln", "width", _radial_gradient("ln"), ("ln",)),
+    ("norm", "mean gradient"): ("block", "ln_f", "width", _mean_gradient, ("ln_f",)),
+    ("residual", "depth gradient"): ("stack", "res", "depth", _depth_gradient, ("stream", "res", "ln")),
+    ("residual", "depth"): ("stack", "res", "depth", _depth, ()),
+    ("expand", "copies gradient"): ("copies", "copied", "width", _copies_gradient, ("copied", "W_in")),
+    ("linear", "row gradient"): ("lookup", "embed", "batch", _row_gradient, ("embed",)),
+    ("position_reduce", "reduction"): ("reductions", "pooled", "seq", _position_reduction, ()),
+    ("feature_reduce", "reduction"): ("reductions", "mean", "width", _feature_reduction, ()),
+    ("pool", "denominator"): ("pooled", "pooled", "compression", _pool_denominator, ()),
+    ("pool", "pooled values"): ("pooled", "pooled", "compression", _pooled_values, ()),
+    ("pool", "weighted gradient"): ("pooled", "pooled", "compression", _pool_weighted_gradient, ("pooled", "W_z")),
+    ("pool", "weight gradient"): ("pooled", "pooled", "compression", _pool_bias_gradient, ("pooled",)),
+    ("grouped", "forward"): ("grouped", "W_q", "width", _grouped_forward, ()),
+    ("grouped", "input gradient"): ("grouped", "W_q", "groups", _grouped_input_gradient, ("W_q", "W_in")),
     ("grouped", "weight gradient"): ("grouped", "W_q", "batch", _parameter_gradient(
-        "W_q", lambda rec, w: rec["W_q"].grad[..., None] * rec["W_in"][..., None, None, :])),
-    ("mix", "forward"): ("mixed", "mix", "width", _mix_forward),
-    ("sink_softmax", "denominator"): ("sink", "probs", "seq", _sink_denominator),
-    ("sink_softmax", "weighted gradient"): ("sink", "probs", "seq", _sink_weighted_gradient),
-    ("sink_softmax", "weight gradient"): ("sink", "probs", "batch", _parameter_gradient("probs", _sink_logit_gradient)),
-    ("depth_read", "denominator"): ("depth reads", "read_out", "depth", _depth_denominator),
-    ("depth_read", "mixture"): ("depth reads", "read_out", "depth", _depth_mixture),
-    ("route", "normaliser"): ("routed", "routed", "granularity", _route_normaliser),
+        "W_q", lambda rec, w: rec["W_q"].grad[..., None] * rec["W_in"][..., None, None, :]), ("W_q",)),
+    ("mix", "forward"): ("mixed", "mix", "width", _mix_forward, ()),
+    ("sink_softmax", "denominator"): ("sink", "probs", "seq", _sink_denominator, ()),
+    ("sink_softmax", "weighted gradient"): ("sink", "probs", "seq", _sink_weighted_gradient, ("probs", "scores")),
+    ("sink_softmax", "weight gradient"): ("sink", "probs", "batch", _parameter_gradient(
+        "probs", _sink_logit_gradient), ("probs",)),
+    ("depth_read", "denominator"): ("depth reads", "read_out", "depth", _depth_denominator, ()),
+    ("depth_read", "mixture"): ("depth reads", "read_out", "depth", _depth_mixture, ()),
+    ("route", "normaliser"): ("routed", "routed", "granularity", _route_normaliser, ()),
 }
 # Sums whose growth is checked only against the bound: a causal key's gradients weight its queries by ~1/query, so
 # their late terms are tiny next to the partial sum and the slope is noisy (synthetic g_q / q terms in fp16, K = 16 to
@@ -985,18 +1000,23 @@ def test_undeclared_sums_raise():
         accumulation_errors(derive(multi_stream()), BF16, "nearest")
 
 
-def _measure(extract, setup, width, seq, batch, depth, axes):
+def _measure(extract, reads, setup, width, seq, batch, depth, axes):
     """(K, ``ROWS`` rows of terms) from at least ``RUNS`` independently initialised models (the rows of one model share
     its weights); each run's terms must sum to the shipped value."""
     samples, length, seed = [], None, 0
     while seed < RUNS or sum(len(s) for s in samples) < ROWS:
-        model, rec = run(width, seq, batch, seed, setup, depth, axes)
-        terms, computed, shipped = extract(model, rec)
-        assert torch.allclose(computed, shipped, rtol=1e-9, atol=1e-12)    # the terms are the shipped op's sum
-        length = terms.shape[-1]
-        samples.append(rows(terms, seed)[:ROWS // RUNS])
+        length, sample = _sample(extract, reads, setup, width, seq, batch, depth, axes, seed)
+        samples.append(sample)
         seed += 1
     return length, torch.cat(samples)[:ROWS]
+
+
+def _sample(extract, reads, setup, width, seq, batch, depth, axes, seed):
+    """One run's (K, rows); its model and records are freed on return."""
+    model, rec = run(width, seq, batch, seed, setup, depth, axes, reads)
+    terms, computed, shipped = extract(model, rec)
+    assert torch.allclose(computed, shipped, rtol=1e-9, atol=1e-12)    # the terms are the shipped op's sum
+    return terms.shape[-1], rows(terms, seed)[:ROWS // RUNS]
 
 
 @pytest.mark.parametrize("case", sorted(CASES), ids=lambda c: f"{c[0]}-{c[1]}")
@@ -1007,15 +1027,15 @@ def test_conformance(case):
 @pytest.mark.parametrize("axis", ["batch", "seq"])
 def test_position_row_conformance(axis):
     """A position table's row sums the batch's gradients at its position: K = B, not growing with seq."""
-    _conform(("linear", "row gradient"), "lookup", "pos_embed", axis, _position_row_gradient)
+    _conform(("linear", "row gradient"), "lookup", "pos_embed", axis, _position_row_gradient, ("pos_embed",))
 
 
-def _conform(case, setup, name, axis, extract):
+def _conform(case, setup, name, axis, extract, reads):
     s = declared(setup, name, case[1])
     keys = (("fp16", False), ("fp16", True), ("fp32", False))
     lengths, gains, errors = [], [], {key: [] for key in keys}
     for width, seq, batch, depth, axes in SIZES[axis]:
-        k, sample = _measure(extract, setup, width, seq, batch, depth, axes)
+        k, sample = _measure(extract, reads, setup, width, seq, batch, depth, axes)
         lengths.append(k)
         gains.append(float(sample.sum(1).pow(2).mean().sqrt() / sample.pow(2).mean().sqrt()))
         for fmt, stochastic in keys:
