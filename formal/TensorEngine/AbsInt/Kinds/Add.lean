@@ -3,9 +3,8 @@
    (componentwise exponent and hi_b < lo_a) the sum attains it, with lo = (√lo_a − √hi_b)² (L² Minkowski);
    otherwise lo = none (equal exponents can cancel; a strict exponent gap alone needs a ray-dependent threshold,
    which the ray-free `κ` cannot express). -/
-import TensorEngine.AbsInt.Pre.Add
 import TensorEngine.AbsInt.Kinds.Shape
-import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.AbsInt.Pre.Add
 
 namespace TensorEngine.AbsInt
 

@@ -1,14 +1,6 @@
 /- Proofs of the generated claim statements of area AbsInt (`TensorEngine/Generated/AbsInt.lean`, generated from
    `tensor_engine/claims/absint.py`): the composition theorem and the per-kind obligations proved in `AbsInt/Kinds/`. -/
 import TensorEngine.Generated.AbsInt
-import TensorEngine.AbsInt.Kinds.Act
-import TensorEngine.AbsInt.Kinds.Add
-import TensorEngine.AbsInt.Kinds.Linear
-import TensorEngine.AbsInt.Kinds.Shape
-import TensorEngine.AbsInt.Kinds.StepShape
-import TensorEngine.AbsInt.Witness
-import TensorEngine.AbsInt.StepWitness
-import TensorEngine.AbsInt.Kinds.StepLinear
 
 namespace TensorEngine
 

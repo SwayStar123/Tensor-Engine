@@ -2,10 +2,9 @@
    input, a ReLU on its output, their residual sum, a `scale` of the ReLU by N^(-1/2), a second fresh Gaussian `W_h2`
    on it and a ReLU on its output, a Gaussian scale mixture), every tensor known with explicit constants, the
    hypotheses of `absint_of_kinds` discharged by the per-kind obligations, so its conclusion holds there. -/
-import TensorEngine.AbsInt.Kinds.Linear
 import TensorEngine.AbsInt.Kinds.Act
 import TensorEngine.AbsInt.Kinds.Add
-import TensorEngine.AbsInt.Kinds.Shape
+import TensorEngine.AbsInt.Kinds.Linear
 
 namespace TensorEngine.AbsInt
 

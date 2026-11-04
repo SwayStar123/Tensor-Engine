@@ -2,12 +2,11 @@
    (claims.LINEAR_INIT_FORWARD, read through `forwardNode_ok` as in `forward_linear_init_sound`) and the executed op's
    exact second moment (`linear_init_forward_identity_holds`), E ms(y) = k² s² n_in E ms(x), give the two-sided
    certificate `linearκ`. -/
-import TensorEngine.AbsInt.Pre.Linear
-import TensorEngine.Proofs.Linear
-import TensorEngine.Proofs.RuleCheck.Forward
-import TensorEngine.Proofs.RuleCheck.LangSound
-import TensorEngine.Proofs.Composition.Gaussian
 import Mathlib.Probability.Independence.InfinitePi
+import TensorEngine.AbsInt.Pre.Linear
+import TensorEngine.Proofs.Composition.Gaussian
+import TensorEngine.Proofs.Linear
+import TensorEngine.Proofs.RuleCheck.LangSound
 
 namespace TensorEngine.AbsInt
 

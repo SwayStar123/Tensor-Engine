@@ -11,7 +11,6 @@
    (lo only when two-sided). An input's change certificate is (e_c; hi_Δ, lo_Δ, N0_Δ) at order k. Every certificate
    bounds an expectation only (the expected mean square or moment): a lower bound does not imply non-collapse in
    probability. -/
-import TensorEngine.AbsInt.Step
 import TensorEngine.AbsInt.Pre.StepLinear
 import TensorEngine.AbsInt.Pre.StepShape
 

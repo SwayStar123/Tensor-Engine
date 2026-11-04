@@ -5,7 +5,6 @@ import Mathlib.Probability.HasLaw
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.OpsReal.Elementwise
-import TensorEngine.OpsReal.Gelu
 import TensorEngine.Proofs.RuleCheck.LangSound
 
 namespace TensorEngine.AbsInt.Pre

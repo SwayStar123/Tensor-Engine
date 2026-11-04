@@ -2,7 +2,7 @@
    orthogonal in L², of second moment s², independent of the input, e.g. iid Gaussian), the fan-in, s² and the
    multiplier's square within explicit bounds of the rule's exponents along the ray. -/
 import TensorEngine.AbsInt.Obligation
-import TensorEngine.OpsReal
+import TensorEngine.Ops
 
 namespace TensorEngine.AbsInt.Pre
 
