@@ -24,7 +24,8 @@ from .train import training_loss
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
 SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of every gated quantity
 # PROTOCOL 1a.1: the rate at which the gate's low-side checks, all together over both models, pass an arm whose
-# crossover law has no leading term (split equally between the models' runs, then over a run's fits: `judge`)
+# crossover law has no leading term, and the rate at which they fail one whose law holds (each split equally between
+# the models' runs, then over a run's fits: `judge`)
 ERROR_RATE = 0.05
 ARMS = ("sp", "mup", "engine")
 ARCHS = ("llama", "deepseek")
@@ -205,20 +206,33 @@ def _unsound_reason(quantity, unsound):
 
 def low_side(e, power, gap, ratios, seeds):
     """The two-term law a crossover declares, RMS^power = a r^(power e) + b r^(power (e - gap)) with r the width over
-    the base width, fitted by least squares per seed (``seeds``: per seed, the RMS at each ratio): a's mean, its
-    standard error over the seeds and their degrees of freedom, and the cosine between the law's two terms over the
-    ratios (near 1: a and b barely separable, which the standard error carries). Unidentifiable (a reason, not a fit)
-    with fewer than two widths or seeds."""
+    the base width, fitted per seed (``seeds``: per seed, the RMS at each ratio) by least squares relative to each
+    width's seed mean (seed noise is multiplicative): a's mean, its standard error over the seeds and their degrees of
+    freedom; the lack-of-fit F of the law against the seeds' pure error with its degrees of freedom (a decay the law
+    cannot carry, e.g. one slower than its dropped term but still vanishing, fails it); and the cosine between the
+    law's two terms over the ratios (near 1: a and b barely separable, which the standard error carries).
+    Unidentifiable (a reason, not a fit) with fewer than three widths (no fit to test) or two seeds, or seeds that do
+    not vary."""
     law = f"RMS^{power} = a n^{power * e:g} + b n^{power * (e - gap):g}"
-    if len(set(ratios)) < 2:
-        return {"law": law, "unidentifiable": f"{law}: two coefficients and one width"}
+    if len(set(ratios)) < 3:
+        return {"law": law, "unidentifiable": f"{law}: two coefficients leave no fit to test below three widths"}
     if len(seeds) < 2:
-        return {"law": law, "unidentifiable": f"{law}: one seed gives a no standard error"}
+        return {"law": law, "unidentifiable": f"{law}: a single seed gives no standard error"}
     r = np.asarray(ratios, dtype=float)
-    terms = np.stack([r ** (power * e), r ** (power * (e - gap))], axis=1)
-    a = np.linalg.lstsq(terms, np.asarray(seeds, dtype=float).T ** power, rcond=None)[0][0]
+    ys = np.asarray(seeds, dtype=float) ** power                # seeds x widths
+    mean = ys.mean(axis=0)
+    terms = np.stack([r ** (power * e), r ** (power * (e - gap))], axis=1) / mean[:, None]
+    ys = ys / mean
+    a = np.linalg.lstsq(terms, ys.T, rcond=None)[0][0]
+    pure = float(((ys - 1) ** 2).sum())
+    se = float(a.std(ddof=1) / math.sqrt(len(a)))
+    if not (se > 0 and pure > 0 and math.isfinite(se)):
+        return {"law": law, "unidentifiable": f"{law}: the seeds do not vary, so a has no standard error"}
+    fitted = terms @ np.linalg.lstsq(terms, np.ones(len(r)), rcond=None)[0]
+    df_fit, df_pure = len(r) - 2, ys.size - len(r)
     unit = terms / np.linalg.norm(terms, axis=0)
-    return {"law": law, "a": float(a.mean()), "se": float(a.std(ddof=1) / math.sqrt(len(a))), "df": len(a) - 1,
+    return {"law": law, "a": float(a.mean()), "se": se, "df": len(a) - 1,
+            "F": float(len(a) * ((1 - fitted) ** 2).sum() / df_fit / (pure / df_pure)), "F_df": [df_fit, df_pure],
             "cosine": float(unit[:, 0] @ unit[:, 1])}
 
 
@@ -310,15 +324,17 @@ def criteria(arm, derivation, widths, rms):
 
 
 def judge(rows):
-    """Set each row's ``passed`` (``rows``: one model's run): its slope check holds and every low-side fit's a / se
-    reaches the one-sided Student-t quantile at this run's share of ERROR_RATE (1 / len(ARCHS)) over its fits."""
+    """Set each row's ``passed`` (``rows``: one model's run): its slope check holds and, for every low-side fit, a / se
+    reaches the one-sided Student-t quantile and the law's lack-of-fit F stays within its F quantile, both at this
+    run's share of ERROR_RATE (1 / len(ARCHS)) over its fits."""
     fits = [fit for row in rows for fit in row["low_side"]]
     level = ERROR_RATE / (len(ARCHS) * max(len(fits), 1))
     for fit in fits:
         fit["level"] = level
         fit["threshold"] = float(stats.t.isf(level, fit["df"]))
-        fit["t"] = fit["a"] / fit["se"] if fit["se"] > 0 else math.inf if fit["a"] > 0 else -math.inf
-        fit["passed"] = fit["t"] >= fit["threshold"]
+        fit["F_threshold"] = float(stats.f.isf(level, *fit["F_df"]))
+        fit["t"] = fit["a"] / fit["se"]
+        fit["passed"] = fit["t"] >= fit["threshold"] and fit["F"] <= fit["F_threshold"]
     for row in rows:
         row["passed"] = row["upper"] and all(fit["passed"] for fit in row["low_side"])
     return rows
@@ -377,8 +393,9 @@ def main():
               f"measured {measured_slope} {verdict}")
         for fit in row["low_side"]:
             print(f"       low side {fit['law']}: a = {fit['a']:.4g} ± {fit['se']:.2g}, t = {fit['t']:.2f} "
-                  f"{'≥' if fit['passed'] else '<'} {fit['threshold']:.2f} (df {fit['df']}, level {fit['level']:.2g}, "
-                  f"term cosine {fit['cosine']:.3f})")
+                  f"vs ≥ {fit['threshold']:.2f} (df {fit['df']}); fit F = {fit['F']:.2f} "
+                  f"vs ≤ {fit['F_threshold']:.2f} (df {fit['F_df'][0]}, {fit['F_df'][1]}); level {fit['level']:.2g}, "
+                  f"term cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
     missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
     for arm, quantity, tensor in missing:

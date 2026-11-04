@@ -2,7 +2,7 @@
 - **Gate 1a.1's logit-change miss explained (2026-11-03).** Finite-width terms the derivation drops (Adam's sign
   law over the uses per step, the head's propagation split over the vocabulary) are `Derivation.crossovers`; violated
   rule requirements are `Derivation.unsound`; gate 1a.1 reads both (findings 2026-11-03). Crossover rows' low side:
-  the declared two-term law's leading coefficient significantly positive over seeds (2026-11-04); SP's unsound rows
+  the declared two-term law fits the seeds and keeps its leading coefficient significantly positive (2026-11-04); SP's unsound rows
   reported, not failed.
 - **JUPITER harness submit-ready (2026-11-03, task 23).** Atomic DCP checkpoints (model + optimizer, DDP and FSDP2 one
   path), the log cut back to its checkpoint on resume, a requeue cap, a login-node preflight (aarch64 binaries,

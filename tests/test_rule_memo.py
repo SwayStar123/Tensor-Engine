@@ -33,7 +33,7 @@ def observed(run):
     with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
         d = run()
     return d, repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.evaluated_factors,
-                    d.assumptions.propagation, claims, terms, sorted(map(repr, branches))))
+                    d.assumptions.propagation, d.crossovers, d.unsound, claims, terms, sorted(map(repr, branches))))
 
 
 def counted_replays(monkeypatch) -> list:
