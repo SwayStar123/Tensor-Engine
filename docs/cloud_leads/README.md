@@ -61,6 +61,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 64 | one `rank="auto"` rule for every rank-reading optimizer (P0.5 (e)); on `cl-gate1a1` |
 | 65 | generality audit: the overstated-or-silent batch, plus the hf_transfer version test |
 | 66 | test runtime part 2 (P0.12) |
+| 67 | integration train 10, release: #47 + #107, #49, #71 |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
