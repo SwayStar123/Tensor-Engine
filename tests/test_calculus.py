@@ -3,6 +3,7 @@ from fractions import Fraction
 
 import pytest
 
+from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT,
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
@@ -503,9 +504,9 @@ def test_optimizer_state_dicts_load_with_weights_only():
     for (name, p), q in zip(a.params.items(), b.params.values()):
         assert torch.equal(p, q), name
     w = torch.nn.Parameter(torch.randn(4, 3))
-    by_transform = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1,
+    by_transform = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1,
                                      "transform": transform_named("muon")}])
-    legacy = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "muon"}])
+    legacy = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "direction": "muon"}])
     for opt in (by_transform, legacy):
         torch.load(io.BytesIO(_saved(opt.state_dict())), weights_only=True)
 
@@ -519,17 +520,17 @@ def test_engine_optimizer_group_checks():
     from tensor_engine.torch_optim import EngineOptimizer
     w = torch.nn.Parameter(torch.randn(4, 3))
     with pytest.raises(ValueError, match="contradicts"):
-        EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "transform": Orthogonal(),
+        EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(),
                           "direction": "adam"}])
     with pytest.raises(ValueError, match="kind"):
-        EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "kind": "muon"}])
+        EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "kind": "muon"}])
     with pytest.raises(ValueError, match="names no transform.*transform=.*direction="):
-        EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "name": "layer1"}])
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "direction": "adam"}])
+        EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "name": "layer1"}])
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "direction": "adam"}])
     assert opt.param_groups[0]["transform"] == Elementwise()
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "transform": Orthogonal()}], momentum=0.5)
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal()}], momentum=0.5)
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.5)
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.8)}],
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.8)}],
                           momentum=None)
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.8)
 
@@ -539,9 +540,9 @@ def test_engine_optimizer_default_keeps_the_transforms_own_momentum():
 
     from tensor_engine.torch_optim import EngineOptimizer
     w = torch.nn.Parameter(torch.randn(4, 3))
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}])
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}])
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.9)
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}],
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}],
                           momentum=0.5)
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.5)
 
@@ -555,9 +556,9 @@ def test_engine_optimizer_rejects_sparse_gradient_atomically_with_parameter_name
     parameter = torch.nn.Parameter(torch.randn(7, 4))
     output = dense.sum() + torch.nn.functional.embedding(torch.tensor([1, 2, 1]), parameter, sparse=True).sum()
     output.backward()
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [dense], "name": "dense", "lr": 0.1,
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [dense], "name": "dense", "lr": 0.1,
                                   "direction": "adam"},
-                                 {"betas": (0.9, 0.99), "params": [parameter], "name": "embedding.weight", "lr": 0.1,
+                                 {"betas": (0.9, 0.99), "eps": DEFAULT_EPS, "params": [parameter], "name": "embedding.weight", "lr": 0.1,
                                   "direction": "adam"}])
     dense_before = dense.detach().clone()
     sparse_before = parameter.detach().clone()

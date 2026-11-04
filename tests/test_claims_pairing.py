@@ -332,7 +332,7 @@ def _sphere_dL(direction, per, step, W0, G, lr=1e-6):
     W = torch.nn.Parameter(W0.clone())
     opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [W], "lr": lr, "direction": direction, "sphere": True,
                             "per": per,
-                            "step": step, "out_ndim": 1}], eps=1e-12)
+                            "step": step, "out_ndim": 1, "eps": 1e-12}])
     u = chain_direction(direction, G, {}, 1, opt.param_groups[0]["betas"], 1e-12, momentum=opt.defaults["momentum"])
     if step == "normalized":
         norms = W0.norm(dim=1, keepdim=True) if per == "row" else W0.norm()
