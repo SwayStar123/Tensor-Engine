@@ -210,7 +210,8 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
             assert row["undetermined"] and row["predicted"] is None and row["passed"] is False and row["reported"]
             continue
         assert row["undetermined"] is None and math.isfinite(row["predicted"]) and row["reported"] is False
-        found = derivations[row["arm"]].crossovers_along("width").get((row["quantity"], row["tensor"]), ())
+        found = tuple(c for c in derivations[row["arm"]].crossovers_along("width").get((row["quantity"], row["tensor"]), ())
+                      if c.holds == "above")
         assert row["one_sided"] is bool(found) and row["crossovers"] == [str(c) for c in found]
         assert len(row["low_side"]) == len({(c.power, c.leading - c.dropped) for c in found})
         if row["arm"] != "sp":      # the engine and μP arms pass, the low side included
@@ -443,6 +444,26 @@ def test_coord_reads_a_row_resting_on_a_crossover_of_a_claim_not_an_identity_as_
     derivation.crossovers[key] = (changed, *rest)
     row = _slope_criteria("mup", derivation, key, 1.0)
     assert row["passed"] is False and row["predicted"] is None and str(changed) in row["undetermined"]
+
+
+@pytest.mark.parametrize("crossover", [1.5, 8.0, None])
+def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(crossover):
+    """A crossover below which the exponent holds (the rank reading's) bounds the measured widths (128-512 here):
+    measured past it, or with it unknown, the row is undetermined, naming it; within it, the row is compared as if
+    it rested on nothing (two-sided: the exponent holds exactly there)."""
+    derivation = _derivation("mup")[1]
+    key = ("forward", "out.weight")
+    assert key not in derivation.crossovers_along("width")
+    (first, *_) = derivation.crossovers[("delta", "out.weight")]
+    below = replace(first, quantity="delta", holds="below", crossover=crossover)
+    derivation.crossovers[key] = (below,)
+    row = _slope_criteria("mup", derivation, key, -0.5)
+    if crossover is not None and crossover >= 512 / 128:
+        assert row["undetermined"] is None and row["one_sided"] is False and row["crossovers"] == []
+        assert row["passed"] is True
+    else:
+        assert row["passed"] is False and row["predicted"] is None
+        assert "measured past a crossover" in row["undetermined"] and str(below) in row["undetermined"]
 
 
 def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_minimum_width():
