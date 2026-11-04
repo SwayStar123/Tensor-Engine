@@ -11,8 +11,10 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import ADAM, codegen, derive, lint, parameterize
+from tensor_engine.assumptions import NotDerived, NotMaximal
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import runtime_mask_reason, trace
+from tensor_engine.parts import sliced
 
 
 @dataclass(frozen=True)
@@ -410,6 +412,21 @@ def test_community_model_corpus(case, record_property):
     assert set(rules) == set(traced.graph.params)
     if case.lint is not None:
         assert [finding.kind for finding in lint(traced)] == list(case.lint)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name, fused", [("hf_gpt2", ["model.transformer.h.0.attn.c_attn.weight"]),
+                                         ("hf_llama_growing_head_dim", [])])
+def test_attention_projections_bind_every_slice(name, fused):
+    """GPT-2's fused c_attn is split and checked (`parts`): each of its q / k / v slices binds under the one rule, so
+    nothing is reported or stated; Llama's separate projections have no slices."""
+    case = next(case for case in CASES if case.name == name)
+    require_pinned(case.package)
+    traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
+    derivation = derive(traced.graph)
+    assert [(s.param, s.reason) for s in sliced(traced.graph)] == [(param, None) for param in fused]
+    assert not [issue for issue in derivation.issues if isinstance(issue, (NotMaximal, NotDerived))]
+    assert "slice maximality unchecked" not in [s.name for s in derivation.stated]
 
 
 @pytest.mark.slow

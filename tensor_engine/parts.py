@@ -1,15 +1,15 @@
 """Each disjoint row slice of a parameter's output (a fused projection chunked into q, k, v) held to the maximality it
 would have as its own parameter: one rule is maximal once one slice binds, so `check` reports the slices it leaves below
-their own bound, and states the sliced parameters it cannot split."""
+their own bound (`NotMaximal`), and states the sliced parameters it cannot split."""
 from __future__ import annotations
 
 import copy
 from collections import Counter
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from . import solve
-from .assumptions import NotDerived, Stated
+from .assumptions import Assumptions, NotDerived, NotMaximal, Stated
 from .graph import Graph, Op, Tensor
 from .primitives import of
 from .provenance import init_provenance
@@ -28,16 +28,17 @@ class Sliced:
     reason: str | None = None   # why it cannot be split (None: it can)
 
 
-def check(d) -> tuple[list[NotDerived], tuple[Stated, ...]]:
-    """The issues of ``d``'s starved slices and the statement of the sliced parameters not checked. Unchecked is
-    stated, not an issue: the rule stays maximal for its binding slice, only the others' bounds are unverified."""
+def check(d) -> tuple[list[NotMaximal | NotDerived], tuple[Stated, ...]]:
+    """The issues of ``d``'s slices below their own maximum and the statement of the sliced parameters not checked.
+    Unchecked is stated, not an issue: the rule stays maximal for its binding slice, only the others' bounds are
+    unverified."""
     found = sliced(d.graph)
     unchecked = [s for s in found if s.reason is not None]
     stated = (Stated("slice maximality unchecked", "Each row slice of " + "; ".join(
         f"{s.param} ({s.reason})" for s in unchecked) + " is read as maximal under the parameter's one rule; "
         "only its binding slice is known to be."),) if unchecked else ()
     try:
-        below = starved(d, found)
+        below = below_maximum(d, found)
     except solve.Infeasible as error:
         names = tuple(dict.fromkeys(s.param for s in found if s.reason is None))
         return [NotDerived(f"maximality check failed for the slices of {', '.join(names)}: {error}", names)], stated
@@ -47,13 +48,12 @@ def check(d) -> tuple[list[NotDerived], tuple[Stated, ...]]:
         by_param.setdefault(part.param, []).append(
             f"the slice {part.reader} could raise its {'init' if kind == 'sigma' else 'update'} scale from "
             f"{axis}^{at} {to}")
-    return [NotDerived(f"coefficients not maximal: {name}'s one rule binds only some of its row slices: "
-                       f"{'; '.join(items)} (the rest held: what it would take as its own parameter); split {name} "
-                       "into one parameter per slice (separate modules)", (name,))
+    return [NotMaximal(f"{name}'s one rule binds only some of its row slices: {'; '.join(items)} (the rest held: "
+                       "what it would take as its own parameter)", (name,))
             for name, items in by_param.items()], stated
 
 
-def starved(d, found: list[Sliced]) -> dict[tuple[Part, str, str], tuple[Fraction, Fraction | None]]:
+def below_maximum(d, found: list[Sliced]) -> dict[tuple[Part, str, str], tuple[Fraction, Fraction | None]]:
     """(slice, "sigma" or "mu", axis) -> (its exponent in ``d``, its maximum alone; None: unbounded), for the slices of
     the splittable ``found`` (`sliced`) that could grow alone. Raises `solve.Infeasible` if ``d``'s point is not."""
     splittable = [s for s in found if s.reason is None]
@@ -214,19 +214,23 @@ def _copy(g: Graph, op: Op, source: Tensor | None, reader: str) -> Op:
     return made
 
 
-def _aliased(value, copies: dict[str, list[str]]):
-    """``value`` (an `Assumptions`, walked through its dataclass fields) with every tuple of names or of (name, setting)
-    pairs extended by the copies of the names it holds; unchanged values are returned as they are."""
-    if is_dataclass(value) and not isinstance(value, type):
-        changed = {f.name: _aliased(getattr(value, f.name), copies) for f in fields(value) if f.init}
-        changed = {k: v for k, v in changed.items() if v is not getattr(value, k)}
-        return replace(value, **changed) if changed else value
-    if isinstance(value, tuple) and value:
-        if all(isinstance(x, str) for x in value):
-            added = tuple(c for x in value for c in copies.get(x, ()))
-        elif all(isinstance(x, tuple) and len(x) == 2 and isinstance(x[0], str) for x in value):
-            added = tuple((c, setting) for name, setting in value for c in copies.get(name, ()))
-        else:
-            added = ()
-        return value + added if added else value
-    return value
+# `Assumptions` fields by what they hold: parameter or tensor names, (name, setting) pairs, or neither (the
+# init-coherent tensors are matched by random source, which a copy shares: `_copy`)
+NAMES = ("coherent_averages", "depth_tied", "copy_common", "grown_starts")
+PAIRS = ("structures", "update_ranks", "broadcast_means")
+UNNAMED = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence", "capture_joint_law",
+           "init_coherent", "sinkhorn_defect_decay", "desiderata")
+
+
+def _aliased(assumptions: Assumptions, copies: dict[str, list[str]]) -> Assumptions:
+    """``assumptions`` with each name it holds (`NAMES`, `PAIRS`, the propagation's uses) followed by its copies'."""
+    def pairs(value):
+        return value + tuple((c, setting) for name, setting in value for c in copies.get(name, ()))
+
+    changed = {f: pairs(getattr(assumptions, f)) for f in PAIRS if getattr(assumptions, f) is not None}
+    changed |= {f: value + tuple(c for name in value for c in copies.get(name, ()))
+                for f in NAMES if (value := getattr(assumptions, f)) is not None}
+    if assumptions.propagation is not None:
+        changed["propagation"] = replace(assumptions.propagation, shares=pairs(assumptions.propagation.shares))
+    changed = {f: value for f, value in changed.items() if value != getattr(assumptions, f)}
+    return replace(assumptions, **changed) if changed else assumptions

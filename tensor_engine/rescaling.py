@@ -26,7 +26,7 @@ from itertools import product
 from math import gcd, lcm
 from typing import Iterable, Mapping
 
-from .assumptions import Stated
+from .assumptions import ParamIssue, Stated
 from .exponents import ONE, Mono
 from .graph import Graph, Op
 from .lp import rref
@@ -107,9 +107,10 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> list[Place
     """Where ``derivation`` (`derive_for` under ``optimizer``) carries fixed multipliers' difference from derived ones
     in parameters' rules: its graph again with every fixed multiplier of a whole output freed
     (`Primitive.output_factor`) but on a parameter's single use (there multiplier and parameter scale trade one for
-    one, the parameterization's own gauge), derived again. A tied parameter all of whose uses carry fixed or free multipliers keeps one fixed (only the
-    product of its scale and its uses' multipliers is otherwise determined), each in turn; the difference is moved along
-    that trade so the parameter's own scale does not change. The choices that find placements must agree. One
+    one, the parameterization's own gauge), derived again with ``derivation``'s own arguments. A tied parameter all of
+    whose uses carry fixed or free multipliers, one at least fixed, keeps one fixed (only the product of its scale and
+    its uses' multipliers is otherwise determined), each in turn; the difference is moved along that trade so the
+    parameter's own scale does not change. The choices that find placements must agree. One
     `Placement` per component of the loss's rescalings (the multipliers, fixed and free, as coordinates) the two
     derivations differ along. A freed graph the solve leaves unbounded finds none; any other `derive_for` failure
     propagates."""
@@ -124,7 +125,8 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> list[Place
         return []
     fixed = {op.output.name: op.factor for op in sites}
     traded = {name: [op.output.name for op in ops] for name, ops in uses.items()
-              if len(ops) > 1 and all(op.output.name in fixed or op.is_free_scale for op in ops)}
+              if any(op.output.name in fixed for op in ops)
+              and all(op.output.name in fixed or op.is_free_scale for op in ops)}
     outcomes = [_placed(derivation, optimizer, fixed, traded, set(kept), ignored)
                 for kept in product(*([o for o in outputs if o in fixed] for outputs in traded.values()))]
     found = [outcome for outcome in outcomes if not isinstance(outcome, NoPlacement)]
@@ -142,7 +144,7 @@ def _placed(derivation, optimizer, fixed: dict[str, Mono], traded: dict[str, lis
         if op.output.name in fixed and op.output.name not in kept:
             op.attrs.update(factor=None, free_axes=None)
     try:
-        free = derive_for(freed, optimizer, derivation.assumptions)
+        free = derive_for(freed, optimizer, derivation.assumptions, *derivation.derived_with)
     except Unbounded as error:      # with these uses held, a multiplier trades with a scale: no parameterization
         return NoPlacement(f"holding {sorted(kept)} fixed: {error}", True)
     derived = {name: fixed[name] if name in kept else free.factors[name] for name in fixed}
@@ -161,7 +163,8 @@ def _difference(derivation, free, optimizer, fixed: dict[str, Mono], derived: di
     """Each coordinate's scale under the fixed multipliers over its scale under the derived ones (parameters, and
     multipliers as (FACTOR, output)), checked to move each parameter's init, change and rules together, and to leave
     every regime the derivation reports alone."""
-    moved = [what for what, values in _regime(derivation).items() if values != _regime(free)[what]]
+    regime = _regime(free)
+    moved = [what for what, values in _regime(derivation).items() if values != regime[what]]
     if moved:
         return NoPlacement(f"the {', '.join(moved)} differ", True)
     derived = {**derived, **{name: free.factors[name] for name in derivation.factors}}
@@ -245,7 +248,9 @@ def _regime(derivation) -> dict[str, set]:
     issues and eps notes, the tensors that do not learn and the desiderata conflicts' rays."""
     return {"vanishing reads": {(read.op, read.tensor, read.what, read.ratio)
                                 for read, ray in derivation.regimes().items() if ray not in (None, "unknown")},
-            "issues": set(derivation.issues), "eps notes": set(derivation.assumed),
+            # a typed issue by its type and parameters (its text carries exponents a rescaling moves); others by text
+            "issues": {(type(i), i.params) if isinstance(i, ParamIssue) else i for i in derivation.issues},
+            "eps notes": set(derivation.assumed),
             "lazy tensors": set(derivation.lazy()), "desiderata conflicts": set(derivation.desiderata_conflicts)}
 
 
@@ -345,9 +350,8 @@ def _elementary(rows: list[list[Fraction]], moves) -> list[list[Fraction]]:
 
 
 def _pinned_use(op: Op) -> bool:
-    """Whether the op reads its parameter detached or through a value-changing map (e.g. 1 + w)."""
-    mapped = op.attrs.get("parameter_map")
-    return bool(op.attrs.get("parameter_detached")) or (mapped is not None and mapped.value_changing)
+    """Whether the op reads its parameter detached or through a value-changing map (`Op.value_mapped`)."""
+    return bool(op.attrs.get("parameter_detached")) or op.value_mapped
 
 
 def _combine(coefficients: Mapping, slots: Mapping) -> Form:

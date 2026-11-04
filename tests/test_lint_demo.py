@@ -80,8 +80,8 @@ ROUTER = MOE_LAYER + "mlp.gate.weight"
 RAW_EXPERTS = [("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")), ("starved", EXPERTS),
                *MOE_GAUGES, *QK_NORM_GAUGES]
 # the routed write's fixed multiplier 1 where the derived one is L^-1 (the depth budget), carried by down_proj
-# (`rescaling.placements`); freeing the raw experts' fading write (k / N of an expert's) moves its init and change apart:
-# no rescaling, no placement
+# (`rescaling.placements`); freeing the raw experts' fading write (k / N of an expert's) moves its init and change
+# apart: no rescaling, no placement
 ROUTE_PLACEMENT = ("gauge", (MOE_LAYER + "mlp.experts.down_proj",))
 ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
 NORMALIZED_EXPERTS = [("starved", (*EXPERTS, ROUTER)), *ROUTED_GAUGES, *QK_NORM_GAUGES]

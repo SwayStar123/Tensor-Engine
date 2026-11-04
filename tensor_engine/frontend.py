@@ -788,7 +788,7 @@ class Traced:
         graph_param = self.graph.params.get(engine_name)
         if graph_param is not None and graph_param.pretrained:
             raise ValueError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
-        if graph_param is not None and graph_param.fixed_init:
+        if engine_name in self.graph.fixed_inits:
             raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
         if graph_param is not None and graph_param.ball is not None:
             raise ValueError(f"{name}: a parameter with a norm ball (max_norm) requires a unit multiplier, got "
@@ -2800,7 +2800,6 @@ class _Builder:
         if value.parameter_map is not None:
             if value.parameter_map.value_changing and op.kind not in ("gain", "norm"):
                 raise FrontendError(f"{op.output.name}: parameter map on {op.param.name!r} is unsupported for {op.kind}")
-            op.param.fixed_init |= value.parameter_map.value_changing
             op.attrs["parameter_map"] = value.parameter_map
             op.attrs["parameter_shape"] = value.parameter_map.storage_shape
             op.attrs["raw_parameter_view"] = True
@@ -2862,8 +2861,9 @@ class _Builder:
                     self.traced.unobservable.pop((quantity, name), None)
         self.current_stack = None
         streams = {f"{prefix}.stream" for prefix in self.stacks}      # measured at the stack (`validate`)
+        observed = self.traced.tensor_nodes.keys() | self.traced.layout_nodes.keys() | streams
         for name, node in creator.items():
-            if not {name} & (self.traced.tensor_nodes.keys() | self.traced.layout_nodes.keys() | streams):
+            if name not in observed:
                 self.hide(name, f"internal to the lowering of {node}")
         self.hide_shared_layout_grads()
         uses = {name: [op for op in self.g.ops if op.param is param]
@@ -3348,7 +3348,7 @@ class _Builder:
             assumption = Stated(
                 "regular map of a constant parameter",
                 "a value-changing elementwise map f of one parameter is represented by that parameter when its "
-                "initial value is a fixed O(1) constant (`Param.fixed_init`: init held at one, steps O(1)), its "
+                "initial value is a fixed O(1) constant (`Graph.fixed_inits`: init held at one, steps O(1)), its "
                 "gauge multiplier is one, and f and f' are finite and nonzero there; consequently its forward, "
                 "chain-rule and step exponents are unchanged")
             if assumption not in self.g.stated:

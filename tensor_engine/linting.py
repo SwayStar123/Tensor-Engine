@@ -6,9 +6,10 @@ reads), desiderata that stability makes infeasible (`Derivation.desiderata_confl
 (`Derivation.regimes`: the degenerate reads and the diagnostic ones, e.g. head collapse), per stream update, blocks
 whose summed writes vanish from the trained stream (`Primitive.depth_share`), tensors that do not learn
 (`Derivation.lazy`), symmetric factor pairs that only rounding seeds out of their saddle (`seeded.symmetric_pairs`),
-parameters whose data exposure vanishes with scale (`starved`: routed experts), rescalings of parameters the loss is
-invariant to, which nothing restores (`rescaling.gauges`), fixed multipliers whose difference from the derived ones
-the rules carry in other parameters (`rescaling.placements`), and coefficients the theory leaves undetermined
+parameters whose data exposure vanishes with scale (`starved`: routed experts), row slices of a parameter its one rule
+holds below their own maximum (`parts`, carried as `NotMaximal`), rescalings of parameters the loss is invariant to,
+which nothing restores (`rescaling.gauges`), fixed multipliers whose difference from the derived ones the rules carry in
+other parameters (`rescaling.placements`), and coefficients the theory leaves undetermined
 (`parameterize`; the structures it does not derive, which `Derivation.issues` carries as `NotDerived`: a norm ball
 against a weight manifold or a binding radius, a tied use the step overdrives); then, given a run's number formats, the
 precision analyses' findings (`precision.lint`).
@@ -18,7 +19,7 @@ from __future__ import annotations
 from dataclasses import fields, replace
 
 from . import solve
-from .assumptions import Assumptions, NotDerived
+from .assumptions import Assumptions, NotDerived, NotMaximal
 from .calculus import ADAM
 from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, nearest_params
@@ -49,9 +50,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     found, whole = dead(model, optimizer, rules, sizes, seq)
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
               *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
-              *_gauges(graph, optimizer, derivation, rules, whole), *_placements(derivation, optimizer, whole),
-              *_undetermined(rules),
-              *_not_derived(derivation)]
+              *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
+              *_placements(derivation, optimizer, whole), *_undetermined(rules), *_not_derived(derivation)]
     # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
     live = [(f, f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)))
             for f in found]
@@ -260,7 +260,8 @@ def _placements(derivation, optimizer, dead: set[str]) -> list[Finding]:
         + " carried by " + ", ".join(f"{p} by {m}" for p, m in placement.moved.items()) + ", rules included",
         "an exact rescaling: the derived multipliers' dynamics" + "".join(
             f"; returned {t!r} rescaled by {m}" for t, m in placement.returned.items()),
-        "none needed; or derive the multipliers (`free=` on a tied use, `scale=None`)", placement.stated)
+        "none needed; or derive the multipliers (`free=` on a tied use; else pass the derived multiplier as the op's "
+        "own scale)", placement.stated)
         for placement in found]
 
 
@@ -375,6 +376,13 @@ def _undetermined(rules) -> list[Finding]:
     return [Finding("undetermined", tuple(sorted(names)), f"{coefficient}: {reason}", "not determined by the theory",
                     "state the assumption the reason names (`Assumptions`, `TrainingScale`)")
             for (coefficient, reason), names in by_reason.items()]
+
+
+def _not_maximal(derivation) -> list[Finding]:
+    return [Finding("not_maximal", issue.params, str(issue),
+                    "the slices held below their maximum change less, at init or per step, than the theory allows",
+                    f"split {', '.join(issue.params)} into one parameter per slice (separate modules)")
+            for issue in derivation.issues if isinstance(issue, NotMaximal)]
 
 
 def _not_derived(derivation) -> list[Finding]:

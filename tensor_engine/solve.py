@@ -307,6 +307,8 @@ class Derivation(DesiderataReport):
     streams: dict[str, dict] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
+    # the init scales it was given, per parameter (pretrained, ``init``, a fixed constant): `_derive_with`'s ``fixed``
+    given_inits: dict[str, Mono] = field(default_factory=dict)
     # the (sigma, mu, grown) scales and free multipliers the derivation was evaluated at, per parameter: what
     # `provenance.derive_propagation` re-evaluates
     scales: dict[str, ParamScales] = field(default_factory=dict)
@@ -815,12 +817,12 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     partial: set[Tensor] = set()                 # tensors with change terms resting on an unattained claim or update
     weak_params, _ = _unattained_gradients(graph, a, zero)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
-    live = {}
+    live, mapped = {}, graph.fixed_inits
     for name, p in graph.params.items():
         mu = Affine.var(Var("mu", name)) if p.trainable else None      # a frozen parameter has no updates
         sigma = None if name in zero else Affine.var(Var("sigma", name))
         live[name] = _scales(p, sigma, mu, Affine(grown[name]) if name in grown else None)
-        if p.fixed_init and mu is not None:      # a map f(p) reads p as a power law only for O(1) steps
+        if name in mapped and mu is not None:      # a map f(p) reads p as a power law only for O(1) steps
             ctx.le(mu, ONE, f"{name}'s step is at most its fixed constant")
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in live.items()}
     fwd: dict[Tensor, object] = {}
@@ -2115,7 +2117,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
         raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
     # the solver's zero init scales (a pretrained one's grown part is its init: `_build`)
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
-    pinned = {name for name, p in graph.params.items() if p.fixed_init}
+    pinned = graph.fixed_inits
     if pinned & zero:
         raise DerivationError(f"{sorted(pinned & zero)}: read through a value-changing map, nonzero at its fixed "
                               "constant, so its effective init cannot be zero")
@@ -2198,6 +2200,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
+            derivation.given_inits = fixed
             applies = {"nondegenerate": any(r.enforced for r in derivation.reads),
                        "non_lazy": any(derivation.delta[t.name] is not None for t in graph.tensors.values()
                                        if t.producer is not None and not _in_stream(t.producer))}
@@ -2205,8 +2208,8 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.stated += exact_copies(graph)
             derivation.issues.extend(derivation.degenerate_issues())
             from .parts import check            # (imports solve) a parameter's slices, each held to maximality
-            starved, unchecked = check(derivation)
-            derivation.issues.extend(starved)
+            below, unchecked = check(derivation)
+            derivation.issues.extend(below)
             derivation.stated += unchecked
             return derivation
         known = _known(graph, derivation)
@@ -2613,13 +2616,12 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     return derivation
 
 
-
-
 def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies: dict[str, list[str]],
                  tested: set[str]) -> dict[tuple[Var, str], Fraction | None]:
     """Per (variable, axis) of the parameters ``tested`` of ``graph`` (a copy of ``d.graph`` whose names ``copies`` maps
     from the originals): its maximum over stability and the imposed desiderata, every other sigma, mu and alpha pinned
-    at ``d``'s rules (None: unbounded). A sigma the caller held (``init``, ``init_independent_of``) is not tested."""
+    at ``d``'s rules (None: unbounded). A sigma ``d`` held (`Derivation.given_inits`, zero, ``init_independent_of``'s
+    axes) is not tested."""
     origin = {c: name for name, cs in copies.items() for c in cs}
     init_independent_of, init = d.derived_with
     known = _known(d.graph, d)
@@ -2628,8 +2630,8 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies: 
     grown.update({c: grown[name] for c, name in origin.items() if name in grown})
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(origin.get(name, name)) == "zero"}
     built = _built(graph, assumptions, known, zero, grown, structure=_init_structure(graph, zero))
-    variables = sorted({v for expr in [*(e for e, _ in built.rows), *(x for s in built.stability for x in s.alternatives)]
-                        for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
+    exprs = [*(e for e, _ in built.rows), *(x for s in built.stability for x in s.alternatives)]
+    variables = sorted({v for expr in exprs for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = [v for v in _objective_order(graph, zero) if v.kind in ("sigma", "mu", "alpha")]
 
     def value(v: Var, axis: str) -> Fraction:
@@ -2642,7 +2644,8 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies: 
         at = {v: value(v, axis) for v in order}
         required = built.stability + tuple(item for axes, item in built.imposed if axis in axes)
         for v in at:
-            held = v.kind == "sigma" and (origin.get(v.owner, v.owner) in init or axis in init_independent_of)
+            held = v.kind == "sigma" and (origin.get(v.owner, v.owner) in d.given_inits or v.owner in zero
+                                          or axis in init_independent_of)
             if v.owner not in tested or held:
                 continue
             try:
@@ -2651,6 +2654,7 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies: 
             except Unbounded:
                 out[v, axis] = None
     return out
+
 
 PIECE_STEP = Fraction(1, 8)
 PARAMETRIC_REGION_BUDGET = 256

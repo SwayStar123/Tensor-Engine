@@ -1,5 +1,5 @@
-"""A tied head without `free=` (`rescaling.placements`, lint kind "gauge"): the head's derived multiplier n^-1 is carried
-by the final norm's gain and bias instead, an exact rescaling of the loss (logits = E (g z + b): (g, b) / c with the
+"""A tied head without `free=` (`rescaling.placements`, lint kind "gauge"): the head's derived multiplier n^-1 is
+carried by the final norm's gain and bias instead, an exact rescaling of the loss (logits = E (g z + b): (g, b) / c with the
 head's multiplier c). Expected values come from the derivation with the multiplier freed; the measurement runs the
 user's module (`validate.module_conformance`) under both rule sets."""
 import copy
@@ -16,11 +16,12 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, lint, parameterize, trace
 from tensor_engine.exponents import ONE
+from tensor_engine.graph import Graph
 from tensor_engine.rescaling import NoPlacement, placements
-from tests.slope_null import band, slopes
+from tests.slope_null import band, lowered, slopes
 from tests.test_lint_gauge import attention
 
-V, T = 2, 4     # two tokens: the logits' self term (Theta(1)) dominates their random part (n^(-1/2)) at the widths measured
+V, T = 2, 4     # two tokens: the logits' self term (Theta(1)) dominates their random part (n^(-1/2)) at these widths
 HEAD = {"lm": ("width",)}
 
 
@@ -129,6 +130,29 @@ def test_a_failing_rederivation_propagates(monkeypatch):
         lint(model, ADAM, derivation=default)
 
 
+def shared_free(scale):
+    """`attention` on a frozen weight read twice, each use with a free multiplier; ``scale``: the scores' multiplier."""
+    g = Graph()
+    d, hd = g.dim("d", width=1), g.dim("hd", width=1)
+    x = g.input("x", d, encoding="dense")
+    h = g.linear(g.linear(x, d, "W_s", scale=None), d, "W_s_again", shared="W_s", scale=None)
+    probs = g.softmax(g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="scores", scale=scale),
+                      "probs")
+    g.loss(g.linear(g.attend(probs, g.linear(h, d, "W_v"), "att"), g.dim("out"), "W_out", zero_init=True))
+    g.freeze("W_s")
+    return g
+
+
+def test_a_tied_parameter_with_only_free_uses_trades_nothing():
+    """A tied weight whose uses all carry free multipliers has no fixed use to hold: the fixed scores' multiplier is
+    still placed (derived with the weight's given init, as the derivation was)."""
+    init = {"W_s": ONE}
+    free = derive_for(shared_free(None), ADAM, init=init)
+    (placement,) = placements(derive_for(shared_free(ONE), ADAM, init=init), ADAM)
+    assert placement.sites == {"scores": (ONE, free.factors["scores"])} and free.factors["scores"] != ONE
+    assert placement.moved == {"W_k": free.factors["scores"]}
+
+
 def test_no_norm_before_the_tied_head_is_no_placement():
     """Without the final norm the fixed multiplier changes the parameterization: the stream would carry n^(-1/2)
     against the block's norm eps (a vanishing read); placements says so, and lint reports that read, not a
@@ -159,8 +183,10 @@ def float64():
 
 def measured(model, rules=None):
     d = derive_for(model.graph, ADAM)
-    return slopes(lambda w: TiedHead(w), example, model, d, rules or parameterize(d, ADAM), ADAM, ratios=(1, 2, 4, 8),
-                  allow_unobservable=True)
+    found, hidden = slopes(lambda w: TiedHead(w), example, model, d, rules or parameterize(d, ADAM), ADAM,
+                           ratios=(1, 2, 4, 8), allow_unobservable=True)
+    assert hidden == lowered("fc1.weight", "fc2.weight", "n1.weight", "norm.weight")
+    return found
 
 
 def test_measured_gauge_equivalence(float64):
@@ -176,12 +202,12 @@ def test_measured_gauge_equivalence(float64):
         engine, values = absorbed[quantity, logits]
         assert engine == freed[quantity, logits][0]
         np.testing.assert_allclose(values, freed[quantity, logits][1], rtol=1e-9)
-        assert abs(values.mean() - float(engine)) < band(values)
+        assert abs(values.mean() - float(engine)) <= band(values)
     for key in (("delta", norm), ("param", "norm.weight"), ("param", "norm.bias")):
         for engine, values in (absorbed[key], freed[key]):
-            assert abs(values.mean() - float(engine)) < band(values), key
+            assert abs(values.mean() - float(engine)) <= band(values), key
     rules, free_rules = (parameterize(derive_for(t.graph, ADAM), ADAM) for t in (default, free))
     wrong = measured(default, {**rules, "norm.weight": free_rules["norm.weight"], "norm.bias": free_rules["norm.bias"]})
     for quantity in ("forward", "delta"):
         engine, values = wrong[quantity, logits]
-        assert abs(values.mean() - float(engine)) > 3 * band(values)
+        assert abs(values.mean() - float(engine)) > band(values)

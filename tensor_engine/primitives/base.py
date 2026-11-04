@@ -62,8 +62,8 @@ from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, rules
 from ..rulelang import semantics
-from ..assumptions import (LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING, Coherence, GradientScale,
-                           Stated)
+from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
+                           Coherence, GradientScale, Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
@@ -364,9 +364,9 @@ class Primitive:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes``, or fewer or more when
-        they depend on the op's attributes (a variant of the kind)."""
-        return self.assumes
+        """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes`` and `coupled_examples`,
+        or fewer or more when they depend on the op's attributes (a variant of the kind)."""
+        return self.assumes + coupled_examples(op)
 
     def eps_moment(self, op: Op, ins: list[Mono]) -> Mono | None:
         """The scale of the quantity this op adds a fixed epsilon to, from its inputs' scales (None: no epsilon)."""
@@ -928,6 +928,14 @@ class Primitive:
         conformance test runs every primitive's case (a new primitive is measured automatically) and the
         positivity bookkeeping instruments its graph."""
         return None
+
+
+def coupled_examples(op: Op) -> tuple[Stated, ...]:
+    """`BATCH_COUPLED_STATISTICS` where an attribute of ``op`` reduces over the batch (`Reduction.couples_examples`):
+    the only way an op reads other examples (the graph has no batch dim to contract)."""
+    from ..graph import Reduction           # graph imports the primitives
+    coupled = any(isinstance(v, Reduction) and v.couples_examples for v in op.attrs.values())
+    return (BATCH_COUPLED_STATISTICS,) if coupled else ()
 
 
 def undeclared(kind: str, sums: str):
