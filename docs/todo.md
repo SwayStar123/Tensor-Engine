@@ -23,9 +23,11 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 2. **Overstated or silent.**
    - `EngineOptimizer` fills a group without eps with `DEFAULT_EPS = 1e-12` (torch_optim.py:39); require eps on damped
      groups, as betas are.
-   - Conformance gate (`validate.off`: allowance + k·SE, `bounds` one-sided, `Deviation`s must be seen) is in; open:
-     the MoE cases' routed change and everything downstream is heavy-tailed (re-selection jumps) and underpowered at
-     16 seeds (~120-500 needed): hold the routing selection over the step in `measure`. The other callers still pass
+   - MoE routed change is heavy-tailed under re-selection; its conformance is underpowered at affordable seeds (needs
+     ~60-500; strict xfails, tests/test_conformance.py `HEAVY_TAILED`); open: a heavy-tail-robust slope statistic, or
+     derived switching terms.
+   - Conformance gate (`validate.off`: allowance + k·SE, `bounds` one-sided, `Deviation`s must be seen): the other
+     callers still pass
      literal allowances (test_module_conformance, test_routing, test_dual*, test_piecewise, test_recurrence,
      test_lookup_growth, test_update_norms, test_frontend_reach, test_rule_findings, experiments/release/coord.py,
      coord_check_*): name each allowance and set seeds by the power rule.
