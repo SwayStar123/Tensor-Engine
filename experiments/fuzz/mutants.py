@@ -5,20 +5,29 @@ Under a mutant the network executed is the parameterization the mutated derivati
 the mutated derivation's: what a buggy engine would ship and claim, so the planted error is observable wherever it
 changes a prediction or a rendered rule (a misread scale the solver compensates for moves the executed network instead).
 A mutant that changes neither is absorbed (unobservable at this graph, optimizer and axis); one the engine refuses to
-derive is rejected. Both are counted, with the reason, never dropped.
+derive is rejected. Both are counted, with the reason, never dropped. A mutant is recovered only if the gate fires at
+its `footprint`; a fire elsewhere is a miss (counted separately).
+
+``python -m experiments.fuzz.mutants [--offsets 1/2,1/4] [--out results/fuzz/gate/power.json]`` runs `planted_set` and
+writes the power per offset with its Clopper-Pearson interval.
 """
 from __future__ import annotations
 
+import argparse
+import json
+import traceback
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import partial
+from pathlib import Path
 
+from tensor_engine import primitives
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
 from tensor_engine.parameterize import parameterize
-from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.solve import derive_for
 
 from . import gate as gate_module
@@ -44,9 +53,9 @@ def planted(mutant: Mutant):
     registered primitive instance; restored on exit."""
     if mutant.rule not in RULES:
         raise ValueError(f"unknown rule {mutant.rule!r} (one of {RULES})")
-    primitive = PRIMITIVES[mutant.kind]
+    primitive = primitives.PRIMITIVES[mutant.kind]
     if mutant.rule in vars(primitive):
-        raise RuntimeError(f"{mutant.kind}.{mutant.rule} is already planted")
+        raise ValueError(f"{mutant.kind}.{mutant.rule} is already planted")
     original = getattr(primitive, mutant.rule)
     shift = Mono.of(**{mutant.axis: mutant.offset})
 
@@ -98,15 +107,23 @@ def at_op(graph, mutant: Mutant) -> set[str]:
 class Recovery:
     mutant: Mutant
     run: str
-    outcome: str
-    mismatches: tuple[str, ...] = ()        # the gate's mismatch rows
-    at_footprint: bool = False              # a mismatch is on a name the mutant changed (`footprint`)
-    at_op: bool = False                     # a mismatch is at a mutated op (`at_op`)
+    outcome: str                            # recovered, missed, absorbed or rejected
+    fired: tuple[str, ...] = ()             # the gate's firing rows (`gate.FIRES`), at the footprint or not
+    at_op: bool = False                     # a fire is at a mutated op (`at_op`)
     reason: str = ""
     stats: tuple = ()                       # the measured trusted `gate.SlopeStat`s (re-judged at another band)
 
 
+def _refusal(error: Exception) -> bool:
+    """Whether ``error`` is the engine refusing a mutated rule: a `DerivationError`, or the plain RuntimeError of a
+    primitive's rule check (`primitives.check_forward_homogeneity`)."""
+    origin = traceback.extract_tb(error.__traceback__)[-1].filename
+    return isinstance(error, DerivationError) or (type(error) is RuntimeError and origin == primitives.__file__)
+
+
 def _rejected(mutant: Mutant, run: gate_module.Run, error: Exception) -> Recovery:
+    if not _refusal(error):
+        raise error
     return Recovery(mutant, run.name, "rejected", reason=f"{type(error).__name__}: {error}"[:300])
 
 
@@ -118,22 +135,23 @@ def recover(mutant: Mutant, run: gate_module.Run, gate: gate_module.Gate) -> Rec
     with planted(mutant):
         try:
             after = _predictions(derive_for(graph, optimizer, **options), optimizer)
-        except RuntimeError as error:   # the engine's refusal (DerivationError, a failed rule check) is the outcome
+        except RuntimeError as error:
             return _rejected(mutant, run, error)
         if after == before:
             return Recovery(mutant, run.name, "absorbed", reason="no prediction or rendered rule changed")
         try:
             stats = tuple(run.trusted_slopes())
-        except DerivationError as error:    # e.g. the gradient-scale re-derivation the comparison reads
+        except RuntimeError as error:   # e.g. the gradient-scale re-derivation the comparison reads
             return _rejected(mutant, run, error)
-    bad = [v for v in gate.judge(stats) if v.verdict == "mismatch"]
+    bad = [v for v in gate.judge(stats) if v.verdict in gate_module.FIRES]
     where, mutated = footprint(graph, before, after), at_op(graph, mutant)
-    return Recovery(mutant, run.name, "recovered" if bad else "missed", tuple(map(str, bad)),
-                    any(v.name in where for v in bad), any(v.name in mutated for v in bad),
-                    f"footprint {sorted(where)}", stats)
+    return Recovery(mutant, run.name, "recovered" if any(v.name in where for v in bad) else "missed",
+                    tuple(map(str, bad)), any(v.name in mutated for v in bad), f"footprint {sorted(where)}", stats)
 
 
 HALF = Fraction(1, 2)
+QUARTER = Fraction(1, 4)
+DETECTION = 0.5         # an offset is detected when its power's Clopper-Pearson lower bound reaches this
 _TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}
 _MEASURE = {"ratios": (1, 2, 4, 8), "seeds": gate_module.CASE_SEEDS}
 # (name, graph, axis, the kinds planted on it, `gate.slopes` kwargs, documented deviations as `Run.expected`). The
@@ -143,7 +161,8 @@ _MEASURE = {"ratios": (1, 2, 4, 8), "seeds": gate_module.CASE_SEEDS}
 CONFIGS = (
     ("mlp", mlp, "width", ("act", "linear", "bias"),
      {**_MEASURE, "base": {"in": 32, "hidden": 64, "out": 32}, "batch": 4, "seq": 4}, frozenset()),
-    ("transformer_glu", partial(transformer, glu=True), "width", ("norm", "softmax", "attend", "add", "mul", "contract"),
+    ("transformer_glu", partial(transformer, glu=True), "width",
+     ("norm", "softmax", "attend", "add", "mul", "contract"),
      {**_MEASURE, "base": _TRANSFORMER, "batch": 2, "seq": 4, "gradient_scale": "init"},
      frozenset({("delta", "unembed")})),
     ("deep_transformer", deep_transformer, "width", ("residual", "stream"),
@@ -153,15 +172,16 @@ CONFIGS = (
 PLANT_OPTIMIZERS = ("sgd", "adam", "muon")
 
 
-def planted_set():
-    """Every (config, optimizer, mutant) of `CONFIGS`: each kind's three rules at +-1/2 along the config's axis, under
-    SGD, Adam and Muon."""
+def planted_set(offsets=(HALF, QUARTER)):
+    """Every (config, optimizer, mutant) of `CONFIGS`: each kind's three rules at +-each of ``offsets`` along the
+    config's axis, under SGD, Adam and Muon."""
     for name, _, axis, kinds, _, _ in CONFIGS:
         for opt in PLANT_OPTIMIZERS:
             for kind in kinds:
                 for rule in RULES:
-                    for offset in (HALF, -HALF):
-                        yield name, opt, Mutant(kind, rule, offset, axis)
+                    for offset in offsets:
+                        for signed in (offset, -offset):
+                            yield name, opt, Mutant(kind, rule, signed, axis)
 
 
 def config(name: str, optimizer: str) -> gate_module.Run:
@@ -173,6 +193,43 @@ def config(name: str, optimizer: str) -> gate_module.Run:
 def power(recoveries) -> tuple[int, int, tuple[float, float]]:
     """(recovered, observable, its Clopper-Pearson interval): observable are the mutants neither absorbed nor
     rejected."""
-    outcomes = [r.outcome for r in recoveries]
-    k, n = outcomes.count("recovered"), outcomes.count("recovered") + outcomes.count("missed")
+    outcomes = Counter(r.outcome for r in recoveries)
+    k, n = outcomes["recovered"], outcomes["recovered"] + outcomes["missed"]
     return k, n, gate_module.clopper_pearson(k, n)
+
+
+def summary(recoveries) -> dict:
+    """Per |offset|: the outcome counts, the misses that fired off the footprint, and the power; and the detection
+    limit, the smallest |offset| whose power's lower bound reaches `DETECTION` (None if none does)."""
+    by_offset: dict[Fraction, list[Recovery]] = {}
+    for r in recoveries:
+        by_offset.setdefault(abs(r.mutant.offset), []).append(r)
+    out = {}
+    for offset, rs in sorted(by_offset.items()):
+        k, n, ci = power(rs)
+        out[str(offset)] = {**Counter(r.outcome for r in rs), "fired_elsewhere": sum(
+            r.outcome == "missed" and bool(r.fired) for r in rs), "power": k / n if n else None, "ci": ci}
+    detected = [offset for offset, rs in by_offset.items() if power(rs)[1] and power(rs)[2][0] >= DETECTION]
+    return {"offsets": out, "detection_limit": str(min(detected)) if detected else None}
+
+
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description="planted-mutant power of the calibrated gate")
+    parser.add_argument("--offsets", default="1/2,1/4", help="comma-separated |offset|s")
+    parser.add_argument("--out", type=Path, default=Path("results/fuzz/gate/power.json"))
+    args = parser.parse_args(argv)
+    gate = gate_module.CALIBRATED
+    recoveries = []
+    for name, opt, mutant in planted_set(tuple(Fraction(o) for o in args.offsets.split(","))):
+        recoveries.append(recover(mutant, config(name, opt), gate))
+        print(f"{name}/{opt} {mutant}: {recoveries[-1].outcome}", flush=True)
+    result = {"gate": {"tolerance": gate.tolerance, "provenance": gate.provenance}, **summary(recoveries),
+              "mutants": [{"run": r.run, "mutant": str(r.mutant), "outcome": r.outcome, "at_op": r.at_op,
+                           "fired": r.fired, "reason": r.reason} for r in recoveries]}
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(result, indent=1))
+    print(json.dumps({k: result[k] for k in ("offsets", "detection_limit")}, indent=1))
+
+
+if __name__ == "__main__":
+    main()
