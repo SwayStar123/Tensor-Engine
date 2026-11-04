@@ -12,7 +12,8 @@ from pathlib import Path
 
 import torch
 
-from tensor_engine import ADAM, LION, MUON, SGD, Graph, derive_for, parameterize
+from experiments.fuzz.graphs import SWEEP_OPTIMIZERS
+from tensor_engine import SGD, Graph, derive_for, parameterize
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import KINDS, PRIMITIVES, Primitive
@@ -20,7 +21,6 @@ from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import Row, compare
 from tensor_engine.torch_ops import ENCODINGS
 
-OPTIMIZERS = {o.name: o for o in (SGD, ADAM, MUON, LION)}
 BATCH, POSITIONS = 2, 4
 UNSUPPORTED, UNSUPPORTED_OR_ERROR = "unsupported", "unsupported-or-error"
 DIVERGES = "LIMIT DIVERGES"     # the adapter's own verdict for logits the rules make grow
@@ -156,5 +156,5 @@ def supported_kinds() -> dict:
     probe = mlp(depth=1)
     return {"kinds": with_rule,
             "missing_kinds": sorted(set(KINDS) - set(with_rule)),
-            "optimizers": sorted(n for n, o in OPTIMIZERS.items() if unsupported_up_front(probe, o) is None),
-            "unsupported_optimizers": sorted(n for n, o in OPTIMIZERS.items() if unsupported_up_front(probe, o))}
+            "optimizers": sorted(o.name for o in SWEEP_OPTIMIZERS if unsupported_up_front(probe, o) is None),
+            "unsupported_optimizers": sorted(o.name for o in SWEEP_OPTIMIZERS if unsupported_up_front(probe, o))}

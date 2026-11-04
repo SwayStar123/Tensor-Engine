@@ -11,16 +11,21 @@ Measurement: a multiplier c on one rendered hyperparameter is swept on a log gri
 fitted by a parabola in log c around its argmin, with a seed bootstrap. A right exponent leaves c* fixed along the
 path, so the slope of log c* is the residual (`Slope.residual`), tested against a band selected on heavy-ball SGD's
 closed form (`calibrated_band`).
+
+Run: python -m experiments.fuzz.optim {fuzz,cases,power,calibrate,held-out} (JSON to --out).
 """
 from __future__ import annotations
 
+import argparse
 import dataclasses
 import hashlib
+import json
 import math
 import random
 from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
+from pathlib import Path
 from typing import Callable
 
 import numpy as np
@@ -33,6 +38,7 @@ import tensor_engine.filter_transforms  # noqa: F401
 import tensor_engine.relative  # noqa: F401
 import tensor_engine.update_norms  # noqa: F401
 from experiments.fuzz.gate import clopper_pearson
+from experiments.fuzz.graphs import OPTIMIZERS
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Choice
 from tensor_engine.calculus import _TRANSFORMS, Chain, MemoryClass, Transform, executed_transforms
@@ -324,7 +330,9 @@ class Quadratic:
         monomial; ``base_relative``: the reading the docs leave open (ranges over the base, the base point's ratio)."""
         mean = Mono() if self.scaling == "fixed" else Mono.of(tokens="-1/2")
         unit = base if base_relative else Condition(1, 1)
-        point = lambda c: {"batch": c.batch / unit.batch, "tokens": c.tokens / unit.tokens}
+        def point(c):
+            return {"batch": c.batch / unit.batch, "tokens": c.tokens / unit.tokens}
+
         ranges = tuple((axis, min(point(c)[axis] for c in conditions), max(point(c)[axis] for c in conditions))
                        for axis in ("batch", "tokens"))
         return TrainingScale(mean, axis_ranges=ranges, mean_noise_ratio=self.ratio / mean.value(point(base)),
@@ -457,7 +465,10 @@ Measure = Callable[[np.ndarray], np.ndarray]    # log2 multipliers -> (grid, see
 
 def measured(rendered: Rendered, quad: Quadratic, condition: Condition, base: Condition, quantity: str, seeds: int,
              seed: int = 0, fixed: dict[str, float] | None = None) -> Measure:
-    return lambda grid: losses(rendered, quad, condition, base, quantity, grid, seeds, seed, fixed)
+    def measure(grid):
+        return losses(rendered, quad, condition, base, quantity, grid, seeds, seed, fixed)
+
+    return measure
 
 
 # ----- optima and slopes -----------------------------------------------------------------------------------------
@@ -601,7 +612,10 @@ def slope(chain: Chain, quad: Quadratic, kind: str, base: Condition, quantity: s
     training = quad.training(conditions, base)
     eps = ACTIVE_EPS if quantity == "eps" else BASE_EPS
     rendered = [render(chain, quad, c, base, training, mutant, base_betas, eps) for c in conditions]
-    coarse = lambda q, fixed: measured(rendered[0], quad, base, base, q, max(8, seeds // 4), seed, fixed)
+
+    def coarse(q, fixed):
+        return measured(rendered[0], quad, base, base, q, max(8, seeds // 4), seed, fixed)
+
     fixed = None
     if quantity != "lr":
         lr = optimum(measured(rendered[0], quad, base, base, "lr", seeds, seed), base_centre(coarse("lr", None), "lr"),
@@ -653,13 +667,20 @@ def exact_loss(quad: Quadratic, condition: Condition, base: Condition, lr: float
 def exact_measure(rendered: Rendered, quad: Quadratic, condition: Condition, base: Condition) -> Measure:
     """`measured`'s infinite-seed limit for heavy ball: the closed form at each grid point (one column)."""
     lr, beta = rendered.group["lr"], rendered.group["betas"][0]
-    return lambda grid: np.array([[exact_loss(quad, condition, base, lr * 2.0 ** m, beta)] for m in grid])
+
+    def measure(grid):
+        return np.array([[exact_loss(quad, condition, base, lr * 2.0 ** m, beta)] for m in grid])
+
+    return measure
 
 
 def exact_optimum(quad: Quadratic, condition: Condition, base: Condition, rendered: Rendered) -> float:
     """log2 of the exact optimal lr multiplier on the rendered heavy-ball group."""
     lr, beta = rendered.group["lr"], rendered.group["betas"][0]
-    loss = lambda m: math.log(exact_loss(quad, condition, base, lr * 2.0 ** m, beta))
+
+    def loss(m):
+        return math.log(exact_loss(quad, condition, base, lr * 2.0 ** m, beta))
+
     grid = np.arange(-20.0, 10.01, 0.5)
     i = int(np.argmin([loss(m) for m in grid]))
     if i in (0, len(grid) - 1):
@@ -690,7 +711,10 @@ def exact_residuals(chain: Chain, quad: Quadratic, kind: str, base: Condition, f
         raise ValueError(f"the estimator's limit has no interior optimum: {[o.reason for o in estimates]}")
     optima = tuple(exact_optimum(quad, c, base, r) for r, c in zip(rendered, conditions))
     x = np.log2([getattr(c, PATHS[kind]) for c in conditions])
-    fit = lambda y: float(np.polyfit(x, y, 1)[0])
+
+    def fit(y):
+        return float(np.polyfit(x, y, 1)[0])
+
     return Exact(_predicted(rendered[0], "lr", kind, mutant)[0], fit(optima), fit([o.log2_c for o in estimates]),
                  optima)
 
@@ -856,9 +880,9 @@ class Case:
 def named_cases() -> tuple[Case, ...]:
     """The pro answers' optimizer claims (`git show origin/pro-answers:pro_answers/p9.txt`, p11.txt), the fixed and
     hybrid memory classes, and the TrainingScale input-reading gap (`Quadratic.training`)."""
-    from tensor_engine import ADAM, LION, MUON, SGD
     from tensor_engine.calculus import Elementwise, Orthogonal
 
+    sgd, adam, lion, muon = (OPTIMIZERS[n] for n in ("sgd", "adam", "lion", "muon"))
     steps = SCALE_UP * FUZZ_STEPS
     one_step = Quadratic(scaling="fixed", ratio=0.05)
     return (
@@ -867,13 +891,13 @@ def named_cases() -> tuple[Case, ...]:
         *(Case(f"p11 one step, {name} (d={d})", chain, one_step, "fixed_steps", 1,
                f"p11 Thm 5.1: one-step eta* ~ B^((d+1)/2) below the noise scale, d={d}", (d + 1) / 2,
                ONE_STEP_FACTORS, ONE_STEP_SEEDS)
-          for name, chain, d in (("sgd", SGD, 1), ("adam", ADAM, 0), ("lion", LION, 0), ("muon", MUON, 0))),
+          for name, chain, d in (("sgd", sgd, 1), ("adam", adam, 0), ("lion", lion, 0), ("muon", muon, 0))),
         *(Case(f"fixed-beta {name}", chain, Quadratic(), kind, steps, "no pro claim; the engine's rule", None)
-          for name, chain in (("adam", Chain(Elementwise(memory_class="fixed"))), ("lion", LION),
+          for name, chain in (("adam", Chain(Elementwise(memory_class="fixed"))), ("lion", lion),
                               ("muon (momentum 0.5)", Chain(Orthogonal(momentum=0.5))),
                               ("adam hybrid", Chain(Elementwise(memory_class="hybrid"))))
           for kind in ("fixed_tokens", "fixed_batch")),
-        Case("input reading: fixed A, A / (sigma / sqrt D) from 4.5 to 9.1", SGD,
+        Case("input reading: fixed A, A / (sigma / sqrt D) from 4.5 to 9.1", sgd,
              Quadratic(scaling="fixed", ratio=0.4), "fixed_batch", steps,
              "no pro claim; the engine's two readings of mean_noise_ratio", None),
     )
@@ -924,10 +948,9 @@ def stacked_matches_members(chain: Chain, quad: Quadratic, steps: int = 4, seeds
 
 def fuzz(seed: int, attempts: int, band: Band, *, steps: int = FUZZ_STEPS, seeds: int = SEEDS,
          kinds=("fixed_tokens", "fixed_batch"), family: float = FAMILY) -> dict:
-    """A seeded sweep: each accepted executable chain compared along ``kinds`` on the default quadratic, mismatches
-    decided by Holm at ``family`` over the sweep's judged comparisons and each shrunk to a minimal chain (at the
-    Bonferroni level). Refusals at construction, scheduling or execution are counted by reason; a shipped step that
-    fails at run time is kept with its chain."""
+    """A seeded sweep: each executable chain compared along ``kinds``, Holm at ``family`` over the judged
+    comparisons, each mismatch shrunk (at the Bonferroni level). Refusals are counted by reason, run-time failures kept
+    with their chain."""
     found = sweep(seed, attempts)
     refused, rows, crashed = Counter(found.rejections), [], []
     quad = Quadratic()
@@ -957,8 +980,48 @@ def fuzz(seed: int, attempts: int, band: Band, *, steps: int = FUZZ_STEPS, seeds
     for row, rejected in zip(judged, holm([r["p"] for r in judged], family)):
         row["family_verdict"] = "mismatch" if rejected else "consistent"
         if rejected:
-            fails = lambda s, kind=row["path"]: compare(build(s), quad, kind, steps, band, seeds=seeds,
-                                                        level=family / len(judged)).verdict == "mismatch"
+            def fails(s, kind=row["path"]):
+                return compare(build(s), quad, kind, steps, band, seeds=seeds,
+                               level=family / len(judged)).verdict == "mismatch"
+
             row["minimal"] = shrink_chain(row["spec"], fails)
-    return {"rows": rows, "refused": dict(refused), "crashed": crashed, "chains": len(found.chains),
-            "family": family, "judged": len(judged)}
+    return {"attempts": attempts, "rows": rows, "refused": dict(refused), "crashed": crashed,
+            "chains": len(found.chains), "family": family, "judged": len(judged)}
+
+
+def _band() -> Band:
+    return calibrated_band(OPTIMIZERS["sgd"])
+
+
+def _write(out: Path, name: str, data) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f"{name}.json").write_text(json.dumps(data, indent=1, default=str))
+
+
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("fuzz", "cases", "power", "calibrate", "held-out"):
+        command = sub.add_parser(name)
+        command.add_argument("--out", type=Path, default=Path("results/fuzz/optim"))
+        if name == "fuzz":
+            command.add_argument("--seed", type=int, required=True)
+            command.add_argument("--attempts", type=int, required=True)
+        if name in ("calibrate", "held-out"):
+            command.add_argument("--repeats", type=int, default=12 if name == "calibrate" else 3)
+    args = parser.parse_args(argv)
+    sgd, band = OPTIMIZERS["sgd"], _band()
+    if args.command == "fuzz":
+        _write(args.out, f"fuzz_{args.seed}", fuzz(args.seed, args.attempts, band))
+    elif args.command == "cases":
+        _write(args.out, "cases", [run_case(c, band) for c in named_cases()])
+    elif args.command == "power":
+        _write(args.out, "power", power_curve(sgd, band))
+    elif args.command == "calibrate":
+        _write(args.out, "calibrate", {"band": band.by_steps, "inflation": select_inflation(sgd, band, args.repeats)})
+    else:
+        _write(args.out, "held_out", held_out_rates(sgd, band, args.repeats))
+
+
+if __name__ == "__main__":
+    main()

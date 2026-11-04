@@ -22,6 +22,12 @@ def band():
     return optim.calibrated_band(SGD)
 
 
+# Not calibrated: a band wide enough that nothing is flagged, for tests of plumbing only (never of a verdict).
+PLUMBING_BAND = Band(((K0, 1.0), (LARGE.steps, 1.0), (1, 1.0)))
+SMALL_STEPS = 4
+SMALL_BAND = Band(((SMALL_STEPS, 1.0), (optim.SCALE_UP * SMALL_STEPS, 1.0)))
+
+
 def test_sweep_is_deterministic_and_round_trips_through_json():
     first, second = optim.sweep(3, 60), optim.sweep(3, 60)
     assert [optim.describe(c) for c in first.chains] == [optim.describe(c) for c in second.chains]
@@ -95,6 +101,7 @@ def test_the_closed_form_refuses_a_step_that_is_not_heavy_ball():
         optim.exact_residuals(ADAM, Quadratic(), "fixed_batch", Condition(1, K0))
 
 
+@pytest.mark.slow
 def test_measurement_recovers_the_closed_form_sgd_exponent(band):
     limit = optim.exact_residuals(SGD, Quadratic(), "fixed_tokens", LARGE)
     measured = optim.slope(SGD, Quadratic(), "fixed_tokens", LARGE)
@@ -103,6 +110,7 @@ def test_measurement_recovers_the_closed_form_sgd_exponent(band):
     assert measured.predicted == limit.predicted and not measured.flagged(band(LARGE.steps))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("chain, kind, quantity, mutant", [
     (SGD, "fixed_tokens", "lr", {"lr": Mono.of(batch="1/2")}),
     (SGD, "fixed_batch", "one_minus_beta1", {"one_minus_beta1": Mono.of(batch=-1, tokens=1)}),
@@ -119,6 +127,7 @@ def test_a_planted_exponent_is_flagged_and_the_unplanted_rule_is_not(band, chain
     assert lo - band(LARGE.steps) <= -offset <= hi + band(LARGE.steps)
 
 
+@pytest.mark.slow
 def test_adam_and_sign_after_a_slow_ema_match_their_schedules(band):
     adam = optim.slope(ADAM, Quadratic(), "fixed_batch", LARGE)
     sign = optim.slope(Chain(Elementwise(damped=False, memory_class="slow")), Quadratic(), "fixed_batch", LARGE)
@@ -126,12 +135,13 @@ def test_adam_and_sign_after_a_slow_ema_match_their_schedules(band):
     assert not adam.flagged(band(LARGE.steps)) and not sign.flagged(band(LARGE.steps))
 
 
-def test_an_undetermined_rule_is_recorded_with_its_reason(band):
-    lion = optim.compare(LION, Quadratic(), "fixed_tokens", K0, band)
+def test_an_undetermined_rule_is_recorded_with_its_reason():
+    lion = optim.compare(LION, Quadratic(), "fixed_tokens", K0, PLUMBING_BAND)
     assert lion.verdict == "undetermined"
     assert "fixed-beta stationary response and integrated covariance are underived" in lion.large.reason
 
 
+@pytest.mark.slow
 def test_one_training_scale_does_not_fix_the_exponent(band):
     """"force" and "offset" realise one TrainingScale (same engine exponent) but heavy ball's exact optima differ."""
     force, offset = (optim.exact_residuals(SGD, Quadratic(scaling=s), "fixed_batch", LARGE)
@@ -165,6 +175,7 @@ def test_named_cases_run_end_to_end(band):
     rows = {row["case"] + " " + row["path"]: row for row in (optim.run_case(c, band) for c in optim.named_cases())}
     assert rows["p9 sign after a slow EMA fixed_batch"]["engine_verdict"] == "consistent"
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["claim_verdict"] == "consistent"
+    # pins finding A3 of results/fuzz/REPORT.md: this should fail, and be updated, when A3 is fixed
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["engine_verdict"] == "mismatch"
     assert rows["fixed-beta lion fixed_tokens"]["engine"] is None
 
@@ -181,3 +192,31 @@ def test_held_out_false_positive_rate_and_coverage(band):
     assert binomtest(rates["false_positives"], rates["judged"], optim.LEVEL, alternative="greater").pvalue > 0.01
     coverage = 1 - optim.LEVEL
     assert binomtest(rates["covered"], rates["slopes"], coverage, alternative="less").pvalue > 0.01
+
+
+def test_fuzz_accounts_for_every_attempt_and_records_are_well_formed():
+    """Plumbing at 4 steps, 4 seeds and a wide band: not a calibrated gate, so no verdict is asserted."""
+    attempts = 6
+    record = optim.fuzz(0, attempts, SMALL_BAND, steps=SMALL_STEPS, seeds=4, kinds=("fixed_tokens",))
+    constructed = optim.sweep(0, attempts)
+    refused_at_construction = sum(constructed.rejections.values())
+    assert record["attempts"] == attempts and record["chains"] == attempts - refused_at_construction
+    specs = [json.dumps(row["spec"]) for row in record["rows"]]
+    after_construction = {json.dumps(optim.describe(c)) for c in constructed.chains}
+    accounted = set(specs) | {json.dumps(c["spec"]) for c in record["crashed"]}
+    assert set(specs) <= after_construction
+    assert len(accounted) + sum(record["refused"].values()) - refused_at_construction >= record["chains"]
+    verdicts = {"mismatch", "consistent", "undetermined", "no interior optimum", "unresolved"}
+    assert record["rows"] and all(row["verdict"] in verdicts for row in record["rows"])
+    judged = [row for row in record["rows"] if row["verdict"] in ("mismatch", "consistent")]
+    assert record["judged"] == len(judged) and all(row["p"] is not None for row in judged)
+    assert all(row["p"] is None for row in record["rows"] if row not in judged)
+    assert all(row["family_verdict"] in ("mismatch", "consistent") for row in judged)
+    assert not [c for c in record["crashed"] if not c["error"]]
+    json.dumps(record)
+
+
+def test_the_cli_writes_json(tmp_path, monkeypatch):
+    monkeypatch.setattr(optim, "_band", lambda: SMALL_BAND)
+    optim.main(["fuzz", "--seed", "0", "--attempts", "2", "--out", str(tmp_path)])
+    assert json.loads((tmp_path / "fuzz_0.json").read_text())["attempts"] == 2

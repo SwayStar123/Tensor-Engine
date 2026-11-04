@@ -36,6 +36,16 @@ def assert_agrees_with_compare(result, expected_rows):
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_mlp_rows_and_real_set_match_compare_at_a_small_limit(optimizer):
+    """Plumbing at one step and 32 virtual particles: the adapter and `compare` agree; no claim about the rows."""
+    build, base, base_depth = GRAPHS["mlp"]
+    kwargs = {"steps": 1, "robust": 0, "virtual": 32, "sample": 128}
+    result = limit_rows(build(), optimizer, base, base_depth=base_depth, **kwargs)
+    assert_agrees_with_compare(result, reference_rows(build(), base, optimizer, base_depth, **kwargs))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
 def test_mlp_rows_and_real_set_match_compare(optimizer):
     build, base, base_depth = GRAPHS["mlp"]
     result = limit_rows(build(), optimizer, base, base_depth=base_depth)
@@ -113,7 +123,8 @@ def test_kind_of_maps_every_verdict_family_compare_produces(monkeypatch):
     for row in _verdict_rows() + saturation:
         kinds.setdefault(row.verdict.split(";")[0].split(": seeds")[0], set()).add(kind_of(row))
     assert kinds == {"agree": {None}, "TP LARGER": {"real"}, "TP larger (engine: no change)": {"real"},
-                     "TP smaller (exactly zero)": {"real"}, "LIMIT SATURATES: planted growth": {"real"}, "TP smaller": {"real", "onset"},
+                     "TP smaller (exactly zero)": {"real"}, "LIMIT SATURATES: planted growth": {"real"},
+                     "TP smaller": {"real", "onset"},
                      "unresolved": {"unresolved"}, "unavailable": {"unresolved"},
                      "noise (particle error dominates the term at this particle count): TP LARGER": {"noise"}}
 

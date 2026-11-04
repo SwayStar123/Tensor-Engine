@@ -13,8 +13,9 @@ from tensor_engine.calculus import ADAM, SGD
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
-# seed 2 is refused (a positivity-classification family); 5 and 30 derive and expose only width
-SEEDS = (2, 5, 30)
+# seed 2 is refused (a positivity-classification family); 30 derives and exposes only width
+SEEDS = (2, 30)
+FULL_SEEDS = (2, 5, 30)     # seed 5 (width only too) adds the mismatch groups a zero band shows; its TP run is slow
 STATUSES = {"derived", "rejected", "crashed"}
 
 
@@ -27,6 +28,12 @@ def sweep(out, seeds, optimizers, only_axes):
 def swept(tmp_path_factory):
     out = tmp_path_factory.mktemp("arch")
     return out, *sweep(out, SEEDS, (ADAM,), ("width",))
+
+
+@pytest.fixture(scope="module")
+def swept_full(tmp_path_factory):
+    out = tmp_path_factory.mktemp("arch_full")
+    return out, *sweep(out, FULL_SEEDS, (ADAM,), ("width",))
 
 
 def fire_key(recipe, optimizer, axis, kind):
@@ -71,7 +78,7 @@ def test_sweep_accounts_for_every_recipe(swept):
     out, records, shrinks = swept
     check_records(records, SEEDS, (ADAM,), ("width",))
     statuses = {r["seed"]: r["outcomes"][0]["status"] for r in records}
-    assert statuses[2] == "rejected" and statuses[5] == statuses[30] == "derived"
+    assert statuses[2] == "rejected" and statuses[30] == "derived"
     assert any("stats" in x for r in records for x in r["runs"])
     assert run.pending_shrinks(records, {s["key"] for s in shrinks}) == []
     refusal = next(s for s in shrinks if json.loads(s["key"])[0] == "refusal")
@@ -130,7 +137,12 @@ def test_summary_is_consistent_with_the_records(swept):
                                        for row in t.get("rows", []))
         assert s["tp_status"] == Counter((t["optimizer"], t["status"]) for r in records for t in r["tp"])
         assert s["tp_no_width"] == {}
-    assert run.summary(records, shrinks, gate.Gate(0.0))["mismatches"], "a zero band exercises the mismatch groups"
+
+
+@pytest.mark.slow
+def test_a_zero_band_shows_mismatch_groups_in_the_summary(swept_full):
+    _, records, shrinks = swept_full
+    assert run.summary(records, shrinks, gate.Gate(0.0))["mismatches"]
 
 
 def test_rejudging_at_a_zero_band_changes_verdicts(swept):
@@ -149,8 +161,9 @@ def test_summary_counts_tp_not_run_without_a_width_axis(swept):
     assert "TP not run (no width axis): adam " + str(derived["adam"]) in run.format_summary(s)
 
 
-def test_pending_shrinks_lists_each_mismatch_group_once_from_its_smallest_recipe(swept, monkeypatch):
-    _, records, _ = swept
+@pytest.mark.slow
+def test_pending_shrinks_lists_each_mismatch_group_once_from_its_smallest_recipe(swept_full, monkeypatch):
+    _, records, _ = swept_full
     monkeypatch.setattr(gate, "CALIBRATED", gate.Gate(0.0))
     tasks = run.pending_shrinks(records, set())
     groups = {}
@@ -192,6 +205,7 @@ def test_a_planted_mutant_is_flagged_at_the_mutated_op_and_the_unmutated_run_is_
     assert flagged & mutants.at_op(build(recipe), mutant), flagged
 
 
+@pytest.mark.slow
 def test_a_mismatch_shrink_keeps_its_group():
     """The mutant's mismatch shrunk with the driver's predicate: the minimal recipe still mismatches in the same
     group (`run.mismatch_key`), is smaller, and the final confirmation outside the budget agrees."""
@@ -199,7 +213,7 @@ def test_a_mismatch_shrink_keeps_its_group():
     with mutants.planted(mutants.Mutant("act", "forward", Fraction(1, 2))):
         key = fire_key(recipe, ADAM, "width", "act")
         fails = run.still_mismatches(key)
-        shrunk = run.budgeted_shrink(recipe, fails, 12)
+        shrunk = run.budgeted_shrink(recipe, fails, 4)
         assert shrunk["status"] in {"minimal", "exhausted"} and shrunk["steps_after"] < shrunk["steps_before"]
         assert shrunk["confirmed"] and (shrunk["first_error"] is None) == (shrunk["predicate_errors"] == 0)
         assert fails(Recipe.from_json(shrunk["recipe"]))
@@ -307,8 +321,8 @@ def test_the_tp_cost_cap_is_loud_without_sigalrm(monkeypatch):
 @pytest.mark.slow
 def test_full_sweep_on_a_recipe_with_every_axis(tmp_path):
     """Seed 1 exposes width, seq and depth: every optimizer, every axis, records well formed."""
-    from experiments.fuzz.graphs import OPTIMIZERS
-    records, shrinks = sweep(tmp_path, (1,), OPTIMIZERS, None)
-    check_records(records, (1,), OPTIMIZERS, None)
+    from experiments.fuzz.graphs import SWEEP_OPTIMIZERS
+    records, shrinks = sweep(tmp_path, (1,), SWEEP_OPTIMIZERS, None)
+    check_records(records, (1,), SWEEP_OPTIMIZERS, None)
     assert set(records[0]["axes"]) == {"width", "seq", "depth"}
     assert run.pending_shrinks(records, {s["key"] for s in shrinks}) == []

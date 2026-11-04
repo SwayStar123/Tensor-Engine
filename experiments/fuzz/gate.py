@@ -1,30 +1,20 @@
 """The fuzzer's mismatch gate: per-seed exponent slopes of an executed graph, judged against a calibrated null.
 
-`slopes` runs `validate.measure` once per seed (``seeds=1, seed_offset=s``) and per selected step, and reads every
-quantity's slope and the engine's exponent through `validate._checks` itself, on the full ratio range and on each
-consecutive ratio pair. A quantity `_checks` does not compare (a structural zero, a zero-initialised parameter's
-forward) or cannot (an unpredicted zero, a non-finite RMS) is kept with its reason.
+`slopes` runs `validate.measure` per seed and step and reads each quantity's slope and the engine's exponent through
+`validate._checks`, on the full ratio range and on each consecutive pair; a quantity `_checks` cannot compare is kept
+with its reason.
 
-Null hypothesis per quantity: the engine's exponent is the asymptotic slope. Two error sources:
-  * seed noise, from the S per-seed values (Student t, S - 1 degrees of freedom);
-  * finite-size bias, which shrinks as the sizes grow, while a wrong exponent persists.
-The statistic is the deviation of the last ratio pair's slope (the largest sizes) from the engine's, Richardson-
-extrapolated under a decay of the bias like 1/size (the leading correction of an RMS over n terms):
-``X = D_last + (D_last - D_first) / (m - 1)``, m the ratio of the two pairs' geometric midpoints (`_extrapolation`).
-A deviation that is shrinking is credited towards zero, one that persists or grows is not. If the bias decays only like
-size^-p, X keeps `residual` (ratios, p) of D_last: at p = 1/2, sqrt(m) / (sqrt(m) + 1), 2/3 at the cases' m = 4.
-Verdicts, with h the Student-t half-width at the per-quantity level ``alpha / tests`` (Bonferroni over a run):
-  * mismatch: |X| - h > tolerance (the whole interval outside the band), or an unpredicted zero RMS;
-  * diverged: a non-finite or negative RMS (a fire, like mismatch: `FIRES`);
-  * agree: |X| + h <= tolerance;
-  * unresolved: the interval straddles the band's edge;
-  * unobservable: no slope (the quantity's reason).
-The tolerance band absorbs the bias the extrapolation leaves. It is the empirical (1 - alpha) quantile of the run
-excesses on the calibration half of the conformance cases (`split`, `calibrate`): a heuristic, never chosen by hand,
-whose false-positive rate is reported with a Clopper-Pearson interval (`rates`) and measured on the held-out half at
-fresh seeds (tests/test_fuzz_gate.py). The null is "a conformance case passing the repo's tests outside its documented
-deviations", not a random graph. The band is calibrated only on the axes of its calibration runs; a verdict on any
-other axis is flagged ``calibrated=False``.
+Null: the engine's exponent is the asymptotic slope; errors are seed noise (Student t) and finite-size bias. The
+statistic is the last pair's deviation, Richardson-extrapolated under a bias decaying like 1/size
+(``X = D_last + (D_last - D_first) / (m - 1)``, `_extrapolation`), so a shrinking deviation is credited, a persistent
+one is not. Verdicts at the Bonferroni level ``alpha / tests`` (h the t half-width): mismatch (|X| - h > tolerance, or
+an unpredicted zero RMS), diverged (non-finite or negative RMS; a fire like mismatch), agree (|X| + h <= tolerance),
+unresolved (straddles the band's edge), unobservable (no slope).
+The tolerance band is the empirical (1 - alpha) quantile of run excesses on the calibration half of the conformance
+cases (`split`, `calibrate`): a heuristic never chosen by hand, its false-positive rate reported with a
+Clopper-Pearson interval (`rates`) and measured on the held-out half (tests/test_fuzz_gate.py). The null is a
+conformance case passing the repo's tests, not a random graph; a verdict on an axis outside the calibration runs is
+flagged ``calibrated=False``.
 """
 from __future__ import annotations
 
@@ -42,14 +32,13 @@ from scipy.stats import beta
 from scipy.stats import t as student
 
 from tensor_engine import validate
-from tensor_engine.calculus import ADAM, MUON, SGD
-from tensor_engine.geometry import HYPERP
 from tensor_engine.primitives import conformance_cases
 from tensor_engine.solve import derive_for
 
+from .graphs import OPTIMIZERS
+
 ALPHA = 0.05            # family-wise false-positive level of one run (all quantities of one graph, optimizer, axis)
 STEPS = (1, 3)          # the measured updates: forward, gradients and the change at step 1; the change at step 3
-OPTIMIZERS = {"adam": ADAM, "muon": MUON, "sgd": SGD, "hyperp": HYPERP}     # `ConformanceCase.optimizers`' names
 CASE_SEEDS = 12         # seeds of a conformance case's run (`case_runs`)
 BAND_STEP = 0.01        # the band is an excess rounded up to this step
 FIRES = ("mismatch", "diverged")

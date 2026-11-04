@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from experiments.fuzz.graphs import (OPTIMIZERS, Recipe, RecipeError, Step, axes, build, check, measure_kwargs,
+from experiments.fuzz.graphs import (SWEEP_OPTIMIZERS, Recipe, RecipeError, Step, axes, build, check, measure_kwargs,
                                      random_recipe, refusal_family, smoke)
 from experiments.fuzz.shrink import ddmin, describe, kept, shrink_recipe, signatures
 from tensor_engine import Graph
@@ -101,7 +101,7 @@ def test_derive_rate():
     """Each recipe derives or is refused loudly (a crash is any other exception); report the rate per optimizer."""
     outcomes = [check(random_recipe(random.Random(seed))) for seed in DERIVE_SEEDS]
     rates = {o.name: sum(row[k].status == "derived" for row in outcomes) / len(outcomes)
-             for k, o in enumerate(OPTIMIZERS)}
+             for k, o in enumerate(SWEEP_OPTIMIZERS)}
     refusals = Counter((o.status, refusal_family(o.message)) for row in outcomes for o in row if o.status != "derived")
     print(f"derive rate {rates}; refusals {dict(refusals)}")
     assert all(o.message for row in outcomes for o in row if o.status != "derived")

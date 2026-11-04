@@ -20,12 +20,14 @@ from tensor_engine.activations import ACTIVATIONS as ACTIVATION_TABLE
 from tensor_engine.calculus import ADAM, LION, MUON, SGD
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE
+from tensor_engine.geometry import HYPERP
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.solve import derive_for
 
 # Graph methods a step may call: every primitive builder and the graph-level declarations
 BUILDERS = frozenset(b for p in PRIMITIVES.values() for b in p.builders) | {"input", "loss", "tie_depth"}
-OPTIMIZERS = (SGD, ADAM, MUON, LION)
+OPTIMIZERS = {o.name: o for o in (SGD, ADAM, MUON, LION, HYPERP)}     # the one name -> optimizer table
+SWEEP_OPTIMIZERS = tuple(OPTIMIZERS[n] for n in ("sgd", "adam", "muon", "lion"))    # what a recipe sweep derives under
 # derived as `validate.measure` derives (init held independent of depth), so a recipe that derives is one it measures
 INIT_INDEPENDENT_OF = ("depth",)
 # What an engine refusal raises: the engine refuses with a plain ValueError, so a ValueError is a refusal (the message
@@ -253,7 +255,7 @@ def refusal_family(message: str) -> str:
     return re.sub(r"\s+", " ", message).strip()
 
 
-def check(recipe: Recipe, optimizers=OPTIMIZERS) -> tuple[Outcome, ...]:
+def check(recipe: Recipe, optimizers=SWEEP_OPTIMIZERS) -> tuple[Outcome, ...]:
     """Build, then derive under each optimizer (a recipe that does not build is rejected under every one)."""
     try:
         graph = build(recipe)

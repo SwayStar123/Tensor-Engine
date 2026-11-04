@@ -28,10 +28,10 @@ import torch
 from tensor_engine.primitives import KINDS
 
 from . import gate, tp_check
-from .graphs import OPTIMIZERS, Recipe, axes, build, check, failure, measure_kwargs, random_recipe, refusal_family
+from .graphs import (OPTIMIZERS, SWEEP_OPTIMIZERS, Recipe, axes, build, check, failure, measure_kwargs, random_recipe,
+                     refusal_family)
 from .shrink import describe, shrink_recipe
 
-BY_NAME = {o.name: o for o in OPTIMIZERS}
 # The ratios of the gate's calibrated operating point (`gate.case_runs`' default ones, extended to span 8)
 RATIOS = (1, 2, 4, 8)
 # Gradients are measured at init, where their sums are incoherent (CLT): compared with the engine's init-scale ones.
@@ -166,7 +166,7 @@ def run_seed(seed: int, optimizers, only_axes=None) -> dict:
         record["outcomes"].append(entry)
         if outcome.status != "derived":
             continue
-        optimizer = BY_NAME[outcome.optimizer]
+        optimizer = OPTIMIZERS[outcome.optimizer]
         for axis in record["axes"]:
             try:
                 run = {"stats": [encode_stat(s) for s in stats(recipe, optimizer, axis)]}
@@ -200,7 +200,7 @@ def still_mismatches(key: tuple):
             return False
         kinds = op_kinds(build(recipe))
         return any(v.verdict in gate.FIRES and mismatch_key(v, kinds, optimizer, axis) == key
-                   for v in gate.CALIBRATED.judge(stats(recipe, BY_NAME[optimizer], axis)))
+                   for v in gate.CALIBRATED.judge(stats(recipe, OPTIMIZERS[optimizer], axis)))
     return fails
 
 
@@ -208,7 +208,7 @@ def still_refused(status: str, family: str, builder: str | None, op_kind: str | 
     """Whether a recipe is still refused (or crashes) under ``optimizer`` in the same family, at the same builder and
     op kind."""
     def fails(recipe: Recipe) -> bool:
-        outcome, = check(recipe, (BY_NAME[optimizer],))
+        outcome, = check(recipe, (OPTIMIZERS[optimizer],))
         return (outcome.status == status and refusal_family(outcome.message) == family
                 and blamed_kind(outcome.message, graph_kinds(recipe)) == (builder, op_kind))
     return fails
@@ -506,7 +506,7 @@ def main(argv=None) -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run")
     run.add_argument("--seeds", type=_seeds, required=True, help="lo:hi")
-    run.add_argument("--optimizers", default="sgd,adam,muon,lion")
+    run.add_argument("--optimizers", default=",".join(o.name for o in SWEEP_OPTIMIZERS))
     run.add_argument("--axes", default=None, help="comma-separated; default every axis a recipe exposes")
     run.add_argument("--workers", type=int, default=1)
     run.add_argument("--shrink-budget", type=int, default=SHRINK_BUDGET)
@@ -515,7 +515,7 @@ def main(argv=None) -> None:
     summ.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.command == "run":
-        sweep(args.seeds, tuple(BY_NAME[n] for n in args.optimizers.split(",")), args.out, workers=args.workers,
+        sweep(args.seeds, tuple(OPTIMIZERS[n] for n in args.optimizers.split(",")), args.out, workers=args.workers,
               only_axes=None if args.axes is None else tuple(args.axes.split(",")), budget=args.shrink_budget)
     else:
         print(format_summary(summary(read_lines(args.out / SEEDS_FILE), read_lines(args.out / SHRINKS_FILE))))

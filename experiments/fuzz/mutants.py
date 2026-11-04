@@ -31,6 +31,7 @@ from tensor_engine.parameterize import parameterize
 from tensor_engine.solve import derive_for
 
 from . import gate as gate_module
+from .graphs import OPTIMIZERS
 
 RULES = ("forward", "backward", "delta")
 EXECUTED = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
@@ -129,7 +130,7 @@ def _rejected(mutant: Mutant, run: gate_module.Run, error: Exception) -> Recover
 
 def recover(mutant: Mutant, run: gate_module.Run, gate: gate_module.Gate) -> Recovery:
     """Plant ``mutant``, derive, and judge ``run``'s executed network with ``gate``."""
-    graph, optimizer = run.graph(), gate_module.OPTIMIZERS[run.optimizer]
+    graph, optimizer = run.graph(), OPTIMIZERS[run.optimizer]
     options = {"init_independent_of": run.kwargs.get("init_independent_of", ("depth",))}
     before = _predictions(derive_for(graph, optimizer, **options), optimizer)
     with planted(mutant):
@@ -185,7 +186,7 @@ def planted_set(offsets=(HALF, QUARTER)):
 
 
 def config(name: str, optimizer: str) -> gate_module.Run:
-    """The config ``name`` of `CONFIGS` under ``optimizer`` (a `gate.OPTIMIZERS` name)."""
+    """The config ``name`` of `CONFIGS` under ``optimizer`` (a `graphs.OPTIMIZERS` name)."""
     _, graph, axis, _, kwargs, expected = next(c for c in CONFIGS if c[0] == name)
     return gate_module.Run(name, axis, optimizer, graph, kwargs, expected)
 
