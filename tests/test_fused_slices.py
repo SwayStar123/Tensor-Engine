@@ -11,7 +11,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tests.slope_null import band, lowered, slopes
-from tensor_engine import ADAM, MUON, SGD, derive_for, lint, parameterize, trace
+from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, derive_for, lint, parameterize, trace
 from tensor_engine import parts, solve
 from tensor_engine.assumptions import Assumptions, NotMaximal
 from tensor_engine.parts import below_maximum, sliced, split
@@ -60,10 +60,10 @@ def derived(build, optimizer=ADAM):
     return traced, derive_for(traced.graph, optimizer)
 
 
-def slices(derivation):
+def slices(derivation, param="qkv.weight"):
     """The fused projection's q, k, v slices, in graph order."""
-    found = [s for s in sliced(derivation.graph) if s.param == "qkv.weight"]
-    readers = {p.reader for p in split(derivation.graph, found)[1].values() if p.param == "qkv.weight"}
+    found = [s for s in sliced(derivation.graph) if s.param == param]
+    readers = {p.reader for p in split(derivation.graph, found)[1].values() if p.param == param}
     return [op.output.name for op in derivation.graph.ops if op.output.name in readers]
 
 
@@ -79,7 +79,8 @@ def branch(derivation):
     return next(t.name for t in add.inputs if t.name != "emb.weight")
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON, LION, SHAMPOO, DUAL],
+                         ids=["adam", "sgd", "muon", "lion", "shampoo", "dual"])
 @pytest.mark.parametrize("slicing", ["chunk", "unbind"])
 def test_value_slice_without_exchange_is_reported_with_its_separate_rule(slicing, optimizer):
     """Without an output projection the value slice has nothing to trade scale with: the fused rule (bound by the
@@ -95,6 +96,68 @@ def test_value_slice_without_exchange_is_reported_with_its_separate_rule(slicing
     assert isinstance(issue, NotMaximal) and value in issue
     _, exchanged = derived(lambda w: Attention(w, slicing), optimizer)
     assert not below_maximum(exchanged, sliced(exchanged.graph))
+
+
+class Stacked(nn.Module):
+    """`Attention`'s residual block repeated ``depth`` times (its own pre-norm, the stream added inside)."""
+
+    def __init__(self, width, depth, slicing="chunk", out_proj=True):
+        super().__init__()
+        self.emb, self.norm, self.head = nn.Embedding(V, width), nn.LayerNorm(width), nn.Linear(width, V, bias=False)
+        self.blocks = nn.ModuleList(Block(width, slicing, out_proj) for _ in range(depth))
+
+    def forward(self, tokens):
+        x = self.emb(tokens)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(self.norm(x))
+
+
+class Block(nn.Module):
+    def __init__(self, width, slicing, out_proj):
+        super().__init__()
+        self.slicing, self.norm = slicing, nn.LayerNorm(width)
+        if slicing == "separate":
+            self.q, self.k, self.v = (nn.Linear(width, width, bias=False) for _ in range(3))
+        else:
+            self.qkv = nn.Linear(width, 3 * width, bias=False)
+        self.o = nn.Linear(width, width, bias=False) if out_proj else None
+
+    def forward(self, x):
+        b, h = x.shape[0], self.norm(x)
+        q, k, v = self.qkv(h).chunk(3, -1) if self.slicing == "chunk" else (self.q(h), self.k(h), self.v(h))
+        q, k, v = (t.view(b, T, HEADS, -1).transpose(1, 2) for t in (q, k, v))
+        a = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, T, -1)
+        return x + (a if self.o is None else self.o(a))
+
+
+def stacked(**options):
+    traced = trace(lambda width, depth: Stacked(width, depth, **options), example, None, {"tokens": "BT"},
+                   axes={"width": (8, 16), "depth": (1, 2)})
+    return derive_for(traced.graph, ADAM)
+
+
+def test_a_depth_stacked_fused_projection_with_exchanges_binds_every_slice():
+    exchanged = stacked()
+    (s,) = sliced(exchanged.graph)
+    assert (s.param, s.reason) == ("blocks.0.qkv.weight", None)
+    assert not below_maximum(exchanged, [s])
+    assert not [issue for issue in exchanged.issues if isinstance(issue, NotMaximal)]
+
+
+def test_a_depth_stacked_fused_projection_is_checked_along_both_axes():
+    """Stacked blocks without an output projection: the fused rule carries the block's L^-1 on q and k too (their
+    scores vanish, a degenerate read) and starves v along width; each slice's maximum alone is the separate stacked
+    model's exponent along that axis."""
+    fused, separate = stacked(out_proj=False), stacked(slicing="separate", out_proj=False)
+    (s,) = sliced(fused.graph)
+    assert (s.param, s.reason) == ("blocks.0.qkv.weight", None)
+    found = below_maximum(fused, [s])
+    names = dict(zip(slices(fused, s.param), ("q", "k", "v")))
+    assert {(names[part.reader], axis) for part, _, axis in found} == {("q", "depth"), ("k", "depth"), ("v", "width")}
+    for (part, kind, axis), (_, alone) in found.items():
+        assert alone == getattr(separate.params[f"blocks.0.{names[part.reader]}.weight"], kind).get(axis)
+    assert any(isinstance(issue, NotMaximal) and issue.params == (s.param,) for issue in fused.issues)
 
 
 def test_a_slice_below_its_maximum_is_linted_as_not_maximal():
