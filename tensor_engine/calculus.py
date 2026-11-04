@@ -1220,7 +1220,7 @@ RANK_READING = Stated(
     "inputs they read (a vocab smaller than the width), b_in, b_out its read fans; the regime of the smallest term "
     "there is derived. Past a crossover (`Derivation.crossovers`) another term is the smallest and its regime's "
     "exponents apply: the derived ones do not transfer across it. A momentum history lifts R by its lag count, not "
-    "modelled (todo P0.5 (c)).")
+    "modelled (todo P0.5 (e)).")
 
 
 @dataclass(frozen=True)

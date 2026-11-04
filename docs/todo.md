@@ -352,7 +352,10 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        Orthogonal refuses (measured past step 1: SOAP's stale basis and Shampoo's stale roots leave both regimes,
        Muon's momentum lifts R ~2-3x; findings 2026-11-04); blocked transforms refuse "auto" (blocks have no base size);
        the input-set cap is forward-only (a backward signal from few classes caps R too) and loose for position
-       tables, positions concats and `zero`;
+       tables, positions concats and `zero`; conformance reads "auto" in `test_mlp_width` / `test_transformer_width`
+       only: the primitive cases `depth_read`, `grouped`, the recurrence heads (measured past their crossover) and
+       routed `W_gate` ("auto" refused: its k/N share shrinks along experts) still run Muon at "full"; a routed
+       member's `cap` / `positions` base counts read the full uses, not its share;
    - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer iid-row statistics, fixed-depth single-input MLP
      hidden statistics for finite pseudo-Lipschitz test families, and fresh fixed-dimensional `GenX` readouts
      (including hidden transposes/reuse), with explicit covariance and a
