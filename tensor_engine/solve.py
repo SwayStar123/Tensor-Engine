@@ -711,7 +711,7 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
     if ctx.frozen:
         ctx.frozen_terms.add(var)
     for term in terms:
-        ctx.term_rows[len(ctx.rows)] = var
+        ctx.term_rows[len(ctx.rows)] = var          # the index of the one row `le` appends next
         ctx.le(term - v, ONE, f"term of {var}")
     ctx.le(v, ONE, target_why)
     return v

@@ -500,6 +500,7 @@ class Graph:
 
     @staticmethod
     def upstream_ops(inputs: tuple[Tensor, ...]):
+        """The ops the tensors are computed from, each once."""
         pending = list(inputs)
         seen = set()
         while pending:
@@ -577,12 +578,7 @@ class Graph:
         inputs); at equal depth (no op upstream of another) the one whose scale more regime reads need first, then the
         one read more (`_scale_reads`), so a scale a read would vanish without, or read twice, is not sacrificed to a
         sibling; then by a post-order walk from the loss, then returned, then unread tensors (by name) through each
-        op's operands in order. Cached until the graph changes."""
-        key = (tuple(map(id, self.ops)), tuple(id(t) for op in self.ops for t in op.inputs),
-               tuple(id(op.param) for op in self.ops), tuple(map(id, (*self.loss_inputs, *self.return_inputs))))
-        cached = getattr(self, "_canonical", None)
-        if cached is not None and cached[0] == key:
-            return list(cached[1])
+        op's operands in order."""
         depth: dict[int, int] = {}
         for op in self.ops:
             depth[id(op)] = 1 + max((depth[id(t.producer)] for t in op.inputs if t.producer is not None), default=0)
@@ -608,16 +604,16 @@ class Graph:
                     continue
                 todo.append((t, True))
                 todo.extend((x, False) for x in reversed(op.inputs))
-        ordered = sorted(self.ops, key=lambda op: (depth[id(op)], -count[id(op)][0], -count[id(op)][1], walk[id(op)]))
-        self._canonical = (key, ordered)
-        return list(ordered)
+        return sorted(self.ops, key=lambda op: (depth[id(op)], -count[id(op)][0], -count[id(op)][1], walk[id(op)]))
 
     def _scale_reads(self) -> dict[int, frozenset]:
-        """By tensor id, the reads of its scale, each (op id, operand, is a regime read): the operands of ops that read
-        it against an O(1) reference (`Primitive.regime_reads`) or combine it with another input, and the loss /
-        returned tensors, through every single-input op that only carries it (an identity, multiplier, reshape,
-        homogeneous act, linear map)."""
+        """By tensor id, the reads of its scale, each (op id, operand, is a regime read): the operands its rule set
+        reads against an O(1) reference (a `Regime`; declared diagnostic reads are never applied), every operand of an
+        op that does not carry it, and the loss / returned tensors. A single-input op carries its input's scale where its
+        `Primitive.rescaling` scales the output as a positive power of that input (a multiplier, reshape, homogeneous
+        act, linear map); the default, every slot pinned, carries nothing."""
         from .primitives import of
+        from .rulelang import semantics
         ends = {id(t) for t in (*self.loss_inputs, *self.return_inputs)}
         consumers: dict[int, list[tuple[Op, int]]] = {}
         for op in self.ops:
@@ -627,8 +623,13 @@ class Graph:
         for op in reversed(self.ops):
             found = {(id(op.output), None, False)} if id(op.output) in ends else set()
             for c, i in consumers.get(id(op.output), ()):
-                regime = any(r.input_index == i for r in of(c).regime_reads(c))
-                found |= reads[id(c.output)] if len(c.inputs) == 1 and not regime else {(id(c), i, regime)}
+                p = of(c)
+                regime = p.rule_set is not None and any(r.input_index == i
+                                                        for r in semantics.regime_reads(p.rule_set, c))
+                rescaling = p.rescaling(c)
+                carries = (len(c.inputs) == 1 and not regime and rescaling.degrees.get(0, 0) > 0
+                           and not any(tie.get(0) for tie in rescaling.ties))
+                found |= reads[id(c.output)] if carries else {(id(c), i, regime)}
             reads[id(op.output)] = frozenset(found)
         return reads
 
