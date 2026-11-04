@@ -48,7 +48,8 @@ class Prebuild:
         workers = max(1, disk_cache.cores() // 2) if alongside else disk_cache.cores()
         with os.fdopen(log, "wb") as out:
             self.process = subprocess.Popen(
-                [sys.executable, "-c", "import tests.prebuild_watchdog\n" + SCRIPT], cwd=disk_cache.REPO, stdin=subprocess.PIPE, stdout=out,
+                [sys.executable, "-c", "import tests.prebuild_watchdog\n" + SCRIPT], cwd=disk_cache.REPO,
+                stdin=subprocess.PIPE, stdout=out,
                 stderr=subprocess.STDOUT, env=disk_cache.child_env(DISK_CACHE_ROOT=str(root),
                                                                    CORPUS_BUILD_WORKERS=str(workers)), **group)
 
