@@ -1060,6 +1060,9 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
            share needs a lower bound on the dominant slice's gradient rank and conditioning (ranks are only upper
            bounds). SOAP, Dual, Grafted, blocked Shampoo, Shampoo2 and most wrappers declare no `RowBlocks` (refused
            when unequal), and so does unit-row Muon (fixed-K Newton-Schulz: mHC's coefficient projection).
+         - Dual and HyperP's per-matrix sphere declare no row-block share (mHC's coefficient projection reports
+           under both): Dual could read Orthogonal's entry (SPANNED); a per-matrix sphere rescales every slice by one
+           scalar, so the inner step's share may hold (measure first).
          - A sliced shared parameter (packed MHA in_proj) is stated unchecked, not split per use.
          - The erasure is read factor-wise (β and ‖k‖ each Θ(1), stated in `effective memory`), not as β‖k‖².
          - Saturations and trained-scale negative reads still read the previous solve (exact costs a case split per

@@ -5,7 +5,8 @@
   parameters pinned (`Graph.fixed_inits`). Lint reports fixed-multiplier placements (`rescaling.placements`).
   Derivations follow `Graph.canonical_ops` (exact op-order invariance). `batch-coupled statistics` stated.
   `module_conformance` holds BatchNorm's mode and lists lowering internals; (B, F) feature slices execute; minimal
-  conflicts learn cores. `tests/slope_null.py` (findings 2026-11-04).
+  conflicts learn cores. `tests/slope_null.py` Frontier replica issue pins are generated from the graph (mHC
+  projections); split copies keep parameter and tensor names apart (findings 2026-11-04).
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the
