@@ -493,6 +493,13 @@ PER_TOKEN_POSITIONS = Stated(
     "the graph's `positions` (the sign-step P_eff) is per token, not grown with the tokens per step B: grown with B "
     "the lr counts B^1/2 twice (lr ~ B where sqrt(B) holds)")
 
+# stated by `update_norms.UnitRMS(by="shape")` over an inner with no shape-fixed RMS (`Transform.full_rank_rms` None)
+NOMINAL_SHAPE_RMS = Stated(
+    "nominal shape RMS",
+    "a shape-matched update RMS over a step whose RMS the shape does not fix divides by rho read as the inner's "
+    "full-rank entry scale (`Transform.full_rank`): the rule's exponents rest on that reading, which no executed step "
+    "realises (the transform does not execute)")
+
 LOADED_SAMPLING_SDS = 3     # the sampling standard deviations of an RMS ratio between builds taken as no drift
 
 # stated by the bias and add primitives

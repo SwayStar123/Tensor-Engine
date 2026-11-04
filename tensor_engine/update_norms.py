@@ -34,7 +34,7 @@ import dataclasses
 import math
 from dataclasses import dataclass
 
-from .assumptions import ATTAINED_STEP_MAGNITUDE, USES_RANK, Stated, Structure
+from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, USES_RANK, Stated, Structure
 from .calculus import (ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, MemoryClass, Momentum, OneUseDirection, Orthogonal,
                        SecondMoment, Transform, Wrapper, _entails_attainment, _linear_map, orthogonal_saturated_branch)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
@@ -100,8 +100,16 @@ class UnitRMS(Wrapper):
 
     @property
     def executable(self):
-        # `full_rank_rms` is None for every shape or for none: (1, 1) stands for all
-        return self.inner.executable and (self.by == "actual" or self.inner.full_rank_rms(1, 1) is not None)
+        return self.inner.executable and (self.by == "actual" or self._shape_fixed)
+
+    @property
+    def own_assumptions(self):
+        return () if self.by == "actual" or self._shape_fixed else (NOMINAL_SHAPE_RMS,)
+
+    @property
+    def _shape_fixed(self) -> bool:
+        # no `full_rank_rms` reads the shape to decide whether it is None: (1, 1) probes every shape
+        return self.inner.full_rank_rms(1, 1) is not None
 
     @property
     def entrywise(self):

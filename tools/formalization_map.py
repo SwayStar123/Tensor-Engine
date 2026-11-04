@@ -271,6 +271,8 @@ ASSUMPTION_DISPOSITIONS = {
     "depth cone geometry": ("conditional modelling assumption — conditioning, comparable size, transport and momentum "
                             "preservation are not derived; the linked consequence uses the conditioning part only"),
     "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
+    "nominal shape RMS": ("conditional modelling assumption — rho is read off the full-rank entry where the shape fixes "
+                          "no RMS; the transform does not execute, so nothing checks the reading"),
     "orthogonal linear Newton-Schulz branch": ("conditional modelling assumption — a flat spectrum reaches the "
                                                "quintic's linear branch only at counted ranks far above a^(2K)"),
     "orthogonal mixed terms": "conditional modelling assumption — cross-term cancellation depends on the joint input law",

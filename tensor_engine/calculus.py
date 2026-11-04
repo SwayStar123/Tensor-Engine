@@ -48,7 +48,7 @@ from .errors import DerivationError
 from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
-from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN, NEWTON_SCHULZ_STEPS
+from .newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN, NEWTON_SCHULZ_STEPS
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 from .unit_ball import UnitBall
 
@@ -1180,28 +1180,25 @@ class Momentum(Choice):
 def orthogonal_saturated_branch() -> Stated:
     """The saturated-branch assumption, its numbers read from claim `newton_schulz_band`."""
     delta, lo, hi, growth = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo", "hi", "growth"))
-    crossover = NEWTON_SCHULZ[0] ** -NEWTON_SCHULZ_STEPS
     return Stated(
         "orthogonal saturated Newton-Schulz branch",
         f"Fixed-K Muon (K = {NEWTON_SCHULZ_STEPS} executed Newton-Schulz steps) reads ||O||_F^2 ~ r over its r counted "
         f"singular directions, assuming a Theta(1) fraction of them has the damped value t = s / (||M||_F + eps) >= "
         f"delta = {delta}, which maps into [lo, hi] = [{lo}, {hi}] (a smaller t only to >= min(({growth})^K t, lo), "
-        f"below the band: the linear crossover is a^-K = {crossover:.3g}). It fails past a width-independent rank "
+        f"below the band: the linear crossover is a^-K = {1 / NEWTON_SCHULZ_LINEAR_GAIN:.3g}). It fails past a width-independent rank "
         "window: a flat rank-r spectrum (t = v0 / sqrt(r), v0: `damped normalisation floor`) is in the branch for "
         f"r <= v0^2 delta^-2 only (r <= delta^-2 = {math.floor(delta ** -2)} when eps << ||M||_F), and a square "
         "Gaussian gradient has about 2 delta sqrt(n) / pi of its directions below delta (1% at n = 64). At fixed K "
         "beside a growing r this is a finite-range premise (polar is asymptotically exact only with K >~ log r / "
-        f"(2 log a)); past r ~ a^(2K) = {NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g} `Orthogonal(branch='linear')` is the "
-        "derived rule.",
+        "(2 log a)); past r ~ a^(2K) the derived rule is `Orthogonal(branch='linear')` (`ORTHOGONAL_LINEAR_BRANCH`).",
         consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"))
 
 
 ORTHOGONAL_LINEAR_BRANCH = Stated(
     "orthogonal linear Newton-Schulz branch",
-    "Every counted Frobenius-normalised singular value lies below "
-    f"a^-K={1 / NEWTON_SCHULZ_LINEAR_GAIN:.6g} (a flat rank-r spectrum, r >> "
-    f"a^(2K)={NEWTON_SCHULZ_LINEAR_GAIN ** 2:.6g}), where fixed-K Newton-Schulz is linear: the update is "
-    f"a^K G / ||G||_F (a^K={NEWTON_SCHULZ_LINEAR_GAIN:.6g}), singular values a^K r^-1/2, entries independent of r. "
+    f"Every counted Frobenius-normalised singular value lies below a^-K, a^K = {NEWTON_SCHULZ_LINEAR_GAIN:.4g} (a "
+    f"flat rank-r spectrum, r >> a^(2K) = {NEWTON_SCHULZ_LINEAR_GAIN ** 2:.3g}), where fixed-K Newton-Schulz is "
+    "linear: the update is a^K G / ||G||_F, singular values a^K r^-1/2, entries independent of r. "
     "It needs a derived diffuse input law: a frame caps the gradient's rank, and a shared mean gives a direction "
     "with a Theta(1) share of ||G||_F^2, which the quintic lifts.")
 
@@ -1229,9 +1226,8 @@ class Orthogonal(Transform):
     (`resolved`). A fixed momentum's history lifts a bounded multiple of R (k* lags, independent of step and width);
     slow memory, whose k* grows with the horizon, is rejected for every R but "full".
     ``branch``: "polar" (default, `orthogonal_saturated_branch`): unit singular values, entries
-    sqrt(r / (fan_in fan_out)), lr sqrt(fan_out / fan_in) in every regime. "linear" (`ORTHOGONAL_LINEAR_BRANCH`,
-    the fixed-K asymptote): a^K G / ||G||_F, entries 1/sqrt(fan_in fan_out), lr larger by r^1/2, on a diffuse input
-    law only; a given fixed R refuses it, a resolved fixed counted rank is polar."""
+    sqrt(r / (fan_in fan_out)); "linear" (`ORTHOGONAL_LINEAR_BRANCH`): a^K G / ||G||_F, entries 1/sqrt(fan_in fan_out),
+    on a diffuse input law only. A fixed counted rank is polar (a given fixed R refuses "linear")."""
     rank: str | Mono = "full"
     branch: str = "polar"
     momentum: float = 0.95      # mu of the executed momentum
@@ -1278,7 +1274,7 @@ class Orthogonal(Transform):
 
     def counted(self, fi: Mono, fo: Mono) -> Mono:
         """r = min(R, fan_in, fan_out) as an exponent: the counted rank of a flat update."""
-        return _counted(self.cap, fi, fo)
+        return counted_rank(self.cap, fi, fo)
 
     @property
     def assumes(self):
@@ -1300,7 +1296,7 @@ class Orthogonal(Transform):
             uses = ONE.max(geometry.uses)         # a rank is at least 1
             rank = "one" if uses == ONE else uses
         # a fixed counted rank keeps its normalised singular values Theta(1): polar
-        fixed = _counted(_rank_cap(rank), geometry.read_fan_in, geometry.fan_out) == ONE
+        fixed = counted_rank(_rank_cap(rank), geometry.read_fan_in, geometry.fan_out) == ONE
         return dataclasses.replace(self, rank=rank, branch="polar" if fixed else self.branch)
 
     @property
@@ -1402,7 +1398,8 @@ def _rank_cap(rank: str | Mono) -> Mono | None:
     return None if rank in ("full", "auto") else ONE if rank == "one" else rank
 
 
-def _counted(cap: Mono | None, fi: Mono, fo: Mono) -> Mono:
+def counted_rank(cap: Mono | None, fi: Mono, fo: Mono) -> Mono:
+    """r = min(R, fan_in, fan_out) as an exponent (``cap``: R; None: R >= every fan)."""
     return fi.min(fo) if cap is None else fi.min(fo).min(cap)
 
 
@@ -2215,7 +2212,7 @@ def _check_spectral_cap(r, rank: Mono | None) -> None:
     g = r.geometry
     update = _frobenius(r.mu, g.read_fan_in, g.fan_out)
     if r.structure == Structure.FLAT:
-        spread = _counted(rank, g.read_fan_in, g.fan_out)
+        spread = counted_rank(rank, g.read_fan_in, g.fan_out)
         (update,) = FLAT_SINGULAR_VALUE.exponent(frob=update, rank=spread)
     init = _singular(r.sigma, g.fan_in, g.fan_out)
     if not update.le(init):

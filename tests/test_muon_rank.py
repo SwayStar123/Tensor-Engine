@@ -25,8 +25,9 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
-from tensor_engine.calculus import (MUON, ORTHOGONAL_LINEAR_BRANCH, Chain, Elementwise, Grafted, MemoryClocks,
-                                    Orthogonal, orthogonal_saturated_branch)
+from tensor_engine.assumptions import NOMINAL_SHAPE_RMS
+from tensor_engine.calculus import (MUON, ORTHOGONAL_LINEAR_BRANCH, Chain, Elementwise, Grafted, Identity,
+                                    MemoryClass, MemoryClocks, Orthogonal, orthogonal_saturated_branch)
 from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP
 from tensor_engine.exponents import ONE
@@ -301,6 +302,21 @@ def test_linear_branch_refuses_shape_matched_rms():
     # a counted rank that is fixed at these fans resolves to polar, whose RMS the shape fixes
     shaped = UnitRMS(Orthogonal(rank=Mono.of(width=1), branch="linear"))
     assert shaped.resolved(param_geometry(M.mlp(2))["W_in"]).executable
+
+
+@pytest.mark.parametrize("inner", [Orthogonal(branch="linear"), Orthogonal(rank=Mono.of(width=1), branch="linear"),
+                                   Orthogonal(), Identity(memory_class=MemoryClass.FIXED)], ids=str)
+def test_a_shape_rms_without_a_shape_fixed_rms_states_its_nominal_reading(inner):
+    """`UnitRMS(by="shape")` derives over an inner whose resolved step has no shape-fixed RMS by reading rho off the
+    full-rank entry; `NOMINAL_SHAPE_RMS` is stated on exactly those parameters, never by "actual"."""
+    graph = dense_tanh_mlp()
+    geometry = param_geometry(graph)
+    unfixed = {name for name in geometry if inner.resolved(geometry[name]).full_rank_rms(1, 1) is None}
+    assert unfixed == {"linear": {"W_h1"}, "polar": set()}.get(getattr(inner, "branch", None), set(geometry))
+    for by, expected in (("shape", unfixed), ("actual", set())):
+        d = derive_for(graph, Chain(UnitRMS(inner, by=by)))
+        assert {name for name, stated in d.param_stated.items() if NOMINAL_SHAPE_RMS in stated} == expected, by
+        assert (NOMINAL_SHAPE_RMS in d.stated) == bool(expected), by
 
 
 def test_momentum_history_rank_and_its_lifted_count():

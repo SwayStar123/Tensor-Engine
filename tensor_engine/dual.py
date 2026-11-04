@@ -19,8 +19,8 @@ from dataclasses import dataclass
 
 from . import max_norm
 from .assumptions import Structure
-from .calculus import (Chain, Elementwise, MemoryClass, Orthogonal, Transform, _counted, _frobenius,
-                       _linear_map, _spectral_entry)
+from .calculus import (Chain, Elementwise, MemoryClass, Orthogonal, Transform, _frobenius, _linear_map,
+                       _spectral_entry, counted_rank)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .errors import DerivationError
 from .exponents import ONE, Mono
@@ -136,7 +136,7 @@ class Dual(Transform):
     def entry(self, g, fi, fo):
         fi, fo = self._block(fi, fo)
         (sing,) = DUAL_STEP.exponent(fan_in=fi, fan_out=fo)
-        rank = _counted(self.cap, fi, fo)
+        rank = counted_rank(self.cap, fi, fo)
         return _spectral_entry(sing, rank, fi, fo)
 
     def eps(self, g, fi, fo):
