@@ -10,13 +10,18 @@ The fuzzer lives in `experiments/fuzz/`:
 - `run`: the sweep driver.
 
 It validates and is never an input: nothing here feeds an engine constant or exponent. Bugs are listed, not fixed.
-Raw outputs are gitignored under `results/fuzz/{arch,gate,optim,graphs}`. The minimal recipes quoted below are in
-`results/fuzz/arch/summary_v1_shrinks.txt` (first-pass shrinks, 4-field keys) and in the triage probes.
+Raw outputs are gitignored under `results/fuzz/{arch,gate,optim,graphs}`. The one exception is the sweep summary
+`results/fuzz/arch/summary_v1_shrinks.txt`, committed with this report: every mismatch group, its first-pass
+shrink (4-field keys) and its minimal recipe. Reproduce with:
+- `python -m experiments.fuzz.run run --seeds 0:40 --optimizers sgd,adam,muon,lion --out results/fuzz/arch`, then
+  `summarize`;
+- `python -m experiments.fuzz.optim ...`;
+- `python -m experiments.fuzz.mutants`.
 
 ## What ran
 
 **Architecture sweep:** 40 recipe seeds × SGD/Adam/Muon/Lion, along width (33 runs per optimizer), depth (24) and seq (8).
-- All 42 graph-built primitive kinds were covered. The 43rd, `score_bias`, is in the generator; only the TP limit lacks it.
+- All 42 primitive kinds (`KINDS`) were covered. The TP limit lacks only `score_bias`.
 - 33 of 40 recipes derive under all four optimizers. The 7 others are refused loudly (B1).
 - Verdicts:
 
@@ -25,7 +30,9 @@ Raw outputs are gitignored under `results/fuzz/{arch,gate,optim,graphs}`. The mi
   | calibrated axes | 3521 | 288 | 30959 | 908 |
   | seq (not calibrated) | 593 | 67 | 2836 | 64 |
 
-- 123 mismatch groups; every multi-seed group was triaged by hand on its minimal recipe.
+- 123 mismatch groups. Every multi-seed group, and every single-seed group of the quantities below, was triaged by
+  hand on its minimal recipe. The remaining single-seed groups are **unclassified**; they are listed in the committed
+  summary file.
 
 **TP limit (width):** 27 recipe × optimizer runs ran, 39 were rejected or skipped by the cost cap, and 42 were not
 applicable. Lion has no limit rule, and score_bias has none either.
@@ -43,9 +50,12 @@ applicable. Lion has no limit rule, and score_bias has none either.
 - **Band selection:** the empirical 95% quantile of run excess on the calibration half of the primitives' conformance
   cases (stratified split, documented `expected` deviations removed, no run dropped).
   - The null is "conformance cases that pass the repo's tests", not random graphs.
+- **Scope:** the rates in this list are measured on conformance cases. The random-graph false-positive rate is not
+  measured: the sweep's mismatches mix real findings with artefacts (V1, V2, V7).
 - **Calibration half:** 1/25 runs fire, CP [0.001, 0.204]. The one run is grouped/HyperP, finding A1.
 - **Held-out half, fresh seeds 12–23:** 0/22 runs fire, CP [0, 0.154]; 0/10 kinds, CP [0, 0.308].
-- **Resolved fraction:** 0.34 (agree or mismatch). At 24 seeds it would be about 0.58 (2× the cost).
+- **Resolved fraction:** 0.34 on the held-out conformance runs (agree or mismatch). In the sweep it is 0.11, at
+  smaller base sizes. At 24 seeds it would be about 0.58 (2× the cost).
 - **Power** (recovered = a fire at the mutant's footprint):
 
   | Planted offset | Recovered / observable | CI |
@@ -119,7 +129,7 @@ hardswish / relu6 lower bound is a small missing claim.
 | V7 | art (gate) | Readout `delta` at step 3 along width (documented "head approaches its limit from below"), and one noisy non-monotone attend group (seed 7). | The bias is not 1/size. The fuzzer flags it; the test lists already document it. |
 | V8 | pre (data law) | Attention output along seq (seed 39): `value_independence` is violated by 16 one-hot tokens over 64 positions. | Already stated in `Assumptions`; the fuzzer's data violates it. |
 
-### Pro-answer claims (`origin/pro-answers`, unverified)
+### Pro-answer claims (`origin/pro-answers`; unverified until formalised; not yet recorded in `tests/references.py`)
 
 | Claim | Engine | Measured | Verdict |
 |---|---|---|---|
