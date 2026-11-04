@@ -13,7 +13,7 @@ import pytest
 import torch
 
 from tensor_engine.graph import Graph
-from tensor_engine.provenance import source
+from tensor_engine.provenance import OWN, source
 from tensor_engine.tp.series import Series, Term, bilinear, par_merge
 from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
 from tensor_engine.tp.tape import Layout, Node, Tape
@@ -102,7 +102,8 @@ def test_a_growing_output_keeps_its_zero_mean_moment_fluctuation_per_coordinate(
             tape.layout.add_source(key, [{"i": i, "j": j}[a] for a in axes])
         y, total = _reduced(tape, i, j, *operands)
         assert y.value.lead == Fraction(1, 2) and total.value.lead == lead, law
-        assert tape.layout.sources.keys() == dims.keys()      # derived sources are read from their keys, not registered
+        assert tape.layout.sources.keys() == dims.keys()      # derived sources are kept apart (`Layout.derived`)
+        assert tape.layout.derived == ({"S@i": ("S", frozenset("i"))} if law == "fresh" else {}), law
         (a, _), (b, _) = operands
         torch.testing.assert_close(y.value.coef(Fraction(1, 2)), (a * b).sum(-1) / 8)
     assert tape.layout.along(y.value.terms[Fraction(1, 2)].parity, (i,)) == source("B")
@@ -150,6 +151,23 @@ def test_a_sum_of_a_fluctuation_against_its_own_summands_is_refused():
     square = tape.bilinear(lambda a, b: (a * b).sum(-1), pair, copies, (i,), moment=(j,)).value
     torch.testing.assert_close(square.coef(1), y.value.coef(Fraction(1, 2)).square())
     assert square.terms[Fraction(1)].parity == {}
+
+
+def test_derived_sources_belong_to_their_layout_and_an_unregistered_key_is_refused():
+    """A derived key is registered on the layout whose sum made it: another layout neither knows it nor masks it, and
+    collapsing an unregistered key raises (it is not silently dropped)."""
+    tape, i, j = _two_axes(16)
+    other, _, _ = _two_axes(16)
+    tape.layout.add_source("S", (i, j))
+    other.layout.add_source("S", (i, j))
+    y, _ = _reduced(tape, i, j, *_laws(16, torch.Generator().manual_seed(4))["fresh"][0])
+    assert {key.removesuffix(OWN) for key in y.value.terms[Fraction(1, 2)].parity} == {"S@i"}
+    assert other.layout.derived == {} and other.layout.dims("S@i") is None
+    assert other.layout.along(source("S@i"), (j,)) == source("S@i")         # unregistered: kept, as any such key
+    with pytest.raises(ValueError, match="S@i"):
+        other.layout.collapsed(source("S@i"), (i,))
+    with pytest.raises(ValueError, match="T"):
+        tape.layout.collapsed(source("T"), (i,))
 
 
 def test_a_map_renaming_a_fluctuations_axes_is_refused():

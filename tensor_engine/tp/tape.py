@@ -41,7 +41,8 @@ class Layout:
     def __init__(self, graph: Graph, base: dict, virtual: int):
         self.graph, self.base, self.virtual = graph, dict(base), virtual
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
-        self._along_masks: dict[tuple, tuple[int, int]] = {}    # `_masks`, per summed dims and derived keys made
+        self.derived: dict[str, tuple[str, frozenset[str]]] = {}    # derived key (`collapsed`) -> (its source, dims)
+        self._along_masks: dict[frozenset, tuple[int, int]] = {}    # summed dims -> `_masks`
         for d in graph.dims.values():
             d.validate_extent(self.base[d.name])
             if DERIVED in d.name:
@@ -62,10 +63,15 @@ class Layout:
         self._along_masks = {}
 
     def dims(self, key: str) -> frozenset[str] | None:
-        """The growing dims a parity key's source varies along (a derived ``S@a@b``: the dims it names); None if
+        """The growing dims a parity key's source varies along (a derived one's: those it was restricted to); None if
         unregistered."""
-        base, *derived = key.removesuffix(OWN).split(DERIVED)
-        return frozenset(derived) if derived else self.sources.get(base)
+        name = key.removesuffix(OWN)
+        return self.derived[name][1] if name in self.derived else self.sources.get(name)
+
+    def root(self, key: str) -> str:
+        """The registered source a parity key reads (itself, or the one a derived key restricts)."""
+        name = key.removesuffix(OWN)
+        return self.derived[name][0] if name in self.derived else name
 
     def along(self, parity: dict, dims) -> Parity:
         """The part of ``parity`` that can zero a sum over the particles of ``dims``: the sources whose entries vary
@@ -77,17 +83,16 @@ class Layout:
         drop, derived = self._masks(names)
         kept = Parity.of(parity).without(drop)
         if (kept.odd | kept.mixed) & derived:
-            _reject_shared_draws(kept, names)
+            self._reject_shared_draws(kept, names)
         return kept
 
     def _masks(self, names: frozenset[str]) -> tuple[int, int]:
         """(the bits of the sources `along` drops for a sum over ``names``, the bits of every derived key)."""
-        key = (names, len(_DERIVED))            # a derived key made since changes both
-        masks = self._along_masks.get(key)
+        masks = self._along_masks.get(names)
         if masks is None:
-            drop = source_mask(k for source, varies in (*self.sources.items(), *_DERIVED.items()) if not varies & names
-                               for k in (source, source + OWN))
-            masks = self._along_masks[key] = (drop, source_mask(k for d in _DERIVED for k in (d, d + OWN)))
+            varying = (*self.sources.items(), *((key, dims) for key, (_, dims) in self.derived.items()))
+            drop = source_mask(k for source, varies in varying if not varies & names for k in (source, source + OWN))
+            masks = self._along_masks[names] = (drop, source_mask(k for d in self.derived for k in (d, d + OWN)))
         return masks
 
     def keeps_derived_axes(self, parity: dict, axes, name: str) -> None:
@@ -97,28 +102,50 @@ class Layout:
         if not (parity.odd | parity.mixed) & self._masks(frozenset())[1]:
             return
         names = {d.name for d in axes if isinstance(d, Dim)}
-        lost = sorted(k for k in parity if DERIVED in k and not self.dims(k) <= names)
+        lost = sorted(k for k in parity if k.removesuffix(OWN) in self.derived and not self.dims(k) <= names)
         if lost:
             raise NotImplementedError(f"{name}: the map drops or renames the axes of CLT-fluctuation sources {lost}")
 
     def collapsed(self, parity: dict, kept) -> Parity:
         """The parity of the CLT fluctuation of a sum with output axes ``kept``: per output coordinate a global variable
         of the draws it sums over. A source stays one only along the output's growing axes it varies along (derived
-        ``S@axes``, `dims`: a later sum over them is again a CLT) and is dropped when none remain; unregistered sources
-        are dropped. A derived source is correlated with its base (`_reject_shared_draws`)."""
+        ``S@axes``, `dims`: a later sum over them is again a CLT) and is dropped when none remain. A derived source is
+        correlated with its base (`_reject_shared_draws`)."""
         out_names = {d.name for d in kept if isinstance(d, Dim) and self.grows(d)}
         out = Parity()
         for key, value in Parity.of(parity).items():
             base = key.removesuffix(OWN)
             dims = self.dims(base)
-            remaining = frozenset() if dims is None else dims & out_names
+            if dims is None:
+                raise ValueError(f"parity key {key}: not a registered source (`add_source`) or a derived one")
+            remaining = dims & out_names
             if not remaining:
                 continue
             if remaining != dims:
-                derived = _derived(base.split(DERIVED)[0], remaining)
-                key = derived + key[len(base):]
+                key = self._derive(self.root(base), remaining) + key[len(base):]
             out = par_mul(out, {key: value})        # two sources can collapse into one derived key
         return out
+
+    def _derive(self, source: str, dims: frozenset[str]) -> str:
+        """The key of ``source`` restricted to ``dims`` (``S@a@b``), registered so `along` masks it by bits."""
+        key = DERIVED.join((source, *sorted(dims)))
+        if key not in self.derived:
+            self.derived[key] = source, dims
+            self._along_masks = {}
+        return key
+
+    def _reject_shared_draws(self, parity: dict, names) -> None:
+        """A sum over ``names`` of a term depending on one source through two keys that both vary along them (S and a
+        CLT fluctuation S@i of a sum over S, or two such): the fluctuation contains the summands it is multiplied by
+        (sum_ij S_ij x_j Y_i = sum_i Y_i^2 for Y_i = sum_j S_ij x_j), a correlation neither the parity nor the particle
+        sum's exponent represents."""
+        roots: dict = {}
+        for key in parity:
+            roots.setdefault(self.root(key), set()).add(key.removesuffix(OWN))
+        shared = sorted(keys for keys in map(sorted, roots.values()) if len(keys) > 1)
+        if shared:
+            raise NotImplementedError(f"a sum over {sorted(names)} reads one source through {shared[0]}: the "
+                                      "correlation of a CLT fluctuation with its own summands is not represented")
 
     def vsize(self, d: Dim) -> int:
         return self.base[d.name] * self.virtual if self.grows(d) else self.base[d.name]
@@ -211,31 +238,6 @@ class _Entry:
     inputs: list
     vjp: object
     exact: bool = False         # vjp reads the output node (its covered part) and returns `Pull`s
-
-
-_DERIVED: dict[str, frozenset[str]] = {}    # every derived key made so far -> its dims (the ones its name lists)
-
-
-def _derived(source: str, dims: frozenset[str]) -> str:
-    """The key of ``source`` restricted to ``dims`` (``S@a@b``), recorded so `Layout.along` masks it by bits."""
-    key = DERIVED.join((source, *sorted(dims)))
-    _DERIVED.setdefault(key, dims)
-    return key
-
-
-def _reject_shared_draws(parity: dict, names) -> None:
-    """A sum over ``names`` of a term depending on one source through two keys that both vary along them (S and a CLT
-    fluctuation S@i of a sum over S, or two such): the fluctuation contains the summands it is multiplied by (sum_ij
-    S_ij x_j Y_i = sum_i Y_i^2 for Y_i = sum_j S_ij x_j), a correlation neither the parity nor the particle sum's
-    exponent represents."""
-    roots: dict = {}
-    for key in parity:
-        name = key.removesuffix(OWN)
-        roots.setdefault(name.split(DERIVED)[0], set()).add(name)
-    shared = sorted(keys for keys in map(sorted, roots.values()) if len(keys) > 1)
-    if shared:
-        raise NotImplementedError(f"a sum over {sorted(names)} reads one source through {shared[0]}: the correlation "
-                                  "of a CLT fluctuation with its own summands is not represented")
 
 
 def _scale(g: Series) -> float:
