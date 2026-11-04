@@ -15,7 +15,6 @@ from experiments.hf_transfer import derived_rules, pixels, read_cifar, split_ind
 from tensor_engine import ADAM, derive, trace
 from tensor_engine.model_zoo.hdit import HDiT
 
-TRACE_SEED = 0
 VAL_IMAGES, TEST_IMAGES = 2500, 2500
 IMAGE = 32
 CIFAR_FILES = [f"data_batch_{i}" for i in range(1, 6)] + ["test_batch"]
@@ -87,12 +86,8 @@ def example(model):
 
 
 def trace_hdit(bases=BASES):
-    """The trace with every base doubled along one axis at a time (axes left out of ``bases`` stay at their default).
-
-    Seeded (and so resets the global torch RNG): the engine's init std is the sample std of the base build, so every
-    process must trace the same draw.
-    """
-    torch.manual_seed(TRACE_SEED)
+    """The trace with every base doubled along one axis at a time (axes left out of ``bases`` stay at their default);
+    `trace` draws the base build under a fixed seed, so every process reads the same init std."""
     return trace(build_hdit, example, None, LAYOUTS, axes={axis: (b, 2 * b) for axis, b in bases.items()},
                  check=TRACE_CHECK)
 

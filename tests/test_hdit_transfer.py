@@ -601,9 +601,17 @@ def test_the_report_pins_the_init_draw_the_factors_and_the_unchecked_notes(toy, 
     monkeypatch.setattr(ht, "train", landscape_train())
     ht.execute(InlinePool(), TOY, tmp_path, "unused", pinned)
     variants = {}
-    monkeypatch.setattr(hd, "TRACE_SEED", 1)                                       # another draw of the init stds
-    variants["draw"] = ht.derive_engine(TOY)
-    monkeypatch.setattr(hd, "TRACE_SEED", 0)
+    traced_at = hd.trace_hdit
+
+    def redrawn(bases):                                                             # another draw of an init std
+        traced = traced_at(bases)
+        name, (kind, value) = next(iter(traced.base_init.items()))
+        traced.base_init[name] = (kind, value * 1.01)
+        return traced
+
+    with monkeypatch.context() as patch:
+        patch.setattr(hd, "trace_hdit", redrawn)
+        variants["draw"] = ht.derive_engine(TOY)
     for name, change in (("factors", {"factors": {"mid.0.scale": Mono.of(depth_mid=-1)}}),
                          ("unchecked", {"joint_optimality_unchecked": ["synthetic note"]}),
                          ("coupled", {"coupled": {"mu[x]": "synthetic"}})):
