@@ -13,8 +13,9 @@ slice). `parts` now reports a slice below its own maximum (`NotMaximal`). Row-bl
 slice by its gradient deficit (SGD measured -1.96 against -2); a damped step's eps is sized at the smallest slice, so
 Adam keeps every slice at the rule (eps at the largest slice measured -1.91 at base eps 10); Muon / Shampoo over
 unequal slices land between g_i/g_D and their own step, set by the dominant slice's gradient spectrum (measured at
-both ends), so they are reported, not derived. Unit-row Muon (mHC's coefficient projection) is scale-free while
-Newton-Schulz saturates (a slice above ~1/450 of the largest).
+both ends), so they are reported, not derived. Unit rows do not save it: exact polar would hold every slice, but
+fixed-K Newton-Schulz leaves a slice a power of n or L below the others out of its band (mHC's coefficient
+projection, slices L^-2, L^-1, 1 under Muon: bracketed).
 
 ## 2026-11-04 — The delta rule's readout-like v is a q↔v gauge point, and its erasure is derived
 
@@ -33,8 +34,8 @@ Shampoo, SOAP, LAMB), the absorbed rule equals the `free=` rule: logits slopes s
 wrong rule lands ~25 bands out. Lint reports such fixed-multiplier placements as gauges (also SDPA's 1/√d with a
 growing head, T5, Whisper, MoE routed writes). Found: `derive_for` depended on op order (a tied weight maximised at
 whichever use came first; head-first was degenerate). The lexicographic order is now structural
-(`Graph.canonical_ops`: depth from the inputs, then reach, then the operand walk), exactly invariant over random
-topological orders.
+(`Graph.canonical_ops`: depth from the inputs, then the scale's regime reads and reads with carrier ops contracted,
+then the operand walk), exactly invariant over random topological orders and inserted carriers.
 
 ## 2026-11-04 — A parameter read through a value map keeps its traced constant
 

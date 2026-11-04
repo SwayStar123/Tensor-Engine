@@ -1059,12 +1059,12 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
          - Muon / Shampoo over fused slices of unequal gradients: reported with the bracket [g_i/g_D, own step]; the
            share needs a lower bound on the dominant slice's gradient rank and conditioning (ranks are only upper
            bounds). SOAP, Dual, Grafted, blocked Shampoo, Shampoo2 and most wrappers declare no `RowBlocks` (refused
-           when unequal). Unit-row Muon rests on Newton-Schulz saturating (a slice above ~1/450 of the largest).
+           when unequal), and so does unit-row Muon (fixed-K Newton-Schulz: mHC's coefficient projection).
          - A sliced shared parameter (packed MHA in_proj) is stated unchecked, not split per use.
          - The erasure is read factor-wise (β and ‖k‖ each Θ(1), stated in `effective memory`), not as β‖k‖².
          - Saturations and trained-scale negative reads still read the previous solve (exact costs a case split per
-           stream tensor); `canonical_ops` ties at equal depth and reach fall back to operand order (a gauge where
-           tested).
+           stream tensor); `canonical_ops` ties with equal regime reads and reads fall back to operand order (a gauge
+           where tested, not proved).
          - Placements leave returned extra outputs unconstrained (named only); lint re-derives once per held tied use.
          - Conflicts are computed per infeasible ray (stacked fused qkv without o: 25 filters, ~33 s, 2 distinct).
          - `liveness.executed` gives a BF input's position slot seq extent (probe 12b `[unchecked]`).
