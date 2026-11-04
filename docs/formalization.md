@@ -1448,7 +1448,6 @@ Width-only limits as in round 4 (Gaussian initialization and executed ops; no ii
   - [x] `monotone_shift_taylor` / `smooth_shift_taylor` (`ShiftExp`: product-Gaussian bounds and positive witnesses).
 - [x] Rule model, pretrained forward:
   - `FwdHyp.prim/grown`, `forwardNode_localSound`, `Proofs/RuleCheck/{RequiresMono,GrownBridge,WitnessGrown}.lean`;
-  - `Assumptions.usesRank`;
   - `lowerOK` excludes pretrained weights;
   - the branch-level coverage gate (`tests/branch_coverage.py`).
   - [x] `GrownDelta` for the normalized residual step (grown step times the unchanged stream/branch over the shared
