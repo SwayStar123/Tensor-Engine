@@ -42,7 +42,9 @@ from .graph import Op
 
 
 class Channel(Choice):
-    """Where a change per step comes from, which sets how it adds up over residual blocks (see `delta`)."""
+    """Where a change per step comes from, which sets how it adds up over residual blocks (see `delta`). A use carrying
+    a route's selection splits "shared" / "local" by coherence across the members instead
+    (`primitives.linear.SPLIT_DELTA`): only a route reads that split, depth reads both channels aligned."""
     SHARED = "shared"   # set directly by a parameter update: blocks share its direction
     LOCAL = "local"     # update-driven, then rotated by a random init matrix: read coherently (`depth_coherence`)
     PROP = "prop"       # inherited stream change acted on by an independent init map
@@ -117,7 +119,8 @@ class ParamScales:
            channels, which follow changes of the inputs only);
     grown: entry scale of the accumulated updates, present whether or not updates are live.
     The random part acts like a random matrix (CLT / spectral gains, rotating changes into the
-    "local" channel); the grown part acts like an update (aligned, keeping its channel).
+    "local" channel); the grown part acts like an update (aligned, keeping its channel). A use whose output a route
+    sums over its members splits them by coherence instead (`primitives.linear.SPLIT_DELTA`).
     """
     sigma: Any
     mu: Any
@@ -252,8 +255,13 @@ def value_change_stated(size: Mono, a: Assumptions) -> tuple[Stated, ...]:
     return (VALUE_CHANGE_COHERENCE,) if beats else ()
 
 
-def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE, rank: Mono | None = None) -> list[Mono]:
+def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE, rank: Mono | None = None,
+                 part: str = "whole") -> list[Mono]:
     """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input (terms of a max).
+
+    ``part``: "whole", or the change channels' parts (`Channel`): "coherent" (a sign update's Stein term) and "own" (its
+    fluctuation, mean zero given the input: claims.SIGN_UPDATE_COHERENCE terms 0 and 1); any other structure is read
+    whole as coherent, with no own part.
 
     "flat" (flat spectrum over r = min(rank, fi, fo) directions; Muon, whose rank is that of the gradient it
         orthogonalises, ``rank`` = R, e.g. ~ the positions per step; None: R >= every fan): ||dW||_op =
@@ -266,6 +274,13 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
         checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
+    if part not in ("whole", "coherent", "own"):
+        raise ValueError(f"unknown update gain part {part!r}")
+    if part != "whole" and how == Structure.SIGN:
+        coherent, own = SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions)
+        return [coherent if part == "coherent" else own]
+    if part == "own":
+        return []
     if how == Structure.FLAT:            # claims.FLAT_UPDATE_ACTION: rank min(rank cap, fi, fo), one term per cap
         return _prune(_present(FLAT_UPDATE_ACTION, update=ONE, fan_in=fi, rank=fi.min(fo), cap=rank, x=ONE))
     if how == Structure.ALIGNED:         # claims.ALIGNED_UPDATE_ACTION
@@ -288,7 +303,7 @@ def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, route
     return TESTED_USE_NONCANCELLATION, declared_positions(positions), *((ROUTED_SIGN_COHERENCE,) if coherent else ())
 
 
-def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
+def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole") -> Mono:
     """RMS-to-RMS gain of a Gaussian W (entry scale 1) acting on a change of its input, relative to the change's size.
 
     The change splits into a part independent of W and a part built through W^T (`Propagation`): W acts on the first with
@@ -297,12 +312,17 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
     is built, the operator-norm bound, ||W||_op ~ sqrt(fi) + sqrt(fo), RMS gain ||W||_op sqrt(fi / fo); None: nothing is
     built). The gain exponent is the max of the two terms, so exponent(W dx) = max(CLT gain + |dx|, coherent gain +
     |built part|) (claims.PROPAGATION_SPLIT: proved sound for any dependence of the built part on W, by the operator norm,
-    and independence of the rest)."""
+    and independence of the rest). ``part``: "whole", or one of the two terms: "built" (needs a share) or "clt"."""
     # claims.PROPAGATION_SPLIT: term 0 for the built part (attained by dx = W^T dy, claims.TRANSPOSE_REUSE_ACTION; for
     # any other built part an operator-norm upper bound), term 1 the CLT term of the rest
+    if part not in ("whole", "built", "clt"):
+        raise ValueError(f"unknown propagation gain part {part!r}")
     if share is None:
+        if part == "built":
+            raise ValueError("no part of the change is built through W^T (share None)")
         return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")             # claims.LINEAR_INIT_FORWARD (input independent of W)
-    return mono_max(PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share))
+    terms = PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
+    return mono_max(terms) if part == "whole" else terms[0 if part == "built" else 1]
 
 
 def param_structure(op: Op, a: Assumptions) -> Structure | str:
@@ -412,19 +432,36 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
 
     That change is a parameter update's, so it is read in the shared channel, whichever channel the context was left in
     by the previous op's delta calls (`solve._delta_terms` ends in "prop_grown": a normalized residual's step sums
-    over depth with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
+    over depth with the channel's coherence, so the term depended on the order the ops were evaluated in). Every term
+    of it counts toward the forward scale, including those the rule emits to another channel (an update's own
+    fluctuation, sent to "local", is part of the grown part's size: `_Emitted`)."""
     primitive = primitives.of(op)
     theorem = primitives.forward_homogeneity_theorem(op)
     forward_ctx = _PureForwardContext(op, theorem) if theorem is not None else ctx
     terms = primitive.forward(op, xs, p, forward_ctx)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
-        channel, ctx.channel = ctx.channel, Channel.SHARED
+        grown, channel, ctx.channel = _Emitted(ctx), ctx.channel, Channel.SHARED
         try:
-            terms = terms + primitive.delta(op, xs, [None] * len(xs), ParamScales(p.sigma, p.grown, None), ctx)
+            terms = terms + primitive.delta(op, xs, [None] * len(xs), ParamScales(p.sigma, p.grown, None), grown)
         finally:
             ctx.channel = channel
+        terms = terms + grown.terms
     primitives.check_forward_homogeneity(op, xs, terms)
     return terms
+
+
+class _Emitted:
+    """``ctx`` (set to the shared channel), collecting the terms a rule emits to other channels instead of sending
+    them."""
+
+    def __init__(self, ctx):
+        self._ctx, self.terms = ctx, []
+
+    def emit(self, channel: Channel, term) -> None:
+        self.terms.append(term)
+
+    def __getattr__(self, name):
+        return getattr(self._ctx, name)
 
 
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:
@@ -432,7 +469,8 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
 
     Channels differ in how they add up over the L blocks of a residual stack (`depth_coherence`): ``shared`` is the
     direct parameter update, ``local`` has crossed a random init map, and inherited stream changes are split into
-    init-map ``prop`` and grown-map ``prop_grown`` channels.
+    init-map ``prop`` and grown-map ``prop_grown`` channels. Below a route the members' changes split by coherence
+    across them (`primitives.linear.SPLIT_DELTA`, read by `Route.delta`).
     Parameters are live only in the "shared" call (``p.mu is None`` otherwise).
     ``dxs[i] is None`` means input i has no change in this channel. A rule sends a term to
     another channel with ``ctx.emit``.

@@ -489,6 +489,13 @@ ROUTED_SIGN_COHERENCE = Stated(
     "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
     "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
 
+ROUTED_FLAT_RISE = Stated(
+    "routed flat-update rise",
+    "a flat (orthogonalised) update of a routed matrix use: the routed change at a small base grows faster along width "
+    "x granularity than the rules read, beyond the `selected-mean centering` and `row-space share` factors, with "
+    "normalised weights or not (measured for the router's update; open, not derived), so a base tuned there does not "
+    "see the rise (findings 2026-10-31)")
+
 JOINT_CAPTURE_INDEPENDENCE = Stated(
     "joint capture independence",
     "For a data-dependent selection or weighted sum (including a delta-rule read's signed recurrent scores), the "

@@ -1,4 +1,10 @@
 # Done
+- **Task 37: routed members' own changes add as √k (2026-10-31; ported into the rule language, train 10).** A routed
+  matrix use's change splits by channel (`linear.SPLIT_DELTA`: coherent parts "shared"; the CLT action and, on a
+  member-private input, the fluctuations "local"); `Route.delta` (one rule-language expression, Lean generated from it)
+  sums member-private values' local change as uncorrelated and, at the init reading, the weights' change as D^-1/2
+  coherent plus √k. Scores frozen the routed change conforms at −1/2; the full block stays at 0 along granularity
+  (pre-asymptotic). Findings 2026-10-31.
 - **Task 34: module conformance on both release models (2026-10-30, landed in train 10).** `module_conformance`
   measures every quantity of the release Llama and DeepSeek (P0.10.2 below), and `gradient_scale` re-reads the shipped
   scales (`solve.evaluate_resolved`; it re-solved a new parameterization, `Infeasible` on DeepSeek). Gate 1a.1 gates

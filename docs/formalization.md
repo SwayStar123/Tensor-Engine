@@ -550,6 +550,19 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   change through the grown maps (none in prop), so the engine's depth^-1/2 prop value of the stream is met trivially
   there; `prenorm_stream_init_part_one` bounds that init-map part and the norms' change it causes at alpha = 1 (Adam,
   Muon), only for histories that do not depend on the blocks' last init matrices (not gradient training).
+- [ ] **Routed linear uses' change channels.** A matrix use under a route (`support_over` set) splits its change into
+  coherent ("shared") and own ("local") parts (`primitives.linear.SPLIT_DELTA`), and `Route` sums the members' own
+  changes in "local". Open: the real channel model has no coherent / own split (`linearChange`'s shared channel holds
+  the whole ΔW x, its local channel W0 on the shared change), so the per-channel `hid` of `delta_linear_sound` /
+  `deltaChannels_linear_sound` has no real quantity to discharge it. It needs a layer with ΔW = ΔWc + ΔWo, a
+  coherent / own action claim per part and the built / CLT split of the shared change's propagation. Covered: a routed
+  linear pretrained weight's grown part (`grownDelta_linear`: all-channel terms equal the plain use's up to `prune`),
+  conditional on its action bound `hid` (routed aligned witness: `GrownWitness.routedGrownDelta`; a sign-update one,
+  with own terms emitted, is open). `delta_linear_run`, `delta_linear_eq`, `delta_linear_sound` cover routed uses in
+  prop / prop_grown (`Unsplit`). Excluded by `Plain` (`op.supportOver = none`):
+  `delta_linear_shared_aligned_sound`, `deltaChannels_linear_sound`, `deltaHyp_linear_sound`, `DeltaHyp.linear`,
+  `deltaHyp_linear_of_actions`, `nodeHyp_linearInit`, `nodeHyp_linear_real`, `nodeHyp_linear_trained`,
+  `nodeHyp_linear_split`. Grouped ops (routed MoE experts) have no grown theorem (`withEmits_delta_ke`).
 - [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
   the differential test compares every derivation's whole propagation (forward + four channels, final streams,
   convergence, sweep count) with solve, all equal. Proved: sweeps only grow the streams;

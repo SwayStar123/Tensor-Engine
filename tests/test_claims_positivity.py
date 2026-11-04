@@ -605,8 +605,9 @@ def test_attains_entry_is_well_formed(key):
         assert 0 <= term < len(CLAIMS[source].terms), f"{source} has no term {term}"
     how, detail = attains(*key)
     assert how in ATTAIN_KINDS
-    if how == "exact":
-        assert detail == ""
+    if how == "exact":       # exact, or exact given a primitive's stated assumption
+        stated = {s.name for p in primitives.PRIMITIVES.values() for s in p.assumes}
+        assert detail == "" or (detail.startswith("given ") and detail[len("given "):] in stated), detail
     elif how == "lower":
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]

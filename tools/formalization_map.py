@@ -325,6 +325,11 @@ ASSUMPTION_DISPOSITIONS = {
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
     "routed sign coherence": "conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law",
     "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate at init and need not be completely aligned in training; carried by the parameters upstream of the scan (`provenance.backward_regimes`)",
+    "routed flat-update rise": ("conditional modelling assumption — a routed matrix's flat update changes the routed "
+                                "output more than the rules read at a small base; the size is measured, not derived"),
+    "selected-mean centering": ("conditional modelling approximation — the members' deviations from their selected "
+                                "mean carry (k - 1) / k of a member's square, read as 1 (bounds this factor's "
+                                "contribution to the rise at a small base, not the total rise)"),
     "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",

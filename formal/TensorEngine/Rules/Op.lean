@@ -67,6 +67,8 @@ structure OpInfo where
   routedOutput : Option Exp := none  -- the routed dim's size where the route is over the map's output
   normalized : Bool := false         -- attrs.get("normalized")
   normalize : Bool := false          -- attrs.get("normalize")
+  memberValues : Bool := false       -- route: values are a member-private matrix use (`route.member_values`)
+  privateInput : Bool := false       -- linear / grouped: routed, its input member-private (`route.member_private`)
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
   inFeatures : List (Option Exp) := []   -- [t.dims[-1].size for t in op.inputs] (none: an input without dims)

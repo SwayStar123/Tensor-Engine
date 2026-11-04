@@ -205,7 +205,7 @@ class Envelope:
         if isinstance(other, Mono):
             return Envelope(_sorted([[m + other for m in g] for g in self.groups]))
         if isinstance(other, Envelope):
-            return _normal([[a + b for a in g for b in h] for g, h in _summands(self.groups, other.groups)])
+            return normal([[a + b for a in g for b in h] for g, h in _summands(self.groups, other.groups)])
         return NotImplemented
 
     __radd__ = __add__
@@ -278,7 +278,7 @@ def mono_max(items: Iterable[Scale]) -> Scale | None:
         return None
     if all(len(g) == 1 for g in groups) and len(set(groups)) == 1:     # one distinct monomial: nothing to reduce
         return groups[0][0]
-    return _normal(groups)
+    return normal(groups)
 
 
 def leading(sizes: list[Mono], what: str) -> Mono:
@@ -297,8 +297,8 @@ def mono_min(items: Iterable[Scale]) -> Scale | None:
     items = list(items)
     if not items:
         return None
-    return reduce(lambda x, y: _normal([[*g, *h] for g in _groups(x) for h in _groups(y)]), items[1:],
-                  _normal([list(g) for g in _groups(items[0])]))
+    return reduce(lambda x, y: normal([[*g, *h] for g in _groups(x) for h in _groups(y)]), items[1:],
+                  normal([list(g) for g in _groups(items[0])]))
 
 
 def ray_label(rates: Mapping[str, Fraction]) -> str:
@@ -328,7 +328,7 @@ def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
 MAX_MONOMIALS = 32
 
 
-def _normal(groups) -> Scale:
+def normal(groups) -> Scale:
     """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one."""
     return _reduced(_sorted(groups))
 
@@ -395,10 +395,10 @@ def _normal_form(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
         monos = list(dict.fromkeys(m for g in kept for m in g))
         above = tuple(m for m in monos if _violation(envelope.groups, ((m,),)) is None)
         if above and _same(envelope.groups, (above,)):
-            return _normal([list(above)])
+            return normal([list(above)])
         below = [(m,) for m in monos if _violation(((m,),), envelope.groups) is None]
         if below and _same(envelope.groups, tuple(below)):
-            return _normal([list(g) for g in below])
+            return normal([list(g) for g in below])
     return envelope
 
 

@@ -6,8 +6,8 @@ from dataclasses import replace
 from functools import reduce
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
-                           VANISHING_Z_DOT)
+from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, ROUTED_FLAT_RISE,
+                           TRAINED_GAIN_READING, VANISHING_Z_DOT, Structure)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -16,8 +16,8 @@ from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
-                        Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, Under,
-                        UpdateGains, Var, claim, present_, str_eq)
+                        Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
+                        Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (PARAM, POSITION, Accumulation, Dependence, Primitive, Sums, derived_factor, gradient_formed, passes,
                    rescaled, sequence_uses, stored_std, weight_gradient, weight_std)
 from .route import support_stated
@@ -25,7 +25,6 @@ from .route import support_stated
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
 STRUCTURE, RANK, ROUTED = Str("structure"), Var("rank"), Var("routed_output")
-SHARED = str_eq(Str("channel"), "shared")
 _USED_FAN_IN = If(Flag("transpose"), Var("param_fan_out"), Var("param_fan_in"))   # the fans as used (a tied head transposed)
 FAN_OUT = If(Flag("transpose"), Var("param_fan_in"), Var("param_fan_out"))
 # a one-hot input selects one weight entry per output (claims.LINEAR_LOOKUP): the rules read the layer as a sum over
@@ -82,14 +81,40 @@ FORWARD = If(Absent(SIGMA),
              # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT)
              If(Flag("init_coherent"), claim("LINEAR_INIT_COHERENT", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K),
                 claim("LINEAR_INIT_FORWARD", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K)))
-DELTA = Let("updates", Sum(GAINS, K),
-            # random part of W @ dx; a random W rotates a shared change into a local one
-            Let("random", Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, Var("share")), DX, K),
-                Do(If(SHARED, Emit("local", Ref("random")), NOTHING),
-                   Acting(Cat(Sum(Var("mu"), Ref("updates"), X),                # dW @ x
-                              If(SHARED, NOTHING, Ref("random")),
-                              Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
-                          init=(1,), grown=(2,), decorrelates=True))))
+
+SHARE = Var("share")
+# the change channels' parts (`rules.Channel`): an update's coherent action and its own fluctuation (a sign update's,
+# claims.SIGN_UPDATE_COHERENCE), W's random part on the part of dx built through W^T and its CLT action on the rest
+# (claims.PROPAGATION_SPLIT)
+COHERENT_GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, "coherent")
+OWN_GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, "own")
+BUILT = If(present_(SHARE), Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, SHARE, "built"), DX, K), NOTHING)
+CLT = Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, SHARE, "clt"), DX, K)
+
+
+def _into(channel: str, e: Expr) -> Expr:
+    """``e`` kept in ``channel``, else emitted to it."""
+    return If(str_eq(Str("channel"), channel), e, Emit(channel, e))
+
+
+# a use carrying a route's selection (``support_over``, every such use: values, gates, router): its change splits into
+# parts the route reads aligned across the members in "shared" (an update's and a grown map's coherent action, a built
+# part) and parts uncorrelated across them in "local" (the CLT action; the update's and grown map's own fluctuations
+# only on a member-private input, `route.member_private`: a shared input correlates them through shared positions)
+SPLIT_DELTA = Let("coherent", Cat(Sum(Var("mu"), COHERENT_GAINS, K, X), BUILT, Sum(GROWN, COHERENT_GAINS, K, DX)),
+                  Let("own", Cat(Sum(Var("mu"), OWN_GAINS, K, X), Sum(GROWN, OWN_GAINS, K, DX)),
+                      Cat(_into("shared", Cat(Ref("coherent"), If(Flag("private_input"), NOTHING, Ref("own")))),
+                          _into("local", Cat(CLT, If(Flag("private_input"), Ref("own"), NOTHING))))))
+SHARED = str_eq(Str("channel"), "shared")
+DELTA = If(And(StrIn(Str("channel"), ("shared", "local")), present_(Var("support_over_size"))), SPLIT_DELTA,
+           Let("updates", Sum(GAINS, K),
+               # random part of W @ dx; a random W rotates a shared change into a local one
+               Let("random", Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, SHARE), DX, K),
+                   Do(If(SHARED, Emit("local", Ref("random")), NOTHING),
+                      Acting(Cat(Sum(Var("mu"), Ref("updates"), X),                # dW @ x
+                                 If(SHARED, NOTHING, Ref("random")),
+                                 Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
+                             init=(1,), grown=(2,), decorrelates=True)))))
 PARAM_ACTIVATION = Sum(X, K)        # a fused multiplier scales this use's gradient contribution
 
 def read_fans(op) -> tuple:
@@ -151,8 +176,11 @@ class Linear(Primitive):
         """Conditions behind the random-matrix readings and sign-update gains."""
         update = ()
         if assumptions is not None:
-            update = rules.tested_use_stated(rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op),
-                                             read_fans(op)[0], semantics.condition(READS_M, op))
+            structure = rules.param_structure(op, assumptions)
+            update = rules.tested_use_stated(structure, semantics.quantity(POSITIONS, op), read_fans(op)[0],
+                                             semantics.condition(READS_M, op))
+            if structure == Structure.FLAT and "support_over" in op.attrs:
+                update += (ROUTED_FLAT_RISE,)
         if provenance.zero_at_init(op.param):
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)

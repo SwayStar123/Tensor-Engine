@@ -680,6 +680,25 @@ def test_explore_caches_identical_feasibility_queries(monkeypatch):
                   for certificate in atlas.regions if _contains(certificate.region, (2, 1))) == [Fraction(1)]
 
 
+def test_atlas_envelope_drops_a_dominated_region_group():
+    """Each region contributes the forms at or above its optimum there; a group another region's group dominates on
+    every ray is dropped (exact): min(a, c), chosen as a on p < n, as c on p > n and as b on the boundary p = n (where
+    a = b = c), renders as min(a, c), not max(min(a, c), min(a, b, c))."""
+    from tensor_engine.parametric import ParametricAtlas
+    from tensor_engine.parametric_verify import atlas_envelope
+    F = Fraction
+    a, b, c = (F(0), (F(1, 2), F(-1))), (F(0), (F(1), F(-3, 2))), (F(0), (F(0), F(-1, 2)))
+    orthant = ((F(0), (F(1), F(0))), (F(0), (F(0), F(1))))
+    below = ParameterRegion(nonnegative=orthant, positive=((F(0), (F(-1), F(1))),))     # p < n: optimum a
+    above = ParameterRegion(nonnegative=orthant, positive=((F(0), (F(1), F(-1))),))     # p > n: optimum c
+    boundary = ParameterRegion(nonnegative=orthant, equal=((F(0), (F(1), F(-1))),))     # p = n: optimum b
+    family = ParametricFamily(("mu",), ("positions", "width"), (), (), ())
+    atlas = ParametricAtlas(tuple(RegionalCertificate(region, (form,), (), ()) for region, form in
+                                  ((below, a), (above, c), (boundary, b))), None)
+    mono = lambda form: Mono.from_dict(dict(zip(family.parameters, form[1])))  # noqa: E731
+    assert atlas_envelope(family, atlas, 0).groups == mono_min([mono(a), mono(c)]).groups     # the groups: `Envelope ==` is semantic
+
+
 def test_a_region_on_a_boundary_ray_of_the_cone_has_a_representative_point():
     """{x <= 0, y >= x, y >= 0} meets the nonnegative cone only on the ray x = 0: that equality comes from the cone,
     not the region, and the representative point lies on the ray (it is not asked to make x < 0)."""

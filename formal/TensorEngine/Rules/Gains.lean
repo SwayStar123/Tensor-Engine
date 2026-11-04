@@ -62,4 +62,30 @@ def propagationGain (fi fo : Exp) (share : Option Exp) : RuleM Exp := do
   | some t => maxOf (← PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
                                                    ("factor", Exp.one), ("share", t)])
 
+/-- `rules.update_gains(..., part)`: "whole", or a sign update's coherent / own term (claims.SIGN_UPDATE_COHERENCE terms
+    0 / 1); any other structure is read whole as coherent, with no own part. -/
+def updateGainsPart (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) (part : String) :
+    RuleM (List Exp) := do
+  if part == "whole" then return ← updateGains fi fo how positions rank
+  if part != "coherent" && part != "own" then throw s!"unknown update gain part '{part}'"
+  if how == "sign" then
+    let terms ← SIGN_UPDATE_COHERENCE.exponent [("fan_in", fi), ("positions", positions)]
+    return (terms.drop (if part == "own" then 1 else 0)).take 1
+  if part == "own" then return []
+  updateGains fi fo how positions rank
+
+/-- `rules.propagation_gain(..., part)`: "whole" (one term), or the built ("built", needs a share) or CLT ("clt")
+    term. -/
+def propagationGainPart (fi fo : Exp) (share : Option Exp) (part : String) : RuleM (List Exp) := do
+  if part == "whole" then return [← propagationGain fi fo share]
+  if part != "built" && part != "clt" then throw s!"unknown propagation gain part '{part}'"
+  match share with
+  | none =>
+    if part == "built" then throw "no part of the change is built through W^T (share None)"
+    return [fi.smul (LINEAR_INIT_FORWARD.coef 0 "fan_in")]
+  | some t =>
+    let terms ← PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
+                                           ("factor", Exp.one), ("share", t)]
+    return (terms.drop (if part == "clt" then 1 else 0)).take 1
+
 end TensorEngine.Rules

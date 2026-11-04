@@ -3,6 +3,14 @@ import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Rules
 
+/-- `rules._Emitted`: `m`'s terms followed by the terms it emits to other channels, which are collected, not sent. -/
+def withEmits (m : RuleM (List Exp)) : RuleM (List Exp) := do
+  let before := (← get).emits.length
+  let ts ← m
+  let s ← get
+  set { s with emits := s.emits.take before }
+  return ts ++ (s.emits.drop before).map (·.2)
+
 /-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
     change in this channel). -/
 def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :

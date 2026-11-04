@@ -21,8 +21,8 @@ def route_normalizer_scaling : Prop :=
   ∀ (N τ σ : ℝ), 0 < N → N ^ τ * N ^ σ = N ^ ((1 : ℝ) * τ + (1 : ℝ) * σ)
 
 /-- out = c sum_{j < k} w_j y_j over the k selected members, the weights w_j deterministic and the members' outputs y_j in L^2 pairwise uncorrelated (E[y_i y_j] = 0 for i != j, e.g. independent with mean zero): E[out^2] = c^2 sum_j w_j^2 E[y_j^2], exactly. At init this holds conditionally on the input and the router's weights, which fix the selection and the weights, while each member's output depends on its own independent weights (stated by the route primitive). Exponent reading with k = N^top weights of scale N^weight, members' outputs of scale N^value and c = N^scale: scale + weight + top / 2 + value (k terms of equal size add in square). With normalised weights (weight = -top) the routed output is k^(-1/2) of a member's: it shrinks as more members are selected, unless the scale grows like k^(1/2).
-    Used by: the route primitive's forward (the routed sum at init).
-    Read by (generated): primitives.route.Route.rule_set.forward. -/
+    Used by: the route primitive's forward (the routed sum at init) and its change in the local channel (the members' own changes; that they meet the hypotheses, conditionally uncorrelated with mean zero, is stated, `route.UNCORRELATED_MEMBERS`, not derived).
+    Read by (generated): primitives.route.Route.rule_set.forward, primitives.route.Route.rule_set.delta. -/
 def route_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (k : ℕ) (c : ℝ) (w : Fin k → ℝ) (y : Fin k → Ω → ℝ),
