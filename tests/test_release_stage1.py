@@ -257,6 +257,7 @@ def test_coord_fails_an_undetermined_prediction(tmp_path):
     def without_logit_change(cfg):
         traced, derivation = predicted(cfg)
         if cfg.arm == "mup":    # evaluated afresh for each call: the engine's cached derivation is untouched
+            derivation.crossover_reach("width")     # read off the rows as derived, before one is removed
             del derivation.delta[traced.graph.loss_inputs[0].name]
         return traced, derivation
 

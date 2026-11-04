@@ -63,7 +63,7 @@ class Crossover:
     under: tuple[Stated, ...] = ()
 
     def min_ratio(self, tolerance: float) -> float | None:
-        """The ratio along the axis above which this crossover alone lowers the local slope by at most ``tolerance``
+        """The ratio along the axis above which this crossover alone moves the local slope by at most ``tolerance``
         (None: the crossover is unknown)."""
         gap = float(self.leading - self.dropped)
         if gap <= tolerance:

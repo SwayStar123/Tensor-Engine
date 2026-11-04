@@ -1448,10 +1448,10 @@ def test_granularity_conformance_muon():
     changes (gate, glu, W_down) and everything downstream of them (routed, moe, res) measure 0.3-1.0 below the engine's
     exponent 0, identically at 8x the positions per step (so not the rank regime): an open Muon deviation along
     granularity, not covered by the theory; routed also reads the members' flat updates aligned (`unsplit routed
-    update`, an upper bound)."""
+    update`, an upper bound). 5 seeds: at 3 the rise (+0.24) sat inside its t margin at LEVEL (0.25)."""
     from tensor_engine.validate import expected_quantities
     graph = moe_block("sqrt_softplus", shared_act="softplus")
-    d, _, checks = _measured(graph, MUON, "granularity", seeds=3, **GRANULARITY)
+    d, _, checks = _measured(graph, MUON, "granularity", seeds=5, **GRANULARITY)
     known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores"),
              ("delta", "gate"), ("delta", "glu"), ("delta", "W_down"), ("delta", "routed"), ("delta", "moe"),
              ("delta", "res"), ("delta", "W_router"), ("delta", "scores")}
@@ -1462,7 +1462,7 @@ def test_granularity_conformance_muon():
     ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray
     rise = _rise(derive_for(ray, MUON, INIT), "granularity", MOE_BASE, 2 * 16)
     rising = [checks["delta", name] for name in ("W_router", "scores")]
-    assert all(_rising(c, rise, 3) and c.error > _band(c, 3, (1, 2, 4)) for c in rising), (rising, rise)
+    assert all(_rising(c, rise, 5) and c.error > _band(c, 5, (1, 2, 4)) for c in rising), (rising, rise)
 
 
 # ----- router-score activations -------------------------------------------------------------------------------------
