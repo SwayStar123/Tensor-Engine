@@ -142,4 +142,5 @@ def test_a_claim_states_the_assumption_its_identity_holds_under():
     with pytest.raises(ValueError, match="identity_under needs terms_kind 'identity'"):
         Claim("two_terms", "a test", "x", terms, "True", counts=(), terms_kind="bound",
               identity_under=CANONICAL_BUILT_PART)
-    assert [c.name for c in CLAIMS.values() if c.identity_under is not None] == ["propagation_split"]
+    under = [c.name for c in CLAIMS.values() if c.identity_under is not None]
+    assert under == ["propagation_split", "route_weights_split"]
