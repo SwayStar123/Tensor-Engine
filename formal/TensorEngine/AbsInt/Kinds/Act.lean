@@ -183,13 +183,6 @@ theorem ems_gaussMix {μ : Measure Ω} {d : ℝ → ℕ} {x : ℝ → Ω → ℕ
   rw [ems, show (fun ω => ms (d N) (x N ω)) = fun ω => ms (d N) fun i => x N ω i from rfl, hx,
     ofReal_integral_eq_lintegral_ofReal h2 (Filter.Eventually.of_forall fun _ => sq_nonneg _), lintegral_sq_gaussMix]
 
-/-- A two-sided certificate's lower constant is at most its upper one. -/
-theorem Holds.lo_le_hi {q : ℝ → ℝ} {c : Cert} (h : Holds A r q c) {l : ℝ} (hl : c.lo = some l) : l ≤ c.hi := by
-  have hN : (1 : ℝ) ≤ max 1 c.N0 := le_max_left _ _
-  obtain ⟨hu, hlo⟩ := h.2 _ hN (le_max_right _ _)
-  have hp : 0 < max 1 c.N0 ^ (2 * val A r c.exp) := Real.rpow_pos_of_pos (by linarith) _
-  exact le_of_mul_le_mul_right ((hlo l hl).trans hu) hp
-
 /-- **`act` at init, on the node's own data.** For an act node running the witness's executed activation on one
     input whose entries at `N ≥ 1` are Gaussian mixtures (meeting `w.mix` at the input's expected mean square when
     `w` has a lower constant), within certificate `c` with an integrable mean square: if the engine's act
@@ -207,13 +200,14 @@ theorem act_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActMoments fn) {op 
     (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) fun i => w.φ (x N ω i)) μ) ∧
       Holds A r (ems μ d fun N ω i => w.φ (x N ω i)) (Cert.of e (actκ w [c]) st) := by
   obtain ⟨hv, hb⟩ := act_rule_val (A := A) hr hk hng (hf ▸ w.fns) he
-  obtain ⟨hl0, hh0⟩ := hc
+  have hl0 := hc.1
+  have hh0 := hc.2
   have hhi := upperConst_nonneg w
   have E := fun N (hN : 1 ≤ N) => act_ems w (fun i hi => (hlaw N hN i hi).1) (hint N hN)
   refine ⟨fun N hN => (E N hN).1, fun l hl => ?_, fun N hN hN0 => ?_⟩
   · simp only [Cert.of, actκ, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hl
     obtain ⟨m, hm, l0, hl0', rfl⟩ := hl
-    exact mul_pos ((w.lower m hm _ ((hl0 l0 hl0').trans_le (Holds.lo_le_hi ⟨hl0, hh0⟩ hl0'))).1) (hl0 l0 hl0')
+    exact mul_pos ((w.lower m hm _ ((hl0 l0 hl0').trans_le (hc.lo_le_hi hl0'))).1) (hl0 l0 hl0')
   simp only [Cert.of, actκ, hv] at hN0 ⊢
   obtain ⟨hu, hlo⟩ := hh0 N hN hN0
   obtain ⟨-, hqu, hql⟩ := E N hN
@@ -224,7 +218,7 @@ theorem act_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActMoments fn) {op 
   simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at hl
   obtain ⟨m, hm, l0, hl0', rfl⟩ := hl
   have hpos := hl0 l0 hl0'
-  have hV : 0 < c.hi := hpos.trans_le (Holds.lo_le_hi ⟨hl0, hh0⟩ hl0')
+  have hV : 0 < c.hi := hpos.trans_le (hc.lo_le_hi hl0')
   have hmV := (w.lower m hm _ hV).1
   have hxV : fn ∈ actBoundedFns → ems μ d x N ≤ c.hi := fun hf' => hu.trans
     (mul_le_of_le_one_right hV.le (Real.rpow_le_one_of_one_le_of_nonpos hN (by linarith [hb (by rw [hf]; exact hf')])))
@@ -237,18 +231,13 @@ theorem act_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActMoments fn) {op 
 theorem act_kindSound {fn : String} (w : ActMoments fn) : KindSound "act" (gaussianMixtureAct (Ω := Ω) w) := by
   intro A r hr asm n μ ins od hk ⟨d, x, hd, hx, hng, hfn, hexec, hκ, hod, ρ, hlaw⟩ cs c hcs hc
   subst od
-  rw [hd, hx] at hcs
-  obtain ⟨c0, h0, rfl⟩ : ∃ c0, Conc A r asm μ d x c0 ∧ cs = [c0] := by
-    cases hcs with
-    | cons h0 h1 => cases h1; exact ⟨_, h0, rfl⟩
-  simp only [Node.certify, Node.rule, List.map_cons, List.map_nil, Option.map_eq_some_iff] at hc
-  obtain ⟨e, he, rfl⟩ := hc
+  obtain ⟨c0, e, h0, he, rfl⟩ := certify_one hd hx hcs hc
   have hout : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω i => w.φ (x N ω i) := by
     rw [hexec, hx]
     rfl
   rw [hout, hκ]
   intro hasm
-  obtain ⟨hint, h0⟩ := h0 fun s hs => hasm s (by simp [Cert.of, List.mem_eraseDups, hs])
+  obtain ⟨hint, h0⟩ := h0 fun s hs => hasm s (stated_sub (List.Subset.refl _) s hs)
   exact act_local hr w hk hng hfn hlaw hint h0 he _
 
 /-! ### Moment witnesses, from the proved claims, and non-vacuity -/

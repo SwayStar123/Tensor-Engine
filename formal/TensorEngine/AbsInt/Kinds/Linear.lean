@@ -79,6 +79,23 @@ theorem linear_ems {μ : Measure Ω} [IsProbabilityMeasure μ] {d m : ℝ → �
   simp only [hY, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   field_simp
 
+/-- The bounds of a fresh linear op's gain `kf² s² n` from those of its factors (`hb` as in
+    `Pre.freshGaussianLinear`, at scales `Pf`, `Pσ`, `Pk`). -/
+theorem linear_gain_bounds {C : LinearConsts} {kf s Pσ Pf Pk : ℝ} {n m : ℕ} (ha : 0 < C.a) (hsLo : 0 < C.sLo)
+    (hPσ : 0 ≤ Pσ) (hPf : 0 < Pf)
+    (hb : 0 < m ∧ C.a * Pf ≤ n ∧ (n : ℝ) ≤ C.b * Pf ∧ C.sLo * Pσ ≤ s ^ 2 ∧ s ^ 2 ≤ C.sHi * Pσ ∧ C.kLo * Pk ≤ kf ^ 2 ∧
+      kf ^ 2 ≤ C.kHi * Pk) :
+    0 < n ∧ kf ^ 2 * s ^ 2 * n ≤ C.b * C.sHi * C.kHi * (Pσ * Pf * Pk) ∧
+      C.a * C.sLo * C.kLo * (Pσ * Pf * Pk) ≤ kf ^ 2 * s ^ 2 * n := by
+  obtain ⟨-, hnlo, hnhi, hslo, hshi, hklo, hkhi⟩ := hb
+  have h1 := mul_le_mul hkhi hshi (sq_nonneg _) ((sq_nonneg _).trans hkhi)
+  refine ⟨by exact_mod_cast (by positivity : (0 : ℝ) < C.a * Pf).trans_le hnlo, ?_, ?_⟩
+  · calc kf ^ 2 * s ^ 2 * n ≤ C.kHi * Pk * (C.sHi * Pσ) * (C.b * Pf) :=
+          mul_le_mul h1 hnhi (Nat.cast_nonneg _) ((mul_nonneg (sq_nonneg _) (sq_nonneg _)).trans h1)
+      _ = _ := by ring
+  · calc C.a * C.sLo * C.kLo * (Pσ * Pf * Pk) = C.kLo * Pk * (C.sLo * Pσ) * (C.a * Pf) := by ring
+      _ ≤ _ := mul_le_mul (mul_le_mul hklo hslo (by positivity) (sq_nonneg _)) hnlo (by positivity) (by positivity)
+
 /-- **A linear-forward op at init is locally sound** under `Pre.freshGaussianLinear C`: on an input within a
     certificate of exponent `x`, the executed `Ops.linear` is within the certificate of the engine's generated forward
     rule (exponent σ + fan_in/2 + x + factor) with the constants `linearκ C`: upper `b sHi kHi hi`, lower
@@ -89,62 +106,24 @@ theorem linearForward_init_kindSound {kind : String}
   intro A r _ asm n μ ins od hk hpre cs c hcs hc
   obtain ⟨d, v, σ, k, mu, g, kf, s, W, hd, hv, hp, hng, hf, hcoh, hexec, hκ, hμ, ha, hsLo, hkLo, hrows, hb⟩ := hpre
   have := hμ
-  rw [hd, hv] at hcs
-  obtain ⟨cx, rfl, hcx⟩ : ∃ cx, cs = [cx] ∧ Conc A r asm μ d v cx := by
-    cases hcs with
-    | cons h1 h2 => cases h2; exact ⟨_, rfl, h1⟩
-  simp only [Node.certify, Node.rule, hp, hκ, List.map_cons, List.map_nil, Option.map_eq_some_iff] at hc
-  obtain ⟨e, he, rfl⟩ := hc
-  rw [hp] at hng
+  obtain ⟨cx, e, hcx, he, rfl⟩ := certify_one hd hv hcs hc
+  rw [hp] at hng he
   have hval := linear_init_rule_val (A := A) (r := r) (hk ▸ hkind) hng hf hcoh he
   simp only [hv, hexec, List.map_cons, List.map_nil]
   intro hasm
-  obtain ⟨hxint, hxhold⟩ := hcx fun t ht => hasm t (by simp [Cert.of, List.mem_eraseDups, ht])
-  refine ⟨fun N hN => (linear_ems (hrows N hN)).1, fun l hl => ?_, fun N hN hN0 => ?_⟩
-  · simp only [Cert.of, linearκ, Option.map_eq_some_iff] at hl
-    obtain ⟨l', hl', rfl⟩ := hl
-    have := hxhold.1 l' hl'
-    positivity
-  simp only [Cert.of, linearκ, max_le_iff] at hN0 ⊢
-  obtain ⟨hm, hnlo, hnhi, hslo, hshi, hklo, hkhi⟩ := hb N hN hN0.2
-  obtain ⟨hxhi, hxlo⟩ := hxhold.2 N hN hN0.1
-  have hN' : 0 < N := by linarith
+  obtain ⟨hxint, hxhold⟩ := hcx fun t ht => hasm t (stated_sub (List.Subset.refl _) t ht)
+  refine ⟨fun N hN => (linear_ems (hrows N hN)).1, ?_⟩
+  simp only [Holds, Cert.of, hκ, linearκ, hval]
   set vf := val A r (fans n.op.op).1
-  have hP : N ^ (2 * val A r e)
-      = N ^ (2 * val A r σ) * N ^ vf * N ^ (2 * val A r cx.exp) * N ^ (2 * val A r k) := by
-    rw [hval, ← Real.rpow_add hN', ← Real.rpow_add hN', ← Real.rpow_add hN']
-    ring_nf
-  have hn : 0 < d N := by
-    have : (0 : ℝ) < d N := lt_of_lt_of_le (by positivity) hnlo
-    exact_mod_cast this
-  have hq := (linear_ems (kf := kf) (hrows N hN)).2 hm hn
-  have hqx := ems_nonneg μ d v N
-  have hPσ : 0 ≤ N ^ (2 * val A r σ) := by positivity
-  have hPf : 0 ≤ N ^ vf := by positivity
-  have hPx : 0 ≤ N ^ (2 * val A r cx.exp) := by positivity
-  have hPk : 0 ≤ N ^ (2 * val A r k) := by positivity
-  rw [hq, hP]
-  refine ⟨?_, fun l hl => ?_⟩
-  · have h1 : kf N ^ 2 * s N ^ 2 ≤ C.kHi * N ^ (2 * val A r k) * (C.sHi * N ^ (2 * val A r σ)) :=
-      mul_le_mul hkhi hshi (sq_nonneg _) ((sq_nonneg _).trans hkhi)
-    have h2 : (d N : ℝ) * ems μ d v N ≤ C.b * N ^ vf * (cx.hi * N ^ (2 * val A r cx.exp)) :=
-      mul_le_mul hnhi hxhi hqx ((Nat.cast_nonneg _).trans hnhi)
-    calc kf N ^ 2 * s N ^ 2 * (d N * ems μ d v N)
-        ≤ C.kHi * N ^ (2 * val A r k) * (C.sHi * N ^ (2 * val A r σ)) *
-            (C.b * N ^ vf * (cx.hi * N ^ (2 * val A r cx.exp))) :=
-          mul_le_mul h1 h2 (mul_nonneg (Nat.cast_nonneg _) hqx) ((mul_nonneg (sq_nonneg _) (sq_nonneg _)).trans h1)
-      _ = _ := by ring
-  · simp only [Option.map_eq_some_iff] at hl
-    obtain ⟨l', hl', rfl⟩ := hl
-    have hl0 := hxhold.1 l' hl'
-    have h1 : C.kLo * N ^ (2 * val A r k) * (C.sLo * N ^ (2 * val A r σ)) ≤ kf N ^ 2 * s N ^ 2 :=
-      mul_le_mul hklo hslo (by positivity) (sq_nonneg _)
-    have h2 : C.a * N ^ vf * (l' * N ^ (2 * val A r cx.exp)) ≤ (d N : ℝ) * ems μ d v N :=
-      mul_le_mul hnlo (hxlo l' hl') (by positivity) (Nat.cast_nonneg _)
-    calc C.a * C.sLo * C.kLo * l' * (N ^ (2 * val A r σ) * N ^ vf * N ^ (2 * val A r cx.exp) * N ^ (2 * val A r k))
-        = C.kLo * N ^ (2 * val A r k) * (C.sLo * N ^ (2 * val A r σ)) *
-            (C.a * N ^ vf * (l' * N ^ (2 * val A r cx.exp))) := by ring
-      _ ≤ _ := mul_le_mul h1 h2 (by positivity) (mul_nonneg (sq_nonneg _) (sq_nonneg _))
+  refine Within.mul hxhold (fun N => kf N ^ 2 * s N ^ 2 * d N)
+    (fun N => N ^ (2 * val A r σ) * N ^ vf * N ^ (2 * val A r k)) (le_max_left _ _) rfl lo_map
+    (fun _ => by positivity) fun N hN hN0 => ?_
+  have hN' : 0 < N := by linarith
+  have hbN := hb N hN ((le_max_right _ _).trans hN0)
+  obtain ⟨hn, hup, hlo⟩ := linear_gain_bounds ha hsLo (by positivity) (by positivity) hbN
+  refine ⟨by rw [(linear_ems (kf := kf) (hrows N hN)).2 hbN.1 hn]; ring, by
+    rw [← Real.rpow_add hN', ← Real.rpow_add hN', ← Real.rpow_add hN']; ring_nf, ems_nonneg μ d v N,
+    by positivity, by positivity, hup, fun _ => hlo⟩
 
 /-- **A linear op at init is locally sound** under `Pre.freshGaussianLinear C` (`linearForward_init_kindSound`). -/
 theorem linear_init_kindSound (C : LinearConsts) : KindSound "linear" (freshGaussianLinear (Ω := Ω) C) :=

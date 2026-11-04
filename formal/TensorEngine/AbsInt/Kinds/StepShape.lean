@@ -141,27 +141,14 @@ theorem dconc_mul {μ : Measure Ω} {t t' : Tensor Ω} {c0 c : DCert} (F G : ℝ
     (hF : ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → 0 ≤ F N ∧ F N ≤ a * G N ∧ (c.lo.isSome → b * G N ≤ F N)) :
     DConc A r asm μ t' c := by
   intro hasm
-  obtain ⟨hi, hlo0, hh⟩ := h0 fun s hs => hasm s (hst s hs)
+  obtain ⟨hi, hh⟩ := h0 fun s hs => hasm s (hst s hs)
   rw [hord]
   have hfun : ∀ N, dmom c0.order t' N = fun ω => F N * dmom c0.order t N ω := fun N => funext (hdm N)
-  have hq : ∀ N, ∫ ω, dmom c0.order t' N ω ∂μ = F N * ∫ ω, dmom c0.order t N ω ∂μ := fun N => by
-    rw [hfun, integral_const_mul]
-  refine ⟨fun N hN hN' => by rw [hfun]; exact (hi N hN (hN0.trans hN')).const_mul _, fun l hl => ?_, fun N hN hN' => ?_⟩
-  · obtain ⟨l0, hl0, rfl⟩ := hlo l hl
-    exact mul_pos (hb (by simp [hl])) (hlo0 l0 hl0)
-  obtain ⟨hu, hl⟩ := hh N hN (hN0.trans hN')
+  refine ⟨fun N hN hN' => by rw [hfun]; exact (hi N hN (hN0.trans hN')).const_mul _,
+    Within.mul hh F G hN0 hhi hlo hb fun N hN hN' => ?_⟩
   obtain ⟨hF0, hFa, hFb⟩ := hF N hN hN'
-  have hE : 0 ≤ ∫ ω, dmom c0.order t N ω ∂μ := integral_nonneg fun ω => dmom_nonneg c0.order t N ω
-  have hc0 := chanSum_nonneg (A := A) (r := r) c0 (by linarith : (0 : ℝ) ≤ N)
-  rw [hq, hcs N hN, hhi]
-  refine ⟨?_, fun l hl' => ?_⟩
-  · calc F N * ∫ ω, dmom c0.order t N ω ∂μ ≤ F N * (c0.hi * chanSum A r c0 N) := mul_le_mul_of_nonneg_left hu hF0
-      _ ≤ a * G N * (c0.hi * chanSum A r c0 N) := mul_le_mul_of_nonneg_right hFa (hE.trans hu)
-      _ = _ := by ring
-  · obtain ⟨l0, hl0, rfl⟩ := hlo l hl'
-    calc b * l0 * (G N * chanSum A r c0 N) = (b * G N) * (l0 * chanSum A r c0 N) := by ring
-      _ ≤ F N * ∫ ω, dmom c0.order t N ω ∂μ :=
-        mul_le_mul (hFb (by simp [hl'])) (hl l0 hl0) (mul_nonneg (hlo0 l0 hl0).le hc0) hF0
+  exact ⟨by simp only [hfun, integral_const_mul], hcs N hN, integral_nonneg fun ω => dmom_nonneg _ _ _ ω,
+    chanSum_nonneg c0 (by linarith), hF0, hFa, hFb⟩
 
 /-- A certificate's lower constant, two-sided or not, is the constant map's. -/
 theorem lo_of_ite {b : Bool} {x : Option ℝ} {l : ℝ} (h : (if b then x else none) = some l) : x = some l := by
@@ -203,8 +190,7 @@ theorem dconc_unchanged {μ : Measure Ω} {t t' : Tensor Ω} {c0 c : DCert} (h0 
         (le_antisymm hle (integral_nonneg fun ω => dmom_nonneg _ _ _ ω))
     filter_upwards [h0'] with ω hω using hz N ω (dmom_eq_zero hω hk)
   refine ⟨fun N hN hN' => (integrable_zero _ _ μ).congr (hae N hN hN').symm, hlo hlo0, fun N hN hN' => ?_⟩
-  rw [integral_congr_ae (hae N hN hN'), chanSum_unchanged hc, mul_zero]
-  simp
+  simp [integral_congr_ae (hae N hN hN'), chanSum_unchanged hc]
 
 /-- Channels mapped by `g` are changed iff the input's are. -/
 theorem changed_map {c c0 : DCert} (g : Exp → Exp)
@@ -239,12 +225,6 @@ theorem step_chans {n : StepNode Ω} {c0 : StepCert} {f : Exp} {ch : Option Exp 
   obtain ⟨⟨rfl, rfl, rfl, rfl⟩, -⟩ := hdc
   simp only [maxList_toList]
 
-omit [MeasurableSpace Ω] in
-/-- A step certificate's stated assumptions include the input's change's. -/
-theorem stated_sub_step (n : StepNode Ω) (c0 : StepCert) :
-    ∀ s ∈ c0.2.stated, s ∈ (n.stated ++ (c0.1.stated ++ c0.2.stated)).eraseDups := fun s hs => by
-  simp [List.mem_eraseDups, hs]
-
 /-- The change constants `passκΔ`: the input's change certificate holds of a change of the same moments (at every
     order) and the same channels' scale. -/
 theorem dconc_pass {d : UpdateDecl} {μ : Measure Ω} {n : StepNode Ω} {t t' : Tensor Ω} {c0 : StepCert}
@@ -255,9 +235,10 @@ theorem dconc_pass {d : UpdateDecl} {μ : Measure Ω} {n : StepNode Ω} {t t' : 
     DConc A r asm μ t' ⟨ch, n.order, (n.κΔ d [c0]).1, if n.twoSided d [c0] then (n.κΔ d [c0]).2.1 else none,
       (n.κΔ d [c0]).2.2, (n.stated ++ (c0.1.stated ++ c0.2.stated)).eraseDups⟩ := by
   rw [hκΔ]
-  refine dconc_one hd0 (fun h => (hord0 h).trans hneeds) (changed_map g hch) hpos (stated_sub_step n c0) le_rfl
+  have hst := stated_sub (st := n.stated) (List.subset_append_right c0.1.stated c0.2.stated)
+  refine dconc_one hd0 (fun h => (hord0 h).trans hneeds) (changed_map g hch) hpos hst le_rfl
     (fun h l hl => h l (lo_of_ite hl)) (fun N ω h => by rw [hdm, h]) fun hord => ?_
-  refine dconc_mul (fun _ => 1) (fun _ => 1) 1 1 hd0 hord.symm (stated_sub_step n c0) le_rfl (one_mul _).symm
+  refine dconc_mul (fun _ => 1) (fun _ => 1) 1 1 hd0 hord.symm hst le_rfl (one_mul _).symm
     (fun l hl => ⟨l, lo_of_ite hl, (one_mul l).symm⟩) (fun _ => one_pos) (fun N ω => by rw [hdm, one_mul])
     (fun N hN => ?_) fun _ _ _ => ⟨zero_le_one, by norm_num, fun _ => by norm_num⟩
   rw [chanSum_shift g 0 (fun e => by rw [hg, zero_add]) hord.symm hch (by linarith)]
@@ -335,7 +316,8 @@ theorem scale_stepKindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) :
   have hch := step_chans _ he fun a b c e => ⟨_, scale_deltaChannels hkind hf _ a b c e⟩
   refine ⟨by simpa using hinit, ?_⟩
   rw [hκΔ]
-  refine dconc_one hd0 (fun h => (hord0 h).trans hneeds) (changed_map _ hch) hpos (stated_sub_step n c0)
+  have hst := stated_sub (st := n.stated) (List.subset_append_right c0.1.stated c0.2.stated)
+  refine dconc_one hd0 (fun h => (hord0 h).trans hneeds) (changed_map _ hch) hpos hst
     (le_max_left _ _) (fun h l hl => ?_) (fun N ω h => ?_) fun hord => ?_
   · obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp (lo_of_ite hl)
     exact mul_pos (Real.rpow_pos_of_pos hcLo _) (h l0 hl0)
@@ -344,11 +326,9 @@ theorem scale_stepKindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) :
     rw [mul_div_right_comm, h, zero_mul]
   set o := c0.2.order
   refine dconc_mul (fun N => |kf N| ^ o) (fun N => N ^ ((o : ℝ) * val A r kx)) (cHi ^ ((o : ℝ) / 2))
-    (cLo ^ ((o : ℝ) / 2)) hd0 hord.symm (stated_sub_step n c0) (le_max_left _ _) rfl
-    (fun l hl => ?_) (fun _ => Real.rpow_pos_of_pos hcLo _) (fun N ω => ?_)
+    (cLo ^ ((o : ℝ) / 2)) hd0 hord.symm hst (le_max_left _ _) rfl
+    (fun l hl => lo_map l (lo_of_ite hl)) (fun _ => Real.rpow_pos_of_pos hcLo _) (fun N ω => ?_)
     (fun N hN => chanSum_shift _ _ (fun e => by simp) hord.symm hch (by linarith)) fun N hN hN' => ?_
-  · obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp (lo_of_ite hl)
-    exact ⟨l0, hl0, rfl⟩
   · simp only [dmom, hexT, hexec, List.map_cons, List.map_nil, List.headD_cons, Ops.scaleBy, ← sub_mul, abs_mul,
       mul_pow, ← Finset.sum_mul]
     ring

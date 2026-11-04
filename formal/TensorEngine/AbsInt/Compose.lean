@@ -195,6 +195,15 @@ theorem Node.transfer_ok {n : Node Ω} {vs : List (Except String Cert)} {c : Cer
       MonadExceptOf.throw] at h ⊢
     exact h
 
+/-- On known inputs the transfer is the certificate. -/
+theorem Node.transfer_of_certify {n : Node Ω} {cs : List Cert} {c : Cert} (h : n.certify cs = some c) :
+    n.transfer (cs.map .ok) = .ok c := by
+  unfold Node.transfer
+  rw [mapM_ok_map]
+  show (match n.certify cs with | some c => pure c | none => _) = _
+  rw [h]
+  rfl
+
 /-- The abstract values of a graph's tensors (the known inputs `env` first). -/
 def certRun (env : List Cert) (nodes : List (Node Ω)) : Option (List (Except String Cert)) :=
   propagateV (env.map .ok) (nodes.map fun n => ⟨n.op.inputs, fun vs => some (n.transfer vs)⟩)
@@ -208,6 +217,27 @@ def Node.LocalSound (μ : Measure Ω) (n : Node Ω) (ins : Inputs Ω) (outDim : 
     Conc A r asm μ outDim (fun N ω => n.exec N ω (ins.vals.map (· N ω))) c
 
 variable {A r asm}
+
+/-- A certificate's stated assumptions include those of the inputs it is built from. -/
+theorem stated_sub {st l l' : List String} (h : l ⊆ l') : ∀ s ∈ l, s ∈ (st ++ l').eraseDups := fun _ hs =>
+  List.mem_eraseDups.mpr (List.mem_append_right _ (h hs))
+
+/-- A one-input node's certificate from the input's `c0` (the rule's exponent `e` for `[c0.exp]`). -/
+theorem certify_one {n : Node Ω} {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {ins : Inputs Ω}
+    (hd : ins.dims = [d]) (hv : ins.vals = [v]) {cs : List Cert} {c : Cert}
+    (hcs : List.Forall₂ (fun t c => Conc A r asm μ t.1 t.2 c) (ins.dims.zip ins.vals) cs)
+    (h : n.certify cs = some c) :
+    ∃ c0 e, Conc A r asm μ d v c0 ∧ (forwardNode n.op.op n.op.inputs n.op.p n.op.ctx).rule [c0.exp] = some e ∧
+      c = Cert.of e (n.κ [c0]) (n.stated ++ c0.stated).eraseDups := by
+  rw [hd, hv] at hcs
+  obtain ⟨c0, h0, rfl⟩ : ∃ c0, Conc A r asm μ d v c0 ∧ cs = [c0] := by
+    simp only [List.zip_cons_cons, List.zip_nil_right] at hcs
+    cases hcs with
+    | cons h0 h1 => cases h1; exact ⟨_, h0, rfl⟩
+  simp only [Node.certify, Node.rule, List.map_cons, List.map_nil, Option.map_eq_some_iff, List.flatMap_cons,
+    List.flatMap_nil, List.append_nil] at h
+  obtain ⟨e, he, rfl⟩ := h
+  exact ⟨c0, e, h0, he, rfl⟩
 
 /-- **The engine's forward rules compose soundly at init.** For a graph executed by `X` (node k computes tensor
     `env.length + k`), each node locally sound and the inputs within their certificates: every tensor lies within its

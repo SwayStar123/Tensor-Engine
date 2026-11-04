@@ -2,8 +2,10 @@
    (x + size/2 + factor: `sumGains size "independent"`, claims.EQUICORRELATED_SUM, read through `forwardNode_ok`) and
    the executed sum's exact second moment on positions orthogonal in L², E ms(y) = kf² K E ms(x). The orthogonality
    is a precondition only given the node's stated assumptions, which the output's certificate carries. -/
-import TensorEngine.AbsInt.Kinds.Shape
+import Mathlib.MeasureTheory.Function.L2Space
 import TensorEngine.AbsInt.Pre.Reduce
+import TensorEngine.OpsReal
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
 
 namespace TensorEngine.AbsInt
 
@@ -96,35 +98,22 @@ theorem positionReduce_kindSound (C : ReduceConsts) :
   simp only [hv, hexec, List.map_cons, List.map_nil]
   have hval := positionReduce_rule_val (A := A) (r := r) hkind hng hs hf he
   intro hasm
-  obtain ⟨hi, hh⟩ := h0 fun t ht => hasm t (stated_sub n c0 t ht)
+  obtain ⟨hi, hh⟩ := h0 fun t ht => hasm t (stated_sub (List.Subset.refl _) t ht)
   have hor := horth fun t ht => hasm t (List.mem_eraseDups.mpr (List.mem_append_left _ ht))
-  refine ⟨fun N hN => (reduce_ems (hL2 N hN)).1, fun l hl' => ?_, fun N hN hN0 => ?_⟩
-  · simp only [Cert.of, hκ, reduceκ, Option.map_eq_some_iff] at hl'
-    obtain ⟨l0, hl0, rfl⟩ := hl'
-    exact mul_pos (mul_pos hkLo hcK) (hh.1 l0 hl0)
-  simp only [Cert.of, hκ, reduceκ, hval, max_le_iff] at hN0 ⊢
-  obtain ⟨hu, hlo⟩ := hh.2 N hN hN0.1
-  obtain ⟨hKl, hKu, hkl, hku⟩ := hb N hN hN0.2
+  refine ⟨fun N hN => (reduce_ems (hL2 N hN)).1, ?_⟩
+  simp only [Holds, Cert.of, hκ, reduceκ, hval]
+  refine Within.mul hh (fun N => kf N ^ 2 * K N) (fun N => N ^ (2 * val A r k) * N ^ val A r s) (le_max_left _ _)
+    rfl lo_map (fun _ => mul_pos hkLo hcK) fun N hN hN0 => ?_
+  obtain ⟨hKl, hKu, hkl, hku⟩ := hb N hN ((le_max_right _ _).trans hN0)
   have hN' : 0 < N := by linarith
-  have hsplit : N ^ (2 * (val A r c0.exp + val A r s / 2 + val A r k)) =
-      N ^ (2 * val A r k) * N ^ val A r s * N ^ (2 * val A r c0.exp) := by
-    rw [← Real.rpow_add hN', ← Real.rpow_add hN']; ring_nf
-  have hq0 := ems_nonneg μ d v N
-  rw [(reduce_ems (hL2 N hN)).2 (hor N hN), hsplit]
-  have hNs : 0 ≤ N ^ val A r s := Real.rpow_nonneg hN'.le _
-  refine ⟨?_, fun l' hl' => ?_⟩
-  · calc kf N ^ 2 * (K N * ems μ d v N) ≤ (C.kHi * N ^ (2 * val A r k)) *
-          ((C.CK * N ^ val A r s) * (c0.hi * N ^ (2 * val A r c0.exp))) :=
-        mul_le_mul hku (mul_le_mul hKu hu hq0 ((Nat.cast_nonneg _).trans hKu)) (by positivity)
-          ((sq_nonneg _).trans hku)
+  refine ⟨by rw [(reduce_ems (hL2 N hN)).2 (hor N hN), mul_assoc], by
+    rw [← Real.rpow_add hN', ← Real.rpow_add hN']; ring_nf, ems_nonneg μ d v N, Real.rpow_nonneg hN'.le _,
+    by positivity, ?_, fun _ => ?_⟩
+  · calc kf N ^ 2 * K N ≤ C.kHi * N ^ (2 * val A r k) * (C.CK * N ^ val A r s) :=
+          mul_le_mul hku hKu (Nat.cast_nonneg _) ((sq_nonneg _).trans hku)
       _ = _ := by ring
-  · obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp hl'
-    have hlp := hlo l0 hl0
-    have hl0p := (hh.1 l0 hl0).le
-    calc C.kLo * C.cK * l0 * (N ^ (2 * val A r k) * N ^ val A r s * N ^ (2 * val A r c0.exp))
-        = (C.kLo * N ^ (2 * val A r k)) * ((C.cK * N ^ val A r s) * (l0 * N ^ (2 * val A r c0.exp))) := by ring
-      _ ≤ kf N ^ 2 * (K N * ems μ d v N) :=
-        mul_le_mul hkl (mul_le_mul hKl hlp (by positivity) (Nat.cast_nonneg _))
-          (mul_nonneg (mul_nonneg hcK.le hNs) (mul_nonneg hl0p (Real.rpow_nonneg hN'.le _))) (sq_nonneg _)
+  · calc C.kLo * C.cK * (N ^ (2 * val A r k) * N ^ val A r s)
+        = C.kLo * N ^ (2 * val A r k) * (C.cK * N ^ val A r s) := by ring
+      _ ≤ _ := mul_le_mul hkl hKl (mul_nonneg hcK.le (Real.rpow_nonneg hN'.le _)) (sq_nonneg _)
 
 end TensorEngine.AbsInt

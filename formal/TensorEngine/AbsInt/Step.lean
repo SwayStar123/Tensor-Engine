@@ -127,6 +127,23 @@ theorem StepNode.transfer_ok {d : UpdateDecl} {n : StepNode Ω} {vs : List (Exce
       simp [hcs, hm, hc, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h ⊢
     exact h
 
+/-- On known inputs with no moment missing, the step transfer is the certificate. -/
+theorem StepNode.transfer_of_certify {d : UpdateDecl} {n : StepNode Ω} {cs : List StepCert}
+    {c : StepCert} (hm : n.missing d cs = none) (h : n.certify d cs = some c) : n.transfer d (cs.map .ok) = .ok c := by
+  unfold StepNode.transfer
+  rw [mapM_ok_map]
+  show (if let some m := n.missing d cs then throw m else match n.certify d cs with
+    | some c => pure c | none => _) = _
+  rw [hm, h]
+  rfl
+
+/-- A two-sided transfer with a live parameter has an unchanged input. -/
+theorem StepNode.unchanged_of_twoSided {d : UpdateDecl} {n : StepNode Ω} {c0 : StepCert} {p : String}
+    (hlive : n.live = some p) (h : n.twoSided d [c0] = true) : c0.2.changed = false := by
+  cases hc0 : c0.2.changed
+  · rfl
+  · simp [StepNode.twoSided, hlive, hc0] at h
+
 theorem changeNode_rule (op : OpInfo) (inputs : List ℕ) (p : Option ParamScales) (ctx : Ctx)
     (vs : List ChangeVal) : (changeNode op inputs p ctx).rule vs =
       (nodeRun true op p ctx vs).map fun v => (v.1, maxList v.2.1, maxList v.2.2.1, maxList v.2.2.2.1,
@@ -211,9 +228,7 @@ noncomputable def chanSum (c : DCert) (N : ℝ) : ℝ :=
     within `lo` and `hi` times the channels' scale. -/
 def DConc (μ : Measure Ω) (t : Tensor Ω) (c : DCert) : Prop :=
   (∀ s ∈ c.stated, asm s) → (∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (dmom c.order t N) μ) ∧
-    (∀ l, c.lo = some l → 0 < l) ∧
-    ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → ∫ ω, dmom c.order t N ω ∂μ ≤ c.hi * chanSum A r c N ∧
-      ∀ l, c.lo = some l → l * chanSum A r c N ≤ ∫ ω, dmom c.order t N ω ∂μ
+    Within c.hi c.lo c.N0 (chanSum A r c) fun N => ∫ ω, dmom c.order t N ω ∂μ
 
 /-- A tensor lies within its step-t value (UNKNOWN: trivially). -/
 def StepConc (μ : Measure Ω) (t : Tensor Ω) : Except String StepCert → Prop

@@ -54,28 +54,6 @@ theorem identity_rule (hk : ∃ rs, Gen.forwardRules op.kind = some rs ∧ rs.fo
 
 end rule
 
-/-- A one-input node's certificate from the input's `c0` (the rule's exponent `e` for `[c0.exp]`), and what the
-    stated assumptions of the output give for the input's. -/
-theorem certify_one {n : Node Ω} {μ : Measure Ω} {asm : String → Prop} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ}
-    {ins : Inputs Ω} (hd : ins.dims = [d]) (hv : ins.vals = [v]) {cs : List Cert} {c : Cert}
-    (hcs : List.Forall₂ (fun t c => Conc A r asm μ t.1 t.2 c) (ins.dims.zip ins.vals) cs)
-    (h : n.certify cs = some c) :
-    ∃ c0 e, Conc A r asm μ d v c0 ∧ (forwardNode n.op.op n.op.inputs n.op.p n.op.ctx).rule [c0.exp] = some e ∧
-      c = Cert.of e (n.κ [c0]) (n.stated ++ c0.stated).eraseDups := by
-  rw [hd, hv] at hcs
-  obtain ⟨c0, h0, rfl⟩ : ∃ c0, Conc A r asm μ d v c0 ∧ cs = [c0] := by
-    simp only [List.zip_cons_cons, List.zip_nil_right] at hcs
-    cases hcs with
-    | cons h0 h1 => cases h1; exact ⟨_, h0, rfl⟩
-  simp only [Node.certify, Node.rule, List.map_cons, List.map_nil, Option.map_eq_some_iff, List.flatMap_cons,
-    List.flatMap_nil, List.append_nil] at h
-  obtain ⟨e, he, rfl⟩ := h
-  exact ⟨c0, e, h0, he, rfl⟩
-
-/-- A certificate's stated assumptions include the input's. -/
-theorem stated_sub (n : Node Ω) (c0 : Cert) : ∀ s ∈ c0.stated, s ∈ (n.stated ++ c0.stated).eraseDups := fun s hs =>
-  List.mem_eraseDups.mpr (List.mem_append_right _ hs)
-
 /-- Same mean squares (at the same `N`) and the exponents' values: the input's certificate holds of the output with
     the same constants, whatever stated assumptions the output's certificate adds. -/
 theorem conc_pass {μ : Measure Ω} {asm : String → Prop} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {c0 : Cert}
@@ -88,9 +66,7 @@ theorem conc_pass {μ : Measure Ω} {asm : String → Prop} {d od : ℝ → ℕ}
   have hq : ems μ od w = ems μ d v := funext fun N => by simp only [ems, hf N]
   refine ⟨fun N hN => by rw [hf N]; exact hi N hN, ?_⟩
   rw [hq]
-  refine ⟨hh.1, fun N hN hN0 => ?_⟩
-  simp only [hval]
-  exact hh.2 N hN hN0
+  simpa only [Holds, hval] using hh
 
 /-- **Kinds whose forward rule is `input 0`** executed as the identity: the rule's exponent is the input's and the
     input's certificate holds unchanged. -/
@@ -102,7 +78,7 @@ theorem identity_kindSound (k : String) (hk : ∃ rs, Gen.forwardRules k = some 
   subst hod
   simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]
   simp only [Cert.of, hκ, Pre.passκ]
-  exact conc_pass (fun _ _ => rfl) _ rfl _ (stated_sub n c0) h0
+  exact conc_pass (fun _ _ => rfl) _ rfl _ (stated_sub (List.Subset.refl _)) h0
 
 /-- **`reshape`** executed as `Ops.reindex` by a bijection: the mean square is preserved exactly, so the input's
     certificate (two-sided if the input's is) holds unchanged at the rule's exponent. -/
@@ -112,7 +88,7 @@ theorem reshape_kindSound : KindSound "reshape" (Pre.reshapeExec (Ω := Ω)) := 
   have hbij : ∀ N, od N = d N := fun N => by simpa using Fintype.card_congr (Equiv.ofBijective _ (hσ N))
   simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]
   simp only [Cert.of, hκ, Pre.passκ]
-  refine conc_pass (fun N ω => ?_) e (reshape_rule_val hkind hng he) _ (stated_sub n c0) h0
+  refine conc_pass (fun N ω => ?_) e (reshape_rule_val hkind hng he) _ (stated_sub (List.Subset.refl _)) h0
   rw [ms_eq_meanSquare, ms_eq_meanSquare]
   have := (reshape_forward_identity_holds _ _ (σ N) (fun t : Fin (d N) => v N ω t)).2 (hσ N)
   rw [← this]
@@ -134,34 +110,14 @@ theorem scale_kindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) : KindSound "scale
     simpa [Ops.scaleBy] using (gain_forward_identity_holds (od N) 0 0 (fun _ => 0)
       (fun t : Fin (od N) => v N ω t)).2.1 (kf N)
   intro hasm
-  obtain ⟨hi, hh⟩ := h0 fun s hs => hasm s (stated_sub n c0 s hs)
-  have hq : ∀ N, ems μ od (fun N ω i => Ops.scaleBy (v N ω i) (kf N)) N = kf N ^ 2 * ems μ od v N := fun N => by
-    simp only [ems, hms, integral_const_mul]
+  obtain ⟨hi, hh⟩ := h0 fun s hs => hasm s (stated_sub (List.Subset.refl _) s hs)
   refine ⟨fun N hN => by simp only [hms]; exact (hi N hN).const_mul _, ?_⟩
-  refine ⟨fun l hl' => ?_, fun N hN hN0 => ?_⟩
-  · simp only [Cert.of, hκ, Pre.scaleκ, Option.map_eq_some_iff] at hl'
-    obtain ⟨l0, hl0, rfl⟩ := hl'
-    exact mul_pos hcLo (hh.1 l0 hl0)
-  simp only [Cert.of, hκ, Pre.scaleκ, hval, max_le_iff] at hN0 ⊢
-  obtain ⟨hu, hlo⟩ := hh.2 N hN hN0.1
-  obtain ⟨hku, hkl⟩ := hk N hN hN0.2
-  have hN' : 0 < N := by linarith
-  have hsplit : N ^ (2 * (val A r k + val A r c0.exp)) = N ^ (2 * val A r k) * N ^ (2 * val A r c0.exp) := by
-    rw [← Real.rpow_add hN']; ring_nf
-  have hq0 := ems_nonneg μ od v N
-  rw [hq N, hsplit]
-  refine ⟨?_, fun l' hl' => ?_⟩
-  · calc kf N ^ 2 * ems μ od v N ≤ kf N ^ 2 * (c0.hi * N ^ (2 * val A r c0.exp)) :=
-          mul_le_mul_of_nonneg_left hu (sq_nonneg _)
-      _ ≤ cHi * N ^ (2 * val A r k) * (c0.hi * N ^ (2 * val A r c0.exp)) :=
-          mul_le_mul_of_nonneg_right hku (hq0.trans hu)
-      _ = _ := by ring
-  · obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp hl'
-    have hlp := hlo l0 hl0
-    calc cLo * l0 * (N ^ (2 * val A r k) * N ^ (2 * val A r c0.exp))
-        = (cLo * N ^ (2 * val A r k)) * (l0 * N ^ (2 * val A r c0.exp)) := by ring
-      _ ≤ kf N ^ 2 * ems μ od v N :=
-          mul_le_mul hkl hlp (mul_nonneg (hh.1 l0 hl0).le (Real.rpow_nonneg hN'.le _)) (sq_nonneg _)
+  simp only [Holds, Cert.of, hκ, Pre.scaleκ, hval]
+  refine Within.mul hh (fun N => kf N ^ 2) (fun N => N ^ (2 * val A r k)) (le_max_left _ _) rfl lo_map
+    (fun _ => hcLo) fun N hN hN' => ?_
+  obtain ⟨hku, hkl⟩ := hk N hN ((le_max_right _ _).trans hN')
+  exact ⟨by simp only [ems, hms, integral_const_mul], by rw [mul_add, Real.rpow_add (by linarith)],
+    ems_nonneg μ od v N, Real.rpow_nonneg (by linarith) _, sq_nonneg _, hku, fun _ => hkl⟩
 
 /-! ### Non-vacuity -/
 

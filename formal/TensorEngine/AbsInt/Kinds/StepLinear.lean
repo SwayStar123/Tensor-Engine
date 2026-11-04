@@ -51,6 +51,44 @@ theorem chanSum_ge_shared {c : DCert} {e : Exp} (h : c.chans.1 = some e) {N : �
     obtain ⟨e, -, rfl⟩ := List.mem_map.mp hy
     exact Real.rpow_nonneg hN _)
 
+/-- A change certificate whose shared channel holds `e0`: a change within `[lo, hi] N^E`, `E ≤ 2 val e0`, lies
+    within it, two-sided where `e0` is the only channel and `E = 2 val e0`. -/
+theorem dconc_shared (hr : ∀ a, 0 ≤ r a) {μ : Measure Ω} {t : Tensor Ω} {tS tL tP tG : List Exp} {e0 : Exp}
+    {E hi N0 : ℝ} {lo : Option ℝ} {st : List String} (hmem : e0 ∈ tS) (hE : E ≤ 2 * val A r e0)
+    (hone : lo.isSome → tS = [e0] ∧ tL = [] ∧ tP = [] ∧ tG = [] ∧ E = 2 * val A r e0)
+    (h : (∀ s ∈ st, asm s) → (∀ N : ℝ, 1 ≤ N → N0 ≤ N → Integrable (dmom 2 t N) μ) ∧
+      Within hi lo N0 (fun N => N ^ E) fun N => ∫ ω, dmom 2 t N ω ∂μ) :
+    DConc A r asm μ t ⟨(maxList tS, maxList tL, maxList tP, maxList tG), 2, hi, lo, N0, st⟩ := by
+  intro hasm
+  obtain ⟨hint, hl0, hh⟩ := h hasm
+  refine ⟨hint, hl0, fun N hN hN0 => ?_⟩
+  obtain ⟨hu, hl⟩ := hh N hN hN0
+  have hNp : 0 < N := by linarith
+  refine ⟨hu.trans (mul_le_mul_of_nonneg_left ?_ (nonneg_of_mul_nonneg_left
+    ((integral_nonneg fun ω => dmom_nonneg _ _ _ ω).trans hu) (Real.rpow_pos_of_pos hNp _))), fun l hlo => ?_⟩
+  · obtain ⟨eS, heS⟩ : ∃ eS, maxList tS = some eS := Option.isSome_iff_exists.mp (by
+      cases tS with
+      | nil => simp at hmem
+      | cons _ _ => rfl)
+    refine (Real.rpow_le_rpow_of_exponent_le hN (hE.trans ?_)).trans (chanSum_ge_shared heS hNp.le)
+    push_cast
+    exact mul_le_mul_of_nonneg_left (val_le_maxList A r hr heS e0 hmem) (by norm_num)
+  · obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := hone (Option.isSome_iff_exists.mpr ⟨l, hlo⟩)
+    simpa [chanSum, maxList] using hl l hlo
+
+omit [MeasurableSpace Ω] in
+/-- The change of a linear op whose weights move by `R`, on an unchanged input, is the op by `R`. -/
+theorem linear_step_dmom (od n : ℝ → ℕ) (kf : ℝ → ℝ) (W R : ℝ → Ω → ℕ → ℕ → ℝ) (x : ℝ → Ω → ℕ → ℝ) (N : ℝ) :
+    dmom 2 ⟨od, fun N ω => linearExec od n kf W N ω [x N ω], fun N ω => linearExec od n kf
+      (fun N ω i l => W N ω i l + R N ω i l) N ω [x N ω]⟩ N = fun ω => ms (od N) (linearExec od n kf R N ω [x N ω]) :=
+  funext fun ω => by
+    simp only [dmom, ms, sq_abs]
+    congr 1
+    refine Finset.sum_congr rfl fun i hi => ?_
+    simp only [linearExec, Finset.mem_range.mp hi, dite_true, Ops.linear_apply, List.headD_cons, add_mul,
+      Finset.sum_add_distrib]
+    ring
+
 /-- **A linear op with a live parameter at step t**, on an unchanged input `x0` (`Pre.linearStepUpdate`): the change
     is `kf U x0`, with `E dmom₂ = kf² u² n_in E ms(x0)` exactly, of exponent `m + fan_in/2 + k + x`. The engine's rule
     gives the shared channel `m + gu + k + x` (`gu` the update gain of the declared structure, e.g. `fan_in/2` for
@@ -74,105 +112,34 @@ theorem linear_step_kindSound (C CΔ : LinearConsts) (two : Bool) :
   rw [hp] at hdc
   simp only [List.map_cons, List.map_nil, StepCert.val] at hdc
   obtain ⟨hmem, hzero⟩ := linear_step_channels hkind hst hrk hug hf hpg hdc
-  have hlive : n.live = some p := by simp [StepNode.live, hp, hpn]
-  have hun : n.twoSided d [c0] = true → c0.2.changed = false := fun h => by
-    cases hc0 : c0.2.changed
-    · rfl
-    · simp [StepNode.twoSided, hlive, hc0] at h
-  set e0 := (m.add (gu.add k)).add c0.1.exp
-  obtain ⟨eS, heS⟩ : ∃ eS, maxList tS = some eS := Option.isSome_iff_exists.mp (by
-    cases tS with
-    | nil => simp at hmem
-    | cons _ _ => rfl)
   show DConc A r asm μ ⟨od, fun N ω => n.exec N ω [t.v0 N ω], fun N ω => n.execT U N ω [t.vt N ω]⟩ _
   rw [hexec, hexT, hvt, hκΔ, hord]
   simp only [linearStepκΔ, linearκ, List.map_cons, List.map_nil]
-  set Y : ℝ → Ω → ℕ → ℝ := fun N ω => linearExec od t.dim kf (updateRows U p t.dim) N ω [t.v0 N ω]
-  have hdm : ∀ N, dmom 2 ⟨od, fun N ω => linearExec od t.dim kf W N ω [t.v0 N ω], fun N ω => linearExec od t.dim kf
-      (fun N ω i l => W N ω i l + updateRows U p t.dim N ω i l) N ω [t.v0 N ω]⟩ N = fun ω => ms (od N) (Y N ω) :=
-    fun N => funext fun ω => by
-      simp only [dmom, ms, sq_abs, Y]
-      congr 1
-      refine Finset.sum_congr rfl fun i hi => ?_
-      simp only [linearExec, Finset.mem_range.mp hi, dite_true, Ops.linear_apply, List.headD_cons, add_mul,
-        Finset.sum_add_distrib]
-      ring
-  intro hasm
-  obtain ⟨-, hxhold⟩ := h0 fun s hs => hasm s (by simp [List.mem_eraseDups, hs])
-  refine ⟨fun N hN _ => by rw [hdm]; exact (linear_ems (hrows N hN)).1, fun l hl => ?_, fun N hN hN0 => ?_⟩
-  · split_ifs at hl with h1 h2
-    obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp hl
-    have := hxhold.1 l0 hl0
-    positivity
-  rw [max_le_iff] at hN0
-  obtain ⟨hod, hnlo, hnhi, hslo, hshi, hklo, hkhi⟩ := hb N hN hN0.2
-  obtain ⟨hxhi, hxlo⟩ := hxhold.2 N hN hN0.1
-  have hNp : 0 < N := by linarith
-  have hn : 0 < t.dim N := by
-    have : (0 : ℝ) < t.dim N := lt_of_lt_of_le (by positivity) hnlo
-    exact_mod_cast this
-  have hE : ∫ ω, dmom 2 ⟨od, fun N ω => linearExec od t.dim kf W N ω [t.v0 N ω], fun N ω => linearExec od t.dim kf
-      (fun N ω i l => W N ω i l + updateRows U p t.dim N ω i l) N ω [t.v0 N ω]⟩ N ω ∂μ =
-      kf N ^ 2 * u N ^ 2 * (t.dim N * ems μ t.dim t.v0 N) := by
-    rw [hdm]
-    exact (linear_ems (kf := kf) (hrows N hN)).2 hod hn
-  rw [hE]
   set vf := val A r (fans n.op.op).1
-  have hqx := ems_nonneg μ t.dim t.v0 N
-  have hv0 : val A r e0 = val A r m + val A r gu + val A r k + val A r c0.1.exp := by simp [e0]; ring
-  -- the executed change's scale `Q = N^(2k + 2m + f + 2x)`
-  have hQ : N ^ (2 * val A r k) * N ^ (2 * val A r m) * N ^ vf * N ^ (2 * val A r c0.1.exp) =
-      N ^ (2 * val A r k + 2 * val A r m + vf + 2 * val A r c0.1.exp) := by
-    rw [Real.rpow_add hNp, Real.rpow_add hNp, Real.rpow_add hNp]
-  have hQe : N ^ (2 * val A r k + 2 * val A r m + vf + 2 * val A r c0.1.exp) ≤ N ^ ((2 : ℕ) * val A r e0) :=
-    Real.rpow_le_rpow_of_exponent_le hN (by push_cast; rw [hv0]; linarith)
-  refine ⟨?_, fun l hl => ?_⟩
-  · have h1 : kf N ^ 2 * u N ^ 2 ≤ CΔ.kHi * N ^ (2 * val A r k) * (CΔ.sHi * N ^ (2 * val A r m)) :=
-      mul_le_mul hkhi hshi (sq_nonneg _) ((sq_nonneg _).trans hkhi)
-    have h2 : (t.dim N : ℝ) * ems μ t.dim t.v0 N ≤ CΔ.b * N ^ vf * (c0.1.hi * N ^ (2 * val A r c0.1.exp)) :=
-      mul_le_mul hnhi hxhi hqx ((Nat.cast_nonneg _).trans hnhi)
-    have hup : kf N ^ 2 * u N ^ 2 * (t.dim N * ems μ t.dim t.v0 N) ≤ CΔ.b * CΔ.sHi * CΔ.kHi * c0.1.hi *
-        N ^ (2 * val A r k + 2 * val A r m + vf + 2 * val A r c0.1.exp) := by
-      rw [← hQ]
-      calc _ ≤ CΔ.kHi * N ^ (2 * val A r k) * (CΔ.sHi * N ^ (2 * val A r m)) *
-            (CΔ.b * N ^ vf * (c0.1.hi * N ^ (2 * val A r c0.1.exp))) :=
-            mul_le_mul h1 h2 (mul_nonneg (Nat.cast_nonneg _) hqx)
-              ((mul_nonneg (sq_nonneg _) (sq_nonneg _)).trans h1)
-        _ = _ := by ring
-    have hH : 0 ≤ CΔ.b * CΔ.sHi * CΔ.kHi * c0.1.hi :=
-      nonneg_of_mul_nonneg_left ((by positivity : (0 : ℝ) ≤ kf N ^ 2 * u N ^ 2 * (t.dim N * ems μ t.dim t.v0 N)).trans
-        hup) (Real.rpow_pos_of_pos hNp _)
-    have hS : N ^ ((2 : ℕ) * val A r e0) ≤ N ^ ((2 : ℕ) * val A r eS) :=
-      Real.rpow_le_rpow_of_exponent_le hN (mul_le_mul_of_nonneg_left (val_le_maxList A r hr heS e0 hmem)
-        (by norm_num))
-    refine hup.trans (mul_le_mul_of_nonneg_left (hQe.trans (hS.trans ?_)) hH)
-    exact chanSum_ge_shared (A := A) (r := r) (c := ⟨(maxList tS, maxList tL, maxList tP, maxList tG), 2, 0, none, 0,
-      []⟩) heS hNp.le
-  · split_ifs at hl with h1 h2
-    obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp hl
-    have hc0 := hun h1
-    obtain ⟨hS, hL, hP, hG⟩ : c0.2.chans.1 = none ∧ c0.2.chans.2.1 = none ∧ c0.2.chans.2.2.1 = none ∧
-        c0.2.chans.2.2.2 = none := by
-      simpa [DCert.changed, and_assoc] using hc0
-    obtain ⟨rfl, rfl, rfl, rfl⟩ := hzero hS hL hP hG
-    have hcs : ∀ hi lo N0 st, chanSum A r ⟨(maxList [e0], maxList [], maxList [], maxList []), 2, hi, lo, N0, st⟩ N =
-        N ^ (2 * val A r k + 2 * val A r m + vf + 2 * val A r c0.1.exp) := fun _ _ _ _ => by
-      simp only [chanSum, maxList, List.foldl_nil, List.filterMap_cons, id, List.filterMap_nil, List.map_cons,
-        List.map_nil, List.sum_cons, List.sum_nil, add_zero]
-      congr 1
-      push_cast
-      rw [hv0]
-      linarith [hgu2 h2]
-    rw [hcs, ← hQ]
-    have hl0p := hxhold.1 l0 hl0
-    have h1' : CΔ.kLo * N ^ (2 * val A r k) * (CΔ.sLo * N ^ (2 * val A r m)) ≤ kf N ^ 2 * u N ^ 2 :=
-      mul_le_mul hklo hslo (by positivity) (sq_nonneg _)
-    have h2' : CΔ.a * N ^ vf * (l0 * N ^ (2 * val A r c0.1.exp)) ≤ (t.dim N : ℝ) * ems μ t.dim t.v0 N :=
-      mul_le_mul hnlo (hxlo l0 hl0) (by positivity) (Nat.cast_nonneg _)
-    calc CΔ.a * CΔ.sLo * CΔ.kLo * l0 * (N ^ (2 * val A r k) * N ^ (2 * val A r m) * N ^ vf *
-          N ^ (2 * val A r c0.1.exp))
-        = CΔ.kLo * N ^ (2 * val A r k) * (CΔ.sLo * N ^ (2 * val A r m)) *
-            (CΔ.a * N ^ vf * (l0 * N ^ (2 * val A r c0.1.exp))) := by ring
-      _ ≤ _ := mul_le_mul h1' h2' (by positivity) (mul_nonneg (sq_nonneg _) (sq_nonneg _))
+  have hv0 : 2 * val A r ((m.add (gu.add k)).add c0.1.exp) =
+      2 * val A r m + 2 * val A r gu + 2 * val A r k + 2 * val A r c0.1.exp := by simp; ring
+  refine dconc_shared hr hmem (E := 2 * val A r m + vf + 2 * val A r k + 2 * val A r c0.1.exp)
+    (by rw [hv0]; linarith) (fun h => ?_) fun hasm => ?_
+  · split_ifs at h with h1 h2
+    · obtain ⟨hS, hL, hP, hG⟩ : c0.2.chans.1 = none ∧ c0.2.chans.2.1 = none ∧ c0.2.chans.2.2.1 = none ∧
+          c0.2.chans.2.2.2 = none := by
+        simpa [DCert.changed, and_assoc] using
+          StepNode.unchanged_of_twoSided (p := p) (by simp [StepNode.live, hp, hpn]) h1
+      obtain ⟨h1, h2', h3, h4⟩ := hzero hS hL hP hG
+      exact ⟨h1, h2', h3, h4, by rw [hv0]; linarith [hgu2 h2]⟩
+    all_goals simp at h
+  obtain ⟨-, hxhold⟩ := h0 fun s hs => hasm s (stated_sub (List.subset_append_left _ _) s hs)
+  simp only [linear_step_dmom]
+  refine ⟨fun N hN _ => (linear_ems (hrows N hN)).1, Within.mul hxhold (fun N => kf N ^ 2 * u N ^ 2 * t.dim N)
+    (fun N => N ^ (2 * val A r m) * N ^ vf * N ^ (2 * val A r k)) (b := CΔ.a * CΔ.sLo * CΔ.kLo) (le_max_left _ _)
+    rfl (fun l hl => ?_) (fun _ => by positivity) fun N hN hN0 => ?_⟩
+  · split_ifs at hl
+    exact lo_map _ hl
+  have hNp : 0 < N := by linarith
+  have hbN := hb N hN ((le_max_right _ _).trans hN0)
+  obtain ⟨hn, hup, hlo⟩ := linear_gain_bounds ha hsLo (by positivity) (by positivity) hbN
+  exact ⟨((linear_ems (kf := kf) (hrows N hN)).2 hbN.1 hn).trans (by ring), by
+    rw [Real.rpow_add hNp, Real.rpow_add hNp, Real.rpow_add hNp], ems_nonneg _ _ _ _, by positivity, by positivity,
+    hup, fun _ => hlo⟩
 
 end TensorEngine.AbsInt

@@ -11,15 +11,6 @@ namespace TensorEngine.AbsInt
 
 open Rules Exp MeasureTheory ProbabilityTheory Pre
 
-/-- On known inputs the transfer is the certificate. -/
-theorem Node.transfer_of_certify {Ω : Type*} {n : Node Ω} {cs : List Cert} {c : Cert} (h : n.certify cs = some c) :
-    n.transfer (cs.map .ok) = .ok c := by
-  unfold Node.transfer
-  rw [mapM_ok_map]
-  show (match n.certify cs with | some c => pure c | none => _) = _
-  rw [h]
-  rfl
-
 /-- The draw: iid N(0, 1) entries `ω (i, j)` (`gaussianEntries`). -/
 abbrev WΩ := ℕ × ℕ → ℝ
 

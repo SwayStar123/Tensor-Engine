@@ -14,20 +14,6 @@ open Rules Exp Claims MeasureTheory
 theorem ms_add_le (d : ℕ) (x y : ℕ → ℝ) : ms d (fun j => x j + y j) ≤ 2 * (ms d x + ms d y) := by
   simpa only [ms_eq_meanSquare, Ops.biasAdd] using add_bound_identity_holds.2.2 d (fun i => x i) (fun i => y i)
 
-/-- The pointwise Minkowski step: `s t (x+y)² − (s−t)(t x² − s y²) = (t x + s y)²`. -/
-theorem ms_add_ge (d : ℕ) (x y : ℕ → ℝ) (s t : ℝ) :
-    (s - t) * (t * ms d x - s * ms d y) ≤ s * t * ms d (fun j => x j + y j) := by
-  have key : (s - t) * (t * ∑ j ∈ Finset.range d, x j ^ 2 - s * ∑ j ∈ Finset.range d, y j ^ 2) ≤
-      s * t * ∑ j ∈ Finset.range d, (x j + y j) ^ 2 := by
-    rw [mul_sub, Finset.mul_sum, Finset.mul_sum, Finset.mul_sum, Finset.mul_sum, Finset.mul_sum,
-      ← Finset.sum_sub_distrib]
-    exact Finset.sum_le_sum fun j _ => by nlinarith [sq_nonneg (t * x j + s * y j)]
-  unfold ms
-  calc (s - t) * (t * ((∑ j ∈ Finset.range d, x j ^ 2) / d) - s * ((∑ j ∈ Finset.range d, y j ^ 2) / d))
-      = (s - t) * (t * ∑ j ∈ Finset.range d, x j ^ 2 - s * ∑ j ∈ Finset.range d, y j ^ 2) / d := by ring
-    _ ≤ s * t * (∑ j ∈ Finset.range d, (x j + y j) ^ 2) / d := div_le_div_of_nonneg_right key (Nat.cast_nonneg _)
-    _ = s * t * ((∑ j ∈ Finset.range d, (x j + y j) ^ 2) / d) := by ring
-
 /-- From the Minkowski step for all `s, t`, `lo_a M ≤ qx` and `qy ≤ hi_b M` with `0 ≤ hi_b < lo_a`:
     `(√lo_a − √hi_b)² M ≤ qz`. -/
 theorem minkowski_lower {qz qx qy M l h : ℝ} (hM : 0 < M)
@@ -140,13 +126,6 @@ theorem add_rule_get {op : OpInfo} (hk : op.kind = "add") {p : Option ParamScale
 
 variable {Ω : Type*} [MeasurableSpace Ω]
 
-theorem aesm_ms {μ : Measure Ω} {d : ℕ} {v : Ω → ℕ → ℝ} (h : ∀ j, AEStronglyMeasurable (fun ω => v ω j) μ) :
-    AEStronglyMeasurable (fun ω => ms d (v ω)) μ := by
-  unfold ms
-  have h2 : ∀ j, AEStronglyMeasurable (fun ω => v ω j ^ 2) μ := fun j => (h j).pow 2
-  simp_rw [div_eq_mul_inv]
-  exact (Finset.aestronglyMeasurable_fun_sum _ fun j _ => h2 j).mul_const _
-
 /-- **The executed sum lies within `add`'s certificate.** Inputs `va, vb` of size `d` with measurable entries and
     integrable mean squares, holding `ca, cb`; `m` the engine's exponent for them: the sum `va + vb`
     (`Ops.biasAdd`) has an integrable mean square and holds the certificate of exponent `m` with `add`'s
@@ -244,9 +223,6 @@ theorem add_kindSound : KindSound "add" (Pre.addDominant (Ω := Ω)) := by
   exact add_local hr _ hget (fun N j => (hm N j).1) (fun N j => (hm N j).2) ia ib hca hcb
 
 section witness
-
-theorem ms_const {d : ℕ} (hd : d ≠ 0) (c : ℝ) : ms d (fun _ => c) = c ^ 2 := by
-  simp [ms, Finset.sum_const, hd]
 
 /-- The witness node: `add` of tensors 0 and 1 with `add`'s executed op and constants on the width ray. -/
 noncomputable def addWitness : Node Unit :=

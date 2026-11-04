@@ -110,30 +110,24 @@ theorem linear_step_aligned_kindSound (C CΔ : LinearConsts) (bx Bx : ℝ) (two 
   rw [hp] at hdc
   simp only [List.map_cons, List.map_nil, StepCert.val] at hdc
   obtain ⟨hmem, hzero⟩ := linear_step_channels hkind hst hrk hug hf hpg hdc
-  have hun : n.twoSided d [c0] = true → c0.2.changed = false := fun h => by
-    cases hc0 : c0.2.changed
-    · rfl
-    · simp [StepNode.twoSided, hlive, hc0] at h
-  set e0 := (m.add (gu.add k)).add c0.1.exp
-  obtain ⟨eS, heS⟩ : ∃ eS, maxList tS = some eS := Option.isSome_iff_exists.mp (by
-    cases tS with
-    | nil => simp at hmem
-    | cons _ _ => rfl)
   show DConc A r asm μ ⟨od, fun N ω => n.exec N ω [t.v0 N ω], fun N ω => n.execT U N ω [t.vt N ω]⟩ _
   rw [hexec, hexT, hvt, hκΔ, hord]
   simp only [linearOuterκΔ, hdecl, Option.map_some, Option.getD_some]
+  set vf := val A r (fans n.op.op).1
+  have hv0 : 2 * val A r ((m.add (gu.add k)).add c0.1.exp) =
+      2 * val A r m + 2 * val A r gu + 2 * val A r k + 2 * val A r c0.1.exp := by simp; ring
+  refine dconc_shared hr hmem (E := 2 * val A r k + vf + vf + 2 * val A r c0.1.exp + 2 * val A r m)
+    (by rw [hv0]; linarith) (fun h => ?_) fun hasm => ?_
+  · split_ifs at h with h1 h2
+    · obtain ⟨hS, hL, hP, hG⟩ : c0.2.chans.1 = none ∧ c0.2.chans.2.1 = none ∧ c0.2.chans.2.2.1 = none ∧
+          c0.2.chans.2.2.2 = none := by
+        simpa [DCert.changed, and_assoc] using StepNode.unchanged_of_twoSided hlive h1
+      obtain ⟨h1, h2', h3, h4⟩ := hzero hS hL hP hG
+      exact ⟨h1, h2', h3, h4, by rw [hv0]; linarith [(htwo h2).1]⟩
+    all_goals simp at h
+  simp only [linear_step_dmom]
   set Y : ℝ → Ω → ℕ → ℝ := fun N ω => linearExec od t.dim kf (updateRows U p t.dim) N ω [t.v0 N ω]
-  have hdm : ∀ N, dmom 2 ⟨od, fun N ω => linearExec od t.dim kf W N ω [t.v0 N ω], fun N ω => linearExec od t.dim kf
-      (fun N ω i l => W N ω i l + updateRows U p t.dim N ω i l) N ω [t.v0 N ω]⟩ N = fun ω => ms (od N) (Y N ω) :=
-    fun N => funext fun ω => by
-      simp only [dmom, ms, sq_abs, Y]
-      congr 1
-      refine Finset.sum_congr rfl fun i hi => ?_
-      simp only [linearExec, Finset.mem_range.mp hi, dite_true, Ops.linear_apply, List.headD_cons, add_mul,
-        Finset.sum_add_distrib]
-      ring
-  intro hasm
-  obtain ⟨hxint, hxhold⟩ := h0 fun s hs => hasm s (by simp [List.mem_eraseDups, hs])
+  obtain ⟨hxint, hxhold⟩ := h0 fun s hs => hasm s (stated_sub (List.subset_append_left _ _) s hs)
   obtain ⟨d', v', _, _, _, _, _, _, _, hd', hv', -, -, -, -, -, -, -, -, -, -, hrows, -⟩ := hpre
   simp only [List.cons.injEq, and_true] at hd' hv'
   subst hd' hv'
@@ -183,7 +177,7 @@ theorem linear_step_aligned_kindSound (C CΔ : LinearConsts) (bx Bx : ℝ) (two 
     · rw [← integral_const_mul]
       exact integral_congr_ae (Filter.Eventually.of_forall fun ω =>
         (update_action_ms (kf := kf) ω (t.v0 N ω) hsize hod).2 ⟨δ ω, hδ ω⟩)
-  refine ⟨fun N hN hN0 => by rw [hdm]; exact (key N hN (max_le_iff.mp hN0).2).1, fun l hl => ?_, fun N hN hN0 => ?_⟩
+  refine ⟨fun N hN hN0 => (key N hN (max_le_iff.mp hN0).2).1, fun l hl => ?_, fun N hN hN0 => ?_⟩
   · split_ifs at hl with h1 h2
     obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp hl
     obtain ⟨-, ha, hkLo, hbx, hsLo⟩ := htwo h2
@@ -195,60 +189,33 @@ theorem linear_step_aligned_kindSound (C CΔ : LinearConsts) (bx Bx : ℝ) (two 
   obtain ⟨-, hYle, hYeq⟩ := key N hN hN0.2
   have hUle : ∫ ω, updateMs U p N ω ∂μ ≤ CU * N ^ (2 * val A r m) := by
     simpa [updateMs] using (hU p 2 m CU hdecl N hN).2
-  rw [hdm]
   have hNp : 0 < N := by linarith
-  set vf := val A r (fans n.op.op).1
   set M := ems μ t.dim t.v0 N
   set I := ∫ ω, updateMs U p N ω ∂μ
   have hM : 0 ≤ M := ems_nonneg μ t.dim t.v0 N
   have hI : 0 ≤ I := integral_nonneg (updateMs_nonneg U p N)
   have hhi : 0 ≤ c0.1.hi := hxhold.hi_nonneg fun N => ems_nonneg μ t.dim t.v0 N
-  have hv0 : val A r e0 = val A r m + val A r gu + val A r k + val A r c0.1.exp := by simp [e0]; ring
   -- the executed change's scale `N^(2k + 2f + 2x + 2m)`
   have hQ : N ^ (2 * val A r k) * N ^ vf * N ^ vf * N ^ (2 * val A r c0.1.exp) * N ^ (2 * val A r m) =
       N ^ (2 * val A r k + vf + vf + 2 * val A r c0.1.exp + 2 * val A r m) := by
     rw [Real.rpow_add hNp, Real.rpow_add hNp, Real.rpow_add hNp, Real.rpow_add hNp]
+  beta_reduce
+  rw [← hQ]
   refine ⟨?_, fun l hl => ?_⟩
   · have h1 : kf N ^ 2 * (t.dim N : ℝ) ^ 2 ≤ CΔ.kHi * N ^ (2 * val A r k) * (CΔ.b * N ^ vf) ^ 2 :=
       mul_le_mul hkhi (pow_le_pow_left₀ (Nat.cast_nonneg _) hnhi 2) (sq_nonneg _) ((sq_nonneg _).trans hkhi)
     have h2 : Bx * M * I ≤ Bx * (c0.1.hi * N ^ (2 * val A r c0.1.exp)) * (CU * N ^ (2 * val A r m)) :=
       mul_le_mul (mul_le_mul_of_nonneg_left hxhi hBx) hUle hI (mul_nonneg hBx (by positivity))
-    have hup : ∫ ω, ms (od N) (Y N ω) ∂μ ≤ CΔ.kHi * CΔ.b ^ 2 * Bx * c0.1.hi * CU *
-        N ^ (2 * val A r k + vf + vf + 2 * val A r c0.1.exp + 2 * val A r m) := by
-      rw [← hQ]
-      calc _ ≤ kf N ^ 2 * (t.dim N : ℝ) ^ 2 * (Bx * M * I) := hYle
-        _ ≤ CΔ.kHi * N ^ (2 * val A r k) * (CΔ.b * N ^ vf) ^ 2 *
-            (Bx * (c0.1.hi * N ^ (2 * val A r c0.1.exp)) * (CU * N ^ (2 * val A r m))) :=
-          mul_le_mul h1 h2 (by positivity) ((by positivity : (0 : ℝ) ≤ kf N ^ 2 * (t.dim N : ℝ) ^ 2).trans h1)
-        _ = _ := by ring
-    have hH : 0 ≤ CΔ.kHi * CΔ.b ^ 2 * Bx * c0.1.hi * CU :=
-      nonneg_of_mul_nonneg_left ((integral_nonneg fun ω => ms_nonneg _ _).trans hup) (Real.rpow_pos_of_pos hNp _)
-    have hQe : N ^ (2 * val A r k + vf + vf + 2 * val A r c0.1.exp + 2 * val A r m) ≤ N ^ ((2 : ℕ) * val A r e0) :=
-      Real.rpow_le_rpow_of_exponent_le hN (by push_cast; rw [hv0]; linarith)
-    have hS : N ^ ((2 : ℕ) * val A r e0) ≤ N ^ ((2 : ℕ) * val A r eS) :=
-      Real.rpow_le_rpow_of_exponent_le hN (mul_le_mul_of_nonneg_left (val_le_maxList A r hr heS e0 hmem)
-        (by norm_num))
-    refine hup.trans (mul_le_mul_of_nonneg_left (hQe.trans (hS.trans ?_)) hH)
-    exact chanSum_ge_shared (A := A) (r := r) (c := ⟨(maxList tS, maxList tL, maxList tP, maxList tG), 2, 0, none, 0,
-      []⟩) heS hNp.le
+    calc _ ≤ kf N ^ 2 * (t.dim N : ℝ) ^ 2 * (Bx * M * I) := hYle
+      _ ≤ CΔ.kHi * N ^ (2 * val A r k) * (CΔ.b * N ^ vf) ^ 2 *
+          (Bx * (c0.1.hi * N ^ (2 * val A r c0.1.exp)) * (CU * N ^ (2 * val A r m))) :=
+        mul_le_mul h1 h2 (by positivity) ((by positivity : (0 : ℝ) ≤ kf N ^ 2 * (t.dim N : ℝ) ^ 2).trans h1)
+      _ = _ := by ring
   split_ifs at hl with h1 h2
   obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp hl
-  obtain ⟨hgu2, ha, hkLo, hbx, hsLo⟩ := htwo h2
+  obtain ⟨-, ha, hkLo, hbx, hsLo⟩ := htwo h2
   obtain ⟨hnlo, hklo, -, -, hUlo⟩ := hlow h2
   obtain ⟨hPlo, hYeq⟩ := hYeq h2
-  obtain ⟨hS, hL, hP, hG⟩ : c0.2.chans.1 = none ∧ c0.2.chans.2.1 = none ∧ c0.2.chans.2.2.1 = none ∧
-      c0.2.chans.2.2.2 = none := by
-    simpa [DCert.changed, and_assoc] using hun h1
-  obtain ⟨rfl, rfl, rfl, rfl⟩ := hzero hS hL hP hG
-  have hcs : ∀ hi lo N0 st, chanSum A r ⟨(maxList [e0], maxList [], maxList [], maxList []), 2, hi, lo, N0, st⟩ N =
-      N ^ (2 * val A r k + vf + vf + 2 * val A r c0.1.exp + 2 * val A r m) := fun _ _ _ _ => by
-    simp only [chanSum, maxList, List.foldl_nil, List.filterMap_cons, id, List.filterMap_nil, List.map_cons,
-      List.map_nil, List.sum_cons, List.sum_nil, add_zero]
-    congr 1
-    push_cast
-    rw [hv0]
-    linarith
-  rw [hcs, ← hQ]
   have hl0p := hxhold.1 l0 hl0
   have h1' : CΔ.kLo * N ^ (2 * val A r k) * (CΔ.a * N ^ vf) ^ 2 ≤ kf N ^ 2 * (t.dim N : ℝ) ^ 2 :=
     mul_le_mul hklo (pow_le_pow_left₀ (by positivity) hnlo 2) (by positivity) (sq_nonneg _)

@@ -11,16 +11,6 @@ namespace TensorEngine.AbsInt
 
 open Rules Exp MeasureTheory Pre
 
-/-- On known inputs with no moment missing, the step transfer is the certificate. -/
-theorem StepNode.transfer_of_certify {Ω : Type*} {d : UpdateDecl} {n : StepNode Ω} {cs : List StepCert}
-    {c : StepCert} (hm : n.missing d cs = none) (h : n.certify d cs = some c) : n.transfer d (cs.map .ok) = .ok c := by
-  unfold StepNode.transfer
-  rw [mapM_ok_map]
-  show (if let some m := n.missing d cs then throw m else match n.certify d cs with
-    | some c => pure c | none => _) = _
-  rw [hm, h]
-  rfl
-
 /-- The width `⌈N⌉`. -/
 noncomputable abbrev wdim : ℝ → ℕ := fun N => ⌈N⌉₊
 
@@ -111,6 +101,17 @@ theorem stepRun_witness : stepRun stepDecl [stepIn] stepNodes = some stepFinal :
   have i2 : stopNode.op.inputs = [1] := rfl
   simpa [stepRun, stepNodes, stepFinal, propagateV, i1, i2, t1] using t2
 
+/-- The unchanged all-ones input lies within `stepIn` in any step-t net that keeps it. -/
+theorem stepIn_conc (asm : String → Prop) (X : Net (ℕ × ℕ → ℝ)) (hX : X.val 0 = fun _ _ _ => 1)
+    (h : Conc wA (fun _ => 1) asm gaussianEntries wdim (fun _ _ _ => 1) stepIn.1) :
+    StepConc wA (fun _ => 1) asm gaussianEntries (.of stepNet0 X 0) (.ok stepIn) := by
+  refine ⟨h, fun _ => ⟨fun N _ _ => ?_, fun l hl => ?_, fun N _ _ => ?_⟩⟩
+  · exact (integrable_const 0).congr (Filter.Eventually.of_forall fun ω => by
+      simp [dmom, stepIn, Tensor.of, stepNet0, hX])
+  · rw [← Option.some.inj hl]
+    exact one_pos
+  · simp [dmom, stepIn, Tensor.of, stepNet0, hX, chanSum]
+
 /-- An update whose entries are `c ω (q j)` (standard Gaussian coordinates, not necessarily distinct) has entry mean
     square of expectation `c²`. -/
 theorem gaussian_updateMs {U : Update (ℕ × ℕ → ℝ)} {p : String} {N : ℝ} (c : ℝ) (q : ℕ → ℕ × ℕ)
@@ -154,12 +155,7 @@ theorem absint_step_witness (asm : String → Prop) :
     stepUpdate_momentSat stepNet0 stepNet (fun a b e C h => by simp [stepDecl] at h) stepNodes [stepIn] stepFinal
     stepRun_witness (fun i hi => ?_) (fun k hk => ?_) (fun k hk => ?_) fun k hk => ?_⟩
   · obtain rfl : i = 0 := by simpa using hi
-    refine ⟨hlin.2, fun _ => ⟨fun N _ _ => ?_, fun l hl => ?_, fun N _ _ => ?_⟩⟩
-    · exact (integrable_const 0).congr (Filter.Eventually.of_forall fun ω => by
-        simp [dmom, stepIn, Tensor.of, stepNet0, stepNet])
-    · rw [← Option.some.inj hl]
-      exact one_pos
-    · simp [dmom, stepIn, Tensor.of, stepNet0, stepNet, chanSum]
+    exact stepIn_conc asm stepNet rfl hlin.2
   · simp only [stepNodes, List.length_cons, List.length_nil] at hk
     interval_cases k <;> exact fun _ _ => rfl
   · simp only [stepNodes, List.length_cons, List.length_nil] at hk
@@ -280,12 +276,7 @@ theorem absint_step_witness_aligned (asm : String → Prop) :
     outerUpdate hU stepNet0 alignedNet (fun a b e C h => by simp [stepDecl] at h) [alignedNode] [stepIn]
     alignedFinal alignedRun_witness (fun i hi => ?_) (fun k hk => ?_) (fun k hk => ?_) fun k hk => ?_⟩
   · obtain rfl : i = 0 := by simpa using hi
-    refine ⟨hlin.2, fun _ => ⟨fun N _ _ => ?_, fun l hl => ?_, fun N _ _ => ?_⟩⟩
-    · exact (integrable_const 0).congr (Filter.Eventually.of_forall fun ω => by
-        simp [dmom, stepIn, Tensor.of, stepNet0, alignedNet])
-    · rw [← Option.some.inj hl]
-      exact one_pos
-    · simp [dmom, stepIn, Tensor.of, stepNet0, alignedNet, chanSum]
+    exact stepIn_conc asm alignedNet rfl hlin.2
   · obtain rfl : k = 0 := by simpa using hk
     exact fun _ _ => rfl
   · obtain rfl : k = 0 := by simpa using hk

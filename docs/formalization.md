@@ -1818,27 +1818,33 @@ plus the stated desiderata).
 
 ## Composition theorem: an abstract interpreter (task 70; `formal/TensorEngine/AbsInt/`, claims `absint`)
 A tensor's abstract value is a certificate (`Cert`: the engine's exponent, explicit constants `lo`/`hi`, a width
-threshold, stated-assumption names) or UNKNOWN with its reason; a node's transfer is its generated rule
-(`forwardNode`; at step t `changeNode`) plus a constant map. Concretisation (`Conc`): the executed tensor's expected
-mean square lies within the certificate beyond the threshold (an expectation: no non-collapse in probability).
+threshold, the stated assumptions it rests on) or UNKNOWN with its reason; a node's transfer is its generated rule
+(`forwardNode`; at step t `changeNode`) plus a constant map. Concretisation (`Conc`): given the stated assumptions, the
+executed tensor's expected mean square lies within the certificate beyond the threshold (an expectation only: a lower
+bound does not imply non-collapse in probability).
 - Generic, one induction over the graph: init (`absint_init_sound`, `absint_of_kinds`; exponents `propagate`'s) and
-  t steps (`absint_step_sound`, `absint_step_of_kinds`): the cumulative update declares its moments (exponent tied to
-  the node's μ) and the cross terms of tensors' changes; each node declares the change order its changed inputs need.
+  t steps (`absint_step_sound`, `absint_step_of_kinds`): the update declares its moments (exponent tied to the node's
+  μ) and the cross terms of tensors' changes; each node declares the change order its changed inputs need.
   `absint_step_sweep`: the exponents are the engine's sweep for graphs with no stream-role op.
+- Stated assumptions: a node's names are its primitive's `assumes` (`AbsInt/Stated.lean`, generated); a
+  precondition may read them (`asm`), e.g. `position_reduce_orthogonal` gets orthogonality only from
+  INDEPENDENT_POSITIONS.
 - Obligations (`KindSound`, `StepKindSound`), generated from `claims/obligations.py`, one per kind and precondition
-  at init and at step; 11 of 104 proved: linear and broadcast grouped with L²-orthogonal rows independent of the input;
+  at init and at step; 13 of 105 proved: linear and broadcast grouped with L²-orthogonal rows independent of the input;
   act on Gaussian scale mixtures with a moment witness (relu, silu, gelu, identity for any mixing law; tanh under
   E_ρ v² ≤ K M E_ρ v; relu6 upper only); add (any law; a lower bound under a dominant input, by constants or a strict
-  exponent gap); scale, reshape, the identity kinds; at step t stop_gradient, reshape, scale, and linear with a
-  live update on an unchanged input (an independence model: U independent of x0; two-sided for an independent
-  structure, upper otherwise; the update declaration's moments are not used).
-- Witnesses: `absint_witness` (6 nodes: Gaussian linear → relu → add, → scale → a second Gaussian linear on the
-  random relu output → silu; nonzero exponents), `absint_step_witness` (linear with an independent Gaussian update →
-  stop_gradient; two-sided, tight). The open queue: `python -m tensor_engine.claims.obligations --queue <file>`.
-- Open (todo P0.2): the other obligations; that a hidden layer's mixing law meets tanh's moment ratio; an update correlated
-  with the input (U = g xᵀ); order lowering (an input change certificate of another order is UNKNOWN); stated assumptions are names the
-  preconditions cannot interpret; depth_stack's and depth_push's step rules are the uniformly-read share, not the
-  executed change.
+  exponent gap); position_reduce under its stated assumption; scale, reshape, the identity kinds; at step t
+  stop_gradient, reshape, scale, and linear with a live update on an unchanged input: any update, upper at the
+  rule's channel from the update declaration's moment, two-sided for SGD's outer product δ x0ᵀ on a normalised input
+  at the aligned gain (the maximal-update case), and two-sided for an update independent of x0 at the independent
+  gain.
+- Witnesses: `absint_witness` (6 nodes: Gaussian linear → relu → add → scale → a second Gaussian linear on the random
+  output → tanh, its moment ratio 12 proved; nonzero exponents), `absint_step_witness_aligned` (SGD's outer product,
+  Θ(1) change, two-sided), `absint_step_witness` (independent update, two-sided), `absint_reduce_witness`. The open
+  queue: `python -m tensor_engine.claims.obligations --queue <file>`.
+- Open (todo P0.2): the other obligations; an aligned update over inputs that differ from x0 (lower bound); a changed
+  input through a live linear op; order lowering; variant-dependent `stated` overrides; depth_stack's and
+  depth_push's step rules are the uniformly-read share, not the executed change.
 
 ## Engine findings (wave 2)
 Recorded in `docs/findings.md`; each traceable to the claim or test that found it.

@@ -128,11 +128,13 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        check it against the "no per-group constant estimation" rule;
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
      pretrained derivation on the adapter stack and a case where an override changes a rule;
-   - composition theorem (task 70, `docs/formalization.md`): 93 open obligations (`python -m
-     tensor_engine.claims.obligations --queue <file>`); order lowering; interpreted stated assumptions (a
-     precondition that may read `asm`, and `stated` filled from the rule's assumptions); depth_stack / depth_push
-     step rules certify the read share, not the executed change; whether a hidden layer's mixing law meets tanh's
-     moment ratio (and tanh's ratio gating an upper-only input); an update correlated with its input (U = g xᵀ);
+   - composition theorem (task 70, `docs/formalization.md`): 92 open obligations (`python -m
+     tensor_engine.claims.obligations --queue <file>`); an aligned update over inputs x_s ≠ x0: a lower bound needs a
+     non-cancellation hypothesis on Σ_s δ_s⟨x_s, x0⟩ that does not assume the conclusion; a live linear op on a
+     changed input (`linear_step_sum`); order lowering (Lyapunov) so a higher-order input change certificate is not
+     UNKNOWN; `Node.stated` is the primitive's `assumes`, not its variant-dependent `stated` override (overrides on
+     linear, norm, attend, residual, …; sound, less faithful); depth_stack / depth_push step rules certify the
+     read share, not the executed change;
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
    - init positivity: the survey (`python tools/positivity_init_survey.py --no-frontier --models
