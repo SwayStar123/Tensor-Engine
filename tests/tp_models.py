@@ -15,12 +15,14 @@ def mlp_zero_readout() -> Graph:
     return g
 
 
-def dense_tanh_mlp() -> Graph:
-    """A dense input through odd activations, no biases: every matrix reads a derived diffuse law (`capture.Law`)."""
+def dense_tanh_mlp(hidden_bias: bool = False) -> Graph:
+    """A dense input through odd activations: every matrix reads a derived diffuse law (`capture.Law`). ``hidden_bias``:
+    a bias (a growing vector) on the second hidden layer's input to tanh."""
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in, encoding="dense"), n, "W_in"), "tanh", name="h0")
-    h = g.act(g.linear(h, n, "W_h1"), "tanh", name="h1")
+    h = g.linear(h, n, "W_h1")
+    h = g.act(g.bias(h, "b_h1") if hidden_bias else h, "tanh", name="h1")
     g.loss(g.linear(h, d_out, "W_out"))
     return g
 

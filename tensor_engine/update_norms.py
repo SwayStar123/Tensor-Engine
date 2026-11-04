@@ -108,7 +108,7 @@ class UnitRMS(Wrapper):
 
     @property
     def _shape_fixed(self) -> bool:
-        # no `full_rank_rms` reads the shape to decide whether it is None: (1, 1) probes every shape
+        # `Transform.full_rank_rms` is None at every shape or at none: (1, 1) probes all
         return self.inner.full_rank_rms(1, 1) is not None
 
     @property

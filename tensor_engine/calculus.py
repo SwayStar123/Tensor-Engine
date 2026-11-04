@@ -495,7 +495,8 @@ class Transform:
 
     def full_rank_rms(self, rows: int, cols: int) -> float | None:
         """The RMS of the executed direction's entries for a full-rank gradient of this (rows, cols) shape, None where
-        the shape does not fix it (Muon's, fixed: 1/sqrt(max(rows, cols))); what `UnitRMS(by="shape")` divides by."""
+        the shape does not fix it (Muon's, fixed: 1/sqrt(max(rows, cols))); what `UnitRMS(by="shape")` divides by. None
+        at every shape or at none (`UnitRMS` probes one; tests/test_muon_rank.py checks every transform)."""
         return None
 
     def _executed(self) -> None:

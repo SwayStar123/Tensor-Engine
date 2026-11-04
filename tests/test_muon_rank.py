@@ -308,15 +308,38 @@ def test_linear_branch_refuses_shape_matched_rms():
                                    Orthogonal(), Identity(memory_class=MemoryClass.FIXED)], ids=str)
 def test_a_shape_rms_without_a_shape_fixed_rms_states_its_nominal_reading(inner):
     """`UnitRMS(by="shape")` derives over an inner whose resolved step has no shape-fixed RMS by reading rho off the
-    full-rank entry; `NOMINAL_SHAPE_RMS` is stated on exactly those parameters, never by "actual"."""
-    graph = dense_tanh_mlp()
+    full-rank entry; `NOMINAL_SHAPE_RMS` is stated on exactly those matrices, never on a vector (which runs the inner's
+    vector rule, not divided by rho) and never by "actual". For Muon they are the matrices left on the linear branch."""
+    graph = dense_tanh_mlp(hidden_bias=True)
     geometry = param_geometry(graph)
-    unfixed = {name for name in geometry if inner.resolved(geometry[name]).full_rank_rms(1, 1) is None}
-    assert unfixed == {"linear": {"W_h1"}, "polar": set()}.get(getattr(inner, "branch", None), set(geometry))
+    assert any(g.vector for g in geometry.values())
+    unfixed = {name for name, g in geometry.items()
+               if not g.vector and inner.resolved(g).full_rank_rms(1, 1) is None}
+    if isinstance(inner, Orthogonal):
+        assert unfixed == {name for name, g in geometry.items() if not g.vector
+                           and inner.resolved(g).branch == "linear"}
     for by, expected in (("shape", unfixed), ("actual", set())):
         d = derive_for(graph, Chain(UnitRMS(inner, by=by)))
         assert {name for name, stated in d.param_stated.items() if NOMINAL_SHAPE_RMS in stated} == expected, by
         assert (NOMINAL_SHAPE_RMS in d.stated) == bool(expected), by
+    if inner == Orthogonal(branch="linear"):
+        assert unfixed                      # not vacuous: a growing matrix keeps the linear branch
+
+
+def test_whether_a_full_rank_rms_exists_does_not_depend_on_the_shape():
+    """`UnitRMS` probes `full_rank_rms(1, 1)` for every shape: each executed transform (and its resolution at every
+    parameter of a model, and the linear Muon branch) returns None at all shapes or at none."""
+    from tensor_engine.calculus import executed_transforms
+    shapes = ((1, 1), (3, 7), (64, 64), (512, 8), (10 ** 6, 10 ** 6))
+    geometry = param_geometry(M.deep_transformer())
+    transforms = (*executed_transforms(), Orthogonal(branch="linear"), UnitRMS(Orthogonal(branch="linear")),
+                  Orthogonal(rank="auto", branch="linear"))
+    checked = 0
+    for transform in transforms:
+        for variant in (transform, *(transform.resolved(g) for g in geometry.values() if not g.vector)):
+            assert len({variant.full_rank_rms(*shape) is None for shape in shapes}) == 1, variant
+            checked += 1
+    assert checked > len(transforms)
 
 
 def test_momentum_history_rank_and_its_lifted_count():
