@@ -1,46 +1,11 @@
-"""The gradient-rank regime of every executable rank-reading transform, measured through the shipped path: a
-`GraphModel` of a hand-built graph, one `EngineOptimizer` step with the engine's own groups (`param_groups`), float64 on
-CPU. The quantity is the executed direction's entry RMS on the hidden matrix W_h (both fans grow), RMS(dW) / lr,
-whose width exponent is the derivation's stored update size mu: sqrt(r / (fan_in fan_out)) with r = min(R, fans).
+"""Measured gradient-rank regime of Muon / Dual / Shampoo / SOAP through the shipped path (`GraphModel`,
+`param_groups`, one `EngineOptimizer` step, float64): the width slope of RMS(dW_h) / lr on both sides of the engine's
+rank crossover (`expected_slopes`), for a dense-input case (R = 64 outer products) and a vocab case (V = 64 caps the rank).
 
-* dense: W_h reads tanh(W_in x), x continuous (128 features), R = batch x positions = 64 outer products per step;
-* vocab: W_h reads tanh(E[token]) position-wise, V = 64 tokens, R = 4096 >> V: the input set caps the rank at V,
-  which the use count alone does not see (it reads full rank at every width here).
-
-Each case is fitted on two sub-ranges a factor 4 to 16 away from its crossover width c (`expected_slopes`): below,
-widths c/16..c/4; above, 4c..16c. The expected slopes and c come from `expected_slopes` alone.
-
-The decision on each side is between the two derived regimes, slopes s (expected) and s' (the other side's), gap
-D = |s - s'|. Per seed the local slope b is a least-squares fit of log RMS on log width; over S seeds the procedure
-accepts s iff the equivalence statistic t = (D/2 - |mean b - s|) / se exceeds T = Student's t quantile at
-ALPHA / FAMILY (ALPHA = `nulltest.ALPHA`, Bonferroni over the FAMILY of side decisions), S - 1 dof: the data must
-place the slope significantly closer to s than to s'. Its false-alarm rate at the operating point is measured on
-null replicas, the per-seed slopes recentred on s and resampled (seed bootstrap, `REPLICAS`), and its miss rate on
-replicas recentred on s'. The seed noise is all they hold: a finite-width offset of the slope from s is absorbed by
-the margin D/2 and reported below.
-
-Measured at the slow test's seeds (64 below, 16 above; mean local slope, per-seed sd, the statistic t against
-T = 2.83 below / 3.18 above; S = 16 / 4 in the fast test: T = 3.18 / 6.90, smallest t 10.8):
-
-    case   transform       below: predicted  measured (sd)       t   above: predicted  measured (sd)      t
-    dense  muon, dual             -0.500     -0.492 (7e-2)      27          -1.000     -0.986 (6e-3)    163
-    dense  shampoo                -0.500     -0.500 (2e-5)   1e+05          -1.000     -1.000 (7e-11)  1e+10
-    dense  soap                   -0.500     -0.500 (3e-7)   8e+06          -1.000     -1.000 (2e-5)   4e+04
-    vocab  muon, dual             -0.500     -0.488 (6e-2)      31          -1.000     -0.975 (7e-3)    123
-    vocab  shampoo                -0.500     -0.500 (7e-6)   3e+05          -1.000     -1.000 (4e-9)   3e+08
-    vocab  soap                   -0.500     -0.500 (5e-7)   4e+06          -1.000     -1.000 (2e-6)   4e+05
-
-False alarms and misses: 0 of REPLICAS on every side, fast and slow (the margin is 10 to 10^10 standard errors). The
-lines' meeting point (`measured_crossover`): 64.0 for Shampoo and SOAP in both cases, 61 (dense) and 58 (vocab) for
-Muon / Dual, against c = 64. Shampoo and SOAP execute U V^T exactly at the first step (bias-corrected statistics,
-eps far below the singular values and far above the roundoff), so ||dW / lr||_F^2 = rank G = min(R, fans): their
-slopes are exact. Muon's quintic (and Dual's spectral step, the same executor at fan_out / fan_in = 1) lifts ~0.85 of
-the counted directions, a share that drifts slowly with width: above, the slope sits 0.014 (dense) and 0.025 (vocab)
-off the derived -1, many standard errors but a tenth of the margin.
-
-Only the first step is checked: R counts one step's outer products. Later steps differ (findings_log): Muon's
-momentum lifts a few steps' directions (r ~ k* R, the crossover moves up by that constant), and Shampoo / SOAP between
-refreshes apply the first step's preconditioner to new directions outside its range.
+Per side the decision accepts the derived slope s iff the seed-mean local slope is significantly closer to s than to the
+other side's s' (equivalence t against the Student quantile at ALPHA / FAMILY). Its false-alarm and miss rates are
+measured on seed-bootstrap replicas recentred on s and on s'; the replicas carry seed noise only (a finite-width offset
+from s is absorbed by the margin D/2). Mutants (one fixed reading on both sides) show the decision can fire. First step only.
 """
 from __future__ import annotations
 
@@ -67,7 +32,7 @@ OUT = 8
 PRESETS = {"muon": MUON, "dual": DUAL, "shampoo": SHAMPOO, "soap": SOAP}
 SIDES = ("below", "above")
 REPLICAS = 4000
-FAST, SLOW = {"below": 16, "above": 4}, {"below": 64, "above": 16}      # seeds per side (the narrow widths are cheap)
+FAST, SLOW = {"below": 16, "above": 8}, {"below": 64, "above": 16}      # seeds per side (the narrow widths are cheap)
 
 
 @dataclass(frozen=True)
