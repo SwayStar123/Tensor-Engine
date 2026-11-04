@@ -8,8 +8,9 @@ claim attained. Three such places, all read from the derivation's structure:
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
     blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
     channel is the triangle inequality's upper bound; that it is attained is `GROWN_MAP_ATTAINMENT`;
-  * a first step with one use (a rank-one gradient, no history): a transform whose rule rests on a `Stated` with a
-    ``first_step`` side departs from it on that side, at its output and every change downstream.
+  * a first step with one use (a rank-one gradient, no history): a parameter whose rule rests on a `Stated` with a
+    ``rank_one_lift`` steps above it by min(fan_in, fan_out)^1/2; where that grows along the axis, its output's change
+    and every change downstream are lower bounds.
 """
 from __future__ import annotations
 
@@ -38,7 +39,7 @@ def bounds(d, grads, axis: str, first_one_use_step: bool) -> dict[tuple[str, str
     first, with one use (a rank-one gradient)."""
     found = {**_gradients(grads), **_depth_sums(d, axis), **_unattained(d, axis)}
     if first_one_use_step:
-        for key, bound in _first_step(d).items():
+        for key, bound in _rank_one_lift(d, axis).items():
             if key in found and found[key].side != bound.side:
                 raise ValueError(f"{key}: bounded on both sides ({found[key].why}; {bound.why})")
             found[key] = bound
@@ -82,18 +83,19 @@ def _depth_sums(d, axis: str) -> dict[tuple[str, str], Bound]:
     return out
 
 
-def _first_step(d) -> dict[tuple[str, str], Bound]:
+def _rank_one_lift(d, axis: str) -> dict[tuple[str, str], Bound]:
     lifted = {}
     for name, stated in d.param_stated.items():
-        for s in stated:
-            if s.first_step:
-                lifted.setdefault(name, s)
+        geometry = d.params[name].geometry
+        s = next((s for s in stated if s.rank_one_lift), None)
+        if s is not None and min(geometry.read_fan_in.get(axis), geometry.fan_out.get(axis)) > 0:
+            lifted[name] = s
     out, reached = {}, {}
     for op in d.graph.ops:
         s = lifted.get(op.param.name) if op.param is not None else None
         s = s or next((reached[t.name] for t in op.inputs if t.name in reached), None)
         if s is not None:
             reached[op.output.name] = s
-            out["delta", op.output.name] = Bound(s.first_step, f"a first step with one use departs from the rule "
-                                                               f"on this side (`{s.name}`)", s)
+            out["delta", op.output.name] = Bound(LOWER, f"a rank-one first step lifts a flat rule by its rank's square "
+                                                        f"root, which grows along {axis} (`{s.name}`)", s)
     return out

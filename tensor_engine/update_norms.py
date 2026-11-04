@@ -400,11 +400,11 @@ SIGN_FULL_RANK = Stated(
     "Newton-Schulz of Sign(M) is flat over min(fan_in, fan_out) directions once M holds two or more rank-one terms "
     "(uses, or momentum history), whose mixed modes it lifts while they stay above its crossover: measured flat below "
     "n ~ 10^3 (findings_log 2026-10-30, tests/test_update_norms.py). Beyond, the flat rule (emitted at every width) is "
-    "open.", first_step="lower")     # a first step with one use is rank one: above the flat rule (`SIGN_RANK_ONE_STEP`)
+    "open.", rank_one_lift=True)        # a first step with one use is rank one: above the flat rule
 SIGN_RANK_ONE_STEP = Stated(
     "sign_rank_one_step",
     "For M exactly rank one (one use, no momentum) Newton-Schulz of Sign(M) is the sign outer product, aligned on its "
-    "input: above the flat rule by the gain ratio (`SIGN_FULL_RANK.first_step`, tests/test_conformance.py "
+    "input: above the flat rule by the gain ratio (`SIGN_FULL_RANK.rank_one_lift`, tests/test_conformance.py "
     "test_mlp_width).")
 SIGN_SHARED_INPUT = Stated(
     "sign_shared_input",
