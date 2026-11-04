@@ -219,7 +219,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_tp_exact_zeros.py::test_the_first_read_gate_gradient_is_the_eps_term",
     "test_tp_exact_zeros.py::test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero",
     "test_tp_limit.py::test_four_adam_steps_of_a_deep_transformer_match_the_executed_network",
-    "test_tp_particle_noise.py::test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row",
+    "test_tp_particle_level.py::test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row",
     "test_tp_particle_noise.py::test_the_particle_noise_test_fires_on_the_dropout_residue",
     "test_tp_particle_noise.py::test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms",
     "test_tp_primitives.py::test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads",

@@ -1,0 +1,53 @@
+"""The particle-noise test's level at the null's boundary on the shipped path (`nulltest.particle_dominated` at the
+dropout operating point of `test_tp_particle_noise`)."""
+import pytest
+import torch
+
+from tensor_engine.tp.program import LimitModel
+
+from .test_tp_particle_noise import _dropout_case
+
+
+@pytest.mark.slow
+def test_particle_dominated_keeps_its_level_at_a_boundary_dropout_row():
+    """`nulltest.particle_dominated` at the shipped threshold of a one-row family (ALPHA, 16 full-count and 32
+    quarter-count seeds, `FEWER` = 4: the dropout run's in `test_tp_particle_noise`) at the null's boundary (theta = w /
+    N) on the shipped path at the dropout test's operating point (64 particles per unit, a 256-coordinate sample). The
+    row is the logits' fresh-mask noise (`limit_rows`' mask-drawing limit, its RMS coefficient as `lead_over_layers`)
+    plus a fixed limit term: per entry, term + residue, the residue symmetric about zero (two masks swap), so E q =
+    theta + w / N + u / N^2 with the shipped cross term, O(1 / N^2) term and law. theta = w / N by Richardson on
+    held-out seeds, the term along a fixed random direction. Measured on held-out seeds and inputs: 6 of 120. The bound
+    is the binomial(60, ALPHA) count exceeded with probability at most 0.01 (the false-failure probability at the
+    nominal level). It catches only a level several times nominal: a true level of 0.15 passes with probability 0.30."""
+    from scipy.stats import binom
+    from tensor_engine.tp.compare import FEWER, FEWER_SEEDS, by_tensor
+    from tensor_engine.tp.nulltest import ALPHA, particle_dominated
+    case, inputs = _dropout_case(0)
+    graph, d, rules, opt, base, tokens, targets, steps = case
+    seeds, trials, held = 16, 60, 320
+    n, m = seeds * trials, FEWER_SEEDS * seeds * trials
+
+    def residues(seeds, fewer: int) -> torch.Tensor:
+        out = []
+        for seed in seeds:
+            limit = LimitModel(graph, d, rules, opt, base, None, None, base_lr=0.02, virtual=64 // fewer,
+                               sample=256 // fewer, seed=seed)
+            limit.train(tokens, targets, steps, inputs)
+            (layer,) = by_tensor(limit.noise(tokens, inputs, step=steps))["W_out"]
+            out.append(layer.terms[0].coef.double().flatten())
+        return torch.stack(out)
+    full, fewer = residues(range(n), 1), residues(range(n, n + m), FEWER)
+    held_full = residues(range(n + m, n + m + held), 1)
+    held_fewer = residues(range(n + m + held, n + m + 2 * held), FEWER)
+    w = (FEWER ** 2 * held_full.square().mean() - held_fewer.square().mean()) / (FEWER ** 2 - FEWER)
+    assert w > 0, w
+    term = torch.randn(full.shape[1], generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    term *= (w / term.square().mean()).sqrt()
+
+    def coefficients(residue: torch.Tensor) -> list:
+        return (term + residue).square().mean(dim=1).sqrt().tolist()
+    k = FEWER_SEEDS * seeds
+    calls = sum(particle_dominated(coefficients(full[i * seeds:(i + 1) * seeds]),
+                                   coefficients(fewer[i * k:(i + 1) * k]), FEWER, 1) for i in range(trials))
+    bound = int(binom.isf(0.01, trials, ALPHA))
+    assert calls <= bound, (calls, bound)
