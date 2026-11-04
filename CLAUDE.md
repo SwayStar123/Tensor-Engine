@@ -126,7 +126,7 @@ paper's rule from memory.
 ## Where things are
 
 - `tensor_engine/`: `graph` / `exponents` (IR), `primitives/` (one rule per op), `calculus` (optimizer transforms),
-  `solve` (exact-rational LP, desiderata, envelopes), `parameterize` (gauges, `Rule`), `sde` (batch / duration),
+  `solve` (exact-rational LP, desiderata, envelopes), `parameterization` (gauges, `Rule`), `sde` (batch / duration),
   `rulelang` (the rule language the ported primitives' rules are written in, generated into `Rules/Gen.lean`),
   `frontend` (fx trace with a graph-equals-model check) and `codegen` / `torch_bridge` (init, groups, multipliers),
   `rules_data` (JSON export), `validate` (conformance on `GraphModel` and on the user's module), `torch_optim`
