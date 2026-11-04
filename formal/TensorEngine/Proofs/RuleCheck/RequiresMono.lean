@@ -169,14 +169,6 @@ theorem kr_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Op
 theorem kr_propagationGain (fi fo : Exp) (s : Option Exp) : KR (propagationGain fi fo s) := by
   unfold propagationGain; kr_tac
 
-theorem kr_envStr (env : Env) (s : Str) : KR (env.str s) := by
-  have := kr_structureOf
-  cases s with
-  | lit s => exact kr_pure _
-  | var v =>
-    cases v <;> first
-      | exact kr_structureOf _ _
-      | exact kr_pure _
 theorem kr_updateGainsPart (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) (part : String) :
     KR (updateGainsPart fi fo how positions rank part) := by
   have := kr_updateGains fi fo how positions rank
@@ -187,6 +179,14 @@ theorem kr_propagationGainPart (fi fo : Exp) (s : Option Exp) (part : String) :
   have := kr_propagationGain fi fo s
   unfold propagationGainPart; kr_tac
 
+theorem kr_envStr (env : Env) (s : Str) : KR (env.str s) := by
+  have := kr_structureOf
+  cases s with
+  | lit s => exact kr_pure _
+  | var v =>
+    cases v <;> first
+      | exact kr_structureOf _ _
+      | exact kr_pure _
       | exact kr_bind (kr_need _ _) fun _ => kr_need _ _
 
 theorem kr_envVar (env : Env) (v : Var) : KR (env.var v) := by

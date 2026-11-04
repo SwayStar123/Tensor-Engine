@@ -19,7 +19,7 @@ variable {A : Finset String} {r : String → ℝ}
     quantity `qg` of the grown part's action on the input (E ms(G x) for a linear op), for the single call with the
     terms it emits (`withEmits`, as `forward` reads it). `GrownBridge.lean` proves it for linear ops from the rule's
     evaluation and an action bound `hid` (plain and routed uses alike; `DeltaHyp` covers plain uses only). Grouped ops,
-    routed MoE experts included, have no grown theorem: `withEmits_delta_ke` needs a kind that is not "grouped". -/
+    routed MoE experts included, have no grown theorem (`withEmits_delta_ke` needs a kind outside `emittingKinds`). -/
 def GrownDelta (A : Finset String) (r : String → ℝ) (op : OpInfo) (σ g : Exp) (ctx : Ctx) (qIn : List (ℝ → ℝ))
     (qg : ℝ → ℝ) : Prop :=
   ∀ es : List Exp, List.Forall₂ (fun q e => Upper A r q e) qIn es → ∀ (s : Effects) (ts : List Exp) (s' : Effects),
