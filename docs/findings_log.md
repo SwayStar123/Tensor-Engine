@@ -8,9 +8,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `tests/test_rank_regime_measured.py` (shipped `EngineOptimizer`, one step, float64): RMS(ΔW_h)/lr of a hidden matrix
 along width, R = batch × positions = 64 (dense) or a one-hot vocab V = 64 under R = 4096, fits on c/16..c/4 and
 4c..16c. Predicted −1/2 below, −1 above (the auto reading and its crossover). Shampoo and SOAP: −0.500 / −1.000 to
-rounding, the fitted lines meet at 64.0 (they execute U Vᵀ, so ‖ΔW/lr‖²_F = min(R, n) exactly: the crossover has
-constant 1 and no width). Muon (= Dual at square fans): −0.49 below, −0.986 (dense) / −0.975 (vocab) above, lines
-meeting at 61 / 58: Newton–Schulz lifts ~0.85 of the counted directions with a width-dependent share. The vocab case
+~1e-3, the fitted lines meet at 63.9–64.1 (they execute U Vᵀ, so ‖ΔW/lr‖²_F = min(R, n) exactly: the crossover has
+constant 1 and no width). Muon (= Dual at square fans): −0.48 / −0.47 below, −0.986 / −0.977 above (dense / vocab),
+lines meeting at 58 / 56 (smallest t 28 against a Bonferroni threshold of 3.2): Newton–Schulz lifts ~0.85 of the counted directions with a width-dependent share. The vocab case
 confirms the input-set cap: the use count alone predicts full rank at every tested width. Past step one (probe, 3
 steps): Muon's momentum lifts ‖O‖²_F to ~2–2.7 R (crossover up by a constant); SOAP between refreshes runs Adam in a
 stale basis (slope ≈ 0, neither regime); Shampoo's stale inverse roots blow up new directions (~eps^-1/2). The per-step
