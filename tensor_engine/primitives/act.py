@@ -65,6 +65,9 @@ class Act(Primitive):
     equivariant = True
     unit_constant = True
 
+    def position_wise(self, op):
+        return True         # elementwise
+
     @property
     def rule_set(self):
         return _registered()

@@ -25,6 +25,10 @@ class ScoreBias(Bias):
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 
+    def position_wise(self, op):
+        # a (query, key) table row by relative position
+        return False
+
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],
                    dims: tuple[Dim, ...] = (), zero_init: bool = True, param_name: str | None = None) -> Tensor:

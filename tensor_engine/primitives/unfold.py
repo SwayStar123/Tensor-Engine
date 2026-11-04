@@ -20,6 +20,10 @@ class Unfold(Reshape):
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
+    def position_wise(self, op):
+        # windows over positions
+        return False
+
     @staticmethod
     def unfold(graph, x, dims, name, config):
         return graph._op(Unfold.kind, (x,), tuple(dims), name, unfold=dict(config))

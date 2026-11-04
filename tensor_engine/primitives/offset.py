@@ -23,6 +23,10 @@ class Offset(Primitive):
 
     sums = Sums.NONE  # adds a fixed table elementwise
 
+    def position_wise(self, op):
+        # a table may vary with the position
+        return "value" in op.attrs
+
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None) -> Tensor:
         """``x + c`` with a fixed nonzero constant c (e.g. the 1 in AdaNorm's ``1 + scale``, an eps). At the

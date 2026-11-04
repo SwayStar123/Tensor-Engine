@@ -58,6 +58,9 @@ class DepthStack(Gather, Primitive):
 
     sums = Sums.NONE  # starts a depth stack; its reads are summed by depth_read
 
+    def position_wise(self, op):
+        return True         # its entries are one position's block sums
+
     @staticmethod
     def depth_stack(graph: Graph, x: Tensor, name: str, depth: Mono = ONE) -> Tensor:
         """Start a depth stack whose first entry is ``x``, through ``depth`` repeated blocks (e.g.

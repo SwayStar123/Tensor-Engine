@@ -20,6 +20,16 @@ from .dependence import Gather
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
 
 
+def _positions_kept(before, after) -> bool:
+    """Whether two physical layouts are one prefix of position axes (no feature `Dim`) followed by feature dims only."""
+    if before is None or after is None:
+        return False
+    starts = [next((k for k, axis in enumerate(layout) if isinstance(axis, Dim)), len(layout))
+              for layout in (before, after)]
+    return before[:starts[0]] == after[:starts[1]] and all(
+        isinstance(axis, Dim) for layout, start in zip((before, after), starts) for axis in layout[start:])
+
+
 class Reshape(Gather, Primitive):
     kind = "reshape"
     affine = True
@@ -27,6 +37,18 @@ class Reshape(Gather, Primitive):
     builders = ("reshape", "slice")
 
     sums = Sums.NONE  # regroups entries
+
+    def position_wise(self, op):
+        x, attrs = op.inputs[0], op.attrs
+        if attrs.get("physical_identity"):
+            return True
+        if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not attrs.get("select")):
+            return False                    # may select positions
+        layout = x.physical_layout
+        if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or any(
+                attrs["order"][k] != k for k, axis in enumerate(layout) if not isinstance(axis, Dim))):
+            return False                    # moves a position axis
+        return "physical_shape" not in attrs or _positions_kept(layout, op.output.physical_layout)
 
     def output_layout(self, op):
         x = op.inputs[0]

@@ -47,6 +47,9 @@ class FeatureSoftmax(Primitive):
 
     sums = Sums.DECLARED
 
+    def position_wise(self, op):
+        return True         # normalises over a feature dim
+
     @staticmethod
     def feature_softmax(graph: Graph, x: Tensor, over: Dim, name: str) -> Tensor:
         """Softmax of ``x`` along its last dim ``over``, executed along the last axis."""

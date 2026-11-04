@@ -93,6 +93,10 @@ class Norm(Primitive):
 
     builders = ("norm",)
 
+    def position_wise(self, op):
+        # BatchNorm / GroupNorm statistics sum over positions
+        return not couples_slots(op)
+
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""
 

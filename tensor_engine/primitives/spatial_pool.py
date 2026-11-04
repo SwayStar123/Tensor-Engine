@@ -94,6 +94,10 @@ class SpatialPool(Reshape):
 
     sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
 
+    def position_wise(self, op):
+        # windows over spatial positions
+        return False
+
     def output_layout(self, op):
         """Pooling changes physical extents; its builder does not establish the output layout."""
         return None

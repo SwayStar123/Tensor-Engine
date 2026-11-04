@@ -109,6 +109,9 @@ class Route(Primitive):
 
     sums = Sums.DECLARED
 
+    def position_wise(self, op):
+        return True         # selects members per position (the balancing bias is fixed within a step)
+
     def sum_rule(self, op, d):
         """sum_e w_e v_e over the k selected members (`product_sum`, uncorrelated at init: `UNCORRELATED_MEMBERS`) and
         a normalised weight's denominator, the selected scores' sum S = k s (claims.ROUTE_NORMALIZER, `SPREAD_ROUTING`:

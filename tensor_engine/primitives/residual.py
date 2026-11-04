@@ -95,6 +95,9 @@ class Residual(Primitive):
 
     builders = ("residual",)
 
+    def position_wise(self, op):
+        return True
+
     def sum_rule(self, op, d):
         """Over the depth (`stream_depth_sums`). A normalised stream h = (1 - c) x + c b (c = factor x step): with
         writes uncorrelated with the stream (`UNCORRELATED_WRITES`) the renormalisation undoes the -c x shrink to

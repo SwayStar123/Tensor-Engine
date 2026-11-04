@@ -31,6 +31,9 @@ class Lerp(Primitive):
 
     builders = ("lerp",)
 
+    def position_wise(self, op):
+        return True
+
     def sum_rule(self, op, d):
         """Two operands (no growing sum); the weight gradient over its uses, P_eff the graph's positions."""
         return (weight_gradient(op, d, d.graph.positions),) if op.param.trainable else ()

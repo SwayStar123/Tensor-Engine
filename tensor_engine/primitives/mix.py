@@ -129,6 +129,10 @@ class Mix(Primitive):
 
     sums = Sums.DECLARED
 
+    def position_wise(self, op):
+        # pair values are read over the keys
+        return op.attrs.get("keys") is None
+
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
         coherent); backward, the weights' sum_r g_r x_r over the values' other coordinates (and the keys) and the

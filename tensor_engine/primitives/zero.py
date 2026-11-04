@@ -21,6 +21,9 @@ class Zero(Primitive):
 
     sums = Sums.NONE  # a constant
 
+    def position_wise(self, op):
+        return True
+
     @staticmethod
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
         return graph._op(Zero.kind, (x,), x.dims, name or f"zero({x.name})")

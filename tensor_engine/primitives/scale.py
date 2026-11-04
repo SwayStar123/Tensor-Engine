@@ -32,6 +32,10 @@ class Scale(Primitive):
 
     sums = Sums.NONE  # a multiplier
 
+    def position_wise(self, op):
+        # a table may vary with the position
+        return not {"buffer", "table_value"} & set(op.attrs)
+
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
               free_axes: tuple[str, ...] | None = None) -> Tensor:

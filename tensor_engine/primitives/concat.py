@@ -55,6 +55,10 @@ class Concat(Gather, Primitive):
 
     sums = Sums.NONE  # joins operands
 
+    def position_wise(self, op):
+        # a positions concat moves entries across positions
+        return op.attrs["along"] == "features"
+
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features",
                physical_axis: int | None = None, source_extent=None) -> Tensor:

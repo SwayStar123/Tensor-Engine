@@ -135,6 +135,10 @@ class Linear(Primitive):
 
     builders = ("linear", "conv")
 
+    def position_wise(self, op):
+        # a convolution reads a window of positions
+        return "kernel" not in op.attrs
+
     def output_layout(self, op):
         x = op.inputs[0]
         layout = x.physical_layout

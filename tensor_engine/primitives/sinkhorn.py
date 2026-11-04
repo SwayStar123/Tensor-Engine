@@ -71,6 +71,9 @@ class Sinkhorn(Primitive):
     # by a per-sweep factor no rule derives (not `BOUNDED_PARTIAL_SUMS`)
     sums = "its backward normalisation sums (no gain from structure)"
 
+    def position_wise(self, op):
+        return True         # projects one position's (rows, cols) logits
+
     def capture_law(self, op, laws, scales):
         return Law.MEAN
 

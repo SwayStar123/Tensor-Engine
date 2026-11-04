@@ -45,6 +45,9 @@ class FeatureReduce(Primitive):
 
     sums = Sums.DECLARED
 
+    def position_wise(self, op):
+        return True         # sums feature entries of one position
+
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]
 
