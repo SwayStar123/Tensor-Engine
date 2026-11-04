@@ -129,8 +129,8 @@ ROUTE_WEIGHTS_SPLIT = Claim(
              "sum_e dw_e (v_e - u) split along the output gradient and off it"),
     statement=("k vectors x_e in R^D (a selected member's weights' term dw_e (v_e - u)) and a unit vector u (the "
                "output gradient's direction): exactly, |sum_e x_e|^2 = (sum_e <x_e, u>)^2 "
-               "+ |sum_e (x_e - <x_e, u> u)|^2 (Pythagoras). Deterministic. Exponent reading with x_e of scale N^term per coordinate, k = N^top, "
-               "D = N^size: the part along u adds aligned over the members (the router's descent moves each selected "
+               "+ |sum_e (x_e - <x_e, u> u)|^2 (Pythagoras). Deterministic. Exponent reading with x_e of scale N^term "
+               "per coordinate, k = N^top, D = N^size: the part along u adds aligned over the members (the router's descent moves each selected "
                "score along u) and is D^-1/2 of a member's term at init (<g, v_e - u> a CLT sum over the D value "
                "coordinates), term + top - size / 2; the rest adds as an uncorrelated sum (stated by the route "
                "primitive), term + top / 2. The square is the two terms' squares' sum, so the dropped one only lowers "

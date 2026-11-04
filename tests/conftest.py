@@ -198,7 +198,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_routing.py::test_granularity_conformance_muon",
     "test_routing.py::test_moe_block_derives_and_states_its_assumptions[hyperp]",
     "test_routing.py::test_moe_block_derives_and_states_its_assumptions[muon]",
-    "test_routing.py::test_muon_routed_change_exceeds_the_rule_past_both_stated_factors",
     "test_routing.py::test_routed_change_conforms_past_its_finite_size_factors",
     "test_routing.py::test_routed_weights_factor",
     "test_routing.py::test_router_dependent_weights_follow_the_routed_count_exponent",

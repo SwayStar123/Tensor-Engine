@@ -1383,9 +1383,8 @@ PAST_FACTORS_BASE = {**MOE_BASE, "experts": 16, "topk": 8}
 def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
     """With k_base = 8 (centering 7/8 -> 31/32) and 4 positions per step (at most 4 distinct inputs, below N_base = 16:
     Muon's row-space share is 1) the routed change and the scores' conform below and lie within their remaining
-    finite-size rise above (`_rising`) under all three, and the training reading's aligned routed change fails. ``seeds`` is
-    the fewest giving a standard error that separates the errors from TOL (SGD's gradient-linear step is the
-    noisiest). The derivation reads the centering for normalised weights only. Muon at more positions per step:
+    finite-size rise above (`_rising`) under all three, and the training reading's aligned routed change fails.
+    ``seeds``: the fewest whose standard error separates the errors from TOL (SGD's step is the noisiest). The derivation reads the centering for normalised weights only. Muon at more positions per step:
     findings 2026-10-31 (open, not derived)."""
     d, data, checks = _router_only_measured(optimizer, True, seeds=seeds, base=PAST_FACTORS_BASE, batch=1, seq=4)
     rise = _rise(d, "t", PAST_FACTORS_BASE, 4)

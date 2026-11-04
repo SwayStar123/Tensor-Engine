@@ -33,7 +33,8 @@ def _with_terms(claim, terms):
 def test_area_and_claim_names():
     assert AREA == "Routing"
     assert [c.name for c in CLAIMS] == ["route_normalizer", "route_forward", "route_backward_values",
-                                        "route_weight_change", "route_weights_split", "sparse_rms", "sparse_aligned_sum",
+                                        "route_weight_change", "route_weights_split", "sparse_rms",
+                                        "sparse_aligned_sum",
                                         "routed_effective_positions", "act_softplus_forward", "act_softplus_lipschitz", "act_softplus_backward"]
 
 

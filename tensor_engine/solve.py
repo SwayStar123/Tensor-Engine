@@ -296,7 +296,7 @@ class Derivation(DesiderataReport):
     unsound: dict[tuple[str, str], tuple[Violation, ...]] = field(default_factory=dict)
     # (quantity, name) -> the crossovers its forward or change exponent rests on (`_crossovers`)
     crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
-    # the finite-size factors the rules read at their asymptote (`crossover.Rise`), by the op stating them (`derive_for`)
+    # the finite-size factors the rules read at their asymptote (`crossover.Rise`), from the ops stating them
     rises: tuple[Rise, ...] = ()
     # ops whose fixed eps outgrows its moment: their rules hold only below a crossover (`_eps_notes`)
     assumed: list[str] = field(default_factory=list)
