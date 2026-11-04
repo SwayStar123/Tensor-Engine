@@ -60,6 +60,8 @@ def _adam_metric(parameter: nn.Parameter, group: dict, optimizer) -> Tensor:
     step, betas = state.get("step", state.get("t")), group.get("betas")
     if step and betas is not None:
         second = second / (1 - betas[1] ** float(step))
+    if group.get("eps") is None:
+        raise ValueError("the Adam metric needs the group's eps")
     return second.double().sqrt().add(group["eps"]).reciprocal()
 
 

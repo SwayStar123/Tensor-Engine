@@ -29,7 +29,7 @@ import math
 
 import torch
 
-from .calculus import ManifoldPer, ManifoldStep, Optimizer, group_transform, no_unit_ball, with_settings
+from .calculus import Manifold, ManifoldPer, ManifoldStep, Optimizer, group_transform, no_unit_ball, with_settings
 from .max_norm import within_uses
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .tangent import steepest
@@ -64,8 +64,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     parameter's init radius (per matrix or per row), with the step either raw or normalised to
     lr * radius (see module docstring).
 
-    Each group carries its ``betas``, and its ``eps`` if its step is damped (a damped transform, not on a tangent
-    step: `calculus.Transform.damping_homogeneity`, `Sphere.undamped`); `param_groups` renders them, a hand-built group names them: no default.
+    Each group carries its ``betas``, and an ``eps`` (not None) if its step is damped (`calculus.Transform.
+    damping_homogeneity`, not on a tangent step: `calculus.Manifold.undamped`); no default.
 
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
     momentum; `calculus.with_settings`), a fixed, declared transform setting (`Muon.momentum_filter` reads it), not a
@@ -110,8 +110,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if not group["transform"].executable:
             raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
-        reads_eps = group["transform"].damping_homogeneity is not None and group["step"] != ManifoldStep.TANGENT.value
-        if reads_eps and "eps" not in group:
+        undamped_step = Manifold(per=group["per"], step=group["step"]).undamped
+        if group["transform"].damping_homogeneity is not None and not undamped_step and group.get("eps") is None:
             raise ValueError(f"param group {group.get('name', '')!r}: its transform {group['transform']} is damped "
                              "and the group carries no eps")
         self._validate_decay(group)
@@ -263,7 +263,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         gradient g of the stored matrix ``weight`` at step state["t"] (already incremented); the transform keeps its
         moments in ``state``."""
         rows = g.shape[0]
-        u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group.get("eps"),
+        u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group.get("eps"),    # add_param_group checked it: None = undamped or tangent
                                        weight=weight.reshape(rows, -1))
         if group["sphere"] and group["step"] == "normalized":
             u = u * state["radius"] / self._norms(u, group["per"], group["side"]).clamp_min(1e-12)

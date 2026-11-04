@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 import torch
 
+from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, MUON, Assumptions, derive_for, parameterize
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.newton_schulz import NEWTON_SCHULZ_STEPS, newton_schulz_polynomial, orthogonalise
@@ -142,7 +143,7 @@ class _MuonStack(PrenormStack):
 
     def train(self, steps):
         group = lambda k: k.rstrip("0123456789")                 # noqa: E731
-        groups = [{"betas": BETAS, "params": [self.p[k]], "lr": self.lr[group(k)], "eps": 1e-8,
+        groups = [{"betas": BETAS, "params": [self.p[k]], "lr": self.lr[group(k)], "eps": DEFAULT_EPS,
                    "direction": "muon"} for k in self.p]
         opt = EngineOptimizer(groups)
         snaps = [{k: v.detach().clone() for k, v in self.p.items()}]

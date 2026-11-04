@@ -14,6 +14,7 @@ import torch
 from experiments.precision_emulation import FORMAT_OF
 from experiments.exact_arithmetic import (SIZES, U, derived, first_block_ratios, kernel_case, key_bias_step,
                                           shuffled_matmul, stochastic_round)
+from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAM, ADEMAMIX, LION, SGD, AdEMAMix, Graph, derive_for, lint, torch_ops
 from tensor_engine.compounding import vanishes
 from tensor_engine.assumptions import EXACT_CANCELLATION, EXACT_COPIES, ZERO_PRODUCTS
@@ -84,7 +85,7 @@ def test_a_weight_relative_step_refuses_a_zero_init(kind):
     W.grad = torch.zeros_like(W)
     with pytest.raises(ValueError, match="zero weight at its first step has no scale to step relative to"):
         EngineOptimizer([{"params": [W], "lr": 0.1, "direction": kind, "step": "raw", "betas": BETAS,
-                         "eps": 1e-8}]).step()
+                         "eps": DEFAULT_EPS}]).step()
 
 
 @pytest.mark.parametrize("kind", [kind for kind in KINDS if kind not in EIGH + RELATIVE])
