@@ -1,6 +1,8 @@
-/- The concretisation: a network's tensors at ray parameter N, as functions of a random draw, and the expected mean
-   square a certificate bounds. -/
+/- The concretisation: a tensor at ray parameter N as a function of a random draw, and what it means for it to lie
+   within a certificate (`Conc`: given the certificate's stated assumptions, its mean square is integrable and its
+   expectation `Holds`). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import TensorEngine.AbsInt.Cert
 
 namespace TensorEngine.AbsInt
 
@@ -12,6 +14,11 @@ structure Net (Ω : Type*) where
   dim : ℕ → ℝ → ℕ
   val : ℕ → ℝ → Ω → ℕ → ℝ
 
+/-- An op's input tensors: their sizes and entries, in order. -/
+structure Inputs (Ω : Type*) where
+  dims : List (ℝ → ℕ)
+  vals : List (ℝ → Ω → ℕ → ℝ)
+
 /-- The mean square of the first `d` entries. -/
 noncomputable def ms (d : ℕ) (v : ℕ → ℝ) : ℝ := (∑ j ∈ Finset.range d, v j ^ 2) / d
 
@@ -21,13 +28,24 @@ variable {Ω : Type*}
 def Net.Computes (X : Net Ω) (out : ℕ) (inputs : List ℕ) (exec : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ) : Prop :=
   ∀ N ω, X.val out N ω = exec N ω (inputs.map fun j => X.val j N ω)
 
+/-- The tensors `js` of `X`, as an op's inputs. -/
+def Net.inputs (X : Net Ω) (js : List ℕ) : Inputs Ω := ⟨js.map X.dim, js.map X.val⟩
+
 variable [MeasurableSpace Ω]
 
-/-- Tensor `i`'s expected mean square at `N`. -/
-noncomputable def Net.q (μ : Measure Ω) (X : Net Ω) (i : ℕ) (N : ℝ) : ℝ := ∫ ω, ms (X.dim i N) (X.val i N ω) ∂μ
+/-- The expected mean square of a tensor of size `d` with entries `v`. -/
+noncomputable def ems (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (N : ℝ) : ℝ := ∫ ω, ms (d N) (v N ω) ∂μ
 
-/-- Tensor `i`'s expected mean-square change from `X0` to `X` at `N`. -/
-noncomputable def Net.dq (μ : Measure Ω) (X0 X : Net Ω) (i : ℕ) (N : ℝ) : ℝ :=
-  ∫ ω, ms (X0.dim i N) (fun j => X.val i N ω j - X0.val i N ω j) ∂μ
+variable (A : Finset String) (r : String → ℝ) (asm : String → Prop)
+
+/-- The tensor lies within `c`: if `c`'s stated assumptions hold (`asm` interprets them), its mean square is
+    integrable at every `N ≥ 1` and its expectation `Holds` `c`. -/
+def Conc (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (c : Cert) : Prop :=
+  (∀ s ∈ c.stated, asm s) → (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (v N ω)) μ) ∧ Holds A r (ems μ d v) c
+
+/-- `Conc` for a tensor's abstract value; UNKNOWN (`error`) holds trivially. -/
+def ConcE (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) : Except String Cert → Prop
+  | .ok c => Conc A r asm μ d v c
+  | .error _ => True
 
 end TensorEngine.AbsInt
