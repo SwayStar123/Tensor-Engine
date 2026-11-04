@@ -42,6 +42,9 @@ def predict(graph, optimizer, base, ratios, batch, seq, data=None, init_law="gau
     return step_constants(model, optimizer, batch=batch, seq_len=seq, data=data)
 
 
+SELECTION_SEED_BLOCK, SIGNAL_SEED_BLOCK = 3, 2       # `hashed_seeds` blocks; 0 and 1 are `test_attention_mask_signals`'
+
+
 def hashed_seeds(count, block):
     """``count`` torch seeds, hashed (`numpy.random.SeedSequence` of ``block``): consecutive integer seeds of torch's
     generator give first-step statistics correlated over thousands of seeds (findings 2026-11-02)."""
@@ -178,7 +181,7 @@ def test_selected_signals_keep_their_scatter_through_an_entrywise_map(index, dat
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     predicted = predict(graph, ADAM, base, {}, 4, 4, data=law).params[("W_in", 0)].law.delta.uses
     signals = np.stack([measure_signals(graph, ADAM, base, {}, batch=4, seq=4, seed=s, data=law,
-                                        derivation=derivation)["W_in"][0] for s in hashed_seeds(600, 3)])
+                                        derivation=derivation)["W_in"][0] for s in hashed_seeds(600, SELECTION_SEED_BLOCK)])
     gram = np.einsum("sbth,scuh->sbctu", signals, signals) / signals.shape[-1]
     same = np.eye(4, dtype=bool)
     within, across = gram[:, same].mean(axis=1), gram[:, ~same].mean(axis=1)       # per seed (seed, 4, 4)
@@ -597,7 +600,7 @@ SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradi
 # within-sequence SE is 3-9% of the matrix's norm) the effective within budget is 20-35% for them, 13-17% for W_v.
 SIGNAL_MODEL_ERROR = 0.10
 SIGNAL_SEEDS = 1800
-SIGNAL_SEED_POOL = hashed_seeds(SIGNAL_SEEDS, 2)     # blocks 0 and 1 are `test_attention_mask_signals`'
+SIGNAL_SEED_POOL = hashed_seeds(SIGNAL_SEEDS, SIGNAL_SEED_BLOCK)
 
 
 def _with_zero_slot(g, projected, label, suffix, count):
@@ -672,7 +675,7 @@ SIGNAL_CASES = {
 # (`test_attention_mask_signals`, 10,000 seeds: W_q 0.82 for a window over 8 keys, the slots 0.82-1.00). Shipped values
 # outside it are pinned two-sided instead of passing through the three-standard-error term: the second layer's W_q and
 # W_k and the lookup's W_k (`OPEN_RMS`), and in `test_attention_mask_signals` the cells of its `OPEN_RMS` (0.76-0.80);
-# T = 8 is pinned at the edge (W_q 0.807). Open: W_q is low (0.74-0.85; dense 0.85 / 0.81 / 0.77 at T = 4 / 8 / 16), W_v
+# T = 8 is pinned as a recorded deficit (W_q 0.807). Open: W_q is low (0.74-0.85; dense 0.85 / 0.81 / 0.77 at T = 4 / 8 / 16), W_v
 # falls with T (0.90 / 0.84 / 0.78), W_k is high on correlated operands (1.21).
 RMS_MODEL_ERROR = 0.20
 
@@ -853,7 +856,8 @@ def _rms_ratio(case, name):
 @pytest.mark.parametrize("name,recorded", [("W_q", 0.807), ("W_k", 0.980), ("W_v", 0.837)])
 def test_pins_the_open_t8_rms_deficit(name, recorded):
     """Pins the open T = 8 RMS deficit (todo P0.10.3): the engine-over-executed per-entry mean square stays at its recorded
-    value within three standard errors, both ways (W_q and W_v low, W_k near 1), so a fix or a further degradation shows."""
+    value within three standard errors, both ways (W_q and W_v low, W_k near 1), so a fix or a further degradation shows.
+    Its own rule: every projection is pinned at its executed ratio at the pool, inside the budget or not (W_k always was)."""
     ratio, error = _rms_ratio("T8", name)
     assert abs(ratio - recorded) <= 3 * error, (ratio, error)
 

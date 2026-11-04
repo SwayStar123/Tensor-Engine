@@ -8,10 +8,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `step_constants_cases`' 1,800-seed square checks (and the 600-seed selection check) now draw hashed seeds
 (`hashed_seeds`, `SeedSequence` blocks 2 and 3), as the mask file does: consecutive torch seeds understate their SE
 (2026-11-02). Every kernel and coherence check passes with similar slack. The RMS pins, the executed ratio at the pool
-(old -> new, SE 0.02-0.08): T = 8 W_q / W_k / W_v 0.799 / 0.980 / 0.853 -> 0.807 / 0.980 / 0.837; two layers W_q
-0.749 -> 0.740. Under the pinning rule (pinned iff outside the 0.20 budget) two cells join `OPEN_RMS`, W_k on two layers
-1.147 -> 1.212 and on a lookup 1.157 -> 1.214, and one leaves: W_q under a random key bias 0.796 -> 0.831 (now checked
-against the budget). Each moved about one SE: cells at the budget's edge are not resolved at 1,800 seeds.
+(old -> new, SE 0.02-0.08): T = 8, a recorded deficit pinning every projection, W_q / W_k / W_v 0.799 / 0.980 / 0.853
+-> 0.807 / 0.980 / 0.837; two layers W_q 0.749 -> 0.740. Under `OPEN_RMS`'s rule (pinned iff outside the 0.20 budget)
+two cells join it, W_k on two layers 1.147 -> 1.212 and on a lookup 1.157 -> 1.214, and one leaves: W_q under a
+random key bias 0.796 -> 0.831 (now checked against the budget). Each moved about one SE: cells at the budget's edge
+are not resolved at 1,800 seeds.
 
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 
