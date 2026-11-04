@@ -248,7 +248,7 @@ class ParamResult:
     # the gradient (`Optimizer.noise_powers`); None where it was not evaluated
     grad_init: Mono | None = None
     # the gradient its damping eps is sized at where not its own: the smallest row slice's (`parts.row_block_steps`)
-    eps_gradient: Mono | None = None
+    eps_gradient: Mono | Envelope | None = None
 
     @property
     def grad(self) -> Mono:
