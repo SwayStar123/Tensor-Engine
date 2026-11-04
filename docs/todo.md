@@ -21,21 +21,14 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 1. **Wrong result.** None open: the init-law and Shampoo / SOAP rank items are fixed (`docs/done.md`; P0.5 (e)
    remains).
 2. **Overstated or silent.**
-   - `EngineOptimizer` fills a group without eps with `DEFAULT_EPS = 1e-12` (torch_optim.py:39); require eps on damped
-     groups, as betas are.
    - MoE routed change is heavy-tailed under re-selection; with the mean per-seed log-slope most MoE cases are powered
-     at 96 seeds, but route experts / Muon (and feature_softmax experts / Muon) still need ~150 (computed xfails in
-     `test_primitive_case`, `test_granularity_conformance*`); open: a heavy-tail-robust slope statistic, or derived
+     at 96 seeds, but route experts / Muon and feature_softmax experts / Muon still need ~105-150, and granularity /
+     Muon ~80 (computed xfails after the powered checks pass); open: a heavy-tail-robust slope statistic, or derived
      switching terms.
-   - Conformance gate (`validate.off`: allowance + k·SE, `bounds` one-sided, `Deviation`s must be seen): the other
-     callers still pass
-     literal allowances (test_module_conformance, test_routing, test_dual*, test_piecewise, test_recurrence,
-     test_lookup_growth, test_update_norms, test_frontend_reach, test_rule_findings, experiments/release/coord.py,
-     coord_check_*): name each allowance and set seeds by the power rule.
-   - Extent and RMS exponents are read as power laws from two builds (`_exponent_reading`, frontend.py:1684, :2527),
-     so clamped sizes pass. State it or add a third build per axis. Extends P0.10.
-   - Soundness x* is tied to `derive_for` only at k ≤ 4 (tests/test_claims_soundness.py:18, :27) for a claim at
-     every k. Extend the range or state it.
+   - The three-build check reads one power law over (low, high, high²/low) per width axis; a bend outside them, and
+     a clamp past the traced depth, are stated (`traced_power_law`, `structural_depth`), not detected.
+   - The HDiT conformance (`experiments/coord_check_axes.py`) keeps 3 seeds unchecked against the power rule (too slow
+     to measure on the cloud box).
 3. **Code smell.**
    - Manifolds dispatched by `"stiefel"` / `"spectral_ball"` strings (torch_optim.py:114, :172; tangent.py:43;
      lipschitz.py:694); damping.py:142 restates `Manifold.noise_powers`. Move retraction, checks and degree onto

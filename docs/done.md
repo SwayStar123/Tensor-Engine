@@ -1,4 +1,10 @@
 # Done
+- **Generality audit item 2, overstated or silent (2026-11-04).** `EngineOptimizer` requires eps on damped,
+  non-tangent groups; `step_constants(betas=)` records them in `stated`; `group_constants` lost `rms` / `greedy`;
+  the frontend reads every traced power law from a third build per width axis (refuses clamps; gap and depth stated);
+  soundness x* tied to `derive_for` at k ≤ 8; conformance gated at a named allowance plus k·se (registered 0.05, power
+  rule), one-sided where the derivation marks a bound (`bounds.py`) or a significant `Deviation` is declared; the
+  hf_transfer provenance keeps torch's PEP 440 local label.
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the

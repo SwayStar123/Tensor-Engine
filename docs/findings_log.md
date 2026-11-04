@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-04 — Most named conformance opt-outs were seed noise
+
+Conformance now gates each slope at a named finite-size allowance plus k standard errors (the mean per-seed log-slope
+and its paired se, k at a run's 0.05 Bonferroni level, `validate.off`), and fails a check whose k·se exceeds its
+allowance. With seeds set by that power rule (8-96 instead of 3-4), most hand-named deviations were within the
+allowance: keymask's first steps, attnres's ~60 profile gradients, route / feature_softmax router and `ln_f` entries,
+sink_softmax `W_out`, DUAL's grouped `W_o`, the piecewise stacks' and routing's lists. The real ones are one-sided:
+derived (unattained claims, coherent depth sums, `rank_one_lift` first steps: `bounds.py`) or explicit `Deviation`s
+that must be significant. Some checks beyond the old literal pass only through the noise margin (attnres depth params
+up to +0.43, k·se 0.21); none is significantly beyond its allowance. Open: routed-MoE changes under Muon are too
+heavy-tailed to power at affordable seeds (~80-150 needed).
+
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 
 The 16-pair t over every row with an order had power 10/60 on the dropout logits' residue: Bonferroni over the
