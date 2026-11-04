@@ -12,7 +12,7 @@ chosen on the run's own rows and tested on replicas only; and Welch's t over ind
 twice the seeds (16 + 32, about 1.5x the old cost), degrees of freedom the smaller side's. On the shipped path at the
 dropout test's operating point, held-out draws (inputs and seeds 200-259): family 1 in every draw, called in 56 of 60
 (mean t -3.94, sd 1.16), nothing else flagged. Level at the shipped one-row threshold at the null's boundary (a term of
-mean square w/N added per entry to the residue, w by Richardson on 160 held-out seed pairs; held-out seeds and inputs):
+mean square w/N added per entry to the residue, w by Richardson on 320 held-out seed pairs; held-out seeds and inputs):
 6 of 120 at nominal 0.05 (mean t -0.09, sd 0.97). Residue-level proxy (same residues): the whole-family Welch test at
 16 + 64 seeds still reached only 47/60. Agreements are no longer tested: a residue at the engine's order over a
 smaller true term reads as "agree".

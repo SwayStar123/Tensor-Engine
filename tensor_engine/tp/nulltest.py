@@ -30,7 +30,7 @@ GROWTH times N, 5.9 to 6.6 at N = 1e6.
 
 A second test reads whole rows (`compare`'s ``robust``): is a mismatch's leading term the limit's, or particle error
 (`particle_t`)? Its level rests on Student's law for the seed means (measured at a boundary dropout row: 6 of 120 at
-nominal 0.05, findings_log 2026-11-04); a family of several mismatches is held at ALPHA by Bonferroni.
+nominal 0.05, findings_log 2026-11-04); a family of several mismatches takes Bonferroni's ALPHA / m, a level measured only at one row.
 """
 from __future__ import annotations
 

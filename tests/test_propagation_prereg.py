@@ -233,7 +233,7 @@ OLD_NOISE = "noise (shrinks like N^-1/2)"      # the uncalibrated 1.4x rule's la
 # real seed-random terms (A x's kept CLT fluctuation), now agree; the run also records the gradient rows `tp_rows`
 # keeps since the record was made.
 REGENERATED_TP = {"lora/sgd": {("delta", "y", 1), ("delta", "W_out", 1), ("delta", "y", 2), ("delta", "W_out", 2)}}
-# Still recorded under the old rule: a re-run needs 16 seed pairs of ~7-minute transformer runs per entry.
+# Still recorded under the old rule: a re-run needs 48 replica seeds of ~7-minute transformer runs per entry.
 STALE_NOISE = {"tied_unit_logits/sgd": {("delta", "unembed", 2)},
                "transformer_tied_head/sgd": {("delta", "unembed", 2)}}
 
