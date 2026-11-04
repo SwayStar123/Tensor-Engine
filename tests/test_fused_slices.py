@@ -169,19 +169,20 @@ def test_a_slice_below_its_maximum_is_linted_as_not_maximal():
     assert finding.kind == "not_maximal" and finding.reason == str(issue)
 
 
-@pytest.mark.parametrize("held", ["pretrained", "init"])
+@pytest.mark.parametrize("held", ["pretrained", "init", "zero"])
 def test_a_given_init_is_held_not_raised(held):
-    """A fused projection whose init the derivation was given (pretrained, or ``init=``) is not reported as able to
-    raise its init scale: that sigma is not the solve's; its update, when trained, still is."""
+    """A fused projection whose init the derivation was given (pretrained, ``init=``, or zero) is not reported as able
+    to raise its init scale: that sigma is not the solve's; its update, when trained, still is."""
     traced, free = derived(lambda w: Attention(w, out_proj=False))
     if held == "pretrained":
         traced.graph.freeze("qkv.weight", pretrained=True)
         d = derive_for(traced.graph, ADAM)
     else:
-        d = derive_for(traced.graph, ADAM, init={"qkv.weight": free.params["qkv.weight"].sigma})
-    assert "qkv.weight" in d.given_inits
+        d = derive_for(traced.graph, ADAM, init={"qkv.weight": "zero" if held == "zero" else
+                                                 free.params["qkv.weight"].sigma})
+    assert ("qkv.weight" in d.given_inits) is (held != "zero")
     kinds = {kind for (part, kind, _) in below_maximum(d, sliced(d.graph)) if part.param == "qkv.weight"}
-    assert kinds == ({"mu"} if held == "init" else set())
+    assert kinds == (set() if held == "pretrained" else {"mu"})
 
 
 def test_every_assumption_field_is_classified_for_aliasing():
