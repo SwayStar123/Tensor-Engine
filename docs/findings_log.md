@@ -3,39 +3,53 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-04 — The probe's suspect rules: fused slices, delta-rule v, tied head, log-temperature, BatchNorm
+## 2026-11-04 — A fused projection's one exponent is maximal only where an exchange reconciles its slices
 
-Task 68, each measured on the user's module (`module_conformance`, band = 3 sd of the mean over 4-6 independent
-seed sets).
-- **Fused qkv (S1): correct with an output projection, silently wrong without one.** The fused rule is the separate
-  rule's exact gauge image (q, v ×n^-1/4; k, o ×n^1/4; Adam lr·c, eps/c; SGD lr·c²). Fused minus separate, widths
-  16-128: q -0.250, k +0.250, v -0.250 (nulls ≤ 0.11); attention branch and stream ±0.001. Without o, the one
-  exponent starves v: its write is n^-1/4 (measured -0.251 forward, -0.267 change), with no issue. Root: one σ / μ
-  per parameter, maximality certified by one binding slice. `parts` now reports a slice that could grow alone at the
-  derived point, and states a sliced parameter it cannot split. GPT-2 c_attn, timm qkv and fused SwiGLU bind.
-- **Delta-rule v (S2): correct, a gauge.** The read is bilinear in (q, v), so W_q·c, W_v/c is exact; source order
-  picks the v-small point. Lint missed it (no `rescaling` rule; added). v forward -0.505, change -0.52 (engine -1/2),
-  mixer output change -0.08 ± 0.14 (engine 0); hidden-rule v reads +0.42. Found: erasing scans bounded β‖k‖² at init
-  only; an unnormalised key grew to ‖k‖² ~ n (now a trained contraction and a key step bound). With order q, v, k
-  the erasure vanishes: reported, not prevented. No-decay DeltaNet's output change closes with width (-0.22, -0.11,
-  -0.03 at bases 64, 128, 256).
-- **Learned log-temperature (S4): correct as written.** exp(s) is a gain with a value map; Adam lr 1 moves exp(s) by
-  a Θ(1) factor (logits change -0.024 ± 0.034, engine 0). Found: the map is a power law only with s at its traced
-  constant and an O(1) step, which nothing enforced: a (1 + g) residual gain got init L^-1 (executed as 1; measured
-  +0.15 against -1) and frozen-tower CLIP's s got init and lr n^1/2. Now σ is pinned to 1 and μ ≤ 0.
-- **Tied head without `free=` (S3): correct, a placement.** The final norm's gain and bias carry the head's n^-1;
-  with lr / eps / wd moved by the optimizer's own descriptor the dynamics equal the `free=` rules (logits slopes
-  seed-identical, widths 16-128; the wrong rule lands ~25 bands out). Lint now reports such fixed-multiplier
-  placements as gauges, also SDPA's 1/√d with a growing head (q / k carry n^-1/4: the probe's qkv n^-3/4), T5,
-  Whisper and MoE routed writes; a returned tensor the placement rescales is named. Review found the freed graph was
-  re-derived without the caller's `init` arguments (a false "no placement"): fixed. Found: `derive_for` depends on
-  op order for a tied weight (head ops first: emb σ = μ = n^-1 and a degenerate read, reported).
-- **BatchNorm, train (S5): width exponents correct, batch rules stated.** Per-channel statistics over B·T entries
-  leave the width calculus unchanged (MLP 512-2048 and CNN 64-256 in band). The SDE rules assume per-example
-  gradients; batch statistics add O(1/B) cross-covariances and an O(1/(B·T)) mean bias, so they hold at leading
-  order in B: stated (`batch-coupled statistics`, from a reduction over the batch axis). Found: `module_conformance`
-  probed in eval mode and stepped in train mode, so BatchNorm was measured with running statistics (readout change
-  -0.33 against 0); `GroupNorm(1, C)` failed its graph check.
+Task 68 S1. Fused qkv with an output projection is the separate rule's exact gauge image (q, v ×n^-1/4; k, o
+×n^1/4; lr / eps / wd moved by the optimizer's descriptor): fused minus separate, widths 16-128, q -0.250, k +0.250,
+v -0.250 (nulls ≤ 0.11), branch and stream ±0.001. Without o the one exponent starves v: its write is n^-1/4
+(measured -0.251 forward, -0.267 change), and master reported nothing (maximality was certified by one binding
+slice). `parts` now reports a slice below its own maximum (`NotMaximal`). Row-block steps: an own-row step shifts a
+slice by its gradient deficit (SGD measured -1.96 against -2); a damped step's eps is sized at the smallest slice, so
+Adam keeps every slice at the rule (eps at the largest slice measured -1.91 at base eps 10); Muon / Shampoo over
+unequal slices land between g_i/g_D and their own step, set by the dominant slice's gradient spectrum (measured at
+both ends), so they are reported, not derived. Unit-row Muon (mHC's coefficient projection) is scale-free while
+Newton-Schulz saturates (a slice above ~1/450 of the largest).
+
+## 2026-11-04 — The delta rule's readout-like v is a q↔v gauge point, and its erasure is derived
+
+Task 68 S2. The read is bilinear in (q, v), so W_q·c, W_v/c is exact (every erase / beta / decay / gate
+variant); lint now reports it (`DeltaRule.rescaling`). v forward -0.505, change -0.52 (engine -1/2), mixer change
+-0.08 ± 0.14 (engine 0); a hidden-rule v reads +0.42. Two defects fixed: erasing scans bounded β‖k‖² at init only
+(an unnormalised key grew to ‖k‖² ~ n), and an unnormalised key projected after q and v made the erasure vanish. The
+second was a frozen negative read (a divisor without an exact affine form took the previous solve's value) plus
+unenforced erasure reads; forward divisors are now held at one of their terms and the reads are desiderata, so
+β‖k‖² = Θ(1) at any order and depth (deep key: slope -0.49 ± 0.03, engine -1/2; the order's point -0.99).
+
+## 2026-11-04 — A tied head's n^-1 in the final norm gain is an exact placement
+
+Task 68 S3. With lr / eps / wd moved by each optimizer's descriptor (checked for Adam, Muon, SGD, Lion,
+Shampoo, SOAP, LAMB), the absorbed rule equals the `free=` rule: logits slopes seed-identical, widths 16-128; the
+wrong rule lands ~25 bands out. Lint reports such fixed-multiplier placements as gauges (also SDPA's 1/√d with a
+growing head, T5, Whisper, MoE routed writes). Found: `derive_for` depended on op order (a tied weight maximised at
+whichever use came first; head-first was degenerate). The lexicographic order is now structural
+(`Graph.canonical_ops`: depth from the inputs, then reach, then the operand walk), exactly invariant over random
+topological orders.
+
+## 2026-11-04 — A parameter read through a value map keeps its traced constant
+
+Task 68 S4. A learned log-temperature is correct as written (logits change -0.024 ± 0.034, engine 0). But a
+map f(p) reads p as a power law only with p at its traced constant and an O(1) step, which nothing enforced: a
+(1 + g) residual gain got init L^-1 (executed as 1; measured +0.15 against -1) and frozen-tower CLIP's s got init and
+lr n^1/2. Now σ = 1 and μ ≤ 0 for every value-mapped parameter (-1.01 ± 0.14 after).
+
+## 2026-11-04 — BatchNorm's batch rules hold at leading order in B
+
+Task 68 S5. Per-channel statistics over B·T entries leave the width calculus unchanged (MLP 512-2048 and CNN
+64-256 in band). The SDE rules assume per-example gradients; batch statistics add O(1/B) cross-covariances and an
+O(1/(B·T)) mean bias, so the rules hold at leading order in B: stated (`batch-coupled statistics`, by any op whose
+reduction covers the batch). Found: `module_conformance` probed in eval mode and stepped in train mode (BatchNorm
+measured with running statistics, readout change -0.33 against 0); `GroupNorm(1, C)` failed its graph check.
 
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 

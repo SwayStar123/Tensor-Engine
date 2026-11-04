@@ -6,11 +6,11 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-04)
 
-One exponent per parameter is maximal for every output slice only where an exchange symmetry reconciles them (fused
-qkv with an output projection); otherwise a starved slice is now reported. The delta rule's readout-like v is a q↔v
-gauge point; a tied head's n^-1 in the final norm gain is a placement lint reports. A parameter read through a
-value map (exp, 1 + g) keeps its traced constant and an O(1) step. BatchNorm's batch rules hold at leading order in
-B (stated) ([findings log](findings_log.md#2026-11-04--the-probes-suspect-rules-fused-slices-delta-rule-v-tied-head-log-temperature-batchnorm)).
+One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
+an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
+bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure is derived Θ(1). A tied head's n^-1 in
+the final norm gain is a placement lint reports; derivations follow a structural op order. A value-mapped parameter
+keeps its traced constant. BatchNorm's batch rules hold at leading order in B (stated). ([log](findings_log.md))
 
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
 effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
@@ -463,7 +463,11 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [The probe's suspect rules: fused slices, delta-rule v, tied head, log-temperature, BatchNorm](findings_log.md#2026-11-04--the-probes-suspect-rules-fused-slices-delta-rule-v-tied-head-log-temperature-batchnorm)
+- [A fused projection's one exponent is maximal only where an exchange reconciles its slices](findings_log.md#2026-11-04--a-fused-projections-one-exponent-is-maximal-only-where-an-exchange-reconciles-its-slices)
+- [The delta rule's readout-like v is a q↔v gauge point, and its erasure is derived](findings_log.md#2026-11-04--the-delta-rules-readout-like-v-is-a-qv-gauge-point-and-its-erasure-is-derived)
+- [A tied head's n^-1 in the final norm gain is an exact placement](findings_log.md#2026-11-04--a-tied-heads-n-1-in-the-final-norm-gain-is-an-exact-placement)
+- [A parameter read through a value map keeps its traced constant](findings_log.md#2026-11-04--a-parameter-read-through-a-value-map-keeps-its-traced-constant)
+- [BatchNorm's batch rules hold at leading order in B](findings_log.md#2026-11-04--batchnorms-batch-rules-hold-at-leading-order-in-b)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
 - [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)
 - [The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds](findings_log.md#2026-11-04--the-particle-noise-tests-power-on-the-dropout-residue-is-10-of-60-under-the-hashed-replica-seeds)

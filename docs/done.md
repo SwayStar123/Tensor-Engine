@@ -1,10 +1,11 @@
 # Done
-- **Probe's suspect rules (task 68, 2026-11-04).** `parts`: a fused parameter's slice below its maximum is a
-  `NotMaximal` issue (lint `not_maximal`), unsplittable ones stated; `DeltaRule.rescaling`, its trained contraction and
-  key step; value-mapped parameters pinned at their constant (`Graph.fixed_inits`, from the ops' value maps); lint
-  reports fixed-multiplier placements as gauges (`rescaling.placements`); `batch-coupled statistics` stated by any op
-  reducing over the batch; `module_conformance` holds BatchNorm's traced mode and lists a lowering's internals as
-  unobservable; `first_seed` and `tests/slope_null.py` for calibrated slope bands (findings 2026-11-04).
+- **Probe's suspect rules (task 68, 2026-11-04).** `parts`: a fused slice below its maximum is `NotMaximal`; row-block
+  shares per transform (`calculus.RowBlocks`), eps at the smallest slice. `DeltaRule.rescaling`, its trained
+  contraction, key step and enforced erasure reads; forward divisors read negatively held at their terms. Value-mapped
+  parameters pinned (`Graph.fixed_inits`). Lint reports fixed-multiplier placements (`rescaling.placements`).
+  Derivations follow `Graph.canonical_ops` (exact op-order invariance). `batch-coupled statistics` stated.
+  `module_conformance` holds BatchNorm's mode and lists lowering internals; (B, F) feature slices execute; minimal
+  conflicts learn cores. `tests/slope_null.py` (findings 2026-11-04).
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the

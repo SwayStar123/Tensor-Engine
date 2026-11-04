@@ -57,7 +57,7 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
 - **single-source (claims the engine reads): 7%** (22188 of 302749 lines); **claim-count share: 21%** (197 of 936 claims).
 - **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 10%** (29946 of 302749 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 17%; 17% including TP. Generated Lean is not counted in those hand-written shares: 35420 lines, of which 19824 are verified by a certificate bridge.
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 17%; 17% including TP. Generated Lean is not counted in those hand-written shares: 35424 lines, of which 19828 are verified by a certificate bridge.
 
 ### Volume by bridge
 
@@ -117,7 +117,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | StableDegree | 2031 | 0% | research | 0 / 9 | - | 154 (0) |
 | AttnBall | 1913 | 6% | research | 2 / 24 | primitives | 252 (0) |
 | ProgramsAS | 1889 | 0% | research | 0 / 16 | - | 336 (0) |
-| Solver | 1867 | 0% | extra | 0 / 3 | - | 18967 (18951) |
+| Solver | 1867 | 0% | extra | 0 / 3 | - | 18971 (18955) |
 | shared: Vardim, VardimPL, VardimUniform | 1791 | 0% | extra | - | - | 0 (0) |
 | AdamSdeLimit | 1769 | 100% | rule | 3 / 3 | calculus | 59 (0) |
 | StreamMix | 1711 | 96% | rule | 11 / 11 | primitives | 229 (0) |
