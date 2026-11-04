@@ -321,7 +321,7 @@ ASSUMPTION_DISPOSITIONS = {
     "rank_one_gradient": "conditional modelling assumption — a fixed number of examples and positions per step as the fans grow is a property of the training setup; the graph's fixed use count does not say how it compares with the fans",
     "rank reading": ("conditional modelling assumption — min(R, b_in, b_out) only bounds the gradient's rank; "
                      "attaining it needs generic per-step inputs and gradients, its regime holds within the recorded "
-                     "crossovers; past step one the use count carries its lag lift (`lag lift`)"),
+                     "crossovers; past step one the use count carries its lag lift (`calculus.LAG_LIFT`)"),
     "lag lift": ("conditional modelling assumption — L = sum a_k^2 / a_0^2 holds for fresh orthonormal lags (L R "
                  "below the fan it meets); shared directions lift less; checked against execution "
                  "(tests/test_lag_count.py)"),
