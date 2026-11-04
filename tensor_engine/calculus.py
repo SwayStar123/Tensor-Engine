@@ -1290,7 +1290,8 @@ class RankReading:
         axis and side. Step one's (constant 1, exact: L(1) = 1) bound step 1; past it, the more conservative of those
         and the lifted ones (`_lifted_crossings`, constant the L they were computed at where R is one of their terms);
         one crossover of regime "any" where the two coincide. Where L is undetermined the past-step-one ones are step
-        one's read at 1 (constant None), a crossing the lift would add being unknown."""
+        one's read at 1 (constant None): not a bound, since the lift moves a below crossing earlier and may
+        add one, by an unknown amount; fan-fan crossings too, as their reach depends on the lifted R."""
         undetermined = self.lifted_by.lag_response(1, self.terms[0].base) is None
         out = []
         for axis, derived in self.derived:
@@ -1309,10 +1310,6 @@ class RankReading:
                                   c.counts, c.ratio, 1, constant, (), True, self.stated, holds, regime)
                         for (c, constant), regime in regimes]
         return tuple(out)
-
-
-def _reads_uses(crossing: RankCrossing) -> bool:
-    return any(count.input == "uses" for count in crossing.counts)
 
 
 _SETTLED = 2.0 ** 40        # the R past which a lag lift is taken settled at its value there (`_lifted_crossings`)
