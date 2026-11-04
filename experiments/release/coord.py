@@ -255,7 +255,8 @@ def criteria(arm, derivation, widths, rms):
     evaluable, resting on a rule requirement violated along width, `Derivation.unsound_along`, on a crossover of a
     forward rule (a forward scale may be read inversely, so the crossover's sign is not derived), or on one of a claim
     that is not an identity), or whose law is unidentifiable, is undetermined: it does not pass, and its measured slope
-    is still reported (None only where the RMS is zero). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
+    is still reported (None only where the RMS is zero). So is one measured past a crossover below which its exponent
+    holds (``holds="below"``, the rank reading's: `Crossover.max_ratio` under the widest ratio, or unknown). Rows of a `UNSOUND_REPORTED` arm undetermined only by violated
     requirements are reported, not gated. Each crossover's own minimum width (`Crossover.min_ratio` at SLOPE_TOLERANCE
     times ``widths[0]``, the traced base width) is reported, not gated: it bounds nothing about the row. ``passed`` is
     set by `judge`."""
@@ -265,6 +266,9 @@ def criteria(arm, derivation, widths, rms):
     reasons, comparable, violations = {}, [], {}
     unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
     resting = derivation.crossovers_along("width")
+    past = {key: [str(c) for c in found if c.holds == "below" and not max(ratios) <= (c.max_ratio() or 0)]
+            for key, found in resting.items()}
+    resting = {key: tuple(c for c in found if c.holds == "above") for key, found in resting.items()}
     for quantity, name in keys:
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
         unsound = unsound_along_width.get((quantity, name))
@@ -279,6 +283,9 @@ def criteria(arm, derivation, widths, rms):
                                        "measured widths (an unconverged evaluation; see the arm's issues)")
         elif not isinstance(exponent, Mono):
             reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
+        elif past.get((quantity, name)):
+            reasons[quantity, name] = ("it is measured past a crossover below which its exponent holds: "
+                                       + "; ".join(past[quantity, name]))
         elif inverse:
             reasons[quantity, name] = ("it rests on a crossover of a forward rule, and a forward scale may be read "
                                        "inversely, so the crossover's sign is not derived: " + "; ".join(inverse))

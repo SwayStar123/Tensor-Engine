@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Callable
 from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
                           Stated, Structure)
 from .capture import Law
+from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_EMA_LINEAR_RESPONSE,
                      ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE, ADAM_SDE_EMA_NEG_MOMENT, ADAM_SDE_EXECUTED_TIE,
@@ -84,6 +85,10 @@ class Optimizer:
 
     def rank_for(self, param, geometry: ParamGeometry) -> Mono | None:
         """Cap R on the rank of this parameter's "flat" updates (None: R >= every fan)."""
+        return None
+
+    def rank_reading(self, param, geometry: ParamGeometry) -> RankReading | None:
+        """The rank reading this parameter's transform rests on (`Transform.rank_reading`; None: none)."""
         return None
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
@@ -345,6 +350,7 @@ class Transform:
     executable = False      # whether `execute` runs this instance on torch tensors
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
+    reads_rank = False      # its ``rank`` field may be "auto": read off the graph by the shared `read_rank`
     input_law: Law | None = None  # the input law its rule needs, checked by `capture.require_input_laws` (None: any)
     uses = ()               # (ParamNorm, ...): the uses' norms a step in their max is taken in (`dual.Dual`)
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
@@ -436,6 +442,15 @@ class Transform:
         """This transform with the settings that are read off the parameter's geometry filled in (the same unless
         it has such settings: `Orthogonal(rank="auto")`)."""
         return self
+
+    def rank_reading(self, geometry: ParamGeometry) -> RankReading | None:
+        """The rank reading (`read_rank`) its exponents at this geometry rest on; None: it reads none."""
+        return read_rank(geometry) if self.reads_rank and self.rank == "auto" else None
+
+    def _read_rank(self, geometry: ParamGeometry):
+        """Its rank with "auto" read off ``geometry`` (`rank_reading`)."""
+        reading = self.rank_reading(geometry)
+        return self.rank if reading is None else reading.rank
 
     def stored_rows(self, param, transposed: bool = False) -> int:
         """How many leading stored axes of the parameter (after a stack's members) are the rows of the (rows, cols)
@@ -589,6 +604,7 @@ class Wrapper(Transform):
     correlation_map = _inner_hook("correlation_map")
     stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
+    rank_reading = _inner_hook("rank_reading")
 
     def __post_init__(self):
         self.memory_class       # raises at construction if the inner's class is not the one the wrapper imposes
@@ -1185,15 +1201,107 @@ def _checked_rank(owner: str, rank):
     return rank
 
 
-def _rank_from_uses(geometry: ParamGeometry, fixed: str):
-    """R = the parameter's hard per-step use count (`ParamGeometry.uses`, at least 1); ``fixed`` if it grows along no
-    scaling axis."""
-    uses = ONE.max(geometry.uses)
-    return fixed if uses == ONE else uses
+RANK_READING = Stated(
+    "rank reading",
+    "rank='auto' reads the gradient's rank r = min(R, b_in, b_out) at the base build: R the parameter's outer-product "
+    "terms per step summed over its uses, capped by the distinct inputs they read (a vocab smaller than the width), "
+    "b_in, b_out its read fans; the regime of the smallest term there is derived. Past a crossover "
+    "(`Derivation.crossovers`) another term is the smallest and its regime's exponents apply: the derived ones do "
+    "not transfer across it. A momentum history lifts R by its lag count, not modelled (todo P0.5 (c)).")
+
+
+@dataclass(frozen=True)
+class RankCrossing:
+    """Along ``axis`` the derived rank exponent ``derived`` holds only ``holds`` ("below" / "above") ``ratio`` times the
+    base, where the terms ``counts`` meet; on the other side the rank grows with exponent ``other``."""
+    axis: str
+    holds: str
+    derived: Fraction
+    other: Fraction
+    ratio: float
+    counts: tuple[BaseCount, ...]
+
+
+@dataclass(frozen=True)
+class RankReading:
+    """`read_rank`'s result: ``rank`` "full" (a fan is the smallest term at the base), "one" or a Mono (R is);
+    ``base``: r at the base build; ``crossings``: where its exponents stop holding."""
+    rank: str | Mono
+    base: int
+    crossings: tuple[RankCrossing, ...] = ()
+
+    def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
+        """The crossings as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives")."""
+        return tuple(Crossover(tensor, "delta", c.axis, RANK_READING.name, "alternatives", c.derived, c.other,
+                               c.counts, c.ratio, 1, 1.0, (), False, (RANK_READING,), c.holds)
+                     for c in self.crossings)
+
+
+def read_rank(geometry: ParamGeometry) -> RankReading:
+    """The gradient's rank r = min(R, b_in, b_out) read at the base build (`RANK_READING`): R the use count and the
+    distinct-input cap, b_in / b_out the read fans. The term smallest at the base (ties: the smallest exponent along
+    the axis, then R) gives the reading: a fan "full" (r = min(b_in, b_out) by exponents), R its Mono (`counted_rank`
+    takes its min with the fans). Along each axis r follows the smallest term, its exponent falling at each meeting;
+    the crossings bound the stretch on which it has the derived exponent."""
+    terms = [(BaseCount("uses", "uses per step (batch x positions, summed over its uses)", geometry.uses,
+                        geometry.base_uses), True),
+             (BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in), False),
+             (BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out), False)]
+    if geometry.input_set is not None:
+        terms.append((BaseCount("input_set", "distinct inputs per step (summed over its uses)", geometry.input_set,
+                                geometry.base_input_set), True))
+    unknown = [count.what for count, _ in terms if count.base is None]
+    if unknown:
+        raise ValueError(f"rank 'auto': unknown base {'; '.join(unknown)} (declare base sizes and base_uses, or "
+                         "trace the model)")
+    base = min(count.base for count, _ in terms)
+    tied = [term for term in terms if term[0].base == base]
+    axes = sorted({axis for count, _ in terms for axis in count.size.axes})
+    chosen = {axis: min(tied, key=lambda term: (term[0].size.get(axis), not term[1])) for axis in axes}
+    if any(counted for _, counted in chosen.values()) or (not axes and any(counted for _, counted in tied)):
+        rank = _checked_rank("read", Mono.from_dict({axis: (c.size.get(axis) if counted else
+                                                            min(t.size.get(axis) for t, r in terms if not r))
+                                                     for axis, (c, counted) in chosen.items()}))
+    else:
+        rank = "full"
+    cap = _rank_cap(rank)
+    crossings = []
+    for axis in axes:
+        fans = (geometry.read_fan_in.get(axis), geometry.fan_out.get(axis))     # `counted_rank` along the axis
+        derived = min(fans) if cap is None else min(*fans, cap.get(axis))
+        crossings += _crossings(axis, derived, chosen[axis][0], [count for count, _ in terms])
+    return RankReading(rank, base, tuple(crossings))
+
+
+def _crossings(axis: str, derived: Fraction, first: BaseCount, counts: list[BaseCount]) -> list[RankCrossing]:
+    """Along ``axis`` from ``first`` (the smallest term at the base), r = min of ``counts`` follows a term until one of
+    smaller exponent meets it: the stretch of exponent ``derived`` is bounded by an "above" crossing at
+    its start (past the base) and a "below" one at its end; a ``derived`` no stretch has holds below the base only."""
+    path = [(1.0, first)]           # (ratio to the base where the term starts to be the min, the term)
+    while True:
+        term = path[-1][1]
+        meets = [((c.base / term.base) ** (1 / float(term.size.get(axis) - c.size.get(axis))), c.size.get(axis), c)
+                 for c in counts if c.size.get(axis) < term.size.get(axis)]
+        if not meets:
+            break
+        at, _, nxt = min(meets, key=lambda m: m[:2])
+        path.append((at, nxt))
+    exponents = [term.size.get(axis) for _, term in path]
+    if derived not in exponents:
+        return [RankCrossing(axis, "below", derived, exponents[0], 1.0, (first,))]
+    k = exponents.index(derived)
+    out = []
+    if k > 0:
+        out.append(RankCrossing(axis, "above", derived, exponents[k - 1], path[k][0],
+                                (path[k - 1][1], path[k][1])))
+    if k + 1 < len(path):
+        out.append(RankCrossing(axis, "below", derived, exponents[k + 1], path[k + 1][0],
+                                (path[k][1], path[k + 1][1])))
+    return out
 
 
 def _rank_cap(rank) -> Mono | None:
-    """R as an exponent; None for "full" (R >= every fan) and an unresolved "auto"."""
+    """R as an exponent; None for "full" (R >= every fan) and an unresolved "auto" (read as "full")."""
     return None if rank in ("full", "auto") else ONE if rank == "one" else rank
 
 
@@ -1289,8 +1397,7 @@ class Orthogonal(Transform):
     directions, R the gradient's rank per step (at most its hard outer-product terms). Damping normalises G by
     ||G||_F + eps; vectors run Adam.
     ``rank``: R. "full" (default): R >= every fan; "one": R = 1 (O(1) examples a step; the Tensor Programs limit); a
-    Mono: R grows like it; "auto": R = the parameter's ``uses`` (`ParamGeometry.uses`), "one" if fixed
-    (`resolved`). A fixed momentum's history lifts a bounded multiple of R (k* lags, independent of step and width);
+    Mono: R grows like it; "auto": read off the graph (`read_rank`). A fixed momentum's history lifts a bounded multiple of R (k* lags, independent of step and width);
     slow memory, whose k* grows with the horizon, is rejected for every R but "full".
     ``branch``: "polar" (default, `orthogonal_saturated_branch`): unit singular values, entries
     sqrt(r / (fan_in fan_out)); "linear" (`ORTHOGONAL_LINEAR_BRANCH`): a^K G / ||G||_F, entries 1/sqrt(fan_in fan_out),
@@ -1307,6 +1414,7 @@ class Orthogonal(Transform):
     keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     step_form = StepForm.MUON
+    reads_rank = True
 
     def __post_init__(self):
         try:
@@ -1354,7 +1462,7 @@ class Orthogonal(Transform):
         return (cls(),)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        rank = self.rank if self.rank != "auto" else _rank_from_uses(geometry, "one")
+        rank = self._read_rank(geometry)
         # a fixed counted rank keeps its normalised singular values Theta(1): polar
         fixed = counted_rank(_rank_cap(rank), geometry.read_fan_in, geometry.fan_out) == ONE
         return dataclasses.replace(self, rank=rank, branch="polar" if fixed else self.branch)
@@ -1488,15 +1596,15 @@ class Kronecker(Transform):
     (eigenvalue units). e_left = e_right = 1/4 is the original Shampoo (~ orthogonalisation).
     ``block=(b_in, b_out)``: blocked Shampoo; each block has its own eigenvalue g^2 b_in b_out, and the
     blocks' contributions to an output add coherently (Qiu et al. B.5), so the action stays aligned.
-    ``rank``: R as `Orthogonal`'s, but "auto" reads a fixed use count as "full" (`FULL_RANK_GRADIENT`), not "one".
-    Vectors run Adam. Executed unblocked: EMA statistics, inverse roots every ``every`` steps."""
+    ``rank``: R as `Orthogonal`'s. Vectors run Adam. Executed unblocked: EMA statistics, inverse roots every ``every`` steps."""
     e_left: float = 0.25
     e_right: float = 0.25
     block: tuple[Mono, Mono] | None = None
-    rank: str | Mono = "auto"
+    rank: str | Mono = "full"
     every: int = 10          # executed: steps between inverse roots
     memory_class: MemoryClass = MemoryClass.SLOW
     bias_corrected = True
+    reads_rank = True
 
     spectral = True
     second_moment_normalised = True
@@ -1542,7 +1650,7 @@ class Kronecker(Transform):
         return (cls(),)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        return self if self.rank != "auto" else dataclasses.replace(self, rank=_rank_from_uses(geometry, "full"))
+        return dataclasses.replace(self, rank=self._read_rank(geometry))
 
     @property
     def cap(self) -> Mono | None:
@@ -1657,13 +1765,13 @@ class Rotated(Transform):
     ``spread`` is the exponent over scaling axes (asymptotic); a participation ratio measured over a narrow range of
     widths is a local slope, which for decays a >~ 0.7 is well above it (a = 1: ~0.33 over 128-512, asymptote 0;
     `gradient_spectrum.participation` gives the finite-width value).
-    ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided "one" only ("auto": a growing use
-    count is refused).
+    ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided "one" only (given, or read by
+    "auto": another reading is refused).
     Vectors run Adam. Executed two-sided and unblocked."""
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
-    rank: str | Mono = "auto"
+    rank: str | Mono = "full"
     spread: Fraction | tuple[Fraction, Fraction] = Fraction(0)
     decay: Fraction | tuple[Fraction, Fraction] | None = None    # covariance spectrum decay a: spread from it
     every: int = 10          # executed: steps between eigenbasis refreshes
@@ -1672,6 +1780,7 @@ class Rotated(Transform):
     second_moment_normalised = True
     output_homogeneity = (1, -1)
     damping_homogeneity = (0, 1)
+    reads_rank = True
 
     def __post_init__(self):
         try:
@@ -1686,7 +1795,8 @@ class Rotated(Transform):
         if self._flat and (self.decay is not None or self.spread != 0):
             raise ValueError(f"Rotated rank {self.rank!r}: two-sided SOAP reads a spread or decay only at rank 'one'")
         if not (self.left and self.right) and self.rank not in ("one", "auto"):
-            raise ValueError(f"Rotated rank {self.rank}: one-sided SOAP has only the rank-one model")
+            raise ValueError(f"Rotated rank {self.rank!r}: one-sided SOAP has only the rank-one model (rank 'one', or "
+                             "'auto' read off the graph)")
 
     @property
     def spectral(self):
@@ -1706,12 +1816,9 @@ class Rotated(Transform):
         return (RANK_ONE_GRADIENT, *derived, *own)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        if self.rank != "auto":
-            return self
-        rank = _rank_from_uses(geometry, "full" if self.left and self.right else "one")
+        rank = self._read_rank(geometry)
         if not (self.left and self.right) and rank != "one":
-            raise ValueError(f"Rotated rank 'auto' read a growing use count R = {rank}: one-sided SOAP has only the "
-                             "rank-one model")
+            raise ValueError(f"Rotated rank 'auto' read {rank!r}: one-sided SOAP has only the rank-one model")
         return dataclasses.replace(self, rank=rank)
 
     @property
@@ -1846,9 +1953,9 @@ class Rotated(Transform):
 
 @dataclass(frozen=True)
 class Grafted(Transform):
-    """Q1#Q2: the direction of Q2 with the Frobenius norm of Q1 (e.g. Adam#Shampoo). For updates of low
-    stable rank Frobenius and spectral norms agree, so the step has Q1's scale (Qiu et al. B.4): entries
-    and lr as Q1. Vectors follow Q1 (the norm's transform). If both components use damping, execution requires
+    """Q1#Q2: the direction of Q2 with the Frobenius norm of Q1 (e.g. Adam#Shampoo): entries as Q1 (claim
+    `graft_norm`), action on inputs as Q2's (its structure and rank cap: a positive multiple of Q2(G)), so the lr holds at
+    any stable rank the cap reads, not only Qiu et al.'s Θ(1) one (B.4). Vectors follow Q1 (the norm's transform). If both components use damping, execution requires
     their exponents to agree because an optimizer group supplies only one damping scalar. Its rows are the direction's,
     so its capture is the direction's (the norm's shape is not executed); the lr from the norm rests on it."""
     norm: Transform
@@ -1954,6 +2061,9 @@ class Grafted(Transform):
 
     def resolved(self, geometry):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))
+
+    def rank_reading(self, geometry):
+        return self.direction.rank_reading(geometry) or self.norm.rank_reading(geometry)     # one geometry: one reading
 
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
@@ -2095,7 +2205,19 @@ class Chain(Optimizer):
     def _for(self, param, geometry: ParamGeometry) -> Transform:
         """The transform for matrices, its vector rule for vectors, with the settings the parameter's geometry
         decides (`Transform.resolved`: a derived Muon rank)."""
-        return (self.transform if param.is_matrix else self.vectors).resolved(geometry)
+        try:
+            return self._unresolved(param).resolved(geometry)
+        except ValueError as error:
+            raise ValueError(f"parameter {param.name}: {error}") from error
+
+    def _unresolved(self, param) -> Transform:
+        return self.transform if param.is_matrix else self.vectors
+
+    def rank_reading(self, param, geometry: ParamGeometry) -> RankReading | None:
+        try:
+            return self._unresolved(param).rank_reading(geometry)
+        except ValueError as error:
+            raise ValueError(f"parameter {param.name}: {error}") from error
 
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         return self._for(param, geometry)
@@ -2386,6 +2508,9 @@ class Assignment(Optimizer):
 
     def rank_for(self, param, geometry):
         return self._update(param, geometry)[0].rank_for(param, geometry)
+
+    def rank_reading(self, param, geometry):
+        return self._update(param, geometry)[0].rank_reading(param, geometry)
 
     def lr(self, r, alpha):
         optimizer, manifold = self._update(r.param, r.geometry)

@@ -593,9 +593,9 @@ def test_rotated_eps_comes_from_its_claim(monkeypatch):
     patch_claim(monkeypatch, calculus, "ROTATED_DAMPING", changed)
     assert Rotated(True, True, rank="one").eps(g, fi, fo) == g + fo + fi / 4
     assert Rotated(True, True, rank="one").entry(g, fi, fo) == -(fo + fi / 4)
-    assert Rotated(True, False).eps(g, fi, fo) == g + fo
-    assert Rotated(True, False).entry(g, fi, fo) == -fo
-    assert Rotated(False, True, spread=F(1, 2)).eps(g, fi, fo) == g + fi / 8
+    assert Rotated(True, False, rank="one").eps(g, fi, fo) == g + fo
+    assert Rotated(True, False, rank="one").entry(g, fi, fo) == -fo
+    assert Rotated(False, True, rank="one", spread=F(1, 2)).eps(g, fi, fo) == g + fi / 8
 
 
 

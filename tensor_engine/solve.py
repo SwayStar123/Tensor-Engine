@@ -1801,6 +1801,8 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
                 init: dict[str, Mono | str] | None) -> Derivation:
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
+    from .calculus import RANK_READING
+    readings = _rank_crossovers(d, optimizer, geometry)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
@@ -1836,6 +1838,8 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
         by_param[name] = tuple(dict.fromkeys(by_param.get(name, ()) + regimes))
+    for name in readings:
+        by_param[name] = tuple(dict.fromkeys(by_param[name] + (RANK_READING,)))
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
@@ -1852,6 +1856,25 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
     d.param_stated = by_param
     return d
+
+
+def _rank_crossovers(d: Derivation, optimizer, geometry) -> tuple[str, ...]:
+    """Record in ``d`` the crossovers of the trained parameters' rank readings (`Optimizer.rank_reading`) at each use's
+    change row, closed like the rules' (`_rests_on`); the parameters that read one."""
+    readings = {name: reading for name, p in d.graph.params.items()
+                if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
+    own: dict[tuple[str, str], tuple] = {}
+    for op in d.graph.ops:
+        if op.param is not None and op.param.name in readings:
+            if found := readings[op.param.name].crossovers_at(op.output.name):
+                own["delta", op.output.name] = _union(own.get(("delta", op.output.name), ()), found)
+    for key, found in _rests_on(d.graph, own, d.assumptions).items():
+        if key[0] in ("forward", "delta"):
+            d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
+    if readings:
+        from .calculus import RANK_READING
+        d.stated += (RANK_READING,)
+    return tuple(readings)
 
 
 def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:

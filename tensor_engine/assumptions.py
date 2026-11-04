@@ -134,7 +134,8 @@ def structure(value) -> Structure | Beta:
 
 
 # A FLAT update's rank cap R that follows the hard number of outer-product terms in each use's gradient.
-# Correlation does not affect this unconditional cap (`Assumptions.update_ranks`, e.g. `update_norms.Balanced`).
+# Correlation does not affect this unconditional cap (`Assumptions.update_ranks`; no transform sets it: theirs read
+# `calculus.read_rank`).
 USES_RANK = "uses"
 
 

@@ -100,7 +100,7 @@ def derivation() -> str:
                   "sh": Kronecker(0.25, 0.25), "sh2": Kronecker(0.5, 0.5), "shfull": Kronecker(0.25, 0.25, rank="full"),
                   "sh1": Kronecker(0.25, 0.25, rank="one"),
                   "shblock": Kronecker(0.25, 0.25, block=(Mono.of(block=1), Mono.of(block=1))),
-                  "soap": Rotated(True, True), "soapL": Rotated(True, False),
+                  "soap": Rotated(True, True), "soapL": Rotated(True, False, rank="one"),
                   "soapfull": Rotated(True, True, rank="full"), "soap1": Rotated(True, True, rank="one"),
                   "soapspread": Rotated(True, True, rank="one", spread=(rules.frac("3/4"), 0)),
                   "graft": Grafted(Elementwise(), Elementwise())}

@@ -1,5 +1,7 @@
 """Finite-width crossovers: where a claim's dropped term, dominated along an axis only because a count fixed along it
-(a base size: a use count, a fixed fan) exceeds 1, still outweighs the leading term at the base build."""
+(a base size: a use count, a fixed fan) exceeds 1, still outweighs the leading term at the base build (the derived
+exponent holds above the crossover); and where a count read at the base stops being the smallest of a min (the
+gradient's rank, `calculus.read_rank`: the derived exponent holds below it)."""
 from __future__ import annotations
 
 import math
@@ -39,7 +41,9 @@ class BaseCount:
 @dataclass(frozen=True)
 class Crossover:
     """At op ``tensor``'s ``quantity`` rule, the claim term of exponent ``dropped`` along ``axis`` falls below the one
-    of exponent ``leading`` while the counts in ``base`` are fixed along it. ``crossover``: the ratio to the base build
+    of exponent ``leading`` while the counts in ``base`` are fixed along it. ``holds``: "above" (that) or "below": a
+    min's exponent ``leading`` holds only below ``crossover``, past which it is ``dropped`` (the rank reading's, kind
+    "alternatives", exact: ``constant`` 1, ``power`` unused). ``crossover``: the ratio to the base build
     where they are equal (None: a base unknown); ``kind``: `Claim.terms_kind`; ``constant``: the terms' constants'
     ratio there (None: not derived, read as 1); ``unit``: the non-count arguments the terms differ in, read at 1 (both
     `UNIT_CROSSOVER_CONSTANT`); ``under``: the claim's `Claim.identity_under`; ``conservative``: ``crossover`` is an
@@ -58,16 +62,31 @@ class Crossover:
     unit: tuple[str, ...]
     conservative: bool
     under: tuple[Stated, ...] = ()
+    holds: str = "above"
+
+    def __post_init__(self):
+        if self.holds not in ("above", "below"):
+            raise ValueError(f"crossover holds {self.holds!r}: 'above' or 'below'")
 
     def min_ratio(self, tolerance: float) -> float | None:
         """The ratio along the axis above which this crossover alone lowers the local slope by at most ``tolerance``
-        (None: the crossover is unknown)."""
+        (None: the crossover is unknown); 0 below a "below" one; the crossover itself for alternatives (a max or min:
+        past it the leading term is all of it)."""
+        if self.holds == "below":
+            return 0.0
+        if self.kind == "alternatives":
+            return self.crossover
         gap = float(self.leading - self.dropped)
         if gap <= tolerance:
             return 0.0
         if self.crossover is None:
             return None
         return self.crossover * (gap / tolerance - 1) ** (1 / (self.power * gap))
+
+    def max_ratio(self) -> float | None:
+        """The ratio along the axis up to which the derived exponent holds: the crossover of a "below" one (None:
+        unknown), unbounded for an "above" one."""
+        return self.crossover if self.holds == "below" else math.inf
 
     @property
     def stated(self) -> tuple[Stated, ...]:
@@ -81,6 +100,9 @@ class Crossover:
         unit = f"; {', '.join(self.unit)} read at 1" if self.unit else ""
         kind = (f"; its terms are {self.kind}" if self.kind != "identity"
                 else "".join(f"; identity under {a.name}" for a in self.under))
+        if self.holds == "below":
+            return (f"{self.tensor} {self.quantity}: {self.claim}'s exponent {self.leading} along {self.axis} holds "
+                    f"below {at}, {self.dropped} past it (set by {counts})")
         return (f"{self.tensor} {self.quantity}: {self.claim}'s term {self.dropped} along {self.axis} crosses its "
                 f"leading {self.leading} at {at} (set by {counts}; constant {constant}{unit}{kind}"
                 f"{'' if self.conservative else '; not an upper bound'})")

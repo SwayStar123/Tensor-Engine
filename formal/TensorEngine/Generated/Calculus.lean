@@ -411,7 +411,7 @@ def kronecker_damping_scaling : Prop :=
   ∀ (N ℓ x ε₀ : ℝ), 0 < N →
     N ^ ℓ * x + N ^ ((1 : ℝ) * ℓ) * ε₀ = N ^ ℓ * (x + ε₀)
 
-/-- Grafting rescales the direction B = Q2(G) (nonzero) to the Frobenius norm of A = Q1(G): the step S = (||A||_F / ||B||_F) B has ||S||_F = ||A||_F exactly. So the RMS of S's entries is the RMS of A's: with entries of scale N^norm_entry for Q1 the grafted step's entry scale is the same (`Grafted.entry` = Q1's). This is the Frobenius (RMS-entry) statement; that the spectral norm, which sets the lr, has the same scale needs the low-stable-rank assumption of the rule (Qiu et al. B.4), which is not part of this identity. About mathematical matrices, not an executable op.
+/-- Grafting rescales the direction B = Q2(G) (nonzero) to the Frobenius norm of A = Q1(G): the step S = (||A||_F / ||B||_F) B has ||S||_F = ||A||_F exactly. So the RMS of S's entries is the RMS of A's: with entries of scale N^norm_entry for Q1 the grafted step's entry scale is the same (`Grafted.entry` = Q1's). This is the Frobenius (RMS-entry) statement. The step's action on its inputs, which sets the lr, is not read from Frobenius ~ spectral at low stable rank (Qiu et al. B.4): S is a positive multiple of B, so the engine reads it from Q2's structure and rank cap (`rules.update_gains`). About mathematical matrices, not an executable op.
     Used by: calculus.Grafted.entry (Q1#Q2: the step has the direction of Q2 and the Frobenius norm of Q1).
     Read by (generated): calculus.Grafted.entry. -/
 def graft_norm_identity : Prop :=

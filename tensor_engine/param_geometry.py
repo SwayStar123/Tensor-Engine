@@ -257,8 +257,10 @@ class ParamGeometry:
     ``lookup_only``: every use is a column lookup in the stored orientation; ``uses``: the hard number of per-step
     outer-product terms (batch x sequence positions, summed over the parameter's uses) in its gradient, as an
     exponent over the scaling axes. A sum of K outer products has rank at most K without any independence
-    assumption, giving the rank cap R of a flat update (`calculus.Orthogonal(rank="auto")`). ``norm``: its
-    `ParamNorm` (None only for a geometry built by hand)."""
+    assumption: the use count of the rank reading (`calculus.read_rank`). ``input_set``: the distinct inputs its uses
+    read per step, summed over them (`input_set.distinct_inputs`; None: unbounded), which caps that rank too.
+    ``base_*``: those counts at the trace's base build (None: unknown). ``norm``: its `ParamNorm` (None only for a
+    geometry built by hand)."""
     fan_in: Mono
     fan_out: Mono
     input_norm: str = "RMS"
@@ -266,11 +268,20 @@ class ParamGeometry:
     lookup_only: bool = False
     uses: Mono = ONE
     norm: ParamNorm | None = None
+    input_set: Mono | None = None
+    base_fan_in: int | None = None
+    base_fan_out: int | None = None
+    base_uses: int | None = None
+    base_input_set: int | None = None
 
     @property
     def read_fan_in(self) -> Mono:
         """The fan-in of the operator the gradient and the update live on: one column for a lookup-only parameter."""
         return ONE if self.lookup_only else self.fan_in
+
+    @property
+    def base_read_fan_in(self) -> int | None:
+        return 1 if self.lookup_only else self.base_fan_in
 
     @property
     def fan_in_grows(self) -> bool:
@@ -286,11 +297,32 @@ class ParamGeometry:
         return f"{self.input_norm}[{self.fan_in}]→RMS[{self.fan_out}]"
 
 
+def _base(dims) -> int | None:
+    sizes = [d.base_size for d in dims]
+    return None if None in sizes else math.prod(sizes)
+
+
+def _summed(name: str, what: str, counts: list[tuple[Mono, int | None]]) -> tuple[Mono, int | None]:
+    """A count summed over a parameter's uses: the largest scale (refusing incomparable ones), the bases' sum."""
+    total = ONE
+    for count, _ in counts:
+        if total.le(count):
+            total = count
+        elif not count.le(total):
+            raise ValueError(f"parameter {name!r}: {what} {total} and {count} are incomparable; project the graph onto "
+                             "a scaling ray with Graph.along")
+    bases = [base for _, base in counts]
+    return total, None if None in bases else sum(bases)
+
+
 def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     """Every parameter's `ParamGeometry`."""
+    from .input_set import distinct_inputs, use_bound
     from .primitives import of
+    distinct = distinct_inputs(graph)
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
-    counts: dict[str, Mono] = {}          # per parameter: the hard outer-product terms its gradient sums over
+    counts: dict[str, list] = {}          # per parameter: each use's (hard outer-product terms, at the base build)
+    inputs: dict[str, list] = {}          # per parameter: each use's bound on its distinct inputs (None: unbounded)
     applied: dict[str, list] = {}         # per parameter: (op using it, whether it reads a one-hot input)
     for op in graph.ops:
         if op.param is None:
@@ -303,21 +335,22 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                 f"parameter {op.param.name!r}, {op.kind} {op.output.name}: hard use count {count} "
                 "must not shrink along any axis"
             )
-        previous = counts.get(op.param.name, ONE)
-        if previous.le(count):
-            counts[op.param.name] = count
-        elif not count.le(previous):
-            raise ValueError(
-                f"parameter {op.param.name!r}: hard use counts {previous} and {count} are incomparable; "
-                "project the graph onto a scaling ray with Graph.along"
-            )
+        counts.setdefault(op.param.name, []).append((count, graph.base_uses.get(op.output.name)))
+        matrix_use = of(op).applies_matrix and len(op.inputs) == 1
+        inputs.setdefault(op.param.name, []).append(use_bound(op, distinct) if matrix_use else None)
         # a weight matrix applied in its stored orientation (`Primitive.applies_matrix` / `param_transposed`)
         stored = of(op).applies_matrix and not of(op).param_transposed(op)
         uses.setdefault(op.param.name, []).append(stored and lookup)
-    return {name: ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if any(uses.get(name, ())) else "RMS", not p.is_matrix,
-                                p.is_matrix and bool(uses.get(name)) and all(uses[name]), counts.get(name, ONE),
-                                _param_norm(p, applied.get(name, [])))
-            for name, p in graph.params.items()}
+    out = {}
+    for name, p in graph.params.items():
+        count, base_uses = _summed(name, "hard use counts", counts.get(name, [(ONE, None)]))
+        bounds = inputs.get(name, [None])
+        cap, base_cap = (None, None) if None in bounds else _summed(name, "distinct-input bounds", bounds)
+        out[name] = ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if any(uses.get(name, ())) else "RMS", not p.is_matrix,
+                                  p.is_matrix and bool(uses.get(name)) and all(uses[name]), count,
+                                  _param_norm(p, applied.get(name, [])), cap, _base(p.in_dims), _base(p.out_dims),
+                                  base_uses, base_cap)
+    return out
 
 
 # ----- predicates on geometry (what presets assign by) ----------------------------------------------------------

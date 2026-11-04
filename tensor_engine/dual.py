@@ -112,9 +112,14 @@ class Dual(Transform):
                                   f"{'no derived norm' if norm is None else norm.reason}")
         if self.kind not in ("auto", norm.kind):
             raise DerivationError(f"dual {self.kind}: the parameter's norm is {norm.reason}")
-        rank = self._orthogonal.resolved(geometry).rank
+        rank = self._orthogonal.resolved(geometry).rank if norm.kind == "spectral" else self.rank
         return dataclasses.replace(self, kind=norm.kind, fan_in=norm.fan_in, fan_out=norm.fan_out, rows=norm.rows,
                                    flipped=norm.flipped, uses=norm.uses, rank=rank)
+
+    def rank_reading(self, geometry):
+        """Orthogonal's, on a spectral block only (a vector block has rank one)."""
+        norm = geometry.norm
+        return self._orthogonal.rank_reading(geometry) if norm is not None and norm.kind == "spectral" else None
 
     def stored_rows(self, param, transposed: bool = False) -> int:
         if self.rows is None:
