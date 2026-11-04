@@ -87,7 +87,10 @@ def trace_orders(d, opt, opt_name, steps, pre_steps, seed, fewer: int = 1) -> li
     base, base_depth = {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2}
     model = limit_model(d, opt, seed, tokens, targets, pre_targets, base, base_depth, LR[opt_name], pre_steps,
                         LimitModel.VIRTUAL // fewer, LimitModel.SAMPLE // fewer)
-    return tp_orders(model.train(tokens, targets, steps), steps)
+    trace = model.train(tokens, targets, steps)
+    if trace.saturated is not None:      # `LimitModel.train` stops there and reports it
+        raise Saturated(trace.issues[-1])
+    return tp_orders(trace, steps)
 
 
 def run(opt_name: str, seed: int, steps: int, pre_steps: int, pairs: int) -> dict:
@@ -101,11 +104,12 @@ def run(opt_name: str, seed: int, steps: int, pre_steps: int, pairs: int) -> dic
                 "params": {k: (str(r.sigma), str(r.mu)) for k, r in d.params.items() if r.mu is not None}}
         try:
             replica = functools.partial(trace_orders, d, opt, opt_name, steps, pre_steps)
-            flagged, _ = particle_noise(replica(seed), replica, seed, pairs)
+            traced = replica(seed)
+            noise = particle_noise(traced, replica, seed, pairs)
         except (Saturated, RuntimeError) as e:     # a tensor outgrows what the limit can hold (a bounded map, the logits)
             out[label] = {**info, "rows": [], "blew_up": str(e)}
             continue
-        rows = [r for r in verdicts(main, engine_orders(d), flagged) if not convention(r, d.graph)
+        rows = [r for r in verdicts(traced, engine_orders(d), noise) if not convention(r, d.graph)
                 and r.name != "stream"]
         out[label] = {**info, "rows": [(r.quantity, r.name, r.step, None if r.engine is None else str(r.engine),
                                         None if r.tp is None else str(r.tp), r.coef, r.verdict) for r in rows]}
