@@ -191,15 +191,16 @@
   the finite gradient's participation slope in r against the counted rank's exponent, null-calibrated); slow memory
   is refused for every counted rank; a fixed Muon rank, given or resolved, is polar; `Transform.input_law`, checked by
   `capture.require_input_laws` outside the certificates; `UnitRMS(by="shape")` without a shape-fixed RMS
-  (`full_rank_rms` None) does not execute; tagged Gaussian parts with a finite check of unequal growing sides;
+  (`full_rank_rms` None) does not execute and states `NOMINAL_SHAPE_RMS`; tagged Gaussian parts with a finite check of unequal growing sides;
   derived-source dims carried in the key.
 - **Tied-head `k_norm` first step explained (2026-10-25).** Pre-asymptotic: an r^0 per-head Stein term through ln_f
   (findings 2026-10-25); the tied TP tests run at virtual 128 (seeds 0-3), where every row agrees. The INIT reading's
   fix is open.
-- **Null-calibrated particle-noise verdict (2026-10-25).** `compare(robust=K)`: K seed pairs at N and N/4, a Student t
-  at nominal family-wise ALPHA against "a resolved term" (`nulltest.particle_dominated`); replaces the 1.4x cutoff
-  everywhere. Level measured at a shipped-path boundary row: 2/60 at nominal 0.05. Replica seeds hash (seed, k)
-  (`compare.replica_seed`), so runs at different seeds share no replica.
+- **Particle-noise verdict (2026-10-25).** `compare(robust=K)`: K seed pairs at N and N/4, a one-sided Student t
+  against "a resolved term" at ALPHA / (rows with an order) per row (`nulltest.particle_dominated`); a row a replica
+  leads at a larger order is noise too, one a replica lacks is reported untested. Replaces the 1.4x cutoff everywhere.
+  Level measured only at nominal 0.05 on one boundary row (2/60); the per-row level is not. Replica seeds hash
+  (seed, k) (`compare.replica_seed`), so runs at different seeds share no replica.
 - **P0.5 Muon's Newton–Schulz branches and momentum rank (2026-10-25).** `Orthogonal(branch="linear")` derives the
   rule past the absolute crossover a^(2K) (lr x r^1/2, same mu / eps; needs a derived diffuse input law); checked on
   the shipped quintic, dense `orthogonalise` and the limit's core path, with the momentum history's t B P rank and

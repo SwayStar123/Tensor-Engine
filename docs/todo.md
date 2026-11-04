@@ -262,8 +262,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `parameterize`;
      - `Orthogonal(branch="linear")` (crossover r ~ a^(2K) ≈ 2.4e5, absolute) is validated on the executed map only:
        no dense run reaches it; at fixed K the polar default is a finite-range premise (exact only with
-       K >~ log r / (2 log a)); `UnitRMS(by="shape")` over it derives but does not execute (executed polar below
-       a^(2K)); no executed-optimizer check that its lr gives a Theta(1) output change on an injected sub-a^-K spectrum; a spectral `Dual` meets the
+       K >~ log r / (2 log a)); `UnitRMS(by="shape")` over it derives under `NOMINAL_SHAPE_RMS` but does not execute
+       (executed polar below a^(2K)); no executed-optimizer check that its lr gives a Theta(1) output change on an injected sub-a^-K spectrum; a spectral `Dual` meets the
        same crossover but has no linear branch (it states the polar premise);
    - r^-1/2 fluctuation corrections after init (zero-LLN forward moments keep their CLT term for growing outputs,
      findings 2026-10-25). Open:
@@ -317,9 +317,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
      - the particle-noise verdict is approximately null-calibrated (`nulltest.particle_dominated`, findings 2026-10-25):
        at a shipped-path boundary row (a limit term of mean square w/N from held-out seeds plus the dropout logits'
-       residue, per entry) 2/60 at nominal 0.05 (t sd 0.83). Open: the level at the per-row quantile ALPHA / (rows
-       tested); a distribution-free bound at few pairs; power (27/60 on the dropout residue, measured under the earlier
-       seed layout); re-run the tied transformers' `unembed` step-2 rows (`STALE_NOISE`, 16 pairs of 7-minute runs);
+       residue, per entry) 2/60 at nominal 0.05 (t sd 0.83). Open: the level at the shipped per-row quantile ALPHA /
+       (rows with an order), hence any family-wise level; a distribution-free bound at few pairs (4 pairs call only an
+       L whose seed mean is ~6.5 seed sd, `particle_threshold`); power (10/60 on the dropout residue, findings
+       2026-11-04); re-run the tied transformers' `unembed` step-2 rows (`STALE_NOISE`, 16 pairs of 7-minute runs);
      - `compare`'s `Row.floor` never reaches parameter-gradient rows: their sums are keyed `<param>__<layer>`,
        matched against the row name without the layer suffix;
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;

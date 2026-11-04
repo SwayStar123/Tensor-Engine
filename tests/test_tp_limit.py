@@ -790,32 +790,39 @@ def test_dropout_noise_orders_agree_with_the_engine():
 @pytest.mark.slow
 def test_the_particle_noise_test_flags_the_dropout_residue():
     """The particle-noise test (`compare(robust=...)`, `nulltest.particle_dominated`) can fire: at 16 seed pairs it
-    flags the logits' known residue (above) at the family-wise level, and nothing else of any run. Its power on this
-    weak residue is 27 of 60 held-out draws (inputs and seeds 100-159, under the earlier replica-seed layout: other
-    independent draws of the same law; nothing else flagged): fewer than 3 of 16 independent draws fire with
-    probability 0.007 at that power, 3 or more with 0.04 for a dead detector at level 0.05."""
+    flags the logits' known residue (above), and nothing else of any run, over a family of every row with an order
+    (none untested). Its power on this weak residue is 10 of 60 held-out draws (inputs and seeds 100-159, the current
+    replica-seed layout; nothing else flagged, 49 rows a family): no fire in 28 independent draws has probability
+    0.006 at that power. A claim of firing only: a detector at its nominal per-row level on this row fires with
+    probability 0.028 too."""
+    from tensor_engine.tp.compare import limit_rows
     fired = 0
-    for seed in range(16):
+    for seed in range(28):
         rows = _dropout_compare(16, seed)
         flagged = {(r.quantity, r.name) for r in rows if r.verdict.startswith("noise")}
         assert flagged <= {("noise", "W_out")}, (seed, flagged)
+        (summary,) = [r for r in rows if r.name == "particle noise"]
+        case, inputs = _dropout_case(seed)
+        own = limit_rows(*case[:5], None, None, tokens=case[5], targets=case[6], steps=case[7], inputs=inputs,
+                         noise=True, base_lr=0.02, virtual=64, sample=256, seed=seed)[2]
+        assert summary.tested == sum(row[3] is not None for row in own), seed     # the whole family, none untested
         fired += bool(flagged)
-    assert fired >= 3, fired
+    assert fired >= 1, fired
 
 
 @pytest.mark.slow
-def test_the_particle_noise_level_at_005_is_not_several_times_nominal_at_a_boundary_row():
-    """The level of `nulltest.particle_t` at the null's boundary (theta = w / N) on the shipped path at the dropout
-    test's operating point (64 particles per unit, a 256-coordinate sample, 16 seed pairs, `FEWER` = 4). The row is the
+def test_particle_dominated_at_level_005_keeps_its_level_at_a_boundary_dropout_row():
+    """`nulltest.particle_dominated` at alpha 0.05 over one test (not the shipped per-row level ALPHA / rows, whose
+    tail no affordable run reaches) at the null's boundary (theta = w / N) on the shipped path at the dropout test's
+    operating point (64 particles per unit, a 256-coordinate sample, 16 seed pairs, `FEWER` = 4). The row is the
     logits' fresh-mask noise (`limit_rows`' mask-drawing limit, its RMS coefficient as `lead_over_layers`) plus a fixed
     limit term: per entry, term + residue, the residue symmetric about zero (two masks swap), so E q = theta + w / N
     + u / N^2 with the shipped cross term, O(1 / N^2) term and law. theta = w / N by Richardson on held-out seeds, the
-    term along a fixed random direction. Measured: 2 of 60 trials called at nominal 0.05 (t sd 0.83). The bound, 8 or
-    more calls fail, has probability 0.010 at the nominal level and 0.70 at a level of 0.15: it catches a level
-    several times nominal at the 0.05 quantile, not the shipped per-row quantile ALPHA / (rows tested) (unmeasured)."""
-    from scipy.stats import t as student
+    term along a fixed random direction. Measured: 2 of 60 trials called. The bound is the binomial(60, 0.05) count
+    exceeded with probability at most 0.01 (the false-failure probability at the nominal level)."""
+    from scipy.stats import binom
     from tensor_engine.tp.compare import FEWER, by_tensor
-    from tensor_engine.tp.nulltest import particle_t
+    from tensor_engine.tp.nulltest import particle_dominated
     case, inputs = _dropout_case(0)
     graph, d, rules, opt, base, tokens, targets, steps = case
     pairs, trials, held = 16, 60, 320
@@ -840,10 +847,11 @@ def test_the_particle_noise_level_at_005_is_not_several_times_nominal_at_a_bound
 
     def coefficients(residue: torch.Tensor) -> list:
         return (term + residue).square().mean(dim=1).sqrt().tolist()
-    t = [particle_t(coefficients(full[i:i + pairs]), coefficients(fewer[i:i + pairs]), FEWER)
-         for i in range(0, n, pairs)]
-    calls = sum(x < -student.ppf(0.95, pairs - 1) for x in t)
-    assert calls <= 7, calls
+    calls = sum(particle_dominated(coefficients(full[i:i + pairs]), coefficients(fewer[i:i + pairs]), FEWER, 1, 0.05)
+                for i in range(0, n, pairs))
+    bound = int(binom.isf(0.01, trials, 0.05))
+    assert binom.sf(bound, trials, 0.05) <= 0.01 < binom.sf(bound - 1, trials, 0.05)
+    assert calls <= bound, (calls, bound)
 
 
 @pytest.mark.slow
@@ -867,6 +875,52 @@ def test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms
         (summary,) = [r for r in rows if r.name == "particle noise"]
         assert summary.tested >= 50, summary.tested          # not vacuous: the family covers the run's rows
         assert not [str(r) for r in rows if r.verdict.startswith("noise")], run
+
+
+def test_particle_noise_fixes_its_family_flags_a_larger_replica_order_and_reports_untested_rows(monkeypatch):
+    """Constructed replicas: a real term (seed spread 1%), a residue (mean square ~ 1 / N), a row one replica
+    leads at a larger order (noise, whatever its coefficients), a row one replica lacks (untested, reported) and an
+    exactly-zero row (no order: outside the family). The family is the four rows with an order, fixed before the
+    replicas run, and is the Bonferroni count."""
+    from tensor_engine.tp import compare as C
+    from tensor_engine.tp.compare import LARGER_REPLICA, PARTICLE_DOMINATED, particle_noise, replica_seed, verdicts
+    from tensor_engine.tp.nulltest import particle_dominated, particle_threshold
+    families = []
+    monkeypatch.setattr(C, "particle_dominated", lambda *a: families.append(a[3]) or particle_dominated(*a))
+    pairs, half = 4, Fraction(1, 2)
+    larger, lacking = replica_seed(0, 2), replica_seed(0, pairs + 1)
+
+    def rows(seed: int, fewer: int) -> list:
+        jitter = torch.Generator().manual_seed(seed % 2 ** 62)
+        spread = 1 + 0.01 * torch.randn(3, generator=jitter, dtype=torch.float64)
+        out = [("delta", "real", 1, Fraction(0), float(spread[0])),
+               ("delta", "residue", 1, Fraction(0), float(spread[1]) * fewer ** 0.5),
+               ("delta", "split", 1, half if seed == larger else Fraction(0), float(spread[2])),
+               ("delta", "zero", 1, None, 0.0)]
+        return out + ([] if seed == lacking else [("delta", "lacking", 1, Fraction(0), 1.0)])
+    own = rows(0, 1)
+    noise = particle_noise(own, rows, 0, pairs)
+    assert noise.family == 4 and families == [4, 4]        # the t test ran on the real term and the residue
+    assert noise.flagged == {("delta", "residue", 1): PARTICLE_DOMINATED, ("delta", "split", 1): LARGER_REPLICA}
+    assert noise.untested == {("delta", "lacking", 1)}
+    summary = noise.summary()
+    assert summary.tested == 3 and summary.note.startswith("2 of 4 rows (every row with an order) are noise: 1 by")
+    assert "1 by a replica leading at a larger order; 1 untested" in summary.note
+    assert f"called at t < -{particle_threshold(pairs, 4):.3g}" in summary.note
+    engine = {("delta", name): Fraction(0) for name in ("real", "residue", "split", "zero", "lacking")}
+    judged = {r.name: r for r in verdicts(own, engine, noise)}
+    assert judged["real"].verdict == "agree" and not judged["real"].note
+    assert judged["residue"].verdict == f"noise ({PARTICLE_DOMINATED})"
+    assert judged["split"].verdict == f"noise ({LARGER_REPLICA})"
+    assert judged["lacking"].verdict == "agree" and "untested" in judged["lacking"].note
+
+
+def test_compare_refuses_a_seed_pair_count_that_is_not_one(monkeypatch):
+    """``robust`` counts seed pairs: True, 1 or a negative count is refused before any run."""
+    monkeypatch.setattr("tensor_engine.tp.compare.limit_rows", lambda *a, **k: pytest.fail("ran"))
+    for robust in (True, False, 1, -2, 2.0):
+        with pytest.raises(ValueError, match="seed pairs"):
+            compare(None, None, None, None, {}, None, None, robust=robust)
 
 
 def test_particle_dominated_has_its_level_at_the_null_boundary():

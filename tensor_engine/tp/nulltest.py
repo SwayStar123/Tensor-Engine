@@ -28,16 +28,8 @@ centered Bernoulli variable with unequal probabilities is zero mean but not sign
 For a run of N tests the threshold is that of the epoch holding them, between sqrt(2 ln(2 N / ALPHA)) and the same at
 GROWTH times N, 5.9 to 6.6 at N = 1e6.
 
-A second test reads whole rows (`compare`'s ``robust``): is a row's leading term the limit's, or particle error? Its
-mean-square coefficient at N particles has E q(N) = theta + w / N + O(1 / N^2) (theta the limit's, 0 for a residue).
-The null is a resolved term, theta >= w / N (a smaller theta is not told from a residue at this N by any test). Over K
-independent seed pairs at N and N / lam, L = (lam + 1) q(N) - 2 q(N / lam) has E L = (lam - 1)(theta - w / N); the row
-is particle error when L's one-sided Student t falls below the t_(K-1) quantile at ALPHA / (rows tested). The level is
-approximate: it assumes independent seeds, L near Gaussian and the O(1 / N^2) term negligible (at lam = 4 a positive
-u / N^2 adds -27 u / N^2 to E L: anti-conservative). At a boundary row of the shipped path (`test_tp_limit`: per
-entry, a fixed term of mean square theta = w / N, from held-out seeds, plus the dropout logits' residue) u / N^2 is
-under 2% of w / N and the rate is 2 of 60 at nominal 0.05 (t sd 0.83 against Student's 1.07; 3 of 60, sd 1.11, for a
-constant term); the level at the per-row quantile ALPHA / (rows tested) is not measured.
+A second test reads whole rows (`compare`'s ``robust``): is a row's leading term the limit's, or particle error
+(`particle_t`)? Its level is approximate, measured only at nominal 0.05 on one row (findings_log 2026-10-25).
 """
 from __future__ import annotations
 
@@ -58,8 +50,11 @@ def threshold(tests: int, alpha: float) -> float:
 
 
 def particle_t(full: list[float], fewer: list[float], lam: float) -> float:
-    """The Student t of L (module docstring) over seed pairs: ``full`` and ``fewer`` a row's coefficients over
-    independent seeds at N and N / ``lam`` particles (-infinity for a negative mean the seeds agree on exactly)."""
+    """The Student t over seed pairs of L = (lam + 1) q(N) - 2 q(N / lam), ``full`` and ``fewer`` a row's coefficients
+    (q their squares) over independent seeds at N and N / ``lam`` particles (-infinity for a negative mean the seeds
+    agree on exactly). With E q(N) = theta + w / N + u / N^2 + ... (theta the limit's mean square, 0 for a residue),
+    E L = (lam - 1)(theta - w / N) + (lam + 1 - 2 lam^2) u / N^2: the null, a resolved term, is theta >= w / N (a
+    positive u makes the test anti-conservative). Student's law assumes independent seeds and L near Gaussian."""
     stats = [(lam + 1) * a * a - 2 * b * b for a, b in zip(full, fewer, strict=True)]
     k = len(stats)
     if k < 2:
@@ -71,9 +66,16 @@ def particle_t(full: list[float], fewer: list[float], lam: float) -> float:
     return mean / (spread / math.sqrt(k))
 
 
+def particle_threshold(pairs: int, tests: int, alpha: float = ALPHA) -> float:
+    """`particle_dominated` calls a row at t below minus this: Student's t_(pairs - 1) quantile at alpha / ``tests``.
+    t is unbounded at every pair count, but a call needs L's seed mean beyond about threshold / sqrt(pairs) of its
+    seed sd (12.9 / 2 = 6.5 at 4 pairs over 100 rows, 4.1 / 4 = 1.0 at 16): few pairs detect only a near-exact L."""
+    return float(student.ppf(1 - alpha / tests, pairs - 1))
+
+
 def particle_dominated(full: list[float], fewer: list[float], lam: float, tests: int, alpha: float = ALPHA) -> bool:
-    """Whether the particle error is told to dominate a row's term (`particle_t`), ``tests`` the rows tested with it."""
-    return particle_t(full, fewer, lam) < -student.ppf(1 - alpha / tests, len(full) - 1)
+    """Whether the particle error is told to dominate a row's term (`particle_t`), ``tests`` the rows of its family."""
+    return particle_t(full, fewer, lam) < -particle_threshold(len(full), tests, alpha)
 
 
 def resolution_floor(z: float, terms: int) -> float:

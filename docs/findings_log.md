@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-04 — The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds
+
+`compare(robust=16)` at the dropout test's operating point (64 particles per unit, a 256-coordinate sample) flags the
+logits' fresh-mask residue in 10 of 60 held-out draws (inputs and seeds 100-159), against 27 of 60 recorded under the
+earlier replica-seed layout; nothing else is flagged, no replica leads a row at a larger order, and the family is the
+49 rows with an order in every draw (none untested). At 4 pairs the per-row quantile is t_3 at 0.05 / 100 = 12.9: a
+call needs L's seed mean beyond ~6.5 seed sd (`nulltest.particle_threshold`). The level at the shipped per-row quantile
+stays unmeasured, so no family-wise level is claimed.
+
 ## 2026-11-03 — Attention-mask zero parts not consistent with zero: W_v's between-sequence part at i.i.d. targets
 
 `test_attention_mask_signals` now decides its pins by rule from the calibration block (10,000 hashed seeds), checked on
