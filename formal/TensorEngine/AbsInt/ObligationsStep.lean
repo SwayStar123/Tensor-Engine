@@ -15,7 +15,6 @@
    grown part, the output nonempty beyond N0, entries measurable, and the rule's lookups (structure, rank, gains)
    defined; these fix the rule's branch. -/
 import TensorEngine.AbsInt.Pre.StepAligned
-import TensorEngine.AbsInt.Pre.StepLinear
 import TensorEngine.AbsInt.Pre.StepShape
 
 namespace TensorEngine.AbsInt

@@ -13,7 +13,7 @@ from .core import F, Claim, claim_exports
 AREA = "Norm"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Norm.lean`, `Ops/NormResidual.lean`)
 # and the shared bridge to ℝ (`OpsReal.lean`)
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.NormResidual", "TensorEngine.Ops.Norm", "TensorEngine.OpsReal")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.NormResidual", "TensorEngine.OpsReal")
 
 RMS_NORM_OUTPUT = Claim(
     name="rms_norm_output",
