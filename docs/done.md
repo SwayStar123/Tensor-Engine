@@ -1,4 +1,8 @@
 # Done
+- **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
+  engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
+  that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the
+  boundary row 6/120 at nominal 0.05 (findings 2026-11-04). Agreements are not tested.
 - **lr53-t2x: two-step order-one displacement, unconditional (2026-11-03).** `limitingOutput_two_step` identifies the
   T = 2 limit with the closed law f₂; `tanh_two_step_order_one_displacement` gives the displaced root ρ ∈ (7/5, 7/4),
   ρ − 1/K > 3/25, and excludes J ∋ 1/K from S₂ and from executed argmins, from `TwoStepBounds`, checked in Lean
@@ -324,11 +328,10 @@
 - **Tied-head `k_norm` first step explained (2026-10-25).** Pre-asymptotic: an r^0 per-head Stein term through ln_f
   (findings 2026-10-25); the tied TP tests run at virtual 128 (seeds 0-3), where every row agrees. The INIT reading's
   fix is open.
-- **Particle-noise verdict (2026-10-25).** `compare(robust=K)`: K seed pairs at N and N/4, a one-sided Student t
-  against "a resolved term" at ALPHA / (rows with an order) per row (`nulltest.particle_dominated`); a row a full-count
+- **Particle-noise verdict (2026-10-25).** `compare(robust=K)`: replicas at N and N/4, a one-sided t against "a
+  resolved term" (`nulltest.particle_dominated`; its family and statistic since 2026-11-04); a row a full-count
   replica leads at a larger order is "unresolved" (that order still judged against the engine's), one a replica lacks
-  or a fewer-particle one leads higher is reported untested. Replaces the 1.4x cutoff everywhere.
-  Level measured only at nominal 0.05 on one boundary row (2/60); the per-row level is not. Replica seeds hash
+  or a fewer-particle one leads higher is reported untested. Replaces the 1.4x cutoff everywhere. Replica seeds hash
   (seed, k) (`compare.replica_seed`), so runs at different seeds share no replica.
 - **P0.5 Muon's Newton–Schulz branches and momentum rank (2026-10-25).** `Orthogonal(branch="linear")` derives the
   rule past the absolute crossover a^(2K) (lr x r^1/2, same mu / eps; needs a derived diffuse input law); checked on

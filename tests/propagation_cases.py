@@ -155,8 +155,8 @@ def derived_from(graph, optimizer, start, assumptions: Assumptions | None = None
 def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None, *, robust: int, steps: int = 3,
             virtual: int = 128, sample: int = 512) -> list:
     """The Tensor Programs limit's verdicts (`tp.compare`) on the contractions' input and output changes and the
-    weights' update sizes: (quantity, name, step, engine, tp, verdict) as strings; ``robust``: seed pairs of the
-    particle-noise test (`compare`)."""
+    weights' update sizes: (quantity, name, step, engine, tp, verdict) as strings; ``robust``: full-count replica
+    seeds of the particle-noise test (`compare`)."""
     from experiments.tp_engine_check import LR, data
     from tensor_engine import parameterize
     from tensor_engine.tp.compare import compare

@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
+
+The 16-pair t over every row with an order had power 10/60 on the dropout logits' residue: Bonferroni over the
+49-row family (t_15 at 0.05 / 49) and the fewer-particle side's spread, which carries most of the variance, killed it.
+Two changes: the family is the rows read larger than the engine's order (where a particle error makes a mismatch),
+chosen on the run's own rows and tested on replicas only; and Welch's t over independent sides, the 1/4-count side
+twice the seeds (16 + 32, about 1.5x the old cost), degrees of freedom the smaller side's. On the shipped path at the
+dropout test's operating point, held-out draws (inputs and seeds 200-259): family 1 in every draw, called in 56 of 60
+(mean t -3.94, sd 1.16), nothing else flagged. Level at the shipped one-row threshold at the null's boundary (a term of
+mean square w/N added per entry to the residue, w by Richardson on 160 held-out seed pairs; held-out seeds and inputs):
+6 of 120 at nominal 0.05 (mean t -0.09, sd 0.97). Residue-level proxy (same residues): the whole-family Welch test at
+16 + 64 seeds still reached only 47/60. Agreements are no longer tested: a residue at the engine's order over a
+smaller true term reads as "agree".
+
 ## 2026-11-04 — The router score sum is consistent with its null under Muon at the joint-ray init
 
 #84 solves crossed fans on joint rays: on the experiment's experts = width ray the router gets n^-1/2 (was the

@@ -94,9 +94,10 @@ def trace_orders(d, opt, opt_name, steps, pre_steps, seed, fewer: int = 1) -> li
 
 
 def run(opt_name: str, seed: int, steps: int, pre_steps: int, pairs: int) -> dict:
-    """Per arm, the verdict rows of the limit, each marked noise where ``pairs`` seed pairs tell the particle error to
-    dominate it (`compare.particle_noise`): the Z-dot estimates of the frozen base's Gaussian matrices leave an O(1)
-    Monte Carlo term, which hides a real r^-1/2 change (a lazy arm's)."""
+    """Per arm, the verdict rows of the limit, each row larger than the engine's marked noise where ``pairs``
+    full-count replica seeds tell the particle error to dominate it (`compare.particle_noise`): the Z-dot estimates of
+    the frozen base's Gaussian matrices leave an O(1) Monte Carlo term, which hides a real r^-1/2 change (a lazy
+    arm's)."""
     opt = OPTS[opt_name]
     out = {}
     for label, d in arms(opt).items():
@@ -105,7 +106,9 @@ def run(opt_name: str, seed: int, steps: int, pre_steps: int, pairs: int) -> dic
         try:
             replica = functools.partial(trace_orders, d, opt, opt_name, steps, pre_steps)
             traced = replica(seed)
-            noise = particle_noise(traced, replica, seed, pairs)
+            family = {(r.quantity, r.name, r.step) for r in verdicts(traced, engine_orders(d))
+                      if r.verdict.startswith(("TP LARGER", "TP larger")) and not convention(r, d.graph)}
+            noise = particle_noise(traced, replica, seed, pairs, family)
         except (Saturated, RuntimeError) as e:     # a tensor outgrows what the limit can hold (a bounded map, the logits)
             out[label] = {**info, "rows": [], "blew_up": str(e)}
             continue
@@ -118,7 +121,7 @@ def run(opt_name: str, seed: int, steps: int, pre_steps: int, pairs: int) -> dic
 
 def classify(r: dict, steps: int) -> str:
     """maximal / lazy / unstable from the rows after the degenerate first steps (step >= 3). A row is evidence only if
-    it is not noise (`run`: any verdict, an agreeing one too, gives way to it; the lazy count is of all such rows); a
+    it is not noise (`run`: only rows larger than the engine's are tested; the lazy count is of all such rows); a
     lazy arm's (engine: some tensors change by r^-1/2) real changes are under the limit's noise floor, so it is reported
     as lazy as claimed, not confirmed."""
     if "blew_up" in r:
@@ -139,7 +142,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--opts", nargs="+", default=["adam"])
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
-    ap.add_argument("--pairs", type=int, default=16, help="seed pairs of the particle-noise test")
+    ap.add_argument("--pairs", type=int, default=16, help="full-count replica seeds of the particle-noise test")
     ap.add_argument("--steps", type=int, default=5)
     ap.add_argument("--pre-steps", type=int, default=3)
     ap.add_argument("--threads", type=int, default=2)

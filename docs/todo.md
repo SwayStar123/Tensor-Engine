@@ -422,12 +422,11 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        growing-axis scale; optimizer state beyond the first sign / Adam step is undetermined (P0.9, copy onset);
      - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
-     - the particle-noise verdict is approximately null-calibrated (`nulltest.particle_dominated`, findings 2026-10-25):
-       at a shipped-path boundary row (a limit term of mean square w/N from held-out seeds plus the dropout logits'
-       residue, per entry) 2/60 at nominal 0.05 (t sd 0.83). Open: the level at the shipped per-row quantile ALPHA /
-       (rows with an order), hence any family-wise level; a distribution-free bound at few pairs (4 pairs call only an
-       L whose seed mean is ~6.5 seed sd, `particle_threshold`); power (10/60 on the dropout residue, findings
-       2026-11-04); re-run the tied transformers' `unembed` step-2 rows (`STALE_NOISE`, 16 pairs of 7-minute runs);
+     - the particle-noise verdict (`nulltest.particle_dominated`, findings 2026-11-04) tests only rows larger than the
+       engine's order: power 56/60 on the dropout residue, level 6/120 at nominal 0.05 on a boundary row, both at a
+       one-row family. Open: agreements are untested (a residue at the engine's order over a smaller true term); the
+       level at a multi-row family's per-row quantile ALPHA / m; a distribution-free bound (Student's law is
+       assumed); re-run the tied transformers' `unembed` step-2 rows (`STALE_NOISE`, 48 replicas of 7-minute runs);
      - `compare`'s `Row.floor` never reaches parameter-gradient rows: their sums are keyed `<param>__<layer>`,
        matched against the row name without the layer suffix;
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;

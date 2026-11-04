@@ -82,8 +82,8 @@ def main():
     ap.add_argument("--steps", type=int, default=3)
     ap.add_argument("--virtual", type=int, default=128)
     ap.add_argument("--sample", type=int, default=512)
-    ap.add_argument("--robust", type=int, default=16, help="seed pairs of the particle-noise test (0: none; 16 is "
-                    "the count at which it fires on a known weak residue, `test_tp_limit`)")
+    ap.add_argument("--robust", type=int, default=16, help="full-count replica seeds of the particle-noise test (0: "
+                    "none; at 16 it fires on a known weak residue with power 0.93, `test_tp_limit`)")
     args = ap.parse_args()
     for name in args.graphs:
         for opt in args.opts:
