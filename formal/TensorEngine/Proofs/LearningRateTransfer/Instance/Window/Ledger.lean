@@ -450,7 +450,7 @@ theorem ledger_value {δ₀ δ₁ : ℝ} (hA : ApproxWithin δ₀ δ₁) (hC : C
       unfold Ct
       exact integral_congr_ae (Eventually.of_forall fun x => by simp only [cInt, (conv_step hC x s).1])
     rw [e]
-    exact (column_value_gap (tanh_pair hA) continuous_tanh' (fun x => (Real.abs_tanh_lt_one x).le) s).trans
+    exact (column_value_gap (tanh_pair hA) continuous_tanh' (fun x => (Real.abs_tanh_lt_one _).le) s).trans
       (mul_le_mul_of_nonneg_left mean_abs_tanh_le hA.nonneg.1)
   · have e1 : Q s = 1 + ∫ w, -1 * d (u s w) ∂columnLaw := by
       have hi : Integrable (fun w => X s w ^ 2) columnLaw := integrable_tanh_sq (continuous_u s).measurable

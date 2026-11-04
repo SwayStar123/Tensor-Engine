@@ -496,8 +496,8 @@ theorem channelSound : ChannelSound := by
     (fun k g hgm J hkg hJ => ?_) hden
     (chainSum_mem hcont ch.chunks 0 hI fun c hc => by simpa only [pt_nat] using hclaims c hc))) hchain
   rw [show denote sp.main k (sp.args ρ []) = fun x => g x * gaussianPDFReal 0 1 x from funext hkg] at hJ
-  refine mem_gaussTail (by simpa using hJ) (pow2_tail (t := 32) (by decide) ▸ (gaussian_tail_poly (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2
-    (by norm_num)).trans tail_poly_eight_le)
+  refine mem_gaussTail (by simpa using hJ) (pow2_tail (t := 32) (by decide) ▸
+    (gaussian_tail_poly (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2 (by norm_num)).trans tail_poly_eight_le)
 
 
 /-- A certified channel of the plane encloses the Gaussian expectations of the integrands it computes. -/
@@ -556,7 +556,7 @@ theorem channel2Sound : Channel2Sound := by
     norm_num [Rect.root, pt, gridPow, Ival.pow2_eq, Window.Check.G]
   rw [rectInt, h8.1, h8.2.1, h8.2.2.1, h8.2.2.2, hk, ← setIntegral_rect (hgc g hgm) (by norm_num)
     (by norm_num)] at hJ
-  exact mem_gaussTail hJ (pow2_tail (t := 32) (by decide) ▸ (gaussian_tail_poly₂ (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2 (by norm_num)).trans
-    tail_poly₂_eight_le)
+  exact mem_gaussTail hJ (pow2_tail (t := 32) (by decide) ▸
+    (gaussian_tail_poly₂ (hg g hgm).1 (hg g hgm).2.1 (hg g hgm).2.2 (by norm_num)).trans tail_poly₂_eight_le)
 
 end TensorEngine.LearningRateTransfer.Instance.TwoStep.Check
