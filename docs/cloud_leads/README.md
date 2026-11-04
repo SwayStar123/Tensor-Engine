@@ -112,9 +112,6 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - **Shared-box limit.** Subagents share your container's memory. Parallelise the coding, the theory and the
     reviews, but run at most one heavy job at a time (the full pytest suite, a full `lake build`). Subagents run only
     their own targeted test files or Lean modules.
-- **Commands the permission checker can verify.** Nobody is watching to approve a prompt, so even in auto mode these
-  stall you: `rm` on a variable (use `"${VAR:?}"` or a literal path), shell that reads or edits `~/.claude` (use Read
-  on saved tool output), and variable-heavy one-liners (put the script in a file under your scratchpad).
 - **Review before every PR.** Use a separate subagent that has not seen your reasoning, prompted to be ruthless about:
   - correctness, shortcuts and silent fallbacks;
   - generality;
