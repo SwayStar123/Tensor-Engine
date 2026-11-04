@@ -492,8 +492,8 @@ def test_replays_inside_a_derivation_reading_a_structural_fact_change_nothing(mo
 
 def test_a_shared_memo_replays_no_entry_of_another_derivation_of_the_same_graph(monkeypatch):
     """Two derivations of one graph (its ops the same objects) under one enclosing memo, differing in a zero set: the
-    second replays only its own entries (each derivation's own `rule_memo.token` assumptions), and each equals its
-    unmemoised result."""
+    second replays only its own entries (each derivation's `provenance.memoized` state keys its `rule_memo.token`s),
+    and each equals its unmemoised result."""
     runs = [lambda: derive_for(_one_graph(), ADAM), DERIVATIONS["zero W_b"]]
     replays = counted_replays(monkeypatch)
     with rule_memo.scope():

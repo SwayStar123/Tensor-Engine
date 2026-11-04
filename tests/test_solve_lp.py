@@ -255,7 +255,8 @@ def test_row_forms_are_shared_only_between_equal_index_and_weights():
         assert all(a is b for a, b in zip(first, solve._row_forms(equal, *indexed[0])))
         for index, weights in indexed:
             one, other = solve._row_forms(printed, index, weights)
-            assert one is other and [one] == solve._row_forms(printed[1:], index, weights) == fresh_rows(printed[1:], index, weights)
+            assert one is other
+            assert [one] == solve._row_forms(printed[1:], index, weights) == fresh_rows(printed[1:], index, weights)
         assert [exact for exact, _ in solve._exact_rows(exprs, *indexed[0])] == [form[0] for form in first]
     finally:
         solve._solve_memo.reset(token)

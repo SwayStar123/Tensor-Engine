@@ -2025,7 +2025,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True,
                                          hold_inits),
             floated=None if hold_inits else lambda d: d.floated_inits, implied=implied)
-    with rule_memo.scope(derivation=True):         # one memo for both attempts
+    with rule_memo.scope():         # one memo for both attempts
         try:
             return held(False)
         except _UnverifiedInits as error:
