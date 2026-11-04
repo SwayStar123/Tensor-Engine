@@ -8,7 +8,7 @@ from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry
 from tensor_engine.bounds import UPPER
-from tensor_engine.validate import Deviation, conformance, expect, expected_quantities, measured, off
+from tensor_engine.validate import Deviation, conformance, expect, expected_quantities, measured, fired, off
 
 from tensor_engine.model_zoo.models import lookup_mlp
 
@@ -103,8 +103,7 @@ def test_conformance_sees_the_dense_reading(monkeypatch):
                          seeds=LOOKUP_SEEDS)
     assert measured(checks) == expected_quantities(lookup_mlp())
     by = {(c.quantity, c.name): c for c in checks}
-    failing = off([by[("forward", "embed")]], LOOKUP_SIZES)
-    assert failing and "underpowered" not in failing[0]
+    assert fired([by[("forward", "embed")]], LOOKUP_SIZES)
 
 
 def test_the_lookup_encodings_are_one_list():

@@ -15,7 +15,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _change,
                                     _ModuleRecorder, _module_measure, _rms, expected_quantities, measured,
-                                    module_conformance, off)
+                                    module_conformance, fired, off)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -25,11 +25,6 @@ from tensor_engine.primitives.keymask import keymask, objective
 MODULE_SIZES = 0.4
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule).
 MODULE_SEEDS = 8
-
-
-def _fires(failures):
-    """Whether a mutant's failures are real deviations: at least one, none of them underpowered."""
-    return bool(failures) and not any("underpowered" in f for f in failures)
 
 
 class BiaslessMLP(nn.Module):
@@ -525,7 +520,7 @@ def test_user_module_conformance_sets_and_restores_marker_factors():
     _MULTIPLIERS["branch"] = 17
     checks = module_conformance(MarkedMLP, EXAMPLE, traced, changed,
                                 parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS)
-    assert _fires(off(checks["width"], MODULE_SIZES))
+    assert fired(checks["width"], MODULE_SIZES)
     assert _MULTIPLIERS["branch"] == 17
     _MULTIPLIERS.clear()
 
@@ -547,7 +542,7 @@ def test_user_module_conformance_detects_wrong_initialization():
     wrong = dict(rules)
     wrong["up.weight"] = replace(wrong["up.weight"], init_std=wrong["up.weight"].init_std + Mono.of(width=1))
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM, seeds=MODULE_SEEDS)
-    assert _fires(off(checks["width"], MODULE_SIZES))
+    assert fired(checks["width"], MODULE_SIZES)
 
 
 @pytest.mark.slow
@@ -557,7 +552,7 @@ def test_user_module_conformance_detects_wrong_width_update_exponent():
              if name == "up.weight" else rule for name, rule in wrong.items()}
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM,
                                 ratios=(4, 8, 16), seeds=MODULE_SEEDS)
-    assert _fires(off([check for check in checks["width"] if check.quantity == "delta"], MODULE_SIZES))
+    assert fired([check for check in checks["width"] if check.quantity == "delta"], MODULE_SIZES)
 
 
 @pytest.mark.slow
@@ -692,7 +687,7 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
              if name.endswith("proj.weight") else rule for name, rule in rules.items()}
     wrong_checks = module_conformance(ReluStack, example, traced, derivation, wrong, ADAM,
                                       ratios=(4, 8, 16), seeds=MODULE_SEEDS)
-    assert _fires(off([check for check in wrong_checks["depth"] if check.quantity == "delta"], MODULE_SIZES))
+    assert fired([check for check in wrong_checks["depth"] if check.quantity == "delta"], MODULE_SIZES)
 
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups():

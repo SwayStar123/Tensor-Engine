@@ -702,6 +702,6 @@ def test_the_tied_heads_aligned_logits_have_the_engines_exponent():
             ("delta", "batch logits", delta), ("delta", "other changes", CLT_CLASSES))
     checks = []
     for i, (quantity, label, engine) in enumerate(rows):
-        slope, se, df = validate._fit(np.log(ratios), [[seed[i] for seed in seeds] for seeds in parts], 1)
-        checks.append(Check(quantity, label, engine, slope, se, df))
+        slope, se = validate._fit(np.log(ratios), [[seed[i] for seed in seeds] for seeds in parts], 1)
+        checks.append(Check(quantity, label, engine, slope, se, len(parts[0])))
     assert off(checks, TIED_SIZES) == []

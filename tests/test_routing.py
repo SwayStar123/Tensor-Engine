@@ -44,7 +44,7 @@ from tensor_engine import torch_ops
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
-from tensor_engine.validate import SMALL_SIZES, Deviation, conformance, expect, expected_quantities, measured, off
+from tensor_engine.validate import SMALL_SIZES, Deviation, conformance, expect, expected_quantities, measured, gate
 from tests import references as ref
 from tests.cached import cache, copied
 
@@ -1059,10 +1059,7 @@ def test_traced_param_groups_step_each_member():
 # ----- conformance along granularity --------------------------------------------------------------------------------
 
 # seeds giving most checks of a granularity run k se within the allowance (`validate.off`'s power rule)
-GRANULARITY_SEEDS = 16
-# The routed change is heavy-tailed under re-selection (a few seeds' positions switch experts and jump), as in the
-# route case (`test_conformance.HEAVY_TAILED`): its slope's se at GRANULARITY_SEEDS, and the seeds the power rule needs.
-HEAVY_TAILED = {"adam": (0.14, 70), "muon": (0.21, 200)}
+GRANULARITY_SEEDS = 48
 OPEN_MUON_CHANGE = ("an open Muon deviation along granularity, not covered by the theory: the experts' changes measure "
                     "0.3-0.6 below the engine's exponent 0, identically on master and at 8x the positions per step (so "
                     "not the rank regime)")
@@ -1070,22 +1067,17 @@ MUON_EXPERTS = tuple(Deviation("delta", name, UPPER, OPEN_MUON_CHANGE, axis="gra
                      for name in ("gate", "glu", "W_down"))
 
 
-def _heavy_tailed(optimizer):
-    se, needed = HEAVY_TAILED[optimizer]
-    return pytest.mark.xfail(strict=True, reason=(
-        f"the routed change is heavy-tailed under re-selection: slope se {se} at {GRANULARITY_SEEDS} seeds, the power "
-        f"rule needs ~{needed} seeds"))
-
-
-def _granularity_failures(optimizer, deviations):
+def _granularity_gate(optimizer, deviations):
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     checks = conformance(graph, optimizer, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16,
                          seeds=GRANULARITY_SEEDS, gradient_scale="init")
     assert measured(checks) == expected_quantities(graph)
-    return off(expect(checks, deviations, "granularity", optimizer), SMALL_SIZES)
+    failing, underpowered = gate(expect(checks, deviations, "granularity", optimizer), SMALL_SIZES)
+    assert failing == []
+    if underpowered:        # the powered checks conform; these cannot be judged at GRANULARITY_SEEDS
+        pytest.xfail("; ".join(underpowered))
 
 
-@_heavy_tailed("adam")
 def test_granularity_conformance():
     """Fine-grained experts (N and k grow, each expert's hidden width shrinks): forward scales, gradients, parameter
     gradients and the changes conform with Adam. Under the whole-change-built reading the changes did not: it started the
@@ -1094,14 +1086,13 @@ def test_granularity_conformance():
     W_down -0.76). The derived reading gives the narrow experts the CLT init, their built share of the stream's change being
     g^-1/2 (`provenance.derive_propagation`), and the glu's change measures +0.00 against the engine's 0. The router's
     quantities, once listed as deviations, are within the allowance."""
-    assert _granularity_failures(ADAM, ()) == []
+    _granularity_gate(ADAM, ())
 
 
-@_heavy_tailed("muon")
 def test_granularity_conformance_muon():
     """Muon along granularity, except the experts' changes (gate, glu, W_down), which measure below the engine's
     exponent 0 by more than the allowance (`OPEN_MUON_CHANGE`) and must be seen there."""
-    assert _granularity_failures(MUON, MUON_EXPERTS) == []
+    _granularity_gate(MUON, MUON_EXPERTS)
 
 
 # ----- router-score activations -------------------------------------------------------------------------------------

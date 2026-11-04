@@ -15,7 +15,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import measure
+from tensor_engine.validate import measure, seed_mean
 
 N = Mono.of(experts=1)       # a growing member count
 
@@ -98,10 +98,11 @@ def raw_router():
     """The conformance case's MoE block (softmax router read raw, logit RMS ~1) measured along the experts at 256
     positions (the case's 32 give the same slopes within 0.1: routed output -0.54 there, -0.52 here), 3 seeds:
     {quantity: slope over N}, and the measured logit RMS."""
-    _, _, data = measure(moe_block("softmax", shared_act="softplus", normalize=False), ADAM, "experts", RATIOS,
+    _, _, data, _ = measure(moe_block("softmax", shared_act="softplus", normalize=False), ADAM, "experts", RATIOS,
                          MOE_BASE, {}, seq=64, batch=4, seeds=3)
-    slopes = {key: np.polyfit(np.log(COUNTS), np.log([data[r][key] for r in RATIOS]), 1)[0] for key in data[1]}
-    return slopes, data[1][("forward", "W_router")]
+    slopes = {key: np.polyfit(np.log(COUNTS), np.log([seed_mean(key[0], data[r][key]) for r in RATIOS]), 1)[0]
+              for key in data[1]}
+    return slopes, seed_mean("forward", data[1][("forward", "W_router")])
 
 
 def _predicted(sigma: float) -> dict[str, float]:

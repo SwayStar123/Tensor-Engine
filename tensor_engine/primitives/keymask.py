@@ -254,7 +254,7 @@ class Keymask(Primitive):
         base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
         # gradients at init (the measurement's): the indexer's readout-like operands are n^-1/2 there, not grown
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, optimizers=("adam",),
-                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 40),
+                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 48),
                                        ("gradient_scale", "init")))
 
     # ----- frontend ----------------------------------------------------------------------------------------------------

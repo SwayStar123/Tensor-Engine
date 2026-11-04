@@ -179,15 +179,10 @@ class SinkSoftmax(Primitive):
         return model.tape.smooth(fn, [x, model.param(op, layer)], [None, None], x.axes, name=name)
 
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
+        from ..validate import SMALL_SIZES, ConformanceCase
         base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "classes": 8}
-        sign = ("Adam's readout update is the sign of a sum over the step's P_eff positions: the engine reads its action "
-                "as coherent (fan_in) at a fixed P_eff, but at these sizes (fan_in 32-128, P_eff 16) the incoherent part "
-                "sqrt(fan_in) is comparable (`rules.update_gains` 'sign'), so the logits' first-step change grows "
-                "slower: not the sink's rule")
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, optimizers=("adam",),
-                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 36)),
-                               deviations=(Deviation("delta", "W_out", "upper", sign, optimizer="adam"),))
+                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 44)))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

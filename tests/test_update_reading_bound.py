@@ -10,7 +10,7 @@ from tensor_engine import ADAM, Graph, Mono
 from tensor_engine.assumptions import Structure
 from tensor_engine.exponents import ONE
 from tensor_engine.rules import update_gains
-from tensor_engine.validate import measure
+from tensor_engine.validate import measure, seed_mean
 
 n = Mono.of(width=1)
 FANS = (ONE, n, n + n, Mono.of(width=1, depth=1))
@@ -46,9 +46,10 @@ def test_of_the_update_readings_only_a_misdeclared_one_oversizes_the_step():
     ratios = (1, 4, 16)
 
     def slope(declared, executed):
-        _, _, data = measure(_mlp(declared), ADAM, "width", ratios, {"in": 16, "hidden": 64, "out": 16}, {}, batch=1,
+        _, _, data, _ = measure(_mlp(declared), ADAM, "width", ratios, {"in": 16, "hidden": 64, "out": 16}, {}, batch=1,
                              seq=1 if executed == ONE else 4, positions=executed, seeds=3)
-        return math.log(data[16][("delta", "a2")] / data[1][("delta", "a2")]) / math.log(16)
+        change = [seed_mean("delta", data[r][("delta", "a2")]) for r in (16, 1)]
+        return math.log(change[0] / change[1]) / math.log(16)
 
     default, misdeclared, unaligned = slope(ONE, ONE), slope(n, ONE), slope(ONE, n)
     assert abs(default) < 0.15

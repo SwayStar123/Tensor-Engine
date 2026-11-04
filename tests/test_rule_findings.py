@@ -27,7 +27,7 @@ from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
 from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.validate import conformance, off
+from tensor_engine.validate import conformance, fired, off
 from tests import references as ref
 from tests.cached import copied
 
@@ -988,8 +988,7 @@ def test_the_concat_gate_fires_on_a_mutated_init(monkeypatch):
         return rules
 
     checks = _concat_checks(monkeypatch, {"width": 1}, 32, edit_rules=edit)
-    failing = off([checks["forward", "W_c"]], CONCAT_SIZES)
-    assert failing and "underpowered" not in failing[0]
+    assert fired([checks["forward", "W_c"]], CONCAT_SIZES)
 
 
 def test_concat_dilution_is_size_weighted(monkeypatch):
@@ -1001,8 +1000,7 @@ def test_concat_dilution_is_size_weighted(monkeypatch):
     for key in (("forward", "y"), ("delta", "y")):
         assert abs(diluted[key].engine + 0.5) < 1e-9 and abs(null[key].engine) < 1e-9
         assert off([diluted[key], null[key]], CONCAT_SIZES) == []
-        max_of_scales = off([replace(diluted[key], engine=0.0)], CONCAT_SIZES)       # the reading the dilution refutes
-        assert max_of_scales and "underpowered" not in max_of_scales[0]
+        assert fired([replace(diluted[key], engine=0.0)], CONCAT_SIZES)       # the reading the dilution refutes
 
 
 def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4, positions: int = 8) -> np.ndarray:

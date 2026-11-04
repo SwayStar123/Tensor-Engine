@@ -27,7 +27,7 @@ from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import conformance, expected_quantities, measured, off
+from tensor_engine.validate import conformance, expected_quantities, measured, fired, off
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -437,8 +437,7 @@ def test_the_heads_gate_fires_on_a_mutated_init():
         return rules
 
     checks = conformance(_kda_graph(head_dim_grows=False), ADAM, "width", **HEADS_KWARGS, edit_rules=edit)
-    failing = off([c for c in checks if (c.quantity, c.name) == ("forward", "W_v")], HEADS_SIZES)
-    assert failing and "underpowered" not in failing[0]
+    assert fired([c for c in checks if (c.quantity, c.name) == ("forward", "W_v")], HEADS_SIZES)
 
 
 SEQUENCE_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
@@ -468,7 +467,7 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False):
 # scan's subleading terms; the inconsistent declaration's is the gap its failing entries must exceed. And the seeds
 # giving every check k se within them (`validate.off`'s power rule).
 SEQUENCE_SIZES, INCONSISTENT_SIZES = 0.15, 0.25
-SEQUENCE_SEEDS, INCONSISTENT_SEEDS = 30, 6
+SEQUENCE_SEEDS, INCONSISTENT_SEEDS = 30, 24
 
 
 def _sequence_checks(memory, erase, decay=True, own_inputs=False):
@@ -502,10 +501,9 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
     for assumptions in (Assumptions(desiderata=()), Assumptions()):
         checks = conformance(graph, ADAM, "seq", assumptions=assumptions,
                              **{**SEQUENCE_KWARGS, "seeds": INCONSISTENT_SEEDS})
-        failing = off(checks, INCONSISTENT_SIZES)
+        failing = fired(checks, INCONSISTENT_SIZES)
         for name in ("o", "W_out"):             # the read and what reads it decay faster than either derivation says
-            entry = [f for f in failing if f.startswith(f"forward {name:16s} ")]
-            assert entry and "underpowered" not in entry[0], (name, failing)
+            assert any(f.startswith(f"forward {name:16s} ") for f in failing), (name, failing)
 
 
 def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():

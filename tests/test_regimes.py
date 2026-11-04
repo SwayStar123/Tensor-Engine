@@ -549,15 +549,16 @@ def _mhc_derivation(optimizer):
 def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
     """The shipped trained read (the larger forward/change RMS) must have the engine's depth exponent."""
     import numpy as np
-    from tensor_engine.validate import measure
+    from tensor_engine.validate import measure, seed_mean
     ratios = (1, 2, 4, 8)
     d = _mhc_derivation(optimizer)
     g = d.graph
     assert _rays(d)[("B", "S_res")] == "unknown" and _rays(d)[("A", "S_pre")] is None
-    _, _, data = measure(g, optimizer, "depth", ratios, {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, {"stream": 2},
+    _, _, data, _ = measure(g, optimizer, "depth", ratios, {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, {"stream": 2},
                          batch=2, seq=4, seeds=3, step=step, init_independent_of=(), derivation=d)
     for tensor in ("S_pre", "S_res"):
-        measured = [max(data[r][("forward", tensor)], data[r][("delta", tensor)]) for r in ratios]
+        measured = [max(seed_mean("forward", data[r][("forward", tensor)]),
+                        seed_mean("delta", data[r][("delta", tensor)])) for r in ratios]
         slope = np.polyfit(np.log(ratios), np.log(measured), 1)[0]
         expected = float(d.trained(tensor).get("depth"))
         assert abs(slope - expected) < 0.1, (tensor, slope, expected)

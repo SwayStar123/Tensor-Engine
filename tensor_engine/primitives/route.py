@@ -327,7 +327,7 @@ class Route(Primitive):
         return ConformanceCase(
             graph=lambda: moe_block("sqrt_softplus", shared_act="softplus"), allowance=SMALL_SIZES,
             axes=("width", "experts"), optimizers=("adam", "muon"),
-            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 16),
+            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 96),
                     ("gradient_scale", "init")),
             deviations=moe_deviations())
 
@@ -467,24 +467,16 @@ SWITCHING = ("discrete re-selection over the step (stated: selection fixed over 
              "(k+1)-th scores cross (0.5-5% of them, measured) jump by w (v_e' - v_e); the score spacing shrinks like "
              "1 / N, and like n^-1/2 under the router's readout init, so the measured RMS change grows (+0.3); without "
              "the switched positions it is within +0.1 along width")
-FINAL_GAIN = "not routing: the same deviation (-1.25 for -1) is measured in the block with the routed experts removed"
 MEMBER_CHANGE = ("a member's change is coherent only at the positions routed to it (its update is built from them): "
                  "the RMS over all members and positions mixes in the incoherent change at the others, whose share "
                  "1 - k / N grows with N (Muon -0.3; Adam -0.18, within the allowance); stated: balanced exposure")
-ROUTER_RANK = ("Muon along experts at 32 positions per step: the router's gradient has rank <= 32 = d_model, at the "
-               "edge of the flat-spectrum assumption (min(fan_in, fan_out) <= positions): the scores' change measures "
-               "+0.27 above (the router's own +0.25, at the allowance)")
 
 
 def moe_deviations():
     """The deviations of `Route`'s case (`validate.Deviation`)."""
     from ..validate import Deviation
-    return (Deviation("delta", "routed", "lower", SWITCHING, axis="width"),
-            Deviation("delta", "routed", "lower", SWITCHING, axis="experts", optimizer="adam"),
-            Deviation("param", "ln_f", "upper", FINAL_GAIN, axis="width"),
-            *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", optimizer="muon")
-              for name in ("W_down", "glu")),
-            Deviation("delta", "scores", "lower", ROUTER_RANK, axis="experts", optimizer="muon"))
+    return (Deviation("delta", "routed", "lower", SWITCHING, axis="experts", optimizer="adam"),
+            Deviation("delta", "W_down", "upper", MEMBER_CHANGE, axis="experts", optimizer="muon"))
 
 
 def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True, positions: Mono = ONE):
