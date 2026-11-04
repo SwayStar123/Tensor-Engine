@@ -15,7 +15,7 @@ from tests.lean_runner import failure, lean_file, requires_lean
 
 pytestmark = requires_lean
 
-DEPTHS = (1, 2, 3, 4)
+DEPTHS = tuple(range(1, 9))
 LEAN_PROGRAM = """import TensorEngine.Soundness.Statement
 open TensorEngine.Soundness
 
@@ -24,7 +24,7 @@ def kindName : Kind → String
   | .mu => "mu"
 
 #eval do
-  for k in [1, 2, 3, 4] do
+  for k in DEPTHS do
     IO.println s!"order {k} {(order k).map fun (c : Coord k) => s!"{c.1.val}:{kindName c.2}"}"
     IO.println s!"xstar {k} {(order k).map fun (c : Coord k) => xstarQ k c}"
     IO.println s!"grad {k} {(List.finRange (k + 1)).map fun (l : Fin (k + 1)) => gradExpQ k l}"
@@ -39,7 +39,7 @@ def _names(k: int) -> list[str]:
 def printed(tmp_path_factory) -> dict[tuple[str, int], list[str]]:
     """Lean's output per (quantity, k): the entries of the printed list."""
     path = tmp_path_factory.mktemp("lean") / "Statement.lean"
-    path.write_text(LEAN_PROGRAM, encoding="utf-8")
+    path.write_text(LEAN_PROGRAM.replace("DEPTHS", str(list(DEPTHS))), encoding="utf-8")
     proc = lean_file(path)
     assert proc.returncode == 0 and "error" not in proc.stdout, failure(proc)
     out = {}
