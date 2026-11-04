@@ -228,14 +228,43 @@ def test_readouts_keep_the_spectral_reading(key):
     assert DERIVED[key]["engine"]["uses"] != OLD[key]["readings"]["independent"]["engine"]["uses"]
 
 
+OLD_NOISE = "noise (shrinks like N^-1/2)"      # the uncalibrated 1.4x rule's label, replaced (findings 2026-10-25)
+# Re-run (`propagation_prereg.py derived-tp`) after the particle-noise test was calibrated: the old rule's noise rows,
+# real seed-random terms (A x's kept CLT fluctuation), now agree; the run also records the gradient rows `tp_rows`
+# keeps since the record was made.
+REGENERATED_TP = {"lora/sgd": {("delta", "y", 1), ("delta", "W_out", 1), ("delta", "y", 2), ("delta", "W_out", 2)}}
+# Still recorded under the old rule: a re-run needs 16 seed pairs of ~7-minute transformer runs per entry.
+STALE_NOISE = {"tied_unit_logits/sgd": {("delta", "unembed", 2)},
+               "transformer_tied_head/sgd": {("delta", "unembed", 2)}}
+
+
 @pytest.mark.parametrize("key", [k for k in sorted(DERIVED) if "tp" in DERIVED[k]])
 def test_tensor_programs_limit_verdicts_are_the_defaults(key):
     """The limit's verdicts on the derived reading are the old default's, row for row (recorded, not re-run: a limit run
-    takes minutes); the 'independent' reading is refused by the limit (its logits grow like r^1/2) wherever it differed."""
-    assert DERIVED[key]["tp"] == OLD[key]["readings"]["spectral"]["tp"]
+    takes minutes), except the re-run entries' rows in `REGENERATED_TP`; the 'independent' reading is refused by the
+    limit (its logits grow like r^1/2) wherever it differed from the old default."""
+    old = OLD[key]["readings"]["spectral"]["tp"]
+    if key in REGENERATED_TP:
+        before = {tuple(row[:3]): row for row in old if row[0] != "summary"}
+        after = {tuple(row[:3]): row for row in DERIVED[key]["tp"] if row[0] != "summary"}
+        assert before.keys() <= after.keys()
+        changed = {k for k in before if before[k] != after[k]}
+        assert changed == REGENERATED_TP[key]
+        assert all(before[k][5] == OLD_NOISE and after[k][5] == "agree" for k in changed)
+        assert {k[0] for k in after.keys() - before.keys()} == {"grad"}
+    else:
+        assert DERIVED[key]["tp"] == old
     independent = OLD[key]["readings"]["independent"]["tp"]
-    if independent != DERIVED[key]["tp"]:
+    if independent != old:
         assert any("grow like r^1/2" in str(row) or "limit of op kind" in str(row) for row in independent), key
+
+
+def test_the_old_noise_label_remains_only_in_rows_not_re_run():
+    """The derived section carries the old rule's noise label only in `STALE_NOISE` (the "old" section is the frozen
+    pre-registration, the old engine's output)."""
+    found = {key: {tuple(row[:3]) for row in entry["tp"] if row[5] == OLD_NOISE}
+             for key, entry in DERIVED.items() if "tp" in entry}
+    assert {key: rows for key, rows in found.items() if rows} == STALE_NOISE
 
 
 # ----- found after the rule changed (post hoc): a fine-grained MoE ----------------------------------------------------
@@ -284,15 +313,16 @@ def test_posthoc_changes_are_explained(key):
 def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name):
     """GQA's shared K / V over fixed kv heads (`expand`) and the stop-gradient head: the rows where the derived reading
     differs from the old one or is new. The Tensor Programs limit runs the graph (no op kind is refused) and the derived
-    reading's exponents agree with the limit's order at every row under SGD (a verdict other than 'agree' / noise / the
-    known zero-from-step-2 notes fails)."""
+    reading's exponents agree with the limit's order at every row under SGD (a verdict other than 'agree' / the known
+    zero-from-step-2 notes fails; without the particle-noise test, whose seed pairs would multiply the run's cost, no
+    row is excused as noise)."""
     case = {c.name: c for c in P.CASES}[name]
     from tensor_engine import Assumptions
-    rows = P.tp_rows(case, "sgd", Assumptions(**case.assumptions), **({"virtual": 64, "sample": 256}
-                                                                   if "stream" in case.base_depth else {}))
+    rows = P.tp_rows(case, "sgd", Assumptions(**case.assumptions), robust=0, **({"virtual": 64, "sample": 256}
+                                                                             if "stream" in case.base_depth else {}))
     verdicts = [str(row[5]) for row in rows]
     assert not any(v.startswith("limit of op kind") for v in verdicts), verdicts[:1]
-    bad = [v for v in verdicts if not (v == "agree" or "noise" in v or "agree" in v or "exactly zero" in v)]
+    bad = [v for v in verdicts if not (v == "agree" or "agree" in v or "exactly zero" in v)]
     assert bad == [], bad
 
 

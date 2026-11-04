@@ -17,6 +17,7 @@ less than Theta(1).
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 from dataclasses import replace
 from fractions import Fraction
@@ -25,7 +26,7 @@ import torch
 
 from experiments.tp_frozen_order import OUT, adapters, hand, pretraining_rules
 from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize
-from tensor_engine.tp.compare import convention, engine_orders, tp_orders, verdicts
+from tensor_engine.tp.compare import convention, engine_orders, particle_noise, tp_orders, verdicts
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Saturated
 
@@ -60,14 +61,15 @@ def arms(opt) -> dict:
     }
 
 
-def limit_model(d, opt, seed: int, tokens, targets, pre_targets, base, base_depth, lr, pre_steps, virtual: int = 64):
+def limit_model(d, opt, seed: int, tokens, targets, pre_targets, base, base_depth, lr, pre_steps, virtual: int,
+                sample: int):
     """The fine-tuning graph's limit: the pretrained base is trained first (its pretraining rules, adapters held),
     then frozen (`experiments.tp_frozen_order.limit_model` with eps -> 0)."""
     rules = parameterize(d, opt)
     pretrained, pre, d_pre, rules_pre = pretraining_rules(d, opt)
     merged = {name: rules_pre[name] if name in pretrained else rules[name] for name in d.graph.params}
     model = LimitModel(pre, d_pre, merged, opt, base, base_depth, base_lr=lr, base_eps=None, seed=seed,
-                       virtual=virtual)
+                       virtual=virtual, sample=sample)
     held = {name: model.hyper[name] for name in d.graph.params if name not in pretrained}
     for name in held:
         model.hyper[name] = replace(model.hyper[name], transform=None)
@@ -78,47 +80,47 @@ def limit_model(d, opt, seed: int, tokens, targets, pre_targets, base, base_dept
     return model
 
 
-def trace_rows(d, opt, opt_name, seed, steps, pre_steps, virtual):
+def trace_orders(d, opt, opt_name, steps, pre_steps, seed, fewer: int = 1) -> list:
+    """`tp_orders` of the fine-tuning limit at `LimitModel`'s default particle counts over ``fewer``."""
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
     pre_targets = torch.tensor([[5], [6], [0], [3]])
     base, base_depth = {"vocab": 8, "d_model": 16, "rank": 2}, {"stream": 2}
-    model = limit_model(d, opt, seed, tokens, targets, pre_targets, base, base_depth, LR[opt_name], pre_steps, virtual)
+    model = limit_model(d, opt, seed, tokens, targets, pre_targets, base, base_depth, LR[opt_name], pre_steps,
+                        LimitModel.VIRTUAL // fewer, LimitModel.SAMPLE // fewer)
     trace = model.train(tokens, targets, steps)
-    return [r for r in verdicts(tp_orders(trace, steps), engine_orders(d)) if not convention(r, d.graph)
-            and r.name != "stream"]
+    if trace.saturated is not None:      # `LimitModel.train` stops there and reports it
+        raise Saturated(trace.issues[-1])
+    return tp_orders(trace, steps)
 
 
-def run(opt_name: str, seed: int, steps: int, pre_steps: int) -> dict:
-    """Per arm, the verdict rows of the limit at 64 particles per unit width, each marked noise if the same order at a
-    quarter of the particles has a coefficient more than 1.6x larger: the Z-dot estimates of the frozen base's Gaussian
-    matrices leave an O(1) Monte Carlo term (coefficient ~ N^-1/2), which hides a real r^-1/2 change (a lazy arm's)."""
+def run(opt_name: str, seed: int, steps: int, pre_steps: int, pairs: int) -> dict:
+    """Per arm, the verdict rows of the limit, each marked noise where ``pairs`` seed pairs tell the particle error to
+    dominate it (`compare.particle_noise`): the Z-dot estimates of the frozen base's Gaussian matrices leave an O(1)
+    Monte Carlo term, which hides a real r^-1/2 change (a lazy arm's)."""
     opt = OPTS[opt_name]
     out = {}
     for label, d in arms(opt).items():
         info = {"issues": [str(i) for i in d.issues], "lazy": {k: str(v) for k, v in d.lazy().items()},
                 "params": {k: (str(r.sigma), str(r.mu)) for k, r in d.params.items() if r.mu is not None}}
         try:
-            rows, small = (trace_rows(d, opt, opt_name, seed, steps, pre_steps, v) for v in (64, 16))
+            replica = functools.partial(trace_orders, d, opt, opt_name, steps, pre_steps)
+            traced = replica(seed)
+            noise = particle_noise(traced, replica, seed, pairs)
         except (Saturated, RuntimeError) as e:     # a tensor outgrows what the limit can hold (a bounded map, the logits)
             out[label] = {**info, "rows": [], "blew_up": str(e)}
             continue
-        coarse = {(r.quantity, r.name, r.step): (r.tp, r.coef) for r in small}
-        table = []
-        for r in rows:
-            verdict = r.verdict
-            e2, c2 = coarse.get((r.quantity, r.name, r.step), (None, 0.0))
-            if r.tp is not None and e2 == r.tp and c2 > 1.6 * r.coef and r.verdict.startswith("TP"):
-                verdict = "noise (shrinks like N^-1/2)"
-            table.append((r.quantity, r.name, r.step, None if r.engine is None else str(r.engine),
-                          None if r.tp is None else str(r.tp), r.coef, verdict))
-        out[label] = {**info, "rows": table}
+        rows = [r for r in verdicts(traced, engine_orders(d), noise) if not convention(r, d.graph)
+                and r.name != "stream"]
+        out[label] = {**info, "rows": [(r.quantity, r.name, r.step, None if r.engine is None else str(r.engine),
+                                        None if r.tp is None else str(r.tp), r.coef, r.verdict) for r in rows]}
     return out
 
 
 def classify(r: dict, steps: int) -> str:
     """maximal / lazy / unstable from the rows after the degenerate first steps (step >= 3). A row is evidence only if
-    it is not noise (`run`); a lazy arm's (engine: some tensors change by r^-1/2) real changes are under the limit's noise
-    floor, so it is reported as lazy as claimed, not confirmed."""
+    it is not noise (`run`: any verdict, an agreeing one too, gives way to it; the lazy count is of all such rows); a
+    lazy arm's (engine: some tensors change by r^-1/2) real changes are under the limit's noise floor, so it is reported
+    as lazy as claimed, not confirmed."""
     if "blew_up" in r:
         return "unstable (the limit's own check: " + r["blew_up"] + ")"
     late = [row for row in r["rows"] if row[2] >= 3 and row[0] in ("delta", "update")]
@@ -137,6 +139,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--opts", nargs="+", default=["adam"])
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
+    ap.add_argument("--pairs", type=int, default=16, help="seed pairs of the particle-noise test")
     ap.add_argument("--steps", type=int, default=5)
     ap.add_argument("--pre-steps", type=int, default=3)
     ap.add_argument("--threads", type=int, default=2)
@@ -144,7 +147,7 @@ def main():
     torch.set_num_threads(args.threads)
     OUT.mkdir(parents=True, exist_ok=True)
     for opt_name in args.opts:
-        results = {seed: run(opt_name, seed, args.steps, args.pre_steps) for seed in args.seeds}
+        results = {seed: run(opt_name, seed, args.steps, args.pre_steps, args.pairs) for seed in args.seeds}
         (OUT / f"lora_limit_{opt_name}.json").write_text(json.dumps(results, indent=1))
         print(f"\n=== {opt_name}")
         for label in results[args.seeds[0]]:

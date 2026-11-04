@@ -7,7 +7,7 @@ from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT,
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
                                        READOUT_COHERENCE, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
-                                       VANISHING_Z_DOT, declared_positions)
+                                       Structure, VANISHING_Z_DOT, declared_positions)
 from tensor_engine.calculus import (ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
                                    Kronecker, Momentum, Orthogonal, Rotated)
 from tensor_engine.exponents import ONE
@@ -581,18 +581,20 @@ def test_executed_transforms_come_from_the_transform_classes():
     assert all(t.executable for t in executed_transforms())
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
     capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
-    assert capped.rank_for(mlp().params["W_h1"], None) == n(1)
+    assert capped.rank_for(mlp().params["W_h1"], param_geometry(mlp())["W_h1"]) == n(1)
     assert Grafted(Elementwise(), Kronecker(0.5, 0.25)).transposed() == Grafted(Elementwise(), Kronecker(0.25, 0.5))
 
 
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.dual import Dual
     from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
-                                        FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT,
-                                        orthogonal_saturated_branch)
+                                        FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, ORTHOGONAL_LINEAR_BRANCH,
+                                        RANK_ONE_GRADIENT, orthogonal_saturated_branch)
     common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal(rank="one").assumes == Orthogonal(rank=ONE).assumes == (RANK_ONE_GRADIENT, *common)
+    assert Orthogonal(rank=ONE).structure == Structure.ALIGNED
     assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
+    assert Orthogonal(branch="linear").assumes == (FLAT_SPECTRUM, ORTHOGONAL_LINEAR_BRANCH, ORTHOGONAL_INPUT_CAPTURE)
     assert Dual(rank=ONE).rank == "one" and Dual(rank=ONE).assumes == Orthogonal(rank="one").assumes
     assert Dual().assumes == Orthogonal().assumes
     full, grown = (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM), (FLAT_GRADIENT_SPECTRUM,)

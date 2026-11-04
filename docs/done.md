@@ -271,6 +271,29 @@
   refuted; α = ½ drift a finite-depth correction (TP agrees); L^-1/2 score read a forced corner; attention transport
   flat in L; desiderata solves hold bound variables at their terms and name a canonical minimal conflict.
   `docs/research/normalized_stream.md`; leftovers: todo item 1.
+- **PR #40 review rounds (2026-10-29).** A real TP check against `Structure.FLAT` (`tests/tp_checks.flat_failures`:
+  the finite gradient's participation slope in r against the counted rank's exponent, null-calibrated); slow memory
+  is refused for every counted rank; a fixed Muon rank, given or resolved, is polar; `Transform.input_law`, checked by
+  `capture.require_input_laws` outside the certificates; `UnitRMS(by="shape")` without a shape-fixed RMS
+  (`full_rank_rms` None) does not execute and states `NOMINAL_SHAPE_RMS`; tagged Gaussian parts with a finite check of unequal growing sides;
+  derived-source dims carried in the key.
+- **Tied-head `k_norm` first step explained (2026-10-25).** Pre-asymptotic: an r^0 per-head Stein term through ln_f
+  (findings 2026-10-25); the tied TP tests run at virtual 128 (seeds 0-3), where every row agrees. The INIT reading's
+  fix is open.
+- **Particle-noise verdict (2026-10-25).** `compare(robust=K)`: K seed pairs at N and N/4, a one-sided Student t
+  against "a resolved term" at ALPHA / (rows with an order) per row (`nulltest.particle_dominated`); a row a full-count
+  replica leads at a larger order is "unresolved" (that order still judged against the engine's), one a replica lacks
+  or a fewer-particle one leads higher is reported untested. Replaces the 1.4x cutoff everywhere.
+  Level measured only at nominal 0.05 on one boundary row (2/60); the per-row level is not. Replica seeds hash
+  (seed, k) (`compare.replica_seed`), so runs at different seeds share no replica.
+- **P0.5 Muon's Newton–Schulz branches and momentum rank (2026-10-25).** `Orthogonal(branch="linear")` derives the
+  rule past the absolute crossover a^(2K) (lr x r^1/2, same mu / eps; needs a derived diffuse input law); checked on
+  the shipped quintic, dense `orthogonalise` and the limit's core path, with the momentum history's t B P rank and
+  bounded lifted count (findings 2026-10-25).
+- **P0.5 growing-output TP fluctuations (2026-10-25).** Zero-LLN forward moments keep their CLT term per output
+  coordinate; grown matrices with several growing dims per side scale by each side's powers of r (copy_sum's W_c init
+  was r^-1/2 too small). Checked against finite width at init; copy_sum's step-1 W_c gap is relu's pre-asymptotic
+  mask (todo item 5).
 - **Integration train 3 (2026-10-29).** #16, #38, #36 and #34 in one branch: #38's init-map / grown-map routing is in
   the rule language (`rulelang.Acting`, `rules.acting_routes`; Lean keeps one propagated channel, decision B,
   `rulelang.lean.LEAN_CHANNELS`; superseded: the four-channel model, task 29). `lint` moved to `tensor_engine.linting`.

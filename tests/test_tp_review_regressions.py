@@ -6,6 +6,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.tp.gaussian import Parts
 from tensor_engine.tp.program import GrownMatrix, LimitModel
 from tensor_engine.tp.series import Scalar, Series, Term, smooth
 from tensor_engine.tp.tape import Layout, Node, Tape
@@ -101,7 +102,7 @@ def test_degree_zero_input_does_not_create_a_false_repeated_input_dependency(mon
     assert dependency not in result.terms[Fraction(0)].dependencies
 
     matrix = GaussianMatrix("matrix", 4, 4, 1.0, torch.Generator().manual_seed(31))
-    first = matrix.parts(result.coef(0), {}, dependencies=result.terms[Fraction(0)].dependencies)[0]
+    first = matrix.parts(result.coef(0), {}, dependencies=result.terms[Fraction(0)].dependencies).hat
     matrix.apply_t(first[0], first[1])
 
     def unexpected_zdot(*args, **kwargs):
@@ -109,12 +110,13 @@ def test_degree_zero_input_does_not_create_a_false_repeated_input_dependency(mon
 
     monkeypatch.setattr(matrix, "_zdot", unexpected_zdot)
     repeated = matrix.parts(result.coef(0), {}, dependencies=result.terms[Fraction(0)].dependencies)
-    torch.testing.assert_close(repeated[0][0], first[0])
+    torch.testing.assert_close(repeated.hat[0], first[0])
 
     active = smooth(lambda a, b: a + b, [independent, dependent], [1, 1])
     assert dependency in active.terms[Fraction(0)].dependencies
     dependent_matrix = GaussianMatrix("dependent", 4, 4, 1.0, torch.Generator().manual_seed(32))
-    dependent_first = dependent_matrix.parts(active.coef(0), {}, dependencies=active.terms[Fraction(0)].dependencies)[0]
+    dependent_first = dependent_matrix.parts(active.coef(0), {},
+                                             dependencies=active.terms[Fraction(0)].dependencies).hat
     dependent_matrix.apply_t(dependent_first[0], dependent_first[1])
     called = False
     original_zdot = dependent_matrix._zdot
@@ -172,7 +174,7 @@ def test_fresh_independent_input_omits_zdot_but_dependent_input_keeps_it(monkeyp
 
     monkeypatch.setattr(matrix, "_zdot", unexpected_zdot)
     independent = matrix.parts(fresh, {}, dependencies=frozenset())
-    assert len(independent) == 1
+    assert independent.dot is None
 
     called = False
 
@@ -184,7 +186,7 @@ def test_fresh_independent_input_omits_zdot_but_dependent_input_keeps_it(monkeyp
     monkeypatch.setattr(matrix, "_zdot", counted_zdot)
     dependent = matrix.parts(fresh + 0.1 * leaf, {}, dependencies={matrix.family(True)})
     assert called
-    assert len(dependent) == 2
+    assert dependent.dot is not None
 
 
 def test_same_order_components_share_one_linear_gaussian_application(monkeypatch):
@@ -200,10 +202,8 @@ def test_same_order_components_share_one_linear_gaussian_application(monkeypatch
 
     def linear_oracle(x, parity, transpose=False, dependencies=None):
         dependencies = frozenset(dependencies or ())
-        parts = [(2 * x, zhat_parity, frozenset())]
-        if opposite in dependencies:
-            parts.append((3 * x, zdot_parity, frozenset({opposite})))
-        return parts
+        dot = (3 * x, zdot_parity, frozenset({opposite})) if opposite in dependencies else None
+        return Parts((2 * x, zhat_parity, frozenset()), dot)
 
     monkeypatch.setattr(matrix.gauss, "parts", linear_oracle)
     acted = matrix.act(mixed, False)
@@ -321,8 +321,8 @@ def test_gaussian_conditioning_state_and_lookup_are_bounded(monkeypatch):
     assert len(matrix.fwd.repeat_controls) == 1
     assert calls <= 101
     repeated = matrix.parts(control.clone(), {}, dependencies=frozenset())
-    assert len(repeated) == 1
-    torch.testing.assert_close(repeated[0][0], control_output, rtol=0, atol=0)
+    assert repeated.dot is None
+    torch.testing.assert_close(repeated.hat[0], control_output, rtol=0, atol=0)
 
 
 def test_gaussian_repeat_after_opposite_family_is_numerically_idempotent():
@@ -337,9 +337,9 @@ def test_gaussian_repeat_after_opposite_family_is_numerically_idempotent():
     first = matrix.parts(repeated_input, {}, dependencies=frozenset())
     repeated = matrix.parts(repeated_input, {}, dependencies=frozenset())
 
-    assert len(first) == len(repeated) == 1
-    assert repeated[0][1:] == first[0][1:]
-    torch.testing.assert_close(repeated[0][0], first[0][0], rtol=0, atol=1e-12)
+    assert first.dot is None and repeated.dot is None
+    assert repeated.hat[1:] == first.hat[1:]
+    torch.testing.assert_close(repeated.hat[0], first.hat[0], rtol=0, atol=1e-12)
 
 
 def test_limit_detached_parameter_use_has_no_tape_gradient():

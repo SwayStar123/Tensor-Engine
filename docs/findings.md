@@ -227,7 +227,8 @@ before they are relied on.
   2026-10-10 are eps-dominated linear-regime evidence for those checked rows, not validations of normalized Adam or a
   claim about every Adam parameter. Momentum non-cancellation is explicit. Built-gradient exponents are conditional on
   the reported `BUILT_DERIVATIVE_ORDER` generic-operating-point assumption; a structurally vanishing primitive makes the
-  result undetermined. Not explained: tied-head `k_norm` and PR #5's damped mHC recovery.
+  result undetermined. Not explained: PR #5's damped mHC recovery. The tied-head qk-norm gains are not damped
+  asymptotically: a Stein term through ln_f gives an r^0 init gradient the INIT reading misses (2026-10-25).
 - **Engine exponents match the real computation.**
   - Contraction premises describe the shipped numeric path: an ideal strict bound is unresolved when float execution
     can attain one, and value-preserving primitive rules carry established bounds without changing them.
@@ -320,6 +321,9 @@ before they are relied on.
     the parameter's lr nor removes the stated capture contract. Normalised residuals join the learned-step-scaled
     branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
     width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
+  - Fixed-K Newton–Schulz is polar below an absolute rank a^(2K) ≈ 2.4e5 and linear above (`branch="linear"`: lr
+    x r^1/2, only on a derived diffuse input law); momentum lifts ~k* B P directions (k* ≈ 100 at 0.95), constant in
+    t and width (2026-10-25).
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
     architecture/input dependent and correlated routing, products and several KDA operations remain unknown. The
     dense-linear identity does not cover convolutional or shared-use gradients.
@@ -451,6 +455,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds](findings_log.md#2026-11-04--the-particle-noise-tests-power-on-the-dropout-residue-is-10-of-60-under-the-hashed-replica-seeds)
 - [Attention-mask zero parts not consistent with zero: W_v's between-sequence part at i.i.d. targets](findings_log.md#2026-11-03--attention-mask-zero-parts-not-consistent-with-zero-w_vs-between-sequence-part-at-iid-targets)
 - [Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds)
 - [A tied head's own-row term is derived; its coherent exponent holds only once d ≳ V](findings_log.md#2026-11-03--a-tied-heads-own-row-term-is-derived-its-coherent-exponent-holds-only-once-d--v)
@@ -520,6 +525,7 @@ before they are relied on.
 - [Trained transport is open: decoupling fails, and ReLU flip sets leave a square-root coupling](findings_log.md#2026-10-29--trained-transport-is-open-decoupling-fails-and-relu-flip-sets-leave-a-square-root-coupling)
 - [Alpha-half drift is a finite-depth correction; its lr non-linearity is a |lr| kink and a chord (heuristic)](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord-heuristic)
 - [Normalised-stream attention: the score read is a forced corner; transport is flat in depth](findings_log.md#2026-10-29--normalised-stream-attention-the-score-read-is-a-forced-corner-transport-is-flat-in-depth)
+- [Muon's FLAT premise fails wherever the counted rank grows at fixed B P](findings_log.md#2026-10-29--muons-flat-premise-fails-wherever-the-counted-rank-grows-at-fixed-b-p)
 - [Gain lr rests on attained step magnitude, not cotangent alignment](findings_log.md#2026-10-28--gain-lr-rests-on-attained-step-magnitude-not-cotangent-alignment)
 - [Desiderata split change bounds at their terms; infeasible solves name a canonical minimal conflict](findings_log.md#2026-10-28--desiderata-split-change-bounds-at-their-terms-infeasible-solves-name-a-canonical-minimal-conflict)
 - [SGD's batch and duration lr ignored heavy ball's gain](findings_log.md#2026-10-27--sgds-batch-and-duration-lr-ignored-heavy-balls-gain)
@@ -528,6 +534,10 @@ before they are relied on.
 - [Stochastic rounding competes with batch noise where round-to-nearest stalls](findings_log.md#2026-10-27--stochastic-rounding-competes-with-batch-noise-where-round-to-nearest-stalls)
 - [Accumulation error relative to the result does not need the condition number](findings_log.md#2026-10-27--accumulation-error-relative-to-the-result-does-not-need-the-condition-number)
 - [Range: unit scaling fixes stored weights but not gradients or updates](findings_log.md#2026-10-27--range-unit-scaling-fixes-stored-weights-but-not-gradients-or-updates)
+- [The tied head's qk-norm init gradient has an r^0 Stein term through the final norm](findings_log.md#2026-10-25--the-tied-heads-qk-norm-init-gradient-has-an-r0-stein-term-through-the-final-norm)
+- [The 1.4x noise cutoff called real seed-random terms noise](findings_log.md#2026-10-25--the-14x-noise-cutoff-called-real-seed-random-terms-noise)
+- [Muon's Newton–Schulz crossover is an absolute rank; momentum lifts a bounded number of lags](findings_log.md#2026-10-25--muons-newtonschulz-crossover-is-an-absolute-rank-momentum-lifts-a-bounded-number-of-lags)
+- [Growing-output CLT terms need per-source output axes, and their base correlation](findings_log.md#2026-10-25--growing-output-clt-terms-need-per-source-output-axes-and-their-base-correlation)
 - [Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree](findings_log.md#2026-10-25--every-recorded-paper-claim-is-tex-sourced-moonlights-muon-ngpts-scaling-vectors-and-adafactor-disagree)
 - [Routed sign coherence follows from per-position selection, balance and spread weights](findings_log.md#2026-10-24--routed-sign-coherence-follows-from-per-position-selection-balance-and-spread-weights)
 - [Lipschitz certificates under the derived rules](findings_log.md#2026-10-24--lipschitz-certificates-under-the-derived-rules)

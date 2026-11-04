@@ -27,10 +27,15 @@ centered Bernoulli variable with unequal probabilities is zero mean but not sign
 
 For a run of N tests the threshold is that of the epoch holding them, between sqrt(2 ln(2 N / ALPHA)) and the same at
 GROWTH times N, 5.9 to 6.6 at N = 1e6.
+
+A second test reads whole rows (`compare`'s ``robust``): is a row's leading term the limit's, or particle error
+(`particle_t`)? Its level is approximate, measured only at nominal 0.05 on one row (findings_log 2026-10-25).
 """
 from __future__ import annotations
 
 import math
+
+from scipy.stats import t as student
 
 ALPHA = 0.05            # family-wise false-alarm rate of a run: the chance that any zero-mean sum is read as a growing term
 FIRST_BUDGET = 4096     # entries the first epoch of a run may test
@@ -42,6 +47,35 @@ def threshold(tests: int, alpha: float) -> float:
     of independent symmetric terms exceeds it with probability at most alpha / tests, so with probability at least
     1 - alpha none does (union bound). It grows like sqrt(2 ln(tests / alpha)): 5.9 for 1e6 tests at alpha = 0.05."""
     return math.sqrt(2 * math.log(2 * max(tests, 1) / alpha))
+
+
+def particle_t(full: list[float], fewer: list[float], lam: float) -> float:
+    """The Student t over seed pairs of L = (lam + 1) q(N) - 2 q(N / lam), ``full`` and ``fewer`` a row's coefficients
+    (q their squares) over independent seeds at N and N / ``lam`` particles (-infinity for a negative mean the seeds
+    agree on exactly). With E q(N) = theta + w / N + u / N^2 + ... (theta the limit's mean square, 0 for a residue),
+    E L = (lam - 1)(theta - w / N) + (lam + 1 - 2 lam^2) u / N^2: the null, a resolved term, is theta >= w / N (a
+    positive u makes the test anti-conservative). Student's law assumes independent seeds and L near Gaussian."""
+    stats = [(lam + 1) * a * a - 2 * b * b for a, b in zip(full, fewer, strict=True)]
+    k = len(stats)
+    if k < 2:
+        raise ValueError("the particle-noise test needs at least two seed pairs")
+    mean = sum(stats) / k
+    spread = math.sqrt(sum((x - mean) ** 2 for x in stats) / (k - 1))
+    if spread == 0:
+        return -math.inf if mean < 0 else math.inf if mean > 0 else 0.0
+    return mean / (spread / math.sqrt(k))
+
+
+def particle_threshold(pairs: int, tests: int, alpha: float = ALPHA) -> float:
+    """`particle_dominated` calls a row at t below minus this: Student's t_(pairs - 1) quantile at alpha / ``tests``.
+    t is unbounded at every pair count, but a call needs L's seed mean beyond about threshold / sqrt(pairs) of its
+    seed sd (12.9 / 2 = 6.5 at 4 pairs over 100 rows, 4.1 / 4 = 1.0 at 16): few pairs detect only a near-exact L."""
+    return float(student.ppf(1 - alpha / tests, pairs - 1))
+
+
+def particle_dominated(full: list[float], fewer: list[float], lam: float, tests: int, alpha: float = ALPHA) -> bool:
+    """Whether the particle error is told to dominate a row's term (`particle_t`), ``tests`` the rows of its family."""
+    return particle_t(full, fewer, lam) < -particle_threshold(len(full), tests, alpha)
 
 
 def resolution_floor(z: float, terms: int) -> float:

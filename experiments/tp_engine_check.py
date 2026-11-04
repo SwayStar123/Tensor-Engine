@@ -63,7 +63,7 @@ def data(graph: Graph, base: dict):
     return torch.randint(0, vocab, (2, 4), generator=gen), torch.randint(0, out_dim, (2, 4), generator=gen)
 
 
-def check(name: str, opt: str, steps: int, virtual: int, sample: int, robust: bool):
+def check(name: str, opt: str, steps: int, virtual: int, sample: int, robust: int):
     build, base, base_depth = GRAPHS[name]
     g = build()
     o = OPTS[opt]
@@ -82,13 +82,14 @@ def main():
     ap.add_argument("--steps", type=int, default=3)
     ap.add_argument("--virtual", type=int, default=128)
     ap.add_argument("--sample", type=int, default=512)
-    ap.add_argument("--no-robust", action="store_true")
+    ap.add_argument("--robust", type=int, default=16, help="seed pairs of the particle-noise test (0: none; 16 is "
+                    "the count at which it fires on a known weak residue, `test_tp_limit`)")
     args = ap.parse_args()
     for name in args.graphs:
         for opt in args.opts:
             t0 = time.time()
             try:
-                d, rows = check(name, opt, args.steps, args.virtual, args.sample, not args.no_robust)
+                d, rows = check(name, opt, args.steps, args.virtual, args.sample, args.robust)
             except Exception as e:     # report and continue with the zoo
                 print(f"== {name} / {opt}: FAILED {type(e).__name__}: {e}")
                 continue

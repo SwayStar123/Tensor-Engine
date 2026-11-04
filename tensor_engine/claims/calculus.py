@@ -418,7 +418,8 @@ TANGENT_DUALITY = Claim(
 
 FLAT_SINGULAR_VALUE = Claim(
     name="flat_singular_value",
-    used_by="calculus._singular (full-rank block: ||G||_F spread over r = min(b_in, b_out) comparable singular values)",
+    used_by=("calculus._singular (full-rank block: ||G||_F spread over r = min(b_in, b_out) comparable singular "
+             "values), calculus.Orthogonal.entry (linear branch: the values of G / ||G||_F)"),
     statement=("If G = U diag(s, ..., s) V^T with r orthonormal columns in U and V (all r singular values "
                "equal, the 'comparable singular values' assumption), then s = ||G||_F / sqrt(r) (exact; "
                "this is `spectral_entry_scale` read the other way). Exponent: sing = frob - rank/2. The "

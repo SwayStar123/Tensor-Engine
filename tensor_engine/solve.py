@@ -1808,8 +1808,10 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             by_param[op.param.name] = tuple(dict.fromkeys(
                 by_param[op.param.name] + primitives.of(op).stated(op, d.assumptions) + support_stated(op)))
     from .calculus import ORTHOGONAL_INPUT_CAPTURE
-    from .capture import certificates
-    d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates)
+    from .capture import certificates, param_input_laws, require_input_laws
+    laws = param_input_laws(d, updates)
+    require_input_laws(d, optimizer, laws)
+    d.capture = certificates(d, optimizer, ORTHOGONAL_INPUT_CAPTURE, updates, laws)
     capture_stated = tuple(s for c in d.capture.values() for s in c.stated)
     used = tuple(s for assumptions in by_param.values() for s in assumptions if s.name not in HELD_KINDS)
     from .provenance import coherent_readouts     # cycle: provenance imports solve

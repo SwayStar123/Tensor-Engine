@@ -333,20 +333,27 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
    - Muon's rank regime (flat vs `rank="one"`): the engine side is done as an option (2026-10-03, T3):
      `Orthogonal(rank="auto")` reads R from `ParamGeometry.uses` (the componentwise max of its ops' hard use counts) and
      the regime follows from min(R, fan_in, fan_out), with no threshold. `Orthogonal()`'s default stays "full".
-     Open:
      ((a) decided 2026-10-23: the default stays "full"; "auto" would make every graph without declared `uses` rank
-     one, the opposite of real training (batch x sequence >> width); graphs that declare `uses` can opt in.)
-     (c) the momentum horizon: after t steps the filtered gradient's rank is at most t·B·P (1/(1 - momentum) is a
-     timescale, not a rank cap);
-     (d) growing-rank gradients under a flat spectrum eventually enter fixed-depth Newton–Schulz's linear branch
-     (normalised values ~ rank^-1/2 fall below 1/3.4445^5 ≈ 0.0021), where the update acts as a flat rank-R matrix.
-     Parked 2026-10-22 (attempt on `w-tpmuon-attempt`): derive the resulting rule and validate it on the executed
-     Newton–Schulz map and on the shipped default MUON in the MoE / grouped-stack TP tests; also open: a TP check
-     against `Structure.FLAT`;
-     (e) Shampoo / SOAP `rank="auto"` reads a fixed use count as full rank (`full_rank_gradient` stated), while
-     `Orthogonal(rank="auto")` reads it as rank one: align the two. Inputs from a fixed-size set (vocab < width
-     feeding a matrix) cap the rank too, unmodelled. `Grafted(..., Kronecker())`'s norm equivalence rests on
-     rank Θ(1) (Qiu et al.), unstated;
+     one, the opposite of real training (batch x sequence >> width); graphs that declare `uses` can opt in.) (c), (d)
+     and the TP check against `Structure.FLAT` are done (`docs/done.md`; FLAT fails wherever the counted rank grows at
+     the tests' fixed B P, findings 2026-10-29). Open:
+     - a TP test where B P grows with width, so FLAT can hold with a growing counted rank;
+     - the per-direction polar premise fails in the TP limit (findings 2026-10-25: grouped blocks from step 1, every
+       graph from step 2): derive whether a sub-a^-K tier can change an exponent (in the limit it carries a constant
+       share of the update);
+     - slow memory is rejected for every counted rank (`"one"`, a Mono, `"auto"`; `"full"` is saturated): R counts
+       one step's directions and the lifted count grows like 1 / (1 - momentum), an exponent of the memory clocks in
+       `parameterize`;
+     - `Orthogonal(branch="linear")` (crossover r ~ a^(2K) ≈ 2.4e5, absolute) is validated on the executed map only:
+       no dense run reaches it; at fixed K the polar default is a finite-range premise (exact only with
+       K >~ log r / (2 log a)); `UnitRMS(by="shape")` over it derives under `NOMINAL_SHAPE_RMS` but does not execute
+       (executed polar below a^(2K)); no executed-optimizer check that its lr gives a Theta(1) output change on an
+       injected sub-a^-K spectrum; a spectral `Dual` meets the same crossover but has no linear branch (it states the
+       polar premise);
+     - (e) Shampoo / SOAP `rank="auto"` reads a fixed use count as full rank (`full_rank_gradient` stated), while
+       `Orthogonal(rank="auto")` reads it as rank one: align the two. Inputs from a fixed-size set (vocab < width
+       feeding a matrix) cap the rank too, unmodelled. `Grafted(..., Kronecker())`'s norm equivalence rests on
+       rank Θ(1) (Qiu et al.), unstated;
    - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer iid-row statistics, fixed-depth single-input MLP
      hidden statistics for finite pseudo-Lipschitz test families, and fresh fixed-dimensional `GenX` readouts
      (including hidden transposes/reuse), with explicit covariance and a
@@ -363,17 +370,33 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      limit variances; multi-input history programs (k vectors per instruction);
      one SGD step (`sgd_fluctuation_expansion`, shared-weight update/readout terms); centered transpose statistics
      (`resampling_fluctuation_expansion`, projection/Ż fluctuations); Berry–Esseen (`conditional_be_step`, conditional
-     third moments and smoothing); growing-output moments,
-     and a nonzero LLN moment's own relative r^-1/2 correction (dropped). Parked 2026-10-22 (attempt on branch
-     `w-tpfluct-attempt`): growing outputs need per-term coordinate provenance that survives reductions, renames and
-     mixed shared/independent sources (e.g. U[j] B[i]); the attempt did not reach it without regressing delta-rule limits;
+     third moments and smoothing); growing-output moments
+     (the engine keeps their CLT term since findings 2026-10-25; unproved), and a nonzero LLN moment's own relative
+     r^-1/2 correction (dropped). Engine-side open:
+     - a sum reading a derived source with its base (sum_i Y_i^2 through S x S@i), or a map renaming a derived
+       source's axes, raises: the correlation is not carried;
+     - base sources are matched to axes by dim name: after growing-heads `merge` every d_model source reads as
+       varying along the merged coordinates (upstream d_model-only sources could give a wrong zero) and its VJP
+       drops them along heads; raising breaks every growing-heads transformer; fix: per-node renaming of sources;
+     - backward and update CLT terms drop all parity (`{}`); zero means parity cannot see are read as the LLN;
+     - unequal growing sides: W^T's Z-dot (2 skew) is not checked at finite width (its Gaussian part and the forward
+       Z-dot are);
+     - attention with heads and head_dim both growing raises in its backward (dq = ds_h k_hd reads W_q and W_q@heads);
+     - copy_sum with a growing slot matches finite width at step 1 only under the limit's relu mask
+       (`test_growing_slot_step_one_relu_mask_is_pre_asymptotic`: no Taylor correction for a nonsmooth map);
    - Damped first steps (`damping`, findings 2026-10-12; reporting the generic first-order assumption and structural
      unknowns is done).
      Open:
      - wire the opt-in observer (`experiments/damping_observation.py`) into both preregistered runners, then execute
        and report the committed damping-history protocol; no result is claimed;
-     - the tied head's `k_norm` step-1 update falls as r^-0.35 +- 0.06 (10 seeds; untied -0.49 as derived; findings
-       2026-10-10): find the init-gradient part the INIT reading misses under engine-scale damping;
+     - the INIT reading (`broadcast_parameter_means`, `training_only`) drops the per-copy Stein term that a normaliser
+       with a coherent radial cotangent (output read by an init-coherent contraction, e.g. a tied head) adds to a
+       broadcast gain's init gradient (findings 2026-10-25; derived; measured Theta(1) relative in width, ~L^-2 in the
+       coherent / incoherent ratio over depth, not derived). Derive the exponent in the general rule; then
+       `test_tied_qk_norm_damping_pins_the_init_reading_defect` changes (and the onset assertion in
+       `test_tied_head_logits_are_order_one_at_init`);
+     - TP tests run at virtual 64 for cost; a per-copy mean of ~0.1 sd sits near that null-test floor and is detected
+       by chance (findings 2026-10-25). Other virtual-64 verdicts are not audited for such weak means;
      - explain PR #5's damped mHC recovery; the Sinkhorn gate's structurally vanishing first derivative leaves its
        built term undetermined;
      - a statistic that isolates the built term once the retained one moves (g_k - g_1 does not).
@@ -397,11 +420,16 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        growing-axis scale; optimizer state beyond the first sign / Adam step is undetermined (P0.9, copy onset);
      - certified null test remains open: tape conditioning can couple particle rows and the carried global parity proves
        neither row independence nor conditional sign symmetry, while a first-order Edgeworth bound is invalid at V = 8;
-     - the robust rerun's "noise (shrinks like N^-1/2)" verdict in `tp/compare.py` uses an uncalibrated 1.4x
-       coefficient cutoff; it needs a null-calibrated test at the operating point;
+     - the particle-noise verdict is approximately null-calibrated (`nulltest.particle_dominated`, findings 2026-10-25):
+       at a shipped-path boundary row (a limit term of mean square w/N from held-out seeds plus the dropout logits'
+       residue, per entry) 2/60 at nominal 0.05 (t sd 0.83). Open: the level at the shipped per-row quantile ALPHA /
+       (rows with an order), hence any family-wise level; a distribution-free bound at few pairs (4 pairs call only an
+       L whose seed mean is ~6.5 seed sd, `particle_threshold`); power (10/60 on the dropout residue, findings
+       2026-11-04); re-run the tied transformers' `unembed` step-2 rows (`STALE_NOISE`, 16 pairs of 7-minute runs);
+     - `compare`'s `Row.floor` never reaches parameter-gradient rows: their sums are keyed `<param>__<layer>`,
+       matched against the row name without the layer suffix;
      - run the frontier replicas at P >= 64, V >= 8 and two or more training steps after deriving a fill-to-error bound;
-       re-measure the DeepSeek replicas; check Muon's rank structure against `Structure.FLAT` (class D is a documented
-       convention);
+       re-measure the DeepSeek replicas;
      - SGD sized by the largest gradient of the run is done (`ParamResult.grad_peak`, stated `SGD_PEAK`); open: the *tail*
        (a normalised scalar-times-vector read at the first position has E[1 / |o|^2] = infinity; the delta rule's output
        gradient is heavy-tailed, max / median 40-2500 over (position, head) vectors, largest at the first position, and
@@ -694,6 +722,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
    5. **P0.8.5 completed; see `done.md`.**
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.
+   - `test_score_clip_coalesces_shared_component_parameters_and_clips_exactly` is seeded (0); unseeded it failed for
+     9 of 60 seeds (2026-10-30): find why the clip is inexact there;
    - Lean layout, now with the rules lead (P0.8 import layout; T13 / T14 are done):
      - L4 / L5: module merges (RuleCheck, TrainedRules, the Witness chains; one Axioms module);
      - LC3: Coefficients' per-file controls;

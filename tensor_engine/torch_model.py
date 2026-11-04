@@ -45,6 +45,12 @@ from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
 
 
+class AxisRatios(dict):
+    """Scaling-axis ratios (`Shape.ratios`), 1 for axes not given."""
+    def __missing__(self, key):
+        return 1.0
+
+
 @dataclass
 class Shape:
     base: Mapping[str, int]          # base size per dim name

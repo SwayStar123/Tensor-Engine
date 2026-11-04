@@ -10,15 +10,9 @@ from __future__ import annotations
 import torch
 
 from . import BASE_EPS
-from ..torch_model import GraphModel, Shape, param_groups
+from ..torch_model import AxisRatios, GraphModel, Shape, param_groups
 from ..validate import _mean_loss
 from ..torch_optim import DEFAULT_EPS, EngineOptimizer
-
-
-class _Ones(dict):
-    """Axis ratios, 1 for axes not given."""
-    def __missing__(self, key):
-        return 1.0
 
 
 def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, tokens, targets, steps: int, *,
@@ -30,7 +24,7 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
     None: the damping-free limit, run at `torch_optim.DEFAULT_EPS` (times each rule's eps exponent).
     """
     torch.manual_seed(seed)
-    model = GraphModel(graph, derivation, rules, Shape(base, _Ones(ratios), base_depth or {}))
+    model = GraphModel(graph, derivation, rules, Shape(base, AxisRatios(ratios), base_depth or {}))
     groups = param_groups(model, base_lr, DEFAULT_EPS if base_eps is None else base_eps, optimizer=optimizer,
                           base_betas=betas)
     opt = EngineOptimizer(groups, momentum=momentum)

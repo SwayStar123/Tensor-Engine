@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-04 — The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds
+
+`compare(robust=16)` at the dropout test's operating point (64 particles per unit, a 256-coordinate sample) flags the
+logits' fresh-mask residue in 10 of 60 held-out draws (inputs and seeds 100-159), against 27 of 60 recorded under the
+earlier replica-seed layout; nothing else is flagged, no replica leads a row at a larger order, and the family is the
+49 rows with an order in every draw (none untested). At 4 pairs the per-row quantile is t_3 at 0.05 / 100 = 12.9: a
+call needs L's seed mean beyond ~6.5 seed sd (`nulltest.particle_threshold`). The level at the shipped per-row quantile
+stays unmeasured, so no family-wise level is claimed. The continuous statistic separates the residue cleanly where
+the call does not: its t is -2.94 on average over draws 100-129 (sd 0.98), against -0.18 (sd 0.82, the 60 trials of
+its level test) at the null's boundary.
+
 ## 2026-11-03 — Attention-mask zero parts not consistent with zero: W_v's between-sequence part at i.i.d. targets
 
 `test_attention_mask_signals` now decides its pins by rule from the calibration block (10,000 hashed seeds), checked on
@@ -1186,6 +1197,15 @@ T = 4): suffix-max log-log slopes for L = 16 to 256 lie in [−.025, +.064], so 
 fixed-step control fires at n = 64 (5.9 SE) but only weakly at n = 32 (2.3 SE). Observation, not proof; the n = 32 rise
 from L = 64 to 256 (+1.6 SE) is unresolved. `normalized_stream.md`, "Attention blocks", "The score read".
 
+## 2026-10-29 — Muon's FLAT premise fails wherever the counted rank grows at fixed B P
+
+At finite widths r = 8, 32 the participation ratio (sum s^2)^2 / sum s^4 of the matrix Newton–Schulz receives stays at
+~2-8 (below the rank cap t B P), with slope 0.0-0.2 in r, for every matrix whose counted rank min(R, fan_in, fan_out)
+grows: MLP W_h1 (rank "full"), the MoE's expert and shared matrices, the grouped stack's W_q / W_block / W_o, the
+grouped heads' W_o. Flat Gaussian nulls at the same shapes read 1.0 +- 0.1; fixed counted ranks pass. This is the
+finite-width face of the W_h1 update-row disagreement (engine n^-1/2, limit n^-1): at fixed B P, `rank="full"`
+over-counts and `rank="auto"` (R = uses) is the matching declaration.
+
 ## 2026-10-28 — Gain lr rests on attained step magnitude, not cotangent alignment
 
 Refines 2026-10-15 "Cross-entropy gain-lr correction leaves trained weights open". No coefficient reads cotangent
@@ -1279,6 +1299,75 @@ factors are not modelled. Under the instantaneous-square law at rates 1e-4 / 1e-
 v. `d.forward` reads a zero-init bias's output at its trained scale (b_out: 1, not n^-1/2 at init). Executed fp16 / fp8
 (3 seeds): 193 asserted onsets (70 overflow) agree within one grid step, 0 disagreements, fp32 null 0; the Gaussian
 entry law fails on readout tensors (17 listed rows).
+
+## 2026-10-25 — The tied head's qk-norm init gradient has an r^0 Stein term through the final norm
+
+The tied model's `k_norm` step-1 slope (r^-0.35 +- 0.06; untied -0.49) is pre-asymptotic, not damping. Derived: each
+head's gain gradient X_h has a Stein mean, because the downstream gradient depends on the head's own stream term beta
+W_o,h o_h. RMSNorm's curvature turns the radial cotangent into an isotropic term -(y.u) sqrt(n)/|h|^2. For a linear
+consumer, y.u = logits . dL/dlogits, Theta(|y||u|) when that contraction is init-coherent (the tied head). The mean is
+then a fixed fraction of the per-head sd, and the sum over n heads has an r^0 part. Measured (`python -m
+experiments.tied_knorm`, 10 seeds; `--ratios 256 --seeds 4`): the coherent part is flat over r = 64..256 (per-layer mean
+square ~2.5e-4, about 0.1 per-head sd); the incoherent part falls like r^-1; crossover r ~ 60. |cos(y, u)| at ln_f is
+0.41 at r = 1..64 (untied 0.3 r^-1/2). Nulls (`--case untied`, `--case tied_no_final_norm`): coherent part consistent
+with 0. The two-term series gives slopes -0.42 (r = 1..64) and -0.32 (16..64); measured -0.41 / -0.35. Depth (`--ratios
+64 --depth L --seeds 6`, L = 2..16): the coherent / incoherent ratio falls about like L^-2 (measured, consistent with
+one more branch multiplier). TP limit (`--limit`, 6 seeds): the mean sits near the null test's floor (~ z / sqrt(m), z ~
+5-6), so detection is by chance. At virtual 64 the r^0 term is present in 14 of 24 gain entries and the tied `compare`
+update rows agree at 4 of 8 seeds; at 128 it is present in 24 of 24 and every row agrees at 8 of 8 (each gain's stronger
+layer has mean |T| / z 1.13-1.44 over its 8 entries). Layer coefficients at virtual 128-256 are 0.016-0.024 /
+0.008-0.014 (finite 0.019 / 0.012). The engine's training-scale rules (r^0) are right. Its INIT reading (`training_only`
+broadcast means) is wrong here, so `damping` still calls these gains damped (todo item 5; pinned by
+`tests/test_damping.py`).
+
+## 2026-10-25 — The 1.4x noise cutoff called real seed-random terms noise
+
+The robust rerun called a row noise when one run at N/4 particles had a 1.4x larger coefficient. A real term can be
+random over seeds (LoRA's kept A x fluctuation), so a single pair is no test: the recorded LoRA SGD noise verdicts
+(`delta` of `y`, `W_out`, steps 1-2) are false alarms and agree on re-run. Its replacement
+(`nulltest.particle_dominated`) raises no alarm in 3 independent 16-pair runs of that case (a smoke check: those rows
+lie far inside the null), fires on the dropout logits' fresh-mask residue in 27 of 60 independent draws, and overrides
+agreeing rows too: an unresolved term is no evidence of agreement. At the null's boundary on the shipped path (a fixed
+limit term of mean square theta = w/N, w/N by Richardson on 320 held-out seed pairs, added per entry to the dropout
+logits' residue, so the cross term is the shipped one) the O(1/N^2) bias is small (u/N^2 0.6-1.8% of w/N) and the rate
+at nominal 0.05 is 2/60 (mean t -0.18 +- 0.11, sd 0.83 against Student's 1.07; a constant term: 3/60, sd 1.11). An
+earlier 5/80, sd 1.27-1.35, came from adding theta to the squared coefficient (no cross term) with w estimated on the
+tested draws; it does not reproduce. The level at the per-row quantile ALPHA / (rows tested) is not measured.
+
+## 2026-10-25 — Muon's Newton–Schulz crossover is an absolute rank; momentum lifts a bounded number of lags
+
+The shipped quintic keeps a flat rank-r spectrum (values r^-1/2) in its polar band (`spectrum_status`: five
+iterations still lift values somewhat below a^-K) up to r ≈ 4.45e5 and
+maps it to a^K r^-1/2 (1 + c/r), c = (b/a)(a^(2K) - 1)/(a^2 - 1) ≈ -3.0e4, beyond (log-slope -1/2 within 2e-3 over
+r = 2.4e7–1e9); dense `orthogonalise` and the limit's `newton_schulz_core` run the same map. The crossover
+a^(2K) ≈ 2.35e5 is a rank, not an exponent: polar is asymptotically exact only with K >~ log r / (2 log a), so at
+fixed K it is a finite-range premise. The default stays polar; `Orthogonal(branch="linear")` is the asymptotic rule
+(a^K G/||G||_F, same mu and eps, lr larger by r^1/2, fixed counted rank polar). It needs a derived diffuse input law:
+a frame caps the gradient's rank, and a shared mean gives a direction with a Theta(1) share of ||G||_F^2, which the
+quintic lifts and an lr r^1/2 larger would blow up. Every grown matrix of the shipped MLP and transformer reads a
+frame or a mean, so the branch is refused there (a generic `Transform.input_law`, checked by
+`capture.require_input_laws`). On a dense tanh MLP (diffuse) it derives, and against the
+finite-rank TP limit the next layer's input grows like r^1/2.
+
+In the TP limit (B P <= 16) every first-step Muon gradient of the MLP and the MoE is polar, as the engine states. In the
+grouped stack, the per-head blocks and the fixed batched blocks the spectrum decays: one or two of ~10 values lie below
+a^-K already at step 1. From step 2 the momentum history over the same batch adds directions at 1e-6–1e-4 of the leading
+ones, below a^-K, so the per-direction polar premise fails there; they carry ~0.3% of the MLP hidden update's energy
+(bounded by a^(2K) times their gradient energy). Every update is flat over its values >= 7/2500.
+
+After t steps the filtered gradient has rank <= t B P (reached with fresh orthonormal directions), but at momentum
+0.95 its geometric weights lift only k* lags, independent of t and width and falling strictly with B P: 102 at
+B P = 1, 88 at 4, 75 at 16. So `rank="auto"`'s R = uses is right as an exponent, with a large constant: with fresh
+data a step lifts ~k* B P directions, so the switch to full rank comes at B P ~ width / k*. Slow memory
+(k* ~ 1/(1 - momentum)) is rejected for every counted rank, explicit or `auto`, since R counts one step.
+
+## 2026-10-25 — Growing-output CLT terms need per-source output axes, and their base correlation
+
+A zero-LLN moment Y_i = sum_j f_ij is, per coordinate, a global variable of the draws it sums over: a source enters it
+freshly only along output axes the source varies along. Re-keying each source of the CLT term to those axes makes a
+later sum a CLT along fresh axes and an LLN along shared ones (U_j(1 + B_i), U_j B_i); finite sums at n = 32 and 256
+match the leads 1, 3/2, 1. The derived source stays correlated with its base: sum_ij S_ij x_j Y_i = sum_i Y_i^2 has
+lead 2, while parity reads S x S@i as odd (lead 3/2). Such sums, and maps renaming a derived source's axes, raise.
 
 ## 2026-10-25 — Every recorded paper claim is TeX-sourced; Moonlight's Muon, nGPT's scaling vectors and Adafactor disagree
 
