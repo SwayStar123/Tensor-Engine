@@ -104,16 +104,12 @@ class NoPlacement:
 
 
 def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> list[Placement] | NoPlacement:
-    """Where ``derivation`` (`derive_for` under ``optimizer``) carries fixed multipliers' difference from derived ones
-    in parameters' rules: its graph again with every fixed multiplier of a whole output freed
-    (`Primitive.output_factor`) but on a parameter's single use (there multiplier and parameter scale trade one for
-    one, the parameterization's own gauge), derived again with ``derivation``'s own arguments. A tied parameter all of
-    whose uses carry fixed or free multipliers, one at least fixed, keeps one fixed (only the product of its scale and
-    its uses' multipliers is otherwise determined), each in turn; the difference is moved along that trade so the
-    parameter's own scale does not change. The choices that find placements must agree. One
-    `Placement` per component of the loss's rescalings (the multipliers, fixed and free, as coordinates) the two
-    derivations differ along. A freed graph the solve leaves unbounded finds none; any other `derive_for` failure
-    propagates."""
+    """One `Placement` per component of the loss's rescalings (multipliers as coordinates) along which ``derivation``
+    (`derive_for` under ``optimizer``) differs from its graph re-derived with its own arguments and every fixed
+    whole-output multiplier (`Primitive.output_factor`) freed, except on a parameter's single use (there multiplier and
+    scale trade: the parameterization's own gauge). A tied parameter whose uses all carry multipliers keeps one fixed,
+    each in turn, its difference moved onto its uses; the choices that find placements must agree. A freed graph the
+    solve leaves unbounded finds none; any other `derive_for` failure propagates."""
     graph = derivation.graph
     uses: dict[str, list[Op]] = {}
     for op in graph.ops:
