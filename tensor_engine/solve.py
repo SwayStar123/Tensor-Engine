@@ -354,10 +354,10 @@ class Derivation(DesiderataReport):
         along = {key: tuple(c for c in found if c.axis == axis) for key, found in self.crossovers.items()}
         return {key: found for key, found in along.items() if found}
 
-    def crossed_along(self, axis: str, widest: float) -> dict[tuple[str, str], tuple[Crossover, ...]]:
-        """The "below" crossovers along ``axis`` a measurement up to ratio ``widest`` passes (`Crossover.max_ratio`
-        under it, or unknown): past them the row's derived exponent does not hold, so it bounds nothing there."""
-        along = {key: tuple(c for c in found if c.holds == "below" and ((m := c.max_ratio()) is None or widest > m))
+    def crossed_along(self, axis: str, ratios) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+        """The crossovers along ``axis`` a measurement over ``ratios`` crosses (`Crossover.crossed_by`): there the row's
+        derived exponent does not hold, so it bounds nothing over them."""
+        along = {key: tuple(c for c in found if c.crossed_by(min(ratios), max(ratios)))
                  for key, found in self.crossovers_along(axis).items()}
         return {key: found for key, found in along.items() if found}
 
@@ -1808,7 +1808,6 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
                 init: dict[str, Mono | str] | None) -> Derivation:
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
-    from .calculus import RANK_READING
     readings = _rank_crossovers(d, optimizer, geometry)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
@@ -1845,8 +1844,8 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
         by_param[name] = tuple(dict.fromkeys(by_param.get(name, ()) + regimes))
-    for name in readings:
-        by_param[name] = tuple(dict.fromkeys(by_param[name] + (RANK_READING,)))
+    for name, stated in readings.items():
+        by_param[name] = tuple(dict.fromkeys(by_param[name] + stated))
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
@@ -1865,9 +1864,10 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     return d
 
 
-def _rank_crossovers(d: Derivation, optimizer, geometry) -> tuple[str, ...]:
+def _rank_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
     """Record in ``d`` the crossovers of the trained parameters' rank readings (`Optimizer.rank_reading`) at each use's
-    change row, closed like the rules' (`_rests_on`); the parameters that read one (`_derive_for` states it at each)."""
+    change row, closed like the rules' (`_rests_on`); what each parameter's reading rests on (`_derive_for` states
+    it)."""
     readings = {name: reading for name, p in d.graph.params.items()
                 if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
     own: dict[tuple[str, str], tuple] = {}
@@ -1878,7 +1878,7 @@ def _rank_crossovers(d: Derivation, optimizer, geometry) -> tuple[str, ...]:
     for key, found in _rests_on(d.graph, own, d.assumptions).items():
         if key[0] in ("forward", "delta"):
             d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
-    return tuple(readings)
+    return {name: reading.stated for name, reading in readings.items()}
 
 
 def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:

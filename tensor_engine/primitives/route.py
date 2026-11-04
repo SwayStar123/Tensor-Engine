@@ -170,9 +170,7 @@ class Route(Primitive):
             if over.base_size is None and over.name not in missing:
                 missing.append(over.name)
             raise ValueError(f"route {name}: exact reference size is required for dimensions {', '.join(missing)}")
-        if support_base > over.base_size:
-            raise ValueError(f"route {name}: reference k = {support_base} exceeds {over} = {over.base_size}")
-        exposure = Exposure(k - over.size, Fraction(support_base, over.base_size))
+        exposure = _exposure(name, k, over, support_base)
         out = graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
                         normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
                         exposure_scale=exposure.scale, exposure_constant=exposure.constant)
@@ -339,6 +337,31 @@ class Route(Primitive):
 
 
 ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant")
+
+
+def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> Exposure:
+    """A route's exposure k / N: growth k / ``over``, constant the reference k over ``over``'s base size."""
+    if top_base > over.base_size:
+        raise ValueError(f"route {name}: reference k = {top_base} exceeds {over} = {over.base_size}")
+    return Exposure(k - over.size, Fraction(top_base, over.base_size))
+
+
+def reference_top(op: Op) -> int:
+    """Route ``op``'s reference k: its top Dim's base size, else the k its exposure was built with."""
+    top = op.attrs["top_dim"]
+    return top.base_size if top is not None else int(op.attrs["exposure_constant"] * op.inputs[0].dims[0].base_size)
+
+
+def rebase_routes(graph: Graph, mono_tops: dict[str, int]) -> None:
+    """Re-derive every route's exposure at its dims' current base sizes, and its members' (`refresh_routed_support`);
+    ``mono_tops``: the reference k of each route (by output name) whose top is a Mono (`reference_top`)."""
+    for op in graph.ops:
+        if op.kind == Route.kind:
+            top = op.attrs["top_dim"]
+            exposure = _exposure(op.output.name, op.attrs["top"], op.inputs[0].dims[0],
+                                 top.base_size if top is not None else mono_tops[op.output.name])
+            op.attrs.update(exposure_scale=exposure.scale, exposure_constant=exposure.constant)
+    refresh_routed_support(graph)
 DENSE = "dense"
 
 

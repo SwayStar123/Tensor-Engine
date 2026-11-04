@@ -78,12 +78,23 @@ class Crossover:
             return 0.0
         if self.kind == "alternatives" or self.crossover is None:
             return self.crossover
+        if gap < 0:
+            raise ValueError(f"{self}: an above crossover of {self.kind} terms whose dropped exponent exceeds the "
+                             "leading one has no minimum ratio")
         return self.crossover * (gap / tolerance - 1) ** (1 / (self.power * gap))
 
     def max_ratio(self) -> float | None:
         """The ratio along the axis up to which the derived exponent holds: the crossover of a "below" one (None:
         unknown), unbounded for an "above" one."""
         return self.crossover if self.holds == "below" else math.inf
+
+    def crossed_by(self, lowest: float, widest: float) -> bool:
+        """Whether ratios from ``lowest`` to ``widest`` reach where the derived exponent does not hold (unknown: they
+        may): past a "below" one (`max_ratio`), or before an "above" one of alternatives (a max or min: below it the
+        other term is all of it, `min_ratio`). An "above" identity's dropped term only fades: a finite-size bias."""
+        if self.holds == "below":
+            return (high := self.max_ratio()) is None or widest > high
+        return self.kind == "alternatives" and (self.crossover is None or lowest < self.crossover)
 
     @property
     def stated(self) -> tuple[Stated, ...]:

@@ -7,7 +7,7 @@
   counts, blocks and joint-ray ties; defaults are "full" (NorMuon / AdaMuon presets too); `USES_RANK` is gone; routed
   members read their k/N share of R; conformance declares its measured counts. Measured on Muon / Dual / Shampoo /
   SOAP, dense and fixed-vocab, both sides (`tests/test_rank_regime_measured.py`). Grafts need no Θ(1) stable rank (Qiu
-  et al.'s full-rank graft lr recorded as a disagreement in `tests/references.py`).
+  et al.'s graft lr recorded at rank one, inside its premise).
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the

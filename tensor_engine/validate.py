@@ -257,21 +257,59 @@ def _mean_loss(graph, logits, targets, batch: int):
 
 
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):
-    """A copy of ``graph`` with a measurement's base counts declared: each dim's ``base`` size, each stream's
-    ``base_depth`` blocks, each matrix use's outer-product terms per step (``batch`` x ``seq`` positions times its
-    `input_set.further_uses`' base sizes). A rank "auto" is then read at the measured counts (`calculus.read_rank`)."""
+    """A copy of ``graph`` with a measurement's base counts declared: each dim's ``base`` size (a fixed dim's exact
+    extent must agree), each route's exposure re-derived at them (`route.rebase_routes`), each stream's ``base_depth``
+    blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
+    its `input_set.further_uses`' base sizes). A rank "auto" is then read at the measured counts
+    (`calculus.read_rank`)."""
     from .input_set import further_uses
-    g = deepcopy(graph)
-    for d in g.dims.values():
-        object.__setattr__(d, "base_size", base[d.name])     # shared by every tensor and param using it
+    from .primitives.route import Route, rebase_routes, reference_top
+    for d in graph.dims.values():
+        d.validate_extent(base[d.name])
+    mono_tops = {op.output.name: reference_top(op) for op in graph.ops
+                 if op.kind == Route.kind and op.attrs["top_dim"] is None}
+    g = deepcopy(graph, {id(d): replace(d, base_size=base[d.name]) for d in graph.dims.values()})
+    rebase_routes(g, mono_tops)
     g.base_depths = dict(base_depth)
     g.base_uses = {}
     for op in g.ops:
         if op.param is not None and of(op).applies_matrix and len(op.inputs) == 1:
             further = further_uses(op)
             if further is not None:
-                g.base_uses[op.output.name] = batch * seq * math.prod(d.base_size for d in further)
+                g.base_uses[op.output.name] = (_lead_entries(g, op.inputs[0], batch, seq)
+                                               * math.prod(d.base_size for d in further))
     return g
+
+
+def _lead_entries(graph, x, batch: int, seq: int) -> int:
+    """The entries per feature slot of ``x`` `GraphModel` executes at the base: the product of its physical layout's
+    lead (non-feature) axes, "batch" ``batch``, the sequence (`Graph.seq`) ``seq``, an exact extent itself. Without
+    a recorded layout: (batch, positions), or (batch, queries, keys) for pairwise scores
+    (`base.pairwise_contractions`); axes it cannot count raise."""
+    from .primitives.base import pairwise_contractions
+    layout = x.physical_layout
+    if layout is None:
+        contractions = pairwise_contractions(x)
+        counted = [op.output.name for op in contractions if "position_count" in op.attrs]
+        if counted:
+            raise UnsupportedMeasurementError(f"{x.name}: pairwise scores of {counted}, whose keys have their own "
+                                              "count expression: their entries per step are not counted at the base")
+        return batch * seq * (seq if contractions else 1)
+    lead = layout[:len(layout) - len(x.dims)]
+    if tuple(layout[len(lead):]) != x.dims:
+        raise UnsupportedMeasurementError(f"{x.name}: physical layout {layout} does not end in its dims {x.dims}")
+    count = 1
+    for axis in lead:
+        if isinstance(axis, str) and axis == "batch":
+            count *= batch
+        elif isinstance(axis, Mono) and axis == graph.seq:
+            count *= seq
+        elif isinstance(axis, int) and not isinstance(axis, bool):
+            count *= axis
+        else:
+            raise UnsupportedMeasurementError(f"{x.name}: lead axis {axis!r} of its physical layout {layout} has no "
+                                              "count at the measurement's base")
+    return count
 
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
@@ -414,7 +452,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
     ray = {axis: Fraction(1)}
     unsound = {k: v for source, kinds in ((d, ("forward", "delta")), (grads, ("grad", "param")))
                for k, v in source.unsound_along(ray).items() if k[0] in kinds}
-    crossed = d.crossed_along(axis, max(ratios))
+    crossed = d.crossed_along(axis, ratios)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -448,8 +486,8 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
             raise ValueError(f"{quantity} {name}: the derivation's exponent rests on rule requirements violated along "
                              f"{axis}, so bounds nothing: {[v.issue for v in unsound[key]]}")
         if key in crossed:
-            raise ValueError(f"{quantity} {name}: measured past a crossover below which the derived exponent holds, "
-                             f"so it has none over ratios {tuple(ratios)}: {'; '.join(map(str, crossed[key]))}")
+            raise ValueError(f"{quantity} {name}: measured across a crossover of its derived exponent, so it has none "
+                             f"over ratios {tuple(ratios)}: {'; '.join(map(str, crossed[key]))}")
         # the engine's slope over the same range (an envelope's slope can vary along the axis)
         engine = float(np.polyfit(np.log(np.array(ratios, dtype=float)),
                                   [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])

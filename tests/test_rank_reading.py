@@ -9,6 +9,7 @@ from dataclasses import replace
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine.assumptions import BALANCED_EXPOSURE
 from tensor_engine.calculus import (ADAM, RANK_READING, Assignment, Chain, Elementwise, Grafted, Kronecker,
                                     Orthogonal, Rotated, Sphere, Wrapper, read_rank)
 from tensor_engine.dual import Dual
@@ -96,8 +97,12 @@ def test_a_rank_crossovers_ratio_bounds_the_side_its_exponent_holds_on(base_uses
         gap = abs(float(c.leading - c.dropped))
         if c.holds == "above":
             assert c.leading < c.dropped and c.min_ratio(gap / 2) == c.crossover > 1 and c.max_ratio() == math.inf
+            assert c.crossed_by(c.crossover / 2, c.crossover) and not c.crossed_by(c.crossover, 2 * c.crossover)
+            with pytest.raises(ValueError, match="dropped exponent exceeds the leading one"):
+                replace(c, kind="identity").min_ratio(gap / 2)
         else:
             assert c.leading > c.dropped and c.min_ratio(gap / 2) == 0.0 and c.max_ratio() == c.crossover > 1
+            assert c.crossed_by(1, 2 * c.crossover) and not c.crossed_by(1, c.crossover)
         assert c.min_ratio(gap) == 0.0
 
 
@@ -274,7 +279,8 @@ def _moe_graph(base_uses: int, experts_grow: bool = False):
 def test_a_routed_member_reads_its_share_of_the_uses(base_uses):
     """An expert's gradient sums over the k / N of the positions that select it (the route's exposure): R is that
     share of the uses, so 4 * FEW uses at top-2 of 8 read FEW (R the smallest), 4 * MANY read MANY ("full"). The
-    router's one matrix spans the members: its gradient sums over every use."""
+    router's one matrix spans the members: its gradient sums over every use. The share rests on the route's balance
+    (`BALANCED_EXPOSURE`), stated with the reading."""
     graph = _moe_graph(base_uses)
     gate = next(op for op in graph.ops if op.param is not None and op.param.name == "gate")
     assert "support_over" in gate.attrs and param_geometry(graph)["gate"].routed == (None,)
@@ -285,7 +291,12 @@ def test_a_routed_member_reads_its_share_of_the_uses(base_uses):
     assert share in (FEW, MANY) and geometry.uses + op.attrs["exposure_scale"] == geometry.uses
     rank, crossings = _expected(replace(geometry, base_uses=int(share), routed=()))
     assert read_rank(geometry).rank == rank and read_rank(geometry).base == min(share, FAN)
-    assert _rank_crossovers(derive_for(graph, Chain(Orthogonal(rank="auto"))), "up") == crossings
+    assert read_rank(geometry).stated == (RANK_READING, BALANCED_EXPOSURE)
+    assert read_rank(param_geometry(graph)["gate"]).stated == (RANK_READING,)
+    derivation = derive_for(graph, Chain(Orthogonal(rank="auto")))
+    assert _rank_crossovers(derivation, "up") == crossings
+    found = [c for c in derivation.crossovers.get(("delta", "up"), ()) if c.claim == RANK_READING.name]
+    assert len(found) == len(crossings) and all(BALANCED_EXPOSURE in c.under for c in found)
 
 
 def test_a_routed_member_whose_share_shrinks_is_refused():

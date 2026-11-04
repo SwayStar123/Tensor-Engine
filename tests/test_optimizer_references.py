@@ -93,17 +93,12 @@ def test_adamuon_hidden_lr_against_the_adam_vectors():
 
 
 def test_grafted_hidden_lr_against_its_norms():
-    """Q1#Q2 at a given gradient rank against Q1 alone: the graft acts as its direction's structure and rank cap
-    (`Grafted`), so the two agree at rank one and differ at full rank (`KNOWN_DISAGREEMENTS`)."""
+    """Q1#Q2 at rank one, the paper's Theta(1)-stable-rank premise, against Q1 alone (`Grafted`)."""
     q1 = Chain(Elementwise(damped=False), "signum")
     norm = _default_rules(q1)
-
-    def over_q1(rank):
-        graft = Chain(Grafted(Elementwise(damped=False), Kronecker(rank=rank)), f"signum#shampoo_{rank}")
-        rules = _rules(graft, deep_transformer())
-        return _one(rules[name].lr - norm[name].lr for name in HIDDEN)
-
-    _compare("GRAFTING_LR", {"hidden_over_q1_rank_one": over_q1("one"), "hidden_over_q1_full_rank": over_q1("full")})
+    rules = _rules(Chain(Grafted(Elementwise(damped=False), Kronecker(rank="one")), "signum#shampoo_one"),
+                   deep_transformer())
+    _compare("GRAFTING_LR", {"hidden_over_q1_rank_one": _one(rules[name].lr - norm[name].lr for name in HIDDEN)})
 
 
 def _normuon_and_adam_hidden_lr(graph, normuon=NORMUON):
@@ -122,9 +117,10 @@ def test_normuon_lr_given_depth_mup_branches():
     paper's depth part at any gradient rank; at rank one it is Adam's (its update acts on its input like Adam's)."""
     graph = deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True)
     rank_one = Chain(with_settings(NORMUON_STEP, rank="one"), "normuon_rank_one")
-    for normuon in (NORMUON, rank_one):
-        lr, adam = _normuon_and_adam_hidden_lr(graph, normuon)
+    lrs = {normuon: _normuon_and_adam_hidden_lr(graph, normuon) for normuon in (NORMUON, rank_one)}
+    for lr, _ in lrs.values():
         assert Mono.of(depth=lr.get("depth")) == ref.NORMUON_LR["hidden_depth"]
+    lr, adam = lrs[rank_one]
     assert lr == adam
 
 

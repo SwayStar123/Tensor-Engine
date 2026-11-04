@@ -1192,9 +1192,14 @@ def own_counts(op) -> PairCounts:
     return op.own_pairs or PairCounts(op.attrs["keys"], op.attrs["queries"])
 
 
+def pairwise_contractions(t) -> tuple:
+    """The contractions whose (query, key) pairs ``t`` holds (none: ``t`` is not pairwise)."""
+    return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
+
+
 def contracted_pairs(t) -> PairCounts | None:
     """The pairs of unrestricted scores ``t``: the largest of their contractions' own counts, None if they reach none."""
-    own = [own_counts(op) for op, _ in _reached(t, gradient=False)]
+    own = [own_counts(op) for op in pairwise_contractions(t)]
     return PairCounts(mono_max([p.keys for p in own]), mono_max([p.queries for p in own])) if own else None
 
 

@@ -260,8 +260,8 @@ class ParamGeometry:
     assumption: the use count of the rank reading (`calculus.read_rank`). ``input_sets``: each use's (bound, base) on
     the distinct inputs it reads per step (`input_set.distinct_inputs`; None: some use's are unbounded), which caps
     that rank too. ``routed``: each use's share k / N of the positions selecting a routed member of a stack, (scale,
-    base value) from its route (`route.ROUTED_ATTRS`; None: not a routed member). ``base_*``: those counts at the trace's base build (None:
-    unknown). ``norm``: its `ParamNorm` (None only for a geometry built by hand)."""
+    base value) from its route (`route.ROUTED_ATTRS`; None: not a routed member). ``base_*``: those counts at the
+    trace's base build (None: unknown). ``norm``: its `ParamNorm` (None only for a geometry built by hand)."""
     fan_in: Mono
     fan_out: Mono
     input_norm: str = "RMS"

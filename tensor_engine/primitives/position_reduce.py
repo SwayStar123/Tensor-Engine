@@ -53,7 +53,7 @@ class PositionReduce(Primitive):
         axes = sorted((axis % len(layout) for axis in op.attrs["reduce_axes"]), reverse=True)
         for axis in axes:
             if op.attrs["keepdim"]:
-                layout[axis] = ONE
+                layout[axis] = 1        # an exact extent, not an axis growing like the sequence
             else:
                 layout.pop(axis)
         return tuple(layout)

@@ -409,9 +409,9 @@ ADAFACTOR_HP = {(role, quantity): ONE for role in ("input", "hidden", "output")
 ADAFACTOR_BOX = {"one_minus_beta1": ONE, "one_minus_beta2_last_step": Mono.of(batch="4/5", tokens="-4/5"),
                  "clip_threshold": ONE}
 # Qiu et al.'s grafting (`docs/papers/precond_transfer.md`, Table `tab:mup` [L:301, L:307]; [L:428, L:1127-1131]):
-# Q1#Q2 takes Q1's lr. Recorded: the hidden lr over Q1's at the gradient rank the engine is given, rank one (their
-# Theta(1)-rank model [L:1127]) and full.
-GRAFTING_LR = {"hidden_over_q1_rank_one": ONE, "hidden_over_q1_full_rank": ONE}
+# Q1#Q2 takes Q1's lr, given both parts' stable ranks Theta(1) [L:1127] (ratio Theta(1) [L:428]). Recorded: the hidden
+# lr over Q1's at rank one, inside that premise; at full rank it is outside it.
+GRAFTING_LR = {"hidden_over_q1_rank_one": ONE}
 
 KNOWN_DISAGREEMENTS.update({
     ("ADAMUON_LR", "hidden_over_adam_vectors"): (
@@ -447,12 +447,6 @@ KNOWN_DISAGREEMENTS.update({
         "averages ~(D / B)^0.8 steps, a shrinking fraction of the run; the engine holds 1 - beta2 per run on the slow "
         "clock (memory ~ D / B) with Adam's bias correction, which is the box's form with a fixed beta2 [main:329-333]. "
         "The paper compares t^-0.5, t^-0.8, t^-1 at one scale [main:419-421]; neither duration rule is derived there."),
-    ("GRAFTING_LR", "hidden_over_q1_full_rank"): (
-        "A differing assumption: the paper takes both parts' stable rank Theta(1) [L:1127] (ratio Theta(1) [L:428]); "
-        "the engine reads the graft's action off the direction's structure and rank cap (`Grafted`). At full rank the "
-        "direction is flat, acting on a fan_in input as sqrt(fan_in) where Q1's rank-one step acts as fan_in, so the "
-        "hidden lr is sqrt(n) above Q1's. The paper's own late-training finding [L:1732-1738] is this undershoot by "
-        "sqrt(srank). We believe the engine; at rank one they agree."),
     ("ADAFACTOR_HP", "hidden", "relative_step"): (
         "The engine's relative lr is the step's size over the weight's (`RELATIVE_WEIGHT_SCALE`): an aligned hidden "
         "update n^-1 over a weight n^-1/2 is n^-1/2, while embedding and head steps are width-free. The box's one rho "

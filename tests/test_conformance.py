@@ -159,11 +159,112 @@ def test_a_row_measured_past_its_rank_crossover_is_refused():
     base, ratios = {"in": 32, "hidden": 32, "out": 32}, (1, 2, 4)
     muon = _reading(MUON)
     measured_graph = validate.at_measurement(g, base, {}, batch=64, seq=1)
-    crossed = derive_for(measured_graph, muon).crossed_along("width", max(ratios))
+    crossed = derive_for(measured_graph, muon).crossed_along("width", ratios)
     assert crossed
-    rows = "|".join(re.escape(f"{quantity} {name}: measured past a crossover") for quantity, name in crossed)
+    rows = "|".join(re.escape(f"{quantity} {name}: measured across a crossover") for quantity, name in crossed)
     with pytest.raises(ValueError, match=rows):
         conformance(g, muon, "width", ratios=ratios, base=base, batch=64, seq=1, seeds=1)
+
+
+def test_a_row_measured_below_its_rank_crossover_is_refused():
+    """A fixed fan-out above the growing fan-in at the base: the read rank follows the fan-in until it meets the
+    fan-out, so the derived (fixed) exponent holds only above that ("above"); a measurement starting below it is
+    refused, not compared."""
+    g = Graph()
+    hidden = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
+    g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"))
+    base, ratios = {"in": 32, "hidden": 32, "out": 128}, (1, 2, 4)
+    muon = _reading(MUON)
+    crossed = derive_for(validate.at_measurement(g, base, {}, batch=256, seq=1), muon).crossed_along("width", ratios)
+    assert any(c.holds == "above" and c.crossover > min(ratios) for found in crossed.values() for c in found)
+    rows = "|".join(re.escape(f"{quantity} {name}: measured across a crossover") for quantity, name in crossed)
+    with pytest.raises(ValueError, match=rows):
+        conformance(g, muon, "width", ratios=ratios, base=base, batch=256, seq=1, seeds=1)
+
+
+def _pairwise_mix():
+    """A head-mixing matrix over pairwise (batch, queries, keys, heads) scores."""
+    g = Graph()
+    d, heads, head_dim = g.dim("d", width=1), g.dim("heads"), g.dim("head_dim", width=1)
+    x = g.input("x", d, encoding="dense")
+    q, k, v = (g.linear(x, (heads, head_dim), f"W_{c}") for c in "qkv")
+    mixed = g.linear(g.contract(q, k, over=head_dim, name="scores"), heads, "W_mix")
+    merged = g.reshape(g.attend(g.softmax(mixed, "probs"), v, "attn"), (g.dim("merged", width=1),), "merge")
+    g.loss(g.linear(merged, g.dim("out"), "W_o"))
+    return g, {"d": 16, "heads": 2, "head_dim": 8, "merged": 16, "out": 8}
+
+
+def _pooled(keepdim):
+    """Matrices after a position mean: no position axis left, or one of extent 1."""
+    g = Graph()
+    d, hidden = g.dim("d", width=1), g.dim("hidden", width=1)
+    a = g.act(g.linear(g.input("x", d, encoding="dense"), d, "W_in"), "relu", "a")
+    pooled = g.position_reduce(a, "pooled", keepdim=keepdim)
+    g.loss(g.linear(g.act(g.linear(pooled, hidden, "W_h"), "relu", "b"), g.dim("out"), "W_out"))
+    return g, {"d": 16, "hidden": 16, "out": 8}
+
+
+@pytest.mark.parametrize("build", [_pairwise_mix, lambda: _pooled(False), lambda: _pooled(True)],
+                         ids=["pairwise", "pooled", "pooled_keepdim"])
+def test_measured_use_counts_are_the_executed_ones(build):
+    """Each matrix use's declared terms per step (`validate.at_measurement`) are the entries its input has per feature
+    slot when `GraphModel` runs the base shape, times its further uses: a pairwise input runs over batch x queries x
+    keys, a pooled one over the batch alone."""
+    from tensor_engine.input_set import further_uses
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    g, base = build()
+    batch, seq = 3, 5
+    measured_graph = validate.at_measurement(g, base, {}, batch=batch, seq=seq)
+    d = derive_for(measured_graph, ADAM)
+    shape = Shape(base, AxisRatios({}), {})
+    model = GraphModel(measured_graph, d, parameterize(d, ADAM), shape)
+    _, recorded = model(None, record=True, inputs=validate._inputs(measured_graph, shape, batch, seq))
+    checked = set()
+    for op in measured_graph.ops:
+        x = op.inputs[0]
+        if op.output.name in measured_graph.base_uses and x.name in recorded:
+            (value,) = recorded[x.name]
+            entries = value.numel() // math.prod(dim.base_size for dim in x.dims)
+            assert measured_graph.base_uses[op.output.name] == entries * math.prod(
+                dim.base_size for dim in further_uses(op)), op.output.name
+            checked.add(entries)
+    assert checked and checked != {batch * seq}
+
+
+def test_measurement_keeps_a_fixed_dims_exact_extent():
+    """A fixed dim's declared extent is its executed size at every shape: a measurement base contradicting it raises,
+    and the graph measured is a copy (the original's dims keep their base sizes)."""
+    g = Graph()
+    fixed = g.dim("fixed", base_size=8)
+    g.loss(g.linear(g.input("x", fixed, encoding="dense"), g.dim("out"), "W"))
+    with pytest.raises(ValueError, match="exact extent 8, not base size 16"):
+        validate.at_measurement(g, {"fixed": 16, "out": 4}, {}, batch=2, seq=3)
+    measured_graph = validate.at_measurement(g, {"fixed": 8, "out": 4}, {}, batch=2, seq=3)
+    assert measured_graph.dims["out"].base_size == 4 and g.dims["out"].base_size is None
+    assert measured_graph.tensors["x"].dims == (measured_graph.dims["fixed"],)
+
+
+def test_measurement_rederives_the_route_exposure():
+    """A route's exposure k / N is fixed at build from its dims' base sizes (`moe_block`: 1 / 1); measured at
+    `MOE_BASE` the members read the measurement's k / N (`sde.parameter_exposures`, `Linear.base_counts`'s "top")."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.route import MOE_BASE, moe_block
+    from tensor_engine.sde import parameter_exposures
+    g = moe_block()
+    k, n = MOE_BASE["topk"], MOE_BASE["experts"]
+    members = {op.param.name for op in g.ops if "support_over" in op.attrs}
+    assert {"W_gate", "W_up", "W_down"} <= members
+    built = parameter_exposures(g)
+    assert {built[name].constant for name in members} == {Fraction(g.dims["topk"].base_size, g.dims["experts"].base_size)}
+    measured_graph = validate.at_measurement(g, MOE_BASE, {}, batch=2, seq=16)
+    assert {op.param.name for op in measured_graph.ops if "support_over" in op.attrs} == members
+    exposures = parameter_exposures(measured_graph)
+    assert {exposures[name].constant for name in members} == {Fraction(k, n)} != {built[name].constant for name in members}
+    for op in measured_graph.ops:
+        if op.param is not None and op.param.name in members:
+            (top,) = (c for c in of(op).base_counts(op, measured_graph) if c.input == "top")
+            assert top.base == k
 
 
 def _tangent(opt, manifold):

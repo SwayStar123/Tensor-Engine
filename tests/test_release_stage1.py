@@ -472,7 +472,7 @@ def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(cross
         assert row["passed"] is True
     else:
         assert row["passed"] is False and row["predicted"] is None
-        assert "measured past a crossover" in row["undetermined"] and str(below) in row["undetermined"]
+        assert "measured across a crossover" in row["undetermined"] and str(below) in row["undetermined"]
 
 
 def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_minimum_width():

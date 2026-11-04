@@ -16,8 +16,8 @@ width. Past step one (probe, 3 steps): Muon's momentum lifts ‖O‖²_F to ~2�
 between refreshes runs Adam in a stale basis (slope ≈ 0, neither regime); Shampoo's stale inverse roots blow up new
 directions (~eps^-1/2). The per-step reading holds for the first step; slow-memory statistics read a counted R that
 Orthogonal refuses (todo P0.5 (e)). Also: the engine reads a graft's action from its direction's structure and rank cap,
-so Q1#Q2's lr holds at any stable rank; at full rank it differs from Qiu et al.'s "lr as Q1"
-(`docs/papers/precond_transfer.md` L:428, L:1127), the srank undershoot of L:1732-1738.
+so Q1#Q2's lr holds at any stable rank; at full rank it is outside Qiu et al.'s "lr as Q1" premise
+(`docs/papers/precond_transfer.md` L:428, L:1127) and is the srank undershoot the paper itself predicts (L:1732-1738).
 
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 

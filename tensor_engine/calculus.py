@@ -31,8 +31,8 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
-                          Stated, Structure)
+from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
+                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, Stated, Structure)
 from .capture import Law
 from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
@@ -1238,15 +1238,17 @@ class RankCrossing:
 @dataclass(frozen=True)
 class RankReading:
     """`read_rank`'s result: ``rank`` "full" (a fan is the smallest term at the base), "one" or a Mono (R is);
-    ``base``: r at the base build; ``crossings``: where its exponents stop holding."""
+    ``base``: r at the base build; ``crossings``: where its exponents stop holding; ``stated``: what the reading rests
+    on."""
     rank: str | Mono
     base: int
     crossings: tuple[RankCrossing, ...] = ()
+    stated: tuple[Stated, ...] = (RANK_READING,)
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
         """The crossings as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives")."""
         return tuple(Crossover(tensor, "delta", c.axis, RANK_READING.name, "alternatives", c.derived, c.other,
-                               c.counts, c.ratio, 1, 1.0, (), True, (RANK_READING,), c.holds)
+                               c.counts, c.ratio, 1, 1.0, (), True, self.stated, c.holds)
                      for c in self.crossings)
 
 
@@ -1257,7 +1259,8 @@ def read_rank(geometry: ParamGeometry) -> RankReading:
     (r = min(b_in, b_out) by exponents), R its Mono (`counted_rank` takes its min with the fans). Along each axis r
     follows the smallest term, its exponent falling at each meeting; the crossings bound the stretch on which it has
     the derived exponent."""
-    terms = [(_outer_products(geometry), True),
+    uses, stated = _outer_products(geometry)
+    terms = [(uses, True),
              (BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in), False),
              (BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out), False)]
     if (input_set := geometry.input_set) is not None:
@@ -1286,15 +1289,16 @@ def read_rank(geometry: ParamGeometry) -> RankReading:
         fans = (geometry.read_fan_in.get(axis), geometry.fan_out.get(axis))     # `counted_rank` along the axis
         derived = min(fans) if cap is None else min(*fans, cap.get(axis))
         crossings += _crossings(axis, derived, chosen[axis][0], [count for count, _ in terms])
-    return RankReading(rank, base, tuple(crossings))
+    return RankReading(rank, base, tuple(crossings), stated)
 
 
-def _outer_products(geometry: ParamGeometry) -> BaseCount:
-    """R before the input-set cap: the uses per step, a routed member's share k / N of them (`BALANCED_EXPOSURE`)."""
+def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, ...]]:
+    """R before the input-set cap, the uses per step, and what reading it rests on: a routed member's share k / N of
+    them rests on `BALANCED_EXPOSURE`."""
     what = "uses per step (batch x positions, summed over its uses)"
     shares = set(geometry.routed) - {None}
     if not shares:
-        return BaseCount("uses", what, geometry.uses, geometry.base_uses)
+        return BaseCount("uses", what, geometry.uses, geometry.base_uses), (RANK_READING,)
     if len(shares) > 1 or None in geometry.routed:
         raise ValueError(f"rank 'auto': the uses select it at different routed shares {geometry.routed}; give the rank")
     ((scale, constant),) = shares
@@ -1306,7 +1310,8 @@ def _outer_products(geometry: ParamGeometry) -> BaseCount:
     if base is not None and base.denominator != 1:
         raise ValueError(f"rank 'auto': a routed member's terms per step at the base, {base} (k / N of "
                          f"{geometry.base_uses} uses), are not a whole count; give the rank")
-    return BaseCount("uses", f"its routed share k / N of the {what}", size, None if base is None else int(base))
+    return (BaseCount("uses", f"its routed share k / N of the {what}", size, None if base is None else int(base)),
+            (RANK_READING, BALANCED_EXPOSURE))
 
 
 def _crossings(axis: str, derived: Fraction, first: BaseCount, counts: list[BaseCount]) -> list[RankCrossing]:
@@ -2112,7 +2117,8 @@ class Grafted(Transform):
         if not readings:
             return None
         crossings = tuple(dict.fromkeys(c for reading in readings for c in reading.crossings))
-        return dataclasses.replace(readings[0], crossings=crossings)
+        stated = tuple(dict.fromkeys(s for reading in readings for s in reading.stated))
+        return dataclasses.replace(readings[0], crossings=crossings, stated=stated)
 
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
