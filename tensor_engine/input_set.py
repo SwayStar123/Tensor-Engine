@@ -64,8 +64,10 @@ def use_bound(op: Op, bounds: dict[str, Bound | None]) -> Bound | None:
     count times the input dims the matrix neither contracts nor indexes members by (each a further use per position);
     None where x_u spans several positions (a convolution's window) or its input is unbounded."""
     primitive = of(op)
-    if not primitive.applies_matrix or len(op.inputs) != 1:
-        raise ValueError(f"{op.output.name}: not a single-input matrix use")
+    if not primitive.applies_matrix:
+        raise ValueError(f"{op.output.name}: not a matrix use")
+    if len(op.inputs) != 1:
+        raise ValueError(f"{op.output.name}: a matrix use with {len(op.inputs)} inputs, not a single-input one")
     x = op.inputs[0]
     bound = bounds[x.name]
     if bound is None or not primitive.position_wise(op):

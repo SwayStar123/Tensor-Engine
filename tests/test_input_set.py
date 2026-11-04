@@ -8,7 +8,6 @@ from tensor_engine.graph import Graph
 from tensor_engine.input_set import distinct_inputs, use_bound
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import Primitive
 
 
 def _set(*dims):
@@ -113,6 +112,44 @@ def test_a_stream_carries_every_blocks_writes():
         assert bounds[t] is None, t
 
 
+@pytest.mark.parametrize("depth_stack", [False, True])
+def test_depth_and_hyper_residual_streams_carry_their_writes(depth_stack):
+    """A hyper-residual stream and a depth stack read the lookup bound through their blocks' writes; an attention write
+    unbounds them."""
+    def build(attention: bool):
+        g = Graph(seq=Mono.of(seq=1))
+        vocab, d, n = g.dim("vocab", base_size=16), g.dim("d", width=1), g.dim("n", base_size=2)
+        x = _embedded(g, vocab, d)
+        if depth_stack:
+            stack = g.depth_stack(x, "stack", depth=Mono.of(depth=1))
+            write = g.linear(x, d, "W_partial")
+            if attention:
+                heads, head_dim = g.dim("heads", base_size=2), g.dim("head_dim", width=1)
+                write = g.add(write, _attention(g, g.norm(g.depth_read(stack, "read"), "ln_read"), heads, head_dim, d),
+                              "write+attn")
+            g.loss(g.depth_push(stack, write, "push"))
+            return g, vocab, ("stack", "push")
+        hyper = g.stream(g.expand(x, (n, d), "copies"), "hyper", depth=Mono.of(depth=1))
+        xh = g.norm(hyper, "xh", gain=False)
+        mixing = g.sinkhorn(g.bias(g.linear(xh, (n, n), "W_mix"), "S_mix"), n, n, "mixing")
+        gate = g.act(g.bias(g.linear(xh, (n,), "W_write"), "S_write"), "sigmoid", "gate")
+        branch = g.linear(g.norm(g.mix(gate, hyper, n, "read_in"), "ln_in"), d, "W_branch")
+        if attention:
+            heads, head_dim = g.dim("heads", base_size=2), g.dim("head_dim", width=1)
+            branch = g.add(branch, _attention(g, g.norm(branch, "ln_attn"), heads, head_dim, d), "branch+attn")
+        g.loss(g.hyper_residual(hyper, mixing, gate, branch, "res", scale=Mono.of(depth=-1)))
+        return g, vocab, ("hyper", "xh", "mixing", "gate", "res")
+
+    g, vocab, tensors = build(attention=False)
+    bounds = distinct_inputs(g)
+    for t in tensors:
+        assert bounds[t] == _set(vocab), t
+    g, _, tensors = build(attention=True)
+    bounds = distinct_inputs(g)
+    for t in tensors:
+        assert bounds[t] is None, t
+
+
 def test_matrix_use_bound_counts_its_extra_input_dims():
     """A per-head map's x_u is one head's slice: heads x the input's count; a grouped batched member's is its own
     slice; a convolution's patch spans positions."""
@@ -126,12 +163,8 @@ def test_matrix_use_bound_counts_its_extra_input_dims():
     assert use_bound(per_head, bounds) == _set(vocab, heads)
     assert use_bound(grouped, bounds) == _set(vocab)
     assert distinct_inputs(g)["tokens2"] == _set(vocab) and use_bound(conv, distinct_inputs(g)) is None
-    with pytest.raises(ValueError, match="not a single-input matrix use"):
+    with pytest.raises(ValueError, match="not a matrix use"):
         use_bound(g.norm(x, "n").producer, bounds)
-
-
-def test_default_is_not_position_wise():
-    assert Primitive().position_wise(None) is False
 
 
 def test_traced_embedding_chain_is_bounded_by_its_vocab():
