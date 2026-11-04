@@ -93,7 +93,8 @@ Under Muon or HyperP, a router at the per-axis product rule would have a vanishi
 expert count and input width grow together, although either coordinate axis alone is nondegenerate. The joint-ray rule
 (crossed fans solved on the ray: n^-1/2 on experts = width) avoids it and is returned where its evaluation settles
 (the MoE block), not in the frontier replicas (their residual streams do not settle at it). At the joint-ray init a
-finite-width shipped-path measurement leaves both Adam and Muon consistent with their shuffled-alignment nulls
+finite-width shipped-path measurement leaves both Adam and Muon consistent with their shuffled-alignment nulls (the
+init reading of the score-gradient sum), resolved from the aligned training reading
 ([log](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)).
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving

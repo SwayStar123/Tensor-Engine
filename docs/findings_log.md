@@ -8,8 +8,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 #84 solves crossed fans on joint rays: on the experiment's experts = width ray the router gets n^-1/2 (was the
 per-axis product n^-1), and Adam's embed eps follows. Re-measured on the shipped path (`router_gradient_alignment`,
 widths 8-24, 3 seeds): Adam's excess slope is +0.019 inside its null interval [-0.160, +0.192]; Muon's is +0.123
-inside [-0.171, +0.163] (was +0.167 above [-0.154, +0.164], unresolved). Both are consistent with their nulls; the tail
-SE is unchanged (0.0069). The earlier Muon boundary reading came from the per-axis init, a rule this model no longer gets.
+inside [-0.171, +0.163] (was +0.167 above [-0.154, +0.164], unresolved). Both are consistent with their nulls (the
+derived init reading) and below the aligned training reading's derived +1/2 by more than the null's lower bracket. The
+earlier Muon boundary reading came from the per-axis init, a rule this model no longer gets. The score and shuffle slopes
+themselves are pre-asymptotic: the output gradient follows its derived n^-1 (slopes -0.93 Adam, -1.00 Muon) but the
+selected members' value differences, derived Theta(1), grow (+0.27, +0.13); the contrast cancels them.
 
 ## 2026-11-04 — The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds
 
