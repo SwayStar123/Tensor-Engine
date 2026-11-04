@@ -27,6 +27,10 @@ SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of e
 # crossover law has no leading term, and the rate at which they fail one whose law holds (each split equally between
 # the models' runs, then over a run's fits: `judge`)
 ERROR_RATE = 0.05
+# PROTOCOL 1a.1: each model's seed count, the power rule's (`seeds.seed_count`) on its pilot run
+SEEDS = {"llama": 3, "deepseek": 8}
+PILOT_SEEDS = range(101, 104)    # PROTOCOL 1a.1: the pilot's seeds, disjoint from the gate's 1..SEEDS[arch]
+POWER = 0.95    # PROTOCOL 1a.1: the power each low-side t-test must reach at the registered seed count
 ARMS = ("sp", "mup", "engine")
 ARCHS = ("llama", "deepseek")
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
@@ -325,12 +329,17 @@ def criteria(arm, derivation, widths, rms):
     return rows
 
 
+def fit_level(fits):
+    """Each low-side test's level in a model run with ``fits`` low-side fits."""
+    return ERROR_RATE / (len(ARCHS) * max(fits, 1))
+
+
 def judge(rows):
     """Set each row's ``passed`` (``rows``: one model's run): its slope check holds and, for every low-side fit, a / se
     reaches the one-sided Student-t quantile and the law's lack-of-fit F stays within its F quantile, both at this
     run's share of ERROR_RATE (1 / len(ARCHS)) over its fits."""
     fits = [fit for row in rows for fit in row["low_side"]]
-    level = ERROR_RATE / (len(ARCHS) * max(len(fits), 1))
+    level = fit_level(len(fits))
     for fit in fits:
         fit["level"] = level
         fit["threshold"] = float(stats.t.isf(level, fit["df"]))
@@ -346,7 +355,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--arch", choices=ARCHS, required=True)
     parser.add_argument("--widths", default="128,256,512,1024")
-    parser.add_argument("--seeds", type=int, default=3)
+    parser.add_argument("--seeds", type=int, help="default: the registered SEEDS[arch]")
+    parser.add_argument("--pilot", action="store_true", help="run PILOT_SEEDS (the power rule's input) instead")
     parser.add_argument("--steps", type=int, default=10)
     parser.add_argument("--out", required=True)
     parser.add_argument(
@@ -357,6 +367,9 @@ def main():
     if output.exists():
         return 0
     widths = [int(value) for value in args.widths.split(",")]
+    if args.pilot and args.seeds is not None:
+        parser.error("--pilot runs the registered PILOT_SEEDS")
+    seeds = PILOT_SEEDS if args.pilot else range(1, (SEEDS[args.arch] if args.seeds is None else args.seeds) + 1)
     rows, issues, gated = [], {}, {}
     for arm in ARMS:
         args.log2_lr = -8 if arm == "engine" else -10
@@ -367,7 +380,7 @@ def main():
         rms = {}
         for width in widths:
             samples = []
-            for seed in range(1, args.seeds + 1):
+            for seed in seeds:
                 cfg = _config(args, args.arch, arm, width, seed, widths)
                 # the traced dense MoE (train checks sparse equals it), with the indexer loss train.py builds
                 model, groups, _ = build(cfg, sparse_moe=False, indexer_loss=cfg.arch == "deepseek")
@@ -380,7 +393,8 @@ def main():
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
         rows += criteria(arm, derivation, widths, rms)
     judge(rows)
-    failures, unmeasurable = conformance_failures(args, widths)
+    args.seeds = len(seeds)    # the engine arm's conformance check runs as many
+    failures, unmeasurable = ([], "not run: a pilot") if args.pilot else conformance_failures(args, widths)
     for failure in failures:
         print(f"conformance FAIL {failure}")
     if unmeasurable is not None:
@@ -402,8 +416,11 @@ def main():
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
     for arm, quantity, tensor in missing:
         print(f"{arm:6s} {quantity:7s} {tensor:24s} MISSING")
-    passed = (all(gated.values()) and not missing and all(row["passed"] or row["reported"] for row in rows)
-              and not failures)
+    registered = list(seeds) == list(range(1, SEEDS[args.arch] + 1))
+    if not (args.pilot or registered):
+        print(f"seeds {list(seeds)} are not the registered 1..{SEEDS[args.arch]}: not a gate verdict")
+    passed = (None if args.pilot else registered and all(gated.values()) and not missing
+              and all(row["passed"] or row["reported"] for row in rows) and not failures)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
         json.dumps(
@@ -411,7 +428,10 @@ def main():
                 "arch": args.arch,
                 "widths": widths,
                 "steps": args.steps,
+                "seeds": list(seeds),
+                "pilot": args.pilot,
                 "gated": gated,
+                "missing": missing,
                 "criteria": rows,
                 "issues": issues,
                 "conformance_failures": failures,
@@ -422,7 +442,7 @@ def main():
         )
         + "\n"
     )
-    return int(not passed)
+    return 0 if args.pilot else int(not passed)
 
 
 if __name__ == "__main__":

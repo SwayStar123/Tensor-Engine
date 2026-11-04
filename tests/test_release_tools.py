@@ -369,6 +369,23 @@ def test_gate_1a1_fails_a_coord_result_missing_an_arm_quantity_or_tensor(tmp_pat
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
+def test_gate_1a1_passes_reported_baseline_rows_but_not_a_reported_engine_row(tmp_path):
+    """Reported rows (`coord.UNSOUND_REPORTED` arms resting on violated requirements) do not fail the gate."""
+    (tmp_path / "coord").mkdir()
+    (tmp_path / "coord" / "deepseek.json").write_text(json.dumps(_coord_result()))
+    result = _coord_result()
+    for row in result["criteria"]:
+        if row["arm"] == "sp":
+            row.update(passed=False, reported=True)
+    (tmp_path / "coord" / "llama.json").write_text(json.dumps(result))
+    assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
+    for row in result["criteria"]:
+        if row["arm"] == "engine":
+            row.update(passed=False, reported=True)
+    (tmp_path / "coord" / "llama.json").write_text(json.dumps(result))
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
 def _run_trainer(root, name, *, env=None, **changes):
     """One real trainer invocation on the tiny CPU model; returns its exit code."""
     with pytest.MonkeyPatch.context() as patch:

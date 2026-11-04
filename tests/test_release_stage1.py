@@ -169,11 +169,11 @@ def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
     assert seen["arm"] == "engine"
 
 
-def _run_coord(tmp_path, widths, steps, seeds=1, **patches):
+def _run_coord(tmp_path, widths, steps, seeds=1, pilot=False, **patches):
     """coord.main on llama (CPU) with ``patches`` on coord; (exit code, JSON)."""
     out = tmp_path / "coord.json"
-    args = ["--arch", "llama", "--widths", widths, "--seeds", str(seeds), "--steps", str(steps), "--out", str(out),
-            "--device", "cpu"]
+    args = ["--arch", "llama", "--widths", widths, "--steps", str(steps), "--out", str(out), "--device", "cpu"]
+    args += ["--pilot"] if pilot else ["--seeds", str(seeds)]
     with pytest.MonkeyPatch.context() as patch:
         for name, value in patches.items():
             patch.setattr(coord, name, value)
@@ -254,7 +254,7 @@ def test_coord_fails_an_undetermined_prediction(tmp_path):
             del derivation.delta[traced.graph.loss_inputs[0].name]
         return traced, derivation
 
-    code, result = _run_coord(tmp_path, "128,256", 1, predicted=without_logit_change,
+    code, result = _run_coord(tmp_path, "128,256", 1, 3, predicted=without_logit_change,
                               engine_conformance=lambda cfg, **options: {})
     row = _row(result, "mup", "delta", "out.weight")
     assert row["undetermined"] == "the derivation's delta exponent is None" and row["predicted"] is None
@@ -510,10 +510,38 @@ def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
                 for row in criteria(arm, derivation, widths, rms)
                 if (arm, row["quantity"]) != ("engine", "delta")]
 
-    code, result = _run_coord(tmp_path, "128,256", 1, criteria=without_engine_delta,
+    code, result = _run_coord(tmp_path, "128,256", 1, 3, criteria=without_engine_delta,
                               engine_conformance=lambda cfg, **options: {})
     assert result["criteria"] and all(row["passed"] for row in result["criteria"])
     assert result["passed"] is False and code == 1
+
+
+_CRITERIA = coord.criteria    # `_all_pass` replaces coord.criteria
+
+
+def _all_pass(arm, derivation, widths, rms):
+    return [{**row, "undetermined": None, "reported": False, "upper": True, "low_side": []}
+            for row in _CRITERIA(arm, derivation, widths, rms)]
+
+
+@pytest.mark.parametrize("seeds, verdict", [(1, False), (coord.SEEDS["llama"], True)])
+def test_coord_passes_only_at_the_registered_seed_count(tmp_path, capsys, seeds, verdict):
+    """Every row passes at both counts: only the registered 1..SEEDS[arch] is a gate verdict."""
+    code, result = _run_coord(tmp_path, "128,256", 1, seeds, ARMS=("engine",), criteria=_all_pass,
+                              engine_conformance=lambda cfg, **options: {})
+    assert all(row["passed"] for row in result["criteria"])
+    assert result["seeds"] == list(range(1, seeds + 1)) and result["pilot"] is False
+    assert result["passed"] is verdict and code == int(not verdict)
+    assert ("not a gate verdict" in capsys.readouterr().out) is not verdict
+
+
+def test_coord_pilot_runs_the_pilot_seeds_without_a_verdict(tmp_path):
+    conformance = []
+    code, result = _run_coord(tmp_path, "128,256", 1, None, ARMS=("engine",), pilot=True,
+                              engine_conformance=lambda cfg, **options: conformance.append(cfg) or {})
+    assert result["pilot"] is True and result["seeds"] == list(coord.PILOT_SEEDS)
+    assert result["passed"] is None and code == 0 and not conformance
+    assert result["conformance_unmeasurable"] == "not run: a pilot"
 
 
 def test_coord_trains_every_objective_the_graph_takes_as_a_loss_input():

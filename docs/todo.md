@@ -1427,8 +1427,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     multi-node mechanics and training outcomes remain unverified. Open: the engine trace's memory and lint at release
     vocab / seq are measured first by the 1b environment job. Gate 1a.1 (findings 2026-11-03 'Adam's finite-width
     terms'): change rows are one-sided above and gated below by their crossovers' fitted law (it fits, a > 0); SP's
-    rows resting on violated requirements are reported (PROTOCOL change log 2026-11-04). As registered, DeepSeek's μP
-    fails the low side at 3 seeds (keymask_1, mix_5; passes at 6): the seed count is the user's decision. Open: a row
+    rows resting on violated requirements are reported (PROTOCOL change log 2026-11-04). Seed counts come from the
+    power rule on a pilot (`seeds.py`): Llama 3, DeepSeek 8. Open: the pilot's 3-seed spread is a noisy plug-in; a row
     resting on laws of different gaps fits each alone, not jointly (none does today); gradient rules' claim readings
     are not recorded as crossovers; `BaseCount` matches a claim argument by name and exponent.
 

@@ -3,7 +3,7 @@
   law over the uses per step, the head's propagation split over the vocabulary) are `Derivation.crossovers`; violated
   rule requirements are `Derivation.unsound`; gate 1a.1 reads both (findings 2026-11-03). Crossover rows' low side:
   the declared two-term law fits the seeds and keeps its leading coefficient significantly positive (2026-11-04); SP's unsound rows
-  reported, not failed.
+  reported, not failed. Seed counts from a registered power rule on a pilot (Llama 3, DeepSeek 8).
 - **JUPITER harness submit-ready (2026-11-03, task 23).** Atomic DCP checkpoints (model + optimizer, DDP and FSDP2 one
   path), the log cut back to its checkpoint on resume, a requeue cap, a login-node preflight (aarch64 binaries,
   shadowed torch, paths, disk, offline inputs), resumable download incl. the GPT-2 reference, gate 2.2 wired, a CPU

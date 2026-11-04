@@ -11,7 +11,7 @@ import tarfile
 
 from . import analyze
 from . import sweep
-from .coord import ARMS, QUANTITIES
+from .coord import ARMS, QUANTITIES, UNSOUND_REPORTED
 from .data import Order
 from .train import digest, next_logged
 
@@ -437,15 +437,17 @@ STAGE_VARIANTS = {"2": "small", "3": "medium"}
 
 
 def _coord_passed(result):
-    """A coord JSON passes only with a passing row for every arm, quantity and gated tensor: an incomplete file is a
-    failed run (coord does not rerun over an existing output), not a missing one."""
+    """A coord JSON passes only with a passing row (or one an `UNSOUND_REPORTED` arm reports) for every arm, quantity
+    and gated tensor: an incomplete file is a failed run (coord does not rerun over an existing output), not a missing
+    one."""
     rows = result.get("criteria", [])
     gated = result.get("gated", {})
     covered = {(row.get("arm"), row.get("quantity"), row.get("tensor")) for row in rows}
     required = {(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated.get(arm, ())}
     return (result.get("passed") is True and result.get("conformance_failures") == []
             and all(gated.get(arm) for arm in ARMS) and covered >= required
-            and all(row.get("passed") is True for row in rows))
+            and all(row.get("passed") is True or (row.get("reported") is True and row.get("arm") in UNSOUND_REPORTED)
+                    for row in rows))
 
 
 def gate_rows(stage, root, runs, output):
