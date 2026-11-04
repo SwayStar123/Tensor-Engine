@@ -164,6 +164,9 @@ class ParamIssue(str):
         self.params = tuple(params)
         return self
 
+    def __getnewargs__(self):
+        return str(self), self.params        # copies and pickles rebuild it with its parameters
+
 
 class NotDerived(ParamIssue):
     """Coefficients the theory does not determine."""

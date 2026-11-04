@@ -226,7 +226,7 @@ class OneUseDirection(Choice):
 
 class RowBlocks(Choice):
     """How one step on a matrix shares itself among row blocks whose gradients differ in scale (a fused projection's
-    slices, `parts.row_block_shifts`; `Transform.row_blocks`, None: not declared, refused when they differ)."""
+    slices, `parts.row_block_steps`; `Transform.row_blocks`, None: not declared, refused when they differ)."""
     OWN = "own"             # each row's step reads its own row's gradient (and the one eps): derived
     POOLED = "pooled"       # each entry over a statistic of its column pooled over every row: derived
     # Q_i = G_i f(G^T G), f set by the heaviest blocks D: block i between g_i / g_D and its own step (bracketed)
@@ -2184,7 +2184,7 @@ class Chain(Optimizer):
         return scale if isinstance(scale, Undetermined) else lr - scale
 
     def eps(self, r, alpha):
-        return self._for(r.param, r.geometry).eps(*self._stored(r, alpha))
+        return self._for(r.param, r.geometry).eps(*self._stored(r, alpha, r.eps_gradient))
 
     def weight_decay(self, r, lr, radius: str = "update"):
         """A weight-relative step shrinks with its weight, so no radius holds at the step's own scale: it takes the

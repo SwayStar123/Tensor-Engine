@@ -250,6 +250,8 @@ class ParamResult:
     # entry scale of the same gradient at init scale (`GradientScale.INIT`), for the parameters whose update grows with
     # the gradient (`Optimizer.noise_powers`); None where it was not evaluated
     grad_init: Mono | None = None
+    # the gradient its damping eps is sized at where not its own: the smallest row slice's (`parts.row_block_steps`)
+    eps_gradient: Mono | None = None
 
     @property
     def grad(self) -> Mono:
@@ -1877,16 +1879,18 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting them.
-    ``optimizer``: the step a fused parameter's row slices take (`parts.row_block_shifts`; None: each at the rule)."""
+    ``optimizer``: the step a fused parameter's row slices take (`parts.row_block_steps`; None: each at the rule)."""
     from .provenance import memoized     # cycle: provenance imports solve
     with _certifying():
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
-            from .parts import check, row_block_shifts      # (imports solve) slices, each held to maximality
-            shifts, moved, stepped = ({}, [], ()) if optimizer is None else row_block_shifts(derivation, optimizer)
-            below, unchecked = check(derivation, shifts)
-            derivation.issues.extend(below + moved)
-            derivation.stated += unchecked + stepped
+            from .parts import check, row_block_steps      # (imports solve) slices, each held to maximality
+            steps = None if optimizer is None else row_block_steps(derivation, optimizer)
+            below, unchecked = check(derivation, steps and steps.shifts)
+            derivation.issues.extend(below + (steps.issues if steps else []))
+            derivation.stated += unchecked + (steps.stated if steps else ())
+            for name, gradient in (steps.eps_gradients if steps else {}).items():
+                derivation.params[name].eps_gradient = gradient
         _report_balls(graph, derivation)
         derivation.param_stated = backward_regimes(graph, derivation.assumptions, derivation.scales)
         held, by_param = _held_stated(graph, derivation)

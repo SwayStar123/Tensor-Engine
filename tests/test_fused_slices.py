@@ -339,7 +339,7 @@ def test_starved_value_slice_moves_the_stream_less_than_the_separate_one(float64
         assert abs(diff) > null, quantity
 
 
-# ----- one step over the row slices (`calculus.RowBlocks`, `parts.row_block_shifts`) -------------------------------
+# ----- one step over the row slices (`calculus.RowBlocks`, `parts.row_block_steps`) --------------------------------
 
 FEATURES, OUT = 16, 8
 
@@ -384,32 +384,64 @@ def test_balanced_slices_take_one_step_at_the_rule(optimizer):
     _, d = derived(lambda w: Attention(w), optimizer)
     assert len({d.grad[name] for name in slices(d)}) == 1
     coupled = optimizer.transform.row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)
-    assert parts.row_block_shifts(d, optimizer) == ({}, [], (parts.ROW_BLOCK_SPECTRA,) if coupled else ())
+    stated = (parts.ROW_BLOCK_SPECTRA,) if coupled else ()
+    assert parts.row_block_steps(d, optimizer) == parts.RowBlockSteps({}, {}, [], stated)
     assert not [i for i in d.issues if "qkv.weight" in i.params]
 
 
-OWN_ROWS = [SGD, ADAM, Chain(Elementwise(moment="columns"), "adam_mini_columns"),
-            Chain(Elementwise(power=2, moment="factored"), "adafactor"),
-            Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, ROW_SPHERE_RAW)], "row_sphere")]
+COLUMNS = Chain(Elementwise(moment="columns"), "adam_mini_columns")
+DAMPED_OWN_ROWS = [ADAM, Chain(Elementwise(power=2, moment="factored"), "adafactor"),
+                   Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, ROW_SPHERE_RAW)], "row_sphere")]
 
 
-@pytest.mark.parametrize("optimizer", OWN_ROWS, ids=lambda o: o.name)
-def test_own_rows_step_moves_each_slice_by_its_gradient(optimizer):
-    """SGD's step is the gradient; an Adam-family one's eps, one per parameter at the largest slice's gradient, damps a
-    smaller slice (its own, factored or pooled statistic below eps), as does a per-row sphere's: the hidden slice moves
-    below the rule by its gradient ratio, and the slice maximality check reads that realised step."""
+@pytest.mark.parametrize("optimizer", [SGD, COLUMNS], ids=lambda o: o.name)
+def test_a_step_no_eps_can_hold_moves_each_slice_by_its_gradient(optimizer):
+    """SGD's step is the gradient; a column estimator pools every row's square, so the one eps (at the largest slice,
+    above the pool) sizes every slice's step alike: the hidden slice moves below the rule by its gradient ratio, and
+    the slice maximality check reads that realised step."""
     _, d, (a, z) = pooled(optimizer)
     assert d.grad[a] != d.grad[z]
-    shifts, refused, _ = parts.row_block_shifts(d, optimizer)
-    assert refused == [] and shifts == {"fused.weight": {a: d.grad[a] - d.grad[z], z: ONE}}
+    steps = parts.row_block_steps(d, optimizer)
+    assert steps.issues == [] and steps.eps_gradients == {}
+    assert steps.shifts == {"fused.weight": {a: d.grad[a] - d.grad[z], z: ONE}}
     (issue,) = [i for i in d.issues if isinstance(i, NotMaximal)]
-    mu = d.params["fused.weight"].mu + shifts["fused.weight"][a]
+    mu = d.params["fused.weight"].mu + steps.shifts["fused.weight"][a]
     assert f"update scale from width^{mu.get('width')}" in issue and f"{a} by its rule times" in issue
+
+
+@pytest.mark.parametrize("optimizer", DAMPED_OWN_ROWS, ids=lambda o: o.name)
+def test_a_damped_own_row_steps_eps_tracks_the_smallest_slice(optimizer):
+    """Adam, Adafactor, a per-row sphere's Adam: each slice's step reads its own statistic, so an eps sized at the
+    smallest slice's gradient (the quantity it is added to, entry by entry) damps none and every slice moves at the
+    rule; the rule's eps is that slice's."""
+    _, d, (a, z) = pooled(optimizer)
+    steps = parts.row_block_steps(d, optimizer)
+    assert steps.shifts == {} and steps.issues == []
+    assert steps.eps_gradients == {"fused.weight": d.grad[a]} and d.grad[a].strictly_below(d.grad[z])
+    r = d.params["fused.weight"]
+    assert r.eps_gradient == d.grad[a]
+    rule = parameterize(d, optimizer)["fused.weight"]
+    transform = optimizer.transform_for(r.param, r.geometry)
+    assert rule.eps == transform.eps(rule.multiplier + d.grad[a], r.geometry.read_fan_in, r.param.fan_out)
+    assert not [i for i in d.issues if "by its rule times" in i]
 
 
 def test_sign_descent_moves_every_slice_at_the_rule():
     _, d, _ = pooled(LION)
-    assert parts.row_block_shifts(d, LION) == ({}, [], ())
+    assert parts.row_block_steps(d, LION) == parts.RowBlockSteps({}, {}, [], ())
+
+
+def test_unit_row_muon_moves_every_slice_at_the_rule():
+    """mHC's coefficient projection: fixed rows (pre, post, mixing) read a growing stream, so Muon's step has unit rows
+    (`Transform.unit_rows`) and every slice moves at the rule although their gradients differ along depth."""
+    from tests.test_streammix import mhc_derivation
+    d = mhc_derivation(MUON)
+    found = [s for s in sliced(d.graph) if s.param == "h.0.hc_attn.fn.weight"]
+    gradients = {g for g, _ in parts._slice_gradients(d, MUON, found)["h.0.hc_attn.fn.weight"].values()}
+    assert len(gradients) > 1
+    steps = parts.row_block_steps(d, MUON)
+    assert (steps.shifts, steps.eps_gradients, steps.issues) == ({}, {}, [])
+    assert not [i for i in d.issues if "fn.weight" in i]
 
 
 @pytest.mark.parametrize("optimizer, why", [
@@ -480,17 +512,16 @@ def test_a_spanned_steps_shares_follow_the_largest_blocks_spectrum(step, ranks, 
     assert abs(gaps.mean() - expected) + band(gaps) < abs(gaps.mean() - other), gaps
 
 
-# Adam's base eps at the gradients' own scale: eps ~ the fused gradient's exponent damps the hidden slice from the
-# first width; a far smaller constant moves that crossover past every measured width (both are the rule's exponents)
+# Adam at a base eps far above the gradients': its eps, sized at the hidden slice, still damps none (the rule end)
 @pytest.mark.parametrize("optimizer, tokens, seeds, base_eps, end", [
-    (SGD, (2, T), 2, BASE_EPS, "ratio"), (ADAM, (2, T), 2, 10.0, "ratio"),
+    (SGD, (2, T), 2, BASE_EPS, "ratio"), (ADAM, (2, T), 2, 10.0, "fill"),
     (MUON, (1, 1), 8, BASE_EPS, "ratio"),   # one token: the pooled slice's rank-one gradient covers the step's
     (MUON, (2, T), 2, BASE_EPS, "fill")],   # the measured loss's gradient is one vector: the pooled slice's rank 1 of 8
     ids=["sgd", "adam", "muon-one-token", "muon-tokens"])
 def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, base_eps, end):
-    """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD, Adam: derived;
-    Muon with one token: the bracket's ratio end) or at the rule (Muon over several tokens: the fill end); the other
-    end lies outside the band."""
+    """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD: derived; Muon
+    with one token: the bracket's ratio end) or at the rule (Adam with its eps at the hidden slice; Muon over several
+    tokens: the bracket's fill end); the other end lies outside the band."""
     traced, d, (a, z) = pooled(optimizer, tokens)
     found, _ = slopes(Pooled, features(tokens), traced, d, parameterize(d, optimizer), optimizer, ratios=RATIOS,
                       seeds=seeds, base_eps=base_eps)
