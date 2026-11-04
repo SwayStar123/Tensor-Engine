@@ -220,6 +220,7 @@ class Regime(Expr):
     saturates: bool = True
     gain: Expr = Unit()
     divisor: bool = False       # a reciprocal read, even when the rule's change term is inactive (`RegimeRead.divisor`)
+    desideratum: bool = False   # not saturating, yet Theta(1) is required (`RegimeRead.desideratum`)
 
 
 @dataclass(frozen=True, eq=False)

@@ -18,8 +18,8 @@ unnormalised sum over the effective memory of positions (like `attend` without t
 both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT), aligned once trained. The memory is the
 op's ``memory``, a given scaling (default fixed: a decay bounded away from 1, or the erasure's), not derived. With
 erasure the transition is a contraction exactly when beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): the rule
-requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the key's length against O(1) (an erasure
-that vanishes is degenerate). The state is at most memory x write (claims.DELTA_RULE_STATE_BOUND); the gradients are
+requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the key's length Theta(1) (a desideratum:
+an erasure that vanishes is degenerate). The state is at most memory x write (claims.DELTA_RULE_STATE_BOUND); the gradients are
 the exact vector-Jacobian products of the read and of one step (claims.DELTA_RULE_BACKWARD_*).
 """
 from __future__ import annotations
@@ -52,7 +52,8 @@ EFFECTIVE_MEMORY = Stated(
     "effective memory",
     "the number of past positions the delta rule's state effectively sums over is the op's ``memory`` (default fixed: "
     "a decay whose executed values are bounded away from 1, as certified for ``bounded_decay``, or an erasure with "
-    "beta ||k||^2 = Theta(1), which for random keys forgets in ~ dk / (beta ||k||^2) steps); a given scaling, not "
+    "beta ||k||^2 = Theta(1), which for random keys forgets in ~ dk / (beta ||k||^2) steps; beta and ||k|| are each "
+    "required Theta(1), which excludes beta -> 0 with ||k|| -> oo at beta ||k||^2 = Theta(1)); a given scaling, not "
     "derived from the decay. The decay is read as Theta(1) (required O(1)); a decay -> 0 shortens the memory and makes "
     "the rule an over-estimate",
     consequence=("delta_rule_state_bound",))
@@ -109,12 +110,12 @@ def _contraction(beta: Expr, k: Expr) -> Require:
 
 
 # the erasure beta ||k||^2 reads the write strength and the key's length against O(1), not saturating (`_contraction`
-# bounds them): either vanishing makes the erasure vanish, which the derivation reports (`EFFECTIVE_MEMORY` reads it
-# Theta(1)). ||k|| = entry scale x dk^(1/2), the root of an aligned sum of dk squares, written with the independent
-# sum's gain, whose literal is dk^(1/2).
-# The key is a divisor: `KEY_STEP` reads its forward scale negatively (exact where its path is single-term).
-ERASURE = Do(Regime("k", "key length", False, _gain(KEY_SIZE, "independent"), divisor=True),
-             If(present_(Item("input", "beta")), Regime("beta", "write strength", False), NOTHING))
+# bounds their product): either vanishing makes the erasure vanish, so each is a nondegeneracy desideratum
+# (`EFFECTIVE_MEMORY`). ||k|| = entry scale x dk^(1/2), the root of an aligned sum of dk squares, written with the
+# independent sum's gain, whose literal is dk^(1/2).
+# The key is a divisor: `KEY_STEP` reads its forward scale negatively.
+ERASURE = Do(Regime("k", "key length", False, _gain(KEY_SIZE, "independent"), divisor=True, desideratum=True),
+             If(present_(Item("input", "beta")), Regime("beta", "write strength", False, desideratum=True), NOTHING))
 
 
 COHERENT = Or(Flag("same_inputs"), Flag("init_coherent"))      # q and k are one tensor, or coherent at init

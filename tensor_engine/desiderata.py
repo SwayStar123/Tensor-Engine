@@ -22,6 +22,7 @@ class Read:
     parameter: bool = False     # the read is the op's own parameter (``tensor`` its name): its init scale and update
     ratio: bool = False         # the read is the tensor's init scale over its trained scale (``gain`` applied)
     diagnostic: bool = False    # report separately from derivation failures
+    desideratum: bool = False   # not saturating, yet a nondegeneracy desideratum (`RegimeRead.desideratum`)
 
     @property
     def attained(self) -> bool:
@@ -30,8 +31,9 @@ class Read:
 
     @property
     def enforced(self) -> bool:
-        """Whether this saturating read has an attained scale and is therefore a nondegeneracy desideratum."""
-        return self.saturates and self.attained
+        """Whether this saturating (or `desideratum`) read has an attained scale and is therefore a nondegeneracy
+        desideratum."""
+        return (self.saturates or self.desideratum) and self.attained
 
     def _scales(self, derivation):
         """(forward, change) upper bounds: a tensor's, or a parameter's init (grown if zero-init) and update scale."""

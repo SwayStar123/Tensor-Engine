@@ -69,7 +69,7 @@ GRAPHS = {"two_reads": two_reads, "head_first": lambda: two_reads(HeadFirst), "t
           "equal_depth": equal_depth, "fused_qkv": fused_qkv, "fused_no_out": lambda: fused_qkv(False),
           "delta_rule": delta_rule, "deep_key": lambda: delta_rule(True), "deep_transformer": models.deep_transformer,
           "multi_stream": models.multi_stream}
-WITH_ISSUES = {"fused_no_out", "deep_key", "multi_stream"}
+WITH_ISSUES = {"fused_no_out", "multi_stream"}
 
 
 def shuffled(graph, seed):

@@ -390,6 +390,17 @@ def test_term_splits_record_which_rest_on_frozen_term_rows():
     assert set(built.frozen_splits) < set(built.splits)
 
 
+def test_a_split_on_frozen_terms_is_ordered_last():
+    """A split on a variable whose term rows read the previous solve's scales (`Frozen`) is recorded and ordered
+    last."""
+    u, v = Var("F", "u"), Var("F", "v")
+    wanted = solve.Desideratum("nondegenerate", (_alt({u: -1}), _alt({v: -1})), "u or v is Theta(1)")
+    terms = {u: [_alt({A: 1})], v: [_alt({A: 1}), _alt({B: 1})]}
+    kept, late = solve._term_splits((wanted,), terms, frozenset({u}), {})
+    assert [split.why for split in late] == ["F[u] attains one of its terms"]
+    assert [split.why for split in kept] == ["F[v] attains one of its terms", "F[u] attains one of its terms"]
+
+
 T = Var("Dshared", "t")
 
 

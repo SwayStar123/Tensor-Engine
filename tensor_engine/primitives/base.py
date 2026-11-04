@@ -114,7 +114,8 @@ class RegimeRead:
     parameter, read at its init scale (its grown size if zero-init). Read by a rule set's `Regime` or, for a variant's declared
     reads, as a diagnostic only (``ratio_of``: that tensor's init scale relative to its trained scale, reported apart
     from derivation failures if ``diagnostic``). ``divisor`` marks a reciprocal read even when that rule's change term
-    is inactive on the current graph."""
+    is inactive on the current graph. ``desideratum`` makes a non-saturating read a nondegeneracy desideratum (its
+    upper bound, if any, is a requirement of the rule's own)."""
     input_index: int | None
     what: str
     saturates: bool = True
@@ -123,6 +124,7 @@ class RegimeRead:
     ratio_of: Tensor | None = None
     diagnostic: bool = False
     divisor: bool = False
+    desideratum: bool = False
 
 
 def _stored_transposed(op: Op) -> bool:

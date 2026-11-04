@@ -426,6 +426,9 @@ class _LPContext(_Channels):
         self.frozen = False            # rows being added come from such rules
         self.bounded: set[str] = set()     # tensors whose forward scale may rest on an unattained claim
         self.divided: set[str] = set()     # tensors a rule reads negatively (divides by)
+        # forward scales read negatively without an exact affine form: held at one of their terms (`_build`), so the
+        # read is exact, not the previous solve's
+        self.held: dict[Var, None] = {}
 
     def le(self, expr, bound: Mono, why: str) -> None:
         if not isinstance(expr, Affine):
@@ -454,23 +457,27 @@ class _LPContext(_Channels):
 
     def sound(self, expr):
         """``expr`` as an upper bound. A forward scale read negatively takes its exact affine form where every rule on
-        its path is single-term (`divisors`), else, as a trained scale does, the previous solve's (`derive` iterates to
-        the fixed point; the rows are `Frozen`); a change read negatively is an error. A forward scale read positively
-        is its ``exact`` affine form where given (`_build`'s exact-scale terms)."""
+        its path is single-term (`divisors`), else its variable held at one of its terms (`held`); a trained scale read
+        negatively takes the previous solve's (`derive` iterates to the fixed point; the rows are `Frozen`); a change
+        read negatively is an error. A forward scale read positively is its ``exact`` affine form where given (`_build`'s
+        exact-scale terms)."""
         if not isinstance(expr, Affine):
             return expr
         expr = self._known_reads(expr)
         return _substitute(expr, {v: self.exact[v.owner] for v, _ in expr.coeffs if v.kind == "F" and v.owner in self.exact})
 
-    def _known_reads(self, expr: Affine) -> Affine:
-        """``expr`` with every forward or trained scale it reads negatively at its exact affine form or, where it has
-        none, the previous solve's forward scale."""
+    def _known_reads(self, expr: Affine, hold: bool = True) -> Affine:
+        """``expr`` with every forward scale it reads negatively at its exact affine form or, where it has none, its
+        variable (held at one of its terms; without ``hold``, the previous solve's), and every trained scale at the
+        previous solve's forward scale."""
         negative = [v for v, c in expr.coeffs if c < 0 and _bound(v)]
         wrong = [v for v in negative if v.kind not in ("F", "T")]
         if wrong:
             raise DerivationError(f"a rule reads the change {wrong[0]} negatively; the LP has no lower bound for it")
         exact = {v: self.divisors[v.owner] for v in negative if v.kind == "F" and v.owner in self.divisors}
-        known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact}
+        held = [v for v in negative if v.kind == "F" and v not in exact] if hold else []
+        self.held.update(dict.fromkeys(held))
+        known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact and v not in held}
         self.used_known = self.used_known or bool(known)
         self.divided |= {v.owner for v in negative if v.kind == "F"}
         return _substitute(expr, {**exact, **known})
@@ -478,17 +485,36 @@ class _LPContext(_Channels):
     def saturate(self, op: Op, x, cap):
         """min(x, cap), which is not linear: x where every feasible point has x <= cap (their difference is a
         nonnegative sum of upper-bound variables, each <= 1, plus a constant <= 1 on every ray), else the exact
-        minimum (`minimum`). The negative reads in x are made sound first (`_known_reads`)."""
+        minimum (`minimum`). The negative reads in x take the previous solve's scales where they have no exact affine
+        form (`_known_reads` without ``hold``; the rows are `Frozen`): held, each saturation of a stream's norm would
+        add a case split per stream tensor."""
         used, frozen, self.used_known = self.used_known, self.frozen, False
         if isinstance(x, Affine):
-            x = self._known_reads(x)
-        if _nonpositive(self._known_reads(Affine(ONE) + x - cap)):
+            x = self._known_reads(x, hold=False)
+        if _nonpositive(self._known_reads(Affine(ONE) + x - cap, hold=False)):
             result = x
         else:
             self.frozen = frozen or self.used_known
             result = self.minimum(op, x, cap)
         self.frozen, self.used_known = frozen, used or self.used_known
         return result
+
+    def _proved(self, expr: Affine) -> bool:
+        """Whether ``expr`` <= 0 at every point of the rows (`_nonpositive`), with a forward scale it reads negatively
+        replaced by any one of its terms, each a lower bound of it (its term rows)."""
+        forms, seen = [expr], set()
+        while forms and len(seen) < MAX_PROOF_FORMS:
+            form = forms.pop()
+            if form in seen:
+                continue
+            seen.add(form)
+            if _nonpositive(form):
+                return True
+            held = next((v for v, c in form.coeffs if c < 0 and v.kind == "F" and v in self.terms), None)
+            if held is not None:
+                forms += [_substitute(form, {held: term if isinstance(term, Affine) else Affine(term)})
+                          for term in self.terms[held]]
+        return False
 
     def issue(self, message: str) -> None:
         # Structural diagnostics belong to the concrete derivation, not each intermediate LP build.
@@ -515,6 +541,9 @@ class _LPContext(_Channels):
     def factor(self, op: Op):
         fixed = op.factor
         return fixed if fixed is not None else Affine.var(Var("alpha", op.output.name))
+
+
+MAX_PROOF_FORMS = 64     # term substitutions `_LPContext._proved` tries before it reads a held scale as binding
 
 
 def _substitute(expr: Affine, values: dict) -> Affine:
@@ -776,6 +805,7 @@ def _attained_change(op, xs, change, live, frozen, partial, update_ok, claims_ok
     if not claims_ok or _in_stream(op):
         return []
     scratch = _LPContext(a, known)
+    # its terms feed only the desiderata, whose `_term_splits` hold what they read negatively: its `held` is not kept
     scratch.divisors, scratch.minimums = ctx.divisors, dict(ctx.minimums)
     if exact is not None:
         scratch.exact = {t.name: exact[t] for t in op.inputs}
@@ -919,6 +949,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         whole = claims_ok and name not in weak_params and not any(t in partial for t in op.inputs)
         if not whole:
             partial.add(out)
+        required = {(name if read.input_index is None else op.inputs[read.input_index], read.what)
+                    for read in primitives.of(op).regime_reads(op) if read.desideratum}
         for t, what, saturates, gain in dict.fromkeys(ctx.reads):
             if isinstance(t, str):        # the op's own parameter: its init scale and its update
                 sigma, mu, grown = live[t].sigma, live[t].mu, live[t].grown
@@ -928,7 +960,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                                                           and t not in weak_params else [])
                 forward_scale = init
                 change_scale = [] if mu is None or t in weak_params else [mu]
-                read = Read(out.name, op.kind, t, what, saturates, gain, bool(forward_scale), bool(change_scale), True)
+                read = Read(out.name, op.kind, t, what, saturates, gain, bool(forward_scale), bool(change_scale), True,
+                            desideratum=(t, what) in required)
                 reads.append(read)
                 scale = forward_scale + change_scale
                 if with_desiderata and "nondegenerate" in a.desiderata and scale and read.enforced:
@@ -943,7 +976,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             change_scale = attained_terms_of.get(t, [])
             scale = forward_scale + change_scale
             read = Read(out.name, op.kind, t.name, what, saturates, gain,
-                        bool(forward_scale), bool(change_scale))
+                        bool(forward_scale), bool(change_scale), desideratum=(t, what) in required)
             reads.append(read)
             if with_desiderata and "nondegenerate" in a.desiderata and scale and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in scale),
@@ -961,6 +994,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 # take `divisors`), and its rows are the main rows with an upper bound F replaced by a smaller value
                 scratch = _LPContext(a, known)
                 scratch.exact = {t.name: exact[t] for t in op.inputs}
+                # (its `held` is not kept: these terms feed only the desiderata, whose `_term_splits` hold them)
                 scratch.divisors, scratch.minimums = ctx.divisors, ctx.minimums
                 scratch.deviations = ctx.deviations
                 count = len(ctx.minimums)
@@ -1035,10 +1069,30 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                          for term, role in zip(terms, roles)]
         forward_attainment[out] = list(zip(terms, (value and claims_attained for value in term_attained)))
     pruning = _pruned(desiderata)
-    return Build(rows=ctx.rows, stability=tuple(ctx.disjunctions), desiderata=pruning.after,
+    binding = _binding_reads(ctx)
+    termless = [v for v in binding if v not in ctx.terms]
+    if termless:
+        raise DerivationError(f"{termless[0]} is read negatively but has no terms to hold it at")
+    held, late = _held_at_terms(binding, ctx.terms, frozenset(ctx.frozen_terms), ctx.pieces)
+    for split in held:            # a split with one term is a row
+        if len(split.alternatives) == 1:
+            ctx.frozen = split in late
+            ctx.le(split.alternatives[0], ONE, split.why)
+    ctx.frozen = False
+    stability = tuple(ctx.disjunctions) + tuple(split for split in held if len(split.alternatives) > 1)
+    return Build(rows=ctx.rows, stability=stability, desiderata=pruning.after,
                  reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
                  terms=dict(ctx.terms), frozen_terms=frozenset(ctx.frozen_terms), pieces=dict(ctx.pieces))
+
+
+def _binding_reads(ctx: _LPContext) -> list[Var]:
+    """The held forward scales (`_LPContext.held`) some row or stability alternative needs exact: one it reads them in
+    that their term rows do not already prove (`_LPContext._proved`), or a case split's alternative."""
+    reading = list(ctx.rows) + [(alternative, None) for d in ctx.disjunctions for alternative in d.alternatives]
+    return [v for v in ctx.held
+            if any(dict(expr.coeffs).get(v, 0) < 0 and why != f"term of {v}" and (why is None or not ctx._proved(expr))
+                   for expr, why in reading)]
 
 
 def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], frozen_terms: frozenset[Var],
@@ -1046,13 +1100,19 @@ def _term_splits(desiderata: tuple[Desideratum, ...], terms: dict[Var, list], fr
     """Stability case splits holding each upper-bound variable the desiderata bound from below at one of its terms, and
     so on through those terms and the pieces of exact minimums (`_LPContext.minimum`); pruned as the desiderata are
     (`_pruned`). Only the desiderata solve needs them: every point of the rows has a completion meeting them with the
-    same rule exponents. A `Frozen` term reads the previous solve's divisor scales (`_frozen_note`), so a split on one
-    (the second result, last in the first) can cut a point whose true divisor is smaller. A stream's variables (S, N, V)
-    have no terms and stay loose: its change is the fixed point's."""
+    same rule exponents. A `Frozen` term reads the previous solve's scales (a saturation's divisor, a trained scale:
+    `_frozen_note`), so a split on one (the second result, last in the first) can cut a point whose true divisor is
+    smaller. A stream's variables (S, N, V) have no terms and stay loose: its change is the fixed point's."""
+    return _held_at_terms([v for d in desiderata for alternative in d.alternatives for v, c in alternative.coeffs
+                           if c < 0], terms, frozen_terms, pieces)
+
+
+def _held_at_terms(todo, terms: dict[Var, list], frozen_terms: frozenset[Var], pieces: dict[Var, tuple]):
+    """`_term_splits` from the variables ``todo``: each held at one of its terms, and so on through those terms."""
     found = []
     frozen = set()
     seen = set()
-    todo = [v for d in desiderata for alternative in d.alternatives for v, c in alternative.coeffs if c < 0]
+    todo = list(todo)
     while todo:
         v = todo.pop()
         if v in seen:
@@ -2496,8 +2556,10 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         return desiderata_build().desiderata
 
     def enforced() -> tuple[Desideratum, ...]:
-        """The desiderata with the case splits that make them exact (`_term_splits`): what a desiderata solve asks."""
-        return desiderata_build().desiderata + desiderata_build().splits
+        """The desiderata with the case splits that make them exact (`_term_splits`), but those the rows or stability
+        already hold (by name: a split names its variable): what a desiderata solve asks."""
+        held = {why for _, why in rows} | {item.why for item in stability}
+        return desiderata_build().desiderata + tuple(s for s in desiderata_build().splits if s.why not in held)
 
     def conflict(error: Infeasible, axis) -> DesiderataConflict:
         requested = stability + mandatory(axis) + enforced()
@@ -2716,8 +2778,8 @@ def _still_violates(failing: tuple[str, ...]) -> str:
     return f"order solution kept: the enforced solution still violates {', '.join(failing)}{NOT_SHOWN}"
 
 
-_FROZEN_NOTE = ("; it {} on a split at the previous solve's divisor scales (`Frozen`), so stability proves it only at "
-                "the fixed point")
+_FROZEN_NOTE = ("; it {} on a split at the previous solve's scales (a saturation's divisor or a trained scale: "
+                "`Frozen`), so stability proves it only at the fixed point")
 FROZEN_CONFLICT = _FROZEN_NOTE.format("rests")
 FROZEN_MAYBE_CONFLICT = _FROZEN_NOTE.format("may rest")
 
