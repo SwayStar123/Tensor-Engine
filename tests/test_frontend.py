@@ -212,7 +212,7 @@ def test_tuple_slice_varying_arguments_are_rejected(operation, vary):
 
         def forward(self, x):
             dim = (2 if self.width == 8 else 3) if vary == "dimension" else -1
-            index = self.width // 8 - 1 if vary == "selector" else 0
+            index = int(self.width > 8) if vary == "selector" else 0
             if operation == "split":
                 pieces = x.split(self.width // 2, dim)
             elif operation == "chunk":
@@ -308,7 +308,7 @@ def test_runtime_id_comparison_is_rejected():
         def forward(self, ids):
             return self.embed(ids) * (ids <= 2).unsqueeze(-1)
 
-    examples = iter((torch.zeros(2, 4, dtype=torch.long), torch.full((2, 4), 3, dtype=torch.long)))
+    examples = iter((torch.zeros(2, 4, dtype=torch.long), *(torch.full((2, 4), 3, dtype=torch.long),) * 2))
     with pytest.raises(FrontendError, match=r"unsupported op.*le"):
         trace(RuntimeMask, lambda _: (next(examples),), (8, 16), {"ids": "BT"})
 
@@ -519,8 +519,8 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
 
     traced = trace(RepeatedPositions, example, (4, 8), {"x": "BTF"}, probe_loss=loss)
     op = next(op for op in traced.graph.ops if op.kind == "linear")
-    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0))
-    assert op.attrs["probed_effective_positions"].joint[1] == pytest.approx((4.0, 8.0))
+    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0, 1.0))
+    assert op.attrs["probed_effective_positions"].joint[1] == pytest.approx((4.0, 8.0, 16.0))
     assert op.attrs["positions"] == Mono()
     assert "action_positions" not in op.attrs
     assert "backward_action_positions" not in op.attrs
@@ -655,7 +655,7 @@ def test_probe_handles_a_biased_linear_executed_output():
     traced = trace(Biased, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
                    probe_loss=lambda y: y.sum())
     op = next(op for op in traced.graph.ops if op.kind == "linear")
-    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0))
+    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0, 1.0))
 
 
 def test_probe_accepts_finite_non_power_law_diagnostics():
@@ -692,12 +692,12 @@ def test_probe_sums_shared_parameter_uses_before_measuring(sign):
     if sign < 0:
         assert all(math.isinf(value) for action in report.joint for value in action)
         assert all(value < 0 for value in report.cross_use_gradient_energy)
-        assert report.gradient_coherence == pytest.approx((0.0, 0.0))
+        assert report.gradient_coherence == pytest.approx((0.0, 0.0, 0.0))
     else:
         assert all(math.isfinite(value) for action in report.joint for value in action)
         assert all(value > 0 for value in report.cross_use_gradient_energy)
-        assert report.gradient_coherence == pytest.approx((12.0, 12.0))
-    assert report.diagonal_gradient_energy == pytest.approx((192.0, 768.0))
+        assert report.gradient_coherence == pytest.approx((12.0, 12.0, 12.0))
+    assert report.diagonal_gradient_energy == pytest.approx((192.0, 768.0, 3072.0))
 
 
 @pytest.mark.parametrize("case, expected", [("orthogonal", 1.0), ("coherent", 2.0), ("cancelling", 0.0)])
@@ -723,7 +723,7 @@ def test_probe_reports_hand_computed_shared_gradient_coherence(case, expected):
     traced = trace(Shared, example, (4, 8), {"first": "BTF", "second": "BTF"},
                    probe_loss=lambda output: output.sum())
     report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    assert report.gradient_coherence == pytest.approx((expected, expected))
+    assert report.gradient_coherence == pytest.approx((expected, expected, expected))
     expected_energy = tuple(expected * value for value in report.diagonal_gradient_energy)
     assert report.joint_gradient_energy == pytest.approx(expected_energy)
 
@@ -744,7 +744,7 @@ def test_probe_lookup_options_match_autograd(dtype, options, expected):
     traced = trace(Lookup, lambda _model: (ids,), (4, 8), {"ids": "BT"},
                    probe_loss=lambda output: output.sum())
     report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    assert report.gradient_coherence == pytest.approx((expected, expected))
+    assert report.gradient_coherence == pytest.approx((expected, expected, expected))
 
 
 def test_probe_combines_tied_embedding_and_linear_head():
@@ -784,15 +784,15 @@ def test_probe_preserves_exact_tied_lookup_read_cancellation():
                    probe_loss=lambda output: output[1].sum() - 2 * vocab * output[0].sum())
     report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
     measured_uses = [value for use in report.uses for state in use for value in state]
-    assert measured_uses == pytest.approx([vocab, 1.0, vocab, 1.0, 1.0, 1.0, 1.0, 1.0])
+    assert measured_uses == pytest.approx([vocab, 1.0, vocab, 1.0, vocab, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
     assert all(math.isinf(value) for action in report.joint for value in action)
-    assert report.joint_gradient_energy == pytest.approx((0.0, 0.0))
+    assert report.joint_gradient_energy == pytest.approx((0.0, 0.0, 0.0))
     measured_energies = [value for state in report.use_gradient_energies for value in state]
     assert measured_energies == pytest.approx(
-        [vocab ** 3 * 4, vocab ** 3 * 4, vocab ** 3 * 8, vocab ** 3 * 8]
+        [vocab ** 3 * 4, vocab ** 3 * 4, vocab ** 3 * 8, vocab ** 3 * 8, vocab ** 3 * 16, vocab ** 3 * 16]
     )
     assert report.cross_use_gradient_energy == pytest.approx(
-        (-2 * vocab ** 3 * 4, -2 * vocab ** 3 * 8)
+        (-2 * vocab ** 3 * 4, -2 * vocab ** 3 * 8, -2 * vocab ** 3 * 16)
     )
 
 
@@ -813,7 +813,7 @@ def test_probe_combines_a_reused_block_parameter():
         return (torch.arange(1, 2 * 2 * width + 1, dtype=torch.float32).reshape(2, 2, width) / width,)
 
     expected = []
-    for width in (2, 3):
+    for width in (2, 3, 4):     # the traced pair and its third build (`frontend._third_value`)
         model = SharedBlock(width)
         x = example(model)[0]
         first = model.block(x)
@@ -2583,7 +2583,7 @@ def test_parameter_selector_must_scale_structurally():
         def __init__(self, width):
             super().__init__()
             self.weight = nn.Parameter(torch.randn(width, width))
-            self.stop = width // (2 if width == 16 else 4)
+            self.stop = 8        # a fixed slice of a growing parameter
 
         def forward(self, x):
             return F.linear(x, self.weight[:, :self.stop])
@@ -2686,7 +2686,7 @@ def test_cast_probing_preserves_buffers_and_recorded_values(dtype, monkeypatch):
     traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"},
                    check=False)  # GraphModel does not execute stateful buffer mutation.
     assert not traced.constant_parameter_maps
-    assert len(records) == 4          # two builds, each recorded at its dtype and in float64 (`_exact_record`)
+    assert len(records) == 6          # three builds, each recorded at its dtype and in float64 (`_exact_record`)
     for model, before in models:
         assert torch.equal(model.buf, before)
     for values, snapshots in records:
@@ -3999,7 +3999,8 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
     width = lambda model: model.q_proj.in_features if frontend == "sdpa" else model.attn.embed_dim  # noqa: E731
     example = lambda model: (torch.randn(2, model.query, width(model)),  # noqa: E731
                              torch.randn(2, model.key, width(model)))
-    axes = {"width": (8, 16), "query": (6, 12), "key": (16, 32)}    # every build (one-axis probes too) has queries <= keys
+    # every build (third builds too) has queries <= keys and a window below the queries
+    axes = {"width": (8, 16), "query": (12, 24), "key": (48, 96)}
     if visibility == "causal":                      # causal rows need queries <= keys under one scaling law
         axes = {"width": (8, 16), "length": (3, 6)}
         build = lambda width, length: model_type(width, length, 2 * length, 2)  # noqa: E731
@@ -4078,7 +4079,7 @@ def test_traced_attention_records_the_queries_that_see_each_key(route, growing_w
     """contract / softmax / attend (and a window's keymask) record the queries that see a key: the scaling of the
     executed visibility's largest column count, read here independently from each build's mask; it differs from the
     keys a query sees (cross-attention over a longer memory; a window shows a key to at most w queries)."""
-    axes = {"width": (8, 16), "query": (6, 12), "key": (16, 32), **({"window": (2, 4)} if growing_window else {})}
+    axes = {"width": (8, 16), "query": (12, 24), "key": (48, 96), **({"window": (2, 4)} if growing_window else {})}
     base = {axis: sizes[0] for axis, sizes in axes.items()}
 
     def largest_column(axis=None):
@@ -4554,7 +4555,7 @@ def test_window_attention_rejects_an_empty_late_query_row():
 
 def test_window_attention_rejects_a_fixed_key_extent_under_growing_queries():
     with pytest.raises(FrontendError, match="sliding-window mask over a fixed key extent"):
-        _window_trace(lambda width, length: WindowRoute(width, 3 * length, 6), {"length": (1, 2)})
+        _window_trace(lambda width, length: WindowRoute(width, 3 * length, 12), {"length": (1, 2)})
 
 
 def test_window_cross_attention_prediction_is_driven_by_the_keymask_count():
@@ -6740,7 +6741,7 @@ def test_concat_dimension_must_match_exactly_across_builds(check):
             return torch.cat((left, right), dim=self.axis)
 
     example = lambda _: (torch.randn(2, 2, 3), torch.randn(2, 2, 3))  # noqa: E731
-    with pytest.raises(FrontendError, match=r"cat: concatenation dimension differs between builds: \(0, 1\)"):
+    with pytest.raises(FrontendError, match=r"cat: concatenation dimension differs between builds: \(0, 1, 1\)"):
         trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=check)
 
 

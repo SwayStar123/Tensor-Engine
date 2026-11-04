@@ -13,7 +13,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import Mono
-from tensor_engine.assumptions import LOADED_SAMPLING_SDS
+from tensor_engine.assumptions import LOADED_COMPARISON_SDS
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _check_graph, _exact_record, _symbolic_trace, trace
 from tensor_engine.graph import Count, Dim
@@ -328,10 +328,11 @@ def test_input_feature_map_whose_rms_changes_with_the_width_rejects(feature):
             _scalar_trace(feature)
 
 
-@pytest.mark.parametrize("ratio, accepted", [(1.015, True), (1.03, False), (1 / 1.015, True), (1 / 1.03, False)])
-def test_input_feature_map_rms_drift_is_accepted_only_where_exponents_read_zero(ratio, accepted):
-    """`exponents` reads the nearest rational of denominator <= 16: a doubling of the width that changes the RMS by
-    2^(1/32) = 1.022 or less reads as exponent 0, a larger step as 1/16."""
+@pytest.mark.parametrize("ratio, accepted", [(1 + 1e-8, True), (1.015, False), (1 / (1 + 1e-8), True),
+                                             (1 / 1.015, False)])
+def test_input_feature_map_rms_drift_is_accepted_only_within_a_relative_1e_6(ratio, accepted):
+    """Compared on the same data in every build, the RMS must equal the base build's to a relative 1e-6: a 1.5% drift
+    (which reads as exponent 0 at denominator 16) is refused."""
     def feature(self, sig):
         return (1 + sig)[:, None] * torch.full((self.width,), ratio if self.width == 16 else 1.0)[None]
 
@@ -581,7 +582,7 @@ def test_runtime_selection_of_a_growing_table_that_is_no_buffer_rejects(use_expo
             self.table = torch.linspace(-1.0, 1.0, 8 * width).reshape(8, width)
 
     with pytest.raises(FrontendError, match=r"a fixed table selected by runtime extents grows with a scaling axis "
-                                            r"\[\(8, 8\), \(8, 16\)\] and is not a module buffer"):
+                                            r"\[\(8, 8\), \(8, 16\), \(8, 32\)\] and is not a module buffer"):
         trace(Growing, TOKENS, (8, 16), {"x": "BTF"}, use_export=use_export)
 
 
@@ -1126,26 +1127,27 @@ def test_added_buffer_whose_rms_changes_with_the_width_rejects(entries, use_expo
         trace(Entries, TOKENS, (128, 256), {"x": "BTF"}, use_export=use_export)
 
 
-def _two_value_table(width, rms_ratio):
-    """Alternating 1 and 2 scaled so the 16-wide build's RMS is ``rms_ratio`` times the 8-wide's."""
-    return torch.tensor([1.0, 2.0] * (width // 2)) * (rms_ratio if width == 16 else 1.0)
+def _two_value_table(width, rms_ratio, at):
+    """Alternating 1 and 2 scaled so the ``at``-wide build's RMS is ``rms_ratio`` times the others'."""
+    return torch.tensor([1.0, 2.0] * (width // 2)) * (rms_ratio if width == at else 1.0)
 
 
-def _sampling_band():
-    """Three sampling standard deviations of the log RMS ratio of 8 and 16 entries (`LOADED_SAMPLING_SDS`; relative
-    sd 1 / sqrt(2 n) per build, Gaussian entries as `LOADED_TABLE_ENTRIES` states)."""
-    return LOADED_SAMPLING_SDS * math.sqrt(1 / 16 + 1 / 32)
+def _sampling_band(at):
+    """`LOADED_COMPARISON_SDS` sampling standard deviations of the log RMS ratio of 8 and ``at`` entries (relative sd
+    1 / sqrt(2 n) per build, Gaussian entries as `LOADED_TABLE_ENTRIES` states)."""
+    return LOADED_COMPARISON_SDS * math.sqrt(1 / 16 + 1 / (2 * at))
 
 
+@pytest.mark.parametrize("at", [16, 32], ids=["pair", "third"])
 @pytest.mark.parametrize("side, within", [(1, True), (1, False), (-1, True), (-1, False)])
-def test_added_buffer_rms_drift_is_accepted_inside_its_sampling_noise_only(side, within):
-    """A table of 8 and 16 entries cannot resolve an RMS ratio inside 3 sampling sds of its entries, in either
-    direction; beyond that band the drift is refused."""
+def test_added_buffer_rms_drift_is_accepted_inside_its_sampling_noise_only(side, within, at):
+    """A table of 8 and 16 (the pair) or 32 (the third build) entries cannot resolve an RMS ratio inside its sampling
+    band, in either direction; beyond that band the drift is refused."""
     class Entries(_Block):
         def __init__(self, width):
             super().__init__(width, lambda self, y: y + self.table)
-            self.register_buffer("table", _two_value_table(width, math.exp(side * _sampling_band() * (
-                0.9 if within else 1.1))))
+            self.register_buffer("table", _two_value_table(width, math.exp(side * _sampling_band(at) * (
+                0.9 if within else 1.1)), at))
 
     if within:
         assert next(op for op in trace(Entries, TOKENS, (8, 16), {"x": "BTF"}).graph.ops

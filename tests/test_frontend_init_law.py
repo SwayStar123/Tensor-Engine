@@ -140,7 +140,8 @@ def test_a_build_that_names_parameters_differently_per_call_is_refused():
         def __init__(self, width):
             super().__init__()
             self.lin = nn.Linear(width, width)
-            setattr(self, "a" if next(calls) < 2 else "b", nn.Parameter(torch.arange(1.0, width + 1)))
+            # the three traced builds name it "a", the base redrawn under another seed "b"
+            setattr(self, "a" if next(calls) < 3 else "b", nn.Parameter(torch.arange(1.0, width + 1)))
 
         def forward(self, x):
             return self.lin(x) * (self.a if hasattr(self, "a") else self.b)

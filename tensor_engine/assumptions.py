@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
+from statistics import NormalDist
 from typing import TYPE_CHECKING
 
 from .exponents import Envelope, Mono
@@ -220,6 +221,23 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
                           "of W is stable (docs/findings_log.md 2026-10-31). Per readout:\n"
                           + "\n".join(f"{name}: {'; '.join(reasons)}" for name, reasons in generic.items())))
     return tuple(out)
+
+
+def traced_power_law(axis: str, values: tuple) -> Stated:
+    """What the frontend reads along a width-like axis from its builds (`frontend._Builder.exponents`)."""
+    return Stated(f"traced power laws along {axis}",
+                  f"Every extent, scalar and RMS the trace reads along {axis} is one power law over its builds at "
+                  f"{axis} = {', '.join(map(str, values))} (integers up to one rounding, loaded tables up to their "
+                  "sampling noise): a dependence that bends outside them (a clamp past the last or below the first) "
+                  "is not seen.")
+
+
+def structural_depth(axis: str) -> Stated:
+    """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``)."""
+    return Stated(f"structural depth {axis}",
+                  f"{axis} is read from the stack structure (one block per stack, repeated with identical operations), "
+                  "not as a power law over builds: a dependence on it that does not change the traced block (e.g. "
+                  f"min({axis}, 8) inside it) is not seen.")
 
 
 def declared_positions(positions: Mono) -> Stated:
@@ -550,7 +568,9 @@ NOMINAL_SHAPE_RMS = Stated(
     "full-rank entry scale (`Transform.full_rank`): the rule's exponents rest on that reading, which no executed step "
     "realises (the transform does not execute)")
 
-LOADED_SAMPLING_SDS = 3     # the sampling standard deviations of an RMS ratio between builds taken as no drift
+LOADED_SAMPLING_SDS = 3     # an axis's two-sided false-refusal level, in standard deviations, for a table's RMS drift
+# per comparison (an axis's pair and third build): Bonferroni over the two keeps the axis's level
+LOADED_COMPARISON_SDS = NormalDist().inv_cdf(1 - NormalDist().cdf(-LOADED_SAMPLING_SDS) / 2)
 
 # stated by the bias and add primitives
 SHIFTED_ZEROS = Stated(
@@ -563,16 +583,17 @@ SHIFTED_ZEROS = Stated(
 LOADED_TABLE_ENTRIES = Stated(
     "loaded table entries",
     "a fixed table read from the module's buffer at each scale (its shape may grow with a scaling axis) has Theta(1) "
-    "entries: at the traced scales its RMS differs from the base build's by at most "
-    f"{LOADED_SAMPLING_SDS} sampling standard deviations of the two builds' RMS over n entries, taken as "
-    "sqrt(1 / (2 n)) each (Gaussian entries, kurtosis 3: a heavier-tailed random table is refused more often, which "
-    "is the safe side; a sparse table's own kurtosis is not used, it would hide its drift), so a drift inside that "
-    "noise is accepted: across a factor-2 step a width^-1 drift passes below 14 entries in the base build and a "
-    "width^-1/2 drift below 56 (3 hypot(1 / sqrt(2 n), 1 / sqrt(4 n)) >= e ln 2 for width^-e), about width^0.4 at "
-    "100; every table gets this band, deterministic or not; the "
-    "offset's max(x, 1) is then exact, an upper bound if the table is "
+    "entries: at each traced build (an axis's pair and its third, at ratio r and r^2) its RMS differs from the base "
+    f"build's by at most {LOADED_COMPARISON_SDS:.2f} sampling standard deviations of the two builds' RMS over n "
+    "entries, taken as sqrt(1 / (2 n)) each (Gaussian entries, kurtosis 3: a heavier-tailed random table is refused "
+    "more often, which is the safe side; a sparse table's own kurtosis is not used, it would hide its drift); "
+    f"Bonferroni over the two comparisons keeps the {LOADED_SAMPLING_SDS}-sd two-sided false-refusal level per axis. "
+    "A drift inside that noise is accepted: across a factor-2 pair (third build at 4x) a width^-1 drift passes at "
+    "up to 3 entries in the base build and a width^-1/2 drift up to 13 (the third build's comparison binds: "
+    f"{LOADED_COMPARISON_SDS:.2f} hypot(1 / sqrt(2 n), 1 / sqrt(8 n)) >= e ln 4 for width^-e); every "
+    "table gets this band, deterministic or not; the offset's max(x, 1) is then exact, an upper bound if the table is "
     "smaller (a running mean is 0 at init), and a multiplied table (an inverse running deviation) is bounded away "
-    "from zero. Two builds do not determine these laws")
+    "from zero. Three builds do not determine these laws")
 
 
 # stated by the norm primitive and the normalised residual (which renormalises like a norm); on every read of its
