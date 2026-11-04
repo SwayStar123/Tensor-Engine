@@ -28,18 +28,17 @@ from tensor_engine.primitives.softmax import ScoreClasses, ScoreRows, build_scor
 from tensor_engine.relative import started_matrices
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
 from tests import cached
 from tensor_engine.model_zoo.models import gpt, mlp
-
-BETAS = (0.9, 0.99)    # a param group's (no first step these tests take reads them)
 
 
 def predict(graph, optimizer, base, ratios, batch, seq, data=None, init_law="gaussian"):
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
     model = GraphModel(graph, d, rules, Shape(base, _ratios_of(ratios), {}), init_law=init_law)
-    return step_constants(model, optimizer, batch=batch, seq_len=seq, data=data)
+    return step_constants(model, optimizer, batch=batch, seq_len=seq, data=data, betas=DEFAULT_BETAS)
 
 
 def measure(graph, optimizer, base, ratios, batch, seq, seeds, **kw):
@@ -297,7 +296,7 @@ def test_a_query_row_seeing_only_zero_values_is_rejected():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         with pytest.raises(NotImplementedError, match=r"'attend'.*query row 0 sees only zero-value positions"):
-            step_constants(model, ADAM, batch=4, seq_len=4, input_stats={"x": zero_first})
+            step_constants(model, ADAM, batch=4, seq_len=4, input_stats={"x": zero_first}, betas=DEFAULT_BETAS)
 
 
 def test_scores_joined_along_keys_are_rejected():
@@ -447,7 +446,7 @@ def test_first_step_runs_through_attention_layer_norm_and_an_activation():
     derivation = derive_for(graph, ADAM)
     torch.manual_seed(0)
     model = GraphModel(graph, derivation, parameterize(derivation, ADAM), Shape(base, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
-    constants = step_constants(model, ADAM, batch=2, seq_len=4)
+    constants = step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert all(math.isfinite(p.gain) and p.gain > 0 for p in constants.params.values())
 
 
@@ -930,7 +929,7 @@ def test_position_wise_ops_pass_the_score_classes_on(monkeypatch):
         g = graph(scale, drop)
         d = derive_for(g, ADAM, init_independent_of=("depth",))
         model = GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {}, {})).eval()
-        return step_constants(model, ADAM, batch=4, seq_len=4)
+        return step_constants(model, ADAM, batch=4, seq_len=4, betas=DEFAULT_BETAS)
 
     plain = first_step(False, False)
     for scale, drop in ((True, False), (False, True), (True, True)):
@@ -958,7 +957,7 @@ def test_each_depth_instance_carries_its_own_score_classes():
     g.loss(g.linear(g.residual(x, g.linear(attended, width, "W_o"), "write", scale=Mono()), classes, "W_out"))
     d = derive_for(g, ADAM)
     model = GraphModel(g, d, parameterize(d, ADAM), Shape(ATTENTION_BASE, {"depth": 1, "width": 1}, {"stream": 2}))
-    result = step_constants(model, ADAM, batch=4, seq_len=4)
+    result = step_constants(model, ADAM, batch=4, seq_len=4, betas=DEFAULT_BETAS)
     first, second = (stat.score_classes for stat in result.forward["scores"])
     assert first is None and second is not None and not np.allclose(second.keys, np.diag(np.diag(second.keys)))
     assert all(p.score_classes is s.score_classes for p, s in zip(result.forward["probs"], result.forward["scores"]))
@@ -1346,20 +1345,20 @@ def test_transform_first_steps_are_spectral_functions_of_one_draw():
     assert frob == pytest.approx(math.sqrt(law.grad_f2()))
     rank = int((s > 1e-12 * s.max()).sum())          # 8 uses: the null directions of G stay zero (no 0^0 = 1)
     assert rank == 8
-    shampoo = Kronecker(0.25, 0.25).first_step(law, BETAS)
+    shampoo = Kronecker(0.25, 0.25).first_step(law, DEFAULT_BETAS)
     assert shampoo.gain == pytest.approx(s.sum()) and shampoo.fro == pytest.approx(math.sqrt(rank))
-    shampoo = Kronecker(0.125, 0.25).first_step(law, BETAS)             # power 1/4
+    shampoo = Kronecker(0.125, 0.25).first_step(law, DEFAULT_BETAS)             # power 1/4
     assert shampoo.gain == pytest.approx((s ** 1.25).sum()) and shampoo.fro == pytest.approx(math.sqrt((s ** 0.5).sum()))
-    soap = Rotated().first_step(law, BETAS)
+    soap = Rotated().first_step(law, DEFAULT_BETAS)
     assert soap.gain == pytest.approx(s.sum()) and soap.fro == pytest.approx(math.sqrt(rank))
-    muon = Orthogonal().first_step(law, BETAS)
-    rms = UnitRMS(Orthogonal(), 0.2).first_step(law, BETAS)
+    muon = Orthogonal().first_step(law, DEFAULT_BETAS)
+    rms = UnitRMS(Orthogonal(), 0.2).first_step(law, DEFAULT_BETAS)
     assert rms.gain == pytest.approx(muon.gain * 0.2 / Orthogonal().full_rank_rms(16, 16))
-    actual = UnitRMS(Orthogonal(), 0.2, "actual").first_step(law, BETAS)
+    actual = UnitRMS(Orthogonal(), 0.2, "actual").first_step(law, DEFAULT_BETAS)
     assert actual.fro == pytest.approx(0.2 * math.sqrt(256))               # the step's RMS is pinned to gamma
     assert actual.gain == pytest.approx(muon.gain * actual.fro / muon.fro)
-    grafted = Grafted(Elementwise(), Kronecker()).first_step(law, BETAS)
-    adam, kron = Elementwise().first_step(law, BETAS), Kronecker().first_step(law, BETAS)
+    grafted = Grafted(Elementwise(), Kronecker()).first_step(law, DEFAULT_BETAS)
+    adam, kron = Elementwise().first_step(law, DEFAULT_BETAS), Kronecker().first_step(law, DEFAULT_BETAS)
     assert grafted.fro == pytest.approx(adam.fro)
     assert grafted.gain == pytest.approx(adam.fro * kron.gain / kron.fro)
 
@@ -1370,13 +1369,13 @@ def test_transforms_without_a_first_step_say_why():
     law = _law()
     for transform in (Kronecker(block=(Mono.of(width=1), Mono.of(width=1))), Rotated(left=False)):
         with pytest.raises(NotImplementedError):
-            transform.first_step(law, BETAS)
+            transform.first_step(law, DEFAULT_BETAS)
     one = _law(uses=1)                                                      # one use: rank one, a sign outer product
-    sign = Balanced().first_step(one, BETAS)
+    sign = Balanced().first_step(one, DEFAULT_BETAS)
     from tensor_engine.calculus import Elementwise
-    assert sign == Elementwise().first_step(one, BETAS)
+    assert sign == Elementwise().first_step(one, DEFAULT_BETAS)
     from tensor_engine.step_constants import drawn_step                    # several uses: the executed Sinkhorn
-    assert Balanced().first_step(law, BETAS) == drawn_step(law, Balanced(), BETAS)
+    assert Balanced().first_step(law, DEFAULT_BETAS) == drawn_step(law, Balanced(), DEFAULT_BETAS)
 
 
 def test_a_drawn_first_step_is_stated_where_a_transform_reads_the_draw():
@@ -1428,7 +1427,7 @@ def test_a_drawn_first_step_is_stated_exactly_where_a_transform_reads_the_draw(t
     gradient's draw (`_gradient_draw`), and not by those with a closed form over the law."""
     from tensor_engine.step_constants import DRAWN_STEP, StepContext
     sc = StepContext(None, 1, 1)
-    getattr(transform, method)(dataclasses.replace(_law(uses), context=sc), BETAS)
+    getattr(transform, method)(dataclasses.replace(_law(uses), context=sc), DEFAULT_BETAS)
     assert (DRAWN_STEP in sc.stated) == reads
 
 
@@ -1440,7 +1439,7 @@ def test_a_spectral_read_of_one_rank_one_pair_states_no_drawn_step(uses, exact):
     from tensor_engine.step_constants import DRAWN_STEP, StepContext, gradient_matrix
     sc = StepContext(None, 1, 1)
     law = dataclasses.replace(_law(uses), context=sc)
-    Orthogonal().first_step(law, BETAS)
+    Orthogonal().first_step(law, DEFAULT_BETAS)
     assert (DRAWN_STEP not in sc.stated) == exact
     sc.stated.clear()
     gradient_matrix(law)
@@ -1454,14 +1453,14 @@ def test_drawn_steps_execute_the_transform_on_the_gradients_draw():
     from tensor_engine.calculus import Elementwise, Identity, Orthogonal
     from tensor_engine.step_constants import drawn_action, drawn_step, muon_spectrum_response
     law = _law()
-    muon, spectrum = drawn_step(law, Orthogonal(), BETAS), muon_spectrum_response(law)
+    muon, spectrum = drawn_step(law, Orthogonal(), DEFAULT_BETAS), muon_spectrum_response(law)
     assert (muon.gain, muon.fro) == (pytest.approx(spectrum.gain, rel=1e-9), pytest.approx(spectrum.fro, rel=1e-9))
-    sign = drawn_step(law, Elementwise(), BETAS)
+    sign = drawn_step(law, Elementwise(), DEFAULT_BETAS)
     assert sign.fro == pytest.approx(math.sqrt(law.nonzero()), rel=1e-12)
     assert sign.gain == pytest.approx(law.grad_l1(), rel=0.02)
-    assert drawn_step(law, Identity(), BETAS).gain == pytest.approx(law.grad_f2(), rel=1e-12)
-    assert drawn_action(law, Elementwise(), BETAS) == pytest.approx(Elementwise().action_ratio(law, BETAS), rel=0.02)
-    assert drawn_action(law, Identity(), BETAS) == pytest.approx(Identity().action_ratio(law, BETAS), rel=0.02)
+    assert drawn_step(law, Identity(), DEFAULT_BETAS).gain == pytest.approx(law.grad_f2(), rel=1e-12)
+    assert drawn_action(law, Elementwise(), DEFAULT_BETAS) == pytest.approx(Elementwise().action_ratio(law, DEFAULT_BETAS), rel=0.02)
+    assert drawn_action(law, Identity(), DEFAULT_BETAS) == pytest.approx(Identity().action_ratio(law, DEFAULT_BETAS), rel=0.02)
 
 
 @pytest.mark.parametrize("uses", [1, 8])
@@ -1476,9 +1475,9 @@ def test_block_and_factored_first_steps_are_their_maps_on_the_draw(uses):
     maps = {"rows": g / rows * math.sqrt(24), "columns": g / cols * math.sqrt(16),
             "factored": g * np.linalg.norm(g) / np.sqrt(rows ** 2 * cols ** 2)}
     for moment, u in maps.items():
-        step = Elementwise(moment=moment).first_step(law, BETAS)
+        step = Elementwise(moment=moment).first_step(law, DEFAULT_BETAS)
         if moment == "factored" and uses == 1:          # rank one: the sign step's closed-form expectation
-            assert step == Elementwise().first_step(law, BETAS)
+            assert step == Elementwise().first_step(law, DEFAULT_BETAS)
             np.testing.assert_allclose(u, np.sign(g), rtol=1e-12)
             continue
         assert (step.gain, step.fro) == (pytest.approx(float(np.sum(g * u)), rel=1e-12),
@@ -1494,11 +1493,11 @@ def test_sign_orthogonal_takes_the_sign_outer_product_on_one_use():
     gen = torch.Generator().manual_seed(4)
     g = torch.randn(12, 1, generator=gen, dtype=torch.float64) @ torch.randn(1, 20, generator=gen, dtype=torch.float64)
     p = ns_iterate(NEWTON_SCHULZ_STEPS, 1.0)
-    u = SignOrthogonal(rank="one", momentum=0.0).execute(g, {}, 1, BETAS, 0.0)
+    u = SignOrthogonal(rank="one", momentum=0.0).execute(g, {}, 1, DEFAULT_BETAS, 0.0)
     assert float((g * u).sum()) == pytest.approx(p * float(g.abs().sum()) / math.sqrt(240), rel=1e-9)
     assert float(u.norm()) == pytest.approx(p, rel=1e-9)
     one = _law(uses=1)
-    step = SignOrthogonal().first_step(one, BETAS)
+    step = SignOrthogonal().first_step(one, DEFAULT_BETAS)
     assert (step.gain, step.fro) == (pytest.approx(p * one.grad_l1() / math.sqrt(one.nonzero())), pytest.approx(p))
 
 
@@ -1510,7 +1509,7 @@ def test_post_second_moment_first_step_is_each_block_at_unit_rms(block):
     from tensor_engine.update_norms import PostSecondMoment
     for uses in (1, 8):
         law = _law(uses, rows=16, cols=24)
-        step = PostSecondMoment(Orthogonal(), block, beta=0.95).first_step(law, BETAS)
+        step = PostSecondMoment(Orthogonal(), block, beta=0.95).first_step(law, DEFAULT_BETAS)
         assert step.fro == pytest.approx(math.sqrt(law.numel / 0.05), rel=1e-9)
         assert 0 < step.gain < step.fro * math.sqrt(law.grad_f2())
 
@@ -1545,7 +1544,7 @@ def _one_use_direction(transform):
     rng = np.random.default_rng(7)
     delta, x = (rng.choice((-0.1, 0.1), n) * rng.uniform(0.5, 1.5, n) for n in (12, 20))
     g = torch.from_numpy(np.outer(delta, x))
-    q = transform.execute(g, {}, 1, BETAS, 1e-10, weight=torch.from_numpy(rng.standard_normal((12, 20))))
+    q = transform.execute(g, {}, 1, DEFAULT_BETAS, 1e-10, weight=torch.from_numpy(rng.standard_normal((12, 20))))
     for direction, target in ((OneUseDirection.GRADIENT, g), (OneUseDirection.SIGN, g.sign())):
         scale = float((q * target).sum() / (target * target).sum())
         if scale > 0 and torch.allclose(q, scale * target, rtol=0.0, atol=1e-4 * float(q.abs().max())):
@@ -1615,7 +1614,7 @@ def _keeps_sign(transform):
     delta, x = (rng.choice((-0.1, 0.1), n) * rng.uniform(0.5, 1.5, n) for n in (12, 20))
     delta[3] = x[5] = 0.0
     g = torch.from_numpy(np.outer(delta, x))
-    q = transform.execute(g, {}, 1, BETAS, 1e-10, weight=torch.from_numpy(rng.standard_normal((12, 20))))
+    q = transform.execute(g, {}, 1, DEFAULT_BETAS, 1e-10, weight=torch.from_numpy(rng.standard_normal((12, 20))))
     tol = 1e-4 * float(q.abs().max())
     zero = g == 0
     return bool((q[zero].abs() <= tol).all() and (q[~zero] * g[~zero].sign() > tol).all())
@@ -1688,11 +1687,11 @@ def test_a_post_moment_first_step_on_one_use_is_its_closed_form(block):
         gains = []
         for delta, x in draws:
             g = torch.from_numpy(np.outer(delta, x))
-            u = moment.execute(g, {}, 1, BETAS, 0.0)
+            u = moment.execute(g, {}, 1, DEFAULT_BETAS, 0.0)
             assert float(u.norm()) == pytest.approx(math.sqrt(16 * 24 / 0.05), rel=1e-9)
             gains.append(float((g * u).sum()))
         mean, se = float(np.mean(gains)), float(np.std(gains)) / math.sqrt(len(gains))
-        step = moment.first_step(law, BETAS)
+        step = moment.first_step(law, DEFAULT_BETAS)
         assert step.fro == pytest.approx(math.sqrt(16 * 24 / 0.05), rel=1e-12)
         assert mean - 3 * se <= step.gain <= (mean + 3 * se) * jensen.get((shape, block), 1.0), (shape, block)
 
@@ -1707,14 +1706,14 @@ def test_a_population_mean_reads_the_draw(block):
     law = dataclasses.replace(_law(1, rows=16, cols=24), mean=0.05, mean_sd=0.02)
     assert np.linalg.svd(gradient_matrix(law)[0], compute_uv=False)[1] > 1e-3
     moment = PostSecondMoment(Orthogonal(), block, beta=0.95)
-    step = moment.first_step(law, BETAS)
+    step = moment.first_step(law, DEFAULT_BETAS)
     if block == "entry":
-        agreement, nonzero = drawn_signs(law, moment.inner, BETAS)
+        agreement, nonzero = drawn_signs(law, moment.inner, DEFAULT_BETAS)
         assert (step.gain, step.fro) == (pytest.approx(agreement * law.grad_l1() / math.sqrt(0.05), rel=1e-12),
                                          pytest.approx(math.sqrt(nonzero / 0.05), rel=1e-12))
     else:
-        assert step == drawn_step(law, moment, BETAS)
-    assert step != moment.first_step(dataclasses.replace(law, mean=0.0, mean_sd=0.0), BETAS)
+        assert step == drawn_step(law, moment, DEFAULT_BETAS)
+    assert step != moment.first_step(dataclasses.replace(law, mean=0.0, mean_sd=0.0), DEFAULT_BETAS)
 
 
 def test_drawn_steps_refuse_what_they_cannot_read():
@@ -1727,20 +1726,20 @@ def test_drawn_steps_refuse_what_they_cannot_read():
     x = Stat(1.0)
     side = math.isqrt(DRAWN_ENTRIES) + 1
     with pytest.raises(NotImplementedError, match="exceed the draw's cap"):
-        drawn_step(GradientLaw(side, dense_columns(side, 1, x), 1.0, Stat(0.1), 1.0, True, x), None, BETAS)
+        drawn_step(GradientLaw(side, dense_columns(side, 1, x), 1.0, Stat(0.1), 1.0, True, x), None, DEFAULT_BETAS)
     law = _law(8, rows=16, cols=24)
     infinite = SimpleNamespace(name="inf", execute=lambda g, state, t, betas, eps: g / 0.0)
     with pytest.raises(ValueError, match="non-finite"):
-        drawn_step(law, infinite, BETAS)
+        drawn_step(law, infinite, DEFAULT_BETAS)
     zero = SimpleNamespace(name="zero", execute=lambda g, state, t, betas, eps: 0.0 * g)
     with pytest.raises(ValueError, match="zero first step"):
-        drawn_action(law, zero, BETAS)
+        drawn_action(law, zero, DEFAULT_BETAS)
     lookup = GradientLaw(4, (Column(3, 1.0, 1.0), Column(5, 0.0, 0.0, 0.0)), 1.0, Stat(0.1), 3.0, True, None)
     columns = SimpleNamespace(name="columns", execute=lambda g, state, t, betas, eps: g / g.abs().sum(0, keepdim=True))
     g, _ = gradient_matrix(lookup)
     assert not g[:, 3:].any() and g[:, :3].all()        # the 5 unselected columns are 0 / 0 there: their limit, 0
     selected = g[:, :3] / np.abs(g[:, :3]).sum(0)
-    assert drawn_step(lookup, columns, BETAS).fro == pytest.approx(float(np.linalg.norm(selected)), rel=1e-12)
+    assert drawn_step(lookup, columns, DEFAULT_BETAS).fro == pytest.approx(float(np.linalg.norm(selected)), rel=1e-12)
 
 
 def test_an_entry_moment_first_step_is_the_sign_step_with_the_inners_agreement():
@@ -1753,19 +1752,19 @@ def test_an_entry_moment_first_step_is_the_sign_step_with_the_inners_agreement()
     from tensor_engine.update_norms import PostSecondMoment, SignOrthogonal
     x, heavy = Stat(1.0), Stat(0.1, abs_mean=0.06, kurt=8.0)
     one = GradientLaw(16, dense_columns(24, 1, x), 1.0, heavy, 1.0, True, x)
-    sign = Elementwise().first_step(one, BETAS)
+    sign = Elementwise().first_step(one, DEFAULT_BETAS)
     for inner in (Orthogonal(), SignOrthogonal(rank="one", momentum=0.0)):
-        step = PostSecondMoment(inner, "entry", beta=0.95).first_step(one, BETAS)
+        step = PostSecondMoment(inner, "entry", beta=0.95).first_step(one, DEFAULT_BETAS)
         assert (step.gain, step.fro) == (pytest.approx(sign.gain / math.sqrt(0.05), rel=1e-12),
                                          pytest.approx(sign.fro / math.sqrt(0.05), rel=1e-12))
     assert sign.gain == pytest.approx(16 * 0.06 * 24 * Stat(1.0).abs, rel=1e-12)       # E|delta| E|x| per entry
     law = _law(8, rows=16, cols=24)
     inner = SignOrthogonal(momentum=0.0)
-    agreement, nonzero = drawn_signs(law, inner, BETAS)
+    agreement, nonzero = drawn_signs(law, inner, DEFAULT_BETAS)
     g, _ = gradient_matrix(law)
-    q = inner.execute(torch.from_numpy(g), {}, 1, BETAS, 0.0).numpy()
+    q = inner.execute(torch.from_numpy(g), {}, 1, DEFAULT_BETAS, 0.0).numpy()
     assert 0 < agreement < 1 and agreement == pytest.approx(float(np.sum(g * np.sign(q)) / np.abs(g).sum()))
-    step = PostSecondMoment(inner, SecondMoment.ENTRY, beta=0.95).first_step(law, BETAS)
+    step = PostSecondMoment(inner, SecondMoment.ENTRY, beta=0.95).first_step(law, DEFAULT_BETAS)
     assert step.gain == pytest.approx(agreement * law.grad_l1() / math.sqrt(0.05), rel=1e-12)
     assert step.fro == pytest.approx(math.sqrt(nonzero / 0.05), rel=1e-12)
 
@@ -1778,16 +1777,16 @@ def test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms():
     gen = torch.Generator().manual_seed(5)
     g = torch.randn(12, 20, generator=gen, dtype=torch.float64)
     weight = 0.3 * torch.randn(12, 20, generator=gen, dtype=torch.float64)
-    u = LAMB.transform.execute(g, {}, 1, BETAS, 0.0, weight=weight)
+    u = LAMB.transform.execute(g, {}, 1, DEFAULT_BETAS, 0.0, weight=weight)
     rms = float(weight.pow(2).mean().sqrt())
     assert float((g * u).sum()) == pytest.approx(rms * float(g.abs().sum()), rel=1e-9)
     x = Stat(1.0)
     law = GradientLaw(16, dense_columns(24, 1, x), 1.0, Stat(0.1), 1.0, True, x, stored_std=0.3)
-    step, sign = LAMB.transform.first_step(law, BETAS), LAMB.transform.inner.first_step(law, BETAS)
+    step, sign = LAMB.transform.first_step(law, DEFAULT_BETAS), LAMB.transform.inner.first_step(law, DEFAULT_BETAS)
     assert (step.gain, step.fro) == (pytest.approx(0.3 * sign.gain), pytest.approx(0.3 * math.sqrt(law.numel)))
     for unscaled in (dataclasses.replace(law, stored_std=0.0), dataclasses.replace(law, matrix=False, stored_std=0.0)):
         with pytest.raises(NotImplementedError, match="no init scale"):
-            LAMB.transform.first_step(unscaled, BETAS)
+            LAMB.transform.first_step(unscaled, DEFAULT_BETAS)
 
 
 # ----- MLP: K = 1 (Gaussian backward signal) and K = 8 (sums of eight uses) ----------------------------------------------
@@ -1846,7 +1845,7 @@ def test_a_random_bias_adds_its_shared_part_to_the_first_step_statistics():
     d_ = derive_for(graph, ADAM)
     torch.manual_seed(0)
     model = GraphModel(graph, d_, parameterize(d_, ADAM), Shape({"feats": 64, "d": 4096, "out": 8}, {"width": 1.0}, {}))
-    stat = step_constants(model, ADAM, batch=64, seq_len=4).forward["b"][0]
+    stat = step_constants(model, ADAM, batch=64, seq_len=4, betas=DEFAULT_BETAS).forward["b"][0]
     with torch.no_grad():
         _, rec = model(torch.zeros(64, 4, dtype=torch.long), record=True, inputs={"f": torch.randn(64, 4, 64)})
     y = rec["b"][0]
@@ -1875,16 +1874,21 @@ def test_group_constants_equalise_the_group_gains():
     gains = {g: sc.function_space(set(names))["gain"] for g, names in groups.items()}
     for g in groups:
         assert m[g] * gains[g] == pytest.approx(gains["hidden"], rel=1e-12)
-    rms = sc.group_constants(groups, "hidden", by="rms")
-    assert rms["hidden"] == 1.0 and all(v > 0 for v in rms.values())
-    greedy = sc.group_constants(groups, "hidden", by="greedy")
-    fs = {g: sc.function_space(set(names)) for g, names in groups.items()}
-    assert greedy["hidden"] == 1.0
-    for g in groups:
-        assert fs[g]["greedy"] == pytest.approx(fs[g]["gain"] / fs[g]["curvature"], rel=1e-12)
-        assert greedy[g] == pytest.approx(fs[g]["greedy"] / fs["hidden"]["greedy"], rel=1e-12)
-    with pytest.raises(ValueError):
-        sc.group_constants(groups, "hidden", by="loss")
+
+
+def test_step_constants_requires_betas_and_states_them():
+    graph = mlp(depth=2, act="gelu")
+    d = derive_for(graph, ADEMAMIX, init_independent_of=("depth",))
+    shape = Shape({"in": 32, "hidden": 64, "out": 10}, _ratios_of({"width": 1.0}), {})
+    model = GraphModel(graph, d, parameterize(d, ADEMAMIX), shape)
+    with pytest.raises(TypeError):
+        step_constants(model, ADEMAMIX, batch=4)
+    low, high = (0.5, 0.99), (0.95, 0.99)
+    results = {betas: step_constants(model, ADEMAMIX, batch=4, betas=betas) for betas in (low, high)}
+    for betas, result in results.items():
+        assert [st for st in result.stated if st.name == "first-step betas" and str(betas) in st.statement]
+    # AdEMAMix's first step reads beta1 (`AdEMAMix.first_step`): the same graph and law, a different step
+    assert results[low].gain() != results[high].gain()
 
 
 # ----- GPT-like graph ----------------------------------------------------------------------------------------------------
@@ -2307,9 +2311,9 @@ def test_a_spectral_probe_corrects_muons_gain_for_many_uses():
     model = GraphModel(graph, d, parameterize(d, MUON), Shape(base, _ratios_of({"width": 1.0}), {}))
     ms = measure(graph, MUON, base, {"width": 1.0}, 256, 1, seeds=3)
     measured = np.mean([m.gain[("W_h1", 0)] for m in ms])
-    flat = step_constants(model, MUON, batch=256, seq_len=1).params[("W_h1", 0)].gain / measured
+    flat = step_constants(model, MUON, batch=256, seq_len=1, betas=DEFAULT_BETAS).params[("W_h1", 0)].gain / measured
     probe = measure_spectra(graph, MUON, base, {"width": 1.0}, batch=256, seq=1, seed=9)
-    probed = step_constants(model, MUON, batch=256, seq_len=1, probe=probe).params[("W_h1", 0)].gain / measured
+    probed = step_constants(model, MUON, batch=256, seq_len=1, probe=probe, betas=DEFAULT_BETAS).params[("W_h1", 0)].gain / measured
     assert flat > 1.5
     assert abs(probed - 1.0) < 0.1
 
@@ -2345,15 +2349,15 @@ def test_large_correlated_gradient_draw_keeps_rank_one():
     from tensor_engine.calculus import Orthogonal
     from tensor_engine.step_constants import gradient_spectrum, ns_iterate
     _, frobenius = gradient_spectrum(law)
-    assert Orthogonal().first_step(law, BETAS).gain / frobenius == pytest.approx(ns_iterate(5, 1.0))
+    assert Orthogonal().first_step(law, DEFAULT_BETAS).gain / frobenius == pytest.approx(ns_iterate(5, 1.0))
 
 
 def test_op_scales_are_composed_in_forward_and_backward_constants():
     model = _small_model()
-    original = step_constants(model, ADAM)
+    original = step_constants(model, ADAM, betas=DEFAULT_BETAS)
     op = model.graph.ops[-1]
     model.op_scale[(op, 0)] = 2.0
-    scaled_result = step_constants(model, ADAM)
+    scaled_result = step_constants(model, ADAM, betas=DEFAULT_BETAS)
     assert scaled_result.forward[op.output.name][0].rms == pytest.approx(2 * original.forward[op.output.name][0].rms)
     # The effective multiplier of the final weight includes its output scale.
     assert scaled_result.params[(op.param.name, 0)].law.delta.rms > original.params[(op.param.name, 0)].law.delta.rms
@@ -2369,10 +2373,10 @@ def test_dense_input_default_is_gaussian_and_can_be_stated_explicitly():
     from tensor_engine.step_constants import Stat
     model = _small_model()
     model.graph.tensors["x"].encoding = "dense"
-    default = step_constants(model, ADAM)
+    default = step_constants(model, ADAM, betas=DEFAULT_BETAS)
     assert default.input_laws["x"].kurt == 3
     assert default.input_laws["x"].abs == pytest.approx(math.sqrt(2 / math.pi))
-    specified = step_constants(model, ADAM, input_stats={"x": Stat(1, abs_mean=1, kurt=1)})
+    specified = step_constants(model, ADAM, input_stats={"x": Stat(1, abs_mean=1, kurt=1)}, betas=DEFAULT_BETAS)
     assert specified.input_laws["x"].kurt == 1
     assert any(s.name == "input law override" for s in specified.stated)
 
@@ -2382,8 +2386,8 @@ def test_probe_group_constants_use_unprobed_theory():
     model = _small_model(MUON)
     op = model.graph.ops[0]
     probe = SpectralProbe(forward={(model.graph.ops[-1].inputs[0].name, 0): np.array([16.] + [0.] * 15)})
-    pure = step_constants(model, MUON, batch=8)
-    measured = step_constants(model, MUON, batch=8, probe=probe)
+    pure = step_constants(model, MUON, batch=8, betas=DEFAULT_BETAS)
+    measured = step_constants(model, MUON, batch=8, probe=probe, betas=DEFAULT_BETAS)
     groups = {"first": ["W_in"], "head": ["W_out"]}
     assert measured.group_constants(groups, "head") == pure.group_constants(groups, "head")
     assert measured.gain({"W_out"}) != pytest.approx(pure.gain({"W_out"}))
@@ -2399,7 +2403,7 @@ def test_depth_tied_constants_raise_before_any_uses_are_dropped():
                        Shape({"in": 4, "d_model": 4, "d_ff": 8, "out": 3},
                              {"width": 1, "depth": 1}, {"stream": 3}))
     with pytest.raises(NotImplementedError, match="aggregation"):
-        step_constants(model, ADAM)
+        step_constants(model, ADAM, betas=DEFAULT_BETAS)
 
 
 def test_scaled_attention_metadata_is_explicitly_unsupported():
@@ -2411,14 +2415,14 @@ def test_scaled_attention_metadata_is_explicitly_unsupported():
                               "head_dim": 8, "d_ff": 32}, {"width": 1}, {}))
     tokens = torch.tensor([[0, 1, 2, 3], [4, 5, 6, 7]])
     _, before = model(tokens, record=True)
-    baseline = step_constants(model, ADAM, batch=2, seq_len=4)
+    baseline = step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert baseline.forward["attn0"][0].rms > 0
     op = graph.tensors["probs0"].producer
     model.op_scale[(op, 0)] = 2
     _, after = model(tokens, record=True)
     torch.testing.assert_close(after["attn0"][0], 2 * before["attn0"][0])
     with pytest.raises(NotImplementedError, match="probs0.*metadata"):
-        step_constants(model, ADAM, batch=2, seq_len=4)
+        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
 def test_input_override_names_must_be_graph_inputs():
@@ -2426,7 +2430,7 @@ def test_input_override_names_must_be_graph_inputs():
     model = _small_model()
     for name in ("typo", model.graph.ops[0].output.name):
         with pytest.raises(ValueError, match="unknown graph input"):
-            step_constants(model, ADAM, input_stats={name: Stat(1)})
+            step_constants(model, ADAM, input_stats={name: Stat(1)}, betas=DEFAULT_BETAS)
 
 
 @pytest.mark.parametrize("name", ["tokens", "positions"])
@@ -2440,7 +2444,7 @@ def test_selecting_input_overrides_are_reported(name):
                        Shape({"vocab": 16, "ctx": 4, "d_model": 16, "heads": 2,
                               "head_dim": 8, "d_ff": 32}, {"width": 1}, {}))
     law = Stat(1, rho=0.5, kurt=1)
-    result = step_constants(model, ADAM, seq_len=4, input_stats={name: law})
+    result = step_constants(model, ADAM, seq_len=4, input_stats={name: law}, betas=DEFAULT_BETAS)
     assert result.input_laws[name] == replace(law, positions=4)
     assert any(name + ":" in s.statement and "overridden" in s.statement for s in result.stated)
 
@@ -2448,7 +2452,7 @@ def test_selecting_input_overrides_are_reported(name):
 def test_input_report_identifies_default_gaussian_law():
     model = _small_model()
     model.graph.tensors["x"].encoding = "dense"
-    default = step_constants(model, ADAM)
+    default = step_constants(model, ADAM, betas=DEFAULT_BETAS)
     assert any("independent zero-mean Gaussian" in s.statement for s in default.stated)
 
 
@@ -2457,12 +2461,12 @@ def test_input_reports_identify_supplied_correlations():
     from tensor_engine.use_kernels import Uses
     model = _small_model()
     model.graph.tensors["x"].encoding = "dense"
-    a = step_constants(model, ADAM, batch=4, input_stats={"x": Stat(1, rho=0)})
-    b = step_constants(model, ADAM, batch=4, input_stats={"x": Stat(1, rho=1, rho_across=0.25)})
+    a = step_constants(model, ADAM, batch=4, input_stats={"x": Stat(1, rho=0)}, betas=DEFAULT_BETAS)
+    b = step_constants(model, ADAM, batch=4, input_stats={"x": Stat(1, rho=1, rho_across=0.25)}, betas=DEFAULT_BETAS)
     assert a.stated != b.stated
     assert any("rho=1" in s.statement and "rho_across=0.25" in s.statement for s in b.stated)
     u = Uses(np.array([[1., 0.5], [0.5, 1.]]), 0.1)
-    c = step_constants(model, ADAM, batch=2, seq_len=2, input_stats={"x": Stat(1, uses=u)})
+    c = step_constants(model, ADAM, batch=2, seq_len=2, input_stats={"x": Stat(1, uses=u)}, betas=DEFAULT_BETAS)
     assert c.stated != a.stated
     from dataclasses import replace
     for size in (40, 256):

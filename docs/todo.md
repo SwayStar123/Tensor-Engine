@@ -30,10 +30,6 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      finite-size allowance.
    - Extent and RMS exponents are read as power laws from two builds (`_exponent_reading`, frontend.py:1684, :2527),
      so clamped sizes pass. State it or add a third build per axis. Extends P0.10.
-   - `step_constants()` renders first steps at `DEFAULT_BETAS` (step_constants.py:1230), which AdEMAMix's first step
-     reads, unstated. Take `betas`, record them in `stated`.
-   - `group_constants(by="rms"/"greedy")` (step_constants.py:1094) returns ratios of one-sided bounds as lr
-     multipliers. Drop them or carry the bound direction.
    - Soundness x* is tied to `derive_for` only at k ≤ 4 (tests/test_claims_soundness.py:18, :27) for a claim at
      every k. Extend the range or state it.
 3. **Code smell.**
@@ -124,8 +120,6 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        product change moments, both directions, for every product (`product change moments`);
      - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves
        finite constants ≥ them);
-     - `step_constants.group_constants(by="rms" | "greedy")` reads per-group constants from first-step statistics:
-       check it against the "no per-group constant estimation" rule;
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
      pretrained derivation on the adapter stack and a case where an override changes a rule;
    Coverage of new primitives: P0.8.

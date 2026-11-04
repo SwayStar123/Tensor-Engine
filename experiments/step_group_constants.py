@@ -35,7 +35,7 @@ from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, fixed_fan
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import ENCODINGS
-from tensor_engine.torch_optim import DEFAULT_EPS, EngineOptimizer
+from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import _mean_loss, _ratios_of, measure_first_step
 from tensor_engine.model_zoo.models import gpt, mlp
@@ -87,7 +87,8 @@ class Gpt:
 
     def predicted(self, batch, data=None):
         return step_constants(GraphModel(self.graph, self.derivation, self.rules, self.shape), self.optimizer, batch=batch,
-                              seq_len=self.seq, data=data)
+                              seq_len=self.seq, data=data,
+                              betas=DEFAULT_BETAS)
 
     def inputs(self, ids):
         out = {}
@@ -187,7 +188,7 @@ def tp_limit_table(optimizer, ratios, draws, batch=4, base=None, act="tanh", lr=
     out = {"limit": float(np.mean(limit)), "limit_sd": float(np.std(limit) / math.sqrt(draws)), "widths": {}}
     for ratio in ratios:
         model = GraphModel(graph, derivation, rules, Shape(base, _ratios_of({"width": ratio}), {}))
-        predicted = step_constants(model, optimizer, batch=batch, seq_len=1).gain()
+        predicted = step_constants(model, optimizer, batch=batch, seq_len=1, betas=DEFAULT_BETAS).gain()
         measured, paired = [], []
         for seed, (tokens, targets) in enumerate(data):
             run = finite_trace(graph, derivation, rules, optimizer, base, {"width": ratio}, tokens, targets, 1,
@@ -299,21 +300,17 @@ def coherence_table(optimizer, widths, seeds, vocab, seq, batch, base_width):
 
 
 def laws_table(optimizer, width, vocab, seq, batch, base_width):
-    """Per criterion and class: log2 of the multiplier that equalises the class with the hidden class, predicted under uniform
+    """Per class: log2 of the multiplier that equalises the class gain with the hidden class, predicted under uniform
     tokens and random targets, and under the byte unigram law of the repository's text for tokens and targets."""
     setup = Gpt(optimizer, vocab, seq, base_width, width)
     text = DataLaw.from_counts(np.bincount(corpus_bytes().numpy(), minlength=vocab)[:vocab] + 1)
     out = {}
     for label, law in (("random targets", None), ("text law", text)):
         predicted = setup.predicted(batch, law)
-        row = {}
-        for by in ("gain", "rms", "greedy"):
-            m = predicted.group_constants(setup.groups, "hidden", by=by)
-            row[by] = {cls: math.log2(v) for cls, v in m.items() if cls != "hidden"}
-        out[label] = row
+        m = predicted.group_constants(setup.groups, "hidden")
+        out[label] = {cls: math.log2(v) for cls, v in m.items() if cls != "hidden"}
         print(f"{optimizer.name} d {width}, V {vocab}, T {seq}, B {batch}, {label}:", flush=True)
-        for by, r in row.items():
-            print(f"  {by:7s} " + "  ".join(f"{cls} {v:+.2f}" for cls, v in r.items()), flush=True)
+        print("  " + "  ".join(f"{cls} {v:+.2f}" for cls, v in out[label].items()), flush=True)
     return out
 
 def main():

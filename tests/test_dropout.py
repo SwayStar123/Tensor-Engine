@@ -17,6 +17,7 @@ from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.parameterize import parameterize
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.torch_ops import dropout as dropout_op
 from tensor_engine.validate import measure_noise, measure_noise_layers
 
@@ -523,4 +524,4 @@ def test_attention_probability_dropout_prediction_is_explicitly_unsupported(unit
     shape = Shape({"vocab": 8, "d_model": 8, "heads": 2, "head_dim": 4}, {"width": 1, "seq": 1}, {})
     with pytest.raises(NotImplementedError, match="dropout on attention probabilities"):
         model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=4)
-        step_constants(model, ADAM, seq_len=4)
+        step_constants(model, ADAM, seq_len=4, betas=DEFAULT_BETAS)
