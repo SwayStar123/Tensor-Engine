@@ -106,35 +106,29 @@ class ModuleConformance(dict):
 
 # Finite-size allowance (`off`): how far a slope at a case's small sizes may sit from its exponent (subleading terms).
 SMALL_SIZES = 0.25
-# Known finite-width deviations of a pre-norm block's readout, shared by the cases that measure one (`Deviation`).
-HEAD_CHANGE = ("the head's per-step change approaches its width-independent limit only from below at these small "
-               "widths (as an MLP's readout does, flat by width ~1000)")
-FINAL_GAIN = ("the final norm gain's gradient at these sizes: the plain pre-norm block measures the same (-1.25 to -1.5 "
-              "for -1)")
 # A conformance run's rate of failing a check whose slope is the engine's, split Bonferroni over the run's checks
-# (`gate`); per run, so a suite of runs fails some correct check more often. It also bounds a deviation's verdict.
+# (`gate`); per run, so a suite of runs fails some correct check more often. A deviation's "seen" is a point estimate
+# beyond the allowance (`stale`), not a test at this rate.
 ERROR_RATE = 0.05
 
 
 @dataclass(frozen=True)
 class Deviation:
-    """A known deviation of a measured slope that no derived bound (`bounds`) allows on its side: allowed on
-    ``side`` only (UPPER: below the exponent, LOWER: above), and required there: the slope must be beyond the allowance
-    plus the one-sided margin on that side, where the two-sided gate would fail it (`Check.failure`). ``axis`` /
-    ``optimizer`` (`Transform.name`): only along that axis / under it."""
+    """A known deviation of a measured slope that no derived bound (`bounds`) allows: open on ``side`` in every run of
+    its case or test (UPPER: below the exponent, LOWER: above), its closed side gated as a bound's, and seen (beyond the
+    allowance on its side) in at least one of those runs (`stale`). ``axis``: only along that axis."""
     quantity: str
     name: str
     side: str
     why: str
     axis: str | None = None
-    optimizer: str | None = None
 
     def __post_init__(self):
         if self.side not in (UPPER, LOWER):
             raise ValueError(f"deviation {self.quantity} {self.name}: side {self.side!r}, not {UPPER!r} or {LOWER!r}")
 
 
-@dataclass
+@dataclass(frozen=True)
 class Check:
     quantity: str        # forward / grad / param / delta
     name: str            # tensor or parameter name
@@ -166,25 +160,28 @@ class Check:
 
     def seeds_needed(self, allowance: float, level: float) -> int | None:
         """None if k se is within ``allowance`` (powered), else the seeds the power rule needs at this spread."""
+        if not math.isfinite(self.se):
+            raise ValueError(f"{self.quantity} {self.name}: no finite standard error, so no seed count")
         if self.margin(level) <= allowance:
             return None
         return next(n for n in itertools.count(self.seeds + 1) if self.margin(level, n) <= allowance)
 
     def failure(self, allowance: float, level: float) -> str | None:
-        """Why a powered check fails at a finite-size ``allowance`` plus its margin (`margin`); None if it passes. A NaN
-        slope fails; an expected deviation must be beyond allowance + margin on its side; an upper bound's floor is
-        gated from below the same way."""
+        """Why the check fails at a finite-size ``allowance`` plus its margin (`margin`) on a closed side; None if it
+        passes. A NaN slope fails; an upper bound's floor is gated from below the same way."""
+        side, margin = self.side, self.margin(level)       # fewer than two seeds raise: no gate
         if math.isnan(self.error) or math.isnan(self.se):
             return f"{self}: NaN slope"
-        side, margin = self.side, self.margin(level)
         below, above = self.error < -(allowance + margin), self.error > allowance + margin
-        if self.expected and not (below if side == UPPER else above):
-            return f"{self}: the expected deviation ({side} bound) is not seen: {self.expected.why}"
         if (side != UPPER and below) or (side != LOWER and above):
             return str(self)
         if side == UPPER and self.floor is not None and self.measured < self.floor - allowance - margin:
             return f"{self}: below its attained floor {self.floor:+.2f}"
         return None
+
+    def seen(self, allowance: float) -> bool:
+        """Whether the point estimate is beyond ``allowance`` on the open side."""
+        return self.error < -allowance if self.side == UPPER else self.side == LOWER and self.error > allowance
 
     def __str__(self) -> str:
         side = f" ({self.side} bound)" if self.side else ""
@@ -193,17 +190,17 @@ class Check:
 
 
 def gate(checks: Sequence[Check], allowance: float) -> tuple[list[str], list[str]]:
-    """The powered checks failing at a finite-size ``allowance`` (`Check.failure`), and the underpowered ones (k se
-    above the allowance: their noise would hide a deviation it admits) with the seeds the power rule needs; k from
-    ERROR_RATE split over the checks."""
+    """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and, of the others, the
+    underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds the power
+    rule needs; k from ERROR_RATE split over the checks."""
     level = ERROR_RATE / max(len(checks), 1)
     failing, underpowered = [], []
     for c in checks:
-        if (n := c.seeds_needed(allowance, level)) is not None:
+        if (f := c.failure(allowance, level)) is not None:
+            failing.append(f)
+        elif (n := c.seeds_needed(allowance, level)) is not None:
             underpowered.append(f"{c}: underpowered, k se {c.margin(level):.2f} > allowance {allowance:.2f}: "
                                 f"needs ~{n} seeds")
-        elif (f := c.failure(allowance, level)) is not None:
-            failing.append(f)
     return failing, underpowered
 
 
@@ -214,33 +211,43 @@ def off(checks: Sequence[Check], allowance: float) -> list[str]:
 
 
 def fired(checks: Sequence[Check], allowance: float) -> list[str]:
-    """The powered failures only (`gate`): what a test that a mutant is detected asserts, so noise cannot pass it."""
+    """The failures only (`gate`): what a test that a mutant is detected asserts, so noise cannot pass it."""
     return gate(checks, allowance)[0]
 
 
-def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str, optimizer) -> list[Check]:
-    """``checks`` with each `Deviation` that applies along ``axis`` under ``optimizer`` attached; one naming no check
-    raises (a stale or misspelt expectation)."""
+def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> list[Check]:
+    """New checks: ``checks`` with each `Deviation` that applies along ``axis`` attached; one naming no check raises (a
+    misspelt expectation), as does one on a derived bound's side (the derivation already allows it)."""
     by_key = {(c.quantity, c.name): c for c in checks}
     for dev in deviations:
-        if dev.axis not in (None, axis) or dev.optimizer not in (None, optimizer.name):
+        if dev.axis not in (None, axis):
             continue
         check = by_key.get((dev.quantity, dev.name))
         if check is None:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: no such check along {axis}")
         if check.bound is not None and check.bound.side == dev.side:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: the derivation marks it ({check.bound.why})")
-        check.expected = dev
-    return list(checks)
+        by_key[dev.quantity, dev.name] = replace(check, expected=dev)
+    return list(by_key.values())
+
+
+class Underpowered(AssertionError):
+    """Checks whose k se exceeds their allowance (`gate`): a run that cannot judge them at its seeds."""
+
+
+def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allowance: float) -> list[Deviation]:
+    """The deviations seen in none of ``runs`` (checks with the deviations attached, `expect`)."""
+    seen = {c.expected for checks in runs for c in checks if c.expected is not None and c.seen(allowance)}
+    return [dev for dev in deviations if dev not in seen]
 
 
 @dataclass(frozen=True)
 class ConformanceCase:
     """How to measure one primitive (`Primitive.conformance_case`): a small graph using it, measured by `conformance`
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
-    holds no torch objects), gated by `off` at a stated finite-size ``allowance``, with the known deviations the
-    derivation does not mark (``deviations``). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds,
-    gradient_scale, ...)."""
+    holds no torch objects), gated by `gate` at a stated finite-size ``allowance``, with the known deviations the
+    derivation does not mark (``deviations``, each seen in some run: `stale`). ``kwargs`` go to `conformance` (base
+    sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
     graph: object                                   # () -> Graph
     allowance: float
     axes: tuple[str, ...] = ("width",)
@@ -248,8 +255,8 @@ class ConformanceCase:
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
     deviations: tuple[Deviation, ...] = ()
 
-    def run(self, axis: str, optimizer) -> tuple[list[str], list[str]]:
-        """`gate`'s failing and underpowered checks (both empty: the case conforms)."""
+    def measure(self, axis: str, optimizer) -> list[Check]:
+        """One run's checks, the deviations along ``axis`` attached."""
         graph = self.graph()
         checks = conformance(graph, optimizer, axis, **dict(self.kwargs))
         got, expected = measured(checks), expected_quantities(graph)
@@ -257,7 +264,7 @@ class ConformanceCase:
             raise ValueError("a conformance case must have at least one expected quantity")
         if got != expected:
             raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
-        return gate(expect(checks, self.deviations, axis, optimizer), self.allowance)
+        return expect(checks, self.deviations, axis)
 
 
 def _ratios(axis: str, ratio: float) -> dict:

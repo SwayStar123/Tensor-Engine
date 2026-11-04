@@ -151,7 +151,8 @@ class Stated:
     `tools/formalization_map.py` reports both with the flag. ``entails``: assumptions it includes (its statement
     says so; `calculus.reduced` drops them beside it); not part of its identity. ``rank_one_lift``: the rule it
     accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one step (a first step with one
-    use) is larger by that rank's square root (`bounds`); not part of its identity."""
+    use) is larger by that rank's square root (`bounds`); declared on the assumption, not derived; not part of its
+    identity."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
