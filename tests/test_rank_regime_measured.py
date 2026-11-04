@@ -53,15 +53,16 @@ import pytest
 import torch
 from scipy.stats import t as student
 
-from tensor_engine import Graph, derive_for, parameterize
-from tensor_engine.calculus import MUON, SHAMPOO, SOAP, Chain
+from tensor_engine import Graph, Mono, derive_for, parameterize
+from tensor_engine.calculus import MUON, RANK_READING, SHAMPOO, SOAP, Chain
 from tensor_engine.dual import DUAL
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp.nulltest import ALPHA
+from tests.rank_counts import with_base_counts
 
 D = torch.float64
-BASE_WIDTH = 64
+BASE_WIDTH = 16          # below the crossover (R dense, V vocab), so the base reading is unambiguous
 OUT = 8
 PRESETS = {"muon": MUON, "dual": DUAL, "shampoo": SHAMPOO, "soap": SOAP}
 SIDES = ("below", "above")
@@ -89,6 +90,10 @@ class Case:
         g.loss(g.linear(h, g.dim("out"), "W_out"))
         return g
 
+    def declared(self) -> Graph:
+        """The graph with its base counts: the dims' base sizes and R = batch x positions uses per step."""
+        return with_base_counts(self.graph(), self.base, self.batch * self.seq)
+
     def forward(self, model: GraphModel, gen: torch.Generator):
         if self.inputs == "dense":
             x = torch.randn(self.batch, self.seq, self.base["in"], generator=gen, dtype=D)
@@ -105,25 +110,31 @@ FAMILY = len(CASES) * len(PRESETS) * len(SIDES)
 
 # ----- the derivation's prediction (the one place that reads the rank regime) -----------------------------------------
 
-def _ranked(name: str, rank) -> Chain:
+def _mu_slope(graph: Graph, optimizer: Chain) -> float:
+    return float(derive_for(graph, optimizer).params["W_h"].mu.get("width"))
+
+
+def _at_rank(name: str, rank) -> Chain:
+    """The preset with its rank reading fixed to ``rank`` ("auto": read off the declared base counts)."""
     preset = PRESETS[name]
     return Chain(replace(preset.transform, rank=rank), preset.name)
 
 
-def _mu_slope(case: Case, optimizer: Chain) -> float:
-    return float(derive_for(case.graph(), optimizer).params["W_h"].mu.get("width"))
-
-
 @lru_cache(maxsize=None)
 def expected_slopes(case_name: str, name: str) -> tuple[float, float, float]:
-    """(below, above, crossover width) of W_h's mu width slope.
-    PENDING task 64: read the auto derivation's resolved rank (below) and its `Derivation.crossovers` entry (the other
-    regime's exponent above, the crossover ratio times BASE_WIDTH); until then explicit "full" / "one" derivations and
-    the theory crossover (R dense, V vocab)."""
+    """(below, above, crossover width) of W_h's mu width slope, from the "auto" derivation on the declared base
+    counts: below is the derived exponent, above that of the rank exponent the crossover recorded for W_h's use along
+    width gives past it, the crossover its ratio times the base width."""
     case = CASES[case_name]
-    below, above = (_mu_slope(case, _ranked(name, rank)) for rank in ("full", "one"))
-    crossover = case.batch * case.seq if case.inputs == "dense" else case.base["vocab"]     # REPLACE: the engine's
-    return below, above, float(crossover)
+    graph = case.declared()
+    derivation = derive_for(graph, _at_rank(name, "auto"))
+    (crossing,) = (c for c in derivation.crossovers[("delta", "W_h")]
+                   if c.claim == RANK_READING.name and c.tensor == "W_h"
+                   and c.axis == "width")
+    assert crossing.holds == "below", "the base width must sit below the crossover, on the derived exponent's side"
+    past = Mono.from_dict({"width": crossing.dropped})
+    above = _mu_slope(graph, _at_rank(name, past))
+    return float(derivation.params["W_h"].mu.get("width")), above, crossing.crossover * BASE_WIDTH
 
 
 # ----- the measurement ------------------------------------------------------------------------------------------------
@@ -254,12 +265,13 @@ def test_each_side_follows_its_derived_regime(case_name, name):
 
 @pytest.mark.parametrize("case_name,name", COMBOS)
 def test_one_reading_on_both_sides_is_rejected(case_name, name):
-    """Mutants: the below regime read everywhere ("full" for a fixed R: no crossover; in the vocab case also the use
-    count without the input-set cap) fails above; the above regime read everywhere ("one") fails below."""
-    below, above, _ = expected_slopes(case_name, name)
+    """Mutants, their slopes derived at a fixed rank: "full" everywhere (no crossover) fails above; "one" everywhere
+    fails below."""
+    graph = CASES[case_name].declared()
+    full, one = (_mu_slope(graph, _at_rank(name, rank)) for rank in ("full", "one"))
     slopes = seed_slopes(case_name, name, FAST)
-    assert not accepts(slopes["above"], below, above)
-    assert not accepts(slopes["below"], above, below)
+    assert not accepts(slopes["above"], full, one)
+    assert not accepts(slopes["below"], one, full)
 
 
 @pytest.mark.slow
