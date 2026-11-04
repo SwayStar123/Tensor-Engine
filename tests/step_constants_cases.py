@@ -693,15 +693,16 @@ def _predict_case(case, data=None, batch=4, keywords=None):
 
 @functools.cache
 def _executed_passes(data, case, seeds=range(SIGNAL_SEEDS)):
-    """Per seed in ``seeds`` of the shipped model, every backward signal (`validate.measure_signals`) at ``data`` (None: the
-    i.i.d. target law), as arrays (seed, batch, positions, feature)."""
-    from tensor_engine.validate import measure_signals
+    """Per seed in ``seeds`` of the shipped model, every backward signal (`validate.measure_signals_batched`) at ``data``
+    (None: the i.i.d. target law), as arrays (seed, batch, positions, feature)."""
+    from tensor_engine.validate import measure_signals_batched
 
     keywords, base, seq = SIGNAL_CASES[case]
     graph = _attention_graph(**keywords)
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    passes = [measure_signals(graph, ADAM, base, {}, batch=4, seq=seq, seed=s, data=data, derivation=derivation) for s in seeds]
-    return {name: np.stack([p[name][0] for p in passes]) for name, values in passes[0].items() if values}
+    signals = measure_signals_batched(graph, ADAM, base, {}, batch=4, seq=seq, seeds=seeds, data=data,
+                                      derivation=derivation)
+    return {name: values[0] for name, values in signals.items() if values}
 
 
 @functools.cache
