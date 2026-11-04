@@ -3,7 +3,7 @@ from ..assumptions import Stated
 from ..capture import averaged
 from ..exponents import Mono, ONE
 from ..lipschitz import OpBound, const, no_rule
-from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
 from .feature_reduce import reduction_sum
@@ -37,8 +37,8 @@ class PositionReduce(Primitive):
 
     sums = Sums.DECLARED
 
-    def changes_positions(self, op):
-        return True
+    def position_map(self, op):
+        return PositionMap(changes=True)
 
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient

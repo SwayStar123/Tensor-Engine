@@ -7,7 +7,7 @@ from .. import rulelang
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import NOTHING, X
-from .base import Dependence, OwnGains, Primitive, Sums, rescaled
+from .base import POSITION_WISE, Dependence, OwnGains, Primitive, Sums, rescaled
 
 
 class Zero(Primitive):
@@ -21,8 +21,8 @@ class Zero(Primitive):
 
     sums = Sums.NONE  # a constant
 
-    def position_wise(self, op):
-        return 1
+    def position_map(self, op):
+        return POSITION_WISE
 
     @staticmethod
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:

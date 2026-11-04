@@ -9,8 +9,8 @@ from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
-from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, Primitive, Sums, every_entry, loaded_table_stated,
-                   passes, rescaled)
+from .base import (KEPT, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums, every_entry,
+                   loaded_table_stated, passes, rescaled)
 from .dependence import pointwise
 from .offset import _constant, table_rows
 
@@ -33,8 +33,8 @@ class Scale(Primitive):
 
     sums = Sums.NONE  # a multiplier
 
-    def position_wise(self, op):
-        return 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op)
+    def position_map(self, op):
+        return PositionMap(rows=1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,

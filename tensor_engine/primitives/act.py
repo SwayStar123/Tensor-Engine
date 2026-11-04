@@ -12,7 +12,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least
 from ..netsor import Nonlin, Outside
 from ..rulelang import Case, Input, Str, Var, claim, present
-from .base import ALL, KEPT, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import ALL, KEPT, POSITION_WISE, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import pointwise
 
 FN = Str("fn")
@@ -65,8 +65,8 @@ class Act(Primitive):
     equivariant = True
     unit_constant = True
 
-    def position_wise(self, op):
-        return 1            # elementwise
+    def position_map(self, op):
+        return POSITION_WISE  # elementwise
 
     @property
     def rule_set(self):

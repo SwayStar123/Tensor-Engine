@@ -91,6 +91,21 @@ class PairCounts(NamedTuple):
 
 
 @dataclass(frozen=True)
+class PositionMap:
+    """How an op's output positions come from its inputs' (`Primitive.position_map`). ``rows``: with the output at one
+    position (one use) a deterministic function of the inputs at that same position, the parameter and that position's
+    row of a fixed table, the table's distinct rows (1: no table); None: it reads another position, an uncounted table
+    or fresh randomness. ``gathers``: the output at each position is a fixed map of one input's value at some
+    position. ``changes``: the output may have another number of positions than the input."""
+    rows: int | None = None
+    gathers: bool = False
+    changes: bool = False
+
+
+POSITION_WISE = PositionMap(rows=1)
+
+
+@dataclass(frozen=True)
 class KeyRestriction:
     """The (query, key) pairs a pairwise tensor shows, out of its positions: how their counts grow (``pairs``; None:
     not derived, ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO`
@@ -330,22 +345,10 @@ class Primitive:
                 return layouts[0]
         return None
 
-    def changes_positions(self, op: Op) -> bool:
-        """Whether the output may have another number of positions than the input (a pool, a positions concat, a
-        reduction, a spatial regrid, a regrouping that moves a position axis): a tensor downstream that records no
-        layout has no executed count then (`validate._lead_entries`). Default False."""
-        return False
-
-    def position_wise(self, op: Op) -> int | None:
-        """With the output at one position (one use) a deterministic function of the inputs at that same position, the
-        parameter and that position's row of a fixed table: the table's distinct rows (1: no table). None: it reads
-        another position, an uncounted table or fresh randomness (`input_set`). Default None."""
-        return None
-
-    def gathers_positions(self, op: Op) -> bool:
-        """Whether the output at each position is a fixed map of one input's value at some position (`input_set`: it
-        takes at most the sum of their values)."""
-        return False
+    def position_map(self, op: Op) -> PositionMap:
+        """How the output's positions come from the inputs' (`input_set` reads its rows and gathers, the executed
+        count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
+        return PositionMap()
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate

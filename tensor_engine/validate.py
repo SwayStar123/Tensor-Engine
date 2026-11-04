@@ -292,7 +292,7 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     from .graph import Dim, Graph, count_value
     from .primitives.base import pairwise_contractions
     if x.physical_layout is None:       # GraphModel's documented default (`torch_model`, `lipschitz.layout_of`)
-        if any(of(op).changes_positions(op) for op in Graph._upstream_ops((x,))):
+        if any(of(op).position_map(op).changes for op in Graph.upstream_ops((x,))):
             return None                 # an unrecorded layout after a position change: its count is not the default's
         contractions = pairwise_contractions(x)
         if any("position_count" in op.attrs for op in contractions):

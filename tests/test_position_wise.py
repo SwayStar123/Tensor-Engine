@@ -1,4 +1,4 @@
-"""`Primitive.position_wise` against execution: permuting the (batch, position) slots of the inputs permutes the
+"""`Primitive.position_map` rows against execution: permuting the (batch, position) slots of the inputs permutes the
 outputs of every op declaring 1, an op reading a fixed table's rows by slot permutes them among slots of one row, and
 an op that reads another slot, an uncounted table or fresh randomness does not."""
 import pytest
@@ -49,21 +49,21 @@ def _executed(g, base, ratios=None, depths=None, training=False, order=None):
 
 
 def _declared_true(g, base, **kwargs):
-    """The kinds checked: every op fed permuting inputs and declaring position_wise 1 must permute its output."""
+    """The kinds checked: every op fed permuting inputs and declaring rows 1 must permute its output."""
     kinds = set()
     for op, inputs_permute, output_permutes in _executed(g, base, **kwargs):
-        if inputs_permute and of(op).position_wise(op) == 1:
-            assert output_permutes, f"{op.output.name} ({op.kind}) declares position_wise but does not permute"
+        if inputs_permute and of(op).position_map(op).rows == 1:
+            assert output_permutes, f"{op.output.name} ({op.kind}) declares rows 1 but does not permute"
             kinds.add(op.kind)
     return kinds
 
 
 def _fires(g, base, names, **kwargs):
-    """Ops ``names`` fed permuting inputs declare position_wise None, and their outputs do not permute."""
+    """Ops ``names`` fed permuting inputs declare rows None, and their outputs do not permute."""
     seen = {}
     for op, inputs_permute, output_permutes in _executed(g, base, **kwargs):
         if op.output.name in names:
-            seen[op.output.name] = (inputs_permute, output_permutes, of(op).position_wise(op))
+            seen[op.output.name] = (inputs_permute, output_permutes, of(op).position_map(op).rows)
     assert seen == {name: (True, False, None) for name in names}
 
 
@@ -145,7 +145,7 @@ def test_reshape_branches():
     same.producer.attrs["physical_identity"] = True
     g.loss(same)
     assert _declared_true(g, {}) == {"reshape"}
-    assert {op.output.name for op, ok, out in _executed(g, {}) if of(op).position_wise(op) == 1} == {
+    assert {op.output.name for op, ok, out in _executed(g, {}) if of(op).position_map(op).rows == 1} == {
         "feature_order", "feature_slice", "same"}
     moved = Graph()
     h, hd = moved.dim("h", base_size=2), moved.dim("hd", base_size=3)
@@ -178,7 +178,7 @@ def test_positions_do_not_permute():
 
 
 def test_tables_read_by_position_permute_within_their_rows():
-    """A recorded table's distinct rows over the slots are its position_wise count (a feature row counted as one);
+    """A recorded table's distinct rows over the slots are its rows (a feature row counted as one);
     permuting the slots among those of one row permutes the output, a random permutation does not."""
     g = Graph()
     d = g.dim("d", width=1)
@@ -190,7 +190,7 @@ def test_tables_read_by_position_permute_within_their_rows():
     for name, table in tables.items():
         op = g.tensors[name].producer
         op.attrs["table_value"] = table
-        assert of(op).position_wise(op) == len({tuple(row) for row in table[0]}) == 2
+        assert of(op).position_map(op).rows == len({tuple(row) for row in table[0]}) == 2
     same_row = torch.tensor([(1 - b) * POSITIONS + (p + 2) % POSITIONS for b in range(BATCH) for p in range(POSITIONS)])
     assert all(ok and out for op, ok, out in _executed(g, {"d": 4}, order=same_row))
     assert not any(out for op, ok, out in _executed(g, {"d": 4}) if op.output.name in tables)
@@ -211,13 +211,13 @@ def test_an_uncounted_table_makes_scale_not_position_wise(attribute):
     """A loaded buffer, a runtime selection, or table attributes without a table laid out like the input."""
     g = Graph()
     scaled = g.scale(_dense(g, "x", g.dim("d")), Mono(), "scaled")
-    assert of(scaled.producer).position_wise(scaled.producer) == 1
+    assert of(scaled.producer).position_map(scaled.producer).rows == 1
     scaled.producer.attrs[attribute] = ()
-    assert of(scaled.producer).position_wise(scaled.producer) is None
+    assert of(scaled.producer).position_map(scaled.producer).rows is None
     if attribute != "table_value":
         scaled.producer.attrs["table_value"] = [[[1.0], [2.0]]]
-        assert of(scaled.producer).position_wise(scaled.producer) == (None if attribute in ("buffer", "table_selection")
-                                                                      else 2)
+        expected = None if attribute in ("buffer", "table_selection") else 2
+        assert of(scaled.producer).position_map(scaled.producer).rows == expected
 
 
 def test_pair_values_of_mix_are_not_position_wise():
@@ -225,4 +225,4 @@ def test_pair_values_of_mix_are_not_position_wise():
     g = Graph()
     n = g.dim("n", base_size=2)
     mixed = g.mix(_dense(g, "w", n), _dense(g, "v", n), n, "mixed", keys=Mono.of(keys=1))
-    assert of(mixed.producer).position_wise(mixed.producer) is None
+    assert of(mixed.producer).position_map(mixed.producer).rows is None

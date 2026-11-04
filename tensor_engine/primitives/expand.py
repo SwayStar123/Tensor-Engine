@@ -10,8 +10,8 @@ from .. import rulelang
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (KEPT, MOVES_COORDINATES, Accumulation, Dependence, Primitive, Sums, backward_coherence, own_first,
-                   rescaled)
+from .base import (KEPT, MOVES_COORDINATES, POSITION_WISE, Accumulation, Dependence, Primitive, Sums,
+                   backward_coherence, own_first, rescaled)
 from .dependence import Gather
 
 
@@ -23,8 +23,8 @@ class Expand(Gather, Primitive):
 
     builders = ("expand",)
 
-    def position_wise(self, op):
-        return 1            # copies features within a position
+    def position_map(self, op):
+        return POSITION_WISE  # copies features within a position
 
     def sum_rule(self, op, d):
         """The gradient's sum over the copies, as the backward rule reads it."""

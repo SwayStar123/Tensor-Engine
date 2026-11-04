@@ -36,7 +36,8 @@ from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from .base import Accumulation, Dependence, Primitive, Sums, backward_coherence, rescaled, weight_gradient, weight_std
+from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, rescaled,
+                   weight_gradient, weight_std)
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -70,8 +71,8 @@ class Pool(Primitive):
 
     sums = Sums.DECLARED
 
-    def changes_positions(self, op):
-        return True
+    def position_map(self, op):
+        return PositionMap(changes=True)
 
     def output_layout(self, op):
         # (batch, T, *dims) -> (batch, T // r, *out dims): the position axis floor-divided by the block size

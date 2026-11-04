@@ -18,8 +18,9 @@ from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, Sub, Sum, Under,
                         UpdateGains, Var, claim, present_, str_eq)
-from .base import (PARAM, POSITION, Accumulation, Dependence, Primitive, Sums, derived_factor, gradient_formed, passes,
-                   rescaled, sequence_uses, stored_std, weight_gradient, weight_std)
+from .base import (PARAM, POSITION, POSITION_WISE, Accumulation, Dependence, PositionMap, Primitive, Sums,
+                   derived_factor, gradient_formed, passes, rescaled, sequence_uses, stored_std, weight_gradient,
+                   weight_std)
 from .route import support_stated
 
 
@@ -135,9 +136,9 @@ class Linear(Primitive):
 
     builders = ("linear", "conv")
 
-    def position_wise(self, op):
+    def position_map(self, op):
         # a convolution reads a window of positions; contracted dims are features (positions are not in `Tensor.dims`)
-        return 1 if "kernel" not in op.attrs else None
+        return POSITION_WISE if "kernel" not in op.attrs else PositionMap()
 
     def output_layout(self, op):
         x = op.inputs[0]

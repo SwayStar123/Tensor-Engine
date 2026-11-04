@@ -5352,7 +5352,7 @@ class _Builder:
         if isinstance(b, Value) and b.kind == "const":
             # a fixed (e.g. random Fourier) projection of an input: a new O(1) input-like tensor
             derived = next((op.param.name if op.param is not None else op.output.name
-                            for op in Graph._upstream_ops((a.tensor,) if a.tensor is not None else ())
+                            for op in Graph.upstream_ops((a.tensor,) if a.tensor is not None else ())
                             if op.param is not None or op.is_free_scale), None)
             if derived is not None:
                 raise FrontendError(f"{n.name}: a fixed projection of a value computed from {derived!r} would become a "

@@ -487,12 +487,13 @@ class Graph:
     @staticmethod
     def _untracked_position_reductions(inputs: tuple[Tensor, ...]) -> tuple[str, ...]:
         """Growing position reductions upstream of inputs, whose remaining use count is not yet represented."""
-        reductions = [op.output.name for op in Graph._upstream_ops(inputs)
+        reductions = [op.output.name for op in Graph.upstream_ops(inputs)
                       if (count := op.attrs.get("untracked_position_count")) is not None and count.powers]
         return tuple(sorted(reductions))
 
     @staticmethod
-    def _upstream_ops(inputs: tuple[Tensor, ...]):
+    def upstream_ops(inputs: tuple[Tensor, ...]):
+        """The ops ``inputs`` are computed from, each once."""
         pending = list(inputs)
         seen = set()
         while pending:
@@ -508,7 +509,7 @@ class Graph:
 
     @staticmethod
     def _upstream_trainable_parameters(inputs: tuple[Tensor, ...]) -> tuple[str, ...]:
-        parameters = {op.param.name for op in Graph._upstream_ops(inputs)
+        parameters = {op.param.name for op in Graph.upstream_ops(inputs)
                       if op.param is not None and op.param.trainable}
         return tuple(sorted(parameters))
 

@@ -13,8 +13,8 @@ from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
 from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes, least, scaled, trailing
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MOVES_COORDINATES, POSITION, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first,
-                   passes, rescaled)
+from .base import (KEPT, MOVES_COORDINATES, POSITION, POSITION_WISE, Dependence, PositionMap, Primitive, Sums,
+                   UnsupportedFirstStepError, own_first, passes, rescaled)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -30,6 +30,20 @@ def _positions_kept(before, after) -> bool:
         isinstance(axis, Dim) for layout, start in zip((before, after), starts) for axis in layout[start:])
 
 
+def _keeps_positions(op) -> bool:
+    """Whether the output at each position regroups the input's entries at that position only."""
+    x, attrs = op.inputs[0], op.attrs
+    if attrs.get("physical_identity"):
+        return True
+    if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not attrs.get("select")):
+        return False                        # may select positions
+    layout = x.physical_layout
+    if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or any(
+            attrs["order"][k] != k for k, axis in enumerate(layout) if not isinstance(axis, Dim))):
+        return False                        # moves a position axis
+    return "physical_shape" not in attrs or _positions_kept(layout, op.output.physical_layout)
+
+
 class Reshape(Gather, Primitive):
     kind = "reshape"
     affine = True
@@ -38,27 +52,14 @@ class Reshape(Gather, Primitive):
 
     sums = Sums.NONE  # regroups entries
 
-    def position_wise(self, op):
-        x, attrs = op.inputs[0], op.attrs
-        if attrs.get("physical_identity"):
-            return 1
-        if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not attrs.get("select")):
-            return None                     # may select positions
-        layout = x.physical_layout
-        if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or any(
-                attrs["order"][k] != k for k, axis in enumerate(layout) if not isinstance(axis, Dim))):
-            return None                     # moves a position axis
-        return 1 if "physical_shape" not in attrs or _positions_kept(layout, op.output.physical_layout) else None
-
-    def changes_positions(self, op):
-        return self.position_wise(op) is None
-
-    def gathers_positions(self, op):
+    def position_map(self, op):
+        if _keeps_positions(op):
+            return POSITION_WISE
         # a position selection, a feature unbind, or an axis order over a known layout (its slot axes stay the input's
         # slot axes): each output slot holds entries of one input slot
         attrs, layout = op.attrs, op.inputs[0].physical_layout
         ordered = "order" in attrs and layout is not None and len(attrs["order"]) == len(layout)
-        return self.position_wise(op) is None and (bool({"position_index", "physical_index"} & set(attrs)) or ordered)
+        return PositionMap(gathers=bool({"position_index", "physical_index"} & set(attrs)) or ordered, changes=True)
 
     def output_layout(self, op):
         x = op.inputs[0]

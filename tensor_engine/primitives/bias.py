@@ -8,8 +8,9 @@ from ..capture import shifted
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
-from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, Dependence, Primitive, Sums, equal, mix,
-                   own_first, passes, released_zeros_stated, rescaled, stored_std, weight_gradient, weight_std)
+from .base import (ALL, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_WISE, RELEASED, SHIFTS, Dependence, Primitive,
+                   Sums, equal, mix, own_first, passes, released_zeros_stated, rescaled, stored_std, weight_gradient,
+                   weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 from .dependence import param_copies, pointwise
@@ -25,8 +26,8 @@ class Bias(Primitive):
 
     builders = ("bias",)
 
-    def position_wise(self, op):
-        return 1
+    def position_map(self, op):
+        return POSITION_WISE
 
     def output_layout(self, op):
         return op.inputs[0].physical_layout

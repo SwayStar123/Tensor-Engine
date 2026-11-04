@@ -1,12 +1,12 @@
 """How many distinct values a tensor takes per step at one position: a cap on the rank of the weight gradients reading it.
 
 A weight gradient G = sum_u delta_u x_u^T has rank at most the number of distinct x_u. A tensor computed position-wise
-(`Primitive.position_wise`) is at each position a function of factors taking few values there: lookup inputs
+(`Primitive.position_map`) is at each position a function of factors taking few values there: lookup inputs
 (`param_geometry.is_lookup_input`: one id per position out of a fixed set), the rows of fixed tables read by position,
-and tensors gathered across positions (`Primitive.gathers_positions`: at most the sum of their inputs' values). It
-takes at most the product of their counts per step, whatever the batch and sequence length; a constant output (zero
-whatever its inputs, `Primitive.forward_zero`) takes one. Parameters are fixed within a step and add nothing. A sum's
-growth is its terms' largest exponent per axis, sound as the axes grow.
+and tensors gathered across positions (at most the sum of their inputs' values). It takes at most the product of their
+counts per step, whatever the batch and sequence length; a constant output (zero whatever its inputs,
+`Primitive.forward_zero`) takes one. Parameters are fixed within a step and add nothing. A sum's growth is its terms'
+largest exponent per axis, sound as the axes grow.
 
 A residual stream's tensors are its value at a typical layer: besides the start's input it carries every block's
 writes, so a stream start also reads what its updates write (a fixed point over the stream's cycle).
@@ -55,13 +55,14 @@ def _reads(op: Op, factors: dict[str, Factors], counts: dict[str, Bound]) -> Fac
     primitive = of(op)
     if primitive.forward_zero(op, [False] * len(op.inputs), None if op.param is None else False):
         return frozenset()
-    if primitive.gathers_positions(op):
+    positions = primitive.position_map(op)
+    if positions.gathers:
         parts = [factors[name] for name in dict.fromkeys(t.name for t in op.inputs)]   # a repeated part adds none
         if None in parts:
             return None
         counts[op.output.name] = _sum([_product(counts[f] for f in part) for part in parts])
         return frozenset({op.output.name})
-    rows = primitive.position_wise(op)
+    rows = positions.rows
     reads = None if rows is None else _union(*(factors[t.name] for t in op.inputs))
     if reads is None or rows == 1:
         return reads
@@ -113,7 +114,7 @@ def further_uses(op: Op) -> list[Dim] | None:
         raise ValueError(f"{op.output.name}: not a matrix use")
     if len(op.inputs) != 1:
         raise ValueError(f"{op.output.name}: a matrix use with {len(op.inputs)} inputs, not a single-input one")
-    if primitive.position_wise(op) is None:
+    if primitive.position_map(op).rows is None:
         return None
     read = Counter(d for d, role in zip(op.param.shape, primitive.param_roles(op)) if role in ("in", "diag"))
     return list((Counter(op.inputs[0].dims) - read).elements())

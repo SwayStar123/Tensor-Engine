@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import provenance, rulelang
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
-from .base import Dependence, Primitive, Sums, passes
+from .base import Dependence, PositionMap, Primitive, Sums, passes
 from .reshape import Reshape
 from .spatial_pool import _pair
 
@@ -20,9 +20,9 @@ class Unfold(Reshape):
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
-    def position_wise(self, op):
+    def position_map(self, op):
         # not Reshape's True for a regrouping: windows over positions
-        return None
+        return PositionMap()
 
     @staticmethod
     def unfold(graph, x, dims, name, config):

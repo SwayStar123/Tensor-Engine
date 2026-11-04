@@ -21,7 +21,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
-from .base import SCALE, Dependence, Primitive, Sums, gradient_formed
+from .base import POSITION_WISE, SCALE, Dependence, Primitive, Sums, gradient_formed
 from .softmax import mean_sum_p2, softmax_draws, softmax_sums
 
 SPREAD_MEMBERS = Stated(
@@ -47,8 +47,8 @@ class FeatureSoftmax(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_wise(self, op):
-        return 1            # normalises over a feature dim
+    def position_map(self, op):
+        return POSITION_WISE  # normalises over a feature dim
 
     @staticmethod
     def feature_softmax(graph: Graph, x: Tensor, over: Dim, name: str) -> Tensor:

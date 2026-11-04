@@ -942,7 +942,7 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
         if ((fan_in - fan_out) * Fraction(1, 2) + share).le(ONE):
             continue
         reasons, reused, unsigned = set(), set(), set()
-        for op in Graph._upstream_ops((x,)):
+        for op in Graph.upstream_ops((x,)):
             if d.delta[op.output.name] is None:
                 continue
             reasons.add(of(op).coherence_sign(op, any(c is not use and op.output in c.inputs for c in matrices)))

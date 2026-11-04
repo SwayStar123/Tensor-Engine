@@ -16,7 +16,7 @@ from .. import rulelang
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, X
-from .base import KEPT, Dependence, Primitive, Sums, own_first
+from .base import KEPT, POSITION_WISE, Dependence, Primitive, Sums, own_first
 
 
 class StopGradient(Primitive):
@@ -29,8 +29,8 @@ class StopGradient(Primitive):
 
     sums = Sums.NONE  # the identity forward, no backward
 
-    def position_wise(self, op):
-        return 1
+    def position_map(self, op):
+        return POSITION_WISE
 
     @staticmethod
     def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:

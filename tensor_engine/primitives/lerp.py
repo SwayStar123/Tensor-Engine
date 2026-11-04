@@ -12,7 +12,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
                         claim, present)
-from .base import Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient
+from .base import POSITION_WISE, Dependence, Primitive, Sums, equal, own_sum, rescaled, weight_gradient
 from .dependence import param_copies, pointwise
 
 
@@ -31,8 +31,8 @@ class Lerp(Primitive):
 
     builders = ("lerp",)
 
-    def position_wise(self, op):
-        return 1
+    def position_map(self, op):
+        return POSITION_WISE
 
     def sum_rule(self, op, d):
         """Two operands (no growing sum); the weight gradient over its uses, P_eff the graph's positions."""

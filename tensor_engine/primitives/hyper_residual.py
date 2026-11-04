@@ -12,8 +12,8 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, aligned_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (ALL, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums, backward_sum, gradient_formed,
-                   mix, passes, rescaled, stream_depth_sums)
+from .base import (ALL, POSITION_WISE, Accumulation, Dependence, DepthShare, OwnGains, Primitive, Sums, backward_sum,
+                   gradient_formed, mix, passes, rescaled, stream_depth_sums)
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -116,8 +116,8 @@ class HyperResidual(Primitive):
 
     sums = Sums.DECLARED
 
-    def position_wise(self, op):
-        return 1            # mixes the streams of one position
+    def position_map(self, op):
+        return POSITION_WISE  # mixes the streams of one position
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (3, 2))

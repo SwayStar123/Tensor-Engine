@@ -12,9 +12,9 @@ from ..exponents import leading
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (HELD, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, Dependence, KeyRestriction, Primitive, Sums,
-                   UnsupportedFirstStepError, contracted_pairs, equal, own_sum, passes, rescaled, union_restrictions,
-                   visible_keys)
+from .base import (HELD, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, Dependence, KeyRestriction,
+                   PositionMap, Primitive, Sums, UnsupportedFirstStepError, contracted_pairs, equal, own_sum, passes,
+                   rescaled, union_restrictions, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -55,15 +55,9 @@ class Concat(Gather, Primitive):
 
     sums = Sums.NONE  # joins operands
 
-    def position_wise(self, op):
-        # a positions concat moves entries across positions
-        return 1 if op.attrs["along"] == "features" else None
-
-    def gathers_positions(self, op):
-        return op.attrs["along"] == "positions"
-
-    def changes_positions(self, op):
-        return op.attrs["along"] == "positions"
+    def position_map(self, op):
+        # a positions concat places each part's positions after the previous part's
+        return POSITION_WISE if op.attrs["along"] == "features" else PositionMap(gathers=True, changes=True)
 
     def output_layout(self, op):
         # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum
