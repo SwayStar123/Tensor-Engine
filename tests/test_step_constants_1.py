@@ -1,3 +1,5 @@
+import pytest
+
 from tests.step_constants_cases import (
     test_measure_first_step_draws_each_input_at_its_traced_position_extent,
     test_source_position_index_uses_its_own_extent_for_correlation_and_lookup_columns,
@@ -60,3 +62,5 @@ from tests.step_constants_cases import (
     test_hyperp_head_and_embedding_gains_on_the_sphere,
 
 )
+
+pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
