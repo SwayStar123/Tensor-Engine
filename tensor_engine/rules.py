@@ -29,9 +29,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from .assumptions import (ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION, USES_RANK, VALUE_CHANGE_COHERENCE,
-                          Assumptions, Choice, Coherence, GradientScale, Propagation, Stated, Structure, coherence,
-                          declared_positions)
+from .assumptions import (ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION, UNSPLIT_ROUTED_UPDATE, USES_RANK,
+                          VALUE_CHANGE_COHERENCE, Assumptions, Choice, Coherence, GradientScale, Propagation, Stated,
+                          Structure, coherence, declared_positions)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
@@ -301,6 +301,13 @@ def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, route
         return ()
     coherent = routed and claims.core.growing(positions)
     return TESTED_USE_NONCANCELLATION, declared_positions(positions), *((ROUTED_SIGN_COHERENCE,) if coherent else ())
+
+
+def routed_split_stated(how: Structure | str) -> tuple[Stated, ...]:
+    """What a route's sum of a routed use's update of structure ``how`` rests on: `update_gains` splits only a sign
+    update into coherent and own parts; any other is read whole as coherent, which beyond the aligned one (coherent by
+    assumption) is an upper bound across the members."""
+    return () if how in (Structure.SIGN, Structure.ALIGNED) else (UNSPLIT_ROUTED_UPDATE,)
 
 
 def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole") -> Mono:

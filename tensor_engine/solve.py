@@ -64,7 +64,7 @@ import highspy
 import numpy as np
 
 from . import copies, crossover, primitives, rule_memo, rules
-from .crossover import Crossover
+from .crossover import Crossover, Rise
 from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
@@ -296,6 +296,8 @@ class Derivation(DesiderataReport):
     unsound: dict[tuple[str, str], tuple[Violation, ...]] = field(default_factory=dict)
     # (quantity, name) -> the crossovers its forward or change exponent rests on (`_crossovers`)
     crossovers: dict[tuple[str, str], tuple[Crossover, ...]] = field(default_factory=dict)
+    # the finite-size factors the rules read at their asymptote (`crossover.Rise`), by the op stating them (`derive_for`)
+    rises: tuple[Rise, ...] = ()
     # ops whose fixed eps outgrows its moment: their rules hold only below a crossover (`_eps_notes`)
     assumed: list[str] = field(default_factory=list)
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
@@ -1851,7 +1853,21 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     readouts = readout_coherence(coherent_readouts(d, optimizer))
     d.stated = tuple(dict.fromkeys(d.stated + used + capture_stated + readouts))
     d.param_stated = by_param
+    d.rises = _rises(graph, d, optimizer, geometry)
     return d
+
+
+def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:
+    """The finite-size factors (`Stated.rise`) each op's rules and its parameter's capture certificate state, at the
+    trained updates' largest degree in the gradient."""
+    degree = max((sum(optimizer.output_homogeneity_for(p, geometry[name])) for name, p in graph.params.items()
+                  if p.trainable), default=0)
+    found = []
+    for op in graph.ops:
+        capture = d.capture.get(op.param.name) if op.param is not None else None
+        stated = primitives.of(op).stated(op, d.assumptions) + (capture.stated if capture is not None else ())
+        found += [Rise(s, op, degree) for s in dict.fromkeys(stated) if s.rise is not None]
+    return tuple(found)
 
 
 def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:

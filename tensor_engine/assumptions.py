@@ -8,6 +8,7 @@ selecting another branch.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
@@ -148,12 +149,14 @@ class Stated:
     hypothesis, or as the value of a parameter the claim leaves free). ``special_cases``: claims proving the
     assumption itself in a narrower setting their statements name. Neither discharges it;
     `tools/formalization_map.py` reports both with the flag. ``entails``: assumptions it includes (its statement
-    says so; `calculus.reduced` drops them beside it); not part of its identity."""
+    says so; `calculus.reduced` drops them beside it); not part of its identity. ``rise``: for a finite-size factor the
+    rules read at its asymptote 1, its closed form (op, size, uses, degree) -> the factor (`crossover.Rise`)."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
     special_cases: tuple[str, ...] = ()
     entails: tuple = field(default=(), compare=False, repr=False)
+    rise: Callable | None = field(default=None, compare=False, repr=False)
 
 
 class NotDerived(str):
@@ -489,12 +492,11 @@ ROUTED_SIGN_COHERENCE = Stated(
     "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
     "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
 
-ROUTED_FLAT_RISE = Stated(
-    "routed flat-update rise",
-    "a flat (orthogonalised) update of a routed matrix use: the routed change at a small base grows faster along width "
-    "x granularity than the rules read, beyond the `selected-mean centering` and `row-space share` factors, with "
-    "normalised weights or not (measured for the router's update; open, not derived), so a base tuned there does not "
-    "see the rise (findings 2026-10-31)")
+UNSPLIT_ROUTED_UPDATE = Stated(
+    "unsplit routed update",
+    "a routed matrix use's update whose structure has no derived coherent / own split (`rules.update_gains` reads it "
+    "whole as coherent: flat, independent or a fraction) is summed aligned across the selected members by the route: "
+    "an upper bound in exponent, approached at a rate not derived")
 
 JOINT_CAPTURE_INDEPENDENCE = Stated(
     "joint capture independence",

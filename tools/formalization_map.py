@@ -325,8 +325,6 @@ ASSUMPTION_DISPOSITIONS = {
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
     "routed sign coherence": "conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law",
     "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate at init and need not be completely aligned in training; carried by the parameters upstream of the scan (`provenance.backward_regimes`)",
-    "routed flat-update rise": ("conditional modelling assumption — a routed matrix's flat update changes the routed "
-                                "output more than the rules read at a small base; the size is measured, not derived"),
     "selected-mean centering": ("conditional modelling approximation — the members' deviations from their selected "
                                 "mean carry (k - 1) / k of a member's square, read as 1 (bounds this factor's "
                                 "contribution to the rise at a small base, not the total rise)"),
@@ -347,6 +345,10 @@ ASSUMPTION_DISPOSITIONS = {
     "uncorrelated depth sources": "conditional modelling assumption — depth readouts may share trained directions",
     "uncorrelated scores": "conditional modelling assumption — recurrent scan scores can correlate across time",
     "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
+    "uncorrelated members' own changes": ("conditional modelling assumption — members' own changes can correlate "
+                                          "through what they share"),
+    "unsplit routed update": ("conditional modelling approximation — an update without a derived coherent / own split "
+                              "is summed aligned across the members, an upper bound with no derived approach rate"),
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
     "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
                           "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),

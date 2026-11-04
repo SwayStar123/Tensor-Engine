@@ -1,14 +1,16 @@
 """Finite-width crossovers: where a claim's dropped term, dominated along an axis only because a count fixed along it
-(a base size: a use count, a fixed fan) exceeds 1, still outweighs the leading term at the base build."""
+(a base size: a use count, a fixed fan) exceeds 1, still outweighs the leading term at the base build; and the
+finite-size factors (`Rise`) a rule reads at their asymptote."""
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from fractions import Fraction
 
 from .assumptions import Stated
 from .exponents import Mono
+from .graph import Dim, Op
 
 UNIT_CROSSOVER_CONSTANT = Stated(
     "unit crossover constant",
@@ -84,6 +86,21 @@ class Crossover:
         return (f"{self.tensor} {self.quantity}: {self.claim}'s term {self.dropped} along {self.axis} crosses its "
                 f"leading {self.leading} at {at} (set by {counts}; constant {constant}{unit}{kind}"
                 f"{'' if self.conservative else '; not an upper bound'})")
+
+
+@dataclass(frozen=True)
+class Rise:
+    """A factor at most 1 that op ``op``'s rules read at its asymptote 1 (``stated``, with its closed form
+    `Stated.rise`): at a finite size the changes resting on it sit below the rules by the factor, so they rise toward
+    them as it grows. ``degree``: the trained updates' largest degree in the gradient (a factor the gradient carries
+    enters the update that often)."""
+    stated: Stated
+    op: Op = field(compare=False)
+    degree: int
+
+    def factor(self, size: Callable[[Dim], int], uses: int) -> float:
+        """Its value with dims of sizes ``size`` and ``uses`` positions per step."""
+        return self.stated.rise(self.op, size, uses, self.degree)
 
 
 def stated(found: Iterable[Crossover]) -> tuple[Stated, ...]:

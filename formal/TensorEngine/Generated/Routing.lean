@@ -64,6 +64,20 @@ def route_weight_change_identity : Prop :=
 def route_weight_change_scaling : Prop :=
   ∀ (N δ σ : ℝ), 0 < N → N ^ δ / N ^ σ = N ^ ((1 : ℝ) * δ + (-1 : ℝ) * σ)
 
+/-- k vectors x_e in R^D (a selected member's weights' term dw_e (v_e - u)) and a unit vector u (the output gradient's direction): exactly, |sum_e x_e|^2 = (sum_e <x_e, u>)^2 + |sum_e (x_e - <x_e, u> u)|^2 (Pythagoras). Deterministic. Exponent reading with x_e of scale N^term per coordinate, k = N^top, D = N^size: the part along u adds aligned over the members (the router's descent moves each selected score along u) and is D^-1/2 of a member's term at init (<g, v_e - u> a CLT sum over the D value coordinates), term + top - size / 2; the rest adds as an uncorrelated sum (stated by the route primitive), term + top / 2. The square is the two terms' squares' sum, so the dropped one only lowers the local slope; their constants are not derived.
+    Used by: the route primitive's change at the init reading on member-private values: the weights' part sum_e dw_e (v_e - u) split along the output gradient and off it.
+    Read by (generated): primitives.route.Route.rule_set.delta. -/
+def route_weights_split_identity : Prop :=
+  ∀ (k D : ℕ) (x : Fin k → Fin D → ℝ) (u : Fin D → ℝ), ∑ d, u d ^ 2 = 1 →
+    ∑ d, (∑ e, x e d) ^ 2
+      = (∑ e, ∑ d, x e d * u d) ^ 2 + ∑ d, (∑ e, (x e d - (∑ c, x e c * u c) * u d)) ^ 2
+
+/-- Exponent reading of `route_weights_split_identity` (coefficients generated from the engine). -/
+def route_weights_split_scaling : Prop :=
+  ∀ (N τ t σ : ℝ), 0 < N →
+    (N ^ τ) ^ 2 * ((N ^ t) ^ 2 / N ^ σ + N ^ t)
+      = (N ^ ((1 : ℝ) * τ + (1 : ℝ) * t + ((-1 : ℝ) / 2) * σ)) ^ 2 + (N ^ ((1 : ℝ) * τ + ((1 : ℝ) / 2) * t)) ^ 2
+
 /-- A vector a in R^n whose entries vanish outside a set T of k coordinates: its mean square is (1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exactly. Deterministic. Exponent reading with an RMS over T of N^x, k = N^active, n = N^total: x + active / 2 - total / 2.
     Used by: the route primitive's backward to the scores (nonzero for the k selected of the N members) and the grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on the others).
     Read by (generated): primitives.route.Route.rule_set.backward. -/

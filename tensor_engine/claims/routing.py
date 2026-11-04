@@ -123,6 +123,33 @@ ROUTE_WEIGHT_CHANGE = Claim(
 """,
 )
 
+ROUTE_WEIGHTS_SPLIT = Claim(
+    name="route_weights_split",
+    used_by=("the route primitive's change at the init reading on member-private values: the weights' part "
+             "sum_e dw_e (v_e - u) split along the output gradient and off it"),
+    statement=("k vectors x_e in R^D (a selected member's weights' term dw_e (v_e - u)) and a unit vector u (the "
+               "output gradient's direction): exactly, |sum_e x_e|^2 = (sum_e <x_e, u>)^2 "
+               "+ |sum_e (x_e - <x_e, u> u)|^2 (Pythagoras). Deterministic. Exponent reading with x_e of scale N^term per coordinate, k = N^top, "
+               "D = N^size: the part along u adds aligned over the members (the router's descent moves each selected "
+               "score along u) and is D^-1/2 of a member's term at init (<g, v_e - u> a CLT sum over the D value "
+               "coordinates), term + top - size / 2; the rest adds as an uncorrelated sum (stated by the route "
+               "primitive), term + top / 2. The square is the two terms' squares' sum, so the dropped one only lowers "
+               "the local slope; their constants are not derived."),
+    terms=((("term", F(1)), ("top", F(1)), ("size", F(-1, 2))), (("term", F(1)), ("top", F(1, 2)))),
+    counts=("top", "size"),
+    terms_kind="identity",
+    lean_identity="""
+∀ (k D : ℕ) (x : Fin k → Fin D → ℝ) (u : Fin D → ℝ), ∑ d, u d ^ 2 = 1 →
+  ∑ d, (∑ e, x e d) ^ 2
+    = (∑ e, ∑ d, x e d * u d) ^ 2 + ∑ d, (∑ e, (x e d - (∑ c, x e c * u c) * u d)) ^ 2
+""",
+    lean_scaling="""
+∀ (N τ t σ : ℝ), 0 < N →
+  (N ^ τ) ^ 2 * ((N ^ t) ^ 2 / N ^ σ + N ^ t)
+    = (N ^ ({c0_term} * τ + {c0_top} * t + {c0_size} * σ)) ^ 2 + (N ^ ({c1_term} * τ + {c1_top} * t)) ^ 2
+""",
+)
+
 SPARSE_RMS = Claim(
     name="sparse_rms",
     used_by=("the route primitive's backward to the scores (nonzero for the k selected of the N members) and the "
@@ -274,8 +301,8 @@ ACT_SOFTPLUS_BACKWARD = Claim(
 """,
 )
 
-CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_CHANGE, SPARSE_RMS, SPARSE_ALIGNED_SUM,
-          ROUTED_EFFECTIVE_POSITIONS,
+CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT, SPARSE_RMS,
+          SPARSE_ALIGNED_SUM, ROUTED_EFFECTIVE_POSITIONS,
           ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, ACT_SOFTPLUS_BACKWARD)
 
 # further Lean theorems whose axioms the tests check
@@ -290,9 +317,11 @@ _SPARSE_GROWN = ("upper_only: grown part acting on a gradient supported on the r
                  "(stated: aligned members)")
 _ROUTE_ALIGNED = ("upper_only: the k selected members' coherent changes (shared channel), inherited changes and, in "
                   "training, the weights' change read aligned (activation_alignment aligned): an upper bound")
-_ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at the init reading, Cov(v) g, D^-1/2 of a "
-                  "member's term (given uncorrelated selected members): attained by the router's own descent, an "
-                  "upper bound for score changes uncorrelated with <g, v_e - u>")
+_ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at the init reading, D^-1/2 of a member's "
+                  "term: attained by the router's own descent, an upper bound for score changes uncorrelated with "
+                  "<g, v_e - u>")
+_TIES = "upper_only: product terms of a change can cancel (ties)"
+_OWN = "exact: given uncorrelated members' own changes"
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----
     **{("act", "forward", "act_softplus_forward", 0, f"{fn}: 1"): "lower: act_softplus_forward"
@@ -308,8 +337,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     ("route", "forward", "route_forward", 0, "factor+x1"): "exact",
     ("route", "forward", "route_forward", 0, "factor+x0+x1"): "exact",
     # the members' own changes (local channel)
-    **{("route", "delta", "route_forward", 0, role): "exact: given uncorrelated selected members"
-       for role in ("dx1+factor", "dx1+factor+x0")},
+    **{("route", "delta", "route_forward", 0, role): _OWN for role in ("dx1+factor", "dx1+factor+x0")},
     ("route", "backward", "route_backward_values", 0, "in1: factor+g"): "exact",
     ("route", "backward", "equicorrelated_sum", 0, "in0: factor+g+gain-x0+x1"):
         "upper_only: the coherent term needs g aligned with the members' deviations v_e - u (training alignment)",
@@ -320,10 +348,12 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: the selected member's term c <g, v_e - u> / S is an upper bound (see equicorrelated_sum)",
     **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
-    **{("route", "delta", "equicorrelated_sum", i, role): (_ROUTE_WEIGHTS if i == 0 else
-                                                            "upper_only: product terms of a change can cancel (ties)")
-       for i in (0, 1) for role in ("dx0+factor+gain+gain-gain-x0+x1", "dx0+factor+gain+gain-gain+x1")},
-    **{("route", "delta", "equicorrelated_sum", 1, role): "upper_only: product terms of a change can cancel (ties)"
+    **{("route", "delta", "route_weights_split", i, role): _ROUTE_WEIGHTS if i == 0 else _TIES
+       for i in (0, 1) for role in ("dx0+factor-x0+x1", "dx0+factor+x1")},
+    # the members' own term and the weights' rest share their graph part, so each is also listed under the other claim
+    **{("route", "delta", "route_weights_split", 1, role): _OWN for role in ("dx1+factor", "dx1+factor+x0")},
+    **{("route", "delta", "route_forward", 0, role): _TIES for role in ("dx0+factor-x0+x1", "dx0+factor+x1")},
+    **{("route", "delta", "equicorrelated_sum", 1, role): _TIES
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
     # unnormalised weights (the score itself): the same terms without the normaliser's -x0
     ("route", "backward", "route_backward_values", 0, "in1: factor+g+x0"): "exact",
@@ -335,7 +365,7 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: the selected member's term c <g, v_e - u> is an upper bound (v_e = u cancels it)",
     **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
        for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
-    **{("route", "delta", "equicorrelated_sum", 1, role): "upper_only: product terms of a change can cancel (ties)"
+    **{("route", "delta", "equicorrelated_sum", 1, role): _TIES
        for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
 }
 

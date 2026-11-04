@@ -40,6 +40,7 @@ from .. import provenance, rulelang
 from ..assumptions import (BALANCED_EXPOSURE, COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE,
                            PRODUCT_CHANGE_MOMENTS, JointLaw, Stated)
 from ..capture import Law, averaged
+from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
@@ -58,25 +59,34 @@ SPREAD_ROUTING = Stated(
     "the routed output and its gradients",
     consequence=("route_normalizer",))
 
+def _centering(op: Op, size, uses: int, degree: int) -> float:
+    """`SELECTED_MEAN_CENTERING`'s factor: ((k - 1) / k)^((1 + degree) / 2)."""
+    k = size(op.attrs["top_dim"])
+    return ((k - 1) / k) ** ((1 + degree) / 2)
+
+
 SELECTED_MEAN_CENTERING = Stated(
     "selected-mean centering",
     "normalised weights: the scores' gradient and the weights' change read the members' deviations from their weighted "
-    "mean u (claims.ROUTE_WEIGHT_CHANGE), which for uncorrelated members hold 1 - 2 w_e + sum_j w_j^2 ~ (k - 1) / k of "
-    "a member's square; the rules read 1, a bound on this factor's contribution reached as k grows. Growing k from "
-    "k_base, the change rises toward the rules by up to sqrt(k_base / (k_base - 1)) (squared for SGD, linear in the "
-    "gradient), which a base tuned there does not see; the bound overshoots, and the total rise is not bounded by it "
-    "(`routed flat-update rise`, findings 2026-10-31)")
+    "mean u (claims.ROUTE_WEIGHT_CHANGE), for uncorrelated members 1 - 2 w_e + sum_j w_j^2 ~ (k - 1) / k of a member's "
+    "square, which the rules read as 1: the change sits below the rules by its root, once more per unit of the "
+    "update's degree in the gradient, and rises toward them as k grows",
+    rise=_centering)
 
 UNCORRELATED_MEMBERS = Stated(
     "uncorrelated selected members",
     "at init the selected members' outputs are uncorrelated given the input (independent member weights; the "
-    "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis. A member's own change "
-    "(its init's CLT action; on a member-private input its update's and grown map's fluctuations, mean zero given "
-    "what the members share) adds as sqrt(k); on a shared input the fluctuations correlate through the shared "
-    "positions and are read aligned, as are the coherent parts, inherited changes and the second-order term (exact in "
-    "exponent while k / N or k is fixed, an over-estimate where k grows as k / N shrinks; findings 2026-10-31). "
-    "Members that share weights, or outputs correlated with their scores (in training), add more coherently",
+    "selection and the weights depend on the router only), claims.ROUTE_FORWARD's hypothesis; members that share "
+    "weights, or outputs correlated with their scores (in training), add more coherently",
     consequence=("route_forward",))
+
+UNCORRELATED_OWN_CHANGES = Stated(
+    "uncorrelated members' own changes",
+    "member-private values (`member_values`): each selected member's own change (its init's CLT action; on a "
+    "member-private input its update's and grown map's fluctuations, mean zero given what the members share) and, at "
+    "the init reading, the weights' terms off the output gradient are uncorrelated across the members, so each adds "
+    "as sqrt(k)",
+    consequence=("route_forward", "route_weights_split"))
 
 FIXED_SELECTION = Stated(
     "selection fixed over a step",
@@ -100,14 +110,14 @@ DVALUES, MEMBER_VALUES = Change(1), Flag("member_values")
 DA_B = present("MUL_DELTA", da=DWEIGHT, b=VALUES)
 A_DB = present("MUL_DELTA", a=WEIGHT, db=DVALUES)
 DA_DB = present("MUL_DELTA", da=DWEIGHT, db=DVALUES)
-# a member-private route at the init reading: the weights' change part along the output gradient is D^-1/2 of a
-# member's term (<g, v_e - u> a CLT sum over the D value coordinates, as `D_SCORES`), the rest adds as sqrt(k)
-ALONG_G = Sub(aligned_gain(Var("output_size"), "independent"), aligned_gain(Var("output_size"), "aligned"))
-WEIGHTS_GAIN = If(And(MEMBER_VALUES, Not(TRAINING)), Cat(Sum(GAIN, ALONG_G), aligned_gain(TOP, "independent")), GAIN)
+# a member-private route at the init reading: the weights' part along the output gradient (aligned, D^-1/2 of a
+# member's term) and the rest (sqrt(k)), claims.ROUTE_WEIGHTS_SPLIT
+WEIGHTS = If(And(MEMBER_VALUES, Not(TRAINING)),
+             present("ROUTE_WEIGHTS_SPLIT", term=DA_B, top=TOP, size=Var("output_size")), Sum(DA_B, GAIN))
 # a member-private use's own changes (its local channel, `linear.SPLIT_DELTA`) are uncorrelated across the members
 OWN = And(MEMBER_VALUES, And(str_eq(Str("channel"), "local"), present_(DVALUES)))
 MEMBERS_CHANGE = If(OWN, claim("ROUTE_FORWARD", scale=ONE_, weight=WEIGHT, top=TOP, value=DVALUES), Sum(A_DB, GAIN))
-DELTA = Sum(Cat(Sum(DA_B, WEIGHTS_GAIN), MEMBERS_CHANGE, Sum(DA_DB, GAIN)), K)
+DELTA = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, Sum(DA_DB, GAIN)), K)
 # c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
 SUMMED = SumGains(Var("output_size"), Str("gradient_coherence"))
 PER_MEMBER = Sum(K, G, VALUES, SUMMED)
@@ -157,7 +167,16 @@ class Route(Primitive):
         return sums
 
     def stated(self, op, assumptions=None):
-        return self.assumes + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
+        return (self.assumes + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
+                + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ()))
+
+    def base_counts(self, op, graph):
+        over, top, values = op.inputs[0].dims[0], op.attrs.get("top_dim"), op.output.dims
+        sizes = [d.base_size for d in values]
+        return (BaseCount("top", f"members selected of {over.name}", op.attrs["top"],
+                          None if top is None else top.base_size),
+                BaseCount("size", f"value coordinates {' x '.join(d.name for d in values)}", op.output.size,
+                          None if None in sizes else math.prod(sizes)))
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
@@ -405,7 +424,7 @@ def support_stated(op: Op) -> tuple[Stated, ...]:
 
 def member_values(op: Op) -> bool:
     """Whether a route's values are a `private_rows` use carrying its selection (so its change splits,
-    `primitives.linear.SPLIT_DELTA`): its local change is then uncorrelated across the members (UNCORRELATED_MEMBERS)."""
+    `primitives.linear.SPLIT_DELTA`): its local change is then uncorrelated across the members (UNCORRELATED_OWN_CHANGES)."""
     producer, over = op.inputs[1].producer, op.inputs[0].dims[0]
     return producer is not None and producer.attrs.get("support_over") == over and private_rows(producer, over)
 

@@ -82,6 +82,7 @@ import TensorEngine.Rules.Claims.RouteBackwardValues
 import TensorEngine.Rules.Claims.RouteForward
 import TensorEngine.Rules.Claims.RouteNormalizer
 import TensorEngine.Rules.Claims.RouteWeightChange
+import TensorEngine.Rules.Claims.RouteWeightsSplit
 import TensorEngine.Rules.Claims.RoutedEffectivePositions
 import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.SinkSoftmaxNormalisation
@@ -395,13 +396,9 @@ def routeADb : Expr :=
 def routeDaDb : Expr :=
   (.claim Claims.MUL_DELTA (.cons "da" routeDweight (.cons "db" (.change 1) .nil)) true)
 
-/-- `primitives.route.ALONG_G` -/
-def routeAlongG : Expr :=
-  (.sub (.term (.sumGains (.var .outputSize) (.lit "independent")) 0 (some 1)) (.term (.sumGains (.var .outputSize) (.lit "aligned")) 0 (some 1)))
-
-/-- `primitives.route.WEIGHTS_GAIN` -/
-def routeWeightsGain : Expr :=
-  (.ite (.and (.flag .memberValues) (.not (.strIn (.var .gradientScale) ["training"]))) (.cat (.sum routeGain routeAlongG) (.term (.sumGains routeTop (.lit "independent")) 0 (some 1))) routeGain)
+/-- `primitives.route.WEIGHTS` -/
+def routeWeights : Expr :=
+  (.ite (.and (.flag .memberValues) (.not (.strIn (.var .gradientScale) ["training"]))) (.claim Claims.ROUTE_WEIGHTS_SPLIT (.cons "term" routeDaB (.cons "top" routeTop (.cons "size" (.var .outputSize) .nil))) true) (.sum routeDaB routeGain))
 
 /-- `primitives.route.MEMBERS_CHANGE` -/
 def routeMembersChange : Expr :=
@@ -409,7 +406,7 @@ def routeMembersChange : Expr :=
 
 /-- `primitives.route.DELTA` -/
 def routeDelta : Expr :=
-  (.sum (.cat (.cat (.sum routeDaB routeWeightsGain) routeMembersChange) (.sum routeDaDb routeGain)) (.var .factor))
+  (.sum (.cat (.cat routeWeights routeMembersChange) (.sum routeDaDb routeGain)) (.var .factor))
 
 /-- `primitives.route.SUMMED` -/
 def routeSummed : Expr :=

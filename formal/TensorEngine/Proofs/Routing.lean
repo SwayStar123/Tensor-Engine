@@ -229,6 +229,31 @@ theorem route_weight_change_scaling_holds : route_weight_change_scaling := by
   rw [← Real.rpow_sub hN]
   congr 1; ring
 
+/-! ### route_weights_split -/
+
+theorem route_weights_split_identity_holds : route_weights_split_identity := by
+  intro k D x u hu
+  have hrow : ∀ d, ∑ e, (x e d - (∑ c, x e c * u c) * u d)
+      = ∑ e, x e d - (∑ e, ∑ c, x e c * u c) * u d := fun d => by
+    rw [Finset.sum_sub_distrib, Finset.sum_mul]
+  simp_rw [hrow]
+  set A := ∑ e, ∑ c, x e c * u c with hA
+  have hS : ∑ d, (∑ e, x e d) * u d = A := by
+    simp_rw [Finset.sum_mul]
+    exact Finset.sum_comm
+  clear_value A
+  have expand : ∑ d, (∑ e, x e d - A * u d) ^ 2
+      = ∑ d, ((∑ e, x e d) ^ 2 - 2 * A * ((∑ e, x e d) * u d) + A ^ 2 * u d ^ 2) :=
+    Finset.sum_congr rfl fun d _ => by ring
+  rw [expand, Finset.sum_add_distrib, Finset.sum_sub_distrib, ← Finset.mul_sum, ← Finset.mul_sum, hS, hu]
+  ring
+
+theorem route_weights_split_scaling_holds : route_weights_split_scaling := by
+  intro N τ t σ hN
+  simp only [rpow_sq_eq hN]
+  rw [mul_add, ← Real.rpow_sub hN, ← Real.rpow_add hN, ← Real.rpow_add hN]
+  congr 1 <;> congr 1 <;> ring
+
 /-! ### sparse_rms -/
 
 theorem sparse_rms_identity_holds : sparse_rms_identity := by

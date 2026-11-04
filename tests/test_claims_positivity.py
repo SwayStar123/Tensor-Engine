@@ -12,6 +12,7 @@ rule routing for this area.
 """
 from __future__ import annotations
 
+import sys
 from contextlib import contextmanager
 from fractions import Fraction
 
@@ -25,6 +26,7 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   positivity)
 from tensor_engine.claims import attainment
 from tensor_engine.onset import zero_at_init
+from tensor_engine.assumptions import Stated
 from tensor_engine.claims.core import Claim
 from tensor_engine.exponents import Envelope
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
@@ -605,8 +607,9 @@ def test_attains_entry_is_well_formed(key):
         assert 0 <= term < len(CLAIMS[source].terms), f"{source} has no term {term}"
     how, detail = attains(*key)
     assert how in ATTAIN_KINDS
-    if how == "exact":       # exact, or exact given a primitive's stated assumption
-        stated = {s.name for p in primitives.PRIMITIVES.values() for s in p.assumes}
+    if how == "exact":       # exact, or exact given an assumption a primitive's module states
+        stated = {s.name for p in primitives.PRIMITIVES.values()
+                  for s in vars(sys.modules[type(p).__module__]).values() if isinstance(s, Stated)}
         assert detail == "" or (detail.startswith("given ") and detail[len("given "):] in stated), detail
     elif how == "lower":
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"

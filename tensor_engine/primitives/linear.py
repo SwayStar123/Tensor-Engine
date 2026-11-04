@@ -6,8 +6,8 @@ from dataclasses import replace
 from functools import reduce
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, ROUTED_FLAT_RISE,
-                           TRAINED_GAIN_READING, VANISHING_Z_DOT, Structure)
+from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
+                           VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -131,6 +131,11 @@ def _base_size(dims) -> int | None:
     return None if None in sizes else math.prod(sizes)
 
 
+def fan_dims(op) -> tuple[tuple, tuple]:
+    """The dims a use sums over and the other side of its parameter's (its fan-in's and fan-out's)."""
+    return summed_side(op), op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
+
+
 def summed_side(op) -> tuple:
     """The dims a linear use sums over (its input side as used: a transposed shared weight sums its out dims)."""
     p = op.param
@@ -179,8 +184,8 @@ class Linear(Primitive):
             structure = rules.param_structure(op, assumptions)
             update = rules.tested_use_stated(structure, semantics.quantity(POSITIONS, op), read_fans(op)[0],
                                              semantics.condition(READS_M, op))
-            if structure == Structure.FLAT and "support_over" in op.attrs:
-                update += (ROUTED_FLAT_RISE,)
+            if "support_over" in op.attrs:
+                update += rules.routed_split_stated(structure)
         if provenance.zero_at_init(op.param):
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
@@ -394,8 +399,7 @@ class Linear(Primitive):
 
     def base_counts(self, op, graph):
         fan_in, fan_out = read_fans(op)
-        summed = summed_side(op)
-        other = op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
+        summed, other = fan_dims(op)
         selects = semantics.condition(Flag("selects"), op)
         fans = (1 if selects else _base_size(summed), _base_size(other))
         uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
