@@ -98,6 +98,7 @@ def test_a_rank_crossovers_ratio_bounds_the_side_its_exponent_holds_on(base_uses
         if c.holds == "above":
             assert c.leading < c.dropped and c.min_ratio(gap / 2) == c.crossover > 1 and c.max_ratio() == math.inf
             assert c.crossed_by(c.crossover / 2, c.crossover) and not c.crossed_by(c.crossover, 2 * c.crossover)
+            assert not replace(c, kind="identity").crossed_by(c.crossover / 2, c.crossover)
             with pytest.raises(ValueError, match="dropped exponent exceeds the leading one"):
                 replace(c, kind="identity").min_ratio(gap / 2)
         else:

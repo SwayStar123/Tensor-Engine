@@ -16,6 +16,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
+from tensor_engine.exponents import ONE
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, SGD, Assignment, Chain, Manifold, Stiefel, executed_transforms
 from tensor_engine.param_geometry import is_matrix, is_vector
@@ -183,14 +184,19 @@ def test_a_row_measured_below_its_rank_crossover_is_refused():
         conformance(g, muon, "width", ratios=ratios, base=base, batch=256, seq=1, seeds=1)
 
 
-def _pairwise_mix():
-    """A head-mixing matrix over pairwise (batch, queries, keys, heads) scores."""
+_BATCH, _SEQ = 2, 4      # `spatial_transform.conformance_case`'s, which `_resampled` executes at
+
+
+def _pairwise_mix(key_count=None):
+    """A head-mixing matrix over pairwise (batch, queries, keys, heads) scores; with a ``key_count`` expression, keys
+    the measurement does not count."""
     g = Graph()
     d, heads, head_dim = g.dim("d", width=1), g.dim("heads"), g.dim("head_dim", width=1)
     x = g.input("x", d, encoding="dense")
     q, k, v = (g.linear(x, (heads, head_dim), f"W_{c}") for c in "qkv")
-    mixed = g.linear(g.contract(q, k, over=head_dim, name="scores"), heads, "W_mix")
-    merged = g.reshape(g.attend(g.softmax(mixed, "probs"), v, "attn"), (g.dim("merged", width=1),), "merge")
+    mixed = g.linear(g.contract(q, k, over=head_dim, name="scores", key_count=key_count), heads, "W_mix")
+    probs = g.softmax(mixed, "probs", key_count=key_count)
+    merged = g.reshape(g.attend(probs, v, "attn", key_count=key_count), (g.dim("merged", width=1),), "merge")
     g.loss(g.linear(merged, g.dim("out"), "W_o"))
     return g, {"d": 16, "heads": 2, "head_dim": 8, "merged": 16, "out": 8}
 
@@ -205,44 +211,109 @@ def _pooled(keepdim):
     return g, {"d": 16, "hidden": 16, "out": 8}
 
 
-@pytest.mark.parametrize("build", [_pairwise_mix, lambda: _pooled(False), lambda: _pooled(True)],
-                         ids=["pairwise", "pooled", "pooled_keepdim"])
-def test_measured_use_counts_are_the_executed_ones(build):
+def _growing():
+    """An MLP over a sequence that grows (`Graph.seq`): its inputs' position axis is that sequence."""
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "relu", "h")
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    return g, {"in": 8, "d": 16, "out": 8}
+
+
+def _resampled():
+    """`spatial_transform.conformance_graph` with matrices on its 30 resampled tokens: their fixed position axis
+    (`ONE`, also the graph's fixed sequence) is the stored extent 30, not the sequence."""
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    spatial = g.reshape(h, h.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
+    resized = g.spatial_transform(spatial, "nearest", ("interpolate", (2, 3)), input_shape=("batch", width, 2, 2),
+                                  input_sizes=(2, 32, 2, 2))
+    padded = g.spatial_transform(resized, "crop_pad", ("pad", (-1, 1, -1, 2), 0.25), input_shape=("batch", width, 4, 6),
+                                 input_sizes=(2, 32, 4, 6))
+    tokens = g.reshape(padded, padded.dims, "tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 30, width), source_batch_axis=0)
+    tokens.layout = ("batch", ONE, width)
+    mixed = g.act(g.linear(g.act(g.linear(tokens, width, "W_tok"), "relu", "t1"), width, "W_mix"), "relu", "t2")
+    g.loss(g.linear(g.position_reduce(mixed, "mean", keepdim=True), g.dim("out"), "W_out"))
+    return g, {"in": 16, "width": 32, "out": 8}
+
+
+@pytest.mark.parametrize("build, entries, uncounted", [
+    (_pairwise_mix, {_BATCH * _SEQ, _BATCH * _SEQ ** 2}, set()),
+    (lambda: _pooled(False), {_BATCH * _SEQ, _BATCH}, set()),
+    (lambda: _pooled(True), {_BATCH * _SEQ, _BATCH}, set()),
+    (_growing, {_BATCH * _SEQ}, set()),
+    (_resampled, {_BATCH * _SEQ, _BATCH * 30, _BATCH}, set()),
+    (lambda: _pairwise_mix(_SEQ), {_BATCH * _SEQ}, {"W_mix"})],
+    ids=["pairwise", "pooled", "pooled_keepdim", "growing", "resampled", "keyed"])
+def test_measured_use_counts_are_the_executed_ones(build, entries, uncounted):
     """Each matrix use's declared terms per step (`validate.at_measurement`) are the entries its input has per feature
     slot when `GraphModel` runs the base shape, times its further uses: a pairwise input runs over batch x queries x
-    keys, a pooled one over the batch alone."""
+    keys, a pooled one over the batch alone, resampled tokens over their stored count. A use it cannot count records
+    none."""
     from tensor_engine.input_set import further_uses
+    from tensor_engine.primitives import of
     from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
     g, base = build()
-    batch, seq = 3, 5
-    measured_graph = validate.at_measurement(g, base, {}, batch=batch, seq=seq)
+    measured_graph = validate.at_measurement(g, base, {}, batch=_BATCH, seq=_SEQ)
     d = derive_for(measured_graph, ADAM)
     shape = Shape(base, AxisRatios({}), {})
     model = GraphModel(measured_graph, d, parameterize(d, ADAM), shape)
-    _, recorded = model(None, record=True, inputs=validate._inputs(measured_graph, shape, batch, seq))
-    checked = set()
+    inputs = validate._inputs(measured_graph, shape, _BATCH, _SEQ)
+    _, recorded = model(None, record=True, inputs=inputs)
+    checked, missing = set(), set()
     for op in measured_graph.ops:
+        if op.param is None or not of(op).applies_matrix or len(op.inputs) != 1:
+            continue
+        if op.output.name not in measured_graph.base_uses:
+            missing.add(op.output.name)
+            continue
         x = op.inputs[0]
-        if op.output.name in measured_graph.base_uses and x.name in recorded:
-            (value,) = recorded[x.name]
-            entries = value.numel() // math.prod(dim.base_size for dim in x.dims)
-            assert measured_graph.base_uses[op.output.name] == entries * math.prod(
-                dim.base_size for dim in further_uses(op)), op.output.name
-            checked.add(entries)
-    assert checked and checked != {batch * seq}
+        (value,) = recorded[x.name] if x.name in recorded else (inputs[x.name],)
+        count = value.numel() // math.prod(dim.base_size for dim in x.dims)
+        assert measured_graph.base_uses[op.output.name] == count * math.prod(
+            dim.base_size for dim in further_uses(op)), op.output.name
+        checked.add(count)
+    assert checked == entries and missing == uncounted
+
+
+def test_an_uncounted_use_refuses_only_a_read_rank():
+    """A use whose terms per step `validate.at_measurement` cannot count records none: an optimizer that reads no rank
+    still measures, and a rank "auto" refuses, naming the unknown count (`calculus.read_rank`)."""
+    g, base = _pairwise_mix(_SEQ)
+    _, _, out = validate.measure(g, ADAM, "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
+    assert set(out) == {1, 2} and all(math.isfinite(v) for row in out.values() for v in row.values())
+    with pytest.raises(ValueError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
+        validate.measure(g, _reading(MUON), "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
+
+
+def test_a_dim_lead_axis_counts_its_base_size():
+    """A lead axis that is a dim (a group the matrix is applied across) counts its base size."""
+    g = Graph()
+    group, d = g.dim("group"), g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", g.seq, group, d)
+    g.loss(g.linear(x, g.dim("out"), "W"))
+    measured_graph = validate.at_measurement(g, {"group": 3, "d": 4, "out": 2}, {}, batch=2, seq=5)
+    assert measured_graph.base_uses == {"W": 2 * 5 * 3}
 
 
 def test_measurement_keeps_a_fixed_dims_exact_extent():
     """A fixed dim's declared extent is its executed size at every shape: a measurement base contradicting it raises,
-    and the graph measured is a copy (the original's dims keep their base sizes)."""
+    and the graph measured is a copy whose every dim use is its one re-based dim (the original's keep their base
+    sizes)."""
     g = Graph()
     fixed = g.dim("fixed", base_size=8)
     g.loss(g.linear(g.input("x", fixed, encoding="dense"), g.dim("out"), "W"))
     with pytest.raises(ValueError, match="exact extent 8, not base size 16"):
         validate.at_measurement(g, {"fixed": 16, "out": 4}, {}, batch=2, seq=3)
     measured_graph = validate.at_measurement(g, {"fixed": 8, "out": 4}, {}, batch=2, seq=3)
-    assert measured_graph.dims["out"].base_size == 4 and g.dims["out"].base_size is None
-    assert measured_graph.tensors["x"].dims == (measured_graph.dims["fixed"],)
+    out = measured_graph.dims["out"]
+    assert out.base_size == 4 and g.dims["out"].base_size is None
+    assert measured_graph.params["W"].out_dims[0] is out and measured_graph.tensors["W"].dims[0] is out
+    assert all(dim is measured_graph.dims[dim.name] for t in measured_graph.tensors.values() for dim in t.dims)
 
 
 def test_measurement_rederives_the_route_exposure():

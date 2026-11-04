@@ -260,8 +260,8 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     """A copy of ``graph`` with a measurement's base counts declared: each dim's ``base`` size (a fixed dim's exact
     extent must agree), each route's exposure re-derived at them (`route.rebase_routes`), each stream's ``base_depth``
     blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
-    its `input_set.further_uses`' base sizes). A rank "auto" is then read at the measured counts
-    (`calculus.read_rank`)."""
+    its `input_set.further_uses`' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
+    at the measured counts (`calculus.read_rank`, which refuses an unknown one)."""
     from .input_set import further_uses
     from .primitives.route import Route, rebase_routes, reference_top
     for d in graph.dims.values():
@@ -275,41 +275,68 @@ def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int]
     for op in g.ops:
         if op.param is not None and of(op).applies_matrix and len(op.inputs) == 1:
             further = further_uses(op)
-            if further is not None:
-                g.base_uses[op.output.name] = (_lead_entries(g, op.inputs[0], batch, seq)
-                                               * math.prod(d.base_size for d in further))
+            entries = _lead_entries(g, op.inputs[0], batch, seq)
+            if further is not None and entries is not None:
+                g.base_uses[op.output.name] = entries * math.prod(d.base_size for d in further)
     return g
 
 
-def _lead_entries(graph, x, batch: int, seq: int) -> int:
+def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     """The entries per feature slot of ``x`` `GraphModel` executes at the base: the product of its physical layout's
-    lead (non-feature) axes, "batch" ``batch``, the sequence (`Graph.seq`) ``seq``, an exact extent itself. Without
-    a recorded layout: (batch, positions), or (batch, queries, keys) for pairwise scores
-    (`base.pairwise_contractions`); axes it cannot count raise."""
+    lead (non-feature) axes, each its stored integer extent (`_stored_lead`) or else "batch" ``batch``, the sequence
+    (`Graph.seq`) ``seq``, a dim its base size, an exact extent itself. None where an axis has no count at the base,
+    or for pairwise scores whose keys have their own count expression."""
+    from .graph import Dim
     from .primitives.base import pairwise_contractions
-    layout = x.physical_layout
-    if layout is None:
+    if x.physical_layout is None:       # a computed tensor without a recorded layout: (batch, positions[, keys], *dims)
         contractions = pairwise_contractions(x)
-        counted = [op.output.name for op in contractions if "position_count" in op.attrs]
-        if counted:
-            raise UnsupportedMeasurementError(f"{x.name}: pairwise scores of {counted}, whose keys have their own "
-                                              "count expression: their entries per step are not counted at the base")
+        if any("position_count" in op.attrs for op in contractions):
+            return None
         return batch * seq * (seq if contractions else 1)
-    lead = layout[:len(layout) - len(x.dims)]
-    if tuple(layout[len(lead):]) != x.dims:
-        raise UnsupportedMeasurementError(f"{x.name}: physical layout {layout} does not end in its dims {x.dims}")
+    lead = _lead(x)
+    if lead is None:
+        return None
     count = 1
-    for axis in lead:
-        if isinstance(axis, str) and axis == "batch":
-            count *= batch
+    for axis, extent in zip(lead, _stored_lead(x, lead)):
+        if isinstance(extent, int) and not isinstance(extent, bool):
+            size = extent
+        elif isinstance(axis, str) and axis == "batch":
+            size = batch
         elif isinstance(axis, Mono) and axis == graph.seq:
-            count *= seq
+            size = seq
+        elif isinstance(axis, Dim):
+            size = axis.base_size
         elif isinstance(axis, int) and not isinstance(axis, bool):
-            count *= axis
+            size = axis
         else:
-            raise UnsupportedMeasurementError(f"{x.name}: lead axis {axis!r} of its physical layout {layout} has no "
-                                              "count at the measurement's base")
+            size = None
+        if size is None:
+            return None
+        count *= size
     return count
+
+
+def _lead(x) -> tuple | None:
+    """The lead (non-feature) axes of ``x``'s physical layout; None without a layout or one not ending in its dims."""
+    layout = x.physical_layout
+    if layout is None or len(layout) < len(x.dims) or tuple(layout[len(layout) - len(x.dims):]) != x.dims:
+        return None
+    return tuple(layout[:len(layout) - len(x.dims)])
+
+
+def _stored_lead(x, lead: tuple) -> tuple:
+    """The storage extents of ``lead`` the tensor that introduced it records (`physical_shape`): the nearest one up
+    ``x``'s first-input chain of tensors with the same lead axes; None per axis where none records them (a graph
+    input's own axes)."""
+    t = x
+    while t.producer is not None and "physical_shape" not in t.producer.attrs:
+        if not t.producer.inputs or _lead(t.producer.inputs[0]) != lead:
+            break
+        t = t.producer.inputs[0]
+    stored = None if t.producer is None else t.producer.attrs.get("physical_shape")
+    if stored is None or len(stored) != len(lead) + len(t.dims):
+        return (None,) * len(lead)
+    return tuple(stored[:len(lead)])
 
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,

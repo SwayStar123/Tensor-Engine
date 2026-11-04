@@ -51,7 +51,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
@@ -354,10 +354,11 @@ class Derivation(DesiderataReport):
         along = {key: tuple(c for c in found if c.axis == axis) for key, found in self.crossovers.items()}
         return {key: found for key, found in along.items() if found}
 
-    def crossed_along(self, axis: str, ratios) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+    def crossed_along(self, axis: str, ratios: Sequence[float]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
         """The crossovers along ``axis`` a measurement over ``ratios`` crosses (`Crossover.crossed_by`): there the row's
         derived exponent does not hold, so it bounds nothing over them."""
-        along = {key: tuple(c for c in found if c.crossed_by(min(ratios), max(ratios)))
+        lowest, widest = min(ratios), max(ratios)
+        along = {key: tuple(c for c in found if c.crossed_by(lowest, widest))
                  for key, found in self.crossovers_along(axis).items()}
         return {key: found for key, found in along.items() if found}
 
