@@ -1,7 +1,7 @@
 """A tied head without `free=` (`rescaling.placements`, lint kind "gauge"): the head's derived multiplier n^-1 is
-carried by the final norm's gain and bias instead, an exact rescaling of the loss (logits = E (g z + b): (g, b) / c with the
-head's multiplier c). Expected values come from the derivation with the multiplier freed; the measurement runs the
-user's module (`validate.module_conformance`) under both rule sets."""
+carried by the final norm's gain and bias instead, an exact rescaling of the loss (logits = E (g z + b): (g, b) / c
+with the head's multiplier c). Expected values come from the derivation with the multiplier freed; the measurement
+runs the user's module (`validate.module_conformance`) under both rule sets."""
 import copy
 import os
 
@@ -13,10 +13,13 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, MUON, SGD, derive_for, lint, parameterize, trace
+from tensor_engine import (ADAM, DUAL, LAMB, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint,
+                           parameterize, trace)
+from tensor_engine.assumptions import NotDerived
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
 from tensor_engine.rescaling import NoPlacement, placements
+from tensor_engine.sde import Undetermined
 from tests.slope_null import band, lowered, slopes
 from tests.test_lint_gauge import attention
 
@@ -52,6 +55,32 @@ def traced(free=None, widths=(8, 16), **kwargs):
     return trace(lambda w: TiedHead(w, **kwargs), example, widths, {"tokens": "BT"}, free=free)
 
 
+class Block(nn.Module):
+    """`TiedHead`'s pre-norm MLP block."""
+    def __init__(self, width):
+        super().__init__()
+        self.n1, self.fc1, self.fc2 = nn.LayerNorm(width), nn.Linear(width, 4 * width), nn.Linear(4 * width, width)
+
+    def forward(self, x):
+        return x + self.fc2(F.gelu(self.fc1(self.n1(x))))
+
+
+class Stack(nn.Module):
+    """`TiedHead` with its block repeated ``depth`` times."""
+    def __init__(self, width, depth):
+        super().__init__()
+        self.emb, self.norm = nn.Embedding(V, width), nn.LayerNorm(width)
+        self.blocks = nn.ModuleList(Block(width) for _ in range(depth))
+        self.lm = nn.Linear(width, V, bias=False)
+        self.lm.weight = self.emb.weight
+
+    def forward(self, tokens):
+        x = self.emb(tokens)
+        for block in self.blocks:
+            x = block(x)
+        return self.lm(self.norm(x))
+
+
 class TwoReads(nn.Module):
     """The tied weight read by the embedding, by a head on a dense input's normed features and by the head on the
     tokens' normed embedding."""
@@ -67,13 +96,17 @@ class TwoReads(nn.Module):
         return self.lm(self.nx(self.fx(x))) + self.lm(self.ne(e))
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON, SGD], ids=["adam", "muon", "sgd"])
+OPTIMIZERS = {"adam": ADAM, "muon": MUON, "sgd": SGD, "lion": LION, "shampoo": SHAMPOO, "soap": SOAP, "lamb": LAMB}
+
+
+@pytest.mark.parametrize("optimizer", OPTIMIZERS.values(), ids=OPTIMIZERS)
 @pytest.mark.parametrize("aux", [None, "sum", "hidden"])
 def test_the_absorbed_head_multiplier_is_a_placement(optimizer, aux):
     """Without `free=` the rules equal the freed derivation's moved along one rescaling: the multiplier at 'lm' (1,
     derived f = n^-1 with `free=`) and the final norm's gain and bias by f, a second reader of the norm's output in the
     loss (an untied head) by f^-1; each moved rule follows the optimizer's step ~ g^e with damping on ~ g^p
-    (`noise_powers`): lr by f^(1+e), eps by f^-p, weight decay by f^-(1+e). lint names the site and the moved
+    (`noise_powers`): lr by f^(1+e-r), eps by f^-p, weight decay by f^-(1+e-r), r = 1 for a weight-relative step
+    (LAMB; a coefficient the theory leaves undetermined stays so). lint names the site and the moved
     parameters; with `free=` there is nothing to report. A second output returned beside the logits is rescaled."""
     model = traced(aux=aux)
     default, free = derive_for(model.graph, optimizer), derive_for(traced(HEAD, aux=aux).graph, optimizer)
@@ -86,15 +119,48 @@ def test_the_absorbed_head_multiplier_is_a_placement(optimizer, aux):
     for name in ("norm.weight", "norm.bias"):
         r = default.params[name]
         e, p = optimizer.noise_powers(r.param, r.geometry)
-        assert rules[name].lr == free_rules[name].lr + f * (1 + e)
-        assert rules[name].weight_decay == free_rules[name].weight_decay - f * (1 + e)
-        assert rules[name].eps == (None if p is None else free_rules[name].eps - f * p)
+        lr = f * (1 + e - optimizer.transform_for(r.param, r.geometry).weight_relative)
+        assert rules[name].lr == moved(free_rules[name].lr, lr)
+        assert rules[name].weight_decay == moved(free_rules[name].weight_decay, -lr)
+        assert rules[name].eps == (None if p is None else moved(free_rules[name].eps, -f * p))
     output = default.graph.return_inputs[-1].name
     assert placement.returned == ({output: f} if aux == "hidden" else {})
     (finding,) = [f for f in lint(model, optimizer, derivation=default) if "'lm'" in f.reason]
     assert finding.kind == "gauge" and finding.params == tuple(sorted(placement.moved))
     assert (repr(output) in finding.scaling) == (aux == "hidden")
     assert placements(free, optimizer) == []
+
+
+def moved(free, shift):
+    return free if isinstance(free, Undetermined) else free + shift
+
+
+def test_a_tied_use_the_fixed_multiplier_overdrives_is_no_placement():
+    """Under DUAL the tied weight's step follows its uses' operator norms: the head at multiplier 1 overdrives it (a
+    `NotDerived` issue the freed derivation has not), so the multiplier changes the parameterization: no placement, and
+    lint reports the issue instead."""
+    model = traced()
+    default = derive_for(model.graph, DUAL)
+    assert placements(default, DUAL) == NoPlacement("the issues differ", True)
+    assert not [i for i in derive_for(traced(HEAD).graph, DUAL).issues if isinstance(i, NotDerived)]
+    (issue,) = [i for i in default.issues if isinstance(i, NotDerived)]
+    assert issue.params == ("emb.weight",)
+    found = lint(model, DUAL, derivation=default)
+    assert [f.reason for f in found if f.kind == "undetermined" and f.params == ("emb.weight",)] == [str(issue)]
+    assert not [f for f in found if "'lm'" in f.reason]
+
+
+def test_a_depth_stacked_tied_model_places_the_head_multiplier():
+    """Stacked blocks (traced along width and depth) change nothing: the head's n^-1 is still carried by the final
+    norm, under each kind of step `_moved_rule` distinguishes (scale-invariant, linear, weight-relative)."""
+    axes = {"width": (8, 16), "depth": (1, 2)}
+    model, freed = (trace(Stack, example, None, {"tokens": "BT"}, axes=axes, free=free) for free in (None, HEAD))
+    for optimizer in (ADAM, SGD, LAMB):
+        default, free = derive_for(model.graph, optimizer), derive_for(freed.graph, optimizer)
+        f = free.factors["lm"]
+        (placement,) = placements(default, optimizer)
+        assert placement.sites == {"lm": (ONE, f)} and f != ONE
+        assert placement.moved == {"norm.weight": f, "norm.bias": f}
 
 
 def test_the_placement_does_not_depend_on_which_use_comes_first():

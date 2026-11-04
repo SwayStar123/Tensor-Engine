@@ -35,14 +35,12 @@ part) in every channel, so the existing rules give its effect on a change throug
 one (`Param.pretrained`) also carries the grown part training gave it: (sigma, no update, grown), with sigma and
 grown = mu read off the pretraining derivation (`_pretraining`); its grown part acts like an update (aligned).
 
-Maximality is lexicographic in the graph's canonical order (`Graph.canonical_ops`: by depth from the inputs, not
-the order ops were added in): each op's exponents are maximised with all earlier ones fixed. Maximising a *sum* of exponents is wrong: the graph
-has reparameterisation symmetries (e.g. a norm gain feeding three projections can
-shrink while all three weights grow), and a sum rewards making an upstream tensor
-vanish so that downstream parameters get larger. Upstream-first means no tensor is
-sacrificed for later ones, and the result is unique by construction. "Upstream" is that of the
-unrolled network: a residual stream's change is maximised before the representative block that
-reads it (`_objective_order`).
+Maximality is lexicographic in the structural op order (`Graph.canonical_ops`): each op's exponents are maximised
+with all earlier ones fixed. Maximising a *sum* of exponents is wrong: the graph has reparameterisation symmetries (e.g.
+a norm gain feeding three projections can shrink while all three weights grow), and a sum rewards making an upstream
+tensor vanish so that downstream parameters get larger. Upstream-first means no tensor is sacrificed for later ones,
+and the result is unique by construction. "Upstream" is that of the unrolled network: a residual stream's change is
+maximised before the representative block that reads it (`_objective_order`).
 
 The solution is then re-evaluated exactly with `Mono` arithmetic, which checks all
 constraints and assumptions and computes backward (gradient) scales.
@@ -1159,22 +1157,15 @@ def _noise_terms(op: Op, xs: list, dxs: list, frozen, ctx, channel) -> list:
 
 
 def _objective_order(graph: Graph, zero: set[str], streams=frozenset()) -> list[Var]:
-    """Lexicographic maximisation order: the canonical op order (`Graph.canonical_ops`), which is the network's
-    upstream-first order except inside a residual stream. A stream's ops are one representative block standing for all L of them, and every block but the
-    first reads the change the earlier blocks' updates made to the stream. In the unrolled network those updates come
-    before the init scales of the ops that read the stream, so its init-map and grown-map changes
-    (``Var("Sprop", stream)`` and ``Var("S", stream)``) are maximised where the stream starts, before the block's own
-    variables. Otherwise the block's stream-reading inits
-    would take the value only the first block can afford (its input may not move, e.g. after frozen layers), capping
-    the stream's change for the others: a lazy stack (docs/findings.md 2026-10-02). The maximised change must be one
-    the stream's own update terms attain; `_solve` lowers it to the attained change if not. ``streams``: the streams
-    whose change is ordered (`derive` leaves them out where op order already attains it: the same optimum).
-    A parameter's variables come at its first use in that order, its most upstream one.
-
-    By the same argument, a block's parameters that act only on what earlier blocks wrote into the stream (e.g. a
-    multi-stream mixing, which moves the stream only through its deviation from its mean over streams:
-    `Primitive.deferred_inputs`) come after the block's write (its branch and multiplier) in the unrolled network:
-    they are ordered right after the op that writes."""
+    """Lexicographic maximisation order: `Graph.canonical_ops`, upstream first; a parameter at its first use there.
+    Inside a residual stream, the ops are one representative block standing for all L, and every block but the first
+    reads the change earlier blocks made to the stream, which the unrolled network computes before the block's
+    stream-reading inits: so the stream's init-map and grown-map changes (``Var("Sprop", stream)``, ``Var("S",
+    stream)``) are maximised where it starts. Otherwise those inits take what only the first block can afford (e.g.
+    after frozen layers), capping the others' change: a lazy stack (docs/findings.md 2026-10-02). `_solve` lowers the
+    maximised change to the one the stream's own update terms attain; ``streams``: those ordered (`derive` leaves out
+    the ones the op order already attains: the same optimum). Likewise a block's parameters acting only on what earlier
+    blocks wrote (`Primitive.deferred_inputs`, e.g. multi-stream mixing) come right after the op that writes."""
     deferred = _deferred_params(graph)
     late = {name for names in deferred.values() for name in names}
     order, seen = [], set()
@@ -1791,7 +1782,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
 
 def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
-    d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
+    d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init, optimizer)
     geometry = param_geometry(graph)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
@@ -1903,12 +1894,18 @@ def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
 
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
-           init: dict[str, Mono | str] | None = None) -> Derivation:
-    """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting them."""
+           init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
+    """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting them.
+    ``optimizer``: the step a fused parameter's row slices take (`parts.row_block_shifts`; None: each at the rule)."""
     from .provenance import memoized     # cycle: provenance imports solve
     with _certifying():
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
+            from .parts import check, row_block_shifts      # (imports solve) slices, each held to maximality
+            shifts, moved, stepped = ({}, [], ()) if optimizer is None else row_block_shifts(derivation, optimizer)
+            below, unchecked = check(derivation, shifts)
+            derivation.issues.extend(below + moved)
+            derivation.stated += unchecked + stepped
         _report_balls(graph, derivation)
         derivation.param_stated = backward_regimes(graph, derivation.assumptions, derivation.scales)
         held, by_param = _held_stated(graph, derivation)
@@ -2228,10 +2225,6 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
             derivation.stated += exact_copies(graph)
             derivation.issues.extend(derivation.degenerate_issues())
-            from .parts import check            # (imports solve) a parameter's slices, each held to maximality
-            below, unchecked = check(derivation)
-            derivation.issues.extend(below)
-            derivation.stated += unchecked
             return derivation
         known = _known(graph, derivation)
     raise DerivationError(f"forward scales did not settle between solves; last state: {derivation.forward}; "
@@ -2639,11 +2632,12 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
 
 def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies: dict[str, list[str]],
-                 tested: set[str]) -> dict[tuple[Var, str], Fraction | None]:
+                 tested: set[str], moved: dict[str, Mono] | None = None
+                 ) -> dict[tuple[Var, str], tuple[Fraction, Fraction | None]]:
     """Per (variable, axis) of the parameters ``tested`` of ``graph`` (a copy of ``d.graph`` whose names ``copies`` maps
-    from the originals): its maximum over stability and the imposed desiderata, every other sigma, mu and alpha pinned
-    at ``d``'s rules (None: unbounded). A sigma ``d`` held (`Derivation.given_inits`, zero, ``init_independent_of``'s
-    axes) is not tested."""
+    from the originals): its value at ``d``'s rules (a copy's mu times its ``moved`` factor) and its maximum over
+    stability and the imposed desiderata with every other sigma, mu and alpha at theirs (None: unbounded). A sigma ``d``
+    held (`Derivation.given_inits`, zero, ``init_independent_of``'s axes) is not tested."""
     origin = {c: name for name, cs in copies.items() for c in cs}
     init_independent_of, init = d.derived_with
     known = _known(d.graph, d)
@@ -2659,7 +2653,8 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies: 
     def value(v: Var, axis: str) -> Fraction:
         if v.kind == "alpha":
             return d.evaluated_factors[v.owner].get(axis)
-        return getattr(d.scales[origin.get(v.owner, v.owner)], v.kind).get(axis)
+        shift = (moved or {}).get(v.owner) if v.kind == "mu" else None
+        return getattr(d.scales[origin.get(v.owner, v.owner)], v.kind).get(axis) + (shift.get(axis) if shift else 0)
 
     out = {}
     for axis in sorted({ax for expr, _ in built.rows for ax in expr.const.axes}):
@@ -2671,11 +2666,25 @@ def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies: 
             if v.owner not in tested or held:
                 continue
             try:
-                out[v, axis] = _solve_axis(built.rows, variables, [v], axis, {u: x for u, x in at.items() if u != v},
-                                           required)[v]
+                alone = _solve_axis(built.rows, variables, [v], axis, {u: x for u, x in at.items() if u != v},
+                                    required)[v]
             except Unbounded:
-                out[v, axis] = None
+                alone = None
+            out[v, axis] = at[v], alone
     return out
+
+
+def evaluated_copy(d: Derivation, graph: Graph, assumptions: Assumptions, copies: dict[str, list[str]],
+                   gradient_scale: GradientScale | None = None) -> Derivation:
+    """``d``'s point evaluated on ``graph`` (a copy of ``d.graph`` whose names ``copies`` maps from the originals, each
+    copy at its original's scales and multipliers), at ``gradient_scale`` if given."""
+    def aliased(values: dict) -> dict:
+        return values | {c: values[name] for name, cs in copies.items() if name in values for c in cs}
+
+    if gradient_scale is not None:
+        assumptions = replace(assumptions, gradient_scale=gradient_scale)
+    scales = {name: s for name, s in aliased(d.scales).items() if name in graph.params}
+    return _evaluated(graph, scales, assumptions, aliased(d.evaluated_factors))
 
 
 PIECE_STEP = Fraction(1, 8)
@@ -3714,14 +3723,14 @@ def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[st
     then overestimates the output), by the use's output name."""
     issues = {}
     algebra = OwnExponents(scales, ctx)
-    for target in graph.ops:
+    ops = graph.canonical_ops()
+    for target in ops:
         # a use of a weight matrix (a contraction coherent at init has no own row to propagate)
         if not primitives.of(target).applies_matrix or not rules.init_coherent(target, ctx.assumptions):
             continue
         own: dict[Tensor, Mono] = {}
-        for op in graph.ops:
-            if op is target:
-                break
+        upstream = {id(op) for op in Graph._upstream_ops(target.inputs)}
+        for op in (op for op in ops if id(op) in upstream):
             if op.param is target.param:
                 own[op.output] = fwd[op.output]
                 continue

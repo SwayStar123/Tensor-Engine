@@ -10,7 +10,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize, trace
+from tensor_engine import ADAM, LION, MUON, SGD, Mono, derive_for, parameterize, trace
 from tensor_engine.errors import DerivationError
 from tests.slope_null import band, lowered, slopes
 
@@ -141,6 +141,18 @@ def logits_change(build, traced, d, rules, optimizer, logits):
     measured, hidden = slopes(build, clip_example, traced, d, rules, optimizer, ratios=RATIOS, allow_unobservable=True)
     assert hidden == lowered(*TOWERS, quantities=("forward",))
     return measured["delta", logits]
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, LION, MUON], ids=["adam", "sgd", "lion", "muon"])
+def test_a_stacked_mapped_gain_is_pinned_under_every_step(optimizer):
+    """Inside a depth stack the (1 + g) gain keeps its init at its constant and its step at most O(1) along width and
+    depth, whatever the optimizer's step law; the branch's 1/L goes to f."""
+    traced = trace(GatedStack, lambda _m: (torch.randn(B, 6),), None, {"x": "BF"},
+                   axes={"width": (16, 32), "depth": (1, 2)})
+    (gate,) = traced.graph.fixed_inits
+    d = derive_for(traced.graph, optimizer)
+    assert d.params[gate].sigma == Mono() and d.params[gate].mu.le(Mono())
+    assert d.params["blocks.0.f.weight"].sigma.get("depth") < 0
 
 
 def test_mapped_gain_init_is_held_fixed():

@@ -574,11 +574,24 @@ class Graph:
 
     def canonical_ops(self) -> list[Op]:
         """The ops in a topological order fixed by structure, not insertion: by depth (longest path from the graph's
-        inputs), ties by a post-order walk from the loss, then returned, then unread tensors (by name) through each
-        op's operands in order."""
+        inputs); at equal depth (no op upstream of another) the one whose scale more ops read first: its reach, the
+        ops downstream of it (of every use of its parameter), so a scale read twice is not sacrificed to a sibling read
+        once; then by a post-order walk from the loss, then returned, then unread tensors (by name) through each op's
+        operands in order."""
         depth: dict[int, int] = {}
         for op in self.ops:
             depth[id(op)] = 1 + max((depth[id(t.producer)] for t in op.inputs if t.producer is not None), default=0)
+        bit = {id(op): 1 << i for i, op in enumerate(self.ops)}
+        below = {id(op): 0 for op in self.ops}          # bitmask of the ops downstream of each op
+        for op in reversed(self.ops):
+            for t in op.inputs:
+                if t.producer is not None:
+                    below[id(t.producer)] |= bit[id(op)] | below[id(op)]
+        shared: dict[str, int] = {}
+        for op in self.ops:
+            if op.param is not None:
+                shared[op.param.name] = shared.get(op.param.name, 0) | below[id(op)]
+        reach = {id(op): (below[id(op)] if op.param is None else shared[op.param.name]).bit_count() for op in self.ops}
         read = {id(t) for op in self.ops for t in op.inputs}
         unread = sorted((op.output for op in self.ops if id(op.output) not in read), key=lambda t: t.name)
         walk: dict[int, int] = {}
@@ -594,7 +607,7 @@ class Graph:
                     continue
                 todo.append((t, True))
                 todo.extend((x, False) for x in reversed(op.inputs))
-        return sorted(self.ops, key=lambda op: (depth[id(op)], walk[id(op)]))
+        return sorted(self.ops, key=lambda op: (depth[id(op)], -reach[id(op)], walk[id(op)]))
 
     @property
     def free_scales(self) -> list[Op]:

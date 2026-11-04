@@ -1,7 +1,9 @@
 """`derive_for` reads a graph's structure, not the order its ops were added in: every topological order of the ops gives
-the same rules, exactly (the lexicographic objective follows `Graph.canonical_ops`). Covered: a tied embedding / head
-(each order of its uses, and the head owning the weight), a weight used in both orientations, a fused q / k / v projection, a delta-rule scan with an
-unnormalised erasing key, depth-scaled stacks (a residual stream, multi-stream mixing with deferred parameters)."""
+the same rules, issues and statements, exactly (the lexicographic objective follows `Graph.canonical_ops`). Covered: a
+tied embedding / head (each order of its uses, the head owning the weight), a weight used in both orientations, a
+fused q / k / v projection (with and without its exchange), delta-rule scans with an unnormalised erasing key (one with
+a vanishing erasure), depth-scaled stacks (a residual stream, multi-stream mixing with deferred parameters), a scale
+read twice at the depth of a sibling it trades with."""
 import copy
 import random
 
@@ -10,12 +12,13 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize, trace
+from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models
 from tests import test_delta_rule_value as delta
 from tests import test_fused_slices as fused
 from tests.test_tied_head_gauge import TwoReads, V, T
 
-SEEDS = range(2)
+SEEDS = range(6)
 
 
 class HeadFirst(nn.Module):
@@ -38,17 +41,35 @@ def two_reads(build=TwoReads):
                  {"tokens": "BT", "x": "BTF"}).graph
 
 
-def fused_qkv():
-    return trace(fused.Attention, fused.example, (8, 16), {"tokens": "BT"}).graph
+def fused_qkv(out_proj=True):
+    return trace(lambda w: fused.Attention(w, out_proj=out_proj), fused.example, (8, 16), {"tokens": "BT"}).graph
 
 
-def delta_rule():
-    return trace(lambda w: delta.LM(w, normalize=False), delta.example, (delta.BASE, 2 * delta.BASE),
-                 delta.LAYOUTS).graph
+def delta_rule(deep_key=False):
+    return trace(lambda w: delta.LM(w, normalize=False, deep_key=deep_key), delta.example,
+                 (delta.BASE, 2 * delta.BASE), delta.LAYOUTS).graph
 
 
-GRAPHS = {"two_reads": two_reads, "tied_roundtrip": models.tied_roundtrip, "fused_qkv": fused_qkv, "delta_rule": delta_rule,
-          "deep_transformer": models.deep_transformer, "multi_stream": models.multi_stream}
+def equal_depth(swap=False, normed=True, tied=True):
+    """U and W project h and trade in their score s; W's scale is also read by a second branch at the same depth (a
+    tied use, or W's own output read twice), through a norm if ``normed``; ``swap``: the loss adds the branches the
+    other way round."""
+    g = Graph()
+    d, k = g.dim("d", width=1), g.dim("k")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (k, d), "A")
+    w = g.linear(h, (k, d), "W")
+    s = g.contract(g.linear(h, (k, d), "U"), w, over=d, name="s")
+    second = g.linear(h, (k, d), "W2", shared="W") if tied else w
+    r = g.linear(g.norm(second, "n") if normed else second, k, "R")
+    g.loss(g.add(r, s, "y") if swap else g.add(s, r, "y"))
+    return g
+
+
+GRAPHS = {"two_reads": two_reads, "head_first": lambda: two_reads(HeadFirst), "tied_roundtrip": models.tied_roundtrip,
+          "equal_depth": equal_depth, "fused_qkv": fused_qkv, "fused_no_out": lambda: fused_qkv(False),
+          "delta_rule": delta_rule, "deep_key": lambda: delta_rule(True), "deep_transformer": models.deep_transformer,
+          "multi_stream": models.multi_stream}
+WITH_ISSUES = {"fused_no_out", "deep_key", "multi_stream"}
 
 
 def shuffled(graph, seed):
@@ -69,19 +90,20 @@ def shuffled(graph, seed):
 
 
 def rules(graph, optimizer):
-    """The derived rules and the derivation's issues, independent of listing order."""
+    """The derived rules, the derivation's issues and statements, independent of listing order."""
     d = derive_for(graph, optimizer)
     found = {name: (*(getattr(r, f) for f in ("multiplier", "init_std", "lr", "eps", "weight_decay",
                                                 "one_minus_beta1", "one_minus_beta2")),
                     sorted(map(repr, r.assumes)))
              for name, r in parameterize(d, optimizer).items()}
-    return found, d.factors, sorted(d.issues)
+    return found, d.factors, sorted(d.issues), sorted(map(repr, d.stated))
 
 
 @pytest.mark.parametrize("name", GRAPHS)
 def test_every_topological_order_derives_the_same_rules(name):
     graph = GRAPHS[name]()
     expected = rules(graph, ADAM)
+    assert bool(expected[2]) == (name in WITH_ISSUES)
     for seed in SEEDS:
         assert rules(shuffled(graph, seed), ADAM) == expected, seed
 
@@ -97,5 +119,19 @@ def test_a_tied_weight_is_derived_at_its_most_upstream_use(optimizer):
     expected = rules(graph, optimizer)
     assert not expected[2]
     assert rules(reordered, optimizer) == expected
-    owned = rules(two_reads(HeadFirst), optimizer)
-    assert owned[0].pop("lm.weight") == expected[0].pop("emb.weight") and owned == expected
+    owned = rules(two_reads(HeadFirst), optimizer)          # (statements name the parameter: not compared)
+    assert owned[0].pop("lm.weight") == expected[0].pop("emb.weight") and owned[:3] == expected[:3]
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize("tied", [True, False], ids=["tied", "read_twice"])
+@pytest.mark.parametrize("normed", [True, False], ids=["norm", "plain"])
+def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
+    """W and U sit at one depth and trade in their score; W is read again by another branch. Swapping the loss's
+    commutative sum changes nothing: W, whose scale more ops read, is maximised first (U takes the trade), so the
+    second branch's norm reads W Theta(1) (no degenerate issue)."""
+    expected = rules(equal_depth(False, normed, tied), optimizer)
+    assert rules(equal_depth(True, normed, tied), optimizer) == expected
+    assert not expected[2]
+    init = {name: rule[1] for name, rule in expected[0].items()}
+    assert init["W"].get("width") > init["U"].get("width")

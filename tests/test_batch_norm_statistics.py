@@ -137,6 +137,41 @@ def test_measurement_holds_the_traced_mode(case):
         assert (model.bn.training, model.bn2.training, model.up.training) == (coupled, coupled, mode)
 
 
+class Residual(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.f, self.bn = nn.Linear(width, width, bias=False), nn.BatchNorm1d(width)
+
+    def forward(self, x):
+        return x + self.bn(self.f(x))
+
+
+class Stack(nn.Module):
+    """A depth stack of BatchNorm residual blocks."""
+    def __init__(self, width, depth):
+        super().__init__()
+        self.up, self.down = nn.Linear(16, width, bias=False), nn.Linear(width, 8, bias=False)
+        self.blocks = nn.ModuleList(Residual(width) for _ in range(depth))
+
+    def forward(self, x):
+        x = self.up(x)
+        for block in self.blocks:
+            x = block(x)
+        return self.down(x)
+
+
+def test_a_depth_stack_states_the_coupling_and_holds_every_block():
+    """Stacked blocks (traced along width and depth): the coupling is stated on the stacked gains, and every block of
+    a deeper build, not only the traced one, is held in the traced mode."""
+    traced = trace(Stack, _rows(8), None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    gains = [op.param.name for op in traced.graph.ops if op.kind == "norm" and op.param is not None]
+    assert gains and all(BATCH_COUPLED_STATISTICS in d.param_stated[name] for name in gains)
+    model = Stack(16, 3).eval()
+    traced.hold_modes(model)
+    assert [block.bn.training for block in model.blocks] == [True] * 3 and not model.up.training
+
+
 def _slopes(case, base, *, wrong=None):
     """`slopes` at ratios (1, 2, 4) of ``base`` in float64; ``wrong``: a parameter whose lr is n times the rule's."""
     build, example, layout, _ = CASES[case]
