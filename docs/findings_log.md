@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-04 — The selected-mean centering's rise was overstated: one factor per part, not one per degree
+
+The engine read the centering's RMS factor as ((k − 1)/k)^((1 + degree)/2), a root per weights' change and once more
+per unit of the update's degree. claims.ROUTE_WEIGHTS_SPLIT's centred moments (Isserlis on i.i.d. Gaussian values,
+uniform weights, the per-position descent step) say otherwise: the weights' change reads only M ds (M = I − J/k,
+idempotent), so relative to raw values its part off ĝ carries (k − 1)/k in mean square whatever the update, and an
+update linear in the gradient carries (k² − 1)/(k² + 2k) along ĝ. The engine now reads the root of the smaller
+proved factor: unchanged for degree 0 (Adam, Muon), 0.61 for 0.50 at k = 2 and 0.89 for 0.88 at k = 8 under SGD.
+The rise-based router-only tests (Adam, SGD, Muon; fresh) still pass.
+
 ## 2026-11-04 — The MoE block's routed change along experts sits above the engine under Adam, below P_eff's crossover
 
 `moe_block` (sqrt-softplus router, normalised, batch 2 × seq 16, k = 2, N = 4-16, init reading, 12 seeds): the routed

@@ -500,31 +500,33 @@ UNSPLIT_ROUTED_UPDATE = Stated(
 
 ROUTER_OWN_DESCENT = Stated(
     "router's own descent",
-    "at the init reading the weights' change of a route on member-private values is read along the output gradient's "
-    "direction g^ as one-signed across the selected members (each member's dw_e <g^, v_e - u> is the router's own "
-    "per-position descent step on its score, dw_e = -c_e <g, v_e - u> with c_e >= 0) with <g^, v_e - u> a CLT sum "
-    "over the D value coordinates (coefficient-gradient independence). claims.ROUTE_WEIGHTS_SPLIT proves its "
-    "consequence for i.i.d. Gaussian values: raw values (u = 0) with per-member rates, and values centred at their "
-    "mean under uniform weights (k - 1 members' worth). An update summed over positions: `summed router update`; a "
-    "flat one: `unsplit router update`",
+    "at the init reading the weights' change of a route on member-private values takes its exponents from the "
+    "router's own per-position descent step, the case that attains them: each member's dw_e <g^, v_e - u> is one-"
+    "signed across the selected members (dw_e = -c_e <g, v_e - u>, c_e >= 0; its k^2 leading term needs the rates "
+    "comparable, sum c_e ~ k c) and <g^, v_e - u> a CLT sum over the D value coordinates (coefficient-gradient "
+    "independence). claims.ROUTE_WEIGHTS_SPLIT proves its consequence for i.i.d. Gaussian values: raw values (u = 0) "
+    "with per-member rates, and values centred at their mean under uniform weights (k - 1 members' worth). Other "
+    "router updates read the same exponents as a bound (`summed router update`) or not at all (`unsplit router "
+    "update`)",
     consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,))
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
-    "a router (a trained parameter the route's scores are computed from) whose update sums its gradient over the "
-    "step's positions (a sign update such as Adam's, or SGD over more than one position) is not the per-position "
-    "descent of `router's own descent`: the init reading of the weights' change keeps its exponents, the part along "
-    "the output gradient as an upper bound (not derived: the members' terms need not share the descent's sign) and "
-    "the rest as an uncorrelated sum (`uncorrelated members' own changes`). Measured far below the unit constants "
-    "in a toy layer (findings 2026-10-31: 40x below the members' term in RMS at D = 32, k = 128, where unit constants "
-    "put it 2x above)")
+    "a router (a trained parameter the route's scores are computed from) with a sign or aligned update: the init "
+    "reading of the weights' change keeps the exponents `router's own descent` attains, the part along the output "
+    "gradient as an upper bound (not derived) and the rest as an uncorrelated sum (`uncorrelated members' own "
+    "changes`). An aligned update (SGD) is that descent at one position per step (the bound is then attained) and sums "
+    "it over several; a sign update's sign map breaks the descent's proportionality at any count. A toy layer "
+    "measures the along part 40x below the members' term at k = 128, D = 32 (findings 2026-10-31), far below the unit "
+    "constants")
 
 UNSPLIT_ROUTER_UPDATE = Stated(
     "unsplit router update",
     "a router (a trained parameter the route's scores are computed from) whose update has no derived coherent / own "
-    "split (flat, independent or a fraction: Muon's polar update) is not the router's own descent, so the init "
-    "reading of the weights' change (claims.ROUTE_WEIGHTS_SPLIT) is neither derived nor a bound for it: under Muon the "
-    "router-only change measures above it (findings 2026-10-31, open; todo P0.10.2)")
+    "split (`rules.update_gains` splits only a sign update, and an aligned one is coherent by assumption: here flat, "
+    "independent or a fraction, e.g. Muon's polar update) is not the router's own descent, so the init reading of the "
+    "weights' change (claims.ROUTE_WEIGHTS_SPLIT) is neither derived nor a bound for it: under Muon the router-only "
+    "change measures above it (findings 2026-10-31, open; todo P0.10.2)")
 
 JOINT_CAPTURE_INDEPENDENCE = Stated(
     "joint capture independence",

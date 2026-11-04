@@ -57,11 +57,15 @@ SPREAD_ROUTING = Stated(
     "the routed output and its gradients",
     consequence=("route_normalizer",))
 
+
 def _centering(op: Op, size, uses: int, degree) -> float:
-    """`SELECTED_MEAN_CENTERING`'s factor: ((k - 1) / k)^((1 + degree) / 2), the degree of the scores' updates."""
+    """`SELECTED_MEAN_CENTERING`'s factor in RMS: the root of the smaller of its two proved mean-square factors,
+    (k - 1) / k off the output gradient and, for a scores' update linear in the gradient (degree 1), (k^2 - 1) /
+    (k^2 + 2k) along it."""
     top = op.attrs["top_dim"]
     k = size(top) if top is not None else top_base(op) * size(op.attrs["top"])
-    return ((k - 1) / k) ** ((1 + degree(op.inputs[0])) / 2)
+    along = (k * k - 1) / (k * k + 2 * k) if degree(op.inputs[0]) == 1 else 1.0
+    return math.sqrt(min((k - 1) / k, along))
 
 
 def top_base(op: Op) -> Fraction:
@@ -70,10 +74,11 @@ def top_base(op: Op) -> Fraction:
 
 
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
-    """What the route's reading of the trained uses upstream rests on, by their update structure: a routed member's
-    (values) without a derived coherent / own split is summed aligned (an upper bound); where the weights' change
-    splits, a router's (scores) is per-position descent only at one position: a sign or aligned update sums over
-    positions, a flat one is unsplit."""
+    """What the route's reading of the trained uses upstream rests on, by their update structure (`rules.update_gains`
+    splits only a sign update into coherent and own parts; an aligned one is coherent by assumption): a routed
+    member's (values) without that split is summed aligned (an upper bound); where the weights' change splits, a
+    router's (scores) sign or aligned update is read as a bound (`summed router update`), any other (flat,
+    independent, a fraction) is unsplit."""
     from ..solve import upstream_ops
 
     def structures(t: Tensor, routed: bool) -> set:
@@ -89,10 +94,14 @@ def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
 
 SELECTED_MEAN_CENTERING = Stated(
     "selected-mean centering",
-    "normalised weights: the scores' gradient and the weights' change read the members' deviations from their weighted "
-    "mean u (claims.ROUTE_WEIGHT_CHANGE), for uncorrelated members 1 - 2 w_e + sum_j w_j^2 ~ (k - 1) / k of a member's "
-    "square, which the rules read as 1: the change sits below the rules by its root, once more per unit of the "
-    "update's degree in the gradient, and rises toward them as k grows",
+    "normalised weights at uniform weights 1/k (spread routing): the weights' change sum_e ds_e (v_e - u) reads only "
+    "M ds, M = I - J / k idempotent (claims.ROUTE_WEIGHT_CHANGE), so whatever the update, its part off the output "
+    "gradient carries (k - 1) / k of the raw mean square for exchangeable uncorrelated members (claims."
+    "ROUTE_WEIGHTS_SPLIT proves it for the per-position descent step); along it an update linear in the gradient "
+    "carries (k^2 - 1) / (k^2 + 2k) (proved for that step); another update's along part is not derived (`summed "
+    "router update`, `unsplit router update`). The scores' gradient c <g, v_e - u> / S carries (k - 1) / k. The rules "
+    "read 1; the factor recorded is the root of the smaller proved one, so the changes rise toward the rules as k "
+    "grows by at most it",
     rise=_centering)
 
 UNCORRELATED_MEMBERS = Stated(

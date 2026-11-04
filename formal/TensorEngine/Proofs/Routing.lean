@@ -233,7 +233,7 @@ theorem route_weight_change_scaling_holds : route_weight_change_scaling := by
 
 /-! ### route_weights_split -/
 
-namespace WeightsSplit
+namespace RoutingProofs.WeightsSplit
 
 
 variable {Ω : Type*} [MeasureSpace Ω] {k m : ℕ} {s : NNReal} {v : Fin k → Fin (m + 1) → Ω → ℝ}
@@ -244,6 +244,7 @@ abbrev X (v : Fin k → Fin (m + 1) → Ω → ℝ) (p : Fin k × Fin (m + 1)) :
 /-- The indicator of p = q as a real. -/
 abbrev δ {α : Type*} [DecidableEq α] (p q : α) : ℝ := if p = q then 1 else 0
 
+/-- Every power of a coordinate is integrable, with its Gaussian moment. -/
 lemma moment (hm : ∀ e i, Measurable (v e i)) (hlaw : ∀ e i, Measure.map (v e i) volume = gaussianReal 0 s)
     (p : Fin k × Fin (m + 1)) (n : ℕ) :
     Integrable (fun ω => X v p ω ^ n) ∧ ∫ ω, X v p ω ^ n = ∫ x, x ^ n ∂gaussianReal 0 s := by
@@ -254,6 +255,7 @@ lemma moment (hm : ∀ e i, Measurable (v e i)) (hlaw : ∀ e i, Measure.map (v 
   exact ⟨hi.comp_measurable (hm p.1 p.2),
     (integral_map (hm p.1 p.2).aemeasurable (measurable_id.pow_const n).aestronglyMeasurable).symm⟩
 
+/-- A product of four coordinates is integrable (bounded by their fourth powers). -/
 lemma integrable4 (hm : ∀ e i, Measurable (v e i))
     (hlaw : ∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) (p q r t : Fin k × Fin (m + 1)) :
     Integrable (fun ω => X v p ω * X v q ω * X v r ω * X v t ω) := by
@@ -349,15 +351,19 @@ lemma isserlis (hm : ∀ e i, Measurable (v e i)) (hind : iIndepFun (X v))
 
 
 omit [MeasureSpace Ω] in
+/-- An index pair is equal iff both parts are. -/
 lemma δ_pair (a b : Fin k) (i j : Fin (m + 1)) : δ (a, i) (b, j) = δ a b * δ i j := by
   by_cases h : a = b <;> by_cases h' : i = j <;> simp [δ, h, h']
 
+/-- Σ_ce f_ce δ_ac δ_be = f_ab. -/
 lemma sum_δ_ac (f : Fin k → Fin k → ℝ) (a b : Fin k) : ∑ c, ∑ e, f c e * (δ a c * δ b e) = f a b := by
   simp [δ, mul_ite, Finset.sum_ite_eq]
 
+/-- Σ_ce f_ce δ_ae δ_bc = f_ba. -/
 lemma sum_δ_ae (f : Fin k → Fin k → ℝ) (a b : Fin k) : ∑ c, ∑ e, f c e * (δ a e * δ b c) = f b a := by
   simp [δ, mul_ite, Finset.sum_ite_eq]
 
+/-- Σ_ce f_ce x δ_ce = x Σ_c f_cc. -/
 lemma sum_δ_ce (f : Fin k → Fin k → ℝ) (x : ℝ) : ∑ c, ∑ e, f c e * (x * δ c e) = x * ∑ c, f c c := by
   simp [δ, mul_ite, Finset.sum_ite_eq, Finset.mul_sum, mul_comm]
 
@@ -449,6 +455,7 @@ lemma centre (hk : 0 < k) (z y : Fin k → ℝ) :
   ring
 
 omit [MeasureSpace Ω] in
+/-- M = I - J / k has trace, Σ M_ab² and Σ M_ab M_ba all k - 1 (M is a symmetric projection of rank k - 1). -/
 lemma centre_traces (hk : 0 < k) :
     ∑ a : Fin k, (δ a a - 1 / (k : ℝ)) = (k : ℝ) - 1 ∧ ∑ a : Fin k, ∑ b, (δ a b - 1 / (k : ℝ)) ^ 2 = (k : ℝ) - 1 ∧
     ∑ a : Fin k, ∑ b, (δ a b - 1 / (k : ℝ)) * (δ b a - 1 / k) = (k : ℝ) - 1 := by
@@ -545,11 +552,11 @@ theorem model_bounds (k D : ℝ) (hk : 0 ≤ k) (hD : 1 ≤ D) :
   · rw [div_le_iff₀ (by linarith), div_add' _ _ _ hD0.ne', mul_div_assoc', div_mul_eq_mul_div, le_div_iff₀ hD0]
     nlinarith [sq_nonneg k, mul_nonneg hk hD0.le, mul_nonneg (sq_nonneg k) hD0.le]
 
-end WeightsSplit
+end RoutingProofs.WeightsSplit
 
 theorem route_weights_split_identity_holds : route_weights_split_identity := by
-  refine ⟨fun k D x gh hgh => ?_, fun k m s c cu G v hm hind hlaw => WeightsSplit.moments hm hind hlaw c cu G,
-    WeightsSplit.model_bounds⟩
+  refine ⟨fun k D x gh hgh => ?_, fun k m s c cu G v hm hind hlaw => RoutingProofs.WeightsSplit.moments hm hind hlaw c cu G,
+    RoutingProofs.WeightsSplit.model_bounds⟩
   have hrow : ∀ d, ∑ e, (x e d - (∑ c, x e c * gh c) * gh d)
       = ∑ e, x e d - (∑ e, ∑ c, x e c * gh c) * gh d := fun d => by
     rw [Finset.sum_sub_distrib, Finset.sum_mul]

@@ -429,7 +429,7 @@ three. By area:
   step is stated); the weights' change split along the output gradient (Pythagoras) and its two parts' moments under
   the router's own descent on i.i.d. Gaussian values (`route_weights_split`, 2026-11-04, Isserlis): raw values
   (u = 0) with per-member rates, (Σc)² + 2Σc² along and (D − 1)Σc² off; values centred at their mean under uniform
-  weights, (k − 1)² + 2(k − 1) and (k − 1)(D − 1); their ratio to a member's term within [1/3, 2] of k²/D + k. Stated:
+  weights, (k − 1)² + 2(k − 1) and (k − 1)(D − 1) (the selected-mean centering's two factors); their ratio to a member's term within [1/3, 2] of k²/D + k. Stated:
   the descent (`router's own descent`), its upper-bound reading for updates summed over positions (`summed router
   update`); not formalised: the rotation to a basis whose first vector is ĝ.
 - **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums (eps = 0), entries in
