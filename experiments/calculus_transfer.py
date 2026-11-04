@@ -26,7 +26,8 @@ from experiments.lr_transfer import fit_optimum
 
 OPTIMIZERS = {"adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "soap": SOAP,
               # SOAP's rules with the spread measured by experiments/soap_spectrum.py (left 0.75, right 0.2)
-              "soap_measured": Chain(Rotated(True, True, spread=(Fraction(3, 4), Fraction(1, 5))), "soap")}
+              "soap_measured": Chain(Rotated(True, True, rank="one", spread=(Fraction(3, 4), Fraction(1, 5))),
+                                     "soap")}
 
 
 def chain_groups(groups: list[dict], graph, kind: str, base_eps: float, precondition_every: int = 10) -> list[dict]:

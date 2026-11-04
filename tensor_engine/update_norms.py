@@ -35,8 +35,9 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, USES_RANK, Stated, Structure
-from .calculus import (ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, MemoryClass, Momentum, OneUseDirection, Orthogonal,
-                       SecondMoment, Transform, Wrapper, _entails_attainment, _linear_map, orthogonal_saturated_branch)
+from .calculus import (ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass, Momentum,
+                       OneUseDirection, Orthogonal, SecondMoment, Transform, Wrapper, _entails_attainment, _linear_map,
+                       orthogonal_saturated_branch)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
@@ -435,7 +436,7 @@ class SignOrthogonal(Orthogonal):
 
     @property
     def assumes(self):
-        regime = () if self.rank == "one" else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
+        regime = (RANK_ONE_GRADIENT,) if self.rank == "one" else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
         return (SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, orthogonal_saturated_branch(),
                 ORTHOGONAL_INPUT_CAPTURE)
 

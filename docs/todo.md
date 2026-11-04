@@ -18,13 +18,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidates are in the audit PR body.
 
-1. **Wrong result.**
-   - Frontend base init: `frontend.record_param` (frontend.py:2757) records every non-constant parameter as
-     `normal(std)` and `init_` redraws it, silently losing structured inits (log-arange, tables) and nonzero means.
-     Classify at trace time, keep or refuse the rest, state the law. Extends P0.10.
-   - Shampoo / SOAP default `rank="one"` (calculus.py:1430, :1583) with no `Stated`; on `model_zoo.transformer()`
-     hidden ε is `1` where full rank gives `n^-1` (Shampoo) or `n^-1/2` (SOAP). Use Orthogonal's rank policy; state
-     rank one. Extends P0.5.
+1. **Wrong result.** None open: the init-law and Shampoo / SOAP rank items are fixed (`docs/done.md`; P0.5 (e)
+   remains); the anytime-lr item went with the lr-free removal.
 2. **Overstated or silent.**
    - `EngineOptimizer` fills a group without eps with `DEFAULT_EPS = 1e-12` (torch_optim.py:39); require eps on damped
      groups, as betas are.
@@ -348,6 +343,10 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      Parked 2026-10-22 (attempt on `w-tpmuon-attempt`): derive the resulting rule and validate it on the executed
      Newton–Schulz map and on the shipped default MUON in the MoE / grouped-stack TP tests; also open: a TP check
      against `Structure.FLAT`;
+     (e) Shampoo / SOAP `rank="auto"` reads a fixed use count as full rank (`full_rank_gradient` stated), while
+     `Orthogonal(rank="auto")` reads it as rank one: align the two. Inputs from a fixed-size set (vocab < width
+     feeding a matrix) cap the rank too, unmodelled. `Grafted(..., Kronecker())`'s norm equivalence rests on
+     rank Θ(1) (Qiu et al.), unstated;
    - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer iid-row statistics, fixed-depth single-input MLP
      hidden statistics for finite pseudo-Lipschitz test families, and fresh fixed-dimensional `GenX` readouts
      (including hidden transposes/reuse), with explicit covariance and a
@@ -911,6 +910,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
     from experts axes of equal exponent, and `s` vs `o` axes follow the user's declared base-size scalings.
     `derive_for` raises `KeyError` in `solve._at_returned_rules` when every path from a trainable parameter to the loss
     is cut (a `stop_gradient` before a routed graph's experts; on master too): reject with a reason or report it dead.
+    A traced nonzero constant init on a parameter with a growing fan-in is scaled with the zero-mean init exponent,
+    like the kept inits `init_plan` refuses (GA-1): refuse it too, or derive the coherent rule.
     1. **Graph equals model.** The default trace-time differential check, ordinary feature slices, indexed parameter
        views, and axis-preserving parameter layouts are supported. Open: structural lineage through parameter
        reshapes/flattening that merge or split non-singleton axes; these views currently reject at matrix use. Also

@@ -12,8 +12,8 @@ import torch
 
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import USES_RANK, Assumptions, Structure
-from tensor_engine.calculus import (ADAM, MUON, Chain, Elementwise, OneUseDirection, Orthogonal, executed_transforms,
-                                    transform_named, transform_rule_data)
+from tensor_engine.calculus import (ADAM, MUON, RANK_ONE_GRADIENT, Chain, Elementwise, OneUseDirection, Orthogonal,
+                                    executed_transforms, transform_named, transform_rule_data)
 from tensor_engine.claims import update_norms as update_norm_claims
 from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
@@ -536,6 +536,7 @@ def test_sign_spreads_a_momentum_of_rank_one_gradients():
     assert SignOrthogonal(rank="auto", momentum=0.0).resolved(geometry).rank == "one"
     assert SIGN_RANK_ONE_STEP in SignOrthogonal(rank="one").assumes and SIGN_RANK_ONE_STEP in SignOrthogonal().assumes
     assert {SIGN_FULL_RANK, SIGN_SHARED_INPUT} <= set(SignOrthogonal().assumes)
+    assert RANK_ONE_GRADIENT in SignOrthogonal(rank="one").assumes and RANK_ONE_GRADIENT not in SignOrthogonal().assumes
 
 
 def test_sign_of_two_rank_one_terms_spreads_over_about_half_the_directions():

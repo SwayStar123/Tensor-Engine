@@ -19,8 +19,8 @@ from dataclasses import dataclass
 
 from . import max_norm
 from .assumptions import Structure
-from .calculus import (FLAT_SPECTRUM, ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, MemoryClass, Orthogonal,
-                       Transform, _frobenius, _linear_map, _spectral_entry, orthogonal_saturated_branch)
+from .calculus import (Chain, Elementwise, MemoryClass, Orthogonal, Transform, _frobenius, _linear_map,
+                       _spectral_entry)
 from .claims import DUAL_STEP, ORTHOGONAL_DAMPING
 from .errors import DerivationError
 from .exponents import ONE, Mono
@@ -57,7 +57,7 @@ class Dual(Transform):
     def __post_init__(self):
         if self.kind not in KINDS:
             raise ValueError(f"Dual kind {self.kind!r}: one of {KINDS}")
-        Orthogonal(rank=self.rank)      # validates the rank
+        object.__setattr__(self, "rank", Orthogonal(rank=self.rank).rank)      # validated and normalised
 
     @property
     def name(self):
@@ -105,8 +105,7 @@ class Dual(Transform):
     def assumes(self):
         if not self._matrix:
             return ()
-        common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
-        return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
+        return self._orthogonal.assumes
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
         norm = geometry.norm

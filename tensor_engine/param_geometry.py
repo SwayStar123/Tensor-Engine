@@ -177,6 +177,12 @@ def use_norm(op) -> ParamNorm:
     return _block_norm(op.param, *_use_read(op, lookup), f"{op.kind} {op.output.name}")
 
 
+def contracted(op) -> Mono:
+    """The size of ``op.param``'s stored axes this use sums over (its "in" axes; a lookup's read one at a time)."""
+    roles, _ = _use_read(op, any(is_lookup_input(t) for t in op.inputs))
+    return total_size(tuple(d for d, role in zip(op.param.shape, roles) if role == "in"))
+
+
 def _blocks(norm: ParamNorm, members: int, w):
     """``w`` (torch, laid out as the parameter's shape: ``members`` stack axes first) as (members, view rows, view
     cols): the executed view `calculus.Dual` steps."""

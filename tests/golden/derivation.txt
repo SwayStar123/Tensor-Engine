@@ -33095,13 +33095,15 @@ calc adafactor: entry=1 eps=gradient^2 n^-2 struct=sign
 calc adam_mini: entry=1 eps=gradient n^-1 struct=sign
 calc muon: entry=L^(-1/2) n^(-1/2) eps=L^(1/2) gradient struct=flat
 calc muon1: entry=L^(-1/2) n^-1 eps=L^(1/2) gradient struct=aligned
-calc sh: entry=L^(-1/2) n^-1 eps=L gradient^2 struct=aligned
-calc sh2: entry=L^-1 gradient^-1 n^-1 eps=L gradient^2 struct=aligned
+calc sh: entry=L^(-1/2) n^(-1/2) eps=L gradient^2 n^-1 struct=flat
+calc sh2: entry=L^-1 gradient^-1 eps=L gradient^2 n^-1 struct=flat
 calc shfull: entry=L^(-1/2) n^(-1/2) eps=L gradient^2 n^-1 struct=flat
-calc shblock: entry=block^-1 eps=block^2 gradient^2 n^-2 struct=aligned
-calc soap: entry=L^(-1/2) n^-1 eps=L^(1/2) gradient struct=aligned
+calc sh1: entry=L^(-1/2) n^-1 eps=L gradient^2 struct=aligned
+calc shblock: entry=block^(-1/2) eps=block gradient^2 n^-2 struct=flat
+calc soap: entry=L^(-1/2) n^(-1/2) eps=L^(1/2) gradient n^(-1/2) struct=flat
 calc soapL: entry=L^(-1/2) n^(-1/2) eps=L^(1/2) gradient n^(-1/2) struct=sign
 calc soapfull: entry=L^(-1/2) n^(-1/2) eps=L^(1/2) gradient n^(-1/2) struct=flat
+calc soap1: entry=L^(-1/2) n^-1 eps=L^(1/2) gradient struct=aligned
 calc soapspread: entry=L^(-1/8) n^(-5/8) eps=L^(1/8) gradient n^(-3/8) struct=sign
 calc graft: entry=1 eps=gradient n^-1 struct=sign
 sde id: ScheduleExponents(steps=B^-1 D, lr=B D^(-1/2), eps=None, weight_decay=D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
@@ -33114,10 +33116,12 @@ sde muon1: ScheduleExponents(steps=B^-1 D, lr=Undetermined(reason='transform muo
 sde sh: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^-1, weight_decay=B^(1/2) D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
 sde sh2: ScheduleExponents(steps=B^-1 D, lr=D^(-1/2), eps=B^-1, weight_decay=B D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
 sde shfull: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^-1, weight_decay=B^(1/2) D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
+sde sh1: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^-1, weight_decay=B^(1/2) D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
 sde shblock: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^-1, weight_decay=B^(1/2) D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
 sde soap: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^(-1/2), weight_decay=B^(1/2) D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
 sde soapL: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^(-1/2), weight_decay=B^(1/2) D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
 sde soapfull: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^(-1/2), weight_decay=B^(1/2) D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
+sde soap1: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^(-1/2), weight_decay=B^(1/2) D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
 sde soapspread: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^(-1/2), weight_decay=B^(1/2) D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
 sde graft: ScheduleExponents(steps=B^-1 D, lr=B^(1/2) D^(-1/2), eps=B^(-1/2), weight_decay=B^(1/2) D^(-1/2), weight_decay_decoupled=B D^-1, weight_decay_gradient_coupled=None, one_minus_beta1=B D^-1, one_minus_beta2=B D^-1, exposure=Exposure(scale=1, constant=Fraction(1, 1)), response_source='transform')
 sum_gains aligned: [n]

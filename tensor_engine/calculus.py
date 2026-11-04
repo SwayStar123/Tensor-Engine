@@ -1137,10 +1137,47 @@ FLAT_SPECTRUM = Stated(
     consequence=("muon_operator_norm", "muon_rank_cap", "newton_schulz_spectral", "newton_schulz_band"))
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
-    "A full-rank gradient block's Frobenius norm is spread evenly over its r = min(b_in, b_out) singular values "
-    "(claims.FLAT_SINGULAR_VALUE), which a full-rank preconditioner (Shampoo, SOAP with rank='full') maps; a "
-    "decaying gradient spectrum breaks it like Muon's flat spectrum.",
+    "A gradient block of rank R has its Frobenius norm spread evenly over its r = min(R, b_in, b_out) singular values "
+    "(claims.FLAT_SINGULAR_VALUE), which Shampoo and two-sided SOAP at a rank other than one map; a decaying "
+    "gradient spectrum breaks it like Muon's flat spectrum.",
     consequence=("flat_singular_value",))
+FULL_RANK_GRADIENT = Stated(
+    "full_rank_gradient",
+    "Each step's gradient has rank R >= every fan: per-step batch x positions at least both fans, and inputs and "
+    "backward signals spanning them (a fixed-size input set such as vocab < width, or few output classes, caps R).")
+RANK_ONE_GRADIENT = Stated(
+    "rank_one_gradient",
+    "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "
+    "al.'s model; the Tensor Programs limit's fixed batch).")
+
+
+def _checked_rank(owner: str, rank):
+    """``rank`` with a Mono equal to ONE read as "one"; rejects other than "full", "one", "auto" or a Mono no axis
+    shrinks (a rank is at least 1)."""
+    if isinstance(rank, Mono):
+        if not ONE.le(rank):
+            raise ValueError(f"{owner} rank {rank}: a rank cannot shrink along an axis (exponents >= 0)")
+        return "one" if rank == ONE else rank
+    if rank not in ("full", "one", "auto"):
+        raise ValueError(f"{owner} rank {rank!r}: 'full', 'one', 'auto' or a Mono")
+    return rank
+
+
+def _rank_from_uses(geometry: ParamGeometry, fixed: str):
+    """R = the parameter's hard per-step use count (`ParamGeometry.uses`, at least 1); ``fixed`` if it grows along no
+    scaling axis."""
+    uses = ONE.max(geometry.uses)
+    return fixed if uses == ONE else uses
+
+
+def _rank_cap(rank) -> Mono | None:
+    """R as an exponent; None for "full" (R >= every fan) and an unresolved "auto"."""
+    return None if rank in ("full", "auto") else ONE if rank == "one" else rank
+
+
+def _counted_rank(cap: Mono | None, b_in: Mono, b_out: Mono):
+    """r = min(R, b_in, b_out)."""
+    return b_in.min(b_out) if cap is None else b_in.min(b_out).min(cap)
 
 POST_FILTER_NORMALISATION_MEMORY = Stated(
     "post-filter normalisation memory class",
@@ -1253,11 +1290,7 @@ class Orthogonal(Transform):
             object.__setattr__(self, "form", Momentum(self.form))
         except ValueError:
             raise ValueError(f"transform {self.name}: unknown momentum form {self.form!r}") from None
-        if isinstance(self.rank, Mono):
-            if not ONE.le(self.rank):     # a rank is at least 1: no axis may shrink it
-                raise ValueError(f"Orthogonal rank {self.rank}: a rank cannot shrink along an axis (exponents >= 0)")
-        elif self.rank not in ("full", "one", "auto"):
-            raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one', 'auto' or a Mono")
+        object.__setattr__(self, "rank", _checked_rank("Orthogonal", self.rank))
 
     spectral = True
     @property
@@ -1267,22 +1300,18 @@ class Orthogonal(Transform):
     @property
     def assumes(self):
         common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
-        return common if self.rank == "one" else (FLAT_SPECTRUM, *common)
+        return (RANK_ONE_GRADIENT, *common) if self.rank == "one" else (FLAT_SPECTRUM, *common)
 
     @classmethod
     def variants(cls):
         return (cls(),)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
-        if self.rank != "auto":
-            return self
-        uses = ONE.max(geometry.uses)         # a rank is at least 1
-        return dataclasses.replace(self, rank="one" if uses == ONE else uses)
+        return self if self.rank != "auto" else dataclasses.replace(self, rank=_rank_from_uses(geometry, "one"))
 
     @property
     def cap(self) -> Mono | None:
-        """R as an exponent; None for "full" (R >= every fan) and an unresolved "auto"."""
-        return None if self.rank in ("full", "auto") else ONE if self.rank == "one" else self.rank
+        return _rank_cap(self.rank)
 
     @property
     def structure(self):
@@ -1290,8 +1319,7 @@ class Orthogonal(Transform):
 
     def entry(self, g, fi, fo):
         # claims.SPECTRAL_ENTRY_SCALE with r = min(R, fan_in, fan_out)
-        rank = fi.min(fo) if self.cap is None else fi.min(fo).min(self.cap)
-        return _spectral_entry(ONE, rank, fi, fo)
+        return _spectral_entry(ONE, _counted_rank(self.cap, fi, fo), fi, fo)
 
     def eps(self, g, fi, fo):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(g, fi, fo))
@@ -1378,10 +1406,10 @@ def _spectral_entry(sing: Mono, rank: Mono, fi: Mono, fo: Mono) -> Mono:
     return out
 
 
-def _singular(g: Mono, b_in: Mono, b_out: Mono) -> Mono:
-    """Singular values of a full-rank gradient block: ||G||_F spread over r = min(b_in, b_out) values
+def _singular(g: Mono, b_in: Mono, b_out: Mono, rank) -> Mono:
+    """Singular values of a gradient block: ||G||_F spread over its counted rank r = min(R, b_in, b_out)
     (claims.FLAT_SINGULAR_VALUE)."""
-    (out,) = FLAT_SINGULAR_VALUE.exponent(frob=_frobenius(g, b_in, b_out), rank=b_in.min(b_out))
+    (out,) = FLAT_SINGULAR_VALUE.exponent(frob=_frobenius(g, b_in, b_out), rank=rank)
     return out
 
 
@@ -1401,11 +1429,12 @@ class Kronecker(Transform):
     (eigenvalue units). e_left = e_right = 1/4 is the original Shampoo (~ orthogonalisation).
     ``block=(b_in, b_out)``: blocked Shampoo; each block has its own eigenvalue g^2 b_in b_out, and the
     blocks' contributions to an output add coherently (Qiu et al. B.5), so the action stays aligned.
+    ``rank``: R as `Orthogonal`'s, but "auto" reads a fixed use count as "full" (`FULL_RANK_GRADIENT`), not "one".
     Vectors run Adam. Executed unblocked: EMA statistics, inverse roots every ``every`` steps."""
     e_left: float = 0.25
     e_right: float = 0.25
     block: tuple[Mono, Mono] | None = None
-    rank: str = "one"        # "one": a step on O(1) examples (Qiu et al.); "full": many positions
+    rank: str | Mono = "auto"
     every: int = 10          # executed: steps between inverse roots
     memory_class: MemoryClass = MemoryClass.SLOW
 
@@ -1420,6 +1449,7 @@ class Kronecker(Transform):
         except ValueError:
             raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
         object.__setattr__(self, "memory_class", memory)
+        object.__setattr__(self, "rank", _checked_rank("Kronecker", self.rank))
 
     @property
     def output_homogeneity(self):
@@ -1434,7 +1464,9 @@ class Kronecker(Transform):
 
     @property
     def assumes(self):
-        return (FLAT_GRADIENT_SPECTRUM,) if self.rank == "full" else ()
+        if self.rank == "one":
+            return (RANK_ONE_GRADIENT,)
+        return (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM) if self.cap is None else (FLAT_GRADIENT_SPECTRUM,)
 
     @property
     def executable(self):
@@ -1449,28 +1481,39 @@ class Kronecker(Transform):
     def variants(cls):
         return (cls(),)
 
+    def resolved(self, geometry: ParamGeometry) -> Transform:
+        return self if self.rank != "auto" else dataclasses.replace(self, rank=_rank_from_uses(geometry, "full"))
+
+    @property
+    def cap(self) -> Mono | None:
+        return _rank_cap(self.rank)
+
     @property
     def structure(self):
-        return Structure.FLAT if self.rank == "full" else Structure.ALIGNED
+        return Structure.ALIGNED if self.rank == "one" else Structure.FLAT
 
     def _lam(self, g, fi, fo):
         """Eigenvalue of L and R: the squared singular value (claims.GRAM_EIGENVALUE); a rank-one block's
         only singular value is ||G||_F."""
         b_in, b_out = _blocks(self.block, fi, fo)
-        sing = _singular(g, b_in, b_out) if self.rank == "full" else _frobenius(g, b_in, b_out)
+        if self.rank == "one":
+            sing = _frobenius(g, b_in, b_out)
+        else:
+            sing = _singular(g, b_in, b_out, _counted_rank(self.cap, b_in, b_out))
         (out,) = GRAM_EIGENVALUE.exponent(sing=sing)
         return out
 
     def entry(self, g, fi, fo):
         lam_power = self._lam(g, fi, fo) * (self.e_left + self.e_right)
-        if self.rank == "full":
-            # Q maps every singular value s to s^(1 - 2e) (claims.KRONECKER_SINGULAR_MAP); entries are
-            # that singular value spread over r = min(b_in, b_out) directions (claims.SPECTRAL_ENTRY_SCALE)
-            b_in, b_out = _blocks(self.block, fi, fo)
-            (sing,) = KRONECKER_SINGULAR_MAP.exponent(sing=_singular(g, b_in, b_out), lam_power=lam_power)
-            return _spectral_entry(sing, b_in.min(b_out), b_in, b_out)
-        (out,) = KRONECKER_RANK_ONE.exponent(entry=g, lam_power=lam_power)
-        return out
+        if self.rank == "one":
+            (out,) = KRONECKER_RANK_ONE.exponent(entry=g, lam_power=lam_power)
+            return out
+        # Q maps every singular value s to s^(1 - 2e) (claims.KRONECKER_SINGULAR_MAP); entries are that singular
+        # value spread over r = min(R, b_in, b_out) directions (claims.SPECTRAL_ENTRY_SCALE)
+        b_in, b_out = _blocks(self.block, fi, fo)
+        rank = _counted_rank(self.cap, b_in, b_out)
+        (sing,) = KRONECKER_SINGULAR_MAP.exponent(sing=_singular(g, b_in, b_out, rank), lam_power=lam_power)
+        return _spectral_entry(sing, rank, b_in, b_out)
 
     def eps(self, g, fi, fo):
         (out,) = KRONECKER_DAMPING.exponent(lam=self._lam(g, fi, fo))
@@ -1554,11 +1597,13 @@ class Rotated(Transform):
     ``spread`` is the exponent over scaling axes (asymptotic); a participation ratio measured over a narrow range of
     widths is a local slope, which for decays a >~ 0.7 is well above it (a = 1: ~0.33 over 128-512, asymptote 0;
     `gradient_spectrum.participation` gives the finite-width value).
+    ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided "one" only ("auto": a growing use
+    count is refused).
     Vectors run Adam. Executed two-sided and unblocked."""
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
-    rank: str = "one"        # "full": many positions; two-sided SOAP then normalises the singular values
+    rank: str | Mono = "auto"
     spread: Fraction | tuple[Fraction, Fraction] = Fraction(0)
     decay: Fraction | tuple[Fraction, Fraction] | None = None    # covariance spectrum decay a: spread from it
     every: int = 10          # executed: steps between eigenbasis refreshes
@@ -1576,6 +1621,11 @@ class Rotated(Transform):
             raise ValueError(f"Rotated: give the spread ({self.spread}) or the spectral decay ({self.decay}), not both")
         if not all(0 <= s <= 1 for s in self._spreads):
             raise ValueError(f"Rotated spread {self.spread}: each side's spread is in [0, 1]")
+        object.__setattr__(self, "rank", _checked_rank("Rotated", self.rank))
+        if self._flat and (self.decay is not None or self.spread != 0):
+            raise ValueError(f"Rotated rank {self.rank!r}: two-sided SOAP reads a spread or decay only at rank 'one'")
+        if not (self.left and self.right) and self.rank not in ("one", "auto"):
+            raise ValueError(f"Rotated rank {self.rank}: one-sided SOAP has only the rank-one model")
 
     @property
     def spectral(self):
@@ -1587,12 +1637,30 @@ class Rotated(Transform):
 
     @property
     def assumes(self):
-        if self.rank == "full" and self.left and self.right:     # Adam on flat singular values, giving U V^T
-            return FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM
+        if self._flat:
+            flat = (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
+            return (FULL_RANK_GRADIENT, *flat) if self.cap is None else flat
         derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
-        if self._own_eigenbases:                                  # rank one: one nonzero rotated coordinate
-            return derived + (DAMPING_ABOVE_ROUNDOFF,)
-        return derived
+        own = (DAMPING_ABOVE_ROUNDOFF,) if self._own_eigenbases else ()   # one nonzero rotated coordinate
+        return (RANK_ONE_GRADIENT, *derived, *own)
+
+    def resolved(self, geometry: ParamGeometry) -> Transform:
+        if self.rank != "auto":
+            return self
+        rank = _rank_from_uses(geometry, "full" if self.left and self.right else "one")
+        if not (self.left and self.right) and rank != "one":
+            raise ValueError(f"Rotated rank 'auto' read a growing use count R = {rank}: one-sided SOAP has only the "
+                             "rank-one model")
+        return dataclasses.replace(self, rank=rank)
+
+    @property
+    def cap(self) -> Mono | None:
+        return _rank_cap(self.rank)
+
+    @property
+    def _flat(self) -> bool:
+        """Two-sided at a rank other than one: Adam on the flat singular values, U V^T."""
+        return self.left and self.right and self.rank != "one"
 
     @property
     def executable(self):
@@ -1623,7 +1691,7 @@ class Rotated(Transform):
 
     @property
     def structure(self):
-        if self._own_eigenbases and self.rank == "full":
+        if self._flat:
             return Structure.FLAT
         # rank one: Q(G) = u v^T, unit u, v (ROTATED_RANK_ONE, unblocked: a blocked step is not proved unit)
         unit_rank_one = (self._own_eigenbases and self.block is None
@@ -1643,15 +1711,15 @@ class Rotated(Transform):
         return out
 
     def entry(self, g, fi, fo):
-        b_in, b_out = _blocks(self.block, fi, fo)
-        if self.rank == "full" and self.left and self.right:     # = U V^T: entries 1/sqrt(max(b_in, b_out))
-            return _spectral_entry(ONE, b_in.min(b_out), b_in, b_out)
+        if self._flat:          # = U V^T over r = min(R, b_in, b_out) directions
+            b_in, b_out = _blocks(self.block, fi, fo)
+            return _spectral_entry(ONE, _counted_rank(self.cap, b_in, b_out), b_in, b_out)
         return -self._rotated(fi, fo)
 
     def eps(self, g, fi, fo):
-        if self.rank == "full" and self.left and self.right:     # Adam on the singular values
+        if self._flat:          # Adam on the singular values
             b_in, b_out = _blocks(self.block, fi, fo)
-            return _singular(g, b_in, b_out)
+            return _singular(g, b_in, b_out, _counted_rank(self.cap, b_in, b_out))
         (out,) = ROTATED_DAMPING.exponent(grad=g, **self._sides(fi, fo))     # claims.ROTATED_DAMPING
         return out
 
@@ -2168,9 +2236,8 @@ def _check_spectral_cap(r, rank: Mono | None) -> None:
     g = r.geometry
     update = _frobenius(r.mu, g.read_fan_in, g.fan_out)
     if r.structure == Structure.FLAT:
-        spread = g.read_fan_in.min(g.fan_out) if rank is None else g.read_fan_in.min(g.fan_out).min(rank)
-        (update,) = FLAT_SINGULAR_VALUE.exponent(frob=update, rank=spread)
-    init = _singular(r.sigma, g.fan_in, g.fan_out)
+        (update,) = FLAT_SINGULAR_VALUE.exponent(frob=update, rank=_counted_rank(rank, g.read_fan_in, g.fan_out))
+    init = _singular(r.sigma, g.fan_in, g.fan_out, g.fan_in.min(g.fan_out))
     if not update.le(init):
         raise DerivationError(f"the constraint binds at scale: {r.param.name}'s step has spectral norm {update}, "
                               f"above its init's {init}")
