@@ -255,6 +255,16 @@ def _scale(g: Series) -> float:
     return float(g.terms[g.lead].coef.abs().max())
 
 
+def _linear_vjp(fn, at: torch.Tensor):
+    """``torch.func.vjp(fn, at)[1]`` by plain autograd (several times cheaper per call; the same backward kernels)."""
+    u = at.detach().requires_grad_()
+    with torch.enable_grad():
+        out = fn(u)
+    if not out.requires_grad:           # fn does not read its input: a zero gradient, as torch.func gives
+        return lambda g: (torch.zeros_like(u),)
+    return lambda g: torch.autograd.grad(out, u, g, retain_graph=True, allow_unused=True, materialize_grads=True)
+
+
 def _broadcast_dims(out_axes, in_axes) -> list:
     """Dims of the output that an input was broadcast along (summed in its gradient)."""
     present = {a for a in in_axes if isinstance(a, Dim)}
@@ -382,7 +392,7 @@ class Tape:
         node = Node(out, axes, shape, name)
 
         def vjp(g: Series):
-            _, back = torch.func.vjp(fn, x.zeros(self.dtype))
+            back = _linear_vjp(fn, x.zeros(self.dtype))
             return [self._summed_map(g, lambda c: back(c)[0], sums, x.name)]
         return self.record(node, [x], vjp)
 
@@ -433,8 +443,8 @@ class Tape:
                 for co, po, do in to.parts():
                     def at(u, c):
                         return fn(u, c) if i == 0 else fn(c, u)
-                    _, back = torch.func.vjp(lambda u: at(u, co), inp.zeros(self.dtype))
-                    _, back2 = torch.func.vjp(lambda u: at(u, co * co), inp.zeros(self.dtype))
+                    back = _linear_vjp(lambda u: at(u, co), inp.zeros(self.dtype))
+                    back2 = _linear_vjp(lambda u: at(u, co * co), inp.zeros(self.dtype))
                     for eg, tg in g.terms.items():
                         for cg, pg, dg in tg.parts():
                             origin = derivation_origin((eg, g, tg), (eo, other, to))
@@ -616,12 +626,11 @@ class Tape:
             return torch.func.vjp(fn, xs)[1](gs)[0]
         cov = Series()
         for e, c, p, dependencies, source_origin in parts:
-            stacked = Series.of(c.unsqueeze(0), origin=source_origin, dependencies=dependencies)
-            batch = series_smooth(torch.func.vmap(back, in_dims=(None, 0)), [x.value, stacked], [None, 1],
-                                  roles=["even", "linear"], all_orders=True)
+            cotangent = Series.of(c, origin=source_origin, dependencies=dependencies)
+            batch = series_smooth(back, [x.value, cotangent], [None, 1], roles=["even", "linear"], all_orders=True)
             for d, t in batch.terms.items():
                 origin = source_origin if d == batch.lead else product_origin(source_origin, t.origin)
-                cov.add_parts(e + d, [(value[0], par_mul(q, p), td) for value, q, td in t.parts()], origin)
+                cov.add_parts(e + d, [(value, par_mul(q, p), td) for value, q, td in t.parts()], origin)
 
         def radial() -> Series:
             rho = series_smooth(share, [x.value], [None], roles=["even"], all_orders=True)

@@ -259,10 +259,10 @@ class Series:
     def prune(self, window: Fraction = WINDOW) -> "Series":
         """Drop exactly-zero orders and orders more than ``window`` below the leading one (and, in an order that is a
         sum of parts, the parts that are exactly zero)."""
-        terms = {e: t for e, t in self.terms.items() if bool(torch.any(t.coef != 0))}
+        terms = {e: t for e, t in self.terms.items() if bool(t.coef.any())}
         for e, t in terms.items():
             if t.comps:
-                live = [(c, p, d) for c, p, d in t.comps if bool(torch.any(c != 0))]
+                live = [(c, p, d) for c, p, d in t.comps if bool(c.any())]
                 if len(live) < len(t.comps):
                     terms[e] = Term.of(live, t.origin)
         if terms:
