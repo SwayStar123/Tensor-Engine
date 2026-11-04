@@ -896,7 +896,6 @@ def test_arguments_are_checked():
 # ----- executed networks (slow): the shipped GraphModel with the engine's init, float64 ------------------------------
 
 
-
 @functools.lru_cache(maxsize=None)
 def zoo(depth, act):
     graph = mlp(depth=depth, act=act)

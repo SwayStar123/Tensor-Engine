@@ -18,8 +18,6 @@ from tensor_engine.graph import Graph
 from tensor_engine.torch_model import GraphModel, Shape
 
 ROOT = Path(__file__).resolve().parent.parent
-
-
 ALPHA = 1e-3                                                  # level of every binomial test below
 TOKENS = {1: torch.tensor([[3]]), 3: torch.tensor([[1, 4, 6]])}
 
@@ -77,7 +75,8 @@ def executed_in_child(name, depth, act, widths, seeds):
     child's alone, and other allocators ignore them)."""
     env = {**os.environ, "MALLOC_MMAP_MAX_": "0", "MALLOC_TRIM_THRESHOLD_": str(2**31 - 1), "PYTHONPATH": str(ROOT)}
     done = subprocess.run([sys.executable, "-m", "tests.min_width_checks", name, str(depth), act, str(seeds),
-                           *map(str, widths)], cwd=ROOT, env=env, capture_output=True, text=True, check=True)
+                           *map(str, widths)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=3600)
+    assert done.returncode == 0, done.stderr
     return {int(width): np.array(values) for width, values in json.loads(done.stdout).items()}
 
 
@@ -99,7 +98,7 @@ def reported_width_holds(act, name, factor, delta):
         assert not_rejected(fails, 100, delta), (act, name, width, fails)
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":       # the child of `executed_in_child`
     name, depth, act, seeds, *widths = sys.argv[1:]
     print(json.dumps({width: [executed_residual_rms(name, int(depth), act, int(width), seed)
                               for seed in range(int(seeds))] for width in widths}))
