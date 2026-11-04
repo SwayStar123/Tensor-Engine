@@ -54,12 +54,16 @@ def _counted(base_uses, uses=None):
 
 def _crossovers_follow_the_reading(d, graph, transform):
     """Each hidden use's change row carries its parameter's reading's crossovers (`read_rank`, declared counts), lifted by
-    none: Shampoo's filters are the param group's betas, SOAP has no per-lag response (`calculus.LAG_LIFT`)."""
+    none: Shampoo's filters are the param group's betas, SOAP has no per-lag response (`calculus.LAG_LIFT`), so past
+    step one they are step one's read at 1."""
     geometry = param_geometry(graph)
     for w in HIDDEN:
         expected = read_rank(geometry[w], transform).crossovers_at(w)
         assert set(expected) <= set(d.crossovers.get(("delta", w), ())), w
-        assert all(c.constant is None for c in expected if any(b.input == "uses" for b in c.base)), w
+        # L undetermined: step one's exact (constant 1), past it the same crossings read at 1 (constant None)
+        assert {(c.regime, c.constant) for c in expected} <= {("step one", 1.0), ("past step one", None)}, w
+        assert sorted((c.axis, c.holds, c.crossover) for c in expected if c.regime == "step one") == sorted(
+            (c.axis, c.holds, c.crossover) for c in expected if c.regime == "past step one"), w
 
 
 # ----- the derivation -------------------------------------------------------------------------------------------------

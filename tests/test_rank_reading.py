@@ -14,8 +14,9 @@ from tensor_engine import Mono, derive_for, parameterize, primitives
 from tensor_engine.claims import FLAT_UPDATE_ACTION
 from tensor_engine.assumptions import BALANCED_EXPOSURE
 from tensor_engine.calculus import (ADAM, LAG_LIFT, RANK_READING, Assignment, Chain, Elementwise, Grafted, Kronecker,
-                                    Orthogonal, Rotated, Sphere, Wrapper, _outer_products, lag_count, read_rank)
-from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT, crossovers
+                                    Orthogonal, Rotated, Sphere, Wrapper, _lifted_crossings, _outer_products, lag_count,
+                                    read_rank)
+from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT, BaseCount, crossovers
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
@@ -47,7 +48,17 @@ def _muon_lift(uses):
 GRID = 2 ** (np.arange(0, 24 * 64 + 1) / 64)       # ratios 1 .. 2^24 in steps of 2^(1/64): the oracle's resolution
 
 
-def _two_terms(r, e_r, fan, e_fan, derived, lift=lambda uses: 1.0):
+def _step_one(r, e_r, fan, e_fan, derived):
+    """[(holds, ratio)] bounding where ``derived`` holds along an axis, r = min(R, fan) of two monomial terms, closed
+    form."""
+    (b0, e0), (b1, e1) = sorted([(r, e_r), (fan, e_fan)], key=lambda t: (t[0], t[1]))
+    if e1 >= e0:
+        return [] if derived == e0 else [("below", 1.0)]
+    meet = (b1 / b0) ** (1 / float(e0 - e1))
+    return [("below", meet)] if derived == e0 else [("above", meet)] if derived == e1 else [("below", 1.0)]
+
+
+def _two_terms(r, e_r, fan, e_fan, derived, lift):
     """[(holds, ratio, constant)] bounding where the exponent ``derived`` holds along an axis, r = min(lift(R) R, fan)
     of two terms, scanned on `GRID`: the first stretch of ``derived`` ends in "below", the last starts with "above"; the
     constant the lift at the meeting (independent of the engine's bracketing)."""
@@ -74,35 +85,43 @@ def _expected(geometry, lift=None):
     """(rank, {(axis, holds, regime): (ratio, constant)}) of W's r = min(R, fan) (its two fans equal): R's regime where R
     is smaller at the base, else "full", with the derived exponent per axis the regime's min with the fan's. Step one
     reads R (constant 1); past it R is lift(R) R, and the more conservative of the two bounds holds per side; one
-    "any" where they coincide (``lift`` None: undetermined, the step-one bound read at 1, constant None, "any")."""
+    "any" where they coincide. ``lift`` None (undetermined): past step one, step one's bounds read at 1 (constant
+    None)."""
     r, fan = geometry.base_uses, geometry.base_fan_out
     assert geometry.base_read_fan_in == fan and geometry.read_fan_in == geometry.fan_out
     crossings = {}
     for axis in sorted(geometry.uses.axes | geometry.fan_out.axes):
         e_r, e_fan = geometry.uses.get(axis), geometry.fan_out.get(axis)
         derived = e_fan if r > fan else min(e_r, e_fan)
-        step = [(h, x, 1.0 if lift else None) for h, x, _ in _two_terms(r, e_r, fan, e_fan, derived)]
-        lifted = _two_terms(r, e_r, fan, e_fan, derived, lift) if lift else []
+        at_one = [(h, x, 1.0) for h, x in _step_one(r, e_r, fan, e_fan, derived)]
+        later = at_one + _two_terms(r, e_r, fan, e_fan, derived, lift) if lift else [(h, x, None) for h, x, _ in at_one]
         for holds, pick in (("above", max), ("below", min)):
-            first = [(x, constant) for h, x, constant in step if h == holds]
-            later = [(x, constant) for h, x, constant in step + lifted if h == holds]
-            first = pick(first, key=lambda pair: pair[0]) if first else None
-            later = pick(later, key=lambda pair: pair[0]) if later and lift else None
-            if first is not None:
-                crossings[axis, holds, "any" if later in (None, first) else "step one"] = first
-            if later not in (None, first):
-                crossings[axis, holds, "past step one"] = later
+            ones = [(x, constant) for h, x, constant in at_one if h == holds]
+            pasts = [(x, constant) for h, x, constant in later if h == holds]
+            one = pick(ones, key=lambda pair: pair[0]) if ones else None
+            past = pick(pasts, key=lambda pair: pair[0]) if pasts else None
+            if one is not None and one == past:
+                crossings[axis, holds, "any"] = one
+                continue
+            if one is not None:
+                crossings[axis, holds, "step one"] = one
+            if past is not None:
+                crossings[axis, holds, "past step one"] = past
     rank = "full" if r > fan else "one" if geometry.uses == ONE else geometry.uses
     return rank, crossings
 
 
 def _matches(found, expected):
-    """The derivation's rank crossovers {(axis, holds, regime): (ratio, constant)} against the oracle's, to its
-    resolution."""
+    """The derivation's rank crossovers {(axis, holds, regime): (ratio, constant)} against the oracle's: step one's
+    (and "any") exactly, past step one's to the oracle scan's resolution."""
     assert found.keys() == expected.keys()
     for key, (ratio, constant) in expected.items():
-        assert found[key][0] == pytest.approx(ratio, rel=2 ** (1 / 64) - 1), key
-        assert found[key][1] == (None if constant is None else pytest.approx(constant, rel=1e-2)), key
+        exact = key[2] != "past step one"
+        assert found[key][0] == pytest.approx(ratio, rel=1e-12 if exact else 2 ** (1 / 64) - 1), key
+        if constant is None or exact:
+            assert found[key][1] == constant, key
+        else:
+            assert found[key][1] == pytest.approx(constant, rel=1e-2), key
 
 
 def _read(geometry, lifted_by=Orthogonal()):
@@ -274,6 +293,9 @@ def test_the_above_side_keeps_the_later_of_the_step_one_and_lifted_crossings(fan
     first, above = reading.crossovers_at("W")
     assert (first.regime, first.crossover, first.constant) == ("step one", 50 / 4, 1.0)
     assert above.regime == "past step one" and first.applies(1) and not above.applies(1) and above.applies(2)
+    assert not first.applies(2)
+    with pytest.raises(ValueError, match="steps count from 1"):
+        first.applies(0)
     lift = _muon_lift(50)
     meets = min(lift * 50, fan_in)
     assert lift * 50 > 100 and above.holds == "above" and above.crossover == pytest.approx(meets / 4, rel=1e-12)
@@ -296,6 +318,29 @@ def test_a_lifted_crossing_along_rs_own_axis_solves_l_of_r_times_r():
     assert above.constant == pytest.approx(constant, rel=1e-2)
     x = above.crossover         # the meeting itself, to the bisection's precision
     assert 64 * x * x == pytest.approx(_muon_lift(16 * x) * 16 * x, rel=1e-9)
+
+
+def test_a_lifted_meeting_past_the_settled_r_is_in_closed_form_not_dropped():
+    """R = 2^20 n against a term 2^12 n^(5/4): lifted, they meet where L 2^20 x = 2^12 x^(5/4), past R = 2^40 (x near
+    2^32), where L is taken settled at L(2^40): x = (2^8 L(2^40))^4 exactly."""
+    n = Mono.of(width=1)
+    uses = BaseCount("uses", "uses", n, 2 ** 20)
+    fan = BaseCount("fan_in", "fan", Mono.of(width=Fraction(5, 4)), 2 ** 12)
+    (below,) = _lifted_crossings("width", Fraction(5, 4), (uses, fan), Orthogonal())
+    settled = lag_count(Orthogonal(), 2.0 ** 40)
+    assert below[0].holds == "below" and below[0].ratio == pytest.approx((2 ** 8 * settled) ** 4, rel=1e-9)
+    assert below[1] == settled and below[0].counts == (fan, uses)
+    with pytest.raises(ValueError, match="shrink along width"):
+        _lifted_crossings("width", Fraction(-1), (BaseCount("uses", "uses", Mono.of(width=-1), 64), fan), Orthogonal())
+
+
+def test_a_measurement_past_step_one_is_bounded_by_the_lifted_crossing_only_there():
+    """16 uses below the hidden fan (64), L 16 above it: the lift adds an "above" crossing along width past step one.
+    A step-1 measurement over ratios 1..4 crosses nothing; one through a later step crosses the lifted one."""
+    d = derive_for(_graph(FEW), Chain(Orthogonal(rank="auto")))
+    assert not d.crossed_along("width", (1, 2, 4), step=1).get(("delta", "W"))
+    (crossed,) = d.crossed_along("width", (1, 2, 4), step=2)[("delta", "W")]
+    assert (crossed.regime, crossed.holds) == ("past step one", "above") and crossed.crossover > 4
 
 
 def test_a_derived_exponent_on_no_stretch_holds_nowhere_past_the_base():

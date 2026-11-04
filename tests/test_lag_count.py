@@ -112,3 +112,16 @@ def test_soap_has_no_per_lag_response():
     t = 1 + soap.every
     runs = [_measured(soap, 1, (1, t), seed, CASES["shampoo"][1])[t] for seed in range(SEEDS)]
     assert min(runs) > 10 * _lift(shampoo, t, 1)
+
+
+@pytest.mark.parametrize("uses", [1, 2, 64, 1024])
+def test_muons_partial_lift_stays_between_step_one_and_the_stationary_lift(uses):
+    """A past-step-one crossover bounds steps 2..k with the stationary L (`Crossover.applies`), which needs every partial
+    L_t between L(1) = 1 and it. Muon's L_t is not monotone (at R = 2 the quintic maps step 2's two lags past step 3's:
+    L_2 = 1.71, L_3 = 1.29), but it stays within those bounds, here to four horizons."""
+    muon = Orthogonal()
+    stationary = lag_count(muon, uses)
+    partial = [_lift(muon, t, uses) for t in range(1, 4 * _horizon(muon, uses) + 1)]
+    assert partial[0] == 1.0 and all(1.0 <= x <= stationary * (1 + 1e-12) for x in partial)
+    if uses == 2:
+        assert partial[1] > partial[2]          # not monotone: the bound, not monotonicity, is what holds

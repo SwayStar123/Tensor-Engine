@@ -71,7 +71,7 @@ def test_a_fixed_fan_out_head_under_adam_has_the_sign_law_and_propagation_split_
     assert sign.min_ratio(0.5) == 0.0
     assert {key: set(found) for key, found in d.crossovers.items()} == {
         ("delta", "W1"): {first}, ("delta", "head"): {sign, split, first}}
-    assert d.crossovers_along("width", step=None) == d.crossovers and d.crossovers_along("depth", step=None) == {}
+    assert d.crossovers_along("width", step=1) == d.crossovers and d.crossovers_along("depth", step=1) == {}
 
 
 def test_the_closure_over_includes_a_dominated_input():

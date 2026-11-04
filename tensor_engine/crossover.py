@@ -77,11 +77,14 @@ class Crossover:
         if self.regime not in REGIMES:
             raise ValueError(f"crossover regime {self.regime!r}: one of {REGIMES}")
 
-    def applies(self, step: int | None) -> bool:
-        """Whether it bounds a measurement of the update at optimizer step ``step`` (or of the change through it): a
-        "step one" crossover only step 1's, a "past step one" one only later ones; None (the step not known): every
-        regime's."""
-        return self.regime == "any" or step is None or (self.regime == "step one") == (step == 1)
+    def applies(self, step: int) -> bool:
+        """Whether it bounds a measurement of the update at optimizer step ``step`` or of the change through it: a "step
+        one" crossover step 1's only, a "past step one" one later ones (its L the stationary one, which bounds steps 2
+        to k where the partial L_t lies between L(1) and it; a change through k includes step 1, whose crossing the
+        past-step-one one is the more conservative of)."""
+        if step < 1:
+            raise ValueError(f"crossover: optimizer step {step} (steps count from 1)")
+        return self.regime == "any" or (self.regime == "step one") == (step == 1)
 
     def min_ratio(self, tolerance: float) -> float | None:
         """The ratio along the axis above which this crossover alone moves the local slope by at most ``tolerance``

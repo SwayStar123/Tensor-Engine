@@ -349,15 +349,14 @@ class Derivation(DesiderataReport):
         along = {key: tuple(v for v in rests if v.excess.at(rates) > 0) for key, rests in self.unsound.items()}
         return {key: rests for key, rests in along.items() if rests}
 
-    def crossovers_along(self, axis: str, *, step: int | None) -> dict[tuple[str, str], tuple[Crossover, ...]]:
-        """`crossovers` along ``axis`` that bound a measurement of optimizer step ``step`` (`Crossover.applies`; None:
-        the step is not known, every regime's)."""
+    def crossovers_along(self, axis: str, *, step: int) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+        """`crossovers` along ``axis`` that bound a measurement of optimizer step ``step`` (`Crossover.applies`)."""
         along = {key: tuple(c for c in found if c.axis == axis and c.applies(step))
                  for key, found in self.crossovers.items()}
         return {key: found for key, found in along.items() if found}
 
     def crossed_along(self, axis: str, ratios: Sequence[float], *,
-                      step: int | None) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+                      step: int) -> dict[tuple[str, str], tuple[Crossover, ...]]:
         """The crossovers along ``axis`` a measurement of optimizer step ``step`` over ``ratios`` crosses
         (`crossovers_along`, `Crossover.crossed_by`): there the row's derived exponent does not hold, so it bounds
         nothing over them."""

@@ -1241,18 +1241,22 @@ LAG_LIFT = Stated(
     "sum_k a_k U_k V_k^T over lag k's R directions, a_k the outermost transform's per-lag amplitude "
     "(`Transform.lag_response`, from its declared filter and map), so the R term is L(R) R with "
     "L = sum_k a_k^2 / a_0(1)^2 (`lag_count`, stationary); the input-set cap is not lifted (every lag reads the same "
-    "inputs). The derived exponents hold where both the step-one and the lifted terms give them, so a rank crossing "
-    "is the more conservative of the two per side (the lift can also add one: R below a fan at the base but L R "
-    "above it); its constant is the L it was computed at (1 at step one), its counts unlifted. L depends on R (Muon's "
+    "inputs). Step one reads R exactly (L(1) = 1): its crossings bound a measurement of step 1. A measurement of a "
+    "later step, or of the change through it, is bounded per side by the more conservative of the step-one and the "
+    "lifted crossings (the lift can also add one: R below a fan at the base but L R above it): with the stationary L "
+    "this covers steps 2 to k where the partial L_t lies between L(1) and the stationary L (Muon's do, though not "
+    "monotonically: tests/test_lag_count.py), and a change through k includes step 1 (`Crossover.regime`, `applies`). A "
+    "crossing's constant is the L it was computed at (1 at step one), its counts unlifted. L depends on R (Muon's "
     "quintic reads 1 / sqrt(R)) and L(R) R is not monotone, so along an axis R grows on the lifted term's meetings "
-    "are bracketed on a grid of 2^(1/8) in the ratio, up to past the L = 1 meeting and R = 2^40 (where L is taken "
-    "settled), and refined by bisection: two meetings within one grid step are missed. The stationary sum spans many "
-    "lags, so the fresh-lag premise holds only while L R is below the term it is compared with: a lifted crossing is "
-    "where the lifted history first fills that term, the end of the premise, not a point past it. L is undetermined "
-    "(the step-one crossing, read at 1, `UNIT_CROSSOVER_CONSTANT`) where the outermost transform declares no per-lag "
-    "response: Shampoo (its filters are the param group's betas, unknown at derivation), SOAP, Sinkhorn, Sign(M), "
-    "grafts, Dual in a max of uses, and every wrapper but UnitRMS by shape. The betas move along batch and duration "
-    "with non-fixed memory, which `sde.parameter_schedules` refuses for a counted rank.")
+    "are bracketed on a grid of 2^(1/8) in the ratio up to R = 2^40 and refined by bisection (two meetings within "
+    "one grid step are missed); past 2^40 L is taken settled at its value there and the meeting is in closed form. "
+    "The stationary sum spans many lags, so the fresh-lag premise holds only while L R is below the term it is "
+    "compared with: a lifted crossing is where the lifted history first fills that term, the end of the premise. L is "
+    "undetermined where the outermost transform declares no per-lag response: Shampoo (its filters are the param "
+    "group's betas, unknown at derivation), SOAP, Sinkhorn, Sign(M), grafts, Dual in a max of uses, and every wrapper "
+    "but UnitRMS by shape; past step one its crossovers are then step one's read at 1 (`UNIT_CROSSOVER_CONSTANT`), a "
+    "crossing the lift would add unknown. The betas move along batch and duration with non-fixed memory, which "
+    "`sde.parameter_schedules` refuses for a counted rank.")
 
 
 @dataclass(frozen=True)
@@ -1283,25 +1287,24 @@ class RankReading:
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
         """The crossings as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives"), per
-        axis and side. Step one's (constant 1) bound step 1; past it, the more conservative of those and the lifted ones
-        (`_lifted_crossings`, constant the L they were computed at where R is one of their terms); one crossover of
-        regime "any" where the two coincide, and the step-one one, constant None (read at 1), where R is one of its
-        terms and L is undetermined."""
+        axis and side. Step one's (constant 1, exact: L(1) = 1) bound step 1; past it, the more conservative of those
+        and the lifted ones (`_lifted_crossings`, constant the L they were computed at where R is one of their terms);
+        one crossover of regime "any" where the two coincide. Where L is undetermined the past-step-one ones are step
+        one's read at 1 (constant None), a crossing the lift would add being unknown."""
         undetermined = self.lifted_by.lag_response(1, self.terms[0].base) is None
         out = []
         for axis, derived in self.derived:
-            step = [(c, None if undetermined and _reads_uses(c) else 1.0) for c in self.crossings if c.axis == axis]
-            lifted = [] if undetermined else list(_lifted_crossings(axis, derived, self.terms, self.lifted_by))
+            at_one = [c for c in self.crossings if c.axis == axis]
+            lifted = () if undetermined else _lifted_crossings(axis, derived, self.terms, self.lifted_by)
             for holds, pick in (("above", max), ("below", min)):
-                first = [pair for pair in step if pair[0].holds == holds]
-                later = [pair for pair in (*step, *lifted) if pair[0].holds == holds]
-                first = pick(first, key=lambda pair: pair[0].ratio) if first else None
-                later = pick(later, key=lambda pair: pair[0].ratio) if later and not undetermined else None
-                regimes = []
-                if first is not None:
-                    regimes.append((first, "any" if later in (None, first) else "step one"))
-                if later not in (None, first):
-                    regimes.append((later, "past step one"))
+                ones = [(c, 1.0) for c in at_one if c.holds == holds]
+                pasts = ([(c, None) for c, _ in ones] if undetermined
+                         else ones + [pair for pair in lifted if pair[0].holds == holds])
+                one = pick(ones, key=lambda pair: pair[0].ratio) if ones else None
+                past = pick(pasts, key=lambda pair: pair[0].ratio) if pasts else None
+                regimes = ([(one, "any")] if one is not None and one == past else
+                           [(pair, regime) for pair, regime in ((one, "step one"), (past, "past step one"))
+                            if pair is not None])
                 out += [Crossover(tensor, "delta", axis, RANK_READING.name, "alternatives", c.derived, c.other,
                                   c.counts, c.ratio, 1, constant, (), True, self.stated, holds, regime)
                         for (c, constant), regime in regimes]
@@ -1312,7 +1315,7 @@ def _reads_uses(crossing: RankCrossing) -> bool:
     return any(count.input == "uses" for count in crossing.counts)
 
 
-_SETTLED = 2.0 ** 40        # the R past which a lag lift is taken settled (Muon's: 1 to 1e-4 from R = 2^28)
+_SETTLED = 2.0 ** 40        # the R past which a lag lift is taken settled at its value there (`_lifted_crossings`)
 
 
 @functools.lru_cache(maxsize=None)
@@ -1325,9 +1328,13 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     midpoint. The first stretch of ``derived`` ends in a "below" crossing, the last starts with an "above" one."""
     uses, others = terms[0], terms[1:]
     e_r = float(uses.size.get(axis))
+    if e_r < 0:
+        raise ValueError(f"rank 'auto': the uses per step shrink along {axis} ({uses.size}); give the rank")
+    # past R = `_SETTLED` L is taken settled at its value there (Muon's: 1 to 1e-4 from R = 2^28)
+    settled = max(0.0, (math.log(_SETTLED) - math.log(uses.base)) / e_r) if e_r > 0 else math.inf
 
     def lift(s):            # L at the R of log ratio s (the use count's own, also where a smaller term caps it)
-        return lag_count(transform, uses.base * math.exp(e_r * s))
+        return lag_count(transform, uses.base * math.exp(e_r * min(s, settled)))
 
     def log_value(term, s):
         own = math.log(term.base) + float(term.size.get(axis)) * s
@@ -1350,10 +1357,10 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
             if slope != 0:
                 meetings[-gap(0.0) / slope] = math.exp(-gap(0.0) / slope)
             continue
-        settled = (math.log(_SETTLED) - math.log(uses.base)) / e_r
-        asymptote = 0.0 if slope == 0 else (math.log(other.base) - math.log(uses.base)) / -slope
-        grid = np.arange(0.0, max(settled, asymptote, 0.0) + 2 * step, step)
+        grid = np.append(np.arange(0.0, settled, step), settled)
         values = [gap(s) for s in grid]
+        if slope != 0 and (beyond := settled - values[-1] / slope) > settled:      # L settled: one closed-form meeting
+            meetings[beyond] = math.exp(beyond)
         for (s0, g0), (s1, g1) in zip(zip(grid, values), zip(grid[1:], values[1:])):
             if g0 == 0:
                 meetings[float(s0)] = math.exp(s0)

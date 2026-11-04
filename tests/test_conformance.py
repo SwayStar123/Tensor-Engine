@@ -183,6 +183,24 @@ def test_a_row_measured_below_its_rank_crossover_is_undetermined():
                                  crossed, g)
 
 
+def test_a_later_step_is_bounded_by_the_lifted_crossover_only():
+    """16 uses per step below the hidden fan (64) read R; past step one the momentum lifts it above the fan, adding an
+    "above" crossover along width (`calculus.LAG_LIFT`). A measurement of step 2 is undetermined on the rows resting on
+    it; the same rows at step 1 cross nothing and are compared."""
+    g = Graph()
+    hidden = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
+    g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"))
+    base, ratios = {"in": 64, "hidden": 64, "out": 64}, (1, 2, 4)
+    muon = _reading(MUON)
+    d = derive_for(validate.at_measurement(g, base, {}, batch=16, seq=1), muon)
+    later = d.crossed_along("width", ratios, step=2)
+    assert later and all(c.regime == "past step one" for found in later.values() for c in found)
+    assert not set(later) & set(d.crossed_along("width", ratios, step=1))
+    _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=16, seq=1, seeds=1,
+                                             step=2), later, g)
+
+
 def _assert_crossed_undetermined(checks, crossed, graph):
     """Each crossed row is reported undetermined with its crossovers (and never passes); every other row is still
     checked against its derived exponent."""

@@ -446,7 +446,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 
 def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None = None,
                 base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
-                **kwargs) -> list[Check]:
+                step: int = 1, **kwargs) -> list[Check]:
     """Compare engine exponents with measured GraphModel slopes along one axis.
 
     Args:
@@ -457,6 +457,7 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
         base: Base sizes for width-like dimensions.
         base_depth: Base sizes for depth axes.
         gradient_scale: Init-independent or training-correlated gradient assumption.
+        step: The optimizer update measured (:func:`measure`'s); it selects the crossovers that bound it.
         **kwargs: CPU measurement options accepted by :func:`measure`.
 
     Returns:
@@ -473,14 +474,14 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
     correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded literally,
     whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
-    d, rules, data = measure(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
+    d, rules, data = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
     return _checks(d.graph, d, rules, optimizer, axis, ratios, data, gradient_scale,
                    init_independent_of=kwargs.get("init_independent_of", ("depth",)),
-                   positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", SEQ), step=kwargs.get("step", 1))
+                   positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", SEQ), step=step)
 
 
 def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
-            init_independent_of, positions, seq, step: int | None) -> list[Check]:
+            init_independent_of, positions, seq, step: int) -> list[Check]:
     """Fit measurements and compare them with a derivation (shared by both torch executors); ``step``: the last
     optimizer step the measured change covers (`Derivation.crossed_along`)."""
     keys = set(data[ratios[0]])
@@ -844,7 +845,7 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
     return {(c.quantity, c.name) for c in checks}
 
 
-def compare(graph, derivation: Derivation, axis: str, ratios, data, *, step: int | None) -> list[Check]:
+def compare(graph, derivation: Derivation, axis: str, ratios, data, *, step: int) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): value}}) of the change
     through optimizer step ``step``, against the derivation at its own gradient scale."""
     return _checks(graph, derivation, None, None, axis, ratios, data, derivation.assumptions.gradient_scale,
