@@ -436,9 +436,11 @@ _READS = ("as `_PROFILE`, seen from a read's output: its gradient is its layer's
 # finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)
 HEAD_CHANGE = ("the head's per-step change approaches its width-independent limit only from below at these small "
                "widths (as an MLP's readout does, flat by width ~1000)")
-# unexplained (docs/todo.md): an observation without a mechanism, attached only where it is seen
-FINAL_GAIN_UNEXPLAINED = ("the final norm gain's gradient measures 0.25-0.5 below its exponent at these sizes; "
-                          "unexplained")
+FINAL_GAIN_MEAN = ("the final norm gain's gradient has a mean over random targets (smaller logits lower the expected "
+                   "loss): sigma_head^2 (1 - 1/V) per position (Stein on the head), coherent over the B T positions "
+                   "where the CLT part is not, at ms ratio R = B T l^2 (1 - 1/V) / n to it (l the logits' RMS: n^-2 "
+                   "under the head's init); the slope bends toward 2x the exponent where R is O(1) (B T >= 32 at n 32, "
+                   "tests/test_conformance.py `test_final_gain_gradient_mean_bends_its_width_slope`)")
 
 
 # the profile's entries seen beyond the allowance, listed: no structural set reproduces them (every block tensor is
@@ -459,5 +461,5 @@ def _deviations() -> tuple:
     return (tuple(Deviation("delta", name, "lower", _TRANSIENT, axis="depth") for name in changing)
             + tuple(Deviation(q, name, "lower", _PROFILE, axis="depth") for q, name in PROFILED)
             + (Deviation("grad", "read_mlp0", "upper", _READS, axis="depth"),
-               Deviation("param", "ln_f", "upper", FINAL_GAIN_UNEXPLAINED, axis="width"),
+               Deviation("param", "ln_f", "upper", FINAL_GAIN_MEAN, axis="width"),
                Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width")))

@@ -480,10 +480,10 @@ ROUTER_RANK = ("Muon at 32 positions per step: the router's gradient has rank <=
 def moe_deviations():
     """The deviations of `Route`'s case (`validate.Deviation`)."""
     from ..validate import Deviation
-    from .depth_read import FINAL_GAIN_UNEXPLAINED
+    from .depth_read import FINAL_GAIN_MEAN
     return (*(Deviation("delta", name, "lower", SWITCHING, axis="experts")
               for name in ("routed", "moe", "res", "ln_f")),
-            Deviation("param", "ln_f", "upper", FINAL_GAIN_UNEXPLAINED, axis="width"),
+            Deviation("param", "ln_f", "upper", FINAL_GAIN_MEAN, axis="width"),
             *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts") for name in ("W_down", "glu")),
             Deviation("delta", "scores", "lower", ROUTER_RANK, axis="experts"))
 
