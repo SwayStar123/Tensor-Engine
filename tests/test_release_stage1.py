@@ -169,16 +169,22 @@ def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
     assert seen["arm"] == "engine"
 
 
-def _run_coord(tmp_path, widths, steps, seeds=1, pilot=False, **patches):
-    """coord.main on llama (CPU) with ``patches`` on coord; (exit code, JSON)."""
+def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
+    """coord.main on llama (CPU) with ``patches`` on coord and the ``seeding`` flags; (exit code, output path)."""
     out = tmp_path / "coord.json"
-    args = ["--arch", "llama", "--widths", widths, "--steps", str(steps), "--out", str(out), "--device", "cpu"]
-    args += ["--pilot"] if pilot else ["--seeds", str(seeds)]
+    args = ["--arch", "llama", "--widths", widths, "--steps", str(steps), "--out", str(out), "--device", "cpu", *seeding]
     with pytest.MonkeyPatch.context() as patch:
         for name, value in patches.items():
             patch.setattr(coord, name, value)
         patch.setattr("sys.argv", ["coord", *args])
-        code = coord.main()
+        return coord.main(), out
+
+
+def _run_coord(tmp_path, widths, steps, seeds=1, pilot=False, count=None, **patches):
+    """_invoke_coord as a pilot, at the seed count in the JSON file ``count``, or as a diagnostic at 1..seeds; (exit
+    code, JSON)."""
+    seeding = ["--pilot"] if pilot else ["--count", str(count)] if count else ["--seeds", str(seeds)]
+    code, out = _invoke_coord(tmp_path, widths, steps, seeding, **patches)
     return code, json.loads(out.read_text())
 
 
@@ -223,8 +229,9 @@ def test_coord_compares_every_arm_with_its_own_derived_exponents(coord_run):
     assert result["issues"]["sp"] and not result["issues"]["engine"]
     assert result["conformance_failures"] == []
     assert result["conformance_unmeasurable"] == "ValueError: delta keymask: non-finite or negative RMS"
-    assert result["passed"] is all(row["passed"] or row["reported"] for row in result["criteria"])
-    assert code == int(not result["passed"])
+    assert result["kind"] == "diagnostic" and result["passed"] is None
+    assert result["checks_passed"] is all(row["passed"] or row["reported"] for row in result["criteria"])
+    assert code == int(not result["checks_passed"])
 
 
 @pytest.mark.parametrize("power", [1.0, 0.3])
@@ -245,7 +252,7 @@ def test_coord_low_side_fails_an_engine_arm_whose_update_vanishes_with_width(tmp
     changes = [row for row in result["criteria"] if row["quantity"] == "delta"]
     assert changes and all(row["upper"] and row["low_side"] for row in changes)
     assert all(not fit["passed"] for row in changes for fit in row["low_side"])
-    assert result["passed"] is False and code == 1
+    assert result["checks_passed"] is False and code == 1
 
 
 def test_coord_fails_an_undetermined_prediction(tmp_path):
@@ -260,7 +267,7 @@ def test_coord_fails_an_undetermined_prediction(tmp_path):
     row = _row(result, "mup", "delta", "out.weight")
     assert row["undetermined"] == "the derivation's delta exponent is None" and row["predicted"] is None
     assert math.isfinite(row["measured"])    # only the comparison is impossible
-    assert row["passed"] is False and result["passed"] is False and code == 1
+    assert row["passed"] is False and result["checks_passed"] is False and code == 1
 
 
 def _derivation(arm):
@@ -534,7 +541,7 @@ def test_coord_fails_a_result_missing_an_arms_rows(tmp_path):
     code, result = _run_coord(tmp_path, "128,256", 1, 3, criteria=without_engine_delta,
                               engine_conformance=lambda cfg, **options: {})
     assert result["criteria"] and all(row["passed"] for row in result["criteria"])
-    assert result["passed"] is False and code == 1
+    assert result["checks_passed"] is False and code == 1
 
 
 _CRITERIA = coord.criteria    # `_all_pass` replaces coord.criteria
@@ -545,24 +552,77 @@ def _all_pass(arm, derivation, widths, rms):
             for row in _CRITERIA(arm, derivation, widths, rms)]
 
 
-@pytest.mark.parametrize("seeds, verdict", [(1, False), (coord.SEEDS["llama"], True)])
-def test_coord_passes_only_at_the_registered_seed_count(tmp_path, capsys, seeds, verdict):
-    """Every row passes at both counts: only the registered 1..SEEDS[arch] is a gate verdict."""
-    code, result = _run_coord(tmp_path, "128,256", 1, seeds, ARMS=("engine",), criteria=_all_pass,
-                              engine_conformance=lambda cfg, **options: {})
+def _count_file(tmp_path, widths=(128, 256), steps=1, arch="llama", seeds=2):
+    path = tmp_path / "llama.count.json"
+    path.write_text(json.dumps({"arch": arch, "widths": list(widths), "steps": steps, "seeds": seeds}))
+    return path
+
+
+_ALL_PASS = dict(ARMS=("engine",), criteria=_all_pass, engine_conformance=lambda cfg, **options: {})
+
+
+def test_coord_at_a_count_and_the_registered_widths_is_the_gate(tmp_path, capsys):
+    """Every row passes: a --count run at WIDTHS and STEPS is the gate, at the count's seeds."""
+    code, result = _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path), WIDTHS=(128, 256), STEPS=1,
+                              **_ALL_PASS)
     assert all(row["passed"] for row in result["criteria"])
-    assert result["seeds"] == list(range(1, seeds + 1)) and result["pilot"] is False
-    assert result["passed"] is verdict and code == int(not verdict)
-    assert ("not a gate verdict" in capsys.readouterr().out) is not verdict
+    assert result["kind"] == "gate" and result["seeds"] == [1, 2]
+    assert result["checks_passed"] is True and result["passed"] is True and code == 0
+    out = capsys.readouterr().out
+    assert "gate: PASS at seeds 1..2" in out and "no verdict" not in out
+
+
+@pytest.mark.parametrize("registered, steps", [((128, 256, 512), 1), ((128, 256), 2)])
+def test_coord_at_a_count_elsewhere_is_a_cpu_check_without_a_verdict(tmp_path, capsys, registered, steps):
+    """The run's widths or steps differ from the registered ones."""
+    code, result = _run_coord(tmp_path, "128,256", steps, count=_count_file(tmp_path, steps=steps), WIDTHS=registered,
+                              STEPS=1, **_ALL_PASS)
+    assert result["kind"] == "CPU check" and result["seeds"] == [1, 2]
+    assert result["checks_passed"] is True and result["passed"] is None and code == 0
+    assert "CPU check: PASS at seeds 1..2" in (out := capsys.readouterr().out) and "no verdict" in out
+
+
+def test_coord_at_a_count_fails_when_a_check_fails(tmp_path):
+    def failing(arm, derivation, widths, rms):
+        return [{**row, "upper": False} for row in _all_pass(arm, derivation, widths, rms)]
+
+    code, result = _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path), WIDTHS=(128, 256), STEPS=1,
+                              **{**_ALL_PASS, "criteria": failing})
+    assert result["kind"] == "gate" and result["checks_passed"] is False and result["passed"] is False and code == 1
+
+
+def test_coord_diagnostic_is_no_verdict_even_at_the_registered_widths(tmp_path, capsys):
+    code, result = _run_coord(tmp_path, "128,256", 1, 2, WIDTHS=(128, 256), STEPS=1, **_ALL_PASS)
+    assert result["kind"] == "diagnostic" and result["seeds"] == [1, 2]
+    assert result["checks_passed"] is True and result["passed"] is None and code == 0
+    assert "diagnostic: PASS at seeds 1..2" in (out := capsys.readouterr().out) and "no verdict" in out
+
+
+@pytest.mark.parametrize("changes", [{"widths": [128, 512]}, {"arch": "deepseek"}, {"steps": 2},
+                                     {"seeds": None, "reasons": ["a = 0.0"]}, {"seeds": 1}])
+def test_coord_refuses_a_count_that_supports_no_gate_at_this_run(tmp_path, changes):
+    count = _count_file(tmp_path)
+    count.write_text(json.dumps({**json.loads(count.read_text()), **changes}))
+    with pytest.raises(SystemExit) as exit_info:
+        _invoke_coord(tmp_path, "128,256", 1, ["--count", str(count)], **_ALL_PASS)
+    assert exit_info.value.code == 2
+    assert not (tmp_path / "coord.json").exists()
 
 
 def test_coord_pilot_runs_the_pilot_seeds_without_a_verdict(tmp_path):
     conformance = []
     code, result = _run_coord(tmp_path, "128,256", 1, None, ARMS=("engine",), pilot=True,
                               engine_conformance=lambda cfg, **options: conformance.append(cfg) or {})
-    assert result["pilot"] is True and result["seeds"] == list(coord.PILOT_SEEDS)
-    assert result["passed"] is None and code == 0 and not conformance
+    assert result["kind"] == "pilot" and result["seeds"] == list(coord.PILOT_SEEDS)
+    assert result["passed"] is None and result["checks_passed"] is None and code == 0 and not conformance
     assert result["conformance_unmeasurable"] == "not run: a pilot"
+
+
+def test_coord_needs_exactly_one_of_pilot_count_or_seeds(tmp_path):
+    for seeding in ([], ["--pilot", "--seeds", "2"]):
+        with pytest.raises(SystemExit) as exit_info:
+            _invoke_coord(tmp_path, "128,256", 1, seeding)
+        assert exit_info.value.code == 2
 
 
 def test_coord_trains_every_objective_the_graph_takes_as_a_loss_input():

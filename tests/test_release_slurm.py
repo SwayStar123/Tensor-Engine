@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -859,3 +860,119 @@ def test_advance_follow_up_writes_stopped_with_the_failing_command(cluster_with_
     assert result.returncode != 0
     stopped = (root / "advance" / "STOPPED").read_text()
     assert "follow-up 900 exited with status 3" in stopped and "sbatch" in stopped
+
+
+def test_stage1a_queues_one_coord_chain_per_model_and_no_bare_coord_run(cluster_with_venv):
+    result, _ = _login(cluster_with_venv, ["stage1a.sh", "--dry-run"])
+    assert result.returncode == 0, result.stderr[-2000:]
+    env = cluster_with_venv["env"]
+    tasks = (Path(env["RELEASE_ROOT"]) / "configs" / "small" / "stage1a.tasks").read_text().splitlines()
+    python = shlex.quote(f"{env['RELEASE_VENV']}/bin/python")
+    assert [task for task in tasks if "experiments.release.train" not in task] == [
+        f"bash experiments/release/slurm/coord_chain.sh {arch} {env['RELEASE_ROOT']}/coord {python}"
+        for arch in ("llama", "deepseek")]
+
+
+def _chain(tmp_path, seeds_exit):
+    """coord_chain.sh llama on a stub python that logs its arguments and writes the --out file it is given; the seeds call exits ``seeds_exit``."""
+    log = tmp_path / "python.log"
+    stub = _script(tmp_path / "stub_python", "\n".join([
+        "#!/bin/bash",
+        f'echo "$*" >>{shlex.quote(str(log))}',
+        f"[[ $2 == experiments.release.seeds ]] && code={seeds_exit} || code=0",
+        "while (( $# )); do",
+        '    [[ $1 == --out ]] && mkdir -p "$(dirname "$2")" && echo "{}" >"$2"',
+        "    shift",
+        "done",
+        "exit $code",
+        "",
+    ]))
+    result = subprocess.run(
+        [shutil.which("bash"), str(SLURM / "coord_chain.sh"), "llama", str(tmp_path / "coord"), str(stub)],
+        text=True, capture_output=True, cwd=ROOT,
+    )
+    return result, log.read_text().splitlines()
+
+
+def test_coord_chain_runs_the_pilot_then_the_seed_count_then_the_gate(tmp_path):
+    result, calls = _chain(tmp_path, seeds_exit=0)
+    coord_dir = tmp_path / "coord"
+    assert result.returncode == 0, result.stderr
+    assert calls == [
+        f"-m experiments.release.coord --arch llama --pilot --out {coord_dir}/llama.pilot.json",
+        f"-m experiments.release.seeds {coord_dir}/llama.pilot.json --out {coord_dir}/llama.count.json",
+        f"-m experiments.release.coord --arch llama --count {coord_dir}/llama.count.json --out {coord_dir}/llama.json",
+    ]
+
+
+def test_coord_chain_stops_before_the_gate_when_the_pilot_supports_no_seed_count(tmp_path):
+    result, calls = _chain(tmp_path, seeds_exit=1)
+    coord_dir = tmp_path / "coord"
+    assert result.returncode == 1
+    assert [call.split()[1] for call in calls] == ["experiments.release.coord", "experiments.release.seeds"]
+    assert (coord_dir / "llama.count.json").exists() and not (coord_dir / "llama.json").exists()
+
+
+def _chain_task(tmp_path, stub_body, directory):
+    """The stage1a task line for llama, started as pack.sbatch starts a task (`setsid bash -c "exec $command"`, its own
+    process group), on a stub python made of ``stub_body``; (process, stub log)."""
+    log = tmp_path / "python.log"
+    stub = _script(tmp_path / "stub_python", "\n".join([
+        "#!/bin/bash",
+        f"{{ printf '%s|' \"$CHAIN_MARK\"; printf '[%s]' \"$@\"; echo; }} >>{shlex.quote(str(log))}",
+        stub_body,
+        'while (( $# )); do [[ $1 == --out ]] && mkdir -p "$(dirname "$2")" && echo "{}" >"$2"; shift; done',
+        "",
+    ]))
+    prefix = f"env CHAIN_MARK=1 {shlex.quote(str(stub))}"
+    command = f"bash experiments/release/slurm/coord_chain.sh llama {shlex.quote(str(directory))} {prefix}"
+    process = subprocess.Popen([shutil.which("bash"), "-c", f"exec {command}"], text=True, cwd=ROOT,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    return process, log
+
+
+def test_coord_chain_passes_every_argument_intact_through_pack_sbatchs_exec_and_a_multi_word_prefix(tmp_path):
+    directory = tmp_path / "a dir" / "coord"
+    process, log = _chain_task(tmp_path, "", directory)
+    _, stderr = process.communicate(timeout=60)
+    assert process.returncode == 0, stderr
+    assert log.read_text().splitlines() == [
+        f"1|[-m][experiments.release.coord][--arch][llama][--pilot][--out][{directory}/llama.pilot.json]",
+        f"1|[-m][experiments.release.seeds][{directory}/llama.pilot.json][--out][{directory}/llama.count.json]",
+        f"1|[-m][experiments.release.coord][--arch][llama][--count][{directory}/llama.count.json][--out]"
+        f"[{directory}/llama.json]",
+    ]
+
+
+def test_coord_chain_stops_before_the_seed_count_when_the_pilot_fails(tmp_path):
+    process, log = _chain_task(tmp_path, '[[ $5 == --pilot ]] && exit 7', tmp_path / "coord")
+    process.communicate(timeout=60)
+    assert process.returncode == 7
+    assert [line.split("[")[2] for line in log.read_text().splitlines()] == ["experiments.release.coord]"]
+    assert not (tmp_path / "coord" / "llama.count.json").exists()
+
+
+def test_coord_chain_exits_three_when_its_process_group_gets_usr1(tmp_path):
+    """pack.sbatch's time-limit signal: the chain must report a requeue, not the stub's signal death."""
+    process, log = _chain_task(tmp_path, "sleep 60", tmp_path / "coord")
+    deadline = time.time() + 30
+    while not log.exists() and time.time() < deadline:
+        time.sleep(0.05)
+    assert log.exists()
+    os.killpg(process.pid, signal.SIGUSR1)
+    process.communicate(timeout=30)
+    assert process.returncode == 3
+    assert len(log.read_text().splitlines()) == 1
+
+
+def test_stage1a_tasks_are_each_packed_into_exactly_one_array_element(cluster_with_venv):
+    result, _ = _login(cluster_with_venv, ["stage1a.sh", "--dry-run"])
+    assert result.returncode == 0, result.stderr[-2000:]
+    tasks = Path(cluster_with_venv["env"]["RELEASE_ROOT"]) / "configs" / "small" / "stage1a.tasks"
+    lines = [line for line in tasks.read_text().splitlines() if line.strip() and not line.startswith("#")]
+    count, elements = (int(word) for word in re.search(r"(\d+) tasks in (\d+) array elements", result.stdout).groups())
+    assert count == len(lines) and elements == -(-count // 4)
+    packed = [command for index in range(elements) for _, command in commands(tasks, index, 4)]
+    assert packed == lines
+    assert commands(tasks, elements, 4) == []
+    assert sum("coord_chain.sh" in command for command in packed) == 2

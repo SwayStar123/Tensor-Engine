@@ -341,48 +341,93 @@ def _coord_result(arms=("sp", "mup", "engine")):
             for arm in arms for quantity in ("forward", "delta") for tensor in ("blocks.stream", "out.weight")]
     return {"arch": "llama", "widths": [128, 256], "steps": 10, "criteria": rows, "issues": {},
             "gated": {arm: ["blocks.stream", "out.weight"] for arm in ("sp", "mup", "engine")},
-            "conformance_failures": [], "conformance_unmeasurable": None, "passed": True}
+            "conformance_failures": [], "conformance_unmeasurable": None, "kind": "gate", "checks_passed": True,
+            "passed": True, "seeds": [1, 2]}
+
+
+def _write_coord(root, arch, result, count=2):
+    """``arch``'s coord JSON and, unless ``count`` is None, the count file the gate run would have been given."""
+    (root / "coord").mkdir(exist_ok=True)
+    (root / "coord" / f"{arch}.json").write_text(json.dumps(result))
+    if count is not None:
+        (root / "coord" / f"{arch}.count.json").write_text(
+            json.dumps({"arch": arch, "widths": [128, 256], "steps": 10, "seeds": count}))
 
 
 def test_gate_1a1_pass_fail_and_missing(tmp_path):
     assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"
-    (tmp_path / "coord").mkdir()
     for arch in ("llama", "deepseek"):
-        (tmp_path / "coord" / f"{arch}.json").write_text(json.dumps(_coord_result()))
+        _write_coord(tmp_path, arch, _coord_result())
     assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
-    (tmp_path / "coord" / "llama.json").write_text(json.dumps({"passed": False}))
+    _write_coord(tmp_path, "llama", {**_coord_result(), "passed": False})
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+@pytest.mark.parametrize("changes, count", [
+    ({"seeds": [1, 2, 3]}, 5), ({"seeds": [1, 2, 3]}, 2), ({"seeds": None}, 2), ({"widths": [128, 512]}, 2),
+    ({"widths": [128, 256, 512]}, 2), ({}, None)])
+def test_gate_1a1_fails_a_gate_result_not_run_at_its_count_files_seeds_and_widths(tmp_path, changes, count):
+    """Every row passes: only the missing or mismatching count file fails it."""
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    result = {**_coord_result(), **changes}
+    _write_coord(tmp_path, "llama", result, count)
+    assert result["passed"] is True and all(row["passed"] for row in result["criteria"])
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+def test_gate_1a1_passes_a_gate_result_at_its_count_files_seeds_and_widths(tmp_path):
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    _write_coord(tmp_path, "llama", {**_coord_result(), "seeds": [1, 2, 3, 4, 5]}, 5)
+    assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
+
+
+def test_gate_1a1_fails_a_pilot_that_supports_no_seed_count_and_misses_without_either_file(tmp_path):
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"    # neither llama file exists
+    (tmp_path / "coord" / "llama.count.json").write_text(json.dumps({"seeds": None, "reasons": ["a = 0.0"]}))
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"    # the chain ended at the count: no coord JSON follows
+
+
+def test_gate_1a1_does_not_let_a_supported_count_stand_in_for_the_gate_run(tmp_path):
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    (tmp_path / "coord" / "llama.count.json").write_text(json.dumps({"seeds": 5, "effects": []}))
+    assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"
+
+
+def test_gate_1a1_fails_a_cpu_check_whose_checks_all_passed(tmp_path):
+    """A CPU check (--count at other widths or steps) has no verdict: passed is None."""
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    _write_coord(tmp_path, "llama", {**_coord_result(), "kind": "CPU check", "checks_passed": True, "passed": None})
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
 @pytest.mark.parametrize("incomplete", ["arm", "quantity", "tensor"])
 def test_gate_1a1_fails_a_coord_result_missing_an_arm_quantity_or_tensor(tmp_path, incomplete):
     """An existing but incomplete file is a failed run (coord never reruns over its output), so FAIL, not MISSING."""
-    (tmp_path / "coord").mkdir()
-    (tmp_path / "coord" / "deepseek.json").write_text(json.dumps(_coord_result()))
+    _write_coord(tmp_path, "deepseek", _coord_result())
     result = _coord_result(("sp", "engine")) if incomplete == "arm" else _coord_result()
     if incomplete == "quantity":
         result["criteria"] = [row for row in result["criteria"] if row["quantity"] == "forward"]
     if incomplete == "tensor":
         result["criteria"] = [row for row in result["criteria"] if row["tensor"] != "out.weight" or row["arm"] != "mup"]
-    (tmp_path / "coord" / "llama.json").write_text(json.dumps(result))
+    _write_coord(tmp_path, "llama", result)
     assert result["passed"] is True and all(row["passed"] for row in result["criteria"])
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
 def test_gate_1a1_passes_reported_baseline_rows_but_not_a_reported_engine_row(tmp_path):
     """Reported rows (`coord.UNSOUND_REPORTED` arms resting on violated requirements) do not fail the gate."""
-    (tmp_path / "coord").mkdir()
-    (tmp_path / "coord" / "deepseek.json").write_text(json.dumps(_coord_result()))
+    _write_coord(tmp_path, "deepseek", _coord_result())
     result = _coord_result()
     for row in result["criteria"]:
         if row["arm"] == "sp":
             row.update(passed=False, reported=True)
-    (tmp_path / "coord" / "llama.json").write_text(json.dumps(result))
+    _write_coord(tmp_path, "llama", result)
     assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
     for row in result["criteria"]:
         if row["arm"] == "engine":
             row.update(passed=False, reported=True)
-    (tmp_path / "coord" / "llama.json").write_text(json.dumps(result))
+    _write_coord(tmp_path, "llama", result)
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 

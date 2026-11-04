@@ -1,4 +1,4 @@
-"""Gate 1a.1's power rule: each model's seed count from its pilot run (`coord.py --pilot`)."""
+"""Gate 1a.1's power rule: each model's seed count from its pilot run (`coord.py --pilot`), for `coord.py --count`."""
 
 import argparse
 import json
@@ -55,14 +55,21 @@ def seed_count(rows):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("pilot", help="a coord.py --pilot JSON")
-    pilot = json.loads(Path(parser.parse_args().pilot).read_text())
-    if not (pilot.get("pilot") is True and pilot["seeds"] == list(PILOT_SEEDS)):
-        print(f"not a pilot run (coord.py --pilot, seeds {list(PILOT_SEEDS)}): seeds {pilot['seeds']}")
-        return 1
-    seeds, effects = seed_count(pilot["criteria"])
-    if pilot["missing"] or not all(pilot["gated"].values()):
+    parser.add_argument("pilot", type=Path, help="a coord.py --pilot JSON")
+    parser.add_argument("--out", type=Path, required=True, help="the count for coord.py --count, or why there is none")
+    args = parser.parse_args()
+    pilot = json.loads(args.pilot.read_text())
+    if not (pilot.get("kind") == "pilot" and pilot["seeds"] == list(PILOT_SEEDS)):
+        seeds, effects = None, [f"not a pilot run (coord.py --pilot, seeds {list(PILOT_SEEDS)}): {pilot.get('kind')}, "
+                                f"seeds {pilot['seeds']}"]
+    elif pilot["missing"] or not all(pilot["gated"].values()):
         seeds, effects = None, [f"gated rows missing from the pilot: {pilot['missing']}; gated {pilot['gated']}"]
+    else:
+        seeds, effects = seed_count(pilot["criteria"])
+    count = {"arch": pilot["arch"], "widths": pilot["widths"], "steps": pilot["steps"], "pilot": str(args.pilot),
+             "seeds": seeds, **({"reasons": effects} if seeds is None else {"effects": effects})}
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(count, indent=2) + "\n")
     if seeds is None:
         for reason in effects:
             print(f"pilot cannot support the power rule: {reason}")
@@ -75,7 +82,7 @@ def main():
               f"(a/spread {e['a'] / e['spread']:.2f}): power {e['power']:.3f} at {seeds} seeds, {below} at "
               f"{seeds - 1}" + ("; FAILS in the pilot at any seed count (upper check or lack-of-fit F)"
                                 if e["fails_regardless"] else ""))
-    print(f"{pilot['arch']}: seed count {seeds}")
+    print(f"{pilot['arch']}: seed count {seeds} at widths {pilot['widths']}, {pilot['steps']} steps")
     return 0
 
 
