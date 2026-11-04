@@ -20,7 +20,7 @@ a small-ball bound for $q_0$; (b) $\sum_j|g_j|\ge c\|q\|_2\|h\|_2$.
 No coefficient reads (a) or (b); (b) matters only for "the gain moves the loss linearisation by $\Theta(\eta)$"
 (findings 2026-10-07), which the engine does not output. Before this note the engine read the damped step bound as
 attained without stating it: `ADAM_STEP_BOUND` is an upper bound with empty `unattained`, and
-`solve._unattained_gradients` / `_attained_change` mark an update attained whenever its gradient is. The stated
+`solve.unattained_gradients` / `_attained_change` mark an update attained whenever its gradient is. The stated
 `non-lazy tensors` desideratum constrains exponents only; it is not (A1). (A1) is now stated (§5).
 
 ## 1. Premise (a) fails whenever the trained cross-entropy gap is Θ(1) (proved)

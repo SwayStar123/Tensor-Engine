@@ -3,7 +3,7 @@
 A derived exponent is a two-sided prediction unless the rule that produced it took a bound the derivation does not
 claim attained. Three such places, all read from the derivation's structure:
   * an unattained claim (`Claim.unattained`): a change resting on it above its attained part
-    (`Derivation.attained_delta`) and a gradient no attained backward path reaches (`solve._unattained_gradients`) are
+    (`Derivation.attained_delta`) and a gradient no attained backward path reaches (`solve.unattained_gradients`) are
     upper bounds;
   * a coherent depth sum: along an axis its block count grows on, a residual stream's change whose grown channel (the
     blocks' updates and grown maps, summed aligned over the L blocks, `rules.depth_coherence`) exceeds its independent
@@ -20,7 +20,7 @@ from . import primitives
 from .assumptions import GROWN_MAP_ATTAINMENT, Stated
 from .exponents import Mono
 from .rules import Channel
-from .solve import _unattained_gradients
+from .solve import unattained_gradients
 
 UPPER, LOWER = "upper", "lower"     # the measured slope may fall below / rise above the exponent
 
@@ -37,18 +37,29 @@ def bounds(d, grads, axis: str, first_one_use_step: bool) -> dict[tuple[str, str
     """(quantity, name) -> its `Bound` along ``axis``: the exponents that are one-sided there, changes of ``d`` and
     gradients of ``grads`` (``d`` at the gradient scale compared). ``first_one_use_step``: the update compared is the
     first, with one use (a rank-one gradient)."""
-    found = {**_gradients(grads), **_depth_sums(d, axis), **_unattained(d, axis)}
-    if first_one_use_step:
-        for key, bound in _rank_one_lift(d, axis).items():
-            if key in found and found[key].side != bound.side:
-                raise ValueError(f"{key}: bounded on both sides ({found[key].why}; {bound.why})")
-            found[key] = bound
+    found: dict[tuple[str, str], Bound] = {}
+    for more in (_gradients(grads), _depth_sums(d, axis), _unattained(d, axis),
+                 _rank_one_lift(d, axis) if first_one_use_step else {}):
+        for key, bound in more.items():
+            found[key] = _merged(key, found[key], bound) if key in found else bound
     return found
+
+
+def _merged(key, a: Bound, b: Bound) -> Bound:
+    """One bound from two on the same side, their reasons joined; opposite sides, or two different assumptions or
+    floors, raise."""
+    if a.side != b.side:
+        raise ValueError(f"{key}: bounded on both sides ({a.why}; {b.why})")
+    for field in ("stated", "floor"):
+        if None not in (getattr(a, field), getattr(b, field)) and getattr(a, field) != getattr(b, field):
+            raise ValueError(f"{key}: two {field}s ({getattr(a, field)}; {getattr(b, field)})")
+    return Bound(a.side, f"{a.why}; {b.why}", a.stated if a.stated is not None else b.stated,
+                 a.floor if a.floor is not None else b.floor)
 
 
 def _gradients(d) -> dict[tuple[str, str], Bound]:
     zero = {n for n, p in d.graph.params.items() if p.zero_init}
-    weak, tensors = _unattained_gradients(d.graph, d.assumptions, zero)
+    weak, tensors = unattained_gradients(d.graph, d.assumptions, zero)
     why = "no attained backward path reaches it: it rests on an unattained claim (`Claim.unattained`)"
     return ({("grad", t.name): Bound(UPPER, why) for t in tensors}
             | {("param", name): Bound(UPPER, why) for name in weak})
