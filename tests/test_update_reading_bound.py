@@ -5,14 +5,13 @@ import itertools
 
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, derive_for
+from tensor_engine import ADAM, Graph, Mono
 from tensor_engine.assumptions import Structure
 from tensor_engine.exponents import ONE
 from tensor_engine.rules import update_gains
 from tensor_engine.bounds import UPPER
-from tensor_engine.validate import Deviation, _engine_slope, expect, fired, measure, off, stale
+from tensor_engine.validate import Deviation, conformance, expect, fired, off, stale
 
-from .slope_checks import slope_check
 
 n = Mono.of(width=1)
 FANS = (ONE, n, n + n, Mono.of(width=1, depth=1))
@@ -45,16 +44,15 @@ UNALIGNED = Deviation("delta", "a2", UPPER, "executed positions growing with wid
                                             "aligned: its alignment fails and the step under-learns")
 
 
-def _change_check(declared, executed):
-    """The width slope of the hidden activation's per-step change against the engine's for the declared P_eff, with
-    ``executed`` the positions run."""
-    ratios = (1, 4, 16)
-    graph = _mlp(declared)
-    d = derive_for(graph, ADAM)
-    _, _, data, _ = measure(graph, ADAM, "width", ratios, {"in": 16, "hidden": 64, "out": 16}, {}, batch=1,
-                            seq=1 if executed == ONE else 4, positions=executed, seeds=3, derivation=d)
-    return slope_check("delta", "a2", _engine_slope(d.delta["a2"], "width", ratios), ratios,
-                       [data[r][("delta", "a2")] for r in ratios])
+def _run(declared, executed):
+    """A run's checks over width (`validate.conformance`) for the declared P_eff, with ``executed`` the positions run."""
+    return conformance(_mlp(declared), ADAM, "width", (1, 4, 16), {"in": 16, "hidden": 64, "out": 16}, batch=1,
+                       seq=1 if executed == ONE else 4, positions=executed, seeds=3)
+
+
+def _change(checks):
+    """The hidden activation's per-step change among a run's checks."""
+    return next(c for c in checks if (c.quantity, c.name) == ("delta", "a2"))
 
 
 def test_of_the_update_readings_only_a_misdeclared_one_oversizes_the_step():
@@ -64,9 +62,10 @@ def test_of_the_update_readings_only_a_misdeclared_one_oversizes_the_step():
     large, beyond the gate. Steps whose positions do grow with width, read with the default, shrink: where the default's
     alignment fails it under-learns (a stated deviation on the open side, which must be seen). The paired differences
     over the ten seed sets: misdeclared 0.42 to 0.43 above the default, unaligned 0.11 to 0.30 below it."""
-    assert off([_change_check(ONE, ONE)], READING_SIZES) == []
-    assert fired([_change_check(n, ONE)], READING_SIZES)
-    unaligned = _change_check(ONE, n)
-    assert fired([unaligned], READING_SIZES)        # undeclared, the gate fires on it too
-    declared = expect([unaligned], [UNALIGNED], "width")
+    assert off([_change(_run(ONE, ONE))], READING_SIZES) == []
+    misdeclared = _run(n, ONE)
+    assert str(_change(misdeclared)) in fired(misdeclared, READING_SIZES)
+    unaligned = _run(ONE, n)
+    assert str(_change(unaligned)) in fired(unaligned, READING_SIZES)        # undeclared, the gate fires on it too
+    declared = expect([_change(unaligned)], [UNALIGNED], "width")
     assert off(declared, READING_SIZES) == [] and stale([declared], [UNALIGNED], READING_SIZES) == []

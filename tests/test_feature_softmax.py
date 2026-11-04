@@ -155,7 +155,7 @@ def test_a_raw_top_k_of_the_weights_carries_the_order_statistic_factor(raw_route
     check = checks[quantity]
     assert off([replace(check, engine=_predicted(round(sigma, 2))[law], bound=None)], LAW_SIZES) == []
     deviation = Deviation(*quantity, LOWER, ORDER_STATISTIC)
-    assert fired([check], DEVIATION_SIZES)
+    assert str(check) in fired(list(checks.values()), DEVIATION_SIZES)
     assert off([replace(check, expected=deviation)], DEVIATION_SIZES) == []
 
 
