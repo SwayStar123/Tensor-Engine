@@ -2479,11 +2479,9 @@ _GRAPH_OBJECTS = (Op, Tensor, Param, Graph)      # the mutable ones
 
 
 class _SharedCopies:
-    """Deep copies that share what they reach in common (a graph is copied once, not once per op of it) while every
-    graph object copied so far is as it was then; a change starts fresh copies. Fields are compared with their
-    containers and ``attrs``' values one level deep (deeper in-place changes are not seen, as versions compare
-    ``attrs``). Two versions of an op (another read-owner set, the attrs unchanged) now share one copy: their calls of
-    one query merge, their reads unioned."""
+    """Deep copies sharing what they reach in common (two versions of an op with unchanged attrs share one copy, so
+    their calls of one query merge) while every graph object copied so far is as it was then, its fields and ``attrs``'
+    values compared one level deep; a change starts fresh copies."""
 
     def __init__(self):
         self.memo: dict = {}
@@ -2497,7 +2495,8 @@ class _SharedCopies:
         start, entries = len(kept), len(self.memo)
         out = copy.deepcopy(value, self.memo)
         # CPython's `copy` keeps each object it copies there: a copy it did not list would go unchecked
-        assert len(kept) - start == len(self.memo) - entries, "copy.deepcopy no longer lists what it copied"
+        assert len(kept) - start == len(self.memo) - entries, (
+            "copy.deepcopy no longer keeps what it copies in memo[id(memo)]: list the copies another way")
         self.copied += [obj for obj in kept[start:] if isinstance(obj, _GRAPH_OBJECTS)]
         self.fields += map(_fields, self.copied[len(self.fields):])
         return out

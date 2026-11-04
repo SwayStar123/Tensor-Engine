@@ -35,6 +35,7 @@ def test_read():
     if os.environ['PROBE_WAIT'] == 'built':
         while not Path(os.environ['PROBE_OUT'], 'prebuild').exists():     # the background build made the entry
             time.sleep(0.1)
+        time.sleep(2)                       # and ends well before the run does: a success, not reported
     if os.environ['PROBE_WAIT'] == 'failed':        # the background build ended before the run does
         while not any('boom' in log.read_text() for log in Path(os.environ['PROBE_BASE']).glob('prebuild-*.log')):
             time.sleep(0.1)
@@ -73,7 +74,7 @@ def test_the_background_build_is_the_entry_the_readers_read(tmp_path, script, wo
     readers = {"gw0", "gw1"} if "-n" in workers else {"serial"}
     assert len(entries) == 1 and readers <= set(read) and len(set(read.values())) == 1
     assert ("prebuild" in read) == (script == PREBUILT)
-    assert ("WARNING: the background shared build failed" in output and "boom" in output) == (script == FAILING)
+    assert ("WARNING: the background shared build failed" in output) == ("boom" in output) == (script == FAILING)
 
 
 class _NoTests:

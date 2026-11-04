@@ -16,24 +16,6 @@ from tests import disk_cache
 # what the run's background process does: build (or read) every entry the shared-build files read
 SCRIPT = "from tests import rulecheck_differential_shared as shared\nshared.prebuild()\n"
 
-# runs first: the build lives no longer than the run that started it. Its stdin is a pipe from the run, which ends
-# when the run does, however it ends (SIGKILL included); it then kills its process group: itself and all it started.
-WATCHDOG = """
-import os, subprocess, sys, threading
-
-
-def _end_with_the_run():
-    sys.stdin.buffer.read()
-    if sys.platform == "win32":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(os.getpid())], capture_output=True)
-    else:
-        os.killpg(0, 9)
-
-
-threading.Thread(target=_end_with_the_run, daemon=True).start()
-"""
-
-
 def cache_root(config) -> Path:
     """Where the processes of a run share entries: ``DISK_CACHE_ROOT``, else the run's base temp (an xdist worker's
     parent)."""
@@ -59,19 +41,21 @@ class Prebuild:
             return
         root = cache_root(self.config)
         root.mkdir(parents=True, exist_ok=True)
-        log, self.log = tempfile.mkstemp(prefix="prebuild-", suffix=".log", dir=root)
+        log, path = tempfile.mkstemp(prefix="prebuild-", suffix=".log", dir=root)
+        self.log = Path(path)
         group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32"
                  else {"start_new_session": True})
         workers = max(1, disk_cache.cores() // 2) if alongside else disk_cache.cores()
         with os.fdopen(log, "wb") as out:
             self.process = subprocess.Popen(
-                [sys.executable, "-c", WATCHDOG + SCRIPT], cwd=disk_cache.REPO, stdin=subprocess.PIPE, stdout=out,
+                [sys.executable, "-c", "import tests.prebuild_watchdog\n" + SCRIPT], cwd=disk_cache.REPO, stdin=subprocess.PIPE, stdout=out,
                 stderr=subprocess.STDOUT, env=disk_cache.child_env(DISK_CACHE_ROOT=str(root),
                                                                    CORPUS_BUILD_WORKERS=str(workers)), **group)
 
     def stop(self) -> None:
         """Kill the build if it still runs, with the processes it started, and remove the entries it left half
-        written (`tests.disk_cache`'s temporary files: the run's readers are done)."""
+        written (`tests.disk_cache`'s temporary files: the run's readers are done; not in a ``DISK_CACHE_ROOT``, which
+        another run may share)."""
         if self.process is None:
             return
         if self.process.poll() is None:
@@ -81,9 +65,10 @@ class Prebuild:
                 with contextlib.suppress(ProcessLookupError):       # it ended meanwhile
                     os.killpg(self.process.pid, signal.SIGKILL)
             self.process.wait()
-            for temp in (cache_root(self.config) / "disk_cache").glob("tmp*"):
-                temp.unlink(missing_ok=True)
-        self.process.stdin.close()
+            if "DISK_CACHE_ROOT" not in os.environ:
+                for temp in (cache_root(self.config) / "disk_cache").glob("tmp*"):
+                    temp.unlink(missing_ok=True)
+        self.process.stdin.close()         # the pipe `tests.prebuild_watchdog` watches: nothing is left to end
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_xdist_node_collection_finished(self, node, ids):
@@ -97,7 +82,7 @@ class Prebuild:
         if self.process is None or self.process.poll() in (None, 0):
             return
         terminalreporter.write_sep("=", "background shared build failed", red=True)
-        terminalreporter.write_line(Path(self.log).read_text(errors="replace")[-4000:])
+        terminalreporter.write_line(self.log.read_text(errors="replace")[-4000:])
         terminalreporter.write_line(f"WARNING: the background shared build failed (log: {self.log}); its readers "
                                     "built the entries themselves", yellow=True, bold=True)
 
