@@ -17,6 +17,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules
 from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION
+from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph, depth_read
@@ -160,7 +161,8 @@ def test_zero_query_reads_of_a_tied_stack_take_the_convex_bound():
     ctx = _Ctx()
     ctx.assumptions = Assumptions(coherent_averages=(h.name,))
     x, p = Mono.of(width=1), Mono.of(width=-1)
-    assert rules.forward(h.producer, [x, p], rules.ParamScales(None, None), ctx) == [x, p + L(-1)]
+    weight = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=s.producer.attrs["depth"])
+    assert rules.forward(h.producer, [x, p], rules.ParamScales(None, None), ctx) == [x, p + weight[0]]
 
 
 @pytest.mark.slow
