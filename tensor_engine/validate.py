@@ -35,11 +35,13 @@ from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .parameterize import Gauge, MultiplierFree, parameterize
 from .primitives import of
-from .primitives.keymask import objective, topk_chooser
-from .solve import Derivation, derive_for
+from .primitives.keymask import objective
+from .solve import Derivation, _evaluate, derive_for   # _evaluate: the shipped scales under another gradient scale
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
+from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .frontend import _MULTIPLIERS, _symbolic_trace, set_multiplier_values
+from .fused_reference import REFERENCES
 
 
 class UnsupportedMeasurementError(RuntimeError):
@@ -58,8 +60,9 @@ class Unobservable:
 
 
 class HeldSelection:
-    """While active, the i-th top-k `keymask` call of a pass reuses the selection the first pass drew for it (call
-    order), so the measured passes hold the selection fixed as `keymask.SELECTION_FIXED` assumes. `rewind` ends a pass,
+    """While active, the i-th top-k selection (`torch_ops.select`: keymask, route) of a pass reuses the one the first
+    pass drew for it (call order), so the measured passes hold selections fixed as `keymask.SELECTION_FIXED` and
+    `route.FIXED_SELECTION` assume. `rewind` ends a pass,
     as does leaving the block; a pass whose call count differs from the first pass's (data-dependent control flow,
     recomputation) raises."""
 
@@ -67,7 +70,7 @@ class HeldSelection:
         self.masks, self.calls, self.first_pass, self.scope = [], 0, None, None
 
     def __enter__(self):
-        self.scope = topk_chooser(self.mask)
+        self.scope = selection_chooser(self.mask)
         self.scope.__enter__()
         return self
 
@@ -80,13 +83,13 @@ class HeldSelection:
         if self.first_pass is None:
             self.first_pass = self.calls
         elif self.calls != self.first_pass:
-            raise RuntimeError(f"a pass made {self.calls} top-k keymask calls, the first pass {self.first_pass}")
+            raise RuntimeError(f"a pass made {self.calls} top-k selections, the first pass {self.first_pass}")
         self.calls = 0
 
     def mask(self, draw):
         if self.calls == len(self.masks):
             if self.first_pass is not None:
-                raise RuntimeError("a pass made more top-k keymask calls than the first pass")
+                raise RuntimeError("a pass made more top-k selections than the first pass")
             self.masks.append(draw())
         self.calls += 1
         return self.masks[self.calls - 1]
@@ -106,6 +109,7 @@ class Check:
     name: str            # tensor or parameter name
     engine: float        # the engine's exponent along the axis
     measured: float      # fitted log-log slope
+    se: float            # standard error of the slope from the seeds (`_slope_se`); NaN: one seed, not estimable
 
     @property
     def error(self) -> float:
@@ -117,7 +121,8 @@ class Check:
         return not abs(self.error) <= tol
 
     def __str__(self) -> str:
-        return f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f}"
+        return (f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f}"
+                f" ± {self.se:.2f}")
 
 
 @dataclass(frozen=True)
@@ -161,6 +166,7 @@ def _ratios(axis: str, ratio: float) -> dict:
 # only to ~1e-7 relative and the rotation adds ~1e-7 ||G||_F per coordinate; Adam in the rotated basis makes every such
 # noise coordinate above eps O(1) or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
 BASE_EPS = 1e-4
+DEFAULT_RATIOS = (1, 2, 4)
 
 
 def _rms(xs, likes=None) -> float:
@@ -252,14 +258,40 @@ def _mean_loss(graph, logits, targets, batch: int):
     return sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
 
 
-def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
-            base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
-            seeds: int = 3, assumptions=None,
-            init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
-            gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
-            seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
-    """Per ratio along ``axis``: RMS of every quantity, averaged over seeds. Returns
-    (derivation, rules, {ratio: {(quantity, name): value}}).
+def _aggregate(key: tuple[str, str], values: Sequence[float]) -> float:
+    """The seeds' values of one quantity as the measurement: RMS over seeds for a parameter gradient (values are mean
+    squares), the mean of the per-seed RMS otherwise."""
+    return math.sqrt(np.mean(values)) if key[0] == "param" else float(np.mean(values))
+
+
+def _slope_se(key: tuple[str, str], per_ratio: Sequence[Sequence[float]], x) -> float:
+    """Standard error of the log-log slope of `_aggregate` against ``x``, from the spread over seeds (delta method:
+    var(log mean) = s^2 / (k mean^2), a quarter of that for the root of a mean square). The relative variance is
+    pooled over the sizes, so k seeds at n sizes give n (k - 1) degrees of freedom. NaN with one seed."""
+    if any(len(v) < 2 for v in per_ratio):
+        return math.nan
+    relative = float(np.mean([np.var(v, ddof=1) / np.mean(v) ** 2 for v in per_ratio]))
+    scale = 0.25 if key[0] == "param" else 1.0
+    w = (x - x.mean()) / np.sum((x - x.mean()) ** 2)
+    return math.sqrt(sum(wi ** 2 * scale * relative / len(v) for wi, v in zip(w, per_ratio)))
+
+
+def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, **options):
+    """`measure_seeds` (``options`` are its keywords) with each quantity aggregated over seeds (`_aggregate`):
+    (derivation, rules, {ratio: {(quantity, name): value}})."""
+    d, rules, per_seed = measure_seeds(graph, optimizer, axis, ratios, base, base_depth, **options)
+    return d, rules, {ratio: {key: _aggregate(key, v) for key, v in values.items()}
+                      for ratio, values in per_seed.items()}
+
+
+def measure_seeds(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
+                  base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
+                  seeds: int = 3, assumptions=None,
+                  init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
+                  gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
+                  seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
+    """Per ratio along ``axis``: RMS of every quantity for each seed. Returns
+    (derivation, rules, {ratio: {(quantity, name): [value per seed]}}); a parameter's value is its mean square.
 
     ``gauge``: how the derivation is rendered (`parameterize`). ``edit_rules``: maps the rendered rules to the ones run
     (e.g. one weight's init changed to test a rule against the derived one).
@@ -310,33 +342,36 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 opt.step()
 
             inputs, targets = batch_and_targets()
-            opt.zero_grad()
-            logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-            _mean_loss(graph, logits, targets, batch).backward()
-            # the mean's batch x T, rescaling tensor gradients to the summed loss's
-            count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
-            for name, xs in rec.items():
-                acc.setdefault(("forward", name), []).append(_rms(xs))
-                if all(x.grad is not None for x in xs):
-                    acc.setdefault(("grad", name), []).append(count * _rms([x.grad for x in xs], xs))
-            for key, p in model.params.items():
-                name = key.rsplit("__", 1)[0]
-                if p.grad is not None:
-                    acc.setdefault(("param", name), []).append(p.grad.pow(2).mean().item())
-            before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
-            opt.step()
-            with torch.no_grad():
-                _, rec2 = model(None, record=True, inputs=inputs)
+            # the passes before and after the step reuse one top-k selection; the preceding updates do not
+            with HeldSelection() as held:
+                opt.zero_grad()
+                logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
+                _mean_loss(graph, logits, targets, batch).backward()
+                # the mean's batch x T, rescaling tensor gradients to the summed loss's
+                count = batch * _loss_positions(graph.loss_inputs[0], logits[0], batch)
+                for name, xs in rec.items():
+                    acc.setdefault(("forward", name), []).append(_rms(xs))
+                    if all(x.grad is not None for x in xs):
+                        acc.setdefault(("grad", name), []).append(count * _rms([x.grad for x in xs], xs))
+                for key, p in model.params.items():
+                    name = key.rsplit("__", 1)[0]
+                    if p.grad is not None:
+                        acc.setdefault(("param", name), []).append(p.grad.pow(2).mean().item())
+                before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
+                opt.step()
+                held.rewind()
+                with torch.no_grad():
+                    _, rec2 = model(None, record=True, inputs=inputs)
             for name, xs in rec2.items():
                 # entries masked (-inf) before or after the step are left out of the change
                 diffs = [torch.where(torch.isneginf(a) | torch.isneginf(b), float("-inf"), a - b)
                          for a, b in zip(xs, before[name])]
                 acc.setdefault(("delta", name), []).append(_rms(diffs))
-        out[ratio] = {k: (math.sqrt(np.mean(v)) if k[0] == "param" else float(np.mean(v))) for k, v in acc.items()}
+        out[ratio] = acc
     return d, rules, out
 
 
-def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None = None,
+def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
                 base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
                 **kwargs) -> list[Check]:
     """Compare engine exponents with measured GraphModel slopes along one axis.
@@ -359,28 +394,28 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
         graph's primitive rules and the explicitly selected gradient-scale assumption.
 
     Gradients are measured at init. ``gradient_scale="init"`` compares them with the engine's init-scale
-    gradients (sums over independent terms, CLT); the default "training" scale assumes training has
-    correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded literally,
-    whereas onset models a typical layer including earlier residual updates: freezing the stream input
+    gradients (sums over independent terms, CLT), read off the shipped scales; the default "training" scale assumes
+    training has correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded
+    literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
-    d, rules, data = measure(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
-    return _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale,
-                   init_independent_of=kwargs.get("init_independent_of", ("depth",)),
+    d, rules, data = measure_seeds(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
+    return _checks(graph, d, rules, axis, ratios, data, gradient_scale,
                    positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", 16))
 
 
-def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
-            init_independent_of, positions, seq) -> list[Check]:
-    """Fit measurements and compare them with a derivation (shared by both torch executors)."""
+def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, seq) -> list[Check]:
+    """Fit measurements (``data``: {ratio: {key: [value per seed]}}) and compare them with a derivation (shared by
+    both torch executors)."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = d
+    # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
-        grads = derive_for(graph, optimizer, replace(d.assumptions, gradient_scale=gradient_scale),
-                           init_independent_of=init_independent_of)
+        grads = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
+                          d.evaluated_factors)
     x = np.log(np.array(ratios, dtype=float))
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
         x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
@@ -389,7 +424,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
-        ys = [data[r][key] for r in ratios]
+        ys = [_aggregate(key, data[r][key]) for r in ratios]
         if not all(math.isfinite(y) and y >= 0 for y in ys):
             raise ValueError(f"{quantity} {name}: non-finite or negative RMS {ys} along {axis}")
         if any(y == 0 for y in ys):
@@ -418,15 +453,18 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
         # the engine's slope over the same range (an envelope's slope can vary along the axis)
         engine = float(np.polyfit(np.log(np.array(ratios, dtype=float)),
                                   [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
-        checks.append(Check(quantity, name, engine, slope))
+        checks.append(Check(quantity, name, engine, slope, _slope_se(key, [data[r][key] for r in ratios], x)))
     return checks
 
 
 class _ModuleRecorder(torch.fx.Interpreter):
-    """Execute the user's FX graph and retain the tensor value produced by every node."""
+    """Execute the user's FX graph, retaining every node's value. Nodes at ``reference_positions`` execute their reference
+    path (forward and backward; `fused_reference`), checked equal to the fused op in float64 at each pass, and their
+    intermediates are retained under ``(node, role)``."""
 
-    def __init__(self, model, stacks):
+    def __init__(self, model, stacks, reference_positions=frozenset()):
         super().__init__(_symbolic_trace(model))
+        self.reference_positions = reference_positions
         self.values = {}
         self.objectives = []        # nodes marked `objective`: auxiliary loss terms (the graph's loss inputs)
         self.returned = []          # the nodes the module returns
@@ -462,8 +500,43 @@ class _ModuleRecorder(torch.fx.Interpreter):
                  + sum((x := self.values[name])[~torch.isneginf(x)].sum() for name in self.objectives))
         return total / (batch * positions)
 
+    def run_reference(self, node):
+        run = REFERENCES[node.op, node.target].run
+        args, kwargs = self.fetch_args_kwargs_from_env(node)
+        self.check_reference(node, run, args, kwargs)
+        value, internals = run(*args, **kwargs)
+        for role, x in internals.items():
+            if x.requires_grad:
+                x.retain_grad()
+            self.values[node.name, role] = x
+        return value
+
+    def check_reference(self, node, run, args, kwargs):
+        """Check the reference equals the fused op in value and in one random-cotangent vector-Jacobian product, on
+        float64 copies."""
+        leaves = []
+
+        def double(x):
+            if isinstance(x, torch.Tensor) and x.is_floating_point():
+                leaves.append(x.detach().double().requires_grad_())
+                return leaves[-1]
+            return x
+
+        args, kwargs = torch.utils._pytree.tree_map(double, (args, kwargs))
+        with torch.enable_grad():
+            fused = getattr(self, node.op)(node.target, args, kwargs)
+            value = run(*args, **kwargs)[0]
+            cotangent = torch.randn(fused.shape, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+            fused_grads, grads = (torch.autograd.grad(out, leaves, cotangent.to(out.device), materialize_grads=True)
+                                  for out in (fused, value))
+        for what, got, want in [("value", value, fused), *(("vector-Jacobian product", g, f)
+                                                           for g, f in zip(grads, fused_grads))]:
+            torch.testing.assert_close(got, want, msg=lambda message, what=what: (
+                f"{node.name}: the reference path's {what} differs from the fused op's: {message}"))
+
     def run_node(self, node):
-        value = super().run_node(node)
+        value = (self.run_reference(node) if self.positions[node.name] in self.reference_positions
+                 else super().run_node(node))
         if node.target is objective:
             self.objectives.append(node.name)
         if node.op == "output":
@@ -520,13 +593,18 @@ def _node_positions(gm, stacks):
     return positions
 
 
-def _recorded_values(recorder, name, position):
-    """Floating values at one structural position, across every repeated block."""
+def _recorded_values(recorder, name, position, role=None):
+    """Floating values at one structural position, across every repeated block: the nodes' values, or with ``role``
+    their reference path's intermediate of that role."""
     if position[0] == "stream":
         return recorder.streams[position[1]]
     selected = [node for node, candidate in recorder.positions.items() if candidate == position]
     if not selected:
         raise ValueError(f"{name}: traced tensor has no FX node at structural position {position}")
+    if role is not None:
+        if missing := [node for node in selected if (node, role) not in recorder.values]:
+            raise ValueError(f"reference path for {missing[0]} produced no role {role}")
+        return [recorder.values[node, role] for node in selected]
     non_tensors = [node for node in selected if node not in recorder.values]
     if non_tensors:
         raise ValueError(f"{name}: FX nodes {non_tensors} did not produce floating tensors")
@@ -535,9 +613,8 @@ def _recorded_values(recorder, name, position):
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
-                    steps: int, device,
-                    init_law: InitLaw | str = InitLaw.GAUSSIAN):
-    """Measure one scaling axis on fresh instances of the user's module."""
+                    steps: int, device, stack_sizes: Mapping[str, int], init_law: InitLaw | str = InitLaw.GAUSSIAN):
+    """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``."""
     base = {name: traced.bases[name] for name in traced.build_axes}
     fixed_scale = {name: value for name, value in traced.bases.items() if name not in traced.build_axes}
 
@@ -546,15 +623,18 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 
     base_model = build_at(base)
     base_positions = _node_positions(_symbolic_trace(base_model), traced.stacks)
-    positions = {}
-    for name, node in {**traced.layout_nodes, **traced.tensor_nodes}.items():
+    positions = {}      # engine tensor -> (structural position, role on its node's reference path or None)
+    for name, (node, role) in {**{name: (node, None) for name, node in
+                                  {**traced.layout_nodes, **traced.tensor_nodes}.items()},
+                               **traced.internal_nodes}.items():
         if node not in base_positions:
             raise ValueError(f"{name}: traced FX node {node!r} is absent from the base build")
-        positions[name] = base_positions[node]
+        positions[name] = base_positions[node], role
     for prefix in traced.stacks:
         stream = f"{prefix}.stream"
         if stream in traced.graph.tensors:
-            positions[stream] = ("stream", prefix)
+            positions[stream] = ("stream", prefix), None
+    reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out = {}
@@ -562,10 +642,11 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     try:
         for ratio in ratios:
             values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
+            values.update({name: size for name, size in stack_sizes.items() if name != axis})
             values[axis] = round(values[axis])
             acc: dict[tuple[str, str], list[float]] = {}
             for seed in range(seeds):
-                # every pass of this model reuses the first pass's top-k selections (SELECTION_FIXED)
+                # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
                     torch.manual_seed(seed)
                     model = build_at(values).to(device)
@@ -577,14 +658,14 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     traced.apply_multipliers(model, rules, scale, d.factors)
                     inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
                     model.eval()
-                    recorder = _ModuleRecorder(model, traced.stacks)
+                    recorder = _ModuleRecorder(model, traced.stacks, reference_positions)
                     recorder.run(*inputs)
                     recorder.loss(roles_at).backward()
                     batch, T = recorder.rows(roles_at)
                     eps = base_eps / T if eps is None else eps
                     recorded = {}
-                    for name, position in positions.items():
-                        xs = _recorded_values(recorder, name, position)
+                    for name, (position, role) in positions.items():
+                        xs = _recorded_values(recorder, name, position, role)
                         recorded[name] = xs
                         if ("forward", name) not in traced.unobservable:
                             acc.setdefault(("forward", name), []).append(_rms(xs))
@@ -598,7 +679,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         opt.zero_grad()
                         held.rewind()
                         model.train()
-                        stepper = _ModuleRecorder(model, traced.stacks)
+                        stepper = _ModuleRecorder(model, traced.stacks, reference_positions)
                         stepper.run(*inputs)
                         stepper.loss(roles_at).backward()
                         if step == 0:
@@ -610,17 +691,16 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     held.rewind()
                     model.eval()
                     with torch.no_grad():
-                        after = _ModuleRecorder(model, traced.stacks)
+                        after = _ModuleRecorder(model, traced.stacks, reference_positions)
                         after.run(*inputs)
-                    for name, position in positions.items():
-                        xs = _recorded_values(after, name, position)
+                    for name, (position, role) in positions.items():
+                        xs = _recorded_values(after, name, position, role)
                         if len(xs) != len(before[name]):
                             raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
                         if ("delta", name) not in traced.unobservable:
                             change = _rms([_change(x, y) for x, y in zip(xs, before[name])])
                             acc.setdefault(("delta", name), []).append(change)
-            out[ratio] = {key: (math.sqrt(np.mean(v)) if key[0] == "param" else float(np.mean(v)))
-                          for key, v in acc.items()}
+            out[ratio] = acc
     finally:
         _MULTIPLIERS.clear()
         _MULTIPLIERS.update(previous_multipliers)
@@ -628,22 +708,27 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
 
 
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
-                       optimizer, ratios=(1, 2, 4), *, base_lr: float = 1e-3, base_eps: float = BASE_EPS,
-                       base_betas: tuple[float, float] = DEFAULT_BETAS, seeds: int = 3, steps: int = 1, device="cpu",
+                       optimizer, ratios: Sequence[float] | Mapping[str, Sequence[float]] = DEFAULT_RATIOS, *,
+                       base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
+                       seeds: int = 3, steps: int = 1, device="cpu",
                        gradient_scale: GradientScale | str = GradientScale.TRAINING,
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
+    ``ratios``: size ratios of every axis, or a mapping of the axes that differ (the rest use ``DEFAULT_RATIOS``);
+    a stack needs at least 2 blocks, e.g. ``{"depth": (2, 4, 8)}``, and sits at its smallest size while another axis is
+    measured. The first block of any stack has no in-stack update upstream: an O(1/L) share of the block average.
     Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
-    comparison uses a one-step prediction. A top-k key selection is held fixed through the measured passes
-    (`keymask.SELECTION_FIXED`). Quantities no FX node observes (``Traced.unobservable``: a fused op's internals, e.g.
-    ``F.scaled_dot_product_attention``'s scores) fail explicitly, or with ``allow_unobservable`` are listed in the
-    result's ``unobservable``; any other missing quantity always fails. ``init_law``: how `Traced.init_` draws the
-    random parameters. ``base_betas``: the executed steps' (`Traced.param_groups`).
+    comparison uses a one-step prediction. Top-k selections (keys, routes) are held fixed through the measured passes
+    (`HeldSelection`). A fused op's internals (SDPA scores, a broadcast matmul operand) are measured on its
+    reference path (`fused_reference`): the measured passes execute it, forward and backward, checked equal to the fused
+    op in float64 at each pass (value and one random-cotangent vector-Jacobian product). Quantities neither an FX node
+    nor a reference observes (``Traced.unobservable``: SDPA with dropout, nn.MultiheadAttention's scores) fail
+    explicitly, or with ``allow_unobservable`` are listed in the result's ``unobservable``; any other missing quantity
+    always fails. ``init_law``: how `Traced.init_` draws the random parameters. ``base_betas``: the executed steps'
+    (`Traced.param_groups`).
     """
-    if len(ratios) < 3:
-        raise ValueError("module conformance requires at least three size ratios")
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
     if isinstance(seeds, bool) or not isinstance(seeds, int) or seeds < 1:
@@ -651,21 +736,37 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     axes = list(traced.build_axes)
     if not axes:
         raise ValueError("the trace has no scaling axes")
-    result = ModuleConformance()
+    if isinstance(ratios, Mapping) and set(ratios) - set(axes):
+        raise ValueError(f"ratios for unknown axes {sorted(set(ratios) - set(axes))}; the trace's axes: {axes}")
+    executed_sizes = {}
     for axis in axes:
+        axis_ratios = ratios.get(axis, DEFAULT_RATIOS) if isinstance(ratios, Mapping) else ratios
+        if len(axis_ratios) < 3:
+            raise ValueError(f"{axis}: module conformance requires at least three size ratios")
         base_size = traced.bases[axis]
-        sizes = [base_size * ratio for ratio in ratios]
+        sizes = [base_size * ratio for ratio in axis_ratios]
         if any(not math.isfinite(size) or size <= 0 for size in sizes):
             raise ValueError(f"{axis}: ratios produce non-finite or non-positive dimensions {sizes}")
         rounded = [round(size) for size in sizes]
         if any(not math.isclose(size, integer, rel_tol=1e-12, abs_tol=1e-12) for size, integer in zip(sizes, rounded)):
             raise ValueError(f"{axis}: ratios produce fractional dimensions {sizes}")
-        executed = tuple(size / base_size for size in rounded)
+        # any discrete block sampling carries an O(1/L) within-block phase bias, so every block is averaged; but a
+        # one-block stack has no in-stack update upstream of its first block, so its scale is not a layer's
+        if axis in traced.stacks.values() and min(rounded) < 2:
+            raise ValueError(f"{axis}: the smallest stack has {min(rounded)} block: a one-block stack has no in-stack "
+                             f"update upstream of its first block; measure stacks from 2 blocks, "
+                             f"e.g. ratios={{{axis!r}: (2, 4, 8)}}")
+        executed_sizes[axis] = rounded
+    stack_sizes = {axis: min(executed_sizes[axis]) for axis in set(traced.stacks.values()) & set(axes)}
+    result = ModuleConformance()
+    for axis in axes:
+        base_size = traced.bases[axis]
+        executed = tuple(size / base_size for size in executed_sizes[axis])
         data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed,
                                base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds, steps=steps,
-                               device=device, init_law=init_law)
-        result[axis] = _checks(traced.graph, derivation, rules, optimizer, axis, executed, data, gradient_scale,
-                               init_independent_of=("depth",), positions=ONE, seq=16)
+                               device=device, stack_sizes=stack_sizes, init_law=init_law)
+        result[axis] = _checks(traced.graph, derivation, rules, axis, executed, data, gradient_scale,
+                               positions=ONE, seq=16)
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)

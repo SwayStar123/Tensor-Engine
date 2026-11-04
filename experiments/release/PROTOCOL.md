@@ -279,7 +279,7 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
 
 | gate | criterion | reference | on failure |
 |---|---|---|---|
-| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models. Engine and μP: the per-width-doubling log₂ slope of the RMS of every block output, the final residual and the logits lies within ±0.15. SP after 10 steps: the logits' slope is ≥ +0.3. The engine arm also passes `validate.module_conformance` at tolerance 0.4 where the engine can measure the model; a model it cannot measure is reported with the reason, not gated (change log 2026-10-23). | width-independent RMS (Engine, μP); TP5's prediction that SP Adam updates grow with width (SP) | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
+| 1a.1 coordinates | `coord.py`, widths 128 / 256 / 512 / 1024, 3 seeds, at init and after 10 steps at lr 2⁻⁸ (engine base) / 2⁻¹⁰ (SP, μP), both models. Engine and μP: the per-width-doubling log₂ slope of the RMS of every block output, the final residual and the logits lies within ±0.15. SP after 10 steps: the logits' slope is ≥ +0.3. The engine arm also passes `validate.module_conformance` at tolerance 0.4 on both models (widths 128 / 256 / 512, depth 2 / 4 / 8 blocks, experts 4 / 8 / 16, every other stack at 2 blocks; a measurement error fails; the first block has no in-stack update upstream, an O(1/L) bias of up to ~0.2 at L = 2-8; change log 2026-10-30). | width-independent RMS (Engine, μP); TP5's prediction that SP Adam updates grow with width (SP) | engine failure: stop and report it as an engine finding. μP / SP failure: fix the baseline code. |
 | 1a.2 tiny landscape | both models, widths 128 / 256 / 512, depth 2 (Llama 4), 7 lrs, all arms, 2000 steps × B 64 on FineWeb-Edu; `analyze.py` produces every plot and gate table | — (a dry run of the analysis; the numbers are not a claim) | fix the pipeline |
 | 1a.3 GPU resume | on one GPU, deterministic mode: STOP after step 30 and resume gives bit-identical records to the uninterrupted 60-step run (both models); in non-deterministic bf16 mode, the per-step losses agree within 1e-3 relative | the uninterrupted run | fix checkpoint / RNG / data position |
 
@@ -366,6 +366,15 @@ array element when any trainer exits with the checkpoint code.
 - 2026-10-29: added "Noise floor and power", a power analysis derived from task 17 (pathwise precision) and checked by
   `experiments/optimum_power.py`. Reason: the seed count behind gates 2.1 / 2.3 had no stated power. It changes no
   arm, gate, grid or seed count; where it finds them under-powered it says so for the user to decide.
+- 2026-10-30, before any stage ran: gate 1a.1's `module_conformance` part applies to both models again, and the
+  sizes are now stated. Both models measure every quantity: fused SDPA internals run on a reference path checked equal
+  to the fused op; DeepSeek's keymask NaN (`-inf - -inf` in the module delta) was already fixed by #27. New: depth is
+  measured from 2 blocks (2 / 4 / 8) and the other axes with 2 blocks, since a one-block stack has nothing upstream of
+  its first block (Llama's attention-norm delta slope was +1.54 from that alone); every top-k selection (keymask, MoE
+  route) is held through the measured step, as the engine's rules assume, so selection flips are not tested; a
+  measurement error fails. Each check reports its slope's standard error: 3 seeds do not resolve DeepSeek's scalar mHC
+  gates. CPU result of `coord.py`'s conformance call: Llama passes; DeepSeek fails (findings 2026-10-30,
+  "Release-model conformance").
 - 2026-10-31, before any stage ran: the σ_init law in "Where σ comes from" now carries the measured n^-0.38 (σ² ∝
   n^-0.76) instead of n^-½, says the rate after init is assumed, and marks the gate 1a.3 fp32-escape prediction
   unmeasured at release widths. Changes no arm, gate, grid or seed count.

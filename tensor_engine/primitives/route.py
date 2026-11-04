@@ -519,7 +519,8 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
     if update_state and configuration is None:
         raise ValueError("route: update_state requires a routing configuration")
     if configuration is not None:
-        index = configuration.selection(scores, k, token_ids)
+        # a selection too (it reads the router's scores and the balancing state), held like the unconfigured draw
+        index = torch_ops.select(lambda: configuration.selection(scores, k, token_ids))
     out = torch_ops.route(scores, values, k, normalize, scale, bias=bias, index=index)
     if update_state:
         configuration.observe(index, scores, k)
@@ -532,14 +533,17 @@ def route(scores, values, k: int, normalize: bool = True, scale: float = 1.0, bi
 # expert's hidden width shrinks)
 MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shared_ff": 32}
 # measured deviations (findings): conformance of the MoE block, Adam and Muon, along width and experts, at batch 2 x
-# seq 16. The granularity axis is measured by tests/test_routing.py, with its own open Muon deviation in the experts'
-# changes.
+# seq 16. The granularity axis is measured by tests/test_routing.py (its entries are qualified by the axis; Muon's
+# experts' changes are open there).
 MOE_EXPECTED: tuple = (
-    (("delta", "routed"),
-     "discrete re-selection over the step (stated: selection fixed over a step): the positions whose k-th and (k+1)-th "
-     "scores cross (0.5-5% of them, measured) jump by w (v_e' - v_e); the score spacing shrinks like 1 / N, and like "
-     "n^-1/2 under the router's readout init, so the measured RMS change grows (+0.3); without the switched positions "
-     "it is within +0.1 along width"),
+    (("granularity", "delta", "routed"),
+     "pre-asymptotic: the engine's 0 is the router's own descent (k^0), 40x below the members' term (k^-1/2) at k = 128 "
+     "in a toy layer (D = 32), so the members' term dominates to k ~ 2e5: measured -0.47 at k = 2-8 (scores frozen: "
+     "-0.48 for the engine's -1/2; findings 2026-10-31)"),
+    (("experts", "delta", "routed"),
+     "pre-asymptotic in P k / N, the positions routed to a member per step, whose sign-update dilution the engine's "
+     "P_eff -> 1 drops (stated, measured: Adam +0.28 at 4-16 experts, +0.12 at 16-64; +0.09 at P = 4; findings "
+     "2026-10-30)"),
     (("param", "W_router"),
      "pre-asymptotic normaliser: at the base shape the router logits are O(1), so the selected scores are top-k order "
      "statistics (S > k act(0)); the readout init shrinks the logits as n^-1/2 and S falls to k act(0), a constant "
@@ -552,9 +556,21 @@ MOE_EXPECTED: tuple = (
      "(Muon -0.31, Adam -0.15); stated: balanced exposure"),
     (("delta", "glu"), "as delta W_down: the members' hidden change, averaged over the positions not routed to them"),
     (("delta", "W_router"),
-     "Muon at 32 positions per step: the router's gradient has rank <= 32 = d_model, at the edge of the flat-spectrum "
-     "assumption (min(fan_in, fan_out) <= positions); conforms at 512 positions"),
+     "Muon: the router's update has rank N = fan_out, below the s = min(positions per step, d_model) directions its "
+     "inputs span (not at 4 positions, where s <= N): the stated row-space share (findings 2026-10-31)"),
     (("delta", "scores"), "as delta W_router (the sigmoid-like score of the router's change)"),
+    # the router-only block along width x granularity (axis "t", tests/test_routing.py), 12 seeds x 8 offsets: the rules
+    # are reached from below
+    (("t", "delta", "scores"),
+     "pre-asymptotic: SGD +0.11 ± 0.04 for 0 (the selected-mean centering predicts +0.20 over t = 1-4: a bound on "
+     "its contribution, not its size); Muon +0.32 ± 0.02 (the row-space share: rank N = 4-16 below the ~26 distinct "
+     "inputs per step; +0.09 at 4 positions); Adam -0.15 lies below (findings 2026-10-31)"),
+    (("t", "delta", "routed"),
+     "pre-asymptotic: SGD -0.28 ± 0.06 (centering predicts -0.10), Muon -0.05 ± 0.04 and Adam -0.53 for -1/2, the "
+     "scores' deviation times the weights' factor (-0.37 to -0.38; centering predicts -0.30 for SGD); local slopes "
+     "reach -0.54 / -0.53 at t = 16-32, and at k_base = 8 with 4 positions all three conform. Muon's routed change "
+     "stays above the rule beyond both stated factors (`routed flat-update rise`: open, not derived; findings "
+     "2026-10-31)"),
 )
 
 

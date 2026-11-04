@@ -797,6 +797,29 @@ softplus, sigmoid and relu show no sign change over a grid of 48 constant settin
 0.3, 1, 5, 20 × hidden step 0.1, 1, 3, 10; n = 2048, seed 0) at k = 2 and 3 with SGD and k = 2 with Adam. Generic
 constants still give K ≠ 0.
 
+## 2026-10-30 — Release-model conformance: Llama conforms, DeepSeek's misses are the step-0 reading and open mHC items
+
+Gate 1a.1's `module_conformance` (tolerance 0.4; widths 128-512, depth 2-8, experts 4-16, other stacks at 2 blocks;
+3 seeds, one step; coord.py's call, CPU). **Llama: 0 of 204 checks miss.** **DeepSeek V4.1: 270 of 2,703 miss** under the
+gate's training reading, 117 under the init reading (an identical run: 268 / 116). Every miss is attributed:
+- **Step-0 reading (153, pass under init):** gradients at init sum independent terms (shared K = V head, mHC gates, the
+  decoder's reads of the reused KV); the training reading adds them coherently, so a step-0 measurement cannot test it.
+- **mHC res path (69; todo "Open, mHC"):** copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0;
+  measured, it is second order in the copy deviations (≈ L^-2, n^-1.5), and along depth its radial part is a sum of
+  later write terms, so the init reading's stream-gradient independence fails.
+- **Pre gates along depth (2):** the first block's pre path is zero up to the norm's eps (+0.20 in the block average,
+  RMSNorm's `SCALE` invariance undeclared); a further ~0.2 is unverified.
+- **Scalar gates (11):** one degree of freedom per block, so 3 seeds give slope sd 0.3-0.9; at 12 seeds all but
+  `dec.0.moe.hc.alpha_pre` (0.40 off) land on the engine.
+- **Width deltas (35):** gate-row gradients sit far below ε, so Adam's first step is g/ε (step-0 reading); the own term
+  is the SIGN rule's √(1 + n/P_eff) crossover, while provenance reads W₀·Δx as built (n^0): a bound reported as attained.
+
+MoE primitive case: `Route.delta` reads the k members' changes aligned but along granularity they add as √k (routed
+change g^-1/2 measured, g^0 engine); fix design in todo P0.10 item 2 (task 37).
+Measurement fixes on the way: a one-block depth base (Llama's attention-norm delta +1.54), `gradient_scale="init"`
+reading the shipped scales instead of re-solving, and top-k selections (keymask, route) held through the measured step
+(unheld, DeepSeek's stream deltas were -0.5), so the gate does not test selection flips.
+
 ## 2026-10-30 — A renormalised stream forgets its writes at rate c^2, not c
 
 The normalised residual h = normalise((1 - c) x + c b) was first declared with a memory of 1/c blocks (the -c x shrink).
