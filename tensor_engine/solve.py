@@ -1528,8 +1528,9 @@ def _minimal_conflict(elements, n: int, pins: dict[int, Fraction]) -> tuple[list
         return True
 
     kept = list(range(len(elements)))
+    cores: list = []        # the infeasible cores `_refute` learns, shared by its calls
     # `_refute`'s Farkas witnesses, steered toward early elements, drop elements without a search
-    witness, _ = _refute(elements, kept, n, pins)
+    witness, _ = _refute(elements, kept, n, pins, cores)
     if witness is None:
         raise FeasibleRows("the rows are feasible")
     for r in reversed(range(len(elements))):
@@ -1537,49 +1538,57 @@ def _minimal_conflict(elements, n: int, pins: dict[int, Fraction]) -> tuple[list
             kept.remove(r)
             continue
         rest = [i for i in kept if i != r]
-        found, piece = _refute(elements, rest, n, pins)
+        found, piece = _refute(elements, rest, n, pins, cores)
         if not needed(found, piece, pins, f"element {r}"):
             kept, witness = rest, found
     read = {i for e in kept for form, _ in elements[e] for i in form}
     held = {i: value for i, value in pins.items() if i in read}
     for i in sorted(held, reverse=True):
         free = {j: value for j, value in held.items() if j != i}
-        if not needed(*_refute(elements, kept, n, free), free, f"pin {i}"):
+        if not needed(*_refute(elements, kept, n, free, cores), free, f"pin {i}"):
             held = free
-    if _refute(elements, kept, n, held, exact=True)[0] is None:
+    if _refute(elements, kept, n, held, [], exact=True)[0] is None:
         raise ValueError("the exact refutation of the conflict finds a point")
     return kept, sorted(held)
 
 
-def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction],
+def _refute(elements, subset: list[int], n: int, pins: dict[int, Fraction], cores: list,
             exact: bool = False) -> tuple[set[int] | None, list | None]:
     """A case split over the alternatives of ``subset``, at most MAX_CASES nodes: (the elements its leaves' Farkas
-    witnesses use, None) when every leaf is infeasible, else (None, the rows of a feasible piece). ``exact``: the
-    leaves' witnesses are exact (`infeasibility_witness`), not steered toward early elements."""
+    witnesses use, None) when every leaf is infeasible, else (None, the rows of a feasible piece). ``cores``: the
+    (alternatives, pins they read) of earlier witnesses, which refute a node holding them without an LP; new ones are
+    added. A witness is sought only where HiGHS finds no point. ``exact``: the leaves' witnesses are exact
+    (`infeasibility_witness`), not steered toward early elements."""
     nodes = 0
+
+    def witness(rows: list, chosen: list[tuple[int, int]]) -> list[int] | None:
+        if not exact:
+            return farkas_support(rows, n, pins, [float(e + 1) for e, _ in chosen])
+        try:
+            return list(infeasibility_witness(rows, n, pins))
+        except FeasibleRows:
+            return None
 
     def refute(chosen: list[tuple[int, int]], pending: list[int]):
         nonlocal nodes
         nodes += 1
         if nodes > MAX_CASES:
             raise CaseSplitLimitError("the conflict search is too large")
+        held = set(chosen)
+        core = next((core for core, read in cores if core <= held and read.items() <= pins.items()), None)
+        if core is not None:
+            return {e for e, _ in core}, None
         rows = [elements[e][k] for e, k in chosen]
-        if not rows:
-            support = None
-        elif not exact:
-            support = farkas_support(rows, n, pins, [float(e + 1) for e, _ in chosen])
-        else:
-            try:
-                support = list(infeasibility_witness(rows, n, pins))
-            except FeasibleRows:
-                support = None
-        if support is not None:
+        result = Polyhedron(rows, n).maximize({}, pins)
+        if not result.optimal:
+            support = witness(rows, chosen)
+            if support is None:
+                raise ValueError(f"the Farkas system finds rows feasible that HiGHS calls {result.status}")
+            read = {i for r in support for i in rows[r][0]}
+            cores.append((frozenset(chosen[r] for r in support), {i: x for i, x in pins.items() if i in read}))
             return {chosen[r][0] for r in support}, None
         if not pending:
             return None, rows
-        result = Polyhedron(rows, n).maximize({}, pins)
-        if not result.optimal:
-            raise ValueError(f"the Farkas system finds rows feasible that HiGHS calls {result.status}")
 
         def level(row) -> float:
             return sum(float(c) * result.x[i] for i, c in row[0].items()) - float(row[1])
