@@ -48,9 +48,10 @@ def _assert_rms_within_sampling(ms: list[float], predicted: float, allowance: fl
     assert abs(rms / predicted - 1) < allowance + band, (rms, predicted, band)
 
 
-def _rms_outside_sampling(ms: list[float], other: float, comparisons: int = 1) -> bool:
+def _rms_outside_sampling(ms: list[float], other: float, comparisons: int = 1, miss: float = 0.0) -> bool:
+    """Whether the RMS misses ``other`` by more than ``miss`` (relative) plus its sampling band."""
     rms, band = _rms_band(ms, comparisons)
-    return abs(rms / other - 1) > band
+    return abs(rms / other - 1) > miss + band
 
 
 def test_the_rms_sampling_gate_fires_beyond_its_band_and_refuses_an_unresolved_one():
@@ -61,6 +62,8 @@ def test_the_rms_sampling_gate_fires_beyond_its_band_and_refuses_an_unresolved_o
         with pytest.raises(AssertionError):
             _assert_rms_within_sampling(ms, rms * (1 + sign * 1.1 * band))
     assert _rms_outside_sampling(ms, rms * (1 + 1.1 * band)) and not _rms_outside_sampling(ms, rms)
+    assert _rms_outside_sampling(ms, rms / (1.3 + 1.1 * band), miss=0.3)
+    assert not _rms_outside_sampling(ms, rms / (1.3 + 0.9 * band), miss=0.3)
     with pytest.raises(AssertionError):
         _rms_band(ms[:4])
 
@@ -400,6 +403,10 @@ def _tied_logits_ms(graph, deriv, rules, shape, unit, seeds=_INITS_RMS, seq=16):
     return ms, model
 
 
+# where the own term dominates (d >= vocab: at least the CLT sum's mean square), how far the CLT reading alone misses
+OWN_TERM_MISS = 0.3
+
+
 @pytest.mark.parametrize("vocab, width", [(512, 32), (32, 64), (16, 128)])
 def test_a_tied_head_s_init_rms_adds_its_own_rows(vocab, width):
     """A tied embedding and head: the head reads a stream holding its token's row, so the token's logit adds the own
@@ -416,7 +423,7 @@ def test_a_tied_head_s_init_rms_adds_its_own_rows(vocab, width):
     head = graph.tensors["unembed"].producer
     clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
     if width >= vocab:
-        assert _rms_outside_sampling(ms, clt, comparisons=2), (ms, clt)
+        assert _rms_outside_sampling(ms, clt, comparisons=2, miss=OWN_TERM_MISS), (ms, clt)
     else:       # the CLT holds up to the own term's O(width / vocab) share of the mean square
         _assert_rms_within_sampling(ms, clt, allowance=math.sqrt(1 + width / vocab) - 1, comparisons=2)
 

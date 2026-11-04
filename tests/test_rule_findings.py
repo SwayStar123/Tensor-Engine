@@ -1000,8 +1000,10 @@ def test_concat_dilution_is_size_weighted(monkeypatch):
     for key in (("forward", "y"), ("delta", "y")):
         assert abs(diluted[key].engine + 0.5) < 1e-9 and abs(null[key].engine) < 1e-9
         assert off([diluted[key], null[key]], CONCAT_SIZES) == []
-        refuted = {**diluted, key: replace(diluted[key], engine=0.0)}      # the reading the dilution refutes
-        assert any(f.startswith(str(refuted[key])) for f in fired(list(refuted.values()), CONCAT_SIZES))
+        # the reading the dilution refutes (0) is missed by its gap from the engine's, less the allowance
+        refuted = {**diluted, key: replace(diluted[key], engine=0.0)}
+        miss = abs(diluted[key].engine) - CONCAT_SIZES
+        assert any(f.startswith(str(refuted[key])) for f in fired(list(refuted.values()), miss))
 
 
 def _trained_slices(graph, optimizer, d, ratio: float, seed: int, batch: int = 4, positions: int = 8) -> np.ndarray:

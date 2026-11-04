@@ -28,8 +28,8 @@ from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
-from tensor_engine.validate import (Deviation, _engine_slope, conformance, expect, expected_quantities, fired, measure,
-                                    measured, off, stale)
+from tensor_engine.validate import (ERROR_RATE, Deviation, engine_slope, conformance, expect, expected_quantities,
+                                    fired, measure, measured, off, stale)
 
 from .slope_checks import slope_check
 
@@ -472,6 +472,8 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False):
 # giving every check k se within them (`validate.off`'s power rule).
 SEQUENCE_SIZES, INCONSISTENT_SIZES = 0.15, 0.25
 SEQUENCE_SEEDS, INCONSISTENT_SEEDS = 30, 24
+# the largest miss the inconsistent declaration must show beyond (its parameter gradients and changes miss by ~1-2)
+INCONSISTENT_MISS = 0.8
 
 
 def _sequence_checks(memory, erase, decay=True, own_inputs=False):
@@ -485,13 +487,15 @@ def _sequence_checks(memory, erase, decay=True, own_inputs=False):
 # init) is one use's / sqrt(T); the engine's exponent is the aligned reading, one use's (`rules.param_activation`).
 USE_MEAN = ("the mean over the T uses of a parameter's incoherent init gradients is one use's / sqrt(T), below the "
             "engine's one-use exponent (`rules.param_activation`)")
+USE_MEAN_OFFSET = -0.5      # the 1 / sqrt(T)
 
 
 def test_fixed_memory_is_length_independent():
     """A bounded decay (Kimi K3) keeps the memory fixed: forward scales and gradients do not depend on the sequence
-    length, and the parameter gradients are the use mean's (`USE_MEAN`), stated as a deviation on every one."""
+    length, and the parameter gradients are the use mean's (`USE_MEAN`), gated two-sided around engine - 1/2."""
     checks = [c for key, c in _sequence_checks(None, True).items() if key[0] in ("forward", "grad", "param")]
-    deviations = [Deviation("param", c.name, UPPER, USE_MEAN) for c in checks if c.quantity == "param"]
+    deviations = [Deviation("param", c.name, UPPER, USE_MEAN, offset=USE_MEAN_OFFSET)
+                  for c in checks if c.quantity == "param"]
     failing = fired(checks, SEQUENCE_SIZES)
     assert {f.split()[1] for f in failing} == {d.name for d in deviations} and all(f.startswith("param") for f in failing)
     gated = expect(checks, deviations, "seq")
@@ -502,19 +506,46 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
     """The one model the desiderata change in this family is the inconsistent one: a memory declared growing with the
     sequence length (`memory=seq`) next to a decay gate, which keeps it bounded. Under the pure order the gate is lazy;
     with the desiderata the gate must learn and the values pay another 1/seq (W_v sigma seq^-2). Measured along the sequence
-    length (3 seeds), neither derivation conforms (the read decays like seq^-1 where both state seq^-1/2 or seq^-3/2): the
-    models to measure are the consistent ones above (`_sequence_checks`), whose derivations the desiderata leave unchanged."""
+    length, neither derivation conforms: the read decays like seq^-1 where both state seq^-1/2 or seq^-3/2, missing by
+    the declared memory's growth, as does what reads it and every gradient upstream of it (exactly those gradients
+    fail). The models to measure are the consistent ones above (`_sequence_checks`), whose derivations the desiderata
+    leave unchanged."""
     # own inputs: values and gates of the scores' input meet them at each position, a coherent read pinned below
     graph = _sequence_graph(Mono.of(seq=1), False, own_inputs=True)
     pure = derive_for(graph, ADAM, Assumptions(desiderata=()))
     default = derive_for(graph, ADAM)
     assert pure.params["W_v"].sigma.get("seq") == -1 and default.params["W_v"].sigma.get("seq") == -2
+    upstream, downstream = _around(graph, "o")
     for assumptions in (Assumptions(desiderata=()), Assumptions()):
         checks = conformance(graph, ADAM, "seq", assumptions=assumptions,
                              **{**SEQUENCE_KWARGS, "seeds": INCONSISTENT_SEEDS})
-        failing = fired(checks, INCONSISTENT_SIZES)
-        for name in ("o", "W_out"):             # the read and what reads it decay faster than either derivation says
-            assert any(f.startswith(f"forward {name:16s} ") for f in failing), (name, failing)
+        by = {(c.quantity, c.name): c for c in checks}
+        failing = {(c.quantity, c.name) for c in checks if c.failure(INCONSISTENT_SIZES, ERROR_RATE / len(checks))}
+        # the gate keeps the memory bounded, so the read does not grow by the declared memory's factor (the engine's o
+        # over its values): the read and what reads it miss by exactly that, and every gradient the read carries back
+        read = by["forward", "o"].engine - by["forward", "W_v"].engine
+        assert read > 0
+        assert off([replace(by["forward", name], engine=by["forward", name].engine - read) for name in downstream],
+                   INCONSISTENT_SIZES) == []
+        assert {("forward", name) for name in downstream} <= failing
+        assert {key for key in failing if key[0] == "grad"} == {("grad", t) for t in upstream if ("grad", t) in by}
+        assert fired(checks, INCONSISTENT_MISS), assumptions      # and some check misses by more than INCONSISTENT_MISS
+
+
+def _around(graph, name):
+    """The tensors upstream of ``name`` (its inputs, transitively) and downstream of it (itself included)."""
+    upstream, todo = set(), [graph.tensors[name]]
+    while todo:
+        producer = todo.pop().producer
+        for t in producer.inputs if producer is not None else ():
+            if t.name not in upstream:
+                upstream.add(t.name)
+                todo.append(t)
+    downstream = {name}
+    for op in graph.ops:
+        if any(t.name in downstream for t in op.inputs):
+            downstream.add(op.output.name)
+    return upstream, downstream
 
 
 # Finite-size allowance (`validate.off`) on the memory read's slope over the values' (T = 8..128), as the bounds below
@@ -532,7 +563,7 @@ def _memory_read_checks(graph):
     read = [[o / v for o, v in zip(data[r][("forward", "o")], data[r][("forward", "W_v")])] for r in ratios]
 
     def engine(derivation):
-        slope = lambda name: _engine_slope(derivation.forward[name], "seq", ratios)  # noqa: E731
+        slope = lambda name: engine_slope(derivation.forward[name], "seq", ratios)  # noqa: E731
         return slope("o") - slope("W_v")
 
     return [slope_check("memory", "CLT reading", engine(d), ratios, read,

@@ -281,8 +281,10 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
 CROSSOVER = ("a crossover of the case's own sizes: at 4-16 heads the output change is still below its width-independent "
              "exponent, and settles to it by 64-256 heads (`test_grouped_heads_crossover_settles_to_the_engines_"
              "exponent`, findings 2026-10-23)")
+# how far below its exponent the crossover leaves W_o's change: the far edge of the band it was measured in
+CROSSOVER_CAP = 0.4
 # the deviations DUAL adds to a case's own (`Primitive.conformance_case`, measured under Adam and Muon)
-DUAL_DEVIATIONS = {"grouped": (Deviation("delta", "W_o", UPPER, CROSSOVER, axis="groups"),)}
+DUAL_DEVIATIONS = {"grouped": (Deviation("delta", "W_o", UPPER, CROSSOVER, axis="groups", cap=CROSSOVER_CAP),)}
 # the finite-size allowance of a slope far past its crossover: W_o's output change over 64-256 heads keeps a residual
 # subleading term
 SETTLED_SIZES = 0.1
@@ -293,7 +295,8 @@ SETTLED_SIZES = 0.1
 def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
-    deviations, open on their side) and DUAL's own deviations (`DUAL_DEVIATIONS`), which must be seen in its runs."""
+    deviations, open on their side) and DUAL's own deviations (`DUAL_DEVIATIONS`, within their caps), which must be
+    seen in its runs."""
     case = conformance_cases()[kind]
     own, runs = DUAL_DEVIATIONS.get(kind, ()), []
     for axis in case.axes:
