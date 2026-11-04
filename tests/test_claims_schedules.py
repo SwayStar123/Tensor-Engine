@@ -9,7 +9,7 @@ import pytest
 
 from tensor_engine import Mono, sde
 from tensor_engine.calculus import Elementwise, MemoryClass, TransformRuleData
-from tensor_engine.claims import (SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
+from tensor_engine.claims import (SDE_FILTER_PARTIAL_SUM, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
                                   SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                                   SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from tensor_engine.sde import TrainingScale, schedule
@@ -36,6 +36,7 @@ def _with_terms(claim, terms):
 @pytest.mark.parametrize("name, claim, field", [
     ("SDE_TRANSFORM_RESPONSE", SDE_TRANSFORM_RESPONSE, "lr"),
     ("SDE_HORIZON_RESPONSE", SDE_HORIZON_RESPONSE, "lr"),
+    ("SDE_FILTER_PARTIAL_SUM", SDE_FILTER_PARTIAL_SUM, "lr"),      # heavy ball's gain
 ])
 def test_slow_schedule_arithmetic_comes_from_claims(monkeypatch, name, claim, field):
     from tensor_engine.calculus import Identity

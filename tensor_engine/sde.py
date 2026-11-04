@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING
 from .assumptions import Choice, Stated
 from .calculus import (MemoryClass, MemoryClocks, Optimizer, ResponseScope, Transform, TransformRuleData,
                        transform_rule_data)
-from .claims import (SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
-                     SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION,
-                     SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
+from .claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
+                     SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
+                     SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .exponents import Mono
 from .graph import Graph
 
@@ -408,9 +408,10 @@ def _averaging(clock: Mono) -> tuple[Mono | None, str | None]:
 
 def _filter_gain(data: TransformRuleData, clock: Mono) -> tuple[Mono | None, str | None]:
     """Exponent of the executed first moment over the bias-corrected EMA: its filter's partial sum over the run unless
-    the transform divides it out. A geometric filter h_0 = a, h_j = c r^j with r = beta1 sums to Theta(G min(k,
-    1 / (1 - r))) over k steps, G its DC gain (claim SDE_STEP_DIFFUSION) times 1 - r: G = 1 - r for an EMA (gain O(1)),
-    Theta(1) for heavy ball and Nesterov (gain 1 / averaging); any filter's gain is O(1) on a fixed clock."""
+    the transform divides it out. A geometric filter h_0 = a, h_j = c r^j with r = beta1 sums to Theta(c min(k,
+    1 / (1 - r))) over k steps (claim SDE_FILTER_PARTIAL_SUM); c is read from G (1 - r), G the DC gain (claim
+    SDE_STEP_DIFFUSION): G (1 - r) = 1 - r for an EMA (c = 1 - r, gain O(1)), Theta(1) for heavy ball and Nesterov
+    (c = Theta(1), gain 1 / averaging); any filter's gain is O(1) on a fixed clock."""
     if data.bias_corrected or clock == Mono():
         return Mono(), None
     probes = ((0.9, 0.99), (0.5, 0.99))
@@ -430,7 +431,7 @@ def _filter_gain(data: TransformRuleData, clock: Mono) -> tuple[Mono | None, str
     averaging, error = _averaging(clock)
     if error:
         return None, error
-    return (-averaging if lasting else clock - averaging), None
+    return SDE_FILTER_PARTIAL_SUM.exponent(coefficient=Mono() if lasting else clock, averaging=averaging)[0], None
 
 
 def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,

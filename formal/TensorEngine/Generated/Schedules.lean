@@ -119,7 +119,7 @@ def sde_step_rms_scaling : Prop :=
   ∀ (N l x y : ℝ), 0 < N →
     N ^ l * (N ^ x * N ^ y) = N ^ ((1 : ℝ) * l + (1 : ℝ) * x + (1 : ℝ) * y)
 
-/-- Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `linear_filter.Filter.geometric`) carries one input to a total weight sum_k h_k = a + c r / (1 - r); an EMA (a = c = 1 - beta) gives 1 and heavy ball (a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime displacement of one step's batch noise is lr times the update's response to it times that weight (truncated at the run's end, `sde._filter_gain`). Exponent reading: step_diffusion = lr + response + gain.
+/-- Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `linear_filter.Filter.geometric`) carries one input to a total weight sum_k h_k = a + c r / (1 - r); an EMA (a = c = 1 - beta) gives 1 and heavy ball (a = c = 1) gives 1 / (1 - beta). Stated (sde.STEP_DIFFUSION_RESPONSE): the lifetime displacement of one step's batch noise is lr times the update's response to it times that weight (truncated at the run's end: sde_filter_partial_sum). Exponent reading: step_diffusion = lr + response + gain.
     Used by: sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its lifetime) and sde._filter_gain (the executed first moment's lifetime weight).
     Read by (generated): sde._filter_gain, sde.schedule. -/
 def sde_step_diffusion_identity : Prop :=
@@ -130,6 +130,18 @@ def sde_step_diffusion_identity : Prop :=
 /-- Exponent reading of `sde_step_diffusion_identity` (coefficients generated from the engine). -/
 def sde_step_diffusion_scaling : Prop :=
   ∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ((1 : ℝ) * l + (1 : ℝ) * r + (1 : ℝ) * g)
+
+/-- Lean: a filter h_0 = a, h_j = c r^j (a, c >= 0, 0 <= r < 1) sums over its first k >= 1 taps to between min(a, c) min(k, 1/(1 - r)) / 2 and max(a, c) min(k, 1/(1 - r)). Stated, not proved: a and c share one exponent, the coefficient (1 for heavy ball, the clock 1 - beta for an EMA: sde._filter_gain), and the clock's constant is dropped when 1 - r is compared with 1/k = B/D (as sde_filtered_noise). Exponent reading: gain = coefficient - averaging, averaging = max(clock, -steps).
+    Used by: sde._filter_gain (the executed first moment's weight over the run when it is not bias-corrected).
+    Read by (generated): sde._filter_gain. -/
+def sde_filter_partial_sum_identity : Prop :=
+  ∀ (a c r : ℝ) (k : ℕ), 0 ≤ a → 0 ≤ c → 0 ≤ r → r < 1 → 0 < k →
+    min a c * min (k : ℝ) (1 / (1 - r)) / 2 ≤ a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ∧
+    a + ∑ j ∈ Finset.range (k - 1), c * r ^ (j + 1) ≤ max a c * min (k : ℝ) (1 / (1 - r))
+
+/-- Exponent reading of `sde_filter_partial_sum_identity` (coefficients generated from the engine). -/
+def sde_filter_partial_sum_scaling : Prop :=
+  ∀ (N c v : ℝ), 0 < N → N ^ c / N ^ v = N ^ ((1 : ℝ) * c + (-1 : ℝ) * v)
 
 /-- McCandlish et al. (2018), the quadratic model of one SGD step, proved for the executed step on the model. ASSUMPTIONS: (i) local quadratic: around theta0 the loss is EXACTLY L(theta) = L0 + G^T (theta - theta0) + (1/2) (theta - theta0)^T H (theta - theta0) (a Taylor model; real losses match it only to second order in the step); (ii) SGD: theta1 = theta0 - eps g with the minibatch gradient g = (1/B) sum_b (G + xi_b), B >= 1 per-sample noises xi_b that are independent (as a family of R^d-valued variables), mean zero, coordinates in L^2, with the same covariance E[xi_b xi_b^T] = Sigma (only these moments are used; no Gaussianity, no identical law). (a) EXACTLY E[L(theta1)] - L(theta0) = -eps |G|^2 + (eps^2 / 2) (G^T H G + tr(H Sigma) / B). (b) If the curvature along G is positive, G^T H G > 0, and tr(H Sigma) >= 0 (e.g. H positive semidefinite): the expected change is uniquely minimised over eps at eps* = eps_max / (1 + B_noise / B), with eps_max = |G|^2 / (G^T H G) and the gradient noise scale B_noise = tr(H Sigma) / (G^T H G), and its minimum is Delta L* = Delta L_max / (1 + B_noise / B), Delta L_max = -|G|^4 / (2 G^T H G) (every other eps gives a strictly larger expected loss). (c) Steps / examples trade-off: (iii) B_noise and the best step's expected progress p_max = -Delta L_max are constant over the run, and the number of steps is a real number (an engine sufficient condition for McCandlish et al.'s full-run trade-off). Then S(B) = Delta / (p_max / (1 + B_noise / B)) steps make expected progress Delta, E(B) = B S(B) examples; with S_min = Delta / p_max and E_min = B_noise S_min, exactly (S / S_min - 1)(E / E_min - 1) = 1 for every B > 0, S > S_min and E > E_min, S -> S_min as B -> infinity and E -> E_min as B -> 0+ (so S_min and E_min are the infima). B_noise varies during real training (it grows as the loss falls), so (c) holds piecewise at best; the per-transform (Adam / sign / Muon) version is not claimed. Exponent reading: the denominator 1 + B_noise / B is within a factor 2 of max(1, B_noise / B) = N^max(0, noise_scale - batch); the regime is NOISE where the batch-reading term dominates (eps* ~ B^1: the SDE rule's SGD learning rate at fixed tokens, `sde_learning_rate`) and SIGNAL where the constant term does (eps* ~ B^0: the stability limit), with the boundary at B = B_noise.
     Used by: sde.regime (the noise / signal regime boundary from a measured batch B and gradient noise scale B_noise: the noise regime is where the batch-reading term of the denominator max(1, B_noise / B) dominates, i.e. B < B_noise; sde.TrainingScale.measured builds a TrainingScale from it). -/
