@@ -183,8 +183,8 @@ def test_tables_and_positions_do_not_permute():
     _fires(g, {"d": 4, "pairs": 3}, {"scale_table", "offset_table", "cat_positions", "rotated"})
 
 
-# Not executed here: a convolution, spatial_pool and unfold (their spatial attributes come from the frontend's trace) and
-# pairwise ops (attend, contract, softmax, keyed mix: tensors over (query, key) pairs, not slots).
+# Not executed here: a convolution, spatial_pool and unfold (their spatial attributes come from the frontend's trace)
+# and pairwise ops (attend, contract, softmax, keyed mix: tensors over (query, key) pairs, not slots).
 
 
 def test_dropout_in_training_does_not_permute():

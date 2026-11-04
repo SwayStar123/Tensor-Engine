@@ -149,10 +149,10 @@ def test_mlp_width(opt, init_law):
     assert all(c.measured > c.engine for c in deviating)
 
 
-def test_a_row_measured_past_its_rank_crossover_is_refused():
+def test_a_row_measured_past_its_rank_crossover_is_undetermined():
     """A rank "auto" is read at the measurement's own counts (`validate.at_measurement`): batch x positions above the
     hidden fan at the base reads it full, which holds only up to where the fan meets them (`Derivation.crossed_along`);
-    a row measured past that has no derived exponent over the range and is refused, not compared."""
+    a row measured past that has no derived exponent over the range and is reported undetermined, not compared."""
     g = Graph()
     hidden = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
@@ -162,15 +162,14 @@ def test_a_row_measured_past_its_rank_crossover_is_refused():
     measured_graph = validate.at_measurement(g, base, {}, batch=64, seq=1)
     crossed = derive_for(measured_graph, muon).crossed_along("width", ratios)
     assert crossed
-    rows = "|".join(re.escape(f"{quantity} {name}: measured across a crossover") for quantity, name in crossed)
-    with pytest.raises(ValueError, match=rows):
-        conformance(g, muon, "width", ratios=ratios, base=base, batch=64, seq=1, seeds=1)
+    _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=64, seq=1, seeds=1),
+                                 crossed, g)
 
 
-def test_a_row_measured_below_its_rank_crossover_is_refused():
+def test_a_row_measured_below_its_rank_crossover_is_undetermined():
     """A fixed fan-out above the growing fan-in at the base: the read rank follows the fan-in until it meets the
     fan-out, so the derived (fixed) exponent holds only above that ("above"); a measurement starting below it is
-    refused, not compared."""
+    reported undetermined, not compared."""
     g = Graph()
     hidden = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
@@ -179,9 +178,21 @@ def test_a_row_measured_below_its_rank_crossover_is_refused():
     muon = _reading(MUON)
     crossed = derive_for(validate.at_measurement(g, base, {}, batch=256, seq=1), muon).crossed_along("width", ratios)
     assert any(c.holds == "above" and c.crossover > min(ratios) for found in crossed.values() for c in found)
-    rows = "|".join(re.escape(f"{quantity} {name}: measured across a crossover") for quantity, name in crossed)
-    with pytest.raises(ValueError, match=rows):
-        conformance(g, muon, "width", ratios=ratios, base=base, batch=256, seq=1, seeds=1)
+    _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=256, seq=1, seeds=1),
+                                 crossed, g)
+
+
+def _assert_crossed_undetermined(checks, crossed, graph):
+    """Each crossed row is reported undetermined with its crossovers (and never passes); every other row is still
+    checked against its derived exponent."""
+    assert measured(checks) == expected_quantities(graph)
+    for c in checks:
+        if (c.quantity, c.name) in crossed:
+            assert c.undetermined is not None and math.isnan(c.engine) and c.exceeds(1e9)
+            assert all(str(found) in c.undetermined for found in crossed[c.quantity, c.name])
+        else:
+            assert c.undetermined is None and math.isfinite(c.engine)
+    assert any(c.undetermined is None for c in checks)
 
 
 _BATCH, _SEQ = 2, 4      # `spatial_transform.conformance_case`'s, which `_resampled` executes at
@@ -327,11 +338,12 @@ def test_measurement_rederives_the_route_exposure():
     members = {op.param.name for op in g.ops if "support_over" in op.attrs}
     assert {"W_gate", "W_up", "W_down"} <= members
     built = parameter_exposures(g)
-    assert {built[name].constant for name in members} == {Fraction(g.dims["topk"].base_size, g.dims["experts"].base_size)}
+    declared = Fraction(g.dims["topk"].base_size, g.dims["experts"].base_size)
+    assert {built[name].constant for name in members} == {declared}
     measured_graph = validate.at_measurement(g, MOE_BASE, {}, batch=2, seq=16)
     assert {op.param.name for op in measured_graph.ops if "support_over" in op.attrs} == members
     exposures = parameter_exposures(measured_graph)
-    assert {exposures[name].constant for name in members} == {Fraction(k, n)} != {built[name].constant for name in members}
+    assert {exposures[name].constant for name in members} == {Fraction(k, n)} != {declared}
     for op in measured_graph.ops:
         if op.param is not None and op.param.name in members:
             (top,) = (c for c in of(op).base_counts(op, measured_graph) if c.input == "top")
@@ -368,7 +380,8 @@ def test_mlp_width_bounded_activation(activation):
     assert off(checks, 0.15) == []
 
 
-SLOW_LAWS = ["gaussian", pytest.param("uniform", marks=pytest.mark.slow), pytest.param("orthogonal", marks=pytest.mark.slow)]
+SLOW_LAWS = ["gaussian", pytest.param("uniform", marks=pytest.mark.slow),
+             pytest.param("orthogonal", marks=pytest.mark.slow)]
 
 
 @pytest.mark.parametrize("init_law", SLOW_LAWS)
@@ -518,7 +531,8 @@ def test_attention_sequence_gradients():
     kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=3, positions=Mono.of(seq=1),
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
     training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
-    init = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
+    init = {(c.quantity, c.name): c
+            for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
     assert set(training) == set(init) == expected_quantities(attention_block())
     for name in ("W_q", "W_k", "W_v"):
         lo, hi, got = init[("grad", name)].engine, training[("grad", name)].engine, training[("grad", name)].measured
@@ -703,8 +717,9 @@ def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(ar
             != observed(first))
 
 
-# Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and input-backward
-# checks above because growing reductions reject reachable trainable parameters pending count-lineage tracking.
+# Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and
+# input-backward checks above because growing reductions reject reachable trainable parameters pending count-lineage
+# tracking.
 WITHOUT_OWN_CASE = {
     "act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "gain", "lerp",
     "linear", "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream",

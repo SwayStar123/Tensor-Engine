@@ -642,13 +642,13 @@ def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
 
 
 @pytest.mark.parametrize("chain, act, expected", [
-    (NORMUON_ONE, "relu", ()), (ADAMUON, "sin", ()),
+    (NORMUON.with_settings(rank="auto"), "relu", ()), (ADAMUON, "sin", ()),
     # relu's inputs share a mean component across steps, which the spread step still acts on coherently (with
     # zero-mean sin inputs the same layers conform): above the flat full-rank rule
     (ADAMUON, "relu", ("W_h1", "b_h1", "h1", "W_out"))], ids=["normuon", "adamuon", "adamuon-relu"])
 def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain, act, expected):
-    """At step 4 the momentum holds four terms (one example, one position): NorMuon follows its rank-one (aligned)
-    rules (given), AdaMuon's spread
+    """At step 4 the momentum holds four terms (one example, one position): NorMuon at rank "auto" reads rank one at
+    the measurement's counts (`validate.at_measurement`) and follows its rank-one (aligned) rules, AdaMuon's spread
     Sign(M) its flat full-rank ones (`SIGN_FULL_RANK`), except on relu's shared mean (`SIGN_SHARED_INPUT`)."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
     from tensor_engine.validate import conformance, expected_quantities, measured

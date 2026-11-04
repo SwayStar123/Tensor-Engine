@@ -108,17 +108,20 @@ class Check:
     name: str            # tensor or parameter name
     engine: float        # the engine's exponent along the axis
     measured: float      # fitted log-log slope
+    undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
 
     @property
     def error(self) -> float:
         return self.measured - self.engine
 
     def exceeds(self, tol: float) -> bool:
-        """Whether the measured slope is off the engine's by more than ``tol``. A NaN error exceeds every tolerance
-        (a plain ``abs(error) > tol`` passes it)."""
+        """Whether the measured slope is off the engine's by more than ``tol``. A NaN error (an undetermined row)
+        exceeds every tolerance (a plain ``abs(error) > tol`` passes it)."""
         return not abs(self.error) <= tol
 
     def __str__(self) -> str:
+        if self.undetermined is not None:
+            return f"{self.quantity:7s} {self.name:16s} UNDETERMINED measured {self.measured:+.2f}: {self.undetermined}"
         return f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f}"
 
 
@@ -288,7 +291,7 @@ def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
     or for pairwise scores whose keys have their own count expression."""
     from .graph import Dim
     from .primitives.base import pairwise_contractions
-    if x.physical_layout is None:       # a computed tensor without a recorded layout: (batch, positions[, keys], *dims)
+    if x.physical_layout is None:       # GraphModel's documented default (`torch_model`, `lipschitz.layout_of`)
         contractions = pairwise_contractions(x)
         if any("position_count" in op.attrs for op in contractions):
             return None
@@ -327,16 +330,15 @@ def _lead(x) -> tuple | None:
 def _stored_lead(x, lead: tuple) -> tuple:
     """The storage extents of ``lead`` the tensor that introduced it records (`physical_shape`): the nearest one up
     ``x``'s first-input chain of tensors with the same lead axes; None per axis where none records them (a graph
-    input's own axes)."""
+    input's own axes). A recorded shape is that tensor's `Tensor.physical_layout` (or one of its length), whose lead
+    is ``lead``, so it has ``lead``'s length."""
     t = x
     while t.producer is not None and "physical_shape" not in t.producer.attrs:
         if not t.producer.inputs or _lead(t.producer.inputs[0]) != lead:
             break
         t = t.producer.inputs[0]
     stored = None if t.producer is None else t.producer.attrs.get("physical_shape")
-    if stored is None or len(stored) != len(lead) + len(t.dims):
-        return (None,) * len(lead)
-    return tuple(stored[:len(lead)])
+    return (None,) * len(lead) if stored is None else tuple(stored[:len(lead)])
 
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
@@ -442,7 +444,8 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
         **kwargs: CPU measurement options accepted by :func:`measure`.
 
     Returns:
-        A check for every measured tensor and parameter quantity.
+        A check for every measured tensor and parameter quantity; one measured across a crossover of its derived
+        exponent (`Derivation.crossed_along`) is undetermined (`Check.undetermined`), not compared.
 
     Assumptions:
         Measurements execute :class:`torch_model.GraphModel`; comparison uses the
@@ -513,8 +516,10 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
             raise ValueError(f"{quantity} {name}: the derivation's exponent rests on rule requirements violated along "
                              f"{axis}, so bounds nothing: {[v.issue for v in unsound[key]]}")
         if key in crossed:
-            raise ValueError(f"{quantity} {name}: measured across a crossover of its derived exponent, so it has none "
-                             f"over ratios {tuple(ratios)}: {'; '.join(map(str, crossed[key]))}")
+            checks.append(Check(quantity, name, math.nan, slope,
+                                f"measured across a crossover of its derived exponent, so it has none over ratios "
+                                f"{tuple(ratios)}: {'; '.join(map(str, crossed[key]))}"))
+            continue
         # the engine's slope over the same range (an envelope's slope can vary along the axis)
         engine = float(np.polyfit(np.log(np.array(ratios, dtype=float)),
                                   [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
