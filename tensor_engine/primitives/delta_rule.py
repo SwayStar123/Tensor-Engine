@@ -446,7 +446,7 @@ class DeltaRule(Primitive):
         dk = ctx.numel(op.inputs[0].dims[-1:])
         beta = s["beta"][0] if "beta" in s else 1.0
         alpha = min(s["decay"][0], 1.0) if "decay" in s else 1.0
-        T = ctx.seq_len or 1
+        T = ctx.seq_len
         memory = sum(sum(alpha ** (2 * d) for d in range(t + 1)) for t in range(T)) / T
         return s["q"][0] * s["k"][0] * s["v"][0] * beta * math.sqrt(dk * memory), 0.0
 

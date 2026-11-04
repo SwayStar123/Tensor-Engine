@@ -527,6 +527,18 @@ def test_engine_optimizer_group_checks():
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.8)
 
 
+def test_engine_optimizer_default_keeps_the_transforms_own_momentum():
+    import torch
+
+    from tensor_engine.torch_optim import EngineOptimizer
+    w = torch.nn.Parameter(torch.randn(4, 3))
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}])
+    assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.9)
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.9)}],
+                          momentum=0.5)
+    assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.5)
+
+
 def test_engine_optimizer_rejects_sparse_gradient_atomically_with_parameter_name():
     import torch
 

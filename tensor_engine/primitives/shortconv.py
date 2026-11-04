@@ -158,7 +158,7 @@ class ShortConv(Primitive):
         """Random taps: E[y_t^2] = std^2 sum_{j <= min(t, K - 1)} E[x^2], averaged over positions; the correlation
         across positions is the input's (the same taps at every position)."""
         x, rho = xs[0]
-        K, T = ctx.size(op.attrs["kernel"]), ctx.seq_len or 1
+        K, T = ctx.size(op.attrs["kernel"]), ctx.seq_len
         taps = sum(min(t + 1, K) for t in range(T)) / T
         return weight_std(op, ctx) * x * math.sqrt(taps), rho
 
