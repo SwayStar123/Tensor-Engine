@@ -533,6 +533,14 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
     assert before.lr == Mono.of(width=-1)
 
 
+def _auto_rank(geometry):
+    """What rank "auto" reads from the traced base counts (`calculus.read_rank`, no ties): the use count where it is
+    below both fans, else "full"."""
+    if geometry.base_uses < min(geometry.base_read_fan_in, geometry.base_fan_out):
+        return "one" if geometry.uses == Mono() else geometry.uses
+    return "full"
+
+
 def test_frontend_sets_hard_parameter_uses_from_batch_and_positions():
     class Projection(nn.Module):
         def __init__(self, width, batch, seq):
@@ -550,7 +558,7 @@ def test_frontend_sets_hard_parameter_uses_from_batch_and_positions():
     assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
     assert op.attrs["positions"] == Mono()
     geometry = param_geometry(traced.graph)["proj.weight"]
-    assert Orthogonal(rank="auto").resolved(geometry).rank == Mono.of(batch=1, seq=1)
+    assert geometry.base_uses == 2 * 3 and Orthogonal(rank="auto").resolved(geometry).rank == _auto_rank(geometry)
 
 
 def test_partial_feature_parameters_count_each_broadcast_feature_axis():
@@ -602,7 +610,7 @@ def test_grouped_linear_hard_uses_follow_batch_and_positions(batched):
     assert op.attrs["uses"] == expected
     geometry = param_geometry(traced.graph)["weight"]
     assert geometry.uses == expected
-    assert Orthogonal(rank="auto").resolved(geometry).rank == expected
+    assert Orthogonal(rank="auto").resolved(geometry).rank == _auto_rank(geometry)
 
 
 def test_traced_elementwise_parameter_owners_record_hard_uses():
@@ -1024,7 +1032,8 @@ def test_multihead_attention_need_weights_false(batch_first):
         op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == name)
         assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
         assert op.attrs["positions"] == Mono()
-        assert Orthogonal(rank="auto").resolved(param_geometry(traced.graph)[name]).rank == Mono.of(batch=1, seq=1)
+        geometry = param_geometry(traced.graph)[name]
+        assert Orthogonal(rank="auto").resolved(geometry).rank == _auto_rank(geometry)
 
 
 @pytest.mark.parametrize("batch_first", [False, True])
@@ -5305,7 +5314,7 @@ def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embe
     assert embedding.attrs["uses"] == Mono.of(tokens=1)
     assert linear.attrs["positions"] == embedding.attrs["positions"] == Mono()
     projected = param_geometry(traced.graph.along({"seq": 1, "tokens": 1}))["weight"]
-    assert Orthogonal(rank="auto").resolved(projected).rank == Mono.of(t=1)
+    assert Orthogonal(rank="auto").resolved(projected).rank == _auto_rank(projected)
 
 
 @pytest.mark.parametrize("groups", [1, 2])
@@ -5427,8 +5436,8 @@ def test_conv2d_hard_uses_follow_strided_output_positions(groups):
     op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "conv.weight")
     assert op.attrs["uses"] == Mono.of(batch=1, spatial_a=1, spatial_b=1)
     assert op.attrs["positions"] == Mono()
-    assert Orthogonal(rank="auto").resolved(param_geometry(traced.graph)["conv.weight"]).rank == \
-        Mono.of(batch=1, spatial_a=1, spatial_b=1)
+    geometry = param_geometry(traced.graph)["conv.weight"]
+    assert Orthogonal(rank="auto").resolved(geometry).rank == _auto_rank(geometry)
 
 
 @pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])

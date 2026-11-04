@@ -1,0 +1,150 @@
+"""The shared rank reading (`calculus.read_rank`) of every transform with ``rank="auto"``: r = min(R, b_in, b_out) at
+the declared base counts, the regime of the smallest term there, and the crossover where another term takes over,
+carried by the derivation at the use's change row with its premise stated. Expected values come from the declared
+counts through a two-term oracle (`_expected`), independent of the engine's walk."""
+import json
+
+import pytest
+
+from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine.calculus import (RANK_READING, Chain, Elementwise, Grafted, Kronecker, Orthogonal, Rotated,
+                                    read_rank)
+from tensor_engine.dual import Dual
+from tensor_engine.exponents import ONE
+from tensor_engine.graph import Graph
+from tensor_engine.param_geometry import param_geometry
+from tensor_engine.rules_data import export_rules, load_rules
+from tensor_engine.update_norms import Balanced, SignOrthogonal
+
+FAN = 64            # the hidden matrix W's base fans
+FEW, MANY = 16, 256     # R below and above them
+
+
+def _graph(base_uses: int | None, uses=Mono.of(batch=1)):
+    """Dense input (8) -> W_in -> W (FAN x FAN, width) -> head (8); every use counted ``base_uses`` at the base,
+    growing like ``uses``."""
+    g = Graph(uses=uses)
+    d_in, d, out = g.dim("in", base_size=8), g.dim("d", width=1, base_size=FAN), g.dim("out", base_size=8)
+    h = g.act(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in", base_uses=base_uses), "relu", name="h0")
+    h = g.act(g.linear(h, d, "W", base_uses=base_uses), "relu", name="h1")
+    g.loss(g.linear(h, out, "head", base_uses=base_uses))
+    return g
+
+
+def _expected(geometry):
+    """(rank, {(axis, holds, ratio)}) of W's r = min(R, fan) (its two fans equal): R's regime where R is smaller at
+    the base, else "full"; along an axis the regime holds below the meeting where the other term grows slower, above
+    it where the derived exponent (the min of the regime's and the fan's) is the other term's."""
+    r, fan = geometry.base_uses, geometry.base_fan_out
+    assert geometry.base_read_fan_in == fan and geometry.read_fan_in == geometry.fan_out
+    crossings = set()
+    for axis in sorted(geometry.uses.axes | geometry.fan_out.axes):
+        e_r, e_fan = geometry.uses.get(axis), geometry.fan_out.get(axis)
+        if r < fan and e_fan < e_r:
+            crossings.add((axis, "above", (fan / r) ** (1 / float(e_r - e_fan))))
+        if r > fan and e_r < e_fan:
+            crossings.add((axis, "below", (r / fan) ** (1 / float(e_fan - e_r))))
+    rank = "full" if r > fan else "one" if geometry.uses == ONE else geometry.uses
+    return rank, crossings
+
+
+def _rank_crossovers(d, tensor="W"):
+    return {(c.axis, c.holds, c.crossover) for c in d.crossovers.get(("delta", tensor), ())
+            if c.claim == RANK_READING.name and c.tensor == tensor}
+
+
+def _resolved_rank(transform):
+    return transform.direction.rank if isinstance(transform, Grafted) else transform.rank
+
+
+TRANSFORMS = [Orthogonal(rank="auto"), Dual(rank="auto"), Kronecker(rank="auto"), Rotated(rank="auto"),
+              Balanced(rank="auto"), Grafted(Elementwise(damped=False), Kronecker(rank="auto"))]
+
+
+@pytest.mark.parametrize("base_uses", [FEW, MANY])
+@pytest.mark.parametrize("transform", TRANSFORMS, ids=lambda t: t.name)
+def test_every_rank_reading_transform_reads_the_shared_rank_and_its_crossover(transform, base_uses):
+    graph = _graph(base_uses)
+    geometry = param_geometry(graph)["W"]
+    rank, crossings = _expected(geometry)
+    assert crossings                         # each side has one: along batch (R below) or width (R above)
+    assert read_rank(geometry).rank == rank == _resolved_rank(transform.resolved(geometry))
+    optimizer = Chain(transform)
+    assert optimizer.rank_reading(graph.params["W"], geometry) == read_rank(geometry)
+    d = derive_for(graph, optimizer)
+    found = _rank_crossovers(d)
+    assert {(a, h) for a, h, _ in found} == {(a, h) for a, h, _ in crossings}
+    for axis, holds, ratio in crossings:
+        assert next(c for a, h, c in found if (a, h) == (axis, holds)) == pytest.approx(ratio, rel=1e-12)
+    assert RANK_READING in d.stated and RANK_READING in d.param_stated["W"]
+    assert all(RANK_READING in c.stated for c in d.crossovers[("delta", "W")] if c.claim == RANK_READING.name)
+
+
+@pytest.mark.parametrize("transform", TRANSFORMS, ids=lambda t: t.name)
+def test_auto_refuses_unknown_base_counts(transform):
+    graph = _graph(None)
+    with pytest.raises(ValueError, match="parameter W_in: rank 'auto': unknown base uses per step"):
+        derive_for(graph, Chain(transform))
+
+
+def test_one_sided_rotation_reads_rank_one_and_refuses_full():
+    one_sided = Rotated(True, False, rank="auto")
+    few, many = (param_geometry(_graph(r, ONE))["W"] for r in (FEW, MANY))
+    assert _expected(few)[0] == one_sided.resolved(few).rank == "one"
+    assert _expected(many)[0] == "full"
+    with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
+        one_sided.resolved(many)
+
+
+def test_sign_orthogonal_is_rank_one_only_for_one_exact_term_without_momentum():
+    """Its own mapping of the shared reading: Sign(M) is spread unless M is one term (R = 1 at the base, fixed) and
+    there is no momentum; the reading's crossovers do not apply to a step spread at every reading."""
+    exact, few, many = (param_geometry(_graph(r, ONE))["W"] for r in (1, FEW, MANY))
+    assert read_rank(exact).rank == read_rank(few).rank == "one" and read_rank(many).rank == "full"
+    assert SignOrthogonal(rank="auto", momentum=0.0).resolved(exact).rank == "one"
+    for geometry in (few, many):
+        assert SignOrthogonal(rank="auto", momentum=0.0).resolved(geometry).rank == "full"
+    assert SignOrthogonal(rank="auto").resolved(exact).rank == "full"
+    assert read_rank(many).crossings and not SignOrthogonal(rank="auto").rank_reading(many).crossings
+    with pytest.raises(ValueError, match="unknown base"):
+        SignOrthogonal(rank="auto").resolved(param_geometry(_graph(None, ONE))["W"])
+
+
+def _vocab_graph(vocab_size: int):
+    """Embedding of a one-hot vocab -> norm -> hidden W (FAN x FAN) -> head, R = 1024 per use at the base."""
+    g = Graph(uses=Mono.of(batch=1))
+    vocab, d = g.dim("vocab", base_size=vocab_size), g.dim("d", width=1, base_size=FAN)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed", base_uses=1024), "ln")
+    g.loss(g.linear(g.act(g.linear(x, d, "W", base_uses=1024), "relu", name="h"), g.dim("out", base_size=8),
+                    "head", base_uses=1024))
+    return g
+
+
+def test_vocab_caps_the_rank_through_position_wise_ops():
+    """W's inputs take at most V values per step (`input_set`), so with R_base >> V: a V below the fans is the
+    reading (fixed: rank one, at every width); a V above them reads "full", holding below the width where the fans
+    reach V."""
+    small = param_geometry(_vocab_graph(16))["W"]
+    assert (small.input_set, small.base_input_set) == (ONE, 16)
+    reading = read_rank(small)
+    assert (reading.rank, reading.base, reading.crossings) == ("one", 16, ())
+    assert Orthogonal(rank="auto").resolved(small).rank == "one"
+    large = param_geometry(_vocab_graph(4 * FAN))["W"]
+    (crossing,) = read_rank(large).crossings
+    assert read_rank(large).rank == "full"
+    assert (crossing.axis, crossing.holds, crossing.ratio) == ("width", "below", 4 * FAN / FAN)
+    assert [c.input for c in crossing.counts] == ["fan_in", "input_set"]
+    d = derive_for(_vocab_graph(4 * FAN), Chain(Orthogonal(rank="auto")))
+    assert _rank_crossovers(d) == {("width", "below", crossing.ratio)}
+
+
+@pytest.mark.parametrize("base_uses", [FEW, MANY])
+def test_rank_crossovers_round_trip_through_the_rules_export(base_uses):
+    optimizer = Chain(Orthogonal(rank="auto"))
+    d = derive_for(_graph(base_uses), optimizer)
+    data = json.loads(json.dumps(export_rules(d, parameterize(d, optimizer), optimizer=optimizer,
+                                              base_sizes={"width": FAN})))
+    loaded = load_rules(data).crossovers
+    assert loaded == d.crossovers and _rank_crossovers(d)
+    assert {c.holds for c in loaded[("delta", "W")] if c.claim == RANK_READING.name} == {
+        h for _, h, _ in _expected(param_geometry(_graph(base_uses))["W"])[1]}

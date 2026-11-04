@@ -1,9 +1,10 @@
-"""Muon's rank regime derived from the graph (`calculus.Orthogonal(rank="auto")`, `ParamGeometry.uses`) and checked
-against the executed Newton-Schulz direction (`newton_schulz.orthogonalise`), float64 on CPU, three seeds.
+"""Muon's rank regime derived from the graph (`calculus.Orthogonal(rank="auto")`: `calculus.read_rank` at the declared
+base counts) and checked against the executed Newton-Schulz direction (`newton_schulz.orthogonalise`), float64 on CPU,
+three seeds.
 
-* The rank cap R of a flat update is the parameter's hard per-step outer-product count (batch x positions): with R
-  fixed the update is the rank-one-like one, with R >> width the full-rank flat one, and the regime follows from
-  min(R, fan_in, fan_out), the exponent algebra of `Orthogonal.entry`; no threshold is chosen.
+* The rank cap R of a flat update is the parameter's hard per-step outer-product count (batch x positions): R below
+  the fans at the base reads R (fixed: the rank-one-like update), above them the full-rank flat one, and the regime
+  follows from min(R, fan_in, fan_out), the exponent algebra of `Orthogonal.entry`; no threshold is chosen.
 * The executed direction obeys the proved rank cap (`claims.muon_batch.MUON_RANK_CAP`): ||O||_F^2 <= (121/100)^2 rank(G),
   and >= (17/25)^2 x the number of normalised singular values >= 1/500 (after >= 5 steps).
 * The measured effective rank r_eff = ||O||_F^2 of G = A B^T (K independent uses, Gaussian) is within a factor 2 of
@@ -26,8 +27,9 @@ import torch
 
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
 from tensor_engine.assumptions import NOMINAL_SHAPE_RMS
-from tensor_engine.calculus import (MUON, ORTHOGONAL_LINEAR_BRANCH, Chain, Elementwise, Grafted, Identity,
-                                    MemoryClass, MemoryClocks, Orthogonal, orthogonal_saturated_branch)
+from tensor_engine.calculus import (MUON, ORTHOGONAL_LINEAR_BRANCH, RANK_READING, Chain, Elementwise, Grafted,
+                                    Identity, MemoryClass, MemoryClocks, Orthogonal, orthogonal_saturated_branch,
+                                    read_rank)
 from tensor_engine.capture import Law
 from tensor_engine.claims import MUON_RANK_CAP
 from tensor_engine.exponents import ONE
@@ -37,6 +39,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import TrainingScale
 from tensor_engine.update_norms import UnitRMS
 from tensor_engine.model_zoo import models as M
+from .rank_counts import with_base_counts
 from .tp_checks import GAIN, linear_cubic
 from .tp_models import dense_tanh_mlp
 
@@ -54,12 +57,17 @@ def _mu(graph, optimizer, name="W_o"):
     return d, d.params[name].mu
 
 
-def _transformer_with_uses(uses, positions=ONE):
+BASE = {"vocab": 256, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 128}
+
+
+def _transformer_with_uses(uses=ONE, positions=ONE, base_uses=8):
+    """The deep transformer at the base sizes `BASE`, every use counted ``base_uses`` at the base, growing like
+    ``uses``."""
     graph = M.deep_transformer(positions=positions)
     for op in graph.ops:
         if op.param is not None:
             op.attrs["uses"] = uses
-    return graph
+    return with_base_counts(graph, BASE, base_uses)
 
 
 def test_uses_is_the_largest_hard_count_not_effective_positions():
@@ -92,33 +100,46 @@ def test_shared_incomparable_use_counts_resolve_on_the_requested_ray():
     with pytest.raises(ValueError, match="parameter 'weight'.*hard use counts.*incomparable"):
         param_geometry(graph)
 
-    geometry = param_geometry(graph.along({"batch": F(1), "seq": F(1)}))["weight"]
-    assert geometry.uses == Mono.of(t=1)
-    assert Orthogonal(rank="auto").resolved(geometry).rank == Mono.of(t=1)
+    geometry = param_geometry(with_base_counts(graph.along({"batch": F(1), "seq": F(1)}), {"in": 64, "out": 64}, 4))
+    assert geometry["weight"].uses == Mono.of(t=1) and geometry["weight"].base_uses == 8     # summed over both uses
+    assert Orthogonal(rank="auto").resolved(geometry["weight"]).rank == Mono.of(t=1)
 
 
-def test_auto_resolves_to_the_uses_and_fixed_uses_are_rank_one():
-    g = M.deep_transformer(positions=Mono.of(width=2))
-    for op in g.ops:
-        if op.param is not None:
-            op.attrs["uses"] = Mono.of(width=F(1, 2))
-    geometry = param_geometry(g)["W_o"] if "W_o" in param_geometry(g) else next(
-        v for k, v in param_geometry(g).items() if k.startswith("W_o"))
-    resolved = Orthogonal(rank="auto").resolved(geometry)
-    assert resolved.rank == Mono.of(width=F(1, 2))
-    fixed = param_geometry(M.deep_transformer())
-    assert Orthogonal(rank="auto").resolved(next(iter(fixed.values()))).rank == "one"
+def test_auto_resolves_to_the_uses_below_the_fans_and_full_above():
+    geometry = param_geometry(_transformer_with_uses(Mono.of(width=F(1, 2)), Mono.of(width=2)))["W_o"]
+    assert Orthogonal(rank="auto").resolved(geometry).rank == Mono.of(width=F(1, 2))
+    assert Orthogonal(rank="auto").resolved(param_geometry(_transformer_with_uses())["W_o"]).rank == "one"
+    assert Orthogonal(rank="auto").resolved(param_geometry(_transformer_with_uses(base_uses=4096))["W_o"]).rank == "full"
     assert Orthogonal(rank="auto").cap is None            # unresolved: uncapped, like "full"
+    with pytest.raises(ValueError, match="unknown base"):
+        Orthogonal(rank="auto").resolved(param_geometry(M.deep_transformer())["W_o"])
     with pytest.raises(ValueError):
         Orthogonal(rank="best")
 
 
-def test_auto_with_fixed_uses_equals_rank_one():
-    graph = M.deep_transformer
-    a, b = derive_for(graph(), AUTO), derive_for(graph(), ONE_RANK)
-    assert {n: (r.mu, r.structure) for n, r in a.params.items()} == {n: (r.mu, r.structure) for n, r in b.params.items()}
-    assert format_table(parameterize(a, AUTO, MultiplierFree())) == format_table(parameterize(b, ONE_RANK, MultiplierFree()))
-    assert [s.name for s in a.stated] == [s.name for s in b.stated]       # no flat-spectrum assumption at rank one
+@pytest.mark.parametrize("base_uses,explicit", [(8, ONE_RANK), (4096, MUON)])
+def test_auto_equals_the_regime_it_reads(base_uses, explicit):
+    """Fixed uses below the fans at the base: rank one (no flat-spectrum assumption); above them: "full", whose
+    exponents hold below the crossover where the fans reach R."""
+    graph = lambda: _transformer_with_uses(base_uses=base_uses)
+    a, b = derive_for(graph(), AUTO), derive_for(graph(), explicit)
+    geometry = param_geometry(graph())
+    readings = {name: read_rank(geometry[name]) for name, p in graph().params.items() if p.is_matrix}
+    # the embedding reads one column (read fan-in 1 < R): "full", whose counted rank is 1 as well
+    lookups = {name for name, g in geometry.items() if g.lookup_only}
+    assert lookups and all(readings[name].rank == "full" for name in lookups)
+    assert {n: r.mu for n, r in a.params.items()} == {n: r.mu for n, r in b.params.items()}
+    assert ({n: r.structure for n, r in a.params.items() if n not in lookups}
+            == {n: r.structure for n, r in b.params.items() if n not in lookups})
+    assert format_table(parameterize(a, AUTO, MultiplierFree())) == format_table(parameterize(b, explicit, MultiplierFree()))
+    assert RANK_READING in a.stated
+    for name in readings.keys() - lookups:      # no flat-spectrum assumption at rank one
+        assert [x for x in a.param_stated[name] if x is not RANK_READING] == list(b.param_stated[name]), name
+    assert any(r.crossings for r in readings.values()) == (base_uses == 4096)
+    for name, reading in readings.items():
+        for op in graph().ops:
+            if op.param is not None and op.param.name == name:
+                assert set(reading.crossovers_at(op.output.name)) <= set(a.crossovers.get(("delta", op.output.name), ()))
 
 
 @pytest.mark.parametrize("rho", [F(0), F(1, 4), F(1, 2), F(1), F(2)])
@@ -278,7 +299,7 @@ def test_linear_branch_entries_do_not_depend_on_the_rank(rho):
             Orthogonal(rank=fixed_rank, branch="linear")
         fixed = Orthogonal(rank=fixed_rank)
         assert orthogonal_saturated_branch() in fixed.assumes and fixed.input_law is None
-    geometry = next(iter(param_geometry(M.deep_transformer()).values()))
+    geometry = param_geometry(_transformer_with_uses())["W_o"]
     assert Orthogonal(rank="auto", branch="linear").resolved(geometry) == Orthogonal(rank="one")
     fixed_fans = Orthogonal(rank=Mono.of(width=1), branch="linear").resolved(param_geometry(M.mlp(2))["W_in"])
     assert fixed_fans.branch == "polar" and ORTHOGONAL_LINEAR_BRANCH not in fixed_fans.assumes
@@ -332,7 +353,7 @@ def test_whether_a_full_rank_rms_exists_does_not_depend_on_the_shape():
     parameter of a model, and the linear Muon branch) returns None at all shapes or at none."""
     from tensor_engine.calculus import executed_transforms
     shapes = ((1, 1), (3, 7), (64, 64), (512, 8), (10 ** 6, 10 ** 6))
-    geometry = param_geometry(M.deep_transformer())
+    geometry = param_geometry(_transformer_with_uses())
     transforms = (*executed_transforms(), Orthogonal(branch="linear"), UnitRMS(Orthogonal(branch="linear")),
                   Orthogonal(rank="auto", branch="linear"))
     checked = 0
@@ -388,6 +409,6 @@ def test_a_counted_rank_refuses_slow_memory(rank):
     assert Orthogonal(memory_class="slow").cap is None      # "full": every fan is already counted
     # a growing first-moment clock declared on the descriptor contradicts the fixed class wherever it is read
     growing = Chain(Orthogonal(rank=rank), "muon", memory_clocks=MemoryClocks(Mono.of(tokens=1), ONE))
-    graph = M.deep_transformer()
+    graph = _transformer_with_uses()
     with pytest.raises(ValueError, match="first-moment clock D contradicts fixed memory"):
         parameterize(derive_for(graph, growing), growing, training=TrainingScale())
