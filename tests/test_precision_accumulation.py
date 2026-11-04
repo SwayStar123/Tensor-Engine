@@ -196,7 +196,7 @@ def model_at(width: float, seed: int = 0, setup: str = "block", depth: float = 1
 def run(width: float, seq: int, batch: int, seed: int, setup: str, depth: float, axes, reads: tuple[str, ...]):
     """The model's recorded tensors at init, float64: each tensor at its first layer, and every layer's under
     ``"@layers"``. The backward is pruned to the gradients ``reads`` names (those tensors' at every layer and their
-    ops' parameters'; tensors on the way get theirs too, all complete); none: no autograd graph. A setup without a dense
+    ops' parameters', each complete; other tensors' gradients are unspecified); none: no autograd graph. A setup without a dense
     input reads tokens, each id equally often (`UNIFORM_IDS`, its count exact); else every dense input is drawn (``"x"``
     the main one)."""
     model = model_at(width, seed, setup, depth, axes)
