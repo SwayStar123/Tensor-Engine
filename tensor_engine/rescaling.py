@@ -12,19 +12,32 @@ through a value-changing map, column-limited (`Param.ball`) or kept on a fixed-r
 ignores (`onset.invariant_params`, and ``ignored``) are projected out: any value of theirs keeps a direction exact.
 The solutions, exact over the rationals, split into the components of their matroid; each is reported with a basis of
 elementary directions (minimal supports), shortest first.
+
+With multipliers as coordinates too, the same sweep tells where a derivation carries a fixed multiplier's difference
+from the derived one in parameters' rules (`placements`): e.g. a tied head without a free multiplier, whose n^-1 the
+final norm's gain and bias carry.
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import product
 from math import gcd, lcm
 from typing import Iterable, Mapping
 
 from .assumptions import Stated
+from .exponents import ONE, Mono
 from .graph import Graph, Op
 from .lp import rref
+from .onset import invariant_params
+from .param_geometry import param_geometry
+from .parameterize import parameterize
 from .primitives import of
 from .primitives.base import PARAM
+from .roles import blocks
+from .sde import Undetermined
+from .solve import Unbounded, derive_for
 
 Form = dict[str, Fraction]          # a log-scale: parameter -> coefficient of its log-factor
 LAYER, STREAM = "layer", "stream"   # a direction's scope (`Gauge.scopes`)
@@ -44,10 +57,207 @@ class Gauge:
 def gauges(graph: Graph, optimizer, ignored: Iterable[str] = ()) -> list[Gauge]:
     """The loss's gauge directions under ``optimizer`` (its fixed-radius manifolds pin their parameters; ``ignored``:
     parameters the loss is known not to read, e.g. dead by liveness), one `Gauge` per component, by parameters."""
-    from .onset import invariant_params
-    from .param_geometry import param_geometry
-    from .roles import blocks
+    names, constraints, forms, assumed = _sweep(graph, optimizer)
+    streams = blocks(graph).values()
+    block_ops = {id(op) for b in streams for op in b.ops}
+    # parameters read only inside the blocks, one copy per layer
+    in_block = ({op.param.name for op in graph.ops if op.param is not None and id(op) in block_ops}
+                - {op.param.name for op in graph.ops if op.param is not None and id(op) not in block_ops}
+                - set(graph.depth_tied))
+    reduced, _ = _projected(graph, names, constraints, ignored)
+    found = []
+    stream_forms = [forms[b.stream.name] for b in streams]
+
+    def moves(row: list[Fraction]) -> bool:
+        return any(_dot(form, dict(zip(names, row))) for form in stream_forms)
+
+    for rows in _components(reduced):
+        vectors = [dict(zip(names, row)) for row in _elementary(rows, moves)]
+        support = sorted(p for p in names if any(v[p] for v in vectors))
+        if len(support) == 1 and all(d.extent == 1 for d in graph.params[support[0]].shape):
+            continue        # one entry s alone: s dL/ds = 0 makes its gradient zero, so nothing drifts
+        stated = {s: None for statements, form in assumed if any(_dot(form, v) for v in vectors) for s in statements}
+        scopes = tuple(STREAM if any(_dot(form, v) for form in stream_forms) else
+                       LAYER if streams and all(p in in_block for p, x in v.items() if x) else None for v in vectors)
+        found.append(Gauge(tuple(support), tuple(_integral(v) for v in vectors), scopes, tuple(stated)))
+    return sorted(found, key=lambda g: g.params)
+
+
+@dataclass(frozen=True)
+class Placement:
+    """Fixed multipliers (``sites``: op output -> (fixed, what a free one there derives)) whose difference the
+    derivation carries in parameters' rules instead (``moved``: parameter -> its scale under the fixed multipliers over
+    its scale under the derived ones; its rules move with it), an exact rescaling of the loss resting on ``stated``.
+    Tensors returned beside the loss input that it rescales: ``returned``."""
+    sites: dict[str, tuple[Mono, Mono]]
+    moved: dict[str, Mono]
+    returned: dict[str, Mono]
+    stated: tuple[Stated, ...]
+
+
+@dataclass(frozen=True)
+class NoPlacement:
+    """Why `placements` finds none: ``decided``, the fixed multipliers change the parameterization (``reason``: how);
+    else the analysis cannot tell (``reason``: what it cannot model)."""
+    reason: str
+    decided: bool
+
+
+def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> list[Placement] | NoPlacement:
+    """Where ``derivation`` (`derive_for` under ``optimizer``) carries fixed multipliers' difference from derived ones
+    in parameters' rules: its graph again with every fixed multiplier of a whole output freed
+    (`Primitive.output_factor`) but on a parameter's single use (there multiplier and parameter scale trade one for
+    one, the parameterization's own gauge), derived again. A tied parameter all of whose uses carry fixed or free multipliers keeps one fixed (only the
+    product of its scale and its uses' multipliers is otherwise determined), each in turn; the difference is moved along
+    that trade so the parameter's own scale does not change. The choices that find placements must agree. One
+    `Placement` per component of the loss's rescalings (the multipliers, fixed and free, as coordinates) the two
+    derivations differ along. A freed graph the solve leaves unbounded finds none; any other `derive_for` failure
+    propagates."""
+    graph = derivation.graph
+    uses: dict[str, list[Op]] = {}
+    for op in graph.ops:
+        if op.param is not None:
+            uses.setdefault(op.param.name, []).append(op)
+    sites = [op for op in graph.ops if op.has_factor and not op.is_free_scale and of(op).output_factor
+             and (op.param is None or len(uses[op.param.name]) > 1)]
+    if not sites:
+        return []
+    fixed = {op.output.name: op.factor for op in sites}
+    traded = {name: [op.output.name for op in ops] for name, ops in uses.items()
+              if len(ops) > 1 and all(op.output.name in fixed or op.is_free_scale for op in ops)}
+    outcomes = [_placed(derivation, optimizer, fixed, traded, set(kept), ignored)
+                for kept in product(*([o for o in outputs if o in fixed] for outputs in traded.values()))]
+    found = [outcome for outcome in outcomes if not isinstance(outcome, NoPlacement)]
+    if found:
+        return found[0] if all(f == found[0] for f in found) else NoPlacement(
+            "holding different uses of a tied parameter fixed finds different placements", False)
+    return next((outcome for outcome in outcomes if not outcome.decided), outcomes[0])
+
+
+def _placed(derivation, optimizer, fixed: dict[str, Mono], traded: dict[str, list[str]], kept: set[str],
+            ignored: Iterable[str]) -> list[Placement] | NoPlacement:
+    """`placements` with the multipliers of ``fixed`` but ``kept`` freed."""
+    freed = copy.deepcopy(derivation.graph)
+    for op in freed.ops:
+        if op.output.name in fixed and op.output.name not in kept:
+            op.attrs.update(factor=None, free_axes=None)
+    try:
+        free = derive_for(freed, optimizer, derivation.assumptions)
+    except Unbounded as error:      # with these uses held, a multiplier trades with a scale: no parameterization
+        return NoPlacement(f"holding {sorted(kept)} fixed: {error}", True)
+    derived = {name: fixed[name] if name in kept else free.factors[name] for name in fixed}
+    difference = _difference(derivation, free, optimizer, fixed, derived)
+    if isinstance(difference, NoPlacement):
+        return difference
+    for name, outputs in traded.items():
+        shift, difference[name] = difference[name], ONE
+        for output in outputs:
+            difference[FACTOR, output] += shift
+            derived[output] = {**fixed, **derivation.factors}[output] - difference[FACTOR, output]
+    return _report(derivation, optimizer, fixed, derived, difference, ignored)
+
+
+def _difference(derivation, free, optimizer, fixed: dict[str, Mono], derived: dict[str, Mono]) -> dict | NoPlacement:
+    """Each coordinate's scale under the fixed multipliers over its scale under the derived ones (parameters, and
+    multipliers as (FACTOR, output)), checked to move each parameter's init, change and rules together, and to leave
+    every regime the derivation reports alone."""
+    moved = [what for what, values in _regime(derivation).items() if values != _regime(free)[what]]
+    if moved:
+        return NoPlacement(f"the {', '.join(moved)} differ", True)
+    derived = {**derived, **{name: free.factors[name] for name in derivation.factors}}
+    multipliers = {**fixed, **derivation.factors}
+    for op in derivation.graph.ops:
+        name = op.output.name
+        if name in multipliers and multipliers[name] != derived[name] and not of(op).output_factor:
+            return NoPlacement(f"the derived multiplier of {op.kind} {name!r} moves inside the op, which the sweep "
+                               "does not model (`Primitive.output_factor`)", False)
+    difference = {(FACTOR, name): factor - derived[name] for name, factor in multipliers.items()}
+    rules, free_rules = parameterize(derivation, optimizer), parameterize(free, optimizer)
+    for name, r in derivation.params.items():
+        other = free.params[name]
+        if (r.sigma is None) != (other.sigma is None) or (r.mu is None) != (other.mu is None):
+            return NoPlacement(f"{name}: zero init or frozen in one derivation only", True)
+        shifts = {a - b for a, b in ((r.sigma, other.sigma), (r.mu, other.mu)) if a is not None}
+        if len(shifts) > 1 or not all(isinstance(m, Mono) for m in shifts):
+            return NoPlacement(f"{name}: its init and change move apart", True)
+        difference[name] = shifts.pop() if shifts else ONE
+        moved = _moved_rule(free_rules[name], difference[name], optimizer, r)
+        unmoved = [field for field, value in moved.items() if getattr(rules[name], field) != value]
+        if unmoved:
+            return NoPlacement(f"{name}: its {', '.join(unmoved)} do not move with its scale", True)
+    return difference
+
+
+def _moved_rule(rule, m: Mono, optimizer, r) -> dict:
+    """``rule``'s coefficients for the parameter rescaled by ``m`` under ``optimizer``'s own step: the gradient moves by
+    m^-1, so a step ~ g^e (`Optimizer.noise_powers`) moves by m^-e, and by m more for a weight-relative step; the lr
+    makes up the rest to move the step by m, the damping (added to a quantity ~ g^p) moves by m^-p, and the coupled
+    weight decay keeps lr * wd."""
+    degree, damping = optimizer.noise_powers(r.param, r.geometry)
+    relative = optimizer.transform_for(r.param, r.geometry).weight_relative
+    lr = m * (1 + degree - (1 if relative else 0))
+
+    def times(value, factor):
+        return value if value is None or isinstance(value, Undetermined) else value + factor
+
+    return {"multiplier": rule.multiplier, "init_std": times(rule.init_std, m), "lr": times(rule.lr, lr),
+            "eps": times(rule.eps, ONE if damping is None else -m * damping),
+            "weight_decay": times(rule.weight_decay, -lr), "one_minus_beta1": rule.one_minus_beta1,
+            "one_minus_beta2": rule.one_minus_beta2}
+
+
+def _report(derivation, optimizer, fixed: dict[str, Mono], derived: dict[str, Mono], difference: dict,
+            ignored: Iterable[str]) -> list[Placement] | NoPlacement:
+    """The difference's components along the loss's rescalings, each moving a fixed multiplier, as `Placement`s."""
+    graph = derivation.graph
+    coordinates = [op for op in graph.ops if (FACTOR, op.output.name) in difference and of(op).output_factor]
+    names, constraints, forms, assumed = _sweep(graph, optimizer, coordinates)
+    reduced, projected_out = _projected(graph, names, constraints, ignored)
+    difference = {key: m for key, m in difference.items() if m != ONE and key not in projected_out}
+    axes = sorted({axis for m in difference.values() for axis in m.axes})
+    for axis in axes:
+        row = [difference.get(key, ONE).get(axis) for key in names]
+        if len(rref(reduced + [row], len(names))[1]) > len(reduced):
+            return NoPlacement(f"the derivations differ along {axis} by no rescaling of the loss", True)
+    found = []
+    for rows in _components(reduced):
+        support = {key for j, key in enumerate(names) if any(row[j] for row in rows)}
+        moved = {key: m for key, m in difference.items() if key in support}
+        sites = {key[1]: (fixed[key[1]], derived[key[1]]) for key in moved
+                 if isinstance(key, tuple) and key[1] in fixed}
+        if not sites:
+            continue
+        scale = {axis: {key: m.get(axis) for key, m in moved.items()} for axis in axes}
+
+        def rescaled(form: Form) -> Mono:
+            return Mono.from_dict({axis: sum((c * scale[axis].get(key, 0) for key, c in form.items()), Fraction(0))
+                                   for axis in axes})
+
+        returned = {t.name: rescaled(forms[t.name]) for t in graph.return_inputs if t not in graph.loss_inputs}
+        stated = dict.fromkeys(s for statements, form in assumed if rescaled(form) != ONE for s in statements)
+        found.append(Placement(sites, {key: m for key, m in moved.items() if isinstance(key, str)},
+                               {name: m for name, m in returned.items() if m != ONE}, tuple(stated)))
+    return found
+
+
+def _regime(derivation) -> dict[str, set]:
+    """What the derivation reports beyond its scales: the reads vanishing on some ray (`Derivation.regimes`), its
+    issues and eps notes, the tensors that do not learn and the desiderata conflicts' rays."""
+    return {"vanishing reads": {(read.op, read.tensor, read.what, read.ratio)
+                                for read, ray in derivation.regimes().items() if ray not in (None, "unknown")},
+            "issues": set(derivation.issues), "eps notes": set(derivation.assumed),
+            "lazy tensors": set(derivation.lazy()), "desiderata conflicts": set(derivation.desiderata_conflicts)}
+
+
+FACTOR = "factor"       # a multiplier's coordinate: (FACTOR, its op's output)
+
+
+def _sweep(graph: Graph, optimizer, sites=()) -> tuple[list, list[Form], dict[str, Form], list]:
+    """The forward sweep: the coordinates (parameters by first use, then the fixed multipliers of ``sites`` as
+    (FACTOR, output)), the constraints on them, each tensor's form, and what the rules rest on, by slot form."""
     names = list(dict.fromkeys(op.param.name for op in graph.ops if op.param is not None))    # by first use
+    names += [(FACTOR, op.output.name) for op in sites]
+    multiplied = {id(op) for op in sites}
     geometry = param_geometry(graph)
     manifolds = {p: optimizer.manifold_for(prm, geometry[p]) for p, prm in graph.params.items()}
     constraints: list[Form] = [{p: Fraction(1)} for p, prm in graph.params.items()
@@ -64,34 +274,22 @@ def gauges(graph: Graph, optimizer, ignored: Iterable[str] = ()) -> list[Gauge]:
                 constraints.append(slots[PARAM])
         constraints += [_combine(tie, slots) for tie in rule.ties]
         forms[op.output.name] = _combine(rule.degrees, slots)
+        if id(op) in multiplied:        # the multiplier scales the whole output (`Primitive.output_factor`)
+            forms[op.output.name][FACTOR, op.output.name] = Fraction(1)
         assumed += [(statements, slots[s]) for s, statements in rule.stated.items()]
-    streams = blocks(graph).values()
     constraints += [forms[t.name] for t in graph.loss_inputs]
-    constraints += [_combine({0: 1, 1: -1}, {0: forms[b.stream.name], 1: forms[b.output.name]}) for b in streams]
-    block_ops = {id(op) for b in streams for op in b.ops}
-    # parameters read only inside the blocks, one copy per layer
-    in_block = ({op.param.name for op in graph.ops if op.param is not None and id(op) in block_ops}
-                - {op.param.name for op in graph.ops if op.param is not None and id(op) not in block_ops}
-                - set(graph.depth_tied))
+    constraints += [_combine({0: 1, 1: -1}, {0: forms[b.stream.name], 1: forms[b.output.name]})
+                    for b in blocks(graph).values()]
+    return names, constraints, forms, assumed
+
+
+def _projected(graph: Graph, names: list, constraints: list[Form], ignored: Iterable[str]) -> tuple[list, set[str]]:
+    """The reduced basis of the constraints' kernel with the parameters the loss ignores (`onset.invariant_params`,
+    and ``ignored``) projected out (any value of theirs keeps a direction exact), and those parameters."""
     basis = kernel([[form.get(p, Fraction(0)) for p in names] for form in constraints if form], len(names))
-    ignored = set(ignored) | invariant_params(graph)        # any value of theirs will do: projected out, not pinned
-    reduced, pivots = rref([[0 if p in ignored else x for p, x in zip(names, v)] for v in basis], len(names))
-    found = []
-    stream_forms = [forms[b.stream.name] for b in streams]
-
-    def moves(row: list[Fraction]) -> bool:
-        return any(_dot(form, dict(zip(names, row))) for form in stream_forms)
-
-    for rows in _components(reduced[:len(pivots)]):
-        vectors = [dict(zip(names, row)) for row in _elementary(rows, moves)]
-        support = sorted(p for p in names if any(v[p] for v in vectors))
-        if len(support) == 1 and all(d.extent == 1 for d in graph.params[support[0]].shape):
-            continue        # one entry s alone: s dL/ds = 0 makes its gradient zero, so nothing drifts
-        stated = {s: None for statements, form in assumed if any(_dot(form, v) for v in vectors) for s in statements}
-        scopes = tuple(STREAM if any(_dot(form, v) for form in stream_forms) else
-                       LAYER if streams and all(p in in_block for p, x in v.items() if x) else None for v in vectors)
-        found.append(Gauge(tuple(support), tuple(_integral(v) for v in vectors), scopes, tuple(stated)))
-    return sorted(found, key=lambda g: g.params)
+    projected_out = set(ignored) | invariant_params(graph)
+    reduced, pivots = rref([[0 if p in projected_out else x for p, x in zip(names, v)] for v in basis], len(names))
+    return reduced[:len(pivots)], projected_out
 
 
 def kernel(rows: list[list[Fraction]], n: int) -> list[list[Fraction]]:

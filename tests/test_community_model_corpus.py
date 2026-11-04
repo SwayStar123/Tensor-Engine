@@ -304,12 +304,16 @@ LAYER_DROP = ("the forward branches on a random draw (e.g. LayerDrop: `if torch.
               "condition computed by rand, lt: no single graph describes both outcomes, so no trace is made (trace "
               "with the branch off, e.g. in eval mode, or write it without Python control flow)")
 
-# gauges (`rescaling.gauges`): Llama's final norm against the head, and its block's six rescalings with the embedding
-ROPE_LINT = ("unchecked", "vanishing", "gauge", "gauge")    # the rope tables are module buffers a trace does not keep
-T5_LINT = ("dead", "dead", "vanishing", "gauge")    # two bias tables with unread buckets (tied embeddings are read)
+# gauges (`rescaling.gauges`): Llama's final norm against the head, and its block's six rescalings with the embedding;
+# a placement (`rescaling.placements`): the growing head's fixed 1/sqrt(head dim), carried by k_proj
+ROPE_LINT = ("unchecked", "vanishing", "gauge", "gauge", "gauge")    # the rope tables are buffers a trace does not keep
+# two bias tables with unread buckets (tied embeddings are read); a placement: the unscaled scores and the tied head's
+# multipliers, carried by the k maps and the decoder's final norm
+T5_LINT = ("dead", "dead", "vanishing", "gauge", "gauge")
 # fixed position table (tied proj_out is read); gauges: the decoder's stream, each fc1 against its norm, the encoder's
-# attention
-WHISPER_LINT = ("unchecked", "vanishing", "vanishing", "vanishing", "gauge", "gauge", "gauge", "gauge")
+# attention; placements: the decoder's scores and tied head (its final norm carries the head's n^-1), the encoder's
+# scores
+WHISPER_LINT = ("unchecked", "vanishing", "vanishing", "vanishing", *("gauge",) * 6)
 # two unstacked layers: the final norm against the head, the stream's writers, per layer the router and gate_up_proj
 # against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each projection's scale and trade their gains
 MIXTRAL_LINT, QWEN3_MOE_LINT = ("gauge",) * 4, ("gauge",) * 10

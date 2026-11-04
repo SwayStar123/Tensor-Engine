@@ -1,0 +1,187 @@
+"""A tied head without `free=` (`rescaling.placements`, lint kind "gauge"): the head's derived multiplier n^-1 is carried
+by the final norm's gain and bias instead, an exact rescaling of the loss (logits = E (g z + b): (g, b) / c with the
+head's multiplier c). Expected values come from the derivation with the multiplier freed; the measurement runs the
+user's module (`validate.module_conformance`) under both rule sets."""
+import copy
+import os
+from dataclasses import replace
+
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
+
+import numpy as np
+import pytest
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from tensor_engine import ADAM, MUON, SGD, derive_for, lint, parameterize, trace
+from tensor_engine.exponents import ONE
+from tensor_engine.rescaling import NoPlacement, placements
+from tests.slope_null import band, slopes
+from tests.test_lint_gauge import attention
+
+V, T = 2, 4     # two tokens: the logits' self term (Theta(1)) dominates their random part (n^(-1/2)) at the widths measured
+HEAD = {"lm": ("width",)}
+
+
+class TiedHead(nn.Module):
+    """Embedding, one pre-norm MLP block, a final norm (``norm``) and the tied head; ``aux``: "sum" adds an untied head
+    on the final norm's output to the logits, "hidden" also returns that output."""
+    def __init__(self, width, norm=True, aux=None):
+        super().__init__()
+        self.emb, self.n1 = nn.Embedding(V, width), nn.LayerNorm(width)
+        self.fc1, self.fc2 = nn.Linear(width, 4 * width), nn.Linear(4 * width, width)
+        self.norm = nn.LayerNorm(width) if norm else nn.Identity()
+        self.lm = nn.Linear(width, V, bias=False)
+        self.lm.weight = self.emb.weight
+        self.aux = nn.Linear(width, V, bias=False) if aux == "sum" else None
+        self.hidden = aux == "hidden"
+
+    def forward(self, tokens):
+        x = self.emb(tokens)
+        h = self.norm(x + self.fc2(F.gelu(self.fc1(self.n1(x)))))
+        logits = self.lm(h) if self.aux is None else self.lm(h) + self.aux(h)
+        return (logits, h) if self.hidden else logits
+
+
+def example(_model):
+    return (torch.randint(0, V, (8, T)),)
+
+
+def traced(free=None, widths=(8, 16), **kwargs):
+    return trace(lambda w: TiedHead(w, **kwargs), example, widths, {"tokens": "BT"}, free=free)
+
+
+class TwoReads(nn.Module):
+    """The tied weight read by the embedding, by a head on a dense input's normed features and by the head on the
+    tokens' normed embedding."""
+    def __init__(self, width):
+        super().__init__()
+        self.emb, self.fx, self.nx, self.ne = nn.Embedding(V, width), nn.Linear(4, width), *(
+            nn.LayerNorm(width) for _ in range(2))
+        self.lm = nn.Linear(width, V, bias=False)
+        self.lm.weight = self.emb.weight
+
+    def forward(self, tokens, x):
+        e = self.emb(tokens)
+        return self.lm(self.nx(self.fx(x))) + self.lm(self.ne(e))
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON, SGD], ids=["adam", "muon", "sgd"])
+@pytest.mark.parametrize("aux", [None, "sum", "hidden"])
+def test_the_absorbed_head_multiplier_is_a_placement(optimizer, aux):
+    """Without `free=` the rules equal the freed derivation's moved along one rescaling: the multiplier at 'lm' (1,
+    derived f = n^-1 with `free=`) and the final norm's gain and bias by f, a second reader of the norm's output in the
+    loss (an untied head) by f^-1; each moved rule follows the optimizer's step ~ g^e with damping on ~ g^p
+    (`noise_powers`): lr by f^(1+e), eps by f^-p, weight decay by f^-(1+e). lint names the site and the moved
+    parameters; with `free=` there is nothing to report. A second output returned beside the logits is rescaled."""
+    model = traced(aux=aux)
+    default, free = derive_for(model.graph, optimizer), derive_for(traced(HEAD, aux=aux).graph, optimizer)
+    f = free.factors["lm"]
+    assert f != ONE
+    (placement,) = placements(default, optimizer)
+    assert placement.sites == {"lm": (ONE, f)}
+    assert placement.moved == {"norm.weight": f, "norm.bias": f, **({"aux.weight": -f} if aux == "sum" else {})}
+    rules, free_rules = parameterize(default, optimizer), parameterize(free, optimizer)
+    for name in ("norm.weight", "norm.bias"):
+        r = default.params[name]
+        e, p = optimizer.noise_powers(r.param, r.geometry)
+        assert rules[name].lr == free_rules[name].lr + f * (1 + e)
+        assert rules[name].weight_decay == free_rules[name].weight_decay - f * (1 + e)
+        assert rules[name].eps == (None if p is None else free_rules[name].eps - f * p)
+    output = default.graph.return_inputs[-1].name
+    assert placement.returned == ({output: f} if aux == "hidden" else {})
+    (finding,) = [f for f in lint(model, optimizer, derivation=default) if "'lm'" in f.reason]
+    assert finding.kind == "gauge" and finding.params == tuple(sorted(placement.moved))
+    assert (repr(output) in finding.scaling) == (aux == "hidden")
+    assert placements(free, optimizer) == []
+
+
+def test_the_placement_does_not_depend_on_which_use_comes_first():
+    """Each use of a tied weight is held fixed in turn and the difference moved so the weight's own scale does not
+    change: with the dense head's ops put before the embedding (still a topological order) the derivation's placement
+    is the same, both heads' multipliers carried by their norms. (The base derivation is the original graph's: deriving
+    the reordered graph itself gives other scales, an op-order dependence of `derive_for`, docs/findings.md.)"""
+    model = trace(TwoReads, lambda _m: (torch.randint(0, V, (8, T)), torch.randn(8, T, 4)), (8, 16),
+                  {"tokens": "BT", "x": "BTF"})
+    reordered = copy.deepcopy(model.graph)
+    dense = [i for i, op in enumerate(reordered.ops) if op.output.name in ("fx.weight", "lm")]
+    reordered.ops[:] = reordered.ops[dense[0]:dense[1] + 1] + reordered.ops[:dense[0]] + reordered.ops[dense[1] + 1:]
+    assert reordered.ops[0].output.name == "fx.weight"
+    derivation = derive_for(model.graph, ADAM)
+    found = [placements(replace(derivation, graph=graph), ADAM) for graph in (model.graph, reordered)]
+    assert found[0] == found[1]
+    (placement,) = found[0]
+    f = placement.sites["lm"][1]
+    assert placement.sites == {"lm": (ONE, f), "lm_1": (ONE, f)} and f != ONE
+    assert placement.moved == {f"{norm}.{p}": f for norm in ("nx", "ne") for p in ("weight", "bias")}
+
+
+def test_a_failing_rederivation_propagates(monkeypatch):
+    """lint does not swallow a failure of the freed graph's derivation."""
+    def fail(*args, **kwargs):
+        raise RuntimeError("freed derivation failed")
+
+    model = traced()
+    default = derive_for(model.graph, ADAM)
+    monkeypatch.setattr("tensor_engine.rescaling.derive_for", fail)
+    with pytest.raises(RuntimeError, match="freed derivation failed"):
+        lint(model, ADAM, derivation=default)
+
+
+def test_no_norm_before_the_tied_head_is_no_placement():
+    """Without the final norm the fixed multiplier changes the parameterization: the stream would carry n^(-1/2)
+    against the block's norm eps (a vanishing read); placements says so, and lint reports that read, not a
+    placement."""
+    model = traced(norm=False)
+    default = derive_for(model.graph, ADAM)
+    assert placements(default, ADAM) == NoPlacement("the vanishing reads, issues, eps notes differ", True)
+    kinds = {f.kind: f for f in lint(model, ADAM, derivation=default)}
+    assert kinds["vanishing"].params == ("emb.weight",) and "unchecked" not in kinds
+
+
+def test_an_unscaled_score_is_a_placement():
+    """The same analysis at a parameter-free op: q . k with multiplier 1 where the derived one is 1/head dim; the rules
+    carry the difference in W_k (which of the pair carries it is the solve's choice)."""
+    free = derive_for(attention(), ADAM)
+    (placement,) = placements(derive_for(attention(scale=ONE), ADAM), ADAM)
+    assert placement.sites == {"scores": (ONE, free.factors["scores"])} and free.factors["scores"] != ONE
+    assert placement.moved == {"W_k": free.factors["scores"]}
+
+
+@pytest.fixture
+def float64():
+    dtype = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    yield
+    torch.set_default_dtype(dtype)
+
+
+def measured(model, rules=None):
+    d = derive_for(model.graph, ADAM)
+    return slopes(lambda w: TiedHead(w), example, model, d, rules or parameterize(d, ADAM), ADAM, ratios=(1, 2, 4, 8),
+                  allow_unobservable=True)
+
+
+def test_measured_gauge_equivalence(float64):
+    """On the module at widths 16..128 (four seed sets, band = 3 sd of their mean): the absorbed and the `free=` rules
+    give the same logits, seed by seed, at the engine's exponents; the final norm's output and gain gradient move by
+    the placement's n^-1 between them, as derived. A wrong rule (the gain at its free-rule init and lr, no multiplier)
+    puts the logits outside the band."""
+    default, free = traced(widths=(16, 32)), traced(HEAD, widths=(16, 32))
+    absorbed, freed = measured(default), measured(free)
+    logits = default.graph.loss_inputs[0].name
+    norm = default.graph.tensors[logits].producer.inputs[0].name
+    for quantity in ("forward", "delta"):
+        engine, values = absorbed[quantity, logits]
+        assert engine == freed[quantity, logits][0]
+        np.testing.assert_allclose(values, freed[quantity, logits][1], rtol=1e-9)
+        assert abs(values.mean() - float(engine)) < band(values)
+    for key in (("delta", norm), ("param", "norm.weight"), ("param", "norm.bias")):
+        for engine, values in (absorbed[key], freed[key]):
+            assert abs(values.mean() - float(engine)) < band(values), key
+    rules, free_rules = (parameterize(derive_for(t.graph, ADAM), ADAM) for t in (default, free))
+    wrong = measured(default, {**rules, "norm.weight": free_rules["norm.weight"], "norm.bias": free_rules["norm.bias"]})
+    for quantity in ("forward", "delta"):
+        engine, values = wrong[quantity, logits]
+        assert abs(values.mean() - float(engine)) > 3 * band(values)
