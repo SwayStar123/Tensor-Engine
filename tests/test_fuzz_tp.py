@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from experiments.fuzz.tp_check import UNSUPPORTED, kind_of, limit_rows, supported_kinds
+from experiments.fuzz.tp_check import UNSUPPORTED, UNSUPPORTED_OR_ERROR, kind_of, limit_rows, supported_kinds
 from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, data as driver_data
 from tensor_engine import ADAM, LION, SGD, Mono, derive_for, parameterize
 from tensor_engine.model_zoo.models import mlp, transformer
@@ -90,12 +90,30 @@ def _verdict_rows():
     return rows
 
 
-def test_kind_of_maps_every_verdict_family_compare_produces():
+def _saturation_rows(monkeypatch):
+    """The "LIMIT SATURATES" row, made by `compare` from a trace whose run it marks saturated."""
+    import tensor_engine.tp.compare as module
+    real = module.limit_rows
+
+    def saturating(*args, **kwargs):
+        model, trace, rows = real(*args, **kwargs)
+        trace.saturated = 1
+        trace.issues.append("planted growth")
+        return model, trace, rows
+    monkeypatch.setattr(module, "limit_rows", saturating)
+    build, base, base_depth = GRAPHS["mlp"]
+    return [r for r in reference_rows(build(), base, SGD, base_depth, steps=1, robust=0, virtual=32, sample=128)
+            if r.verdict.startswith("LIMIT SATURATES")]
+
+
+def test_kind_of_maps_every_verdict_family_compare_produces(monkeypatch):
+    saturation = _saturation_rows(monkeypatch)
+    assert len(saturation) == 1
     kinds = {}
-    for row in _verdict_rows():
+    for row in _verdict_rows() + saturation:
         kinds.setdefault(row.verdict.split(";")[0].split(": seeds")[0], set()).add(kind_of(row))
     assert kinds == {"agree": {None}, "TP LARGER": {"real"}, "TP larger (engine: no change)": {"real"},
-                     "TP smaller (exactly zero)": {"real"}, "TP smaller": {"real", "onset"},
+                     "TP smaller (exactly zero)": {"real"}, "LIMIT SATURATES: planted growth": {"real"}, "TP smaller": {"real", "onset"},
                      "unresolved": {"unresolved"}, "unavailable": {"unresolved"},
                      "noise (particle error dominates the term at this particle count): TP LARGER": {"noise"}}
 
@@ -103,6 +121,25 @@ def test_kind_of_maps_every_verdict_family_compare_produces():
 def test_kind_of_refuses_an_unknown_verdict():
     with pytest.raises(ValueError, match="unknown"):
         kind_of(Row("update", "x", 1, None, None, 0.0, "TP somewhere else"))
+
+
+@pytest.mark.parametrize("error, triage", [(NotImplementedError("declared gap"), UNSUPPORTED),
+                                           (ValueError("bad"), UNSUPPORTED_OR_ERROR)])
+def test_refusals_are_not_applicable_with_their_triage(monkeypatch, error, triage):
+    monkeypatch.setattr("experiments.fuzz.tp_check.compare", lambda *_, **__: (_ for _ in ()).throw(error))
+    build, base, base_depth = GRAPHS["mlp"]
+    result = limit_rows(build(), SGD, base, base_depth=base_depth)
+    assert not result.applicable and result.triage == triage
+    assert result.error_type == type(error).__name__ and result.reason == str(error) and result.disagreements == []
+
+
+def test_other_runtime_errors_propagate(monkeypatch):
+    def fail(*_, **__):
+        raise RuntimeError("other")
+    monkeypatch.setattr("experiments.fuzz.tp_check.compare", fail)
+    build, base, base_depth = GRAPHS["mlp"]
+    with pytest.raises(RuntimeError, match="other"):
+        limit_rows(build(), SGD, base, base_depth=base_depth)
 
 
 def test_planted_init_fault_is_a_tp_larger_row():

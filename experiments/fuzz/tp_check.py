@@ -24,6 +24,7 @@ OPTIMIZERS = {o.name: o for o in (SGD, ADAM, MUON, LION)}
 BATCH, POSITIONS = 2, 4
 UNSUPPORTED, UNSUPPORTED_OR_ERROR = "unsupported", "unsupported-or-error"
 DIVERGES = "LIMIT DIVERGES"     # the adapter's own verdict for logits the rules make grow
+SATURATES = "LIMIT SATURATES"   # `compare`'s verdict for a limit whose values saturate
 
 
 @dataclass
@@ -66,7 +67,7 @@ def kind_of(row: Row) -> str | None:
         return "noise"
     if verdict.startswith(("unresolved", "unavailable")):
         return "unresolved"
-    if verdict.startswith(DIVERGES):
+    if verdict.startswith((DIVERGES, SATURATES)):
         return "real"
     if verdict.startswith(("TP LARGER", "TP larger", "TP smaller")):
         if "engine's order from step" in verdict or "as the engine predicts at this step" in verdict:
@@ -138,14 +139,14 @@ def limit_rows(graph: Graph, optimizer, base: dict, *, base_depth: dict | None =
         rows = compare(graph, d, rules, optimizer, base, tokens, targets, steps, base_depth=base_depth,
                        robust=robust, inputs=inputs, base_lr=lr, base_eps=BASE_EPS, virtual=virtual, sample=sample,
                        **kwargs)
-    except RuntimeError as e:
+    except (NotImplementedError, ValueError) as e:
+        triage = UNSUPPORTED if isinstance(e, NotImplementedError) else UNSUPPORTED_OR_ERROR
+        return TPResult.not_applicable(str(e) or repr(e), type(e).__name__, triage, _where(e))
+    except RuntimeError as e:   # after NotImplementedError, its subclass
         if not str(e).startswith("logits ") or "grow like" not in str(e):
             raise
         row = Row("limit", "logits", 0, None, None, 0.0, f"{DIVERGES}: {e}")
         return TPResult([row], disagreements([row]))
-    except (NotImplementedError, ValueError) as e:
-        triage = UNSUPPORTED if isinstance(e, NotImplementedError) else UNSUPPORTED_OR_ERROR
-        return TPResult.not_applicable(str(e) or repr(e), type(e).__name__, triage, _where(e))
     return TPResult(rows, disagreements(rows))
 
 
