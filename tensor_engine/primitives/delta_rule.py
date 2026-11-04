@@ -108,9 +108,11 @@ def _contraction(beta: Expr, k: Expr) -> Require:
                    "(claims.DELTA_RULE_CONTRACTION)")
 
 
-# the erasure beta ||k||^2 reads the write strength and the key's length ||k|| (its entry scale times dk^(1/2), the root
-# of dk) against O(1), not saturating (`_contraction` bounds them): either vanishing makes the erasure vanish, which the
-# derivation then reports (`EFFECTIVE_MEMORY` reads it Theta(1)); the key a divisor (`KEY_STEP` reads it negatively)
+# the erasure beta ||k||^2 reads the write strength and the key's length against O(1), not saturating (`_contraction`
+# bounds them): either vanishing makes the erasure vanish, which the derivation reports (`EFFECTIVE_MEMORY` reads it
+# Theta(1)). ||k|| = entry scale x dk^(1/2), the root of an aligned sum of dk squares, written with the independent
+# sum's gain, whose literal is dk^(1/2).
+# The key is a divisor: `KEY_STEP` reads its forward scale negatively (exact where its path is single-term).
 ERASURE = Do(Regime("k", "key length", False, _gain(KEY_SIZE, "independent"), divisor=True),
              If(present_(Item("input", "beta")), Regime("beta", "write strength", False), NOTHING))
 
@@ -141,8 +143,8 @@ STATE = Term(claim("DELTA_RULE_STATE_BOUND", memory=Ref("memory"), write=Sum(WRI
 # the trained transition stays a contraction: (beta + dbeta) ||k + dk||^2 = O(1) term by term (the forward's at init)
 TRAINED_CONTRACTION = Do(_contraction(WRITE, _change("k")),
                          Do(_contraction(_change("beta"), KEY), _contraction(_change("beta"), _change("k"))))
-# the erasing key moves by at most its own scale: `FIRST_ORDER_CHANGE`'s premise, read where the erasure's products
-# with a key change are dropped (the key a divisor: `ERASURE`)
+# the erasing key moves by at most its own scale: `FIRST_ORDER_CHANGE`'s premise (the key a divisor: `ERASURE`). Only
+# the erasure is nonlinear in k (beta k k^T in every transition), so only there does dk > k leave the first-order reading
 KEY_STEP = Require(Sub(_change("k"), KEY), "{name}: the delta rule's erasing key changes by at most its own scale")
 CHANGE = Let("key", _gain(KEY_SIZE, Str("activation_alignment")),
             Let("memory", _memory_gain(Str("activation_alignment")),
