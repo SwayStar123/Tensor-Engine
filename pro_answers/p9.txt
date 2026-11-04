@@ -1,0 +1,1643 @@
+## Result
+
+**Proved: the requested theorem is false for the proposed invariants and assumptions.** There are several independent obstructions:
+
+1. **The listed primitive invariants do not determine a composite susceptibility.** This remains false when the two input noise laws have identical covariance, identical primitive susceptibilities, and even the **same full intermediate output distribution**.
+2. **The proposed slow-memory rule \(\eta\propto K^{-1/2}\) fails for normalization after momentum.** A slow EMA followed by sign requires \(\eta\propto K^{-1}\); under \(K^{-1/2}\), its parameter trajectories are not tight.
+3. **Finite covariance does not imply any polynomial weak-convergence rate.** One fixed iid noise law already defeats every bound \(CK^{-r}\), \(r>0\), for SGD and a bounded \(C^\infty\) test.
+4. **A \(C^3\) loss does not ensure global existence or stability.**
+5. **A common limiting process does not imply exact transfer of finite-run optimal constants.**
+
+There is also a correction to the Muon premise:
+
+> **Proved: for the exact polar factor, the stated susceptibility cannot have a negative quadratic direction, under any noise law for which the derivative exists. For every nondegenerate Gaussian covariance it is positive definite.**
+
+Thus the claimed sign change near condition number \(10^4\) is incorrect for the definition of \(J\) in the question. Finite Newton–Schulz approximations are different maps and can have negative response.
+
+What follows gives explicit counterexamples, the exact composition law that survives, and a conditional weak-error theorem suitable for a formal compiler. All mathematical results below are labelled **proved**; no numerical evidence is used.
+
+---
+
+# 1. The proposed invariants are not closed under composition
+
+For a measurable \(F:\mathbb R^d\to\mathbb R^e\), define its additive-shift response at a noise law \(X\) by
+\[
+J_F[X]h
+=
+\left.\frac{d}{dr}\right|_{r=0}\mathbb E F(X+rh),
+\]
+when this derivative exists.
+
+## Lemma 1 — Responses do not multiply
+
+**Proved.** Let \(X\sim\operatorname{Unif}[-2,2]\), and put
+\[
+F(x)=\operatorname{clip}_1(x),\qquad
+G(y)=\operatorname{clip}_{1/2}(y).
+\]
+Then
+\[
+J_F[X]=\frac12,\qquad
+J_G[F(X)]=\frac14,
+\]
+but
+\[
+J_{G\circ F}[X]=\frac14\ne\frac18=J_G[F(X)]J_F[X].
+\]
+
+**Proof.** Away from clipping boundaries,
+\[
+\operatorname{clip}_a'(x)=\mathbf 1_{\{|x|<a\}}.
+\]
+The boundaries have probability zero. Hence the first two responses are the probabilities of \(|X|<1\) and \(|X|<1/2\), respectively. Since \(G\circ F=G\), the composite response is \(1/4\). ∎
+
+This disproves multiplication. The following stronger example disproves **any composition rule using only the proposed summaries**.
+
+## Theorem 2 — Identical primitive summaries, different composite responses
+
+**Proved.** There are two bounded, centered, sign-symmetric noise laws, with identical isotropic covariance, for which:
+
+- the primitives are identical;
+- both primitive susceptibilities agree;
+- all primitive biases and output covariances agree;
+- the entire intermediate output law agrees;
+- the composite susceptibilities differ.
+
+Take
+\[
+F(x)=\frac{x}{\|x\|},\qquad
+G(y)=
+\begin{pmatrix}
+\operatorname{clip}_{3/4}(y_1)\\
+\operatorname{clip}_{3/4}(y_2)
+\end{pmatrix}.
+\]
+
+Let \(U_A\) be uniform on the eight signed coordinate permutations of
+\[
+(4/5,3/5),
+\]
+and let \(U_B\) be uniform on the four sign choices of
+\[
+(1/\sqrt2,1/\sqrt2).
+\]
+Both satisfy
+\[
+\mathbb E U_A=\mathbb E U_B=0,\qquad
+\mathbb E U_AU_A^\top=\mathbb E U_BU_B^\top=\frac12I.
+\]
+
+Define
+\[
+X^{(1)}=
+\begin{cases}
+U_A,&\text{probability }1/2,\\
+2U_B,&\text{probability }1/2,
+\end{cases}
+\qquad
+X^{(2)}=
+\begin{cases}
+2U_A,&\text{probability }1/2,\\
+U_B,&\text{probability }1/2.
+\end{cases}
+\]
+
+The following quantities are identical:
+
+| Quantity | Both laws |
+|---|---:|
+| Input covariance | \(\frac54I\) |
+| Law of \(F(X)\) | Equal mixture of \(U_A,U_B\) |
+| \(J_F[X]\) | \(\frac38I\) |
+| \(\operatorname{Cov}(F(X))\) | \(\frac12I\) |
+| \(J_G[F(X)]\) | \(\frac34I\) |
+| \(\operatorname{Cov}(G(F(X)))\) | \(\frac{769}{1600}I\) |
+| All displayed output biases | \(0\) |
+
+Nevertheless,
+\[
+\boxed{
+J_{G\circ F}[X^{(1)}]=\frac{57}{200}I,\qquad
+J_{G\circ F}[X^{(2)}]=\frac{33}{100}I.
+}
+\tag{1}
+\]
+
+### Proof
+
+For \(x=Ru\), \(\|u\|=1\),
+\[
+DF(x)=\frac{I-uu^\top}{R}.
+\]
+Averaging over either angular orbit gives \(I/(2R)\). Consequently,
+\[
+J_F=\frac14\left(1+\frac12\right)I=\frac38I.
+\]
+
+Normalization removes the radius, so the entire intermediate law is identical.
+
+On orbit \(A\), exactly the coordinate of magnitude \(4/5\) is clipped. On orbit \(B\), neither coordinate is clipped. Therefore
+\[
+\mathbb E_A DG(U)=\frac12I,\qquad
+\mathbb E_B DG(U)=I,
+\]
+which gives \(J_G=3I/4\).
+
+For the final covariance, the squared coordinate magnitudes on orbit \(A\) are \(9/16\) and \(9/25\). Thus its covariance is
+\[
+\frac12\left(\frac9{16}+\frac9{25}\right)I
+=\frac{369}{800}I.
+\]
+Averaging this with \(I/2\) gives \(769I/1600\).
+
+For the composite derivative, signed permutations cancel off-diagonal entries, giving
+\[
+\mathbb E_A\!\left[DG(U)(I-UU^\top)\right]=\frac8{25}I,
+\]
+whereas
+\[
+\mathbb E_B\!\left[DG(U)(I-UU^\top)\right]=\frac12I.
+\]
+Therefore
+\[
+J_{G\circ F}[X^{(1)}]
+=\frac12\left(\frac8{25}+\frac14\right)I
+=\frac{57}{200}I,
+\]
+and
+\[
+J_{G\circ F}[X^{(2)}]
+=\frac12\left(\frac4{25}+\frac12\right)I
+=\frac{33}{100}I.
+\]
+
+Every support point is separated from zero and the clipping boundaries, so differentiating these finite expectations requires no limiting interchange. ∎
+
+**Proved consequence.** Even adding the full intermediate noise law to the proposed descriptors is insufficient if one retains only the **averaged** upstream response. The missing information is the dependence between the intermediate output and its propagated perturbation.
+
+---
+
+# 2. The exact composition law
+
+## Lemma 3 — Joint tangent-law composition
+
+**Proved.** Suppose \(F,H\) are differentiable on the relevant neighborhoods and their difference quotients admit an integrable domination. For a deterministic direction \(h\), define
+\[
+Y=F(X),\qquad V=DF(X)h.
+\]
+Then
+\[
+\boxed{
+J_{H\circ F}[X]h=\mathbb E[DH(Y)V].
+}
+\tag{2}
+\]
+
+Thus a correct compositional object is the **joint law**
+\[
+\mathcal L(Y,V),
+\]
+with propagation rule
+\[
+(Y,V)\longmapsto \bigl(H(Y),DH(Y)V\bigr).
+\]
+
+**Proof.** Apply the ordinary chain rule pointwise and dominated convergence:
+\[
+\frac{H(F(X+rh))-H(F(X))}{r}
+\longrightarrow DH(F(X))DF(X)h.
+\]
+The domination hypothesis permits taking expectations. ∎
+
+The matrix multiplication rule holds under the additional condition
+\[
+\mathbb E[V\mid Y]=\mathbb EV.
+\tag{3}
+\]
+Indeed,
+\[
+\mathbb E[DH(Y)V]
+=\mathbb E[DH(Y)]\,\mathbb EV.
+\]
+An affine upstream map has a deterministic tangent and satisfies this condition. Normalization generally does not.
+
+### Nonsmooth primitives require a law derivative
+
+**Proved.** Suppose an input-law family \(\mu_r\) has a signed derivative \(\nu\), in a specified test-function topology:
+\[
+\left.\frac d{dr}\right|_0\int \varphi\,d\mu_r
+=\int\varphi\,d\nu.
+\]
+A deterministic primitive \(F\) propagates
+\[
+\boxed{
+(\mu,\nu)\longmapsto(F_\#\mu,F_\#\nu),
+}
+\tag{4}
+\]
+provided the composed tests lie in the differentiation class.
+
+If \(\nu=S\mu\), the output score is
+\[
+S_{\rm out}(y)=\mathbb E[S(X)\mid F(X)=y].
+\tag{5}
+\]
+
+**Proof.** Substitute \(\varphi\circ F\) in the defining derivative. Equation (5) is the defining identity for conditional expectation. ∎
+
+This distinction matters for sign. Under Gaussian noise,
+\[
+\mathbb E[\operatorname{sign}'(X)]=0
+\]
+if one uses the almost-everywhere classical derivative, while the actual additive-shift response is positive. Differentiating the expectation through a discontinuity needs a law derivative or an appropriate domination argument.
+
+## Theorem 4 — Exact state-kernel composition
+
+**Proved.** Include in the state:
+
+- the parameter;
+- every momentum and moment buffer;
+- basis matrices and refresh counters;
+- bias-correction ages;
+- the current gradient and all shared intermediate values;
+- routing state and any noise state needed to make the process Markov.
+
+A primitive is then a measurable state transition, hence a Markov kernel. If its kernels are \(P_1,\ldots,P_n\), the chain kernel is their ordered product.
+
+For differentiable kernel families,
+\[
+\boxed{
+\frac d{dr}(P_{1,r}\cdots P_{n,r})
+=
+\sum_{j=1}^n
+P_1\cdots P_{j-1}\dot P_jP_{j+1}\cdots P_n.
+}
+\tag{6}
+\]
+
+**Proof.** Kernel composition is iterated conditional expectation. The derivative formula follows by inserting and subtracting adjacent products and applying the operator product rule. ∎
+
+The current gradient must remain a shared state variable. Replacing this construction by independent marginal kernels at successive primitives would resample noise and define a different optimizer.
+
+This is an exact compositional calculus. Its objects contain substantially more information than covariance, susceptibility and one memory timescale.
+
+---
+
+# 3. What is structural, and what depends on the noise law?
+
+## 3.1 Homogeneity is structural, but its composition rule needs correction
+
+### Lemma 5 — Homogeneity composition
+
+**Proved.** If
+\[
+F(cx)=c^pF(x),\qquad H(cy)=c^qH(y),\qquad c>0,
+\]
+then
+\[
+(H\circ F)(cx)=c^{pq}(H\circ F)(x).
+\tag{7}
+\]
+
+Degrees **multiply under unary composition**. They add when multiplying quantities.
+
+For a multivariate primitive, such as \(m/r\), the correct operation is substitution into its multigrading:
+\[
+\deg(m/r)=\deg(m)-\deg(r).
+\]
+
+**Proof.** Direct substitution. ∎
+
+The following are **proved algebraic identities**, assuming the entire input history and initial buffers are rescaled consistently.
+
+| Primitive or state | Gradient degree |
+|---|---:|
+| EMA, heavy-ball buffer, linear mixture | \(1\) |
+| Squared-gradient or Gram-matrix state | \(2\) |
+| Elementwise root second moment | \(1\) |
+| Factored estimate \(rc^\top/\operatorname{mean}(r)\) | \(2\) |
+| \(L^{1/4}\otimes R^{1/4}\), when \(L,R\) have degree \(2\) | \(1\) |
+| Undamped first moment divided by these normalizers | \(0\) |
+| Sign, exact polar, global/row/column direction normalization | \(0\) |
+| Finite polynomial iteration after homogeneous initial normalization | \(0\) |
+| Grafting \(\|V\|U/\|U\|\) | Degree of \(V\) |
+| Weight-relative normalization, with \(W\) fixed | \(0\) |
+| Clipping at a fixed threshold | No global homogeneous degree |
+
+These identities follow from linearity, multiplication, division and spectral functional calculus. They are **amplitude identities**, not stochastic scaling theorems.
+
+For example, \(m/\sqrt v\) and \(m/\|m\|\) both have total gradient degree zero, but their denominators have different training-length scales.
+
+## 3.2 Exact linear-filter invariants
+
+### Lemma 6 — Linear-filter response and covariance
+
+**Proved.** Let
+\[
+Y_k=\sum_{j\ge0}h_jX_{k-j},
+\qquad \sum_{j\ge0}|h_j|<\infty,
+\]
+where \(X_k\) are iid, centered, with covariance \(C\). Then
+\[
+J=\left(\sum_jh_j\right)I,
+\]
+\[
+\operatorname{Cov}(Y_0,Y_\ell)
+=C\sum_{j\ge0}h_jh_{j+\ell},\qquad \ell\ge0.
+\tag{8}
+\]
+Moreover,
+\[
+\boxed{
+\sum_{\ell\in\mathbb Z}\operatorname{Cov}(Y_0,Y_\ell)
+=C\left(\sum_jh_j\right)^2.
+}
+\tag{9}
+\]
+
+**Proof.** Independence removes unequal innovation indices. Absolute summability justifies rearranging the double sum in (9), since
+\[
+\sum_{i,j}|h_ih_j|=\left(\sum_i|h_i|\right)^2<\infty.
+\]
+A constant input shift passes through the filter with gain \(\sum_jh_j\). ∎
+
+For an EMA,
+\[
+h_j=(1-\beta)\beta^j,
+\]
+so
+\[
+\operatorname{Var}(m_k)=\frac{1-\beta}{1+\beta}C,
+\qquad
+\operatorname{Cov}(m_0,m_\ell)
+=\frac{1-\beta}{1+\beta}\beta^{|\ell|}C.
+\tag{10}
+\]
+Its long-run covariance is \(C\), despite its much smaller instantaneous covariance.
+
+More precisely, in one dimension with innovation variance one,
+\[
+\boxed{
+\operatorname{Var}\left(K^{-1/2}\sum_{k=1}^Km_k\right)
+=
+1-\frac{2\beta(1-\beta^K)}{K(1-\beta^2)}.
+}
+\tag{11}
+\]
+This follows by summing
+\[
+K^{-1}\left[K\gamma_0+
+2\sum_{\ell=1}^{K-1}(K-\ell)\gamma_\ell\right].
+\]
+
+**Proved consequence.** The covariance needed for a diffusion limit is generally a summed temporal covariance, not the primitive’s instantaneous output covariance.
+
+Filter composition is convolution of impulse responses. For example, two identical EMA filters in series have
+\[
+h_j=(1-\beta)^2(j+1)\beta^j,
+\]
+which is not a single EMA. A scalar “memory timescale” does not encode this distinction.
+
+Heavy ball also requires its exact convention: the recursion
+\[
+v_k=\beta v_{k-1}+g_k
+\]
+satisfies
+\[
+v_k=\frac{m_k}{1-\beta}
+\]
+for the normalized EMA with the same input and zero initialization. When \(1-\beta\asymp K^{-1}\), that omitted factor changes the amplitude by \(K\).
+
+## 3.3 Covariance alone does not determine nonlinear response
+
+### Lemma 7 — Sign response
+
+**Proved.** If scalar \(X\) has density \(f\) continuous at zero, then
+\[
+J_{\rm sign}[X]=2f(0).
+\tag{12}
+\]
+
+**Proof.** For sufficiently small \(r\),
+\[
+\mathbb E\operatorname{sign}(X+r)
+=1-2F_X(-r).
+\]
+Differentiate at zero. ∎
+
+Three symmetric unit-variance laws give:
+
+| Noise law | \(J_{\rm sign}\) | \(\operatorname{Var}(\operatorname{sign}X)\) |
+|---|---:|---:|
+| Standard Gaussian | \(\sqrt{2/\pi}\) | \(1\) |
+| Uniform on \([-\sqrt3,\sqrt3]\) | \(1/\sqrt3\) | \(1\) |
+| Rademacher | \(0\) | \(1\) |
+
+For Rademacher noise, the response is identically zero on \((-1,1)\).
+
+Existence itself can fail. Let
+\[
+\Pr(X=0)=\frac12,\qquad
+\Pr(X=\sqrt2)=\Pr(X=-\sqrt2)=\frac14.
+\]
+This law is centered with variance one, but
+\[
+\mathbb E\operatorname{sign}(X+r)
+=
+\begin{cases}
+1/2,&0<r<\sqrt2,\\
+0,&r=0,\\
+-1/2,&-\sqrt2<r<0.
+\end{cases}
+\]
+The response is discontinuous.
+
+Thus no covariance condition-number bound can ensure existence or strict positivity for general non-Gaussian noise: all these examples have scalar condition number one.
+
+## 3.4 A general Gaussian response formula
+
+### Lemma 8 — Gaussian score formula
+
+**Proved.** Let \(X\sim N(0,C)\), with \(C\succeq aI\), \(a>0\), and let \(F\) be bounded measurable, \(\|F\|\le M\). Then
+\[
+R_F(h)=\mathbb EF(X+h)
+\]
+is \(C^\infty\), and
+\[
+\boxed{
+J_F[X]h
+=\mathbb E\!\left[F(X)\langle C^{-1}X,h\rangle\right].
+}
+\tag{13}
+\]
+Furthermore,
+\[
+\|J_F[X]h\|
+\le M\sqrt{\frac{2}{\pi a}}\|h\|.
+\tag{14}
+\]
+
+**Proof.** Write \(R_F(h)=\int F(x)p_C(x-h)\,dx\). Every derivative of the Gaussian density is a polynomial times a Gaussian. On a compact set of shifts, these derivatives have an integrable envelope. Dominated differentiation proves smoothness and (13).
+
+The score is a centered Gaussian with variance \(h^\top C^{-1}h\le\|h\|^2/a\). Its absolute mean is \(\sqrt{2/\pi}\) times its standard deviation, giving (14). ∎
+
+This computes response for any specified bounded memoryless primitive or composite. It does not reduce the answer to upstream averaged susceptibilities.
+
+For a fixed linear preconditioner \(A\),
+\[
+J=A,\qquad \operatorname{Cov}(AX)=ACA^\top.
+\tag{15}
+\]
+This covers elementwise, factored, Kronecker and rotated normalizers **when their entire preconditioning state is held fixed**. Once the state is updated from the same gradients, its joint law with the numerator is required.
+
+SOAP additionally has an explicit basis-refresh clock; its published definition includes the preconditioning frequency as a hyperparameter. That clock is part of the state transition, not determined by gradient homogeneity. 
+
+---
+
+# 4. The exact polar susceptibility is always nonnegative
+
+## Theorem 9 — Polar monotonicity
+
+**Proved.** Let \(P(A)\) be the compact polar factor of a real matrix, with \(P(0)=0\). For all \(A,B\),
+\[
+\boxed{
+\langle P(A)-P(B),A-B\rangle_F\ge0.
+}
+\tag{16}
+\]
+
+Consequently, for any random matrix \(X\), if
+\[
+J(M)=\left.\frac d{dr}\right|_0\mathbb EP(X+rM)
+\]
+exists, then
+\[
+\boxed{\langle M,J(M)\rangle_F\ge0.}
+\tag{17}
+\]
+
+### Proof
+
+The polar factor satisfies
+\[
+\|P(A)\|_{\rm op}\le1,\qquad
+\langle P(A),A\rangle_F=\|A\|_*.
+\]
+By nuclear/operator-norm duality,
+\[
+\|B\|_*
+\ge\|A\|_*+\langle P(A),B-A\rangle_F.
+\]
+Exchange \(A,B\) and add to obtain (16).
+
+Set \(A=X+rM,B=X\). Dividing (16) by \(r^2\) and taking expectations gives
+\[
+\left\langle
+\frac{\mathbb EP(X+rM)-\mathbb EP(X)}r,M
+\right\rangle_F\ge0.
+\]
+The expectation exists because the polar factor is bounded. Taking the derivative proves (17). ∎
+
+No covariance assumption was used.
+
+## Theorem 10 — Explicit Gaussian positive-definiteness bound
+
+**Proved.** Let \(X\in\mathbb R^{m\times n}\), \(m\le n\), and put \(N=mn\). Suppose
+\[
+\operatorname{vec}X\sim N(0,C),\qquad
+0<aI\preceq C\preceq bI,\qquad \kappa=b/a.
+\]
+Then \(J_C\) is self-adjoint and
+\[
+\boxed{
+\kappa^{-N/2}\sqrt{\frac{2}{\pi Na}}\,I
+\preceq J_C
+\preceq
+\sqrt{\frac{2m}{\pi a}}\,I.
+}
+\tag{18}
+\]
+
+In particular, there is **no finite condition-number threshold at which exact-polar susceptibility becomes indefinite**.
+
+### Proof
+
+Define
+\[
+\Psi_C(H)=\mathbb E\|X+H\|_*.
+\]
+The nuclear norm is \(\sqrt m\)-Lipschitz in Frobenius norm. A nondegenerate Gaussian matrix is full rank almost surely. Dominated difference quotients therefore give
+\[
+\nabla\Psi_C(H)=\mathbb EP(X+H).
+\]
+Gaussian convolution makes this gradient smooth, so \(J_C=\nabla^2\Psi_C(0)\) is self-adjoint.
+
+The upper bound follows from Lemma 8 and \(\|P(X)\|_F=\sqrt m\) almost surely.
+
+For the lower bound, the densities obey
+\[
+p_C(x)\ge\kappa^{-N/2}p_{aI}(x).
+\]
+For \(f(A)=\|A\|_*\), convexity gives
+\[
+f(x+hM)+f(x-hM)-2f(x)\ge0.
+\]
+Integrate this nonnegative expression against the density inequality, divide by \(h^2\), and take \(h\to0\). Both convolved functions are smooth, hence
+\[
+\langle M,J_CM\rangle_F
+\ge\kappa^{-N/2}\langle M,J_{aI}M\rangle_F.
+\]
+
+Row and column sign changes force the isotropic response matrix to be diagonal in the matrix-unit basis; permutations make its diagonal entries equal. Thus \(J_{aI}=\alpha I\). Taking the trace in (13), with \(Z\) an iid standard Gaussian matrix,
+\[
+\alpha=\frac{\mathbb E\|Z\|_*}{N\sqrt a}.
+\]
+Finally,
+\[
+\|Z\|_*\ge\|Z\|_F
+\ge N^{-1/2}\sum_{i,j}|Z_{ij}|,
+\]
+so
+\[
+\alpha\ge\sqrt{\frac{2}{\pi Na}}.
+\]
+This proves (18). ∎
+
+For isotropic noise \(X=\sigma Z\), the exact formulas are
+\[
+\boxed{
+J=\frac{\mathbb E\|Z\|_*}{mn\,\sigma}I,\qquad
+\operatorname{Cov}(\operatorname{vec}P(X))=\frac1nI.
+}
+\tag{19}
+\]
+The covariance identity follows from sign/permutation symmetry and
+\(\|P(X)\|_F^2=m\).
+
+## Lemma 11 — Finite Newton–Schulz can have negative response
+
+**Proved.** Consider one normalized cubic Newton–Schulz step:
+\[
+Q(G)=\frac32H-\frac12HH^\top H,\qquad H=G/\|G\|_F.
+\]
+Let
+\[
+U=\frac1{\sqrt5}\begin{pmatrix}1&0\\0&2\end{pmatrix},
+\qquad
+V=\frac1{\sqrt5}\begin{pmatrix}2&0\\0&-1\end{pmatrix},
+\]
+and let \(X=\pm U\) with equal probabilities.
+
+Then, for \(M=U-\frac14V\),
+\[
+\boxed{\langle M,J_Q(M)\rangle_F=-\frac{21}{800}.}
+\tag{20}
+\]
+
+**Proof.** \(U,V\) are orthonormal. Since \(Q\) is odd,
+\(DQ(-U)=DQ(U)\), so \(J_Q=DQ(U)\). Degree-zero homogeneity gives
+\(DQ(U)[U]=0\). Direct differentiation gives
+\[
+DQ(U)[V]=\frac9{25}U+\frac{51}{50}V.
+\]
+Taking the indicated inner product gives
+\[
+-\frac9{100}+\frac{51}{800}=-\frac{21}{800}.
+\]
+∎
+
+This is a statement about the symmetric part of the response: the response itself need not be self-adjoint.
+
+Practical Muon implementations explicitly specify a finite Newton–Schulz polynomial, iteration count and stabilization. Those specifications must be distinguished from the exact polar map. 
+
+## Lemma 12 — Positivity also fails to compose
+
+**Proved.** Even two primitives with positive-definite susceptibilities can have a composite response with a negative quadratic direction.
+
+Use the normalization and clipping maps from Theorem 2. Put
+\[
+u=(4/5,3/5),\qquad v=(-3/5,4/5),
+\]
+and take noise \(\pm u\), each with probability \(9/20\), and \(\pm3v\), each with probability \(1/20\).
+
+Its covariance is \((9/10)I\). The primitive responses are
+\[
+J_F=\frac9{10}(I-uu^\top)+\frac1{30}(I-vv^\top)\succ0,
+\]
+\[
+J_G=\operatorname{diag}(1/10,9/10)\succ0.
+\]
+But direct application of (2) gives
+\[
+J_{G\circ F}
+=\frac1{750}
+\begin{pmatrix}
+16&12\\
+-324&432
+\end{pmatrix}.
+\]
+For \(h=(1,3/8)\),
+\[
+h^\top J_{G\circ F}h=-\frac{161}{3000}<0.
+\]
+∎
+
+Thus a condition-number-one input covariance and positive primitive responses do not certify positive response of the chain.
+
+---
+
+# 5. A complete counterexample to the proposed slow-memory scaling
+
+This counterexample uses iid Gaussian noise and zero initialization.
+
+Let \(K\ge2\) be even, \(B=1,D=K\), and
+\[
+L\equiv0,\qquad \xi_k\stackrel{\rm iid}{\sim}N(0,1),
+\]
+\[
+m_0=0,\qquad
+m_k=\left(1-\frac1K\right)m_{k-1}+\frac{\xi_k}{K}.
+\]
+Apply sign **after** the slow EMA.
+
+Zero force satisfies every upper-bound formulation of the weak-force regime. The parameter is still moving.
+
+## Lemma 13 — Persistent temporal correlation
+
+**Proved.** Write
+\[
+S_K=\sum_{k=1}^K\operatorname{sign}(m_k).
+\]
+Then
+\[
+\boxed{\mathbb E(S_K/K)^2\ge\frac1{32}.}
+\tag{21}
+\]
+
+### Proof
+
+Set \(\beta=1-1/K\). For \(i\le j\),
+\[
+\rho_{ij}
+=\operatorname{Corr}(m_i,m_j)
+=\beta^{j-i}
+\sqrt{\frac{1-\beta^{2i}}{1-\beta^{2j}}}.
+\]
+All correlations are nonnegative.
+
+For \(i,j\) in the last \(K/2\) steps,
+\[
+\beta^{|j-i|}\ge\beta^{K/2}\ge\frac12
+\]
+by Bernoulli’s inequality. Also,
+\[
+\beta^{-K}
+=\left(1+\frac1{K-1}\right)^K
+\ge1+\frac K{K-1}\ge2,
+\]
+so
+\[
+\rho_{ij}\ge\frac1{2\sqrt2}.
+\]
+
+For centered jointly Gaussian variables,
+\[
+\mathbb E[\operatorname{sign}U\operatorname{sign}V]
+=\frac2\pi\arcsin(\operatorname{Corr}(U,V)).
+\tag{22}
+\]
+To verify (22), represent the standardized pair as
+\((A,\rho A+\sqrt{1-\rho^2}B)\). The isotropic Gaussian pair \((A,B)\) has uniform angular direction; measuring the sign-disagreement sectors gives (22).
+
+Since \(\arcsin r\ge r\) on \([0,1]\), the last-half block contributes
+\[
+\mathbb E(S_K/K)^2\ge\frac1{4\pi\sqrt2}\ge\frac1{32}.
+\]
+The remaining terms are nonnegative. ∎
+
+## Theorem 14 — \(K^{-1/2}\) is not tight; \(K^{-1}\) is the unique nontrivial exponent
+
+**Proved.** For
+\[
+\theta_k=\theta_{k-1}-aK^{-\alpha}\operatorname{sign}(m_k),
+\qquad \theta_0=0,\quad a\ne0,
+\]
+one has, for every even \(K\ge2\),
+\[
+\boxed{
+\Pr\left(|\theta_K|\ge\frac{|a|K^{1-\alpha}}8\right)
+\ge\frac1{64}.
+}
+\tag{23}
+\]
+
+Consequently:
+
+- \(\alpha<1\): terminal laws are not tight;
+- \(\alpha>1\): paths converge uniformly to zero;
+- \(\alpha=1\): there is a nontrivial limit, identified below.
+
+**Proof.** Set \(Z=S_K/K\). Since \(|Z|\le1\),
+\[
+\frac1{32}\le\mathbb EZ^2
+\le\frac1{64}+\Pr(|Z|\ge1/8).
+\]
+This proves (23). For \(\alpha>1\),
+\[
+\sup_{t\in[0,1]}|\theta^K(t)|
+\le |a|K^{1-\alpha}.
+\]
+∎
+
+In particular, the proposed \(\alpha=1/2\) rule gives
+\[
+\Pr(|\theta_K|\ge |a|\sqrt K/8)\ge1/64.
+\]
+Optional EMA bias correction changes nothing: multiplying \(m_k\) by a positive scalar does not change its sign.
+
+## Theorem 15 — Correct limit and explicit pathwise weak-error rate
+
+**Proved.** For learning rate \(a/K\), let \(\Theta^K\) denote linear interpolation of the parameter iterates. Define
+\[
+dX_t=-X_t\,dt+dW_t,\qquad X_0=0,
+\]
+\[
+\Theta_t=-a\int_0^t\operatorname{sign}(X_s)\,ds.
+\tag{24}
+\]
+Then there is a coupling such that, for every \(K\ge2\),
+\[
+\boxed{
+\mathbb E\sup_{0\le t\le1}|\Theta^K(t)-\Theta_t|
+\le\frac{12e|a|}{\sqrt K}.
+}
+\tag{25}
+\]
+
+Therefore every \(1\)-Lipschitz functional \(F\) on path space with the uniform norm satisfies
+\[
+|\mathbb EF(\Theta^K)-\mathbb EF(\Theta)|
+\le12e|a|K^{-1/2}.
+\]
+
+### Proof
+
+Put \(h=1/K\) and couple
+\[
+\xi_k=\frac{W_{kh}-W_{(k-1)h}}{\sqrt h}.
+\]
+Then \(X_k^K=\sqrt K\,m_k\) obeys
+\[
+X_k^K=(1-h)X_{k-1}^K+\Delta W_k.
+\]
+
+For \(h\le1/2\),
+\[
+0\le-\log(1-h)-h\le h^2.
+\]
+The discrete convolution kernel and the OU kernel differ by at most \(2h\) on \([0,1]\). Itô isometry gives
+\[
+\|X_k^K-X_{kh}\|_2\le2h.
+\]
+For \(t\in((k-1)h,kh]\),
+\[
+\|X_{kh}-X_t\|_2^2\le h+\frac{h^2}{2},
+\]
+hence
+\[
+\|X_k^K-X_t\|_2\le3\sqrt h.
+\tag{26}
+\]
+Also
+\[
+\|X_t\|_2^2
+=\int_0^te^{-2(t-s)}ds\ge e^{-2}t.
+\tag{27}
+\]
+
+For centered jointly Gaussian \(U,V\), the same angular calculation as (22), followed by the triangle and reverse-triangle inequalities for their normalized \(L^2\) vectors, gives
+\[
+\mathbb E|\operatorname{sign}U-\operatorname{sign}V|
+\le\frac{2\|U-V\|_2}{\|U\|_2}.
+\tag{28}
+\]
+Combining (26)–(28),
+\[
+\mathbb E|\operatorname{sign}X_{\lceil Kt\rceil}^K-
+\operatorname{sign}X_t|
+\le6e\sqrt{h/t}.
+\]
+Finally,
+\[
+\Theta^K(t)
+=-a\int_0^t\operatorname{sign}(X_{\lceil Ks\rceil}^K)\,ds.
+\]
+Integrate the last bound and use
+\(\int_0^1t^{-1/2}dt=2\). ∎
+
+**Proved consequence.** The parameter limit is random and has finite variation. It is not the stationary averaged ODE: that ODE would have zero drift and remain zero. Indeed, (21), boundedness and (25) give
+\[
+\mathbb E\Theta_1^2\ge a^2/32.
+\]
+
+The appropriate limit object is the **augmented system** (24).
+
+### Why degree zero missed the exponent
+
+**Proved amplitude calculation.** In the weak-force scaling, a normalized slow EMA has size
+\[
+m=O\bigl((BK)^{-1/2}\bigr),
+\]
+whereas a second-moment state formed from the raw gradients has root scale
+\[
+\sqrt v=O(B^{-1/2}).
+\]
+Thus
+\[
+m/\sqrt v=O(K^{-1/2}),
+\qquad
+m/\|m\|=O(1).
+\]
+The exact zero-force EMA variance is
+\[
+\operatorname{Var}(m_k)
+=\frac{1-\beta}{1+\beta}(1-\beta^{2k})\frac{\Sigma}{B}.
+\]
+This proves the first scale directly. The second follows from the raw-gradient second moment.
+
+The engine therefore needs separate scaling grades for the **actual state variables**, including training-length grades. Total gradient homogeneity cannot supply them.
+
+---
+
+# 6. Regimes: what the claimed power laws actually require
+
+## Lemma 16 — The weak-force assumption is a joint asymptotic assumption
+
+**Proved.** In a scalar direction with innovation standard deviation \(\sigma\), put
+\[
+r(\theta)=\frac{\sqrt B\,\nabla L(\theta)}{\sigma}.
+\]
+Then
+\[
+|r(\theta)|\le\frac{\phi}{\sqrt K}
+\quad\Longleftrightarrow\quad
+\frac{\sqrt D\,|\nabla L(\theta)|}{\sigma}\le\phi.
+\tag{29}
+\]
+
+Therefore, for a fixed loss with gradient bounded away from zero, this regime cannot persist as \(K\to\infty\), \(B\ge1\).
+
+A theorem must specify a shrinking-gradient region, a rescaled loss family, or another simultaneous limit. One explicit choice is
+\[
+L_D=\ell/\sqrt D,
+\]
+for which
+\[
+g_k=B^{-1/2}\left(\xi_k+K^{-1/2}\nabla\ell(\theta_k)\right).
+\tag{30}
+\]
+
+## Lemma 17 — Moment balancing for independent updates
+
+**Proved.** If \(Y_{K,1},\ldots,Y_{K,K}\) are iid with mean \(b_K\) and covariance \(V_K\), then
+\[
+\mathbb E\left[-\eta_K\sum_{k=1}^KY_{K,k}\right]
+=-K\eta_Kb_K,
+\]
+\[
+\operatorname{Cov}\left(-\eta_K\sum_{k=1}^KY_{K,k}\right)
+=K\eta_K^2V_K.
+\tag{31}
+\]
+
+Thus, if
+\[
+b_K=K^{-1/2}b+o(K^{-1/2}),\qquad V_K\to V\ne0,
+\]
+then \(\eta_K\asymp K^{-1/2}\) balances drift and covariance.
+
+This is a moment statement. It becomes a process-limit theorem only with the required regularity, tightness and dependence hypotheses. For correlated updates, \(KV_K\) must be replaced by
+\[
+\sum_{i,j=1}^K\operatorname{Cov}(Y_{K,i},Y_{K,j}).
+\]
+
+## Proposition 18 — Coherent and signal-dominated rules are not exact under finite regime inequalities
+
+**Proved.** Consider the fixed \(C^\infty\) loss
+\[
+L(\theta)=\mu\theta,\qquad \mu>0,
+\]
+Gaussian innovations of variance one, and sign updates. Define
+\[
+H(r)=2\Phi(r)-1.
+\]
+Then
+\[
+\mathbb E\operatorname{sign}\left(\mu+\xi/\sqrt B\right)
+=H(\mu\sqrt B).
+\tag{32}
+\]
+
+For the proposed coherent scaling
+\[
+\eta=\frac{c\sqrt B}{D}=\frac{c}{K\sqrt B},
+\]
+the exact limiting path, with \(B\) fixed, is
+\[
+\theta(t)=\theta_0-\frac{cH(\mu\sqrt B)}{\sqrt B}\,t.
+\tag{33}
+\]
+For every \(\delta>0\),
+\[
+\Pr\left(
+\sup_{t\le1}|\theta^K(t)-\theta(t)|\ge\delta
+\right)
+\le\frac{4c^2}{KB\delta^2}.
+\tag{34}
+\]
+
+**Proof.** Subtract the mean of the iid sign increments. Their variance is at most one. The \(L^2\) maximal inequality gives expected squared maximal centered partial sum at most \(4K\). Multiply by \(\eta^2\) and apply Markov’s inequality. Linear interpolation does not increase the maximum over grid endpoints. ∎
+
+The drift in (33) depends on \(B\). Indeed, \(H\) is strictly concave on \((0,\infty)\), so \(H(r)/r\) is strictly decreasing.
+
+The approximation has a precise error:
+\[
+\boxed{
+|H(r)-\sqrt{2/\pi}\,r|
+\le\sqrt{2/\pi}\frac{|r|^3}{6}.
+}
+\tag{35}
+\]
+This follows by integrating
+\[
+H'(r)=\sqrt{2/\pi}e^{-r^2/2},
+\qquad 1-e^{-u^2/2}\le u^2/2.
+\]
+
+Consequently,
+\[
+\left|
+\frac{cH(\mu\sqrt B)}{\sqrt B}
+-c\sqrt{2/\pi}\mu
+\right|
+\le\frac{c\sqrt{2/\pi}}6B|\mu|^3.
+\tag{36}
+\]
+
+Likewise, with the proposed signal-dominated scaling
+\[
+\eta=cB/D=c/K,
+\]
+the exact limiting drift is \(-cH(\mu\sqrt B)\). For \(r>0\), integration of the Gaussian density gives
+\[
+\boxed{
+0\le1-H(r)\le\sqrt{2/\pi}\frac{e^{-r^2/2}}r.
+}
+\tag{37}
+\]
+Thus the drift approaches \(-c\) only in an additional \(r\to\infty\) limit.
+
+One explicit regime convention, for \(0<\delta\le1/2\), is:
+
+| Regime | Inequality |
+|---|---|
+| Weak force | \(|r|\le A/\sqrt K\) |
+| Coherent, noise-dominated response | \(1/(\delta\sqrt K)\le |r|\le\delta\), requiring \(K\ge\delta^{-4}\) |
+| Signal dominated | \(|r|\ge1/\delta\) |
+
+**Proved interpretation.** Equations (35) and (37) bound approximation errors in those regimes. A finite inequality such as \(|r|\le\delta\) does not turn a nonlinear response into an exactly linear one.
+
+The powers \(\sqrt B/D\) and \(B/D\) can therefore be valid leading-order balances under additional response limits. They are not exact universal transfer laws for arbitrary chains.
+
+---
+
+# 7. No universal polynomial weak-error theorem follows from finite covariance
+
+## Theorem 19 — A fixed finite-variance law with no polynomial weak rate
+
+**Proved.** There exists one centered, unit-variance iid noise law for which, with
+\[
+S_n=n^{-1/2}\sum_{k=1}^n\xi_k,
+\]
+no constants \(r>0,C<\infty\) satisfy
+\[
+|\mathbb E\cos S_n-e^{-1/2}|\le Cn^{-r}
+\]
+for all \(n\).
+
+Define
+\[
+a_j=2^{2^j},\qquad v_j=\frac1{j(j+1)},
+\]
+\[
+\Pr(\xi=a_j)=\Pr(\xi=-a_j)=\frac{v_j}{2a_j^2},
+\]
+and put the remaining probability at zero.
+
+Then, for every \(j\ge2\), at \(n_j=a_j\),
+\[
+\boxed{
+\mathbb E\cos S_{n_j}-e^{-1/2}\ge\frac1{16j}.
+}
+\tag{38}
+\]
+
+### Proof
+
+The probabilities sum to at most \(1/16\), because \(a_j\ge4\) and \(\sum_jv_j=1\). Symmetry gives mean zero, and
+\[
+\mathbb E\xi^2=\sum_jv_j=1.
+\]
+
+Put
+\[
+c_n=\mathbb E\cos(\xi/\sqrt n),\qquad x_n=n(1-c_n).
+\]
+The bound \(0\le1-\cos z\le z^2/2\) gives \(0\le x_n\le1/2\).
+
+At \(n=n_j\), every atom indexed \(i\ge j\) satisfies \(a_i^2/n_j\ge16\). Hence
+\[
+\frac{z^2}{2}-(1-\cos z)\ge\frac{z^2}{4}
+\]
+for those atoms. Therefore
+\[
+\frac12-x_{n_j}\ge\frac14\sum_{i\ge j}v_i=\frac1{4j}.
+\]
+For \(0\le u\le1/2\),
+\[
+\log(1-u)\ge-u-u^2.
+\]
+Using \(n_j\ge2j\),
+\[
+n_j\log c_{n_j}
+\ge-x_{n_j}-\frac{x_{n_j}^2}{n_j}
+\ge-\frac12+\frac1{8j}.
+\]
+Independence and symmetry imply \(\mathbb E\cos S_n=c_n^n\). Thus
+\[
+\mathbb E\cos S_{n_j}-e^{-1/2}
+\ge e^{-1/2}(e^{1/(8j)}-1)
+\ge\frac1{16j}.
+\]
+
+For any proposed \(C>0,r>0\), choose an integer
+\[
+j>\max\left\{
+4,\frac2r,\log_2(16\max\{C,1\})
+\right\}.
+\]
+Since \(2^j\ge j^2\), this ensures
+\[
+Cn_j^{-r}<\frac1{16j},
+\]
+contradicting the proposed rate. ∎
+
+This example is SGD on \(L\equiv0\), with a test function whose derivatives of every order are bounded by one.
+
+## Lemma 20 — \(C^3\) alone does not prevent explosion
+
+**Proved.** Take
+\[
+L(x)=-x^4/4,\qquad x_0=1,\qquad \xi=0,\qquad \eta=1/K.
+\]
+Then
+\[
+x_{k+1}=x_k+\frac{x_k^3}{K},
+\]
+and, for every \(K\ge2\),
+\[
+x_K\ge\sqrt{K/2}.
+\tag{39}
+\]
+
+**Proof.** The sequence is increasing. If it never reaches \(\sqrt{K/2}\), put \(y_k=x_k^{-2}\) and \(a_k=x_k^2/K<1/2\). Then
+\[
+y_k-y_{k+1}
+=\frac1K\frac{2+a_k}{(1+a_k)^2}\ge\frac1K.
+\]
+Summing \(K\) times gives \(y_K\le0\), impossible. ∎
+
+A global theorem therefore needs global coefficient bounds, a Lyapunov condition, or an explicitly stopped process.
+
+---
+
+# 8. A correct general weak-error composition theorem
+
+The following theorem applies to an arbitrary compiled chain on its **full state**. It specifies exactly which additional certificates suffice.
+
+## Theorem 21 — Local transition certificates imply a global weak bound
+
+**Proved.** Let \(h=1/K\). Let \(P_k\) be the one-step kernels of the compiled optimizer, and let \(Q_{s,t}\) be the transition kernels of a proposed Markov limit.
+
+Both processes start from the same \(x_0\). For every state \(x\) and step \(k\), let
+\[
+\Delta_P=Y-x,\quad Y\sim P_k(x,\cdot),
+\]
+\[
+\Delta_Q=Z-x,\quad Z\sim Q_{kh,(k+1)h}(x,\cdot).
+\]
+Assume
+\[
+\|\mathbb E\Delta_P-\mathbb E\Delta_Q\|
+\le A_1h^{3/2},
+\tag{40}
+\]
+\[
+\left\|
+\mathbb E\Delta_P\Delta_P^\top-
+\mathbb E\Delta_Q\Delta_Q^\top
+\right\|_*
+\le A_2h^{3/2},
+\tag{41}
+\]
+\[
+\mathbb E\|\Delta_P\|^3+\mathbb E\|\Delta_Q\|^3
+\le A_3h^{3/2}.
+\tag{42}
+\]
+Here \(\|\cdot\|_*\) in (41) is the matrix nuclear norm.
+
+For a bounded terminal test \(f\), define
+\[
+u_k(x)=Q_{kh,1}f(x).
+\]
+Assume \(u_k\in C^3\), with
+\[
+\sup_{k,x}\|D^ju_k(x)\|_{\rm op}\le M_j,
+\qquad j=1,2,3.
+\tag{43}
+\]
+Then
+\[
+\boxed{
+\left|\mathbb Ef(X_K^P)-Q_{0,1}f(x_0)\right|
+\le
+\left(M_1A_1+\frac{M_2A_2}{2}+\frac{M_3A_3}{6}\right)K^{-1/2}.
+}
+\tag{44}
+\]
+
+### Proof
+
+Taylor’s theorem gives
+\[
+u(x+\Delta)
+=u(x)+Du(x)\Delta+\frac12D^2u(x)[\Delta,\Delta]+R,
+\]
+with
+\[
+|R|\le M_3\|\Delta\|^3/6.
+\]
+Subtracting the \(P_k\) and \(Q_k\) expectations and applying (40)–(43) gives
+\[
+|(P_k-Q_k)u_{k+1}(x)|\le C_0h^{3/2},
+\]
+where
+\[
+C_0=M_1A_1+M_2A_2/2+M_3A_3/6.
+\]
+
+The Markov property and \(u_k=Q_ku_{k+1}\) yield
+\[
+\mathbb Ef(X_K^P)-u_0(x_0)
+=
+\sum_{k=0}^{K-1}
+\mathbb E[(P_k-Q_k)u_{k+1}(X_k^P)].
+\]
+Taking absolute values gives \(KC_0h^{3/2}=C_0K^{-1/2}\). ∎
+
+This is fully state-dependent: the parameter may move on a nonlinear loss. However, (40)–(43) are genuine additional hypotheses. They do not follow from \(C^3\) smoothness of the loss and finite innovation covariance.
+
+The generalization is immediate: a uniform one-step weak defect \(Ah^{1+r}\) yields global weak error \(AK^{-r}\) by the same telescoping proof.
+
+## Stationary response requires a quantitative mixing certificate
+
+### Lemma 22 — Stationary-law response
+
+**Proved.** Let \(P_r\) be Markov kernels with invariant laws \(\pi_r\). Suppose, for every zero-mass signed measure \(\nu\),
+\[
+\|\nu P_0^j\|_{\rm TV}\le C\rho^j\|\nu\|_{\rm TV},
+\qquad 0\le\rho<1,
+\tag{45}
+\]
+and \(P_r\) is differentiable at zero in operator total-variation norm. Then
+\[
+\boxed{
+\dot\pi=\sum_{j\ge0}\pi_0\dot P\,P_0^j,
+\qquad
+\|\dot\pi\|_{\rm TV}
+\le\frac{C}{1-\rho}\|\dot P\|.
+}
+\tag{46}
+\]
+For a differentiable bounded readout \(u_r\),
+\[
+\frac d{dr}\pi_ru_r\bigg|_0
+=\dot\pi\,u_0+\pi_0\dot u.
+\tag{47}
+\]
+
+**Proof.** Stationarity implies
+\[
+\pi_r-\pi_0
+=\pi_r(P_r-P_0)+(\pi_r-\pi_0)P_0.
+\]
+Iterating and using (45),
+\[
+\pi_r-\pi_0
+=\sum_{j\ge0}\pi_r(P_r-P_0)P_0^j.
+\]
+The series is absolutely bounded by
+\[
+\frac{C}{1-\rho}\|P_r-P_0\|.
+\]
+Thus \(\pi_r\to\pi_0\). Divide by \(r\); geometric domination permits passing to the limit termwise and gives (46). The product rule gives (47). ∎
+
+The stationary response is therefore obtained through the full transition operator and its resolvent. It is not a product of primitive response matrices.
+
+---
+
+# 9. Damping, centering, schedules, tails and data exposure
+
+## 9.1 Damping scales with the quantity it regularizes
+
+**Proved.** If a normalizer has amplitude \(r_K\), preserving a damping crossover requires preserving \(\varepsilon_K/r_K\).
+
+Examples:
+
+| Formula | Required units of damping |
+|---|---|
+| \(m/(\sqrt v+\varepsilon)\) | Units of \(\sqrt v\) |
+| \(m/\sqrt{v+\varepsilon}\) | Units of \(v\) |
+| \(m/(\|m\|+\varepsilon)\) | Units of \(m\) |
+| \(G(G^\top G+\varepsilon^2I)^{-1/2}\) | \(\varepsilon\) has units of \(G\) |
+| \(L+\varepsilon I\), when \(L\) is a Gram state | Squared-gradient units |
+| \(L\otimes R+\varepsilon I\) | Fourth-gradient units |
+
+These are direct rescaling identities.
+
+In particular:
+
+- raw-gradient root second moments have scale \(B^{-1/2}\);
+- a slow normalized EMA has scale \((BK)^{-1/2}=D^{-1/2}\) in weak force.
+
+Hence \(\varepsilon\propto B^{-1/2}\) preserves the first crossover but generally **does not preserve the second**.
+
+If damping dominates, the effective degree changes. For \(0\le r\le\delta\varepsilon\),
+\[
+\left|\frac{m}{r+\varepsilon}-\frac m\varepsilon\right|
+\le\delta\frac{|m|}{\varepsilon}.
+\tag{48}
+\]
+Thus a nominally degree-zero normalization can enter a linear regime.
+
+## 9.2 Centering is not implied by zero-mean gradients
+
+### Lemma 23 — Explicit asymmetric-noise divergence
+
+**Proved.** Let
+\[
+\Pr(\xi=\sqrt2)=1/3,\qquad
+\Pr(\xi=-1/\sqrt2)=2/3.
+\]
+Then
+\[
+\mathbb E\xi=0,\quad \mathbb E\xi^2=1,\quad
+\mathbb E\operatorname{sign}\xi=-1/3.
+\]
+For sign updates on \(L\equiv0\), with \(\eta=K^{-1/2}\),
+\[
+\mathbb E\theta_K=\sqrt K/3,\qquad
+\operatorname{Var}(\theta_K)=8/9.
+\]
+Consequently,
+\[
+\boxed{
+\Pr(\theta_K\ge\sqrt K/6)\ge1-\frac{32}{K}.
+}
+\tag{49}
+\]
+
+**Proof.** Compute the two moments and apply Chebyshev:
+\[
+\Pr\left(\theta_K-\mathbb E\theta_K<-\sqrt K/6\right)
+\le\frac{8/9}{K/36}=\frac{32}{K}.
+\]
+∎
+
+For a frozen parameter, global sign symmetry plus an odd readout proves centering. With state, the entire joint state/noise law and initialization must possess the corresponding symmetry.
+
+## 9.3 Checkable positivity conditions
+
+The following are **proved sufficient conditions**:
+
+- **Sign:** continuous marginal densities with \(f_i(0)>0\) give
+  \[
+  J=\operatorname{diag}(2f_i(0))\succ0.
+  \]
+- **Coordinate clipping:** no boundary atoms gives
+  \[
+  J=\operatorname{diag}\Pr(|X_i|<c_i).
+  \]
+  Strict positivity requires each displayed probability to be positive.
+- **Global normalization:** if \(\mathbb E\|X\|^{-1}<\infty\), then
+  \[
+  J=\mathbb E\frac{I-UU^\top}{\|X\|},\qquad U=X/\|X\|.
+  \]
+  It is positive definite if the law is not supported on a single line.
+- **Exact polar:** Theorems 9–10 apply.
+- **A fixed SPD preconditioner:** \(J=A\succ0\).
+- **Damped global normalization:** \(x/(\|x\|+\varepsilon)\) is the gradient of
+  \[
+  \|x\|-\varepsilon\log(\|x\|+\varepsilon).
+  \]
+  Its radial and tangential derivative eigenvalues are
+  \[
+  \frac{\varepsilon}{(\|x\|+\varepsilon)^2},
+  \qquad
+  \frac1{\|x\|+\varepsilon}.
+  \]
+
+For global normalization, the difference quotients are dominated by \(2/\|X\|\), justifying differentiation. Its quadratic form is
+\[
+h^\top Jh
+=\mathbb E\frac{\|h\|^2-(h^\top U)^2}{\|X\|},
+\]
+which proves the stated strictness condition.
+
+Sign, block norm normalization, exact polar and ordinary norm clipping are subgradient maps of convex functions. The monotonicity proof of Theorem 9 therefore gives nonnegative quadratic response whenever it exists. **Theorem 12 shows that this certificate is not closed under composition.**
+
+## 9.4 Weight decay: distinguish the parameter from the actual shrinkage
+
+**Proved.** For
+\[
+\theta_{k+1}=(1-d_K)\theta_k-\eta_Ku_k,
+\]
+a finite decay rate on normalized time requires
+\[
+d_K=\lambda/K+o(K^{-1}).
+\]
+
+For the usual AdamW convention, the shrinkage is
+\[
+d_K=\eta_K\lambda_{\rm wd}.
+\]
+That is also the convention in the official algorithm definition. 
+
+Therefore
+\[
+\boxed{\lambda_{\rm wd}\asymp\frac1{K\eta_K}.}
+\tag{50}
+\]
+For \(\eta_K\asymp K^{-1/2}\), this means
+\(\lambda_{\rm wd}\asymp K^{-1/2}\). For \(\eta_K\asymp K^{-1}\), it means a constant \(\lambda_{\rm wd}\).
+
+Your \(B/D\) rule is correct for the **per-step shrinkage \(d_K\)**. It is not automatically the rule for the optimizer’s `weight_decay` argument.
+
+For an explicit approximation bound, if \(K\ge2\lambda\),
+\[
+0\le-\log(1-\lambda/K)-\lambda/K\le\lambda^2/K^2,
+\]
+which gives convergence of the multiplicative decay to \(e^{-\lambda t}\).
+
+Coupled decay is part of the input force before normalization. Its scaling must be checked there; it cannot generally be moved through a nonlinear primitive.
+
+## 9.5 Schedules
+
+**Proved.** Let \(|s|\le S\) and let \(s\) be \(L_s\)-Lipschitz on \([0,1]\). Then
+\[
+\left|\frac1K\sum_{k=0}^{K-1}s(k/K)-\int_0^1s(t)\,dt\right|
+\le\frac{L_s}{2K},
+\tag{51}
+\]
+\[
+\left|\frac1K\sum_{k=0}^{K-1}s(k/K)^2-\int_0^1s(t)^2\,dt\right|
+\le\frac{SL_s}{K}.
+\tag{52}
+\]
+
+**Proof.** Integrate the Lipschitz error on each interval; \(s^2\) is \(2SL_s\)-Lipschitz. ∎
+
+For independent updates, drift depends on \(\sum s_k\) and covariance on \(\sum s_k^2\). Thus a fixed normalized-time schedule preserves the corresponding powers provided the relevant integral is nonzero. It changes the limiting coefficients and can change the optimum.
+
+## 9.6 Infinite-variance tails
+
+**Proved.** The stipulated \(B^{-1/2}\) model is not the sample-average scaling for infinite-variance stable noise.
+
+If iid symmetric \(\alpha\)-stable variables have characteristic function
+\[
+\mathbb Ee^{it\xi}=e^{-|t|^\alpha},\qquad 0<\alpha<2,
+\]
+then
+\[
+\frac1B\sum_{j=1}^B\xi_j
+\overset d=B^{1/\alpha-1}\xi.
+\tag{53}
+\]
+This follows by multiplying their characteristic functions.
+
+For linear accumulation over \(K\) steps, the noise balance is consequently \(K^{-1/\alpha}\), rather than \(K^{-1/2}\), after accounting for the input amplitude. Bounded transforms such as sign or clipping can restore finite output variance, but their centering and response still require the transformed law.
+
+## 9.7 Routed-expert exposure is a random-clock primitive
+
+### Lemma 24 — Exposure covariance
+
+**Proved.** Suppose a sample reaches an expert with probability \(p\), independently across samples and independently of a vector \(Z\) with mean \(\mu\) and covariance \(\Sigma\). Define the expected-count-normalized estimator
+\[
+\widehat g=\frac1{Bp}\sum_{j=1}^BI_jZ_j.
+\]
+Then
+\[
+\boxed{
+\mathbb E\widehat g=\mu,\qquad
+\operatorname{Cov}(\widehat g)
+=\frac{\Sigma+(1-p)\mu\mu^\top}{Bp}.
+}
+\tag{54}
+\]
+
+**Proof.**
+\[
+\operatorname{Cov}(IZ)
+=p\Sigma+p(1-p)\mu\mu^\top.
+\]
+Sum \(B\) independent copies and divide by \(B^2p^2\). ∎
+
+For top-\(q\) routing among \(N\) experts, \(p=q/N\) only under the stated uniform-routing model.
+
+If the implementation instead averages over the actual count
+\(C\sim\operatorname{Binomial}(B,p)\), then
+\[
+\operatorname{Cov}(\widehat g\mid C=c)=\Sigma/c,\qquad c>0,
+\]
+and
+\[
+\Pr(C=0)=(1-p)^B\le e^{-Bp}.
+\tag{55}
+\]
+The variance therefore involves \(\mathbb E[1/C\mid C>0]\), not \(1/(Bp)\).
+
+If optimizer state advances only on nonempty steps, its global-step clock has activation probability
+\[
+1-(1-p)^B.
+\]
+Hence replacing \(B\) by \(Bp\) is not an exact universal rule. The primitive must specify routing law, gradient normalization and whether buffers advance on empty steps.
+
+---
+
+# 10. Transfer of the optimum
+
+## Theorem 25 — Uniform objective transfer
+
+**Proved.** Let \(c\) denote all base-tuned constants. Suppose
+\[
+\sup_c|R_K(c)-R(c)|\le\delta_K,
+\]
+and let \(c_K\) minimize \(R_K\). Then
+\[
+\boxed{
+R_{K'}(c_K)-\inf_cR_{K'}(c)
+\le2\delta_K+2\delta_{K'}.
+}
+\tag{56}
+\]
+
+If \(R\) has a minimizer \(c_*\) satisfying
+\[
+R(c)-R(c_*)\ge\frac\mu2\|c-c_*\|^2,
+\]
+then
+\[
+\boxed{\|c_K-c_*\|\le2\sqrt{\delta_K/\mu}.}
+\tag{57}
+\]
+
+**Proof.** Optimality gives
+\[
+R(c_K)\le R_K(c_K)+\delta_K
+\le R_K(c_*)+\delta_K
+\le R(c_*)+2\delta_K.
+\]
+This proves (57). Adding and subtracting \(R\) at the target duration gives (56). ∎
+
+Exact transfer follows, for example, if
+\[
+R_K(c)=a_KR(c)+b_K,\qquad a_K>0.
+\]
+Exact identity of the process law for every \(c\), together with the same evaluation functional, is another sufficient condition.
+
+A common weak limit provides neither condition.
+
+## Theorem 26 — Same limiting process, different finite-run optimum
+
+**Proved.** Use the same training and evaluation loss:
+\[
+L(\theta)=\frac12\theta^2,\qquad
+\theta_0=1,\qquad
+g_k=\theta_k+\xi_k,\quad \xi_k\stackrel{\rm iid}{\sim}N(0,1),
+\]
+with
+\[
+\eta=c/K,\qquad c\in[0,2].
+\]
+For each \(c\), the trajectory converges to \(e^{-ct}\), but the optimal \(c\) changes with \(K\).
+
+Let \(F_K(c)=\mathbb E\theta_K^2\). Writing \(q=1-c/K\),
+\[
+F_K(c)
+=q^{2K}+\frac{c^2}{K^2}\sum_{j=0}^{K-1}q^{2j}.
+\tag{58}
+\]
+For \(K\ge4\),
+\[
+\sup_{c\in[0,2]}|F_K(c)-e^{-2c}|\le12/K.
+\tag{59}
+\]
+
+Nevertheless,
+\[
+F_1(c)=(1-c)^2+c^2
+\]
+has unique minimizer \(c_1=1/2\), while
+\[
+F_2(c)
+=1-2c+2c^2-\frac34c^3+\frac18c^4
+\]
+satisfies
+\[
+F_2'(1/2)=-1/2,\qquad F_2'(1)=1/4,
+\]
+\[
+F_2''(c)=\frac32(c-3/2)^2+\frac58>0.
+\]
+Thus its unique optimum lies strictly in \((1/2,1)\).
+
+### Proof
+
+The linear recursion gives (58). Its variance term is at most \(4/K\). For \(K\ge4\),
+\[
+0\le-\log(1-c/K)-c/K\le c^2/K^2,
+\]
+so the deterministic term differs from \(e^{-2c}\) by at most \(8/K\), proving (59). The finite-\(K\) optimum statements follow from the displayed derivatives.
+
+For path convergence, let \(S_j=\sum_{i=1}^j\xi_i\). Summation by parts bounds the noise convolution by \(2\max_{j\le K}|S_j|\). The \(L^2\) maximal inequality therefore bounds the squared maximal parameter-noise contribution by \(64/K\), uniformly in \(c\in[0,2]\). The deterministic interpolated path differs from \(e^{-ct}\) by at most \(6/K\). Hence
+\[
+\mathbb E\sup_{t\le1}|\theta^K(t)-e^{-ct}|
+\le8/\sqrt K+6/K.
+\]
+∎
+
+---
+
+## The formalization target that survives
+
+**Proved consequence of the preceding results.** A sound optimizer compiler can have the following architecture:
+
+1. **Compose exact state transitions**, including shared randomness, buffers, basis changes and clocks.
+2. **Propagate exact algebraic scaling grades** for every state variable and hyperparameter.
+3. **Retain joint law derivatives or transition-operator derivatives** until response quantities are extracted.
+4. **Certify centering, regularity, stability and temporal mixing for the composed process.**
+5. **Apply a local-to-global theorem such as Theorem 21**, with explicit constants.
+6. **Transfer tuning guarantees through a uniform objective bound such as Theorem 25.**
+
+The proposed finite descriptors can serve as useful certificates in restricted subclasses. They cannot determine arbitrary composite response, temporal covariance, damping regime or optimal constants. Theorems 2, 14 and 19 separately rule out the requested universal closure law, the stated slow degree-zero exponent, and the requested polynomial weak rate under the current assumptions.
