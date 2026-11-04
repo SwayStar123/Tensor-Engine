@@ -7,7 +7,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from tensor_engine.validate import UnsupportedMeasurementError
+from tensor_engine.validate import UnsupportedMeasurementError, off
 
 from .arms import build, engine_conformance
 from .config import RunConfig
@@ -87,12 +87,8 @@ def conformance_failures(args, widths):
         )
     except (UnsupportedMeasurementError, ValueError) as error:
         return [], f"{type(error).__name__}: {error}"
-    failures = [
-        f"{axis}: {check}"
-        for axis, axis_checks in checks.items()
-        for check in axis_checks
-        if check.exceeds(TOLERANCE)
-    ]
+    failures = [f"{axis}: {failure}" for axis, axis_checks in checks.items()
+                for failure in off(axis_checks, TOLERANCE)]
     return failures, None
 
 

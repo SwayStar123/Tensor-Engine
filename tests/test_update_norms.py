@@ -639,12 +639,12 @@ def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain, act, exp
     """At step 4 the momentum holds four terms: NorMuon follows its rank-one (aligned) rules, AdaMuon's spread
     Sign(M) its flat full-rank ones (`SIGN_FULL_RANK`), except on relu's shared mean (`SIGN_SHARED_INPUT`)."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
-    from tensor_engine.validate import conformance, expected_quantities, measured
+    from tensor_engine.validate import conformance, expected_quantities, measured, off
     checks = conformance(zoo_mlp(act=act), chain, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4, step=4)
     assert measured(checks) == expected_quantities(zoo_mlp(act=act))
-    off = [c for c in checks if c.exceeds(0.15)]
-    assert sorted(c.name for c in off) == sorted(expected) and all(c.measured > c.engine for c in off)
+    failing = [c for c in checks if off([c], 0.15)]
+    assert sorted(c.name for c in failing) == sorted(expected) and all(c.measured > c.engine for c in failing)
 
 
 @pytest.mark.parametrize("chain", [NORMUON, ADAMUON], ids=lambda c: c.name)
@@ -1050,12 +1050,12 @@ def test_deepseek_v41_assignment_conforms_on_the_transformer():
     every tensor (bare `Chain(UnitRMS())` on the embedding and head is off by up to -0.5 here: their published shape
     factor sqrt(max(d, vocab)) is sqrt(vocab), a constant, while d_model < vocab; the engine's -max(fans)/2 holds
     once the width exceeds the vocabulary)."""
-    from tensor_engine.validate import conformance, expected_quantities, measured
+    from tensor_engine.validate import conformance, expected_quantities, measured, off
     base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
     checks = conformance(deep_transformer(modern=True), DEEPSEEK_V41, "width", ratios=(1, 2, 4, 8), base=base,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
-    assert [str(c) for c in checks if c.exceeds(0.3)] == []
+    assert off(checks, 0.3) == []
 
 
 def test_post_second_moment_is_not_spectral_and_its_action_is_its_executed_steps():

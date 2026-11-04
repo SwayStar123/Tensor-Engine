@@ -27,7 +27,7 @@ from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import conformance, expected_quantities, measured
+from tensor_engine.validate import conformance, expected_quantities, measured, off
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -420,7 +420,7 @@ def test_heads_regime_conforms(opt):
                          base={"in": 16, "d": 64, "heads": 4, "dk": 16, "dv": 16, "hv": 64, "out": 16},
                          batch=1, seq=16, seeds=3, gradient_scale="init")
     assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False))
-    assert [str(c) for c in checks if c.exceeds(0.2)] == []
+    assert off(checks, 0.2) == []
 
 
 SEQUENCE_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},

@@ -23,11 +23,12 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 2. **Overstated or silent.**
    - `EngineOptimizer` fills a group without eps with `DEFAULT_EPS = 1e-12` (torch_optim.py:39); require eps on damped
      groups, as betas are.
-   - Conformance opt-outs (`off(..., expected=)`, tests/test_conformance.py:33; `ConformanceCase.expected`) skip named
-     checks in both directions. The derivation should mark stated bounds; test them one-sided.
-   - Conformance tolerances are hand literals (`Check.exceeds(tol)`, validate.py:114; 0.1-0.4 across tests;
-     experiments/release/coord.py:16; tests/test_executor.py 5%). Give `Check` a fitted SE; gate at k·SE plus a stated
-     finite-size allowance.
+   - Conformance gate (`validate.off`: allowance + k·SE, `bounds` one-sided, `Deviation`s must be seen) is in; open:
+     the MoE cases' routed change and everything downstream is heavy-tailed (re-selection jumps) and underpowered at
+     16 seeds (~120-500 needed): hold the routing selection over the step in `measure`. The other callers still pass
+     literal allowances (test_module_conformance, test_routing, test_dual*, test_piecewise, test_recurrence,
+     test_lookup_growth, test_update_norms, test_frontend_reach, test_rule_findings, experiments/release/coord.py,
+     coord_check_*): name each allowance and set seeds by the power rule.
    - Extent and RMS exponents are read as power laws from two builds (`_exponent_reading`, frontend.py:1684, :2527),
      so clamped sizes pass. State it or add a third build per axis. Extends P0.10.
    - `step_constants()` renders first steps at `DEFAULT_BETAS` (step_constants.py:1230), which AdEMAMix's first step

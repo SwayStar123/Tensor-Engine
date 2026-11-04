@@ -23,7 +23,7 @@ from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall, operator_norm
-from tensor_engine.validate import conformance, expected_quantities, measured
+from tensor_engine.validate import conformance, expected_quantities, measured, off
 
 n = Mono.of(width=1)
 ONE = Mono()
@@ -651,7 +651,7 @@ def test_tied_transformer_conformance_across_widths():
     assert measured(checks) == expected_quantities(graph)
     listed = {(c.quantity, c.name): c.measured for c in checks if (c.quantity, c.name) in TIED_HEAD}
     assert {key: abs(value - TIED_HEAD[key]) <= 0.3 for key, value in listed.items()} == dict.fromkeys(TIED_HEAD, True)
-    assert [str(c) for c in checks if c.exceeds(0.3) and (c.quantity, c.name) not in TIED_HEAD] == []
+    assert off([c for c in checks if (c.quantity, c.name) not in TIED_HEAD], 0.3) == []
 
 
 def _slope(values, ratios):

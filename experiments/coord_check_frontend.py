@@ -8,7 +8,7 @@ import torch
 from experiments.frontend_probes import PROBES
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace
-from tensor_engine.validate import module_conformance
+from tensor_engine.validate import module_conformance, off
 
 
 TOLERANCE = 0.4
@@ -38,8 +38,7 @@ def main():
         print(axis)
         for check in axis_checks:
             print(f"  {check}")
-            if check.exceeds(TOLERANCE):
-                failures.append(check)
+        failures += off(axis_checks, TOLERANCE)
     if failures:
         print(f"FAILED: {len(failures)} checks exceed tolerance {TOLERANCE}")
         raise SystemExit(1)

@@ -15,7 +15,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, HeldSelection, ModuleConformance, UnsupportedMeasurementError, _change,
                                     _ModuleRecorder, _module_measure, _rms, expected_quantities, measured,
-                                    module_conformance)
+                                    module_conformance, off)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
@@ -102,7 +102,7 @@ def test_user_module_conformance_small_frontend_model():
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=8)
     assert checks["width"]
     assert expected_quantities(traced.graph) <= measured(checks["width"])
-    assert not [str(check) for check in checks["width"] if check.exceeds(0.4)]
+    assert off(checks["width"], 0.4) == []
 
 
 @pytest.mark.slow
@@ -228,7 +228,7 @@ def _projection_values(cls, name):
 
     traced = trace(cls, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
-    values = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM, "width",
+    values, _ = _module_measure(build, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM, "width",
                              (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1, steps=1,
                              device="cpu")
     return traced, values, [captured[i:i + 3] for i in range(0, len(captured), 3)]    # per width: probe, step, after
@@ -267,7 +267,7 @@ def test_an_offset_step_is_measured_through_its_node_by_change_and_gradient_but_
     assert traced.layout_nodes == {shifted: "up"}
     assert {key for key in traced.unobservable if key[1] == shifted} == {("forward", shifted)}
     derivation = derive(traced.graph)
-    values = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+    values, _ = _module_measure(ShiftedActivation, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                              "width", (1, 2, 4), base_lr=1e-3, base_eps=BASE_EPS, base_betas=(0.9, 0.99), seeds=1,
                              steps=1, device="cpu")
     held = next(name for name, node in traced.tensor_nodes.items() if node == "up")
@@ -513,7 +513,7 @@ def test_user_module_conformance_sets_and_restores_marker_factors():
     _MULTIPLIERS["branch"] = 17
     checks = module_conformance(MarkedMLP, EXAMPLE, traced, changed,
                                 parameterize(derivation, ADAM), ADAM, seeds=1)
-    assert any(check.exceeds(0.4) for check in checks["width"])
+    assert off(checks["width"], 0.4)
     assert _MULTIPLIERS["branch"] == 17
     _MULTIPLIERS.clear()
 
@@ -535,7 +535,7 @@ def test_user_module_conformance_detects_wrong_initialization():
     wrong = dict(rules)
     wrong["up.weight"] = replace(wrong["up.weight"], init_std=wrong["up.weight"].init_std + Mono.of(width=1))
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM, seeds=8)
-    assert any(check.exceeds(0.4) for check in checks["width"])
+    assert off(checks["width"], 0.4)
 
 
 @pytest.mark.slow
@@ -545,7 +545,7 @@ def test_user_module_conformance_detects_wrong_width_update_exponent():
              if name == "up.weight" else rule for name, rule in wrong.items()}
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM,
                                 ratios=(4, 8, 16), seeds=8)
-    assert any(check.quantity == "delta" and check.exceeds(0.4) for check in checks["width"])
+    assert off([check for check in checks["width"] if check.quantity == "delta"], 0.4)
 
 
 @pytest.mark.slow
@@ -553,7 +553,7 @@ def test_user_module_conformance_multiple_steps_and_explicit_cpu():
     traced, derivation, rules = _case()
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
                                 seeds=3, steps=2, device="cpu")
-    assert checks["width"] and not [c for c in checks["width"] if c.exceeds(0.4)]
+    assert checks["width"] and off(checks["width"], 0.4) == []
 
 
 def test_keyword_width_build_convention_is_preserved():
@@ -600,7 +600,7 @@ def test_user_module_conformance_handles_dropout_with_eval_probes():
     derivation = derive(traced.graph)
     checks = module_conformance(DropoutMLP, EXAMPLE, traced, derivation,
                                 parameterize(derivation, ADAM), ADAM, seeds=3, steps=2)
-    assert checks["width"] and not [c for c in checks["width"] if c.exceeds(0.4)]
+    assert checks["width"] and off(checks["width"], 0.4) == []
 
 
 @pytest.mark.parametrize("groups", [2, "depthwise"])
@@ -620,7 +620,7 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
     checks = module_conformance(GroupedConv, example, traced, derivation,
                                 parameterize(derivation, ADAM), ADAM, seeds=3)
     assert expected_quantities(traced.graph) <= measured(checks["width"])
-    assert not [check for check in checks["width"] if check.exceeds(0.4)]
+    assert off(checks["width"], 0.4) == []
 
 
 class ReluBlock(nn.Module):
@@ -675,12 +675,12 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
     checks = module_conformance(ReluStack, example, traced, derivation, rules, ADAM,
                                 ratios=(4, 8, 16), seeds=8)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
-    assert not [check for check in checks["depth"] if check.exceeds(0.4)]
+    assert off(checks["depth"], 0.4) == []
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-0.5))
              if name.endswith("proj.weight") else rule for name, rule in rules.items()}
     wrong_checks = module_conformance(ReluStack, example, traced, derivation, wrong, ADAM,
                                       ratios=(4, 8, 16), seeds=8)
-    assert any(check.quantity == "delta" and check.exceeds(0.4) for check in wrong_checks["depth"])
+    assert off([check for check in wrong_checks["depth"] if check.quantity == "delta"], 0.4)
 
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
