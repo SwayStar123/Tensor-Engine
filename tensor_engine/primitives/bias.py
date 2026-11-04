@@ -26,7 +26,7 @@ class Bias(Primitive):
     builders = ("bias",)
 
     def position_wise(self, op):
-        return True
+        return 1
 
     def output_layout(self, op):
         return op.inputs[0].physical_layout

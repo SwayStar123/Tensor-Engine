@@ -1,5 +1,6 @@
 """`Primitive.position_wise` against execution: permuting the (batch, position) slots of the inputs permutes the
-outputs of every op declaring True, and an op that reads another slot, a slot's index or fresh randomness does not."""
+outputs of every op declaring 1, an op reading a fixed table's rows by slot permutes them among slots of one row, and
+an op that reads another slot, an uncounted table or fresh randomness does not."""
 import pytest
 import torch
 
@@ -26,15 +27,15 @@ def _model(g, base, ratios, depths):
     return GraphModel(g, None, rules, Shape(fixed | base, {"width": 1.0, "depth": 1.0} | dict(ratios), depths)).double()
 
 
-def _executed(g, base, ratios=None, depths=None, training=False):
-    """Per op (in order): whether every input permutes with the slots, and whether its output does, each over the
-    layers the op runs in; the inputs are random dense tensors."""
+def _executed(g, base, ratios=None, depths=None, training=False, order=None):
+    """Per op (in order): whether every input permutes with the slots (``order``, default random), and whether its
+    output does, each over the layers the op runs in; the inputs are random dense tensors."""
     torch.manual_seed(0)
     model = _model(g, base, ratios or {}, depths or {}).train(training)
     inputs = {t.name: torch.randn(BATCH, POSITIONS, *(model.shape.size(g, d.name) for d in t.dims),
                                   dtype=torch.float64)
               for t in g.tensors.values() if t.producer is None}
-    order = torch.randperm(SLOTS)
+    order = torch.randperm(SLOTS) if order is None else order
     _, plain = model(None, inputs=inputs, record=True)
     _, moved = model(None, inputs={name: _slots(x, order) for name, x in inputs.items()}, record=True)
     permutes = {name: True for name in inputs}
@@ -48,22 +49,22 @@ def _executed(g, base, ratios=None, depths=None, training=False):
 
 
 def _declared_true(g, base, **kwargs):
-    """The kinds checked: every op fed permuting inputs and declaring position_wise must permute its output."""
+    """The kinds checked: every op fed permuting inputs and declaring position_wise 1 must permute its output."""
     kinds = set()
     for op, inputs_permute, output_permutes in _executed(g, base, **kwargs):
-        if inputs_permute and of(op).position_wise(op):
+        if inputs_permute and of(op).position_wise(op) == 1:
             assert output_permutes, f"{op.output.name} ({op.kind}) declares position_wise but does not permute"
             kinds.add(op.kind)
     return kinds
 
 
 def _fires(g, base, names, **kwargs):
-    """Ops ``names`` fed permuting inputs declare not position_wise, and their outputs do not permute."""
+    """Ops ``names`` fed permuting inputs declare position_wise None, and their outputs do not permute."""
     seen = {}
     for op, inputs_permute, output_permutes in _executed(g, base, **kwargs):
         if op.output.name in names:
             seen[op.output.name] = (inputs_permute, output_permutes, of(op).position_wise(op))
-    assert seen == {name: (True, False, False) for name in names}
+    assert seen == {name: (True, False, None) for name in names}
 
 
 def _dense(g, name, *dims):
@@ -144,7 +145,7 @@ def test_reshape_branches():
     same.producer.attrs["physical_identity"] = True
     g.loss(same)
     assert _declared_true(g, {}) == {"reshape"}
-    assert {op.output.name for op, ok, out in _executed(g, {}) if of(op).position_wise(op)} == {
+    assert {op.output.name for op, ok, out in _executed(g, {}) if of(op).position_wise(op) == 1} == {
         "feature_order", "feature_slice", "same"}
     moved = Graph()
     h, hd = moved.dim("h", base_size=2), moved.dim("hd", base_size=3)
@@ -166,21 +167,33 @@ def test_norm_over_slots_does_not_permute():
     _fires(g, {"d": 3}, set(over))
 
 
-def test_tables_and_positions_do_not_permute():
+def test_positions_do_not_permute():
     g = Graph()
     d = g.dim("d", width=1)
     x = _dense(g, "x", d)
-    table = [[[1.0 + k] for k in range(POSITIONS)]]                    # one entry per position, shared by the batch
-    scaled = g.scale(x, Mono(), "scale_table")
-    scaled.producer.attrs["table_value"] = table
-    shifted = g.offset(x, "offset_table", table="positions")
-    shifted.producer.attrs["table_value"] = table
-    g.loss(scaled)
-    g.loss(shifted)
     g.loss(g.concat([x, x], (d,), "cat_positions", along="positions"))
     two = g.dim("two", base_size=2)
     g.loss(g.rope(_dense(g, "q", g.dim("pairs", width=1), two), "rotated", over=two))
-    _fires(g, {"d": 4, "pairs": 3}, {"scale_table", "offset_table", "cat_positions", "rotated"})
+    _fires(g, {"d": 4, "pairs": 3}, {"cat_positions", "rotated"})
+
+
+def test_tables_read_by_position_permute_within_their_rows():
+    """A recorded table's distinct rows over the slots are its position_wise count (a feature row counted as one);
+    permuting the slots among those of one row permutes the output, a random permutation does not."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = _dense(g, "x", d)
+    tables = {"scale_table": [[[1.0, 2.0, 3.0, 4.0], [1.0, 2.0, 3.0, 5.0]] * (POSITIONS // 2)],     # rows over d
+              "offset_table": [[[1.0], [2.0]] * (POSITIONS // 2)]}
+    g.loss(g.scale(x, Mono(), "scale_table"))
+    g.loss(g.offset(x, "offset_table", table="positions"))
+    for name, table in tables.items():
+        op = g.tensors[name].producer
+        op.attrs["table_value"] = table
+        assert of(op).position_wise(op) == len({tuple(row) for row in table[0]}) == 2
+    same_row = torch.tensor([(1 - b) * POSITIONS + (p + 2) % POSITIONS for b in range(BATCH) for p in range(POSITIONS)])
+    assert all(ok and out for op, ok, out in _executed(g, {"d": 4}, order=same_row))
+    assert not any(out for op, ok, out in _executed(g, {"d": 4}) if op.output.name in tables)
 
 
 # Not executed here: a convolution, spatial_pool and unfold (their spatial attributes come from the frontend's trace) and
@@ -194,12 +207,17 @@ def test_dropout_in_training_does_not_permute():
 
 
 @pytest.mark.parametrize("attribute", ["buffer", "table_value", "table_selection", "table_dtype", "table_divide"])
-def test_a_table_attribute_makes_scale_not_position_wise(attribute):
+def test_an_uncounted_table_makes_scale_not_position_wise(attribute):
+    """A loaded buffer, a runtime selection, or table attributes without a table laid out like the input."""
     g = Graph()
     scaled = g.scale(_dense(g, "x", g.dim("d")), Mono(), "scaled")
-    assert of(scaled.producer).position_wise(scaled.producer)
+    assert of(scaled.producer).position_wise(scaled.producer) == 1
     scaled.producer.attrs[attribute] = ()
-    assert not of(scaled.producer).position_wise(scaled.producer)
+    assert of(scaled.producer).position_wise(scaled.producer) is None
+    if attribute != "table_value":
+        scaled.producer.attrs["table_value"] = [[[1.0], [2.0]]]
+        assert of(scaled.producer).position_wise(scaled.producer) == (None if attribute in ("buffer", "table_selection")
+                                                                      else 2)
 
 
 def test_pair_values_of_mix_are_not_position_wise():
@@ -207,4 +225,4 @@ def test_pair_values_of_mix_are_not_position_wise():
     g = Graph()
     n = g.dim("n", base_size=2)
     mixed = g.mix(_dense(g, "w", n), _dense(g, "v", n), n, "mixed", keys=Mono.of(keys=1))
-    assert not of(mixed.producer).position_wise(mixed.producer)
+    assert of(mixed.producer).position_wise(mixed.producer) is None

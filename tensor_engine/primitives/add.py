@@ -25,7 +25,7 @@ class Add(Primitive):
     sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
 
     def position_wise(self, op):
-        return True
+        return 1
 
     @staticmethod
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:

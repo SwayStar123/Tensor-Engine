@@ -30,7 +30,7 @@ class StopGradient(Primitive):
     sums = Sums.NONE  # the identity forward, no backward
 
     def position_wise(self, op):
-        return True
+        return 1
 
     @staticmethod
     def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:

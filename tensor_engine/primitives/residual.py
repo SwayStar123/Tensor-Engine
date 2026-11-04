@@ -96,7 +96,7 @@ class Residual(Primitive):
     builders = ("residual",)
 
     def position_wise(self, op):
-        return True
+        return 1
 
     def sum_rule(self, op, d):
         """Over the depth (`stream_depth_sums`). A normalised stream h = (1 - c) x + c b (c = factor x step): with

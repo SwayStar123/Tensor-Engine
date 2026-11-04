@@ -24,8 +24,7 @@ class Offset(Primitive):
     sums = Sums.NONE  # adds a fixed table elementwise
 
     def position_wise(self, op):
-        # a table may vary with the position
-        return "value" in op.attrs
+        return 1 if "value" in op.attrs else table_rows(op)
 
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None) -> Tensor:
@@ -160,6 +159,23 @@ class Offset(Primitive):
             shape = (1,) * len(xs[0].shape)
             constant = Node(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
         return model.tape.add(xs[0], constant, name)
+
+
+def table_rows(op) -> int | None:
+    """The distinct rows of the op's recorded fixed table over its input's slot (batch, position) axes; None where it
+    is not recorded (a buffer loaded per scale), selected at runtime extents, or not laid out like its input."""
+    if "table_value" not in op.attrs or {"buffer", "table_selection"} & set(op.attrs):
+        return None
+    import torch
+    table, layout = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64), op.inputs[0].physical_layout
+    if table.ndim == 0:
+        return 1
+    if layout is None or len(layout) != table.ndim:
+        return None
+    slots = [k for k, axis in enumerate(layout) if not isinstance(axis, Dim)]
+    features = [k for k, axis in enumerate(layout) if isinstance(axis, Dim)]
+    rows = table.permute(*slots, *features).reshape(math.prod(table.shape[k] for k in slots), -1)
+    return len(torch.unique(rows, dim=0))
 
 
 def selected_table(table, steps, leaf):

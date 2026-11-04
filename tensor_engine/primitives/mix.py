@@ -131,7 +131,7 @@ class Mix(Primitive):
 
     def position_wise(self, op):
         # with `keys`, the values at the key positions are read, not just this position's
-        return op.attrs.get("keys") is None
+        return 1 if op.attrs.get("keys") is None else None
 
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them

@@ -24,7 +24,7 @@ class Mul(Primitive):
     sums = Sums.NONE  # elementwise
 
     def position_wise(self, op):
-        return True
+        return 1
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))

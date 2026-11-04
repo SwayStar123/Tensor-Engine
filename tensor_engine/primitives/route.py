@@ -112,7 +112,7 @@ class Route(Primitive):
     def position_wise(self, op):
         # selects members per position (the balancing bias is fixed within a step); capacity-based token dropping
         # would make it False
-        return True
+        return 1
 
     def sum_rule(self, op, d):
         """sum_e w_e v_e over the k selected members (`product_sum`, uncorrelated at init: `UNCORRELATED_MEMBERS`) and

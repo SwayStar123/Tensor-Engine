@@ -41,14 +41,14 @@ class Reshape(Gather, Primitive):
     def position_wise(self, op):
         x, attrs = op.inputs[0], op.attrs
         if attrs.get("physical_identity"):
-            return True
+            return 1
         if {"position_index", "physical_index"} & set(attrs) or (attrs.get("slice") and not attrs.get("select")):
-            return False                    # may select positions
+            return None                     # may select positions
         layout = x.physical_layout
         if "order" in attrs and (layout is None or len(attrs["order"]) != len(layout) or any(
                 attrs["order"][k] != k for k, axis in enumerate(layout) if not isinstance(axis, Dim))):
-            return False                    # moves a position axis
-        return "physical_shape" not in attrs or _positions_kept(layout, op.output.physical_layout)
+            return None                     # moves a position axis
+        return 1 if "physical_shape" not in attrs or _positions_kept(layout, op.output.physical_layout) else None
 
     def output_layout(self, op):
         x = op.inputs[0]

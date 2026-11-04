@@ -139,7 +139,7 @@ class DepthRead(Primitive):
     sums = Sums.DECLARED
 
     def position_wise(self, op):
-        return True         # mixes one position's entries
+        return 1            # mixes one position's entries
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable

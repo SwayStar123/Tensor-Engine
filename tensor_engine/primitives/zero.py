@@ -22,7 +22,7 @@ class Zero(Primitive):
     sums = Sums.NONE  # a constant
 
     def position_wise(self, op):
-        return True
+        return 1
 
     @staticmethod
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:

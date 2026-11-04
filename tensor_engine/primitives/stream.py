@@ -23,7 +23,7 @@ class Stream(Primitive):
     sums = Sums.NONE  # starts a stream; its blocks' writes are summed by the stream's update ops
 
     def position_wise(self, op):
-        return True
+        return 1
 
     @staticmethod
     def stream(graph: Graph, x: Tensor, name: str, depth: Mono) -> Tensor:

@@ -137,7 +137,7 @@ class Linear(Primitive):
 
     def position_wise(self, op):
         # a convolution reads a window of positions; contracted dims are features (positions are not in `Tensor.dims`)
-        return "kernel" not in op.attrs
+        return 1 if "kernel" not in op.attrs else None
 
     def output_layout(self, op):
         x = op.inputs[0]

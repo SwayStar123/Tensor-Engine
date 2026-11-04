@@ -66,7 +66,7 @@ class Act(Primitive):
     unit_constant = True
 
     def position_wise(self, op):
-        return True         # elementwise
+        return 1            # elementwise
 
     @property
     def rule_set(self):
