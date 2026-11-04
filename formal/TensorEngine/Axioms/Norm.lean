@@ -18,5 +18,9 @@ namespace TensorEngine
 #print axioms l2_norm_backward_identity_holds
 #print axioms l2_norm_backward_scaling_holds
 #print axioms l2_norm_backward_adjoint_identity_holds
+#print axioms normalized_residual_forward_identity_holds
+#print axioms normalized_residual_forward_scaling_holds
+#print axioms normalized_residual_backward_identity_holds
+#print axioms normalized_residual_backward_scaling_holds
 
 end TensorEngine

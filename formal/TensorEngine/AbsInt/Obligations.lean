@@ -15,6 +15,7 @@
 import TensorEngine.AbsInt.Pre.Act
 import TensorEngine.AbsInt.Pre.Add
 import TensorEngine.AbsInt.Pre.Linear
+import TensorEngine.AbsInt.Pre.Reduce
 import TensorEngine.AbsInt.Pre.Shape
 
 namespace TensorEngine.AbsInt
@@ -44,6 +45,16 @@ def obl_identity_exec : Prop :=
     KindSound (Ω := Ω) "depth_stack" Pre.identityExec ∧
     KindSound (Ω := Ω) "stop_gradient" Pre.identityExec ∧
     KindSound (Ω := Ω) "stream" Pre.identityExec
+
+/-- `position_reduce_orthogonal`: Hypotheses: Given the kind's stated assumptions (`Node.stated`: the
+    primitive's), the K reduced positions of each output entry pairwise orthogonal in L² at init (E x_(p,i)
+    x_(p',i) = 0, p ≠ p'); entries in L²; executed as kf Σ_(p < K) x_(p,i) (Ops.sumFin, Ops.scaleBy) over a
+    bijection of (position, output entry) onto the input's entries; no pretrained part; beyond N0, K ∈ [c_K, C_K]
+    N^size, kf² ∈ [k_lo, k_hi] N^(2κ). Conclusion: Exponent ξ + size/2 + κ, exact: E ms(y) = kf² K E ms(x), (ξ +
+    size/2 + κ; k_lo c_K lo_x, k_hi C_K hi_x, max(N0_x, N0)), conditional on the stated assumption. -/
+def obl_position_reduce_orthogonal : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.ReduceConsts),
+    KindSound (Ω := Ω) "position_reduce" (Pre.positionReduceOrthogonal C)
 
 /-- `scale_constant`: Hypotheses: Ops.scaleBy by kf N with kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0), the
     input's size. Conclusion: Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). -/

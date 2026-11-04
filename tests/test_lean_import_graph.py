@@ -14,11 +14,11 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # every claim about the executed norm (attention-ball VJP and query bounds, NormAdam, certificates, the pre-norm
 # transformer, DepthRay; BlockDepthTwo reads only DepthRay's norm-free modules); Rules.Model / Rules.Forward are 74 / 92
 # since the trained-claim statements read the model's evaluation (`EvaluatesTo`). The AbsInt area (task 70) adds its
-# 22 modules to the rule model's (every one reads it: 96 / 114 / 112) and 10 to Ops.Norm's and Generated.Norm's (its
-# act obligation reuses the elementwise claims: 211, 134).
-BUDGETS = {"TensorEngine.Rules.Model": 100, "TensorEngine.Rules.Forward": 120, "TensorEngine.Rules.Delta": 120,
-           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 220}
-GENERATED_BUDGET = 140
+# modules that read the rule model (27, plus its claim files: 101 / 119 / 117); Ops.Norm is 190 once the
+# normalised-residual claims moved to area Norm.
+BUDGETS = {"TensorEngine.Rules.Model": 110, "TensorEngine.Rules.Forward": 120, "TensorEngine.Rules.Delta": 120,
+           "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 210}
+GENERATED_BUDGET = 130
 
 
 def test_transitive_reverse_dependents(tmp_path: Path):

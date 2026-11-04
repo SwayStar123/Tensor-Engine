@@ -11,7 +11,8 @@ from .obligations import OBLIGATIONS, generated_files
 
 AREA = "AbsInt"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.AbsInt.Obligations", "TensorEngine.AbsInt.ObligationsStep",
-                                  "TensorEngine.AbsInt.Witness", "TensorEngine.AbsInt.StepWitness")
+                                  "TensorEngine.AbsInt.Witness", "TensorEngine.AbsInt.StepWitness",
+                                  "TensorEngine.AbsInt.ReduceWitness")
 LEAN_OPENS: tuple[str, ...] = ("TensorEngine.AbsInt", "TensorEngine.Rules", "MeasureTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
@@ -34,7 +35,7 @@ ABSINT_OF_KINDS = Claim(
                    "(∀ i (hi : i < env.length), Conc A r asm μ (X.dim i) (X.val i) env[i]) → "
                    "(∀ k (hk : k < nodes.length), X.Computes (env.length + k) nodes[k].op.inputs nodes[k].exec) → "
                    "(∀ k (hk : k < nodes.length), ∃ pre, KindSound nodes[k].op.op.kind pre ∧ "
-                   "pre A r nodes[k] μ (X.inputs nodes[k].op.inputs) (X.dim (env.length + k))) → "
+                   "pre A r asm nodes[k] μ (X.inputs nodes[k].op.inputs) (X.dim (env.length + k))) → "
                    "(∀ i (hi : i < final.length), ConcE A r asm μ (X.dim i) (X.val i) final[i]) ∧ "
                    "((∀ v ∈ final, ∃ c, v = .ok c) → ∃ es, propagate (env.map (·.exp)) (nodes.map Node.rule) = "
                    "some es ∧ List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) final es)"),
@@ -65,7 +66,7 @@ ABSINT_STEP_OF_KINDS = Claim(
                    "(∀ k (hk : k < nodes.length), X.Computes (env.length + k) nodes[k].op.inputs "
                    "(nodes[k].execT U)) → "
                    "(∀ k (hk : k < nodes.length), ∃ pre, StepKindSound nodes[k].op.op.kind pre ∧ "
-                   "pre A r d nodes[k] μ U (nodes[k].op.inputs.map fun j => (j, .of X0 X j)) "
+                   "pre A r asm d nodes[k] μ U (nodes[k].op.inputs.map fun j => (j, .of X0 X j)) "
                    "(X0.dim (env.length + k))) → "
                    "∀ i (hi : i < final.length), StepConc A r asm μ (.of X0 X i) final[i]"),
 )
@@ -123,8 +124,38 @@ ABSINT_STEP_WITNESS = Claim(
                    "gaussianEntries (.of stepNet0 stepNet i) stepFinal[i]"),
 )
 
+ABSINT_REDUCE_WITNESS = Claim(
+    name="absint_reduce_witness",
+    used_by=f"{_USED_BY}; the stated assumptions a certificate rests on (`Node.stated`, the primitives' `assumes`)",
+    statement=("A precondition resting on a stated assumption is not vacuous: on the width ray, the engine's mean over "
+               "⌈N⌉ iid standard Gaussian positions (position_reduce, size width, factor width^(-1)) runs with the "
+               "output known, two-sided of exponent −1/2, its certificate's stated assumptions the kind's "
+               "(`statedOf`, generated from `Primitive.assumes`: INDEPENDENT_POSITIONS), nonempty, and every tensor "
+               "within its certificate given them; the positions' orthogonality, which the precondition reads only "
+               "under that assumption, holds."),
+    terms=(),
+    lean_identity=("∀ asm : String → Prop, certRun [reduceIn] [reduceNode] = some [.ok reduceIn, .ok reduceOut] ∧ "
+                   "reduceOut.stated = statedOf \"position_reduce\" ∧ reduceOut.stated ≠ [] ∧ "
+                   "∀ i (hi : i < 2), ConcE AbsInt.wA (fun _ => 1) asm gaussianEntries (reduceNet.dim i) "
+                   "(reduceNet.val i) [.ok reduceIn, .ok reduceOut][i]"),
+)
+
+ABSINT_STEP_WITNESS_ALIGNED = Claim(
+    name="absint_step_witness_aligned",
+    used_by=_STEP_USED_BY,
+    statement=("The step theorem covers the engine's maximal-update rule: on the width ray, the engine's Mlp2 hidden "
+               "linear op declared aligned, Gaussian init weights and SGD's outer-product update δ x0ᵀ on the "
+               "all-ones input it acts on, of the declared update exponent, runs with the output changed, Θ(1) "
+               "(μP's maximal update) and two-sided, and every tensor's init and change within its step value in "
+               "expected moment."),
+    terms=(),
+    lean_identity=("∀ asm : String → Prop, stepRun stepDecl [stepIn] [alignedNode] = some alignedFinal ∧ "
+                   "alignedOut.2.changed ∧ alignedOut.2.lo.isSome ∧ ∀ i (hi : i < alignedFinal.length), "
+                   "StepConc AbsInt.wA (fun _ => 1) asm gaussianEntries (.of stepNet0 alignedNet i) alignedFinal[i]"),
+)
+
 GENERIC: tuple[Claim, ...] = (ABSINT_OF_KINDS, ABSINT_WITNESS, ABSINT_STEP_OF_KINDS, ABSINT_STEP_SWEEP,
-                              ABSINT_STEP_WITNESS)
+                              ABSINT_STEP_WITNESS, ABSINT_STEP_WITNESS_ALIGNED, ABSINT_REDUCE_WITNESS)
 CLAIMS: tuple[Claim, ...] = (*GENERIC, *OBLIGATION_CLAIMS)
 
 extra_generated_files = generated_files

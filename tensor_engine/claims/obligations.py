@@ -2,12 +2,13 @@
 the transfer of the kind's generated rule is locally sound (`AbsInt.KindSound`, init; `StepKindSound`, t steps).
 
 `python -m tensor_engine.claims.obligations --write` writes `formal/TensorEngine/AbsInt/Obligations.lean` (one
-`obl_<id>` per init obligation whose precondition is stated in Lean, `STATED`) and `ObligationsStep.lean` (the step
-ones). `--queue <file>` writes the open obligations, each self-contained. A proved obligation is a claim of area
+`obl_<id>` per init obligation whose precondition is stated in Lean, `STATED`), `ObligationsStep.lean` (the step
+ones) and `Stated.lean` (each kind's stated assumptions, `Node.stated`). `--queue <file>` writes the open obligations, each self-contained. A proved obligation is a claim of area
 AbsInt (`absint.py`), proved in `Proofs/AbsInt.lean`."""
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import textwrap
 from dataclasses import dataclass
@@ -237,11 +238,16 @@ INIT: tuple[Obligation, ...] = (
           "k² ∈ [k_lo, k_hi] N^(2κ).",
           "Exponent ξ + size + κ: [k_lo c_K² ρ₀ lo_x, k_hi (C_K² + C_K) hi_x].",
           "sum_of_mean_plus_noise_identity_holds"),
-    _init("position_reduce_orthogonal", "position_reduce", "Attn",
-          "Stated assumption: positions pairwise orthogonal at init with equal second moments; K ∈ [c_K, C_K] "
-          "N^size positions summed, factor k with k² ∈ [k_lo, k_hi] N^(2κ).",
-          "Exponent ξ + size/2 + κ, exact: [k_lo c_K lo_x, k_hi C_K hi_x], conditional on the stated assumption.",
-          "sum_of_mean_plus_noise_identity_holds"),
+    _init("position_reduce_orthogonal", "position_reduce", "Reduce",
+          "Given the kind's stated assumptions (`Node.stated`: the primitive's), the K reduced positions of each "
+          "output entry pairwise orthogonal in L² at init (E x_(p,i) x_(p',i) = 0, p ≠ p'); entries in L²; "
+          "executed as kf Σ_(p < K) x_(p,i) (Ops.sumFin, Ops.scaleBy) over a bijection of (position, output entry) "
+          "onto the input's entries; no pretrained part; beyond N0, K ∈ [c_K, C_K] N^size, kf² ∈ [k_lo, k_hi] "
+          "N^(2κ).",
+          "Exponent ξ + size/2 + κ, exact: E ms(y) = kf² K E ms(x), (ξ + size/2 + κ; k_lo c_K lo_x, k_hi C_K hi_x, "
+          "max(N0_x, N0)), conditional on the stated assumption.",
+          "sum_of_mean_plus_noise_identity_holds", pre="Pre.positionReduceOrthogonal",
+          params=("(C : Pre.ReduceConsts)",), proved_by="AbsInt.positionReduce_kindSound"),
     _init("feature_softmax_gaussian", "feature_softmax", "Attn",
           f"Softmax over the slots; {_GAUSSIAN_LOGITS}",
           "Exponent −size, two-sided: lo = 1/C_n², hi = e^(8v)/c_n² (Σ e^(z_j) ≥ n e^(z̄), then E e^(2(z_j − z̄)) "
@@ -565,6 +571,22 @@ STEP: tuple[Obligation, ...] = (
           "Upper only: the change telescopes into these first-order terms plus products of two or more changes, "
           "which the rule omits and which must be shown dominated (state their constants); C = the number of "
           "terms^(k−1) times the per-term constants."),
+    _step("linear_step_outer", "linear", "StepAligned",
+          "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order "
+          "and needs 2; live parameter p of update exponent μ; Ops.linear by kf with init weights W0 fresh against "
+          "x0 (rows L²-orthogonal, independent of x0, constants C) at init and W0 + U at step t; U of size "
+          "od·n_in with a.e.-measurable entries, any law and any dependence on x0 and W0, its mean square bounded "
+          "by the update declaration (order 2, exponent μ, constant C_U); the rule's update gain g (from the "
+          "declared structure) one term with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ), "
+          "ms(x0) ≤ Bx E ms(x0) a.s. For two-sided: g = f (the aligned gain), U_il = δ_i x0_l for a random δ "
+          "(SGD's outer product, or t steps on the same input), n_in ≥ a N^f, kf² ≥ kLo N^(2κ), ms(x0) ≥ "
+          "bx E ms(x0) a.s., E ms(U) ≥ sLo N^(2μ), the input's change certificate unchanged.",
+          "Upper, any U (row Cauchy–Schwarz: ms(Δy) ≤ kf² n_in² ms(x0) ms(U)): the rule's shared channel "
+          "μ + g + κ + ξ with hi = kHi b² Bx hi_x C_U beyond max(N0_x, CΔ.N0), loose by N^(2(g − f)) when g > f. "
+          "Two-sided for the outer product (Cauchy–Schwarz an equality): lo = kLo a² bx sLo lo_x.",
+          "aligned_update_action_identity_holds", pre="Pre.linearStepOuter",
+          params=("(C CΔ : Pre.LinearConsts)", "(bx Bx : ℝ)", "(two : Bool)"),
+          proved_by="AbsInt.linear_step_aligned_kindSound"),
     _step("linear_step_unchanged_input", "linear", "StepLinear",
           "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order "
           "and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (rows L²-orthogonal, independent of "
@@ -694,9 +716,29 @@ def _lean(stage: str) -> str:
                       *(o.lean() for o in obligations), "end TensorEngine.AbsInt", ""])
 
 
+def _stated_lean() -> str:
+    """Each kind's declared stated assumptions (`Primitive.assumes`), by name: what `AbsInt.Node.stated` reads."""
+    from ..primitives import PRIMITIVES
+    rows = [f"({json.dumps(kind)}, [{', '.join(json.dumps(a.name) for a in p.assumes)}])"
+            for kind, p in sorted(PRIMITIVES.items()) if p.assumes]
+    header = textwrap.fill("GENERATED by `python -m tensor_engine.claims.obligations --write` from the primitives' "
+                           "declared assumptions (`Primitive.assumes`, by `Stated.name`). Do not edit: change the "
+                           "primitive and regenerate (`tests/test_absint_obligations.py` checks freshness).",
+                           116, initial_indent="/- ", subsequent_indent="   ")
+    return "\n".join([header + " -/", "namespace TensorEngine.AbsInt", "",
+                      "/-- The stated assumptions each kind's primitive declares (a kind not listed declares none). -/",
+                      "def statedTable : List (String × List String) :=",
+                      *(("  [" if i == 0 else "   ") + row + ("]" if i == len(rows) - 1 else ",")
+                        for i, row in enumerate(rows)), "",
+                      "/-- The stated assumptions kind `kind`'s rules rest on. -/",
+                      "def statedOf (kind : String) : List String := (statedTable.lookup kind).getD []", "",
+                      "end TensorEngine.AbsInt", ""])
+
+
 def generated_files() -> dict[Path, str]:
-    """Obligations.lean and ObligationsStep.lean."""
-    return {ABSINT / "Obligations.lean": _lean("init"), ABSINT / "ObligationsStep.lean": _lean("step")}
+    """Obligations.lean, ObligationsStep.lean and Stated.lean."""
+    return {ABSINT / "Obligations.lean": _lean("init"), ABSINT / "ObligationsStep.lean": _lean("step"),
+            ABSINT / "Stated.lean": _stated_lean()}
 
 
 _RULE_CLAIM = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")

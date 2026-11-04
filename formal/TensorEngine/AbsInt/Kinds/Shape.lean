@@ -2,7 +2,7 @@
    the generated rule read as in `forward_scale_sound` / `forward_reshape_sound` / `identity_rule_sets`) and the
    executed op's mean-square identity (`gain_forward_identity_holds`, `reshape_forward_identity_holds`). -/
 import TensorEngine.AbsInt.Pre.Shape
-import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.ElementwiseClaims
 import TensorEngine.Proofs.RuleCheck.LangSound
 
 namespace TensorEngine.AbsInt
@@ -168,10 +168,10 @@ theorem scale_kindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) : KindSound "scale
 /-- Every precondition is satisfiable: `Pre.scale` on the growing ray (one axis, `width ~ N`) with the multiplier
     `N^(-1/2)`, whose exponent `width (-1/2)` is nonzero; `Pre.identityExec` and `Pre.reshapeExec` by a one-input
     node of the kind on a one-entry tensor (the identity bijection). -/
-theorem scale_pre_witness (μ : Measure Ω) : ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ),
-    n.op.op.kind = "scale" ∧ Pre.scale (fun N => N ^ (-1 / 2 : ℝ)) 1 1 1 wA wr n μ ins od := by
+theorem scale_pre_witness (asm : String → Prop) (μ : Measure Ω) : ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ),
+    n.op.op.kind = "scale" ∧ Pre.scale (fun N => N ^ (-1 / 2 : ℝ)) 1 1 1 wA wr asm n μ ins od := by
   refine ⟨⟨⟨{ kind := "scale" }, [0], none, { factor := some (Mlp2.width (-1 / 2)) }⟩,
-    fun N _ xs i => Ops.scaleBy ((xs.headD fun _ => 0) i) (N ^ (-1 / 2 : ℝ)), Pre.scaleκ 1 1 1, []⟩,
+    fun N _ xs i => Ops.scaleBy ((xs.headD fun _ => 0) i) (N ^ (-1 / 2 : ℝ)), Pre.scaleκ 1 1 1⟩,
     ⟨[fun _ => 1], [fun _ _ _ => 0]⟩, fun _ => 1, rfl, _, _, Mlp2.width (-1 / 2), rfl, rfl, rfl, rfl, rfl, rfl,
     rfl, one_pos, fun N hN _ => ?_⟩
   have hv : (2 : ℝ) * val wA wr (Mlp2.width (-1 / 2)) = -1 := by
@@ -179,16 +179,16 @@ theorem scale_pre_witness (μ : Measure Ω) : ∃ (n : Node Ω) (ins : Inputs Ω
   rw [hv, ← Real.rpow_natCast, ← Real.rpow_mul (by linarith)]
   norm_num
 
-theorem identity_pre_witness (A : Finset String) (r : String → ℝ) (μ : Measure Ω) :
-    ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ), n.op.op.kind = "stream" ∧ Pre.identityExec A r n μ ins od :=
-  ⟨⟨⟨{ kind := "stream" }, [0], none, {}⟩, fun _ _ xs => xs.headD fun _ => 0, Pre.passκ, []⟩,
+theorem identity_pre_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop) (μ : Measure Ω) :
+    ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ), n.op.op.kind = "stream" ∧ Pre.identityExec A r asm n μ ins od :=
+  ⟨⟨⟨{ kind := "stream" }, [0], none, {}⟩, fun _ _ xs => xs.headD fun _ => 0, Pre.passκ⟩,
     ⟨[fun _ => 1], [fun _ _ _ => 0]⟩, fun _ => 1, rfl, _, _, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem reshape_pre_witness (A : Finset String) (r : String → ℝ) (μ : Measure Ω) :
-    ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ), n.op.op.kind = "reshape" ∧ Pre.reshapeExec A r n μ ins od :=
+theorem reshape_pre_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop) (μ : Measure Ω) :
+    ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ), n.op.op.kind = "reshape" ∧ Pre.reshapeExec A r asm n μ ins od :=
   ⟨⟨⟨{ kind := "reshape" }, [0], none, {}⟩, fun _ _ xs i => if h : i < 1 then
       Ops.reindex (fun _ : Fin 1 => (0 : Fin 1)) (fun t : Fin 1 => (xs.headD fun _ => 0) t) ⟨i, h⟩ else 0,
-    Pre.passκ, []⟩, ⟨[fun _ => 1], [fun _ _ _ => 0]⟩, fun _ => 1, rfl, _, _, rfl, rfl, rfl, fun _ _ => 0,
+    Pre.passκ⟩, ⟨[fun _ => 1], [fun _ _ _ => 0]⟩, fun _ => 1, rfl, _, _, rfl, rfl, rfl, fun _ _ => 0,
     fun _ => ⟨fun a b _ => Subsingleton.elim a b, fun _ => ⟨0, Subsingleton.elim _ _⟩⟩, rfl, rfl⟩
 
 end TensorEngine.AbsInt

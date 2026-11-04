@@ -39,6 +39,12 @@ theorem obl_grouped_fresh_gaussian_identity_holds : obl_grouped_fresh_gaussian_i
 theorem obl_identity_step_identity_holds : obl_identity_step_identity :=
   fun _ _ => AbsInt.identity_stepKindSound "stop_gradient" ⟨_, rfl, rfl⟩ ⟨_, rfl, rfl⟩
 
+theorem obl_linear_step_outer_identity_holds : obl_linear_step_outer_identity :=
+  fun _ _ C CΔ bx Bx two => AbsInt.linear_step_aligned_kindSound C CΔ bx Bx two
+
+theorem absint_step_witness_aligned_identity_holds : absint_step_witness_aligned_identity :=
+  AbsInt.absint_step_witness_aligned
+
 theorem obl_linear_step_unchanged_input_identity_holds : obl_linear_step_unchanged_input_identity :=
   fun _ _ C CΔ two => AbsInt.linear_step_kindSound C CΔ two
 
@@ -53,5 +59,11 @@ theorem obl_scale_step_identity_holds : obl_scale_step_identity :=
 
 theorem obl_reshape_bijection_identity_holds : obl_reshape_bijection_identity :=
   fun _ _ => AbsInt.reshape_kindSound
+
+theorem obl_position_reduce_orthogonal_identity_holds : obl_position_reduce_orthogonal_identity :=
+  fun _ _ C => AbsInt.positionReduce_kindSound C
+
+theorem absint_reduce_witness_identity_holds : absint_reduce_witness_identity :=
+  AbsInt.absint_reduce_witness
 
 end TensorEngine

@@ -7,10 +7,9 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Generated.Elementwise
 import TensorEngine.OpsReal.GeluTanh
-import TensorEngine.Proofs.Gelu.Elementwise
-import TensorEngine.Proofs.Norm
+import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.ElementwiseClaims
 
 open MeasureTheory ProbabilityTheory
 
@@ -27,32 +26,6 @@ theorem act_bounded_forward_scaling_holds : act_bounded_forward_scaling := by
 
 /-- Exact GELU (`Ops.gelu` = x Φ(x)): `Proofs/Gelu/*.lean`. -/
 theorem act_gelu_exact_identity_holds : act_gelu_exact_identity := Gelu.exact
-
-theorem act_bounded_forward_identity_holds : act_bounded_forward_identity := by
-  refine ⟨fun z => ?_, fun z => abs_silu_facts z, Gelu.bounded_forward.1, ?_⟩
-  · simpa only [tanhAct_real] using abs_tanh_facts z
-  intro n R x hx
-  obtain ⟨hg1, hg2⟩ := Gelu.bounded_forward.2 n R x hx
-  have hT : ∀ i, |Ops.tanhAct (x i)| ≤ |x i| ∧ |Ops.tanhAct (x i)| ≤ 1 ∧
-      |x i| / (1 + |x i|) ≤ |Ops.tanhAct (x i)| := fun i => by
-    simpa only [tanhAct_real] using abs_tanh_facts (x i)
-  refine ⟨?_, ?_, ?_, ?_, ?_, hg1, hg2⟩
-  · simpa using meanSquare_le_mul (fun i => Ops.tanhAct (x i)) x 1
-      fun i => by simpa using sq_le_of_abs_le (hT i).1
-  · exact meanSquare_le_one _ fun i => by
-      simpa using pow_le_pow_left₀ (abs_nonneg _) (hT i).2.1 2
-  · have := mul_meanSquare_le (fun i => Ops.tanhAct (x i)) x (1 / (1 + R) ^ 2) fun i => by
-      have hR : 0 ≤ R := le_trans (abs_nonneg _) (hx i)
-      refine sq_div_le_of (by positivity) (le_trans ?_ (hT i).2.2)
-      exact div_le_div_of_nonneg_left (abs_nonneg _) (by positivity) (by linarith [hx i])
-    simpa [div_eq_mul_inv, mul_comm] using this
-  · simpa using meanSquare_le_mul (fun i => Ops.silu (x i)) x 1
-      fun i => by simpa using sq_le_of_abs_le (abs_silu_facts (x i)).1
-  · have := mul_meanSquare_le (fun i => Ops.silu (x i)) x (1 / (1 + Real.exp R) ^ 2) fun i => by
-      refine sq_div_le_of (by positivity) (le_trans ?_ (abs_silu_facts (x i)).2)
-      exact div_le_div_of_nonneg_left (abs_nonneg _) (by positivity)
-        (by linarith [Real.exp_le_exp.mpr (hx i)])
-    simpa [div_eq_mul_inv, mul_comm] using this
 
 theorem act_sigmoid_forward_scaling_holds : act_sigmoid_forward_scaling := by
   intro N hN
@@ -118,11 +91,6 @@ theorem act_relu_forward_scaling_holds : act_relu_forward_scaling := by
   intro N ξ hN
   simp only [rpow_sq_eq hN]
   congr 2; ring
-
-theorem act_relu_forward_identity_holds : act_relu_forward_identity := by
-  refine ⟨fun c z hc => ?_, gaussian_relu_sq⟩
-  simp only [relu_real]
-  rw [mul_max_of_nonneg _ _ hc, mul_zero]
 
 /-! ### Backward maps of the activations -/
 
@@ -477,11 +445,6 @@ theorem gain_forward_scaling_holds : gain_forward_scaling := by
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 1; ring
 
-theorem gain_forward_identity_holds : gain_forward_identity := by
-  intro n lo hi w x
-  exact ⟨meanSquare_mul_right x w, fun c => meanSquare_const_mul x c,
-    (meanSquare_mul_bounds lo hi x w).1, (meanSquare_mul_bounds lo hi x w).2⟩
-
 theorem gain_backward_scaling_holds : gain_backward_scaling := by
   intro N γ σ hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
@@ -665,31 +628,6 @@ theorem residual_backward_identity_holds : residual_backward_identity := by
   · refine (hasDerivAt_affine_sum _ (fun i => dy i * (x i + a * br i)) (fun i => dy i * a * w i)
       fun i t => ?_).congr_deriv (Finset.sum_congr rfl fun i _ => by simp [scaleBy])
     simp only [residualAdd]; ring
-
-/-! ### Normalised residual (nGPT) -/
-
-theorem normalized_residual_forward_scaling_holds : normalized_residual_forward_scaling := by
-  intro N hN
-  simp
-
-theorem normalized_residual_forward_identity_holds : normalized_residual_forward_identity := by
-  intro n eps factor step x br heps
-  refine ⟨fun i => by simp only [normResidualMix]; ring, ?_⟩
-  set h := normResidualMix factor step x br with hh
-  have hms := meanSquare_nonneg n h
-  have hpos : 0 ≤ meanSquare n h + eps := by linarith
-  have hR : Real.sqrt (meanSquare n h + eps) ^ 2 = meanSquare n h + eps := Real.sq_sqrt hpos
-  have hout : meanSquare n (normResidual eps factor step x br) = meanSquare n h / (meanSquare n h + eps) := by
-    have key : ∀ i, (normResidual eps factor step x br i) ^ 2 = 1 / (meanSquare n h + eps) * h i ^ 2 := by
-      intro i
-      rw [normResidual, rmsnorm_apply, div_pow, hR]
-      ring
-    rw [meanSquare_eq n (normResidual eps factor step x br), Finset.sum_congr rfl fun i _ => key i,
-      ← Finset.mul_sum, mul_div_assoc, ← meanSquare_eq]
-    ring
-  refine ⟨hout, ?_⟩
-  rw [hout]
-  exact div_le_one_of_le₀ (by linarith) hpos
 
 /-! ### lerp -/
 
@@ -938,69 +876,12 @@ theorem act_gaussian_moments_identity_holds : act_gaussian_moments_identity := b
       have h1 := Real.sigmoid_lt_one z
       nlinarith
 
-/-! ### Backward of the normalised residual (through the RMS norm of area Norm) -/
-
-/-- The RMS norm's derivative (area Norm's `rms_norm_backward_adjoint`) along an affine family `h + t w`. -/
-lemma normResidual_hasDerivAt {n : ℕ} (eps : ℝ) (dy h w : Fin n → ℝ) (hR : 0 < meanSquare n h + eps)
-    (F : ℝ → Fin n → ℝ) (hF : ∀ t, F t = fun j => h j + t * w j) :
-    HasDerivAt (fun t : ℝ => ∑ i, dy i * rmsnorm eps (F t) i) (∑ j, rmsnormVjp eps dy h j * w j) 0 := by
-  have h2 := (rms_norm_backward_adjoint_identity_holds n eps (fun _ => 1) dy h w hR).2
-  have hfun : (fun t : ℝ => ∑ i, dy i * rmsnorm eps (F t) i)
-      = fun t : ℝ => ∑ i, dy i * rmsnorm eps (fun j => h j + t * w j) i := by
-    funext t; rw [hF]
-  rw [hfun]
-  exact h2
-
-theorem normalized_residual_backward_scaling_holds : normalized_residual_backward_scaling := by
-  intro N γ κ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
-
-theorem normalized_residual_backward_identity_holds : normalized_residual_backward_identity := by
-  intro n eps factor hi step x br dy vx vb vs hR
-  set h := normResidualMix factor step x br with hh
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · have key := normResidual_hasDerivAt eps dy h (fun j => (1 - factor * step j) * vx j) hR
-      (fun t => normResidualMix factor step (fun j => x j + t * vx j) br) fun t => by
-        funext j; simp only [normResidualMix, hh]; ring
-    refine key.congr_deriv (Finset.sum_congr rfl fun i _ => by simp only [normResidualVjpX]; ring)
-  · have key := normResidual_hasDerivAt eps dy h (fun j => (factor * step j) * vb j) hR
-      (fun t => normResidualMix factor step x (fun j => br j + t * vb j)) fun t => by
-        funext j; simp only [normResidualMix, hh]; ring
-    refine key.congr_deriv (Finset.sum_congr rfl fun i _ => by simp only [normResidualVjpBranch]; ring)
-  · have key := normResidual_hasDerivAt eps dy h (fun j => (factor * (br j - x j)) * vs j) hR
-      (fun t => normResidualMix factor (fun j => step j + t * vs j) x br) fun t => by
-        funext j; simp only [normResidualMix, hh]; ring
-    refine key.congr_deriv (Finset.sum_congr rfl fun i _ => by simp only [normResidualVjpStep]; ring)
-  · exact meanSquare_mul_right (fun i => rmsnormVjp eps dy h i) (fun i => factor * step i)
-  · intro hbound
-    exact (meanSquare_mul_bounds (-1) hi (fun i => rmsnormVjp eps dy h i) (fun i => factor * step i)).2 hbound
-
 /-! ### reshape, permute, slice -/
 
 theorem reshape_forward_scaling_holds : reshape_forward_scaling := by
   intro N ξ hN
   simp only [rpow_sq_eq hN]
   congr 2; ring
-
-theorem reshape_forward_identity_holds : reshape_forward_identity := by
-  intro m n σ x
-  constructor
-  · intro hσ
-    rw [nat_mul_meanSquare, nat_mul_meanSquare]
-    simp only [reindex]
-    calc ∑ i, x (σ i) ^ 2 = ∑ j ∈ Finset.univ.image σ, x j ^ 2 := by
-          rw [Finset.sum_image (fun a _ b _ h => hσ h)]
-      _ ≤ ∑ j, x j ^ 2 := Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _)
-          fun j _ _ => sq_nonneg _
-  · intro hσ
-    have hmn : m = n := by
-      have := Fintype.card_congr (Equiv.ofBijective σ hσ)
-      simpa using this
-    subst hmn
-    rw [meanSquare_eq, meanSquare_eq]
-    simp only [reindex]
-    rw [hσ.sum_comp (fun j => x j ^ 2)]
 
 theorem reshape_backward_scatter_scaling_holds : reshape_backward_scatter_scaling := by
   intro N γ output_size input_size hN

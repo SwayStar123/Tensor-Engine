@@ -12,6 +12,7 @@
    bounds an expectation only (the expected mean square or moment): a lower bound does not imply non-collapse in
    probability. "Given G": conditionally on a sub-σ-algebra G, the quantities named with it (V_i, A, B)
    G-measurable. -/
+import TensorEngine.AbsInt.Pre.StepAligned
 import TensorEngine.AbsInt.Pre.StepLinear
 import TensorEngine.AbsInt.Pre.StepShape
 
@@ -41,6 +42,22 @@ def obl_reshape_step : Prop :=
 def obl_scale_step : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (kf : ℝ → ℝ) (cHi cLo N0 : ℝ),
     StepKindSound (Ω := Ω) "scale" (Pre.scaleStep kf cHi cLo N0)
+
+/-- `linear_step_outer`: Hypotheses: One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x,
+    N0_x); the node's order and needs 2; live parameter p of update exponent μ; Ops.linear by kf with init weights
+    W0 fresh against x0 (rows L²-orthogonal, independent of x0, constants C) at init and W0 + U at step t; U of
+    size od·n_in with a.e.-measurable entries, any law and any dependence on x0 and W0, its mean square bounded by
+    the update declaration (order 2, exponent μ, constant C_U); the rule's update gain g (from the declared
+    structure) one term with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ), ms(x0) ≤ Bx E ms(x0)
+    a.s. For two-sided: g = f (the aligned gain), U_il = δ_i x0_l for a random δ (SGD's outer product, or t steps
+    on the same input), n_in ≥ a N^f, kf² ≥ kLo N^(2κ), ms(x0) ≥ bx E ms(x0) a.s., E ms(U) ≥ sLo N^(2μ), the
+    input's change certificate unchanged. Conclusion: Upper, any U (row Cauchy–Schwarz: ms(Δy) ≤ kf² n_in² ms(x0)
+    ms(U)): the rule's shared channel μ + g + κ + ξ with hi = kHi b² Bx hi_x C_U beyond max(N0_x, CΔ.N0), loose by
+    N^(2(g − f)) when g > f. Two-sided for the outer product (Cauchy–Schwarz an equality): lo = kLo a² bx sLo
+    lo_x. -/
+def obl_linear_step_outer : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (C CΔ : Pre.LinearConsts) (bx Bx : ℝ) (two : Bool),
+    StepKindSound (Ω := Ω) "linear" (Pre.linearStepOuter C CΔ bx Bx two)
 
 /-- `linear_step_unchanged_input`: Hypotheses: One input, unchanged (x^t = x^0), within its init certificate (ξ;
     lo_x, hi_x, N0_x); the node's order and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (rows

@@ -213,7 +213,7 @@ theorem freshGaussianLinear_gaussian (asm : String → Prop) {n : Node (ℕ × �
     (hp : n.op.p = some ⟨some (Mlp2.width (-1/2)), mu, g⟩) (hng : pretrainedShape n.op.p = false)
     (hf : n.op.ctx.factor = some Exp.one) (hcoh : initCoherent n.op.op n.op.ctx.assumptions = false)
     (hfan : (fans n.op.op).1 = Mlp2.width 1) (hexec : n.exec = witnessNode.exec) (hκ : n.κ = linearκ witnessConsts) :
-    freshGaussianLinear witnessConsts wA (fun _ => 1) n gaussianEntries
+    freshGaussianLinear witnessConsts wA (fun _ => 1) asm n gaussianEntries
         ⟨[fun N => ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => ⌈N⌉₊) ∧
       Conc wA (fun _ => 1) asm gaussianEntries (fun N => ⌈N⌉₊) (fun _ _ _ => 1) ⟨Exp.one, 1, some 1, 1, []⟩ := by
   have hceil : ∀ N : ℝ, 1 ≤ N → 0 < ⌈N⌉₊ := fun N hN => Nat.ceil_pos.mpr (by linarith)
@@ -240,7 +240,7 @@ theorem freshGaussianLinear_gaussian (asm : String → Prop) {n : Node (ℕ × �
     `N^(-1)`, the engine's `W_h1` op and an all-ones input (within the exact certificate of exponent 1), the
     precondition holds and the rule certifies the output. -/
 theorem freshGaussianLinear_witness (asm : String → Prop) :
-    freshGaussianLinear witnessConsts wA (fun _ => 1) witnessNode gaussianEntries
+    freshGaussianLinear witnessConsts wA (fun _ => 1) asm witnessNode gaussianEntries
         ⟨[fun N => ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => ⌈N⌉₊) ∧
       Conc wA (fun _ => 1) asm gaussianEntries (fun N => ⌈N⌉₊) (fun _ _ _ => 1) ⟨Exp.one, 1, some 1, 1, []⟩ ∧
       ∃ c, witnessNode.certify [⟨Exp.one, 1, some 1, 1, []⟩] = some c := by

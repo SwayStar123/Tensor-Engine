@@ -35,7 +35,7 @@ noncomputable def addκ (A : Finset String) (r : String → ℝ) : List Cert →
 
 /-- The node executes the sum of two inputs of the output's size with measurable entries, with `add`'s constants on
     the ray and no pretrained part. -/
-def Pre.addDominant : Precond Ω := fun A r n μ ins od => ∃ va vb, ins.dims = [od, od] ∧ ins.vals = [va, vb] ∧
+def Pre.addDominant : Precond Ω := fun A r _ n μ ins od => ∃ va vb, ins.dims = [od, od] ∧ ins.vals = [va, vb] ∧
   n.exec = addExec ∧ n.κ = addκ A r ∧ pretrainedShape n.op.p = false ∧
   ∀ N j, AEStronglyMeasurable (fun ω => va N ω j) μ ∧ AEStronglyMeasurable (fun ω => vb N ω j) μ
 

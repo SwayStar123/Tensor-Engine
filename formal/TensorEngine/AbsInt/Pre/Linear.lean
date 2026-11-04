@@ -51,7 +51,7 @@ def FreshRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → 
     beyond `C.N0` its output (size `od`) is nonempty, its input size (the fan-in) is within `[a, b] N^(val fan_in)`,
     `s²` within `[sLo, sHi] N^(2 val σ)` and `kf²` within `[kLo, kHi] N^(2 val k)` (lower constants positive). Its
     constants are `linearκ C`. -/
-def freshGaussianLinear (C : LinearConsts) : Precond Ω := fun A r n μ ins od =>
+def freshGaussianLinear (C : LinearConsts) : Precond Ω := fun A r _ n μ ins od =>
   ∃ d v σ k mu g kf s W, ins.dims = [d] ∧ ins.vals = [v] ∧ n.op.p = some ⟨some σ, mu, g⟩ ∧
     pretrainedShape n.op.p = false ∧ n.op.ctx.factor = some k ∧ initCoherent n.op.op n.op.ctx.assumptions = false ∧
     n.exec = linearExec od d kf W ∧ n.κ = linearκ C ∧ IsProbabilityMeasure μ ∧

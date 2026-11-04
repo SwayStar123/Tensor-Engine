@@ -388,7 +388,7 @@ theorem unitStep_conc (A : Finset String) (r : String → ℝ) (asm : String →
 theorem identity_step_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop) (μ : Measure Ω)
     [IsProbabilityMeasure μ] (d : UpdateDecl) (U : Update Ω) :
     ∃ (n : StepNode Ω) (t : Tensor Ω) (c0 : StepCert), n.op.op.kind = "stop_gradient" ∧
-      Pre.identityStep A r d n μ U [(0, t)] t.dim ∧ c0.2.changed ∧ StepConc A r asm μ t (.ok c0) ∧
+      Pre.identityStep A r asm d n μ U [(0, t)] t.dim ∧ c0.2.changed ∧ StepConc A r asm μ t (.ok c0) ∧
       n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
   refine ⟨{ op := ⟨{ kind := "stop_gradient" }, [0], none, {}⟩, exec := fun _ _ xs => xs.headD fun _ => 0
             κ := Pre.passκ, execT := fun _ _ _ xs => xs.headD fun _ => 0, κΔ := Pre.passκΔ }, unitStep, unitStepCert, rfl,
@@ -401,7 +401,7 @@ theorem identity_step_witness (A : Finset String) (r : String → ℝ) (asm : St
 theorem reshape_step_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop) (μ : Measure Ω)
     [IsProbabilityMeasure μ] (d : UpdateDecl) (U : Update Ω) :
     ∃ (n : StepNode Ω) (t : Tensor Ω) (c0 : StepCert), n.op.op.kind = "reshape" ∧
-      Pre.reshapeStep A r d n μ U [(0, t)] t.dim ∧ c0.2.changed ∧ StepConc A r asm μ t (.ok c0) ∧
+      Pre.reshapeStep A r asm d n μ U [(0, t)] t.dim ∧ c0.2.changed ∧ StepConc A r asm μ t (.ok c0) ∧
       n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
   let ex : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun _ _ xs i => if h : i < 1 then
     Ops.reindex (fun _ : Fin 1 => (0 : Fin 1)) (fun t : Fin 1 => (xs.headD fun _ => 0) t) ⟨i, h⟩ else 0
@@ -419,7 +419,7 @@ theorem reshape_step_witness (A : Finset String) (r : String → ℝ) (asm : Str
 theorem scale_step_witness (asm : String → Prop) (μ : Measure Ω) [IsProbabilityMeasure μ] (d : UpdateDecl)
     (U : Update Ω) :
     ∃ (n : StepNode Ω) (t : Tensor Ω) (c0 : StepCert), n.op.op.kind = "scale" ∧
-      Pre.scaleStep (fun N => N ^ (-1 / 2 : ℝ)) 1 1 1 wA wr d n μ U [(0, t)] t.dim ∧ c0.2.changed ∧
+      Pre.scaleStep (fun N => N ^ (-1 / 2 : ℝ)) 1 1 1 wA wr asm d n μ U [(0, t)] t.dim ∧ c0.2.changed ∧
       StepConc wA wr asm μ t (.ok c0) ∧ n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
   let ex : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun N _ xs i => Ops.scaleBy ((xs.headD fun _ => 0) i) (N ^ (-1 / 2 : ℝ))
   refine ⟨{ op := ⟨{ kind := "scale" }, [0], none, { factor := some (Mlp2.width (-1 / 2)) }⟩, exec := ex

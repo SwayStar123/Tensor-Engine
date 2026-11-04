@@ -1,4 +1,4 @@
-"""Norms: RMSNorm / unit-L2 output scale, non-uniform gains, backward.
+"""Norms: RMSNorm / unit-L2 output scale, non-uniform gains, backward, and the nGPT normalised residual.
 
 The exponent readings are conditional on eps-dominance (the stated assumption `norm eps dominance`): the
 identities hold for every eps >= 0, the `*_scaling` Props are pure power identities and do not state the condition.
@@ -11,9 +11,9 @@ from ..assumptions import NORM_EPS_DOMINANCE
 from .core import F, Claim, claim_exports
 
 AREA = "Norm"
-# Lean modules the generated statements import: the area's executable ops (`Ops/Norm.lean`) and the shared
-# bridge to ℝ (`OpsReal.lean`)
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Norm", "TensorEngine.OpsReal")
+# Lean modules the generated statements import: the area's executable ops (`Ops/Norm.lean`, `Ops/NormResidual.lean`)
+# and the shared bridge to ℝ (`OpsReal.lean`)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.NormResidual", "TensorEngine.Ops.Norm", "TensorEngine.OpsReal")
 
 RMS_NORM_OUTPUT = Claim(
     name="rms_norm_output",
@@ -233,8 +233,77 @@ L2_NORM_BACKWARD_ADJOINT = Claim(
 """,
 )
 
+NORMALIZED_RESIDUAL_FORWARD = Claim(
+    name="normalized_residual_forward",
+    used_by="rules.forward (residual, normalized: [ONE]: renormalised to unit RMS after every block)",
+    statement=("The nGPT residual as executed (`Ops.normResidual` = torch_ops.normalized_residual: "
+               "h_i = x_i + factor step_i (branch_i - x_i), then h * rsqrt(mean(h^2) + eps), eps >= 0 inside "
+               "the root): h_i = (1 - c_i) x_i + c_i branch_i with c_i = factor step_i (an interpolation), and "
+               "for every x, branch, step: ms(out) = ms(h) / (ms(h) + eps) <= 1. Deterministic. So the output "
+               "has unit RMS up to the factor ms(h) / (ms(h) + eps) = 1 - O(eps / ms(h)) (exactly 1 for "
+               "eps = 0, h != 0); the rule's [ONE] is this, conditional on ms(h) >> eps (a stream far above the "
+               "1e-6 RMS level; the stated assumption `norm eps dominance`). The unit RMS holds whatever the scales "
+               "of the stream and the branch "
+               "(it is the norm's output scale, `rms_norm_output` with gain 1)."),
+    terms=((),),
+    lean_identity="""
+∀ (n : ℕ) (eps factor : ℝ) (step x br : Fin n → ℝ), 0 ≤ eps →
+  (∀ i, Ops.normResidualMix factor step x br i
+      = (1 - factor * step i) * x i + (factor * step i) * br i) ∧
+  Ops.meanSquare n (Ops.normResidual eps factor step x br)
+      = Ops.meanSquare n (Ops.normResidualMix factor step x br)
+        / (Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps) ∧
+  Ops.meanSquare n (Ops.normResidual eps factor step x br) ≤ 1
+""",
+    lean_scaling="""
+∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+""",
+    regime=NORM_EPS_DOMINANCE,
+)
+
+NORMALIZED_RESIDUAL_BACKWARD = Claim(
+    name="normalized_residual_backward",
+    used_by="rules.backward (residual, normalized: [g, g + factor + step]) and rules.param_activation (the step)",
+    statement=("The backward maps of the nGPT residual as executed (`Ops.normResidualVjpX / Branch / Step`, = what "
+               "torch autograd of `torch_ops.normalized_residual` w.r.t. x, branch and step computes, checked by "
+               "tests/test_lean_differential_elementwise.py) are the vector-Jacobian products: with u = "
+               "`Ops.rmsnormVjp eps dy h` the gradient at the pre-norm mix h (the RMS norm's backward, "
+               "`rms_norm_backward_adjoint`), dx_i = u_i (1 - c_i), dbranch_i = u_i c_i, "
+               "dstep_i = u_i factor (branch_i - x_i), c_i = factor step_i; the derivatives at t = 0 of "
+               "t -> <dy, normResidual (x + t v) ..> etc. are <dx, v> (HasDerivAt; needs ms(h) + eps > 0). "
+               "And ms(dbranch) = (sum_i c_i^2 u_i^2) / n <= hi ms(u) for c_i^2 <= hi, with "
+               "ms(u) <= ms(dy) / (ms(h) + eps) (`rms_norm_backward`): so the branch's gradient is "
+               "factor * step times the incoming one up to the factor 1 / (ms(h) + eps) ~ 1 for a stream at "
+               "unit scale (the rule's g + factor + step, with the step's scale added to the factor); the "
+               "stream's gradient is (1 - c_i) u_i, of the incoming scale for small c_i (the rule's g). "
+               "Deterministic. Exponent of the branch's gradient: g + factor (the claim's factor is the fixed "
+               "factor times the step's scale)."),
+    terms=((("g", F(1)), ("factor", F(1))),),
+    lean_identity="""
+∀ (n : ℕ) (eps factor hi : ℝ) (step x br dy vx vb vs : Fin n → ℝ),
+  0 < Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps →
+  HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.normResidual eps factor step (fun j => x j + t * vx j) br i)
+      (∑ i, Ops.normResidualVjpX eps factor step x br dy i * vx i) 0 ∧
+    HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.normResidual eps factor step x (fun j => br j + t * vb j) i)
+      (∑ i, Ops.normResidualVjpBranch eps factor step x br dy i * vb i) 0 ∧
+    HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.normResidual eps factor (fun j => step j + t * vs j) x br i)
+      (∑ i, Ops.normResidualVjpStep eps factor step x br dy i * vs i) 0 ∧
+    Ops.meanSquare n (Ops.normResidualVjpBranch eps factor step x br dy)
+      = (∑ i, (factor * step i) ^ 2 * Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br) i ^ 2) / n ∧
+    ((∀ i, (factor * step i) ^ 2 ≤ hi) →
+      Ops.meanSquare n (Ops.normResidualVjpBranch eps factor step x br dy)
+        ≤ hi * Ops.meanSquare n (Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br)))
+""",
+    lean_scaling="""
+∀ (N γ κ : ℝ), 0 < N →
+  (N ^ γ) ^ 2 * (N ^ κ) ^ 2 = (N ^ ({c0_g} * γ + {c0_factor} * κ)) ^ 2
+""",
+    regime=NORM_EPS_DOMINANCE,
+)
+
 CLAIMS = (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD, RMS_NORM_BACKWARD_ADJOINT,
-          L2_NORM_OUTPUT, L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT)
+          L2_NORM_OUTPUT, L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, NORMALIZED_RESIDUAL_FORWARD,
+          NORMALIZED_RESIDUAL_BACKWARD)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()

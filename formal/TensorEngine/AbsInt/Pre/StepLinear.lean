@@ -30,11 +30,12 @@ def updateRows (U : Update Ω) (p : String) (n : ℝ → ℕ) : ℝ → Ω → �
     update gain `gu` (`updateGains` for the declared structure and rank) is one term with `val fan_in ≤ 2 val gu`,
     equal when `two` (the "independent" structure); constants `linearStepκΔ CΔ two`.
     Rows independent of `x0` with exact second moment `u²` are an independence model: a gradient update `g x0ᵀ`
-    (SGD's, Adam's) is correlated with `x0`, so this does not cover those updates. The `u²` bounds are assumed here,
+    (SGD's, Adam's) is correlated with `x0`, so this does not cover those updates (`Pre.linearStepOuter` does, for
+    SGD's outer product). The `u²` bounds are assumed here,
     not derived from the declaration (`UpdateDecl.MomentSat` / `CrossSat` are not used). -/
-def linearStepUpdate (C CΔ : LinearConsts) (two : Bool) : StepPrecond Ω := fun A r _ n μ U ins od =>
+def linearStepUpdate (C CΔ : LinearConsts) (two : Bool) : StepPrecond Ω := fun A r asm _ n μ U ins od =>
   ∃ j t σ m g p k st rk gu pg kf u W, ins = [(j, t)] ∧
-    freshGaussianLinear C A r n.toNode μ ⟨[t.dim], [t.v0]⟩ od ∧ t.vt = t.v0 ∧
+    freshGaussianLinear C A r asm n.toNode μ ⟨[t.dim], [t.v0]⟩ od ∧ t.vt = t.v0 ∧
     n.op.p = some ⟨some σ, some m, g⟩ ∧ n.op.op.paramName = some p ∧ n.op.ctx.factor = some k ∧
     n.order = 2 ∧ n.needs = 2 ∧ structureOf n.op.op n.op.ctx.assumptions = pure st ∧
     rankOf n.op.op n.op.ctx.assumptions = pure rk ∧

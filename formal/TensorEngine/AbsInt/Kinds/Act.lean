@@ -7,7 +7,7 @@
    input yields such a mixture (`hasLaw_gaussMix_of_indep`). -/
 import TensorEngine.AbsInt.Pre.Act
 import TensorEngine.Proofs.ActLower
-import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.ElementwiseClaims
 import Mathlib.Probability.ProductMeasure
 import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
 
@@ -17,19 +17,26 @@ open Rules Exp MeasureTheory ProbabilityTheory Pre
 
 variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ}
 
-theorem actExec_fns {fn : String} {φ : ℝ → ℝ} (h : actExec fn = some φ) :
+/-- A moment witness's `fn` is covered by `actOp` and not sigmoid (`E φ(0)² ≤ hi · 0` forces `φ 0 = 0`). -/
+theorem Pre.ActMoments.fns {fn : String} (w : ActMoments fn) :
     fn = "relu" ∨ fn = "tanh" ∨ fn = "silu" ∨ fn = "gelu" ∨ fn = "relu6" ∨ fn = "identity" := by
-  unfold actExec at h
+  have h0 := (w.upper 0).2
+  rw [gaussianReal_zero_var, integral_dirac, NNReal.coe_zero, mul_zero] at h0
+  have h := w.exec
+  unfold actOp at h
   split at h <;> simp_all
+  rw [← h, Ops.sigmoid_real, Real.sigmoid_zero] at h0
+  norm_num at h0
 
 /-- The act rule's output exponent is its input's, and the rule requires `x ≤ 0` for the bounded activations. -/
 theorem act_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
-    {x e : Exp} {φ : ℝ → ℝ} (hk : op.kind = "act") (hng : pretrainedShape p = false) (hf : actExec op.fn = some φ)
+    {x e : Exp} (hk : op.kind = "act") (hng : pretrainedShape p = false)
+    (hf : op.fn = "relu" ∨ op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "relu6" ∨ op.fn = "identity")
     (h : (forwardNode op inputs p ctx).rule [x] = some e) :
     val A r e = val A r x ∧ (op.fn ∈ actBoundedFns → val A r x ≤ 0) := by
   obtain ⟨ts, eff, hrun, hreq, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  rcases actExec_fns hf with hf | hf | hf | hf | hf | hf <;>
+  rcases hf with hf | hf | hf | hf | hf | hf <;>
   · simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, Claims.ACT_RELU_FORWARD,
       Claims.ACT_BOUNDED_FORWARD] at hrun
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj hrun)
@@ -61,6 +68,17 @@ theorem lintegral_sq_gauss {g : ℝ → ℝ} {v : NNReal} (hg : Integrable (fun 
     ∫⁻ z, ENNReal.ofReal (g z ^ 2) ∂gaussianReal 0 v = ENNReal.ofReal (∫ z, g z ^ 2 ∂gaussianReal 0 v) :=
   (ofReal_integral_eq_lintegral_ofReal hg (Filter.Eventually.of_forall fun _ => sq_nonneg _)).symm
 
+/-- A Gaussian mixture's second moment is its mixing law's mean. -/
+theorem lintegral_sq_gaussMix (ρ : Measure NNReal) :
+    ∫⁻ z, ENNReal.ofReal (z ^ 2) ∂gaussMix ρ = ∫⁻ v, ENNReal.ofReal v ∂ρ := by
+  have hmz : Measurable fun z : ℝ => ENNReal.ofReal (z ^ 2) := (measurable_id.pow_const 2).ennreal_ofReal
+  rw [gaussMix, Measure.lintegral_bind measurable_gaussianReal_var.aemeasurable hmz.aemeasurable]
+  refine lintegral_congr fun v => ?_
+  have hsq : Integrable (fun z : ℝ => z ^ 2) (gaussianReal 0 v) :=
+    (memLp_id_gaussianReal (μ := 0) (v := v) 2).integrable_sq
+  rw [lintegral_sq_gauss hsq]
+  simpa using congrArg ENNReal.ofReal (integral_sq_gaussianReal_zero v)
+
 /-- On a square-integrable Gaussian mixture, `φ²` is integrable, `E φ² ≤ hi E z²` (the Gaussian upper moment
     integrated over `ρ`), and `m V E z² ≤ E φ²` when `ρ` meets the witness's `mix`. -/
 theorem gaussMix_moments {fn : String} (w : ActMoments fn) {ρ : Measure NNReal}
@@ -70,14 +88,7 @@ theorem gaussMix_moments {fn : String} (w : ActMoments fn) {ρ : Measure NNReal}
         m V * ∫ z, z ^ 2 ∂gaussMix ρ ≤ ∫ z, w.φ z ^ 2 ∂gaussMix ρ := by
   have hb := measurable_gaussianReal_var.aemeasurable (μ := ρ)
   have hmφ : Measurable fun z => ENNReal.ofReal (w.φ z ^ 2) := (w.meas.pow_const 2).ennreal_ofReal
-  have hmz : Measurable fun z : ℝ => ENNReal.ofReal (z ^ 2) := (measurable_id.pow_const 2).ennreal_ofReal
-  have hz : ∫⁻ z, ENNReal.ofReal (z ^ 2) ∂gaussMix ρ = ∫⁻ v, ENNReal.ofReal v ∂ρ := by
-    rw [gaussMix, Measure.lintegral_bind hb hmz.aemeasurable]
-    refine lintegral_congr fun v => ?_
-    have hsq : Integrable (fun z : ℝ => z ^ 2) (gaussianReal 0 v) :=
-      (memLp_id_gaussianReal (μ := 0) (v := v) 2).integrable_sq
-    rw [lintegral_sq_gauss hsq]
-    simpa using congrArg ENNReal.ofReal (integral_sq_gaussianReal_zero v)
+  have hz := lintegral_sq_gaussMix ρ
   have hφ : ∫⁻ z, ENNReal.ofReal (w.φ z ^ 2) ∂gaussMix ρ =
       ∫⁻ v, ENNReal.ofReal (∫ z, w.φ z ^ 2 ∂gaussianReal 0 v) ∂ρ := by
     rw [gaussMix, Measure.lintegral_bind hb hmφ.aemeasurable]
@@ -161,6 +172,17 @@ theorem act_ems {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ →
     exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i hi => (M i (Finset.mem_range.mp hi)).2.2 m hm V hV
       _ hM0 hb (hmix i (Finset.mem_range.mp hi))) (Nat.cast_nonneg _)
 
+/-- Entries all of law `gaussMix ρ`, with an integrable mean square: the expected mean square is `E_ρ v`. -/
+theorem ems_gaussMix {μ : Measure Ω} {d : ℝ → ℕ} {x : ℝ → Ω → ℕ → ℝ} {ρ : Measure NNReal} {N : ℝ} (hd : 0 < d N)
+    (hlaw : ∀ i < d N, HasLaw (fun ω => x N ω i) (gaussMix ρ) μ) (hint : Integrable (fun ω => ms (d N) (x N ω)) μ) :
+    ENNReal.ofReal (ems μ d x N) = ∫⁻ v, ENNReal.ofReal v ∂ρ := by
+  have h2 := sq_integrable_of_ms hint hd (hlaw 0 hd)
+  have hx := (ms_comp_laws (g := id) hlaw fun _ _ => h2).2
+  have hd0 : (d N : ℝ) ≠ 0 := by positivity
+  simp only [id, Finset.sum_const, Finset.card_range, nsmul_eq_mul, mul_div_cancel_left₀ _ hd0] at hx
+  rw [ems, show (fun ω => ms (d N) (x N ω)) = fun ω => ms (d N) fun i => x N ω i from rfl, hx,
+    ofReal_integral_eq_lintegral_ofReal h2 (Filter.Eventually.of_forall fun _ => sq_nonneg _), lintegral_sq_gaussMix]
+
 /-- A two-sided certificate's lower constant is at most its upper one. -/
 theorem Holds.lo_le_hi {q : ℝ → ℝ} {c : Cert} (h : Holds A r q c) {l : ℝ} (hl : c.lo = some l) : l ≤ c.hi := by
   have hN : (1 : ℝ) ≤ max 1 c.N0 := le_max_left _ _
@@ -184,7 +206,7 @@ theorem act_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActMoments fn) {op 
     (st : List String) :
     (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) fun i => w.φ (x N ω i)) μ) ∧
       Holds A r (ems μ d fun N ω i => w.φ (x N ω i)) (Cert.of e (actκ w [c]) st) := by
-  obtain ⟨hv, hb⟩ := act_rule_val (A := A) hr hk hng (by rw [hf]; exact w.exec) he
+  obtain ⟨hv, hb⟩ := act_rule_val (A := A) hr hk hng (hf ▸ w.fns) he
   obtain ⟨hl0, hh0⟩ := hc
   have hhi := upperConst_nonneg w
   have E := fun N (hN : 1 ≤ N) => act_ems w (fun i hi => (hlaw N hN i hi).1) (hint N hN)
@@ -268,7 +290,7 @@ theorem lower_of_pointwise {φ : ℝ → ℝ} {m₀ : ℝ} (hm : 0 ≤ m₀)
 /-- ReLU, exact: `E relu(Z)² = v/2` (claims.ACT_RELU_FORWARD), at every input scale and mixing law. -/
 noncomputable def reluMoments : ActMoments "relu" where
   φ := Ops.relu
-  exec := by simp [actExec]
+  exec := by simp
   meas := measurable_relu
   hi := 1 / 2
   upper v := ⟨(gauss_sq_le measurable_relu (b := 1) (fun z => by
@@ -333,7 +355,7 @@ theorem tanh_mix_lower {K M V : ℝ} (hK : 0 ≤ K) (hM : 0 ≤ M) (hMV : M ≤ 
     on mixing laws with `E_ρ v² ≤ K M E_ρ v`, i.e. `K (E_ρ v)²` on entries of mean square `M` (`tanh_mix_lower`). -/
 noncomputable def tanhMoments (K : ℝ) (hK : 1 ≤ K) : ActMoments "tanh" where
   φ := Ops.tanhAct
-  exec := by simp [actExec]
+  exec := by simp
   meas := ActLower.continuous_tanh.measurable
   hi := 1
   upper := gauss_sq_le ActLower.continuous_tanh.measurable
@@ -352,7 +374,7 @@ noncomputable def tanhMoments (K : ℝ) (hK : 1 ≤ K) : ActMoments "tanh" where
 /-- SiLU: `v/4 ≤ E silu(Z)² ≤ v/2` at every input scale and mixing law (claims.ACT_SILU_LOWER). -/
 noncomputable def siluMoments : ActMoments "silu" where
   φ := Ops.silu
-  exec := by simp [actExec]
+  exec := by simp
   meas := measurable_silu
   hi := 1 / 2
   upper v := ⟨(gauss_sq_le measurable_silu
@@ -369,7 +391,7 @@ noncomputable def siluMoments : ActMoments "silu" where
 /-- Exact GELU: `v/4 ≤ E gelu(Z)² ≤ v/2` at every input scale and mixing law (claims.ACT_GELU_LOWER). -/
 noncomputable def geluMoments : ActMoments "gelu" where
   φ := Ops.gelu
-  exec := by simp [actExec]
+  exec := by simp
   meas := Gelu.measurable_gelu
   hi := 1 / 2
   upper v := ⟨(gauss_sq_le Gelu.measurable_gelu
@@ -386,7 +408,7 @@ noncomputable def geluMoments : ActMoments "gelu" where
 /-- ReLU6: upper only (`|relu6 z| ≤ |z|`); no Gaussian lower moment is proved. -/
 noncomputable def relu6Moments : ActMoments "relu6" where
   φ := Ops.relu6
-  exec := by simp [actExec]
+  exec := by simp
   meas := measurable_relu6
   hi := 1
   upper := gauss_sq_le measurable_relu6 fun z => sq_le_one_mul (by
@@ -401,7 +423,7 @@ noncomputable def relu6Moments : ActMoments "relu6" where
 /-- The identity activation, exact: `E Z² = v`. -/
 noncomputable def identityMoments : ActMoments "identity" where
   φ := id
-  exec := by simp [actExec]
+  exec := by simp
   meas := measurable_id
   hi := 1
   upper := gauss_sq_le measurable_id fun z => by simp
@@ -416,14 +438,14 @@ noncomputable def identityMoments : ActMoments "identity" where
 /-- `Pre.gaussianMixtureAct w` is satisfiable for every witness: an act node on a standard Gaussian vector of width
     `⌈N⌉` (`ω : ℕ → ℝ` with i.i.d. `N(0, 1)` coordinates, entry `i` = `ω i`; mixing law the Dirac at 1, mean square
     1, so `w.mix_dirac`). -/
-theorem gaussianMixtureAct_witness {fn : String} (w : ActMoments fn) (A : Finset String) (r : String → ℝ) :
-    ∃ (n : Node (ℕ → ℝ)) (ins : Inputs (ℕ → ℝ)) (od : ℝ → ℕ), n.op.op.kind = "act" ∧
-      gaussianMixtureAct w A r n (Measure.infinitePi fun _ => gaussianReal 0 1) ins od := by
+theorem gaussianMixtureAct_witness {fn : String} (w : ActMoments fn) (A : Finset String) (r : String → ℝ)
+    (asm : String → Prop) : ∃ (n : Node (ℕ → ℝ)) (ins : Inputs (ℕ → ℝ)) (od : ℝ → ℕ), n.op.op.kind = "act" ∧
+      gaussianMixtureAct w A r asm n (Measure.infinitePi fun _ => gaussianReal 0 1) ins od := by
   have hlaw : ∀ i, HasLaw (fun ω : ℕ → ℝ => ω i) (gaussMix (Measure.dirac 1))
       (Measure.infinitePi fun _ => gaussianReal 0 1) := fun i => by
     rw [gaussMix_dirac]
     exact ⟨(measurable_pi_apply i).aemeasurable, Measure.infinitePi_map_eval _ i⟩
-  refine ⟨⟨⟨{ kind := "act", fn := fn }, [0], none, {}⟩, fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i), actκ w, []⟩,
+  refine ⟨⟨⟨{ kind := "act", fn := fn }, [0], none, {}⟩, fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i), actκ w⟩,
     ⟨[fun N => ⌈N⌉₊], [fun _ ω i => ω i]⟩, fun N => ⌈N⌉₊, rfl, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     fun _ _ => Measure.dirac 1, fun N hN i _ => ⟨hlaw i, fun _ => ?_⟩⟩
   have hd : (⌈N⌉₊ : ℝ) ≠ 0 := by have : 0 < ⌈N⌉₊ := Nat.ceil_pos.mpr (by linarith); positivity

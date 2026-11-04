@@ -58,8 +58,8 @@ theorem chanSum_ge_shared {c : DCert} {e : Exp} (h : c.chans.1 = some e) {N : �
     (constant `b sHi kHi hi`, threshold `max N0 CΔ.N0`), loose by `N^(2 val gu − val fan_in)` in the second moment,
     and two-sided only when `two` (`2 val gu = val fan_in`: the "independent" structure; lower constant
     `a sLo kLo lo`) and the input's change certificate is unchanged (else other channels may dominate). U's rows are
-    independent of `x0` (an independence model, not a gradient update `g x0ᵀ`), and the proof uses the precondition's
-    `u²` bounds, not `d.MomentSat` / `d.CrossSat`. -/
+    independent of `x0` (an independence model, not a gradient update `g x0ᵀ`: `linear_step_aligned_kindSound`),
+    and the proof uses the precondition's `u²` bounds, not `d.MomentSat` / `d.CrossSat`. -/
 theorem linear_step_kindSound (C CΔ : LinearConsts) (two : Bool) :
     StepKindSound "linear" (Pre.linearStepUpdate (Ω := Ω) C CΔ two) := by
   rintro A r hr asm d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, u, W, rfl, hpre, hvt, hp, hpn, hf,

@@ -5,6 +5,7 @@
    exponents with overlapping constants can cancel). -/
 import TensorEngine.AbsInt.Kinds.Shape
 import TensorEngine.AbsInt.Pre.Add
+import TensorEngine.Proofs.Elementwise
 
 namespace TensorEngine.AbsInt
 
@@ -262,7 +263,7 @@ theorem val_width_one : val {"width"} (fun _ => 1) [("width", 1)] = 1 := by simp
 theorem add_witness_pre (asm : String → Prop) (b : ℝ) :
     let d : ℝ → ℕ := fun N => ⌈N⌉₊
     let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N, fun _ _ _ => b]⟩
-    Pre.addDominant {"width"} (fun _ => 1) addWitness (Measure.dirac ()) ins d ∧
+    Pre.addDominant {"width"} (fun _ => 1) asm addWitness (Measure.dirac ()) ins d ∧
       List.Forall₂ (fun t c => Conc {"width"} (fun _ => 1) asm (Measure.dirac ()) t.1 t.2 c) (ins.dims.zip ins.vals)
         (addWitnessCerts b) := by
   intro d ins
@@ -292,7 +293,7 @@ theorem addWitness_rule : ∃ m, addWitness.rule.rule [[("width", 1)], Exp.one] 
 theorem add_witness (asm : String → Prop) :
     let d : ℝ → ℕ := fun N => ⌈N⌉₊
     let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N, fun _ _ _ => 1 / 2]⟩
-    Pre.addDominant {"width"} (fun _ => 1) addWitness (Measure.dirac ()) ins d ∧
+    Pre.addDominant {"width"} (fun _ => 1) asm addWitness (Measure.dirac ()) ins d ∧
       List.Forall₂ (fun t c => Conc {"width"} (fun _ => 1) asm (Measure.dirac ()) t.1 t.2 c) (ins.dims.zip ins.vals)
         (addWitnessCerts (1 / 2)) ∧
       ∃ c, addWitness.certify (addWitnessCerts (1 / 2)) = some c ∧ c.lo = some (1 / 4) := by
@@ -310,7 +311,7 @@ theorem add_witness (asm : String → Prop) :
 theorem add_witness_gap (asm : String → Prop) :
     let d : ℝ → ℕ := fun N => ⌈N⌉₊
     let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N, fun _ _ _ => 2]⟩
-    Pre.addDominant {"width"} (fun _ => 1) addWitness (Measure.dirac ()) ins d ∧
+    Pre.addDominant {"width"} (fun _ => 1) asm addWitness (Measure.dirac ()) ins d ∧
       List.Forall₂ (fun t c => Conc {"width"} (fun _ => 1) asm (Measure.dirac ()) t.1 t.2 c) (ins.dims.zip ins.vals)
         (addWitnessCerts 2) ∧
       ∃ c, addWitness.certify (addWitnessCerts 2) = some c ∧ c.lo = some (1 / 4) ∧ c.N0 = 4 := by

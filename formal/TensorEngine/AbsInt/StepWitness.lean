@@ -2,8 +2,9 @@
    "independent" update structure, with fresh Gaussian init weights and an independent Gaussian update of variance
    N^(-2) on an unchanged all-ones input, then a stop_gradient), every step value known, `W_h1`'s output changed with
    a two-sided Θ(N^(-1/2)) change, the hypotheses of `absint_step_of_kinds` discharged by `linear_step_kindSound` and
-   `identity_stepKindSound`, so its conclusion holds there. -/
-import TensorEngine.AbsInt.Kinds.StepLinear
+   `identity_stepKindSound`, so its conclusion holds there; and the aligned one (`absint_step_witness_aligned`):
+   `W_h1` declaring "aligned" updates with SGD's rank-one update on the all-ones input, a two-sided Θ(1) change. -/
+import TensorEngine.AbsInt.Kinds.StepAligned
 import TensorEngine.Proofs.RuleCheck.ConcreteRule
 
 namespace TensorEngine.AbsInt
@@ -91,43 +92,52 @@ theorem stepRun_witness : stepRun stepDecl [stepIn] stepNodes = some stepFinal :
   have h2s : linearStepNode.twoSided stepDecl [stepIn] = true := by
     simp [StepNode.twoSided, StepNode.live, stepIn, DCert.changed, linearStepNode, witnessNode, Mlp2.linear,
       GOp.toFOp]
+  have hs1 : linearStepNode.stated = [] := by decide
+  have hs2 : stopNode.stated = [] := by decide
   have t1 : linearStepNode.transfer stepDecl [.ok stepIn] = .ok stepOut :=
     StepNode.transfer_of_certify (cs := [_])
       (by simp [StepNode.missing, StepNode.live, stepIn, DCert.changed, stepDecl, linearStepNode, witnessNode,
         Mlp2.linear, GOp.toFOp])
       (by
-        simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, Option.map_some, ite_true]
+        simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, hs1, Option.map_some, ite_true]
         norm_num [Cert.of, linearStepNode, witnessNode, linearκ, linearStepκΔ, witnessConsts, stepIn, stepOut])
   have t2 : stopNode.transfer stepDecl [.ok stepOut] = .ok stepOut :=
     StepNode.transfer_of_certify (cs := [_])
       (by simp [StepNode.missing, StepNode.live, stepOut, DCert.changed, stopNode])
       (by
-        simp only [StepNode.certify, List.map_cons, List.map_nil, h2, Option.map_some]
+        simp only [StepNode.certify, List.map_cons, List.map_nil, h2, hs2, Option.map_some]
         simp [Cert.of, stopNode, passκ, passκΔ, StepNode.twoSided, StepNode.live, stepOut, DCert.changed])
   have i1 : linearStepNode.op.inputs = [0] := rfl
   have i2 : stopNode.op.inputs = [1] := rfl
   simpa [stepRun, stepNodes, stepFinal, propagateV, i1, i2, t1] using t2
+
+/-- An update whose entries are `c ω (q j)` (standard Gaussian coordinates, not necessarily distinct) has entry mean
+    square of expectation `c²`. -/
+theorem gaussian_updateMs {U : Update (ℕ × ℕ → ℝ)} {p : String} {N : ℝ} (c : ℝ) (q : ℕ → ℕ × ℕ)
+    (hU : ∀ ω j, U.val p N ω j = c * ω (q j)) (hn : 0 < U.size p N) :
+    Integrable (updateMs U p N) gaussianEntries ∧ ∫ ω, updateMs U p N ω ∂gaussianEntries = c ^ 2 := by
+  have h := fun j : ℕ => gaussian_scaled_row (n := 1) (fun _ => q j) (fun a b _ => Subsingleton.elim a b) c
+  have hint := fun (j : ℕ) (_ : j ∈ Finset.range (U.size p N)) => ((h j).1 0).integrable_sq
+  have hfun : updateMs U p N = fun ω : ℕ × ℕ → ℝ =>
+      (∑ j ∈ Finset.range (U.size p N), (c * ω (q j)) ^ 2) / (U.size p N : ℝ) :=
+    funext fun ω => by simp only [updateMs, hU, sq_abs]
+  rw [hfun, integral_div, integral_finsetSum _ hint]
+  refine ⟨(integrable_finsetSum _ hint).div_const _, ?_⟩
+  simp only [(h _).2.2 0, Finset.sum_const, Finset.card_range, nsmul_eq_mul]
+  field_simp
 
 /-- The update's moments: iid entries of second moment `N^(-2)`, so its declared moment holds with constant 1. -/
 theorem stepUpdate_momentSat : stepDecl.MomentSat wA (fun _ => 1) gaussianEntries stepUpdate := by
   intro p k e C h N hN
   simp only [stepDecl, Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq] at h
   obtain ⟨⟨rfl, rfl⟩, rfl, rfl⟩ := h
-  set n := ⌈N⌉₊ * ⌈N⌉₊
-  have hn : 0 < n := Nat.mul_pos (Nat.ceil_pos.mpr (by linarith)) (Nat.ceil_pos.mpr (by linarith))
-  obtain ⟨hL2, -, hvar⟩ := gaussian_scaled_row (n := n) (fun j => (⌈N⌉₊ + j, 0))
-    (fun j j' h => Fin.ext (by simpa using h)) (N ^ (-1 : ℝ))
-  have hfun : (fun ω => (∑ j ∈ Finset.range (stepUpdate.size "W_h1" N), |stepUpdate.val "W_h1" N ω j| ^ 2) /
-      (stepUpdate.size "W_h1" N : ℝ)) =
-      fun ω : ℕ × ℕ → ℝ => (∑ j : Fin n, (N ^ (-1 : ℝ) * ω (⌈N⌉₊ + j, 0)) ^ 2) / (n : ℝ) := by
-    funext ω
-    simp only [stepUpdate, sq_abs, Finset.sum_range]
-    rfl
-  rw [hfun, integral_div, integral_finsetSum _ fun j _ => (hL2 j).integrable_sq]
-  refine ⟨(integrable_finsetSum _ fun j _ => (hL2 j).integrable_sq).div_const _, ?_⟩
-  simp only [hvar, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, val_wwidth]
-  have hn' : (n : ℝ) ≠ 0 := by positivity
-  rw [mul_div_cancel_left₀ _ hn', ← Real.rpow_natCast, ← Real.rpow_mul (by linarith)]
+  have hn : 0 < stepUpdate.size "W_h1" N :=
+    Nat.mul_pos (Nat.ceil_pos.mpr (by linarith)) (Nat.ceil_pos.mpr (by linarith))
+  obtain ⟨hi, he⟩ := gaussian_updateMs (p := "W_h1") (N ^ (-1 : ℝ)) (fun j => (⌈N⌉₊ + j, 0)) (fun _ _ => rfl) hn
+  refine ⟨hi, ?_⟩
+  rw [show (∫ ω, (∑ j ∈ Finset.range (stepUpdate.size "W_h1" N), |stepUpdate.val "W_h1" N ω j| ^ 2) /
+    (stepUpdate.size "W_h1" N : ℝ) ∂gaussianEntries) = _ from he, val_wwidth, ← Real.rpow_natCast,
+    ← Real.rpow_mul (by linarith)]
   norm_num
 
 /-- **The step theorem has a nondegenerate instance**: on the width ray, an unchanged all-ones input → `W_h1` with
@@ -166,7 +176,7 @@ theorem absint_step_witness (asm : String → Prop) :
     norm_num
   simp only [stepNodes, List.length_cons, List.length_nil] at hk
   interval_cases k
-  · show ∃ pre, StepKindSound linearStepNode.op.op.kind pre ∧ pre wA (fun _ => 1) stepDecl linearStepNode
+  · show ∃ pre, StepKindSound linearStepNode.op.op.kind pre ∧ pre wA (fun _ => 1) asm stepDecl linearStepNode
       gaussianEntries stepUpdate [(0, .of stepNet0 stepNet 0)] wdim
     refine ⟨_, linear_step_kindSound witnessConsts witnessConsts true, 0, _, _, _, _, "W_h1", _, "independent", none,
       Mlp2.width (1 / 2), Mlp2.width (1 / 2), fun _ => 1, fun N => N ^ (-1 : ℝ),
@@ -183,5 +193,128 @@ theorem absint_step_witness (asm : String → Prop) :
       norm_num
   · exact ⟨_, identity_stepKindSound "stop_gradient" ⟨_, rfl, rfl⟩ ⟨_, rfl, rfl⟩, 1, _, rfl,
       ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩
+
+/-! ### The aligned update: SGD's first step -/
+
+/-- `Mlp2`'s assumptions with `W_h1`'s update structure declared "aligned". -/
+def alignedAssumptions : Assumptions := { Mlp2.assumptions with structures := [("W_h1", "aligned")] }
+
+/-- SGD's first step on `W_h1` at the all-ones input `x0`, the outer product `δ x0ᵀ`: entry `i ⌈N⌉ + l` is
+    `δ_i = N^(-1) ω (⌈N⌉ + i, 0)`. -/
+noncomputable def outerUpdate : Update (ℕ × ℕ → ℝ) where
+  size _ N := ⌈N⌉₊ * ⌈N⌉₊
+  val _ N ω j := N ^ (-1 : ℝ) * ω (⌈N⌉₊ + j / ⌈N⌉₊, 0)
+
+/-- `W_h1` (`witnessNode`) declaring "aligned" updates, at step t its weights `W0 + U`, the change constants
+    `linearOuterκΔ` two-sided (input spread exact). -/
+noncomputable def alignedNode : StepNode (ℕ × ℕ → ℝ) :=
+  { linearStepNode with
+    op := { witnessNode.op with ctx := { witnessNode.op.ctx with assumptions := alignedAssumptions } }
+    κΔ := linearOuterκΔ witnessConsts 1 1 "W_h1" true }
+
+/-- `W_h1`'s output: Θ(1) at init, a shared change of exponent 0 (Θ(1), μP's maximal update) with constants
+    `[1, 4]`. -/
+def alignedOut : StepCert :=
+  (⟨Exp.one, 2, some 1, 1, []⟩, ⟨(some Exp.one, none, none, none), 2, 4, some 1, 1, []⟩)
+
+def alignedFinal : List (Except String StepCert) := [.ok stepIn, .ok alignedOut]
+
+/-- The executed tensors at step t of the aligned witness (at init: `stepNet0`). -/
+noncomputable def alignedNet : Net (ℕ × ℕ → ℝ) where
+  dim _ := wdim
+  val
+    | 0 => fun _ _ _ => 1
+    | _ => fun N ω => alignedNode.execT outerUpdate N ω [fun _ => 1]
+
+theorem alignedRun_witness : stepRun stepDecl [stepIn] [alignedNode] = some alignedFinal := by
+  have h1 : alignedNode.rule.rule [stepIn.val] = some (Exp.one, (some Exp.one, none, none, none)) :=
+    (by decide +kernel : (changeNode alignedNode.op.op [0] alignedNode.op.p alignedNode.op.ctx).rule
+      [(Exp.one, none, none, none, none)] = some (Exp.one, some Exp.one, none, none, none))
+  have h2s : alignedNode.twoSided stepDecl [stepIn] = true := by
+    simp [StepNode.twoSided, StepNode.live, stepIn, DCert.changed, alignedNode, linearStepNode, witnessNode,
+      Mlp2.linear, GOp.toFOp]
+  have hs : alignedNode.stated = [] := by decide
+  have t1 : alignedNode.transfer stepDecl [.ok stepIn] = .ok alignedOut :=
+    StepNode.transfer_of_certify (cs := [_])
+      (by simp [StepNode.missing, StepNode.live, stepIn, DCert.changed, stepDecl, alignedNode, linearStepNode,
+        witnessNode, Mlp2.linear, GOp.toFOp])
+      (by
+        simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, hs, Option.map_some, ite_true]
+        norm_num [Cert.of, alignedNode, linearStepNode, witnessNode, linearκ, linearOuterκΔ, witnessConsts, stepIn,
+          alignedOut, stepDecl])
+  have i1 : alignedNode.op.inputs = [0] := rfl
+  simpa [stepRun, alignedFinal, propagateV, i1] using t1
+
+/-- **The aligned step obligation has a nondegenerate instance**: on the width ray, an unchanged all-ones input →
+    `W_h1` declaring "aligned" updates, with fresh Gaussian init weights and SGD's rank-one update `δ x0ᵀ`
+    (`δ` Gaussian of variance `N^(-2)`, the declared `mu`) runs to `alignedFinal` (every value known, `W_h1`'s
+    change in the shared channel of exponent 0, two-sided with constants `[1, 4]`, tight: its exact
+    `E ms = ⌈N⌉² / N²`), the hypotheses of `absint_step_of_kinds` hold with the precondition discharged by
+    `linear_step_aligned_kindSound`, and every tensor's init and change lie within its step value. -/
+theorem absint_step_witness_aligned (asm : String → Prop) :
+    stepRun stepDecl [stepIn] [alignedNode] = some alignedFinal ∧ alignedOut.2.changed ∧
+      alignedOut.2.lo.isSome ∧ ∀ i (hi : i < alignedFinal.length),
+        StepConc wA (fun _ => 1) asm gaussianEntries (.of stepNet0 alignedNet i) alignedFinal[i] := by
+  have hlin := freshGaussianLinear_gaussian (n := alignedNode.toNode) asm rfl rfl rfl rfl rfl rfl rfl
+  have hn : ∀ N : ℝ, 1 ≤ N → 0 < wdim N := fun N hN => Nat.ceil_pos.mpr (by linarith)
+  have hms : ∀ N : ℝ, 1 ≤ N → ms (wdim N) (fun _ => (1 : ℝ)) = 1 := fun N hN => by
+    have : (wdim N : ℝ) ≠ 0 := by have := hn N hN; positivity
+    simp [ms, this]
+  have hems : ∀ N : ℝ, 1 ≤ N → ems gaussianEntries wdim (fun _ _ _ => 1) N = 1 := fun N hN => by
+    simp [ems, hms N hN]
+  have hUms : ∀ N : ℝ, 1 ≤ N → Integrable (updateMs outerUpdate "W_h1" N) gaussianEntries ∧
+      ∫ ω, updateMs outerUpdate "W_h1" N ω ∂gaussianEntries = (N ^ (-1 : ℝ)) ^ 2 := fun N hN =>
+    gaussian_updateMs _ (fun j => (⌈N⌉₊ + j / ⌈N⌉₊, 0)) (fun _ _ => rfl) (Nat.mul_pos (hn N hN) (hn N hN))
+  have hpow : ∀ N : ℝ, 1 ≤ N → (N ^ (-1 : ℝ)) ^ 2 = N ^ (2 * (-1 : ℝ)) := fun N hN => by
+    rw [← Real.rpow_natCast, ← Real.rpow_mul (by linarith)]
+    norm_num
+  have hU : stepDecl.MomentSat wA (fun _ => 1) gaussianEntries outerUpdate := by
+    intro p k e C h N hN
+    simp only [stepDecl, Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨⟨rfl, rfl⟩, rfl, rfl⟩ := h
+    refine ⟨(hUms N hN).1, ?_⟩
+    rw [show (∫ ω, (∑ j ∈ Finset.range (outerUpdate.size "W_h1" N), |outerUpdate.val "W_h1" N ω j| ^ 2) /
+      (outerUpdate.size "W_h1" N : ℝ) ∂gaussianEntries) = _ from (hUms N hN).2, val_wwidth, hpow N hN]
+    norm_num
+  refine ⟨alignedRun_witness, rfl, rfl, absint_step_of_kinds (fun _ => zero_le_one) stepDecl gaussianEntries
+    outerUpdate hU stepNet0 alignedNet (fun a b e C h => by simp [stepDecl] at h) [alignedNode] [stepIn]
+    alignedFinal alignedRun_witness (fun i hi => ?_) (fun k hk => ?_) (fun k hk => ?_) fun k hk => ?_⟩
+  · obtain rfl : i = 0 := by simpa using hi
+    refine ⟨hlin.2, fun _ => ⟨fun N _ _ => ?_, fun l hl => ?_, fun N _ _ => ?_⟩⟩
+    · exact (integrable_const 0).congr (Filter.Eventually.of_forall fun ω => by
+        simp [dmom, stepIn, Tensor.of, stepNet0, alignedNet])
+    · rw [← Option.some.inj hl]
+      exact one_pos
+    · simp [dmom, stepIn, Tensor.of, stepNet0, alignedNet, chanSum]
+  · obtain rfl : k = 0 := by simpa using hk
+    exact fun _ _ => rfl
+  · obtain rfl : k = 0 := by simpa using hk
+    exact fun _ _ => rfl
+  obtain rfl : k = 0 := by simpa using hk
+  have hug : updateGains (fans alignedNode.op.op).1 (fans alignedNode.op.op).2 "aligned"
+      (positionsOf alignedNode.op.op) none = pure [Mlp2.width 1] :=
+    eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+  have hpg : propagationGain (fans alignedNode.op.op).1 (fans alignedNode.op.op).2
+      (shareOf alignedNode.op.op alignedNode.op.ctx.assumptions) = pure (Mlp2.width (1 / 2)) :=
+    eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)
+  have hf : (fans alignedNode.op.op).1 = Mlp2.width 1 := rfl
+  have hgu : val wA (fun _ => 1) (Mlp2.width 1) = val wA (fun _ => 1) (fans alignedNode.op.op).1 := by rw [hf]
+  show ∃ pre, StepKindSound alignedNode.op.op.kind pre ∧ pre wA (fun _ => 1) asm stepDecl alignedNode
+    gaussianEntries outerUpdate [(0, .of stepNet0 alignedNet 0)] wdim
+  refine ⟨_, linear_step_aligned_kindSound witnessConsts witnessConsts 1 1 true, 0, _, _, _, _, "W_h1", _, "aligned",
+    none, Mlp2.width 1, Mlp2.width (1 / 2), fun _ => 1, fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), rfl, hlin.1, rfl,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, hug, hpg, rfl, rfl, rfl, zero_le_one, hgu.ge,
+    fun _ => ⟨hgu, one_pos, one_pos, one_pos, one_pos⟩, fun N hN _ => ?_⟩
+  have hN' : 0 < N := by linarith
+  simp only [hf, val_wwidth, val_one, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one, one_mul, one_pow,
+    le_refl, true_and, witnessConsts, Tensor.of, stepNet0, hms N hN, hems N hN, (hUms N hN).2, hpow N hN, mul_one,
+    Filter.Eventually.of_forall, forall_const]
+  refine ⟨hn N hN, rfl, fun j => ((measurable_pi_apply _).const_mul _).aestronglyMeasurable, ?_, Nat.le_ceil N,
+    ⟨fun ω i => N ^ (-1 : ℝ) * ω (⌈N⌉₊ + i, 0), fun ω i l _ hl => ?_⟩, ?_⟩
+  · linarith [Nat.ceil_lt_add_one hN'.le]
+  · simp only [updateRows, outerUpdate]
+    rw [add_comm (i * _), Nat.add_mul_div_right _ _ (hn N hN), Nat.div_eq_of_lt hl, zero_add]
+  · push_cast
+    norm_num
 
 end TensorEngine.AbsInt

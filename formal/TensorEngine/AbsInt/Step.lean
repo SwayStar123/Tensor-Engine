@@ -271,16 +271,16 @@ theorem absint_step_sound (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω) (hU
     · rw [List.forall₂_map_left_iff]
       exact hvs
 
-/-- A precondition at step t, on the ray, the declaration, the node, the law, the update, its inputs (with their
-    tensor indices) and its output's size. -/
+/-- A precondition at step t, on the ray, the interpretation of the stated assumptions, the declaration, the node,
+    the law, the update, its inputs (with their tensor indices) and its output's size. -/
 abbrev StepPrecond (Ω : Type*) [MeasurableSpace Ω] :=
-  Finset String → (String → ℝ) → UpdateDecl → StepNode Ω → Measure Ω → Update Ω → List (ℕ × Tensor Ω) →
-    (ℝ → ℕ) → Prop
+  Finset String → (String → ℝ) → (String → Prop) → UpdateDecl → StepNode Ω → Measure Ω → Update Ω →
+    List (ℕ × Tensor Ω) → (ℝ → ℕ) → Prop
 
 /-- Kind `kind`'s step transfer is locally sound wherever `pre` holds. -/
 def StepKindSound (kind : String) (pre : StepPrecond Ω) : Prop :=
   ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) → ∀ (asm : String → Prop) d n μ U ins od,
-    n.op.op.kind = kind → pre A r d n μ U ins od → n.LocalSound A r asm d μ U ins od
+    n.op.op.kind = kind → pre A r asm d n μ U ins od → n.LocalSound A r asm d μ U ins od
 
 /-- **Step-t soundness from per-kind obligations.** -/
 theorem absint_step_of_kinds (hr : ∀ a, 0 ≤ r a) (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω)
@@ -292,7 +292,7 @@ theorem absint_step_of_kinds (hr : ∀ a, 0 ≤ r a) (d : UpdateDecl) (μ : Meas
     (hcomp0 : ∀ k (hk : k < nodes.length), X0.Computes (env.length + k) nodes[k].op.inputs nodes[k].exec)
     (hcomp : ∀ k (hk : k < nodes.length), X.Computes (env.length + k) nodes[k].op.inputs (nodes[k].execT U))
     (hkind : ∀ k (hk : k < nodes.length), ∃ pre, StepKindSound nodes[k].op.op.kind pre ∧
-      pre A r d nodes[k] μ U (nodes[k].op.inputs.map fun j => (j, .of X0 X j)) (X0.dim (env.length + k))) :
+      pre A r asm d nodes[k] μ U (nodes[k].op.inputs.map fun j => (j, .of X0 X j)) (X0.dim (env.length + k))) :
     ∀ i (hi : i < final.length), StepConc A r asm μ (.of X0 X i) final[i] :=
   absint_step_sound d μ U hU X0 X hX nodes env final h henv hcomp0 hcomp fun k hk =>
     let ⟨_, hs, hp⟩ := hkind k hk
