@@ -718,8 +718,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
 
     ``ratios``: size ratios of every axis, or a mapping of the axes that differ (the rest use ``DEFAULT_RATIOS``);
     a stack needs at least 2 blocks, e.g. ``{"depth": (2, 4, 8)}``, and sits at its smallest size while another axis is
-    measured. The first block of any stack has no in-stack update upstream: an O(1/L) share of the layer average
-    (L = 2, 4, 8), up to about half of the 0.4 tolerance.
+    measured. The first block of any stack has no in-stack update upstream: an O(1/L) share of the block average.
     Probes run in eval mode; steps run in training mode. With multiple steps, delta is cumulative and
     comparison uses a one-step prediction. Top-k selections (keys, routes) are held fixed through the measured passes
     (`HeldSelection`). A fused op's internals (SDPA scores, a broadcast matmul operand) are measured on its

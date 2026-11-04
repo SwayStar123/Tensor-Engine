@@ -21,19 +21,22 @@ def test_se_matches_the_monte_carlo_sd_of_the_slope(quantity):
     """Per-seed values are lognormal with log-sd SIGMA around a power law; the SE (root mean square over draws, since
     each draw's variance estimate is unbiased) must match the sd of the fitted slope over draws.
     The sd of ``R`` slopes is exact to 1/sqrt(2R) and the mean of the draws' variance estimates (6 degrees of freedom) to
-    sqrt(2 / 6R), so the ratio of sds is within 0.5 sqrt((2 + 1/3) / R) (1 sigma); the test allows 5 of those plus 2%
-    for the delta method's second-order bias at this SIGMA."""
+    sqrt(2 / 6R), so the ratio of sds is within 0.5 sqrt((2 + 1/3) / R) (1 sigma); the test allows 5 of those (over 12
+    seeds the ratio's sd matched that sigma and the delta method's second-order bias was -1.2 sigma). It can fire: the
+    other quantity's reading (a parameter's root halves the log spread) is off by a factor 2."""
     rng = np.random.default_rng(0)
-    key = (quantity, "w")
-    slopes, variances = [], []
+    key, other = (quantity, "w"), ("forward" if quantity == "param" else "param", "w")
+    slopes, variances, others = [], [], []
     for _ in range(REPETITIONS):
         # a mean square for a parameter, whose root is the aggregate; the power law is arbitrary
         per_ratio = [np.exp(0.7 * x * (2 if quantity == "param" else 1) + SIGMA * rng.standard_normal(SEEDS))
                      for x in X]
         slopes.append(np.polyfit(X, np.log([_aggregate(key, v) for v in per_ratio]), 1)[0])
         variances.append(_slope_se(key, per_ratio, X) ** 2)
-    ratio = math.sqrt(np.mean(variances)) / np.std(slopes, ddof=1)
-    assert abs(ratio - 1) < 5 * 0.5 * math.sqrt((2 + 1 / 3) / REPETITIONS) + 0.02, ratio
+        others.append(_slope_se(other, per_ratio, X) ** 2)
+    band = 5 * 0.5 * math.sqrt((2 + 1 / 3) / REPETITIONS)
+    ratio, wrong = (math.sqrt(np.mean(v)) / np.std(slopes, ddof=1) for v in (variances, others))
+    assert abs(ratio - 1) < band and abs(wrong - 1) > band, (ratio, wrong)
 
 
 def test_se_is_not_estimable_from_one_seed():

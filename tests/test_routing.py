@@ -1110,19 +1110,22 @@ def test_granularity_conformance():
     W_down -0.76). The derived reading gives the narrow experts the CLT init, their built share of the stream's change being
     g^-1/2 (`provenance.derive_propagation`), and the glu's change measures +0.02 against the engine's 0."""
     from tensor_engine.validate import conformance, expected_quantities, measured
-    checks = conformance(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, "granularity", ratios=(1, 2, 4),
-                         base=MOE_BASE, batch=2, seq=16, seeds=3, gradient_scale="init")
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    checks = conformance(graph, ADAM, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16, seeds=3,
+                         gradient_scale="init")
     # the router's scores: measured 0.3 above the engine (0.23 before the share was derived), as in the route case
     # (`route.MOE_EXPECTED`)
     # ("delta", "routed"): pinned below
     known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores"), ("delta", "routed")}
     off = [str(c) for c in checks if c.exceeds(0.25) and (c.quantity, c.name) not in known]
-    assert measured(checks) == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
+    assert measured(checks) == expected_quantities(graph)
     assert off == []
     assert sum(c.quantity == "delta" for c in checks) > 10
-    # a known engine over-estimate (g^-1/2 measured, g^0 engine), pinned until `Route.delta` is fixed (todo P0.10 item 2)
+    # a known engine over-estimate, pinned until `Route.delta` is fixed (todo P0.10 item 2): the engine adds the k
+    # members' changes aligned, the measurement as sqrt(k)
     (routed,) = [c for c in checks if (c.quantity, c.name) == ("delta", "routed")]
-    assert routed.engine == 0 and -0.6 < routed.measured < -0.35, routed
+    top = next(op for op in graph.ops if op.kind == "route").attrs["top"].get("granularity")
+    assert routed.exceeds(0.25) and abs(routed.measured - (routed.engine - top / 2)) <= 0.25, routed
 
 
 def test_granularity_conformance_muon():
