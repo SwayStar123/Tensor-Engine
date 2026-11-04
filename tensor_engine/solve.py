@@ -820,6 +820,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         mu = Affine.var(Var("mu", name)) if p.trainable else None      # a frozen parameter has no updates
         sigma = None if name in zero else Affine.var(Var("sigma", name))
         live[name] = _scales(p, sigma, mu, Affine(grown[name]) if name in grown else None)
+        if p.fixed_init and mu is not None:      # a map f(p) reads p as a power law only for O(1) steps
+            ctx.le(mu, ONE, f"{name}'s step is at most its fixed constant")
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in live.items()}
     fwd: dict[Tensor, object] = {}
     exact: dict[Tensor, object] = {}   # exact affine forward scale where every rule on the path is single-term
@@ -2113,6 +2115,13 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
         raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
     # the solver's zero init scales (a pretrained one's grown part is its init: `_build`)
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
+    pinned = {name for name, p in graph.params.items() if p.fixed_init}
+    if pinned & zero:
+        raise DerivationError(f"{sorted(pinned & zero)}: read through a value-changing map, nonzero at its fixed "
+                              "constant, so its effective init cannot be zero")
+    rescaled = sorted(name for name in pinned if init.get(name, ONE) != ONE)
+    if rescaled:
+        raise DerivationError(f"init given for parameters whose init is a fixed constant: {rescaled}")
     _check_frozen(graph, zero)
     _check_averages(graph, assumptions)
     from .copies import exact_copies
@@ -2132,8 +2141,13 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             else:
                 ranks[name] = rank
         assumptions = replace(assumptions, structures=tuple(structures.items()), update_ranks=tuple(ranks.items()))
+    # the pretraining derivation pins them too (same graph, trained), so a disagreement is an engine error
+    pretrained_off = sorted(name for name in pinned if pretraining.get(name, (ONE,))[0] not in (None, ONE))
+    if pretrained_off:
+        raise DerivationError(f"{pretrained_off}: pretrained at an init other than their fixed constant")
     fixed = {name: sigma for name, (sigma, _) in pretraining.items() if sigma is not None}
     fixed.update({name: m for name, m in init.items() if isinstance(m, Mono)})
+    fixed.update(dict.fromkeys(pinned, ONE))
     grown = {name: g for name, (_, g) in pretraining.items()}
     known: dict[str, Mono] = {}
     streams = frozenset(op.output.name for op in graph.ops if primitives.of(op).stream_role == "start")
