@@ -1826,15 +1826,17 @@ mean square lies within the certificate beyond the threshold (an expectation: no
   the node's μ) and the cross terms of tensors' changes; each node declares the change order its changed inputs need.
   `absint_step_sweep`: the exponents are the engine's sweep for graphs with no stream-role op.
 - Obligations (`KindSound`, `StepKindSound`), generated from `claims/obligations.py`, one per kind and precondition
-  at init and at step; 13 of 106 proved: linear and broadcast grouped with fresh rows; act on Gaussian scale mixtures
-  with a moment witness (relu, tanh, silu, gelu, relu6, identity); add (any law; Minkowski lower bound under a
-  dominant input); scale, reshape, the identity kinds; at step t stop_gradient, reshape, scale, and linear with a
-  live update on an unchanged input (two-sided for an independent structure, upper otherwise).
+  at init and at step; 11 of 104 proved: linear and broadcast grouped with L²-orthogonal rows independent of the input;
+  act on Gaussian scale mixtures with a moment witness (relu, silu, gelu, identity for any mixing law; tanh under
+  E_ρ v² ≤ K M E_ρ v; relu6 upper only); add (any law; a lower bound under a dominant input, by constants or a strict
+  exponent gap); scale, reshape, the identity kinds; at step t stop_gradient, reshape, scale, and linear with a
+  live update on an unchanged input (an independence model: U independent of x0; two-sided for an independent
+  structure, upper otherwise; the update declaration's moments are not used).
 - Witnesses: `absint_witness` (6 nodes: Gaussian linear → relu → add, → scale → a second Gaussian linear on the
-  random relu output → relu; nonzero exponents), `absint_step_witness` (linear with an independent Gaussian update →
-  stop_gradient; upper only). The open queue: `python -m tensor_engine.claims.obligations --queue <file>`.
-- Open (todo P0.2): the other obligations; tanh after a random linear map (its lower moment needs a bounded mixing
-  law); order lowering (an input change certificate of another order is UNKNOWN); stated assumptions are names the
+  random relu output → silu; nonzero exponents), `absint_step_witness` (linear with an independent Gaussian update →
+  stop_gradient; two-sided, tight). The open queue: `python -m tensor_engine.claims.obligations --queue <file>`.
+- Open (todo P0.2): the other obligations; that a hidden layer's mixing law meets tanh's moment ratio; an update correlated
+  with the input (U = g xᵀ); order lowering (an input change certificate of another order is UNKNOWN); stated assumptions are names the
   preconditions cannot interpret; depth_stack's and depth_push's step rules are the uniformly-read share, not the
   executed change.
 
