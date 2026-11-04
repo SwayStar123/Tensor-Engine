@@ -267,8 +267,7 @@ def criteria(arm, derivation, widths, rms):
     reasons, comparable, violations = {}, [], {}
     unsound_along_width = derivation.unsound_along({"width": Fraction(1)})
     along = derivation.crossovers_along("width")
-    past = {key: [str(c) for c in found if c.holds == "below" and ((m := c.max_ratio()) is None or max(ratios) > m)]
-            for key, found in along.items()}
+    past = derivation.crossed_along("width", max(ratios))
     resting = {key: tuple(c for c in found if c.holds == "above") for key, found in along.items()}
     for quantity, name in keys:
         exponent = (derivation.forward if quantity == "forward" else derivation.delta).get(name)
@@ -286,7 +285,7 @@ def criteria(arm, derivation, widths, rms):
             reasons[quantity, name] = f"the derivation's {quantity} exponent is {exponent}"
         elif past.get((quantity, name)):
             reasons[quantity, name] = ("it is measured past a crossover below which its exponent holds: "
-                                       + "; ".join(past[quantity, name]))
+                                       + "; ".join(map(str, past[quantity, name])))
         elif inverse:
             reasons[quantity, name] = ("it rests on a crossover of a forward rule, and a forward scale may be read "
                                        "inversely, so the crossover's sign is not derived: " + "; ".join(inverse))

@@ -23,6 +23,7 @@ their geometry (`param_geometry`: fans' growth, input norm): the hypersphere opt
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 import math
 from dataclasses import dataclass, field
@@ -76,6 +77,10 @@ class Optimizer:
     def manifold_for(self, param, geometry: ParamGeometry) -> Constraint | None:
         """The manifold this parameter is kept on (None: unconstrained)."""
         return None
+
+    def with_settings(self, **settings) -> Optimizer:
+        """This optimizer with ``settings`` reaching every transform it runs (`calculus.with_settings`)."""
+        raise NotImplementedError
 
     def structure_for(self, param, geometry: ParamGeometry) -> str:
         """Update structure of this parameter's updates (see `rules.update_gains`)."""
@@ -2259,6 +2264,12 @@ class Chain(Optimizer):
     def _unresolved(self, param) -> Transform:
         return self.transform if param.is_matrix else self.vectors
 
+    def with_settings(self, **settings) -> Chain:
+        out = copy.copy(self)
+        out.transform = with_settings(self.transform, **settings)
+        out.vectors = out.transform.vectors()
+        return out
+
     def rank_reading(self, param, geometry: ParamGeometry) -> RankReading | None:
         try:
             return self._unresolved(param).rank_reading(geometry)
@@ -2534,6 +2545,12 @@ class Assignment(Optimizer):
                         raise DerivationError(f"{param.name}: {no_unit_ball(transform)}")
                 return optimizer, manifold
         raise ValueError(f"assignment {self.name!r} has no rule for {param.name} ({geometry})")
+
+    def with_settings(self, **settings) -> Assignment:
+        out = copy.copy(self)
+        out.rules = [(applies, optimizer.with_settings(**settings), manifold)
+                     for applies, optimizer, manifold in self.rules]
+        return out
 
     def transform_for(self, param, geometry):
         return self._update(param, geometry)[0].transform_for(param, geometry)

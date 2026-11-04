@@ -305,3 +305,16 @@ def test_rank_crossovers_round_trip_through_the_rules_export(base_uses):
     assert loaded == d.crossovers and _rank_crossovers(d)
     assert {c.holds for c in loaded[("delta", "W")] if c.claim == RANK_READING.name} == {
         h for _, h, _ in _expected(param_geometry(_graph(base_uses))["W"])[1]}
+
+
+def test_an_optimizers_settings_reach_every_transform_it_runs():
+    """`Optimizer.with_settings`: a rank reaches each rule's transform (and a chain's vector rule), the optimizer kind
+    and every other setting kept."""
+    sphere = Sphere(Chain(Orthogonal()), edge=Chain(Balanced()), exclude_input=True)
+    read = sphere.with_settings(rank="auto")
+    assert type(read) is Sphere and read.name == sphere.name
+    for (applies, before, manifold), (applies_read, after, manifold_read) in zip(sphere.rules, read.rules):
+        assert (applies_read, manifold_read, after.name) == (applies, manifold, before.name)
+        assert after.transform == replace(before.transform, rank="auto")
+        assert after.vectors == after.transform.vectors()
+    assert sphere.rules[0][1].transform.rank == "full"

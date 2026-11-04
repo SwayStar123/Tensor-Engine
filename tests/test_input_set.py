@@ -192,3 +192,18 @@ def test_traced_embedding_chain_is_bounded_by_its_vocab():
     fc = next(op for op in g.ops if of(op).applies_matrix and not is_lookup_input(op.inputs[0]))
     bounds = distinct_inputs(g)
     assert use_bound(fc, bounds) == bounds[fc.inputs[0].name] == expected
+
+
+def test_a_cycle_leaves_its_tensors_unread_and_a_matrix_use_of_them_refused():
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=16), g.dim("d", base_size=32, width=1)
+    value = _embedded(g, vocab, d)
+    product = g.mul(value, value, "product")
+    activated = g.act(product, "relu", "activated")
+    product.producer.inputs = (value, activated)        # product reads activated, produced after it
+    readout = g.linear(activated, d, "W_out")
+    bounds = distinct_inputs(g)
+    assert bounds["embed"] == _set(vocab)
+    assert not {"product", "activated", "W_out"} & set(bounds)
+    with pytest.raises(ValueError, match="W_out: its input activated is read before it is produced"):
+        use_bound(readout.producer, bounds)

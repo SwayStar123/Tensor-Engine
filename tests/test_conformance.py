@@ -6,6 +6,7 @@ explained deviations are listed per case (EXPECTED) with the reason; anything el
 rule, a missing sum, or drift between the rules and the executor shows up here.
 """
 import math
+import re
 from dataclasses import replace
 from fractions import Fraction
 
@@ -116,14 +117,20 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
     assert of(op).backward(op, [Mono()], Mono(), None, op.attrs["factor"], None) == [expected]
 
 
+def _reading(opt):
+    """``opt`` with every rank-reading transform at rank "auto": read at the measurement's counts
+    (`validate.at_measurement`), not the default full rank a training run's batch x positions above the widths has."""
+    return opt.with_settings(rank="auto")
+
+
 # Explained first-step deviations. AdaMuon: one use, no momentum history yet, so Sign(M) is exactly rank one and acts
 # aligned, above the flat full-rank rule its training steps follow (`update_norms.SIGN_RANK_ONE_STEP`)
 FIRST_STEP_EXPECTED = {"sign_muon_entry_moment_rms": {("delta", n) for n in ("W_h1", "b_h1", "h1", "W_out", "b_out")}}
 
 
-@pytest.mark.parametrize("opt, init_law", [(Chain(t), "gaussian") for t in executed_transforms()]
-                         + [(DUAL, "gaussian"), (ADAM, "orthogonal"), (MUON, "orthogonal"), (ADAM, "uniform"),
-                            (SGD, "uniform")],
+@pytest.mark.parametrize("opt, init_law", [(_reading(Chain(t)), "gaussian") for t in executed_transforms()]
+                         + [(_reading(DUAL), "gaussian"), (ADAM, "orthogonal"), (_reading(MUON), "orthogonal"),
+                            (ADAM, "uniform"), (SGD, "uniform")],
                          ids=lambda v: getattr(v, "name", v))
 def test_mlp_width(opt, init_law):
     """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
@@ -139,6 +146,24 @@ def test_mlp_width(opt, init_law):
     deviating = [c for c in checks if c.exceeds(0.15)]
     assert {(c.quantity, c.name) for c in deviating} == FIRST_STEP_EXPECTED.get(opt.name, set())
     assert all(c.measured > c.engine for c in deviating)
+
+
+def test_a_row_measured_past_its_rank_crossover_is_refused():
+    """A rank "auto" is read at the measurement's own counts (`validate.at_measurement`): batch x positions above the
+    hidden fan at the base reads it full, which holds only up to where the fan meets them (`Derivation.crossed_along`);
+    a row measured past that has no derived exponent over the range and is refused, not compared."""
+    g = Graph()
+    hidden = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
+    g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"))
+    base, ratios = {"in": 32, "hidden": 32, "out": 32}, (1, 2, 4)
+    muon = _reading(MUON)
+    measured_graph = validate.at_measurement(g, base, {}, batch=64, seq=1)
+    crossed = derive_for(measured_graph, muon).crossed_along("width", max(ratios))
+    assert crossed
+    rows = "|".join(re.escape(f"{quantity} {name}: measured past a crossover") for quantity, name in crossed)
+    with pytest.raises(ValueError, match=rows):
+        conformance(g, muon, "width", ratios=ratios, base=base, batch=64, seq=1, seeds=1)
 
 
 def _tangent(opt, manifold):
@@ -175,7 +200,7 @@ SLOW_LAWS = ["gaussian", pytest.param("uniform", marks=pytest.mark.slow), pytest
 
 
 @pytest.mark.parametrize("init_law", SLOW_LAWS)
-@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL, NORMUON, ADAMUON], ids=lambda o: o.name)
+@pytest.mark.parametrize("opt", [ADAM, *map(_reading, (MUON, DUAL, NORMUON, ADAMUON))], ids=lambda o: o.name)
 def test_transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init", init_law=init_law)
@@ -442,19 +467,33 @@ def _cases():
     return conformance_cases()
 
 
+def _counts(case):
+    """A case's measurement counts, hashable: its base sizes and depths, batch and positions."""
+    k = dict(case.kwargs)
+    return (tuple(k["base"].items()), tuple((k.get("base_depth") or {}).items()), k.get("batch", validate.BATCH),
+            k.get("seq", validate.SEQ))
+
+
+def _at_measurement(build, counts):
+    """A case's graph at its measurement's ``counts`` (`validate.at_measurement`)."""
+    base, depth, batch, seq = counts
+    return validate.at_measurement(build(), dict(base), dict(depth), batch=batch, seq=seq)
+
+
 @copied
-def _case_derivation(build, opt, arguments, options):
-    """`derive_for` of a case's graph, rebuilt so that one entry serves every axis and every primitive sharing the
-    builder."""
-    return derive_for(build(), _optimizer(opt), *arguments, **dict(options))
+def _case_derivation(build, opt, counts, arguments, options):
+    """`derive_for` of a case's graph at its measurement's counts, rebuilt so that one entry serves every axis and
+    every primitive sharing the builder and the counts."""
+    return derive_for(_at_measurement(build, counts), _optimizer(opt), *arguments, **dict(options))
 
 
 @pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
 def test_primitive_case(kind, axis, opt, monkeypatch):
     def shared(graph, optimizer, *arguments, **options):
         assert optimizer is _optimizer(opt)
-        assert _structure(graph) == _structure(case.graph()), "the cache key does not stand for the graph run built"
-        return _case_derivation(case.graph, opt, arguments, tuple(sorted(options.items())))
+        assert _structure(graph) == _structure(_at_measurement(case.graph, _counts(case))), \
+            "the cache key does not stand for the graph run built"
+        return _case_derivation(case.graph, opt, _counts(case), arguments, tuple(sorted(options.items())))
 
     case = _cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
@@ -480,15 +519,16 @@ def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(ar
     def observed(d):
         return repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.assumptions))
 
-    build = _cases()["pool"].graph
+    case = _cases()["pool"]
 
     def fresh(opt):
-        return derive_for(build(), _optimizer(opt), *arguments, **dict(options))
+        return derive_for(_at_measurement(case.graph, _counts(case)), _optimizer(opt), *arguments, **dict(options))
 
-    first = _case_derivation(build, "adam", arguments, options)
-    assert first is not _case_derivation(build, "adam", arguments, options)
+    first = _case_derivation(case.graph, "adam", _counts(case), arguments, options)
+    assert first is not _case_derivation(case.graph, "adam", _counts(case), arguments, options)
     assert observed(first) == observed(fresh("adam"))
-    assert observed(_case_derivation(build, "muon", arguments, options)) == observed(fresh("muon")) != observed(first)
+    assert (observed(_case_derivation(case.graph, "muon", _counts(case), arguments, options)) == observed(fresh("muon"))
+            != observed(first))
 
 
 # Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and input-backward

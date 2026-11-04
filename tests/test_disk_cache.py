@@ -173,7 +173,9 @@ def test_a_corpus_hit_equals_a_fresh_build(root, monkeypatch):
     monkeypatch.setattr(disk_cache.subprocess, "run", None)     # a second build would fail: this must be a hit
     hit = shared._split_corpus_payloads(disk_cache.payload("corpus-test", builder, (["frontier_stop_gradient"], False)))
     assert canonical(hit) == canonical(built) == canonical(fresh)
-    assert len(canonical(fresh)[0]) > 1000
+    queries, failed = shared.collect(["frontier_stop_gradient"], False)      # the corpus is the graph's whole grid
+    assert queries and not failed
+    assert canonical(fresh)[:2] == (sorted((q, repr(a)) for q, a in queries.items()), failed)
 
 
 def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):

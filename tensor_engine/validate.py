@@ -22,6 +22,7 @@ Finite sizes bias slopes towards zero; compare with a tolerance.
 from __future__ import annotations
 
 import math
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Callable, Mapping, Sequence
@@ -162,6 +163,8 @@ def _ratios(axis: str, ratio: float) -> dict:
 # only to ~1e-7 relative and the rotation adds ~1e-7 ||G||_F per coordinate; Adam in the rotated basis makes every such
 # noise coordinate above eps O(1) or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
 BASE_EPS = 1e-4
+# a measurement's sequences per step and positions per sequence at the base, unless given
+BATCH, SEQ = 4, 16
 
 
 def _rms(xs, likes=None) -> float:
@@ -253,7 +256,25 @@ def _mean_loss(graph, logits, targets, batch: int):
     return sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
 
 
-def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
+def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):
+    """A copy of ``graph`` with a measurement's base counts declared: each dim's ``base`` size, each stream's
+    ``base_depth`` blocks, each matrix use's outer-product terms per step (``batch`` x ``seq`` positions times its
+    `input_set.further_uses`' base sizes). A rank "auto" is then read at the measured counts (`calculus.read_rank`)."""
+    from .input_set import further_uses
+    g = deepcopy(graph)
+    for d in g.dims.values():
+        object.__setattr__(d, "base_size", base[d.name])     # shared by every tensor and param using it
+    g.base_depths = dict(base_depth)
+    g.base_uses = {}
+    for op in g.ops:
+        if op.param is not None and of(op).applies_matrix and len(op.inputs) == 1:
+            further = further_uses(op)
+            if further is not None:
+                g.base_uses[op.output.name] = batch * seq * math.prod(d.base_size for d in further)
+    return g
+
+
+def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
             seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
@@ -272,10 +293,13 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     one's (`_mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
     selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
-    docstring's; ``base_betas``: the optimizer's (`param_groups`)."""
+    docstring's; ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
+    graph at the measurement's counts (`at_measurement`)."""
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
+    if derivation is None:
+        graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
@@ -365,9 +389,9 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
     whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data = measure(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
-    return _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale,
+    return _checks(d.graph, d, rules, optimizer, axis, ratios, data, gradient_scale,
                    init_independent_of=kwargs.get("init_independent_of", ("depth",)),
-                   positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", 16))
+                   positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", SEQ))
 
 
 def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
@@ -390,6 +414,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
     ray = {axis: Fraction(1)}
     unsound = {k: v for source, kinds in ((d, ("forward", "delta")), (grads, ("grad", "param")))
                for k, v in source.unsound_along(ray).items() if k[0] in kinds}
+    crossed = d.crossed_along(axis, max(ratios))
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -422,6 +447,9 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
         if key in unsound:
             raise ValueError(f"{quantity} {name}: the derivation's exponent rests on rule requirements violated along "
                              f"{axis}, so bounds nothing: {[v.issue for v in unsound[key]]}")
+        if key in crossed:
+            raise ValueError(f"{quantity} {name}: measured past a crossover below which the derived exponent holds, "
+                             f"so it has none over ratios {tuple(ratios)}: {'; '.join(map(str, crossed[key]))}")
         # the engine's slope over the same range (an envelope's slope can vary along the axis)
         engine = float(np.polyfit(np.log(np.array(ratios, dtype=float)),
                                   [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])

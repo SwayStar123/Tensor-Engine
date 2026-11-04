@@ -354,6 +354,13 @@ class Derivation(DesiderataReport):
         along = {key: tuple(c for c in found if c.axis == axis) for key, found in self.crossovers.items()}
         return {key: found for key, found in along.items() if found}
 
+    def crossed_along(self, axis: str, widest: float) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+        """The "below" crossovers along ``axis`` a measurement up to ratio ``widest`` passes (`Crossover.max_ratio`
+        under it, or unknown): past them the row's derived exponent does not hold, so it bounds nothing there."""
+        along = {key: tuple(c for c in found if c.holds == "below" and ((m := c.max_ratio()) is None or widest > m))
+                 for key, found in self.crossovers_along(axis).items()}
+        return {key: found for key, found in along.items() if found}
+
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
         return mono_max([self.forward[name]] + [v for v in (self.delta[name],) if v is not None])

@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (22188 of 302749 lines); **claim-count share: 21%** (197 of 936 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 10%** (29946 of 302749 lines).
+- **single-source (claims the engine reads): 7%** (22188 of 302743 lines); **claim-count share: 21%** (197 of 936 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 10%** (29940 of 302743 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 17%; 17% including TP. Generated Lean is not counted in those hand-written shares: 35408 lines, of which 19824 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -65,7 +65,7 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 22188 | 7.3% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 0 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 29946 | 9.9% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 29940 | 9.9% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 60 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
@@ -123,7 +123,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | StreamMix | 1711 | 96% | rule | 11 / 11 | primitives | 229 (0) |
 | UpdateActions | 1574 | 54% | rule model | 0 / 10 | - | 66 (0) |
 | Limits | 1413 | 40% | rule | 0 / 3 | tp | 44 (0) |
-| RuleModel | 1393 | 99% | rule model | - | - | 866 (0) |
+| RuleModel | 1387 | 99% | rule model | - | - | 866 (0) |
 | Coefficients | 1370 | 0% | cited | 0 / 17 | - | 989 (873) |
 | Calculus | 1322 | 100% | rule | 18 / 18 | calculus, dual, max_norm, tangent | 482 (0) |
 | TrainingNoAtom | 1288 | 0% | extra | 0 / 7 | - | 126 (0) |
@@ -258,7 +258,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys); special case proved: `Attention.softmax_uniform_init` (rule). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (169):
+*(c) Explicit assumption, nothing proved* (172):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -281,6 +281,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - bounded radial share — conditional modelling assumption — the radial component depends on the current input and update. At `primitives.norm.Norm.assumes`
 - broadcast gradient mean at … — loss/data statistic — a broadcast parameter's summed-gradient mean the graph does not force (`provenance.broadcast_parameter_means`). At `solve._broadcast_param_stated`
 - built gradients are first order — generic-operating-point assumption; structurally vanishing primitive paths are undetermined. At `assumptions.BUILT_DERIVATIVE_ORDER`, `damping.BUILT_DERIVATIVE_ORDER`
+- canonical built part — conditional modelling assumption — the part of a change built through W^T is k W^T v and the rest is independent of W and mean zero, so the propagation split's two terms add exactly (`claims.steps.TRANSPOSE_REUSE_MIXED`); for any other built part it is an upper bound. At `claims.trained_rules.CANONICAL_BUILT_PART`
 - centred fixed-memory response law — conditional transfer regime — the degree-q fixed-memory response and matching laws are stated, not proved; `claims.SDE_FIXED_MEAN_RESPONSE`, `claims.SDE_FIXED_INTEGRATED_COVARIANCE` and `claims.SDE_FIXED_MATCHING` prove only their exponent arithmetic. At `sde.CENTRED_RESPONSE_LAW`
 - centred response with nonzero susceptibility — conditional transfer regime — the transform's stationary response must react linearly to a weak force. At `sde.CENTRED_RESPONSE_SUSCEPTIBILITY`
 - centred stationary response — user declaration — the fixed-memory stationary response is centred (`sde.StationaryResponse.CENTRED`). At `sde.schedule`
@@ -382,6 +383,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - pretrained weights as sources — conditional modelling assumption — a pretrained weight's grown part is read as adding no correlation with the operands it is combined with; the engine's pretrained model fixes only its size and alignment. At `provenance.PRETRAINED_SOURCES`
 - product change moments — conditional modelling assumption, not proved: a product's change terms have ms within constant factors of the factors' (no magnitude conspiracy). At `assumptions.PRODUCT_CHANGE_MOMENTS`, `primitives.attend.PRODUCT_CHANGE_MOMENTS`, `primitives.attend.Attend.assumes`, `primitives.contract.PRODUCT_CHANGE_MOMENTS`, `primitives.contract.Contract.assumes`, `primitives.gain.PRODUCT_CHANGE_MOMENTS`, `primitives.gain.Gain.assumes`, `primitives.hyper_residual.PRODUCT_CHANGE_MOMENTS`, `primitives.hyper_residual.HyperResidual.assumes`, `primitives.lerp.PRODUCT_CHANGE_MOMENTS`, `primitives.lerp.Lerp.assumes`, `primitives.mix.PRODUCT_CHANGE_MOMENTS`, `primitives.mix.Mix.assumes`, `primitives.mul.PRODUCT_CHANGE_MOMENTS`, `primitives.mul.Mul.assumes`, `primitives.pool.PRODUCT_CHANGE_MOMENTS`, `primitives.pool.Pool.assumes`, `primitives.route.PRODUCT_CHANGE_MOMENTS`, `primitives.route.Route.assumes`
 - query update as a readout — conditional modelling assumption — query updates behave as readouts only under the stated dependence structure. At `primitives.depth_read.QUERY_UPDATE`, `primitives.depth_read.DepthRead.assumes`
+- rank reading — conditional modelling assumption — min(R, b_in, b_out) only bounds the gradient's rank; attaining it needs generic per-step inputs and gradients, its regime holds up to the recorded crossovers, and a momentum history's lags are not counted (todo P0.5 (c)). At `calculus.RANK_READING`
 - rank_one_gradient — conditional modelling assumption — a fixed number of examples and positions per step as the fans grow is a property of the training setup; the graph's fixed use count does not say how it compares with the fans. At `calculus.RANK_ONE_GRADIENT`, `update_norms.RANK_ONE_GRADIENT`
 - readout coherence, generic constants — conditional modelling assumption — no sign argument covers every base constant: the coherence coefficient is assumed nonzero for generic base constants only; where it vanishes a larger init is stable. At `assumptions.readout_coherence`
 - readout entries — conditional modelling approximation, known to fail — the Gaussian entry law applied to readout tensors (softmax minus one-hot); stated so fractions there are flagged. At `precision.range.READOUT_ENTRIES`
@@ -423,6 +425,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - uniform ids — conditional modelling assumption — a lookup's ids are uniform (the encoding's own law); a Zipf vocabulary gives its top id more terms, so `precision.accumulation.AccumulationError.breaks` bounds the safe size from above only when K is attained. At `assumptions.UNIFORM_IDS`, `torch_ops.UNIFORM_IDS`
 - uniform init law — conditional modelling assumption — the Gaussian init's limits are proved for an iid non-Gaussian law only for square hidden matrices in NETSOR⊤-form programs (`init_law.stated`); vector-like parameters, rectangular matrices, softmax / norm ops and Adam / Muon training are not covered; no derived exponent depends on the law. At `init_law.stated`
 - uniform rounding position — conditional numerical model, not proved: seed laws `seeded.reordered_sum_seed`, `seeded.stochastic_rounding_seed`; checked against executed rounding in tests/test_seeded.py. At `assumptions.ROUNDING_POSITION`, `seeded.ROUNDING_POSITION`
+- unit crossover constant — diagnostic convention, not proved — a crossover's terms with no fixed constants are read equal where their exponent readings are (counts at base, other arguments at 1); it locates where an exponent is measurable, not the exponent. At `crossover.UNIT_CROSSOVER_CONSTANT`
 - unit_row_moment — exact case under the stated saturated branch, decided only where fan_out's exponent is strictly below fan_in's and the rank cap's (equal exponents undecided, left on attainment): Newton-Schulz output of full row rank has band-fixed row norms, so a rows post-moment's V is deterministic. At `update_norms.UNIT_ROW_MOMENT`
 - update clipping changes no exponent — conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind. At `update_norms.UPDATE_CLIPPING`
 - value-change coherence — conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading. At `assumptions.VALUE_CHANGE_COHERENCE`, `rules.VALUE_CHANGE_COHERENCE`
