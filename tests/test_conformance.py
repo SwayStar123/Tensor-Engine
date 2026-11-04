@@ -1,9 +1,10 @@
 """Conformance: the engine's exponents against measured scaling of the real computation (`validate.py`).
 
 Every tensor's forward / loss-gradient / parameter-gradient / per-step-change slope is measured in
-torch at several sizes and compared with the engine. Tolerances absorb finite sizes. Known,
-explained deviations are listed per case (EXPECTED) with the reason; anything else fails, so a wrong
-rule, a missing sum, or drift between the rules and the executor shows up here.
+torch at several sizes and compared with the engine (`validate.off`: a stated finite-size allowance plus k standard
+errors). Exponents the derivation marks as bounds are checked one-sided (`bounds`); known deviations it does not mark
+are listed one-sided with the reason (`validate.Deviation`) and must be seen; anything else fails, so a wrong rule, a
+missing sum, or drift between the rules and the executor shows up here.
 """
 import math
 from dataclasses import replace
@@ -12,13 +13,16 @@ from fractions import Fraction
 import numpy as np
 import pytest
 import torch
+from scipy import stats
 from torch import nn
 
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, SGD, Assignment, Chain, Manifold, Stiefel, executed_transforms
 from tensor_engine.param_geometry import is_matrix, is_vector
-from tensor_engine.validate import Check, conformance, expected_quantities, measured
+from tensor_engine.bounds import LOWER, UPPER, Bound
+from tensor_engine.primitives import of
+from tensor_engine.validate import Check, Deviation, conformance, expect, expected_quantities, measured, off
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
 
@@ -28,10 +32,18 @@ from tensor_engine.solve import derive_for
 from tests.cached import cache, copied
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
-
-
-def off(checks, tol, expected=()):
-    return [str(c) for c in checks if c.exceeds(tol) and (c.quantity, c.name) not in expected]
+# finite-size allowances (`validate.off`): how far a slope at these sizes may sit from its asymptotic exponent
+MLP_SIZES = 0.15            # hidden widths 64-1024, fixed in / out: a one-hidden map's subleading 1/sqrt(n) terms
+TRANSFORMER_SIZES = 0.3     # d_model 32-256, two heads: a pre-norm block's subleading terms (norms, softmax rows)
+DEPTH_SIZES = 0.25          # 2-16 blocks: a residual stream's slopes over few blocks
+CONVOLUTION_SIZES = 0.3     # 8-32 channels through 3-tap kernels: the taps' constant fan factor still bends the fit
+L2_SIZES = 0.15             # 4-16 entries normalised: the norm's 1/count correction
+ATTENTION_SIZES = 0.1       # 16-256 positions at d_model 64: the scores' 1/T corrections
+# seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
+MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 14, 12, 3, 3, 8
+HEAD_CHANGE = (Deviation("delta", "unembed", UPPER,
+                         "the head's per-step change approaches its width-independent limit only from below at these "
+                         "small widths (as the MLP's W_out does, flat by width ~1000)"),)
 
 
 class _FixedFactor:
@@ -116,9 +128,13 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
     assert of(op).backward(op, [Mono()], Mono(), None, op.attrs["factor"], None) == [expected]
 
 
-# Explained first-step deviations. AdaMuon: one use, no momentum history yet, so Sign(M) is exactly rank one and acts
-# aligned, above the flat full-rank rule its training steps follow (`update_norms.SIGN_RANK_ONE_STEP`)
-FIRST_STEP_EXPECTED = {"sign_muon_entry_moment_rms": {("delta", n) for n in ("W_h1", "b_h1", "h1", "W_out", "b_out")}}
+MLP_KWARGS = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=MLP_SEEDS)
+
+
+def _first_step_sides(graph, opt) -> set[str]:
+    """The sides of the first-step regimes the derivation's trained parameters state (`Stated.first_step`)."""
+    d = derive_for(graph, opt, init_independent_of=("depth",))
+    return {s.first_step for stated in d.param_stated.values() for s in stated if s.first_step}
 
 
 @pytest.mark.parametrize("opt, init_law", [(Chain(t), "gaussian") for t in executed_transforms()]
@@ -133,12 +149,14 @@ def test_mlp_width(opt, init_law):
     (`init_law`). A weight-relative step has no rule from a zero init (`calculus._weight_scale`; tests/test_relative.py
     checks it is undetermined), so its biases start at unit scale."""
     graph = mlp(zero_bias=not opt.transform.weight_relative)
-    checks = conformance(graph, opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
-                         batch=1, seq=1, seeds=4, init_law=init_law)
+    checks = conformance(graph, opt, "width", **MLP_KWARGS, init_law=init_law)
     assert measured(checks) == expected_quantities(graph)
-    deviating = [c for c in checks if c.exceeds(0.15)]
-    assert {(c.quantity, c.name) for c in deviating} == FIRST_STEP_EXPECTED.get(opt.name, set())
-    assert all(c.measured > c.engine for c in deviating)
+    assert off(checks, MLP_SIZES) == []
+    # one use, no history: a rule stating a first-step side (AdaMuon's: Sign(M) is exactly rank one, above the flat
+    # rule, `update_norms.SIGN_FULL_RANK`) bounds the changes it reaches on that side, and the lift is seen
+    lifted = [c for c in checks if c.bound is not None]
+    assert {c.bound.side for c in lifted} == _first_step_sides(graph, opt)
+    assert not lifted or max(c.error for c in lifted) > MLP_SIZES
 
 
 def _tangent(opt, manifold):
@@ -155,20 +173,17 @@ def test_mlp_width_tangent_step(opt):
     Muon's and DUAL's on the Stiefel manifold (the ℓ∞ ball's ADMM is too slow there at width 1024): the measured
     slopes, the per-step change included, are the engine's (`calculus.TANGENT_STEP`: the tangent step keeps the
     transform's step size)."""
-    checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
-                         batch=1, seq=1, seeds=4)
+    checks = conformance(mlp(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(mlp())
-    assert off(checks, 0.15) == []
+    assert off(checks, MLP_SIZES) == []
 
 
 @pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish"])
 def test_mlp_width_bounded_activation(activation):
     """Frontend-relevant bounded-input activations are numerically measured like relu."""
-    checks = conformance(mlp(act=activation), ADAM, "width",
-                         ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
-                         batch=1, seq=1, seeds=4)
+    checks = conformance(mlp(act=activation), ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(mlp(act=activation))
-    assert off(checks, 0.15) == []
+    assert off(checks, MLP_SIZES) == []
 
 
 SLOW_LAWS = ["gaussian", pytest.param("uniform", marks=pytest.mark.slow), pytest.param("orthogonal", marks=pytest.mark.slow)]
@@ -178,21 +193,24 @@ SLOW_LAWS = ["gaussian", pytest.param("uniform", marks=pytest.mark.slow), pytest
 @pytest.mark.parametrize("opt", [ADAM, MUON, DUAL, NORMUON, ADAMUON], ids=lambda o: o.name)
 def test_transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init", init_law=init_law)
-    # the head's per-step change approaches its width-independent limit only from below at these
-    # small widths (as the MLP's W_out does, flat by width ~1000)
+                         base_depth={"stream": 2}, batch=1, seq=4, seeds=TRANSFORMER_SEEDS, gradient_scale="init",
+                         init_law=init_law)
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
-    assert off(checks, 0.3, expected={("delta", "unembed")}) == []
+    assert off(expect(checks, HEAD_CHANGE, "width", opt), TRANSFORMER_SIZES) == []
 
 
 @pytest.mark.parametrize("init_law", SLOW_LAWS)
 def test_transformer_depth(init_law):
     checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=2, seq=8, seeds=4, init_law=init_law)
-    # the stream's total per-step change decays with depth: propagated changes add incoherently while
-    # the engine bounds them as coherent (docs/findings.md, depth coherence)
-    assert measured(checks) == expected_quantities(deep_transformer(modern=True))
-    assert off(checks, 0.25, expected={("delta", "res_mlp"), ("delta", "res_attn")}) == []
+                         base_depth={"stream": 2}, batch=2, seq=8, seeds=DEPTH_SEEDS, init_law=init_law)
+    graph = deep_transformer(modern=True)
+    assert measured(checks) == expected_quantities(graph)
+    # a stream's change is its blocks' updates summed aligned over depth: an upper bound (`bounds`) the measurement
+    # falls below, as the blocks' changes add incoherently at init (docs/findings.md, depth coherence)
+    updates = {("delta", op.output.name) for op in graph.ops if of(op).stream_role == "update"}
+    assert {(c.quantity, c.name) for c in checks if c.bound} == updates
+    assert all(c.bound.side == UPPER for c in checks if c.bound)
+    assert off(checks, DEPTH_SIZES) == []
 
 
 @pytest.mark.parametrize("rank", [1, 2])
@@ -218,10 +236,10 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
         Convolution, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-        ratios=(1, 2, 4), seeds=3, device="cpu")
+        ratios=(1, 2, 4), seeds=CONVOLUTION_SEEDS, device="cpu")
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])
-        assert off(checks[axis], 0.3) == []
+        assert off(checks[axis], CONVOLUTION_SIZES) == []
 
 
 @pytest.mark.parametrize("rank", [1, 3])
@@ -246,10 +264,10 @@ def test_frontend_strided_convolution_conformance(rank):
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
         Strided, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-        ratios=(1, 2, 4), seeds=3, device="cpu")
+        ratios=(1, 2, 4), seeds=CONVOLUTION_SEEDS, device="cpu")
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])
-        assert off(checks[axis], 0.3) == []
+        assert off(checks[axis], CONVOLUTION_SIZES) == []
 
 
 def _physical_l2(dim):
@@ -276,7 +294,7 @@ def _l2_checks(module, example, traced, axis):
     derivation = derive(traced.graph)
     checks = validate.module_conformance(
         module, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-        ratios=(1, 2, 4), seeds=3, device="cpu")
+        ratios=(1, 2, 4), seeds=L2_SEEDS, device="cpu")
     return {key: next(check for check in checks[axis] if (check.quantity, check.name) == key)
             for key in (("forward", _l2_norm(traced).output.name), ("grad", _l2_norm(traced).output.name))}
 
@@ -293,8 +311,7 @@ def test_frontend_l2_reduction_uses_physical_axis_count(axis, dim):
     checks = _l2_checks(module, example, traced, axis)
     name = _l2_norm(traced).output.name
     assert checks["forward", name].engine == pytest.approx(-0.5)
-    assert abs(checks["forward", name].error) < 0.15
-    assert abs(checks["grad", name].error) < 0.15
+    assert off(list(checks.values()), L2_SIZES) == []
 
 
 @pytest.mark.parametrize(("axis", "dim", "wrong_count"),
@@ -309,7 +326,8 @@ def test_frontend_l2_conformance_detects_wrong_reduction_count(axis, dim, wrong_
     correct_count = Mono.of(batch=1) if axis == "batch" else Mono.of(position=1)
     assert normalized.attrs["over"].size == correct_count
     normalized.attrs["over"] = replace(normalized.attrs["over"], extents=(Count(wrong_count),))
-    assert _l2_checks(module, example, traced, axis)["forward", normalized.output.name].exceeds(0.15)
+    failures = off([_l2_checks(module, example, traced, axis)["forward", normalized.output.name]], L2_SIZES)
+    assert failures and "underpowered" not in failures[0]
 
 
 def test_attention_sequence_gradients():
@@ -318,20 +336,20 @@ def test_attention_sequence_gradients():
     keys' terms independent: CLT) and its training-scale value (coherent): at init dS correlates with k
     only through the shared input, adding T_eff / d_model to dq's mean square (tests/test_rule_findings.py), so
     over T = 16..256 at d_model 64 the slope sits in between."""
-    kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=3, positions=Mono.of(seq=1),
+    kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=ATTENTION_SEEDS, positions=Mono.of(seq=1),
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
     training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
     init = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
     assert set(training) == set(init) == expected_quantities(attention_block())
-    for name in ("W_q", "W_k", "W_v"):
-        lo, hi, got = init[("grad", name)].engine, training[("grad", name)].engine, training[("grad", name)].measured
-        assert lo - 0.1 <= got <= hi + 0.1, (name, lo, got, hi)
-    assert abs(training[("forward", "scores")].error) < 0.2 and abs(training[("forward", "probs")].error) < 0.2
+    coherent, independent = Bound(UPPER, "the keys' terms read coherent"), Bound(LOWER, "the keys' terms read CLT")
+    bracket = [replace(c[("grad", name)], bound=bound) for name in ("W_q", "W_k", "W_v")
+               for c, bound in ((training, coherent), (init, independent))]
+    assert off(bracket + [training[("forward", "scores")], training[("forward", "probs")]], ATTENTION_SIZES) == []
 
 
 # ----- the measurement must not drop or hide a quantity ---------------------------------------------------------------
 
-MLP = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=1)
+MLP = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=2)
 
 
 def poisoned(monkeypatch, value, key=("forward", "h0")):
@@ -341,7 +359,7 @@ def poisoned(monkeypatch, value, key=("forward", "h0")):
     def measure(*args, **kwargs):
         d, rules, data = real(*args, **kwargs)
         for per_ratio in data.values():
-            per_ratio[key] = value
+            per_ratio[key] = (value, value)
         return d, rules, data
     monkeypatch.setattr(validate, "measure", measure)
 
@@ -382,10 +400,95 @@ def test_a_structural_zero_the_engine_predicts_is_left_out():
     assert expected_quantities(g) == got
 
 
-def test_a_nan_error_fails_the_tolerance_filter():
-    nan = Check("forward", "x", 0.0, float("nan"))
-    assert math.isnan(nan.error) and nan.exceeds(0.15) and off([nan], 0.15) == [str(nan)]
-    assert not Check("forward", "x", 0.0, 0.1).exceeds(0.15) and Check("forward", "x", 0.0, 0.2).exceeds(0.15)
+# ----- the gate (`validate.off`): allowance + k se, one-sided for bounds and deviations, powered, seeded ------------
+
+def _check(measured, se=0.01, side=None, expected=None):
+    bound = Bound(side, "a test bound") if side else None
+    return Check("forward", "x", 0.0, measured, se, 20.0, bound, expected)
+
+
+def test_the_gate_is_the_allowance_plus_k_standard_errors():
+    """k is the two-sided Student-t quantile at ERROR_RATE over the run's checks: a slope just inside allowance + k se
+    passes, just outside fails, on either side."""
+    k = stats.t.ppf(1 - validate.ERROR_RATE / 2, 20.0)
+    for sign in (1, -1):
+        assert off([_check(sign * (0.15 + k * 0.01 - 1e-3))], 0.15) == []
+        assert off([_check(sign * (0.15 + k * 0.01 + 1e-3))], 0.15) != []
+    assert off([_check(0.15 + k * 0.01 - 1e-3)] * 2, 0.15) != []        # two checks: a larger k each
+
+
+def test_a_bound_is_open_on_its_side_only():
+    for side, allowed in ((UPPER, -1.0), (LOWER, 1.0)):
+        assert off([_check(allowed, side=side)], 0.15) == []
+        assert off([_check(-allowed, side=side)], 0.15) != []
+
+
+def test_an_expected_deviation_must_be_seen_on_its_side():
+    dev = Deviation("forward", "x", UPPER, "a test deviation")
+    assert off([_check(-1.0, expected=dev)], 0.15) == []
+    assert "not seen" in off([_check(0.0, expected=dev)], 0.15)[0]        # conforms: stale
+    assert "not seen" in off([_check(1.0, expected=dev)], 0.15)[0]        # the other side
+    with pytest.raises(ValueError, match="side"):
+        Deviation("forward", "x", "both", "no side")
+
+
+def test_an_expected_deviation_may_explain_a_bound_violated_only_on_its_closed_side():
+    checks = [_check(1.0, side=UPPER)]
+    expect(checks, [Deviation("forward", "x", LOWER, "violates the bound")], "width", ADAM)
+    assert off(checks, 0.15) == []
+    with pytest.raises(ValueError, match="the derivation marks it"):
+        expect([_check(-1.0, side=UPPER)], [Deviation("forward", "x", UPPER, "already a bound")], "width", ADAM)
+    with pytest.raises(ValueError, match="no such check"):
+        expect([_check(0.0)], [Deviation("grad", "x", UPPER, "misspelt")], "width", ADAM)
+
+
+def test_an_underpowered_check_fails_whatever_its_slope():
+    assert "raise seeds" in off([_check(0.0, se=1.0)], 0.15)[0]
+
+
+def test_a_nan_slope_fails_and_fewer_than_two_seeds_refuse():
+    assert "NaN slope" in off([_check(float("nan"))], 0.15)[0]
+    with pytest.raises(ValueError, match="fewer than two seeds"):
+        off(conformance(mlp(), ADAM, "width", **{**MLP, "seeds": 1}), MLP_SIZES)
+
+
+def test_the_standard_error_is_the_seeds_spread_by_the_delta_method():
+    """`_fit`: the slope of the seed means' logs, with sqrt(sum w_r^2 se_r^2), se_r = sd_r / (mean_r sqrt(S)), and the
+    Welch-Satterthwaite degrees of freedom; a parameter gradient's seeds are mean squares (power 2)."""
+    x = np.log([1.0, 2.0, 4.0])
+    seeds = [[1.0, 1.2, 0.8], [2.0, 2.6, 1.4], [4.0, 4.4, 3.6]]
+    slope, se, df = validate._fit(x, seeds, 1)
+    w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
+    terms = [(wr * np.std(v, ddof=1) / (np.mean(v) * math.sqrt(3))) ** 2 for wr, v in zip(w, seeds)]
+    assert slope == pytest.approx(np.polyfit(x, np.log(np.mean(seeds, axis=1)), 1)[0])
+    assert se == pytest.approx(math.sqrt(sum(terms)))
+    assert df == pytest.approx(sum(terms) ** 2 / sum(t ** 2 / 2 for t in terms))
+    assert validate._fit(x, seeds, 2) == pytest.approx((slope / 2, se / 2, df))
+
+
+def _shifted(name, quantity, shift):
+    """An `edit_rules` raising parameter ``name``'s ``quantity`` exponent by ``shift`` along width."""
+    def edit(rules):
+        rules[name] = replace(rules[name], **{quantity: getattr(rules[name], quantity) + Mono.of(width=shift)})
+        return rules
+    return edit
+
+
+@pytest.mark.parametrize("shift", [Fraction(1, 2), Fraction(-1, 2)])
+def test_a_two_sided_check_fires_on_a_mutated_init(shift):
+    """A hidden weight's init off by n^+-1/2: its forward scale leaves the engine's exponent on that side."""
+    graph = mlp()
+    checks = conformance(graph, ADAM, "width", **MLP_KWARGS, edit_rules=_shifted("W_h1", "init_std", shift))
+    assert any(f.startswith("forward W_h1 ") and "underpowered" not in f for f in off(checks, MLP_SIZES))
+
+
+def test_a_lower_bound_fires_on_its_closed_side():
+    """AdaMuon's first-step changes are derived lower bounds (`test_mlp_width`); an lr off by n^-1/2 on the hidden
+    weight pushes its change below the bound, which fails, though the bound is open above."""
+    opt = next(Chain(t) for t in executed_transforms() if _first_step_sides(mlp(), Chain(t)))
+    checks = conformance(mlp(), opt, "width", **MLP_KWARGS, edit_rules=_shifted("W_h1", "lr", Fraction(-1, 2)))
+    failing = [f for f in off(checks, MLP_SIZES) if f.startswith("delta   W_h1 ")]
+    assert failing and "(lower bound)" in failing[0] and "underpowered" not in failing[0]
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
@@ -575,7 +678,7 @@ def test_a_quantity_present_only_at_one_ratio_raises(monkeypatch, ratio):
 
     def measure(*args, **kwargs):
         d, rules, data = real(*args, **kwargs)
-        data[ratio][("forward", "unknown")] = 1.0
+        data[ratio][("forward", "unknown")] = (1.0, 1.0)
         return d, rules, data
 
     monkeypatch.setattr(validate, "measure", measure)

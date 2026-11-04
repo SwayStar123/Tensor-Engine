@@ -4,7 +4,7 @@ import math
 from collections import defaultdict
 
 from tensor_engine.calculus import ADAM, MUON
-from tensor_engine.primitives.depth_read import ATTNRES_BASE, _expected, attnres_graph
+from tensor_engine.primitives.depth_read import ATTNRES_BASE, _deviations, attnres_graph
 from tensor_engine.validate import conformance
 
 
@@ -14,7 +14,7 @@ def _errors(graph, optimizer, step, seed):
         base_depth={"stack": 2}, batch=4, seq=16, seeds=1, seed_offset=seed,
         gradient_scale="init", step=step,
     )
-    selected = {key[2] for key, _ in _expected() if len(key) == 3 and key[:2] == ("depth", "delta")}
+    selected = {d.name for d in _deviations() if (d.axis, d.quantity) == ("depth", "delta")}
     return {check.name: check.error for check in checks
             if check.quantity == "delta" and check.name in selected}
 
