@@ -51,10 +51,11 @@ def delta_rule(deep_key=False):
                  (delta.BASE, 2 * delta.BASE), delta.LAYOUTS).graph
 
 
-def carried(g, x, carriers, name):
-    """``x`` through ops that only carry its scale: ``carriers`` of "scale" (multiplier 1) and "relu"."""
-    for i, kind in enumerate(carriers):
-        x = g.scale(x, ONE, name=f"{name}{i}") if kind == "scale" else g.act(x, "relu", name=f"{name}{i}")
+def carried(g, x, ops, name):
+    """``x`` through single-input ``ops``: "scale" (multiplier 1), "relu", "tanh", "stop" (a stop-gradient)."""
+    for i, kind in enumerate(ops):
+        x = (g.scale(x, ONE, name=f"{name}{i}") if kind == "scale" else
+             g.stop_gradient(x, f"{name}{i}") if kind == "stop" else g.act(x, kind, name=f"{name}{i}"))
     return x
 
 
@@ -146,7 +147,8 @@ def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
 
 
 @pytest.mark.parametrize("on_u, on_w", [(("scale", "scale"), ()), (("relu", "relu"), ()),
-                                        (("scale", "relu", "scale"), ()), ((), ("scale", "relu")), (("relu",), ("scale",))])
+                                        (("scale", "relu", "scale"), ()), ((), ("scale", "relu")),
+                                        (("relu",), ("scale",))])
 @pytest.mark.parametrize("tied", [True, False], ids=["tied", "read_twice"])
 def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
     """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the rules are the
@@ -154,3 +156,14 @@ def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
     expected = rules(equal_depth(tied=tied), ADAM)
     for swap in (False, True):
         assert rules(equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w), ADAM)[:3] == expected[:3]
+
+
+@pytest.mark.parametrize("kind, regime", [("tanh", True), ("stop", False)])
+def test_an_op_that_does_not_carry_a_scale_is_its_read(kind, regime):
+    """A tanh (bounded: its rule set reads its input against O(1)) and a stop-gradient (pinned by its rescaling) after
+    U end U's reads there, carrying ops before them do not; the derivation stays order-free."""
+    graph = equal_depth(on_u=("relu", kind, "scale"))
+    end = next(op for op in graph.ops if op.output.name == "u1")
+    u = next(op for op in graph.ops if op.output.name == "U")
+    assert graph._scale_reads()[id(u.output)] == {(id(end), 0, regime)}
+    assert rules(equal_depth(True, on_u=("relu", kind, "scale")), ADAM)[:3] == rules(graph, ADAM)[:3]

@@ -470,8 +470,9 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
     """The inconsistent model of this family: a memory declared growing with the sequence length (`memory=seq`) next to
     a decay gate, which keeps it bounded. The gate learns and the values pay another 1/seq (W_v sigma seq^-2), with or
     without the desiderata: the gate's act reads W_decay's scale against O(1) (a regime read) and nothing reads W_v's
-    so (`Graph.canonical_ops`): the order maximises the gate first. Measured along the sequence length (3 seeds), the derivation does not conform (the read decays
-    like seq^-1 where it states seq^-3/2): the models to measure are the consistent ones above (`_sequence_checks`)."""
+    so (`Graph.canonical_ops`): the order maximises the gate first. Measured along the sequence length (3 seeds), the
+    derivation does not conform (the read decays like seq^-1 where it states seq^-3/2): the models to measure are the
+    consistent ones above (`_sequence_checks`)."""
     # own inputs: values and gates of the scores' input meet them at each position, a coherent read pinned below
     graph = _sequence_graph(Mono.of(seq=1), False, own_inputs=True)
     pure = derive_for(graph, ADAM, Assumptions(desiderata=()))
