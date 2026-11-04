@@ -1,10 +1,10 @@
 # Done
 - **Task 34: module conformance on both release models (2026-10-30).** `module_conformance` measures every quantity
-  of the release Llama and DeepSeek (P0.10.2 below): fused-op internals on a checked reference path, every axis with its stacks at
-  ≥ 2 blocks, every top-k selection (keymask, route: `torch_ops.select`) held through the step in both executors,
-  `Check.se` per slope, and
-  `gradient_scale` reading the shipped scales (it re-solved a new parameterization, `Infeasible` on DeepSeek). Gate 1a.1
-  applies to both models again: Llama passes; DeepSeek's misses are attributed (findings 2026-10-30).
+  of the release Llama and DeepSeek (P0.10.2 below): fused-op internals on a checked reference path, stacks from 2
+  blocks, every top-k selection (keymask, route: `torch_ops.select`) held through the step in both executors,
+  `Check.se` per slope, and `gradient_scale` reading the shipped scales (it re-solved a new parameterization,
+  `Infeasible` on DeepSeek). Gate 1a.1 applies to both models again: Llama passes; DeepSeek's misses are attributed
+  (findings 2026-10-30).
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the

@@ -1005,6 +1005,7 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
     2. **Conformance on the user's module.** Done parts in `docs/done.md`; SDPA dropout's and `nn.MultiheadAttention`'s
        internals stay unobservable. Gate 1a.1 fails on DeepSeek (findings 2026-10-30). Open:
+       - those counts predate trains 5b-9 (mean loss, eps / T): re-run `coord.py`'s conformance call on both models;
        - the gate compares step-0 gradients with the training reading (153 misses pass under the init reading):
          whether 1a.1 should check gradients at the init reading is the user's decision;
        - mHC: copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0 while the measured one is second order
