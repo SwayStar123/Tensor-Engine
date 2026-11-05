@@ -1,4 +1,8 @@
 # Done
+- **Integration train 11 (2026-11-05, task 74): #111, #110, #113, #114, #115.** One slope estimator (#113's `fit`;
+  train 10's `_slope_se` gone), #111's crossed rows and step filter on train 10's derived crossover reach, gate 1a.1's
+  conformance on the untrimmed per-seed slope (PROTOCOL 2026-11-05), MoE deviations re-measured under held
+  selections, the fuzzer on validate's statistics (band 0.23), and a shared beta over two tails refused when built.
 - **Task 68 review fixes (2026-11-05).** Operand spelling no longer decides rules: an exact-exchange tie is split at
   its midpoint, any other walk-decided tie stated as a selection. `parameterize` refuses a derivation whose row-block
   steps are not its optimizer's. A previous-solve fixed point and capped proof searches are stated per result.
