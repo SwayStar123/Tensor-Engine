@@ -8,6 +8,7 @@ from torch import nn
 
 from tensor_engine.assumptions import structural_depth, traced_power_law
 from tensor_engine.errors import FrontendError
+from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 
 
@@ -63,6 +64,35 @@ def test_a_clamped_scalar_refuses():
     with pytest.raises(FrontendError, match=r"at width = \(16, 32, 64\) are not one power law: the pair reads "
                                             r"width\^-1"):
         trace(Scaled, lambda _: (torch.randn(4, 32),), (16, 32), {"x": "BF"})
+
+
+class RoundedScale(nn.Module):
+    """Scales by a power of a hidden extent floored off the pair's exact multiples (``int(8 * width / 3)``)."""
+    def __init__(self, width, clamp=None):
+        super().__init__()
+        self.hidden = int(8 * width / 3)
+        self.scale = (min(self.hidden, clamp) if clamp else self.hidden) ** -0.5
+        self.inp, self.mid = nn.Linear(32, width), nn.Linear(width, self.hidden)
+        self.out = nn.Linear(self.hidden, 4)
+
+    def forward(self, x):
+        return self.out(torch.relu(self.mid(torch.relu(self.inp(x)))) * self.scale)
+
+
+def test_a_power_of_a_rounded_extent_traces():
+    """(85, 170, 341)^-1/2 at widths (32, 64, 128): the third build is off width^-1/2 by the extent's own rounding."""
+    traced = trace(RoundedScale, lambda _: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    hidden = dict(traced.graph.params["mid.weight"].out_dims[0].size.powers)
+    (scale,) = [op for op in traced.graph.ops if op.kind == "scale"]
+    assert hidden == {"width": 1}
+    assert scale.factor == Mono.from_dict({axis: -power / 2 for axis, power in hidden.items()})
+
+
+def test_a_clamped_power_of_a_rounded_extent_refuses():
+    """min(hidden, 200)^-1/2: the pair reads width^-1/2, the third build is off it by far more than one rounding."""
+    with pytest.raises(FrontendError, match=r"at width = \(32, 64, 128\) are not one power law: the pair reads "
+                                            r"width\^-1/2"):
+        trace(lambda width: RoundedScale(width, clamp=200), lambda _: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
 
 
 def test_a_buffer_whose_rms_is_clamped_refuses():

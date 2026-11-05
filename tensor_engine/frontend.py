@@ -2554,7 +2554,7 @@ class _Builder:
     # ----- helpers ------------------------------------------------------------------------------
     def exponents(self, values) -> dict[str, Fraction]:
         """Exponent along each axis from a quantity's value in each build (base first): read from the axis's pair and
-        checked at its third build (integers up to one rounding, `_rounds_power_law`)."""
+        checked at its third build (integers up to one rounding, `_rounds_power_law`; scalars up to `rounding`)."""
         base, out = values[0], {}
         for k, (axis, values_along) in enumerate(self.axes.items()):
             pair, third = values[1 + k], values[self.third_builds[axis]]
@@ -2571,14 +2571,37 @@ class _Builder:
             triple = (base, pair, third)
             if all(isinstance(v, numbers.Integral) for v in triple):
                 fits = _rounds_power_law(triple, values_along, exponent)
-            else:
-                fits = math.isclose(third_ratio ** float(exponent), third / base, rel_tol=1e-6)
+            else:                          # a power of a rounded extent moves by its rounding to that power
+                off = abs(math.log(third / base) - float(exponent) * math.log(third_ratio))
+                fits = off <= abs(float(exponent)) * self.rounding[axis] + 1e-6
             if not fits:                   # the pair reads a power law the third build is off
                 raise FrontendError(f"{self.current_node}: values {triple} at {axis} = {values_along} are not one "
                                     f"power law: the pair reads {axis}^{exponent}, which the third build does not "
                                     "continue (e.g. a clamped size)")
             if pair != base:
                 out[axis] = exponent
+        return out
+
+    @functools.cached_property
+    def rounding(self) -> dict[str, float]:
+        """Per axis, the largest |log| offset of a traced integer extent's third build from its pair's power law, per
+        unit of its exponent: a scalar ``c * v**p`` of such an extent ``v`` is off its own law by ``|p f|`` times it."""
+        out = {}
+        for k, (axis, values_along) in enumerate(self.axes.items()):
+            third_ratio = values_along[2] / values_along[0]
+            builds = (self.records[0], self.records[1 + k], self.records[self.third_builds[axis]])
+            offs = [0.0]
+            for name, tensor in builds[0].items():
+                if not isinstance(tensor, torch.Tensor) or not all(isinstance(b.get(name), torch.Tensor)
+                                                                     and b[name].dim() == tensor.dim() for b in builds):
+                    continue
+                for base, pair, third in zip(*(b[name].shape for b in builds)):
+                    if pair == base or 0 in (base, pair, third):
+                        continue
+                    f = _exponent_reading(pair / base, values_along[1] / values_along[0])
+                    if f and _rounds_power_law((base, pair, third), values_along, f):
+                        offs.append(abs(math.log(third / base) - float(f) * math.log(third_ratio)) / abs(float(f)))
+            out[axis] = max(offs)
         return out
 
     def dim(self, *sizes: int) -> Dim:

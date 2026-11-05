@@ -233,9 +233,9 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
     """What the frontend reads along a width-like axis from its builds (`frontend._Builder.exponents`)."""
     return Stated(f"traced power laws along {axis}",
                   f"Every extent, scalar and RMS the trace reads along {axis} is one power law over its builds at "
-                  f"{axis} = {', '.join(map(str, values))} (integers up to one rounding, loaded tables up to their "
-                  "sampling noise): a dependence that bends outside them (a clamp past the last or below the first) "
-                  "is not seen.")
+                  f"{axis} = {', '.join(map(str, values))} (integers up to one rounding, scalars up to the rounding a "
+                  "traced integer extent along it shows, raised to their exponent per its own; loaded tables up to "
+                  "their sampling noise): a clamp outside these builds is not seen.")
 
 
 def structural_depth(axis: str) -> Stated:
@@ -589,17 +589,13 @@ SHIFTED_ZEROS = Stated(
 LOADED_TABLE_ENTRIES = Stated(
     "loaded table entries",
     "a fixed table read from the module's buffer at each scale (its shape may grow with a scaling axis) has Theta(1) "
-    "entries: at each traced build (an axis's pair and its third, at ratio r and r^2) its RMS differs from the base "
-    f"build's by at most {LOADED_COMPARISON_SDS:.2f} sampling standard deviations of the two builds' RMS over n "
-    "entries, taken as sqrt(1 / (2 n)) each (Gaussian entries, kurtosis 3: a heavier-tailed random table is refused "
-    "more often, which is the safe side; a sparse table's own kurtosis is not used, it would hide its drift); "
-    f"Bonferroni over the two comparisons keeps the {LOADED_SAMPLING_SDS}-sd two-sided false-refusal level per axis. "
-    "A drift inside that noise is accepted: across a factor-2 pair (third build at 4x) a width^-1 drift passes at "
-    "up to 3 entries in the base build and a width^-1/2 drift up to 13 (the third build's comparison binds: "
-    f"{LOADED_COMPARISON_SDS:.2f} hypot(1 / sqrt(2 n), 1 / sqrt(8 n)) >= e ln 4 for width^-e); every "
-    "table gets this band, deterministic or not; the offset's max(x, 1) is then exact, an upper bound if the table is "
-    "smaller (a running mean is 0 at init), and a multiplied table (an inverse running deviation) is bounded away "
-    "from zero. Three builds do not determine these laws")
+    "entries: at the pair and third builds its RMS is within "
+    f"{LOADED_COMPARISON_SDS:.2f} sampling sds of the base build's (sd sqrt(1 / (2 n)) per build: Gaussian entries, "
+    f"which refuses heavier tails more often; Bonferroni over the two keeps a {LOADED_SAMPLING_SDS}-sd level per "
+    "axis). A drift inside that noise passes: across a factor-2 pair a width^-1 drift up to 3 base entries, "
+    "width^-1/2 up to 13. Every table gets this band; the offset's max(x, 1) is then exact, an upper bound if the "
+    "table is smaller (a running mean is 0 at init), and a multiplied table is bounded away from zero. Three builds "
+    "do not determine these laws")
 
 
 # stated by the norm primitive and the normalised residual (which renormalises like a norm); on every read of its
