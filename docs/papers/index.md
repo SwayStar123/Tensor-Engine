@@ -106,6 +106,7 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | adam_mini | 2406.16793v7 | Adam-mini: Use Fewer Learning Rates To Gain More |
 | modular_norm | 2405.14813v1 | Scalable Optimization in the Modular Norm |
 | scion | 2502.07529v2 | Training Deep Learning Models with Norm-Constrained LMOs |
+| scg_trust_region | 2503.12645v2 | Understanding Gradient Orthogonalization for Deep Learning via Non-Euclidean Trust-Region Optimization |
 | muon_scalable | 2502.16982v1 | Muon is Scalable for LLM Training |
 | lion | 2302.06675v4 | Symbolic Discovery of Optimization Algorithms (Lion) |
 | adafactor | 1804.04235v1 | Adafactor: Adaptive Learning Rates with Sublinear Memory Cost |
@@ -139,6 +140,7 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | critical_batch | 2410.21676v4 | How Does Critical Batch Size Scale in Pre-training? |
 | token_horizons | 2409.19913v3 | Scaling Optimal LR Across Token Horizons |
 | shallow_horizons | 2609.35029v1 | Fast Learning Rate Transfer in Shallow Linear Networks at Growing Training Horizons |
+| scg_batch | 2603.21191v2 | On the Role of Batch Size in Stochastic Conditional Gradient Methods |
 
 ## Numerical precision
 
