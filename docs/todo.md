@@ -102,7 +102,7 @@ IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-u
 
 From `docs/research/scg_batch.md` (§4) and the β-clock check (findings 2026-11-05):
 - Extend Q1 (A10): lr ∝ (h1·B/D)^1/2 for a step normalised after a filter of first clock h1 ∈ [B/D, 1] (heuristic,
-  §7); gate on Q1′ (§9).
+  §7); gate on Q1′ (§9; prompt `results/pro_prompts/P16_normalised_step_any_clock.md`).
 - Fuzzer-bug-fix task: `schedule` runs the β1 check (`_filter_gain`) only when output[0] or damping[0] is nonzero
   (sde.py:558). Repro: `_filter_gain(transform_rule_data(Elementwise(damped=False, memory_class="slow")), Mono.of(batch=1,
   tokens=-1))` returns "first-moment filter ... is not geometric in beta1" (Lion's tail rate is β2), yet `schedule` derives

@@ -21,20 +21,21 @@ arXiv 2603.21191 (`docs/papers/scg_batch.md`) against `sde.schedule` (`docs/rese
   (sde.py:558), so a slow step without one is derived unchecked (slow Muon / `Dual` executed a constant 0.95 momentum
   until fixed: they now execute β1).
 
-**β-clock measurement** (`python -m experiments.fuzz.clocks {calibrate,measure,transfer}`; EMA-then-sign, β1 = β2:
-SCG's sign step without the FW decay; 128 seeds). Verdicts only where the base's null (heavy ball's closed-form optimum)
-passes: B = 1, K = 1024: band 0.076, FP 0/60 CP [0, 0.060], coverage 60/60, power 20/20 at ±1/4, ±1/3; K = 4096: same
-FP / coverage, power not run; B = 64: FP 0/40, coverage 37/40, band 0.578, power 0/20, so no "consistent" verdicts.
-Lion's repeat sd is within the inflation (ratio ≤ 1.39); its bias is unquantified.
-- force family (the engine's assumption): K^-1.02 [−1.07, −0.97], B^+0.01: consistent with B/D.
-- fixed problem (the paper's setting): K^-0.55 [−0.59, −0.51] and K^-0.50 [−0.54, −0.46], B^+0.44 and B^+0.51: engine
-  and paper (−2/3) both mismatch. Transfer by 16× (512 seeds): the paper's clock ends lower than the engine's along K at
-  B = 1 (log ratio −0.211, 19%) and B = 64 (−0.448, 36%), and along B at B = 64 (−0.421, 34%); both undershoot.
-- fixed tokens at B = 1: B^+0.99 in both families (engine 1, consistent); the B = 64 row (−1.015) is gated (no
-  interior optimum in the null).
-- β optima sit at the engine's slow lr (B/D), which A3 flags in the fixed family. With the full constants (c = 1) every
-  B = 1 base is in the paper's middle regime: its B-path and fixed-token exponents (0 vs 1/3; 2/3 vs 1) are
-  constant-sensitive, only its K-path −2/3 is robust (fixed problem; in the force family it is sensitive too).
+**β-clock measurement** (`python -m experiments.fuzz.clocks {calibrate,bias,measure,transfer}`; EMA-then-sign,
+β1 = β2: SCG's sign step without the FW decay; 128 seeds). Gates: heavy ball's closed-form null per base (B = 1, K = 1024:
+FP 0/60, coverage 60/60, power 20/20 at ±1/4, ±1/3; B = 64: no power, so no "consistent" verdicts); Lion's own bias
+from a brute-force optimum (4096 seeds) gives its band (0.048 at B = 1, K = 1024; 0.038 at K = 4096; |bias| ≤ 0.04
+at B = 1); Holm (0.05) over all verdicts.
+- force family (the engine's assumption): K^-1.02 [−1.07, −0.97] (brute force −0.99), consistent with B/D; along B
+  both clocks predict 0 (B^+0.01), so the data cannot separate them there.
+- fixed problem (the paper's setting): K^-0.55 [−0.59, −0.51] (brute −0.50) and B^+0.44 (brute +0.49): the engine's −1
+  and the paper's −2/3 both mismatch (residual 0.12 > Lion band 0.048), surviving Holm. On the BST ray (B ∝ T^2/3,
+  K ∝ T^1/3): T^0.175 [0.163, 0.188] (brute 0.183), the fit's T^1/6; engine T^-1/3 rejected; the paper's T^0 is
+  constant-sensitive there (O-form −2/9). Transfer by 16×: the paper's clock ends 19–36% lower than the engine's; both
+  undershoot the far optimum.
+- fixed tokens at B = 1: B^+0.99 (engine 1, consistent).
+- β optima are measured at the engine's slow lr (B/D), which A3 flags in the fixed family. With the paper's full
+  constants its B-path and fixed-token exponents are constant-sensitive; its K-path −2/3 is robust in the fixed problem.
 A test of the clocks as loss-optimal rules, not of the paper's theorem. The fixed-problem ≈ B^1/2 K^-1/2 is an open
 engine finding beside A3 / A5. Slow Muon was not measured.
 
