@@ -1401,10 +1401,11 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
     harness), `test_frontier_replicas_deepseek_v41_muon` (306 s: two full replica derivations, items 1-4),
     `test_claims_blocks` (232 s: `torch.randn` draws of the numeric claim checks), `test_conformance` (184 s: 62 %
     torch execution), `test_rule_findings_grid` (180 s: 35 derivations under patched rules, items 1-4). Also open:
-    the corpus build (~900-1000 CPU-s); `test_tp_particle_level` (5440 `LimitModel` runs of flat series
+    the corpus build (~900-1000 CPU-s) and `helper_only[contains]` (~140 s: two rule evaluations per linear call in a
+    witness search that can't succeed, flat interpreter profile); `test_tp_particle_level` (5440 `LimitModel` runs of flat series
     bookkeeping) and `_radial`'s nested jvp per Taylor degree; `coord_check_axes` / `hdit_jupiter` /
     `damping_regime` (HDiT and replica derivation time, items 1-4). `--changed-since` selects every test file for any
-    engine edit (imports inside functions tie the engine together). Harness: `_SharedCopies` detects changes one
+    engine edit (imports inside functions tie the engine's modules together). Harness: `_SharedCopies` detects changes one
     container level deep; `--shard` reads shared-build readers off each machine's collection (a skipped file is a
     usage error).
 

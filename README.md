@@ -454,9 +454,9 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
 ```
 
-The suite is CPU-bound; the rulecheck attribute corpus is built once per run, on every core,
-and shared by the workers through `tests/disk_cache.py`. A test that reads such a shared build requests its fixture
-(`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from the start, hands its readers'
+The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores
+while other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test
+that reads such a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from the start, hands its readers'
 files out last, and `--shard` keeps them in one shard. `--dist loadfile` runs each file on one worker, so module
 fixtures are computed once per file; the files above 2 GB (`HEAVY`) share one worker and never overlap, and work units
 go out longest first by `tests/file_times.json`. It needs pytest-xdist (in the `dev` extra). Each worker's intra-op
@@ -469,7 +469,8 @@ classes are listed in `tests/frontier_replicas_shared.py`), integration trains `
 full replicas' exact configuration and skip under `reduced`.
 `--changed-since REF` (`tools/test_select.py`) runs the test files whose static import closure holds a file changed
 since REF, every file for a non-Python change: a dev-loop convenience, never a substitute for the fast tier or suite.
-It helps for edits to tests, tools and experiments; an engine edit selects every file (`graph` reaches the engine).
+It helps for edits to tests, tools and experiments; an engine edit selects every file (imports inside
+functions tie the engine's modules together).
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
 tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; instead fetch the
