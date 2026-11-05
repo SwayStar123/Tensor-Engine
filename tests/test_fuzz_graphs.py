@@ -9,6 +9,7 @@ from experiments.fuzz.graphs import (SWEEP_OPTIMIZERS, Recipe, RecipeError, Step
                                      random_recipe, refusal_family, smoke)
 from experiments.fuzz.shrink import ddmin, describe, kept, shrink_recipe, signatures
 from tensor_engine import Graph
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.calculus import ADAM
 from tensor_engine.primitives import KINDS
 
@@ -43,11 +44,12 @@ def test_deterministic():
     assert random_recipe(random.Random(0)) != random_recipe(random.Random(1))
 
 
-def test_sweep_covers_every_kind():
-    seen = set()
-    for seed in COVERAGE_SEEDS:
-        seen |= {op.kind for op in build(random_recipe(random.Random(seed))).ops}
-    assert seen == KINDS, f"missing {sorted(KINDS - seen)}"
+def test_sweep_covers_every_kind_and_activation():
+    ops = [op for seed in COVERAGE_SEEDS for op in build(random_recipe(random.Random(seed))).ops]
+    kinds = {op.kind for op in ops}
+    assert kinds == KINDS, f"missing {sorted(KINDS - kinds)}"
+    activations = {op.attrs["fn"] for op in ops if op.kind == "act"}
+    assert activations == set(ACTIVATIONS), f"missing {sorted(set(ACTIVATIONS) - activations)}"
 
 
 def test_invalid_recipes_raise_recipe_error():
@@ -132,6 +134,8 @@ def test_ddmin_finds_the_minimal_failing_subset():
         return {3, 17, 42} <= set(subset)
     assert ddmin(items, fails) == [x for x in items if x in {3, 17, 42}]
     assert ddmin(items, lambda subset: 5 in subset) == [5]
+    assert ddmin(items, lambda subset: True) == []
+    assert ddmin([7], lambda subset: True) == []
     assert all(c == [x for x in items if x in set(c)] for c in calls)       # order kept
 
 

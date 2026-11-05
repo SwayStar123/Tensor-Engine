@@ -1,0 +1,263 @@
+"""The frozen noisy quadratic the optimizer fuzzer trains on, and the engine's group rendered for it."""
+from __future__ import annotations
+
+import hashlib
+import math
+from dataclasses import dataclass
+from fractions import Fraction
+from typing import Callable
+
+import numpy as np
+import torch
+
+from tensor_engine import Mono, TrainingScale, derive_for, parameterize
+from tensor_engine.calculus import Chain, MemoryClass
+from tensor_engine.model_zoo.models import mlp
+from tensor_engine.sde import Innovations, Undetermined
+from tensor_engine.torch_model import GraphModel, Shape, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
+
+FIXED_MEMORY = 2           # base 1 / (1 - beta) of a fixed memory, in steps
+SLOW_FRACTION = 8          # a slow memory's base 1 / (1 - beta) is the base run's steps over this
+BASE_EPS = 1e-8            # far below the noise's root second moment (1 / sqrt(B))
+ACTIVE_EPS = 1.0           # the base eps whose optimum is searched: the base point's root second moment
+GRAPH = mlp(depth=0, zero_bias=False)   # one matrix W_out (out x in) and one vector b_out, both nonzero at init
+SKEWED_LAW = "skewed"
+
+
+@dataclass(frozen=True)
+class Condition:
+    batch: int
+    steps: int
+
+    @property
+    def tokens(self) -> int:
+        return self.batch * self.steps
+
+
+PATHS = {"fixed_tokens": "batch", "fixed_batch": "steps", "fixed_steps": "batch"}     # path -> its log variable
+
+
+def path(kind: str, base: Condition, factors=(1, 2, 4)) -> tuple[Condition, ...]:
+    if kind == "fixed_tokens":
+        return tuple(Condition(base.batch * f, base.steps // f) for f in factors)
+    if kind == "fixed_batch":
+        return tuple(Condition(base.batch, base.steps * f) for f in factors)
+    if kind == "fixed_steps":
+        return tuple(Condition(base.batch * f, base.steps) for f in factors)
+    raise ValueError(f"unknown path {kind!r}")
+
+
+def path_exponent(mono: Mono, kind: str) -> Fraction:
+    """d log (rendered quantity) / d log (the path's variable)."""
+    return {"fixed_tokens": mono.get("batch"), "fixed_batch": mono.get("tokens"),
+            "fixed_steps": mono.get("batch") + mono.get("tokens")}[kind]
+
+
+@dataclass(frozen=True)
+class Quadratic:
+    n: int = 8
+    spectrum: float = 0.0       # p in h_i = h0 i^-p
+    law: str = "gaussian"       # per-sample noise: "gaussian" or "skewed"
+    ratio: float = 0.1          # base-point RMS mean gradient over one sample's noise RMS
+    scaling: str = "force"      # "force", "offset" or "fixed" (module docstring)
+    vector: bool = False
+
+    def __post_init__(self):
+        if self.law not in ("gaussian", SKEWED_LAW) or self.scaling not in ("force", "offset", "fixed"):
+            raise ValueError(f"unknown noise law {self.law!r} or scaling {self.scaling!r}")
+
+    @property
+    def shape(self) -> tuple[int, ...]:
+        return (self.n,) if self.vector else (self.n, self.n)
+
+    def _profile(self) -> torch.Tensor:
+        return torch.arange(1, self.n + 1, dtype=torch.float64) ** -self.spectrum
+
+    def _unit_offset(self) -> torch.Tensor:
+        draw = torch.randn(self.shape, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+        return draw / draw.square().mean().sqrt()
+
+    def _h0(self) -> float:
+        force = self._profile().reshape(-1, *[1] * (len(self.shape) - 1)) * self._unit_offset()
+        return self.ratio / float(force.square().mean().sqrt())
+
+    def curvature(self, tokens_ratio: float) -> torch.Tensor:
+        """H's diagonal at D / D_base = ``tokens_ratio``, shaped to broadcast over a stack of parameters."""
+        h = self._h0() * self._profile() * (tokens_ratio ** -0.5 if self.scaling == "force" else 1.0)
+        return h.reshape(-1, *[1] * (len(self.shape) - 1))
+
+    def offset(self, tokens_ratio: float) -> torch.Tensor:
+        return self._unit_offset() * (tokens_ratio ** -0.5 if self.scaling == "offset" else 1.0)
+
+    def noise(self, generator: torch.Generator, seeds: int, batch: int) -> torch.Tensor:
+        """One step's gradient noise for ``seeds`` stacked parameters: the mean of ``batch`` unit samples."""
+        if self.law == "gaussian":
+            return torch.randn((seeds, *self.shape), generator=generator, dtype=torch.float64) / math.sqrt(batch)
+        draws = torch.empty((batch, seeds, *self.shape), dtype=torch.float64).exponential_(generator=generator)
+        return (draws - 1).mean(0)
+
+    def training(self, conditions, base: Condition, base_relative: bool = False) -> TrainingScale:
+        """The TrainingScale this quadratic realises over ``conditions``. The engine reads A/sigma where every axis is 1
+        (`TrainingScale._dominant`), so ranges are absolute B, D and the ratio is extrapolated there along A's
+        monomial; ``base_relative``: the reading the docs leave open (ranges over the base, the base point's ratio)."""
+        mean = Mono() if self.scaling == "fixed" else Mono.of(tokens="-1/2")
+        unit = base if base_relative else Condition(1, 1)
+        def point(c):
+            return {"batch": c.batch / unit.batch, "tokens": c.tokens / unit.tokens}
+
+        ranges = tuple((axis, min(point(c)[axis] for c in conditions), max(point(c)[axis] for c in conditions))
+                       for axis in ("batch", "tokens"))
+        return TrainingScale(mean, axis_ranges=ranges, mean_noise_ratio=self.ratio / mean.value(point(base)),
+                             innovations=Innovations.GAUSSIAN if self.law == "gaussian" else None)
+
+
+def ratios(condition: Condition, base: Condition) -> dict[str, float]:
+    return {"width": 1.0, "batch": condition.batch / base.batch, "tokens": condition.tokens / base.tokens}
+
+
+@dataclass(frozen=True)
+class Rendered:
+    group: dict                 # the engine's param group (its own parameter dropped)
+    rule: object                # the `Rule` it was rendered from
+    undetermined: str | None    # why the batch/duration factors were not applied (the engine's Undetermined)
+
+
+def class_betas(chain: Chain, quad: Quadratic, steps: int) -> tuple[float, float]:
+    """Base betas inside the parameter's declared memory class at a base run of ``steps`` (a base constant): fixed
+    `FIXED_MEMORY` steps, slow steps / `SLOW_FRACTION` (beta 0 below one step), hybrid a fixed first and slow second."""
+    memory = (chain.vectors if quad.vector else chain.transform).memory_class
+    fixed, slow = 1 - 1 / FIXED_MEMORY, max(0.0, 1 - SLOW_FRACTION / steps)
+    return {MemoryClass.FIXED: (fixed, fixed), MemoryClass.SLOW: (slow, slow),
+            MemoryClass.HYBRID: (fixed, slow)}[memory]
+
+
+def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition, training: TrainingScale,
+           mutant: dict[str, Mono] | None = None, base_betas: tuple[float, float] | None = None,
+           base_eps: float = BASE_EPS) -> Rendered:
+    """The engine's group for the quadratic's parameter at ``condition``; ``mutant``: a planted extra exponent per
+    rendered quantity ("lr", "eps", "one_minus_beta1", "one_minus_beta2")."""
+    d = derive_for(GRAPH, chain)
+    rules = parameterize(d, chain, training=training)
+    name = "b_out" if quad.vector else "W_out"
+    reason = next((v.reason for v in (rules[name].lr, rules[name].eps) if isinstance(v, Undetermined)), None)
+    if reason is not None:
+        rules = parameterize(d, chain)
+    model = GraphModel(GRAPH, d, rules, Shape({"in": quad.n, "hidden": quad.n, "out": quad.n},
+                                              ratios(condition, base), {}))
+    groups = param_groups(model, 1.0, base_eps, optimizer=chain,
+                          base_betas=base_betas or class_betas(chain, quad, base.steps))
+    group = next({k: v for k, v in g.items() if k != "params"} for g in groups if g["name"] == f"{name}__0")
+    for quantity, extra in (mutant or {}).items():
+        group = _scaled(group, quantity, extra.value(ratios(condition, base)))
+    return Rendered(group, rules[name], reason)
+
+
+def _scaled(group: dict, quantity: str, factor: float) -> dict:
+    if quantity in ("lr", "eps"):
+        if quantity not in group:
+            raise ValueError(f"group has no {quantity} to scale")
+        return {**group, quantity: group[quantity] * factor}
+    index = {"one_minus_beta1": 0, "one_minus_beta2": 1}[quantity]
+    betas = list(group["betas"])
+    betas[index] = 1 - (1 - betas[index]) * factor
+    return {**group, "betas": tuple(betas)}
+
+
+def exponent_along(rendered: Rendered, quantity: str, kind: str,
+               mutant: dict[str, Mono] | None) -> tuple[Fraction | None, str | None]:
+    """The engine's exponent of ``quantity`` along the path (plus the mutant's), or why there is none."""
+    value = getattr(rendered.rule, quantity)
+    if rendered.undetermined is not None:
+        return None, rendered.undetermined
+    if not isinstance(value, Mono):
+        return None, f"{quantity} rule {value} is not a monomial"
+    return path_exponent(value + (mutant or {}).get(quantity, Mono()), kind), None
+
+
+def engine_exponent(chain: Chain, quad: Quadratic, kind: str, base: Condition, quantity: str = "lr",
+                    factors=(1, 2, 4), base_relative: bool = False) -> tuple[Fraction | None, str | None]:
+    training = quad.training(path(kind, base, factors), base, base_relative)
+    return exponent_along(render(chain, quad, base, base, training), quantity, kind, None)
+
+
+def stream_seed(*parts) -> int:
+    return int.from_bytes(hashlib.sha256(repr(parts).encode()).digest()[:8], "little")
+
+
+def losses(rendered: Rendered, quad: Quadratic, condition: Condition, base: Condition, quantity: str,
+           log2_multipliers, seeds: int, seed: int = 0, fixed: dict[str, float] | None = None) -> np.ndarray:
+    """(grid, seeds) losses after ``condition.steps`` shipped steps over the initial loss, ``quantity``'s rendered
+    value times 2^m per grid point, the other quantities times ``fixed``; an invalid beta or a diverged run is inf."""
+    tokens_ratio = condition.tokens / base.tokens
+    h, star = quad.curvature(tokens_ratio), torch.zeros(quad.shape, dtype=torch.float64)
+    start = star + quad.offset(tokens_ratio)
+    transform = rendered.group["transform"]
+    params, groups, valid = [], [], []
+    for m in log2_multipliers:
+        group = rendered.group
+        for name, factor in {**(fixed or {}), quantity: 2.0 ** m}.items():
+            group = _scaled(group, name, factor)
+        ok = all(0 <= b < 1 for b in group["betas"])
+        valid.append(ok)
+        if not ok:
+            continue
+        p = start.expand(seeds, *quad.shape).clone().requires_grad_(True)
+        params.append(p)
+        groups.append({**group, "params": [p], **layout(transform.entrywise, quad, seeds)})
+    optimizer = EngineOptimizer(groups) if groups else None
+    generator = torch.Generator().manual_seed(stream_seed(seed, condition.batch, condition.steps))
+    for _ in range(condition.steps):
+        xi = quad.noise(generator, seeds, condition.batch)
+        for p in params:
+            p.grad = h * (p.detach() - star) + xi
+        if optimizer is not None:
+            optimizer.step()
+    initial = float((h * (start - star) ** 2).sum()) / 2
+    result, finals = np.full((len(valid), seeds), np.inf), iter(params)
+    for i, ok in enumerate(valid):
+        if ok:
+            delta = next(finals).detach() - star
+            final = (h * delta ** 2).flatten(1).sum(1).numpy() / 2 / initial
+            result[i] = np.where(np.isfinite(final), final, np.inf)
+    return result
+
+
+def layout(entrywise: bool, quad: Quadratic, seeds: int) -> dict:
+    """How the seed stack is viewed: an entrywise transform (`Transform.entrywise`) as one matrix of stacked rows
+    (each entry its own history), any other as one member per seed."""
+    if entrywise:
+        return {"group_ndim": 0, "out_ndim": 1 if quad.vector else 2}
+    if quad.vector:
+        return {"member_shape": (seeds, 1)}
+    return {"group_ndim": 1, "out_ndim": 1}
+
+
+Measure = Callable[[np.ndarray], np.ndarray]    # log2 multipliers -> (grid, seeds) losses over the initial loss
+
+
+def measured(rendered: Rendered, quad: Quadratic, condition: Condition, base: Condition, quantity: str, seeds: int,
+             seed: int = 0, fixed: dict[str, float] | None = None) -> Measure:
+    def measure(grid):
+        return losses(rendered, quad, condition, base, quantity, grid, seeds, seed, fixed)
+
+    return measure
+
+
+def stacked_matches_members(chain: Chain, quad: Quadratic, steps: int = 4, seeds: int = 3) -> bool:
+    """For an entrywise transform: whether ``steps`` steps of the seeds run as one stacked matrix (`layout`) equal
+    them run as separate members, the check that its `entrywise` declaration holds for the executed step."""
+    base = Condition(1, 64)
+    rendered = render(chain, quad, base, base, quad.training((base,), base))
+    start = quad.offset(1.0)
+    generator = torch.Generator().manual_seed(0)
+    noise = [quad.noise(generator, seeds, 1) for _ in range(steps)]
+    results = []
+    for entrywise in (True, False):
+        p = start.expand(seeds, *quad.shape).clone().requires_grad_(True)
+        optimizer = EngineOptimizer([{**rendered.group, "params": [p], **layout(entrywise, quad, seeds)}])
+        for xi in noise:
+            p.grad = quad.curvature(1.0) * p.detach() + xi
+            optimizer.step()
+        results.append(p.detach())
+    return torch.allclose(*results, rtol=1e-10, atol=1e-12)

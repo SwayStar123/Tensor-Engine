@@ -1,4 +1,4 @@
-"""The optimizer fuzzer (experiments/fuzz/optim.py): generator, shrinker, gate logic, band calibration, power, cases."""
+"""The optimizer fuzzer (experiments/fuzz/{chains,quadratic,optimum,closed_form,calibration,optim}.py)."""
 import json
 from fractions import Fraction
 
@@ -6,55 +6,66 @@ import numpy as np
 import pytest
 from scipy.stats import binomtest
 
-from experiments.fuzz import optim
-from experiments.fuzz.optim import Band, Comparison, Condition, Quadratic, Slope
+from experiments.fuzz import calibration, chains, closed_form, optim, optimum, quadratic
+from experiments.fuzz.optimum import Band, Comparison, Slope
+from experiments.fuzz.quadratic import Condition, Quadratic
 from tensor_engine import ADAM, LION, SGD, Chain, Mono
 from tensor_engine.calculus import Elementwise, executed_transforms
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
-K0 = optim.FUZZ_STEPS
-LARGE = Condition(1, optim.SCALE_UP * K0)
+K0 = optimum.FUZZ_STEPS
+LARGE = Condition(1, optimum.SCALE_UP * K0)
 
 
 @pytest.fixture(scope="module")
 def band():
-    return optim.calibrated_band(SGD)
+    return calibration.calibrated_band(SGD)
 
 
 # Not calibrated: a band wide enough that nothing is flagged, for tests of plumbing only (never of a verdict).
 PLUMBING_BAND = Band(((K0, 1.0), (LARGE.steps, 1.0), (1, 1.0)))
 SMALL_STEPS = 4
-SMALL_BAND = Band(((SMALL_STEPS, 1.0), (optim.SCALE_UP * SMALL_STEPS, 1.0)))
+SMALL_BAND = Band(((SMALL_STEPS, 1.0), (optimum.SCALE_UP * SMALL_STEPS, 1.0)))
 
 
 def test_sweep_is_deterministic_and_round_trips_through_json():
-    first, second = optim.sweep(3, 60), optim.sweep(3, 60)
-    assert [optim.describe(c) for c in first.chains] == [optim.describe(c) for c in second.chains]
+    first, second = chains.sweep(3, 60), chains.sweep(3, 60)
+    assert [chains.describe(c) for c in first.chains] == [chains.describe(c) for c in second.chains]
     assert first.rejections == second.rejections
     for chain in first.chains:
-        spec = json.loads(json.dumps(optim.describe(chain)))
-        assert optim.build(spec).transform == chain.transform
+        spec = json.loads(json.dumps(chains.describe(chain)))
+        assert chains.build(spec).transform == chain.transform
 
 
 def test_sweep_covers_every_transform_class_and_counts_refusals():
-    found = optim.sweep(0, 300)
-    seen = {type(t) for c in found.chains for t in optim._nested(c.transform)}
-    assert seen == optim.transform_classes()
-    assert {type(t) for t in executed_transforms()} <= optim.transform_classes()
+    found = chains.sweep(0, 300)
+    seen = {type(t) for c in found.chains for t in chains.nested(c.transform)}
+    assert seen == chains.transform_classes()
+    assert {type(t) for t in executed_transforms()} <= chains.transform_classes()
     assert found.rejections["ValueError: transform sgd cannot use hybrid memory: it has no running second moment"] > 0
 
 
 def test_shrink_reaches_a_locally_minimal_failing_chain():
     def undamped(spec):
-        return any(isinstance(t, Elementwise) and not t.damped for t in optim._nested(optim.build(spec).transform))
+        return any(isinstance(t, Elementwise) and not t.damped for t in chains.nested(chains.build(spec).transform))
 
-    wrapped = next(optim.describe(c) for c in optim.sweep(1, 200).chains
-                   if undamped(optim.describe(c)) and optim._children(c.transform))
-    minimal = optim.shrink_chain(wrapped, undamped)
+    wrapped = next(chains.describe(c) for c in chains.sweep(1, 200).chains
+                   if undamped(chains.describe(c)) and chains.children(c.transform))
+    minimal = chains.shrink_chain(wrapped, undamped)
     assert undamped(minimal)
-    assert not optim._children(optim.build(minimal).transform)
-    assert optim.build(minimal).transform == Elementwise(damped=False)
+    assert not chains.children(chains.build(minimal).transform)
+    assert chains.build(minimal).transform == Elementwise(damped=False)
+
+
+def test_shrink_resets_every_setting_the_failure_does_not_need():
+    spec = chains.describe(Chain(Elementwise(damped=False, memory_class="slow")))
+
+    def undamped(candidate):
+        return not chains.build(candidate).transform.damped
+
+    assert chains.build(chains.shrink_chain(spec, undamped)).transform == Elementwise(damped=False)
+    assert chains.build(chains.shrink_chain(spec, lambda candidate: True)).transform == Elementwise()
 
 
 def synthetic(residual, steps, degenerate=0.0, sd=0.01) -> Slope:
@@ -78,33 +89,33 @@ def test_degenerate_draws_count_inside_the_band_and_refuse_above_the_limit():
     clear = synthetic(0.2, LARGE.steps)
     assert clear.p_value(0.01) < 1e-6
     assert synthetic(0.2, LARGE.steps, degenerate=0.04).p_value(0.01) == pytest.approx(0.04 + clear.p_value(0.01))
-    refused = Comparison(synthetic(0.0, K0), synthetic(0.2, LARGE.steps, degenerate=optim.MAX_DEGENERATE + 0.01),
+    refused = Comparison(synthetic(0.0, K0), synthetic(0.2, LARGE.steps, degenerate=optimum.MAX_DEGENERATE + 0.01),
                          band)
     assert refused.verdict == "unresolved"
 
 
 def test_a_vertex_outside_its_fit_window_is_degenerate_not_clipped():
     grid = np.arange(5.0)
-    assert optim._vertex(grid, np.exp((grid - 2.0) ** 2)) == (pytest.approx(2.0), None)
-    zigzag = optim._vertex(grid, np.exp([1.8, 0.1, 2.2, 0.0, 2.3]))
+    assert optimum.parabola_vertex(grid, np.exp((grid - 2.0) ** 2)) == (pytest.approx(2.0), None)
+    zigzag = optimum.parabola_vertex(grid, np.exp([1.8, 0.1, 2.2, 0.0, 2.3]))
     assert zigzag == (3.0, "parabola vertex outside its fit window")
 
 
 def test_holm_steps_down():
-    assert optim.holm([0.001, 0.02, 0.04], 0.05) == [True, True, True]
-    assert optim.holm([0.001, 0.03, 0.04], 0.05) == [True, False, False]
-    assert optim.holm([0.02, 0.02], 0.03) == [False, False]
+    assert optimum.holm([0.001, 0.02, 0.04], 0.05) == [True, True, True]
+    assert optimum.holm([0.001, 0.03, 0.04], 0.05) == [True, False, False]
+    assert optimum.holm([0.02, 0.02], 0.03) == [False, False]
 
 
 def test_the_closed_form_refuses_a_step_that_is_not_heavy_ball():
     with pytest.raises(ValueError, match="adam's executed step is not"):
-        optim.exact_residuals(ADAM, Quadratic(), "fixed_batch", Condition(1, K0))
+        closed_form.exact_residuals(ADAM, Quadratic(), "fixed_batch", Condition(1, K0))
 
 
 @pytest.mark.slow
 def test_measurement_recovers_the_closed_form_sgd_exponent(band):
-    limit = optim.exact_residuals(SGD, Quadratic(), "fixed_tokens", LARGE)
-    measured = optim.slope(SGD, Quadratic(), "fixed_tokens", LARGE)
+    limit = closed_form.exact_residuals(SGD, Quadratic(), "fixed_tokens", LARGE)
+    measured = optimum.slope(SGD, Quadratic(), "fixed_tokens", LARGE)
     lo, hi = measured.ci()
     assert lo <= limit.estimate <= hi
     assert measured.predicted == limit.predicted and not measured.flagged(band(LARGE.steps))
@@ -118,25 +129,25 @@ def test_measurement_recovers_the_closed_form_sgd_exponent(band):
     (ADAM, "fixed_tokens", "eps", {"eps": Mono.of(batch="1/2")}),
 ])
 def test_a_planted_exponent_is_flagged_and_the_unplanted_rule_is_not(band, chain, kind, quantity, mutant):
-    clean = optim.compare(chain, Quadratic(), kind, K0, band, quantity)
-    planted = optim.compare(chain, Quadratic(), kind, K0, band, quantity, mutant=mutant)
+    clean = optimum.compare(chain, Quadratic(), kind, K0, band, quantity)
+    planted = optimum.compare(chain, Quadratic(), kind, K0, band, quantity, mutant=mutant)
     assert clean.verdict == "consistent", clean.large
     assert planted.verdict == "mismatch" and planted.trend == "persistent"
-    offset = float(optim.path_exponent(mutant[quantity], kind))
+    offset = float(quadratic.path_exponent(mutant[quantity], kind))
     lo, hi = planted.large.ci()
     assert lo - band(LARGE.steps) <= -offset <= hi + band(LARGE.steps)
 
 
 @pytest.mark.slow
 def test_adam_and_sign_after_a_slow_ema_match_their_schedules(band):
-    adam = optim.slope(ADAM, Quadratic(), "fixed_batch", LARGE)
-    sign = optim.slope(Chain(Elementwise(damped=False, memory_class="slow")), Quadratic(), "fixed_batch", LARGE)
+    adam = optimum.slope(ADAM, Quadratic(), "fixed_batch", LARGE)
+    sign = optimum.slope(Chain(Elementwise(damped=False, memory_class="slow")), Quadratic(), "fixed_batch", LARGE)
     assert (adam.predicted, sign.predicted) == (-0.5, -1)        # lr ~ (B / D)^(1/2), and lr ~ K^-1 at fixed B
     assert not adam.flagged(band(LARGE.steps)) and not sign.flagged(band(LARGE.steps))
 
 
 def test_an_undetermined_rule_is_recorded_with_its_reason():
-    lion = optim.compare(LION, Quadratic(), "fixed_tokens", K0, PLUMBING_BAND)
+    lion = optimum.compare(LION, Quadratic(), "fixed_tokens", K0, PLUMBING_BAND)
     assert lion.verdict == "undetermined"
     assert "fixed-beta stationary response and integrated covariance are underived" in lion.large.reason
 
@@ -144,7 +155,7 @@ def test_an_undetermined_rule_is_recorded_with_its_reason():
 @pytest.mark.slow
 def test_one_training_scale_does_not_fix_the_exponent(band):
     """"force" and "offset" realise one TrainingScale (same engine exponent) but heavy ball's exact optima differ."""
-    force, offset = (optim.exact_residuals(SGD, Quadratic(scaling=s), "fixed_batch", LARGE)
+    force, offset = (closed_form.exact_residuals(SGD, Quadratic(scaling=s), "fixed_batch", LARGE)
                      for s in ("force", "offset"))
     assert force.predicted == offset.predicted
     assert abs(offset.exact - force.exact) > 10 * band(LARGE.steps)
@@ -155,19 +166,19 @@ def test_the_two_readings_of_mean_noise_ratio_disagree_and_the_closed_form_sides
     absolute reading; near the crossover it is not (results/fuzz/optim/cases.json probes)."""
     case = next(c for c in optim.named_cases() if c.name.startswith("input reading"))
     base = Condition(1, case.steps)
-    absolute, relative = (optim.engine_exponent(case.chain, case.quad, case.kind, base, base_relative=r)[0]
+    absolute, relative = (quadratic.engine_exponent(case.chain, case.quad, case.kind, base, base_relative=r)[0]
                           for r in (False, True))
     assert absolute != relative
-    exact = optim.exact_residuals(case.chain, case.quad, case.kind, base)
+    exact = closed_form.exact_residuals(case.chain, case.quad, case.kind, base)
     exponent = float(exact.predicted) + exact.exact
     assert abs(exponent - absolute) < abs(exponent - relative)
 
 
 def test_stacked_seeds_equal_members_for_every_entrywise_chain():
-    chains = [c for c in optim.sweep(2, 150).chains if c.transform.executable and c.transform.entrywise]
-    assert {c.transform.name for c in chains} >= {"sgd", "adam", "lion"}
-    for chain in chains:
-        assert optim.stacked_matches_members(chain, Quadratic()), optim.describe(chain)
+    entrywise = [c for c in chains.sweep(2, 150).chains if c.transform.executable and c.transform.entrywise]
+    assert {c.transform.name for c in entrywise} >= {"sgd", "adam", "lion"}
+    for chain in entrywise:
+        assert quadratic.stacked_matches_members(chain, Quadratic()), chains.describe(chain)
 
 
 @pytest.mark.slow
@@ -182,15 +193,15 @@ def test_named_cases_run_end_to_end(band):
 
 @pytest.mark.slow
 def test_the_sd_inflation_is_the_one_calibration_selects(band):
-    assert optim.select_inflation(SGD, band, 12) == optim.SD_INFLATION
+    assert calibration.select_inflation(SGD, band, 12) == optimum.SD_INFLATION
 
 
 @pytest.mark.slow
 def test_held_out_false_positive_rate_and_coverage(band):
-    rates = optim.held_out_rates(SGD, band, repeats=3)
+    rates = calibration.held_out_rates(SGD, band, repeats=3)
     assert rates["judged"] == len(rates["rows"]), rates["not_judged"]
-    assert binomtest(rates["false_positives"], rates["judged"], optim.LEVEL, alternative="greater").pvalue > 0.01
-    coverage = 1 - optim.LEVEL
+    assert binomtest(rates["false_positives"], rates["judged"], optimum.LEVEL, alternative="greater").pvalue > 0.01
+    coverage = 1 - optimum.LEVEL
     assert binomtest(rates["covered"], rates["slopes"], coverage, alternative="less").pvalue > 0.01
 
 
@@ -199,11 +210,11 @@ def test_fuzz_accounts_for_every_attempt_and_records_are_well_formed():
     to yield a judged row, so the Holm path runs."""
     attempts = 6
     record = optim.fuzz(3, attempts, SMALL_BAND, steps=SMALL_STEPS, seeds=4, kinds=("fixed_tokens",))
-    constructed = optim.sweep(3, attempts)
+    constructed = chains.sweep(3, attempts)
     refused_at_construction = sum(constructed.rejections.values())
     assert record["attempts"] == attempts and record["chains"] == attempts - refused_at_construction
     specs = [json.dumps(row["spec"]) for row in record["rows"]]
-    after_construction = {json.dumps(optim.describe(c)) for c in constructed.chains}
+    after_construction = {json.dumps(chains.describe(c)) for c in constructed.chains}
     accounted = set(specs) | {json.dumps(c["spec"]) for c in record["crashed"]}
     assert set(specs) <= after_construction
     # a lower bound: a chain refused on one path and measured on another counts twice

@@ -9,8 +9,10 @@ from .graphs import DIM, MONO, PARAM, REF, DimSpec, Recipe, RecipeError, consume
 
 def ddmin(items: Sequence, fails: Callable[[list], bool]) -> list:
     """Zeller's ddmin: a 1-minimal sublist of ``items`` (order kept) on which ``fails`` holds, given it holds on all
-    of them. Deterministic: chunks are tried in order, then their complements."""
+    of them. Deterministic: the empty list, then chunks in order, then their complements."""
     items, n = list(items), 2
+    if items and fails([]):
+        return []
     while len(items) >= 2:
         size = len(items) / n
         chunks = [items[round(i * size):round((i + 1) * size)] for i in range(n)]
