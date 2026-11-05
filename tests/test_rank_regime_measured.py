@@ -1,13 +1,14 @@
 """Measured gradient-rank regime of Muon / Dual / Shampoo / SOAP through the shipped path (`GraphModel`,
-`param_groups`, one `EngineOptimizer` step, float64): the width slope of RMS(dW_h) / lr on both sides of the engine's
-rank crossover (`expected_slopes`), for a dense-input case (R = 64 outer products) and a vocab case (V = 64 caps the
-rank).
+`param_groups`, `EngineOptimizer` steps, float64): the width slope of RMS(dW_h) / lr on both sides of the engine's
+rank crossover (`expected_slopes`) and where the two sides' lines meet, for a dense-input case (R = 64 outer products)
+and a vocab case (V = 64 caps the rank), at step one; past it, the lag lift moving a crossover (`rank_crossovers` at
+the measured step) and the input-set cap with fixed or drifting inputs.
 
 Per side the decision accepts the derived slope s iff the seed-mean local slope is significantly closer to s than to the
 other side's s' (equivalence t against the Student quantile at ALPHA / FAMILY). Its false-alarm and miss rates are
 measured on seed-bootstrap replicas recentred on s and on s'; the replicas carry seed noise only (a finite-width offset
 from s is absorbed by the margin D/2). Mutants of the engine's rank reading (`calculus.read_rank`), re-derived, are
-rejected on the side they misread. First step only.
+rejected on the side they misread. The location decision is the same test on the lines' meeting point.
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp.nulltest import ALPHA
 from tests.rank_counts import with_base_counts
+from tests.test_lag_count import horizon
 
 D = torch.float64
 BASE_WIDTH = 16          # below the crossover (R dense, V vocab), so the base reading is unambiguous
@@ -120,43 +122,51 @@ def _derived(case_name: str, name: str):
     return derivation, parameterize(derivation, optimizer)
 
 
-def _update_rms(case: Case, name: str, width: int, seed: int) -> float:
-    """RMS(dW_h) / lr after one `EngineOptimizer` step from the engine's init and groups."""
-    derivation, rules = _derived(case.name, name)
+def updates(case_name: str, name: str, trained: tuple[str, ...], measured: str, width: int, seed: int, steps: int,
+            base_lr: float = 1e-3):
+    """d(measured) / lr at each of ``steps`` `EngineOptimizer` steps from the engine's init and groups, a fresh batch
+    per step; only the ``trained`` parameters' groups step (the groups step independently)."""
+    case = CASES[case_name]
+    derivation, rules = _derived(case_name, name)
     torch.manual_seed(seed)
     model = GraphModel(case.graph(), derivation, rules, Shape(case.base, {"width": width / BASE_WIDTH}, {})).double()
-    groups = param_groups(model, 1e-3, 1e-12, optimizer=PRESETS[name], base_betas=(0.9, 0.99))
+    groups = param_groups(model, base_lr, 1e-12, optimizer=PRESETS[name], base_betas=(0.9, 0.99))
+    optimizer = EngineOptimizer([g for g in groups if g["name"].rsplit("__", 1)[0] in trained])
+    (group,) = (g for g in groups if g["name"] == f"{measured}__0")
+    weight = model.params[f"{measured}__0"]
     gen = torch.Generator().manual_seed(1000 + seed)
-    (logits,), _ = case.forward(model, gen)
-    loss_fn([logits], torch.randint(0, OUT, (case.batch, case.seq), generator=gen)).backward()
-    weight = model.params["W_h__0"]
-    before = weight.detach().clone()
-    (group,) = (g for g in groups if g["name"] == "W_h__0")     # the groups step independently: only W_h's is read
-    EngineOptimizer([group]).step()
-    lr = group["lr"]
-    return ((before - weight.detach()) / lr).square().mean().sqrt().item()
-
-
-def side_widths(crossover: float) -> dict[str, list[int]]:
-    """Powers of two a factor 4 to 16 below and above the crossover."""
-    c = int(round(crossover))
-    return {"below": [c // 16, c // 8, c // 4], "above": [4 * c, 8 * c, 16 * c]}
+    for _ in range(steps):
+        model.zero_grad(set_to_none=True)
+        (logits,), _ = case.forward(model, gen)
+        loss_fn([logits], torch.randint(0, OUT, (case.batch, case.seq), generator=gen)).backward()
+        before = weight.detach().clone()
+        optimizer.step()
+        yield (before - weight.detach()) / group["lr"]
 
 
 @lru_cache(maxsize=None)
-def _log_rms(case_name: str, name: str, width: int, seed: int) -> float:
-    """Per seed, so the slow tier's seeds reuse the fast tier's (its first ones)."""
-    return math.log(_update_rms(CASES[case_name], name, width, seed))
+def _log_rms(case_name: str, name: str, param: str, width: int, seed: int, steps: int) -> tuple[float, ...]:
+    """log RMS(d param) / lr at steps 1..steps, ``param`` alone trained; per seed, so a slow tier reuses a fast one's."""
+    return tuple(math.log(u.square().mean().sqrt().item())
+                 for u in updates(case_name, name, (param,), param, width, seed, steps))
 
 
-def _measured(case_name: str, name: str, side: str, seeds: int) -> np.ndarray:
-    widths = side_widths(expected_slopes(case_name, name)[2])[side]
-    return np.array([[_log_rms(case_name, name, w, s) for w in widths] for s in range(seeds)])
+def side_widths(low: float, high: float | None = None) -> dict[str, list[int]]:
+    """Powers of two a factor 4 to 16 below the crossover ``low`` and above ``high`` (default ``low``)."""
+    lo, hi = int(round(low)), int(round(low if high is None else high))
+    return {"below": [lo // 16, lo // 8, lo // 4], "above": [4 * hi, 8 * hi, 16 * hi]}
+
+
+def logs_at(case_name: str, name: str, param: str, widths: dict, seeds: dict, steps: int = 1,
+            at: int = 1) -> dict[str, np.ndarray]:
+    """Per side, the (seeds, widths) log RMS at step ``at`` of a ``steps``-step run."""
+    return {side: np.array([[_log_rms(case_name, name, param, w, s, steps)[at - 1] for w in widths[side]]
+                            for s in range(seeds[side])]) for side in SIDES}
 
 
 def measured(case_name: str, name: str, seeds: dict) -> dict[str, np.ndarray]:
-    """Per side, the (seeds, widths) log RMS."""
-    return {side: _measured(case_name, name, side, seeds[side]) for side in SIDES}
+    """Per side, W_h's (seeds, widths) log RMS at step one."""
+    return logs_at(case_name, name, "W_h", side_widths(expected_slopes(case_name, name)[2]), seeds, 1)
 
 
 def seed_slopes(case_name: str, name: str, seeds: dict) -> dict[str, np.ndarray]:
@@ -165,48 +175,101 @@ def seed_slopes(case_name: str, name: str, seeds: dict) -> dict[str, np.ndarray]
             for side, logs in measured(case_name, name, seeds).items()}
 
 
-# ----- the decision and its calibration -------------------------------------------------------------------------------
+# ----- the decisions and their calibration ----------------------------------------------------------------------------
 
 @lru_cache(maxsize=None)
-def threshold(seeds: int) -> float:
-    return float(student.ppf(1 - ALPHA / FAMILY, seeds - 1))
+def threshold(seeds: int, family: int = FAMILY) -> float:
+    return float(student.ppf(1 - ALPHA / family, seeds - 1))
 
 
-def closer_t(slopes: np.ndarray, expected: float, other: float) -> np.ndarray:
-    """(D/2 - |mean - expected|) / se over the last axis (seeds): how far, in standard errors, the measured slope is on
-    expected's side of the midpoint between the two regimes (+-inf without seed noise)."""
-    margin = abs(expected - other) / 2 - np.abs(slopes.mean(axis=-1) - expected)
-    se = slopes.std(axis=-1, ddof=1) / math.sqrt(slopes.shape[-1])
+def closer_t(values: np.ndarray, expected: float, other: float) -> np.ndarray:
+    """(D/2 - |mean - expected|) / se over the last axis (seeds): how far, in standard errors, the measured mean is on
+    expected's side of the midpoint between the two hypotheses (+-inf without seed noise)."""
+    margin = abs(expected - other) / 2 - np.abs(values.mean(axis=-1) - expected)
+    se = values.std(axis=-1, ddof=1) / math.sqrt(values.shape[-1])
     with np.errstate(divide="ignore", invalid="ignore"):
         return np.where(se > 0, margin / se, np.copysign(np.inf, margin))
 
 
-def accepts(slopes: np.ndarray, expected: float, other: float) -> np.ndarray:
-    return closer_t(slopes, expected, other) > threshold(slopes.shape[-1])
+def accepts(values: np.ndarray, expected: float, other: float, family: int = FAMILY) -> np.ndarray:
+    return closer_t(values, expected, other) > threshold(values.shape[-1], family)
 
 
-def replica_rate(slopes: np.ndarray, centre: float, expected: float, other: float, seed: int = 0) -> float:
-    """The rate at which the decision for ``expected`` errs on null replicas: the per-seed slopes recentred on
-    ``centre`` and resampled. centre = expected: its false-alarm rate (rejecting a true regime); centre = other: its
-    miss rate (accepting the wrong one)."""
+def replica_rate(values: np.ndarray, centre: float, expected: float, other: float, family: int = FAMILY,
+                 seed: int = 0) -> float:
+    """The rate at which the decision for ``expected`` errs on null replicas: the per-seed values recentred on
+    ``centre`` and resampled. centre = expected: its false-alarm rate (rejecting a true hypothesis); centre = other:
+    its miss rate (accepting the wrong one)."""
     rng = np.random.default_rng(seed)
-    replicas = rng.choice(slopes - slopes.mean() + centre, size=(REPLICAS, len(slopes)))
-    verdicts = accepts(replicas, expected, other)
+    replicas = rng.choice(values - values.mean() + centre, size=(REPLICAS, len(values)))
+    verdicts = accepts(replicas, expected, other, family)
     return float((~verdicts).mean() if centre == expected else verdicts.mean())
 
 
-def measured_crossover(case_name: str, name: str, seeds: dict) -> float:
-    """Where the two sides' seed-mean fitted lines meet."""
-    widths = side_widths(expected_slopes(case_name, name)[2])
-    lines = {side: np.polyfit(np.log(widths[side]), logs.mean(axis=0), 1)
-             for side, logs in measured(case_name, name, seeds).items()}
-    (b_lo, a_lo), (b_hi, a_hi) = lines["below"], lines["above"]
-    return math.exp((a_hi - a_lo) / (b_lo - b_hi))
+# The crossover's location: per seed, each side's line of log RMS on log width; the lines' seed means meet at log
+# width m. A hypothesised crossover C against an alternative C' is accepted iff m is significantly closer to log C
+# than to log C': (|log C - log C'| / 2 - |m - log C|) / se above the Student quantile at ALPHA / family, se the delta
+# method's (each side's seed spread of its line at m, over the slope gap). Calibrated like the slopes, on seed
+# bootstrap replicas whose lines are moved to meet at the hypothesis (the above side shifted).
+
+def side_lines(logs: dict[str, np.ndarray], widths: dict[str, list[int]]) -> dict[str, np.ndarray]:
+    """Per side, the (2, seeds) per-seed (slope, intercept) of log RMS on log width."""
+    return {side: np.polyfit(np.log(widths[side]), logs[side].T, 1) for side in SIDES}
+
+
+def log_meeting(below: np.ndarray, above: np.ndarray) -> np.ndarray:
+    """m over the last axis (seeds) of (..., 2, seeds) lines."""
+    (b_lo, a_lo), (b_hi, a_hi) = np.moveaxis(below.mean(-1), -1, 0), np.moveaxis(above.mean(-1), -1, 0)
+    return (a_hi - a_lo) / (b_lo - b_hi)
+
+
+def location_t(below: np.ndarray, above: np.ndarray, expected: float, other: float) -> np.ndarray:
+    m = log_meeting(below, above)
+    gap = np.abs(below[..., 0, :].mean(-1) - above[..., 0, :].mean(-1))
+    var = sum(np.var(lines[..., 1, :] + m[..., None] * lines[..., 0, :], axis=-1, ddof=1) / lines.shape[-1]
+              for lines in (below, above))
+    margin = abs(expected - other) / 2 - np.abs(m - expected)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(var > 0, margin * gap / np.sqrt(var), np.copysign(np.inf, margin))
+
+
+def location_accepts(lines: dict, crossover: float, other: float, family: int) -> np.ndarray:
+    """The decision for ``crossover`` against ``other`` (widths)."""
+    seeds = min(lines[side].shape[-1] for side in SIDES)
+    return location_t(lines["below"], lines["above"], math.log(crossover), math.log(other)) > threshold(seeds, family)
+
+
+def location_replica_rate(lines: dict, truth: float, crossover: float, other: float, family: int,
+                          seed: int = 0) -> float:
+    """The rate at which the decision for ``crossover`` errs on replicas whose lines meet at ``truth``: its false-alarm
+    rate at truth = crossover, its miss rate at truth = other."""
+    rng = np.random.default_rng(seed)
+    below, above = lines["below"], lines["above"].copy()
+    gap = below[0].mean() - above[0].mean()
+    above[1] += (math.log(truth) - log_meeting(below, above)) * gap
+    replicas = {side: np.moveaxis(lines[:, rng.integers(0, lines.shape[-1], (REPLICAS, lines.shape[-1]))], 0, 1)
+                for side, lines in (("below", below), ("above", above))}
+    verdicts = location_accepts(replicas, crossover, other, family)
+    return float((~verdicts).mean() if truth == crossover else verdicts.mean())
+
+
+def location_checked(lines: dict, crossover: float, other: float, family: int) -> None:
+    """``crossover`` accepted against ``other``, ``other`` rejected against it, both rates within ALPHA / family."""
+    assert location_accepts(lines, crossover, other, family), (math.exp(log_meeting(lines["below"], lines["above"])),
+                                                               crossover, other)
+    assert not location_accepts(lines, other, crossover, family)
+    assert location_replica_rate(lines, crossover, crossover, other, family) <= ALPHA / family      # false alarm
+    assert location_replica_rate(lines, other, crossover, other, family) <= ALPHA / family          # miss
 
 
 # ----- tests ----------------------------------------------------------------------------------------------------------
 
 COMBOS = [(c, n) for c in CASES for n in PRESETS]
+# The misplacement factor the location decision resolves: Shampoo and SOAP execute U V^T (share 1 on both sides, the
+# lines meet at the crossover); Muon / Dual's lines meet at the crossover times the quintic's share ratio, which the
+# engine does not derive (0.85-0.9 measured: a readout spike, findings 2026-11-04), so only a 4x misplacement is checked.
+RESOLUTION = {"muon": 4, "dual": 4, "shampoo": 2, "soap": 2}
+LOCATIONS = 2 * len(COMBOS) + 2         # the location decisions: two per combo, two of the lift
 
 
 def _check(case_name: str, name: str, seeds: dict) -> None:
@@ -217,8 +280,9 @@ def _check(case_name: str, name: str, seeds: dict) -> None:
         assert accepts(slopes[side], expected, other), (side, slopes[side], expected, other)
         assert replica_rate(slopes[side], expected, expected, other) <= ALPHA / FAMILY, side      # false alarm
         assert replica_rate(slopes[side], other, expected, other) <= ALPHA / FAMILY, side         # miss
-    widths = side_widths(crossover)
-    assert widths["below"][-1] < measured_crossover(case_name, name, seeds) < widths["above"][0]
+    lines = side_lines(measured(case_name, name, seeds), side_widths(crossover))
+    for misplaced in (crossover * RESOLUTION[name], crossover / RESOLUTION[name]):      # the mutant crossovers fail
+        location_checked(lines, crossover, misplaced, LOCATIONS)
 
 
 @pytest.mark.parametrize("case_name,name", COMBOS)
@@ -265,3 +329,112 @@ def test_a_misread_rank_is_rejected_where_it_misreads(monkeypatch, case_name, na
 @pytest.mark.parametrize("case_name,name", COMBOS)
 def test_each_side_follows_its_derived_regime_at_more_seeds(case_name, name):
     _check(case_name, name, SLOW)
+
+
+# ----- past step one: the lag lift moves a crossover ------------------------------------------------------------------
+
+LIFTED = ("dense", "muon")
+LIFT_SEEDS = {"below": 64, "above": 8}      # the narrow widths' lines are the noisy ones, and cheap
+
+
+@lru_cache(maxsize=None)
+def _auto(case_name: str, name: str):
+    return derive_for(CASES[case_name].declared(), _at_rank(name, "auto"))
+
+
+def rank_crossovers(case_name: str, name: str, param: str, step: int) -> set[float]:
+    """The widths of ``param``'s rank-reading crossovers along width that bound optimizer step ``step``."""
+    return {c.crossover * BASE_WIDTH for c in _auto(case_name, name).crossovers.get(("delta", param), ())
+            if c.claim == RANK_READING.name and c.tensor == param and c.axis == "width" and c.applies(step)}
+
+
+def lift_steps(slow: bool) -> int:
+    """3 (fast), or past the momentum's horizon at the per-step uses (slow)."""
+    case, transform = CASES[LIFTED[0]], PRESETS[LIFTED[1]].transform
+    return horizon(transform, case.batch * case.seq) if slow else 3
+
+
+def _check_lift(steps: int, seeds: dict) -> None:
+    """Each parameter whose step-one and past-step-one rank crossovers differ, trained alone through ``steps`` steps:
+    at step 1 the lines meet at the step-one crossover, at step ``steps`` at the past-step-one one, each against the
+    other (the mutant reading the step-one crossover at step ``steps`` fails). Muon's undetermined share ratio
+    (`RESOLUTION`) is checked within this 2x gap by the step-1 decision on the same tensor."""
+    case_name, name = LIFTED
+    moved = [p for p in CASES[case_name].graph().params
+             if rank_crossovers(case_name, name, p, 1) != rank_crossovers(case_name, name, p, steps)]
+    assert moved, "the lag lift must move a crossover"
+    for param in moved:
+        (one,), (past,) = rank_crossovers(case_name, name, param, 1), rank_crossovers(case_name, name, param, steps)
+        widths = side_widths(min(one, past), max(one, past))
+        for at, crossover, other in ((1, one, past), (steps, past, one)):
+            lines = side_lines(logs_at(case_name, name, param, widths, seeds, steps, at), widths)
+            location_checked(lines, crossover, other, LOCATIONS)
+
+
+def test_past_step_one_the_lines_meet_at_the_lifted_crossover():
+    _check_lift(lift_steps(slow=False), LIFT_SEEDS)
+
+
+@pytest.mark.slow
+def test_past_the_horizon_the_lines_meet_at_the_lifted_crossover():
+    _check_lift(lift_steps(slow=True), LIFT_SEEDS)
+
+
+# ----- past step one: the input-set cap -------------------------------------------------------------------------------
+
+FROZEN, TRAINED = ("W_h",), ("W_in", "W_h")     # W_h's inputs tanh(W_in E[tok]): fixed per token, or drifting
+
+
+def input_cap() -> int:
+    """The vocab case's distinct-input cap on W_h's rank, read off its derived crossover's counts."""
+    (cap,) = {count.base for c in _auto("vocab", "muon").crossovers[("delta", "W_h")] if c.tensor == "W_h"
+              for count in c.base if count.input == "input_set"}
+    return cap
+
+
+def _tail_ratios(trained: tuple[str, ...], seed: int, steps: int) -> list[float]:
+    """sigma_(V+1) / sigma_1 of Muon's W_h update at steps 1..steps, V the input cap (width 2V)."""
+    cap = input_cap()
+    singular = [torch.linalg.svdvals(u) for u in updates("vocab", "muon", trained, "W_h", 2 * cap, seed, steps)]
+    return [(s[cap] / s[0]).item() for s in singular]
+
+
+def test_a_fixed_input_set_caps_the_rank_past_step_one():
+    """`LAG_LIFT` does not lift the input-set cap (every lag reads the same inputs): with W_in frozen W_h's inputs
+    take V values, so its update keeps rank V at every step (sigma_(V+1) / sigma_1 at roundoff, the null: step one,
+    where both arms read the same inputs); with W_in trained they drift across the momentum window and the
+    detector fires."""
+    steps, seeds = 3, 4
+    ratios = {arm: [_tail_ratios(arm, s, steps) for s in range(seeds)] for arm in (FROZEN, TRAINED)}
+    tolerance = 10 * max(run[0] for runs in ratios.values() for run in runs)
+    assert all(r <= tolerance for run in ratios[FROZEN] for r in run), (ratios[FROZEN], tolerance)
+    assert all(run[-1] > 100 * tolerance for run in ratios[TRAINED]), (ratios[TRAINED], tolerance)
+
+
+CAP_FAMILY = 2
+
+
+def cap_lifts(base_lr: float, seeds: int, steps: int, width: int) -> np.ndarray:
+    """Per seed, log ||O_t||_F^2 (W_in trained) / ||O_t||_F^2 (frozen) of Muon's W_h update O_t at t = steps."""
+    def frobenius(trained, seed):
+        *_, last = updates("vocab", "muon", trained, "W_h", width, seed, steps, base_lr)
+        return last.square().sum().item()
+    return np.array([math.log(frobenius(TRAINED, s) / frobenius(FROZEN, s)) for s in range(seeds)])
+
+
+@pytest.mark.slow
+def test_a_drifting_input_set_lifts_the_cap_with_the_learning_rate():
+    """Past the momentum's horizon (its uses' `horizon`), at width 4V: the Frobenius lift of W_h's Muon update by
+    W_in's drift is significantly closer to none than to 2x (the location decisions' resolution) at the base lr 1e-3,
+    and significantly past their midpoint at base lr 0.1 (one-sided: it may exceed 2x). The unlifted cap is exact for
+    fixed inputs only; a drift lifts it, more with lr. Each arm's decision is calibrated at its own seed noise."""
+    case = CASES["vocab"]
+    steps, width = horizon(PRESETS["muon"].transform, case.batch * case.seq), 4 * input_cap()
+    none, doubled = 0.0, math.log(2)
+    for base_lr, lifted in ((1e-3, False), (1e-1, True)):
+        lifts = cap_lifts(base_lr, 8, steps, width)
+        t = closer_t(lifts, none, doubled)
+        assert (t < -threshold(len(lifts), CAP_FAMILY)) if lifted else accepts(lifts, none, doubled, CAP_FAMILY), \
+            (base_lr, np.exp(lifts))
+        assert replica_rate(lifts, none, none, doubled, CAP_FAMILY) <= ALPHA / CAP_FAMILY        # false alarm
+        assert replica_rate(lifts, doubled, none, doubled, CAP_FAMILY) <= ALPHA / CAP_FAMILY     # miss
