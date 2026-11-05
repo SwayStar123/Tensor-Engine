@@ -875,24 +875,29 @@ class Assumptions:
     def held_for(self, name: str) -> tuple:
         """What the assumptions hold for the parameter or tensor ``name``, each field's default filled in (a restated
         default is no difference): equal for two names they treat alike."""
+        def paired(field: str):
+            value = getattr(self, field)
+            found = None if value is None else dict(value).get(name)
+            return self.update_alignment if field == "structures" and found is None else found
+
         def listed(field: str):
             value = getattr(self, field)
-            return None if value is None else name in value
+            return None if value is None else name in {x if isinstance(x, str) else x.name for x in value}
 
-        return (dict(self.structures).get(name, self.update_alignment), dict(self.update_ranks).get(name),
-                None if self.broadcast_means is None else dict(self.broadcast_means).get(name),
-                None if self.propagation is None else self.propagation.share(name),
-                None if self.init_coherent is None else name in {t.name for t in self.init_coherent},
-                *(listed(field) for field in NAME_LISTS))
+        return (*(paired(field) for field in PARAM_PAIRS + TENSOR_PAIRS), *(listed(field) for field in
+                                                                         NAME_LISTS + TENSOR_LISTS),
+                None if self.propagation is None else self.propagation.share(name))
 
 
 # `Assumptions` fields by how they hold names (`parts._aliased`, `Assumptions.held_for`; a test keeps them complete):
-# lists of names, (parameter, value) and (tensor, value) pairs, none; and ``propagation`` (its uses' shares)
+# lists of names, lists of tensors (the init-coherent ones, matched by random source, which `parts` copies share),
+# (parameter, value) and (tensor, value) pairs, none; and ``propagation`` (its uses' shares)
 NAME_LISTS = ("coherent_averages", "depth_tied", "copy_common", "grown_starts")
+TENSOR_LISTS = ("init_coherent",)
 PARAM_PAIRS = ("structures", "update_ranks")
 TENSOR_PAIRS = ("broadcast_means",)
 UNNAMED = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence", "capture_joint_law",
-           "init_coherent", "sinkhorn_defect_decay", "desiderata")
+           "sinkhorn_defect_decay", "desiderata")
 
 
 def _unit(value, what: str):

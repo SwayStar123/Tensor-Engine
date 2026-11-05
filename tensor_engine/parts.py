@@ -463,14 +463,10 @@ def _copy(g: Graph, op: Op, source: Tensor | None, reader: str) -> Op:
     return made
 
 
-# `Assumptions` fields by what they hold: tensor names, (parameter or tensor name, setting) pairs, or neither (the
-# init-coherent tensors are matched by random source, which a copy shares: `_copy`)
-
-
 def _aliased(assumptions: Assumptions, copies: Copies, originals: bool = True) -> Assumptions:
     """``assumptions`` with each name it holds (`NAME_LISTS`, the pairs, the propagation's uses) followed by its
-    copies';
-    without ``originals``, the copied names (gone from the split graph) are dropped."""
+    copies'; without ``originals``, the copied names (gone from the split graph) are dropped. The init-coherent tensors
+    (`TENSOR_LISTS`) are matched by random source, which a copy shares (`_copy`)."""
     def pairs(value, of):
         kept = value if originals else tuple(p for p in value if p[0] not in of)
         return kept + tuple((c, setting) for name, setting in value for c in of.get(name, ()))
