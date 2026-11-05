@@ -35,7 +35,9 @@ CONVENTIONS = ("Ray N ≥ 1. An init certificate (e; lo, hi, N0) is `AbsInt.Hold
                "moment): a lower bound does not imply non-collapse in probability. An init certificate also carries a "
                "law (`LawHolds`, beyond N0, each part optional): m4 M, the entry fourth moment: dmom_4(x) integrable "
                "and E dmom_4(x) ≤ M N^(4ξ) (so E ms(x)² ≤ M N^(4ξ)); gmix T, entry i has law ∫ N(0, v) dρ_i(v) (a "
-               "centred Gaussian scale mixture) with E_ρi v² ≤ T N^(2ξ) E_ρi v. The effective m4 is m4, or 3 T⁺ hi "
+               "centred Gaussian scale mixture) with E_ρi v² ≤ T N^(2ξ) E_ρi v; rows L, the entries in L's rows (R rows of K "
+               "entries at declared indices) nonnegative and each row summing to 1, for every draw (a softmax's "
+               "output). The effective m4 is m4, or 3 T⁺ hi "
                "from gmix (E x_i⁴ = 3 E_ρi v², T⁺ = max(T, 0)). And its deps (`DepsHold`): the named random draws it "
                "is a measurable function of; under `Sources` the joins of disjoint sets of draws are independent, so "
                "tensors with disjoint deps are independent. A node's own draws (`src`: its parameter's random init, "
@@ -325,7 +327,11 @@ INIT: tuple[Obligation, ...] = (
           "parts, laid out by a bijection of the entries.",
           "Exponent max_i (a_i + s_i/2 − tot/2) (CONCAT_FORWARD). Exact: E ms = Σ_i d_i E ms(x_i) / d; hi = "
           "Σ_i C_i hi_i / ct, lo the sum of c_i lo_i / Ct over the parts whose term is componentwise ≥ every part's "
-          "(`termsLo`), N0 = the max of the inputs' and N0. No law; deps the union.",
+          "(`termsLo`), N0 = the max of the inputs' and N0. Law (`concatLaw`, every part having the fact): entry "
+          "fourth moment Σ_i C_i M_i / ct (M_i part i's, m4 or 3 max(T_i, 0) hi_i; exactly E ms4 = Σ_i d_i E ms4(x_i) / d) "
+          "where each 4 a_i + s_i − tot ≤ 4 a_j + 2 s_j − 2 tot for some j (≤ 4 times the output's exponent); "
+          "Gaussian-mixture ratio max_i max(T_i, 0) where each a_i ≤ some part's term (each entry is some part's). "
+          "Deps the union.",
           "concat_forward_identity_holds", pre="Pre.concatParts",
           params=("(ps : List CatPart)", "(tot : Rules.Exp)", "(ct Ct N0 : ℝ)"), proved_by="AbsInt.concat_kindSound"),
     _init("depth_push_append", "depth_push", "Concat",
@@ -389,18 +395,18 @@ INIT: tuple[Obligation, ...] = (
           params=("(C : Pre.NormConsts)", "(l2 : Bool)"), proved_by="AbsInt.norm_kindSound"),
     _init("attend_coherent", "attend", "Mix",
           "Ops.attend of the values (input 1) by the probabilities (input 0), any joint law: each output entry "
-          "Σ_k p_k v_k over K ≤ CK keys (the rule's keys of value 0 along the ray), p ≥ 0 summing to 1 over each "
-          "entry's keys for every draw (stronger than almost surely: a fact about the op producing input 0, which no "
-          "certificate carries; AbsInt.attend_rows_softmax discharges it for an Ops.softmaxRow row); the reads' "
-          "squares average to at most CK ms(v) for the values and Cw ms(p) for the probabilities (each value entry "
-          "read by at most CK od/d_v slots); a probability law, the output nonempty. No Ops op for attend's layout is "
-          "modelled: the slots are any such layout.",
+          "Σ_k p_k v_k over K ≤ CK keys (the rule's keys of value 0 along the ray), its K slots reading, in order, "
+          "one row of the rows input 0's certificate carries (its law's rows L: K entries per row; else the fact is "
+          "missing and the transfer UNKNOWN), so p ≥ 0 summing to 1 over each entry's keys for every draw beyond "
+          "N0_p; the reads' squares average to at most CK ms(v) for the values and Cw ms(p) for the probabilities "
+          "(each value entry read by at most CK od/d_v slots); a probability law, the output nonempty. No Ops op for "
+          "attend's layout is modelled: the slots are any such layout.",
           "Exponent the rule's in either branch (ATTEND_MEAN_PLUS_NOISE: its noise term keys/2 + weight + noise "
           "dominates ξ_v, keys being 0 and the probabilities' exponent ≥ 0 since E ms(p) ≥ 1/(CK Cw)). Upper only: "
           f"hi = CK hi_v ((Σ_k p_k v_k)² ≤ Σ_k v_k², Jensen), N0 the inputs' max. {_CONVEX_NOT_MAX} No law; deps "
           "the inputs'.",
           "attend_coherent_bound_identity_holds depthmix_convex_bound_identity_holds",
-          pre="Pre.attendFixed", params=("(CK Cw : ℝ)",), proved_by="AbsInt.attend_kindSound", needs="as_bound"),
+          pre="Pre.attendFixed", params=("(CK Cw : ℝ)",), proved_by="AbsInt.attend_kindSound"),
     _init("depth_read_convex", "depth_read", "Mix",
           "At most two inputs (the op's input sizes: the stack and the partial): each output entry Ops.attend, over "
           "slots reading input entries, of any weights ≥ 0 summing to at most 1 for every draw and measurable in the "
@@ -423,6 +429,16 @@ INIT: tuple[Obligation, ...] = (
           "node's own draws and the inputs'.",
           "depthmix_convex_bound_identity_holds",
           pre="Pre.poolFixed", params=("(load : ℕ → ℝ)",), proved_by="AbsInt.pool_kindSound"),
+    _init("softmax_fixed_keys", "softmax", "Softmax",
+          "One input, the scores, of the output's size: the executed softmax (primitives.softmax.softmax: "
+          "Ops.softmaxRow unmasked, Ops.causalSoftmaxRow causal) on each of R ≥ 1 rows of K ∈ [cK, CK] keys laid "
+          "out by a bijection ix of the entries (cK > 0), the rule's keys of value 0 along the ray; any scores; a "
+          "probability law.",
+          "Exponent −keys = 0 (SOFTMAX_UNIFORM_INIT). Every row is a probability vector for every draw, so its "
+          "squares sum to within [1/K, 1] (Cauchy–Schwarz, p ≤ 1) and ms(P) ∈ [1/K², 1/K]: two-sided hi = 1/cK, "
+          "lo = 1/CK², N0 the input's. Law: m4 = 1/cK (p⁴ ≤ p²) and rows ix. Deps the scores'.",
+          "softmax_uniform_init_identity_holds",
+          pre="Pre.softmaxFixed", params=("(cK CK : ℝ)",), proved_by="AbsInt.softmax_kindSound"),
     _init("sinkhorn_fixed_size", "sinkhorn", "Sinkhorn",
           "One input, the logits, of the output's size: Ops.sinkhorn (any iters, eps ≥ 0) on each of a nonempty "
           "batch of n × n matrices (any batch size), n ≥ 1 and the rule's rows of value 0 along the ray (n of scale "
@@ -596,19 +612,18 @@ STEP: tuple[Obligation, ...] = (
           "{concl:zero_exact}",
           pre="Pre.zeroStep", proved_by="AbsInt.zero_stepKindSound"),
     _step("concat_step", "concat", "StepShapeMore",
-          "Two parts a, b with step certificates (a changed one of the node's order k). At init, with the two parts: "
+          "Parts with step certificates (a changed one of the node's order k), any number. At init, with the parts: "
           "{hyp:concat_parts} The same concatenation at step t; for each part k = 2 or its size s_i equal to tot "
           "along the ray.",
           "Exactly E dmom_k(Δout) = Σ_i (d_i/d) E dmom_k(Δ_i); part i's share is within [c_i/Ct, C_i/ct] "
           "N^(s_i − tot), and the rule (CONCAT_FORWARD of the changes) scales its channels by N^(k(s_i − tot)/2), "
-          "the same under the precondition. Upper (C_a max(hi_a, 0) + C_b max(hi_b, 0))/ct (each channel's max "
-          "dominates either part's term); when two-sided, lower c_a lo_a/Ct if b is unchanged (the output's "
-          "channels are a's), else c_b lo_b/Ct if a is unchanged, none when both change; beyond max(N0_a, N0_b, "
-          "N0). False for k ≠ 2 and s_i < tot: k = 4, a size-1 part changed by 1 beside an unchanged size-N part "
-          "gives E dmom_4 = 1/(N + 1) against the rule's N^(−2). More than two parts in one node: not covered. "
-          "Init: {concl:concat_parts}",
+          "the same under the precondition. Upper Σ_i C_i max(hi_i, 0)/ct (each channel's max dominates every "
+          "part's term); when two-sided, lower c_i lo_i/Ct if part i is the only changed one (the output's channels "
+          "are its), none when two change; beyond the max of the inputs' thresholds and N0. False for k ≠ 2 and "
+          "s_i < tot: k = 4, a size-1 part changed by 1 beside an unchanged size-N part gives E dmom_4 = 1/(N + 1) "
+          "against the rule's N^(−2). Init: {concl:concat_parts}",
           "concat_forward_identity_holds", pre="Pre.concatStep",
-          params=("(pa pb : CatPart)", "(tot : Rules.Exp)", "(ct Ct N0 : ℝ)"), proved_by="AbsInt.concat_stepKindSound"),
+          params=("(ps : List CatPart)", "(tot : Rules.Exp)", "(ct Ct N0 : ℝ)"), proved_by="AbsInt.concat_stepKindSound"),
     _step("gain_step", "gain", "StepProduct",
           f"One input x with a step certificate (init ξ, N0_x; change channels e_c, hi_Δ, N0_Δ). At init: "
           f"{{hyp:gain_bounded}} At step t Ops.gainMul by w + U, the update's msz entries broadcast over the input's "

@@ -289,7 +289,7 @@ theorem add_lawHolds {μ : Measure Ω} {d : ℝ → ℕ} {va vb : ℝ → Ω →
     (hva : val A r ca.exp ≤ val A r m) (hvb : val A r cb.exp ≤ val A r m) (ha0 : ca.N0 ≤ N0) (hb0 : cb.N0 ≤ N0) :
     LawHolds μ d (fun N ω j => Ops.biasAdd (va N ω j) (vb N ω j)) (val A r m) N0 (addLaw [ca, cb]) := by
   simp only [Ops.biasAdd]
-  refine ⟨fun M hM N hN hN' => ?_, fun T hT => by simp [addLaw] at hT⟩
+  refine ⟨fun M hM N hN hN' => ?_, fun T hT => by simp [addLaw] at hT, fun _ h => by simp [addLaw] at h⟩
   simp only [addLaw, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hM
   obtain ⟨a, ha, b, hb, rfl⟩ := hM
   obtain ⟨ia, hla⟩ := la.1 a ha N hN (ha0.trans hN')

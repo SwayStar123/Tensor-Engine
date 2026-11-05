@@ -1,7 +1,8 @@
 /- Local soundness of the convex reads at init under `Pre/Mix.lean` (`pool`, `depth_read`, `attend` over sizes of
-   scale N^0), for any sub-probability weights measurable in the inputs and own draws (no Ops op is modelled): Jensen
-   per output entry (`depthmix_convex_bound_identity_holds`) and the slots' load give E ms(out) ≤ Σ_a load_a
-   E ms(x_a), at the rule's exponent, which dominates every loaded input's. -/
+   scale N^0), for any sub-probability weights measurable in the inputs and own draws (no Ops op is modelled;
+   attend's probabilities row-stochastic by their certificate): Jensen per output entry
+   (`depthmix_convex_bound_identity_holds`) and the slots' load give E ms(out) ≤ Σ_a load_a E ms(x_a), at the rule's
+   exponent, which dominates every loaded input's. -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Data.List.GetD
 import TensorEngine.AbsInt.Obligation
@@ -157,8 +158,8 @@ theorem inputs_getD_vals (ins : Inputs Ω) (N : ℝ) (ω : Ω) (a : ℕ) :
 omit [MeasurableSpace Ω] in
 /-- A convex read's output mean square is at most `Σ_a load_a ms(x_a)`, every draw. -/
 theorem convexExec_ms_le {od K : ℝ → ℕ} {slot : ℝ → ℕ → ℕ → Option (ℕ × ℕ)}
-    {wt : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ} {load : ℕ → ℝ} {ins : Inputs Ω} (hw : SubProb od K wt ins)
-    (hL : SlotLoad od K slot load ins) {N : ℝ} (hN : 1 ≤ N) (ω : Ω) :
+    {wt : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ} {load : ℕ → ℝ} {ins : Inputs Ω} {N : ℝ}
+    (hw : SubProbAt od K wt ins N) (hL : SlotLoad od K slot load ins) (hN : 1 ≤ N) (ω : Ω) :
     ms (od N) (convexExec od K slot wt N ω (ins.vals.map (· N ω))) ≤
       ∑ a ∈ Finset.range ins.dims.length, load a * ms ((ins.dims.getD a 0) N) ((ins.vals.getD a 0) N ω) := by
   have h := (hL N hN).2 (ins.vals.map (· N ω))
@@ -167,7 +168,7 @@ theorem convexExec_ms_le {od K : ℝ → ℕ} {slot : ℝ → ℕ → ℕ → Op
   rw [ms, Finset.sum_range]
   refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg _)
   simp only [convexExec, i.2, ite_true]
-  obtain ⟨h0, h1⟩ := hw N hN ω i i.2
+  obtain ⟨h0, h1⟩ := hw ω i i.2
   exact attend_sq_le_sum_sq (fun k => h0 k k.2) h1
 
 omit [MeasurableSpace Ω] in
@@ -207,18 +208,22 @@ theorem concF_getD {μ : Measure Ω} {ins : Inputs Ω} {cs : List Cert} (hlen : 
   rw [List.getD_eq_getElem _ _ hd, List.getD_eq_getElem _ _ (hlen ▸ hd)]
   simpa using this
 
-/-- **A convex read is locally sound** wherever the rule's exponent dominates every loaded input's:
-    E ms(out) ≤ Σ_a load_a E ms(x_a) ≤ (Σ_a load_a hi_a) N^(2 val e) beyond the inputs' thresholds (upper only, any
-    joint law); no law fact, the sources the node's own draws and its inputs'. -/
+/-- **A convex read is locally sound** wherever its weights are sub-probability beyond the inputs' thresholds (`hw`)
+    and the rule's exponent dominates every loaded input's: E ms(out) ≤ Σ_a load_a E ms(x_a) ≤ (Σ_a load_a hi_a)
+    N^(2 val e) beyond the inputs' thresholds (upper only, any joint law); no law fact, the sources the node's own
+    draws and its inputs'. -/
 theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ} {slot : ℝ → ℕ → ℕ → Option (ℕ × ℕ)}
     {wt : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ} {n : Node Ω} {μ : Measure Ω} {ins : Inputs Ω} {od : ℝ → ℕ}
     (hcr : ConvexRead load K slot wt S n ins od)
+    (hw : ∀ cs, List.Forall₂ (fun t c => ConcF A r asm S μ t.1 t.2 c) (ins.dims.zip ins.vals) cs →
+      n.missingFact cs = none → (∀ c ∈ cs, ∀ s ∈ c.stated, asm s) → ∀ N : ℝ, 1 ≤ N →
+      cs.foldr (fun (c : Cert) (t : ℝ) => max c.N0 t) 0 ≤ N → SubProbAt od K wt ins N)
     (hdom : ∀ cs e, List.Forall₂ (fun t c => ConcF A r asm S μ t.1 t.2 c) (ins.dims.zip ins.vals) cs →
-      (∀ c ∈ cs, ∀ s ∈ c.stated, asm s) → n.rule.rule (cs.map (·.exp)) = some e →
+      n.missingFact cs = none → (∀ c ∈ cs, ∀ s ∈ c.stated, asm s) → n.rule.rule (cs.map (·.exp)) = some e →
       ∀ a (ha : a < cs.length), load a ≠ 0 → val A r cs[a].exp ≤ val A r e) :
     n.LocalSound A r asm S μ ins od := by
-  obtain ⟨-, hlen, hload, hexec, hκ, hlaw, hw, hL, hWsrc, hWm⟩ := hcr
-  intro cs c hcs _ hc
+  obtain ⟨-, hlen, hload, hexec, hκ, hlaw, hL, hWsrc, hWm⟩ := hcr
+  intro cs c hcs hmiss hc
   obtain ⟨hlc, hin⟩ := concF_getD hlen hcs
   unfold Node.certify at hc
   split at hc
@@ -255,13 +260,14 @@ theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ} {slot : ℝ
         Integrable (fun ω => ∑ a ∈ Finset.range ins.dims.length,
           load a * ms ((ins.dims.getD a 0) N) ((ins.vals.getD a 0) N ω)) μ := fun N hN hN0 =>
       integrable_finsetSum _ fun a ha => ((hfa hs a (Finset.mem_range.mp ha)).1 N hN hN0).const_mul _
-    have hle : ∀ N : ℝ, 1 ≤ N → ∀ ω, ms (od N) (convexExec od K slot wt N ω (ins.vals.map (· N ω))) ≤
-        ∑ a ∈ Finset.range ins.dims.length, load a * ms ((ins.dims.getD a 0) N) ((ins.vals.getD a 0) N ω) :=
-      fun N hN ω => convexExec_ms_le hw hL hN ω
+    have hle : ∀ N : ℝ, 1 ≤ N → cs.foldr (fun (c : Cert) (t : ℝ) => max c.N0 t) 0 ≤ N → ∀ ω,
+        ms (od N) (convexExec od K slot wt N ω (ins.vals.map (· N ω))) ≤
+          ∑ a ∈ Finset.range ins.dims.length, load a * ms ((ins.dims.getD a 0) N) ((ins.vals.getD a 0) N ω) :=
+      fun N hN hN0 ω => convexExec_ms_le (hw cs hcs hmiss hs N hN hN0) hL hN ω
     have hint : ∀ N : ℝ, 1 ≤ N → cs.foldr (fun (c : Cert) (t : ℝ) => max c.N0 t) 0 ≤ N →
         Integrable (fun ω => ms (od N) (convexExec od K slot wt N ω (ins.vals.map (· N ω)))) μ := fun N hN hN0 =>
       (hI N hN hN0).mono' (measurable_ms (hmeas hs N hN)).aestronglyMeasurable
-        (Filter.Eventually.of_forall fun ω => by rw [Real.norm_of_nonneg (ms_nonneg _ _)]; exact hle N hN ω)
+        (Filter.Eventually.of_forall fun ω => by rw [Real.norm_of_nonneg (ms_nonneg _ _)]; exact hle N hN hN0 ω)
     have hM : ∀ N, (n.κ cs).2.2 ≤ N → cs.foldr (fun (c : Cert) (t : ℝ) => max c.N0 t) 0 ≤ N := fun N h => by
       rw [hκ] at h
       exact h
@@ -271,7 +277,7 @@ theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ} {slot : ℝ
     simp only [Cert.of, hκ, convexκ] at hN0 ⊢
     calc ems μ od (fun N ω => convexExec od K slot wt N ω (ins.vals.map (· N ω))) N
         ≤ ∫ ω, ∑ a ∈ Finset.range ins.dims.length, load a * ms ((ins.dims.getD a 0) N) ((ins.vals.getD a 0) N ω) ∂μ :=
-          integral_mono (hint N hN hN0) (hI N hN hN0) (hle N hN)
+          integral_mono (hint N hN hN0) (hI N hN hN0) (hle N hN hN0)
       _ = ∑ a ∈ Finset.range ins.dims.length, load a * ems μ (ins.dims.getD a 0) (ins.vals.getD a 0) N := by
           rw [integral_finsetSum _ fun a ha => ((hfa hs a (Finset.mem_range.mp ha)).1 N hN hN0).const_mul _]
           exact Finset.sum_congr rfl fun a _ => integral_const_mul _ _
@@ -285,7 +291,7 @@ theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ} {slot : ℝ
           exact mul_le_mul_of_nonneg_left
             ((hh.2 N hN (((le_foldr_max cs 0).2 _ (List.getElem_mem hac)).trans hN0)).1.trans
             (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN (by
-              linarith [hdom cs e hcs hs hrule a hac h0])) (hh.hi_nonneg (ems_nonneg _ _ _)))) (hload a)
+              linarith [hdom cs e hcs hmiss hs hrule a hac h0])) (hh.hi_nonneg (ems_nonneg _ _ _)))) (hload a)
       _ = _ := by rw [Finset.sum_mul]
   · have hs := hst hasm
     refine ⟨by simp only [Cert.of, hlaw]; exact lawHolds_unknown _ _ _ _ _, ?_, fun N hN => hmeas hs N hN⟩
@@ -307,8 +313,8 @@ theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ} {slot : ℝ
     sub-probability weights, at the rule's exponent (claims.CONVEX_MEAN_PLUS_NOISE, which dominates the values' for a
     block of value 0, in every branch), upper constant `load_0 hi_x`, any joint law of weights and values. -/
 theorem pool_kindSound (load : ℕ → ℝ) : KindSound "pool" (Pre.poolFixed (Ω := Ω) load) := by
-  intro A r hr asm S n μ ins od hk ⟨⟨K, slot, wt, hcr⟩, hload, hlen, b, hb, hb0⟩
-  refine convexRead_localSound hcr fun cs e hcs _ hrule a ha hla => ?_
+  intro A r hr asm S n μ ins od hk ⟨⟨K, slot, wt, hcr, hsub⟩, hload, hlen, b, hb, hb0⟩
+  refine convexRead_localSound hcr (fun _ _ _ _ N hN _ => hsub N hN) fun cs e hcs _ _ hrule a ha hla => ?_
   obtain ⟨hlc, -⟩ := concF_getD hcr.2.1 hcs
   obtain rfl : a = 0 := by_contra fun h => hla (hload a h)
   obtain ⟨x, z, rfl⟩ : ∃ x z, cs = [x, z] := by
@@ -320,8 +326,8 @@ theorem pool_kindSound (load : ℕ → ℝ) : KindSound "pool" (Pre.poolFixed (�
     stack and partial by any sub-probability weights, at the rule's exponent (it dominates every input's for a depth of value 0, in every
     branch: a coherent average, a uniform or a random pseudo-query), upper constant `Σ_a load_a hi_a`. -/
 theorem depthRead_kindSound (load : ℕ → ℝ) : KindSound "depth_read" (Pre.depthReadFixed (Ω := Ω) load) := by
-  intro A r hr asm S n μ ins od hk ⟨⟨K, slot, wt, hcr⟩, hsizes, hlen, δ, hδ, hδ0⟩
-  refine convexRead_localSound hcr fun cs e hcs _ hrule a ha _ => ?_
+  intro A r hr asm S n μ ins od hk ⟨⟨K, slot, wt, hcr, hsub⟩, hsizes, hlen, δ, hδ, hδ0⟩
+  refine convexRead_localSound hcr (fun _ _ _ _ N hN _ => hsub N hN) fun cs e hcs _ _ hrule a ha _ => ?_
   obtain ⟨hlc, -⟩ := concF_getD hcr.2.1 hcs
   exact depthRead_rule_val hr hk hcr.1 hδ hδ0 (by simp [hsizes, hlc]) (by simp [hlc, hlen]) hrule _
     (List.mem_map_of_mem (List.getElem_mem ha))
@@ -356,38 +362,64 @@ theorem attend_weights_lower {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ �
         exact mul_le_mul_of_nonneg_left (one_div_le_one_div_of_le hKp hK) hodp.le
     _ ≤ _ := Finset.sum_le_sum fun i _ => hrow i i.2
 
-omit [MeasurableSpace Ω] in
-/-- `Pre.attendFixed`'s row sums for probabilities an executed `Ops.softmaxRow` produces: if input 0's entry at
-    `wslot N i k` is entry `k` of the softmax of a row of `K N ≥ 1` logits, every row sums to 1 for every draw. -/
-theorem attend_rows_softmax {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ → ℕ} {p : ℝ → Ω → ℕ → ℝ} {N : ℝ} (hK : 0 < K N)
-    (z : Ω → ℕ → Fin (K N) → ℝ)
-    (hp : ∀ ω, ∀ i < od N, ∀ k : Fin (K N), p N ω (wslot N i k) = Ops.softmaxRow (z ω i) k) :
-    ∀ ω, ∀ i < od N, ∑ k : Fin (K N), p N ω (wslot N i k) = 1 := fun ω i hi => by
-  simp only [hp ω i hi]
-  exact (Ops.softmaxRow_prob hK (z ω i)).2
+/-- Probabilities certified row-stochastic as attend reads them (`RowsTie`, `Law.rows`), beyond their threshold:
+    each output entry's weights are nonnegative and sum to 1, every draw. -/
+theorem rowsTie_sum {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ → ℕ} {cw : Cert} {cs : List Cert} (hcs : cs.head? = some cw)
+    (ht : RowsTie od K wslot cs) {μ : Measure Ω} {d : ℝ → ℕ} {p : ℝ → Ω → ℕ → ℝ} {e : ℝ}
+    (hl : LawHolds μ d p e cw.N0 cw.law) {N : ℝ} (hN : 1 ≤ N) (hN0 : cw.N0 ≤ N) (ω : Ω) :
+    ∀ i < od N, (∀ k < K N, 0 ≤ p N ω (wslot N i k)) ∧ ∑ k : Fin (K N), p N ω (wslot N i k) = 1 := by
+  obtain ⟨c, w, hc, hw, htie⟩ := ht
+  obtain rfl : c = cw := Option.some.inj (hc.symm.trans hcs)
+  obtain ⟨hK, hrow⟩ := htie N hN
+  intro i hi
+  obtain ⟨ρ, hρ, hslot⟩ := hrow i hi
+  obtain ⟨hnn, hsum⟩ := hl.2.2 w hw N hN hN0 ω ρ hρ
+  refine ⟨fun k hk => by rw [hslot k hk]; exact (hnn k (hK ▸ hk)).2, ?_⟩
+  rw [Finset.sum_congr rfl fun (k : Fin (K N)) _ => congrArg (p N ω) (hslot k k.2),
+    ← Finset.sum_range fun k => p N ω (w.pos N ρ k), ← hK]
+  exact hsum
 
 /-- **`attend` over keys of scale `N^0` is sound at init** (`Pre.attendFixed CK Cw`): the convex read of the values
-    by the probabilities (any joint law of the two), upper constant `CK hi_v`, at the rule's exponent
-    (claims.ATTEND_MEAN_PLUS_NOISE in either branch: its noise term `keys/2 + weight + noise` dominates the values'
-    since the keys' value is 0 and the probabilities' exponent is ≥ 0, their mean square being ≥ 1/(CK Cw)). -/
+    by the probabilities (any joint law of the two), row-stochastic by their certificate, upper constant `CK hi_v`,
+    at the rule's exponent (claims.ATTEND_MEAN_PLUS_NOISE in either branch: its noise term `keys/2 + weight + noise`
+    dominates the values' since the keys' value is 0 and the probabilities' exponent is ≥ 0, their mean square being
+    ≥ 1/(CK Cw)). -/
 theorem attend_kindSound (CK Cw : ℝ) : KindSound "attend" (Pre.attendFixed (Ω := Ω) CK Cw) := by
-  intro A r hr asm S n μ ins od hk ⟨K, slot, wslot, hcr, hlen, hμ, kx, hkx, hkx0, hb⟩
-  refine convexRead_localSound hcr fun cs e hcs hasm hrule a ha hla => ?_
+  intro A r hr asm S n μ ins od hk ⟨K, slot, wslot, hcr, hlen, hμ, hmiss, kx, hkx, hkx0, hb⟩
+  -- the probabilities' rows, from their certificate, beyond its threshold
+  have hrows : ∀ cs, List.Forall₂ (fun t c => ConcF A r asm S μ t.1 t.2 c) (ins.dims.zip ins.vals) cs →
+      n.missingFact cs = none → (∀ c ∈ cs, ∀ s ∈ c.stated, asm s) → ∃ cw cv, cs = [cw, cv] ∧
+        ∀ N : ℝ, 1 ≤ N → cw.N0 ≤ N → ∀ ω, ∀ i < od N, (∀ k < K N, 0 ≤ (ins.vals.getD 0 0) N ω (wslot N i k)) ∧
+          ∑ k : Fin (K N), (ins.vals.getD 0 0) N ω (wslot N i k) = 1 := fun cs hcs hm hasm => by
+    obtain ⟨hlc, hin⟩ := concF_getD hcr.2.1 hcs
+    obtain ⟨cw, cv, rfl⟩ : ∃ cw cv, cs = [cw, cv] := by
+      match cs, hlc.trans hlen with
+      | [x, z], _ => exact ⟨x, z, rfl⟩
+    have ht : RowsTie od K wslot [cw, cv] := by
+      rw [hmiss, rowsMissing] at hm
+      by_contra h
+      simp [h] at hm
+    exact ⟨cw, cv, rfl, fun N hN hN0 ω => rowsTie_sum rfl ht ((hin 0 (by simp)).2 (hasm cw (by simp))).1 hN hN0 ω⟩
+  refine convexRead_localSound hcr (fun cs hcs hm hasm N hN hN0 ω i hi => ?_)
+    fun cs e hcs hm hasm hrule a ha hla => ?_
+  · obtain ⟨cw, cv, rfl, hsum⟩ := hrows cs hcs hm hasm
+    obtain ⟨h0, h1⟩ := hsum N hN (le_max_left _ _ |>.trans hN0) ω i hi
+    simp only [inputs_getD_vals]
+    exact ⟨h0, h1.le⟩
+  obtain ⟨cw, cv, rfl, hsum⟩ := hrows cs hcs hm hasm
   obtain ⟨hlc, hin⟩ := concF_getD hcr.2.1 hcs
   obtain rfl : a = 1 := by_contra fun h => hla (ite_eq_right_iff.mpr fun h1 => absurd h1 h)
-  obtain ⟨cw, cv, rfl⟩ : ∃ cw cv, cs = [cw, cv] := by
-    match cs, hlc.trans hlen with
-    | [x, z], _ => exact ⟨x, z, rfl⟩
   have hv := attend_rule_val (A := A) hr hk hcr.1 hkx hrule
   obtain ⟨hint, hh⟩ := (hin 0 (by simp)).1 (hasm cw (by simp))
   have hCK : 0 < 1 / CK := by
-    obtain ⟨hod, hK, hsum, -⟩ := hb 1 le_rfl
+    obtain ⟨hod, hK, -⟩ := hb (max 1 cw.N0) (le_max_left _ _)
     obtain ⟨ω⟩ : Nonempty Ω := nonempty_of_isProbabilityMeasure μ
-    exact one_div_pos.mpr (lt_of_lt_of_le (Nat.cast_pos.mpr (attend_keys_pos hod hsum ω)) hK)
+    exact one_div_pos.mpr (lt_of_lt_of_le (Nat.cast_pos.mpr (attend_keys_pos hod
+      (fun ω i hi => (hsum _ (le_max_left _ _) (le_max_right _ _) ω i hi).2) ω)) hK)
   have hw0 : 0 ≤ val A r cw.exp := by
     refine exp_nonneg_of_lower (C := Cw * cw.hi) (N0 := cw.N0) hCK fun N hN hN0 => ?_
-    obtain ⟨hod, hK, hsum, hload⟩ := hb N hN
-    have hlow := attend_weights_lower hod hK hsum hload
+    obtain ⟨hod, hK, hload⟩ := hb N hN
+    have hlow := attend_weights_lower hod hK (fun ω i hi => (hsum N hN hN0 ω i hi).2) hload
     have hE : 1 / CK ≤ Cw * ems μ (ins.dims.getD 0 0) (ins.vals.getD 0 0) N := by
       rw [ems, ← integral_const_mul]
       calc 1 / CK = ∫ _ω, 1 / CK ∂μ := by simp

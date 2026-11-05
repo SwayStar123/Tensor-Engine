@@ -170,7 +170,7 @@ theorem actOffset_holds {fn : String} (w : ActOffsetMoments fn) {μ : Measure Ω
     have := w.c_nonneg
     gcongr <;> exact hle
   · obtain ⟨T, hg, rfl⟩ := Option.map_eq_some_iff.mp hl
-    obtain ⟨ρ, hρ⟩ := hlaw.2 T hg N hN hN0
+    obtain ⟨ρ, hρ⟩ := hlaw.2.1 T hg N hN hN0
     have hd0 : (0 : ℝ) < d N := Nat.cast_pos.mpr (hd N hN)
     have hφ := fun i (hi : i < d N) => (hρ i hi).1
     have hP : ∀ i < d N, IsProbabilityMeasure (gaussMix (ρ i)) := fun i hi =>

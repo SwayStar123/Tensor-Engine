@@ -14,6 +14,7 @@ import TensorEngine.AbsInt.Pre.Product
 import TensorEngine.AbsInt.Pre.Reduce
 import TensorEngine.AbsInt.Pre.ShapeInit
 import TensorEngine.AbsInt.Pre.Sinkhorn
+import TensorEngine.AbsInt.Pre.Softmax
 
 namespace TensorEngine.AbsInt
 
@@ -170,7 +171,10 @@ def obl_lerp_deterministic : Prop :=
     Ops.concat2 nested over the parts, laid out by a bijection of the entries. Conclusion: Exponent max_i (a_i +
     s_i/2 − tot/2) (CONCAT_FORWARD). Exact: E ms = Σ_i d_i E ms(x_i) / d; hi = Σ_i C_i hi_i / ct, lo the sum of
     c_i lo_i / Ct over the parts whose term is componentwise ≥ every part's (`termsLo`), N0 = the max of the
-    inputs' and N0. No law; deps the union. Local. -/
+    inputs' and N0. Law (`concatLaw`, every part having the fact): entry fourth moment Σ_i C_i M_i / ct (M_i part
+    i's, m4 or 3 max(T_i, 0) hi_i; exactly E ms4 = Σ_i d_i E ms4(x_i) / d) where each 4 a_i + s_i − tot ≤ 4 a_j +
+    2 s_j − 2 tot for some j (≤ 4 times the output's exponent); Gaussian-mixture ratio max_i max(T_i, 0) where
+    each a_i ≤ some part's term (each entry is some part's). Deps the union. Local. -/
 def obl_concat_parts : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (ps : List CatPart) (tot : Rules.Exp) (ct Ct N0 : ℝ),
     KindSound (Ω := Ω) "concat" (Pre.concatParts ps tot ct Ct N0)
@@ -236,18 +240,16 @@ def obl_norm_eps_dominated : Prop :=
     KindSound (Ω := Ω) "norm" (Pre.normEpsDominated C l2)
 
 /-- `attend_coherent`: Hypotheses: Ops.attend of the values (input 1) by the probabilities (input 0), any joint
-    law: each output entry Σ_k p_k v_k over K ≤ CK keys (the rule's keys of value 0 along the ray), p ≥ 0 summing
-    to 1 over each entry's keys for every draw (stronger than almost surely: a fact about the op producing input
-    0, which no certificate carries; AbsInt.attend_rows_softmax discharges it for an Ops.softmaxRow row); the
-    reads' squares average to at most CK ms(v) for the values and Cw ms(p) for the probabilities (each value entry
-    read by at most CK od/d_v slots); a probability law, the output nonempty. No Ops op for attend's layout is
-    modelled: the slots are any such layout. Conclusion: Exponent the rule's in either branch
-    (ATTEND_MEAN_PLUS_NOISE: its noise term keys/2 + weight + noise dominates ξ_v, keys being 0 and the
-    probabilities' exponent ≥ 0 since E ms(p) ≥ 1/(CK Cw)). Upper only: hi = CK hi_v ((Σ_k p_k v_k)² ≤ Σ_k v_k²,
-    Jensen), N0 the inputs' max. Not max_k hi_k: X, Y iid uniform on {0, √2} (E X² = 1), weights the indicator of
-    the larger, give E max(X², Y²) = 3/2 > 1. No law; deps the inputs'. Needs: as_bound: an almost-sure bound on
-    an input (a conditional variance, a range, a norm window, column sums): certificates bound expectations, gmix
-    a moment ratio. -/
+    law: each output entry Σ_k p_k v_k over K ≤ CK keys (the rule's keys of value 0 along the ray), its K slots
+    reading, in order, one row of the rows input 0's certificate carries (its law's rows L: K entries per row;
+    else the fact is missing and the transfer UNKNOWN), so p ≥ 0 summing to 1 over each entry's keys for every
+    draw beyond N0_p; the reads' squares average to at most CK ms(v) for the values and Cw ms(p) for the
+    probabilities (each value entry read by at most CK od/d_v slots); a probability law, the output nonempty. No
+    Ops op for attend's layout is modelled: the slots are any such layout. Conclusion: Exponent the rule's in
+    either branch (ATTEND_MEAN_PLUS_NOISE: its noise term keys/2 + weight + noise dominates ξ_v, keys being 0 and
+    the probabilities' exponent ≥ 0 since E ms(p) ≥ 1/(CK Cw)). Upper only: hi = CK hi_v ((Σ_k p_k v_k)² ≤ Σ_k
+    v_k², Jensen), N0 the inputs' max. Not max_k hi_k: X, Y iid uniform on {0, √2} (E X² = 1), weights the
+    indicator of the larger, give E max(X², Y²) = 3/2 > 1. No law; deps the inputs'. Local. -/
 def obl_attend_coherent : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (CK Cw : ℝ),
     KindSound (Ω := Ω) "attend" (Pre.attendFixed CK Cw)
@@ -276,6 +278,17 @@ def obl_depth_read_convex : Prop :=
 def obl_pool_fixed_any : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (load : ℕ → ℝ),
     KindSound (Ω := Ω) "pool" (Pre.poolFixed load)
+
+/-- `softmax_fixed_keys`: Hypotheses: One input, the scores, of the output's size: the executed softmax
+    (primitives.softmax.softmax: Ops.softmaxRow unmasked, Ops.causalSoftmaxRow causal) on each of R ≥ 1 rows of K
+    ∈ [cK, CK] keys laid out by a bijection ix of the entries (cK > 0), the rule's keys of value 0 along the ray;
+    any scores; a probability law. Conclusion: Exponent −keys = 0 (SOFTMAX_UNIFORM_INIT). Every row is a
+    probability vector for every draw, so its squares sum to within [1/K, 1] (Cauchy–Schwarz, p ≤ 1) and ms(P) ∈
+    [1/K², 1/K]: two-sided hi = 1/cK, lo = 1/CK², N0 the input's. Law: m4 = 1/cK (p⁴ ≤ p²) and rows ix. Deps the
+    scores'. Local. -/
+def obl_softmax_fixed_keys : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (cK CK : ℝ),
+    KindSound (Ω := Ω) "softmax" (Pre.softmaxFixed cK CK)
 
 /-- `sinkhorn_fixed_size`: Hypotheses: One input, the logits, of the output's size: Ops.sinkhorn (any iters, eps ≥
     0) on each of a nonempty batch of n × n matrices (any batch size), n ≥ 1 and the rule's rows of value 0 along

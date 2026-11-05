@@ -80,7 +80,7 @@ theorem memLp_entry {μ : Measure Ω} {d : ℕ} {v : Ω → ℕ → ℝ} (hms : 
 theorem centred_of_gmix {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {e N0 T : ℝ} {L : Law}
     (h : LawHolds μ d v e N0 L) (hT : L.gmix = some T) {N : ℝ} (hN : 1 ≤ N) (hN0 : N0 ≤ N) :
     ∀ j < d N, ∫ ω, v N ω j ∂μ = 0 := by
-  obtain ⟨ρ, hρ⟩ := h.2 T hT N hN hN0
+  obtain ⟨ρ, hρ⟩ := h.2.1 T hT N hN hN0
   exact fun j hj => integral_gaussMix_eq_zero (hρ j hj).1
 
 /-- The sum of a list of integrable functions: integrable, of the sum of their integrals. -/
@@ -98,11 +98,11 @@ theorem integral_list_sum {α : Type*} {μ : Measure Ω} (l : List α) (f : α �
 /-- Law facts at an exponent value hold at any larger one. -/
 theorem lawHolds_raise {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {e e' N0 : ℝ} {L : Law}
     (h : LawHolds μ d v e N0 L) (hle : e ≤ e') : LawHolds μ d v e' N0 L := by
-  refine ⟨fun M hM N hN hN0 => ?_, fun T hT N hN hN0 => ?_⟩
+  refine ⟨fun M hM N hN hN0 => ?_, fun T hT N hN hN0 => ?_, h.2.2⟩
   · obtain ⟨hi, h4⟩ := h.1 M hM N hN hN0
     exact ⟨hi, h4.trans (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN (by linarith))
       (m4_nonneg h hM))⟩
-  · obtain ⟨ρ, hρ⟩ := h.2 T hT N hN hN0
+  · obtain ⟨ρ, hρ⟩ := h.2.1 T hT N hN hN0
     have hmono : ENNReal.ofReal (T * N ^ (2 * e)) ≤ ENNReal.ofReal (T * N ^ (2 * e')) := by
       rcases le_or_gt 0 T with hT0 | hT0
       · exact ENNReal.ofReal_le_ofReal

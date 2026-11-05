@@ -6,6 +6,7 @@ import TensorEngine.AbsInt.Kinds.Mix
 import TensorEngine.AbsInt.Kinds.MixWitness
 import TensorEngine.AbsInt.Kinds.Product
 import TensorEngine.AbsInt.Kinds.Sinkhorn
+import TensorEngine.AbsInt.Kinds.Softmax
 import TensorEngine.AbsInt.Kinds.StepProduct
 import TensorEngine.AbsInt.Kinds.StepProductWitness
 import TensorEngine.AbsInt.Kinds.StepShapeMore
@@ -94,6 +95,9 @@ theorem absint_witness_catnorm_identity_holds : absint_witness_catnorm_identity 
 theorem absint_witness_attn_prefix_identity_holds : absint_witness_attn_prefix_identity :=
   AbsInt.absint_witness_attn_prefix
 
+theorem absint_witness_parallel_identity_holds : absint_witness_parallel_identity :=
+  AbsInt.absint_witness_parallel
+
 theorem obl_act_offset_identity_holds : obl_act_offset_identity :=
   fun _ _ _ w => AbsInt.actOffset_kindSound w
 
@@ -138,6 +142,9 @@ theorem obl_depth_read_convex_identity_holds : obl_depth_read_convex_identity :=
 
 theorem obl_pool_fixed_any_identity_holds : obl_pool_fixed_any_identity :=
   fun _ _ load => AbsInt.pool_kindSound load
+
+theorem obl_softmax_fixed_keys_identity_holds : obl_softmax_fixed_keys_identity :=
+  fun _ _ cK CK => AbsInt.softmax_kindSound cK CK
 
 theorem obl_sinkhorn_fixed_size_identity_holds : obl_sinkhorn_fixed_size_identity :=
   fun _ _ n iters eps => AbsInt.sinkhorn_kindSound n iters eps
@@ -185,7 +192,7 @@ theorem obl_zero_step_identity_holds : obl_zero_step_identity :=
   fun _ _ => AbsInt.zero_stepKindSound
 
 theorem obl_concat_step_identity_holds : obl_concat_step_identity :=
-  fun _ _ pa pb tot ct Ct N0 => AbsInt.concat_stepKindSound pa pb tot ct Ct N0
+  fun _ _ ps tot ct Ct N0 => AbsInt.concat_stepKindSound ps tot ct Ct N0
 
 theorem obl_gain_step_identity_holds : obl_gain_step_identity :=
   fun _ _ w cHi cLo N0 => AbsInt.gain_step_kindSound w cHi cLo N0

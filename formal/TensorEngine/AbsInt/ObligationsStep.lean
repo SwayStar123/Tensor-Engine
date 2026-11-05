@@ -138,23 +138,26 @@ def obl_zero_step : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     StepKindSound (Ω := Ω) "zero" Pre.zeroStep
 
-/-- `concat_step`: Hypotheses: Two parts a, b with step certificates (a changed one of the node's order k). At
-    init, with the two parts: Any law; parts ps (the engine's input sizes s_i, the dominant one tot) of sizes d_i
-    ∈ [c_i, C_i] N^(s_i) (c_i > 0), the output's d ∈ [ct, Ct] N^tot (ct > 0) and nonempty beyond N0; Ops.concat2
+/-- `concat_step`: Hypotheses: Parts with step certificates (a changed one of the node's order k), any number. At
+    init, with the parts: Any law; parts ps (the engine's input sizes s_i, the dominant one tot) of sizes d_i ∈
+    [c_i, C_i] N^(s_i) (c_i > 0), the output's d ∈ [ct, Ct] N^tot (ct > 0) and nonempty beyond N0; Ops.concat2
     nested over the parts, laid out by a bijection of the entries. The same concatenation at step t; for each part
     k = 2 or its size s_i equal to tot along the ray. Conclusion: Exactly E dmom_k(Δout) = Σ_i (d_i/d) E
     dmom_k(Δ_i); part i's share is within [c_i/Ct, C_i/ct] N^(s_i − tot), and the rule (CONCAT_FORWARD of the
-    changes) scales its channels by N^(k(s_i − tot)/2), the same under the precondition. Upper (C_a max(hi_a, 0) +
-    C_b max(hi_b, 0))/ct (each channel's max dominates either part's term); when two-sided, lower c_a lo_a/Ct if b
-    is unchanged (the output's channels are a's), else c_b lo_b/Ct if a is unchanged, none when both change;
-    beyond max(N0_a, N0_b, N0). False for k ≠ 2 and s_i < tot: k = 4, a size-1 part changed by 1 beside an
-    unchanged size-N part gives E dmom_4 = 1/(N + 1) against the rule's N^(−2). More than two parts in one node:
-    not covered. Init: Exponent max_i (a_i + s_i/2 − tot/2) (CONCAT_FORWARD). Exact: E ms = Σ_i d_i E ms(x_i) / d;
-    hi = Σ_i C_i hi_i / ct, lo the sum of c_i lo_i / Ct over the parts whose term is componentwise ≥ every part's
-    (`termsLo`), N0 = the max of the inputs' and N0. No law; deps the union. Local. -/
+    changes) scales its channels by N^(k(s_i − tot)/2), the same under the precondition. Upper Σ_i C_i max(hi_i,
+    0)/ct (each channel's max dominates every part's term); when two-sided, lower c_i lo_i/Ct if part i is the
+    only changed one (the output's channels are its), none when two change; beyond the max of the inputs'
+    thresholds and N0. False for k ≠ 2 and s_i < tot: k = 4, a size-1 part changed by 1 beside an unchanged size-N
+    part gives E dmom_4 = 1/(N + 1) against the rule's N^(−2). Init: Exponent max_i (a_i + s_i/2 − tot/2)
+    (CONCAT_FORWARD). Exact: E ms = Σ_i d_i E ms(x_i) / d; hi = Σ_i C_i hi_i / ct, lo the sum of c_i lo_i / Ct
+    over the parts whose term is componentwise ≥ every part's (`termsLo`), N0 = the max of the inputs' and N0. Law
+    (`concatLaw`, every part having the fact): entry fourth moment Σ_i C_i M_i / ct (M_i part i's, m4 or 3
+    max(T_i, 0) hi_i; exactly E ms4 = Σ_i d_i E ms4(x_i) / d) where each 4 a_i + s_i − tot ≤ 4 a_j + 2 s_j − 2 tot
+    for some j (≤ 4 times the output's exponent); Gaussian-mixture ratio max_i max(T_i, 0) where each a_i ≤ some
+    part's term (each entry is some part's). Deps the union. Local. -/
 def obl_concat_step : Prop :=
-  ∀ (Ω : Type) [MeasurableSpace Ω] (pa pb : CatPart) (tot : Rules.Exp) (ct Ct N0 : ℝ),
-    StepKindSound (Ω := Ω) "concat" (Pre.concatStep pa pb tot ct Ct N0)
+  ∀ (Ω : Type) [MeasurableSpace Ω] (ps : List CatPart) (tot : Rules.Exp) (ct Ct N0 : ℝ),
+    StepKindSound (Ω := Ω) "concat" (Pre.concatStep ps tot ct Ct N0)
 
 /-- `gain_step`: Hypotheses: One input x with a step certificate (init ξ, N0_x; change channels e_c, hi_Δ, N0_Δ).
     At init: Ops.gainMul by a deterministic gain w with every w_j² ∈ [cLo, cHi] N^(2σ) beyond N0 (cLo > 0, the

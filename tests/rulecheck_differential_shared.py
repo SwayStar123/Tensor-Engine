@@ -1339,6 +1339,8 @@ _BUILTIN_SWEEPS = {
     "mlp2_relu_muon_rank": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), OPTS["muon_rank"], Assumptions()),
     "ngpt_sphere": lambda: _final_evaluation(GRAPHS["deep_normalized_logit"](), OPTS["ngpt"], Assumptions()),
     "cat_norm_adam": lambda: _final_evaluation(M.cat_norm(), ADAM, Assumptions()),
+    # (Rules/ExamplesParallel.lean) a parallel block: RoPE, multi-query expand, window keymask, SwiGLU, LayerScale gain
+    "parallel_block_adam": lambda: _final_evaluation(M.parallel_block(), ADAM, Assumptions()),
     "slow_stream": _slow_stream_args,
     # (Rules/PreNormStack.lean, the TrainedDeep theorems) the pre-norm relu-MLP stack with Adam: alpha = 1 derived,
     # alpha = 1/2 imposed with init independent of depth (Depth-muP)

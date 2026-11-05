@@ -133,12 +133,19 @@ INIT: tuple[Open, ...] = (
           "Two-sided: lo = 1/C_n², hi = e^(8v)/c_n² (Σ e^(z_j) ≥ n e^(z̄), then E e^(2(z_j − z̄)) ≤ e^(8v)).",
           "BLOCK_SOFTMAX_WEIGHTS", needs="as_bound"),
     _init("softmax_gaussian_scores", "softmax",
-          f"Plain softmax (mask none), Ops.softmaxRow over K = n keys; {_GAUSSIAN_LOGITS} (size = keys).",
-          "Two-sided: lo = 1/C_n², hi = e^(8v)/c_n².", "SOFTMAX_UNIFORM_INIT", needs="as_bound"),
+          f"Plain softmax (mask none), Ops.softmaxRow on each of R ≥ 1 rows of K = n keys laid out by a bijection of "
+          f"the entries; {_GAUSSIAN_LOGITS} (size = keys, growing).",
+          "Two-sided: lo = 1/C_n² for any scores (each row's squares sum to ≥ 1/n: local), hi = e^(8v)/c_n² (E Σ_j "
+          "p_j² ≤ e^(8v)/n per row, the part resting on the variance bound); law rows as at keys of value 0.",
+          "SOFTMAX_UNIFORM_INIT", needs="as_bound"),
     _init("softmax_attention_scores", "softmax",
           "Scores s_j = τ n^(−1/2) ⟨W_q x, W_k x_j⟩, fresh iid N(0, 1/D) projections, ‖x‖², ‖x_j‖² ∈ [D/2, 2D] a.s.; "
-          "Ops.causalSoftmaxRow.",
-          "1/K ≤ E Σ_j p_j² ≤ C(τ)/K for n ≥ n₀; find C(τ) and n₀.", "SOFTMAX_UNIFORM_INIT", needs="as_bound"),
+          "Ops.causalSoftmaxRow over T = N^keys positions, keys growing.",
+          "Per row q (K = q + 1 unmasked keys) 1/K ≤ E Σ_j p_j² ≤ C(τ)/K for n ≥ n₀; find C(τ) and n₀. No "
+          "certificate of the tensor follows: averaging over the T causal rows gives E ms(P) ≥ H_T/T² for every "
+          "draw and any scores (H_T the harmonic number; equality at constant scores), above the rule's T^(−2) by "
+          "log T, so no constant hi exists for a causal softmax with growing keys.",
+          "SOFTMAX_UNIFORM_INIT", needs="as_bound"),
     _init("sink_softmax_bounded_sink", "sink_softmax",
           f"Sink logit deterministic, |b| ≤ B; {_GAUSSIAN_LOGITS} (n = K keys, size = keys); the key logits "
           "centred (conditional mean 0); ms over the K key weights (the sink's discarded).",
@@ -254,13 +261,6 @@ STEP: tuple[Open, ...] = (
           "(gelu_tanh), 1/4 (sigmoid), 1/2 (sqrt_softplus), so E dmom_k(Δout) ≤ c^k E dmom_k(Δ): (c^k hi_Δ, "
           "N0_Δ). Lower under the floor: lo = ℓ^k lo_Δ; else none (relu annihilates a change on its zero side).",
           "ACT_LIPSCHITZ ACT_SOFTPLUS_LIPSCHITZ", needs="as_bound"),
-    _step("concat_step_parts", "concat",
-          "More than two parts, Ops.concat2 nested at init and at step t, k = 2 or every changed part of size t (the "
-          "proved case is two parts; the n-part case is an induction over the nesting, not done).",
-          "Exactly E dmom_k(Δout) = Σ_i (m_i/M) E dmom_k(Δ_i): hi = Σ_i C_i hi_i/c_t; lo the unchanged-but-one part's "
-          "c_i lo_i/C_t. (For k > 2 and a changed part below t the rule's N^(k(s_i − t)/2) is below the exact "
-          "N^(s_i − t): refuted, not open.)",
-          "CONCAT_FORWARD"),
     _step("keymask_step_lower", "keymask",
           f"{STEP_INPUT}; the visible set V the same at init and at step t; the change's per-entry moments equal "
           "on V and off it.",

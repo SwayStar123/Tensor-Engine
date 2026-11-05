@@ -1,10 +1,11 @@
-/- Local soundness at step t of expand, keymask, rope, spatial_transform, zero and two-part concat under
+/- Local soundness at step t of expand, keymask, rope, spatial_transform, zero and concat under
    `Pre/StepShapeMore.lean`: the init part from the kind's init theorem, the change part from the generated change
    rule (expand, keymask, rope: a claim of the change `x ↦ x`; spatial_transform: `change 0`; zero: no channel;
    concat: `CONCAT_FORWARD` of each changed part) and the same executed op acting on the change. -/
 import TensorEngine.AbsInt.Kinds.Concat
 import TensorEngine.AbsInt.Kinds.ShapeInit
 import TensorEngine.AbsInt.Pre.StepShapeMore
+import TensorEngine.Proofs.RuleCheck.ChannelBridge
 
 namespace TensorEngine.AbsInt
 
@@ -293,34 +294,54 @@ theorem rope_stepKindSound : StepKindSound "rope" (Pre.ropeStep (Ω := Ω)) := b
   · rw [chanSum_shift _ 0 (fun e => by simp) hord.symm hch (by linarith)]
     simp
 
-/-! ### concat (two parts) -/
+/-! ### concat -/
 
 section rule
 
 variable {op : OpInfo} {p : Option ParamScales} {ctx : Ctx}
 
-/-- The engine's change rule of two-part `concat` (CONCAT_FORWARD of each changed part): part `i`'s channels shifted
-    to `a + s_i/2 − tot/2`. -/
-theorem concat_delta (hk : op.kind = "concat") {sa sb tot : Exp} (hs : op.inputSizes = [sa, sb])
-    (htot : dominantInputSize op = pure tot) (xs : List Exp) (a b : Option Exp) (q : Option ParamScales) (c : Ctx) :
-    delta op xs [a, b] q c = pure ((a.map (concatTerm · sa tot)).toList ++ (b.map (concatTerm · sb tot)).toList) := by
-  funext st
-  rcases a with _ | a <;> rcases b with _ | b <;>
-    simp [delta, hk, hs, htot, RuleSet.runDelta, eval, nth, need, evalArgs, claimTerms, List.range', combinations, Claim.present, Claim.exponent, Claim.termValue, Claims.CONCAT_FORWARD, Env.itemRead, Env.var,
-      Env.currentItem, concatTerm] <;> norm_num
+/-- `concat`'s change terms of one channel (`concat_eq`): one `concatTerm` per changed part. -/
+def concatChan (sizes : List Exp) (tot : Exp) (dxs : List (Option Exp)) : List Exp :=
+  ((dxs.zip sizes).filterMap fun (part, size) => part.map fun x => (x, size)).map fun q => concatTerm q.1 q.2 tot
 
-theorem concat_deltaChannels (hk : op.kind = "concat") {sa sb tot : Exp} (hs : op.inputSizes = [sa, sb])
-    (htot : dominantInputSize op = pure tot) (xs : List Exp) (a1 b1 a2 b2 a3 b3 a4 b4 : Option Exp) :
-    (deltaChannels op xs [a1, b1] [a2, b2] [a3, b3] [a4, b4] p ctx).run {} =
-      .ok ((((a1.map (concatTerm · sa tot)).toList ++ (b1.map (concatTerm · sb tot)).toList),
-        ((a2.map (concatTerm · sa tot)).toList ++ (b2.map (concatTerm · sb tot)).toList),
-        ((a3.map (concatTerm · sa tot)).toList ++ (b3.map (concatTerm · sb tot)).toList),
-        ((a4.map (concatTerm · sa tot)).toList ++ (b4.map (concatTerm · sb tot)).toList)), {}) := by
-  simp [deltaChannels, concat_delta hk hs htot]
+/-- The engine's change rule of `concat` (CONCAT_FORWARD of each changed part, `delta_concat_run`). -/
+theorem concat_deltaChannels (hk : op.kind = "concat") {tot : Exp} (htot : dominantInputSize op = pure tot)
+    (xs : List Exp) {d1 d2 d3 d4 : List (Option Exp)} (h1 : op.inputSizes.length ≤ d1.length)
+    (h2 : op.inputSizes.length ≤ d2.length) (h3 : op.inputSizes.length ≤ d3.length)
+    (h4 : op.inputSizes.length ≤ d4.length) :
+    (deltaChannels op xs d1 d2 d3 d4 p ctx).run {} = .ok ((concatChan op.inputSizes tot d1,
+      concatChan op.inputSizes tot d2, concatChan op.inputSizes tot d3, concatChan op.inputSizes tot d4), {}) := by
+  simp [deltaChannels, delta_concat_run op hk tot htot, h1, h2, h3, h4, concat_eq _ _ tot htot, concatChan]
   rfl
 
 end rule
 
+/-- `concatChan` over the parts listed with their certificates: each changed part's term. -/
+theorem concatChan_parts {β : Type*} (tot : Exp) (sel : DCert → Option Exp) (L : List (CatPart × β × StepCert)) :
+    concatChan (L.map fun x => x.1.s) tot (L.map fun x => sel x.2.2.2) =
+      L.filterMap fun x => (sel x.2.2.2).map (concatTerm · x.1.s tot) := by
+  induction L with
+  | nil => rfl
+  | cons x L ih =>
+    simp only [concatChan] at ih ⊢
+    rcases h : sel x.2.2.2 with _ | e <;> simp [h, ih]
+
+/-- An unchanged change certificate has no channel. -/
+theorem chans_of_unchanged {c : DCert} (h : c.changed = false) : c.chans = (none, none, none, none) := by
+  obtain ⟨⟨a, b, c', e⟩, _⟩ := c
+  simp only [DCert.changed, Bool.or_eq_false_iff, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at h
+  obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩ := h
+  rfl
+
+/-- When `x` is the only changed part, a channel's terms (none for unchanged parts) are `x`'s. -/
+theorem filterMap_only {α β : Type*} {L : List α} {ch : α → Bool} {x : α} (hx : L.filter ch = [x])
+    (g : α → Option β) (hg : ∀ y, ch y = false → g y = none) : L.filterMap g = (g x).toList := by
+  calc L.filterMap g = L.filterMap fun y => if ch y then g y else none :=
+        List.filterMap_congr fun y _ => by cases h : ch y <;> simp [h, hg]
+    _ = (L.filter ch).filterMap g := List.filterMap_filter.symm
+    _ = (g x).toList := by
+        rw [hx]
+        rcases h : g x <;> simp [h]
 /-- One channel's scale at order `k`, `N^(k val e)` (zero if absent). -/
 noncomputable def chanW (A : Finset String) (r : String → ℝ) (k : ℕ) (N : ℝ) (o : Option Exp) : ℝ :=
   (o.map fun e => N ^ ((k : ℝ) * val A r e)).getD 0
@@ -357,105 +378,80 @@ theorem chanW_map {k : ℕ} {N F : ℝ} {g : Exp → Exp}
     chanW A r k N (maxList (o.map g).toList) = F * chanW A r k N o := by
   rcases o with _ | e <;> simp [chanW, maxList, hg]
 
-/-- A part of `m` of the `M` entries, `m ∈ [c, C] Ns` and `M ∈ [c', C'] NT`: its share within
-    `[c/C', C/c'] Ns/NT`. -/
-theorem share_bounds {m M c C c' C' Ns NT : ℝ} (hm : c * Ns ≤ m) (hm' : m ≤ C * Ns) (hM : c' * NT ≤ M)
-    (hM' : M ≤ C' * NT) (hc : 0 ≤ c) (hc' : 0 < c') (hNs : 0 < Ns) (hNT : 0 < NT) :
-    m / M ≤ C / c' * (Ns / NT) ∧ c / C' * (Ns / NT) ≤ m / M := by
-  have hMp : 0 < M := lt_of_lt_of_le (mul_pos hc' hNT) hM
-  have hC' : 0 < C' := pos_of_mul_pos_left (hMp.trans_le hM') hNT.le
-  have h0m : 0 ≤ m := (mul_nonneg hc hNs.le).trans hm
-  constructor
-  · rw [div_mul_div_comm, div_le_div_iff₀ hMp (mul_pos hc' hNT)]
-    nlinarith [mul_le_mul hm' hM (mul_pos hc' hNT).le (by nlinarith : (0 : ℝ) ≤ C * Ns)]
-  · rw [div_mul_div_comm, div_le_div_iff₀ (mul_pos hC' hNT) hMp]
-    nlinarith [mul_le_mul hm hM' hMp.le h0m]
+/-- The lower constant of `concatκΔ`: the only changed part's. -/
+theorem concat_only_lo {β : Type*} {L : List (CatPart × β × StepCert)} {Ct l : ℝ}
+    (h : (match ((L.map (·.1)).zip (L.map (·.2.2))).filter (·.2.2.changed) with
+      | [q] => q.2.2.lo.map (q.1.c / Ct * ·)
+      | _ => none) = some l) :
+    ∃ x ∈ L, L.filter (·.2.2.2.changed) = [x] ∧ ∃ l0, x.2.2.2.lo = some l0 ∧ l = x.1.c / Ct * l0 := by
+  split at h
+  · rename_i q hq
+    rw [List.zip_map', List.filter_map, List.map_eq_singleton_iff] at hq
+    obtain ⟨x, hx, rfl⟩ := hq
+    obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact ⟨x, (List.mem_filter.mp (hx ▸ List.mem_singleton_self x)).1, hx, l0, hl0, rfl⟩
+  · simp at h
 
-omit [MeasurableSpace Ω] in
-/-- Two parts concatenated (`catExec`) through a bijection: a sum over the output's entries of `F` of two such
-    concatenations is the parts' sums. -/
-theorem sum_catExec_two {pa pb : CatPart} {od : ℝ → ℕ}
-    {σ : ∀ N, Fin (od N) → Fin ((([pa, pb].map (·.d)).map (· N)).sum)} (hσ : ∀ N, Function.Bijective (σ N)) (N : ℝ)
-    (ω : Ω) (x0 x1 y0 y1 : ℕ → ℝ) (F : ℝ → ℝ → ℝ) :
-    ∑ i ∈ Finset.range (od N), F (catExec ([pa, pb].map (·.d)) od σ N ω [x0, x1] i)
-      (catExec ([pa, pb].map (·.d)) od σ N ω [y0, y1] i) =
-      ∑ j ∈ Finset.range (pa.d N), F (x0 j) (y0 j) + ∑ j ∈ Finset.range (pb.d N), F (x1 j) (y1 j) := by
-  rw [Finset.sum_range]
-  simp only [catExec, Fin.is_lt, dite_true, Fin.eta]
-  refine (Equiv.sum_comp (Equiv.ofBijective _ (hσ N))
-    fun t => F (catN _ [x0, x1] t) (catN _ [y0, y1] t)).trans ?_
-  show ∑ t : Fin (pa.d N + (pb.d N + 0)),
-    F (Ops.concat2 (fun t : Fin (pa.d N) => x0 t) (Ops.concat2 (n := 0) (fun t : Fin (pb.d N) => x1 t) (catN [] [])) t)
-      (Ops.concat2 (fun t : Fin (pa.d N) => y0 t) (Ops.concat2 (n := 0) (fun t : Fin (pb.d N) => y1 t) (catN [] [])) t)
-    = _
-  rw [Fin.sum_univ_add, Finset.sum_range, Finset.sum_range]
-  simp only [Ops.concat2, Fin.addCases_left, Fin.addCases_right]
-  exact congrArg₂ (· + ·) rfl (Finset.sum_congr rfl fun x _ =>
-    congrArg₂ F (Fin.addCases_left (n := 0) x) (Fin.addCases_left (n := 0) x))
-
-/-- **Two-part `concat` at step t**, executed as the concatenation of `Pre.concatParts` at init and at step t: exactly
-    `dmom_k(Δ) = (m_a dmom_k(Δ_a) + m_b dmom_k(Δ_b)) / d`; part `i`'s share is `[c_i/Ct, C_i/ct] N^(s_i − tot)` (the
-    init precondition's size bounds) and the rule (`CONCAT_FORWARD` of the change) scales its channels by
-    `N^(k (s_i − tot)/2)`, the same when `k = 2` or `s_i = tot` (the precondition). Upper `(C_a hi_a⁺ + C_b hi_b⁺)/ct`
-    (each channel's max dominates either part's term); lower `c_a lo_a / Ct` when only `a` changes (the output's
-    channels are `a`'s, shifted), and symmetrically; none when both change. The init part from `concat_kindSound`. -/
-theorem concat_stepKindSound (pa pb : CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
-    StepKindSound "concat" (Pre.concatStep pa pb tot ct Ct N0 (Ω := Ω)) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨ja, ta, jb, tb, rfl, hpre, hoa, hob, hexT, hκΔ, hneeds, hpos⟩ - -
-    cs c hcs hm hc
-  obtain ⟨a, b, rfl, h0a, h0b⟩ : ∃ a b, cs = [a, b] ∧ StepConc A r asm S μ ta (.ok a) ∧
-      StepConc A r asm S μ tb (.ok b) := by
-    cases hcs with
-    | cons h1 h2 => cases h2 with
-      | cons h3 h4 => cases h4; exact ⟨_, _, rfl, h1, h3⟩
+/-- **`concat` at step t**, executed as the concatenation of `Pre.concatParts` at init and at step t: exactly
+    `dmom_k(Δ) = Σ_i (d_i/d) dmom_k(Δ_i)` (`avg_catExec`); part `i`'s share is within `[c_i/Ct, C_i/ct] N^(s_i − tot)`
+    and the rule (`CONCAT_FORWARD` of each changed part) scales its channels by `N^(k (s_i − tot)/2)`, the same when
+    `k = 2` or `s_i = tot` (the precondition). Upper `Σ_i C_i hi_i⁺/ct` (each channel's max dominates every part's
+    term); lower `c_i lo_i / Ct` when part `i` alone changes (the output's channels are its, shifted), none when two
+    do. The init part from `concat_kindSound`. -/
+theorem concat_stepKindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
+    StepKindSound "concat" (Pre.concatStep ps tot ct Ct N0 (Ω := Ω)) := by
+  rintro A r hr asm S d n μ U ins od hkind ⟨hpre, hsk, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
   have hord := order_of_missing hm
   obtain ⟨f, ch, κ, he, hfr, hk, rfl⟩ := stepCertify_eq hc
-  have hinit := step_init_list (ins := [(ja, ta), (jb, tb)])
-    (concat_kindSound [pa, pb] tot ct Ct N0 A r hr asm S n.toNode μ _ od hkind hpre) hcs
+  have hinit := step_init_list (concat_kindSound ps tot ct Ct N0 A r hr asm S n.toNode μ _ od hkind hpre) hcs
     (StepNode.missing_init hm) hfr he
   obtain ⟨σ, hdd, -, hsz, htot, hσ, hexec, -, -, -, hct, hc0, hbd⟩ := hpre
-  simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hdd hsz
-  obtain ⟨hda, hdb⟩ := hdd
-  have hca : 0 < pa.c := hc0 pa (by simp)
-  have hcb : 0 < pb.c := hc0 pb (by simp)
-  have hod : ∀ N, (od N : ℝ) = ta.dim N + tb.dim N := fun N => by
-    have h := catExec_size hσ N
-    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero] at h
-    rw [h, hda, hdb]
-    push_cast
-    rfl
+  -- the parts, their inputs and certificates as one list
+  have hlen : ps.length = ins.length := by simpa using (congrArg List.length hdd).symm
+  have hlc : ins.length = cs.length := hcs.length_eq
+  obtain ⟨L, rfl, rfl, rfl, hL⟩ : ∃ L : List (CatPart × (ℕ × Tensor Ω) × StepCert), L.map (·.1) = ps ∧
+      L.map (·.2.1) = ins ∧ L.map (·.2.2) = cs ∧ ∀ x ∈ L, StepConc A r asm S μ x.2.1.2 (.ok x.2.2) :=
+    ⟨ps.zip (ins.zip cs), List.map_fst_zip (by simp [hlen, hlc]),
+      (List.map_map ..).symm.trans ((congrArg _ (List.map_snd_zip (by simp [hlen, hlc]))).trans
+        (List.map_fst_zip (by simp [hlc]))),
+      (List.map_map ..).symm.trans ((congrArg _ (List.map_snd_zip (by simp [hlen, hlc]))).trans
+        (List.map_snd_zip (by simp [hlc]))),
+      fun x hx => (List.forall₂_iff_zip.mp hcs).2 (List.of_mem_zip hx).2⟩
+  simp only [List.map_map, Function.comp_def] at hdd hsz
+  have hdim : ∀ x ∈ L, x.2.1.2.dim = x.1.d := List.map_inj_left.mp hdd
+  have hmem : ∀ x ∈ L, x.1 ∈ L.map (·.1) := fun x hx => List.mem_map.mpr ⟨x, hx, rfl⟩
+  -- the output's channels: each changed part's, shifted (CONCAT_FORWARD)
   obtain ⟨-, tS, tL, tP, tG, de, hdc, rfl⟩ := changeNode_some he
-  simp only [List.map_cons, List.map_nil, StepCert.val] at hdc
-  rw [concat_deltaChannels hkind hsz htot] at hdc
+  simp only [List.map_map, Function.comp_def, StepCert.val] at hdc
+  rw [concat_deltaChannels hkind htot _ (by simp [hsz]) (by simp [hsz]) (by simp [hsz]) (by simp [hsz]), hsz,
+    concatChan_parts tot (·.chans.1), concatChan_parts tot (·.chans.2.1), concatChan_parts tot (·.chans.2.2.1),
+    concatChan_parts tot (·.chans.2.2.2)] at hdc
   simp only [Except.ok.injEq, Prod.mk.injEq] at hdc
   obtain ⟨⟨rfl, rfl, rfl, rfl⟩, -⟩ := hdc
   rw [hκΔ] at hk
   cases hk
   refine ⟨by simpa using hinit, fun hasm => ?_⟩
   set k := n.order
-  set T := tot
-  set sa := pa.s
-  set sb := pb.s
-  set t' : Tensor Ω := ⟨od,
-    fun N ω => n.exec N ω ([(ja, ta), (jb, tb)].map (·.2.v0 N ω)),
-    fun N ω => n.execT U N ω ([(ja, ta), (jb, tb)].map (·.2.vt N ω))⟩
-  have hst : ∀ x ∈ [a, b], ∀ s ∈ x.2.stated, asm s := fun x hx s hs => hasm s (by
-    simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_eraseDups, List.mem_append]
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-    rcases hx with rfl | rfl <;> simp [hs])
-  obtain ⟨ia, loa, ha⟩ := dconc_at h0a.2 (fun h => (hord a (by simp) h).trans hneeds) hpos (hst a (by simp))
-  obtain ⟨ib, lob, hb⟩ := dconc_at h0b.2 (fun h => (hord b (by simp) h).trans hneeds) hpos (hst b (by simp))
-  -- the exact moment of the concatenation
-  have hout : ∀ N ω, dmom k t' N ω = (ta.dim N : ℝ) / (ta.dim N + tb.dim N) * dmom k ta N ω +
-      (tb.dim N : ℝ) / (ta.dim N + tb.dim N) * dmom k tb N ω := fun N ω => by
-    have hs := sum_catExec_two hσ N ω (ta.vt N ω) (tb.vt N ω) (ta.v0 N ω) (tb.v0 N ω) fun y x => |y - x| ^ k
-    rw [← hda, ← hdb] at hs
-    simp only [t', dmom, hexT, hexec, List.map_cons, List.map_nil]
-    rw [hs, ← hod, div_mul_eq_mul_div, div_mul_eq_mul_div, mul_sum_div, mul_sum_div, ← add_div]
-  -- the rule's channels: each part's scaled by `N^(s − T)`, as the rule's shift by `(s − T)/2` at order `k`
-  have hshift : ∀ s, (k = 2 ∨ val A r s = val A r T) → ∀ N : ℝ, 0 < N → ∀ e,
-      N ^ val A r s / N ^ val A r T * N ^ ((k : ℝ) * val A r e) =
-        N ^ ((k : ℝ) * val A r (concatTerm e s T)) := fun s hs N hN e => by
+  have hst : ∀ x ∈ L, ∀ s ∈ x.2.2.2.stated, asm s := fun x hx s hs => hasm s (by
+    simp only [List.mem_eraseDups, List.mem_append, List.mem_flatMap, List.mem_map]
+    exact .inr ⟨x.2.2, ⟨x, hx, rfl⟩, .inr hs⟩)
+  have hD : ∀ x ∈ L, (∀ N : ℝ, 1 ≤ N → x.2.2.2.N0 ≤ N → Integrable (dmom k x.2.1.2 N) μ) ∧
+      Within x.2.2.2.hi x.2.2.2.lo x.2.2.2.N0 (chanSum A r { x.2.2.2 with order := k })
+        fun N => ∫ ω, dmom k x.2.1.2 N ω ∂μ := fun x hx =>
+    dconc_at (hL x hx).2 (fun h => (hord x.2.2 (List.mem_map.mpr ⟨x, hx, rfl⟩) h).trans hneeds) hpos (hst x hx)
+  -- the exact moment of the concatenation: the parts' shares
+  have hout : ∀ N ω, dmom k ⟨od, fun N ω => n.exec N ω ((L.map (·.2.1)).map (·.2.v0 N ω)),
+      fun N ω => n.execT U N ω ((L.map (·.2.1)).map (·.2.vt N ω))⟩ N ω =
+        (L.map fun x => (x.1.d N : ℝ) / od N * dmom k x.2.1.2 N ω).sum := fun N ω => by
+    have h := avg_catExec hσ N ω (L.map fun x => (x.1.d, x.2.1.2.vt N ω, x.2.1.2.v0 N ω))
+      (by simp only [List.map_map, Function.comp_def]) fun y x => |y - x| ^ k
+    simp only [List.map_map, Function.comp_def] at h
+    simp only [dmom, hexT, hexec, List.map_map, Function.comp_def, h]
+    exact congrArg List.sum (List.map_congr_left fun x hx => by rw [hdim x hx])
+  -- the rule's channels: each part's scaled by `N^(s − tot)`, as the rule's shift by `(s − tot)/2` at order `k`
+  have hshift : ∀ s, (k = 2 ∨ val A r s = val A r tot) → ∀ N : ℝ, 0 < N → ∀ e,
+      N ^ val A r s / N ^ val A r tot * N ^ ((k : ℝ) * val A r e) =
+        N ^ ((k : ℝ) * val A r (concatTerm e s tot)) := fun s hs N hN e => by
     rw [← Real.rpow_sub hN, ← Real.rpow_add hN]
     congr 1
     simp only [concatTerm, val_add, val_one, val_smul]
@@ -465,135 +461,105 @@ theorem concat_stepKindSound (pa pb : CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
       ring
     · rw [h]
       ring
-  set g := fun e => concatTerm e sa T
-  set g' := fun e => concatTerm e sb T
+  have hslot : ∀ sel : DCert → Option Exp, (∀ c : DCert, c.changed = false → sel c = none) → ∀ N : ℝ, 1 ≤ N →
+      (∀ x ∈ L, N ^ val A r x.1.s / N ^ val A r tot * chanW A r k N (sel x.2.2.2) ≤
+        chanW A r k N (maxList (L.filterMap fun x => (sel x.2.2.2).map (concatTerm · x.1.s tot)))) ∧
+      ∀ x ∈ L, L.filter (·.2.2.2.changed) = [x] →
+        chanW A r k N (maxList (L.filterMap fun x => (sel x.2.2.2).map (concatTerm · x.1.s tot))) =
+          N ^ val A r x.1.s / N ^ val A r tot * chanW A r k N (sel x.2.2.2) := fun sel hsel N hN =>
+    ⟨fun x hx => chanW_le hr hN (hshift x.1.s (hsk x.1 (hmem x hx)) N (by linarith)) fun e he =>
+        List.mem_filterMap.mpr ⟨x, hx, by simp [Option.mem_def.mp he]⟩,
+      fun x hx h0 => by
+        rw [filterMap_only h0 _ fun y hy => by simp [hsel _ hy]]
+        exact chanW_map (hshift x.1.s (hsk x.1 (hmem x hx)) N (by linarith)) _⟩
+  have hs1 := hslot (·.chans.1) fun c h => by rw [chans_of_unchanged h]
+  have hs2 := hslot (·.chans.2.1) fun c h => by rw [chans_of_unchanged h]
+  have hs3 := hslot (·.chans.2.2.1) fun c h => by rw [chans_of_unchanged h]
+  have hs4 := hslot (·.chans.2.2.2) fun c h => by rw [chans_of_unchanged h]
   set SO : ℝ → ℝ := fun N =>
-    chanW A r k N (maxList ((a.2.chans.1.map g).toList ++ (b.2.chans.1.map g').toList)) +
-    chanW A r k N (maxList ((a.2.chans.2.1.map g).toList ++ (b.2.chans.2.1.map g').toList)) +
-    chanW A r k N (maxList ((a.2.chans.2.2.1.map g).toList ++ (b.2.chans.2.2.1.map g').toList)) +
-    chanW A r k N (maxList ((a.2.chans.2.2.2.map g).toList ++ (b.2.chans.2.2.2.map g').toList)) with hSO
-  have hFpos : ∀ s, ∀ N : ℝ, 1 ≤ N → 0 ≤ N ^ val A r s / N ^ val A r T := fun s N hN => by positivity
-  have hSa : ∀ N : ℝ, 1 ≤ N →
-      N ^ val A r sa / N ^ val A r T * chanSum A r { a.2 with order := k } N ≤ SO N := fun N hN => by
-    have h := fun (o : Option Exp) (L : List Exp) (hL : ∀ e ∈ o, g e ∈ L) =>
-      chanW_le hr hN (hshift sa hoa N (by linarith)) hL
+    chanW A r k N (maxList (L.filterMap fun x => (x.2.2.2.chans.1).map (concatTerm · x.1.s tot))) +
+    chanW A r k N (maxList (L.filterMap fun x => (x.2.2.2.chans.2.1).map (concatTerm · x.1.s tot))) +
+    chanW A r k N (maxList (L.filterMap fun x => (x.2.2.2.chans.2.2.1).map (concatTerm · x.1.s tot))) +
+    chanW A r k N (maxList (L.filterMap fun x => (x.2.2.2.chans.2.2.2).map (concatTerm · x.1.s tot))) with hSO
+  have hSx : ∀ N : ℝ, 1 ≤ N → ∀ x ∈ L,
+      N ^ val A r x.1.s / N ^ val A r tot * chanSum A r { x.2.2.2 with order := k } N ≤ SO N := fun N hN x hx => by
     rw [chanSum_eq]
     simp only [mul_add]
-    exact add_le_add (add_le_add (add_le_add (h _ _ fun e he => by simp [Option.mem_def.mp he])
-      (h _ _ fun e he => by simp [Option.mem_def.mp he])) (h _ _ fun e he => by simp [Option.mem_def.mp he]))
-      (h _ _ fun e he => by simp [Option.mem_def.mp he])
-  have hSb : ∀ N : ℝ, 1 ≤ N →
-      N ^ val A r sb / N ^ val A r T * chanSum A r { b.2 with order := k } N ≤ SO N := fun N hN => by
-    have h := fun (o : Option Exp) (L : List Exp) (hL : ∀ e ∈ o, g' e ∈ L) =>
-      chanW_le hr hN (hshift sb hob N (by linarith)) hL
-    rw [chanSum_eq]
-    simp only [mul_add]
-    exact add_le_add (add_le_add (add_le_add (h _ _ fun e he => by simp [Option.mem_def.mp he])
-      (h _ _ fun e he => by simp [Option.mem_def.mp he])) (h _ _ fun e he => by simp [Option.mem_def.mp he]))
-      (h _ _ fun e he => by simp [Option.mem_def.mp he])
-  have hSa_eq : b.2.changed = false → ∀ N : ℝ, 1 ≤ N →
-      SO N = N ^ val A r sa / N ^ val A r T * chanSum A r { a.2 with order := k } N := fun hb0 N hN => by
-    simp only [DCert.changed, Bool.or_eq_false_iff, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at hb0
-    obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := hb0
-    have h := chanW_map (A := A) (r := r) (k := k) (g := g) (hshift sa hoa N (by linarith))
-    rw [hSO, chanSum_eq]
-    simp only [h1, h2, h3, h4, Option.map_none, Option.toList_none, List.append_nil, h, mul_add]
-  have hSb_eq : a.2.changed = false → ∀ N : ℝ, 1 ≤ N →
-      SO N = N ^ val A r sb / N ^ val A r T * chanSum A r { b.2 with order := k } N := fun ha0 N hN => by
-    simp only [DCert.changed, Bool.or_eq_false_iff, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at ha0
-    obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := ha0
-    have h := chanW_map (A := A) (r := r) (k := k) (g := g') (hshift sb hob N (by linarith))
-    rw [hSO, chanSum_eq]
-    simp only [h1, h2, h3, h4, Option.map_none, Option.toList_none, List.nil_append, h, mul_add]
-  -- the size bounds, from the init precondition
-  have hC : ∀ N : ℝ, 1 ≤ N → N0 ≤ N →
-      pa.c * N ^ val A r sa ≤ ta.dim N ∧ (ta.dim N : ℝ) ≤ pa.C * N ^ val A r sa ∧
-      pb.c * N ^ val A r sb ≤ tb.dim N ∧ (tb.dim N : ℝ) ≤ pb.C * N ^ val A r sb ∧
-      ct * N ^ val A r T ≤ ta.dim N + tb.dim N ∧ (ta.dim N + tb.dim N : ℝ) ≤ Ct * N ^ val A r T :=
-    fun N hN hN0 => by
-    obtain ⟨-, h1, h2, hq⟩ := hbd N hN hN0
-    obtain ⟨ha1, ha2⟩ := hq pa (by simp)
-    obtain ⟨hb1, hb2⟩ := hq pb (by simp)
-    rw [← hod, hda, hdb]
-    exact ⟨ha1, ha2, hb1, hb2, h1, h2⟩
-  obtain ⟨hca1, hCa1, hcb1, hCb1, hct1, hCt1⟩ := hC _ (le_max_left 1 N0) (le_max_right _ _)
-  have hN1 : (0 : ℝ) < max 1 N0 := lt_of_lt_of_le one_pos (le_max_left _ _)
-  have hCa : 0 ≤ pa.C := nonneg_of_mul_nonneg_left
-    ((mul_nonneg hca.le (Real.rpow_nonneg hN1.le _)).trans (hca1.trans hCa1)) (Real.rpow_pos_of_pos hN1 _)
-  have hCb : 0 ≤ pb.C := nonneg_of_mul_nonneg_left
-    ((mul_nonneg hcb.le (Real.rpow_nonneg hN1.le _)).trans (hcb1.trans hCb1)) (Real.rpow_pos_of_pos hN1 _)
-  have hCt : 0 < Ct := pos_of_mul_pos_left
-    ((mul_pos hct (Real.rpow_pos_of_pos hN1 _)).trans_le (hct1.trans hCt1)) (Real.rpow_nonneg hN1.le _)
-  have hcs : ∀ N hi lo N0 st, chanSum A r ⟨(maxList ((a.2.chans.1.map g).toList ++ (b.2.chans.1.map g').toList),
-      maxList ((a.2.chans.2.1.map g).toList ++ (b.2.chans.2.1.map g').toList),
-      maxList ((a.2.chans.2.2.1.map g).toList ++ (b.2.chans.2.2.1.map g').toList),
-      maxList ((a.2.chans.2.2.2.map g).toList ++ (b.2.chans.2.2.2.map g').toList)), k, hi, lo, N0, st⟩ N = SO N :=
+    exact add_le_add (add_le_add (add_le_add ((hs1 N hN).1 x hx) ((hs2 N hN).1 x hx)) ((hs3 N hN).1 x hx))
+      ((hs4 N hN).1 x hx)
+  have hSeq : ∀ N : ℝ, 1 ≤ N → ∀ x ∈ L, L.filter (·.2.2.2.changed) = [x] →
+      SO N = N ^ val A r x.1.s / N ^ val A r tot * chanSum A r { x.2.2.2 with order := k } N := fun N hN x hx h0 => by
+    rw [chanSum_eq, hSO]
+    simp only [mul_add, (hs1 N hN).2 x hx h0, (hs2 N hN).2 x hx h0, (hs3 N hN).2 x hx h0, (hs4 N hN).2 x hx h0]
+  have hcs : ∀ N hi lo N0 st, chanSum A r ⟨(maxList (L.filterMap fun x => (x.2.2.2.chans.1).map (concatTerm · x.1.s tot)),
+      maxList (L.filterMap fun x => (x.2.2.2.chans.2.1).map (concatTerm · x.1.s tot)),
+      maxList (L.filterMap fun x => (x.2.2.2.chans.2.2.1).map (concatTerm · x.1.s tot)),
+      maxList (L.filterMap fun x => (x.2.2.2.chans.2.2.2).map (concatTerm · x.1.s tot))), k, hi, lo, N0, st⟩ N = SO N :=
     fun N _ _ _ _ => chanSum_eq _ N
+  -- the thresholds and sizes
+  obtain ⟨hN0, hNx⟩ := foldr_max_ge (fun c : StepCert => c.2.N0) N0 (L.map (·.2.2))
+  have hCt : 0 < Ct := by
+    obtain ⟨hp, hmt, hMt, -⟩ := hbd _ (le_max_left 1 N0) (le_max_right _ _)
+    have hN1 : (0 : ℝ) < max 1 N0 := lt_of_lt_of_le one_pos (le_max_left _ _)
+    exact pos_of_mul_pos_left ((Nat.cast_pos.mpr hp).trans_le hMt) (Real.rpow_nonneg hN1.le _)
+  have hint : ∀ N : ℝ, 1 ≤ N → (L.map (·.2.2)).foldr (fun (c : StepCert) (m : ℝ) => max c.2.N0 m) N0 ≤ N →
+      Integrable (fun ω => (L.map fun x => (x.1.d N : ℝ) / od N * dmom k x.2.1.2 N ω).sum) μ ∧
+      ∫ ω, (L.map fun x => (x.1.d N : ℝ) / od N * dmom k x.2.1.2 N ω).sum ∂μ =
+        (L.map fun x => (x.1.d N : ℝ) / od N * ∫ ω, dmom k x.2.1.2 N ω ∂μ).sum := fun N hN hN' => by
+    obtain ⟨hI, hE⟩ := integral_list_sum L (fun x ω => (x.1.d N : ℝ) / od N * dmom k x.2.1.2 N ω) fun x hx =>
+      ((hD x hx).1 N hN ((hNx _ (List.mem_map.mpr ⟨x, hx, rfl⟩)).trans hN')).const_mul _
+    exact ⟨hI, hE.trans (congrArg List.sum (List.map_congr_left fun x _ => integral_const_mul _ _))⟩
   dsimp only
   refine ⟨fun N hN hN' => ?_, fun l hl => ?_, fun N hN hN' => ?_⟩
-  · have hNa : a.2.N0 ≤ N := (le_max_left _ _).trans ((le_max_left _ _).trans hN')
-    have hNb : b.2.N0 ≤ N := (le_max_right _ _).trans ((le_max_left _ _).trans hN')
-    rw [show dmom k t' N = _ from funext (hout N)]
-    exact ((ia N hN hNa).const_mul _).add ((ib N hN hNb).const_mul _)
+  · rw [show dmom k _ N = _ from funext (hout N)]
+    exact (hint N hN hN').1
   · split_ifs at hl
-    · obtain ⟨la, hla, rfl⟩ := Option.map_eq_some_iff.mp hl
-      exact mul_pos (div_pos hca hCt) (loa la hla)
-    · obtain ⟨lb, hlb, rfl⟩ := Option.map_eq_some_iff.mp hl
-      exact mul_pos (div_pos hcb hCt) (lob lb hlb)
-  have hNa : a.2.N0 ≤ N := (le_max_left _ _).trans ((le_max_left _ _).trans hN')
-  have hNb : b.2.N0 ≤ N := (le_max_right _ _).trans ((le_max_left _ _).trans hN')
-  have hNC : N0 ≤ N := (le_max_right _ _).trans hN'
+    obtain ⟨x, hx, -, l0, hl0, rfl⟩ := concat_only_lo hl
+    exact mul_pos (div_pos (hc0 x.1 (hmem x hx)) hCt) ((hD x hx).2.1 l0 hl0)
+  have hNC : N0 ≤ N := hN0.trans hN'
   have hNp : 0 < N := by linarith
-  obtain ⟨hma, hMa, hmb, hMb, hmt, hMt⟩ := hC N hN hNC
-  have hsa := share_bounds hma hMa hmt hMt hca.le hct (Real.rpow_pos_of_pos hNp _) (Real.rpow_pos_of_pos hNp _)
-  have hsb : (tb.dim N : ℝ) / (ta.dim N + tb.dim N) ≤ pb.C / ct * (N ^ val A r sb / N ^ val A r T) ∧
-      pb.c / Ct * (N ^ val A r sb / N ^ val A r T) ≤ (tb.dim N : ℝ) / (ta.dim N + tb.dim N) :=
-    share_bounds hmb hMb hmt hMt hcb.le hct (Real.rpow_pos_of_pos hNp _) (Real.rpow_pos_of_pos hNp _)
-  have hEa0 : 0 ≤ ∫ ω, dmom k ta N ω ∂μ := integral_nonneg fun ω => dmom_nonneg k ta N ω
-  have hEb0 : 0 ≤ ∫ ω, dmom k tb N ω ∂μ := integral_nonneg fun ω => dmom_nonneg k tb N ω
-  have hSa0 := chanSum_nonneg (A := A) (r := r) { a.2 with order := k } hNp.le
-  have hSb0 := chanSum_nonneg (A := A) (r := r) { b.2 with order := k } hNp.le
-  obtain ⟨hua, hla⟩ := ha N hN hNa
-  obtain ⟨hub, hlb⟩ := hb N hN hNb
-  have hE : ∫ ω, dmom k t' N ω ∂μ = (ta.dim N : ℝ) / (ta.dim N + tb.dim N) * ∫ ω, dmom k ta N ω ∂μ +
-      (tb.dim N : ℝ) / (ta.dim N + tb.dim N) * ∫ ω, dmom k tb N ω ∂μ := by
-    rw [show dmom k t' N = _ from funext (hout N), integral_add ((ia N hN hNa).const_mul _)
-      ((ib N hN hNb).const_mul _), integral_const_mul, integral_const_mul]
+  obtain ⟨-, hmt, hMt, hq⟩ := hbd N hN hNC
+  have hsh : ∀ x ∈ L, (x.1.d N : ℝ) / od N ≤ x.1.C / ct * (N ^ val A r x.1.s / N ^ val A r tot) ∧
+      x.1.c / Ct * (N ^ val A r x.1.s / N ^ val A r tot) ≤ (x.1.d N : ℝ) / od N := fun x hx =>
+    share_bounds (hq x.1 (hmem x hx)).1 (hq x.1 (hmem x hx)).2 hmt hMt (hc0 x.1 (hmem x hx)).le hct
+      (Real.rpow_pos_of_pos hNp _) (Real.rpow_pos_of_pos hNp _)
+  have hDN : ∀ x ∈ L, ∫ ω, dmom k x.2.1.2 N ω ∂μ ≤ x.2.2.2.hi * chanSum A r { x.2.2.2 with order := k } N ∧
+      ∀ l, x.2.2.2.lo = some l → l * chanSum A r { x.2.2.2 with order := k } N ≤ ∫ ω, dmom k x.2.1.2 N ω ∂μ :=
+    fun x hx => (hD x hx).2.2 N hN ((hNx _ (List.mem_map.mpr ⟨x, hx, rfl⟩)).trans hN')
+  have hE0 : ∀ x ∈ L, 0 ≤ (x.1.d N : ℝ) / od N * ∫ ω, dmom k x.2.1.2 N ω ∂μ := fun x _ =>
+    mul_nonneg (by positivity) (integral_nonneg fun ω => dmom_nonneg k _ N ω)
   beta_reduce
-  rw [hE, hcs]
+  simp only [hout]
+  rw [(hint N hN hN').2, hcs]
   refine ⟨?_, fun l hl => ?_⟩
-  · have hpa : (ta.dim N : ℝ) / (ta.dim N + tb.dim N) * ∫ ω, dmom k ta N ω ∂μ ≤
-        pa.C * max a.2.hi 0 / ct * SO N :=
-      calc _ ≤ pa.C / ct * (N ^ val A r sa / N ^ val A r T) * (max a.2.hi 0 * chanSum A r { a.2 with order := k } N) :=
-            mul_le_mul hsa.1 (hua.trans (mul_le_mul_of_nonneg_right (le_max_left _ _) hSa0)) hEa0
-              (mul_nonneg (div_nonneg hCa hct.le) (hFpos sa N hN))
-        _ = pa.C * max a.2.hi 0 / ct * (N ^ val A r sa / N ^ val A r T * chanSum A r { a.2 with order := k } N) := by
-            ring
-        _ ≤ _ := mul_le_mul_of_nonneg_left (hSa N hN) (div_nonneg (mul_nonneg hCa (le_max_right _ _)) hct.le)
-    have hpb : (tb.dim N : ℝ) / (ta.dim N + tb.dim N) * ∫ ω, dmom k tb N ω ∂μ ≤
-        pb.C * max b.2.hi 0 / ct * SO N :=
-      calc _ ≤ pb.C / ct * (N ^ val A r sb / N ^ val A r T) * (max b.2.hi 0 * chanSum A r { b.2 with order := k } N) :=
-            mul_le_mul hsb.1 (hub.trans (mul_le_mul_of_nonneg_right (le_max_left _ _) hSb0)) hEb0
-              (mul_nonneg (div_nonneg hCb hct.le) (hFpos sb N hN))
-        _ = pb.C * max b.2.hi 0 / ct * (N ^ val A r sb / N ^ val A r T * chanSum A r { b.2 with order := k } N) := by
-            ring
-        _ ≤ _ := mul_le_mul_of_nonneg_left (hSb N hN) (div_nonneg (mul_nonneg hCb (le_max_right _ _)) hct.le)
-    calc _ ≤ pa.C * max a.2.hi 0 / ct * SO N + pb.C * max b.2.hi 0 / ct * SO N := add_le_add hpa hpb
-      _ = _ := by ring
-  have hwa : ∀ x : ℝ, 0 ≤ x → 0 ≤ (tb.dim N : ℝ) / (ta.dim N + tb.dim N) * x := fun x hx => by positivity
-  have hwb : ∀ x : ℝ, 0 ≤ x → 0 ≤ (ta.dim N : ℝ) / (ta.dim N + tb.dim N) * x := fun x hx => by positivity
-  split_ifs at hl with h1 h2 h3
-  · obtain ⟨la, hla', rfl⟩ := Option.map_eq_some_iff.mp hl
-    rw [hSa_eq (by simpa using h2) N hN]
-    calc pa.c / Ct * la * (N ^ val A r sa / N ^ val A r T * chanSum A r { a.2 with order := k } N) =
-          pa.c / Ct * (N ^ val A r sa / N ^ val A r T) * (la * chanSum A r { a.2 with order := k } N) := by ring
-      _ ≤ _ := mul_le_mul hsa.2 (hla la hla') (mul_nonneg (loa la hla').le hSa0) (by positivity)
-      _ ≤ _ := le_add_of_nonneg_right (hwa _ hEb0)
-  · obtain ⟨lb, hlb', rfl⟩ := Option.map_eq_some_iff.mp hl
-    rw [hSb_eq (by simpa using h3) N hN]
-    calc pb.c / Ct * lb * (N ^ val A r sb / N ^ val A r T * chanSum A r { b.2 with order := k } N) =
-          pb.c / Ct * (N ^ val A r sb / N ^ val A r T) * (lb * chanSum A r { b.2 with order := k } N) := by ring
-      _ ≤ _ := mul_le_mul hsb.2 (hlb lb hlb') (mul_nonneg (lob lb hlb').le hSb0) (by positivity)
-      _ ≤ _ := le_add_of_nonneg_left (hwb _ hEa0)
+  · have hC : ∀ x ∈ L, 0 ≤ x.1.C := fun x hx => nonneg_of_mul_nonneg_left
+      ((Nat.cast_nonneg _).trans (hq x.1 (hmem x hx)).2) (Real.rpow_pos_of_pos hNp _)
+    calc (L.map fun x => (x.1.d N : ℝ) / od N * ∫ ω, dmom k x.2.1.2 N ω ∂μ).sum
+        ≤ (L.map fun x => x.1.C * max x.2.2.2.hi 0 / ct * SO N).sum := List.sum_le_sum fun x hx =>
+          calc (x.1.d N : ℝ) / od N * ∫ ω, dmom k x.2.1.2 N ω ∂μ
+              ≤ x.1.C / ct * (N ^ val A r x.1.s / N ^ val A r tot) *
+                  (max x.2.2.2.hi 0 * chanSum A r { x.2.2.2 with order := k } N) :=
+                mul_le_mul (hsh x hx).1 ((hDN x hx).1.trans (mul_le_mul_of_nonneg_right (le_max_left _ _)
+                  (chanSum_nonneg _ hNp.le))) (integral_nonneg fun ω => dmom_nonneg k _ N ω)
+                  (mul_nonneg (div_nonneg (hC x hx) hct.le) (by positivity))
+            _ = x.1.C * max x.2.2.2.hi 0 / ct *
+                  (N ^ val A r x.1.s / N ^ val A r tot * chanSum A r { x.2.2.2 with order := k } N) := by ring
+            _ ≤ _ := mul_le_mul_of_nonneg_left (hSx N hN x hx)
+                (div_nonneg (mul_nonneg (hC x hx) (le_max_right _ _)) hct.le)
+      _ = _ := by
+          rw [List.zip_map', List.map_map, div_eq_mul_inv, ← List.sum_map_mul_right, ← List.sum_map_mul_right]
+          simp only [Function.comp_def, div_eq_mul_inv]
+  · split_ifs at hl
+    obtain ⟨x, hx, h0, l0, hl0, rfl⟩ := concat_only_lo hl
+    rw [hSeq N hN x hx h0]
+    calc x.1.c / Ct * l0 * (N ^ val A r x.1.s / N ^ val A r tot * chanSum A r { x.2.2.2 with order := k } N)
+        = x.1.c / Ct * (N ^ val A r x.1.s / N ^ val A r tot) * (l0 * chanSum A r { x.2.2.2 with order := k } N) := by
+          ring
+      _ ≤ (x.1.d N : ℝ) / od N * ∫ ω, dmom k x.2.1.2 N ω ∂μ :=
+          mul_le_mul (hsh x hx).2 ((hDN x hx).2 l0 hl0)
+            (mul_nonneg ((hD x hx).2.1 l0 hl0).le (chanSum_nonneg _ hNp.le)) (by positivity)
+      _ ≤ _ := List.single_le_sum (fun _ h => by
+            obtain ⟨y, hy, rfl⟩ := List.mem_map.mp h
+            exact hE0 y hy) _ (List.mem_map.mpr ⟨x, hx, rfl⟩)
 
 end TensorEngine.AbsInt

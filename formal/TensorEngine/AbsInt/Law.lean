@@ -211,7 +211,7 @@ theorem m4e_sound {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ �
     (hint : ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (fun ω => ms (d N) (v N ω)) μ) (hc : Holds A r (ems μ d v) c)
     (hl : LawHolds μ d v (Exp.val A r c.exp) c.N0 c.law) :
     LawHolds μ d v (Exp.val A r c.exp) c.N0 { m4 := c.m4e } := by
-  refine ⟨fun M hM N hN hN0 => ?_, fun T hT => by simp at hT⟩
+  refine ⟨fun M hM N hN hN0 => ?_, fun T hT => by simp at hT, fun _ h => by simp at h⟩
   simp only [Cert.m4e] at hM
   cases hq : c.law.m4 with
   | some M0 =>
@@ -221,7 +221,7 @@ theorem m4e_sound {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ �
   | none =>
     simp only [hq, Option.none_or, Option.map_eq_some_iff] at hM
     obtain ⟨T, hT, rfl⟩ := hM
-    obtain ⟨ρ, hρ⟩ := hl.2 T hT N hN hN0
+    obtain ⟨ρ, hρ⟩ := hl.2.1 T hT N hN hN0
     have hN' : 0 < N := by linarith
     have hp : 0 ≤ N ^ (2 * Exp.val A r c.exp) := Real.rpow_nonneg hN'.le _
     obtain ⟨hi4, hE4⟩ := ems4_gaussMix_le (mul_nonneg (le_max_right T 0) hp)

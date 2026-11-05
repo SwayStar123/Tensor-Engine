@@ -1,4 +1,4 @@
-/- Step preconditions of expand, keymask, rope, spatial_transform, zero and two-part concat: the kind's init
+/- Step preconditions of expand, keymask, rope, spatial_transform, zero and concat: the kind's init
    precondition (`Pre/ShapeInit.lean`, `Pre/Concat.lean`) on the init values, the same op at step t, and the change
    constants. -/
 import TensorEngine.AbsInt.Pre.ShapeInit
@@ -55,22 +55,20 @@ def zeroκΔ : UpdateDecl → List StepCert → Option (ℝ × Option ℝ × ℝ
 /-- Zero at step t: `zeroTensor`, constants `zeroκΔ`. -/
 def zeroStep : StepPrecond Ω := stepOf zeroTensor zeroκΔ
 
-/-- The change constants of two-part concat (parts `pa`, `pb`, the output within `[ct, Ct] N^tot`): upper
-    `(C_a hi_a⁺ + C_b hi_b⁺) / ct`; lower `c_a lo_a / Ct` when only part `a` changes (`c_b lo_b / Ct` when only `b`),
-    none when both do; beyond the inputs' thresholds and `N0`. -/
-noncomputable def concatκΔ (pa pb : CatPart) (ct Ct N0 : ℝ) : UpdateDecl → List StepCert → Option (ℝ × Option ℝ × ℝ)
-  | _, [a, b] => some ((pa.C * max a.2.hi 0 + pb.C * max b.2.hi 0) / ct,
-    if !b.2.changed then a.2.lo.map (pa.c / Ct * ·) else if !a.2.changed then b.2.lo.map (pb.c / Ct * ·)
-    else none, max (max a.2.N0 b.2.N0) N0)
-  | _, _ => none
+/-- The change constants of `concat` (parts `ps`, the output within `[ct, Ct] N^tot`): upper `Σ_i C_i hi_i⁺ / ct`;
+    lower `c_i lo_i / Ct` when part `i` is the only changed one, else none; beyond the inputs' thresholds and `N0`. -/
+noncomputable def concatκΔ (ps : List CatPart) (ct Ct N0 : ℝ) : UpdateDecl → List StepCert → Option (ℝ × Option ℝ × ℝ) :=
+  fun _ cs => some (((ps.zip cs).map fun q => q.1.C * max q.2.2.hi 0).sum / ct,
+    match (ps.zip cs).filter (·.2.2.changed) with
+    | [q] => q.2.2.lo.map (q.1.c / Ct * ·)
+    | _ => none,
+    cs.foldr (fun c m => max c.2.N0 m) N0)
 
-/-- Two-part concat at step t: inputs `a`, `b`, `concatParts [pa, pb] tot ct Ct N0` on their init values (the same
-    concatenation at step t), for each part order 2 or its size `tot` along the ray, constants
-    `concatκΔ pa pb ct Ct N0`. -/
-def concatStep (pa pb : CatPart) (tot : Exp) (ct Ct N0 : ℝ) : StepPrecond Ω := fun A r asm S _ n μ U ins od =>
-  ∃ ja ta jb tb, ins = [(ja, ta), (jb, tb)] ∧
-    concatParts [pa, pb] tot ct Ct N0 A r asm S n.toNode μ ⟨[ta.dim, tb.dim], [ta.v0, tb.v0]⟩ od ∧
-    (n.order = 2 ∨ Exp.val A r pa.s = Exp.val A r tot) ∧ (n.order = 2 ∨ Exp.val A r pb.s = Exp.val A r tot) ∧
-    n.execT U = n.exec ∧ n.κΔ = concatκΔ pa pb ct Ct N0 ∧ n.needs = n.order ∧ 0 < n.order
+/-- Concat at step t: `concatParts ps tot ct Ct N0` on the inputs' init values (the same concatenation at step t),
+    for each part order 2 or its size `tot` along the ray, constants `concatκΔ ps ct Ct N0`. -/
+def concatStep (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) : StepPrecond Ω := fun A r asm S _ n μ U ins od =>
+  concatParts ps tot ct Ct N0 A r asm S n.toNode μ ⟨ins.map (·.2.dim), ins.map (·.2.v0)⟩ od ∧
+    (∀ q ∈ ps, n.order = 2 ∨ Exp.val A r q.s = Exp.val A r tot) ∧ n.execT U = n.exec ∧
+    n.κΔ = concatκΔ ps ct Ct N0 ∧ n.needs = n.order ∧ 0 < n.order
 
 end TensorEngine.AbsInt.Pre

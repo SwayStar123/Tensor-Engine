@@ -1865,14 +1865,15 @@ is stated below the threshold; an expectation only: a lower bound does not imply
 - Witnesses: `absint_witness` (7 nodes: Gaussian linear → relu, plus a quarter copy → a two-sided add → scale → a
   second Gaussian linear on the random sum → tanh; every node's precondition its kind's local one, tanh's lower
   constant 1/11258 from W_h2's propagated gmix 1875/4; nonzero exponents); on the engine's example graphs the whole
-  `Mlp2` (zero-init biases), the whole `CatNorm` (concat, norm) and `Attn`'s first five ops (norm two-sided)
-  (`absint_witness_mlp2`, `_catnorm`, `_attn_prefix`); `absint_step_witness_aligned` (δ x0ᵀ on the all-ones input,
-  Θ(1)), `absint_step_witness_hidden` (the same on a random relu input given as a graph input, m4 3/2, a source
+  `Mlp2` (zero-init biases), the whole `CatNorm` (concat, norm), `Attn`'s first five ops (norm two-sided) and the
+  parallel block's first fourteen (`Rules/ExamplesParallel.lean`: rope, expand, SwiGLU's mul, a gain; no pre-norm,
+  whose output has no m4 for mul) (`absint_witness_mlp2`, `_catnorm`, `_attn_prefix`, `_parallel`);
+  `absint_step_witness_aligned` (δ x0ᵀ on the all-ones input, Θ(1)), `absint_step_witness_hidden` (the same on a random relu input given as a graph input, m4 3/2, a source
   disjoint from the weights'), `absint_step_witness_chain` (the change through a scale node), `absint_step_witness`
   (independent update), all two-sided; `absint_reduce_witness`; each obligation has its own witness.
   The open queue: `python tools/absint_queue.py <file>`.
-- Open (todo P0.2): the other obligations; kinds proved but in no Lean example graph (most of task 72's: they occur
-  only in Python graphs); CatNorm's norm is upper only (concat carries no m4); attend, contract on distinct q, k, and
+- Open (todo P0.2): the other obligations; keymask is proved but in no Lean example graph (its scores are a contract
+  on distinct q, k); CatNorm's norm is upper only (concat carries no m4); attend, contract on distinct q, k, and
   everything after a softmax wait on softmax's obligation; position independence (positions are implicit in the IR);
   modelling non-parameter draws as sources; a change certificate carries no law or sources; an aligned update over
   inputs that differ from x0 (lower bound); a changed input through a live linear op; order lowering;

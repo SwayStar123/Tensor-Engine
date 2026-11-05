@@ -232,7 +232,7 @@ theorem sinkhorn_kindSound (n iters : ℕ) (eps : ℝ) :
         _ ≤ _ := integral_mono (integrable_const _) (hint N hN) fun ω =>
           sinkhornExec_ms_lower hn heps hsmall (hB N hN) ω (z N ω)
   · obtain ⟨-, dd, hm⟩ := h0.2 (hasm0 hasm)
-    refine ⟨⟨fun M hM N hN _ => ?_, fun T hT => by simp [Cert.of, hlaw] at hT⟩,
+    refine ⟨⟨fun M hM N hN _ => ?_, fun T hT => by simp [Cert.of, hlaw] at hT, fun _ h => by simp [Cert.of, hlaw] at h⟩,
       nd.facts_of_outMeas (outMeas_one fun N _ hx => measurable_sinkhornExec hx) (.cons ⟨dd, hm⟩ .nil)⟩
     simp only [Cert.of, hlaw, Option.some.injEq] at hM
     subst hM

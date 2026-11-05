@@ -3,21 +3,13 @@
    or of the inputs themselves) on Gaussian values of exponent width¹, and sinkhorn over a growing batch of Gaussian
    logits, each certificate computed. -/
 import TensorEngine.AbsInt.GaussInputs
+import TensorEngine.AbsInt.Kinds.Softmax
 import TensorEngine.AbsInt.Pre.Mix
 import TensorEngine.AbsInt.Pre.Sinkhorn
-import TensorEngine.OpsReal.SinkhornFacts
 
 namespace TensorEngine.AbsInt
 
 open Rules Exp MeasureTheory Pre
-
-/-- A row softmax entry is measurable in its logits (any σ-algebra). -/
-theorem measurable_softmaxRow {Ω : Type*} {m : MeasurableSpace Ω} {n : ℕ} {x : Ω → Fin n → ℝ} (hx : Measurable[m] x)
-    (j : Fin n) : Measurable[m] fun ω => Ops.softmaxRow (x ω) j := by
-  have hmax := Ops.measurable_maxFin hx
-  simp only [Ops.softmaxRow, Ops.sumFin_eq_sum, Ops.exp_real]
-  exact (((measurable_pi_apply j).comp hx).sub hmax).exp.div
-    (Finset.measurable_sum _ fun k _ => (((measurable_pi_apply k).comp hx).sub hmax).exp)
 
 /-- Pairs `2i, 2i + 1` over `i < n` cover `[0, 2n)`. -/
 theorem sum_pairs (n : ℕ) (f : ℕ → ℝ) : ∑ i : Fin n, ∑ k : Fin 2, f (2 * i + k) = ∑ j ∈ Finset.range (2 * n), f j := by
@@ -60,12 +52,13 @@ theorem pool_witness (asm : String → Prop) :
         (ins.dims.zip ins.vals) cs ∧
       ∃ c, poolWitness.certify cs = some c ∧ c.exp = Mlp2.width 1 ∧ c.hi = 2 := by
   intro ins cs
-  refine ⟨⟨⟨fun _ => 2, fun _ i k => some (0, 2 * i + k), poolWt, rfl, rfl, fun a => by positivity, rfl, rfl, rfl,
-    fun N _ ω i hi => ?_, fun N hN => ⟨?_, fun xs => ?_⟩,
+  refine ⟨⟨⟨fun _ => 2, fun _ i k => some (0, 2 * i + k), poolWt, ⟨rfl, rfl, fun a => by positivity, rfl, rfl, rfl,
+    fun N hN => ⟨?_, fun xs => ?_⟩,
     ⟨fun l hl => by simp [poolWitness, FOp.src, drawOf, drawTable] at hl, fun N m hN hin _ i k => ?_⟩⟩,
-    fun a ha => by simp [ha], rfl, Exp.one, rfl, by simp⟩,
+    fun N _ ω i hi => ?_⟩, fun a ha => by simp [ha], rfl, Exp.one, rfl, by simp⟩,
     .cons (gaussRow_conc asm 0 (fun N _ => width_sq N) fun _ hN => two_ceil_pos hN)
       (.cons (gaussRow_conc asm 1 (fun N _ => by simp) fun _ hN => two_ceil_pos hN) .nil), ?_⟩
+  pick_goal 4
   · refine ⟨fun k hk => ?_, ?_⟩
     · simp only [poolWt, hi, hk, and_self, dite_true]
       exact (Ops.softmaxRow_prob (by norm_num) _).1 _
@@ -120,12 +113,14 @@ theorem depthRead_witness (asm : String → Prop) :
         (ins.dims.zip ins.vals) cs ∧
       ∃ c, depthReadWitness.certify cs = some c ∧ c.exp = Mlp2.width 1 ∧ c.hi = 2 := by
   intro ins cs
-  refine ⟨⟨⟨fun _ => 2, fun _ i k => some (k, i), depthReadWt, rfl, rfl, fun a => by dsimp only; split_ifs <;> norm_num, rfl,
-    rfl, rfl, fun N _ ω i hi => ⟨fun k hk => ?_, ?_⟩, fun N hN => ⟨?_, fun xs => ?_⟩,
+  refine ⟨⟨⟨fun _ => 2, fun _ i k => some (k, i), depthReadWt, ⟨rfl, rfl,
+    fun a => by dsimp only; split_ifs <;> norm_num, rfl, rfl, rfl, fun N hN => ⟨?_, fun xs => ?_⟩,
     ⟨fun l hl => by simp [depthReadWitness, FOp.src, drawOf, drawTable] at hl, fun N m hN hin _ i k => ?_⟩⟩,
-    rfl, le_rfl, Exp.one, rfl, by simp⟩,
+    fun N _ ω i hi => ⟨fun k hk => ?_, ?_⟩⟩, rfl, le_rfl, Exp.one, rfl, by simp⟩,
     .cons (gaussRow_conc asm 0 (fun N _ => width_sq N) fun _ hN => wdim_pos hN)
       (.cons (gaussRow_conc asm 1 (fun N _ => width_sq N) fun _ hN => wdim_pos hN) .nil), ?_⟩
+  pick_goal 5
+  pick_goal 5
   · simp only [depthReadWt, hi, hk, and_self, dite_true]
     exact (Ops.softmaxRow_prob (by norm_num) _).1 _
   · simp only [depthReadWt, hi, Fin.is_lt, and_self, dite_true, Fin.eta]
@@ -155,90 +150,82 @@ theorem depthRead_witness (asm : String → Prop) :
   simp [Cert.of, depthReadWitness, convexκ, cs, gaussRowCert, Finset.sum_range_succ]
   norm_num
 
-/-- The witness probabilities: `⌈N⌉` rows of 2, entry `2i + k` the softmax of the logits `2i, 2i + 1` (row 1 of the
-    `input` source, `gaussRow 1 1`), zero past `2⌈N⌉`. -/
-noncomputable def attnProbs (N : ℝ) (ω : WΩ) (j : ℕ) : ℝ :=
-  if j < 2 * ⌈N⌉₊ then
-    Ops.softmaxRow (n := 2) (fun k => gaussRow 1 (fun _ => 1) N ω (2 * (j / 2) + k)) ⟨j % 2, Nat.mod_lt _ two_pos⟩
-  else 0
+/-- `⌈N⌉` rows of 2 keys, row-major: entry `k` of row `ρ` at `k + 2ρ`. -/
+noncomputable def rowIx (N : ℝ) : Fin ⌈N⌉₊ × Fin 2 ≃ Fin (⌈N⌉₊ * 2) := finProdFinEquiv
 
-theorem attnProbs_row {N : ℝ} {i : ℕ} (hi : i < ⌈N⌉₊) (ω : WΩ) (k : Fin 2) :
-    attnProbs N ω (2 * i + k) = Ops.softmaxRow (n := 2) (fun k' => gaussRow 1 (fun _ => 1) N ω (2 * i + k')) k := by
-  have h1 : (2 * i + k) / 2 = i := by omega
-  have h2 : (⟨(2 * i + k) % 2, Nat.mod_lt _ two_pos⟩ : Fin 2) = k := Fin.ext (by simp; omega)
-  simp only [attnProbs, show 2 * i + (k : ℕ) < 2 * ⌈N⌉₊ by omega, ↓reduceIte, h1, h2]
+/-- The witness rows' layout. -/
+noncomputable def rowLayout : RowLayout := ixLayout wdim (fun _ => 2) (fun N => ⌈N⌉₊ * 2) rowIx
 
-theorem attnProbs_mem (N : ℝ) (ω : WΩ) (j : ℕ) : 0 ≤ attnProbs N ω j ∧ attnProbs N ω j ≤ 1 := by
-  unfold attnProbs
-  split_ifs
-  · obtain ⟨h0, h1⟩ := Ops.softmaxRow_prob (by norm_num : 0 < 2) fun k : Fin 2 =>
-      gaussRow 1 (fun _ => 1) N ω (2 * (j / 2) + k)
-    exact ⟨h0 _, (Finset.single_le_sum (fun k _ => h0 k) (Finset.mem_univ _)).trans_eq h1⟩
-  · simp
+/-- The softmax witness node: `⌈N⌉` unmasked rows of 2 keys (keys of scale `N^0`), `cK = CK = 2`. -/
+noncomputable def softmaxWitness : Node WΩ :=
+  { op := ⟨{ kind := "softmax", keys := some Exp.one }, [0], none, {}⟩
+    exec := softmaxExec wdim (fun _ => 2) (fun N => ⌈N⌉₊ * 2) rowIx fun _ _ => none
+    κ := softmaxκ 2 2
+    law := fun _ => { m4 := some (1 / 2), rows := some rowLayout } }
 
-/-- The probabilities are measurable for any σ-algebra their logits' coordinates are. -/
-theorem measurable_attnProbs {m : MeasurableSpace WΩ} {N : ℝ}
-    (h : ∀ j, Measurable[m] fun ω : WΩ => ω (2 * ⌈N⌉₊ + 1, j)) (j : ℕ) : Measurable[m] fun ω => attnProbs N ω j := by
-  unfold attnProbs
-  split_ifs
-  · exact measurable_softmaxRow (measurable_pi_iff.mpr fun k => (h _).const_mul _) _
-  · exact @measurable_const _ _ _ m _
+/-- The softmax witness's certificate: exponent 0, two-sided `(1/2, 1/4)`, entry fourth moment 1/2, the rows
+    `rowLayout`, under the kind's stated spread attention, a function of the `input` draw. -/
+noncomputable def probsCert : Cert :=
+  ⟨Exp.one, 1 / 2, some (1 / 4), 1, ["spread attention"], { m4 := some (1 / 2), rows := some rowLayout },
+    some ["input"]⟩
 
-/-- The probabilities' certificate: entries in [0, 1], so `E ms ≤ 1`; a function of the `input` draw. -/
-def probsCert : Cert := ⟨one, 1, none, 1, [], {}, some ["input"]⟩
+/-- **`Pre.softmaxFixed` is satisfiable, two-sided, on a growing batch**: `⌈N⌉` rows of 2 iid N(0, 1) logits within
+    their certificate, and the run computes `probsCert` (hi = 1/2, lo = 1/4, the rows' layout). -/
+theorem softmax_witness (asm : String → Prop) :
+    Pre.softmaxFixed 2 2 wA (fun _ => 1) asm witnessSrc softmaxWitness gaussianEntries
+        ⟨[fun N => ⌈N⌉₊ * 2], [gaussRow 1 fun _ => 1]⟩ (fun N => ⌈N⌉₊ * 2) ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊ * 2) (gaussRow 1 fun _ => 1)
+        (gaussRowCert one) ∧
+      softmaxWitness.certify [gaussRowCert one] = some probsCert := by
+  refine ⟨⟨gaussRow 1 fun _ => 1, wdim, fun _ => 2, rowIx, fun _ _ => none, Exp.one, rfl, rfl, rfl, rfl, by simp,
+    by norm_num,
+    fun N hN => ⟨wdim_pos hN, by norm_num, by norm_num⟩, inferInstance, rfl, rfl, rfl⟩,
+    gaussRow_conc asm 1 (fun N _ => by simp) fun _ hN => Nat.mul_pos (wdim_pos hN) (by norm_num), ?_⟩
+  have hrule : softmaxWitness.rule.rule [Exp.one] = some Exp.one := by decide +kernel
+  have hf : softmaxWitness.fresh [gaussRowCert one] = true := rfl
+  rw [Node.certify]
+  simp only [hf, ↓reduceIte]
+  rw [show [gaussRowCert one].map (·.exp) = [Exp.one] from rfl, hrule]
+  norm_num [Cert.of, softmaxWitness, softmaxκ, probsCert, gaussRowCert, Node.stated, statedOf, statedTable,
+    Node.deps, FOp.deps, FOp.src, drawOf, drawTable, List.lookup, List.eraseDups_cons, List.eraseDups_nil]
 
-theorem attnProbs_conc (asm : String → Prop) :
-    ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => 2 * ⌈N⌉₊) attnProbs probsCert := by
-  have hms : ∀ N ω, ms (2 * ⌈N⌉₊) (attnProbs N ω) ≤ 1 := fun N ω => by
-    refine div_le_one_of_le₀ ?_ (Nat.cast_nonneg _)
-    calc ∑ j ∈ Finset.range (2 * ⌈N⌉₊), attnProbs N ω j ^ 2 ≤ ∑ _j ∈ Finset.range (2 * ⌈N⌉₊), (1 : ℝ) :=
-          Finset.sum_le_sum fun j _ => pow_le_one₀ (attnProbs_mem N ω j).1 (attnProbs_mem N ω j).2
-      _ = _ := by simp
-  have hm : ∀ N, Measurable fun ω (j : Fin (2 * ⌈N⌉₊)) => attnProbs N ω j := fun N =>
-    measurable_pi_iff.mpr fun j => measurable_attnProbs (fun _ => measurable_pi_apply _) j
-  have hI : ∀ N, Integrable (fun ω => ms (2 * ⌈N⌉₊) (attnProbs N ω)) gaussianEntries := fun N =>
-    (integrable_const (1 : ℝ)).mono' (measurable_ms (hm N)).aestronglyMeasurable
-      (ae_of_all _ fun ω => by rw [Real.norm_of_nonneg (ms_nonneg _ _)]; exact hms N ω)
-  refine ⟨fun _ => ⟨fun N _ _ => hI N, ⟨fun _ hl => by simp [probsCert] at hl, fun N _ _ =>
-    ⟨?_, fun _ hl => by simp [probsCert] at hl⟩⟩⟩,
-    fun _ => ⟨lawHolds_unknown _ _ _ _ _, fun N _ => ?_, fun N _ => hm N⟩⟩
-  · simp only [probsCert, val_one, mul_zero, Real.rpow_zero, mul_one]
-    calc ems gaussianEntries (fun N => 2 * ⌈N⌉₊) attnProbs N ≤ ∫ _ω, (1 : ℝ) ∂gaussianEntries :=
-          integral_mono (hI N) (integrable_const _) (hms N)
-      _ = 1 := by simp
-  · let _ : MeasurableSpace WΩ := ⨆ l ∈ ["input"], witnessSrc l N
-    exact measurable_pi_iff.mpr fun j => measurable_attnProbs (fun j => (measurable_coordSigma
-      (B := witnessBlocks "input" N) (q := (2 * ⌈N⌉₊ + 1, j)) (by simp [witnessBlocks])).mono
-      (le_iSup₂ (f := fun l (_ : l ∈ ["input"]) => witnessSrc l N) "input" (by simp)) le_rfl) j
+/-- The witness probabilities: the softmax witness's output on the logits `gaussRow 1 1`. -/
+noncomputable def attnProbs (N : ℝ) (ω : WΩ) : ℕ → ℝ := softmaxWitness.exec N ω [gaussRow 1 (fun _ => 1) N ω]
 
 /-- The attend witness node: `⌈N⌉` outputs, output `i` over 2 keys, key `k` reading value `2i + k` with probability
-    entry `2i + k`. -/
+    entry `2i + k` (row `i` of `rowLayout`). -/
 noncomputable def attendWitness : Node WΩ :=
   { op := ⟨{ kind := "attend", keys := some Exp.one }, [0, 1], none, {}⟩
     exec := convexExec wdim (fun _ => 2) (fun _ i k => some (1, 2 * i + k)) fun _ _ xs i k => xs.getD 0 0 (2 * i + k)
-    κ := convexκ fun a => if a = 1 then 2 else 0 }
+    κ := convexκ fun a => if a = 1 then 2 else 0
+    missingFact := rowsMissing wdim (fun _ => 2) fun _ i k => 2 * i + k }
 
-/-- **`Pre.attendFixed` is satisfiable with a nonzero exponent** (`CK = Cw = 2`): rows of the softmax of Gaussian
-    logits (`attnProbs`) over values iid N(0, N²) (width¹, an independent row), within their certificates, and the
-    run computes `(width¹; hi = 2)`. -/
+/-- **`Pre.attendFixed` is satisfiable with a nonzero exponent** (`CK = Cw = 2`): the softmax witness's rows of
+    Gaussian logits (`attnProbs`, within the certificate its run computes) over values iid N(0, N²) (width¹, an
+    independent row), the rows tied to attend's reads (no fact missing), and the run computes `(width¹; hi = 2)`. -/
 theorem attend_witness (asm : String → Prop) :
-    let ins : Inputs WΩ := ⟨[fun N => 2 * ⌈N⌉₊, fun N => 2 * ⌈N⌉₊], [attnProbs, gaussRow 0 fun N => N]⟩
+    let ins : Inputs WΩ := ⟨[fun N => ⌈N⌉₊ * 2, fun N => 2 * ⌈N⌉₊], [attnProbs, gaussRow 0 fun N => N]⟩
     let cs : List Cert := [probsCert, gaussRowCert (Mlp2.width 1)]
     Pre.attendFixed 2 2 wA (fun _ => 1) asm witnessSrc attendWitness gaussianEntries ins wdim ∧
       List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries t.1 t.2 c)
-        (ins.dims.zip ins.vals) cs ∧
+        (ins.dims.zip ins.vals) cs ∧ attendWitness.missingFact cs = none ∧
       ∃ c, attendWitness.certify cs = some c ∧ c.exp = Mlp2.width 1 ∧ c.hi = 2 := by
   intro ins cs
+  obtain ⟨hpre, hconc, hcert⟩ := softmax_witness asm
+  have hprobs : ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊ * 2) attnProbs probsCert :=
+    softmax_kindSound 2 2 wA (fun _ => 1) (fun _ => zero_le_one) asm witnessSrc softmaxWitness gaussianEntries _ _ rfl
+      hpre _ _ (.cons hconc .nil) rfl hcert
+  have htie : RowsTie wdim (fun _ => 2) (fun _ i k => 2 * i + k) cs := ⟨probsCert, rowLayout, rfl, rfl,
+    fun N _ => ⟨rfl, fun i hi => ⟨i, hi, fun k hk => by
+      have hk1 : k ≤ 1 := Nat.lt_succ_iff.mp hk
+      simp [rowLayout, ixLayout, rowIx, finProdFinEquiv, show i < ⌈N⌉₊ from hi, hk1]
+      ring⟩⟩⟩
   refine ⟨⟨fun _ => 2, fun _ i k => some (1, 2 * i + k), fun _ i k => 2 * i + k, ⟨rfl, rfl,
-    fun a => by dsimp only; split_ifs <;> norm_num, rfl, rfl, rfl,
-    fun N _ ω i hi => ⟨fun k _ => (attnProbs_mem N ω _).1, ?_⟩, fun N hN => ⟨?_, fun xs => ?_⟩,
+    fun a => by dsimp only; split_ifs <;> norm_num, rfl, rfl, rfl, fun N hN => ⟨?_, fun xs => ?_⟩,
     ⟨fun l hl => by simp [attendWitness, FOp.src, drawOf, drawTable] at hl, fun N m _ hin _ i k => ?_⟩⟩, rfl,
-    inferInstance, Exp.one, rfl, by simp, fun N hN => ⟨wdim_pos hN, by norm_num, fun ω i hi => ?_, fun x => ?_⟩⟩,
-    .cons (attnProbs_conc asm) (.cons (gaussRow_conc asm 0 (fun N _ => width_sq N) fun _ hN => two_ceil_pos hN)
-      .nil), ?_⟩
-  · simp only [ins, List.map_cons, List.map_nil, List.getD_cons_zero]
-    rw [Finset.sum_congr rfl fun k _ => attnProbs_row hi ω k]
-    exact (Ops.softmaxRow_prob (by norm_num) _).2.le
+    inferInstance, rfl, Exp.one, rfl, by simp, fun N hN => ⟨wdim_pos hN, by norm_num, fun x => ?_⟩⟩,
+    .cons hprobs (.cons (gaussRow_conc asm 0 (fun N _ => width_sq N) fun _ hN => two_ceil_pos hN) .nil),
+    by simp [attendWitness, rowsMissing, htie], ?_⟩
   · intro i hi k hk a j h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
     have : i < ⌈N⌉₊ := hi
@@ -247,14 +234,13 @@ theorem attend_witness (asm : String → Prop) :
   · simp only [slotVal, ins, List.length_cons, List.length_nil, Finset.sum_range_succ, Finset.sum_range_zero,
       List.getD_cons_zero, List.getD_cons_succ, ↓reduceIte, zero_ne_one, zero_mul, zero_add]
     exact (pairs_load (wdim_pos hN) _).le
-  · by_cases h : 2 * i + k < 2 * ⌈N⌉₊
+  · by_cases h : 2 * i + k < ⌈N⌉₊ * 2
     · simpa [ins] using measurable_pi_iff.mp (hin 0 (by simp [ins])) ⟨2 * i + k, h⟩
-    · simp only [ins, List.map_cons, List.map_nil, List.getD_cons_zero, attnProbs, h, ↓reduceIte]
+    · simp only [ins, List.map_cons, List.map_nil, List.getD_cons_zero, attnProbs, softmaxWitness, softmaxExec, h,
+        dite_false]
       exact @measurable_const _ _ _ m _
   · simp only [ins, List.getD_cons_zero]
-    rw [Finset.sum_congr rfl fun k _ => attnProbs_row hi ω k]
-    exact (Ops.softmaxRow_prob (by norm_num) _).2
-  · simp only [ins, List.getD_cons_zero]
+    rw [show ⌈N⌉₊ * 2 = 2 * ⌈N⌉₊ from Nat.mul_comm _ _]
     exact (pairs_load (wdim_pos hN) _).le
   have hrule : attendWitness.rule.rule [Exp.one, Mlp2.width 1] = some (Mlp2.width 1) := by decide +kernel
   have hf : attendWitness.fresh cs = true := rfl

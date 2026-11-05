@@ -194,7 +194,7 @@ theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ �
     · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at hl
       obtain ⟨m, hm', l0, hl0, rfl⟩ := hl
       exact mul_pos (w.lower m hm' _ hT).1 (hc.1 l0 hl0)
-    obtain ⟨ρ, hρ⟩ := hlaw.2 T hg N hN hN0
+    obtain ⟨ρ, hρ⟩ := hlaw.2.1 T hg N hN hN0
     obtain ⟨hu, hlo⟩ := hc.2 N hN hN0
     obtain ⟨Eu, El⟩ := act_ems w (fun i hi => (hρ i hi).1) (hint N hN hN0)
     have hp : 0 ≤ N ^ (2 * val A r c.exp) := Real.rpow_nonneg (by linarith) _
@@ -220,7 +220,7 @@ theorem act_lawHolds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : �
     (hc : Holds A r (ems μ d x) c)
     (hlaw : LawHolds μ d x (val A r c.exp) c.N0 c.law) :
     LawHolds μ d (fun N ω i => w.φ (x N ω i)) (val A r c.exp) c.N0 (actLaw w [c]) := by
-  refine ⟨fun M hM N hN hN0 => ?_, fun T hT => by simp [actLaw] at hT⟩
+  refine ⟨fun M hM N hN hN0 => ?_, fun T hT => by simp [actLaw] at hT, fun _ h => by simp [actLaw] at h⟩
   simp only [actLaw, Option.map_eq_some_iff] at hM
   obtain ⟨M', hM', rfl⟩ := hM
   obtain ⟨hi4, hE4⟩ := (m4e_sound hint hc hlaw).1 M' hM' N hN hN0

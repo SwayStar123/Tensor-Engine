@@ -8,13 +8,21 @@ namespace TensorEngine.AbsInt
 
 open Rules Exp
 
-/-- A tensor's law facts beyond its threshold (`LawHolds`), each optional (both `none`: UNKNOWN): an upper entry
-    fourth moment `E (1/d) Σ_j x_j⁴ ≤ M N^(4 val exp)` (`m4`; it bounds `E ms(x)²` and entrywise products), and
+/-- A row layout: `R N` rows of `K N` entries each, entry `k` of row `ρ` at index `pos N ρ k`. -/
+structure RowLayout where
+  R : ℝ → ℕ
+  K : ℝ → ℕ
+  pos : ℝ → ℕ → ℕ → ℕ
+
+/-- A tensor's law facts beyond its threshold (`LawHolds`), each optional (all `none`: UNKNOWN): an upper entry
+    fourth moment `E (1/d) Σ_j x_j⁴ ≤ M N^(4 val exp)` (`m4`; it bounds `E ms(x)²` and entrywise products),
     centred Gaussian scale-mixture entries whose mixing law has `E_ρ v² ≤ T N^(2 val exp) E_ρ v` (`gmix`: a fresh
-    Gaussian linear map's output, conditionally on its input `N(0, s² ‖x‖²)`). -/
+    Gaussian linear map's output, conditionally on its input `N(0, s² ‖x‖²)`), and row-stochastic entries (`rows`:
+    in the layout's rows, nonnegative and each row summing to 1, for every draw: a softmax's output). -/
 structure Law where
   m4 : Option ℝ := none
   gmix : Option ℝ := none
+  rows : Option RowLayout := none
 
 /-- A tensor's certificate: exponent, upper constant `hi`, lower constant `lo` (`some`: two-sided), width threshold
     `N0`, the names of the stated assumptions (`assumptions.py`) it rests on, its law fact, and its sources (`deps`:

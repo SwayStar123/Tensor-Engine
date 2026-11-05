@@ -93,7 +93,8 @@ theorem gain_kindSound (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) :
   obtain ⟨hi, hh⟩ := h0.1 (hasm0 hasm)
   obtain ⟨hl, hd', hm⟩ := h0.2 (hasm0 hasm)
   have hl4 := m4e_sound hi hh hl
-  refine ⟨⟨fun M' hM' N hN hN' => ?_, fun T' hT' N hN hN' => ?_⟩,
+  refine ⟨⟨fun M' hM' N hN hN' => ?_, fun T' hT' N hN hN' => ?_, fun _ h => by
+    simp [Cert.of, hlaw, Pre.scaleLaw] at h⟩,
     n.facts_of_outMeas (outMeas_one fun N _ hx => hmeas N hx) (.cons ⟨hd', hm⟩ .nil)⟩
   · simp only [Cert.of, hκ, hlaw, Pre.scaleLaw, Pre.scaleκ, Option.map_eq_some_iff] at hM' hN'
     obtain ⟨M, hM, rfl⟩ := hM'
@@ -134,7 +135,7 @@ theorem gain_kindSound (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) :
   · simp only [Cert.of, hκ, hlaw, Pre.scaleLaw, Pre.scaleκ, Option.map_eq_some_iff] at hT' hN'
     obtain ⟨T, hT, rfl⟩ := hT'
     obtain ⟨hNx, hNk⟩ := hN0 N hN'
-    obtain ⟨ρ, hρ⟩ := hl.2 T hT N hN hNx
+    obtain ⟨ρ, hρ⟩ := hl.2.1 T hT N hN hNx
     obtain ⟨-, hb⟩ := hw N hN hNk
     have hmix : cHi * T * N ^ (2 * val A r e) = cHi * N ^ (2 * val A r σ) * (T * N ^ (2 * val A r c0.exp)) := by
       rw [hsc N hN]

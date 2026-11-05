@@ -1,7 +1,8 @@
 /- The concatenations at init under `Pre/Concat.lean`: the executed nested `Ops.concat2` (torch.cat) laid out by a
-   bijection has `d ms(out) = Σ_i d_i ms(x_i)` (claims.CONCAT_FORWARD, `concat_forward_identity_holds`), so `concat`'s
-   output is a sum of its parts' shares `d_i E ms(x_i) / d` (CONCAT_FORWARD's terms, `within_terms`) and `depth_push`'s
-   a weighted mean of the stack's and the entry's, the stack's share at least `L/(L+1)`. -/
+   bijection averages any entrywise statistic over the parts by their shares (`d ms(out) = Σ_i d_i ms(x_i)`,
+   claims.CONCAT_FORWARD), so `concat`'s output is a sum of its parts' shares `d_i E ms(x_i) / d` (CONCAT_FORWARD's
+   terms, `within_terms`), its entry fourth moment theirs and each entry some part's (`concat_law`), and
+   `depth_push`'s a weighted mean of the stack's and the entry's, the stack's share at least `L/(L+1)`. -/
 import TensorEngine.AbsInt.GaussInputs
 import TensorEngine.AbsInt.Pre.Concat
 
@@ -11,25 +12,19 @@ open Rules Exp Claims MeasureTheory
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- `d ms_d(v)` is the sum of the first `d` squares. -/
-theorem nat_mul_ms (d : ℕ) (v : ℕ → ℝ) : (d : ℝ) * ms d v = ∑ j ∈ Finset.range d, v j ^ 2 := by
-  rw [ms_eq_meanSquare, nat_mul_meanSquare, Finset.sum_range]
-
-/-- **The nested concatenation's sum of squares** (claims.CONCAT_FORWARD, `concat_forward_identity_holds` at each
-    `Ops.concat2`): the parts' `d_i ms(x_i)` summed. -/
-theorem sum_sq_catN : ∀ (ds : List ℕ) (xs : List (ℕ → ℝ)), xs.length = ds.length →
-    ∑ t : Fin ds.sum, catN ds xs t ^ 2 = ((ds.zip xs).map fun p => (p.1 : ℝ) * ms p.1 p.2).sum
-  | [], [], _ => by
-    show ∑ t : Fin 0, catN [] [] t ^ 2 = 0
-    simp
-  | d :: ds, x :: xs, h => by
-    have ih := sum_sq_catN ds xs (by simpa using h)
-    have hc := (concat_forward_identity_holds d ds.sum (fun t : Fin d => x t) (catN ds xs)).1
-    show ∑ t : Fin (d + ds.sum), Ops.concat2 (fun t : Fin d => x t) (catN ds xs) t ^ 2 = _
-    rw [← nat_mul_meanSquare, Nat.cast_add, hc, nat_mul_meanSquare (catN ds xs), ih, ← ms_eq_meanSquare]
-    simp
-  | [], _ :: _, h => by simp at h
-  | _ :: _, [], h => by simp at h
+/-- **The nested concatenation's sums** (`Ops.concat2`'s halves): a sum over its entries of `F` at two
+    concatenations of the same sizes is the parts' sums. -/
+theorem sum_catN (F : ℝ → ℝ → ℝ) : ∀ (P : List (ℕ × (ℕ → ℝ) × (ℕ → ℝ))) (ds : List ℕ) (xs ys : List (ℕ → ℝ)),
+    P.map (·.1) = ds → P.map (·.2.1) = xs → P.map (·.2.2) = ys →
+    ∑ t : Fin ds.sum, F (catN ds xs t) (catN ds ys t) = (P.map fun p => ∑ j ∈ Finset.range p.1, F (p.2.1 j) (p.2.2 j)).sum
+  | [], _, _, _, rfl, rfl, rfl => by simp
+  | p :: P, _, _, _, rfl, rfl, rfl => by
+    show ∑ t : Fin (p.1 + (P.map fun q : ℕ × (ℕ → ℝ) × (ℕ → ℝ) => q.1).sum),
+      F (Ops.concat2 (fun t : Fin p.1 => p.2.1 t) (catN (P.map (·.1)) (P.map (·.2.1))) t)
+        (Ops.concat2 (fun t : Fin p.1 => p.2.2 t) (catN (P.map (·.1)) (P.map (·.2.2))) t) = _
+    rw [Fin.sum_univ_add]
+    simp only [Ops.concat2_left, Ops.concat2_right, sum_catN F P _ _ _ rfl rfl rfl, List.map_cons, List.sum_cons,
+      Finset.sum_range]
 
 variable {Ω : Type*} [MeasurableSpace Ω]
 
@@ -62,15 +57,61 @@ theorem measurable_catExec {m : MeasurableSpace Ω} {ds : List (ℝ → ℕ)} {o
   simpa [List.map_map, Function.comp_def] using this
 
 omit [MeasurableSpace Ω] in
-/-- **The executed concatenation's mean square** (`sum_sq_catN` through the bijection): `d ms(out)` is the parts'
-    `d_i ms(x_i)` summed. -/
-theorem ms_catExec {ds : List (ℝ → ℕ)} {od : ℝ → ℕ} {σ : ∀ N, Fin (od N) → Fin (ds.map (· N)).sum}
-    (hσ : ∀ N, Function.Bijective (σ N)) (N : ℝ) (ω : Ω) (xs : List (ℕ → ℝ)) (hl : xs.length = ds.length) :
-    (od N : ℝ) * ms (od N) (catExec ds od σ N ω xs) =
-      (((ds.map (· N)).zip xs).map fun p => (p.1 : ℝ) * ms p.1 p.2).sum := by
-  rw [nat_mul_ms, Finset.sum_range, ← sum_sq_catN _ xs (by simpa using hl)]
+/-- **The executed concatenation's averages** (`sum_catN` through the bijection): its size times the average of `F`
+    at two concatenations is the parts' sizes times their averages, summed. -/
+theorem mul_avg_catExec {ds : List (ℝ → ℕ)} {od : ℝ → ℕ} {σ : ∀ N, Fin (od N) → Fin (ds.map (· N)).sum}
+    (hσ : ∀ N, Function.Bijective (σ N)) (N : ℝ) (ω : Ω) (P : List ((ℝ → ℕ) × (ℕ → ℝ) × (ℕ → ℝ)))
+    (hP : P.map (·.1) = ds) (F : ℝ → ℝ → ℝ) :
+    (od N : ℝ) * ((∑ i ∈ Finset.range (od N),
+      F (catExec ds od σ N ω (P.map (·.2.1)) i) (catExec ds od σ N ω (P.map (·.2.2)) i)) / od N) =
+      (P.map fun p => (p.1 N : ℝ) * ((∑ j ∈ Finset.range (p.1 N), F (p.2.1 j) (p.2.2 j)) / p.1 N)).sum := by
+  subst hP
+  simp only [mul_sum_div]
+  rw [Finset.sum_range]
   simp only [catExec, Fin.is_lt, dite_true]
-  exact Equiv.sum_comp (Equiv.ofBijective _ (hσ N)) fun t => catN (ds.map (· N)) xs t ^ 2
+  refine (Equiv.sum_comp (Equiv.ofBijective _ (hσ N)) fun t =>
+    F (catN _ (P.map (·.2.1)) t) (catN _ (P.map (·.2.2)) t)).trans ((sum_catN F (P.map fun p => (p.1 N, p.2.1, p.2.2))
+      _ _ _ (by simp only [List.map_map, Function.comp_def]) (by simp only [List.map_map, Function.comp_def])
+      (by simp only [List.map_map, Function.comp_def])).trans ?_)
+  simp only [List.map_map, Function.comp_def]
+
+omit [MeasurableSpace Ω] in
+/-- The executed concatenation's average of `F` is the parts' averages weighted by their shares `d_i / d`. -/
+theorem avg_catExec {ds : List (ℝ → ℕ)} {od : ℝ → ℕ} {σ : ∀ N, Fin (od N) → Fin (ds.map (· N)).sum}
+    (hσ : ∀ N, Function.Bijective (σ N)) (N : ℝ) (ω : Ω) (P : List ((ℝ → ℕ) × (ℕ → ℝ) × (ℕ → ℝ)))
+    (hP : P.map (·.1) = ds) (F : ℝ → ℝ → ℝ) :
+    (∑ i ∈ Finset.range (od N),
+      F (catExec ds od σ N ω (P.map (·.2.1)) i) (catExec ds od σ N ω (P.map (·.2.2)) i)) / od N =
+      (P.map fun p => (p.1 N : ℝ) / od N * ((∑ j ∈ Finset.range (p.1 N), F (p.2.1 j) (p.2.2 j)) / p.1 N)).sum := by
+  rcases Nat.eq_zero_or_pos (od N) with h0 | h0
+  · simp [h0]
+  have hpos : (od N : ℝ) ≠ 0 := by positivity
+  rw [← mul_div_cancel_left₀ (_ / _) hpos, mul_avg_catExec hσ N ω P hP F, div_eq_mul_inv, ← List.sum_map_mul_right]
+  exact congrArg List.sum (List.map_congr_left fun p _ => by ring)
+
+omit [MeasurableSpace Ω] in
+/-- Every entry of the nested concatenation is some part's entry. -/
+theorem catN_entry : ∀ (P : List (ℕ × (Ω → ℕ → ℝ))) (ds : List ℕ), P.map (·.1) = ds → ∀ t : Fin ds.sum,
+    ∃ p ∈ P, ∃ j < p.1, ∀ ω, catN ds (P.map (·.2 ω)) t = p.2 ω j
+  | [], _, rfl, t => (Nat.not_lt_zero _ t.2).elim
+  | p :: P, _, rfl, t => by
+    show ∃ q ∈ p :: P, ∃ j < q.1, ∀ ω, Ops.concat2 (fun t : Fin p.1 => p.2 ω t)
+      (catN (P.map fun q : ℕ × (Ω → ℕ → ℝ) => q.1) (P.map fun q : ℕ × (Ω → ℕ → ℝ) => q.2 ω)) t = q.2 ω j
+    refine Fin.addCases (fun i => ⟨p, by simp, i, i.2, fun ω => Ops.concat2_left _ _ i⟩) (fun i => ?_) t
+    obtain ⟨q, hq, j, hj, h⟩ := catN_entry P _ rfl i
+    exact ⟨q, List.mem_cons_of_mem _ hq, j, hj, fun ω => (Ops.concat2_right _ _ i).trans (h ω)⟩
+
+omit [MeasurableSpace Ω] in
+/-- Every entry of the executed concatenation is some part's entry. -/
+theorem catExec_entry {ds : List (ℝ → ℕ)} {od : ℝ → ℕ} {σ : ∀ N, Fin (od N) → Fin (ds.map (· N)).sum} (N : ℝ)
+    (P : List ((ℝ → ℕ) × (ℝ → Ω → ℕ → ℝ))) (hP : P.map (·.1) = ds) {i : ℕ} (hi : i < od N) :
+    ∃ p ∈ P, ∃ j < p.1 N, ∀ ω, catExec ds od σ N ω (P.map (·.2 N ω)) i = p.2 N ω j := by
+  obtain ⟨p, hp, j, hj, h⟩ := catN_entry (P.map fun p => (p.1 N, p.2 N)) (ds.map (· N))
+    (by simp only [← hP, List.map_map, Function.comp_def]) (σ N ⟨i, hi⟩)
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+  refine ⟨q, hq, j, hj, fun ω => ?_⟩
+  simp only [List.map_map, Function.comp_def] at h
+  simp only [catExec, hi, dite_true, h]
 
 /-- The bijection's sizes: the output's size is the parts' sum. -/
 theorem catExec_size {ds : List (ℝ → ℕ)} {od : ℝ → ℕ} {σ : ∀ N, Fin (od N) → Fin (ds.map (· N)).sum}
@@ -97,7 +138,7 @@ theorem depthPush_rule {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales
   linarith
 
 /-- **`depth_push` is sound at init** (`Pre.depthPushAppend`): the executed concatenation's mean square is the
-    size-weighted mean of the stack's and the entry's (`ms_catExec`), the entry's exponent within the stack's (the
+    size-weighted mean of the stack's and the entry's (`mul_avg_catExec`), the entry's exponent within the stack's (the
     rule's requirement) and the stack at least `L` times the entry's size: the output holds the stack's exponent (the
     engine's) with hi = max(hi_stack, hi_entry), lo = L/(L+1) lo_stack, beyond the inputs' thresholds and `N0`. No law;
     the inputs' sources. -/
@@ -112,7 +153,9 @@ theorem depthPush_kindSound (L N0 : ℝ) : KindSound "depth_push" (Pre.depthPush
   rw [hexec]
   have hid : ∀ N ω, (od N : ℝ) * ms (od N) (catExec [ds, de] od σ N ω [vs N ω, ve N ω]) =
       ds N * ms (ds N) (vs N ω) + de N * ms (de N) (ve N ω) := fun N ω => by
-    simpa using ms_catExec hσ N ω [vs N ω, ve N ω] rfl
+    have h := mul_avg_catExec hσ N ω [(ds, vs N ω, vs N ω), (de, ve N ω, ve N ω)] rfl fun y _ => y ^ 2
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero] at h
+    exact h
   have hod : ∀ N, (od N : ℝ) = ds N + de N := fun N => by rw [catExec_size hσ N]; simp
   have hmeas : ∀ N {m : MeasurableSpace Ω}, Measurable[m] (fun ω (j : Fin (ds N)) => vs N ω j) →
       Measurable[m] (fun ω (j : Fin (de N)) => ve N ω j) →
@@ -280,11 +323,153 @@ theorem concat_term_within {d od : ℝ → ℕ} {q : ℝ → ℝ} {c : Cert} {s 
         = cc * N ^ val A r s / (Ct * N ^ val A r tot) * (l0 * N ^ (2 * val A r c.exp)) := by field_simp
       _ ≤ (d N : ℝ) / od N * q N := mul_le_mul hdiv (hl l0 hl0) (by positivity) (by positivity)
 
+/-- A part of `m` of the `M` entries, `m ∈ [c, C] Ns` and `M ∈ [c', C'] NT`: its share within
+    `[c/C', C/c'] Ns/NT`. -/
+theorem share_bounds {m M c C c' C' Ns NT : ℝ} (hm : c * Ns ≤ m) (hm' : m ≤ C * Ns) (hM : c' * NT ≤ M)
+    (hM' : M ≤ C' * NT) (hc : 0 ≤ c) (hc' : 0 < c') (hNs : 0 < Ns) (hNT : 0 < NT) :
+    m / M ≤ C / c' * (Ns / NT) ∧ c / C' * (Ns / NT) ≤ m / M := by
+  have hMp : 0 < M := lt_of_lt_of_le (mul_pos hc' hNT) hM
+  have hC' : 0 < C' := pos_of_mul_pos_left (hMp.trans_le hM') hNT.le
+  have h0m : 0 ≤ m := (mul_nonneg hc hNs.le).trans hm
+  constructor
+  · rw [div_mul_div_comm, div_le_div_iff₀ hMp (mul_pos hc' hNT)]
+    nlinarith [mul_le_mul hm' hM (mul_pos hc' hNT).le (by nlinarith : (0 : ℝ) ≤ C * Ns)]
+  · rw [div_mul_div_comm, div_le_div_iff₀ (mul_pos hC' hNT) hMp]
+    nlinarith [mul_le_mul hm hM' hMp.le h0m]
+
+omit [MeasurableSpace Ω] in
+/-- `avg_catExec` over the parts' list: the output's average of `g` is the parts' weighted by their shares. -/
+theorem avg_catExec_parts {L : List (CatPart × (ℝ → Ω → ℕ → ℝ) × Cert)} {od : ℝ → ℕ}
+    {σ : ∀ N, Fin (od N) → Fin (((L.map (·.1)).map (·.d)).map (· N)).sum} (hσ : ∀ N, Function.Bijective (σ N))
+    (N : ℝ) (ω : Ω) (g : ℝ → ℝ) :
+    (∑ i ∈ Finset.range (od N), g (catExec ((L.map (·.1)).map (·.d)) od σ N ω ((L.map (·.2.1)).map (· N ω)) i)) /
+      od N = (L.map fun x => (x.1.d N : ℝ) / od N * ((∑ j ∈ Finset.range (x.1.d N), g (x.2.1 N ω j)) / x.1.d N)).sum := by
+  have h := avg_catExec hσ N ω (L.map fun x => (x.1.d, x.2.1 N ω, x.2.1 N ω))
+    (by simp only [List.map_map, Function.comp_def]) fun y _ => g y
+  simp only [List.map_map, Function.comp_def] at h ⊢
+  exact h
+
+/-- `max_q f q` over a list from `b`: at least `b` and every `f q`. -/
+theorem foldr_max_ge {α : Type*} (f : α → ℝ) (b : ℝ) : ∀ l : List α,
+    b ≤ l.foldr (fun q T => max (f q) T) b ∧ ∀ q ∈ l, f q ≤ l.foldr (fun q T => max (f q) T) b
+  | [] => by simp
+  | q :: l => by
+    obtain ⟨h0, h⟩ := foldr_max_ge f b l
+    simp only [List.foldr_cons, List.mem_cons, forall_eq_or_imp]
+    exact ⟨h0.trans (le_max_right _ _), le_max_left _ _, fun q' hq' => (h q' hq').trans (le_max_right _ _)⟩
+
+/-- **`concat`'s law** (`concatLaw`): the output's entry fourth moment is the parts' weighted by their shares
+    (`avg_catExec_parts`), part `i`'s share at most `C_i N^(s_i − tot) / ct`, so `E ms4 ≤ Σ_i C_i M_i / ct N^(4 ξ)`
+    where every `4 ξ_i + s_i − tot ≤ 4 ξ` (some part's term is at most the output's exponent `ξ`); every output
+    entry is some part's (`catExec_entry`), a Gaussian mixture of ratio `T_i N^(2 ξ_i) ≤ max_j T_j⁺ N^(2 ξ)` where
+    every `ξ_i ≤ ξ`. -/
+theorem concat_law {μ : Measure Ω} {L : List (CatPart × (ℝ → Ω → ℕ → ℝ) × Cert)}
+    {tot e : Exp} {ct Ct N0 F : ℝ} {od : ℝ → ℕ}
+    {σ : ∀ N, Fin (od N) → Fin (((L.map (·.1)).map (·.d)).map (· N)).sum} (hσ : ∀ N, Function.Bijective (σ N))
+    (hmax : ∀ x ∈ L, val A r (concatTerm x.2.2.exp x.1.s tot) ≤ val A r e) (hct : 0 < ct) (hF : N0 ≤ F)
+    (hcF : ∀ x ∈ L, x.2.2.N0 ≤ F)
+    (hb : ∀ N : ℝ, 1 ≤ N → N0 ≤ N → 0 < od N ∧ ct * N ^ val A r tot ≤ od N ∧ (od N : ℝ) ≤ Ct * N ^ val A r tot ∧
+      ∀ q ∈ L.map (·.1), q.c * N ^ val A r q.s ≤ q.d N ∧ (q.d N : ℝ) ≤ q.C * N ^ val A r q.s)
+    (hc0 : ∀ q ∈ L.map (·.1), 0 < q.c)
+    (hx : ∀ x ∈ L, (∀ N : ℝ, 1 ≤ N → x.2.2.N0 ≤ N → Integrable (fun ω => ms (x.1.d N) (x.2.1 N ω)) μ) ∧
+      Holds A r (ems μ x.1.d x.2.1) x.2.2 ∧ LawHolds μ x.1.d x.2.1 (val A r x.2.2.exp) x.2.2.N0 x.2.2.law) :
+    LawHolds μ od (fun N ω => catExec ((L.map (·.1)).map (·.d)) od σ N ω ((L.map (·.2.1)).map (· N ω))) (val A r e) F
+      (concatLaw (L.map (·.1)) tot ct A r (L.map (·.2.2))) := by
+  have hz : (L.map (·.1)).zip (L.map (·.2.2)) = L.map fun x => (x.1, x.2.2) := by simp only [List.zip_map']
+  have hmem : ∀ x ∈ L, (x.1, x.2.2) ∈ (L.map (·.1)).zip (L.map (·.2.2)) := fun x hx =>
+    hz ▸ List.mem_map.mpr ⟨x, hx, rfl⟩
+  have hsome : ∀ {P : CatPart × Cert → Prop}, (∃ q ∈ (L.map (·.1)).zip (L.map (·.2.2)), P q) → ∃ y ∈ L, P (y.1, y.2.2) :=
+    fun ⟨q, hq, h⟩ => by
+      rw [hz] at hq
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
+      exact ⟨y, hy, h⟩
+  have hp1 : ∀ x ∈ L, x.1 ∈ L.map (·.1) := fun x hx => List.mem_map.mpr ⟨x, hx, rfl⟩
+  refine ⟨fun M hM N hN hN' => ?_, fun T hT N hN hN' => ?_, fun _ h => by simp [concatLaw] at h⟩
+  · simp only [concatLaw] at hM
+    split_ifs at hM with hc
+    simp only [Option.some.injEq] at hM
+    subst hM
+    have hc' : ∀ x ∈ L, ∃ M, x.2.2.m4e = some M ∧
+        4 * val A r x.2.2.exp + val A r x.1.s - val A r tot ≤ 4 * val A r e := fun x hxL => by
+      obtain ⟨hs, h⟩ := hc _ (hmem x hxL)
+      obtain ⟨y, hy, hle⟩ := hsome h
+      exact ⟨_, (Option.isSome_iff_exists.mp hs).choose_spec, hle.trans (by linarith [hmax y hy])⟩
+    obtain ⟨hpos, hlo, hhi, hq⟩ := hb N hN (hF.trans hN')
+    have hNp : 0 < N := by linarith
+    have hm4 : ∀ x ∈ L, ∀ M, x.2.2.m4e = some M → Integrable (fun ω => ms4 (x.1.d N) (x.2.1 N ω)) μ ∧
+        ∫ ω, ms4 (x.1.d N) (x.2.1 N ω) ∂μ ≤ M * N ^ (4 * val A r x.2.2.exp) := fun x hxL M hM =>
+      (m4e_sound (hx x hxL).1 (hx x hxL).2.1 (hx x hxL).2.2).1 M hM N hN ((hcF x hxL).trans hN')
+    have hfun : (fun ω => ms4 (od N) (catExec ((L.map (·.1)).map (·.d)) od σ N ω ((L.map (·.2.1)).map (· N ω)))) =
+        fun ω => (L.map fun x => (x.1.d N : ℝ) / od N * ms4 (x.1.d N) (x.2.1 N ω)).sum :=
+      funext fun ω => avg_catExec_parts hσ N ω fun y => y ^ 4
+    obtain ⟨hI, hE⟩ := integral_list_sum L (fun x ω => (x.1.d N : ℝ) / od N * ms4 (x.1.d N) (x.2.1 N ω))
+      fun x hxL => by
+        obtain ⟨M, hM, -⟩ := hc' x hxL
+        exact (hm4 x hxL M hM).1.const_mul _
+    refine ⟨by rw [hfun]; exact hI, ?_⟩
+    rw [hfun, hE, hz, List.map_map, ← List.sum_map_mul_right]
+    refine List.sum_le_sum fun x hxL => ?_
+    obtain ⟨M, hM, hle⟩ := hc' x hxL
+    obtain ⟨hI4, hE4⟩ := hm4 x hxL M hM
+    obtain ⟨hcs, hCs⟩ := hq x.1 (hp1 x hxL)
+    have hPs : 0 < N ^ val A r x.1.s := Real.rpow_pos_of_pos hNp _
+    have hPt : 0 < N ^ val A r tot := Real.rpow_pos_of_pos hNp _
+    have hsh := (share_bounds hcs hCs hlo hhi (hc0 x.1 (hp1 x hxL)).le hct hPs hPt).1
+    have hM0 : 0 ≤ M := m4_nonneg (m4e_sound (hx x hxL).1 (hx x hxL).2.1 (hx x hxL).2.2) hM
+    have hC : 0 ≤ x.1.C := nonneg_of_mul_nonneg_left ((Nat.cast_nonneg _).trans hCs) hPs
+    have hexp : N ^ val A r x.1.s / N ^ val A r tot * N ^ (4 * val A r x.2.2.exp) ≤ N ^ (4 * val A r e) := by
+      rw [← Real.rpow_sub hNp, ← Real.rpow_add hNp]
+      exact Real.rpow_le_rpow_of_exponent_le hN (by linarith)
+    simp only [Function.comp_apply, hM, Option.getD_some]
+    calc ∫ ω, (x.1.d N : ℝ) / od N * ms4 (x.1.d N) (x.2.1 N ω) ∂μ
+        = (x.1.d N : ℝ) / od N * ∫ ω, ms4 (x.1.d N) (x.2.1 N ω) ∂μ := integral_const_mul _ _
+      _ ≤ x.1.C / ct * (N ^ val A r x.1.s / N ^ val A r tot) * (M * N ^ (4 * val A r x.2.2.exp)) :=
+          mul_le_mul hsh hE4 (integral_nonneg fun ω => ms4_nonneg _ _) (by positivity)
+      _ = x.1.C / ct * M * (N ^ val A r x.1.s / N ^ val A r tot * N ^ (4 * val A r x.2.2.exp)) := by ring
+      _ ≤ _ := mul_le_mul_of_nonneg_left hexp (by positivity)
+  · simp only [concatLaw] at hT
+    split_ifs at hT with hc
+    simp only [Option.some.injEq] at hT
+    subst hT
+    obtain ⟨hT0, hTq⟩ := foldr_max_ge (fun q : CatPart × Cert => q.2.law.gmix.getD 0) 0
+      ((L.map (·.1)).zip (L.map (·.2.2)))
+    have hNp : 0 < N := by linarith
+    have H : ∀ i, i < od N → ∃ ρ : Measure NNReal,
+        ProbabilityTheory.HasLaw (fun ω => catExec ((L.map (·.1)).map (·.d)) od σ N ω ((L.map (·.2.1)).map (· N ω)) i) (gaussMix ρ) μ ∧
+          ∫⁻ t, ENNReal.ofReal t ∂ρ ≠ ⊤ ∧
+          MixRatio (((L.map (·.1)).zip (L.map (·.2.2))).foldr
+            (fun (q : CatPart × Cert) (T : ℝ) => max (q.2.law.gmix.getD 0) T) 0 *
+            N ^ (2 * val A r e)) ρ := fun i hi => by
+      obtain ⟨p, hp, j, hj, hent⟩ := catExec_entry (σ := σ) N (L.map fun x => (x.1.d, x.2.1))
+        (by simp only [List.map_map, Function.comp_def]) hi
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hp
+      simp only [List.map_map, Function.comp_def] at hent
+      obtain ⟨hs, h⟩ := hc _ (hmem y hy)
+      obtain ⟨y', hy', hle⟩ := hsome h
+      obtain ⟨Ty, hTy⟩ := Option.isSome_iff_exists.mp hs
+      obtain ⟨ρ, hρ⟩ := (hx y hy).2.2.2.1 Ty hTy N hN ((hcF y hy).trans hN')
+      obtain ⟨hlaw, hfin, hmix⟩ := hρ j hj
+      refine ⟨ρ j, ?_, hfin, ?_⟩
+      · simp only [List.map_map, Function.comp_def]
+        exact (funext hent : _ = fun ω => y.2.1 N ω j) ▸ hlaw
+      · have hTy' := hTq _ (hmem y hy)
+        beta_reduce at hTy'
+        rw [hTy, Option.getD_some] at hTy'
+        have hP : N ^ (2 * val A r y.2.2.exp) ≤ N ^ (2 * val A r e) :=
+          Real.rpow_le_rpow_of_exponent_le hN (by linarith [hmax y' hy'])
+        unfold MixRatio at hmix ⊢
+        refine hmix.trans (mul_le_mul_of_nonneg_right (ENNReal.ofReal_le_ofReal ?_) zero_le)
+        exact (mul_le_mul_of_nonneg_right hTy' (Real.rpow_nonneg hNp.le _)).trans
+          (mul_le_mul_of_nonneg_left hP hT0)
+    choose! ρ hρ using H
+    exact ⟨ρ, hρ⟩
+
 /-- **`concat` is sound at init** (`Pre.concatParts`): the executed concatenation's mean square is the parts'
-    size-weighted mean (`ms_catExec`, any law), the sum of their shares `d_i E ms(x_i) / d`, each within
+    size-weighted mean (`avg_catExec`, any law), the sum of their shares `d_i E ms(x_i) / d`, each within
     `[c_i lo_i / Ct, C_i hi_i / ct] N^(2 a_i + s_i − tot)` (CONCAT_FORWARD's term), so the output holds `termsκ` of
     `concatTerms` at the engine's exponent (their max, `within_terms`): hi = Σ_i C_i hi_i / ct, lo the dominant parts'
-    `c_i lo_i / Ct` summed, beyond the inputs' thresholds and `N0`. No law; the inputs' sources. -/
+    `c_i lo_i / Ct` summed, beyond the inputs' thresholds and `N0`; the law `concatLaw` (`concat_law`); the inputs'
+    sources. -/
 theorem concat_kindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
     KindSound "concat" (Pre.concatParts ps tot ct Ct N0 (Ω := Ω)) := by
   intro A r hr asm S n μ ins od hk ⟨σ, hdims, hvl, hsz, htot, hσ, hex, hκ, hlaw, hng, hct, hc0, hb⟩ cs c hcs _ hc
@@ -305,19 +490,8 @@ theorem concat_kindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
   rw [hexec]
   -- the output's mean square: the parts' shares
   have hms : ∀ N ω, ms (od N) (catExec ((L.map (·.1)).map (·.d)) od σ N ω ((L.map (·.2.1)).map (· N ω))) =
-      (L.map fun x => (x.1.d N : ℝ) / od N * ms (x.1.d N) (x.2.1 N ω)).sum := fun N ω => by
-    have h := ms_catExec hσ N ω ((L.map (·.2.1)).map (· N ω)) (by simp)
-    have hR : ((((L.map (·.1)).map (·.d)).map (· N)).zip ((L.map (·.2.1)).map (· N ω))).map
-        (fun p => (p.1 : ℝ) * ms p.1 p.2) = L.map fun x => (x.1.d N : ℝ) * ms (x.1.d N) (x.2.1 N ω) := by
-      simp only [List.map_map, List.zip_map', Function.comp_def]
-    rw [hR] at h
-    rcases Nat.eq_zero_or_pos (od N) with h0 | h0
-    · simp [ms, h0]
-    · have hpos : (od N : ℝ) ≠ 0 := by positivity
-      rw [show (L.map fun x => (x.1.d N : ℝ) / od N * ms (x.1.d N) (x.2.1 N ω)) =
-          L.map fun x => (x.1.d N : ℝ) * ms (x.1.d N) (x.2.1 N ω) * (od N : ℝ)⁻¹ from
-          List.map_congr_left fun x _ => by ring, List.sum_map_mul_right, ← h]
-      field_simp
+      (L.map fun x => (x.1.d N : ℝ) / od N * ms (x.1.d N) (x.2.1 N ω)).sum := fun N ω =>
+    avg_catExec_parts hσ N ω fun y => y ^ 2
   obtain ⟨hN0', hcN0⟩ := le_foldr_max (L.map (·.2.2)) N0
   have hst : (∀ s ∈ (n.stated ++ (L.map (·.2.2)).flatMap (·.stated)).eraseDups, asm s) →
       ∀ x ∈ L, ∀ s ∈ x.2.2.stated, asm s := fun hasm x hx s hs =>
@@ -360,8 +534,11 @@ theorem concat_kindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
       exact mul_nonneg (div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)) (ems_nonneg μ x.1.d x.2.1 N)
   · have hx : ∀ x ∈ L, DepsHold S x.1.d x.2.1 x.2.2.deps ∧ VecMeas (fun _ => ‹_›) x.1.d x.2.1 := fun x hxL =>
       ((hL x hxL).2 (hst hasm x hxL)).2
-    simp only [Cert.of, hlaw]
-    refine ⟨lawHolds_unknown _ _ _ _ _, n.facts_of_outMeas (ins := L.map fun x => (x.1.d, x.2.1))
+    simp only [Cert.of, hlaw, hκ, concatκ, termsκ]
+    refine ⟨concat_law hσ (fun x hxL => val_le_maxList A r hr hmax _ (List.mem_map.mpr ⟨x, hxL, rfl⟩)) hct hN0'
+      (fun x hxL => hcN0 _ (List.mem_map.mpr ⟨x, hxL, rfl⟩)) hb hc0 fun x hxL =>
+        ⟨((hL x hxL).1 (hst hasm x hxL)).1, ((hL x hxL).1 (hst hasm x hxL)).2, ((hL x hxL).2 (hst hasm x hxL)).1⟩,
+      n.facts_of_outMeas (ins := L.map fun x => (x.1.d, x.2.1))
       (fun N _ h => ?_) ?_⟩
     · refine measurable_catExec (vs := L.map (·.2.1)) N ?_
       rw [List.map_map, List.forall₂_map_left_iff, List.forall₂_map_right_iff]
@@ -418,7 +595,7 @@ noncomputable def concatWitness : Node WΩ :=
   { op := ⟨{ kind := "concat", inputSizes := [Mlp2.width 1, Exp.one] }, [0, 1], none, {}⟩
     exec := catExec (catParts.map (·.d)) (fun N => ⌈N⌉₊ + 1) fun N => Fin.cast (ceilOne N)
     κ := concatκ catParts (Mlp2.width 1) 1 3 1
-    law := fun _ => {} }
+    law := concatLaw catParts (Mlp2.width 1) 1 wA fun _ => 1 }
 
 /-- **`Pre.concatParts` is satisfiable with a nonzero exponent and the size correction exercised**: `⌈N⌉` iid
     N(0, N²) entries (width¹) next to one independent N(0, N³) entry (width^(3/2)) hold two-sided `(width¹; 2/3, 3)`:

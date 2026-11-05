@@ -16,9 +16,9 @@ def passκ : List Cert → ℝ × Option ℝ × ℝ
   | [c] => (c.hi, c.lo, c.N0)
   | _ => (0, none, 0)
 
-/-- The law of a transfer that keeps the input's. -/
+/-- The law of a transfer that keeps the input's entries: the input's moment facts (its row layout is not kept). -/
 def passLaw : List Cert → Law
-  | [c] => c.law
+  | [c] => { c.law with rows := none }
   | _ => {}
 
 /-- The law of `scale` by a multiplier with `kf² ≤ cHi N^(2 val k)`: the effective entry fourth moment times `cHi²`,

@@ -113,11 +113,19 @@ def LawHolds (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ
       ∫ ω, ms4 (d N) (v N ω) ∂μ ≤ M * N ^ (4 * e)) ∧
   (∀ T, L.gmix = some T → ∀ N : ℝ, 1 ≤ N → N0 ≤ N → ∃ ρ : ℕ → Measure NNReal, ∀ i < d N,
       HasLaw (fun ω => v N ω i) (gaussMix (ρ i)) μ ∧ ∫⁻ t, ENNReal.ofReal t ∂ρ i ≠ ⊤ ∧
-      MixRatio (T * N ^ (2 * e)) (ρ i))
+      MixRatio (T * N ^ (2 * e)) (ρ i)) ∧
+  (∀ w, L.rows = some w → ∀ N : ℝ, 1 ≤ N → N0 ≤ N → ∀ ω, ∀ ρ < w.R N,
+      (∀ k < w.K N, w.pos N ρ k < d N ∧ 0 ≤ v N ω (w.pos N ρ k)) ∧
+        ∑ k ∈ Finset.range (w.K N), v N ω (w.pos N ρ k) = 1)
 
 /-- UNKNOWN law facts hold. -/
-theorem lawHolds_unknown (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (e N0 : ℝ) : LawHolds μ d v e N0 {} := by
-  constructor <;> intro _ h <;> simp at h
+theorem lawHolds_unknown (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (e N0 : ℝ) : LawHolds μ d v e N0 {} :=
+  ⟨fun _ h => by simp at h, fun _ h => by simp at h, fun _ h => by simp at h⟩
+
+/-- Law facts without the row fact: the moment facts alone. -/
+theorem LawHolds.noRows {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {e N0 : ℝ} {L : Law}
+    (h : LawHolds μ d v e N0 L) : LawHolds μ d v e N0 { L with rows := none } :=
+  ⟨h.1, h.2.1, fun _ h => by simp at h⟩
 
 /-- The first `d N` entries, as a vector, are `m N`-measurable at every `N ≥ 1`. -/
 def VecMeas (m : ℝ → MeasurableSpace Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) : Prop :=

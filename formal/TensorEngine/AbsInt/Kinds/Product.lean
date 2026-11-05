@@ -308,8 +308,9 @@ theorem widthCert_conc (asm : String → Prop) (S : String → ℝ → Measurabl
     ConcF wA (fun _ => 1) asm S gaussianEntries wdim (fun N _ _ => N) widthCert := by
   have hd : ∀ N : ℝ, 1 ≤ N → wdim N ≠ 0 := fun N hN => (Nat.ceil_pos.mpr (by linarith)).ne'
   have hv : val wA (fun _ => 1) (Mlp2.width 1) = 1 := by simpa using val_wwidth 1
-  refine ⟨fun _ => ⟨fun N hN _ => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_, ?_⟩,
-    fun _ _ => measurable_const, fun _ _ => measurable_const⟩⟩
+  refine ⟨fun _ => ⟨fun N hN _ => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_,
+    fun T hT => by simp [widthCert] at hT, fun _ h => by simp [widthCert] at h⟩, fun _ _ => measurable_const,
+    fun _ _ => measurable_const⟩⟩
   · exact integrable_const _
   · simp only [widthCert, Option.some.injEq] at hl
     simp [← hl]
@@ -322,8 +323,6 @@ theorem widthCert_conc (asm : String → Prop) (S : String → ℝ → Measurabl
     refine ⟨integrable_const _, ?_⟩
     simp only [h4, widthCert, hv, integral_const, probReal_univ, smul_eq_mul, one_mul]
     norm_num
-  · intro T hT
-    simp [widthCert] at hT
 
 /-- The `mul` witness node: tensor 0 times tensor 1. -/
 noncomputable def mulWitness : Node WΩ :=

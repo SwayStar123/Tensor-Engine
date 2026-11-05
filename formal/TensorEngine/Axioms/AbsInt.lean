@@ -19,6 +19,7 @@ namespace TensorEngine
 #print axioms absint_witness_mlp2_identity_holds
 #print axioms absint_witness_catnorm_identity_holds
 #print axioms absint_witness_attn_prefix_identity_holds
+#print axioms absint_witness_parallel_identity_holds
 #print axioms obl_act_exec_identity_holds
 #print axioms obl_add_dominant_identity_holds
 #print axioms obl_identity_exec_identity_holds
@@ -42,6 +43,7 @@ namespace TensorEngine
 #print axioms obl_attend_coherent_identity_holds
 #print axioms obl_depth_read_convex_identity_holds
 #print axioms obl_pool_fixed_any_identity_holds
+#print axioms obl_softmax_fixed_keys_identity_holds
 #print axioms obl_sinkhorn_fixed_size_identity_holds
 #print axioms obl_expand_copies_identity_holds
 #print axioms obl_rope_rotation_identity_holds
@@ -99,6 +101,7 @@ namespace TensorEngine
 #print axioms AbsInt.shortconv_step_witness
 #print axioms AbsInt.shortconv_witness
 #print axioms AbsInt.sinkhorn_witness
+#print axioms AbsInt.softmax_witness
 #print axioms AbsInt.spatial_step_witness
 #print axioms AbsInt.spatial_witness
 #print axioms AbsInt.zero_pre_witness

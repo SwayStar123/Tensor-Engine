@@ -1,7 +1,8 @@
 /- Preconditions of the convex reads at init (`pool`, `depth_read`, `attend` over sizes of scale N^0): each output
-   entry `Ops.attend` of any sub-probability weights measurable in the inputs and own draws over slots that read input
-   entries, the slots' load on each input bounded (`ConvexRead`). The ops' own weights (pool's and depth_read's
-   softmax) are one instance; no Ops op for these kinds is modelled. -/
+   entry `Ops.attend` of weights measurable in the inputs and own draws over slots that read input entries, the
+   slots' load on each input bounded (`ConvexRead`); the weights sub-probability for every draw (`SubProb`: pool's and
+   depth_read's own softmax is one instance), or attend's probabilities row-stochastic by their certificate
+   (`RowsTie`). No Ops op for these kinds is modelled. -/
 import TensorEngine.AbsInt.Node
 import TensorEngine.Ops
 
@@ -26,11 +27,15 @@ noncomputable def convexExec (od K : ℝ → ℕ) (slot : ℝ → ℕ → ℕ �
 def convexκ (load : ℕ → ℝ) (cs : List Cert) : ℝ × Option ℝ × ℝ :=
   (∑ a ∈ Finset.range cs.length, load a * ((cs[a]?).map (·.hi)).getD 0, none, cs.foldr (fun c t => max c.N0 t) 0)
 
-/-- The weights of a convex read at the node's inputs: nonnegative, summing to at most 1 over each output entry's
-    slots, for every draw. -/
-def SubProb (od K : ℝ → ℕ) (wt : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ) (ins : Inputs Ω) : Prop :=
-  ∀ N : ℝ, 1 ≤ N → ∀ ω, ∀ i < od N, (∀ k < K N, 0 ≤ wt N ω (ins.vals.map (· N ω)) i k) ∧
+/-- The weights of a convex read at the node's inputs at `N`: nonnegative, summing to at most 1 over each output
+    entry's slots, for every draw. -/
+def SubProbAt (od K : ℝ → ℕ) (wt : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ) (ins : Inputs Ω) (N : ℝ) : Prop :=
+  ∀ ω, ∀ i < od N, (∀ k < K N, 0 ≤ wt N ω (ins.vals.map (· N ω)) i k) ∧
     ∑ k : Fin (K N), wt N ω (ins.vals.map (· N ω)) i k ≤ 1
+
+/-- Sub-probability weights at every `N ≥ 1`. -/
+def SubProb (od K : ℝ → ℕ) (wt : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ) (ins : Inputs Ω) : Prop :=
+  ∀ N : ℝ, 1 ≤ N → SubProbAt od K wt ins N
 
 /-- The slots' load: every slot reads an entry of an input (or nothing), and for every inputs `xs` the squares the
     slots read average to at most `Σ_a load_a ms(xs_a)` over the output (input `a`'s entries each read by at most
@@ -51,18 +56,18 @@ def WeightsMeas (S : String → ℝ → MeasurableSpace Ω) (n : Node Ω) (wt : 
     (∀ l ∈ n.op.src.getD [], S l N ≤ m) → ∀ i k, Measurable[m] fun ω => wt N ω (ins.vals.map (· N ω)) i k
 
 /-- A convex read with loads `load ≥ 0`, `K` slots per output entry read at `slot` with weights `wt`: no pretrained
-    part, executed as `convexExec` with sub-probability weights (`SubProb`) measurable in the inputs and own draws
-    (`WeightsMeas`), the slots' load (`SlotLoad`), constants `convexκ load`, no law fact. -/
+    part, executed as `convexExec` with weights measurable in the inputs and own draws (`WeightsMeas`), the slots'
+    load (`SlotLoad`), constants `convexκ load`, no law fact. -/
 def ConvexRead (load : ℕ → ℝ) (K : ℝ → ℕ) (slot : ℝ → ℕ → ℕ → Option (ℕ × ℕ))
     (wt : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℕ → ℝ) (S : String → ℝ → MeasurableSpace Ω) (n : Node Ω) (ins : Inputs Ω)
     (od : ℝ → ℕ) : Prop :=
   pretrainedShape n.op.p = false ∧ ins.dims.length = ins.vals.length ∧ (∀ a, 0 ≤ load a) ∧
-    n.exec = convexExec od K slot wt ∧ n.κ = convexκ load ∧ n.law = (fun _ => {}) ∧ SubProb od K wt ins ∧
+    n.exec = convexExec od K slot wt ∧ n.κ = convexκ load ∧ n.law = (fun _ => {}) ∧
     SlotLoad od K slot load ins ∧ WeightsMeas S n wt ins
 
-/-- Some convex read with loads `load`. -/
+/-- Some convex read with loads `load` by sub-probability weights. -/
 def convexRead (load : ℕ → ℝ) : Precond Ω := fun _ _ _ S n _ ins od =>
-  ∃ K slot wt, ConvexRead load K slot wt S n ins od
+  ∃ K slot wt, ConvexRead load K slot wt S n ins od ∧ SubProb od K wt ins
 
 /-- Pool over blocks of scale `N^0`: a convex read of its values (input 0) only, by any sub-probability weights
     measurable in the inputs and own draws, two inputs, the rule's block size of value 0 along the ray. -/
@@ -77,16 +82,26 @@ def depthReadFixed (load : ℕ → ℝ) : Precond Ω := fun A r asm S n μ ins o
   convexRead load A r asm S n μ ins od ∧ n.op.op.inputSizes.length = ins.dims.length ∧ ins.dims.length ≤ 2 ∧
     ∃ δ, n.op.op.stackDepth = some δ ∧ Exp.val A r δ = 0
 
+/-- Input 0's certificate (`cs`'s head) carries rows (`Law.rows`) that attend's reads follow: at every `N ≥ 1` its
+    rows hold `K N` entries and output entry `i`'s slots read one row's entries, in order. -/
+def RowsTie (od K : ℝ → ℕ) (wslot : ℝ → ℕ → ℕ → ℕ) (cs : List Cert) : Prop :=
+  ∃ c w, cs.head? = some c ∧ c.law.rows = some w ∧ ∀ N : ℝ, 1 ≤ N → w.K N = K N ∧
+    ∀ i < od N, ∃ ρ < w.R N, ∀ k < K N, wslot N i k = w.pos N ρ k
+
+open Classical in
+/-- `attend`'s missing fact: its probabilities not certified row-stochastic in the layout its slots read. -/
+noncomputable def rowsMissing (od K : ℝ → ℕ) (wslot : ℝ → ℕ → ℕ → ℕ) (cs : List Cert) : Option String :=
+  if RowsTie od K wslot cs then none else some "attend: probabilities not certified row-stochastic as read"
+
 /-- Attention over `K ≤ CK` keys of scale `N^0` (the rule's keys of value 0 along the ray): a convex read of the
-    values (input 1) with load `CK` whose weights are the probabilities (input 0) at `wslot`, nonnegative and summing
-    to 1 over each output entry's keys for every draw (stronger than almost surely: a fact about the op producing
-    input 0, which no certificate carries; `attend_rows_softmax` discharges it for an `Ops.softmaxRow` row), each
-    probability read by at most `Cw od / d_w` slots; a probability law, the output nonempty. -/
+    values (input 1) with load `CK` whose weights are the probabilities (input 0) at `wslot`, row-stochastic by their
+    certificate as read (`rowsMissing`: else UNKNOWN), each probability read by at most `Cw od / d_w` slots; a
+    probability law, the output nonempty. -/
 def attendFixed (CK Cw : ℝ) : Precond Ω := fun A r _ S n μ ins od =>
   ∃ K slot, ∃ wslot : ℝ → ℕ → ℕ → ℕ,
-    ConvexRead (fun a => if a = 1 then CK else 0) K slot (fun N _ xs i k => xs.getD 0 0 (wslot N i k)) S n ins od ∧ ins.dims.length = 2 ∧ IsProbabilityMeasure μ ∧ ∃ kx, n.op.op.keys = some kx ∧ Exp.val A r kx = 0 ∧
-    ∀ N : ℝ, 1 ≤ N → 0 < od N ∧ (K N : ℝ) ≤ CK ∧
-      (∀ ω, ∀ i < od N, ∑ k : Fin (K N), (ins.vals.getD 0 0) N ω (wslot N i k) = 1) ∧
+    ConvexRead (fun a => if a = 1 then CK else 0) K slot (fun N _ xs i k => xs.getD 0 0 (wslot N i k)) S n ins od ∧
+    ins.dims.length = 2 ∧ IsProbabilityMeasure μ ∧ n.missingFact = rowsMissing od K wslot ∧
+    ∃ kx, n.op.op.keys = some kx ∧ Exp.val A r kx = 0 ∧ ∀ N : ℝ, 1 ≤ N → 0 < od N ∧ (K N : ℝ) ≤ CK ∧
       ∀ x : ℕ → ℝ, (∑ i : Fin (od N), ∑ k : Fin (K N), x (wslot N i k) ^ 2) / od N ≤ Cw * ms ((ins.dims.getD 0 0) N) x
 
 end TensorEngine.AbsInt.Pre

@@ -40,7 +40,8 @@
                                                   `mlp2_relu_muon` (`MlpMuon.ops`), `mlp2_relu_muon_rank`
                                                   (`MlpMuon.opsRank`), `ngpt_sphere` (`Ngpt.ops`),
                                                   `slow_stream` (`SlowStream.ops (-5)`), `cat_norm_adam`
-                                                  (`CatNorm.ops`), `attn_head_dim_adam` (`AttnHd.ops`,
+                                                  (`CatNorm.ops`), `parallel_block_adam` (`Parallel.ops`,
+                                                  `Rules/ExamplesParallel.lean`), `attn_head_dim_adam` (`AttnHd.ops`,
                                                   `Rules/AttnHeadDim.lean`), or (`Rules/PreNormStack.lean`)
                                                   `prenorm_stack_adam` (`PreNorm.ops`), `prenorm_stack_half_adam`
                                                   (`PreNorm.opsHalf`), one input each
@@ -81,6 +82,7 @@
 import TensorEngine.Rules.AttnHeadDim
 import TensorEngine.Rules.Backward
 import TensorEngine.Rules.ExamplesMore
+import TensorEngine.Rules.ExamplesParallel
 import TensorEngine.Rules.PreNormStack
 import TensorEngine.Rules.Sweep
 
@@ -305,6 +307,7 @@ def answerSweep (f : Fields) : Except String String := do
     else if name == "ngpt_sphere" then pure (Ngpt.ops, 1)
     else if name == "slow_stream" then pure (SlowStream.ops (-5), 1)
     else if name == "cat_norm_adam" then pure (CatNorm.ops, 1)
+    else if name == "parallel_block_adam" then pure (Parallel.ops, 1)
     else if name == "attn_head_dim_adam" then pure (AttnHd.ops, 1)
     else if name == "prenorm_stack_adam" then pure (PreNorm.ops, 1)
     else if name == "prenorm_stack_half_adam" then pure (PreNorm.opsHalf, 1) else do

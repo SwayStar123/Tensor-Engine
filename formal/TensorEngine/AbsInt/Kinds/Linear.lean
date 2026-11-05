@@ -402,7 +402,7 @@ theorem linearForward_init_kindSound {kind : String}
     (integral_nonneg fun _ => sq_nonneg _).trans ((hx2 Q hQ N hN ((le_max_left _ _).trans hN0)).2)
   have hsq : ∀ {N : ℝ} (x : ℝ), 0 < N → N ^ (4 * x) = (N ^ (2 * x)) ^ 2 := fun x hN => by
     rw [show 4 * x = 2 * x * 2 by ring, Real.rpow_mul hN.le, Real.rpow_two]
-  refine ⟨fun Q' hQ' N hN hN0 => ?_, fun T hT N hN hN0 => ?_⟩
+  refine ⟨fun Q' hQ' N hN hN0 => ?_, fun T hT N hN hN0 => ?_, fun _ h => by simp at h⟩
   · obtain ⟨Q, hQ, rfl⟩ := Option.map_eq_some_iff.mp hQ'
     obtain ⟨hm, -, h0, hup, -, hsc⟩ := hgain N hN ((le_max_right _ _).trans hN0)
     obtain ⟨hs2i, hs2⟩ := hx2 Q hQ N hN ((le_max_left _ _).trans hN0)

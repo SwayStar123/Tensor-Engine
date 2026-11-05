@@ -58,7 +58,8 @@ theorem gaussRow_conc (asm : String → Prop) (k : ℕ) {s : ℝ → ℝ} {e : E
       simp
   refine ⟨fun _ => ⟨fun N hN _ => (h2 N hN).1, ⟨fun l hl => by cases hl; exact one_pos, fun N hN _ =>
     ⟨by simp [gaussRowCert, hE N hN], fun l hl => by cases hl; simp [gaussRowCert, hE N hN]⟩⟩⟩,
-    fun _ => ⟨⟨fun M hM N hN _ => ?_, fun T hT => by cases hT⟩, fun N _ => ?_, fun N _ => measurable_gaussRow k s N⟩⟩
+    fun _ => ⟨⟨fun M hM N hN _ => ?_, fun _ h => by simp [gaussRowCert] at h, fun _ h => by simp [gaussRowCert] at h⟩, fun N _ => ?_,
+      fun N _ => measurable_gaussRow k s N⟩⟩
   · cases hM
     refine ⟨(h4 N hN).1, le_of_eq ?_⟩
     have hN0 : 0 ≤ N := by linarith

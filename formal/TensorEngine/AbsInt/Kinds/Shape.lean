@@ -57,15 +57,15 @@ theorem identity_rule (hk : ∃ rs, Gen.forwardRules op.kind = some rs ∧ rs.fo
 end rule
 
 /-- A transfer whose output entries are input entries and whose entry fourth moment is the input's keeps the input's
-    law facts (the output's threshold at least the input's). -/
+    moment facts (the output's threshold at least the input's). -/
 theorem lawHolds_pass {μ : Measure Ω} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {e N0 N0' : ℝ} {L : Law}
     (hm4 : ∀ N ω, ms4 (od N) (w N ω) = ms4 (d N) (v N ω))
     (hent : ∀ N : ℝ, ∀ i < od N, ∃ j < d N, ∀ ω, w N ω i = v N ω j) (hN0 : N0 ≤ N0')
-    (h : LawHolds μ d v e N0 L) : LawHolds μ od w e N0' L := by
-  refine ⟨fun M hM N hN hN' => ?_, fun T hT N hN hN' => ?_⟩
+    (h : LawHolds μ d v e N0 L) : LawHolds μ od w e N0' { L with rows := none } := by
+  refine ⟨fun M hM N hN hN' => ?_, fun T hT N hN hN' => ?_, fun _ h => by simp at h⟩
   · simp only [hm4]
     exact h.1 M hM N hN (hN0.trans hN')
-  · obtain ⟨ρ, hρ⟩ := h.2 T hT N hN (hN0.trans hN')
+  · obtain ⟨ρ, hρ⟩ := h.2.1 T hT N hN (hN0.trans hN')
     choose! J hJ using hent N
     refine ⟨fun i => ρ (J i), fun i hi => ?_⟩
     obtain ⟨hj, hl⟩ := hJ i hi
@@ -85,13 +85,13 @@ theorem outMeas_pass {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ}
     rw [show (fun ω => w N ω i) = fun ω => v N ω (J i) from funext hl]
     exact (measurable_pi_apply (⟨J i, hj⟩ : Fin (d N))).comp hv
 
-/-- **Facts of a transfer whose output entries are input entries** with the input's entry fourth moments and law
-    (`hlaw`), the node's sources. -/
+/-- **Facts of a transfer whose output entries are input entries** with the input's entry fourth moments and moment
+    facts (`hlaw`), the node's sources. -/
 theorem facts_pass {A : Finset String} {r : String → ℝ} {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω}
     {μ : Measure Ω} {n : Node Ω} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {c0 c : Cert} (h0 : Facts A r asm S μ d v c0)
     (hm4 : ∀ N ω, ms4 (od N) (w N ω) = ms4 (d N) (v N ω))
     (hent : ∀ N : ℝ, ∀ i < od N, ∃ j < d N, ∀ ω, w N ω i = v N ω j) (hval : val A r c.exp = val A r c0.exp)
-    (hN0 : c0.N0 ≤ c.N0) (hlaw : c.law = c0.law) (hst : ∀ s ∈ c0.stated, s ∈ c.stated)
+    (hN0 : c0.N0 ≤ c.N0) (hlaw : c.law = { c0.law with rows := none }) (hst : ∀ s ∈ c0.stated, s ∈ c.stated)
     (hdeps : c.deps = n.deps [c0]) : Facts A r asm S μ od w c := by
   intro hasm
   obtain ⟨hl, hd, hm⟩ := h0 fun s hs => hasm s (hst s hs)
@@ -191,7 +191,8 @@ theorem scale_kindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) : KindSound "scale
   obtain ⟨hi, hh⟩ := h0.1 (hasm0 hasm)
   obtain ⟨hl, hd, hm⟩ := h0.2 (hasm0 hasm)
   have hl4 := m4e_sound hi hh hl
-  refine ⟨⟨fun M' hM' N hN hN' => ?_, fun T' hT' N hN hN' => ?_⟩, n.facts_of_outMeas (outMeas_one fun N _ hx =>
+  refine ⟨⟨fun M' hM' N hN hN' => ?_, fun T' hT' N hN hN' => ?_, fun _ h => by
+    simp [Cert.of, hlaw, Pre.scaleLaw] at h⟩, n.facts_of_outMeas (outMeas_one fun N _ hx =>
     measurable_pi_iff.mpr fun i => ((measurable_pi_apply i).comp hx).mul_const _) (.cons ⟨hd, hm⟩ .nil)⟩
   · simp only [Cert.of, hlaw, Pre.scaleLaw, Option.map_eq_some_iff] at hM'
     obtain ⟨M, hM, rfl⟩ := hM'
@@ -224,7 +225,7 @@ theorem scale_kindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) : KindSound "scale
   · simp only [Cert.of, hlaw, Pre.scaleLaw, Option.map_eq_some_iff] at hT'
     obtain ⟨T, hT, rfl⟩ := hT'
     obtain ⟨hNx, hNk⟩ := hN0 N hN'
-    obtain ⟨ρ, hρ⟩ := hl.2 T hT N hN hNx
+    obtain ⟨ρ, hρ⟩ := hl.2.1 T hT N hN hNx
     obtain ⟨hku, -⟩ := hk N hN hNk
     have hNp : 0 < N := by linarith
     have hsc : cHi * T * N ^ (2 * val A r e) = cHi * N ^ (2 * val A r k) * (T * N ^ (2 * val A r c0.exp)) := by

@@ -99,7 +99,7 @@ theorem biasZero_kindSound (k : String) (hk : k = "bias" ∨ k = "score_bias") :
     split_ifs at hl with hg
     exact ⟨hl, heq hg⟩
   · obtain ⟨hl, hdp, hm⟩ := h0.2 fun s hs => hasm s (hst s hs)
-    exact ⟨by simpa [Cert.of, hκ, hlaw, Pre.biasZeroκ, Pre.passLaw] using lawHolds_raise hl hle,
+    exact ⟨by simpa [Cert.of, hκ, hlaw, Pre.biasZeroκ, Pre.passLaw] using (lawHolds_raise hl hle).noRows,
       n.facts_of_outMeas (outMeas_pass fun N i hi => ⟨i, hi, fun _ => rfl⟩) (.cons ⟨hdp, hm⟩ .nil)⟩
 
 /-- The `K` copies of `d` entries laid out by `ix` (feature × copy): a sum of `F` of their features is `K` times the
@@ -213,7 +213,7 @@ theorem rope_kindSound : KindSound "rope" (Pre.ropeRows (Ω := Ω)) := by
   obtain ⟨hl, hdp, hm⟩ := h0.2 fun s hs => hasm s (hst s hs)
   have hl4 := m4e_sound hi hh hl
   obtain ⟨hdw, hmw⟩ := n.facts_of_outMeas hout (.cons ⟨hdp, hm⟩ .nil)
-  refine ⟨⟨fun M' hM' N hN hN0 => ?_, fun T hT => by simp at hT⟩, hdw, hmw⟩
+  refine ⟨⟨fun M' hM' N hN hN0 => ?_, fun T hT => by simp at hT, fun _ h => by simp at h⟩, hdw, hmw⟩
   simp only [Option.map_eq_some_iff] at hM'
   obtain ⟨M, hM, rfl⟩ := hM'
   obtain ⟨hi4, hle⟩ := hl4.1 M hM N hN hN0
@@ -290,7 +290,7 @@ theorem keymask_kindSound (a : ℝ) : KindSound "keymask" (Pre.keymaskVisible a 
     exact (hE N hN hN0).2.trans (mul_le_mul_of_nonneg_left (hh.2 N hN hN0).1 ha)
   · obtain ⟨hl, hdp, hm⟩ := h0.2 fun s hs => hasm s (hst s hs)
     obtain ⟨hdw, hmw⟩ := n.facts_of_outMeas (outMeas_pass hent) (.cons ⟨hdp, hm⟩ .nil)
-    refine ⟨⟨fun M' hM' N hN hN0 => ?_, fun T hT N hN hN0 => ?_⟩, hdw, hmw⟩
+    refine ⟨⟨fun M' hM' N hN hN0 => ?_, fun T hT N hN hN0 => ?_, fun _ h => by simp at h⟩, hdw, hmw⟩
     · obtain ⟨M, hM, rfl⟩ := Option.map_eq_some_iff.mp hM'
       obtain ⟨hi4, hle4⟩ := hl.1 M hM N hN hN0
       obtain ⟨hI, hE⟩ := hdom hi4 (measurable_ms4 (hmw N hN)).aestronglyMeasurable (fun ω => ms4_nonneg _ _)
@@ -298,7 +298,7 @@ theorem keymask_kindSound (a : ℝ) : KindSound "keymask" (Pre.keymaskVisible a 
       refine ⟨hI, hE.trans ?_⟩
       rw [hval, mul_assoc]
       exact mul_le_mul_of_nonneg_left hle4 ha
-    · obtain ⟨ρ, hρ⟩ := hl.2 T hT N hN hN0
+    · obtain ⟨ρ, hρ⟩ := hl.2.1 T hT N hN hN0
       choose! J hJ using hent N
       refine ⟨fun i => ρ (J i), fun i hi => ?_⟩
       obtain ⟨hj, hlj⟩ := hJ i hi
@@ -468,7 +468,8 @@ theorem spatial_kindSound (πlo πhi c : ℝ) :
     obtain ⟨hl, hdp, hm⟩ := h0.2 fun s hs => hasm s (hst s hs)
     have hl4 := m4e_sound hi hh hl
     obtain ⟨hdw, hmw⟩ := n.facts_of_outMeas hout (.cons ⟨hdp, hm⟩ .nil)
-    refine ⟨⟨fun M' hM' N hN hN' => ?_, fun T hT => by simp [Cert.of, hlaw, Pre.spatialLaw] at hT⟩, hdw, hmw⟩
+    refine ⟨⟨fun M' hM' N hN hN' => ?_, fun T hT => by simp [Cert.of, hlaw, Pre.spatialLaw] at hT,
+      fun _ h => by simp [Cert.of, hlaw, Pre.spatialLaw] at h⟩, hdw, hmw⟩
     simp only [Cert.of, hlaw, Pre.spatialLaw, Option.map_eq_some_iff] at hM'
     obtain ⟨M, hM, rfl⟩ := hM'
     obtain ⟨hi4, hle⟩ := hl4.1 M hM N hN (hN0 N hN')

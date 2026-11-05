@@ -33,7 +33,7 @@ theorem concF_zero {asm : String → Prop} {S : String → ℝ → MeasurableSpa
     simp [ms]
   refine ⟨fun _ => ⟨fun N _ _ => by rw [hms]; exact integrable_zero _ _ _,
     ⟨by simp [hlo], fun N _ _ => ⟨by simp [ems, hms, hhi], by simp [hlo]⟩⟩⟩, fun _ => ⟨⟨fun M hM N _ _ => ?_,
-      fun T hT => by simp [hlaw] at hT⟩, ?_, fun _ _ => measurable_const⟩⟩
+      fun T hT => by simp [hlaw] at hT, fun _ h => by simp [hlaw] at h⟩, ?_, fun _ _ => measurable_const⟩⟩
   · simp only [hlaw, Option.some.injEq] at hM
     subst hM
     have h4 : (fun ω : Ω => ms4 (od N) ((fun _ _ _ => (0 : ℝ)) N ω)) = fun _ => 0 := by
@@ -54,8 +54,9 @@ theorem constCert_conc (asm : String → Prop) (S : String → ℝ → Measurabl
     {μ : Measure Ω} [IsProbabilityMeasure μ] {d : ℝ → ℕ} {f : ℝ → ℕ → ℝ} {q q4 : ℝ} (hq : 0 < q)
     (hms : ∀ N : ℝ, 1 ≤ N → ms (d N) (f N) = q) (hms4 : ∀ N : ℝ, 1 ≤ N → ms4 (d N) (f N) = q4) :
     ConcF A r asm S μ d (fun N _ => f N) (constCert q q4) := by
-  refine ⟨fun _ => ⟨fun N hN _ => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_, ?_⟩,
-    fun _ _ => measurable_const, fun _ _ => measurable_const⟩⟩
+  refine ⟨fun _ => ⟨fun N hN _ => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_,
+    fun T hT => by simp [constCert] at hT, fun _ h => by simp [constCert] at h⟩, fun _ _ => measurable_const,
+    fun _ _ => measurable_const⟩⟩
   · exact (integrable_const q).congr (Filter.Eventually.of_forall fun _ => (hms N hN).symm)
   · simp only [constCert, Option.some.injEq] at hl
     exact hl ▸ hq
@@ -64,7 +65,5 @@ theorem constCert_conc (asm : String → Prop) (S : String → ℝ → Measurabl
     subst hQ
     simp only [hms4 N hN, constCert, val_one, mul_zero, Real.rpow_zero, mul_one]
     exact ⟨integrable_const _, by simp⟩
-  · intro T hT
-    simp [constCert] at hT
 
 end TensorEngine.AbsInt
