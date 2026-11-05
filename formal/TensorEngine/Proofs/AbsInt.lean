@@ -7,6 +7,9 @@ namespace TensorEngine
 theorem absint_of_kinds_identity_holds : absint_of_kinds_identity :=
   fun hr μ X nodes env final h henv hcomp hkind => AbsInt.absint_of_kinds hr μ X nodes env final h henv hcomp hkind
 
+theorem absint_deps_run_identity_holds : absint_deps_run_identity :=
+  fun h => AbsInt.absint_deps_run h
+
 theorem absint_witness_identity_holds : absint_witness_identity :=
   AbsInt.absint_witness
 
@@ -17,7 +20,7 @@ theorem absint_step_of_kinds_identity_holds : absint_step_of_kinds_identity :=
 theorem absint_step_sweep_identity_holds : absint_step_sweep_identity :=
   fun d nodes env final h hknown S => AbsInt.absint_step_sweep d nodes env final h hknown S
 
-theorem obl_act_gaussian_input_identity_holds : obl_act_gaussian_input_identity :=
+theorem obl_act_exec_identity_holds : obl_act_exec_identity :=
   fun _ _ _ w => AbsInt.act_kindSound w
 
 theorem obl_add_dominant_identity_holds : obl_add_dominant_identity :=
@@ -31,10 +34,10 @@ theorem obl_scale_constant_identity_holds : obl_scale_constant_identity :=
   fun _ _ kf cHi cLo N0 => AbsInt.scale_kindSound kf cHi cLo N0
 
 theorem obl_linear_fresh_gaussian_identity_holds : obl_linear_fresh_gaussian_identity :=
-  fun _ _ C => AbsInt.linear_init_kindSound C
+  fun _ _ C gauss => AbsInt.linear_init_kindSound C gauss
 
 theorem obl_grouped_fresh_gaussian_identity_holds : obl_grouped_fresh_gaussian_identity :=
-  fun _ _ C => AbsInt.grouped_init_kindSound C
+  fun _ _ C gauss => AbsInt.grouped_init_kindSound C gauss
 
 theorem obl_identity_step_identity_holds : obl_identity_step_identity :=
   fun _ _ => AbsInt.identity_stepKindSound "stop_gradient" ⟨_, rfl, rfl⟩ ⟨_, rfl, rfl⟩
