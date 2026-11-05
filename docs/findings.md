@@ -461,6 +461,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence](findings_log.md#2026-11-05--the-absint-law-and-sources-components-entry-fourth-moments-false-convexity-bounds-and-lineage-is-not-dependence)
+- [The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share](findings_log.md#2026-11-04--the-composition-theorems-per-tensor-reading-depth_stacks-and-depth_pushs-change-rules-certify-the-read-share)
 - [A crossover's direction is derived: P_eff's raises the rows reading it, and the gate's premise was wrong](findings_log.md#2026-11-04--a-crossovers-direction-is-derived-p_effs-raises-the-rows-reading-it-and-the-gates-premise-was-wrong)
 - [The selected-mean centering's rise was overstated: one factor per part, not one per degree](findings_log.md#2026-11-04--the-selected-mean-centerings-rise-was-overstated-one-factor-per-part-not-one-per-degree)
 - [The MoE block's routed change along experts sits above the engine under Adam, below P_eff's crossover](findings_log.md#2026-11-04--the-moe-blocks-routed-change-along-experts-sits-above-the-engine-under-adam-below-p_effs-crossover)

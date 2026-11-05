@@ -128,6 +128,22 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        check it against the "no per-group constant estimation" rule;
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
      pretrained derivation on the adapter stack and a case where an override changes a rule;
+   - composition theorem (tasks 70, 71, `docs/formalization.md`): 94 open obligations in prose, 35 local, to state
+     in Lean and prove (`python tools/absint_queue.py <file>`); the others need a fact no certificate carries
+     (`FACTS`); position independence: positions are implicit in the IR (`graph.py`), so neither the lineage nor the
+     sources can name one. Design: per-position-iid graph inputs declared (INDEPENDENT_POSITIONS becomes an input
+     property); lineage pieces gain a position region (own: position p reads p; attend, pool, position_reduce,
+     shortconv, delta_rule spread over positions), one rule per primitive (≈40); sources become (name, position)
+     pairs with shared weights in every position's set, so positions are independent only conditionally on the
+     weights: position_reduce's orthogonality then needs conditional independence given the weights' σ-algebra and a
+     centred conditional mean (a conditional gmix), a new `Sources` form and a re-proved reduce obligation; dropout
+     masks as sources (named by the op's output; needs a node index in `FOp`); the step queue's gmix needs for
+     entrywise products are met by m4 now, but its change certificates carry no law; an aligned update over inputs
+     x_s ≠ x0: a lower bound needs a non-cancellation hypothesis on Σ_s δ_s⟨x_s, x0⟩ that does not assume the conclusion; a live linear op on a
+     changed input (`linear_step_sum`); order lowering (Lyapunov) so a higher-order input change certificate is not
+     UNKNOWN; `Node.stated` is the primitive's `assumes`, not its variant-dependent `stated` override (overrides on
+     linear, norm, attend, residual, …; sound, less faithful); depth_stack / depth_push step rules certify the
+     read share, not the executed change;
    Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
    - init positivity: the survey (`python tools/positivity_init_survey.py --no-frontier --models

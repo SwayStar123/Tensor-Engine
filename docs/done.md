@@ -1,4 +1,17 @@
 # Done
+- **Law and sources in the AbsInt certificate (task 71, 2026-11-05).** Certificates carry an entry fourth moment, a
+  Gaussian-scale-mixture ratio, entry measurability and source sets, propagated by per-kind rules; own draws come
+  from a table generated from the primitives, must be fresh, and are checked against the engine's lineage on the
+  derivation grid. 10 of 13 Lean obligations (and the upper part of an eleventh) and 35 of 94 open ones are local;
+  the composed init witness needs no global law proof (tanh's lower constant 1/11258 from propagation).
+- **Composition theorem, an abstract interpreter (task 70, 2026-11-04).** Certificates (exponent, explicit
+  constants, threshold, stated assumptions, or UNKNOWN) over the generated rules; one induction proves the composed
+  init derivation and t steps sound given per-kind obligations, exponents `propagate`'s and (for graphs without
+  stream-role ops) the sweep's. 13 Lean obligations, all proved, among them the aligned-gain step (any update upper;
+  SGD's update shape δ x0ᵀ two-sided for inputs of bounded kurtosis, no almost-sure condition) and position_reduce
+  under its stated assumption; nondegenerate init (tanh on a random hidden layer) and step witnesses (a random relu
+  input, a chained change); 92
+  open obligations in prose (the queue).
 - **Task 37: routed members' own changes add as √k (2026-10-31; ported into the rule language, train 10).** A routed
   matrix use's change splits by channel (`linear.SPLIT_DELTA`); `Route.delta` (rule language, Lean generated) sums
   member-private values' local change as uncorrelated and, at the init reading, the weights' change by

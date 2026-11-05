@@ -1834,6 +1834,59 @@ plus the stated desiderata).
   optimizers, other graph classes (`EndGoal` is a schema); the `LocPolyF` adapter (`RatesJoint.lean`; needs `LocPoly`
   for `Fin r` parameters).
 
+## Composition theorem: an abstract interpreter (task 70; `formal/TensorEngine/AbsInt/`, claims `absint`)
+A tensor's abstract value is a certificate (`Cert`: the engine's exponent, explicit constants `lo`/`hi`, a width
+threshold, the stated assumptions it rests on) or UNKNOWN with its reason; a node's transfer is its generated rule
+(`forwardNode`; at step t `changeNode`) plus a constant map. Concretisation (`Conc`): given the stated assumptions, the
+executed tensor's expected mean square lies within the certificate beyond the threshold (an expectation only: a lower
+bound does not imply non-collapse in probability).
+- Generic, one induction over the graph: init (`absint_init_sound`, `absint_of_kinds`; exponents `propagate`'s) and
+  t steps (`absint_step_sound`, `absint_step_of_kinds`): the update declares its moments (exponent tied to the node's
+  μ) and the cross terms of tensors' changes; each node declares the change order its changed inputs need.
+  `absint_step_sweep`: the exponents are the engine's sweep for graphs with no stream-role op.
+- Stated assumptions: a node's names are its primitive's `assumes` (`AbsInt/Stated.lean`, generated); a
+  precondition may read them (`asm`), e.g. `position_reduce_orthogonal` gets orthogonality only from
+  INDEPENDENT_POSITIONS.
+- Law and sources components (task 71; `Cert.law`, `Cert.deps`, `Facts`, `AbsInt/Law.lean`): a certificate also
+  carries an optional entry fourth moment m4 (E (1/d) Σ x_j⁴ ≤ M N^(4ξ), the quantity an order-4 change certificate
+  bounds) and Gaussian-scale-mixture ratio gmix (entries ∫ N(0, v) dρ(v), E_ρ v² ≤ T N^(2ξ) E_ρ v: a fresh Gaussian
+  linear map's output, conditionally N(0, s² ‖x‖²)), entry measurability, and its sources (the named draws it is a
+  function of). gmix is the smallest law that discharges act (tanh's lower constant 1/(1 + 3T)); a fresh Gaussian
+  map's mixing ratio is its input's m4 over lo, so m4 is what every kind carries: act lip² M, add (M_a^¼ + M_b^¼)⁴
+  (Minkowski in L⁴, any dependence), scale, reshape, and the aligned step reads it (its change constants are UNKNOWN
+  without one).
+- Own draws (`FOp.src`) come from a table generated from the primitives (`AbsInt/Draws.lean`): a parameter with a
+  random init part is a draw named by it; a non-parameter draw (dropout's mask, `noise_channel`) is refused (sources
+  untracked from there on). A node's own draws must be fresh against its inputs' sources, else UNKNOWN; `Sources`
+  makes disjoint source sets independent. `depsRun` (the sources of the ops alone, `absint_deps_run`) is checked on
+  every derivation-grid graph against the engine's lineage (`tests/test_absint_deps.py`; of the nine draw kinds the
+  grid exercises linear, bias and lerp): every lineage source is in the Lean sources but for zero-init writers,
+  which the engine names by the updates they build. The lineage is a correlation record, not measurability (a linear
+  output's lineage is its weight and its input's norm), so it cannot generate the sources; it bounds them from
+  below.
+- Obligations (`KindSound`, `StepKindSound`): 13 stated in Lean (generated from `claims/obligations.py`, notation
+  its `CONVENTIONS`), all proved, 10 local and `linear_step_outer` local but for its two-sided part; 94 open in
+  prose (`tools/absint_queue.py`), 35 local; every other one names the fact no certificate carries (`FACTS`);
+  `FACT_PHRASES` checks only that the labels agree with the hypotheses' wording (a local hypothesis states no fact
+  phrase, a needing one its fact's), not that a conclusion follows. Proved: linear and broadcast grouped with rows
+  from the node's own fresh draw (L²-orthogonal; Gaussian rows add m4 and gmix); act with a moment witness, reading
+  the input's gmix (relu, silu, gelu, identity any mixing law; tanh lower 1/(1 + 3T); else upper lip hi_x for any
+  law); add; position_reduce under its stated assumption (`cross_entry`); scale, reshape, the identity kinds; at
+  step t stop_gradient, reshape, scale, and linear with a live update on an unchanged input: upper from the update's
+  order-4 moment and the input's m4, two-sided for SGD's outer-product shape δ x0ᵀ at the aligned gain (that part
+  needs `update_law`: the shape is not declared); an update independent of x0 (`update_law`).
+- Witnesses: `absint_witness` (7 nodes: Gaussian linear → relu, plus a quarter copy → a two-sided add → scale → a
+  second Gaussian linear on the random sum → tanh; every node's precondition its kind's local one, tanh's lower
+  constant 1/11258 from W_h2's propagated gmix 1875/4; nonzero exponents); `absint_step_witness_aligned` (δ x0ᵀ on
+  the all-ones input, Θ(1)), `absint_step_witness_hidden` (the same on a random relu input given as a graph input,
+  m4 3/2, a source disjoint from the weights'), `absint_step_witness_chain` (the change through a scale node),
+  `absint_step_witness` (independent update), all two-sided; `absint_reduce_witness`. The open queue: `python
+  tools/absint_queue.py <file>`.
+- Open (todo P0.2): the other obligations; position independence (positions are implicit in the IR); modelling
+  non-parameter draws as sources; a change certificate carries no law or sources; an aligned update over inputs that
+  differ from x0 (lower bound); a changed input through a live linear op; order lowering; variant-dependent `stated`
+  overrides; depth_stack's and depth_push's step rules are the uniformly-read share, not the executed change.
+
 ## Engine findings (wave 2)
 Recorded in `docs/findings.md`; each traceable to the claim or test that found it.
 19. (T9, updates finding 7) The default 'spectral' reading was the share-0 case of a derived quantity: a readout is the loss's only consumer of its input, so the whole change of its input is built through its own transpose; tied heads, shared QK and GQA's K / V derive the same share 0 (they are the largest consumers of what they read). `delta_propagation` is gone
