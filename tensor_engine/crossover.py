@@ -162,8 +162,8 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
     down, up = (base - lowered) / step, (raised - base) / step
     if down == up == far - base == 0:
         return None
-    why = (f"the raised probe's sweep does not settle (a tie at a gain-1 fixed point), so its response {up} there "
-           "gives the sign only" if diverging
+    why = (f"the raised probe's sweep does not settle within its sweeps, so its response {up} there gives the "
+           "sign only" if diverging
            else f"a breakpoint: the probes move it by {down} lowered and {up} raised per unit of the claim"
            if down and up and down != up else None)
     coefficient = None if why else down or up
@@ -174,8 +174,9 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
     if down == up == 0:
         return Reach(target, MIXED, None, f"only the whole-gap probe moves it (by {far - base}): the small probes give "
                                           "no direction or coefficient")
-    return Reach(target, MIXED, None, f"the probes move it both ways: by {down} lowered and {up} raised per unit of "
-                                      f"the claim, by {far - base} with the whole gap lowered")
+    return Reach(target, MIXED, None, f"the probes disagree in direction: per unit of the claim it falls by {down} "
+                                      f"when the claim is lowered and rises by {up} when raised, and moves by "
+                                      f"{far - base} with the whole gap lowered")
 
 
 @dataclass(frozen=True)

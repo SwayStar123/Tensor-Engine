@@ -197,8 +197,8 @@ def test_reach_reads_the_direction_off_the_probes():
     assert reach(c, 0, 0, step, 0) == Reach(c, LOWERS, 1)        # a tie: lowering one branch keeps the max
     assert reach(c, 0, 0, 0, 0) is None and reach(c, None, None, None, None) is None
     assert reach(c, 0, -step, -step, -1) == Reach(      # lowered and raised both lower it
-        c, MIXED, None, "the probes move it both ways: by 1 lowered and -1 raised per unit of the claim, by -1 with the "
-                        "whole gap lowered")
+        c, MIXED, None, "the probes disagree in direction: per unit of the claim it falls by 1 when the claim is "
+                        "lowered and rises by -1 when raised, and moves by -1 with the whole gap lowered")
     assert reach(c, 0, -step, step, 1).direction == MIXED        # lowered by the whole gap, it rises
     assert reach(c, 0, 0, 0, -1) == Reach(c, MIXED, None, "only the whole-gap probe moves it (by -1): the small "
                                                           "probes give no direction or coefficient")
@@ -240,8 +240,8 @@ def test_a_raise_that_does_not_settle_gives_the_sign_only():
     claim, but whether the raised side's slope matches the lowered one's is unknown, so no coefficient is derived."""
     c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     step = PROBE * (c.leading - c.dropped)
-    diverging = "the raised probe's sweep does not settle (a tie at a gain-1 fixed point), so its response {} there " \
-                "gives the sign only"
+    diverging = "the raised probe's sweep does not settle within its sweeps, so its response {} there gives the " \
+                "sign only"
     assert reach(c, 0, 0, 5 * step, 0, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
     assert reach(c, 0, -step, 5 * step, -1, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
     assert reach(c, 0, step, -5 * step, 1, diverging=True) == Reach(c, RAISES, None, diverging.format(-5))

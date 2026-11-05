@@ -408,13 +408,14 @@ def test_coord_compares_a_row_its_crossovers_raise_one_sided_below():
 
 
 @pytest.mark.parametrize("case, reason", [
-    ("mixed", "no one-sided reading along width: {} (the probes move it both ways: by 1 lowered and -1 raised per unit "
-              "of the claim, by -1 with the whole gap lowered)"),
+    ("mixed", "no one-sided reading along width: {} (the probes disagree in direction: per unit of the claim it "
+              "falls by 1 when the claim is lowered and rises by -1 when raised, and moves by -1 with the whole gap "
+              "lowered)"),
     ("both", "lower and raise"),
     ("breakpoint", "not derived, so neither is its law: {} (a breakpoint: the probes move it by 1 lowered and 2 raised "
                    "per unit of the claim)"),
-    ("diverging", "not derived, so neither is its law: {} (the raised probe's sweep does not settle (a tie at a gain-1 "
-                  "fixed point), so its response 5 there gives the sign only)")])
+    ("diverging", "not derived, so neither is its law: {} (the raised probe's sweep does not settle within its sweeps, so "
+                  "its response 5 there gives the sign only)")])
 def test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined(case, reason):
     """A crossover moving the row's slope both ways (`crossover.MIXED`), crossovers lowering and raising it, or one
     whose coefficient is not derived (a breakpoint, a diverging raised sweep) give no one-sided reading or law:
