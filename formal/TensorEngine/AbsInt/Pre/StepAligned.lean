@@ -1,7 +1,7 @@
-/- Step precondition of a linear op whose update is aligned with the unchanged input it acts on: at init
-   `Pre.freshGaussianLinear`; at step t the executed `Ops.linear` with weights `W0 + U`, any update `U` (its fourth
-   moment from the declaration), the input's fourth moment from its init certificate, and the engine's update gain at
-   least the fan-in.
+/- Step precondition of a linear op whose update is aligned with the unchanged input it acts on, a use not under a
+   route (`supportOver = none`): at init `Pre.freshGaussianLinear`; at step t the executed `Ops.linear` with weights
+   `W0 + U`, any update `U` (its fourth moment from the declaration), the input's fourth moment from its init
+   certificate, and the engine's update gain at least the fan-in.
    Two-sided: `U` the outer product `δ x0ᵀ` (SGD's update shape) with a declared upper bound on `δ`, on any input
    law, the gain exactly the fan-in ("aligned"). -/
 import TensorEngine.AbsInt.Pre.StepLinear
@@ -39,7 +39,8 @@ noncomputable def linearOuterκΔ (CΔ : OuterConsts) (C4 : ℝ) (two : Bool) :
 /-- Linear at step t with an aligned update on an unchanged input: any `U` (any law, any dependence on `x0` and `W`)
     whose fourth moment is declared (`(m, C4)`, needed at order 4; the input's from its certificate). Two-sided only
     for the aligned gain and `U = δ x0ᵀ` (SGD's update shape, or t steps on one input; not `Σ_s δ_s x_sᵀ` with
-    `x_s ≠ x0`), `δ` of any law and dependence on `x0` with `E ms(δ) E ms(x0) ≤ D N^(2 mu)`. -/
+    `x_s ≠ x0`), `δ` of any law and dependence on `x0` with `E ms(δ) E ms(x0) ≤ D N^(2 mu)`. Only a use not under a
+    route (a routed use's shared / local split is open). -/
 def linearStepOuter (C : LinearConsts) (CΔ : OuterConsts) (two : Bool) : StepPrecond Ω :=
   fun A r asm S d n μ U ins od =>
   ∃ j t σ m g p k st rk gu pg kf W C4 gauss, ins = [(j, t)] ∧
@@ -49,7 +50,7 @@ def linearStepOuter (C : LinearConsts) (CΔ : OuterConsts) (two : Bool) : StepPr
     rankOf n.op.op n.op.ctx.assumptions = pure rk ∧
     updateGains (fans n.op.op).1 (fans n.op.op).2 st (positionsOf n.op.op) rk = pure [gu] ∧
     propagationGain (fans n.op.op).1 (fans n.op.op).2 (shareOf n.op.op n.op.ctx.assumptions) = pure pg ∧
-    n.exec = linearExec od t.dim kf W ∧
+    n.op.op.supportOver = none ∧ n.exec = linearExec od t.dim kf W ∧
     n.execT U = linearExec od t.dim kf (fun N ω i l => W N ω i l + updateRows U p t.dim N ω i l) ∧
     n.κΔ = linearOuterκΔ CΔ C4 two ∧ Exp.val A r (fans n.op.op).1 ≤ Exp.val A r gu ∧
     (two → Exp.val A r gu = Exp.val A r (fans n.op.op).1 ∧ 0 < CΔ.a ∧ 0 < CΔ.kLo ∧ 0 < CΔ.sLo ∧ 0 < CΔ.D) ∧

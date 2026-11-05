@@ -135,6 +135,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       (hnk : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (hn : ∀ c, Nonneg (chq q1 c)) (K : ℝ)
       (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N * n N ^ 2 ≤ K * chq q1 c N) : DeltaHyp A r op p ctx (q1 :: rest) qz
 
+  /-- The linear map's four channels (`deltaChannels_linear_sound`), for a use not under a route (`Plain`). -/
   | linear {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ}
       {qz : ChangeQ} {st : String} {rk : Option Exp} {gs : List Exp} {pg k : Exp} {qmu qG s2 kk Gq P : ℝ → ℝ}
       (hk : op.kind = "linear") (hst : structureOf op ctx.assumptions = pure st)
@@ -149,7 +150,8 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       (hidL : ∀ N : ℝ, 1 ≤ N → chq qz 1 N ≤ K * (kk N * s2 N * P N * chq q1 1 N + Gq N * (kk N * qG N * chq q1 1 N)
         + kk N * s2 N * P N * chq q1 0 N))
       (hidP : ∀ N : ℝ, 1 ≤ N → chq qz 2 N ≤ K * (kk N * s2 N * P N * (chq q1 2 N + chq q1 3 N)))
-      (hidG : ∀ N : ℝ, 1 ≤ N → chq qz 3 N ≤ K * (Gq N * (kk N * qG N * (chq q1 2 N + chq q1 3 N)))) :
+      (hidG : ∀ N : ℝ, 1 ≤ N → chq qz 3 N ≤ K * (Gq N * (kk N * qG N * (chq q1 2 N + chq q1 3 N))))
+      (hplain : Plain op) :
       DeltaHyp A r op (some ⟨some σ, mu, gr⟩) ctx (q1 :: rest) qz
 
   | concat {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ}

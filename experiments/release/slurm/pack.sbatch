@@ -2,7 +2,8 @@
 #SBATCH --partition=booster
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
-#SBATCH --cpus-per-task=72
+# the whole node: 4 x 72 Grace cores (assumed; check_env reports the mask)
+#SBATCH --cpus-per-task=288
 #SBATCH --gres=gpu:4
 #SBATCH --signal=B:USR1@600
 #SBATCH --time=12:00:00
@@ -20,8 +21,15 @@ wait_for_child() {
     done
 }
 
-source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh"
-list=$1
+source "${SLURM_SUBMIT_DIR:?}/experiments/release/slurm/env.sh" || exit 1
+source "$SLURM_SUBMIT_DIR/experiments/release/slurm/requeue.sh"
+# each element checks its node's install and GPUs (no release data needed) before starting tasks, and never requeues
+"${release_python[@]}" -m experiments.release.check_env --preflight env --gpu || {
+    echo "environment preflight failed on $(hostname): no task started" >&2
+    exit 1
+}
+list=${1:?usage: pack.sbatch LIST [TASKS_PER_NODE]}
+[[ -f $list ]] || { echo "task list not found: $list" >&2; exit 1; }
 per_node=${2:-4}
 name=$(basename "$list")
 name=${name%.*}
@@ -80,5 +88,5 @@ if [[ $decision == requeue ]]; then
     else
         target=$SLURM_JOB_ID
     fi
-    scontrol requeue "$target"
+    request_requeue "$target" || exit 1
 fi

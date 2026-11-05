@@ -2,18 +2,23 @@ import json
 import math
 import os
 from dataclasses import replace
+from datetime import timedelta
+from pathlib import Path
 import signal
 import socket
+import subprocess
 import sys
 import time
 import numpy as np
 import pytest
 import torch
+import torch.distributed.checkpoint
+from torch.distributed.tensor import DTensor
 import torch.nn.functional as F
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
-from experiments.release import arms
+from experiments.release import arms, train
 from experiments.release.arms import (
     target_scale,
     _width_scaled_shapes,
@@ -26,7 +31,8 @@ from experiments.release.config import RunConfig
 from experiments.release.data import Order, Shards
 from experiments.release.train import Throughput, _eval_windows, _load, _save, digest, is_logged, next_logged
 from experiments.release.train import main as train_main
-from tensor_engine import ADAM, derive_for, trace
+from tensor_engine import ADAM, derive_for, lint, trace
+from tensor_engine.exponents import Mono
 
 
 TINY_DIMS = {
@@ -100,7 +106,88 @@ def _free_port():
         return sock.getsockname()[1]
 
 
-@pytest.mark.slow
+def _save_replicated(rank, port, directory):
+    os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port))
+    torch.distributed.init_process_group("gloo", rank=rank, world_size=2)
+    torch.manual_seed(0)
+    model = torch.nn.parallel.DistributedDataParallel(torch.nn.Linear(256, 256))
+    optimizer = torch.optim.AdamW(model.parameters())
+    model(torch.randn(2, 256)).sum().backward()
+    optimizer.step()
+    _save(Path(directory), model, optimizer, 1, 0.0, 0, rank, 2)
+    torch.distributed.destroy_process_group()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
+def test_ddp_checkpoint_stores_the_replicated_state_once(tmp_path):
+    torch.multiprocessing.spawn(_save_replicated, args=(_free_port(), str(tmp_path)), nprocs=2)
+    parameters = 256 * 256 + 256
+    written = sum(file.stat().st_size for file in (tmp_path / "step_1").glob("*.distcp"))
+    # fp32 weight and both Adam moments, once (train.py's 12 bytes per parameter that check_env budgets), not once per rank
+    assert 12 * parameters <= written < 12 * parameters * 1.1
+
+
+class _Branches(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.used, self.unused = torch.nn.Linear(4, 4), torch.nn.Linear(4, 4)
+
+    def forward(self, inputs):
+        return self.used(inputs)
+
+
+def _sharded_branches():
+    from torch.distributed.fsdp import fully_shard
+
+    torch.manual_seed(0)
+    model = _Branches()
+    fully_shard(model.used)
+    fully_shard(model.unused)
+    fully_shard(model)
+    return model, torch.optim.AdamW(model.parameters())
+
+
+def _fsdp_save_and_load(rank, port, directory):
+    os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port))
+    torch.distributed.init_process_group("gloo", rank=rank, world_size=2)
+    model, optimizer = _sharded_branches()
+    model(torch.randn(2, 4)).sum().backward()
+    optimizer.step()
+    assert all(parameter not in optimizer.state for parameter in model.unused.parameters())
+    _save(Path(directory), model, optimizer, 1, 2.0, 5, rank, 2)
+    restored, restored_optimizer = _sharded_branches()
+    assert _load(Path(directory), restored, restored_optimizer, rank, 2) == (1, 2.0, 5)
+    assert all(parameter not in restored_optimizer.state for parameter in restored.unused.parameters())
+    local = lambda value: value.to_local() if isinstance(value, DTensor) else value    # Adam's step is not sharded
+    for before, after in zip(model.used.parameters(), restored.used.parameters()):
+        assert torch.equal(after.to_local(), before.to_local())
+        assert restored_optimizer.state[after].keys() == optimizer.state[before].keys()
+        for key, value in optimizer.state[before].items():
+            assert torch.equal(local(restored_optimizer.state[after][key]), local(value)), key
+    torch.distributed.destroy_process_group()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
+def test_fsdp_checkpoint_preserves_absent_optimizer_state(tmp_path):
+    torch.multiprocessing.spawn(_fsdp_save_and_load, args=(_free_port(), str(tmp_path)), nprocs=2)
+
+
+def _train_two_processes(root, config):
+    context = torch.multiprocessing.spawn(
+        _distributed_train,
+        args=(2, _free_port(), str(root), str(config)),
+        nprocs=2,
+        join=False,
+    )
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline and not context.join(timeout=1):
+        pass
+    if any(process.is_alive() for process in context.processes):
+        for process in context.processes:
+            process.terminate()
+        pytest.fail(f"{config} on CPU/gloo did not complete within 90 seconds")
+
+
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 @pytest.mark.parametrize("arm", ["sp", "mup", "engine"])
 def test_real_trainer_steps_every_arm_and_parameter(tmp_path, monkeypatch, arch, arm):
@@ -128,10 +215,11 @@ def test_real_trainer_steps_every_arm_and_parameter(tmp_path, monkeypatch, arch,
     }
     initial.zero_grad(set_to_none=True)
 
+    monkeypatch.setattr(train, "_prune", lambda run, final: None)    # the trained weights are read back below
     assert train_main(path) == 0
-    train = _records(tmp_path, cfg.name, "train")
-    assert train and all(math.isfinite(row["loss"]) for row in train)
-    assert all(row["max_mem_gb"] is None for row in train)
+    rows = _records(tmp_path, cfg.name, "train")
+    assert rows and all(math.isfinite(row["loss"]) for row in rows)
+    assert all(row["max_mem_gb"] is None for row in rows)
     start = _records(tmp_path, cfg.name, "start")[0]
     assert start["device"] == "cpu"
     assert start["world"] == 1
@@ -143,7 +231,7 @@ def test_real_trainer_steps_every_arm_and_parameter(tmp_path, monkeypatch, arch,
 
     restored, groups, _ = build(cfg)
     optimizer = torch.optim.AdamW(groups)
-    _load(tmp_path / "runs" / cfg.name / "ckpt", restored, optimizer, 0)
+    _load(tmp_path / "runs" / cfg.name / "ckpt", restored, optimizer, 0, 1)
     exempt = set()
     for (name, before), (_, after) in zip(initial.named_parameters(), restored.named_parameters()):
         if not before.requires_grad:
@@ -169,7 +257,6 @@ def test_real_trainer_steps_every_arm_and_parameter(tmp_path, monkeypatch, arch,
         assert all(random_gradients[name].grad.abs().max().item() < 1e-12 for name in exempt)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_resume_is_bit_exact(tmp_path, monkeypatch, arch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
@@ -257,7 +344,6 @@ def test_training_oom_is_only_handled_for_bench(
     assert final["oom"] is True
 
 
-@pytest.mark.slow
 def test_mup_matches_sp_only_at_base_width(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path)
@@ -271,6 +357,26 @@ def test_mup_matches_sp_only_at_base_width(tmp_path, monkeypatch):
             losses[width, arm] = (final["val_loss"], final["test_loss"])
     assert losses[64, "mup"] == losses[64, "sp"]
     assert losses[128, "mup"] != losses[128, "sp"]
+
+
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+def test_mup_init_std_scales_by_parameter_kind(tmp_path, arch):
+    # TP5 Table 3 in base-width form: hidden std / sqrt(ntilde), output std / ntilde, input std unchanged
+    expected = {"hidden": 0.5, "output": 0.25, "input": 1.0}
+    stds = {}
+    for width in (64, 256):
+        cfg, _ = _tiny_config(tmp_path, f"std-{width}", arch=arch, arm="mup", width=width)
+        model, _, info = build(cfg)
+        parameters = dict(model.named_parameters())
+        stds[width] = {
+            kind: [float(parameters[name].detach().std()) for name, k in info["mup_shapes"].items() if k == kind]
+            for kind in expected
+        }
+    for kind, ratio in expected.items():
+        assert stds[64][kind], kind
+        for small, large in zip(stds[64][kind], stds[256][kind]):
+            # >= 64 * 64 draws per tensor: the sample std is within ~2% (> 5 sigma) of its scale
+            assert large / small == pytest.approx(ratio, rel=0.05), kind
 
 
 def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
@@ -294,7 +400,6 @@ def test_engine_group_coefficients_controls_and_roles(tmp_path, monkeypatch):
     assert all(group["betas"] == cfg.betas for group in logged.values())
 
 
-@pytest.mark.slow
 def test_large_lr_divergence_is_recorded(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     _write_data(tmp_path, windows=128)
@@ -310,7 +415,6 @@ def test_large_lr_divergence_is_recorded(tmp_path, monkeypatch):
     assert final["test_loss"] is None
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("parallel", ["ddp", "fsdp"])
 @pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
 def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel):
@@ -322,19 +426,8 @@ def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel)
         tmp_path, f"world2-{parallel}", arm="sp", parallel=parallel, **evaluation
     )
     assert train_main(single_path) == 0
-    context = torch.multiprocessing.spawn(
-        _distributed_train,
-        args=(2, _free_port(), str(tmp_path), str(distributed_path)),
-        nprocs=2,
-        join=False,
-    )
-    deadline = time.monotonic() + 90
-    while time.monotonic() < deadline and not context.join(timeout=1):
-        pass
-    if any(process.is_alive() for process in context.processes):
-        for process in context.processes:
-            process.terminate()
-        pytest.fail(f"{parallel} on CPU/gloo did not complete within 90 seconds")
+    _train_two_processes(tmp_path, distributed_path)
+    assert _records(tmp_path, f"world2-{parallel}", "start")[0]["parallel_runtime"] == parallel
     single = _records(tmp_path, f"single-{parallel}", "train")
     distributed = _records(tmp_path, f"world2-{parallel}", "train")
     assert [row["step"] for row in distributed] == [row["step"] for row in single]
@@ -346,7 +439,36 @@ def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel)
         assert row["ranks"] == [digest(Order.rank_slice(indices, rank, 2)) for rank in range(2)]
 
 
-@pytest.mark.slow
+# FSDP also on DeepSeek: its encoder and decoder stacks are sharded separately
+@pytest.mark.parametrize("parallel,arch", [("ddp", "llama"), ("fsdp", "llama"), ("fsdp", "deepseek")])
+@pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
+def test_two_process_cpu_stop_and_resume_is_bit_exact(tmp_path, monkeypatch, parallel, arch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path, windows=64)
+    common = dict(arm="sp", tokens=4 * 8 * 128, eval_tokens=2 * 128, final_eval_tokens=2 * 128, parallel=parallel)
+    _, full_path = _tiny_config(tmp_path, "world2-full", arch, **common)
+    stopped, stopped_path = _tiny_config(tmp_path, "world2-stopped", arch, stop_at_step=2, **common)
+    _train_two_processes(tmp_path, full_path)
+    _train_two_processes(tmp_path, stopped_path)
+    assert _records(tmp_path, stopped.name, "ckpt") == [{"kind": "ckpt", "reason": "stop", "step": 2}]
+    assert not (tmp_path / "runs" / stopped.name / "final.json").exists()
+    saved = torch.distributed.checkpoint.FileSystemReader(
+        tmp_path / "runs" / stopped.name / "ckpt" / "step_2"
+    ).read_metadata().state_dict_metadata
+    # FSDP saves each weight and Adam moment as one chunk per rank; DDP saves the replicated tensor once
+    chunks = {len(item.chunks) for key, item in saved.items() if key.endswith(("weight", "exp_avg", "exp_avg_sq"))}
+    assert chunks == {2 if parallel == "fsdp" else 1}
+    replace(stopped, stop_at_step=None).dump(stopped_path)
+    _train_two_processes(tmp_path, stopped_path)
+    assert _records(tmp_path, stopped.name, "start")[-1]["resumed_from"] == 2
+    assert [row for row in _replayable(tmp_path, stopped.name) if row["kind"] != "ckpt"] == [
+        row for row in _replayable(tmp_path, "world2-full") if row["kind"] != "ckpt"
+    ]
+    finals = [json.loads((tmp_path / "runs" / name / "final.json").read_text()) for name in ("world2-full", stopped.name)]
+    assert finals[1]["val_loss"] == finals[0]["val_loss"]
+    assert finals[1]["test_loss"] == finals[0]["test_loss"]
+
+
 def test_release_dims_trace_derives_and_sparse_execution_matches():
     dims = Dims(
         head_dim=64, rotary_dim=16, index_dim=32, index_heads=4,
@@ -530,24 +652,172 @@ def test_checkpoint_preserves_absent_optimizer_state_and_rejects_incomplete(tmp_
     model[1].bias.grad = None
     optimizer.step()
     assert model[1].weight not in optimizer.state
-    _save(tmp_path, model, optimizer, 1, 2.0, 0, 1)
+    _save(tmp_path, model, optimizer, 1, 2.0, 5, 0, 1)
     restored = torch.nn.Sequential(torch.nn.Linear(3, 4), torch.nn.Linear(4, 2))
     restored_optimizer = torch.optim.AdamW(restored.parameters())
-    assert _load(tmp_path, restored, restored_optimizer, 0) == (1, 2.0)
+    assert _load(tmp_path, restored, restored_optimizer, 0, 1) == (1, 2.0, 5)
     assert restored[1].weight not in restored_optimizer.state
     torch.testing.assert_close(restored[0].weight, model[0].weight)
-    (tmp_path / "step_1" / "complete").unlink()
+    for before, after in zip(model[0].parameters(), restored[0].parameters()):
+        assert restored_optimizer.state[after].keys() == optimizer.state[before].keys()
+        for key, value in optimizer.state[before].items():
+            assert torch.equal(restored_optimizer.state[after][key], value), key
+    (tmp_path / "step_1" / ".metadata").unlink()
     with pytest.raises(RuntimeError, match="no complete checkpoint"):
-        _load(tmp_path, restored, restored_optimizer, 0)
+        _load(tmp_path, restored, restored_optimizer, 0, 1)
 
 
 def test_checkpoint_falls_back_to_previous_complete_checkpoint(tmp_path):
     model = torch.nn.Linear(2, 2)
     optimizer = torch.optim.AdamW(model.parameters())
-    _save(tmp_path, model, optimizer, 1, 1.0, 0, 1)
-    _save(tmp_path, model, optimizer, 2, 2.0, 0, 1)
+    _save(tmp_path, model, optimizer, 1, 1.0, 0, 0, 1)
+    _save(tmp_path, model, optimizer, 2, 2.0, 0, 0, 1)
     (tmp_path / "step_2" / "rng_0.pt").unlink()
-    assert _load(tmp_path, model, optimizer, 0) == (1, 1.0)
+    assert _load(tmp_path, model, optimizer, 0, 1) == (1, 1.0, 0)
+
+
+def test_a_skipped_unusable_checkpoint_is_reported_with_its_reason(tmp_path, capsys):
+    model = torch.nn.Linear(2, 2)
+    optimizer = torch.optim.AdamW(model.parameters())
+    _save(tmp_path, model, optimizer, 1, 1.0, 0, 0, 1)
+    _save(tmp_path, model, optimizer, 2, 2.0, 0, 0, 1)
+    (tmp_path / "step_2" / "rng_0.pt").unlink()
+    assert _load(tmp_path, model, optimizer, 0, 1)[0] == 1
+    assert f"skipping checkpoint {tmp_path / 'step_2'}: missing rng_0.pt" in capsys.readouterr().err
+
+
+def test_dropped_optimizer_state_must_be_exactly_the_parameters_without_a_gradient(tmp_path, capsys):
+    model = torch.nn.Sequential(torch.nn.Linear(3, 4), torch.nn.Linear(4, 2))
+    optimizer = torch.optim.AdamW(model.parameters())
+    model[0](torch.randn(2, 3)).sum().backward()
+    model[1].weight.grad = None
+    model[1].bias.grad = None
+    optimizer.step()
+    _save(tmp_path, model, optimizer, 1, 2.0, 5, 0, 1)
+
+    def restore():
+        restored = torch.nn.Sequential(torch.nn.Linear(3, 4), torch.nn.Linear(4, 2))
+        _load(tmp_path, restored, torch.optim.AdamW(restored.parameters()), 0, 1)
+
+    restore()
+    assert "['1.bias', '1.weight']" in capsys.readouterr().err
+    meta = tmp_path / "step_1" / "meta.json"
+    meta.write_text(json.dumps({**json.loads(meta.read_text()), "stateless": ["1.bias"]}))
+    with pytest.raises(RuntimeError, match=r"no optimizer state for \['1.bias', '1.weight'\]"):
+        restore()
+
+
+def test_checkpoint_refuses_another_world_size_and_an_unreadable_manifest(tmp_path):
+    model = torch.nn.Linear(2, 2)
+    optimizer = torch.optim.AdamW(model.parameters())
+    _save(tmp_path, model, optimizer, 1, 1.0, 0, 0, 1)
+    with pytest.raises(RuntimeError, match="written by 1 processes but this job has 2"):
+        _load(tmp_path, model, optimizer, 0, 2)
+    (tmp_path / "manifest.json").write_text('{"checkpoints": ["step_1"')
+    with pytest.raises(RuntimeError, match="manifest.json is unreadable"):
+        _load(tmp_path, model, optimizer, 0, 1)
+
+
+class _Crash(Exception):
+    pass
+
+
+# where a save of step 3 dies: (module, function, crash after the call?, index of the call within the save)
+CRASH_POINTS = {
+    "after-rng": (torch, "save", True, 0),
+    "after-shards": (torch.distributed.checkpoint, "save", True, 0),
+    "before-rename": (os, "replace", False, 0),
+    "before-manifest": (os, "replace", True, 0),
+    "before-cleanup": (os, "replace", True, 1),
+}
+WALL_CLOCK = {"seconds", "tokens_per_s", "max_mem_gb"}
+
+
+def _replayable(root, name):
+    """Every record but ``start``, without the fields that depend on the machine rather than the run."""
+    return [
+        {key: value for key, value in row.items() if key not in WALL_CLOCK}
+        for row in _records(root, name) if row["kind"] != "start"
+    ]
+
+
+@pytest.mark.parametrize("point", CRASH_POINTS)
+def test_crash_inside_a_save_resumes_from_the_newest_complete_checkpoint(tmp_path, monkeypatch, point):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    common = dict(tokens=4 * 8 * 128, ckpt_minutes=1e-9)    # a timer checkpoint after every step
+    _, full_path = _tiny_config(tmp_path, "uninterrupted", **common)
+    _, crashed_path = _tiny_config(tmp_path, "crashed", **common)
+    assert train_main(full_path) == 0
+    owner, function, after, index = CRASH_POINTS[point]
+    original_save = train._save
+
+    def save(path, model, optimizer, step, *args):
+        if step != 3:
+            return original_save(path, model, optimizer, step, *args)
+        original, calls = getattr(owner, function), []
+
+        def crash(*call_args, **call_kwargs):
+            calls.append(None)
+            if len(calls) - 1 == index and not after:
+                raise _Crash(point)
+            result = original(*call_args, **call_kwargs)
+            if len(calls) - 1 == index:
+                raise _Crash(point)
+            return result
+
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, function, crash)
+            original_save(path, model, optimizer, step, *args)
+
+    monkeypatch.setattr(train, "_save", save)
+    with pytest.raises(_Crash):
+        train_main(crashed_path)
+    monkeypatch.setattr(train, "_save", original_save)
+    assert train_main(crashed_path) == 0
+    resumed_from = _records(tmp_path, "crashed", "start")[-1]["resumed_from"]
+    assert resumed_from == (3 if point == "before-cleanup" else 2)
+    assert _replayable(tmp_path, "crashed") == _replayable(tmp_path, "uninterrupted")
+    finals = [json.loads((tmp_path / "runs" / name / "final.json").read_text()) for name in ("uninterrupted", "crashed")]
+    assert [final["val_loss"] for final in finals] == [finals[0]["val_loss"]] * 2
+    assert [final["test_loss"] for final in finals] == [finals[0]["test_loss"]] * 2
+
+
+TRAINER = """
+import os, signal, sys
+from experiments.release import train
+log = train._log
+def log_then_die(path, record):
+    log(path, record)
+    if record["kind"] == "train" and record["step"] == int(sys.argv[2]):
+        os.kill(os.getpid(), signal.SIGKILL)
+train._log = log_then_die
+raise SystemExit(train.main(sys.argv[1]))
+"""
+
+
+def _trainer_process(root, config, kill_after_train_step=0):
+    """A fresh trainer process, SIGKILLed right after it logs the given train step (0: never)."""
+    return subprocess.run(
+        [sys.executable, "-c", TRAINER, str(config), str(kill_after_train_step)],
+        cwd=Path(__file__).parents[1], env={**os.environ, "RELEASE_ROOT": str(root)},
+    ).returncode
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGKILL"), reason="SIGKILL is unavailable on Windows")
+def test_hard_kill_after_a_timer_checkpoint_resumes_without_duplicate_records(tmp_path):
+    _write_data(tmp_path, windows=128)
+    common = dict(tokens=12 * 8 * 128, ckpt_minutes=1e-9)    # train records at steps 1, 11, 12; a checkpoint each step
+    _, full_path = _tiny_config(tmp_path, "uninterrupted", **common)
+    _, killed_path = _tiny_config(tmp_path, "killed", **common)
+    assert _trainer_process(tmp_path, full_path) == 0
+    assert _trainer_process(tmp_path, killed_path, kill_after_train_step=11) == -signal.SIGKILL
+    logged = _records(tmp_path, "killed")
+    assert logged[-1]["kind"] == "train" and logged[-1]["step"] == 11
+    assert [row["step"] for row in logged if row["kind"] == "ckpt"][-1] == 10
+    assert _trainer_process(tmp_path, killed_path) == 0
+    assert _records(tmp_path, "killed", "start")[-1]["resumed_from"] == 10
+    assert _replayable(tmp_path, "killed") == _replayable(tmp_path, "uninterrupted")
 
 
 def test_final_record_contains_complete_typed_config(tmp_path, monkeypatch):
@@ -573,9 +843,175 @@ def test_checkpoint_manifest_keeps_the_newest_two_and_writes_no_latest_file(tmp_
     model = torch.nn.Linear(2, 2)
     optimizer = torch.optim.AdamW(model.parameters())
     for step in (1, 2, 3):
-        _save(tmp_path, model, optimizer, step, float(step), 0, 1)
+        _save(tmp_path, model, optimizer, step, float(step), 0, 0, 1)
     assert json.loads((tmp_path / "manifest.json").read_text()) == {"checkpoints": ["step_3", "step_2"]}
     assert sorted(path.name for path in tmp_path.iterdir()) == ["manifest.json", "step_2", "step_3"]
+
+
+def test_finished_run_keeps_no_checkpoint_and_a_rerun_prunes_a_killed_pruning(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    run = tmp_path / "runs" / "pruned"
+    _, path = _tiny_config(tmp_path, "pruned", tokens=4 * 8 * 128, ckpt_minutes=1e-9)
+    assert train_main(path) == 0
+    assert (run / "final.json").exists()
+    assert not (run / "ckpt").exists()
+    assert not (run / "final.json.tmp").exists()
+    (run / "ckpt" / "step_4").mkdir(parents=True)    # what a kill between final.json and the pruning leaves
+    assert train_main(path) == 0
+    assert not (run / "ckpt").exists()
+
+
+def test_a_crash_before_final_json_keeps_a_loadable_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    run = tmp_path / "runs" / "unfinished"
+    _, path = _tiny_config(tmp_path, "unfinished", tokens=4 * 8 * 128)
+    original = os.replace
+
+    def replace_final(source, target):
+        if Path(target).name == "final.json":
+            raise _Crash("final.json")
+        return original(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", replace_final)
+        with pytest.raises(_Crash):
+            train_main(path)
+    assert not (run / "final.json").exists()
+    model, groups, _ = build(RunConfig.load(path))
+    assert _load(run / "ckpt", model, torch.optim.AdamW(groups), 0, 1)[0] == 4
+    assert train_main(path) == 0
+    assert _records(tmp_path, "unfinished", "start")[-1]["resumed_from"] == 4
+    assert (run / "final.json").exists()
+    assert not (run / "ckpt").exists()
+
+
+def test_manifest_previous_is_the_newest_usable_older_checkpoint(tmp_path):
+    model = torch.nn.Linear(2, 2)
+    optimizer = torch.optim.AdamW(model.parameters())
+    _save(tmp_path, model, optimizer, 10, 1.0, 0, 0, 1)
+    _save(tmp_path, model, optimizer, 20, 2.0, 0, 0, 1)
+    (tmp_path / "step_20" / "rng_0.pt").unlink()    # a damaged newest checkpoint: the resume falls back to step 10
+    assert _load(tmp_path, model, optimizer, 0, 1)[0] == 10
+    _save(tmp_path, model, optimizer, 15, 1.5, 0, 0, 1)
+    assert json.loads((tmp_path / "manifest.json").read_text()) == {"checkpoints": ["step_15", "step_10"]}
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["manifest.json", "step_10", "step_15"]
+
+
+def test_a_checkpoint_syncs_the_log_it_records_and_what_the_resume_reads(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "durable", tokens=2 * 8 * 128, stop_at_step=1)
+    run = tmp_path / "runs" / cfg.name
+    synced = []
+    original = train._sync
+
+    def recording_sync(target):
+        synced.append(target)
+        original(target)
+
+    written = []
+    original_write = train._write_durable
+
+    def recording_write(target, text):
+        written.append(target)
+        original_write(target, text)
+
+    monkeypatch.setattr(train, "_sync", recording_sync)
+    monkeypatch.setattr(train, "_write_durable", recording_write)
+    assert train_main(path) == 3
+    assert synced.index(run / "log.jsonl") < synced.index(run / "ckpt" / "step_1.tmp")    # before its size is recorded
+    assert {run / "ckpt", run / "ckpt" / "step_1.tmp", run / "ckpt" / "step_1.tmp" / "rng_0.pt"} <= set(synced)
+    assert {run / "ckpt" / "step_1.tmp" / "meta.json", run / "ckpt" / "manifest.json.tmp"} <= set(written)
+
+
+def test_final_json_is_written_after_the_log_it_summarises_is_durable(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "final-durable", tokens=2 * 8 * 128)
+    run = tmp_path / "runs" / cfg.name
+    events = []
+    original_sync, original_write = train._sync, train._write_durable
+    monkeypatch.setattr(train, "_sync", lambda target: (events.append(target), original_sync(target)))
+    monkeypatch.setattr(train, "_write_durable", lambda target, text: (events.append(target), original_write(target, text)))
+    assert train_main(path) == 0
+    assert max(i for i, target in enumerate(events) if target == run / "log.jsonl") < events.index(run / "final.json.tmp")
+
+
+def test_a_timer_checkpoint_on_the_last_step_is_not_saved_again_as_final(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "timer-last", tokens=2 * 8 * 128, ckpt_minutes=1e-9, eval_every=0)
+    saved = []
+    original = train._save
+    monkeypatch.setattr(train, "_save", lambda directory, model, optimizer, step, *args: (saved.append(step), original(directory, model, optimizer, step, *args)))
+    assert train_main(path) == 0
+    assert saved == [1, 2]
+    assert [(row["reason"], row["step"]) for row in _records(tmp_path, cfg.name, "ckpt")] == [("timer", 1), ("timer", 2)]
+
+
+@pytest.mark.parametrize(
+    "request_stop",
+    ["STOP file", pytest.param("SIGUSR1", marks=pytest.mark.skipif(not hasattr(signal, "SIGUSR1"), reason="no SIGUSR1"))],
+)
+def test_a_stop_during_the_final_evaluation_aborts_it_requeues_and_the_resume_evaluates(
+    tmp_path, monkeypatch, request_stop
+):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    # two evaluation micro-batches per split: the stop arrives after the first test micro-batch, val already done
+    cfg, path = _tiny_config(tmp_path, "late-stop", tokens=2 * 8 * 128, eval_every=0, final_eval_tokens=8 * 128)
+    run = tmp_path / "runs" / cfg.name
+    original = train._evaluate
+    checks = []
+
+    def evaluate_then_stop(*args, should_stop):
+        split = "test" if "val" in checks else "val"    # the final evaluation runs val, then test
+
+        def stop_after_one_test_batch():
+            checks.append(split)
+            if checks.count("test") == 2:
+                if request_stop == "STOP file":
+                    (run / "STOP").touch()
+                else:
+                    os.kill(os.getpid(), signal.SIGUSR1)
+            return should_stop()
+
+        return original(*args, should_stop=stop_after_one_test_batch)
+
+    monkeypatch.setattr(train, "_evaluate", evaluate_then_stop)
+    handler = signal.getsignal(signal.SIGUSR1) if hasattr(signal, "SIGUSR1") else None
+    try:
+        assert train_main(path) == 3
+    finally:
+        if handler is not None:
+            signal.signal(signal.SIGUSR1, handler)
+    assert checks == ["val", "val", "test", "test"]    # val finished; the second test micro-batch never ran
+    assert (run / "REQUEUE").exists()
+    assert not (run / "final.json").exists()
+    assert not _records(tmp_path, cfg.name, "eval")
+    monkeypatch.setattr(train, "_evaluate", original)
+    assert train_main(path) == 0
+    assert _records(tmp_path, cfg.name, "start")[-1]["resumed_from"] == 2
+    assert {row["split"] for row in _records(tmp_path, cfg.name, "eval")} == {"val", "test"}
+    assert (run / "final.json").exists()
+
+
+def test_a_diverged_run_keeps_its_checkpoints_for_diagnosis(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path, windows=128)
+    cfg, path = _tiny_config(
+        tmp_path, "diverged-kept", arm="sp", log2_lr=10, tokens=16 * 8 * 128, eval_every=0, ckpt_minutes=1e-9
+    )
+    run = tmp_path / "runs" / cfg.name
+    assert train_main(path) == 0
+    assert json.loads((run / "final.json").read_text())["diverged"] > 0
+    assert (run / "ckpt" / "manifest.json").exists()
+    assert len(json.loads((run / "ckpt" / "manifest.json").read_text())["checkpoints"]) == 1    # the newest only
+    assert [path.name for path in (run / "ckpt").glob("step_*")] == json.loads((run / "ckpt" / "manifest.json").read_text())["checkpoints"]
+    assert train_main(path) == 0    # a rerun of the finished run does not prune it either
+    assert (run / "ckpt" / "manifest.json").exists()
 
 
 def test_throughput_counts_from_the_end_of_warmup():
@@ -658,3 +1094,58 @@ def test_throughput_is_reported_only_after_the_warmup_steps(tmp_path, monkeypatc
     long = json.loads((tmp_path / "runs" / "long" / "final.json").read_text())
     assert short["tokens_per_s"] is None and short["mfu"] is None    # no step has followed the warm-up yet
     assert long["tokens_per_s"] > 0 and long["mfu"] > 0
+
+
+@pytest.mark.parametrize("arch", ["llama", "deepseek"])
+def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
+    """Lint finds only rescaling gauges, each restored by the arm's positive weight decay on every parameter it names,
+    and starved groups, whose exposure the rules carry (`training=`); nothing dead, lazy, vanishing or undetermined."""
+    cfg, _ = _tiny_config(tmp_path, f"lint-{arch}", arch)
+    traced, derivation, rules = arms._engine(cfg)
+    findings = lint(traced, ADAM, training=arms.engine_training(traced), derivation=derivation)
+    # smoke dims (the release dims trace needs > 10 GB): lint reads the graph's structure, not its sizes
+    assert {finding.kind for finding in findings} <= {"gauge", "starved"}, "\n".join(map(str, findings))
+    _, groups, _ = arms.build(cfg)
+    decays = {}    # every torch group of an engine parameter: one zero-decay group would leave the gauge free
+    for group in groups:
+        decays.setdefault(traced.engine_name(group["name"]), []).append(group["weight_decay"])
+    for finding in findings:
+        if finding.kind == "gauge":
+            assert all(min(decays[name]) > 0 for name in finding.params), finding
+        else:
+            assert all(rules[name].exposure.scale != Mono() for name in finding.params), finding
+    assert derivation.issues == []
+
+
+@pytest.mark.parametrize("tamper", ["not_plain", "ungrouped"])
+def test_engine_arm_refuses_rules_adamw_would_drop(tmp_path, tamper):
+    cfg, _ = _tiny_config(tmp_path, f"drop-{tamper}", "llama")
+    model = construct(cfg)
+    info = initialize(cfg, model)
+    name = next(iter(info["rules"]))
+    if tamper == "not_plain":
+        info["rules"] = {**info["rules"], name: replace(info["rules"][name], plain_step=False)}
+        expected = "cannot execute"
+    else:
+        info["rules"] = {**info["rules"], name: replace(info["rules"][name], lr=None)}
+        expected = "never be updated"
+    with pytest.raises(ValueError, match=expected):
+        arms.make_groups(cfg, model, info)
+
+
+def test_engine_arm_refuses_a_group_missing_an_adamw_hyperparameter(tmp_path):
+    cfg, _ = _tiny_config(tmp_path, "drop-incomplete", "llama")
+    model, groups, info = build(cfg)
+    arms._require_adamw_executes_rules(info["rules"], model, groups)
+    del groups[0]["eps"]
+    with pytest.raises(ValueError, match=f"missing an AdamW hyperparameter.*{groups[0]['name']}"):
+        arms._require_adamw_executes_rules(info["rules"], model, groups)
+
+
+def test_the_trainer_waits_as_long_as_the_probe_for_the_slowest_rank_to_trace(monkeypatch):
+    seen = {}
+    monkeypatch.setenv("WORLD_SIZE", "2")
+    monkeypatch.setattr(train.dist, "is_initialized", lambda: False)
+    monkeypatch.setattr(train.dist, "init_process_group", lambda backend, **options: seen.update(backend=backend, **options))
+    train._distributed(torch.device("cpu"))
+    assert seen == {"backend": "gloo", "timeout": timedelta(minutes=60)}

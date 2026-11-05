@@ -217,7 +217,8 @@ theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx
     (hidL : ∀ N : ℝ, 1 ≤ N → chq qz 1 N ≤ K * (kk N * s2 N * P N * chq q1 1 N + Gq N * (kk N * qG N * chq q1 1 N)
       + kk N * s2 N * P N * chq q1 0 N))
     (hidP : ∀ N : ℝ, 1 ≤ N → chq qz 2 N ≤ K * (kk N * s2 N * P N * (chq q1 2 N + chq q1 3 N)))
-    (hidG : ∀ N : ℝ, 1 ≤ N → chq qz 3 N ≤ K * (Gq N * (kk N * qG N * (chq q1 2 N + chq q1 3 N)))) :
+    (hidG : ∀ N : ℝ, 1 ≤ N → chq qz 3 N ≤ K * (Gq N * (kk N * qG N * (chq q1 2 N + chq q1 3 N))))
+    (hplain : Plain op) :
     DeltaChannelsSound A r op (some ⟨some σ, mu, gr⟩) ctx (q1 :: rest) qz := by
   intro vs hvs tS tL tP tG de h
   cases hvs with
@@ -228,7 +229,7 @@ theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx
     obtain ⟨n1, nc, nmu, nG, ns2, nkk, nGq, nPP⟩ := hn
     exact deltaChannels_linear_sound op hk ctx _ hst _ hrank _ hug _ _ hf hpg x σ mu gr dS dL dP dG _ _ _ _ _ {} tS tL
       tP tG de h _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hx hdS hdL hdP hdG hmu hG hs2 hkk hP hGq
-      ⟨n1, nc 0, nc 1, nc 2, nc 3, nmu, nG, ns2, nkk, nGq, nPP⟩ K hidS hidL hidP hidG
+      ⟨n1, nc 0, nc 1, nc 2, nc 3, nmu, nG, ns2, nkk, nGq, nPP⟩ K hidS hidL hidP hidG hplain
 
 theorem delta_concat_eval (op : OpInfo) (hk : op.kind = "concat") (xs : List Exp) (dxs : List (Option Exp))
     (p : Option ParamScales) (ctx : Ctx) : delta op xs dxs p ctx = eval { op, xs, dxs, p, ctx } Gen.concat.delta := by
@@ -410,8 +411,8 @@ theorem deltaHyp_norm_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Pa
 theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : List ChangeQ}
     {qOut : ChangeQ} (hyp : DeltaHyp A r op p ctx qIn qOut) : DeltaChannelsSound A r op p ctx qIn qOut := by
   cases hyp with
-  | linear hk hst hrank hug hf hpg hmu hG hs2 hkk hP hGq hn K hidS hidL hidP hidG =>
-    exact deltaHyp_linear_sound hk hst hrank hug hf hpg hmu hG hs2 hkk hP hGq hn K hidS hidL hidP hidG
+  | linear hk hst hrank hug hf hpg hmu hG hs2 hkk hP hGq hn K hidS hidL hidP hidG hplain =>
+    exact deltaHyp_linear_sound hk hst hrank hug hf hpg hmu hG hs2 hkk hP hGq hn K hidS hidL hidP hidG hplain
   | concat hk htot ns hns hn K hid =>
     refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     have hvs' := hvs

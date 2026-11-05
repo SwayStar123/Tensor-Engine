@@ -70,6 +70,8 @@ def role_matches(row, role: str, folded_inputs: bool = True) -> bool:
     fn, slot, wanted = _role_symbols(role)
     if slot.startswith("in") or (fn and fn != row.fn) or slot.startswith("emit") != row.emitted:
         return False
+    if row.emitted and row.channel != "D" + slot.split()[-1]:       # "emit local" / "emit shared": the target channel
+        return False
     have = {}
     for name, coefficient in row.symbols:
         name = "mu" if name == "grown" else name

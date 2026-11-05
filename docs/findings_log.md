@@ -29,6 +29,47 @@ for these kinds must be stated over the stack and its read together. No engine c
 read is unaffected. A soundness gap in the step bookkeeping was also found and fixed before any proof used it: an
 input change certificate of another moment order than the node needs was accepted (`StepNode.missing`).
 
+## 2026-11-04 — A crossover's direction is derived: P_eff's raises the rows reading it, and the gate's premise was wrong
+
+Gate 1a.1 and tests/test_routing.py read every crossover row one-sided above ("an identity claim's dropped term only
+lowers the slope"). That holds only where the rule reads the claim's value with a positive coefficient. A sign
+update's coherent part reads P_eff (claims.ROUTED_EFFECTIVE_POSITIONS) as fan_in²/P_eff, coefficient −½: its dropped
+term P k / N, leading at the base, raises the members' changes along experts (the entry below: routed +0.27).
+`Derivation.crossover_reach` now re-runs the derivation's sweep on the ray with each crossover's claim value probed
+and reads, per row, whether the slope moves, which way, and with what coefficient. On `moe_block` (Adam, init) every member's
+change along experts is raised (−½) and the routed change is raised by P_eff and lowered by the router's propagation
+split: undetermined. The precise reach also drops rows the closure over-included (ln_f's change). At the release
+configs: Llama, no gated row changes; DeepSeek (Engine, μP), the two streams' changes become undetermined: the
+hyper-connection mixers' crossovers lower them but sit tied in the streams' grown channel (a gain-1 fixed point,
+where a raised probe never settles), so their coefficient and law are not derived (open). Along granularity the routed change's joint law
+(RMS² = a + b₁/k + b₂/k²) fits, but its leading term is not resolved at k ≤ 16 (a/se ≈ 0.3 at 12 seeds).
+
+## 2026-11-04 — The selected-mean centering's rise was overstated: one factor per part, not one per degree
+
+The engine read the centering's RMS factor as ((k − 1)/k)^((1 + degree)/2), a root per weights' change and once more
+per unit of the update's degree. claims.ROUTE_WEIGHTS_SPLIT's centred moments (Isserlis on i.i.d. Gaussian values,
+uniform weights, the per-position descent step) say otherwise: the weights' change reads only M ds (M = I − J/k,
+idempotent), so relative to raw values its part off ĝ carries (k − 1)/k in mean square whatever the update, and an
+update linear in the gradient carries (k² − 1)/(k² + 2k) along ĝ. The engine now reads the root of the smaller
+proved factor: unchanged for degree 0 (Adam, Muon), 0.61 for 0.50 at k = 2 and 0.89 for 0.88 at k = 8 under SGD.
+The rise-based router-only tests (Adam, SGD, Muon; fresh) still pass.
+
+## 2026-11-04 — The MoE block's routed change along experts sits above the engine under Adam, below P_eff's crossover
+
+`moe_block` (sqrt-softplus router, normalised, batch 2 × seq 16, k = 2, N = 4-16, init reading, 12 seeds): the routed
+change measures +0.27 ± 0.02 (Adam) and +0.09 ± 0.02 (Muon) against the engine's 0. At P k / N = 16-4 positions per
+member the routed count's dropped term leads (claims.ROUTED_EFFECTIVE_POSITIONS's crossover along experts, recorded in
+`Derivation.crossovers`): P_eff falls with N, so a sign update's coherent part (fan_in² / P_eff) rises faster than the
+engine's P_eff → 1 reads; Muon's flat update has no P_eff. The earlier figures in `route.MOE_EXPECTED` (+0.12 at
+16-64, +0.09 at P = 4) were not in the findings and are dropped.
+Correction (same day, entry above): the gate's one-sided rule read this row as lowered; P_eff's crossover raises it.
+
+## 2026-11-04 — A raw softmax top-k's routed change along experts is not selection switching
+
+With the selection held through the measured passes (task 34), the routed change of the raw softmax top-k case still
+measures -0.16 (Adam) and -0.28 (Muon) for the engine's -1, as unheld: switching contributes nothing. The
+order-statistic factor (about +0.5) leaves +0.3 to +0.4 underived (`feature_softmax.ROUTED_CHANGE`, was `SWITCHING`).
+
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 
 The 16-pair t over every row with an order had power 10/60 on the dropout logits' residue: Bonferroni over the
@@ -64,6 +105,23 @@ call needs L's seed mean beyond ~6.5 seed sd (`nulltest.particle_threshold`). Th
 stays unmeasured, so no family-wise level is claimed. The continuous statistic separates the residue cleanly where
 the call does not: its t is -2.94 on average over draws 100-129 (sd 0.98), against -0.18 (sd 0.82, the 60 trials of
 its level test) at the null's boundary.
+
+## 2026-11-03 — Adam's finite-width terms explain gate 1a.1's logit-change slope
+
+Gate 1a.1's logits' change since init measured −0.21 (Engine) / −0.27 (μP) against the derived 0 (Llama, widths
+128–1024, vocab 320, 10 Adam steps on one batch of 8 × 128 tokens, 3 seeds; DeepSeek 128–512: −0.29 / −0.23).
+Δlogits = A + B + C with A = ΔW·h₀, B = W₀·Δh, C = ΔW·Δh (Engine RMS at n = 128 / 256 / 512 / 1024):
+- A 0.463 / 0.372 / 0.314 / 0.281, fits A² = 0.049 + 0.149·(128/n): `SIGN_UPDATE_COHERENCE`'s n²/P_eff + n with the
+  n term dropped; crossover ≈ 390, P_eff ≈ 250 < T. Slope −0.02 / −0.06 / −0.16 / −0.24 / −0.26 at T = 16 / 64 / 256 /
+  1024 / 8192 tokens per step (P_eff saturates below T for random tokens).
+- B 0.507 / 0.373 / 0.296 / 0.251, fits B² = 0.035 + 0.222·(128/n): `PROPAGATION_SPLIT`'s coherent (fan_in − fan_out/2)
+  over CLT (fan_in/2) term, fan_out = vocab; crossover ≈ 800 ≥ V, independent of T (−0.31 at T = 16).
+- C subleading (−0.48). Stream changes pass because the embedding's lookup update (fan-in 1, no crossover) leads Δh.
+So the derived exponent is right and the widths sit below the crossovers its own claims imply (base sizes: uses per
+step, the vocabulary). The engine now records these as `Derivation.crossovers`. The base constants are not derived,
+and a constant-free worst-case composition of the dropped terms' slope errors exceeds 0.15 at every feasible width,
+so gate 1a.1 compares a change row one-sided (identity claims' dropped terms only lower the slope). Scripts and data:
+PR into #47 (`cl-gate1a1`).
 
 ## 2026-11-03 — Attention-mask zero parts not consistent with zero: W_v's between-sequence part at i.i.d. targets
 
@@ -581,6 +639,43 @@ nonzero constant token shared across sequences). Other primitives with the same 
 `predict` reads zero positions as Gaussian keys and does not centre the score RMS (stated). Still rejecting: todo
 P0.7.6 item 5 (sinks included: their rows are the constant-slot law now).
 
+## 2026-10-31 — Routed members' own changes add as sqrt k on a member-private input; the weights' change is D^-1/2 coherent at init
+
+**Split.** A routed matrix use sends its coherent parts (SIGN_UPDATE_COHERENCE term 0, PROPAGATION_SPLIT term 0, a
+grown map's coherent action) to "shared", its CLT action and, on a member-private input (`route.member_private`), its
+fluctuations to "local"; the route reads member-private values' local change as √k (ROUTE_FORWARD, stated
+`uncorrelated members' own changes`). Only a route reads the split.
+
+**Member-private input.** Scores frozen, Adam: the routed change measures −0.51 ± 0.02 for the engine's −1/2 (aligned
+reading 0).
+
+**Shared input.** Members on one input correlate through the positions both sum over, Θ(k / N) per pair (Stein and
+Sheppard, first order in E[1/M]), so their fluctuations add as k + k(k−1)ρ, exponent max(top/2, top + (top − over)/2):
+the aligned reading is the exponent where k / N or k is fixed, an over-estimate on joint experts × granularity rays
+(open). On the claim's input law the slope is −0.10 (k / N = 1/2) and −0.33 (1/8) against the engine's 0, which the
+tests check as an upper bound only.
+
+**Weights' change.** Σ_e Δw_e (v_e − u) splits along the output gradient (aligned over the k members: the router's own
+descent; D^-1/2 of a member's term at the init reading, a CLT sum over the D value coordinates) and off it (√k):
+claims.ROUTE_WEIGHTS_SPLIT, an identity whose crossover the derivation records (k = D at unit constants; in a toy layer
+with D = 32 the along-g part is 40× below the members' term at k = 128, so the constants put it near k ~ 2e5).
+Training keeps the aligned reading. The full block's routed change along granularity measures −0.47 (k = 2-8) against
+the leading 0: the dropped −1/2 terms lead there and the declared two-term law fits.
+
+**Finite-size factors.** The router-only block along width × granularity rises toward the rules from below through
+two factors the rules read at 1: the selected-mean centering ((k − 1)/k, its root per weights' change and per unit of
+the update's degree) and, under Muon, the router update's row-space share (√(r/s), r = min(R, d, N) < s = min(R, d)).
+The engine computes both (`Derivation.rises`); at k_base = 8 with 4 positions per step all three optimizers conform.
+
+**Open.** Muon's routed change at k_base = 8 with 8 / 16 / 32 positions per step measures −0.40 / −0.37 / −0.32 for
+−1/2, normalised or not, beyond both factors: a flat router update has no derived coherent / own split, so the
+weights' split is neither derived nor a bound for it (`unsplit router update`).
+
+**Coefficients.** The init-reading routed change (normalised Adam) 1 → max(min(1, g^-1/2 n^1/2), n^-1/4); unnormalised
+Adam and nGPT on joint width × granularity rays: W_down's lr min(g^-1/2 n^-1/2, n^-1) → min(g^-1/2 n^1/2, n^-1) and
+the eps of W_router, W_gate, W_up, embed and ln (sampled-on-budget); each axis alone is unchanged. The release DeepSeek,
+DeepSeek-V4.1 and Kimi K3 replicas keep every exponent.
+
 ## 2026-10-31 — Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps
 
 A step of negative gradient degree (Shampoo2: -1) is sized at the training scale but largest at a smaller gradient: it
@@ -736,6 +831,28 @@ softplus, sigmoid and relu show no sign change over a grid of 48 constant settin
 0.3, 1, 5, 20 × hidden step 0.1, 1, 3, 10; n = 2048, seed 0) at k = 2 and 3 with SGD and k = 2 with Adam. Generic
 constants still give K ≠ 0.
 
+## 2026-10-30 — Release-model conformance: Llama conforms, DeepSeek's misses are the step-0 reading and open mHC items
+
+Gate 1a.1's `module_conformance` (tolerance 0.4; widths 128-512, depth 2-8, experts 4-16, other stacks at 2 blocks;
+3 seeds, one step; coord.py's call, CPU). **Llama: 0 of 204 checks miss.** **DeepSeek V4.1: 270 of 2,703 miss** under the
+gate's training reading, 117 under the init reading (an identical run: 268 / 116). Every miss is attributed:
+- **Step-0 reading (153, pass under init):** gradients at init sum independent terms (shared K = V head, mHC gates, the
+  decoder's reads of the reused KV); the training reading adds them coherently, so a step-0 measurement cannot test it.
+- **mHC res path (69; todo "Open, mHC"):** copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0;
+  measured, it is second order in the copy deviations (≈ L^-2, n^-1.5), and along depth its radial part is a sum of
+  later write terms, so the init reading's stream-gradient independence fails.
+- **Pre gates along depth (2):** the first block's pre path is zero up to the norm's eps (+0.20 in the block average,
+  RMSNorm's `SCALE` invariance undeclared); a further ~0.2 is unverified.
+- **Scalar gates (11):** one degree of freedom per block, so 3 seeds give slope sd 0.3-0.9; at 12 seeds all but
+  `dec.0.moe.hc.alpha_pre` (0.40 off) land on the engine.
+- **Width deltas (35):** gate-row gradients sit far below ε, so Adam's first step is g/ε (step-0 reading); the own term
+  is the SIGN rule's √(1 + n/P_eff) crossover, while provenance reads W₀·Δx as built (n^0): a bound reported as attained.
+
+MoE primitive case: `Route.delta` reads the k members' changes aligned but along granularity they add as √k (routed
+change g^-1/2 measured, g^0 engine); fix design in todo P0.10 item 2 (task 37).
+Measurement errors fixed on the way: a one-block depth base (Llama's attention-norm delta +1.54), `gradient_scale="init"`
+re-solving instead of reading the shipped scales, and unheld top-k selections (DeepSeek's stream deltas -0.5).
+
 ## 2026-10-30 — A renormalised stream forgets its writes at rate c^2, not c
 
 The normalised residual h = normalise((1 - c) x + c b) was first declared with a memory of 1/c blocks (the -c x shrink).
@@ -837,6 +954,29 @@ theorem is about the innovation; earlier same-class uses carry their own Z-dot, 
 residual, not on the change; (2) a fixed-ratio limit cannot fix exponents for fans growing at different rates, where the
 coherent term binds: that rests on `propagation_split`'s finite-width operator-norm bound, which `rules.propagation_gain`
 reads (claim PROPAGATION_SPLIT) and its Lean model carries. `propagation_zdot` is read by no rule.
+
+## 2026-10-30 — Release-model conformance: Llama conforms, DeepSeek's misses are the step-0 reading and open mHC items
+
+Gate 1a.1's `module_conformance` (tolerance 0.4; widths 128-512, depth 2-8, experts 4-16, other stacks at 2 blocks;
+3 seeds, one step; coord.py's call, CPU). **Llama: 0 of 204 checks miss.** **DeepSeek V4.1: 270 of 2,703 miss** under the
+gate's training reading, 117 under the init reading (an identical run: 268 / 116). Every miss is attributed:
+- **Step-0 reading (153, pass under init):** gradients at init sum independent terms (shared K = V head, mHC gates, the
+  decoder's reads of the reused KV); the training reading adds them coherently, so a step-0 measurement cannot test it.
+- **mHC res path (69; todo "Open, mHC"):** copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0;
+  measured, it is second order in the copy deviations (≈ L^-2, n^-1.5), and along depth its radial part is a sum of
+  later write terms, so the init reading's stream-gradient independence fails.
+- **Pre gates along depth (2):** the first block's pre path is zero up to the norm's eps (+0.20 in the block average,
+  RMSNorm's `SCALE` invariance undeclared); a further ~0.2 is unverified.
+- **Scalar gates (11):** one degree of freedom per block, so 3 seeds give slope sd 0.3-0.9; at 12 seeds all but
+  `dec.0.moe.hc.alpha_pre` (0.40 off) land on the engine.
+- **Width deltas (35):** gate-row gradients sit far below ε, so Adam's first step is g/ε (step-0 reading); the own term
+  is the SIGN rule's √(1 + n/P_eff) crossover, while provenance reads W₀·Δx as built (n^0): a bound reported as attained.
+
+MoE primitive case: `Route.delta` reads the k members' changes aligned but along granularity they add as √k (routed
+change g^-1/2 measured, g^0 engine); superseded by 2026-10-31.
+Measurement fixes on the way: a one-block depth base (Llama's attention-norm delta +1.54), `gradient_scale="init"`
+reading the shipped scales instead of re-solving, and top-k selections (keymask, route) held through the measured step
+(unheld, DeepSeek's stream deltas were -0.5), so the gate does not test selection flips.
 
 ## 2026-10-30 — Post-moment Muons rest on attained step magnitude; AdaMuon's capture is not certified
 

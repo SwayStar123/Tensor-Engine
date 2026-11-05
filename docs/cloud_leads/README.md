@@ -28,7 +28,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 31 | tie the cited trained-network theorems to the rules they justify (P0.8.4 b); start now |
 | 32 | TP Master Theorem part 2 (#35's open items); from #35's head, merge master after train 4 |
 | 33 | the rectangular-class Z-dot theorem behind the fan_in / fan_out decomposition; start now |
-| 34 | module conformance on both release models (unblocks gate 1a.1); start now |
+| 34 | done (#49); landing in train 10 (task 67) |
 | 35 | CPU transfer evidence on real HF models through the public API; start now |
 | 36 | faster derivations and a sharded suite, no behaviour change; start now, lands after #46 and #54 |
 | 37 | routed experts' changes add as √k, not aligned (route over-estimate found by #49); start now |

@@ -577,9 +577,9 @@ def test_experiments_use_only_the_public_api():
 
 def conformance_result(exceeding):
     result = validate.ModuleConformance()
-    result["width_outer"] = [validate.Check("forward", "merge.proj.weight", -0.5, -0.51),
-                             validate.Check("delta", "lerp", 0.0, 1.0 if exceeding else 0.1),
-                             validate.Check("forward", "time_in.weight", 0.0, 0.0)]
+    result["width_outer"] = [validate.Check("forward", "merge.proj.weight", -0.5, -0.51, math.nan),
+                             validate.Check("delta", "lerp", 0.0, 1.0 if exceeding else 0.1, math.nan),
+                             validate.Check("forward", "time_in.weight", 0.0, 0.0, math.nan)]
     result.unobservable = [validate.Unobservable("width_outer", "grad", "cos_shift", "offset", "a sum"),
                            validate.Unobservable("depth_mid", "grad", "cos_shift", "offset", "a sum")]
     return result
@@ -589,13 +589,22 @@ def conformance_result(exceeding):
 def test_conformance_report_focuses_merge_and_split_lists_unobservables_and_gives_a_verdict(monkeypatch, exceeding):
     traced = hd.trace_hdit()
     monkeypatch.setattr(c, "hdit_engine", lambda: (traced, None, None))
-    monkeypatch.setattr(validate, "module_conformance", lambda *args, **kwargs: conformance_result(exceeding))
+    called = {}
+
+    def conformance(*args, **kwargs):
+        called.update(kwargs)
+        return conformance_result(exceeding)
+
+    monkeypatch.setattr(validate, "module_conformance", conformance)
     text = c.conformance_text()
+    stacks = set(traced.stacks.values())
+    assert stacks and set(called["ratios"]) == set(traced.build_axes)
+    assert all(min(called["ratios"][axis]) * traced.bases[axis] >= 2 for axis in stacks)    # a stack from 2 blocks
     assert "width_outer: 3 checks, " + ("1" if exceeding else "0") + " exceed 0.4" in text
-    assert "focus forward merge.proj.weight engine -0.50 measured -0.51 error -0.01" in text
+    assert "focus forward merge.proj.weight engine -0.50 measured -0.51 ± nan error -0.01" in text
     assert "focus delta   lerp" in text and "time_in.weight" not in text
     assert "unobservable, not checked (1): grad cos_shift" in text
-    assert f"conformance at ratios (1, 2, 4): {'FAIL' if exceeding else 'PASS'}" in text
+    assert f"conformance at ratios {called['ratios']}: {'FAIL' if exceeding else 'PASS'}" in text
 
 
 # ---------------------------------------------------------------- the tiny real run

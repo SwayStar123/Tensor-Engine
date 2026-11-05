@@ -189,12 +189,15 @@ RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
         "primitive's delta terms for a live update of the grown size with no input changing, read in the shared "
         "channel (a parameter update's, whichever channel the context was left in): the primitive's "
         "hypotheses at that parameter (the random part's action, quantity qb), the delta rule's soundness for the "
-        "grown part's action (`GrownDelta`: every run of that delta call bounds a quantity qg), and the output's "
+        "grown part's action (`GrownDelta`: every `withEmits` run of that delta call, its terms followed by those it "
+        "emits to other channels, as `Model.forward` / `rules._Emitted` read them, bounds a quantity qg), and the output's "
         "second moment at most a constant times qb + qg (the real weight is the random part plus the grown part: "
         "E ms((W0 + G) x) <= 2 (E ms(W0 x) + E ms(G x))); the node theorem unions the two parts' terms "
         "(`forwardNode_localSound`; the first part's checks are a prefix of the whole run's, `kr_delta`). "
         "`GrownDelta` is DERIVED from the per-op delta theorems for the kinds that read their weight in their delta "
-        "rule (GrownBridge.lean: linear with any update structure, bias, gain, lerp, norm, normalized residual step: "
+        "rule (GrownBridge.lean: linear with any update structure, a use not under a route by `delta_linear_run` and a "
+        "routed one by `delta_linear_split_shared_run` (coherent terms kept, own terms emitted to the local channel on "
+        "a member-private input); bias, gain, lerp, norm, normalized residual step: "
         "the grown part acts as a live update of its size, so the update structure's action is the hypothesis, "
         "as for a trained weight); the "
         "kinds that do not (add, act, reshape, ...) contribute no term; concat has a local zero grown contribution "
@@ -428,10 +431,13 @@ RULE_MODEL_PRETRAINED_HEAD_NONVACUOUS = Claim(
         "the model's node rule computes the exponent 0 (`Exp.one`) from the two terms width^(-1/2) (random part) and "
         "width^0 (grown part); the logits' second moment is at most a constant (by `forwardNode_localSound`) and at "
         "least 1 (E y^2 = (n/N)^2 + n/N^2 >= 1: the exponent is attained, the grown part's term is not slack); and "
-        "the random part alone is at most 3/N. NOT shown: a grown part produced by training (here a constant "
-        "matrix, aligned with the input by construction), the sign-update (Adam) action of a real pretraining run "
-        "(the aligned action is the hypothesis `hid` of `grownDelta_linear`, met here exactly), or a pretrained "
-        "weight of any other kind than a linear map."),
+        "the random part alone is at most 3/N. Separately (axiom-checked theorems, `EXTRA_THEOREMS`): the head's "
+        "op marked routed (no route executed; the grown action is still the plain head's) meets "
+        "`grownDelta_linear`'s routed branch (`routedGrownDelta`, `routed_run`, `routed_grown_upper`: an aligned "
+        "update has no own terms to emit). NOT shown: a grown part produced by training (here a constant matrix, "
+        "aligned with the input by construction), the sign-update (Adam) action of a real pretraining run (the "
+        "aligned action is the hypothesis `hid` of `grownDelta_linear`, met here exactly), or a pretrained weight "
+        "of any other kind than a linear map."),
     terms=(),
     lean_identity="""Rules.FwdHyp Rules.wA Rules.wr Rules.GrownWitness.headOp Rules.GrownWitness.headP
       Rules.GrownWitness.headCtx [Rules.EQ Rules.WΩ Rules.wn2 Rules.GrownWitness.X] Rules.GrownWitness.qy ∧
@@ -581,6 +587,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "GrownWitness.head_forward_exponent", "GrownWitness.X_ms", "GrownWitness.qg_eq", "GrownWitness.n_upper_sq",
     "GrownWitness.ms_add2_le", "GrownWitness.head_claims", "GrownWitness.headFwdHyp",
     "GrownWitness.head_logits_upper", "GrownWitness.head_logits_lower", "GrownWitness.head_random_part_small",
+    "GrownWitness.qg_le", "GrownWitness.alignedGrownDelta", "GrownWitness.routedGrownDelta", "GrownWitness.routed_run",
+    "GrownWitness.routed_grown_upper",
 ))
 
 # the claims, exported by name from `tensor_engine.claims`

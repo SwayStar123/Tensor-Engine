@@ -275,6 +275,6 @@ theorem node_split_has_instances_built :
     (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
     (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) share_lt_zero share_nonpos r_nonneg lay Xc DXb
     Bb Ee hop_lay measurableSet_Ev (fun c N ω j => rfl) memLp_Bb (fun c N j => memLp_Ec N j)
-    (fun c N i => indep_row_E N i) hshare_layb hrest_layb tclaims_layb
+    (fun c N i => indep_row_E N i) hshare_layb hrest_layb tclaims_layb rfl
 
 end TensorEngine.Rules.Trained.SplitNodeB

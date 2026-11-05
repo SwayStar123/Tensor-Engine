@@ -47,7 +47,8 @@ theorem nodeHyp_linear_split {op : OpInfo} {i : Nat} {σ μ gr k pg s : Exp} {ct
     (hshare : ∀ c, ∃ qs, Upper A r qs s ∧ Nonneg qs ∧ ∀ N : ℝ, 1 ≤ N →
       EQ Ω nn (fun N ω j => (E N).indicator (fun ω => B c N ω j) ω) N ≤ qs N * EQ Ω nn (DX c) N)
     (hrest : ∀ c, ∃ Ke : ℝ, 0 ≤ Ke ∧ ∀ N : ℝ, 1 ≤ N → EQ Ω nn (Ee c) N ≤ Ke * EQ Ω nn (DX c) N)
-    (hL : TClaims L A r E X DX σ μ gr k (fans op).1 (fans op).2 gs) :
+    (hL : TClaims L A r E X DX σ μ gr k (fans op).1 (fans op).2 gs)
+    (hplain : Plain op) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [CQ Ω nn X DX]
       (CQ Ω m (L.out X) (L.chg X DX)) := by
   obtain ⟨qmu, qG, Gq, Ka, hmu, hG, hGq, hKa, ⟨nmu, nG, nGq⟩, iUA, iUA2, iGA, iPA, hUA, hUA2, hGA⟩ := hL.actions
@@ -85,7 +86,7 @@ theorem nodeHyp_linear_split {op : OpInfo} {i : Nat} {σ μ gr k pg s : Exp} {ct
   refine deltaHyp_linear_of_actions hk hst hrank hug hf hpgc m nn L.kf L.W0' L.G L.ΔW X DX qmu qG
     (fun N => L.sd N ^ 2)
     (fun N => 128 * qS N * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / m N) + 2 * KE * (nn N : ℝ)) Gq hmu hG hL.hs hL.hk2 hP hGq
-    ⟨nmu, nG, fun N _ => sq_nonneg _, nGq, hP0⟩ iUA iUA2 iGA iPA Ka (by linarith) hUA hUA2 hGA (fun c N hN => ?_)
+    ⟨nmu, nG, fun N _ => sq_nonneg _, nGq, hP0⟩ iUA iUA2 iGA iPA Ka (by linarith) hUA hUA2 hGA (fun c N hN => ?_) hplain
   -- the init part's action on channel c's change
   have hDX : DX c = fun N ω j => (E N).indicator (fun ω => B c N ω j + Ee c N ω j) ω :=
     funext fun N => funext fun ω => funext fun j => hdec c N ω j

@@ -2,7 +2,7 @@
 - **Law and sources in the AbsInt certificate (task 71, 2026-11-05).** Certificates carry an entry fourth moment, a
   Gaussian-scale-mixture ratio, entry measurability and source sets, propagated by per-kind rules; own draws come
   from a table generated from the primitives, must be fresh, and are checked against the engine's lineage on the
-  derivation grid. 10 of 13 Lean obligations (and the upper part of an eleventh) and 35 of 94 open ones are local;
+  derivation grid. 10 of 13 Lean obligations (and the upper part of an eleventh) and 35 of 96 open ones are local;
   the composed init witness needs no global law proof (tanh's lower constant 1/11258 from propagation).
 - **Composition theorem, an abstract interpreter (task 70, 2026-11-04).** Certificates (exponent, explicit
   constants, threshold, stated assumptions, or UNKNOWN) over the generated rules; one induction proves the composed
@@ -12,6 +12,16 @@
   under its stated assumption; nondegenerate init (tanh on a random hidden layer) and step witnesses (a random relu
   input, a chained change); 92
   open obligations in prose (the queue).
+- **Task 37: routed members' own changes add as √k (2026-10-31; ported into the rule language, train 10).** A routed
+  matrix use's change splits by channel (`linear.SPLIT_DELTA`); `Route.delta` (rule language, Lean generated) sums
+  member-private values' local change as uncorrelated and, at the init reading, the weights' change by
+  claims.ROUTE_WEIGHTS_SPLIT (along the output gradient aligned and D^-1/2, off it √k), whose granularity crossover
+  `Derivation.crossovers` records; the finite-size factors it reads at 1 are `Derivation.rises`. The granularity tests
+  check the declared law, no pinned deviation (findings 2026-10-31).
+- **Task 34: module conformance on both release models (2026-10-30, landed in train 10).** `module_conformance`
+  measures every quantity of the release Llama and DeepSeek (P0.10.2 below), and `gradient_scale` re-reads the shipped
+  scales (`solve.evaluate_resolved`; it re-solved a new parameterization, `Infeasible` on DeepSeek). Gate 1a.1 gates
+  it on both models (PROTOCOL change log 2026-10-30; results in findings 2026-10-30).
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the
@@ -20,6 +30,16 @@
   T = 2 limit with the closed law f₂; `tanh_two_step_order_one_displacement` gives the displaced root ρ ∈ (7/5, 7/4),
   ρ − 1/K > 3/25, and excludes J ∋ 1/K from S₂ and from executed argmins, from `TwoStepBounds`, checked in Lean
   (`two_step_bounds`, TwoStepCert library). `Claim.library` builds a claim's proof in a non-default Lake library.
+- **Gate 1a.1's logit-change miss explained (2026-11-03).** Finite-width terms the derivation drops (Adam's sign
+  law over the uses per step, the head's propagation split over the vocabulary) are `Derivation.crossovers`; violated
+  rule requirements are `Derivation.unsound`; gate 1a.1 reads both (findings 2026-11-03). Crossover rows' low side:
+  the declared two-term law fits the seeds and keeps its leading coefficient significantly positive (2026-11-04); SP's unsound rows
+  reported, not failed. Seed counts from a registered power rule on a pilot chained before the gate (CPU check: Llama 3, DeepSeek 8).
+- **JUPITER harness submit-ready (2026-11-03, task 23).** Atomic DCP checkpoints (model + optimizer, DDP and FSDP2 one
+  path), the log cut back to its checkpoint on resume, a requeue cap, a login-node preflight (aarch64 binaries,
+  shadowed torch, paths, disk, offline inputs), resumable download incl. the GPT-2 reference, gate 2.2 wired, a CPU
+  dry run of every stage, engine `lint()` recorded, a guard against rule fields AdamW would drop, gate 1a.1 against the
+  engine's exponents for every arm, and a per-stage checklist with GPU-hours.
 - **Integration train 9 (2026-11-03).** #94 (Adam uniform in time), #90, #97, #93 (lr transfer), #95, #98, #96,
   #101, #102 (VarDim pseudo-Lipschitz) landed together, merged on train 7's real history: stacks adapted to train 7's
   helpers and renames, declarations train 7 dropped restored only where #90 uses them, one copy of shared helpers.
@@ -1332,11 +1352,19 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P0.10.2:** module conformance checks width/depth coefficients and detects incorrect init and depth factors. Tests:
   `tests/test_module_conformance.py`.
+  Every `Check` reports the slope's standard error from the seeds (`Check.se`, delta method, relative variance pooled
+  over sizes; NaN with one seed); gating unchanged.
   Release-model features, tested on small modules (the DeepSeek / Llama replicas are only run by hand): masked `-inf`
   scores leave the measured delta, top-k selections are held fixed through the measured passes, `objective` outputs
   enter the loss, layout steps of fused attention are measured through their node only for the quantities they keep exactly
   (a reshape: all; an expand: value and change; an offset: change and gradient; a scale or slice: not aliased), gradients
   only where the node has one gradient-carrying consumer, and `allow_unobservable=True` lists the rest in `result.unobservable`.
+  Fused SDPA's scores / probs and the shared key / value copies (SDPA `enable_gqa`, broadcasting matmul) are recorded on
+  an explicit reference path (`fused_reference`, `Traced.internal_nodes`) that the measured passes execute, checked equal to
+  the fused op (value and one vector-Jacobian product, float64) at each pass.
+  `ratios` (of the trace's base size) is per axis (a sequence, or a mapping overriding some axes); a stack is measured
+  from 2 blocks, as a one-block stack has no in-stack update upstream of its first block. Every top-k selection
+  (keymask, route: `torch_ops.select`) is held through the measured passes in both executors.
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and

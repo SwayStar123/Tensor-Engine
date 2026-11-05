@@ -142,6 +142,18 @@ theorem ke_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Op
 theorem ke_propagationGain (fi fo : Exp) (s : Option Exp) : KE (propagationGain fi fo s) := by
   unfold propagationGain; ke_tac
 
+theorem ke_updateGainsPart (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) (part : String) :
+    KE (updateGainsPart fi fo how positions rank part) := by
+  have := ke_updateGains fi fo how positions rank
+  unfold updateGainsPart
+  ke_tac
+
+theorem ke_propagationGainPart (fi fo : Exp) (s : Option Exp) (part : String) :
+    KE (propagationGainPart fi fo s part) := by
+  have := ke_propagationGain fi fo s
+  unfold propagationGainPart
+  ke_tac
+
 theorem ke_residualFactor (op : OpInfo) (p : Option ParamScales) (k : Exp) : KE (residualFactor op p k) := by
   unfold residualFactor; ke_tac
 
@@ -158,8 +170,8 @@ def Expr.emitFree : Expr → Bool
   | .claim _ args _ => args.emitFree
   | .ite c a b => c.emitFree && a.emitFree && b.emitFree
   | .case _ cases => cases.emitFree
-  | .updateGains fi fo _ positions rank => fi.emitFree && fo.emitFree && positions.emitFree && rank.emitFree
-  | .propagationGain fi fo share => fi.emitFree && fo.emitFree && share.emitFree
+  | .updateGains fi fo _ positions rank _ => fi.emitFree && fo.emitFree && positions.emitFree && rank.emitFree
+  | .propagationGain fi fo share _ => fi.emitFree && fo.emitFree && share.emitFree
   | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .ref _ | .fail _ => true
 
 def Args.emitFree : Args → Bool
@@ -347,7 +359,7 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     have := ke_eval env effect h.1
     have := ke_eval env next h.2
     simp only [eval]; ke_tac
-  | .updateGains fi fo how positions rank, h => by
+  | .updateGains fi fo how positions rank part, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h
     have := ke_eval env fi h.1.1.1
     have := ke_eval env fo h.1.1.2
@@ -355,20 +367,20 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     have := ke_eval env rank h.2
     have := ke_envStr env how
     simp only [eval]; ke_tac
-    all_goals first | exact ke_optTerm _ | exact ke_updateGains _ _ _ _ _
+    all_goals first | exact ke_optTerm _ | exact ke_updateGainsPart _ _ _ _ _ _
   | .sumGains size how, h => by
     simp only [Expr.emitFree] at h
     have := ke_eval env size h
     have := ke_envStr env how
     have := ke_sumGains
     simp only [eval]; ke_tac
-  | .propagationGain fi fo share, h => by
+  | .propagationGain fi fo share part, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h
     have := ke_eval env fi h.1.1
     have := ke_eval env fo h.1.2
     have := ke_eval env share h.2
     simp only [eval]; ke_tac
-    all_goals first | exact ke_optTerm _ | exact ke_propagationGain _ _ _
+    all_goals first | exact ke_optTerm _ | exact ke_propagationGainPart _ _ _ _ | exact ke_propagationGain _ _ _
 
 theorem ke_evalArgs (env : Env) : ∀ a : Args, a.emitFree = true → KE (evalArgs env a)
   | .nil, _ => by simp only [evalArgs]; exact ke_pure _
