@@ -64,7 +64,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 67 | integration train 10, release: #47 + #107, #49, #71 |
 | 68 | the probe's suspect rules: fused qkv, delta-rule v, tied head, log-temperature, BatchNorm |
 | 69 | theory fuzzer: random graphs and optimizer chains vs derived exponents and the TP limit; shrink and classify |
-| 70 | the composition theorem in Lean: abstract interpreter over the rule model, per-kind obligations |
+| 70 | done (#112) |
+| 71 | law and independence facts in the AbsInt certificate (makes the obligation queue local) |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 

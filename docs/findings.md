@@ -472,6 +472,7 @@ before they are relied on.
 - [A tied head's n^-1 in the final norm gain is an exact placement](findings_log.md#2026-11-04--a-tied-heads-n-1-in-the-final-norm-gain-is-an-exact-placement)
 - [A parameter read through a value map keeps its traced constant](findings_log.md#2026-11-04--a-parameter-read-through-a-value-map-keeps-its-traced-constant)
 - [BatchNorm's batch rules hold at leading order in B](findings_log.md#2026-11-04--batchnorms-batch-rules-hold-at-leading-order-in-b)
+- [The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share](findings_log.md#2026-11-04--the-composition-theorems-per-tensor-reading-depth_stacks-and-depth_pushs-change-rules-certify-the-read-share)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
 - [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)
 - [The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds](findings_log.md#2026-11-04--the-particle-noise-tests-power-on-the-dropout-residue-is-10-of-60-under-the-hashed-replica-seeds)

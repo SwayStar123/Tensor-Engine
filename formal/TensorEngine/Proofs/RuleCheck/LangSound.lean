@@ -13,6 +13,7 @@
    its input (`genFwdHyp_identity`: stream, stop_gradient, spatial_pool, depth_stack; `FwdHyp` lacks the last
    three) and for the linear op at init; `exGraph_bounds` runs the graph theorem on a concrete linear -> relu ->
    linear chain. -/
+import TensorEngine.Proofs.RuleCheck.ActBounded
 import TensorEngine.Proofs.RuleCheck.BridgeGraph
 import TensorEngine.Proofs.RuleCheck.WitnessNet
 import TensorEngine.Rules.Examples
@@ -519,12 +520,6 @@ def actForwardCases : Cases :=
 theorem actForwardCases_alts : Cases.All ActAlt actForwardCases := by
   simp [actForwardCases, Gen.act, Cases.All, ActAlt, Claims.BOUNDED_DECAY_FORWARD, Claims.ACT_BOUNDED_FORWARD,
     Claims.ACT_HARDSIGMOID_FORWARD, Claims.ACT_RELU_FORWARD, Claims.ACT_SIGMOID_FORWARD, Claims.ACT_SOFTPLUS_FORWARD]
-
-/-- The activations whose input the generated act rule requires to be O(1) (its forward's check). -/
-def actBoundedFns : List String :=
-  match Gen.act.forward with
-  | .seq (.ite (.strIn _ fns) _ _) _ => fns
-  | _ => []
 
 theorem act_forward_shape : Gen.act.forward
     = .seq (.ite (.strIn (.var .fn) actBoundedFns) (.regime (.input 0) .unit true) .none) (.case (.var .fn) actForwardCases) :=
