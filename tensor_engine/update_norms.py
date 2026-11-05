@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass, Momentum,
                        OneUseDirection, Orthogonal, SecondMoment, Transform, Wrapper, _checked_rank,
-                       _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch)
+                       _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch, read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
@@ -425,9 +425,9 @@ class SignOrthogonal(Orthogonal):
     damped quantity ||Sign(M)||_F = sqrt(fan_in fan_out) does not depend on the gradient (degree 0, never damped by
     it). Rank: Sign(M) of a rank-one M is the sign outer product (`SIGN_RANK_ONE_STEP`); of two or more terms it is
     spread (`SIGN_FULL_RANK`), so "auto" resolves to "full" unless the reading (`calculus.read_rank`) is exactly one
-    term at the base and there is no momentum; a growing rank cap R is refused (Sign does not keep it). Its rows leave
-    M's row space: its capture certificate has only the flat saturated branch (`capture.py`). Not a variant on its own
-    (`ADAMUON`)."""
+    term at the base and there is no momentum, and only then rests on it (`lifted_by`); a growing rank cap R is refused
+    (Sign does not keep it). Its rows leave M's row space: its capture certificate has only the flat saturated branch
+    (`capture.py`). Not a variant on its own (`ADAMUON`)."""
     spectral = False                # Sign(M) mixes M's singular directions
     damping_homogeneity = (0, 0)
     keeps_row_space = False         # Newton-Schulz's input is Sign(M)
@@ -454,20 +454,23 @@ class SignOrthogonal(Orthogonal):
                 ORTHOGONAL_INPUT_CAPTURE)
 
     def resolved(self, geometry):
-        reading = self.rank_reading(geometry)
-        if reading is None:
+        if not self.unresolved_rank:
             return self
-        one = reading.rank == "one" and reading.base == 1 and self.momentum == 0
-        return dataclasses.replace(self, rank="one" if one else "full")
+        return dataclasses.replace(self, rank="one" if self._one_term(geometry) else "full")
+
+    def _one_term(self, geometry) -> bool:
+        """Whether M is one exact term: the reading's at the base, without momentum."""
+        reading = read_rank(geometry, self)
+        return reading.rank == "one" and reading.base == 1 and self.momentum == 0
 
     def lag_response(self, t, uses):
         """None: Sign(M) mixes the lags' directions (it has no per-lag response)."""
         return None
 
-    def rank_reading(self, geometry):
-        """Without crossings: Sign(M) is spread at every reading but one exact term, which no crossing reaches."""
-        reading = super().rank_reading(geometry)
-        return None if reading is None else dataclasses.replace(reading, crossings=())
+    def lifted_by(self, geometry):
+        """Itself where it resolves to rank one (`_one_term`); None where it resolves to "full", which rests on no
+        reading (spread at every one but one exact term)."""
+        return self if self.unresolved_rank and self._one_term(geometry) else None
 
     def eps(self, g, fi, fo):
         return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (RANK_ONE_FROBENIUS, any rank)
