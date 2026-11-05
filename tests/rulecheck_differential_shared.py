@@ -70,7 +70,6 @@ from tensor_engine.graph import Dim, Op, Param, Reduction, Tensor, _TensorSource
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import disk_cache
-from tests.cached import cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
@@ -98,6 +97,7 @@ from tensor_engine.rulelang.vocabulary import fixes_sums
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
+READS = pytest.mark.usefixtures("rulecheck_corpus")     # a test reading the corpus or the witnesses
 
 
 def depth_stack_graph() -> Graph:
@@ -1451,6 +1451,7 @@ def collected():
 
 
 @pytest.mark.skipif(not HAVE_MONITORING, reason="branch recording needs sys.monitoring (Python 3.12+)")
+@READS
 def test_every_branch_of_a_modelled_rule_is_exercised():
     from tests.test_rulecheck import GROWN_PART, UNEXERCISED_BRANCHES
     queries, failed, arms = collected()
@@ -1472,6 +1473,7 @@ def test_every_branch_of_a_modelled_rule_is_exercised():
     assert all(UNEXERCISED_BRANCHES.values())
 
 
+@READS
 def test_every_rule_set_branch_is_exercised():
     """The rule sets' own branches (`rulelang`: each `If` arm, each `Case` alternative) run while the queries' expected
     answers are computed, or are listed with a reason (`tests.test_rulecheck.UNEXERCISED_RULE_ARMS`). A branch several
@@ -1561,6 +1563,7 @@ def test_regime_evaluators_agree_on_nonzero_gain_and_missing_gain():
 
 
 @requires_lean
+@READS
 def test_lean_rule_model_equals_rules_py():
     queries, failed, _ = collected()
     lines = list(queries)
@@ -2697,10 +2700,8 @@ def _split_corpus_payloads(body):
     return parts[0], parts[1:]
 
 
-@cache
-def _attribute_corpus_payloads():
-    """The corpus' summary pickle and call chunks, built once per run (`tests.disk_cache`)."""
-    return _split_corpus_payloads(disk_cache.payload("corpus", f"{__name__}:_build_corpus_payloads"))
+# the corpus' summary pickle and call chunks, built once per run
+_attribute_corpus_payloads = disk_cache.entry("corpus", f"{__name__}:_build_corpus_payloads", _split_corpus_payloads)
 
 
 def _loaded(payload):
@@ -2733,6 +2734,7 @@ def _attribute_calls():
 
 
 @pytest.mark.slow
+@READS
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     queries = _attribute_summary()[0]
     scales, capped, uses_rank, channels = set(), False, False, set()
@@ -2753,6 +2755,7 @@ def test_attribute_discovery_query_paths_cover_corpus_assumptions():
 
 
 @pytest.mark.slow
+@READS
 def test_attribute_corpus_preserves_mutated_query_owners():
     states = {}
     for args, _ in _attribute_calls():
@@ -2922,9 +2925,7 @@ def _build_witness_payload() -> bytes:
     return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
 
 
-@cache
-def _attribute_witness_payload():
-    return disk_cache.payload("witnesses", f"{__name__}:_build_witness_payload")
+_attribute_witness_payload = disk_cache.entry("witnesses", f"{__name__}:_build_witness_payload")
 
 
 def prebuild() -> None:
@@ -3025,7 +3026,7 @@ def test_every_attribute_read_is_owed_a_witness(monkeypatch, dependency):
 
 
 @pytest.fixture
-def isolated_attribute_corpora(monkeypatch):
+def isolated_attribute_corpora(monkeypatch, rulecheck_corpus):
     """The supplemental calls of the test, pinned: a private build that its patched rules cannot reach through the
     cache. The corpus' calls stream from their payload, a fresh copy to every reader."""
     module = importlib.import_module(__name__)
@@ -3034,6 +3035,7 @@ def isolated_attribute_corpora(monkeypatch):
 
 
 @pytest.mark.slow
+@READS
 def test_a_mutated_corpus_stream_leaves_later_streams_untouched():
     stream = _attribute_calls()
     args, reads = next(stream)
@@ -3214,6 +3216,7 @@ def test_serialization_caches_equal_fresh_formatting():
 
 
 @pytest.mark.slow
+@READS
 def test_attribute_witness_search_restores_owner_attributes(monkeypatch):
     supplemental = _attribute_supplemental_calls()      # a fresh build per call: pin the one the search uses
     monkeypatch.setattr(importlib.import_module(__name__), "_attribute_supplemental_calls", lambda: supplemental)
@@ -3299,6 +3302,7 @@ def helper_only_attribute_read_test(*accesses):
 
 @pytest.mark.slow
 @requires_lean
+@READS
 def test_every_attribute_witness_pair_is_consumed_by_protocol():
     """The executable must preserve every attribute-only difference in Python's answers."""
     pairs = list(_attribute_witness_calls(_attribute_encoding_witnesses()))
@@ -3312,6 +3316,7 @@ def test_every_attribute_witness_pair_is_consumed_by_protocol():
 
 
 @pytest.mark.slow
+@READS
 def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
     """Different Python answers require distinct serialized attribute values."""
     witnesses = _attribute_encoding_witnesses()

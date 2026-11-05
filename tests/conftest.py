@@ -23,7 +23,8 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
 Under `--dist loadfile` the files of `HEAVY` (peak RSS above 2 GB) share one work scope: one worker, one after another;
 work units go out longest first (by file_times.json, as `--shard` weighs them), so the heavy scope starts first,
-except the files that read the shared corpus: they go last, while it builds in the background (`tests.prebuild`).
+except the files with a test that reads a shared build (it requests the build's fixture, `tests.prebuild`): they go
+last, while the build runs in the background.
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import ctypes
@@ -46,8 +47,8 @@ if "PYTEST_XDIST_WORKER" in os.environ:
 import pytest
 import torch
 
-from tests import cached, disk_cache
-from tests.prebuild import Prebuild, cache_root
+from tests import cached, disk_cache, prebuild
+from tests.prebuild import READERS, Prebuild, cache_root, shared_build
 from tests.lean_runner import LEAN_SKIP_REASON
 from tools import test_select
 
@@ -272,11 +273,11 @@ HEAVY = frozenset(f"tests/{name}" for name in (  # test-select: names only
 ))
 HEAVY_SCOPE = "heavy files"
 
-# files that read the disk-cached rulecheck corpus (`tests.disk_cache`): every shard running one builds it again, so
-# `--shard` puts them all in one shard; a run selecting one builds it in the background from the start (`Prebuild`)
-SHARED_BUILD = frozenset(file.relative_to(ROOT).as_posix() for file in ROOT.glob(  # test-select: names only
-    "tests/test_rulecheck_differential_attributes_*.py"))
-SHARED_BUILD_UNIT = "shared build"
+
+@shared_build("tests.rulecheck_differential_shared:prebuild", ("corpus", "witnesses"))
+def rulecheck_corpus():
+    """Requested by the tests that read the rulecheck attribute corpus or its encoding witnesses
+    (`tests.rulecheck_differential_shared`)."""
 
 
 def pytest_addoption(parser):
@@ -380,8 +381,10 @@ def pytest_configure(config):
         parse_shard(shard)
     if not hasattr(config, "workerinput"):      # the workers and their build processes inherit it
         os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.source_key()
-        if not config.option.collectonly:
-            config.pluginmanager.register(Prebuild(config, SHARED_BUILD), "prebuild")
+    prebuild.guard()
+    config.pluginmanager.register(UnsureFiles(), "unsure files")
+    if not config.option.collectonly:
+        config.pluginmanager.register(Prebuild(config), "prebuild")
     if config.getoption("expect_failure") and not config.getoption("write_file_times"):
         raise pytest.UsageError("--expect-failure needs --write-file-times")
     if config.getoption("write_file_times"):
@@ -406,6 +409,12 @@ def changed_selection(ref):
     except subprocess.CalledProcessError as error:
         raise pytest.UsageError(f"--changed-since {ref}: {error.stderr.strip()}") from None
     return test_select.Graph(ROOT).select(changed)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item):
+    with prebuild.running(item):
+        return (yield)
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -451,10 +460,24 @@ def assign_shards(weights, count):
     return shard_of
 
 
-def shard_units(weights):
-    """The weights with the SHARED_BUILD files merged into one unit."""
-    units = {file: weight for file, weight in weights.items() if file not in SHARED_BUILD}
-    units[SHARED_BUILD_UNIT] = sum(weights[file] for file in SHARED_BUILD)
+def reader_units(readers):
+    """File -> its `--shard` unit: the files reading a shared build (``readers``, `prebuild.readers`) are one unit,
+    joined with the unit of any other build one of them reads, so each build is read, and built, in one shard."""
+    unit_of: dict = {}
+    for build in sorted(readers):
+        files = {nodeid.split("::", 1)[0] for nodeid in readers[build]}
+        joined = {build, *(unit_of[file] for file in files if file in unit_of)}
+        unit_of = {file: build if unit in joined else unit for file, unit in unit_of.items()}
+        unit_of.update(dict.fromkeys(files, build))
+    return {file: f"shared build {unit}" for file, unit in unit_of.items()}
+
+
+def shard_units(weights, unit_of):
+    """The weights summed per unit: a file's own, unless ``unit_of`` names another."""
+    units: dict = {}
+    for file, weight in weights.items():
+        unit = unit_of.get(file, file)
+        units[unit] = units.get(unit, 0.0) + weight
     return units
 
 
@@ -463,19 +486,36 @@ def suite_files():
     return [path.relative_to(ROOT).as_posix() for path in files]
 
 
+class UnsureFiles:
+    """The test files whose collection was skipped or failed in this process."""
+
+    def __init__(self):
+        self.files = set()
+
+    def pytest_collectreport(self, report):
+        if report.nodeid.endswith(".py") and report.outcome != "passed":
+            self.files.add(report.nodeid)
+
+
 def select_shard(config, items):
     """Keep the items of this shard's files. The assignment covers every test file on disk, never only the collected
-    ones, so the shards stay disjoint and complete whatever `-m`, `-k` or a collection difference selects."""
+    ones, so the shards stay disjoint and complete whatever `-m` or `-k` deselects (after this hook). Condition: every
+    machine collects the same files, since the readers of a shared build (one unit) are read off the collection; a
+    file whose collection was skipped or failed here is a usage error."""
     index, count = parse_shard(config.getoption("shard"))
-    shard_of = assign_shards(shard_units(file_weights(json.loads(FILE_TIMES.read_text()), suite_files())), count)
+    unsure = sorted(config.pluginmanager.get_plugin("unsure files").files)
+    if unsure:
+        raise pytest.UsageError(f"--shard: the collection of {unsure} was skipped or failed, so its readers of a shared "
+                                "build are unknown and the machines may split the suite differently")
+    suite = set(suite_files())
+    unit_of = reader_units(prebuild.readers(items))
+    shard_of = assign_shards(shard_units(file_weights(json.loads(FILE_TIMES.read_text()), suite), unit_of), count)
     kept, dropped = [], []
     for item in items:
         file = item.nodeid.split("::", 1)[0]
-        if file in SHARED_BUILD:
-            file = SHARED_BUILD_UNIT
-        if file not in shard_of:
+        if file not in suite:
             raise pytest.UsageError(f"--shard only splits tests/test_*.py files, got {file}")
-        (kept if shard_of[file] == index - 1 else dropped).append(item)
+        (kept if shard_of[unit_of.get(file, file)] == index - 1 else dropped).append(item)
     config.hook.pytest_deselected(items=dropped)
     items[:] = kept
 
@@ -493,26 +533,30 @@ def pytest_xdist_make_scheduler(config, log):
     from xdist.scheduler import LoadFileScheduling
 
     class LongestScopeFirst(LoadFileScheduling):
-        """Heavy files share a scope; scopes are handed out longest first (as `--shard` weighs files), the shared-build
-        scopes last, whatever `--loadscope-reorder` says; a crashed test is not re-run, so the rest of its scope
-        continues."""
+        """Heavy files share a scope; scopes are handed out longest first (as `--shard` weighs files), the scopes
+        reading a shared build last (the workers' `READERS`), whatever `--loadscope-reorder` says; a crashed test is
+        not re-run, so the rest of its scope continues."""
 
         def _split_scope(self, nodeid):
             return scope_of(nodeid)
 
         weights = None      # per file of the collection, read once at the first assignment
+        last = None         # the scopes reading a shared build, read then too
 
         def _assign_work_unit(self, node):
             if self.weights is None:
                 files = {*suite_files(), *(nodeid.split("::", 1)[0] for nodeid in self.collection)}
                 self.weights = file_weights(json.loads(FILE_TIMES.read_text()), sorted(files))
+                self.last = {scope_of(nodeid) for nodeids in self.config.stash[READERS].values()
+                             for nodeid in nodeids}
 
             def seconds(scope):
                 return sum(self.weights[file] for file in {nodeid.split("::", 1)[0]
                                                            for nodeid, done in self.workqueue[scope].items()
                                                            if not done})
-            # the shared-build files go last, so the background build (`Prebuild`) overlaps every other scope
-            self.workqueue.move_to_end(min(self.workqueue, key=lambda scope: (scope in SHARED_BUILD, -seconds(scope),
+            # the readers go last, so the background build (`Prebuild`) overlaps every other scope (a heavy reader
+            # file takes the whole heavy scope with it)
+            self.workqueue.move_to_end(min(self.workqueue, key=lambda scope: (scope in self.last, -seconds(scope),
                                                                               scope)), last=False)
             super()._assign_work_unit(node)
 

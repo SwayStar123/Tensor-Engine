@@ -12,9 +12,10 @@ from xdist.remote import Producer
 from xdist.scheduler import LoadFileScheduling
 
 import tests.conftest
-from tests.conftest import (HEAVY, HEAVY_SCOPE, ROOT, SHARED_BUILD, SHARED_BUILD_UNIT, FileTimes, assign_shards,
-                            file_weights, merged_times, pytest_xdist_make_scheduler, scope_of, select_shard, shard_units,
-                            suite_files)
+from tests.conftest import (HEAVY, HEAVY_SCOPE, ROOT, FileTimes, assign_shards, file_weights, merged_times,
+                            pytest_xdist_make_scheduler, reader_units, scope_of, select_shard, shard_units, suite_files)
+from tests.prebuild import READERS, readers
+from tests.test_prebuild import DECLARES
 
 
 class Collector:
@@ -39,21 +40,27 @@ def real_collection(*args):
 
 @pytest.fixture(scope="module")
 def collect(no_addopts):
-    """`collect(*args, shard=(index, count))`: the node ids of a real collection. A selection is collected once; its
-    shards apply the conftest's `select_shard` to the collected items under the shard option, as the collection hook
-    does. `test_the_shard_option_collects_what_select_shard_selects` runs the real `--shard` command line."""
+    """`collect(*args, shard=(index, count))`: a real collection's node ids (`collect.items(*args)`: its items), each
+    selection collected once; a shard keeps those `select_shard` keeps of the whole collection (the hook runs before
+    `-m` or `-k` deselect). `test_the_shard_option_collects_what_select_shard_selects` runs the real `--shard`."""
     collected = {}
 
-    def run(*args, shard=None):
+    def collector(args):
         if args not in collected:
             collected[args] = real_collection(*args)
-        collector = collected[args]
+        return collected[args]
+
+    def run(*args, shard=None):
+        selected = [item.nodeid for item in collector(args).items]
         if shard is None:
-            return [item.nodeid for item in collector.items]
-        items = list(collector.items)
-        collector.config.option.shard = "{}/{}".format(*shard)
-        select_shard(collector.config, items)
-        return [item.nodeid for item in items]
+            return selected
+        whole = collector(())
+        items = list(whole.items)
+        whole.config.option.shard = "{}/{}".format(*shard)
+        select_shard(whole.config, items)
+        kept = {item.nodeid for item in items}
+        return [nodeid for nodeid in selected if nodeid in kept]
+    run.items = lambda *args: list(collector(args).items)
     yield run
     collected.clear()
 
@@ -81,20 +88,24 @@ def test_shards_partition_the_collection_into_whole_files(collect, count, select
     assert all(shard_files)
 
 
-def test_the_shared_build_files_exist_and_are_one_unit_with_their_total_weight():
-    assert SHARED_BUILD
-    assert SHARED_BUILD <= set(suite_files())
-    weights = {"a": 5.0, **{file: 2.0 for file in SHARED_BUILD}}
-    assert shard_units(weights) == {"a": 5.0, SHARED_BUILD_UNIT: 2.0 * len(SHARED_BUILD)}
+def test_the_readers_of_builds_read_together_are_one_unit_with_their_total_weight():
+    unit_of = reader_units({"b1": ["t/a.py::x", "t/b.py::y"], "b3": ["t/b.py::z", "t/c.py::w"], "b2": ["t/d.py::v"]})
+    assert unit_of == {"t/a.py": "shared build b3", "t/b.py": "shared build b3", "t/c.py": "shared build b3",
+                       "t/d.py": "shared build b2"}
+    weights = {"t/a.py": 1.0, "t/b.py": 2.0, "t/c.py": 3.0, "t/d.py": 4.0, "t/e.py": 5.0}
+    assert shard_units(weights, unit_of) == {"shared build b3": 6.0, "shared build b2": 4.0, "t/e.py": 5.0}
 
 
 @pytest.mark.parametrize("count", [2, 3, 4, 7])
-def test_the_shared_build_files_share_one_shard(collect, count):
+def test_the_real_readers_share_one_shard(collect, count):
+    """The real suite's readers, found by their declaration (`rulecheck_corpus`)."""
+    found = files_of(readers(collect.items())["rulecheck_corpus"])
+    assert len(found) > 1 and found <= set(suite_files())
     where = {}
     for index in range(1, count + 1):
-        for file in files_of(collect(shard=(index, count))) & SHARED_BUILD:
+        for file in files_of(collect(shard=(index, count))) & found:
             where[file] = index
-    assert set(where) == SHARED_BUILD
+    assert set(where) == found
     assert len(set(where.values())) == 1
 
 
@@ -162,7 +173,7 @@ def test_scopes_go_out_longest_first_whatever_the_collection_order_or_test_count
     counts = (("x", 5), ("z", 4), ("y", 3), ("h1", 1), ("h2", 1))
     collection = [f"tests/{file}.py::test_{index}" for file, count in counts for index in range(count)]
     config = SimpleNamespace(getvalue={"dist": "loadfile", "tx": ["popen"]}.get,
-                             option=SimpleNamespace(loadscopereorder=reorder))
+                             option=SimpleNamespace(loadscopereorder=reorder), stash={READERS: {}})
     scheduler = pytest_xdist_make_scheduler(config, Producer("test"))
     node = FakeNode()
     scheduler.add_node(node)
@@ -197,12 +208,12 @@ sys.exit(pytest.main(sys.argv[1:]))
 
 @pytest.fixture
 def xdist_run(tmp_path):
-    """Runs a suite of `files` (name -> source) under `-n 2 --dist loadfile` with two heavy files; (exit code, junit
-    outcomes by test name, file_times table, output)."""
+    """Runs a suite of `files` (name -> source) under `-n 2 --dist loadfile` (a later `-n` wins) with two heavy files
+    and the file_times table ``times``; (exit code, junit outcomes by test name, file_times table, output)."""
     table = tmp_path / "file_times.json"
-    table.write_text(json.dumps({"tests/other.py": 7.0}))
 
-    def run(files, *args):
+    def run(files, *args, times=None):
+        table.write_text(json.dumps(times or {"tests/other.py": 7.0}))
         suite = tmp_path / "t"
         suite.mkdir(exist_ok=True)
         for name, source in files.items():
@@ -359,15 +370,15 @@ def test_an_error_outside_the_call_of_the_expected_test_refuses_the_write(times_
     assert f"unexpected failures ['test_fixture.py::test_bad ({phase})']" in out
 
 
-def test_the_shared_build_files_go_out_after_every_other_scope_longest_first_among_them(tmp_path, monkeypatch):
+def test_the_reader_files_go_out_after_every_other_scope_longest_first_among_them(tmp_path, monkeypatch):
     """The background build (`tests.prebuild`) overlaps the other scopes: the files that read it start last."""
     table = tmp_path / "file_times.json"
     table.write_text(json.dumps({"tests/a.py": 10.0, "tests/s1.py": 90.0, "tests/s2.py": 50.0, "tests/b.py": 20.0}))
     monkeypatch.setattr(tests.conftest, "FILE_TIMES", table)
-    monkeypatch.setattr(tests.conftest, "SHARED_BUILD", frozenset({"tests/s1.py", "tests/s2.py"}))
     collection = [f"tests/{file}.py::test_{index}" for file in ("s2", "a", "s1", "b") for index in range(2)]
     config = SimpleNamespace(getvalue={"dist": "loadfile", "tx": ["popen"]}.get,
-                             option=SimpleNamespace(loadscopereorder=True))
+                             option=SimpleNamespace(loadscopereorder=True),
+                             stash={READERS: {"build": ["tests/s1.py::test_1", "tests/s2.py::test_0"]}})
     scheduler = pytest_xdist_make_scheduler(config, Producer("test"))
     node = FakeNode()
     scheduler.add_node(node)
@@ -380,3 +391,74 @@ def test_the_shared_build_files_go_out_after_every_other_scope_longest_first_amo
         done += 1
     assert [sorted({scope_of(collection[index]) for index in indices}) for indices in node.sent] == [
         ["tests/b.py"], ["tests/a.py"], ["tests/s1.py"], ["tests/s2.py"]]
+
+
+ORDERED = "import os\n\ndef test_a({}):\n    open(os.environ['ORDER'], 'a').write(__name__.rsplit('.', 1)[-1] + ' ')\n"
+
+
+def test_a_reader_in_any_file_goes_out_last_under_xdist(xdist_run, tmp_path, monkeypatch):
+    """The workers declare their readers (one through a helper fixture) to the controller before it hands out work:
+    the longest file reads the build, so it goes last, after the non-readers longest first."""
+    order = tmp_path / "order"
+    monkeypatch.setenv("ORDER", str(order))
+    files = {"conftest.py": DECLARES, "test_reader.py": ORDERED.format("probe_entry"),
+             "test_helped.py": ORDERED.format("helper"), "test_long.py": ORDERED.format("tmp_path"),
+             "test_short.py": ORDERED.format("")}
+    times = {"t/test_reader.py": 90.0, "t/test_helped.py": 50.0, "t/test_long.py": 30.0, "t/test_short.py": 10.0}
+    code, _, _, out = xdist_run(files, "-n", "1", times=times)
+    assert code == pytest.ExitCode.OK, out
+    assert order.read_text().split() == ["test_long", "test_short", "test_reader", "test_helped"]
+
+
+SHARD_DRIVER = """
+import json, os, sys
+import pytest
+import tests.conftest as conftest
+from pathlib import Path
+conftest.FILE_TIMES = Path(os.environ["FILE_TIMES"])
+conftest.suite_files = lambda: list(json.loads(conftest.FILE_TIMES.read_text()))
+sys.exit(pytest.main(sys.argv[1:]))
+"""
+
+
+def shard_run(tmp_path, files, index):
+    """`--collect-only --shard index/2` of the suite ``files`` (name -> (seconds, source)); (exit code, output)."""
+    suite = tmp_path / "t"
+    suite.mkdir(exist_ok=True)
+    for name, (_, source) in {"conftest.py": (0, DECLARES), **files}.items():
+        (suite / name).write_text(source)
+    table = tmp_path / "file_times.json"
+    table.write_text(json.dumps({f"t/{name}": seconds for name, (seconds, _) in files.items()}))
+    env = {**os.environ, "FILE_TIMES": str(table), "PYTHONPATH": str(ROOT), "PYTEST_ADDOPTS": ""}
+    done = subprocess.run([sys.executable, "-c", SHARD_DRIVER, str(suite), "--rootdir", str(tmp_path), "-p",
+                           "tests.conftest", "-p", "no:cacheprovider", "-p", "no:xdist", "--import-mode=importlib",
+                           "--collect-only", "-q", "--shard", f"{index}/2"],
+                          cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
+    return done.returncode, done.stdout + done.stderr
+
+
+PLAIN = "def test_a():\n    pass\n"
+
+
+def test_the_readers_in_any_files_share_the_shard_their_unit_lands_in(tmp_path):
+    """Two equally long readers would go to different shards on their own; a non-reader goes by its weight."""
+    files = {"test_r1.py": (50.0, "def test_a(probe_entry):\n    pass\n"),
+             "test_r2.py": (50.0, "def test_a(helper):\n    pass\n"), "test_n.py": (45.0, PLAIN),
+             "test_m.py": (40.0, PLAIN)}
+    assert assign_shards({name: seconds for name, (seconds, _) in files.items()}, 2) == {
+        "test_r1.py": 0, "test_r2.py": 1, "test_n.py": 0, "test_m.py": 1}
+    shards = []
+    for index in (1, 2):
+        code, out = shard_run(tmp_path, files, index)
+        assert code == 0, out
+        shards.append({line.split("::", 1)[0] for line in out.splitlines() if "::" in line})
+    assert shards == [{"t/test_r1.py", "t/test_r2.py"}, {"t/test_n.py", "t/test_m.py"}]
+
+
+def test_a_file_whose_collection_was_skipped_or_failed_refuses_to_shard(tmp_path):
+    """Its readers are unknown here, so another machine could assign the files differently."""
+    files = {"test_r1.py": (50.0, PLAIN), "test_broken.py": (10.0, "raise ImportError\n"),
+             "test_skipped.py": (10.0, "import pytest\n\npytest.skip('no', allow_module_level=True)\n")}
+    code, out = shard_run(tmp_path, files, 1)
+    assert code == pytest.ExitCode.USAGE_ERROR, out
+    assert "--shard: the collection of ['t/test_broken.py', 't/test_skipped.py'] was skipped or failed" in out
