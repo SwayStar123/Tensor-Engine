@@ -20,7 +20,8 @@ from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT, BaseCount, crossove
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
-from tensor_engine.param_geometry import ParamGeometry, is_matrix, is_vector, param_geometry, routed_share
+from tensor_engine.param_geometry import (UNRECORDED, ParamGeometry, Share, is_matrix, is_vector, param_geometry,
+                                          routed_share)
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal, UnitRMS
 
@@ -154,9 +155,9 @@ def _resolved(transform):
     return transform.inner if isinstance(transform, Wrapper) else transform
 
 
-# each with whether its outermost step declares Muon's per-lag response (`Transform.lag_response`): Muon, Dual's spectral
-# step and UnitRMS by shape (over either) do; Shampoo's rests on the group's betas, SOAP, Sinkhorn, a graft and a
-# post-moment do not
+# each with whether its outermost step declares Muon's per-lag response (`Transform.lag_response`): Muon, Dual's
+# spectral step and UnitRMS by shape (over either) do; Shampoo's rests on the group's betas, SOAP, Sinkhorn, a graft
+# and a post-moment do not
 TRANSFORMS = [(Orthogonal(rank="auto"), True), (Dual(rank="auto"), True), (Kronecker(rank="auto"), False),
               (Rotated(rank="auto"), False), (Balanced(rank="auto"), False),
               (Grafted(Elementwise(damped=False), Kronecker(rank="auto")), False),
@@ -444,16 +445,33 @@ def test_one_sided_rotation_reads_rank_one_and_refuses_full():
 
 def test_sign_orthogonal_is_rank_one_only_for_one_exact_term_without_momentum():
     """Its own mapping of the shared reading: Sign(M) is spread unless M is one term (R = 1 at the base, fixed) and
-    there is no momentum; the reading's crossovers do not apply to a step spread at every reading."""
+    there is no momentum."""
     exact, few, many = (param_geometry(_graph(r, ONE))["W"] for r in (1, FEW, MANY))
     assert _read(exact).rank == _read(few).rank == "one" and _read(many).rank == "full"
     assert SignOrthogonal(rank="auto", momentum=0.0).resolved(exact).rank == "one"
     for geometry in (few, many):
         assert SignOrthogonal(rank="auto", momentum=0.0).resolved(geometry).rank == "full"
     assert SignOrthogonal(rank="auto").resolved(exact).rank == "full"
-    assert _read(many).crossings and not SignOrthogonal(rank="auto").rank_reading(many).crossings
     with pytest.raises(ValueError, match="unknown base"):
         SignOrthogonal(rank="auto").resolved(param_geometry(_graph(None, ONE))["W"])
+
+
+@pytest.mark.parametrize("base_uses,momentum", [(4, 0.95), (FEW, 0.0), (MANY, 0.95), (1, 0.95), (1, 0.0)])
+def test_sign_orthogonal_carries_the_crossovers_of_the_regime_it_resolves_to(base_uses, momentum):
+    """Resolved to "full" (spread at every reading but one exact term) its exponents rest on no reading: no rank
+    crossover, however the reading's terms meet. Resolved to rank one, they rest on the reading and carry its
+    crossovers (Sign(M) declares no per-lag response: past step one an unknown one)."""
+    graph = _graph(base_uses, ONE)
+    sign = SignOrthogonal(rank="auto", momentum=momentum)
+    d = derive_for(graph, Chain(sign))
+    geometry = param_geometry(graph)
+    for name in ("W_in", "W", "head"):
+        reading = read_rank(geometry[name], sign)
+        expected = ({(c.axis, c.holds, c.regime): (c.crossover, c.constant) for c in reading.crossovers_at(name)}
+                    if sign.resolved(geometry[name]).rank == "one" else {})
+        assert _rank_crossovers(d, name) == expected, name
+    # the reading has crossings in every case; only the one-term case's carry
+    assert bool(_rank_crossovers(d)) == ((base_uses, momentum) == (1, 0.0)) and read_rank(geometry["W"], sign).bounds
 
 
 def _vocab_graph(vocab_size: int):
@@ -585,7 +603,7 @@ def test_a_routed_member_reads_its_share_of_the_uses(base_uses):
     assert "support_over" in gate.attrs and param_geometry(graph)["gate"].routed == (None,)
     (op,) = (op for op in graph.ops if op.output.name == "up")
     geometry = param_geometry(graph)["up"]
-    assert geometry.routed == ((op.attrs["exposure_scale"], op.attrs["exposure_constant"]),)
+    assert geometry.routed == (Share(op.attrs["exposure_scale"], op.attrs["exposure_constant"]),)
     share = geometry.base_uses * op.attrs["exposure_constant"]
     assert share in (FEW, MANY) and geometry.uses + op.attrs["exposure_scale"] == geometry.uses
     rank, crossings = _expected(replace(geometry, base_uses=int(share), routed=()), _muon_ends)
@@ -645,7 +663,7 @@ def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():
     for op in graph.ops:
         if op.output.name in ("up", "down"):
             del op.attrs["exposure_scale"], op.attrs["exposure_constant"]
-    assert param_geometry(graph)["up"].routed == ((None, None),)
+    assert param_geometry(graph)["up"].routed == (UNRECORDED,) == (Share(None, None),)
     with pytest.raises(ValueError, match="parameter up: rank 'auto': a routed member's share k / N is not recorded"):
         derive_for(graph, Chain(Orthogonal(rank="auto")))
 

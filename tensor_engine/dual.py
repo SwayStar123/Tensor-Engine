@@ -116,15 +116,11 @@ class Dual(Transform):
         return dataclasses.replace(self, kind=norm.kind, fan_in=norm.fan_in, fan_out=norm.fan_out, rows=norm.rows,
                                    flipped=norm.flipped, uses=norm.uses, rank=rank)
 
-    def rank_reading(self, geometry):
-        """Orthogonal's, on a spectral block only (a vector block has rank one), lifted by this step with the block's
-        uses (`lag_response`)."""
+    def lifted_by(self, geometry):
+        """This step with the block's uses (`lag_response`), on a spectral block only (a vector block has rank one)."""
         norm = geometry.norm
-        if norm is None or norm.kind != "spectral":
-            return None
-        reading = self._orthogonal.rank_reading(geometry)
-        return None if reading is None else dataclasses.replace(reading, lifted_by=dataclasses.replace(
-            self, uses=norm.uses))
+        spectral = norm is not None and norm.kind == "spectral"
+        return dataclasses.replace(self, uses=norm.uses) if spectral and self.unresolved_rank else None
 
     def lag_response(self, t, uses):
         """Muon's on a spectral step, the orthogonalised momentum times the ball's radius; none in a max of uses (its

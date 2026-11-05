@@ -260,9 +260,9 @@ class ParamGeometry:
     assumption: the use count of the rank reading (`calculus.read_rank`). ``input_sets``: each use's (bound, base) on
     the distinct inputs it reads per step (`input_set.distinct_inputs`; None: some use's are unbounded), which caps
     that rank too; ``input_drifts``: some bounded use's inputs depend on trained parameters (`input_set.drifting`).
-    ``routed``: each use's share k / N of the positions selecting a routed member of a stack, (scale,
-    base value) from its route (`member_share`). ``base_*``: those counts at the
-    trace's base build (None: unknown). ``norm``: its `ParamNorm` (None only for a geometry built by hand)."""
+    ``routed``: each use's `Share` of the positions selecting a routed member of a stack (None: not routed,
+    `member_share`). ``base_*``: those counts at the trace's base build (None: unknown). ``norm``: its `ParamNorm`
+    (None only for a geometry built by hand)."""
     fan_in: Mono
     fan_out: Mono
     input_norm: str = "RMS"
@@ -274,7 +274,7 @@ class ParamGeometry:
     base_fan_in: int | None = None
     base_fan_out: int | None = None
     base_uses: int | None = None
-    routed: tuple[tuple[Mono, Fraction] | tuple[None, None] | None, ...] = ()
+    routed: tuple[Share | None, ...] = ()
     input_drifts: bool = False
 
     @property
@@ -311,36 +311,42 @@ def _base(dims) -> int | None:
 
 
 def routed_share(count: int, constant: Fraction, what: str) -> int:
-    """The share ``constant`` = k / N (`route.ROUTED_ATTRS`'s exposure constant) of a base ``count``: refused where not a
-    whole count, never truncated."""
+    """The share ``constant`` = k / N (`route.ROUTED_ATTRS`'s exposure constant) of a base ``count``: refused where
+    not a whole count, never truncated."""
     share = count * constant
     if share.denominator != 1:
         raise ValueError(f"{what}: k / N = {constant} of {count} is {share}, not a whole count at the base build")
     return int(share)
 
 
-UNRECORDED = (None, None)       # the share of a routed member whose route recorded no exposure
+@dataclass(frozen=True)
+class Share:
+    """A routed member's share k / N of the positions selecting it (`route.ROUTED_ATTRS`): its ``scale`` over the
+    scaling axes and ``constant`` at the base; both None: `UNRECORDED`."""
+    scale: Mono | None
+    constant: Fraction | None
 
 
-def member_share(op) -> tuple[Mono, Fraction] | tuple[None, None] | None:
-    """A use's share k / N of the positions selecting it as (scale, constant) (`route.ROUTED_ATTRS`): None for a use
-    that is not a routed member (a router's matrix spans the members), `UNRECORDED` for one without its exposure."""
+UNRECORDED = Share(None, None)      # the share of a routed member whose route recorded no exposure
+
+
+def member_share(op) -> Share | None:
+    """A use's `Share` (None: not a routed member, e.g. a router's matrix, which spans the members)."""
     if op.attrs.get("support_over") not in op.param.group_dims:
         return None
-    share = (op.attrs.get("exposure_scale"), op.attrs.get("exposure_constant"))
-    return UNRECORDED if None in share else share
+    share = Share(op.attrs.get("exposure_scale"), op.attrs.get("exposure_constant"))
+    return UNRECORDED if None in (share.scale, share.constant) else share
 
 
-def use_terms(uses: Mono, base: int | None, routed: tuple[Mono, Fraction] | tuple[None, None] | None):
+def use_terms(uses: Mono, base: int | None, routed: Share | None):
     """A use's per-step outer-product terms as (scale, base value): all ``uses`` for a use that is not a routed member,
-    the share k / N selecting a routed member (``routed``, `member_share`) of them. None: a member whose share is
-    `UNRECORDED`."""
+    its share ``routed`` of them for one. None: a member whose share is `UNRECORDED`."""
     if routed is None:
         return uses, base
     if routed == UNRECORDED:
         return None
-    scale, constant = routed
-    return uses + scale, None if base is None else routed_share(base, constant, "a routed member's terms per step")
+    return (uses + routed.scale,
+            None if base is None else routed_share(base, routed.constant, "a routed member's terms per step"))
 
 
 def _summed(what: str, counts) -> tuple[Mono, int | None]:

@@ -85,7 +85,7 @@ class Optimizer:
     def with_settings(self, **settings) -> Optimizer:
         """This optimizer with ``settings`` reaching every transform it runs (`calculus.with_settings`): e.g. a preset
         with ``rank="auto"``, its rank read at the declared base counts (a conformance measurement's) instead of its
-        default "full"."""
+        default "full". A transform without such a field (no ``rank``: Adam) is left as it is."""
         raise NotImplementedError
 
     def structure_for(self, param, geometry: ParamGeometry) -> str:
@@ -457,9 +457,14 @@ class Transform:
         return getattr(self, "rank", None) == "auto"
 
     def rank_reading(self, geometry: ParamGeometry) -> RankReading | None:
-        """The rank reading (`read_rank`) its exponents at this geometry rest on: its ``rank`` field's, if "auto", lifted
-        past step one by its own `lag_response`; None: it reads none."""
-        return read_rank(geometry, self) if self.unresolved_rank else None
+        """The rank reading (`read_rank`) its exponents at this geometry rest on, lifted by `lifted_by`; None: none."""
+        lifted_by = self.lifted_by(geometry)
+        return None if lifted_by is None else read_rank(geometry, lifted_by)
+
+    def lifted_by(self, geometry: ParamGeometry) -> Transform | None:
+        """The transform whose `lag_response` lifts R past step one where its exponents at this geometry rest on a rank
+        reading: itself, if its ``rank`` is "auto"; None: they rest on none."""
+        return self if self.unresolved_rank else None
 
     def lag_response(self, t: int, uses: float):
         """Its step's per-lag amplitudes a_0..a_(t-1) at step t on a history of unit fresh lags of ``uses`` orthonormal
@@ -625,12 +630,10 @@ class Wrapper(Transform):
     stateless_step = _inner_hook("stateless_step")
     full_rank_rms = _inner_hook("full_rank_rms")
 
-    def rank_reading(self, geometry):
-        """The inner's reading, lifted by this wrapper (over the inner the reading was lifted by) through its own
-        `lag_response` (none unless it declares one)."""
-        reading = self.inner.rank_reading(geometry)
-        return None if reading is None else dataclasses.replace(
-            reading, lifted_by=dataclasses.replace(self, inner=reading.lifted_by))
+    def lifted_by(self, geometry):
+        """This wrapper over the inner's (its own `lag_response`: none unless it declares one)."""
+        inner = self.inner.lifted_by(geometry)
+        return None if inner is None else dataclasses.replace(self, inner=inner)
 
     def __post_init__(self):
         self.memory_class       # raises at construction if the inner's class is not the one the wrapper imposes
@@ -1242,13 +1245,10 @@ RANK_READING = Stated(
 
 LAG_LIFT = Stated(
     "lag lift",
-    "Past step one the rank-dependent map acts on a filtered history whose lags bring fresh directions: the R term is "
-    "L R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes (`Transform.lag_response`), "
-    "1 at step one and, over steps 2 to k, within [min(1, inf_t L_t), sup_t L_t] of its partial counts (`lag_bounds`: "
-    "Muon's L_2 dips to 0.87 at R ~ 11); each side's crossing past step one is the more conservative of the two ends'. "
-    "Premise: the lags' directions stay fresh while L R is below the term it is compared with (a lifted crossing ends "
-    "it). Where the outermost transform declares no per-lag response L is undetermined, and every crossing R's "
-    "meetings could move is unknown past step one (crossover None).")
+    "Past step one R is L R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes "
+    "(`Transform.lag_response`), within [min(1, inf_t L_t), sup_t L_t] of its partial counts (`lag_bounds`); each "
+    "side's crossing is the more conservative end's. Premise: the lags bring fresh directions while L R is below the "
+    "term it meets. Without a per-lag response L is undetermined and each crossing R could move is unknown.")
 
 INPUT_SET_DRIFT = Stated(
     "input set drift",
@@ -1289,11 +1289,10 @@ class RankReading:
 
     @functools.cached_property
     def bounds(self) -> tuple[tuple[RankCrossing, float | None, str], ...]:
-        """(crossing, constant, regime) per axis and side: step one's (constant 1, exact: L(1) = 1) bound step 1; past
-        it the most conservative of those (`_unknown_lift`'s where a term's value past step one is undetermined: R's
-        under an undetermined lift, a drifting input set's) and the lifted ones at either end of a determined lift's
-        interval (`_lifted_crossings`, constant the L at it where R is one of its terms), an unknown ratio the most
-        conservative; one of regime "any" where the two coincide."""
+        """(crossing, constant, regime) per axis and side: step one's crossings (constant 1); past it the most
+        conservative of those, the lifted ones at either end of `lag_bounds` (`_lifted_crossings`) and, for a term
+        undetermined there (R without a lag response, a drifting input set), unknown ones (`_unknown_lift`); regime
+        "any" where the two coincide."""
         moved = {"input_set"} if self.drifting else set()
         determined = self.lifted_by.lag_response(1, self.terms[0].base) is not None
         if not determined:
@@ -1316,10 +1315,9 @@ class RankReading:
         return tuple(out)
 
     def _unknown_lift(self, axis: str, derived: Fraction, moved: set[str]) -> list[tuple[RankCrossing, float | None]]:
-        """Past step one, the terms ``moved`` scaled by unknown factors, the others held: the derived exponent's stretch
-        ends earlier, at an unknown ratio, where a moved term of smaller exponent may meet it (any smaller-exponent term,
-        if r's own term moved), else at step one's crossing; and starts later, unknown, where a moved term of larger
-        exponent (any, if r's own) may be below it at the base."""
+        """The crossings past step one with the terms ``moved`` scaled by unknown factors: unknown "below" where a moved
+        term (any, if r's own moved) of smaller exponent may meet r, else step one's; unknown "above" where one of
+        larger exponent may undercut it."""
         chosen = self.chosen
 
         def exponent(term):
@@ -1356,17 +1354,15 @@ def _meeting(a: BaseCount, b: BaseCount, axis: str) -> float:
     return (b.base / a.base) ** (1 / float(a.size.get(axis) - b.size.get(axis)))
 
 
-@functools.lru_cache(maxsize=None)
+@functools.lru_cache(maxsize=1 << 10)
 def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...], transform: Transform,
                       which: int) -> tuple[tuple[RankCrossing, float], ...]:
-    """The crossings along ``axis`` (ratios >= 1) bounding where ``derived`` is the exponent of the min of ``terms``
-    with R (the first) lifted to L(R) R by ``transform``, L the ``which`` end (0 low, 1 high) of `lag_bounds` (`LAG_LIFT`),
-    each with its constant: the L at it where R is one of its terms, else 1. The min's term changes only where two terms meet: the fixed terms' meetings in closed
-    form (`_meeting`), the lifted R's with each fixed term bracketed and bisected; between meetings the min term is the
-    one at the midpoint. The first stretch of ``derived`` ends in a "below" crossing, the last starts with an "above"
-    one. L depends on R (Muon's quintic reads 1 / sqrt(R)) and L(R) R is not monotone, so along an axis R grows on, the
-    lifted meetings are bracketed on a grid of 2^(1/8) in the ratio up to R = `_SETTLED` (two meetings within one grid
-    step are missed); past it L is taken settled at its value there and the meeting is in closed form."""
+    """The crossings along ``axis`` (ratios >= 1) bounding where ``derived`` is the exponent of the min of ``terms``,
+    R (the first) lifted to L(R) R, L the ``which`` end (0 low, 1 high) of ``transform``'s `lag_bounds`; each with its
+    constant (L at it where R is one of its terms, else 1). The first stretch of ``derived`` ends in a "below"
+    crossing, the last starts with an "above" one. Fixed terms meet in closed form; L(R) R is not monotone, so R's
+    meetings are bracketed on a 2^(1/8) grid (two within one step are missed) and bisected, up to R = `_SETTLED`, past
+    which L is taken settled and the meeting is closed form."""
     uses, others = terms[0], terms[1:]
     e_r = float(uses.size.get(axis))
     if e_r < 0:
@@ -1469,7 +1465,7 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
                        input_set is not None and geometry.input_drifts)
 
 
-@functools.lru_cache(maxsize=None)
+@functools.lru_cache(maxsize=1 << 14)       # ~50 `_lifted_crossings` grids of R (<= 321 values at e_r = 1)
 def lag_bounds(transform: Transform, uses: float) -> tuple[float, float] | None:
     """(min(1, inf_t L_t), sup_t L_t) of the partial lag counts L_t = sum_k a_k(t)^2 / a_0(1)^2 at ``uses`` directions
     per lag (`LAG_LIFT`), every step t until L_t is within 1e-9 of the stationary L (`lag_count`), which they include;
@@ -1486,7 +1482,7 @@ def lag_bounds(transform: Transform, uses: float) -> tuple[float, float] | None:
         t += 1
 
 
-@functools.lru_cache(maxsize=None)
+@functools.lru_cache(maxsize=1 << 14)       # as `lag_bounds`, which reads it at each R
 def lag_count(transform: Transform, uses: float) -> float | None:
     """The stationary L = sum_k a_k^2 / a_0(1)^2 (`LAG_LIFT`) of ``transform``'s `lag_response` at ``uses`` directions
     per lag (refused where it is not summable); None where the response is not derived."""
@@ -1517,7 +1513,8 @@ def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, .
         raise ValueError(f"rank 'auto': the uses select it at different routed shares {geometry.routed}; give the rank")
     (share,) = shares
     if share == UNRECORDED:
-        raise ValueError("rank 'auto': a routed member's share k / N is not recorded (no route exposure); give the rank")
+        raise ValueError("rank 'auto': a routed member's share k / N is not recorded (no route exposure); give the "
+                         "rank")
     size, base = use_terms(geometry.uses, geometry.base_uses, share)
     if not ONE.le(size):
         raise ValueError(f"rank 'auto': a routed member's terms per step {size} (k / N of its uses {geometry.uses}) "
@@ -2311,19 +2308,15 @@ class Grafted(Transform):
     def resolved(self, geometry):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))
 
-    def rank_reading(self, geometry):
-        """One geometry, one reading (the direction's or the norm's), with both parts' crossings, lifted by none (the
-        norm part sets the step's Frobenius norm); refused where the parts read different ranks."""
-        readings = [reading for part in (self.direction, self.norm)
-                    if (reading := part.rank_reading(geometry)) is not None]
-        if not readings:
-            return None
-        if len({reading.rank for reading in readings}) > 1:
-            raise ValueError(f"graft {self.name}: its parts read ranks {[str(r.rank) for r in readings]}, and one "
-                             "reading's crossovers cannot bound a step whose norm and direction rest on different ones")
-        crossings = tuple(dict.fromkeys(c for reading in readings for c in reading.crossings))
-        premises = tuple(dict.fromkeys(s for reading in readings for s in reading.premises))
-        return dataclasses.replace(readings[0], crossings=crossings, premises=premises, lifted_by=self)
+    def lifted_by(self, geometry):
+        """Itself (no per-lag response: the norm part sets the step's Frobenius norm) where a part reads; refused where
+        the parts read different ranks."""
+        ranks = {reading.rank for part in (self.direction, self.norm)
+                 if (reading := part.rank_reading(geometry)) is not None}
+        if len(ranks) > 1:
+            raise ValueError(f"graft {self.name}: its parts read ranks {sorted(map(str, ranks))}, and one reading's "
+                             "crossovers cannot bound a step whose norm and direction rest on different ones")
+        return self if ranks else None
 
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
@@ -2393,7 +2386,7 @@ def executed_transforms() -> tuple[Transform, ...]:
 def with_settings(transform: Transform, **settings) -> Transform:
     """``transform`` with those of ``settings`` that are its fields (and not None) replaced, e.g. Muon's momentum or
     Shampoo's exponents passed to an optimizer by keyword; the settings also reach the transforms it wraps (fields
-    holding a transform, e.g. `UnitRMS`'s inner one)."""
+    holding a transform, e.g. `UnitRMS`'s inner one). A no-op on a transform with none of the named fields."""
     fields = dataclasses.fields(transform)
     changed = {k: v for k, v in settings.items() if k in {f.name for f in fields} and v is not None}
     for f in fields:
