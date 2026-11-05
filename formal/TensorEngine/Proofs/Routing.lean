@@ -667,19 +667,35 @@ theorem routed_effective_positions_scaling_holds : routed_effective_positions_sc
 
 /-! ### act_softplus_forward -/
 
+/-- The executed softplus lies between the ideal one at `−|z|` and at `|z|`: below torch's threshold it is the ideal
+    one, above it `z` (within `log(1 + e^-|z|) ≤ e^-|z| ≤ 1 < z` and `|z| ≤ log(1 + e^|z|)`). -/
+lemma exec_softplus_bounds (z : ℝ) :
+    Real.log (1 + Real.exp (-|z|)) ≤ Ops.softplus z ∧ Ops.softplus z ≤ Real.log (1 + Real.exp |z|) := by
+  rw [Ops.softplus_real]
+  split_ifs with h
+  · have hz : |z| = z := abs_of_pos (by linarith)
+    refine ⟨?_, ?_⟩
+    · have := Real.log_le_sub_one_of_pos (by positivity : (0 : ℝ) < 1 + Real.exp (-|z|))
+      have := Real.exp_le_one_iff.mpr (neg_nonpos.mpr (abs_nonneg z))
+      linarith
+    · calc z = Real.log (Real.exp |z|) := by rw [Real.log_exp, hz]
+        _ ≤ _ := Real.log_le_log (Real.exp_pos _) (by linarith)
+  · exact ⟨softplus_mono (neg_abs_le z), softplus_mono (le_abs_self z)⟩
+
 theorem act_softplus_forward_identity_holds : act_softplus_forward_identity := by
-  refine ⟨fun z => ⟨softplus_pos z, softplus_mono (neg_abs_le z), softplus_mono (le_abs_self z)⟩, ?_⟩
+  refine ⟨fun z => ⟨Ops.softplus_pos z, exec_softplus_bounds z⟩, ?_⟩
   intro n R x hn hx
-  have hb : ∀ i, Real.log (1 + Real.exp (-R)) ≤ Real.log (1 + Real.exp (x i)) ∧
-      Real.log (1 + Real.exp (x i)) ≤ Real.log (1 + Real.exp R) := fun i =>
-    ⟨softplus_mono (abs_le.mp (hx i)).1, softplus_mono (abs_le.mp (hx i)).2⟩
+  have hb : ∀ i, Real.log (1 + Real.exp (-R)) ≤ Ops.softplus (x i) ∧
+      Ops.softplus (x i) ≤ Real.log (1 + Real.exp R) := fun i =>
+    ⟨(softplus_mono (neg_le_neg (hx i))).trans (exec_softplus_bounds (x i)).1,
+      (exec_softplus_bounds (x i)).2.trans (softplus_mono (hx i))⟩
   have hlo := fun i => (softplus_pos (-R)).le.trans (hb i).1
-  obtain ⟨h1, h2⟩ := avg_bounds hn (fun i => Real.log (1 + Real.exp (x i)) ^ 2)
+  obtain ⟨h1, h2⟩ := avg_bounds hn (fun i => Ops.softplus (x i) ^ 2)
     (L := Real.log (1 + Real.exp (-R)) ^ 2) (U := Real.log (1 + Real.exp R) ^ 2)
     (fun i => ⟨pow_le_pow_left₀ (softplus_pos (-R)).le (hb i).1 2, pow_le_pow_left₀ (hlo i) (hb i).2 2⟩)
-  obtain ⟨h3, h4⟩ := avg_bounds hn (fun i => Real.sqrt (Real.log (1 + Real.exp (x i))) ^ 2)
+  obtain ⟨h3, h4⟩ := avg_bounds hn (fun i => Ops.sqrtSoftplus (x i) ^ 2)
     (L := Real.log (1 + Real.exp (-R))) (U := Real.log (1 + Real.exp R))
-    (fun i => by rw [Real.sq_sqrt (softplus_pos (x i)).le]; exact hb i)
+    (fun i => by rw [Ops.sqrtSoftplus_real, Real.sq_sqrt (Ops.softplus_pos (x i)).le]; exact hb i)
   exact ⟨h1, h2, h3, h4⟩
 
 theorem act_softplus_forward_scaling_holds : act_softplus_forward_scaling := by

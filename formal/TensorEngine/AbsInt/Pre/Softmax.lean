@@ -38,9 +38,10 @@ noncomputable def softmaxκ (cK CK : ℝ) : List Cert → ℝ × Option ℝ × �
 
 /-- Softmax over keys of scale `N^0`: one input (the scores) of the output's size, no pretrained part, executed as
     `softmaxExec` over `R N ≥ 1` rows of `K N ∈ [cK, CK]` keys (`cK > 0`), the rule's keys of value 0 along the
-    ray, a probability law; constants `softmaxκ cK CK`, law: entry fourth moment `1/cK` and the rows of `ix`. -/
+    ray, a probability law; constants `softmaxκ cK CK`, law: entry fourth moment `1/cK` and the rows of `ix`. It
+    discharges `spread attention`: over a bounded number of keys every row is two-sided whatever the scores. -/
 def softmaxFixed (cK CK : ℝ) : Precond Ω := fun A r _ _ n μ ins od =>
-  ∃ z R K ix q kx, ins.dims = [od] ∧ ins.vals = [z] ∧ pretrainedShape n.op.p = false ∧ n.op.op.keys = some kx ∧
+  n.discharged = ["spread attention"] ∧ ∃ z R K ix q kx, ins.dims = [od] ∧ ins.vals = [z] ∧ pretrainedShape n.op.p = false ∧ n.op.op.keys = some kx ∧
     Exp.val A r kx = 0 ∧ 0 < cK ∧ (∀ N : ℝ, 1 ≤ N → 0 < R N ∧ cK ≤ K N ∧ (K N : ℝ) ≤ CK) ∧
     IsProbabilityMeasure μ ∧ n.exec = softmaxExec R K od ix q ∧ n.κ = softmaxκ cK CK ∧
     n.law = fun _ => { m4 := some (1 / cK), rows := some (ixLayout R K od ix) }

@@ -5,6 +5,7 @@
 import TensorEngine.AbsInt.Kinds.Concat
 import TensorEngine.AbsInt.Kinds.ShapeInit
 import TensorEngine.AbsInt.Pre.StepShapeMore
+import TensorEngine.AbsInt.StepLocal
 import TensorEngine.Proofs.RuleCheck.ChannelBridge
 
 namespace TensorEngine.AbsInt
@@ -395,17 +396,27 @@ theorem concat_only_lo {β : Type*} {L : List (CatPart × β × StepCert)} {Ct l
 /-- **`concat` at step t**, executed as the concatenation of `Pre.concatParts` at init and at step t: exactly
     `dmom_k(Δ) = Σ_i (d_i/d) dmom_k(Δ_i)` (`avg_catExec`); part `i`'s share is within `[c_i/Ct, C_i/ct] N^(s_i − tot)`
     and the rule (`CONCAT_FORWARD` of each changed part) scales its channels by `N^(k (s_i − tot)/2)`, the same when
-    `k = 2` or `s_i = tot` (the precondition). Upper `Σ_i C_i hi_i⁺/ct` (each channel's max dominates every part's
+    `k = 2` or `s_i = tot` (else `concatGap` makes the transfer UNKNOWN). Upper `Σ_i C_i hi_i⁺/ct` (each channel's max dominates every part's
     term); lower `c_i lo_i / Ct` when part `i` alone changes (the output's channels are its, shifted), none when two
     do. The init part from `concat_kindSound`. -/
 theorem concat_stepKindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
     StepKindSound "concat" (Pre.concatStep ps tot ct Ct N0 (Ω := Ω)) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨hpre, hsk, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
+  rintro A r hr asm S d n μ U ins od hkind ⟨hpre, hgap, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
   have hord := order_of_missing hm
   obtain ⟨f, ch, κ, he, hfr, hk, rfl⟩ := stepCertify_eq hc
   have hinit := step_init_list (concat_kindSound ps tot ct Ct N0 A r hr asm S n.toNode μ _ od hkind hpre) hcs
     (StepNode.missing_init hm) hfr he
   obtain ⟨σ, hdd, -, hsz, htot, hσ, hexec, -, -, -, hct, hc0, hbd⟩ := hpre
+  -- no order gap: order 2 or every part of the dominant size
+  have hsk : ∀ q ∈ ps, n.order = 2 ∨ val A r q.s = val A r tot := fun q hq => by
+    have h := StepNode.orderGap_of_missing hm
+    rw [hgap, Pre.concatGap, htot] at h
+    dsimp only [pure, StateT.pure, StateT.run, Except.pure] at h
+    split_ifs at h with hc
+    rcases hc with h2 | hall
+    · exact .inl h2
+    · rw [hsz, List.all_eq_true] at hall
+      exact .inr (congrArg (val A r) (of_decide_eq_true (hall q.s (List.mem_map_of_mem hq))))
   -- the parts, their inputs and certificates as one list
   have hlen : ps.length = ins.length := by simpa using (congrArg List.length hdd).symm
   have hlc : ins.length = cs.length := hcs.length_eq

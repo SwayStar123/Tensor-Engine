@@ -13,7 +13,8 @@ The 35 local queue entries are proved in Lean, each against its generated rule, 
   fixed one-hot size (`linear_fresh_gaussian`), open for a growing one (an index-input certificate).
 - keymask: "exact on the visible set, any law" is false (visible ≡ 0, masked ≡ 1); upper `a·hi` with d ≤ a·od.
 - concat_step: the rule scales part i by N^(k(s_i−t)/2), the change by N^(s_i−t); k = 4, a size-1 part changed by 1
-  beside an unchanged size-N part gives 1/(N+1) against the rule's N^-2. Exact at k = 2 or full-size parts.
+  beside an unchanged size-N part gives 1/(N+1) against the rule's N^-2. Exact at k = 2 or full-size parts; else the
+  step transfer is UNKNOWN (`StepNode.orderGap`).
 - mul / contract: a = b = X, Student-t(3) (E X² = 1, E X⁴ = ∞) has a valid certificate but ms(X²) is not integrable;
   the init transfer could not refuse it. `Node.missingFact` (UNKNOWN when a needed law fact is absent) closes it.
 - sinkhorn: lower 1/(4n²) for every draw when 2 eps (n + eps) ≤ 1 (column sums ≥ 1/2), against the queue's

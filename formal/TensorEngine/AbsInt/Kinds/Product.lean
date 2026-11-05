@@ -3,8 +3,10 @@
    ms(out) ≤ K √ms4(a) √ms4(b) (`K = 1`; contract `K = kf² d²`), so `E ms ≤ K √(M_a M_b)` from the inputs' effective
    entry fourth moments. Without them the transfer is UNKNOWN (`needsM4e`): `a = b = X` with `X` a scaled
    Student-t(3) entry (`E X² = 1`, `E X⁴ = ∞`) holds `(0; hi 1)` while `X²` has no mean square. -/
-import TensorEngine.AbsInt.Witness
+import TensorEngine.AbsInt.Moments
+import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Product
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
 
 namespace TensorEngine.AbsInt
 
@@ -298,99 +300,5 @@ theorem contract_kindSound (C : ContractConsts) : KindSound "contract" (Pre.cont
     ring
 
 end kinds
-
-section witness
-
-/-- The deterministic tensor `N` on `⌈N⌉` entries: width¹, exact, entry fourth moment 1, a function of no draw. -/
-def widthCert : Cert := ⟨Mlp2.width 1, 1, some 1, 1, [], { m4 := some 1 }, some []⟩
-
-theorem widthCert_conc (asm : String → Prop) (S : String → ℝ → MeasurableSpace WΩ) :
-    ConcF wA (fun _ => 1) asm S gaussianEntries wdim (fun N _ _ => N) widthCert := by
-  have hd : ∀ N : ℝ, 1 ≤ N → wdim N ≠ 0 := fun N hN => (Nat.ceil_pos.mpr (by linarith)).ne'
-  have hv : val wA (fun _ => 1) (Mlp2.width 1) = 1 := by simpa using val_wwidth 1
-  refine ⟨fun _ => ⟨fun N hN _ => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_,
-    fun T hT => by simp [widthCert] at hT, fun _ h => by simp [widthCert] at h⟩, fun _ _ => measurable_const,
-    fun _ _ => measurable_const⟩⟩
-  · exact integrable_const _
-  · simp only [widthCert, Option.some.injEq] at hl
-    simp [← hl]
-  · simp [ems, widthCert, ms_const (hd N hN), hv]
-  · simp only [widthCert, Option.some.injEq] at hQ
-    subst hQ
-    have h4 : ms4 (wdim N) (fun _ => N) = N ^ 4 := by
-      rw [ms4, Finset.sum_const, Finset.card_range, nsmul_eq_mul]
-      field_simp [hd N hN]
-    refine ⟨integrable_const _, ?_⟩
-    simp only [h4, widthCert, hv, integral_const, probReal_univ, smul_eq_mul, one_mul]
-    norm_num
-
-/-- The `mul` witness node: tensor 0 times tensor 1. -/
-noncomputable def mulWitness : Node WΩ :=
-  { op := ⟨{ kind := "mul" }, [0, 1], none, {}⟩
-    exec := mulExec
-    κ := fun cs => (m4Prod cs, none, maxN0 cs)
-    missingFact := needsM4e "mul" }
-
-/-- **`Pre.mulFourth` is satisfiable with a nonzero exponent**: `W_h1`'s Gaussian output (`linOut`, `m4 = 12`) times
-    the width tensor `N` (`widthCert`), no fact missing, certified `(width¹; hi = √12)`. -/
-theorem mul_witness (asm : String → Prop) :
-    let ins : Inputs WΩ := ⟨[wdim, wdim], [hidden, fun N _ _ => N]⟩
-    Pre.mulFourth wA (fun _ => 1) asm witnessSrc mulWitness gaussianEntries ins wdim ∧
-      List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries t.1 t.2 c)
-        (ins.dims.zip ins.vals) [linOut, widthCert] ∧ mulWitness.missingFact [linOut, widthCert] = none ∧
-      ∃ c, mulWitness.certify [linOut, widthCert] = some c ∧ val wA (fun _ => 1) c.exp = 1 ∧ c.hi = √12 := by
-  intro ins
-  refine ⟨⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
-    .cons (linOut_conc asm) (.cons (widthCert_conc asm _) .nil), rfl, ?_⟩
-  obtain ⟨e, hrule⟩ := Option.isSome_iff_exists.mp
-    (show (mulWitness.rule.rule [Exp.one, Mlp2.width 1]).isSome = true by decide +kernel)
-  have hf : mulWitness.fresh [linOut, widthCert] = true := by decide
-  have hmap : [linOut, widthCert].map (·.exp) = [Exp.one, Mlp2.width 1] := rfl
-  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, ?_, ?_⟩
-  · simpa [Cert.of, val_one, val_wwidth] using mul_rule_val (A := wA) (r := fun _ => 1) rfl rfl hrule
-  · simp [Cert.of, mulWitness, m4Prod, Cert.m4e, linOut, widthCert]
-
-/-- The witness layout: one block, one row, `n` coordinates (or keys). -/
-def blockLayout (n : ℕ) : Fin 1 × Fin 1 × Fin n ≃ Fin n := (Equiv.uniqueProd _ _).trans (Equiv.uniqueProd _ _)
-
-/-- The witness contraction's constants: `⌈N⌉ ≤ 2 N`, factor 1, from `N = 1`. -/
-def contractWConsts : ContractConsts := ⟨2, 1, 1⟩
-
-/-- The `contract` witness node: tensor 0 with itself (same inputs) over its `⌈N⌉` coordinates, factor 1, one
-    score. -/
-noncomputable def contractWitness : Node WΩ :=
-  { op := ⟨{ kind := "contract", over := some (Mlp2.width 1), sameInputs := true }, [0, 0], none,
-      { factor := some Exp.one }⟩
-    exec := contractExec (fun _ => 1) (fun _ => 1) (fun _ => 1) wdim wdim wdim (fun _ => 1)
-      (fun N => blockLayout (wdim N)) (fun N => blockLayout (wdim N)) (fun _ => blockLayout 1) fun _ => 1
-    κ := fun cs => (contractWConsts.kHi * contractWConsts.Cd ^ 2 * m4Prod cs, none, max (maxN0 cs) contractWConsts.N0)
-    missingFact := needsM4e "contract" }
-
-/-- **`Pre.contractCoherent` is satisfiable with a nonzero exponent**: `W_h1`'s Gaussian output (`linOut`) contracted
-    with itself over width coordinates, no fact missing, certified `(width¹; hi = 1 · 2² · √(12 · 12) = 48)`. -/
-theorem contract_witness (asm : String → Prop) :
-    let ins : Inputs WΩ := ⟨[wdim, wdim], [hidden, hidden]⟩
-    Pre.contractCoherent contractWConsts wA (fun _ => 1) asm witnessSrc contractWitness gaussianEntries ins
-        (fun _ => 1) ∧
-      List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries t.1 t.2 c)
-        (ins.dims.zip ins.vals) [linOut, linOut] ∧ contractWitness.missingFact [linOut, linOut] = none ∧
-      ∃ c, contractWitness.certify [linOut, linOut] = some c ∧ val wA (fun _ => 1) c.exp = 1 ∧ c.hi = 48 := by
-  intro ins
-  refine ⟨⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl, rfl, rfl, Or.inl rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    fun N hN _ => ⟨?_, by simp [contractWConsts, val_one]⟩⟩,
-    .cons (linOut_conc asm) (.cons (linOut_conc asm) .nil), rfl, ?_⟩
-  · simp only [contractWConsts, val_wwidth, Rat.cast_one, Real.rpow_one]
-    linarith [Nat.ceil_lt_add_one (by linarith : (0 : ℝ) ≤ N)]
-  obtain ⟨e, hrule⟩ := Option.isSome_iff_exists.mp
-    (show (contractWitness.rule.rule [Exp.one, Exp.one]).isSome = true by decide +kernel)
-  have hf : contractWitness.fresh [linOut, linOut] = true := by decide
-  have hmap : [linOut, linOut].map (·.exp) = [Exp.one, Exp.one] := rfl
-  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, ?_, ?_⟩
-  · simpa [Cert.of, val_one, val_wwidth] using contract_rule_val (A := wA) (r := fun _ => 1) rfl rfl (Or.inl rfl) rfl
-      rfl hrule
-  · simp [Cert.of, contractWitness, contractWConsts, m4Prod, Cert.m4e, linOut]
-    norm_num
-
-end witness
 
 end TensorEngine.AbsInt

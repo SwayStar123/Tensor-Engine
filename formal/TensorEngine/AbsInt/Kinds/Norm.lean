@@ -3,9 +3,11 @@
    l2, else 1) on every draw. Lower bound, from the input's certificate only: t/(t + eps) ≥ t/(2A) − t²/(4A²)
    (eps ≤ A) at A = c B / E ms(x), B ≥ E ms4(x), gives E ms(out) ≥ gLo N^(2γ) lo² / (4 c M), where the certificate
    puts eps below c E ms(x) (`normLo`). No law fact. -/
-import TensorEngine.AbsInt.Witness
+import TensorEngine.AbsInt.Moments
+import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Norm
 import TensorEngine.OpsReal.Norm
+import TensorEngine.Proofs.RuleCheck.LangSound
 
 namespace TensorEngine.AbsInt
 
@@ -241,7 +243,7 @@ theorem normLo_eq_some {C : NormConsts} {l2 : Bool} {eps : ℝ} {o : Exp} {c : C
     sources the input's. -/
 theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsDominated (Ω := Ω) C l2) := by
   intro A r _ asm S n μ ins od hk hpre cs c hcs _ hc
-  obtain ⟨d, v, γ, o, P, D, ix, eps, g, hd, hv, hod, hng, hγ, hl, ho, hexec, hκ, hlaw, hμ, he, hgLo, hcD, hb⟩ :=
+  obtain ⟨-, d, v, γ, o, P, D, ix, eps, g, hd, hv, hod, hng, hγ, hl, ho, hexec, hκ, hlaw, hμ, he, hgLo, hcD, hb⟩ :=
     hpre
   subst hod
   have := hμ
@@ -423,49 +425,5 @@ theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsD
           div_le_div_of_nonneg_left (by positivity) (by positivity)
             (mul_le_mul_of_nonneg_left hDu (by positivity))
       _ = _ := by ring
-
-/-! ### Non-vacuity -/
-
-/-- A unit-L2 norm `ln` over width entries (gain init 1), reading tensor 0. -/
-def normWitnessOp : FOp :=
-  ⟨{ kind := "norm", fn := "-", paramName := some "ln", paramFanOut := Mlp2.width 1, normKind := "l2",
-     over := some (Mlp2.width 1), inputSizes := [Mlp2.width 1], outputSize := Mlp2.width 1, outputName := "ln" }, [0],
-   some { sigma := some Exp.one, mu := some Exp.one, grown := some Exp.one },
-   { assumptions := Mlp2.assumptions, exact := some Exp.one }⟩
-
-/-- The witness's constants: gain 1, `D = ⌈N⌉ ∈ [1, 2] N`, from `N = 1`. -/
-def normWitnessConsts : NormConsts := ⟨1, 1, 1, 2, 1⟩
-
-/-- `normWitnessOp` executed over one position of `⌈N⌉` entries, eps 1/2, gain 1. -/
-noncomputable def normWitness : Node (ℕ × ℕ → ℝ) where
-  op := normWitnessOp
-  exec := normExec (P := fun _ => 1) (D := wdim) true (fun _ => finProdFinEquiv.trans (finCongr (one_mul _))) (1 / 2)
-    fun _ _ => 1
-  κ := normκ normWitnessConsts true (1 / 2) (Mlp2.width 1) wA (fun _ => 1)
-
-/-- **`normEpsDominated` is satisfiable on a growing ray**, two-sided: on `normWitness` (eps = 1/2 > 0) and `W_h1`'s
-    fresh Gaussian output (`hidden`, within `linOut`: lower constant 1, m4 12, exponent 0) the precondition holds,
-    and the rule certifies the output (exponent width^(-1/2)) with lower constant `1 · 1² / (4 · 12) / 2 = 1/96`,
-    eps below the input's `cD l N^(0 + 1)` beyond `1/2` (`normLo`). -/
-theorem norm_witness (asm : String → Prop) :
-    normEpsDominated normWitnessConsts true wA (fun _ => 1) asm witnessSrc normWitness gaussianEntries
-        ⟨[wdim], [hidden]⟩ wdim ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim hidden linOut ∧
-      ∃ c, normWitness.certify [linOut] = some c ∧ c.lo = some (1 / 96) := by
-  refine ⟨⟨_, _, Exp.one, Mlp2.width 1, fun _ => 1, wdim, _, 1 / 2, fun _ _ => 1, rfl, rfl, rfl, rfl,
-    Or.inr ⟨_, _, rfl⟩, rfl, rfl, rfl, rfl, rfl, inferInstance, by norm_num, one_pos, fun _ => one_pos,
-    fun N hN _ => ?_⟩, linOut_conc asm, ?_⟩
-  · obtain ⟨h0, hlo, hhi⟩ := ceil_bounds hN
-    simp only [normWitnessConsts, val_one, val_wwidth, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one,
-      one_pow, mul_one, le_refl, and_self, implies_true, forall_const]
-    exact ⟨h0, trivial, hlo, hhi⟩
-  · have : ((forwardNode normWitnessOp.op normWitnessOp.inputs normWitnessOp.p
-        normWitnessOp.ctx).rule [Exp.one]).isSome = true := by decide +kernel
-    obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp this
-    have hfr : normWitness.fresh [linOut] = true := rfl
-    refine ⟨_, by simp only [Node.certify, hfr, ↓reduceIte]; exact congrArg (Option.map _) he, ?_⟩
-    simp [Cert.of, normWitness, normκ, normLo, epsBeyond, normWitnessConsts, linOut, Cert.m4e, val_one,
-      val_wwidth]
-    norm_num
 
 end TensorEngine.AbsInt

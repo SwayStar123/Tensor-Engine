@@ -296,7 +296,8 @@ def parallel_block() -> Graph:
     """A parallel attention + gated-MLP block without a pre-norm (both read the token embedding, both added to it):
     RoPE on q and k, one kv head repeated to the query heads (multi-query attention), a causal window keymask, a
     SwiGLU MLP with a LayerScale gain. No pre-norm: a norm carries no law, so the `mul` after it would be UNKNOWN in
-    the init composition (formal/TensorEngine/AbsInt/WitnessParallel.lean)."""
+    the init composition (formal/TensorEngine/AbsInt/WitnessParallel.lean). No witness reaches the keymask: contract on
+    distinct q, k is open, and keymask → softmax does not compose (ragged visible rows)."""
     g = Graph()
     vocab, d, d_ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("d_ff", width=1)
     heads, kv_heads, head_dim = g.dim("heads", width=1), g.dim("kv_heads"), g.dim("head_dim")

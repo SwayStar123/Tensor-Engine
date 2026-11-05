@@ -4,7 +4,8 @@
    every hypothesis of `absint_of_kinds` discharged by the kinds' preconditions. The next node, the scores
    `contract(q_rope, k_rep)`, does not meet `Pre.contractCoherent` (distinct parameters' outputs without init coherence:
    the rule's independent branch, whose obligation needs the joint law of q and k), so the window `keymask` reading the
-   scores is not reached. -/
+   scores is not reached. Also the witnesses of `Kinds/Product.lean`'s preconditions: `mul` and `contract` of `W_h1`'s
+   Gaussian output with itself. -/
 import TensorEngine.AbsInt.Kinds.Gain
 import TensorEngine.AbsInt.Kinds.Product
 import TensorEngine.AbsInt.WitnessMore
@@ -13,6 +14,77 @@ import TensorEngine.Rules.ExamplesParallel
 namespace TensorEngine.AbsInt
 
 open Rules Exp MeasureTheory ProbabilityTheory Pre
+
+/-! ### The kinds' preconditions -/
+
+/-- The `mul` witness node: tensor 0 times tensor 1. -/
+noncomputable def mulWitness : Node WΩ :=
+  { op := ⟨{ kind := "mul" }, [0, 1], none, {}⟩
+    exec := mulExec
+    κ := fun cs => (m4Prod cs, none, maxN0 cs)
+    missingFact := needsM4e "mul" }
+
+/-- **`Pre.mulFourth` is satisfiable on dependent factors**: `W_h1`'s Gaussian output (`hidden`, within `linOut`,
+    effective `m4 = 12`) times itself, no fact missing, certified `(0; hi = √(12 · 12) = 12)`. -/
+theorem mul_witness (asm : String → Prop) :
+    let ins : Inputs WΩ := ⟨[wdim, wdim], [hidden, hidden]⟩
+    Pre.mulFourth wA (fun _ => 1) asm witnessSrc mulWitness gaussianEntries ins wdim ∧
+      List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries t.1 t.2 c)
+        (ins.dims.zip ins.vals) [linOut, linOut] ∧ mulWitness.missingFact [linOut, linOut] = none ∧
+      ∃ c, mulWitness.certify [linOut, linOut] = some c ∧ val wA (fun _ => 1) c.exp = 0 ∧ c.hi = 12 := by
+  intro ins
+  refine ⟨⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
+    .cons (linOut_conc asm) (.cons (linOut_conc asm) .nil), rfl, ?_⟩
+  obtain ⟨e, hrule⟩ := Option.isSome_iff_exists.mp
+    (show (mulWitness.rule.rule [Exp.one, Exp.one]).isSome = true by decide +kernel)
+  have hf : mulWitness.fresh [linOut, linOut] = true := by decide
+  have hmap : [linOut, linOut].map (·.exp) = [Exp.one, Exp.one] := rfl
+  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, ?_, ?_⟩
+  · simpa [Cert.of, val_one] using mul_rule_val (A := wA) (r := fun _ => 1) rfl rfl hrule
+  · simp [Cert.of, mulWitness, m4Prod, Cert.m4e, linOut]
+
+/-- The witness layout: one block, one row, `n` coordinates (or keys). -/
+def blockLayout (n : ℕ) : Fin 1 × Fin 1 × Fin n ≃ Fin n := (Equiv.uniqueProd _ _).trans (Equiv.uniqueProd _ _)
+
+/-- The witness contraction's constants: `⌈N⌉ ≤ 2 N`, factor 1, from `N = 1`. -/
+def contractWConsts : ContractConsts := ⟨2, 1, 1⟩
+
+/-- The `contract` witness node: tensor 0 with itself (same inputs) over its `⌈N⌉` coordinates, factor 1, one
+    score. -/
+noncomputable def contractWitness : Node WΩ :=
+  { op := ⟨{ kind := "contract", over := some (Mlp2.width 1), sameInputs := true }, [0, 0], none,
+      { factor := some Exp.one }⟩
+    exec := contractExec (fun _ => 1) (fun _ => 1) (fun _ => 1) wdim wdim wdim (fun _ => 1)
+      (fun N => blockLayout (wdim N)) (fun N => blockLayout (wdim N)) (fun _ => blockLayout 1) fun _ => 1
+    κ := fun cs => (contractWConsts.kHi * contractWConsts.Cd ^ 2 * m4Prod cs, none, max (maxN0 cs) contractWConsts.N0)
+    missingFact := needsM4e "contract" }
+
+/-- **`Pre.contractCoherent` is satisfiable with a nonzero exponent**: `W_h1`'s Gaussian output (`linOut`) contracted
+    with itself over width coordinates, no fact missing, certified `(width¹; hi = 1 · 2² · √(12 · 12) = 48)`. -/
+theorem contract_witness (asm : String → Prop) :
+    let ins : Inputs WΩ := ⟨[wdim, wdim], [hidden, hidden]⟩
+    Pre.contractCoherent contractWConsts wA (fun _ => 1) asm witnessSrc contractWitness gaussianEntries ins
+        (fun _ => 1) ∧
+      List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries t.1 t.2 c)
+        (ins.dims.zip ins.vals) [linOut, linOut] ∧ contractWitness.missingFact [linOut, linOut] = none ∧
+      ∃ c, contractWitness.certify [linOut, linOut] = some c ∧ val wA (fun _ => 1) c.exp = 1 ∧ c.hi = 48 := by
+  intro ins
+  refine ⟨⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl, rfl, rfl, Or.inl rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    fun N hN _ => ⟨?_, by simp [contractWConsts, val_one]⟩⟩,
+    .cons (linOut_conc asm) (.cons (linOut_conc asm) .nil), rfl, ?_⟩
+  · simp only [contractWConsts, val_wwidth, Rat.cast_one, Real.rpow_one]
+    linarith [Nat.ceil_lt_add_one (by linarith : (0 : ℝ) ≤ N)]
+  obtain ⟨e, hrule⟩ := Option.isSome_iff_exists.mp
+    (show (contractWitness.rule.rule [Exp.one, Exp.one]).isSome = true by decide +kernel)
+  have hf : contractWitness.fresh [linOut, linOut] = true := by decide
+  have hmap : [linOut, linOut].map (·.exp) = [Exp.one, Exp.one] := rfl
+  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, ?_, ?_⟩
+  · simpa [Cert.of, val_one, val_wwidth] using contract_rule_val (A := wA) (r := fun _ => 1) rfl rfl (Or.inl rfl) rfl
+      rfl hrule
+  · simp [Cert.of, contractWitness, contractWConsts, m4Prod, Cert.m4e, linOut]
+    norm_num
+
+/-! ### The parallel block -/
 
 /-- The engine's `rope` op `g` on `P N` rows of one feature pair, every row at position 1 (one token), base 10000. -/
 noncomputable def ropeNode (g : GOp) (P : ℝ → ℕ) : Node WΩ where

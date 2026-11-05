@@ -61,9 +61,9 @@ noncomputable def normκ (C : NormConsts) (l2 : Bool) (eps : ℝ) (o : Exp) (A :
     normalised entries (`ix`), the output in its layout, no pretrained part, the gain exponent `γ` the rule reads (a
     gain parameter's σ, or `Exp.one` without one), `normExec` with `eps ≥ 0` and a deterministic gain `g`; beyond
     `C.N0` the output is nonempty, the gain's squared entries within `[gLo, gHi] N^(2γ)` (`gLo > 0`) and, l2, `D` within `[cD, CD] N^(val o)` (`cD > 0`), `o` the norm's size;
-    constants `normκ C l2 eps o` on the ray, no law fact. -/
+    constants `normκ C l2 eps o` on the ray, no law fact. It discharges `norm eps dominance`: `normLo` checks eps. -/
 def normEpsDominated (C : NormConsts) (l2 : Bool) : Precond Ω := fun A r _ _ n μ ins od =>
-  ∃ (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (γ o : Exp), ∃ P D : ℝ → ℕ, ∃ ix : ∀ N, Fin (P N) × Fin (D N) ≃ Fin (d N),
+  n.discharged = ["norm eps dominance"] ∧ ∃ (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (γ o : Exp), ∃ P D : ℝ → ℕ, ∃ ix : ∀ N, Fin (P N) × Fin (D N) ≃ Fin (d N),
     ∃ (eps : ℝ) (g : ℝ → ℕ → ℝ), ins.dims = [d] ∧ ins.vals = [v] ∧ od = d ∧ pretrainedShape n.op.p = false ∧
     ((n.op.p = none ∧ γ = Exp.one) ∨ ∃ mu gr, n.op.p = some ⟨some γ, mu, gr⟩) ∧
     n.op.op.normKind = (if l2 then "l2" else "rms") ∧ n.op.op.over = some o ∧ n.exec = normExec l2 ix eps g ∧

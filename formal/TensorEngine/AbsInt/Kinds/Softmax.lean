@@ -158,7 +158,7 @@ end exec
     (claims.SOFTMAX_UNIFORM_INIT, `−keys`, of value 0), two-sided with hi = 1/cK and lo = 1/CK² (every draw, any
     scores, either mask); law: entry fourth moment 1/cK and the rows of the layout; sources the scores'. -/
 theorem softmax_kindSound (cK CK : ℝ) : KindSound "softmax" (Pre.softmaxFixed (Ω := Ω) cK CK) := by
-  intro A r hr asm S nd μ ins od hk ⟨z, R, K, ix, q, kx, hd, hv, hng, hkx, hkx0, hcK, hRK, hμ, hexec, hκ, hlaw⟩
+  intro A r hr asm S nd μ ins od hk ⟨_, z, R, K, ix, q, kx, hd, hv, hng, hkx, hkx0, hcK, hRK, hμ, hexec, hκ, hlaw⟩
     cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hv0 : val A r e = 0 := by rw [softmax_rule_val hk hng hkx he, hkx0, neg_zero]

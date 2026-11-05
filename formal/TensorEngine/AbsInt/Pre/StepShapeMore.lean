@@ -64,11 +64,20 @@ noncomputable def concatκΔ (ps : List CatPart) (ct Ct N0 : ℝ) : UpdateDecl �
     | _ => none,
     cs.foldr (fun c m => max c.2.N0 m) N0)
 
+/-- Where `concat`'s change rule fails at moment order `k`: CONCAT_FORWARD scales part `i`'s change by its share's
+    root `N^((s_i − tot)/2)`, the exact `k`-th moment by the share `N^(s_i − tot)`; they agree at `k = 2` or when every
+    input size is the dominant one (`dominantInputSize`). -/
+def concatGap (op : OpInfo) (k : ℕ) : Option String :=
+  match (dominantInputSize op).run {} with
+  | .ok (tot, _) => if k = 2 ∨ op.inputSizes.all (· = tot) then none
+    else some s!"concat {op.outputName}: moment {k} with a part below the dominant size"
+  | .error m => some m
+
 /-- Concat at step t: `concatParts ps tot ct Ct N0` on the inputs' init values (the same concatenation at step t),
-    for each part order 2 or its size `tot` along the ray, constants `concatκΔ ps ct Ct N0`. -/
+    the order gap `concatGap`, constants `concatκΔ ps ct Ct N0`. -/
 def concatStep (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) : StepPrecond Ω := fun A r asm S _ n μ U ins od =>
   concatParts ps tot ct Ct N0 A r asm S n.toNode μ ⟨ins.map (·.2.dim), ins.map (·.2.v0)⟩ od ∧
-    (∀ q ∈ ps, n.order = 2 ∨ Exp.val A r q.s = Exp.val A r tot) ∧ n.execT U = n.exec ∧
-    n.κΔ = concatκΔ ps ct Ct N0 ∧ n.needs = n.order ∧ 0 < n.order
+    n.orderGap = concatGap n.op.op ∧ n.execT U = n.exec ∧ n.κΔ = concatκΔ ps ct Ct N0 ∧ n.needs = n.order ∧
+    0 < n.order
 
 end TensorEngine.AbsInt.Pre

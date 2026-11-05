@@ -1,6 +1,5 @@
 /- Proofs of the generated claim statements of area AbsInt (`TensorEngine/Generated/AbsInt.lean`, generated from
    `tensor_engine/claims/absint.py`): the composition theorem and the per-kind obligations proved in `AbsInt/Kinds/`. -/
-import TensorEngine.AbsInt.Kinds.ActMore
 import TensorEngine.AbsInt.Kinds.AddMore
 import TensorEngine.AbsInt.Kinds.ElementwiseWitness
 import TensorEngine.AbsInt.Kinds.Mix
@@ -133,7 +132,7 @@ theorem obl_norm_eps_dominated_identity_holds : obl_norm_eps_dominated_identity 
   fun _ _ C l2 => AbsInt.norm_kindSound C l2
 
 theorem obl_attend_coherent_identity_holds : obl_attend_coherent_identity :=
-  fun _ _ CK Cw => AbsInt.attend_kindSound CK Cw
+  fun _ _ CK => AbsInt.attend_kindSound CK
 
 theorem obl_depth_read_convex_identity_holds : obl_depth_read_convex_identity :=
   fun _ _ load => AbsInt.depthRead_kindSound load

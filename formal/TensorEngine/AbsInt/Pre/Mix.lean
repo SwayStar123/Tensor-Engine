@@ -1,10 +1,10 @@
-/- Preconditions of the convex reads at init (`pool`, `depth_read`, `attend` over sizes of scale N^0): each output
-   entry `Ops.attend` of weights measurable in the inputs and own draws over slots that read input entries, the
-   slots' load on each input bounded (`ConvexRead`); the weights sub-probability for every draw (`SubProb`: pool's and
-   depth_read's own softmax is one instance), or attend's probabilities row-stochastic by their certificate
-   (`RowsTie`). No Ops op for these kinds is modelled. -/
+/- Preconditions of the convex reads at init (`pool`, `depth_read`, `attend` over sizes of scale N^0): each executed
+   through layout bijections as its `Ops` op (`Ops.pool` / `Ops.poolOverlap`, `Ops.depthRead`, `Ops.attendMap`), every
+   output entry `Ops.attend` of weights over slots reading input entries (`ConvexRead`, shown in `Kinds/Mix.lean`):
+   pool's and depth_read's own softmax, attend's probabilities row-stochastic by their certificate (`RowsTie`). -/
 import TensorEngine.AbsInt.Node
-import TensorEngine.Ops
+import TensorEngine.Ops.ConvexRead
+import TensorEngine.OpsReal
 
 namespace TensorEngine.AbsInt.Pre
 
@@ -65,21 +65,69 @@ def ConvexRead (load : ℕ → ℝ) (K : ℝ → ℕ) (slot : ℝ → ℕ → �
     n.exec = convexExec od K slot wt ∧ n.κ = convexκ load ∧ n.law = (fun _ => {}) ∧
     SlotLoad od K slot load ins ∧ WeightsMeas S n wt ins
 
-/-- Some convex read with loads `load` by sub-probability weights. -/
-def convexRead (load : ℕ → ℝ) : Precond Ω := fun _ _ _ S n _ ins od =>
-  ∃ K slot wt, ConvexRead load K slot wt S n ins od ∧ SubProb od K wt ins
+/-- `g`, a function of the node's own draws: their sources are measurable, and `g` is for every σ-algebra they are
+    measurable for. -/
+def OwnMeas {ι : ℝ → Type*} (S : String → ℝ → MeasurableSpace Ω) (n : Node Ω) (g : ∀ N, Ω → ι N → ℝ) : Prop :=
+  (∀ l ∈ n.op.src.getD [], ∀ N, S l N ≤ ‹MeasurableSpace Ω›) ∧
+  ∀ (N : ℝ) (m : MeasurableSpace Ω), (∀ l ∈ n.op.src.getD [], S l N ≤ m) → ∀ x, Measurable[m] fun ω => g N ω x
 
-/-- Pool over blocks of scale `N^0`: a convex read of its values (input 0) only, by any sub-probability weights
-    measurable in the inputs and own draws, two inputs, the rule's block size of value 0 along the ray. -/
-def poolFixed (load : ℕ → ℝ) : Precond Ω := fun A r asm S n μ ins od =>
-  convexRead load A r asm S n μ ins od ∧ (∀ a, a ≠ 0 → load a = 0) ∧ ins.dims.length = 2 ∧
+/-- `pool` without overlap through layouts: output entry `oix (l, i, j)` is lane `l`'s `Ops.pool` (blocks of `R`) of
+    the values (input 0) and logits (input 1) at `vix (l, t, j)`, with the bias `bias N ω (l, s, j)`. -/
+noncomputable def poolExec (L T R D d od : ℝ → ℕ) (vix : ∀ N, Fin (L N) × Fin (T N) × Fin (D N) ≃ Fin (d N))
+    (oix : ∀ N, Fin (L N) × Fin (T N / R N) × Fin (D N) ≃ Fin (od N))
+    (bias : ∀ N, Ω → Fin (L N) × Fin (R N) × Fin (D N) → ℝ) : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun N ω xs o =>
+  if h : o < od N then
+    let t := (oix N).symm ⟨o, h⟩
+    Ops.pool (fun p c => xs.getD 0 0 (vix N (t.1, p, c))) (fun p c => xs.getD 1 0 (vix N (t.1, p, c)))
+      (fun s c => bias N ω (t.1, s, c)) t.2.1 t.2.2
+  else 0
+
+/-- `pool` with overlap through layouts: as `poolExec`, by `Ops.poolOverlap` over `H + H` input channels. -/
+noncomputable def poolOverlapExec (L T R H d od : ℝ → ℕ)
+    (vix : ∀ N, Fin (L N) × Fin (T N) × Fin (H N + H N) ≃ Fin (d N))
+    (oix : ∀ N, Fin (L N) × Fin (T N / R N) × Fin (H N) ≃ Fin (od N))
+    (bias : ∀ N, Ω → Fin (L N) × Fin (R N) × Fin (H N + H N) → ℝ) : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ :=
+  fun N ω xs o =>
+    if h : o < od N then
+      let t := (oix N).symm ⟨o, h⟩
+      Ops.poolOverlap (fun p c => xs.getD 0 0 (vix N (t.1, p, c))) (fun p c => xs.getD 1 0 (vix N (t.1, p, c)))
+        (fun s c => bias N ω (t.1, s, c)) t.2.1 t.2.2
+    else 0
+
+/-- Pool over blocks of scale `N^0`: no pretrained part, executed as `poolExec` or `poolOverlapExec` (any layouts, a
+    bias of the node's own draws) on its two inputs of one size `d ≤ load_0 od` (values read once each), loads
+    `load ≥ 0` zero but on the values, constants `convexκ load`, no law fact, the rule's block size of value 0. -/
+def poolFixed (load : ℕ → ℝ) : Precond Ω := fun A r _ S n _ ins od =>
+  pretrainedShape n.op.p = false ∧ (∀ a, 0 ≤ load a) ∧ (∀ a, a ≠ 0 → load a = 0) ∧ n.κ = convexκ load ∧
+    n.law = (fun _ => {}) ∧ ∃ d, ins.dims = [d, d] ∧ ins.vals.length = 2 ∧
+    (∀ N : ℝ, 1 ≤ N → (d N : ℝ) ≤ load 0 * od N) ∧
+    ((∃ L T R D vix oix bias, OwnMeas S n bias ∧ n.exec = poolExec L T R D d od vix oix bias) ∨
+      ∃ L T R H vix oix bias, OwnMeas S n bias ∧ n.exec = poolOverlapExec L T R H d od vix oix bias) ∧
     ∃ b, n.op.op.block = some b ∧ Exp.val A r b = 0
 
-/-- Depth read over a stack of scale `N^0`: a convex read of its inputs (at most two, the op's input sizes) by any
-    sub-probability weights measurable in the inputs and own draws, the rule's stack depth of value 0 along the
-    ray. -/
-def depthReadFixed (load : ℕ → ℝ) : Precond Ω := fun A r asm S n μ ins od =>
-  convexRead load A r asm S n μ ins od ∧ n.op.op.inputSizes.length = ins.dims.length ∧ ins.dims.length ≤ 2 ∧
+/-- `depth_read` through layouts: output entry `oix (l, f)` is `Ops.depthRead eps` at position `l` of the stack
+    (input 0) at `six (l, s, f)` and the partial sums (input 1, `P ≤ 1` in torch) at `pix (l, p, f)`, by the query
+    `query N ω`. -/
+noncomputable def depthReadExec (eps : ℝ) (L Sd P F d0 d1 od : ℝ → ℕ)
+    (six : ∀ N, Fin (L N) × Fin (Sd N) × Fin (F N) ≃ Fin (d0 N))
+    (pix : ∀ N, Fin (L N) × Fin (P N) × Fin (F N) ≃ Fin (d1 N)) (oix : ∀ N, Fin (L N) × Fin (F N) ≃ Fin (od N))
+    (query : ∀ N, Ω → Fin (F N) → ℝ) : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun N ω xs o =>
+  if h : o < od N then
+    let t := (oix N).symm ⟨o, h⟩
+    Ops.depthRead eps (fun s f => xs.getD 0 0 (six N (t.1, s, f))) (fun p f => xs.getD 1 0 (pix N (t.1, p, f)))
+      (query N ω) t.2
+  else 0
+
+/-- Depth read over a stack of scale `N^0`: no pretrained part, executed as `depthReadExec` (any eps and layouts, a
+    query of the node's own draws) on at most two inputs (the op's input sizes), input `a` of size
+    `≤ load_a od` (each entry read once), `load ≥ 0`, constants `convexκ load`, no law fact, the rule's stack depth
+    of value 0. -/
+def depthReadFixed (load : ℕ → ℝ) : Precond Ω := fun A r _ S n _ ins od =>
+  pretrainedShape n.op.p = false ∧ (∀ a, 0 ≤ load a) ∧ n.κ = convexκ load ∧ n.law = (fun _ => {}) ∧
+    ins.dims.length = ins.vals.length ∧ n.op.op.inputSizes.length = ins.dims.length ∧ ins.dims.length ≤ 2 ∧
+    (∀ N : ℝ, 1 ≤ N → ∀ a < ins.dims.length, ((ins.dims.getD a 0) N : ℝ) ≤ load a * od N) ∧
+    (∃ eps L Sd P F six pix oix query, OwnMeas S n query ∧
+      n.exec = depthReadExec eps L Sd P F (ins.dims.getD 0 0) (ins.dims.getD 1 0) od six pix oix query) ∧
     ∃ δ, n.op.op.stackDepth = some δ ∧ Exp.val A r δ = 0
 
 /-- Input 0's certificate (`cs`'s head) carries rows (`Law.rows`) that attend's reads follow: at every `N ≥ 1` its
@@ -93,15 +141,36 @@ open Classical in
 noncomputable def rowsMissing (od K : ℝ → ℕ) (wslot : ℝ → ℕ → ℕ → ℕ) (cs : List Cert) : Option String :=
   if RowsTie od K wslot cs then none else some "attend: probabilities not certified row-stochastic as read"
 
-/-- Attention over `K ≤ CK` keys of scale `N^0` (the rule's keys of value 0 along the ray): a convex read of the
-    values (input 1) with load `CK` whose weights are the probabilities (input 0) at `wslot`, row-stochastic by their
-    certificate as read (`rowsMissing`: else UNKNOWN), each probability read by at most `Cw od / d_w` slots; a
-    probability law, the output nonempty. -/
-def attendFixed (CK Cw : ℝ) : Precond Ω := fun A r _ S n μ ins od =>
-  ∃ K slot, ∃ wslot : ℝ → ℕ → ℕ → ℕ,
-    ConvexRead (fun a => if a = 1 then CK else 0) K slot (fun N _ xs i k => xs.getD 0 0 (wslot N i k)) S n ins od ∧
-    ins.dims.length = 2 ∧ IsProbabilityMeasure μ ∧ n.missingFact = rowsMissing od K wslot ∧
-    ∃ kx, n.op.op.keys = some kx ∧ Exp.val A r kx = 0 ∧ ∀ N : ℝ, 1 ≤ N → 0 < od N ∧ (K N : ℝ) ≤ CK ∧
-      ∀ x : ℕ → ℝ, (∑ i : Fin (od N), ∑ k : Fin (K N), x (wslot N i k) ^ 2) / od N ≤ Cw * ms ((ins.dims.getD 0 0) N) x
+/-- `attend` through layouts: output entry `oix (l, q, c)` is lane `l`'s `Ops.attendMap` (lane: a batch element and
+    head) of the probabilities (input 0) at `pix (l, q, k)` and the values (input 1) at `vix (l, k, c)`. -/
+noncomputable def attendExec (L Q K C dp dv od : ℝ → ℕ) (pix : ∀ N, Fin (L N) × Fin (Q N) × Fin (K N) ≃ Fin (dp N))
+    (vix : ∀ N, Fin (L N) × Fin (K N) × Fin (C N) ≃ Fin (dv N))
+    (oix : ∀ N, Fin (L N) × Fin (Q N) × Fin (C N) ≃ Fin (od N)) : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun N _ xs o =>
+  if h : o < od N then
+    let t := (oix N).symm ⟨o, h⟩
+    Ops.attendMap (fun q k => xs.getD 0 0 (pix N (t.1, q, k))) (fun k c => xs.getD 1 0 (vix N (t.1, k, c))) t.2.1 t.2.2
+  else 0
+
+/-- Where `attendExec` reads output entry `o`'s probability of key `k`: `pix (l, q, k)` for `o = oix (l, q, c)`. -/
+noncomputable def attendWslot (Q K : ℝ → ℕ) {L C dp od : ℝ → ℕ}
+    (pix : ∀ N, Fin (L N) × Fin (Q N) × Fin (K N) ≃ Fin (dp N))
+    (oix : ∀ N, Fin (L N) × Fin (Q N) × Fin (C N) ≃ Fin (od N)) : ℝ → ℕ → ℕ → ℕ := fun N o k =>
+  if h : o < od N ∧ k < K N then
+    let t := (oix N).symm ⟨o, h.1⟩
+    pix N (t.1, t.2.1, ⟨k, h.2⟩)
+  else 0
+
+/-- Attention over `K ≤ CK` keys of scale `N^0` (the rule's keys of value 0 along the ray): no pretrained part,
+    executed as `attendExec` (any layouts) on the probabilities and values, the probabilities row-stochastic by their
+    certificate as read (`rowsMissing` at `attendWslot`: else UNKNOWN); constants `convexκ` of load `CK` on the
+    values, no law fact; a probability law, own draws' sources measurable, the output nonempty. It discharges
+    `spread attention`: the upper bound holds for any row-stochastic weights. -/
+def attendFixed (CK : ℝ) : Precond Ω := fun A r _ S n μ ins od =>
+  n.discharged = ["spread attention"] ∧ pretrainedShape n.op.p = false ∧
+    n.κ = convexκ (fun a => if a = 1 then CK else 0) ∧ n.law = (fun _ => {}) ∧ IsProbabilityMeasure μ ∧
+    (∀ l ∈ n.op.src.getD [], ∀ N, S l N ≤ ‹MeasurableSpace Ω›) ∧
+    ∃ L Q K C dp dv pix vix oix, ins.dims = [dp, dv] ∧ ins.vals.length = 2 ∧
+      n.exec = attendExec L Q K C dp dv od pix vix oix ∧ n.missingFact = rowsMissing od K (attendWslot Q K pix oix) ∧
+      ∃ kx, n.op.op.keys = some kx ∧ Exp.val A r kx = 0 ∧ ∀ N : ℝ, 1 ≤ N → 0 < od N ∧ (K N : ℝ) ≤ CK
 
 end TensorEngine.AbsInt.Pre

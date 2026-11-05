@@ -3,8 +3,8 @@
    abstract value is its init certificate and a change certificate whose exponents are the engine's change channels
    (`changeNode`, one op of `solve._propagate`), bounding the change's k-th moment by the sum over channels. The moment
    order a node needs of its changed inputs and its live parameter's update (`StepNode.needs`) is pinned by its
-   kind's precondition; a missing moment, a declared update that is not the engine's, or no change constants for the
-   inputs (`κΔ = none`) gives UNKNOWN. Soundness is `graph_soundV` again (`absint_step_sound`); without stream roles
+   kind's precondition; a change rule not holding at the node's order (`orderGap`), a missing moment, a declared
+   update that is not the engine's, or no change constants for the inputs (`κΔ = none`) gives UNKNOWN. Soundness is `graph_soundV` again (`absint_step_sound`); without stream roles
    the exponents are the engine's sweep (`absint_step_sweep`). -/
 import TensorEngine.AbsInt.Compose
 import TensorEngine.AbsInt.StepBasic
@@ -25,11 +25,11 @@ def StepNode.live (n : StepNode Ω) : Option String :=
 def StepNode.rule (n : StepNode Ω) : VNode ChangeVal := changeNode n.op.op n.op.inputs n.op.p n.op.ctx
 
 /-- The first fact the node's transfer needs that is missing (`none`: all present): the init node's
-    (`Node.missingFact` on the inputs' init certificates), every changed input's certificate of order `needs` (an
-    unchanged one is zero beyond its threshold), and a live parameter's update declared at order `needs` with the
-    engine's update exponent (`mu`). -/
+    (`Node.missingFact` on the inputs' init certificates), its change rule holding at its order (`orderGap`), every
+    changed input's certificate of order `needs` (an unchanged one is zero beyond its threshold), and a live
+    parameter's update declared at order `needs` with the engine's update exponent (`mu`). -/
 def StepNode.missing (d : UpdateDecl) (n : StepNode Ω) (cs : List StepCert) : Option String :=
-  (n.toNode.missingFact (cs.map (·.1))).or <|
+  ((n.toNode.missingFact (cs.map (·.1))).or (n.orderGap n.order)).or <|
   if cs.any fun c => c.2.changed && c.2.order != n.needs then some s!"{n.op.op.kind}: moment {n.needs} of an input"
   else n.live.bind fun p => match d.moment p n.needs with
     | some (e, _) => if n.op.p.bind (·.mu) = some e then none else some s!"the declared update of {p} is not mu"
@@ -38,7 +38,12 @@ def StepNode.missing (d : UpdateDecl) (n : StepNode Ω) (cs : List StepCert) : O
 /-- With no fact missing at step t, none is missing at init. -/
 theorem StepNode.missing_init {d : UpdateDecl} {n : StepNode Ω} {cs : List StepCert} (h : n.missing d cs = none) :
     n.toNode.missingFact (cs.map (·.1)) = none :=
-  (Option.or_eq_none_iff.mp h).1
+  (Option.or_eq_none_iff.mp (Option.or_eq_none_iff.mp h).1).1
+
+/-- With no fact missing, the change rule holds at the node's order. -/
+theorem StepNode.orderGap_of_missing {d : UpdateDecl} {n : StepNode Ω} {cs : List StepCert}
+    (h : n.missing d cs = none) : n.orderGap n.order = none :=
+  (Option.or_eq_none_iff.mp (Option.or_eq_none_iff.mp h).1).2
 
 /-- Whether the transfer asks for a lower change constant (the kind's constants `κΔ` decide whether there is one):
     one change contribution, or changed inputs alone whose every pair's cross term is declared. -/

@@ -47,7 +47,9 @@ CONVENTIONS = ("Ray N ≥ 1. An init certificate (e; lo, hi, N0) is `AbsInt.Hold
                "tensors with disjoint deps are independent. A node's own draws (`src`: its parameter's random init, "
                "e.g. its weight p) are fresh when absent from every input's deps; its deps are its own draws and its "
                "inputs'; a non-parameter draw (a dropout mask) is refused: deps none there and downstream. A change "
-               "certificate carries neither. \"Given G\": conditionally on a "
+               "certificate carries neither. A certificate rests on its node's kind's stated assumptions (`Node.stated`, the "
+               "primitive's `assumes`) but those the node's precondition discharges (`Node.discharged`, named in its "
+               "hypotheses), and on its inputs'. \"Given G\": conditionally on a "
                "sub-σ-algebra G, the quantities named with it (A, B) G-measurable. Every precondition also "
                "has: the law a probability measure, the node's parameter with no pretrained grown part, the "
                "output nonempty beyond N0, entries measurable, and the rule's lookups (structure, rank, gains) "
@@ -405,7 +407,7 @@ INIT: tuple[Obligation, ...] = (
           "[gLo, gHi] N^(2γ) (gLo > 0), γ the rule's gain exponent (the gain parameter's σ, or 0 without one); no "
           "pretrained part; output nonempty and, l2, D ∈ [cD, CD] N^size (cD > 0) beyond N0_C. The input's lower "
           "constant lo_x and effective m4 M (its m4, or 3 T⁺ hi_x from its gmix). No hypothesis on eps beyond "
-          "eps ≥ 0 and no stated-assumption gate: the constant map checks eps against the input's certificate.",
+          "eps ≥ 0: the constant map checks eps against the input's certificate, so it discharges norm eps dominance.",
           "Exponent γ (RMS_NORM_OUTPUT), γ − size/2 for l2 (L2_NORM_OUTPUT). Upper, deterministic "
           "(Σ_j out_j² = Σ_j g_j² x_j²/(T + eps), T the statistic): gHi, l2 gHi/cD. Lower only when the input has "
           "lo_x and M and eps ≤ k N^τ beyond a threshold N_e, k = lo_x (rms) or cD lo_x (l2), τ = 2ξ (rms) or "
@@ -420,26 +422,28 @@ INIT: tuple[Obligation, ...] = (
           params=("(C : Pre.NormConsts)", "(l2 : Bool)"), proved_by="AbsInt.norm_kindSound",
           witness="AbsInt.norm_witness"),
     _init("attend_coherent", "attend", "Mix",
-          "Ops.attend of the values (input 1) by the probabilities (input 0), any joint law: each output entry "
-          "Σ_k p_k v_k over K ≤ CK keys (the rule's keys of value 0 along the ray), its K slots reading, in order, "
-          "one row of the rows input 0's certificate carries (its law's rows L, set only by a softmax and dropped by every pass-through kind: K entries per row; else the fact is "
+          "No pretrained part; executed as Ops.attendMap (primitives.attend.attend) through layout bijections: "
+          "output entry (l, q, c) = Σ_k p_lqk v_lkc over K ≤ CK keys (the rule's keys of value 0 along the ray), the "
+          "probabilities (input 0) at pix (l, q, k), the values (input 1) at vix (l, k, c), any joint law; each "
+          "output entry's keys reading, in order, one row of the rows input 0's certificate carries (its law's rows "
+          "L, set only by a softmax and dropped by every pass-through kind: K entries per row; else the fact is "
           "missing and the transfer UNKNOWN), so p ≥ 0 summing to 1 over each entry's keys for every draw beyond "
-          "N0_p; the reads' squares average to at most CK ms(v) for the values and Cw ms(p) for the probabilities "
-          "(each value entry read by at most CK od/d_v slots); a probability law, the output nonempty. No Ops op for "
-          "attend's layout is modelled: the slots are any such layout.",
+          "N0_p; a probability law, the own draws' sources measurable, the output nonempty. Discharges spread "
+          "attention (any row-stochastic weights).",
           "Exponent the rule's in either branch (ATTEND_MEAN_PLUS_NOISE: its noise term keys/2 + weight + noise "
-          "dominates ξ_v, keys being 0 and the probabilities' exponent ≥ 0 since E ms(p) ≥ 1/(CK Cw)). Upper only: "
-          f"hi = CK hi_v ((Σ_k p_k v_k)² ≤ Σ_k v_k², Jensen), N0 the inputs' max. {_CONVEX_NOT_MAX} No law; deps "
-          "the inputs'.",
+          "dominates ξ_v, keys being 0 and the probabilities' exponent ≥ 0 since E ms(p) ≥ 1/CK², each probability "
+          "read once per value channel). Upper only: hi = CK hi_v ((Σ_k p_k v_k)² ≤ Σ_k v_k², Jensen; each value "
+          f"read once per query), N0 the inputs' max. {_CONVEX_NOT_MAX} No law; deps the inputs'.",
           "attend_coherent_bound_identity_holds depthmix_convex_bound_identity_holds",
-          pre="Pre.attendFixed", params=("(CK Cw : ℝ)",), proved_by="AbsInt.attend_kindSound",
+          pre="Pre.attendFixed", params=("(CK : ℝ)",), proved_by="AbsInt.attend_kindSound",
           witness="AbsInt.attend_witness"),
     _init("depth_read_convex", "depth_read", "Mix",
-          "At most two inputs (the op's input sizes: the stack and the partial): each output entry Ops.attend, over "
-          "slots reading input entries, of any weights ≥ 0 summing to at most 1 for every draw and measurable in the "
-          "inputs and the node's own draws (depth_read's softmax weights are one instance; no Ops op is modelled); "
-          "the reads' squares average to at most Σ_a load_a ms(x_a); the rule's stack depth of value 0 along the "
-          "ray; any joint law of weights and inputs.",
+          "No pretrained part; executed as Ops.depthRead (primitives.depth_read.depth_read: softmax over the sources "
+          "of the query's dot with their RMS-normalised keys, any eps) through layout bijections: output entry "
+          "(l, f) reads position l's stack entries (input 0) then partial sums (input 1), the query a function of "
+          "the node's own draws measurable for their sources; at most two inputs (the op's input sizes), input a of "
+          "size ≤ load_a od (load ≥ 0; each entry read once); the rule's stack depth of value 0 along the ray; any "
+          "joint law of query and inputs.",
           "Exponent the rule's in every branch (coherent, uniform or random pseudo-query: it dominates each input's "
           "for a depth of value 0). Upper only: hi = Σ_a load_a hi_a, N0 the inputs' max. "
           f"{_CONVEX_NOT_MAX} No law; deps the node's own draws and the inputs'.",
@@ -447,11 +451,11 @@ INIT: tuple[Obligation, ...] = (
           pre="Pre.depthReadFixed", params=("(load : ℕ → ℝ)",), proved_by="AbsInt.depthRead_kindSound",
           witness="AbsInt.depthRead_witness"),
     _init("pool_fixed_any", "pool", "Mix",
-          "Two inputs, the values (input 0) and the logits: each output entry Ops.attend, over slots reading value "
-          "entries, of any weights ≥ 0 summing to at most 1 for every draw and measurable in the inputs and the "
-          "node's own draws (pool's window softmax is one instance; no Ops op is modelled); the reads' squares "
-          "average to at most load_0 ms(x); the rule's block size of value 0 along the ray; any joint law of "
-          "weights and values.",
+          "No pretrained part; executed as Ops.pool or, with overlap, Ops.poolOverlap (primitives.pool.pool: per "
+          "channel the block softmax of the biased logits times the values, block 0's previous half masked) through "
+          "layout bijections, the bias a function of the node's own draws measurable for their sources; two inputs, "
+          "the values (input 0) and the logits, of one size d ≤ load_0 od (each value read once), load ≥ 0 and zero "
+          "off the values; the rule's block size of value 0 along the ray; any joint law of logits and values.",
           "Exponent the rule's (CONVEX_MEAN_PLUS_NOISE: its noise term x − size/2 = ξ for a block of value 0, in "
           f"either branch). Upper only: hi = load_0 hi_x, N0 the inputs' max. {_CONVEX_NOT_MAX} No law; deps the "
           "node's own draws and the inputs'.",
@@ -462,7 +466,7 @@ INIT: tuple[Obligation, ...] = (
           "One input, the scores, of the output's size: the executed softmax (primitives.softmax.softmax: "
           "Ops.softmaxRow unmasked, Ops.causalSoftmaxRow causal) on each of R ≥ 1 rows of K ∈ [cK, CK] keys laid "
           "out by a bijection ix of the entries (cK > 0), the rule's keys of value 0 along the ray; any scores; a "
-          "probability law.",
+          "probability law. Discharges spread attention (bounded keys, any scores).",
           "Exponent −keys = 0 (SOFTMAX_UNIFORM_INIT). Every row is a probability vector for every draw, so its "
           "squares sum to within [1/K, 1] (Cauchy–Schwarz, p ≤ 1) and ms(P) ∈ [1/K², 1/K]: two-sided hi = 1/cK, "
           "lo = 1/CK², N0 the input's. Law: m4 = 1/cK (p⁴ ≤ p²) and rows ix. Deps the scores'.",
@@ -665,15 +669,15 @@ STEP: tuple[Obligation, ...] = (
           witness="AbsInt.zero_step_witness"),
     _step("concat_step", "concat", "StepShapeMore",
           "Parts with step certificates (a changed one of the node's order k), any number. At init, with the parts: "
-          "{hyp:concat_parts} The same concatenation at step t; for each part k = 2 or its size s_i equal to tot "
-          "along the ray.",
+          "{hyp:concat_parts} The same concatenation at step t. UNKNOWN (StepNode.orderGap = concatGap) at k ≠ 2 "
+          "unless every input size is the dominant one: k = 4, a size-1 part changed by 1 beside an unchanged "
+          "size-N part gives E dmom_4 = 1/(N + 1) against the rule's N^(−2) (concat_step_gap).",
           "Exactly E dmom_k(Δout) = Σ_i (d_i/d) E dmom_k(Δ_i); part i's share is within [c_i/Ct, C_i/ct] "
           "N^(s_i − tot), and the rule (CONCAT_FORWARD of the changes) scales its channels by N^(k(s_i − tot)/2), "
-          "the same under the precondition. Upper Σ_i C_i max(hi_i, 0)/ct (each channel's max dominates every "
+          "the same at k = 2 or s_i = tot. Upper Σ_i C_i max(hi_i, 0)/ct (each channel's max dominates every "
           "part's term); when two-sided, lower c_i lo_i/Ct if part i is the only changed one (the output's channels "
-          "are its), none when two change; beyond the max of the inputs' thresholds and N0. False for k ≠ 2 and "
-          "s_i < tot: k = 4, a size-1 part changed by 1 beside an unchanged size-N part gives E dmom_4 = 1/(N + 1) "
-          "against the rule's N^(−2). Init: {concl:concat_parts}",
+          "are its), none when two change; beyond the max of the inputs' thresholds and N0. Init: "
+          "{concl:concat_parts}",
           "concat_forward_identity_holds", pre="Pre.concatStep",
           params=("(ps : List CatPart)", "(tot : Rules.Exp)", "(ct Ct N0 : ℝ)"),
           proved_by="AbsInt.concat_stepKindSound",

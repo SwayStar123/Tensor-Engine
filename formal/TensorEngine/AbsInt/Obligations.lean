@@ -225,57 +225,59 @@ def obl_shortconv_random_taps : Prop :=
     of each of P positions of D normalised entries (a bijective layout, the output in it), a deterministic gain
     with g_j² ∈ [gLo, gHi] N^(2γ) (gLo > 0), γ the rule's gain exponent (the gain parameter's σ, or 0 without
     one); no pretrained part; output nonempty and, l2, D ∈ [cD, CD] N^size (cD > 0) beyond N0_C. The input's lower
-    constant lo_x and effective m4 M (its m4, or 3 T⁺ hi_x from its gmix). No hypothesis on eps beyond eps ≥ 0 and
-    no stated-assumption gate: the constant map checks eps against the input's certificate. Conclusion: Exponent γ
-    (RMS_NORM_OUTPUT), γ − size/2 for l2 (L2_NORM_OUTPUT). Upper, deterministic (Σ_j out_j² = Σ_j g_j² x_j²/(T +
-    eps), T the statistic): gHi, l2 gHi/cD. Lower only when the input has lo_x and M and eps ≤ k N^τ beyond a
-    threshold N_e, k = lo_x (rms) or cD lo_x (l2), τ = 2ξ (rms) or 2ξ + size (l2), which bounds eps ≤ c E ms(x) (c
-    = D for l2, else 1): N_e = (eps/k)^(1/τ) for τ > 0, 0 for τ ≤ 0 if eps = 0 or (τ = 0 and eps ≤ k), else no
-    lower constant. Then t/(t + eps) ≥ t/(2A) − t²/(4A²) for eps ≤ A and (Σ_j x_j²)² ≤ D Σ_j x_j⁴ within each
-    position give ms(out) ≥ gLo N^(2γ) (ms(x)/(2A) − c ms4(x)/(4A²)); at A = c M N^(4ξ)/E ms(x), E ms(out) ≥ gLo
-    N^(2γ) (E ms x)²/(4 c M N^(4ξ)): lo = gLo lo_x²/(4M) = gLo/(4 K_x) (K_x = M/lo_x²), l2 over CD; threshold
+    constant lo_x and effective m4 M (its m4, or 3 T⁺ hi_x from its gmix). No hypothesis on eps beyond eps ≥ 0:
+    the constant map checks eps against the input's certificate, so it discharges norm eps dominance. Conclusion:
+    Exponent γ (RMS_NORM_OUTPUT), γ − size/2 for l2 (L2_NORM_OUTPUT). Upper, deterministic (Σ_j out_j² = Σ_j g_j²
+    x_j²/(T + eps), T the statistic): gHi, l2 gHi/cD. Lower only when the input has lo_x and M and eps ≤ k N^τ
+    beyond a threshold N_e, k = lo_x (rms) or cD lo_x (l2), τ = 2ξ (rms) or 2ξ + size (l2), which bounds eps ≤ c E
+    ms(x) (c = D for l2, else 1): N_e = (eps/k)^(1/τ) for τ > 0, 0 for τ ≤ 0 if eps = 0 or (τ = 0 and eps ≤ k),
+    else no lower constant. Then t/(t + eps) ≥ t/(2A) − t²/(4A²) for eps ≤ A and (Σ_j x_j²)² ≤ D Σ_j x_j⁴ within
+    each position give ms(out) ≥ gLo N^(2γ) (ms(x)/(2A) − c ms4(x)/(4A²)); at A = c M N^(4ξ)/E ms(x), E ms(out) ≥
+    gLo N^(2γ) (E ms x)²/(4 c M N^(4ξ)): lo = gLo lo_x²/(4M) = gLo/(4 K_x) (K_x = M/lo_x²), l2 over CD; threshold
     max(N0_x, N0_C, N_e). No law fact; deps the input's. Local. -/
 def obl_norm_eps_dominated : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.NormConsts) (l2 : Bool),
     KindSound (Ω := Ω) "norm" (Pre.normEpsDominated C l2)
 
-/-- `attend_coherent`: Hypotheses: Ops.attend of the values (input 1) by the probabilities (input 0), any joint
-    law: each output entry Σ_k p_k v_k over K ≤ CK keys (the rule's keys of value 0 along the ray), its K slots
-    reading, in order, one row of the rows input 0's certificate carries (its law's rows L, set only by a softmax
-    and dropped by every pass-through kind: K entries per row; else the fact is missing and the transfer UNKNOWN),
-    so p ≥ 0 summing to 1 over each entry's keys for every draw beyond N0_p; the reads' squares average to at most
-    CK ms(v) for the values and Cw ms(p) for the probabilities (each value entry read by at most CK od/d_v slots);
-    a probability law, the output nonempty. No Ops op for attend's layout is modelled: the slots are any such
-    layout. Conclusion: Exponent the rule's in either branch (ATTEND_MEAN_PLUS_NOISE: its noise term keys/2 +
-    weight + noise dominates ξ_v, keys being 0 and the probabilities' exponent ≥ 0 since E ms(p) ≥ 1/(CK Cw)).
-    Upper only: hi = CK hi_v ((Σ_k p_k v_k)² ≤ Σ_k v_k², Jensen), N0 the inputs' max. Not max_k hi_k: X, Y iid
-    uniform on {0, √2} (E X² = 1), weights the indicator of the larger, give E max(X², Y²) = 3/2 > 1. No law; deps
-    the inputs'. Local. -/
+/-- `attend_coherent`: Hypotheses: No pretrained part; executed as Ops.attendMap (primitives.attend.attend)
+    through layout bijections: output entry (l, q, c) = Σ_k p_lqk v_lkc over K ≤ CK keys (the rule's keys of value
+    0 along the ray), the probabilities (input 0) at pix (l, q, k), the values (input 1) at vix (l, k, c), any
+    joint law; each output entry's keys reading, in order, one row of the rows input 0's certificate carries (its
+    law's rows L, set only by a softmax and dropped by every pass-through kind: K entries per row; else the fact
+    is missing and the transfer UNKNOWN), so p ≥ 0 summing to 1 over each entry's keys for every draw beyond N0_p;
+    a probability law, the own draws' sources measurable, the output nonempty. Discharges spread attention (any
+    row-stochastic weights). Conclusion: Exponent the rule's in either branch (ATTEND_MEAN_PLUS_NOISE: its noise
+    term keys/2 + weight + noise dominates ξ_v, keys being 0 and the probabilities' exponent ≥ 0 since E ms(p) ≥
+    1/CK², each probability read once per value channel). Upper only: hi = CK hi_v ((Σ_k p_k v_k)² ≤ Σ_k v_k²,
+    Jensen; each value read once per query), N0 the inputs' max. Not max_k hi_k: X, Y iid uniform on {0, √2} (E X²
+    = 1), weights the indicator of the larger, give E max(X², Y²) = 3/2 > 1. No law; deps the inputs'. Local. -/
 def obl_attend_coherent : Prop :=
-  ∀ (Ω : Type) [MeasurableSpace Ω] (CK Cw : ℝ),
-    KindSound (Ω := Ω) "attend" (Pre.attendFixed CK Cw)
+  ∀ (Ω : Type) [MeasurableSpace Ω] (CK : ℝ),
+    KindSound (Ω := Ω) "attend" (Pre.attendFixed CK)
 
-/-- `depth_read_convex`: Hypotheses: At most two inputs (the op's input sizes: the stack and the partial): each
-    output entry Ops.attend, over slots reading input entries, of any weights ≥ 0 summing to at most 1 for every
-    draw and measurable in the inputs and the node's own draws (depth_read's softmax weights are one instance; no
-    Ops op is modelled); the reads' squares average to at most Σ_a load_a ms(x_a); the rule's stack depth of value
-    0 along the ray; any joint law of weights and inputs. Conclusion: Exponent the rule's in every branch
-    (coherent, uniform or random pseudo-query: it dominates each input's for a depth of value 0). Upper only: hi =
-    Σ_a load_a hi_a, N0 the inputs' max. Not max_k hi_k: X, Y iid uniform on {0, √2} (E X² = 1), weights the
-    indicator of the larger, give E max(X², Y²) = 3/2 > 1. No law; deps the node's own draws and the inputs'.
-    Local. -/
+/-- `depth_read_convex`: Hypotheses: No pretrained part; executed as Ops.depthRead
+    (primitives.depth_read.depth_read: softmax over the sources of the query's dot with their RMS-normalised keys,
+    any eps) through layout bijections: output entry (l, f) reads position l's stack entries (input 0) then
+    partial sums (input 1), the query a function of the node's own draws measurable for their sources; at most two
+    inputs (the op's input sizes), input a of size ≤ load_a od (load ≥ 0; each entry read once); the rule's stack
+    depth of value 0 along the ray; any joint law of query and inputs. Conclusion: Exponent the rule's in every
+    branch (coherent, uniform or random pseudo-query: it dominates each input's for a depth of value 0). Upper
+    only: hi = Σ_a load_a hi_a, N0 the inputs' max. Not max_k hi_k: X, Y iid uniform on {0, √2} (E X² = 1),
+    weights the indicator of the larger, give E max(X², Y²) = 3/2 > 1. No law; deps the node's own draws and the
+    inputs'. Local. -/
 def obl_depth_read_convex : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (load : ℕ → ℝ),
     KindSound (Ω := Ω) "depth_read" (Pre.depthReadFixed load)
 
-/-- `pool_fixed_any`: Hypotheses: Two inputs, the values (input 0) and the logits: each output entry Ops.attend,
-    over slots reading value entries, of any weights ≥ 0 summing to at most 1 for every draw and measurable in the
-    inputs and the node's own draws (pool's window softmax is one instance; no Ops op is modelled); the reads'
-    squares average to at most load_0 ms(x); the rule's block size of value 0 along the ray; any joint law of
-    weights and values. Conclusion: Exponent the rule's (CONVEX_MEAN_PLUS_NOISE: its noise term x − size/2 = ξ for
-    a block of value 0, in either branch). Upper only: hi = load_0 hi_x, N0 the inputs' max. Not max_k hi_k: X, Y
-    iid uniform on {0, √2} (E X² = 1), weights the indicator of the larger, give E max(X², Y²) = 3/2 > 1. No law;
-    deps the node's own draws and the inputs'. Local. -/
+/-- `pool_fixed_any`: Hypotheses: No pretrained part; executed as Ops.pool or, with overlap, Ops.poolOverlap
+    (primitives.pool.pool: per channel the block softmax of the biased logits times the values, block 0's previous
+    half masked) through layout bijections, the bias a function of the node's own draws measurable for their
+    sources; two inputs, the values (input 0) and the logits, of one size d ≤ load_0 od (each value read once),
+    load ≥ 0 and zero off the values; the rule's block size of value 0 along the ray; any joint law of logits and
+    values. Conclusion: Exponent the rule's (CONVEX_MEAN_PLUS_NOISE: its noise term x − size/2 = ξ for a block of
+    value 0, in either branch). Upper only: hi = load_0 hi_x, N0 the inputs' max. Not max_k hi_k: X, Y iid uniform
+    on {0, √2} (E X² = 1), weights the indicator of the larger, give E max(X², Y²) = 3/2 > 1. No law; deps the
+    node's own draws and the inputs'. Local. -/
 def obl_pool_fixed_any : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (load : ℕ → ℝ),
     KindSound (Ω := Ω) "pool" (Pre.poolFixed load)
@@ -283,10 +285,10 @@ def obl_pool_fixed_any : Prop :=
 /-- `softmax_fixed_keys`: Hypotheses: One input, the scores, of the output's size: the executed softmax
     (primitives.softmax.softmax: Ops.softmaxRow unmasked, Ops.causalSoftmaxRow causal) on each of R ≥ 1 rows of K
     ∈ [cK, CK] keys laid out by a bijection ix of the entries (cK > 0), the rule's keys of value 0 along the ray;
-    any scores; a probability law. Conclusion: Exponent −keys = 0 (SOFTMAX_UNIFORM_INIT). Every row is a
-    probability vector for every draw, so its squares sum to within [1/K, 1] (Cauchy–Schwarz, p ≤ 1) and ms(P) ∈
-    [1/K², 1/K]: two-sided hi = 1/cK, lo = 1/CK², N0 the input's. Law: m4 = 1/cK (p⁴ ≤ p²) and rows ix. Deps the
-    scores'. Local. -/
+    any scores; a probability law. Discharges spread attention (bounded keys, any scores). Conclusion: Exponent
+    −keys = 0 (SOFTMAX_UNIFORM_INIT). Every row is a probability vector for every draw, so its squares sum to
+    within [1/K, 1] (Cauchy–Schwarz, p ≤ 1) and ms(P) ∈ [1/K², 1/K]: two-sided hi = 1/cK, lo = 1/CK², N0 the
+    input's. Law: m4 = 1/cK (p⁴ ≤ p²) and rows ix. Deps the scores'. Local. -/
 def obl_softmax_fixed_keys : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (cK CK : ℝ),
     KindSound (Ω := Ω) "softmax" (Pre.softmaxFixed cK CK)

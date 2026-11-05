@@ -2,8 +2,9 @@
    SwiGLU MLP reading the token embedding, their outputs summed; a norm carries no law, so `mul` after it would be
    UNKNOWN) with RoPE on q and k, multi-query attention (one kv head repeated to the query heads by `expand`), a causal
    window keymask and a LayerScale gain on the MLP's output, with the parameterization `solve.derive_for` finds for
-   Adam (`sweep_builtin name=parallel_block_adam`). A separate file so that the proofs importing `ExamplesMore` are not
-   rebuilt. Lean core only. -/
+   Adam (`sweep_builtin name=parallel_block_adam`). No init witness reaches its keymask (`AbsInt/WitnessParallel.lean`
+   stops at the scores): contract on distinct q, k is open, and keymask → softmax does not compose (ragged visible
+   rows). A separate file so that the proofs importing `ExamplesMore` are not rebuilt. Lean core only. -/
 import TensorEngine.Rules.ExamplesMore
 
 namespace TensorEngine.Rules

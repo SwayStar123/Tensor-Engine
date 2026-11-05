@@ -4,6 +4,7 @@
    width^(-1/2), two-sided where the kind's constants give a lower bound). -/
 import TensorEngine.AbsInt.Kinds.ShapeInitWitness
 import TensorEngine.AbsInt.Pre.StepShapeMore
+import TensorEngine.AbsInt.StepWitnessHidden
 
 namespace TensorEngine.AbsInt
 
@@ -120,7 +121,7 @@ theorem keymask_step_witness :
 noncomputable def ropeWNode : StepNode WΩ :=
   { ropeWitness with execT := fun _ => ropeWitness.exec, order := 2, needs := 2, κΔ := Pre.ropeκΔ }
 
-/-- **`Pre.ropeStep` is satisfiable**: `⌈N⌉` Gaussian feature pairs rotated at positions `0, 1, …`, changed at
+/-- **`Pre.ropeStep` is satisfiable**: `⌈N⌉` Gaussian feature pairs rotated at positions `1, 2, …`, changed at
     width^(-1/2), the change certified two-sided `(1, 1)` at width^(-1/2). -/
 theorem rope_step_witness :
     Pre.ropeStep wA (fun _ => 1) asm witnessSrc d ropeWNode gaussianEntries U
@@ -129,8 +130,8 @@ theorem rope_step_witness :
         (.ok (gaussIn true)) ∧
       ropeWNode.missing d [gaussIn true] = none ∧
       ∃ c, ropeWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 1 ∧ c.2.lo = some 1 := by
-  refine ⟨⟨⟨0, _, rfl, ⟨_, fun N => ⌈N⌉₊, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000, fun _ p => p,
-    rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, le_rfl, gaussStep_changeMeas 0 0 _ true⟩,
+  refine ⟨⟨⟨0, _, rfl, ⟨_, fun N => ⌈N⌉₊, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000,
+    fun _ p => p + 1, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, le_rfl, gaussStep_changeMeas 0 0 _ true⟩,
     gaussIn_conc asm 0 (fun _ hN => Nat.mul_pos (wdim_pos hN) two_pos) true, by
       simp [StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, ropeWNode, ropeWitness], ?_⟩
   obtain ⟨c, hc, hch, hhi, hlo⟩ := StepNode.certify_of (n := ropeWNode) (d := d) (cs := [gaussIn true])
@@ -144,50 +145,85 @@ theorem rope_step_witness :
 /-- A witness part: `⌈N⌉ ∈ [1, 2] N` entries of size width¹. -/
 noncomputable def widthPart : CatPart := ⟨wdim, Mlp2.width 1, 1, 2⟩
 
-/-- The witness parts: three width parts. -/
-noncomputable def widthParts : List CatPart := [widthPart, widthPart, widthPart]
+/-- A witness part below the total: one entry, size `1`. -/
+noncomputable def onePart : CatPart := ⟨fun _ => 1, Exp.one, 1, 1⟩
 
-theorem threeParts (N : ℝ) : 3 * ⌈N⌉₊ = ((widthParts.map (·.d)).map (· N)).sum := by
-  simp [widthParts, widthPart]
+/-- The witness parts: three width parts and a one-entry part. -/
+noncomputable def stepCatParts : List CatPart := [widthPart, widthPart, widthPart, onePart]
+
+theorem stepCatParts_sum (N : ℝ) : 3 * ⌈N⌉₊ + 1 = ((stepCatParts.map (·.d)).map (· N)).sum := by
+  simp [stepCatParts, widthPart, onePart]
   ring
 
-/-- Concat of three parts of `⌈N⌉` entries each, the output in `[3, 6] N`, the same at step t. -/
-noncomputable def concatWNode : StepNode WΩ :=
-  let ex := catExec (widthParts.map (·.d)) (fun N => 3 * ⌈N⌉₊) fun N => Fin.cast (threeParts N)
-  { op := ⟨{ kind := "concat", inputSizes := [Mlp2.width 1, Mlp2.width 1, Mlp2.width 1] }, [0, 1, 2], none, {}⟩,
-    exec := ex, κ := concatκ widthParts (Mlp2.width 1) 3 6 1, law := concatLaw widthParts (Mlp2.width 1) 3 wA fun _ => 1,
-    execT := fun _ => ex, order := 2, needs := 2, κΔ := Pre.concatκΔ widthParts 3 6 1 }
+/-- The witness concat: input sizes width¹ (three) and `1`. -/
+def stepCatOp : OpInfo := { kind := "concat", inputSizes := [Mlp2.width 1, Mlp2.width 1, Mlp2.width 1, Exp.one] }
 
-/-- **`Pre.concatStep` is satisfiable with three parts and its lower branch firing**: `⌈N⌉` Gaussian entries changed
-    at width^(-1/2) next to two blocks of `⌈N⌉` unchanged independent ones, the change certified two-sided at
-    width^(-1/2): `(Σ_i C_i hi_i / ct, c_a lo_a / Ct) = (2, 1/6)`. -/
+theorem stepCatOp_dom : dominantInputSize stepCatOp = pure (Mlp2.width 1) := by rfl
+
+/-- Concat of `stepCatParts` at moment order `k`, the output in `[3, 7] N`, the same at step t, the order gap
+    `concatGap`. -/
+noncomputable def concatWNode (k : ℕ) : StepNode WΩ :=
+  let ex := catExec (stepCatParts.map (·.d)) (fun N => 3 * ⌈N⌉₊ + 1) fun N => Fin.cast (stepCatParts_sum N)
+  { op := ⟨stepCatOp, [0, 1, 2, 3], none, {}⟩, exec := ex, κ := concatκ stepCatParts (Mlp2.width 1) 3 7 1,
+    law := concatLaw stepCatParts (Mlp2.width 1) 3 wA fun _ => 1, execT := fun _ => ex, order := k, needs := k,
+    κΔ := Pre.concatκΔ stepCatParts 3 7 1, orderGap := Pre.concatGap stepCatOp }
+
+/-- `Pre.concatStep` holds for `concatWNode k` at every order `k > 0` (the gap is the transfer's, not a hypothesis). -/
+theorem concat_step_pre {k : ℕ} (hk : 0 < k) (ins : List (ℕ × Tensor WΩ)) (hd : ins.map (·.2.dim) = stepCatParts.map (·.d)) :
+    Pre.concatStep stepCatParts (Mlp2.width 1) 3 7 1 wA (fun _ => 1) asm witnessSrc d (concatWNode k) gaussianEntries U
+      ins (fun N => 3 * ⌈N⌉₊ + 1) := by
+  refine ⟨⟨fun N => Fin.cast (stepCatParts_sum N), hd, by simpa using congrArg List.length hd, rfl, stepCatOp_dom,
+    fun N => (finCongr (stepCatParts_sum N)).bijective, rfl, rfl, rfl, rfl, by norm_num,
+    by simp [stepCatParts, widthPart, onePart], fun N hN _ => ?_⟩, rfl, rfl, rfl, rfl, hk⟩
+  have h1 := Nat.le_ceil N
+  have h2 := Nat.ceil_lt_add_one (by linarith : (0 : ℝ) ≤ N)
+  have hv : val wA (fun _ => 1) (Mlp2.width 1) = 1 := by simpa using val_wwidth 1
+  simp only [hv, val_one, Real.rpow_one, Real.rpow_zero, stepCatParts, widthPart, onePart, List.mem_cons,
+    List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat,
+    Nat.cast_one]
+  refine ⟨by omega, by linarith, by linarith, ⟨by linarith, by linarith⟩, ⟨by linarith, by linarith⟩,
+    ⟨by linarith, by linarith⟩, by norm_num, by norm_num⟩
+
+/-- **`Pre.concatStep` is satisfiable at order 2 with a part below the total and its lower branch firing**: three
+    blocks of `⌈N⌉` unchanged Gaussian entries next to one Gaussian entry changed at width^(-1/2), the change
+    certified two-sided at its share-scaled width^(-1) (CONCAT_FORWARD, exact at order 2):
+    `(Σ_i C_i hi_i / ct, c_one lo_one / Ct) = (7/3, 1/7)`. -/
 theorem concat_step_witness :
-    let ins := [(0, gaussStep 0 wdim true), (1, gaussStep 2 wdim false), (2, gaussStep 4 wdim false)]
-    let cs := [gaussIn true, gaussIn false, gaussIn false]
-    Pre.concatStep widthParts (Mlp2.width 1) 3 6 1 wA (fun _ => 1) asm witnessSrc d concatWNode gaussianEntries U ins
-        (fun N => 3 * ⌈N⌉₊) ∧
+    let ins := [(0, gaussStep 0 wdim false), (1, gaussStep 2 wdim false), (2, gaussStep 4 wdim false),
+      (3, gaussStep 6 (fun _ => 1) true)]
+    let cs := [gaussIn false, gaussIn false, gaussIn false, gaussIn true]
+    Pre.concatStep stepCatParts (Mlp2.width 1) 3 7 1 wA (fun _ => 1) asm witnessSrc d (concatWNode 2) gaussianEntries U
+        ins (fun N => 3 * ⌈N⌉₊ + 1) ∧
       List.Forall₂ (fun t c => StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries t.2 (.ok c)) ins cs ∧
-      concatWNode.missing d cs = none ∧
-      ∃ c, concatWNode.certify d cs = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 2 ∧ c.2.lo = some (1 / 6) := by
+      (concatWNode 2).missing d cs = none ∧
+      ∃ c, (concatWNode 2).certify d cs = some c ∧ c.2.chans = (some (Mlp2.width (-1)), none, none, none) ∧
+        c.2.hi = 7 / 3 ∧ c.2.lo = some (1 / 7) := by
   intro ins cs
-  refine ⟨⟨⟨fun N => Fin.cast (threeParts N), rfl, rfl, rfl, by rfl, fun N => (finCongr (threeParts N)).bijective,
-    rfl, rfl, rfl, rfl, by norm_num, by simp [widthParts, widthPart], fun N hN _ => ?_⟩, fun _ _ => .inl rfl, rfl,
-    rfl, rfl, two_pos⟩, .cons (gaussIn_conc asm 0 (fun _ hN => wdim_pos hN) true)
+  refine ⟨concat_step_pre asm d U two_pos ins rfl, .cons (gaussIn_conc asm 0 (fun _ hN => wdim_pos hN) false)
       (.cons (gaussIn_conc asm 2 (fun _ hN => wdim_pos hN) false)
-        (.cons (gaussIn_conc asm 4 (fun _ hN => wdim_pos hN) false) .nil)), by
-      simp [cs, StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, concatWNode], ?_⟩
-  · have h1 := Nat.le_ceil N
-    have h2 := Nat.ceil_lt_add_one (by linarith : (0 : ℝ) ≤ N)
-    have hv : val wA (fun _ => 1) (Mlp2.width 1) = 1 := by simpa using val_wwidth 1
-    simp only [hv, Real.rpow_one, widthParts, widthPart, List.mem_cons, List.not_mem_nil, or_false, or_self,
-      forall_eq, Nat.cast_mul, Nat.cast_ofNat]
-    refine ⟨Nat.mul_pos three_pos (wdim_pos hN), by linarith, by linarith, by linarith, by linarith⟩
-  have hk : concatWNode.κΔ d cs = some (2, some (1 / 6), 1) := by
-    simp [cs, concatWNode, Pre.concatκΔ, gaussStepCert, DCert.changed, widthParts, widthPart]
+        (.cons (gaussIn_conc asm 4 (fun _ hN => wdim_pos hN) false)
+          (.cons (gaussIn_conc asm 6 (fun _ _ => one_pos) true) .nil))), by
+      simp [cs, StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, concatWNode, Pre.concatGap,
+        stepCatOp_dom]
+      rfl, ?_⟩
+  have hk : (concatWNode 2).κΔ d cs = some (7 / 3, some (1 / 7), 1) := by
+    simp [cs, concatWNode, Pre.concatκΔ, gaussStepCert, DCert.changed, stepCatParts, widthPart, onePart]
     norm_num
-  obtain ⟨c, hc, hch, hhi, hlo⟩ := StepNode.certify_of (n := concatWNode) (d := d) (cs := cs) (f := Exp.one)
-    (ch := gaussCh) rfl hk (by decide +kernel)
+  obtain ⟨c, hc, hch, hhi, hlo⟩ := StepNode.certify_of (n := concatWNode 2) (d := d) (cs := cs) (f := Exp.one)
+    (ch := (some (Mlp2.width (-1)), none, none, none)) rfl hk (by decide +kernel)
   exact ⟨c, hc, hch, hhi, hlo.trans (by norm_num [cs, StepNode.twoSided, StepNode.live, gaussStepCert,
     DCert.changed, concatWNode])⟩
+
+/-- **The order gap fires**: at order 4 the same node, its precondition holding, is UNKNOWN (CONCAT_FORWARD's
+    `N^(4 (0 − 1)/2)` share of the one-entry part is below its exact share `N^(0 − 1)`). -/
+theorem concat_step_gap :
+    let ins := [(0, gaussStep 0 wdim false), (1, gaussStep 2 wdim false), (2, gaussStep 4 wdim false),
+      (3, gaussStep 6 (fun _ => 1) true)]
+    let cs := [gaussStepCert 4 3 false, gaussStepCert 4 3 false, gaussStepCert 4 3 false, gaussStepCert 4 3 true]
+    Pre.concatStep stepCatParts (Mlp2.width 1) 3 7 1 wA (fun _ => 1) asm witnessSrc d (concatWNode 4) gaussianEntries U
+        ins (fun N => 3 * ⌈N⌉₊ + 1) ∧ ∃ m, (concatWNode 4).missing d cs = some m := by
+  intro ins cs
+  obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp (by decide +kernel : (Pre.concatGap stepCatOp 4).isSome = true)
+  exact ⟨concat_step_pre asm d U four_pos ins rfl, m, by simp [StepNode.missing, concatWNode, hm]⟩
 
 end TensorEngine.AbsInt

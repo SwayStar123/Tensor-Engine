@@ -14,13 +14,15 @@ variable {Ω : Type*}
 /-- One op as the engine reads it (`op`: its forward rule's inputs), the executed op (weights drawn from `ω`), the
     explicit constant map and law map from its inputs' certificates, and the first fact its constants need of them
     that is missing (`missingFact`, e.g. an entry fourth moment; `none`: all present), which makes the transfer
-    UNKNOWN with that reason (classical: a reason for proofs, not computed on a concrete graph). -/
+    UNKNOWN with that reason (classical: a reason for proofs, not computed on a concrete graph), and the kind's
+    stated assumptions its precondition discharges (`discharged`, pinned by that precondition). -/
 structure Node (Ω : Type*) where
   op : FOp
   exec : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ
   κ : List Cert → ℝ × Option ℝ × ℝ
   law : List Cert → Law := fun _ => {}
   missingFact : List Cert → Option String := fun _ => none
+  discharged : List String := []
 
 /-- The sources the op draws itself (its kind's `drawOf`): its parameter's name when the parameter's init has a random
     part, `none` (untracked) for a draw that is no parameter (a dropout mask) or an unnamed parameter, else `[]`.
@@ -32,9 +34,10 @@ def _root_.TensorEngine.Rules.FOp.src (o : FOp) : Option (List String) :=
   | some .param, some ⟨some _, _, _⟩ => o.op.paramName.map ([·])
   | _, _ => some []
 
-/-- The stated assumptions the node's rules rest on: its kind's (`statedOf`, the primitive's `assumes`, which
-    `Primitive.stated` reports to `Derivation.stated` unless a variant overrides it). -/
-def Node.stated (n : Node Ω) : List String := statedOf n.op.op.kind
+/-- The stated assumptions the node's certificate rests on: its kind's (`statedOf`, the primitive's `assumes`, which
+    `Primitive.stated` reports to `Derivation.stated` unless a variant overrides it) but those its precondition
+    discharges. -/
+def Node.stated (n : Node Ω) : List String := (statedOf n.op.op.kind).filter (· ∉ n.discharged)
 
 variable [MeasurableSpace Ω]
 

@@ -1,6 +1,8 @@
-/- Non-vacuity of `Kinds/ShapeInit.lean`'s init obligations on the Gaussian witness space: each kind's op over a growing
-   size on iid Gaussian entries (`gaussRow`) within their certificates, and the certificate the run computes. -/
+/- Non-vacuity of the init obligations of `Kinds/ShapeInit.lean` and `Kinds/ActMore.lean` (`act` nonzero at 0) on the
+   Gaussian witness space: each kind's op over a growing size on iid Gaussian entries (`gaussRow`) within their
+   certificates, and the certificate the run computes. -/
 import TensorEngine.AbsInt.GaussInputs
+import TensorEngine.AbsInt.Kinds.ActMore
 import TensorEngine.AbsInt.Pre.ShapeInit
 
 namespace TensorEngine.AbsInt
@@ -41,17 +43,17 @@ theorem expand_witness (asm : String → Prop) :
   refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, ?_⟩
   simp [Cert.of, expandWitness, Pre.passκ, gaussRowCert]
 
-/-- The witness `rope` node: `⌈N⌉` rows of one feature pair, row `p` at position `p` (base 10000). -/
+/-- The witness `rope` node: `⌈N⌉` rows of one feature pair, row `p` at position `p + 1` (base 10000). -/
 noncomputable def ropeWitness : Node WΩ :=
   { op := ⟨{ kind := "rope" }, [0], none, {}⟩
     exec := fun N _ xs i => if hi : i < ⌈N⌉₊ * (1 + 1) then
-      Ops.rope 10000 (finProdFinEquiv.symm ⟨i, hi⟩).1 1
+      Ops.rope 10000 ((finProdFinEquiv.symm ⟨i, hi⟩).1 + 1) 1
         (fun f => (xs.headD fun _ => 0) (finProdFinEquiv.symm.symm ((finProdFinEquiv.symm ⟨i, hi⟩).1, f)))
         (finProdFinEquiv.symm ⟨i, hi⟩).2 else 0
     κ := Pre.passκ
     law := Pre.ropeLaw }
 
-/-- **`Pre.ropeRows` is satisfiable, two-sided**: `⌈N⌉` Gaussian rows rotated at positions `0, 1, …` hold the input's
+/-- **`Pre.ropeRows` is satisfiable, two-sided**: `⌈N⌉` Gaussian rows rotated at the distinct positions `1, 2, …` hold the input's
     constants `(1, 1)`. -/
 theorem rope_witness (asm : String → Prop) :
     Pre.ropeRows wA (fun _ => 1) asm witnessSrc ropeWitness gaussianEntries
@@ -59,7 +61,7 @@ theorem rope_witness (asm : String → Prop) :
       ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊ * (1 + 1)) (gaussRow 0 fun _ => 1)
         (gaussRowCert one) ∧
       ∃ c, ropeWitness.certify [gaussRowCert one] = some c ∧ c.hi = 1 ∧ c.lo = some 1 := by
-  refine ⟨⟨_, fun N => ⌈N⌉₊, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000, fun _ p => p, rfl, rfl, rfl,
+  refine ⟨⟨_, fun N => ⌈N⌉₊, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000, fun _ p => p + 1, rfl, rfl, rfl,
     rfl, rfl, rfl⟩, gaussOne_conc asm fun N hN => Nat.mul_pos (Nat.ceil_pos.mpr (by linarith)) two_pos, ?_⟩
   obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
     (show (ropeWitness.rule.rule [(gaussRowCert one).exp]).isSome = true by decide)
@@ -229,5 +231,46 @@ theorem spatial_witness (asm : String → Prop) :
     simp only [Cert.of, spatialWitness, Pre.spatialκ, gaussRowCert, h1, h2, Bool.or_false, Bool.not_true,
       ↓reduceIte]
     norm_num
+
+/-! ### `act` nonzero at 0 (`Kinds/ActMore.lean`) -/
+
+section actOffset
+
+open Pre
+
+/-- The witness act node: `w`'s activation on one input. -/
+noncomputable def actOffsetNode {fn : String} (w : ActOffsetMoments fn) : Node WΩ :=
+  { op := ⟨{ kind := "act", fn := fn }, [0], none, {}⟩, exec := fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i)
+    κ := actOffsetκ w }
+
+/-- Where the act rule fires on a Θ(1) input, the witness node certifies a unit Gaussian row two-sided. -/
+theorem actOffsetNode_certify {fn : String} (w : ActOffsetMoments fn) (hr : (actOffsetNode w).rule.rule [one] = some one) :
+    ∃ c, (actOffsetNode w).certify [gaussRowMixCert one] = some c ∧ c.exp = one ∧ c.hi = w.a + w.b + w.c ∧
+      c.lo = some w.lo := by
+  have hf : (actOffsetNode w).fresh [gaussRowMixCert one] = true := rfl
+  simp only [Node.certify, hf, ↓reduceIte]
+  rw [show [gaussRowMixCert one].map (·.exp) = [one] from rfl, hr]
+  refine ⟨_, rfl, rfl, ?_, ?_⟩ <;> simp [Cert.of, actOffsetNode, actOffsetκ, gaussRowMixCert, gaussRowCert]
+
+/-- `Pre.actOffsetExec w` holds of the witness node for every `w` on a unit Gaussian row, which lies within
+    `gaussRowMixCert one`; the rule's `ξ ≤ 0` branch fires for each executed activation, and the composition run
+    certifies the output two-sided (`lo = w.lo > 0`). -/
+theorem actOffsetExec_witness (asm : String → Prop) :
+    let ins : Inputs WΩ := ⟨[wdim], [gaussRow 0 fun _ => 1]⟩
+    let cert : ∀ {fn : String}, ActOffsetMoments fn → Prop := fun w => ∃ c,
+      (actOffsetNode w).certify [gaussRowMixCert one] = some c ∧ c.exp = one ∧ c.hi = w.a + w.b + w.c ∧
+        c.lo = some w.lo
+    (∀ {fn : String} (w : ActOffsetMoments fn),
+      actOffsetExec w wA (fun _ => 1) asm witnessSrc (actOffsetNode w) gaussianEntries ins wdim) ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun _ => 1) (gaussRowMixCert one) ∧
+      cert sigmoidOffset ∧ cert hardsigmoidOffset ∧ cert softplusOffset ∧ cert sqrtSoftplusOffset ∧
+      cert boundedDecayOffset :=
+  ⟨fun _ => ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, inferInstance, fun _ hN => wdim_pos hN⟩,
+    gaussRow_conc_mix asm 0 (fun N _ => by simp [val_one]) fun _ hN => wdim_pos hN,
+    actOffsetNode_certify _ (by decide +kernel), actOffsetNode_certify _ (by decide +kernel),
+    actOffsetNode_certify _ (by decide +kernel), actOffsetNode_certify _ (by decide +kernel),
+    actOffsetNode_certify _ (by decide +kernel)⟩
+
+end actOffset
 
 end TensorEngine.AbsInt

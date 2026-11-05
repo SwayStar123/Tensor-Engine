@@ -5,6 +5,7 @@
 import TensorEngine.AbsInt.Kinds.LinearMore
 import TensorEngine.AbsInt.Kinds.OrthWitness
 import TensorEngine.AbsInt.Kinds.StepProductFac
+import TensorEngine.AbsInt.StepWitnessHidden
 
 namespace TensorEngine.AbsInt
 

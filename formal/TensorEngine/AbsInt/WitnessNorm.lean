@@ -5,7 +5,9 @@
    gain, `W_q`, `W_k`, `W_v`), the norms executed with torch's eps `1e-12` (`torch_ops.norm`), every hypothesis of
    `absint_of_kinds` discharged by the kinds' preconditions. `Attn`'s next node, the scores `contract(q, k)`, does not
    meet `Pre.contractCoherent`: `q` and `k` are distinct parameters' outputs without init coherence (the rule's
-   independent branch) and have no entry fourth moment (`normEpsDominated` claims no law fact). -/
+   independent branch) and have no entry fourth moment (`normEpsDominated` claims no law fact). First the witnesses of
+   the preconditions of `Kinds/Concat.lean` (`depth_push`, `concat` on Gaussian rows) and `Kinds/Norm.lean`. -/
+import TensorEngine.AbsInt.GaussInputs
 import TensorEngine.AbsInt.Kinds.Concat
 import TensorEngine.AbsInt.Kinds.Norm
 import TensorEngine.AbsInt.WitnessMore
@@ -14,6 +16,136 @@ import TensorEngine.Rules.ExamplesMore
 namespace TensorEngine.AbsInt
 
 open Rules Exp MeasureTheory ProbabilityTheory Pre
+
+/-! ### The kinds' preconditions -/
+
+/-- The witness layout: two parts of `⌈N⌉` entries side by side. -/
+theorem twoCeil (N : ℝ) : 2 * ⌈N⌉₊ = ([fun N : ℝ => ⌈N⌉₊, fun N : ℝ => ⌈N⌉₊].map (· N)).sum := by simp [two_mul]
+
+/-- The witness node: `depth_push` of tensor 1 onto tensor 0, both of `⌈N⌉` entries (`L = 1`). -/
+noncomputable def pushWitness : Node WΩ :=
+  { op := ⟨{ kind := "depth_push" }, [0, 1], none, {}⟩
+    exec := catExec [fun N => ⌈N⌉₊, fun N => ⌈N⌉₊] (fun N => 2 * ⌈N⌉₊) fun N => Fin.cast (twoCeil N)
+    κ := pushκ 1 1
+    law := fun _ => {} }
+
+/-- **`Pre.depthPushAppend` is satisfiable with a nonzero exponent**: pushing iid N(0, N²) entries (width¹) onto a
+    one-entry stack of independent such entries (`L = 1`) holds two-sided `(width¹; 1/2, 1)`. -/
+theorem depthPush_witness (asm : String → Prop) :
+    let ins : Inputs WΩ := ⟨[wdim, wdim], [gaussRow 0 fun N => N, gaussRow 1 fun N => N]⟩
+    let cs : List Cert := [gaussRowCert (Mlp2.width 1), gaussRowCert (Mlp2.width 1)]
+    Pre.depthPushAppend 1 1 wA (fun _ => 1) asm witnessSrc pushWitness gaussianEntries ins (fun N => 2 * ⌈N⌉₊) ∧
+      List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries t.1 t.2 c)
+        (ins.dims.zip ins.vals) cs ∧
+      ∃ c, pushWitness.certify cs = some c ∧ c.exp = Mlp2.width 1 ∧ c.hi = 1 ∧ c.lo = some (1 / 2) := by
+  intro ins cs
+  have hw : ∀ N : ℝ, 1 ≤ N → N ^ 2 = N ^ (2 * val wA (fun _ => 1) (Mlp2.width 1)) := fun N _ => width_sq N
+  refine ⟨⟨wdim, wdim, _, _, _, rfl, rfl, fun N => (finCongr (twoCeil N)).bijective, rfl, rfl, rfl, rfl, one_pos,
+    fun N hN _ => ⟨Nat.mul_pos two_pos (wdim_pos hN), by simp⟩⟩,
+    .cons (gaussRow_conc asm 0 hw fun _ hN => wdim_pos hN) (.cons (gaussRow_conc asm 1 hw fun _ hN => wdim_pos hN)
+      .nil), ?_⟩
+  have hrule : pushWitness.rule.rule [Mlp2.width 1, Mlp2.width 1] = some (Mlp2.width 1) := by decide +kernel
+  have hf : pushWitness.fresh cs = true := rfl
+  have hmap : cs.map (·.exp) = [Mlp2.width 1, Mlp2.width 1] := rfl
+  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, rfl, ?_⟩
+  simp [Cert.of, pushWitness, pushκ, cs, gaussRowCert]
+  norm_num
+
+/-- The witness parts: `⌈N⌉ ∈ [1, 2] N` entries of size width¹ (the dominant) and one entry of fixed size. -/
+noncomputable def catParts : List CatPart :=
+  [⟨fun N => ⌈N⌉₊, Mlp2.width 1, 1, 2⟩, ⟨fun _ => 1, Exp.one, 1, 1⟩]
+
+/-- The witness layout: the width part, then the fixed one. -/
+theorem ceilOne (N : ℝ) : ⌈N⌉₊ + 1 = ((catParts.map (·.d)).map (· N)).sum := by simp [catParts]
+
+/-- The witness node: `concat` of tensors 0 and 1 (input sizes width¹ and 1), `concatκ` with the output in
+    `[1, 3] N`. -/
+noncomputable def concatWitness : Node WΩ :=
+  { op := ⟨{ kind := "concat", inputSizes := [Mlp2.width 1, Exp.one] }, [0, 1], none, {}⟩
+    exec := catExec (catParts.map (·.d)) (fun N => ⌈N⌉₊ + 1) fun N => Fin.cast (ceilOne N)
+    κ := concatκ catParts (Mlp2.width 1) 1 3 1
+    law := concatLaw catParts (Mlp2.width 1) 1 wA fun _ => 1 }
+
+/-- **`Pre.concatParts` is satisfiable with a nonzero exponent and the size correction exercised**: `⌈N⌉` iid
+    N(0, N²) entries (width¹) next to one independent N(0, N³) entry (width^(3/2)) hold two-sided `(width¹; 2/3, 3)`:
+    the one-entry part's share `1/(⌈N⌉ + 1)` takes its width^(3/2) to width^(3/2 + 0/2 − 1/2) = width¹, so both
+    parts' terms are dominant. -/
+theorem concat_witness (asm : String → Prop) :
+    let ins : Inputs WΩ := ⟨catParts.map (·.d), [gaussRow 0 fun N => N, gaussRow 1 fun N => N ^ (3 / 2 : ℝ)]⟩
+    let cs : List Cert := [gaussRowCert (Mlp2.width 1), gaussRowCert (Mlp2.width (3 / 2))]
+    Pre.concatParts catParts (Mlp2.width 1) 1 3 1 wA (fun _ => 1) asm witnessSrc concatWitness gaussianEntries ins
+        (fun N => ⌈N⌉₊ + 1) ∧
+      List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries t.1 t.2 c)
+        (ins.dims.zip ins.vals) cs ∧
+      ∃ c, concatWitness.certify cs = some c ∧ c.exp = Mlp2.width 1 ∧ c.hi = 3 ∧ c.lo = some (2 / 3) := by
+  intro ins cs
+  have hv : val wA (fun _ => 1) (Mlp2.width 1) = 1 := by simpa using val_wwidth 1
+  refine ⟨⟨fun N => Fin.cast (ceilOne N), rfl, rfl, rfl, by rfl, fun N => (finCongr (ceilOne N)).bijective,
+    rfl, rfl, rfl, rfl, one_pos, by simp [catParts], fun N hN _ => ?_⟩,
+    .cons (gaussRow_conc asm 0 (fun N _ => width_sq N) fun _ hN => wdim_pos hN)
+      (.cons (gaussRow_conc asm 1 (fun N hN => by simpa using width_pow_sq (3 / 2) hN) fun _ _ => one_pos) .nil),
+    ?_⟩
+  · have h1 := Nat.le_ceil N
+    have h2 := Nat.ceil_lt_add_one (by linarith : (0 : ℝ) ≤ N)
+    simp only [hv, val_one, Real.rpow_one, Real.rpow_zero, catParts, List.mem_cons, List.not_mem_nil, or_false,
+      forall_eq_or_imp, forall_eq, Nat.cast_add, Nat.cast_one]
+    refine ⟨by omega, by linarith, by linarith, ⟨by linarith, by linarith⟩, by norm_num, by norm_num⟩
+  have hrule : concatWitness.rule.rule [Mlp2.width 1, Mlp2.width (3 / 2)] = some (Mlp2.width 1) := by
+    decide +kernel
+  have hf : concatWitness.fresh cs = true := rfl
+  have hmap : cs.map (·.exp) = [Mlp2.width 1, Mlp2.width (3 / 2)] := rfl
+  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, rfl, ?_⟩
+  have h0 : concatTerm (Mlp2.width 1) (Mlp2.width 1) (Mlp2.width 1) = Mlp2.width 1 := by decide +kernel
+  have h1 : concatTerm (Mlp2.width (3 / 2)) Exp.one (Mlp2.width 1) = Mlp2.width 1 := by decide +kernel
+  have hself := (le_true_iff (Mlp2.width 1) (Mlp2.width 1)).mpr fun _ => le_rfl
+  simp [Cert.of, concatWitness, concatκ, concatTerms, catParts, termsκ, termsLo, termsDom, h0, h1, hself, cs,
+    gaussRowCert]
+  norm_num
+
+/-- A unit-L2 norm `ln` over width entries (gain init 1), reading tensor 0. -/
+def normWitnessOp : FOp :=
+  ⟨{ kind := "norm", fn := "-", paramName := some "ln", paramFanOut := Mlp2.width 1, normKind := "l2",
+     over := some (Mlp2.width 1), inputSizes := [Mlp2.width 1], outputSize := Mlp2.width 1, outputName := "ln" }, [0],
+   some { sigma := some Exp.one, mu := some Exp.one, grown := some Exp.one },
+   { assumptions := Mlp2.assumptions, exact := some Exp.one }⟩
+
+/-- The witness's constants: gain 1, `D = ⌈N⌉ ∈ [1, 2] N`, from `N = 1`. -/
+def normWitnessConsts : NormConsts := ⟨1, 1, 1, 2, 1⟩
+
+/-- `normWitnessOp` executed over one position of `⌈N⌉` entries, eps 1/2, gain 1. -/
+noncomputable def normWitness : Node (ℕ × ℕ → ℝ) where
+  op := normWitnessOp
+  exec := normExec (P := fun _ => 1) (D := wdim) true (fun _ => finProdFinEquiv.trans (finCongr (one_mul _))) (1 / 2)
+    fun _ _ => 1
+  κ := normκ normWitnessConsts true (1 / 2) (Mlp2.width 1) wA (fun _ => 1)
+  discharged := ["norm eps dominance"]
+
+/-- **`normEpsDominated` is satisfiable on a growing ray**, two-sided: on `normWitness` (eps = 1/2 > 0) and `W_h1`'s
+    fresh Gaussian output (`hidden`, within `linOut`: lower constant 1, m4 12, exponent 0) the precondition holds,
+    and the rule certifies the output (exponent width^(-1/2)) with lower constant `1 · 1² / (4 · 12) / 2 = 1/96`,
+    eps below the input's `cD l N^(0 + 1)` beyond `1/2` (`normLo`). -/
+theorem norm_witness (asm : String → Prop) :
+    normEpsDominated normWitnessConsts true wA (fun _ => 1) asm witnessSrc normWitness gaussianEntries
+        ⟨[wdim], [hidden]⟩ wdim ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim hidden linOut ∧
+      ∃ c, normWitness.certify [linOut] = some c ∧ c.lo = some (1 / 96) := by
+  refine ⟨⟨rfl, _, _, Exp.one, Mlp2.width 1, fun _ => 1, wdim, _, 1 / 2, fun _ _ => 1, rfl, rfl, rfl, rfl,
+    Or.inr ⟨_, _, rfl⟩, rfl, rfl, rfl, rfl, rfl, inferInstance, by norm_num, one_pos, fun _ => one_pos,
+    fun N hN _ => ?_⟩, linOut_conc asm, ?_⟩
+  · obtain ⟨h0, hlo, hhi⟩ := ceil_bounds hN
+    simp only [normWitnessConsts, val_one, val_wwidth, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one,
+      one_pow, mul_one, le_refl, and_self, implies_true, forall_const]
+    exact ⟨h0, trivial, hlo, hhi⟩
+  · have : ((forwardNode normWitnessOp.op normWitnessOp.inputs normWitnessOp.p
+        normWitnessOp.ctx).rule [Exp.one]).isSome = true := by decide +kernel
+    obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp this
+    have hfr : normWitness.fresh [linOut] = true := rfl
+    refine ⟨_, by simp only [Node.certify, hfr, ↓reduceIte]; exact congrArg (Option.map _) he, ?_⟩
+    simp [Cert.of, normWitness, normκ, normLo, epsBeyond, normWitnessConsts, linOut, Cert.m4e, val_one,
+      val_wwidth]
+    norm_num
+
+/-! ### The norm graphs -/
 
 /-- torch's norm eps (`torch_ops.norm`). -/
 noncomputable def torchEps : ℝ := 1 / 10 ^ 12
@@ -24,6 +156,7 @@ noncomputable def normNode (g : GOp) (D : ℝ → ℕ) : Node WΩ where
   exec := normExec (P := fun _ => 1) false (fun N => finProdFinEquiv.trans (finCongr (one_mul (D N)))) torchEps
     fun _ _ => 1
   κ := normκ ⟨1, 1, 1, 1, 1⟩ false torchEps (g.op.over.getD Exp.one) wA fun _ => 1
+  discharged := ["norm eps dominance"]
 
 /-- `normEpsDominated` for `normNode`, the gain's exponent `γ` 0 (no gain or init 1). -/
 theorem normNode_pre (asm : String → Prop) (S : String → ℝ → MeasurableSpace WΩ) {g : GOp} {D : ℝ → ℕ}
@@ -31,7 +164,7 @@ theorem normNode_pre (asm : String → Prop) (S : String → ℝ → MeasurableS
     (hγ : (g.p = none ∧ Exp.one = Exp.one) ∨ ∃ mu gr, g.p = some ⟨some Exp.one, mu, gr⟩)
     (hk : g.op.normKind = "rms") (ho : g.op.over = some o) (hD : ∀ N : ℝ, 1 ≤ N → 0 < D N) :
     normEpsDominated ⟨1, 1, 1, 1, 1⟩ false wA (fun _ => 1) asm S (normNode g D) gaussianEntries ⟨[D], [v]⟩ D := by
-  refine ⟨D, v, Exp.one, o, fun _ => 1, D, _, torchEps, fun _ _ => 1, rfl, rfl, rfl, hng, hγ, hk, ho, rfl,
+  refine ⟨rfl, D, v, Exp.one, o, fun _ => 1, D, _, torchEps, fun _ _ => 1, rfl, rfl, rfl, hng, hγ, hk, ho, rfl,
     by simp [normNode, ho], rfl, inferInstance, by norm_num [torchEps], one_pos, by simp, fun N hN _ => ?_⟩
   simp [val_one, hD N hN]
 
@@ -89,8 +222,8 @@ noncomputable def catVal : ℕ → ℝ → WΩ → ℕ → ℝ
 
 noncomputable def catNet : Net WΩ := ⟨catDim, catVal⟩
 
-/-- The norm's and the concatenation's stated assumptions. -/
-def catStated : List String := ["norm eps dominance", "bounded radial share", "input-proportional consumer update"]
+/-- The norm's stated assumptions but the discharged `norm eps dominance`, and the concatenation's. -/
+def catStated : List String := ["bounded radial share", "input-proportional consumer update"]
 
 /-- The certificates, all two-sided: the embeddings Θ(1) Gaussian (ratio 2, entry fourth moment 12), the
     concatenation `(4, 1/2)` with entry fourth moment `(2/2) 12 + (2/2) 12 = 24` and ratio 2 (`concatLaw`), so the
@@ -249,8 +382,8 @@ noncomputable def attnVal : ℕ → ℝ → WΩ → ℕ → ℝ
 
 noncomputable def attnNet : Net WΩ := ⟨attnDim, attnVal⟩
 
-/-- The norm's stated assumptions. -/
-def normStated : List String := ["norm eps dominance", "bounded radial share"]
+/-- The norm's stated assumptions but the discharged `norm eps dominance`. -/
+def normStated : List String := ["bounded radial share"]
 
 /-- The certificates, all two-sided Θ(1): the embedding a Gaussian mixture (ratio 2, entry fourth moment 12), the
     norm's lower constant `1 · 1² / (4 · 12) = 1/48` from them (`normLo`: eps ≤ 1 · N^0), no law fact after it, the projections'
