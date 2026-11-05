@@ -34,7 +34,7 @@ noncomputable def linearOuterκΔ (CΔ : OuterConsts) (C4 : ℝ) (two : Bool) :
     UpdateDecl → List StepCert → Option (ℝ × Option ℝ × ℝ)
   | _, [c] => c.1.m4e.map fun Q => (CΔ.kHi * CΔ.b ^ 2 * √(Q * C4),
     if two then c.1.lo.map (CΔ.kLo * CΔ.a ^ 2 * (CΔ.sLo ^ 2 / CΔ.D) * ·) else none, max c.1.N0 CΔ.N0)
-  | _, _ => some (0, none, 0)
+  | _, _ => none
 
 /-- Linear at step t with an aligned update on an unchanged input: any `U` (any law, any dependence on `x0` and `W`)
     whose fourth moment is declared (`(m, C4)`, needed at order 4; the input's from its certificate). Two-sided only

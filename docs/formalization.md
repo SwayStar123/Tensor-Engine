@@ -1835,7 +1835,7 @@ bound does not imply non-collapse in probability).
   linear map's output, conditionally N(0, s² ‖x‖²)), entry measurability, and its sources (the named draws it is a
   function of). gmix is the smallest law that discharges act (tanh's lower constant 1/(1 + 3T)); a fresh Gaussian
   map's mixing ratio is its input's m4 over lo, so m4 is what every kind carries: act lip² M, add (M_a^¼ + M_b^¼)⁴
-  (Minkowski in L⁴, any dependence), scale, reshape, and the aligned step and the order-4 gate read it.
+  (Minkowski in L⁴, any dependence), scale, reshape, and the aligned step reads it (its change constants are UNKNOWN without one).
 - Own draws (`FOp.src`) come from a table generated from the primitives (`AbsInt/Draws.lean`): a parameter with a
   random init part is a draw named by it; a non-parameter draw (dropout's mask, `noise_channel`) is refused (sources
   untracked from there on). A node's own draws must be fresh against its inputs' sources, else UNKNOWN; `Sources`

@@ -271,7 +271,7 @@ STEP: tuple[Obligation, ...] = (
           "od·n_in with a.e.-measurable entries, any law and any dependence on x0 and W0, its fourth moment "
           "declared (E dmom_4(U) ≤ C4 N^(4μ)); the rule's update gain g (from the declared structure) one term "
           "with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ). The input's entry fourth moment M "
-          "(its certificate's effective m4; without one the transfer is UNKNOWN: needs 4). For two-sided: g = f "
+          "(its certificate's effective m4; without one its change constants are UNKNOWN). For two-sided: g = f "
           "(the aligned gain) and the update's structure the outer product U_il = δ_i x0_l for a random δ of any "
           "law and any dependence on x0 (SGD's update shape, or t steps on the same input), "
           "ms(δ) integrable with E ms(δ) · E ms(x0) ≤ D N^(2μ), E ms(U) ≥ sLo N^(2μ), n_in ≥ a N^f, "

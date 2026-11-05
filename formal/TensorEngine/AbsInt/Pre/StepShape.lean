@@ -10,14 +10,14 @@ variable {Ω : Type*} [MeasurableSpace Ω]
 /-- The change constants of a transfer that keeps the input's change certificate. -/
 def passκΔ : UpdateDecl → List StepCert → Option (ℝ × Option ℝ × ℝ)
   | _, [c] => some (c.2.hi, c.2.lo, c.2.N0)
-  | _, _ => some (0, none, 0)
+  | _, _ => none
 
 /-- The change constants of `scale` at the input's moment order `k`: the input's times `cHi^(k/2)` (upper) and
     `cLo^(k/2)` (lower), beyond the larger of the input's threshold and `N0`. -/
 noncomputable def scaleκΔ (cHi cLo N0 : ℝ) : UpdateDecl → List StepCert → Option (ℝ × Option ℝ × ℝ)
   | _, [c] => some (cHi ^ ((c.2.order : ℝ) / 2) * c.2.hi, c.2.lo.map (cLo ^ ((c.2.order : ℝ) / 2) * ·),
     max c.2.N0 N0)
-  | _, _ => some (0, none, 0)
+  | _, _ => none
 
 /-- One input `t`, the init precondition `pre` on its init values, the op executed at step t as at init, change
     constants `κΔ`, a positive order that a changed input's certificate must have. -/
