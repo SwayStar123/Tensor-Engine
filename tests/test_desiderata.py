@@ -793,7 +793,9 @@ def test_an_imposed_alpha_below_one_is_not_absorbed_by_block_init(alpha):
 
 
 def test_no_desideratum_is_imposed_through_an_unattained_gradient():
-    """An unattained Sinkhorn update cannot impose a nondegeneracy lower bound; copy-deviation scaling remains L^-1."""
+    """An unattained Sinkhorn update cannot impose a nondegeneracy lower bound; copy-deviation scaling remains L^-1. Its
+    gradient rests on two unattained claims (the Sinkhorn's and the mixing's own, `COEFFICIENT_GRADIENT`): with both
+    attained the read is enforced."""
     from dataclasses import replace
     from tensor_engine import claims
     from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -802,8 +804,8 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
     assert not read.attained and not read.enforced and d.regimes()[read] == "unknown"
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
     assert d.lazy() == {} and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
-    attained = replace(claims.SINKHORN_STEP_DERIVATIVE, unattained="")
-    with mock.patch.object(claims, "SINKHORN_STEP_DERIVATIVE", attained):
+    with (mock.patch.object(claims, "SINKHORN_STEP_DERIVATIVE", replace(claims.SINKHORN_STEP_DERIVATIVE, unattained="")),
+          mock.patch.object(claims, "COEFFICIENT_GRADIENT", replace(claims.COEFFICIENT_GRADIENT, unattained=""))):
         forced = derive_for(conformance_graph(), ADAM)
     (forced_read,) = [read for read in forced.reads if read.kind == "sinkhorn"]
     assert forced_read.attained and forced_read.enforced
@@ -811,12 +813,13 @@ def test_no_desideratum_is_imposed_through_an_unattained_gradient():
 
 
 def test_attainment_is_read_from_claims_not_from_primitives():
-    """No primitive carries it: only claims (here one) say their bound is not attained, and the solver reads that off the
-    claims a rule evaluates."""
+    """No primitive carries it: only claims (here two) say their bound is not attained, and the solver reads that off
+    the claims a rule evaluates."""
     from tensor_engine import claims
     from tensor_engine.primitives import base
-    unattained = [name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained]
-    assert unattained == ["SINKHORN_STEP_DERIVATIVE"] and not hasattr(base.Primitive, "bounds_attained")
+    unattained = {name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained}
+    assert unattained == {"COEFFICIENT_GRADIENT", "SINKHORN_STEP_DERIVATIVE"}
+    assert not hasattr(base.Primitive, "bounds_attained")
 
 
 @pytest.mark.parametrize("alignment, exponent", [(Coherence.ALIGNED, F(-1)), (Coherence.INDEPENDENT, F(-1, 2))])

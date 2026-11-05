@@ -29,6 +29,7 @@ backward sum over the members and their sign-update P_eff read.
 """
 from __future__ import annotations
 
+import functools
 import math
 from fractions import Fraction
 
@@ -331,12 +332,14 @@ class Route(Primitive):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
-        return ConformanceCase(
-            graph=lambda: moe_block("sqrt_softplus", shared_act="softplus"), allowance=SMALL_SIZES,
-            axes=("width", "experts"), optimizers=("adam", "muon"),
-            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(29)),
-                    ("gradient_scale", "init")),   # 29 seeds needed: experts-adam (`FIXED_SELECTION` trims)
-            deviations=moe_deviations())
+        kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(29)),
+                  ("gradient_scale", "init"))   # 29 seeds needed: experts-adam (`FIXED_SELECTION` trims)
+
+        def graph():
+            return moe_block("sqrt_softplus", shared_act="softplus")
+        return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
+                               optimizers=("adam", "muon"), kwargs=kwargs,
+                               deviations=functools.cache(lambda: moe_deviations(graph(), dict(kwargs))))
 
 
 
@@ -473,28 +476,31 @@ MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shar
 SWITCHING = ("discrete re-selection over the step (stated: selection fixed over a step): the positions whose k-th and "
              "(k+1)-th scores cross (0.5-5% of them, measured) jump by w (v_e' - v_e); the score spacing shrinks like "
              "1 / N, and like n^-1/2 under the router's readout init, so the measured RMS change grows: Adam's routed "
-             "+0.3 along experts with the far seeds trimmed (`FIXED_SELECTION`), whose share the untrimmed mean, open "
-             "above, carries downstream; within +0.1 along width")
+             "+0.29 along experts with the far seeds trimmed (`FIXED_SELECTION`), whose share the untrimmed mean, open "
+             "above, carries downstream; within +0.1 along width. Cap: measured, not derived")
 MEMBER_CHANGE = ("a hypothesis, not separated by a measurement: under a rank-reading step (`FLAT_SPECTRUM`: Muon) a "
                  "member's gradient has rank at most the positions routed to it, B T k / N, which falls with N below its "
                  "fans (32 to 4 of 32 here), so its change at the positions not routed to it, a share 1 - k / N, shrinks "
-                 "with the rank (-0.3); Adam's (-0.18, the share's mixing alone, stated: balanced exposure) is within "
-                 "the allowance")
+                 "with the rank (-0.25 to -0.30); Adam's (-0.18, the share's mixing alone, stated: balanced "
+                 "exposure) is within the allowance. Cap: measured, not derived")
 ROUTER_RANK = ("a rank-reading step (`FLAT_SPECTRUM`: Muon) at 32 positions per step: the router's gradient has rank <= "
-               "32 = d_model, at the edge of the flat-spectrum assumption (min(fan_in, fan_out) <= positions); not "
-               "derived (docs/todo.md)")
+               "32 = d_model, at the edge of the flat-spectrum assumption (min(fan_in, fan_out) <= positions): +0.26 "
+               "to +0.27. Cap: measured, not derived (docs/todo.md)")
+# the caps of the measured deviations above: each measured size rounded up to a tenth
+SWITCHING_CAP, MEMBER_CHANGE_CAP, ROUTER_RANK_CAP = 0.3, 0.3, 0.3
 
 
-def moe_deviations():
-    """The deviations of `Route`'s case (`validate.Deviation`)."""
-    from ..calculus import FLAT_SPECTRUM
+def moe_deviations(graph, kwargs: dict):
+    """The deviations of `Route`'s case (`validate.Deviation`) on its ``graph`` at its settings ``kwargs``."""
+    from ..calculus import ADAM, FLAT_SPECTRUM
     from ..validate import Deviation
-    from .depth_read import FINAL_GAIN_MEAN
-    return (Deviation("delta", "routed", "lower", SWITCHING, axis="experts"),
-            Deviation("param", "ln_f", "upper", FINAL_GAIN_MEAN, axis="width"),
-            *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", rests_on=FLAT_SPECTRUM)
-              for name in ("W_down", "glu")),
-            Deviation("delta", "scores", "lower", ROUTER_RANK, axis="experts", rests_on=FLAT_SPECTRUM))
+    from .depth_read import final_gain_mean
+    return (Deviation("delta", "routed", "lower", SWITCHING, axis="experts", cap=SWITCHING_CAP),
+            final_gain_mean(graph, ADAM, kwargs),
+            *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", rests_on=FLAT_SPECTRUM,
+                        cap=MEMBER_CHANGE_CAP) for name in ("W_down", "glu")),
+            Deviation("delta", "scores", "lower", ROUTER_RANK, axis="experts", rests_on=FLAT_SPECTRUM,
+                      cap=ROUTER_RANK_CAP))
 
 
 def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True, positions: Mono = ONE):

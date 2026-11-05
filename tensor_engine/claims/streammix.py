@@ -77,6 +77,11 @@ COEFFICIENT_GRADIENT = Claim(
                "fixed (independent of v's noise) is the gradient-independence approximation."),
     terms=((("grad", F(1)), ("count", F(1)), ("mean", F(1)), ("factor", F(1))),
            (("grad", F(1)), ("count", F(1, 2)), ("noise", F(1)), ("factor", F(1)))),
+    unattained=("the mean term is Cauchy-Schwarz's bound, attained only where g aligns with the vector's mean; a "
+                "multi-stream mixing's gradient over streams that start as copies of one input is source-constant, "
+                "<g_k, x>, a direction the mixing's fixed column sums leave without effect, so nothing aligns g with "
+                "x (measured L^-1/2 below the exponent along depth, `hyper_residual`'s case). Where a use fails is "
+                "its primitive's `unattained_inputs`"),
     lean_identity=PROBABILITY + """
   (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
   (∀ c, MemLp (ξ c) 2) →

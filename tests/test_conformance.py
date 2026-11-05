@@ -226,22 +226,14 @@ def test_transformer_width_head_change_is_seen():
 @pytest.mark.usefixtures("one_thread")
 def test_final_gain_gradient_mean_bends_its_width_slope(batch):
     """`depth_read.FINAL_GAIN_MEAN` in the plain pre-norm transformer at 16 positions, vocab 64 (the AttnRes case's): the
-    final gain's measured gradient slope is its exponent plus the least-squares slope over the widths of 1/2 log(1 + R),
-    R = B T l^2 (1 - 1/V) / n from the engine's predicted logits RMS l (measured -1.26 / -1.50 for -1.25 / -1.49 at
-    held-out seeds); the exponent alone is outside the margin."""
-    from tensor_engine.torch_model import GraphModel, Shape
+    final gain's measured gradient slope is its exponent plus its derived bend (`depth_read.final_gain_bend`; measured
+    -1.26 / -1.50 for -1.25 / -1.49 at held-out seeds); the exponent alone is outside the margin."""
+    from tensor_engine.primitives.depth_read import final_gain_bend
     graph, base, seq, ratios = deep_transformer(modern=True), {**TRANSFORMER, "vocab": 64}, 16, (1, 2, 4, 8)
     checks = conformance(graph, ADAM, "width", ratios=ratios, base=base, base_depth={"stream": 2}, batch=batch,
                          seq=seq, seeds=8, gradient_scale="init")
     (check,) = (c for c in checks if (c.quantity, c.name) == ("param", "ln_f"))
-    d = derive_for(graph, ADAM, init_independent_of=("depth",))
-    rules = parameterize(d, ADAM)
-    bend = []
-    for ratio in ratios:
-        model = GraphModel(graph, d, rules, Shape(base, {"width": float(ratio), "depth": 1.0}, {"stream": 2}))
-        logits, n = model.predicted_rms(seq)["unembed"][0], model.ctx.numel(graph.tensors["ln_f"].dims)
-        bend.append(0.5 * math.log1p(batch * seq * logits ** 2 * (1 - 1 / base["vocab"]) / n))
-    expected = float(check.engine) + np.polyfit(np.log(ratios), bend, 1)[0]
+    expected = float(check.engine) + final_gain_bend(graph, ADAM, "ln_f", base, {"stream": 2}, batch, seq, ratios)
     margin = check.margin(validate.ERROR_RATE / 2)
     assert abs(check.measured - expected) < margin, (check, expected, margin)
     assert abs(check.measured - float(check.engine)) > margin, (check, margin)
@@ -723,18 +715,18 @@ def test_far_seeds_are_trimmed_only_on_the_side_a_stated_mechanism_explains(far,
     assert rate > 0.9 if fires else rate < 0.01
 
 
-def _shifted(changes):
-    """An `edit_rules` raising each (parameter, rule field)'s exponent by its shift along width."""
+def _shifted(changes, axis="width"):
+    """An `edit_rules` raising each (parameter, rule field)'s exponent by its shift along ``axis``."""
     def edit(rules):
         for (name, quantity), shift in changes.items():
-            rules[name] = replace(rules[name], **{quantity: getattr(rules[name], quantity) + Mono.of(width=shift)})
+            rules[name] = replace(rules[name], **{quantity: getattr(rules[name], quantity) + Mono.of(**{axis: shift})})
         return rules
     return edit
 
 
 def _fired(checks, allowance, prefix) -> list[str]:
-    """The powered failures (`validate.gate`) of the checks whose text starts with ``prefix``."""
-    return [f for f in validate.gate(checks, allowance)[0] if f.startswith(prefix)]
+    """The run's failures (`validate.fired`, at its full level) of the checks whose text starts with ``prefix``."""
+    return [f for f in validate.fired(checks, allowance) if f.startswith(prefix)]
 
 
 @pytest.mark.parametrize("shift", [Fraction(1, 2), Fraction(-1, 2)])
@@ -752,6 +744,42 @@ def test_a_lower_bound_fires_on_its_closed_side():
     checks = conformance(mlp(), opt, "width", **MLP_KWARGS, edit_rules=_shifted(shift))
     fired = _fired(checks, MLP_SIZES, "delta   W_h1 ")
     assert fired and "(lower bound)" in fired[0]
+
+
+def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
+    """`test_transformer_depth`'s run with every block parameter stepping L^+1 too fast: the stream's change, a derived
+    depth-sum upper bound (`bounds`), rises above its exponent, which fails."""
+    from tensor_engine.roles import blocks
+    graph = deep_transformer(modern=True)
+    block = {op.param.name for op in blocks(graph)["stream"].ops if op.param is not None}
+    checks = conformance(graph, ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER, base_depth={"stream": 2},
+                         batch=2, seq=8, seeds=DEPTH_SEEDS,
+                         edit_rules=_shifted({(name, "lr"): Fraction(1) for name in block}, "depth"))
+    fired = _fired(checks, DEPTH_SIZES, "delta   res_mlp ")
+    assert fired and "(upper bound)" in fired[0], validate.fired(checks, DEPTH_SIZES)
+
+
+def test_a_bounded_deviation_fires_beyond_its_offset():
+    """The pool case along compression with its values' multiplier r^+1 off: the logits' parameter gradient, a
+    deviation offset by its derived +1 (`Pool.conformance_case`), rises beyond the offset's band, which fails."""
+    case = _cases()["pool"]
+    checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
+                                edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
+                    case.deviations(), "compression")
+    fired = _fired(checks, case.allowance, "param   W_z ")
+    assert fired and "(lower deviation, offset +1.00)" in fired[0], validate.fired(checks, case.allowance)
+
+
+def test_a_multi_stream_mixing_s_own_gradient_is_a_derived_upper_bound():
+    """`COEFFICIENT_GRADIENT`'s unattained reading cuts the mixing's gradient alone (`HyperResidual.unattained_inputs`):
+    grad B is an upper bound along every axis; the write's (C) and a mix weight's (A) gradients are not."""
+    from tensor_engine.bounds import bounds
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    d = derive_for(conformance_graph(), ADAM, init_independent_of=())
+    for axis in ("width", "depth"):
+        found = bounds(d, d, axis, False)
+        assert found[("grad", "B")].side == UPPER
+        assert ("grad", "C") not in found and ("grad", "A") not in found
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
@@ -857,11 +885,11 @@ def test_routed_full_mean(kind, axis, opt):
     assert full_mean_gate(checks, case.allowance) == ([], [])
 
 
-@pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations))
+@pytest.mark.parametrize("kind", sorted(_cases()))
 def test_primitive_case_deviations_are_seen(kind):
     """Each deviation of a case is seen, beyond the allowance on its side, in some run of the case (`stale`)."""
     case = _cases()[kind]
-    assert stale([_case_checks(kind, axis, opt) for axis, opt in _runs(case)], case.deviations, case.allowance) == []
+    assert stale([_case_checks(kind, axis, opt) for axis, opt in _runs(case)], case.deviations(), case.allowance) == []
 
 
 # seeds of the fast routed run: the trimmed gate's need on route experts / Muon
@@ -874,7 +902,7 @@ def test_routed_experts_run_in_the_fast_tier():
     case = _cases()["route"]
     case = replace(case, kwargs=tuple((k, ROUTED_FAST_SEEDS if k == "seeds" else v) for k, v in case.kwargs))
     checks = case.measure("experts", MUON)
-    own = [d for d in case.deviations if d.rests_on in checks[0].stated and d.axis in (None, "experts")]
+    own = [d for d in case.deviations() if d.rests_on in checks[0].stated and d.axis in (None, "experts")]
     assert own and gate(checks, case.allowance) == ([], [])
     assert stale([checks], own, case.allowance) == []
 

@@ -203,8 +203,8 @@ class FeatureReduce(Primitive):
                                kwargs=(("ratios", (2, 8, 32)),
                                        ("base", {"in": 16, "width": 32, "groups": 2, "one": 1, "out": 8}),
                                        ("seq", 4), ("batch", 4), ("seeds", 10)),
-                               deviations=tuple(Deviation("param", name, "upper", slow)
-                                                for name in ("W_mean", "W_sum")))
+                               deviations=lambda: tuple(Deviation("param", name, "upper", slow)
+                                                        for name in ("W_mean", "W_sum")))
 
 
 # finite-size allowance (`validate.off`): widths 64-1024 through a reduction over two groups, whose subleading 1/n terms

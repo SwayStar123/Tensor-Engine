@@ -21,23 +21,22 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 1. **Wrong result.** None open: the init-law and Shampoo / SOAP rank items are fixed (`docs/done.md`; P0.5 (e)
    remains).
 2. **Overstated or silent.**
-   - MoE re-selection: the fast gate trims far seeds where `route.FIXED_SELECTION` is stated; the slow tier gates the
-     full mean (`validate.full_mean_gate`, bootstrap-t, 268 seeds). Left: the switching share is gated only to the
-     allowance (a doubled re-selection share, +0.34, fires 2%); derived switching terms would bound it tighter.
+   - MoE re-selection jumps a seed's slope by ~2. The fast gate trims far seeds where `route.FIXED_SELECTION` is stated;
+     the slow tier gates the full mean (`validate.full_mean_gate`, bootstrap-t, 268 seeds). Open: derived switching
+     terms (the switching share is capped at its measured size; a doubled share, +0.34, fires 2%); at the trim threshold
+     (granularity Muon `moe`) the kept set is unstable (bootstraps fire ~0.10 at 0.05).
    - The three-build check reads one power law over (low, high, high²/low) per width axis; a bend outside them, and
      a clamp past the traced depth, are stated (`traced_power_law`, `structural_depth`), not detected.
    - Drawn first steps read i.i.d. Gaussian rows and columns: Adafactor batch 8 `W_h1` 1.20 high (pinned,
-     `FACTORED_GAPS`; `step_constants.DRAWN_STEP` states it). Open: the rows' and columns' K-use norm law (entry kurtosis
-     plus the per-row / per-column weight scale the uses share) in the draw or a closed form.
+     `FACTORED_GAPS`, `step_constants.DRAWN_STEP`). Open: the rows' and columns' K-use norm law.
    - Finite-width terms `predicted_rms` omits, derived only in tests/test_executor.py: keys and values sharing their
-     input (+1/fan_in of the value energy, `_shared_input_ms`), the final norm's spread on a tied head's own logit
-     (approximate, `_own_row_approx`: E r^2 at its predicted value, not a floor). The final gain's gradient mean
-     (`depth_read.FINAL_GAIN_MEAN`) is a listed deviation; its crossover R = B T l^2 (1 - 1/V) / n is derivable for
-     the gate.
-   - The MoE router's Muon change above its exponent along experts (`route.ROUTER_RANK`: rank <= positions, at the
-     flat-spectrum edge) is a listed deviation; derive it in `bounds` through `calculus.read_rank` and its crossovers
-     once #111 (`cl-rank-auto`, task 64) lands (not on master at 2c87b333); `Stated.rank_one_lift` is likewise declared
-     on the assumption, not derived.
+     input (`_shared_input_ms`); a tied head's own logit under the final norm's spread (`_own_row_approx`, approximate:
+     its floor is master's 0.95).
+   - Measured, capped deviations (no derived size): MoE switching, member change and the router's Muon rank
+     (`route.ROUTER_RANK`: derive it through `calculus.read_rank` once #111 lands), granularity's expert changes,
+     AttnRes's first-step transient, the copy deficit. `Stated.rank_one_lift` is declared, not derived.
+   - The AttnRes profile's per-tensor signs are not derived (`depth_read.PROFILED` lists them; "downstream of the first
+     read" is the whole block).
    - The HDiT conformance (`experiments/coord_check_axes.py`) keeps 3 seeds unchecked against the power rule (too slow
      to measure on the cloud box).
 3. **Code smell.**

@@ -39,7 +39,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine.primitives.linear import POSITIONS
-from tensor_engine.primitives.route import MOE_BASE, ROUTER_RANK, SPREAD_ROUTING, moe_block, route
+from tensor_engine.primitives.route import MOE_BASE, ROUTER_RANK, ROUTER_RANK_CAP, SPREAD_ROUTING, moe_block, route
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import torch_ops
 from tensor_engine.primitives.linear import read_fans
@@ -1063,15 +1063,17 @@ def test_traced_param_groups_step_each_member():
 # seeds giving every check of a granularity run k se within the allowance (`validate.off`'s power rule), per optimizer
 GRANULARITY_SEEDS = {ADAM: powered_seeds(39), MUON: powered_seeds(31)}
 EXPERT_CHANGE = ("an open deviation along granularity, not covered by the theory: the routed output measures below "
-                 "the engine's exponent 0 (Adam 0.4, Muon 0.9), and under Muon the experts' changes (0.3-0.6), as at "
-                 "8x the positions per step (so not the rank regime); Muon's MoE output and residual follow (0.35 in "
-                 "the seeds without a re-selection, `route.FIXED_SELECTION`)")
-# the deviations along granularity, both optimizers' (the routed change) and Muon's alone
-GRANULARITY_DEVIATIONS = (Deviation("delta", "routed", UPPER, EXPERT_CHANGE),)
-MUON_GRANULARITY_DEVIATIONS = (*GRANULARITY_DEVIATIONS,
-                               *(Deviation("delta", name, UPPER, EXPERT_CHANGE)
-                                 for name in ("gate", "glu", "W_down", "moe", "res")),
-                               Deviation("delta", "scores", LOWER, ROUTER_RANK, rests_on=FLAT_SPECTRUM))
+                 "the engine's exponent 0 (Adam 0.38, Muon 0.94), and under Muon the experts' changes (0.28-0.62), as "
+                 "at 8x the positions per step (so not the rank regime); Muon's MoE output and residual follow (0.36-"
+                 "0.38 in the seeds without a re-selection, `route.FIXED_SELECTION`). Caps: measured, rounded up to a "
+                 "tenth, not derived")
+# the deviations along granularity, Adam's (the routed change) and Muon's
+GRANULARITY_DEVIATIONS = (Deviation("delta", "routed", UPPER, EXPERT_CHANGE, cap=0.4),)
+MUON_GRANULARITY_DEVIATIONS = (*(Deviation("delta", name, UPPER, EXPERT_CHANGE, cap=cap)
+                                 for name, cap in (("routed", 1.0), ("gate", 0.3), ("glu", 0.6), ("W_down", 0.7),
+                                                   ("moe", 0.4), ("res", 0.4))),
+                               Deviation("delta", "scores", LOWER, ROUTER_RANK, rests_on=FLAT_SPECTRUM,
+                                         cap=ROUTER_RANK_CAP))
 
 
 def _granularity_checks(optimizer):

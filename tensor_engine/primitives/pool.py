@@ -252,13 +252,14 @@ class Pool(Primitive):
                   "does not carry (parameter-gradient count lineage): +1 along compression (measured +0.8 to +1.3)")
         pooled = ("used at the T / r pooled positions, which compression shrinks: the use mean of their incoherent "
                   "gradients at init grows as (T / r)^-1/2, +1/2 (measured +0.5 to +0.7; the training reading is 0)")
+        offsets = {before: 1.0, pooled: 0.5}       # derived: r, and (T / r)^-1/2, along compression
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14)),
-                               deviations=tuple(Deviation("param", name, "lower", reason, axis="compression")
-                                                for name, reason in (
-                                                    ("W_in", before), ("W_v", before), ("W_v2", before),
-                                                    ("W_z", before), ("W_z2", before), ("pooled_bias", pooled),
-                                                    ("pooled_overlap_bias", pooled))))
+                               deviations=lambda: tuple(
+                                   Deviation("param", name, "lower", reason, axis="compression", offset=offsets[reason])
+                                   for name, reason in (("W_in", before), ("W_v", before), ("W_v2", before),
+                                                        ("W_z", before), ("W_z2", before), ("pooled_bias", pooled),
+                                                        ("pooled_overlap_bias", pooled))))
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):
