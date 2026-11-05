@@ -33,10 +33,15 @@ noncomputable def addκ (A : Finset String) (r : String → ℝ) : List Cert →
     (2 * (ca.hi + cb.hi), lo.map (·.1), max (max ca.N0 cb.N0) ((lo.map (·.2)).getD 0))
   | _ => (0, none, 0)
 
+/-- `add`'s law: a fourth moment bound `8 (Qa + Qb)` when both inputs have one (any laws, any dependence). -/
+def addLaw : List Cert → Law
+  | [ca, cb] => { q4 := (ca.law.q4.bind fun a => cb.law.q4.map fun b => 8 * (a + b)) }
+  | _ => {}
+
 /-- The node executes the sum of two inputs of the output's size with measurable entries, with `add`'s constants on
-    the ray and no pretrained part. -/
-def Pre.addDominant : Precond Ω := fun A r _ n μ ins od => ∃ va vb, ins.dims = [od, od] ∧ ins.vals = [va, vb] ∧
-  n.exec = addExec ∧ n.κ = addκ A r ∧ pretrainedShape n.op.p = false ∧
+    the ray and law, deterministic, and no pretrained part. -/
+def Pre.addDominant : Precond Ω := fun A r _ _ n μ ins od => ∃ va vb, ins.dims = [od, od] ∧ ins.vals = [va, vb] ∧
+  n.exec = addExec ∧ n.κ = addκ A r ∧ n.law = addLaw ∧ n.src = some [] ∧ pretrainedShape n.op.p = false ∧
   ∀ N j, AEStronglyMeasurable (fun ω => va N ω j) μ ∧ AEStronglyMeasurable (fun ω => vb N ω j) μ
 
 end TensorEngine.AbsInt
