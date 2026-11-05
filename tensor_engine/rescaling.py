@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import product
 from math import gcd, lcm, prod
-from typing import Iterable, Mapping
+from typing import Callable, Iterable, Mapping
 
 from .assumptions import ParamIssue, Stated
 from .exponents import ONE, Mono
@@ -85,13 +85,16 @@ def gauges(graph: Graph, optimizer, ignored: Iterable[str] = ()) -> list[Gauge]:
     return sorted(found, key=lambda g: g.params)
 
 
-def exact(graph: Graph, moved: Mapping[str, Mono]) -> bool:
-    """Whether rescaling each parameter by its ``moved`` scale leaves the loss exactly invariant along every axis: in
-    the span of the gauge directions, fixed-radius manifolds aside (the derivation's LP does not see them)."""
+def exact(graph: Graph) -> Callable[[Mapping[str, Mono]], bool]:
+    """The test whether rescaling each parameter by its ``moved`` scale leaves the loss exactly invariant along every
+    axis: in the span of the gauge directions, fixed-radius manifolds aside (the derivation's LP does not see them)."""
     names, constraints, _, _ = _sweep(graph, None)
     reduced, projected_out = _projected(graph, names, constraints, ())
-    return all(_spanned(reduced, [Fraction(0) if p in projected_out else moved.get(p, ONE).get(axis) for p in names])
-               for axis in {axis for m in moved.values() for axis in m.axes})
+
+    def test(moved: Mapping[str, Mono]) -> bool:
+        return all(_spanned(reduced, [Fraction(0) if p in projected_out else moved.get(p, ONE).get(axis)
+                                      for p in names]) for axis in {axis for m in moved.values() for axis in m.axes})
+    return test
 
 
 def _spanned(reduced: list[list[Fraction]], row: list[Fraction]) -> bool:

@@ -163,7 +163,7 @@ def test_the_projection_order_does_not_pick_the_point_on_the_orbit():
     for name, rule in query_first.items():
         assert [getattr(rule, f) for f in FIELDS] == [getattr(value_first[name], f) for f in FIELDS], name
     assert [getattr(query_first[VALUE], f) for f in FIELDS] == [getattr(query_first[Q], f) for f in FIELDS]
-    assert f"{EXCHANGE_MIDPOINT} {Q}, {VALUE}" in {s.name for s in d.stated}
+    assert f"{Q}, {VALUE}" in {s.statement.split(":")[0] for s in d.stated if s.name == EXCHANGE_MIDPOINT}
 
 
 @pytest.fixture(scope="module")

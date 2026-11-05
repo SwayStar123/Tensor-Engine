@@ -210,8 +210,9 @@ def test_an_op_that_does_not_carry_a_scale_is_its_read(kind, regime):
     assert rules(equal_depth(True, on_u=("relu", kind, "scale")), ADAM)[:3] == rules(graph, ADAM)[:3]
 
 
-def named(graph, optimizer, prefix):
-    return [s.name for s in derive_for(graph, optimizer).stated if s.name.startswith(prefix)]
+def named(graph, optimizer, name):
+    """The parameters each ``name`` statement of the derivation names (its text opens with them)."""
+    return [s.statement.split(":")[0] for s in derive_for(graph, optimizer).stated if s.name == name]
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -223,7 +224,7 @@ def test_swapped_operands_derive_the_same_rules(combine, optimizer):
     expected = rules(pair(combine), optimizer)
     assert rules(pair(combine, swap=True), optimizer) == expected
     assert expected[0]["U"] == expected[0]["W"]
-    assert named(pair(combine), optimizer, EXCHANGE_MIDPOINT) == ([f"{EXCHANGE_MIDPOINT} U, W"]
+    assert named(pair(combine), optimizer, EXCHANGE_MIDPOINT) == (["U, W"]
                                                                    if combine == "contract" else [])
 
 
@@ -234,7 +235,7 @@ def test_swapped_attention_scores_derive_the_same_rules(optimizer):
     expected = rules(scores(), optimizer)
     assert rules(scores(swap=True), optimizer) == expected
     assert expected[0]["q.weight"] == expected[0]["k.weight"]
-    assert named(scores(), optimizer, EXCHANGE_MIDPOINT) == [f"{EXCHANGE_MIDPOINT} k.weight, q.weight"]
+    assert named(scores(), optimizer, EXCHANGE_MIDPOINT) == ["k.weight, q.weight"]
     fused = parameterize(derive_for(fused_qkv(), optimizer), optimizer)["qkv.weight"]
     assert expected[0]["q.weight"][1] == fused.init_std
 
@@ -244,9 +245,9 @@ def test_a_tie_no_rescaling_exchanges_is_stated_not_split():
     (as it does without it), and the operand walk's choice is reported in both spellings, which derive different
     rules."""
     exchange = {"U": Mono.of(width=1), "W": Mono.of(width=-1)}
-    assert exact(pair("contract"), exchange) and not exact(pair("contract", coupled=True), exchange)
+    assert exact(pair("contract"))(exchange) and not exact(pair("contract", coupled=True))(exchange)
     for swap in (False, True):
         graph = pair("contract", swap, coupled=True)
-        assert named(graph, ADAM, ORDER_SELECTION) == [f"{ORDER_SELECTION} U, W"]
+        assert named(graph, ADAM, ORDER_SELECTION) == ["U, W"]
         assert not named(graph, ADAM, EXCHANGE_MIDPOINT)
     assert rules(pair("contract", coupled=True), ADAM)[0] != rules(pair("contract", True, coupled=True), ADAM)[0]

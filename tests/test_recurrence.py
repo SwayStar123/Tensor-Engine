@@ -483,10 +483,10 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
     pure = derive_for(graph, ADAM, Assumptions(desiderata=()))
     default = derive_for(graph, ADAM)
     assert pure.params == default.params and default.params["W_v"].sigma.get("seq") == -2 and not default.lazy()
-    assert [s.name for s in pure.stated if s.name.startswith(ORDER_SELECTION) and "W_v" in s.name]
+    assert [s for s in pure.stated if s.name == ORDER_SELECTION and "W_v" in s.statement.split(":")[0]]
     for desideratum in ("non_lazy", "nondegenerate"):
         alone = derive_for(graph, ADAM, Assumptions(desiderata=(desideratum,)))
-        assert alone.params == default.params and not any(s.name.startswith(ORDER_SELECTION) for s in alone.stated)
+        assert alone.params == default.params and not any(s.name == ORDER_SELECTION for s in alone.stated)
     first = derive_for(graph, ADAM, Assumptions(desiderata=()), init={"W_v": Mono.of(seq=-1)})
     assert set(first.lazy()) == {"decay"} and first.params["W_decay"].sigma.get("seq") == -1
     assert any(issue.startswith("degenerate: act decay reads its input W_decay") for issue in first.issues)

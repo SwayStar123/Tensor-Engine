@@ -346,6 +346,11 @@ ASSUMPTION_DISPOSITIONS = {
     "previous-solve fixed point": ("solver approximation, not proved — the final solve's `solve.Frozen` rows read "
                                    "saturation divisors and trained scales at the previous solve's value; the fixed "
                                    "point is self-consistent, not shown maximal or start-independent (todo P0.10 (b))"),
+    "exchange midpoint": ("solver choice, exact — a tie class only the operand walk ranks, whose orders differ by an "
+                          "exact rescaling of the loss (`rescaling.exact`), is taken at the mean of their solutions "
+                          "(`solve._order_choices`): the gauge point no spelling picks"),
+    "order selection": ("solver choice, stated, not derived — an order within a depth (operand walk or read counts) "
+                        "picks between points no rescaling of the loss relates (`solve._order_choices`)"),
     "broadcast gradient mean at " + PREFIX_MARK: ("loss/data statistic — a broadcast parameter's summed-gradient mean "
                                                   "the graph does not force (`provenance.broadcast_parameter_means`)"),
     "centred stationary response": "user declaration — the fixed-memory stationary response is centred (`sde.StationaryResponse.CENTRED`)",

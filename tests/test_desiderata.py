@@ -304,8 +304,8 @@ def test_an_unbounded_desiderata_solve_is_not_reported_as_infeasible(monkeypatch
 def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
     derived = derive_for(graph, ADAM)
-    assert derived.params["q_norm"].sigma == Mono.of()
-    assert derived.params["k_norm"].sigma == Mono.of(depth=F(-1, 2))
+    # q_norm c, k_norm / c is exact: their exchange is split equally (the order once gave q_norm 1, k_norm L^-1/2)
+    assert derived.params["q_norm"].sigma == derived.params["k_norm"].sigma == Mono.of(depth=F(-1, 4))
     assert derived.forward["scores"] == Mono.of(depth=F(-1, 2))
     rules = parameterize(derived, ADAM)
     assert [(derived.params[name].mu, rules[name].eps) for name in ("W_q", "W_k")] == [
@@ -335,7 +335,7 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     depth = next(c for c in derived.certificates if c.label == "depth" and c.point)
     q_sigma, k_sigma = (depth.names.index(f"sigma[{name}_norm]") for name in "qk")
     q_mu, k_mu = (depth.names.index(f"mu[{name}_norm]") for name in "qk")
-    assert [depth.point[i] for i in (q_sigma, q_mu, k_sigma, k_mu)] == [F(0), F(0), F(-1, 2), F(-1, 2)]
+    assert [depth.point[i] for i in (q_sigma, q_mu, k_sigma, k_mu)] == [F(-1, 4)] * 4     # the exchange's midpoint
     assert [depth.objectives.index(i) for i in (q_sigma, q_mu, k_sigma, k_mu)] == [8, 9, 10, 11]
 
     rejected = next(c for c in derived.certificates if c.label == "depth" and not c.point)
@@ -501,10 +501,10 @@ def _search_leaves(node):
 @pytest.mark.parametrize("stream,qk_norm,decisive", [
     ("normalized", True, NORMALIZED_DECISIVE),
     ("normalized", False, NORMALIZED_DECISIVE),
-    ("prenorm", True, {
+    ("prenorm", True, {     # the attention branch's instance (its q / k norms at their exchange midpoint)
         "stream stream's grown-map change is O(1) per step",
-        "residual op 'res_mlp' has imposed scale on input 1 (parameters 'W_down', 'W_up', 'ln_mlp')",
-        "ln_mlp's own change is not below its init scale",
+        "residual op 'res_attn' has imposed scale on input 1 (parameters 'W_o', 'W_v', 'ln_attn')",
+        "ln_attn's own change is not below its init scale",
     }),
 ])
 def test_half_depth_attention_tradeoff_is_structural(stream, qk_norm, decisive):
