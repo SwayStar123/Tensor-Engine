@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from tensor_engine import MUON, Mono, Sphere, derive_for, parameterize
-from tensor_engine.calculus import Orthogonal, executed_transforms, transform_rule_data
+from tensor_engine.calculus import Momentum, Orthogonal, executed_transforms, transform_rule_data
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo import models as M
@@ -309,7 +309,7 @@ def test_grouped_heads_crossover_settles_to_the_engines_exponent():
     assert not check.exceeds(0.1), check
 
 
-SLOW_MOMENTUM = [pytest.param(Orthogonal(memory_class="slow"), id="muon")] + [
+SLOW_MOMENTUM = [pytest.param(Orthogonal(memory_class="slow", form=form), id=f"muon-{form.value}") for form in Momentum] + [
     pytest.param(Dual(kind=kind, memory_class="slow"), id=f"dual-{kind}") for kind in ("spectral", "columns", "rows", "sign")]
 
 

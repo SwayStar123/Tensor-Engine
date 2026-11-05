@@ -11,6 +11,7 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            derive_for, parameterize)
 from tensor_engine.calculus import (Chain, Elementwise, Grafted, Identity, MemoryClass, MemoryClocks, Momentum,
                                     Orthogonal, TransformRuleData, executed_transforms, transform_rule_data)
+from tensor_engine import calculus
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.linear_filter import Filter
@@ -933,6 +934,14 @@ def test_bias_corrected_flag_matches_execution(transform):
             out = transform.execute(g, state, t, (beta1, 0.99), 1e-12, weight=torch.ones_like(g))
         outputs.append(out)
     assert torch.allclose(outputs[0], outputs[1]) == transform.bias_corrected
+
+
+@pytest.fixture(autouse=True)
+def _transform_registry():
+    """`_sgd_filtered` defines Transform subclasses, which register globally: restore the registry after each test."""
+    saved = list(calculus._TRANSFORMS)
+    yield
+    calculus._TRANSFORMS[:] = saved
 
 
 def _sgd_filtered(coefficients):
