@@ -3764,8 +3764,8 @@ def _reach(d: Derivation, axis: str) -> dict:
     the crossover's direction is read from. A raised sweep that does not settle within PROBE_SWEEPS gives the sign of
     the rows' response only (`crossover.reach`, ``diverging``). The premises are stated (`crossover.CROSSOVER_PROBE`,
     recorded in ``d.stated``). Where another probe's sweep fails or does not settle, the crossover reaches the rows of
-    its `_rests_on` closure, mixed; so do all, where the unprobed sweep does not settle. The sweep re-run unprobed must
-    give the derivation's rows on the ray."""
+    its `_rests_on` closure, mixed; so do all, where the unprobed sweep does not settle (`Reach.why` says which). The
+    sweep re-run unprobed must give the derivation's rows on the ray."""
     found = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if c.axis == axis))
     if not found:
         return {}
@@ -3774,7 +3774,8 @@ def _reach(d: Derivation, axis: str) -> dict:
     along = along_axis(d, axis)
     base, settled = _probed_rows(along, None)
     if not settled:
-        return {key: tuple(crossover.Reach(c, crossover.MIXED, None) for c in cs if c.axis == axis)
+        why = f"the derivation's sweep re-run on the ray does not settle within {MAX_STREAM_ITERATIONS} sweeps"
+        return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c.axis == axis)
                 for key, cs in d.crossovers.items() if any(c.axis == axis for c in cs)}
     derived = {(q, name): None if v is None else v.at(ray)
                for q, by in (("forward", d.forward), ("delta", d.delta)) for name, v in by.items()}
@@ -3783,17 +3784,22 @@ def _reach(d: Derivation, axis: str) -> dict:
     out: dict = {}
     for c in found:
         carried = {(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}
-        probes = []
-        for share in (crossover.PROBE, -crossover.PROBE, Fraction(1)):
+        probes, failed = [], []
+        for share, side in ((crossover.PROBE, "lowered"), (-crossover.PROBE, "raised"), (Fraction(1), "whole-gap")):
             try:
-                probes.append(_probed_rows(along, (carried, share), PROBE_SWEEPS))
-            except (DerivationError, ScaleTooComplex):
-                probes.append(None)
-        (lowered, low_settled), (raised, raised_settled), (far, far_settled) = (p or (None, False) for p in probes)
+                rows, settled = _probed_rows(along, (carried, share), PROBE_SWEEPS)
+            except (DerivationError, ScaleTooComplex) as error:
+                rows, settled = None, False
+                failed.append(f"its {side} probe's sweep fails ({error})")
+            if rows is not None and not settled and share > 0:
+                failed.append(f"its {side} probe's sweep does not settle within {PROBE_SWEEPS} sweeps")
+            probes.append((rows, settled))
+        (lowered, _), (raised, raised_settled), (far, _) = probes
         diverging = raised is not None and not raised_settled
         for key, slope in base.items():
-            if not (low_settled and far_settled and raised is not None):
-                reached = crossover.Reach(c, crossover.MIXED, None) if c in d.crossovers.get(key, ()) else None
+            if failed:
+                reached = (crossover.Reach(c, crossover.MIXED, None, "; ".join(failed))
+                           if c in d.crossovers.get(key, ()) else None)
             else:
                 reached = crossover.reach(c, slope, lowered[key], raised[key], far[key], diverging)
             if reached is not None:

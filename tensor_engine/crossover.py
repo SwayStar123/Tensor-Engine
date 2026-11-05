@@ -105,10 +105,15 @@ class Reach:
     """A crossover reaching a row (`Derivation.crossover_reach`): its dropped term ``direction`` "lowers" or "raises"
     the row's local slope along the crossover's axis, or moves it both ways ("mixed": no one-sided reading).
     ``coefficient``: d(row exponent) / d(claim's value exponent) along the axis, on the side that moves it (None:
-    mixed, or not derived, `reach`)."""
+    mixed, or not derived, `reach`). ``why``: the cause, where it is mixed or its coefficient is not derived."""
     crossover: Crossover
     direction: str
     coefficient: Fraction | None
+    why: str | None = None
+
+    def __post_init__(self):
+        if (self.direction == MIXED or self.coefficient is None) != (self.why is not None):
+            raise ValueError(f"a reach states why exactly where it is mixed or has no coefficient: {self}")
 
     def law(self) -> tuple[Fraction, Fraction]:
         """(q, g) of the row's two-term law RMS^q = a r^(q e) + b r^(q (e - g)): the claim's power-p sum of terms
@@ -150,17 +155,24 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
     is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`), so ``raised`` gives only the
     sign of the response and the coefficient is not derived."""
     if base is None or None in (lowered, raised, far):
-        return None if (base, lowered, raised, far) == (None,) * 4 else Reach(target, MIXED, None)
+        if (base, lowered, raised, far) == (None,) * 4:
+            return None
+        return Reach(target, MIXED, None, "it changes under some probes of the claim and not under others")
     step = PROBE * (target.leading - target.dropped)
     down, up = (base - lowered) / step, (raised - base) / step
     if down == up == far - base == 0:
         return None
-    coefficient = None if diverging or (down and up and down != up) else down or up
+    why = (f"the raised probe's sweep does not settle (a tie at a gain-1 fixed point), so its response {up} there "
+           "gives the sign only" if diverging
+           else f"a breakpoint: the probes move it by {down} lowered and {up} raised per unit of the claim"
+           if down and up and down != up else None)
+    coefficient = None if why else down or up
     if down >= 0 and up >= 0 and max(down, up) > 0 and far <= base:
-        return Reach(target, LOWERS, coefficient)
+        return Reach(target, LOWERS, coefficient, why)
     if down <= 0 and up <= 0 and min(down, up) < 0 and far >= base:
-        return Reach(target, RAISES, coefficient)
-    return Reach(target, MIXED, None)
+        return Reach(target, RAISES, coefficient, why)
+    return Reach(target, MIXED, None, f"the probes move it both ways: by {down} lowered and {up} raised per unit of "
+                                      f"the claim, by {far - base} with the whole gap lowered")
 
 
 @dataclass(frozen=True)

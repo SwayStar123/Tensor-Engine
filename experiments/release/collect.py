@@ -458,7 +458,7 @@ def _coord_result(directory, arch):
     path, count_path = directory / f"{arch}.json", directory / f"{arch}.count.json"
     count = json.loads(count_path.read_text()) if count_path.exists() else None
     if count is not None and count["seeds"] is None:
-        return {"passed": False, "reason": f"{arch}: the pilot supports no seed count"}
+        return {"passed": False, "reason": f"{arch}: the pilot supports no seed count: {'; '.join(count['reasons'])}"}
     if not path.exists():
         return None
     result = json.loads(path.read_text())
@@ -514,7 +514,7 @@ def gate_rows(stage, root, runs, output):
                 "or raise (≥ e − 0.15) them, with the law they declare fitting the seeds and its leading term "
                 "significantly positive; engine module_conformance within 0.4 on both models; undetermined: "
                 + "; ".join(
-                    f"{row['arch']} {item['arm']} {item['quantity']} {item['tensor']}"
+                    f"{row['arch']} {item['arm']} {item['quantity']} {item['tensor']} ({item['undetermined']})"
                     for row in coords
                     if row is not None
                     for item in row.get("criteria", [])

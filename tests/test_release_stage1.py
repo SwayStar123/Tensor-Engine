@@ -16,7 +16,9 @@ from experiments.models.deepseek import DeepSeekV41, Dims, MoE, STREAMS
 from experiments.release import arms, check_env, collect, coord, sweep
 from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
-from tensor_engine import ADAM, SGD, Mono, crossover
+from experiments.release.seeds import seed_count
+from tensor_engine import ADAM, SGD, Mono, crossover, solve
+from tensor_engine.errors import DerivationError
 from tensor_engine.validate import Check
 
 GATE_WIDTHS = (128, 256, 512, 1024)      # PROTOCOL 1a.1's registered llama widths
@@ -405,20 +407,72 @@ def test_coord_compares_a_row_its_crossovers_raise_one_sided_below():
     assert vanishing["slope_holds"] is True and vanishing["passed"] is False
 
 
-@pytest.mark.parametrize("case, reason", [("mixed", "both ways"), ("both", "lower and raise"),
-                                          ("underived", "coefficient")])
+@pytest.mark.parametrize("case, reason", [
+    ("mixed", "no one-sided reading along width: {} (the probes move it both ways: by 1 lowered and -1 raised per unit "
+              "of the claim, by -1 with the whole gap lowered)"),
+    ("both", "lower and raise"),
+    ("breakpoint", "not derived, so neither is its law: {} (a breakpoint: the probes move it by 1 lowered and 2 raised "
+                   "per unit of the claim)"),
+    ("diverging", "not derived, so neither is its law: {} (the raised probe's sweep does not settle (a tie at a gain-1 "
+                  "fixed point), so its response 5 there gives the sign only)")])
 def test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined(case, reason):
     """A crossover moving the row's slope both ways (`crossover.MIXED`), crossovers lowering and raising it, or one
-    whose coefficient is not derived give no one-sided reading or law: undetermined, naming them."""
+    whose coefficient is not derived (a breakpoint, a diverging raised sweep) give no one-sided reading or law:
+    undetermined, naming each crossover with its cause (`crossover.reach`)."""
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     (first, *_) = derivation.crossover_reach("width")[key]
-    reaches = {"mixed": (crossover.Reach(first.crossover, crossover.MIXED, None),),
-               "both": (first, crossover.Reach(first.crossover, crossover.RAISES, Fraction(-1, 2))),
-               "underived": (crossover.Reach(first.crossover, crossover.LOWERS, None),)}[case]
+    c = first.crossover
+    step = crossover.PROBE * (c.leading - c.dropped)
+    reaches = {"mixed": (crossover.reach(c, 0, -step, -step, -1),),
+               "both": (first, crossover.Reach(c, crossover.RAISES, Fraction(-1, 2))),
+               "breakpoint": (crossover.reach(c, 0, -step, 2 * step, -1),),
+               "diverging": (crossover.reach(c, 0, 0, 5 * step, 0, diverging=True),)}[case]
     row = _slope_criteria("mup", _reached(derivation, key, *reaches), key, 1.0)
-    assert row["passed"] is False and row["predicted"] is None and str(first.crossover) in row["undetermined"]
-    assert reason in row["undetermined"]
+    assert row["passed"] is False and row["predicted"] is None and str(c) in row["undetermined"]
+    assert reason.format(c) in row["undetermined"]
+
+
+def test_a_diverging_raised_probe_names_its_cause_in_the_gate_and_the_seed_count(monkeypatch):
+    """The probe as run: a raised sweep that does not settle (`solve.PROBE_SWEEPS`) leaves the logits' change
+    without a coefficient; coord's row and seeds.py's refusal name the crossovers and the cause."""
+    probed = solve._probed_rows
+
+    def unsettled_raise(along, probe, sweeps=None):
+        rows, settled = probed(along, probe, sweeps)
+        return rows, settled and (probe is None or probe[1] > 0)
+
+    monkeypatch.setattr(solve, "_probed_rows", unsettled_raise)
+    derivation = _derivation("mup")[1]
+    key = ("delta", "out.weight")
+    found = derivation.crossover_reach("width")[key]
+    assert found and all(r.coefficient is None and "does not settle" in r.why for r in found)
+    row = _slope_criteria("mup", derivation, key, 1.0)
+    assert all(f"{r.crossover} ({r.why})" in row["undetermined"] for r in found)
+    _, reasons = seed_count([{**row, "arm": "mup", "reported": False}])
+    assert any(row["undetermined"] in reason for reason in reasons)
+
+
+@pytest.mark.parametrize("failure", ["fails", "does not settle"])
+def test_a_failing_or_unsettled_probe_leaves_its_rows_mixed_naming_the_probe(monkeypatch, failure):
+    probed = solve._probed_rows
+
+    def failing_whole_gap(along, probe, sweeps=None):
+        rows, settled = probed(along, probe, sweeps)
+        if probe is None or probe[1] != 1:
+            return rows, settled
+        if failure == "fails":
+            raise DerivationError("a test failure")
+        return rows, False
+
+    monkeypatch.setattr(solve, "_probed_rows", failing_whole_gap)
+    derivation = _derivation("mup")[1]
+    key = ("delta", "out.weight")
+    why = ("its whole-gap probe's sweep fails (a test failure)" if failure == "fails"
+           else f"its whole-gap probe's sweep does not settle within {solve.PROBE_SWEEPS} sweeps")
+    found = derivation.crossover_reach("width")[key]
+    assert found and all((r.direction, r.why) == (crossover.MIXED, why) for r in found)
+    assert why in _slope_criteria("mup", derivation, key, 1.0)["undetermined"]
 
 
 def test_coord_keeps_the_two_sided_check_for_a_row_without_crossovers():

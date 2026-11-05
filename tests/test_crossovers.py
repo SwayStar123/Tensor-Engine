@@ -196,9 +196,12 @@ def test_reach_reads_the_direction_off_the_probes():
     assert reach(c, 0, step / 2, -step / 2, 1) == Reach(c, RAISES, Fraction(-1, 2))
     assert reach(c, 0, 0, step, 0) == Reach(c, LOWERS, 1)        # a tie: lowering one branch keeps the max
     assert reach(c, 0, 0, 0, 0) is None and reach(c, None, None, None, None) is None
-    assert reach(c, 0, -step, -step, -1).direction == MIXED      # lowered and raised both lower it
+    assert reach(c, 0, -step, -step, -1) == Reach(      # lowered and raised both lower it
+        c, MIXED, None, "the probes move it both ways: by 1 lowered and -1 raised per unit of the claim, by -1 with the "
+                        "whole gap lowered")
     assert reach(c, 0, -step, step, 1).direction == MIXED        # lowered by the whole gap, it rises
-    assert reach(c, 0, None, step, 0).direction == MIXED
+    assert reach(c, 0, None, step, 0) == Reach(c, MIXED, None, "it changes under some probes of the claim and not "
+                                                               "under others")
 
 
 def test_reach_derives_no_coefficient_where_the_probes_sides_differ():
@@ -207,9 +210,18 @@ def test_reach_derives_no_coefficient_where_the_probes_sides_differ():
     theirs."""
     c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     step = PROBE * (c.leading - c.dropped)
-    assert reach(c, 0, -step, 2 * step, -1) == Reach(c, LOWERS, None)
-    assert reach(c, 0, 2 * step, -step, 1) == Reach(c, RAISES, None)
+    assert reach(c, 0, -step, 2 * step, -1) == Reach(
+        c, LOWERS, None, "a breakpoint: the probes move it by 1 lowered and 2 raised per unit of the claim")
+    assert reach(c, 0, 2 * step, -step, 1) == Reach(
+        c, RAISES, None, "a breakpoint: the probes move it by -2 lowered and -1 raised per unit of the claim")
     assert reach(c, 0, -2 * step, 2 * step, -1) == Reach(c, LOWERS, 2)
+
+
+def test_a_reach_states_why_exactly_where_it_derives_no_one_sided_law():
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    for direction, coefficient, why in ((MIXED, None, None), (LOWERS, None, None), (LOWERS, 1, "a cause")):
+        with pytest.raises(ValueError, match="states why"):
+            Reach(c, direction, coefficient, why)
 
 
 def test_reach_refuses_rows_that_are_not_its_sweeps():
@@ -226,9 +238,11 @@ def test_a_raise_that_does_not_settle_gives_the_sign_only():
     claim, but whether the raised side's slope matches the lowered one's is unknown, so no coefficient is derived."""
     c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     step = PROBE * (c.leading - c.dropped)
-    assert reach(c, 0, 0, 5 * step, 0, diverging=True) == Reach(c, LOWERS, None)
-    assert reach(c, 0, -step, 5 * step, -1, diverging=True) == Reach(c, LOWERS, None)
-    assert reach(c, 0, step, -5 * step, 1, diverging=True) == Reach(c, RAISES, None)
+    diverging = "the raised probe's sweep does not settle (a tie at a gain-1 fixed point), so its response {} there " \
+                "gives the sign only"
+    assert reach(c, 0, 0, 5 * step, 0, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
+    assert reach(c, 0, -step, 5 * step, -1, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
+    assert reach(c, 0, step, -5 * step, 1, diverging=True) == Reach(c, RAISES, None, diverging.format(-5))
 
 
 def test_the_reach_states_its_probe():

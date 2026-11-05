@@ -334,6 +334,12 @@ def _gate_status(stage, root, number):
     return line.split("**")[1]
 
 
+def _gate_line(root):
+    """Gate 1a.1's line of `collect`'s summary."""
+    return next(line for line in (collect.collect("1a", root) / "summary.md").read_text().splitlines()
+                if line.startswith("| 1a.1 "))
+
+
 def _coord_result(arms=("sp", "mup", "engine")):
     """A coord JSON as coord.main writes it: every arm's forward and delta rows of the stream and the logits."""
     rows = [{"arm": arm, "quantity": quantity, "tensor": tensor, "predicted": 0.0, "measured": 0.01,
@@ -386,6 +392,16 @@ def test_gate_1a1_fails_a_pilot_that_supports_no_seed_count_and_misses_without_e
     assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"    # neither llama file exists
     (tmp_path / "coord" / "llama.count.json").write_text(json.dumps({"seeds": None, "reasons": ["a = 0.0"]}))
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"    # the chain ended at the count: no coord JSON follows
+    assert "llama: the pilot supports no seed count: a = 0.0" in _gate_line(tmp_path)
+
+
+def test_gate_1a1_names_each_undetermined_row_with_its_cause(tmp_path):
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    result = _coord_result()
+    result["criteria"][0].update(passed=False, undetermined="a cause")
+    _write_coord(tmp_path, "llama", {**result, "passed": False})
+    row = result["criteria"][0]
+    assert f"llama {row['arm']} {row['quantity']} {row['tensor']} (a cause)" in _gate_line(tmp_path)
 
 
 def test_gate_1a1_does_not_let_a_supported_count_stand_in_for_the_gate_run(tmp_path):
@@ -408,8 +424,7 @@ def test_gate_1a1_fails_a_result_not_the_gate_on_a_gpu_and_says_why(tmp_path, ch
     _write_coord(tmp_path, "deepseek", _coord_result())
     _write_coord(tmp_path, "llama", {**_coord_result(), **changes})
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
-    line = next(line for line in (collect.collect("1a", tmp_path) / "summary.md").read_text().splitlines()
-                if line.startswith("| 1a.1 "))
+    line = _gate_line(tmp_path)
     kind, device = changes.get("kind", "gate"), changes.get("device", "cuda")
     assert f"llama: not the gate on a GPU (kind {kind}, device {device})" in line
     _write_coord(tmp_path, "llama", {**_coord_result(), "device": "cuda:0"})
