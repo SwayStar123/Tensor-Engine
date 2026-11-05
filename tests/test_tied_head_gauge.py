@@ -21,7 +21,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.errors import DerivationError
 from tensor_engine.rescaling import MAX_HELD_COMBINATIONS, NoPlacement, placements
 from tensor_engine.sde import Undetermined
-from tests.slope_null import band, lowered, slopes
+from tests.slope_null import Mean, lowered, predicted, slopes
 from tests.test_lint_gauge import attention
 
 V, T = 2, 4     # two tokens: the logits' self term (Theta(1)) dominates their random part (n^(-1/2)) at these widths
@@ -296,7 +296,7 @@ def measured(model, rules=None):
 
 
 def test_measured_gauge_equivalence(float64):
-    """On the module at widths 16..128 (four seed sets, band = 3 sd of their mean): the absorbed and the `free=` rules
+    """On the module at widths 16..128 (the calibrated seed-set band): the absorbed and the `free=` rules
     give the same logits, seed by seed, at the engine's exponents; the final norm's output and gain gradient move by
     the placement's n^-1 between them, as derived. A wrong rule (the gain at its free-rule init and lr, no multiplier)
     puts the logits outside the band."""
@@ -308,12 +308,16 @@ def test_measured_gauge_equivalence(float64):
         engine, values = absorbed[quantity, logits]
         assert engine == freed[quantity, logits][0]
         np.testing.assert_allclose(values, freed[quantity, logits][1], rtol=1e-9)
-        assert abs(values.mean() - float(engine)) <= band(values)
+        assert Mean.of(values).within(engine)
     for key in (("delta", norm), ("param", "norm.weight"), ("param", "norm.bias")):
         for engine, values in (absorbed[key], freed[key]):
-            assert abs(values.mean() - float(engine)) <= band(values), key
-    rules, free_rules = (parameterize(derive_for(t.graph, ADAM), ADAM) for t in (default, free))
-    wrong = measured(default, {**rules, "norm.weight": free_rules["norm.weight"], "norm.bias": free_rules["norm.bias"]})
+            assert Mean.of(values).within(engine), key
+    d, e = (derive_for(t.graph, ADAM) for t in (default, free))
+    rules, free_rules = parameterize(d, ADAM), parameterize(e, ADAM)
+    gain = ("norm.weight", "norm.bias")
+    assert all(rules[name].multiplier == free_rules[name].multiplier for name in gain)   # the free rule's scales run
+    wrong = measured(default, {**rules, **{name: free_rules[name] for name in gain}})
+    at = predicted(d, {name: e.scales[name] for name in gain})
     for quantity in ("forward", "delta"):
         engine, values = wrong[quantity, logits]
-        assert abs(values.mean() - float(engine)) > band(values)
+        assert Mean.of(values).rejects(engine, at=at[quantity, logits]), (quantity, engine, values)
