@@ -48,7 +48,7 @@ def ray(kind: str) -> tuple[int, int]:
         raise ValueError(f"unknown path {kind!r}")
     p, q = int(exponents[0]), int(exponents[1])
     if p + q == 0:
-        raise ValueError(f"path {kind!r} holds tokens fixed (p + q = 0): use fixed_tokens")
+        raise ValueError(f"path {kind!r} has p + q = 0: no ray moves along it (use fixed_tokens for B up, K down)")
     return p, q
 
 

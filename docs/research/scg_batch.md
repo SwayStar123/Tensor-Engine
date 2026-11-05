@@ -90,7 +90,7 @@ Engine gaps and bugs found on the way (no paper counterpart: the paper has no sl
 
 | # | issue | class | reason |
 |---|---|---|---|
-| M9 | the β1 check sits only in `_filter_gain`, gated off for output (0, 0) without damping (sde.py:558): a slow step with no gain test is derived unchecked (slow Lion's filter tails at β2) | engine gap | slow Muon / `Dual` executing a constant 0.95 is fixed; a rule-data override (`transform_rule_data(Dual(kind="sign"), memory_class="slow")`) still derives slow sign unchecked while executing the transform's own fixed class, covered by the same todo SCG line; the check for every non-fixed class is not a few lines |
+| M9 | the β1 check sits only in `_filter_gain`, gated off for output (0, 0) without damping (sde.py:558): a slow step with no gain test is derived unchecked (slow Lion's filter tails at β2) | engine gap | slow Muon / `Dual` executing a constant 0.95 is fixed (slow `Dual(sign)` is now β1-geometric); the unchecked cases left are slow Lion (`Elementwise`, β2 tail) and a rule-data override (`transform_rule_data(Dual(kind="sign"), memory_class="slow")`), which declares slow while executing the transform's own fixed class; same todo SCG line; the check for every non-fixed class is not a few lines |
 
 ## 5. The tightened family and w *(derived here)*
 

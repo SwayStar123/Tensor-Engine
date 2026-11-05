@@ -39,7 +39,7 @@ at B = 1); Holm (0.05) over all verdicts.
 - B = 64 (brute force; the estimator has no shown power there): fixed K^−0.52, B^+0.36, fixed tokens B^−0.80 (both
   families); the paper's determined +1 at fixed tokens is rejected (Holm) against the Lion band 0.227 there.
 - β optima are measured at the engine's slow lr (B/D), which A3 flags in the fixed family. With the paper's full
-  constants its B-path and fixed-token exponents are constant-sensitive; its K-path −2/3 is robust in the fixed problem.
+  constants only its fixed-token exponent stays constant-sensitive (2/3 vs 1); its K-path −2/3 is robust in the fixed problem.
 A test of the clocks as loss-optimal rules, not of the paper's theorem. The fixed-problem ≈ B^1/2 K^-1/2 at B = 1 is an
 open engine finding beside A3 / A5. Slow Muon was not measured.
 
