@@ -31,12 +31,15 @@ CONVENTIONS = ("Ray N ≥ 1. An init certificate (e; lo, hi, N0) is `AbsInt.Hold
                "hi Σ_c N^(k e_c) beyond N0 (lo only when two-sided). An input's change certificate is (e_c; hi_Δ, "
                "lo_Δ, N0_Δ) at order k. Every certificate bounds an expectation only (the expected mean square or "
                "moment): a lower bound does not imply non-collapse in probability. An init certificate also carries a "
-               "law (`LawHolds`, beyond N0, each part optional): q4 Q, E ms(x)² ≤ Q N^(4ξ); gmix T, entry i has law "
-               "∫ N(0, v) dρ_i(v) (a centred Gaussian scale mixture) with E_ρi v² ≤ T N^(2ξ) E_ρi v. And its deps "
-               "(`DepsHold`): the named random draws it is a measurable function of; under `Sources` the joins of "
-               "disjoint sets of draws are independent, so tensors with disjoint deps are independent. A node's own "
-               "draws (`src`, e.g. its weight p) are fresh when absent from every input's deps; its deps are its own "
-               "draws and its inputs'. A change certificate carries neither. \"Given G\": conditionally on a "
+               "law (`LawHolds`, beyond N0, each part optional): m4 M, the entry fourth moment: dmom_4(x) integrable "
+               "and E dmom_4(x) ≤ M N^(4ξ) (so E ms(x)² ≤ M N^(4ξ)); gmix T, entry i has law ∫ N(0, v) dρ_i(v) (a "
+               "centred Gaussian scale mixture) with E_ρi v² ≤ T N^(2ξ) E_ρi v. The effective m4 is m4, or 3 T⁺ hi "
+               "from gmix (E x_i⁴ = 3 E_ρi v², T⁺ = max(T, 0)). And its deps (`DepsHold`): the named random draws it "
+               "is a measurable function of; under `Sources` the joins of disjoint sets of draws are independent, so "
+               "tensors with disjoint deps are independent. A node's own draws (`src`: its parameter's random init, "
+               "e.g. its weight p) are fresh when absent from every input's deps; its deps are its own draws and its "
+               "inputs'; a non-parameter draw (a dropout mask) is refused: deps none there and downstream. A change "
+               "certificate carries neither. \"Given G\": conditionally on a "
                "sub-σ-algebra G, the quantities named with it (A, B) G-measurable. Every precondition also "
                "has: the law a probability measure, the node's parameter with no pretrained grown part, the "
                "output nonempty beyond N0, entries measurable, and the rule's lookups (structure, rank, gains) "
@@ -53,16 +56,46 @@ FACTS = {
                   "conditional independence given a shared input), or of a weight already in its input's deps",
     "as_bound": "an almost-sure bound on an input (a conditional variance, a range, a norm window, column sums): "
                 "certificates bound expectations, gmix a moment ratio",
-    "small_ball": "a lower-tail bound P(ms(x) < θ E ms x) ≤ δ(θ) with δ small (q4 gives only Paley–Zygmund's "
-                  "δ = 1 − (1 − θ)² lo_x²/Q)",
+    "small_ball": "a lower-tail bound P(ms(x) < θ E ms x) ≤ δ(θ) with δ small (m4 gives only Paley–Zygmund's "
+                  "δ = 1 − (1 − θ)² lo_x²/M)",
     "blocks": "certificates uniform over the L blocks a residual stream repeats (the engine certifies one block's "
               "tensors)",
     "change_law": "a law, dependence or cross moment of a change beyond its order-k moments (a change certificate "
                   "carries no law or deps)",
-    "own_draw": "a random draw of the node that is not a parameter's init (a dropout mask): `Node.src` names only "
-                "parameters",
+    "own_draw": "a random draw of the node that is not a parameter's init (a dropout mask): the sources component "
+                "refuses it (deps none)",
     "update_law": "the update's law or dependence on the tensor it acts on (independence, its structure, an operator "
                   "norm) beyond its declared moments (`UpdateDecl`)",
+}
+
+# how a hypothesis states each fact (case-insensitive); a local hypothesis matches none
+FACT_PHRASES = {
+    "per_entry": r"\bper[- ](?:entry|position|source)\b",
+    "cross_entry": r"pairwise (?:orthogonal|uncorrelated)|across (?:entries|positions)|mean-plus-noise|common part|"
+                   r"nonnegatively correlated",
+    "correlated": r"deps overlap|overlapping deps|already in its input's deps|joint (?:moment )?witness|"
+                  r"\bgiven (?:G\b|\()|conditionally (?:orthogonal|independent)",
+    "as_bound": r"\ba\.s\.|(?<!no )almost[- ]sure",
+    "small_ball": r"lower-tail|small-ball|P\(ms\(x\) <",
+    "blocks": r"uniform (?:over the L blocks|in l)\b",
+    "change_law": r"cross-Gram|E⟨Δ|non-cancellation|coherent change|independent of the change|"
+                  r"change's (?:law|dependence)|non-radial|built by the same steps|‖Δ\w*‖_∞",
+    "own_draw": r"Bernoulli|non-parameter draw|dropout mask",
+    "update_law": r"independent of x0|\bU independent|‖U‖_op|operator norm|\bU = η|update's (?:law|structure|dependence)",
+}
+
+# the certificate components (and node-own data) a local hypothesis reads, as hypotheses phrase them
+CERT_COMPONENTS = {
+    "exponent": ("exponent ξ", "regime ξ ≤ 0"),
+    "constants": ("hi_x", "lo_x", "N0_x", "E ms(x) ≤ hi_x", "an init certificate (ξ; lo_v, hi_v)"),
+    "m4": ("the input's effective m4 M (its m4, or 3 T⁺ hi_x from its gmix)", "E dmom_4(x) ≤ M N^(4ξ)"),
+    "gmix": ("the input's gmix T (entry i ~ ∫ N(0, v) dρ_i(v))", "symmetric entries", "centred entries"),
+    "deps": ("disjoint deps", "fresh (absent from x's deps)", "any joint law"),
+    "change_certificate": ("channel exponents e_c", "the node's order k", "(hi_Δ, lo_Δ, N0_Δ)",
+               "the input's change certificate at the node's order 4"),
+    "update_moments": ("its declared update moment", "E dmom_4(U) ≤ C4 N^(4μ)"),
+    "node_own": ("the node's own draw", "deterministic gain", "K fixed", "eps ≤ lo_x N^(2ξ)/2",
+             "the rule's depth requirement holds"),
 }
 
 

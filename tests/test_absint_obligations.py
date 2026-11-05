@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from tensor_engine.claims import CLAIMS, absint
-from tensor_engine.claims.obligations import ABSINT, CONVENTIONS, FACTS, OBLIGATIONS, generated_files, identity_kinds
+from tensor_engine.claims.obligations import (ABSINT, CERT_COMPONENTS, CONVENTIONS, FACT_PHRASES, FACTS, OBLIGATIONS,
+                                              generated_files, identity_kinds)
 from tensor_engine.rulelang.lean import dispatch
 from tools.absint_queue import DIRECTION, OPEN, queue
 
@@ -139,3 +140,36 @@ def test_needs_are_facts():
     for o, body in zip(OPEN, bodies, strict=True):
         line = f"Needs: {o.needs}: {FACTS[o.needs]}." if o.needs else "Local."
         assert f"\n\n{line}\n\n" in body, o.id
+
+
+def _stated_facts(hyp: str) -> set[str]:
+    return {fact for fact, phrase in FACT_PHRASES.items() if re.search(phrase, hyp, re.I)}
+
+
+def _hypotheses() -> list[tuple[str, str, str]]:
+    """(id, hypothesis, needs) of every obligation, Lean and open."""
+    return [(o.id, o.hypotheses, o.needs) for o in OBLIGATIONS] + [(o.id, o.hyp, o.needs) for o in OPEN]
+
+
+def test_facts_are_not_certificate_components():
+    """Every fact has a phrase; no fact is named after a certificate component and no component's phrasing states a
+    fact."""
+    assert set(FACT_PHRASES) == set(FACTS)
+    assert not [(fact, c) for fact in FACTS for c in CERT_COMPONENTS if c in fact]
+    stated = [(c, phrase, sorted(_stated_facts(phrase))) for c, phrases in CERT_COMPONENTS.items()
+              for phrase in phrases if _stated_facts(phrase)]
+    assert not stated, stated
+
+
+def test_locality_is_read_from_the_hypothesis():
+    """A local hypothesis states no fact; one that needs a fact states it."""
+    stated = [(id, needs, _stated_facts(hyp)) for id, hyp, needs in _hypotheses()]
+    wrong = [(id, needs, sorted(facts)) for id, needs, facts in stated if (needs not in facts if needs else facts)]
+    assert not wrong, wrong
+
+
+@pytest.mark.parametrize("fact", sorted(FACT_PHRASES))
+def test_fact_phrase_discriminates(fact):
+    """Each phrase matches some hypothesis and misses some."""
+    hits = [bool(re.search(FACT_PHRASES[fact], hyp, re.I)) for _, hyp, _ in _hypotheses()]
+    assert any(hits) and not all(hits), fact
