@@ -4389,8 +4389,8 @@ PROBE_SWEEPS = 8
 def _reach(d: Derivation, axis: str) -> dict:
     """By forward or change row, how each "above" crossover along ``axis`` reaches it (`crossover.reach`; a "below"
     one, the rank reading's, is no claim reading to probe: past it the row is not derived, `Derivation.crossed_along`):
-    the derivation's sweep re-run at its scales on the ray (`provenance.along_axis`: every scale an exponent of the one axis "t", so a
-    probe leaves no two scales incomparable) with the crossover's claim readings probed (`crossover.probe`, `_PROBE`):
+    the derivation's sweep re-run at its scales on the ray (`provenance.along_axis`: every scale an exponent of the
+    one axis "t", so a probe leaves no two scales incomparable) with the crossover's claim readings probed (`crossover.probe`, `_PROBE`):
     lowered and raised by `crossover.PROBE` of the gap (raising catches a tie, a max of equal terms such as a stream's
     blocks, which lowering one leaves), lowered by the whole gap. A row is reached where a probe moves its slope, which
     the crossover's direction is read from. A raised sweep that does not settle within PROBE_SWEEPS gives the sign of

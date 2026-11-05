@@ -292,8 +292,8 @@ def criteria(arm, derivation, widths, rms, steps):
     """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
     (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
     measured slope of the seeds' mean RMS over all widths (the delta measured is the cumulative change after
-    ``--steps`` steps, compared with the one-step prediction). The crossovers along width that bound a change through ``steps`` steps
-    (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
+    ``--steps`` steps, compared with the one-step prediction). The crossovers along width that bound a change through
+    ``steps`` steps (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
     `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`): none, two-sided
     within SLOPE_TOLERANCE of e; lowering it, at most SLOPE_TOLERANCE above e and, below, their law fitted
     (`low_side`) with its leading coefficient significantly positive (`judge`); raising it, the mirror (at least
