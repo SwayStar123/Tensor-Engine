@@ -184,6 +184,11 @@ class Mix(Primitive):
         null = identical and (fixes_sums(op, 0, AXIS) or (SCALE in out and not op.attrs.get("targets")))
         return [ALL if null else passes(out), passes(out)]
 
+    def unattained_inputs(self, op, claim, graph):
+        """claims.COEFFICIENT_GRADIENT fails for none of them: the weights' gradient reads the values' common part
+        only where they are not copies the read sees up to scale (`copy_backward` centers it there)."""
+        return frozenset() if claim.name == COEFFICIENT_GRADIENT.name else super().unattained_inputs(op, claim, graph)
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """The weights' gradient <g_k, x_i> centered along a copy axis: where the axis is summed (i) its source-centered

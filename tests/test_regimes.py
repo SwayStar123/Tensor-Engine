@@ -440,10 +440,11 @@ def test_a_grown_bias_behind_an_unattained_gradient_does_not_attain_its_read():
     """mHC's Sinkhorn backward annihilates the gradient of streams that are copies (`SINKHORN_STEP_DERIVATIVE.unattained`,
     where the loss is invariant to the projection by copy symmetry), and the mixing is reached by no other path: the
     logits projection and its zero-init bias have no attained gradient, so the bias's grown size is no attained
-    alternative of the Sinkhorn read. Every other read keeps its."""
+    alternative of the Sinkhorn read; the mixing's own gradient is unattained too (`COEFFICIENT_GRADIENT.unattained`).
+    Every other read keeps its."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     g = conformance_graph()
-    assert _weak(g) == ({"S_res", "W_res"}, {"S_res", "W_res"})
+    assert _weak(g) == ({"S_res", "W_res"}, {"B", "S_res", "W_res"})
     attained = {(read.op, read.tensor): read.attained for read in derive_for(g, ADAM).reads}
     assert attained == {("xh", "stream"): True, ("A", "S_pre"): True, ("C", "S_post"): True, ("B", "S_res"): False,
                         ("ln", "read"): True, ("xf", "res"): True, ("head_pre", "S_head_pre"): True,
