@@ -1282,7 +1282,7 @@ def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(ar
 # input-backward checks above because growing reductions reject reachable trainable parameters pending count-lineage
 # tracking.
 WITHOUT_OWN_CASE = {
-    "act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "gain", "lerp",
+    "act", "add", "attend", "bias", "concat", "contract", "expand", "gain", "lerp",
     "linear", "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream",
     "position_reduce",
 }

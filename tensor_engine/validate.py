@@ -702,6 +702,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             # the passes before and after the step reuse one top-k selection; the preceding updates do not
             with HeldSelection() as held:
                 opt.zero_grad()
+                masks = _rng_states()                   # the after-step forward redraws the same random ops (dropout)
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
                 _mean_loss(graph, logits, targets, batch).backward()
                 # the mean's batch x T, rescaling tensor gradients to the summed loss's
@@ -718,6 +719,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     acc.setdefault(("param", name), []).append(float(np.mean(ms)))
                 before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                 opt.step()
+                _set_rng_states(masks)
                 held.rewind()
                 with torch.no_grad():
                     _, rec2 = model(None, record=True, inputs=inputs)
@@ -1379,21 +1381,46 @@ def _draw_inputs(model, batch: int, T: int, data=None) -> dict:
     return inputs
 
 
-def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
-                   base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
-                   init_law: InitLaw | str = InitLaw.GAUSSIAN):
-    """One forward and backward pass of the shipped model (`GraphModel`, float64) on a random batch against random
-    targets (``data``'s laws; the mean loss, `_mean_loss`): (model, inputs, logits, recording, loss input), the
-    recording holding every activation with its gradient."""
+def _rng_states() -> tuple:
+    """The global RNG state of the CPU and of every CUDA device (what `torch.random.fork_rng` saves)."""
+    return torch.get_rng_state(), torch.cuda.get_rng_state_all() if torch.cuda.is_available() else []
+
+
+def _set_rng_states(states: tuple) -> None:
+    cpu, cuda = states
+    torch.set_rng_state(cpu)
+    if cuda:
+        torch.cuda.set_rng_state_all(cuda)
+
+
+def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
+                      base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
+                      init_law: InitLaw | str = InitLaw.GAUSSIAN):
+    """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.manual_seed(int(seed))
     model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
-    inputs = _draw_inputs(model, batch, seq, data)
+    return model, _draw_inputs(model, batch, seq, data)
+
+
+def _record_pass(graph, model, inputs, *, batch: int, seq: int, data):
+    """One recorded forward and backward pass on random targets (``data``'s laws; the mean loss, `_mean_loss`):
+    (logits, recording, loss input), the recording holding every activation with its gradient."""
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
     _mean_loss(graph, [logits], _draw_targets(data, batch, seq, logits.shape[-1]), batch).backward()
-    return model, inputs, logits, rec, t_out
+    return logits, rec, t_out
+
+
+def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
+                   base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
+                   init_law: InitLaw | str = InitLaw.GAUSSIAN):
+    """`_model_and_inputs` and one `_record_pass`: (model, inputs, logits, recording, loss input)."""
+    model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+                                      base_depth=base_depth, data=data, derivation=derivation,
+                                      init_independent_of=init_independent_of, init_law=init_law)
+    return (model, inputs, *_record_pass(graph, model, inputs, batch=batch, seq=seq, data=data))
 
 
 def _draw_targets(data, batch: int, seq: int, classes: int) -> torch.Tensor:
@@ -1410,8 +1437,8 @@ def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     """The backward signals of one pass (`_backward_pass`): for every tensor with a position axis, per layer, the loss
     gradient with respect to it as a (batch, positions, features) array."""
     _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
-                                     base_depth=base_depth, data=data, derivation=derivation,
-                                     init_independent_of=init_independent_of)
+                                        base_depth=base_depth, data=data, derivation=derivation,
+                                        init_independent_of=init_independent_of)
     return {name: [x.grad.detach().numpy() for x in values
                    if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
             for name, values in rec.items()}
@@ -1430,8 +1457,8 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     # one pass: which outputs `measure_signals` reports, their shapes and the class count
     _, _, logits, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
-                                          base_depth=base_depth, data=data, derivation=d,
-                                          init_independent_of=init_independent_of)
+                                             base_depth=base_depth, data=data, derivation=d,
+                                             init_independent_of=init_independent_of)
     signals = [(name, layer, x.shape) for name, values in rec.items() for layer, x in enumerate(values)
                if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
@@ -1471,8 +1498,8 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     them), for the tensors with at most as many features as the batch has uses."""
     from .assumptions import SpectralProbe
     _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
-                                     base_depth=base_depth, data=data, derivation=derivation,
-                                     init_independent_of=init_independent_of)
+                                        base_depth=base_depth, data=data, derivation=derivation,
+                                        init_independent_of=init_independent_of)
 
     def eigenvalues(x):
         """None when the batch has fewer uses than features: the sample covariance then has zero eigenvalues that the
@@ -1506,9 +1533,11 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     lr of the measured steps, small enough that the loss is linear in it (the gains are then its first-order
     coefficients). ``base_eps``: the optimizer's damping (times each rule's eps exponent); ``base_betas``: its betas
     (an uncorrected moment's first step reads them). ``init_law``: as `measure`'s."""
-    model, inputs, logits, rec, t_out = _backward_pass(
-        graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed, base_depth=base_depth, data=data,
-        derivation=derivation, init_independent_of=init_independent_of, init_law=init_law)
+    model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+                                      base_depth=base_depth, data=data, derivation=derivation,
+                                      init_independent_of=init_independent_of, init_law=init_law)
+    masks = _rng_states()
+    logits, rec, t_out = _record_pass(graph, model, inputs, batch=batch, seq=seq, data=data)
     dl = rec[t_out.name][0].grad.detach()
     keys = {key: p for key, p in model.params.items() if p.grad is not None}
     grads = {key: p.grad.detach().clone() for key, p in keys.items()}
@@ -1520,6 +1549,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
             if g["name"] not in active:
                 g["lr"] = 0.0
         EngineOptimizer(pgroups).step()
+        _set_rng_states(masks)                      # the same dropout masks as the recorded forward
         with torch.no_grad():
             (after,), _ = model(None, inputs=inputs)
         moved = {key: saved[key] - p.detach() for key, p in keys.items()}

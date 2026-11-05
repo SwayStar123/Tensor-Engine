@@ -85,6 +85,32 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      (formal/TensorEngine/Rules/Values.lean:24) named like solve's 200, with stale "20" texts
      (ExamplesMore.lean:160, tests/rulecheck_differential_shared.py:1337).
 
+## Theory-fuzzer findings (2026-11-04)
+
+IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-up PR's scope.
+- **Engine bugs:**
+  - A2: feed the row-share law into the parameter-gradient scale (position tables).
+  - A3: run `_has_joint_scaling` in sde.py's slow / hybrid branches.
+  - A4 / B1: positivity attainment keys by slot, the missing rows, and a configuration-space coverage test.
+  - A6: scale invariance for a dimensionless gain before a norm.
+  - A12: divisors restricted to the loss's ancestors.
+- **Missing preconditions:**
+  - A1: HyperP-family flat steps state `FULL_RANK_GRADIENT`.
+  - A5: the displacement scale in `TrainingScale` or `ISO_HORIZON`.
+  - A7: P·k/N ≳ 1 in `BALANCED_EXPOSURE`.
+  - A8: refuse a binding clip.
+  - A9: document `mean_noise_ratio`.
+  - A13: the training-gradient reading in the affected rules' `assumes`.
+- **Validator / diagnostics:** V2 RMS over visible keys; V3 TP feature_reduce; V4 onset step 1; V5 the rank check in
+  `tp.compare`.
+- **Fuzzer:**
+  - the random-graph false-alarm rate at base widths matched to calibration, with the A13 structure out of the null;
+  - a seq-axis calibration set;
+  - full common random numbers in `validate.measure`;
+  - the unshrunk tail, and the unattributed SGD fires (seeds 8, 11, parts of 1 and 25), plus C1 / C2.
+- **Theory:** Q1 (fixed-filter sign / polar batch rule), Q2 (zero-init depth read), and the α = 1 stream `delta` decay
+  along depth.
+
 ## P0 — generality and verification (in progress)
 
 1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-14, 2026-10-28 to
