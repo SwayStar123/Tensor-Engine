@@ -3,7 +3,9 @@
   its midpoint, any other walk-decided tie stated as a selection. `parameterize` refuses a derivation whose row-block
   steps are not its optimizer's. A previous-solve fixed point and capped proof searches are stated per result.
   Slope tests use Student-t bands with run-time detector power ≥ 0.99; BatchNorm's finite-width miss is the derived
-  W₀dh term. Refused placement re-derivations are `unchecked`; tied-use choices are capped.
+  W₀dh term. Refused placement re-derivations are `unchecked`; tied-use choices are capped. An automorphic tie no
+  rescaling relates takes the symmetric point (`Graph.automorphic`, `Primitive.exchangeable_inputs`); remaining
+  selections reach each rule's `assumes`; exhausted probes are stated unchecked; placement amounts are pinned.
 - **Probe's suspect rules (task 68, 2026-11-04).** `parts`: a fused slice below its maximum is `NotMaximal`; row-block
   shares per transform (`calculus.RowBlocks`), eps at the smallest slice. `DeltaRule.rescaling`, its trained
   contraction, key step and enforced erasure reads; forward divisors read negatively held at their terms. Value-mapped
