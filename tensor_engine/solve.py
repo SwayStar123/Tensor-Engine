@@ -71,8 +71,8 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claim_terms_used, claims_used
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, GradientScale, Propagation, Stated,
-                          Structure, attained_divisors, readout_coherence)
+                          STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, Propagation,
+                          Stated, Structure, attained_divisors, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -2457,7 +2457,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
             raise DerivationError(f"init_coherent {missing[0]!r}: tensor does not belong to the projected graph")
         coherent = tuple(outputs[t.source] for t in coherent)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
-                   update_ranks=tuple((name, along_scale(m, rates)) for name, m in assumptions.update_ranks),
+                   update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
+                                      else along_scale(m, rates)) for name, m in assumptions.update_ranks),
                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates))
 
 

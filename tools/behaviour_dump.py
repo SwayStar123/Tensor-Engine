@@ -118,7 +118,54 @@ def derivation() -> str:
     for how in ("aligned", "independent", "sign", "flat"):
         buf.append(f"update_gains {how}: {rules.update_gains(n, n * 2, how, P)}")
     buf.append(f"init_gain: {rules.init_gain(n)}")
+    buf += _rank_auto_lines()
     return "\n".join(buf) + "\n"
+
+
+def _rank_graph(inputs: str, base_uses: int, uses):
+    """input (dense 8, or a one-hot vocab of 16 / 256) -> W_in -> W (64 x 64, width) -> head (8), every use counted
+    ``base_uses`` at the base, growing like ``uses``."""
+    from tensor_engine import Graph
+    g = Graph(uses=uses)
+    d = g.dim("d", width=1, base_size=64)
+    if inputs == "dense":
+        x = g.input("x", g.dim("in", base_size=8), encoding="dense")
+    else:
+        x = g.input("tokens", g.dim("vocab", base_size=int(inputs.removeprefix("vocab"))))
+    h = g.act(g.linear(x, d, "W_in", base_uses=base_uses), "tanh", name="h0")
+    h = g.act(g.linear(h, d, "W", base_uses=base_uses), "tanh", name="h1")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head", base_uses=base_uses))
+    return g
+
+
+def _rank_auto_lines() -> list[str]:
+    """rank="auto" (`calculus.read_rank`) at declared base counts: each matrix's reading, the derivation's update ranks
+    and rank crossovers, and the lr / eps they give, for Muon (determined lag lift) and Shampoo (undetermined)."""
+    from tensor_engine import Mono, derive_for, format_table, parameterize
+    from tensor_engine.calculus import RANK_READING, Chain, Kronecker, Orthogonal
+    from tensor_engine.param_geometry import param_geometry
+    batch, seq = Mono.of(batch=1), Mono.of(seq=1)
+    cases = {"dense R=16 (batch)": ("dense", 16, batch), "dense R=256 (batch)": ("dense", 256, batch),
+             "dense R=8 (seq)": ("dense", 8, seq), "vocab16 R=1024 (batch)": ("vocab16", 1024, batch),
+             "vocab256 R=1024 (batch)": ("vocab256", 1024, batch)}
+    out = []
+    for label, case in cases.items():
+        for oname, opt in (("muon", Chain(Orthogonal(rank="auto"))), ("shampoo", Chain(Kronecker(rank="auto")))):
+            graph = _rank_graph(*case)
+            geometry = param_geometry(graph)
+            out.append(f"=== rank auto {label} / {oname}")
+            d = derive_for(graph, opt)
+            for name, p in graph.params.items():
+                if (reading := opt.rank_reading(p, geometry[name])) is not None:
+                    out.append(f"  read {name}: rank={reading.rank} base={reading.base} term={reading.chosen.input} "
+                               f"derived={Mono.from_dict(dict(reading.derived))} mu={d.params[name].mu} "
+                               f"stated={[s.name for s in reading.stated]}")
+            out.append(f"  update_ranks={[(name, str(r)) for name, r in d.assumptions.update_ranks]}")
+            # each at its own use's change row (`Derivation.crossovers` also carries it at the rows resting on it)
+            out += [f"  crossover {c}" for (_, tensor), found in d.crossovers.items() for c in found
+                    if c.claim == RANK_READING.name and c.tensor == tensor]
+            out.append(format_table(parameterize(d, opt)))
+    return out
 
 
 # ======================================================================================================

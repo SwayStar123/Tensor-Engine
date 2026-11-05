@@ -258,14 +258,18 @@ def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
     """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps, action 'flat' with cap R = hard uses per step read at the base
     (`calculus.read_rank`, claims.BALANCED_DIAGONAL): with O(1) uses below the fans it is aligned (lr as Adam's); with
     uses ~ width the hidden matrix is diluted to fan_in - min(fans)/2 (as Adam's sign), but a matrix with a fixed fan
-    is not diluted at all (the readout keeps n^-1 where Adam's sign drops to n^-1/2)."""
+    is not diluted at all (the readout keeps n^-1 where Adam's sign drops to n^-1/2): R = 16 at the base, above the
+    fixed fan-out (8), which is the readout's reading (below it, R ~ width would be its rank up to their meeting), and
+    below the input set (32, the one-hot input's vocab)."""
+    def counted_above_out(graph):
+        return with_base_counts(graph, {"in": 32, "hidden": 64, "out": 8}, 16)
     assert Balanced().cap is None and Balanced().rank == "full" and BALANCED_FLAT_SPECTRUM in Balanced().assumes
     assert Balanced(rank="one").assumes == (DENSE_RANK_ONE_FACTOR,) and Balanced(rank="full").cap is None
     one_pass = Balanced(rank="one", iterations=1)      # the sign fact is proved for three normalisations or more
     assert one_pass.structure == Structure.FLAT and one_pass.assumes == (BALANCED_FLAT_SPECTRUM,)
     assert Balanced(tau=0, iterations=1).one_use_direction is None
     for pos in (ONE, n):
-        graph = counted(mlp(pos))
+        graph = counted_above_out(mlp(pos))
         rules = parameterize(derive_for(graph, BALANCED), BALANCED)
         assert all(r.eps is None for r in rules.values())
         b, adam = lrs(graph, BALANCED), lrs(graph, ADAM)
@@ -273,8 +277,9 @@ def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
         assert b["W_h1"] == adam["W_h1"]
     assert lrs(mlp(n), ADAM)["W_out"] == n * F(-1, 2)
     # The hard use count is the same cap as an explicit rank, while a different P_eff does not affect it.
-    assert lrs(counted(mlp(n)), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=n)))
-    assert lrs(counted(mlp(positions=n * 2, uses=n)), BALANCED) == lrs(counted(mlp(n)), BALANCED)
+    assert lrs(counted_above_out(mlp(n)), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=n)))
+    assert (lrs(counted_above_out(mlp(positions=n * 2, uses=n)), BALANCED)
+            == lrs(counted_above_out(mlp(n)), BALANCED))
     assert lrs(counted(mlp()), BALANCED) == lrs(mlp(), Chain(Balanced(rank="one")))
 
 
@@ -586,7 +591,7 @@ def test_post_moment_rules_and_settings():
     rank = Mono.of(seq=1)
     assert PostSecondMoment(Orthogonal(rank=rank), "rows").cap == rank
     assert PostSecondMoment(Orthogonal(rank=rank), "rows").structure == "flat"
-    with pytest.raises(ValueError, match="rank-capped"):
+    with pytest.raises(ValueError, match="flat update below full rank"):
         PostSecondMoment(Orthogonal(rank=rank), "entry")
     with pytest.raises(ValueError, match="no rank cap"):
         SignOrthogonal(rank=rank)
@@ -648,14 +653,20 @@ def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
     (ADAMUON, "relu", ("W_h1", "b_h1", "h1", "W_out"))], ids=["normuon", "adamuon", "adamuon-relu"])
 def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain, act, expected):
     """At step 4 the momentum holds four terms (one example, one position): NorMuon at rank "auto" reads rank one at
-    the measurement's counts (`validate.at_measurement`) and follows its rank-one (aligned) rules, AdaMuon's spread
-    Sign(M) its flat full-rank ones (`SIGN_FULL_RANK`), except on relu's shared mean (`SIGN_SHARED_INPUT`)."""
+    the measurement's counts (`validate.at_measurement`); its post-moment declares no per-lag response, so past step
+    one R moves by an unknown factor and the rows resting on the fans' unknown crossing are undetermined, every other
+    following the rank-one (aligned) rules. AdaMuon's spread Sign(M) follows its flat full-rank ones
+    (`SIGN_FULL_RANK`), except on relu's shared mean (`SIGN_SHARED_INPUT`)."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
-    from tensor_engine.validate import conformance, expected_quantities, measured
-    checks = conformance(zoo_mlp(act=act), chain, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
-                         batch=1, seq=1, seeds=4, step=4)
+    from tensor_engine.validate import at_measurement, conformance, expected_quantities, measured
+    base, ratios = {"in": 32, "hidden": 32, "out": 32}, (2, 8, 32)
+    checks = conformance(zoo_mlp(act=act), chain, "width", ratios=ratios, base=base, batch=1, seq=1, seeds=4, step=4)
     assert measured(checks) == expected_quantities(zoo_mlp(act=act))
-    off = [c for c in checks if c.exceeds(0.15)]
+    crossed = derive_for(at_measurement(zoo_mlp(act=act), base, {}, batch=1, seq=1), chain).crossed_along(
+        "width", ratios, step=4)
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == set(crossed)
+    assert bool(crossed) == (chain is not ADAMUON)
+    off = [c for c in checks if c.undetermined is None and c.exceeds(0.15)]
     assert sorted(c.name for c in off) == sorted(expected) and all(c.measured > c.engine for c in off)
 
 

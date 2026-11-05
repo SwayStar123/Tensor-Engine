@@ -166,19 +166,19 @@ def test_a_row_measured_past_its_rank_crossover_is_undetermined():
                                  crossed, g)
 
 
-def test_a_row_measured_below_its_rank_crossover_is_undetermined():
-    """A fixed fan-out above the growing fan-in at the base: the read rank follows the fan-in until it meets the
-    fan-out, so the derived (fixed) exponent holds only above that ("above"); a measurement starting below it is
+def test_a_row_measured_past_its_rank_crossover_is_undetermined():
+    """A fixed fan-out above the growing fan-in at the base: the read rank is the fan-in exactly (the base regime)
+    until it meets the fan-out at 128 / 32 = 4x, past which it is fixed ("below"); a measurement reaching past it is
     reported undetermined, not compared."""
     g = Graph()
     hidden = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
     g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"))
-    base, ratios = {"in": 32, "hidden": 32, "out": 128}, (1, 2, 4)
+    base, ratios = {"in": 32, "hidden": 32, "out": 128}, (1, 2, 4, 8)
     muon = _reading(MUON)
     crossed = derive_for(validate.at_measurement(g, base, {}, batch=256, seq=1), muon).crossed_along("width", ratios,
                                                                                                      step=1)
-    assert any(c.holds == "above" and c.crossover > min(ratios) for found in crossed.values() for c in found)
+    assert any(c.holds == "below" and c.crossover < max(ratios) for found in crossed.values() for c in found)
     _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=256, seq=1, seeds=1),
                                  crossed, g)
 

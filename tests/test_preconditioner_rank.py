@@ -17,9 +17,9 @@ import pytest
 import torch
 
 from tensor_engine import Mono, derive_for, format_table, parameterize
-from tensor_engine.assumptions import Structure
+from tensor_engine.assumptions import ExactRank, Structure
 from tensor_engine.calculus import (FULL_RANK_GRADIENT, RANK_ONE_GRADIENT, RANK_READING, SHAMPOO, SHAMPOO2, SOAP,
-                                    Chain, read_rank)
+                                    Chain, counted_rank, read_rank)
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
@@ -54,16 +54,34 @@ def _counted(base_uses, uses=None):
 
 def _crossovers_follow_the_reading(d, graph, transform):
     """Each hidden use's change row carries its parameter's reading's crossovers (`read_rank`, declared counts), lifted by
-    none: Shampoo's filters are the param group's betas, SOAP has no per-lag response (`calculus.LAG_LIFT`), so past
-    step one they are step one's read at 1."""
+    none: Shampoo's filters are the param group's betas, SOAP has no per-lag response (`calculus.LAG_LIFT`). Step one's
+    are exact (constant 1); past it R moves by an unknown factor, so a crossing it may move is unknown (crossover and
+    constant None) and each step-one-only crossing has such a counterpart."""
     geometry = param_geometry(graph)
     for w in HIDDEN:
         expected = read_rank(geometry[w], transform).crossovers_at(w)
         assert set(expected) <= set(d.crossovers.get(("delta", w), ())), w
-        # L undetermined: step one's exact (constant 1), past it the same crossings read at 1 (constant None)
-        assert {(c.regime, c.constant) for c in expected} <= {("step one", 1.0), ("past step one", None)}, w
-        assert sorted((c.axis, c.holds, c.crossover) for c in expected if c.regime == "step one") == sorted(
-            (c.axis, c.holds, c.crossover) for c in expected if c.regime == "past step one"), w
+        assert {(c.regime, c.constant) for c in expected if c.crossover is not None} <= {("step one", 1.0),
+                                                                                        ("any", 1.0)}, w
+        assert all((c.regime, c.constant) == ("past step one", None) for c in expected if c.crossover is None), w
+        assert {(c.axis, c.holds) for c in expected if c.regime == "step one"} <= {
+            (c.axis, c.holds) for c in expected if c.regime == "past step one"}, w
+
+
+def _same_where_expressible(graph, rules, explicit, transform):
+    """The rules equal ``explicit``'s for every matrix whose reading a cap expresses ("full", "one", or a read rank no
+    fan's exponent is below); each other's transform counts the read rank itself."""
+    geometry = param_geometry(graph)
+    readings = {w: read_rank(geometry[w], transform) for w, p in graph.params.items() if p.is_matrix}
+    exact = {w for w, r in readings.items()
+             if isinstance(r.rank, ExactRank) and counted_rank(r.rank.r, geometry[w].read_fan_in, geometry[w].fan_out)
+             != r.rank.r}
+    assert format_table({w: r for w, r in rules.items() if w not in exact}) == format_table(
+        {w: r for w, r in explicit.items() if w not in exact})
+    for w in exact:
+        resolved = transform.resolved(geometry[w])
+        assert counted_rank(resolved.cap, geometry[w].read_fan_in, geometry[w].fan_out) == readings[w].rank.r, w
+    return exact
 
 
 # ----- the derivation -------------------------------------------------------------------------------------------------
@@ -76,7 +94,8 @@ def test_uses_above_the_fans_read_full_rank_with_its_crossover(name):
     d, rules = _derived(graph(), _ranked(preset, "auto"))
     _, full = _derived(graph(), _ranked(preset, "full"))
     _, one = _derived(graph(), _ranked(preset, "one"))
-    assert format_table(rules) == format_table(full)
+    # the unembedding: fan_in (32) below R and the fixed vocab (1024): its rank grows with the width up to 16x
+    assert _same_where_expressible(graph(), rules, full, _ranked(preset, "auto").transform) == {"unembed"}
     assert all(rules[w].eps != one[w].eps for w in HIDDEN)
     assert {FULL_RANK_GRADIENT, RANK_READING} <= set(d.stated) and RANK_ONE_GRADIENT not in d.stated
     assert all({FULL_RANK_GRADIENT, RANK_READING} <= set(d.param_stated[w]) for w in HIDDEN)
@@ -90,22 +109,24 @@ def test_uses_above_the_fans_read_full_rank_with_its_crossover(name):
 @pytest.mark.parametrize("rho", [Mono.of(width=F(1, 2)), Mono.of(width=2)])
 @pytest.mark.parametrize("name", PRESETS)
 def test_uses_below_the_fans_read_the_use_count(name, rho):
-    """R = 4 width^rho, below the fans at the base: equal to an explicit ``rank=R``, nothing stated about a full or
-    rank-one gradient at the hidden matrices, the regime min(R, fans) by exponents, and the reading's crossovers."""
+    """R = 4 width^rho, below the fans at the base: R exactly, equal to an explicit ``rank=R`` where no fan grows slower
+    (else the base regime, not min(R, fans) by exponents), nothing stated about a full or rank-one gradient at the
+    hidden matrices, and the reading's crossovers."""
     preset, graph = PRESETS[name], lambda: _counted(4, rho)
     d, rules = _derived(graph(), _ranked(preset, "auto"))
     _, explicit = _derived(graph(), _ranked(preset, rho))
     _, full = _derived(graph(), _ranked(preset, "full"))
     _, one = _derived(graph(), _ranked(preset, "one"))
-    assert format_table(rules) == format_table(explicit)
+    exact = _same_where_expressible(graph(), rules, explicit, _ranked(preset, "auto").transform)
+    assert ("W_q0" in exact) == (rho == Mono.of(width=2))
     assert not {FULL_RANK_GRADIENT, RANK_ONE_GRADIENT} & {s for w in HIDDEN for s in d.param_stated[w]}
     assert RANK_READING in d.stated
     geometry = param_geometry(graph())
     _crossovers_follow_the_reading(d, graph(), _ranked(preset, "auto").transform)
     for w in HIDDEN:
-        assert read_rank(geometry[w], SHAMPOO.transform).rank == rho
+        assert read_rank(geometry[w], SHAMPOO.transform).rank == ExactRank(rho)
         fans = geometry[w].fan_in.min(geometry[w].fan_out)
-        counted = fans.min(rho)
+        counted = rho
         assert d.params[w].structure is Structure.FLAT
         assert (rules[w].eps == full[w].eps) == (counted == fans)
         assert (rules[w].eps == one[w].eps) == (counted == ONE)

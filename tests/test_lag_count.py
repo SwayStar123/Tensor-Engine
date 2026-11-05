@@ -15,12 +15,16 @@ eps / min_k w_k(t). Muon runs undamped. The mutant reads the per-step R (L = 1, 
 """
 from __future__ import annotations
 
+import functools
+import math
+
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine.calculus import Kronecker, Orthogonal, Rotated, lag_count
+from tensor_engine.calculus import Kronecker, Orthogonal, Rotated, lag_bounds, lag_count
 from tensor_engine.linear_filter import Filter
+from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial
 
 D = torch.float64
 SEEDS = 4
@@ -50,7 +54,7 @@ def _stationary(transform, uses) -> float:
     return lag_count(transform, uses)
 
 
-def _horizon(transform, uses) -> int:
+def horizon(transform, uses) -> int:
     """The first executed check step whose L(t) is within 1% of the stationary L."""
     stationary, t = _stationary(transform, uses), 1
     while abs(_lift(transform, t, uses) - stationary) > 1e-2 * stationary:
@@ -62,7 +66,7 @@ def _horizon(transform, uses) -> int:
 def _steps(transform, uses) -> tuple[int, ...]:
     every = getattr(transform, "every", 1)
     early = (1, 3) if every == 1 else (1, 1 + every)
-    return (*early, _horizon(transform, uses))
+    return (*early, horizon(transform, uses))
 
 
 def _damping_bias(transform, eps, t) -> float:
@@ -114,14 +118,81 @@ def test_soap_has_no_per_lag_response():
     assert min(runs) > 10 * _lift(shampoo, t, 1)
 
 
-@pytest.mark.parametrize("uses", [1, 2, 64, 1024])
-def test_muons_partial_lift_stays_between_step_one_and_the_stationary_lift(uses):
-    """A past-step-one crossover bounds steps 2..k with the stationary L (`Crossover.applies`), which needs every partial
-    L_t between L(1) = 1 and it. Muon's L_t is not monotone (at R = 2 the quintic maps step 2's two lags past step 3's:
-    L_2 = 1.71, L_3 = 1.29), but it stays within those bounds, here to four horizons."""
+def _quintic(y):
+    """One Newton-Schulz iteration f on a singular value."""
+    a, b, c = NEWTON_SCHULZ
+    return a * y + b * y ** 3 + c * y ** 5
+
+
+def _proved_from() -> float:
+    """The R from which Muon's partial lifts are proved to lie between L(1) = 1 and the stationary L. With
+    f(y) = a y + b y^3 + c y^5 (b < 0 < c) increasing on [0, y_f] (y_f its first critical point), f(y) / y decreasing
+    there (y_f^2 < -b / 2c) and f(y_f) > y_f, every x <= x* = f^-(K-1)(y_f) keeps the iterates y_0..y_(K-1) in
+    (0, y_f], increasing in x, so g(x) = p(x) / x = prod_i f(y_i) / y_i is non-increasing on (0, x*]. Lag k's
+    normalised singular value is x_k(t) = h_k / (|h_(<t)| sqrt(R)) <= 1 / sqrt(R) and sum_(k<t) x_k(t)^2 = 1 / R, so for
+    R >= 1 / x*^2: L_t = R sum x_k(t)^2 g(x_k(t))^2 / g(1/sqrt(R))^2 >= 1; and x_k(t) >= x_k(inf) gives
+    g(x_k(t)) <= g(x_k(inf)), non-decreasing in k for a non-increasing filter h, whose h^2-weighted mean over k < t is at
+    most its mean over all k: L_t <= L. Checks the premises on the executed quintic and filter and returns 1 / x*^2."""
+    a, b, c = NEWTON_SCHULZ
+    y_f = math.sqrt((-3 * b - math.sqrt(9 * b * b - 20 * a * c)) / (10 * c))      # f'(y) = 0, its smaller root
+    assert y_f ** 2 < -b / (2 * c) and _quintic(y_f) > y_f
+    x = y_f
+    for _ in range(NEWTON_SCHULZ_STEPS - 1):      # f's inverse on its increasing branch [0, y_f], by bisection
+        lo, hi = 0.0, x
+        for _ in range(100):
+            lo, hi = ((lo + hi) / 2, hi) if _quintic((lo + hi) / 2) < x else (lo, (lo + hi) / 2)
+        x = lo
+    h = Orthogonal().momentum_filter(None)(np.arange(1 << 12))
+    assert np.all(np.diff(h) <= 0) and h[-1] >= 0, "the proof needs a non-negative non-increasing filter"
+    return 1 / x ** 2
+
+
+def test_the_proof_premises_hold_on_the_executed_quintic():
+    """The proof's g = p(x) / x, from the engine's polynomial, is non-increasing on (0, x*] (a numerical check of the
+    argument), and the bounds hold at R from 1 / x*^2 to the engine's settled R = 2^40, to four horizons."""
+    proved = _proved_from()
+    x = np.linspace(1e-6, proved ** -0.5, 100001)
+    assert np.all(np.diff(newton_schulz_polynomial(x) / x) <= 0)
     muon = Orthogonal()
-    stationary = lag_count(muon, uses)
-    partial = [_lift(muon, t, uses) for t in range(1, 4 * _horizon(muon, uses) + 1)]
-    assert partial[0] == 1.0 and all(1.0 <= x <= stationary * (1 + 1e-12) for x in partial)
-    if uses == 2:
-        assert partial[1] > partial[2]          # not monotone: the bound, not monotonicity, is what holds
+    for uses in (proved, 4 * proved, 2.0 ** 40):
+        partial = [_lift(muon, t, uses) for t in range(1, 4 * horizon(muon, uses) + 1)]
+        assert all(1.0 - 1e-12 <= p <= lag_count(muon, uses) * (1 + LAG_COUNT_TOLERANCE) for p in partial), uses
+
+
+GRID = 8        # R grid points per octave below the proved R: the engine's lift grid (`calculus._lifted_crossings`)
+LAG_COUNT_TOLERANCE = 1e-9      # `lag_count`'s convergence
+
+
+@functools.lru_cache(maxsize=None)
+def _partials() -> list[tuple[float, np.ndarray, float]]:
+    """(R, L_1..L_t to four horizons, stationary L) of Muon on R = 2^(j / GRID) from 1 up to the proved R."""
+    muon, out = Orthogonal(), []
+    for j in range(math.ceil(GRID * math.log2(_proved_from())) + 1):
+        uses = 2.0 ** (j / GRID)
+        stationary, partial = lag_count(muon, uses), [1.0]
+        while abs(partial[-1] - stationary) > 1e-2 * stationary:       # to the horizon (`horizon`)
+            partial.append(_lift(muon, len(partial) + 1, uses))
+        partial += [_lift(muon, t, uses) for t in range(len(partial) + 1, 4 * len(partial) + 1)]
+        out.append((uses, np.array(partial), stationary))
+    return out
+
+
+def test_muons_partial_lift_stays_below_the_stationary_lift():
+    """A past-step-one crossover bounds steps 2..k with the stationary L (`Crossover.applies`), which needs every
+    partial L_t at most it: checked on the dense grid below the proved R (`_proved_from` covers the rest)."""
+    for uses, partial, stationary in _partials():
+        assert np.all(partial <= stationary * (1 + LAG_COUNT_TOLERANCE)), uses
+
+
+def test_the_engines_lift_interval_covers_every_partial_lift():
+    """The lower half of a constant-L premise fails (L_2 < 1 at R ~ 2.3 and 10.4-11.8; 0.871 at R = 11, executed), so
+    the engine carries the interval [min(1, inf_t L_t), sup_t L_t] (`lag_bounds`): on the dense grid below the proved
+    R it is the partial lifts' own range (to four horizons), and it dips below 1 exactly where they do."""
+    dips = []
+    for uses, partial, stationary in _partials():
+        low, high = lag_bounds(Orthogonal(), uses)
+        assert low == pytest.approx(min(1.0, partial.min()), rel=1e-12), uses
+        assert high == pytest.approx(max(partial.max(), stationary), rel=LAG_COUNT_TOLERANCE), uses
+        if low < 1:
+            dips.append(uses)
+    assert dips and all(2.2 < r < 2.4 or 10.3 < r < 11.9 for r in dips), dips

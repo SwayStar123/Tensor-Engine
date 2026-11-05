@@ -63,7 +63,7 @@ import pytest
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo, rules,
                            solve)
 from tensor_engine.exponents import Envelope, exact_key
-from tensor_engine.assumptions import BroadcastMean
+from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import Dim, Reduction, _TensorSource, along_scale, total_size
@@ -483,6 +483,13 @@ def _m(m: Mono) -> str:
     return _powers(m.powers)
 
 
+def _cap(m) -> str:
+    """A rank cap; the Lean model's `rankOf` reads caps only, so a read rank (`ExactRank`) is refused, not encoded."""
+    if isinstance(m, ExactRank):
+        raise NotImplementedError(f"update rank {m}: the Lean rule model reads rank caps only (`rankOf`)")
+    return _m(m)
+
+
 def _o(m) -> str:
     return "_" if m is None else _m(m)
 
@@ -528,7 +535,7 @@ def _assumption_fields(a: Assumptions) -> dict:
             "aa": a.activation_alignment, "gs": a.gradient_scale,
             "vi": a.value_independence,
             # a name's cap is the last entry of the dict
-            "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in dict(a.update_ranks).items()) or "-", "ic": ic,
+            "ur": "|".join(f"{_name(n)}>{_cap(m)}" for n, m in dict(a.update_ranks).items()) or "-", "ic": ic,
             "ca": "|".join(_name(n) for n in a.coherent_averages or ()) or "-",
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",

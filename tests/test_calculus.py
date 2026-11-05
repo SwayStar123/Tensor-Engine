@@ -5,7 +5,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT,
+from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank,
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
                                        READOUT_COHERENCE, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
                                        Structure, VANISHING_Z_DOT, declared_positions)
@@ -619,7 +619,7 @@ def test_assumptions_follow_the_rank_regime():
     many = dataclasses.replace(few, base_uses=1024)
     growing = dataclasses.replace(few, uses=Mono.of(batch=1))
     assert one_sided.resolved(few).rank == "one" and Rotated(rank="auto").resolved(many).rank == "full"
-    assert Rotated(rank="auto").resolved(growing).rank == growing.uses
+    assert Rotated(rank="auto").resolved(growing).rank == ExactRank(growing.uses)
     for rank in ("full", n(1)):
         with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
             Rotated(False, True, rank=rank)
