@@ -88,8 +88,9 @@ class Obligation:
 
 def identity_kinds(stage: str) -> tuple[str, ...]:
     """The kinds whose generated rule is the input's (forward `input 0` at init; change `change 0` at step) and that
-    have an op returning its input's values (`Primitive.value_preserving_inputs` of an op of the kind without
-    attributes); at step not a stream op (`stream_role`: the engine gives it the stream's change, not its rule's)."""
+    have an op returning its input's values (`Primitive.value_preserving_inputs`, probed on an op of the kind without
+    attributes: the rule filter runs first, and an identity kind's declaration must not depend on attributes); at step
+    not a stream op (`stream_role`: the engine gives it the stream's change, not its rule's)."""
     from ..graph import Graph, Op
     from ..primitives import PRIMITIVES
     from ..rulelang import Change, Input

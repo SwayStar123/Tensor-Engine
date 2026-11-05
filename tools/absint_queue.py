@@ -1,7 +1,8 @@
 """The abstract interpreter's open per-kind obligations (task 70), in prose: the ones not stated in Lean
 (`tensor_engine/claims/obligations.py` holds those, each proved). Each names the generated rule claims it bounds
 (``rule``); the queue renders their exponent formulas from the claims, or the kind's rule expression from rulelang when
-it names none, so no exponent is written here by hand.
+it names none; a conclusion states constants, and at most an instance of a rendered formula (tested: its claims are
+the ones the kind's rule reads).
 
 `python tools/absint_queue.py <file>` writes the queue (the gpt-6-pro / Codex queue), one self-contained block each."""
 from __future__ import annotations

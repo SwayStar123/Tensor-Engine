@@ -145,7 +145,7 @@ theorem update_action_ms {U : Update Ω} {p : String} {od n : ℝ → ℕ} {kf :
     ≤ kf² n_in² √(K C4) E ms(x0) N^(2 val mu)` for any update with its declared fourth moment, so the shared channel
     `mu + gu + k + x` bounds it from above when `val fan_in ≤ val gu`. For the outer product `U = δ x0ᵀ` the first
     inequality is an equality and `E[ms(x0) ms(U)] ≥ (E ms U)² E ms(x0) / (D N^(2 val mu))` (Cauchy–Schwarz, `δ`'s
-    declared bound), so with the aligned gain it is two-sided, for any law of `x0` and `δ`. -/
+    declared bound), so with the aligned gain it is two-sided, with no almost-sure condition on `x0`. -/
 theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (two : Bool) :
     StepKindSound "linear" (Pre.linearStepOuter (Ω := Ω) C CΔ two) := by
   rintro A r hr asm d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, W, C4, rfl, hpre, hvt, hp, hpn, hf,

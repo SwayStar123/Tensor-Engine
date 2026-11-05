@@ -130,8 +130,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      pretrained derivation on the adapter stack and a case where an override changes a rule;
    - composition theorem (task 70, `docs/formalization.md`): propagate law / independence facts (the act and
      linear preconditions are global: a law or independence component in the certificate); 92 open obligations in
-     prose, to state in Lean and prove (`python tools/absint_queue.py <file>`); an aligned update over inputs x_s ≠ x0: a lower bound needs a
-     non-cancellation hypothesis on Σ_s δ_s⟨x_s, x0⟩ that does not assume the conclusion; a live linear op on a
+     prose, to state in Lean and prove (`python tools/absint_queue.py <file>`); an aligned update over inputs
+     x_s ≠ x0: a lower bound needs a non-cancellation hypothesis on Σ_s δ_s⟨x_s, x0⟩ that does not assume the conclusion; a live linear op on a
      changed input (`linear_step_sum`); order lowering (Lyapunov) so a higher-order input change certificate is not
      UNKNOWN; `Node.stated` is the primitive's `assumes`, not its variant-dependent `stated` override (overrides on
      linear, norm, attend, residual, …; sound, less faithful); depth_stack / depth_push step rules certify the
