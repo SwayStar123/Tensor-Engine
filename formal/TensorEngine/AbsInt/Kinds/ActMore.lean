@@ -1,10 +1,8 @@
-/- More `act` at init. Activations nonzero at 0 (`Pre/ActMore.lean`, `satExec`): the rule's exponent is 0 and it
-   requires ξ ≤ 0 (claims ACT_SIGMOID_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_SOFTPLUS_FORWARD, BOUNDED_DECAY_FORWARD),
-   the upper constant from `φ² ≤ a + b|z| + c z²` and `E ms(x) ≤ hi_x` (ξ ≤ 0), the lower one from the symmetry of
-   Gaussian-mixture entries; witnesses for sigmoid, hardsigmoid, softplus, sqrt_softplus, bounded_decay. Further
-   `Pre.ActMoments` witnesses for `Pre.actExec`: lower moments from quadratic minorants on mixing laws with
-   `MixRatio T` (`quadMoments`, positive at every T: relu6, sin), and from `z²/2 ≤ φ(z)² + φ(−z)² ≤ z²`
-   (`pairMoments`: gelu_tanh, hardswish). -/
+/- More `act` at init. Activations nonzero at 0 (`actOffsetExec`: sigmoid, hardsigmoid, softplus, sqrt_softplus,
+   bounded_decay): the rule's exponent is 0 and it requires ξ ≤ 0, the upper constant from `φ² ≤ a + b|z| + c z²`,
+   the lower one from the symmetry of Gaussian-mixture entries. Further `Pre.ActMoments` witnesses for `Pre.actExec`:
+   quadratic minorants on mixing laws (`quadMoments`: relu6, sin) and `z²/2 ≤ φ(z)² + φ(−z)² ≤ z²` (`pairMoments`:
+   gelu_tanh, hardswish). -/
 import TensorEngine.AbsInt.Kinds.Act
 import TensorEngine.AbsInt.Pre.ActMore
 import TensorEngine.OpsReal.GeluTanh
@@ -18,14 +16,14 @@ variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → �
 /-! ### Activations nonzero at 0 -/
 
 /-- Such a witness's activation is nonzero at 0 (`2 lo ≤ 2 φ(0)²`). -/
-theorem Pre.SatMoments.map_zero_ne {fn : String} (w : SatMoments fn) : w.φ 0 ≠ 0 := fun h => by
+theorem Pre.ActOffsetMoments.map_zero_ne {fn : String} (w : ActOffsetMoments fn) : w.φ 0 ≠ 0 := fun h => by
   have := w.pair 0
   rw [neg_zero, h] at this
   linarith [w.lo_pos]
 
 /-- For an executed activation (`actOp`) nonzero at 0, the act rule's output exponent is 0 and it requires
     `x ≤ 0`. -/
-theorem sat_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
+theorem actOffset_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
     {x e : Exp} {φ : ℝ → ℝ} (hk : op.kind = "act") (hng : pretrainedShape p = false) (hφ : actOp op.fn = some φ)
     (h0 : φ 0 ≠ 0) (h : (forwardNode op inputs p ctx).rule [x] = some e) : val A r e = 0 ∧ val A r x ≤ 0 := by
   obtain ⟨ts, eff, hrun, hreq, hm⟩ := forwardNode_ok h
@@ -55,7 +53,7 @@ theorem gaussMix_map_neg (ρ : Measure NNReal) : (gaussMix ρ).map (fun z => -z)
   rw [← Measure.map_apply measurable_neg hs, gaussianReal_map_neg, neg_zero]
 
 /-- `φ(g z)²` is integrable where `z²` is, for `g z² = z²` (finite law). -/
-theorem Pre.SatMoments.integrable_comp {fn : String} (w : SatMoments fn) {γ : Measure ℝ} [IsFiniteMeasure γ]
+theorem Pre.ActOffsetMoments.integrable_comp {fn : String} (w : ActOffsetMoments fn) {γ : Measure ℝ} [IsFiniteMeasure γ]
     (h2 : Integrable (fun z => z ^ 2) γ) {g : ℝ → ℝ} (hg : Measurable g) (hsq : ∀ z, g z ^ 2 = z ^ 2) :
     Integrable (fun z => w.φ (g z) ^ 2) γ := by
   refine ((integrable_const (w.a + w.b / 2)).add (h2.const_mul (w.b / 2 + w.c))).mono'
@@ -66,7 +64,7 @@ theorem Pre.SatMoments.integrable_comp {fn : String} (w : SatMoments fn) {γ : M
   nlinarith [w.b_nonneg]
 
 /-- On a symmetric probability law with finite second moment, `lo ≤ E φ²`. -/
-theorem sat_entry_lower {fn : String} (w : SatMoments fn) {γ : Measure ℝ} [IsProbabilityMeasure γ]
+theorem actOffset_entry_lower {fn : String} (w : ActOffsetMoments fn) {γ : Measure ℝ} [IsProbabilityMeasure γ]
     (hsym : γ.map (fun z => -z) = γ) (h2 : Integrable (fun z => z ^ 2) γ) : w.lo ≤ ∫ z, w.φ z ^ 2 ∂γ := by
   have i1 : Integrable (fun z => w.φ z ^ 2) γ := w.integrable_comp h2 measurable_id fun _ => rfl
   have i2 := w.integrable_comp h2 measurable_neg fun z => neg_sq z
@@ -80,7 +78,7 @@ theorem sat_entry_lower {fn : String} (w : SatMoments fn) {γ : Measure ℝ} [Is
   linarith
 
 /-- `ms(φ ∘ x) ≤ a + b t/2 + (b/(2t) + c) ms x` for `t > 0` (`|z| ≤ t/2 + z²/(2t)`). -/
-theorem ms_sat_le {fn : String} (w : SatMoments fn) (d : ℕ) (x : ℕ → ℝ) {t : ℝ} (ht : 0 < t) :
+theorem ms_actOffset_le {fn : String} (w : ActOffsetMoments fn) (d : ℕ) (x : ℕ → ℝ) {t : ℝ} (ht : 0 < t) :
     ms d (fun i => w.φ (x i)) ≤ (w.a + w.b * t / 2) + (w.b / (2 * t) + w.c) * ms d x := by
   have hA : 0 ≤ w.a + w.b * t / 2 := by have := w.b_nonneg; have := w.a_nonneg; positivity
   have hpt : ∀ z, w.φ z ^ 2 ≤ (w.a + w.b * t / 2) + (w.b / (2 * t) + w.c) * z ^ 2 := fun z => by
@@ -106,29 +104,24 @@ theorem ms_sat_le {fn : String} (w : SatMoments fn) (d : ℕ) (x : ℕ → ℝ) 
         rw [Finset.sum_add_distrib, Finset.sum_const, Finset.card_range, nsmul_eq_mul, ← Finset.mul_sum]
         field_simp
 
-omit [MeasurableSpace Ω] in
-/-- The activation of measurable entries is measurable (any σ-algebra). -/
-theorem measurable_sat {fn : String} (w : SatMoments fn) {m : MeasurableSpace Ω} {d : ℕ} {x : Ω → ℕ → ℝ}
-    (hm : Measurable[m] fun ω (j : Fin d) => x ω j) : Measurable[m] fun ω (j : Fin d) => w.φ (x ω j) :=
-  measurable_pi_iff.mpr fun j => w.meas.comp ((measurable_pi_apply j).comp hm)
-
 /-- On measurable entries with an integrable mean square `H` in expectation (probability law):
     `E ms(φ ∘ x) ≤ a + b √H + c H`, integrable. -/
-theorem sat_ems_le {fn : String} (w : SatMoments fn) {μ : Measure Ω} [IsProbabilityMeasure μ] {d : ℕ}
+theorem actOffset_ems_le {fn : String} (w : ActOffsetMoments fn) {μ : Measure Ω} [IsProbabilityMeasure μ] {d : ℕ}
     {x : Ω → ℕ → ℝ} (hm : Measurable fun ω (j : Fin d) => x ω j) (hint : Integrable (fun ω => ms d (x ω)) μ) :
     Integrable (fun ω => ms d fun i => w.φ (x ω i)) μ ∧ ∫ ω, ms d (fun i => w.φ (x ω i)) ∂μ ≤
       w.a + w.b * Real.sqrt (∫ ω, ms d (x ω) ∂μ) + w.c * ∫ ω, ms d (x ω) ∂μ := by
   have hφ : Integrable (fun ω => ms d fun i => w.φ (x ω i)) μ :=
-    ((integrable_const _).add (hint.const_mul _)).mono' (measurable_ms (measurable_sat w hm)).aestronglyMeasurable
+    ((integrable_const _).add (hint.const_mul _)).mono'
+      (measurable_ms (measurable_comp_vec w.meas hm)).aestronglyMeasurable
       (Filter.Eventually.of_forall fun ω => by
         rw [Real.norm_eq_abs, abs_of_nonneg (ms_nonneg _ _)]
-        exact ms_sat_le w d (x ω) one_pos)
+        exact ms_actOffset_le w d (x ω) one_pos)
   set H := ∫ ω, ms d (x ω) ∂μ
   have hH : 0 ≤ H := integral_nonneg fun _ => ms_nonneg _ _
   have ht : ∀ t, 0 < t → ∫ ω, ms d (fun i => w.φ (x ω i)) ∂μ ≤ (w.a + w.b * t / 2) + (w.b / (2 * t) + w.c) * H :=
     fun t ht => by
-      refine (integral_mono hφ ((integrable_const _).add (hint.const_mul _)) fun ω => ms_sat_le w d (x ω) ht).trans
-        (le_of_eq ?_)
+      refine (integral_mono hφ ((integrable_const _).add (hint.const_mul _))
+        fun ω => ms_actOffset_le w d (x ω) ht).trans (le_of_eq ?_)
       simp only [Pi.add_apply]
       rw [integral_add (integrable_const _) (hint.const_mul _), integral_const_mul]
       simp [H]
@@ -149,16 +142,17 @@ theorem sat_ems_le {fn : String} (w : SatMoments fn) {μ : Measure Ω} [IsProbab
     rw [add_mul, e]
     ring
 
-/-- **The activation's expected mean square within `satκ w` at scale 1**, beyond the input's threshold:
+/-- **The activation's expected mean square within `actOffsetκ w` at scale 1**, beyond the input's threshold:
     the upper one from `E ms(x) ≤ hi_x N^(2ξ) ≤ hi_x` (`ξ ≤ 0`), the lower one, on Gaussian-mixture entries, from
     their symmetry. -/
-theorem sat_holds {fn : String} (w : SatMoments fn) {μ : Measure Ω} [IsProbabilityMeasure μ] {d : ℝ → ℕ}
+theorem actOffset_holds {fn : String} (w : ActOffsetMoments fn) {μ : Measure Ω} [IsProbabilityMeasure μ] {d : ℝ → ℕ}
     {x : ℝ → Ω → ℕ → ℝ} (hm : VecMeas (fun _ => ‹_›) d x)
     (hint : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ) (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N)
     {c : Cert} (hc : Holds A r (ems μ d x) c) (hlaw : LawHolds μ d x (val A r c.exp) c.N0 c.law)
     (hx : val A r c.exp ≤ 0) :
-    Within (satκ w [c]).1 (satκ w [c]).2.1 (satκ w [c]).2.2 (fun _ => 1) (ems μ d fun N ω i => w.φ (x N ω i)) := by
-  simp only [satκ]
+    Within (actOffsetκ w [c]).1 (actOffsetκ w [c]).2.1 (actOffsetκ w [c]).2.2 (fun _ => 1)
+      (ems μ d fun N ω i => w.φ (x N ω i)) := by
+  simp only [actOffsetκ]
   refine ⟨fun l hl => ?_, fun N hN hN0 => ⟨?_, fun l hl => ?_⟩⟩
   · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp hl
     exact w.lo_pos
@@ -170,7 +164,7 @@ theorem sat_holds {fn : String} (w : SatMoments fn) {μ : Measure Ω} [IsProbabi
     have hle : ems μ d x N ≤ c.hi := hu.trans (mul_le_of_le_one_right hhi hs1)
     show _ ≤ _ * 1
     rw [mul_one]
-    refine (sat_ems_le w (hm N hN) (hint N hN)).2.trans ?_
+    refine (actOffset_ems_le w (hm N hN) (hint N hN)).2.trans ?_
     have := w.b_nonneg
     have := w.c_nonneg
     gcongr <;> exact hle
@@ -189,33 +183,33 @@ theorem sat_holds {fn : String} (w : SatMoments fn) {μ : Measure Ω} [IsProbabi
       _ ≤ _ := Finset.sum_le_sum fun i hi => by
         have hi' := Finset.mem_range.mp hi
         have := hP i hi'
-        exact sat_entry_lower w (gaussMix_map_neg _) (h2 i hi')
+        exact actOffset_entry_lower w (gaussMix_map_neg _) (h2 i hi')
 
 /-- **`act` nonzero at 0, at init, on the node's own data**: the rule's exponent is 0 (claims ACT_SIGMOID_FORWARD,
     ACT_HARDSIGMOID_FORWARD, ACT_SOFTPLUS_FORWARD, BOUNDED_DECAY_FORWARD) and the output is within
-    `Cert.of e (satκ w [c]) st {} (n.deps [c])`. -/
-theorem sat_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : SatMoments fn) (n : Node Ω) {op : OpInfo}
+    `Cert.of e (actOffsetκ w [c]) st {} (n.deps [c])`. -/
+theorem actOffset_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActOffsetMoments fn) (n : Node Ω) {op : OpInfo}
     {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx} (hk : op.kind = "act") (hng : pretrainedShape p = false)
     (hf : op.fn = fn) {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω}
     [IsProbabilityMeasure μ] {d : ℝ → ℕ} (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N) {x : ℝ → Ω → ℕ → ℝ} {c : Cert}
     (hc : ConcF A r asm S μ d x c) {e : Exp} (he : (forwardNode op inputs p ctx).rule [c.exp] = some e)
     {st : List String} (hst : ∀ s ∈ c.stated, s ∈ st) :
-    ConcF A r asm S μ d (fun N ω i => w.φ (x N ω i)) (Cert.of e (satκ w [c]) st {} (n.deps [c])) := by
-  obtain ⟨hv, hx⟩ := sat_rule_val (A := A) hr hk hng (by rw [hf]; exact w.exec) w.map_zero_ne he
+    ConcF A r asm S μ d (fun N ω i => w.φ (x N ω i)) (Cert.of e (actOffsetκ w [c]) st {} (n.deps [c])) := by
+  obtain ⟨hv, hx⟩ := actOffset_rule_val (A := A) hr hk hng (by rw [hf]; exact w.exec) w.map_zero_ne he
   have hin : (∀ s ∈ st, asm s) → ∀ s ∈ c.stated, asm s := fun h s hs => h s (hst s hs)
   refine ⟨fun h => ?_, fun h => ?_⟩
   all_goals
     obtain ⟨hint, hc0⟩ := hc.1 (hin h)
     obtain ⟨hl, hdeps, hm⟩ := hc.2 (hin h)
-  · refine ⟨fun N hN => (sat_ems_le w (hm N hN) (hint N hN)).1, ?_⟩
+  · refine ⟨fun N hN => (actOffset_ems_le w (hm N hN) (hint N hN)).1, ?_⟩
     show Within _ _ _ (fun N => N ^ (2 * val A r e)) _
     simp only [hv, mul_zero, Real.rpow_zero]
-    exact sat_holds w hm hint hd hc0 hl hx
+    exact actOffset_holds w hm hint hd hc0 hl hx
   · exact ⟨lawHolds_unknown _ _ _ _ _,
-      n.facts_of_outMeas (outMeas_one fun N _ hx => measurable_sat w hx) (.cons ⟨hdeps, hm⟩ .nil)⟩
+      n.facts_of_outMeas (outMeas_one fun N _ hx => measurable_comp_vec w.meas hx) (.cons ⟨hdeps, hm⟩ .nil)⟩
 
-/-- **`act` nonzero at 0 is sound at init** (`Pre.satExec w`). -/
-theorem sat_kindSound {fn : String} (w : SatMoments fn) : KindSound "act" (satExec (Ω := Ω) w) := by
+/-- **`act` nonzero at 0 is sound at init** (`Pre.actOffsetExec w`). -/
+theorem actOffset_kindSound {fn : String} (w : ActOffsetMoments fn) : KindSound "act" (actOffsetExec (Ω := Ω) w) := by
   intro A r hr asm S n μ ins od hk ⟨d, x, hd, hx, hng, hfn, hexec, hκ, hlaw, hod, hμ, hpos⟩ cs c hcs _ hc
   subst od
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hx hcs hc
@@ -223,7 +217,7 @@ theorem sat_kindSound {fn : String} (w : SatMoments fn) : KindSound "act" (satEx
     rw [hexec, hx]
     rfl
   rw [hout, hκ, hlaw]
-  exact sat_local hr w n hk hng hfn hpos h0 he (stated_sub (List.Subset.refl _))
+  exact actOffset_local hr w n hk hng hfn hpos h0 he (stated_sub (List.Subset.refl _))
 
 /-! ### Witnesses nonzero at 0 -/
 
@@ -264,7 +258,7 @@ theorem measurable_softplus : Measurable (Ops.softplus : ℝ → ℝ) := by
   exact Measurable.ite measurableSet_Ioi measurable_id (by fun_prop)
 
 /-- sigmoid: `σ² ≤ 1`, `σ(z)² + σ(−z)² ≥ 1/2` (claims.ACT_SIGMOID_FORWARD). -/
-noncomputable def sigmoidSat : SatMoments "sigmoid" where
+noncomputable def sigmoidOffset : ActOffsetMoments "sigmoid" where
   φ := Ops.sigmoid
   exec := rfl
   meas := by rw [funext Ops.sigmoid_real]; exact _root_.continuous_sigmoid.measurable
@@ -284,7 +278,7 @@ noncomputable def sigmoidSat : SatMoments "sigmoid" where
     exact half_le_sq_add_one_sub_sq _
 
 /-- hard-sigmoid: in `[0, 1]`, `hs(z) + hs(−z) = 1` (claims.ACT_HARDSIGMOID_FORWARD). -/
-noncomputable def hardsigmoidSat : SatMoments "hardsigmoid" where
+noncomputable def hardsigmoidOffset : ActOffsetMoments "hardsigmoid" where
   φ := Ops.hardSigmoid
   exec := rfl
   meas := measurable_hardSigmoid
@@ -303,7 +297,7 @@ noncomputable def hardsigmoidSat : SatMoments "hardsigmoid" where
 
 /-- softplus (`Ops.softplus`, torch's threshold 20): `sp² ≤ 2 (log 2)² + 2 z²`,
     `sp(z)² + sp(−z)² ≥ (sp(z) + sp(−z))²/2 ≥ 2 (log 2)²` (claims.ACT_SOFTPLUS_FORWARD). -/
-noncomputable def softplusSat : SatMoments "softplus" where
+noncomputable def softplusOffset : ActOffsetMoments "softplus" where
   φ := Ops.softplus
   exec := rfl
   meas := measurable_softplus
@@ -326,7 +320,7 @@ noncomputable def softplusSat : SatMoments "softplus" where
     nlinarith [sq_nonneg (Ops.softplus z - Ops.softplus (-z))]
 
 /-- √softplus: `φ² = sp ≤ log 2 + |z|`, `sp(z) + sp(−z) ≥ 2 log 2` (claims.ACT_SOFTPLUS_FORWARD). -/
-noncomputable def sqrtSoftplusSat : SatMoments "sqrt_softplus" where
+noncomputable def sqrtSoftplusOffset : ActOffsetMoments "sqrt_softplus" where
   φ := Ops.sqrtSoftplus
   exec := rfl
   meas := by rw [funext Ops.sqrtSoftplus_real]; exact measurable_softplus.sqrt
@@ -348,7 +342,7 @@ noncomputable def sqrtSoftplusSat : SatMoments "sqrt_softplus" where
 
 /-- bounded_decay, the executed (capped) gate `Ops.boundedDecay`: in `[min(e^-5, 1 − 2^-24), 1]`
     (claims.BOUNDED_DECAY_FORWARD on the core `exp(−5 σ)`, then the cap). -/
-noncomputable def boundedDecaySat : SatMoments "bounded_decay" where
+noncomputable def boundedDecayOffset : ActOffsetMoments "bounded_decay" where
   φ := Ops.boundedDecay
   exec := rfl
   meas := by simp only [funext Ops.boundedDecay_real, Ops.sigmoid_real]; fun_prop
@@ -375,18 +369,18 @@ noncomputable def boundedDecaySat : SatMoments "bounded_decay" where
     have h2 := pow_le_pow_left₀ h0 (hφ (-z)) 2
     linarith
 
-/-- `Pre.satExec w` is satisfiable for every witness and sources: an act node on the coordinates of a
+/-- `Pre.actOffsetExec w` is satisfiable for every witness and sources: an act node on the coordinates of a
     standard Gaussian vector of width `⌈N⌉`; its certificate is two-sided (`lo = w.lo > 0`) on a Gaussian-mixture
     input. -/
-theorem satExec_witness {fn : String} (w : SatMoments fn) (A : Finset String) (r : String → ℝ)
+theorem actOffsetExec_witness {fn : String} (w : ActOffsetMoments fn) (A : Finset String) (r : String → ℝ)
     (asm : String → Prop) (S : String → ℝ → MeasurableSpace (ℕ → ℝ)) :
     (∃ (n : Node (ℕ → ℝ)) (ins : Inputs (ℕ → ℝ)) (od : ℝ → ℕ), n.op.op.kind = "act" ∧
-      satExec w A r asm S n (Measure.infinitePi fun _ => gaussianReal 0 1) ins od) ∧
-    ∀ c : Cert, c.law.gmix.isSome → (satκ w [c]).2.1 = some w.lo ∧ 0 < w.lo :=
-  ⟨⟨⟨⟨{ kind := "act", fn := fn }, [0], none, {}⟩, fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i), satκ w,
-    fun _ => {}, fun _ => none⟩, ⟨[fun N => ⌈N⌉₊], [fun _ ω i => ω i]⟩, fun N => ⌈N⌉₊, rfl, _, _, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, inferInstance, fun N hN => Nat.ceil_pos.mpr (by linarith)⟩,
-    fun c hc => ⟨by obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp hc; simp [satκ, hT], w.lo_pos⟩⟩
+      actOffsetExec w A r asm S n (Measure.infinitePi fun _ => gaussianReal 0 1) ins od) ∧
+    ∀ c : Cert, c.law.gmix.isSome → (actOffsetκ w [c]).2.1 = some w.lo ∧ 0 < w.lo :=
+  ⟨⟨⟨⟨{ kind := "act", fn := fn }, [0], none, {}⟩, fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i), actOffsetκ w,
+    fun _ => {}, fun _ => none⟩, ⟨[fun N => ⌈N⌉₊], [fun _ ω i => ω i]⟩, fun N => ⌈N⌉₊, rfl, _, _, rfl, rfl, rfl, rfl,
+    rfl, rfl, rfl, rfl, inferInstance, fun N hN => Nat.ceil_pos.mpr (by linarith)⟩,
+    fun c hc => ⟨by obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp hc; simp [actOffsetκ, hT], w.lo_pos⟩⟩
 
 /-! ### Lower moments from quadratic minorants (bounded activations on mixing laws with `MixRatio T`) -/
 

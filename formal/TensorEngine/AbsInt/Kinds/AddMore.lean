@@ -5,8 +5,8 @@
    `Kinds/OrthWitness.lean`. -/
 import TensorEngine.AbsInt.Kinds.Add
 import TensorEngine.AbsInt.Kinds.Linear
+import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.AddMore
-import TensorEngine.Proofs.RuleCheck.Lower2
 
 namespace TensorEngine.AbsInt
 
@@ -14,142 +14,11 @@ open Rules Exp Claims MeasureTheory ProbabilityTheory
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-! ### A sum of terms -/
-
-theorem val_congr {e e' : Exp} (h : ∀ z, get e z = get e' z) : val A r e = val A r e' := by
-  simp only [val, h]
-
-theorem Within.mono_N0 {hi N0 N0' : ℝ} {lo : Option ℝ} {s q : ℝ → ℝ} (h : Within hi lo N0 s q) (hN : N0 ≤ N0') :
-    Within hi lo N0' s q :=
-  ⟨h.1, fun N hN1 hN0 => h.2 N hN1 (hN.trans hN0)⟩
-
-theorem forall₂_exists_left {α β : Type*} {R : α → β → Prop} {l₁ : List α} {l₂ : List β} (h : List.Forall₂ R l₁ l₂)
-    {a : α} (ha : a ∈ l₁) : ∃ b ∈ l₂, R a b := by
-  induction h with
-  | nil => simp at ha
-  | cons hab _ ih =>
-    rcases List.mem_cons.mp ha with rfl | ha
-    · exact ⟨_, List.mem_cons_self .., hab⟩
-    · obtain ⟨b, hb, hr⟩ := ih ha
-      exact ⟨b, List.mem_cons_of_mem _ hb, hr⟩
-
-/-- **A sum of terms holds `termsκ`.** Quantities `t.2` within their terms' constants at their exponents (componentwise
-    those of the rule's terms `es`, whose max is `m`), nonnegative, summing to `qz` beyond `N0`: `qz` lies within the
-    sum of the upper constants and the dominant terms' lower constants at `m`. -/
-theorem within_terms (hr : ∀ a, 0 ≤ r a) {es : List Exp} {m : Exp} (hmax : maxList es = some m) {N0 : ℝ}
-    {qz : ℝ → ℝ} (ts : List (Term × (ℝ → ℝ))) (hes : List.Forall₂ (fun t e => ∀ z, get t.1.1 z = get e z) ts es)
-    (hq : ∀ t ∈ ts, Within t.1.2.1 t.1.2.2 N0 (fun N => N ^ (2 * val A r t.1.1)) t.2)
-    (h0 : ∀ t ∈ ts, ∀ N : ℝ, 1 ≤ N → N0 ≤ N → 0 ≤ t.2 N)
-    (hsum : ∀ N : ℝ, 1 ≤ N → N0 ≤ N → qz N = (ts.map fun t => t.2 N).sum) :
-    Within (termsκ (ts.map (·.1)) N0).1 (termsκ (ts.map (·.1)) N0).2.1 N0 (fun N => N ^ (2 * val A r m)) qz := by
-  have hup : ∀ t ∈ ts, val A r t.1.1 ≤ val A r m := fun t ht => by
-    obtain ⟨e, he, hte⟩ := forall₂_exists_left hes ht
-    rw [val_congr hte]
-    exact val_le_maxList A r hr hmax e he
-  have hdom : ∀ t ∈ ts, ((ts.map (·.1)).map (·.1)).all (fun e => e.le t.1.1) = true →
-      val A r t.1.1 = val A r m := fun t ht hall => by
-    obtain ⟨e, he, hte⟩ := forall₂_exists_left hes ht
-    have hall' : es.all (fun e' => e'.le e) = true := by
-      rw [List.all_eq_true] at hall ⊢
-      intro e' he'
-      obtain ⟨t', ht', hte'⟩ := forall₂_exists_left hes.flip he'
-      have := (le_true_iff _ _).mp (hall t'.1.1 (by simp only [List.map_map]; exact List.mem_map_of_mem ht'))
-      exact (le_true_iff _ _).mpr fun z => by rw [← hte', ← hte]; exact this z
-    rw [val_congr hte, val_maxList_of_dom hr hmax he hall']
-  have hfilt : termsDom (ts.map (·.1)) =
-      (ts.filter fun t => ((ts.map (·.1)).map (·.1)).all fun e => e.le t.1.1).map (·.1) := by
-    simp only [termsDom, List.filter_map]
-    rfl
-  have hlo : ∀ l, termsLo (ts.map (·.1)) = some l → 0 < l ∧ ∀ N : ℝ, 1 ≤ N → N0 ≤ N →
-      l * N ^ (2 * val A r m) ≤ qz N := by
-    intro l hl
-    unfold termsLo at hl
-    split_ifs at hl with hany
-    cases hl
-    rw [hfilt] at hany ⊢
-    set F := ts.filter fun t => ((ts.map (·.1)).map (·.1)).all fun e => e.le t.1.1
-    have hFs : F.Sublist ts := List.filter_sublist
-    have hlo0 : ∀ t ∈ ts, ∀ l, t.1.2.2 = some l → 0 < l := fun t ht l hl => (hq t ht).1 l hl
-    have hg0 : ∀ x ∈ (F.map (·.1)).map (·.2.2.getD 0), 0 ≤ x := by
-      simp only [List.map_map, List.mem_map]
-      rintro x ⟨t, ht, rfl⟩
-      cases hlt : t.1.2.2 with
-      | none => simp [hlt]
-      | some l => simpa [hlt] using (hlo0 t (hFs.subset ht) l hlt).le
-    refine ⟨?_, fun N hN hN0 => ?_⟩
-    · obtain ⟨t, ht, hts⟩ := List.any_eq_true.mp hany
-      obtain ⟨t', ht', rfl⟩ := List.mem_map.mp ht
-      obtain ⟨l, hl⟩ := Option.isSome_iff_exists.mp hts
-      have hmem : l ∈ (F.map (·.1)).map (·.2.2.getD 0) := List.mem_map.mpr ⟨t'.1, ht, by simp [hl]⟩
-      exact (hlo0 t' (hFs.subset ht') l hl).trans_le (List.single_le_sum hg0 l hmem)
-    rw [hsum N hN hN0, List.map_map, ← List.sum_map_mul_right]
-    refine le_trans (List.sum_le_sum fun t ht => ?_) ((hFs.map _).sum_le_sum fun x hx => ?_)
-    · have hval := hdom t (hFs.subset ht) (List.mem_filter.mp ht).2
-      simp only [Function.comp_apply]
-      cases hlt : t.1.2.2 with
-      | none => simpa using h0 t (hFs.subset ht) N hN hN0
-      | some l => simpa [hlt, hval] using ((hq t (hFs.subset ht)).2 N hN hN0).2 l hlt
-    · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hx
-      exact h0 t ht N hN hN0
-  refine ⟨fun l hl => (hlo l hl).1, fun N hN hN0 => ⟨?_, fun l hl => (hlo l hl).2 N hN hN0⟩⟩
-  simp only [termsκ, List.map_map]
-  rw [hsum N hN hN0, ← List.sum_map_mul_right]
-  refine List.sum_le_sum fun t ht => ?_
-  have hu := ((hq t ht).2 N hN hN0).1
-  have hP : 0 < N ^ (2 * val A r t.1.1) := Real.rpow_pos_of_pos (by linarith) _
-  have hhi : 0 ≤ t.1.2.1 := nonneg_of_mul_nonneg_left ((h0 t ht N hN hN0).trans hu) hP
-  exact hu.trans (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN (by linarith [hup t ht])) hhi)
-
-/-- A weighted average within the weights' bounds. -/
-theorem sum_weighted {d : ℕ} {s β : ℕ → ℝ} {L U : ℝ} (hβ : ∀ j < d, 0 ≤ β j) (hs : ∀ j < d, L ≤ s j ∧ s j ≤ U) :
-    L * ((∑ j ∈ Finset.range d, β j) / d) ≤ (∑ j ∈ Finset.range d, s j * β j) / d ∧
-      (∑ j ∈ Finset.range d, s j * β j) / d ≤ U * ((∑ j ∈ Finset.range d, β j) / d) := by
-  rw [← mul_div_assoc, ← mul_div_assoc, Finset.mul_sum, Finset.mul_sum]
-  refine ⟨div_le_div_of_nonneg_right (Finset.sum_le_sum fun j hj => ?_) (Nat.cast_nonneg _),
-    div_le_div_of_nonneg_right (Finset.sum_le_sum fun j hj => ?_) (Nat.cast_nonneg _)⟩
-  · exact mul_le_mul_of_nonneg_right (hs j (Finset.mem_range.mp hj)).1 (hβ j (Finset.mem_range.mp hj))
-  · exact mul_le_mul_of_nonneg_right (hs j (Finset.mem_range.mp hj)).2 (hβ j (Finset.mem_range.mp hj))
-
-/-- A quantity within `[sLo, sHi] N^(2σ)` times one within `(hi, lo)` at `e` lies within `(sHi hi, sLo lo)` at
-    `σ + e`. -/
-theorem within_weighted {hi N0 sLo sHi : ℝ} {lo : Option ℝ} {e σ : Exp} {qb T : ℝ → ℝ} (hsLo : 0 < sLo)
-    (h : Within hi lo N0 (fun N => N ^ (2 * val A r e)) qb)
-    (hT : ∀ N : ℝ, 1 ≤ N → N0 ≤ N → sLo * N ^ (2 * val A r σ) * qb N ≤ T N ∧
-      T N ≤ sHi * N ^ (2 * val A r σ) * qb N ∧ 0 ≤ sHi ∧ 0 ≤ qb N) :
-    Within (sHi * hi) (lo.map (sLo * ·)) N0 (fun N => N ^ (2 * val A r (σ.add e))) T := by
-  refine ⟨fun l hl => ?_, fun N hN hN0 => ?_⟩
-  · obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp hl
-    exact mul_pos hsLo (h.1 l0 hl0)
-  obtain ⟨hlo, hup, hs, hq⟩ := hT N hN hN0
-  have hP : 0 ≤ N ^ (2 * val A r σ) := Real.rpow_nonneg (by linarith) _
-  have hsplit : N ^ (2 * val A r (σ.add e)) = N ^ (2 * val A r σ) * N ^ (2 * val A r e) := by
-    rw [val_add, mul_add, Real.rpow_add (by linarith)]
-  dsimp only
-  rw [hsplit]
-  refine ⟨hup.trans ?_, fun l hl => ?_⟩
-  · calc sHi * N ^ (2 * val A r σ) * qb N ≤ sHi * N ^ (2 * val A r σ) * (hi * N ^ (2 * val A r e)) :=
-          mul_le_mul_of_nonneg_left (h.2 N hN hN0).1 (mul_nonneg hs hP)
-      _ = _ := by ring
-  · obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp hl
-    calc sLo * l0 * (N ^ (2 * val A r σ) * N ^ (2 * val A r e))
-        = sLo * N ^ (2 * val A r σ) * (l0 * N ^ (2 * val A r e)) := by ring
-      _ ≤ sLo * N ^ (2 * val A r σ) * qb N :=
-          mul_le_mul_of_nonneg_left ((h.2 N hN hN0).2 l0 hl0) (mul_nonneg hsLo.le hP)
-      _ ≤ T N := hlo
-
 /-! ### Orthogonal parts -/
 
 section rule
 
 variable {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
-
-/-- A max of two exponents is their componentwise max. -/
-theorem maxList_pair {a b m : Exp} (h : maxList [a, b] = some m) : ∀ z, get m z = max (get a z) (get b z) := by
-  simp only [maxList, List.foldl_cons, List.foldl_nil, Option.some.injEq] at h
-  subst h
-  simp
-
-theorem get_one_add (e : Exp) (z : String) : get (one.add e) z = get e z := by simp
 
 /-- The engine's `add` exponent (claims.ADD_FORWARD): the max of its terms `a`, `b`. -/
 theorem add_terms (hk : op.kind = "add") (hng : pretrainedShape p = false) {x y m : Exp}
@@ -184,41 +53,6 @@ theorem bias_terms (hk : op.kind = "bias" ∨ op.kind = "score_bias") {σ : Exp}
 end rule
 
 variable {Ω : Type*} [MeasurableSpace Ω]
-
-/-- A Gaussian mixture is centred. -/
-theorem integral_gaussMix_eq_zero {μ : Measure Ω} {X : Ω → ℝ} {ρ : Measure NNReal} (h : HasLaw X (gaussMix ρ) μ) :
-    ∫ ω, X ω ∂μ = 0 := by
-  have hn := hasLaw_gaussMix_const_mul h (-1)
-  have hρ : (ρ.map fun v => ((-1 : ℝ) ^ 2).toNNReal * v) = ρ := by simp
-  rw [hρ] at hn
-  have e1 := h.integral_eq
-  have e2 := hn.integral_eq
-  simp only [neg_one_mul, integral_neg] at e2
-  linarith
-
-/-- Independent entries one of them centred are orthogonal. -/
-theorem integral_mul_eq_zero_of_indep {μ : Measure Ω} {X Y : Ω → ℝ} (h : IndepFun X Y μ)
-    (hX : AEStronglyMeasurable X μ) (hY : AEStronglyMeasurable Y μ) (h0 : ∫ ω, X ω ∂μ = 0 ∨ ∫ ω, Y ω ∂μ = 0) :
-    ∫ ω, X ω * Y ω ∂μ = 0 := by
-  rw [h.integral_fun_mul_eq_mul_integral hX hY]
-  rcases h0 with h0 | h0 <;> simp [h0]
-
-/-- The expected mean square is the average of the entries' second moments. -/
-theorem ms_integral {μ : Measure Ω} {d : ℕ} {v : Ω → ℕ → ℝ} (h : ∀ j < d, Integrable (fun ω => v ω j ^ 2) μ) :
-    Integrable (fun ω => ms d (v ω)) μ ∧ ∫ ω, ms d (v ω) ∂μ = (∑ j ∈ Finset.range d, ∫ ω, v ω j ^ 2 ∂μ) / d := by
-  have hint : ∀ j ∈ Finset.range d, Integrable (fun ω => v ω j ^ 2) μ := fun j hj => h j (Finset.mem_range.mp hj)
-  refine ⟨(integrable_finsetSum _ hint).div_const _, ?_⟩
-  simp only [ms]
-  rw [integral_div, integral_finsetSum _ hint]
-
-/-- The witnesses' width `⌈N⌉` is nonzero on the ray. -/
-theorem ceil_ne_zero {N : ℝ} (hN : 1 ≤ N) : ⌈N⌉₊ ≠ 0 := (Nat.ceil_pos.mpr (by linarith)).ne'
-
-omit [MeasurableSpace Ω] in
-/-- An entry of a vector measurable for `m` is measurable for `m`. -/
-theorem measurable_entry {m : MeasurableSpace Ω} {d : ℕ} {v : Ω → ℕ → ℝ}
-    (h : Measurable[m] fun ω (j : Fin d) => v ω j) {j : ℕ} (hj : j < d) : Measurable[m] fun ω => v ω j :=
-  (measurable_pi_apply (⟨j, hj⟩ : Fin d)).comp h
 
 /-- **Orthogonal parts' mean squares add** (claims.ADD_FORWARD, `add_forward_identity_holds` per entry): entries in
     L² with `E a_j b_j = 0` give `E ms(a + b) = E ms(a) + E ms(b)`, the sum's mean square integrable. -/
@@ -255,71 +89,6 @@ theorem ems_offset {μ : Measure Ω} [IsProbabilityMeasure μ] {d : ℕ} {x : Ω
   congr 1
   exact Finset.sum_congr rfl fun j hj => (add_forward_identity_holds (fun ω => x ω j) (fun _ => 0) (c j)).2
     (hx j (Finset.mem_range.mp hj)) (h0 j (Finset.mem_range.mp hj))
-
-/-- Two inputs' certificates from the node's (as `certify_one`). -/
-theorem certify_two {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω} {n : Node Ω} {μ : Measure Ω}
-    {d1 d2 : ℝ → ℕ} {v1 v2 : ℝ → Ω → ℕ → ℝ} {ins : Inputs Ω} (hd : ins.dims = [d1, d2]) (hv : ins.vals = [v1, v2])
-    {cs : List Cert} {c : Cert} (hcs : List.Forall₂ (fun t c => ConcF A r asm S μ t.1 t.2 c) (ins.dims.zip ins.vals) cs)
-    (h : n.certify cs = some c) :
-    ∃ c1 c2 e, cs = [c1, c2] ∧ ConcF A r asm S μ d1 v1 c1 ∧ ConcF A r asm S μ d2 v2 c2 ∧
-      n.rule.rule [c1.exp, c2.exp] = some e ∧
-      n.fresh [c1, c2] = true ∧
-      c = Cert.of e (n.κ [c1, c2]) (n.stated ++ [c1, c2].flatMap (·.stated)).eraseDups (n.law [c1, c2])
-        (n.deps [c1, c2]) := by
-  rw [hd, hv] at hcs
-  obtain ⟨c1, c2, h1, h2, rfl⟩ : ∃ c1 c2, ConcF A r asm S μ d1 v1 c1 ∧ ConcF A r asm S μ d2 v2 c2 ∧ cs = [c1, c2] := by
-    cases hcs with
-    | cons h1 h2 => cases h2 with
-      | cons h3 h4 => cases h4; exact ⟨_, _, h1, h3, rfl⟩
-  unfold Node.certify at h
-  split at h
-  · rename_i hf
-    obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact ⟨c1, c2, e, rfl, h1, h2, he, hf, rfl⟩
-  · simp at h
-
-/-- Two certificates certifying orthogonal tensors (`Cert.orth`): their sources, disjoint, and a mixture law. -/
-theorem Cert.orth_spec {ca cb : Cert} (h : ca.orth cb = true) :
-    ∃ Da Db, ca.deps = some Da ∧ cb.deps = some Db ∧ (∀ l ∈ Da, l ∉ Db) ∧
-      ((∃ T, ca.law.gmix = some T) ∨ ∃ T, cb.law.gmix = some T) := by
-  unfold Cert.orth at h
-  cases ha : ca.deps with
-  | none => simp [ha] at h
-  | some Da =>
-    cases hb : cb.deps with
-    | none => simp [ha, hb] at h
-    | some Db =>
-      simp only [ha, hb, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Option.isSome_iff_exists] at h
-      exact ⟨Da, Db, rfl, rfl, fun l hl hm => by simpa [hm] using h.1 l hl, h.2⟩
-
-/-- Tensors of disjoint sources are independent (`Sources`). -/
-theorem indepFun_of_disjoint {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} (hS : Sources S μ) {N : ℝ}
-    {Da Db : List String} (hD : ∀ l ∈ Da, l ∉ Db) {β γ : Type*} [MeasurableSpace β] [MeasurableSpace γ] {f : Ω → β}
-    {g : Ω → γ} (hf : Measurable[⨆ l ∈ Da, S l N] f) (hg : Measurable[⨆ l ∈ Db, S l N] g) : IndepFun f g μ := by
-  rw [IndepFun_iff_Indep]
-  exact indep_of_indep_of_le ((hS N).2 {l | l ∈ Da} {l | l ∈ Db} (Set.disjoint_left.mpr hD)) hf.comap_le hg.comap_le
-
-/-- An entry of a certified tensor (with the certificate's integrable mean square, measurable entries) is in L². -/
-theorem memLp_entry {μ : Measure Ω} {d : ℕ} {v : Ω → ℕ → ℝ} (hms : Integrable (fun ω => ms d (v ω)) μ)
-    (hm : Measurable fun ω (j : Fin d) => v ω j) {j : ℕ} (hj : j < d) : MemLp (fun ω => v ω j) 2 μ :=
-  memLp_of_ms hms hj (measurable_entry hm hj).aestronglyMeasurable
-
-/-- A Gaussian-mixture law fact centres the entries beyond its threshold. -/
-theorem centred_of_gmix {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {e N0 T : ℝ} {L : Law}
-    (h : LawHolds μ d v e N0 L) (hT : L.gmix = some T) {N : ℝ} (hN : 1 ≤ N) (hN0 : N0 ≤ N) :
-    ∀ j < d N, ∫ ω, v N ω j ∂μ = 0 := by
-  obtain ⟨ρ, hρ⟩ := h.2 T hT N hN hN0
-  exact fun j hj => integral_gaussMix_eq_zero (hρ j hj).1
-
-theorem forall_mem_two {α : Type*} {P : α → Prop} {a b : α} (ha : P a) (hb : P b) : ∀ t ∈ [a, b], P t := by
-  simp [ha, hb]
-
-/-- The stated assumptions of a node's certificate cover each input's. -/
-theorem stated_two {st : List String} {asm : String → Prop} {ca cb : Cert}
-    (h : ∀ s ∈ (st ++ [ca, cb].flatMap (·.stated)).eraseDups, asm s) :
-    (∀ s ∈ ca.stated, asm s) ∧ ∀ s ∈ cb.stated, asm s :=
-  ⟨fun s hs => h s (stated_sub (fun s hs => List.mem_flatMap.mpr ⟨ca, by simp, hs⟩) s hs),
-    fun s hs => h s (stated_sub (fun s hs => List.mem_flatMap.mpr ⟨cb, by simp, hs⟩) s hs)⟩
 
 /-! ### `add` of orthogonal inputs -/
 
@@ -366,9 +135,9 @@ theorem add_orth_kindSound : KindSound "add" (Pre.addOrthogonal (Ω := Ω)) := b
     have hκ' : n.κ [ca, cb] = termsκ [ca.term, cb.term] (max ca.N0 cb.N0) := by simp [hκ, addOrthκ, ho]
     rw [Holds, Cert.of, hκ']
     exact within_terms hr hmax [(ca.term, ems μ od va), (cb.term, ems μ od vb)]
-      (.cons (fun z => (get_one_add _ z).symm) (.cons (fun z => (get_one_add _ z).symm) .nil))
-      (forall_mem_two (hca1.mono_N0 (le_max_left _ _)) (hcb1.mono_N0 (le_max_right _ _)))
-      (forall_mem_two (fun N _ _ => ems_nonneg μ od va N) (fun N _ _ => ems_nonneg μ od vb N))
+      (.cons (fun z => by simp [Cert.term]) (.cons (fun z => by simp [Cert.term]) .nil))
+      ⟨hca1.mono_N0 (le_max_left _ _), hcb1.mono_N0 (le_max_right _ _)⟩
+      ⟨fun N _ _ => ems_nonneg μ od va N, fun N _ _ => ems_nonneg μ od vb N⟩
       fun N hN hN0 => by
         rw [List.map_cons, List.map_cons, List.map_nil, List.sum_cons, List.sum_cons, List.sum_nil, add_zero]
         exact (ems_add_orth (fun j hj => memLp_entry (ia N hN) (ma N hN) hj)
@@ -437,9 +206,9 @@ theorem offset_kindSound (c : ℝ → ℕ → ℝ) (cLo cHi N0 : ℝ) :
           exact ms_add_le _ _ _), ?_⟩
       rw [Holds, Cert.of]
       exact within_terms hr hmax [(cx.term, ems μ od v), ((tableCert cLo cHi N0).term, fun N => ms (od N) (c N))]
-        (.cons (fun z => (get_one_add _ z).symm) (.cons (fun z => (get_one_add _ z).symm) .nil))
-        (forall_mem_two (hx.mono_N0 (le_max_left _ _)) (hT.mono_N0 (le_max_right _ _)))
-        (forall_mem_two (fun N _ _ => ems_nonneg μ od v N) (fun N _ _ => ms_nonneg _ _))
+        (.cons (fun z => by simp [Cert.term]) (.cons (fun z => by simp [Cert.term, tableCert]) .nil))
+        ⟨hx.mono_N0 (le_max_left _ _), hT.mono_N0 (le_max_right _ _)⟩
+        ⟨fun N _ _ => ems_nonneg μ od v N, fun N _ _ => ms_nonneg _ _⟩
         fun N hN hN0 => by
           rw [List.map_cons, List.map_cons, List.map_nil, List.sum_cons, List.sum_cons, List.sum_nil, add_zero]
           exact (ems_offset (c := c N) (fun j hj => memLp_entry (ix N hN) (mx N hN) hj)
@@ -496,11 +265,11 @@ theorem biasAdd_kindSound {kind : String} (hkind : kind = "bias" ∨ kind = "sco
     refine ⟨fun N hN => (hsum N hN).1, ?_⟩
     rw [Holds, Cert.of, hκ, biasκ]
     exact within_terms hr hmax [(cx.term, ems μ od v), ((σ, C.sHi, some C.sLo), ems μ od B)]
-      (.cons (fun z => (get_one_add _ z).symm) (.cons (fun z => (get_one_add _ z).symm) .nil))
-      (forall_mem_two (hx.mono_N0 (le_max_left _ _)) ⟨fun l hl => by cases hl; exact hsLo, fun N hN hN0 =>
+      (.cons (fun z => by simp [Cert.term]) (.cons (fun z => by simp) .nil))
+      ⟨hx.mono_N0 (le_max_left _ _), ⟨fun l hl => by cases hl; exact hsLo, fun N hN hN0 =>
         ⟨(hBm N hN ((le_max_right _ _).trans hN0)).2, fun l hl => by
-          cases hl; exact (hBm N hN ((le_max_right _ _).trans hN0)).1⟩⟩)
-      (forall_mem_two (fun N _ _ => ems_nonneg μ od v N) (fun N _ _ => ems_nonneg μ od B N))
+          cases hl; exact (hBm N hN ((le_max_right _ _).trans hN0)).1⟩⟩⟩
+      ⟨fun N _ _ => ems_nonneg μ od v N, fun N _ _ => ems_nonneg μ od B N⟩
       fun N hN _ => by
         rw [List.map_cons, List.map_cons, List.map_nil, List.sum_cons, List.sum_cons, List.sum_nil, add_zero]
         exact (hsum N hN).2

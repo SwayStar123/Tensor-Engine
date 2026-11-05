@@ -2,8 +2,10 @@
    (`sinkhorn_exec_defect`); when `2 eps (n + eps) ≤ 1` every column sum of the executed `Ops.sinkhorn` is ≥ 1/2 (its
    last step normalises columns, and every column sum before it is ≥ eps), so each matrix's squares sum to ≥ 1/4
    (Cauchy–Schwarz per column) and ms(P) ≥ 1/(4 n²) for every draw and any logits. -/
-import TensorEngine.AbsInt.Kinds.Mix
+import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Sinkhorn
+import TensorEngine.OpsReal.SinkhornFacts
+import TensorEngine.Proofs.RuleCheck.RuleRun
 import TensorEngine.Proofs.StreamMix
 
 namespace TensorEngine.AbsInt
@@ -98,7 +100,7 @@ theorem sinkhorn_colsum_half (heps : 0 ≤ eps) (hsmall : 2 * eps * (n + eps) �
     (j : Fin n) : 1 / 2 ≤ ∑ i, Ops.sinkhorn iters eps Z i j := by
   obtain ⟨hpos, -⟩ := softmax_start eps heps Z
   have hS : ∀ j, eps ≤ ∑ k, Ops.sinkhornSoftmax eps Z k j := fun j =>
-    (le_add_of_nonneg_left ((softmaxRow_prob j.pos (Z j)).1 j)).trans
+    (le_add_of_nonneg_left ((Ops.softmaxRow_prob j.pos (Z j)).1 j)).trans
       (Finset.single_le_sum (fun k _ => (hpos k j).le) (Finset.mem_univ j))
   obtain ⟨y, hy, hyS, heq⟩ := rounds_cols_ge heps hsmall (iters - 1) _ hpos hS
   simp only [Ops.sinkhorn, heq]
@@ -178,48 +180,6 @@ theorem sinkhornExec_ms_lower (hn : 1 ≤ n) (heps : 0 ≤ eps) (hsmall : 2 * ep
           fun i j => x (ix N (b, i, j))
 
 omit [MeasurableSpace Ω] in
-theorem measurable_maxFin {m : MeasurableSpace Ω} {x : Ω → Fin n → ℝ} (hx : Measurable[m] x) :
-    Measurable[m] fun ω => Ops.maxFin n (x ω) := by
-  have key : ∀ (l : List (Fin n)) (f : Ω → ℝ), Measurable[m] f →
-      Measurable[m] fun ω => l.foldl (fun acc j => max acc (x ω j)) (f ω) := by
-    intro l
-    induction l with
-    | nil => exact fun f hf => hf
-    | cons j l ih => exact fun f hf => ih _ (hf.max ((measurable_pi_apply j).comp hx))
-  unfold Ops.maxFin
-  cases List.finRange n with
-  | nil => exact measurable_const
-  | cons i l => exact key l _ ((measurable_pi_apply i).comp hx)
-
-omit [MeasurableSpace Ω] in
-/-- The executed Sinkhorn is measurable in its logits (any σ-algebra). -/
-theorem measurable_sinkhorn {m : MeasurableSpace Ω} {F : Ω → Fin n → Fin n → ℝ} (hF : Measurable[m] F) :
-    Measurable[m] fun ω => Ops.sinkhorn iters eps (F ω) := by
-  have hc : ∀ {G : Ω → Fin n → Fin n → ℝ}, Measurable[m] G → ∀ i j, Measurable[m] fun ω => G ω i j :=
-    fun hG i j => (measurable_pi_apply j).comp ((measurable_pi_apply i).comp hG)
-  have hpi : ∀ {G : Ω → Fin n → Fin n → ℝ}, (∀ i j, Measurable[m] fun ω => G ω i j) → Measurable[m] G :=
-    fun h => measurable_pi_iff.mpr fun i => measurable_pi_iff.mpr fun j => h i j
-  have hrows : ∀ {G : Ω → Fin n → Fin n → ℝ}, Measurable[m] G → Measurable[m] fun ω => Ops.sinkhornRows eps (G ω) :=
-    fun hG => hpi fun i j => by
-      simp only [Ops.sinkhornRows_apply]
-      exact (hc hG i j).div ((Finset.measurable_sum _ fun k _ => hc hG i k).add_const _)
-  have hcols : ∀ {G : Ω → Fin n → Fin n → ℝ}, Measurable[m] G → Measurable[m] fun ω => Ops.sinkhornCols eps (G ω) :=
-    fun hG => hpi fun i j => by
-      simp only [Ops.sinkhornCols_apply]
-      exact (hc hG i j).div ((Finset.measurable_sum _ fun k _ => hc hG k j).add_const _)
-  have hrounds : ∀ (t : ℕ) {G : Ω → Fin n → Fin n → ℝ}, Measurable[m] G →
-      Measurable[m] fun ω => Ops.sinkhornRounds eps t (G ω) := by
-    intro t
-    induction t with
-    | zero => exact fun hG => hG
-    | succ t ih => exact fun hG => ih (hcols (hrows hG))
-  have hsoft : Measurable[m] fun ω => Ops.sinkhornSoftmax eps (F ω) := hpi fun i j => by
-    have hmax := measurable_maxFin (n := n) ((measurable_pi_apply i).comp hF)
-    simp only [Ops.sinkhornSoftmax, Ops.softmaxRow, Ops.sumFin_eq_sum, Ops.exp_real]
-    exact (((hc hF i j).sub hmax).exp.div (Finset.measurable_sum _ fun k _ => ((hc hF i k).sub hmax).exp)).add_const _
-  exact hrounds _ (hcols hsoft)
-
-omit [MeasurableSpace Ω] in
 theorem measurable_sinkhornExec {m : MeasurableSpace Ω} {N : ℝ} {x : Ω → ℕ → ℝ}
     (hx : Measurable[m] fun ω (l : Fin (d N)) => x ω l) :
     Measurable[m] fun ω (l : Fin (d N)) => sinkhornExec n iters eps d B ix N ω [x ω] l := by
@@ -229,7 +189,7 @@ theorem measurable_sinkhornExec {m : MeasurableSpace Ω} {N : ℝ} {x : Ω → �
     measurable_pi_iff.mpr fun i => measurable_pi_iff.mpr fun j =>
       (measurable_pi_apply (ix N (((ix N).symm l).1, i, j))).comp hx
   exact (measurable_pi_apply _).comp
-    ((measurable_pi_apply _).comp (measurable_sinkhorn (iters := iters) (eps := eps) hF))
+    ((measurable_pi_apply _).comp (Ops.measurable_sinkhorn (iters := iters) (eps := eps) hF))
 
 end sinkhorn
 

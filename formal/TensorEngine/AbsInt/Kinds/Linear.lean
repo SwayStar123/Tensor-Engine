@@ -7,6 +7,7 @@
 import Mathlib.Probability.Independence.InfinitePi
 import Mathlib.Probability.ProductMeasure
 import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
+import TensorEngine.AbsInt.Deterministic
 import TensorEngine.AbsInt.Law
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Linear
@@ -42,6 +43,22 @@ theorem linear_init_rule_val {op : OpInfo}
   simp
   ring
 
+/-- An integrable squared linear row against an input it is independent of (entries in L²). -/
+theorem integrable_sq_linear_row {μ : Measure Ω} {m n : ℕ} (k : ℝ) {W : Ω → Fin m → Fin n → ℝ}
+    {x : Ω → Fin n → ℝ} (i : Fin m) (hW : ∀ l, MemLp (fun ω => W ω i l) 2 μ) (hx : ∀ l, MemLp (fun ω => x ω l) 2 μ)
+    (hind : IndepFun (fun ω l => W ω i l) (fun ω l => x ω l) μ) :
+    Integrable (fun ω => Ops.linear k (W ω) (x ω) i ^ 2) μ := by
+  let _ : MeasureSpace Ω := ⟨μ⟩
+  have hpair := indepFun_pair_products (fun l ω => W ω i l) (fun l ω => x ω l) hind
+  have hsum : Integrable (fun ω => ∑ l : Fin n, ∑ l' : Fin n, (W ω i l * W ω i l') * (x ω l * x ω l')) μ :=
+    integrable_finsetSum _ fun l _ => integrable_finsetSum _ fun l' _ =>
+      (hpair l l').integrable_mul ((hW l).integrable_mul (hW l')) ((hx l).integrable_mul (hx l'))
+  refine (hsum.mul_const (k ^ 2)).congr (Filter.Eventually.of_forall fun ω => ?_)
+  simp only [Ops.linear_apply]
+  rw [mul_pow, sq (∑ _ : Fin n, _), Finset.sum_mul_sum]
+  congr 1
+  exact Finset.sum_congr rfl fun l _ => Finset.sum_congr rfl fun l' _ => by ring
+
 /-- The executed linear op's output mean square at `N`: integrable, and (output and input nonempty) of expectation
     E ms(y) = k² s² n_in E ms(x) (`linear_init_forward_identity_holds` per output entry). -/
 theorem linear_ems {μ : Measure Ω} [IsProbabilityMeasure μ] {d m : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {kf s : ℝ → ℝ}
@@ -56,18 +73,8 @@ theorem linear_ems {μ : Measure Ω} [IsProbabilityMeasure μ] {d m : ℝ → �
   have hval : ∀ ω, ms (m N) (linearExec m d kf W N ω [v N ω]) = (∑ i, Y i ω ^ 2) / m N := fun ω => by
     rw [ms, Finset.sum_range]
     simp [linearExec, Y]
-  have hYint : ∀ i, Integrable (fun ω => Y i ω ^ 2) μ := fun i => by
-    obtain ⟨hWi, -, -, hind⟩ := hrow i
-    have hpair := indepFun_pair_products (fun l ω => W N ω i l) (fun l ω => v N ω l) hind
-    have hsum : Integrable (fun ω => ∑ l : Fin (d N), ∑ l' : Fin (d N),
-        (W N ω i l * W N ω i l') * (v N ω l * v N ω l')) μ :=
-      integrable_finsetSum _ fun l _ => integrable_finsetSum _ fun l' _ =>
-        (hpair l l').integrable_mul ((hWi l).integrable_mul (hWi l')) ((hx l).integrable_mul (hx l'))
-    refine (hsum.mul_const (kf N ^ 2)).congr (Filter.Eventually.of_forall fun ω => ?_)
-    simp only [Y, Ops.linear_apply]
-    rw [mul_pow, sq (∑ _ : Fin (d N), _), Finset.sum_mul_sum]
-    congr 1
-    exact Finset.sum_congr rfl fun l _ => Finset.sum_congr rfl fun l' _ => by ring
+  have hYint : ∀ i, Integrable (fun ω => Y i ω ^ 2) μ := fun i =>
+    integrable_sq_linear_row (kf N) i (hrow i).1 hx (hrow i).2.2.2
   refine ⟨(integrable_finsetSum _ fun i _ => hYint i).div_const _ |>.congr
     (Filter.Eventually.of_forall fun ω => (hval ω).symm), fun hm hn => ?_⟩
   have hY : ∀ i, ∫ ω, Y i ω ^ 2 ∂μ = kf N ^ 2 * (s N ^ 2 * ∑ l : Fin (d N), ∫ ω, v N ω l ^ 2 ∂μ) := fun i =>
@@ -596,24 +603,9 @@ theorem freshGaussianLinear_gaussian (asm : String → Prop) {n : Node (ℕ × �
 
 /-- The all-ones input lies within `onesCert` (any sources: it is a function of none). -/
 theorem onesCert_conc (asm : String → Prop) (S : String → ℝ → MeasurableSpace (ℕ × ℕ → ℝ)) :
-    ConcF wA (fun _ => 1) asm S gaussianEntries (fun N => ⌈N⌉₊) (fun _ _ _ => 1) onesCert := by
-  have hd : ∀ N : ℝ, 1 ≤ N → (⌈N⌉₊ : ℝ) ≠ 0 := fun N hN => by
-    have := Nat.ceil_pos.mpr (by linarith : 0 < N)
-    positivity
-  have hms1 : ∀ N : ℝ, 1 ≤ N → ms ⌈N⌉₊ (fun _ => (1 : ℝ)) = 1 := fun N hN => by simp [ms, hd N hN]
-  have hm41 : ∀ N : ℝ, 1 ≤ N → ms4 ⌈N⌉₊ (fun _ => (1 : ℝ)) = 1 := fun N hN => by simp [ms4, hd N hN]
-  refine ⟨fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_, ?_⟩,
-    fun _ _ => measurable_const, fun _ _ => measurable_const⟩⟩
-  · exact (integrable_const 1).congr (Filter.Eventually.of_forall fun _ => (hms1 N hN).symm)
-  · simp only [onesCert, Option.some.injEq] at hl
-    simp [← hl]
-  · simp [ems, hms1 N hN, onesCert]
-  · simp only [onesCert, Option.some.injEq] at hQ
-    subst hQ
-    simp only [hm41 N hN, onesCert, val_one, mul_zero, Real.rpow_zero, mul_one]
-    exact ⟨integrable_const 1, by simp⟩
-  · intro T hT
-    simp [onesCert] at hT
+    ConcF wA (fun _ => 1) asm S gaussianEntries (fun N => ⌈N⌉₊) (fun _ _ _ => 1) onesCert :=
+  constCert_conc asm S one_pos (fun N hN => ms_const (ceil_ne_zero hN) 1 |>.trans (one_pow 2))
+    fun N hN => by simp [ms4, ceil_ne_zero hN]
 
 /-- The witnesses' source blocks: `W_h1` draws the rows below `⌈N⌉`, `W_h2` the next `⌈N⌉`, `input` (a random graph
     input) the rest; no other source draws. -/

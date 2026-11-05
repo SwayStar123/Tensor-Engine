@@ -2,7 +2,7 @@
    inputs the all-ones tensor (`onesCert`) and `W_h1`'s fresh Gaussian output (`hidden`, a Gaussian mixture of
    source `W_h1`, `linOut`), draws the coordinates of a source's block (`rowDraw`), so the independence and centring
    the obligations rest on are exercised, each certificate two-sided where claimed. -/
-import TensorEngine.AbsInt.Kinds.Lerp
+import TensorEngine.AbsInt.Pre.Lerp
 import TensorEngine.AbsInt.StepWitness
 import TensorEngine.AbsInt.Witness
 

@@ -1,11 +1,11 @@
-/- `lerp` at init (`KindSound "lerp" Pre.lerpOrthogonal`): the executed `Ops.lerpMix` (claims.LERP_FORWARD,
-   `lerp_forward_identity_holds`: lerp(a, b, w) = a + w (b − a), lerp² ≤ 3 (a² + w² b² + w² a²)) by a weight drawn from
-   the node's own source, fresh against both inputs (independent under `Sources`) and centred: for orthogonal inputs
-   `E ms = E ms(a) + E w² (E ms(a) + E ms(b))` entrywise, a sum of LERP_FORWARD's three terms (`within_terms`);
-   otherwise three times their upper constants; and by a deterministic weight, upper only
-   (`KindSound "lerp" Pre.lerpDeterministic`). Witnesses: `Kinds/OrthWitness.lean`. -/
-import TensorEngine.AbsInt.Kinds.AddMore
+/- `lerp` at init: the executed `Ops.lerpMix` (claims.LERP_FORWARD, `lerp_forward_identity_holds`) by the node's
+   own fresh centred weight (`Pre.lerpOrthogonal`): for orthogonal inputs `E ms = E ms(a) + E w² (E ms(a) + E ms(b))`,
+   LERP_FORWARD's three terms (`within_terms`), otherwise three times their upper constants; by a deterministic
+   weight, upper only (`Pre.lerpDeterministic`). Witnesses: `Kinds/OrthWitness.lean`. -/
+import TensorEngine.AbsInt.Kinds.Linear
+import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.Lerp
+import TensorEngine.Proofs.Elementwise
 
 namespace TensorEngine.AbsInt
 
@@ -32,10 +32,6 @@ theorem avg_three (d : ℕ) (x y s : ℕ → ℝ) (k : ℝ) :
       (∑ j ∈ Finset.range d, s j * y j) / d + (∑ j ∈ Finset.range d, s j * x j) / d) := by
   simp_rw [mul_add, Finset.sum_add_distrib, ← Finset.mul_sum]
   ring
-
-theorem forall_mem_three {α : Type*} {P : α → Prop} {a b c : α} (ha : P a) (hb : P b) (hc : P c) :
-    ∀ t ∈ [a, b, c], P t := by
-  simp [ha, hb, hc]
 
 variable {Ω : Type*} [MeasurableSpace Ω]
 
@@ -119,19 +115,6 @@ theorem fresh_two {n : Node Ω} {p : String} (hsrc : n.op.src = some [p]) {ca cb
       exact ⟨Da, Db, rfl, rfl, by simpa using h.1, by simpa using h.2⟩
 
 omit [MeasurableSpace Ω] in
-/-- A node's tracked sources contain its own draws. -/
-theorem Node.src_mem {n : Node Ω} {L : List String} (hs : n.op.src = some L) {cs : List Cert} {X : List String}
-    (h : n.deps cs = some X) : ∀ l ∈ L, l ∈ X := by
-  cases hd : cs.mapM (·.deps) with
-  | none => simp [Node.deps, FOp.deps, hs, hd] at h
-  | some ds =>
-    simp only [Node.deps, FOp.deps, hs, List.mapM_map, CompTriple.comp_eq, hd, Option.bind_eq_bind,
-      Option.bind_some, Option.pure_def, Option.some.injEq] at h
-    intro l hl
-    rw [← h]
-    exact List.mem_eraseDups.mpr (List.mem_append_left _ hl)
-
-omit [MeasurableSpace Ω] in
 /-- The executed lerp of measurable vectors is measurable (any σ-algebra). -/
 theorem measurable_lerp_vec {m : MeasurableSpace Ω} {d : ℕ} {a b w : Ω → ℕ → ℝ}
     (ha : Measurable[m] fun ω (j : Fin d) => a ω j) (hb : Measurable[m] fun ω (j : Fin d) => b ω j)
@@ -141,13 +124,11 @@ theorem measurable_lerp_vec {m : MeasurableSpace Ω} {d : ℕ} {a b w : Ω → �
   exact measurable_pi_iff.mpr fun j => ((measurable_pi_apply j).comp ha).add (((measurable_pi_apply j).comp hw).mul
     (((measurable_pi_apply j).comp hb).sub ((measurable_pi_apply j).comp ha)))
 
-/-- **`lerp` by a fresh centred weight is sound at init** (`Pre.lerpOrthogonal`): the weight `W` of the node's
-    parameter `p`, fresh against both inputs (independent of the pair under `Sources`) and centred, each entry's
-    second moment `s_j² ∈ [sLo, sHi] N^(2σ)` (`integral_lerp_sq`). For orthogonal inputs (`Cert.orth`)
-    `E ms = E ms(a) + avg_j s_j² E b_j² + avg_j s_j² E a_j²`, the terms `a`, `σ + b`, `σ + a` of the engine's exponent
-    (claims.LERP_FORWARD), so the output holds `termsκ (lerpTerms C σ ca cb)`: hi = (1 + sHi) hi_a + sHi hi_b, lo the
-    dominant terms' lower constants' sum; otherwise three times their upper constants, no lower. Threshold
-    max(N0_a, N0_b, C.N0); no law; sources `p` and the inputs'. -/
+/-- **`lerp` by a fresh centred weight is sound at init** (`Pre.lerpOrthogonal`): the weight, fresh against both
+    inputs and centred, has entry second moments in `[sLo, sHi] N^(2σ)` (`integral_lerp_sq`). For orthogonal inputs
+    `E ms` is the sum of LERP_FORWARD's terms `a`, `σ + b`, `σ + a`, so the output holds `termsκ (lerpTerms C σ ca cb)`;
+    otherwise three times their upper constants, no lower. Threshold max(N0_a, N0_b, C.N0); no law; sources `p` and
+    the inputs'. -/
 theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C (Ω := Ω)) := by
   intro A r hr asm S n μ ins od hk ⟨va, vb, σ, mu, g, p, W, hdims, hvals, hp, hpn, hng, hex, hκ, hlaw, hS, hμ, hsLo,
     hW, hWm⟩ cs c hcs _ hc
@@ -208,9 +189,9 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
     have hterms := within_terms (A := A) (r := r) (N0 := N0) (qz := fun N => ems μ od va N + T2 N + T3 N) hr hmax
       [(ca.term, ems μ od va), ((σ.add cb.exp, C.sHi * cb.hi, cb.lo.map (C.sLo * ·)), T2),
         ((σ.add ca.exp, C.sHi * ca.hi, ca.lo.map (C.sLo * ·)), T3)]
-      (.cons (fun z => (get_one_add _ z).symm) (.cons (fun z => by simp) (.cons (fun z => by simp) .nil)))
-      (forall_mem_three (hca1.mono_N0 ((le_max_left _ _).trans (le_max_left _ _))) hT2 hT3)
-      (forall_mem_three (fun N _ _ => ems_nonneg μ od va N) (fun N _ _ => hnn vb N) (fun N _ _ => hnn va N))
+      (.cons (fun z => by simp [Cert.term]) (.cons (fun z => by simp) (.cons (fun z => by simp) .nil)))
+      ⟨hca1.mono_N0 ((le_max_left _ _).trans (le_max_left _ _)), hT2, hT3⟩
+      ⟨fun N _ _ => ems_nonneg μ od va N, fun N _ _ => hnn vb N, fun N _ _ => hnn va N⟩
       (fun N _ _ => by simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; ring)
     have hκS : (termsκ ([(ca.term, ems μ od va), ((σ.add cb.exp, C.sHi * cb.hi, cb.lo.map (C.sLo * ·)), T2),
         ((σ.add ca.exp, C.sHi * ca.hi, ca.lo.map (C.sLo * ·)), T3)].map (·.1)) N0) =
@@ -272,7 +253,7 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
       rw [hDb'] at db
       intro N hN
       exact measurable_lerp_vec (measurable_deps_mono hsa (da N hN)) (measurable_deps_mono hsb (db N hN))
-        ((hW N hN).1.mono (le_iSup₂ (f := fun l (_ : l ∈ X) => S l N) p (Node.src_mem hsrc hX p (by simp))) le_rfl)
+        ((hW N hN).1.mono (le_iSup₂ (f := fun l (_ : l ∈ X) => S l N) p (src_sub_deps hX p (by simp [hsrc]))) le_rfl)
 
 /-- **`lerp` by a deterministic weight is sound at init, upper only** (`Pre.lerpDeterministic`): pathwise
     lerp² ≤ 3 (a² + w² b² + w² a²) (`integral_lerp_sq` with a constant weight) and `w_j² ≤ sHi N^(2σ)` give
@@ -320,13 +301,13 @@ theorem lerpDet_kindSound (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ) :
       [((ca.exp, ca.hi, none), ems μ od va),
         ((σ.add cb.exp, sHi * cb.hi, none), fun N => sHi * N ^ (2 * val A r σ) * ems μ od vb N),
         ((σ.add ca.exp, sHi * ca.hi, none), fun N => sHi * N ^ (2 * val A r σ) * ems μ od va N)]
-      (.cons (fun z => (get_one_add _ z).symm) (.cons (fun z => by simp) (.cons (fun z => by simp) .nil)))
-      (forall_mem_three ⟨fun l hl => by simp at hl, fun N hN hN0 =>
-          ⟨(hca1.2 N hN ((le_max_left _ _).trans ((le_max_left _ _).trans hN0))).1, fun l hl => by simp at hl⟩⟩
-        (hup hcb1 ((le_max_right _ _).trans (le_max_left _ _))) (hup hca1 ((le_max_left _ _).trans (le_max_left _ _))))
-      (forall_mem_three (fun N _ _ => ems_nonneg μ od va N)
-        (fun N hN _ => mul_nonneg (mul_nonneg hsHi (Real.rpow_nonneg (by linarith) _)) (ems_nonneg μ od vb N))
-        (fun N hN _ => mul_nonneg (mul_nonneg hsHi (Real.rpow_nonneg (by linarith) _)) (ems_nonneg μ od va N)))
+      (.cons (fun z => by simp) (.cons (fun z => by simp) (.cons (fun z => by simp) .nil)))
+      ⟨⟨fun l hl => by simp at hl, fun N hN hN0 =>
+          ⟨(hca1.2 N hN ((le_max_left _ _).trans ((le_max_left _ _).trans hN0))).1, fun l hl => by simp at hl⟩⟩,
+        hup hcb1 ((le_max_right _ _).trans (le_max_left _ _)), hup hca1 ((le_max_left _ _).trans (le_max_left _ _))⟩
+      ⟨fun N _ _ => ems_nonneg μ od va N,
+        fun N hN _ => mul_nonneg (mul_nonneg hsHi (Real.rpow_nonneg (by linarith) _)) (ems_nonneg μ od vb N),
+        fun N hN _ => mul_nonneg (mul_nonneg hsHi (Real.rpow_nonneg (by linarith) _)) (ems_nonneg μ od va N)⟩
       (fun N _ _ => by simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; ring)
     simp only [termsκ, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero] at hW
     refine ⟨fun N hN => (hz N hN).1, ?_⟩

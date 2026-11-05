@@ -1,18 +1,15 @@
 /- Local soundness of the convex reads at init under `Pre/Mix.lean` (`pool`, `depth_read`, `attend` over sizes of
-   scale N^0), for any sub-probability weights measurable in the inputs and own draws (the ops' softmax weights are
-   one instance; no Ops op is modelled): Jensen per output entry (`depthmix_convex_bound_identity_holds`:
-   (Σ_k w_k y_k)² ≤ Σ_k y_k², any joint law of weights and values) and the slots' load give
-   E ms(out) ≤ Σ_a load_a E ms(x_a), at the rule's exponent since it dominates every loaded input's (read from the
-   generated rules' runs, `Reading the rules`). -/
+   scale N^0), for any sub-probability weights measurable in the inputs and own draws (no Ops op is modelled): Jensen
+   per output entry (`depthmix_convex_bound_identity_holds`) and the slots' load give E ms(out) ≤ Σ_a load_a
+   E ms(x_a), at the rule's exponent, which dominates every loaded input's. -/
+import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Data.List.GetD
-import TensorEngine.AbsInt.Kinds.Shape
-import TensorEngine.AbsInt.Law
+import TensorEngine.AbsInt.Deterministic
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Mix
-import TensorEngine.OpsReal.Sinkhorn
+import TensorEngine.AbsInt.Terms
+import TensorEngine.OpsReal.SinkhornFacts
 import TensorEngine.Proofs.DepthMix
-import TensorEngine.Proofs.RuleCheck.BackwardBasic
-import TensorEngine.Proofs.RuleCheck.ScaleRule
 
 namespace TensorEngine.AbsInt
 
@@ -24,98 +21,6 @@ variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → �
 /-! ### Reading the rules -/
 
 section rules
-
-/-- A claim's terms on every combination of its arguments are among `claimTerms`'. -/
-theorem mem_claimTerms_aux (c : Claim) : ∀ (l : List (List (String × Exp))) (acc : List Exp) (s : Effects)
-    (ts : List Exp) (s' : Effects),
-    (l.foldlM (fun acc env => do let t ← c.exponent env; return acc ++ t) acc).run s = .ok (ts, s') →
-      (∀ m ∈ acc, m ∈ ts) ∧ ∀ e ∈ l, ∀ t ∈ c.terms, ∀ m, c.termValue e t = .ok m → m ∈ ts := by
-  intro l
-  induction l with
-  | nil =>
-    intro acc s ts s' h
-    simp only [List.foldlM_nil] at h
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (Except.ok.inj h)
-    simp
-  | cons e l ih =>
-    intro acc s ts s' h
-    simp only [List.foldlM_cons] at h
-    obtain ⟨acc', s1, h1, h2⟩ := run_bind_ok' _ _ _ _ _ h
-    obtain ⟨tsE, s2, h3, h4⟩ := run_bind_ok' _ _ _ _ _ h1
-    obtain ⟨rfl, -⟩ := Prod.mk.inj (Except.ok.inj h4)
-    obtain ⟨hacc, hrest⟩ := ih _ _ _ _ h2
-    have hE : c.terms.mapM (c.termValue e) = .ok tsE := by
-      simp only [Claim.exponent, StateT.run, StateT.lift] at h3
-      cases hm : c.terms.mapM (c.termValue e) with
-      | error _ => rw [hm] at h3; cases h3
-      | ok v => rw [hm] at h3; cases h3; rfl
-    refine ⟨fun m hm => hacc m (List.mem_append_left _ hm), fun e' he' t ht m hm => ?_⟩
-    rcases List.mem_cons.mp he' with rfl | he'
-    · obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ht
-      have hf := mapM_forall₂ _ _ _ hE
-      have := (List.forall₂_iff_get.mp hf).2 i hi (hf.length_eq ▸ hi)
-      simp only [List.get_eq_getElem] at this
-      rw [hm] at this
-      cases this
-      exact hacc _ (List.mem_append_right _ (List.getElem_mem _))
-    · exact hrest e' he' t ht m hm
-
-/-- A claim's term on a combination of its arguments is among the terms a successful `claimTerms` returns. -/
-theorem mem_claimTerms {c : Claim} {vals : List (String × List Exp)} {s s' : Effects} {ts : List Exp}
-    (h : (claimTerms c vals false).run s = .ok (ts, s')) {e : List (String × Exp)} (he : e ∈ combinations vals)
-    {t : List (String × Rat)} (ht : t ∈ c.terms) {m : Exp} (hm : c.termValue e t = .ok m) : m ∈ ts := by
-  unfold claimTerms at h
-  exact (mem_claimTerms_aux c _ [] s ts s' (by simpa using h)).2 e he t ht m hm
-
-/-- A sequence's run: its effect's, then its value's. -/
-theorem eval_seq_run {env : Env} {a b : Expr} {s s' : Effects} {ts : List Exp}
-    (h : (eval env (.seq a b)).run s = .ok (ts, s')) :
-    ∃ v s1, (eval env a).run s = .ok (v, s1) ∧ (eval env b).run s1 = .ok (ts, s') := by
-  simp only [eval] at h
-  exact run_bind_ok' _ _ _ _ _ h
-
-/-- A pruned expression's run prunes its terms. -/
-theorem eval_prune_run {env : Env} {e : Expr} {s s' : Effects} {ts : List Exp}
-    (h : (eval env (.prune e)).run s = .ok (ts, s')) : ∃ ts0, (eval env e).run s = .ok (ts0, s') ∧ ts = prune ts0 := by
-  simp only [eval] at h
-  obtain ⟨ts0, s1, h1, h2⟩ := run_bind_ok' _ _ _ _ _ h
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj h2)
-  exact ⟨ts0, h1, rfl⟩
-
-/-- A claim's run: its arguments', then `claimTerms`. -/
-theorem eval_claim_run {env : Env} {c : Claim} {args : Args} {present : Bool} {s s' : Effects} {ts : List Exp}
-    (h : (eval env (.claim c args present)).run s = .ok (ts, s')) :
-    ∃ vals s1, (evalArgs env args).run s = .ok (vals, s1) ∧ (claimTerms c vals present).run s1 = .ok (ts, s') := by
-  simp only [eval] at h
-  exact run_bind_ok' _ _ _ _ _ h
-
-/-- The arguments' run, one at a time. -/
-theorem evalArgs_cons {env : Env} {n : String} {e : Expr} {rest : Args} {s s' : Effects}
-    {vals : List (String × List Exp)} (h : (evalArgs env (.cons n e rest)).run s = .ok (vals, s')) :
-    ∃ ts s1 vs, (eval env e).run s = .ok (ts, s1) ∧ (evalArgs env rest).run s1 = .ok (vs, s') ∧
-      vals = (n, ts) :: vs := by
-  simp only [evalArgs] at h
-  obtain ⟨ts, s1, h1, h2⟩ := run_bind_ok' _ _ _ _ _ h
-  obtain ⟨vs, s2, h3, h4⟩ := run_bind_ok' _ _ _ _ _ h2
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj h4)
-  exact ⟨ts, s1, vs, h1, h3, rfl⟩
-
-theorem evalArgs_nil {env : Env} {s s' : Effects} {vals : List (String × List Exp)}
-    (h : (evalArgs env .nil).run s = .ok (vals, s')) : vals = [] := by
-  simp only [evalArgs] at h
-  exact (Prod.mk.inj (Except.ok.inj h)).1.symm
-
-/-- An expression whose run is pure gives its value. -/
-theorem eval_pure_run {env : Env} {e : Expr} {v : List Exp} (he : ∀ s, (eval env e).run s = .ok (v, s))
-    {s s' : Effects} {ts : List Exp} (h : (eval env e).run s = .ok (ts, s')) : ts = v := by
-  rw [he] at h
-  exact (Prod.mk.inj (Except.ok.inj h)).1.symm
-
-/-- A term of the pruned list's max dominates every term of the list. -/
-theorem val_le_of_prune (hr : ∀ a, 0 ≤ r a) {ts0 : List Exp} {t e : Exp} (ht : t ∈ ts0)
-    (hm : maxList (prune ts0) = some e) : val A r t ≤ val A r e := by
-  obtain ⟨u, hu, hle⟩ := prune_dominates ts0 t ht
-  exact val_mono A r hr fun z => (hle z).trans (le_maxList hm u hu z)
 
 /-- `pool`'s forward exponent dominates its values' when the block size is of scale `N^0` (the noise term
     `x − size/2` of claims.CONVEX_MEAN_PLUS_NOISE). -/
@@ -183,12 +88,6 @@ theorem attend_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "a
   push_cast at this
   linarith
 
-theorem except_map_ok {α β : Type} {f : α → β} {E : Except String α} {b : β} (h : f <$> E = .ok b) :
-    ∃ a, E = .ok a ∧ f a = b := by
-  cases E with
-  | error _ => cases h
-  | ok a => exact ⟨a, rfl, Except.ok.inj h⟩
-
 set_option linter.unusedSimpArgs false in
 /-- `depth_read`'s forward exponent dominates each input's (its stack and partial) when the stack depth is of scale
     `N^0`, in every branch of its rule. -/
@@ -235,14 +134,6 @@ end rules
 /-! ### Convex reads -/
 
 section convex
-
-/-- The executed row softmax over ℝ is a probability vector. -/
-theorem softmaxRow_prob {n : ℕ} (hn : 0 < n) (x : Fin n → ℝ) :
-    (∀ j, 0 ≤ Ops.softmaxRow x j) ∧ ∑ j, Ops.softmaxRow x j = 1 := by
-  simp only [Ops.softmaxRow, Ops.sumFin_eq_sum, Ops.exp_real]
-  have hS : 0 < ∑ k, Real.exp (x k - Ops.maxFin n x) :=
-    Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨⟨0, hn⟩, Finset.mem_univ _⟩
-  exact ⟨fun j => (div_pos (Real.exp_pos _) hS).le, by rw [← Finset.sum_div, div_self hS.ne']⟩
 
 /-- Jensen for sub-probability weights (`depthmix_convex_bound_identity_holds` on one feature): the executed
     `Ops.attend`'s square is at most the sum of the values' squares. -/
@@ -303,29 +194,6 @@ theorem measurable_convexExec {m : MeasurableSpace Ω} {od K : ℝ → ℕ} {slo
   simp only [convexExec, i.2, ite_true, Ops.attend_eq]
   exact Finset.measurable_sum _ fun k _ => (hW i k).mul
     (measurable_slotVal (fun a j h => (hL N hN).1 i i.2 k k.2 a j h) hx)
-
-omit [MeasurableSpace Ω] in
-/-- The node's own draws are among its tracked sources. -/
-theorem src_sub_deps {n : Node Ω} {cs : List Cert} {X : List String} (h : n.deps cs = some X) :
-    ∀ l ∈ n.op.src.getD [], l ∈ X := by
-  cases hs : n.op.src with
-  | none => simp
-  | some L =>
-    cases hd : cs.mapM (·.deps) with
-    | none => simp [Node.deps, FOp.deps, hs, hd] at h
-    | some ds =>
-      simp only [Node.deps, FOp.deps, hs, List.mapM_map, CompTriple.comp_eq, hd, Option.bind_eq_bind,
-        Option.bind_some, Option.pure_def, Option.some.injEq] at h
-      intro l hl
-      exact h ▸ List.mem_eraseDups.mpr (List.mem_append_left _ (by simpa using hl))
-
-/-- Each input's threshold is at most `convexκ`'s. -/
-theorem N0_le_foldr : ∀ (cs : List Cert), ∀ c ∈ cs, c.N0 ≤ cs.foldr (fun (c : Cert) (t : ℝ) => Max.max c.N0 t) 0
-  | [], _, h => by simp at h
-  | c0 :: cs, c, h => by
-    rcases List.mem_cons.mp h with rfl | h
-    · exact le_max_left _ _
-    · exact (N0_le_foldr cs c h).trans (le_max_right _ _)
 
 /-- Inputs within certificates, entry by entry. -/
 theorem concF_getD {μ : Measure Ω} {ins : Inputs Ω} {cs : List Cert} (hlen : ins.dims.length = ins.vals.length)
@@ -408,7 +276,8 @@ theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ} {slot : ℝ
           rcases eq_or_ne (load a) 0 with h0 | h0
           · simp [h0]
           rw [List.getElem?_eq_getElem hac, Option.map_some, Option.getD_some, mul_assoc]
-          exact mul_le_mul_of_nonneg_left ((hh.2 N hN ((N0_le_foldr cs _ (List.getElem_mem hac)).trans hN0)).1.trans
+          exact mul_le_mul_of_nonneg_left
+            ((hh.2 N hN (((le_foldr_max cs 0).2 _ (List.getElem_mem hac)).trans hN0)).1.trans
             (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN (by
               linarith [hdom cs e hcs hs hrule a hac h0])) (hh.hi_nonneg (ems_nonneg _ _ _)))) (hload a)
       _ = _ := by rw [Finset.sum_mul]
@@ -451,28 +320,6 @@ theorem depthRead_kindSound (load : ℕ → ℝ) : KindSound "depth_read" (Pre.d
   exact depthRead_rule_val hr hk hcr.1 hδ hδ0 (by simp [hsizes, hlc]) (by simp [hlc, hlen]) hrule _
     (List.mem_map_of_mem (List.getElem_mem ha))
 
-/-- A bound `m ≤ C N^(2v)` with `m > 0` along the ray beyond some threshold forces `v ≥ 0`. -/
-theorem exp_nonneg_of_lower {v C m N0 : ℝ} (hm : 0 < m) (h : ∀ N : ℝ, 1 ≤ N → N0 ≤ N → m ≤ C * N ^ (2 * v)) :
-    0 ≤ v := by
-  by_contra hv
-  replace hv := not_le.mp hv
-  have hC : 0 < C := by
-    have := h (max 1 N0) (le_max_left _ _) (le_max_right _ _)
-    have hp : 0 < max 1 N0 ^ (2 * v) := Real.rpow_pos_of_pos (by positivity) _
-    by_contra hC
-    nlinarith [mul_nonpos_of_nonpos_of_nonneg (not_lt.mp hC) hp.le]
-  set T := (m / (2 * C)) ^ (2 * v)⁻¹
-  have hT : 0 < T := Real.rpow_pos_of_pos (by positivity) _
-  set N := max (max 1 N0) T
-  have hNT : N ^ (2 * v) ≤ m / (2 * C) := by
-    calc N ^ (2 * v) ≤ T ^ (2 * v) := Real.rpow_le_rpow_of_nonpos hT (le_max_right _ _) (by linarith)
-      _ = m / (2 * C) := Real.rpow_inv_rpow (by positivity) (by linarith)
-  have := h N ((le_max_left _ _).trans (le_max_left _ _)) ((le_max_right _ _).trans (le_max_left _ _))
-  have h2 : C * N ^ (2 * v) ≤ m / 2 := by
-    calc C * N ^ (2 * v) ≤ C * (m / (2 * C)) := mul_le_mul_of_nonneg_left hNT hC.le
-      _ = m / 2 := by field_simp
-  linarith
-
 omit [MeasurableSpace Ω] in
 /-- Rows summing to 1 over the output's (nonempty) entries have a key. -/
 theorem attend_keys_pos {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ → ℕ} {w : ℝ → Ω → ℕ → ℝ} {N : ℝ} (hod : 0 < od N)
@@ -511,7 +358,7 @@ theorem attend_rows_softmax {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ �
     (hp : ∀ ω, ∀ i < od N, ∀ k : Fin (K N), p N ω (wslot N i k) = Ops.softmaxRow (z ω i) k) :
     ∀ ω, ∀ i < od N, ∑ k : Fin (K N), p N ω (wslot N i k) = 1 := fun ω i hi => by
   simp only [hp ω i hi]
-  exact (softmaxRow_prob hK (z ω i)).2
+  exact (Ops.softmaxRow_prob hK (z ω i)).2
 
 /-- **`attend` over keys of scale `N^0` is sound at init** (`Pre.attendFixed CK Cw`): the convex read of the values
     by the probabilities (any joint law of the two), upper constant `CK hi_v`, at the rule's exponent
@@ -553,32 +400,6 @@ end convex
 
 section witness
 
-/-- On one point, `d N ≠ 0` entries equal to `f N` with `f N² ∈ [lo, hi] N^(2 val e)` hold `(e; lo, hi)` from 1, no
-    law claimed, a function of no draw. -/
-theorem fixed_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) {d : ℝ → ℕ}
-    (hd : ∀ N : ℝ, 1 ≤ N → d N ≠ 0) {e : Exp} {hi lo : ℝ} (hlo : 0 < lo) (f : ℝ → ℝ)
-    (hf : ∀ N : ℝ, 1 ≤ N → lo * N ^ (2 * val A r e) ≤ f N ^ 2 ∧ f N ^ 2 ≤ hi * N ^ (2 * val A r e)) :
-    ConcF A r asm S (Measure.dirac ()) d (fun N _ _ => f N) ⟨e, hi, some lo, 1, [], {}, some []⟩ := by
-  refine ⟨fun _ => ⟨fun N _ => Integrable.of_finite, fun l hl => by cases hl; exact hlo, fun N hN _ => ?_⟩,
-    fun _ => ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S _ [] fun N _ => f N, fun _ _ => measurable_const⟩⟩
-  simp only [ems, integral_dirac, ms_const (hd N hN)]
-  exact ⟨(hf N hN).2, fun l hl => by cases hl; exact (hf N hN).1⟩
-
-/-- `N` (width¹, exact) on `⌈N⌉` entries. -/
-theorem width_ceil_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
-    ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) (fun N => ⌈N⌉₊) (fun N _ _ => N)
-      ⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩ :=
-  fixed_concF asm S (fun N hN => (Nat.ceil_pos.mpr (by linarith)).ne') one_pos (fun N => N) fun N _ => by
-    have hv : val {"width"} (fun _ => 1) [("width", 1)] = 1 := by simp [val, Exp.get]
-    rw [hv, mul_one, Real.rpow_two]
-    simp
-
-/-- `q > 0` (`O(1)`, exact) on `⌈N⌉` entries. -/
-theorem const_ceil_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) (q : ℝ) (hq : 0 < q) :
-    ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) (fun N => ⌈N⌉₊) (fun _ _ _ => q)
-      ⟨Exp.one, q ^ 2, some (q ^ 2), 1, [], {}, some []⟩ :=
-  fixed_concF asm S (fun N hN => (Nat.ceil_pos.mpr (by linarith)).ne') (by positivity) (fun _ => q) fun N _ => by simp [val_one]
-
 /-- A witness's slots read `c` copies of each entry of one input: their squares average to `c ms(x)`. -/
 theorem copies_load (d : ℕ) (c : ℝ) (x : ℕ → ℝ) : (∑ i : Fin d, c * x i ^ 2) / d = c * ms d x := by
   rw [← Finset.mul_sum, Fin.sum_univ_eq_sum_range (fun i => x i ^ 2), ms, mul_div_assoc]
@@ -611,9 +432,9 @@ theorem pool_witness (asm : String → Prop) (S : String → ℝ → MeasurableS
     .cons (width_ceil_concF asm S) (.cons (const_ceil_concF asm S 1 one_pos) .nil), ?_⟩
   · refine ⟨fun k hk => ?_, ?_⟩
     · simp only [poolWt, hk, dite_true]
-      exact (softmaxRow_prob (by norm_num) _).1 _
+      exact (Ops.softmaxRow_prob (by norm_num) _).1 _
     · simp only [poolWt, Fin.is_lt, dite_true, Fin.eta]
-      exact (softmaxRow_prob (by norm_num) _).2.le
+      exact (Ops.softmaxRow_prob (by norm_num) _).2.le
   · intro i hi k _ a j h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
     exact ⟨by simp [ins], hi⟩

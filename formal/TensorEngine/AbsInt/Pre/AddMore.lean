@@ -1,7 +1,8 @@
 /- Preconditions at init of the sums with orthogonal parts (`add` of independent inputs one of them centred, `offset`
-   of a centred input by a fixed table, `bias` / `score_bias` with the node's own fresh mean-zero draw), with the
-   constant map of a sum of terms (`termsκ`). -/
+   of a centred input by a fixed table, `bias` / `score_bias` with the node's own fresh mean-zero draw), their
+   constants those of a sum of terms (`termsκ`). -/
 import TensorEngine.AbsInt.Pre.Add
+import TensorEngine.AbsInt.Terms
 
 namespace TensorEngine.AbsInt
 
@@ -9,28 +10,26 @@ open Rules Exp MeasureTheory
 
 variable {Ω : Type*} [MeasurableSpace Ω]
 
-/-- A term of a transfer: its exponent, upper and lower constants. -/
-abbrev Term := Exp × ℝ × Option ℝ
-
-/-- A certificate's term. -/
-def Cert.term (c : Cert) : Term := (c.exp, c.hi, c.lo)
-
-/-- The terms whose exponent is componentwise at least every term's. -/
-def termsDom (ts : List Term) : List Term := ts.filter fun t => (ts.map (·.1)).all fun e => e.le t.1
-
-/-- The lower constant of a sum of terms: the sum of the dominant terms' lower constants, `none` if none has one. -/
-noncomputable def termsLo (ts : List Term) : Option ℝ :=
-  if (termsDom ts).any (·.2.2.isSome) then some ((termsDom ts).map (·.2.2.getD 0)).sum else none
-
-/-- The constants of a sum of terms: the sum of the upper constants, `termsLo`, the threshold `N0`. -/
-noncomputable def termsκ (ts : List Term) (N0 : ℝ) : ℝ × Option ℝ × ℝ := ((ts.map (·.2.1)).sum, termsLo ts, N0)
-
 /-- Two certificates certify orthogonal tensors: tracked disjoint sources (independent under `Sources`) and one of
     them a Gaussian mixture (centred entries). -/
 def Cert.orth (ca cb : Cert) : Bool :=
   match ca.deps, cb.deps with
   | some Da, some Db => Da.all (fun l => !Db.contains l) && (ca.law.gmix.isSome || cb.law.gmix.isSome)
   | _, _ => false
+
+/-- Two certificates certifying orthogonal tensors (`Cert.orth`): their sources, disjoint, and a mixture law. -/
+theorem Cert.orth_spec {ca cb : Cert} (h : ca.orth cb = true) :
+    ∃ Da Db, ca.deps = some Da ∧ cb.deps = some Db ∧ (∀ l ∈ Da, l ∉ Db) ∧
+      ((∃ T, ca.law.gmix = some T) ∨ ∃ T, cb.law.gmix = some T) := by
+  unfold Cert.orth at h
+  cases ha : ca.deps with
+  | none => simp [ha] at h
+  | some Da =>
+    cases hb : cb.deps with
+    | none => simp [ha, hb] at h
+    | some Db =>
+      simp only [ha, hb, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Option.isSome_iff_exists] at h
+      exact ⟨Da, Db, rfl, rfl, fun l hl hm => by simpa [hm] using h.1 l hl, h.2⟩
 
 /-- `add`'s constants for orthogonal inputs (`Cert.orth`): `termsκ` of the inputs' terms (E ms(a + b) = E ms(a) +
     E ms(b)); otherwise `addκ`. -/

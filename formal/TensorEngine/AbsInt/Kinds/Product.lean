@@ -1,12 +1,8 @@
-/- Local soundness at init of the products of two inputs under `Pre/Product.lean`: the entrywise product (`mul`,
-   claims.MUL_FORWARD, exponent a + b) and the score contraction on the rule's coherent branch (`contract`,
-   claims.CONTRACT_SELF_DIAGONAL, exponent a + b + over + factor), any joint law. Per draw the output's mean square is
-   at most `K (t ms4(a) + ms4(b)/t)/2` for every `t > 0` (`a² b² ≤ (t a⁴ + b⁴/t)/2` entrywise; for a contraction
-   Cauchy–Schwarz per score `S_qk² ≤ kf² ‖a_q‖² ‖b_k‖²` and `‖a_q‖⁴ ≤ d Σ_c a_qc⁴`, `K = kf² d²`), so in expectation
-   `E ms ≤ K √(E ms4(a) E ms4(b))`, from above by the inputs' effective entry fourth moments `√(M_a M_b)`. Without
-   them the transfer is UNKNOWN (`Pre.needsM4e`): `a = b = X`, `X` a scaled Student-t(3) entry (`E X² = 1`,
-   `E X⁴ = ∞`), holds the certificate `(0; hi 1)` while `X²` has no mean square. -/
-import TensorEngine.AbsInt.Kinds.AddMore
+/- Local soundness at init of `mul` (claims.MUL_FORWARD, exponent a + b) and `contract` on the rule's coherent
+   branch (claims.CONTRACT_SELF_DIAGONAL, a + b + over + factor) under `Pre/Product.lean`, any joint law. Per draw
+   ms(out) ≤ K √ms4(a) √ms4(b) (`K = 1`; contract `K = kf² d²`), so `E ms ≤ K √(M_a M_b)` from the inputs' effective
+   entry fourth moments. Without them the transfer is UNKNOWN (`needsM4e`): `a = b = X` with `X` a scaled
+   Student-t(3) entry (`E X² = 1`, `E X⁴ = ∞`) holds `(0; hi 1)` while `X²` has no mean square. -/
 import TensorEngine.AbsInt.Kinds.OrthWitness
 import TensorEngine.AbsInt.Pre.Product
 
@@ -83,45 +79,6 @@ theorem le_sqrt_of_amgm {z P Q : ℝ} (hP : 0 ≤ P) (hQ : 0 ≤ Q) (h : ∀ t, 
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
 
-/-- **Cauchy–Schwarz over the draw, as AM–GM.** A nonnegative `Z ≤ K (t X + Y/t)/2` for every `t > 0`, `X, Y ≥ 0`
-    integrable of expectations at most `P`, `Q`: `Z` is integrable with `E Z ≤ K √(P Q)`. -/
-theorem integral_le_sqrt_of_amgm {Z X Y : Ω → ℝ} {K P Q : ℝ} (hK : 0 ≤ K) (hZ : AEStronglyMeasurable Z μ)
-    (hZ0 : ∀ ω, 0 ≤ Z ω) (hX0 : ∀ ω, 0 ≤ X ω) (hY0 : ∀ ω, 0 ≤ Y ω) (hX : Integrable X μ) (hY : Integrable Y μ)
-    (hP : ∫ ω, X ω ∂μ ≤ P) (hQ : ∫ ω, Y ω ∂μ ≤ Q) (h : ∀ t, 0 < t → ∀ ω, Z ω ≤ K * (t * X ω + Y ω / t) / 2) :
-    Integrable Z μ ∧ ∫ ω, Z ω ∂μ ≤ K * √(P * Q) := by
-  have hI : ∀ t, Integrable (fun ω => K * (t * X ω + Y ω / t) / 2) μ := fun t =>
-    (((hX.const_mul t).add (hY.div_const t)).const_mul K).div_const 2
-  have hZi : Integrable Z μ := (hI 1).mono' hZ (ae_of_all _ fun ω => by
-    rw [Real.norm_of_nonneg (hZ0 ω)]
-    exact h 1 one_pos ω)
-  refine ⟨hZi, ?_⟩
-  have hP0 : 0 ≤ P := (integral_nonneg hX0).trans hP
-  have hQ0 : 0 ≤ Q := (integral_nonneg hY0).trans hQ
-  have hle := le_sqrt_of_amgm (z := ∫ ω, Z ω ∂μ) (mul_nonneg hK hP0) (mul_nonneg hK hQ0) fun t ht => by
-    refine (integral_mono hZi (hI t) (h t ht)).trans ?_
-    rw [integral_div, integral_const_mul, integral_add (hX.const_mul t) (hY.div_const t), integral_const_mul,
-      integral_div]
-    have := mul_le_mul_of_nonneg_left hP ht.le
-    have := div_le_div_of_nonneg_right hQ ht.le
-    have hK' : K * (t * ∫ ω, X ω ∂μ + (∫ ω, Y ω ∂μ) / t) ≤ K * (t * P + Q / t) := by gcongr
-    linarith [show K * (t * P + Q / t) = t * (K * P) + K * Q / t by ring]
-  rwa [show K * P * (K * Q) = K ^ 2 * (P * Q) by ring, Real.sqrt_mul (sq_nonneg K), Real.sqrt_sq hK] at hle
-
-omit [MeasurableSpace Ω] in
-/-- Entrywise AM–GM: `ms(a ⊙ b) ≤ (t ms4(a) + ms4(b)/t)/2` for `t > 0`. -/
-theorem ms_mul_amgm (d : ℕ) (a b : ℕ → ℝ) {t : ℝ} (ht : 0 < t) :
-    ms d (fun j => a j * b j) ≤ (t * ms4 d a + ms4 d b / t) / 2 := by
-  calc ms d (fun j => a j * b j)
-      ≤ (∑ j ∈ Finset.range d, (t * a j ^ 4 + b j ^ 4 / t) / 2) / d := by
-        refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun j _ => ?_) (Nat.cast_nonneg _)
-        have := two_mul_le_amgm ht (a j ^ 2) (b j ^ 2)
-        rw [← pow_mul, ← pow_mul] at this
-        rw [mul_pow]
-        linarith
-    _ = _ := by
-        rw [← Finset.sum_div, Finset.sum_add_distrib, ← Finset.mul_sum, ← Finset.sum_div, ms4, ms4]
-        ring
-
 omit [MeasurableSpace Ω] in
 /-- Per score, AM–GM after Cauchy–Schwarz: `(Σ_c a_c b_c)² ≤ (t d Σ_c a_c⁴ + d Σ_c b_c⁴/t)/2`. -/
 theorem dot_sq_amgm {d : ℕ} (a b : Fin d → ℝ) {t : ℝ} (ht : 0 < t) :
@@ -195,6 +152,19 @@ theorem contract_ms_amgm {G Tq Tk d dA dB od : ℕ} (ixA : Fin G × Fin Tq × Fi
   push_cast
   field_simp
 
+omit [MeasurableSpace Ω] in
+/-- **A contraction's mean square, Cauchy–Schwarz form:** `ms(S) ≤ kf² d² √ms4(a) √ms4(b)` (`contract_ms_amgm`
+    at its minimising `t`). -/
+theorem contract_ms_le {G Tq Tk d dA dB od : ℕ} (ixA : Fin G × Fin Tq × Fin d ≃ Fin dA)
+    (ixB : Fin G × Fin Tk × Fin d ≃ Fin dB) (ixO : Fin G × Fin Tq × Fin Tk ≃ Fin od) (kf : ℝ) (a b : ℕ → ℝ) :
+    ms od (contractScores ixA ixB ixO kf a b) ≤ kf ^ 2 * d ^ 2 * (√(ms4 dA a) * √(ms4 dB b)) := by
+  have hK : 0 ≤ kf ^ 2 * (d : ℝ) ^ 2 := by positivity
+  have h := le_sqrt_of_amgm (mul_nonneg hK (ms4_nonneg dA a)) (mul_nonneg hK (ms4_nonneg dB b)) fun t ht =>
+    (contract_ms_amgm ixA ixB ixO kf a b ht).trans_eq (by ring)
+  rwa [show kf ^ 2 * d ^ 2 * ms4 dA a * (kf ^ 2 * d ^ 2 * ms4 dB b) =
+      (kf ^ 2 * d ^ 2) ^ 2 * (ms4 dA a * ms4 dB b) by ring, Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq hK,
+    Real.sqrt_mul (ms4_nonneg _ _)] at h
+
 end analysis
 
 section kinds
@@ -212,7 +182,7 @@ theorem needsM4e_two {k : String} {ca cb : Cert} (h : needsM4e k [ca, cb] = none
 
 /-- **A product of two inputs within their certificates.** Inputs `va, vb` within `ca, cb` with effective entry
     fourth moments `M_a, M_b`, integrable `ms4` at every `N ≥ 1`, and an output, a measurable function of them, whose
-    mean square is at most `K N (t ms4(a) + ms4(b)/t)/2` for every `t > 0`, `K N ≤ kc N^(2s)` beyond `N0`: the output
+    mean square is at most `K N √ms4(a) √ms4(b)`, `K N ≤ kc N^(2s)` beyond `N0`: the output
     holds `(e; hi = kc √(M_a M_b), N0)` for `val e = val a + val b + s`, no law fact, the node's sources. -/
 theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {va vb out : ℝ → Ω → ℕ → ℝ} {ca cb : Cert}
     {Ma Mb kc s N0 hi : ℝ} {K : ℝ → ℝ} {e : Exp} {st : List String}
@@ -221,8 +191,8 @@ theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {
     (hint : ∀ N : ℝ, 1 ≤ N →
       Integrable (fun ω => ms4 (da N) (va N ω)) μ ∧ Integrable (fun ω => ms4 (db N) (vb N ω)) μ)
     (hout : OutMeas [(da, va), (db, vb)] od out) (hK0 : ∀ N, 0 ≤ K N)
-    (hpt : ∀ N : ℝ, 1 ≤ N → ∀ t, 0 < t → ∀ ω,
-      ms (od N) (out N ω) ≤ K N * (t * ms4 (da N) (va N ω) + ms4 (db N) (vb N ω) / t) / 2)
+    (hpt : ∀ N : ℝ, 1 ≤ N → ∀ ω,
+      ms (od N) (out N ω) ≤ K N * (√(ms4 (da N) (va N ω)) * √(ms4 (db N) (vb N ω))))
     (hK : ∀ N : ℝ, 1 ≤ N → N0 ≤ N → K N ≤ kc * N ^ (2 * s))
     (hval : val A r e = val A r ca.exp + val A r cb.exp + s) (ha0 : ca.N0 ≤ N0) (hb0 : cb.N0 ≤ N0)
     (hhi : hi = kc * √(Ma * Mb)) :
@@ -232,9 +202,17 @@ theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {
       (.cons ⟨(hcb.2 (hst h).2).2.1, (hcb.2 (hst h).2).2.2⟩ .nil))
   refine ⟨fun h => ?_, fun h => ⟨lawHolds_unknown _ _ _ _ _, (hF h).1, (hF h).2⟩⟩
   obtain ⟨h1, h2⟩ := hst h
-  have key := fun N (hN : 1 ≤ N) => integral_le_sqrt_of_amgm (hK0 N)
-    (measurable_ms ((hF h).2 N hN)).aestronglyMeasurable (fun ω => ms_nonneg _ _) (fun ω => ms4_nonneg _ _)
-    (fun ω => ms4_nonneg _ _) (hint N hN).1 (hint N hN).2 le_rfl le_rfl (hpt N hN)
+  have key : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (od N) (out N ω)) μ ∧ ∫ ω, ms (od N) (out N ω) ∂μ ≤
+      K N * √((∫ ω, ms4 (da N) (va N ω) ∂μ) * ∫ ω, ms4 (db N) (vb N ω) ∂μ) := fun N hN => by
+    obtain ⟨hi, hle⟩ := integral_sqrt_mul_le (fun ω => ms4_nonneg _ _) (fun ω => ms4_nonneg _ _) (hint N hN).1
+      (hint N hN).2
+    have hZ : Integrable (fun ω => ms (od N) (out N ω)) μ := (hi.const_mul (K N)).mono'
+      (measurable_ms ((hF h).2 N hN)).aestronglyMeasurable (ae_of_all _ fun ω => by
+        rw [Real.norm_of_nonneg (ms_nonneg _ _)]
+        exact hpt N hN ω)
+    refine ⟨hZ, (integral_mono hZ (hi.const_mul _) (hpt N hN)).trans ?_⟩
+    rw [integral_const_mul, Real.sqrt_mul (integral_nonneg fun _ => ms4_nonneg _ _)]
+    exact mul_le_mul_of_nonneg_left hle (hK0 N)
   refine ⟨fun N hN => (key N hN).1, fun l hl => by simp [Cert.of] at hl, fun N hN hN0 => ⟨?_, fun l hl => by
     simp [Cert.of] at hl⟩⟩
   obtain ⟨ia, hca1⟩ := hca.1 h1
@@ -266,7 +244,7 @@ theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {
 
 /-- **`mul` is sound at init** (`Pre.mulFourth`): the executed product of two inputs of one size, any joint law,
     holds the engine's exponent a + b (claims.MUL_FORWARD) from above with hi = `√(M_a M_b)` (the inputs' effective
-    entry fourth moments, `ms_mul_amgm`, `product_concF`) beyond the inputs' thresholds; no law fact, the union of
+    entry fourth moments, `ms_mul_le`, `product_concF`) beyond the inputs' thresholds; no law fact, the union of
     the sources. -/
 theorem mul_kindSound : KindSound "mul" (Pre.mulFourth (Ω := Ω)) := by
   intro A r hr asm S n μ ins od hk ⟨va, vb, hdims, hvals, hng, hex, hκ, hlaw, hmiss, hint⟩ cs c hcs hm hc
@@ -279,16 +257,14 @@ theorem mul_kindSound : KindSound "mul" (Pre.mulFourth (Ω := Ω)) := by
   refine product_concF n hca hcb hMa hMb stated_two hint
     (fun N m h => measurable_pi_iff.mpr fun j => ((measurable_pi_apply j).comp (h (od, va) (by simp))).mul
       ((measurable_pi_apply j).comp (h (od, vb) (by simp)))) (fun _ => zero_le_one)
-    (fun N _ t ht ω => by simpa using ms_mul_amgm (od N) (va N ω) (vb N ω) ht) (K := fun _ => 1) (kc := 1) (s := 0)
+    (fun N _ ω => by simpa using ms_mul_le (od N) (va N ω) (vb N ω)) (K := fun _ => 1) (kc := 1) (s := 0)
     (fun N _ _ => by simp) ?_ (le_max_left _ _) (le_max_right _ _) (by simp [m4Prod, hMa, hMb])
   rw [mul_rule_val hk hng hrule, add_zero]
 
 /-- **`contract` on its coherent branch is sound at init** (`Pre.contractCoherent C`): the executed scores of two
-    inputs, any joint law (e.g. both the same tensor), hold the engine's exponent a + b + over + factor
-    (claims.CONTRACT_SELF_DIAGONAL) from above with hi = `kHi Cd² √(M_a M_b)` (`contract_ms_amgm`, `product_concF`)
-    beyond the inputs' and `C.N0`; no law fact, the union of the sources. The diagonal score's lower bound
-    (`contract_self_lower`, `E S_qq² ≥ (kf d s²)²`) is about one score, not the mean square over all, so no lower
-    constant is certified. -/
+    inputs, any joint law, hold the exponent a + b + over + factor (claims.CONTRACT_SELF_DIAGONAL) from above with
+    hi = `kHi Cd² √(M_a M_b)`; no law fact, the union of the sources. No lower constant: `contract_self_lower` bounds
+    one diagonal score, not the mean square over all. -/
 theorem contract_kindSound (C : ContractConsts) : KindSound "contract" (Pre.contractCoherent C (Ω := Ω)) := by
   intro A r hr asm S n μ ins od hk ⟨G, Tq, Tk, d, dA, dB, ixA, ixB, ixO, kf, va, vb, o, k, hdims, hvals, hng, hb,
     ho, hf, hex, hκ, hlaw, hmiss, hint, hC⟩ cs c hcs hm hc
@@ -300,7 +276,7 @@ theorem contract_kindSound (C : ContractConsts) : KindSound "contract" (Pre.cont
     simp [hex, hvals]
   rw [hexec, hκ, hlaw]
   refine product_concF n hca hcb hMa hMb stated_two hint (fun N m h => measurable_pi_iff.mpr fun j => ?_)
-    (fun N => by positivity) (fun N _ t ht ω => contract_ms_amgm (ixA N) (ixB N) (ixO N) (kf N) _ _ ht)
+    (fun N => by positivity) (fun N _ ω => contract_ms_le (ixA N) (ixB N) (ixO N) (kf N) _ _)
     (K := fun N => kf N ^ 2 * d N ^ 2) (kc := C.kHi * C.Cd ^ 2) (s := val A r o + val A r k) (fun N hN hN0 => ?_)
     ?_ (le_max_of_le_left (le_max_left _ _)) (le_max_of_le_left (le_max_right _ _)) (by simp [m4Prod, hMa, hMb])
   · have hA := fun x => (measurable_pi_apply (ixA N x)).comp (h (dA, va) (by simp))

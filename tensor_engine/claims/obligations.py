@@ -260,7 +260,7 @@ INIT: tuple[Obligation, ...] = (
           "Exponent ξ, the input's certificate (law and deps included).", "reshape_forward_identity_holds",
           pre="Pre.reshapeExec",
           proved_by="AbsInt.reshape_kindSound"),
-    _init("act_saturating", "act", "ActMore",
+    _init("act_offset", "act", "ActMore",
           "fn with a witness w: its executed op φ (`actOp`; sigmoid: Ops.sigmoid; hardsigmoid: Ops.hardSigmoid; "
           "softplus: Ops.softplus, torch's threshold 20; sqrt_softplus: Ops.sqrtSoftplus; bounded_decay: "
           "Ops.boundedDecay = min(exp(−5 σ(z)), 1 − 2^(−24))), φ(z)² ≤ a + b|z| + c z² (a, b, c ≥ 0), "
@@ -273,8 +273,8 @@ INIT: tuple[Obligation, ...] = (
           "[min(e^(−5), 1 − 2^(−24))², 1]. No law fact; deps the input's.",
           "act_sigmoid_forward_identity_holds act_softplus_forward_identity_holds "
           "act_hardsigmoid_forward_identity_holds bounded_decay_forward_identity_holds",
-          pre="Pre.satExec", params=("{fn : String}", "(w : Pre.SatMoments fn)"),
-          proved_by="AbsInt.sat_kindSound"),
+          pre="Pre.actOffsetExec", params=("{fn : String}", "(w : Pre.ActOffsetMoments fn)"),
+          proved_by="AbsInt.actOffset_kindSound"),
     _init("add_orthogonal", "add", "AddMore",
           "Ops.biasAdd of two inputs of the output's size, any joint law; the sources independent (`Sources`). The "
           "inputs are orthogonal (`Cert.orth`) when their certificates' deps are tracked and disjoint and one has a "

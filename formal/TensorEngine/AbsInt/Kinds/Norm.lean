@@ -1,11 +1,9 @@
-/- Local soundness of an RMS or unit-L2 norm at init under `Pre.normEpsDominated`. Per position the executed op has
+/- Local soundness of an RMS or unit-L2 norm at init under `Pre.normEpsDominated`. Per position
    Σ_j out_j² = Σ_j g_j² x_j² / (T + eps) (T = Σ x², or its mean for rms), so ms(out) ≤ gHi N^(2γ) / c (c = D for
-   l2, else 1) deterministically. The lower bound uses only the input's certificate (expectations): the pointwise
-   minorant t/(t + eps) ≥ t/(2A) − t²/(4A²) (eps ≤ A) gives ms(out) ≥ gLo N^(2γ) (ms(x)/(2A) − c ms4(x)/(4A²)),
-   and at A = c B / E ms(x), B ≥ E ms4(x) the effective entry fourth moment bound, E ms(out) ≥ gLo N^(2γ)
-   (E ms x)² / (4 c B) ≥ gLo N^(2γ) lo² / (4 c M). No law fact. -/
-import TensorEngine.AbsInt.Kinds.LinearMore
-import TensorEngine.AbsInt.Kinds.StepAligned
+   l2, else 1) on every draw. Lower bound, from the input's certificate only: t/(t + eps) ≥ t/(2A) − t²/(4A²)
+   (eps ≤ A) at A = c B / E ms(x), B ≥ E ms4(x), gives E ms(out) ≥ gLo N^(2γ) lo² / (4 c M). No law fact. -/
+import TensorEngine.AbsInt.Kinds.Linear
+import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.Norm
 
 namespace TensorEngine.AbsInt

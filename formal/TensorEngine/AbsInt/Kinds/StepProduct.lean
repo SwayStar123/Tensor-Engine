@@ -1,16 +1,13 @@
-/- Local soundness at step t of the parameter-product kinds (`gain`, `lerp`, `shortconv`) under `Pre/StepProduct.lean`:
-   the init part from the kind's init obligation (`gain_kindSound`, `lerp_kindSound`, `lerpDet_kindSound`,
-   `shortconv_kindSound`); the change is a sum of products of two factors (the init weights, the
-   update, an input's init value or change), so per draw `ms(Σ_k a_k b_k) ≤ T Σ_k √ms4(a_k) √ms4(b_k)` (Cauchy–Schwarz
-   over the T terms, then over the entries), and in expectation `≤ T Σ_k √E ms4(a_k) √E ms4(b_k)` (over the draw), each
-   factor's fourth moment from the declaration (`U`), the init weights' bound (`W0`), the input's change certificate at order
-   4 or its init `m4e`. Each term's scale lands in a channel of the generated change rule (`GAIN_DELTA`, `LERP_DELTA`,
-   `SHORTCONV_WINDOW`, routed by `actingRoutes`), the update-on-change terms `μ + Δ` under the rule's `grown + Δ`
-   (grown = μ for a trainable parameter). -/
+/- Local soundness at step t of `gain`, `lerp`, `shortconv` under `Pre/StepProduct.lean`: the init part from the
+   kind's init theorem; the change is a sum of `T` products of two factors (init weights, update, an input's init
+   value or change), so `E ms(Σ_k a_k b_k) ≤ T Σ_k √E ms4(a_k) √E ms4(b_k)` (Cauchy–Schwarz over the terms, the
+   entries and the draw), each factor's fourth moment from the declared update, `W0`'s bound, the input's order-4
+   change certificate or its `m4e`. Each term lands in a channel of the generated change rule (`GAIN_DELTA`,
+   `LERP_DELTA`, `SHORTCONV_WINDOW`, `actingRoutes`). -/
 import TensorEngine.AbsInt.Kinds.Gain
+import TensorEngine.AbsInt.Kinds.Lerp
 import TensorEngine.AbsInt.Kinds.LinearMore
 import TensorEngine.AbsInt.Kinds.OrthWitness
-import TensorEngine.AbsInt.Kinds.StepShapeMore
 import TensorEngine.AbsInt.StepWitnessHidden
 import TensorEngine.AbsInt.Pre.StepProduct
 
@@ -224,22 +221,6 @@ end rule
 
 section analysis
 
-/-- Cauchy–Schwarz over the entries: `ms(a ⊙ b) ≤ √ms4(a) √ms4(b)`. -/
-theorem ms_mul_le (d : ℕ) (a b : ℕ → ℝ) : ms d (fun i => a i * b i) ≤ √(ms4 d a) * √(ms4 d b) := by
-  have hA : 0 ≤ ∑ i ∈ Finset.range d, a i ^ 4 := Finset.sum_nonneg fun _ _ => by positivity
-  have h := Finset.sum_mul_sq_le_sq_mul_sq (Finset.range d) (fun i => a i ^ 2) (fun i => b i ^ 2)
-  have h' : ∑ i ∈ Finset.range d, (a i * b i) ^ 2 ≤
-      √(∑ i ∈ Finset.range d, a i ^ 4) * √(∑ i ∈ Finset.range d, b i ^ 4) := by
-    rw [← Real.sqrt_mul hA]
-    refine Real.le_sqrt_of_sq_le ?_
-    simpa only [mul_pow, ← pow_mul] using h
-  rcases Nat.eq_zero_or_pos d with rfl | hd
-  · simp only [ms, ms4, Nat.cast_zero, div_zero]
-    positivity
-  have hd' : (0 : ℝ) < d := Nat.cast_pos.mpr hd
-  rw [ms, ms4, ms4, Real.sqrt_div' _ hd'.le, Real.sqrt_div' _ hd'.le, div_mul_div_comm, Real.mul_self_sqrt hd'.le]
-  exact div_le_div_of_nonneg_right h' hd'.le
-
 /-- Cauchy–Schwarz over `T` terms: `ms(Σ_k f_k) ≤ T Σ_k ms(f_k)`. -/
 theorem ms_sum_le {ι : Type*} (s : Finset ι) (d : ℕ) (f : ι → ℕ → ℝ) :
     ms d (fun i => ∑ k ∈ s, f k i) ≤ s.card * ∑ k ∈ s, ms d (f k) := by
@@ -248,21 +229,6 @@ theorem ms_sum_le {ι : Type*} (s : Finset ι) (d : ℕ) (f : ι → ℕ → ℝ
   exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => sq_sum_le_card_mul_sum_sq) (Nat.cast_nonneg _)
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
-
-/-- Cauchy–Schwarz over the draw: `E[√X √Y] ≤ √(E X) √(E Y)`, the product integrable. -/
-theorem integral_sqrt_mul_le {X Y : Ω → ℝ} (hX0 : ∀ ω, 0 ≤ X ω) (hY0 : ∀ ω, 0 ≤ Y ω) (hX : Integrable X μ)
-    (hY : Integrable Y μ) :
-    Integrable (fun ω => √(X ω) * √(Y ω)) μ ∧ ∫ ω, √(X ω) * √(Y ω) ∂μ ≤ √(∫ ω, X ω ∂μ) * √(∫ ω, Y ω ∂μ) := by
-  have hm : ∀ {Z : Ω → ℝ}, Integrable Z μ → AEStronglyMeasurable (fun ω => √(Z ω)) μ := fun hZ =>
-    Real.continuous_sqrt.comp_aestronglyMeasurable hZ.aestronglyMeasurable
-  have hL : ∀ {Z : Ω → ℝ}, (∀ ω, 0 ≤ Z ω) → Integrable Z μ → MemLp (fun ω => √(Z ω)) 2 μ := fun hZ0 hZ =>
-    (memLp_two_iff_integrable_sq (hm hZ)).mpr (hZ.congr (ae_of_all _ fun ω => (Real.sq_sqrt (hZ0 ω)).symm))
-  refine ⟨((hX.add hY).div_const 2).mono' ((hm hX).mul (hm hY)) (ae_of_all _ fun ω => ?_), ?_⟩
-  · rw [Real.norm_eq_abs, abs_of_nonneg (by positivity), Pi.add_apply]
-    nlinarith [sq_nonneg (√(X ω) - √(Y ω)), Real.sq_sqrt (hX0 ω), Real.sq_sqrt (hY0 ω)]
-  have h := integral_mul_le_sqrt (fun ω => Real.sqrt_nonneg (X ω)) (fun ω => Real.sqrt_nonneg (Y ω)) (hL hX0 hX)
-    (hL hY0 hY)
-  simpa only [Real.sq_sqrt (hX0 _), Real.sq_sqrt (hY0 _)] using h
 
 /-- A factor at one `N`: a draw-dependent vector of `d` entries, a.e.-measurable, with `ms4` integrable of
     expectation at most `F`. -/

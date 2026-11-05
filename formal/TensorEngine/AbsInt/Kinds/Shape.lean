@@ -85,12 +85,6 @@ theorem outMeas_pass {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ}
     rw [show (fun ω => w N ω i) = fun ω => v N ω (J i) from funext hl]
     exact (measurable_pi_apply (⟨J i, hj⟩ : Fin (d N))).comp hv
 
-omit [MeasurableSpace Ω] in
-/-- Entries that do not depend on the draw are a function of any sources. -/
-theorem depsHold_const (S : String → ℝ → MeasurableSpace Ω) (d : ℝ → ℕ) (D : List String) (f : ℝ → ℕ → ℝ) :
-    DepsHold S d (fun N (_ : Ω) => f N) (some D) := fun N _ =>
-  @measurable_const _ _ _ (⨆ l ∈ D, S l N) _
-
 /-- **Facts of a transfer whose output entries are input entries** with the input's entry fourth moments and law
     (`hlaw`), the node's sources. -/
 theorem facts_pass {A : Finset String} {r : String → ℝ} {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω}

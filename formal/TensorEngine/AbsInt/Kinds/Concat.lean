@@ -2,8 +2,11 @@
    bijection has `d ms(out) = Σ_i d_i ms(x_i)` (claims.CONCAT_FORWARD, `concat_forward_identity_holds`), so `concat`'s
    output is a sum of its parts' shares `d_i E ms(x_i) / d` (CONCAT_FORWARD's terms, `within_terms`) and `depth_push`'s
    a weighted mean of the stack's and the entry's, the stack's share at least `L/(L+1)`. -/
-import TensorEngine.AbsInt.Kinds.AddMore
+import TensorEngine.AbsInt.Kinds.Linear
+import TensorEngine.AbsInt.Kinds.Shape
+import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.Concat
+import TensorEngine.Proofs.Elementwise
 
 namespace TensorEngine.AbsInt
 
@@ -209,26 +212,6 @@ theorem val_concatTerm (a s tot : Exp) :
   push_cast
   ring
 
-/-- The sum of a list of integrable functions: integrable, of the sum of their integrals. -/
-theorem integral_list_sum {Ω α : Type*} [MeasurableSpace Ω] {μ : Measure Ω} (l : List α) (f : α → Ω → ℝ)
-    (h : ∀ a ∈ l, Integrable (f a) μ) : Integrable (fun ω => (l.map fun a => f a ω).sum) μ ∧
-      ∫ ω, (l.map fun a => f a ω).sum ∂μ = (l.map fun a => ∫ ω, f a ω ∂μ).sum := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    obtain ⟨i, e⟩ := ih fun b hb => h b (List.mem_cons_of_mem _ hb)
-    have ha := h a List.mem_cons_self
-    simp only [List.map_cons, List.sum_cons]
-    exact ⟨ha.add i, by rw [integral_add ha i, e]⟩
-
-theorem le_foldr_max (cs : List Cert) (N0 : ℝ) : N0 ≤ cs.foldr (fun (c : Cert) (m : ℝ) => max c.N0 m) N0 ∧
-    ∀ c ∈ cs, c.N0 ≤ cs.foldr (fun (c : Cert) (m : ℝ) => max c.N0 m) N0 := by
-  induction cs with
-  | nil => simp
-  | cons c cs ih =>
-    simp only [List.foldr_cons, List.mem_cons, forall_eq_or_imp]
-    exact ⟨ih.1.trans (le_max_right _ _), le_max_left _ _, fun c' hc' => (ih.2 c' hc').trans (le_max_right _ _)⟩
-
 /-- The parts' sizes, values and certificates as one list. -/
 theorem parts_zip {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} :
     ∀ (ps : List CatPart) (vs : List (ℝ → Ω → ℕ → ℝ)) (cs : List Cert), vs.length = ps.length →
@@ -356,7 +339,8 @@ theorem concat_kindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
       rfl
     rw [Holds, Cert.of, hκ, concatκ, hT]
     refine within_terms hr hmax _ (List.forall₂_map_left_iff.mpr (List.forall₂_map_right_iff.mpr
-      (List.forall₂_same.mpr fun x _ z => rfl))) (fun t ht => ?_) (fun t ht N _ _ => ?_)
+      (List.forall₂_same.mpr fun x _ z => rfl))) (List.forall_iff_forall_mem.2 fun t ht => ?_)
+      (List.forall_iff_forall_mem.2 fun t ht N _ _ => ?_)
       fun N hN _ => by rw [(hems N hN).2, List.map_map]; rfl
     · obtain ⟨x, hxL, rfl⟩ := List.mem_map.mp ht
       exact concat_term_within ((hx x hxL).2.mono_N0 (hcN0 x.2.2 (List.mem_map.mpr ⟨x, hxL, rfl⟩)))
@@ -380,23 +364,12 @@ theorem concat_kindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
 
 section witness
 
-/-- On one point, `d N ≠ 0` entries equal to `f N` with `f N² ∈ [lo, hi] N^(2 val e)` hold `(e; lo, hi)` from 1, no
-    law claimed, a function of no draw. -/
-theorem const_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) {d : ℝ → ℕ}
-    (hd : ∀ N : ℝ, 1 ≤ N → d N ≠ 0) {e : Exp} {hi lo : ℝ} (hlo : 0 < lo) (f : ℝ → ℝ) (hf : ∀ N : ℝ, 1 ≤ N →
-      lo * N ^ (2 * val wA (fun _ => 1) e) ≤ f N ^ 2 ∧ f N ^ 2 ≤ hi * N ^ (2 * val wA (fun _ => 1) e)) :
-    ConcF wA (fun _ => 1) asm S (Measure.dirac ()) d (fun N _ _ => f N) ⟨e, hi, some lo, 1, [], {}, some []⟩ := by
-  refine ⟨fun _ => ⟨fun N _ => Integrable.of_finite, fun l hl => by cases hl; exact hlo, fun N hN _ => ?_⟩,
-    fun _ => ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S _ [] fun N _ => f N, fun _ _ => measurable_const⟩⟩
-  simp only [ems, integral_dirac, ms_const (hd N hN)]
-  exact ⟨(hf N hN).2, fun l hl => by cases hl; exact (hf N hN).1⟩
-
 /-- `N^k` (width^k, exact) on `d N ≠ 0` entries of one point. -/
 theorem pow_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) {d : ℝ → ℕ}
     (hd : ∀ N : ℝ, 1 ≤ N → d N ≠ 0) (k : ℚ) :
     ConcF wA (fun _ => 1) asm S (Measure.dirac ()) d (fun N _ _ => N ^ (k : ℝ))
       ⟨Mlp2.width k, 1, some 1, 1, [], {}, some []⟩ :=
-  const_concF asm S hd one_pos _ fun N hN => by
+  fixed_concF asm S hd one_pos _ fun N hN => by
     rw [val_wwidth, ← Real.rpow_natCast, ← Real.rpow_mul (by linarith), one_mul, mul_comm]
     norm_num
 

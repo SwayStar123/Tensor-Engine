@@ -100,18 +100,18 @@ def obl_reshape_bijection : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "reshape" Pre.reshapeExec
 
-/-- `act_saturating`: Hypotheses: fn with a witness w: its executed op φ (`actOp`; sigmoid: Ops.sigmoid;
-    hardsigmoid: Ops.hardSigmoid; softplus: Ops.softplus, torch's threshold 20; sqrt_softplus: Ops.sqrtSoftplus;
-    bounded_decay: Ops.boundedDecay = min(exp(−5 σ(z)), 1 − 2^(−24))), φ(z)² ≤ a + b|z| + c z² (a, b, c ≥ 0), 2 lo
-    ≤ φ(z)² + φ(−z)² with lo > 0 (so φ(0) ≠ 0); φ entrywise, the input's size, nonempty at every N ≥ 1; a
-    probability law. The input's law is read from its certificate. Conclusion: Exponent 0; the rule requires ξ ≤
-    0, which is what keeps the output O(1) (softplus and sqrt_softplus grow with their input): hi = a + b √hi_x +
-    c hi_x; lo = lo_w when the input has a gmix (symmetric entries), else none; N0 = N0_x. Witnesses: sigmoid,
-    hardsigmoid [1/4, 1]; softplus [(log 2)², 2 (log 2)² + 2 hi_x]; sqrt_softplus [log 2, log 2 + √hi_x];
-    bounded_decay [min(e^(−5), 1 − 2^(−24))², 1]. No law fact; deps the input's. Local. -/
-def obl_act_saturating : Prop :=
-  ∀ (Ω : Type) [MeasurableSpace Ω] {fn : String} (w : Pre.SatMoments fn),
-    KindSound (Ω := Ω) "act" (Pre.satExec w)
+/-- `act_offset`: Hypotheses: fn with a witness w: its executed op φ (`actOp`; sigmoid: Ops.sigmoid; hardsigmoid:
+    Ops.hardSigmoid; softplus: Ops.softplus, torch's threshold 20; sqrt_softplus: Ops.sqrtSoftplus; bounded_decay:
+    Ops.boundedDecay = min(exp(−5 σ(z)), 1 − 2^(−24))), φ(z)² ≤ a + b|z| + c z² (a, b, c ≥ 0), 2 lo ≤ φ(z)² +
+    φ(−z)² with lo > 0 (so φ(0) ≠ 0); φ entrywise, the input's size, nonempty at every N ≥ 1; a probability law.
+    The input's law is read from its certificate. Conclusion: Exponent 0; the rule requires ξ ≤ 0, which is what
+    keeps the output O(1) (softplus and sqrt_softplus grow with their input): hi = a + b √hi_x + c hi_x; lo = lo_w
+    when the input has a gmix (symmetric entries), else none; N0 = N0_x. Witnesses: sigmoid, hardsigmoid [1/4, 1];
+    softplus [(log 2)², 2 (log 2)² + 2 hi_x]; sqrt_softplus [log 2, log 2 + √hi_x]; bounded_decay [min(e^(−5), 1 −
+    2^(−24))², 1]. No law fact; deps the input's. Local. -/
+def obl_act_offset : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] {fn : String} (w : Pre.ActOffsetMoments fn),
+    KindSound (Ω := Ω) "act" (Pre.actOffsetExec w)
 
 /-- `add_orthogonal`: Hypotheses: Ops.biasAdd of two inputs of the output's size, any joint law; the sources
     independent (`Sources`). The inputs are orthogonal (`Cert.orth`) when their certificates' deps are tracked and

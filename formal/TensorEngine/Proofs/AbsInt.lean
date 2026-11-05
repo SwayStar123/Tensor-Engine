@@ -75,8 +75,17 @@ theorem obl_position_reduce_orthogonal_identity_holds : obl_position_reduce_orth
 theorem absint_reduce_witness_identity_holds : absint_reduce_witness_identity :=
   AbsInt.absint_reduce_witness
 
-theorem obl_act_saturating_identity_holds : obl_act_saturating_identity :=
-  fun _ _ _ w => AbsInt.sat_kindSound w
+theorem absint_witness_mlp2_identity_holds : absint_witness_mlp2_identity :=
+  AbsInt.absint_witness_mlp2
+
+theorem absint_witness_catnorm_identity_holds : absint_witness_catnorm_identity :=
+  AbsInt.absint_witness_catnorm
+
+theorem absint_witness_attn_prefix_identity_holds : absint_witness_attn_prefix_identity :=
+  AbsInt.absint_witness_attn_prefix
+
+theorem obl_act_offset_identity_holds : obl_act_offset_identity :=
+  fun _ _ _ w => AbsInt.actOffset_kindSound w
 
 theorem obl_add_orthogonal_identity_holds : obl_add_orthogonal_identity :=
   fun _ _ => AbsInt.add_orth_kindSound

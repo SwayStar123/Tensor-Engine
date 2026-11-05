@@ -3,6 +3,7 @@
    (componentwise exponent, and hi_b < lo_a or a positive exponent gap along the ray) the sum attains it, with
    lo = (√lo_a − √hi_b)², resp. lo_a/4 beyond a threshold from the gap (L² Minkowski); otherwise lo = none (equal
    exponents with overlapping constants can cancel); the entry fourth moment by L⁴ Minkowski (`ms4_add_le`). -/
+import TensorEngine.AbsInt.Deterministic
 import TensorEngine.AbsInt.Kinds.Shape
 import TensorEngine.AbsInt.Pre.Add
 import TensorEngine.Proofs.Elementwise

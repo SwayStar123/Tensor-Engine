@@ -6,7 +6,7 @@
    proved claims (act_relu_forward, act_bounded_forward, act_tanh_lower, act_silu_lower, act_gelu_lower; tanh's lower
    one on mixing laws of bounded moment ratio, `tanh_mix_lower`); a fresh Gaussian row on an independent input
    yields such a mixture (`hasLaw_gaussMix_of_indep`, Kinds/Linear). -/
-import TensorEngine.AbsInt.Law
+import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.Act
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.Proofs.ActLower
@@ -128,7 +128,7 @@ omit [MeasurableSpace Ω] in
 /-- The activation of measurable entries is measurable (any σ-algebra). -/
 theorem measurable_act {fn : String} (w : ActMoments fn) {m : MeasurableSpace Ω} {d : ℕ} {x : Ω → ℕ → ℝ}
     (hm : Measurable[m] fun ω (j : Fin d) => x ω j) : Measurable[m] fun ω (j : Fin d) => w.φ (x ω j) :=
-  measurable_pi_iff.mpr fun j => w.meas.comp ((measurable_pi_apply j).comp hm)
+  measurable_comp_vec w.meas hm
 
 /-- On measurable entries with an integrable mean square (any law), the activation's mean square is integrable,
     its expectation at most `lip` times the input's. -/

@@ -1,11 +1,12 @@
-/- Local soundness of the exact, restricted and zero-valued transfers at init under `Pre/ShapeInit.lean`: the rule's
-   exponent (via `forwardNode_ok`, the generated rules) and the executed op's moments (the copies of `expand`, the
-   rotation of `rope`, `rope_rotation_identity_holds`, the visible scores of `keymask`, the gather of
-   `spatial_transform`), or an output that is exactly zero. With satisfiability witnesses (Gaussian inputs for
-   the nonzero transfers). -/
+/- Local soundness at init under `Pre/ShapeInit.lean` of the exact, restricted and zero-valued transfers: the
+   rule's exponent and the executed op's moments (the copies of `expand`, the rotation of `rope`
+   (`rope_rotation_identity_holds`), the visible scores of `keymask`, the gather of `spatial_transform`), or an
+   output that is exactly zero. Witnesses on Gaussian inputs. -/
 import TensorEngine.AbsInt.Kinds.Shape
 import TensorEngine.AbsInt.Kinds.Linear
+import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.ShapeInit
+import TensorEngine.AbsInt.Terms
 import TensorEngine.Proofs.Attention
 
 namespace TensorEngine.AbsInt
@@ -58,63 +59,6 @@ theorem spatial_rule_get (hk : op.kind = "spatial_transform") (hng : pretrainedS
 
 end rule
 
-/-- Equal exponents on every axis have equal values. -/
-theorem val_eq_of_get {e x : Exp} (h : ∀ z, get e z = get x z) : val A r e = val A r x := by
-  unfold val
-  simp only [h]
-
-/-- A certificate holds at any exponent of at least its value, with the same upper constant and threshold, and a
-    lower constant only where the values agree. -/
-theorem holds_raise {q : ℝ → ℝ} {c0 c : Cert} (h : Holds A r q c0) (hq : ∀ N, 0 ≤ q N)
-    (hle : val A r c0.exp ≤ val A r c.exp) (hhi : c.hi = c0.hi) (hN0 : c.N0 = c0.N0)
-    (hlo : ∀ l, c.lo = some l → c0.lo = some l ∧ val A r c.exp = val A r c0.exp) : Holds A r q c := by
-  refine ⟨fun l hl => h.1 l (hlo l hl).1, fun N hN hN' => ?_⟩
-  obtain ⟨hu, hl⟩ := h.2 N hN (hN0 ▸ hN')
-  refine ⟨hu.trans ?_, fun l hl' => ?_⟩
-  · rw [hhi]
-    exact mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN (by linarith)) (h.hi_nonneg hq)
-  · obtain ⟨h1, h2⟩ := hlo l hl'
-    rw [h2]
-    exact hl l h1
-
-/-- Law facts at an exponent value hold at any larger one. -/
-theorem lawHolds_raise {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {e e' N0 : ℝ} {L : Law}
-    (h : LawHolds μ d v e N0 L) (hle : e ≤ e') : LawHolds μ d v e' N0 L := by
-  refine ⟨fun M hM N hN hN0 => ?_, fun T hT N hN hN0 => ?_⟩
-  · obtain ⟨hi, h4⟩ := h.1 M hM N hN hN0
-    exact ⟨hi, h4.trans (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN (by linarith))
-      (m4_nonneg h hM))⟩
-  · obtain ⟨ρ, hρ⟩ := h.2 T hT N hN hN0
-    have hmono : ENNReal.ofReal (T * N ^ (2 * e)) ≤ ENNReal.ofReal (T * N ^ (2 * e')) := by
-      rcases le_or_gt 0 T with hT0 | hT0
-      · exact ENNReal.ofReal_le_ofReal
-          (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN (by linarith)) hT0)
-      · rw [ENNReal.ofReal_of_nonpos (mul_nonpos_iff.mpr (Or.inr ⟨hT0.le, Real.rpow_nonneg (by linarith) _⟩))]
-        exact zero_le
-    exact ⟨ρ, fun i hi => ⟨(hρ i hi).1, (hρ i hi).2.1, (hρ i hi).2.2.trans (by gcongr)⟩⟩
-
-/-- **An output that is exactly zero** lies within any certificate of upper constant 0, no lower constant and entry
-    fourth moment 0, whatever its exponent, threshold and sources. -/
-theorem concF_zero {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} {od : ℝ → ℕ}
-    {w : ℝ → Ω → ℕ → ℝ} {c : Cert} (hw : ∀ N ω i, w N ω i = 0) (hhi : c.hi = 0) (hlo : c.lo = none)
-    (hlaw : c.law = { m4 := some 0 }) : ConcF A r asm S μ od w c := by
-  obtain rfl : w = fun _ _ _ => 0 := funext fun N => funext fun ω => funext (hw N ω)
-  have hms : ∀ N, (fun ω : Ω => ms (od N) ((fun _ _ _ => (0 : ℝ)) N ω)) = fun _ => 0 := fun N => by
-    funext ω
-    simp [ms]
-  refine ⟨fun _ => ⟨fun N _ => by rw [hms]; exact integrable_zero _ _ _,
-    ⟨by simp [hlo], fun N _ _ => ⟨by simp [ems, hms, hhi], by simp [hlo]⟩⟩⟩, fun _ => ⟨⟨fun M hM N _ _ => ?_,
-      fun T hT => by simp [hlaw] at hT⟩, ?_, fun _ _ => measurable_const⟩⟩
-  · simp only [hlaw, Option.some.injEq] at hM
-    subst hM
-    have h4 : (fun ω : Ω => ms4 (od N) ((fun _ _ _ => (0 : ℝ)) N ω)) = fun _ => 0 := by
-      funext ω
-      simp [ms4]
-    simp [h4]
-  · cases c.deps with
-    | none => trivial
-    | some D => exact depsHold_const S od D fun _ _ => 0
-
 /-- **`zero`** executed as the zero tensor: whatever the rule's exponent, the output is within upper constant 0. -/
 theorem zero_kindSound : KindSound "zero" (Pre.zeroTensor (Ω := Ω)) := by
   intro A r _ asm S n μ ins od _ ⟨d, v, hd, hv, hexec, hκ, hlaw⟩ cs c hcs _ hc
@@ -140,7 +84,7 @@ theorem biasZero_kindSound (k : String) (hk : k = "bias" ∨ k = "score_bias") :
   have hget := biasZero_rule_get (hkind ▸ hk) hp he
   have hle : val A r c0.exp ≤ val A r e := val_mono A r hr fun z => by rw [hget]; exact le_max_left _ _
   have heq : g.le c0.exp = true → val A r e = val A r c0.exp := fun h =>
-    val_eq_of_get fun z => by rw [hget, max_eq_left ((le_true_iff _ _).mp h z)]
+    val_congr fun z => by rw [hget, max_eq_left ((le_true_iff _ _).mp h z)]
   have hw : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = v := by
     funext N ω j
     simp [hv, hexec, hB, Ops.biasAdd]
@@ -394,16 +338,6 @@ theorem gather_avg {od d K P : ℕ} {S c' : ℝ} (hod : od = K * d + P) (hpos : 
     rw [hP]
     field_simp
 
-/-- `A N^x + B ≤ (A + B) N^e` for `x ≤ e`, `A, B ≥ 0` and `B = 0` or `e ≥ 0` (`N ≥ 1`). -/
-theorem add_const_le_rpow {N A B x e : ℝ} (hN : 1 ≤ N) (hxe : x ≤ e) (hA : 0 ≤ A) (hB : 0 ≤ B)
-    (hBe : B = 0 ∨ 0 ≤ e) : A * N ^ x + B ≤ (A + B) * N ^ e := by
-  have h1 : A * N ^ x ≤ A * N ^ e := mul_le_mul_of_nonneg_left (Real.rpow_le_rpow_of_exponent_le hN hxe) hA
-  have h2 : B ≤ B * N ^ e := by
-    rcases hBe with rfl | he
-    · simp
-    · exact le_mul_of_one_le_right hB (Real.one_le_rpow hN he)
-  linarith
-
 /-- The lower constant of `spatialκ`: `(1 − πhi) lo` where the rule's exponent is the input's, or `πlo c²` where a
     constant is inserted and the input's exponent is nonpositive. -/
 theorem spatialκ_lo {πlo πhi c l : ℝ} {ins : Bool} {c0 : Cert} (h : (Pre.spatialκ πlo πhi c ins [c0]).2.1 = some l) :
@@ -505,7 +439,7 @@ theorem spatial_kindSound (πlo πhi c : ℝ) :
       have hv0 := ems_nonneg μ d v N
       have hc2 := mul_nonneg (by linarith : (0 : ℝ) ≤ 1 - q N) (sq_nonneg c)
       rcases spatialκ_lo (by rw [← hκ]; exact hl) with ⟨l0, hl0, rfl, hcase⟩ | ⟨rfl, hb, hle1⟩
-      · have hev : val A r e = val A r c0.exp := val_eq_of_get fun z => by
+      · have hev : val A r e = val A r c0.exp := val_congr fun z => by
           rw [hget]
           rcases hcase with hb | hb
           · simp [hb]
@@ -519,7 +453,7 @@ theorem spatial_kindSound (πlo πhi c : ℝ) :
         linarith
       · have he0 : val A r e = 0 := by
           rw [← val_one A r]
-          exact val_eq_of_get fun z => by
+          exact val_congr fun z => by
             have hz0 : get c0.exp z ≤ 0 := by simpa using (le_true_iff _ _).mp hle1 z
             simp [hget, hb, hz0]
         have h1 := mul_nonneg (by linarith : (0 : ℝ) ≤ q N) hv0
@@ -697,7 +631,7 @@ theorem biasZero_witness (A : Finset String) (r : String → ℝ) (asm : String 
   refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, ?_, ?_⟩
   · simp [Cert.of, biasZeroWitness, Pre.biasZeroκ, hle]
   · simp only [Cert.of]
-    rw [val_eq_of_get (e := m) (x := [("width", 1)]) fun z => by rw [hget, max_eq_left ((le_true_iff _ _).mp hle z)]]
+    rw [val_congr (e := m) (e' := [("width", 1)]) fun z => by rw [hget, max_eq_left ((le_true_iff _ _).mp hle z)]]
     simp [val, Exp.get]
 
 /-- The witness `spatial_transform` node: one entry and one pad entry of value 1 (`π = 1/2`, a constant inserted). -/

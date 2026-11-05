@@ -7,6 +7,7 @@ import TensorEngine.Proofs.RuleCheck.Bridge3Rule
 import TensorEngine.Proofs.RuleCheck.Concat
 import TensorEngine.Proofs.RuleCheck.LowerBasic
 import TensorEngine.Proofs.RuleCheck.PerOp4
+import TensorEngine.Proofs.RuleCheck.RuleRun
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -17,35 +18,6 @@ namespace TensorEngine.Rules
 open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
-
-/-- Every term at most `t` on every axis: so is their max. -/
-theorem get_maxList_le {ts : List Exp} {m t : Exp} (h : maxList ts = some m)
-    (hle : ∀ t' ∈ ts, ∀ x, get t' x ≤ get t x) : ∀ x, get m x ≤ get t x := by
-  cases ts with
-  | nil => simp [maxList] at h
-  | cons e es =>
-    simp only [maxList, Option.some.injEq] at h
-    subst h
-    have key : ∀ (es : List Exp) (acc : Exp), (∀ x, get acc x ≤ get t x) → (∀ t' ∈ es, ∀ x, get t' x ≤ get t x) →
-        ∀ x, get (es.foldl Exp.max acc) x ≤ get t x := by
-      intro es
-      induction es with
-      | nil => intro acc hacc _; simpa using hacc
-      | cons f fs ih =>
-        intro acc hacc hfs
-        simp only [List.foldl_cons]
-        refine ih _ (fun x => ?_) (fun t' ht' => hfs t' (List.mem_cons_of_mem _ ht'))
-        rw [get_max]
-        exact max_le (hacc x) (hfs f List.mem_cons_self x)
-    exact key es e (hle e List.mem_cons_self) (fun t' ht' => hle t' (List.mem_cons_of_mem _ ht'))
-
-/-- A max whose terms one member dominates has that member's real exponent. -/
-theorem val_maxList_of_dom (hr : ∀ a, 0 ≤ r a) {ts : List Exp} {m t : Exp} (h : maxList ts = some m) (ht : t ∈ ts)
-    (hdom : ts.all (fun t' => t'.le t) = true) : val A r m = val A r t := by
-  have hle : ∀ t' ∈ ts, ∀ x, get t' x ≤ get t x := fun t' ht' => by
-    rw [List.all_eq_true] at hdom
-    exact (le_true_iff t' t).mp (hdom t' ht')
-  exact le_antisymm (val_mono A r hr (get_maxList_le h hle)) (val_mono A r hr (le_maxList h t ht))
 
 /-! ### concatenation -/
 

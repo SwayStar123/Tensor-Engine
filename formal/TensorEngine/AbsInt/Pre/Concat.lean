@@ -1,7 +1,9 @@
 /- Preconditions at init of the concatenations: `concat` of parts within declared size bounds (CONCAT_FORWARD's
    terms, `termsκ`) and `depth_push` of an entry onto a stack at least `L` times its size, both executed as nested
    `Ops.concat2` (torch.cat) through a bijection of the entries. -/
-import TensorEngine.AbsInt.Pre.AddMore
+import TensorEngine.AbsInt.Node
+import TensorEngine.AbsInt.Terms
+import TensorEngine.Ops.Elementwise
 import TensorEngine.Proofs.RuleCheck.ConcatBasic
 
 namespace TensorEngine.AbsInt

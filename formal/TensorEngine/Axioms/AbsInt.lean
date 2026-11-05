@@ -16,6 +16,9 @@ namespace TensorEngine
 #print axioms absint_step_witness_hidden_identity_holds
 #print axioms absint_step_witness_chain_identity_holds
 #print axioms absint_reduce_witness_identity_holds
+#print axioms absint_witness_mlp2_identity_holds
+#print axioms absint_witness_catnorm_identity_holds
+#print axioms absint_witness_attn_prefix_identity_holds
 #print axioms obl_act_exec_identity_holds
 #print axioms obl_add_dominant_identity_holds
 #print axioms obl_identity_exec_identity_holds
@@ -24,7 +27,7 @@ namespace TensorEngine
 #print axioms obl_linear_fresh_gaussian_identity_holds
 #print axioms obl_grouped_fresh_gaussian_identity_holds
 #print axioms obl_reshape_bijection_identity_holds
-#print axioms obl_act_saturating_identity_holds
+#print axioms obl_act_offset_identity_holds
 #print axioms obl_add_orthogonal_identity_holds
 #print axioms obl_offset_centered_identity_holds
 #print axioms obl_bias_random_init_identity_holds

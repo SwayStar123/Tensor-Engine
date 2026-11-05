@@ -12,8 +12,9 @@ from .obligations import OBLIGATIONS, generated_files
 AREA = "AbsInt"
 LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.AbsInt.Obligations", "TensorEngine.AbsInt.ObligationsStep", "TensorEngine.AbsInt.StepWitnessHidden",
-    "TensorEngine.AbsInt.ReduceWitness", *(f"TensorEngine.AbsInt.Kinds.{m}" for m in (
-        "ActMore", "Concat", "Gain", "Norm", "Product", "ShapeInit", "Sinkhorn", "StepProduct",
+    "TensorEngine.AbsInt.ReduceWitness", "TensorEngine.AbsInt.WitnessNorm",
+    *(f"TensorEngine.AbsInt.Kinds.{m}" for m in (
+        "ActMore", "AddMore", "Concat", "Gain", "Mix", "Norm", "Product", "ShapeInit", "Sinkhorn", "StepProduct",
         "StepShapeMore")))
 LEAN_OPENS: tuple[str, ...] = ("TensorEngine.AbsInt", "TensorEngine.Rules", "MeasureTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -114,6 +115,48 @@ ABSINT_WITNESS = Claim(
                    "List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) witnessFinal es"),
 )
 
+def _graph_witness(name: str, stem: str, ops: str, statement: str) -> Claim:
+    """A composed init witness over an engine example graph (`Rules/Examples*.lean`): nodes `<stem>Nodes` running the
+    graph's ops `ops`, executed by `<stem>Net`, certificates `<stem>Final`, sources `pairSrc <stem>Src`."""
+    nodes, final, net = f"{stem}Nodes", f"{stem}Final", f"{stem}Net"
+    return Claim(
+        name=name,
+        used_by=_USED_BY,
+        statement=statement,
+        terms=(),
+        lean_identity=(f"∀ asm : String → Prop, {nodes}.map (·.op) = {ops}.map GOp.toFOp ∧ "
+                       f"certRun [constCert 1 1] {nodes} = some {final} ∧ "
+                       f"(∀ i (hi : i < {final}.length), ConcE AbsInt.wA (fun _ => 1) asm (pairSrc {stem}Src) "
+                       f"gaussianEntries ({net}.dim i) ({net}.val i) {final}[i]) ∧ "
+                       f"∃ es, propagate ([constCert 1 1].map (·.exp)) ({nodes}.map Node.rule) = some es ∧ "
+                       f"List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) {final} es"))
+
+
+_GRAPH_RUN = ("executed with iid standard Gaussian weights scaled to each parameter's declared init scale, each "
+              "parameter drawing its own block of one Gaussian field, on an all-ones input of one entry, the width "
+              "⌈N⌉ on the width ray: the nodes run exactly the graph's ops, every tensor is known, every node meets "
+              "its kind's local precondition, every executed tensor lies within its certificate (expected mean "
+              "square, law facts, sources) and the exponents are the engine's (`propagate`)")
+
+ABSINT_WITNESS_MLP2 = _graph_witness("absint_witness_mlp2", "mlp", "Mlp2.ops", (
+    f"The init theorem applies to the engine's whole Mlp2 graph (`Mlp2.ops`: W_in, zero-init bias b_in, relu, "
+    f"W_h1, zero-init b_h1, relu, W_out, zero-init b_out) {_GRAPH_RUN}. Two-sided up to W_out's output (exponent "
+    "-1/2); b_out's certificate is upper only, at the rule's exponent 0 (its grown part's) above its input's."))
+
+ABSINT_WITNESS_CATNORM = _graph_witness("absint_witness_catnorm", "cat", "CatNorm.ops", (
+    f"The init theorem applies to the engine's whole CatNorm graph (`CatNorm.ops`: two linear embeddings W_1, W_2 "
+    f"of the input, their concat as torch.cat, an RMS norm without a gain over all concatenated features with "
+    f"torch's eps 1e-12, the readout W_out) {_GRAPH_RUN}. The concat is two-sided; the norm and the readout are "
+    "upper only, since the concat's certificate carries no entry fourth moment, which the norm's lower constant "
+    "needs; the norm's eps ≤ E ms(cat) = 1."))
+
+ABSINT_WITNESS_ATTN_PREFIX = _graph_witness("absint_witness_attn_prefix", "attn", "(Attn.ops.take 5)", (
+    f"The init theorem applies to the engine's Attn graph up to its projections (`Attn.ops.take 5`: the embedding, "
+    f"the RMS norm ln with its unit gain over ⌈N⌉ features and torch's eps 1e-12, W_q, W_k, W_v) {_GRAPH_RUN}. "
+    "Every tensor is two-sided, the norm's lower constant 1/48 from the embedding's entry fourth moment. The next "
+    "node, contract(q, k), meets no proved precondition: q and k are distinct parameters' outputs without init "
+    "coherence and carry no entry fourth moment."))
+
 OBLIGATION_CLAIMS: tuple[Claim, ...] = tuple(
     Claim(name=f"obl_{o.id}",
           used_by=f"{_USED_BY if o.stage == 'init' else _STEP_USED_BY}; the local transfer of its kinds under "
@@ -211,7 +254,8 @@ ABSINT_DEPS_RUN = Claim(
 
 GENERIC: tuple[Claim, ...] = (ABSINT_OF_KINDS, ABSINT_DEPS_RUN, ABSINT_WITNESS, ABSINT_STEP_OF_KINDS,
                               ABSINT_STEP_SWEEP, ABSINT_STEP_WITNESS, ABSINT_STEP_WITNESS_ALIGNED, ABSINT_STEP_WITNESS_HIDDEN,
-                              ABSINT_STEP_WITNESS_CHAIN, ABSINT_REDUCE_WITNESS)
+                              ABSINT_STEP_WITNESS_CHAIN, ABSINT_REDUCE_WITNESS, ABSINT_WITNESS_MLP2,
+                              ABSINT_WITNESS_CATNORM, ABSINT_WITNESS_ATTN_PREFIX)
 CLAIMS: tuple[Claim, ...] = (*GENERIC, *OBLIGATION_CLAIMS)
 
 extra_generated_files = generated_files

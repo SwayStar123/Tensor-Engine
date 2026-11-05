@@ -346,6 +346,28 @@ theorem Node.facts_of_outMeas (n : Node Ω) {cs : List Cert} {ins : List ((ℝ �
 theorem stated_sub {st l l' : List String} (h : l ⊆ l') : ∀ s ∈ l, s ∈ (st ++ l').eraseDups := fun _ hs =>
   List.mem_eraseDups.mpr (List.mem_append_right _ (h hs))
 
+/-- The stated assumptions of a node's certificate cover each input's. -/
+theorem stated_two {st : List String} {ca cb : Cert}
+    (h : ∀ s ∈ (st ++ [ca, cb].flatMap (·.stated)).eraseDups, asm s) :
+    (∀ s ∈ ca.stated, asm s) ∧ ∀ s ∈ cb.stated, asm s :=
+  ⟨fun s hs => h s (stated_sub (fun s hs => List.mem_flatMap.mpr ⟨ca, by simp, hs⟩) s hs),
+    fun s hs => h s (stated_sub (fun s hs => List.mem_flatMap.mpr ⟨cb, by simp, hs⟩) s hs)⟩
+
+omit [MeasurableSpace Ω] in
+/-- The node's own draws are among its tracked sources. -/
+theorem src_sub_deps {n : Node Ω} {cs : List Cert} {X : List String} (h : n.deps cs = some X) :
+    ∀ l ∈ n.op.src.getD [], l ∈ X := by
+  cases hs : n.op.src with
+  | none => simp
+  | some L =>
+    cases hd : cs.mapM (·.deps) with
+    | none => simp [Node.deps, FOp.deps, hs, hd] at h
+    | some ds =>
+      simp only [Node.deps, FOp.deps, hs, List.mapM_map, CompTriple.comp_eq, hd, Option.bind_eq_bind,
+        Option.bind_some, Option.pure_def, Option.some.injEq] at h
+      intro l hl
+      exact h ▸ List.mem_eraseDups.mpr (List.mem_append_left _ (by simpa using hl))
+
 /-- A one-input node's certificate from the input's `c0` (the rule's exponent `e` for `[c0.exp]`, the own draws
     fresh against `c0`). -/
 theorem certify_one {n : Node Ω} {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {ins : Inputs Ω}
@@ -367,6 +389,28 @@ theorem certify_one {n : Node Ω} {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ �
       List.flatMap_nil, List.append_nil] at h
     obtain ⟨e, he, rfl⟩ := h
     exact ⟨c0, e, h0, he, hf, rfl⟩
+  · simp at h
+
+/-- A two-input node's certificate from the inputs' `c1`, `c2` (as `certify_one`). -/
+theorem certify_two {n : Node Ω} {μ : Measure Ω} {d1 d2 : ℝ → ℕ} {v1 v2 : ℝ → Ω → ℕ → ℝ} {ins : Inputs Ω}
+    (hd : ins.dims = [d1, d2]) (hv : ins.vals = [v1, v2]) {cs : List Cert} {c : Cert}
+    (hcs : List.Forall₂ (fun t c => ConcF A r asm S μ t.1 t.2 c) (ins.dims.zip ins.vals) cs)
+    (h : n.certify cs = some c) :
+    ∃ c1 c2 e, cs = [c1, c2] ∧ ConcF A r asm S μ d1 v1 c1 ∧ ConcF A r asm S μ d2 v2 c2 ∧
+      n.rule.rule [c1.exp, c2.exp] = some e ∧
+      n.fresh [c1, c2] = true ∧
+      c = Cert.of e (n.κ [c1, c2]) (n.stated ++ [c1, c2].flatMap (·.stated)).eraseDups (n.law [c1, c2])
+        (n.deps [c1, c2]) := by
+  rw [hd, hv] at hcs
+  obtain ⟨c1, c2, h1, h2, rfl⟩ : ∃ c1 c2, ConcF A r asm S μ d1 v1 c1 ∧ ConcF A r asm S μ d2 v2 c2 ∧ cs = [c1, c2] := by
+    cases hcs with
+    | cons h1 h2 => cases h2 with
+      | cons h3 h4 => cases h4; exact ⟨_, _, h1, h3, rfl⟩
+  unfold Node.certify at h
+  split at h
+  · rename_i hf
+    obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact ⟨c1, c2, e, rfl, h1, h2, he, hf, rfl⟩
   · simp at h
 
 /-- **The engine's forward rules compose soundly at init.** For a graph executed by `X` (node k computes tensor

@@ -1,10 +1,10 @@
 /- Local soundness at init of the batched grouped op and the short convolution (`Pre/LinearMore.lean`), and a
-   lookup's witness for `freshGaussianLinear`. The batched grouped op is the linear map row by row against each row's
-   member slice (`linear_init_forward_identity_holds`): E ms(y) = k² s² fi E ms(x) exactly. The short convolution is
-   one window sum per output entry (`shortconv_window_identity_holds`): E y_(t,c)² = s² Σ_(j ≤ t) E x_(t−j,c)², and
-   each input position lies in at least one (its own tap) and at most K windows, so s² E ms(x) ≤ E ms(y) ≤
-   s² K E ms(x). -/
+   lookup's witness for `freshGaussianLinear`. Grouped: the linear map row by row on each member's slice,
+   E ms(y) = k² s² fi E ms(x) (`linear_init_forward_identity_holds`). Short convolution: one window sum per entry
+   (`shortconv_window_identity_holds`), each input position in at least one and at most K windows, so
+   s² E ms(x) ≤ E ms(y) ≤ s² K E ms(x). -/
 import TensorEngine.AbsInt.Kinds.Linear
+import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.LinearMore
 import TensorEngine.Proofs.Recurrence
 
@@ -15,27 +15,6 @@ open Rules Exp MeasureTheory ProbabilityTheory Pre
 variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ}
 
 /-! ### Batched grouped -/
-
-/-- An integrable squared linear row against an input it is independent of (entries in L²). -/
-theorem integrable_sq_linear_row {μ : Measure Ω} {m n : ℕ} (k : ℝ) {W : Ω → Fin m → Fin n → ℝ}
-    {x : Ω → Fin n → ℝ} (i : Fin m) (hW : ∀ l, MemLp (fun ω => W ω i l) 2 μ) (hx : ∀ l, MemLp (fun ω => x ω l) 2 μ)
-    (hind : IndepFun (fun ω l => W ω i l) (fun ω l => x ω l) μ) :
-    Integrable (fun ω => Ops.linear k (W ω) (x ω) i ^ 2) μ := by
-  let _ : MeasureSpace Ω := ⟨μ⟩
-  have hpair := indepFun_pair_products (fun l ω => W ω i l) (fun l ω => x ω l) hind
-  have hsum : Integrable (fun ω => ∑ l : Fin n, ∑ l' : Fin n, (W ω i l * W ω i l') * (x ω l * x ω l')) μ :=
-    integrable_finsetSum _ fun l _ => integrable_finsetSum _ fun l' _ =>
-      (hpair l l').integrable_mul ((hW l).integrable_mul (hW l')) ((hx l).integrable_mul (hx l'))
-  refine (hsum.mul_const (k ^ 2)).congr (Filter.Eventually.of_forall fun ω => ?_)
-  simp only [Ops.linear_apply]
-  rw [mul_pow, sq (∑ _ : Fin n, _), Finset.sum_mul_sum]
-  congr 1
-  exact Finset.sum_congr rfl fun l _ => Finset.sum_congr rfl fun l' _ => by ring
-
-/-- The squared entries of a vector indexed by `G × n` through `ix`, summed member by member. -/
-theorem sum_member {G n d : ℕ} (ix : Fin G × Fin n ≃ Fin d) (f : Fin d → ℝ) :
-    ∑ g : Fin G, ∑ l : Fin n, f (ix (g, l)) = ∑ j, f j := by
-  rw [← Fintype.sum_prod_type' (f := fun g l => f (ix (g, l))), Equiv.sum_comp ix f]
 
 /-- The batched grouped op's output mean square at `N`: integrable, and (output nonempty) of expectation
     E ms(y) = k² s² fi E ms(x) (`linear_init_forward_identity_holds` per row against its member's slice, each
@@ -386,40 +365,6 @@ theorem shortconv_kindSound (C : ShortconvConsts) : KindSound "shortconv" (short
       (measurable_deps_mono (fun l hl => by simp [hl]) (hxdeps N hN))
 
 /-! ### Non-vacuity: Gaussian weights on a growing ray -/
-
-/-- A deterministic tensor of exponent 0, exact mean square `q`, entry fourth moment `q4`, a function of no
-    source. -/
-def constCert (q q4 : ℝ) : Cert := ⟨Exp.one, q, some q, 1, [], { m4 := some q4 }, some []⟩
-
-/-- A deterministic tensor of mean square `q > 0` and entry fourth moment `q4` from `N = 1` lies within
-    `constCert q q4` (any sources). -/
-theorem constCert_conc (asm : String → Prop) (S : String → ℝ → MeasurableSpace (ℕ × ℕ → ℝ)) {d : ℝ → ℕ}
-    {f : ℝ → ℕ → ℝ} {q q4 : ℝ} (hq : 0 < q) (hms : ∀ N : ℝ, 1 ≤ N → ms (d N) (f N) = q)
-    (hms4 : ∀ N : ℝ, 1 ≤ N → ms4 (d N) (f N) = q4) :
-    ConcF wA (fun _ => 1) asm S gaussianEntries d (fun N _ => f N) (constCert q q4) := by
-  refine ⟨fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_, ?_⟩,
-    fun _ _ => measurable_const, fun _ _ => measurable_const⟩⟩
-  · exact (integrable_const q).congr (Filter.Eventually.of_forall fun _ => (hms N hN).symm)
-  · simp only [constCert, Option.some.injEq] at hl
-    exact hl ▸ hq
-  · simp [ems, hms N hN, constCert]
-  · simp only [constCert, Option.some.injEq] at hQ
-    subst hQ
-    simp only [hms4 N hN, constCert, val_one, mul_zero, Real.rpow_zero, mul_one]
-    exact ⟨integrable_const _, by simp⟩
-  · intro T hT
-    simp [constCert] at hT
-
-/-- The all-ones tensor of `k ⌈N⌉` entries (`k > 0`). -/
-theorem ones_conc (asm : String → Prop) (S : String → ℝ → MeasurableSpace (ℕ × ℕ → ℝ)) {k : ℕ} (hk : 0 < k) :
-    ConcF wA (fun _ => 1) asm S gaussianEntries (fun N => k * ⌈N⌉₊) (fun _ _ _ => 1) (constCert 1 1) := by
-  exact constCert_conc asm S one_pos (fun N hN => by simp [ms]; exact ⟨hk.ne', by linarith⟩)
-    fun N hN => by simp [ms4]; exact ⟨hk.ne', by linarith⟩
-
-/-- `⌈N⌉` lies within `[1, 2] N` on the ray. -/
-theorem ceil_bounds {N : ℝ} (hN : 1 ≤ N) : 0 < ⌈N⌉₊ ∧ 1 * N ≤ ⌈N⌉₊ ∧ (⌈N⌉₊ : ℝ) ≤ 2 * N :=
-  ⟨Nat.ceil_pos.mpr (by linarith), by simpa using Nat.le_ceil N,
-    by linarith [Nat.ceil_lt_add_one (by linarith : 0 ≤ N)]⟩
 
 /-- A batched grouped op of two members, parameter `W_h1` (σ = 0, per-member fan-in width, factor 1), reading
     tensor 0. -/
