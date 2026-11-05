@@ -1,9 +1,11 @@
 /- Local soundness of the convex reads at init under `Pre/Mix.lean` (`pool`, `depth_read`, `attend` over sizes of
-   scale N^0): Jensen per output entry (`depthmix_convex_bound_identity_holds`: (Σ_k w_k y_k)² ≤ Σ_k y_k² for
-   sub-probability weights, any joint law of weights and values) and the slots' load give
+   scale N^0), for any sub-probability weights measurable in the inputs and own draws (the ops' softmax weights are
+   one instance; no Ops op is modelled): Jensen per output entry (`depthmix_convex_bound_identity_holds`:
+   (Σ_k w_k y_k)² ≤ Σ_k y_k², any joint law of weights and values) and the slots' load give
    E ms(out) ≤ Σ_a load_a E ms(x_a), at the rule's exponent since it dominates every loaded input's (read from the
    generated rules' runs, `Reading the rules`). -/
 import Mathlib.Data.List.GetD
+import TensorEngine.AbsInt.Kinds.Shape
 import TensorEngine.AbsInt.Law
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Mix
@@ -234,9 +236,17 @@ end rules
 
 section convex
 
+/-- The executed row softmax over ℝ is a probability vector. -/
+theorem softmaxRow_prob {n : ℕ} (hn : 0 < n) (x : Fin n → ℝ) :
+    (∀ j, 0 ≤ Ops.softmaxRow x j) ∧ ∑ j, Ops.softmaxRow x j = 1 := by
+  simp only [Ops.softmaxRow, Ops.sumFin_eq_sum, Ops.exp_real]
+  have hS : 0 < ∑ k, Real.exp (x k - Ops.maxFin n x) :=
+    Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨⟨0, hn⟩, Finset.mem_univ _⟩
+  exact ⟨fun j => (div_pos (Real.exp_pos _) hS).le, by rw [← Finset.sum_div, div_self hS.ne']⟩
+
 /-- Jensen for sub-probability weights (`depthmix_convex_bound_identity_holds` on one feature): the executed
     `Ops.attend`'s square is at most the sum of the values' squares. -/
-theorem attend_sq_le {K : ℕ} {w y : Fin K → ℝ} (hw : ∀ k, 0 ≤ w k) (hs : ∑ k, w k ≤ 1) :
+theorem attend_sq_le_sum_sq {K : ℕ} {w y : Fin K → ℝ} (hw : ∀ k, 0 ≤ w k) (hs : ∑ k, w k ≤ 1) :
     Ops.attend w y ^ 2 ≤ ∑ k, y k ^ 2 := by
   have hx : ∀ s, ∑ _j : Fin 1, y s ^ 2 ≤ ∑ s, y s ^ 2 := fun s => by
     simpa using Finset.single_le_sum (f := fun s => y s ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ s)
@@ -268,7 +278,7 @@ theorem convexExec_ms_le {od K : ℝ → ℕ} {slot : ℝ → ℕ → ℕ → Op
   refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg _)
   simp only [convexExec, i.2, ite_true]
   obtain ⟨h0, h1⟩ := hw N hN ω i i.2
-  exact attend_sq_le (fun k => h0 k k.2) h1
+  exact attend_sq_le_sum_sq (fun k => h0 k k.2) h1
 
 omit [MeasurableSpace Ω] in
 /-- A slot reading an input entry (or nothing) is measurable where the inputs are. -/
@@ -418,9 +428,9 @@ theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ} {slot : ℝ
         rw [hD] at hd
         exact measurable_deps_mono hDX (hd N hN)
 
-/-- **`pool` over blocks of scale `N^0` is sound at init** (`Pre.poolFixed load`): the convex read of its values, at
-    the rule's exponent (claims.CONVEX_MEAN_PLUS_NOISE, which dominates the values' for a block of value 0, in every
-    branch), upper constant `load_0 hi_x`, any joint law of the logits and the values. -/
+/-- **`pool` over blocks of scale `N^0` is sound at init** (`Pre.poolFixed load`): a convex read of its values by any
+    sub-probability weights, at the rule's exponent (claims.CONVEX_MEAN_PLUS_NOISE, which dominates the values' for a
+    block of value 0, in every branch), upper constant `load_0 hi_x`, any joint law of weights and values. -/
 theorem pool_kindSound (load : ℕ → ℝ) : KindSound "pool" (Pre.poolFixed (Ω := Ω) load) := by
   intro A r hr asm S n μ ins od hk ⟨⟨K, slot, wt, hcr⟩, hload, hlen, b, hb, hb0⟩
   refine convexRead_localSound hcr fun cs e hcs _ hrule a ha hla => ?_
@@ -431,8 +441,8 @@ theorem pool_kindSound (load : ℕ → ℝ) : KindSound "pool" (Pre.poolFixed (�
     | [x, z], _ => exact ⟨x, z, rfl⟩
   exact pool_rule_val hr hk hcr.1 hb hb0 hrule
 
-/-- **`depth_read` over a stack of scale `N^0` is sound at init** (`Pre.depthReadFixed load`): the convex read of
-    its stack and partial, at the rule's exponent (it dominates every input's for a depth of value 0, in every
+/-- **`depth_read` over a stack of scale `N^0` is sound at init** (`Pre.depthReadFixed load`): a convex read of its
+    stack and partial by any sub-probability weights, at the rule's exponent (it dominates every input's for a depth of value 0, in every
     branch: a coherent average, a uniform or a random pseudo-query), upper constant `Σ_a load_a hi_a`. -/
 theorem depthRead_kindSound (load : ℕ → ℝ) : KindSound "depth_read" (Pre.depthReadFixed (Ω := Ω) load) := by
   intro A r hr asm S n μ ins od hk ⟨⟨K, slot, wt, hcr⟩, hsizes, hlen, δ, hδ, hδ0⟩
@@ -493,6 +503,16 @@ theorem attend_weights_lower {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ �
         exact mul_le_mul_of_nonneg_left (one_div_le_one_div_of_le hKp hK) hodp.le
     _ ≤ _ := Finset.sum_le_sum fun i _ => hrow i i.2
 
+omit [MeasurableSpace Ω] in
+/-- `Pre.attendFixed`'s row sums for probabilities an executed `Ops.softmaxRow` produces: if input 0's entry at
+    `wslot N i k` is entry `k` of the softmax of a row of `K N ≥ 1` logits, every row sums to 1 for every draw. -/
+theorem attend_rows_softmax {od K : ℝ → ℕ} {wslot : ℝ → ℕ → ℕ → ℕ} {p : ℝ → Ω → ℕ → ℝ} {N : ℝ} (hK : 0 < K N)
+    (z : Ω → ℕ → Fin (K N) → ℝ)
+    (hp : ∀ ω, ∀ i < od N, ∀ k : Fin (K N), p N ω (wslot N i k) = Ops.softmaxRow (z ω i) k) :
+    ∀ ω, ∀ i < od N, ∑ k : Fin (K N), p N ω (wslot N i k) = 1 := fun ω i hi => by
+  simp only [hp ω i hi]
+  exact (softmaxRow_prob hK (z ω i)).2
+
 /-- **`attend` over keys of scale `N^0` is sound at init** (`Pre.attendFixed CK Cw`): the convex read of the values
     by the probabilities (any joint law of the two), upper constant `CK hi_v`, at the rule's exponent
     (claims.ATTEND_MEAN_PLUS_NOISE in either branch: its noise term `keys/2 + weight + noise` dominates the values'
@@ -533,100 +553,158 @@ end convex
 
 section witness
 
-/-- The executed row softmax over ℝ is a probability vector. -/
-theorem softmaxRow_prob {n : ℕ} (hn : 0 < n) (x : Fin n → ℝ) :
-    (∀ j, 0 ≤ Ops.softmaxRow x j) ∧ ∑ j, Ops.softmaxRow x j = 1 := by
-  simp only [Ops.softmaxRow, Ops.sumFin_eq_sum, Ops.exp_real]
-  have hS : 0 < ∑ k, Real.exp (x k - Ops.maxFin n x) :=
-    Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨⟨0, hn⟩, Finset.mem_univ _⟩
-  exact ⟨fun j => (div_pos (Real.exp_pos _) hS).le, by rw [← Finset.sum_div, div_self hS.ne']⟩
+/-- On one point, `d N ≠ 0` entries equal to `f N` with `f N² ∈ [lo, hi] N^(2 val e)` hold `(e; lo, hi)` from 1, no
+    law claimed, a function of no draw. -/
+theorem fixed_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) {d : ℝ → ℕ}
+    (hd : ∀ N : ℝ, 1 ≤ N → d N ≠ 0) {e : Exp} {hi lo : ℝ} (hlo : 0 < lo) (f : ℝ → ℝ)
+    (hf : ∀ N : ℝ, 1 ≤ N → lo * N ^ (2 * val A r e) ≤ f N ^ 2 ∧ f N ^ 2 ≤ hi * N ^ (2 * val A r e)) :
+    ConcF A r asm S (Measure.dirac ()) d (fun N _ _ => f N) ⟨e, hi, some lo, 1, [], {}, some []⟩ := by
+  refine ⟨fun _ => ⟨fun N _ => Integrable.of_finite, fun l hl => by cases hl; exact hlo, fun N hN _ => ?_⟩,
+    fun _ => ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S _ [] fun N _ => f N, fun _ _ => measurable_const⟩⟩
+  simp only [ems, integral_dirac, ms_const (hd N hN)]
+  exact ⟨(hf N hN).2, fun l hl => by cases hl; exact (hf N hN).1⟩
 
-/-- Pool's weights in the witness: the row softmax of the two logits (input 1). -/
-noncomputable def poolWt : ℝ → Unit → List (ℕ → ℝ) → ℕ → ℕ → ℝ := fun _ _ xs _ k =>
-  if h : k < 2 then Ops.softmaxRow (n := 2) (fun j => xs.getD 1 0 j) ⟨k, h⟩ else 0
+/-- `N` (width¹, exact) on `⌈N⌉` entries. -/
+theorem width_ceil_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
+    ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) (fun N => ⌈N⌉₊) (fun N _ _ => N)
+      ⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩ :=
+  fixed_concF asm S (fun N hN => (Nat.ceil_pos.mpr (by linarith)).ne') one_pos (fun N => N) fun N _ => by
+    have hv : val {"width"} (fun _ => 1) [("width", 1)] = 1 := by simp [val, Exp.get]
+    rw [hv, mul_one, Real.rpow_two]
+    simp
 
-/-- The pool witness node: one output entry, a block of 2 values, weights the softmax of 2 logits. -/
+/-- `q > 0` (`O(1)`, exact) on `⌈N⌉` entries. -/
+theorem const_ceil_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) (q : ℝ) (hq : 0 < q) :
+    ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) (fun N => ⌈N⌉₊) (fun _ _ _ => q)
+      ⟨Exp.one, q ^ 2, some (q ^ 2), 1, [], {}, some []⟩ :=
+  fixed_concF asm S (fun N hN => (Nat.ceil_pos.mpr (by linarith)).ne') (by positivity) (fun _ => q) fun N _ => by simp [val_one]
+
+/-- A witness's slots read `c` copies of each entry of one input: their squares average to `c ms(x)`. -/
+theorem copies_load (d : ℕ) (c : ℝ) (x : ℕ → ℝ) : (∑ i : Fin d, c * x i ^ 2) / d = c * ms d x := by
+  rw [← Finset.mul_sum, Fin.sum_univ_eq_sum_range (fun i => x i ^ 2), ms, mul_div_assoc]
+
+/-- Pool's witness weights: the row softmax of logit `i` repeated over output entry `i`'s two slots. -/
+noncomputable def poolWt : ℝ → Unit → List (ℕ → ℝ) → ℕ → ℕ → ℝ := fun _ _ xs i k =>
+  if h : k < 2 then Ops.softmaxRow (n := 2) (fun _ => xs.getD 1 0 i) ⟨k, h⟩ else 0
+
+/-- The pool witness node: `⌈N⌉` outputs, output `i` a window of 2 slots on value `i`, weights `poolWt`. -/
 noncomputable def poolWitness : Node Unit :=
   { op := ⟨{ kind := "pool", block := some Exp.one }, [0, 1], none, {}⟩
-    exec := convexExec (fun _ => 1) (fun _ => 2) (fun _ _ k => some (0, k)) poolWt
+    exec := convexExec (fun N => ⌈N⌉₊) (fun _ => 2) (fun _ i _ => some (0, i)) poolWt
     κ := convexκ fun a => if a = 0 then 2 else 0 }
 
-/-- **`Pre.poolFixed` is satisfiable** with a positive load: a softmax pool of 2 values (load 2 = the window's
-    entries), any values and logits. -/
-theorem pool_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit)
-    (v z : ℝ → Unit → ℕ → ℝ) :
-    Pre.poolFixed (fun a => if a = 0 then 2 else 0) A r asm S poolWitness (Measure.dirac ())
-      ⟨[fun _ => 2, fun _ => 2], [v, z]⟩ (fun _ => 1) := by
-  refine ⟨⟨fun _ => 2, fun _ _ k => some (0, k), poolWt, rfl, rfl, fun a => by positivity, rfl, rfl, rfl,
+/-- **`Pre.poolFixed` is satisfiable with a nonzero exponent**: values `N` (width¹) and logits 1 within their
+    certificates, and the run computes `(width¹; hi = 2)`. -/
+theorem pool_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
+    let d : ℝ → ℕ := fun N => ⌈N⌉₊
+    let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N, fun _ _ _ => 1]⟩
+    let cs : List Cert := [⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩, ⟨Exp.one, 1 ^ 2, some (1 ^ 2), 1, [], {},
+      some []⟩]
+    Pre.poolFixed (fun a => if a = 0 then 2 else 0) {"width"} (fun _ => 1) asm S poolWitness (Measure.dirac ()) ins d ∧
+      List.Forall₂ (fun t c => ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) t.1 t.2 c) (ins.dims.zip ins.vals) cs ∧
+      ∃ c, poolWitness.certify cs = some c ∧ c.exp = [("width", 1)] ∧ c.hi = 2 := by
+  intro d ins cs
+  refine ⟨⟨⟨fun _ => 2, fun _ i _ => some (0, i), poolWt, rfl, rfl, fun a => by positivity, rfl, rfl, rfl,
     fun N _ ω i _ => ?_, fun N _ => ⟨?_, fun xs => ?_⟩,
     fun l hl => by simp [poolWitness, FOp.src, drawOf, drawTable] at hl,
-    fun N m _ _ _ i k => Subsingleton.measurable⟩, fun a ha => by simp [ha], rfl, Exp.one, rfl, by simp⟩
-  · obtain ⟨h0, h1⟩ := softmaxRow_prob (n := 2) (by norm_num) fun j => ([v N ω, z N ω].getD 1 0) j
-    refine ⟨fun k hk => ?_, ?_⟩
+    fun N m _ _ _ i k => Subsingleton.measurable⟩, fun a ha => by simp [ha], rfl, Exp.one, rfl, by simp⟩,
+    .cons (width_ceil_concF asm S) (.cons (const_ceil_concF asm S 1 one_pos) .nil), ?_⟩
+  · refine ⟨fun k hk => ?_, ?_⟩
     · simp only [poolWt, hk, dite_true]
-      exact h0 _
+      exact (softmaxRow_prob (by norm_num) _).1 _
     · simp only [poolWt, Fin.is_lt, dite_true, Fin.eta]
-      exact h1.le
-  · intro i _ k hk a j h
-    simp only [Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact ⟨by norm_num, hk⟩
-  · simp [slotVal, ms, Fin.sum_univ_two, Finset.sum_range_succ]
-    linarith
+      exact (softmaxRow_prob (by norm_num) _).2.le
+  · intro i hi k _ a j h
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
+    exact ⟨by simp [ins], hi⟩
+  · simp only [slotVal, Fin.sum_univ_two, ← two_mul, copies_load]
+    simp [ins, d]
+  have hrule : poolWitness.rule.rule [[("width", 1)], Exp.one] = some [("width", 1)] := by decide +kernel
+  have hf : poolWitness.fresh cs = true := rfl
+  have hmap : cs.map (·.exp) = [[("width", 1)], Exp.one] := rfl
+  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, rfl, ?_⟩
+  simp [Cert.of, poolWitness, convexκ, cs]
 
-/-- Depth read's witness slots: the stack's two sources, then the partial. -/
-def depthSlot : ℝ → ℕ → ℕ → Option (ℕ × ℕ) := fun _ _ k => if k < 2 then some (0, k) else some (1, 0)
-
-/-- The depth read witness node: one output entry, a stack of 2 sources and a partial, uniform weights 1/3 (a zero
-    pseudo-query). -/
+/-- The depth read witness node: `⌈N⌉` outputs, output `i` reading entry `i` of the stack (one source) and of the
+    partial with uniform weights 1/2, no pseudo-query scale (`p = some ⟨none, none, none⟩`: the coherent branch). -/
 noncomputable def depthReadWitness : Node Unit :=
-  { op := ⟨{ kind := "depth_read", stackDepth := some Exp.one, inputSizes := [Exp.one, Exp.one] }, [0, 1], none, {}⟩
-    exec := convexExec (fun _ => 1) (fun _ => 3) depthSlot fun _ _ _ _ _ => 1 / 3
-    κ := convexκ fun a => if a = 0 then 2 else if a = 1 then 1 else 0 }
+  { op := ⟨{ kind := "depth_read", stackDepth := some Exp.one, inputSizes := [[("width", 1)], [("width", 1)]] },
+      [0, 1], some ⟨none, none, none⟩, {}⟩
+    exec := convexExec (fun N => ⌈N⌉₊) (fun _ => 2) (fun _ i k => some (k, i)) fun _ _ _ _ _ => 1 / 2
+    κ := convexκ fun a => if a < 2 then 1 else 0 }
 
-/-- **`Pre.depthReadFixed` is satisfiable** with positive loads on the stack (2, its sources) and the partial (1). -/
-theorem depthRead_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Unit) (v p : ℝ → Unit → ℕ → ℝ) :
-    Pre.depthReadFixed (fun a => if a = 0 then 2 else if a = 1 then 1 else 0) A r asm S depthReadWitness
-      (Measure.dirac ()) ⟨[fun _ => 2, fun _ => 1], [v, p]⟩ (fun _ => 1) := by
-  refine ⟨⟨fun _ => 3, depthSlot, fun _ _ _ _ _ => 1 / 3, rfl, rfl, fun a => by dsimp only; split_ifs <;> norm_num,
-    rfl, rfl, rfl,
+/-- **`Pre.depthReadFixed` is satisfiable with a nonzero exponent**: stack and partial `N` (width¹) within their
+    certificates, and the run computes `(width¹; hi = 2)`. -/
+theorem depthRead_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
+    let d : ℝ → ℕ := fun N => ⌈N⌉₊
+    let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N, fun N _ _ => N]⟩
+    let cs : List Cert :=
+      [⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩, ⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩]
+    Pre.depthReadFixed (fun a => if a < 2 then 1 else 0) {"width"} (fun _ => 1) asm S depthReadWitness (Measure.dirac ()) ins
+        d ∧
+      List.Forall₂ (fun t c => ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) t.1 t.2 c) (ins.dims.zip ins.vals) cs ∧
+      ∃ c, depthReadWitness.certify cs = some c ∧ c.exp = [("width", 1)] ∧ c.hi = 2 := by
+  intro d ins cs
+  refine ⟨⟨⟨fun _ => 2, fun _ i k => some (k, i), fun _ _ _ _ _ => 1 / 2, rfl, rfl,
+    fun a => by dsimp only; split_ifs <;> norm_num, rfl, rfl, rfl,
     fun N _ ω i _ => ⟨fun k _ => by norm_num, by simp⟩, fun N _ => ⟨?_, fun xs => ?_⟩,
     fun l hl => by simp [depthReadWitness, FOp.src, drawOf, drawTable] at hl,
-    fun N m _ _ _ i k => Subsingleton.measurable⟩, rfl, le_rfl, Exp.one, rfl, by simp⟩
-  · intro i _ k hk a j h
-    by_cases h2 : k < 2 <;> simp only [depthSlot, h2, ite_true, ite_false, Option.some.injEq, Prod.mk.injEq] at h <;>
-      obtain ⟨rfl, rfl⟩ := h
-    · exact ⟨by norm_num, h2⟩
-    · exact ⟨by norm_num, by simp⟩
-  · simp [slotVal, depthSlot, ms, Fin.sum_univ_three, Finset.sum_range_succ]
+    fun N m _ _ _ i k => Subsingleton.measurable⟩, rfl, le_rfl, Exp.one, rfl, by simp⟩,
+    .cons (width_ceil_concF asm S) (.cons (width_ceil_concF asm S) .nil), ?_⟩
+  · intro i hi k hk a j h
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
+    exact ⟨by simpa [ins] using hk, by interval_cases k <;> simpa [ins] using hi⟩
+  · have h0 := copies_load ⌈N⌉₊ 1 (xs.getD 0 0)
+    have h1 := copies_load ⌈N⌉₊ 1 (xs.getD 1 0)
+    simp only [slotVal, Fin.sum_univ_two, Finset.sum_add_distrib, add_div, Fin.val_zero, Fin.val_one]
+    simp only [one_mul] at h0 h1
+    simp [ins, d, Finset.sum_range_succ] at h0 h1 ⊢
     linarith
+  have hrule : depthReadWitness.rule.rule [[("width", 1)], [("width", 1)]] = some [("width", 1)] := by
+    decide +kernel
+  have hf : depthReadWitness.fresh cs = true := rfl
+  have hmap : cs.map (·.exp) = [[("width", 1)], [("width", 1)]] := rfl
+  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, rfl, ?_⟩
+  simp [Cert.of, depthReadWitness, convexκ, cs, Finset.sum_range_succ]
+  norm_num
 
-/-- The attend witness node: one query and one feature over 2 keys, the probabilities' entry `k` on key `k`. -/
+/-- The attend witness node: `⌈N⌉` outputs, output `i` over 2 keys, each reading value `i` with probability entry
+    `i`. -/
 noncomputable def attendWitness : Node Unit :=
   { op := ⟨{ kind := "attend", keys := some Exp.one }, [0, 1], none, {}⟩
-    exec := convexExec (fun _ => 1) (fun _ => 2) (fun _ _ k => some (1, k)) fun _ _ xs _ k => xs.getD 0 0 k
+    exec := convexExec (fun N => ⌈N⌉₊) (fun _ => 2) (fun _ i _ => some (1, i)) fun _ _ xs i _ => xs.getD 0 0 i
     κ := convexκ fun a => if a = 1 then 2 else 0 }
 
-/-- **`Pre.attendFixed` is satisfiable** with `CK = Cw = 2`: uniform probabilities 1/2 over 2 keys, any values. -/
-theorem attend_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Unit) (v : ℝ → Unit → ℕ → ℝ) :
-    Pre.attendFixed 2 2 A r asm S attendWitness (Measure.dirac ())
-      ⟨[fun _ => 2, fun _ => 2], [fun _ _ _ => 1 / 2, v]⟩ (fun _ => 1) := by
-  refine ⟨fun _ => 2, fun _ _ k => some (1, k), fun _ _ k => k, ⟨rfl, rfl,
-    fun a => by dsimp only; split_ifs <;> norm_num, rfl,
-    rfl, rfl, fun N _ ω i _ => ⟨fun k _ => by norm_num, by simp⟩, fun N _ => ⟨?_, fun xs => ?_⟩,
+/-- **`Pre.attendFixed` is satisfiable with a nonzero exponent** (`CK = Cw = 2`): probabilities 1/2 and values `N`
+    (width¹) within their certificates, and the run computes `(width¹; hi = 2)`. -/
+theorem attend_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
+    let d : ℝ → ℕ := fun N => ⌈N⌉₊
+    let ins : Inputs Unit := ⟨[d, d], [fun _ _ _ => 1 / 2, fun N _ _ => N]⟩
+    let cs : List Cert := [⟨Exp.one, (1 / 2) ^ 2, some ((1 / 2) ^ 2), 1, [], {}, some []⟩,
+      ⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩]
+    Pre.attendFixed 2 2 {"width"} (fun _ => 1) asm S attendWitness (Measure.dirac ()) ins d ∧
+      List.Forall₂ (fun t c => ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) t.1 t.2 c) (ins.dims.zip ins.vals) cs ∧
+      ∃ c, attendWitness.certify cs = some c ∧ c.exp = [("width", 1)] ∧ c.hi = 2 := by
+  intro d ins cs
+  refine ⟨⟨fun _ => 2, fun _ i _ => some (1, i), fun _ i _ => i, ⟨rfl, rfl,
+    fun a => by dsimp only; split_ifs <;> norm_num, rfl, rfl, rfl,
+    fun N _ ω i _ => ⟨fun k _ => by simp [ins], by simp [ins]⟩, fun N _ => ⟨?_, fun xs => ?_⟩,
     fun l hl => by simp [attendWitness, FOp.src, drawOf, drawTable] at hl,
     fun N m _ _ _ i k => Subsingleton.measurable⟩, rfl, inferInstance, Exp.one, rfl, by simp,
-    fun N _ => ⟨by norm_num, by norm_num, fun ω i _ => by norm_num, fun x => ?_⟩⟩
-  · intro i _ k hk a j h
-    simp only [Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact ⟨by norm_num, hk⟩
-  · simp [slotVal, ms, Fin.sum_univ_two, Finset.sum_range_succ]
-    linarith
-  · simp [ms, Fin.sum_univ_two, Finset.sum_range_succ]
-    linarith
+    fun N hN => ⟨Nat.ceil_pos.mpr (by linarith), by norm_num, fun ω i _ => by simp [ins], fun x => ?_⟩⟩,
+    .cons (const_ceil_concF asm S (1 / 2) (by norm_num)) (.cons (width_ceil_concF asm S) .nil), ?_⟩
+  · intro i hi k _ a j h
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
+    exact ⟨by simp [ins], hi⟩
+  · simp only [slotVal, Fin.sum_univ_two, ← two_mul, copies_load]
+    simp [ins, d]
+  · simp only [Fin.sum_univ_two, ← two_mul, copies_load]
+    rfl
+  have hrule : attendWitness.rule.rule [Exp.one, [("width", 1)]] = some [("width", 1)] := by decide +kernel
+  have hf : attendWitness.fresh cs = true := rfl
+  have hmap : cs.map (·.exp) = [Exp.one, [("width", 1)]] := rfl
+  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, rfl, ?_⟩
+  simp [Cert.of, attendWitness, convexκ, cs]
 
 end witness
 

@@ -1,6 +1,7 @@
 /- Preconditions of the convex reads at init (`pool`, `depth_read`, `attend` over sizes of scale N^0): each output
-   entry `Ops.attend` of nonnegative weights summing to at most 1 over slots that read input entries, the slots' load
-   on each input bounded (`ConvexRead`). -/
+   entry `Ops.attend` of any sub-probability weights measurable in the inputs and own draws over slots that read input
+   entries, the slots' load on each input bounded (`ConvexRead`). The ops' own weights (pool's and depth_read's
+   softmax) are one instance; no Ops op for these kinds is modelled. -/
 import TensorEngine.AbsInt.Node
 import TensorEngine.Ops
 
@@ -63,23 +64,24 @@ def ConvexRead (load : ℕ → ℝ) (K : ℝ → ℕ) (slot : ℝ → ℕ → �
 def convexRead (load : ℕ → ℝ) : Precond Ω := fun _ _ _ S n _ ins od =>
   ∃ K slot wt, ConvexRead load K slot wt S n ins od
 
-/-- Pool over blocks of scale `N^0`: a convex read of its values (input 0) only, the softmax weights inside the op
-    (`pool`'s `(softmax(z) * v).sum(2)`, any logits), the rule's block size of value 0 along the ray. -/
+/-- Pool over blocks of scale `N^0`: a convex read of its values (input 0) only, by any sub-probability weights
+    measurable in the inputs and own draws, two inputs, the rule's block size of value 0 along the ray. -/
 def poolFixed (load : ℕ → ℝ) : Precond Ω := fun A r asm S n μ ins od =>
   convexRead load A r asm S n μ ins od ∧ (∀ a, a ≠ 0 → load a = 0) ∧ ins.dims.length = 2 ∧
     ∃ b, n.op.op.block = some b ∧ Exp.val A r b = 0
 
-/-- Depth read over a stack of scale `N^0`: a convex read of its stack (input 0, its `n` sources) and partial
-    (input 1, if any), the softmax weights inside the op (`depth_read`'s `softmax_s(w · RMSNorm(v_s))`), the rule's
-    stack depth of value 0 along the ray. -/
+/-- Depth read over a stack of scale `N^0`: a convex read of its inputs (at most two, the op's input sizes) by any
+    sub-probability weights measurable in the inputs and own draws, the rule's stack depth of value 0 along the
+    ray. -/
 def depthReadFixed (load : ℕ → ℝ) : Precond Ω := fun A r asm S n μ ins od =>
   convexRead load A r asm S n μ ins od ∧ n.op.op.inputSizes.length = ins.dims.length ∧ ins.dims.length ≤ 2 ∧
     ∃ δ, n.op.op.stackDepth = some δ ∧ Exp.val A r δ = 0
 
 /-- Attention over `K ≤ CK` keys of scale `N^0` (the rule's keys of value 0 along the ray): a convex read of the
     values (input 1) with load `CK` whose weights are the probabilities (input 0) at `wslot`, nonnegative and summing
-    to 1 over each output entry's keys for every draw (as `softmax` makes them), each probability read by at most
-    `Cw od / d_w` slots; a probability law, the output nonempty. -/
+    to 1 over each output entry's keys for every draw (stronger than almost surely: a fact about the op producing
+    input 0, which no certificate carries; `attend_rows_softmax` discharges it for an `Ops.softmaxRow` row), each
+    probability read by at most `Cw od / d_w` slots; a probability law, the output nonempty. -/
 def attendFixed (CK Cw : ℝ) : Precond Ω := fun A r _ S n μ ins od =>
   ∃ K slot, ∃ wslot : ℝ → ℕ → ℕ → ℕ,
     ConvexRead (fun a => if a = 1 then CK else 0) K slot (fun N _ xs i k => xs.getD 0 0 (wslot N i k)) S n ins od ∧ ins.dims.length = 2 ∧ IsProbabilityMeasure μ ∧ ∃ kx, n.op.op.keys = some kx ∧ Exp.val A r kx = 0 ∧
