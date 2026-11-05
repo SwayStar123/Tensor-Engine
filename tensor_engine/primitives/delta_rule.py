@@ -500,11 +500,11 @@ class DeltaRule(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
+        from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
         return ConformanceCase(
             conformance_graph, allowance=SMALL_SIZES, axes=("width",), optimizers=("adam",),
             kwargs=(("base", {"in": 16, "d": 64, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16}),
-                    ("ratios", (1, 4, 16)), ("seq", 16), ("batch", 1), ("seeds", 14), ("gradient_scale", "init")),
+                    ("ratios", (1, 4, 16)), ("seq", 16), ("batch", 1), ("seeds", powered_seeds(9)), ("gradient_scale", "init")),
             deviations=(Deviation("delta", "W_out", "upper",
                        "the readout's change after one step is ~ n^-1/2 (measured -0.6 to -0.7), not the engine's "
                        "Theta(1) from spectral propagation (W_out acting on the read's Theta(1) change, attained by "

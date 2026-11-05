@@ -46,7 +46,7 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
 from tensor_engine.validate import (SMALL_SIZES, Deviation, conformance, expect, expected_quantities,
-                                    gate, measured, stale)
+                                    gate, measured, powered_seeds, stale)
 from tests import references as ref
 from tests.cached import cache, copied
 
@@ -1060,8 +1060,8 @@ def test_traced_param_groups_step_each_member():
 
 # ----- conformance along granularity --------------------------------------------------------------------------------
 
-# seeds giving every check of a granularity run k se within the allowance (`validate.off`'s power rule)
-GRANULARITY_SEEDS = 48
+# seeds giving every check of a granularity run k se within the allowance (`validate.off`'s power rule), per optimizer
+GRANULARITY_SEEDS = {ADAM: powered_seeds(39), MUON: powered_seeds(31)}
 EXPERT_CHANGE = ("an open Muon deviation along granularity, not covered by the theory: the experts' changes and the "
                  "routed output measure 0.3-0.9 below the engine's exponent 0, as at 8x the positions per step (so not "
                  "the rank regime); the MoE output and residual follow (0.35, seeds without a re-selection: "
@@ -1075,7 +1075,7 @@ MUON_GRANULARITY_DEVIATIONS = (*(Deviation("delta", name, UPPER, EXPERT_CHANGE)
 def _granularity_checks(optimizer):
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     checks = conformance(graph, optimizer, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16,
-                         seeds=GRANULARITY_SEEDS, gradient_scale="init")
+                         seeds=GRANULARITY_SEEDS[optimizer], gradient_scale="init")
     assert measured(checks) == expected_quantities(graph)
     return checks
 

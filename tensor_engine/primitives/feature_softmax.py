@@ -135,7 +135,7 @@ class FeatureSoftmax(Primitive):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..calculus import FLAT_SPECTRUM
-        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
+        from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
         from .depth_read import FINAL_GAIN_MEAN
         from .route import MEMBER_CHANGE, MOE_BASE, ROUTER_RANK, moe_block
         predicted = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
@@ -145,8 +145,8 @@ class FeatureSoftmax(Primitive):
         return ConformanceCase(
             graph=lambda: moe_block("softmax", shared_act="softplus", normalize=False), allowance=SMALL_SIZES,
             axes=("width", "experts"), optimizers=("adam", "muon"),
-            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 96),
-                    ("gradient_scale", "init")),
+            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(35)),
+                    ("gradient_scale", "init")),   # 35 seeds needed: width- and experts-adam
             deviations=(*(Deviation(q, name, "lower", why, axis="experts") for q, name, why in along),
                         Deviation("delta", "W_router", "lower", ROUTER_RANK, axis="experts", rests_on=FLAT_SPECTRUM),
                         *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", rests_on=FLAT_SPECTRUM)

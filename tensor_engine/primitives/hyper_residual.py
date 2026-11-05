@@ -372,7 +372,7 @@ class HyperResidual(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
+        from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
         # the mixing's gradients and the copies' first-step changes rest on the unattained Sinkhorn bound: derived upper
         # bounds (`bounds`), not listed
         read = "first order in copy deviation, which the bound keeps: measured above it along depth"
@@ -384,7 +384,7 @@ class HyperResidual(Primitive):
         return ConformanceCase(graph=conformance_graph, allowance=SMALL_SIZES, axes=("width", "depth"),
                                optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),
-                                       ("base_depth", {"stream": 2}), ("batch", 2), ("seq", 4), ("seeds", 48),
+                                       ("base_depth", {"stream": 2}), ("batch", 2), ("seq", 4), ("seeds", powered_seeds(36)),
                                        ("gradient_scale", "init"), ("init_independent_of", ())),
                                deviations=deviations)
 

@@ -331,6 +331,11 @@ class ConformanceCase:
         return expect(checks, self.deviations, axis)
 
 
+def powered_seeds(needed: int) -> int:
+    """The seeds a case runs: the power rule's minimum (`Check.seeds_needed`) plus a 25% safety margin."""
+    return math.ceil(1.25 * needed)
+
+
 def _ratios(axis: str, ratio: float) -> dict:
     """Every scaling axis at 1 except ``axis``."""
     return AxisRatios({axis: float(ratio)})
