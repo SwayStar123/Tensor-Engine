@@ -66,7 +66,10 @@ FIXED_SELECTION = Stated(
     "the change rules hold the selected set fixed over a step: members entering or leaving the top-k change the "
     "output by their weight times the members' output difference at the positions whose k-th and (k+1)-th biased "
     "scores cross, which the rules do not count (a vanishing fraction of positions for a small step); the selection "
-    "has no gradient (as executed), and a balancing bias moves the selection only")
+    "has no gradient (as executed), and a balancing bias moves the selection only. A seed whose step re-selects jumps "
+    "its measured slope (more often at more members, so mostly up): conformance gates the seeds without a "
+    "re-selection, those within FAR = 5 robust sd (MAD / 0.6745) of the median, and the untrimmed mean from below "
+    "only (`validate.fit`)", far_seeds="lower")
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
 MEMBERS = Var("input_size")         # inputs[0] has the one dim `over` (checked in `Graph.route`)
@@ -323,12 +326,12 @@ class Route(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
         return ConformanceCase(
             graph=lambda: moe_block("sqrt_softplus", shared_act="softplus"), allowance=SMALL_SIZES,
             axes=("width", "experts"), optimizers=("adam", "muon"),
-            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 96),
-                    ("gradient_scale", "init")),
+            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(29)),
+                    ("gradient_scale", "init")),   # 29 seeds needed: experts-adam (`FIXED_SELECTION` trims)
             deviations=moe_deviations())
 
 
@@ -465,13 +468,14 @@ MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shar
 # granularity axis is measured by tests/test_routing.py, with its own open Muon deviation in the experts' changes.
 SWITCHING = ("discrete re-selection over the step (stated: selection fixed over a step): the positions whose k-th and "
              "(k+1)-th scores cross (0.5-5% of them, measured) jump by w (v_e' - v_e); the score spacing shrinks like "
-             "1 / N, and like n^-1/2 under the router's readout init, so the measured RMS change grows (+0.3), and so "
-             "does every change downstream of the routed output; without the switched positions it is within +0.1 "
-             "along width")
-MEMBER_CHANGE = ("a hypothesis, not separated by a measurement: under a rank-reading step (`FLAT_SPECTRUM`: Muon) "
-                 "a member's gradient has rank at most its routed positions, B T k / N, falling with N below its fans, "
-                 "so its change at the positions not routed to it (a share 1 - k / N) shrinks with the rank (-0.3); "
-                 "Adam's (-0.18, the share's mixing alone, stated: balanced exposure) is within the allowance")
+             "1 / N, and like n^-1/2 under the router's readout init, so the measured RMS change grows: Adam's routed "
+             "+0.3 along experts with the far seeds trimmed (`FIXED_SELECTION`), whose share the untrimmed mean, open "
+             "above, carries downstream; within +0.1 along width")
+MEMBER_CHANGE = ("a hypothesis, not separated by a measurement: under a rank-reading step (`FLAT_SPECTRUM`: Muon) a "
+                 "member's gradient has rank at most the positions routed to it, B T k / N, which falls with N below its "
+                 "fans (32 to 4 of 32 here), so its change at the positions not routed to it, a share 1 - k / N, shrinks "
+                 "with the rank (-0.3); Adam's (-0.18, the share's mixing alone, stated: balanced exposure) is within "
+                 "the allowance")
 ROUTER_RANK = ("a rank-reading step (`FLAT_SPECTRUM`: Muon) at 32 positions per step: the router's gradient has rank <= "
                "32 = d_model, at the edge of the flat-spectrum assumption (min(fan_in, fan_out) <= positions); not "
                "derived (docs/todo.md)")
@@ -482,8 +486,7 @@ def moe_deviations():
     from ..calculus import FLAT_SPECTRUM
     from ..validate import Deviation
     from .depth_read import FINAL_GAIN_MEAN
-    return (*(Deviation("delta", name, "lower", SWITCHING, axis="experts")
-              for name in ("routed", "moe", "res", "ln_f")),
+    return (Deviation("delta", "routed", "lower", SWITCHING, axis="experts"),
             Deviation("param", "ln_f", "upper", FINAL_GAIN_MEAN, axis="width"),
             *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", rests_on=FLAT_SPECTRUM)
               for name in ("W_down", "glu")),
