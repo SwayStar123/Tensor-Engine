@@ -51,6 +51,16 @@ seeds trimmed where a mechanism is stated). At power-rule seeds
 two first-step gain predictions miss by 20-26% (Adam-mini batch 1 `W_out` 1.26, Adafactor batch 8 `W_h1` 1.20; se ≤
 0.02), which the old 3·se band hid; open (todo, generality audit item 2).
 
+## 2026-11-04 — The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share
+
+The abstract interpreter (task 70) reads each tensor's change certificate as a bound on that executed tensor. Two
+rules do not fit it: depth_stack's delta is `change 0 + UNIFORM_WEIGHT` (sources^-1 times the input's change) and
+depth_push's carries the same mixture weight, while the executed ops (`x.unsqueeze(2)`, an append) keep the entry's
+change. So the rule certifies the share a later uniform depth_read sees, not the stacked tensor: a step obligation
+for these kinds must be stated over the stack and its read together. No engine change: the composed exponent at the
+read is unaffected. A soundness gap in the step bookkeeping was also found and fixed before any proof used it: an
+input change certificate of another moment order than the node needs was accepted (`StepNode.missing`).
+
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 
 The 16-pair t over every row with an order had power 10/60 on the dropout logits' residue: Bonferroni over the

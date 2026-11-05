@@ -7,6 +7,7 @@ import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Linear
+import TensorEngine.Proofs.Norm
 import TensorEngine.Proofs.RuleCheck.Bridge3Rule
 import TensorEngine.Proofs.RuleCheck.Link4Basic
 import TensorEngine.Proofs.RuleCheck.Link6

@@ -5,6 +5,14 @@
   soundness x* tied to `derive_for` at k ≤ 8; conformance gated at a named allowance plus k·se (registered 0.05, power
   rule), one-sided where the derivation marks a bound (`bounds.py`) or a `Deviation` is declared (seen in some run); the
   hf_transfer provenance keeps torch's PEP 440 local label.
+- **Composition theorem, an abstract interpreter (task 70, 2026-11-04).** Certificates (exponent, explicit
+  constants, threshold, stated assumptions, or UNKNOWN) over the generated rules; one induction proves the composed
+  init derivation and t steps sound given per-kind obligations, exponents `propagate`'s and (for graphs without
+  stream-role ops) the sweep's. 13 Lean obligations, all proved, among them the aligned-gain step (any update upper;
+  SGD's update shape δ x0ᵀ two-sided for inputs of bounded kurtosis, no almost-sure condition) and position_reduce
+  under its stated assumption; nondegenerate init (tanh on a random hidden layer) and step witnesses (a random relu
+  input, a chained change); 92
+  open obligations in prose (the queue).
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the

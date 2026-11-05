@@ -52,10 +52,18 @@ end Defs
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
 
-/-- The executed activation named f (`Ops.relu`, `Ops.tanhAct`, `Ops.sigmoid`, `Ops.silu`, `Ops.gelu`; the identity
-    otherwise). -/
-noncomputable def actFn (f : String) : ℝ → ℝ :=
-  if f = "relu" then Ops.relu else if f = "tanh" then Ops.tanhAct else if f = "sigmoid" then Ops.sigmoid
-  else if f = "silu" then Ops.silu else if f = "gelu" then Ops.gelu else id
+/-- The executed activation (`Ops`, over ℝ) of each covered `fn`. -/
+@[simp] noncomputable def actOp : String → Option (ℝ → ℝ)
+  | "relu" => some Ops.relu
+  | "tanh" => some Ops.tanhAct
+  | "sigmoid" => some Ops.sigmoid
+  | "silu" => some Ops.silu
+  | "gelu" => some Ops.gelu
+  | "relu6" => some Ops.relu6
+  | "identity" => some id
+  | _ => none
+
+/-- The executed activation named `f` (`actOp`), the identity for an uncovered `f`. -/
+noncomputable def actFn (f : String) : ℝ → ℝ := (actOp f).getD id
 
 end TensorEngine.Rules

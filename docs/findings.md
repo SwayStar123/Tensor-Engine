@@ -461,6 +461,7 @@ before they are relied on.
 - [The final gain's gradient mean bends its width slope at B T >= 32, n 32](findings_log.md#2026-11-05--the-final-gains-gradient-mean-bends-its-width-slope-at-b-t--32-n-32)
 - [Adam-mini's one-use block step has a closed form; Adafactor's 8-use gap is the draw's too-uniform rows](findings_log.md#2026-11-04--adam-minis-one-use-block-step-has-a-closed-form-adafactors-8-use-gap-is-the-draws-too-uniform-rows)
 - [Most named conformance opt-outs were seed noise](findings_log.md#2026-11-04--most-named-conformance-opt-outs-were-seed-noise)
+- [The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share](findings_log.md#2026-11-04--the-composition-theorems-per-tensor-reading-depth_stacks-and-depth_pushs-change-rules-certify-the-read-share)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
 - [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)
 - [The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds](findings_log.md#2026-11-04--the-particle-noise-tests-power-on-the-dropout-residue-is-10-of-60-under-the-hashed-replica-seeds)

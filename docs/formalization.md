@@ -1816,6 +1816,45 @@ plus the stated desiderata).
   optimizers, other graph classes (`EndGoal` is a schema); the `LocPolyF` adapter (`RatesJoint.lean`; needs `LocPoly`
   for `Fin r` parameters).
 
+## Composition theorem: an abstract interpreter (task 70; `formal/TensorEngine/AbsInt/`, claims `absint`)
+A tensor's abstract value is a certificate (`Cert`: the engine's exponent, explicit constants `lo`/`hi`, a width
+threshold, the stated assumptions it rests on) or UNKNOWN with its reason; a node's transfer is its generated rule
+(`forwardNode`; at step t `changeNode`) plus a constant map. Concretisation (`Conc`): given the stated assumptions, the
+executed tensor's expected mean square lies within the certificate beyond the threshold (an expectation only: a lower
+bound does not imply non-collapse in probability).
+- Generic, one induction over the graph: init (`absint_init_sound`, `absint_of_kinds`; exponents `propagate`'s) and
+  t steps (`absint_step_sound`, `absint_step_of_kinds`): the update declares its moments (exponent tied to the node's
+  μ) and the cross terms of tensors' changes; each node declares the change order its changed inputs need.
+  `absint_step_sweep`: the exponents are the engine's sweep for graphs with no stream-role op.
+- Stated assumptions: a node's names are its primitive's `assumes` (`AbsInt/Stated.lean`, generated); a
+  precondition may read them (`asm`), e.g. `position_reduce_orthogonal` gets orthogonality only from
+  INDEPENDENT_POSITIONS.
+- Obligations (`KindSound`, `StepKindSound`): 13 stated in Lean (generated from `claims/obligations.py`, notation
+  its `CONVENTIONS`), all proved; 92 open in prose (`tools/absint_queue.py`, exponents rendered from the rules they
+  name), together covering every kind's forward and change rule. Proved: linear and broadcast grouped with
+  L²-orthogonal rows independent of the input; act on Gaussian scale mixtures with a moment witness (relu, silu,
+  gelu, identity for any mixing law; tanh under E_ρ v² ≤ K M E_ρ v; relu6 upper only); add (any law; a lower bound
+  under a dominant input, by constants or a strict exponent gap); position_reduce under its stated assumption;
+  scale, reshape, the identity kinds (rule the input's, ops returning its values: `identity_kinds`); at step t
+  stop_gradient, reshape, scale, and linear with a live update on an unchanged input: any update, upper at the
+  rule's channel from the update declaration's order-4 moment and the input's kurtosis (random hidden inputs
+  included); two-sided for an update of SGD's shape δ x0ᵀ at the aligned gain, for x0 of bounded kurtosis and any
+  δ with E ms(δ) E ms(x0) ≤ D N^(2μ), no almost-sure condition (E ms(x0) ms(U) ≥ (E ms U)²/E ms δ); and for an
+  update independent of x0 at the independent gain.
+- Witnesses: `absint_witness` (7 nodes: Gaussian linear → relu, plus a quarter copy → a two-sided add → scale → a
+  second Gaussian linear on the random sum → tanh, its moment ratio 12 proved; nonzero exponents);
+  `absint_step_witness_aligned` (δ x0ᵀ on the all-ones input, Θ(1)), `absint_step_witness_hidden` (the same on a
+  random relu input given as a graph input, δ independent of it), `absint_step_witness_chain` (the change through a scale node), `absint_step_witness`
+  (independent update), all two-sided; `absint_reduce_witness`. The open queue:
+  `python tools/absint_queue.py <file>`.
+- Not local yet: the act and linear preconditions (a Gaussian-mixture law of the input, rows independent of it) are
+  facts about the whole executed net that the certificate does not carry, so a node's obligation is not yet a lemma
+  about its inputs' certificates alone; propagating law / independence facts (a law or independence component in
+  the certificate) is the next open piece.
+- Open (todo P0.2): propagating law / independence facts; the other obligations; an aligned update over inputs
+  that differ from x0 (lower bound); a changed input through a live linear op; order lowering; variant-dependent `stated` overrides; depth_stack's and
+  depth_push's step rules are the uniformly-read share, not the executed change.
+
 ## Engine findings (wave 2)
 Recorded in `docs/findings.md`; each traceable to the claim or test that found it.
 19. (T9, updates finding 7) The default 'spectral' reading was the share-0 case of a derived quantity: a readout is the loss's only consumer of its input, so the whole change of its input is built through its own transpose; tied heads, shared QK and GQA's K / V derive the same share 0 (they are the largest consumers of what they read). `delta_propagation` is gone
