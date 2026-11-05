@@ -100,12 +100,12 @@ theorem linear_step_dmom (od n : ℝ → ℕ) (kf : ℝ → ℝ) (W R : ℝ → 
     and the proof uses the precondition's `u²` bounds, not `d.MomentSat` / `d.CrossSat`. -/
 theorem linear_step_kindSound (C CΔ : LinearConsts) (two : Bool) :
     StepKindSound "linear" (Pre.linearStepUpdate (Ω := Ω) C CΔ two) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, u, W, rfl, hpre, hvt, hp, hpn,
-    hf, hord, -, hst, hrk, hug, hpg, hexec, hexT, hκΔ, ha, hsLo, hkLo, hrows, hgu, hgu2, hb⟩ - - cs c hcs hm hc
+  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, u, W, gauss, rfl, hpre, hvt, hp,
+    hpn, hf, hord, -, hst, hrk, hug, hpg, hexec, hexT, hκΔ, ha, hsLo, hkLo, hrows, hgu, hgu2, hb⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, rfl, h0, -, -, he, hfr, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (linear_init_kindSound C A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (linear_init_kindSound C gauss A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
   have : IsProbabilityMeasure μ := by
-    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h, -⟩ := hpre
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, -, -, -, -, h, -⟩ := hpre
     exact h
   refine ⟨by simpa using hinit, ?_⟩
   obtain ⟨-, tS, tL, tP, tG, de, hdc, rfl⟩ := changeNode_some he

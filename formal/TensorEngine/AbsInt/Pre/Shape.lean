@@ -21,10 +21,10 @@ def passLaw : List Cert → Law
   | [c] => c.law
   | _ => {}
 
-/-- The law of `scale` by a multiplier with `kf² ≤ cHi N^(2 val k)`: the fourth moment bound times `cHi²` (the mixing
-    law's image under `kf²` is not tracked: no `gmix`). -/
-def scaleLaw (cHi : ℝ) : List Cert → Law
-  | [c] => { q4 := c.law.q4.map (cHi ^ 2 * ·) }
+/-- The law of `scale` by a multiplier with `kf² ≤ cHi N^(2 val k)`: the effective fourth moment times `cHi²`, and a
+    Gaussian mixture's ratio times `cHi` (its mixing law pushed forward by `kf²`). -/
+noncomputable def scaleLaw (cHi : ℝ) : List Cert → Law
+  | [c] => { q4 := c.q4e.map (cHi ^ 2 * ·), gmix := c.law.gmix.map (cHi * ·) }
   | _ => {}
 
 /-- The constants of `scale`: the input's, times the multiplier's bounds (`cHi` upper, `cLo` lower), beyond the larger
@@ -34,29 +34,28 @@ def scaleκ (cHi cLo N0 : ℝ) : List Cert → ℝ × Option ℝ × ℝ
   | _ => (0, none, 0)
 
 /-- Identity: one input `v` of size `d`, no pretrained grown part, `exec` returns the input's entries, the output has
-    the input's size, constants `passκ`, law `passLaw`, deterministic (the kind's forward rule is its input:
-    `identity_kindSound`). -/
+    the input's size, constants `passκ`, law `passLaw` (the kind's forward rule is its input: `identity_kindSound`). -/
 def identityExec : Precond Ω := fun _ _ _ _ n _ ins od =>
   ∃ d v, ins.dims = [d] ∧ ins.vals = [v] ∧ pretrainedShape n.op.p = false ∧
-    n.exec = (fun _ _ xs => xs.headD fun _ => 0) ∧ n.κ = passκ ∧ n.law = passLaw ∧ n.src = some [] ∧ od = d
+    n.exec = (fun _ _ xs => xs.headD fun _ => 0) ∧ n.κ = passκ ∧ n.law = passLaw ∧ od = d
 
 /-- Reshape: one input of size `d`, no pretrained grown part, `exec` is `Ops.reindex` by a bijection `σ N` of the
-    `od N` output entries onto the `d N` input entries (a slice or scatter is excluded), constants `passκ`, law `passLaw`,
-    deterministic. -/
+    `od N` output entries onto the `d N` input entries (a slice or scatter is excluded), constants `passκ`, law
+    `passLaw`. -/
 def reshapeExec : Precond Ω := fun _ _ _ _ n _ ins od =>
   ∃ d v, ins.dims = [d] ∧ ins.vals = [v] ∧ pretrainedShape n.op.p = false ∧
     ∃ σ : ∀ N, Fin (od N) → Fin (d N), (∀ N, Function.Bijective (σ N)) ∧
       n.exec = (fun N _ xs i => if h : i < od N then
         Ops.reindex (σ N) (fun t : Fin (d N) => (xs.headD fun _ => 0) t) ⟨i, h⟩ else 0) ∧ n.κ = passκ ∧
-      n.law = passLaw ∧ n.src = some []
+      n.law = passLaw
 
 /-- Scale: one input of size `d`, no pretrained grown part, a multiplier of exponent `k`, `exec` is `Ops.scaleBy` by
     `kf N` with `cLo N^(2 val k) ≤ kf N² ≤ cHi N^(2 val k)` beyond `N0` along the ray (`0 < cLo`), the output has
-    the input's size, constants `scaleκ cHi cLo N0`, law `scaleLaw cHi`, deterministic. -/
+    the input's size, constants `scaleκ cHi cLo N0`, law `scaleLaw cHi`. -/
 def scale (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) : Precond Ω := fun A r _ _ n _ ins od =>
   ∃ d v k, ins.dims = [d] ∧ ins.vals = [v] ∧ pretrainedShape n.op.p = false ∧ n.op.ctx.factor = some k ∧
-    n.exec = (fun N _ xs i => Ops.scaleBy ((xs.headD fun _ => 0) i) (kf N)) ∧ n.κ = scaleκ cHi cLo N0 ∧ n.law = scaleLaw cHi ∧
-    n.src = some [] ∧ od = d ∧
+    n.exec = (fun N _ xs i => Ops.scaleBy ((xs.headD fun _ => 0) i) (kf N)) ∧ n.κ = scaleκ cHi cLo N0 ∧
+    n.law = scaleLaw cHi ∧ od = d ∧
     0 < cLo ∧ ∀ N : ℝ, 1 ≤ N → N0 ≤ N →
       kf N ^ 2 ≤ cHi * N ^ (2 * Exp.val A r k) ∧ cLo * N ^ (2 * Exp.val A r k) ≤ kf N ^ 2
 

@@ -261,7 +261,7 @@ theorem identity_stepKindSound (k : String) (hf : ∃ rs, Gen.forwardRules k = s
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, rfl, h0, hd0, hord, he, hfr, rfl⟩ := stepCertify_one hcs hm hc
   have hinit := step_init (identity_kindSound k hf A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
-  obtain ⟨dd, v, hdd, hv, -, hexec, -, -, -, hod⟩ := hpre
+  obtain ⟨dd, v, hdd, hv, -, hexec, -, -, hod⟩ := hpre
   cases hdd
   subst hod
   refine ⟨by simpa using hinit, dconc_pass hκΔ hd0 hord hneeds hpos (fun k N ω => ?_) id (fun _ => rfl)
@@ -283,7 +283,7 @@ theorem reshape_stepKindSound : StepKindSound "reshape" (Pre.reshapeStep (Ω := 
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, rfl, h0, hd0, hord, he, hfr, rfl⟩ := stepCertify_one hcs hm hc
   have hinit := step_init (reshape_kindSound A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
-  obtain ⟨dd, v, hd, hv, -, σ, hσ, hexec, -, -, -⟩ := hpre
+  obtain ⟨dd, v, hd, hv, -, σ, hσ, hexec, -, -⟩ := hpre
   cases hd
   have hbij : ∀ N, od N = t.dim N := fun N => by simpa using Fintype.card_congr (Equiv.ofBijective _ (hσ N))
   refine ⟨by simpa using hinit, dconc_pass hκΔ hd0 hord hneeds hpos (fun k N ω => ?_) (one.add ·)
@@ -319,7 +319,7 @@ theorem scale_stepKindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) :
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, rfl, h0, hd0, hord0, he, hfr, rfl⟩ := stepCertify_one hcs hm hc
   have hinit := step_init (scale_kindSound kf cHi cLo N0 A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
-  obtain ⟨dd, v, kx, hd, hv, -, hf, hexec, -, -, -, hod, hcLo, hk⟩ := hpre
+  obtain ⟨dd, v, kx, hd, hv, -, hf, hexec, -, -, hod, hcLo, hk⟩ := hpre
   cases hd
   subst hod
   have hch := step_chans _ he fun a b c e => ⟨_, scale_deltaChannels hkind hf _ a b c e⟩
@@ -368,7 +368,8 @@ theorem unitStep_conc (A : Finset String) (r : String → ℝ) (asm : String →
     (μ : Measure Ω) [IsProbabilityMeasure μ] : StepConc A r asm S μ unitStep (.ok unitStepCert) := by
   refine ⟨⟨fun _ => ⟨fun _ _ => by simp [ms], ⟨fun _ h => by simp [unitStepCert] at h,
     fun N _ _ => ⟨by simp [ems, ms, unitStepCert], fun _ h => by simp [unitStepCert] at h⟩⟩⟩,
-    fun _ => ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S _ [] fun _ _ => 0⟩⟩,
+    fun _ => ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S _ [] fun _ _ => 0,
+      fun _ _ => measurable_const (a := fun _ => (0 : ℝ))⟩⟩,
     fun _ => ⟨fun N _ _ => ?_, fun l h => ?_, fun N _ _ => ?_⟩⟩
   · rw [show dmom unitStepCert.2.order unitStep N = fun _ : Ω => (1 : ℝ) from funext fun _ => by simp [dmom]]
     exact integrable_const _
@@ -387,12 +388,11 @@ theorem identity_step_witness (A : Finset String) (r : String → ℝ) (asm : St
       exec := fun _ _ xs => xs.headD fun _ => 0
       κ := Pre.passκ
       law := Pre.passLaw
-      src := some []
       execT := fun _ _ _ xs => xs.headD fun _ => 0
       order := 2
       needs := 2
       κΔ := Pre.passκΔ }, unitStep, unitStepCert, rfl,
-    ⟨0, unitStep, rfl, ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, rfl,
+    ⟨0, unitStep, rfl, ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, rfl,
     unitStep_conc A r asm S μ, ?_, ?_⟩
   · simp [StepNode.missing, StepNode.live, unitStepCert, DCert.changed]
   · simp only [StepNode.certify]
@@ -411,13 +411,12 @@ theorem reshape_step_witness (A : Finset String) (r : String → ℝ) (asm : Str
       exec := ex
       κ := Pre.passκ
       law := Pre.passLaw
-      src := some []
       execT := fun _ => ex
       order := 2
       needs := 2
       κΔ := Pre.passκΔ }, unitStep, unitStepCert, rfl,
     ⟨0, unitStep, rfl, ⟨_, _, rfl, rfl, rfl, fun _ _ => 0,
-      fun _ => ⟨fun a b _ => Subsingleton.elim a b, fun _ => ⟨0, Subsingleton.elim _ _⟩⟩, rfl, rfl, rfl, rfl⟩,
+      fun _ => ⟨fun a b _ => Subsingleton.elim a b, fun _ => ⟨0, Subsingleton.elim _ _⟩⟩, rfl, rfl, rfl⟩,
       rfl, rfl, rfl, two_pos⟩, rfl, unitStep_conc A r asm S μ, ?_, ?_⟩
   · simp [StepNode.missing, StepNode.live, unitStepCert, DCert.changed]
   · simp only [StepNode.certify]
@@ -436,12 +435,11 @@ theorem scale_step_witness (asm : String → Prop) (S : String → ℝ → Measu
       exec := ex
       κ := Pre.scaleκ 1 1 1
       law := Pre.scaleLaw 1
-      src := some []
       execT := fun _ => ex
       order := 2
       needs := 2
       κΔ := Pre.scaleκΔ 1 1 1 }, unitStep, unitStepCert, rfl,
-    ⟨0, unitStep, rfl, ⟨_, _, Mlp2.width (-1 / 2), rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, one_pos,
+    ⟨0, unitStep, rfl, ⟨_, _, Mlp2.width (-1 / 2), rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, one_pos,
       fun N hN _ => ?_⟩, rfl, rfl, rfl, two_pos⟩, rfl, unitStep_conc wA wr asm S μ, ?_, ?_⟩
   · have hv : (2 : ℝ) * val wA wr (Mlp2.width (-1 / 2)) = -1 := by
       rw [val_width]; push_cast; norm_num

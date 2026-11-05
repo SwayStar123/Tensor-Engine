@@ -58,13 +58,14 @@ def Net.inputs (X : Net Ω) (js : List ℕ) : Inputs Ω := ⟨js.map X.dim, js.m
 
 variable [MeasurableSpace Ω]
 
-/-- The mean square of a.e.-strongly measurable entries is a.e.-strongly measurable. -/
-theorem aesm_ms {μ : Measure Ω} {d : ℕ} {v : Ω → ℕ → ℝ} (h : ∀ j, AEStronglyMeasurable (fun ω => v ω j) μ) :
-    AEStronglyMeasurable (fun ω => ms d (v ω)) μ := by
-  unfold ms
-  have h2 : ∀ j, AEStronglyMeasurable (fun ω => v ω j ^ 2) μ := fun j => (h j).pow 2
-  simp_rw [div_eq_mul_inv]
-  exact (Finset.aestronglyMeasurable_fun_sum _ fun j _ => h2 j).mul_const _
+omit [MeasurableSpace Ω] in
+/-- The mean square of the first `d` entries is measurable where they are, as a vector. -/
+theorem measurable_ms {m : MeasurableSpace Ω} {d : ℕ} {v : Ω → ℕ → ℝ}
+    (h : Measurable[m] fun ω (j : Fin d) => v ω j) : Measurable[m] fun ω => ms d (v ω) := by
+  have he : (fun ω => ms d (v ω)) = (fun x : Fin d → ℝ => (∑ j, x j ^ 2) / d) ∘ fun ω (j : Fin d) => v ω j :=
+    funext fun ω => by simp [ms, Finset.sum_range]
+  rw [he]
+  exact (by fun_prop : Measurable fun x : Fin d → ℝ => (∑ j, x j ^ 2) / d).comp h
 
 /-- The expected mean square of a tensor of size `d` with entries `v`. -/
 noncomputable def ems (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (N : ℝ) : ℝ := ∫ ω, ms (d N) (v N ω) ∂μ
@@ -86,49 +87,54 @@ noncomputable def gaussMix (ρ : Measure NNReal) : Measure ℝ := ρ.bind fun v 
 theorem measurable_gaussianReal_var : Measurable fun v : NNReal => gaussianReal 0 v :=
   measurable_gaussianReal.comp measurable_prodMk_left
 
+/-- A mixing law's moment ratio: `E_ρ v² ≤ T E_ρ v`. -/
+def MixRatio (T : ℝ) (ρ : Measure NNReal) : Prop :=
+  ∫⁻ v, ENNReal.ofReal ((v : ℝ) ^ 2) ∂ρ ≤ ENNReal.ofReal T * ∫⁻ v, ENNReal.ofReal v ∂ρ
+
 /-- The law facts of a tensor of size `d`, entries `v`, at scale exponent value `e` beyond `N0` (`Law`). -/
 def LawHolds (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (e N0 : ℝ) (L : Law) : Prop :=
   (∀ Q, L.q4 = some Q → ∀ N : ℝ, 1 ≤ N → N0 ≤ N → Integrable (fun ω => ms (d N) (v N ω) ^ 2) μ ∧
       ∫ ω, ms (d N) (v N ω) ^ 2 ∂μ ≤ Q * N ^ (4 * e)) ∧
   (∀ T, L.gmix = some T → ∀ N : ℝ, 1 ≤ N → N0 ≤ N → ∃ ρ : ℕ → Measure NNReal, ∀ i < d N,
       HasLaw (fun ω => v N ω i) (gaussMix (ρ i)) μ ∧ ∫⁻ t, ENNReal.ofReal t ∂ρ i ≠ ⊤ ∧
-      ∫⁻ t, ENNReal.ofReal ((t : ℝ) ^ 2) ∂ρ i ≤ ENNReal.ofReal (T * N ^ (2 * e)) * ∫⁻ t, ENNReal.ofReal t ∂ρ i)
+      MixRatio (T * N ^ (2 * e)) (ρ i))
 
 /-- UNKNOWN law facts hold. -/
 theorem lawHolds_unknown (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (e N0 : ℝ) : LawHolds μ d v e N0 {} := by
   constructor <;> intro _ h <;> simp at h
 
+/-- The first `d N` entries, as a vector, are `m N`-measurable at every `N ≥ 1`. -/
+def VecMeas (m : ℝ → MeasurableSpace Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) : Prop :=
+  ∀ N : ℝ, 1 ≤ N → Measurable[m N] fun ω (j : Fin (d N)) => v N ω j
+
 /-- The tensor is a function of the sources `D` (`S l N`: the σ-algebra of source `l`'s draw at `N`): its first
     `d N` entries are measurable for their join. -/
 def DepsHold (S : String → ℝ → MeasurableSpace Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) : Option (List String) → Prop
   | none => True
-  | some D => ∀ N : ℝ, 1 ≤ N → Measurable[⨆ l ∈ D, S l N] (fun ω (j : Fin (d N)) => v N ω j)
+  | some D => VecMeas (fun N => ⨆ l ∈ D, S l N) d v
 
+omit [MeasurableSpace Ω] in
 /-- A function of the sources `D` is a function of any sources containing them. -/
 theorem measurable_deps_mono {S : String → ℝ → MeasurableSpace Ω} {D D' : List String} (h : ∀ l ∈ D, l ∈ D')
     {N : ℝ} {β : Type*} [MeasurableSpace β] {f : Ω → β} (hf : Measurable[⨆ l ∈ D, S l N] f) :
     Measurable[⨆ l ∈ D', S l N] f :=
   hf.mono (iSup₂_mono' fun l hl => ⟨l, h l hl, le_rfl⟩) le_rfl
 
-/-- The sources are sub-σ-algebras, the joins of disjoint sets of them independent (`Sources.of_iIndep`). -/
+/-- The sources are sub-σ-algebras, the joins of disjoint sets of them independent. -/
 def Sources (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) : Prop :=
   ∀ N : ℝ, (∀ l, S l N ≤ ‹MeasurableSpace Ω›) ∧
     ∀ D D' : Set String, Disjoint D D' → Indep (⨆ l ∈ D, S l N) (⨆ l ∈ D', S l N) μ
-
-/-- Mutually independent sources are `Sources`. -/
-theorem Sources.of_iIndep {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω}
-    (hle : ∀ l N, S l N ≤ ‹MeasurableSpace Ω›) (h : ∀ N, iIndep (S · N) μ) : Sources S μ := fun N =>
-  ⟨fun l => hle l N, fun _ _ hD => indep_iSup_of_disjoint (fun l => hle l N) (h N) hD⟩
 
 /-- A source is independent of the join of any set of others. -/
 theorem Sources.indep_one {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} (h : Sources S μ) (N : ℝ)
     {p : String} {D : Set String} (hp : p ∉ D) : Indep (S p N) (⨆ l ∈ D, S l N) μ := by
   simpa using (h N).2 {p} D (Set.disjoint_singleton_left.mpr hp)
 
-/-- The certificate's law fact and sources hold, given its stated assumptions. -/
+/-- The certificate's law fact and sources hold and its entries are measurable, given its stated assumptions. -/
 def Facts (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (c : Cert) :
     Prop :=
-  (∀ s ∈ c.stated, asm s) → LawHolds μ d v (Exp.val A r c.exp) c.N0 c.law ∧ DepsHold S d v c.deps
+  (∀ s ∈ c.stated, asm s) → LawHolds μ d v (Exp.val A r c.exp) c.N0 c.law ∧ DepsHold S d v c.deps ∧
+    VecMeas (fun _ => ‹_›) d v
 
 /-- `Conc` and `Facts`: the tensor lies within the certificate with all its components. -/
 def ConcF (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (c : Cert) :

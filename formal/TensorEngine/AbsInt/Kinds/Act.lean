@@ -2,19 +2,17 @@
    generated claims ACT_RELU_FORWARD / ACT_BOUNDED_FORWARD and the identity fall-through, with the bounded-input
    requirement `x ≤ 0` for tanh / silu / gelu / relu6); the constants from the executed activation's Gaussian second
    moment integrated over the mixing laws the input's certificate carries (`gmix`), else from `φ² ≤ lip z²`; the
-   fourth moment `lip² Q` (Q the input's, or `3 T hi` from `E Z⁴ = 3 v²`); sources passed through. Witnesses from the
+   fourth moment `lip² Q` (Q the input's effective one, `Cert.q4e`); sources passed through. Witnesses from the
    proved claims (act_relu_forward, act_bounded_forward, act_tanh_lower, act_silu_lower, act_gelu_lower; tanh's lower
    one on mixing laws of bounded moment ratio, `tanh_mix_lower`); a fresh Gaussian row on an independent input
    yields such a mixture (`hasLaw_gaussMix_of_indep`, Kinds/Linear). -/
+import TensorEngine.AbsInt.Law
 import TensorEngine.AbsInt.Pre.Act
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.Proofs.ActLower
 import TensorEngine.Proofs.ElementwiseClaims
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
-import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Probability.ProductMeasure
-import TensorEngine.Proofs.Limits.Gaussian
-import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
 
 namespace TensorEngine.AbsInt
 
@@ -64,33 +62,13 @@ theorem upperConst_nonneg {fn : String} (w : ActMoments fn) : 0 ≤ w.hi := by
   simp only [NNReal.coe_one, mul_one] at this
   exact (integral_nonneg fun _ => sq_nonneg _).trans this
 
-/-- A Dirac mixing law is the Gaussian itself. -/
-theorem gaussMix_dirac (v : NNReal) : gaussMix (Measure.dirac v) = gaussianReal 0 v :=
-  Measure.dirac_bind measurable_gaussianReal_var v
-
-/-- `E_{N(0,v)} ofReal(g²) = ofReal(E_{N(0,v)} g²)` for `g²` integrable. -/
-theorem lintegral_sq_gauss {g : ℝ → ℝ} {v : NNReal} (hg : Integrable (fun z => g z ^ 2) (gaussianReal 0 v)) :
-    ∫⁻ z, ENNReal.ofReal (g z ^ 2) ∂gaussianReal 0 v = ENNReal.ofReal (∫ z, g z ^ 2 ∂gaussianReal 0 v) :=
-  (ofReal_integral_eq_lintegral_ofReal hg (Filter.Eventually.of_forall fun _ => sq_nonneg _)).symm
-
-/-- A Gaussian mixture's second moment is its mixing law's mean. -/
-theorem lintegral_sq_gaussMix (ρ : Measure NNReal) :
-    ∫⁻ z, ENNReal.ofReal (z ^ 2) ∂gaussMix ρ = ∫⁻ v, ENNReal.ofReal v ∂ρ := by
-  have hmz : Measurable fun z : ℝ => ENNReal.ofReal (z ^ 2) := (measurable_id.pow_const 2).ennreal_ofReal
-  rw [gaussMix, Measure.lintegral_bind measurable_gaussianReal_var.aemeasurable hmz.aemeasurable]
-  refine lintegral_congr fun v => ?_
-  have hsq : Integrable (fun z : ℝ => z ^ 2) (gaussianReal 0 v) :=
-    (memLp_id_gaussianReal (μ := 0) (v := v) 2).integrable_sq
-  rw [lintegral_sq_gauss hsq]
-  simpa using congrArg ENNReal.ofReal (integral_sq_gaussianReal_zero v)
-
 /-- On a square-integrable Gaussian mixture, `φ²` is integrable, `E φ² ≤ hi E z²` (the Gaussian upper moment
-    integrated over `ρ`), and `m V T E z² ≤ E φ²` when `ρ` meets the witness's mixing condition at `T`. -/
+    integrated over `ρ`), and `m T E z² ≤ E φ²` when `ρ` meets the witness's mixing condition at `T`. -/
 theorem gaussMix_moments {fn : String} (w : ActMoments fn) {ρ : Measure NNReal}
     (h2 : Integrable (fun z : ℝ => z ^ 2) (gaussMix ρ)) :
     Integrable (fun z => w.φ z ^ 2) (gaussMix ρ) ∧ ∫ z, w.φ z ^ 2 ∂gaussMix ρ ≤ w.hi * ∫ z, z ^ 2 ∂gaussMix ρ ∧
-      ∀ m, w.lo = some m → ∀ V T, 0 < V → 0 ≤ T → (fn ∈ actBoundedFns → MixRatio T ρ) →
-        m V T * ∫ z, z ^ 2 ∂gaussMix ρ ≤ ∫ z, w.φ z ^ 2 ∂gaussMix ρ := by
+      ∀ m, w.lo = some m → ∀ T, 0 ≤ T → (fn ∈ actBoundedFns → MixRatio T ρ) →
+        m T * ∫ z, z ^ 2 ∂gaussMix ρ ≤ ∫ z, w.φ z ^ 2 ∂gaussMix ρ := by
   have hb := measurable_gaussianReal_var.aemeasurable (μ := ρ)
   have hmφ : Measurable fun z => ENNReal.ofReal (w.φ z ^ 2) := (w.meas.pow_const 2).ennreal_ofReal
   have hz := lintegral_sq_gaussMix ρ
@@ -113,125 +91,16 @@ theorem gaussMix_moments {fn : String} (w : ActMoments fn) {ρ : Measure NNReal}
       ∫ z, g z ^ 2 ∂gaussMix ρ = (∫⁻ z, ENNReal.ofReal (g z ^ 2) ∂gaussMix ρ).toReal := fun hg =>
     integral_eq_lintegral_of_nonneg_ae (Filter.Eventually.of_forall fun _ => sq_nonneg _) hg
   rw [hI hiφ.aestronglyMeasurable, hI h2.aestronglyMeasurable]
-  refine ⟨hiφ, ?_, fun m hm V T hV hT hmix => ?_⟩
+  refine ⟨hiφ, ?_, fun m hm T hT hmix => ?_⟩
   · refine (ENNReal.toReal_mono (ENNReal.mul_lt_top ENNReal.ofReal_lt_top hL2).ne hup).trans_eq ?_
     rw [ENNReal.toReal_mul, ENNReal.toReal_ofReal (upperConst_nonneg w)]
-  obtain ⟨hmV, hlo⟩ := w.lower m hm V T hV hT
-  have hle : ENNReal.ofReal (m V T) * ∫⁻ z, ENNReal.ofReal (z ^ 2) ∂gaussMix ρ ≤
+  obtain ⟨hmV, hlo⟩ := w.lower m hm T hT
+  have hle : ENNReal.ofReal (m T) * ∫⁻ z, ENNReal.ofReal (z ^ 2) ∂gaussMix ρ ≤
       ∫⁻ z, ENNReal.ofReal (w.φ z ^ 2) ∂gaussMix ρ := by
     rw [hφ, hz]
     exact hlo ρ (hz ▸ hL2.ne) hmix
   refine le_of_eq_of_le ?_ (ENNReal.toReal_mono hLφ.ne hle)
   rw [ENNReal.toReal_mul, ENNReal.toReal_ofReal hmV.le]
-
-/-- A Gaussian mixture's fourth moment is three times its mixing law's second moment (`E Z⁴ = 3 v²`). -/
-theorem lintegral_pow_four_gaussMix (ρ : Measure NNReal) :
-    ∫⁻ z, ENNReal.ofReal (z ^ 4) ∂gaussMix ρ = ENNReal.ofReal 3 * ∫⁻ v, ENNReal.ofReal ((v : ℝ) ^ 2) ∂ρ := by
-  have hmz : Measurable fun z : ℝ => ENNReal.ofReal (z ^ 4) := (measurable_id.pow_const 4).ennreal_ofReal
-  rw [gaussMix, Measure.lintegral_bind measurable_gaussianReal_var.aemeasurable hmz.aemeasurable,
-    ← lintegral_const_mul _ (measurable_coe_nnreal_real.pow_const 2).ennreal_ofReal]
-  refine lintegral_congr fun v => ?_
-  have h4 : Integrable (fun z : ℝ => z ^ 4) (gaussianReal 0 v) :=
-    (Limits.integrable_abs_pow_gaussian 4 v).congr (Filter.Eventually.of_forall fun z => Even.pow_abs ⟨2, rfl⟩ z)
-  rw [← ofReal_integral_eq_lintegral_ofReal h4 (Filter.Eventually.of_forall fun z => by positivity),
-    Limits.integral_pow_four_gaussianReal, ENNReal.ofReal_mul (by norm_num)]
-
-/-- On a Gaussian mixture whose mixing law has finite mean and `MixRatio a`: `z⁴` is integrable with
-    `E z⁴ ≤ 3 a E z²`. -/
-theorem gaussMix_four {ρ : Measure NNReal} {a : ℝ} (ha : 0 ≤ a) (hfin : ∫⁻ v, ENNReal.ofReal v ∂ρ ≠ ⊤)
-    (hmix : MixRatio a ρ) :
-    Integrable (fun z : ℝ => z ^ 4) (gaussMix ρ) ∧ ∫ z, z ^ 4 ∂gaussMix ρ ≤ 3 * a * ∫ z, z ^ 2 ∂gaussMix ρ := by
-  have hmz : Measurable fun z : ℝ => ENNReal.ofReal (z ^ 4) := (measurable_id.pow_const 4).ennreal_ofReal
-  have hle : ∫⁻ z, ENNReal.ofReal (z ^ 4) ∂gaussMix ρ ≤
-      ENNReal.ofReal (3 * a) * ∫⁻ z, ENNReal.ofReal (z ^ 2) ∂gaussMix ρ := by
-    rw [lintegral_pow_four_gaussMix, lintegral_sq_gaussMix, ENNReal.ofReal_mul (by norm_num), mul_assoc]
-    gcongr
-    exact hmix
-  have hfin' : ENNReal.ofReal (3 * a) * ∫⁻ z, ENNReal.ofReal (z ^ 2) ∂gaussMix ρ ≠ ⊤ := by
-    rw [lintegral_sq_gaussMix]
-    exact ENNReal.mul_ne_top ENNReal.ofReal_ne_top hfin
-  have hi : Integrable (fun z : ℝ => z ^ 4) (gaussMix ρ) :=
-    (integrable_toReal_of_lintegral_ne_top hmz.aemeasurable (ne_top_of_le_ne_top hfin' hle)).congr
-      (Filter.Eventually.of_forall fun z => ENNReal.toReal_ofReal (by positivity))
-  refine ⟨hi, ?_⟩
-  rw [integral_eq_lintegral_of_nonneg_ae (Filter.Eventually.of_forall fun z => by positivity)
-      hi.aestronglyMeasurable,
-    integral_eq_lintegral_of_nonneg_ae (Filter.Eventually.of_forall fun z => sq_nonneg z)
-      (measurable_id.pow_const 2).aestronglyMeasurable]
-  refine (ENNReal.toReal_mono hfin' hle).trans_eq ?_
-  rw [ENNReal.toReal_mul, ENNReal.toReal_ofReal (by positivity)]
-
-/-- On entries of laws `γ i`, an entrywise map's mean square is integrable, with expectation the average of
-    `E_{γ i} g²`. -/
-theorem ms_comp_laws {μ : Measure Ω} {d : ℕ} {x : Ω → ℕ → ℝ} {γ : ℕ → Measure ℝ} {g : ℝ → ℝ}
-    (hlaw : ∀ i < d, HasLaw (fun ω => x ω i) (γ i) μ) (hg : ∀ i < d, Integrable (fun z => g z ^ 2) (γ i)) :
-    Integrable (fun ω => ms d fun i => g (x ω i)) μ ∧
-      ∫ ω, ms d (fun i => g (x ω i)) ∂μ = (∑ i ∈ Finset.range d, ∫ z, g z ^ 2 ∂γ i) / d := by
-  have hint : ∀ i ∈ Finset.range d, Integrable (fun ω => g (x ω i) ^ 2) μ := fun i hi =>
-    (hlaw i (Finset.mem_range.mp hi)).integrable_comp (hg i (Finset.mem_range.mp hi))
-  have heq : ∀ i ∈ Finset.range d, ∫ ω, g (x ω i) ^ 2 ∂μ = ∫ z, g z ^ 2 ∂γ i := fun i hi =>
-    (hlaw i (Finset.mem_range.mp hi)).integral_comp (hg i (Finset.mem_range.mp hi)).aestronglyMeasurable
-  refine ⟨(integrable_finsetSum _ hint).div_const _, ?_⟩
-  simp only [ms]
-  rw [integral_div, integral_finsetSum _ hint, Finset.sum_congr rfl heq]
-
-/-- An integrable mean square makes each of its entries' squares integrable under the entry's law. -/
-theorem sq_integrable_of_ms {μ : Measure Ω} {d : ℕ} {x : Ω → ℕ → ℝ} (hms : Integrable (fun ω => ms d (x ω)) μ)
-    {γ : Measure ℝ} {i : ℕ} (hi : i < d) (hlaw : HasLaw (fun ω => x ω i) γ μ) :
-    Integrable (fun z : ℝ => z ^ 2) γ := by
-  have hd : (0 : ℝ) < d := Nat.cast_pos.mpr (Nat.zero_lt_of_lt hi)
-  have hx : Integrable (fun ω => x ω i ^ 2) μ := (hms.const_mul d).mono'
-    (hlaw.aemeasurable.pow_const 2).aestronglyMeasurable (Filter.Eventually.of_forall fun ω => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _), ms, mul_div_cancel₀ _ hd.ne']
-      exact Finset.single_le_sum (f := fun j => x ω j ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_range.mpr hi))
-  rw [← hlaw.map_eq]
-  exact (integrable_map_measure (by rw [hlaw.map_eq]; exact (measurable_id.pow_const 2).aestronglyMeasurable)
-    hlaw.aemeasurable).mpr hx
-
-/-- `ms(x)² ≤ avg x_i⁴` (Cauchy–Schwarz). -/
-theorem ms_sq_le (d : ℕ) (x : ℕ → ℝ) : ms d x ^ 2 ≤ (∑ i ∈ Finset.range d, x i ^ 4) / d := by
-  rcases Nat.eq_zero_or_pos d with rfl | hd
-  · simp [ms]
-  have hd' : (0 : ℝ) < d := Nat.cast_pos.mpr hd
-  have h := sq_sum_le_card_mul_sum_sq (s := Finset.range d) (f := fun i => x i ^ 2)
-  have h4 : ∀ i, (x i ^ 2) ^ 2 = x i ^ 4 := fun i => by ring
-  simp only [Finset.card_range, h4] at h
-  rw [ms, div_pow, div_le_div_iff₀ (by positivity) hd']
-  calc (∑ i ∈ Finset.range d, x i ^ 2) ^ 2 * d ≤ (d * ∑ i ∈ Finset.range d, x i ^ 4) * d := by gcongr
-    _ = _ := by ring
-
-/-- On Gaussian-mixture entries whose mixing laws have finite mean and `MixRatio a`, measurable with an integrable
-    mean square: `ms(x)²` is integrable with `E ms(x)² ≤ avg E x_i⁴ ≤ 3 a E ms(x)`. -/
-theorem ems_sq_gaussMix_le {μ : Measure Ω} {d : ℕ} {x : Ω → ℕ → ℝ} {ρ : ℕ → Measure NNReal} {a : ℝ}
-    (ha : 0 ≤ a) (hm : ∀ j, AEStronglyMeasurable (fun ω => x ω j) μ)
-    (hlaw : ∀ i < d, HasLaw (fun ω => x ω i) (gaussMix (ρ i)) μ ∧ ∫⁻ t, ENNReal.ofReal t ∂ρ i ≠ ⊤ ∧
-      MixRatio a (ρ i))
-    (hint : Integrable (fun ω => ms d (x ω)) μ) :
-    Integrable (fun ω => ms d (x ω) ^ 2) μ ∧ ∫ ω, ms d (x ω) ^ 2 ∂μ ≤ 3 * a * ∫ ω, ms d (x ω) ∂μ := by
-  have F := fun i (hi : i < d) => gaussMix_four ha (hlaw i hi).2.1 (hlaw i hi).2.2
-  have h4 : ∀ i ∈ Finset.range d, Integrable (fun ω => x ω i ^ 4) μ := fun i hi =>
-    (hlaw i (Finset.mem_range.mp hi)).1.integrable_comp (F i (Finset.mem_range.mp hi)).1
-  have hE : ∀ i ∈ Finset.range d, ∫ ω, x ω i ^ 4 ∂μ = ∫ z, z ^ 4 ∂gaussMix (ρ i) := fun i hi =>
-    (hlaw i (Finset.mem_range.mp hi)).1.integral_comp (measurable_id.pow_const 4).aestronglyMeasurable
-  have hB : Integrable (fun ω => (∑ i ∈ Finset.range d, x ω i ^ 4) / d) μ := (integrable_finsetSum _ h4).div_const _
-  have hI : Integrable (fun ω => ms d (x ω) ^ 2) μ := hB.mono' ((aesm_ms hm).pow 2)
-    (Filter.Eventually.of_forall fun ω => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-      exact ms_sq_le d (x ω))
-  have hx := (ms_comp_laws (g := id) (fun i hi => (hlaw i hi).1) fun i hi =>
-    sq_integrable_of_ms hint hi (hlaw i hi).1).2
-  simp only [id] at hx
-  refine ⟨hI, ?_⟩
-  calc ∫ ω, ms d (x ω) ^ 2 ∂μ ≤ ∫ ω, (∑ i ∈ Finset.range d, x ω i ^ 4) / d ∂μ :=
-        integral_mono hI hB fun ω => ms_sq_le d (x ω)
-    _ = (∑ i ∈ Finset.range d, ∫ z, z ^ 4 ∂gaussMix (ρ i)) / d := by
-        rw [integral_div, integral_finsetSum _ h4, Finset.sum_congr rfl hE]
-    _ ≤ (∑ i ∈ Finset.range d, 3 * a * ∫ z, z ^ 2 ∂gaussMix (ρ i)) / d := by
-        gcongr with i hi
-        exact (F i (Finset.mem_range.mp hi)).2
-    _ = 3 * a * ∫ ω, ms d (x ω) ∂μ := by
-        rw [hx, ← Finset.mul_sum]
-        ring
 
 /-- `ms(φ ∘ x) ≤ lip · ms x`. -/
 theorem ms_act_le {fn : String} (w : ActMoments fn) (d : ℕ) (x : ℕ → ℝ) :
@@ -240,15 +109,20 @@ theorem ms_act_le {fn : String} (w : ActMoments fn) (d : ℕ) (x : ℕ → ℝ) 
   rw [← mul_div_assoc, Finset.mul_sum]
   exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => w.lip_sq (x i)) (Nat.cast_nonneg _)
 
+omit [MeasurableSpace Ω] in
+/-- The activation of measurable entries is measurable (any σ-algebra). -/
+theorem measurable_act {fn : String} (w : ActMoments fn) {m : MeasurableSpace Ω} {d : ℕ} {x : Ω → ℕ → ℝ}
+    (hm : Measurable[m] fun ω (j : Fin d) => x ω j) : Measurable[m] fun ω (j : Fin d) => w.φ (x ω j) :=
+  measurable_pi_iff.mpr fun j => w.meas.comp ((measurable_pi_apply j).comp hm)
+
 /-- On measurable entries with an integrable mean square (any law), the activation's mean square is integrable,
     its expectation at most `lip` times the input's. -/
 theorem act_ems_lip {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℕ} {x : Ω → ℕ → ℝ}
-    (hm : ∀ j, AEStronglyMeasurable (fun ω => x ω j) μ) (hint : Integrable (fun ω => ms d (x ω)) μ) :
+    (hm : Measurable fun ω (j : Fin d) => x ω j) (hint : Integrable (fun ω => ms d (x ω)) μ) :
     Integrable (fun ω => ms d fun i => w.φ (x ω i)) μ ∧
       ∫ ω, ms d (fun i => w.φ (x ω i)) ∂μ ≤ w.lip * ∫ ω, ms d (x ω) ∂μ := by
   have hφ : Integrable (fun ω => ms d fun i => w.φ (x ω i)) μ :=
-    (hint.const_mul w.lip).mono'
-      (aesm_ms fun j => (w.meas.comp_aemeasurable (hm j).aemeasurable).aestronglyMeasurable)
+    (hint.const_mul w.lip).mono' (measurable_ms (measurable_act w hm)).aestronglyMeasurable
       (Filter.Eventually.of_forall fun ω => by
         rw [Real.norm_eq_abs, abs_of_nonneg (ms_nonneg _ _)]
         exact ms_act_le w d (x ω))
@@ -257,35 +131,24 @@ theorem act_ems_lip {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℕ
   exact integral_mono hφ (hint.const_mul _) fun ω => ms_act_le w d (x ω)
 
 /-- On Gaussian-mixture entries with an integrable mean square, the activation's expected mean square is at most
-    `w.hi` times the input's, and at least `m V T` times it when every entry's mixing law meets `MixRatio T` (for the
+    `w.hi` times the input's, and at least `m T` times it when every entry's mixing law meets `MixRatio T` (for the
     bounded activations). -/
 theorem act_ems {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℕ} {x : Ω → ℕ → ℝ}
     {ρ : ℕ → Measure NNReal} (hlaw : ∀ i < d, HasLaw (fun ω => x ω i) (gaussMix (ρ i)) μ)
     (hint : Integrable (fun ω => ms d (x ω)) μ) :
     ∫ ω, ms d (fun i => w.φ (x ω i)) ∂μ ≤ w.hi * ∫ ω, ms d (x ω) ∂μ ∧
-      ∀ m, w.lo = some m → ∀ V T, 0 < V → 0 ≤ T → (fn ∈ actBoundedFns → ∀ i < d, MixRatio T (ρ i)) →
-        m V T * ∫ ω, ms d (x ω) ∂μ ≤ ∫ ω, ms d (fun i => w.φ (x ω i)) ∂μ := by
+      ∀ m, w.lo = some m → ∀ T, 0 ≤ T → (fn ∈ actBoundedFns → ∀ i < d, MixRatio T (ρ i)) →
+        m T * ∫ ω, ms d (x ω) ∂μ ≤ ∫ ω, ms d (fun i => w.φ (x ω i)) ∂μ := by
   have M := fun i (hi : i < d) => gaussMix_moments w (sq_integrable_of_ms hint hi (hlaw i hi))
   have hφ := (ms_comp_laws hlaw fun i hi => (M i hi).1).2
   have hx := (ms_comp_laws (g := id) hlaw fun i hi => sq_integrable_of_ms hint hi (hlaw i hi)).2
   simp only [id] at hx
   rw [hφ, hx, ← mul_div_assoc, Finset.mul_sum]
   refine ⟨div_le_div_of_nonneg_right (Finset.sum_le_sum fun i hi => (M i (Finset.mem_range.mp hi)).2.1)
-    (Nat.cast_nonneg _), fun m hm V T hV hT hmix => ?_⟩
+    (Nat.cast_nonneg _), fun m hm T hT hmix => ?_⟩
   rw [← mul_div_assoc, Finset.mul_sum]
-  exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i hi => (M i (Finset.mem_range.mp hi)).2.2 m hm V T hV hT
+  exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i hi => (M i (Finset.mem_range.mp hi)).2.2 m hm T hT
     fun hb => hmix hb i (Finset.mem_range.mp hi)) (Nat.cast_nonneg _)
-
-/-- Entries all of law `gaussMix ρ`, with an integrable mean square: the expected mean square is `E_ρ v`. -/
-theorem ems_gaussMix {μ : Measure Ω} {d : ℝ → ℕ} {x : ℝ → Ω → ℕ → ℝ} {ρ : Measure NNReal} {N : ℝ} (hd : 0 < d N)
-    (hlaw : ∀ i < d N, HasLaw (fun ω => x N ω i) (gaussMix ρ) μ) (hint : Integrable (fun ω => ms (d N) (x N ω)) μ) :
-    ENNReal.ofReal (ems μ d x N) = ∫⁻ v, ENNReal.ofReal v ∂ρ := by
-  have h2 := sq_integrable_of_ms hint hd (hlaw 0 hd)
-  have hx := (ms_comp_laws (g := id) hlaw fun _ _ => h2).2
-  have hd0 : (d N : ℝ) ≠ 0 := by positivity
-  simp only [id, Finset.sum_const, Finset.card_range, nsmul_eq_mul, mul_div_cancel_left₀ _ hd0] at hx
-  rw [ems, show (fun ω => ms (d N) (x N ω)) = fun ω => ms (d N) fun i => x N ω i from rfl, hx,
-    ofReal_integral_eq_lintegral_ofReal h2 (Filter.Eventually.of_forall fun _ => sq_nonneg _), lintegral_sq_gaussMix]
 
 /-- `actκ`'s threshold is the input's. -/
 theorem actκ_N0 {fn : String} (w : ActMoments fn) (c : Cert) : (actκ w [c]).2.2 = c.N0 := by
@@ -296,7 +159,7 @@ theorem actκ_N0 {fn : String} (w : ActMoments fn) (c : Cert) : (actκ w [c]).2.
     Gaussian-mixture law (`gmix = some T`; the rule's `x ≤ 0` for the bounded activations gives `MixRatio (max T 0)`)
     or, otherwise, from `φ² ≤ lip z²`. -/
 theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ → ℕ} {x : ℝ → Ω → ℕ → ℝ}
-    (hm : ∀ N j, AEStronglyMeasurable (fun ω => x N ω j) μ)
+    (hm : VecMeas (fun _ => ‹_›) d x)
     (hint : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ) {c : Cert} (hc : Holds A r (ems μ d x) c)
     (hlaw : LawHolds μ d x (val A r c.exp) c.N0 c.law) (hb : fn ∈ actBoundedFns → val A r c.exp ≤ 0) :
     Within (actκ w [c]).1 (actκ w [c]).2.1 (actκ w [c]).2.2 (fun N => N ^ (2 * val A r c.exp))
@@ -305,7 +168,7 @@ theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ �
   | none =>
     simp only [actκ, hg]
     refine ⟨fun l hl => by simp at hl, fun N hN hN0 => ⟨?_, fun l hl => by simp at hl⟩⟩
-    calc ems μ d (fun N ω i => w.φ (x N ω i)) N ≤ w.lip * ems μ d x N := (act_ems_lip w (hm N) (hint N hN)).2
+    calc ems μ d (fun N ω i => w.φ (x N ω i)) N ≤ w.lip * ems μ d x N := (act_ems_lip w (hm N hN) (hint N hN)).2
       _ ≤ w.lip * (c.hi * N ^ (2 * val A r c.exp)) := mul_le_mul_of_nonneg_left (hc.2 N hN hN0).1 w.lip_nonneg
       _ = _ := by ring
   | some T =>
@@ -314,8 +177,7 @@ theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ �
     refine ⟨fun l hl => ?_, fun N hN hN0 => ?_⟩
     · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at hl
       obtain ⟨m, hm', l0, hl0, rfl⟩ := hl
-      have hpos := hc.1 l0 hl0
-      exact mul_pos (w.lower m hm' _ _ (hpos.trans_le (hc.lo_le_hi hl0)) hT).1 hpos
+      exact mul_pos (w.lower m hm' _ hT).1 (hc.1 l0 hl0)
     obtain ⟨ρ, hρ⟩ := hlaw.2 T hg N hN hN0
     obtain ⟨hu, hlo⟩ := hc.2 N hN hN0
     obtain ⟨Eu, El⟩ := act_ems w (fun i hi => (hρ i hi).1) (hint N hN)
@@ -326,57 +188,30 @@ theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ �
         _ = _ := by ring
     simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at hl
     obtain ⟨m, hm', l0, hl0, rfl⟩ := hl
-    have hV : 0 < c.hi := (hc.1 l0 hl0).trans_le (hc.lo_le_hi hl0)
-    have hmV := (w.lower m hm' _ _ hV hT).1
-    refine le_trans ?_ (El m hm' c.hi (max T 0) hV hT fun hbd i hi => (hρ i hi).2.2.trans ?_)
+    have hmT := (w.lower m hm' _ hT).1
+    refine le_trans ?_ (El m hm' (max T 0) hT fun hbd i hi => (hρ i hi).2.2.trans ?_)
     · rw [mul_assoc]
-      exact mul_le_mul_of_nonneg_left (hlo l0 hl0) hmV.le
+      exact mul_le_mul_of_nonneg_left (hlo l0 hl0) hmT.le
     gcongr
     exact (mul_le_mul_of_nonneg_right (le_max_left T 0) hp).trans
       (mul_le_of_le_one_right hT (Real.rpow_le_one_of_one_le_of_nonpos hN (by linarith [hb hbd])))
 
-/-- **The activation's law fact `actLaw w`**: `E ms(φ x)² ≤ lip² E ms(x)²`, the input's fourth moment read from its
-    `q4` or bounded from its Gaussian-mixture law and upper constant (`ems_sq_gaussMix_le`). -/
+/-- **The activation's law fact `actLaw w`**: `E ms(φ x)² ≤ lip² E ms(x)²`, the input's effective fourth moment
+    (`q4e_sound`). -/
 theorem act_lawHolds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ → ℕ} {x : ℝ → Ω → ℕ → ℝ}
-    (hm : ∀ N j, AEStronglyMeasurable (fun ω => x N ω j) μ)
+    (hm : VecMeas (fun _ => ‹_›) d x)
     (hint : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ) {c : Cert} (hc : Holds A r (ems μ d x) c)
     (hlaw : LawHolds μ d x (val A r c.exp) c.N0 c.law) :
     LawHolds μ d (fun N ω i => w.φ (x N ω i)) (val A r c.exp) c.N0 (actLaw w [c]) := by
   refine ⟨fun Q hQ N hN hN0 => ?_, fun T hT => by simp [actLaw] at hT⟩
   simp only [actLaw, Option.map_eq_some_iff] at hQ
   obtain ⟨Q', hQ', rfl⟩ := hQ
-  have hN' : 0 < N := by linarith
-  have h4 : Integrable (fun ω => ms (d N) (x N ω) ^ 2) μ ∧
-      ∫ ω, ms (d N) (x N ω) ^ 2 ∂μ ≤ Q' * N ^ (4 * val A r c.exp) := by
-    cases hq : c.law.q4 with
-    | some Q0 =>
-      simp only [hq, Option.some_or, Option.some.injEq] at hQ'
-      subst hQ'
-      exact hlaw.1 _ hq N hN hN0
-    | none =>
-      simp only [hq, Option.none_or, Option.map_eq_some_iff] at hQ'
-      obtain ⟨T, hT, rfl⟩ := hQ'
-      obtain ⟨ρ, hρ⟩ := hlaw.2 T hT N hN hN0
-      have hp : 0 ≤ N ^ (2 * val A r c.exp) := Real.rpow_nonneg hN'.le _
-      have ha : 0 ≤ max T 0 * N ^ (2 * val A r c.exp) := mul_nonneg (le_max_right _ _) hp
-      obtain ⟨hi4, hE4⟩ := ems_sq_gaussMix_le ha (hm N) (fun i hi => ⟨(hρ i hi).1, (hρ i hi).2.1,
-        (hρ i hi).2.2.trans (by gcongr; exact le_max_left _ _)⟩) (hint N hN)
-      refine ⟨hi4, hE4.trans ?_⟩
-      have h4 : N ^ (4 * val A r c.exp) = N ^ (2 * val A r c.exp) * N ^ (2 * val A r c.exp) := by
-        rw [← Real.rpow_add hN']
-        ring_nf
-      rw [h4]
-      calc 3 * (max T 0 * N ^ (2 * val A r c.exp)) * ems μ d x N
-          ≤ 3 * (max T 0 * N ^ (2 * val A r c.exp)) * (c.hi * N ^ (2 * val A r c.exp)) :=
-            mul_le_mul_of_nonneg_left (hc.2 N hN hN0).1 (by positivity)
-        _ = _ := by ring
-  obtain ⟨hi4, hE4⟩ := h4
+  obtain ⟨hi4, hE4⟩ := (q4e_sound hint hc hm hlaw).1 Q' hQ' N hN hN0
   have hle : ∀ ω, ms (d N) (fun i => w.φ (x N ω i)) ^ 2 ≤ w.lip ^ 2 * ms (d N) (x N ω) ^ 2 := fun ω => by
     rw [← mul_pow]
     exact pow_le_pow_left₀ (ms_nonneg _ _) (ms_act_le w _ _) 2
   have hI : Integrable (fun ω => ms (d N) (fun i => w.φ (x N ω i)) ^ 2) μ :=
-    (hi4.const_mul _).mono'
-      ((aesm_ms fun j => (w.meas.comp_aemeasurable (hm N j).aemeasurable).aestronglyMeasurable).pow 2)
+    (hi4.const_mul _).mono' ((measurable_ms (measurable_act w (hm N hN))).pow_const 2).aestronglyMeasurable
       (Filter.Eventually.of_forall fun ω => by
         rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
         exact hle ω)
@@ -384,35 +219,27 @@ theorem act_lawHolds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : �
   rw [integral_const_mul, mul_assoc]
   exact mul_le_mul_of_nonneg_left hE4 (sq_nonneg _)
 
-/-- An entrywise measurable map keeps a tensor a function of its sources (any sources containing them). -/
-theorem depsHold_act {fn : String} (w : ActMoments fn) {S : String → ℝ → MeasurableSpace Ω} {d : ℝ → ℕ}
-    {x : ℝ → Ω → ℕ → ℝ} {D D' : List String} (h : ∀ l ∈ D, l ∈ D') (hx : DepsHold S d x (some D)) :
-    DepsHold S d (fun N ω i => w.φ (x N ω i)) (some D') := fun N hN =>
-  measurable_deps_mono h ((measurable_pi_iff.mpr fun j => w.meas.comp (measurable_pi_apply j)).comp (hx N hN))
-
-/-- **`act` at init, on the node's own data.** For an act node running the witness's executed activation on one
-    input with measurable entries within certificate `c` (all components): if the engine's act rule maps `c.exp` to
-    `e`, the output is within `Cert.of e (actκ w [c]) st (actLaw w [c]) D` (`st` containing `c`'s stated
-    assumptions, `D` sources the output is a function of when the input is one of `c.deps`). -/
-theorem act_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActMoments fn) {op : OpInfo} {inputs : List ℕ}
-    {p : Option ParamScales} {ctx : Ctx} (hk : op.kind = "act") (hng : pretrainedShape p = false) (hf : op.fn = fn)
-    {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} {d : ℝ → ℕ} {x : ℝ → Ω → ℕ → ℝ}
-    (hm : ∀ N j, AEStronglyMeasurable (fun ω => x N ω j) μ) {c : Cert} (hc : ConcF A r asm S μ d x c) {e : Exp}
-    (he : (forwardNode op inputs p ctx).rule [c.exp] = some e) {st : List String} (hst : ∀ s ∈ c.stated, s ∈ st)
-    {D : Option (List String)} (hD : DepsHold S d x c.deps → DepsHold S d (fun N ω i => w.φ (x N ω i)) D) :
-    ConcF A r asm S μ d (fun N ω i => w.φ (x N ω i)) (Cert.of e (actκ w [c]) st (actLaw w [c]) D) := by
+/-- **`act` at init, on the node's own data.** For a node `n` running the witness's executed activation on one
+    input within certificate `c` (all components): if the engine's act rule maps `c.exp` to `e`, the output is
+    within `Cert.of e (actκ w [c]) st (actLaw w [c]) (n.deps [c])` (`st` containing `c`'s stated assumptions). -/
+theorem act_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActMoments fn) (n : Node Ω) {op : OpInfo}
+    {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx} (hk : op.kind = "act") (hng : pretrainedShape p = false)
+    (hf : op.fn = fn) {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} {d : ℝ → ℕ}
+    {x : ℝ → Ω → ℕ → ℝ} {c : Cert} (hc : ConcF A r asm S μ d x c) {e : Exp}
+    (he : (forwardNode op inputs p ctx).rule [c.exp] = some e) {st : List String} (hst : ∀ s ∈ c.stated, s ∈ st) :
+    ConcF A r asm S μ d (fun N ω i => w.φ (x N ω i)) (Cert.of e (actκ w [c]) st (actLaw w [c]) (n.deps [c])) := by
   obtain ⟨hv, hb⟩ := act_rule_val (A := A) hr hk hng (hf ▸ w.exec) w.map_zero he
   have hb' : fn ∈ actBoundedFns → val A r c.exp ≤ 0 := fun h => hb (by rw [hf]; exact h)
   have hin : (∀ s ∈ st, asm s) → ∀ s ∈ c.stated, asm s := fun h s hs => h s (hst s hs)
   refine ⟨fun h => ?_, fun h => ?_⟩
   all_goals
     obtain ⟨hint, hc0⟩ := hc.1 (hin h)
-    obtain ⟨hl, hd⟩ := hc.2 (hin h)
-  · refine ⟨fun N hN => (act_ems_lip w (hm N) (hint N hN)).1, ?_⟩
+    obtain ⟨hl, hd, hm⟩ := hc.2 (hin h)
+  · refine ⟨fun N hN => (act_ems_lip w (hm N hN) (hint N hN)).1, ?_⟩
     show Within _ _ _ (fun N => N ^ (2 * val A r e)) _
     rw [hv]
     exact act_holds w hm hint hc0 hl hb'
-  · refine ⟨?_, hD hd⟩
+  · refine ⟨?_, n.facts_of_outMeas (outMeas_one fun N _ hx => measurable_act w hx) (.cons ⟨hd, hm⟩ .nil)⟩
     show LawHolds μ d _ (val A r e) (actκ w [c]).2.2 (actLaw w [c])
     rw [hv, actκ_N0]
     exact act_lawHolds w hm hint hc0 hl
@@ -420,20 +247,14 @@ theorem act_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActMoments fn) {op 
 /-- **`act` is sound at init** (`Pre.actExec w`): the certificate the engine's act rule, `actκ w` and `actLaw w`
     produce holds for the executed activation's output. -/
 theorem act_kindSound {fn : String} (w : ActMoments fn) : KindSound "act" (actExec (Ω := Ω) w) := by
-  intro A r hr asm S n μ ins od hk ⟨d, x, hd, hx, hng, hfn, hexec, hκ, hlaw, hsrc, hod, hm⟩ cs c hcs hc
+  intro A r hr asm S n μ ins od hk ⟨d, x, hd, hx, hng, hfn, hexec, hκ, hlaw, hod⟩ cs c hcs hc
   subst od
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hx hcs hc
   have hout : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω i => w.φ (x N ω i) := by
     rw [hexec, hx]
     rfl
   rw [hout, hκ, hlaw]
-  refine act_local hr w hk hng hfn hm h0 he (stated_sub (List.Subset.refl _)) fun hD => ?_
-  cases hc0 : c0.deps with
-  | none => simp [Node.deps, hsrc, hc0, DepsHold]
-  | some D =>
-    rw [Node.deps_one hsrc hc0]
-    rw [hc0] at hD
-    exact depsHold_act w (fun l hl => List.mem_eraseDups.mpr (by simp [hl])) hD
+  exact act_local hr w n hk hng hfn h0 he (stated_sub (List.Subset.refl _))
 
 /-! ### Moment witnesses, from the proved claims, and non-vacuity -/
 
@@ -498,8 +319,8 @@ noncomputable def reluMoments : ActMoments "relu" where
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq := relu_sq_le
-  lo := some fun _ _ => 1 / 2
-  lower m hm _ _ _ _ := by
+  lo := some fun _ => 1 / 2
+  lower m hm _ _ := by
     cases hm
     exact ⟨by norm_num, fun ρ _ _ => lower_of_pointwise (by norm_num)
       (fun v => by rw [gaussian_relu_sq, mul_comm]) ρ⟩
@@ -557,8 +378,8 @@ noncomputable def tanhMoments : ActMoments "tanh" where
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq := tanh_sq_le
-  lo := some fun _ T => 1 / (1 + 3 * T)
-  lower m hm _ T _ hT := by
+  lo := some fun T => 1 / (1 + 3 * T)
+  lower m hm T hT := by
     cases hm
     exact ⟨by positivity, fun ρ hfin hmix => tanh_mix_lower hT (hmix (by simp [actBoundedFns, Gen.act])) hfin⟩
 
@@ -572,8 +393,8 @@ noncomputable def siluMoments : ActMoments "silu" where
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq := silu_sq_le
-  lo := some fun _ _ => 1 / 4
-  lower m hm _ _ _ _ := by
+  lo := some fun _ => 1 / 4
+  lower m hm _ _ := by
     cases hm
     exact ⟨by norm_num, fun ρ _ _ => lower_of_pointwise (by norm_num)
       (fun v => (act_silu_lower_identity_holds.{0}.1 v).1) ρ⟩
@@ -588,8 +409,8 @@ noncomputable def geluMoments : ActMoments "gelu" where
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq := gelu_sq_le
-  lo := some fun _ _ => 1 / 4
-  lower m hm _ _ _ _ := by
+  lo := some fun _ => 1 / 4
+  lower m hm _ _ := by
     cases hm
     exact ⟨by norm_num, fun ρ _ _ => lower_of_pointwise (by norm_num)
       (fun v => (act_gelu_lower_identity_holds.{0}.1 v).1) ρ⟩
@@ -617,8 +438,8 @@ noncomputable def identityMoments : ActMoments "identity" where
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq z := by simp
-  lo := some fun _ _ => 1
-  lower m hm _ _ _ _ := by
+  lo := some fun _ => 1
+  lower m hm _ _ := by
     cases hm
     exact ⟨one_pos, fun ρ _ _ => lower_of_pointwise zero_le_one
       (fun v => by simp [integral_sq_gaussianReal_zero]) ρ⟩
@@ -630,7 +451,7 @@ theorem actExec_witness {fn : String} (w : ActMoments fn) (A : Finset String) (r
     ∃ (n : Node (ℕ → ℝ)) (ins : Inputs (ℕ → ℝ)) (od : ℝ → ℕ), n.op.op.kind = "act" ∧
       actExec w A r asm S n (Measure.infinitePi fun _ => gaussianReal 0 1) ins od :=
   ⟨⟨⟨{ kind := "act", fn := fn }, [0], none, {}⟩, fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i), actκ w,
-    actLaw w, some []⟩, ⟨[fun N => ⌈N⌉₊], [fun _ ω i => ω i]⟩, fun N => ⌈N⌉₊, rfl, _, _, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, fun _ j => (measurable_pi_apply j).aestronglyMeasurable⟩
+    actLaw w⟩, ⟨[fun N => ⌈N⌉₊], [fun _ ω i => ω i]⟩, fun N => ⌈N⌉₊, rfl, _, _, rfl, rfl, rfl, rfl, rfl,
+    rfl, rfl, rfl⟩
 
 end TensorEngine.AbsInt

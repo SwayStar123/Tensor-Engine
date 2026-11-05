@@ -10,15 +10,20 @@ open Rules MeasureTheory
 
 variable {Ω : Type*}
 
-/-- One op as the engine reads it (`op`: its forward rule's inputs), the executed op (weights drawn from `ω`), the
-    explicit constant map and the law map from its inputs' certificates, and the sources it draws itself (`src`:
-    its random weights' names, `[]` for a deterministic op, `none`: not tracked). -/
+/-- One op as the engine reads it (`op`: its forward rule's inputs), the executed op (weights drawn from `ω`), and
+    the explicit constant map and law map from its inputs' certificates. -/
 structure Node (Ω : Type*) where
   op : FOp
   exec : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ
   κ : List Cert → ℝ × Option ℝ × ℝ
   law : List Cert → Law := fun _ => {}
-  src : Option (List String) := none
+
+/-- The sources the node draws itself: its parameter's name when it has a random init part (`none`: unnamed, not
+    tracked), else none (`[]`). -/
+def Node.src (n : Node Ω) : Option (List String) :=
+  match n.op.p with
+  | some ⟨some _, _, _⟩ => n.op.op.paramName.map ([·])
+  | _ => some []
 
 /-- The stated assumptions the node's rules rest on: its kind's (`statedOf`, the primitive's `assumes`, which
     `Primitive.stated` reports to `Derivation.stated` unless a variant overrides it). -/

@@ -170,6 +170,40 @@ theorem Node.deps_one {n : Node Ω} {c : Cert} {L D : List String} (hs : n.src =
     n.deps [c] = some (L ++ D).eraseDups := by
   simp [Node.deps, hs, hc]
 
+/-- Every input's sources, when `mapM` tracks them all. -/
+theorem mapM_deps_mem : ∀ {cs : List Cert} {ds : List (List String)}, cs.mapM (·.deps) = some ds →
+    ∀ c ∈ cs, ∃ D, c.deps = some D ∧ D ∈ ds
+  | [], _, _, c, hc => by simp at hc
+  | c0 :: cs, ds, h, c, hc => by
+    cases h0 : c0.deps with
+    | none => simp [List.mapM_cons, h0] at h
+    | some D0 =>
+      cases h1 : cs.mapM (·.deps) with
+      | none => simp [List.mapM_cons, h0, h1] at h
+      | some ds' =>
+        simp only [List.mapM_cons, h0, h1, Option.bind_eq_bind, Option.bind_some, Option.pure_def,
+          Option.some.injEq] at h
+        subst h
+        rcases List.mem_cons.mp hc with rfl | hc
+        · exact ⟨D0, h0, List.mem_cons_self ..⟩
+        · obtain ⟨D, hD, hm⟩ := mapM_deps_mem h1 c hc
+          exact ⟨D, hD, List.mem_cons_of_mem _ hm⟩
+
+/-- A node's tracked sources contain each input's, all tracked. -/
+theorem Node.deps_sub {n : Node Ω} {cs : List Cert} {X : List String} (h : n.deps cs = some X) :
+    ∀ c ∈ cs, ∃ D, c.deps = some D ∧ ∀ l ∈ D, l ∈ X := by
+  cases hs : n.src with
+  | none => simp [Node.deps, hs] at h
+  | some L =>
+    cases hd : cs.mapM (·.deps) with
+    | none => simp [Node.deps, hs, hd] at h
+    | some ds =>
+      simp only [Node.deps, hs, hd, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq] at h
+      intro c hc
+      obtain ⟨D, hD, hm⟩ := mapM_deps_mem hd c hc
+      exact ⟨D, hD, fun l hl => h ▸ List.mem_eraseDups.mpr
+        (List.mem_append_right _ (List.mem_flatten.mpr ⟨D, hm, hl⟩))⟩
+
 /-- Each of the node's own draws is fresh: every input's sources are tracked and none of them is that draw. -/
 def Node.fresh (n : Node Ω) (cs : List Cert) : Bool :=
   (n.src.getD []).all fun p => cs.all fun c => c.deps.any fun D => !D.contains p
@@ -221,7 +255,47 @@ def Node.LocalSound (μ : Measure Ω) (n : Node Ω) (ins : Inputs Ω) (outDim : 
   ∀ cs c, List.Forall₂ (fun t c => ConcF A r asm S μ t.1 t.2 c) (ins.dims.zip ins.vals) cs → n.certify cs = some c →
     ConcF A r asm S μ outDim (fun N ω => n.exec N ω (ins.vals.map (· N ω))) c
 
+/-- The output's entries are a measurable function of the inputs' (`ins`: sizes and entries): measurable for every
+    σ-algebra all the inputs' are. -/
+def OutMeas (ins : List ((ℝ → ℕ) × (ℝ → Ω → ℕ → ℝ))) (od : ℝ → ℕ) (out : ℝ → Ω → ℕ → ℝ) : Prop :=
+  ∀ (N : ℝ) (m : MeasurableSpace Ω), (∀ t ∈ ins, Measurable[m] fun ω (j : Fin (t.1 N)) => t.2 N ω j) →
+    Measurable[m] fun ω (j : Fin (od N)) => out N ω j
+
 variable {A r asm S}
+
+omit [MeasurableSpace Ω] in
+/-- `OutMeas` of one input. -/
+theorem outMeas_one {d od : ℝ → ℕ} {x out : ℝ → Ω → ℕ → ℝ}
+    (h : ∀ (N : ℝ) (m : MeasurableSpace Ω), Measurable[m] (fun ω (j : Fin (d N)) => x N ω j) →
+      Measurable[m] fun ω (j : Fin (od N)) => out N ω j) : OutMeas [(d, x)] od out :=
+  fun N m hx => h N m (hx _ (List.mem_singleton_self _))
+
+/-- **A node computing a measurable function of its inputs** (`OutMeas`) has the non-law facts: its sources contain
+    its inputs' (whatever its own draws), and its entries are measurable since theirs are. -/
+theorem Node.facts_of_outMeas (n : Node Ω) {cs : List Cert} {ins : List ((ℝ → ℕ) × (ℝ → Ω → ℕ → ℝ))}
+    {od : ℝ → ℕ} {out : ℝ → Ω → ℕ → ℝ} (h : OutMeas ins od out)
+    (hins : List.Forall₂ (fun t c => DepsHold S t.1 t.2 c.deps ∧ VecMeas (fun _ => ‹_›) t.1 t.2) ins cs) :
+    DepsHold S od out (n.deps cs) ∧ VecMeas (fun _ => ‹_›) od out := by
+  have hex : ∀ t ∈ ins, ∃ c ∈ cs, DepsHold S t.1 t.2 c.deps ∧ VecMeas (fun _ => ‹_›) t.1 t.2 := by
+    clear h
+    induction hins with
+    | nil => simp
+    | cons hab _ ih =>
+      intro t ht
+      rcases List.mem_cons.mp ht with rfl | ht
+      · exact ⟨_, List.mem_cons_self .., hab⟩
+      · obtain ⟨c, hc, hr⟩ := ih t ht
+        exact ⟨c, List.mem_cons_of_mem _ hc, hr⟩
+  refine ⟨?_, fun N hN => h N _ fun t ht => (hex t ht).choose_spec.2.2 N hN⟩
+  cases hX : n.deps cs with
+  | none => trivial
+  | some X =>
+    intro N hN
+    refine h N _ fun t ht => ?_
+    obtain ⟨c, hc, hd, -⟩ := hex t ht
+    obtain ⟨D, hD, hsub⟩ := Node.deps_sub hX c hc
+    rw [hD] at hd
+    exact measurable_deps_mono hsub (hd N hN)
 
 /-- A certificate's stated assumptions include those of the inputs it is built from. -/
 theorem stated_sub {st l l' : List String} (h : l ⊆ l') : ∀ s ∈ l, s ∈ (st ++ l').eraseDups := fun _ hs =>

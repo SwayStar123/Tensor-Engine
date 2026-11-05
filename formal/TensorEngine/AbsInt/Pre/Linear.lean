@@ -1,6 +1,6 @@
-/- Precondition of a linear op at init: the executed `Ops.linear` with fresh Gaussian weights `s G` drawn from the
-   node's own source (each row of `G` standard Gaussian and a function of that source), the fan-in, s² and the
-   multiplier's square within explicit bounds of the rule's exponents along the ray. -/
+/- Precondition of a linear op at init: the executed `Ops.linear` with fresh weights drawn from the node's own source
+   (rows L²-orthogonal of second moment s², or `s G` with `G`'s rows standard Gaussian, which adds the law facts), the
+   fan-in, s² and the multiplier's square within explicit bounds of the rule's exponents along the ray. -/
 import TensorEngine.AbsInt.Node
 import TensorEngine.Ops
 
@@ -27,12 +27,14 @@ def linearκ (C : LinearConsts) : List Cert → ℝ × Option ℝ × ℝ
   | [c] => (C.b * C.sHi * C.kHi * c.hi, c.lo.map (C.a * C.sLo * C.kLo * ·), max c.N0 C.N0)
   | _ => (0, none, 0)
 
-/-- The law facts of a linear op's output from its input's (`linear_lawHolds`): its fourth moment from the input's
-    `q4 = Q`, `3 (b sHi kHi)² Q`; Gaussian-mixture entries when the input also has a lower constant `l`, of moment ratio
-    `b sHi kHi Q / l`. -/
-noncomputable def linearLaw (C : LinearConsts) : List Cert → Law
-  | [c] => { q4 := c.law.q4.map (3 * (C.b * C.sHi * C.kHi) ^ 2 * ·),
-             gmix := c.law.q4.bind fun Q => c.lo.map fun l => C.b * C.sHi * C.kHi * Q / l }
+/-- The law facts of a linear op's output from its input's, for Gaussian rows (`gauss`; else none): its fourth
+    moment from the input's effective one `Q` (`Cert.q4e`), `3 (b sHi kHi)² Q`; Gaussian-mixture entries when the
+    input also has a lower constant `l`, of moment ratio `b sHi kHi Q / l` (`linearForward_init_kindSound`). -/
+noncomputable def linearLaw (C : LinearConsts) (gauss : Bool) : List Cert → Law
+  | [c] => if gauss then
+      { q4 := c.q4e.map (3 * (C.b * C.sHi * C.kHi) ^ 2 * ·)
+        gmix := c.q4e.bind fun Q => c.lo.map fun l => C.b * C.sHi * C.kHi * Q / l }
+    else {}
   | _ => {}
 
 /-- `Ops.linear` by `k N` with the `m N × n N` weights `W N ω` on input 0 (zero past the output). -/
@@ -53,6 +55,15 @@ def FreshRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → 
     (∀ l : Fin (d N), ∫ ω, W N ω i l ^ 2 ∂μ = s N ^ 2) ∧
     IndepFun (fun ω (l : Fin (d N)) => W N ω i l) (fun ω (l : Fin (d N)) => v N ω l) μ
 
+/-- Rows of second moment `s²` from source `p` at `N`: each of the first `m N` rows (its first `d N` entries) is a
+    function of `p`'s draw, its entries in L², pairwise orthogonal, of second moment `s²`. -/
+def SrcRows (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) (p : String) (d m : ℝ → ℕ)
+    (W : ℝ → Ω → ℕ → ℕ → ℝ) (s : ℝ → ℝ) (N : ℝ) : Prop :=
+  ∀ i < m N, Measurable[S p N] (fun ω (l : Fin (d N)) => W N ω i l) ∧
+    (∀ l : Fin (d N), MemLp (fun ω => W N ω i l) 2 μ) ∧
+    (∀ l l' : Fin (d N), l ≠ l' → ∫ ω, W N ω i l * W N ω i l' ∂μ = 0) ∧
+    ∀ l : Fin (d N), ∫ ω, W N ω i l ^ 2 ∂μ = s N ^ 2
+
 /-- Gaussian rows from source `p` at `N`: each of the first `m N` rows of `G` (its first `d N` entries) is standard
     Gaussian and a function of `p`'s draw. -/
 def GaussRows (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) (p : String) (d m : ℝ → ℕ)
@@ -60,17 +71,22 @@ def GaussRows (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) (p :
   ∀ i < m N, HasLaw (fun ω (l : Fin (d N)) => G N ω i l) (Measure.pi fun _ => gaussianReal 0 1) μ ∧
     Measurable[S p N] fun ω (l : Fin (d N)) => G N ω i l
 
-/-- Linear at init: one input, a random init part of exponent `σ`, no pretrained grown part or reused weight, the
-    weights `s G` with `G`'s rows Gaussian from the node's own source `p` (its parameter, `GaussRows`) in a model of
-    independent sources, not batched (every row reads the whole input, the rule model's `.flag .batched` false),
-    sizes, `s²` and `kf²` within `C`'s bounds beyond `C.N0`; the law map `linearLaw C`. -/
-def freshGaussianLinear (C : LinearConsts) : Precond Ω := fun A r _ S n μ ins od =>
-  ∃ d v σ k mu g kf, ∃ s : ℝ → ℝ, ∃ G p, ins.dims = [d] ∧ ins.vals = [v] ∧ n.op.p = some ⟨some σ, mu, g⟩ ∧
-    pretrainedShape n.op.p = false ∧ n.op.ctx.factor = some k ∧ initCoherent n.op.op n.op.ctx.assumptions = false ∧
-    n.exec = linearExec od d kf (fun N ω i l => s N * G N ω i l) ∧ n.κ = linearκ C ∧ n.law = linearLaw C ∧
-    n.op.op.paramName = some p ∧ n.src = some [p] ∧ Sources S μ ∧ IsProbabilityMeasure μ ∧
-    0 < C.a ∧ 0 < C.sLo ∧ 0 < C.kLo ∧ (∀ N : ℝ, 1 ≤ N → GaussRows S μ p d od G N) ∧
-    n.op.op.batched = false ∧
+/-- A linear op's weights from source `p`: rows of second moment `s²` (`SrcRows`), or, with `gauss`, `s G` with
+    `G`'s rows standard Gaussian (`GaussRows`). -/
+def LinearRows (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) (p : String) (d m : ℝ → ℕ)
+    (W : ℝ → Ω → ℕ → ℕ → ℝ) (s : ℝ → ℝ) : Bool → Prop
+  | false => ∀ N : ℝ, 1 ≤ N → SrcRows S μ p d m W s N
+  | true => ∃ G, W = (fun N ω i l => s N * G N ω i l) ∧ ∀ N : ℝ, 1 ≤ N → GaussRows S μ p d m G N
+
+/-- Linear at init: one input, a random init part of exponent `σ` of the parameter `p`, no pretrained grown part or
+    reused weight, the weights drawn from the node's own source `p` (`LinearRows`, Gaussian when `gauss`) in a model
+    of independent sources, sizes, `s²` and `kf²` within `C`'s bounds beyond `C.N0`; the law map `linearLaw C gauss`. -/
+def freshGaussianLinear (C : LinearConsts) (gauss : Bool) : Precond Ω := fun A r _ S n μ ins od =>
+  ∃ d v σ k mu g kf, ∃ s : ℝ → ℝ, ∃ W p, ins.dims = [d] ∧ ins.vals = [v] ∧ n.op.p = some ⟨some σ, mu, g⟩ ∧
+    n.op.op.paramName = some p ∧ pretrainedShape n.op.p = false ∧ n.op.ctx.factor = some k ∧
+    initCoherent n.op.op n.op.ctx.assumptions = false ∧ n.exec = linearExec od d kf W ∧ n.κ = linearκ C ∧
+    n.law = linearLaw C gauss ∧ Sources S μ ∧ IsProbabilityMeasure μ ∧ 0 < C.a ∧ 0 < C.sLo ∧ 0 < C.kLo ∧
+    LinearRows S μ p d od W s gauss ∧
     ∀ N : ℝ, 1 ≤ N → C.N0 ≤ N → 0 < od N ∧
       C.a * N ^ Exp.val A r (fans n.op.op).1 ≤ d N ∧ (d N : ℝ) ≤ C.b * N ^ Exp.val A r (fans n.op.op).1 ∧
       C.sLo * N ^ (2 * Exp.val A r σ) ≤ s N ^ 2 ∧ s N ^ 2 ≤ C.sHi * N ^ (2 * Exp.val A r σ) ∧

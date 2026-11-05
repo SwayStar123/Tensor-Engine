@@ -12,23 +12,20 @@ namespace TensorEngine.AbsInt
 
 open Rules Exp MeasureTheory ProbabilityTheory Pre
 
-/-- The witnesses' source model: `W_h1` draws its init weights' coordinates (`witnessBlocks`), no other source draws. -/
-abbrev wS : String → ℝ → MeasurableSpace (ℕ × ℕ → ℝ) := fun l N => coordSigma (witnessBlocks l N)
-
 /-- The width `⌈N⌉`. -/
 noncomputable abbrev wdim : ℝ → ℕ := fun N => ⌈N⌉₊
 
-/-- `freshGaussianLinear_gaussian` in the source model `wS`. -/
+/-- `freshGaussianLinear_gaussian` in the source model `witnessSrc`. -/
 theorem linear_pre (asm : String → Prop) {n : Node (ℕ × ℕ → ℝ)} {mu g : Option Exp}
     (hp : n.op.p = some ⟨some (Mlp2.width (-1/2)), mu, g⟩) (hng : pretrainedShape n.op.p = false)
     (hf : n.op.ctx.factor = some Exp.one) (hcoh : initCoherent n.op.op n.op.ctx.assumptions = false)
     (hfan : (fans n.op.op).1 = Mlp2.width 1) (hexec : n.exec = witnessNode.exec) (hκ : n.κ = linearκ witnessConsts)
-    (hlaw : n.law = linearLaw witnessConsts) (hpn : n.op.op.paramName = some "W_h1") (hsrc : n.src = some ["W_h1"])
-    (hbat : n.op.op.batched = false := by rfl) :
-    freshGaussianLinear witnessConsts wA (fun _ => 1) asm wS n gaussianEntries ⟨[wdim], [fun _ _ _ => 1]⟩ wdim ∧
-      ConcF wA (fun _ => 1) asm wS gaussianEntries wdim (fun _ _ _ => 1) onesCert :=
-  freshGaussianLinear_gaussian asm witnessBlocks_disjoint (fun N i j hi hj => by simp [witnessBlocks, hi, hj]) hp hng
-    hf hcoh hfan hexec hκ hlaw hpn hsrc hbat
+    (hlaw : n.law = linearLaw witnessConsts true) (hpn : n.op.op.paramName = some "W_h1") :
+    freshGaussianLinear witnessConsts true wA (fun _ => 1) asm witnessSrc n gaussianEntries ⟨[wdim], [fun _ _ _ => 1]⟩
+      wdim ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (fun _ _ _ => 1) onesCert :=
+  ⟨freshGaussianLinear_gaussian asm witnessBlocks_disjoint (fun N i j hi _ => by simp [witnessBlocks, hi]) hp hng
+    hf hcoh hfan hexec hκ hlaw hpn _, onesCert_conc asm _⟩
 
 /-- The update: `W_h1`'s entry `j` is `N^(-1) ω (⌈N⌉ + j, 0)`, at coordinates `W_h1`'s init weights do not read. -/
 noncomputable def stepUpdate : Update (ℕ × ℕ → ℝ) where
@@ -62,7 +59,6 @@ def stopNode : StepNode (ℕ × ℕ → ℝ) where
   exec := fun _ _ xs => xs.headD fun _ => 0
   κ := passκ
   law := passLaw
-  src := some []
   execT := fun _ _ _ xs => xs.headD fun _ => 0
   order := 2
   needs := 2
@@ -118,22 +114,23 @@ theorem stepRun_witness : stepRun stepDecl [stepIn] stepNodes = some stepFinal :
       (by
         simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, hs1, Option.map_some, ite_true]
         norm_num [Cert.of, linearStepNode, witnessNode, linearκ, linearLaw, linearStepκΔ, witnessConsts, stepIn,
-          stepOut, linOut, onesCert, Node.deps, Node.fresh, List.eraseDups_cons])
+          stepOut, linOut, onesCert, Node.deps, Node.fresh, Node.src, Cert.q4e, Mlp2.linear, GOp.toFOp,
+          List.eraseDups_cons])
   have t2 : stopNode.transfer stepDecl [.ok stepOut] = .ok stepOut :=
     StepNode.transfer_of_certify (cs := [_])
       (by simp [StepNode.missing, StepNode.live, stepOut, DCert.changed, stopNode])
       (by
         simp only [StepNode.certify, List.map_cons, List.map_nil, h2, hs2, Option.map_some]
         simp [Cert.of, stopNode, passκ, passLaw, passκΔ, StepNode.twoSided, StepNode.live, stepOut, linOut,
-          DCert.changed, Node.deps, Node.fresh, List.eraseDups_cons])
+          DCert.changed, Node.deps, Node.fresh, Node.src, List.eraseDups_cons])
   have i1 : linearStepNode.op.inputs = [0] := rfl
   have i2 : stopNode.op.inputs = [1] := rfl
   simpa [stepRun, stepNodes, stepFinal, propagateV, i1, i2, t1] using t2
 
 /-- An unchanged tensor within the init certificate `c` lies within `(c, stepIn.2)`. -/
 theorem unchanged_conc (asm : String → Prop) {t : Tensor (ℕ × ℕ → ℝ)} (ht : t.vt = t.v0) {c : Cert}
-    (h : ConcF wA (fun _ => 1) asm wS gaussianEntries t.dim t.v0 c) :
-    StepConc wA (fun _ => 1) asm wS gaussianEntries t (.ok (c, stepIn.2)) := by
+    (h : ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries t.dim t.v0 c) :
+    StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries t (.ok (c, stepIn.2)) := by
   refine ⟨h, fun _ => ⟨fun N _ _ => ?_, fun l hl => ?_, fun N _ _ => ?_⟩⟩
   · exact (integrable_const 0).congr (Filter.Eventually.of_forall fun ω => by simp [dmom, stepIn, ht])
   · rw [← Option.some.inj hl]
@@ -209,8 +206,8 @@ theorem stepUpdate_momentSat : stepDecl.MomentSat wA (fun _ => 1) gaussianEntrie
 theorem absint_step_witness (asm : String → Prop) :
     stepRun stepDecl [stepIn] stepNodes = some stepFinal ∧ stepOut.2.changed ∧
       ∀ i (hi : i < stepFinal.length),
-        StepConc wA (fun _ => 1) asm wS gaussianEntries (.of stepNet0 stepNet i) stepFinal[i] := by
-  have hlin := linear_pre (n := linearStepNode.toNode) asm rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+        StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (.of stepNet0 stepNet i) stepFinal[i] := by
+  have hlin := linear_pre (n := linearStepNode.toNode) asm rfl rfl rfl rfl rfl rfl rfl rfl rfl
   refine ⟨stepRun_witness, rfl, absint_step_of_kinds (fun _ => zero_le_one) stepDecl gaussianEntries stepUpdate
     stepUpdate_momentSat stepNet0 stepNet (fun a b e C h => by simp [stepDecl] at h) stepNodes [stepIn] stepFinal
     stepRun_witness (fun i hi => ?_) (fun k hk => ?_) (fun k hk => ?_) fun k hk => ?_⟩
@@ -232,11 +229,12 @@ theorem absint_step_witness (asm : String → Prop) :
     norm_num
   simp only [stepNodes, List.length_cons, List.length_nil] at hk
   interval_cases k
-  · show ∃ pre, StepKindSound linearStepNode.op.op.kind pre ∧ pre wA (fun _ => 1) asm wS stepDecl linearStepNode
+  · show ∃ pre, StepKindSound linearStepNode.op.op.kind pre ∧ pre wA (fun _ => 1) asm witnessSrc stepDecl linearStepNode
       gaussianEntries stepUpdate [(0, .of stepNet0 stepNet 0)] wdim
     refine ⟨_, linear_step_kindSound witnessConsts witnessConsts true, 0, _, _, _, _, "W_h1", _, "independent", none,
       Mlp2.width (1 / 2), Mlp2.width (1 / 2), fun _ => 1, fun N => N ^ (-1 : ℝ),
-      fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), rfl, hlin.1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hug, hpg, rfl,
+      fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), true, rfl, hlin.1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hug, hpg,
+      rfl,
       rfl, rfl, one_pos, one_pos, one_pos,
       fun N _ => gaussian_freshRows _ (fun N i l => (⌈N⌉₊ + (i * ⌈N⌉₊ + l), 0))
         fun i l l' h => Fin.ext (by simpa using h), hgu.ge, fun _ => hgu, fun N hN _ => ?_⟩
@@ -248,7 +246,7 @@ theorem absint_step_witness (asm : String → Prop) :
     · rw [← Real.rpow_natCast, ← Real.rpow_mul hN'.le]
       norm_num
   · exact ⟨_, identity_stepKindSound "stop_gradient" ⟨_, rfl, rfl⟩ ⟨_, rfl, rfl⟩, 1, _, rfl,
-      ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩
+      ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩
 
 /-! ### The aligned update: SGD's update shape δ x0ᵀ -/
 
@@ -295,12 +293,13 @@ theorem alignedNode_transfer : alignedNode.transfer stepDecl [.ok stepIn] = .ok 
       Mlp2.linear, GOp.toFOp]
   have hs : alignedNode.stated = [] := by decide
   exact StepNode.transfer_of_certify (cs := [_])
-    (by simp [StepNode.missing, StepNode.live, stepIn, onesCert, DCert.changed, stepDecl, alignedNode,
+    (by simp [StepNode.missing, StepNode.live, stepIn, onesCert, Cert.q4e, DCert.changed, stepDecl, alignedNode,
       linearStepNode, witnessNode, Mlp2.linear, GOp.toFOp])
     (by
       simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, hs, Option.map_some, ite_true]
       norm_num [Cert.of, alignedNode, linearStepNode, witnessNode, linearκ, linearLaw, linearOuterκΔ, witnessConsts,
-        alignedConsts, stepIn, alignedOut, linOut, onesCert, Node.deps, Node.fresh, List.eraseDups_cons])
+        alignedConsts, stepIn, alignedOut, linOut, onesCert, Node.deps, Node.fresh, Node.src, Cert.q4e, Mlp2.linear,
+        GOp.toFOp, List.eraseDups_cons])
 
 theorem alignedRun_witness : stepRun stepDecl [stepIn] [alignedNode] = some alignedFinal := by
   have i1 : alignedNode.op.inputs = [0] := rfl
@@ -324,9 +323,9 @@ theorem alignedNode_fan : val wA (fun _ => 1) (fans alignedNode.op.op).1 = 1 := 
 
 /-- `alignedNode`'s step precondition (two-sided) on the unchanged all-ones input. -/
 theorem alignedNode_pre (asm : String → Prop) :
-    linearStepOuter witnessConsts alignedConsts true wA (fun _ => 1) asm wS stepDecl alignedNode gaussianEntries
+    linearStepOuter witnessConsts alignedConsts true wA (fun _ => 1) asm witnessSrc stepDecl alignedNode gaussianEntries
       outerUpdate [(0, ⟨wdim, fun _ _ _ => 1, fun _ _ _ => 1⟩)] wdim := by
-  have hlin := linear_pre (n := alignedNode.toNode) asm rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  have hlin := linear_pre (n := alignedNode.toNode) asm rfl rfl rfl rfl rfl rfl rfl rfl rfl
   have hms : ∀ N : ℝ, 1 ≤ N → ms (wdim N) (fun _ => (1 : ℝ)) = 1 := fun N hN => by
     have : (wdim N : ℝ) ≠ 0 := by have := wdim_pos hN; positivity
     simp [ms, this]
@@ -339,13 +338,15 @@ theorem alignedNode_pre (asm : String → Prop) :
         (Nat.mul_pos (wdim_pos hN) (wdim_pos hN))).2, sq_abs, ← Real.rpow_natCast, ← Real.rpow_mul (by linarith)]
       simp [sq_abs, integral_sq_gaussianReal_zero]
   refine ⟨0, _, _, _, _, "W_h1", _, "aligned", none, Mlp2.width 1, Mlp2.width (1 / 2), fun _ => 1,
-    fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), 3, rfl, hlin.1, rfl, rfl, rfl, rfl, rfl, rfl, by simp [stepDecl], rfl,
-    rfl, alignedNode_updateGains, alignedNode_propagationGain, rfl, rfl, rfl, by rw [alignedNode_fan, val_wwidth, Rat.cast_one],
+    fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), 3, true, rfl, hlin.1, rfl, rfl, rfl, rfl, rfl, rfl, by simp [stepDecl],
+    rfl, rfl, alignedNode_updateGains, alignedNode_propagationGain, rfl, rfl, rfl,
+    by rw [alignedNode_fan, val_wwidth, Rat.cast_one],
     fun _ => ⟨by rw [alignedNode_fan, val_wwidth, Rat.cast_one], one_pos, one_pos, one_pos, one_pos⟩, fun N hN _ => ?_⟩
   have hN' : 0 < N := by linarith
   simp only [alignedNode_fan, val_wwidth, val_one, mul_zero, Real.rpow_zero, Real.rpow_one, one_mul,
     one_pow, le_refl, true_and, alignedConsts, hems N hN, hUms N hN, mul_one, forall_const]
-  refine ⟨wdim_pos hN, rfl, fun j => ((measurable_pi_apply _).const_mul _).aestronglyMeasurable, ?_, Nat.le_ceil N, ⟨fun ω i => N ^ (-1 : ℝ) * ω (⌈N⌉₊ + i, 0), fun ω i l _ hl => ?_, (gaussian_ms _ _ (wdim_pos hN)).1,
+  refine ⟨wdim_pos hN, rfl, fun j => ((measurable_pi_apply _).const_mul _).aestronglyMeasurable, ?_, Nat.le_ceil N,
+    ⟨fun ω i => N ^ (-1 : ℝ) * ω (⌈N⌉₊ + i, 0), fun ω i l _ hl => ?_, (gaussian_ms _ _ (wdim_pos hN)).1,
       ?_⟩, ?_⟩
   · linarith [Nat.ceil_lt_add_one hN'.le]
   · simp only [updateRows, outerUpdate]
@@ -365,13 +366,13 @@ theorem alignedNode_pre (asm : String → Prop) :
 theorem absint_step_witness_aligned (asm : String → Prop) :
     stepRun stepDecl [stepIn] [alignedNode] = some alignedFinal ∧ alignedOut.2.changed ∧
       alignedOut.2.lo.isSome ∧ ∀ i (hi : i < alignedFinal.length),
-        StepConc wA (fun _ => 1) asm wS gaussianEntries (.of stepNet0 alignedNet i) alignedFinal[i] := by
+        StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (.of stepNet0 alignedNet i) alignedFinal[i] := by
   refine ⟨alignedRun_witness, rfl, rfl, absint_step_of_kinds (fun _ => zero_le_one) stepDecl gaussianEntries
     outerUpdate outerUpdate_momentSat stepNet0 alignedNet (fun a b e C h => by simp [stepDecl] at h) [alignedNode]
     [stepIn] alignedFinal alignedRun_witness (fun i hi => ?_) (fun k hk => ?_) (fun k hk => ?_) fun k hk => ?_⟩
   · obtain rfl : i = 0 := by simpa using hi
     exact unchanged_conc asm rfl
-      (linear_pre (n := alignedNode.toNode) asm rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl).2
+      (linear_pre (n := alignedNode.toNode) asm rfl rfl rfl rfl rfl rfl rfl rfl rfl).2
   all_goals obtain rfl : k = 0 := by simpa using hk
   · exact fun _ _ => rfl
   · exact fun _ _ => rfl
@@ -385,16 +386,15 @@ noncomputable def chainScale : StepNode (ℕ × ℕ → ℝ) where
   exec := fun N _ xs i => Ops.scaleBy ((xs.headD fun _ => 0) i) (N ^ (-1/2 : ℝ))
   κ := scaleκ 1 1 1
   law := scaleLaw 1
-  src := some []
   execT := fun _ N _ xs i => Ops.scaleBy ((xs.headD fun _ => 0) i) (N ^ (-1/2 : ℝ))
   order := 2
   needs := 2
   κΔ := scaleκΔ 1 1 1
 
-/-- The scaled output: Θ(N^(-1/2)) at init (fourth moment 12, a function of `W_h1`), its change Θ(N^(-1/2))
-    two-sided with constants `[1, 4√3]`. -/
+/-- The scaled output: Θ(N^(-1/2)) at init (fourth moment 12, Gaussian-mixture entries of ratio 2, a function of
+    `W_h1`), its change Θ(N^(-1/2)) two-sided with constants `[1, 4√3]`. -/
 noncomputable def chainOut : StepCert :=
-  (⟨Mlp2.width (-1/2), 2, some 1, 1, [], { q4 := some 12 }, some ["W_h1"]⟩,
+  (⟨Mlp2.width (-1/2), 2, some 1, 1, [], { q4 := some 12, gmix := some 2 }, some ["W_h1"]⟩,
     ⟨(some (Mlp2.width (-1/2)), none, none, none), 2, 4 * √3, some 1, 1, []⟩)
 
 noncomputable def chainFinal : List (Except String StepCert) := [.ok stepIn, .ok alignedOut, .ok chainOut]
@@ -427,7 +427,7 @@ theorem chainRun_witness : stepRun stepDecl [stepIn] [alignedNode, chainScale] =
       (by
         simp only [StepNode.certify, List.map_cons, List.map_nil, h1, hs, Option.map_some]
         norm_num [Cert.of, chainScale, scaleκ, scaleLaw, scaleκΔ, StepNode.twoSided, StepNode.live, alignedOut,
-          linOut, chainOut, DCert.changed, Node.deps, Node.fresh, List.eraseDups_cons])
+          linOut, chainOut, DCert.changed, Node.deps, Node.fresh, Node.src, Cert.q4e, List.eraseDups_cons])
   have i1 : alignedNode.op.inputs = [0] := rfl
   have i2 : chainScale.op.inputs = [1] := rfl
   simpa [stepRun, chainFinal, propagateV, i1, i2, alignedNode_transfer] using t2
@@ -440,21 +440,21 @@ theorem chainRun_witness : stepRun stepDecl [stepIn] [alignedNode, chainScale] =
 theorem absint_step_witness_chain (asm : String → Prop) :
     stepRun stepDecl [stepIn] [alignedNode, chainScale] = some chainFinal ∧ chainOut.2.changed ∧
       chainOut.2.lo.isSome ∧ ∀ i (hi : i < chainFinal.length),
-        StepConc wA (fun _ => 1) asm wS gaussianEntries (.of chainNet0 chainNet i) chainFinal[i] := by
+        StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (.of chainNet0 chainNet i) chainFinal[i] := by
   refine ⟨chainRun_witness, rfl, rfl, absint_step_of_kinds (fun _ => zero_le_one) stepDecl gaussianEntries
     outerUpdate outerUpdate_momentSat chainNet0 chainNet (fun a b e C h => by simp [stepDecl] at h)
     [alignedNode, chainScale] [stepIn] chainFinal chainRun_witness (fun i hi => ?_) (fun k hk => ?_)
     (fun k hk => ?_) fun k hk => ?_⟩
   · obtain rfl : i = 0 := by simpa using hi
     exact unchanged_conc asm rfl
-      (linear_pre (n := alignedNode.toNode) asm rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl).2
+      (linear_pre (n := alignedNode.toNode) asm rfl rfl rfl rfl rfl rfl rfl rfl rfl).2
   all_goals simp only [List.length_cons, List.length_nil] at hk
   · interval_cases k <;> exact fun _ _ => rfl
   · interval_cases k <;> exact fun _ _ => rfl
   interval_cases k
   · exact ⟨_, linear_step_aligned_kindSound witnessConsts alignedConsts true, alignedNode_pre asm⟩
   refine ⟨_, scale_stepKindSound (fun N => N ^ (-1/2 : ℝ)) 1 1 1, 1, _, rfl,
-    ⟨_, _, Mlp2.width (-1/2), rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, one_pos, fun N hN _ => ?_⟩, rfl, rfl, rfl,
+    ⟨_, _, Mlp2.width (-1/2), rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, one_pos, fun N hN _ => ?_⟩, rfl, rfl, rfl,
       two_pos⟩
   have hv : (2 : ℝ) * val wA (fun _ => 1) (Mlp2.width (-1/2)) = -1 := by
     rw [val_wwidth]

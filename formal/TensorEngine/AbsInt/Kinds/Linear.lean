@@ -1,12 +1,14 @@
 /- Local soundness of a linear op at init under `Pre.freshGaussianLinear`: the generated rule's exponent
    (claims.LINEAR_INIT_FORWARD, read through `forwardNode_ok` as in `forward_linear_init_sound`) and the executed op's
-   exact second moment (`linear_init_forward_identity_holds`), E ms(y) = k² s² n_in E ms(x), give the two-sided
-   certificate `linearκ`; a fresh Gaussian row against its (independent, by the sources) input makes each output
-   entry a Gaussian scale mixture (`hasLaw_gaussMix_of_indep`), which gives the law facts `linearLaw`. -/
+   exact second moment (`linear_init_forward_identity_holds`) on rows of any law from the node's own source,
+   independent of the input by the sources, E ms(y) = k² s² n_in E ms(x), give the two-sided certificate `linearκ`; a
+   fresh Gaussian row makes each output entry a Gaussian scale mixture (`hasLaw_gaussMix_of_indep`), which gives the
+   law facts `linearLaw`. -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Probability.Independence.InfinitePi
 import Mathlib.Probability.ProductMeasure
 import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
+import TensorEngine.AbsInt.Law
 import TensorEngine.AbsInt.Pre.Linear
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.Proofs.Composition.Gaussian
@@ -159,17 +161,6 @@ theorem hasLaw_gaussMix_of_indep {μ : Measure Ω} [IsProbabilityMeasure μ] {n 
   simp only [Set.mem_preimage, F]
   rw [Finset.sum_congr rfl fun j _ => show c * g j * x j = c * x j * g j by ring]
 
-/-- A Gaussian mixture's fourth moment is three times its mixing law's second. -/
-theorem lintegral_four_gaussMix (ρ : Measure NNReal) :
-    ∫⁻ z, ENNReal.ofReal (z ^ 4) ∂gaussMix ρ = ∫⁻ v, ENNReal.ofReal (3 * (v : ℝ) ^ 2) ∂ρ := by
-  have hmz : Measurable fun z : ℝ => ENNReal.ofReal (z ^ 4) := (measurable_id.pow_const 4).ennreal_ofReal
-  rw [gaussMix, Measure.lintegral_bind measurable_gaussianReal_var.aemeasurable hmz.aemeasurable]
-  refine lintegral_congr fun v => ?_
-  have h4 : Integrable (fun z : ℝ => z ^ 4) (gaussianReal 0 v) :=
-    (Limits.integrable_abs_pow_gaussian 4 v).congr (Filter.Eventually.of_forall fun z => Even.pow_abs ⟨2, rfl⟩ z)
-  rw [← ofReal_integral_eq_lintegral_ofReal h4 (Filter.Eventually.of_forall fun z => by positivity),
-    Limits.integral_pow_four_gaussianReal]
-
 /-- Integrals against the law of `f.toNNReal` (`f ≥ 0`) are integrals of `f`. -/
 theorem lintegral_map_toNNReal {μ : Measure Ω} {f : Ω → ℝ} (hf : AEMeasurable f μ) (hf0 : ∀ ω, 0 ≤ f ω)
     {h : ℝ → ENNReal} (hh : Measurable h) :
@@ -252,15 +243,6 @@ theorem linear_q4_at {μ : Measure Ω} [IsProbabilityMeasure μ] {n m : ℕ} (hm
   simp only [fun i => (hY4 i).2, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   field_simp
 
-/-- Squared entries of a tensor with an integrable mean square are integrable. -/
-theorem memLp_of_ms {μ : Measure Ω} {d : ℕ} {x : Ω → ℕ → ℝ} (hms : Integrable (fun ω => ms d (x ω)) μ) {j : ℕ}
-    (hj : j < d) (hm : AEStronglyMeasurable (fun ω => x ω j) μ) : MemLp (fun ω => x ω j) 2 μ := by
-  have hd : (d : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
-  refine (memLp_two_iff_integrable_sq hm).mpr ((hms.const_mul d).mono' (hm.pow 2)
-    (Filter.Eventually.of_forall fun ω => ?_))
-  rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _), ms, mul_div_cancel₀ _ hd]
-  exact Finset.single_le_sum (f := fun j => x ω j ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_range.mpr hj)
-
 /-- The squared norm of the first `d` entries is `d` times their mean square. -/
 theorem sum_sq_eq_ms (d : ℕ) (x : ℕ → ℝ) : ∑ j : Fin d, x j ^ 2 = d * ms d x := by
   rcases Nat.eq_zero_or_pos d with rfl | hd
@@ -297,20 +279,24 @@ theorem scaled_gaussian_row {μ : Measure Ω} [IsProbabilityMeasure μ] {n : ℕ
   · simp only [mul_pow, integral_const_mul]
     rw [show (∫ ω, G ω l ^ 2 ∂μ) = 1 from (hvar l).trans NNReal.coe_one, mul_one]
 
-/-- Gaussian rows from source `p ∉ D` against an input of the sources `D` with an integrable mean square are
-    fresh (`FreshRows`). -/
-theorem freshRows_of_gaussRows {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} [IsProbabilityMeasure μ]
-    (hS : Sources S μ) {p : String} {D : List String} (hp : p ∉ D) {d m : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ}
-    {G : ℝ → Ω → ℕ → ℕ → ℝ} {s : ℝ → ℝ} {N : ℝ} (hG : GaussRows S μ p d m G N)
-    (hv : Measurable[⨆ l ∈ D, S l N] fun ω (l : Fin (d N)) => v N ω l)
-    (hms : Integrable (fun ω => ms (d N) (v N ω)) μ) :
-    FreshRows μ d m v (fun N ω i l => s N * G N ω i l) s N := by
+/-- Rows from source `p ∉ D` against an input of the sources `D` with an integrable mean square are fresh
+    (`FreshRows`): the input's entries in L², each row independent of the input (`Sources`). -/
+theorem freshRows_of_srcRows {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} (hS : Sources S μ) {p : String}
+    {D : List String} (hp : p ∉ D) {d m : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {W : ℝ → Ω → ℕ → ℕ → ℝ} {s : ℝ → ℝ} {N : ℝ}
+    (hW : SrcRows S μ p d m W s N) (hv : Measurable[⨆ l ∈ D, S l N] fun ω (l : Fin (d N)) => v N ω l)
+    (hms : Integrable (fun ω => ms (d N) (v N ω)) μ) : FreshRows μ d m v W s N := by
   have hva : Measurable fun ω (l : Fin (d N)) => v N ω l := hv.mono (iSup₂_le fun l _ => (hS N).1 l) le_rfl
   refine ⟨fun l => memLp_of_ms hms l.2 ((measurable_pi_apply l).comp hva).aestronglyMeasurable, fun i => ?_⟩
-  obtain ⟨hlaw, hmeas⟩ := hG i i.2
-  obtain ⟨h1, h2, h3⟩ := scaled_gaussian_row hlaw (s N)
-  exact ⟨h1, h2, h3, (indepFun_of_sources hS hp hmeas hv).comp (φ := fun g l => s N * g l)
-    (Measurable.of_eval fun _ => (measurable_pi_apply _).const_mul _) measurable_id⟩
+  obtain ⟨hmeas, h1, h2, h3⟩ := hW i i.2
+  exact ⟨h1, h2, h3, indepFun_of_sources hS hp hmeas hv⟩
+
+/-- Gaussian rows `G` from source `p`, scaled by `s`, are rows of second moment `s²` from `p`. -/
+theorem srcRows_of_gaussRows {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {p : String} {d m : ℝ → ℕ} {G : ℝ → Ω → ℕ → ℕ → ℝ} {s : ℝ → ℝ} {N : ℝ} (hG : GaussRows S μ p d m G N) :
+    SrcRows S μ p d m (fun N ω i l => s N * G N ω i l) s N := fun i hi =>
+  let h := scaled_gaussian_row (hG i hi).1 (s N)
+  ⟨(by fun_prop : Measurable fun (y : Fin (d N) → ℝ) (l : Fin (d N)) => s N * y l).comp (hG i hi).2, h.1, h.2.1,
+    h.2.2⟩
 
 omit [MeasurableSpace Ω] in
 /-- An output entry of `linearExec` with weights `s G`. -/
@@ -321,18 +307,37 @@ theorem linearExec_gauss_apply {m d : ℝ → ℕ} {kf s : ℝ → ℝ} {G : ℝ
   simp only [linearExec, hi, dite_true, List.headD_cons, Ops.linear_apply, Finset.sum_mul]
   exact Finset.sum_congr rfl fun j _ => by ring
 
-/-- **A linear-forward op at init is locally sound** under `Pre.freshGaussianLinear C`: on an input within a
+omit [MeasurableSpace Ω] in
+/-- The executed linear op's output is measurable where its rows and its input are (any σ-algebra). -/
+theorem measurable_linearExec {mΩ : MeasurableSpace Ω} {od d : ℝ → ℕ} {kf : ℝ → ℝ} {W : ℝ → Ω → ℕ → ℕ → ℝ}
+    {x : ℝ → Ω → ℕ → ℝ} {N : ℝ} (hW : ∀ i < od N, Measurable[mΩ] fun ω (l : Fin (d N)) => W N ω i l)
+    (hx : Measurable[mΩ] fun ω (l : Fin (d N)) => x N ω l) :
+    Measurable[mΩ] fun ω (i : Fin (od N)) => linearExec od d kf W N ω [x N ω] i := by
+  refine measurable_pi_iff.mpr fun i => ?_
+  simp only [linearExec, i.2, dite_true, List.headD_cons, Ops.linear_apply]
+  exact (Finset.measurable_sum _ fun j _ =>
+    ((measurable_pi_apply j).comp (hW i i.2)).mul ((measurable_pi_apply j).comp hx)).mul_const _
+
+/-- **A linear-forward op at init is locally sound** under `Pre.freshGaussianLinear C gauss`: on an input within a
     certificate of exponent `x`, the executed `Ops.linear` is within the certificate of the engine's generated forward
     rule (exponent σ + fan_in/2 + x + factor) with the constants `linearκ C`: upper `b sHi kHi hi`, lower
-    `a sLo kLo lo` when the input's is declared, threshold `max N0 C.N0`; its law facts `linearLaw C`, and its
-    sources the weight's and the input's. -/
+    `a sLo kLo lo` when the input's is declared, threshold `max N0 C.N0`; its law facts `linearLaw C gauss` (a fresh
+    Gaussian row against its independent input gives a Gaussian mixture), and its sources the weight's and the
+    input's. -/
 theorem linearForward_init_kindSound {kind : String}
-    (hkind : ∃ rs, Gen.forwardRules kind = some rs ∧ rs.forward = Gen.linearForward) (C : LinearConsts) :
-    KindSound kind (freshGaussianLinear (Ω := Ω) C) := by
+    (hkind : ∃ rs, Gen.forwardRules kind = some rs ∧ rs.forward = Gen.linearForward) (C : LinearConsts)
+    (gauss : Bool) : KindSound kind (freshGaussianLinear (Ω := Ω) C gauss) := by
   intro A r _ asm S n μ ins od hk hpre cs c hcs hc
-  obtain ⟨d, v, σ, k, mu, g, kf, s, G, p, hd, hv, hp, hng, hf, hcoh, hexec, hκ, hlaw, -, hsrc, hS, hμ, ha, hsLo,
-    hkLo, hrows, -, hb⟩ := hpre
+  obtain ⟨d, v, σ, k, mu, g, kf, s, W, p, hd, hv, hp, hpn, hng, hf, hcoh, hexec, hκ, hlaw, hS, hμ, ha, hsLo,
+    hkLo, hrows, hb⟩ := hpre
   have := hμ
+  have hsrc : n.src = some [p] := by simp [Node.src, hp, hpn]
+  have hsr : ∀ N : ℝ, 1 ≤ N → SrcRows S μ p d od W s N := by
+    cases gauss with
+    | false => exact hrows
+    | true =>
+      obtain ⟨G, rfl, hG⟩ := hrows
+      exact fun N hN => srcRows_of_gaussRows (hG N hN)
   obtain ⟨cx, e, ⟨hcx, hfx⟩, he, hfresh, rfl⟩ := certify_one hd hv hcs hc
   rw [hp] at hng he
   have hval := linear_init_rule_val (A := A) (r := r) (hk ▸ hkind) hng hf hcoh he
@@ -360,10 +365,10 @@ theorem linearForward_init_kindSound {kind : String}
   refine ⟨fun hasm => ?_, fun hasm => ?_⟩
   all_goals
     obtain ⟨hxint, hxhold⟩ := hcx (hasm0 hasm)
-    obtain ⟨hxlaw, hxdeps⟩ := hfx (hasm0 hasm)
+    obtain ⟨hxlaw, hxdeps, hxm⟩ := hfx (hasm0 hasm)
     rw [hD] at hxdeps
-    have hfr : ∀ N : ℝ, 1 ≤ N → FreshRows μ d od v (fun N ω i l => s N * G N ω i l) s N := fun N hN =>
-      freshRows_of_gaussRows hS hpD (hrows N hN) (hxdeps N hN) (hxint N hN)
+    have hfr : ∀ N : ℝ, 1 ≤ N → FreshRows μ d od v W s N := fun N hN =>
+      freshRows_of_srcRows hS hpD (hsr N hN) (hxdeps N hN) (hxint N hN)
   · refine ⟨fun N hN => (linear_ems (hfr N hN)).1, ?_⟩
     simp only [Holds, Cert.of, hκ, linearκ]
     refine Within.mul hxhold (fun N => kf N ^ 2 * s N ^ 2 * d N)
@@ -372,37 +377,37 @@ theorem linearForward_init_kindSound {kind : String}
     obtain ⟨hm, hn, h0, hup, hlo, hsc⟩ := hgain N hN ((le_max_right _ _).trans hN0)
     refine ⟨by rw [(linear_ems (kf := kf) (hfr N hN)).2 hm hn]; ring, by rw [hsc], ems_nonneg μ d v N,
       by positivity, h0, hup, fun _ => hlo⟩
-  -- the law facts and sources
-  refine ⟨?_, ?_⟩
+  -- the sources and measurability, then the law facts
+  refine ⟨?_, ?_, fun N hN => measurable_linearExec (fun i hi => (hsr N hN i hi).1.mono ((hS N).1 p) le_rfl)
+    (hxm N hN)⟩
   swap
   · simp only [Cert.of]
     rw [Node.deps_one hsrc hD]
     intro N hN
-    set M := ⨆ l ∈ ([p] ++ D).eraseDups, S l N
-    have hX : Measurable[M] fun ω (l : Fin (d N)) => v N ω l :=
-      measurable_deps_mono (fun l hl => by simp [hl]) (hxdeps N hN)
-    refine measurable_vec fun i => ?_
-    have hG : Measurable[M] fun ω (l : Fin (d N)) => G N ω i l :=
-      (hrows N hN i i.2).2.mono (le_iSup₂ (f := fun l (_ : l ∈ ([p] ++ D).eraseDups) => S l N) p (by simp)) le_rfl
-    rw [show (fun ω => linearExec od d kf (fun N ω i l => s N * G N ω i l) N ω [v N ω] i) =
-      fun ω => ∑ j : Fin (d N), kf N * s N * G N ω i j * v N ω j from funext fun ω => linearExec_gauss_apply i.2]
-    exact Finset.measurable_sum _ fun j _ =>
-      (((measurable_pi_apply j).comp hG).const_mul _).mul ((measurable_pi_apply j).comp hX)
-  simp only [LawHolds, Cert.of, hlaw, linearLaw, hκ, linearκ]
+    exact measurable_linearExec (fun i hi => (hsr N hN i hi).1.mono
+      (le_iSup₂ (f := fun l (_ : l ∈ ([p] ++ D).eraseDups) => S l N) p (by simp)) le_rfl)
+      (measurable_deps_mono (fun l hl => by simp [hl]) (hxdeps N hN))
+  cases gauss with
+  | false =>
+    simp only [Cert.of, hlaw, linearLaw, Bool.false_eq_true, ↓reduceIte]
+    exact lawHolds_unknown _ _ _ _ _
+  | true =>
+  obtain ⟨G, rfl, hrows⟩ := hrows
+  have hx4 := q4e_sound hxint hxhold hxm hxlaw
+  simp only [LawHolds, Cert.of, hlaw, linearLaw, ↓reduceIte, hκ, linearκ]
   -- shared per-`N` data: the input vector, the rows, their independence
-  have hXa : ∀ N : ℝ, 1 ≤ N → Measurable fun ω (l : Fin (d N)) => v N ω l := fun N hN =>
-    (hxdeps N hN).mono (iSup₂_le fun l _ => (hS N).1 l) le_rfl
+  have hXa : ∀ N : ℝ, 1 ≤ N → Measurable fun ω (l : Fin (d N)) => v N ω l := hxm
   have hind : ∀ N : ℝ, 1 ≤ N → ∀ i : Fin (od N), IndepFun (fun ω (l : Fin (d N)) => G N ω i l)
       (fun ω (l : Fin (d N)) => v N ω l) μ := fun N hN i =>
     indepFun_of_sources hS hpD (hrows N hN i i.2).2 (hxdeps N hN)
-  have hQ0 : ∀ Q, cx.law.q4 = some Q → ∀ N : ℝ, 1 ≤ N → max cx.N0 C.N0 ≤ N → 0 ≤ Q * N ^ (4 * ξ) := fun Q hQ N hN hN0 =>
-    (integral_nonneg fun _ => sq_nonneg _).trans ((hxlaw.1 Q hQ N hN ((le_max_left _ _).trans hN0)).2)
+  have hQ0 : ∀ Q, cx.q4e = some Q → ∀ N : ℝ, 1 ≤ N → max cx.N0 C.N0 ≤ N → 0 ≤ Q * N ^ (4 * ξ) := fun Q hQ N hN hN0 =>
+    (integral_nonneg fun _ => sq_nonneg _).trans ((hx4.1 Q hQ N hN ((le_max_left _ _).trans hN0)).2)
   have hsq : ∀ {N : ℝ} (x : ℝ), 0 < N → N ^ (4 * x) = (N ^ (2 * x)) ^ 2 := fun x hN => by
     rw [show 4 * x = 2 * x * 2 by ring, Real.rpow_mul hN.le, Real.rpow_two]
   refine ⟨fun Q' hQ' N hN hN0 => ?_, fun T hT N hN hN0 => ?_⟩
   · obtain ⟨Q, hQ, rfl⟩ := Option.map_eq_some_iff.mp hQ'
     obtain ⟨hm, -, h0, hup, -, hsc⟩ := hgain N hN ((le_max_right _ _).trans hN0)
-    obtain ⟨hq4i, hq4⟩ := hxlaw.1 Q hQ N hN ((le_max_left _ _).trans hN0)
+    obtain ⟨hq4i, hq4⟩ := hx4.1 Q hQ N hN ((le_max_left _ _).trans hN0)
     have hX4 : Integrable (fun ω => (∑ j : Fin (d N), v N ω j ^ 2) ^ 2) μ :=
       (hq4i.const_mul ((d N : ℝ) ^ 2)).congr (Filter.Eventually.of_forall fun ω => by
         simp only [sum_sq_eq_ms]
@@ -433,7 +438,7 @@ theorem linearForward_init_kindSound {kind : String}
     obtain ⟨l, hl, rfl⟩ := Option.map_eq_some_iff.mp hT
     obtain ⟨-, -, h0, hup, -, hsc⟩ := hgain N hN ((le_max_right _ _).trans hN0)
     have hNx := (le_max_left _ _).trans hN0
-    obtain ⟨hq4i, hq4⟩ := hxlaw.1 Q hQ N hN hNx
+    obtain ⟨hq4i, hq4⟩ := hx4.1 Q hQ N hN hNx
     have hN' : 0 < N := by linarith
     have hQP := hQ0 Q hQ N hN hN0
     rw [hsq ξ hN'] at hQP hq4
@@ -463,6 +468,7 @@ theorem linearForward_init_kindSound {kind : String}
     have hZ : 0 < Z := by positivity
     have hQ' : 0 ≤ Q := by nlinarith [pow_pos hP 2]
     have hB : 0 ≤ C.b * C.sHi * C.kHi := by nlinarith
+    unfold MixRatio
     rw [hm1, hm2, ← ENNReal.ofReal_mul' (integral_nonneg fun ω => by positivity), hI1, hI2, hsc]
     refine ENNReal.ofReal_le_ofReal ?_
     calc g ^ 2 * ∫ ω, ms (d N) (v N ω) ^ 2 ∂μ ≤ g ^ 2 * (Q * (N ^ (2 * ξ)) ^ 2) := by gcongr
@@ -473,13 +479,17 @@ theorem linearForward_init_kindSound {kind : String}
         field_simp
       _ ≤ _ := by gcongr
 
-/-- **A linear op at init is locally sound** under `Pre.freshGaussianLinear C` (`linearForward_init_kindSound`). -/
-theorem linear_init_kindSound (C : LinearConsts) : KindSound "linear" (freshGaussianLinear (Ω := Ω) C) :=
-  linearForward_init_kindSound ⟨_, rfl, rfl⟩ C
+/-- **A linear op at init is locally sound** under `Pre.freshGaussianLinear C gauss`
+    (`linearForward_init_kindSound`). -/
+theorem linear_init_kindSound (C : LinearConsts) (gauss : Bool) :
+    KindSound "linear" (freshGaussianLinear (Ω := Ω) C gauss) :=
+  linearForward_init_kindSound ⟨_, rfl, rfl⟩ C gauss
 
-/-- **A grouped op at init is locally sound** under `Pre.freshGaussianLinear C`: its forward rule is linear's. -/
-theorem grouped_init_kindSound (C : LinearConsts) : KindSound "grouped" (freshGaussianLinear (Ω := Ω) C) :=
-  linearForward_init_kindSound ⟨_, rfl, rfl⟩ C
+/-- **A grouped op at init is locally sound** under `Pre.freshGaussianLinear C gauss`: its forward rule is
+    linear's. -/
+theorem grouped_init_kindSound (C : LinearConsts) (gauss : Bool) :
+    KindSound "grouped" (freshGaussianLinear (Ω := Ω) C gauss) :=
+  linearForward_init_kindSound ⟨_, rfl, rfl⟩ C gauss
 
 /-! ### Non-vacuity: Gaussian weights on a growing ray -/
 
@@ -559,8 +569,9 @@ noncomputable def witnessNode : Node (ℕ × ℕ → ℝ) where
   op := (Mlp2.linear "W_h1" 0 (Mlp2.width 1) (Mlp2.width 1) (Mlp2.width (-1/2)) (Mlp2.width (-1)) Exp.one).toFOp
   exec := linearExec (fun N => ⌈N⌉₊) (fun N => ⌈N⌉₊) (fun _ => 1) fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j)
   κ := linearκ witnessConsts
-  law := linearLaw witnessConsts
-  src := some ["W_h1"]
+  law := linearLaw witnessConsts true
+
+theorem witnessNode_src : witnessNode.src = some ["W_h1"] := rfl
 
 /-- The all-ones input's certificate: exponent 1, exact, fourth moment 1, deterministic. -/
 def onesCert : Cert := ⟨Exp.one, 1, some 1, 1, [], { q4 := some 1 }, some []⟩
@@ -571,39 +582,39 @@ abbrev wA : Finset String := {"width"}
 theorem val_wwidth (q : ℚ) : val wA (fun _ => 1) (Mlp2.width q) = q := by
   simp [val, Mlp2.width, Exp.get]
 
-/-- **`freshGaussianLinear` is satisfiable on a growing ray**, for any op of σ = width^(-1/2), fan-in width,
-    factor 1, no pretrained part and no weight reuse, executed on width `⌈N⌉` with iid Gaussian weights of variance
-    `N^(-1)` drawn from its source `p`'s coordinates (pairwise-disjoint blocks `B`): on an all-ones input (within
-    `onesCert`) the precondition holds. -/
+/-- **`freshGaussianLinear` is satisfiable on a growing ray**, for any op of parameter `p`, σ = width^(-1/2), fan-in
+    width, factor 1, no pretrained part and no weight reuse, executed on width `⌈N⌉` with iid Gaussian weights of
+    variance `N^(-1)` drawn from its source `p`'s coordinates (pairwise-disjoint blocks `B`), on any input `x`. -/
 theorem freshGaussianLinear_gaussian (asm : String → Prop) {n : Node (ℕ × ℕ → ℝ)} {mu g : Option Exp} {p : String}
     {B : String → ℝ → Set (ℕ × ℕ)} (hB : ∀ N l l', l ≠ l' → Disjoint (B l N) (B l' N))
     (hBp : ∀ N : ℝ, ∀ i j, i < ⌈N⌉₊ → j < ⌈N⌉₊ → (i, j) ∈ B p N)
     (hp : n.op.p = some ⟨some (Mlp2.width (-1/2)), mu, g⟩) (hng : pretrainedShape n.op.p = false)
     (hf : n.op.ctx.factor = some Exp.one) (hcoh : initCoherent n.op.op n.op.ctx.assumptions = false)
     (hfan : (fans n.op.op).1 = Mlp2.width 1) (hexec : n.exec = witnessNode.exec) (hκ : n.κ = linearκ witnessConsts)
-    (hlaw : n.law = linearLaw witnessConsts) (hpn : n.op.op.paramName = some p) (hsrc : n.src = some [p])
-    (hbat : n.op.op.batched = false := by rfl) :
-    freshGaussianLinear witnessConsts wA (fun _ => 1) asm (fun l N => coordSigma (B l N)) n gaussianEntries
-        ⟨[fun N => ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => ⌈N⌉₊) ∧
-      ConcF wA (fun _ => 1) asm (fun l N => coordSigma (B l N)) gaussianEntries (fun N => ⌈N⌉₊) (fun _ _ _ => 1)
-        onesCert := by
-  have hceil : ∀ N : ℝ, 1 ≤ N → 0 < ⌈N⌉₊ := fun N hN => Nat.ceil_pos.mpr (by linarith)
+    (hlaw : n.law = linearLaw witnessConsts true) (hpn : n.op.op.paramName = some p)
+    (x : ℝ → (ℕ × ℕ → ℝ) → ℕ → ℝ) :
+    freshGaussianLinear witnessConsts true wA (fun _ => 1) asm (fun l N => coordSigma (B l N)) n gaussianEntries
+      ⟨[fun N => ⌈N⌉₊], [x]⟩ (fun N => ⌈N⌉₊) := by
+  refine ⟨_, _, _, _, _, _, fun _ => 1, fun N => N ^ (-1/2 : ℝ), fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), p, rfl,
+    rfl, hp, hpn, hng, hf, hcoh, hexec, hκ, hlaw, sources_of_blocks coord_iIndep B hB, inferInstance, one_pos,
+    one_pos, one_pos, ⟨fun N ω i j => ω (i, j), rfl, fun N _ => gaussRows_coords (fun _ i l => (i, l))
+      (fun i l l' h => Fin.ext (by simpa using h)) fun i hi l hl => hBp N i l hi hl⟩, fun N hN hN0 => ?_⟩
+  have hN' : 0 < N := by linarith
+  simp only [hfan, val_wwidth, val_one, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one, one_mul, one_pow,
+    le_refl, and_true, witnessConsts]
+  refine ⟨Nat.ceil_pos.mpr (by linarith), Nat.le_ceil N, ?_, ?_⟩
+  · linarith [Nat.ceil_lt_add_one hN'.le]
+  · rw [← Real.rpow_natCast, ← Real.rpow_mul hN'.le]
+    norm_num
+
+/-- The all-ones input lies within `onesCert` (any sources: it is a function of none). -/
+theorem onesCert_conc (asm : String → Prop) (S : String → ℝ → MeasurableSpace (ℕ × ℕ → ℝ)) :
+    ConcF wA (fun _ => 1) asm S gaussianEntries (fun N => ⌈N⌉₊) (fun _ _ _ => 1) onesCert := by
   have hms1 : ∀ N : ℝ, 1 ≤ N → ms ⌈N⌉₊ (fun _ => (1 : ℝ)) = 1 := fun N hN => by
-    have : (⌈N⌉₊ : ℝ) ≠ 0 := by have := hceil N hN; positivity
+    have : (⌈N⌉₊ : ℝ) ≠ 0 := by have := Nat.ceil_pos.mpr (by linarith : 0 < N); positivity
     simp [ms, this]
-  refine ⟨⟨_, _, _, _, _, _, fun _ => 1, fun N => N ^ (-1/2 : ℝ), fun N ω i j => ω (i, j), p, rfl, rfl, hp, hng, hf,
-    hcoh, hexec, hκ, hlaw, hpn, hsrc, sources_of_blocks coord_iIndep B hB, inferInstance, one_pos, one_pos, one_pos,
-    fun N _ => gaussRows_coords (fun _ i l => (i, l)) (fun i l l' h => Fin.ext (by simpa using h))
-      fun i hi l hl => hBp N i l hi hl, hbat, fun N hN hN0 => ?_⟩,
-    fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_, ?_⟩,
-      fun _ _ => measurable_const⟩⟩
-  · have hN' : 0 < N := by linarith
-    simp only [hfan, val_wwidth, val_one, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one, one_mul, one_pow,
-      le_refl, and_true, witnessConsts]
-    refine ⟨hceil N hN, Nat.le_ceil N, ?_, ?_⟩
-    · linarith [Nat.ceil_lt_add_one hN'.le]
-    · rw [← Real.rpow_natCast, ← Real.rpow_mul hN'.le]
-      norm_num
+  refine ⟨fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_, ?_⟩,
+    fun _ _ => measurable_const, fun _ _ => measurable_const⟩⟩
   · exact (integrable_const 1).congr (Filter.Eventually.of_forall fun _ => (hms1 N hN).symm)
   · simp only [onesCert, Option.some.injEq] at hl
     simp [← hl]
@@ -615,32 +626,40 @@ theorem freshGaussianLinear_gaussian (asm : String → Prop) {n : Node (ℕ × �
   · intro T hT
     simp [onesCert] at hT
 
-/-- The witness's source blocks: `W_h1` draws the coordinates `(i, j)`, `i, j < ⌈N⌉`; no other source draws. -/
+/-- The witnesses' source blocks: `W_h1` draws the rows below `⌈N⌉`, `W_h2` the next `⌈N⌉`, `input` (a random graph
+    input) the rest; no other source draws. -/
 def witnessBlocks (l : String) (N : ℝ) : Set (ℕ × ℕ) :=
-  if l = "W_h1" then {q | q.1 < ⌈N⌉₊ ∧ q.2 < ⌈N⌉₊} else ∅
+  if l = "W_h1" then {q | q.1 < ⌈N⌉₊} else if l = "W_h2" then {q | ⌈N⌉₊ ≤ q.1 ∧ q.1 < 2 * ⌈N⌉₊}
+  else if l = "input" then {q | 2 * ⌈N⌉₊ ≤ q.1} else ∅
 
 theorem witnessBlocks_disjoint (N : ℝ) (l l' : String) (h : l ≠ l') :
     Disjoint (witnessBlocks l N) (witnessBlocks l' N) := by
   unfold witnessBlocks
-  by_cases hl : l = "W_h1"
-  · subst hl
-    simp [Ne.symm h]
-  · simp [hl]
+  rw [Set.disjoint_left]
+  intro q hq hq'
+  split_ifs at hq hq' <;> subst_vars
+  all_goals first | exact h rfl | exact hq | exact hq' | (simp only [Set.mem_ofPred_eq] at hq hq'; omega)
+
+/-- The witnesses' source model: each source draws its block's coordinates (`sources_of_blocks`). -/
+@[instance_reducible]
+def witnessSrc (l : String) (N : ℝ) : MeasurableSpace (ℕ × ℕ → ℝ) := coordSigma (witnessBlocks l N)
+
+theorem witnessSrc_sources : Sources witnessSrc gaussianEntries :=
+  sources_of_blocks coord_iIndep witnessBlocks witnessBlocks_disjoint
 
 /-- **`freshGaussianLinear` is satisfiable on a growing ray**: on width `⌈N⌉` with iid Gaussian weights of variance
     `N^(-1)` drawn from `W_h1`'s block, the engine's `W_h1` op and an all-ones input (within `onesCert`), the
     precondition holds and the rule certifies the output. -/
 theorem freshGaussianLinear_witness (asm : String → Prop) :
-    freshGaussianLinear witnessConsts wA (fun _ => 1) asm (fun l N => coordSigma (witnessBlocks l N)) witnessNode
-        gaussianEntries ⟨[fun N => ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => ⌈N⌉₊) ∧
-      ConcF wA (fun _ => 1) asm (fun l N => coordSigma (witnessBlocks l N)) gaussianEntries (fun N => ⌈N⌉₊)
-        (fun _ _ _ => 1) onesCert ∧
+    freshGaussianLinear witnessConsts true wA (fun _ => 1) asm witnessSrc witnessNode gaussianEntries
+        ⟨[fun N => ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => ⌈N⌉₊) ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊) (fun _ _ _ => 1) onesCert ∧
       ∃ c, witnessNode.certify [onesCert] = some c := by
-  obtain ⟨hpre, hin⟩ := freshGaussianLinear_gaussian (n := witnessNode) asm witnessBlocks_disjoint
-    (fun N i j hi hj => by simp [witnessBlocks, hi, hj]) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  refine ⟨hpre, hin, ?_⟩
+  refine ⟨freshGaussianLinear_gaussian (n := witnessNode) asm witnessBlocks_disjoint
+    (fun N i j hi _ => by simp [witnessBlocks, hi]) rfl rfl rfl rfl rfl rfl rfl rfl rfl _, onesCert_conc asm _, ?_⟩
   have : ((forwardNode witnessNode.op.op witnessNode.op.inputs witnessNode.op.p witnessNode.op.ctx).rule
       [Exp.one]).isSome = true := by decide +kernel
-  exact Option.isSome_iff_exists.mp (by simpa [Node.certify, Node.rule, Node.fresh, witnessNode, onesCert] using this)
+  exact Option.isSome_iff_exists.mp (by
+    simpa [Node.certify, Node.rule, Node.fresh, witnessNode_src, onesCert] using this)
 
 end TensorEngine.AbsInt

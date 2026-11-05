@@ -28,14 +28,14 @@ structure OuterConsts where
   N0 : ℝ
 
 /-- The change constants of a linear op acting by an aligned update on its unchanged input, `C4` the update's
-    declared fourth-moment constant, `Q` the input's init fourth moment (`Law.q4`): upper `kHi b² √(Q C4)`, lower
-    `kLo a² (sLo² / D) lo_x` when `two`. -/
+    declared fourth-moment constant, `Q` the input's effective init fourth moment (`Cert.q4e`): upper
+    `kHi b² √(Q C4)`, lower `kLo a² (sLo² / D) lo_x` when `two`. -/
 noncomputable def linearOuterκΔ (CΔ : OuterConsts) (C4 : ℝ) (two : Bool) :
     UpdateDecl → List StepCert → ℝ × Option ℝ × ℝ
-  | _, [c] => match c.1.law.q4 with
+  | _, [c] => match c.1.q4e with
     | some Q => (CΔ.kHi * CΔ.b ^ 2 * √(Q * C4),
         if two then c.1.lo.map (CΔ.kLo * CΔ.a ^ 2 * (CΔ.sLo ^ 2 / CΔ.D) * ·) else none, max c.1.N0 CΔ.N0)
-    -- unreachable: at `needs = 4` `StepNode.missing` rejects an input without `q4`
+    -- unreachable: at `needs = 4` `StepNode.missing` rejects an input without `q4e`
     | none => (0, none, 0)
   | _, _ => (0, none, 0)
 
@@ -45,8 +45,8 @@ noncomputable def linearOuterκΔ (CΔ : OuterConsts) (C4 : ℝ) (two : Bool) :
     `x_s ≠ x0`), `δ` of any law and dependence on `x0` with `E ms(δ) E ms(x0) ≤ D N^(2 mu)`. -/
 def linearStepOuter (C : LinearConsts) (CΔ : OuterConsts) (two : Bool) : StepPrecond Ω :=
   fun A r asm S d n μ U ins od =>
-  ∃ j t σ m g p k st rk gu pg kf W C4, ins = [(j, t)] ∧
-    freshGaussianLinear C A r asm S n.toNode μ ⟨[t.dim], [t.v0]⟩ od ∧ t.vt = t.v0 ∧
+  ∃ j t σ m g p k st rk gu pg kf W C4 gauss, ins = [(j, t)] ∧
+    freshGaussianLinear C gauss A r asm S n.toNode μ ⟨[t.dim], [t.v0]⟩ od ∧ t.vt = t.v0 ∧
     n.op.p = some ⟨some σ, some m, g⟩ ∧ n.op.op.paramName = some p ∧ n.op.ctx.factor = some k ∧
     n.order = 2 ∧ n.needs = 4 ∧ d.moment p 4 = some (m, C4) ∧ structureOf n.op.op n.op.ctx.assumptions = pure st ∧
     rankOf n.op.op n.op.ctx.assumptions = pure rk ∧

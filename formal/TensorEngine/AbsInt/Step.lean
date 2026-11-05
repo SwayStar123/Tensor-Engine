@@ -26,11 +26,12 @@ def StepNode.rule (n : StepNode Ω) : VNode ChangeVal := changeNode n.op.op n.op
 
 /-- The first moment the node's change transfer needs that is missing (`none`: all present): every changed input's
     certificate is of order `needs` (an unchanged one is zero beyond its threshold), at order 4 every input's init
-    certificate has its fourth moment (`Law.q4`: a product with a change needs order 4 of each factor), and a live
-    parameter's update is declared at order `needs` with the engine's update exponent (`mu`). -/
+    certificate has an effective fourth moment (`Cert.q4e`: an order-4 transfer bounds a product of an init value with
+    a change, by Hölder `E[ms(x0) ms(U)] ≤ √(E ms(x0)²) √(E ms(U)²)`, so it reads each input's init fourth moment),
+    and a live parameter's update is declared at order `needs` with the engine's update exponent (`mu`). -/
 def StepNode.missing (d : UpdateDecl) (n : StepNode Ω) (cs : List StepCert) : Option String :=
   if cs.any fun c => c.2.changed && c.2.order != n.needs then some s!"{n.op.op.kind}: moment {n.needs} of an input"
-  else if n.needs = 4 && cs.any (·.1.law.q4.isNone) then some s!"{n.op.op.kind}: init moment 4 of an input"
+  else if n.needs = 4 && cs.any (·.1.q4e.isNone) then some s!"{n.op.op.kind}: init moment 4 of an input"
   else n.live.bind fun p => match d.moment p n.needs with
     | some (e, _) => if n.op.p.bind (·.mu) = some e then none else some s!"the declared update of {p} is not mu"
     | none => some s!"moment {n.needs} of the update of {p}"

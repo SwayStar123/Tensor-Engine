@@ -1,9 +1,9 @@
 /- Local soundness at step t of a linear op whose update is aligned with its unchanged input, under
    `Pre.linearStepOuter`: the init part from `Kinds/Linear.lean`; the change `kf U x0` has, row by row by
    Cauchy–Schwarz, `ms(Δy) ≤ kf² n_in² ms(x0) ms(U)`, with equality for an outer product `U = δ x0ᵀ`; Cauchy–Schwarz
-   in expectation with the declared fourth moment of `U` and the input's (its certificate's `q4`) gives the engine's shared channel
-   `mu + gain + factor + x` with the aligned gain (fan_in) from above; for the outer product `ms(U) = ms(δ) ms(x0)`, so
-   Cauchy–Schwarz `(E ms U)² ≤ E ms(δ) E[ms(x0) ms(U)]` with `δ`'s declared upper bound gives it from below. -/
+   in expectation with the declared fourth moment of `U` and the input's (its certificate's `q4e`) gives the engine's
+   shared channel `mu + gain + factor + x` with the aligned gain (fan_in) from above; for the outer product
+   `ms(U) = ms(δ) ms(x0)`, so Cauchy–Schwarz `(E ms U)² ≤ E ms(δ) E[ms(x0) ms(U)]` with `δ`'s declared upper bound gives it from below. -/
 import TensorEngine.AbsInt.Kinds.StepLinear
 import TensorEngine.AbsInt.Pre.StepAligned
 
@@ -73,16 +73,6 @@ theorem updateMs_outer {U : Update Ω} {p : String} {od n : ℝ → ℕ} {N : �
   rw [sq_abs, this]
   ring
 
-/-- Jensen per entry: the mean square squared is at most the fourth moment. -/
-theorem ms_sq_le (d : ℕ) (v : ℕ → ℝ) : ms d v ^ 2 ≤ (∑ j ∈ Finset.range d, v j ^ 4) / d := by
-  rcases Nat.eq_zero_or_pos d with rfl | h
-  · simp [ms]
-  have hs : (0 : ℝ) < d := by exact_mod_cast h
-  have hcs := Finset.sum_mul_sq_le_sq_mul_sq (Finset.range d) (fun j => v j ^ 2) fun _ => 1
-  simp only [mul_one, one_pow, Finset.sum_const, Finset.card_range, nsmul_eq_mul, ← pow_mul] at hcs
-  rw [ms, div_pow, div_le_div_iff₀ (by positivity) hs]
-  nlinarith
-
 omit [MeasurableSpace Ω] in
 /-- The update's mean square squared is at most its fourth moment. -/
 theorem updateMs_sq_le (U : Update Ω) (p : String) (N : ℝ) (ω : Ω) :
@@ -142,20 +132,21 @@ theorem update_action_ms {U : Update Ω} {p : String} {od n : ℝ → ℕ} {kf :
 
 /-- **A linear op with an aligned update at step t**, on an unchanged input `x0` (`Pre.linearStepOuter`): the change
     `kf U x0` has `E ms(Δy) ≤ kf² n_in² E[ms(x0) ms(U)] ≤ kf² n_in² √(E ms(x0)²) √(E dmom₄(U))
-    ≤ kf² n_in² √(Q C4) N^(2 val x + 2 val mu)` (`Q` the input certificate's `q4`) for any update with its declared fourth moment, so the shared channel
+    ≤ kf² n_in² √(Q C4) N^(2 val x + 2 val mu)` (`Q` the input certificate's `q4e`) for any update with its declared
+    fourth moment, so the shared channel
     `mu + gu + k + x` bounds it from above when `val fan_in ≤ val gu`. For the outer product `U = δ x0ᵀ` the first
     inequality is an equality and `E[ms(x0) ms(U)] ≥ (E ms U)² E ms(x0) / (D N^(2 val mu))` (Cauchy–Schwarz, `δ`'s
     declared bound), so with the aligned gain it is two-sided, with no almost-sure condition on `x0`. -/
 theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (two : Bool) :
     StepKindSound "linear" (Pre.linearStepOuter (Ω := Ω) C CΔ two) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, W, C4, rfl, hpre, hvt, hp, hpn,
-    hf, hord, hn4, hd4, hst, hrk, hug, hpg, hexec, hexT, hκΔ, hgu, htwo, hb⟩ hU - cs c hcs hm hc
+  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, W, C4, gauss, rfl, hpre, hvt, hp,
+    hpn, hf, hord, hn4, hd4, hst, hrk, hug, hpg, hexec, hexT, hκΔ, hgu, htwo, hb⟩ hU - cs c hcs hm hc
   obtain ⟨c0, f, ch, rfl, h0, -, -, he, hfr, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (linear_init_kindSound C A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (linear_init_kindSound C gauss A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
   refine ⟨by simpa using hinit, ?_⟩
-  -- the input's init fourth moment, present since `needs = 4`
-  obtain ⟨Q, hq4⟩ : ∃ Q, c0.1.law.q4 = some Q := by
-    cases hq : c0.1.law.q4 with
+  -- the input's effective init fourth moment, present since `needs = 4`
+  obtain ⟨Q, hq4⟩ : ∃ Q, c0.1.q4e = some Q := by
+    cases hq : c0.1.q4e with
     | none =>
       simp [StepNode.missing, hn4, hq] at hm
       split_ifs at hm
@@ -184,19 +175,10 @@ theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (tw
   set Y : ℝ → Ω → ℕ → ℝ := fun N ω => linearExec od t.dim kf (updateRows U p t.dim) N ω [t.v0 N ω]
   have hasm0 : ∀ s ∈ c0.1.stated, asm s := fun s hs => hasm s (stated_sub (List.subset_append_left _ _) s hs)
   obtain ⟨hxint, hxhold⟩ := h0.1 hasm0
-  obtain ⟨hxlaw, hxdeps⟩ := h0.2 hasm0
-  obtain ⟨d', v', _, _, _, _, _, _, _, p', hd', hv', -, -, -, -, -, -, -, -, hsrc, hS, hprob, -⟩ := hpre
-  simp only [List.cons.injEq, and_true] at hd' hv'
-  subst hd' hv'
-  -- the input's entries are measurable: a function of its tracked sources (tracked, as the own draw is fresh)
-  have hxe : ∀ N : ℝ, 1 ≤ N → ∀ l : Fin (t.dim N), AEStronglyMeasurable (fun ω => t.v0 N ω l) μ := by
-    obtain ⟨D, hD⟩ : ∃ D, c0.1.deps = some D := by
-      cases hD : c0.1.deps with
-      | none => simp [Node.fresh, hsrc, hD] at hfr
-      | some D => exact ⟨D, rfl⟩
-    rw [hD] at hxdeps
-    exact fun N hN l => ((measurable_pi_apply l).comp
-      ((hxdeps N hN).mono (iSup₂_le fun l _ => (hS N).1 l) le_rfl)).aestronglyMeasurable
+  obtain ⟨hxlaw, -, hxm⟩ := h0.2 hasm0
+  have hx4 := q4e_sound hxint hxhold hxm hxlaw
+  have hxe : ∀ N : ℝ, 1 ≤ N → ∀ l : Fin (t.dim N), AEStronglyMeasurable (fun ω => t.v0 N ω l) μ := fun N hN l =>
+    ((measurable_pi_apply l).comp (hxm N hN)).aestronglyMeasurable
   -- the change against `kf² n² E[ms(x0) ms(U)]`, integrable
   have key : ∀ N : ℝ, 1 ≤ N → c0.1.N0 ≤ N → CΔ.N0 ≤ N → Integrable (fun ω => ms (od N) (Y N ω)) μ ∧
       ∫ ω, ms (od N) (Y N ω) ∂μ ≤ kf N ^ 2 * (t.dim N : ℝ) ^ 2 *
@@ -207,7 +189,7 @@ theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (tw
           kf N ^ 2 * (t.dim N : ℝ) ^ 2 * ∫ ω, ms (t.dim N) (t.v0 N ω) * updateMs U p N ω ∂μ) := by
     intro N hN hNx hN0
     obtain ⟨hod, hsize, hmeas, -, -, hlow⟩ := hb N hN hN0
-    obtain ⟨hx2i, hx4⟩ := hxlaw.1 Q hq4 N hN hNx
+    obtain ⟨hx2i, hx4⟩ := hx4.1 Q hq4 N hN hNx
     obtain ⟨hU4i, hU4⟩ := hU p 4 m C4 hd4 N hN
     have hNp : 0 < N := by linarith
     have hUn := updateMs_nonneg U p N
