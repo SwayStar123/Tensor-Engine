@@ -1380,38 +1380,19 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
       number ≈ 1e4 in a 2x2 family; (d) validated response declarations are not yet consumed by the joint lr / beta
       rule with an executed-path regression (the default Gaussian `TrainingScale.innovations` derive Adam's).
 
-12. **Test runtime** (targets 5 / 15 / 5 min on 4 cores, no file over 3 min). Task 66 (same 4-core box, warm Lean):
-    full suite ≈ 60 → 44 min, fast tier 22 → 18.5 min, Lean differential set 0.5 min. Still CPU-bound. Profile of
-    the full suite (py-spy, 11.2k CPU-s sampled): `derive*` 42 % (rule evaluation 14, HiGHS 9, exact LP 7, rest of
-    solve 11), torch execution 18, the rulecheck corpus build 10, TP limit 6, test code / numpy / pytest 25. Open,
-    ranked engine-side plan (inclusive, overlapping shares of derive CPU; savings estimated):
-    1. Rule evaluation (~300-400 s): `rulelang.semantics.evaluate` (16 %) and `rule_memo.delta_terms` (15 %), ~200k
-       evaluations per derivation; compile each rule tree to closures once (same `Fraction` operations and order).
-    2. Desiderata case split (~300-500 s): `desiderata.split` 27 %, per-branch lexicographic solves each building a
-       fresh `Highs` and row forms; reuse one model across branches, prune branches containing a known-infeasible set.
-    3. Couplings (~200-400 s): `_couplings` 30 % (`parametric_explore` 538 s, `_components` 374 s); profile first.
-    4. Propagation re-sweeps (~150-300 s): `derive_propagation` / `built_parts` 10 %, one sweep per contraction.
-    HiGHS itself is many small solves (52k on the 35-cell grid alone) and only falls with fewer of them;
-    `presolve="off"` is slower, and
-    fewer certification stages would change the output.
-    Not done: a derivation memo. Same-process repeats are 20 % of derive CPU, but a hit can't be keyed soundly (123
-    test files patch engine rules; `derive` writes 17 ContextVars and may refresh the caller's graph); the safe part
-    (~515 CPU-s) is a dozen test call sites for `tests.cached.copied`. A cross-process cache needs a serialisable
-    `Derivation` (ParameterMap lambdas, fx Nodes, the desiderata closure).
-    Files over 3 min (`file_times.json`; durations under load vary ±20 %) and why: `test_lipschitz` (451 s:
-    Monte-Carlo bound checks executing torch steps in the harness), `test_frontier_replicas_deepseek_v41_muon` (387 s:
-    two full replica derivations, items 1-4), `test_conformance` (369 s: 62 % torch execution), `test_claims_blocks`
-    (272 s: `torch.randn` draws of the numeric claim checks); `test_rule_findings_grid` sits near 180 s (35
-    derivations under patched rules, items 1-4). Also open:
-    the corpus build (~900-1000 CPU-s) and `helper_only[contains]` (~140 s: two rule evaluations per linear call in a
-    witness search that can't succeed, flat interpreter profile); `test_tp_particle_level` (5440 `LimitModel` runs of
-    flat series
-    bookkeeping) and `_radial`'s nested jvp per Taylor degree; `coord_check_axes` / `hdit_jupiter` /
-    `damping_regime` (HDiT and replica derivation time, items 1-4). `--changed-since` selects nearly every test file for
-    an engine edit (imports inside functions tie the engine's modules together, and conftest reaches the corpus
-    builder). Harness: `_SharedCopies` detects changes one
-    container level deep; `--shard` reads shared-build readers off each machine's collection (a skipped file is a
-    usage error).
+12. **Test runtime** (targets 5 / 15 / 5 min on 4 cores, no file over 3 min; task 66 left full 47 min, fast 16 min,
+    Lean differential 0.5 min). CPU-bound; open, largest first (profile and estimates: PR #115):
+    - Rule evaluation in `derive` (14 % of suite CPU): ~200k tree evaluations per derivation; compile rules to closures.
+    - The desiderata case split: a fresh `Highs` model and row forms per branch; reuse one, prune known-infeasible sets.
+    - `_couplings` (`parametric_explore`, `_components`): not yet profiled finely.
+    - Propagation re-sweeps: one graph sweep per contraction in `derive_propagation`.
+    - Derivation memo: unsound as a library cache (tests patch engine rules; `derive` writes ContextVars); a dozen
+      test call sites could share via `tests.cached.copied` (~515 CPU-s).
+    - The rulecheck corpus build (~900-1000 CPU-s) and `helper_only[contains]` (a witness search that can't succeed).
+    - `test_tp_particle_level`: 5440 `LimitModel` runs of series bookkeeping; `_radial` nests one jvp per Taylor degree.
+    - Files over 3 min: `test_lipschitz` and `test_conformance` (torch execution), `deepseek_v41_muon` (two replica
+      derivations), `test_claims_blocks` (`torch.randn` draws).
+    - `--changed-since` selects nearly every file for an engine edit (imports inside functions).
 
 13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
     - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.
