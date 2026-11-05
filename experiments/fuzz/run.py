@@ -347,6 +347,41 @@ def sweep(seeds, optimizers, out: Path, *, workers: int = 1, only_axes=None, bud
 
 # ----- the summary -------------------------------------------------------------------------------------------------
 
+def coarse_key(key: tuple) -> tuple:
+    """The triage group of a `mismatch_key`: (quantity, sign of X, axis)."""
+    return key[0], key[4], key[6]
+
+
+def findings(mismatches: dict) -> dict:
+    """Mismatch groups merged at `coarse_key`, each with the recipe of its most frequent shrunk member."""
+    merged = defaultdict(list)
+    for key, g in mismatches.items():
+        merged[coarse_key(key)].append((key, g))
+    out = {}
+    for coarse, members in merged.items():
+        occ = [o for _, g in members for o in g["occurrences"]]
+        dev = [o["deviation"] for o in occ if o["deviation"] is not None]
+        shrunk = [(len(g["occurrences"]), key, g["shrunk"]) for key, g in members if g["shrunk"] is not None]
+        best = max(shrunk, key=lambda t: t[0], default=None)
+        out[coarse] = {"fine": sorted(map(str, (k for k, _ in members))), "count": len(occ),
+                       "op_kinds": sorted({str(k[1]) for k, _ in members}),
+                       "optimizers": sorted({k[5] for k, _ in members}), "steps": sorted({k[2] for k, _ in members}),
+                       "seeds": sorted({o["seed"] for o in occ}),
+                       "x_range": (min(dev), max(dev)) if dev else None,
+                       "half_width": max((o["half_width"] for o in occ if o["half_width"] is not None), default=None),
+                       "recipe_of": None if best is None else best[1], "recipe": None if best is None else best[2]}
+    return out
+
+
+def clusters(mismatches: dict) -> dict:
+    """Per recipe seed, its fired (quantity, op kind, axis) set with the optimizers it fired under."""
+    out = defaultdict(lambda: defaultdict(set))
+    for key, g in mismatches.items():
+        for seed in {o["seed"] for o in g["occurrences"]}:
+            out[seed][(key[0], str(key[1]), key[6])].add(key[5])
+    return {seed: {k: sorted(v) for k, v in sorted(fired.items())} for seed, fired in sorted(out.items())}
+
+
 def _tp_key(v: gate.Verdict) -> tuple:
     """The `tp.compare` row a gate quantity corresponds to (TP counts forward and gradients at step 0)."""
     quantity, step = {"forward": ("forward", 0), "grad": ("grad", 0)}.get(v.quantity, (v.quantity, v.step))
@@ -410,6 +445,7 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
                                         "name": v.name, "step": v.step, "engine": v.engine,
                                         "measured": v.measured, "deviation": v.deviation,
                                         "half_width": v.half_width, "reason": v.reason, "tp": tp})
+    mismatches = {k: {"occurrences": g, "shrunk": shrunk.get(json.dumps(["mismatch", *k]))} for k, g in groups.items()}
     tp_status = Counter((t["optimizer"], t["status"]) for r in records for t in r["tp"])
     tp_rows = Counter((t["optimizer"], row["kind"] or "agree") for r in records for t in r["tp"]
                       for row in t.get("rows", []))
@@ -437,8 +473,7 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
                          "shrunk": shrunk.get(json.dumps(["refusal", *k]))} for k, f in families.items()},
         "runs": dict(runs), "run_errors": dict(run_errors), "verdicts": {v: counts[v] for v in VERDICTS},
         "uncalibrated": {v: uncalibrated[v] for v in VERDICTS},
-        "mismatches": {k: {"occurrences": g, "shrunk": shrunk.get(json.dumps(["mismatch", *k]))}
-                       for k, g in groups.items()},
+        "mismatches": mismatches, "findings": findings(mismatches), "clusters": clusters(mismatches),
         "tp_status": dict(tp_status), "tp_rows": dict(tp_rows), "tp_no_width": dict(tp_no_width),
         "tp_not_run": dict(tp_reasons), "tp_real": dict(tp_real),
     }
@@ -470,6 +505,20 @@ def format_summary(s: dict) -> str:
     lines += [f"  run {st} x{n}: {fam[:300]}" for (st, fam), n in sorted(s["run_errors"].items())]
     lines.append("verdicts: " + ", ".join(f"{v} {n}" for v, n in s["verdicts"].items())
                  + " (on uncalibrated axes: " + ", ".join(f"{v} {n}" for v, n in s["uncalibrated"].items()) + ")")
+    lines.append(f"findings: mismatch groups merged at (quantity, sign of X, axis), {len(s['findings'])} of "
+                 f"{len(s['mismatches'])} fine groups:")
+    for coarse, f in sorted(s["findings"].items(), key=lambda kv: -kv[1]["count"]):
+        x = f["x_range"]
+        lines.append(f"  {coarse}: x{f['count']} in {len(f['fine'])} fine groups, seeds {f['seeds']}")
+        lines.append(f"    op kinds {f['op_kinds']}; optimizers {f['optimizers']}; steps {f['steps']}"
+                     + ("" if x is None else f"; X {x[0]:+.2f}..{x[1]:+.2f} (+- up to {f['half_width']:.2f})"))
+        lines.append("    recipe of " + ("(not shrunk)" if f["recipe"] is None else f"{f['recipe_of']}:"))
+        if f["recipe"] is not None:
+            lines += _shrunk_text(f["recipe"])
+    lines.append("per recipe seed, fired (quantity, op kind, axis) with optimizers:")
+    for seed, fired in s["clusters"].items():
+        lines.append(f"  seed {seed}: " + "; ".join(f"{k} {o}" for k, o in fired.items()))
+    lines.append("detail (kept after the findings: the 7-field key is what shrinking and the shrink records use)")
     lines.append(f"mismatch groups {gate.FIRES} (quantity, op kind, step, verdict, sign of X, optimizer, axis; axes "
                  f"outside {sorted(s['axes'])} uncalibrated):")
     for key, g in sorted(s["mismatches"].items(), key=lambda kv: -len(kv[1]["occurrences"])):

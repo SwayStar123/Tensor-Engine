@@ -123,6 +123,15 @@ def test_summary_is_consistent_with_the_records(swept):
         mismatched = Counter(run.mismatch_key(v, r["op_kinds"], x["optimizer"], x["axis"])
                              for r, x, v in verdicts if v.verdict in gate.FIRES)
         assert {k: len(g["occurrences"]) for k, g in s["mismatches"].items()} == mismatched
+        coarse = run.findings(s["mismatches"])
+        assert s["findings"] == coarse
+        by_coarse = Counter()
+        for k, n in mismatched.items():
+            by_coarse[run.coarse_key(k)] += n
+        assert {k: f["count"] for k, f in coarse.items()} == by_coarse
+        fine = [k for f in coarse.values() for k in f["fine"]]
+        assert sorted(fine) == sorted(map(str, mismatched)) and len(fine) == len(set(fine))
+        assert {seed for f in coarse.values() for seed in f["seeds"]} == set(s["clusters"])
         families = Counter((o["status"], o["family"]) for r in records for o in r["outcomes"]
                            if o["status"] != "derived")
         assert {k: f["count"] for k, f in s["families"].items()} == families
@@ -131,6 +140,8 @@ def test_summary_is_consistent_with_the_records(swept):
         assert f"seeds {len(records)}; gate band {judge.tolerance}" in text and f"config {s['config']}" in text
         assert "verdicts: " + ", ".join(f"{k} {n}" for k, n in s["verdicts"].items()) in text
         assert all(f"{status}] x{f['count']} seeds" in text for (status, _), f in s["families"].items())
+        assert all(f"  {c}: x{f['count']} in {len(f['fine'])} fine groups" in text for c, f in coarse.items())
+        assert all(f"  seed {seed}: " in text for seed in s["clusters"])
         assert all(f"  {key}: x{len(g['occurrences'])} in seeds" in text for key, g in s["mismatches"].items())
         assert "TP rows: " + ", ".join(f"{o}/{k} {n}" for (o, k), n in sorted(s["tp_rows"].items())) in text
         assert s["tp_rows"] == Counter((t["optimizer"], row["kind"] or "agree") for r in records for t in r["tp"]
