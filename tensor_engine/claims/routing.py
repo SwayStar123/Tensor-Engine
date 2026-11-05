@@ -21,9 +21,7 @@ from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Routing"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
-                                 "Mathlib.Probability.Distributions.Gaussian.Real",
-                                 "Mathlib.Probability.Independence.Basic")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ROUTE_NORMALIZER = Claim(

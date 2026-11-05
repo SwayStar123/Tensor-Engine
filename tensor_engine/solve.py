@@ -3306,14 +3306,16 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
            injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None,
-           sweeps: int = MAX_STREAM_ITERATIONS):
+           sweeps: int | None = None):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
     tensors besides the parameters' updates (`provenance.built_parts`). ``forward``: init scales to read instead of
-    propagating them (`state`). ``like``: see `_EvalContext`. ``sweeps``: the most rounds and sweeps per round. Returns
+    propagating them (`state`). ``like``: see `_EvalContext`. ``sweeps``: the most rounds and sweeps per round (default
+    `MAX_STREAM_ITERATIONS`, read at the call). Returns
     the evaluation context (with its issues and deviations), forward scales, changes per channel and the streams'
     changes."""
+    sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     flows = copies.flows(graph)
     deviations = {(t, f.axis): ONE if t.producer is None else None
                   for f in flows for t in graph.tensors.values() if t.name in f.tensors}
@@ -3333,8 +3335,9 @@ def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumption
 
 def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
                    injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None,
-                   like=None, sweeps: int = MAX_STREAM_ITERATIONS):
+                   like=None, sweeps: int | None = None):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their fixed point."""
+    sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
     weak = _unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
@@ -3798,7 +3801,7 @@ def _reach(d: Derivation, axis: str) -> dict:
     return {key: tuple(found) for key, found in out.items()}
 
 
-def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int = MAX_STREAM_ITERATIONS):
+def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None = None):
     """({(forward or delta, tensor): slope, None: no change}, whether it settled within ``sweeps``) of the sweep of a
     derivation on its ray (``along``, `provenance.along_axis`) under ``probe`` (`_PROBE`). Each sweep has its own rule
     memo, even inside another scope: the probe changes the rules' readings, and one memo kept across the probes
