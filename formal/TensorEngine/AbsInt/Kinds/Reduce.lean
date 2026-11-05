@@ -126,7 +126,7 @@ theorem positionReduce_kindSound (C : ReduceConsts) :
       rfl lo_map (fun _ => mul_pos hkLo hcK) fun N hN hN0 => ?_
     obtain ⟨hKl, hKu, hkl, hku⟩ := hb N hN ((le_max_right _ _).trans hN0)
     have hN' : 0 < N := by linarith
-    refine ⟨by rw [(reduce_ems (hL2 N hN ((le_max_left _ _).trans hN0))).2 (hor N hN), mul_assoc], by
+    refine ⟨by rw [(reduce_ems (hL2 N hN ((le_max_left _ _).trans hN0))).2 (hor N hN ((le_max_right _ _).trans hN0)), mul_assoc], by
       rw [← Real.rpow_add hN', ← Real.rpow_add hN']; ring_nf, ems_nonneg μ d v N, Real.rpow_nonneg hN'.le _,
       by positivity, ?_, fun _ => ?_⟩
     · calc kf N ^ 2 * K N ≤ C.kHi * N ^ (2 * val A r k) * (C.CK * N ^ val A r s) :=

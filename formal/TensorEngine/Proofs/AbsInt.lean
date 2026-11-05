@@ -2,15 +2,13 @@
    `tensor_engine/claims/absint.py`): the composition theorem and the per-kind obligations proved in `AbsInt/Kinds/`. -/
 import TensorEngine.AbsInt.Kinds.ActMore
 import TensorEngine.AbsInt.Kinds.AddMore
+import TensorEngine.AbsInt.Kinds.ElementwiseWitness
 import TensorEngine.AbsInt.Kinds.Mix
 import TensorEngine.AbsInt.Kinds.MixWitness
-import TensorEngine.AbsInt.Kinds.Product
 import TensorEngine.AbsInt.Kinds.Sinkhorn
-import TensorEngine.AbsInt.Kinds.Softmax
 import TensorEngine.AbsInt.Kinds.StepProduct
 import TensorEngine.AbsInt.Kinds.StepProductWitness
 import TensorEngine.AbsInt.Kinds.StepShapeMore
-import TensorEngine.AbsInt.Kinds.StepShapeMoreWitness
 import TensorEngine.Generated.AbsInt
 
 namespace TensorEngine

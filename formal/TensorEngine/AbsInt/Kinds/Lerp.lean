@@ -2,10 +2,11 @@
    own fresh centred weight (`Pre.lerpOrthogonal`): for orthogonal inputs `E ms = E ms(a) + E w² (E ms(a) + E ms(b))`,
    LERP_FORWARD's three terms (`within_terms`), otherwise three times their upper constants; by a deterministic
    weight, upper only (`Pre.lerpDeterministic`). Witnesses: `Kinds/OrthWitness.lean`. -/
-import TensorEngine.AbsInt.Kinds.Linear
 import TensorEngine.AbsInt.Moments
+import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Lerp
 import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
 
 namespace TensorEngine.AbsInt
 

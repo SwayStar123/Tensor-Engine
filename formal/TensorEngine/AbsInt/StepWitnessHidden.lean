@@ -4,7 +4,6 @@
    independent), runs to a known, changed, two-sided Θ(1) value with every hypothesis of `absint_step_of_kinds`
    discharged: the lower bound holds with no almost-sure condition on `x0`. -/
 import TensorEngine.AbsInt.StepWitness
-import TensorEngine.AbsInt.Witness
 import TensorEngine.Proofs.CLT.HomogeneousRelu
 import TensorEngine.Proofs.Composition.Lemmas
 

@@ -71,6 +71,17 @@ theorem indepFun_of_disjoint {S : String → ℝ → MeasurableSpace Ω} {μ : M
   rw [IndepFun_iff_Indep]
   exact indep_of_indep_of_le ((hS N).2 {l | l ∈ Da} {l | l ∈ Db} (Set.disjoint_left.mpr hD)) hf.comap_le hg.comap_le
 
+/-- A function of source `p` and one of the sources `D ∌ p` are independent (`indepFun_of_disjoint`, `[p]`). -/
+theorem indepFun_of_sources {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} (hS : Sources S μ) {N : ℝ}
+    {p : String} {D : List String} (hp : p ∉ D) {β γ : Type*} [MeasurableSpace β] [MeasurableSpace γ] {f : Ω → β}
+    {g : Ω → γ} (hf : Measurable[S p N] f) (hg : Measurable[⨆ l ∈ D, S l N] g) : IndepFun f g μ :=
+  indepFun_of_disjoint hS (Da := [p]) (by simpa using hp)
+    (hf.mono (le_iSup₂ (f := fun l (_ : l ∈ [p]) => S l N) p (List.mem_singleton_self p)) le_rfl) hg
+
+/-- `ms` is the executed `Ops.meanSquare` of the first `d` entries. -/
+theorem ms_eq_meanSquare (d : ℕ) (v : ℕ → ℝ) : ms d v = Ops.meanSquare d (fun i : Fin d => v i) := by
+  rw [Ops.meanSquare_eq, ms, Finset.sum_range]
+
 /-- An entry of a certified tensor (with the certificate's integrable mean square, measurable entries) is in L². -/
 theorem memLp_entry {μ : Measure Ω} {d : ℕ} {v : Ω → ℕ → ℝ} (hms : Integrable (fun ω => ms d (v ω)) μ)
     (hm : Measurable fun ω (j : Fin d) => v ω j) {j : ℕ} (hj : j < d) : MemLp (fun ω => v ω j) 2 μ :=

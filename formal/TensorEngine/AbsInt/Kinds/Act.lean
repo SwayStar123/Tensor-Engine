@@ -445,14 +445,4 @@ noncomputable def identityMoments : ActMoments "identity" where
     exact ⟨one_pos, fun ρ _ _ => lower_of_pointwise zero_le_one
       (fun v => by simp [integral_sq_gaussianReal_zero]) ρ⟩
 
-/-- `Pre.actExec w` is satisfiable for every witness and sources: an act node on the coordinates of a standard
-    Gaussian vector of width `⌈N⌉` (`ω : ℕ → ℝ`, entry `i` = `ω i`). -/
-theorem actExec_witness {fn : String} (w : ActMoments fn) (A : Finset String) (r : String → ℝ)
-    (asm : String → Prop) (S : String → ℝ → MeasurableSpace (ℕ → ℝ)) :
-    ∃ (n : Node (ℕ → ℝ)) (ins : Inputs (ℕ → ℝ)) (od : ℝ → ℕ), n.op.op.kind = "act" ∧
-      actExec w A r asm S n (Measure.infinitePi fun _ => gaussianReal 0 1) ins od :=
-  ⟨⟨⟨{ kind := "act", fn := fn }, [0], none, {}⟩, fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i), actκ w,
-    actLaw w, fun _ => none⟩, ⟨[fun N => ⌈N⌉₊], [fun _ ω i => ω i]⟩, fun N => ⌈N⌉₊, rfl, _, _, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl⟩
-
 end TensorEngine.AbsInt

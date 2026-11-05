@@ -5,7 +5,6 @@
    shared channel `mu + gain + factor + x` with the aligned gain (fan_in) from above; for the outer product
    `ms(U) = ms(δ) ms(x0)`, so Cauchy–Schwarz `(E ms U)² ≤ E ms(δ) E[ms(x0) ms(U)]` with `δ`'s declared upper bound gives it from below. -/
 import TensorEngine.AbsInt.Kinds.StepLinear
-import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.StepAligned
 
 namespace TensorEngine.AbsInt

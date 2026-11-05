@@ -419,6 +419,28 @@ theorem grouped_batched_witness (asm : String → Prop) :
     refine ⟨_, by simp only [Node.certify, hfr, ↓reduceIte]; exact congrArg (Option.map _) he, ?_⟩
     simp [Cert.of, groupedWitness, linearκ, gaussRowCert]
 
+/-- A broadcast grouped op with `W_h1`'s scales: `witnessNode` of kind `grouped`. -/
+noncomputable def groupedFreshWitness : Node (ℕ × ℕ → ℝ) :=
+  { witnessNode with op := { witnessNode.op with op := { witnessNode.op.op with kind := "grouped" } } }
+
+/-- **`freshGaussianLinear` is satisfiable for `grouped`, two-sided**: `groupedFreshWitness` with iid Gaussian weights
+    of variance `N^(-1)` from `W_h1`'s block on `⌈N⌉` iid N(0, N²) input entries (width¹, from the `input` block) is
+    certified at exponent width¹ with constants `(1, 2)`. -/
+theorem grouped_fresh_witness (asm : String → Prop) :
+    freshGaussianLinear witnessConsts true wA (fun _ => 1) asm witnessSrc groupedFreshWitness gaussianEntries
+        ⟨[wdim], [gaussRow 0 fun N => N]⟩ wdim ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun N => N) (gaussRowCert (Mlp2.width 1)) ∧
+      ∃ c, groupedFreshWitness.certify [gaussRowCert (Mlp2.width 1)] = some c ∧ c.exp = Mlp2.width 1 ∧ c.hi = 2 ∧
+        c.lo = some 1 := by
+  refine ⟨freshGaussianLinear_gaussian (n := groupedFreshWitness) asm witnessBlocks_disjoint
+    (fun N i j hi _ => by simp [witnessBlocks, hi]) rfl rfl rfl rfl rfl rfl rfl rfl rfl _,
+    gaussRow_conc asm 0 (fun N _ => width_sq N) fun _ hN => wdim_pos hN, ?_⟩
+  have h : groupedFreshWitness.rule.rule [(gaussRowCert (Mlp2.width 1)).exp] = some (Mlp2.width 1) := by
+    decide +kernel
+  have hfr : groupedFreshWitness.fresh [gaussRowCert (Mlp2.width 1)] = true := by decide +kernel
+  refine ⟨_, by rw [Node.certify]; simp only [hfr, ↓reduceIte, List.map_cons, List.map_nil]; rw [h]; rfl, ?_⟩
+  simp [Cert.of, groupedFreshWitness, witnessNode, linearκ, witnessConsts, gaussRowCert]
+
 /-- A short convolution, parameter `W_h1` (σ = width^(-1/2), a fixed kernel), reading tensor 0. -/
 def shortconvWitnessOp : FOp :=
   ⟨{ kind := "shortconv", fn := "-", paramName := some "W_h1", kernel := some Exp.one, normKind := "-",
@@ -497,14 +519,20 @@ noncomputable def lookupWitness : Node (ℕ × ℕ → ℝ) where
     definition, so it stays deterministic. -/
 def oneHot (l : ℕ) : ℝ := if l = 0 then 1 else 0
 
-/-- **A lookup satisfies `freshGaussianLinear`**, two-sided: the one-hot `e_0` of a fixed vocabulary of 2 (exact
-    mean square 1/2) read by `lookupWitness` meets the precondition (the rule reads fan-in N^0, so the vocabulary
-    bounds are `[2, 2]`), and the rule certifies the output (exponent width^(-1/2)) with a lower constant. -/
-theorem lookup_witness (asm : String → Prop) :
+/-- **`freshGaussianLinear` is satisfiable on both of its branches**: the dense one (`freshGaussianLinear_witness`)
+    and a lookup, two-sided: the one-hot `e_0` of a fixed vocabulary of 2 (exact mean square 1/2) read by
+    `lookupWitness` meets the precondition (the rule reads fan-in N^0, so the vocabulary bounds are `[2, 2]`), and
+    the rule certifies the output (exponent width^(-1/2)) with a lower constant. -/
+theorem linear_fresh_witness (asm : String → Prop) :
+    (freshGaussianLinear witnessConsts true wA (fun _ => 1) asm witnessSrc witnessNode gaussianEntries
+        ⟨[fun N => ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => ⌈N⌉₊) ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊) (fun _ _ _ => 1) onesCert ∧
+      ∃ c, witnessNode.certify [onesCert] = some c) ∧
     freshGaussianLinear ⟨2, 2, 1, 1, 1, 1, 1⟩ true wA (fun _ => 1) asm witnessSrc lookupWitness gaussianEntries
         ⟨[fun _ => 2], [fun _ _ => oneHot]⟩ (fun N => ⌈N⌉₊) ∧
       ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun _ => 2) (fun _ _ => oneHot) (constCert (1/2) (1/2)) ∧
       ∃ c, lookupWitness.certify [constCert (1/2) (1/2)] = some c ∧ c.lo = some 1 := by
+  refine ⟨freshGaussianLinear_witness asm, ?_⟩
   refine ⟨⟨_, _, Mlp2.width (-1/2), Exp.one, _, _, fun _ => 1, fun N => N ^ (-1/2 : ℝ), _, "W_h1", rfl, rfl, rfl,
     rfl, rfl, rfl, rfl, rfl, rfl, rfl, witnessSrc_sources, inferInstance, by norm_num, one_pos, one_pos,
     ⟨fun N ω i l => ω (i, l), rfl, fun N _ => gaussRows_coords (fun _ i l => (i, l))

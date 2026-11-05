@@ -315,6 +315,17 @@ theorem outMeas_one {d od : ℝ → ℕ} {x out : ℝ → Ω → ℕ → ℝ}
       Measurable[m] fun ω (j : Fin (od N)) => out N ω j) : OutMeas [(d, x)] od out :=
   fun N m hx => h N m (hx _ (List.mem_singleton_self _))
 
+omit [MeasurableSpace Ω] in
+/-- Output entries that are input entries are a measurable function of them. -/
+theorem outMeas_pass {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ}
+    (hent : ∀ N : ℝ, ∀ i < od N, ∃ j < d N, ∀ ω, w N ω i = v N ω j) : OutMeas [(d, v)] od w :=
+  outMeas_one fun N _ hv => by
+    choose! J hJ using hent N
+    refine measurable_pi_iff.mpr fun i => ?_
+    obtain ⟨hj, hl⟩ := hJ i i.2
+    rw [show (fun ω => w N ω i) = fun ω => v N ω (J i) from funext hl]
+    exact (measurable_pi_apply (⟨J i, hj⟩ : Fin (d N))).comp hv
+
 /-- **A node computing a measurable function of its inputs** (`OutMeas`) has the non-law facts: its sources contain
     its inputs' (whatever its own draws), and its entries are measurable since theirs are. -/
 theorem Node.facts_of_outMeas (n : Node Ω) {cs : List Cert} {ins : List ((ℝ → ℕ) × (ℝ → Ω → ℕ → ℝ))}
@@ -341,6 +352,20 @@ theorem Node.facts_of_outMeas (n : Node Ω) {cs : List Cert} {ins : List ((ℝ �
     obtain ⟨D, hD, hsub⟩ := Node.deps_sub hX c hc
     rw [hD] at hd
     exact measurable_deps_mono hsub (hd N hN)
+
+/-- **Facts of a transfer whose output entries are input entries** with the input's entry fourth moments and moment
+    facts (`hlaw`), the node's sources. -/
+theorem facts_pass {A : Finset String} {r : String → ℝ} {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω}
+    {μ : Measure Ω} {n : Node Ω} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {c0 c : Cert} (h0 : Facts A r asm S μ d v c0)
+    (hm4 : ∀ N ω, ms4 (od N) (w N ω) = ms4 (d N) (v N ω))
+    (hent : ∀ N : ℝ, ∀ i < od N, ∃ j < d N, ∀ ω, w N ω i = v N ω j) (hval : val A r c.exp = val A r c0.exp)
+    (hN0 : c0.N0 ≤ c.N0) (hlaw : c.law = { c0.law with rows := none }) (hst : ∀ s ∈ c0.stated, s ∈ c.stated)
+    (hdeps : c.deps = n.deps [c0]) : Facts A r asm S μ od w c := by
+  intro hasm
+  obtain ⟨hl, hd, hm⟩ := h0 fun s hs => hasm s (hst s hs)
+  rw [hdeps]
+  exact ⟨by rw [hval, hlaw]; exact lawHolds_pass hm4 hent hN0 hl,
+    n.facts_of_outMeas (outMeas_pass hent) (.cons ⟨hd, hm⟩ .nil)⟩
 
 /-- A certificate's stated assumptions include those of the inputs it is built from. -/
 theorem stated_sub {st l l' : List String} (h : l ⊆ l') : ∀ s ∈ l, s ∈ (st ++ l').eraseDups := fun _ hs =>

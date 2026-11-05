@@ -33,15 +33,15 @@ noncomputable def reduceExec (K od d : ℝ → ℕ) (ix : ∀ N, Fin (K N) × Fi
 
 /-- Position reduce at init on the ray `(A, r)`: the node reads one tensor (size `d`, entries `v`), has no
     pretrained part, reduces `size = s` positions with multiplier exponent `k`, and runs `reduceExec` over a bijection
-    `ix` of (position, output entry) onto the input's entries; given the node's stated assumptions, the positions of
-    each output entry are pairwise orthogonal in L² at every `N ≥ 1`; beyond `C.N0` the count `K` is within
+    `ix` of (position, output entry) onto the input's entries; beyond `C.N0`: given the node's stated assumptions,
+    the positions of each output entry are pairwise orthogonal in L², the count `K` is within
     `[cK, CK] N^(val s)` and `kf²` within `[kLo, kHi] N^(2 val k)` (lower constants positive). Constants `reduceκ C`,
     no law fact. -/
 def positionReduceOrthogonal (C : ReduceConsts) : Precond Ω := fun A r asm _ n μ ins od =>
   ∃ d v K ix kf s k, ins.dims = [d] ∧ ins.vals = [v] ∧ pretrainedShape n.op.p = false ∧ n.op.op.size = some s ∧
     n.op.ctx.factor = some k ∧ n.exec = reduceExec K od d ix kf ∧ n.κ = reduceκ C ∧ n.law = (fun _ => {}) ∧
     0 < C.cK ∧ 0 < C.kLo ∧
-    ((∀ s ∈ n.stated, asm s) → ∀ N : ℝ, 1 ≤ N → ∀ (i : Fin (od N)) (p q : Fin (K N)), p ≠ q →
+    ((∀ s ∈ n.stated, asm s) → ∀ N : ℝ, 1 ≤ N → C.N0 ≤ N → ∀ (i : Fin (od N)) (p q : Fin (K N)), p ≠ q →
       ∫ ω, v N ω (ix N (p, i)) * v N ω (ix N (q, i)) ∂μ = 0) ∧
     ∀ N : ℝ, 1 ≤ N → C.N0 ≤ N →
       C.cK * N ^ Exp.val A r s ≤ K N ∧ (K N : ℝ) ≤ C.CK * N ^ Exp.val A r s ∧

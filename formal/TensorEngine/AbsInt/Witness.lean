@@ -7,6 +7,7 @@
 import TensorEngine.AbsInt.Kinds.Act
 import TensorEngine.AbsInt.Kinds.Add
 import TensorEngine.AbsInt.Kinds.Linear
+import TensorEngine.AbsInt.Kinds.Shape
 
 namespace TensorEngine.AbsInt
 
@@ -65,6 +66,26 @@ noncomputable def witnessNodes : List (Node WΩ) :=
   [witnessNode, actAt reluMoments "h1" 1, quarterNode, addNode, scaleNode, w2Node, actAt tanhMoments "h2" 6]
 
 noncomputable def hidden (N : ℝ) (ω : WΩ) : ℕ → ℝ := witnessNode.exec N ω [fun _ => 1]
+
+/-- `W_h1`'s init output: Θ(1) with constants `[1, 2]`, fourth moment 12, Gaussian-mixture entries of moment ratio 2,
+    a function of `W_h1`. -/
+def linOut : Cert := ⟨Exp.one, 2, some 1, 1, [], { m4 := some 12, gmix := some 2 }, some ["W_h1"]⟩
+
+/-- `W_h1` on the all-ones input certifies `linOut`. -/
+theorem linOut_certify : witnessNode.certify [onesCert] = some linOut := by
+  have h1 : witnessNode.rule.rule [Exp.one] = some Exp.one := by decide +kernel
+  have hs1 : witnessNode.stated = [] := by decide
+  simp only [Node.certify, List.map_cons, List.map_nil, onesCert, h1, hs1, Option.map_some]
+  norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e,
+    Mlp2.linear, GOp.toFOp, List.eraseDups_cons, List.eraseDups_nil, witnessNode, Pre.linearκ, Pre.linearLaw,
+    witnessConsts, linOut]
+
+/-- `W_h1`'s output lies within `linOut`: two-sided `[1, 2]`, a Gaussian mixture, a function of `W_h1`
+    (`linear_init_kindSound`). -/
+theorem linOut_conc (asm : String → Prop) : ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim hidden linOut :=
+  linear_init_kindSound witnessConsts true wA (fun _ => 1) (fun _ => zero_le_one) asm witnessSrc witnessNode
+    gaussianEntries ⟨[wdim], [fun _ _ _ => 1]⟩ wdim rfl (freshGaussianLinear_witness asm).1 [onesCert] linOut
+    (.cons (onesCert_conc asm _) .nil) rfl linOut_certify
 
 noncomputable def act1 (N : ℝ) (ω : WΩ) : ℕ → ℝ := (actAt reluMoments "h1" 1).exec N ω [hidden N ω]
 

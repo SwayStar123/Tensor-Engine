@@ -81,7 +81,6 @@
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
 import TensorEngine.Rules.AttnHeadDim
 import TensorEngine.Rules.Backward
-import TensorEngine.Rules.ExamplesMore
 import TensorEngine.Rules.ExamplesParallel
 import TensorEngine.Rules.PreNormStack
 import TensorEngine.Rules.Sweep

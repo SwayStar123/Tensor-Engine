@@ -1,7 +1,7 @@
 /- Local soundness of the shape-preserving kinds under `Pre/Shape.lean`: the rule's exponent (via `forwardNode_ok`,
    the generated rule read as in `forward_scale_sound` / `forward_reshape_sound` / `identity_rule_sets`) and the
    executed op's mean-square identity (`gain_forward_identity_holds`, `reshape_forward_identity_holds`). -/
-import TensorEngine.AbsInt.Law
+import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.Shape
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.Proofs.ElementwiseClaims
@@ -12,10 +12,6 @@ namespace TensorEngine.AbsInt
 open Rules Exp MeasureTheory
 
 variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ}
-
-/-- `ms` is the executed `Ops.meanSquare` of the first `d` entries. -/
-theorem ms_eq_meanSquare (d : ℕ) (v : ℕ → ℝ) : ms d v = Ops.meanSquare d (fun i : Fin d => v i) := by
-  rw [Ops.meanSquare_eq, ms, Finset.sum_range]
 
 section rule
 
@@ -55,65 +51,6 @@ theorem identity_rule (hk : ∃ rs, Gen.forwardRules op.kind = some rs ∧ rs.fo
   simpa [maxList] using hm.symm
 
 end rule
-
-/-- A transfer whose output entries are input entries and whose entry fourth moment is the input's keeps the input's
-    moment facts (the output's threshold at least the input's). -/
-theorem lawHolds_pass {μ : Measure Ω} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {e N0 N0' : ℝ} {L : Law}
-    (hm4 : ∀ N ω, ms4 (od N) (w N ω) = ms4 (d N) (v N ω))
-    (hent : ∀ N : ℝ, ∀ i < od N, ∃ j < d N, ∀ ω, w N ω i = v N ω j) (hN0 : N0 ≤ N0')
-    (h : LawHolds μ d v e N0 L) : LawHolds μ od w e N0' { L with rows := none } := by
-  refine ⟨fun M hM N hN hN' => ?_, fun T hT N hN hN' => ?_, fun _ h => by simp at h⟩
-  · simp only [hm4]
-    exact h.1 M hM N hN (hN0.trans hN')
-  · obtain ⟨ρ, hρ⟩ := h.2.1 T hT N hN (hN0.trans hN')
-    choose! J hJ using hent N
-    refine ⟨fun i => ρ (J i), fun i hi => ?_⟩
-    obtain ⟨hj, hl⟩ := hJ i hi
-    obtain ⟨h1, h2, h3⟩ := hρ (J i) hj
-    have : (fun ω => w N ω i) = fun ω => v N ω (J i) := funext hl
-    rw [this]
-    exact ⟨h1, h2, h3⟩
-
-omit [MeasurableSpace Ω] in
-/-- Output entries that are input entries are a measurable function of them. -/
-theorem outMeas_pass {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ}
-    (hent : ∀ N : ℝ, ∀ i < od N, ∃ j < d N, ∀ ω, w N ω i = v N ω j) : OutMeas [(d, v)] od w :=
-  outMeas_one fun N _ hv => by
-    choose! J hJ using hent N
-    refine measurable_pi_iff.mpr fun i => ?_
-    obtain ⟨hj, hl⟩ := hJ i i.2
-    rw [show (fun ω => w N ω i) = fun ω => v N ω (J i) from funext hl]
-    exact (measurable_pi_apply (⟨J i, hj⟩ : Fin (d N))).comp hv
-
-/-- **Facts of a transfer whose output entries are input entries** with the input's entry fourth moments and moment
-    facts (`hlaw`), the node's sources. -/
-theorem facts_pass {A : Finset String} {r : String → ℝ} {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω}
-    {μ : Measure Ω} {n : Node Ω} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {c0 c : Cert} (h0 : Facts A r asm S μ d v c0)
-    (hm4 : ∀ N ω, ms4 (od N) (w N ω) = ms4 (d N) (v N ω))
-    (hent : ∀ N : ℝ, ∀ i < od N, ∃ j < d N, ∀ ω, w N ω i = v N ω j) (hval : val A r c.exp = val A r c0.exp)
-    (hN0 : c0.N0 ≤ c.N0) (hlaw : c.law = { c0.law with rows := none }) (hst : ∀ s ∈ c0.stated, s ∈ c.stated)
-    (hdeps : c.deps = n.deps [c0]) : Facts A r asm S μ od w c := by
-  intro hasm
-  obtain ⟨hl, hd, hm⟩ := h0 fun s hs => hasm s (hst s hs)
-  rw [hdeps]
-  exact ⟨by rw [hval, hlaw]; exact lawHolds_pass hm4 hent hN0 hl,
-    n.facts_of_outMeas (outMeas_pass hent) (.cons ⟨hd, hm⟩ .nil)⟩
-
-/-- Same mean squares (at the same `N`) and the exponents' values: the input's certificate holds of the output with
-    the same constants, whatever stated assumptions the output's certificate adds. -/
-theorem conc_pass {μ : Measure Ω} {asm : String → Prop} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {c0 c : Cert}
-    (h0 : Conc A r asm μ d v c0) (hms : ∀ N ω, ms (od N) (w N ω) = ms (d N) (v N ω))
-    (hval : val A r c.exp = val A r c0.exp) (hhi : c.hi = c0.hi) (hlo : c.lo = c0.lo) (hN0 : c.N0 = c0.N0)
-    (hst : ∀ s ∈ c0.stated, s ∈ c.stated) : Conc A r asm μ od w c := by
-  intro hasm
-  obtain ⟨hi, hh⟩ := h0 fun s hs => hasm s (hst s hs)
-  have hf : ∀ N, (fun ω => ms (od N) (w N ω)) = fun ω => ms (d N) (v N ω) := fun N => funext (hms N)
-  have hq : ems μ od w = ems μ d v := funext fun N => by simp only [ems, hf N]
-  refine ⟨fun N hN hN' => by
-    rw [hf N]
-    exact hi N hN (hN0 ▸ hN'), ?_⟩
-  rw [hq]
-  simpa only [Holds, hval, hhi, hlo, hN0] using hh
 
 /-- **Kinds whose forward rule is `input 0`** executed as the identity: the rule's exponent is the input's and the
     input's certificate and law hold unchanged. -/
@@ -236,45 +173,5 @@ theorem scale_kindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) : KindSound "scale
     refine ⟨(hasLaw_gaussMix_const_mul (hρ i hi).1 (kf N)).congr (Filter.Eventually.of_forall fun ω => ?_), hfin,
       by simpa only [Cert.of, hsc] using hmix⟩
     simp only [Ops.scaleBy, mul_comm]
-
-/-! ### Non-vacuity -/
-
-/-- Every precondition is satisfiable: `Pre.scale` on the growing ray (one axis, `width ~ N`) with the multiplier
-    `N^(-1/2)`, whose exponent `width (-1/2)` is nonzero; `Pre.identityExec` and `Pre.reshapeExec` by a one-input
-    node of the kind on a one-entry tensor (the identity bijection). -/
-theorem scale_pre_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) :
-    ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ),
-      n.op.op.kind = "scale" ∧ Pre.scale (fun N => N ^ (-1 / 2 : ℝ)) 1 1 1 wA wr asm S n μ ins od := by
-  refine ⟨{
-      op := ⟨{ kind := "scale" }, [0], none, { factor := some (Mlp2.width (-1 / 2)) }⟩
-      exec := fun N _ xs i => Ops.scaleBy ((xs.headD fun _ => 0) i) (N ^ (-1 / 2 : ℝ))
-      κ := Pre.scaleκ 1 1 1
-      law := Pre.scaleLaw 1 },
-    ⟨[fun _ => 1], [fun _ _ _ => 0]⟩, fun _ => 1, rfl, _, _, Mlp2.width (-1 / 2), rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, one_pos, fun N hN _ => ?_⟩
-  have hv : (2 : ℝ) * val wA wr (Mlp2.width (-1 / 2)) = -1 := by
-    rw [val_width]; push_cast; norm_num
-  rw [hv, ← Real.rpow_natCast, ← Real.rpow_mul (by linarith)]
-  norm_num
-
-theorem identity_pre_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) :
-    ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ), n.op.op.kind = "stream" ∧ Pre.identityExec A r asm S n μ ins od :=
-  ⟨{ op := ⟨{ kind := "stream" }, [0], none, {}⟩
-     exec := fun _ _ xs => xs.headD fun _ => 0
-     κ := Pre.passκ
-     law := Pre.passLaw },
-    ⟨[fun _ => 1], [fun _ _ _ => 0]⟩, fun _ => 1, rfl, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-theorem reshape_pre_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) :
-    ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ), n.op.op.kind = "reshape" ∧ Pre.reshapeExec A r asm S n μ ins od :=
-  ⟨{ op := ⟨{ kind := "reshape" }, [0], none, {}⟩
-     exec := fun _ _ xs i => if h : i < 1 then
-       Ops.reindex (fun _ : Fin 1 => (0 : Fin 1)) (fun t : Fin 1 => (xs.headD fun _ => 0) t) ⟨i, h⟩ else 0
-     κ := Pre.passκ
-     law := Pre.passLaw },
-    ⟨[fun _ => 1], [fun _ _ _ => 0]⟩, fun _ => 1, rfl, _, _, rfl, rfl, rfl, fun _ _ => 0,
-    fun _ => ⟨fun a b _ => Subsingleton.elim a b, fun _ => ⟨0, Subsingleton.elim _ _⟩⟩, rfl, rfl, rfl⟩
 
 end TensorEngine.AbsInt

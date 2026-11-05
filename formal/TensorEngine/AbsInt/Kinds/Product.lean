@@ -3,7 +3,7 @@
    ms(out) ≤ K √ms4(a) √ms4(b) (`K = 1`; contract `K = kf² d²`), so `E ms ≤ K √(M_a M_b)` from the inputs' effective
    entry fourth moments. Without them the transfer is UNKNOWN (`needsM4e`): `a = b = X` with `X` a scaled
    Student-t(3) entry (`E X² = 1`, `E X⁴ = ∞`) holds `(0; hi 1)` while `X²` has no mean square. -/
-import TensorEngine.AbsInt.Kinds.OrthWitness
+import TensorEngine.AbsInt.Witness
 import TensorEngine.AbsInt.Pre.Product
 
 namespace TensorEngine.AbsInt

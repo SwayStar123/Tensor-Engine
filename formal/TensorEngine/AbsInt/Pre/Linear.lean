@@ -45,16 +45,20 @@ noncomputable def linearExec (m n : ℝ → ℕ) (k : ℝ → ℝ) (W : ℝ → 
     Ops.linear (k N) (fun (i' : Fin (m N)) (j : Fin (n N)) => W N ω i' j) (fun j => (xs.headD fun _ => 0) j) ⟨i, h⟩
   else 0
 
-/-- Rows of second moment `s²` fresh against an input of size `d` and entries `v` at `N`: every entry of the input
-    and of each of the `m N` rows is in L², a row's entries are pairwise orthogonal of second moment `s²`, and each
-    row is independent of the input. -/
-def FreshRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (W : ℝ → Ω → ℕ → ℕ → ℝ) (s : ℝ → ℝ) (N : ℝ) :
+/-- Rows of second moment `s²` independent of an input of size `d` and entries `v` at `N`: every entry of each of
+    the `m N` rows is in L², a row's entries are pairwise orthogonal of second moment `s²`, and each row is
+    independent of the input. -/
+def IndepRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (W : ℝ → Ω → ℕ → ℕ → ℝ) (s : ℝ → ℝ) (N : ℝ) :
     Prop :=
-  (∀ l : Fin (d N), MemLp (fun ω => v N ω l) 2 μ) ∧ ∀ i : Fin (m N),
-    (∀ l : Fin (d N), MemLp (fun ω => W N ω i l) 2 μ) ∧
+  ∀ i : Fin (m N), (∀ l : Fin (d N), MemLp (fun ω => W N ω i l) 2 μ) ∧
     (∀ l l' : Fin (d N), l ≠ l' → ∫ ω, W N ω i l * W N ω i l' ∂μ = 0) ∧
     (∀ l : Fin (d N), ∫ ω, W N ω i l ^ 2 ∂μ = s N ^ 2) ∧
     IndepFun (fun ω (l : Fin (d N)) => W N ω i l) (fun ω (l : Fin (d N)) => v N ω l) μ
+
+/-- Rows fresh against an input whose entries are in L² (`IndepRows`). -/
+def FreshRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (W : ℝ → Ω → ℕ → ℕ → ℝ) (s : ℝ → ℝ) (N : ℝ) :
+    Prop :=
+  (∀ l : Fin (d N), MemLp (fun ω => v N ω l) 2 μ) ∧ IndepRows μ d m v W s N
 
 /-- Rows of second moment `s²` from source `p` at `N`: each of the first `m N` rows (its first `d N` entries) is a
     function of `p`'s draw, its entries in L², pairwise orthogonal, of second moment `s²`. -/

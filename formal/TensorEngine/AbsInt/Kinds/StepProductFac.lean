@@ -3,7 +3,7 @@
    declared update, the init weights, an input's order-4 change certificate or its `m4e`, the bound against the
    output's channels, and the short convolution's windows and taps (`shortconvWindowExec`'s layout). -/
 import TensorEngine.AbsInt.Kinds.StepProductRule
-import TensorEngine.AbsInt.Kinds.StepShape
+import TensorEngine.AbsInt.StepLocal
 import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.StepProduct
 import TensorEngine.Proofs.RuleCheck.Concrete

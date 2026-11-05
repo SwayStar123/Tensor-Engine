@@ -4,8 +4,6 @@
    holds `termsκ` (`within_terms`) at the generated rule's exponent, the max of the terms. Witnesses:
    `Kinds/OrthWitness.lean`. -/
 import TensorEngine.AbsInt.Kinds.Add
-import TensorEngine.AbsInt.Kinds.Linear
-import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.AddMore
 
 namespace TensorEngine.AbsInt

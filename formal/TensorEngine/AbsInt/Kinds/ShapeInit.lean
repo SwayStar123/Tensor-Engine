@@ -3,11 +3,12 @@
    (`rope_rotation_identity_holds`), the visible scores of `keymask`, the gather of `spatial_transform`), or an
    output that is exactly zero. Witnesses in `Kinds/ShapeInitWitness.lean`. -/
 import TensorEngine.AbsInt.Deterministic
-import TensorEngine.AbsInt.Kinds.Shape
 import TensorEngine.AbsInt.Moments
+import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.ShapeInit
 import TensorEngine.AbsInt.Terms
 import TensorEngine.Proofs.Attention
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
 
 namespace TensorEngine.AbsInt
 

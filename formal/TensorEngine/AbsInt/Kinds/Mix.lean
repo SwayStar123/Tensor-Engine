@@ -8,7 +8,7 @@ import Mathlib.Data.List.GetD
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Mix
 import TensorEngine.AbsInt.Terms
-import TensorEngine.OpsReal.SinkhornFacts
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.DepthMix
 
 namespace TensorEngine.AbsInt

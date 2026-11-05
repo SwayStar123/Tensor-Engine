@@ -92,6 +92,18 @@ def test_related_and_proving_theorems_exist():
     assert not missing, missing
 
 
+def test_every_obligation_has_its_own_axiom_checked_witness():
+    """Each obligation names its own witness theorem, declared in `AbsInt/` and axiom-checked (printed by the
+    generated `Axioms/AbsInt.lean`)."""
+    sources = _lean_sources(ABSINT)
+    axioms = (FORMAL / "Axioms" / "AbsInt.lean").read_text(encoding="utf-8")
+    assert len({o.witness for o in OBLIGATIONS}) == len(OBLIGATIONS)
+    for o in OBLIGATIONS:
+        name = o.witness.removeprefix("AbsInt.")
+        assert o.witness == f"AbsInt.{name}" and re.search(rf"^theorem {name}\b", sources, re.M), (o.id, o.witness)
+        assert re.search(rf"^#print axioms {re.escape(o.witness)}$", axioms, re.M), (o.id, o.witness)
+
+
 @pytest.mark.parametrize("o", OPEN, ids=lambda o: o.id)
 def test_open_obligation_reads_its_rule(o):
     """Each claim the entry names or mentions is read by every one of its kinds' generated rules (forward at init,

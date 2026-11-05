@@ -1,9 +1,12 @@
 /- Local soundness at init under `Pre/Gain.lean` of `gain` by a deterministic gain (claims.GAIN_FORWARD): `scale`'s
    constants and law at the generated rule's exponent σ + ξ. With a satisfiability witness. -/
-import TensorEngine.AbsInt.Kinds.Linear
-import TensorEngine.AbsInt.Kinds.Shape
+import TensorEngine.AbsInt.GaussDraw
+import TensorEngine.AbsInt.Moments
+import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Gain
 import TensorEngine.AbsInt.Terms
+import TensorEngine.Proofs.ElementwiseClaims
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
 
 namespace TensorEngine.AbsInt
 

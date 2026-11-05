@@ -57,15 +57,15 @@ def obl_linear_step_outer : Prop :=
 /-- `linear_step_unchanged_input`: Hypotheses: One input, unchanged (x^t = x^0), within its init certificate (ξ;
     lo_x, hi_x, N0_x); the node's order and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (the
     node's own draw, as in linear_fresh_gaussian, constants C) at init and W0 + U at step t. Independence model:
-    U's rows L²-orthogonal of second moment u², independent of x0 (a gradient update correlates with x0; this
-    models only an update independent of the input it acts on). Precondition, not derived from the update
-    declaration (whose moment bound is not used): beyond CΔ.N0, fan-in in [a, b] N^f, u² ∈ [sLo, sHi] N^(2μ) with
-    μ the node's update exponent, kf² ∈ [kLo, kHi] N^(2κ); the rule's update gain g (from the declared structure)
-    has f ≤ 2g. Conclusion: The change kf U x0 has E ms = kf² u² n_in E ms(x0) exactly (exponent μ + f/2 + κ + ξ);
-    the rule's shared channel μ + g + κ + ξ bounds it from above: hi = b sHi kHi hi_x beyond max(N0_x, CΔ.N0),
-    loose by N^(g − f/2) in scale when 2g > f. Two-sided (lo = a sLo kLo lo_x) only for the independent structure
-    (2g = f). Needs: update_law: the update's law or dependence on the tensor it acts on (independence, its
-    structure, an operator norm) beyond its declared moments (`UpdateDecl`). -/
+    U's rows L²-orthogonal of second moment u², independent of x0 at every N ≥ 1 (a gradient update correlates
+    with x0; this models only an update independent of the input it acts on). Precondition, not derived from the
+    update declaration (whose moment bound is not used): beyond CΔ.N0, fan-in in [a, b] N^f, u² ∈ [sLo, sHi]
+    N^(2μ) with μ the node's update exponent, kf² ∈ [kLo, kHi] N^(2κ); the rule's update gain g (from the declared
+    structure) has f ≤ 2g. Conclusion: The change kf U x0 has E ms = kf² u² n_in E ms(x0) exactly (exponent μ +
+    f/2 + κ + ξ); the rule's shared channel μ + g + κ + ξ bounds it from above: hi = b sHi kHi hi_x beyond
+    max(N0_x, CΔ.N0), loose by N^(g − f/2) in scale when 2g > f. Two-sided (lo = a sLo kLo lo_x) only for the
+    independent structure (2g = f). Needs: update_law: the update's law or dependence on the tensor it acts on
+    (independence, its structure, an operator norm) beyond its declared moments (`UpdateDecl`). -/
 def obl_linear_step_unchanged_input : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C CΔ : Pre.LinearConsts) (two : Bool),
     StepKindSound (Ω := Ω) "linear" (Pre.linearStepUpdate C CΔ two)

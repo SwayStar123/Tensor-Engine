@@ -3,10 +3,11 @@
    (componentwise exponent, and hi_b < lo_a or a positive exponent gap along the ray) the sum attains it, with
    lo = (√lo_a − √hi_b)², resp. lo_a/4 beyond a threshold from the gap (L² Minkowski); otherwise lo = none (equal
    exponents with overlapping constants can cancel); the entry fourth moment by L⁴ Minkowski (`ms4_add_le`). -/
-import TensorEngine.AbsInt.Deterministic
-import TensorEngine.AbsInt.Kinds.Shape
+import TensorEngine.AbsInt.Moments
+import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Add
 import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
 
 namespace TensorEngine.AbsInt
 
@@ -356,96 +357,5 @@ theorem add_kindSound : KindSound "add" (Pre.addDominant (Ω := Ω)) := by
     simp only [Cert.of, hκ, hlaw, addκ]
     exact add_lawHolds ma mb (m4e_sound ia hca1 la) (m4e_sound ib hcb1 lb) hva hvb
       (le_max_of_le_left (le_max_left _ _)) (le_max_of_le_left (le_max_right _ _))
-
-section witness
-
-/-- The witness node: `add` of tensors 0 and 1 with `add`'s executed op, constants and law on the width ray. -/
-noncomputable def addWitness : Node Unit :=
-  { op := ⟨{ kind := "add" }, [0, 1], none, {}⟩
-    exec := addExec
-    κ := addκ {"width"} (fun _ => 1)
-    law := addLaw }
-
-/-- The witness certificates: tensor 0 has exponent width¹ (two-sided), tensor 1 is O(1) with hi = b²; both are
-    constants, a function of no draw. -/
-noncomputable def addWitnessCerts (b : ℝ) : List Cert :=
-  [⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩, ⟨Exp.one, b ^ 2, none, 1, [], {}, some []⟩]
-
-theorem val_width_one : val {"width"} (fun _ => 1) [("width", 1)] = 1 := by simp [val, Exp.get]
-
-/-- On the width ray, inputs of size ⌈N⌉ with entries N and b hold the witness certificates and `Pre.addDominant`
-    holds. -/
-theorem add_witness_pre (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) (b : ℝ) :
-    let d : ℝ → ℕ := fun N => ⌈N⌉₊
-    let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N, fun _ _ _ => b]⟩
-    Pre.addDominant {"width"} (fun _ => 1) asm S addWitness (Measure.dirac ()) ins d ∧
-      List.Forall₂ (fun t c => ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) t.1 t.2 c)
-        (ins.dims.zip ins.vals) (addWitnessCerts b) := by
-  intro d ins
-  have hd : ∀ N : ℝ, 1 ≤ N → d N ≠ 0 := fun N hN => by simp [d]; linarith
-  refine ⟨⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
-  refine .cons ⟨?_, fun _ => ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S d [] (fun N _ => N),
-    fun _ _ => measurable_const (a := fun _ => _)⟩⟩ (.cons ⟨?_, fun _ => ⟨lawHolds_unknown _ _ _ _ _,
-      depsHold_const S d [] (fun _ _ => b), fun _ _ => measurable_const (a := fun _ => _)⟩⟩ .nil) <;> intro _ <;>
-    refine ⟨fun N _ _ => Integrable.of_finite, by simp, fun N hN _ => ?_⟩ <;>
-    simp only [ems, integral_dirac, ms_const (hd N hN)]
-  · rw [val_width_one]
-    refine ⟨by norm_num, fun l hl => ?_⟩
-    cases hl
-    norm_num
-  · norm_num
-
-/-- The engine's exponent for the witness inputs: width¹, which dominates `Exp.one` componentwise. -/
-theorem addWitness_rule : ∃ m, addWitness.rule.rule [[("width", 1)], Exp.one] = some m ∧
-    Exp.le Exp.one [("width", 1)] = true := by
-  obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
-    (show (addWitness.rule.rule [[("width", 1)], Exp.one]).isSome = true by decide)
-  refine ⟨m, hrule, (le_true_iff _ _).mpr fun x => ?_⟩
-  rw [get_one]
-  simp only [Exp.get, List.find?]
-  cases "width" == x <;> norm_num
-
-/-- The witness node's own draws are fresh: it has none. -/
-theorem addWitness_fresh (cs : List Cert) : addWitness.fresh cs = true := rfl
-
-/-- **`Pre.addDominant` is satisfiable with the constant-dominance branch firing**: with b = 1/2
-    (hi_b = 1/4 < lo_a = 1) the transfer is two-sided with lo = (1 − 1/2)² = 1/4. -/
-theorem add_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
-    let d : ℝ → ℕ := fun N => ⌈N⌉₊
-    let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N, fun _ _ _ => 1 / 2]⟩
-    Pre.addDominant {"width"} (fun _ => 1) asm S addWitness (Measure.dirac ()) ins d ∧
-      List.Forall₂ (fun t c => ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) t.1 t.2 c)
-        (ins.dims.zip ins.vals) (addWitnessCerts (1 / 2)) ∧
-      ∃ c, addWitness.certify (addWitnessCerts (1 / 2)) = some c ∧ c.lo = some (1 / 4) := by
-  intro d ins
-  obtain ⟨hpre, hconc⟩ := add_witness_pre asm S (1 / 2)
-  obtain ⟨m, hrule, hle⟩ := addWitness_rule
-  have h4 : √((1 / 2) ^ 2 : ℝ) = 1 / 2 := Real.sqrt_sq (by norm_num)
-  have hmap : (addWitnessCerts (1 / 2)).map (·.exp) = [[("width", 1)], Exp.one] := rfl
-  refine ⟨hpre, hconc, _, by rw [Node.certify]; simp only [addWitness_fresh, ↓reduceIte]; rw [hmap, hrule]; rfl, ?_⟩
-  simp only [Cert.of, addWitness, addWitnessCerts, addκ, addLo, hle, Option.bind_some, h4, Real.sqrt_one]
-  norm_num
-
-/-- **The exponent-gap branch fires**: with b = 2 (hi_b = 4 ≥ lo_a = 1, gap 1 along the ray) the transfer is
-    two-sided with lo = lo_a/4 = 1/4 beyond N0 = (4·4/1)^(1/2) = 4. -/
-theorem add_witness_gap (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
-    let d : ℝ → ℕ := fun N => ⌈N⌉₊
-    let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N, fun _ _ _ => 2]⟩
-    Pre.addDominant {"width"} (fun _ => 1) asm S addWitness (Measure.dirac ()) ins d ∧
-      List.Forall₂ (fun t c => ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) t.1 t.2 c)
-        (ins.dims.zip ins.vals) (addWitnessCerts 2) ∧
-      ∃ c, addWitness.certify (addWitnessCerts 2) = some c ∧ c.lo = some (1 / 4) ∧ c.N0 = 4 := by
-  intro d ins
-  obtain ⟨hpre, hconc⟩ := add_witness_pre asm S 2
-  obtain ⟨m, hrule, hle⟩ := addWitness_rule
-  have h16 : (4 * 2 ^ 2 / 1 : ℝ) ^ (1 / (2 * (1 - 0)) : ℝ) = 4 := by
-    rw [show (4 * 2 ^ 2 / 1 : ℝ) = 4 ^ (2 : ℝ) by norm_num, ← Real.rpow_mul (by norm_num)]
-    norm_num
-  have hmap : (addWitnessCerts 2).map (·.exp) = [[("width", 1)], Exp.one] := rfl
-  refine ⟨hpre, hconc, _, by rw [Node.certify]; simp only [addWitness_fresh, ↓reduceIte]; rw [hmap, hrule]; rfl, ?_⟩
-  simp only [Cert.of, addWitness, addWitnessCerts, addκ, addLo, hle, Option.bind_some, val_width_one, val_one]
-  norm_num [h16]
-
-end witness
 
 end TensorEngine.AbsInt

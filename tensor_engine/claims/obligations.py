@@ -23,10 +23,14 @@ ABSINT = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "AbsI
 CONVENTIONS = ("Ray N ≥ 1. An init certificate (e; lo, hi, N0) is `AbsInt.Holds`: lo N^(2e) ≤ q(N) ≤ hi N^(2e) for "
                "N ≥ N0, q(N) = E ms(X_N), ms(v) = Σ_j v_j² / dim; upper only: lo = none. Input x has (ξ; lo_x, hi_x, "
                "N0_x). Nothing is stated below a certificate's threshold: the mean square is integrable for N ≥ N0 "
-               "(`Conc`). A size of exponent f lies in [c_f, C_f] N^f, a scalar s of exponent σ has s² in [a, b] "
-               "N^(2σ). The exponent is the generated rule's (`Rules/Gen.lean`) in the branch named; N0 is the "
-               "inputs' max unless stated. Step t: weights W0 + U, the update U declaring each parameter's k-th "
-               "moments E Σ_j |U_j|^k / size ≤ C N^(k e) and the cross terms of two tensors' changes "
+               "(`Conc`); a precondition's facts about its inputs' laws hold beyond its own N0 or the input's. Stated "
+               "at every N ≥ 1: structural facts (sizes, index maps, an executed op's weights for every draw), the "
+               "node's own draws (its parameter's rows, a bias draw) and the update's declaration (its moments and "
+               "cross terms, `UpdateDecl`; an update's rows independent of the input, `IndepRows`). A size of "
+               "exponent f lies in [c_f, C_f] N^f, a scalar s of exponent σ has s² in [a, b] N^(2σ). The exponent is "
+               "the generated rule's (`Rules/Gen.lean`) in the branch named; N0 is the inputs' max unless stated. "
+               "Step t: weights W0 + U, the update U declaring each parameter's k-th moments E Σ_j |U_j|^k / size "
+               "≤ C N^(k e) and the cross terms of two tensors' changes "
                "|E Σ_j Δa_j Δb_j / dim| ≤ C N^(2e) (`UpdateDecl`). A tensor's change Δ = X^t − X^0 has an exponent "
                "e_c (or none) per engine channel c ∈ {shared, local, prop, prop_grown}; its step certificate, at the "
                "node's order k, bounds E dmom_k(Δ), dmom_k(Δ) = Σ_j |Δ_j|^k / dim: lo Σ_c N^(k e_c) ≤ E dmom_k(Δ) ≤ "
@@ -97,7 +101,8 @@ FACT_PHRASES = {
 class Obligation:
     """``pre``: the precondition's Lean name, applied to the binders ``params``; ``module``: its file `Pre/<module>`;
     ``hyp`` / ``concl``: the precondition and the transfer bound with explicit constants (``{hyp:<id>}`` /
-    ``{concl:<id>}`` inline another obligation's); ``proved_by``: the theorem proving ``obl_<id>``; ``related``:
+    ``{concl:<id>}`` inline another obligation's); ``proved_by``: the theorem proving ``obl_<id>``; ``witness``: the
+    theorem showing ``pre`` satisfiable and the certificate computed on it (axiom-checked); ``related``:
     proved claims related to its mathematics, not a proof; ``named``: its kinds, or the function deriving them from
     the stage (read once the primitives are imported); ``needs``: a `FACTS` key, or empty when local; ``part``: the
     part of the conclusion that needs it, when the rest is local."""
@@ -109,6 +114,7 @@ class Obligation:
     hyp: str
     concl: str
     proved_by: str
+    witness: str
     related: tuple[str, ...] = ()
     params: tuple[str, ...] = ()
     needs: str = ""
@@ -166,10 +172,10 @@ def identity_kinds(stage: str) -> tuple[str, ...]:
 
 
 def _o(stage: str, id: str, kinds: str | Callable[[str], tuple[str, ...]], module: str, hyp: str, concl: str,
-       related: str = "", *, pre: str, proved_by: str, params: tuple[str, ...] = (), needs: str = "",
-       part: str = "") -> Obligation:
+       related: str = "", *, pre: str, proved_by: str, witness: str, params: tuple[str, ...] = (),
+       needs: str = "", part: str = "") -> Obligation:
     return Obligation(id, tuple(kinds.split()) if isinstance(kinds, str) else kinds, stage, pre, module, hyp, concl,
-                      proved_by, tuple(related.split()), params, needs, part)
+                      proved_by, witness, tuple(related.split()), params, needs, part)
 
 
 def _init(*args, **kwargs) -> Obligation:
@@ -210,7 +216,8 @@ INIT: tuple[Obligation, ...] = (
           "3 T⁺ hi_x from its gmix: E x_i⁴ = 3 E_ρ v²); no gmix. Deps the input's.",
           "act_silu_lower_identity_holds act_gelu_lower_identity_holds act_tanh_lower_identity_holds",
           pre="Pre.actExec", params=("{fn : String}", "(w : Pre.ActMoments fn)"),
-          proved_by="AbsInt.act_kindSound"),
+          proved_by="AbsInt.act_kindSound",
+          witness="AbsInt.actExec_witness"),
     _init("add_dominant", "add", "Add",
           "Ops.biasAdd of two inputs of the output's size, any joint law.",
           "Exponent max(α, β) (ADD_FORWARD): hi = 2(hi_a + hi_b); when b's exponent ≤ a's componentwise: if "
@@ -219,27 +226,31 @@ INIT: tuple[Obligation, ...] = (
           "(M_a^(1/4) + M_b^(1/4))⁴ when both inputs have an effective one (Minkowski in L⁴ over draw × entry; "
           "≤ 8(M_a + M_b), tight at a = b); deps the union.",
           "add_bound_identity_holds",
-          pre="Pre.addDominant", proved_by="AbsInt.add_kindSound"),
+          pre="Pre.addDominant", proved_by="AbsInt.add_kindSound",
+          witness="AbsInt.add_witness"),
     _init("identity_exec", identity_kinds, "Shape",
           "One input, no pretrained part, executed as the identity, the input's size.",
           "Exponent ξ, the input's certificate (law and deps included).", pre="Pre.identityExec",
-          proved_by="AbsInt.identity_kindSound"),
+          proved_by="AbsInt.identity_kindSound",
+          witness="AbsInt.identity_pre_witness"),
     _init("position_reduce_orthogonal", "position_reduce", "Reduce",
           "Given the kind's stated assumptions (`Node.stated`: the primitive's), the K reduced positions of each "
-          "output entry pairwise orthogonal in L² at init (E x_(p,i) x_(p',i) = 0, p ≠ p'); "
+          "output entry pairwise orthogonal in L² at init beyond N0 (E x_(p,i) x_(p',i) = 0, p ≠ p'); "
           "executed as kf Σ_(p < K) x_(p,i) (Ops.sumFin, Ops.scaleBy) over a bijection of (position, output entry) "
           "onto the input's entries; no pretrained part; beyond N0, K ∈ [c_K, C_K] N^size, kf² ∈ [k_lo, k_hi] "
           "N^(2κ).",
           "Exponent ξ + size/2 + κ, exact: E ms(y) = kf² K E ms(x), (ξ + size/2 + κ; k_lo c_K lo_x, k_hi C_K hi_x, "
           "max(N0_x, N0)), conditional on the stated assumption. No law; deps the input's.",
           "sum_of_mean_plus_noise_identity_holds", pre="Pre.positionReduceOrthogonal",
-          params=("(C : Pre.ReduceConsts)",), proved_by="AbsInt.positionReduce_kindSound", needs="cross_entry"),
+          params=("(C : Pre.ReduceConsts)",), proved_by="AbsInt.positionReduce_kindSound",
+          witness="AbsInt.absint_reduce_witness", needs="cross_entry"),
     _init("scale_constant", "scale", "Shape",
           "Ops.scaleBy by kf N with kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0), the input's size.",
           "Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). Law: m4 = cHi² M_x (x's effective m4), "
           "gmix = cHi T_x; deps the input's.",
           "gain_forward_identity_holds",
-          pre="Pre.scale", params=_SCALE, proved_by="AbsInt.scale_kindSound"),
+          pre="Pre.scale", params=_SCALE, proved_by="AbsInt.scale_kindSound",
+          witness="AbsInt.scale_pre_witness"),
     _init("linear_fresh_gaussian", "linear", "Linear",
           "Ops.linear by kf with weights whose rows are functions of the node's own draw p (its parameter), "
           "L²-orthogonal of second moment s² (gauss: s G, G's rows standard Gaussian), the sources independent "
@@ -251,18 +262,21 @@ INIT: tuple[Obligation, ...] = (
           "E‖x‖⁴ ≤ 3 kf⁴ s⁴ d² E (1/d) Σ x_j⁴); gmix = c M / lo_x (given x, y_i ~ N(0, kf² s² ‖x‖²)). "
           "Deps p and the input's.",
           "linear_init_forward_identity_holds linear_lookup_identity_holds", pre="Pre.freshGaussianLinear",
-          params=_LINEAR, proved_by="AbsInt.linear_init_kindSound"),
+          params=_LINEAR, proved_by="AbsInt.linear_init_kindSound",
+          witness="AbsInt.linear_fresh_witness"),
     _init("grouped_fresh_gaussian", "grouped", "Linear",
           "A broadcast grouped op (every member reads the whole input x; one dense Ops.linear by the members' "
           "stacked G·out × in matrix): {hyp:linear_fresh_gaussian}",
           "{concl:linear_fresh_gaussian}",
           "linear_init_forward_identity_holds", pre="Pre.freshGaussianLinear", params=_LINEAR,
-          proved_by="AbsInt.grouped_init_kindSound"),
+          proved_by="AbsInt.grouped_init_kindSound",
+          witness="AbsInt.grouped_fresh_witness"),
     _init("reshape_bijection", "reshape", "Shape",
           "One input, no pretrained part, Ops.reindex by a bijection of the entries.",
           "Exponent ξ, the input's certificate (law and deps included).", "reshape_forward_identity_holds",
           pre="Pre.reshapeExec",
-          proved_by="AbsInt.reshape_kindSound"),
+          proved_by="AbsInt.reshape_kindSound",
+          witness="AbsInt.reshape_pre_witness"),
     _init("act_offset", "act", "ActMore",
           "fn with a witness w: its executed op φ (`actOp`; sigmoid: Ops.sigmoid; hardsigmoid: Ops.hardSigmoid; "
           "softplus: Ops.softplus, torch's threshold 20; sqrt_softplus: Ops.sqrtSoftplus; bounded_decay: "
@@ -277,7 +291,8 @@ INIT: tuple[Obligation, ...] = (
           "act_sigmoid_forward_identity_holds act_softplus_forward_identity_holds "
           "act_hardsigmoid_forward_identity_holds bounded_decay_forward_identity_holds",
           pre="Pre.actOffsetExec", params=("{fn : String}", "(w : Pre.ActOffsetMoments fn)"),
-          proved_by="AbsInt.actOffset_kindSound"),
+          proved_by="AbsInt.actOffset_kindSound",
+          witness="AbsInt.actOffsetExec_witness"),
     _init("add_orthogonal", "add", "AddMore",
           "Ops.biasAdd of two inputs of the output's size, any joint law; the sources independent (`Sources`). The "
           "inputs are orthogonal (`Cert.orth`) when their certificates' deps are tracked and disjoint and one has a "
@@ -285,7 +300,8 @@ INIT: tuple[Obligation, ...] = (
           "Exponent max(α, β) (ADD_FORWARD). Orthogonal inputs: exact, E ms = E ms(a) + E ms(b); hi = hi_a + hi_b, "
           "lo the sum of the lo of the terms componentwise ≥ both (`termsLo`), N0 = max(N0_a, N0_b). Otherwise "
           "add_dominant's constants. Law: add_dominant's m4; deps the union.",
-          "add_forward_identity_holds", pre="Pre.addOrthogonal", proved_by="AbsInt.add_orth_kindSound"),
+          "add_forward_identity_holds", pre="Pre.addOrthogonal", proved_by="AbsInt.add_orth_kindSound",
+          witness="AbsInt.add_orth_witness"),
     _init("offset_centered", "offset", "AddMore",
           "Ops.offsetBy a fixed table c (a constant: c_j = c) with ms(c) ∈ [cLo, cHi] beyond N0 (cLo > 0), the "
           "input's size.",
@@ -293,7 +309,8 @@ INIT: tuple[Obligation, ...] = (
           "+ cHi, lo = lo_x if ξ ≥ 0 componentwise, cLo if ξ ≤ 0, lo_x + cLo at ξ = 0 (`termsLo`), N0 = max(N0_x, "
           "N0). Otherwise add_dominant's constants for x and the table (0; cLo, cHi). No law; deps the input's.",
           "add_forward_identity_holds", pre="Pre.offsetCentered", params=("(c : ℝ → ℕ → ℝ)", "(cLo cHi N0 : ℝ)"),
-          proved_by="AbsInt.offset_kindSound"),
+          proved_by="AbsInt.offset_kindSound",
+          witness="AbsInt.offset_witness"),
     _init("bias_random_init", "bias score_bias", "AddMore",
           "B the node's own draw (`MeanZeroDraw`: a function of its parameter p's source, entries in L² of mean "
           "zero), fresh (p absent from x's deps), the sources independent; E ms(B) ∈ [sLo, sHi] N^(2σ) beyond N0_C "
@@ -302,7 +319,8 @@ INIT: tuple[Obligation, ...] = (
           "Exponent max(ξ, σ) (ADD_FORWARD). Exact: E ms = E ms(x) + E ms(B); hi = hi_x + sHi, lo = lo_x if ξ ≥ σ "
           "componentwise, sLo if σ ≥ ξ, lo_x + sLo if ξ = σ (`termsLo`), N0 = max(N0_x, N0_C). No law; deps p and "
           "the input's.",
-          "add_forward_identity_holds", pre="Pre.biasRandom", params=_DRAW, proved_by="AbsInt.biasAdd_kindSound"),
+          "add_forward_identity_holds", pre="Pre.biasRandom", params=_DRAW, proved_by="AbsInt.biasAdd_kindSound",
+          witness="AbsInt.bias_witness"),
     _init("lerp_orthogonal", "lerp", "Lerp",
           "A random init weight only (a deterministic one: lerp_deterministic): w the node's own draw "
           "(`MeanZeroDraw` of its parameter p), fresh (p absent from a's and b's deps), the sources independent; "
@@ -313,14 +331,16 @@ INIT: tuple[Obligation, ...] = (
           "(E a_j² + E b_j²); hi = (1 + sHi) hi_a + sHi hi_b, lo the sum of the terms' lo (lo_a; sLo lo_b; "
           "sLo lo_a) over those componentwise ≥ all three (`termsLo`). Otherwise upper only, three times that hi "
           "(lerp² ≤ 3 (a² + w² b² + w² a²)). N0 = max(N0_a, N0_b, N0_C). No law; deps p and the inputs'.",
-          "lerp_forward_identity_holds", pre="Pre.lerpOrthogonal", params=_DRAW, proved_by="AbsInt.lerp_kindSound"),
+          "lerp_forward_identity_holds", pre="Pre.lerpOrthogonal", params=_DRAW, proved_by="AbsInt.lerp_kindSound",
+          witness="AbsInt.lerp_witness"),
     _init("lerp_deterministic", "lerp", "Lerp",
           "A deterministic weight w (a function of N alone), every w_j² ≤ sHi N^(2σ) beyond N0 (sHi ≥ 0), σ the "
           "parameter's declared scale; Ops.lerpMix (a + w (b − a)) of two inputs of the output's size, any law.",
           "Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Upper only (lerp² ≤ 3 (a² + w² b² + w² a²) pathwise): hi "
           "= 3 (hi_a + sHi hi_b + sHi hi_a), no lo, N0 = max(N0_a, N0_b, N0). No law; deps p and the inputs'.",
           "lerp_forward_identity_holds", pre="Pre.lerpDeterministic", params=("(w : ℝ → ℕ → ℝ)", "(sHi N0 : ℝ)"),
-          proved_by="AbsInt.lerpDet_kindSound"),
+          proved_by="AbsInt.lerpDet_kindSound",
+          witness="AbsInt.lerpDet_witness"),
     _init("concat_parts", "concat", "Concat",
           "Any law; parts ps (the engine's input sizes s_i, the dominant one tot) of sizes d_i ∈ [c_i, C_i] N^(s_i) "
           "(c_i > 0), the output's d ∈ [ct, Ct] N^tot (ct > 0) and nonempty beyond N0; Ops.concat2 nested over the "
@@ -333,7 +353,8 @@ INIT: tuple[Obligation, ...] = (
           "Gaussian-mixture ratio max_i max(T_i, 0) where each a_i ≤ some part's term (each entry is some part's). "
           "Deps the union.",
           "concat_forward_identity_holds", pre="Pre.concatParts",
-          params=("(ps : List CatPart)", "(tot : Rules.Exp)", "(ct Ct N0 : ℝ)"), proved_by="AbsInt.concat_kindSound"),
+          params=("(ps : List CatPart)", "(tot : Rules.Exp)", "(ct Ct N0 : ℝ)"), proved_by="AbsInt.concat_kindSound",
+          witness="AbsInt.concat_witness"),
     _init("depth_push_append", "depth_push", "Concat",
           "Any law; the stack (input 0) and the pushed entry (input 1) concatenated (Ops.concat2) by a bijection of "
           "the entries, beyond N0 the stack at least L > 0 times the entry's size and the output nonempty; the "
@@ -342,14 +363,16 @@ INIT: tuple[Obligation, ...] = (
           "= max(hi_stack, hi_entry), lo = L/(L+1) lo_stack, N0 = max(N0_stack, N0_entry, N0). No law; deps the "
           "union.",
           "concat_forward_identity_holds", pre="Pre.depthPushAppend", params=("(L N0 : ℝ)",),
-          proved_by="AbsInt.depthPush_kindSound"),
+          proved_by="AbsInt.depthPush_kindSound",
+          witness="AbsInt.depthPush_witness"),
     _init("gain_bounded", "gain", "Gain",
           "Ops.gainMul by a deterministic gain w with every w_j² ∈ [cLo, cHi] N^(2σ) beyond N0 (cLo > 0, the output "
           "nonempty), σ the parameter's declared scale; the input's size.",
           "Exponent σ + ξ (GAIN_FORWARD): (σ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). Law: m4 = cHi² M_x (x's "
           "effective m4), gmix = cHi T_x; deps the input's.",
           "gain_forward_identity_holds", pre="Pre.gainBounded", params=("(w : ℝ → ℕ → ℝ)", "(cHi cLo N0 : ℝ)"),
-          proved_by="AbsInt.gain_kindSound"),
+          proved_by="AbsInt.gain_kindSound",
+          witness="AbsInt.gain_witness"),
     _init("grouped_batched", "grouped", "LinearMore",
           "A batched grouped op: the stacked G·O × fi member weights, row i applied (Ops.linear by kf) to the slice "
           "of fi entries of its own member (a bijective layout of the input and of the output); rows functions of "
@@ -360,7 +383,8 @@ INIT: tuple[Obligation, ...] = (
           "its member's slice), so (a sLo kLo lo_x, b sHi kHi hi_x, max(N0_x, N0_C)). No law fact; deps p and the "
           "input's.",
           "linear_init_forward_identity_holds", pre="Pre.groupedBatched", params=("(C : Pre.LinearConsts)",),
-          proved_by="AbsInt.grouped_batched_kindSound"),
+          proved_by="AbsInt.grouped_batched_kindSound",
+          witness="AbsInt.grouped_batched_witness"),
     _init("shortconv_random_taps", "shortconv", "LinearMore",
           "One input of sequences × positions × channels (a bijective layout), the output in its layout, executed "
           "as the zero-padded short causal convolution y_(b,t,c) = Σ_(j<K) w_(c,j) x_(b,t−j,c) "
@@ -373,7 +397,8 @@ INIT: tuple[Obligation, ...] = (
           "s² E ms(x) ≤ E ms(y) ≤ s² K E ms(x): (a lo_x, b C_K hi_x, max(N0_x, N0_C)). No law fact; deps p and "
           "the input's. σ absent without a pretrained part: the rule fails (no certificate).",
           "shortconv_window_identity_holds", pre="Pre.shortconvRandomTaps", params=("(C : Pre.ShortconvConsts)",),
-          proved_by="AbsInt.shortconv_kindSound"),
+          proved_by="AbsInt.shortconv_kindSound",
+          witness="AbsInt.shortconv_witness"),
     _init("norm_eps_dominated", "norm", "Norm",
           "RMS (l2 = false) or unit-L2 norm: Ops.rmsnormGain / Ops.l2normGain (eps ≥ 0) of each of P positions of "
           "D normalised entries (a bijective layout, the output in it), a deterministic gain with g_j² ∈ "
@@ -392,7 +417,8 @@ INIT: tuple[Obligation, ...] = (
           "l2 over CD; threshold max(N0_x, N0_C, N_e). No law fact; deps the input's.",
           "rms_norm_output_identity_holds rms_norm_output_lower_identity_holds l2_norm_output_identity_holds "
           "l2_norm_output_lower_identity_holds", pre="Pre.normEpsDominated",
-          params=("(C : Pre.NormConsts)", "(l2 : Bool)"), proved_by="AbsInt.norm_kindSound"),
+          params=("(C : Pre.NormConsts)", "(l2 : Bool)"), proved_by="AbsInt.norm_kindSound",
+          witness="AbsInt.norm_witness"),
     _init("attend_coherent", "attend", "Mix",
           "Ops.attend of the values (input 1) by the probabilities (input 0), any joint law: each output entry "
           "Σ_k p_k v_k over K ≤ CK keys (the rule's keys of value 0 along the ray), its K slots reading, in order, "
@@ -406,7 +432,8 @@ INIT: tuple[Obligation, ...] = (
           f"hi = CK hi_v ((Σ_k p_k v_k)² ≤ Σ_k v_k², Jensen), N0 the inputs' max. {_CONVEX_NOT_MAX} No law; deps "
           "the inputs'.",
           "attend_coherent_bound_identity_holds depthmix_convex_bound_identity_holds",
-          pre="Pre.attendFixed", params=("(CK Cw : ℝ)",), proved_by="AbsInt.attend_kindSound"),
+          pre="Pre.attendFixed", params=("(CK Cw : ℝ)",), proved_by="AbsInt.attend_kindSound",
+          witness="AbsInt.attend_witness"),
     _init("depth_read_convex", "depth_read", "Mix",
           "At most two inputs (the op's input sizes: the stack and the partial): each output entry Ops.attend, over "
           "slots reading input entries, of any weights ≥ 0 summing to at most 1 for every draw and measurable in the "
@@ -417,7 +444,8 @@ INIT: tuple[Obligation, ...] = (
           "for a depth of value 0). Upper only: hi = Σ_a load_a hi_a, N0 the inputs' max. "
           f"{_CONVEX_NOT_MAX} No law; deps the node's own draws and the inputs'.",
           "depthmix_convex_bound_identity_holds",
-          pre="Pre.depthReadFixed", params=("(load : ℕ → ℝ)",), proved_by="AbsInt.depthRead_kindSound"),
+          pre="Pre.depthReadFixed", params=("(load : ℕ → ℝ)",), proved_by="AbsInt.depthRead_kindSound",
+          witness="AbsInt.depthRead_witness"),
     _init("pool_fixed_any", "pool", "Mix",
           "Two inputs, the values (input 0) and the logits: each output entry Ops.attend, over slots reading value "
           "entries, of any weights ≥ 0 summing to at most 1 for every draw and measurable in the inputs and the "
@@ -428,7 +456,8 @@ INIT: tuple[Obligation, ...] = (
           f"either branch). Upper only: hi = load_0 hi_x, N0 the inputs' max. {_CONVEX_NOT_MAX} No law; deps the "
           "node's own draws and the inputs'.",
           "depthmix_convex_bound_identity_holds",
-          pre="Pre.poolFixed", params=("(load : ℕ → ℝ)",), proved_by="AbsInt.pool_kindSound"),
+          pre="Pre.poolFixed", params=("(load : ℕ → ℝ)",), proved_by="AbsInt.pool_kindSound",
+          witness="AbsInt.pool_witness"),
     _init("softmax_fixed_keys", "softmax", "Softmax",
           "One input, the scores, of the output's size: the executed softmax (primitives.softmax.softmax: "
           "Ops.softmaxRow unmasked, Ops.causalSoftmaxRow causal) on each of R ≥ 1 rows of K ∈ [cK, CK] keys laid "
@@ -438,7 +467,8 @@ INIT: tuple[Obligation, ...] = (
           "squares sum to within [1/K, 1] (Cauchy–Schwarz, p ≤ 1) and ms(P) ∈ [1/K², 1/K]: two-sided hi = 1/cK, "
           "lo = 1/CK², N0 the input's. Law: m4 = 1/cK (p⁴ ≤ p²) and rows ix. Deps the scores'.",
           "softmax_uniform_init_identity_holds",
-          pre="Pre.softmaxFixed", params=("(cK CK : ℝ)",), proved_by="AbsInt.softmax_kindSound"),
+          pre="Pre.softmaxFixed", params=("(cK CK : ℝ)",), proved_by="AbsInt.softmax_kindSound",
+          witness="AbsInt.softmax_witness"),
     _init("sinkhorn_fixed_size", "sinkhorn", "Sinkhorn",
           "One input, the logits, of the output's size: Ops.sinkhorn (any iters, eps ≥ 0) on each of a nonempty "
           "batch of n × n matrices (any batch size), n ≥ 1 and the rule's rows of value 0 along the ray (n of scale "
@@ -450,13 +480,15 @@ INIT: tuple[Obligation, ...] = (
           "Σ_i P_ij² ≥ (Σ_i P_ij)²/n (within a factor 4 of the 1/n² that column sums of 1 give); otherwise upper "
           "only. N0 = N0_x. Law: m4 = 1; deps the logits'.",
           "sinkhorn_executed_identity_holds",
-          pre="Pre.sinkhornFixed", params=("(n iters : ℕ)", "(eps : ℝ)"), proved_by="AbsInt.sinkhorn_kindSound"),
+          pre="Pre.sinkhornFixed", params=("(n iters : ℕ)", "(eps : ℝ)"), proved_by="AbsInt.sinkhorn_kindSound",
+          witness="AbsInt.sinkhorn_witness"),
     _init("expand_copies", "expand", "ShapeInit",
           "One input, no pretrained part; executed as Ops.expandCopies, K N ≥ 1 copies of every entry, laid out by a "
           "bijection of the output onto feature × copy (any layout: repeat_interleave or a broadcast); any law.",
           "Exponent ξ (EXPAND_FORWARD), exact: the input's certificate (ms and entry fourth moment kept pointwise, "
           "the entries input entries: law and deps included).",
-          "expand_forward_identity_holds", pre="Pre.expandRepeat", proved_by="AbsInt.expand_kindSound"),
+          "expand_forward_identity_holds", pre="Pre.expandRepeat", proved_by="AbsInt.expand_kindSound",
+          witness="AbsInt.expand_witness"),
     _init("rope_rotation", "rope", "ShapeInit",
           "One input of the output's size, no pretrained part; its entries the P N rows of h N + h N features (a "
           "bijection onto row × feature), row p rotated by Ops.rope (base N) at its position t N p (rotate-half, "
@@ -464,7 +496,8 @@ INIT: tuple[Obligation, ...] = (
           "Exponent ξ (ROPE_ROTATION), exact per row: rotating each feature pair keeps every row's Σ x², so "
           "ms(y) = ms(x) pointwise: (lo_x, hi_x, N0_x). Law: m4 = 2 M, M the input's effective m4 (u⁴ + w⁴ ≤ "
           "(a² + b²)² ≤ 2(a⁴ + b⁴)); no gmix. Deps the input's.",
-          "rope_rotation_identity_holds", pre="Pre.ropeRows", proved_by="AbsInt.rope_kindSound"),
+          "rope_rotation_identity_holds", pre="Pre.ropeRows", proved_by="AbsInt.rope_kindSound",
+          witness="AbsInt.rope_witness"),
     _init("keymask_visible", "keymask", "ShapeInit",
           "No keymask op on reals: the torch keymask fills the masked scores with −inf, which no real tensor holds, "
           "and the softmax after it reads only the visible ones, so the node's tensor is its visible scores: "
@@ -475,23 +508,27 @@ INIT: tuple[Obligation, ...] = (
           "most d/od ≤ a times the input's, pointwise: (a hi_x, N0_x). Law: m4 = a M (M the input's m4), the "
           "input's gmix (its entries are input entries); deps the input's.",
           "keymask_restriction_identity_holds", pre="Pre.keymaskVisible", params=("(a : ℝ)",),
-          proved_by="AbsInt.keymask_kindSound"),
+          proved_by="AbsInt.keymask_kindSound",
+          witness="AbsInt.keymask_witness"),
     _init("zero_exact", "zero", "ShapeInit",
           "One input; executed as the zero tensor.",
           "Exponent the rule's (input 0); q ≡ 0: upper only, hi = 0 at every N ≥ 1 (N0 = 0). Law: m4 = 0; deps the "
           "input's.",
-          pre="Pre.zeroTensor", proved_by="AbsInt.zero_kindSound"),
+          pre="Pre.zeroTensor", proved_by="AbsInt.zero_kindSound",
+          witness="AbsInt.zero_pre_witness"),
     _init("linear_zero_init", "linear", "ShapeInit",
           "σ absent (the rule's zero-init branch); executed as Ops.linear by kf with weights W ≡ 0.",
           "q ≡ 0 whatever the rule's exponent (LINEAR_ZERO_INIT_GROWN, read from the grown part): upper only, "
           "hi = 0 at every N ≥ 1 (N0 = 0). Law: m4 = 0; deps the input's.",
-          "linear_zero_init_grown_identity_holds", pre="Pre.linearZero", proved_by="AbsInt.linearZero_kindSound"),
+          "linear_zero_init_grown_identity_holds", pre="Pre.linearZero", proved_by="AbsInt.linearZero_kindSound",
+          witness="AbsInt.linearZero_pre_witness"),
     _init("bias_zero_init", "bias score_bias", "ShapeInit",
           "One input of the output's size; σ absent, the grown part of exponent g (the rule reads it); executed as "
           "Ops.biasAdd of bias entries ≡ 0 (broadcast or indexed).",
           "Exponent max(ξ, g) (ADD_FORWARD) ≥ ξ, the output the input: (hi_x, N0_x), lo = lo_x when g ≤ ξ "
           "componentwise, else upper only. Law the input's (held at the larger exponent); deps the input's.",
-          "add_forward_identity_holds", pre="Pre.biasZero", proved_by="AbsInt.biasZero_kindSound"),
+          "add_forward_identity_holds", pre="Pre.biasZero", proved_by="AbsInt.biasZero_kindSound",
+          witness="AbsInt.biasZero_witness"),
     _init("spatial_transform_fixed", "spatial_transform", "ShapeInit",
           "Constant padding and nearest resizing, no cropping: one input, no pretrained part; executed as "
           "Ops.reindex by σ N of the input with the pad constant c appended (Ops.concat2), every input entry read "
@@ -502,7 +539,8 @@ INIT: tuple[Obligation, ...] = (
           "hi = hi_x + πhi c²; lo = (1 − πhi) lo_x when no constant is inserted or ξ ≥ 0 componentwise, πlo c² when "
           "one is and ξ ≤ 0 componentwise, else none; N0_x. Law: m4 = M + πhi c⁴, M the input's effective m4; deps "
           "the input's.",
-          pre="Pre.spatialPad", params=("(πlo πhi c : ℝ)",), proved_by="AbsInt.spatial_kindSound"),
+          pre="Pre.spatialPad", params=("(πlo πhi c : ℝ)",), proved_by="AbsInt.spatial_kindSound",
+          witness="AbsInt.spatial_witness"),
     _init("mul_fourth_moment", "mul", "Product",
           "Ops.mulElem of two inputs of the output's size, any joint law, no pretrained part. UNKNOWN "
           "(`Node.missingFact`) unless both inputs "
@@ -510,7 +548,8 @@ INIT: tuple[Obligation, ...] = (
           "Student-t(3) entry (E X² = 1, E X⁴ = ∞), holds (0; hi 1) but X² has no integrable mean square.",
           "Exponent α + β (MUL_FORWARD). Upper only: hi = √(M_a M_b), N0 = max(N0_a, N0_b) (a_i² b_i² ≤ "
           "(t a_i⁴ + b_i⁴/t)/2 for every t > 0, so E ms ≤ √(E ms4(a) E ms4(b))). No law; deps the union.",
-          "mul_forward_identity_holds", pre="Pre.mulFourth", proved_by="AbsInt.mul_kindSound"),
+          "mul_forward_identity_holds", pre="Pre.mulFourth", proved_by="AbsInt.mul_kindSound",
+          witness="AbsInt.mul_witness"),
     _init("contract_self_diagonal", "contract", "Product",
           "Ops.contract per block (`contractExec`: score (g, q, k) = kf Σ_c a_(g,q,c) b_(g,k,c) over layouts of "
           "the inputs and scores) of two inputs, any joint law (e.g. contract(x, x)), on the rule's coherent branch "
@@ -522,7 +561,8 @@ INIT: tuple[Obligation, ...] = (
           "+ ms4(b)/t)/2 for every t > 0). The diagonal's lower bound (E S_qq² ≥ (kf d s²)², contract_self_lower) "
           "is one score's, not the mean square over all scores: no lower constant. No law; deps the union.",
           "contract_self_diagonal_identity_holds contract_self_lower_identity_holds", pre="Pre.contractCoherent",
-          params=("(C : Pre.ContractConsts)",), proved_by="AbsInt.contract_kindSound"),
+          params=("(C : Pre.ContractConsts)",), proved_by="AbsInt.contract_kindSound",
+          witness="AbsInt.contract_witness"),
 )
 
 STEP: tuple[Obligation, ...] = (
@@ -530,17 +570,20 @@ STEP: tuple[Obligation, ...] = (
           f"{STEP_INPUT}; executed as the identity at init and at step t, the input's size; no pretrained part.",
           "Change exponents per channel the input's (rule: change 0): (hi_Δ, lo_Δ when two-sided, N0_Δ); init "
           "the input's certificate.",
-          pre="Pre.identityStep", proved_by="AbsInt.identity_stepKindSound"),
+          pre="Pre.identityStep", proved_by="AbsInt.identity_stepKindSound",
+          witness="AbsInt.identity_step_witness"),
     _step("reshape_step", "reshape", "StepShape",
           f"{STEP_INPUT}; executed as Ops.reindex by a bijection of the entries at init and at step t.",
           "Change exponents per channel the input's (RESHAPE_FORWARD of the change): (hi_Δ, lo_Δ when two-sided, "
-          "N0_Δ); init the input's certificate.", pre="Pre.reshapeStep", proved_by="AbsInt.reshape_stepKindSound"),
+          "N0_Δ); init the input's certificate.", pre="Pre.reshapeStep", proved_by="AbsInt.reshape_stepKindSound",
+          witness="AbsInt.reshape_step_witness"),
     _step("scale_step", "scale", "StepShape",
           f"{STEP_INPUT}; executed as Ops.scaleBy by a deterministic kf N at init and at step t, kf² ∈ [cLo, cHi] "
           "N^(2κ) beyond N0 (cLo > 0).",
           "Channels shifted by κ (GAIN_FORWARD of the change, sigma = κ); E dmom_k exactly |kf|^k times the input's: "
           "(cHi^(k/2) hi_Δ, cLo^(k/2) lo_Δ when two-sided, max(N0_Δ, N0)).",
-          pre="Pre.scaleStep", params=_SCALE, proved_by="AbsInt.scale_stepKindSound"),
+          pre="Pre.scaleStep", params=_SCALE, proved_by="AbsInt.scale_stepKindSound",
+          witness="AbsInt.scale_step_witness"),
     _step("linear_step_outer", "linear", "StepAligned",
           "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order 2 "
           "and needs 4; live parameter p of update exponent μ; Ops.linear by kf with init weights W0 fresh against "
@@ -561,13 +604,14 @@ STEP: tuple[Obligation, ...] = (
           "E ms(δ)): lo = kLo a² (sLo²/D) lo_x.",
           "aligned_update_action_identity_holds", pre="Pre.linearStepOuter",
           params=("(C : Pre.LinearConsts)", "(CΔ : Pre.OuterConsts)", "(two : Bool)"),
-          proved_by="AbsInt.linear_step_aligned_kindSound", needs="update_law", part="the two-sided part"),
+          proved_by="AbsInt.linear_step_aligned_kindSound",
+          witness="AbsInt.absint_step_witness_hidden", needs="update_law", part="the two-sided part"),
     _step("linear_step_unchanged_input", "linear", "StepLinear",
           "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order "
           "and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (the node's own draw, as in "
           "linear_fresh_gaussian, constants C) at init and W0 + U at step t. Independence model: U's rows "
-          "L²-orthogonal of second moment u², independent of x0 (a gradient update correlates with x0; this "
-          "models only an update "
+          "L²-orthogonal of second moment u², independent of x0 at every N ≥ 1 (a gradient update correlates "
+          "with x0; this models only an update "
           "independent of the input it acts on). Precondition, not derived from the update declaration (whose "
           "moment bound is not used): beyond CΔ.N0, fan-in in [a, b] N^f, u² ∈ [sLo, sHi] N^(2μ) with μ the "
           "node's update exponent, kf² ∈ [kLo, kHi] N^(2κ); the rule's update gain g (from the declared "
@@ -577,12 +621,14 @@ STEP: tuple[Obligation, ...] = (
           "by N^(g − f/2) in scale when 2g > f. Two-sided (lo = a sLo kLo lo_x) only for the independent "
           "structure (2g = f).", "independent_update_action_identity_holds",
           pre="Pre.linearStepUpdate", params=("(C CΔ : Pre.LinearConsts)", "(two : Bool)"),
-          proved_by="AbsInt.linear_step_kindSound", needs="update_law"),
+          proved_by="AbsInt.linear_step_kindSound",
+          witness="AbsInt.absint_step_witness", needs="update_law"),
     _step("expand_step", "expand", "StepShapeMore",
           f"{STEP_INPUT}. At init: {{hyp:expand_copies}} The same copies at step t.",
           "Channels the input's (EXPAND_FORWARD of the change); E dmom_k exactly the input's (the copies): (hi_Δ, "
           "lo_Δ when two-sided, N0_Δ). Init: {concl:expand_copies}",
-          "expand_forward_identity_holds", pre="Pre.expandStep", proved_by="AbsInt.expand_stepKindSound"),
+          "expand_forward_identity_holds", pre="Pre.expandStep", proved_by="AbsInt.expand_stepKindSound",
+          witness="AbsInt.expand_step_witness"),
     _step("keymask_step", "keymask", "StepShapeMore",
           f"{STEP_INPUT}. At init: {{hyp:keymask_visible}} The same visible set at step t; the change's entries "
           "measurable.",
@@ -591,7 +637,8 @@ STEP: tuple[Obligation, ...] = (
           "constant: a change on the masked entries leaves the visible ones unchanged (scores (0, 1), visible {0}: "
           "Δout = 0). Init: {concl:keymask_visible}",
           "keymask_restriction_identity_holds", pre="Pre.keymaskStep", params=("(a : ℝ)",),
-          proved_by="AbsInt.keymask_stepKindSound"),
+          proved_by="AbsInt.keymask_stepKindSound",
+          witness="AbsInt.keymask_step_witness"),
     _step("rope_step", "rope", "StepShapeMore",
           f"{STEP_INPUT}, k ≥ 2. At init: {{hyp:rope_rotation}} The same positions at step t; the change's entries "
           "measurable.",
@@ -599,18 +646,21 @@ STEP: tuple[Obligation, ...] = (
           "≤ 2^(k/2−1)(|a|^k + |b|^k), both ways, so E dmom_k(Δout) ∈ [2^(1−k/2), 2^(k/2−1)] E dmom_k(Δ): "
           "(2^(k/2−1) hi_Δ, 2^(1−k/2) lo_Δ when two-sided, N0_Δ) at the input's channels (ROPE_ROTATION of the "
           "change); exact at k = 2. Init: {concl:rope_rotation}",
-          "rope_rotation_identity_holds", pre="Pre.ropeStep", proved_by="AbsInt.rope_stepKindSound"),
+          "rope_rotation_identity_holds", pre="Pre.ropeStep", proved_by="AbsInt.rope_stepKindSound",
+          witness="AbsInt.rope_step_witness"),
     _step("spatial_transform_step", "spatial_transform", "StepShapeMore",
           f"{STEP_INPUT}. At init: {{hyp:spatial_transform_fixed}} The same pad constant at step t.",
           "The pad entries do not change: exactly E dmom_k(Δout) = q E dmom_k(Δ), q = K d / od ∈ [1 − πhi, 1]: "
           "(hi_Δ, (1 − πhi) lo_Δ when two-sided, N0_Δ) at the input's channels (change 0). Init: "
           "{concl:spatial_transform_fixed}",
-          pre="Pre.spatialStep", params=("(πlo πhi c : ℝ)",), proved_by="AbsInt.spatial_stepKindSound"),
+          pre="Pre.spatialStep", params=("(πlo πhi c : ℝ)",), proved_by="AbsInt.spatial_stepKindSound",
+          witness="AbsInt.spatial_step_witness"),
     _step("zero_step", "zero", "StepShapeMore",
           f"{STEP_INPUT}. At init: {{hyp:zero_exact}} The zero tensor at step t.",
           "The rule gives no channel; Δout ≡ 0, so E dmom_k(Δout) = 0: constants (0, none, 0). Init: "
           "{concl:zero_exact}",
-          pre="Pre.zeroStep", proved_by="AbsInt.zero_stepKindSound"),
+          pre="Pre.zeroStep", proved_by="AbsInt.zero_stepKindSound",
+          witness="AbsInt.zero_step_witness"),
     _step("concat_step", "concat", "StepShapeMore",
           "Parts with step certificates (a changed one of the node's order k), any number. At init, with the parts: "
           "{hyp:concat_parts} The same concatenation at step t; for each part k = 2 or its size s_i equal to tot "
@@ -623,7 +673,9 @@ STEP: tuple[Obligation, ...] = (
           "s_i < tot: k = 4, a size-1 part changed by 1 beside an unchanged size-N part gives E dmom_4 = 1/(N + 1) "
           "against the rule's N^(−2). Init: {concl:concat_parts}",
           "concat_forward_identity_holds", pre="Pre.concatStep",
-          params=("(ps : List CatPart)", "(tot : Rules.Exp)", "(ct Ct N0 : ℝ)"), proved_by="AbsInt.concat_stepKindSound"),
+          params=("(ps : List CatPart)", "(tot : Rules.Exp)", "(ct Ct N0 : ℝ)"),
+          proved_by="AbsInt.concat_stepKindSound",
+          witness="AbsInt.concat_step_witness"),
     _step("gain_step", "gain", "StepProduct",
           f"One input x with a step certificate (init ξ, N0_x; change channels e_c, hi_Δ, N0_Δ). At init: "
           f"{{hyp:gain_bounded}} At step t Ops.gainMul by w + U, the update's msz entries broadcast over the input's "
@@ -632,7 +684,8 @@ STEP: tuple[Obligation, ...] = (
           + ". The change Δx w + x0 U + Δx U, T = 3, ms4(w) ≤ cHi² N^(4σ). hi = 3 (n √(cHi² hi_Δ) + √(C4 M) + "
           "n √(C4 hi_Δ)) beyond max(N0_x, N0_Δ, N0). Init: {concl:gain_bounded}",
           "gain_delta_identity_holds", pre="Pre.gainStep", params=("(w : ℝ → ℕ → ℝ)", "(cHi cLo N0 : ℝ)"),
-          proved_by="AbsInt.gain_step_kindSound"),
+          proved_by="AbsInt.gain_step_kindSound",
+          witness="AbsInt.gain_step_witness"),
     _step("lerp_step", "lerp", "StepProduct",
           f"Two inputs a, b with step certificates. At init: {{hyp:lerp_orthogonal}} Executed as Ops.lerpMix by the "
           f"init weights W0 (of the output's size; beyond N0 a.e.-measurable, E ms4(W0) ≤ Cw N^(4σ)) at init and "
@@ -643,14 +696,16 @@ STEP: tuple[Obligation, ...] = (
           "(n_a √hi_Δa + n_b √(Cw hi_Δb) + n_a √(Cw hi_Δa) + √(C4 M_a) + √(C4 M_b) + n_b √(C4 hi_Δb) + n_a √(C4 "
           "hi_Δa)) beyond the max of the inputs' thresholds (init and change) and N0. Init: {concl:lerp_orthogonal}",
           "lerp_delta_identity_holds", pre="Pre.lerpStep", params=("(C : DrawConsts)", "(Cw N0 : ℝ)"),
-          proved_by="AbsInt.lerp_step_kindSound"),
+          proved_by="AbsInt.lerp_step_kindSound",
+          witness="AbsInt.lerp_step_witness"),
     _step("lerp_det_step", "lerp", "StepProduct",
           f"Two inputs a, b with step certificates. At init: {{hyp:lerp_deterministic}} At step t Ops.lerpMix by "
           f"w + U, U broadcast as in gain_step. {_PRODUCT}.",
           "lerp_step's conclusion with Cw = sHi² (ms4(w) ≤ sHi² N^(4σ)), N0 the init's. Init: "
           "{concl:lerp_deterministic}",
           "lerp_delta_identity_holds", pre="Pre.lerpDetStep", params=("(w : ℝ → ℕ → ℝ)", "(sHi N0 : ℝ)"),
-          proved_by="AbsInt.lerpDet_step_kindSound"),
+          proved_by="AbsInt.lerpDet_step_kindSound",
+          witness="AbsInt.lerpDet_step_witness"),
     _step("shortconv_step", "shortconv", "StepProduct",
           f"One input x with a step certificate (init ξ, N0_x; change channels e_c, hi_Δ, N0_Δ). At init: "
           f"{{hyp:shortconv_random_taps}} Executed with the (Ch, K) taps read row-major from the flat init weights "
@@ -661,7 +716,8 @@ STEP: tuple[Obligation, ...] = (
           "the input's), T = 3K, and Σ_j √(E ms4 W0_j) ≤ K √(E ms4 W0) over the taps. hi = 3 C_K² (n √(Cw hi_Δ) "
           "+ √(C4 M) + n √(C4 hi_Δ)) beyond max(N0_x, N0_Δ, N0). Init: {concl:shortconv_random_taps}",
           "shortconv_window_identity_holds", pre="Pre.shortconvStep",
-          params=("(C : Pre.ShortconvConsts)", "(Cw N0 : ℝ)"), proved_by="AbsInt.shortconv_step_kindSound"),
+          params=("(C : Pre.ShortconvConsts)", "(Cw N0 : ℝ)"), proved_by="AbsInt.shortconv_step_kindSound",
+          witness="AbsInt.shortconv_step_witness"),
 )
 
 OBLIGATIONS: tuple[Obligation, ...] = INIT + STEP
