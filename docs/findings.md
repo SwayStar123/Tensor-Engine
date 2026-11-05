@@ -220,7 +220,8 @@ before they are relied on.
   splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
-  or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04).
+  or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04); on a gain-1
+  cycle (no raised fixed point) its coefficient, not identified at first order, is read by convention as the growth per hop (2026-11-05).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
@@ -464,6 +465,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [DeepSeek's stream rows: the hc mixers' crossovers sit on a gain-1 cycle, coefficient 1 per hop](findings_log.md#2026-11-05--deepseeks-stream-rows-the-hc-mixers-crossovers-sit-on-a-gain-1-cycle-coefficient-1-per-hop)
 - [The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence](findings_log.md#2026-11-05--the-absint-law-and-sources-components-entry-fourth-moments-false-convexity-bounds-and-lineage-is-not-dependence)
 - [The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share](findings_log.md#2026-11-04--the-composition-theorems-per-tensor-reading-depth_stacks-and-depth_pushs-change-rules-certify-the-read-share)
 - [A crossover's direction is derived: P_eff's raises the rows reading it, and the gate's premise was wrong](findings_log.md#2026-11-04--a-crossovers-direction-is-derived-p_effs-raises-the-rows-reading-it-and-the-gates-premise-was-wrong)

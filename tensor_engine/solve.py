@@ -3765,7 +3765,7 @@ _PROBE: ContextVar[tuple[dict, Fraction] | None] = ContextVar("crossover_probe",
 # the most rounds and sweeps a probe's sweep runs: real models settle in 2 (`MAX_STREAM_ITERATIONS`); a raised claim
 # on a cycle of gain 1 never settles (`_hop_rates`)
 PROBE_SWEEPS = 8
-# the hops `_hop_rates` iterates, and the longest period of growth it reads (DeepSeek's streams: period 1 after 2 hops)
+# the hops `_hop_rates` iterates and the longest period it reads: 32 hops keep a probe of 1/1024 of the gap small
 PROBE_HOPS, MAX_PERIOD = 32, 4
 
 
@@ -3802,7 +3802,7 @@ def _reach(d: Derivation, axis: str) -> dict:
                for q, by in (("forward", d.forward), ("delta", d.delta)) for name, v in by.items()}
     if any(derived.get(key) != slope for key, slope in base.items()):
         raise RuntimeError("the derivation's sweep re-run at its scales on the ray does not give its rows")
-    out: dict = {}
+    out, start = {}, None
     for c in found:
         carried = {(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}
         probes, failed = [], []
@@ -3818,13 +3818,17 @@ def _reach(d: Derivation, axis: str) -> dict:
         (lowered, _), (raised, raised_settled), (far, _) = probes
         diverging = raised is not None and not raised_settled
         if diverging:
+            start = start or _fixed_point(along)
             try:
-                hopped = _hop_rates(along, (carried, -crossover.PROBE))
-            except (DerivationError, ScaleTooComplex):
+                hopped = _hop_rates(along, start, (carried, -crossover.PROBE))
+            except (DerivationError, ScaleTooComplex) as error:
                 hopped = None
+                failed.append(f"its raised probe's hops fail ({error})")
             if hopped is not None:
-                raised, diverging = hopped, False
-                d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_RATE,)))
+                raised, grew = hopped
+                diverging = False
+                if grew:
+                    d.stated = tuple(dict.fromkeys(d.stated + (crossover.CYCLE_RATE,)))
         for key, slope in base.items():
             if failed:
                 reached = (crossover.Reach(c, crossover.MIXED, None, "; ".join(failed))
@@ -3836,32 +3840,49 @@ def _reach(d: Derivation, axis: str) -> dict:
     return {key: tuple(found) for key, found in out.items()}
 
 
-def _hop_rates(along, probe: tuple[dict, Fraction]) -> dict | None:
-    """A raised probe whose sweep does not settle (`crossover.CYCLE_RATE`): {(forward or delta, tensor): slope} read
-    over `PROBE_HOPS` hops (one sweep of every fixed point: the streams', the copy deviations' and their rounds) from
-    the unprobed fixed point on the ray (``along``), a row growing periodically read as its base slope plus its growth
-    per hop; None where the rows do not grow periodically within `MAX_PERIOD` hops."""
-    graph, scales, a, factors = along.graph, along.scales, along.assumptions, along.evaluated_factors
-    flows = copies.flows(graph)
+def _fixed_point(along):
+    """(streams, copy deviations, context, rows) of the unprobed sweep on the ray ``along``, checked to be a fixed point of
+    one hop (`_hop`)."""
     with rule_memo.scope(fresh=True):
-        ctx, _, _, streams = _sweep(graph, scales, a, factors)
+        ctx, _, _, streams = _sweep(along.graph, along.scales, along.assumptions, along.evaluated_factors)
         start = (streams, ctx.deviations)
-        again, fwd, change, updated = _pass(graph, scales, a, factors, None, ctx.deviations, None, ctx, streams,
-                                            ctx.weak_params)
-        if (updated, _trained_deviations(graph, flows, fwd, change, scales, again, previous=ctx.deviations)) != start:
+        *again, rows = _hop(along, start, ctx)
+        if tuple(again[:2]) != start:
             raise RuntimeError("a hop from the derivation's fixed point on the ray leaves it")
-    base, trail = _rows(fwd, change), []
-    streams, deviations = start
+    return streams, ctx.deviations, ctx, rows
+
+
+def _hop(along, state: tuple, like):
+    """One sweep of every fixed point from ``state`` (streams, copy deviations): (streams, deviations, context, rows)."""
+    streams, deviations = state
+    graph, scales = along.graph, along.scales
+    ctx, fwd, change, streams = _pass(graph, scales, along.assumptions, along.evaluated_factors, None, deviations,
+                                      None, like, streams, like.weak_params)
+    deviations = _trained_deviations(graph, copies.flows(graph), fwd, change, scales, ctx, previous=deviations)
+    return streams, deviations, ctx, _rows(fwd, change)
+
+
+def _hop_rates(along, start: tuple, probe: tuple[dict, Fraction]) -> tuple[dict, bool] | None:
+    """A raised probe whose sweep does not settle, hopped `PROBE_HOPS` times from the fixed point ``start``
+    (`_fixed_point`; `crossover.CYCLE_RATE`): (`_periodic_rates`' rows, whether a row grows), None where none is
+    periodic."""
+    streams, deviations, ctx, base = start
+    trail = []
     token = _PROBE.set(probe)
     try:
         with rule_memo.scope(fresh=True):
             for _ in range(PROBE_HOPS):
-                ctx, fwd, change, streams = _pass(graph, scales, a, factors, None, deviations, None, ctx, streams,
-                                                  ctx.weak_params)
-                deviations = _trained_deviations(graph, flows, fwd, change, scales, ctx, previous=deviations)
-                trail.append(_rows(fwd, change))
+                streams, deviations, ctx, rows = _hop(along, (streams, deviations), ctx)
+                trail.append(rows)
     finally:
         _PROBE.reset(token)
+    return _periodic_rates(trail, base)
+
+
+def _periodic_rates(trail: list[dict], base: dict) -> tuple[dict, bool] | None:
+    """({row: slope}, whether a row grows) of rows hopped ``trail`` from ``base``, where each row's growth repeats over
+    the last three laps of one period up to `MAX_PERIOD`: a settled row its last slope, a growing one its base slope
+    plus its growth per hop (None where its base has no change); None where no period fits."""
     last = trail[-1]
     for period in range(1, MAX_PERIOD + 1):
         laps = [trail[-1 - k * period] for k in range(4)]
@@ -3870,8 +3891,9 @@ def _hop_rates(along, probe: tuple[dict, Fraction]) -> dict | None:
         growth = [{key: None if value is None else value - later[key] for key, value in lap.items()}
                   for lap, later in zip(laps, laps[1:])]
         if growth[0] == growth[1] == growth[2]:
-            return {key: base[key] + rise / period if rise and base[key] is not None else last[key]
-                    for key, rise in growth[0].items()}
+            rates = {key: (None if base[key] is None else base[key] + rise / period) if rise else last[key]
+                     for key, rise in growth[0].items()}
+            return rates, any(growth[0].values())
     return None
 
 

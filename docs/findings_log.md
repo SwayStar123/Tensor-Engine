@@ -3,6 +3,27 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-05 — DeepSeek's stream rows: the hc mixers' crossovers sit on a gain-1 cycle, coefficient 1 per hop
+
+Gate 1a.1 left DeepSeek's enc.stream / dec.stream changes undetermined (Engine, μP): the raised probe of the hc
+mixers' crossovers (hc.fn's sign_update_coherence and propagation_split) never settled. Cause: hyper_residual's
+change rule carries the mixing's change acting on the stream's own change (FIXED_SUM_ANNIHILATION, bilinear), of
+exponent gain 0 at the derived point. The raised claim lifts the mixing's change, so the cycle stream → stream gains
+δ per hop: no raised fixed point exists. Iterated hop by hop from the derived fixed point (one sweep of every fixed
+point per hop), both streams rise by exactly one probe step per hop after a 1–2 hop transient (both arms, every hc
+crossover; the small mHC conformance graph alike). The note's "~200 probes per sweep" was the copy-deviation loop's
+200-iteration cap, which also ran out silently with the derivation still "settled": on the conformance graph it gave
+W_res's deviation crossover a bogus coefficient 198. Now it unsettles the derivation.
+Closed form: the row sums the paths through the cycle k times, path k reading the claim with coefficient c + kμ
+(μ the per-hop rate, the raised sweep's max-plus cycle mean). To first order in the dropped term every path's
+correction has exponent −p·gap, so the law's exponents are derived whatever the coefficient: it is not identified
+at first order. It still sets the law's power q (and so whether a row's laws share one, `coord.row_law`). The engine
+takes, by stated convention, the row's growth per hop, μ = 1 (`crossover.CYCLE_RATE`: a hop traverses the cycle once;
+the off-cycle part c and the k ≥ 2 paths, the crossover compounding with itself, are dropped). Open: deriving q. The physical weight of path k
+is the cycle's O(1) constant to the k (≈ the mHC gate α), so the correction b is small, not the law's form.
+Not a cap: the mixing (Sinkhorn) is bounded, but its change sits far below the bound, so the response is linear.
+DeepSeek now has every gated row derived (RMS² = a + b n⁻¹ for the streams). CPU check: CPU_CHECK_PLACEHOLDER
+
 ## 2026-11-05 — The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence
 
 Task 71 added a law (m4: E (1/d) Σ x_j⁴ ≤ M N^(4ξ); gmix: Gaussian-scale-mixture entries, E_ρ v² ≤ T N^(2ξ) E_ρ v) and

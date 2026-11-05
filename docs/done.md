@@ -1,4 +1,8 @@
 # Done
+- **DeepSeek's stream-row coefficient (task 75, 2026-11-05).** A raised crossover probe lifting a gain-1 cycle is
+  iterated hop by hop from the derived fixed point and reads its per-hop rate as the coefficient
+  (`crossover.CYCLE_RATE`); copy deviations that do not settle unsettle the derivation. DeepSeek's enc / dec stream
+  changes get RMS² = a + b n⁻¹ (findings 2026-11-05).
 - **Law and sources in the AbsInt certificate (task 71, 2026-11-05).** Certificates carry an entry fourth moment, a
   Gaussian-scale-mixture ratio, entry measurability and source sets, propagated by per-kind rules; own draws come
   from a table generated from the primitives, must be fresh, and are checked against the engine's lineage on the

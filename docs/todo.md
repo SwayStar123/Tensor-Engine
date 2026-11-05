@@ -1616,11 +1616,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
     - Open (user, 2026-11-04: recorded, nothing changed): (i) the 3-seed pilot's spread reads low, so the true power
       is below 0.95 in about half of pilots; fix: a larger pilot or an upper confidence bound; (ii) power is per row,
       not joint (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
-    - DeepSeek is not release-ready for two reasons: (i) its enc.stream / dec.stream change rows are undetermined
-      (Engine, μP), so the pilot supports no count and 1a.1 fails: the hc mixers' crossovers sit tied in a stream's
-      grown channel (a gain-1 fixed point, where the raised probe diverges, ~200 probe-steps per sweep), so their
-      coefficient and law are not derived. Decided (user, 2026-11-05): derive the coefficient from the fixed point's
-      closed form, in a dedicated task right after train 10. (ii) module conformance, 273 checks (P0.10.2; task 38).
+    - DeepSeek is not release-ready: module conformance, 273 checks (P0.10.2; task 38). Its stream rows are derived
+      (findings 2026-11-05: a gain-1 cycle, coefficient 1 per hop); CPU check: CPU_TODO_PLACEHOLDER
     - Probe cost (PROTOCOL change log 2026-11-05): DeepSeek's derivations and probes take ≈ 55 min per coord run on 4
       CPUs, ≈ 51 of them SP's unsettled derivation; open: reuse a probe's unaffected upstream values (≈ 34%), cut a
       diverging raised sweep early, and stop an unsettled derivation sooner.

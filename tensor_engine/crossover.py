@@ -101,14 +101,13 @@ CROSSOVER_PROBE = Stated(
     "coefficient is not derived.")
 CYCLE_RATE = Stated(
     "crossover cycle rate",
-    "A raised probe that lifts a cycle of gain 1 at the derived fixed point (a gain-1 tie: e.g. a mixing's change acting "
-    "on its stream's own change) has no fixed point: iterated from the derived one, one sweep of every fixed point per "
-    "hop, a row on or after the cycle rises by mu per hop. Its finite-size value sums the paths through the cycle k "
-    "times, path k reading the claim with coefficient c + k mu; to first order in the dropped term every path's "
-    "correction has the same exponent, so the coefficient sets only the law's power, at second order. The coefficient "
-    "is read as mu, the cycle's rise per hop (its max-plus cycle mean, independent of where the iteration starts); the "
-    "paths through several hops are the crossover compounding with itself, cross terms of a crossover acting "
-    "multiplicatively, which the joint law omits.")
+    "A raised probe lifting a cycle of gain 1 at the derived fixed point (e.g. a mixing's change acting on its stream's "
+    "own change) has no fixed point. Its row sums the paths through the cycle k times, path k reading the claim with "
+    "coefficient c + k mu: every path's correction has the dropped term's exponent, so the coefficient is not "
+    "identified at first order. It is read, by convention, as the row's growth per hop from the derived fixed point "
+    "(one sweep of every fixed-point loop; a hop is taken to traverse the cycle once, and the growth to be eventually "
+    "periodic), the off-cycle part c dropped. It sets the law's power and so whether a row's laws share one; the paths "
+    "through several hops are the crossover compounding with itself, cross terms the joint law omits.")
 
 
 @dataclass(frozen=True)
