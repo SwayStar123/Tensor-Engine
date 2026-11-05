@@ -67,6 +67,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 70 | done (#112) |
 | 71 | done (#116) |
 | 72 | PR #118 open: the 35 local AbsInt obligations proved or corrected |
+| 73 | conditional-gradient batch / duration rules (arXiv 2603.21191) against the engine: references, comparison, the β-clock check |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 

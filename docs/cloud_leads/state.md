@@ -89,6 +89,57 @@ Running rounds (2026-11-02):
 
 Merged: #116 (2026-11-05; task 71: m4 / gmix law facts and sources in the AbsInt certificate; 10 of 13 Lean obligations and 35 of 94 queue entries local, each other entry names its missing fact; sources checked against the engine lineage by a differential test; position independence needs per-position lineage (design in todo); Windows golden unchanged). #112 (e3ff33d53, 2026-11-05; task 70: AbsInt composition theorem at init and t steps over the generated rule model, 13 Lean obligations all proved, 92 open in prose (`tools/absint_queue.py`, exponents rendered from rule claims), the aligned δx0ᵀ step two-sided at bounded kurtosis; independent + statement review; Windows golden unchanged; next piece: a law / independence component in the certificate). Train 8 as #109 (2789472d9, 2026-11-04; #74, #82, #91, #99, #84, #70, #103, #105, #40, #41; Windows golden exactly the predicted 977 lines: 75 queries / 427 polar / 475 rank; self-check: router test derived, particle-noise detector power 10/60 → 56/60 at level 6/120; HDiT JUPITER bundle `experiments/hdit_jupiter/` is now on master for the user). #104 (2105dbe25, 2026-11-04; `tanh_two_step_order_one_displacement` unconditional, so 1/K ∉ S₂ and ρ ∈ (7/5, 7/4) with ρ − 1/K > 3/25; its certificate is in the `TwoStepCert` library; Windows golden unchanged; open: f₂ < 1 on [1/4, 7/5]). Train 9 as #108 (fc13c328e, 2026-11-04; nine Lean moonshot PRs incl. order-one lr transfer #90, every horizon #97, SP rate #93, Adam all-time #94, the pseudo-Lipschitz VarDim chain #95/#96/#98/#101/#102; Windows golden unchanged). Train 7 as #106 (2026-11-03; ten moonshot PRs: the CLT stack, block depth 2, the real-ratio VarDim chain, one-step lr transfer; execution golden unchanged on Windows; a Hayou thm:std-noHP contradiction recorded, which depends on reading the footnote as giving SP the same η on W₀ and V). Task 52 as #87 (ae0be8c93, 2026-11-03; three independent reviews; Windows golden unchanged; full suite about 1:02 → 0:46, PR tier 16 → 13 min; Lean cache branches; attention-mask test recalibrated with new open W_v parts; the 5 / 15 / 5 min targets are still open in todo P0.12). The lr-free removal #58 (300de25e7, 2026-11-03; Windows golden: exactly the predicted 304 `sf=False` drops plus 27 + 130 deleted lines; no lr-free mention left outside docs/cloud_leads/, which leaves the public release). Train 5b as #100 (a8561cde2, 2026-11-03; Windows golden: exactly the predicted 150 changed + 3 inserted lines; #52, #53, #57, #59, #61 closed). Train 6 as #85 (56f49cd10, 2026-11-02; Windows golden: 1897 lines in the 4 predicted blocks, rounding from #62's init draw amplified only in post-training sums and divergent runs; #51 and #62–#69 closed). The speed bundle as #72 (8fa65942b, 2026-11-02; byte-identical output). Train 5a as #73 (769a9c263, 2026-11-02; Windows golden: 62 rms last-digit lines within the predicted 78). Superseded and closed: #37, #44, #48, #50, #55 and #56 (in #73); #46 and #60 (in #72); #35, #39, #42 and #45 (in #54); #16, #34, #36 and #38 (in #43); #23–#26 and #28–#32 (in #33).
 
+## Merge queue and roadmap (2026-11-05; read this first after a compaction)
+
+**Merge queue, right after train 10 (#47 + #107, #49, #71 as `cl-train10`) lands, in order.** Each lead is standing by. Tell it "train 10 is in": it merges master, reruns and pastes raw lines. Then run the Windows execution-golden test in a D: worktree, squash-merge, and pool_done.
+1. #111 (task 64, fc50596d, `cl-rank-auto` on `cl-gate1a1`): one rank="auto" rule; re-reviewed clean.
+2. #110 (task 68, ee9c6f78, `cl-rule-suspects`): suspect rules, solver fallback fix, order and symmetry handling. Three re-reviews; the last closed every must-fix. Moves the q/k norm midpoints in the derivation golden.
+3. #113 (task 65, c968b233, `cl-ga-silent`): the calibrated gate, the third build, the robust and full-mean gates, the Adam-mini fix. Resolve `coord.py` / PROTOCOL / `validate.py` with train 10's gate 1a.1 semantics.
+4. #115 (task 66, c593d19d, `cl-speed2`): suite speed and memory; renames `damping.py` → `step_damping.py` and `parameterize.py` → `parameterization.py`. Merge last; it fixes the new imports.
+5. #114 (task 69, 0c24dbbf, `cl-fuzz`, ad253ae): approved. Only `results/fuzz/REPORT.md` is committed; A13 is rescoped as a missing precondition (minimal case tokens → W_gate → sigmoid → mix(·, v) → W_out; SGD only). C1 and C2 are new unclassified candidates for the bug-fix task.
+Running: task 72 (407f89ad, `cl-absint-obl`), proving the 35 local AbsInt obligations.
+
+**Queued tasks, to dispatch as the merge wave lands (all agreed; no need to ask):**
+- **Docs cleanup (first, right after the merge wave; user 2026-11-05: "too messy").** `docs/todo.md` is 1638 lines.
+  - Rewrite it as a short prioritised list: drop or move what is done, merge duplicates, and keep one line of "why" per item, with detail pointed into findings / research.
+  - Fold this roadmap into it, so todo is the single source and state.md only tracks orchestration.
+  - Prune this file's stale sections: train 5 leftovers, "Not yet landed", the 2026-10-30 header.
+  - Run it once no PR is open against todo, i.e. after the merge wave, so it doesn't conflict with every branch.
+- **Fuzzer bug fixes** (from `results/fuzz/REPORT.md` on #114). Each has a minimal case:
+  - A2: a learned position table's gradient goes as seq^-1;
+  - A6: a zero-gradient gain before a norm still gets an lr;
+  - A12: a dead branch ending in a norm raises KeyError;
+  - A13: SGD parameters whose init-scale gradient is below the training-scale gradient their lr is sized from; the training reading is missing from `Rule.assumes` (`vocabulary.py:93`, `mix.py:119`, `solve.py:254` / `:1776`, `calculus.py:2145`); plus C1 / C2 from its shrink;
+  - the slow-memory K^0 case;
+  - the positivity-classification refusals (hardswish / relu6 / hardsigmoid before a norm, delta-rule variants, zero-init shortconv);
+  - the B^((d+1)/2) one-step case;
+  - the HyperP full-rank and MoE all-experts-get-tokens preconditions;
+  - an active clip on SGD.
+- **Reach**: the gap list from the 2026-11-04 review plus the architecture probe. After #113 and #115 land, because of frontend.py. Status per gap:
+  - **Data masks** (runtime padding, packed per-document masks): the largest practical gap. Needs a visible-count law from the data, stated as an input, not fitted. Not started.
+  - **MoE as libraries write it:** HF grouped_mm dispatch, DeepSeek-style per-expert routing biases, capacity limits, expert weights stored as one (members, in, out) tensor. Not started.
+  - **Norms over batch / group axes:** #110 settles BatchNorm's width exponents and states its batch / duration rules as leading order in B. Still open: BatchNorm's init prediction, first-step constants, TP limit and unit-scaling constants, and all of these for GroupNorm.
+  - **R1, ops and layouts:** exp / abs / sqrt / pow / cumsum / cumprod / roll; non-token layout ops (mul, layer scale, stack, zeros_like, t / matmul); fixed-index gather (GNN); F.pad on features; runtime extents `[:, :t]`. Unblocks Swin, ConvNeXt layer scale, CLIP, GNNs.
+  - **R2, recurrences:** Python-loop scans lowered to a scan primitive (cumsum of log-gates → exp → kernel contraction, per p12's compositional framing); module-attribute `torch_ops`; nn.LSTM / GRU (crash → lowering or a clean refusal). Unblocks Mamba, RWKV, GLA, DeltaNet loops, LSTM / GRU.
+  - **R3:** growing + fixed fused outputs (MLA) and strided rope slices; Perceiver latents; token mixing (MLP-Mixer); U-ViT depth stacks; loss inside the module (int targets, label smoothing, in-batch contrastive); randomness in forward (`randn_like` as a named draw: VAEs).
+  - **Smaller:** SD3 MMDiT's feature reshape after conv-and-flatten positions; train-mode LayerDrop (a random branch); reshapes that merge or split parameter axes.
+  - **Done or pending merge:** the probe itself (`cl-arch-probe`, 14 families, 40 cases); the suspect rules (#110); finite-width crossovers for rank (#111); the composition theorem and certificate (#112 and #116 merged, task 72 running); the theory fuzzer (#114).
+- **Optimizer-calculus upgrade from p9 / p15** (`origin/pro-answers`), with the fuzzer's optimizer side as the check:
+  - per-state-variable grades instead of `output_homogeneity`;
+  - the accumulated-covariance exponent α, so the lr exponent is r = (1+α)/2 − u (K^-1 for sign after a slow EMA, measured −1.00);
+  - β-clock transfer β_K' = β_K^((K/K')^a), with the memory class from the gap order;
+  - fixed-β averaging certificates (Poisson / contraction, rates K^-1/2 and K^-1/3), which would derive the fixed-memory Muon / Lion rules the engine refuses today;
+  - a monotone orthogonaliser (exact polar or a monotone NS polynomial): Muon's response is PD there, while the shipped quintic NS isn't monotone;
+  - typed claims (exact / bounded / conditional / UNKNOWN).
+- **The TP limit as the reference.** Cross-check every local exponent rule against the `tp/` limit program on the fuzzer's graphs. Where they disagree, the program wins and the rule gets a precondition. Nondegeneracy goes to certified quadrature.
+- **Engine speed** (#115's todo P0.12): compile rule trees to closures (~300–400 s), reuse one HiGHS model across the case split (~300–500 s), cut the re-sweeps.
+- **Per-position lineage** (design in todo from #116): needed for position independence and about 40 lineage rules.
+- **The batch / training-length critical path:**
+  - explain γ (0.36 measured vs ½; p10's γ = 1 − 1/(p+v) is a candidate);
+  - a moving-parameter weak limit for concrete chains (p9 / p15's local-to-global lemma needs derived defects);
+  - the critical batch from the per-state invariants (p11).
+- **gpt-6-pro:** only from the fuzzer's Q1 / Q2 and task 72's remaining open obligations. One lemma per message, partitioned and dependency-ordered, with prior results as givens (memory: gpt-pro-no-overlap).
+
 ## Not yet landed
 - **Moonshots (tasks 53–57, gpt-6-pro P1–P3):** owned by the local moonshots lead (task 60, an Agent subagent of the CTO session). Forward pasted astra / pro results to it; it opens draft PRs and reports when one is ready for a train.
   Train placement (lead's proposal, accepted):
