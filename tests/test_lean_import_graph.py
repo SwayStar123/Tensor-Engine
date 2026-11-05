@@ -17,8 +17,8 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # modules that read the rule model (27, plus its claim files: 101 / 119 / 117), 94 / 112 / 110 once the rule-free
 # `AbsInt.Node` / `AbsInt.StepBasic` / `ActBounded` split off what the preconditions read; Ops.Norm is 190 once the
 # normalised-residual claims moved to area Norm. Task 72's per-kind obligations and graph witnesses (each stated about
-# the generated rule) make them 109 / 127 / 125.
-BUDGETS = {"TensorEngine.Rules.Model": 110, "TensorEngine.Rules.Forward": 130, "TensorEngine.Rules.Delta": 130,
+# the generated rule, their witnesses in their own modules) make them 116 / 134 / 133.
+BUDGETS = {"TensorEngine.Rules.Model": 120, "TensorEngine.Rules.Forward": 140, "TensorEngine.Rules.Delta": 140,
            "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 210}
 GENERATED_BUDGET = 130
 
