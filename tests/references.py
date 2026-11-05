@@ -449,6 +449,30 @@ KNOWN_DISAGREEMENTS.update({
         "for every parameter is a constant choice at the paper's one width, which states no width rule."),
 })
 
+# Unverified external claims from the `origin/pro-answers` branch (pro-model answers, not papers: no `docs/papers`
+# source, so outside `PAPER_CLAIM_RECORDS` and its source check). Measured values:
+# `python -m experiments.fuzz.optim cases`.
+PRO_ANSWER_CLAIMS = {
+    # p9 Thm 14: sign of a slow EMA (beta = 1 - 1/K) of zero-force Gaussian noise has a nontrivial limit only at
+    # lr ~ K^-1 (fixed B; K^-1/2 is not tight). Engine agrees. A related check, not the theorem: the fuzzer's
+    # loss-optimal lr of the undamped sign step with slow memory, beta1 = beta2, on a frozen quadratic with force,
+    # measures K^-1.002.
+    "P9_SIGN_SLOW_EMA": {"lr_along_steps": Mono.of(tokens=-1)},
+    # p11 Thm 5.1, one-step optimal lr for B <= B_max(delta): B^((d+1)/2) for Gaussian noise, an odd update
+    # homogeneous of degree d in the gradient, finite second moments and a nonzero first response. d = 1 for SGD,
+    # 0 for Adam / Lion (sign) and Muon (polar).
+    "P11_ONE_STEP_LR": {update: Mono.of(batch=Fraction(d + 1, 2))
+                        for update, d in (("sgd", 1), ("adam", 0), ("lion", 0), ("muon", 0))},
+}
+KNOWN_DISAGREEMENTS[("P11_ONE_STEP_LR", "batch")] = (
+    "Unverified p11 Thm 5.1. The fuzzer (`python -m experiments.fuzz.optim cases`) measures B^1.008 (SGD), "
+    "0.507 (Adam, Lion) and 0.518 (Muon); the engine gives B^1/2, B^0, Undetermined, Undetermined "
+    "(slow-memory transforms; SGD is heavy ball) at a `TrainingScale` with no iso-horizon family, because the slow "
+    "branch of `sde.py` skips the "
+    "joint-scaling check (finding A3). We believe the claim: the engine is wrong there, though inside the weak-force "
+    "family it is right at K = 1 (B^1/2). Checked by tests/test_fuzz_optim.py."
+)
+
 # Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.
 NOT_ENGINE_COEFFICIENTS = {
     ("ADEMAMIX_CLOCKS", "warmup"): (

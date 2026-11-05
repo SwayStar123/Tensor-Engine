@@ -3,6 +3,33 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-04 — Sign after a slow EMA needs lr ∝ K^-1: measured −1.00
+
+The undamped sign step (Lion's) with slow memory, β1 = β2, on a frozen quadratic with force, fixed B along K: the
+loss-optimal lr exponent is −1.002 [−1.081, −0.923] (16 seeds, K0 = 128; `python -m experiments.fuzz.optim cases`). The
+engine's −1 agrees with the unverified p9 Thm 14, a related zero-force tightness statement (`tests/references.py`
+`PRO_ANSWER_CLAIMS`, checked by `tests/test_fuzz_optim.py`). With unequal betas (0.9, 0.99) the residual is still −0.13 at K0 = 1024.
+
+## 2026-11-04 — One-step lr scales as B^((d+1)/2); the engine's slow-memory rule gets it wrong
+
+One step on a frozen quadratic with fixed mean force: η* measures B^1.008 [0.960, 1.056] (SGD), B^0.507 (Adam, Lion)
+and B^0.518 (Muon), as p11 Thm 5.1 (unverified) states for Gaussian noise and an odd update
+homogeneous of degree d: B^((d+1)/2).
+The engine gives B^1/2 (SGD), B^0 (Adam), Undetermined (Lion, Muon). Root cause: the slow branch of `sde.py` lacks the
+joint-scaling check the fixed branch has (finding A3). Inside the weak-force family the engine is right: at K = 1 its
+B^0.500 matches. Reproduce: `python -m experiments.fuzz.optim cases`.
+
+## 2026-11-04 — The theory fuzzer finds two coefficient bugs, an unchecked batch rule and a validator artefact
+
+Random graphs (40 seeds, all primitive kinds, four optimizers, width / depth / seq) and optimizer chains on frozen
+quadratics against the derivation, TP and closed forms (`results/fuzz/REPORT.md`; per-item cases in `docs/todo.md`):
+- A learned position table's gradient is seq^-1, not seq^0; a scalar gain before a norm has a zero gradient.
+- HyperP's sphere step assumes a full-rank gradient it does not state (width^+0.5 at vocab 64).
+- Fixed-memory Lion / Muon measure the (B/D)^½ the engine derives only for fixed-β Adam (open, Q1).
+- `validate.measure` redrew dropout masks after the step (fixed); that explained the dropout seeds' depth-axis
+  `delta` rows. The α = 1 stream `delta` decay along depth (≈ 76 rows, X −0.35…−0.5) persists with and without
+  dropout and is unexplained (todo, Q2's depth question).
+
 ## 2026-11-05 — The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence
 
 Task 71 added a law (m4: E (1/d) Σ x_j⁴ ≤ M N^(4ξ); gmix: Gaussian-scale-mixture entries, E_ρ v² ≤ T N^(2ξ) E_ρ v) and
