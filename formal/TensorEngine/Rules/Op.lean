@@ -11,6 +11,12 @@ structure Propagation where
   shares : List (String × Option Exp) := []
   default : Option Exp := some Exp.one
 
+/-- A parameter's "flat" update rank (`rules.update_rank`): a cap R the rule takes the min of with the fans
+    (`Orthogonal(rank=R)`), or the rank r itself (`assumptions.ExactRank`, the shared rank reading). -/
+inductive RankSetting
+  | cap (R : Exp)
+  | exact (r : Exp)
+
 /-- `rules.Assumptions` (the same fields and defaults). -/
 structure Assumptions where
   updateAlignment : String := "aligned"
@@ -19,7 +25,7 @@ structure Assumptions where
   activationAlignment : String := "aligned"
   gradientScale : String := "training"
   valueIndependence : String := "1"
-  updateRanks : List (String × Exp) := []   -- per-parameter cap R on a "flat" update's rank
+  updateRanks : List (String × RankSetting) := []   -- per-parameter rank of a "flat" update (cap or exact)
   initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
   coherentAverages : List String := []   -- output names of the averages over a growing count whose operands meet
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth

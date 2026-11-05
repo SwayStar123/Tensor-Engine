@@ -132,7 +132,8 @@ SIGN_UPDATE_COHERENCE = Claim(
 FLAT_UPDATE_ACTION = Claim(
     name="flat_update_action",
     used_by=("rules.update_gains ('flat': orthogonalised update, Muon, of rank r = min(R, fan_in, fan_out) with R the "
-             "rank of the orthogonalised gradient (`calculus.Orthogonal.rank`); gain fan_in - r/2)"),
+             "rank of the orthogonalised gradient (`calculus.Orthogonal.rank`); gain fan_in - r/2; an exact rank "
+             "`assumptions.ExactRank` is r itself: the rank term alone)"),
     statement=("A flat-spectrum update dW = sigma Q acts on x through the executed linear map (`Ops.linear`, fused "
                "factor k). Full rank r = min(m, n) (Q semi-orthogonal: rows orthonormal if m <= n, columns "
                "orthonormal if m >= n): rows orthonormal: sum_i y_i^2 = k^2 (||x||^2 - ||x - Q^T Q x||^2) <= "

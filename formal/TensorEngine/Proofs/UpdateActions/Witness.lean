@@ -107,11 +107,9 @@ theorem actions_of_muon_witness :
   refine ⟨gs, ?_⟩
   have hc := ctx muonStep
   have hmin : fi.min fi = fi := by decide +kernel
-  have hμ : 2 * val A r Exp.one + (match (none : Option Exp) with
-        | none => val A r (fi.min fi)
-        | some R => min (val A r (fi.min fi)) (val A r R)) - val A r fi - val A r fi
+  have hμ : 2 * val A r Exp.one + flatRankVal A r fi fi none - val A r fi - val A r fi
       ≤ 2 * val A r [("width", -1 / 2)] := by
-    simp only [hmin, val_fi, val_one]
+    simp only [flatRankVal, hmin, val_fi, val_one]
     have : val A r [("width", (-1 / 2 : ℚ))] = -1 / 2 := by simp [val, A, r, Exp.get]
     rw [this]; norm_num
   have hent := upper_flatEntry (A := A) (r := r) (fi := fi) (fo := fi) (rkc := none) (m := nn) (nn := nn) hr
