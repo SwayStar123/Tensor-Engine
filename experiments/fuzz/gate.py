@@ -1,16 +1,17 @@
 """The fuzzer's mismatch gate: per-seed exponent slopes of an executed graph, judged against a calibrated null.
 
-`slopes` runs `validate.measure` per seed and step, keeps each quantity's log RMS at every ratio and the engine's log
-size there (its exponent over each ratio pair, through `validate._checks`); a quantity `_checks` cannot compare is kept
-with its reason.
+`slopes` runs `validate.measure` per block of seeds and step, keeps each quantity's per-seed values at every ratio and
+the engine's slope over them (`validate._checks`); a quantity `_checks` cannot compare, or that has no derived exponent
+over the ratios (a crossover), is kept with its reason.
 
 Null: the engine's exponent is the asymptotic slope; errors are seed noise and finite-size bias. The statistic is each
-seed's least-squares log-RMS slope over every ratio minus the engine's (`estimates`), paired within the seed (one model
-and batch per seed and ratio), its seed mean judged with a Student-t interval (seeds - 1 df). Finite-size bias is
-handled by span, not by a model of it: the ratios cover at least `SPAN` (`extended`), where a bias decaying with size
-weighs little in the slope, and the band absorbs what remains. Verdicts
-(h the half-width): mismatch (|X| - h > tolerance, or an unpredicted zero RMS), diverged (non-finite or negative RMS;
-a fire like mismatch), agree (|X| + h <= tolerance), unresolved (straddles the band's edge), unobservable (no slope).
+seed's least-squares log-RMS slope over every ratio (`validate.seed_slopes`, over `validate.Executed`'s abscissa) minus
+the engine's (`estimates`), paired within the seed (one model and batch per seed and ratio), its seed mean judged with a
+Student-t interval (seeds - 1 df). Finite-size bias is handled by span, not by a model of it: the ratios cover at least
+`SPAN` (`extended`), where a bias decaying with size weighs little in the slope, and the band absorbs what remains.
+Verdicts (h the half-width; |X| is X's size on the side a derived bound closes, `SlopeStat.closed`): mismatch
+(|X| - h > tolerance, or an unpredicted zero RMS), diverged (non-finite or negative RMS; a fire like mismatch), agree
+(|X| + h <= tolerance), unresolved (straddles the band's edge), unobservable (no slope).
 
 Sequential seeds: a run is measured in seed blocks up to `LOOKS` (cumulative counts) and stops at the first look at
 which no quantity is unresolved; a quantity's verdict is the one of its first resolving look. Error accounting:
@@ -28,17 +29,16 @@ from __future__ import annotations
 import inspect
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import cache
 from itertools import pairwise
-from unittest import mock
 
 import numpy as np
 from scipy.stats import beta
 from scipy.stats import t as student
 
 from tensor_engine import validate
+from tensor_engine.bounds import UPPER
 from tensor_engine.primitives import conformance_cases
 from tensor_engine.solve import derive_for
 
@@ -53,28 +53,25 @@ FIRES = ("mismatch", "diverged")
 _MEASURE = inspect.signature(validate.measure).parameters
 
 
-def _coefficients(x: np.ndarray) -> np.ndarray:
-    """c with c . y the least-squares slope of y on ``x``."""
-    centred = x - x.mean()
-    return centred / float(np.sum(centred ** 2))
-
-
 @dataclass(frozen=True)
 class SlopeStat:
-    """One quantity's measurement: per seed, its log RMS at each ratio (``logs[s][r]``); ``x``: their log abscissa
-    (`validate._checks`' convention: the executed positions where they grow with the axis); ``engine_log``: the
-    engine's log size at each ratio (relative to the first). ``reason``: why there is no slope (then ``logs`` is
-    empty); ``failed``: the verdict that measurement failure is (`FIRES`), None if it is unobservable."""
+    """One quantity's measurement: per seed, its value at each ratio (``values[s][r]``, `validate.measure`'s: an RMS, a
+    parameter gradient's mean square); ``x``: the log abscissa it is fitted over (`validate.Executed`); ``engine``: the
+    engine's slope over the ratios (`validate._checks`). ``reason``: why there is no slope (then ``values`` is empty);
+    ``failed``: the verdict that measurement failure is (`FIRES`), None if it is unobservable. ``side``: the side a
+    derived bound leaves open (`validate.Check.side`; None: a point prediction); an upper bound's attained floor
+    (`Check.floor`) is gated by `validate`, not here."""
     quantity: str
     name: str
     step: int
     ratios: tuple[float, ...]
     x: tuple[float, ...]
-    engine_log: tuple[float, ...]
-    logs: tuple[tuple[float, ...], ...]
+    engine: float | None
+    values: tuple[tuple[float, ...], ...]
     reason: str | None = None
     failed: str | None = None
     axis: str | None = None
+    side: str | None = None
 
     @property
     def key(self) -> tuple[str, str, int]:
@@ -82,50 +79,37 @@ class SlopeStat:
 
     @property
     def seeds(self) -> int:
-        return len(self.logs)
-
-    @property
-    def engine(self) -> float:
-        """The engine's least-squares slope over the ratios."""
-        return float(np.polyfit(np.log(self.ratios), self.engine_log, 1)[0])
+        return len(self.values)
 
     @property
     def measured(self) -> float:
         """The seed-mean least-squares slope."""
-        return float(np.polyfit(self.x, np.mean(self.logs, axis=0), 1)[0])
+        return float(np.mean(self._slopes()))
 
     def estimates(self) -> np.ndarray:
-        """Per seed: the measured least-squares slope minus the engine's (`_coefficients`)."""
-        engine = float(_coefficients(np.log(np.array(self.ratios, dtype=float))) @ np.array(self.engine_log))
-        return np.array(self.logs) @ _coefficients(np.array(self.x)) - engine
+        """Per seed: the measured least-squares slope minus the engine's."""
+        return self._slopes() - self.engine
 
+    def _slopes(self) -> np.ndarray:
+        return validate.seed_slopes(np.array(self.x), np.array(self.values).T, validate._POWER.get(self.quantity, 1))
 
-@contextmanager
-def _derivations_once():
-    """`_checks` re-derives for its gradient scale on every call; within this block each distinct derivation is
-    computed once. Patches `validate.derive_for` process-wide (not thread-safe); the memo keeps every graph alive, so
-    its id stays unique, and keys the other arguments by value."""
-    real, memo = validate.derive_for, {}
-
-    def derive(graph, optimizer, *args, **kwargs):
-        key = (id(graph), optimizer, args, tuple(sorted(kwargs.items())))
-        if key not in memo:
-            memo[key] = (graph, real(graph, optimizer, *args, **kwargs))
-        return memo[key][1]
-    with mock.patch.object(validate, "derive_for", derive):
-        yield
+    def closed(self, deviation: float) -> float:
+        """A mean deviation's size on the side the engine's exponent closes: both for a point prediction, above it for
+        an upper bound, below it for a lower one."""
+        return abs(deviation) if self.side is None else deviation if self.side == UPPER else -deviation
 
 
 def _clean(graph, data: dict) -> tuple[dict, dict]:
-    """``data`` without the quantities `_checks` would reject as a whole (a zero or non-finite RMS at some ratio that
-    is not a structural zero at every ratio), and {key: (verdict, reason)} for those."""
+    """``data`` without the quantities `_checks` would reject as a whole (a zero or non-finite value at some ratio and
+    seed that is not a structural zero at every one), and {key: (verdict, reason)} for those."""
     zero = validate._structural_zeros(graph)
     reasons = {}
     for key in data[next(iter(data))]:
         ys = [per_ratio[key] for per_ratio in data.values()]
-        if not all(math.isfinite(y) and y >= 0 for y in ys):
+        flat = [y for seeds in ys for y in seeds]
+        if not all(math.isfinite(y) and y >= 0 for y in flat):
             reasons[key] = ("diverged", f"non-finite or negative RMS {ys}")
-        elif any(y == 0 for y in ys) and not (all(y == 0 for y in ys) and zero(*key)):
+        elif any(y == 0 for y in flat) and not (all(y == 0 for y in flat) and zero(*key)):
             reasons[key] = ("mismatch", f"unexpected zero RMS {ys}")
     return {r: {k: v for k, v in per_ratio.items() if k not in reasons} for r, per_ratio in data.items()}, reasons
 
@@ -139,57 +123,51 @@ def _skipped(graph, key) -> str:
 
 
 @dataclass(frozen=True)
-class _Seed:
-    """One seed's measurement at one step: {key: log RMS per ratio}, {key: engine log size per ratio}, the rejected
-    quantities ({key: (verdict, reason)}) and the ones `_checks` left out ({key: reason})."""
-    logs: dict
+class _Block:
+    """One block of seeds measured at one step: {key: per-seed values per ratio (seeds x ratios)}, {key: the engine's
+    slope and its bound's open side}, the log abscissa, the rejected quantities ({key: (verdict, reason)}) and the ones
+    `_checks` left out or has no exponent for ({key: reason})."""
+    seeds: int
+    values: dict
     engine: dict
+    x: tuple[float, ...]
     rejected: dict
     skipped: dict
 
 
-def _abscissa(axis: str, ratios: Sequence[float], positions, seq: int) -> tuple[float, ...]:
-    """The log abscissa `validate._checks` fits against."""
-    if positions.get(axis) == 0:
-        return tuple(np.log(np.array(ratios, dtype=float)))
-    executed = [validate._positions(seq, positions, validate._ratios(axis, r)) for r in ratios]
-    return tuple(np.log(np.array(executed, dtype=float)) / float(positions.get(axis)))
-
-
-def _measure_seed(graph, d, optimizer, axis, ratios, seed, step, base, base_depth, gradient_scale, measure_kwargs,
-                  check_kwargs) -> _Seed:
-    _, rules, data = validate.measure(graph, optimizer, axis, ratios, base, base_depth or {},
-                                      **{**measure_kwargs, "seeds": 1, "seed_offset": seed, "step": step,
-                                         "derivation": d})
+def _measure_block(graph, d, optimizer, axis, ratios, seeds: range, step, gradient_scale, measure_kwargs) -> _Block:
+    _, rules, data, executed = validate.measure(graph, optimizer, axis, ratios, **{
+        **measure_kwargs, "seeds": len(seeds), "seed_offset": seeds.start, "step": step, "derivation": d})
     data, rejected = _clean(graph, data)
-    pairs = [{(c.quantity, c.name): c.engine for c in validate._checks(
-        graph, d, rules, optimizer, axis, r, {x: data[x] for x in r}, gradient_scale, **check_kwargs)}
-        for r in pairwise(ratios)]
-    compared = set.intersection(*map(set, pairs))
-    steps = np.diff(np.log(np.array(ratios, dtype=float)))
-    engine = {key: tuple(np.concatenate([[0.0], np.cumsum([p[key] for p in pairs] * steps)])) for key in compared}
-    logs = {key: tuple(math.log(data[r][key]) for r in ratios) for key in compared}
-    skipped = {key: _skipped(graph, key) for key in data[ratios[0]] if key not in compared}
-    return _Seed(logs, engine, rejected, skipped)
+    checks = {(c.quantity, c.name): c for c in validate._checks(graph, d, rules, axis, ratios, data, gradient_scale,
+                                                                 executed, step=step)}
+    compared = {key for key, c in checks.items() if c.undetermined is None}
+    values = {key: tuple(zip(*(data[r][key] for r in ratios))) for key in compared}
+    skipped = {key: checks[key].undetermined if key in checks else _skipped(graph, key)
+               for key in data[ratios[0]] if key not in compared}
+    return _Block(len(seeds), values, {key: (checks[key].engine, checks[key].side) for key in compared}, executed.x,
+                  rejected, skipped)
 
 
-def _stats(seeds: list[_Seed], step: int, ratios, x, axis) -> list[SlopeStat]:
-    """The quantities of one step over the measured seeds (step 1: all; later steps: the change only)."""
-    rejected = {k: v for s in seeds for k, v in s.rejected.items()}
-    skipped = {k: v for s in seeds for k, v in s.skipped.items()}
-    compared = set.intersection(*(set(s.logs) for s in seeds)) - rejected.keys()
-    for key in set().union(*(set(s.logs) for s in seeds)) - compared - rejected.keys():
-        rejected[key] = (None, f"compared in only {sum(key in s.logs for s in seeds)} of {len(seeds)} seeds")
+def _stats(blocks: list[_Block], step: int, ratios, axis) -> list[SlopeStat]:
+    """The quantities of one step over the measured blocks (step 1: all; later steps: the change only)."""
+    rejected = {k: v for b in blocks for k, v in b.rejected.items()}
+    skipped = {k: v for b in blocks for k, v in b.skipped.items()}
+    compared = set.intersection(*(set(b.values) for b in blocks)) - rejected.keys()
+    for key in set().union(*(set(b.values) for b in blocks)) - compared - rejected.keys():
+        rejected[key] = (None, f"compared in only {sum(b.seeds for b in blocks if key in b.values)} of "
+                               f"{sum(b.seeds for b in blocks)} seeds")
     out = []
     for key in sorted(compared | rejected.keys() | skipped.keys()):
         if step > 1 and key[0] != "delta":
             continue
         if key in compared:
-            out.append(SlopeStat(*key, step, ratios, x, seeds[0].engine[key], tuple(s.logs[key] for s in seeds),
-                                 axis=axis))
+            engine, side = blocks[0].engine[key]
+            out.append(SlopeStat(*key, step, ratios, blocks[0].x, engine,
+                                 tuple(v for b in blocks for v in b.values[key]), axis=axis, side=side))
         else:
             failed, reason = rejected.get(key) or (None, skipped[key])
-            out.append(SlopeStat(*key, step, ratios, x, (), (), reason, failed, axis))
+            out.append(SlopeStat(*key, step, ratios, blocks[0].x, None, (), reason, failed, axis))
     return out
 
 
@@ -198,25 +176,27 @@ def slopes(graph_factory: Callable, optimizer, axis: str, *, ratios: Sequence[fl
            base_depth: dict | None = None, gradient_scale="training", seed_offset: int = 0,
            **measure_kwargs) -> list[SlopeStat]:
     """Every quantity of every step of ``steps`` at seeds ``seed_offset`` onwards, measured in blocks up to each of
-    ``looks``; with a ``gate``, stopped at the first look where it leaves no quantity pending (`Gate.pending`)."""
+    ``looks``; with a ``gate``, stopped at the first look where it leaves no quantity pending (`Gate.pending`). The
+    graph is derived and run at the measurement's counts, as `validate.measure` does without a derivation."""
     if len(ratios) < 3:
         raise ValueError("slopes need at least three ratios")
     ratios = tuple(ratios)
-    graph = graph_factory()
+    base, base_depth = base or {}, base_depth or {}
+    graph = validate.at_measurement(graph_factory(), base, base_depth,
+                                    **{k: measure_kwargs.get(k, _MEASURE[k].default) for k in ("batch", "seq")})
     options = {k: measure_kwargs[k] for k in ("assumptions",) if k in measure_kwargs}
-    check_kwargs = {k: measure_kwargs.get(k, _MEASURE[k].default) for k in ("init_independent_of", "positions", "seq")}
-    d = derive_for(graph, optimizer, init_independent_of=check_kwargs["init_independent_of"], **options)
-    x = _abscissa(axis, ratios, check_kwargs["positions"], check_kwargs["seq"])
-    measured: dict[int, list[_Seed]] = {step: [] for step in steps}
-    with _derivations_once():
-        for lo, hi in pairwise((0, *looks)):
-            for step in steps:
-                measured[step] += [_measure_seed(graph, d, optimizer, axis, ratios, seed, step, base, base_depth,
-                                                 gradient_scale, measure_kwargs, check_kwargs)
-                                   for seed in range(seed_offset + lo, seed_offset + hi)]
-            stats = [s for step in steps for s in _stats(measured[step], step, ratios, x, axis)]
-            if gate is not None and not gate.pending(stats):
-                break
+    d = derive_for(graph, optimizer, init_independent_of=measure_kwargs.get(
+        "init_independent_of", _MEASURE["init_independent_of"].default), **options)
+    measure_kwargs = {**measure_kwargs, "base": base, "base_depth": base_depth}
+    measured: dict[int, list[_Block]] = {step: [] for step in steps}
+    for lo, hi in pairwise((0, *looks)):
+        for step in steps:
+            measured[step].append(_measure_block(graph, d, optimizer, axis, ratios,
+                                                 range(seed_offset + lo, seed_offset + hi), step, gradient_scale,
+                                                 measure_kwargs))
+        stats = [s for step in steps for s in _stats(measured[step], step, ratios, axis)]
+        if gate is not None and not gate.pending(stats):
+            break
     return stats
 
 
@@ -234,9 +214,11 @@ class Verdict:
     reason: str | None = None
     calibrated: bool = True     # the quantity's axis is one the band was calibrated on
     seeds: int | None = None    # the seeds of the deciding (or last available) look
+    side: str | None = None     # a derived bound's open side (`SlopeStat.side`)
 
     def __str__(self) -> str:
-        flag = "" if self.calibrated else " [uncalibrated axis]"
+        flag = ("" if self.side is None else f" [{self.side} bound]") + ("" if self.calibrated else
+                                                                         " [uncalibrated axis]")
         if self.reason is not None:
             return f"{self.verdict:12s} {self.quantity:7s} {self.name:16s} step {self.step}: {self.reason}{flag}"
         return (f"{self.verdict:12s} {self.quantity:7s} {self.name:16s} step {self.step} engine {self.engine:+.2f} "
@@ -279,12 +261,12 @@ class Gate:
                            self.tolerance, s.reason, calibrated)
         for n, x in _looks(s, self.looks):
             dev, h = float(np.mean(x)), half_width(x, level)
-            verdict = ("mismatch" if abs(dev) - h > self.tolerance else
-                       "agree" if abs(dev) + h <= self.tolerance else "unresolved")
+            verdict = ("mismatch" if s.closed(dev) - h > self.tolerance else
+                       "agree" if s.closed(dev) + h <= self.tolerance else "unresolved")
             if verdict != "unresolved":
                 break
         return Verdict(s.quantity, s.name, s.step, verdict, s.engine, s.measured, dev, h, self.tolerance,
-                       calibrated=calibrated, seeds=n)
+                       calibrated=calibrated, seeds=n, side=s.side)
 
 
 def _level(alpha: float, tests: int, looks: Sequence[int]) -> float:
@@ -317,7 +299,7 @@ def excess(stats: Iterable[SlopeStat], alpha: float = ALPHA, looks: Sequence[int
     for s in stats:
         agreed = math.inf
         for _, x in _looks(s, looks):
-            dev, h = abs(float(np.mean(x))), half_width(x, level)
+            dev, h = s.closed(float(np.mean(x))), half_width(x, level)
             out = max(out, min(dev - h, agreed))
             agreed = min(agreed, dev + h)
     return out
@@ -363,7 +345,7 @@ def fires(gate: Gate, stats: Iterable[SlopeStat]) -> bool:
 
 
 # `calibrate` on every run of the calibration half (`split`), re-selected by tests/test_fuzz_gate.py.
-CALIBRATED = Gate(0.20, ALPHA, f"calibrate() on all runs of split()[0] at seeds 0..{LOOKS[-1] - 1}",
+CALIBRATED = Gate(0.23, ALPHA, f"calibrate() on all runs of split()[0] at seeds 0..{LOOKS[-1] - 1}",
                   frozenset({"compression", "depth", "experts", "groups", "width"}))
 
 
@@ -401,14 +383,16 @@ def extended(ratios: Sequence[float], span: float = SPAN) -> tuple[float, ...]:
 
 def case_runs(kinds: Iterable[str] | None = None, seed_offset: int = 0) -> list[Run]:
     """Every (axis, optimizer) run of the primitives' conformance cases (of ``kinds``), at the case's measurement
-    settings with seeds from ``seed_offset``, its ratios `extended`."""
+    settings with seeds from ``seed_offset``, its ratios `extended`, its `validate.Deviation`s documented (each left
+    out whole, whatever its offset, cap or `rests_on`)."""
     cases = conformance_cases()
     runs = []
     for kind in sorted(cases if kinds is None else kinds):
         case = cases[kind]
         kwargs = {k: v for k, v in case.kwargs if k != "seeds"}
         ratios = extended(kwargs.pop("ratios", (1, 2, 4)))
-        expected = frozenset(key for key, _ in case.expected)
+        expected = frozenset((dev.quantity, dev.name) if dev.axis is None else (dev.axis, dev.quantity, dev.name)
+                             for dev in case.deviations())
         runs += [Run(kind, axis, opt, case.graph, {**kwargs, "ratios": ratios, "seed_offset": seed_offset}, expected)
                  for axis in case.axes for opt in case.optimizers]
     return runs

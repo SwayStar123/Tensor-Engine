@@ -1140,3 +1140,12 @@ def test_post_second_moment_is_not_spectral_and_its_action_is_its_executed_steps
     x = Stat(1.0)
     law = GradientLaw(16, dense_columns(24, 4, x), 1.0, Stat(0.1), 4.0, True, x)
     assert t.action_ratio(law, BETAS) == drawn_action(law, t, BETAS) != Orthogonal().action_ratio(law, BETAS)
+
+
+def test_a_shared_beta_over_a_filter_of_two_tails_refuses_at_construction():
+    """`PostSecondMoment(beta=None)` reads the inner filter's one geometric ratio: AdEMAMix's two EMAs have two, so the
+    pair is refused when built (the fuzzer's chain sweep drew it as executable, and execution refused it)."""
+    from tensor_engine.filter_transforms import AdEMAMix
+    with pytest.raises(ValueError, match="at most one geometric tail"):
+        PostSecondMoment(AdEMAMix(), "entry", beta=None)
+    PostSecondMoment(Elementwise(), "entry", beta=None)        # one tail: built

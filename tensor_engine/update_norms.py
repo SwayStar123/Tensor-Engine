@@ -589,6 +589,11 @@ class PostSecondMoment(Wrapper):
         if self.inner_unit_rows and self.block is not SecondMoment.ROWS:
             raise ValueError(f"transform {self.name}: unit inner rows make a rows block's V deterministic, not this "
                              "block's")
+        if self.beta is None:       # `_beta`: distinct betas give distinct tails, so the count is the inner's structure
+            from .capture import BETAS
+            if len(self.inner.momentum_filter(BETAS).tails) > 1:
+                raise ValueError(f"transform {self.name}: a shared beta needs at most one geometric tail in the "
+                                 f"inner's filter, which has {len(self.inner.momentum_filter(BETAS).tails)}")
         if (self.block is SecondMoment.ENTRY and not self.inner.unresolved_rank
                 and self.inner.structure == Structure.FLAT and self.inner.cap is not None):
             raise ValueError(f"PostSecondMoment of {self.inner.name} with rank {self.inner.cap}: an entrywise "

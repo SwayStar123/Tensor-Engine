@@ -18,12 +18,12 @@ def test_delta_is_zero_without_an_update_on_a_dropout_graph(step):
     out = _measure(dropout_mlp(), 0.0, step=step)
     deltas = {(r, n): v for r, o in out.items() for (q, n), v in o.items() if q == "delta"}
     assert {n for _, n in deltas} >= {"drop0", "drop1"}
-    assert all(v == 0.0 for v in deltas.values()), deltas
+    assert all(v == 0.0 for seeds in deltas.values() for v in seeds), deltas
 
 
 def test_delta_is_nonzero_with_an_update_on_a_dropout_graph():
     out = _measure(dropout_mlp(), 1e-3)
-    assert all(o["delta", "drop1"] > 0 for o in out.values())
+    assert all(v > 0 for o in out.values() for v in o["delta", "drop1"])
 
 
 def test_measure_is_bitwise_unchanged_on_a_graph_without_random_ops(monkeypatch):

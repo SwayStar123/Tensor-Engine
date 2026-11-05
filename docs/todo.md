@@ -33,10 +33,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
    - Capped deviations are regression tripwires at held-out measured sizes, not bounds: MoE routed change
      (`route.ROUTED_POSITIONS`: its crossovers raise and lower it, so no side is derived), member change and the
      router's Muon rank (`route.ROUTER_RANK`: `calculus.read_rank` reads the full fan-out N there and refuses the MoE
-     block), the copy deficit. `validate.bounds` does not read `Derivation.crossover_reach` (tests/test_routing.py
-     attaches it by hand, `_crossover_bounded`). The AttnRes first-step transient has one coarse cap (1.3) for
-     every changing tensor (measured +0.5 to +1.27), so its open side is barely gated. `Stated.rank_one_lift` is
-     declared, not derived.
+     block), the copy deficit. The AttnRes first-step transient has one coarse cap (1.3) for every changing tensor
+     (measured +0.5 to +1.27), so its open side is barely gated. `Stated.rank_one_lift` is declared, not derived.
    - Pool's parameter-gradient offsets (+1, +1/2 along compression) are hand-derived: the engine does not carry the
      per-use gradient's count lineage. W_z (+1.29) passes on the k se margin only.
    - No conformance check carries an attained floor today (all cases x Adam / Muon: unattained bounds, none with a
@@ -107,7 +105,9 @@ IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-u
   - the random-graph false-alarm rate at base widths matched to calibration, with the A13 structure out of the null;
   - a seq-axis calibration set;
   - full common random numbers in `validate.measure`;
-  - the unshrunk tail, and the unattributed SGD fires (seeds 8, 11, parts of 1 and 25), plus C1 / C2.
+  - the unshrunk tail, and the unattributed SGD fires (seeds 8, 11, parts of 1 and 25), plus C1 / C2;
+  - the band re-selected to 0.23 at train 11 (was 0.20; quantile run depth_stack/depth/muon, cause unattributed);
+    its random-graph rate and power are not re-measured.
 - **Theory:** Q1 (fixed-filter sign / polar batch rule), Q2 (zero-init depth read), and the α = 1 stream `delta` decay
   along depth.
 
