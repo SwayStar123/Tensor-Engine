@@ -2,7 +2,7 @@
    stage; the statements' notation is its `CONVENTIONS`). Do not edit: change the source and regenerate
    (`tests/test_absint_obligations.py` checks freshness). -/
 import TensorEngine.AbsInt.Pre.StepAligned
-import TensorEngine.AbsInt.Pre.StepShape
+import TensorEngine.AbsInt.Pre.StepShapeMore
 import TensorEngine.AbsInt.Step
 
 namespace TensorEngine.AbsInt
@@ -68,5 +68,77 @@ def obl_linear_step_outer : Prop :=
 def obl_linear_step_unchanged_input : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C CΔ : Pre.LinearConsts) (two : Bool),
     StepKindSound (Ω := Ω) "linear" (Pre.linearStepUpdate C CΔ two)
+
+/-- `expand_step`: Hypotheses: One input with a step certificate (init certificate; change of order k with channel
+    exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k; the init certificate from a precondition
+    pre whose kind obligation (KindSound) is proved, holding on the init values; executed as Ops.expandCopies by K
+    N ≥ 1 copies (torch.repeat_interleave's layout) at init and at step t. Conclusion: Channels the input's
+    (EXPAND_FORWARD of the change); E dmom_k exactly the input's (the copies): (hi_Δ, lo_Δ when two-sided, N0_Δ);
+    init pre's certificate. Local. -/
+def obl_expand_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (pre : Precond Ω),
+    StepKindSound (Ω := Ω) "expand" (Pre.expandStep pre)
+
+/-- `keymask_step`: Hypotheses: One input with a step certificate (init certificate; change of order k with
+    channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k; the init certificate from a
+    precondition pre whose kind obligation (KindSound) is proved, holding on the init values; the visible set the
+    same at init and at step t, executed as Ops.reindex by an injection of the od visible scores into the d
+    scores, beyond N ≥ 1 od > 0 and d ≤ a od; the masked −inf entries are no real entries and are not part of the
+    tensor (the softmax after the mask reads only the visible ones); the change's entries measurable. Conclusion:
+    Upper only: E dmom_k(Δout) ≤ (d/od) E dmom_k(Δ) ≤ a E dmom_k(Δ) (the visible entries' sum is at most the
+    whole's): (a hi_Δ, N0_Δ) at the input's channels (KEYMASK_RESTRICTION of the change). No lower constant: a
+    change on the masked entries leaves the visible ones unchanged (scores (0, 1), visible {0}: Δout = 0). Local. -/
+def obl_keymask_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (pre : Precond Ω) (a : ℝ),
+    StepKindSound (Ω := Ω) "keymask" (Pre.keymaskStep pre a)
+
+/-- `rope_step`: Hypotheses: One input with a step certificate (init certificate; change of order k with channel
+    exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k, k ≥ 2; the init certificate from a
+    precondition pre whose kind obligation (KindSound) is proved, holding on the init values; executed as Ops.rope
+    of P blocks of h + h features, block p at a fixed position (any base), at init and at step t; the change's
+    entries measurable. Conclusion: Δout = rope(Δ) blockwise (linear); each pair keeps its squared norm and |a'|^k
+    + |b'|^k ≤ (a² + b²)^(k/2) ≤ 2^(k/2−1)(|a|^k + |b|^k), both ways, so E dmom_k(Δout) ∈ [2^(1−k/2), 2^(k/2−1)] E
+    dmom_k(Δ): (2^(k/2−1) hi_Δ, 2^(1−k/2) lo_Δ when two-sided, N0_Δ) at the input's channels (ROPE_ROTATION of the
+    change); exact at k = 2. Local. -/
+def obl_rope_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (pre : Precond Ω),
+    StepKindSound (Ω := Ω) "rope" (Pre.ropeStep pre)
+
+/-- `spatial_transform_step`: Hypotheses: One input with a step certificate (init certificate; change of order k
+    with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k; the init certificate from a
+    precondition pre whose kind obligation (KindSound) is proved, holding on the init values; executed as constant
+    padding and nearest resizing, no cropping: Ops.reindex of the input with the pad constant (the same at init
+    and at step t) appended by Ops.concat2, every input entry copied K times, beyond N ≥ 1 the output nonempty and
+    the copies a fraction K d / od ≥ ρ > 0 of it. Conclusion: The padded entries do not change: exactly E
+    dmom_k(Δout) = (K d / od) E dmom_k(Δ), K d / od ∈ [ρ, 1]: (hi_Δ, ρ lo_Δ when two-sided, N0_Δ) at the input's
+    channels (change 0). Cropping (entries copied unequally or dropped) is not covered. Local. -/
+def obl_spatial_transform_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (pre : Precond Ω) (ρ : ℝ),
+    StepKindSound (Ω := Ω) "spatial_transform" (Pre.spatialStep pre ρ)
+
+/-- `zero_step`: Hypotheses: One input with a step certificate (init certificate; change of order k with channel
+    exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k; the init certificate from a precondition
+    pre whose kind obligation (KindSound) is proved, holding on the init values; executed as the zero tensor at
+    init and at step t. Conclusion: The rule gives no channel; Δout ≡ 0, so E dmom_k(Δout) = 0: constants (0,
+    none, 0). Local. -/
+def obl_zero_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (pre : Precond Ω),
+    StepKindSound (Ω := Ω) "zero" (Pre.zeroStep pre)
+
+/-- `concat_step`: Hypotheses: Two parts a, b with step certificates (a changed one of the node's order k), the
+    rule's part sizes sa, sb with t = max(sa, sb) one of them; the init certificate from a precondition pre whose
+    kind obligation (KindSound) is proved, holding on the init values; executed as Ops.concat2 at init and at step
+    t; beyond N0 the sizes m_a ∈ [ca, Ca] N^sa, m_b ∈ [cb, Cb] N^sb, m_a + m_b ∈ [ct, Ct] N^t (ca, cb, ct > 0);
+    for each part k = 2 or its size t along the ray. Conclusion: Exactly E dmom_k(Δout) = Σ_i (m_i/M) E
+    dmom_k(Δ_i); part i's share is within [c_i/C_t, C_i/c_t] N^(s_i − t), and the rule (CONCAT_FORWARD of the
+    changes) scales its channels by N^(k(s_i − t)/2), the same under the precondition. Upper (Ca max(hi_a, 0) + Cb
+    max(hi_b, 0))/ct (each channel's max dominates either part's term); when two-sided, lower ca lo_a/Ct if b is
+    unchanged (the output's channels are a's), else cb lo_b/Ct if a is unchanged, none when both change; beyond
+    max(N0_a, N0_b, N0). False for k ≠ 2 and s_i < t: k = 4, a size-1 part changed by 1 beside an unchanged size-N
+    part gives E dmom_4 = 1/(N + 1) against the rule's N^(−2). More than two parts in one node: not covered.
+    Local. -/
+def obl_concat_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (pre : Precond Ω) (C : Pre.ConcatConsts),
+    StepKindSound (Ω := Ω) "concat" (Pre.concatStep pre C)
 
 end TensorEngine.AbsInt

@@ -65,33 +65,11 @@ _INIT4 = "the init certificate's effective m4 (M_x⁴ = its m4, or 3 T⁺ hi_x f
 # the facts a precondition may need that no certificate carries
 INIT: tuple[Open, ...] = (
     _init("act_other_symmetric", "act",
-          "fn ∈ {gelu_tanh, hardswish, relu6, sin} (relu, silu, gelu, tanh and identity are proved in Lean); the "
-          "input's gmix T (entry i ~ ∫ N(0, v) dρ_i(v), "
+          "fn ∈ {gelu_tanh, hardswish, sin}, executed ops with no entry in the act op map `actOp` (relu, relu6, "
+          "silu, gelu, tanh and identity are proved in Lean); the input's gmix T (entry i ~ ∫ N(0, v) dρ_i(v), "
           "E x_i² = E_ρi v); regime ξ ≤ 0, so E_ρi v² ≤ T E_ρi v.",
-          "Two-sided: gelu_tanh, hardswish (lo_x/4, hi_x/2); relu6 (lo_x(1 − T/12)/2, hi_x/2), T < 12 "
-          "(E relu6(Z_v)² ≥ v/2 − v²/24); sin (lo_x(1 − T), hi_x), T < 1 (E sin(Z_v)² = (1 − e^(−2v))/2 ≥ v − v²)."),
-    _init("act_saturating", "act",
-          "fn ∈ {sigmoid, softplus, sqrt_softplus, hardsigmoid, bounded_decay}; the input's gmix T (symmetric "
-          "entries), E ms(x) ≤ hi_x (ξ ≤ 0); bounded_decay is min(exp(g_min sigmoid(x)), 1 − 2^(−24)), g_min < 0.",
-          "N0 = 1: sigmoid, hardsigmoid [1/8, 1]; softplus [(log 2)²/2, 2 hi_x + 2 (log 2)²]; sqrt_softplus "
-          "[(log 2)/2, √hi_x + log 2]; bounded_decay [min(e^(g_min), 1 − 2^(−24))², 1].",
-          "ACT_SIGMOID_FORWARD ACT_HARDSIGMOID_FORWARD ACT_SOFTPLUS_FORWARD BOUNDED_DECAY_FORWARD",
-          "act_sigmoid_forward_identity_holds act_softplus_forward_identity_holds "
-          "act_hardsigmoid_forward_identity_holds bounded_decay_forward_identity_holds"),
-    _init("add_orthogonal", "add",
-          "Ops.biasAdd of a, b with disjoint deps, one of them with a gmix (centred entries), so E⟨a, b⟩ = 0.",
-          "Two-sided: hi = hi_a + hi_b; lo the lo of an operand whose scale is componentwise ≥ the other's "
-          "(as `addLo`; either at equality); incomparable: no lo.", "ADD_FORWARD",
-          "add_forward_identity_holds"),
-    _init("attend_coherent", "attend",
-          "The coherent branch (the rule reads the average coherently, effective count aligned): weights p_k ≥ 0, "
-          "Σ_k p_k = 1 over K ≤ C_K keys (K fixed: keys of scale N^0), values v (K positions) with an init "
-          "certificate (ξ; lo_v, hi_v), any joint law of weights and values.",
-          "Upper only: hi = C_K hi_v (Jensen per entry, (Σ_k p_k v_k,i)² ≤ Σ_k p_k v_k,i² ≤ Σ_k v_k,i², so "
-          "E ms(out) ≤ K E ms(v)). Not max_k hi_(v_k) (\"convexity\"): X, Y iid uniform on {0, √2} (E X² = 1), p "
-          "the indicator of the larger, give E (pX + (1−p)Y)² = E max(X², Y²) = 3/2 > 1. For K growing the bound "
-          "is N^keys above the rule's (Gaussian values under argmax weights grow like log K): not covered.",
-          "ATTEND_MEAN_PLUS_NOISE", "attend_coherent_bound_identity_holds"),
+          "Two-sided: gelu_tanh, hardswish (lo_x/4, hi_x/2); sin (max(1 − T, 1/(1 + T)²) lo_x, hi_x) "
+          "(E sin(Z_v)² = (1 − e^(−2v))/2 ≥ λv − λ²v², λ ∈ [0, 1])."),
     _init("attend_coherent_bounded", "attend",
           "The coherent branch, any K keys: weights p_k ≥ 0, Σ_k p_k = 1, any joint law of weights and values; "
           "every value entry v_k,i² ≤ B N^(2ξ) a.s.",
@@ -102,25 +80,6 @@ INIT: tuple[Open, ...] = (
           "mean-plus-noise (a common part plus noise uncorrelated across positions).",
           "Two-sided with the claim's constants and N0 the inputs' max.", "ATTEND_MEAN_PLUS_NOISE",
           "attend_mean_plus_noise_identity_holds attend_noise_lower_identity_holds", needs="cross_entry"),
-    _init("bias_random_init", "bias score_bias",
-          "b the node's own draw, fresh (absent from x's deps), iid mean zero, second moment in [s_lo, s_hi] "
-          "N^(2σ); Ops.biasAdd (score_bias: the table entry at a fixed index).",
-          "Exact: E ms = E ms(x) + E b²; hi = hi_x + s_hi; lo = lo_x if ξ ≥ σ componentwise, s_lo if σ ≥ ξ "
-          "componentwise, lo_x + s_lo if ξ = σ; incomparable: no lo.", "ADD_FORWARD",
-          "add_forward_identity_of_indep"),
-    _init("bias_zero_init", "bias score_bias",
-          "b ≡ 0 at init (σ absent: the rule reads grown).",
-          "(lo_x, hi_x) when ξ ≥ grown, else upper only, hi = hi_x.", "ADD_FORWARD"),
-    _init("offset_centered", "offset",
-          "Ops.offsetBy a constant c ≠ 0 (of scale N^0); the input's gmix T (centred entries: E x_i = 0).",
-          "Two-sided: E ms = E ms(x) + c²; hi = hi_x + c²; lo = lo_x if ξ ≥ 0 componentwise, c² if ξ ≤ 0 "
-          "componentwise, lo_x + c² if ξ = 0; incomparable (e.g. ξ = (width 1, depth −1)): no lo.",
-          "ADD_FORWARD", "add_forward_identity_holds"),
-    _init("concat_parts", "concat",
-          "Any law; part sizes in [c_i, C_i] N^(s_i), total in [c_t, C_t] N^t, t = max s_i; Ops.concat2 nested.",
-          "hi = Σ_i C_i hi_i / c_t; lo = c_i lo_i / C_t for a part i whose term of CONCAT_FORWARD is "
-          "componentwise ≥ every other part's (as `addLo`); incomparable: no lo.", "CONCAT_FORWARD",
-          "concat_forward_identity_holds"),
     _init("contract_isotropic_bounded", "contract",
           "Product space input × W_q × W_k; given the input, query second-moment matrix sa² I, key trace d sb²; a.s. "
           "sa² ∈ [c_a, C_a] N^(2α), sb² ∈ [c_b, C_b] N^(2β); d ∈ [c_d, C_d] N^size, factor² ∈ [k_lo, k_hi] N^(2κ).",
@@ -158,21 +117,11 @@ INIT: tuple[Open, ...] = (
           "in L² across positions s, values independent of them.",
           "With memory_sum = memory/2, exact: E o² = Σ_s E a_s² E v_s².", "DELTA_RULE_UNROLL",
           "delta_rule_unroll_identity_holds delta_rule_readout_moment_identity_holds", needs="cross_entry"),
-    _init("depth_push_append", "depth_push",
-          "The pushed entry within the stack's scale (the rule requires it), L entries; concatenation along entries.",
-          "lo = lo_stack L/(L+1), hi = max(hi_stack, hi_entry).", related="concat_forward_identity_holds"),
     _init("depth_read_uniform", "depth_read",
           "σ absent (zero pseudo-query: weights exactly 1/m), sources (the stack's entries) pairwise uncorrelated, "
           "n stack sources plus one partial, m = n + 1.",
           "Exact: q = (n E ms(stack) + E ms(p))/m².", "DEPTHMIX_MEAN",
           "depthmix_uniform_weights_identity_holds depthmix_mean_identity_holds", needs="cross_entry"),
-    _init("depth_read_convex", "depth_read",
-          "A coherent average or a random pseudo-query: weights α_s ≥ 0, Σ_s α_s ≤ 1, any joint law of weights and "
-          "sources; n ≤ C_n stack sources (depth of scale N^0) plus one partial p.",
-          "Upper only: hi = C_n hi_stack + hi_p (Jensen per entry, |Σ_s α_s v_s|² ≤ Σ_s |v_s|², so E ms ≤ "
-          "n E ms(stack) + E ms(p)); not max_s (weights that pick the larger source exceed it, e.g. E max(X², Y²) = "
-          "3/2 for X, Y iid uniform on {0, √2}). For a growing depth the bound is N^depth above the rule's.",
-          "DEPTHMIX_CONVEX_BOUND", "depthmix_convex_bound_identity_holds"),
     _init("depth_read_convex_bounded", "depth_read",
           "A coherent average or a random pseudo-query, any number of sources: weights α_s ≥ 0, Σ_s α_s ≤ 1, any "
           "joint law; every source entry's square ≤ B N^(2x) a.s.",
@@ -183,8 +132,6 @@ INIT: tuple[Open, ...] = (
           "r² = (1−q)/q ∈ [ρ_lo, ρ_hi] N^(2ρ).",
           "Exact: E ms = (1 + r²) E ms(x); lo = lo_x (1 + ρ_lo) for ρ = 0, lo_x ρ_lo for ρ > 0, lo_x for ρ < 0; "
           "hi = hi_x (1 + ρ_hi).", "DROPOUT_FORWARD", "dropout_forward_identity_holds", needs="own_draw"),
-    _init("expand_copies", "expand",
-          "Ops.expandCopies, any law.", "Exact: (lo_x, hi_x).", "EXPAND_FORWARD", "expand_forward_identity_holds"),
     _init("feature_reduce_orthogonal", "feature_reduce",
           "No coherent init component; summed coordinates pairwise orthogonal with equal second moments, "
           "K ∈ [c_K, C_K] N^size, factor k with k² ∈ [k_lo, k_hi] N^(2κ); Ops.sumFin.",
@@ -212,40 +159,10 @@ INIT: tuple[Open, ...] = (
           "Two-sided: lo = (3/16) e^(−2B − 4√v)/C_n² (Σ_j p_j² ≥ (1 − p_sink)²/n, 1 − p_sink ≥ e^(−B − |z̄|)/2, "
           "Chebyshev on z̄), hi = e^(8v + 2B)/c_n².", "SINK_SOFTMAX_NORMALISATION",
           "sink_softmax_normalisation_identity_holds", needs="as_bound"),
-    _init("sinkhorn_fixed_size", "sinkhorn",
-          "Copy axis n fixed (of scale N^0), E ms(logits) ≤ hi_x, 4 e^(8H) eps ≤ 1 with H = √(2 n² hi_x); "
-          "Ops.sinkhorn.",
-          "[(1/2)(4 e^(8H) n)^(−2), 1].", "SINKHORN_EXECUTED", "sinkhorn_executed_identity_holds"),
     _init("sinkhorn_growing", "sinkhorn",
           "n ∈ [c_n, C_n] N^size, logits with iid N(0, v) entries (independent across entries), eps = 0, r rounds.",
           "Find c(v), C(v), n₀ with c(v)/n² ≤ E ms(P) ≤ C(v)/n² for n ≥ n₀ and every r, or the true order.",
           "SINKHORN_EXECUTED", needs="cross_entry"),
-    _init("gain_bounded", "gain",
-          "Deterministic gain, w_i² ∈ [lo_w, hi_w] N^(2σ); Ops.gainMul.",
-          "[lo_w lo_x, hi_w hi_x].", "GAIN_FORWARD", "gain_forward_identity_holds"),
-    _init("lerp_orthogonal", "lerp",
-          "w the node's own draw, fresh (absent from a's and b's deps), entries iid mean zero with E w² = s² ∈ "
-          "[s_lo, s_hi] N^(2σ) (the engine's w ~ N(0, s²)); a, b with disjoint deps, one of them with a gmix "
-          "(centred entries), so E⟨a, b⟩ = 0; Ops.lerpMix (a + w (b − a)).",
-          "Exact: E ms = (1 + s²) E ms(a) + s² E ms(b) (E w = 0, E (1 − w)² = 1 + s², E w (1 − w) = −s²): hi = "
-          "(1 + s_hi) hi_a + s_hi hi_b; lo the lo of a term of LERP_FORWARD (lo_a for a, s_lo lo_b for σ + b, "
-          "s_lo lo_a for σ + a) whose scale is componentwise ≥ the others' (as `addLo`); incomparable: no lo.",
-          "LERP_FORWARD", "lerp_forward_identity_of_indep"),
-    _init("grouped_batched_fresh_gaussian", "grouped",
-          "A batched grouped op: member g reads its own slice x[g] (a block-diagonal matrix), the G slices of equal "
-          "size and the members' outputs of equal size; each member's block Ops.linear by kf with Gaussian rows "
-          "from the node's own draw p (W = s G, G's rows N(0, I)), fresh (p absent from x's deps); beyond N0_C: "
-          "per-member fan-in in [a, b] N^f, s² ∈ [sLo, sHi] N^(2σ), kf² ∈ [kLo, kHi] N^(2κ).",
-          "Exact: E ms(y) = (1/G) Σ_g s² fan_in kf² E ms(x[g]) = s² fan_in kf² E ms(x), so (a sLo kLo lo_x, "
-          "b sHi kHi hi_x, max(N0_x, N0_C)).", "LINEAR_INIT_FORWARD", "linear_init_forward_identity_holds"),
-    _init("linear_lookup", "linear",
-          "Executed as the lookup of row J of W (x = e_J one-hot, J the input index); W the node's own draw p, "
-          "fresh (p absent from J's deps), entries of second moment in [a, b] N^(2σ), kf² ∈ [k_lo, k_hi] N^(2κ).",
-          "Exact: [k_lo a, k_hi b]; the input's certificate is not its E ms.", "LINEAR_LOOKUP",
-          "linear_lookup_identity_holds"),
-    _init("linear_zero_init", "linear",
-          "σ absent: W ≡ 0 at init.", "q ≡ 0: upper only, hi = 0.", "LINEAR_ZERO_INIT_GROWN",
-          "linear_zero_init_grown_identity_holds"),
     _init("linear_coherent", "linear",
           "Coherent init component, the weight E already in its input's deps (not fresh): E iid N(0, 1/n) (V × n), "
           "J uniform, h = E_J + r with r independent of E, E‖r‖² = ρ² n, x = h/rms(h), Y = (k E x)_J.",
@@ -261,9 +178,6 @@ INIT: tuple[Open, ...] = (
           "X_0 = x 1ᵀ, X_(l+1) = X_l M_l + s c_l b_lᵀ, M_l the executed Sinkhorn (eps > 0, r rounds) of logits with "
           "|Z| ≤ H a.s., column defects δ with δL ≤ 1, writes orthogonal to the transported stream.",
           "Lower half: ‖X_L‖_F² ≥ c(H, n) ‖X_0‖_F²; find c(H, n) > 0.", needs="as_bound"),
-    _init("keymask_visible", "keymask",
-          "Any law.", "Exact on the visible entries (ms over the visible set; masked entries are −inf).",
-          "KEYMASK_RESTRICTION", "keymask_restriction_identity_holds"),
     _init("mix_orthogonal", "mix",
           "No coherent init component; terms u_i = w_i x_i pairwise orthogonal, E u_i² ∈ [lo_wx, hi_wx] "
           "N^(2(ω+ξ)); K ∈ [c_K, C_K] N^size terms, k² ∈ [k_lo, k_hi] N^(2κ).",
@@ -286,23 +200,6 @@ INIT: tuple[Open, ...] = (
           "Given G, a_i ⫫ b_i, E[a_i²|G] = A, E[b_i²|G] = B, k₋ E A E B ≤ E[AB] ≤ k₊ E A E B (GLU: G = σ(u), k₋ = 1, "
           "k₊ = E‖u‖⁴/(E‖u‖²)²).",
           "[k₋ lo_a lo_b, k₊ hi_a hi_b].", "MUL_FORWARD", needs="correlated"),
-    _init("norm_eps_dominated", "norm",
-          "Gain g_i² ∈ [g_lo, g_hi] N^(2γ); the input's effective m4 M (its m4, or 3 T⁺ hi_x from its gmix) and "
-          "lo_x: over the positions q, E mean_q ms(x_q)² ≤ E dmom_4(x) ≤ M N^(4ξ) (Jensen within a position), "
-          "K_x = M/lo_x²; eps ≤ lo_x N^(2ξ)/2 beyond N0 (stated norm eps dominance); l2: D ∈ [c_D, C_D] N^size.",
-          "rms [g_lo/(8K_x), g_hi], l2 [g_lo/(8 K_x C_D), g_hi/c_D]; N0 = max(N0_x, ⌈(2 eps/lo_x)^(1/(2ξ))⌉) for "
-          "ξ > 0, N0_x for ξ = 0 and eps ≤ lo_x/2, none for ξ < 0 and eps > 0.", "RMS_NORM_OUTPUT L2_NORM_OUTPUT",
-          "rms_norm_output_identity_holds rms_norm_output_lower_identity_holds l2_norm_output_identity_holds "
-          "l2_norm_output_lower_identity_holds"),
-    _init("pool_fixed_any", "pool",
-          "Block size r fixed, n entries per window (n = r without overlap, 2r with), each value entry in at most "
-          "n/r windows; weights "
-          "p_j ≥ 0, Σ_j p_j = 1 per window, any joint law of weights and values (logits and values may share "
-          "inputs).",
-          "Upper only: hi = n hi_x (Jensen per entry, (Σ_j p_j x_j)² ≤ Σ_j x_j² summed over the about "
-          "entries/r windows of stride r, each entry in at most n/r of them). Not "
-          "hi_x (\"convexity\"): X, Y iid uniform on {0, √2} (E X² = 1), p the indicator of the larger, give "
-          "E (pX + (1−p)Y)² = E max(X², Y²) = 3/2 > 1.", "CONVEX_MEAN_PLUS_NOISE"),
     _init("pool_fixed_block", "pool",
           "Block size r fixed, n = r entries per window (2r with overlap); weights a probability vector per window "
           "with deps disjoint from the values'; values m + ξ_j (common part m deterministic, ξ_j pairwise "
@@ -331,32 +228,18 @@ INIT: tuple[Open, ...] = (
           "E ms(h) ≥ lo_h N^(2·) from that orthogonality), eps ≤ (1−c₊)² lo_x/2; Ops.normResidual.",
           "[(1/2)(4 K_h)^(−1), 1].", "NORMALIZED_RESIDUAL_FORWARD", "normalized_residual_forward_identity_holds",
           needs="correlated"),
-    _init("rope_rotation", "rope",
-          "Ops.rope, any law.", "Exact per position.", "ROPE_ROTATION", "rope_rotation_identity_holds"),
     _init("route_conditional", "route",
           "Given (input, router), selected members' outputs conditionally orthogonal with conditional ms in "
           "[lo_y, hi_y] N^(2v); normalize: selected scores in [s₋, s₊], s₊/s₋ ≤ R a.s.; k ∈ [c_k, C_k] N^top.",
           "[c_scale lo_y/C_k, C_scale R² hi_y/c_k].", "ROUTE_FORWARD ROUTE_NORMALIZER",
           "route_forward_identity_holds route_normalizer_identity_holds", needs="correlated"),
-    _init("shortconv_random_taps", "shortconv",
-          "σ present: taps the node's own draw, fresh (absent from the window's deps), iid mean zero, second "
-          "moment in [a, b] N^(2σ); K fixed, zero padding. σ absent: taps ≡ 0.",
-          "σ present: [a lo_x, b K hi_x]. σ absent: upper only, hi = 0.", "SHORTCONV_WINDOW",
-          "shortconv_window_identity_holds"),
     _init("spatial_pool_fixed", "spatial_pool",
           "Fixed window count k. Average: entries in a window pairwise orthogonal or nonnegatively correlated; "
           "max: the input's gmix (symmetric entries).",
           "Average [lo_x/k, hi_x]; max [lo_x/2, k hi_x].", needs="cross_entry"),
-    _init("spatial_transform_fixed", "spatial_transform",
-          "Constant padding (a fraction 0 < π < 1 of the output, constant c) and nearest resizing that copies "
-          "every input entry the same number of times, no cropping; any law.",
-          "E ms = (1−π) E ms(x) + π c²: hi = hi_x + π c²; lo = (1−π) lo_x if ξ ≥ 0 componentwise or c = 0, "
-          "π c² if ξ ≤ 0 componentwise and c ≠ 0; incomparable: no lo."),
     _init("unfold_gather", "unfold",
           "Fixed window w, padding fraction pad, per-entry moments equal.", "[(1 − pad) lo_x, hi_x].",
           needs="per_entry"),
-    _init("zero_exact", "zero",
-          "Executed as the zero tensor.", "The rule gives the input's; q ≡ 0: upper only, hi = 0."),
 )
 
 STEP: tuple[Open, ...] = (
@@ -390,46 +273,22 @@ STEP: tuple[Open, ...] = (
           "(gelu_tanh), 1/4 (sigmoid), 1/2 (sqrt_softplus), so E dmom_k(Δout) ≤ c^k E dmom_k(Δ): (c^k hi_Δ, "
           "N0_Δ). Lower under the floor: lo = ℓ^k lo_Δ; else none (relu annihilates a change on its zero side).",
           "ACT_LIPSCHITZ ACT_SOFTPLUS_LIPSCHITZ", needs="as_bound"),
-    _step("concat_step", "concat",
-          "Parts i with order-k change certificates (e_(i,c); hi_i, lo_i), part sizes m_i ∈ [c_i, C_i] N^(s_i), total "
-          "M ∈ [c_t, C_t] N^t, t = max s_i; Ops.concat2 nested at init and at step t; unchanged parts contribute "
-          "nothing.",
-          "Exactly E dmom_k(Δout) = Σ_i (m_i/M) E dmom_k(Δ_i). The rule (CONCAT_FORWARD of the changes) scales "
-          "part i by N^(k(s_i − t)/2), while the exact weight is N^(s_i − t): equal for k = 2 or s_i = t, then "
-          "(hi = Σ_i C_i hi_i/c_t, lo = c_i lo_i/C_t at the argmax part); for k > 2 and a part with s_i < t the "
-          "rule's scale is below the exact one, so prove it for k = 2 or parts of total size and flag the rest.",
+    _step("concat_step_parts", "concat",
+          "More than two parts, or k > 2 with a part of size below t = max s_i (the proved case: two parts, k = 2 "
+          "or the changed part of size t); Ops.concat2 nested at init and at step t.",
+          "Exactly E dmom_k(Δout) = Σ_i (m_i/M) E dmom_k(Δ_i); for k > 2 and s_i < t the rule's scale N^(k(s_i − "
+          "t)/2) is below the exact weight N^(s_i − t) (k = 4, a size-1 part changed by 1 beside an unchanged "
+          "size-N part gives E dmom_4 = 1/(N + 1) against N^(−2)): the rule is unsound there, flag it.",
           "CONCAT_FORWARD"),
-    _step("expand_step", "expand",
-          f"{STEP_INPUT}; executed as Ops.expandCopies (K ≥ 1 copies of each entry) at init and at step t.",
-          "Exact: the copies give E dmom_k(Δout) = E dmom_k(Δ), so (hi_Δ, lo_Δ, N0_Δ).", "EXPAND_FORWARD"),
-    _step("keymask_step", "keymask",
-          f"{STEP_INPUT}; the visible set V the same at init and at step t (a fixed window or causal mask, not a "
-          "score-dependent top-k); masked entries −inf at both.",
-          "Exact on V: dmom_k over the visible entries equals the input change's on V, so (hi_Δ, lo_Δ, N0_Δ) with "
-          "ms over V as at init. A V that changes between init and step t (top-k selection) gives an infinite "
-          "change on the symmetric difference: not covered.", "KEYMASK_RESTRICTION"),
-    _step("rope_step", "rope",
-          f"{STEP_INPUT}; executed as Ops.rope at the same positions at init and at step t (linear, a rotation of "
-          "each feature pair).",
-          "Δout = rope(Δ), each pair (a, b) rotated, and 2^(1−k/2)(a² + b²)^(k/2) ≤ |a|^k + |b|^k ≤ (a² + b²)^(k/2) "
-          "for k ≥ 2, so E dmom_k(Δout) ∈ [2^(1−k/2), 2^(k/2−1)] E dmom_k(Δ): (2^(k/2−1) hi_Δ, 2^(1−k/2) lo_Δ, "
-          "N0_Δ); exact at k = 2.", "ROPE_ROTATION"),
-    _step("spatial_transform_step", "spatial_transform",
-          f"{STEP_INPUT}; executed as constant padding (the same constant at init and at step t, a fraction π < 1 "
-          "of the output) and nearest resizing that copies every input entry the same number of times, no "
-          "cropping.",
-          "The padded entries do not change, so exactly E dmom_k(Δout) = (1 − π) E dmom_k(Δ): (hi_Δ, (1 − π) lo_Δ, "
-          "N0_Δ). Cropping a fraction: upper only, hi = hi_Δ/(1 − cropped) (the kept entries' sum is at most the "
-          "whole's)."),
+    _step("keymask_step_lower", "keymask",
+          f"{STEP_INPUT}; the visible set V the same at init and at step t; masked entries −inf at both.",
+          "Two-sided (lo_Δ): not derivable from the input's change certificate, which bounds the mean over all "
+          "entries: a change on the masked entries leaves the visible ones unchanged (the upper bound is proved).", "KEYMASK_RESTRICTION"),
     _step("unfold_step", "unfold",
           f"{STEP_INPUT}; executed as the same fixed sliding-window gather (window w, zero padding a fraction pad "
           "of the output entries) at init and at step t; per-entry moments of the change equal.",
           "Each output entry is an input entry's change or a padding 0, so E dmom_k(Δout) ∈ [(1 − pad), 1] "
           "E dmom_k(Δ): (hi_Δ, (1 − pad) lo_Δ, N0_Δ).", needs="per_entry"),
-    _step("zero_step", "zero",
-          "Executed as the zero tensor at init and at step t.",
-          "The rule gives no change in any channel; Δ ≡ 0, so E dmom_k(Δ) = 0 lies within every certificate with "
-          "no channel (any hi ≥ 0, lo none)."),
     _step("depth_stack_step", "depth_stack",
           f"{STEP_INPUT}; executed as x.unsqueeze(2), the first entry of a depth stack read through uniform "
           "mixtures over its n ∈ [c_n, C_n] N^depth entries.",

@@ -75,4 +75,88 @@ theorem obl_position_reduce_orthogonal_identity_holds : obl_position_reduce_orth
 theorem absint_reduce_witness_identity_holds : absint_reduce_witness_identity :=
   AbsInt.absint_reduce_witness
 
+theorem obl_act_saturating_identity_holds : obl_act_saturating_identity :=
+  fun _ _ _ w => AbsInt.sat_kindSound w
+
+theorem obl_add_orthogonal_identity_holds : obl_add_orthogonal_identity :=
+  fun _ _ => AbsInt.add_orth_kindSound
+
+theorem obl_offset_centered_identity_holds : obl_offset_centered_identity :=
+  fun _ _ c cLo cHi N0 => AbsInt.offset_kindSound c cLo cHi N0
+
+theorem obl_bias_random_init_identity_holds : obl_bias_random_init_identity :=
+  fun _ _ C => ⟨AbsInt.biasAdd_kindSound (Or.inl rfl) C, AbsInt.biasAdd_kindSound (Or.inr rfl) C⟩
+
+theorem obl_lerp_orthogonal_identity_holds : obl_lerp_orthogonal_identity :=
+  fun _ _ C => AbsInt.lerp_kindSound C
+
+theorem obl_concat_parts_identity_holds : obl_concat_parts_identity :=
+  fun _ _ ps tot ct Ct N0 => AbsInt.concat_kindSound ps tot ct Ct N0
+
+theorem obl_depth_push_append_identity_holds : obl_depth_push_append_identity :=
+  fun _ _ L N0 => AbsInt.depthPush_kindSound L N0
+
+theorem obl_gain_bounded_identity_holds : obl_gain_bounded_identity :=
+  fun _ _ w cHi cLo N0 => AbsInt.gain_kindSound w cHi cLo N0
+
+theorem obl_grouped_batched_identity_holds : obl_grouped_batched_identity :=
+  fun _ _ C => AbsInt.grouped_batched_kindSound C
+
+theorem obl_shortconv_random_taps_identity_holds : obl_shortconv_random_taps_identity :=
+  fun _ _ C => AbsInt.shortconv_kindSound C
+
+theorem obl_norm_eps_dominated_identity_holds : obl_norm_eps_dominated_identity :=
+  fun _ _ C l2 => AbsInt.norm_kindSound C l2
+
+theorem obl_attend_coherent_identity_holds : obl_attend_coherent_identity :=
+  fun _ _ CK Cw => AbsInt.attend_kindSound CK Cw
+
+theorem obl_depth_read_convex_identity_holds : obl_depth_read_convex_identity :=
+  fun _ _ load => AbsInt.depthRead_kindSound load
+
+theorem obl_pool_fixed_any_identity_holds : obl_pool_fixed_any_identity :=
+  fun _ _ load => AbsInt.pool_kindSound load
+
+theorem obl_sinkhorn_fixed_size_identity_holds : obl_sinkhorn_fixed_size_identity :=
+  fun _ _ n iters eps => AbsInt.sinkhorn_kindSound n iters eps
+
+theorem obl_expand_copies_identity_holds : obl_expand_copies_identity :=
+  fun _ _ => AbsInt.expand_kindSound
+
+theorem obl_rope_rotation_identity_holds : obl_rope_rotation_identity :=
+  fun _ _ => AbsInt.rope_kindSound
+
+theorem obl_keymask_visible_identity_holds : obl_keymask_visible_identity :=
+  fun _ _ => AbsInt.keymask_kindSound
+
+theorem obl_zero_exact_identity_holds : obl_zero_exact_identity :=
+  fun _ _ => AbsInt.zero_kindSound
+
+theorem obl_linear_zero_init_identity_holds : obl_linear_zero_init_identity :=
+  fun _ _ => AbsInt.linearZero_kindSound
+
+theorem obl_bias_zero_init_identity_holds : obl_bias_zero_init_identity :=
+  fun _ _ => ⟨AbsInt.biasZero_kindSound "bias" (Or.inl rfl), AbsInt.biasZero_kindSound "score_bias" (Or.inr rfl)⟩
+
+theorem obl_spatial_transform_fixed_identity_holds : obl_spatial_transform_fixed_identity :=
+  fun _ _ π c => AbsInt.spatial_kindSound π c
+
+theorem obl_expand_step_identity_holds : obl_expand_step_identity :=
+  fun _ _ pre => AbsInt.expand_stepKindSound pre
+
+theorem obl_keymask_step_identity_holds : obl_keymask_step_identity :=
+  fun _ _ pre a => AbsInt.keymask_stepKindSound pre a
+
+theorem obl_rope_step_identity_holds : obl_rope_step_identity :=
+  fun _ _ pre => AbsInt.rope_stepKindSound pre
+
+theorem obl_spatial_transform_step_identity_holds : obl_spatial_transform_step_identity :=
+  fun _ _ pre ρ => AbsInt.spatial_stepKindSound pre ρ
+
+theorem obl_zero_step_identity_holds : obl_zero_step_identity :=
+  fun _ _ pre => AbsInt.zero_stepKindSound pre
+
+theorem obl_concat_step_identity_holds : obl_concat_step_identity :=
+  fun _ _ pre C => AbsInt.concat_stepKindSound pre C
+
 end TensorEngine
