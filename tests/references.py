@@ -234,15 +234,15 @@ COMPLETE_D_P_SCHEDULE = {
 }
 
 # SCG, the Scion-style LMO with decoupled decay (Islamov et al., arXiv 2603.21191v2; `docs/papers/scg_batch.md`, §4.2-4.4,
-# [main:351-365, 1301]). Exponents over batch (B, with S fixed) and tokens (T); K = T / (B S) is the step count. The
-# paper's BST rule BS ~ T^2/3, beta ~ 1/K, alpha = Const is its crossover point; alpha elsewhere is the Theorem's
-# alpha ~ mu^2 BS (eps / (rho sigma_*))^2 at the Corollary's eps ([main:357]), an upper-bound choice. beta is the
-# Frank-Wolfe step x <- (1 - beta) x + ..., i.e. a per-step decay: lr * wd in our reading (§9b.2); the paper writes no
-# lr or wd, so there is no "lr" field. It has no manifold-constrained variant (§9b.1), hence no such record.
+# [main:351-365, 1301]). Exponents over batch (B, S fixed) and tokens (T); K = T / (B S) steps. beta is the Frank-Wolfe
+# step x <- (1 - beta) x + ..., a per-step decay: lr * wd in our reading (§9b.2); the paper writes no lr or wd (no "lr"
+# field) and has no manifold variant (§9b.1). beta = 1/K holds for general K (anchored at main:351). alpha is the
+# Theorem's mu^2 BS (eps / (rho sigma_*))^2 at the Corollary's eps [main:357], an upper-bound choice that ignores the
+# cap alpha <= 1 (9a.3); constant at the BST crossover BS ~ T^2/3.
 SCG_BATCH = {
     "fw_stepsize": Mono.of(batch=1, tokens=-1),
     "one_minus_beta1": Mono.of(batch=1, tokens="-2/3"),
-    "optimal_batch": Mono.of(tokens="2/3"),
+    "bst_batch": Mono.of(tokens="2/3"),
     "sqrt_batch": Mono.of(tokens="1/2"),
 }
 
@@ -476,11 +476,12 @@ PRO_ANSWER_CLAIMS = {
     # 0 for Adam / Lion (sign) and Muon (polar).
     "P11_ONE_STEP_LR": {update: Mono.of(batch=Fraction(d + 1, 2))
                         for update, d in (("sgd", 1), ("adam", 0), ("lion", 0), ("muon", 0))},
-    # Reader's derivation (docs/cloud_leads/73.md), not a paper or a pro answer; unverified. B ~ T^b (b the slope of
-    # log B on log T, so batch enters as B itself), steps ~ T^(1-b), alpha ~ T^(b-2/3), lr ~ 1/steps ~ T^(b-1),
-    # wd ~ T^-w with w = 0 forced. At b = 2/3 this is the BST point (alpha constant, lr ~ T^-1/3).
+    # Reader's derivation (docs/cloud_leads/73.md), unverified. B ~ T^b with 0 <= b <= 2/3 (alpha is capped at 1 for
+    # b > 2/3), so steps ~ T^(1-b), alpha ~ T^(b-2/3), lr ~ 1/steps ~ T^(b-1), wd ~ T^-w, written for the BST line's
+    # power B ~ T^b as B itself. w = 0 is the reader's claim: the main-text theorem's numerical c forces it (and
+    # Kovalev's radius >= ||x*||), but the full theorem (main:1455-1463) depends on beta, eta only through beta*eta,
+    # so every w >= 0 satisfies it (docs/research/scg_batch.md §5).
     "READER_SCG_BATCH_FAMILY": {
-        "steps": Mono.of(tokens=1, batch=-1),
         "one_minus_beta1": Mono.of(batch=1, tokens="-2/3"),
         "lr": Mono.of(batch=1, tokens=-1),
         "weight_decay": Mono(),
@@ -497,29 +498,32 @@ KNOWN_DISAGREEMENTS[("P11_ONE_STEP_LR", "batch")] = (
 
 _SCG_ALPHA = (
     "A differing assumption. The engine's slow class puts 1 - beta1 on the run's step clock, B / D; the paper's alpha is "
-    "the Theorem's sufficient choice alpha ~ (eps mu)^2 BS / (rho sigma_*)^2 at the Corollary's eps ~ T^-1/3, an "
-    "upper-bound parameter at fixed T, not a trajectory match: B T^-2/3 = (B / D) T^1/3 for every batch exponent, so "
-    "along its BST line B ~ T^2/3 the paper's alpha is constant and the engine's T^-1/3. With the full constants the "
-    "BST alpha is exactly 1, the no-momentum cap (`docs/papers/scg_batch.md` 9a.2), so the constant that transfers "
-    "is not a time scale. Unresolved in theory; the fuzzer measures the clocks (task 73)."
+    "the Theorem's sufficient choice at the Corollary's eps ~ T^-1/3, an upper-bound parameter at fixed T, not a "
+    "trajectory match: B T^-2/3 = (B / D) T^1/3 for every batch exponent, so along B ~ T^2/3 the paper's alpha is "
+    "constant and the engine's T^-1/3. With the full constants the BST alpha is exactly 1, the no-momentum cap "
+    "(`docs/papers/scg_batch.md` 9a.2). Unresolved in theory; the fuzzer measures the clocks (task 73). The engine's "
+    "slow sign beta1 is read from its executed Lion filter only through `_filter_gain`, which an undamped sign step "
+    "skips (M9)."
 )
 KNOWN_DISAGREEMENTS.update({
     ("SCG_BATCH", "one_minus_beta1"): _SCG_ALPHA,
+    ("READER_SCG_BATCH_FAMILY", "one_minus_beta1"): _SCG_ALPHA,
     ("SCG_BATCH_FIXED_MEMORY", "fw_stepsize"): (
         "An engine gap (fuzzer finding A10, `results/fuzz/REPORT.md`): default Muon and Lion keep a fixed-beta filter "
-        "before the normalisation, and the engine has no stationary response for a sign or polar step after one, so "
-        "their decoupled decay is Undetermined (refused) while the fuzzer measures the (B / D)^1/2 power fixed-beta Adam "
-        "derives. The paper's beta ~ 1/K = lr * wd is compared with nothing; the engine agrees with it only for the "
-        "slow-memory sign step (SCG_BATCH, fw_stepsize)."),
+        "before the normalisation, with no stationary response in the engine, so their decoupled decay is Undetermined. "
+        "The fuzzer measured the lr, ~ (B / D)^1/2 as fixed-beta Adam derives, not the decay; none was measured, and "
+        "the Muon verdicts rest on an uncalibrated null (REPORT.md, optimizer gate). The paper's beta ~ 1/K = lr * wd "
+        "is compared with nothing; the engine's slow undamped sign step (SCG_BATCH, fw_stepsize) derives it, "
+        "though through a filter check that step skips."),
     ("SCG_BATCH_FIXED_MEMORY", "one_minus_beta1"): (
         "A differing assumption: fixed memory holds 1 - beta1 at O(1), which is the paper's alpha at its BST point "
-        "B ~ T^2/3 (constant, asserted in the test) and nowhere else; the paper's alpha moves with B T^-2/3 off that "
-        "line. The paper's constant is an upper-bound choice that is 1 at the crossover (9a.2), the engine's a fixed "
-        "clock; neither is derived against the other."),
+        "B ~ T^2/3 (constant, asserted in the test) and nowhere else. The paper's constant is an upper-bound choice "
+        "that is 1 at the crossover (9a.2), the engine's a fixed clock; neither is derived against the other."),
     ("SCG_BATCH_SLOW_MUON", "fw_stepsize"): (
-        "An engine gap: the shipped Muon's executed momentum (Nesterov, heavy ball or EMA form, `Momentum`) has a "
-        "first-moment filter that is not geometric in beta1 (its tail stays at mu = 0.95), so the slow-memory decay "
-        "is Undetermined; only the declared clock 1 - beta1 ~ B / D is derived."),
+        "An engine gap: the eps damping gain (1, 0) of the shipped Muon makes `_filter_gain` run, and its executed "
+        "momentum (`Orthogonal.momentum_filter`, a constant 0.95 that ignores betas) is not geometric in beta1, so "
+        "`moment_error` voids every output, including the decoupled decay (= horizon, independent of the gain): an "
+        "over-refusal. Only the declared clock 1 - beta1 ~ B / D is derived, and it is no execution of beta1."),
     ("SCG_BATCH_SLOW_MUON", "one_minus_beta1"): _SCG_ALPHA,
 })
 
@@ -531,9 +535,9 @@ NOT_ENGINE_COEFFICIENTS = {
     ("MARS_FIXED_STEPS", "gamma"): (
         "the engine executes the gain gamma beta1 / (1 - beta1) as an O(1) constant (`Corrected.gain`), so gamma ~ "
         "1 - beta1 is stated (`MARS_APPROXIMATE`), not an emitted coefficient"),
-    ("SCG_BATCH", "optimal_batch"): (
+    ("SCG_BATCH", "bst_batch"): (
         "the batch is an input axis of the engine's schedule, never an output: it derives the other coefficients at a "
-        "stated batch exponent and emits no optimal batch (BS ~ T^2/3 minimises the paper's upper bound at fixed T)"),
+        "stated batch exponent and emits no crossover batch (the paper's BST point BS ~ T^2/3)"),
     ("SCG_BATCH", "sqrt_batch"): (
         "the same: an input axis, and a heuristic baseline of the paper's (matching the optimisation error to a "
         "1/sqrt(T) excess risk [main:1295-1302]) that the engine does not derive"),
@@ -792,7 +796,7 @@ PAPER_CLAIM_EVIDENCE = {
             _SCG, "main:357", term=r"\frac{\mu^2BS}{\rho^2\sigma_\star^2}\cdot \left(\frac{L\rho^2\sigma_\star^2}{\mu^4T}\right)^{2/3}",
             bind=((r"\mu", None), (r"\rho", None), (r"\sigma_\star", None), ("L", None), ("S", None), ("B", "batch"),
                   ("T", "tokens"))),
-        "optimal_batch": Source(_SCG, "main:365", term="T^{2/3}", bind=(("T", "tokens"),)),
+        "bst_batch": Source(_SCG, "main:365", term="T^{2/3}", bind=(("T", "tokens"),)),
         "sqrt_batch": Source(_SCG, "main:1301", term=r"\frac{\sqrt{T_1}}{\sqrt{T_0}}",
                              bind=(("T_1", "tokens"), ("T_0", None))),
     },

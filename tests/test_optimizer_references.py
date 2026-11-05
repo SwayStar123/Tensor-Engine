@@ -1,8 +1,8 @@
 """The calculus optimizers' paper records (`tests/references.py`) against the engine's derivation: each field agrees, or
 its mismatch is a `KNOWN_DISAGREEMENTS` entry."""
-import pytest
-
 from fractions import Fraction
+
+import pytest
 
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, LION, MARS, MUON, NORMUON,
                            Elementwise, Mono, Orthogonal, TrainingScale, Undetermined, derive_for, parameterize)
@@ -61,9 +61,10 @@ def _key(field):
 
 def _compare(name, engine, record_name=None):
     """Every field of the record the engine has a coefficient for (`NOT_ENGINE_COEFFICIENTS` lists the others);
-    `name` keys the disagreements, `record_name` (default `name`) the record and the non-coefficients."""
+    `record_name` (default `name`) picks the record, and `name` alone keys the disagreements (so a variant of a record
+    exists only as a disagreement key)."""
     record_name = record_name or name
-    record = ref.PAPER_CLAIM_RECORDS[record_name]
+    record = {**ref.PAPER_CLAIM_RECORDS, **ref.PRO_ANSWER_CLAIMS}[record_name]
     absent = {key[1:] for key in ref.NOT_ENGINE_COEFFICIENTS if key[0] == record_name}
     assert absent <= {_key(field) for field in record}, f"{name}: stale non-coefficients"
     assert engine.keys() == {field for field in record if _key(field) not in absent}
@@ -155,32 +156,33 @@ def test_adafactor_box_constants():
     })
 
 
-def _scg_engine(transform):
+def _scg_engine(result):
     """SCG's decay beta is the decoupled decay per step (lr * wd); alpha is 1 - beta1."""
-    result = schedule(transform, SCALE)
     return {"fw_stepsize": result.weight_decay_decoupled, "one_minus_beta1": result.one_minus_beta1}
 
 
 def test_scg_batch_against_the_normalised_after_filter_transforms():
-    """The paper's beta ~ 1/K and alpha ~ B T^-2/3 against sign and polar steps, at each declared memory class."""
+    """The paper's beta ~ 1/K and alpha ~ B T^-2/3 against the sign and polar steps. Slow sign and slow Muon take
+    1 - beta1 from the declared clock, not from a filter they execute (docs/research/scg_batch.md M4, M9)."""
     bst = {"batch": Fraction(2, 3), "tokens": Fraction(1)}   # the paper's BS ~ T^2/3
     paper = ref.SCG_BATCH["one_minus_beta1"]
     assert paper.at(bst) == 0                                  # alpha constant at the BST point (main:365)
-    slow_sign = _scg_engine(Elementwise(damped=False, memory_class="slow"))
-    assert slow_sign["fw_stepsize"] == ref.SCG_BATCH["fw_stepsize"]
-    assert slow_sign["one_minus_beta1"].at(bst) == Fraction(-1, 3)
+    slow = schedule(Elementwise(damped=False, memory_class="slow"), SCALE)
+    slow_sign = _scg_engine(slow)
+    assert slow_sign["one_minus_beta1"].at(bst) == bst["batch"] - bst["tokens"]   # the slow clock, 1 / steps
     _compare("SCG_BATCH", slow_sign)
+    _compare("READER_SCG_BATCH_FAMILY", {"lr": slow.lr, "one_minus_beta1": slow.one_minus_beta1,
+                                         "weight_decay": slow.weight_decay})
 
-    lion, muon = _scg_engine(LION.transform), _scg_engine(MUON.transform)
+    lion, muon = (_scg_engine(schedule(transform, SCALE)) for transform in (LION.transform, MUON.transform))
     for fixed in (lion, muon):
-        assert isinstance(fixed["fw_stepsize"], Undetermined) and "underived" in fixed["fw_stepsize"].reason
-    assert lion["one_minus_beta1"] == muon["one_minus_beta1"]
-    assert lion["one_minus_beta1"] == Mono()
+        assert isinstance(fixed["fw_stepsize"], Undetermined)
+        _compare("SCG_BATCH_FIXED_MEMORY", fixed, "SCG_BATCH")
+    assert lion["one_minus_beta1"] == muon["one_minus_beta1"] == Mono()
     assert lion["one_minus_beta1"].at(bst) == paper.at(bst)    # fixed memory meets the paper on the BST line only
-    _compare("SCG_BATCH_FIXED_MEMORY", lion, "SCG_BATCH")
 
-    slow_muon = _scg_engine(Orthogonal(memory_class="slow"))
-    assert "not geometric" in slow_muon["fw_stepsize"].reason
+    slow_muon = _scg_engine(schedule(Orthogonal(memory_class="slow"), SCALE))
+    assert "not geometric" in slow_muon["fw_stepsize"].reason   # the cause: the executed momentum ignores beta1
     assert slow_muon["one_minus_beta1"] == slow_sign["one_minus_beta1"]
     _compare("SCG_BATCH_SLOW_MUON", slow_muon, "SCG_BATCH")
 
