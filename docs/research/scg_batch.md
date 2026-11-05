@@ -17,8 +17,8 @@ Anchors: `[main:N]` = `references/papers/scg_batch/main_arxiv.tex:N` (Islamov et
 
 ## 1. The paper's prescription at BS ~ T^b *(derived here from its own statements)*
 
-Full theorem [main:1454-1472]: β = c/K, η = (2e^{3c/2}/(μc))·log(2Δ/ε), α = min{1, (εμ)²/((32ρσ)²e^{3c})},
-σ² = σ*²/(BS) [main:242]. Corollary [main:302-310]: ε = max{LBS/(μ²T), (Lρ²σ*²/(μ⁴T))^{1/3}, ρσ*/(μ(T²BS)^{1/6})}
+Full theorem [main:1454-1473]: β = c/K, η = (2e^{3c/2}/(μc))·log(2Δ/ε), α = min{1, (εμ)²/((32ρσ)²e^{3c})},
+σ² = σ*²/(BS) [main:242]. Corollary [main:302-311]: ε = max{LBS/(μ²T), (Lρ²σ*²/(μ⁴T))^{1/3}, ρσ*/(μ(T²BS)^{1/6})}
 up to constants and logs (the full statement [main:1600-1605] drops the log its proof carries [main:1616, 1621]). With
 BS = T^b the three terms are T^{b−1}, T^{−1/3}, T^{−(2+b)/6}:
 
@@ -80,11 +80,11 @@ every form (EMA, Nesterov EMA, Nesterov, heavy ball).
 
 | # | mismatch | class | reason |
 |---|---|---|---|
-| M1 | 1 − β1: engine slow B/D vs paper B·D^{−2/3} (const at b = 2/3) | differing assumption | different family and question (§3). In the paper's family a slow clock (α = 1/K) leaves the momentum lag 8Lβη e^{3c/2}/(αμ) ~ (L/μ²)·log(1/ε) and the noise term 2βηρσ/α also O(1) in the bound [main:1514]: the bound cannot reach ε → 0. In the engine's the paper's clock gives a different trajectory |
-| M2 | lr: paper K^{−1}·log(1/ε) at its clock B·D^{−2/3}; engine K^{−1} only at the slow clock B/D | differing assumption | same power, different clocks. The paper never prescribes a slow EMA; its K^{−1} holds at its own clock because a fixed force saturates the normalised response (p15 (4.7) [p15:438]: η ~ K^{−1} for a fixed nonzero normalised mean). The engine's K^{−1} needs the slow clock under weak force (p9 Thm 14); at a faster clock it gives (h1·B/D)^{1/2} (heuristic, §7). The log is the paper's convergence factor |
+| M1 | 1 − β1: engine slow B/D vs paper B·D^{−2/3} (const at b = 2/3) | differing assumption | different family and question (§3). In the paper's family a slow clock (α = 1/K, β = c/K) leaves the momentum lag 8Lβη e^{3c/2}/(αμ) = 8cLη e^{3c/2}/μ ~ (L/μ²)·log(1/ε) in the bound [main:1514], so it cannot reach ε → 0 (the noise term 2βηρσ/α = 2cηρσ*(BS)^{−1/2} vanishes for b > 0). In the engine's the paper's clock gives a different trajectory |
+| M2 | lr: paper K^{−1}·log(1/ε) at its clock B·D^{−2/3}; engine K^{−1} only at the slow clock B/D | differing assumption | same power, different clocks. The paper never prescribes a slow EMA; its K^{−1} holds at its own clock because a fixed force saturates the normalised response (p15 (4.7) [p15:437-438]: η ≍ s_B^{−1}K^{−(1−u)} for a fixed nonzero normalised mean; its u = 0 case is K^{−1} at fixed B). The engine's K^{−1} needs the slow clock under weak force (p9 Thm 14); at a faster clock it gives (h1·B/D)^{1/2} (heuristic, §7). The log is the paper's convergence factor |
 | M3 | lr at the paper's own point (α const = fixed memory): paper K^{−1}, engine Undetermined, fuzzer (B/D)^{1/2} | engine gap (A10) + differing assumption | the engine refuses; the heuristic §7 gives K^{−1/2} under weak force, against the paper's fixed-force K^{−1} |
 | M5 | lr·wd = β ~ 1/K vs engine `weight_decay_decoupled` B/D | agree | both fix the decay horizon in t (p15 (4.10) [p15:515], p9 (50) [p9:1430]) |
-| M6 | wd: paper 1/η ~ 1/log T; engine (slow sign / LMO) `1` | agree up to the log | §5 |
+| M6 | wd: paper 1/η ~ 1/log T; engine slow sign `1`, slow LMO (Muon, `Dual` spectral) Undetermined (M4) | agree up to the log (slow sign) | §5 |
 | M7 | optimal batch T^{2/3} (T^{1/2} nonconvex) vs none | differing question, no gap | the paper's T^{2/3} is the upper edge of the flat regime 2 of its bound, [(μρσ*/L)², (Tμρσ*/L)^{2/3}] [main:330], chosen for "balancing final performance and hardware efficiency" [main:335-348]; the nonconvex T^{1/2} is the same construction on uSCG's stationarity bound [main:1646-1670]. Both need L, μ, ρ, σ* (constant estimation, out of scope). Batch is an input axis; the engine's only batch thresholds are validity conditions (B vs √D skew regime, sde.py:159; offset certificate, sde.py:390), a coincidence of exponent with T^{1/2} |
 | M8 | A1 + A3 | paper error | §8 |
 
@@ -102,15 +102,18 @@ Claim (external, unverified): bsz ~ T^b, steps ~ T^{1−b}, α ~ T^{b−2/3}, lr
 - α, steps, lr: confirmed for 0 ≤ b ≤ 2/3 (§1), lr up to log T.
 - With lr = βη and β = lr·wd: lr ~ T^{b−1} and β ~ 1/K = T^{b−1} give wd ~ T^0, so *inside the main-text statement*
   (c a numerical constant, η = Õ(1/μ) [main:271]) w = 0 (wd ~ 1/log T). The strategies keep η fixed [main:526, 546].
-- The full theorem does not force it. c > 0 is free [main:1455]; every error term depends on β, η only through βη
-  [main:1505-1514], and on c only through e^{3c/2}, e^{3c}, bounded for c ≤ 1. Take c = T^{−w}, w ≥ 0: η ∝ T^w log T,
-  lr = βη unchanged, α and K unchanged up to e^{3c} → 1. So every w ≥ 0 satisfies the full theorem; w < 0 (c → ∞)
-  breaks it through e^{3c}.
-- w = 0 *is* forced once A3 is assumed only where the proof uses it (the η-ball, §8) at a fixed μ: the ball must not
-  grow. Kovalev's η is the step radius (= Islamov's βη); in his star-convex theorem the ball radius is η/β = lr/(lr·wd)
-  ≥ ‖x*‖ [tr:356-358] and the bound grows with it [tr:365-370], so his corollary's radius D = ‖x*‖ (η = βD [tr:393])
-  is the bound's best: w = 0 there too.
-- Engine: slow sign / LMO gives lr ∝ B/D, lr·wd ∝ B/D, so wd fixed: w = 0, from `ISO_HORIZON`, not from either paper.
+- Under the literal global A3 the full theorem does not force it. c > 0 is free [main:1455]; every error term depends
+  on β, η only through βη [main:1505-1514], and on c only through e^{3c/2}, e^{3c}, bounded for c ≤ 1. Take c = T^{−w},
+  w ≥ 0: η ∝ T^w log T, lr = βη unchanged, α and K unchanged up to e^{3c} → 1; w < 0 (c → ∞) breaks it through e^{3c}.
+  But global A1 + A3 admit only constant f (`docs/papers/scg_batch.md` 9a.1), so this freedom is vacuous.
+- Under A3 on the η-ball (the only non-vacuous reading; the proof uses A3 nowhere else, §8) at a fixed μ, w = 0 is
+  forced. With ℓ = log(2Δ/ε) and c = T^{−w}, μη/2 = e^{3c/2}ℓ/c ≥ T^w ℓ, so §8's inequality
+  Δ(e^{μη/2} − 1) ≤ √(2LΔ)·η/2 + Lη²/8 gives (2Δ/ε)^{T^w} ≤ 1 + poly(T, ℓ): ℓ = O(T^{−w} log T) → 0 for w > 0, i.e.
+  Δ ≤ (ε/2)·e^{o(1)}, nothing left to optimise. At w = 0 the class keeps Δ ≲ ε^{0.80} ≫ ε (§8). Kovalev's η is the
+  step radius (= Islamov's βη); in his star-convex theorem the ball radius is η/β = lr/(lr·wd) ≥ ‖x*‖ [tr:356-358]
+  and the bound grows with it [tr:365-370], so his corollary's radius D = ‖x*‖ (η = βD [tr:393]) is the bound's best:
+  w = 0 there too.
+- Engine: slow sign gives lr ∝ B/D, lr·wd ∝ B/D, so wd fixed: w = 0, from `ISO_HORIZON`, not from either paper.
 
 ## 6. Manifold-constrained variant
 
@@ -152,20 +155,33 @@ paper's empirical μ (Fig. 1, [main:218-224, 231]) is fitted along one run, so i
 
 ## 9. Open questions (for the pro queue)
 
-**Q1′ (extends fuzzer Q1 [REPORT.md:287-302] to every clock).** Let x_{k+1} = x_k − η N(m_k), m_k = (1−h)m_{k−1} +
-h g_k (bias-corrected), g_k = H(x_k − x*) + ξ_k B^{−1/2}, ξ_k iid N(0, σ²I), N entrywise sign, or polar on n×m
-matrices, n, m fixed, min(n, m) ≥ 2. Family indexed by (B, K), D = BK: σ, x0 − x* fixed, H = H0·D^{−1/2}, h ∈ [1/K, 1]
-arbitrary with hK → λ ∈ (0, ∞]. Prove: (i) with η = c(h/K)^{1/2}, t ↦ x_{⌊tK⌋} converges weakly to a limit with
-nonzero drift and diffusion (an SDE for λ = ∞, p9's augmented OU system for λ < ∞); (ii) η = c(h/K)^{1/2}·r_K with
-r_K → 0 gives the zero limit, with r_K → ∞ non-tight laws (as p9 Thm 14 for h = 1/K). Hence lr ∝ (h·B/D)^{1/2}
-uniquely. Or refute (a counterexample law, shape or sequence h).
+**Q1′ (extends the fuzzer's fixed-filter Q1 to every clock).** Let N be either entrywise sign on ℝ^d (d ≥ 1 fixed,
+sign 0 = 0) or the polar map on ℝ^{n×m} (n, m fixed, min(n, m) ≥ 2; N(M) = UVᵀ for a thin SVD M = UΣVᵀ, defined
+almost surely), and write V for that space with the Euclidean (Frobenius) inner product. Fix σ > 0, x0 ≠ x* in V, c > 0
+and a self-adjoint positive definite linear operator H0 on V. For K → ∞ take any batches B = B_K ≥ 1, D = BK,
+H = D^{−1/2}H0, and clocks h = h_K ∈ [1/K, 1] with hK → λ ∈ [1, ∞]. Iterate, for k = 0, …, K − 1,
 
-**Q2 (is the paper's momentum clock necessary?).** Fix d, a norm ‖·‖ on ℝ^d with A2 constant ρ, and L, μ, R, Δ, σ*.
-Class 𝓕: f with A1 on ℝ^d, A3 on {‖x‖ ≤ R}, f(0) − f* ≤ Δ, x0 = 0, and any oracle g unbiased with
-E‖g − ∇f‖₂² ≤ σ*²/(BS) (A4). Run SCG [main:162-174] from m0 = g(x0) with constant α, β ∈ (0, 1), η ≤ R, for
-K = T/(BS) steps, BS = T^b, 0 < b < 2/3. Let E_T(α) = inf_{β, η ≤ R} sup_𝓕 E[f(x_K) − f*] and
-e(a) = liminf_T −log E_T(T^a)/log T. Determine e; is it maximised exactly at a = b − 2/3? (The paper's bound does not
-apply: it needs μη ≳ log T, §8.)
+  g_k = H(x_k − x*) + B^{−1/2}ξ_k, ξ_k iid N(0, σ²I_V); m_{k+1} = (1 − h)m_k + h g_k, m_0 = 0;
+  x_{k+1} = x_k − η N(m_{k+1}).
+
+(N is degree 0, so bias correction does not change the step.) Call a sequence of laws of X^K_t = x_{⌊tK⌋}, t ∈ [0, 1],
+nondegenerate if it is tight in D([0, 1]; V) and every subsequential limit X has E X_t ≠ x0 and Cov X_t ≠ 0 for some
+t. Prove: (i) η = c(h/K)^{1/2} gives a nondegenerate sequence; (ii) η = c(h/K)^{1/2}·r_K gives X^K → x0 in law when
+r_K → 0, and non-tight laws when r_K → ∞. Hence lr ∝ (h·B/D)^{1/2} uniquely (as p9 Thm 14 shows for h = 1/K). Or
+refute (a counterexample λ, H0 or sequence h_K).
+
+**Q2 (is the paper's momentum clock necessary?).** Fix d, a norm ‖·‖ on ℝ^d with dual ‖y‖_* = sup_{‖x‖≤1}⟨y, x⟩, and
+L, μ, R, Δ, σ*, ρ > 0 with ‖x‖_* ≤ ρ‖x‖₂ for all x. Class 𝓕_B: pairs (f, oracle) with f differentiable on ℝ^d,
+f* = min_{ℝ^d} f attained, and
+
+  ‖∇f(x) − ∇f(y)‖_* ≤ L‖x − y‖ for all x, y ∈ ℝ^d;  ‖∇f(x)‖_* ≥ μ(f(x) − f*) for all ‖x‖ ≤ R;  f(0) − f* ≤ Δ;
+
+the oracle returns at each query x an independent g with E g = ∇f(x) and E‖g − ∇f(x)‖₂² ≤ σ*²/B. Run, from x_0 = 0
+with m_0 an oracle sample at x_0, for k = 0, …, K − 1: g_k an oracle sample at x_k; m_{k+1} = (1 − α)m_k + αg_k;
+d_{k+1} ∈ argmin_{‖d‖≤1}⟨m_{k+1}, d⟩; x_{k+1} = (1 − β)x_k + βηd_{k+1} (so ‖x_k‖ ≤ η). Take a token budget T → ∞,
+B = T^b with 0 < b < 2/3, K = T/B (rounded), α = T^a with a ≤ 0. Let E_T(a) = inf_{β ∈ (0, 1), η ∈ (0, R]} sup_{𝓕_B}
+E[f(x_K) − f*] and e(a) = liminf_T −log E_T(a)/log T. Determine e; is it maximised exactly at a = b − 2/3? (Context:
+the paper's bound does not apply here, since it needs μη ≳ log T, §8.)
 
 ## 10. Engine changes implied
 

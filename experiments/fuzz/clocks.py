@@ -4,22 +4,18 @@ rule of arXiv 2603.21191 (references/papers/scg_batch/main_arxiv.tex).
 
 The step is Lion at beta1 = beta2 = 1 - alpha: SCG's step (Alg. 1, main:162-174) with the sign LMO, m <- (1 - alpha) m +
 alpha g, x <- x - lr sign(m), minus the Frank-Wolfe decay, and with m0 = 0 where the paper has m0 = g(x0; xi0)
-(main:265). The paper's alpha = min{1, (eps mu)^2 / (rho sigma)^2} (Thm, main:264-285), sigma^2 = sigma*^2 / (B S) (A4,
-main:238-245), eps the dominant term of Cor. eq. best_eps (main:304-316) at S = 1: the minimiser of a worst-case bound,
+(main:265). The paper's alpha = min{1, (eps mu)^2 / (rho sigma)^2} (Thm, main:264-283), sigma^2 = sigma*^2 / (B S) (A4,
+main:238-243), eps the dominant term of Cor. eq. best_eps (main:302-311) at S = 1: the minimiser of a worst-case bound,
 not an optimum. `FORMS` evaluates it twice: the O-form (constants dropped, as there) and the full statement's constants
-(main:1454-1472, 1598-1621) at the theorem's free c = `C`; a path whose exponent differs between the two has no paper
+(main:1454-1473, 1598-1621) at the theorem's free c = `C`; a path whose exponent differs between the two has no paper
 prediction (constant-sensitive). "force" (H ~ D^-1/2) encodes the engine's iso-horizon assumption, so agreement
 there is a consistency check; "fixed" (fixed L, mu, growing T) is the paper's setting.
 
-Null: heavy-ball SGD, whose optimal 1 - beta1 is exact in closed form (`closed_form`). The band is the estimator's bias
-(|infinite-seed estimate - exact|) on `CALIBRATION`; the false-positive rate and CI coverage at every base of `BASES`,
-and the power at planted offsets at `POWER_BASES`, are measured on `FAMILIES`. A base issues verdicts only where its own
-null passes (`gate`); a row only where heavy ball has an interior optimum on its path and Lion's repeat spread is within
-the sd inflation (`row_gate`); "consistent" only where the base's power is shown (`power_gate`). Lion has no closed
-form: its rows use heavy ball's band and sd inflation, and its bias is not quantified. The null holds lr at the
-estimator's infinite-seed base optimum (`exact_residuals`), its finite runs at the estimated one (lr noise is not
-resampled in the bootstrap); the null runs of the two families at one condition share noise streams (same seeds), so
-the Clopper-Pearson intervals over all runs overstate their independence.
+Null: heavy-ball SGD, whose optimal 1 - beta1 is exact in closed form (`closed_form`); it sets each base's band,
+false-positive rate, coverage and power. Verdicts only where that null passes (`gate`, `row_gate`, `power_gate`). Lion
+has no closed form: its rows borrow heavy ball's band and sd inflation, its bias unquantified. Caveats: lr noise is not
+resampled in the bootstrap, and the two families' null runs share seeds, so the Clopper-Pearson intervals overstate
+their independence.
 
 Run: python -m experiments.fuzz.clocks {calibrate,measure,transfer} [--out results/fuzz/clocks] (measure reads
 calibrate's output).
@@ -75,7 +71,7 @@ PAPER_ARM = "the engine's lr with the paper's momentum clock (Frank-Wolfe decay 
 
 @dataclass(frozen=True)
 class Constants:
-    """A1-A4 (main:200-245) for the quadratic in the sign LMO's norm (l_inf; dual l_1). mu holds only on the ball
+    """A1-A4 (main:186-243) for the quadratic in the sign LMO's norm (l_inf; dual l_1). mu holds only on the ball
     ||x - x*||_inf <= ||x0 - x*||_inf (iterates assumed in it), while A3 is global."""
     L: float            # sum h: ||H d||_1 <= (sum h) ||d||_inf
     mu: float           # 2 / ||x0 - x*||_inf: ||Hx||_1 >= 2 f / ||x||_inf

@@ -6,7 +6,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-05 — SCG's batch rules against the engine: decay and lr powers agree, the momentum clock does not
 
 arXiv 2603.21191 (`docs/papers/scg_batch.md`) against `sde.schedule` (`docs/research/scg_batch.md`):
-- **Agree:** lr·wd = β ~ 1/steps (the engine's `weight_decay_decoupled` B/D); wd fixed (w = 0, up to the paper's log).
+- **Agree:** lr·wd = β ~ 1/steps (the engine's `weight_decay_decoupled` B/D); wd fixed (w = 0, up to the paper's log;
+  the full theorem admits every w ≥ 0 only under its literal global A3, which leaves constant f; A3 on the iterate ball
+  forces w = 0).
 - **Same power, different clocks:** the paper's lr ~ K^-1 holds at its own momentum clock (fixed force saturates the
   response); the engine's K^-1 holds only at the slow clock under weak force (p9 Thm 14).
 - **Differing assumption:** momentum 1 − β1: paper B·D^-2/3 (constant at BS ~ T^2/3, and with full constants exactly
@@ -20,17 +22,21 @@ arXiv 2603.21191 (`docs/papers/scg_batch.md`) against `sde.schedule` (`docs/rese
 **β-clock measurement** (`python -m experiments.fuzz.clocks {calibrate,measure,transfer}`; EMA-then-sign with
 β1 = β2, i.e. SCG's sign step without the FW decay; 128 seeds). Verdicts only where the base's own null passes: heavy
 ball's closed-form optimal 1 − β1; B = 1, K = 1024: band 0.076, false positives 0/60 CP [0, 0.060], coverage 60/60,
-power 20/20 at ±1/4, ±1/3; K = 4096: same FP / coverage, power not run; B = 64 has no power (0/20), so it issues only
-mismatches. Lion's repeat sd is within the inflation (ratio ≤ 1.39); its bias is unquantified.
+power 20/20 at ±1/4, ±1/3; K = 4096: same FP / coverage, power not run; B = 64: FP 0/40, coverage 37/40, but band
+0.578 and power 0/20 at every offset, so it issues only mismatches. Lion's repeat sd is within the inflation (ratio ≤ 1.39); its bias is unquantified.
 - force family (the engine's own assumption): optimal 1 − β ∝ K^-1.02 [−1.07, −0.97], B^+0.01: consistent with the
   engine's B/D.
 - fixed problem (the paper's setting): K^-0.55 [−0.59, −0.51] and K^-0.50 [−0.54, −0.46]: the engine's −1 and the
-  paper's −2/3 both mismatch; along B at fixed K, B^+0.44 and B^+0.51 (engine 0: mismatch). At 16× K the paper's clock
-  loses 19% less than the engine's (both undershoot the far optimum).
-- fixed tokens: B^+0.99 in both families (engine 1, consistent).
+  paper's −2/3 both mismatch; along B at fixed K, B^+0.44 and B^+0.51 (engine 0: mismatch). Transfer by 16× (512 seeds):
+  the paper's clock ends with a lower loss than the engine's along K at B = 1 (log ratio −0.211, 19% lower) and B = 64
+  (−0.448, 36%), and along B at B = 64 (−0.421, 34%); both undershoot the far optimum.
+- fixed tokens at B = 1: B^+0.99 in both families (engine 1, consistent). The B = 64 row (−1.015) is gated: heavy
+  ball's null has no interior optimum there.
+- The β optima are measured at the engine's rendered slow lr (B/D, the paper's K^-1 up to its log), which in the fixed
+  family is the rule A3 flags.
 - The paper's own prediction depends on its dropped constants: with the full theorem's constants (c = 1) every B = 1
   base sits in the middle regime, so its B-path and fixed-token exponents (0 vs 1/3; 2/3 vs 1) are constant-sensitive;
-  only its K-path −2/3 is robust (and rejected).
+  only its K-path −2/3 is robust in the fixed problem (and rejected; in the force family it is constant-sensitive too).
 This tests the clocks as loss-optimal rules, not the paper's theorem (its bound is near-vacuous here). The fixed-problem
 exponents (≈ B^1/2 K^-1/2) are an open engine finding beside A3 / A5. Muon at slow memory cannot be measured: its
 executed momentum ignores the rendered β1.

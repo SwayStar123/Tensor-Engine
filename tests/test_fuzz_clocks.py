@@ -42,8 +42,8 @@ def test_the_quadratic_meets_the_stated_constants(quad, tokens_ratio):
 
 
 def stated_alpha(quad: Quadratic, condition: Condition, base: Condition, form: str) -> float:
-    """alpha as the TeX states it (O-form main:271, 309-315; full main:1463, 1600-1605 at c = clocks.C), with
-    sigma = sigma* / sqrt(B) (A4, main:244)."""
+    """alpha as the TeX states it (O-form main:271, 304-309; full main:1463, 1600-1605 at c = clocks.C), with
+    sigma = sigma* / sqrt(B) (A4, main:242)."""
     ratio = condition.tokens / base.tokens
     h = quad.curvature(ratio).expand(quad.shape)
     lip, mu = float(h.sum()), 2 / float(quad.offset(ratio).abs().max())

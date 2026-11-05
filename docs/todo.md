@@ -111,8 +111,9 @@ From `docs/research/scg_batch.md` (§4, §10) and the β-clock check (findings 2
 - Emit `weight_decay_decoupled` = B/D also when lr is Undetermined (the shrinkage clock does not use the response).
 - With A3 / A5: `ISO_HORIZON` states that a fixed problem with T → ∞ is outside it; there the measured optimal slow
   1 − β is ≈ B^1/2 K^-1/2, not B/D (open, beside A3).
-- β-clock check at B ≳ 50 (the paper's middle regime): needs an optimum estimator robust to heavy ball's
-  non-parabolic loss in β (the B = 64 null fails 30/40).
+- β-clock check at B ≳ 50 (the paper's middle regime): the B = 64 null passes (FP 0/40, coverage 37/40) but its band
+  is 0.578 and its power 0/20 at every planted offset, so it issues only mismatches; needs an optimum estimator robust
+  to heavy ball's non-parabolic loss in β.
 
 ## P0 — generality and verification (in progress)
 

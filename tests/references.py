@@ -235,10 +235,10 @@ COMPLETE_D_P_SCHEDULE = {
 
 # SCG, the Scion-style LMO with decoupled decay (Islamov et al., arXiv 2603.21191v2; `docs/papers/scg_batch.md`, §4.2-4.4,
 # [main:351-365, 1301]). Exponents over batch (B, S fixed) and tokens (T); K = T / (B S) steps. beta is the Frank-Wolfe
-# step x <- (1 - beta) x + ..., a per-step decay: lr * wd in our reading (§9b.2); the paper writes no lr or wd (no "lr"
-# field) and has no manifold variant (§9b.1). beta = 1/K holds for general K (anchored at main:351). alpha is the
-# Theorem's mu^2 BS (eps / (rho sigma_*))^2 at the Corollary's eps [main:357], an upper-bound choice that ignores the
-# cap alpha <= 1 (9a.3); constant at the BST crossover BS ~ T^2/3.
+# step x <- (1 - beta) x + ..., a per-step decay: lr * wd in our reading (`docs/research/scg_batch.md` §0); the paper
+# writes no lr or wd (no "lr" field) and has no manifold variant (§9b.1). beta = 1/K holds for general K (anchored at
+# main:351). alpha is the Theorem's mu^2 BS (eps / (rho sigma_*))^2 at the Corollary's eps [main:357], an upper-bound
+# choice that ignores the cap alpha <= 1 (9a.2); constant at the BST crossover BS ~ T^2/3.
 SCG_BATCH = {
     "fw_stepsize": Mono.of(batch=1, tokens=-1),
     "one_minus_beta1": Mono.of(batch=1, tokens="-2/3"),
@@ -478,9 +478,9 @@ PRO_ANSWER_CLAIMS = {
                         for update, d in (("sgd", 1), ("adam", 0), ("lion", 0), ("muon", 0))},
     # Reader's derivation (docs/cloud_leads/73.md), unverified. B ~ T^b with 0 <= b <= 2/3 (alpha is capped at 1 for
     # b > 2/3), so steps ~ T^(1-b), alpha ~ T^(b-2/3), lr ~ 1/steps ~ T^(b-1), wd ~ T^-w; recorded
-    # per axis, B and T as separate exponents. w = 0 is the reader's claim: the main-text theorem's numerical c forces
-    # it (and Kovalev's radius >= ||x*||), but the full theorem (main:1455-1463) depends on beta, eta only through beta*eta,
-    # so every w >= 0 satisfies it (docs/research/scg_batch.md §5).
+    # per axis, B and T as separate exponents. w = 0 is the reader's claim. The full theorem (main:1454-1473) admits
+    # every w >= 0 only under the literal global A3, which leaves only constant f (papers 9a.1); with A3 on the
+    # iterate ball, the only non-vacuous reading, w = 0 is forced (docs/research/scg_batch.md §5).
     "READER_SCG_BATCH_FAMILY": {
         "one_minus_beta1": Mono.of(batch=1, tokens="-2/3"),
         "lr": Mono.of(batch=1, tokens=-1),
@@ -501,11 +501,14 @@ _SCG_CLOCK = (
     "the Theorem's sufficient choice at the Corollary's eps ~ T^-1/3, an upper-bound parameter at fixed T, not a "
     "trajectory match: B T^-2/3 = (B / D) T^1/3 for every batch exponent, so along B ~ T^2/3 the paper's alpha is "
     "constant and the engine's T^-1/3. With the full constants the BST alpha is exactly 1, the no-momentum cap "
-    "(`docs/papers/scg_batch.md` 9a.2). Unresolved in theory; the fuzzer measures the clocks (task 73)."
+    "(`docs/papers/scg_batch.md` 9a.2). Measured (findings 2026-11-05): on frozen quadratics the engine's B / D is "
+    "the loss-optimal clock in its weak-force family (K^-1.02), and neither clock is in a fixed problem "
+    "(~ B^1/2 K^-1/2)."
 )
 _SCG_SLOW_SIGN = (
-    _SCG_CLOCK + " The slow undamped sign step executes a beta1-geometric Lion filter, but `_filter_gain` is skipped "
-    "for it (M9), so the clock is declared, not read from that filter."
+    _SCG_CLOCK + " The slow undamped sign step skips `_filter_gain` (output (0, 0), no damping); benign here, since "
+    "its Lion filter is beta1-geometric. The same skip derives slow `Dual(sign)`, which runs a constant 0.95 momentum "
+    "(`docs/research/scg_batch.md` M9)."
 )
 _SCG_READER = (
     "The reader's derivation (docs/cloud_leads/73.md), not the paper's corollary: " + _SCG_CLOCK[0].lower()
