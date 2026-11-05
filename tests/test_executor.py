@@ -474,8 +474,8 @@ def test_a_tied_head_s_unit_constant_is_its_base_shape_s_and_its_multiplier_carr
 def test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_carry():
     """The base-shape pass holds only the axes the head's derived multiplier carries (here the width): at depth 4 the
     constant differs from the base's, so the logits still start at RMS 1 where the stream is deeper, less the final
-    norm's spread on the own logit (O(1/n), approximately `_own_row_approx`, within the sampling band below it;
-    measured 0.989 at depth 1, 0.976 at depth 4)."""
+    norm's spread on the own logit (O(1/n)): above master's edge 0.95 (not derived: `_own_row_approx` is no floor),
+    and within the sampling band of `_own_row_approx`, a separate check."""
     from tensor_engine import UnitInit
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(tied=True)
@@ -487,9 +487,9 @@ def test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_c
         shape = Shape({**_TIED_BASE, "vocab": 16, "d_model": 16}, {"width": 1.0, "depth": depth}, {"stream": 2})
         ms, model = _tied_logits_ms(graph, deriv, rules, shape, unit=True)
         assert model._multiplier_scale(head).axes == {"width"}
-        rms, band = _rms_band(ms, comparisons=2)
-        approx = _own_row_approx(graph, model, 16)
-        assert approx * (1 - band) < rms < 1 + band, (rms, approx, band)
+        rms, band = _rms_band(ms, comparisons=4)
+        assert 0.95 < rms < 1 + band, (rms, band)
+        _assert_rms_within_sampling(ms, _own_row_approx(graph, model, 16), comparisons=4)
         constants.append(model.op_scale[(head, 0)])
     assert constants[1] < 0.95 * constants[0], constants
 
