@@ -9,10 +9,9 @@ import Mathlib.Probability.Independence.InfinitePi
 import Mathlib.Probability.ProductMeasure
 import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
 import TensorEngine.AbsInt.Law
-import TensorEngine.AbsInt.Pre.Linear
 import TensorEngine.AbsInt.Obligation
+import TensorEngine.AbsInt.Pre.Linear
 import TensorEngine.Proofs.Composition.Gaussian
-import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Linear
 import TensorEngine.Proofs.RuleCheck.LangSound
 

@@ -3,10 +3,9 @@
    the executed sum's exact second moment on positions orthogonal in L², E ms(y) = kf² K E ms(x). The orthogonality
    is a precondition only given the node's stated assumptions, which the output's certificate carries. -/
 import Mathlib.MeasureTheory.Function.L2Space
-import TensorEngine.AbsInt.Pre.Reduce
 import TensorEngine.AbsInt.Law
 import TensorEngine.AbsInt.Obligation
-import TensorEngine.OpsReal
+import TensorEngine.AbsInt.Pre.Reduce
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 
 namespace TensorEngine.AbsInt
