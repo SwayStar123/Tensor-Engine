@@ -171,6 +171,9 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
         return Reach(target, LOWERS, coefficient, why)
     if down <= 0 and up <= 0 and min(down, up) < 0 and far >= base:
         return Reach(target, RAISES, coefficient, why)
+    if down == up == 0:
+        return Reach(target, MIXED, None, f"only the whole-gap probe moves it (by {far - base}): the small probes give "
+                                          "no direction or coefficient")
     return Reach(target, MIXED, None, f"the probes move it both ways: by {down} lowered and {up} raised per unit of "
                                       f"the claim, by {far - base} with the whole gap lowered")
 

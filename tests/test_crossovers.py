@@ -200,6 +200,8 @@ def test_reach_reads_the_direction_off_the_probes():
         c, MIXED, None, "the probes move it both ways: by 1 lowered and -1 raised per unit of the claim, by -1 with the "
                         "whole gap lowered")
     assert reach(c, 0, -step, step, 1).direction == MIXED        # lowered by the whole gap, it rises
+    assert reach(c, 0, 0, 0, -1) == Reach(c, MIXED, None, "only the whole-gap probe moves it (by -1): the small "
+                                                          "probes give no direction or coefficient")
     assert reach(c, 0, None, step, 0) == Reach(c, MIXED, None, "it changes under some probes of the claim and not "
                                                                "under others")
 
