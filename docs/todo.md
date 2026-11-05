@@ -126,7 +126,7 @@ Validator / diagnostics bugs (no shipped coefficient changes):
   the rank assumptions of the engine derivation and the TP limit match; `tp_check` stops deriving at rank "full".
 
 Open:
-- **(a) False-alarm rate on random graphs.** Measured on TP-agree width rows: 12/31 runs fire (CP [0.22, 0.58]), not
+- **(a) False-alarm rate on random graphs.** Measured on TP-agree width rows: 20/41 runs fire (CP [0.33, 0.65]), not
   at the stated level. Causes: finite-size bias at fuzz base widths 2–16 (fires 27 → 17 at 4× widths; Adam / Muon
   mostly vanish) and A13 for SGD. Missing: the rate at base widths matched to the calibration set (32–64), SGD rows out
   of the null until A13 is resolved, and TP at settings fine enough that its step-0 rows agree.
@@ -139,7 +139,7 @@ Open:
   K^-0.56; engine Undetermined). Q2: depth read with a zero-init query (A11; Δu ∝ L^+0.8…1.0; engine reads the read's
   scale as Θ(1)); the α = 1 stream delta decay along depth (−0.35…−0.5, listed in test_transformer_depth).
   Statements: `results/fuzz/REPORT.md`.
-- **Fuzzer power.** Held-out resolved 0.935, sweep 0.68; ±¼ recovered 168/171. Below ¼ untested. 143 of ~660 shrinks
+- **Fuzzer power.** Held-out resolved 0.941, sweep 0.70; ±¼ recovered 168/171. Below ¼ untested. 143 of ~660 shrinks
   ran.
 
 ## P0 — generality and verification (in progress)

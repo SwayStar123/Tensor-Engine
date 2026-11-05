@@ -1,6 +1,6 @@
 # Done
 - **Theory fuzzer (2026-11-04, task 69).** `experiments/fuzz/`: random graphs over every primitive kind and random
-  optimizer chains, measured against the derivation and the TP limit with a calibrated gate (band 0.19; held-out 1/22
+  optimizer chains, measured against the derivation and the TP limit with a calibrated gate (band 0.20; held-out 0/22
   conformance runs fire; planted mutants recovered 171/171 at ±1/2, 168/171 at ±1/4), ddmin shrinking. Fixed
   `validate`'s dropout-mask redraw across the step. Findings and math questions in
   `results/fuzz/REPORT.md`; follow-ups in todo.

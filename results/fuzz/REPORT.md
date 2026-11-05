@@ -42,11 +42,12 @@ optimizer), depth (24) and seq (8).
 
   | | agree | mismatch | unresolved | unobservable |
   |---|---|---|---|---|
-  | calibrated axes | 18103 | 2850 | 10319 | 844 |
-  | seq (not calibrated) | 2197 | 502 | 797 | 64 |
+  | calibrated axes | 18821 | 2727 | 9724 | 844 |
+  | seq (not calibrated) | 2239 | 477 | 780 | 64 |
 
-  The resolved fraction is 0.68; the first sweep at the old gate (`arch/`) had 0.11.
-- 664 fine mismatch groups merge into 25 findings at the coarse key (quantity, sign, axis). The 143 most frequent fine
+  The resolved fraction is 0.70; the first sweep at the old gate (`arch/`) had 0.11. The sweep's statistics were
+  measured before the master merge, then re-judged at the current band.
+- 631 fine mismatch groups merge into 24 findings at the coarse key (quantity, sign, axis). The 143 most frequent fine
   groups were shrunk, stopped by budget; the single-occurrence tail is listed unshrunk.
 - Every finding is triaged below or attributed to a cause listed below (finite-size bias, A13, A11, seq).
 
@@ -90,30 +91,32 @@ are capped at 120 s per run.
 - Fully shared data cut the per-seed slope SD by about 8% (3 runs). It needs a `validate.measure` change; the diff is
   recorded in todo and not adopted here.
 
-**Band 0.19: what it is calibrated on.**
+**Band 0.20: what it is calibrated on.**
 - **Set:** `calibrate()` over all 25 runs of `split()[0]`. This is the predefined, stratified calibration half of the
   primitives' conformance cases (11 kinds), with documented `expected` deviations removed and no run excluded.
 - **Seeds:** 0–23.
 - **Statistic:** the sequential `excess`.
-- **Quantile:** the empirical 95% quantile, i.e. the 24th of 25 excesses: 0.184 (feature_softmax/experts/muon), rounded
-  up to 0.19.
+- **Quantile:** the empirical 95% quantile, i.e. the 24th of 25 excesses: just above 0.19
+  (feature_softmax/experts/muon), rounded up to 0.20. The slow test re-selects it exactly at head.
+- **Why it moved:** the same estimator gave 0.19 before the master merge brought engine changes (claims/positivity,
+  depth_stack, stream). That run's excess moved from 0.184 to just above 0.19, so the band was re-selected at head.
 - **The run above it:** grouped/width/HyperP at 0.361, finding A1.
 
 **History of the band.**
 - The first gate's 0.12 dropped that run because the gate fired on it, which is circular.
 - 0.15 was the same quantile with it kept, at the old Richardson statistic, 12 seeds and ratios to 8.
-- 0.19 is the current estimator's.
+- 0.19, then 0.20 after the master merge, are the current estimator's.
 
 **Error rates.** These are on conformance cases; the random-graph rate is in the next subsection.
 
 | Measure | Result |
 |---|---|
 | Calibration half | 1/25 runs fire (A1) |
-| Held-out half, fresh seeds 24+, runs | 1/22 fire, CP [0.001, 0.228] |
-| Held-out half, kinds | 1/10, CP [0.003, 0.445] |
-| Held-out resolved fraction | 0.935 (1005 agree, 1 mismatch, 70 unresolved, 21 unobservable) |
+| Held-out half, fresh seeds 24+, runs | 0/22 fire, CP [0, 0.154] |
+| Held-out half, kinds | 0/10, CP [0, 0.308] |
+| Held-out resolved fraction | 0.941 (1012 agree, 64 unresolved, 21 unobservable) |
 
-The one held-out fire is route/experts/muon `delta gate`, X −0.21 ± 0.02: finding A7.
+At band 0.19 (before the merge) the one held-out fire was route/experts/muon `delta gate`, X −0.21 ± 0.02: finding A7.
 
 **Power** (recovered = a fire at the mutant's footprint):
 
@@ -130,14 +133,15 @@ The one held-out fire is route/experts/muon `delta gate`, X −0.21 ± 0.02: fin
 
 **Null:** width rows of fuzz graphs where the TP limit independently agrees with the engine.
 
-**Rate (33 seeds):**
+**Rate (40 seeds, band 0.20):**
 
 | Unit | Fired / total | CP |
 |---|---|---|
-| Runs | 12/31 | [0.22, 0.58] |
-| Rows | 54/2219 | [0.018, 0.032] |
+| Runs | 20/41 | [0.33, 0.65] |
+| Rows | 105/3423 | [0.025, 0.037] |
 
-51/54 of the fired rows are negative `delta` rows. They have two causes.
+At 33 seeds and band 0.19 it was 12/31 runs and 54/2219 rows; 51 of those 54 rows were negative `delta` rows. They
+have two causes.
 
 - **Finite-size bias at the fuzz's base widths** (2–16, batch 2, against 32–64 in the calibration set):
   - 48/54 fired rows decay toward the engine across the ratios;
