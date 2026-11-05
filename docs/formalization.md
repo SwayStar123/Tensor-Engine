@@ -1829,30 +1829,36 @@ bound does not imply non-collapse in probability).
 - Stated assumptions: a node's names are its primitive's `assumes` (`AbsInt/Stated.lean`, generated); a
   precondition may read them (`asm`), e.g. `position_reduce_orthogonal` gets orthogonality only from
   INDEPENDENT_POSITIONS.
+- Law and sources components (task 71; `Cert.law`, `Cert.deps`, `Facts`, `AbsInt/Law.lean`): a certificate also
+  carries an optional fourth moment q4 (E ms(x)² ≤ Q N^(4ξ)) and Gaussian-scale-mixture ratio gmix (entries
+  ∫ N(0, v) dρ(v), E_ρ v² ≤ T N^(2ξ) E_ρ v: a fresh Gaussian linear map's output, conditionally N(0, s² ‖x‖²)),
+  entry measurability, and its sources (the named draws it is a function of). A node's own draws (`Node.src`, from
+  its parameter's random init) must be fresh against its inputs' sources, else UNKNOWN; `Sources` makes disjoint
+  source sets independent. gmix is the smallest law that discharges act: tanh's lower constant needs a bound on the
+  mixing law's second moment, and a fresh Gaussian linear map's mixing variable is s² ‖x‖², whose ratio is its
+  input's q4 over lo²; q4 is what every other kind can carry (act through φ² ≤ lip z², add 8(Q_a + Q_b) for any
+  dependence, scale, reshape) and what the aligned step reads.
 - Obligations (`KindSound`, `StepKindSound`): 13 stated in Lean (generated from `claims/obligations.py`, notation
-  its `CONVENTIONS`), all proved; 92 open in prose (`tools/absint_queue.py`, exponents rendered from the rules they
-  name), together covering every kind's forward and change rule. Proved: linear and broadcast grouped with
-  L²-orthogonal rows independent of the input; act on Gaussian scale mixtures with a moment witness (relu, silu,
-  gelu, identity for any mixing law; tanh under E_ρ v² ≤ K M E_ρ v; relu6 upper only); add (any law; a lower bound
-  under a dominant input, by constants or a strict exponent gap); position_reduce under its stated assumption;
-  scale, reshape, the identity kinds (rule the input's, ops returning its values: `identity_kinds`); at step t
-  stop_gradient, reshape, scale, and linear with a live update on an unchanged input: any update, upper at the
-  rule's channel from the update declaration's order-4 moment and the input's kurtosis (random hidden inputs
-  included); two-sided for an update of SGD's shape δ x0ᵀ at the aligned gain, for x0 of bounded kurtosis and any
-  δ with E ms(δ) E ms(x0) ≤ D N^(2μ), no almost-sure condition (E ms(x0) ms(U) ≥ (E ms U)²/E ms δ); and for an
-  update independent of x0 at the independent gain.
+  its `CONVENTIONS`), all proved, 11 local (preconditions on the node's own data and its inputs' certificates);
+  92 open in prose (`tools/absint_queue.py`), 34 local; every other one names the fact no certificate carries
+  (`FACTS`). Proved: linear and broadcast grouped with rows from the node's own fresh draw (L²-orthogonal; Gaussian
+  rows add q4 and gmix); act with a moment witness, reading the input's gmix (relu, silu, gelu, identity any
+  mixing law; tanh lower 1/(1 + 3T); else upper lip hi_x for any law); add; position_reduce under its stated
+  assumption (positions not tracked: needs `cross_entry`); scale, reshape, the identity kinds; at step t
+  stop_gradient, reshape, scale, and linear with a live update on an unchanged input: upper from the update's
+  order-4 moment and the input's q4 (`missing` reports a missing one), two-sided for SGD's shape δ x0ᵀ at the
+  aligned gain; for an update independent of x0 (an independence model: needs `update_law`).
 - Witnesses: `absint_witness` (7 nodes: Gaussian linear → relu, plus a quarter copy → a two-sided add → scale → a
-  second Gaussian linear on the random sum → tanh, its moment ratio 12 proved; nonzero exponents);
-  `absint_step_witness_aligned` (δ x0ᵀ on the all-ones input, Θ(1)), `absint_step_witness_hidden` (the same on a
-  random relu input given as a graph input, δ independent of it), `absint_step_witness_chain` (the change through a scale node), `absint_step_witness`
-  (independent update), all two-sided; `absint_reduce_witness`. The open queue:
+  second Gaussian linear on the random sum → tanh; every node's precondition its kind's local one, tanh's lower
+  constant 1/37016 from W_h2's propagated gmix 1542; nonzero exponents); `absint_step_witness_aligned` (δ x0ᵀ on
+  the all-ones input, Θ(1)), `absint_step_witness_hidden` (the same on a random relu input given as a graph input,
+  a source disjoint from the weights'), `absint_step_witness_chain` (the change through a scale node),
+  `absint_step_witness` (independent update), all two-sided; `absint_reduce_witness`. The open queue:
   `python tools/absint_queue.py <file>`.
-- Not local yet: the act and linear preconditions (a Gaussian-mixture law of the input, rows independent of it) are
-  facts about the whole executed net that the certificate does not carry, so a node's obligation is not yet a lemma
-  about its inputs' certificates alone; propagating law / independence facts (a law or independence component in
-  the certificate) is the next open piece.
-- Open (todo P0.2): propagating law / independence facts; the other obligations; an aligned update over inputs
-  that differ from x0 (lower bound); a changed input through a live linear op; order lowering; variant-dependent `stated` overrides; depth_stack's and
+- Open (todo P0.2): the other obligations; position independence (not tracked by the engine's lineage either);
+  per-entry fourth moments (q4 bounds E ms², not each entry's: entrywise products need gmix); a change
+  certificate carries no law or sources; an aligned update over inputs that differ from x0 (lower bound); a
+  changed input through a live linear op; order lowering; variant-dependent `stated` overrides; depth_stack's and
   depth_push's step rules are the uniformly-read share, not the executed change.
 
 ## Engine findings (wave 2)
