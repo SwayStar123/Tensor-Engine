@@ -5,7 +5,8 @@
   soundness x* tied to `derive_for` at k ≤ 8; conformance gated at a named allowance plus k·se (registered 0.05, power
   rule), one-sided where the derivation marks a bound (`bounds.py`) or a `Deviation` is declared (seen in some run); the
   hf_transfer provenance keeps torch's PEP 440 local label. Follow-up: far seeds trimmed only under a stated
-  re-selection mechanism (MoE powered at 37-49 seeds); Adam-mini's one-use block step in closed form (an engine fix).
+  re-selection mechanism (MoE powered at 37-49 seeds), its full mean gated in the slow tier with the routed cases'
+  full runs (a fast route experts / Muon run stays); Adam-mini's one-use block step in closed form (an engine fix).
 - **Composition theorem, an abstract interpreter (task 70, 2026-11-04).** Certificates (exponent, explicit
   constants, threshold, stated assumptions, or UNKNOWN) over the generated rules; one induction proves the composed
   init derivation and t steps sound given per-kind obligations, exponents `propagate`'s and (for graphs without

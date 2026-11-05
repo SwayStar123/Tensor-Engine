@@ -23,8 +23,8 @@ from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.primitives import of
 from tensor_engine.primitives.depth_read import HEAD_CHANGE
-from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate,
-                                    measured, off, powered_seeds, stale)
+from tensor_engine.validate import (FULL_MEAN_SEEDS, Check, Deviation, conformance, expect, expected_quantities,
+                                    full_mean_gate, gate, measured, off, powered_seeds, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
 
@@ -458,13 +458,21 @@ def _check(measured, se=0.01, side=None, expected=None, floor=None):
 
 def test_the_gate_is_the_allowance_plus_k_standard_errors():
     """k is the two-sided Student-t quantile at ERROR_RATE over the run's checks, with h - 1 degrees of freedom (h the
-    seeds kept: all 21, or 13 with 8 far seeds trimmed): a slope just inside allowance + k se passes, just outside
+    seeds kept: all 21, or 13 with 8 far seeds trimmed, which spends half the level, the other half on its untrimmed
+    mean, one-sided from below with 20 degrees of freedom): a slope just inside allowance + k se passes, just outside
     fails, on either side."""
-    for cut, df in ((0, 20), (8, 12)):
-        k = stats.t.ppf(1 - validate.ERROR_RATE / 2, df)
+    for cut, df, share in ((0, 20, 1.0), (8, 12, 0.5)):
+        k = stats.t.ppf(1 - share * validate.ERROR_RATE / 2, df)
         for sign in (1, -1):
-            assert off([replace(_check(sign * (0.15 + k * 0.01 - 1e-3)), cut=cut, raw=0.0, far=LOWER)], 0.15) == []
-            assert off([replace(_check(sign * (0.15 + k * 0.01 + 1e-3)), cut=cut, raw=0.0, far=LOWER)], 0.15) != []
+            assert off([replace(_check(sign * (0.15 + k * 0.01 - 1e-3)), cut=cut, raw=0.0, raw_se=0.01, far=LOWER)],
+                       0.15) == []
+            assert off([replace(_check(sign * (0.15 + k * 0.01 + 1e-3)), cut=cut, raw=0.0, raw_se=0.01, far=LOWER)],
+                       0.15) != []
+    k = stats.t.ppf(1 - validate.ERROR_RATE / 2, 20)
+    for error, fails in ((-(0.15 + k * 0.01) + 1e-3, False), (-(0.15 + k * 0.01) - 1e-3, True), (5.0, False)):
+        trimmed = replace(_check(0.0), cut=8, raw=error, raw_se=0.01, far=LOWER)
+        assert (off([trimmed], 0.15) != []) == fails, error
+    k = stats.t.ppf(1 - validate.ERROR_RATE / 2, 20)
     assert off([_check(0.15 + k * 0.01 + 1e-3)] * 2, 0.15) == []        # two checks: a larger k each
 
 
@@ -588,7 +596,7 @@ def test_a_nan_slope_fails_and_fewer_than_two_seeds_refuse():
 
 def test_the_slope_is_the_seeds_mean_log_slope_trimmed_of_far_seeds_only_where_stated():
     """`fit`: each seed's least-squares log-slope (paired across ratios), their mean and spread over sqrt(S); with a
-    far side (`far_side`: a stated mechanism jumping seeds), the same over the seeds not far out (`validate.FAR` robust
+    far side (`far_reach`: a stated mechanism jumping seeds), the same over the seeds not far out (`validate.FAR` robust
     sds from the median), the untrimmed mean kept beside it; without one, jumps count; a parameter gradient's seeds are
     mean squares (power 2)."""
     x = np.log([1.0, 2.0, 4.0])
@@ -610,17 +618,25 @@ def test_far_seeds_need_a_spread_and_are_fewer_than_half():
     """`_far`: identical slopes (no spread) have none; far seeds on both sides count; at most a minority."""
     assert not validate._far(np.zeros(8)).any()
     assert validate._far(np.array([0.0, 0.01, -0.01, 0.0, 9.0, 9.0, -9.0])).tolist() == [False] * 4 + [True] * 3
+
+
+def test_only_the_changes_a_stated_far_seed_mechanism_reaches_are_trimmed(monkeypatch):
+    """`far_reach`: an MoE block's route states `route.FIXED_SELECTION` (re-selection jumps seeds up), which reaches the
+    routed output and everything computed from it, not the router or the experts before it; an MLP states nothing, so
+    its far seeds count. Two mechanisms meeting on opposite sides refuse."""
+    from tensor_engine.primitives.route import moe_block
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    assert validate.far_reach(graph) == dict.fromkeys(("routed", "moe", "res", "ln_f", "unembed"), LOWER)
+    assert validate.far_reach(mlp()) == {}
+    real = validate.of
+
+    def flipped(op):            # the residual add states far seeds jumping down
+        if op.output.name != "res":
+            return real(op)
+        return type("P", (), {"assumes": (replace(_stated("down"), far_seeds=UPPER),)})()
+    monkeypatch.setattr(validate, "of", flipped)
     with pytest.raises(ValueError, match="both sides"):
-        validate.far_side((replace(_stated("up"), far_seeds=UPPER), replace(_stated("down"), far_seeds=LOWER)))
-
-
-def test_only_a_stated_far_seed_mechanism_trims():
-    """`far_side` reads the derivation's stated assumptions: an MoE block states `route.FIXED_SELECTION` (re-selection
-    jumps seeds up), an MLP nothing, so its far seeds count."""
-    from tensor_engine.primitives.route import FIXED_SELECTION, moe_block
-    moe = derive_for(moe_block("sqrt_softplus", shared_act="softplus"), MUON)
-    assert FIXED_SELECTION in moe.stated and validate.far_side(moe.stated) == LOWER
-    assert validate.far_side(derive_for(mlp(), ADAM).stated) is None
+        validate.far_reach(graph)
 
 
 def _stated(name):
@@ -654,15 +670,45 @@ def _jumps(rng, runs, seeds, mix):
 MOE = {2.0: 0.17, -2.0: 0.03}
 
 
+def _full_mean_fires(slopes, checks=1, resamples=validate.FULL_MEAN_RESAMPLES) -> bool:
+    """Whether `full_mean_gate` fails a run of ``checks`` checks (the Bonferroni count) whose first, engine 0 with a
+    stated far side, has per-seed slopes ``slopes``, at the MoE cases' allowance."""
+    c = Check("delta", "x", 0.0, 0.0, 0.01, len(slopes), far=LOWER, slopes=tuple(slopes))
+    filler = [Check("delta", "y", 0.0, 0.0, 0.01, 2)] * (checks - 1)
+    return bool(full_mean_gate([c, *filler], validate.SMALL_SIZES, resamples)[0])
+
+
 @pytest.mark.parametrize("mix", [{}, MOE], ids=["gaussian", "moe"])
-def test_the_gate_holds_its_error_rate_and_sees_half_a_unit(mix):
+def test_the_full_mean_gate_holds_its_error_rate_at_the_band_edges(mix):
+    """`full_mean_gate`'s bootstrap-t calibration at FULL_MEAN_SEEDS, at ERROR_RATE (one check): slopes whose full mean
+    sits on either edge of the band (engine +- the allowance) fail at about ERROR_RATE / 2 each, on a Gaussian and on
+    the measured MoE law (2000 resamples here, 400 runs per edge)."""
+    rng = np.random.default_rng(3)
+    centre = _jumps(rng, 1, 4_000_000, mix).mean()
+    rate = sum(np.mean([_full_mean_fires(s + edge - centre, resamples=2000)
+                        for s in _jumps(rng, 400, FULL_MEAN_SEEDS, mix)]) for edge in (-0.25, 0.25))
+    assert 0.025 < rate < 0.075, rate
+
+
+def test_the_full_mean_gate_sees_the_switching_the_trimmed_gate_cuts():
+    """A switching shift on the side re-selection explains, 40% of the seeds at +2 (full mean +0.8): the trimmed gate
+    (`fit` with a stated far side) passes every run, the full-mean gate at a 61-check run's level (FULL_MEAN_SEEDS)
+    fails every one."""
+    runs = _jumps(np.random.default_rng(4), 30, FULL_MEAN_SEEDS, {2.0: 0.4})
+    assert _fires(runs, validate.SMALL_SIZES) == 0.0
+    assert all(_full_mean_fires(s, checks=61) for s in runs)
+
+
+@pytest.mark.parametrize("mix,rate", [({}, (0.04, 0.06)), (MOE, (0.02, 0.04))], ids=["gaussian", "moe"])
+def test_the_gate_holds_its_error_rate_and_sees_half_a_unit(mix, rate):
     """Calibration of the gate with a stated far side, centred at the bulk's value (0, the jumps' trimmed seeds' law):
-    false alarms at ERROR_RATE (allowance 0) on a Gaussian (nothing far: the plain t) and on the measured MoE law, and
+    false alarms at ERROR_RATE (allowance 0) on a Gaussian (nothing far: the plain t, at the level) and on the measured
+    MoE law (the trimmed mean at half the level; the untrimmed half unspent, the law's full mean above the bulk), and
     power against a +-0.5 shift at the MoE cases' allowance, at 16 and 48 seeds."""
     rng = np.random.default_rng(1)
     for seeds in (16, 48):
         runs = _jumps(rng, 4000, seeds, mix)
-        assert 0.04 < _fires(runs, 0.0) < 0.06, seeds
+        assert rate[0] < _fires(runs, 0.0) < rate[1], seeds
         assert _fires(runs, validate.SMALL_SIZES, shift=(-0.5, 0.5)) > 0.97, seeds
 
 
@@ -793,11 +839,44 @@ def test_primitive_case(kind, axis, opt):
     assert gate(_case_checks(kind, axis, opt), _cases()[kind].allowance) == ([], [])
 
 
+def _full_mean_runs():
+    """The runs of every case whose graph has a primitive stating far seeds (`Stated.far_seeds`): the routed ones."""
+    from tensor_engine.primitives import conformance_cases
+    return [(kind, axis, opt) for kind, case in sorted(conformance_cases().items())
+            if any(s.far_seeds for op in case.graph().ops for s in of(op).assumes) for axis, opt in _runs(case)]
+
+
+@pytest.mark.parametrize("kind,axis,opt", _full_mean_runs(), ids=lambda v: str(v))
+def test_routed_full_mean(kind, axis, opt):
+    """Slow tier: a routed run at FULL_MEAN_SEEDS, its untrimmed means (re-selection seeds included) gated two-sided by
+    a bootstrap-t interval (`full_mean_gate`) against the engine and the case's deviations; powered."""
+    case = _cases()[kind]
+    case = replace(case, kwargs=tuple((k, FULL_MEAN_SEEDS if k == "seeds" else v) for k, v in case.kwargs))
+    checks = case.measure(axis, _optimizer(opt))
+    assert any(c.slopes for c in checks)
+    assert full_mean_gate(checks, case.allowance) == ([], [])
+
+
 @pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations))
 def test_primitive_case_deviations_are_seen(kind):
     """Each deviation of a case is seen, beyond the allowance on its side, in some run of the case (`stale`)."""
     case = _cases()[kind]
     assert stale([_case_checks(kind, axis, opt) for axis, opt in _runs(case)], case.deviations, case.allowance) == []
+
+
+# seeds of the fast routed run: the trimmed gate's need on route experts / Muon
+ROUTED_FAST_SEEDS = powered_seeds(16)
+
+
+def test_routed_experts_run_in_the_fast_tier():
+    """Route's full runs and its `stale` are slow: its experts / Muon run at ROUTED_FAST_SEEDS conforms, and the case's
+    deviations resting on an assumption this run states (`Deviation.rests_on`: Muon's) are seen in it."""
+    case = _cases()["route"]
+    case = replace(case, kwargs=tuple((k, ROUTED_FAST_SEEDS if k == "seeds" else v) for k, v in case.kwargs))
+    checks = case.measure("experts", MUON)
+    own = [d for d in case.deviations if d.rests_on in checks[0].stated and d.axis in (None, "experts")]
+    assert own and gate(checks, case.allowance) == ([], [])
+    assert stale([checks], own, case.allowance) == []
 
 
 def _structure(graph):
