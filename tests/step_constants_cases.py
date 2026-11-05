@@ -673,7 +673,7 @@ SIGNAL_CASES = {
 }
 # The approximation budget of the per-entry gradient mean square: an explicit budget, not derived. Inside it (1800 seeds):
 # W_q 0.96 lookup; W_k 0.98-1.01 and W_v 0.84-0.99 below T = 16 (`test_attention_mask_signals`, 10,000 seeds: W_q 0.82
-# for a window over 8 keys, the slots 0.82-1.00). Here a cell outside it, or within three standard errors of its edge
+# for a window over 8 keys, the slots 0.82-1.00). In this file a cell outside it, or within three standard errors of its edge
 # (where a budget check would pass a regression of that size), is pinned two-sided (`OPEN_RMS`, `_check_rms`): the
 # second layer's W_q and W_k, the lookup's W_k, W_q dense at T = 4 (0.85) and under a random key bias (0.83); in
 # `test_attention_mask_signals` the cells of its `OPEN_RMS` by its own calibrated rule (0.76-0.80); T = 8 is pinned as
@@ -829,7 +829,9 @@ def _check_rms(case, name):
     if (case, name) in OPEN_RMS:
         assert abs(ratio - OPEN_RMS[case, name]) <= 3 * error, (ratio, error)
     else:
-        assert abs(ratio - 1) + 3 * error <= RMS_MODEL_ERROR, f"within 3 SE of the edge, pin it: {ratio, error}"
+        assert abs(ratio - 1) + 3 * error <= RMS_MODEL_ERROR, (
+            f"outside the budget or within 3 SE of its edge: a regression, or an open cell to pin with its reason: "
+            f"{ratio, error}")
 
 
 @pytest.mark.slow
@@ -837,7 +839,7 @@ def _check_rms(case, name):
                                        for n in ("W_q", "W_k", "W_v") if (c, n) not in OPEN_RMS])
 def test_signal_rms_matches_the_executed_backward_signals(case, name):
     """The per-entry mean square of the gradient at each projection's output (optimizer-independent) against the executed
-    one, within `RMS_MODEL_ERROR` plus three standard errors: independent operands, repeated tokens, a second attention
+    one, three standard errors inside `RMS_MODEL_ERROR`: independent operands, repeated tokens, a second attention
     layer's correlated operands, and keys sharing a random bias (equicorrelated: read through their centred part,
     `softmax.centred_share`)."""
     _check_rms(case, name)

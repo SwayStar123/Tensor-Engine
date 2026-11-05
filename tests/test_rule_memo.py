@@ -582,5 +582,7 @@ def test_a_token_refuses_a_value_without_an_exact_key():
     an arbitrary `__eq__` raises rather than merging assumptions it cannot tell apart by representation."""
     with rule_memo.scope():
         assert rule_memo.token(_Holding((1, "a", MONO))) is rule_memo.token(_Holding((1, "a", MONO)))
-        with pytest.raises(TypeError, match=r"no exact key for assumptions\.\w+, a _Opaque"):
+        with pytest.raises(TypeError, match=r"no exact key for assumptions\.field, a _Opaque"):
             rule_memo.token(_Holding(_Opaque()))
+        with pytest.raises(TypeError, match=r"no exact key for assumptions\.field\[1\]\.field\[0\], a _Opaque"):
+            rule_memo.token(_Holding((1, _Holding((_Opaque(),)))))
