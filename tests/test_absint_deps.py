@@ -1,6 +1,7 @@
 """The abstract interpreter's sources (`AbsInt.depsRun`, which `absint_deps_run` ties to the certificates' `deps`), run
-through `tools/absint_deps.lean` on every derivation-grid graph. A parameter is random at init when its derived init
-scale is not None (`ParamScales.sigma` of `derive_for(graph, ADAM)`, the shipped path `FOp.src` mirrors). Checked:
+through `tools/absint_deps.lean` on every derivation-grid graph. A param-draw kind's parameter (`draws()`) is random at
+init when its derived init scale is not None (`ParamScales.sigma` of `derive_for(graph, ADAM)`, the shipped path
+`FOp.src` mirrors). Checked:
 * exact sources: each tensor's Lean sources equal the graph inputs plus the random-sigma parameters of `draws()`'s
   param kinds among its ancestors (graph reachability, computed here from the edges), so the run neither drops nor
   invents a source;

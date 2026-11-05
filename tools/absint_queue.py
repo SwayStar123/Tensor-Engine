@@ -299,7 +299,8 @@ INIT: tuple[Open, ...] = (
           "n/r windows; weights "
           "p_j ≥ 0, Σ_j p_j = 1 per window, any joint law of weights and values (logits and values may share "
           "inputs).",
-          "Upper only: hi = n hi_x (Jensen per entry, (Σ_j p_j x_j)² ≤ Σ_j x_j² summed over the windows). Not "
+          "Upper only: hi = n hi_x (Jensen per entry, (Σ_j p_j x_j)² ≤ Σ_j x_j² summed over the about "
+          "entries/r windows of stride r, each entry in at most n/r of them). Not "
           "hi_x (\"convexity\"): X, Y iid uniform on {0, √2} (E X² = 1), p the indicator of the larger, give "
           "E (pX + (1−p)Y)² = E max(X², Y²) = 3/2 > 1.", "CONVEX_MEAN_PLUS_NOISE"),
     _init("pool_fixed_block", "pool",
@@ -556,13 +557,15 @@ STEP: tuple[Open, ...] = (
           "Upper, order 2: 3(w_hi M_Δx² + M_U² M_x² + M_U² M_Δx²).", "GAIN_DELTA", "gain_delta_identity_holds"),
     _step("lerp_step", "lerp",
           "The 7 terms of LERP_DELTA, E dmom_4(v) ≤ M_v⁴ N^(4 e_v) for U_w (its declared update moment), w0 (the "
-          "node's own init draw, mean zero, E w0⁴ ≤ C_w N^(4σ); Gaussian: 3 s_hi²), Δa, Δb (the inputs' change "
+          "node's own init draw, mean zero, E w0⁴ ≤ C_w N^(4σ); Gaussian of variance s² ≤ s_hi N^(2σ): C_w = "
+          "3 s_hi²), Δa, Δb (the inputs' change "
           f"certificates at the node's order 4) and a, b (from {_INIT4}).",
           "Upper, order 2: 7 Σ of the terms' E ms bounds (M² products).", "LERP_DELTA", "lerp_delta_identity_holds"),
     _step("shortconv_step", "shortconv",
           "The short convolution's change: U_taps on the init window, the init taps on the window's change, and "
           "U_taps on the window's change (3 acting parts), K fixed, order 4 on U_taps (its declared update moment), "
-          "the init taps W0 (the node's own draw, E w⁴ ≤ C_w N^(4σ); Gaussian: 3 s⁴), Δx (the input's change "
+          "the init taps W0 (the node's own draw, E w⁴ ≤ C_w N^(4σ); Gaussian of variance s² ≤ s_hi N^(2σ): "
+          "C_w = 3 s_hi²), Δx (the input's change "
           f"certificate at the node's order 4) and x0 (from {_INIT4}).",
           "Upper, order 2: 3K² Σ of the parts' M² products (Cauchy–Schwarz over the K taps, then over draw × "
           "entries: K² per part; K equal tap updates on a constant input attain K² u²).", "SHORTCONV_WINDOW",
