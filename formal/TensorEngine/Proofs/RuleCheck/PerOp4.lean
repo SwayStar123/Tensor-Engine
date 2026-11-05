@@ -136,10 +136,9 @@ theorem updateGains_flat_sound (hr : ∀ a, 0 ≤ r a) (fi fo pos : Exp) (rk : O
     | none => simp [claimSum, termProd, FLAT_UPDATE_ACTION, Q, hA]; ring
     | some R => simp [claimSum, termProd, FLAT_UPDATE_ACTION, Q, hA, hB]; ring
 
-
 /-- "flat" at an exact rank (`RankSetting.exact`, `assumptions.ExactRank`: the shared rank reading's r, not re-minned
-    with the fans): claims.FLAT_UPDATE_ACTION's rank term alone, Gq ≤ K n²/r. The rank divides, so it is read with a
-    LOWER bound (`hrq`: r ≥ N^rank, the reading's exactness). -/
+    with the fans): claims.FLAT_UPDATE_ACTION's rank term alone, Gq ≤ K n²/rq. The model's rank scale rq divides, so
+    it is read with a LOWER bound (`hrq`: rq ≥ c N^rank); `upperSum_flat` takes rq = N^rank. -/
 theorem updateGains_flat_exact_sound (fi fo pos rank : Exp) (gs : List Exp) (s s' : Effects)
     (h : (updateGains fi fo "flat" pos (some (.exact rank))).run s = .ok (gs, s')) (Gq n rq : ℝ → ℝ)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r fi) (hrq : Lower A r (fun N => rq N ^ 2) rank)

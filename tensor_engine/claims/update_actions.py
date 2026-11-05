@@ -35,6 +35,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Actions.upperSum_sq_aligned", "Rules.Actions.upperSum_sq_sign", "Rules.Actions.upperSum_sq_signGain",
     "Rules.Actions.upperSum_flat", "Rules.Actions.upper_flatEntry", "Rules.Actions.actions_field",
     "Rules.Actions.Witness.actions_of_adam_witness", "Rules.Actions.Witness.actions_of_muon_witness",
+    "Rules.Actions.Witness.actions_of_muon_exact_witness",
     "Rules.Actions.actions_of_adam_cs", "Rules.Actions.actions_of_adam_const", "Rules.Actions.adamCS_self",
     "Rules.Actions.abs_adamDir_le_one_of_eq", "Rules.Actions.sign_gaussian_row_action",
 )
@@ -260,7 +261,7 @@ SIGN_COHERENT_ACTIONS = Claim(
 MUON_ACTIONS = Claim(
     name="muon_actions",
     used_by=("`LinLayer.Claims.actions` for the 'flat' structure (Muon, calculus.Orthogonal; rules.update_gains 'flat', "
-             "including the rank cap `Orthogonal(rank=R)`)"),
+             "including the rank cap `Orthogonal(rank=R)` and the exact rank `assumptions.ExactRank`)"),
     statement=(_LAYER + _STEPS + "Muon: u_s = `Ops.orthogonalise ks eps d_s` of ANY matrices d_s (in the optimizer the Nesterov "
                "combination of the gradient and the momentum), eps >= 0, ks any number of steps. Hypotheses: `LayerCtx`; "
                "|eta_s| <= ηm; a rank scale rk > 0 (the model's rank r = min(R, fan_in, fan_out), or an exact rank r; "
@@ -272,7 +273,9 @@ MUON_ACTIONS = Claim(
                "affects only how this product is split into entry scale and gain: the bound's rank-independence (the bound "
                "does not use the step's actual rank; it is an upper bound, attained by a flat spectrum over r directions "
                "for an input in the row space). Non-vacuity: `Rules.Actions.Witness.actions_of_muon_witness` (fan-in = fan-out = "
-               "ceil(N), the engine's flat gains, one real `Ops.orthogonalise` step, flat entry scale mu = width^(-1/2))."),
+               "ceil(N), the engine's flat gains, one real `Ops.orthogonalise` step, flat entry scale mu = width^(-1/2)) and "
+               "`Rules.Actions.Witness.actions_of_muon_exact_witness` (the same step at the exact rank r = positions, "
+               "seq ~ N^(1/2) below the fans, mu = seq^(1/2) width^(-1))."),
     terms=(),
     lean_identity="Rules.Actions.MuonActionsStatement",
 )

@@ -1,5 +1,5 @@
 /- Non-vacuity witnesses: the hypotheses of `actions_of_adam` and `actions_of_muon` are satisfiable on a GROWING ray.
-   Axis "width" with rate 1 (A = {width}, r = 1); the layer has fan-in = fan-out = ⌈N⌉₊ (for N ≥ 1; 1 below), a one-point
+   Axes "width" with rate 1 and "seq" with rate 1/2 (an exact rank below the fans); the layer has fan-in = fan-out = ⌈N⌉₊ (for N ≥ 1; 1 below), a one-point
    probability space, zero init part, zero input and changes, zero grown part (an empty history before the one step),
    and ONE real executed step: Adam's step at count 1 on a gradient sequence (β₁ = 1/2, β₂ = 9/10, ε = 0), resp. Muon's
    `Ops.orthogonalise` of the all-ones matrix (5 steps, eps = 0), with learning rate 1. The sizes satisfy `SizeTheta`
@@ -25,14 +25,14 @@ local instance instProb : IsProbabilityMeasure (volume : Measure Unit) := by
   show IsProbabilityMeasure (Measure.dirac ())
   infer_instance
 
-/-- The ray: axis "width" grows with rate 1. -/
-def A : Finset String := {"width"}
-def r : String → ℝ := fun _ => 1
+/-- The ray: axis "width" grows with rate 1, "seq" (the positions) with rate 1/2. -/
+def A : Finset String := {"width", "seq"}
+noncomputable def r : String → ℝ := fun a => if a = "seq" then 1 / 2 else 1
 def fi : Exp := [("width", 1)]
 
 theorem val_fi : val A r fi = 1 := by simp [val, A, r, fi, Exp.get]
 
-theorem hr : ∀ a, 0 ≤ r a := fun _ => zero_le_one
+theorem hr : ∀ a, 0 ≤ r a := fun a => by unfold r; split_ifs <;> norm_num
 
 /-- The fan-in and fan-out: ⌈N⌉₊ on the ray (N ≥ 1), 1 below. -/
 noncomputable def nn : ℝ → ℕ := fun N => if 1 ≤ N then ⌈N ^ val A r fi⌉₊ else 1
@@ -118,6 +118,33 @@ theorem actions_of_muon_witness :
     (fun _ => 0) (fun _ => le_rfl) (fun N ω s i j => 1) 1 le_rfl (fun s N => 1) (fun N => 1)
     (fun s h1 h2 N => by simp) (fun N ω i j => by simp [layer, muonStep]) (fun N ω i j => by simp [layer])
     (flatRank A r fi fi none) (fun N hN => flatRank_pos fi fi none hN) hent hent ?_
+  exact upperSum_flat hr hug nn_theta.upper'
+
+/-- The positions: an exact rank (`assumptions.ExactRank`) below the fans. -/
+def sq : Exp := [("seq", 1)]
+
+/-- **The exact-rank branch is not vacuous**: the same step at the exact rank r = positions (N^(1/2), below the fans
+    ⌈N⌉₊, so not re-minned with them), with the engine's flat gains at that rank and the entry scale
+    μ = seq^(1/2) width^(-1) (`Orthogonal.entry`: (rank − fan_in − fan_out)/2). -/
+theorem actions_of_muon_exact_witness :
+    ∃ gs : List Exp, ActionsField (layer muonStep) A r X0 DX0 [("seq", 1 / 2), ("width", -1)]
+      [("seq", 1 / 2), ("width", -1)] gs := by
+  obtain ⟨gs, hug⟩ : ∃ gs, updateGains fi fi "flat" sq (some (.exact sq)) = pure gs :=
+    ⟨[[("seq", -1 / 2), ("width", 1)]], eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)⟩
+  refine ⟨gs, ?_⟩
+  have hc := ctx muonStep
+  have hμ : 2 * val A r Exp.one + flatRankVal A r fi fi (some (.exact sq)) - val A r fi - val A r fi
+      ≤ 2 * val A r [("seq", 1 / 2), ("width", -1)] := by
+    simp only [flatRankVal, val_fi, val_one]
+    have h1 : val A r sq = 1 / 2 := by simp [val, A, r, sq, Exp.get]
+    have h2 : val A r [("seq", (1 / 2 : ℚ)), ("width", -1)] = -3 / 4 := by simp [val, A, r, Exp.get]; norm_num
+    rw [h1, h2]; norm_num
+  have hent := upper_flatEntry (A := A) (r := r) (fi := fi) (fo := fi) (rkc := some (.exact sq)) (m := nn) (nn := nn)
+    hr (ηm := fun _ => 1) (s := Exp.one) ⟨1, fun N hN => by simp⟩ nn_theta.lower' nn_theta.lower' hμ
+  refine actions_of_muon (layer muonStep) X0 DX0 hc.hm hc.hn hc.hX2 hc.hD2 hc.hW2 hc.hindD hc.hΔm hc.hGm 5
+    (fun _ => 0) (fun _ => le_rfl) (fun N ω s i j => 1) 1 le_rfl (fun s N => 1) (fun N => 1)
+    (fun s h1 h2 N => by simp) (fun N ω i j => by simp [layer, muonStep]) (fun N ω i j => by simp [layer])
+    (flatRank A r fi fi (some (.exact sq))) (fun N hN => flatRank_pos fi fi _ hN) hent hent ?_
   exact upperSum_flat hr hug nn_theta.upper'
 
 end TensorEngine.Rules.Actions.Witness

@@ -559,6 +559,17 @@ def test_only_the_copies_the_protocol_carries_are_generated_for_lean():
             render_(node)
 
 
+def test_lean_reads_the_update_rank_only_as_the_literal_var():
+    """Lean picks the exact rank by syntax (`Expr.readsRank`), Python by value: a rank through a `Let` / `Ref` or
+    inside another expression fails at generation instead of splitting the two."""
+    gains = lambda rank: UpdateGains(Input(0), Input(0), Str("structure"), Input(0), rank)
+    assert expr(gains(Var("rank"))).endswith("(.var .rank))")
+    assert expr(gains(NOTHING)).endswith(".none)")
+    for rank in (Let("r", Var("rank"), Ref("r")), Sum(Var("rank"), Input(0)), Ref("r")):
+        with pytest.raises(ValueError, match="only as the literal"):
+            expr(gains(rank))
+
+
 def test_a_fail_argument_is_pure():
     for effect in (Require(Input(0), "w"), Emit("prop", Input(0)), Regime(0, "g"), Fail("no")):
         with pytest.raises(ValueError, match="must be pure"):

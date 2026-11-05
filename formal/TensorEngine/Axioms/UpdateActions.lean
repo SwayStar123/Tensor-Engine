@@ -35,6 +35,7 @@ namespace TensorEngine
 #print axioms Rules.Actions.actions_field
 #print axioms Rules.Actions.Witness.actions_of_adam_witness
 #print axioms Rules.Actions.Witness.actions_of_muon_witness
+#print axioms Rules.Actions.Witness.actions_of_muon_exact_witness
 #print axioms Rules.Actions.actions_of_adam_cs
 #print axioms Rules.Actions.actions_of_adam_const
 #print axioms Rules.Actions.adamCS_self
