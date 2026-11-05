@@ -57,6 +57,7 @@ from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
 import itertools
+import math
 import re
 from functools import cached_property, reduce
 from math import gcd
@@ -226,10 +227,8 @@ class Build:
     frozen_terms: frozenset = field(compare=False)
     pieces: dict = field(compare=False)
     held: frozenset = field(compare=False)     # the variables its rows and stability already hold at their terms
-    # the reads its `Frozen` rows take at the previous solve's scale (`_LPContext.known_reads`; empty without such a
-    # row), and the parameters those rows bound, but for the noise channels' rows
-    frozen_reads: frozenset = field(compare=False)
-    frozen_params: frozenset = field(compare=False)
+    frozen_reads: frozenset = field(compare=False)     # what `Frozen` rows read at the previous solve's scale
+    frozen_params: frozenset = field(compare=False)    # the parameters they bound (noise channels' rows aside)
     capped: frozenset = field(compare=False)    # `_LPContext.capped`
     known_read: frozenset = field(compare=False)    # the tensors whose previous-solve scale a row read
 
@@ -1287,47 +1286,69 @@ def _objective_segments(graph: Graph, zero: set[str], streams=frozenset()) -> li
 
 
 Probe = Callable[..., dict[Var, Fraction]]
+MAX_ORDERS = 24         # the orders of one trading group `_order_choices` solves (a group of four); beyond: unchecked
+
+
+class OrderUnchecked(Exception):
+    """A probe of `_order_choices` that cannot conclude (its case split over the desiderata ran out of budget)."""
+
+
+@dataclass
+class _Choices:
+    """What `_order_choices` found: the rows fixing exchanges at their midpoint (``exchanges``, with the moves they
+    make, ``moved``) and automorphic ties at their symmetric point (``symmetric``), the statements, and the statements
+    each parameter's rule rests on (``by_param``)."""
+    exchanges: list = field(default_factory=list)
+    moved: dict = field(default_factory=dict)
+    symmetric: list = field(default_factory=list)
+    stated: list = field(default_factory=list)
+    by_param: dict = field(default_factory=dict)
+
+    def state(self, statement: Stated, params) -> None:
+        self.stated.append(statement)
+        for name in params:
+            self.by_param[name] = self.by_param.get(name, ()) + (statement,)
 
 
 def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: list[Var], axes: list[str],
-                   values: dict[Var, dict[str, Fraction]], probe: Probe,
-                   levels: set | None = None) -> tuple[list, tuple[Stated, ...]]:
+                   values: dict[Var, dict[str, Fraction]], probe: Probe, levels: dict | None = None) -> _Choices:
     """Where the order within a depth of `Graph.canonical_classes` decides the solution ``values``: an op's variables
     below what they reach maximised first among the depth's (``probe``: the lexicographic maximum of the objectives with
-    the given variables held, on one axis; without the desiderata if ``kept`` is False). A tie class (its order a
-    spelling) whose orders all differ by exact rescalings of the loss (`_is_exchange`) is fixed at the mean of their
-    solutions, the exchange split equally: the rows pinning its variables there, and its statement. Otherwise, as where
-    the read counts decide, every order that gives a point no rescaling maps to this one is stated as a selection.
-    ``levels``: the depths to check (`_level_key` -> their trading groups, which are not searched again; None: every
-    depth, searched); each group an exchange fixes is added to `_exchanged_levels`."""
+    the given variables held, on one axis; without the desiderata if ``kept`` is False; `OrderUnchecked` where it
+    cannot conclude). A tie class (its order a spelling) splits into the groups that trade. A group whose orders all
+    differ by exact rescalings of the loss (`_is_exchange`) is fixed at the mean of their solutions, the exchange split
+    equally; else one the graph's automorphisms exchange (`Graph.automorphic`) at its symmetric point (equal rules);
+    else, as where the read counts decide, the order is a selection, stated on the derivation and on each parameter's
+    rule. ``levels``: the depths to check (`_level_key` -> their trading groups, which are not searched again; None:
+    every depth, searched); each group checked is added to `_exchanged_levels`."""
     live = set(order)
     of_op = {id(op): [v for v in segment if v in live] for op, segment in segments}
-    rows, stated = [], []
+    found = _Choices()
 
     def tail(ops: list[Op]) -> tuple[list[Var], dict[str, dict[Var, Fraction]]]:
         """The order from the ops' first variable on, and per axis the solution's values held before it."""
         start = order.index(of_op[id(ops[0])][0])
         return order[start:], {axis: {v: values[v][axis] for v in order[:start]} for axis in axes}
 
+    def rises(op: Op, held: dict[str, dict[Var, Fraction]], kept: bool) -> bool:
+        return any(probe(of_op[id(op)], axis, held[axis], kept)[v] > values[v][axis]
+                   for axis in axes for v in of_op[id(op)])
+
     def below(ops: list[Op]) -> list[Op]:
         _, held = tail(ops)
-
-        def rises(op, kept: bool) -> bool:
-            return any(probe(of_op[id(op)], axis, held[axis], kept)[v] > values[v][axis]
-                       for axis in axes for v in of_op[id(op)])
         # the first is at its maximum; the desiderata only lower one: checked where the solve without them rises
-        return [op for op in ops[1:] if rises(op, False) and rises(op, True)]
+        return [op for op in ops[1:] if rises(op, held, False) and rises(op, held, True)]
 
     def solutions(ops: list[Op], ranked: list[list[Op]]) -> list[dict[Var, dict[str, Fraction]]]:
         """The solutions with ``ops`` (consecutive in the order) maximised in each ranking."""
         rest, held = tail(ops)
         rest = rest[sum(len(of_op[id(op)]) for op in ops):]
-        found = []
+        points = []
         for ranking in ranked:
             objectives = [v for op in ranking for v in of_op[id(op)]] + rest
             per_axis = {axis: probe(objectives, axis, held[axis]) for axis in axes}
-            found.append({v: {axis: per_axis[axis][v] for axis in axes} for v in objectives})
-        return found
+            points.append({v: {axis: per_axis[axis][v] for axis in axes} for v in objectives})
+        return points
 
     def trading(members: list[Op], lowered: list[Op]) -> list[list[Op]]:
         """The members in groups that trade, in walk order; groups of one dropped. A lowered member is linked with each
@@ -1338,11 +1359,10 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
         for op in lowered:
             earlier = members[:members.index(op)]
 
-            def rises(free: list[Op]) -> bool:
-                return any(probe(of_op[id(op)], axis, {**before[axis], **{v: values[v][axis] for m in earlier
-                                                                           if m not in free for v in of_op[id(m)]}},
-                                 False)[v] > values[v][axis] for axis in axes for v in of_op[id(op)])
-            for other in [m for m in earlier if rises([m])] or earlier:
+            def held(free: Op) -> dict[str, dict[Var, Fraction]]:
+                return {axis: {**before[axis], **{v: values[v][axis] for m in earlier if m is not free
+                                                  for v in of_op[id(m)]}} for axis in axes}
+            for other in [m for m in earlier if rises(op, held(m), False)] or earlier:
                 joined = group[id(op)] | group[id(other)]
                 for key in joined:
                     group[key] = joined
@@ -1360,59 +1380,110 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
     def named(ops: list[Op]) -> str:
         return ", ".join(sorted(op.param.name if op.param is not None else op.output.name for op in ops))
 
-    def selection(ops: list[Op], ranked: list[list[Op]], points: list, how: str) -> None:
-        for ranking, point in zip(ranked, points):
-            if not _is_exchange(graph, point, values):
-                stated.append(Stated(ORDER_SELECTION, f"{named(ops)}: {how} orders them; maximised in the order "
-                                     f"{', '.join(named([op]) for op in ranking)} they give a point no rescaling of "
-                                     "the loss maps to the derived one"))
-                return
+    def params(ops: list[Op]) -> list[str]:
+        return [op.param.name for op in ops if op.param is not None]
 
-    exchanged = _exchanged_levels()
+    def midpoint(group: list[Op], points) -> dict[Var, Mono]:
+        """Each moved variable's mean over the orders' solutions (``values`` the walk's)."""
+        moved = [v for op in group for v in of_op[id(op)] if any(
+            point[v][axis] != values[v][axis] for point in points for axis in axes)]
+        return {v: Mono.from_dict({axis: (values[v][axis] + sum(point[v][axis] for point in points))
+                                   / (len(points) + 1) for axis in axes}) for v in moved}
+
+    def symmetric(group: list[Op]) -> list[tuple[Op, Op]] | None:
+        """Pairs of the group the graph's automorphisms exchange, connecting all of it; None if they do not."""
+        pairs = [(a, b) for a, b in itertools.combinations(group, 2) if a.param is not None and b.param is not None
+                 and [v.kind for v in of_op[id(a)]] == [v.kind for v in of_op[id(b)]]
+                 and _automorphic(graph, a.param.name, b.param.name)]
+        linked = {id(group[0])}
+        for _ in group:
+            linked |= {id(x) for a, b in pairs for x in (a, b) if id(a) in linked or id(b) in linked}
+        return pairs if len(linked) == len(group) else None
+
+    def fix(group: list[Op], ranked, points, how: str, structural: bool = False) -> None:
+        """``structural``: the order is the read counts', kept where every other order is a rescaling of it."""
+        if all(_is_exchange(graph, point, values) for point in points):
+            if structural:
+                return
+            mean = midpoint(group, points)
+            if not mean:
+                return
+            traded = ", ".join(sorted({v.owner for v in mean}))
+            why = f"the exchange of {traded} at its midpoint"
+            found.exchanges += [row for v, m in mean.items()
+                                for row in ((Affine.var(v) - m, why), (m - Affine.var(v), why))]
+            found.moved.update(mean)
+            found.state(Stated(EXCHANGE_MIDPOINT, f"{traded}: they trade exactly (a rescaling of the loss) and only "
+                               f"the {how} ranks them; each is taken at the mean of its maximal points over every "
+                               "order of the members that trade ("
+                               f"{', '.join(f'{v} = {m}' for v, m in sorted(mean.items(), key=str))})"), ())
+            return
+        pairs = symmetric(group)
+        if pairs is not None:
+            why = f"the symmetric point of {named(group)}"
+            found.symmetric += [row for a, b in pairs for u, w in zip(of_op[id(a)], of_op[id(b)])
+                                for row in ((Affine.var(u) - Affine.var(w), why), (Affine.var(w) - Affine.var(u), why))]
+            found.state(Stated(SYMMETRIC_POINT, f"{named(group)}: an automorphism of the graph exchanges them and no "
+                               "rescaling relates their orders' points; they take equal rules, the lexicographic "
+                               f"maximum over the points the automorphism fixes, not the {how}'s"),
+                        params(group))
+            return
+        ranking = next(r for r, point in zip(ranked, points) if not _is_exchange(graph, point, values))
+        found.state(Stated(ORDER_SELECTION, f"{named(group)}: the {how} orders them; maximised in the order "
+                           f"{', '.join(named([op]) for op in ranking)} they give a point no rescaling of the loss "
+                           "maps to the derived one, and no automorphism of the graph exchanges them"), params(group))
+
+    def unchecked(ops: list[Op], why: str) -> None:
+        found.state(Stated(ORDER_UNCHECKED, f"{named(ops)}: whether their order decides the rules is not checked "
+                           f"({why})"), params(ops))
+
+    remembered = _exchanged_levels()
     for level in graph.canonical_classes():
         key = _level_key(level)
         if levels is not None and key not in levels:
             continue
         ops = [op for tied in level for op in tied if of_op[id(op)]]
-        lowered = below(ops) if levels is None and len(ops) > 1 else []
-        if levels is None and not lowered:
-            continue
-        decided = []
-        for tied in level:
-            members = [op for op in tied if of_op[id(op)]]
-            if levels is not None:          # the groups an earlier check found (`_exchanged_levels`)
-                groups = [g for g in ([op for op in members if op.output.name in names] for names in levels[key])
-                          if len(g) > 1]
-            elif len(members) < 2 or not (risen := below(members)):
+        try:
+            lowered = below(ops) if levels is None and len(ops) > 1 else []
+            if levels is None and not lowered:
                 continue
-            else:
-                groups = trading(members, risen)
-            decided += members
-            for group in groups:
-                ranked = orders(members, group)
-                points = solutions(members, ranked)
-                if not all(_is_exchange(graph, point, values) for point in points):
-                    selection(group, ranked, points, "the operand walk")
+            decided = []
+            for tied in level:
+                members = [op for op in tied if of_op[id(op)]]
+                if levels is not None:          # the groups an earlier check found (`_exchanged_levels`)
+                    groups = [g for g in ([op for op in members if op.output.name in names] for names in levels[key])
+                              if len(g) > 1]
+                elif len(members) < 2 or not (risen := below(members)):
                     continue
-                moved = [v for op in group for v in of_op[id(op)] if any(
-                    point[v][axis] != values[v][axis] for point in points for axis in axes)]
-                if not moved:
-                    continue
-                mean = {v: Mono.from_dict({axis: (values[v][axis] + sum(point[v][axis] for point in points))
-                                                 / (len(points) + 1) for axis in axes}) for v in moved}
-                traded = ", ".join(sorted({v.owner for v in moved}))
-                why = f"the exchange of {traded} at its midpoint"
-                exchanged.setdefault(key, set()).add(tuple(op.output.name for op in group))
-                rows += [row for v, m in mean.items() for row in ((Affine.var(v) - m, why), (m - Affine.var(v), why))]
-                stated.append(Stated(EXCHANGE_MIDPOINT, f"{traded}: they trade exactly (a rescaling of the loss) and "
-                                     "only the operand walk ranks them; each is taken at the mean of its maximal points "
-                                     "over every order of the members that trade ("
-                                     f"{', '.join(f'{v} = {m}' for v, m in sorted(mean.items(), key=str))})"))
-        late = [op for op in lowered if op not in decided]
-        if late:
-            ranked = [late[:1] + [op for op in ops if op is not late[0]]]
-            selection(ops, ranked, solutions(ops, ranked), "the read-count tie-break")
-    return rows, tuple(stated)
+                else:
+                    groups = trading(members, risen)
+                decided += members
+                for group in groups:
+                    remembered.setdefault(key, set()).add(tuple(op.output.name for op in group))
+                    if math.factorial(len(group)) - 1 > MAX_ORDERS:
+                        unchecked(group, f"{len(group)} members trade: more orders than MAX_ORDERS = {MAX_ORDERS}")
+                        continue
+                    ranked = orders(members, group)
+                    fix(group, ranked, solutions(members, ranked), "operand walk")
+            late = [op for op in lowered if op not in decided]
+            if late:
+                ranked = [late[:1] + [op for op in ops if op is not late[0]]]
+                fix(ops, ranked, solutions(ops, ranked), "read-count tie-break", structural=True)
+        except OrderUnchecked as error:
+            unchecked(ops, str(error))
+    return found
+
+
+def _automorphic(graph: Graph, a: str, b: str) -> bool:
+    """`Graph.automorphic` for the exchange of ``a`` and ``b``, once per `derive` call (`_solve_memo`; the entry keeps
+    the graph)."""
+    memo = _solve_memo.get()
+    if memo is None:
+        return graph.automorphic({a: b, b: a})
+    known = memo.setdefault("automorphic", {})
+    if (id(graph), a, b) not in known:
+        known[id(graph), a, b] = graph, graph.automorphic({a: b, b: a})
+    return known[id(graph), a, b][1]
 
 
 def _level_key(level: list[list[Op]]) -> tuple[str, ...]:
@@ -1428,7 +1499,10 @@ def _exchanged_levels() -> dict:
 
 # `_order_choices`' statements; each text opens with the parameters it names
 EXCHANGE_MIDPOINT = "exchange midpoint"
+SYMMETRIC_POINT = "symmetric point"
 ORDER_SELECTION = "order selection"
+ORDER_UNCHECKED = "order choice unchecked"
+EXCHANGE_MOVES_STREAM = "exchange moves a stream"
 
 
 def _is_exchange(graph: Graph, point: dict[Var, dict[str, Fraction]], values: dict[Var, dict[str, Fraction]]) -> bool:
@@ -1442,18 +1516,18 @@ def _is_exchange(graph: Graph, point: dict[Var, dict[str, Fraction]], values: di
                 return False
         elif moved.setdefault(v.owner, shift) != shift:
             return False
-    return _rescalings(graph)(moved)
+    return _rescalings(graph).exact(moved)
 
 
 def _rescalings(graph: Graph):
-    """`rescaling.exact` for ``graph``, built once per `derive` call (`_solve_memo`; the entry keeps the graph)."""
-    from .rescaling import exact        # (imports solve)
+    """`rescaling.Rescalings` of ``graph``, built once per `derive` call (`_solve_memo`; the entry keeps the graph)."""
+    from .rescaling import Rescalings        # (imports solve)
     memo = _solve_memo.get()
     if memo is None:
-        return exact(graph)
+        return Rescalings.of(graph)
     built = memo.setdefault("rescalings", {})
     if id(graph) not in built:
-        built[id(graph)] = graph, exact(graph)
+        built[id(graph)] = graph, Rescalings.of(graph)
     return built[id(graph)][1]
 
 
@@ -2894,35 +2968,58 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         return None if lowered else derivation
 
     def probe(objectives: list[Var], axis: str, held: dict[Var, Fraction], kept: bool = True) -> dict[Var, Fraction]:
-        """With ``kept``, over the points meeting the desiderata as well (an order they exclude decides nothing) where
-        the solution meets them and the solve can hold them there; else over those of the solution's own solve."""
+        """With ``kept``, over the points meeting the desiderata as well (an order they exclude decides nothing). The
+        solution meets them exactly, but their LP relaxation can be infeasible at the held values (a frozen read): then
+        over the solution's own constraints, which can only report more choices, never miss one. A search out of
+        budget or an unbounded maximum concludes nothing (`OrderUnchecked`)."""
         pinned = {**pins(axis), **held}
         objectives = [v for v in objectives if v not in pinned]
         if not objectives:
             return pinned
         with _probing():
-            if kept and mode[axis] != "rejected" and enforced():
-                try:
-                    return _solve_axis(rows, variables, objectives, axis, pinned, requested(axis) + enforced())
-                except (CaseSplitLimitError, Infeasible, Unbounded):
-                    pass
-            return _solve_axis(rows, variables, objectives, axis, pinned, requested(axis))
+            try:
+                if kept and mode[axis] != "rejected" and enforced():
+                    try:
+                        return _solve_axis(rows, variables, objectives, axis, pinned, requested(axis) + enforced())
+                    except Infeasible:
+                        pass
+                return _solve_axis(rows, variables, objectives, axis, pinned, requested(axis))
+            except (CaseSplitLimitError, Unbounded) as error:
+                raise OrderUnchecked(f"a probe on {axis}: {_reason(error)}") from error
 
     since = _Since()
     derivation = settle()
     levels = None if every_level else {key: set(groups) for key, groups in _exchanged_levels().items()}
-    exchanges, selections = _order_choices(graph, segments, order, axes, values, probe, levels)
-    if exchanges:       # solved again with each exchange at its midpoint: the first solves are superseded
+    choices = _order_choices(graph, segments, order, axes, values, probe, levels)
+    if choices.exchanges or choices.symmetric:      # solved again with them fixed: the first solves are superseded
+        before = {v: dict(values[v]) for v in order}
         since.keep((lambda c: False, lambda r: False))
-        rows = [*rows, *exchanges]
+        rows = [*rows, *choices.exchanges, *choices.symmetric]
         order[:] = ordered
         values = {v: {} for v in order}
         attained.clear()
         mode.update(dict.fromkeys(axes, "order"))
         abandoned.clear()
         conflicts.clear()
-        derivation = settle()
-    derivation.stated += selections
+        try:
+            derivation = settle()
+        except (Infeasible, Unbounded) as error:
+            fixed_at = "; ".join(s.statement for s in choices.stated if s.name in (EXCHANGE_MIDPOINT, SYMMETRIC_POINT))
+            raise DerivationError(f"the order choices fixed ({fixed_at}) leave no solution: "
+                                  f"{_reason(error)}") from error
+        if not choices.symmetric and not _is_exchange(graph, {v: values[v] for v in before}, before):
+            raise DerivationError(f"the exchanges' midpoint {choices.moved} is no exact rescaling of the order's point")
+        moved = {}
+        for v, m in choices.moved.items():
+            moved[v.owner] = Mono.from_dict({axis: m.get(axis) - before[v][axis] for axis in axes})
+        if _rescalings(graph).moves_stream(moved):
+            # the stream order and grown starts were decided before any exchange was known
+            choices.state(Stated(EXCHANGE_MOVES_STREAM, f"{', '.join(sorted(moved))}: their exchange rescales a "
+                                 "residual stream, whose ordering and grown starts were decided at the order's point"),
+                          sorted(moved))
+    derivation.stated += tuple(choices.stated)
+    for name, items in choices.by_param.items():
+        derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
     derivation.reads, derivation.exempt = reads, exempt
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     if unattained_divided:
@@ -2932,7 +3029,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
                                                    for kind in ("F", "T")))
         derivation.stated += (fixed_point,)
-        derivation.param_stated = {name: (fixed_point,) for name in sorted(built.frozen_params)}
+        for name in sorted(built.frozen_params):
+            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (fixed_point,)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})

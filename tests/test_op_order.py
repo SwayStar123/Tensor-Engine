@@ -1,12 +1,13 @@
 """`derive_for` reads a graph's structure, not the order its ops were added in nor the order of a commutative op's
 operands: every topological order of the ops, and each operand order, gives the same rules, issues and statements,
-exactly. The lexicographic objective follows `Graph.canonical_ops`; where only its operand walk ranks a tie class and
-the orders differ by an exact rescaling of the loss, the derivation takes their mean (`solve._order_choices`), and where
-they differ otherwise it states the selection. Covered: a tied embedding / head (each order of its uses, the head owning
-the weight), a weight used in both orientations, a fused q / k / v projection (with and without its exchange),
-delta-rule scans with an unnormalised erasing key (one deeper than v), depth-scaled stacks (a residual stream,
-multi-stream mixing with deferred parameters), a scale read twice at the depth of a sibling it trades with, swapped
-operands of a contraction, attention scores, a product and a sum."""
+exactly. The lexicographic objective follows `Graph.canonical_ops`; where only its operand walk ranks a tie class, the
+derivation takes the orders' mean if they differ by an exact rescaling of the loss, else the symmetric point if an
+automorphism of the graph exchanges the tied parameters (`solve._order_choices`); only a tie neither relates is a
+selection, stated on the rules it decides (that graph is not spelling-symmetric). Covered: a tied embedding / head (each
+order of its uses, the head owning the weight), a weight used in both orientations, a fused q / k / v projection (with
+and without its exchange), delta-rule scans with an unnormalised erasing key (one deeper than v), depth-scaled stacks (a
+residual stream, multi-stream mixing with deferred parameters), a scale read twice at the depth of a sibling it trades
+with, swapped operands of a contraction, attention scores, a product and a sum."""
 import copy
 import random
 
@@ -19,8 +20,8 @@ from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize, trace
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models
-from tensor_engine.rescaling import exact
-from tensor_engine.solve import EXCHANGE_MIDPOINT, ORDER_SELECTION
+from tensor_engine.rescaling import Rescalings
+from tensor_engine.solve import EXCHANGE_MIDPOINT, ORDER_SELECTION, ORDER_UNCHECKED, SYMMETRIC_POINT
 from tests import test_delta_rule_value as delta
 from tests import test_fused_slices as fused
 from tests.test_tied_head_gauge import TwoReads, V, T
@@ -80,13 +81,16 @@ def equal_depth(swap=False, normed=True, tied=True, on_u=(), on_w=()):
     return g
 
 
-def pair(combine, swap=False, coupled=False):
+def pair(combine, swap=False, coupled=False, relu=False):
     """U and W project h at one depth and meet in ``combine`` (a contraction over d, or a product or sum read by R),
-    its operands swapped if ``swap``; ``coupled``: their sum also feeds a readout (no rescaling exchanges them)."""
+    its operands swapped if ``swap``; ``coupled``: their sum also feeds a readout (no rescaling exchanges them);
+    ``relu``: W's output through a relu (a carrier: the tie stays, the automorphism exchanging U and W goes)."""
     g = Graph()
     d, k = g.dim("d", width=1), g.dim("k")
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (k, d), "A")
     u, w = g.linear(h, (k, d), "U"), g.linear(h, (k, d), "W")
+    if relu:
+        w = g.act(w, "relu", name="r")
     a, b = (w, u) if swap else (u, w)
     y = (g.contract(a, b, over=d, name="s") if combine == "contract" else
          g.linear(g.mul(a, b, "m") if combine == "mul" else g.add(a, b, "m"), k, "R"))
@@ -240,14 +244,61 @@ def test_swapped_attention_scores_derive_the_same_rules(optimizer):
     assert expected[0]["q.weight"][1] == fused.init_std
 
 
-def test_a_tie_no_rescaling_exchanges_is_stated_not_split():
+def test_an_automorphic_tie_no_rescaling_relates_takes_its_symmetric_point():
     """U and W's sum also feeds a readout: the sum ties their scales, so U c, W / c no longer leaves the loss invariant
-    (as it does without it), and the operand walk's choice is reported in both spellings, which derive different
-    rules."""
+    (as it does without it); but exchanging U and W maps the graph onto itself, so both spellings derive the symmetric
+    point: equal rules for U and W, stated on the derivation and on both rules."""
     exchange = {"U": Mono.of(width=1), "W": Mono.of(width=-1)}
-    assert exact(pair("contract"))(exchange) and not exact(pair("contract", coupled=True))(exchange)
-    for swap in (False, True):
-        graph = pair("contract", swap, coupled=True)
-        assert named(graph, ADAM, ORDER_SELECTION) == ["U, W"]
-        assert not named(graph, ADAM, EXCHANGE_MIDPOINT)
-    assert rules(pair("contract", coupled=True), ADAM)[0] != rules(pair("contract", True, coupled=True), ADAM)[0]
+    assert Rescalings.of(pair("contract")).exact(exchange)
+    assert not Rescalings.of(pair("contract", coupled=True)).exact(exchange)
+    assert pair("contract", coupled=True).automorphic({"U": "W", "W": "U"})
+    for optimizer in (ADAM, SGD):
+        expected = rules(pair("contract", coupled=True), optimizer)
+        assert rules(pair("contract", True, coupled=True), optimizer) == expected
+        assert expected[0]["U"] == expected[0]["W"]
+        assert named(pair("contract", coupled=True), optimizer, SYMMETRIC_POINT) == ["U, W"]
+        assert all(SYMMETRIC_POINT in {s.name for s in rule.assumes}
+                   for name, rule in parameterize(derive_for(pair("contract", coupled=True), optimizer),
+                                                  optimizer).items() if name in ("U", "W"))
+
+
+def test_a_tie_neither_a_rescaling_nor_an_automorphism_relates_is_a_stated_selection():
+    """With W's output through a relu no automorphism exchanges U and W either: the walk's order is a selection, stated
+    on the derivation and on each of the two rules (and so in `parameterize(...).assumes`)."""
+    graph = pair("contract", coupled=True, relu=True)
+    assert not graph.automorphic({"U": "W", "W": "U"})
+    assert named(graph, ADAM, ORDER_SELECTION) == ["U, W"]
+    found = parameterize(derive_for(graph, ADAM), ADAM)
+    assert all(ORDER_SELECTION in {s.name for s in found[name].assumes} for name in ("U", "W"))
+    assert ORDER_SELECTION not in {s.name for s in found["A"].assumes}
+
+
+def test_a_probe_out_of_case_split_budget_concludes_nothing(monkeypatch):
+    """A probe whose case split runs out of budget neither splits nor selects: the tie is stated unchecked, on its
+    rules, and the walk's point stays."""
+    from tensor_engine import solve
+    from tensor_engine.errors import CaseSplitLimitError
+    real = solve._solve_axis
+
+    def budgeted(*args, **kwargs):
+        if solve.probing.get():
+            raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(solve, "_solve_axis", budgeted)
+    d = derive_for(pair("contract"), ADAM)
+    assert not [s for s in d.stated if s.name in (EXCHANGE_MIDPOINT, SYMMETRIC_POINT, ORDER_SELECTION)]
+    (unchecked,) = [s for s in d.stated if s.name == ORDER_UNCHECKED]
+    assert unchecked.statement.startswith("U, W: ") and "case split" in unchecked.statement
+    found = parameterize(d, ADAM)
+    assert all(unchecked in found[name].assumes for name in ("U", "W"))
+    assert found["U"].init_std != found["W"].init_std
+
+
+def test_a_group_with_more_orders_than_the_cap_is_unchecked(monkeypatch):
+    """Beyond `MAX_ORDERS` the orders are not solved: stated unchecked, not split."""
+    from tensor_engine import solve
+    monkeypatch.setattr(solve, "MAX_ORDERS", 0)
+    d = derive_for(pair("contract"), ADAM)
+    assert named(pair("contract"), ADAM, ORDER_UNCHECKED) == ["U, W"]
+    assert not [s for s in d.stated if s.name == EXCHANGE_MIDPOINT]
