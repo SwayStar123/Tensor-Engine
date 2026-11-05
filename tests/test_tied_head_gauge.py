@@ -114,7 +114,7 @@ def test_the_absorbed_head_multiplier_is_a_placement(optimizer, aux):
     default, free = derive_for(model.graph, optimizer), derive_for(traced(HEAD, aux=aux).graph, optimizer)
     f = free.factors["lm"]
     assert f != ONE
-    (placement,) = placements(default, optimizer)
+    (placement,) = placements(default, optimizer).placements
     assert placement.sites == {"lm": (ONE, f)}
     assert placement.moved == {"norm.weight": f, "norm.bias": f, **({"aux.weight": -f} if aux == "sum" else {})}
     rules, free_rules = parameterize(default, optimizer), parameterize(free, optimizer)
@@ -130,7 +130,7 @@ def test_the_absorbed_head_multiplier_is_a_placement(optimizer, aux):
     (finding,) = [f for f in lint(model, optimizer, derivation=default) if "'lm'" in f.reason]
     assert finding.kind == "gauge" and finding.params == tuple(sorted(placement.moved))
     assert (repr(output) in finding.scaling) == (aux == "hidden")
-    assert placements(free, optimizer) == []
+    assert placements(free, optimizer).placements == ()
 
 
 def moved(free, shift):
@@ -160,7 +160,7 @@ def test_a_depth_stacked_tied_model_places_the_head_multiplier():
     for optimizer in (ADAM, SGD, LAMB):
         default, free = derive_for(model.graph, optimizer), derive_for(freed.graph, optimizer)
         f = free.factors["lm"]
-        (placement,) = placements(default, optimizer)
+        (placement,) = placements(default, optimizer).placements
         assert placement.sites == {"lm": (ONE, f)} and f != ONE
         assert placement.moved == {"norm.weight": f, "norm.bias": f}
 
@@ -177,7 +177,7 @@ def test_the_placement_does_not_depend_on_which_use_comes_first():
     assert reordered.ops[0].output.name == "fx.weight"
     found = [placements(derive_for(graph, ADAM), ADAM) for graph in (model.graph, reordered)]
     assert found[0] == found[1]
-    (placement,) = found[0]
+    (placement,) = found[0].placements
     f = placement.sites["lm"][1]
     assert placement.sites == {"lm": (ONE, f), "lm_1": (ONE, f)} and f != ONE
     assert placement.moved == {f"{norm}.{p}": f for norm in ("nx", "ne") for p in ("weight", "bias")}
@@ -196,10 +196,10 @@ def test_a_refused_held_use_choice_is_reported_beside_the_placements_found(monke
             raise DerivationError("holding lm_1 refused")
         return derive(graph, *args, **kwargs)
 
-    (whole,) = placements(default, ADAM)
+    (whole,) = placements(default, ADAM).placements
     monkeypatch.setattr(rescaling, "derive_for", refuse_holding_lm_1)
     found = placements(default, ADAM)
-    assert list(found) == [whole] and [no.decided for no in found.undecided] == [False]
+    assert found.placements == (whole,) and [no.decided for no in found.undecided] == [False]
     assert "holding ['lm_1'] fixed" in found.undecided[0].reason and\
             "holding lm_1 refused" in found.undecided[0].reason
     findings = lint(model, ADAM, derivation=default)
@@ -280,7 +280,7 @@ def test_a_tied_parameter_with_only_free_uses_trades_nothing():
     still placed (derived with the weight's given init, as the derivation was)."""
     init = {"W_s": ONE}
     free = derive_for(shared_free(None), ADAM, init=init)
-    (placement,) = placements(derive_for(shared_free(ONE), ADAM, init=init), ADAM)
+    (placement,) = placements(derive_for(shared_free(ONE), ADAM, init=init), ADAM).placements
     assert placement.sites == {"scores": (ONE, free.factors["scores"])} and free.factors["scores"] != ONE
     assert placement.moved == dict.fromkeys(("W_q", "W_k"), free.factors["scores"] / 2)
 
@@ -300,7 +300,7 @@ def test_an_unscaled_score_is_a_placement():
     """The same analysis at a parameter-free op: q . k with multiplier 1 where the derived one is 1/head dim; the rules
     carry the difference split equally between W_q and W_k (their exchange at its midpoint, `solve._order_choices`)."""
     free = derive_for(attention(), ADAM)
-    (placement,) = placements(derive_for(attention(scale=ONE), ADAM), ADAM)
+    (placement,) = placements(derive_for(attention(scale=ONE), ADAM), ADAM).placements
     assert placement.sites == {"scores": (ONE, free.factors["scores"])} and free.factors["scores"] != ONE
     assert placement.moved == dict.fromkeys(("W_q", "W_k"), free.factors["scores"] / 2)
 

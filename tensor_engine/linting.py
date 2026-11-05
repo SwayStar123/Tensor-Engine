@@ -265,7 +265,7 @@ def _placements(derivation, optimizer, dead: set[str]) -> list[Finding]:
             f"; returned {t!r} rescaled by {m}" for t, m in placement.returned.items()),
         "none needed; or derive the multipliers (`free=` on a tied use; else pass the derived multiplier as the op's "
         "own scale)", placement.stated)
-        for placement in found]
+        for placement in found.placements]
 
 
 SCOPES = {LAYER: " [in each layer]", STREAM: " [moves the stream]", None: ""}     # `rescaling.Gauge.scopes`
