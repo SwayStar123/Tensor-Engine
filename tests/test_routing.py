@@ -33,6 +33,7 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, 
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
                                        UNSPLIT_ROUTER_UPDATE)
+from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
@@ -44,13 +45,13 @@ from tensor_engine.primitives.linear import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, moe_block,
                                             route)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
-from tensor_engine import torch_ops
+from tensor_engine import crossover, torch_ops
 from experiments.release.coord import ERROR_RATE, fit_passes, low_side, row_law, slope_holds
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
-from tensor_engine.validate import (FULL_MEAN_SEEDS, SMALL_SIZES, Deviation, conformance, expect, expected_quantities,
-                                    full_mean_gate, gate, measured, powered_seeds, stale)
+from tensor_engine.validate import (FULL_MEAN_SEEDS, SMALL_SIZES, compare, expected_quantities, full_mean_gate, gate,
+                                    measure, powered_seeds)
 from tests import references as ref
 from tests.cached import cache, copied
 
@@ -1120,14 +1121,13 @@ def test_module_conformance_holds_each_route_selection_fixed_through_the_measure
 
 # ----- conformance along granularity --------------------------------------------------------------------------------
 
-TOL = 0.25        # the conformance tolerance (`Route.conformance_case`)
+TOL = SMALL_SIZES       # the finite-size allowance (`Route.conformance_case`)
 INIT = Assumptions(gradient_scale="init")       # a first step measured at init
 
 
 def _checks_bound() -> int:
     """The most statistical checks one test here makes: a slope margin and a law's F on each forward and change row of
     the largest graph measured (`moe_block`), each Bonferroni share of the family's rate (`LEVEL`)."""
-    from tensor_engine.validate import expected_quantities
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     return 2 * sum(quantity in ("forward", "delta") for quantity, _ in expected_quantities(graph))
 
@@ -1139,22 +1139,23 @@ LEVEL = ERROR_RATE / _checks_bound()
 
 def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, batch: int, seq: int):
     """The derivation at the init reading, its checks along ``axis`` and the per-seed RMS ({ratio: {key: [seeds]}})."""
-    from tensor_engine.validate import compare, measure_seeds
-    d, rules, data = measure_seeds(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
-                                   assumptions=INIT)
-    return d, data, {(c.quantity, c.name): c for c in compare(d.graph, d, axis, ratios, data, rules, step=1)}
+    d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
+                                       assumptions=INIT)
+    checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_one_use_step=executed.first_one_use_step)
+    return d, data, {(c.quantity, c.name): c for c in checks}
 
 
 def _row(graph, derivation, axis: str, ratios, data, key):
     """``key``'s check against another derivation of the same graph, on the same measurement."""
-    from tensor_engine.validate import compare
-    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios}, step=1)
+    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios}, step=1,
+                       first_one_use_step=False)
     return check
 
 
 def _band(check, seeds: int, ratios) -> float:
-    """The slope's one-sided Student-t margin at LEVEL (`validate._slope_se` pools the seeds over the sizes)."""
-    return float(stats.t.isf(LEVEL, len(ratios) * (seeds - 1))) * check.se
+    """The slope's one-sided Student-t margin at LEVEL (`validate.fit`: the seeds' paired slopes, seeds - 1 degrees of
+    freedom)."""
+    return float(stats.t.isf(LEVEL, seeds - 1)) * check.se
 
 
 def _judged(check, derivation, axis: str, ratios, data):
@@ -1228,8 +1229,8 @@ GRANULARITY = dict(ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16)
 
 def test_granularity_conformance():
     """Fine-grained experts (N and k grow, each expert's hidden width shrinks), Adam, at the init reading: every
-    forward and change row conforms (`_verdict`), gradients and parameter gradients within TOL except the router's
-    (`route.MOE_EXPECTED`: the pre-asymptotic score normaliser). The routed change's leading term is the weights' part
+    forward and change row conforms (`_holds`), gradients and parameter gradients pass the gate (`validate.gate`,
+    powered at 12 seeds). The routed change's leading term is the weights' part
     along the output gradient (k^0, D^-1/2 at init); the members' sqrt(k) part (claims.ROUTE_WEIGHTS_SPLIT, k^-1/2)
     and W_router's propagation split (k^-1) reach it lowering (`Derivation.crossover_reach`), so it, moe and res are
     one-sided with the joint law RMS^2 = a + b1/k + b2/k^2, identifiable from four sizes. The law fits (the F) and
@@ -1241,16 +1242,14 @@ def test_granularity_conformance():
 
     Under the whole-change-built reading the experts' hidden activations started at granularity^(-1/2) and the glu's
     change measured -0.64 against the engine's 0; the derived CLT init gives +0.02 (`provenance.derive_propagation`)."""
-    from tensor_engine.validate import expected_quantities
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     ratios = (1, 2, 4, 8)
     d, data, checks = _measured(graph, ADAM, "granularity", seeds=12, **{**GRANULARITY, "ratios": ratios})
     assert set(checks) == expected_quantities(graph)
-    known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores")}
     unresolved = {key: _judged(checks[key], d, "granularity", ratios, data) for key in UNRESOLVED}
-    off = [str(c) for key, c in checks.items() if key not in known | UNRESOLVED and (
-        not _holds(c, d, "granularity", ratios, data) if c.quantity in ("forward", "delta") else c.exceeds(TOL))]
-    assert off == []
+    rows = [c for key, c in checks.items() if c.quantity in ("forward", "delta") and key not in UNRESOLVED]
+    assert [str(c) for c in rows if not _holds(c, d, "granularity", ratios, data)] == []
+    assert gate([c for c in checks.values() if c.quantity in ("grad", "param")], SMALL_SIZES) == ([], [])
     for key, (undetermined, slope, fit) in unresolved.items():
         assert undetermined is None and slope and fit["F"] <= fit["F_threshold"], (key, fit)
         assert fit["law"] == "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2", (key, fit)
@@ -1480,30 +1479,51 @@ def test_muon_router_change_exceeds_its_rises(normalize):
         assert stated == (fires, not fires), optimizer
 
 
+# seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)
+MUON_GRANULARITY_SEEDS = powered_seeds(13)
+
+
+def _crossover_bounded(checks, derivation, axis: str) -> list:
+    """``checks`` with each forward or change row the crossovers along ``axis`` move one way (`coord.row_law`) bounded
+    on that side: open below where they lower it, above where they raise it (`validate.bounds` does not read them)."""
+    sides = {crossover.LOWERS: UPPER, crossover.RAISES: LOWER}
+    out = []
+    for c in checks:
+        direction = row_law(derivation.crossover_reach(axis).get((c.quantity, c.name), ()))[0]
+        if direction is not None and c.bound is not None:
+            raise ValueError(f"{c}: bounded already ({c.bound.why})")
+        out.append(c if direction is None else replace(c, bound=Bound(sides[direction], f"crossovers {direction} it")))
+    return out
+
+
 def test_granularity_conformance_muon():
-    """Muon along granularity, except the listed quantities.
-    The listed router entries (parameter, gradients) are the pre-asymptotic score normaliser of `route.MOE_EXPECTED`;
-    the router's change and the scores' rise above the engine (`route.MOE_EXPECTED` ("delta", "W_router")) by no more
-    than the finite-size factors the derivation reads allow (`_rise`: the row-space share, N = fan_out growing toward
-    the 32 inputs per step, and the selected-mean centering), and they do rise (beyond the t margin). The experts'
-    changes (gate, glu, W_down) and everything downstream of them (routed, moe, res) measure 0.3-1.0 below the engine's
-    exponent 0, identically at 8x the positions per step (so not the rank regime): an open Muon deviation along
-    granularity, not covered by the theory; routed also reads the members' flat updates aligned (`unsplit routed
-    update`, an upper bound). 5 seeds: at 3 the rise (+0.24) sat inside its t margin at LEVEL (0.25)."""
-    from tensor_engine.validate import expected_quantities
+    """Muon along granularity, at the init reading: every check but the router's change and the scores' passes the
+    gate (`validate.gate`), the rows the crossovers along granularity lower open below (`_crossover_bounded`: W_router's
+    and W_down's propagation splits and the route's weights split reach routed, moe, res and W_down; their joint law is
+    not identifiable at three sizes, Adam's test fits it at four). The router's change and the scores' rise above the
+    engine by no more than the finite-size factors the derivation reads allow (`_rise`: the row-space share, N =
+    fan_out growing toward the 32 inputs per step, and the selected-mean centering), and they do rise (beyond the t
+    margin). routed also reads the members' flat updates aligned (`unsplit routed update`, an upper bound)."""
     graph = moe_block("sqrt_softplus", shared_act="softplus")
-    d, _, checks = _measured(graph, MUON, "granularity", seeds=5, **GRANULARITY)
-    known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores"),
-             ("delta", "gate"), ("delta", "glu"), ("delta", "W_down"), ("delta", "routed"), ("delta", "moe"),
-             ("delta", "res"), ("delta", "W_router"), ("delta", "scores")}
-    off = [str(c) for key, c in checks.items() if c.exceeds(TOL) and key not in known]
+    seeds = MUON_GRANULARITY_SEEDS
+    d, _, checks = _measured(graph, MUON, "granularity", seeds=seeds, **GRANULARITY)
     assert set(checks) == expected_quantities(graph)
-    assert off == []
-    assert sum(c.quantity == "delta" and not c.exceeds(TOL) for c in checks.values()) > 5
+    rising = [checks.pop(("delta", name)) for name in ("W_router", "scores")]
+    assert gate(_crossover_bounded(checks.values(), d, "granularity"), SMALL_SIZES) == ([], [])
     ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray
     rise = _rise(derive_for(ray, MUON, INIT), "granularity", MOE_BASE, 2 * 16)
-    rising = [checks["delta", name] for name in ("W_router", "scores")]
-    assert all(_rising(c, rise, 5) and c.error > _band(c, 5, (1, 2, 4)) for c in rising), (rising, rise)
+    assert all(_rising(c, rise, seeds) and c.error > _band(c, seeds, (1, 2, 4)) for c in rising), (rising, rise)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=lambda o: o.name)
+def test_granularity_full_mean(optimizer):
+    """Slow tier: the granularity run at FULL_MEAN_SEEDS, the untrimmed means of the changes a far-seed mechanism
+    reaches (`validate.far_reach`) gated by a bootstrap-t interval (`full_mean_gate`), open where the crossovers along
+    granularity move a row one way (`_crossover_bounded`); powered."""
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    d, _, checks = _measured(graph, optimizer, "granularity", seeds=FULL_MEAN_SEEDS, **GRANULARITY)
+    assert any(c.slopes for c in checks.values())
+    assert full_mean_gate(_crossover_bounded(checks.values(), d, "granularity"), SMALL_SIZES) == ([], [])
 
 
 # ----- router-score activations -------------------------------------------------------------------------------------

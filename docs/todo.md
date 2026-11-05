@@ -20,10 +20,9 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 
 1. **Wrong result.** None open: the init-law and rank-reading items are fixed (`docs/done.md`).
 2. **Overstated or silent.**
-   - MoE re-selection jumps a seed's slope by ~2. The fast gate trims far seeds where `route.FIXED_SELECTION` is stated;
-     the slow tier gates the full mean (`validate.full_mean_gate`, bootstrap-t, 268 seeds). Open: derived switching
-     terms (the switching share is capped at its measured size; a doubled share, +0.34, fires 12%); at the trim threshold
-     (granularity Muon `moe`) the kept set is unstable (bootstraps fire ~0.10 at 0.05).
+   - Far-seed trimming (`route.FIXED_SELECTION`, `Stated.far_seeds`) was for step-one re-selection jumps (~2), which
+     `HeldSelection` now holds out of the measurement: it cuts at most 1 of 37-44 seeds (slope shift <= 0.01). Open:
+     drop the far-seed machinery (`validate.far_reach`, the full-mean tier) or name what it still guards.
    - The three-build check reads one power law over (low, high, high²/low) per width axis; a bend outside them, and
      a clamp past the traced depth, are stated (`traced_power_law`, `structural_depth`), not detected.
    - Drawn first steps read i.i.d. Gaussian rows and columns: Adafactor batch 8 `W_h1` 1.20 high (pinned,
@@ -31,9 +30,11 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
    - Finite-width terms `predicted_rms` omits, derived only in tests/test_executor.py: keys and values sharing their
      input (`_shared_input_ms`); a tied head's own logit under the final norm's spread (`_own_row_approx`, approximate:
      its floor is master's 0.95).
-   - Capped deviations are regression tripwires at held-out measured sizes, not bounds: MoE switching, member change
-     and the router's Muon rank (`route.ROUTER_RANK`: derive it through `calculus.read_rank` once #111 lands),
-     granularity's expert changes, the copy deficit. The AttnRes first-step transient has one coarse cap (1.3) for
+   - Capped deviations are regression tripwires at held-out measured sizes, not bounds: MoE routed change
+     (`route.ROUTED_POSITIONS`: its crossovers raise and lower it, so no side is derived), member change and the
+     router's Muon rank (`route.ROUTER_RANK`: `calculus.read_rank` reads the full fan-out N there and refuses the MoE
+     block), the copy deficit. `validate.bounds` does not read `Derivation.crossover_reach` (tests/test_routing.py
+     attaches it by hand, `_crossover_bounded`). The AttnRes first-step transient has one coarse cap (1.3) for
      every changing tensor (measured +0.5 to +1.27), so its open side is barely gated. `Stated.rank_one_lift` is
      declared, not derived.
    - Pool's parameter-gradient offsets (+1, +1/2 along compression) are hand-derived: the engine does not carry the
@@ -882,10 +883,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
     - hash routing (selection by a frozen token table) in the frontier replicas;
     - derive a selection-switching rule for `route` (positions whose k-th and (k+1)-th scores cross; sigmoid and softmax
       routers; findings 2026-10-30);
-    - `route.MOE_EXPECTED` blames the W_router width deviation on the sigmoid normaliser S, but a renormalised softmax
-      router (S cancels) shows it too (findings 2026-10-30);
     - not derived, findings 2026-10-30: Muon's change of a softmax router's logits along experts
-      (`feature_softmax.MUON_RANK`), and the router's parameter gradient above its Gaussian-law slope;
+      (`route.ROUTER_RANK`), and the router's parameter gradient above its Gaussian-law slope;
     - `norm` over a routed group is not local along it (an RMS norm mixes it only through `SCALE` when the group is its
       one feature dim, as `feature_softmax`; a centred one also through a common shift, which no invariance kind
       expresses);

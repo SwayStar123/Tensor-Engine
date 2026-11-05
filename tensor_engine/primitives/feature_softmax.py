@@ -143,10 +143,10 @@ class FeatureSoftmax(Primitive):
         from .route import MEMBER_CHANGE, MEMBER_CHANGE_CAP, MOE_BASE, ROUTER_RANK, ROUTER_RANK_CAP, moe_block
         predicted = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
                      *((q, name) for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")))
-        along = (("delta", "routed", SWITCHING), ("delta", "scores", WEIGHTS_CHANGE), ("param", "W_router", ROUTER_SUM),
-                 *((q, name, SELECTED_WEIGHTS) for q, name in predicted))
-        kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(35)),
-                  ("gradient_scale", "init"))   # 35 seeds needed: width- and experts-adam
+        along = (("delta", "routed", ROUTED_CHANGE), ("delta", "scores", WEIGHTS_CHANGE),
+                 ("param", "W_router", ROUTER_SUM), *((q, name, SELECTED_WEIGHTS) for q, name in predicted))
+        kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(13)),
+                  ("gradient_scale", "init"))   # 13 seeds needed: ln_f's parameter gradient along experts
 
         def graph():
             return moe_block("softmax", shared_act="softplus", normalize=False)
@@ -165,8 +165,8 @@ class FeatureSoftmax(Primitive):
 # deviations of the case from the rules (measured in docs/findings_log.md, "A raw top-k of softmax router weights")
 SELECTED_WEIGHTS = "`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor of the Gaussian logit law"
 ROUTER_SUM = "the logit gradient's law summed over positions; above the law, not derived"
-SWITCHING = ("`SPREAD_MEMBERS`' order-statistic factor and `route.FIXED_SELECTION`'s switching in the seeds not "
-             "trimmed, not separated")
+ROUTED_CHANGE = ("`SPREAD_MEMBERS`' order-statistic factor (about +0.5, as on the routed output) and a rest not "
+                 "derived; not selection switching: the measured passes hold the selection")
 WEIGHTS_CHANGE = "the weights' change: Adam matches -1 + sigma / sqrt(2 ln N); Muon has no law; not derived"
 
 
