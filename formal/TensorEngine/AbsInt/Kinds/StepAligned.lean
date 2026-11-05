@@ -142,25 +142,20 @@ theorem update_action_ms {U : Update Ω} {p : String} {od n : ℝ → ℕ} {kf :
 theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (two : Bool) :
     StepKindSound "linear" (Pre.linearStepOuter (Ω := Ω) C CΔ two) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, W, C4, gauss, rfl, hpre, hvt, hp,
-    hpn, hf, hord, hn4, hd4, hst, hrk, hug, hpg, hexec, hexT, hκΔ, hgu, htwo, hb⟩ hU - cs c hcs hm hc
-  obtain ⟨c0, f, ch, rfl, h0, -, -, he, hfr, rfl⟩ := stepCertify_one hcs hm hc
+    hpn, hf, hord, -, hd4, hst, hrk, hug, hpg, hexec, hexT, hκΔ, hgu, htwo, hb⟩ hU - cs c hcs hm hc
+  obtain ⟨c0, f, ch, κ, rfl, h0, -, -, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
   have hinit := step_init (linear_init_kindSound C gauss A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
   refine ⟨by simpa using hinit, ?_⟩
-  -- the input's effective init fourth moment, present since `needs = 4`
-  obtain ⟨Q, hm4⟩ : ∃ Q, c0.1.m4e = some Q := by
-    cases hq : c0.1.m4e with
-    | none =>
-      simp [StepNode.missing, hn4, hq] at hm
-      split_ifs at hm
-    | some Q => exact ⟨Q, rfl⟩
+  -- the input's effective init fourth moment, present since `κΔ` is `some`
+  rw [hκΔ] at hk
+  obtain ⟨Q, hm4, rfl⟩ := Option.map_eq_some_iff.mp hk
   have hlive : n.live = some p := by simp [StepNode.live, hp, hpn]
   obtain ⟨-, tS, tL, tP, tG, de, hdc, rfl⟩ := changeNode_some he
   rw [hp] at hdc
   simp only [List.map_cons, List.map_nil, StepCert.val] at hdc
   obtain ⟨hmem, hzero⟩ := linear_step_channels hkind hst hrk hug hf hpg hdc
   show DConc A r asm μ ⟨od, fun N ω => n.exec N ω [t.v0 N ω], fun N ω => n.execT U N ω [t.vt N ω]⟩ _
-  rw [hexec, hexT, hvt, hκΔ, hord]
-  simp only [linearOuterκΔ, hm4]
+  rw [hexec, hexT, hvt, hord]
   set vf := val A r (fans n.op.op).1
   have hv0 : 2 * val A r ((m.add (gu.add k)).add c0.1.exp) =
       2 * val A r m + 2 * val A r gu + 2 * val A r k + 2 * val A r c0.1.exp := by simp; ring

@@ -295,7 +295,7 @@ theorem alignedNode_transfer : alignedNode.transfer stepDecl [.ok stepIn] = .ok 
       Mlp2.linear, GOp.toFOp]
   have hs : alignedNode.stated = [] := by decide
   exact StepNode.transfer_of_certify (cs := [_])
-    (by simp [StepNode.missing, StepNode.live, stepIn, onesCert, Cert.m4e, DCert.changed, stepDecl, alignedNode,
+    (by simp [StepNode.missing, StepNode.live, stepIn, onesCert, DCert.changed, stepDecl, alignedNode,
       linearStepNode, witnessNode, Mlp2.linear, GOp.toFOp])
     (by
       simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, hs, Option.map_some, ite_true]
