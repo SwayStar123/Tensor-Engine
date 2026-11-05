@@ -15,25 +15,14 @@ from pathlib import Path
 import filelock
 
 from tests import cached
+from tests.child_process import REPO, child_env
 
 # conftest sets it per worker; None: every call builds. Entries are pickles, so the root must be private to the user.
 ROOT: Path | None = Path(os.environ["DISK_CACHE_ROOT"]).resolve() if "DISK_CACHE_ROOT" in os.environ else None
-REPO = Path(__file__).resolve().parent.parent
 # the third-party modules `default_sources` import (`test_disk_cache` checks it against their import statements)
 THIRD_PARTY = ("filelock", "highspy", "numpy", "pytest", "scipy", "torch")
 DECLARED: dict[str, str] = {}   # entry name -> the fixture declaring its build (`tests.prebuild.shared_build`)
 reading: frozenset | None = None    # the builds the running test requests; None: not a test run (a builder, a tool)
-
-
-def cores() -> int:
-    """The cores this process may run on."""
-    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-
-
-def child_env(**extra: str) -> dict:
-    """This process' environment for a child that imports the repository (``REPO`` first on its path), plus ``extra``."""
-    path = os.pathsep.join([str(REPO), *filter(None, [os.environ.get("PYTHONPATH")])])
-    return {**os.environ, "PYTHONPATH": path, **extra}
 
 
 def module_version(name: str) -> str:
