@@ -374,6 +374,9 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
          10-30% low) and ignores the input-set cap (findings 2026-11-04);
        - the release gate reads rows resting on a rank "above" crossing undetermined (not identity), even measured
          wholly above an exact crossing;
+       - Lean checks the exact-rank gain (`updateGains_flat_exact_sound`, a witness) but not that `read_rank`'s r is the
+         executed update's rank (the upper bound needs no rank fact); that rests on the differential and the measured
+         tests;
    - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer iid-row statistics, fixed-depth single-input MLP
      hidden statistics for finite pseudo-Lipschitz test families, and fresh fixed-dimensional `GenX` readouts
      (including hidden transposes/reuse), with explicit covariance and a
