@@ -9,7 +9,8 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from . import solve
-from .assumptions import Assumptions, GradientScale, NotDerived, NotMaximal, Stated
+from .assumptions import (NAME_LISTS, PARAM_PAIRS, TENSOR_PAIRS, Assumptions, GradientScale, NotDerived,
+                          NotMaximal, Stated)
 from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono
 from .graph import Graph, Op, Tensor
@@ -464,15 +465,11 @@ def _copy(g: Graph, op: Op, source: Tensor | None, reader: str) -> Op:
 
 # `Assumptions` fields by what they hold: tensor names, (parameter or tensor name, setting) pairs, or neither (the
 # init-coherent tensors are matched by random source, which a copy shares: `_copy`)
-NAMES = ("coherent_averages", "depth_tied", "copy_common", "grown_starts")
-PARAM_PAIRS = ("structures", "update_ranks")
-TENSOR_PAIRS = ("broadcast_means",)
-UNNAMED = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence", "capture_joint_law",
-           "init_coherent", "sinkhorn_defect_decay", "desiderata")
 
 
 def _aliased(assumptions: Assumptions, copies: Copies, originals: bool = True) -> Assumptions:
-    """``assumptions`` with each name it holds (`NAMES`, the pairs, the propagation's uses) followed by its copies';
+    """``assumptions`` with each name it holds (`NAME_LISTS`, the pairs, the propagation's uses) followed by its
+    copies';
     without ``originals``, the copied names (gone from the split graph) are dropped."""
     def pairs(value, of):
         kept = value if originals else tuple(p for p in value if p[0] not in of)
@@ -482,7 +479,7 @@ def _aliased(assumptions: Assumptions, copies: Copies, originals: bool = True) -
                for f in fields if (value := getattr(assumptions, f)) is not None}
     changed |= {f: tuple(n for n in value if originals or n not in copies.tensors)
                 + tuple(c for n in value for c in copies.tensors.get(n, ()))
-                for f in NAMES if (value := getattr(assumptions, f)) is not None}
+                for f in NAME_LISTS if (value := getattr(assumptions, f)) is not None}
     if assumptions.propagation is not None:
         changed["propagation"] = replace(assumptions.propagation,
                                          shares=pairs(assumptions.propagation.shares, copies.tensors))

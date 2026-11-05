@@ -1083,11 +1083,11 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
            start-independent to drop the statement.
          - Exchange ties are split at their midpoint by probing every depth level (derive_for on hdit 3.0 → 6.5 s):
            detect them from the main solve's duals instead. Exchanges are checked only at the final coupled solves,
-           resting on an exchange moving no stream (an exchange that moves one is stated). Automorphic ties take the
+           resting on an exchange moving no stream (asserted). Automorphic ties take the
            symmetric point; only pairwise parameter swaps are searched (mirrored branches are stated selections), and
            tie groups past 4 members (24 orders) are stated unchecked.
            Exchangeability is a per-primitive declaration checked against the rules by a test (lerp is read alike
-           only at an O(1) weight); "exchange moves a stream" has no graph that fires it (labels tested).
+           only at an O(1) weight).
          - RoPE's rotate-half slices make Llama's wq / wk sliced, unsplittable parameters ('row-block step unchecked'
            under Adam): decide whether a slice read only by a rotation is a row slice.
        Value ops on float-cast integer ids (`torch.tanh(ids.float())`, `ids.float() + 1`) crash or reject imprecisely;

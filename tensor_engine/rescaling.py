@@ -153,9 +153,9 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> Placed | N
     whole-output multiplier (`Primitive.output_factor`) freed, except on a parameter's single use (there multiplier and
     scale trade: the parameterization's own gauge). A tied parameter whose uses all carry multipliers keeps one fixed,
     each in turn, its difference moved onto its uses; the choices that find placements must agree (`Placed.undecided`:
-    those the analysis could not decide). A freed graph the
-    solve leaves unbounded finds none, and one the engine refuses (`DerivationError`, `NotImplementedError`) or more than
-    `MAX_HELD_COMBINATIONS` held-use choices are undecided."""
+    those the analysis could not decide). A freed graph the solve leaves unbounded finds none, and one the engine
+    refuses (`DerivationError`, `NotImplementedError`) or more than `MAX_HELD_COMBINATIONS` held-use choices are
+    undecided."""
     graph = derivation.graph
     ops = graph.canonical_ops()
     uses: dict[str, list[Op]] = {}

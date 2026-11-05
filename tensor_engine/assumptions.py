@@ -854,7 +854,7 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
-        for name in ("coherent_averages", "depth_tied", "copy_common", "grown_starts"):
+        for name in NAME_LISTS:
             if getattr(self, name) is not None:
                 put(name, tuple(getattr(self, name)))
         if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
@@ -871,6 +871,28 @@ class Assumptions:
         if unknown:
             raise ValueError(f"unknown desiderata {unknown}: expected a subset of {DESIDERATA}")
         put("desiderata", tuple(d for d in DESIDERATA if d in self.desiderata))
+
+    def held_for(self, name: str) -> tuple:
+        """What the assumptions hold for the parameter or tensor ``name``, each field's default filled in (a restated
+        default is no difference): equal for two names they treat alike."""
+        def listed(field: str):
+            value = getattr(self, field)
+            return None if value is None else name in value
+
+        return (dict(self.structures).get(name, self.update_alignment), dict(self.update_ranks).get(name),
+                None if self.broadcast_means is None else dict(self.broadcast_means).get(name),
+                None if self.propagation is None else self.propagation.share(name),
+                None if self.init_coherent is None else name in {t.name for t in self.init_coherent},
+                *(listed(field) for field in NAME_LISTS))
+
+
+# `Assumptions` fields by how they hold names (`parts._aliased`, `Assumptions.held_for`; a test keeps them complete):
+# lists of names, (parameter, value) and (tensor, value) pairs, none; and ``propagation`` (its uses' shares)
+NAME_LISTS = ("coherent_averages", "depth_tied", "copy_common", "grown_starts")
+PARAM_PAIRS = ("structures", "update_ranks")
+TENSOR_PAIRS = ("broadcast_means",)
+UNNAMED = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence", "capture_joint_law",
+           "init_coherent", "sinkhorn_defect_decay", "desiderata")
 
 
 def _unit(value, what: str):

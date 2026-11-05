@@ -898,8 +898,9 @@ def test_a_stated_order_selection_is_a_finding_naming_its_parameters():
     (found,) = [f for f in lint(pair("contract", coupled=True, relu=True), ADAM) if f.kind == "selection"]
     assert found.params == ("U", "W") and found.reason.startswith("order selection: U, W: ")
     assert [a.name for a in found.assumes] == ["order selection"]
-    assert not [f for f in lint(pair("contract", coupled=True), ADAM) if "order" in f.reason.split(":")[0]
-                or f.kind == "selection"]
+    symmetric = lint(pair("contract", coupled=True), ADAM)
+    assert not [f for f in symmetric if f.kind == "selection" or any(
+        a.name in (solve.ORDER_SELECTION, solve.ORDER_UNCHECKED, solve.SYMMETRIC_POINT) for a in f.assumes)]
 
 
 def test_an_order_the_probe_cannot_check_is_an_unchecked_finding(monkeypatch):

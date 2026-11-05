@@ -18,7 +18,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize, trace
+from tensor_engine import ADAM, ADAM_MINI, LION, MUON, SGD, Assumptions, derive_for, parameterize, trace
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models
@@ -340,6 +340,7 @@ def test_an_automorphism_a_given_init_breaks_is_no_symmetry():
     """A given init on U alone (a derive input the graph does not carry) breaks the exchange too."""
     d = derive_for(pair("contract", coupled=True), ADAM, init={"U": Mono.of(width=-1)})
     assert not [s for s in d.stated if s.name == SYMMETRIC_POINT]
+    assert [s.statement.split(":")[0] for s in d.stated if s.name == ORDER_SELECTION] == ["U, W"]
 
 
 def test_a_feature_concat_reads_its_parts_alike():
@@ -349,7 +350,10 @@ def test_a_feature_concat_reads_its_parts_alike():
     expected = rules(pair("contract", coupled="concat"), ADAM)
     assert rules(pair("contract", True, coupled="concat"), ADAM) == expected
     assert expected[0]["U"] == expected[0]["W"]
-    assert named(pair("contract", coupled="concat"), ADAM, SYMMETRIC_POINT) == ["U, W"]
+    (point,) = [s for s in derive_for(pair("contract", coupled="concat"), ADAM).stated if s.name == SYMMETRIC_POINT]
+    assert point.statement.startswith("U, W: ") and point.statement.endswith(
+        "U: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1); "
+        "W: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1)")
 
 
 @pytest.mark.parametrize("combine", ["add", "mul", "contract", "concat", "lerp"])
@@ -421,3 +425,51 @@ def test_an_unbounded_probe_concludes_nothing(monkeypatch):
     monkeypatch.setattr(solve, "_solve_axis", unbounded)
     assert named(pair("contract"), ADAM, ORDER_UNCHECKED) == ["U, W"]
     assert not named(pair("contract"), ADAM, EXCHANGE_MIDPOINT)
+
+
+@pytest.mark.parametrize("other", [LION, ADAM_MINI], ids=["lion", "adam_mini"])
+def test_a_symmetry_the_optimizer_names_but_the_solve_does_not_see_holds(other):
+    """U on Adam, W on Lion or Adam-mini: the step structures `_for` hands the solve agree (sign-like, no rank cap), so
+    the solve's problem is symmetric: both entry points (`derive_for`, and `derive` with `_for`'s assumptions) derive
+    the symmetric point, identically."""
+    from tensor_engine.calculus import Assignment
+    from tensor_engine.solve import _for, derive
+    mixed = Assignment([(lambda p, g: p.name == "W", other, None), (lambda p, g: True, ADAM, None)], "mixed")
+    graph = pair("contract", coupled=True)
+    for_ = derive_for(graph, mixed)
+    direct = derive(graph, _for(graph, mixed, Assumptions()))
+    for d in (for_, direct):
+        assert [s.statement.split(":")[0] for s in d.stated if s.name == SYMMETRIC_POINT] == ["U, W"]
+    scales = [{n: (r.sigma, r.mu) for n, r in d.params.items()} for d in (for_, direct)]
+    assert scales[0] == scales[1] and scales[0]["U"] == scales[0]["W"]
+
+
+def test_a_restated_default_breaks_no_symmetry():
+    """`structures` naming U at the update alignment it would take anyway (the default restated) changes nothing the
+    solve reads: still the symmetric point."""
+    restated = Assumptions(structures=(("U", Assumptions().update_alignment),))
+    d = derive_for(pair("contract", coupled=True), ADAM, restated)
+    assert [s.statement.split(":")[0] for s in d.stated if s.name == SYMMETRIC_POINT] == ["U, W"]
+
+
+def exchangeable(build):
+    """The declared exchangeable operands of the one op ``build`` makes from two (k, d) activations a and b."""
+    from tensor_engine.primitives import of
+    g = Graph()
+    d, k = g.dim("d", width=1), g.dim("k")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (k, d), "A")
+    out = build(g, g.linear(h, (k, d), "U"), g.linear(h, (k, d), "W"), d, k)
+    return of(out.producer).exchangeable_inputs(out.producer)
+
+
+def test_exchangeability_is_refused_where_operands_are_read_differently():
+    """A contraction counting keys and queries differently (a causal mask's narrowed pairs, or a finite key count),
+    a concat along positions (their order is read downstream), and a concat of unequal parts declare no exchangeable
+    operands; a three-part feature concat of equal parts declares all three."""
+    assert exchangeable(lambda g, a, b, d, k: g.contract(a, b, over=d, name="s")) == (0, 1)
+    assert exchangeable(lambda g, a, b, d, k: g.contract(a, b, over=d, name="s", queries=Mono.of(seq=1))) == ()
+    assert exchangeable(lambda g, a, b, d, k: g.contract(a, b, over=d, name="s", key_count=4)) == ()
+    assert exchangeable(lambda g, a, b, d, k: g.concat([a, b], (k, d), "c", along="positions")) == ()
+    assert exchangeable(lambda g, a, b, d, k: g.concat(
+        [a, g.linear(b, (k, g.dim("e", width=2)), "E")], (k, g.dim("de", width=2)), "c")) == ()
+    assert exchangeable(lambda g, a, b, d, k: g.concat([a, b, a], (k, g.dim("d3", width=1)), "c")) == (0, 1, 2)

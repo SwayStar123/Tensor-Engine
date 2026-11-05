@@ -1323,18 +1323,17 @@ class _Choices:
 
 def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: list[Var], axes: list[str],
                    values: dict[Var, dict[str, Fraction]], probe: Probe, respects: Callable[[dict[str, str]], bool],
-                   held: set[str], levels: dict | None = None) -> _Choices:
+                   levels: dict | None = None) -> _Choices:
     """Where the order within a depth of `Graph.canonical_classes` decides the solution ``values``: an op's variables
     below what they reach maximised first among the depth's (``probe``: the lexicographic maximum of the objectives with
     the given variables held, on one axis; without the desiderata if ``kept`` is False; `OrderUnchecked` where it
     cannot conclude). A tie class (its order a spelling) splits into the groups that trade. A group whose orders all
     differ by exact rescalings of the loss (`_is_exchange`) is fixed at the mean of their solutions, the exchange split
     equally; else one an automorphism of the graph exchanges (`Graph.automorphism`) that also ``respects`` what the
-    derivation reads beside the graph (the optimizer's data, given inits) at its symmetric point (equal rules);
-    else, as where the read counts decide, the order is a selection, stated on the derivation and on each parameter's
-    rule; ``held``: the parameters whose init is given (no symmetric point is stated on them). ``levels``: the depths
-    to check (`_level_key` -> their trading groups, which are not searched again; None:
-    every depth, searched); each group checked is added to `_exchanged_levels`."""
+    solve reads beside the graph (what the assumptions hold for each name, given inits) at its symmetric point (equal
+    rules); else, as where the read counts decide, the order is a selection, stated on the derivation and on each
+    parameter's rule. ``levels``: the depths to check (`_level_key` -> their trading groups, which are not searched
+    again; None: every depth, searched); each group checked is added to `_exchanged_levels`."""
     live = set(order)
     of_op = {id(op): [v for v in segment if v in live] for op, segment in segments}
     found = _Choices()
@@ -1507,33 +1506,12 @@ def _automorphism(graph: Graph, a: str, b: str) -> dict[str, str] | None:
     return known[id(graph), a, b][1]
 
 
-def _respects(graph: Graph, names: dict[str, str], assumptions: Assumptions, given: dict[str, dict]) -> bool:
-    """Whether renaming by ``names`` (`Graph.automorphism`) also maps what the derivation reads beside the graph onto
-    itself: every name-keyed entry of ``assumptions`` and of ``given`` (inits, pretrained parts, multipliers, by
-    name), and each parameter's optimizer data (`derive`'s optimizer: its transform, manifold and rule data)."""
-    def keyed(value) -> dict | None:
-        if isinstance(value, Propagation):
-            return dict(value.shares)
-        if isinstance(value, tuple) and value and all(isinstance(x, tuple) and len(x) == 2 and isinstance(x[0], str)
-                                                      for x in value):
-            return dict(value)
-        if isinstance(value, tuple) and all(isinstance(x, (str, Tensor)) for x in value):
-            return dict.fromkeys((x if isinstance(x, str) else x.name for x in value), True)
-        return None
-
-    tables = [t for t in (keyed(getattr(assumptions, f.name)) for f in fields(assumptions)) if t]
-    tables += [dict(t) for t in given.values()]
-    if any({names.get(k, k): v for k, v in table.items()} != table for table in tables):
-        return False
-    optimizer = _optimizer.get()
-    if optimizer is None:
-        return True
-    geometry = param_geometry(graph)
-
-    def data(name: str) -> tuple:
-        p, g = graph.params[name], geometry[name]
-        return repr(optimizer.transform_for(p, g)), repr(optimizer.manifold_for(p, g)), repr(optimizer.rule_data_for(p, g))
-    return all(data(a) == data(b) for a, b in names.items() if a in graph.params)
+def _respects(names: dict[str, str], assumptions: Assumptions, given: dict[str, dict]) -> bool:
+    """Whether renaming by ``names`` (`Graph.automorphism`) also maps what the solve reads beside the graph onto
+    itself: what ``assumptions`` hold for each name (`Assumptions.held_for`: the optimizer reaches the solve only
+    there, `_for`) and the ``given`` tables (inits, zero inits, pretrained parts, multipliers, by name)."""
+    return all(assumptions.held_for(names.get(n, n)) == assumptions.held_for(n)
+               and all(table.get(names.get(n, n)) == table.get(n) for table in given.values()) for n in names)
 
 
 def _level_key(level: list[list[Op]]) -> tuple[str, ...]:
@@ -1552,7 +1530,6 @@ EXCHANGE_MIDPOINT = "exchange midpoint"
 SYMMETRIC_POINT = "symmetric point"
 ORDER_SELECTION = "order selection"
 ORDER_UNCHECKED = "order choice unchecked"
-EXCHANGE_MOVES_STREAM = "exchange moves a stream"
 
 
 def _is_exchange(graph: Graph, point: dict[Var, dict[str, Fraction]], values: dict[Var, dict[str, Fraction]]) -> bool:
@@ -1634,8 +1611,7 @@ _solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)  
 _solve_certificates: ContextVar[list[SolveCertificate] | None] = ContextVar("_solve_certificates", default=None)
 _branch_requests: ContextVar[list | None] = ContextVar("_branch_requests", default=None)
 _gradient_evaluators: ContextVar[dict[int, object] | None] = ContextVar("_gradient_evaluators", default=None)
-probing: ContextVar[bool] = ContextVar("probing", default=False)
-_optimizer: ContextVar = ContextVar("_optimizer", default=None)    # the optimizer `derive` derives for      # inside `_order_choices`' probe solves
+probing: ContextVar[bool] = ContextVar("probing", default=False)      # inside `_order_choices`' probe solves
 
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -2312,7 +2288,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
     `parameterize` refuses an optimizer whose step would change it)."""
     from .provenance import memoized     # cycle: provenance imports solve
-    with _certifying(optimizer):
+    with _certifying():
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
             slices = parts.slices_of(graph)
@@ -2344,12 +2320,11 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
 
 
 @contextmanager
-def _certifying(optimizer=None):
+def _certifying():
     """The context a derivation records and checks its certificates in (`derive`): fresh solve memo, certificate,
-    search and gradient-evaluator lists, and the optimizer it derives for (`_respects`)."""
+    search and gradient-evaluator lists."""
     tokens = [(var, var.set(value())) for var, value in ((_solve_memo, dict), (_solve_certificates, list),
-                                                          (_branch_requests, list), (_gradient_evaluators, dict),
-                                                          (_optimizer, lambda: optimizer))]
+                                                          (_branch_requests, list), (_gradient_evaluators, dict))]
     try:
         yield
     finally:
@@ -3045,9 +3020,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     held = set(fixed) | set(zero)
 
     def respects(names: dict[str, str]) -> bool:
-        return _respects(graph, names, assumptions, {"init": fixed, "zero": dict.fromkeys(zero, True), "grown": grown,
-                                                     "factors": pinned_factors or {}})
-    choices = _order_choices(graph, segments, order, axes, values, probe, respects, held, levels)
+        return _respects(names, assumptions, {"init": fixed, "zero": dict.fromkeys(zero, True), "grown": grown,
+                                              "factors": pinned_factors or {}})
+    choices = _order_choices(graph, segments, order, axes, values, probe, respects, levels)
 
     def resolved(extra: list, what: str) -> Derivation:
         """Solved again with ``extra`` rows: the solves before are superseded."""
@@ -3073,10 +3048,12 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         moved = {v.owner: Mono.from_dict({axis: m.get(axis) - before[v][axis] for axis in axes})
                  for v, m in choices.moved.items()}
         if _rescalings(graph).moves_stream(moved):
-            # the stream order and grown starts were decided before any exchange was known
-            choices.state(Stated(EXCHANGE_MOVES_STREAM, f"{', '.join(sorted(moved))}: their exchange rescales a "
-                                 "residual stream, whose ordering and grown starts were decided at the order's point"),
-                          sorted(moved))
+            # unreachable: a stream's block parameters have absolute targets, so two orders' maxima differ by no stream
+            # factor; the stream order and grown starts were decided at the order's point
+            raise DerivationError(f"the exchanges' midpoint {choices.moved} rescales a residual stream")
+    if choices.symmetric and choices.exchanges:     # the groups' ranges over the orders, at the exchanges' point
+        fresh = _order_choices(graph, segments, order, axes, values, probe, respects, levels)
+        choices.symmetric, choices.symmetric_groups = fresh.symmetric, fresh.symmetric_groups
     if choices.symmetric:
         groups = "; ".join(", ".join(sorted(names)) for names, _ in choices.symmetric_groups)
         derivation = resolved(choices.symmetric, f"the symmetric point of {groups}")
