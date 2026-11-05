@@ -100,6 +100,11 @@ Merged: #116 (2026-11-05; task 71: m4 / gmix law facts and sources in the AbsInt
 Running: task 72 (407f89ad, `cl-absint-obl`), proving the 35 local AbsInt obligations.
 
 **Queued tasks, to dispatch as the merge wave lands (all agreed; no need to ask):**
+- **Docs cleanup (first, right after the merge wave; user 2026-11-05: "too messy").** `docs/todo.md` is 1638 lines.
+  - Rewrite it as a short prioritised list: drop or move what is done, merge duplicates, and keep one line of "why" per item, with detail pointed into findings / research.
+  - Fold this roadmap into it, so todo is the single source and state.md only tracks orchestration.
+  - Prune this file's stale sections: train 5 leftovers, "Not yet landed", the 2026-10-30 header.
+  - Run it once no PR is open against todo, i.e. after the merge wave, so it doesn't conflict with every branch.
 - **Fuzzer bug fixes** (from `results/fuzz/REPORT.md` on #114). Each has a minimal case:
   - A2: a learned position table's gradient goes as seq^-1;
   - A6: a zero-gradient gain before a norm still gets an lr;
