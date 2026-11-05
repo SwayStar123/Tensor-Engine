@@ -563,8 +563,9 @@ STEP: tuple[Open, ...] = (
           "Member-private values (each selected member's own weights and input), normalised weights at uniform "
           "weights 1/k over the k selected members, the selection fixed over the step: each member's own change "
           "(the local channel of its values' change) and, at the init reading, the weights' change off the output "
-          "gradient, conditionally orthogonal across the members given (the shared input, the router); the other "
-          "terms as in MUL_DELTA.",
+          "gradient, conditionally orthogonal across the members given (the shared input, the router); the "
+          "weights' part along the output gradient aligned (D^-1/2 of a member's term, ROUTE_WEIGHTS_SPLIT); the "
+          "other terms as in MUL_DELTA. A special case: the members' own changes need no uniform weights.",
           "Upper: the members' own changes summed with weights 1/k carry k · (1/k²) of one member's mean square "
           "(orthogonal terms), the weights' off part (k − 1)/k of its raw mean square; state the constants "
           "(hi from the members' change certificates and the weights' bound) or UNKNOWN.",
