@@ -69,7 +69,7 @@ from .claims.core import claim_terms_used, claims_used
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, GradientScale, Propagation, Stated,
-                          Structure, attained_divisors, readout_coherence)
+                          Structure, attained_divisors, previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -223,6 +223,11 @@ class Build:
     frozen_terms: frozenset = field(compare=False)
     pieces: dict = field(compare=False)
     held: frozenset = field(compare=False)     # the variables its rows and stability already hold at their terms
+    # the reads its `Frozen` rows take at the previous solve's scale (`_LPContext.known_reads`; empty without such a
+    # row), and the parameters those rows bound
+    frozen_reads: frozenset = field(compare=False)
+    frozen_params: frozenset = field(compare=False)
+    capped: frozenset = field(compare=False)    # `_LPContext.capped`
 
     @cached_property
     def splits(self) -> tuple[Desideratum, ...]:
@@ -324,6 +329,9 @@ class Derivation(DesiderataReport):
     certificates: tuple[SolveCertificate | SearchCertificate, ...] = field(default=(), repr=False, compare=False)
     certification: tuple[str, ...] = ()
     settled: bool = True        # the residual streams' fixed points were reached (else `issues` says which not)
+    # the final solve's held reads whose proof search stopped at MAX_PROOF_FORMS: held at their terms (exact, one more
+    # case split each) where a longer search might have proved them non-binding
+    proof_forms_capped: tuple[str, ...] = ()
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -429,6 +437,8 @@ class _LPContext(_Channels):
         # forward scales read negatively without an exact affine form: held at one of their terms (`_build`), so the
         # read is exact, not the previous solve's
         self.held: dict[Var, None] = {}
+        self.known_reads: dict[Var, None] = {}   # the variables read at the previous solve's scale (`_known_reads`)
+        self.capped: dict[Var, None] = {}   # held reads whose proof search hit MAX_PROOF_FORMS (`_proved`)
 
     def le(self, expr, bound: Mono, why: str) -> None:
         if not isinstance(expr, Affine):
@@ -479,6 +489,7 @@ class _LPContext(_Channels):
         self.held.update(dict.fromkeys(held))
         known = {v: self.known.get(v.owner, ONE) for v in negative if v not in exact and v not in held}
         self.used_known = self.used_known or bool(known)
+        self.known_reads.update(dict.fromkeys(known))
         self.divided |= {v.owner for v in negative if v.kind == "F"}
         return _substitute(expr, {**exact, **known})
 
@@ -499,9 +510,10 @@ class _LPContext(_Channels):
         self.frozen, self.used_known = frozen, used or self.used_known
         return result
 
-    def _proved(self, expr: Affine) -> bool:
+    def _proved(self, expr: Affine, read: Var) -> bool:
         """Whether ``expr`` <= 0 at every point of the rows (`_nonpositive`), with a forward scale it reads negatively
-        replaced by any one of its terms, each a lower bound of it (its term rows)."""
+        replaced by any one of its terms, each a lower bound of it (its term rows). Past MAX_PROOF_FORMS forms, False
+        and ``read`` is recorded in `capped` (it is then held at its terms: exact, one more case split)."""
         forms, seen = [expr], set()
         while forms and len(seen) < MAX_PROOF_FORMS:
             form = forms.pop()
@@ -514,6 +526,8 @@ class _LPContext(_Channels):
             if held is not None:
                 forms += [_substitute(form, {held: term if isinstance(term, Affine) else Affine(term)})
                           for term in self.terms[held]]
+        if any(form not in seen for form in forms):
+            self.capped[read] = None
         return False
 
     def issue(self, message: str) -> None:
@@ -1081,11 +1095,15 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             ctx.le(split.alternatives[0], ONE, split.why)
     ctx.frozen = False
     stability = tuple(ctx.disjunctions) + tuple(split for split in held if len(split.alternatives) > 1)
+    frozen_rows = [expr for expr, why in ctx.rows if isinstance(why, Frozen)]
     return Build(rows=ctx.rows, stability=stability, desiderata=pruning.after,
                  reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
                  terms=dict(ctx.terms), frozen_terms=frozenset(ctx.frozen_terms), pieces=dict(ctx.pieces),
-                 held=holding)
+                 held=holding, frozen_reads=frozenset(ctx.known_reads) if frozen_rows else frozenset(),
+                 frozen_params=frozenset(v.owner for expr in frozen_rows for v, c in expr.coeffs
+                                         if c and v.kind in ("sigma", "mu")),
+                 capped=frozenset(ctx.capped))
 
 
 def _binding_reads(ctx: _LPContext) -> list[Var]:
@@ -1094,7 +1112,7 @@ def _binding_reads(ctx: _LPContext) -> list[Var]:
     rows = [(expr, ctx.term_rows.get(i), True) for i, (expr, _) in enumerate(ctx.rows)]
     reading = rows + [(alternative, None, False) for d in ctx.disjunctions for alternative in d.alternatives]
     return [v for v in ctx.held
-            if any(dict(expr.coeffs).get(v, 0) < 0 and owner != v and not (row and ctx._proved(expr))
+            if any(dict(expr.coeffs).get(v, 0) < 0 and owner != v and not (row and ctx._proved(expr, v))
                    for expr, owner, row in reading)]
 
 
@@ -1964,7 +1982,8 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
             for name, gradient in steps.eps_gradients.items():
                 derivation.params[name].eps_gradient = gradient
         _report_balls(graph, derivation)
-        derivation.param_stated = backward_regimes(graph, derivation.assumptions, derivation.scales)
+        for name, regimes in backward_regimes(graph, derivation.assumptions, derivation.scales).items():   # beside `_solve`'s
+            derivation.param_stated[name] = regimes + derivation.param_stated.get(name, ())
         for name, items in steps.param_stated.items():      # each sliced step rests on its row-block statements
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         held, by_param = _held_stated(graph, derivation)
@@ -2644,6 +2663,12 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     if unattained_divided:
         derivation.stated += (attained_divisors(unattained_divided),)
     derivation.stated += tuple(s for s in structure.readings() if s not in derivation.stated)
+    if built.frozen_reads:
+        fixed_point = previous_solve_fixed_point(*(sorted(v.owner for v in built.frozen_reads if v.kind == kind)
+                                                   for kind in ("F", "T")))
+        derivation.stated += (fixed_point,)
+        derivation.param_stated = {name: (fixed_point,) for name in sorted(built.frozen_params)}
+    derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
     derivation.coupled_unmet.update({ray_label({axis: Fraction(1)}): why for axis, why in abandoned.items()})
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
