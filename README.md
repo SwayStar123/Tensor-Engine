@@ -455,7 +455,9 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
 ```
 
 The suite is CPU-bound; the rulecheck attribute corpus is built once per run, on every core,
-and shared by the workers through `tests/disk_cache.py`. `--dist loadfile` runs each file on one worker, so module
+and shared by the workers through `tests/disk_cache.py`. A test that reads such a shared build requests its fixture
+(`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from the start, hands its readers'
+files out last, and `--shard` keeps them in one shard. `--dist loadfile` runs each file on one worker, so module
 fixtures are computed once per file; the files above 2 GB (`HEAVY`) share one worker and never overlap, and work units
 go out longest first by `tests/file_times.json`. It needs pytest-xdist (in the `dev` extra). Each worker's intra-op
 threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp` avoids a stale

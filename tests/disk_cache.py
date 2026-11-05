@@ -3,7 +3,6 @@ atomically by the one worker that holds the entry's lock; the others wait and re
 import functools
 import hashlib
 import importlib
-import importlib.metadata
 import json
 import mmap
 import os
@@ -17,6 +16,8 @@ import filelock
 # conftest sets it per worker; None: every call builds. Entries are pickles, so the root must be private to the user.
 ROOT: Path | None = Path(os.environ["DISK_CACHE_ROOT"]).resolve() if "DISK_CACHE_ROOT" in os.environ else None
 REPO = Path(__file__).resolve().parent.parent
+# the third-party modules `default_sources` import (`test_disk_cache` checks it against their import statements)
+THIRD_PARTY = ("filelock", "highspy", "numpy", "pytest", "scipy", "torch")
 
 
 def cores() -> int:
@@ -30,17 +31,31 @@ def child_env(**extra: str) -> dict:
     return {**os.environ, "PYTHONPATH": path, **extra}
 
 
+def module_version(name: str) -> str:
+    """The imported module's ``__version__``; without one, the digest of its files (its package's)."""
+    module = importlib.import_module(name)
+    if hasattr(module, "__version__"):
+        return str(module.__version__)
+    folders = [Path(folder) for folder in getattr(module, "__path__", ())]
+    files = sorted(file for folder in folders for file in folder.rglob("*")
+                   if file.is_file() and "__pycache__" not in file.parts) or [Path(module.__file__)]
+    digest = hashlib.sha256()
+    for file in files:
+        digest.update(file.name.encode() + b"\0" + file.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
 def build_key(files, root: Path | None = REPO) -> str:
     """The digest of every file's path (relative to ``root``; absolute without one) and bytes, the interpreter and the
-    installed distributions."""
+    versions of `THIRD_PARTY`, read from the modules themselves: never from the distributions on ``sys.path``, which
+    differ between processes (a stray ``*.egg-info`` in the working directory)."""
     digest = hashlib.sha256()
     for file in sorted(files):
         name = file.relative_to(root) if root is not None else file.resolve()
         digest.update(name.as_posix().encode() + b"\0" + file.read_bytes() + b"\0")
     digest.update(sys.version.encode())
-    named = ((d.metadata["Name"], d.version) for d in importlib.metadata.distributions() if d.metadata is not None)
-    for name, version in sorted((n, v) for n, v in named if n):
-        digest.update(f"{name}=={version}\0".encode())
+    for name in THIRD_PARTY:
+        digest.update(f"{name}=={module_version(name)}\0".encode())
     return digest.hexdigest()
 
 

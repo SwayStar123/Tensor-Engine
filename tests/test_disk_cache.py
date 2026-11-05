@@ -1,5 +1,6 @@
 """`tests/disk_cache.py`: a hit is the built value, any change to a keyed input misses, a damaged entry is rebuilt, and
 concurrent callers build once."""
+import ast
 import os
 import subprocess
 import sys
@@ -124,6 +125,58 @@ def test_the_key_changes_with_any_file_its_path_or_the_file_set(tmp_path, change
     base = disk_cache.build_key([a, b], tmp_path)
     assert disk_cache.build_key([b, a], tmp_path) == base
     assert disk_cache.build_key(change(a, b, tmp_path), tmp_path) != base
+
+
+def test_the_keyed_third_party_modules_are_those_the_default_sources_import():
+    names = set()
+    for file in disk_cache.default_sources():
+        if file.suffix == ".py":
+            for node in ast.walk(ast.parse(file.read_bytes())):
+                if isinstance(node, ast.Import):
+                    names.update(alias.name.split(".")[0] for alias in node.names)
+                elif isinstance(node, ast.ImportFrom) and not node.level:
+                    names.add(node.module.split(".")[0])
+    repository = {path.name.removesuffix(".py") for path in disk_cache.REPO.iterdir()}
+    assert set(disk_cache.THIRD_PARTY) == names - set(sys.stdlib_module_names) - repository
+    assert list(disk_cache.THIRD_PARTY) == sorted(disk_cache.THIRD_PARTY)
+
+
+KEY_OF = ("import importlib.metadata, sys\nfrom pathlib import Path\nfrom tests import disk_cache\n"
+          "print(disk_cache.build_key([Path(sys.argv[1])], Path(sys.argv[1]).parent),\n"
+          "      sorted(d.metadata['Name'] for d in importlib.metadata.distributions() if d.metadata['Name'] == 'stray'))\n")
+
+
+def test_a_stray_distribution_on_one_process_path_leaves_the_key_and_a_source_byte_changes_it(tmp_path):
+    """The case that built the corpus twice: a stale ``tensor_engine.egg-info`` in one process' working directory."""
+    source = tmp_path / "source.py"
+    source.write_text("import torch\n")
+    stray = tmp_path / "stray"
+    for info, name in (("tensor_engine.egg-info/PKG-INFO", "tensor-engine"), ("stray-1.0.dist-info/METADATA", "stray")):
+        (stray / info).parent.mkdir(parents=True)
+        (stray / info).write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 9.9\n")
+
+    def key(cwd):
+        done = subprocess.run([sys.executable, "-c", KEY_OF, str(source)], cwd=cwd, env=disk_cache.child_env(),
+                              capture_output=True, text=True, check=True)
+        return done.stdout.strip().split(maxsplit=1)
+
+    assert key(stray) == [disk_cache.build_key([source], tmp_path), "['stray']"]    # it sees the stray distribution
+    assert key(tmp_path) == [disk_cache.build_key([source], tmp_path), "[]"]
+    base = disk_cache.build_key([source], tmp_path)
+    source.write_text("import torch \n")
+    assert disk_cache.build_key([source], tmp_path) != base
+
+
+def test_a_module_without_a_version_is_keyed_on_its_files(tmp_path, monkeypatch):
+    package = tmp_path / "unversioned"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "core.py").write_text("1")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    first = disk_cache.module_version("unversioned")
+    (package / "core.py").write_text("2")
+    assert disk_cache.module_version("unversioned") != first
+    assert disk_cache.module_version("numpy") == __import__("numpy").__version__
 
 
 def test_a_fresh_entry_that_fails_its_checksum_is_an_error(root, sources, monkeypatch):
