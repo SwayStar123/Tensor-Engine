@@ -7,6 +7,9 @@ namespace TensorEngine
 theorem absint_of_kinds_identity_holds : absint_of_kinds_identity :=
   fun hr μ X nodes env final h henv hcomp hkind => AbsInt.absint_of_kinds hr μ X nodes env final h henv hcomp hkind
 
+theorem absint_deps_run_identity_holds : absint_deps_run_identity :=
+  fun h => AbsInt.certRun_deps h
+
 theorem absint_witness_identity_holds : absint_witness_identity :=
   AbsInt.absint_witness
 

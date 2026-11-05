@@ -26,7 +26,7 @@ ABSINT_OF_KINDS = Claim(
                "run (`certRun`, each node's generated rule and its constants) succeeds, executed by a net whose "
                "inputs hold their certificates and whose nodes compute their executed ops, with every node's kind "
                "locally sound under some precondition holding there (`KindSound`), every tensor's mean square is "
-               "integrable and its expectation lies within its certificate, with its law facts (fourth moment, "
+               "integrable and its expectation lies within its certificate, with its law facts (entry fourth moment, "
                "Gaussian scale mixture) and sources (`Facts`), given the certificate's stated assumptions (or it is "
                "UNKNOWN), and when none is UNKNOWN the exponents are "
                "the engine's (`propagate`). Proof: induction over the graph (`absint_init_sound`)."),
@@ -102,7 +102,7 @@ ABSINT_WITNESS = Claim(
                "every tensor known and two-sided, and every executed tensor lies within its certificate (expected "
                "mean square, law facts, sources), the exponents the engine's (nonzero from the scale on). Every node "
                "meets its kind's local precondition: the tanh's lower constant comes from the second linear map's "
-               "propagated Gaussian-mixture ratio (`linearLaw` of the fourth moment carried from the input)."),
+               "propagated Gaussian-mixture ratio (`linearLaw` of the entry fourth moment carried from the input)."),
     terms=(),
     lean_identity=("∀ asm : String → Prop, certRun witnessEnv witnessNodes = some witnessFinal ∧ "
                    "(∀ i (hi : i < witnessFinal.length), ConcE AbsInt.wA (fun _ => 1) asm witnessSrc gaussianEntries "
@@ -168,8 +168,9 @@ ABSINT_STEP_WITNESS_HIDDEN = Claim(
     name="absint_step_witness_hidden",
     used_by=_STEP_USED_BY,
     statement=("The aligned step bound is two-sided on a random hidden input: the engine's Mlp2 hidden linear op "
-               "declared aligned, on the unchanged input x0 = relu(g) with g iid standard Gaussian (its env certificate: "
-               "fourth moment q4 = 3, a named source disjoint from the weights'), "
+               "declared aligned, on the unchanged input x0 = relu(g) with g iid standard Gaussian (its env "
+               "certificate: "
+               "entry fourth moment m4 = E relu(g)⁴ = 3/2, a named source disjoint from the weights'), "
                "Gaussian init weights independent of x0 and an update of SGD's shape δ x0ᵀ (δ an independent "
                "Gaussian vector), runs with the output changed and two-sided, every tensor within its step value "
                "in expected moment."),
@@ -192,8 +193,21 @@ ABSINT_STEP_WITNESS_CHAIN = Claim(
                    "chainFinal[i]"),
 )
 
-GENERIC: tuple[Claim, ...] = (ABSINT_OF_KINDS, ABSINT_WITNESS, ABSINT_STEP_OF_KINDS, ABSINT_STEP_SWEEP,
-                              ABSINT_STEP_WITNESS, ABSINT_STEP_WITNESS_ALIGNED, ABSINT_STEP_WITNESS_HIDDEN,
+ABSINT_DEPS_RUN = Claim(
+    name="absint_deps_run",
+    used_by=f"{_USED_BY}; the sources component the differential test `tests/test_absint_deps.py` checks against the "
+            "engine's lineage (`provenance.init_provenance`): it evaluates `depsRun`, which this ties to `certRun`",
+    statement=("The certificates' sources are a function of the ops alone: wherever the certificate run succeeds, every "
+               "known tensor's sources are those of `depsRun` on the nodes' ops from the inputs' sources (own draws "
+               "from the generated `drawOf` table)."),
+    terms=(),
+    lean_identity=("∀ {Ω : Type} {env : List Cert} {nodes : List (Node Ω)} {final : List (Except String Cert)}, "
+                   "certRun env nodes = some final → ∃ ds, depsRun (env.map (·.deps)) (nodes.map (·.op)) = some ds ∧ "
+                   "List.Forall₂ (fun v d => ∀ c, v = .ok c → c.deps = d) final ds"),
+)
+
+GENERIC: tuple[Claim, ...] = (ABSINT_OF_KINDS, ABSINT_DEPS_RUN, ABSINT_WITNESS, ABSINT_STEP_OF_KINDS,
+                              ABSINT_STEP_SWEEP, ABSINT_STEP_WITNESS, ABSINT_STEP_WITNESS_ALIGNED, ABSINT_STEP_WITNESS_HIDDEN,
                               ABSINT_STEP_WITNESS_CHAIN, ABSINT_REDUCE_WITNESS)
 CLAIMS: tuple[Claim, ...] = (*GENERIC, *OBLIGATION_CLAIMS)
 

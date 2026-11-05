@@ -37,15 +37,17 @@ def obl_scale_step : Prop :=
     weights W0 fresh against x0 (the node's own draw, as in linear_fresh_gaussian, constants C) at init and W0 + U
     at step t; U of size od·n_in with a.e.-measurable entries, any law and any dependence on x0 and W0, its fourth
     moment declared (E dmom_4(U) ≤ C4 N^(4μ)); the rule's update gain g (from the declared structure) one term
-    with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ). The input's init fourth moment Q (its
-    certificate's effective q4; without one the transfer is UNKNOWN: needs 4). For two-sided: g = f (the aligned
-    gain), U_il = δ_i x0_l for a random δ of any law and any dependence on x0 (SGD's update shape, or t steps on
-    the same input), ms(δ) integrable with E ms(δ) · E ms(x0) ≤ D N^(2μ), E ms(U) ≥ sLo N^(2μ), n_in ≥ a N^f, kf²
-    ≥ kLo N^(2κ), the input's change certificate unchanged; no almost-sure condition on x0. Conclusion: Upper, any
-    U (row Cauchy–Schwarz: ms(Δy) ≤ kf² n_in² ms(x0) ms(U); then E[ms(x0) ms(U)] ≤ √(E ms(x0)²) √(E ms(U)²), E
-    ms(U)² ≤ E dmom_4(U)): the rule's shared channel μ + g + κ + ξ with hi = kHi b² √(Q C4) beyond max(N0_x,
-    CΔ.N0), loose by N^(2(g − f)) when g > f. Two-sided for the outer product (ms(U) = ms(δ) ms(x0) and
-    Cauchy–Schwarz give E[ms(x0) ms(U)] ≥ (E ms U)² / E ms(δ)): lo = kLo a² (sLo²/D) lo_x. Local. -/
+    with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ). The input's entry fourth moment M (its
+    certificate's effective m4; without one the transfer is UNKNOWN: needs 4). For two-sided: g = f (the aligned
+    gain) and the update's structure the outer product U_il = δ_i x0_l for a random δ of any law and any
+    dependence on x0 (SGD's update shape, or t steps on the same input), ms(δ) integrable with E ms(δ) · E ms(x0)
+    ≤ D N^(2μ), E ms(U) ≥ sLo N^(2μ), n_in ≥ a N^f, kf² ≥ kLo N^(2κ), the input's change certificate unchanged; no
+    almost-sure condition on x0. Conclusion: Upper, any U (row Cauchy–Schwarz: ms(Δy) ≤ kf² n_in² ms(x0) ms(U);
+    then E[ms(x0) ms(U)] ≤ √(E ms(x0)²) √(E ms(U)²), E ms(x0)² ≤ M N^(4ξ), E ms(U)² ≤ E dmom_4(U)): the rule's
+    shared channel μ + g + κ + ξ with hi = kHi b² √(M C4) beyond max(N0_x, CΔ.N0), loose by N^(2(g − f)) when g >
+    f. Two-sided for the outer product (ms(U) = ms(δ) ms(x0) and Cauchy–Schwarz give E[ms(x0) ms(U)] ≥ (E ms U)² /
+    E ms(δ)): lo = kLo a² (sLo²/D) lo_x. Needs: update_law: the update's law or dependence on the tensor it acts
+    on (independence, its structure, an operator norm) beyond its declared moments (`UpdateDecl`). -/
 def obl_linear_step_outer : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.LinearConsts) (CΔ : Pre.OuterConsts) (two : Bool),
     StepKindSound (Ω := Ω) "linear" (Pre.linearStepOuter C CΔ two)

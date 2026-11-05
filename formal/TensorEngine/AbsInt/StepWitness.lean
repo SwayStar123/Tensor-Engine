@@ -114,7 +114,8 @@ theorem stepRun_witness : stepRun stepDecl [stepIn] stepNodes = some stepFinal :
       (by
         simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, hs1, Option.map_some, ite_true]
         norm_num [Cert.of, linearStepNode, witnessNode, linearκ, linearLaw, linearStepκΔ, witnessConsts, stepIn,
-          stepOut, linOut, onesCert, Node.deps, Node.fresh, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e, Mlp2.linear, GOp.toFOp,
+          stepOut, linOut, onesCert, Node.deps, Node.fresh, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable,
+            List.lookup, Cert.m4e, Mlp2.linear, GOp.toFOp,
           List.eraseDups_cons])
   have t2 : stopNode.transfer stepDecl [.ok stepOut] = .ok stepOut :=
     StepNode.transfer_of_certify (cs := [_])
@@ -299,7 +300,8 @@ theorem alignedNode_transfer : alignedNode.transfer stepDecl [.ok stepIn] = .ok 
     (by
       simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, hs, Option.map_some, ite_true]
       norm_num [Cert.of, alignedNode, linearStepNode, witnessNode, linearκ, linearLaw, linearOuterκΔ, witnessConsts,
-        alignedConsts, stepIn, alignedOut, linOut, onesCert, Node.deps, Node.fresh, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e, Mlp2.linear,
+        alignedConsts, stepIn, alignedOut, linOut, onesCert, Node.deps, Node.fresh, FOp.deps, FOp.fresh, FOp.src,
+          drawOf, drawTable, List.lookup, Cert.m4e, Mlp2.linear,
         GOp.toFOp, List.eraseDups_cons])
 
 theorem alignedRun_witness : stepRun stepDecl [stepIn] [alignedNode] = some alignedFinal := by
@@ -428,7 +430,8 @@ theorem chainRun_witness : stepRun stepDecl [stepIn] [alignedNode, chainScale] =
       (by
         simp only [StepNode.certify, List.map_cons, List.map_nil, h1, hs, Option.map_some]
         norm_num [Cert.of, chainScale, scaleκ, scaleLaw, scaleκΔ, StepNode.twoSided, StepNode.live, alignedOut,
-          linOut, chainOut, DCert.changed, Node.deps, Node.fresh, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e, List.eraseDups_cons])
+          linOut, chainOut, DCert.changed, Node.deps, Node.fresh, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable,
+            List.lookup, Cert.m4e, List.eraseDups_cons])
   have i1 : alignedNode.op.inputs = [0] := rfl
   have i2 : chainScale.op.inputs = [1] := rfl
   simpa [stepRun, chainFinal, propagateV, i1, i2, alignedNode_transfer] using t2

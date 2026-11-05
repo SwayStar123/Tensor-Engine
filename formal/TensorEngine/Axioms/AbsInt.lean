@@ -7,6 +7,7 @@ import TensorEngine.Proofs.AbsInt
 namespace TensorEngine
 
 #print axioms absint_of_kinds_identity_holds
+#print axioms absint_deps_run_identity_holds
 #print axioms absint_witness_identity_holds
 #print axioms absint_step_of_kinds_identity_holds
 #print axioms absint_step_sweep_identity_holds

@@ -196,8 +196,8 @@ INIT: tuple[Obligation, ...] = (
           "executed op entrywise, the input's size. The input's law (and entry measurability) is read from its "
           "certificate.",
           "Exponent ξ. Input gmix T (T⁺ = max(T, 0)): (ξ; m(T⁺) lo_x, hi_w hi_x, N0_x); otherwise upper only, "
-          "hi = lip hi_x (any law). Law: q4 = lip² Q with Q the input's q4, or 3 T⁺ hi_x from its gmix "
-          "(E x_i⁴ = 3 E_ρ v²); no gmix. Deps the input's.",
+          "hi = lip hi_x (any law). Law: m4 = lip² M (φ⁴ ≤ lip² z⁴), M the input's effective m4 (its m4, or "
+          "3 T⁺ hi_x from its gmix: E x_i⁴ = 3 E_ρ v²); no gmix. Deps the input's.",
           "act_silu_lower_identity_holds act_gelu_lower_identity_holds act_tanh_lower_identity_holds",
           pre="Pre.actExec", params=("{fn : String}", "(w : Pre.ActMoments fn)"),
           proved_by="AbsInt.act_kindSound"),
@@ -205,8 +205,9 @@ INIT: tuple[Obligation, ...] = (
           "Ops.biasAdd of two inputs of the output's size, any joint law.",
           "Exponent max(α, β) (ADD_FORWARD): hi = 2(hi_a + hi_b); when b's exponent ≤ a's componentwise: if "
           "hi_b < lo_a, lo = (√lo_a − √hi_b)² (L² Minkowski); else if b's exponent is strictly below a's along the "
-          "ray (gap g), lo = lo_a/4 beyond N0 = (4 hi_b/lo_a)^(1/(2g)); else lo = none. Law: q4 = 8(Q_a + Q_b) "
-          "when both inputs have an effective one (ms(a+b) ≤ 2 ms a + 2 ms b); deps the union.",
+          "ray (gap g), lo = lo_a/4 beyond N0 = (4 hi_b/lo_a)^(1/(2g)); else lo = none. Law: m4 = "
+          "(M_a^(1/4) + M_b^(1/4))⁴ when both inputs have an effective one (Minkowski in L⁴ over draw × entry; "
+          "≤ 8(M_a + M_b), tight at a = b); deps the union.",
           "add_bound_identity_holds",
           pre="Pre.addDominant", proved_by="AbsInt.add_kindSound"),
     _init("identity_exec", identity_kinds, "Shape",
@@ -225,7 +226,7 @@ INIT: tuple[Obligation, ...] = (
           params=("(C : Pre.ReduceConsts)",), proved_by="AbsInt.positionReduce_kindSound", needs="cross_entry"),
     _init("scale_constant", "scale", "Shape",
           "Ops.scaleBy by kf N with kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0), the input's size.",
-          "Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). Law: q4 = cHi² Q_x (x's effective q4), "
+          "Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). Law: m4 = cHi² M_x (x's effective m4), "
           "gmix = cHi T_x; deps the input's.",
           "gain_forward_identity_holds",
           pre="Pre.scale", params=_SCALE, proved_by="AbsInt.scale_kindSound"),
@@ -235,8 +236,8 @@ INIT: tuple[Obligation, ...] = (
           "(`Sources`), p fresh (absent from the input's deps); σ present, no coherent init component; beyond "
           "N0_C: fan-in in [a, b] N^f, s² ∈ [sLo, sHi] N^(2σ), kf² ∈ [kLo, kHi] N^(2κ).",
           "Exponent σ + f/2 + ξ + κ (LINEAR_INIT_FORWARD), exact: (a sLo kLo lo_x, b sHi kHi hi_x, max(N0_x, N0_C)). "
-          "Law (gauss only), with c = b sHi kHi and the input's effective q4 Q (its q4, or 3 T⁺ hi_x from its "
-          "gmix T): q4 = 3 c² Q (E y_i⁴ = 3 kf⁴ s⁴ E‖x‖⁴); gmix = c Q / lo_x (given x, y_i ~ N(0, kf² s² ‖x‖²)). "
+          "Law (gauss only), with c = b sHi kHi and the input's effective m4 M: m4 = 3 c² M (E y_i⁴ = 3 kf⁴ s⁴ "
+          "E‖x‖⁴ ≤ 3 kf⁴ s⁴ d² E (1/d) Σ x_j⁴); gmix = c M / lo_x (given x, y_i ~ N(0, kf² s² ‖x‖²)). "
           "Deps p and the input's.",
           "linear_init_forward_identity_holds", pre="Pre.freshGaussianLinear", params=_LINEAR,
           proved_by="AbsInt.linear_init_kindSound"),
@@ -275,20 +276,21 @@ STEP: tuple[Obligation, ...] = (
           "x0 (the node's own draw, as in linear_fresh_gaussian, constants C) at init and W0 + U at step t; U of size "
           "od·n_in with a.e.-measurable entries, any law and any dependence on x0 and W0, its fourth moment "
           "declared (E dmom_4(U) ≤ C4 N^(4μ)); the rule's update gain g (from the declared structure) one term "
-          "with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ). The input's init fourth moment Q "
-          "(its certificate's effective q4; without one the transfer is UNKNOWN: needs 4). For two-sided: g = f "
-          "(the aligned gain), U_il = δ_i x0_l for a "
-          "random δ of any law and any dependence on x0 (SGD's update shape, or t steps on the same input), "
+          "with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ). The input's entry fourth moment M "
+          "(its certificate's effective m4; without one the transfer is UNKNOWN: needs 4). For two-sided: g = f "
+          "(the aligned gain) and the update's structure the outer product U_il = δ_i x0_l for a random δ of any "
+          "law and any dependence on x0 (SGD's update shape, or t steps on the same input), "
           "ms(δ) integrable with E ms(δ) · E ms(x0) ≤ D N^(2μ), E ms(U) ≥ sLo N^(2μ), n_in ≥ a N^f, "
           "kf² ≥ kLo N^(2κ), the input's change certificate unchanged; no almost-sure condition on x0.",
           "Upper, any U (row Cauchy–Schwarz: ms(Δy) ≤ kf² n_in² ms(x0) ms(U); then E[ms(x0) ms(U)] ≤ "
-          "√(E ms(x0)²) √(E ms(U)²), E ms(U)² ≤ E dmom_4(U)): the rule's shared channel μ + g + κ + ξ with "
-          "hi = kHi b² √(Q C4) beyond max(N0_x, CΔ.N0), loose by N^(2(g − f)) when g > f. Two-sided for "
+          "√(E ms(x0)²) √(E ms(U)²), E ms(x0)² ≤ M N^(4ξ), E ms(U)² ≤ E dmom_4(U)): the rule's shared channel "
+          "μ + g + κ + ξ with hi = kHi b² √(M C4) beyond max(N0_x, CΔ.N0), loose by N^(2(g − f)) when g > f. "
+          "Two-sided for "
           "the outer product (ms(U) = ms(δ) ms(x0) and Cauchy–Schwarz give E[ms(x0) ms(U)] ≥ (E ms U)² / "
           "E ms(δ)): lo = kLo a² (sLo²/D) lo_x.",
           "aligned_update_action_identity_holds", pre="Pre.linearStepOuter",
           params=("(C : Pre.LinearConsts)", "(CΔ : Pre.OuterConsts)", "(two : Bool)"),
-          proved_by="AbsInt.linear_step_aligned_kindSound"),
+          proved_by="AbsInt.linear_step_aligned_kindSound", needs="update_law"),
     _step("linear_step_unchanged_input", "linear", "StepLinear",
           "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order "
           "and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (the node's own draw, as in "

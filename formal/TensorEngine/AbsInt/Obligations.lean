@@ -15,8 +15,8 @@ namespace TensorEngine.AbsInt
     activations those with E_ρ v² ≤ T E_ρ v: relu, silu, gelu, identity any ρ; tanh m = 1/(1 + 3T)); the witness's
     executed op entrywise, the input's size. The input's law (and entry measurability) is read from its
     certificate. Conclusion: Exponent ξ. Input gmix T (T⁺ = max(T, 0)): (ξ; m(T⁺) lo_x, hi_w hi_x, N0_x);
-    otherwise upper only, hi = lip hi_x (any law). Law: q4 = lip² Q with Q the input's q4, or 3 T⁺ hi_x from its
-    gmix (E x_i⁴ = 3 E_ρ v²); no gmix. Deps the input's. Local. -/
+    otherwise upper only, hi = lip hi_x (any law). Law: m4 = lip² M (φ⁴ ≤ lip² z⁴), M the input's effective m4
+    (its m4, or 3 T⁺ hi_x from its gmix: E x_i⁴ = 3 E_ρ v²); no gmix. Deps the input's. Local. -/
 def obl_act_exec : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] {fn : String} (w : Pre.ActMoments fn),
     KindSound (Ω := Ω) "act" (Pre.actExec w)
@@ -24,8 +24,9 @@ def obl_act_exec : Prop :=
 /-- `add_dominant`: Hypotheses: Ops.biasAdd of two inputs of the output's size, any joint law. Conclusion:
     Exponent max(α, β) (ADD_FORWARD): hi = 2(hi_a + hi_b); when b's exponent ≤ a's componentwise: if hi_b < lo_a,
     lo = (√lo_a − √hi_b)² (L² Minkowski); else if b's exponent is strictly below a's along the ray (gap g), lo =
-    lo_a/4 beyond N0 = (4 hi_b/lo_a)^(1/(2g)); else lo = none. Law: q4 = 8(Q_a + Q_b) when both inputs have an
-    effective one (ms(a+b) ≤ 2 ms a + 2 ms b); deps the union. Local. -/
+    lo_a/4 beyond N0 = (4 hi_b/lo_a)^(1/(2g)); else lo = none. Law: m4 = (M_a^(1/4) + M_b^(1/4))⁴ when both inputs
+    have an effective one (Minkowski in L⁴ over draw × entry; ≤ 8(M_a + M_b), tight at a = b); deps the union.
+    Local. -/
 def obl_add_dominant : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "add" Pre.addDominant
@@ -51,8 +52,8 @@ def obl_position_reduce_orthogonal : Prop :=
     KindSound (Ω := Ω) "position_reduce" (Pre.positionReduceOrthogonal C)
 
 /-- `scale_constant`: Hypotheses: Ops.scaleBy by kf N with kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0), the
-    input's size. Conclusion: Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). Law: q4 = cHi² Q_x (x's
-    effective q4), gmix = cHi T_x; deps the input's. Local. -/
+    input's size. Conclusion: Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). Law: m4 = cHi² M_x (x's
+    effective m4), gmix = cHi T_x; deps the input's. Local. -/
 def obl_scale_constant : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (kf : ℝ → ℝ) (cHi cLo N0 : ℝ),
     KindSound (Ω := Ω) "scale" (Pre.scale kf cHi cLo N0)
@@ -62,9 +63,8 @@ def obl_scale_constant : Prop :=
     sources independent (`Sources`), p fresh (absent from the input's deps); σ present, no coherent init
     component; beyond N0_C: fan-in in [a, b] N^f, s² ∈ [sLo, sHi] N^(2σ), kf² ∈ [kLo, kHi] N^(2κ). Conclusion:
     Exponent σ + f/2 + ξ + κ (LINEAR_INIT_FORWARD), exact: (a sLo kLo lo_x, b sHi kHi hi_x, max(N0_x, N0_C)). Law
-    (gauss only), with c = b sHi kHi and the input's effective q4 Q (its q4, or 3 T⁺ hi_x from its gmix T): q4 = 3
-    c² Q (E y_i⁴ = 3 kf⁴ s⁴ E‖x‖⁴); gmix = c Q / lo_x (given x, y_i ~ N(0, kf² s² ‖x‖²)). Deps p and the input's.
-    Local. -/
+    (gauss only), with c = b sHi kHi and the input's effective m4 M: m4 = 3 c² M (E y_i⁴ = 3 kf⁴ s⁴ E‖x‖⁴ ≤ 3 kf⁴
+    s⁴ d² E (1/d) Σ x_j⁴); gmix = c M / lo_x (given x, y_i ~ N(0, kf² s² ‖x‖²)). Deps p and the input's. Local. -/
 def obl_linear_fresh_gaussian : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.LinearConsts) (gauss : Bool),
     KindSound (Ω := Ω) "linear" (Pre.freshGaussianLinear C gauss)
@@ -75,9 +75,9 @@ def obl_linear_fresh_gaussian : Prop :=
     Gaussian), the sources independent (`Sources`), p fresh (absent from the input's deps); σ present, no coherent
     init component; beyond N0_C: fan-in in [a, b] N^f, s² ∈ [sLo, sHi] N^(2σ), kf² ∈ [kLo, kHi] N^(2κ).
     Conclusion: Exponent σ + f/2 + ξ + κ (LINEAR_INIT_FORWARD), exact: (a sLo kLo lo_x, b sHi kHi hi_x, max(N0_x,
-    N0_C)). Law (gauss only), with c = b sHi kHi and the input's effective q4 Q (its q4, or 3 T⁺ hi_x from its
-    gmix T): q4 = 3 c² Q (E y_i⁴ = 3 kf⁴ s⁴ E‖x‖⁴); gmix = c Q / lo_x (given x, y_i ~ N(0, kf² s² ‖x‖²)). Deps p
-    and the input's. Local. -/
+    N0_C)). Law (gauss only), with c = b sHi kHi and the input's effective m4 M: m4 = 3 c² M (E y_i⁴ = 3 kf⁴ s⁴
+    E‖x‖⁴ ≤ 3 kf⁴ s⁴ d² E (1/d) Σ x_j⁴); gmix = c M / lo_x (given x, y_i ~ N(0, kf² s² ‖x‖²)). Deps p and the
+    input's. Local. -/
 def obl_grouped_fresh_gaussian : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.LinearConsts) (gauss : Bool),
     KindSound (Ω := Ω) "grouped" (Pre.freshGaussianLinear C gauss)
