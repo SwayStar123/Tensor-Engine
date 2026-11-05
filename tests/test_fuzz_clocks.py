@@ -224,12 +224,14 @@ def test_holm_tags_every_judged_verdict(monkeypatch):
     calibration = {"inflation": 1.55, "bases": {k: entry for k in clocks.CONDITIONS}}
     found = clocks.measure(calibration, {"rows": {}, "bands": {}})
     judged = [r[p] for r in found["rows"] for p in ("engine", "paper") if "p" in r[p]]
-    assert judged and all(v["holm"] for v in judged if v["verdict"].startswith("mismatch"))
+    mismatches = [v for v in judged if v["verdict"].startswith("mismatch")]
+    assert mismatches and all(v["holm"] for v in mismatches)
     assert all("holm" not in r[p] for r in found["rows"] for p in ("engine", "paper") if "p" not in r[p])
 
 
 def test_rows_where_the_two_clocks_agree_are_marked_inseparable(monkeypatch):
-    """Along B at fixed K in the force family both clocks predict 0 (should-fix: credit both, separate neither)."""
+    """Along B at fixed K in the force family both clocks predict 0: one measurement credits both and separates
+    neither."""
     quad, base = clocks.FAMILIES["force"], clocks.BASES[0]
     engine = quadratic.engine_exponent(clocks.CHAIN, quad, "fixed_steps", base, clocks.QUANTITY)[0]
     paper = quadratic.path_exponent(clocks.paper_rule(quad, "fixed_steps", base)[0], "fixed_steps")
@@ -327,3 +329,32 @@ def test_a_ray_path_moves_batch_and_steps_by_its_powers():
     assert quadratic.path("fixed_tokens", Condition(4, 64)) == (Condition(4, 64), Condition(8, 32), Condition(16, 16))
     with pytest.raises(ValueError, match="unknown path"):
         quadratic.path("ray:1", Condition(1, 1))
+    for kind in ("ray:0:0", "ray:1:-1"):
+        with pytest.raises(ValueError, match="p \\+ q = 0"):
+            quadratic.ray(kind)
+    with pytest.raises(ValueError, match="not divisible"):
+        quadratic.path("fixed_tokens", Condition(1, 6))
+
+
+@pytest.mark.parametrize("kind", (*clocks.KINDS, clocks.BST))
+def test_a_planted_offset_moves_the_path_exponent_by_itself(kind):
+    for offset in clocks.OFFSETS:
+        mono = clocks.offset_mutant(kind, offset, clocks.QUANTITY)[clocks.QUANTITY]
+        assert quadratic.path_exponent(mono, kind) == Fraction(offset)
+
+
+@pytest.mark.parametrize("truth, verdict", [(0.2, "mismatch (every constant form rejected)"),
+                                            (-1.0, "undetermined"), (-2 / 3, "undetermined")])
+def test_a_constant_sensitive_paper_row_is_a_mismatch_only_where_every_form_is_rejected(monkeypatch, truth, verdict):
+    """Force family along K at B = 1: the O-form gives -2/3 and the full form -1; a measurement far from both rejects
+    the paper's rule (p the larger of the forms'), one at either form leaves it undetermined."""
+    quad, base, kind = clocks.FAMILIES["force"], clocks.BASES[0], "fixed_batch"
+    forms = {f: quadratic.path_exponent(clocks.paper_prediction(quad, kind, base, form=f)["mono"], kind)
+             for f in clocks.FORMS}
+    assert forms == {"O": Fraction(-2, 3), "full": -1} and clocks.paper_rule(quad, kind, base)[0] is None
+    monkeypatch.setattr(clocks, "slope", _physics(truth))
+    row = clocks._measure_row(("force", kind, clocks._key(base), "engine", 0.05, None, None, None))["paper"]
+    assert row["verdict"].startswith(verdict)
+    assert ("p" in row) == verdict.startswith("mismatch")
+    if "p" in row:
+        assert row["forms"]["O"]["residual"] == pytest.approx(truth + 2 / 3, abs=1e-9)

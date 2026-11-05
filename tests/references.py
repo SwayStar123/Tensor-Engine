@@ -500,39 +500,42 @@ KNOWN_DISAGREEMENTS[("P11_ONE_STEP_LR", "batch")] = (
 KNOWN_DISAGREEMENTS.update({
     ("SCG_BATCH", "one_minus_beta1"): (
         "A differing assumption. The engine's slow class puts 1 - beta1 on the run's step clock, B / D; the paper's "
-        "alpha is the Theorem's sufficient choice at the Corollary's eps ~ T^-1/3, an upper-bound parameter at fixed T, "
-        "not a trajectory match: B T^-2/3 = (B / D) T^1/3 for every batch exponent, so along B ~ T^2/3 the paper's "
-        "alpha is constant and the engine's T^-1/3. With the full constants the BST alpha is exactly 1, the no-momentum "
-        "cap (`docs/papers/scg_batch.md` 9a.2). Measured (findings 2026-11-05) for EMA-then-sign at B = 1, with Lion's "
-        "own bias band: on frozen quadratics the engine's B / D is consistent in its weak-force family (K^-1.02), and "
-        "neither clock holds in a fixed problem (~ B^1/2 K^-1/2; T^0.18 on the BST ray, paper T^0, engine T^-1/3). The slow undamped sign step skips `_filter_gain` (output (0, 0), "
-        "no damping); benign here, since its Lion filter is beta1-geometric (`docs/research/scg_batch.md` M9). Slow "
-        "Muon and slow `Dual` execute beta1 and meet the same record."),
+        "alpha is the Theorem's sufficient choice at the Corollary's eps ~ T^-1/3, an upper-bound parameter at fixed "
+        "T, not a trajectory match: B T^-2/3 = (B / D) T^1/3 for every batch exponent, so along B ~ T^2/3 the paper's "
+        "alpha is constant and the engine's T^-1/3. With the full constants the BST alpha is exactly 1, the "
+        "no-momentum cap (`docs/papers/scg_batch.md` 9a.2). Measured (findings 2026-11-05) for EMA-then-sign at B = 1, "
+        "with Lion's own bias band: on frozen quadratics the engine's B / D is consistent in its weak-force family "
+        "(K^-1.02), and neither clock holds in a fixed problem (~ B^1/2 K^-1/2 at B = 1; T^0.18 on the BST ray, "
+        "rejecting the paper's T^0 and T^-2/9 forms and the engine's T^-1/3). The slow undamped sign step skips "
+        "`_filter_gain` (output (0, 0), no damping), so it is derived unchecked: its Lion filter's tail rate is beta2, "
+        "not beta1 (geometric in the emitted clock only at beta1 = beta2, as measured; todo SCG, "
+        "`docs/research/scg_batch.md` M9). Slow Muon and slow `Dual` execute beta1 and meet the same record."),
     ("READER_SCG_BATCH_FAMILY", "one_minus_beta1"): (
         "The reader's derivation (docs/cloud_leads/73.md), not the paper's corollary, with the paper's alpha: a "
-        "differing assumption. The engine's slow class puts 1 - beta1 on the run's step clock, B / D; the reader's "
-        "B T^-2/3 is the Theorem's sufficient choice at the Corollary's eps ~ T^-1/3, an upper-bound parameter at fixed "
+        "differing assumption. The engine's slow class puts 1 - beta1 on the run's step clock, B / D; the reader's B "
+        "T^-2/3 is the Theorem's sufficient choice at the Corollary's eps ~ T^-1/3, an upper-bound parameter at fixed "
         "T, not a trajectory match: B T^-2/3 = (B / D) T^1/3 for every batch exponent, so along B ~ T^2/3 it is "
         "constant and the engine's T^-1/3. With the full constants the BST alpha is exactly 1, the no-momentum cap "
         "(`docs/papers/scg_batch.md` 9a.2). Measured (findings 2026-11-05) for EMA-then-sign at B = 1, with Lion's own "
         "bias band: on frozen quadratics the engine's B / D is consistent in its weak-force family (K^-1.02), and "
-        "neither clock holds in a fixed problem (~ B^1/2 K^-1/2)."),
+        "neither clock holds in a fixed problem (~ B^1/2 K^-1/2 at B = 1)."),
     ("READER_SCG_BATCH_FAMILY", "lr"): (
         "A differing clock. The reader's lr ~ 1/steps holds at its clock B T^-2/3; the engine's lr has the same power "
         "only at its slow clock B / D, and the engine has no memory class at the reader's clock. There the heuristic "
         "of `docs/research/scg_batch.md` §7 (unreviewed) gives lr ~ (h1 B / D)^1/2 = B D^-5/6 under weak force, not "
-        "1/steps; the paper's 1/steps at its clock rests on a fixed force saturating the normalised step (research M2)."),
+        "1/steps; the paper's 1/steps at its clock rests on a fixed force saturating the normalised step (research "
+        "M2)."),
     ("SCG_BATCH_FIXED_MEMORY", "fw_stepsize"): (
         "An engine gap (fuzzer finding A10, `results/fuzz/REPORT.md`): default Muon and Lion keep a fixed-beta filter "
-        "before the normalisation, with no stationary response in the engine, so their decoupled decay is Undetermined. "
-        "The fuzzer measured the lr, ~ (B / D)^1/2 as fixed-beta Adam derives, not the decay; none was measured, and "
-        "the Muon verdicts rest on an uncalibrated null (REPORT.md, optimizer gate). The paper's beta ~ 1/K = lr * wd "
-        "is compared with nothing; the engine's slow undamped sign step (SCG_BATCH, fw_stepsize) derives it, "
-        "though through a filter check that step skips."),
+        "before the normalisation, with no stationary response in the engine, so their decoupled decay is "
+        "Undetermined. The fuzzer measured the lr, ~ (B / D)^1/2 as fixed-beta Adam derives, not the decay; none was "
+        "measured, and the Muon verdicts rest on an uncalibrated null (REPORT.md, optimizer gate). The paper's beta ~ "
+        "1/K = lr * wd is compared with nothing; the engine's slow undamped sign step (SCG_BATCH, fw_stepsize) derives "
+        "it, though through a filter check that step skips."),
     ("SCG_BATCH_FIXED_MEMORY", "one_minus_beta1"): (
-        "A differing assumption: fixed memory holds 1 - beta1 at O(1), which is the paper's alpha at its BST point "
-        "B ~ T^2/3 (constant, asserted in the test) and nowhere else. The paper's constant is an upper-bound choice "
-        "that is 1 at the crossover (9a.2), the engine's a fixed clock; neither is derived against the other."),
+        "A differing assumption: fixed memory holds 1 - beta1 at O(1), which is the paper's alpha at its BST point B ~ "
+        "T^2/3 (constant, asserted in the test) and nowhere else. The paper's constant is an upper-bound choice that "
+        "is 1 at the crossover (9a.2), the engine's a fixed clock; neither is derived against the other."),
 })
 
 # Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.

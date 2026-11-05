@@ -56,5 +56,6 @@ Scaling: a budget T → ∞, B = T^b with 0 < b < 2/3, K = T/B (rounded), α = m
   with R fixed.
 - **Numerical evidence (not proof, a different criterion).** On fixed noisy quadratics (diagonal curvature, Gaussian
   noise, sign map as the minimiser for the ℓ∞ ball, β-decay dropped, m_0 = 0, step held ∝ 1/K) the loss-optimal α
-  (best average loss, not worst case) scaled as K^{−0.50…−0.55} at fixed B and B^{+0.44…+0.51} at fixed K, neither
-  T^{b−2/3}'s K^{−2/3}B^{1/3} nor K^{−1}. In a family whose curvature shrinks like T^{−1/2} it scaled as K^{−1}B^0.
+  (best average loss, not worst case) scaled as K^{−0.48…−0.55} and B^{+0.44…+0.52} at B = 1, neither T^{b−2/3}'s
+  K^{−2/3}B^{1/3} nor K^{−1}. At B = 64 a brute-force optimum (numerical only, 4096 seeds) gave K^{−0.52}, B^{+0.36},
+  and B^{−0.80} at fixed T. In a family whose curvature shrinks like T^{−1/2} it scaled as K^{−1}B^0 at B = 1.

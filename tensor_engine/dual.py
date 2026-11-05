@@ -34,11 +34,11 @@ KINDS = ("auto", "spectral", "columns", "rows", "sign")
 class Dual(Transform):
     """``kind`` "auto" is a descriptor: `resolved` gives each parameter its norm's kind, block fans, stored ``rows`` and
     ``flipped`` layout (an explicit kind must match the derived one) and, for a max of uses' norms, the ``uses``; only a
-    resolved step executes. ``rank``, ``momentum``, ``memory_class``: as `Orthogonal`'s (Muon's defaults). ``solve``: in a max of uses'
-    norms, solve the step by ADMM where C > 1 (`max_norm.certified`, one SVD per operator use per iteration) instead
-    of rescaling the governing use's, certified to ``gap``, the relative duality gap it stops at, with one damping
-    factor on the whole step where the own step damps per line (`max_norm._damping`); where C <= 1 the governing use's
-    own step runs (Newton-Schulz's for an operator norm: not steepest)."""
+    resolved step executes. ``rank``, ``momentum``, ``memory_class``: as `Orthogonal`'s (Muon's defaults). ``solve``:
+    in a max of uses' norms, solve the step by ADMM where C > 1 (`max_norm.certified`, one SVD per operator use per
+    iteration) instead of rescaling the governing use's, certified to ``gap``, the relative duality gap it stops at,
+    with one damping factor on the whole step where the own step damps per line (`max_norm._damping`); where C <= 1
+    the governing use's own step runs (Newton-Schulz's for an operator norm: not steepest)."""
     kind: str = "auto"
     fan_in: Mono | None = None
     fan_out: Mono | None = None

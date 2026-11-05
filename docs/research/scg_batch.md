@@ -59,7 +59,7 @@ Wherever lr is determined, lr·wd (`weight_decay_decoupled`) = `B D^-1`, 1 − �
 Paper column: §1. Slow `Orthogonal` and slow `Dual` execute and declare the emitted β1 (`Orthogonal._mu`; fixed memory keeps
 `momentum` = 0.95), so slow Muon and every slow `Dual` kind derive. `_filter_gain`, the only place β1 is checked, still
 runs only when output[0] or damping[0] is nonzero (sde.py:558): sign checks nothing, which is benign for a β1-geometric
-filter and unchecked otherwise (M9).
+filter and unchecked otherwise, as slow Lion's, which tails at β2 (M9).
 
 ## 3. Two questions, two families
 
@@ -90,7 +90,7 @@ Engine gaps and bugs found on the way (no paper counterpart: the paper has no sl
 
 | # | issue | class | reason |
 |---|---|---|---|
-| M9 | the β1 check sits only in `_filter_gain`, gated off for output (0, 0) without damping (sde.py:558): a slow step with no gain test is derived unchecked | engine gap | M4 (slow Muon / `Dual` executing a constant 0.95) is fixed; the check for every non-fixed class is not a few lines (todo SCG) |
+| M9 | the β1 check sits only in `_filter_gain`, gated off for output (0, 0) without damping (sde.py:558): a slow step with no gain test is derived unchecked (slow Lion's filter tails at β2) | engine gap | slow Muon / `Dual` executing a constant 0.95 is fixed; a rule-data override (`transform_rule_data(Dual(kind="sign"), memory_class="slow")`) still derives slow sign unchecked while executing the transform's own fixed class, covered by the same todo SCG line; the check for every non-fixed class is not a few lines |
 
 ## 5. The tightened family and w *(derived here)*
 
@@ -134,11 +134,16 @@ K^{−0.56..0.57}). At the paper's clock h1 = B·D^{−2/3} it gives **B·D^{−
 Q1′. Adam is excluded: m/√v is linear in m.
 It gives lr from the clock under weak force; it says nothing about the loss-optimal clock.
 
-**Why the measured fixed-problem clock is (B/K)^{1/2}** *(heuristic, unreviewed; a numpy replica of the harness)*.
+**Why the measured fixed-problem clock is (B/K)^{1/2} at B = 1** *(heuristic, unreviewed; a numpy replica of the
+harness)*.
 Inverted at lr ∝ B/D the rule above gives h = B/D, a matching condition, not an optimum. (a) At lr = c/K, hK ≫ 1, the
 path in t sees B, h only through hK and H·D^{1/2}, so h* = Γ(H²D)/K (force family: B/D). (b) Γ ∝ (H²D)^{1/2}: the
 equilibrium variance ∝ c/(H(Dγ)^{1/2}), γ = hK, wants γ large; offsets dense at the reach c leave late-arrival loss
 ∝ γ^{3/2}/(cHD^{1/2})³. With equal |x0 − x*| entries the exponents move (Q3).
+(a) and (b) hold at B = 1 (brute force: fixed family B^{+0.489} K^{−0.503}, difference 0.992; fixed tokens B^{+0.99}).
+At B = 64 the brute force departs from (a) (numerical, unexplained): fixed tokens B^{−0.801 ± 0.004} in both families,
+not +1; fixed family B^{+0.361} K^{−0.525} (difference 0.886, not 1); force family K^{−0.94}. h*K on those paths is
+14–330 (14 at the fixed-token path's K = 256 end).
 
 ## 8. Paper error: A3 with A1 *(derived here; unreviewed statement)*
 

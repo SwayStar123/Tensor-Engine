@@ -16,7 +16,8 @@ arXiv 2603.21191 (`docs/papers/scg_batch.md`) against `sde.schedule` (`docs/rese
   1), engine slow B/D. The paper minimises a worst-case bound for a fixed problem as T → ∞; the engine matches
   trajectories under weak force. Each is inapplicable in the other's family.
 - **Paper errors:** A1 + A3 globally force constant f; on the iterate ball the theorem needs μη ≥ 3e·log(2Δ/ε) (derived
-  here, unreviewed: then Δ ≲ ε^0.8, so no fixed problem qualifies as ε → 0). No manifold variant exists in either paper.
+  here, unreviewed: then Δ ≲ ε^0.8 for ‖x0‖ ≤ η/2, ε^0.89 from x0 = 0, so no fixed problem qualifies as ε → 0). No
+  manifold variant exists in either paper.
 - **Engine gaps / bug:** fixed-memory Lion / Muon refused (A10); the β1 check sits inside the gain test
   (sde.py:558), so a slow step without one is derived unchecked (slow Muon / `Dual` executed a constant 0.95 momentum
   until fixed: they now execute β1).
@@ -28,16 +29,19 @@ from a brute-force optimum (4096 seeds) gives its band (0.048 at B = 1, K = 1024
 at B = 1); Holm (0.05) over all verdicts.
 - force family (the engine's assumption): K^-1.02 [−1.07, −0.97] (brute force −0.99), consistent with B/D; along B
   both clocks predict 0 (B^+0.01), so the data cannot separate them there.
-- fixed problem (the paper's setting): K^-0.55 [−0.59, −0.51] (brute −0.50) and B^+0.44 (brute +0.49): the engine's −1
-  and the paper's −2/3 both mismatch (residual 0.12 > Lion band 0.048), surviving Holm. On the BST ray (B ∝ T^2/3,
-  K ∝ T^1/3): T^0.175 [0.163, 0.188] (brute 0.183), the fit's T^1/6; engine T^-1/3 rejected; the paper's T^0 is
-  constant-sensitive there (O-form −2/9). Transfer by 16×: the paper's clock ends 19–36% lower than the engine's; both
-  undershoot the far optimum.
+- fixed problem (the paper's setting): K^-0.55 [−0.59, −0.51] (brute −0.50) and B^+0.44 (brute +0.49): along K the
+  engine's −1 and the paper's −2/3 both mismatch (residual 0.12 > Lion band 0.048), surviving Holm; along B the
+  paper's constant-sensitive 0 / 1/3 are both rejected (residual ≥ 0.109; Holm only at K = 4096, 0.172 > 0.038). On
+  the BST ray (B ∝ T^2/3, K ∝ T^1/3): T^0.175 [0.163, 0.188] (brute 0.183), the fit's T^1/6; engine T^-1/3 and both
+  of the paper's constant forms (O −2/9, full 0) rejected, surviving Holm. Transfer by 16×: the paper's clock ends
+  19–36% lower than the engine's; both undershoot the far optimum.
 - fixed tokens at B = 1: B^+0.99 (engine 1, consistent).
+- B = 64 (brute force; the estimator has no shown power there): fixed K^−0.52, B^+0.36, fixed tokens B^−0.80 (both
+  families); the paper's determined +1 at fixed tokens is rejected (Holm) against the Lion band 0.227 there.
 - β optima are measured at the engine's slow lr (B/D), which A3 flags in the fixed family. With the paper's full
   constants its B-path and fixed-token exponents are constant-sensitive; its K-path −2/3 is robust in the fixed problem.
-A test of the clocks as loss-optimal rules, not of the paper's theorem. The fixed-problem ≈ B^1/2 K^-1/2 is an open
-engine finding beside A3 / A5. Slow Muon was not measured.
+A test of the clocks as loss-optimal rules, not of the paper's theorem. The fixed-problem ≈ B^1/2 K^-1/2 at B = 1 is an
+open engine finding beside A3 / A5. Slow Muon was not measured.
 
 ## 2026-11-04 — Sign after a slow EMA needs lr ∝ K^-1: measured −1.00
 

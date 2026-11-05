@@ -46,7 +46,10 @@ def ray(kind: str) -> tuple[int, int]:
     name, *exponents = kind.split(":")
     if name != "ray" or len(exponents) != 2:
         raise ValueError(f"unknown path {kind!r}")
-    return int(exponents[0]), int(exponents[1])
+    p, q = int(exponents[0]), int(exponents[1])
+    if p + q == 0:
+        raise ValueError(f"path {kind!r} holds tokens fixed (p + q = 0): use fixed_tokens")
+    return p, q
 
 
 def variable(kind: str) -> str:
@@ -55,7 +58,11 @@ def variable(kind: str) -> str:
 
 
 def _times(value: int, factor: int, power: int) -> int:
-    return value * factor ** power if power >= 0 else value // factor ** -power
+    if power >= 0:
+        return value * factor ** power
+    if value % factor ** -power:
+        raise ValueError(f"{value} is not divisible by {factor}^{-power}")
+    return value // factor ** -power
 
 
 def path(kind: str, base: Condition, factors=(1, 2, 4)) -> tuple[Condition, ...]:

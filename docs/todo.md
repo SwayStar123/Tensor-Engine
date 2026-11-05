@@ -112,9 +112,14 @@ From `docs/research/scg_batch.md` (§4) and the β-clock check (findings 2026-11
   (`Assignment.memory_class_for` forces fixed).
 - Emit `weight_decay_decoupled` = B/D also when lr is Undetermined (the shrinkage clock does not use the response).
 - With A3 / A5: `ISO_HORIZON` states that a fixed problem with T → ∞ is outside it; there the measured optimal slow
-  1 − β is ≈ B^1/2 K^-1/2, not B/D (open, beside A3).
-- β-clock check at B ≳ 50 (the paper's middle regime): the B = 64 null has no power (findings 2026-11-05); needs an
+  1 − β is ≈ B^1/2 K^-1/2 at B = 1, not B/D (open, beside A3).
+- β-clock check at B ≳ 50 (the paper's middle regime): the brute force already gives exponents at B = 64 (findings
+  2026-11-05); what is missing is estimator power (heavy ball's null fires 0/20 at every planted offset), i.e. an
   optimum estimator robust to heavy ball's non-parabolic loss in β.
+- Fixed Muon / `Dual` execute their constant `momentum` and ignore the emitted β1, while fixed Lion executes the
+  emitted betas: a design asymmetry; unifying it changes the execution golden, so it goes with this upgrade.
+- `Dual(kind="sign", rank="one", memory_class="slow")` is refused by `Orthogonal`'s spectral-rank argument, probably an
+  over-refusal for sign.
 
 ## P0 — generality and verification (in progress)
 

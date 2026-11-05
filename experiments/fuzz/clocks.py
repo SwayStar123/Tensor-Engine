@@ -8,16 +8,18 @@ alpha g, x <- x - lr sign(m), minus the Frank-Wolfe decay, and with m0 = 0 where
 main:238-243), eps the dominant term of Cor. eq. best_eps (main:302-311) at S = 1: the minimiser of a worst-case bound,
 not an optimum. `FORMS` evaluates it twice: the O-form (constants dropped, as there) and the full statement's constants
 (main:1454-1473, 1598-1621) at the theorem's free c = `C`; a path whose exponent differs between the two has no paper
-prediction (constant-sensitive). "force" (H ~ D^-1/2) encodes the engine's iso-horizon assumption, so agreement
-there is a consistency check; "fixed" (fixed L, mu, growing T) is the paper's setting.
+prediction (constant-sensitive), and is a mismatch only where the data reject every form. "force" (H ~ D^-1/2) encodes
+the engine's iso-horizon assumption, so agreement there is a consistency check; "fixed" (fixed L, mu, growing T) is the
+paper's setting.
 
 Null: heavy-ball SGD, whose optimal 1 - beta1 is exact in closed form (`closed_form`); it sets each base's
 false-positive rate, coverage and power. Verdicts only where that null passes (`gate`, `row_gate`, `power_gate`). Lion
 has no closed form: `bias` measures the estimator's bias per row against a brute-force optimum (`BRUTE_SEEDS` seeds,
 `BRUTE_STEP` grid), and a row is judged against its base's Lion band (`lion_band`); rows without a measured bias keep
 heavy ball's band, their verdicts qualified. `measure` applies Holm at `FAMILY` over every judged verdict. Caveats: lr
-noise is not resampled in the bootstrap, and the two families' null runs share seeds, so the Clopper-Pearson intervals
-overstate their independence.
+noise is not resampled in the bootstrap; the two families' null runs share seeds, so the Clopper-Pearson intervals
+overstate their independence; a paper-rendered row borrows its engine-rendered row's bias band (the renderings' brute
+force is not run twice: at B = 64 their estimates differ by up to 0.031).
 
 Run: python -m experiments.fuzz.clocks {calibrate,bias,measure,transfer} [--out results/fuzz/clocks] (bias reads
 calibrate's output, measure both).
@@ -189,7 +191,7 @@ def paper_mutant(quad: Quadratic, kind: str, base: Condition, factors=(1, 2, 4))
 
 
 def offset_mutant(kind: str, offset: str, quantity: str) -> dict[str, Mono]:
-    return {quantity: Mono.of(**{"tokens" if kind == "fixed_batch" else "batch": offset})}
+    return {quantity: Mono.of(**{variable(kind): offset})}
 
 
 def _absolute_ci(found: Slope) -> tuple[float, float]:
@@ -216,6 +218,21 @@ def _verdict(found: Slope, exponent, why: str | None, band: float, gated: str | 
     else:
         verdict = f"not rejected ({caveats})" if caveats else "consistent"
     return {**row, "p": against.p_value(band), "verdict": verdict}
+
+
+def _forms_verdict(found: Slope, exponents: dict, why: str, band: float, gated: str | None,
+                   qualifier: str | None) -> dict:
+    """A prediction whose `FORMS` give different exponents: a mismatch where every form's residual exceeds the band
+    (p the largest of theirs: an intersection-union test), else undetermined; the row's gate first."""
+    if gated is not None:
+        return {"exponent": None, "verdict": gated}
+    against = {f: found.against(float(e)) for f, e in exponents.items()}
+    if not all(a.flagged(band) for a in against.values()):
+        return {"exponent": None, "verdict": f"undetermined ({why})"}
+    tag = "; ".join(t for t in ("every constant form rejected", qualifier) if t)
+    return {"exponent": None, "forms": {f: {"exponent": str(e), "residual": against[f].residual}
+                                        for f, e in exponents.items()},
+            "p": max(a.p_value(band) for a in against.values()), "verdict": f"mismatch ({tag})"}
 
 
 def _pool(function: Callable, jobs: list) -> list:
@@ -488,17 +505,20 @@ def _measure_row(job) -> dict:
     engine, engine_why = engine_exponent(CHAIN, quad, kind, base, QUANTITY)
     paper, paper_why = paper_rule(quad, kind, base)
     paper = None if paper is None else path_exponent(paper, kind)
-    forms = {}
+    forms, exponents = {}, {}
     for f in FORMS:
         prediction = paper_prediction(quad, kind, base, form=f)
         mono = prediction.pop("mono")
-        forms[f] = {**prediction, "exponent": None if mono is None else str(path_exponent(mono, kind))}
+        exponents[f] = None if mono is None else path_exponent(mono, kind)
+        forms[f] = {**prediction, "exponent": None if mono is None else str(exponents[f])}
+    sensitive = paper is None and None not in exponents.values()
     return {"family": family, "path": kind, "base": key, "rendered": clock, "machinery": LION, "band": band,
             "gate": gated or "calibrated", "power": weak or "shown", "rendered_exponent": str(found.predicted),
             "measured": found.measured, "ci": _absolute_ci(found), "sd": found.sd, "boundary": found.boundary,
             "degenerate": found.degenerate, "optima": found.optima,
             "engine": _verdict(found, engine, engine_why, band, gated, weak, qualifier),
-            "paper": _verdict(found, paper, paper_why, band, gated, weak, qualifier),
+            "paper": (_forms_verdict(found, exponents, paper_why, band, gated, qualifier) if sensitive else
+                      _verdict(found, paper, paper_why, band, gated, weak, qualifier)),
             "separable": engine is None or paper is None or engine != paper,
             "paper_forms": forms}
 

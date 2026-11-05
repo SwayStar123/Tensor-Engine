@@ -10,7 +10,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import conformance_cases
-from tensor_engine.sde import TrainingScale, schedule
+from tensor_engine.sde import TrainingScale, _filter_gain, schedule
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -309,8 +309,10 @@ def test_grouped_heads_crossover_settles_to_the_engines_exponent():
     assert not check.exceeds(0.1), check
 
 
-SLOW_MOMENTUM = [pytest.param(Orthogonal(memory_class="slow", form=form), id=f"muon-{form.value}") for form in Momentum] + [
-    pytest.param(Dual(kind=kind, memory_class="slow"), id=f"dual-{kind}") for kind in ("spectral", "columns", "rows", "sign")]
+SLOW_MOMENTUM = ([pytest.param(Orthogonal(memory_class="slow", form=form), id=f"muon-{form.value}")
+                  for form in Momentum] +
+                 [pytest.param(Dual(kind=kind, memory_class="slow"), id=f"dual-{kind}")
+                  for kind in ("spectral", "columns", "rows", "sign")])
 
 
 @pytest.mark.parametrize("transform", SLOW_MOMENTUM)
@@ -332,10 +334,12 @@ def test_slow_memory_executes_and_declares_the_emitted_beta1(transform, betas):
 
 
 def test_slow_muon_and_slow_dual_derive_from_their_executed_beta1():
-    """The executed momentum is geometric in beta1, so `_filter_gain` accepts it: slow Muon and every slow Dual kind
-    derive (they were refused, or derived from a filter that never ran)."""
+    """The executed momentum is geometric in beta1, so `_filter_gain` accepts it (checked directly: `schedule` skips it
+    for Dual(sign)): slow Muon and every slow Dual kind derive (they were refused, or derived from a filter that never
+    ran)."""
     scale = TrainingScale.weak_force()
     for transform in (param.values[0] for param in SLOW_MOMENTUM):
+        assert _filter_gain(transform_rule_data(transform), Mono.of(batch=1, tokens=-1))[1] is None
         rule = schedule(transform_rule_data(transform), scale)
         assert rule.lr == Mono.of(batch=1, tokens=-1) and rule.one_minus_beta1 == Mono.of(batch=1, tokens=-1)
         assert rule.weight_decay == Mono()
