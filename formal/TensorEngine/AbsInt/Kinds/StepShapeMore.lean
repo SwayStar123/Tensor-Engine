@@ -1,10 +1,12 @@
 /- Local soundness at step t of expand, keymask, rope, spatial_transform, zero and two-part concat under
-   `Pre/StepShapeMore.lean`: the init part from the kind's init obligation, the change part from the generated change
-   rules (expand, keymask, rope: their claim of the change, `x ↦ x`; spatial_transform: `change 0`; zero: no channel;
-   concat: `CONCAT_FORWARD` of each changed part) and the executed op acting on the change. -/
+   `Pre/StepShapeMore.lean`: the init part from the kind's init theorem (`Kinds/ShapeInit.lean`, `Kinds/Concat.lean`)
+   on its precondition, the change part from the generated change rules (expand, keymask, rope: their claim of the
+   change, `x ↦ x`; spatial_transform: `change 0`; zero: no channel; concat: `CONCAT_FORWARD` of each changed part)
+   and the same executed op acting on the change. -/
 import TensorEngine.AbsInt.Pre.StepShapeMore
 import TensorEngine.AbsInt.Kinds.StepAligned
-import TensorEngine.Proofs.Attention
+import TensorEngine.AbsInt.Kinds.ShapeInit
+import TensorEngine.AbsInt.Kinds.Concat
 
 namespace TensorEngine.AbsInt
 
@@ -84,39 +86,32 @@ theorem dconc_le {μ : Measure Ω} {t t' : Tensor Ω} {c0 c : DCert} (a b : ℝ)
 
 /-! ### expand -/
 
-/-- The flattened `K` copies of each of `d` entries sum to `K` times the entries. -/
-theorem sum_expand (d K : ℕ) (w : ℕ → ℝ) :
-    ∑ i : Fin (d * K), w (finProdFinEquiv.symm i).1 = K * ∑ j ∈ Finset.range d, w j := by
-  rw [finProdFinEquiv.symm.sum_comp (fun q => w q.1), Fintype.sum_prod_type, Finset.sum_range]
-  simp [Finset.mul_sum, mul_comm]
-
-/-- **`expand` at step t**, executed as `Ops.expandCopies` by `K N ≥ 1` copies at init and at step t: the change is
-    copied too, so its moments are kept and the input's change certificate holds at the rule's channels
-    (`EXPAND_FORWARD` of the change); the init part from the kind's init obligation. -/
-theorem expand_stepKindSound (pre : Precond Ω) : StepKindSound "expand" (Pre.expandStep pre) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, ⟨hs, hpre, hex⟩, hexT, hκΔ, hneeds, hpos⟩ - -
-    cs c hcs hm hc
+/-- **`expand` at step t**, executed as the copies of `Ops.expandCopies` (`Pre.expandRepeat`) at init and at step t:
+    the change is copied too, so its moments are kept and the input's change certificate holds at the rule's channels
+    (`EXPAND_FORWARD` of the change); the init part from `expand_kindSound`. -/
+theorem expand_stepKindSound : StepKindSound "expand" (Pre.expandStep (Ω := Ω)) := by
+  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (hs A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
-  obtain ⟨dd, K, hdd, hK, rfl, hexec⟩ := hex
+  have hinit := step_init (expand_kindSound A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  obtain ⟨dd, v, K, ix, hdd, -, -, hK, hexec, -, -⟩ := hpre
   cases hdd
   refine ⟨by simpa using hinit, dconc_pass hκΔ hk hd0 hord hneeds hpos (fun k N ω => ?_) (one.add ·)
     (fun _ => by simp) (claimX_chans rfl (by rw [hkind]; exact ⟨_, rfl, rfl⟩) he)⟩
   simp only [dmom, hexT, hexec, List.map_cons, List.map_nil, List.headD_cons]
   rw [Finset.sum_range]
   simp only [Fin.is_lt, dite_true, Fin.eta, Ops.expandCopies]
-  rw [sum_expand _ _ fun j => |t.vt N ω j - t.v0 N ω j| ^ k, Nat.cast_mul, mul_comm (t.dim N : ℝ),
-    mul_div_mul_left _ _ (Nat.cast_ne_zero.mpr (hK N).ne')]
+  rw [sum_expandCopies (ix N) fun j => |t.vt N ω j - t.v0 N ω j| ^ k, card_expandCopies (ix N),
+    mul_comm (t.dim N : ℝ), mul_div_mul_left _ _ (Nat.cast_ne_zero.mpr (hK N).ne')]
 
 /-! ### zero -/
 
-/-- **`zero` at step t**, executed as the zero tensor at init and at step t: the change rule gives no channel and
-    the change is zero, within the constants `(0, none, 0)`; the init part from the kind's init obligation. -/
-theorem zero_stepKindSound (pre : Precond Ω) : StepKindSound "zero" (Pre.zeroStep pre) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, ⟨hs, hpre, hex⟩, hexT, hκΔ, hneeds, hpos⟩ - -
-    cs c hcs hm hc
+/-- **`zero` at step t**, executed as the zero tensor (`Pre.zeroTensor`) at init and at step t: the change rule gives
+    no channel and the change is zero, within the constants `(0, none, 0)`; the init part from `zero_kindSound`. -/
+theorem zero_stepKindSound : StepKindSound "zero" (Pre.zeroStep (Ω := Ω)) := by
+  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (hs A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (zero_kindSound A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  obtain ⟨-, -, -, -, hex, -, -⟩ := hpre
   obtain ⟨-, tS, tL, tP, tG, de, hdc, rfl⟩ := changeNode_some he
   simp only [List.map_cons, List.map_nil] at hdc
   rw [zero_deltaChannels hkind] at hdc
@@ -135,35 +130,17 @@ theorem zero_stepKindSound (pre : Precond Ω) : StepKindSound "zero" (Pre.zeroSt
 
 /-! ### spatial_transform -/
 
-/-- A gather `σ` of `d` entries and one more, each of the `d` read `K` times: the sum over the gather of `w` is `K`
-    times the sum of the `d` entries' when the extra one's `w` is zero. -/
-theorem sum_gather {od d K : ℕ} (σ : Fin od → Fin (d + 1))
-    (hK : ∀ j : Fin d, (Finset.univ.filter fun i => σ i = Fin.castAdd 1 j).card = K) (w : Fin (d + 1) → ℝ)
-    (hw : w (Fin.natAdd d 0) = 0) : ∑ i, w (σ i) = K * ∑ j : Fin d, w (Fin.castAdd 1 j) := by
-  rw [← Finset.sum_fiberwise' Finset.univ σ w, Fin.sum_univ_add]
-  simp [Finset.sum_const, hK, hw, Finset.mul_sum]
-
-/-- Each of the `d` entries read `K` times by a gather of `od` entries: `K d ≤ od`. -/
-theorem card_gather {od d K : ℕ} (σ : Fin od → Fin (d + 1))
-    (hK : ∀ j : Fin d, (Finset.univ.filter fun i => σ i = Fin.castAdd 1 j).card = K) : K * d ≤ od := by
-  have h := Finset.card_eq_sum_card_fiberwise (s := Finset.univ) (t := Finset.univ) (f := σ)
-    fun _ _ => Finset.mem_univ _
-  rw [Finset.card_univ, Fintype.card_fin, Fin.sum_univ_add] at h
-  simp only [hK, Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul] at h
-  rw [h, mul_comm]
-  exact Nat.le_add_right _ _
-
-/-- **`spatial_transform` at step t**, executed as constant padding and nearest resizing (`Ops.reindex` of the input
-    with the pad constant appended, every input entry copied `K` times, the copies a fraction `ρ > 0` of the output)
-    at init and at step t: the padded entries do not change, so the change's moment is exactly `K d / od ∈ [ρ, 1]`
-    times the input's; channels the input's (`change 0`), constants `(hi_Δ, ρ lo_Δ, N0_Δ)`. -/
-theorem spatial_stepKindSound (pre : Precond Ω) (ρ : ℝ) :
-    StepKindSound "spatial_transform" (Pre.spatialStep pre ρ) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, ⟨hs, hpre, hex⟩, hexT, hκΔ, hneeds, hpos⟩ - -
-    cs c hcs hm hc
+/-- **`spatial_transform` at step t**, executed as constant padding and nearest resizing (`Pre.spatialPad`: the input
+    with the pad constant appended, gathered, every input entry read `K` times, the copies a fraction
+    `K d / od ∈ [1 − πhi, 1 − πlo]`) at init and at step t: the pad entries do not change, so the change's moment is
+    exactly `K d / od` times the input's; channels the input's (`change 0`), constants `(hi_Δ, (1 − πhi) lo_Δ, N0_Δ)`;
+    the init part from `spatial_kindSound`. -/
+theorem spatial_stepKindSound (πlo πhi c : ℝ) :
+    StepKindSound "spatial_transform" (Pre.spatialStep πlo πhi c (Ω := Ω)) := by
+  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c' hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord0, he, hfr, hkΔ, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (hs A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
-  obtain ⟨dd, hdd, cst, σ, K, hK, hρ, hod, hexec⟩ := hex
+  have hinit := step_init (spatial_kindSound πlo πhi c A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  obtain ⟨dd, v, σ, K, hdd, -, -, hK, hexec, -, -, -, hlo0, hlohi, hhi1, -, -, hsz⟩ := hpre
   cases hdd
   have hch := step_chans id he fun a b c e =>
     ⟨_, by simpa using identity_deltaChannels (by rw [hkind]; exact ⟨_, rfl, rfl⟩) _ a b c e⟩
@@ -176,10 +153,10 @@ theorem spatial_stepKindSound (pre : Precond Ω) (ρ : ℝ) :
     simp only [t', dmom, hexT, hexec, List.map_cons, List.map_nil, List.headD_cons]
     rw [Finset.sum_range]
     simp only [Fin.is_lt, dite_true, Fin.eta, Ops.reindex]
-    rw [sum_gather (σ N) (hK N) (fun y => |Ops.concat2 (fun t' : Fin (t.dim N) => t.vt N ω t') (fun _ => cst N) y -
-      Ops.concat2 (fun t' : Fin (t.dim N) => t.v0 N ω t') (fun _ => cst N) y| ^ k)
-      (by simp [Ops.concat2, zero_pow hk.ne'])]
-    simp only [Ops.concat2, Fin.addCases_left]
+    rw [sum_gather (σ N) (hK N) (fun y => |Ops.concat2 (fun t' : Fin (t.dim N) => t.vt N ω t') (fun _ => c) y -
+      Ops.concat2 (fun t' : Fin (t.dim N) => t.v0 N ω t') (fun _ => c) y| ^ k)]
+    simp only [Ops.concat2, Fin.addCases_left, Fin.addCases_right, sub_self, abs_zero, zero_pow hk.ne', mul_zero,
+      add_zero]
     rw [← Finset.sum_range fun i => |t.vt N ω i - t.v0 N ω i| ^ k]
     rcases Nat.eq_zero_or_pos (t.dim N) with h0 | h0
     · simp [h0]
@@ -188,38 +165,30 @@ theorem spatial_stepKindSound (pre : Precond Ω) (ρ : ℝ) :
   refine dconc_one hd0 (fun h => (hord0 h).trans hneeds) (changed_map _ hch) hpos hst le_rfl
     (fun h l hl => ?_) (fun N ω h => by rw [hdm _ hpos, h, mul_zero]) fun hord => ?_
   · obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp (lo_of_ite hl)
-    exact mul_pos hρ (h l0 hl0)
-  refine dconc_mul (fun N => (K N * t.dim N / od N : ℝ)) (fun _ => 1) 1 ρ hd0 hord.symm hst le_rfl
-    (one_mul _).symm (fun l hl => lo_map l (lo_of_ite hl)) (fun _ => hρ) (hdm _ (hord ▸ hpos))
+    exact mul_pos (by linarith) (h l0 hl0)
+  refine dconc_mul (fun N => (K N * t.dim N / od N : ℝ)) (fun _ => 1) 1 (1 - πhi) hd0 hord.symm hst le_rfl
+    (one_mul _).symm (fun l hl => lo_map l (lo_of_ite hl)) (fun _ => by linarith) (hdm _ (hord ▸ hpos))
     (fun N hN => ?_) fun N hN _ => ?_
   · rw [chanSum_shift id 0 (fun e => by simp) hord.symm hch (by linarith)]
     simp
-  · obtain ⟨hod0, hρN⟩ := hod N hN
+  · obtain ⟨hod0, h1, h2⟩ := hsz N hN
     have hpos' : (0 : ℝ) < od N := Nat.cast_pos.mpr hod0
-    have hKd : (K N * t.dim N : ℝ) ≤ od N := by exact_mod_cast card_gather (σ N) (hK N)
-    refine ⟨by positivity, by rw [mul_one, div_le_one hpos']; exact hKd, fun _ => ?_⟩
+    refine ⟨by positivity, by rw [mul_one, div_le_one hpos']; nlinarith [mul_nonneg hlo0 hpos'.le], fun _ => ?_⟩
     rw [mul_one, le_div_iff₀ hpos']
-    exact hρN
+    exact h1
 
 /-! ### keymask -/
 
-/-- The entries an injection reads sum to at most all the entries (nonnegative terms). -/
-theorem sum_inj_le {m d : ℕ} (ι : Fin m → Fin d) (hι : Function.Injective ι) (w : Fin d → ℝ)
-    (hw : ∀ j, 0 ≤ w j) :
-    ∑ i, w (ι i) ≤ ∑ j, w j := by
-  rw [← Finset.sum_image fun a _ b _ h => hι h]
-  exact Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _) fun j _ _ => hw j
-
-/-- **`keymask` at step t**, its visible set the same at init and at step t (`Ops.reindex` by an injection of the
-    `od` visible scores into the `d`, `d ≤ a od`; the masked −inf entries are not real entries): the visible change's
-    moment is at most `d/od ≤ a` times the input's, so upper only, `a hi_Δ` at the rule's channels
-    (`KEYMASK_RESTRICTION` of the change). No lower constant: the change can sit on the masked entries. -/
-theorem keymask_stepKindSound (pre : Precond Ω) (a : ℝ) : StepKindSound "keymask" (Pre.keymaskStep pre a) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨⟨j, t, rfl, ⟨hs, hpre, hex⟩, hexT, hκΔ, hneeds, hpos⟩, hmeas⟩ - -
-    cs c hcs hm hc
+/-- **`keymask` at step t**, its visible scores (`Pre.keymaskVisible`: `Ops.reindex` by an injection of the `od`
+    visible scores into the `d`, `d ≤ a od`, a fixed visible set; the masked −inf entries are no real entries) at init
+    and at step t: the visible change's moment is at most `d/od ≤ a` times the input's, so upper only, `a hi_Δ` at the
+    rule's channels (`KEYMASK_RESTRICTION` of the change). No lower constant: the change can sit on the masked
+    entries. The init part from `keymask_kindSound`. -/
+theorem keymask_stepKindSound (a : ℝ) : StepKindSound "keymask" (Pre.keymaskStep a (Ω := Ω)) := by
+  rintro A r hr asm S d n μ U ins od hkind ⟨⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩, hmeas⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord0, he, hfr, hkΔ, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (hs A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
-  obtain ⟨dd, hdd, ι, hι, hod, hexec⟩ := hex
+  have hinit := step_init (keymask_kindSound a A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  obtain ⟨dd, v, ι, hdd, -, -, hι, hod, hexec, -, -⟩ := hpre
   cases hdd
   have hch := claimX_chans rfl (by rw [hkind]; exact ⟨_, rfl, rfl⟩) he
   refine ⟨by simpa using hinit, ?_⟩
@@ -300,59 +269,60 @@ theorem rope_sub (base : ℝ) (t h : ℕ) (x y : Fin (h + h) → ℝ) (c : Fin (
     Ops.rope base t h y c - Ops.rope base t h x c = Ops.rope base t h (fun j => y j - x j) c := by
   simpa using (rope_rotation_identity_holds base t h x fun j => y j - x j).2 c
 
-/-- **`rope` at step t**, executed as `Ops.rope` of blocks at fixed positions at init and at step t, order `k ≥ 2`:
-    the change is rotated too (linearity), each pair keeping its squared norm, so its k-th moment is within
-    `[2^(1 − k/2), 2^(k/2 − 1)]` times the input's (exact at `k = 2`): constants `(2^(k/2−1) hi_Δ, 2^(1−k/2) lo_Δ,
-    N0_Δ)` at the rule's channels (`ROPE_ROTATION` of the change). -/
-theorem rope_stepKindSound (pre : Precond Ω) : StepKindSound "rope" (Pre.ropeStep pre) := by
+/-- **`rope` at step t**, executed as `Ops.rope` of rows at fixed positions (`Pre.ropeRows`) at init and at step t,
+    order `k ≥ 2`: the change is rotated too (linearity), each pair keeping its squared norm, so its k-th moment is
+    within `[2^(1 − k/2), 2^(k/2 − 1)]` times the input's (exact at `k = 2`): constants `(2^(k/2−1) hi_Δ,
+    2^(1−k/2) lo_Δ, N0_Δ)` at the rule's channels (`ROPE_ROTATION` of the change); the init part from
+    `rope_kindSound`. -/
+theorem rope_stepKindSound : StepKindSound "rope" (Pre.ropeStep (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind
-    ⟨⟨j, ⟨td, t0, tt⟩, rfl, ⟨hs, hpre, hex⟩, hexT, hκΔ, hneeds, hpos⟩, hk2, hmeas⟩ - - cs c hcs hm hc
+    ⟨⟨j, ⟨td, t0, tt⟩, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩, hk2, hmeas⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord0, he, hfr, hkΔ, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (hs A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
-  obtain ⟨P, h, pos, base, hdd, rfl, hexec⟩ := hex
-  cases hdd
+  have hinit := step_init (rope_kindSound A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  obtain ⟨v, P, h, ix, base, pos, hdd, -, -, hexec, -, -⟩ := hpre
+  simp only [List.cons.injEq, and_true] at hdd
+  subst hdd
   have hch := claimX_chans rfl (by rw [hkind]; exact ⟨_, rfl, rfl⟩) he
   refine ⟨by simpa using hinit, ?_⟩
   rw [hκΔ] at hkΔ
   cases hkΔ
-  set t' : Tensor Ω :=
-    ⟨fun N => P N * (h N + h N), fun N ω => n.exec N ω [t0 N ω], fun N ω => n.execT U N ω [tt N ω]⟩
+  set t' : Tensor Ω := ⟨td, fun N ω => n.exec N ω [t0 N ω], fun N ω => n.execT U N ω [tt N ω]⟩
   set blk : ∀ N, Ω → Fin (P N) → Fin (h N + h N) → ℝ := fun N ω p c =>
-    tt N ω (finProdFinEquiv (p, c)) - t0 N ω (finProdFinEquiv (p, c))
+    tt N ω ((ix N).symm (p, c)) - t0 N ω ((ix N).symm (p, c))
   have hform : ∀ k N ω, dmom k t' N ω = (∑ q : Fin (P N) × Fin (h N + h N),
-      |Ops.rope base (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k) / (P N * (h N + h N) : ℕ) := fun k N ω => by
+      |Ops.rope (base N) (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k) / td N := fun k N ω => by
     simp only [t', dmom, hexT, hexec, List.headD_cons]
     rw [Finset.sum_range]
     simp only [Fin.is_lt, dite_true, Fin.eta, rope_sub]
-    exact congrArg (· / _) (finProdFinEquiv.symm.sum_comp
-      fun q => |Ops.rope base (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k)
-  have hin : ∀ k N ω, dmom k ⟨fun N => P N * (h N + h N), t0, tt⟩ N ω =
-      (∑ q : Fin (P N) × Fin (h N + h N), |blk N ω q.1 q.2| ^ k) / (P N * (h N + h N) : ℕ) := fun k N ω => by
+    exact congrArg (· / _) ((ix N).sum_comp
+      fun q => |Ops.rope (base N) (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k)
+  have hin : ∀ k N ω, dmom k ⟨td, t0, tt⟩ N ω =
+      (∑ q : Fin (P N) × Fin (h N + h N), |blk N ω q.1 q.2| ^ k) / td N := fun k N ω => by
     simp only [dmom]
     rw [Finset.sum_range]
-    exact congrArg (· / _) (finProdFinEquiv.sum_comp fun i => |tt N ω i - t0 N ω i| ^ k).symm
+    exact congrArg (· / _) ((ix N).symm.sum_comp fun i => |tt N ω i - t0 N ω i| ^ k).symm
   have hpair : ∀ k : ℕ, 2 ≤ k → ∀ N ω,
-      ∑ q : Fin (P N) × Fin (h N + h N), |Ops.rope base (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k ≤
+      ∑ q : Fin (P N) × Fin (h N + h N), |Ops.rope (base N) (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k ≤
         2 ^ ((k : ℝ) / 2 - 1) * ∑ q : Fin (P N) × Fin (h N + h N), |blk N ω q.1 q.2| ^ k ∧
       ∑ q : Fin (P N) × Fin (h N + h N), |blk N ω q.1 q.2| ^ k ≤
         2 ^ ((k : ℝ) / 2 - 1) * ∑ q : Fin (P N) × Fin (h N + h N),
-          |Ops.rope base (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k := fun k hk N ω => by
+          |Ops.rope (base N) (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k := fun k hk N ω => by
     simp only [Fintype.sum_prod_type]
     rw [Finset.mul_sum, Finset.mul_sum]
-    exact ⟨Finset.sum_le_sum fun p _ => (rope_pow_sum base _ _ hk _).1,
-      Finset.sum_le_sum fun p _ => (rope_pow_sum base _ _ hk _).2⟩
+    exact ⟨Finset.sum_le_sum fun p _ => (rope_pow_sum (base N) _ _ hk _).1,
+      Finset.sum_le_sum fun p _ => (rope_pow_sum (base N) _ _ hk _).2⟩
   have hup : ∀ k : ℕ, 2 ≤ k → ∀ N ω,
-      dmom k t' N ω ≤ 2 ^ ((k : ℝ) / 2 - 1) * dmom k ⟨fun N => P N * (h N + h N), t0, tt⟩ N ω :=
+      dmom k t' N ω ≤ 2 ^ ((k : ℝ) / 2 - 1) * dmom k ⟨td, t0, tt⟩ N ω :=
     fun k hk N ω => by
       rw [hform, hin, ← mul_div_assoc]
       exact div_le_div_of_nonneg_right (hpair k hk N ω).1 (Nat.cast_nonneg _)
   have hdown : ∀ k : ℕ, 2 ≤ k → ∀ N ω,
-      2 ^ (1 - (k : ℝ) / 2) * dmom k ⟨fun N => P N * (h N + h N), t0, tt⟩ N ω ≤ dmom k t' N ω :=
+      2 ^ (1 - (k : ℝ) / 2) * dmom k ⟨td, t0, tt⟩ N ω ≤ dmom k t' N ω :=
     fun k hk N ω => by
       rw [hform, hin, ← mul_div_assoc]
       refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg _)
       calc _ ≤ 2 ^ (1 - (k : ℝ) / 2) * (2 ^ ((k : ℝ) / 2 - 1) * ∑ q : Fin (P N) × Fin (h N + h N),
-            |Ops.rope base (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k) :=
+            |Ops.rope (base N) (pos N q.1) (h N) (blk N ω q.1) q.2| ^ k) :=
           mul_le_mul_of_nonneg_left (hpair k hk N ω).2 (by positivity)
         _ = _ := by
           rw [← mul_assoc, ← Real.rpow_add two_pos, show 1 - (k : ℝ) / 2 + ((k : ℝ) / 2 - 1) = 0 by ring,
@@ -371,11 +341,10 @@ theorem rope_stepKindSound (pre : Precond Ω) : StepKindSound "rope" (Pre.ropeSt
   · change AEStronglyMeasurable (dmom c0.2.order t' N) μ
     rw [show dmom c0.2.order t' N = _ from funext (hform _ N)]
     refine (Measurable.div_const (Finset.measurable_sum _ fun q _ => ?_) _).aestronglyMeasurable
-    obtain ⟨e', f', α, β, hc⟩ := rope_coord_form base (pos N q.1) (h N) q.2
-    simp_rw [hc]
-    have hm : ∀ c, Measurable fun ω => blk N ω q.1 c := fun c =>
-      (measurable_pi_apply (finProdFinEquiv (q.1, c))).comp (hΔ N)
-    exact (continuous_abs.measurable.comp (((hm e').const_mul α).add ((hm f').const_mul β))).pow_const _
+    have hm : Measurable fun ω => blk N ω q.1 := measurable_pi_iff.mpr fun c =>
+      (measurable_pi_apply ((ix N).symm (q.1, c))).comp (hΔ N)
+    exact (continuous_abs.measurable.comp
+      ((continuous_rope (base N) (pos N q.1) (h N) q.2).measurable.comp hm)).pow_const _
   · rw [chanSum_shift _ 0 (fun e => by simp) hord.symm hch (by linarith)]
     simp
 
@@ -385,24 +354,24 @@ section rule
 
 variable {op : OpInfo} {p : Option ParamScales} {ctx : Ctx}
 
-theorem concat_delta (hk : op.kind = "concat") {sa sb : Exp} (hs : op.inputSizes = [sa, sb])
-    (hT : sa.max sb = sa ∨ sa.max sb = sb) (xs : List Exp) (a b : Option Exp) (q : Option ParamScales) (c : Ctx) :
-    delta op xs [a, b] q c = pure ((a.map (concatTerm · sa (sa.max sb))).toList ++
-      (b.map (concatTerm · sb (sa.max sb))).toList) := by
+/-- The engine's change rule of two-part `concat` (CONCAT_FORWARD of each changed part): part `i`'s channels shifted
+    to `a + s_i/2 − tot/2`. -/
+theorem concat_delta (hk : op.kind = "concat") {sa sb tot : Exp} (hs : op.inputSizes = [sa, sb])
+    (htot : dominantInputSize op = pure tot) (xs : List Exp) (a b : Option Exp) (q : Option ParamScales) (c : Ctx) :
+    delta op xs [a, b] q c = pure ((a.map (concatTerm · sa tot)).toList ++ (b.map (concatTerm · sb tot)).toList) := by
   funext st
   rcases a with _ | a <;> rcases b with _ | b <;>
-    simp [delta, hk, hs, hT, RuleSet.runDelta, eval, nth, need, evalArgs, claimTerms, List.range', maxList,
-      combinations, Claim.present, Claim.exponent, Claim.termValue, Claims.CONCAT_FORWARD, dominantInputSize, maxOf,
-      Env.itemRead, Env.var, Env.currentItem, concatTerm] <;> norm_num
+    simp [delta, hk, hs, htot, RuleSet.runDelta, eval, nth, need, evalArgs, claimTerms, List.range', combinations, Claim.present, Claim.exponent, Claim.termValue, Claims.CONCAT_FORWARD, Env.itemRead, Env.var,
+      Env.currentItem, concatTerm] <;> norm_num
 
-theorem concat_deltaChannels (hk : op.kind = "concat") {sa sb : Exp} (hs : op.inputSizes = [sa, sb])
-    (hT : sa.max sb = sa ∨ sa.max sb = sb) (xs : List Exp) (a1 b1 a2 b2 a3 b3 a4 b4 : Option Exp) :
+theorem concat_deltaChannels (hk : op.kind = "concat") {sa sb tot : Exp} (hs : op.inputSizes = [sa, sb])
+    (htot : dominantInputSize op = pure tot) (xs : List Exp) (a1 b1 a2 b2 a3 b3 a4 b4 : Option Exp) :
     (deltaChannels op xs [a1, b1] [a2, b2] [a3, b3] [a4, b4] p ctx).run {} =
-      .ok ((((a1.map (concatTerm · sa (sa.max sb))).toList ++ (b1.map (concatTerm · sb (sa.max sb))).toList),
-        ((a2.map (concatTerm · sa (sa.max sb))).toList ++ (b2.map (concatTerm · sb (sa.max sb))).toList),
-        ((a3.map (concatTerm · sa (sa.max sb))).toList ++ (b3.map (concatTerm · sb (sa.max sb))).toList),
-        ((a4.map (concatTerm · sa (sa.max sb))).toList ++ (b4.map (concatTerm · sb (sa.max sb))).toList)), {}) := by
-  simp [deltaChannels, concat_delta hk hs hT]
+      .ok ((((a1.map (concatTerm · sa tot)).toList ++ (b1.map (concatTerm · sb tot)).toList),
+        ((a2.map (concatTerm · sa tot)).toList ++ (b2.map (concatTerm · sb tot)).toList),
+        ((a3.map (concatTerm · sa tot)).toList ++ (b3.map (concatTerm · sb tot)).toList),
+        ((a4.map (concatTerm · sa tot)).toList ++ (b4.map (concatTerm · sb tot)).toList)), {}) := by
+  simp [deltaChannels, concat_delta hk hs htot]
   rfl
 
 end rule
@@ -526,16 +495,38 @@ theorem share_bounds {m M c C c' C' Ns NT : ℝ} (hm : c * Ns ≤ m) (hm' : m �
   · rw [div_mul_div_comm, div_le_div_iff₀ (mul_pos hC' hNT) hMp]
     nlinarith [mul_le_mul hm hM' hMp.le h0m]
 
-/-- **Two-part `concat` at step t**, executed as `Ops.concat2` at init and at step t: exactly
-    `dmom_k(Δ) = (m_a dmom_k(Δ_a) + m_b dmom_k(Δ_b)) / (m_a + m_b)`; part `i`'s share is `[c_i/C_t, C_i/c_t]
-    N^(s_i − t)` and the rule (`CONCAT_FORWARD` of the change) scales its channels by `N^(k (s_i − t)/2)`, the same
-    when `k = 2` or `s_i = t` (the precondition). Upper `(Ca hi_a⁺ + Cb hi_b⁺)/ct` (each channel's max dominates
-    either part's term); lower `ca lo_a / Ct` when only `a` changes (the output's channels are `a`'s, shifted), and
-    symmetrically; none when both change. -/
-theorem concat_stepKindSound (pre : Precond Ω) (C : Pre.ConcatConsts) :
-    StepKindSound "concat" (Pre.concatStep pre C) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨ja, ta, jb, tb, sa, sb, rfl, ⟨hs, hpre, hex⟩, hsz, hT, hoa, hob, hca,
-    hcb, hct, hC, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
+omit [MeasurableSpace Ω] in
+/-- Two parts concatenated (`catExec`) through a bijection: a sum over the output's entries of `F` of two such
+    concatenations is the parts' sums. -/
+theorem sum_catExec_two {pa pb : CatPart} {od : ℝ → ℕ}
+    {σ : ∀ N, Fin (od N) → Fin ((([pa, pb].map (·.d)).map (· N)).sum)} (hσ : ∀ N, Function.Bijective (σ N)) (N : ℝ)
+    (ω : Ω) (x0 x1 y0 y1 : ℕ → ℝ) (F : ℝ → ℝ → ℝ) :
+    ∑ i ∈ Finset.range (od N), F (catExec ([pa, pb].map (·.d)) od σ N ω [x0, x1] i)
+      (catExec ([pa, pb].map (·.d)) od σ N ω [y0, y1] i) =
+      ∑ j ∈ Finset.range (pa.d N), F (x0 j) (y0 j) + ∑ j ∈ Finset.range (pb.d N), F (x1 j) (y1 j) := by
+  rw [Finset.sum_range]
+  simp only [catExec, Fin.is_lt, dite_true, Fin.eta]
+  refine (Equiv.sum_comp (Equiv.ofBijective _ (hσ N))
+    fun t => F (catN _ [x0, x1] t) (catN _ [y0, y1] t)).trans ?_
+  show ∑ t : Fin (pa.d N + (pb.d N + 0)),
+    F (Ops.concat2 (fun t : Fin (pa.d N) => x0 t) (Ops.concat2 (n := 0) (fun t : Fin (pb.d N) => x1 t) (catN [] [])) t)
+      (Ops.concat2 (fun t : Fin (pa.d N) => y0 t) (Ops.concat2 (n := 0) (fun t : Fin (pb.d N) => y1 t) (catN [] [])) t)
+    = _
+  rw [Fin.sum_univ_add, Finset.sum_range, Finset.sum_range]
+  simp only [Ops.concat2, Fin.addCases_left, Fin.addCases_right]
+  exact congrArg₂ (· + ·) rfl (Finset.sum_congr rfl fun x _ =>
+    congrArg₂ F (Fin.addCases_left (n := 0) x) (Fin.addCases_left (n := 0) x))
+
+/-- **Two-part `concat` at step t**, executed as the concatenation of `Pre.concatParts` at init and at step t: exactly
+    `dmom_k(Δ) = (m_a dmom_k(Δ_a) + m_b dmom_k(Δ_b)) / d`; part `i`'s share is `[c_i/Ct, C_i/ct] N^(s_i − tot)` (the
+    init precondition's size bounds) and the rule (`CONCAT_FORWARD` of the change) scales its channels by
+    `N^(k (s_i − tot)/2)`, the same when `k = 2` or `s_i = tot` (the precondition). Upper `(C_a hi_a⁺ + C_b hi_b⁺)/ct`
+    (each channel's max dominates either part's term); lower `c_a lo_a / Ct` when only `a` changes (the output's
+    channels are `a`'s, shifted), and symmetrically; none when both change. The init part from `concat_kindSound`. -/
+theorem concat_stepKindSound (pa pb : CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
+    StepKindSound "concat" (Pre.concatStep pa pb tot ct Ct N0 (Ω := Ω)) := by
+  rintro A r hr asm S d n μ U ins od hkind ⟨ja, ta, jb, tb, rfl, hpre, hoa, hob, hexT, hκΔ, hneeds, hpos⟩ - -
+    cs c hcs hm hc
   obtain ⟨a, b, rfl, h0a, h0b⟩ : ∃ a b, cs = [a, b] ∧ StepConc A r asm S μ ta (.ok a) ∧
       StepConc A r asm S μ tb (.ok b) := by
     cases hcs with
@@ -543,21 +534,32 @@ theorem concat_stepKindSound (pre : Precond Ω) (C : Pre.ConcatConsts) :
       | cons h3 h4 => cases h4; exact ⟨_, _, rfl, h1, h3⟩
   have hord := order_of_missing hm
   obtain ⟨f, ch, κ, he, hfr, hk, rfl⟩ := stepCertify_eq hc
-  have hinit := step_init_list (ins := [(ja, ta), (jb, tb)]) (hs A r hr asm S n.toNode μ _ od hkind hpre) hcs hfr he
-  obtain ⟨ma, mb, hdd, rfl, hexec⟩ := hex
-  simp only [List.cons.injEq, and_true] at hdd
-  obtain ⟨rfl, rfl⟩ := hdd
+  have hinit := step_init_list (ins := [(ja, ta), (jb, tb)])
+    (concat_kindSound [pa, pb] tot ct Ct N0 A r hr asm S n.toNode μ _ od hkind hpre) hcs hfr he
+  obtain ⟨σ, hdd, -, hsz, htot, hσ, hexec, -, -, -, hct, hc0, hbd⟩ := hpre
+  simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hdd hsz
+  obtain ⟨hda, hdb⟩ := hdd
+  have hca : 0 < pa.c := hc0 pa (by simp)
+  have hcb : 0 < pb.c := hc0 pb (by simp)
+  have hod : ∀ N, (od N : ℝ) = ta.dim N + tb.dim N := fun N => by
+    have h := catExec_size hσ N
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero] at h
+    rw [h, hda, hdb]
+    push_cast
+    rfl
   obtain ⟨-, tS, tL, tP, tG, de, hdc, rfl⟩ := changeNode_some he
   simp only [List.map_cons, List.map_nil, StepCert.val] at hdc
-  rw [concat_deltaChannels hkind hsz hT] at hdc
+  rw [concat_deltaChannels hkind hsz htot] at hdc
   simp only [Except.ok.injEq, Prod.mk.injEq] at hdc
   obtain ⟨⟨rfl, rfl, rfl, rfl⟩, -⟩ := hdc
   rw [hκΔ] at hk
   cases hk
   refine ⟨by simpa using hinit, fun hasm => ?_⟩
   set k := n.order
-  set T := sa.max sb
-  set t' : Tensor Ω := ⟨fun N => ta.dim N + tb.dim N,
+  set T := tot
+  set sa := pa.s
+  set sb := pb.s
+  set t' : Tensor Ω := ⟨od,
     fun N ω => n.exec N ω ([(ja, ta), (jb, tb)].map (·.2.v0 N ω)),
     fun N ω => n.execT U N ω ([(ja, ta), (jb, tb)].map (·.2.vt N ω))⟩
   have hst : ∀ x ∈ [a, b], ∀ s ∈ x.2.stated, asm s := fun x hx s hs => hasm s (by
@@ -569,15 +571,10 @@ theorem concat_stepKindSound (pre : Precond Ω) (C : Pre.ConcatConsts) :
   -- the exact moment of the concatenation
   have hout : ∀ N ω, dmom k t' N ω = (ta.dim N : ℝ) / (ta.dim N + tb.dim N) * dmom k ta N ω +
       (tb.dim N : ℝ) / (ta.dim N + tb.dim N) * dmom k tb N ω := fun N ω => by
+    have hs := sum_catExec_two hσ N ω (ta.vt N ω) (tb.vt N ω) (ta.v0 N ω) (tb.v0 N ω) fun y x => |y - x| ^ k
+    rw [← hda, ← hdb] at hs
     simp only [t', dmom, hexT, hexec, List.map_cons, List.map_nil]
-    rw [Finset.sum_range (n := ta.dim N + tb.dim N)]
-    simp only [Fin.is_lt, dite_true, Fin.eta, Fin.sum_univ_add, Ops.concat2, Fin.addCases_left,
-      Fin.addCases_right, List.getD_cons_zero, List.getD_cons_succ]
-    rw [← Finset.sum_range fun i => |ta.vt N ω i - ta.v0 N ω i| ^ k,
-      ← Finset.sum_range fun i => |tb.vt N ω i - tb.v0 N ω i| ^ k, div_mul_eq_mul_div, div_mul_eq_mul_div,
-      mul_sum_div, mul_sum_div, ← add_div]
-    push_cast
-    rfl
+    rw [hs, ← hod, div_mul_eq_mul_div, div_mul_eq_mul_div, mul_sum_div, mul_sum_div, ← add_div]
   -- the rule's channels: each part's scaled by `N^(s − T)`, as the rule's shift by `(s − T)/2` at order `k`
   have hshift : ∀ s, (k = 2 ∨ val A r s = val A r T) → ∀ N : ℝ, 0 < N → ∀ e,
       N ^ val A r s / N ^ val A r T * N ^ ((k : ℝ) * val A r e) =
@@ -631,14 +628,24 @@ theorem concat_stepKindSound (pre : Precond Ω) (C : Pre.ConcatConsts) :
     have h := chanW_map (A := A) (r := r) (k := k) (g := g') (hshift sb hob N (by linarith))
     rw [hSO, chanSum_eq]
     simp only [h1, h2, h3, h4, Option.map_none, Option.toList_none, List.nil_append, h, mul_add]
-  -- the size constants' signs
-  obtain ⟨hca1, hCa1, hcb1, hCb1, hct1, hCt1⟩ := hC _ (le_max_left 1 C.N0) (le_max_right _ _)
-  have hN1 : (0 : ℝ) < max 1 C.N0 := lt_of_lt_of_le one_pos (le_max_left _ _)
-  have hCa : 0 ≤ C.Ca := nonneg_of_mul_nonneg_left
+  -- the size bounds, from the init precondition
+  have hC : ∀ N : ℝ, 1 ≤ N → N0 ≤ N →
+      pa.c * N ^ val A r sa ≤ ta.dim N ∧ (ta.dim N : ℝ) ≤ pa.C * N ^ val A r sa ∧
+      pb.c * N ^ val A r sb ≤ tb.dim N ∧ (tb.dim N : ℝ) ≤ pb.C * N ^ val A r sb ∧
+      ct * N ^ val A r T ≤ ta.dim N + tb.dim N ∧ (ta.dim N + tb.dim N : ℝ) ≤ Ct * N ^ val A r T :=
+    fun N hN hN0 => by
+    obtain ⟨-, h1, h2, hq⟩ := hbd N hN hN0
+    obtain ⟨ha1, ha2⟩ := hq pa (by simp)
+    obtain ⟨hb1, hb2⟩ := hq pb (by simp)
+    rw [← hod, hda, hdb]
+    exact ⟨ha1, ha2, hb1, hb2, h1, h2⟩
+  obtain ⟨hca1, hCa1, hcb1, hCb1, hct1, hCt1⟩ := hC _ (le_max_left 1 N0) (le_max_right _ _)
+  have hN1 : (0 : ℝ) < max 1 N0 := lt_of_lt_of_le one_pos (le_max_left _ _)
+  have hCa : 0 ≤ pa.C := nonneg_of_mul_nonneg_left
     ((mul_nonneg hca.le (Real.rpow_nonneg hN1.le _)).trans (hca1.trans hCa1)) (Real.rpow_pos_of_pos hN1 _)
-  have hCb : 0 ≤ C.Cb := nonneg_of_mul_nonneg_left
+  have hCb : 0 ≤ pb.C := nonneg_of_mul_nonneg_left
     ((mul_nonneg hcb.le (Real.rpow_nonneg hN1.le _)).trans (hcb1.trans hCb1)) (Real.rpow_pos_of_pos hN1 _)
-  have hCt : 0 < C.Ct := pos_of_mul_pos_left
+  have hCt : 0 < Ct := pos_of_mul_pos_left
     ((mul_pos hct (Real.rpow_pos_of_pos hN1 _)).trans_le (hct1.trans hCt1)) (Real.rpow_nonneg hN1.le _)
   have hcs : ∀ N hi lo N0 st, chanSum A r ⟨(maxList ((a.2.chans.1.map g).toList ++ (b.2.chans.1.map g').toList),
       maxList ((a.2.chans.2.1.map g).toList ++ (b.2.chans.2.1.map g').toList),
@@ -658,12 +665,12 @@ theorem concat_stepKindSound (pre : Precond Ω) (C : Pre.ConcatConsts) :
       exact mul_pos (div_pos hcb hCt) (lob lb hlb)
   have hNa : a.2.N0 ≤ N := (le_max_left _ _).trans ((le_max_left _ _).trans hN')
   have hNb : b.2.N0 ≤ N := (le_max_right _ _).trans ((le_max_left _ _).trans hN')
-  have hNC : C.N0 ≤ N := (le_max_right _ _).trans hN'
+  have hNC : N0 ≤ N := (le_max_right _ _).trans hN'
   have hNp : 0 < N := by linarith
   obtain ⟨hma, hMa, hmb, hMb, hmt, hMt⟩ := hC N hN hNC
   have hsa := share_bounds hma hMa hmt hMt hca.le hct (Real.rpow_pos_of_pos hNp _) (Real.rpow_pos_of_pos hNp _)
-  have hsb : (tb.dim N : ℝ) / (ta.dim N + tb.dim N) ≤ C.Cb / C.ct * (N ^ val A r sb / N ^ val A r T) ∧
-      C.cb / C.Ct * (N ^ val A r sb / N ^ val A r T) ≤ (tb.dim N : ℝ) / (ta.dim N + tb.dim N) :=
+  have hsb : (tb.dim N : ℝ) / (ta.dim N + tb.dim N) ≤ pb.C / ct * (N ^ val A r sb / N ^ val A r T) ∧
+      pb.c / Ct * (N ^ val A r sb / N ^ val A r T) ≤ (tb.dim N : ℝ) / (ta.dim N + tb.dim N) :=
     share_bounds hmb hMb hmt hMt hcb.le hct (Real.rpow_pos_of_pos hNp _) (Real.rpow_pos_of_pos hNp _)
   have hEa0 : 0 ≤ ∫ ω, dmom k ta N ω ∂μ := integral_nonneg fun ω => dmom_nonneg k ta N ω
   have hEb0 : 0 ≤ ∫ ω, dmom k tb N ω ∂μ := integral_nonneg fun ω => dmom_nonneg k tb N ω
@@ -679,273 +686,211 @@ theorem concat_stepKindSound (pre : Precond Ω) (C : Pre.ConcatConsts) :
   rw [hE, hcs]
   refine ⟨?_, fun l hl => ?_⟩
   · have hpa : (ta.dim N : ℝ) / (ta.dim N + tb.dim N) * ∫ ω, dmom k ta N ω ∂μ ≤
-        C.Ca * max a.2.hi 0 / C.ct * SO N :=
-      calc _ ≤ C.Ca / C.ct * (N ^ val A r sa / N ^ val A r T) * (max a.2.hi 0 * chanSum A r { a.2 with order := k } N) :=
+        pa.C * max a.2.hi 0 / ct * SO N :=
+      calc _ ≤ pa.C / ct * (N ^ val A r sa / N ^ val A r T) * (max a.2.hi 0 * chanSum A r { a.2 with order := k } N) :=
             mul_le_mul hsa.1 (hua.trans (mul_le_mul_of_nonneg_right (le_max_left _ _) hSa0)) hEa0
               (mul_nonneg (div_nonneg hCa hct.le) (hFpos sa N hN))
-        _ = C.Ca * max a.2.hi 0 / C.ct * (N ^ val A r sa / N ^ val A r T * chanSum A r { a.2 with order := k } N) := by
+        _ = pa.C * max a.2.hi 0 / ct * (N ^ val A r sa / N ^ val A r T * chanSum A r { a.2 with order := k } N) := by
             ring
         _ ≤ _ := mul_le_mul_of_nonneg_left (hSa N hN) (div_nonneg (mul_nonneg hCa (le_max_right _ _)) hct.le)
     have hpb : (tb.dim N : ℝ) / (ta.dim N + tb.dim N) * ∫ ω, dmom k tb N ω ∂μ ≤
-        C.Cb * max b.2.hi 0 / C.ct * SO N :=
-      calc _ ≤ C.Cb / C.ct * (N ^ val A r sb / N ^ val A r T) * (max b.2.hi 0 * chanSum A r { b.2 with order := k } N) :=
+        pb.C * max b.2.hi 0 / ct * SO N :=
+      calc _ ≤ pb.C / ct * (N ^ val A r sb / N ^ val A r T) * (max b.2.hi 0 * chanSum A r { b.2 with order := k } N) :=
             mul_le_mul hsb.1 (hub.trans (mul_le_mul_of_nonneg_right (le_max_left _ _) hSb0)) hEb0
               (mul_nonneg (div_nonneg hCb hct.le) (hFpos sb N hN))
-        _ = C.Cb * max b.2.hi 0 / C.ct * (N ^ val A r sb / N ^ val A r T * chanSum A r { b.2 with order := k } N) := by
+        _ = pb.C * max b.2.hi 0 / ct * (N ^ val A r sb / N ^ val A r T * chanSum A r { b.2 with order := k } N) := by
             ring
         _ ≤ _ := mul_le_mul_of_nonneg_left (hSb N hN) (div_nonneg (mul_nonneg hCb (le_max_right _ _)) hct.le)
-    calc _ ≤ C.Ca * max a.2.hi 0 / C.ct * SO N + C.Cb * max b.2.hi 0 / C.ct * SO N := add_le_add hpa hpb
+    calc _ ≤ pa.C * max a.2.hi 0 / ct * SO N + pb.C * max b.2.hi 0 / ct * SO N := add_le_add hpa hpb
       _ = _ := by ring
   have hwa : ∀ x : ℝ, 0 ≤ x → 0 ≤ (tb.dim N : ℝ) / (ta.dim N + tb.dim N) * x := fun x hx => by positivity
   have hwb : ∀ x : ℝ, 0 ≤ x → 0 ≤ (ta.dim N : ℝ) / (ta.dim N + tb.dim N) * x := fun x hx => by positivity
   split_ifs at hl with h1 h2 h3
   · obtain ⟨la, hla', rfl⟩ := Option.map_eq_some_iff.mp hl
     rw [hSa_eq (by simpa using h2) N hN]
-    calc C.ca / C.Ct * la * (N ^ val A r sa / N ^ val A r T * chanSum A r { a.2 with order := k } N) =
-          C.ca / C.Ct * (N ^ val A r sa / N ^ val A r T) * (la * chanSum A r { a.2 with order := k } N) := by ring
+    calc pa.c / Ct * la * (N ^ val A r sa / N ^ val A r T * chanSum A r { a.2 with order := k } N) =
+          pa.c / Ct * (N ^ val A r sa / N ^ val A r T) * (la * chanSum A r { a.2 with order := k } N) := by ring
       _ ≤ _ := mul_le_mul hsa.2 (hla la hla') (mul_nonneg (loa la hla').le hSa0) (by positivity)
       _ ≤ _ := le_add_of_nonneg_right (hwa _ hEb0)
   · obtain ⟨lb, hlb', rfl⟩ := Option.map_eq_some_iff.mp hl
     rw [hSb_eq (by simpa using h3) N hN]
-    calc C.cb / C.Ct * lb * (N ^ val A r sb / N ^ val A r T * chanSum A r { b.2 with order := k } N) =
-          C.cb / C.Ct * (N ^ val A r sb / N ^ val A r T) * (lb * chanSum A r { b.2 with order := k } N) := by ring
+    calc pb.c / Ct * lb * (N ^ val A r sb / N ^ val A r T * chanSum A r { b.2 with order := k } N) =
+          pb.c / Ct * (N ^ val A r sb / N ^ val A r T) * (lb * chanSum A r { b.2 with order := k } N) := by ring
       _ ≤ _ := mul_le_mul hsb.2 (hlb lb hlb') (mul_nonneg (lob lb hlb').le hSb0) (by positivity)
       _ ≤ _ := le_add_of_nonneg_left (hwb _ hEa0)
 
 /-! ### Non-vacuity -/
 
-/-- The init local soundness as a precondition, sound for every kind: the witnesses' `pre`. -/
-def localPre : Precond Ω := fun A r asm S n μ ins od => n.LocalSound A r asm S μ ins od
+section witness
 
-theorem localPre_sound (k : String) : KindSound k (localPre (Ω := Ω)) := fun _ _ _ _ _ _ _ _ _ _ h => h
+variable (A : Finset String) (r : String → ℝ) (asm : String → Prop) (S : String → ℝ → MeasurableSpace Ω)
+  (μ : Measure Ω) [IsProbabilityMeasure μ] (d : UpdateDecl) (U : Update Ω)
 
-/-- A node whose output is zero on the inputs, with constants `(0, none, 0)` and no law, is locally sound. -/
-theorem localSound_zeroOut {n : Node Ω} {μ : Measure Ω} {ins : Inputs Ω} {od : ℝ → ℕ}
-    (hκ : n.κ = fun _ => (0, none, 0)) (hlaw : n.law = fun _ => {})
-    (hz : ∀ N ω, n.exec N ω (ins.vals.map (· N ω)) = fun _ => 0) : n.LocalSound A r asm S μ ins od := by
-  intro cs c _ hc
-  unfold Node.certify at hc
-  split at hc
-  · obtain ⟨e, -, rfl⟩ := Option.map_eq_some_iff.mp hc
-    rw [show (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N (_ : Ω) (_ : ℕ) => (0 : ℝ) from
-      funext fun N => funext (hz N)]
-    refine ⟨fun _ => ⟨fun N _ => by simp [ms], fun l h => by simp [Cert.of, hκ] at h, fun N _ _ => ?_⟩,
-      fun _ => ⟨by simpa [Cert.of, hlaw] using lawHolds_unknown μ od _ _ _, ?_, fun _ _ => measurable_const⟩⟩
-    · exact ⟨by simp [ems, ms, Cert.of, hκ], fun l h => by simp [Cert.of, hκ] at h⟩
-    · cases hd : n.deps cs with
-      | none => simp [Cert.of, DepsHold]
-      | some D => simpa [Cert.of, hd] using depsHold_const S od D fun _ _ => 0
-  · simp at hc
+/-- The witness input of `m` entries: `1` at init, at step t `2` when changed (`b`), else `1`. -/
+abbrev onesStep (m : ℕ) (b : Bool) : Tensor Ω := ⟨fun _ => m, fun _ _ _ => 1, fun _ _ _ => if b then 2 else 1⟩
 
-/-- The witness input of two entries: `0` at init and `1` at step t. -/
-abbrev pairStep : Tensor Ω := ⟨fun _ => 2, fun _ _ _ => 0, fun _ _ _ => 1⟩
+/-- Its certificate: init O(1), exact; change of order 2, exact, one shared O(1) channel when changed, none
+    otherwise. -/
+noncomputable def onesStepCert (b : Bool) : StepCert :=
+  (⟨one, 1, some 1, 1, [], {}, some []⟩, ⟨(if b then some one else none, none, none, none), 2, 1, some 1, 1, []⟩)
 
-theorem pairStep_conc (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) [IsProbabilityMeasure μ] :
-    StepConc A r asm S μ pairStep (.ok unitStepCert) := by
-  refine ⟨⟨fun _ => ⟨fun _ _ => by simp [ms], ⟨fun _ h => by simp [unitStepCert] at h,
-    fun N _ _ => ⟨by simp [ems, ms, unitStepCert], fun _ h => by simp [unitStepCert] at h⟩⟩⟩,
-    fun _ => ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S _ [] fun _ _ => 0,
-      fun _ _ => measurable_const (a := fun _ => (0 : ℝ))⟩⟩,
-    fun _ => ⟨fun N _ _ => ?_, fun l h => ?_, fun N _ _ => ?_⟩⟩
-  · rw [show dmom unitStepCert.2.order pairStep N = fun _ : Ω => (1 : ℝ) from funext fun _ => by
-      simp [dmom, unitStepCert]]
-    exact integrable_const _
-  · simp only [unitStepCert, Option.some.injEq] at h
+theorem onesStep_conc {m : ℕ} (hm : 0 < m) (b : Bool) :
+    StepConc A r asm S μ (onesStep m b) (.ok (onesStepCert b)) := by
+  have hd : (m : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hm.ne'
+  have hdm : ∀ N, dmom 2 (onesStep (Ω := Ω) m b) N = fun _ => if b then 1 else 0 := fun N => by
+    funext ω
+    cases b <;> norm_num [dmom, hd]
+  refine ⟨⟨fun _ => ⟨fun N _ => ?_, fun l h => ?_, fun N _ _ => ⟨?_, fun l h => ?_⟩⟩, fun _ =>
+    ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S _ [] fun _ _ => 1, fun _ _ => measurable_const (a := fun _ => (1 : ℝ))⟩⟩,
+    fun _ => ⟨fun N _ _ => ?_, fun l h => ?_, fun N _ _ => ⟨?_, fun l h => ?_⟩⟩⟩
+  · simp [ms, hd]
+  · simp only [onesStepCert, Option.some.injEq] at h
     simp [← h]
-  · simp [dmom, unitStepCert, chanSum]
+  · simp [ems, ms, hd, onesStepCert]
+  · simp only [onesStepCert, Option.some.injEq] at h
+    simp [← h, ems, ms, hd, onesStepCert]
+  · simp only [onesStepCert, hdm]
+    exact integrable_const _
+  · simp only [onesStepCert, Option.some.injEq] at h
+    simp [← h]
+  · cases b <;> simp [onesStepCert, hdm, chanSum]
+  · simp only [onesStepCert, Option.some.injEq] at h
+    cases b <;> simp [← h, onesStepCert, hdm, chanSum]
 
-/-- `expandStep` holds (two copies of one entry), with a changed input and a certificate. -/
-theorem expand_step_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) [IsProbabilityMeasure μ] (d : UpdateDecl)
-    (U : Update Ω) :
+/-- The changed input's measurability. -/
+theorem onesStep_changeMeas (m : ℕ) (b : Bool) : Pre.ChangeMeas [(0, onesStep (Ω := Ω) m b)] := fun x hx N => by
+  rcases List.mem_singleton.mp hx with rfl
+  exact measurable_pi_iff.mpr fun _ => measurable_const (a := (if b then 2 else 1 : ℝ) - 1)
+
+/-- `expandStep` holds (two copies of an entry `1`, changed to `2`), with a certificate. -/
+theorem expand_step_witness :
     ∃ (n : StepNode Ω) (t : Tensor Ω) (c0 : StepCert), n.op.op.kind = "expand" ∧
-      Pre.expandStep localPre A r asm S d n μ U [(0, t)] (fun N => t.dim N * 2) ∧ c0.2.changed ∧
-      StepConc A r asm S μ t (.ok c0) ∧ n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
+      Pre.expandStep A r asm S d n μ U [(0, t)] (fun _ => 1 * 2) ∧ c0.2.changed ∧ StepConc A r asm S μ t (.ok c0) ∧
+      n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
   let ex : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun _ _ xs i => if h : i < 1 * 2 then
     Ops.expandCopies 2 (fun j : Fin 1 => (xs.headD fun _ => 0) j) (finProdFinEquiv.symm ⟨i, h⟩).1
       (finProdFinEquiv.symm ⟨i, h⟩).2 else 0
   refine ⟨{
-      op := ⟨{ kind := "expand" }, [0], none, {}⟩
-      exec := ex
-      κ := fun _ => (0, none, 0)
-      law := fun _ => {}
-      execT := fun _ => ex
-      order := 2
-      needs := 2
-      κΔ := Pre.passκΔ }, unitStep, unitStepCert, rfl,
-    ⟨0, unitStep, rfl, ⟨localPre_sound _, localSound_zeroOut rfl rfl fun N ω => funext fun i => ?_,
-      _, fun _ => 2, rfl, fun _ => two_pos, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, rfl, unitStep_conc A r asm S μ,
-    ?_, ?_⟩
-  · simp [ex, Ops.expandCopies]
-  · simp [StepNode.missing, StepNode.live, unitStepCert, DCert.changed]
+      op := ⟨{ kind := "expand" }, [0], none, {}⟩, exec := ex, κ := Pre.passκ, law := Pre.passLaw,
+      execT := fun _ => ex, order := 2, needs := 2, κΔ := Pre.passκΔ }, onesStep 1 true, onesStepCert true, rfl,
+    ⟨0, onesStep 1 true, rfl, ⟨_, _, fun _ => 2, fun _ => finProdFinEquiv.symm, rfl, rfl, rfl, fun _ => two_pos, rfl,
+      rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, rfl, onesStep_conc A r asm S μ one_pos true, ?_, ?_⟩
+  · simp [StepNode.missing, StepNode.live, onesStepCert, DCert.changed]
   · simp only [StepNode.certify]
-    exact (by decide : ((changeNode { kind := "expand" } [0] none {}).rule [unitStepCert.val]).isSome)
+    exact (by decide : ((changeNode { kind := "expand" } [0] none {}).rule [(onesStepCert true).val]).isSome)
 
-/-- `zeroStep` holds, with a changed input and a certificate. -/
-theorem zero_step_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) [IsProbabilityMeasure μ] (d : UpdateDecl)
-    (U : Update Ω) :
+/-- `zeroStep` holds, with a certificate. -/
+theorem zero_step_witness :
     ∃ (n : StepNode Ω) (t : Tensor Ω) (c0 : StepCert), n.op.op.kind = "zero" ∧
-      Pre.zeroStep localPre A r asm S d n μ U [(0, t)] t.dim ∧ c0.2.changed ∧
-      StepConc A r asm S μ t (.ok c0) ∧ n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
+      Pre.zeroStep A r asm S d n μ U [(0, t)] t.dim ∧ c0.2.changed ∧ StepConc A r asm S μ t (.ok c0) ∧
+      n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
   refine ⟨{
-      op := ⟨{ kind := "zero" }, [0], none, {}⟩
-      exec := fun _ _ _ _ => 0
-      κ := fun _ => (0, none, 0)
-      law := fun _ => {}
-      execT := fun _ _ _ _ _ => 0
-      order := 2
-      needs := 2
-      κΔ := Pre.zeroκΔ }, unitStep, unitStepCert, rfl,
-    ⟨0, unitStep, rfl, ⟨localPre_sound _, localSound_zeroOut rfl rfl fun _ _ => rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩,
-    rfl, unitStep_conc A r asm S μ, ?_, ?_⟩
-  · simp [StepNode.missing, StepNode.live, unitStepCert, DCert.changed]
+      op := ⟨{ kind := "zero" }, [0], none, {}⟩, exec := fun _ _ _ _ => 0, κ := Pre.zeroκ, law := Pre.zeroLaw,
+      execT := fun _ _ _ _ _ => 0, order := 2, needs := 2, κΔ := Pre.zeroκΔ }, onesStep 1 true, onesStepCert true,
+    rfl, ⟨0, onesStep 1 true, rfl, ⟨_, _, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, rfl,
+    onesStep_conc A r asm S μ one_pos true, ?_, ?_⟩
+  · simp [StepNode.missing, StepNode.live, onesStepCert, DCert.changed]
   · simp only [StepNode.certify]
-    exact (by decide : ((changeNode { kind := "zero" } [0] none {}).rule [unitStepCert.val]).isSome)
+    exact (by decide : ((changeNode { kind := "zero" } [0] none {}).rule [(onesStepCert true).val]).isSome)
 
-/-- `spatialStep` holds (one entry padded by one zero, `ρ = 1/2`), with a changed input and a certificate. -/
-theorem spatial_step_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) [IsProbabilityMeasure μ] (d : UpdateDecl)
-    (U : Update Ω) :
+/-- `spatialStep` holds (an entry `1`, changed to `2`, next to a pad entry `1`: `π = 1/2`, a constant inserted), with
+    a certificate. -/
+theorem spatial_step_witness :
     ∃ (n : StepNode Ω) (t : Tensor Ω) (c0 : StepCert), n.op.op.kind = "spatial_transform" ∧
-      Pre.spatialStep localPre (1 / 2) A r asm S d n μ U [(0, t)] (fun _ => 2) ∧ c0.2.changed ∧
+      Pre.spatialStep (1 / 2) (1 / 2) 1 A r asm S d n μ U [(0, t)] (fun _ => 2) ∧ c0.2.changed ∧
       StepConc A r asm S μ t (.ok c0) ∧ n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
   let ex : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun _ _ xs i => if h : i < 2 then
     Ops.reindex (fun y : Fin 2 => (y : Fin (1 + 1)))
-      (Ops.concat2 (fun t : Fin 1 => (xs.headD fun _ => 0) t) fun _ : Fin 1 => 0) ⟨i, h⟩ else 0
+      (Ops.concat2 (fun t : Fin 1 => (xs.headD fun _ => 0) t) fun _ : Fin 1 => 1) ⟨i, h⟩ else 0
   refine ⟨{
-      op := ⟨{ kind := "spatial_transform" }, [0], none, {}⟩
-      exec := ex
-      κ := fun _ => (0, none, 0)
-      law := fun _ => {}
-      execT := fun _ => ex
-      order := 2
-      needs := 2
-      κΔ := Pre.spatialκΔ (1 / 2) }, unitStep, unitStepCert, rfl,
-    ⟨0, unitStep, rfl, ⟨localPre_sound _, localSound_zeroOut rfl rfl fun N ω => funext fun i => ?_,
-      _, rfl, fun _ => 0, fun _ y => y, fun _ => 1, fun _ j => ?_, by norm_num, fun _ _ => ⟨two_pos, by norm_num⟩,
-      rfl⟩, rfl, rfl, rfl, two_pos⟩, rfl, unitStep_conc A r asm S μ, ?_, ?_⟩
-  · simp only [ex]
-    split_ifs with h
-    · simp only [Ops.reindex, List.map_cons, List.map_nil, List.headD_cons]
-      exact Fin.addCases (motive := fun y => Ops.concat2 (fun _ : Fin 1 => (0 : ℝ)) (fun _ : Fin 1 => 0) y = 0)
-        (fun j => by unfold Ops.concat2; rw [Fin.addCases_left]) (fun j => by unfold Ops.concat2; rw [Fin.addCases_right]) _
-    · rfl
+      op := ⟨{ kind := "spatial_transform", insertsConstant := true }, [0], none, {}⟩, exec := ex,
+      κ := Pre.spatialκ (1 / 2) (1 / 2) 1 true, law := Pre.spatialLaw (1 / 2) 1, execT := fun _ => ex, order := 2,
+      needs := 2, κΔ := Pre.spatialκΔ (1 / 2) }, onesStep 1 true, onesStepCert true, rfl,
+    ⟨0, onesStep 1 true, rfl, ⟨_, _, fun _ y => y, fun _ => 1, rfl, rfl, rfl, fun _ j => ?_, rfl, rfl, rfl,
+      inferInstance, by norm_num, le_rfl, by norm_num, fun _ => ⟨one_ne_zero, by norm_num⟩, (fun h => by cases h),
+      fun _ _ => ⟨two_pos, by norm_num, by norm_num⟩⟩, rfl, rfl, rfl, two_pos⟩, rfl,
+    onesStep_conc A r asm S μ one_pos true, ?_, ?_⟩
   · fin_cases j
     rfl
-  · simp [StepNode.missing, StepNode.live, unitStepCert, DCert.changed]
+  · simp [StepNode.missing, StepNode.live, onesStepCert, DCert.changed]
   · simp only [StepNode.certify]
-    exact (by decide : ((changeNode { kind := "spatial_transform" } [0] none {}).rule [unitStepCert.val]).isSome)
+    exact (by decide : ((changeNode { kind := "spatial_transform", insertsConstant := true } [0] none {}).rule
+      [(onesStepCert true).val]).isSome)
 
-/-- `keymaskStep` holds (one visible entry of one, `a = 1`), with a changed input and a certificate. -/
-theorem keymask_step_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) [IsProbabilityMeasure μ] (d : UpdateDecl)
-    (U : Update Ω) :
+/-- `keymaskStep` holds with one of two scores masked (`a = 2`), the input `1`s changed to `2`s, with a certificate. -/
+theorem keymask_step_witness :
     ∃ (n : StepNode Ω) (t : Tensor Ω) (c0 : StepCert), n.op.op.kind = "keymask" ∧
-      Pre.keymaskStep localPre 1 A r asm S d n μ U [(0, t)] t.dim ∧ c0.2.changed ∧
-      StepConc A r asm S μ t (.ok c0) ∧ n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
+      Pre.keymaskStep 2 A r asm S d n μ U [(0, t)] (fun _ => 1) ∧ c0.2.changed ∧ StepConc A r asm S μ t (.ok c0) ∧
+      n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
   let ex : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun _ _ xs i => if h : i < 1 then
-    Ops.reindex (fun y : Fin 1 => y) (fun t : Fin 1 => (xs.headD fun _ => 0) t) ⟨i, h⟩ else 0
+    Ops.reindex (fun _ : Fin 1 => (0 : Fin 2)) (fun t : Fin 2 => (xs.headD fun _ => 0) t) ⟨i, h⟩ else 0
   refine ⟨{
-      op := ⟨{ kind := "keymask" }, [0], none, {}⟩
-      exec := ex
-      κ := fun _ => (0, none, 0)
-      law := fun _ => {}
-      execT := fun _ => ex
-      order := 2
-      needs := 2
-      κΔ := Pre.keymaskκΔ 1 }, unitStep, unitStepCert, rfl,
-    ⟨⟨0, unitStep, rfl, ⟨localPre_sound _, localSound_zeroOut rfl rfl fun N ω => funext fun i => ?_,
-      _, rfl, fun _ y => y, fun _ => Function.injective_id, fun _ _ => ⟨one_pos, by norm_num⟩, rfl⟩,
-      rfl, rfl, rfl, two_pos⟩, fun x hx N => by
-        rcases List.mem_singleton.mp hx with rfl
-        exact measurable_pi_iff.mpr fun _ => (measurable_const : Measurable fun _ : Ω => (1 - 0 : ℝ))⟩,
-    rfl, unitStep_conc A r asm S μ, ?_, ?_⟩
-  · by_cases h : i < 1 <;> simp [ex, Ops.reindex]
-  · simp [StepNode.missing, StepNode.live, unitStepCert, DCert.changed]
+      op := ⟨{ kind := "keymask" }, [0], none, {}⟩, exec := ex, κ := Pre.keymaskκ 2, law := Pre.keymaskLaw 2,
+      execT := fun _ => ex, order := 2, needs := 2, κΔ := Pre.keymaskκΔ 2 }, onesStep 2 true, onesStepCert true, rfl,
+    ⟨⟨0, onesStep 2 true, rfl, ⟨_, _, fun _ _ => 0, rfl, rfl, rfl, fun _ a b _ => Subsingleton.elim a b,
+      fun _ _ => ⟨one_pos, by norm_num⟩, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, onesStep_changeMeas 2 true⟩, rfl,
+    onesStep_conc A r asm S μ two_pos true, ?_, ?_⟩
+  · simp [StepNode.missing, StepNode.live, onesStepCert, DCert.changed]
   · simp only [StepNode.certify]
-    exact (by decide : ((changeNode { kind := "keymask" } [0] none {}).rule [unitStepCert.val]).isSome)
+    exact (by decide : ((changeNode { kind := "keymask" } [0] none {}).rule [(onesStepCert true).val]).isSome)
 
-/-- `ropeStep` holds (one pair at position 0), with a changed input and a certificate. -/
-theorem rope_step_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) [IsProbabilityMeasure μ] (d : UpdateDecl)
-    (U : Update Ω) :
+/-- `ropeStep` holds (a pair of `1`s at position 1, changed to `2`s), with a certificate. -/
+theorem rope_step_witness :
     ∃ (n : StepNode Ω) (t : Tensor Ω) (c0 : StepCert), n.op.op.kind = "rope" ∧
-      Pre.ropeStep localPre A r asm S d n μ U [(0, t)] t.dim ∧ c0.2.changed ∧
-      StepConc A r asm S μ t (.ok c0) ∧ n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
+      Pre.ropeStep A r asm S d n μ U [(0, t)] t.dim ∧ c0.2.changed ∧ StepConc A r asm S μ t (.ok c0) ∧
+      n.missing d [c0] = none ∧ (n.certify d [c0]).isSome := by
   let ex : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun _ _ xs i => if hi : i < 1 * (1 + 1) then
-    Ops.rope 10000 0 1 (fun c => (xs.headD fun _ => 0) (finProdFinEquiv ((finProdFinEquiv.symm ⟨i, hi⟩).1, c)))
+    Ops.rope 10000 1 1 (fun f => (xs.headD fun _ => 0) (finProdFinEquiv.symm.symm ((finProdFinEquiv.symm ⟨i, hi⟩).1, f)))
       (finProdFinEquiv.symm ⟨i, hi⟩).2 else 0
   refine ⟨{
-      op := ⟨{ kind := "rope" }, [0], none, {}⟩
-      exec := ex
-      κ := fun _ => (0, none, 0)
-      law := fun _ => {}
-      execT := fun _ => ex
-      order := 2
-      needs := 2
-      κΔ := Pre.ropeκΔ }, pairStep, unitStepCert, rfl,
-    ⟨⟨0, pairStep, rfl, ⟨localPre_sound _, localSound_zeroOut rfl rfl fun N ω => funext fun i => ?_,
-      fun _ => 1, fun _ => 1, fun _ _ => 0, 10000, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩, le_rfl, fun x hx N => by
-        rcases List.mem_singleton.mp hx with rfl
-        exact measurable_pi_iff.mpr fun _ => (measurable_const : Measurable fun _ : Ω => (1 - 0 : ℝ))⟩,
-    rfl, pairStep_conc A r asm S μ, ?_, ?_⟩
-  · simp only [ex]
-    split_ifs with h
-    · simpa using (rope_sub 10000 0 1 (fun _ => 0) (fun _ => 0) (finProdFinEquiv.symm ⟨i, h⟩).2).symm
-    · rfl
-  · simp [StepNode.missing, StepNode.live, unitStepCert, DCert.changed]
+      op := ⟨{ kind := "rope" }, [0], none, {}⟩, exec := ex, κ := Pre.passκ, law := Pre.ropeLaw,
+      execT := fun _ => ex, order := 2, needs := 2, κΔ := Pre.ropeκΔ }, onesStep (1 * (1 + 1)) true,
+    onesStepCert true, rfl, ⟨⟨0, onesStep (1 * (1 + 1)) true, rfl, ⟨_, fun _ => 1, fun _ => 1,
+      fun _ => finProdFinEquiv.symm, fun _ => 10000, fun _ _ => 1, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
+      two_pos⟩, le_rfl, onesStep_changeMeas _ true⟩, rfl, onesStep_conc A r asm S μ (by norm_num) true, ?_, ?_⟩
+  · simp [StepNode.missing, StepNode.live, onesStepCert, DCert.changed]
   · simp only [StepNode.certify]
-    exact (by decide : ((changeNode { kind := "rope" } [0] none {}).rule [unitStepCert.val]).isSome)
+    exact (by decide : ((changeNode { kind := "rope" } [0] none {}).rule [(onesStepCert true).val]).isSome)
 
-/-- `concatStep` holds (two parts of one entry, order 2, constants `(1, 1, 1, 1, 1, 2, 1)`), with both inputs changed
-    and a certificate. -/
-theorem concat_step_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) [IsProbabilityMeasure μ] (d : UpdateDecl)
-    (U : Update Ω) :
-    ∃ (n : StepNode Ω) (t : Tensor Ω) (c0 : StepCert), n.op.op.kind = "concat" ∧
-      Pre.concatStep localPre ⟨1, 1, 1, 1, 1, 2, 1⟩ A r asm S d n μ U [(0, t), (1, t)] (fun _ => 1 + 1) ∧
-      c0.2.changed ∧ StepConc A r asm S μ t (.ok c0) ∧ n.missing d [c0, c0] = none ∧
-      (n.certify d [c0, c0]).isSome := by
-  let ex : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun _ _ xs i => if h : i < 1 + 1 then
-    Ops.concat2 (fun j : Fin 1 => xs.getD 0 0 j) (fun j : Fin 1 => xs.getD 1 0 j) ⟨i, h⟩ else 0
+/-- The witness parts: one entry each, O(1). -/
+noncomputable def onePart : CatPart := ⟨fun _ => 1, one, 1, 1⟩
+
+/-- The witness layout: two one-entry parts side by side. -/
+theorem onePart_two (N : ℝ) : 2 = (([onePart, onePart].map (·.d)).map (· N)).sum := by simp [onePart]
+
+/-- **`concatStep` holds with its lower branch firing**: an entry `1` changed to `2` next to an unchanged `1`
+    (order 2, the output within `[2, 2]`): two-sided at `c_a lo_a / Ct = 1/2`. -/
+theorem concat_step_witness :
+    ∃ (n : StepNode Ω) (ta tb : Tensor Ω) (ca cb : StepCert), n.op.op.kind = "concat" ∧
+      Pre.concatStep onePart onePart one 2 2 1 A r asm S d n μ U [(0, ta), (1, tb)] (fun _ => 2) ∧ ca.2.changed ∧
+      cb.2.changed = false ∧ StepConc A r asm S μ ta (.ok ca) ∧ StepConc A r asm S μ tb (.ok cb) ∧
+      n.missing d [ca, cb] = none ∧ ∃ c, n.certify d [ca, cb] = some c ∧ c.2.lo = some (1 / 2) := by
+  let ex : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := catExec ([onePart, onePart].map (·.d)) (fun _ => 2) fun N => Fin.cast (onePart_two N)
   refine ⟨{
-      op := ⟨{ kind := "concat", inputSizes := [one, one] }, [0, 1], none, {}⟩
-      exec := ex
-      κ := fun _ => (0, none, 0)
-      law := fun _ => {}
-      execT := fun _ => ex
-      order := 2
-      needs := 2
-      κΔ := Pre.concatκΔ ⟨1, 1, 1, 1, 1, 2, 1⟩ }, unitStep, unitStepCert, rfl,
-    ⟨0, unitStep, 1, unitStep, one, one, rfl, ⟨localPre_sound _,
-      localSound_zeroOut rfl rfl fun N ω => funext fun i => ?_, _, _, rfl, rfl, rfl⟩, rfl, by decide, .inl rfl,
-      .inl rfl, one_pos, one_pos, one_pos, fun N hN _ => ?_, rfl, rfl, rfl, two_pos⟩, rfl,
-    unitStep_conc A r asm S μ, ?_, ?_⟩
-  · simp only [ex]
-    split_ifs with h
-    · simp only [List.map_cons, List.map_nil, List.getD_cons_zero, List.getD_cons_succ]
-      exact Fin.addCases (motive := fun y => Ops.concat2 (fun _ : Fin 1 => (0 : ℝ)) (fun _ : Fin 1 => 0) y = 0)
-        (fun j => by unfold Ops.concat2; rw [Fin.addCases_left])
-        (fun j => by unfold Ops.concat2; rw [Fin.addCases_right]) _
-    · rfl
-  · have h0 : Exp.max one one = one := by decide
-    simp only [h0, val_one, Real.rpow_zero]
-    norm_num
-  · simp [StepNode.missing, StepNode.live, unitStepCert, DCert.changed]
+      op := ⟨{ kind := "concat", inputSizes := [one, one] }, [0, 1], none, {}⟩, exec := ex,
+      κ := concatκ [onePart, onePart] one 2 2 1, law := fun _ => {}, execT := fun _ => ex, order := 2, needs := 2,
+      κΔ := Pre.concatκΔ onePart onePart 2 2 1 }, onesStep 1 true, onesStep 1 false, onesStepCert true,
+    onesStepCert false, rfl, ⟨0, onesStep 1 true, 1, onesStep 1 false, rfl, ⟨fun N => Fin.cast (onePart_two N), rfl, rfl, rfl, by rfl,
+      fun N => (finCongr (onePart_two N)).bijective, rfl, rfl, rfl, rfl, two_pos, by simp [onePart], fun N hN _ => ?_⟩, .inl rfl,
+      .inl rfl, rfl, rfl, rfl, two_pos⟩, rfl, rfl, onesStep_conc A r asm S μ one_pos true,
+    onesStep_conc A r asm S μ one_pos false, ?_, ?_⟩
+  · simp [onePart, val_one]
+  · simp [StepNode.missing, StepNode.live, onesStepCert, DCert.changed]
   · have h : ((changeNode { kind := "concat", inputSizes := [one, one] } [0, 1] none {}).rule
-        [unitStepCert.val, unitStepCert.val]).isSome := by
-      simp [changeNode, StepCert.val, unitStepCert,
+        [(onesStepCert true).val, (onesStepCert false).val]).isSome := by
+      simp [changeNode, StepCert.val, onesStepCert,
         concat_deltaChannels (op := { kind := "concat", inputSizes := [one, one] }) (p := none) (ctx := {})
-        (sa := one) (sb := one) rfl rfl (.inl (by decide)),
+        (sa := one) (sb := one) (tot := one) rfl rfl (by rfl),
         forward, forwardPrim, RuleSet.runForward, eval, evalArgs, claimTerms, List.range', maxList, combinations,
         Claim.present, Claim.exponent, Claim.termValue, Claims.CONCAT_FORWARD, dominantInputSize, maxOf,
         Env.itemRead, Env.currentItem, Gen.concatForward]
       all_goals decide
     obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
     simp only [StepNode.certify, StepNode.rule, Pre.concatκΔ, Node.fresh, FOp.fresh, List.map_cons, List.map_nil]
-    rw [ite_eq_left_of_eq_true _ _ (eq_true (by simp [unitStepCert]))]
-    simp [hv]
+    rw [ite_eq_left_of_eq_true _ _ (eq_true (by simp [onesStepCert]))]
+    simp only [Option.bind_some, hv, Option.map_some, Option.some.injEq, exists_eq_left']
+    simp [StepNode.twoSided, StepNode.live, onesStepCert, onePart, DCert.changed]
+
+end witness
 
 end TensorEngine.AbsInt
