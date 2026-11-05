@@ -35,6 +35,13 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      router's Muon rank (`route.ROUTER_RANK`: `calculus.read_rank` reads the full fan-out N there and refuses the MoE
      block), the copy deficit. The AttnRes first-step transient has one coarse cap (1.3) for every changing tensor
      (measured +0.5 to +1.27), so its open side is barely gated. `Stated.rank_one_lift` is declared, not derived.
+   - `validate.bounds` does not read train 10's derived crossover direction (`Derivation.crossover_reach`;
+     tests/test_routing.py attaches it, `_crossover_bounded`). Tried at train 11 and backed out: (i) a crossover
+     lowering a row while the rank-one lift raises it (`test_mlp_width` W_out) collides in `bounds._merged`, which
+     refuses both sides: opposite finite-size effects need a two-sided reading there; (ii) a crossover's open side is
+     unlimited, also far past it (delta_rule W_out at 0.03-0.79x, hyper_residual W_res at 0.1x of the measured 1-16x):
+     bound only where some reaching crossover's `min_ratio(allowance)` exceeds the lowest measured ratio. Then
+     `HEAD_CHANGE` (transformer, depth_read, grouped) is derived and goes.
    - Pool's parameter-gradient offsets (+1, +1/2 along compression) are hand-derived: the engine does not carry the
      per-use gradient's count lineage. W_z (+1.29) passes on the k se margin only.
    - No conformance check carries an attained floor today (all cases x Adam / Muon: unattained bounds, none with a
