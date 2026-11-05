@@ -227,7 +227,7 @@ class Build:
     pieces: dict = field(compare=False)
     held: frozenset = field(compare=False)     # the variables its rows and stability already hold at their terms
     # the reads its `Frozen` rows take at the previous solve's scale (`_LPContext.known_reads`; empty without such a
-    # row), and the parameters those rows bound
+    # row), and the parameters those rows bound, but for the noise channels' rows
     frozen_reads: frozenset = field(compare=False)
     frozen_params: frozenset = field(compare=False)
     capped: frozenset = field(compare=False)    # `_LPContext.capped`
@@ -443,6 +443,7 @@ class _LPContext(_Channels):
         # read is exact, not the previous solve's
         self.held: dict[Var, None] = {}
         self.known_reads: dict[Var, None] = {}   # the variables read at the previous solve's scale (`_known_reads`)
+        self.noise_rows: set[int] = set()        # indices in ``rows`` of the noise channels' rows
         self.capped: dict[Var, None] = {}   # held reads whose proof search hit MAX_PROOF_FORMS (`_proved`)
 
     def le(self, expr, bound: Mono, why: str) -> None:
@@ -937,8 +938,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in terms), why)))
             exact_inputs = [exact[t] for t in op.inputs]
             # (a stream read in training has no exact init form: its rule's requirements are read at the bound above)
-            exact_terms = (rules.forward(op, exact_inputs, live.get(name), ctx)
-                           if None not in exact_inputs and not read else [])
+            exact_terms = list(dict.fromkeys(rules.forward(op, exact_inputs, live.get(name), ctx)
+                                             if None not in exact_inputs and not read else []))   # equal terms: one
             exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
             if exact[out] is not None:
                 ctx.divisors[out.name] = exact[out]
@@ -1057,6 +1058,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 ctx.deviations[(out, flow.axis)] = _deviation_var(graph, op, trained, live.get(name), ctx, flow)
         if noisy:
             noise[out] = {}
+            first = len(ctx.rows)
             for c in noisy:
                 ctx.used_known = False
                 noise_terms = _noise_terms(op, [trained[t] for t in op.inputs], [noise[t][c] for t in op.inputs],
@@ -1072,6 +1074,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 else:
                     noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
                 ctx.frozen = ctx.used_known = False
+            ctx.noise_rows.update(range(first, len(ctx.rows)))
     relevant = set(ctx.divided)
     role_terms_of = {}
     for out in reversed(tuple(forward_metadata)):
@@ -1101,12 +1104,15 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     ctx.frozen = False
     stability = tuple(ctx.disjunctions) + tuple(split for split in held if len(split.alternatives) > 1)
     frozen_rows = [expr for expr, why in ctx.rows if isinstance(why, Frozen)]
+    # a noise channel's rows bound the noise, at most r = O(1) times the trained scale the rule rows already bound
+    # (claims.DROPOUT_NOISE): they rest the noise report on the fixed point, not a parameter's rule
+    rule_rows = [expr for i, (expr, why) in enumerate(ctx.rows) if isinstance(why, Frozen) and i not in ctx.noise_rows]
     return Build(rows=ctx.rows, stability=stability, desiderata=pruning.after,
                  reads=tuple(reads), exempt=tuple(exempt), divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
                  terms=dict(ctx.terms), frozen_terms=frozenset(ctx.frozen_terms), pieces=dict(ctx.pieces),
                  held=holding, frozen_reads=frozenset(ctx.known_reads) if frozen_rows else frozenset(),
-                 frozen_params=frozenset(v.owner for expr in frozen_rows for v, c in expr.coeffs
+                 frozen_params=frozenset(v.owner for expr in rule_rows for v, c in expr.coeffs
                                          if c and v.kind in ("sigma", "mu")),
                  capped=frozenset(ctx.capped))
 
@@ -1312,9 +1318,9 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
     def selection(ops: list[Op], ranked: list[list[Op]], points: list, how: str) -> None:
         for ranking, point in zip(ranked, points):
             if not _is_exchange(graph, point, values):
-                stated.append(Stated(f"{ORDER_SELECTION} {named(ops)}", f"{how} orders {named(ops)}; maximised in the "
-                                     f"order {', '.join(named([op]) for op in ranking)} they give a point no "
-                                     "rescaling of the loss maps to the derived one"))
+                stated.append(Stated(ORDER_SELECTION, f"{named(ops)}: {how} orders them; maximised in the order "
+                                     f"{', '.join(named([op]) for op in ranking)} they give a point no rescaling of "
+                                     "the loss maps to the derived one"))
                 return
 
     for level in graph.canonical_classes():
@@ -1340,10 +1346,10 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
             traded = ", ".join(sorted({v.owner for v in moved}))
             why = f"the exchange of {traded} at its midpoint"
             rows += [row for v, m in mean.items() for row in ((Affine.var(v) - m, why), (m - Affine.var(v), why))]
-            stated.append(Stated(f"{EXCHANGE_MIDPOINT} {traded}",
-                                 f"{traded} trade exactly (a rescaling of the loss) and only the operand walk ranks "
-                                 "them: each is taken at the mean of its maximal points over every order of its tie "
-                                 f"class ({', '.join(f'{v} = {m}' for v, m in sorted(mean.items(), key=str))})"))
+            stated.append(Stated(EXCHANGE_MIDPOINT, f"{traded}: they trade exactly (a rescaling of the loss) and only "
+                                 "the operand walk ranks them; each is taken at the mean of its maximal points over "
+                                 "every order of its tie class ("
+                                 f"{', '.join(f'{v} = {m}' for v, m in sorted(mean.items(), key=str))})"))
         late = [op for op in lowered if op not in decided]
         if late:
             ranked = [late[:1] + [op for op in ops if op is not late[0]]]
@@ -1351,7 +1357,9 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
     return rows, tuple(stated)
 
 
-EXCHANGE_MIDPOINT, ORDER_SELECTION = "exchange midpoint:", "order selection:"
+# `_order_choices`' statements; each text opens with the parameters it names
+EXCHANGE_MIDPOINT = "exchange midpoint"
+ORDER_SELECTION = "order selection"
 
 
 def _is_exchange(graph: Graph, point: dict[Var, dict[str, Fraction]], values: dict[Var, dict[str, Fraction]]) -> bool:
