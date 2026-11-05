@@ -1,4 +1,4 @@
-"""The abstract interpreter's sources (`AbsInt.depsRun`, which `certRun_deps` ties to the certificates' `deps`) against
+"""The abstract interpreter's sources (`AbsInt.depsRun`, which `absint_deps_run` ties to the certificates' `deps`) against
 the engine's lineage (`provenance.init_provenance`): on every derivation-grid graph, the shipped Lean run (through
 `tools/absint_deps.lean`) contains each tensor's lineage sources, so Lean independence never contradicts the engine's
 correlation record; downstream of a dropout mask the sources are untracked."""

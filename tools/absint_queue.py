@@ -428,7 +428,7 @@ STEP: tuple[Open, ...] = (
           "entry's share x/n in the uniform mixture a later depth_read reads, exactly E dmom_k(Δx/n) = n^(−k) "
           "E dmom_k(Δ): (hi_Δ/c_n^k, lo_Δ/C_n^k, N0_Δ). Mismatch: the executed tensor's change is Δx itself, so "
           "for depth > 0 the certificate is false as a bound on the executed tensor and sound only for consumers "
-          "that read the share.", "DEPTHMIX_UNIFORM_WEIGHTS"),
+          "that read the share.", "DEPTHMIX_UNIFORM_WEIGHTS", needs="read_share"),
     _step("depth_push_step", "depth_push",
           "A depth stack with n ∈ [c_n, C_n] N^depth entries; the stack's change certificate (its share of the "
           "uniform mixture: (1/n) times the first entry's change) and the pushed entry's order-k change certificate "
@@ -441,7 +441,7 @@ STEP: tuple[Open, ...] = (
           "independent, at k = 2, E ms((1/n) Σ_s Δv_s) ≤ (1 + C) hi_e / c_n; plus the stack's share by Minkowski "
           "(hi = 2^(k−1)(hi_stack + the entries' bound)). Order k > 2 with independent coherence is open. "
           "Mismatch: the executed concatenation's change has E dmom_k = the entries' mean, so the certificate is "
-          "sound only for consumers that read the uniform mixture.", "DEPTHMIX_UNIFORM_WEIGHTS", needs="change_law"),
+          "sound only for consumers that read the uniform mixture.", "DEPTHMIX_UNIFORM_WEIGHTS", needs="read_share"),
     _step("dropout_step", "dropout",
           f"{STEP_INPUT}; inverted dropout y = m ⊙ x / q with the same mask m (the node's own draw, fresh against "
           "x^0) at init and at step t, m independent of the change x^t − x^0 (training through the mask correlates "
@@ -554,7 +554,8 @@ STEP: tuple[Open, ...] = (
           "The short convolution's change: U_taps on the init window, the init taps on the window's change, and "
           "U_taps on the window's change (3 acting parts), K fixed, order 4 on U_taps (its declared update moment), "
           f"Δx (the input's change certificate at the node's order 4) and x0 (from {_INIT4}).",
-          "Upper, order 2: 3K Σ of the parts' M² products (Cauchy–Schwarz over the taps).", "SHORTCONV_WINDOW",
+          "Upper, order 2: 3K² Σ of the parts' M² products (Cauchy–Schwarz over the K taps, then over draw × "
+          "entries: K² per part; K equal tap updates on a constant input attain K² u²).", "SHORTCONV_WINDOW",
           "shortconv_window_identity_holds"),
     _step("norm_step_upper", "norm",
           "Lower-tail witness P(ms(x) < θ E ms x) ≤ δ(θ), U_g of order 2, eps dominated (eps ≤ lo_x N^(2ξ)/2), "

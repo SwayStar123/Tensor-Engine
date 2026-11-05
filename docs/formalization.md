@@ -1840,14 +1840,14 @@ bound does not imply non-collapse in probability).
   random init part is a draw named by it; a non-parameter draw (dropout's mask, `noise_channel`) is refused (sources
   untracked from there on). A node's own draws must be fresh against its inputs' sources, else UNKNOWN; `Sources`
   makes disjoint source sets independent. `depsRun` (the sources of the ops alone, `absint_deps_run`) is checked on
-  every derivation-grid graph against the engine's lineage (`tests/test_absint_deps.py`): every lineage source is in
-  the Lean sources but for zero-init writers, which the engine names by the updates they build. The lineage is a
+  every derivation-grid graph against the engine's lineage (`tests/test_absint_deps.py`; of the nine draw kinds the
+  grid exercises linear, bias and lerp): every lineage source is in the Lean sources but for zero-init writers, which the engine names by the updates they build. The lineage is a
   correlation record, not measurability (a linear output's lineage is its weight and its input's norm), so it cannot
   generate the sources; it bounds them from below.
 - Obligations (`KindSound`, `StepKindSound`): 13 stated in Lean (generated from `claims/obligations.py`, notation
-  its `CONVENTIONS`), all proved, 10 local; 94 open in prose (`tools/absint_queue.py`), 36 local; every other one names
-  the fact no certificate carries (`FACTS`), checked by phrase (`FACT_PHRASES`: a local hypothesis states none, a
-  needing one states its fact). Proved: linear and broadcast grouped with rows from the node's own fresh draw
+  its `CONVENTIONS`), all proved, 10 local; 94 open in prose (`tools/absint_queue.py`), 35 local; every other one
+  names the fact no certificate carries (`FACTS`); `FACT_PHRASES` checks only that the labels agree with the hypotheses'
+  wording (a local hypothesis states no fact phrase, a needing one its fact's), not that a conclusion follows. Proved: linear and broadcast grouped with rows from the node's own fresh draw
   (L²-orthogonal; Gaussian rows add m4 and gmix); act with a moment witness, reading the input's gmix (relu, silu,
   gelu, identity any mixing law; tanh lower 1/(1 + 3T); else upper lip hi_x for any law); add; position_reduce under
   its stated assumption (`cross_entry`); scale, reshape, the identity kinds; at step t stop_gradient, reshape, scale,

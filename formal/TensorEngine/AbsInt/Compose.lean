@@ -259,7 +259,7 @@ def certRun (env : List Cert) (nodes : List (Node Ω)) : Option (List (Except St
 
 /-- **The sources run is the certificates'.** Wherever the run gives a certificate, its sources are `depsRun`'s on the
     ops alone, from the inputs' sources. -/
-theorem certRun_deps {env : List Cert} {nodes : List (Node Ω)} {final : List (Except String Cert)}
+theorem absint_deps_run {env : List Cert} {nodes : List (Node Ω)} {final : List (Except String Cert)}
     (h : certRun env nodes = some final) :
     ∃ ds, depsRun (env.map (·.deps)) (nodes.map (·.op)) = some ds ∧
       List.Forall₂ (fun v d => ∀ c, v = .ok c → c.deps = d) final ds := by

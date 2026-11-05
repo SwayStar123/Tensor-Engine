@@ -59,6 +59,8 @@ FACTS = {
                 "certificates bound expectations, gmix a moment ratio",
     "small_ball": "a lower-tail bound P(ms(x) < θ E ms x) ≤ δ(θ) with δ small (m4 gives only Paley–Zygmund's "
                   "δ = 1 − (1 − θ)² lo_x²/M)",
+    "read_share": "the transfer certifies the share a later uniform depth read sees, not the executed tensor: an "
+                  "obligation on the stack and its read together",
     "blocks": "certificates uniform over the L blocks a residual stream repeats (the engine certifies one block's "
               "tensors)",
     "change_law": "a law, dependence or cross moment of a change beyond its order-k moments (a change certificate "
@@ -78,6 +80,7 @@ FACT_PHRASES = {
                   r"\bgiven (?:G\b|\()|conditionally (?:orthogonal|independent)",
     "as_bound": r"\ba\.s\.|(?<!no )almost[- ]sure",
     "small_ball": r"lower-tail|small-ball|P\(ms\(x\) <",
+    "read_share": r"read through uniform mixtures|share of the uniform mixture",
     "blocks": r"uniform (?:over the L blocks|in l)\b",
     "change_law": r"cross-Gram|E⟨Δ|non-cancellation|coherent change|independent of the change|"
                   r"change's (?:law|dependence)|non-radial|built by the same steps|‖Δ\w*‖_∞",
@@ -362,7 +365,7 @@ def _stated_lean() -> str:
 def draws() -> dict[str, str]:
     """Each kind's own draw at init: "noise" for a draw that is no parameter (a primitive with a
     `Primitive.noise_channel` of its own: a dropout mask), "param" for a parameter whose init is random unless zero
-    (`PARAM_KINDS` without `constant_param`: a matrix applied, `applies_matrix`, or a random bias); kinds not listed
+    (`PARAM_KINDS` without `constant_param`: a matrix applied or a random bias); kinds not listed
     draw nothing."""
     from ..primitives import PARAM_KINDS, PRIMITIVES, Primitive
     noisy = {kind for kind, p in PRIMITIVES.items() if type(p).noise_channel is not Primitive.noise_channel}
