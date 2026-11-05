@@ -14,15 +14,17 @@ point per hop), both streams rise by exactly one probe step per hop after a 1–
 crossover; the small mHC conformance graph alike). The note's "~200 probes per sweep" was the copy-deviation loop's
 200-iteration cap, which also ran out silently with the derivation still "settled": on the conformance graph it gave
 W_res's deviation crossover a bogus coefficient 198. Now it unsettles the derivation.
-Closed form: the row sums the paths through the cycle k times, path k reading the claim with coefficient c + kμ (μ the per-hop rate).
-To first order in the dropped term every path's
-correction has exponent −p·gap, so the law's exponents are derived whatever the coefficient: it is not identified
-at first order. It still sets the law's power q (and so whether a row's laws share one, `coord.row_law`). The engine
-takes, by stated convention, the row's growth per hop, μ = 1 (`crossover.CYCLE_RATE`: a hop traverses the cycle once;
-the off-cycle part c and the k ≥ 2 paths, the crossover compounding with itself, are dropped). Open: deriving q. The physical weight of path k
-is the cycle's O(1) constant to the k (≈ the mHC gate α), so the correction b is small, not the law's form.
-Not a cap: the mixing (Sinkhorn) is bounded, but its change sits far below the bound, so the response is linear.
-DeepSeek now has every gated row derived (RMS² = a + b n⁻¹ for the streams). CPU check: CPU_CHECK_PLACEHOLDER
+Closed form: the row sums the paths through the cycle k times, path k reading the claim with coefficient c + kμ
+(μ the per-hop rate). To first order in the dropped term every path's correction has exponent −p·gap, so the law's
+exponents are derived whatever the coefficient: it is not identified at first order. It still sets the law's power
+q (and so whether a row's laws share one, `coord.row_law`). The engine takes, by stated convention, the row's growth
+per hop, μ = 1 (`crossover.CYCLE_RATE`: a hop traverses the cycle once; the off-cycle part c and the k ≥ 2 paths, the
+crossover compounding with itself, are dropped). Path k's physical weight is the cycle's O(1) constant to the k (the
+mixing's change, ≈ the mHC gate α), so the correction b is small. Not a cap: the Sinkhorn mixing is bounded, but its
+change sits far below the bound, so the response is linear. Open: deriving q rather than taking a convention.
+CPU check (widths 128–512, 10 steps; module conformance not run): the pilot gives 7 seeds (μP keymask_1 / mix_5 set
+it, power 0.970 / 0.956); at 7 seeds every Engine and μP row passes, the streams' RMS² = a + b n⁻¹ with t = 153–313
+(threshold 4.32) and lack-of-fit F ≤ 1.8 (≤ 12.3); SP's 7 rows resting on violated requirements are reported.
 
 ## 2026-11-05 — The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence
 
