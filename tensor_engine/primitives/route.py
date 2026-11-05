@@ -468,11 +468,10 @@ SWITCHING = ("discrete re-selection over the step (stated: selection fixed over 
              "1 / N, and like n^-1/2 under the router's readout init, so the measured RMS change grows (+0.3), and so "
              "does every change downstream of the routed output; without the switched positions it is within +0.1 "
              "along width")
-MEMBER_CHANGE = ("a rank-reading step (`FLAT_SPECTRUM`: Muon) on a member: its gradient has rank at most the positions "
-                 "routed to it, B T k / N, which falls with N below its fans (32 to 4 of 32 here), so its change at the "
-                 "positions not routed to it, a share 1 - k / N, shrinks with the rank (-0.3; the rank read as the cause "
-                 "of the excess over Adam's, not separated by a measurement); Adam's (-0.18, the share's mixing alone, "
-                 "stated: balanced exposure) is within the allowance")
+MEMBER_CHANGE = ("a hypothesis, not separated by a measurement: under a rank-reading step (`FLAT_SPECTRUM`: Muon) "
+                 "a member's gradient has rank at most its routed positions, B T k / N, falling with N below its fans, "
+                 "so its change at the positions not routed to it (a share 1 - k / N) shrinks with the rank (-0.3); "
+                 "Adam's (-0.18, the share's mixing alone, stated: balanced exposure) is within the allowance")
 ROUTER_RANK = ("a rank-reading step (`FLAT_SPECTRUM`: Muon) at 32 positions per step: the router's gradient has rank <= "
                "32 = d_model, at the edge of the flat-spectrum assumption (min(fan_in, fan_out) <= positions); not "
                "derived (docs/todo.md)")

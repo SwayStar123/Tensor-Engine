@@ -457,6 +457,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The final gain's gradient mean bends its width slope at B T >= 32, n 32](findings_log.md#2026-11-05--the-final-gains-gradient-mean-bends-its-width-slope-at-b-t--32-n-32)
 - [Adam-mini's one-use block step has a closed form; Adafactor's 8-use gap is the draw's too-uniform rows](findings_log.md#2026-11-04--adam-minis-one-use-block-step-has-a-closed-form-adafactors-8-use-gap-is-the-draws-too-uniform-rows)
 - [Most named conformance opt-outs were seed noise](findings_log.md#2026-11-04--most-named-conformance-opt-outs-were-seed-noise)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)

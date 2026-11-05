@@ -439,8 +439,8 @@ HEAD_CHANGE = ("the head's per-step change approaches its width-independent limi
 FINAL_GAIN_MEAN = ("the final norm gain's gradient has a mean over random targets (smaller logits lower the expected "
                    "loss): sigma_head^2 (1 - 1/V) per position (Stein on the head), coherent over the B T positions "
                    "where the CLT part is not, at ms ratio R = B T l^2 (1 - 1/V) / n to it (l the logits' RMS: n^-2 "
-                   "under the head's init); the slope bends toward 2x the exponent where R is O(1) (B T >= 32 at n 32, "
-                   "tests/test_conformance.py `test_final_gain_gradient_mean_bends_its_width_slope`)")
+                   "under the head's init); the slope bends toward 2x the exponent where R is O(1) (docs/findings_log.md, "
+                   "2026-11-05)")
 
 
 # the profile's entries seen beyond the allowance, listed: no structural set reproduces them (every block tensor is
