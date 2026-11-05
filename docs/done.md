@@ -1,4 +1,7 @@
 # Done
+- **The local AbsInt obligations (task 72, 2026-11-05).** All 35 local queue entries proved in Lean or corrected
+  (findings 2026-11-05 "Task 72"); 48 obligations stated and proved; `Node.missingFact`; softplus family in `Ops`;
+  composed witnesses on Mlp2, CatNorm and an Attn prefix.
 - **Law and sources in the AbsInt certificate (task 71, 2026-11-05).** Certificates carry an entry fourth moment, a
   Gaussian-scale-mixture ratio, entry measurability and source sets, propagated by per-kind rules; own draws come
   from a table generated from the primitives, must be fresh, and are checked against the engine's lineage on the

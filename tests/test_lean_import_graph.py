@@ -16,8 +16,9 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # since the trained-claim statements read the model's evaluation (`EvaluatesTo`). The AbsInt area (task 70) adds its
 # modules that read the rule model (27, plus its claim files: 101 / 119 / 117), 94 / 112 / 110 once the rule-free
 # `AbsInt.Node` / `AbsInt.StepBasic` / `ActBounded` split off what the preconditions read; Ops.Norm is 190 once the
-# normalised-residual claims moved to area Norm.
-BUDGETS = {"TensorEngine.Rules.Model": 100, "TensorEngine.Rules.Forward": 120, "TensorEngine.Rules.Delta": 110,
+# normalised-residual claims moved to area Norm. Task 72's per-kind obligations and graph witnesses (each stated about
+# the generated rule) make them 109 / 127 / 125.
+BUDGETS = {"TensorEngine.Rules.Model": 110, "TensorEngine.Rules.Forward": 130, "TensorEngine.Rules.Delta": 130,
            "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 210}
 GENERATED_BUDGET = 130
 

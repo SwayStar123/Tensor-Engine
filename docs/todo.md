@@ -128,9 +128,10 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        check it against the "no per-group constant estimation" rule;
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
      pretrained derivation on the adapter stack and a case where an override changes a rule;
-   - composition theorem (tasks 70, 71, `docs/formalization.md`): 94 open obligations in prose, 35 local, to state
-     in Lean and prove (`python tools/absint_queue.py <file>`); the others need a fact no certificate carries
-     (`FACTS`); position independence: positions are implicit in the IR (`graph.py`), so neither the lineage nor the
+   - composition theorem (tasks 70–72, `docs/formalization.md`): 61 open obligations in prose (`python
+     tools/absint_queue.py <file>`), two local leftovers (concat_step over > 2 parts or k > 2, keymask_step lower);
+     the others need a fact no certificate carries (`FACTS`); softmax's obligation unlocks attend and the rest of
+     the attention graphs' witnesses; a concat law map (m4) makes CatNorm's norm two-sided; position independence: positions are implicit in the IR (`graph.py`), so neither the lineage nor the
      sources can name one. Design: per-position-iid graph inputs declared (INDEPENDENT_POSITIONS becomes an input
      property); lineage pieces gain a position region (own: position p reads p; attend, pool, position_reduce,
      shortconv, delta_rule spread over positions), one rule per primitive (≈40); sources become (name, position)

@@ -1846,28 +1846,38 @@ bound does not imply non-collapse in probability).
   which the engine names by the updates they build. The lineage is a correlation record, not measurability (a linear
   output's lineage is its weight and its input's norm), so it cannot generate the sources; it bounds them from
   below.
-- Obligations (`KindSound`, `StepKindSound`): 13 stated in Lean (generated from `claims/obligations.py`, notation
-  its `CONVENTIONS`), all proved, 10 local and `linear_step_outer` local but for its two-sided part; 94 open in
-  prose (`tools/absint_queue.py`), 35 local; every other one names the fact no certificate carries (`FACTS`);
-  `FACT_PHRASES` checks only that the labels agree with the hypotheses' wording (a local hypothesis states no fact
-  phrase, a needing one its fact's), not that a conclusion follows. Proved: linear and broadcast grouped with rows
-  from the node's own fresh draw (L²-orthogonal; Gaussian rows add m4 and gmix); act with a moment witness, reading
-  the input's gmix (relu, silu, gelu, identity any mixing law; tanh lower 1/(1 + 3T); else upper lip hi_x for any
-  law); add; position_reduce under its stated assumption (`cross_entry`); scale, reshape, the identity kinds; at
-  step t stop_gradient, reshape, scale, and linear with a live update on an unchanged input: upper from the update's
-  order-4 moment and the input's m4, two-sided for SGD's outer-product shape δ x0ᵀ at the aligned gain (that part
-  needs `update_law`: the shape is not declared); an update independent of x0 (`update_law`).
+- Obligations (`KindSound`, `StepKindSound`): 48 stated in Lean (generated from `claims/obligations.py`, notation
+  its `CONVENTIONS`), all proved, 44 local; 61 open in prose (`tools/absint_queue.py`), two of them local (the parts
+  of `concat_step` and `keymask_step` the proofs leave); every other one names the fact no certificate carries
+  (`FACTS`); `FACT_PHRASES` checks only that the labels agree with the hypotheses' wording, not that a conclusion
+  follows. Task 72 proved the 35 local queue entries (or corrected them): bias (random / zero init), orthogonal add,
+  offset, lerp (random or deterministic weight), concat, depth_push, gain, batched grouped, shortconv, norm (eps
+  dominated), the convex reads attend / pool / depth_read (any sub-probability weights; no Ops op), sinkhorn
+  (lo 1/(4n²) from column sums), expand, rope, keymask (upper, a fixed visible set), zero, zero-init linear,
+  spatial_transform, act on gelu_tanh / hardswish / sin / relu6 (`ActMoments`) and on the fns nonzero at 0
+  (`act_offset`), mul and contract (upper, `√(M_a M_b)`); at step t expand, zero, rope, keymask, spatial_transform,
+  concat (two parts), gain, lerp, shortconv (upper, order 2 from order-4 moments), each built on its kind's init
+  precondition with one exec shared by both. A node may name a fact its inputs lack (`Node.missingFact`, the init
+  analog of `StepNode.missing`): UNKNOWN, e.g. mul and contract without an effective m4. Corrections (findings
+  2026-11-05 "Task 72"): `act_offset` holds beyond N0_x, not N0 = 1; a lookup is `linear_fresh_gaussian` with a
+  fixed one-hot size (a growing vocabulary breaks it); keymask is upper only; concat_step's rule scaling is exact
+  only at k = 2 or full-size parts; mul / contract are unsound without the m4 gate.
 - Witnesses: `absint_witness` (7 nodes: Gaussian linear → relu, plus a quarter copy → a two-sided add → scale → a
   second Gaussian linear on the random sum → tanh; every node's precondition its kind's local one, tanh's lower
-  constant 1/11258 from W_h2's propagated gmix 1875/4; nonzero exponents); `absint_step_witness_aligned` (δ x0ᵀ on
-  the all-ones input, Θ(1)), `absint_step_witness_hidden` (the same on a random relu input given as a graph input,
-  m4 3/2, a source disjoint from the weights'), `absint_step_witness_chain` (the change through a scale node),
-  `absint_step_witness` (independent update), all two-sided; `absint_reduce_witness`. The open queue: `python
-  tools/absint_queue.py <file>`.
-- Open (todo P0.2): the other obligations; position independence (positions are implicit in the IR); modelling
-  non-parameter draws as sources; a change certificate carries no law or sources; an aligned update over inputs that
-  differ from x0 (lower bound); a changed input through a live linear op; order lowering; variant-dependent `stated`
-  overrides; depth_stack's and depth_push's step rules are the uniformly-read share, not the executed change.
+  constant 1/11258 from W_h2's propagated gmix 1875/4; nonzero exponents); on the engine's example graphs the whole
+  `Mlp2` (zero-init biases), the whole `CatNorm` (concat, norm) and `Attn`'s first five ops (norm two-sided)
+  (`absint_witness_mlp2`, `_catnorm`, `_attn_prefix`); `absint_step_witness_aligned` (δ x0ᵀ on the all-ones input,
+  Θ(1)), `absint_step_witness_hidden` (the same on a random relu input given as a graph input, m4 3/2, a source
+  disjoint from the weights'), `absint_step_witness_chain` (the change through a scale node), `absint_step_witness`
+  (independent update), all two-sided; `absint_reduce_witness`; each obligation has its own nondegenerate witness.
+  The open queue: `python tools/absint_queue.py <file>`.
+- Open (todo P0.2): the other obligations; kinds proved but in no Lean example graph (most of task 72's: they occur
+  only in Python graphs); CatNorm's norm is upper only (concat carries no m4); attend, contract on distinct q, k, and
+  everything after a softmax wait on softmax's obligation; position independence (positions are implicit in the IR);
+  modelling non-parameter draws as sources; a change certificate carries no law or sources; an aligned update over
+  inputs that differ from x0 (lower bound); a changed input through a live linear op; order lowering;
+  variant-dependent `stated` overrides; depth_stack's and depth_push's step rules are the uniformly-read share, not
+  the executed change.
 
 ## Engine findings (wave 2)
 Recorded in `docs/findings.md`; each traceable to the claim or test that found it.
