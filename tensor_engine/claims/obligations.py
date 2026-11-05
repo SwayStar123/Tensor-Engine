@@ -389,8 +389,8 @@ INIT: tuple[Obligation, ...] = (
           witness="AbsInt.grouped_batched_witness"),
     _init("shortconv_random_taps", "shortconv", "LinearMore",
           "One input of sequences × positions × channels (a bijective layout), the output in its layout, executed "
-          "as the zero-padded short causal convolution y_(b,t,c) = Σ_(j<K) w_(c,j) x_(b,t−j,c) "
-          "(primitives.shortconv.short_conv; no Ops op); σ present: channel c's K taps functions of the node's own "
+          "as Ops.shortConv on each sequence (primitives.shortconv.short_conv: the zero-padded short causal "
+          "convolution y_(b,t,c) = Σ_(j<K) w_(c,j) x_(b,t−j,c)); σ present: channel c's K taps functions of the node's own "
           "draw p, L²-orthogonal of second moment s², the sources independent (`Sources`), p fresh (absent from "
           "the input's deps); no pretrained part; the kernel size's exponent 0 on the ray (K fixed); beyond N0_C: "
           "1 ≤ K ≤ C_K, s² ∈ [a, b] N^(2σ).",

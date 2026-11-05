@@ -314,7 +314,7 @@ theorem shortconv_step_kindSound (C : ShortconvConsts) (Cw N0 : ℝ) :
     congr 1
     funext i
     by_cases hi : i < t.dim N
-    · simp only [hexec, hexT, shortconvWindowExec, rows, List.map_cons, List.map_nil, List.headD_cons, hi,
+    · simp only [hexec, hexT, shortconvWindowExec_apply, rows, List.map_cons, List.map_nil, List.headD_cons, hi,
         dite_true, Finset.sum_product, Fin.sum_univ_three, Matrix.cons_val_zero, Matrix.cons_val_one,
         Matrix.cons_val_two, Matrix.head_cons, Matrix.tail_cons, win, tap, Δ, ← Finset.sum_add_distrib]
       rw [Fin.sum_univ_eq_sum_range (fun l => (W0 N ω (↑((ix N).symm ⟨i, hi⟩).2 * K N + l) +
@@ -326,7 +326,7 @@ theorem shortconv_step_kindSound (C : ShortconvConsts) (Cw N0 : ℝ) :
       refine Finset.sum_congr rfl fun l _ => ?_
       simp only [shortconvWindow]
       split_ifs <;> ring
-    · simp only [hexec, hexT, shortconvWindowExec, hi, dite_false, sub_self]
+    · simp only [hexec, hexT, shortconvWindowExec_apply, hi, dite_false, sub_self]
       refine (Finset.sum_eq_zero fun k _ => ?_).symm
       obtain ⟨q, l⟩ := k
       fin_cases q <;> simp [win, tap, hi]

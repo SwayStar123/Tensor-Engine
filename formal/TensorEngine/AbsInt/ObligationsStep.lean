@@ -221,12 +221,12 @@ def obl_lerp_det_step : Prop :=
 
 /-- `shortconv_step`: Hypotheses: One input x with a step certificate (init ξ, N0_x; change channels e_c, hi_Δ,
     N0_Δ). At init: One input of sequences × positions × channels (a bijective layout), the output in its layout,
-    executed as the zero-padded short causal convolution y_(b,t,c) = Σ_(j<K) w_(c,j) x_(b,t−j,c)
-    (primitives.shortconv.short_conv; no Ops op); σ present: channel c's K taps functions of the node's own draw
-    p, L²-orthogonal of second moment s², the sources independent (`Sources`), p fresh (absent from the input's
-    deps); no pretrained part; the kernel size's exponent 0 on the ray (K fixed); beyond N0_C: 1 ≤ K ≤ C_K, s² ∈
-    [a, b] N^(2σ). Executed with the (Ch, K) taps read row-major from the flat init weights W0 (msz = Ch K
-    entries; beyond N0 a.e.-measurable, E ms4(W0) ≤ Cw N^(4σ)) at init and from W0 + U at step t; K ≤ C_K. The
+    executed as Ops.shortConv on each sequence (primitives.shortconv.short_conv: the zero-padded short causal
+    convolution y_(b,t,c) = Σ_(j<K) w_(c,j) x_(b,t−j,c)); σ present: channel c's K taps functions of the node's
+    own draw p, L²-orthogonal of second moment s², the sources independent (`Sources`), p fresh (absent from the
+    input's deps); no pretrained part; the kernel size's exponent 0 on the ray (K fixed); beyond N0_C: 1 ≤ K ≤
+    C_K, s² ∈ [a, b] N^(2σ). Executed with the (Ch, K) taps read row-major from the flat init weights W0 (msz = Ch
+    K entries; beyond N0 a.e.-measurable, E ms4(W0) ≤ Cw N^(4σ)) at init and from W0 + U at step t; K ≤ C_K. The
     node's order 2 and needs 4 (a changed input's change certificate of order 4); the parameter p of scales (σ, μ,
     μ) (`solve._scales`: grown = μ); beyond N0 the update U of msz a.e.-measurable entries; its fourth moment
     declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs' step entries a.e.-measurable; a probability law. M: an input's

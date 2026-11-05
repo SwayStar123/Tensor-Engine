@@ -3,6 +3,7 @@
    taps over the zero-padded window of past positions). A lookup (a linear map of a one-hot input) is
    `freshGaussianLinear` at the fan-in the rule reads. -/
 import TensorEngine.AbsInt.Pre.Linear
+import TensorEngine.OpsReal.ShortConv
 
 namespace TensorEngine.AbsInt.Pre
 
@@ -43,16 +44,30 @@ def shortconvWindow {B T Ch d : ℝ → ℕ} (ix : ∀ N, (Fin (B N) × Fin (T N
     (x : ℕ → ℝ) (bt : Fin (B N) × Fin (T N)) (c : Fin (Ch N)) (j : ℕ) : ℝ :=
   if j ≤ bt.2 then x (ix N ((bt.1, ⟨bt.2 - j, lt_of_le_of_lt (Nat.sub_le _ _) bt.2.2⟩), c)) else 0
 
-/-- The short causal convolution (`primitives.shortconv.short_conv`, a depthwise `conv1d` over the left-padded
-    input; no `Ops` op): output entry `((b, t), c)` (the input's layout `ix`) is `Σ_(j < K) W_(c, j) x_((b, t−j), c)`,
-    zero padded (`shortconvWindow`). -/
+/-- The short causal convolution: `Ops.shortConv` (`primitives.shortconv.short_conv`) on each sequence `b` of input 0
+    (position `t`, channel `c` at `ix N ((b, t), c)`) with channel `c`'s taps `W_(c, j)`, `j < K`; output entry
+    `((b, t), c)` in the input's layout, zero past it. -/
 noncomputable def shortconvWindowExec {B T Ch d : ℝ → ℕ} (K : ℝ → ℕ)
     (ix : ∀ N, (Fin (B N) × Fin (T N)) × Fin (Ch N) ≃ Fin (d N)) (W : ℝ → Ω → ℕ → ℕ → ℝ) :
     ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun N ω xs i =>
   if h : i < d N then
-    ∑ j : Fin (K N), W N ω ((ix N).symm ⟨i, h⟩).2 j *
-      shortconvWindow ix N (xs.headD fun _ => 0) ((ix N).symm ⟨i, h⟩).1 ((ix N).symm ⟨i, h⟩).2 j
+    Ops.shortConv (fun t c => (xs.headD fun _ => 0) (ix N ((((ix N).symm ⟨i, h⟩).1.1, t), c)))
+      (fun c (j : Fin (K N)) => W N ω c j) ((ix N).symm ⟨i, h⟩).1.2 ((ix N).symm ⟨i, h⟩).2
   else 0
+
+omit [MeasurableSpace Ω] in
+/-- `shortconvWindowExec` as the tap sum over the zero-padded windows: `Σ_(j < K) W_(c, j) x_((b, t−j), c)`. -/
+theorem shortconvWindowExec_apply {B T Ch d : ℝ → ℕ} (K : ℝ → ℕ)
+    (ix : ∀ N, (Fin (B N) × Fin (T N)) × Fin (Ch N) ≃ Fin (d N)) (W : ℝ → Ω → ℕ → ℕ → ℝ) (N : ℝ) (ω : Ω)
+    (xs : List (ℕ → ℝ)) (i : ℕ) :
+    shortconvWindowExec K ix W N ω xs i = if h : i < d N then
+      ∑ j : Fin (K N), W N ω ((ix N).symm ⟨i, h⟩).2 j *
+        shortconvWindow ix N (xs.headD fun _ => 0) ((ix N).symm ⟨i, h⟩).1 ((ix N).symm ⟨i, h⟩).2 j
+    else 0 := by
+  unfold shortconvWindowExec
+  split_ifs
+  · simp [shortconvWindow]
+  · rfl
 
 /-- A short convolution's declared constants: taps' `s² ∈ [a, b] N^(2σ)`, `1 ≤ K ≤ CK`, beyond `N0`. -/
 structure ShortconvConsts where

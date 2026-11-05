@@ -213,7 +213,7 @@ theorem shortconv_ems {μ : Measure Ω} [IsProbabilityMeasure μ] {B T Ch d K : 
   set Y : (Fin (B N) × Fin (T N)) × Fin (Ch N) → Ω → ℝ := fun tc ω => ∑ j : Fin (K N), W N ω tc.2 j * u tc j ω
   have hval : ∀ ω, ms (d N) (shortconvWindowExec K ix W N ω [v N ω]) = (∑ tc, Y tc ω ^ 2) / d N := fun ω => by
     rw [ms, Finset.sum_range, ← Equiv.sum_comp (ix N).symm (fun tc => Y tc ω ^ 2)]
-    simp [shortconvWindowExec, Y, u]
+    simp [shortconvWindowExec_apply, Y, u]
   have hu : ∀ tc j, MemLp (u tc j) 2 μ := fun tc j => by
     simp only [u, shortconvWindow]
     split_ifs
@@ -289,7 +289,7 @@ theorem measurable_shortconvWindowExec {mΩ : MeasurableSpace Ω} {B T Ch d K : 
     (hx : Measurable[mΩ] fun ω (l : Fin (d N)) => x N ω l) :
     Measurable[mΩ] fun ω (i : Fin (d N)) => shortconvWindowExec K ix W N ω [x N ω] i := by
   refine measurable_pi_iff.mpr fun i => ?_
-  simp only [shortconvWindowExec, i.2, dite_true, List.headD_cons]
+  simp only [shortconvWindowExec_apply, i.2, dite_true, List.headD_cons]
   exact Finset.measurable_sum _ fun j _ => ((measurable_pi_apply j).comp (hW _ ((ix N).symm i).2.2)).mul
     (measurable_shortconvWindow hx _ _ _)
 
@@ -331,7 +331,7 @@ theorem shortconv_kindSound (C : ShortconvConsts) : KindSound "shortconv" (short
       obtain ⟨hint⟩ : Nonempty (Integrable (fun ω => ms (od N) (shortconvWindowExec K ix W N ω [v N ω])) μ) := by
         rcases Nat.lt_or_ge (K N) 1 with hK | hK
         · refine ⟨(integrable_const 0).congr (Filter.Eventually.of_forall fun ω => ?_)⟩
-          simp [ms, shortconvWindowExec, Nat.lt_one_iff.mp hK]
+          simp [ms, shortconvWindowExec_apply, Nat.lt_one_iff.mp hK]
         · exact ⟨(hems N hN ((le_max_left _ _).trans hN0) hK).1⟩
       exact hint
     · simp only [Cert.of, hκ, shortconvκ]

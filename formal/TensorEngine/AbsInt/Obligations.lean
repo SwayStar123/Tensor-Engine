@@ -209,14 +209,15 @@ def obl_grouped_batched : Prop :=
     KindSound (Ω := Ω) "grouped" (Pre.groupedBatched C)
 
 /-- `shortconv_random_taps`: Hypotheses: One input of sequences × positions × channels (a bijective layout), the
-    output in its layout, executed as the zero-padded short causal convolution y_(b,t,c) = Σ_(j<K) w_(c,j)
-    x_(b,t−j,c) (primitives.shortconv.short_conv; no Ops op); σ present: channel c's K taps functions of the
-    node's own draw p, L²-orthogonal of second moment s², the sources independent (`Sources`), p fresh (absent
-    from the input's deps); no pretrained part; the kernel size's exponent 0 on the ray (K fixed); beyond N0_C: 1
-    ≤ K ≤ C_K, s² ∈ [a, b] N^(2σ). Conclusion: Exponent σ + kernel/2 + ξ = σ + ξ (SHORTCONV_WINDOW's random-taps
-    term): E y_(b,t,c)² = s² Σ_(j ≤ t) E x_(b,t−j,c)², each input entry in at least one window (its own tap) and
-    at most K, so s² E ms(x) ≤ E ms(y) ≤ s² K E ms(x): (a lo_x, b C_K hi_x, max(N0_x, N0_C)). No law fact; deps p
-    and the input's. σ absent without a pretrained part: the rule fails (no certificate). Local. -/
+    output in its layout, executed as Ops.shortConv on each sequence (primitives.shortconv.short_conv: the zero-
+    padded short causal convolution y_(b,t,c) = Σ_(j<K) w_(c,j) x_(b,t−j,c)); σ present: channel c's K taps
+    functions of the node's own draw p, L²-orthogonal of second moment s², the sources independent (`Sources`), p
+    fresh (absent from the input's deps); no pretrained part; the kernel size's exponent 0 on the ray (K fixed);
+    beyond N0_C: 1 ≤ K ≤ C_K, s² ∈ [a, b] N^(2σ). Conclusion: Exponent σ + kernel/2 + ξ = σ + ξ
+    (SHORTCONV_WINDOW's random-taps term): E y_(b,t,c)² = s² Σ_(j ≤ t) E x_(b,t−j,c)², each input entry in at
+    least one window (its own tap) and at most K, so s² E ms(x) ≤ E ms(y) ≤ s² K E ms(x): (a lo_x, b C_K hi_x,
+    max(N0_x, N0_C)). No law fact; deps p and the input's. σ absent without a pretrained part: the rule fails (no
+    certificate). Local. -/
 def obl_shortconv_random_taps : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.ShortconvConsts),
     KindSound (Ω := Ω) "shortconv" (Pre.shortconvRandomTaps C)
