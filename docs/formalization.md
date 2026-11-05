@@ -568,6 +568,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `delta_linear_shared_aligned_sound`, `deltaChannels_linear_sound`, `deltaHyp_linear_sound`, `DeltaHyp.linear`,
   `deltaHyp_linear_of_actions`, `nodeHyp_linearInit`, `nodeHyp_linear_real`, `nodeHyp_linear_trained`,
   `nodeHyp_linear_split`. Grouped ops (routed MoE experts) have no grown theorem (`withEmits_delta_ke`).
+  AbsInt's step obligations `Pre.linearStepUpdate` / `Pre.linearStepOuter` require `supportOver = none`; the routed
+  one is open (`tools/absint_queue.py` `linear_step_routed`).
 - [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
   the differential test compares every derivation's whole propagation (forward + four channels, final streams,
   convergence, sweep count) with solve, all equal. Proved: sweeps only grow the streams;

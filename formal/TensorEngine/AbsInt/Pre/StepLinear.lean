@@ -1,8 +1,9 @@
-/- Step precondition of a linear op with a live parameter on an unchanged input: at init `Pre.freshGaussianLinear`;
-   at step t the executed `Ops.linear` with weights `W0 + U`, U's rows L²-orthogonal of second moment u² and
-   independent of the input (an independence model of the update, not a gradient update), the fan-in, u² and the
-   multiplier's square within explicit bounds, and the engine's update gain (`updateGains` for the declared
-   structure) at least half the fan-in, exactly half when two-sided. -/
+/- Step precondition of a linear op with a live parameter on an unchanged input, a use not under a route
+   (`supportOver = none`): at init `Pre.freshGaussianLinear`; at step t the executed `Ops.linear` with weights
+   `W0 + U`, U's rows L²-orthogonal of second moment u² and independent of the input (an independence model of the
+   update, not a gradient update), the fan-in, u² and the multiplier's square within explicit bounds, and the
+   engine's update gain (`updateGains` for the declared structure) at least half the fan-in, exactly half when
+   two-sided. -/
 import TensorEngine.AbsInt.Pre.Linear
 import TensorEngine.AbsInt.StepBasic
 
@@ -26,7 +27,8 @@ def updateRows (U : Update Ω) (p : String) (n : ℝ → ℕ) : ℝ → Ω → �
 /-- Linear at step t with an update independent of its unchanged input (`FreshRows` of second moment `u²`): an
     independence model, since a gradient update `g x0ᵀ` correlates with `x0` (`Pre.linearStepOuter` covers SGD's).
     The bounds on `u²` are assumed, not taken from the declaration; the engine's update gain `gu` has
-    `val fan_in ≤ 2 val gu`, equal when `two` (the "independent" structure). -/
+    `val fan_in ≤ 2 val gu`, equal when `two` (the "independent" structure). Only a use not under a route: a routed
+    use's shared / local split (`Unsplit`) is open. -/
 def linearStepUpdate (C CΔ : LinearConsts) (two : Bool) : StepPrecond Ω := fun A r asm S _ n μ U ins od =>
   ∃ j t σ m g p k st rk gu pg kf u W gauss, ins = [(j, t)] ∧
     freshGaussianLinear C gauss A r asm S n.toNode μ ⟨[t.dim], [t.v0]⟩ od ∧ t.vt = t.v0 ∧
@@ -35,7 +37,7 @@ def linearStepUpdate (C CΔ : LinearConsts) (two : Bool) : StepPrecond Ω := fun
     rankOf n.op.op n.op.ctx.assumptions = pure rk ∧
     updateGains (fans n.op.op).1 (fans n.op.op).2 st (positionsOf n.op.op) rk = pure [gu] ∧
     propagationGain (fans n.op.op).1 (fans n.op.op).2 (shareOf n.op.op n.op.ctx.assumptions) = pure pg ∧
-    n.exec = linearExec od t.dim kf W ∧
+    n.op.op.supportOver = none ∧ n.exec = linearExec od t.dim kf W ∧
     n.execT U = linearExec od t.dim kf (fun N ω i l => W N ω i l + updateRows U p t.dim N ω i l) ∧
     n.κΔ = linearStepκΔ CΔ two ∧ 0 < CΔ.a ∧ 0 < CΔ.sLo ∧ 0 < CΔ.kLo ∧
     (∀ N : ℝ, 1 ≤ N → FreshRows μ t.dim od t.v0 (updateRows U p t.dim) u N) ∧
