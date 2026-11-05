@@ -1,8 +1,7 @@
 /- Preconditions at init of the sums with orthogonal parts (`add` of independent inputs one of them centred, `offset`
-   of a centred input by a fixed table, `bias` / `score_bias` with the node's own fresh mean-zero draw) and of `gain`
-   by a deterministic gain, with the constant map of a sum of terms (`termsκ`). -/
+   of a centred input by a fixed table, `bias` / `score_bias` with the node's own fresh mean-zero draw), with the
+   constant map of a sum of terms (`termsκ`). -/
 import TensorEngine.AbsInt.Pre.Add
-import TensorEngine.AbsInt.Pre.Shape
 
 namespace TensorEngine.AbsInt
 
@@ -97,18 +96,5 @@ def Pre.biasRandom (C : DrawConsts) : Precond Ω := fun A r _ S n μ ins od =>
     IsProbabilityMeasure μ ∧ 0 < C.sLo ∧ MeanZeroDraw S μ p od B ∧
     ∀ N : ℝ, 1 ≤ N → C.N0 ≤ N → C.sLo * N ^ (2 * val A r σ) ≤ ∫ ω, ms (od N) (B N ω) ∂μ ∧
       ∫ ω, ms (od N) (B N ω) ∂μ ≤ C.sHi * N ^ (2 * val A r σ)
-
-/-- The executed `gain`: entrywise `Ops.gainMul` of input 0 by the deterministic gain `w`. -/
-def gainExec (w : ℝ → ℕ → ℝ) : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun N _ xs j =>
-  Ops.gainMul ((xs.headD fun _ => 0) j) (w N j)
-
-/-- `gain` by a deterministic gain `w` whose squared entries lie within `[cLo, cHi] N^(2σ)` beyond `N0` (`0 < cLo`, the
-    output nonempty there), σ the parameter's scale, the input's size; `scale`'s constants and law (`Pre.scaleκ`,
-    `Pre.scaleLaw`). -/
-def Pre.gainBounded (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) : Precond Ω := fun A r _ _ n _ ins od =>
-  ∃ v σ mu g, ins.dims = [od] ∧ ins.vals = [v] ∧ n.op.p = some ⟨some σ, mu, g⟩ ∧ pretrainedShape n.op.p = false ∧
-    n.exec = gainExec w ∧ n.κ = Pre.scaleκ cHi cLo N0 ∧ n.law = Pre.scaleLaw cHi ∧ 0 < cLo ∧
-    ∀ N : ℝ, 1 ≤ N → N0 ≤ N → 0 < od N ∧ ∀ j < od N,
-      w N j ^ 2 ≤ cHi * N ^ (2 * val A r σ) ∧ cLo * N ^ (2 * val A r σ) ≤ w N j ^ 2
 
 end TensorEngine.AbsInt

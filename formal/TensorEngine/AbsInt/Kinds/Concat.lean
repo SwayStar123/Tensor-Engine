@@ -380,16 +380,28 @@ theorem concat_kindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
 
 section witness
 
+/-- On one point, `d N ≠ 0` entries equal to `f N` with `f N² ∈ [lo, hi] N^(2 val e)` hold `(e; lo, hi)` from 1, no
+    law claimed, a function of no draw. -/
+theorem const_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) {d : ℝ → ℕ}
+    (hd : ∀ N : ℝ, 1 ≤ N → d N ≠ 0) {e : Exp} {hi lo : ℝ} (hlo : 0 < lo) (f : ℝ → ℝ) (hf : ∀ N : ℝ, 1 ≤ N →
+      lo * N ^ (2 * val wA (fun _ => 1) e) ≤ f N ^ 2 ∧ f N ^ 2 ≤ hi * N ^ (2 * val wA (fun _ => 1) e)) :
+    ConcF wA (fun _ => 1) asm S (Measure.dirac ()) d (fun N _ _ => f N) ⟨e, hi, some lo, 1, [], {}, some []⟩ := by
+  refine ⟨fun _ => ⟨fun N _ => Integrable.of_finite, fun l hl => by cases hl; exact hlo, fun N hN _ => ?_⟩,
+    fun _ => ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S _ [] fun N _ => f N, fun _ _ => measurable_const⟩⟩
+  simp only [ems, integral_dirac, ms_const (hd N hN)]
+  exact ⟨(hf N hN).2, fun l hl => by cases hl; exact (hf N hN).1⟩
+
+/-- `N^k` (width^k, exact) on `d N ≠ 0` entries of one point. -/
+theorem pow_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) {d : ℝ → ℕ}
+    (hd : ∀ N : ℝ, 1 ≤ N → d N ≠ 0) (k : ℚ) :
+    ConcF wA (fun _ => 1) asm S (Measure.dirac ()) d (fun N _ _ => N ^ (k : ℝ))
+      ⟨Mlp2.width k, 1, some 1, 1, [], {}, some []⟩ :=
+  const_concF asm S hd one_pos _ fun N hN => by
+    rw [val_wwidth, ← Real.rpow_natCast, ← Real.rpow_mul (by linarith), one_mul, mul_comm]
+    norm_num
+
 /-- The witness layout: two parts of `⌈N⌉` entries side by side. -/
 theorem twoCeil (N : ℝ) : 2 * ⌈N⌉₊ = ([fun N : ℝ => ⌈N⌉₊, fun N : ℝ => ⌈N⌉₊].map (· N)).sum := by simp [two_mul]
-
-/-- `N` (width¹, exact) as one point's tensor. -/
-theorem width_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
-    ConcF wA (fun _ => 1) asm S (Measure.dirac ()) (fun N => ⌈N⌉₊) (fun N _ _ => N)
-      ⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩ :=
-  const_concF asm S one_pos (fun N => N) fun N hN => by
-    rw [val_wwidth', ← Real.rpow_natCast]
-    norm_num
 
 /-- The witness node: `depth_push` of tensor 1 onto tensor 0, both of `⌈N⌉` entries (`L = 1`). -/
 noncomputable def pushWitness : Node Unit :=
@@ -402,9 +414,8 @@ noncomputable def pushWitness : Node Unit :=
     (`L = 1`) holds two-sided `(width¹; 1/2, 1)`. -/
 theorem depthPush_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
     let d : ℝ → ℕ := fun N => ⌈N⌉₊
-    let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N, fun N _ _ => N]⟩
-    let cs : List Cert :=
-      [⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩, ⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩]
+    let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N ^ ((1 : ℚ) : ℝ), fun N _ _ => N ^ ((1 : ℚ) : ℝ)]⟩
+    let cs : List Cert := [⟨Mlp2.width 1, 1, some 1, 1, [], {}, some []⟩, ⟨Mlp2.width 1, 1, some 1, 1, [], {}, some []⟩]
     Pre.depthPushAppend 1 1 wA (fun _ => 1) asm S pushWitness (Measure.dirac ()) ins (fun N => 2 * ⌈N⌉₊) ∧
       List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm S (Measure.dirac ()) t.1 t.2 c) (ins.dims.zip ins.vals) cs ∧
       ∃ c, pushWitness.certify cs = some c ∧ c.hi = 1 ∧ c.lo = some (1 / 2) := by
@@ -412,55 +423,62 @@ theorem depthPush_witness (asm : String → Prop) (S : String → ℝ → Measur
   refine ⟨⟨d, d, _, _, _, rfl, rfl, fun N => (finCongr (twoCeil N)).bijective, rfl, rfl, rfl, rfl, one_pos,
     fun N hN _ => ⟨by show 0 < 2 * ⌈N⌉₊; have := Nat.ceil_pos.mpr (by linarith : (0 : ℝ) < N); omega,
       by simp [d]⟩⟩,
-    .cons (width_concF asm S) (.cons (width_concF asm S) .nil), ?_⟩
+    .cons (pow_concF asm S (fun _ => ceil_ne_zero) 1) (.cons (pow_concF asm S (fun _ => ceil_ne_zero) 1)
+      .nil), ?_⟩
   obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
-    (show (pushWitness.rule.rule [[("width", 1)], [("width", 1)]]).isSome = true by decide +kernel)
+    (show (pushWitness.rule.rule [Mlp2.width 1, Mlp2.width 1]).isSome = true by decide +kernel)
   have hf : pushWitness.fresh cs = true := rfl
-  have hmap : cs.map (·.exp) = [[("width", 1)], [("width", 1)]] := rfl
+  have hmap : cs.map (·.exp) = [Mlp2.width 1, Mlp2.width 1] := rfl
   refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, ?_⟩
   simp [Cert.of, pushWitness, pushκ, cs]
   norm_num
 
-/-- The witness parts: two of `⌈N⌉ ∈ [1, 2] N` entries. -/
+/-- The witness parts: `⌈N⌉ ∈ [1, 2] N` entries of size width¹ (the dominant) and one entry of fixed size. -/
 noncomputable def catParts : List CatPart :=
-  [⟨fun N => ⌈N⌉₊, [("width", 1)], 1, 2⟩, ⟨fun N => ⌈N⌉₊, [("width", 1)], 1, 2⟩]
+  [⟨fun N => ⌈N⌉₊, Mlp2.width 1, 1, 2⟩, ⟨fun _ => 1, Exp.one, 1, 1⟩]
 
-/-- The witness node: `concat` of tensors 0 and 1 (input sizes width¹), `concatκ` with the output in `[1, 4] N`. -/
+/-- The witness layout: the width part, then the fixed one. -/
+theorem ceilOne (N : ℝ) : ⌈N⌉₊ + 1 = ((catParts.map (·.d)).map (· N)).sum := by simp [catParts]
+
+/-- The witness node: `concat` of tensors 0 and 1 (input sizes width¹ and 1), `concatκ` with the output in
+    `[1, 3] N`. -/
 noncomputable def concatWitness : Node Unit :=
-  { op := ⟨{ kind := "concat", inputSizes := [[("width", 1)], [("width", 1)]] }, [0, 1], none, {}⟩
-    exec := catExec (catParts.map (·.d)) (fun N => 2 * ⌈N⌉₊) fun N => Fin.cast (twoCeil N)
-    κ := concatκ catParts [("width", 1)] 1 4 1
+  { op := ⟨{ kind := "concat", inputSizes := [Mlp2.width 1, Exp.one] }, [0, 1], none, {}⟩
+    exec := catExec (catParts.map (·.d)) (fun N => ⌈N⌉₊ + 1) fun N => Fin.cast (ceilOne N)
+    κ := concatκ catParts (Mlp2.width 1) 1 3 1
     law := fun _ => {} }
 
-/-- **`Pre.concatParts` is satisfiable with a nonzero exponent**: `N` next to `N` (both width¹ parts of the dominant
-    size) holds two-sided `(width¹; 1/2, 4)`, both parts' terms dominant. -/
+/-- **`Pre.concatParts` is satisfiable with a nonzero exponent and the size correction exercised**: `N` on `⌈N⌉`
+    entries next to one entry `N^(3/2)` hold two-sided `(width¹; 2/3, 3)`: the fixed part's share `1/(⌈N⌉ + 1)` takes
+    its width^(3/2) to width^(3/2 + 0/2 − 1/2) = width¹, so both parts' terms are dominant. -/
 theorem concat_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
-    let d : ℝ → ℕ := fun N => ⌈N⌉₊
-    let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N, fun N _ _ => N]⟩
+    let ins : Inputs Unit := ⟨catParts.map (·.d), [fun N _ _ => N ^ ((1 : ℚ) : ℝ), fun N _ _ => N ^ ((3 / 2 : ℚ) : ℝ)]⟩
     let cs : List Cert :=
-      [⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩, ⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩]
-    Pre.concatParts catParts [("width", 1)] 1 4 1 wA (fun _ => 1) asm S concatWitness (Measure.dirac ()) ins
-        (fun N => 2 * ⌈N⌉₊) ∧
+      [⟨Mlp2.width 1, 1, some 1, 1, [], {}, some []⟩, ⟨Mlp2.width (3 / 2), 1, some 1, 1, [], {}, some []⟩]
+    Pre.concatParts catParts (Mlp2.width 1) 1 3 1 wA (fun _ => 1) asm S concatWitness (Measure.dirac ()) ins
+        (fun N => ⌈N⌉₊ + 1) ∧
       List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm S (Measure.dirac ()) t.1 t.2 c) (ins.dims.zip ins.vals) cs ∧
-      ∃ c, concatWitness.certify cs = some c ∧ c.hi = 4 ∧ c.lo = some (1 / 2) := by
-  intro d ins cs
-  have hv : val wA (fun _ => 1) [("width", 1)] = 1 := by simpa using val_wwidth' 1
-  refine ⟨⟨fun N => Fin.cast (twoCeil N), rfl, rfl, rfl, by rfl, fun N => (finCongr (twoCeil N)).bijective, rfl, rfl,
-    rfl, rfl, one_pos, by simp [catParts], fun N hN _ => ?_⟩,
-    .cons (width_concF asm S) (.cons (width_concF asm S) .nil), ?_⟩
+      ∃ c, concatWitness.certify cs = some c ∧ c.hi = 3 ∧ c.lo = some (2 / 3) := by
+  intro ins cs
+  have hv : val wA (fun _ => 1) (Mlp2.width 1) = 1 := by simpa using val_wwidth 1
+  refine ⟨⟨fun N => Fin.cast (ceilOne N), rfl, rfl, rfl, by rfl, fun N => (finCongr (ceilOne N)).bijective,
+    rfl, rfl, rfl, rfl, one_pos, by simp [catParts], fun N hN _ => ?_⟩,
+    .cons (pow_concF asm S (fun _ => ceil_ne_zero) 1) (.cons (pow_concF asm S (fun _ _ => one_ne_zero) _) .nil),
+    ?_⟩
   · have h1 := Nat.le_ceil N
     have h2 := Nat.ceil_lt_add_one (by linarith : (0 : ℝ) ≤ N)
-    have h3 := Nat.ceil_pos.mpr (by linarith : (0 : ℝ) < N)
-    simp only [hv, Real.rpow_one, catParts, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq,
-      Nat.cast_mul, Nat.cast_ofNat]
-    refine ⟨by omega, by linarith, by linarith, ⟨by linarith, by linarith⟩, by linarith, by linarith⟩
+    simp only [hv, val_one, Real.rpow_one, Real.rpow_zero, catParts, List.mem_cons, List.not_mem_nil, or_false,
+      forall_eq_or_imp, forall_eq, Nat.cast_add, Nat.cast_one]
+    refine ⟨by omega, by linarith, by linarith, ⟨by linarith, by linarith⟩, by norm_num, by norm_num⟩
   obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
-    (show (concatWitness.rule.rule [[("width", 1)], [("width", 1)]]).isSome = true by decide +kernel)
+    (show (concatWitness.rule.rule [Mlp2.width 1, Mlp2.width (3 / 2)]).isSome = true by decide +kernel)
   have hf : concatWitness.fresh cs = true := rfl
-  have hmap : cs.map (·.exp) = [[("width", 1)], [("width", 1)]] := rfl
+  have hmap : cs.map (·.exp) = [Mlp2.width 1, Mlp2.width (3 / 2)] := rfl
   refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, ?_⟩
-  have hself := (le_true_iff (concatTerm [("width", 1)] [("width", 1)] [("width", 1)]) _).mpr fun _ => le_rfl
-  simp [Cert.of, concatWitness, concatκ, concatTerms, catParts, termsκ, termsLo, termsDom, hself, cs]
+  have h0 : concatTerm (Mlp2.width 1) (Mlp2.width 1) (Mlp2.width 1) = Mlp2.width 1 := by decide +kernel
+  have h1 : concatTerm (Mlp2.width (3 / 2)) Exp.one (Mlp2.width 1) = Mlp2.width 1 := by decide +kernel
+  have hself := (le_true_iff (Mlp2.width 1) (Mlp2.width 1)).mpr fun _ => le_rfl
+  simp [Cert.of, concatWitness, concatκ, concatTerms, catParts, termsκ, termsLo, termsDom, h0, h1, hself, cs]
   norm_num
 
 end witness

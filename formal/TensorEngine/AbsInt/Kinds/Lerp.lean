@@ -2,7 +2,8 @@
    `lerp_forward_identity_holds`: lerp(a, b, w) = a + w (b − a), lerp² ≤ 3 (a² + w² b² + w² a²)) by a weight drawn from
    the node's own source, fresh against both inputs (independent under `Sources`) and centred: for orthogonal inputs
    `E ms = E ms(a) + E w² (E ms(a) + E ms(b))` entrywise, a sum of LERP_FORWARD's three terms (`within_terms`);
-   otherwise three times their upper constants. -/
+   otherwise three times their upper constants; and by a deterministic weight, upper only
+   (`KindSound "lerp" Pre.lerpDeterministic`). Witnesses: `Kinds/OrthWitness.lean`. -/
 import TensorEngine.AbsInt.Kinds.AddMore
 import TensorEngine.AbsInt.Pre.Lerp
 
@@ -244,8 +245,8 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
       rw [heq]
       exact hterms.2 N hN hN0
     | false =>
-      have hκ' : n.κ [ca, cb] = (3 * ((lerpTerms C σ ca cb).map (·.2.1)).sum, none, N0) := by
-        simp [hκ, lerpκ, ho, N0]
+      have hκ' : n.κ [ca, cb] = (3 * (ca.hi + C.sHi * cb.hi + C.sHi * ca.hi), none, N0) := by
+        simp [hκ, lerpκ, ho, lerpUpκ, N0]
       rw [Holds, Cert.of, hκ']
       refine ⟨fun l hl => by simp at hl, fun N hN hN0 => ⟨?_, fun l hl => by simp at hl⟩⟩
       have hu := (hterms.2 N hN hN0).1
@@ -254,7 +255,8 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
         rw [ems, (hz N hN).2, hqa N hN, ← hsum N hN 3]
         exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun j hj => (hent N hN j (Finset.mem_range.mp hj)).2.1)
           (Nat.cast_nonneg _)
-      simp only [termsκ] at hu ⊢
+      simp only [termsκ, lerpTerms, Cert.term, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+        add_zero] at hu
       nlinarith [hu, hle]
   · obtain ⟨sa, sb⟩ := stated_two hasm
     obtain ⟨-, da, ma⟩ := h1.2 sa
@@ -272,47 +274,93 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
       exact measurable_lerp_vec (measurable_deps_mono hsa (da N hN)) (measurable_deps_mono hsb (db N hN))
         ((hW N hN).1.mono (le_iSup₂ (f := fun l (_ : l ∈ X) => S l N) p (Node.src_mem hsrc hX p (by simp))) le_rfl)
 
-/-! ### Non-vacuity -/
-
-section witness
-
-/-- The witness node: `lerp` of tensors 0 and 1 by `biasDraw`, the parameter `W_h1` of random part width¹. -/
-noncomputable def lerpWitness : Node (ℕ × ℕ → ℝ) :=
-  { op := ⟨{ kind := "lerp", paramName := some "W_h1" }, [0, 1], some ⟨some [("width", 1)], none, none⟩, {}⟩
-    exec := lerpExec biasDraw
-    κ := lerpκ ⟨1, 1, 1⟩ [("width", 1)]
-    law := fun _ => {} }
-
-theorem le_one_width_add : Exp.le Exp.one (Exp.add [("width", 1)] Exp.one) = true := by decide +kernel
-theorem not_le_width_add_one : Exp.le (Exp.add [("width", 1)] Exp.one) Exp.one = false := by decide +kernel
-
-/-- **`Pre.lerpOrthogonal` is satisfiable with the orthogonal branch firing and a nonzero exponent**: ones lerped
-    towards the zero tensor (a degenerate centred Gaussian mixture, disjoint sources) by iid N(0, N²) weights of the
-    node's own source hold two-sided `(width¹; 1, 2)`: E (1 − w)² = 1 + N². -/
-theorem lerp_witness (asm : String → Prop) :
-    let d : ℝ → ℕ := fun N => ⌈N⌉₊
-    let ins : Inputs (ℕ × ℕ → ℝ) := ⟨[d, d], [fun _ _ _ => 1, fun _ _ _ => 0]⟩
-    let cs : List Cert := [onesCert, ⟨Exp.one, 0, none, 1, [], { gmix := some 0 }, some []⟩]
-    Pre.lerpOrthogonal ⟨1, 1, 1⟩ wA (fun _ => 1) asm witnessSrc lerpWitness gaussianEntries ins d ∧
-      List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries t.1 t.2 c)
-        (ins.dims.zip ins.vals) cs ∧
-      ∃ c, lerpWitness.certify cs = some c ∧ c.hi = 2 ∧ c.lo = some 1 := by
-  intro d ins cs
-  refine ⟨⟨_, _, _, _, _, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, witnessSrc_sources, inferInstance, one_pos,
-    biasDraw_meanZero, fun N hN _ => ⟨Nat.ceil_pos.mpr (by linarith), fun j _ => ?_⟩⟩,
-    .cons (onesCert_conc asm witnessSrc) (.cons (zero_concF asm witnessSrc gaussianEntries d Exp.one) .nil), ?_⟩
-  · rw [(biasDraw_entry N j).2.2, val_wwidth', one_mul, ← Real.rpow_natCast]
-    norm_num
-  obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
-    (show (lerpWitness.rule.rule [Exp.one, Exp.one]).isSome = true by decide)
-  have hf : lerpWitness.fresh cs = true := by decide
-  have hmap : cs.map (·.exp) = [Exp.one, Exp.one] := rfl
-  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, ?_⟩
-  have hself := (le_true_iff (Exp.add [("width", 1)] Exp.one) _).mpr fun _ => le_rfl
-  simp [Cert.of, lerpWitness, lerpκ, lerpTerms, Cert.orth, termsκ, termsLo, termsDom, Cert.term, onesCert,
-    le_one_width_add, not_le_width_add_one, hself, cs]
-  norm_num
-
-end witness
+/-- **`lerp` by a deterministic weight is sound at init, upper only** (`Pre.lerpDeterministic`): pathwise
+    lerp² ≤ 3 (a² + w² b² + w² a²) (`integral_lerp_sq` with a constant weight) and `w_j² ≤ sHi N^(2σ)` give
+    `E ms ≤ 3 (E ms(a) + sHi N^(2σ) (E ms(b) + E ms(a)))`, LERP_FORWARD's terms `a`, `σ + b`, `σ + a`, so the output
+    holds `lerpUpκ` at the engine's exponent (their max, `within_terms`). No law; the inputs' sources. -/
+theorem lerpDet_kindSound (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ) :
+    KindSound "lerp" (Pre.lerpDeterministic w sHi N0 (Ω := Ω)) := by
+  intro A r hr asm S n μ ins od hk ⟨va, vb, σ, mu, g, hdims, hvals, hp, hng, hex, hκ, hlaw, hμ, hsHi, hw⟩ cs c hcs hc
+  obtain ⟨ca, cb, e, rfl, h1, h2, hrule, -, rfl⟩ := certify_two hdims hvals hcs hc
+  have hmax := lerp_terms hk hp hng hrule
+  have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) =
+      fun N ω j => Ops.lerpMix (va N ω j) (vb N ω j) (w N j) := by
+    funext N ω j
+    simp [hex, hvals, lerpExec]
+  rw [hexec]
+  refine ⟨fun hasm => ?_, fun hasm => ?_⟩
+  · obtain ⟨sa, sb⟩ := stated_two hasm
+    obtain ⟨ia, hca1⟩ := h1.1 sa
+    obtain ⟨ib, hcb1⟩ := h2.1 sb
+    obtain ⟨-, -, ma⟩ := h1.2 sa
+    obtain ⟨-, -, mb⟩ := h2.2 sb
+    set N0' := max (max ca.N0 cb.N0) N0
+    have hent := fun N (hN : 1 ≤ N) j (hj : j < od N) =>
+      integral_lerp_sq (W := fun _ => w N j) (memLp_entry (ia N hN) (ma N hN) hj)
+        (memLp_entry (ib N hN) (mb N hN) hj) (memLp_const _) (indepFun_const_left _ _)
+    have hz := fun N (hN : 1 ≤ N) => ms_integral fun j hj => (hent N hN j hj).1
+    have hq : ∀ {v : ℝ → Ω → ℕ → ℝ}, (∀ N : ℝ, 1 ≤ N → ∀ j < od N, MemLp (fun ω => v N ω j) 2 μ) →
+        ∀ N : ℝ, 1 ≤ N → ems μ od v N = (∑ j ∈ Finset.range (od N), ∫ ω, v N ω j ^ 2 ∂μ) / od N :=
+      fun hv N hN => (ms_integral fun j hj => (hv N hN j hj).integrable_sq).2
+    -- the weighted terms `σ + b`, `σ + a`, upper only
+    have hup : ∀ {v : ℝ → Ω → ℕ → ℝ} {cv : Cert}, Holds A r (ems μ od v) cv → cv.N0 ≤ N0' →
+        Within (sHi * cv.hi) none N0' (fun N => N ^ (2 * val A r (σ.add cv.exp)))
+          (fun N => sHi * N ^ (2 * val A r σ) * ems μ od v N) := fun {v cv} hv hvN =>
+      ⟨fun l hl => by simp at hl, fun N hN hN0 => ⟨by
+        have hP : 0 ≤ N ^ (2 * val A r σ) := Real.rpow_nonneg (by linarith) _
+        dsimp only
+        rw [val_add, mul_add, Real.rpow_add (by linarith)]
+        calc sHi * N ^ (2 * val A r σ) * ems μ od v N
+            ≤ sHi * N ^ (2 * val A r σ) * (cv.hi * N ^ (2 * val A r cv.exp)) :=
+              mul_le_mul_of_nonneg_left (hv.2 N hN (hvN.trans hN0)).1 (mul_nonneg hsHi hP)
+          _ = _ := by ring, fun l hl => by simp at hl⟩⟩
+    have hW := within_terms (A := A) (r := r) (N0 := N0')
+      (qz := fun N => ems μ od va N + sHi * N ^ (2 * val A r σ) * ems μ od vb N +
+        sHi * N ^ (2 * val A r σ) * ems μ od va N) hr hmax
+      [((ca.exp, ca.hi, none), ems μ od va),
+        ((σ.add cb.exp, sHi * cb.hi, none), fun N => sHi * N ^ (2 * val A r σ) * ems μ od vb N),
+        ((σ.add ca.exp, sHi * ca.hi, none), fun N => sHi * N ^ (2 * val A r σ) * ems μ od va N)]
+      (.cons (fun z => (get_one_add _ z).symm) (.cons (fun z => by simp) (.cons (fun z => by simp) .nil)))
+      (forall_mem_three ⟨fun l hl => by simp at hl, fun N hN hN0 =>
+          ⟨(hca1.2 N hN ((le_max_left _ _).trans ((le_max_left _ _).trans hN0))).1, fun l hl => by simp at hl⟩⟩
+        (hup hcb1 ((le_max_right _ _).trans (le_max_left _ _))) (hup hca1 ((le_max_left _ _).trans (le_max_left _ _))))
+      (forall_mem_three (fun N _ _ => ems_nonneg μ od va N)
+        (fun N hN _ => mul_nonneg (mul_nonneg hsHi (Real.rpow_nonneg (by linarith) _)) (ems_nonneg μ od vb N))
+        (fun N hN _ => mul_nonneg (mul_nonneg hsHi (Real.rpow_nonneg (by linarith) _)) (ems_nonneg μ od va N)))
+      (fun N _ _ => by simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; ring)
+    simp only [termsκ, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero] at hW
+    refine ⟨fun N hN => (hz N hN).1, ?_⟩
+    rw [Holds, Cert.of, hκ]
+    refine ⟨fun l hl => by simp [lerpUpκ] at hl, fun N hN hN0 => ⟨?_, fun l hl => by simp [lerpUpκ] at hl⟩⟩
+    simp only [lerpUpκ] at hN0 ⊢
+    have hP : 0 ≤ N ^ (2 * val A r σ) := Real.rpow_nonneg (by linarith) _
+    have hle : ems μ od (fun N ω j => Ops.lerpMix (va N ω j) (vb N ω j) (w N j)) N ≤
+        3 * (ems μ od va N + sHi * N ^ (2 * val A r σ) * ems μ od vb N +
+          sHi * N ^ (2 * val A r σ) * ems μ od va N) := by
+      rw [ems, (hz N hN).2, hq (fun N hN j hj => memLp_entry (ia N hN) (ma N hN) hj) N hN,
+        hq (fun N hN j hj => memLp_entry (ib N hN) (mb N hN) hj) N hN]
+      calc (∑ j ∈ Finset.range (od N), ∫ ω, Ops.lerpMix (va N ω j) (vb N ω j) (w N j) ^ 2 ∂μ) / od N
+          ≤ (∑ j ∈ Finset.range (od N), 3 * (∫ ω, va N ω j ^ 2 ∂μ + sHi * N ^ (2 * val A r σ) *
+              (∫ ω, va N ω j ^ 2 ∂μ + ∫ ω, vb N ω j ^ 2 ∂μ))) / od N := by
+            refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun j hj => ?_) (Nat.cast_nonneg _)
+            have hj := Finset.mem_range.mp hj
+            refine ((hent N hN j hj).2.1).trans ?_
+            simp only [integral_const, probReal_univ, one_smul]
+            have hs : 0 ≤ ∫ ω, va N ω j ^ 2 ∂μ + ∫ ω, vb N ω j ^ 2 ∂μ :=
+              add_nonneg (integral_nonneg fun ω => sq_nonneg _) (integral_nonneg fun ω => sq_nonneg _)
+            have := hw N hN ((le_max_right _ _).trans hN0) j hj
+            nlinarith
+        _ = _ := by
+            simp_rw [mul_add, Finset.sum_add_distrib, ← Finset.mul_sum]
+            ring
+    have hu := (hW.2 N hN hN0).1
+    nlinarith [hu, hle]
+  · obtain ⟨sa, sb⟩ := stated_two hasm
+    obtain ⟨-, da, ma⟩ := h1.2 sa
+    obtain ⟨-, db, mb⟩ := h2.2 sb
+    simp only [Cert.of, hlaw]
+    exact ⟨lawHolds_unknown _ _ _ _ _, n.facts_of_outMeas (ins := [(od, va), (od, vb)])
+      (fun N _ h => measurable_lerp_vec (h (od, va) (by simp)) (h (od, vb) (by simp)) measurable_const)
+      (.cons ⟨da, ma⟩ (.cons ⟨db, mb⟩ .nil))⟩
 
 end TensorEngine.AbsInt
