@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Callable, Mapping, NamedTuple, Sequence
 
 import numpy as np
@@ -178,6 +178,7 @@ class Check:
     raw_se: float = math.nan
     far: str | None = None
     stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
+    slopes: tuple[float, ...] = field(default=(), repr=False)  # per-seed slopes, kept with ``far`` (`full_mean_gate`)
 
     @property
     def error(self) -> float:
@@ -271,7 +272,9 @@ class Check:
 def gate(checks: Sequence[Check], allowance: float) -> tuple[list[str], list[str]]:
     """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and, of the others, the
     underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds the power
-    rule needs; k from ERROR_RATE split over the checks."""
+    rule needs; k from ERROR_RATE split over the checks. Far seeds are trimmed (`fit`); their full mean is gated in the
+    slow tier (`full_mean_gate`: tests/test_conformance.py::test_routed_full_mean, tests/test_routing.py::
+    test_granularity_full_mean)."""
     level = ERROR_RATE / max(len(checks), 1)
     failing, underpowered = [], []
     for c in checks:
@@ -280,6 +283,49 @@ def gate(checks: Sequence[Check], allowance: float) -> tuple[list[str], list[str
         elif (n := c.seeds_needed(allowance, level)) is not None:
             underpowered.append(f"{c}: underpowered, k se {c.margin(level):.2f} > allowance {allowance:.2f}: "
                                 f"needs ~{n} seeds")
+    return failing, underpowered
+
+
+# Bootstrap resamples of `full_mean_gate`: ~8 beyond a tail at 0.05 / 61 checks / 2.
+FULL_MEAN_RESAMPLES = 20000
+
+
+def _studentised(slopes: np.ndarray, resamples: int) -> np.ndarray:
+    """Bootstrap-t draws (mean* - mean) / se* over ``slopes`` (a fixed generator: a run's gate is reproducible)."""
+    draws = slopes[np.random.default_rng(0).integers(0, len(slopes), (resamples, len(slopes)))]
+    se = draws.std(axis=1, ddof=1) / math.sqrt(len(slopes))
+    keep = se > 0
+    return (draws.mean(axis=1)[keep] - slopes.mean()) / se[keep]
+
+
+def full_mean_gate(checks: Sequence[Check], allowance: float,
+                   resamples: int = FULL_MEAN_RESAMPLES) -> tuple[list[str], list[str]]:
+    """The slow tier's gate on the full (untrimmed) mean of the checks whose derivation states far seeds (`far`;
+    `Check.slopes`), which the fast gate (`gate`) trims: failing beyond the band (`Check.band`) by a bootstrap-t
+    interval at ERROR_RATE over the run's checks (one tail on a one-sided gate), and, of the others, the underpowered
+    ones (an interval side above the allowance) with the seeds that bring it within at this spread. Bootstrap-t, not
+    the percentile interval: the mean of these skewed laws is better covered (tests/test_conformance.py)."""
+    if allowance <= 0:
+        raise ValueError(f"allowance {allowance}: no seed count brings an interval side within it")
+    level = ERROR_RATE / max(len(checks), 1)
+    failing, underpowered = [], []
+    for c in checks:
+        if not c.slopes:
+            continue
+        x = np.asarray(c.slopes)
+        tail = level if c.side else level / 2
+        t_low, t_high = np.quantile(_studentised(x, resamples), [tail, 1 - tail])
+        se = float(x.std(ddof=1) / math.sqrt(len(x)))
+        error, (low, high) = float(x.mean()) - c.engine, c.band(allowance)
+        below, above = error - t_high * se, error - t_low * se         # the error's interval
+        reach = max((w for w, edge in ((above - error, low), (error - below, high)) if math.isfinite(edge)),
+                    default=0.0)                                # the interval's sides the band closes
+        if above < low or below > high:
+            failing.append(f"{c}: full mean {x.mean():+.2f}, bootstrap-t interval ({below:+.2f}, {above:+.2f}) "
+                           f"off the band")
+        elif reach > allowance:
+            underpowered.append(f"{c}: full mean underpowered, interval side {reach:.2f} > allowance {allowance:.2f}: "
+                                f"needs ~{math.ceil(len(x) * (reach / allowance) ** 2)} seeds")
     return failing, underpowered
 
 
@@ -356,6 +402,11 @@ POWER_MARGIN = 1.25
 def powered_seeds(needed: int) -> int:
     """The seeds a case runs: the power rule's minimum (`Check.seeds_needed`) times POWER_MARGIN."""
     return math.ceil(POWER_MARGIN * needed)
+
+
+# Seeds of the slow tier's full-mean runs (`full_mean_gate`): its power rule's need on route experts / Muon's routed
+# change (214, measured at 96 seeds).
+FULL_MEAN_SEEDS = powered_seeds(214)
 
 
 def _ratios(axis: str, ratio: float) -> dict:
@@ -608,13 +659,17 @@ class Fit(NamedTuple):
     raw_se: float
 
 
-def fit(x, seeds, power: int, far: str | None = None) -> Fit:
+def seed_slopes(x, seeds, power: int) -> np.ndarray:
     """Each seed's least-squares slope of log(value) / power over ``x`` (``seeds``: ratios x seeds; the seeds are paired
-    across ratios, as `measure` draws them) and their mean with its standard error; with ``far`` (`far_side`), over the
-    seeds whose slope is not far out (`FAR`), on either side. NaN standard errors below two seeds."""
-    v = np.asarray(seeds, dtype=float)
+    across ratios, as `measure` draws them)."""
     w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
-    slopes = (w[:, None] * np.log(v)).sum(axis=0) / power
+    return (w[:, None] * np.log(np.asarray(seeds, dtype=float))).sum(axis=0) / power
+
+
+def fit(x, seeds, power: int, far: str | None = None) -> Fit:
+    """The seeds' slopes' (`seed_slopes`) mean with its standard error; with ``far`` (`far_side`), over the seeds whose
+    slope is not far out (`FAR`), on either side. NaN standard errors below two seeds."""
+    slopes = seed_slopes(x, seeds, power)
     raw = float(slopes.mean())
     if len(slopes) < 2:
         return Fit(raw, math.nan, 0, raw, math.nan)
@@ -659,6 +714,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, exec
         if any(y == 0 for v in seeds for y in v):
             raise ValueError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: {seeds} along {axis}")
         f = fit(x, seeds, _POWER.get(quantity, 1), far)
+        slopes = () if far is None else tuple(seed_slopes(x, seeds, _POWER.get(quantity, 1)))
         if not math.isfinite(f.slope):
             raise ValueError(f"{quantity} {name}: non-finite slope from {ys} along {axis}")
         if quantity == "forward":
@@ -682,7 +738,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, exec
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor, cut=f.cut, raw=f.raw,
-                            raw_se=f.raw_se, far=far, stated=d.stated))
+                            raw_se=f.raw_se, far=far, slopes=slopes, stated=d.stated))
     return checks
 
 

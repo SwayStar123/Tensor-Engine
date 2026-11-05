@@ -69,7 +69,9 @@ FIXED_SELECTION = Stated(
     "has no gradient (as executed), and a balancing bias moves the selection only. A seed whose step re-selects jumps "
     "its measured slope (more often at more members, so mostly up): conformance gates the seeds without a "
     "re-selection, those within FAR = 5 robust sd (MAD / 0.6745) of the median, and the untrimmed mean from below "
-    "only (`validate.fit`)", far_seeds="lower")
+    "only (`validate.fit`); the full mean is gated two-sided in the slow tier by tests/test_conformance.py::"
+    "test_routed_full_mean and tests/test_routing.py::test_granularity_full_mean (`validate.full_mean_gate`)",
+    far_seeds="lower")
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
 MEMBERS = Var("input_size")         # inputs[0] has the one dim `over` (checked in `Graph.route`)

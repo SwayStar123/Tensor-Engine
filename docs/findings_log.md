@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-05 — The slow tier gates routed changes' full mean by a bootstrap-t interval
+
+The trimmed gate cannot see a re-selection share that grows (40% of seeds at +2 passes it). The slow tier now gates the
+untrimmed mean of every routed run (route, feature_softmax, granularity; `validate.full_mean_gate`) two-sided at the
+run's Bonferroni level by a bootstrap-t interval, 20000 resamples, at 268 seeds (its power rule: 214 on route experts /
+Muon). Bootstrap-t over the percentile interval: at 128 seeds and 0.05/61 it fired 0.0013 (MoE law) and 0.0007
+(Gaussian), the percentile 0.0016 and 0.0009. At 268 seeds, nominal 0.05, the band's two edges together: Gaussian
+0.056, MoE law 0.046 (3000 runs each). Power at 0.05/61: 40% of seeds at +2 1.00, 20% at +2 0.47, the measured share
+doubled (+0.34, just beyond the allowance) 0.02. The ten routed runs pass, powered; they add ~24 CPU-minutes.
+
 ## 2026-11-05 — Far seeds trimmed where re-selection is stated
 
 Routed-MoE changes are a bulk plus seeds whose step re-selects an expert (slope jump ~2, 15-21% under Muon, more often

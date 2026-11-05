@@ -21,11 +21,9 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 1. **Wrong result.** None open: the init-law and Shampoo / SOAP rank items are fixed (`docs/done.md`; P0.5 (e)
    remains).
 2. **Overstated or silent.**
-   - MoE re-selection: a seed whose step re-selects an expert jumps its slope by ~2. Where a derivation states it
-     (`route.FIXED_SELECTION`, `Stated.far_seeds`) `validate.fit` gates the seeds without a re-selection and the
-     untrimmed mean from below only; route needs 29 seeds (was 96). The switching share above is carried uncapped (no
-     derived size); open: derived switching terms. A re-selection at the trim threshold (granularity Muon `moe`) makes
-     the kept set unstable: bootstraps fire ~0.10 at 0.05.
+   - MoE re-selection: the fast gate trims far seeds where `route.FIXED_SELECTION` is stated; the slow tier gates the
+     full mean (`validate.full_mean_gate`, bootstrap-t, 268 seeds). Left: the switching share is gated only to the
+     allowance (a doubled re-selection share, +0.34, fires 2%); derived switching terms would bound it tighter.
    - The three-build check reads one power law over (low, high, high²/low) per width axis; a bend outside them, and
      a clamp past the traced depth, are stated (`traced_power_law`, `structural_depth`), not detected.
    - Drawn first steps read i.i.d. Gaussian rows and columns: Adafactor batch 8 `W_h1` 1.20 high (pinned,

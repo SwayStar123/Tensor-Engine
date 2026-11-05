@@ -45,8 +45,8 @@ from tensor_engine import torch_ops
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
-from tensor_engine.validate import (SMALL_SIZES, Deviation, conformance, expect, expected_quantities,
-                                    gate, measured, powered_seeds, stale)
+from tensor_engine.validate import (FULL_MEAN_SEEDS, SMALL_SIZES, Deviation, conformance, expect, expected_quantities,
+                                    full_mean_gate, gate, measured, powered_seeds, stale)
 from tests import references as ref
 from tests.cached import cache, copied
 
@@ -1093,6 +1093,17 @@ def test_granularity_conformance():
     checks = expect(_granularity_checks(ADAM), GRANULARITY_DEVIATIONS, "granularity")
     assert gate(checks, SMALL_SIZES) == ([], [])
     assert stale([checks], GRANULARITY_DEVIATIONS, SMALL_SIZES) == []
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=lambda o: o.name)
+def test_granularity_full_mean(optimizer):
+    """Slow tier: the granularity run at FULL_MEAN_SEEDS, its untrimmed means (re-selection seeds included) gated
+    two-sided by a bootstrap-t interval (`full_mean_gate`) against the engine and the deviations; powered."""
+    graph = moe_block("sqrt_softplus", shared_act="softplus")
+    checks = conformance(graph, optimizer, "granularity", ratios=(1, 2, 4), base=MOE_BASE, batch=2, seq=16,
+                         seeds=FULL_MEAN_SEEDS, gradient_scale="init")
+    deviations = MUON_GRANULARITY_DEVIATIONS if optimizer is MUON else GRANULARITY_DEVIATIONS
+    assert full_mean_gate(expect(checks, deviations, "granularity"), SMALL_SIZES) == ([], [])
 
 
 def test_granularity_conformance_muon():

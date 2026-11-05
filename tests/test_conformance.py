@@ -23,8 +23,8 @@ from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.primitives import of
 from tensor_engine.primitives.depth_read import HEAD_CHANGE
-from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate,
-                                    measured, off, powered_seeds, stale)
+from tensor_engine.validate import (FULL_MEAN_SEEDS, Check, Deviation, conformance, expect, expected_quantities,
+                                    full_mean_gate, gate, measured, off, powered_seeds, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
 
@@ -654,6 +654,35 @@ def _jumps(rng, runs, seeds, mix):
 MOE = {2.0: 0.17, -2.0: 0.03}
 
 
+def _full_mean_fires(slopes, checks=1, resamples=validate.FULL_MEAN_RESAMPLES) -> bool:
+    """Whether `full_mean_gate` fails a run of ``checks`` checks (the Bonferroni count) whose first, engine 0 with a
+    stated far side, has per-seed slopes ``slopes``, at the MoE cases' allowance."""
+    c = Check("delta", "x", 0.0, 0.0, 0.01, len(slopes), far=LOWER, slopes=tuple(slopes))
+    filler = [Check("delta", "y", 0.0, 0.0, 0.01, 2)] * (checks - 1)
+    return bool(full_mean_gate([c, *filler], validate.SMALL_SIZES, resamples)[0])
+
+
+@pytest.mark.parametrize("mix", [{}, MOE], ids=["gaussian", "moe"])
+def test_the_full_mean_gate_holds_its_error_rate_at_the_band_edges(mix):
+    """`full_mean_gate`'s bootstrap-t calibration at FULL_MEAN_SEEDS, at ERROR_RATE (one check): slopes whose full mean
+    sits on either edge of the band (engine +- the allowance) fail at about ERROR_RATE / 2 each, on a Gaussian and on
+    the measured MoE law (2000 resamples here, 400 runs per edge)."""
+    rng = np.random.default_rng(3)
+    centre = _jumps(rng, 1, 4_000_000, mix).mean()
+    rate = sum(np.mean([_full_mean_fires(s + edge - centre, resamples=2000)
+                        for s in _jumps(rng, 400, FULL_MEAN_SEEDS, mix)]) for edge in (-0.25, 0.25))
+    assert 0.025 < rate < 0.075, rate
+
+
+def test_the_full_mean_gate_sees_the_switching_the_trimmed_gate_cuts():
+    """A switching shift on the side re-selection explains, 40% of the seeds at +2 (full mean +0.8): the trimmed gate
+    (`fit` with a stated far side) passes every run, the full-mean gate at a 61-check run's level (FULL_MEAN_SEEDS)
+    fails every one."""
+    runs = _jumps(np.random.default_rng(4), 30, FULL_MEAN_SEEDS, {2.0: 0.4})
+    assert _fires(runs, validate.SMALL_SIZES) == 0.0
+    assert all(_full_mean_fires(s, checks=61) for s in runs)
+
+
 @pytest.mark.parametrize("mix", [{}, MOE], ids=["gaussian", "moe"])
 def test_the_gate_holds_its_error_rate_and_sees_half_a_unit(mix):
     """Calibration of the gate with a stated far side, centred at the bulk's value (0, the jumps' trimmed seeds' law):
@@ -791,6 +820,24 @@ def _case_checks(kind, axis, opt):
 def test_primitive_case(kind, axis, opt):
     """The run conforms: no check fails or is underpowered."""
     assert gate(_case_checks(kind, axis, opt), _cases()[kind].allowance) == ([], [])
+
+
+def _full_mean_runs():
+    """The runs of every case whose graph has a primitive stating far seeds (`Stated.far_seeds`): the routed ones."""
+    from tensor_engine.primitives import conformance_cases
+    return [(kind, axis, opt) for kind, case in sorted(conformance_cases().items())
+            if any(s.far_seeds for op in case.graph().ops for s in of(op).assumes) for axis, opt in _runs(case)]
+
+
+@pytest.mark.parametrize("kind,axis,opt", _full_mean_runs(), ids=lambda v: str(v))
+def test_routed_full_mean(kind, axis, opt):
+    """Slow tier: a routed run at FULL_MEAN_SEEDS, its untrimmed means (re-selection seeds included) gated two-sided by
+    a bootstrap-t interval (`full_mean_gate`) against the engine and the case's deviations; powered."""
+    case = _cases()[kind]
+    case = replace(case, kwargs=tuple((k, FULL_MEAN_SEEDS if k == "seeds" else v) for k, v in case.kwargs))
+    checks = case.measure(axis, _optimizer(opt))
+    assert all(c.slopes for c in checks)
+    assert full_mean_gate(checks, case.allowance) == ([], [])
 
 
 @pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations))
