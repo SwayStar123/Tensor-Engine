@@ -52,19 +52,20 @@ variable {Ω : Type*}
 
 /-- An op at step t: its init node, the op executed with the weights `W0 + U` (`execT U`), the moment order its
     change certificate bounds, the order `needs` each changed input's certificate and its live parameter's declared
-    update must have (pinned by its kind's precondition), and its change's constant map. -/
+    update must have (pinned by its kind's precondition), and its change's constant map (`none`: no constants for
+    these inputs). -/
 structure StepNode (Ω : Type*) extends Node Ω where
   execT : Update Ω → ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ
   order : ℕ
   needs : ℕ
-  κΔ : UpdateDecl → List StepCert → ℝ × Option ℝ × ℝ
+  κΔ : UpdateDecl → List StepCert → Option (ℝ × Option ℝ × ℝ)
 
 variable [MeasurableSpace Ω]
 
-/-- A precondition at step t, on the ray, the interpretation of the stated assumptions, the declaration, the node,
-    the law, the update, its inputs (with their tensor indices) and its output's size. -/
+/-- A precondition at step t, on the ray, the interpretation of the stated assumptions, the sources' σ-algebras, the
+    declaration, the node, the law, the update, its inputs (with their tensor indices) and its output's size. -/
 abbrev StepPrecond (Ω : Type*) [MeasurableSpace Ω] :=
-  Finset String → (String → ℝ) → (String → Prop) → UpdateDecl → StepNode Ω → Measure Ω → Update Ω →
-    List (ℕ × Tensor Ω) → (ℝ → ℕ) → Prop
+  Finset String → (String → ℝ) → (String → Prop) → (String → ℝ → MeasurableSpace Ω) → UpdateDecl → StepNode Ω →
+    Measure Ω → Update Ω → List (ℕ × Tensor Ω) → (ℝ → ℕ) → Prop
 
 end TensorEngine.AbsInt

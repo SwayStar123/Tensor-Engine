@@ -33,10 +33,15 @@ noncomputable def addκ (A : Finset String) (r : String → ℝ) : List Cert →
     (2 * (ca.hi + cb.hi), lo.map (·.1), max (max ca.N0 cb.N0) ((lo.map (·.2)).getD 0))
   | _ => (0, none, 0)
 
-/-- The node executes the sum of two inputs of the output's size with measurable entries, with `add`'s constants on
-    the ray and no pretrained part. -/
-def Pre.addDominant : Precond Ω := fun A r _ n μ ins od => ∃ va vb, ins.dims = [od, od] ∧ ins.vals = [va, vb] ∧
-  n.exec = addExec ∧ n.κ = addκ A r ∧ pretrainedShape n.op.p = false ∧
-  ∀ N j, AEStronglyMeasurable (fun ω => va N ω j) μ ∧ AEStronglyMeasurable (fun ω => vb N ω j) μ
+/-- `add`'s law: an entry fourth moment bound `(Ma^(1/4) + Mb^(1/4))⁴` (Minkowski in L⁴; `≤ 8 (Ma + Mb)`, tight
+    at `a = b`) when both inputs have an effective one (`Cert.m4e`; any laws, any dependence). -/
+noncomputable def addLaw : List Cert → Law
+  | [ca, cb] => { m4 := ca.m4e.bind fun a => cb.m4e.map fun b => (a ^ (1 / 4 : ℝ) + b ^ (1 / 4 : ℝ)) ^ 4 }
+  | _ => {}
+
+/-- The node executes the sum of two inputs of the output's size, with `add`'s constants on the ray and law, and
+    no pretrained part. -/
+def Pre.addDominant : Precond Ω := fun A r _ _ n _ ins od => ∃ va vb, ins.dims = [od, od] ∧ ins.vals = [va, vb] ∧
+  n.exec = addExec ∧ n.κ = addκ A r ∧ n.law = addLaw ∧ pretrainedShape n.op.p = false
 
 end TensorEngine.AbsInt
