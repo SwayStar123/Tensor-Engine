@@ -198,6 +198,15 @@ def attained_divisors(names) -> Stated:
                   "than derived.")
 
 
+def previous_solve_fixed_point(saturations, trained) -> Stated:
+    """Rows of the final solve built from the previous solve's scales (`solve.Frozen`)."""
+    reads = [f"{label} {', '.join(sorted(names))}" for label, names in
+             (("saturation divisors", saturations), ("trained scales", trained)) if names]
+    return Stated("previous-solve fixed point",
+                  f"{len(saturations) + len(trained)} reads ({'; '.join(reads)}) are held at the previous solve's "
+                  "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))")
+
+
 READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
 
@@ -625,10 +634,10 @@ SHARED_BATCH_MEAN = Stated(
 
 BATCH_COUPLED_STATISTICS = Stated(
     "batch-coupled statistics",
-    "a norm's statistic over the batch couples the examples. Width and depth rules read it at a fixed batch, with "
-    "the backward's batch-mean and radial parts below a fixed fraction of the gradient. Batch and duration rules read "
-    "the step as a mean of B per-example gradients: the statistic adds O(1/B) cross-example covariances and an "
-    "O(1/(B positions)) shift of the loss, so they hold at leading order in B only (not for a small batch)")
+    "a norm's batch statistic couples the examples. Width and depth rules read a fixed batch, the backward's batch-mean "
+    "and radial parts below a fixed fraction of the gradient; batch and duration rules read the step as a mean of B "
+    "per-example gradients, at leading order in B only (O(1/B) cross-example covariances, an O(1/(B positions)) shift "
+    "of the loss)")
 
 
 # stated by `precision.accumulation`
