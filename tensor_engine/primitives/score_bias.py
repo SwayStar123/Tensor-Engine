@@ -106,10 +106,10 @@ class ScoreBias(Bias):
     limit = Primitive.limit
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
+        from ..validate import ConformanceCase, powered_seeds
         base = {"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8}
         return ConformanceCase(conformance_graph, allowance=SCORE_BIAS_SIZES,
-                               kwargs=(("ratios", (1, 4, 16)), ("seq", SEQ), ("batch", 4), ("seeds", 20),
+                               kwargs=(("ratios", (1, 4, 16)), ("seq", SEQ), ("batch", 4), ("seeds", powered_seeds(12)),
                                        ("base", base)))
 
 

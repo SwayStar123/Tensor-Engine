@@ -110,10 +110,10 @@ class StopGradient(Primitive):
 
     # ----- validation ------------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
         base = {"feats": 16, "d": 32, "probe": 8, "classes": 8}
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
-                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 24)))
+                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", powered_seeds(12))))
 
 
 def conformance_graph() -> Graph:

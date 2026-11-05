@@ -24,7 +24,7 @@ from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.primitives import of
 from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, gate,
-                                    measured, off, stale)
+                                    measured, off, powered_seeds, stale)
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
 
@@ -182,7 +182,7 @@ def test_mlp_width_tangent_step(opt):
     Muon's and DUAL's on the Stiefel manifold (the ℓ∞ ball's ADMM is too slow there at width 1024): the measured
     slopes, the per-step change included, are the engine's (`calculus.TANGENT_STEP`: the tangent step keeps the
     transform's step size)."""
-    checks = conformance(mlp(), opt, "width", **MLP_KWARGS)
+    checks = conformance(mlp(), opt, "width", **{**MLP_KWARGS, "seeds": powered_seeds(9)})   # 9 needed
     assert measured(checks) == expected_quantities(mlp())
     assert off(checks, MLP_SIZES) == []
 
