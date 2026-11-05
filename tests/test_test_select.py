@@ -4,7 +4,7 @@ import textwrap
 import pytest
 
 import tests.conftest
-from tools.test_select import CONFTEST, Graph
+from tools.test_select import CONFTEST, MARKER, ROOT, Graph, marker_names
 
 LAZY_INIT = '''
     _EXPORTS = {"core": ("Foo",), "extra": ("Bar",)}
@@ -129,15 +129,13 @@ def test_every_repository_shared_build_is_in_conftests_closure(repository):
 def test_a_marker_naming_a_module_that_does_not_exist_is_an_error(tmp_path):
     """A misspelt dotted name in a reason would drop its edge silently: the graph refuses it instead."""
     (tmp_path / "tests").mkdir()
-    from tools.test_select import MARKER
     (tmp_path / "tests" / "test_typo.py").write_text(f"x = 1  {MARKER} (tests.no_such_module)\n")
     with pytest.raises(ValueError, match="tests/test_typo.py:1: the marker names tests.no_such_module"):
         Graph(tmp_path)
 
 
 def test_the_repository_markers_name_their_launched_modules(repository):
-    """The subprocess and exec sites and the shared-build declaration name what they run."""
-    from tools.test_select import MARKER, ROOT, marker_names
+    """The subprocess and exec sites and the shared-build declaration name, among them, the modules they run."""
     named = {name for rel in repository.files for line in (ROOT / rel).read_text(encoding="utf-8").splitlines()
              if MARKER in line for name in marker_names(line)}
     assert {"tensor_engine.frontend", "tests.prebuild_watchdog", "tests.rulecheck_differential_shared"} <= named

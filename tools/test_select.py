@@ -7,9 +7,10 @@ loader, exec / eval, a nested pytest run, a python subprocess whose `-m` module 
 is not a literal, a shell or `git ls-files` subprocess, a directory listing or glob that may see source files, an
 f-string `.py` path. Imports under `if TYPE_CHECKING:` are not edges. A `# test-select: <reason>` comment on a
 statement's first line states why it loads nothing beyond its imports and the modules the reason names: every dotted
-name in it must be a module of the graph (it becomes an edge), else the graph raises. A package `__init__` with a PEP
-562 `__getattr__` lists its lazy names in literal `_EXPORTS` (submodule -> names) and `_MODULES`. Not seen: files read
-through a path built at run time from non-literal parts (other than by the calls above).
+name in it must be a module of the graph (it becomes an edge), else the graph raises (so no "e.g." in a reason). A
+package `__init__` with a PEP 562 `__getattr__` lists its lazy names in literal `_EXPORTS` (submodule -> names) and
+`_MODULES`. Not seen: files read through a path built at run time from non-literal parts (other than by the calls
+above).
 """
 import argparse
 import ast

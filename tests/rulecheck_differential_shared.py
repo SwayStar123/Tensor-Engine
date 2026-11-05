@@ -3182,9 +3182,9 @@ def test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_v
             super().__init__()
 
         def __call__(self, value):
-            before, kept = self.copied, bool(self.copied)       # a restart binds a new list
+            before, warm = self.copied, bool(self.copied)       # a restart binds a new list
             out = super().__call__(value)
-            reused.append(kept and self.copied is before)
+            reused.append(warm and self.copied is before)
             return out
 
     # a unit whose ops share an upstream (frontier_mix) and one that changes copied attrs between calls (routed_linear)

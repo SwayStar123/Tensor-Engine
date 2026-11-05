@@ -1381,7 +1381,7 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
       rule with an executed-path regression (the default Gaussian `TrainingScale.innovations` derive Adam's).
 
 12. **Test runtime** (targets 5 / 15 / 5 min on 4 cores, no file over 3 min; task 66 left full 47 min, fast 16 min,
-    Lean differential 0.5 min). CPU-bound; open, largest first (profile and estimates: PR #115):
+    Lean differential 0.5 min). CPU-bound; open (profile and estimates: PR #115):
     - Rule evaluation in `derive` (14 % of suite CPU): ~200k tree evaluations per derivation; compile rules to closures.
     - The desiderata case split: a fresh `Highs` model and row forms per branch; reuse one, prune known-infeasible sets.
     - `_couplings` (`parametric_explore`, `_components`): not yet profiled finely.
