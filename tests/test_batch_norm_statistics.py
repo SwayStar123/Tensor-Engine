@@ -213,7 +213,7 @@ def test_width_slopes_match_the_engine_under_batch_statistics(case, base):
     must be the derived finite-width term: its weight's W_0 dh part, n^r below the derived change (the MLP readout:
     init n^-1, r = -1/2). Both parts move the output down the loss, so they add: the slope sits below the engine's
     exponent, and the measurements at n and n/4 extrapolated at that rate (offset(n/4) = 4^-r offset(n)) land in the
-    band of the engine's exponent."""
+    band of the engine's exponent, a test with at least POWER against the exponent the W_0 dh term alone would give."""
     traced, d, measured = _slopes(case, base)
     inputs = {t.name for t in traced.graph.tensors.values() if t.producer is None}
     means = {key: (float(engine), Mean.of(values)) for key, (engine, values) in measured.items()
@@ -229,7 +229,8 @@ def test_width_slopes_match_the_engine_under_batch_statistics(case, base):
         engine, mean = means[key]
         factor = 4 ** -rate
         extrapolated = (mean.scaled(factor) - Mean.of(smaller[key][1])).scaled(1 / (factor - 1))
-        assert mean.value < engine and extrapolated.within(engine), (key, mean, extrapolated)
+        competing = engine + rate     # the exponent were the W_0 dh term the whole change
+        assert mean.value < engine and not extrapolated.rejects(engine, at=competing), (key, mean, extrapolated)
 
 
 @pytest.mark.parametrize("case, base", [("batch_norm_1d", 32), ("batch_norm_2d", 16)])

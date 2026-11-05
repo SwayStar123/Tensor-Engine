@@ -19,6 +19,7 @@ from tensor_engine.assumptions import NotDerived
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
 from tensor_engine.errors import DerivationError
+from tensor_engine import rescaling
 from tensor_engine.rescaling import MAX_HELD_COMBINATIONS, NoPlacement, placements
 from tensor_engine.sde import Undetermined
 from tests.slope_null import Mean, lowered, predicted, slopes
@@ -180,6 +181,31 @@ def test_the_placement_does_not_depend_on_which_use_comes_first():
     f = placement.sites["lm"][1]
     assert placement.sites == {"lm": (ONE, f), "lm_1": (ONE, f)} and f != ONE
     assert placement.moved == {f"{norm}.{p}": f for norm in ("nx", "ne") for p in ("weight", "bias")}
+
+
+def test_a_refused_held_use_choice_is_reported_beside_the_placements_found(monkeypatch):
+    """When holding one use of the tied weight fixed is refused and holding the other finds the placement, lint gives
+    the placement and an unchecked finding with the refused choice's reason."""
+    model = trace(TwoReads, lambda _m: (torch.randint(0, V, (8, T)), torch.randn(8, T, 4)), (8, 16),
+                  {"tokens": "BT", "x": "BTF"})
+    default, derive = derive_for(model.graph, ADAM), rescaling.derive_for
+
+    def refuse_holding_lm_1(graph, *args, **kwargs):
+        factors = {op.output.name: op.attrs.get("factor") for op in graph.ops if op.output.name in ("lm", "lm_1")}
+        if factors["lm"] is None and factors["lm_1"] is not None:
+            raise DerivationError("holding lm_1 refused")
+        return derive(graph, *args, **kwargs)
+
+    (whole,) = placements(default, ADAM)
+    monkeypatch.setattr(rescaling, "derive_for", refuse_holding_lm_1)
+    found = placements(default, ADAM)
+    assert list(found) == [whole] and [no.decided for no in found.undecided] == [False]
+    assert "holding ['lm_1'] fixed" in found.undecided[0].reason and\
+            "holding lm_1 refused" in found.undecided[0].reason
+    findings = lint(model, ADAM, derivation=default)
+    (unchecked,) = [f for f in findings if f.kind == "unchecked"]
+    assert unchecked.reason == f"multiplier placements: {found.undecided[0].reason}"
+    assert [f.params for f in findings if f.kind == "gauge" and "'lm'" in f.reason] == [tuple(sorted(whole.moved))]
 
 
 def test_a_failing_rederivation_propagates(monkeypatch):
