@@ -245,7 +245,7 @@ def test_a_tie_no_rescaling_exchanges_is_stated_not_split():
     (as it does without it), and the operand walk's choice is reported in both spellings, which derive different
     rules."""
     exchange = {"U": Mono.of(width=1), "W": Mono.of(width=-1)}
-    assert exact(pair("contract"), exchange) and not exact(pair("contract", coupled=True), exchange)
+    assert exact(pair("contract"))(exchange) and not exact(pair("contract", coupled=True))(exchange)
     for swap in (False, True):
         graph = pair("contract", swap, coupled=True)
         assert named(graph, ADAM, ORDER_SELECTION) == ["U, W"]
