@@ -501,7 +501,7 @@ _SCG_CLOCK = (
     "the Theorem's sufficient choice at the Corollary's eps ~ T^-1/3, an upper-bound parameter at fixed T, not a "
     "trajectory match: B T^-2/3 = (B / D) T^1/3 for every batch exponent, so along B ~ T^2/3 the paper's alpha is "
     "constant and the engine's T^-1/3. With the full constants the BST alpha is exactly 1, the no-momentum cap "
-    "(`docs/papers/scg_batch.md` 9a.2). Measured (findings 2026-11-05): on frozen quadratics the engine's B / D is "
+    "(`docs/papers/scg_batch.md` 9a.2). Measured (findings 2026-11-05) for EMA-then-sign at B = 1 only: on frozen quadratics the engine's B / D is "
     "the loss-optimal clock in its weak-force family (K^-1.02), and neither clock is in a fixed problem "
     "(~ B^1/2 K^-1/2)."
 )

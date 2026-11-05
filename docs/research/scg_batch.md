@@ -155,7 +155,7 @@ paper's empirical μ (Fig. 1, [main:218-224, 231]) is fitted along one run, so i
 
 ## 9. Open questions (for the pro queue)
 
-**Q1′ (extends the fuzzer's fixed-filter Q1 to every clock).** Let N be either entrywise sign on ℝ^d (d ≥ 1 fixed,
+**Q1′ (any first-moment clock).** Let N be either entrywise sign on ℝ^d (d ≥ 1 fixed,
 sign 0 = 0) or the polar map on ℝ^{n×m} (n, m fixed, min(n, m) ≥ 2; N(M) = UVᵀ for a thin SVD M = UΣVᵀ, defined
 almost surely), and write V for that space with the Euclidean (Frobenius) inner product. Fix σ > 0, x0 ≠ x* in V, c > 0
 and a self-adjoint positive definite linear operator H0 on V. For K → ∞ take any batches B = B_K ≥ 1, D = BK,
@@ -165,9 +165,9 @@ H = D^{−1/2}H0, and clocks h = h_K ∈ [1/K, 1] with hK → λ ∈ [1, ∞]. I
   x_{k+1} = x_k − η N(m_{k+1}).
 
 (N is degree 0, so bias correction does not change the step.) Call a sequence of laws of X^K_t = x_{⌊tK⌋}, t ∈ [0, 1],
-nondegenerate if it is tight in D([0, 1]; V) and every subsequential limit X has E X_t ≠ x0 and Cov X_t ≠ 0 for some
+nondegenerate if it is tight in D([0, 1]; V) and every subsequential limit X has finite first moments and E X_t ≠ x0 and Cov X_t ≠ 0 for some
 t. Prove: (i) η = c(h/K)^{1/2} gives a nondegenerate sequence; (ii) η = c(h/K)^{1/2}·r_K gives X^K → x0 in law when
-r_K → 0, and non-tight laws when r_K → ∞. Hence lr ∝ (h·B/D)^{1/2} uniquely (as p9 Thm 14 shows for h = 1/K). Or
+r_K → 0, and non-tight laws when r_K → ∞. Hence lr ∝ (h·B/D)^{1/2} uniquely. Or
 refute (a counterexample λ, H0 or sequence h_K).
 
 **Q2 (is the paper's momentum clock necessary?).** Fix d, a norm ‖·‖ on ℝ^d with dual ‖y‖_* = sup_{‖x‖≤1}⟨y, x⟩, and
@@ -178,8 +178,9 @@ f* = min_{ℝ^d} f attained, and
 
 the oracle returns at each query x an independent g with E g = ∇f(x) and E‖g − ∇f(x)‖₂² ≤ σ*²/B. Run, from x_0 = 0
 with m_0 an oracle sample at x_0, for k = 0, …, K − 1: g_k an oracle sample at x_k; m_{k+1} = (1 − α)m_k + αg_k;
-d_{k+1} ∈ argmin_{‖d‖≤1}⟨m_{k+1}, d⟩; x_{k+1} = (1 − β)x_k + βηd_{k+1} (so ‖x_k‖ ≤ η). Take a token budget T → ∞,
-B = T^b with 0 < b < 2/3, K = T/B (rounded), α = T^a with a ≤ 0. Let E_T(a) = inf_{β ∈ (0, 1), η ∈ (0, R]} sup_{𝓕_B}
+d_{k+1} any element of argmin_{‖d‖≤1}⟨m_{k+1}, d⟩ (the sup below includes the choice); x_{k+1} = (1 − β)x_k + βηd_{k+1} (so ‖x_k‖ ≤ η). Take a token budget T → ∞,
+B = T^b with 0 < b < 2/3, K = T/B (rounded), α = min{1, T^a} with a ≤ 0. Assume 𝓕_B ≠ ∅ (it can be empty: with x_0 = 0 it needs
+Δ(e^{μR/2} − 1) ≤ √(2LΔ)R/2 + LR²/8, §8). Let E_T(a) = inf_{β ∈ (0, 1), η ∈ (0, R]} sup_{𝓕_B}
 E[f(x_K) − f*] and e(a) = liminf_T −log E_T(a)/log T. Determine e; is it maximised exactly at a = b − 2/3? (Context:
 the paper's bound does not apply here, since it needs μη ≳ log T, §8.)
 

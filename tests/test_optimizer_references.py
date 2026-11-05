@@ -182,7 +182,9 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
         _compare("SCG_BATCH_FIXED_MEMORY", fixed, "SCG_BATCH")
     assert all(transform_rule_data(optimizer.transform).memory_class is MemoryClass.FIXED for optimizer in (LION, MUON))
     assert lion["one_minus_beta1"] == muon["one_minus_beta1"]
-    assert lion["one_minus_beta1"].at(bst) == paper.at(bst)    # fixed memory meets the paper on the BST line only
+    off = {"batch": Fraction(1), "tokens": Fraction(0)}
+    assert lion["one_minus_beta1"].at(bst) == paper.at(bst)    # fixed memory meets the paper on the BST line
+    assert lion["one_minus_beta1"].at(off) != paper.at(off)    # and only there
 
     slow_muon_schedule = schedule(Orthogonal(memory_class="slow"), SCALE)
     slow_muon = _scg_engine(slow_muon_schedule)

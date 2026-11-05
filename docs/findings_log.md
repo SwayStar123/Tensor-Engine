@@ -23,7 +23,8 @@ arXiv 2603.21191 (`docs/papers/scg_batch.md`) against `sde.schedule` (`docs/rese
 β1 = β2, i.e. SCG's sign step without the FW decay; 128 seeds). Verdicts only where the base's own null passes: heavy
 ball's closed-form optimal 1 − β1; B = 1, K = 1024: band 0.076, false positives 0/60 CP [0, 0.060], coverage 60/60,
 power 20/20 at ±1/4, ±1/3; K = 4096: same FP / coverage, power not run; B = 64: FP 0/40, coverage 37/40, but band
-0.578 and power 0/20 at every offset, so it issues only mismatches. Lion's repeat sd is within the inflation (ratio ≤ 1.39); its bias is unquantified.
+0.578 and power 0/20 at every offset, so no "consistent" verdicts there. Lion's repeat sd is within the inflation
+(ratio ≤ 1.39); its bias is unquantified.
 - force family (the engine's own assumption): optimal 1 − β ∝ K^-1.02 [−1.07, −0.97], B^+0.01: consistent with the
   engine's B/D.
 - fixed problem (the paper's setting): K^-0.55 [−0.59, −0.51] and K^-0.50 [−0.54, −0.46]: the engine's −1 and the
