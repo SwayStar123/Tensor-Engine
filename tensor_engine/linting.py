@@ -248,12 +248,15 @@ def _gauges(graph, optimizer, derivation, rules, dead: set[str]) -> list[Finding
 
 def _placements(derivation, optimizer, dead: set[str]) -> list[Finding]:
     """Fixed multipliers whose difference from the derived ones the rules carry (`rescaling.placements`); where the
-    analysis cannot tell, an unchecked finding."""
+    analysis cannot tell, an unchecked finding (also for the held-use choices it could not decide beside placements
+    found)."""
     found = placements(derivation, optimizer, ignored=dead)
+    refused = [Finding("unchecked", (), f"multiplier placements: {no.reason}", "placements not checked",
+                       "none in the model") for no in ([found] if isinstance(found, NoPlacement) else found.undecided)
+               if not no.decided]
     if isinstance(found, NoPlacement):
-        return [] if found.decided else [Finding("unchecked", (), f"multiplier placements: {found.reason}",
-                                                 "placements not checked", "none in the model")]
-    return [Finding(
+        return refused
+    return refused + [Finding(
         "gauge", tuple(sorted(placement.moved)),
         "fixed multipliers " + ", ".join(f"{name!r} = {fixed} (derived {derived})"
                                          for name, (fixed, derived) in placement.sites.items())

@@ -114,6 +114,16 @@ class Placement:
     stated: tuple[Stated, ...]
 
 
+class Placed(list):
+    """The placements of `placements`, with ``undecided``: the `NoPlacement`s of the held-use choices the analysis
+    could not decide."""
+    undecided: list
+
+    def __init__(self, found, undecided=()):
+        super().__init__(found)
+        self.undecided = list(undecided)
+
+
 @dataclass(frozen=True)
 class NoPlacement:
     """Why `placements` finds none: ``decided``, the fixed multipliers change the parameterization (``reason``: how);
@@ -122,12 +132,13 @@ class NoPlacement:
     decided: bool
 
 
-def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> list[Placement] | NoPlacement:
+def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> Placed | NoPlacement:
     """One `Placement` per component of the loss's rescalings (multipliers as coordinates) along which ``derivation``
     (`derive_for` under ``optimizer``) differs from its graph re-derived with its own arguments and every fixed
     whole-output multiplier (`Primitive.output_factor`) freed, except on a parameter's single use (there multiplier and
     scale trade: the parameterization's own gauge). A tied parameter whose uses all carry multipliers keeps one fixed,
-    each in turn, its difference moved onto its uses; the choices that find placements must agree. A freed graph the
+    each in turn, its difference moved onto its uses; the choices that find placements must agree (`Placed.undecided`:
+    those the analysis could not decide). A freed graph the
     solve leaves unbounded finds none, and one the engine refuses (`DerivationError`, `NotImplementedError`) or more than
     `MAX_HELD_COMBINATIONS` held-use choices are undecided."""
     graph = derivation.graph
@@ -139,7 +150,7 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> list[Place
     sites = [op for op in ops if op.has_factor and not op.is_free_scale and of(op).output_factor
              and (op.param is None or len(uses[op.param.name]) > 1)]
     if not sites:
-        return []
+        return Placed([])
     fixed = {op.output.name: op.factor for op in sites}
     traded = {name: [op.output.name for op in ops] for name, ops in uses.items()
               if any(op.output.name in fixed for op in ops)
@@ -152,7 +163,8 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> list[Place
     outcomes = [_placed(derivation, optimizer, fixed, traded, set(kept), ignored) for kept in product(*choices)]
     found = [outcome for outcome in outcomes if not isinstance(outcome, NoPlacement)]
     if found:
-        return found[0] if all(f == found[0] for f in found) else NoPlacement(
+        return Placed(found[0], [o for o in outcomes if isinstance(o, NoPlacement) and not o.decided]
+                      ) if all(f == found[0] for f in found) else NoPlacement(
             "holding different uses of a tied parameter fixed finds different placements", False)
     return next((outcome for outcome in outcomes if not outcome.decided), outcomes[0])
 
