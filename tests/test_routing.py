@@ -1062,13 +1062,15 @@ def test_traced_param_groups_step_each_member():
 
 # seeds giving every check of a granularity run k se within the allowance (`validate.off`'s power rule), per optimizer
 GRANULARITY_SEEDS = {ADAM: powered_seeds(39), MUON: powered_seeds(31)}
-EXPERT_CHANGE = ("an open Muon deviation along granularity, not covered by the theory: the experts' changes and the "
-                 "routed output measure 0.3-0.9 below the engine's exponent 0, as at 8x the positions per step (so not "
-                 "the rank regime); the MoE output and residual follow (0.35, seeds without a re-selection: "
-                 "`validate.fit`)")
-# Muon's deviations along granularity; Adam's run has none (`test_granularity_conformance`)
-MUON_GRANULARITY_DEVIATIONS = (*(Deviation("delta", name, UPPER, EXPERT_CHANGE)
-                                 for name in ("gate", "glu", "W_down", "routed", "moe", "res")),
+EXPERT_CHANGE = ("an open deviation along granularity, not covered by the theory: the routed output measures below "
+                 "the engine's exponent 0 (Adam 0.4, Muon 0.9), and under Muon the experts' changes (0.3-0.6), as at "
+                 "8x the positions per step (so not the rank regime); Muon's MoE output and residual follow (0.35 in "
+                 "the seeds without a re-selection, `route.FIXED_SELECTION`)")
+# the deviations along granularity, both optimizers' (the routed change) and Muon's alone
+GRANULARITY_DEVIATIONS = (Deviation("delta", "routed", UPPER, EXPERT_CHANGE),)
+MUON_GRANULARITY_DEVIATIONS = (*GRANULARITY_DEVIATIONS,
+                               *(Deviation("delta", name, UPPER, EXPERT_CHANGE)
+                                 for name in ("gate", "glu", "W_down", "moe", "res")),
                                Deviation("delta", "scores", LOWER, ROUTER_RANK, rests_on=FLAT_SPECTRUM))
 
 
@@ -1082,13 +1084,15 @@ def _granularity_checks(optimizer):
 
 def test_granularity_conformance():
     """Fine-grained experts (N and k grow, each expert's hidden width shrinks), Adam: forward scales, gradients,
-    parameter gradients and the changes conform, two-sided, with no deviation. Under the whole-change-built reading the
-    changes did not: it started the experts' hidden activations at granularity^(-1/2) (the spectral init of a narrowing
-    matrix), so the second-order term d(gate) d(up) bounded the glu's change, which a first step at a small lr does not
-    reach (glu engine 0, measured -0.64; W_down -0.76). The derived reading gives the narrow experts the CLT init, their
-    built share of the stream's change being g^-1/2 (`provenance.derive_propagation`), and the glu's change measures
-    +0.00 against the engine's 0."""
-    assert gate(_granularity_checks(ADAM), SMALL_SIZES) == ([], [])
+    parameter gradients and the changes conform, two-sided, but for the routed change (`GRANULARITY_DEVIATIONS`, seen).
+    Under the whole-change-built reading the changes did not: it started the experts' hidden activations at
+    granularity^(-1/2) (the spectral init of a narrowing matrix), so the second-order term d(gate) d(up) bounded the
+    glu's change, which a first step at a small lr does not reach (glu engine 0, measured -0.64; W_down -0.76). The
+    derived reading gives the narrow experts the CLT init, their built share of the stream's change being g^-1/2
+    (`provenance.derive_propagation`), and the glu's change measures +0.00 against the engine's 0."""
+    checks = expect(_granularity_checks(ADAM), GRANULARITY_DEVIATIONS, "granularity")
+    assert gate(checks, SMALL_SIZES) == ([], [])
+    assert stale([checks], GRANULARITY_DEVIATIONS, SMALL_SIZES) == []
 
 
 def test_granularity_conformance_muon():

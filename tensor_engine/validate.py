@@ -25,7 +25,7 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import dataclass, replace
-from typing import Callable, Mapping, Sequence
+from typing import Callable, Mapping, NamedTuple, Sequence
 
 import numpy as np
 import torch
@@ -110,26 +110,24 @@ SMALL_SIZES = 0.25
 # (`gate`); per run, so a suite of runs fails some correct check more often. A deviation's "seen" is a powered point
 # estimate beyond the allowance (`stale`), not a test at this rate.
 ERROR_RATE = 0.05
-# A per-seed slope further than FAR robust standard deviations (MAD / 0.6745) from the median is far out (`_cut`): a
+# A per-seed slope further than FAR robust standard deviations (MAD / 0.6745) from the median is far out (`fit`): a
 # Gaussian seed is with probability ~6e-7; a seed whose step re-selects an MoE expert, its slope jumping by ~2, is.
 FAR = 5.0
 
 
-def _cut(slopes) -> int:
-    """The seeds `fit` trims from each end: the far-out ones (`FAR`) on the side with more, at least two kept."""
+def _far(slopes) -> np.ndarray:
+    """Which slopes are far out (`FAR`; none if the median absolute deviation is 0); fewer than half of them."""
     med = np.median(slopes)
     scale = FAR * np.median(np.abs(slopes - med)) / 0.6745
-    if scale == 0:
-        return 0
-    far = max(int((slopes > med + scale).sum()), int((slopes < med - scale).sum()))
-    return min(far, (len(slopes) - 2) // 2)
+    return np.abs(slopes - med) > scale if scale > 0 else np.zeros(len(slopes), dtype=bool)
 
 
-def _spread(seeds: int, cut: int) -> float:
-    """Yuen's standard error of a mean trimmed by ``cut`` per end, per unit Winsorised spread: sqrt((S - 1) / (h (h -
-    1))), h = S - 2 cut kept."""
-    h = seeds - 2 * cut
-    return math.sqrt((seeds - 1) / (h * (h - 1)))
+def far_side(stated: Sequence[Stated]) -> str | None:
+    """The side a derivation's stated assumptions open the untrimmed mean on (`Stated.far_seeds`): None, no trim."""
+    sides = {s.far_seeds for s in stated if s.far_seeds is not None}
+    if len(sides) > 1:
+        raise ValueError(f"stated assumptions jump seeds' slopes to both sides: {sorted(sides)}")
+    return next(iter(sides), None)
 
 
 @dataclass(frozen=True)
@@ -175,7 +173,10 @@ class Check:
     bound: Bound | None = None      # the side on which the engine's exponent is only a bound (`bounds`)
     floor: float | None = None      # an upper bound's attained part's slope (`Bound.floor`): gated from below
     expected: Deviation | None = None
-    cut: int = 0                    # far-out seeds trimmed from each end (`fit`)
+    cut: int = 0                    # far-out seeds trimmed (`fit`; only with ``far``)
+    raw: float = math.nan           # the untrimmed mean, its standard error, and the side its gate is open on (`fit`)
+    raw_se: float = math.nan
+    far: str | None = None
     stated: tuple[Stated, ...] = () # the assumptions of the derivation compared (`Derivation.stated`)
 
     @property
@@ -205,9 +206,22 @@ class Check:
         n = seeds or self.seeds
         if n < 2:
             raise ValueError(f"{self.quantity} {self.name}: fewer than two seeds give no standard error, so no gate")
-        cut = min(round(self.cut * n / self.seeds), (n - 2) // 2)
-        k = float(stats.t.ppf(1 - level / (1 if self.side else 2), n - 2 * cut - 1))
-        return k * self.se * _spread(n, cut) / _spread(self.seeds, self.cut)
+        kept = n - min(round(self.cut * n / self.seeds), n - 2)
+        k = float(stats.t.ppf(1 - level / (1 if self.side else 2), kept - 1))
+        return k * self.se * math.sqrt((self.seeds - self.cut) / kept)
+
+    def raw_failure(self, allowance: float, level: float) -> str | None:
+        """Why a trimmed check's untrimmed mean fails on the side its far seeds do not explain (`far`): beyond the
+        band's edge there by k raw se, k one-sided with S - 1 degrees of freedom; None if it passes or nothing was
+        trimmed. Not part of the power rule."""
+        if not self.cut:
+            return None
+        low, high = self.band(allowance)
+        k = float(stats.t.ppf(1 - level, self.seeds - 1)) * self.raw_se
+        error = self.raw - self.engine
+        if (self.far == LOWER and error < low - k) or (self.far == UPPER and error > high + k):
+            return f"{self}: untrimmed mean {self.raw:+.2f} (se {self.raw_se:.3f}) past the side far seeds explain"
+        return None
 
     def seeds_needed(self, allowance: float, level: float) -> int | None:
         """None if k se is within ``allowance`` (powered), else the seeds the power rule needs at this spread."""
@@ -230,7 +244,7 @@ class Check:
             return str(self)
         if self.side == UPPER and self.floor is not None and self.measured < self.floor - allowance - margin:
             return f"{self}: below its attained floor {self.floor:+.2f}"
-        return None
+        return self.raw_failure(allowance, level)
 
     def seen(self, allowance: float, level: float) -> bool:
         """Whether the check is powered at ``level`` (`seeds_needed`) and its point estimate beyond ``allowance`` on the
@@ -240,7 +254,7 @@ class Check:
         return beyond and self.seeds_needed(allowance, level) is None
 
     def __str__(self) -> str:
-        cut = f" ({2 * self.cut} of {self.seeds} seeds trimmed)" if self.cut else ""
+        cut = f" ({self.cut} of {self.seeds} far seeds trimmed, untrimmed {self.raw:+.2f})" if self.cut else ""
         dev, side = self.expected, ""
         if dev is not None:
             size = (f", offset {dev.offset:+.2f}" if dev.offset is not None
@@ -578,20 +592,28 @@ def seed_mean(quantity: str, values) -> float:
     return float(np.mean(values)) ** (1 / _POWER.get(quantity, 1))
 
 
-def fit(x, seeds, power: int) -> tuple[float, float, int]:
+class Fit(NamedTuple):
+    slope: float        # the kept seeds' mean slope
+    se: float           # its standard error (h - 1 degrees of freedom, h the seeds kept: `Check.margin`)
+    cut: int            # the far seeds trimmed
+    raw: float          # every seed's mean slope and its standard error
+    raw_se: float
+
+
+def fit(x, seeds, power: int, far: str | None = None) -> Fit:
     """Each seed's least-squares slope of log(value) / power over ``x`` (``seeds``: ratios x seeds; the seeds are paired
-    across ratios, as `measure` draws them), their mean trimmed of the far-out seeds (`_cut`; none: the plain mean),
-    Yuen's standard error (the Winsorised slopes' spread times `_spread`, h - 1 degrees of freedom: `Check.margin`), and
-    the cut. NaN below two seeds."""
+    across ratios, as `measure` draws them) and their mean with its standard error; with ``far`` (`far_side`), over the
+    seeds whose slope is not far out (`FAR`), on either side. NaN standard errors below two seeds."""
     v = np.asarray(seeds, dtype=float)
     w = (x - x.mean()) / ((x - x.mean()) ** 2).sum()
-    slopes = np.sort((w[:, None] * np.log(v)).sum(axis=0) / power)
-    n = len(slopes)
-    if n < 2:
-        return float(slopes.mean()), math.nan, 0
-    cut = _cut(slopes)
-    winsorised = np.clip(slopes, slopes[cut], slopes[n - 1 - cut])
-    return float(slopes[cut:n - cut].mean()), float(winsorised.std(ddof=1) * _spread(n, cut)), cut
+    slopes = (w[:, None] * np.log(v)).sum(axis=0) / power
+    raw = float(slopes.mean())
+    if len(slopes) < 2:
+        return Fit(raw, math.nan, 0, raw, math.nan)
+    raw_se = float(slopes.std(ddof=1) / math.sqrt(len(slopes)))
+    kept = slopes if far is None else slopes[~_far(slopes)]
+    return Fit(float(kept.mean()), float(kept.std(ddof=1) / math.sqrt(len(kept))), len(slopes) - len(kept), raw,
+               raw_se)
 
 
 def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, executed: Executed, *,
@@ -610,6 +632,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, exec
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     one_sided = bounds(d, grads, axis, executed.first_one_use_step)
+    far = far_side(d.stated)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -627,8 +650,8 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, exec
             raise ValueError(f"{quantity} {name}: unexpected zero RMS {ys} along {axis}")
         if any(y == 0 for v in seeds for y in v):
             raise ValueError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: {seeds} along {axis}")
-        slope, se, cut = fit(x, seeds, _POWER.get(quantity, 1))
-        if not math.isfinite(slope):
+        f = fit(x, seeds, _POWER.get(quantity, 1), far)
+        if not math.isfinite(f.slope):
             raise ValueError(f"{quantity} {name}: non-finite slope from {ys} along {axis}")
         if quantity == "forward":
             producer = graph.tensors[name].producer if name in graph.tensors else None
@@ -650,7 +673,8 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, exec
             floor = engine_slope(bound.floor, axis, ratios)
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
-        checks.append(Check(quantity, name, engine, slope, se, len(seeds[0]), bound, floor, cut=cut, stated=d.stated))
+        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor, cut=f.cut, raw=f.raw,
+                            raw_se=f.raw_se, far=far, stated=d.stated))
     return checks
 
 

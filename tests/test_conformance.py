@@ -458,13 +458,13 @@ def _check(measured, se=0.01, side=None, expected=None, floor=None):
 
 def test_the_gate_is_the_allowance_plus_k_standard_errors():
     """k is the two-sided Student-t quantile at ERROR_RATE over the run's checks, with h - 1 degrees of freedom (h the
-    seeds kept: all 21, or 13 with 4 far-out seeds trimmed from each end): a slope just inside allowance + k se passes,
-    just outside fails, on either side."""
-    for cut, df in ((0, 20), (4, 12)):
+    seeds kept: all 21, or 13 with 8 far seeds trimmed): a slope just inside allowance + k se passes, just outside
+    fails, on either side."""
+    for cut, df in ((0, 20), (8, 12)):
         k = stats.t.ppf(1 - validate.ERROR_RATE / 2, df)
         for sign in (1, -1):
-            assert off([replace(_check(sign * (0.15 + k * 0.01 - 1e-3)), cut=cut)], 0.15) == []
-            assert off([replace(_check(sign * (0.15 + k * 0.01 + 1e-3)), cut=cut)], 0.15) != []
+            assert off([replace(_check(sign * (0.15 + k * 0.01 - 1e-3)), cut=cut, raw=0.0, far=LOWER)], 0.15) == []
+            assert off([replace(_check(sign * (0.15 + k * 0.01 + 1e-3)), cut=cut, raw=0.0, far=LOWER)], 0.15) != []
     assert off([_check(0.15 + k * 0.01 + 1e-3)] * 2, 0.15) == []        # two checks: a larger k each
 
 
@@ -575,66 +575,95 @@ def test_a_nan_slope_fails_and_fewer_than_two_seeds_refuse():
         off(conformance(mlp(), ADAM, "width", **{**MLP, "seeds": 1}), MLP_SIZES)
 
 
-def test_the_slope_is_the_seeds_mean_log_slope_trimmed_of_far_out_seeds():
-    """`fit`: each seed's least-squares log-slope (paired across ratios); with no far-out seed (`validate.FAR` robust
-    sds from the median) their mean and spread over sqrt(S); with two jumps above, two slopes cut from each end, the
-    trimmed mean and Yuen's standard error (Winsorised sum of squares over h (h - 1)); a parameter gradient's seeds are
+def test_the_slope_is_the_seeds_mean_log_slope_trimmed_of_far_seeds_only_where_stated():
+    """`fit`: each seed's least-squares log-slope (paired across ratios), their mean and spread over sqrt(S); with a
+    far side (`far_side`: a stated mechanism jumping seeds), the same over the seeds not far out (`validate.FAR` robust
+    sds from the median), the untrimmed mean kept beside it; without one, jumps count; a parameter gradient's seeds are
     mean squares (power 2)."""
     x = np.log([1.0, 2.0, 4.0])
     rng = np.random.default_rng(0)
     seeds = np.exp(np.outer(x, rng.normal(1.0, 0.1, 12)) + rng.normal(0, 0.05, (3, 12)))
-    slopes = np.sort([np.polyfit(x, np.log(per_seed), 1)[0] for per_seed in seeds.T])
-    assert validate.fit(x, seeds, 1) == pytest.approx((slopes.mean(), slopes.std(ddof=1) / math.sqrt(12), 0))
     seeds[2, :2] *= 100.0                                   # two re-selection jumps
-    slopes = np.sort([np.polyfit(x, np.log(per_seed), 1)[0] for per_seed in seeds.T])
-    winsorised = np.clip(slopes, slopes[2], slopes[-3])
-    slope, se, cut = validate.fit(x, seeds, 1)
-    assert cut == 2 and slope == pytest.approx(slopes[2:-2].mean())
-    assert se == pytest.approx(math.sqrt(((winsorised - winsorised.mean()) ** 2).sum() / (8 * 7)))
-    assert abs(slope - 1.0) < 0.1 < abs(np.mean(slopes) - 1.0)
-    assert validate.fit(x, seeds, 2) == pytest.approx((slope / 2, se / 2, 2))
+    slopes = np.array([np.polyfit(x, np.log(per_seed), 1)[0] for per_seed in seeds.T])
+    whole = (slopes.mean(), slopes.std(ddof=1) / math.sqrt(12))
+    assert validate.fit(x, seeds, 1) == pytest.approx((*whole, 0, *whole))
+    trimmed = validate.fit(x, seeds, 1, LOWER)
+    assert trimmed == pytest.approx((slopes[2:].mean(), slopes[2:].std(ddof=1) / math.sqrt(10), 2, *whole))
+    assert abs(trimmed.slope - 1.0) < 0.1 < abs(trimmed.raw - 1.0)
+    halved = [v / 2 for v in trimmed]
+    halved[2] = 2
+    assert validate.fit(x, seeds, 2, LOWER) == pytest.approx(tuple(halved))
 
 
-def test_far_out_cuts_keep_two_seeds_and_need_a_spread():
-    """`_cut`: identical slopes (no spread) cut nothing; a majority far out still leaves two seeds."""
-    assert validate._cut(np.zeros(8)) == 0
-    assert validate._cut(np.array([0.0, 0.01, -0.01, 0.0, 9.0, 9.0, 9.0])) == 2
+def test_far_seeds_need_a_spread_and_are_fewer_than_half():
+    """`_far`: identical slopes (no spread) have none; far seeds on both sides count; at most a minority."""
+    assert not validate._far(np.zeros(8)).any()
+    assert validate._far(np.array([0.0, 0.01, -0.01, 0.0, 9.0, 9.0, -9.0])).tolist() == [False] * 4 + [True] * 3
+    with pytest.raises(ValueError, match="both sides"):
+        validate.far_side((replace(_stated("up"), far_seeds=UPPER), replace(_stated("down"), far_seeds=LOWER)))
 
 
-def _gated(slopes, allowance, shift=0.0):
-    """Whether the gate at ERROR_RATE fails one run whose per-seed slopes are ``slopes`` + ``shift`` (engine 0), fitted
-    by `fit` over two ratios e apart."""
-    return _fitted(np.asarray(slopes) + shift).failure(allowance, validate.ERROR_RATE) is not None
+def test_only_a_stated_far_seed_mechanism_trims():
+    """`far_side` reads the derivation's stated assumptions: an MoE block states `route.FIXED_SELECTION` (re-selection
+    jumps seeds up), an MLP nothing, so its far seeds count."""
+    from tensor_engine.primitives.route import FIXED_SELECTION, moe_block
+    moe = derive_for(moe_block("sqrt_softplus", shared_act="softplus"), MUON)
+    assert FIXED_SELECTION in moe.stated and validate.far_side(moe.stated) == LOWER
+    assert validate.far_side(derive_for(mlp(), ADAM).stated) is None
 
 
-def _fitted(slopes):
-    """The check of engine 0 fitted (`fit`) to per-seed slopes ``slopes`` over two ratios e apart."""
-    slope, se, cut = validate.fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1)
-    return Check("delta", "x", 0.0, slope, se, len(slopes), cut=cut)
+def _stated(name):
+    from tensor_engine.assumptions import Stated
+    return Stated(name, "a test assumption")
 
 
-def _moe_slopes(rng, size):
-    """Per-seed slopes like a routed MoE change under Muon (tests/test_routing.py granularity, route / feature_softmax
-    experts): a bulk of sd 0.05, and re-selection jumps of about +2 in 17% of seeds and -2 in 3%."""
-    jump = rng.choice([0.0, 2.0, -2.0], size=size, p=[0.8, 0.17, 0.03])
-    return rng.normal(0.0, 0.05, size) + np.where(jump != 0, jump + rng.normal(0.0, 0.3, size), 0.0)
+def _fitted(slopes, far=LOWER):
+    """The check of engine 0 fitted (`fit`) to per-seed slopes ``slopes`` over two ratios e apart, far seeds trimmed
+    with the untrimmed mean open on ``far``'s side (None: no stated mechanism, no trim)."""
+    f = validate.fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1, far)
+    return Check("delta", "x", 0.0, f.slope, f.se, len(slopes), cut=f.cut, raw=f.raw, raw_se=f.raw_se, far=far)
 
 
-@pytest.mark.parametrize("law", ["gaussian", "moe"])
-def test_the_gate_holds_its_error_rate_and_sees_half_a_unit(law):
-    """The gate's calibration at ERROR_RATE (allowance 0, slopes centred at the statistic's population value, its
-    measured value at 4000 seeds: the jumps' trimmed mean) and its power against a +-0.5 shift at the MoE cases'
-    allowance, on a Gaussian (nominal: ~0.05) and on the measured heavy-tailed MoE law (conservative: 0.03-0.05), at 16
-    and 48 seeds."""
+def _fires(runs, allowance, far=LOWER, shift=0.0) -> float:
+    """The fraction of ``runs`` (per-seed slopes, engine 0) the gate at ERROR_RATE fails, each shifted by ``shift``
+    (alternating in sign if a pair)."""
+    shifts = np.resize(np.atleast_1d(shift), len(runs))
+    return float(np.mean([_fitted(s + d, far).failure(allowance, validate.ERROR_RATE) is not None
+                          for s, d in zip(runs, shifts)]))
+
+
+def _jumps(rng, runs, seeds, mix):
+    """``runs`` x ``seeds`` per-seed slopes: a bulk N(0, 0.05) and, with each probability of ``mix``, a jump of about
+    its size (sd 0.3). ``MOE`` is the measured routed-MoE law under Muon (tests/test_routing.py granularity, route /
+    feature_softmax experts): +2 in 17% of seeds, -2 in 3%."""
+    jump = rng.choice([0.0, *mix], size=(runs, seeds), p=[1 - sum(mix.values()), *mix.values()])
+    return rng.normal(0.0, 0.05, (runs, seeds)) + np.where(jump != 0, jump + rng.normal(0.0, 0.3, (runs, seeds)), 0.0)
+
+
+MOE = {2.0: 0.17, -2.0: 0.03}
+
+
+@pytest.mark.parametrize("mix", [{}, MOE], ids=["gaussian", "moe"])
+def test_the_gate_holds_its_error_rate_and_sees_half_a_unit(mix):
+    """Calibration of the gate with a stated far side, centred at the bulk's value (0, the jumps' trimmed seeds' law):
+    false alarms at ERROR_RATE (allowance 0) on a Gaussian (nothing far: the plain t) and on the measured MoE law, and
+    power against a +-0.5 shift at the MoE cases' allowance, at 16 and 48 seeds."""
     rng = np.random.default_rng(1)
-    draw = {"gaussian": lambda size: rng.normal(0.0, 0.05, size), "moe": lambda size: _moe_slopes(rng, size)}[law]
-    centre = np.mean([_fitted(draw(4000)).measured for _ in range(100)])
     for seeds in (16, 48):
-        runs = [draw(seeds) - centre for _ in range(4000)]
-        false_alarms = np.mean([_gated(s, 0.0) for s in runs])
-        power = np.mean([_gated(s, validate.SMALL_SIZES, shift) for s, shift in zip(runs, (-0.5, 0.5) * 2000)])
-        assert (0.04 if law == "gaussian" else 0.02) < false_alarms < 0.06, (seeds, false_alarms)
-        assert power > 0.97, (seeds, power)
+        runs = _jumps(rng, 4000, seeds, mix)
+        assert 0.04 < _fires(runs, 0.0) < 0.06, seeds
+        assert _fires(runs, validate.SMALL_SIZES, shift=(-0.5, 0.5)) > 0.97, seeds
+
+
+@pytest.mark.parametrize("far,mix,fires", [(None, {2.0: 0.4}, True), (LOWER, {-2.0: 0.4}, True),
+                                           (LOWER, {2.0: 0.25}, False), (None, {}, False)])
+def test_far_seeds_are_trimmed_only_on_the_side_a_stated_mechanism_explains(far, mix, fires):
+    """Partial-seed shifts (a share of 48 seeds jumping by 2): with no stated mechanism nothing is trimmed and the plain
+    mean fires; with one opening the untrimmed mean above (`far` LOWER, as `route.FIXED_SELECTION`), jumps down still
+    fail its untrimmed gate, and only jumps up pass (while fewer than half the seeds jump: `_far` reads the median). At
+    the MoE allowance, over 2000 runs."""
+    rate = _fires(_jumps(np.random.default_rng(2), 2000, 48, mix), validate.SMALL_SIZES, far)
+    assert rate > 0.9 if fires else rate < 0.01
 
 
 def _shifted(changes):

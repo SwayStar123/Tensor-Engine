@@ -157,7 +157,8 @@ class FeatureSoftmax(Primitive):
 # deviations of the case from the rules (measured in docs/findings_log.md, "A raw top-k of softmax router weights")
 SELECTED_WEIGHTS = "`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor of the Gaussian logit law"
 ROUTER_SUM = "the logit gradient's law summed over positions; above the law, not derived"
-SWITCHING = "`SPREAD_MEMBERS`' order-statistic factor and `route.FIXED_SELECTION`'s switching, not separated"
+SWITCHING = ("`SPREAD_MEMBERS`' order-statistic factor and `route.FIXED_SELECTION`'s switching in the seeds not "
+             "trimmed, not separated")
 WEIGHTS_CHANGE = "the weights' change: Adam matches -1 + sigma / sqrt(2 ln N); Muon has no law; not derived"
 
 

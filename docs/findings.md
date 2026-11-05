@@ -457,6 +457,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Far seeds trimmed where re-selection is stated](findings_log.md#2026-11-05--far-seeds-trimmed-where-re-selection-is-stated)
 - [Adam-mini's one-use block step has a closed form; Adafactor's 8-use gap is the draw's too-uniform rows](findings_log.md#2026-11-04--adam-minis-one-use-block-step-has-a-closed-form-adafactors-8-use-gap-is-the-draws-too-uniform-rows)
 - [Most named conformance opt-outs were seed noise](findings_log.md#2026-11-04--most-named-conformance-opt-outs-were-seed-noise)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)

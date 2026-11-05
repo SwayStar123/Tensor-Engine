@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-05 — Far seeds trimmed where re-selection is stated
+
+Routed-MoE changes are a bulk plus seeds whose step re-selects an expert (slope jump ~2, 15-21% under Muon, more often
+at more members). Their mean needed 70-130 seeds and its t gate fired up to 6x its level on bootstraps of them. Now a
+derivation stating `route.FIXED_SELECTION` (`Stated.far_seeds`) gates the mean of the seeds within 5 robust sd of the
+median (t, h - 1 df) and the untrimmed mean one-sided from below; elsewhere nothing is trimmed. Null centred at the
+bulk, 0.05: Gaussian 0.046-0.056, the measured law (+2 in 17%, -2 in 3%) 0.049-0.055 at 16-48 seeds; at 0.05/61
+0.0007-0.0016 (nominal 0.0008). Power vs ±0.5: ≥ 0.995. Partial-seed mutants at 48 seeds: 40% at +2 fires 0.98 with
+no stated mechanism, passes (0.10, from samples where jumps reach half) with it; 40% at -2 fires 0.99 either way;
+20% at -2 fires 0.31 through the untrimmed gate (0.18 untrimmed). Bootstraps of the measured slopes: 0.045-0.08,
+granularity Muon `moe` / `res` 0.08-0.11 (a re-selection at the threshold). Route now needs 29 seeds, not 96; its
+SWITCHING deviation stays on the routed change only (Adam, experts: +0.29 trimmed), `moe` / `res` / `ln_f` are
+within the allowance once trimmed. Granularity Muon's `moe` and `res` sit at -0.36 to -0.38 without a re-selection,
+beyond the allowance (`EXPERT_CHANGE`); Adam's routed change, -0.38, is restored as a deviation.
+
 ## 2026-11-04 — Adam-mini's one-use block step has a closed form; Adafactor's 8-use gap is the draw's too-uniform rows
 
 Both pinned first-step gaps (mlp depth 2, gelu, 32/128/10) are the drawn step's i.i.d. Gaussian entries. Adam-mini
@@ -25,16 +40,11 @@ set by that power rule (6-96 instead of 3-4), many hand-named deviations sat wit
 keymask's first steps, most of attnres's block profile, route's `W_router` entries, sink_softmax `W_out`, hyper_residual's
 head_pre entries. The old seed-mean estimator at the new seeds agrees within 0.03 on each, so seeds, not the estimator,
 removed them. The real ones are one-sided: derived (unattained claims, coherent depth sums, `rank_one_lift` first
-steps: `bounds.py`) or explicit `Deviation`s, open in every run of their case and seen in at least one. Routed-MoE
-changes under Muon are bimodal: 15-21% of seeds re-select an expert and jump their slope by ~2, so the mean needed
-~70-130 seeds and its t gate fired up to 6x its level there (bootstraps of the measured slopes). The slope now trims
-seeds beyond 5 robust sd of the median (Yuen se, h - 1 df). False alarms at 0.05: 0.051-0.052 on a Gaussian (no trim,
-unchanged power), 0.03-0.05 on a mixture fitted to the measured slopes (power ≥ 0.99 against ±0.5 at 16-48 seeds),
-0.03-0.06 on bootstraps of the measured slopes but 0.10 on granularity's `moe`, whose bulk is skewed. The Muon runs
-need 12-15 seeds. The estimand is the seeds without a re-selection (up to 0.27 below the mean); under it granularity /
-Muon's `moe` and `res` changes sit at -0.35, beyond the allowance, following the routed change's open deviation. At
-power-rule seeds two first-step gain predictions miss by 20-26% (Adam-mini batch 1 `W_out` 1.26, Adafactor batch 8
-`W_h1` 1.20; se ≤ 0.02), which the old 3·se band hid; open (todo, generality audit item 2).
+steps: `bounds.py`) or explicit `Deviation`s, open in every run of their case and seen in at least one. Open:
+routed-MoE changes under Muon are too heavy-tailed to power at affordable seeds (~80-150 needed; see 2026-11-05, far
+seeds trimmed where a mechanism is stated). At power-rule seeds
+two first-step gain predictions miss by 20-26% (Adam-mini batch 1 `W_out` 1.26, Adafactor batch 8 `W_h1` 1.20; se ≤
+0.02), which the old 3·se band hid; open (todo, generality audit item 2).
 
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 

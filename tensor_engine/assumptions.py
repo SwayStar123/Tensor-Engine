@@ -152,13 +152,15 @@ class Stated:
     says so; `calculus.reduced` drops them beside it); not part of its identity. ``rank_one_lift``: the rule it
     accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one step (a first step with one
     use) is larger by that rank's square root (`bounds`); declared on the assumption, not derived; not part of its
-    identity."""
+    identity. ``far_seeds``: its failure jumps some seeds' measured slopes far out, the untrimmed mean opening on that
+    side (`bounds.UPPER` / `LOWER`; `validate.fit` trims them); declared, not part of its identity."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
     special_cases: tuple[str, ...] = ()
     entails: tuple = field(default=(), compare=False, repr=False)
     rank_one_lift: bool = field(default=False, compare=False, repr=False)
+    far_seeds: str | None = field(default=None, compare=False, repr=False)
 
 
 class NotDerived(str):
