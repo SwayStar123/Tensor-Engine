@@ -1,14 +1,15 @@
 """The abstract interpreter's per-kind obligations: the Lean ones (`tensor_engine/claims/obligations.py`) generated
 current, stated and proved, proofs tied to claims of area AbsInt; the open ones (`tools/absint_queue.py`) reading
-their exponent from the rule they name, each local or needing a named fact; every forward and delta rule covered; the
-queue self-contained."""
+their exponent from the rule they name, each local or needing a named fact (the labels agree with the hypotheses'
+wording: a check of wording, not of the conclusions); every forward and delta rule covered; the queue
+self-contained."""
 import re
 from pathlib import Path
 
 import pytest
 
 from tensor_engine.claims import CLAIMS, absint
-from tensor_engine.claims.obligations import (ABSINT, CERT_COMPONENTS, CONVENTIONS, FACT_PHRASES, FACTS, OBLIGATIONS,
+from tensor_engine.claims.obligations import (ABSINT, CONVENTIONS, FACT_PHRASES, FACTS, OBLIGATIONS,
                                               generated_files, identity_kinds)
 from tensor_engine.rulelang.lean import dispatch
 from tools.absint_queue import DIRECTION, OPEN, queue
@@ -135,11 +136,27 @@ def test_needs_are_facts():
     assert {o.needs for o in OBLIGATIONS} - {""} <= set(FACTS)
     assert {o.needs for o in OPEN} - {""} == set(FACTS), sorted({o.needs for o in OPEN} ^ set(FACTS) - {""})
     for o in OBLIGATIONS:
-        assert o.math.endswith(f"Needs: {o.needs}: {FACTS[o.needs]}." if o.needs else "Local."), o.id
+        part = f" ({o.part} only)" if o.part else ""
+        assert o.math.endswith(f"Needs{part}: {o.needs}: {FACTS[o.needs]}." if o.needs else "Local."), o.id
     bodies = queue().split("\n## ")[1:]
     for o, body in zip(OPEN, bodies, strict=True):
         line = f"Needs: {o.needs}: {FACTS[o.needs]}." if o.needs else "Local."
         assert f"\n\n{line}\n\n" in body, o.id
+
+
+# the certificate components (and node-own data) a local hypothesis reads, as hypotheses phrase them
+CERT_COMPONENTS = {
+    "exponent": ("exponent ξ", "regime ξ ≤ 0"),
+    "constants": ("hi_x", "lo_x", "N0_x", "E ms(x) ≤ hi_x", "an init certificate (ξ; lo_v, hi_v)"),
+    "m4": ("the input's effective m4 M (its m4, or 3 T⁺ hi_x from its gmix)", "E dmom_4(x) ≤ M N^(4ξ)"),
+    "gmix": ("the input's gmix T (entry i ~ ∫ N(0, v) dρ_i(v))", "symmetric entries", "centred entries"),
+    "deps": ("disjoint deps", "fresh (absent from x's deps)", "any joint law"),
+    "change_certificate": ("channel exponents e_c", "the node's order k", "(hi_Δ, lo_Δ, N0_Δ)",
+               "the input's change certificate at the node's order 4"),
+    "update_moments": ("its declared update moment", "E dmom_4(U) ≤ C4 N^(4μ)"),
+    "node_own": ("the node's own draw", "deterministic gain", "K fixed", "eps ≤ lo_x N^(2ξ)/2",
+             "the rule's depth requirement holds"),
+}
 
 
 def _stated_facts(hyp: str) -> set[str]:
@@ -162,7 +179,7 @@ def test_facts_are_not_certificate_components():
 
 
 def test_locality_is_read_from_the_hypothesis():
-    """A local hypothesis states no fact; one that needs a fact states it."""
+    """Labels agree with wording: a local hypothesis states no fact's phrase; one that needs a fact states it."""
     stated = [(id, needs, _stated_facts(hyp)) for id, hyp, needs in _hypotheses()]
     wrong = [(id, needs, sorted(facts)) for id, needs, facts in stated if (needs not in facts if needs else facts)]
     assert not wrong, wrong

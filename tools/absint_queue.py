@@ -6,9 +6,9 @@ the ones the kind's rule reads).
 
 Each hypothesis reads the law and sources from its inputs' certificates; ``needs`` names the fact (`FACTS`) it rests on
 that no certificate carries, empty when it is local (the node's own op, draws and constants, plus its inputs'
-certificates); the test checks each hypothesis against the facts' phrases (`FACT_PHRASES`). `python
-tools/absint_queue.py <file>` writes the queue (the gpt-6-pro / Codex queue), one
-self-contained block each."""
+certificates). The test checks only that the labels agree with the hypotheses' wording (`FACT_PHRASES`: a local
+hypothesis states no fact's phrase, a needing one its fact's), not that a conclusion follows. `python
+tools/absint_queue.py <file>` writes the queue (the gpt-6-pro / Codex queue), one self-contained block each."""
 from __future__ import annotations
 
 import argparse
@@ -80,7 +80,8 @@ INIT: tuple[Open, ...] = (
           "act_hardsigmoid_forward_identity_holds bounded_decay_forward_identity_holds"),
     _init("add_orthogonal", "add",
           "Ops.biasAdd of a, b with disjoint deps, one of them with a gmix (centred entries), so E⟨a, b⟩ = 0.",
-          "Two-sided: lo the dominant part's (either at a tie), hi = hi_a + hi_b.", "ADD_FORWARD",
+          "Two-sided: hi = hi_a + hi_b; lo the lo of an operand whose scale is componentwise ≥ the other's "
+          "(as `addLo`; either at equality); incomparable: no lo.", "ADD_FORWARD",
           "add_forward_identity_holds"),
     _init("attend_coherent", "attend",
           "The coherent branch (the rule reads the average coherently, effective count aligned): weights p_k ≥ 0, "
@@ -104,18 +105,21 @@ INIT: tuple[Open, ...] = (
     _init("bias_random_init", "bias score_bias",
           "b the node's own draw, fresh (absent from x's deps), iid mean zero, second moment in [s_lo, s_hi] "
           "N^(2σ); Ops.biasAdd (score_bias: the table entry at a fixed index).",
-          "Exact: lo = lo_x (ξ > σ), s_lo (σ > ξ), lo_x + s_lo (tie); hi = hi_x + s_hi.", "ADD_FORWARD",
+          "Exact: E ms = E ms(x) + E b²; hi = hi_x + s_hi; lo = lo_x if ξ ≥ σ componentwise, s_lo if σ ≥ ξ "
+          "componentwise, lo_x + s_lo if ξ = σ; incomparable: no lo.", "ADD_FORWARD",
           "add_forward_identity_of_indep"),
     _init("bias_zero_init", "bias score_bias",
           "b ≡ 0 at init (σ absent: the rule reads grown).",
           "(lo_x, hi_x) when ξ ≥ grown, else upper only, hi = hi_x.", "ADD_FORWARD"),
     _init("offset_centered", "offset",
           "Ops.offsetBy a constant c ≠ 0 (of scale N^0); the input's gmix T (centred entries: E x_i = 0).",
-          "Two-sided: E ms = E ms(x) + c²; lo = lo_x (ξ > 0), c² (ξ < 0), lo_x + c² (ξ = 0); hi = hi_x + c².",
+          "Two-sided: E ms = E ms(x) + c²; hi = hi_x + c²; lo = lo_x if ξ ≥ 0 componentwise, c² if ξ ≤ 0 "
+          "componentwise, lo_x + c² if ξ = 0; incomparable (e.g. ξ = (width 1, depth −1)): no lo.",
           "ADD_FORWARD", "add_forward_identity_holds"),
     _init("concat_parts", "concat",
           "Any law; part sizes in [c_i, C_i] N^(s_i), total in [c_t, C_t] N^t, t = max s_i; Ops.concat2 nested.",
-          "Two-sided: lo = c_i lo_i / C_t (argmax part), hi = Σ_i C_i hi_i / c_t.", "CONCAT_FORWARD",
+          "hi = Σ_i C_i hi_i / c_t; lo = c_i lo_i / C_t for a part i whose term of CONCAT_FORWARD is "
+          "componentwise ≥ every other part's (as `addLo`); incomparable: no lo.", "CONCAT_FORWARD",
           "concat_forward_identity_holds"),
     _init("contract_isotropic_bounded", "contract",
           "Product space input × W_q × W_k; given the input, query second-moment matrix sa² I, key trace d sb²; a.s. "
@@ -220,10 +224,13 @@ INIT: tuple[Open, ...] = (
           "Deterministic gain, w_i² ∈ [lo_w, hi_w] N^(2σ); Ops.gainMul.",
           "[lo_w lo_x, hi_w hi_x].", "GAIN_FORWARD", "gain_forward_identity_holds"),
     _init("lerp_orthogonal", "lerp",
-          "Deterministic w ∈ [w₋, w₊], 0 < w₋ ≤ w₊ < 1 (σ = 0); a, b with disjoint deps, one of them with a gmix "
-          "(centred entries), so E⟨a, b⟩ = 0; Ops.lerpMix.",
-          "Exact: E ms = (1−w)² E ms(a) + w² E ms(b); lo = min((1−w₊)² lo_a, w₋² lo_b) (dominant part), "
-          "hi = 3(hi_a + w₊²(hi_a + hi_b)).", "LERP_FORWARD", "lerp_forward_identity_holds"),
+          "w the node's own draw, fresh (absent from a's and b's deps), entries iid mean zero with E w² = s² ∈ "
+          "[s_lo, s_hi] N^(2σ) (the engine's w ~ N(0, s²)); a, b with disjoint deps, one of them with a gmix "
+          "(centred entries), so E⟨a, b⟩ = 0; Ops.lerpMix (a + w (b − a)).",
+          "Exact: E ms = (1 + s²) E ms(a) + s² E ms(b) (E w = 0, E (1 − w)² = 1 + s², E w (1 − w) = −s²): hi = "
+          "(1 + s_hi) hi_a + s_hi hi_b; lo the lo of a term of LERP_FORWARD (lo_a for a, s_lo lo_b for σ + b, "
+          "s_lo lo_a for σ + a) whose scale is componentwise ≥ the others' (as `addLo`); incomparable: no lo.",
+          "LERP_FORWARD", "lerp_forward_identity_of_indep"),
     _init("grouped_batched_fresh_gaussian", "grouped",
           "A batched grouped op: member g reads its own slice x[g] (a block-diagonal matrix), the G slices of equal "
           "size and the members' outputs of equal size; each member's block Ops.linear by kf with Gaussian rows "
@@ -288,7 +295,8 @@ INIT: tuple[Open, ...] = (
           "rms_norm_output_identity_holds rms_norm_output_lower_identity_holds l2_norm_output_identity_holds "
           "l2_norm_output_lower_identity_holds"),
     _init("pool_fixed_any", "pool",
-          "Block size r fixed, n = r entries per window (2r with overlap), each value entry in one window; weights "
+          "Block size r fixed, n entries per window (n = r without overlap, 2r with), each value entry in at most "
+          "n/r windows; weights "
           "p_j ≥ 0, Σ_j p_j = 1 per window, any joint law of weights and values (logits and values may share "
           "inputs).",
           "Upper only: hi = n hi_x (Jensen per entry, (Σ_j p_j x_j)² ≤ Σ_j x_j² summed over the windows). Not "
@@ -341,8 +349,8 @@ INIT: tuple[Open, ...] = (
     _init("spatial_transform_fixed", "spatial_transform",
           "Constant padding (a fraction 0 < π < 1 of the output, constant c) and nearest resizing that copies "
           "every input entry the same number of times, no cropping; any law.",
-          "E ms = (1−π) E ms(x) + π c²: lo = (1−π) lo_x for ξ ≥ 0 or c = 0, π c² for ξ < 0 and c ≠ 0; "
-          "hi = hi_x + π c²."),
+          "E ms = (1−π) E ms(x) + π c²: hi = hi_x + π c²; lo = (1−π) lo_x if ξ ≥ 0 componentwise or c = 0, "
+          "π c² if ξ ≤ 0 componentwise and c ≠ 0; incomparable: no lo."),
     _init("unfold_gather", "unfold",
           "Fixed window w, padding fraction pad, per-entry moments equal.", "[(1 − pad) lo_x, hi_x].",
           needs="per_entry"),
@@ -547,13 +555,15 @@ STEP: tuple[Open, ...] = (
           f"{_INIT4}).",
           "Upper, order 2: 3(w_hi M_Δx² + M_U² M_x² + M_U² M_Δx²).", "GAIN_DELTA", "gain_delta_identity_holds"),
     _step("lerp_step", "lerp",
-          "The 7 terms of LERP_DELTA, E dmom_4(v) ≤ M_v⁴ N^(4 e_v) for U_w (its declared update moment), Δa, Δb "
-          f"(the inputs' change certificates at the node's order 4) and a, b (from {_INIT4}).",
+          "The 7 terms of LERP_DELTA, E dmom_4(v) ≤ M_v⁴ N^(4 e_v) for U_w (its declared update moment), w0 (the "
+          "node's own init draw, mean zero, E w0⁴ ≤ C_w N^(4σ); Gaussian: 3 s_hi²), Δa, Δb (the inputs' change "
+          f"certificates at the node's order 4) and a, b (from {_INIT4}).",
           "Upper, order 2: 7 Σ of the terms' E ms bounds (M² products).", "LERP_DELTA", "lerp_delta_identity_holds"),
     _step("shortconv_step", "shortconv",
           "The short convolution's change: U_taps on the init window, the init taps on the window's change, and "
           "U_taps on the window's change (3 acting parts), K fixed, order 4 on U_taps (its declared update moment), "
-          f"Δx (the input's change certificate at the node's order 4) and x0 (from {_INIT4}).",
+          "the init taps W0 (the node's own draw, E w⁴ ≤ C_w N^(4σ); Gaussian: 3 s⁴), Δx (the input's change "
+          f"certificate at the node's order 4) and x0 (from {_INIT4}).",
           "Upper, order 2: 3K² Σ of the parts' M² products (Cauchy–Schwarz over the K taps, then over draw × "
           "entries: K² per part; K equal tap updates on a constant input attain K² u²).", "SHORTCONV_WINDOW",
           "shortconv_window_identity_holds"),

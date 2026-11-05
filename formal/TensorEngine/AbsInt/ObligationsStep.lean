@@ -46,8 +46,9 @@ def obl_scale_step : Prop :=
     then E[ms(x0) ms(U)] ≤ √(E ms(x0)²) √(E ms(U)²), E ms(x0)² ≤ M N^(4ξ), E ms(U)² ≤ E dmom_4(U)): the rule's
     shared channel μ + g + κ + ξ with hi = kHi b² √(M C4) beyond max(N0_x, CΔ.N0), loose by N^(2(g − f)) when g >
     f. Two-sided for the outer product (ms(U) = ms(δ) ms(x0) and Cauchy–Schwarz give E[ms(x0) ms(U)] ≥ (E ms U)² /
-    E ms(δ)): lo = kLo a² (sLo²/D) lo_x. Needs: update_law: the update's law or dependence on the tensor it acts
-    on (independence, its structure, an operator norm) beyond its declared moments (`UpdateDecl`). -/
+    E ms(δ)): lo = kLo a² (sLo²/D) lo_x. Needs (the two-sided part only): update_law: the update's law or
+    dependence on the tensor it acts on (independence, its structure, an operator norm) beyond its declared
+    moments (`UpdateDecl`). -/
 def obl_linear_step_outer : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.LinearConsts) (CΔ : Pre.OuterConsts) (two : Bool),
     StepKindSound (Ω := Ω) "linear" (Pre.linearStepOuter C CΔ two)

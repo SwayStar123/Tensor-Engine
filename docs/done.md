@@ -2,7 +2,7 @@
 - **Law and sources in the AbsInt certificate (task 71, 2026-11-05).** Certificates carry an entry fourth moment, a
   Gaussian-scale-mixture ratio, entry measurability and source sets, propagated by per-kind rules; own draws come from
   a table generated from the primitives, must be fresh, and are checked against the engine's lineage on the
-  derivation grid. 10 of 13 Lean obligations and 35 of 94 open ones are local; the composed init witness needs no
+  derivation grid. 10 of 13 Lean obligations (and the upper part of an eleventh) and 35 of 94 open ones are local; the composed init witness needs no
   global law proof (tanh's lower constant 1/11258 from propagation).
 - **Composition theorem, an abstract interpreter (task 70, 2026-11-04).** Certificates (exponent, explicit
   constants, threshold, stated assumptions, or UNKNOWN) over the generated rules; one induction proves the composed

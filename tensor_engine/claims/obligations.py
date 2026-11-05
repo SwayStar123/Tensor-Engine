@@ -88,19 +88,6 @@ FACT_PHRASES = {
     "update_law": r"independent of x0|\bU independent|‖U‖_op|operator norm|\bU = η|update's (?:law|structure|dependence)",
 }
 
-# the certificate components (and node-own data) a local hypothesis reads, as hypotheses phrase them
-CERT_COMPONENTS = {
-    "exponent": ("exponent ξ", "regime ξ ≤ 0"),
-    "constants": ("hi_x", "lo_x", "N0_x", "E ms(x) ≤ hi_x", "an init certificate (ξ; lo_v, hi_v)"),
-    "m4": ("the input's effective m4 M (its m4, or 3 T⁺ hi_x from its gmix)", "E dmom_4(x) ≤ M N^(4ξ)"),
-    "gmix": ("the input's gmix T (entry i ~ ∫ N(0, v) dρ_i(v))", "symmetric entries", "centred entries"),
-    "deps": ("disjoint deps", "fresh (absent from x's deps)", "any joint law"),
-    "change_certificate": ("channel exponents e_c", "the node's order k", "(hi_Δ, lo_Δ, N0_Δ)",
-               "the input's change certificate at the node's order 4"),
-    "update_moments": ("its declared update moment", "E dmom_4(U) ≤ C4 N^(4μ)"),
-    "node_own": ("the node's own draw", "deterministic gain", "K fixed", "eps ≤ lo_x N^(2ξ)/2",
-             "the rule's depth requirement holds"),
-}
 
 
 @dataclass(frozen=True)
@@ -109,7 +96,8 @@ class Obligation:
     ``hyp`` / ``concl``: the precondition and the transfer bound with explicit constants (``{hyp:<id>}`` /
     ``{concl:<id>}`` inline another obligation's); ``proved_by``: the theorem proving ``obl_<id>``; ``related``:
     proved claims related to its mathematics, not a proof; ``named``: its kinds, or the function deriving them from
-    the stage (read once the primitives are imported); ``needs``: a `FACTS` key, or empty when local."""
+    the stage (read once the primitives are imported); ``needs``: a `FACTS` key, or empty when local; ``part``: the
+    part of the conclusion that needs it, when the rest is local."""
     id: str
     named: tuple[str, ...] | Callable[[str], tuple[str, ...]]
     stage: str
@@ -121,6 +109,7 @@ class Obligation:
     related: tuple[str, ...] = ()
     params: tuple[str, ...] = ()
     needs: str = ""
+    part: str = ""
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -136,7 +125,8 @@ class Obligation:
 
     @property
     def math(self) -> str:
-        local = f"Needs: {self.needs}: {FACTS[self.needs]}." if self.needs else "Local."
+        local = (f"Needs{f' ({self.part} only)' if self.part else ''}: {self.needs}: {FACTS[self.needs]}."
+                 if self.needs else "Local.")
         return f"Hypotheses: {self.hypotheses} Conclusion: {self.conclusion} {local}"
 
     def args(self) -> list[str]:
@@ -173,9 +163,10 @@ def identity_kinds(stage: str) -> tuple[str, ...]:
 
 
 def _o(stage: str, id: str, kinds: str | Callable[[str], tuple[str, ...]], module: str, hyp: str, concl: str,
-       related: str = "", *, pre: str, proved_by: str, params: tuple[str, ...] = (), needs: str = "") -> Obligation:
+       related: str = "", *, pre: str, proved_by: str, params: tuple[str, ...] = (), needs: str = "",
+       part: str = "") -> Obligation:
     return Obligation(id, tuple(kinds.split()) if isinstance(kinds, str) else kinds, stage, pre, module, hyp, concl,
-                      proved_by, tuple(related.split()), params, needs)
+                      proved_by, tuple(related.split()), params, needs, part)
 
 
 def _init(*args, **kwargs) -> Obligation:
@@ -293,7 +284,7 @@ STEP: tuple[Obligation, ...] = (
           "E ms(δ)): lo = kLo a² (sLo²/D) lo_x.",
           "aligned_update_action_identity_holds", pre="Pre.linearStepOuter",
           params=("(C : Pre.LinearConsts)", "(CΔ : Pre.OuterConsts)", "(two : Bool)"),
-          proved_by="AbsInt.linear_step_aligned_kindSound", needs="update_law"),
+          proved_by="AbsInt.linear_step_aligned_kindSound", needs="update_law", part="the two-sided part"),
     _step("linear_step_unchanged_input", "linear", "StepLinear",
           "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order "
           "and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (the node's own draw, as in "
