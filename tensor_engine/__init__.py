@@ -1,6 +1,6 @@
 """Tensor Engine's supported library interface.
 
-Only names in :data:`__all__` are public.
+Only names in :data:`__all__` (the keys of ``_EXPORTS`` and ``_MODULES``) are public.
 Other modules (tensor_engine.solve and so on) are importable by path for the repository's
 tests, tools and experiments, but are private by convention.  Public names load on first
 access (PEP 562): importing :mod:`tensor_engine` loads only `graph` and what it imports (the primitives it installs).
@@ -9,26 +9,6 @@ from importlib import import_module
 
 from . import graph  # noqa: F401  (first: it anchors the import cycle through the primitives it installs)
 from ._version import __version__
-
-__all__ = [
-    "__version__", "derive", "derive_for", "parameterize", "format_table", "damping", "Damping",
-    "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Wrapper", "Identity", "Elementwise", "SecondMoment",
-    "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "Stiefel", "SpectralBall", "ManifoldPer",
-    "ManifoldStep", "DecayRadius",
-    "Gauge", "MultiplierFree", "UnitInit", "TrainingScale", "Exposure", "MemoryClass", "MemoryClocks", "Momentum",
-    "StationaryResponse", "SkewBatchRegime", "EpsilonResponse", "CorrectorStatus",
-    "Undetermined", "NO_JOINT_DRIFT_DIFFUSION_SCALING",
-    "SGD", "ADAM", "LION", "ADAFACTOR", "ADAM_MINI", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP", "DUAL", "Dual", "LAMB",
-    "LARS", "Relative", "started_matrices", "NORMUON", "ADAMUON", "ADEMAMIX", "AdEMAMix", "MARS", "MARS_LION", "MARS_SHAMPOO", "Corrected",
-    "Clipped", "PostSecondMoment", "SignOrthogonal", "UnitRMS",
-    "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "BLOCK_UNIT_RMS", "DEEPSEEK_V41",
-    "Assumptions", "Beta", "BroadcastMean", "Coherence", "GradientScale", "JointLaw", "Propagation", "Structure",
-    "Derivation", "DerivationError", "ParamResult", "Capture", "Obligation", "Outcome", "Law",
-    "Rule", "LoadedRules", "Envelope", "Mono",
-    "Graph", "InitLaw", "export_rules", "load_rules", "linear_effective_positions", "optimizer_response_fraction",
-    "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate", "lipschitz",
-    "lipschitz_growth", "min_width", "lint", "Finding", "Precision",
-]
 
 # submodule -> the public names it defines (literal: tools/test_select.py reads it)
 _EXPORTS = {
@@ -65,6 +45,7 @@ _MODULES = ("codegen", "validate", "lipschitz", "lipschitz_growth", "min_width")
 # public name -> (module, attribute); attribute None means the module itself
 _LAZY = {name: (module, name) for module, names in _EXPORTS.items() for name in names} | {
     module: (module, None) for module in _MODULES}
+__all__ = ["__version__", *_LAZY]
 
 
 def __getattr__(name):

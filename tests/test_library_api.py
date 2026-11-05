@@ -27,12 +27,6 @@ def test_no_lazy_attribute_is_named_like_a_submodule():
     assert not {name for name, (_, attribute) in tensor_engine._LAZY.items() if attribute is not None} & submodules
 
 
-def test_every_public_name_is_lazy():
-    import tensor_engine
-
-    assert set(tensor_engine.__all__) == set(tensor_engine._LAZY) | {"__version__"}
-
-
 def test_dir_lists_the_public_names_before_they_load():
     import tensor_engine
 
