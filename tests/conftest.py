@@ -274,7 +274,7 @@ HEAVY = frozenset(f"tests/{name}" for name in (  # test-select: names only
 HEAVY_SCOPE = "heavy files"
 
 
-@shared_build("tests.rulecheck_differential_shared:prebuild")
+@shared_build("tests.rulecheck_differential_shared:prebuild", ("corpus", "witnesses"))
 def rulecheck_corpus():
     """Requested by the tests that read the rulecheck attribute corpus or its encoding witnesses
     (`tests.rulecheck_differential_shared`)."""
@@ -382,6 +382,7 @@ def pytest_configure(config):
     if not hasattr(config, "workerinput"):      # the workers and their build processes inherit it
         os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.source_key()
     prebuild.guard()
+    config.pluginmanager.register(UnsureFiles(), "unsure files")
     if not config.option.collectonly:
         config.pluginmanager.register(Prebuild(config), "prebuild")
     if config.getoption("expect_failure") and not config.getoption("write_file_times"):
@@ -485,11 +486,27 @@ def suite_files():
     return [path.relative_to(ROOT).as_posix() for path in files]
 
 
+class UnsureFiles:
+    """The test files whose collection was skipped or failed in this process."""
+
+    def __init__(self):
+        self.files = set()
+
+    def pytest_collectreport(self, report):
+        if report.nodeid.endswith(".py") and report.outcome != "passed":
+            self.files.add(report.nodeid)
+
+
 def select_shard(config, items):
     """Keep the items of this shard's files. The assignment covers every test file on disk, never only the collected
-    ones, so the shards stay disjoint and complete whatever `-m` or `-k` deselects (after this hook). The readers of a
-    shared build, one unit, are read off the collection, so the machines must collect the same files."""
+    ones, so the shards stay disjoint and complete whatever `-m` or `-k` deselects (after this hook). Condition: every
+    machine collects the same files, since the readers of a shared build (one unit) are read off the collection; a
+    file whose collection was skipped or failed here is a usage error."""
     index, count = parse_shard(config.getoption("shard"))
+    unsure = sorted(config.pluginmanager.get_plugin("unsure files").files)
+    if unsure:
+        raise pytest.UsageError(f"--shard: the collection of {unsure} was skipped or failed, so its readers of a shared "
+                                "build are unknown and the machines may split the suite differently")
     suite = set(suite_files())
     unit_of = reader_units(prebuild.readers(items))
     shard_of = assign_shards(shard_units(file_weights(json.loads(FILE_TIMES.read_text()), suite), unit_of), count)
@@ -537,7 +554,8 @@ def pytest_xdist_make_scheduler(config, log):
                 return sum(self.weights[file] for file in {nodeid.split("::", 1)[0]
                                                            for nodeid, done in self.workqueue[scope].items()
                                                            if not done})
-            # the readers go last, so the background build (`Prebuild`) overlaps every other scope
+            # the readers go last, so the background build (`Prebuild`) overlaps every other scope (a heavy reader
+            # file takes the whole heavy scope with it)
             self.workqueue.move_to_end(min(self.workqueue, key=lambda scope: (scope in self.last, -seconds(scope),
                                                                               scope)), last=False)
             super()._assign_work_unit(node)

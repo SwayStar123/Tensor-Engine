@@ -1,6 +1,7 @@
 """`tests/disk_cache.py`: a hit is the built value, any change to a keyed input misses, a damaged entry is rebuilt, and
 concurrent callers build once."""
 import ast
+import importlib.metadata
 import os
 import subprocess
 import sys
@@ -11,6 +12,12 @@ import pytest
 
 from tests import disk_cache
 from tests import rulecheck_differential_shared as shared
+
+
+@pytest.fixture(autouse=True)
+def as_a_builder(monkeypatch):
+    """These tests read entries of their own, as a build process does (`disk_cache.check_declared` refuses them)."""
+    monkeypatch.setattr(disk_cache, "reading", None)
 
 
 @pytest.fixture
@@ -167,15 +174,10 @@ def test_a_stray_distribution_on_one_process_path_leaves_the_key_and_a_source_by
     assert disk_cache.build_key([source], tmp_path) != base
 
 
-def test_a_module_without_a_version_is_keyed_on_its_files(tmp_path, monkeypatch):
-    package = tmp_path / "unversioned"
-    package.mkdir()
-    (package / "__init__.py").write_text("")
-    (package / "core.py").write_text("1")
-    monkeypatch.syspath_prepend(str(tmp_path))
-    first = disk_cache.module_version("unversioned")
-    (package / "core.py").write_text("2")
-    assert disk_cache.module_version("unversioned") != first
+def test_a_module_without_a_version_attribute_is_keyed_on_its_distribution_version():
+    import highspy
+    assert not hasattr(highspy, "__version__")
+    assert disk_cache.module_version("highspy") == importlib.metadata.version("highspy")
     assert disk_cache.module_version("numpy") == __import__("numpy").__version__
 
 

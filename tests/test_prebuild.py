@@ -14,15 +14,15 @@ from pathlib import Path
 import pytest
 
 import tests.prebuild
+from tests import disk_cache
 from tests.conftest import FILE_TIMES, ROOT, assign_shards, file_weights, reader_units, shard_units, suite_files
+from tests.prebuild import readers
 
 BUILDER = """import os, subprocess, sys, time
 from pathlib import Path
 from tests import disk_cache
-from tests.prebuild import require
 
 def probe():
-    require("probe_entry")
     return bytes(disk_cache.payload("probe", "os:urandom", (16,), [Path(os.environ["PROBE_SOURCE"])]))
 
 def built():
@@ -40,7 +40,7 @@ DECLARES = """import os
 import pytest
 from tests.prebuild import shared_build
 
-@shared_build(os.environ.get("PROBE_BUILDER", "os:getpid"))
+@shared_build(os.environ.get("PROBE_BUILDER", "os:getpid"), ("probe",))
 def probe_entry():
     "The probe's entry."
 
@@ -149,14 +149,25 @@ def test_only_a_run_selecting_a_reader_starts_the_build_and_never_one_that_only_
     assert _started(tmp_path, monkeypatch, "-p", "tests.conftest", str(suite), "--collect-only") is None
 
 
+class _Readers:
+    def pytest_collection_finish(self, session):
+        self.found = readers(session.items)
+
+
 def test_a_shard_without_the_shared_build_unit_starts_no_build(tmp_path, monkeypatch):
-    """The real suite's readers (of `rulecheck_corpus`, found in its collection) are one unit."""
-    reader = "tests/test_rulecheck_differential_attributes_core.py"
-    unit = reader_units({"rulecheck_corpus": [f"{reader}::test"]})
+    """The real reader files of `rulecheck_corpus`, found by their declaration (all of them: the unit is read off the
+    collection), and a file of another shard."""
+    found = _Readers()
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    assert pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider", "--basetemp",
+                        str(tmp_path / "collect"), *map(str, ROOT.glob("tests/test_rulecheck_differential*.py"))],
+                       plugins=[found]) == pytest.ExitCode.OK
+    unit = reader_units(found.found)
+    reader = sorted(unit)[0]
     count = 3
     shard_of = assign_shards(shard_units(file_weights(json.loads(FILE_TIMES.read_text()), suite_files()), unit), count)
     other = next(file for file in sorted(shard_of) if shard_of[file] != shard_of[unit[reader]])
-    files = [str(ROOT / reader), str(ROOT / other), "--rootdir", str(ROOT)]
+    files = [*(str(ROOT / file) for file in sorted(unit)), str(ROOT / other), "--rootdir", str(ROOT)]
     assert _started(tmp_path, monkeypatch, *files, "--shard", f"{shard_of[other] + 1}/{count}") is False
     assert _started(tmp_path, monkeypatch, *files, "--shard", f"{shard_of[unit[reader]] + 1}/{count}") is True
 
@@ -164,7 +175,7 @@ def test_a_shard_without_the_shared_build_unit_starts_no_build(tmp_path, monkeyp
 UNDECLARED = {"test_undeclared.py": "from probe_build import probe\n\ndef test_a():\n    probe()\n",
               "test_declared.py": "from probe_build import probe\n\ndef test_a(helper):\n    probe()\n",
               "test_at_collection.py": "from probe_build import probe\n\nprobe()\n"}
-UNDECLARED_READ = "RuntimeError: the shared build 'probe_entry' is read only by a test that requests its fixture"
+UNDECLARED_READ = "RuntimeError: the entry 'probe' is read in a test only by one that requests its build's fixture"
 
 
 def test_a_read_without_the_declaration_fails_in_a_test_and_at_collection(tmp_path, monkeypatch, capsys):
@@ -182,12 +193,14 @@ def test_a_read_without_the_declaration_fails_in_a_test_and_at_collection(tmp_pa
     assert UNDECLARED_READ in capsys.readouterr().out
 
 
-def test_the_corpus_accessors_refuse_a_test_that_does_not_request_the_corpus():
+def test_the_corpus_accessors_and_an_undeclared_entry_refuse_a_test_that_does_not_request_them():
     from tests import rulecheck_differential_shared as shared
     for accessor in (shared._attribute_summary, shared._attribute_calls, shared.collected,
                      shared._attribute_encoding_witnesses):
-        with pytest.raises(RuntimeError, match="'rulecheck_corpus' is read only by a test that requests its fixture"):
+        with pytest.raises(RuntimeError, match=r"requests its build's fixture \(rulecheck_corpus;"):
             accessor()
+    with pytest.raises(RuntimeError, match=r"'undeclared' .* \(none declares it;"):
+        disk_cache.payload("undeclared", "os:urandom", (1,))
 
 
 def _alive(group: int) -> int:

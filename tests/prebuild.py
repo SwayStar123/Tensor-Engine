@@ -1,9 +1,6 @@
-"""The run's shared disk-cache builds (`tests.disk_cache`). A test reads one only by requesting its fixture
-(`shared_build`; through a fixture of its own counts), and `require` fails any other read, so the declaration is
-complete. From it the run finds the readers among its items: their build starts in the background as soon as the run
-is known to select one, so it overlaps the other files (`Prebuild`); conftest hands their files out last under xdist
-and puts them in one `--shard` unit. Readers keep going through the entries' locks: one that arrives first waits for
-this build (or builds itself if it failed: a failure there is the reader's failure)."""
+"""The run's shared disk-cache builds (`tests.disk_cache`), each declared by a fixture (`shared_build`): in a test run,
+only a test requesting it (directly or through its fixtures) reads its entries. The run starts the selected readers'
+builds in the background (`Prebuild`); conftest hands their files out last and keeps them in one `--shard` unit."""
 import contextlib
 import json
 import os
@@ -18,42 +15,35 @@ import pytest
 from tests import disk_cache
 
 BUILDS: dict[str, str] = {}     # fixture name -> "module:function" that builds (or reads) every entry of the build
-READERS = pytest.StashKey[dict]()   # the run's readers ({build: node ids}): the controller's, or a serial run's
-_reading: frozenset | None = None   # the builds the running test requests; None: not a test run (a builder, a tool)
+READERS = pytest.StashKey[dict]()   # the xdist controller's readers ({build: node ids}), from its workers
 
 
-def shared_build(builder: str):
-    """Decorates a function into the session fixture declaring a shared build, which ``builder`` builds or reads."""
+def shared_build(builder: str, entries: tuple[str, ...]):
+    """Decorates a function into the session fixture declaring a shared build: ``builder`` builds (or reads) its
+    `tests.disk_cache` ``entries``, which a test reads only by requesting the fixture (`disk_cache.payload` checks)."""
     def declare(function):
-        assert BUILDS.setdefault(function.__name__, builder) == builder, f"two builders for {function.__name__}"
+        name = function.__name__
+        assert BUILDS.setdefault(name, builder) == builder, f"two builders for {name}"
+        for entry in entries:
+            assert disk_cache.DECLARED.setdefault(entry, name) == name, f"two builds declare the entry {entry}"
         return pytest.fixture(scope="session")(function)
     return declare
 
 
-def require(name: str) -> None:
-    """Raise unless the running test requests the fixture ``name``; outside a test run (a builder's process, a tool)
-    every read is allowed."""
-    if _reading is not None and name not in _reading:
-        raise RuntimeError(f"the shared build {name!r} is read only by a test that requests its fixture: the run "
-                           "schedules its readers by that declaration")
-
-
 def guard() -> None:
-    """This process is a test run's: from now on only a test that requests a shared build's fixture reads it."""
-    global _reading
-    if _reading is None:
-        _reading = frozenset()
+    """This process is a test run's: from now on an entry is read only by a test that requests its build."""
+    if disk_cache.reading is None:
+        disk_cache.reading = frozenset()
 
 
 @contextlib.contextmanager
 def running(item):
-    """Around ``item``'s setup, call and teardown: `require` lets it read the builds it requests."""
-    global _reading
-    outer, _reading = _reading, frozenset(builds_of(item))
+    """Around ``item``'s setup, call and teardown: it reads the entries of the builds it requests."""
+    outer, disk_cache.reading = disk_cache.reading, frozenset(builds_of(item))
     try:
         yield
     finally:
-        _reading = outer
+        disk_cache.reading = outer
 
 
 def builds_of(item) -> set[str]:
@@ -89,10 +79,8 @@ def published(config, worker: str) -> Path:
 
 
 class Prebuild:
-    """Plugin of every process of a run that runs tests. An xdist worker publishes its collection's readers before it
-    reports the collection; the controller (or a serial run) keeps them in ``config.stash[READERS]``, starts the
-    builds of the selected readers in one background process, and stops it (with every process it started) when the
-    run ends."""
+    """Plugin of a run's processes. A worker publishes its readers before it reports its collection; the controller
+    (or a serial run) starts the selected readers' builds in one background process and stops it with the run."""
 
     def __init__(self, config):
         self.config = config
@@ -139,8 +127,7 @@ class Prebuild:
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_xdist_node_collection_finished(self, node, ids):
-        """Every worker's readers, which must agree (as xdist requires of their collections), before the first
-        assignment (`LongestScopeFirst` reads them)."""
+        """Every worker's readers (they must agree), kept for `LongestScopeFirst`'s first assignment."""
         found = json.loads(published(self.config, node.workerinput["workerid"]).read_text())
         assert self.config.stash.setdefault(READERS, found) == found, "the workers' collections declare other readers"
         files = {nodeid.split("::", 1)[0] for nodeids in found.values() for nodeid in nodeids}
@@ -152,7 +139,6 @@ class Prebuild:
         if hasattr(self.config, "workerinput"):
             published(self.config, self.config.workerinput["workerid"]).write_text(json.dumps(found))
             return
-        self.config.stash[READERS] = found
         self.start(found, alongside=False)    # serial: its tests take one core
 
     @pytest.hookimpl(trylast=True)

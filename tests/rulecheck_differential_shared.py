@@ -70,7 +70,6 @@ from tensor_engine.graph import Dim, Op, Param, Reduction, Tensor, _TensorSource
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import disk_cache
-from tests.cached import cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
@@ -97,9 +96,8 @@ from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str,
 from tensor_engine.rulelang.vocabulary import fixes_sums
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
-from tests.prebuild import require
 
-READS = pytest.mark.usefixtures("rulecheck_corpus")     # a test reading the corpus or the witnesses (`require`)
+READS = pytest.mark.usefixtures("rulecheck_corpus")     # a test reading the corpus or the witnesses
 
 
 def depth_stack_graph() -> Graph:
@@ -2702,15 +2700,8 @@ def _split_corpus_payloads(body):
     return parts[0], parts[1:]
 
 
-@cache
-def _corpus_entry():
-    return _split_corpus_payloads(disk_cache.payload("corpus", f"{__name__}:_build_corpus_payloads"))
-
-
-def _attribute_corpus_payloads():
-    """The corpus' summary pickle and call chunks, built once per run (`tests.disk_cache`)."""
-    require("rulecheck_corpus")
-    return _corpus_entry()
+# the corpus' summary pickle and call chunks, built once per run
+_attribute_corpus_payloads = disk_cache.entry("corpus", f"{__name__}:_build_corpus_payloads", _split_corpus_payloads)
 
 
 def _loaded(payload):
@@ -2934,20 +2925,13 @@ def _build_witness_payload() -> bytes:
     return pickle.dumps(_build_attribute_encoding_witnesses(trust_recorded_reads=True))
 
 
-@cache
-def _witness_entry():
-    return disk_cache.payload("witnesses", f"{__name__}:_build_witness_payload")
-
-
-def _attribute_witness_payload():
-    require("rulecheck_corpus")
-    return _witness_entry()
+_attribute_witness_payload = disk_cache.entry("witnesses", f"{__name__}:_build_witness_payload")
 
 
 def prebuild() -> None:
     """Build (or read) the entries the attribute tests read: the run's background build (`tests.prebuild`)."""
-    _corpus_entry()
-    _witness_entry()
+    _attribute_corpus_payloads()
+    _attribute_witness_payload()
 
 
 def _attribute_encoding_witnesses():

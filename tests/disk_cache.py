@@ -3,6 +3,7 @@ atomically by the one worker that holds the entry's lock; the others wait and re
 import functools
 import hashlib
 import importlib
+import importlib.metadata
 import json
 import mmap
 import os
@@ -13,11 +14,15 @@ from pathlib import Path
 
 import filelock
 
+from tests import cached
+
 # conftest sets it per worker; None: every call builds. Entries are pickles, so the root must be private to the user.
 ROOT: Path | None = Path(os.environ["DISK_CACHE_ROOT"]).resolve() if "DISK_CACHE_ROOT" in os.environ else None
 REPO = Path(__file__).resolve().parent.parent
 # the third-party modules `default_sources` import (`test_disk_cache` checks it against their import statements)
 THIRD_PARTY = ("filelock", "highspy", "numpy", "pytest", "scipy", "torch")
+DECLARED: dict[str, str] = {}   # entry name -> the fixture declaring its build (`tests.prebuild.shared_build`)
+reading: frozenset | None = None    # the builds the running test requests; None: not a test run (a builder, a tool)
 
 
 def cores() -> int:
@@ -32,23 +37,14 @@ def child_env(**extra: str) -> dict:
 
 
 def module_version(name: str) -> str:
-    """The imported module's ``__version__``; without one, the digest of its files (its package's)."""
-    module = importlib.import_module(name)
-    if hasattr(module, "__version__"):
-        return str(module.__version__)
-    folders = [Path(folder) for folder in getattr(module, "__path__", ())]
-    files = sorted(file for folder in folders for file in folder.rglob("*")
-                   if file.is_file() and "__pycache__" not in file.parts) or [Path(module.__file__)]
-    digest = hashlib.sha256()
-    for file in files:
-        digest.update(file.name.encode() + b"\0" + file.read_bytes() + b"\0")
-    return digest.hexdigest()
+    """The module's ``__version__``, else its distribution's version (looked up by the module's name)."""
+    return str(getattr(importlib.import_module(name), "__version__", None) or importlib.metadata.version(name))
 
 
 def build_key(files, root: Path | None = REPO) -> str:
     """The digest of every file's path (relative to ``root``; absolute without one) and bytes, the interpreter and the
-    versions of `THIRD_PARTY`, read from the modules themselves: never from the distributions on ``sys.path``, which
-    differ between processes (a stray ``*.egg-info`` in the working directory)."""
+    versions of `THIRD_PARTY`: only these direct imports (a transitive dependency counts through its importer's
+    version), never every distribution on ``sys.path``, which differs between processes (a stray ``*.egg-info``)."""
     digest = hashlib.sha256()
     for file in sorted(files):
         name = file.relative_to(root) if root is not None else file.resolve()
@@ -106,10 +102,30 @@ def check_keyed(loaded=None) -> None:
         raise RuntimeError(f"the build loaded repository files its entry is not keyed on: {outside}")
 
 
+def check_declared(name: str) -> None:
+    """Raise if a test that does not request the build declaring the entry ``name`` reads it."""
+    if reading is not None and DECLARED.get(name) not in reading:
+        raise RuntimeError(f"the entry {name!r} is read in a test only by one that requests its build's fixture "
+                           f"({DECLARED.get(name) or 'none declares it'}; `tests.prebuild.shared_build`)")
+
+
+def entry(name: str, builder: str, parse=lambda body: body):
+    """The accessor of an entry: ``parse(payload(name, builder))``, kept until the module's end (`tests.cached`), each
+    call checked as `payload` checks (so cache an entry's reads here, never around `payload`)."""
+    load = cached.cache(lambda: parse(payload(name, builder)))
+
+    def read():
+        check_declared(name)
+        return load()
+    return read
+
+
 def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
     """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
     ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
-    in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory."""
+    in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+    test run, only a test that requests the build declaring ``name`` reads it."""
+    check_declared(name)
     module, function = builder.split(":")
     if ROOT is None:
         return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module

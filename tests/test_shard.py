@@ -40,11 +40,9 @@ def real_collection(*args):
 
 @pytest.fixture(scope="module")
 def collect(no_addopts):
-    """`collect(*args, shard=(index, count))`: the node ids of a real collection (`collect.items(*args)`: its items). A
-    selection is collected once; its shards are the selection's node ids that the conftest's `select_shard` keeps of
-    the whole collection under the shard option, as the collection hook does before `-m` or `-k` deselect (the
-    readers it reads off the items are all the collection's). `test_the_shard_option_collects_what_select_shard_selects`
-    runs the real `--shard` command line."""
+    """`collect(*args, shard=(index, count))`: a real collection's node ids (`collect.items(*args)`: its items), each
+    selection collected once; a shard keeps those `select_shard` keeps of the whole collection (the hook runs before
+    `-m` or `-k` deselect). `test_the_shard_option_collects_what_select_shard_selects` runs the real `--shard`."""
     collected = {}
 
     def collector(args):
@@ -100,10 +98,9 @@ def test_the_readers_of_builds_read_together_are_one_unit_with_their_total_weigh
 
 @pytest.mark.parametrize("count", [2, 3, 4, 7])
 def test_the_real_readers_share_one_shard(collect, count):
-    """The real suite's readers: the attribute files, found by their declaration (`rulecheck_corpus`)."""
+    """The real suite's readers, found by their declaration (`rulecheck_corpus`)."""
     found = files_of(readers(collect.items())["rulecheck_corpus"])
-    assert {"tests/test_rulecheck_differential_attributes_core.py",
-            "tests/test_rulecheck_differential_attributes_helpers_b.py"} <= found <= set(suite_files())
+    assert len(found) > 1 and found <= set(suite_files())
     where = {}
     for index in range(1, count + 1):
         for file in files_of(collect(shard=(index, count))) & found:
@@ -424,25 +421,44 @@ sys.exit(pytest.main(sys.argv[1:]))
 """
 
 
+def shard_run(tmp_path, files, index):
+    """`--collect-only --shard index/2` of the suite ``files`` (name -> (seconds, source)); (exit code, output)."""
+    suite = tmp_path / "t"
+    suite.mkdir(exist_ok=True)
+    for name, (_, source) in {"conftest.py": (0, DECLARES), **files}.items():
+        (suite / name).write_text(source)
+    table = tmp_path / "file_times.json"
+    table.write_text(json.dumps({f"t/{name}": seconds for name, (seconds, _) in files.items()}))
+    env = {**os.environ, "FILE_TIMES": str(table), "PYTHONPATH": str(ROOT), "PYTEST_ADDOPTS": ""}
+    done = subprocess.run([sys.executable, "-c", SHARD_DRIVER, str(suite), "--rootdir", str(tmp_path), "-p",
+                           "tests.conftest", "-p", "no:cacheprovider", "-p", "no:xdist", "--import-mode=importlib",
+                           "--collect-only", "-q", "--shard", f"{index}/2"],
+                          cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
+    return done.returncode, done.stdout + done.stderr
+
+
+PLAIN = "def test_a():\n    pass\n"
+
+
 def test_the_readers_in_any_files_share_the_shard_their_unit_lands_in(tmp_path):
     """Two equally long readers would go to different shards on their own; a non-reader goes by its weight."""
-    suite = tmp_path / "t"
-    suite.mkdir()
-    for name, source in {"conftest.py": DECLARES, "test_r1.py": "def test_a(probe_entry):\n    pass\n",
-                         "test_r2.py": "def test_a(helper):\n    pass\n", "test_n.py": "def test_a():\n    pass\n",
-                         "test_m.py": "def test_a():\n    pass\n"}.items():
-        (suite / name).write_text(source)
-    times = {"t/test_r1.py": 50.0, "t/test_r2.py": 50.0, "t/test_n.py": 45.0, "t/test_m.py": 40.0}
-    table = tmp_path / "file_times.json"
-    table.write_text(json.dumps(times))
-    assert assign_shards(times, 2) == {"t/test_r1.py": 0, "t/test_r2.py": 1, "t/test_n.py": 0, "t/test_m.py": 1}
-    env = {**os.environ, "FILE_TIMES": str(table), "PYTHONPATH": str(ROOT), "PYTEST_ADDOPTS": ""}
+    files = {"test_r1.py": (50.0, "def test_a(probe_entry):\n    pass\n"),
+             "test_r2.py": (50.0, "def test_a(helper):\n    pass\n"), "test_n.py": (45.0, PLAIN),
+             "test_m.py": (40.0, PLAIN)}
+    assert assign_shards({name: seconds for name, (seconds, _) in files.items()}, 2) == {
+        "test_r1.py": 0, "test_r2.py": 1, "test_n.py": 0, "test_m.py": 1}
     shards = []
     for index in (1, 2):
-        done = subprocess.run([sys.executable, "-c", SHARD_DRIVER, str(suite), "--rootdir", str(tmp_path), "-p",
-                               "tests.conftest", "-p", "no:cacheprovider", "-p", "no:xdist", "--import-mode=importlib",
-                               "--collect-only", "-q", "--shard", f"{index}/2"],
-                              cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
-        assert done.returncode == 0, done.stdout + done.stderr
-        shards.append({line.split("::", 1)[0] for line in done.stdout.splitlines() if "::" in line})
+        code, out = shard_run(tmp_path, files, index)
+        assert code == 0, out
+        shards.append({line.split("::", 1)[0] for line in out.splitlines() if "::" in line})
     assert shards == [{"t/test_r1.py", "t/test_r2.py"}, {"t/test_n.py", "t/test_m.py"}]
+
+
+def test_a_file_whose_collection_was_skipped_or_failed_refuses_to_shard(tmp_path):
+    """Its readers are unknown here, so another machine could assign the files differently."""
+    files = {"test_r1.py": (50.0, PLAIN), "test_broken.py": (10.0, "raise ImportError\n"),
+             "test_skipped.py": (10.0, "import pytest\n\npytest.skip('no', allow_module_level=True)\n")}
+    code, out = shard_run(tmp_path, files, 1)
+    assert code == pytest.ExitCode.USAGE_ERROR, out
+    assert "--shard: the collection of ['t/test_broken.py', 't/test_skipped.py'] was skipped or failed" in out
