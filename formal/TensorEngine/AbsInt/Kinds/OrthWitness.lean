@@ -24,7 +24,7 @@ theorem linOut_certify : witnessNode.certify [onesCert] = some linOut := by
 theorem linOut_conc (asm : String → Prop) : ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim hidden linOut :=
   linear_init_kindSound witnessConsts true wA (fun _ => 1) (fun _ => zero_le_one) asm witnessSrc witnessNode
     gaussianEntries ⟨[wdim], [fun _ _ _ => 1]⟩ wdim rfl (freshGaussianLinear_witness asm).1 [onesCert] linOut
-    (.cons (onesCert_conc asm _) .nil) linOut_certify
+    (.cons (onesCert_conc asm _) .nil) rfl linOut_certify
 
 /-- A witness draw: `N ω (row N, j)`, iid N(0, N²) entries. -/
 def rowDraw (row : ℝ → ℕ) : ℝ → (ℕ × ℕ → ℝ) → ℕ → ℝ := fun N ω j => N * ω (row N, j)

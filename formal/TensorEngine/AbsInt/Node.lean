@@ -11,13 +11,16 @@ open Rules MeasureTheory
 
 variable {Ω : Type*}
 
-/-- One op as the engine reads it (`op`: its forward rule's inputs), the executed op (weights drawn from `ω`), and
-    the explicit constant map and law map from its inputs' certificates. -/
+/-- One op as the engine reads it (`op`: its forward rule's inputs), the executed op (weights drawn from `ω`), the
+    explicit constant map and law map from its inputs' certificates, and the first fact its constants need of them
+    that is missing (`missingFact`, e.g. an entry fourth moment; `none`: all present), which makes the transfer
+    UNKNOWN with that reason. -/
 structure Node (Ω : Type*) where
   op : FOp
   exec : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ
   κ : List Cert → ℝ × Option ℝ × ℝ
   law : List Cert → Law := fun _ => {}
+  missingFact : List Cert → Option String := fun _ => none
 
 /-- The sources the op draws itself (its kind's `drawOf`): its parameter's name when the parameter's init has a random
     part, `none` (untracked) for a draw that is no parameter (a dropout mask) or an unnamed parameter, else `[]`.

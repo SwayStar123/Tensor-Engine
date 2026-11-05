@@ -1,7 +1,8 @@
 /- The composition theorem at init. A tensor's abstract value is a certificate or UNKNOWN (`Except String Cert`,
    the reason); a node's transfer is the engine's forward rule (`forwardNode`, the generated rules) with explicit
-   constants, UNKNOWN when an input is or the rule fails, so the run continues past it. Soundness is the generic
-   induction `graph_soundV`; `propagateV_sim` ties the exponents to the engine's `propagate`. -/
+   constants, UNKNOWN when an input is, a fact the node needs of them is missing (`Node.missingFact`) or the rule
+   fails, so the run continues past it. Soundness is the generic induction `graph_soundV`; `propagateV_sim` ties the
+   exponents to the engine's `propagate`. -/
 import TensorEngine.AbsInt.Node
 import TensorEngine.Proofs.RuleCheck.ChannelGraphBasic
 import TensorEngine.Proofs.RuleCheck.Graph
@@ -226,31 +227,34 @@ def Node.certify (n : Node Ω) (cs : List Cert) : Option Cert :=
     Cert.of e (n.κ cs) (n.stated ++ cs.flatMap (·.stated)).eraseDups (n.law cs) (n.deps cs)
   else none
 
-/-- The node's transfer: UNKNOWN (with the reason) if an input is, or if its rule fails. -/
+/-- The node's transfer: UNKNOWN (with the reason) if an input is, a fact it needs of them is missing, or its rule
+    fails. -/
 def Node.transfer (n : Node Ω) (vs : List (Except String Cert)) : Except String Cert := do
   let cs ← vs.mapM id
+  if let some m := n.missingFact cs then throw m
   match n.certify cs with
   | some c => pure c
   | none => throw s!"{n.op.op.kind}: the forward rule fails or an own draw is not fresh"
 
 theorem Node.transfer_ok {n : Node Ω} {vs : List (Except String Cert)} {c : Cert} (h : n.transfer vs = .ok c) :
-    ∃ cs, vs = cs.map .ok ∧ n.certify cs = some c := by
+    ∃ cs, vs = cs.map .ok ∧ n.missingFact cs = none ∧ n.certify cs = some c := by
   unfold Node.transfer at h
   cases hcs : vs.mapM id with
   | error m => simp [hcs, bind, Except.bind] at h
   | ok cs =>
     refine ⟨cs, mapM_ok_eq hcs, ?_⟩
-    cases hc : n.certify cs <;> simp [hcs, hc, bind, Except.bind, pure, Except.pure, throw, throwThe,
-      MonadExceptOf.throw] at h ⊢
+    cases hm : n.missingFact cs <;> cases hc : n.certify cs <;>
+      simp [hcs, hm, hc, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h ⊢
     exact h
 
-/-- On known inputs the transfer is the certificate. -/
-theorem Node.transfer_of_certify {n : Node Ω} {cs : List Cert} {c : Cert} (h : n.certify cs = some c) :
-    n.transfer (cs.map .ok) = .ok c := by
+/-- On known inputs with no fact missing, the transfer is the certificate. -/
+theorem Node.transfer_of_certify {n : Node Ω} {cs : List Cert} {c : Cert} (hm : n.missingFact cs = none)
+    (h : n.certify cs = some c) : n.transfer (cs.map .ok) = .ok c := by
   unfold Node.transfer
   rw [mapM_ok_map]
-  show (match n.certify cs with | some c => pure c | none => _) = _
-  rw [h]
+  show (if let some m := n.missingFact cs then throw m else
+    match n.certify cs with | some c => pure c | none => _) = _
+  rw [hm, h]
   rfl
 
 /-- The abstract values of a graph's tensors (the known inputs `env` first). -/
@@ -273,7 +277,7 @@ theorem absint_deps_run {env : List Cert} {nodes : List (Node Ω)} {final : List
   refine propagateV_sim R _ _ _ final _ ?_ h (fun v _ => ?_) ?_
   · rw [List.forall₂_map_left_iff, List.map_map, List.forall₂_map_right_iff]
     refine List.forall₂_same.mpr fun n _ => ⟨rfl, fun vs ws v hR hv _ => ⟨_, rfl, fun c hc => ?_⟩⟩
-    obtain ⟨cs, rfl, hcert⟩ := Node.transfer_ok ((Option.some.inj hv).trans hc)
+    obtain ⟨cs, rfl, -, hcert⟩ := Node.transfer_ok ((Option.some.inj hv).trans hc)
     rw [hcs hR]
     unfold Node.certify at hcert
     split at hcert
@@ -289,11 +293,12 @@ theorem absint_deps_run {env : List Cert} {nodes : List (Node Ω)} {final : List
 variable [MeasurableSpace Ω] (A : Finset String) (r : String → ℝ) (asm : String → Prop)
   (S : String → ℝ → MeasurableSpace Ω)
 
-/-- Local soundness, on the node's own data only: on inputs within certificates `cs` (all components), the executed
-    op's output (of size `outDim`) is within the node's certificate. -/
+/-- Local soundness, on the node's own data only: on inputs within certificates `cs` (all components) with no needed
+    fact missing, the executed op's output (of size `outDim`) is within the node's certificate. -/
 def Node.LocalSound (μ : Measure Ω) (n : Node Ω) (ins : Inputs Ω) (outDim : ℝ → ℕ) : Prop :=
-  ∀ cs c, List.Forall₂ (fun t c => ConcF A r asm S μ t.1 t.2 c) (ins.dims.zip ins.vals) cs → n.certify cs = some c →
-    ConcF A r asm S μ outDim (fun N ω => n.exec N ω (ins.vals.map (· N ω))) c
+  ∀ cs c, List.Forall₂ (fun t c => ConcF A r asm S μ t.1 t.2 c) (ins.dims.zip ins.vals) cs →
+    n.missingFact cs = none → n.certify cs = some c →
+      ConcF A r asm S μ outDim (fun N ω => n.exec N ω (ins.vals.map (· N ω))) c
 
 /-- The output's entries are a measurable function of the inputs' (`ins`: sizes and entries): measurable for every
     σ-algebra all the inputs' are. -/
@@ -386,7 +391,7 @@ theorem absint_init_sound (μ : Measure Ω) (X : Net Ω) (nodes : List (Node Ω)
     cases ht : nodes[k].transfer vs with
     | error m => trivial
     | ok c =>
-      obtain ⟨cs, rfl, hc⟩ := Node.transfer_ok ht
+      obtain ⟨cs, rfl, hm, hc⟩ := Node.transfer_ok ht
       rw [List.forall₂_map_right_iff] at hvs
       have hout : X.val (env.length + k) = fun N ω => nodes[k].exec N ω ((X.inputs nodes[k].op.inputs).vals.map
           (· N ω)) := by
@@ -394,7 +399,7 @@ theorem absint_init_sound (μ : Measure Ω) (X : Net Ω) (nodes : List (Node Ω)
         simp [hcomp k hk N ω, Net.inputs, Function.comp_def]
       simp only [ConcE, List.length_map]
       rw [hout]
-      refine hloc k hk cs c ?_ hc
+      refine hloc k hk cs c ?_ hm hc
       simp only [Net.inputs, List.zip_map', List.forall₂_map_left_iff]
       exact hvs
   · intro hknown
@@ -402,7 +407,7 @@ theorem absint_init_sound (μ : Measure Ω) (X : Net Ω) (nodes : List (Node Ω)
     refine propagateV_known (·.exp) _ _ ?_ env final h hknown
     rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
     refine List.forall₂_same.mpr fun n _ => ⟨rfl, fun vs c hc => ?_⟩
-    obtain ⟨cs, rfl, hcert⟩ := Node.transfer_ok (Option.some.inj hc)
+    obtain ⟨cs, rfl, -, hcert⟩ := Node.transfer_ok (Option.some.inj hc)
     unfold Node.certify at hcert
     split at hcert
     · obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hcert

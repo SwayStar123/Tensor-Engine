@@ -144,7 +144,8 @@ theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (tw
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, W, C4, gauss, rfl, hpre, hvt, hp,
     hpn, hf, hord, -, hd4, hst, hrk, hug, hpg, hexec, hexT, hκΔ, hgu, htwo, hb⟩ hU - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, -, -, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (linear_init_kindSound C gauss A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (linear_init_kindSound C gauss A r hr asm S n.toNode μ _ od hkind hpre)
+    h0 (StepNode.missing_init hm) hfr he
   refine ⟨by simpa using hinit, ?_⟩
   -- the input's effective init fourth moment, present since `κΔ` is `some`
   rw [hκΔ] at hk

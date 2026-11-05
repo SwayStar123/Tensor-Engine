@@ -102,7 +102,7 @@ theorem depthPush_rule {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales
     engine's) with hi = max(hi_stack, hi_entry), lo = L/(L+1) lo_stack, beyond the inputs' thresholds and `N0`. No law;
     the inputs' sources. -/
 theorem depthPush_kindSound (L N0 : ℝ) : KindSound "depth_push" (Pre.depthPushAppend L N0 (Ω := Ω)) := by
-  intro A r hr asm S n μ ins od hk ⟨ds, de, vs, ve, σ, hdims, hvals, hσ, hex, hκ, hlaw, hng, hL, hsz⟩ cs c hcs hc
+  intro A r hr asm S n μ ins od hk ⟨ds, de, vs, ve, σ, hdims, hvals, hσ, hex, hκ, hlaw, hng, hL, hsz⟩ cs c hcs _ hc
   obtain ⟨cs', ce, e, rfl, h1, h2, hrule, -, rfl⟩ := certify_two hdims hvals hcs hc
   obtain ⟨rfl, hle⟩ := depthPush_rule hk hng hrule
   have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) =
@@ -301,7 +301,7 @@ theorem concat_term_within {d od : ℝ → ℕ} {q : ℝ → ℝ} {c : Cert} {s 
     `c_i lo_i / Ct` summed, beyond the inputs' thresholds and `N0`. No law; the inputs' sources. -/
 theorem concat_kindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
     KindSound "concat" (Pre.concatParts ps tot ct Ct N0 (Ω := Ω)) := by
-  intro A r hr asm S n μ ins od hk ⟨σ, hdims, hvl, hsz, htot, hσ, hex, hκ, hlaw, hng, hct, hc0, hb⟩ cs c hcs hc
+  intro A r hr asm S n μ ins od hk ⟨σ, hdims, hvl, hsz, htot, hσ, hex, hκ, hlaw, hng, hct, hc0, hb⟩ cs c hcs _ hc
   have hcs' := hcs
   rw [hdims] at hcs'
   obtain ⟨L, rfl, hvs, rfl, hL⟩ := parts_zip ps ins.vals cs hvl hcs'

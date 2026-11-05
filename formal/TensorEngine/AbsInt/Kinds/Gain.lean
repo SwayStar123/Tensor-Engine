@@ -44,7 +44,7 @@ theorem ms_gain (d : ℕ) (x w : ℕ → ℝ) {lo hi : ℝ} (hlo : ∀ j < d, lo
     pushed forward by w_j²); the input's sources. -/
 theorem gain_kindSound (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) :
     KindSound "gain" (Pre.gainBounded w cHi cLo N0 (Ω := Ω)) := by
-  intro A r hr asm S n μ ins od hk ⟨v, σ, mu, g, hd, hv, hp, hng, hex, hκ, hlaw, hcLo, hw⟩ cs c hcs hc
+  intro A r hr asm S n μ ins od hk ⟨v, σ, mu, g, hd, hv, hp, hng, hex, hκ, hlaw, hcLo, hw⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hval := gain_rule_val (A := A) (r := r) hk hp hng he
   have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω j => Ops.gainMul (v N ω j) (w N j) := by
@@ -146,7 +146,7 @@ theorem gain_kindSound (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) :
     constants. -/
 noncomputable def gainWitness : Node (ℕ × ℕ → ℝ) :=
   { op := ⟨{ kind := "gain" }, [0], some ⟨some (Mlp2.width (1 / 2)), none, none⟩, {}⟩
-    exec := gainExec fun N _ => N ^ (1 / 2 : ℝ)
+    exec := gainExec fun N _ _ => N ^ (1 / 2 : ℝ)
     κ := Pre.scaleκ 1 1 1
     law := Pre.scaleLaw 1 }
 

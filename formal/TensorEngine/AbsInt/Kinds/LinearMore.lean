@@ -114,7 +114,7 @@ theorem measurable_groupedExec {mΩ : MeasurableSpace Ω} {G O d od fi : ℝ →
     `b sHi kHi hi`, lower `a sLo kLo lo` when the input's is declared, threshold `max N0 C.N0`); no law fact, its
     sources the weight's and the input's. -/
 theorem grouped_batched_kindSound (C : LinearConsts) : KindSound "grouped" (groupedBatched (Ω := Ω) C) := by
-  intro A r _ asm S n μ ins od hk hpre cs c hcs hc
+  intro A r _ asm S n μ ins od hk hpre cs c hcs _ hc
   obtain ⟨d, v, σ, k, mu, g, kf, s, W, p, G, O, fi, oix, ix, hd, hv, hp, hpn, -, hng, hf, hcoh, hexec, hκ, hlaw, hS,
     hμ, ha, hsLo, hkLo, hsr, hb⟩ := hpre
   have := hμ
@@ -316,7 +316,7 @@ theorem measurable_shortconvWindowExec {mΩ : MeasurableSpace Ω} {B T Ch d K : 
     `shortconvκ C`: upper `b CK hi`, lower `a lo` when the input's is declared, threshold `max N0 C.N0`; no law
     fact, its sources the taps' and the input's. -/
 theorem shortconv_kindSound (C : ShortconvConsts) : KindSound "shortconv" (shortconvRandomTaps (Ω := Ω) C) := by
-  intro A r _ asm S n μ ins od hk hpre cs c hcs hc
+  intro A r _ asm S n μ ins od hk hpre cs c hcs _ hc
   obtain ⟨d, v, σ, kt, mu, g, B, T, Ch, K, ix, s, W, p, hd, hv, hod, hp, hpn, hng, hkt, hkt0, hexec, hκ, hlaw, hS, hμ,
     ha, hsr, hb⟩ := hpre
   subst hod

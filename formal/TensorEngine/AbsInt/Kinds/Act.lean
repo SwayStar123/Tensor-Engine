@@ -259,7 +259,7 @@ theorem act_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActMoments fn) (n :
 /-- **`act` is sound at init** (`Pre.actExec w`): the certificate the engine's act rule, `actκ w` and `actLaw w`
     produce holds for the executed activation's output. -/
 theorem act_kindSound {fn : String} (w : ActMoments fn) : KindSound "act" (actExec (Ω := Ω) w) := by
-  intro A r hr asm S n μ ins od hk ⟨d, x, hd, hx, hng, hfn, hexec, hκ, hlaw, hod⟩ cs c hcs hc
+  intro A r hr asm S n μ ins od hk ⟨d, x, hd, hx, hng, hfn, hexec, hκ, hlaw, hod⟩ cs c hcs _ hc
   subst od
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hx hcs hc
   have hout : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω i => w.φ (x N ω i) := by
@@ -450,7 +450,7 @@ theorem actExec_witness {fn : String} (w : ActMoments fn) (A : Finset String) (r
     ∃ (n : Node (ℕ → ℝ)) (ins : Inputs (ℕ → ℝ)) (od : ℝ → ℕ), n.op.op.kind = "act" ∧
       actExec w A r asm S n (Measure.infinitePi fun _ => gaussianReal 0 1) ins od :=
   ⟨⟨⟨{ kind := "act", fn := fn }, [0], none, {}⟩, fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i), actκ w,
-    actLaw w⟩, ⟨[fun N => ⌈N⌉₊], [fun _ ω i => ω i]⟩, fun N => ⌈N⌉₊, rfl, _, _, rfl, rfl, rfl, rfl, rfl,
+    actLaw w, fun _ => none⟩, ⟨[fun N => ⌈N⌉₊], [fun _ ω i => ω i]⟩, fun N => ⌈N⌉₊, rfl, _, _, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, rfl⟩
 
 end TensorEngine.AbsInt

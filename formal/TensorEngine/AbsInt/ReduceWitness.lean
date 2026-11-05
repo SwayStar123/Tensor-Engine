@@ -42,7 +42,7 @@ theorem reduce_certRun : certRun [reduceIn] [reduceNode] = some [.ok reduceIn, .
   have hs : reduceNode.stated = ["position-reduction initialization independence and trained-change coherence"] := by
     decide
   have t : reduceNode.transfer [.ok reduceIn] = .ok reduceOut :=
-    Node.transfer_of_certify (cs := [_]) (by
+    Node.transfer_of_certify (cs := [_]) rfl (by
       simp only [Node.certify, List.map_cons, List.map_nil, reduceIn, h, hs, Option.map_some]
       norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup,
         reduceNode, reduceκ, reduceConsts, reduceOut,

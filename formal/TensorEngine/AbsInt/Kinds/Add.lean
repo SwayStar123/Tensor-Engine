@@ -306,7 +306,7 @@ theorem add_lawHolds {μ : Measure Ω} {d : ℝ → ℕ} {va vb : ℝ → Ω →
     dominates (`addLo`: (√lo_a − √hi_b)², or lo_a/4 beyond the exponent gap's threshold), the entry fourth moment
     bound `(Ma^(1/4) + Mb^(1/4))⁴` (L⁴ Minkowski) and the union of the inputs' sources. -/
 theorem add_kindSound : KindSound "add" (Pre.addDominant (Ω := Ω)) := by
-  intro A r hr asm S n μ ins od hk ⟨va, vb, hdims, hvals, hex, hκ, hlaw, hng⟩ cs c hcs hc
+  intro A r hr asm S n μ ins od hk ⟨va, vb, hdims, hvals, hex, hκ, hlaw, hng⟩ cs c hcs _ hc
   rw [hdims, hvals] at hcs
   obtain ⟨ca, cb, hca, hcb, rfl⟩ : ∃ ca cb, ConcF A r asm S μ od va ca ∧ ConcF A r asm S μ od vb cb ∧
       cs = [ca, cb] := by

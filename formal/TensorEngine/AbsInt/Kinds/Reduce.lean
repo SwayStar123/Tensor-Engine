@@ -105,7 +105,7 @@ theorem measurable_reduceExec {m : MeasurableSpace Ω} {K od d : ℝ → ℕ}
 theorem positionReduce_kindSound (C : ReduceConsts) :
     KindSound "position_reduce" (positionReduceOrthogonal (Ω := Ω) C) := by
   intro A r _ asm S n μ ins od hkind
-    ⟨d, v, K, ix, kf, s, k, hd, hv, hng, hs, hf, hexec, hκ, hlaw, hcK, hkLo, horth, hb⟩ cs c hcs hc
+    ⟨d, v, K, ix, kf, s, k, hd, hv, hng, hs, hf, hexec, hκ, hlaw, hcK, hkLo, horth, hb⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   simp only [hv, hexec, List.map_cons, List.map_nil]
   have hval := positionReduce_rule_val (A := A) (r := r) hkind hng hs hf he

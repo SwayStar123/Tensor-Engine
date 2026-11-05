@@ -10,6 +10,7 @@ import TensorEngine.AbsInt.Pre.Lerp
 import TensorEngine.AbsInt.Pre.LinearMore
 import TensorEngine.AbsInt.Pre.Mix
 import TensorEngine.AbsInt.Pre.Norm
+import TensorEngine.AbsInt.Pre.Product
 import TensorEngine.AbsInt.Pre.Reduce
 import TensorEngine.AbsInt.Pre.ShapeInit
 import TensorEngine.AbsInt.Pre.Sinkhorn
@@ -348,5 +349,28 @@ def obl_bias_zero_init : Prop :=
 def obl_spatial_transform_fixed : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (πlo πhi c : ℝ),
     KindSound (Ω := Ω) "spatial_transform" (Pre.spatialPad πlo πhi c)
+
+/-- `mul_fourth_moment`: Hypotheses: Ops.mulElem of two inputs of the output's size, any joint law, no pretrained
+    part; the inputs' ms4 integrable at every N ≥ 1 (below their thresholds too). UNKNOWN (`Node.missingFact`)
+    unless both inputs have an effective m4 M_a, M_b (each its m4, or 3 T⁺ hi from its gmix): a = b = X, X a
+    scaled Student-t(3) entry (E X² = 1, E X⁴ = ∞), holds (0; hi 1) but X² has no integrable mean square.
+    Conclusion: Exponent α + β (MUL_FORWARD). Upper only: hi = √(M_a M_b), N0 = max(N0_a, N0_b) (a_i² b_i² ≤ (t
+    a_i⁴ + b_i⁴/t)/2 for every t > 0, so E ms ≤ √(E ms4(a) E ms4(b))). No law; deps the union. Local. -/
+def obl_mul_fourth_moment : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω],
+    KindSound (Ω := Ω) "mul" Pre.mulFourth
+
+/-- `contract_self_diagonal`: Hypotheses: Ops.contract per block (`contractExec`: score (g, q, k) = kf Σ_c
+    a_(g,q,c) b_(g,k,c) over layouts of the inputs and scores) of two inputs, any joint law (e.g. contract(x, x)),
+    on the rule's coherent branch (same inputs or init-coherent), no pretrained part; beyond N0_C the contracted
+    size d ≤ Cd N^(over) and kf² ≤ kHi N^(2 factor); the inputs' ms4 integrable at every N ≥ 1. UNKNOWN unless
+    both inputs have an effective m4 M_a, M_b (mul_fourth_moment's counterexample: a certificate implies none).
+    Conclusion: Exponent α + β + over + factor (CONTRACT_SELF_DIAGONAL). Upper only: hi = kHi Cd² √(M_a M_b), N0 =
+    max(N0_a, N0_b, N0_C) (S² ≤ kf² ‖a_q‖² ‖b_k‖², ‖a_q‖⁴ ≤ d Σ_c a_qc⁴, so ms(S) ≤ kf² d² (t ms4(a) + ms4(b)/t)/2
+    for every t > 0). The diagonal's lower bound (E S_qq² ≥ (kf d s²)², contract_self_lower) is one score's, not
+    the mean square over all scores: no lower constant. No law; deps the union. Local. -/
+def obl_contract_self_diagonal : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.ContractConsts),
+    KindSound (Ω := Ω) "contract" (Pre.contractCoherent C)
 
 end TensorEngine.AbsInt

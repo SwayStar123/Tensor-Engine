@@ -216,7 +216,7 @@ theorem moment_lower {μ : Measure Ω} [IsProbabilityMeasure μ] {X X4 Y : Ω �
     input's lower constant `l` and effective entry fourth moment `M`, threshold `max N0 C.N0`; no law fact, its
     sources the input's. -/
 theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsDominated (Ω := Ω) C l2) := by
-  intro A r _ asm S n μ ins od hk hpre cs c hcs hc
+  intro A r _ asm S n μ ins od hk hpre cs c hcs _ hc
   obtain ⟨d, v, γ, o, P, D, ix, eps, g, hd, hv, hod, hng, hγ, hl, ho, hexec, hκ, hlaw, hμ, he, hgLo, hcD, heps,
     hb⟩ := hpre
   subst hod

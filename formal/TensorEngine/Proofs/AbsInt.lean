@@ -144,6 +144,12 @@ theorem obl_bias_zero_init_identity_holds : obl_bias_zero_init_identity :=
 theorem obl_spatial_transform_fixed_identity_holds : obl_spatial_transform_fixed_identity :=
   fun _ _ πlo πhi c => AbsInt.spatial_kindSound πlo πhi c
 
+theorem obl_mul_fourth_moment_identity_holds : obl_mul_fourth_moment_identity :=
+  fun _ _ => AbsInt.mul_kindSound
+
+theorem obl_contract_self_diagonal_identity_holds : obl_contract_self_diagonal_identity :=
+  fun _ _ C => AbsInt.contract_kindSound C
+
 theorem obl_expand_step_identity_holds : obl_expand_step_identity :=
   fun _ _ => AbsInt.expand_stepKindSound
 
@@ -161,5 +167,17 @@ theorem obl_zero_step_identity_holds : obl_zero_step_identity :=
 
 theorem obl_concat_step_identity_holds : obl_concat_step_identity :=
   fun _ _ pa pb tot ct Ct N0 => AbsInt.concat_stepKindSound pa pb tot ct Ct N0
+
+theorem obl_gain_step_identity_holds : obl_gain_step_identity :=
+  fun _ _ w cHi cLo N0 => AbsInt.gain_step_kindSound w cHi cLo N0
+
+theorem obl_lerp_step_identity_holds : obl_lerp_step_identity :=
+  fun _ _ C Cw N0 => AbsInt.lerp_step_kindSound C Cw N0
+
+theorem obl_lerp_det_step_identity_holds : obl_lerp_det_step_identity :=
+  fun _ _ w sHi N0 => AbsInt.lerpDet_step_kindSound w sHi N0
+
+theorem obl_shortconv_step_identity_holds : obl_shortconv_step_identity :=
+  fun _ _ C Cw N0 => AbsInt.shortconv_step_kindSound C Cw N0
 
 end TensorEngine

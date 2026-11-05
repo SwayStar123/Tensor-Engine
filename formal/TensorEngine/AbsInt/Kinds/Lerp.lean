@@ -150,7 +150,7 @@ theorem measurable_lerp_vec {m : MeasurableSpace Ω} {d : ℕ} {a b w : Ω → �
     max(N0_a, N0_b, C.N0); no law; sources `p` and the inputs'. -/
 theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C (Ω := Ω)) := by
   intro A r hr asm S n μ ins od hk ⟨va, vb, σ, mu, g, p, W, hdims, hvals, hp, hpn, hng, hex, hκ, hlaw, hS, hμ, hsLo,
-    hW, hWm⟩ cs c hcs hc
+    hW, hWm⟩ cs c hcs _ hc
   have hsrc : n.op.src = some [p] := by simp [FOp.src, hk, drawOf, drawTable, hp, hpn]
   obtain ⟨ca, cb, e, rfl, h1, h2, hrule, hfresh, rfl⟩ := certify_two hdims hvals hcs hc
   obtain ⟨Da, Db, hDa, hDb, hpa, hpb⟩ := fresh_two hsrc hfresh
@@ -280,7 +280,7 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
     holds `lerpUpκ` at the engine's exponent (their max, `within_terms`). No law; the inputs' sources. -/
 theorem lerpDet_kindSound (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ) :
     KindSound "lerp" (Pre.lerpDeterministic w sHi N0 (Ω := Ω)) := by
-  intro A r hr asm S n μ ins od hk ⟨va, vb, σ, mu, g, hdims, hvals, hp, hng, hex, hκ, hlaw, hμ, hsHi, hw⟩ cs c hcs hc
+  intro A r hr asm S n μ ins od hk ⟨va, vb, σ, mu, g, hdims, hvals, hp, hng, hex, hκ, hlaw, hμ, hsHi, hw⟩ cs c hcs _ hc
   obtain ⟨ca, cb, e, rfl, h1, h2, hrule, -, rfl⟩ := certify_two hdims hvals hcs hc
   have hmax := lerp_terms hk hp hng hrule
   have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) =

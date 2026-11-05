@@ -184,6 +184,15 @@ _CONVEX_NOT_MAX = ("Not max_k hi_k: X, Y iid uniform on {0, √2} (E X² = 1), w
                    "E max(X², Y²) = 3/2 > 1.")
 STEP_INPUT = ("One input with a step certificate (init certificate; change of order k with channel exponents e_c "
               "and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k")
+_PRODUCT = ("The node's order 2 and needs 4 (a changed input's change certificate of order 4); the parameter p of "
+            "scales (σ, μ, μ) (`solve._scales`: grown = μ); beyond N0 the update U of msz a.e.-measurable entries; "
+            "its fourth moment declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs' step entries a.e.-measurable; a "
+            "probability law. M: an input's init entry fourth moment (its certificate's effective m4; without one, "
+            "or without C4, no change constants and no certificate)")
+_PRODUCT_CONCL = ("Upper only, order 2, at the rule's channels ({rule} routed by actingRoutes), by Cauchy–Schwarz over "
+                  "the terms, the entries and the draw: E dmom_2 ≤ T Σ_terms √(E ms4 a) √(E ms4 b) over the change's "
+                  "T terms a·b, whose scales ({scales}) each lie in a channel. n (n_a, n_b): the number of channels in "
+                  "which the input's change certificate is nonzero (≤ 4)")
 
 INIT: tuple[Obligation, ...] = (
     _init("act_exec", "act", "Act",
@@ -475,6 +484,26 @@ INIT: tuple[Obligation, ...] = (
           "one is and ξ ≤ 0 componentwise, else none; N0_x. Law: m4 = M + πhi c⁴, M the input's effective m4; deps "
           "the input's.",
           pre="Pre.spatialPad", params=("(πlo πhi c : ℝ)",), proved_by="AbsInt.spatial_kindSound"),
+    _init("mul_fourth_moment", "mul", "Product",
+          "Ops.mulElem of two inputs of the output's size, any joint law, no pretrained part; the inputs' ms4 "
+          "integrable at every N ≥ 1 (below their thresholds too). UNKNOWN (`Node.missingFact`) unless both inputs "
+          "have an effective m4 M_a, M_b (each its m4, or 3 T⁺ hi from its gmix): a = b = X, X a scaled "
+          "Student-t(3) entry (E X² = 1, E X⁴ = ∞), holds (0; hi 1) but X² has no integrable mean square.",
+          "Exponent α + β (MUL_FORWARD). Upper only: hi = √(M_a M_b), N0 = max(N0_a, N0_b) (a_i² b_i² ≤ "
+          "(t a_i⁴ + b_i⁴/t)/2 for every t > 0, so E ms ≤ √(E ms4(a) E ms4(b))). No law; deps the union.",
+          "mul_forward_identity_holds", pre="Pre.mulFourth", proved_by="AbsInt.mul_kindSound"),
+    _init("contract_self_diagonal", "contract", "Product",
+          "Ops.contract per block (`contractExec`: score (g, q, k) = kf Σ_c a_(g,q,c) b_(g,k,c) over layouts of "
+          "the inputs and scores) of two inputs, any joint law (e.g. contract(x, x)), on the rule's coherent branch "
+          "(same inputs or init-coherent), no pretrained part; beyond N0_C the contracted size d ≤ Cd N^(over) and "
+          "kf² ≤ kHi N^(2 factor); the inputs' ms4 integrable at every N ≥ 1. UNKNOWN unless both inputs have an "
+          "effective m4 M_a, M_b (mul_fourth_moment's counterexample: a certificate implies none).",
+          "Exponent α + β + over + factor (CONTRACT_SELF_DIAGONAL). Upper only: hi = kHi Cd² √(M_a M_b), "
+          "N0 = max(N0_a, N0_b, N0_C) (S² ≤ kf² ‖a_q‖² ‖b_k‖², ‖a_q‖⁴ ≤ d Σ_c a_qc⁴, so ms(S) ≤ kf² d² (t ms4(a) "
+          "+ ms4(b)/t)/2 for every t > 0). The diagonal's lower bound (E S_qq² ≥ (kf d s²)², contract_self_lower) "
+          "is one score's, not the mean square over all scores: no lower constant. No law; deps the union.",
+          "contract_self_diagonal_identity_holds contract_self_lower_identity_holds", pre="Pre.contractCoherent",
+          params=("(C : Pre.ContractConsts)",), proved_by="AbsInt.contract_kindSound"),
 )
 
 STEP: tuple[Obligation, ...] = (
@@ -577,6 +606,44 @@ STEP: tuple[Obligation, ...] = (
           "Init: {concl:concat_parts}",
           "concat_forward_identity_holds", pre="Pre.concatStep",
           params=("(pa pb : CatPart)", "(tot : Rules.Exp)", "(ct Ct N0 : ℝ)"), proved_by="AbsInt.concat_stepKindSound"),
+    _step("gain_step", "gain", "StepProduct",
+          f"One input x with a step certificate (init ξ, N0_x; change channels e_c, hi_Δ, N0_Δ). At init: "
+          f"{{hyp:gain_bounded}} At step t Ops.gainMul by w + U, the update's msz entries broadcast over the input's "
+          f"P copies (entry i reads U at i mod msz). {_PRODUCT}.",
+          _PRODUCT_CONCL.format(rule="GAIN_DELTA", scales="σ + e_c, μ + ξ shared, μ + e_c under grown + e_c")
+          + ". The change Δx w + x0 U + Δx U, T = 3, ms4(w) ≤ cHi² N^(4σ). hi = 3 (n √(cHi² hi_Δ) + √(C4 M) + "
+          "n √(C4 hi_Δ)) beyond max(N0_x, N0_Δ, N0). Init: {concl:gain_bounded}",
+          "gain_delta_identity_holds", pre="Pre.gainStep", params=("(w : ℝ → ℕ → ℝ)", "(cHi cLo N0 : ℝ)"),
+          proved_by="AbsInt.gain_step_kindSound"),
+    _step("lerp_step", "lerp", "StepProduct",
+          f"Two inputs a, b with step certificates. At init: {{hyp:lerp_orthogonal}} Executed as Ops.lerpMix by the "
+          f"init weights W0 (of the output's size; beyond N0 a.e.-measurable, E ms4(W0) ≤ Cw N^(4σ)) at init and "
+          f"by W0 + U at step t, U broadcast as in gain_step. {_PRODUCT}.",
+          _PRODUCT_CONCL.format(rule="LERP_DELTA", scales="e_c of a; σ + e_c; μ + a, μ + b shared; μ + e_c under "
+                                "grown + e_c")
+          + ". The change Δa + W0 Δb − W0 Δa + U b − U a + U Δb − U Δa (lerpMix = a + w (b − a)), T = 7. hi = 7 "
+          "(n_a √hi_Δa + n_b √(Cw hi_Δb) + n_a √(Cw hi_Δa) + √(C4 M_a) + √(C4 M_b) + n_b √(C4 hi_Δb) + n_a √(C4 "
+          "hi_Δa)) beyond the max of the inputs' thresholds (init and change) and N0. Init: {concl:lerp_orthogonal}",
+          "lerp_delta_identity_holds", pre="Pre.lerpStep", params=("(C : DrawConsts)", "(Cw N0 : ℝ)"),
+          proved_by="AbsInt.lerp_step_kindSound"),
+    _step("lerp_det_step", "lerp", "StepProduct",
+          f"Two inputs a, b with step certificates. At init: {{hyp:lerp_deterministic}} At step t Ops.lerpMix by "
+          f"w + U, U broadcast as in gain_step. {_PRODUCT}.",
+          "lerp_step's conclusion with Cw = sHi² (ms4(w) ≤ sHi² N^(4σ)), N0 the init's. Init: "
+          "{concl:lerp_deterministic}",
+          "lerp_delta_identity_holds", pre="Pre.lerpDetStep", params=("(w : ℝ → ℕ → ℝ)", "(sHi N0 : ℝ)"),
+          proved_by="AbsInt.lerpDet_step_kindSound"),
+    _step("shortconv_step", "shortconv", "StepProduct",
+          f"One input x with a step certificate (init ξ, N0_x; change channels e_c, hi_Δ, N0_Δ). At init: "
+          f"{{hyp:shortconv_random_taps}} Executed with the (Ch, K) taps read row-major from the flat init weights "
+          f"W0 (msz = Ch K entries; beyond N0 a.e.-measurable, E ms4(W0) ≤ Cw N^(4σ)) at init and from W0 + U at "
+          f"step t; K ≤ C_K. {_PRODUCT}.",
+          _PRODUCT_CONCL.format(rule="SHORTCONV_WINDOW", scales="σ + e_c, μ + ξ shared, μ + e_c under grown + e_c")
+          + ". The change Σ_j (W0_j Δu_j + U_j u0_j + U_j Δu_j) (u_j tap j's zero-padded window, its ms4 at most "
+          "the input's), T = 3K, and Σ_j √(E ms4 W0_j) ≤ K √(E ms4 W0) over the taps. hi = 3 C_K² (n √(Cw hi_Δ) "
+          "+ √(C4 M) + n √(C4 hi_Δ)) beyond max(N0_x, N0_Δ, N0). Init: {concl:shortconv_random_taps}",
+          "shortconv_window_identity_holds", pre="Pre.shortconvStep",
+          params=("(C : Pre.ShortconvConsts)", "(Cw N0 : ℝ)"), proved_by="AbsInt.shortconv_step_kindSound"),
 )
 
 OBLIGATIONS: tuple[Obligation, ...] = INIT + STEP

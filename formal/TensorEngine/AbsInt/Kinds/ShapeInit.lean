@@ -117,7 +117,7 @@ theorem concF_zero {asm : String → Prop} {S : String → ℝ → MeasurableSpa
 
 /-- **`zero`** executed as the zero tensor: whatever the rule's exponent, the output is within upper constant 0. -/
 theorem zero_kindSound : KindSound "zero" (Pre.zeroTensor (Ω := Ω)) := by
-  intro A r _ asm S n μ ins od _ ⟨d, v, hd, hv, hexec, hκ, hlaw⟩ cs c hcs hc
+  intro A r _ asm S n μ ins od _ ⟨d, v, hd, hv, hexec, hκ, hlaw⟩ cs c hcs _ hc
   obtain ⟨c0, e, -, -, -, rfl⟩ := certify_one hd hv hcs hc
   exact concF_zero (fun N ω i => by simp [hexec]) (by simp [Cert.of, hκ, Pre.zeroκ])
     (by simp [Cert.of, hκ, Pre.zeroκ]) (by simp [Cert.of, hlaw, Pre.zeroLaw])
@@ -125,7 +125,7 @@ theorem zero_kindSound : KindSound "zero" (Pre.zeroTensor (Ω := Ω)) := by
 /-- **A zero-initialised `linear`** (`σ` absent, weights `≡ 0`): the executed `Ops.linear` output is zero, so whatever
     the rule's exponent (its zero-init branch reads the grown part), it is within upper constant 0. -/
 theorem linearZero_kindSound : KindSound "linear" (Pre.linearZero (Ω := Ω)) := by
-  intro A r _ asm S n μ ins od _ ⟨d, v, mu, g, kf, W, hd, hv, _, hexec, hW, hκ, hlaw⟩ cs c hcs hc
+  intro A r _ asm S n μ ins od _ ⟨d, v, mu, g, kf, W, hd, hv, _, hexec, hW, hκ, hlaw⟩ cs c hcs _ hc
   obtain ⟨c0, e, -, -, -, rfl⟩ := certify_one hd hv hcs hc
   exact concF_zero (fun N ω i => by simp [hexec, Pre.linearExec, hW])
     (by simp [Cert.of, hκ, Pre.zeroκ]) (by simp [Cert.of, hκ, Pre.zeroκ]) (by simp [Cert.of, hlaw, Pre.zeroLaw])
@@ -135,7 +135,7 @@ theorem linearZero_kindSound : KindSound "linear" (Pre.linearZero (Ω := Ω)) :=
     constants, two-sided when `g ≤ x` componentwise (the max is then `x`), and its law and sources carry over. -/
 theorem biasZero_kindSound (k : String) (hk : k = "bias" ∨ k = "score_bias") :
     KindSound k (Pre.biasZero (Ω := Ω)) := by
-  intro A r hr asm S n μ ins od hkind ⟨v, mu, g, B, hd, hv, hp, hexec, hB, hκ, hlaw⟩ cs c hcs hc
+  intro A r hr asm S n μ ins od hkind ⟨v, mu, g, B, hd, hv, hp, hexec, hB, hκ, hlaw⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hget := biasZero_rule_get (hkind ▸ hk) hp he
   have hle : val A r c0.exp ≤ val A r e := val_mono A r hr fun z => by rw [hget]; exact le_max_left _ _
@@ -174,7 +174,7 @@ theorem card_expandCopies {od d K : ℕ} (ix : Fin od ≃ Fin d × Fin K) : (od 
     and entry fourth moment are kept exactly and the entries are input entries, so the input's certificate (two-sided
     if the input's is) and law hold unchanged at the rule's exponent. -/
 theorem expand_kindSound : KindSound "expand" (Pre.expandRepeat (Ω := Ω)) := by
-  intro A r _ asm S n μ ins od hkind ⟨d, v, K, ix, hd, hv, hng, hK, hexec, hκ, hlaw⟩ cs c hcs hc
+  intro A r _ asm S n μ ins od hkind ⟨d, v, K, ix, hd, hv, hng, hK, hexec, hκ, hlaw⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hval := copy_rule_val (A := A) (r := r) (Or.inl hkind) hng he
   have hpow : ∀ (k : ℕ) N ω, (∑ i ∈ Finset.range (od N), (if h : i < od N then Ops.expandCopies (K N)
@@ -245,7 +245,7 @@ theorem rope_sums {od P h : ℕ} (ix : Fin od ≃ Fin P × Fin (h + h)) (base : 
     is) holds unchanged at the rule's exponent; the entry fourth moment at most doubles (`ropeLaw`); the sources are
     the input's. -/
 theorem rope_kindSound : KindSound "rope" (Pre.ropeRows (Ω := Ω)) := by
-  intro A r _ asm S n μ ins od hkind ⟨v, P, h, ix, base, t, hd, hv, hng, hexec, hκ, hlaw⟩ cs c hcs hc
+  intro A r _ asm S n μ ins od hkind ⟨v, P, h, ix, base, t, hd, hv, hng, hexec, hκ, hlaw⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hval := copy_rule_val (A := A) (r := r) (Or.inr (Or.inl hkind)) hng he
   simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]
@@ -308,7 +308,7 @@ theorem avg_inj_le {m d : ℕ} (σ : Fin m → Fin d) (hσ : Function.Injective 
     output holds the rule's exponent upper only, `a hi_x`, with entry fourth moment `a M` and the input's Gaussian
     mixture (entrywise); the sources are the input's. -/
 theorem keymask_kindSound (a : ℝ) : KindSound "keymask" (Pre.keymaskVisible a (Ω := Ω)) := by
-  intro A r _ asm S n μ ins od hkind ⟨d, v, σ, hd, hv, hng, hσ, hsz, hexec, hκ, hlaw⟩ cs c hcs hc
+  intro A r _ asm S n μ ins od hkind ⟨d, v, σ, hd, hv, hng, hσ, hsz, hexec, hκ, hlaw⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hval := copy_rule_val (A := A) (r := r) (Or.inr (Or.inr hkind)) hng he
   simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]
@@ -423,7 +423,7 @@ theorem spatialκ_lo {πlo πhi c l : ℝ} {ins : Bool} {c0 : Cert} (h : (Pre.sp
     effective one plus `πhi c⁴`; the sources are the input's. -/
 theorem spatial_kindSound (πlo πhi c : ℝ) :
     KindSound "spatial_transform" (Pre.spatialPad πlo πhi c (Ω := Ω)) := by
-  intro A r hr asm S n μ ins od hkind hpre cs c' hcs hc
+  intro A r hr asm S n μ ins od hkind hpre cs c' hcs _ hc
   obtain ⟨d, v, σ, K, hd, hv, hng, hK, hexec, hκ, hlaw, hμ, hlo0, hlohi, hhi1, hins, hnins, hsz⟩ := hpre
   have := hμ
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc

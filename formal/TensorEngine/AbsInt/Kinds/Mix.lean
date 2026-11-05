@@ -351,7 +351,7 @@ theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ} {slot : ℝ
       ∀ a (ha : a < cs.length), load a ≠ 0 → val A r cs[a].exp ≤ val A r e) :
     n.LocalSound A r asm S μ ins od := by
   obtain ⟨-, hlen, hload, hexec, hκ, hlaw, hw, hL, hWsrc, hWm⟩ := hcr
-  intro cs c hcs hc
+  intro cs c hcs _ hc
   obtain ⟨hlc, hin⟩ := concF_getD hlen hcs
   unfold Node.certify at hc
   split at hc

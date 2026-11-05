@@ -92,7 +92,8 @@ theorem dconc_le {μ : Measure Ω} {t t' : Tensor Ω} {c0 c : DCert} (a b : ℝ)
 theorem expand_stepKindSound : StepKindSound "expand" (Pre.expandStep (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (expand_kindSound A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (expand_kindSound A r hr asm S n.toNode μ _ od hkind hpre)
+    h0 (StepNode.missing_init hm) hfr he
   obtain ⟨dd, v, K, ix, hdd, -, -, hK, hexec, -, -⟩ := hpre
   cases hdd
   refine ⟨by simpa using hinit, dconc_pass hκΔ hk hd0 hord hneeds hpos (fun k N ω => ?_) (one.add ·)
@@ -110,7 +111,8 @@ theorem expand_stepKindSound : StepKindSound "expand" (Pre.expandStep (Ω := Ω)
 theorem zero_stepKindSound : StepKindSound "zero" (Pre.zeroStep (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (zero_kindSound A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (zero_kindSound A r hr asm S n.toNode μ _ od hkind hpre)
+    h0 (StepNode.missing_init hm) hfr he
   obtain ⟨-, -, -, -, hex, -, -⟩ := hpre
   obtain ⟨-, tS, tL, tP, tG, de, hdc, rfl⟩ := changeNode_some he
   simp only [List.map_cons, List.map_nil] at hdc
@@ -139,7 +141,8 @@ theorem spatial_stepKindSound (πlo πhi c : ℝ) :
     StepKindSound "spatial_transform" (Pre.spatialStep πlo πhi c (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c' hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord0, he, hfr, hkΔ, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (spatial_kindSound πlo πhi c A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (spatial_kindSound πlo πhi c A r hr asm S n.toNode μ _ od hkind hpre)
+    h0 (StepNode.missing_init hm) hfr he
   obtain ⟨dd, v, σ, K, hdd, -, -, hK, hexec, -, -, -, hlo0, hlohi, hhi1, -, -, hsz⟩ := hpre
   cases hdd
   have hch := step_chans id he fun a b c e =>
@@ -187,7 +190,8 @@ theorem spatial_stepKindSound (πlo πhi c : ℝ) :
 theorem keymask_stepKindSound (a : ℝ) : StepKindSound "keymask" (Pre.keymaskStep a (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩, hmeas⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord0, he, hfr, hkΔ, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (keymask_kindSound a A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (keymask_kindSound a A r hr asm S n.toNode μ _ od hkind hpre)
+    h0 (StepNode.missing_init hm) hfr he
   obtain ⟨dd, v, ι, hdd, -, -, hι, hod, hexec, -, -⟩ := hpre
   cases hdd
   have hch := claimX_chans rfl (by rw [hkind]; exact ⟨_, rfl, rfl⟩) he
@@ -278,7 +282,8 @@ theorem rope_stepKindSound : StepKindSound "rope" (Pre.ropeStep (Ω := Ω)) := b
   rintro A r hr asm S d n μ U ins od hkind
     ⟨⟨j, ⟨td, t0, tt⟩, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩, hk2, hmeas⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord0, he, hfr, hkΔ, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (rope_kindSound A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (rope_kindSound A r hr asm S n.toNode μ _ od hkind hpre)
+    h0 (StepNode.missing_init hm) hfr he
   obtain ⟨v, P, h, ix, base, pos, hdd, -, -, hexec, -, -⟩ := hpre
   simp only [List.cons.injEq, and_true] at hdd
   subst hdd
@@ -408,21 +413,22 @@ theorem order_of_missing {d : UpdateDecl} {n : StepNode Ω} {cs : List StepCert}
 theorem step_init_list {n : StepNode Ω} {μ : Measure Ω} {ins : List (ℕ × Tensor Ω)} {od : ℝ → ℕ}
     {cs : List StepCert} {f : Exp} {ch : Option Exp × Option Exp × Option Exp × Option Exp}
     (hloc : n.toNode.LocalSound A r asm S μ ⟨ins.map (·.2.dim), ins.map (·.2.v0)⟩ od)
-    (h0 : List.Forall₂ (fun t c => StepConc A r asm S μ t.2 (.ok c)) ins cs) (hfr : n.fresh (cs.map (·.1)) = true)
+    (h0 : List.Forall₂ (fun t c => StepConc A r asm S μ t.2 (.ok c)) ins cs)
+    (hm : n.toNode.missingFact (cs.map (·.1)) = none) (hfr : n.fresh (cs.map (·.1)) = true)
     (he : n.rule.rule (cs.map StepCert.val) = some (f, ch)) :
     ConcF A r asm S μ od (fun N ω => n.exec N ω (ins.map (·.2.v0 N ω)))
       (Cert.of f (n.κ (cs.map (·.1))) (n.stated ++ cs.flatMap fun c => c.1.stated ++ c.2.stated).eraseDups
         (n.law (cs.map (·.1))) (n.deps (cs.map (·.1)))) := by
   have hz : List.Forall₂ (fun t c => ConcF A r asm S μ t.1 t.2 c) ((ins.map (·.2.dim)).zip (ins.map (·.2.v0)))
       (cs.map (·.1)) := by
-    clear hloc hfr he
+    clear hloc hm hfr he
     induction h0 with
     | nil => exact .nil
     | cons h _ ih => exact .cons h.1 ih
   have hf : (forwardNode n.op.op n.op.inputs n.op.p n.op.ctx).rule ((cs.map (·.1)).map (·.exp)) = some f := by
     simpa [StepCert.val, List.map_map, Function.comp_def] using (changeNode_some he).1
   have h := hloc _ (Cert.of f (n.κ (cs.map (·.1))) (n.stated ++ (cs.map (·.1)).flatMap (·.stated)).eraseDups
-    (n.law (cs.map (·.1))) (n.deps (cs.map (·.1)))) hz
+    (n.law (cs.map (·.1))) (n.deps (cs.map (·.1)))) hz hm
     (by simp only [Node.certify, Node.rule, hfr, ↓reduceIte]; rw [hf]; rfl)
   have hw : ∀ (hasm : ∀ s ∈ (n.stated ++ cs.flatMap fun c => c.1.stated ++ c.2.stated).eraseDups, asm s),
       ∀ s ∈ (n.stated ++ (cs.map (·.1)).flatMap (·.stated)).eraseDups, asm s := fun hasm s hs => hasm s (by
@@ -535,7 +541,8 @@ theorem concat_stepKindSound (pa pb : CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
   have hord := order_of_missing hm
   obtain ⟨f, ch, κ, he, hfr, hk, rfl⟩ := stepCertify_eq hc
   have hinit := step_init_list (ins := [(ja, ta), (jb, tb)])
-    (concat_kindSound [pa, pb] tot ct Ct N0 A r hr asm S n.toNode μ _ od hkind hpre) hcs hfr he
+    (concat_kindSound [pa, pb] tot ct Ct N0 A r hr asm S n.toNode μ _ od hkind hpre) hcs
+    (StepNode.missing_init hm) hfr he
   obtain ⟨σ, hdd, -, hsz, htot, hσ, hexec, -, -, -, hct, hc0, hbd⟩ := hpre
   simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hdd hsz
   obtain ⟨hda, hdb⟩ := hdd

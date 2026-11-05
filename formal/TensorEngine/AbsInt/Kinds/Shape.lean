@@ -123,7 +123,7 @@ theorem conc_pass {μ : Measure Ω} {asm : String → Prop} {d od : ℝ → ℕ}
     input's certificate and law hold unchanged. -/
 theorem identity_kindSound (k : String) (hk : ∃ rs, Gen.forwardRules k = some rs ∧ rs.forward = .input 0) :
     KindSound k (Pre.identityExec (Ω := Ω)) := by
-  intro A r _ asm S n μ ins od hkind ⟨d, v, hd, hv, hng, hexec, hκ, hlaw, hod⟩ cs c hcs hc
+  intro A r _ asm S n μ ins od hkind ⟨d, v, hd, hv, hng, hexec, hκ, hlaw, hod⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   obtain rfl := identity_rule (hkind ▸ hk) hng he
   subst hod
@@ -137,7 +137,7 @@ theorem identity_kindSound (k : String) (hk : ∃ rs, Gen.forwardRules k = some 
     permuted, so the input's certificate (two-sided if the input's is) and law hold unchanged at the rule's
     exponent. -/
 theorem reshape_kindSound : KindSound "reshape" (Pre.reshapeExec (Ω := Ω)) := by
-  intro A r _ asm S n μ ins od hkind ⟨d, v, hd, hv, hng, σ, hσ, hexec, hκ, hlaw⟩ cs c hcs hc
+  intro A r _ asm S n μ ins od hkind ⟨d, v, hd, hv, hng, σ, hσ, hexec, hκ, hlaw⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hbij : ∀ N, od N = d N := fun N => by simpa using Fintype.card_congr (Equiv.ofBijective _ (hσ N))
   simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]
@@ -168,7 +168,7 @@ theorem reshape_kindSound : KindSound "reshape" (Pre.reshapeExec (Ω := Ω)) := 
     one), a Gaussian mixture stays one of ratio `cHi T` (its mixing law pushed forward by `kf²`), the sources the
     input's. -/
 theorem scale_kindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) : KindSound "scale" (Pre.scale kf cHi cLo N0 (Ω := Ω)) := by
-  intro A r _ asm S n μ ins od hkind ⟨d, v, k, hd, hv, hng, hf, hexec, hκ, hlaw, hod, hcLo, hk⟩ cs c hcs hc
+  intro A r _ asm S n μ ins od hkind ⟨d, v, k, hd, hv, hng, hf, hexec, hκ, hlaw, hod, hcLo, hk⟩ cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   subst hod
   simp only [hv, hexec, List.map_cons, List.map_nil, List.headD_cons]

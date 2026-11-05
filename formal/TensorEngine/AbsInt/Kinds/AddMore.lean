@@ -329,14 +329,14 @@ theorem stated_two {st : List String} {asm : String → Prop} {ca cb : Cert}
     max, claims.ADD_FORWARD): hi = hi_a + hi_b, lo the dominant inputs' lower constants' sum, beyond the larger
     threshold; otherwise `add_kindSound`'s constants. Law `addLaw`, the union of the sources. -/
 theorem add_orth_kindSound : KindSound "add" (Pre.addOrthogonal (Ω := Ω)) := by
-  intro A r hr asm S n μ ins od hk ⟨va, vb, hdims, hvals, hex, hκ, hlaw, hng, hS, hμ⟩ cs c hcs hc
+  intro A r hr asm S n μ ins od hk ⟨va, vb, hdims, hvals, hex, hκ, hlaw, hng, hS, hμ⟩ cs c hcs hm hc
   obtain ⟨ca, cb, e, rfl, h1, h2, hrule, -, hcdef⟩ := certify_two hdims hvals hcs hc
   cases ho : ca.orth cb with
   | false =>
     have hc' : ({ n with κ := addκ A r } : Node Ω).certify [ca, cb] = n.certify [ca, cb] := by
       simp [Node.certify, Node.fresh, Node.rule, Node.stated, Node.deps, hκ, addOrthκ, ho]
     exact add_kindSound A r hr asm S { n with κ := addκ A r } μ ins od hk ⟨va, vb, hdims, hvals, hex, rfl, hlaw, hng⟩
-      [ca, cb] c hcs (hc'.trans hc)
+      [ca, cb] c hcs hm (hc'.trans hc)
   | true =>
   subst hcdef
   obtain ⟨Da, Db, hDa, hDb, hD, hg⟩ := Cert.orth_spec ho
@@ -403,7 +403,7 @@ theorem tableCert_holds {d : ℝ → ℕ} {c : ℝ → ℕ → ℝ} {cLo cHi N0 
     max(N0_x, N0); otherwise `addκ` of the input and the table (`add_local`). No law; the input's sources. -/
 theorem offset_kindSound (c : ℝ → ℕ → ℝ) (cLo cHi N0 : ℝ) :
     KindSound "offset" (Pre.offsetCentered c cLo cHi N0 (Ω := Ω)) := by
-  intro A r hr asm S n μ ins od hk ⟨v, hd, hv, hex, hκ, hlaw, hng, hμ, hcLo, hc⟩ cs c' hcs hc'
+  intro A r hr asm S n μ ins od hk ⟨v, hd, hv, hex, hκ, hlaw, hng, hμ, hcLo, hc⟩ cs c' hcs _ hc'
   obtain ⟨cx, e, ⟨hcx, hfx⟩, he, -, rfl⟩ := certify_one hd hv hcs hc'
   have hmax := offset_terms hk hng he
   have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω j => Ops.offsetBy (v N ω j) (c N j) := by
@@ -467,7 +467,7 @@ theorem fresh_one {n : Node Ω} {p : String} (hsrc : n.op.src = some [p]) {c : C
 theorem biasAdd_kindSound {kind : String} (hkind : kind = "bias" ∨ kind = "score_bias") (C : DrawConsts) :
     KindSound kind (Pre.biasRandom C (Ω := Ω)) := by
   intro A r hr asm S n μ ins od hk ⟨v, σ, mu, g, p, B, hd, hv, hp, hpn, hng, hex, hκ, hlaw, hS, hμ, hsLo, hB, hBm⟩
-    cs c hcs hc
+    cs c hcs _ hc
   have hk' : n.op.op.kind = "bias" ∨ n.op.op.kind = "score_bias" := hk ▸ hkind
   have hsrc : n.op.src = some [p] := by
     rcases hk' with h | h <;> simp [FOp.src, h, drawOf, drawTable, hp, hpn]

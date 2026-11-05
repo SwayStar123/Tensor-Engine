@@ -2,6 +2,7 @@
    stage; the statements' notation is its `CONVENTIONS`). Do not edit: change the source and regenerate
    (`tests/test_absint_obligations.py` checks freshness). -/
 import TensorEngine.AbsInt.Pre.StepAligned
+import TensorEngine.AbsInt.Pre.StepProduct
 import TensorEngine.AbsInt.Pre.StepShapeMore
 import TensorEngine.AbsInt.Step
 
@@ -154,5 +155,90 @@ def obl_zero_step : Prop :=
 def obl_concat_step : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (pa pb : CatPart) (tot : Rules.Exp) (ct Ct N0 : ℝ),
     StepKindSound (Ω := Ω) "concat" (Pre.concatStep pa pb tot ct Ct N0)
+
+/-- `gain_step`: Hypotheses: One input x with a step certificate (init ξ, N0_x; change channels e_c, hi_Δ, N0_Δ).
+    At init: Ops.gainMul by a deterministic gain w with every w_j² ∈ [cLo, cHi] N^(2σ) beyond N0 (cLo > 0, the
+    output nonempty), σ the parameter's declared scale; the input's size. At step t Ops.gainMul by w + U, the
+    update's msz entries broadcast over the input's P copies (entry i reads U at i mod msz). The node's order 2
+    and needs 4 (a changed input's change certificate of order 4); the parameter p of scales (σ, μ, μ)
+    (`solve._scales`: grown = μ); beyond N0 the update U of msz a.e.-measurable entries; its fourth moment
+    declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs' step entries a.e.-measurable; a probability law. M: an input's
+    init entry fourth moment (its certificate's effective m4; without one, or without C4, no change constants and
+    no certificate). Conclusion: Upper only, order 2, at the rule's channels (GAIN_DELTA routed by actingRoutes),
+    by Cauchy–Schwarz over the terms, the entries and the draw: E dmom_2 ≤ T Σ_terms √(E ms4 a) √(E ms4 b) over
+    the change's T terms a·b, whose scales (σ + e_c, μ + ξ shared, μ + e_c under grown + e_c) each lie in a
+    channel. n (n_a, n_b): the number of channels in which the input's change certificate is nonzero (≤ 4). The
+    change Δx w + x0 U + Δx U, T = 3, ms4(w) ≤ cHi² N^(4σ). hi = 3 (n √(cHi² hi_Δ) + √(C4 M) + n √(C4 hi_Δ))
+    beyond max(N0_x, N0_Δ, N0). Init: Exponent σ + ξ (GAIN_FORWARD): (σ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)).
+    Law: m4 = cHi² M_x (x's effective m4), gmix = cHi T_x; deps the input's. Local. -/
+def obl_gain_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ),
+    StepKindSound (Ω := Ω) "gain" (Pre.gainStep w cHi cLo N0)
+
+/-- `lerp_step`: Hypotheses: Two inputs a, b with step certificates. At init: A random init weight only (a
+    deterministic one: lerp_deterministic): w the node's own draw (`MeanZeroDraw` of its parameter p), fresh (p
+    absent from a's and b's deps), the sources independent; every entry's E w_j² ∈ [sLo, sHi] N^(2σ) beyond N0_C
+    (sLo > 0, the output nonempty); Ops.lerpMix (a + w (b − a)) of two inputs of the output's size. a, b
+    orthogonal (`Cert.orth`) when their deps are tracked and disjoint and one has a gmix. Executed as Ops.lerpMix
+    by the init weights W0 (of the output's size; beyond N0 a.e.-measurable, E ms4(W0) ≤ Cw N^(4σ)) at init and by
+    W0 + U at step t, U broadcast as in gain_step. The node's order 2 and needs 4 (a changed input's change
+    certificate of order 4); the parameter p of scales (σ, μ, μ) (`solve._scales`: grown = μ); beyond N0 the
+    update U of msz a.e.-measurable entries; its fourth moment declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs'
+    step entries a.e.-measurable; a probability law. M: an input's init entry fourth moment (its certificate's
+    effective m4; without one, or without C4, no change constants and no certificate). Conclusion: Upper only,
+    order 2, at the rule's channels (LERP_DELTA routed by actingRoutes), by Cauchy–Schwarz over the terms, the
+    entries and the draw: E dmom_2 ≤ T Σ_terms √(E ms4 a) √(E ms4 b) over the change's T terms a·b, whose scales
+    (e_c of a; σ + e_c; μ + a, μ + b shared; μ + e_c under grown + e_c) each lie in a channel. n (n_a, n_b): the
+    number of channels in which the input's change certificate is nonzero (≤ 4). The change Δa + W0 Δb − W0 Δa + U
+    b − U a + U Δb − U Δa (lerpMix = a + w (b − a)), T = 7. hi = 7 (n_a √hi_Δa + n_b √(Cw hi_Δb) + n_a √(Cw hi_Δa)
+    + √(C4 M_a) + √(C4 M_b) + n_b √(C4 hi_Δb) + n_a √(C4 hi_Δa)) beyond the max of the inputs' thresholds (init
+    and change) and N0. Init: Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Orthogonal inputs: exact, E ms = E
+    ms(a) + avg_j E w_j² (E a_j² + E b_j²); hi = (1 + sHi) hi_a + sHi hi_b, lo the sum of the terms' lo (lo_a; sLo
+    lo_b; sLo lo_a) over those componentwise ≥ all three (`termsLo`). Otherwise upper only, three times that hi
+    (lerp² ≤ 3 (a² + w² b² + w² a²)). N0 = max(N0_a, N0_b, N0_C). No law; deps p and the inputs'. Local. -/
+def obl_lerp_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (C : DrawConsts) (Cw N0 : ℝ),
+    StepKindSound (Ω := Ω) "lerp" (Pre.lerpStep C Cw N0)
+
+/-- `lerp_det_step`: Hypotheses: Two inputs a, b with step certificates. At init: A deterministic weight w (a
+    function of N alone), every w_j² ≤ sHi N^(2σ) beyond N0 (sHi ≥ 0), σ the parameter's declared scale;
+    Ops.lerpMix (a + w (b − a)) of two inputs of the output's size, any law. At step t Ops.lerpMix by w + U, U
+    broadcast as in gain_step. The node's order 2 and needs 4 (a changed input's change certificate of order 4);
+    the parameter p of scales (σ, μ, μ) (`solve._scales`: grown = μ); beyond N0 the update U of msz
+    a.e.-measurable entries; its fourth moment declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs' step entries
+    a.e.-measurable; a probability law. M: an input's init entry fourth moment (its certificate's effective m4;
+    without one, or without C4, no change constants and no certificate). Conclusion: lerp_step's conclusion with
+    Cw = sHi² (ms4(w) ≤ sHi² N^(4σ)), N0 the init's. Init: Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Upper
+    only (lerp² ≤ 3 (a² + w² b² + w² a²) pathwise): hi = 3 (hi_a + sHi hi_b + sHi hi_a), no lo, N0 = max(N0_a,
+    N0_b, N0). No law; deps p and the inputs'. Local. -/
+def obl_lerp_det_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ),
+    StepKindSound (Ω := Ω) "lerp" (Pre.lerpDetStep w sHi N0)
+
+/-- `shortconv_step`: Hypotheses: One input x with a step certificate (init ξ, N0_x; change channels e_c, hi_Δ,
+    N0_Δ). At init: One input of sequences × positions × channels (a bijective layout), the output in its layout,
+    executed as the zero-padded short causal convolution y_(b,t,c) = Σ_(j<K) w_(c,j) x_(b,t−j,c)
+    (primitives.shortconv.short_conv; no Ops op); σ present: channel c's K taps functions of the node's own draw
+    p, L²-orthogonal of second moment s², the sources independent (`Sources`), p fresh (absent from the input's
+    deps); no pretrained part; the kernel size's exponent 0 on the ray (K fixed); beyond N0_C: 1 ≤ K ≤ C_K, s² ∈
+    [a, b] N^(2σ). Executed with the (Ch, K) taps read row-major from the flat init weights W0 (msz = Ch K
+    entries; beyond N0 a.e.-measurable, E ms4(W0) ≤ Cw N^(4σ)) at init and from W0 + U at step t; K ≤ C_K. The
+    node's order 2 and needs 4 (a changed input's change certificate of order 4); the parameter p of scales (σ, μ,
+    μ) (`solve._scales`: grown = μ); beyond N0 the update U of msz a.e.-measurable entries; its fourth moment
+    declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs' step entries a.e.-measurable; a probability law. M: an input's
+    init entry fourth moment (its certificate's effective m4; without one, or without C4, no change constants and
+    no certificate). Conclusion: Upper only, order 2, at the rule's channels (SHORTCONV_WINDOW routed by
+    actingRoutes), by Cauchy–Schwarz over the terms, the entries and the draw: E dmom_2 ≤ T Σ_terms √(E ms4 a) √(E
+    ms4 b) over the change's T terms a·b, whose scales (σ + e_c, μ + ξ shared, μ + e_c under grown + e_c) each lie
+    in a channel. n (n_a, n_b): the number of channels in which the input's change certificate is nonzero (≤ 4).
+    The change Σ_j (W0_j Δu_j + U_j u0_j + U_j Δu_j) (u_j tap j's zero-padded window, its ms4 at most the
+    input's), T = 3K, and Σ_j √(E ms4 W0_j) ≤ K √(E ms4 W0) over the taps. hi = 3 C_K² (n √(Cw hi_Δ) + √(C4 M) + n
+    √(C4 hi_Δ)) beyond max(N0_x, N0_Δ, N0). Init: Exponent σ + kernel/2 + ξ = σ + ξ (SHORTCONV_WINDOW's random-
+    taps term): E y_(b,t,c)² = s² Σ_(j ≤ t) E x_(b,t−j,c)², each input entry in at least one window (its own tap)
+    and at most K, so s² E ms(x) ≤ E ms(y) ≤ s² K E ms(x): (a lo_x, b C_K hi_x, max(N0_x, N0_C)). No law fact;
+    deps p and the input's. σ absent without a pretrained part: the rule fails (no certificate). Local. -/
+def obl_shortconv_step : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.ShortconvConsts) (Cw N0 : ℝ),
+    StepKindSound (Ω := Ω) "shortconv" (Pre.shortconvStep C Cw N0)
 
 end TensorEngine.AbsInt

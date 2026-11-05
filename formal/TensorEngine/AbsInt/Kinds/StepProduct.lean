@@ -1,12 +1,17 @@
 /- Local soundness at step t of the parameter-product kinds (`gain`, `lerp`, `shortconv`) under `Pre/StepProduct.lean`:
-   the init part from the kind's init transfer; the change is a sum of products of two factors (the init weights, the
+   the init part from the kind's init obligation (`gain_kindSound`, `lerp_kindSound`, `lerpDet_kindSound`,
+   `shortconv_kindSound`); the change is a sum of products of two factors (the init weights, the
    update, an input's init value or change), so per draw `ms(Σ_k a_k b_k) ≤ T Σ_k √ms4(a_k) √ms4(b_k)` (Cauchy–Schwarz
    over the T terms, then over the entries), and in expectation `≤ T Σ_k √E ms4(a_k) √E ms4(b_k)` (over the draw), each
-   factor's fourth moment from the declaration (`U`), the precondition (`W0`), the input's change certificate at order
+   factor's fourth moment from the declaration (`U`), the init weights' bound (`W0`), the input's change certificate at order
    4 or its init `m4e`. Each term's scale lands in a channel of the generated change rule (`GAIN_DELTA`, `LERP_DELTA`,
    `SHORTCONV_WINDOW`, routed by `actingRoutes`), the update-on-change terms `μ + Δ` under the rule's `grown + Δ`
    (grown = μ for a trainable parameter). -/
-import TensorEngine.AbsInt.Kinds.StepAligned
+import TensorEngine.AbsInt.Kinds.Gain
+import TensorEngine.AbsInt.Kinds.LinearMore
+import TensorEngine.AbsInt.Kinds.OrthWitness
+import TensorEngine.AbsInt.Kinds.StepShapeMore
+import TensorEngine.AbsInt.StepWitnessHidden
 import TensorEngine.AbsInt.Pre.StepProduct
 
 namespace TensorEngine.AbsInt
@@ -310,11 +315,19 @@ theorem ms4_neg (d : ℕ) (v : ℕ → ℝ) : ms4 d (fun i => -v i) = ms4 d v :=
 theorem Fac.neg {d : ℕ} {a : Ω → ℕ → ℝ} {F : ℝ} (h : Fac μ d a F) : Fac μ d (fun ω i => -a ω i) F :=
   ⟨fun i hi => (h.1 i hi).neg, by simpa only [ms4_neg] using h.2.1, by simpa only [ms4_neg] using h.2.2⟩
 
-theorem fac_one [IsProbabilityMeasure μ] (d : ℕ) : Fac μ d (fun _ _ => 1) 1 := by
-  have h : ms4 d (fun _ => (1 : ℝ)) ≤ 1 := by
+/-- Deterministic weights with every `w_j² ≤ c` (`0 ≤ c`) as a factor of bound `c²`. -/
+theorem fac_det [IsProbabilityMeasure μ] {d : ℕ} {w : ℕ → ℝ} {c : ℝ} (hw : ∀ j < d, w j ^ 2 ≤ c) (hc : 0 ≤ c) :
+    Fac μ d (fun _ => w) (c ^ 2) := by
+  have hs : ∑ j ∈ Finset.range d, w j ^ 4 ≤ d * c ^ 2 := by
+    calc ∑ j ∈ Finset.range d, w j ^ 4 ≤ ∑ _j ∈ Finset.range d, c ^ 2 := Finset.sum_le_sum fun j hj => by
+          have h := hw j (Finset.mem_range.mp hj)
+          nlinarith [sq_nonneg (w j)]
+      _ = d * c ^ 2 := by simp
+  have h : ms4 d w ≤ c ^ 2 := by
     rcases Nat.eq_zero_or_pos d with rfl | hd
-    · simp [ms4]
-    · simp [ms4, (Nat.cast_pos.mpr hd).ne']
+    · simp only [ms4, Nat.cast_zero, div_zero]
+      positivity
+    · exact (div_le_iff₀ (Nat.cast_pos.mpr hd)).mpr (by linarith)
   refine ⟨fun _ _ => aestronglyMeasurable_const, integrable_const _, ?_⟩
   simpa using h
 
@@ -473,6 +486,7 @@ theorem moment_of_missing {d : UpdateDecl} {n : StepNode Ω} {cs : List StepCert
     (hm : n.missing d cs = none) (hlive : n.live = some p) (hmu : n.op.p.bind (·.mu) = some m) :
     ∃ C, d.moment p n.needs = some (m, C) := by
   unfold StepNode.missing at hm
+  obtain ⟨-, hm⟩ := Option.or_eq_none_iff.mp hm
   split_ifs at hm
   rw [hlive] at hm
   simp only [Option.bind_some] at hm
@@ -518,7 +532,7 @@ section window
 variable {B T Ch d : ℝ → ℕ} (ix : ∀ N, (Fin (B N) × Fin (T N)) × Fin (Ch N) ≃ Fin (d N)) (N : ℝ)
 
 /-- A sum over the first `d N` entries read through the layout `ix` is the sum over the layout's index set. -/
-theorem sum_range_ix (f : (Fin (B N) × Fin (T N)) × Fin (Ch N) → ℝ) :
+theorem sum_range_layout (f : (Fin (B N) × Fin (T N)) × Fin (Ch N) → ℝ) :
     ∑ i ∈ Finset.range (d N), (if h : i < d N then f ((ix N).symm ⟨i, h⟩) else 0) = ∑ q, f q := by
   rw [Finset.sum_range]
   simp only [Fin.is_lt, dite_true, Fin.eta]
@@ -531,7 +545,7 @@ theorem sum_ms4_taps_ix (K : ℕ) (w : ℕ → ℝ) :
   have hd : d N = B N * T N * Ch N := by simpa [Fintype.card_prod] using (Fintype.card_congr (ix N)).symm
   have key : ∀ j, ∑ i ∈ Finset.range (d N), (if h : i < d N then w (((ix N).symm ⟨i, h⟩).2 * K + j) else 0) ^ 4 =
       (B N * T N : ℕ) * ∑ c ∈ Finset.range (Ch N), w (c * K + j) ^ 4 := fun j => by
-    have := sum_range_ix ix N fun q => w (q.2 * K + j) ^ 4
+    have := sum_range_layout ix N fun q => w (q.2 * K + j) ^ 4
     simp only [apply_dite (· ^ 4), ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow] at this ⊢
     rw [this, Fintype.sum_prod_type]
     simp only [Finset.sum_const, Finset.card_univ, Fintype.card_prod, Fintype.card_fin, nsmul_eq_mul,
@@ -567,8 +581,8 @@ theorem ms4_window_le (j : ℕ) (x : ℕ → ℝ) :
       else 0) ^ 4 = if h : i < d N then shortconvWindow ix N x ((ix N).symm ⟨i, h⟩).1 ((ix N).symm ⟨i, h⟩).2 j ^ 4
       else 0 := fun i => by split_ifs <;> simp
   simp only [hpow]
-  rw [hx, sum_range_ix ix N (fun q => shortconvWindow ix N x q.1 q.2 j ^ 4),
-    sum_range_ix ix N (fun q => x (ix N q) ^ 4)]
+  rw [hx, sum_range_layout ix N (fun q => shortconvWindow ix N x q.1 q.2 j ^ 4),
+    sum_range_layout ix N (fun q => x (ix N q) ^ 4)]
   set φ : (Fin (B N) × Fin (T N)) × Fin (Ch N) → (Fin (B N) × Fin (T N)) × Fin (Ch N) := fun q =>
     ((q.1.1, ⟨q.1.2 - j, lt_of_le_of_lt (Nat.sub_le _ _) q.1.2.2⟩), q.2)
   have hw : ∀ q, shortconvWindow ix N x q.1 q.2 j ^ 4 = if j ≤ (q.1.2 : ℕ) then x (ix N (φ q)) ^ 4 else 0 := fun q => by
@@ -593,64 +607,25 @@ section kinds
 variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop}
   {S : String → ℝ → MeasurableSpace Ω}
 
-/-- A two-input step node's certificate (as `stepCertify_one`). -/
-theorem stepCertify_two {d : UpdateDecl} {μ : Measure Ω} {n : StepNode Ω} {ja jb : ℕ} {ta tb : Tensor Ω}
-    {cs : List StepCert} {c : StepCert}
-    (hcs : List.Forall₂ (fun t c => StepConc A r asm S μ t.2 (.ok c)) [(ja, ta), (jb, tb)] cs)
-    (hm : n.missing d cs = none) (hc : n.certify d cs = some c) :
-    ∃ ca cb f ch k, cs = [ca, cb] ∧ StepConc A r asm S μ ta (.ok ca) ∧ StepConc A r asm S μ tb (.ok cb) ∧
-      (ca.2.changed → ca.2.order = n.needs) ∧ (cb.2.changed → cb.2.order = n.needs) ∧
-      n.rule.rule [ca.val, cb.val] = some (f, ch) ∧ n.fresh [ca.1, cb.1] = true ∧ n.κΔ d [ca, cb] = some k ∧
-      c = (Cert.of f (n.κ [ca.1, cb.1]) (n.stated ++ [ca, cb].flatMap fun c => c.1.stated ++ c.2.stated).eraseDups
-          (n.law [ca.1, cb.1]) (n.deps [ca.1, cb.1]),
-        ⟨ch, n.order, k.1, if n.twoSided d [ca, cb] then k.2.1 else none, k.2.2,
-          (n.stated ++ [ca, cb].flatMap fun c => c.1.stated ++ c.2.stated).eraseDups⟩) := by
-  obtain ⟨ca, cb, ha, hb, rfl⟩ : ∃ ca cb, StepConc A r asm S μ ta (.ok ca) ∧ StepConc A r asm S μ tb (.ok cb) ∧
-      cs = [ca, cb] := by
-    cases hcs with
-    | cons h0 h1 => cases h1 with
-      | cons h1 h2 => cases h2; exact ⟨_, _, h0, h1, rfl⟩
-  have hord : ∀ c ∈ [ca, cb], c.2.changed → c.2.order = n.needs := fun c hc hch => by
-    by_contra hne
-    have : ([ca, cb].any fun c => c.2.changed && c.2.order != n.needs) = true :=
-      List.any_eq_true.mpr ⟨c, hc, by simp [hch, hne]⟩
-    simp [StepNode.missing, this] at hm
-  unfold StepNode.certify at hc
-  split at hc
-  · rename_i hf
-    obtain ⟨k, hk, hk'⟩ := Option.bind_eq_some_iff.mp hc
-    obtain ⟨⟨f, ch⟩, he, rfl⟩ := Option.map_eq_some_iff.mp hk'
-    exact ⟨ca, cb, f, ch, k, rfl, ha, hb, hord ca (by simp), hord cb (by simp), he, hf, hk, rfl⟩
-  · simp at hc
-
-/-- Init part of a two-input step certificate from the kind's init transfer. -/
-theorem step_init_two {n : StepNode Ω} {μ : Measure Ω} {ta tb : Tensor Ω} {od : ℝ → ℕ} {ca cb : StepCert} {f : Exp}
-    {ch : Option Exp × Option Exp × Option Exp × Option Exp}
-    (hloc : n.toNode.LocalSound A r asm S μ ⟨[ta.dim, tb.dim], [ta.v0, tb.v0]⟩ od)
-    (ha : ConcF A r asm S μ ta.dim ta.v0 ca.1) (hb : ConcF A r asm S μ tb.dim tb.v0 cb.1)
-    (hfr : n.fresh [ca.1, cb.1] = true) (he : n.rule.rule [ca.val, cb.val] = some (f, ch)) :
-    ConcF A r asm S μ od (fun N ω => n.exec N ω [ta.v0 N ω, tb.v0 N ω])
-      (Cert.of f (n.κ [ca.1, cb.1]) (n.stated ++ [ca, cb].flatMap fun c => c.1.stated ++ c.2.stated).eraseDups
-        (n.law [ca.1, cb.1]) (n.deps [ca.1, cb.1])) := by
-  have hf : (forwardNode n.op.op n.op.inputs n.op.p n.op.ctx).rule [ca.1.exp, cb.1.exp] = some f :=
-    (changeNode_some he).1
-  have h := hloc [ca.1, cb.1] _ (.cons ha (.cons hb .nil))
-    (by simp only [Node.certify, Node.rule, List.map_cons, List.map_nil, hfr, ↓reduceIte]; rw [hf]; rfl)
-  have hw : ∀ (hasm : ∀ s ∈ (n.stated ++ [ca, cb].flatMap fun c => c.1.stated ++ c.2.stated).eraseDups, asm s),
-      ∀ s ∈ (n.stated ++ [ca.1, cb.1].flatMap (·.stated)).eraseDups, asm s := fun hasm s hs => hasm s (by
-    simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_eraseDups, List.mem_append] at hs ⊢
-    tauto)
-  exact ⟨fun hasm => h.1 (hw hasm), fun hasm => h.2 (hw hasm)⟩
-
-/-- **`gain` at step t** (`Pre.gainStep`): the change `Δx w0 + x0 U + Δx U` (`GAIN_DELTA`'s three terms, the gain
-    broadcast) has `E dmom₂ ≤ 3 (√(E ms4 w0) √(E dmom₄ Δx) + √(E ms4 U) √(E ms4 x0) + √(E ms4 U) √(E dmom₄ Δx))`,
-    and each term's scale lies in a channel of the rule: `σ + Δ`, `μ + x`, `μ + Δ` under `grown + Δ` (grown = μ). Upper
-    only: `3 (n √(Cw hi_Δ) + √(C4 M) + n √(C4 hi_Δ))`. -/
-theorem gain_step_kindSound (pre : Precond Ω) (Cw N0 : ℝ) : StepKindSound "gain" (Pre.gainStep pre Cw N0) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, p, msz, P, W0, rfl, hs, hpre, ⟨hprob, hp, hpn, hord, hneeds,
-    hvt, hW⟩, rfl, hP, hexec, hexT, hκΔ⟩ hU - cs c hcs hm hc
+/-- **`gain` at step t** (`Pre.gainStep`): the init part from `gain_kindSound`; the change `Δx w + x0 U + Δx U`
+    (`GAIN_DELTA`'s three terms, the update broadcast) has `E dmom₂ ≤ 3 (√(E ms4 w) √(E dmom₄ Δx) + √(E ms4 U)
+    √(E ms4 x0) + √(E ms4 U) √(E dmom₄ Δx))`, `ms4(w) ≤ cHi² N^(4σ)` (`fac_det`), and each term's scale lies in a
+    channel of the rule: `σ + Δ`, `μ + x`, `μ + Δ` under `grown + Δ` (grown = μ). Upper only:
+    `3 (n cHi √hi_Δ + √(C4 M) + n √(C4 hi_Δ))`. -/
+theorem gain_step_kindSound (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) :
+    StepKindSound "gain" (Pre.gainStep w cHi cLo N0 (Ω := Ω)) := by
+  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, p, msz, P, rfl, hpre, ⟨hprob, hp, hpn, hord, hneeds,
+    hvt, hUs⟩, hP, hexT, hκΔ⟩ hU - cs c hcs hm hc
+  obtain ⟨_, σ', _, _, hd, -, hp', -, hexec, -, -, -, hw⟩ := id hpre
+  obtain rfl : od = t.dim := (List.cons.inj hd).1.symm
+  obtain rfl : σ = σ' := by
+    rw [hp] at hp'
+    cases hp'
+    rfl
   obtain ⟨c0, f, ch, k, rfl, h0, hd0, hord0, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
-  refine ⟨by simpa using step_init (hs A r hr asm S n.toNode μ _ _ hkind hpre) h0 hfr he, ?_⟩
+  have hinit := step_init (gain_kindSound w cHi cLo N0 A r hr asm S n.toNode μ _ _ hkind hpre) h0
+    (StepNode.missing_init hm) hfr he
+  refine ⟨by simpa using hinit, ?_⟩
   obtain ⟨C4, hd4⟩ := moment_of_missing (p := p) (m := m) hm (by simp [StepNode.live, hp, hpn]) (by simp [hp])
   rw [hneeds] at hd4 hord0
   rw [hκΔ] at hk
@@ -668,36 +643,38 @@ theorem gain_step_kindSound (pre : Precond Ω) (Cw N0 : ℝ) : StepKindSound "ga
   have hasmΔ : ∀ s ∈ c0.2.stated, asm s := fun s hs => hasm s (stated_sub (List.subset_append_right _ _) s hs)
   simp only [max_le_iff] at hN0
   obtain ⟨⟨hNx, hNΔ⟩, hNW⟩ := hN0
-  obtain ⟨hsz, hUm, hWm, hWi, hWb⟩ := hW N hN hNW
+  obtain ⟨hsz, hUm⟩ := hUs N hN hNW
   have hNp : 0 < N := by linarith
   -- the four factors
-  have FW : Fac μ (t.dim N) (fun ω i => W0 N ω (i % msz N)) (Cw * N ^ (4 * val A r σ)) :=
-    Fac.of_le ⟨fun i _ => hWm i, hWi, hWb⟩ (fun i _ => hWm _) fun ω => hP N ▸ ms4_bcast_le _ _ _
+  have FW : Fac μ (t.dim N) (fun _ => w N) (cHi ^ 2 * N ^ (4 * val A r σ)) := by
+    obtain ⟨hpos, hb⟩ := hw N hN hNW
+    rw [rpow_four_eq hNp, ← mul_pow]
+    exact fac_det (fun i hi => (hb i hi).1) ((sq_nonneg _).trans (hb 0 hpos).1)
   have FU : Fac μ (t.dim N) (fun ω i => U.val p N ω (i % msz N)) (C4 * N ^ (4 * val A r m)) :=
     Fac.of_le (fac_update hU hd4 hN hUm) (fun i _ => hUm _) fun ω => by rw [hsz, hP N]; exact ms4_bcast_le _ _ _
   have Fx := fac_init h0 hasm0 hM hN hNx
   have FΔ := fac_change hd0 hord0 hasmΔ (fun i hi => ⟨hvt _ (List.mem_singleton_self _) N i hi, Fx.1 i hi⟩) hN hNΔ
   have hid : dmom 2 ⟨t.dim, fun N ω => n.exec N ω ([(j, t)].map fun x => x.2.v0 N ω),
       fun N ω => n.execT U N ω ([(j, t)].map fun x => x.2.vt N ω)⟩ N = fun ω => ms (t.dim N) fun i =>
-        ∑ k : Fin 3, (![fun ω i => W0 N ω (i % msz N), fun ω i => U.val p N ω (i % msz N),
+        ∑ k : Fin 3, (![fun _ => w N, fun ω i => U.val p N ω (i % msz N),
           fun ω i => U.val p N ω (i % msz N)] k) ω i * (![fun ω i => t.vt N ω i - t.v0 N ω i, t.v0 N,
             fun ω i => t.vt N ω i - t.v0 N ω i] k) ω i := funext fun ω => by
     rw [dmom_two]
     congr 1
     funext i
-    simp only [hexec, hexT, bcastGainExec, Ops.gainMul, List.map_cons, List.map_nil, List.headD_cons,
+    simp only [hexec, hexT, gainExec, Ops.gainMul, List.map_cons, List.map_nil, List.headD_cons,
       Fin.sum_univ_three, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_two, Matrix.head_cons,
       Matrix.tail_cons]
     ring
   rw [hid]
   obtain ⟨hI, hle⟩ := terms_bound (μ := μ) Finset.univ (a := ![_, _, _]) (b := ![_, _, _])
-    (Fa := ![Cw * N ^ (4 * val A r σ), C4 * N ^ (4 * val A r m), C4 * N ^ (4 * val A r m)])
+    (Fa := ![cHi ^ 2 * N ^ (4 * val A r σ), C4 * N ^ (4 * val A r m), C4 * N ^ (4 * val A r m)])
     (Fb := ![_, M * N ^ (4 * val A r c0.1.exp), _]) fun k _ => by
       fin_cases k
       exacts [⟨FW, FΔ⟩, ⟨FU, Fx⟩, ⟨FU, FΔ⟩]
   refine ⟨hI, hle.trans ?_⟩
   set G := chanSum A r ⟨(maxList tS, maxList tL, maxList tP, maxList tG), 2,
-    3 * (chanCount c0.2 * √(Cw * c0.2.hi) + √(C4 * M) + chanCount c0.2 * √(C4 * c0.2.hi)), none,
+    3 * (chanCount c0.2 * √(cHi ^ 2 * c0.2.hi) + √(C4 * M) + chanCount c0.2 * √(C4 * c0.2.hi)), none,
     max (max c0.1.N0 c0.2.N0) N0, (n.stated ++ (c0.1.stated ++ c0.2.stated)).eraseDups⟩ N
   have hC4 := FU.const_nonneg hNp
   have b1 := sqrt_chan_le (h := c0.2.hi) (G := G) hN (FW.const_nonneg hNp) fun e he => (hdz e he).1.le hr hN _ _ _ _
@@ -708,14 +685,33 @@ theorem gain_step_kindSound (pre : Precond Ω) (Cw N0 : ℝ) : StepKindSound "ga
   push_cast
   linarith [b1, b2, b3]
 
-/-- **`lerp` at step t** (`Pre.lerpStep`): the change `Δa + w Δb − w Δa + U b − U a + U Δb − U Δa` (`LERP_DELTA`'s
-    seven terms, `Ops.lerpMix` = `a + w (b − a)`) is bounded by `7 Σ_k √(E ms4 f_k) √(E ms4 g_k)` over its factors, each
-    term's scale in a channel of the rule (`Δa`; `σ + Δ`; `μ + a`, `μ + b`; `μ + Δ` under `grown + Δ`). Upper only. -/
-theorem lerp_step_kindSound (pre : Precond Ω) (Cw N0 : ℝ) : StepKindSound "lerp" (Pre.lerpStep pre Cw N0) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨ja, ta, jb, tb, σ, m, p, msz, P, W0, rfl, hs, hpre, ⟨hprob, hp, hpn,
-    hord, hneeds, hvt, hW⟩, rfl, hdb, hP, hexec, hexT, hκΔ⟩ hU - cs c hcs hm hc
-  obtain ⟨ca, cb, f, ch, k, rfl, ha, hb, horda, hordb, he, hfr, hk, rfl⟩ := stepCertify_two hcs hm hc
-  refine ⟨by simpa using step_init_two (hs A r hr asm S n.toNode μ _ _ hkind hpre) ha.1 hb.1 hfr he, ?_⟩
+/-- `lerp` at step t from its init obligation, executed as `lerpExec W0` at init and with `W0 + U` (the update
+    broadcast) at step t, `W0` a factor of bound `Cw N^(4σ)` beyond `N0`: the change `Δa + W0 Δb − W0 Δa + U b − U a +
+    U Δb − U Δa` (`LERP_DELTA`'s seven terms, `Ops.lerpMix` = `a + w (b − a)`) is bounded by
+    `7 Σ_k √(E ms4 f_k) √(E ms4 g_k)` over its factors, each term's scale in a channel of the rule (`Δa`; `σ + Δ`;
+    `μ + a`, `μ + b`; `μ + Δ` under `grown + Δ`). Upper only. -/
+theorem lerp_step_of {d : UpdateDecl} {n : StepNode Ω} {μ : Measure Ω} {U : Update Ω} {ja jb : ℕ}
+    {ta tb : Tensor Ω} {od : ℝ → ℕ} {σ m : Exp} {p : String} {msz P : ℝ → ℕ} {W0 : ℝ → Ω → ℕ → ℝ} {Cw N0 : ℝ}
+    (hr : ∀ a, 0 ≤ r a) (hkind : n.op.op.kind = "lerp")
+    (hinit : n.toNode.LocalSound A r asm S μ ⟨[ta.dim, tb.dim], [ta.v0, tb.v0]⟩ od) (hod : od = ta.dim)
+    (hdb : tb.dim = ta.dim) (hps : Pre.ProductStep n μ U [(ja, ta), (jb, tb)] σ m p msz N0)
+    (hFW : ∀ N : ℝ, 1 ≤ N → N0 ≤ N → Fac μ (ta.dim N) (W0 N) (Cw * N ^ (4 * val A r σ)))
+    (hP : ∀ N, ta.dim N = P N * msz N) (hexec : n.exec = lerpExec W0)
+    (hexT : n.execT U = lerpExec fun N ω i => W0 N ω i + U.val p N ω (i % msz N))
+    (hκΔ : n.κΔ = Pre.lerpκΔ p Cw N0) :
+    n.LocalSound A r asm S d μ U [(ja, ta), (jb, tb)] od := by
+  obtain ⟨hprob, hp, hpn, hord, hneeds, hvt, hUs⟩ := hps
+  subst hod
+  rintro hU - cs c hcs hm hc
+  obtain ⟨ca, cb, rfl, ha, hb⟩ : ∃ ca cb, cs = [ca, cb] ∧ StepConc A r asm S μ ta (.ok ca) ∧
+      StepConc A r asm S μ tb (.ok cb) := by
+    cases hcs with
+    | cons h0 h1 => cases h1 with
+      | cons h1 h2 => cases h2; exact ⟨_, _, rfl, h0, h1⟩
+  obtain ⟨f, ch, k, he, hfr, hk, rfl⟩ := stepCertify_eq hc
+  have horda := order_of_missing hm ca (by simp)
+  have hordb := order_of_missing hm cb (by simp)
+  refine ⟨by simpa using step_init_list hinit hcs (StepNode.missing_init hm) hfr he, ?_⟩
   obtain ⟨C4, hd4⟩ := moment_of_missing (p := p) (m := m) hm (by simp [StepNode.live, hp, hpn]) (by simp [hp])
   rw [hneeds] at hd4 horda hordb
   rw [hκΔ] at hk
@@ -734,7 +730,7 @@ theorem lerp_step_kindSound (pre : Precond Ω) (Cw N0 : ℝ) : StepKindSound "le
     fun l hl s hs => hasm s (stated_sub hl s hs)
   simp only [max_le_iff] at hN0
   obtain ⟨⟨⟨hNxa, hNΔa⟩, hNxb, hNΔb⟩, hNW⟩ := hN0
-  obtain ⟨hsz, hUm, hWm, hWi, hWb⟩ := hW N hN hNW
+  obtain ⟨hsz, hUm⟩ := hUs N hN hNW
   have hNp : 0 < N := by linarith
   have hsa : ∀ s ∈ ca.1.stated, asm s := hsub _ fun s hs => by simp [hs]
   have hsΔa : ∀ s ∈ ca.2.stated, asm s := hsub _ fun s hs => by simp [hs]
@@ -747,23 +743,23 @@ theorem lerp_step_kindSound (pre : Precond Ω) (Cw N0 : ℝ) : StepKindSound "le
   have FΔb := fac_change hb.2 hordb hsΔb (fun i hi => ⟨hvt (jb, tb) (by simp) N i hi,
     Fb.1 i (hdb ▸ hi)⟩) hN hNΔb
   rw [hdb] at FΔb
-  have FW : Fac μ (ta.dim N) (fun ω i => W0 N ω (i % msz N)) (Cw * N ^ (4 * val A r σ)) :=
-    Fac.of_le ⟨fun i _ => hWm i, hWi, hWb⟩ (fun i _ => hWm _) fun ω => hP N ▸ ms4_bcast_le _ _ _
+  have FW := hFW N hN hNW
   have FU : Fac μ (ta.dim N) (fun ω i => U.val p N ω (i % msz N)) (C4 * N ^ (4 * val A r m)) :=
     Fac.of_le (fac_update hU hd4 hN hUm) (fun i _ => hUm _) fun ω => by rw [hsz, hP N]; exact ms4_bcast_le _ _ _
-  have F1 : Fac μ (ta.dim N) (fun _ _ => 1) (1 * N ^ (4 * (0 : ℝ))) := by simpa using fac_one (μ := μ) (ta.dim N)
+  have F1 : Fac μ (ta.dim N) (fun _ _ => 1) (1 * N ^ (4 * (0 : ℝ))) := by
+    simpa using fac_det (μ := μ) (d := ta.dim N) (w := fun _ => 1) (fun _ _ => by norm_num) zero_le_one
   have hid : dmom 2 ⟨ta.dim, fun N ω => n.exec N ω ([(ja, ta), (jb, tb)].map fun x => x.2.v0 N ω),
       fun N ω => n.execT U N ω ([(ja, ta), (jb, tb)].map fun x => x.2.vt N ω)⟩ N = fun ω => ms (ta.dim N) fun i =>
-        ∑ k : Fin 7, (![fun _ _ => 1, fun ω i => W0 N ω (i % msz N), fun ω i => W0 N ω (i % msz N),
+        ∑ k : Fin 7, (![fun _ _ => 1, W0 N, W0 N, fun ω i => U.val p N ω (i % msz N),
           fun ω i => U.val p N ω (i % msz N), fun ω i => U.val p N ω (i % msz N),
-          fun ω i => U.val p N ω (i % msz N), fun ω i => U.val p N ω (i % msz N)] k) ω i *
+          fun ω i => U.val p N ω (i % msz N)] k) ω i *
         (![fun ω i => ta.vt N ω i - ta.v0 N ω i, fun ω i => tb.vt N ω i - tb.v0 N ω i,
           fun ω i => -(ta.vt N ω i - ta.v0 N ω i), fun ω i => -ta.v0 N ω i, tb.v0 N,
           fun ω i => tb.vt N ω i - tb.v0 N ω i, fun ω i => -(ta.vt N ω i - ta.v0 N ω i)] k) ω i := funext fun ω => by
     rw [dmom_two]
     congr 1
     funext i
-    simp only [hexec, hexT, lerpExec, bcast, Ops.lerpMix_real, List.map_cons, List.map_nil, List.getD_cons_zero,
+    simp only [hexec, hexT, lerpExec, Ops.lerpMix_real, List.map_cons, List.map_nil, List.getD_cons_zero,
       List.getD_cons_succ, Fin.sum_univ_seven, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val_two,
       Matrix.cons_val, Matrix.head_cons, Matrix.tail_cons]
     ring
@@ -795,18 +791,52 @@ theorem lerp_step_kindSound (pre : Precond Ω) (Cw N0 : ℝ) : StepKindSound "le
   push_cast
   linarith [b1, b2, b3, b4, b5, b6, b7]
 
+/-- **`lerp` at step t with a drawn init weight** (`Pre.lerpStep`): `lerp_step_of` with the init part from
+    `lerp_kindSound` and `W0`'s declared bound (`WeightM4`). Upper only:
+    `7 (n_a √hi_Δa + n_b √(Cw hi_Δb) + n_a √(Cw hi_Δa) + √(C4 M_a) + √(C4 M_b) + n_b √(C4 hi_Δb) + n_a √(C4 hi_Δa))`. -/
+theorem lerp_step_kindSound (C : DrawConsts) (Cw N0 : ℝ) : StepKindSound "lerp" (Pre.lerpStep C Cw N0 (Ω := Ω)) := by
+  rintro A r hr asm S d n μ U ins od hkind ⟨ja, ta, jb, tb, σ, m, p, msz, P, W0, rfl, hpre, hps, hW, hP, hexec, hexT,
+    hκΔ⟩
+  obtain ⟨_, _, _, _, _, _, _, hd, -⟩ := id hpre
+  obtain ⟨hda, hdb⟩ : ta.dim = od ∧ tb.dim = od := by simpa using hd
+  exact lerp_step_of hr hkind (lerp_kindSound C A r hr asm S n.toNode μ _ _ hkind hpre) hda.symm (hdb.trans hda.symm)
+    hps (fun N hN hN0 => ⟨fun i _ => (hW N hN hN0).1 i, (hW N hN hN0).2⟩) hP hexec hexT hκΔ
 
-/-- **`shortconv` at step t** (`Pre.shortconvStep`, `K ≤ CK` taps): the change `Σ_j (W0_j Δu_j + U_j u0_j +
-    U_j Δu_j)` (`u_j` tap `j`'s zero-padded window of the input, `ms4` at most the input's) is bounded by `3K Σ_j` of
-    the terms (Cauchy–Schwarz over the `3K` terms), then `Σ_j √E ms4(W0_j) ≤ K √(E ms4 W0)` (over the taps); each
-    part's scale lies in a channel of the rule (`SHORTCONV_WINDOW`, `val kz ≥ 0`). Upper only:
-    `3 CK² (n √(Cw hi_Δ) + √(C4 M) + n √(C4 hi_Δ))`. -/
-theorem shortconv_step_kindSound (pre : Precond Ω) (CK Cw N0 : ℝ) :
-    StepKindSound "shortconv" (Pre.shortconvStep pre CK Cw N0) := by
-  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, p, B, T, Ch, K, ix, kz, W0, rfl, hs, hpre, ⟨hprob, hp, hpn,
-    hord, hneeds, hvt, hW⟩, rfl, hKC, hkz, hkz0, hexec, hexT, hκΔ⟩ hU - cs c hcs hm hc
+/-- **`lerp` at step t with a deterministic init weight** (`Pre.lerpDetStep`): `lerp_step_of` with the init part
+    from `lerpDet_kindSound` and `ms4(w) ≤ sHi² N^(4σ)` (`fac_det`). Upper only, `lerp_step_kindSound`'s constant
+    with `Cw = sHi²`. -/
+theorem lerpDet_step_kindSound (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ) :
+    StepKindSound "lerp" (Pre.lerpDetStep w sHi N0 (Ω := Ω)) := by
+  rintro A r hr asm S d n μ U ins od hkind ⟨ja, ta, jb, tb, σ, m, p, msz, P, rfl, hpre, hps, hP, hexT, hκΔ⟩
+  obtain ⟨_, _, σ', _, _, hd, -, hp', -, hexec, -, -, -, hsHi, hw⟩ := id hpre
+  obtain ⟨hda, hdb⟩ : ta.dim = od ∧ tb.dim = od := by simpa using hd
+  obtain rfl : σ = σ' := by
+    rw [hps.2.1] at hp'
+    cases hp'
+    rfl
+  have := hps.1
+  refine lerp_step_of (W0 := fun N _ => w N) hr hkind (lerpDet_kindSound w sHi N0 A r hr asm S n.toNode μ _ _ hkind
+    hpre) hda.symm (hdb.trans hda.symm) hps (fun N hN hN0 => ?_) hP hexec hexT hκΔ
+  have hNp : 0 < N := by linarith
+  rw [rpow_four_eq hNp, ← mul_pow]
+  exact fac_det (fun i hi => hw N hN hN0 i (hda ▸ hi)) (mul_nonneg hsHi (Real.rpow_nonneg hNp.le _))
+
+/-- **`shortconv` at step t** (`Pre.shortconvStep`, `K ≤ C.CK` taps): the init part from `shortconv_kindSound`; the
+    change `Σ_j (W0_j Δu_j + U_j u0_j + U_j Δu_j)` (`u_j` tap `j`'s zero-padded window of the input, `ms4` at most the
+    input's) is bounded by `3K Σ_j` of the terms (Cauchy–Schwarz over the `3K` terms), then
+    `Σ_j √E ms4(W0_j) ≤ K √(E ms4 W0)` (over the taps); each part's scale lies in a channel of the rule
+    (`SHORTCONV_WINDOW`, the init precondition's kernel size exponent 0). Upper only:
+    `3 C.CK² (n √(Cw hi_Δ) + √(C4 M) + n √(C4 hi_Δ))`. -/
+theorem shortconv_step_kindSound (C : ShortconvConsts) (Cw N0 : ℝ) :
+    StepKindSound "shortconv" (Pre.shortconvStep C Cw N0 (Ω := Ω)) := by
+  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, p, B, T, Ch, K, ix, W0, rfl, hpre, ⟨hprob, hp, hpn,
+    hord, hneeds, hvt, hUs⟩, hW, hKC, hexec, hexT, hκΔ⟩ hU - cs c hcs hm hc
+  obtain ⟨_, _, _, kz, _, _, _, _, _, _, _, _, _, _, hd, -, hod, -, -, -, hkz, hkz0, -⟩ := id hpre
+  obtain rfl : od = t.dim := hod.trans (List.cons.inj hd).1.symm
   obtain ⟨c0, f, ch, k, rfl, h0, hd0, hord0, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
-  refine ⟨by simpa using step_init (hs A r hr asm S n.toNode μ _ _ hkind hpre) h0 hfr he, ?_⟩
+  have hinit := step_init (shortconv_kindSound C A r hr asm S n.toNode μ _ _ hkind hpre) h0
+    (StepNode.missing_init hm) hfr he
+  refine ⟨by simpa using hinit, ?_⟩
   obtain ⟨C4, hd4⟩ := moment_of_missing (p := p) (m := m) hm (by simp [StepNode.live, hp, hpn]) (by simp [hp])
   rw [hneeds] at hd4 hord0
   rw [hκΔ] at hk
@@ -816,7 +846,7 @@ theorem shortconv_step_kindSound (pre : Precond Ω) (CK Cw N0 : ℝ) :
   obtain ⟨-, tS, tL, tP, tG, de, hdc, rfl⟩ := changeNode_some he
   rw [hp] at hdc
   simp only [List.map_cons, List.map_nil, StepCert.val] at hdc
-  obtain ⟨hdx, hdz⟩ := shortconv_dom (A := A) (r := r) hkind hkz hkz0 hdc
+  obtain ⟨hdx, hdz⟩ := shortconv_dom (A := A) (r := r) hkind hkz hkz0.ge hdc
   have hlo : (if n.twoSided d [c0] then (none : Option ℝ) else none) = none := by split_ifs <;> rfl
   simp only [hord, hlo]
   refine dconc_upper fun hasm N hN hN0 => ?_
@@ -824,7 +854,8 @@ theorem shortconv_step_kindSound (pre : Precond Ω) (CK Cw N0 : ℝ) :
   have hasmΔ : ∀ s ∈ c0.2.stated, asm s := fun s hs => hasm s (stated_sub (List.subset_append_right _ _) s hs)
   simp only [max_le_iff] at hN0
   obtain ⟨⟨hNx, hNΔ⟩, hNW⟩ := hN0
-  obtain ⟨hsz, hUm, hWm, hWi, hWb⟩ := hW N hN hNW
+  obtain ⟨hsz, hUm⟩ := hUs N hN hNW
+  obtain ⟨hWm, hWi, hWb⟩ := hW N hN hNW
   have hNp : 0 < N := by linarith
   have Fx := fac_init h0 hasm0 hM hN hNx
   have FΔ := fac_change hd0 hord0 hasmΔ (fun i hi => ⟨hvt _ (List.mem_singleton_self _) N i hi, Fx.1 i hi⟩) hN hNΔ
@@ -904,7 +935,7 @@ theorem shortconv_step_kindSound (pre : Precond Ω) (CK Cw N0 : ℝ) :
       exacts [⟨FWt l hl, Fwin FΔ l⟩, ⟨FUt l hl, Fwin Fx l⟩, ⟨FUt l hl, Fwin FΔ l⟩]
   refine ⟨hI, hle.trans ?_⟩
   set G := chanSum A r ⟨(maxList tS, maxList tL, maxList tP, maxList tG), 2,
-    3 * CK ^ 2 * (chanCount c0.2 * √(Cw * c0.2.hi) + √(C4 * M) + chanCount c0.2 * √(C4 * c0.2.hi)), none,
+    3 * C.CK ^ 2 * (chanCount c0.2 * √(Cw * c0.2.hi) + √(C4 * M) + chanCount c0.2 * √(C4 * c0.2.hi)), none,
     max (max c0.1.N0 c0.2.N0) N0, (n.stated ++ (c0.1.stated ++ c0.2.stated)).eraseDups⟩ N
   have hC4 := FU.const_nonneg hNp
   have hCw := Fac.const_nonneg ⟨fun i _ => hWm i, hWi, hWb⟩ hNp
@@ -918,7 +949,7 @@ theorem shortconv_step_kindSound (pre : Precond Ω) (CK Cw N0 : ℝ) :
     Matrix.tail_cons, ← Finset.sum_mul]
   have hK : (0 : ℝ) ≤ K N := Nat.cast_nonneg _
   have hG : 0 ≤ G := chanSum_nonneg _ hNp.le
-  have hKK : (K N : ℝ) * K N ≤ CK ^ 2 := by nlinarith [hKC N]
+  have hKK : (K N : ℝ) * K N ≤ C.CK ^ 2 := by nlinarith [hKC N]
   have e1 := mul_le_mul_of_nonneg_right sW (Real.sqrt_nonneg (c0.2.hi * ((chanList c0.2).map fun e =>
     N ^ (4 * val A r e)).sum))
   have e2 := mul_le_mul_of_nonneg_right sU (Real.sqrt_nonneg (M * N ^ (4 * val A r c0.1.exp)))
@@ -940,190 +971,215 @@ end kinds
 
 section witness
 
-variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop}
-  {S : String → ℝ → MeasurableSpace Ω}
+open ProbabilityTheory
 
-/-- A node whose executed op is zero on its inputs, with constants `(0, none, 1)` and no law, is locally sound. -/
-theorem localSound_zero {μ : Measure Ω} {n : Node Ω} {ins : Inputs Ω} {od : ℝ → ℕ}
-    (hκ : n.κ = fun _ => (0, none, 1)) (hlaw : n.law = fun _ => {})
-    (h0 : ∀ N ω i, n.exec N ω (ins.vals.map (· N ω)) i = 0) :
-    n.LocalSound A r asm S μ ins od := by
-  intro cs c _ hc
-  unfold Node.certify at hc
-  split at hc
-  · obtain ⟨e, -, rfl⟩ := Option.map_eq_some_iff.mp hc
-    have hout : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun _ _ _ => 0 := funext fun N => funext fun ω =>
-      funext (h0 N ω)
-    rw [hout]
-    refine ⟨fun _ => ⟨fun N _ => by simp [ms], fun l hl => by simp [Cert.of, hκ] at hl, fun N _ _ =>
-      ⟨by simp [ems, ms, Cert.of, hκ], fun l hl => by simp [Cert.of, hκ] at hl⟩⟩, fun _ => ⟨?_, ?_,
-      fun _ _ => measurable_const⟩⟩
-    · simpa [Cert.of, hlaw] using lawHolds_unknown μ od (fun _ _ _ => (0 : ℝ)) _ _
-    · cases n.deps cs with
-      | none => trivial
-      | some D => exact depsHold_const S od D fun _ _ => 0
-  · simp at hc
+/-- A step node certifies when its own draws are fresh, its change constants exist and the rule succeeds. -/
+theorem certify_isSome {Ω : Type*} {d : UpdateDecl} {n : StepNode Ω} {cs : List StepCert}
+    (hf : n.fresh (cs.map (·.1)) = true) (hk : (n.κΔ d cs).isSome) (hr : (n.rule.rule (cs.map StepCert.val)).isSome) :
+    (n.certify d cs).isSome := by
+  obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
+  obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp hr
+  simp [StepNode.certify, hf, hk, he]
 
-/-- The witness init precondition: the executed op zero on the inputs, constants `(0, none, 1)`, no law. -/
-def zeroPre : Precond Ω := fun _ _ _ _ n _ ins _ => n.κ = (fun _ => (0, none, 1)) ∧ n.law = (fun _ => {}) ∧
-  ∀ N ω i, n.exec N ω (ins.vals.map (· N ω)) i = 0
+/-- `a` times coordinates `f l` of the standard Gaussian entries, `d > 0` of them: a factor of bound `3 a⁴`. -/
+theorem fac_coords (a : ℝ) (f : ℕ → ℕ × ℕ) {d : ℕ} (hd : 0 < d) :
+    Fac gaussianEntries d (fun ω l => a * ω (f l)) (3 * a ^ 4) := by
+  have hq : ∀ l, Integrable (fun ω : WΩ => (a * ω (f l)) ^ 4) gaussianEntries ∧
+      ∫ ω, (a * ω (f l)) ^ 4 ∂gaussianEntries = 3 * a ^ 4 := fun l => by
+    have hi : Integrable (fun z => (a * z) ^ 4) (gaussianReal 0 1) :=
+      ((Limits.integrable_abs_pow_gaussian 4 1).const_mul (a ^ 4)).congr
+        (ae_of_all _ fun z => show a ^ 4 * |z| ^ 4 = (a * z) ^ 4 by rw [abs_pow_four, mul_pow])
+    obtain ⟨h1, h2⟩ := coord_comp (f l) (by fun_prop) hi
+    refine ⟨h1, h2.trans ?_⟩
+    simp only [mul_pow, integral_const_mul, Limits.integral_pow_four_gaussianReal]
+    norm_num [mul_comm]
+  obtain ⟨hI, hE⟩ := avg_integral hd hq
+  exact ⟨fun l _ => (show Measurable fun ω : WΩ => a * ω (f l) by fun_prop).aestronglyMeasurable, hI, hE.le⟩
 
-theorem zeroPre_kindSound (kind : String) : KindSound kind (zeroPre (Ω := Ω)) :=
-  fun _ _ _ _ _ _ _ _ _ _ ⟨hκ, hlaw, h0⟩ => localSound_zero hκ hlaw h0
+/-- The witness input of `d N` entries: `1` at init, `2` at step t. -/
+abbrev twoStep (d : ℝ → ℕ) : Tensor WΩ := ⟨d, fun _ _ _ => 1, fun _ _ _ => 2⟩
 
-/-- The witness input: one entry, `0` at init, `1` at step t. -/
-abbrev unitStep4 : Tensor Ω := ⟨fun _ => 1, fun _ _ _ => 0, fun _ _ _ => 1⟩
+/-- Its certificate: init `constCert 1 1` (exactly Θ(1), entry fourth moment 1, deterministic); a changed shared
+    Θ(1) channel at order 4. -/
+def twoStepCert : StepCert := (constCert 1 1, ⟨(some Exp.one, none, none, none), 4, 1, none, 1, []⟩)
 
-/-- Its certificate: init exponent `1` (upper `1`, entry fourth moment `0`), a function of no draw; a changed
-    shared channel of exponent `1` at order 4. -/
-def unitStepCert4 : StepCert :=
-  (⟨one, 1, none, 1, [], { m4 := some 0 }, some []⟩, ⟨(some one, none, none, none), 4, 1, none, 1, []⟩)
-
-theorem unitStep4_conc (μ : Measure Ω) [IsProbabilityMeasure μ] :
-    StepConc A r asm S μ unitStep4 (.ok unitStepCert4) := by
-  refine ⟨⟨fun _ => ⟨fun _ _ => by simp [ms], ⟨fun _ h => by simp [unitStepCert4] at h,
-    fun N _ _ => ⟨by simp [ems, ms, unitStepCert4], fun _ h => by simp [unitStepCert4] at h⟩⟩⟩,
-    fun _ => ⟨⟨fun M hM N _ _ => ?_, fun _ h => by simp [unitStepCert4] at h⟩, depsHold_const S _ [] fun _ _ => 0,
-      fun _ _ => measurable_const (a := fun _ => (0 : ℝ))⟩⟩,
-    fun _ => ⟨fun N _ _ => ?_, fun l h => by simp [unitStepCert4] at h, fun N _ _ => ⟨?_, fun l h => by
-      simp [unitStepCert4] at h⟩⟩⟩
-  · simp only [unitStepCert4, Option.some.injEq] at hM
-    subst hM
-    simp [ms4]
-  · rw [show dmom unitStepCert4.2.order unitStep4 N = fun _ : Ω => (1 : ℝ) from funext fun _ => by
-      simp [dmom, unitStepCert4]]
+theorem twoStep_conc (asm : String → Prop) (S : String → ℝ → MeasurableSpace WΩ) {d : ℝ → ℕ}
+    (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N) :
+    StepConc wA (fun _ => 1) asm S gaussianEntries (twoStep d) (.ok twoStepCert) := by
+  have hd' : ∀ N : ℝ, 1 ≤ N → (d N : ℝ) ≠ 0 := fun N hN => Nat.cast_ne_zero.mpr (hd N hN).ne'
+  have hdm : ∀ N : ℝ, 1 ≤ N → dmom 4 (twoStep d) N = fun _ => 1 := fun N hN => funext fun _ => by
+    norm_num [dmom, hd' N hN]
+  refine ⟨constCert_conc asm S one_pos (fun N hN => by simp [ms, hd' N hN]) (fun N hN => by simp [ms4, hd' N hN]),
+    fun _ => ⟨fun N hN _ => ?_, fun l h => by simp [twoStepCert] at h, fun N hN _ => ⟨?_, fun l h => by
+      simp [twoStepCert] at h⟩⟩⟩
+  · simp only [twoStepCert, hdm N hN]
     exact integrable_const _
-  · simp [dmom, unitStepCert4, chanSum]
+  · simp [twoStepCert, hdm N hN, chanSum, val_one]
 
-/-- The witness declaration: parameter `w`'s update has fourth moment `N^(4 · (-1))` (exponent `width (-1)`). -/
-def wDecl : UpdateDecl := ⟨fun p k => if p = "w" ∧ k = 4 then some (Mlp2.width (-1), 1) else none, fun _ _ => none⟩
+/-- The witness declaration: parameter `p`'s update has fourth moment `N^(4 · (-1))` (exponent `width (-1)`). -/
+def pDecl (p : String) : UpdateDecl :=
+  ⟨fun q k => if q = p ∧ k = 4 then some (Mlp2.width (-1), 1) else none, fun _ _ => none⟩
 
-/-- The witness update: one entry `N^(-1)` for each parameter. -/
-noncomputable def wUpdate : Update Ω := ⟨fun _ _ => 1, fun _ N _ _ => N ^ (-1 : ℝ)⟩
+/-- The witness update: `sz N` entries `N^(-1)` for each parameter. -/
+noncomputable def cUpdate (sz : ℝ → ℕ) : Update WΩ := ⟨fun _ => sz, fun _ N _ _ => N ^ (-1 : ℝ)⟩
 
-theorem wUpdate_sat (μ : Measure Ω) [IsProbabilityMeasure μ] : wDecl.MomentSat wA wr μ (wUpdate (Ω := Ω)) := by
-  intro p k e C h N hN
-  simp only [wDecl] at h
-  split_ifs at h with hp
-  obtain ⟨rfl, rfl⟩ := hp
-  simp only [Option.some.injEq, Prod.mk.injEq] at h
-  obtain ⟨rfl, rfl⟩ := h
-  have hv : val wA wr (Mlp2.width (-1)) = -1 := by rw [val_width]; norm_num
-  simp only [wUpdate, Finset.range_one, Finset.sum_singleton, Nat.cast_one, div_one, integral_const, hv,
-    abs_of_nonneg (Real.rpow_nonneg (by linarith : (0 : ℝ) ≤ N) _), smul_eq_mul, probReal_univ, one_mul]
+theorem cUpdate_sat (p : String) (sz : ℝ → ℕ) : (pDecl p).MomentSat wA (fun _ => 1) gaussianEntries (cUpdate sz) := by
+  intro q k e C h N hN
+  simp only [pDecl] at h
+  split_ifs at h with hq
+  obtain ⟨rfl, rfl⟩ := hq
+  obtain ⟨rfl, rfl⟩ := Option.some.inj h |> Prod.mk.inj
+  have hNp : 0 < N := by linarith
+  have hk : |N ^ (-1 : ℝ)| ^ 4 = N ^ (((4 : ℕ) : ℝ) * val wA (fun _ => 1) (Mlp2.width (-1))) := by
+    rw [abs_of_pos (Real.rpow_pos_of_pos hNp _), ← Real.rpow_natCast, ← Real.rpow_mul hNp.le, val_wwidth]
+    push_cast
+    ring_nf
+  simp only [cUpdate, Finset.sum_const, Finset.card_range, nsmul_eq_mul, integral_const, probReal_univ, smul_eq_mul,
+    one_mul, hk]
   refine ⟨integrable_const _, ?_⟩
-  rw [← Real.rpow_natCast, ← Real.rpow_mul (by linarith)]
-  norm_num
+  rcases Nat.eq_zero_or_pos (sz N) with h0 | h0
+  · simp only [h0, Nat.cast_zero, zero_mul, div_zero]
+    positivity
+  · rw [mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr h0.ne')]
 
-/-- The witness gain node: parameter `w` of scales `(1, width (-1), width (-1))`, one entry of init weight 1. -/
-noncomputable def gainWNode : StepNode Ω where
-  op := ⟨{ kind := "gain", paramName := some "w" }, [0], some ⟨some one, some (Mlp2.width (-1)),
+/-- The witness gain node: parameter `w` of scales `(1, width (-1), width (-1))`, init gain `1`. -/
+noncomputable def gainWNode : StepNode WΩ where
+  op := ⟨{ kind := "gain", paramName := some "w" }, [0], some ⟨some Exp.one, some (Mlp2.width (-1)),
     some (Mlp2.width (-1))⟩, {}⟩
-  exec := bcastGainExec (fun _ => 1) fun _ _ _ => 1
-  κ := fun _ => (0, none, 1)
-  law := fun _ => {}
-  execT := fun U => bcastGainExec (fun _ => 1) fun N ω l => 1 + U.val "w" N ω l
+  exec := gainExec fun _ _ _ => 1
+  κ := Pre.scaleκ 1 1 1
+  law := Pre.scaleLaw 1
+  execT := fun U => gainExec fun N ω i => 1 + U.val "w" N ω (i % 1)
   order := 2
   needs := 4
-  κΔ := gainκΔ "w" 1 1
+  κΔ := Pre.gainκΔ "w" (1 ^ 2) 1
 
-/-- `gainStep` holds on the growing ray with a changed input and an update of exponent `width (-1)` with its
-    declared moments, no moment missing and a certificate. -/
-theorem gain_step_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω)
-    [IsProbabilityMeasure μ] :
-    Pre.gainStep zeroPre 1 1 wA wr asm S wDecl gainWNode μ wUpdate [(0, unitStep4)] (unitStep4 (Ω := Ω)).dim ∧
-      wDecl.MomentSat wA wr μ (wUpdate (Ω := Ω)) ∧ unitStepCert4.2.changed ∧
-      StepConc wA wr asm S μ unitStep4 (.ok unitStepCert4) ∧ (gainWNode (Ω := Ω)).missing wDecl [unitStepCert4] = none ∧
-      ((gainWNode (Ω := Ω)).certify wDecl [unitStepCert4]).isSome := by
-  refine ⟨⟨0, unitStep4, one, Mlp2.width (-1), "w", fun _ => 1, fun _ => 1, fun _ _ _ => 1, rfl,
-    zeroPre_kindSound "gain", ⟨rfl, rfl, fun N ω i => by simp [gainWNode, bcastGainExec, Ops.gainMul]⟩,
+/-- `gainStep` holds on the growing ray (the init gain `1`, the input `1` changed to `2`, an update of exponent
+    `width (-1)` with its declared moments), with no moment missing and a step certificate. -/
+theorem gain_step_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace WΩ) :
+    Pre.gainStep (fun _ _ => 1) 1 1 1 wA (fun _ => 1) asm S (pDecl "w") gainWNode gaussianEntries
+        (cUpdate fun _ => 1) [(0, twoStep wdim)] wdim ∧
+      (pDecl "w").MomentSat wA (fun _ => 1) gaussianEntries (cUpdate fun _ => 1) ∧ twoStepCert.2.changed ∧
+      StepConc wA (fun _ => 1) asm S gaussianEntries (twoStep wdim) (.ok twoStepCert) ∧
+      gainWNode.missing (pDecl "w") [twoStepCert] = none ∧
+      (gainWNode.certify (pDecl "w") [twoStepCert]).isSome := by
+  refine ⟨⟨0, twoStep wdim, Exp.one, Mlp2.width (-1), "w", fun _ => 1, wdim, rfl,
+    ⟨_, Exp.one, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, one_pos, fun N hN _ =>
+      ⟨(ceil_bounds hN).1, fun _ _ => by simp [val_one]⟩⟩,
     ⟨inferInstance, rfl, rfl, rfl, rfl, fun t ht N j _ => by simp at ht; subst ht; exact aestronglyMeasurable_const,
-      fun N hN _ => ⟨rfl, fun _ => aestronglyMeasurable_const, fun _ => aestronglyMeasurable_const,
-        integrable_const _, by simp [ms4]⟩⟩, rfl, fun _ => by simp, rfl, rfl, rfl⟩,
-    wUpdate_sat μ, rfl, unitStep4_conc μ, ?_, ?_⟩
-  · simp [StepNode.missing, StepNode.live, gainWNode, unitStepCert4, DCert.changed, wDecl]
-  · have hr : ((changeNode { kind := "gain", paramName := some "w" } [0] (some ⟨some one, some (Mlp2.width (-1)),
-        some (Mlp2.width (-1))⟩) {}).rule [unitStepCert4.val]).isSome := by decide
-    simp [StepNode.certify, StepNode.rule, gainWNode, gainκΔ, Cert.m4e, wDecl, unitStepCert4, Node.fresh,
-      FOp.fresh, FOp.src, drawOf, drawTable]
-    exact hr
+      fun N _ _ => ⟨rfl, fun _ => aestronglyMeasurable_const⟩⟩, fun _ => by simp, rfl, rfl⟩,
+    cUpdate_sat _ _, rfl, twoStep_conc asm S fun _ hN => (ceil_bounds hN).1, ?_, ?_⟩
+  · simp [StepNode.missing, StepNode.live, gainWNode, twoStepCert, DCert.changed, pDecl]
+  · exact certify_isSome (by decide) (by simp [gainWNode, Pre.gainκΔ, Cert.m4e, pDecl, twoStepCert, constCert])
+      (by decide)
 
-/-- The witness lerp node: as `gainWNode`, two inputs. -/
-noncomputable def lerpWNode : StepNode Ω where
-  op := ⟨{ kind := "lerp", paramName := some "w" }, [0, 1], some ⟨some one, some (Mlp2.width (-1)),
+/-- The witness deterministic-weight lerp node: as `gainWNode`, two inputs, init weight `1`. -/
+noncomputable def lerpDetWNode : StepNode WΩ where
+  op := ⟨{ kind := "lerp", paramName := some "w" }, [0, 1], some ⟨some Exp.one, some (Mlp2.width (-1)),
     some (Mlp2.width (-1))⟩, {}⟩
-  exec := lerpExec (bcast (fun _ => 1) fun _ _ _ => 1)
-  κ := fun _ => (0, none, 1)
-  law := fun _ => {}
-  execT := fun U => lerpExec (bcast (fun _ => 1) fun N ω l => 1 + U.val "w" N ω l)
+  exec := lerpExec fun _ _ _ => 1
+  κ := lerpUpκ 1 1
+  execT := fun U => lerpExec fun N ω i => 1 + U.val "w" N ω (i % 1)
   order := 2
   needs := 4
-  κΔ := lerpκΔ "w" 1 1
+  κΔ := Pre.lerpκΔ "w" (1 ^ 2) 1
 
-/-- `lerpStep` holds as `gain_step_witness`, both inputs changed. -/
-theorem lerp_step_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω)
-    [IsProbabilityMeasure μ] :
-    Pre.lerpStep zeroPre 1 1 wA wr asm S wDecl lerpWNode μ wUpdate [(0, unitStep4), (1, unitStep4)]
-        (unitStep4 (Ω := Ω)).dim ∧
-      wDecl.MomentSat wA wr μ (wUpdate (Ω := Ω)) ∧ unitStepCert4.2.changed ∧
-      StepConc wA wr asm S μ unitStep4 (.ok unitStepCert4) ∧
-      (lerpWNode (Ω := Ω)).missing wDecl [unitStepCert4, unitStepCert4] = none ∧
-      ((lerpWNode (Ω := Ω)).certify wDecl [unitStepCert4, unitStepCert4]).isSome := by
-  refine ⟨⟨0, unitStep4, 1, unitStep4, one, Mlp2.width (-1), "w", fun _ => 1, fun _ => 1, fun _ _ _ => 1, rfl,
-    zeroPre_kindSound "lerp", ⟨rfl, rfl, fun N ω i => by simp [lerpWNode, lerpExec, Ops.lerpMix_real]⟩,
+/-- `lerpDetStep` holds as `gain_step_witness`, both inputs changed. -/
+theorem lerpDet_step_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace WΩ) :
+    Pre.lerpDetStep (fun _ _ => 1) 1 1 wA (fun _ => 1) asm S (pDecl "w") lerpDetWNode gaussianEntries
+        (cUpdate fun _ => 1) [(0, twoStep wdim), (1, twoStep wdim)] wdim ∧
+      (pDecl "w").MomentSat wA (fun _ => 1) gaussianEntries (cUpdate fun _ => 1) ∧ twoStepCert.2.changed ∧
+      StepConc wA (fun _ => 1) asm S gaussianEntries (twoStep wdim) (.ok twoStepCert) ∧
+      lerpDetWNode.missing (pDecl "w") [twoStepCert, twoStepCert] = none ∧
+      (lerpDetWNode.certify (pDecl "w") [twoStepCert, twoStepCert]).isSome := by
+  refine ⟨⟨0, twoStep wdim, 1, twoStep wdim, Exp.one, Mlp2.width (-1), "w", fun _ => 1, wdim, rfl,
+    ⟨_, _, Exp.one, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, inferInstance, zero_le_one, fun N _ _ _ _ => by
+      simp [val_one]⟩,
     ⟨inferInstance, rfl, rfl, rfl, rfl, fun t ht N j _ => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
       rcases ht with rfl | rfl <;> exact aestronglyMeasurable_const,
-      fun N hN _ => ⟨rfl, fun _ => aestronglyMeasurable_const, fun _ => aestronglyMeasurable_const,
-        integrable_const _, by simp [ms4]⟩⟩, rfl, rfl, fun _ => by simp, rfl, rfl, rfl⟩,
-    wUpdate_sat μ, rfl, unitStep4_conc μ, ?_, ?_⟩
-  · simp [StepNode.missing, StepNode.live, lerpWNode, unitStepCert4, DCert.changed, wDecl]
-  · have hr : ((changeNode { kind := "lerp", paramName := some "w" } [0, 1] (some ⟨some one, some (Mlp2.width (-1)),
-        some (Mlp2.width (-1))⟩) {}).rule [unitStepCert4.val, unitStepCert4.val]).isSome := by decide
-    simp [StepNode.certify, StepNode.rule, lerpWNode, lerpκΔ, Cert.m4e, wDecl, unitStepCert4, Node.fresh,
-      FOp.fresh, FOp.src, drawOf, drawTable]
-    exact hr
+      fun N _ _ => ⟨rfl, fun _ => aestronglyMeasurable_const⟩⟩, fun _ => by simp, rfl, rfl⟩,
+    cUpdate_sat _ _, rfl, twoStep_conc asm S fun _ hN => (ceil_bounds hN).1, ?_, ?_⟩
+  · simp [StepNode.missing, StepNode.live, lerpDetWNode, twoStepCert, DCert.changed, pDecl]
+  · exact certify_isSome (by decide)
+      (by simp [lerpDetWNode, Pre.lerpκΔ, Cert.m4e, pDecl, twoStepCert, constCert]) (by decide)
 
-
-/-- The one-entry layout of one sequence, position and channel. -/
-def unitLayout : ∀ _ : ℝ, (Fin 1 × Fin 1) × Fin 1 ≃ Fin 1 := fun _ =>
-  (Equiv.prodUnique _ _).trans (Equiv.prodUnique _ _)
-
-/-- The witness shortconv node: one tap, one channel, one position, kernel size exponent `1` (`val 0`). -/
-noncomputable def shortconvWNode : StepNode Ω where
-  op := ⟨{ kind := "shortconv", paramName := some "w", kernel := some one }, [0], some ⟨some one,
-    some (Mlp2.width (-1)), some (Mlp2.width (-1))⟩, {}⟩
-  exec := shortconvWindowExec (fun _ => 1) unitLayout (rows (fun _ _ _ => 1) fun _ => 1)
-  κ := fun _ => (0, none, 1)
-  law := fun _ => {}
-  execT := fun U => shortconvWindowExec (fun _ => 1) unitLayout (rows (fun N ω l => 1 + U.val "w" N ω l) fun _ => 1)
+/-- The witness drawn-weight lerp node: `W_h2` of scales `(width¹, width (-1), width (-1))`, the init weights row
+    `⌈N⌉` of `W_h2`'s block (`rowDraw`, iid N(0, N²)). -/
+noncomputable def lerpWNode : StepNode WΩ where
+  op := ⟨{ kind := "lerp", paramName := some "W_h2" }, [0, 1], some ⟨some (Mlp2.width 1), some (Mlp2.width (-1)),
+    some (Mlp2.width (-1))⟩, {}⟩
+  exec := lerpExec (rowDraw fun N => ⌈N⌉₊)
+  κ := lerpκ ⟨1, 1, 1⟩ (Mlp2.width 1)
+  execT := fun U => lerpExec fun N ω i => rowDraw (fun N => ⌈N⌉₊) N ω i + U.val "W_h2" N ω (i % 1)
   order := 2
   needs := 4
-  κΔ := shortconvκΔ 1 "w" 1 1
+  κΔ := Pre.lerpκΔ "W_h2" 3 1
 
-/-- `shortconvStep` holds as `gain_step_witness`. -/
-theorem shortconv_step_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω)
-    [IsProbabilityMeasure μ] :
-    Pre.shortconvStep zeroPre 1 1 1 wA wr asm S wDecl shortconvWNode μ wUpdate [(0, unitStep4)]
-        (unitStep4 (Ω := Ω)).dim ∧
-      wDecl.MomentSat wA wr μ (wUpdate (Ω := Ω)) ∧ unitStepCert4.2.changed ∧
-      StepConc wA wr asm S μ unitStep4 (.ok unitStepCert4) ∧
-      (shortconvWNode (Ω := Ω)).missing wDecl [unitStepCert4] = none ∧
-      ((shortconvWNode (Ω := Ω)).certify wDecl [unitStepCert4]).isSome := by
-  refine ⟨⟨0, unitStep4, one, Mlp2.width (-1), "w", fun _ => 1, fun _ => 1, fun _ => 1, fun _ => 1, unitLayout, one,
-    fun _ _ _ => 1, rfl, zeroPre_kindSound "shortconv", ⟨rfl, rfl, fun N ω i => by
-      simp [shortconvWNode, shortconvWindowExec, shortconvWindow]⟩,
+/-- `lerpStep` holds on the growing ray with Gaussian init weights of the node's own source (`E ms4 = 3 N⁴`), both
+    inputs `1` changed to `2`, with no moment missing and a step certificate. -/
+theorem lerp_step_witness (asm : String → Prop) :
+    Pre.lerpStep ⟨1, 1, 1⟩ 3 1 wA (fun _ => 1) asm witnessSrc (pDecl "W_h2") lerpWNode gaussianEntries
+        (cUpdate fun _ => 1) [(0, twoStep wdim), (1, twoStep wdim)] wdim ∧
+      (pDecl "W_h2").MomentSat wA (fun _ => 1) gaussianEntries (cUpdate fun _ => 1) ∧ twoStepCert.2.changed ∧
+      StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (twoStep wdim) (.ok twoStepCert) ∧
+      lerpWNode.missing (pDecl "W_h2") [twoStepCert, twoStepCert] = none ∧
+      (lerpWNode.certify (pDecl "W_h2") [twoStepCert, twoStepCert]).isSome := by
+  refine ⟨⟨0, twoStep wdim, 1, twoStep wdim, Mlp2.width 1, Mlp2.width (-1), "W_h2", fun _ => 1, wdim,
+    rowDraw fun N => ⌈N⌉₊, rfl,
+    ⟨_, _, _, _, _, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, witnessSrc_sources, inferInstance, one_pos,
+      rowDraw_meanZero fun N hN j => ceil_row_w2 N hN j, fun N hN _ => ⟨(ceil_bounds hN).1, fun j _ => ?_⟩⟩,
+    ⟨inferInstance, rfl, rfl, rfl, rfl, fun t ht N j _ => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
+      rcases ht with rfl | rfl <;> exact aestronglyMeasurable_const,
+      fun N _ _ => ⟨rfl, fun _ => aestronglyMeasurable_const⟩⟩, fun N hN _ => ?_, fun _ => by simp, rfl, rfl, rfl⟩,
+    cUpdate_sat _ _, rfl, twoStep_conc asm _ fun _ hN => (ceil_bounds hN).1, ?_, ?_⟩
+  · rw [(rowDraw_entry _ N j).2.2, val_wwidth, one_mul, ← Real.rpow_natCast]
+    norm_num
+  · have F := fac_coords N (fun l => (⌈N⌉₊, l)) ((ceil_bounds hN).1)
+    refine ⟨fun l => (show Measurable fun ω : WΩ => N * ω (⌈N⌉₊, l) by fun_prop).aestronglyMeasurable, F.2.1, F.2.2.trans_eq ?_⟩
+    rw [val_wwidth, ← Real.rpow_natCast]
+    norm_num
+  · simp [StepNode.missing, StepNode.live, lerpWNode, twoStepCert, DCert.changed, pDecl]
+  · exact certify_isSome (by decide) (by simp [lerpWNode, Pre.lerpκΔ, Cert.m4e, pDecl, twoStepCert, constCert])
+      (by decide +kernel)
+
+/-- The flat init taps of `shortconvWitness`: `N^(-1/2)` times coordinate `(0, l)`. -/
+noncomputable def scW0 : ℝ → WΩ → ℕ → ℝ := fun N ω l => N ^ (-1/2 : ℝ) * ω (0, l)
+
+/-- The witness shortconv step node: `shortconvWitness` (its taps `rows scW0 2`), `W0 + U` at step t. -/
+noncomputable def shortconvWNode : StepNode WΩ :=
+  { shortconvWitness with
+    execT := fun U => shortconvWindowExec (B := fun _ => 2) (T := fun _ => 2) (Ch := fun N => ⌈N⌉₊) (fun _ => 2)
+      seqLayout (rows (fun N ω l => scW0 N ω l + U.val "W_h1" N ω l) fun _ => 2)
+    order := 2
+    needs := 4
+    κΔ := Pre.shortconvκΔ 2 "W_h1" 3 1 }
+
+/-- `shortconvStep` holds on the growing ray with `shortconvWitness`'s Gaussian taps (`E ms4 = 3 N^(-2)`), the
+    input `1` changed to `2`, with no moment missing and a step certificate. -/
+theorem shortconv_step_witness (asm : String → Prop) :
+    Pre.shortconvStep ⟨1, 1, 2, 1⟩ 3 1 wA (fun _ => 1) asm witnessSrc (pDecl "W_h1") shortconvWNode gaussianEntries
+        (cUpdate fun N => ⌈N⌉₊ * 2) [(0, twoStep fun N => 2 * 2 * ⌈N⌉₊)] (fun N => 2 * 2 * ⌈N⌉₊) ∧
+      (pDecl "W_h1").MomentSat wA (fun _ => 1) gaussianEntries (cUpdate fun N => ⌈N⌉₊ * 2) ∧
+      twoStepCert.2.changed ∧
+      StepConc wA (fun _ => 1) asm witnessSrc gaussianEntries (twoStep fun N => 2 * 2 * ⌈N⌉₊) (.ok twoStepCert) ∧
+      shortconvWNode.missing (pDecl "W_h1") [twoStepCert] = none ∧
+      (shortconvWNode.certify (pDecl "W_h1") [twoStepCert]).isSome := by
+  refine ⟨⟨0, twoStep fun N => 2 * 2 * ⌈N⌉₊, Mlp2.width (-1/2), Mlp2.width (-1), "W_h1", fun _ => 2, fun _ => 2,
+    fun N => ⌈N⌉₊, fun _ => 2, seqLayout, scW0, rfl, (shortconv_witness asm).1,
     ⟨inferInstance, rfl, rfl, rfl, rfl, fun t ht N j _ => by simp at ht; subst ht; exact aestronglyMeasurable_const,
-      fun N hN _ => ⟨rfl, fun _ => aestronglyMeasurable_const, fun _ => aestronglyMeasurable_const,
-        integrable_const _, by simp [ms4]⟩⟩, rfl, fun _ => by simp, rfl, by simp, rfl, rfl, rfl⟩,
-    wUpdate_sat μ, rfl, unitStep4_conc μ, ?_, ?_⟩
-  · simp [StepNode.missing, StepNode.live, shortconvWNode, unitStepCert4, DCert.changed, wDecl]
-  · have hr : ((changeNode { kind := "shortconv", paramName := some "w", kernel := some one } [0]
-        (some ⟨some one, some (Mlp2.width (-1)), some (Mlp2.width (-1))⟩) {}).rule [unitStepCert4.val]).isSome := by
-      decide +kernel
-    simp [StepNode.certify, StepNode.rule, shortconvWNode, shortconvκΔ, Cert.m4e, wDecl, unitStepCert4, Node.fresh,
-      FOp.fresh, FOp.src, drawOf, drawTable]
-    exact hr
+      fun N _ _ => ⟨rfl, fun _ => aestronglyMeasurable_const⟩⟩, fun N hN _ => ?_, fun _ => le_rfl, rfl, rfl, rfl⟩,
+    cUpdate_sat _ _, rfl, twoStep_conc asm _ fun N hN => by have := (ceil_bounds hN).1; omega, ?_, ?_⟩
+  · have hNp : 0 < N := by linarith
+    have F := fac_coords (N ^ (-1/2 : ℝ)) (fun l => (0, l)) (show 0 < ⌈N⌉₊ * 2 by have := (ceil_bounds hN).1; omega)
+    refine ⟨fun l => (show Measurable fun ω : WΩ => N ^ (-1/2 : ℝ) * ω (0, l) by fun_prop).aestronglyMeasurable, F.2.1, F.2.2.trans_eq ?_⟩
+    rw [← Real.rpow_natCast, ← Real.rpow_mul hNp.le, val_wwidth]
+    norm_num
+  · simp [StepNode.missing, StepNode.live, shortconvWNode, shortconvWitness, shortconvWitnessOp, twoStepCert,
+      DCert.changed, pDecl]
+  · exact certify_isSome rfl
+      (by simp [shortconvWNode, Pre.shortconvκΔ, Cert.m4e, pDecl, twoStepCert, constCert]) (by decide +kernel)
 
 end witness
 

@@ -311,7 +311,7 @@ theorem measurable_linearExec {mΩ : MeasurableSpace Ω} {od d : ℝ → ℕ} {k
 theorem linearForward_init_kindSound {kind : String}
     (hkind : ∃ rs, Gen.forwardRules kind = some rs ∧ rs.forward = Gen.linearForward) (hdraw : drawOf kind = some .param)
     (C : LinearConsts) (gauss : Bool) : KindSound kind (freshGaussianLinear (Ω := Ω) C gauss) := by
-  intro A r _ asm S n μ ins od hk hpre cs c hcs hc
+  intro A r _ asm S n μ ins od hk hpre cs c hcs _ hc
   obtain ⟨d, v, σ, k, mu, g, kf, s, W, p, hd, hv, hp, hpn, hng, hf, hcoh, hexec, hκ, hlaw, hS, hμ, ha, hsLo,
     hkLo, hrows, hb⟩ := hpre
   have := hμ

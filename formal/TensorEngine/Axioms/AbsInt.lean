@@ -47,6 +47,8 @@ namespace TensorEngine
 #print axioms obl_linear_zero_init_identity_holds
 #print axioms obl_bias_zero_init_identity_holds
 #print axioms obl_spatial_transform_fixed_identity_holds
+#print axioms obl_mul_fourth_moment_identity_holds
+#print axioms obl_contract_self_diagonal_identity_holds
 #print axioms obl_identity_step_identity_holds
 #print axioms obl_reshape_step_identity_holds
 #print axioms obl_scale_step_identity_holds
@@ -58,5 +60,9 @@ namespace TensorEngine
 #print axioms obl_spatial_transform_step_identity_holds
 #print axioms obl_zero_step_identity_holds
 #print axioms obl_concat_step_identity_holds
+#print axioms obl_gain_step_identity_holds
+#print axioms obl_lerp_step_identity_holds
+#print axioms obl_lerp_det_step_identity_holds
+#print axioms obl_shortconv_step_identity_holds
 
 end TensorEngine

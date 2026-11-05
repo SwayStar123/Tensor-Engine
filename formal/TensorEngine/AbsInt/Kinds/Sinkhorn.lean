@@ -239,7 +239,7 @@ end sinkhorn
 theorem sinkhorn_kindSound (n iters : ℕ) (eps : ℝ) :
     KindSound "sinkhorn" (Pre.sinkhornFixed (Ω := Ω) n iters eps) := by
   intro A r hr asm S nd μ ins od hk ⟨z, B, ix, s, hd, hv, hng, hs, hs0, hn, heps, hB, hμ, hexec, hκ, hlaw⟩
-    cs c hcs hc
+    cs c hcs _ hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   have hv0 : val A r e = 0 := by rw [sinkhorn_rule_val hk hng hs he, hs0, neg_zero]
   simp only [hv, hexec, List.map_cons, List.map_nil]

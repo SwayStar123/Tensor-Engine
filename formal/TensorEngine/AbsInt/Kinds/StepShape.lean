@@ -105,12 +105,13 @@ theorem stepCertify_one {d : UpdateDecl} {μ : Measure Ω} {n : StepNode Ω} {j 
 theorem step_init {n : StepNode Ω} {μ : Measure Ω} {t : Tensor Ω} {od : ℝ → ℕ} {c0 : StepCert} {f : Exp}
     {ch : Option Exp × Option Exp × Option Exp × Option Exp}
     (hloc : n.toNode.LocalSound A r asm S μ ⟨[t.dim], [t.v0]⟩ od) (h0 : ConcF A r asm S μ t.dim t.v0 c0.1)
-    (hfr : n.fresh [c0.1] = true) (he : n.rule.rule [c0.val] = some (f, ch)) :
+    (hm : n.toNode.missingFact [c0.1] = none) (hfr : n.fresh [c0.1] = true)
+    (he : n.rule.rule [c0.val] = some (f, ch)) :
     ConcF A r asm S μ od (fun N ω => n.exec N ω [t.v0 N ω])
       (Cert.of f (n.κ [c0.1]) (n.stated ++ (c0.1.stated ++ c0.2.stated)).eraseDups (n.law [c0.1])
         (n.deps [c0.1])) := by
   have hf : (forwardNode n.op.op n.op.inputs n.op.p n.op.ctx).rule [c0.1.exp] = some f := (changeNode_some he).1
-  have h := hloc [c0.1] _ (List.Forall₂.cons h0 List.Forall₂.nil)
+  have h := hloc [c0.1] _ (List.Forall₂.cons h0 List.Forall₂.nil) hm
     (by simp only [Node.certify, Node.rule, List.map_cons, List.map_nil, hfr, ↓reduceIte]; rw [hf]; rfl)
   have hw : ∀ (hasm : ∀ s ∈ (n.stated ++ (c0.1.stated ++ c0.2.stated)).eraseDups, asm s),
       ∀ s ∈ (n.stated ++ [c0.1].flatMap (·.stated)).eraseDups, asm s := fun hasm s hs => hasm s (by
@@ -264,7 +265,8 @@ theorem identity_stepKindSound (k : String) (hf : ∃ rs, Gen.forwardRules k = s
     StepKindSound k (Pre.identityStep (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (identity_kindSound k hf A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (identity_kindSound k hf A r hr asm S n.toNode μ _ od hkind hpre)
+    h0 (StepNode.missing_init hm) hfr he
   obtain ⟨dd, v, hdd, hv, -, hexec, -, -, hod⟩ := hpre
   cases hdd
   subst hod
@@ -286,7 +288,8 @@ theorem sum_range_reindex {m n : ℕ} (σ : Fin m → Fin n) (hσ : Function.Bij
 theorem reshape_stepKindSound : StepKindSound "reshape" (Pre.reshapeStep (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (reshape_kindSound A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (reshape_kindSound A r hr asm S n.toNode μ _ od hkind hpre)
+    h0 (StepNode.missing_init hm) hfr he
   obtain ⟨dd, v, hd, hv, -, σ, hσ, hexec, -, -⟩ := hpre
   cases hd
   have hbij : ∀ N, od N = t.dim N := fun N => by simpa using Fintype.card_congr (Equiv.ofBijective _ (hσ N))
@@ -322,7 +325,8 @@ theorem scale_stepKindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) :
     StepKindSound "scale" (Pre.scaleStep kf cHi cLo N0 (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord0, he, hfr, hkΔ, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (scale_kindSound kf cHi cLo N0 A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (scale_kindSound kf cHi cLo N0 A r hr asm S n.toNode μ _ od hkind hpre)
+    h0 (StepNode.missing_init hm) hfr he
   obtain ⟨dd, v, kx, hd, hv, -, hf, hexec, -, -, hod, hcLo, hk⟩ := hpre
   cases hd
   subst hod

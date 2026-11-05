@@ -24,14 +24,21 @@ def StepNode.live (n : StepNode Ω) : Option String :=
 /-- The engine's change rule for the node (`changeNode`: forward max and channels' maxes). -/
 def StepNode.rule (n : StepNode Ω) : VNode ChangeVal := changeNode n.op.op n.op.inputs n.op.p n.op.ctx
 
-/-- The first moment the node's change transfer needs that is missing (`none`: all present): every changed input's
-    certificate is of order `needs` (an unchanged one is zero beyond its threshold), and a live parameter's update is
-    declared at order `needs` with the engine's update exponent (`mu`). -/
+/-- The first fact the node's transfer needs that is missing (`none`: all present): the init node's
+    (`Node.missingFact` on the inputs' init certificates), every changed input's certificate of order `needs` (an
+    unchanged one is zero beyond its threshold), and a live parameter's update declared at order `needs` with the
+    engine's update exponent (`mu`). -/
 def StepNode.missing (d : UpdateDecl) (n : StepNode Ω) (cs : List StepCert) : Option String :=
+  (n.toNode.missingFact (cs.map (·.1))).or <|
   if cs.any fun c => c.2.changed && c.2.order != n.needs then some s!"{n.op.op.kind}: moment {n.needs} of an input"
   else n.live.bind fun p => match d.moment p n.needs with
     | some (e, _) => if n.op.p.bind (·.mu) = some e then none else some s!"the declared update of {p} is not mu"
     | none => some s!"moment {n.needs} of the update of {p}"
+
+/-- With no fact missing at step t, none is missing at init. -/
+theorem StepNode.missing_init {d : UpdateDecl} {n : StepNode Ω} {cs : List StepCert} (h : n.missing d cs = none) :
+    n.toNode.missingFact (cs.map (·.1)) = none :=
+  (Option.or_eq_none_iff.mp h).1
 
 /-- Whether the transfer asks for a lower change constant (the kind's constants `κΔ` decide whether there is one):
     one change contribution, or changed inputs alone whose every pair's cross term is declared. -/

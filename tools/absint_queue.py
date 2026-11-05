@@ -87,14 +87,6 @@ INIT: tuple[Open, ...] = (
           "s² n' E ms(x') ≤ C_k N^(2β); d ∈ [c_d, C_d] N^size, factor² ∈ [k_lo, k_hi] N^(2κ).",
           "[k₋ k_lo c_d c_q c_k, k₊ k_hi C_d C_q C_k].", "CONTRACT_INIT_FORWARD",
           "contract_init_forward_gaussian contract_init_forward_identity_holds", needs="correlated"),
-    _init("contract_self_diagonal", "contract",
-          "Both operands the same input x (contract(a, a)) over d coordinates, factor f; the input's effective m4 M "
-          "(its m4, or 3 T⁺ hi_x from its gmix).",
-          "The diagonal S_qq = f d ms(x_q) has E mean_q S_qq² ∈ [f² d² lo_x² N^(4ξ), f² d² M N^(4ξ)] ((E ms x)² ≤ "
-          "E mean_q ms(x_q)² ≤ E dmom_4(x), Jensen within and across positions); under ms over the T×T scores, upper "
-          "only: E ms(S) ≤ f² d² M N^(4ξ) (|S_qq'|² ≤ f² ‖x_q‖² ‖x_q'‖², so ms(S) ≤ f² d² ms(x)² ≤ f² d² "
-          "dmom_4(x)).", "CONTRACT_SELF_DIAGONAL",
-          "contract_self_diagonal_identity_holds contract_self_lower_identity_holds"),
     _init("contract_coherent", "contract",
           "Operands with a coherent init component, not the same input: their deps overlap through a shared "
           "projection W (iid N(0, s²)), E‖x‖² = E‖x'‖² = n, E⟨x, x'⟩ = ρn, ρ ∈ [ρ₀, 1].",
@@ -185,11 +177,6 @@ INIT: tuple[Open, ...] = (
     _init("mul_independent", "mul",
           "a, b with disjoint deps (a ⫫ b), per-entry second moments equal within each tensor; Ops.mulElem.",
           "Exact: [lo_a lo_b, hi_a hi_b].", "MUL_FORWARD", "mul_forward_identity_holds", needs="per_entry"),
-    _init("mul_fourth_moment", "mul",
-          "Ops.mulElem of a, b of one size, any joint law; both inputs' effective m4 M_a, M_b (each its m4, or "
-          "3 T⁺ hi from its gmix).",
-          "Upper only: hi = √(M_a M_b) (E a_i² b_i² ≤ √(E a_i⁴ E b_i⁴) per entry, then Cauchy–Schwarz over the "
-          "entries).", "MUL_FORWARD"),
     _init("mul_conditional", "mul",
           "Given G, a_i ⫫ b_i, E[a_i²|G] = A, E[b_i²|G] = B, k₋ E A E B ≤ E[AB] ≤ k₊ E A E B (GLU: G = σ(u), k₋ = 1, "
           "k₊ = E‖u‖⁴/(E‖u‖²)²).",
@@ -403,26 +390,6 @@ STEP: tuple[Open, ...] = (
           "lo_dom/4 beyond the width where every other term's hi N^(2e) ≤ lo_dom N^(2e_dom)/4, or c₀ lo under the "
           "cross-Gram; otherwise UNKNOWN.", "MUL_DELTA", "mul_delta_identity_holds",
           needs="change_law"),
-    _step("gain_step", "gain",
-          "The three terms of GAIN_DELTA: w0 deterministic with w0² ≤ w_hi N^(2σ), E dmom_4(v) ≤ M_v⁴ N^(4 e_v) for "
-          f"U_w (its declared update moment), Δx (the input's change certificate at the node's order 4) and x0 (from "
-          f"{_INIT4}).",
-          "Upper, order 2: 3(w_hi M_Δx² + M_U² M_x² + M_U² M_Δx²).", "GAIN_DELTA", "gain_delta_identity_holds"),
-    _step("lerp_step", "lerp",
-          "The 7 terms of LERP_DELTA, E dmom_4(v) ≤ M_v⁴ N^(4 e_v) for U_w (its declared update moment), w0 (the "
-          "node's own init draw, mean zero, E w0⁴ ≤ C_w N^(4σ); Gaussian of variance s² ≤ s_hi N^(2σ): C_w = "
-          "3 s_hi²), Δa, Δb (the inputs' change "
-          f"certificates at the node's order 4) and a, b (from {_INIT4}).",
-          "Upper, order 2: 7 Σ of the terms' E ms bounds (M² products).", "LERP_DELTA", "lerp_delta_identity_holds"),
-    _step("shortconv_step", "shortconv",
-          "The short convolution's change: U_taps on the init window, the init taps on the window's change, and "
-          "U_taps on the window's change (3 acting parts), K fixed, order 4 on U_taps (its declared update moment), "
-          "the init taps W0 (the node's own draw, E w⁴ ≤ C_w N^(4σ); Gaussian of variance s² ≤ s_hi N^(2σ): "
-          "C_w = 3 s_hi²), Δx (the input's change "
-          f"certificate at the node's order 4) and x0 (from {_INIT4}).",
-          "Upper, order 2: 3K² Σ of the parts' M² products (Cauchy–Schwarz over the K taps, then over draw × "
-          "entries: K² per part; K equal tap updates on a constant input attain K² u²).", "SHORTCONV_WINDOW",
-          "shortconv_window_identity_holds"),
     _step("norm_step_upper", "norm",
           "Lower-tail witness P(ms(x) < θ E ms x) ≤ δ(θ), U_g of order 2, eps dominated (eps ≤ lo_x N^(2ξ)/2), "
           "g² ≤ g_hi N^(2γ).",

@@ -216,7 +216,7 @@ theorem sat_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : SatMoments fn) (n :
 
 /-- **`act` nonzero at 0 is sound at init** (`Pre.satExec w`). -/
 theorem sat_kindSound {fn : String} (w : SatMoments fn) : KindSound "act" (satExec (Ω := Ω) w) := by
-  intro A r hr asm S n μ ins od hk ⟨d, x, hd, hx, hng, hfn, hexec, hκ, hlaw, hod, hμ, hpos⟩ cs c hcs hc
+  intro A r hr asm S n μ ins od hk ⟨d, x, hd, hx, hng, hfn, hexec, hκ, hlaw, hod, hμ, hpos⟩ cs c hcs _ hc
   subst od
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hx hcs hc
   have hout : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω i => w.φ (x N ω i) := by
@@ -384,7 +384,7 @@ theorem satExec_witness {fn : String} (w : SatMoments fn) (A : Finset String) (r
       satExec w A r asm S n (Measure.infinitePi fun _ => gaussianReal 0 1) ins od) ∧
     ∀ c : Cert, c.law.gmix.isSome → (satκ w [c]).2.1 = some w.lo ∧ 0 < w.lo :=
   ⟨⟨⟨⟨{ kind := "act", fn := fn }, [0], none, {}⟩, fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i), satκ w,
-    fun _ => {}⟩, ⟨[fun N => ⌈N⌉₊], [fun _ ω i => ω i]⟩, fun N => ⌈N⌉₊, rfl, _, _, rfl, rfl, rfl, rfl, rfl,
+    fun _ => {}, fun _ => none⟩, ⟨[fun N => ⌈N⌉₊], [fun _ ω i => ω i]⟩, fun N => ⌈N⌉₊, rfl, _, _, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, rfl, inferInstance, fun N hN => Nat.ceil_pos.mpr (by linarith)⟩,
     fun c hc => ⟨by obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp hc; simp [satκ, hT], w.lo_pos⟩⟩
 
