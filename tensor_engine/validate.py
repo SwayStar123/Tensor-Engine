@@ -116,18 +116,26 @@ FAR = 5.0
 
 
 def _far(slopes) -> np.ndarray:
-    """Which slopes are far out (`FAR`; none if the median absolute deviation is 0); fewer than half of them."""
+    """Which slopes are far out (`FAR`; none if the median absolute deviation is 0); fewer than half of them. A partial
+    re-selection whose jump sits near the threshold (granularity / Muon's `moe`, `res`) is cut in some samples and not
+    in others: bootstraps of those measured slopes fail the fast gate at 0.08-0.11 against a nominal 0.05."""
     med = np.median(slopes)
     scale = FAR * np.median(np.abs(slopes - med)) / 0.6745
     return np.abs(slopes - med) > scale if scale > 0 else np.zeros(len(slopes), dtype=bool)
 
 
-def far_side(stated: Sequence[Stated]) -> str | None:
-    """The side a derivation's stated assumptions open the untrimmed mean on (`Stated.far_seeds`): None, no trim."""
-    sides = {s.far_seeds for s in stated if s.far_seeds is not None}
-    if len(sides) > 1:
-        raise ValueError(f"stated assumptions jump seeds' slopes to both sides: {sorted(sides)}")
-    return next(iter(sides), None)
+def far_reach(graph) -> dict[str, str]:
+    """The tensors whose change a primitive's far-seed mechanism (`Stated.far_seeds`) reaches, with the side it opens
+    the untrimmed mean on: its op's output and everything computed from it (propagated as `bounds._rank_one_lift`)."""
+    reached = {}
+    for op in graph.ops:
+        sides = ({s.far_seeds for s in of(op).assumes if s.far_seeds is not None}
+                 | {reached[t.name] for t in op.inputs if t.name in reached})
+        if len(sides) > 1:
+            raise ValueError(f"{op.output.name}: far seeds jumped to both sides: {sorted(sides)}")
+        if sides:
+            reached[op.output.name] = sides.pop()
+    return reached
 
 
 @dataclass(frozen=True)
@@ -205,22 +213,24 @@ class Check:
 
     def margin(self, level: float, seeds: int | None = None) -> float:
         """k se at ``seeds`` (default: the check's, trimmed in the same proportion), k the Student-t quantile at
-        ``level`` with h - 1 degrees of freedom (h the seeds kept, `fit`), one-sided for a bound or a deviation."""
+        ``level`` with h - 1 degrees of freedom (h the seeds kept, `fit`), one-sided for a bound or a deviation; a
+        trimmed check spends half of ``level`` here, half on its untrimmed mean (`raw_failure`)."""
         n = seeds or self.seeds
         if n < 2:
             raise ValueError(f"{self.quantity} {self.name}: fewer than two seeds give no standard error, so no gate")
         kept = n - min(round(self.cut * n / self.seeds), n - 2)
-        k = float(stats.t.ppf(1 - level / (1 if self.side else 2), kept - 1))
+        share = level / (2 if self.cut else 1)
+        k = float(stats.t.ppf(1 - share / (1 if self.side else 2), kept - 1))
         return k * self.se * math.sqrt((self.seeds - self.cut) / kept)
 
     def raw_failure(self, allowance: float, level: float) -> str | None:
         """Why a trimmed check's untrimmed mean fails on the side its far seeds do not explain (`far`): beyond the
-        band's edge there by k raw se, k one-sided with S - 1 degrees of freedom; None if it passes or nothing was
-        trimmed. Not part of the power rule."""
+        band's edge there by k raw se, k one-sided at half ``level`` (`margin` spends the other) with S - 1 degrees of
+        freedom; None if it passes or nothing was trimmed. Not part of the power rule."""
         if not self.cut:
             return None
         low, high = self.band(allowance)
-        k = float(stats.t.ppf(1 - level, self.seeds - 1)) * self.raw_se
+        k = float(stats.t.ppf(1 - level / 2, self.seeds - 1)) * self.raw_se
         error = self.raw - self.engine
         if (self.far == LOWER and error < low - k) or (self.far == UPPER and error > high + k):
             return f"{self}: untrimmed mean {self.raw:+.2f} (se {self.raw_se:.3f}) past the side far seeds explain"
@@ -272,9 +282,11 @@ class Check:
 def gate(checks: Sequence[Check], allowance: float) -> tuple[list[str], list[str]]:
     """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not), and, of the others, the
     underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds the power
-    rule needs; k from ERROR_RATE split over the checks. Far seeds are trimmed (`fit`); their full mean is gated in the
-    slow tier (`full_mean_gate`: tests/test_conformance.py::test_routed_full_mean, tests/test_routing.py::
-    test_granularity_full_mean)."""
+    rule needs; k from ERROR_RATE split over the checks (a trimmed check's share split again with its untrimmed mean:
+    `Check.margin`). An upper bound's floor is a second one-sided test at the same share on the other side, so a run
+    fails some correct check at most at ERROR_RATE (1 + its share of floored checks). Far seeds are trimmed (`fit`);
+    their full mean is gated in the slow tier, a separate family (`full_mean_gate`:
+    tests/test_conformance.py::test_routed_full_mean, tests/test_routing.py::test_granularity_full_mean)."""
     level = ERROR_RATE / max(len(checks), 1)
     failing, underpowered = [], []
     for c in checks:
@@ -300,7 +312,7 @@ def _studentised(slopes: np.ndarray, resamples: int) -> np.ndarray:
 
 def full_mean_gate(checks: Sequence[Check], allowance: float,
                    resamples: int = FULL_MEAN_RESAMPLES) -> tuple[list[str], list[str]]:
-    """The slow tier's gate on the full (untrimmed) mean of the checks whose derivation states far seeds (`far`;
+    """The slow tier's gate on the full (untrimmed) mean of the checks a far-seed mechanism reaches (`far_reach`;
     `Check.slopes`), which the fast gate (`gate`) trims: failing beyond the band (`Check.band`) by a bootstrap-t
     interval at ERROR_RATE over the run's checks (one tail on a one-sided gate), and, of the others, the underpowered
     ones (an interval side above the allowance) with the seeds that bring it within at this spread. Bootstrap-t, not
@@ -667,7 +679,7 @@ def seed_slopes(x, seeds, power: int) -> np.ndarray:
 
 
 def fit(x, seeds, power: int, far: str | None = None) -> Fit:
-    """The seeds' slopes' (`seed_slopes`) mean with its standard error; with ``far`` (`far_side`), over the seeds whose
+    """The seeds' slopes' (`seed_slopes`) mean with its standard error; with ``far`` (`far_reach`), over the seeds whose
     slope is not far out (`FAR`), on either side. NaN standard errors below two seeds."""
     slopes = seed_slopes(x, seeds, power)
     raw = float(slopes.mean())
@@ -695,7 +707,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, exec
     x = np.array(executed.x)
     structural_zero = _structural_zeros(graph)
     one_sided = bounds(d, grads, axis, executed.first_one_use_step)
-    far = far_side(d.stated)
+    reach = far_reach(graph)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -713,6 +725,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, exec
             raise ValueError(f"{quantity} {name}: unexpected zero RMS {ys} along {axis}")
         if any(y == 0 for v in seeds for y in v):
             raise ValueError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: {seeds} along {axis}")
+        far = reach.get(name) if quantity == "delta" else None
         f = fit(x, seeds, _POWER.get(quantity, 1), far)
         slopes = () if far is None else tuple(seed_slopes(x, seeds, _POWER.get(quantity, 1)))
         if not math.isfinite(f.slope):
