@@ -6,13 +6,13 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-05 — The slow tier gates routed changes' full mean by a bootstrap-t interval
 
 The trimmed gate cannot see a re-selection share that grows (40% of seeds at +2 passes it). The slow tier now gates the
-untrimmed mean of every routed run (route, feature_softmax, granularity; `validate.full_mean_gate`) two-sided at the
-run's Bonferroni level by a bootstrap-t interval, 20000 resamples, at 268 seeds (its power rule: 214 on route experts /
-Muon). Bootstrap-t over the percentile interval: at 128 seeds and 0.05/61 it fired 0.0013 (MoE law) and 0.0007
-(Gaussian), the percentile 0.0016 and 0.0009. At 268 seeds, nominal 0.05, the band's two edges together: Gaussian
-0.056, MoE law 0.046 (3000 runs each); at 0.05/61 (nominal 0.0008) 0.0007 and 0.0011 (8000 runs). Power at
-0.05/61: 40% of seeds at +2 1.00, 20% at +2 0.47, the measured share
-doubled (+0.34, just beyond the allowance) 0.02. The ten routed runs pass, powered; they add ~24 CPU-minutes.
+untrimmed mean of the changes a re-selection reaches (route, feature_softmax, granularity; five per run;
+`validate.full_mean_gate`) two-sided at 0.05 over those checks by a bootstrap-t interval, 50 draws beyond each tail,
+at 268 seeds (its power rule: 214 on route experts / Muon). Bootstrap-t over the percentile interval: at 128 seeds and
+0.05/61 it fired 0.0013 (MoE law) and 0.0007 (Gaussian), the percentile 0.0016 and 0.0009. At 268 seeds, the band's
+two edges together: nominal 0.05, Gaussian 0.056, MoE law 0.046 (3000 runs); 0.05/5 (nominal 0.01), 0.0080 and 0.0096
+(5000 runs); 0.05/61, 0.0007 and 0.0011 (8000 runs). Power at 0.05/5: 40% of seeds at +2 1.00, 20% at +2 0.78, the
+measured share doubled (+0.34, just beyond the allowance) 0.12. The ten routed runs add ~7-24 CPU-minutes.
 
 ## 2026-11-05 — Far seeds trimmed where re-selection is stated
 

@@ -450,15 +450,15 @@ def _check(measured, se=0.01, side=None, expected=None, floor=None):
 
 def test_the_gate_is_the_allowance_plus_k_standard_errors():
     """k is the two-sided Student-t quantile at ERROR_RATE over the run's checks, with h - 1 degrees of freedom (h the
-    seeds kept: all 21, or 13 with 8 far seeds trimmed, which spends half the level, the other half on its untrimmed
-    mean, one-sided from below with 20 degrees of freedom): a slope just inside allowance + k se passes, just outside
-    fails, on either side."""
-    for cut, df, share in ((0, 20, 1.0), (8, 12, 0.5)):
+    seeds kept: all 21, or 13 with 8 far seeds trimmed); a check with a far side spends half the level, trimmed or not,
+    the other half on its untrimmed mean, one-sided from below with 20 degrees of freedom: a slope just inside
+    allowance + k se passes, just outside fails, on either side."""
+    for cut, far, df, share in ((0, None, 20, 1.0), (0, LOWER, 20, 0.5), (8, LOWER, 12, 0.5)):
         k = stats.t.ppf(1 - share * validate.ERROR_RATE / 2, df)
         for sign in (1, -1):
-            assert off([replace(_check(sign * (0.15 + k * 0.01 - 1e-3)), cut=cut, raw=0.0, raw_se=0.01, far=LOWER)],
+            assert off([replace(_check(sign * (0.15 + k * 0.01 - 1e-3)), cut=cut, raw=0.0, raw_se=0.01, far=far)],
                        0.15) == []
-            assert off([replace(_check(sign * (0.15 + k * 0.01 + 1e-3)), cut=cut, raw=0.0, raw_se=0.01, far=LOWER)],
+            assert off([replace(_check(sign * (0.15 + k * 0.01 + 1e-3)), cut=cut, raw=0.0, raw_se=0.01, far=far)],
                        0.15) != []
     k = stats.t.ppf(1 - validate.ERROR_RATE / 2, 20)
     for error, fails in ((-(0.15 + k * 0.01) + 1e-3, False), (-(0.15 + k * 0.01) - 1e-3, True), (5.0, False)):
@@ -617,18 +617,17 @@ def test_only_the_changes_a_stated_far_seed_mechanism_reaches_are_trimmed(monkey
     routed output and everything computed from it, not the router or the experts before it; an MLP states nothing, so
     its far seeds count. Two mechanisms meeting on opposite sides refuse."""
     from tensor_engine.primitives.route import moe_block
-    graph = moe_block("sqrt_softplus", shared_act="softplus")
-    assert validate.far_reach(graph) == dict.fromkeys(("routed", "moe", "res", "ln_f", "unembed"), LOWER)
-    assert validate.far_reach(mlp()) == {}
+    d = derive_for(moe_block("sqrt_softplus", shared_act="softplus"), MUON)
+    assert validate.far_reach(d) == dict.fromkeys(("routed", "moe", "res", "ln_f", "unembed"), LOWER)
+    assert validate.far_reach(derive_for(mlp(), ADAM)) == {}
     real = validate.of
 
-    def flipped(op):            # the residual add states far seeds jumping down
-        if op.output.name != "res":
-            return real(op)
-        return type("P", (), {"assumes": (replace(_stated("down"), far_seeds=UPPER),)})()
-    monkeypatch.setattr(validate, "of", flipped)
+    class Down:                 # the residual add states far seeds jumping down
+        def stated(self, op, assumptions=None):
+            return (replace(_stated("down"), far_seeds=UPPER),)
+    monkeypatch.setattr(validate, "of", lambda op: Down() if op.output.name == "res" else real(op))
     with pytest.raises(ValueError, match="both sides"):
-        validate.far_reach(graph)
+        validate.far_reach(d)
 
 
 def _stated(name):
@@ -662,40 +661,42 @@ def _jumps(rng, runs, seeds, mix):
 MOE = {2.0: 0.17, -2.0: 0.03}
 
 
-def _full_mean_fires(slopes, checks=1, resamples=validate.FULL_MEAN_RESAMPLES) -> bool:
-    """Whether `full_mean_gate` fails a run of ``checks`` checks (the Bonferroni count) whose first, engine 0 with a
-    stated far side, has per-seed slopes ``slopes``, at the MoE cases' allowance."""
-    c = Check("delta", "x", 0.0, 0.0, 0.01, len(slopes), far=LOWER, slopes=tuple(slopes))
-    filler = [Check("delta", "y", 0.0, 0.0, 0.01, 2)] * (checks - 1)
-    return bool(full_mean_gate([c, *filler], validate.SMALL_SIZES, resamples)[0])
+def _full_mean_fires(slopes, gated=1) -> bool:
+    """Whether `full_mean_gate`, over ``gated`` checks with a stated far side (engine 0; the others' slopes Gaussian at
+    0), fails the first, whose per-seed slopes are ``slopes``, at the MoE cases' allowance."""
+    rng = np.random.default_rng(0)
+    checks = [Check("delta", f"x{i}", 0.0, 0.0, 0.01, len(slopes), far=LOWER,
+                    slopes=tuple(slopes if i == 0 else rng.normal(0.0, 0.05, len(slopes)))) for i in range(gated)]
+    return any(f.startswith("delta   x0 ") for f in full_mean_gate(checks, validate.SMALL_SIZES)[0])
 
 
 @pytest.mark.parametrize("mix", [{}, MOE], ids=["gaussian", "moe"])
 def test_the_full_mean_gate_holds_its_error_rate_at_the_band_edges(mix):
     """`full_mean_gate`'s bootstrap-t calibration at FULL_MEAN_SEEDS, at ERROR_RATE (one check): slopes whose full mean
     sits on either edge of the band (engine +- the allowance) fail at about ERROR_RATE / 2 each, on a Gaussian and on
-    the measured MoE law (2000 resamples here, 400 runs per edge)."""
+    the measured MoE law (400 runs per edge)."""
     rng = np.random.default_rng(3)
     centre = _jumps(rng, 1, 4_000_000, mix).mean()
-    rate = sum(np.mean([_full_mean_fires(s + edge - centre, resamples=2000)
+    rate = sum(np.mean([_full_mean_fires(s + edge - centre)
                         for s in _jumps(rng, 400, FULL_MEAN_SEEDS, mix)]) for edge in (-0.25, 0.25))
     assert 0.025 < rate < 0.075, rate
 
 
 def test_the_full_mean_gate_sees_the_switching_the_trimmed_gate_cuts():
     """A switching shift on the side re-selection explains, 40% of the seeds at +2 (full mean +0.8): the trimmed gate
-    (`fit` with a stated far side) passes every run, the full-mean gate at a 61-check run's level (FULL_MEAN_SEEDS)
-    fails every one."""
+    (`fit` with a stated far side) passes every run, the full-mean gate at the level of a run gating five changes (an
+    MoE block's: `far_reach`), at FULL_MEAN_SEEDS, fails every one."""
     runs = _jumps(np.random.default_rng(4), 30, FULL_MEAN_SEEDS, {2.0: 0.4})
     assert _fires(runs, validate.SMALL_SIZES) == 0.0
-    assert all(_full_mean_fires(s, checks=61) for s in runs)
+    assert all(_full_mean_fires(s, gated=5) for s in runs)
 
 
-@pytest.mark.parametrize("mix,rate", [({}, (0.04, 0.06)), (MOE, (0.02, 0.04))], ids=["gaussian", "moe"])
+@pytest.mark.parametrize("mix,rate", [({}, (0.03, 0.05)), (MOE, (0.02, 0.04))], ids=["gaussian", "moe"])
 def test_the_gate_holds_its_error_rate_and_sees_half_a_unit(mix, rate):
     """Calibration of the gate with a stated far side, centred at the bulk's value (0, the jumps' trimmed seeds' law):
-    false alarms at ERROR_RATE (allowance 0) on a Gaussian (nothing far: the plain t, at the level) and on the measured
-    MoE law (the trimmed mean at half the level; the untrimmed half unspent, the law's full mean above the bulk), and
+    false alarms at ERROR_RATE (allowance 0), the level split between the trimmed and the untrimmed mean, on a Gaussian
+    (nothing far: the two coincide, so the union stays under the level) and on the measured MoE law (the untrimmed
+    half unspent: the law's full mean is above the bulk), and
     power against a +-0.5 shift at the MoE cases' allowance, at 16 and 48 seeds."""
     rng = np.random.default_rng(1)
     for seeds in (16, 48):
