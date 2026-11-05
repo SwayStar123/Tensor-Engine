@@ -4,19 +4,20 @@ import math
 from collections import defaultdict
 
 from tensor_engine.calculus import ADAM, MUON
-from tensor_engine.primitives.depth_read import ATTNRES_BASE, _deviations, attnres_graph
+from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, _deviations, attnres_graph
 from tensor_engine.validate import conformance
 
 
+def selected():
+    """The changes the AttnRes case expects to deviate along depth (`depth_read._deviations`)."""
+    return {d.name for d in _deviations(("depth",), dict(ATTNRES_KWARGS)) if d.quantity == "delta"}
+
+
 def _errors(graph, optimizer, step, seed):
-    checks = conformance(
-        graph, optimizer, "depth", ratios=(1, 2, 4), base=dict(ATTNRES_BASE),
-        base_depth={"stack": 2}, batch=4, seq=16, seeds=1, seed_offset=seed,
-        gradient_scale="init", step=step,
-    )
-    selected = {d.name for d in _deviations(("depth",), {}) if d.quantity == "delta"}
-    return {check.name: check.error for check in checks
-            if check.quantity == "delta" and check.name in selected}
+    kwargs = {**dict(ATTNRES_KWARGS), "seeds": 1}
+    checks = conformance(graph, optimizer, "depth", ratios=(1, 2, 4), seed_offset=seed, step=step, **kwargs)
+    names = selected()
+    return {check.name: check.error for check in checks if check.quantity == "delta" and check.name in names}
 
 
 def calibrated_changes(target, null):

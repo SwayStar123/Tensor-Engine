@@ -185,11 +185,13 @@ class HyperResidual(Primitive):
                             if gradient_formed(op, d, i))
 
     def unattained_inputs(self, op, claim, graph):
-        """claims.COEFFICIENT_GRADIENT is not known attained for the mixing's gradient (its `unattained`), read as a
-        bound wherever the streams start; the write's reads the branch, not a copy."""
-        if claim.name == COEFFICIENT_GRADIENT.name:
-            return frozenset({1})
-        return super().unattained_inputs(op, claim, graph)
+        """claims.COEFFICIENT_GRADIENT is not known attained for the mixing's gradient where the streams start as copies
+        of one input (its `unattained`); the write's reads the branch, not a copy."""
+        from .. import copies
+        if claim.name != COEFFICIENT_GRADIENT.name:
+            return super().unattained_inputs(op, claim, graph)
+        starts = copies.exact_axes(graph).get(op.attrs["stream"], frozenset())
+        return frozenset({1}) if op.attrs["copy_axis"].name in starts else frozenset()
 
     def copy_flow(self, op, copies):
         """Identical streams stay identical when the mixing's columns sum to one and keep that if the
@@ -380,14 +382,16 @@ class HyperResidual(Primitive):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
-        # the mixing's gradients (its own, claims.COEFFICIENT_GRADIENT, and its logits', the Sinkhorn bound) and the
-        # copies' first-step changes rest on unattained claims: derived upper bounds (`bounds`), not listed
+        # the mixing's gradients (its own, claims.COEFFICIENT_GRADIENT: Cauchy-Schwarz plus a measured L^-1/2; its
+        # logits', the Sinkhorn bound) and the copies' first-step changes rest on unattained claims: upper bounds
+        # `bounds` reads off them, not listed
         read = "first order in copy deviation, which the bound keeps: measured above it along depth"
-        deficit = "first-step copy deficit (Adam -0.31, Muon -0.06). Cap: measured, rounded up to a tenth, not derived"
+        deficit = ("first-step copy deficit (Adam -0.31, -0.30 at held-out seeds; Muon -0.06). Its cap is a regression "
+                   "tripwire at the measured size, not a bound")
         deviations = tuple(Deviation(q, name, "lower", read, axis="depth")
                            for q, name in (("grad", "A"), *((q, name) for q in ("grad", "param")
                                                             for name in ("W_pre", "S_pre"))))
-        deviations += (Deviation("delta", "W_res", "upper", deficit, axis="width", cap=0.4),)
+        deviations += (Deviation("delta", "W_res", "upper", deficit, axis="width", cap=COPY_DEFICIT_CAP),)
         return ConformanceCase(graph=conformance_graph, allowance=SMALL_SIZES, axes=("width", "depth"),
                                optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),
@@ -395,6 +399,11 @@ class HyperResidual(Primitive):
                                        ("seeds", powered_seeds(36)), ("gradient_scale", "init"),
                                        ("init_independent_of", ())),
                                deviations=lambda: deviations)
+
+
+# the copy deficit's cap (`validate.Deviation`: a tripwire): its size at held-out seeds (1000+) and the gate's, rounded
+# up to a tenth
+COPY_DEFICIT_CAP = 0.4
 
 
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0) -> Graph:

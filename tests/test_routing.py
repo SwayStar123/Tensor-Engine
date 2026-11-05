@@ -1063,15 +1063,17 @@ def test_traced_param_groups_step_each_member():
 # seeds giving every check of a granularity run k se within the allowance (`validate.off`'s power rule), per optimizer
 GRANULARITY_SEEDS = {ADAM: powered_seeds(39), MUON: powered_seeds(31)}
 EXPERT_CHANGE = ("an open deviation along granularity, not covered by the theory: the routed output measures below "
-                 "the engine's exponent 0 (Adam 0.38, Muon 0.94), and under Muon the experts' changes (0.28-0.62), as "
-                 "at 8x the positions per step (so not the rank regime); Muon's MoE output and residual follow (0.36-"
-                 "0.38 in the seeds without a re-selection, `route.FIXED_SELECTION`). Caps: measured, rounded up to a "
-                 "tenth, not derived")
+                 "the engine's exponent 0 (Adam 0.26-0.38, Muon 0.93), and under Muon the experts' changes "
+                 "(0.28-0.62), as at 8x the positions per step (so not the rank regime); Muon's MoE output and "
+                 "residual follow (0.36-0.39 in the seeds without a re-selection, `route.FIXED_SELECTION`). Its caps "
+                 "are regression tripwires at the measured sizes, not bounds")
+# the caps (`validate.Deviation`: tripwires): each size at held-out seeds (1000+) and the gate's, rounded up to a tenth
+ADAM_ROUTED_CAP = 0.4
+MUON_EXPERT_CAPS = {"routed": 1.0, "gate": 0.3, "glu": 0.6, "W_down": 0.7, "moe": 0.4, "res": 0.4}
 # the deviations along granularity, Adam's (the routed change) and Muon's
-GRANULARITY_DEVIATIONS = (Deviation("delta", "routed", UPPER, EXPERT_CHANGE, cap=0.4),)
+GRANULARITY_DEVIATIONS = (Deviation("delta", "routed", UPPER, EXPERT_CHANGE, cap=ADAM_ROUTED_CAP),)
 MUON_GRANULARITY_DEVIATIONS = (*(Deviation("delta", name, UPPER, EXPERT_CHANGE, cap=cap)
-                                 for name, cap in (("routed", 1.0), ("gate", 0.3), ("glu", 0.6), ("W_down", 0.7),
-                                                   ("moe", 0.4), ("res", 0.4))),
+                                 for name, cap in MUON_EXPERT_CAPS.items()),
                                Deviation("delta", "scores", LOWER, ROUTER_RANK, rests_on=FLAT_SPECTRUM,
                                          cap=ROUTER_RANK_CAP))
 

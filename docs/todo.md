@@ -32,9 +32,15 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
    - Finite-width terms `predicted_rms` omits, derived only in tests/test_executor.py: keys and values sharing their
      input (`_shared_input_ms`); a tied head's own logit under the final norm's spread (`_own_row_approx`, approximate:
      its floor is master's 0.95).
-   - Measured, capped deviations (no derived size): MoE switching, member change and the router's Muon rank
-     (`route.ROUTER_RANK`: derive it through `calculus.read_rank` once #111 lands), granularity's expert changes,
-     AttnRes's first-step transient, the copy deficit. `Stated.rank_one_lift` is declared, not derived.
+   - Capped deviations are regression tripwires at held-out measured sizes, not bounds: MoE switching, member change
+     and the router's Muon rank (`route.ROUTER_RANK`: derive it through `calculus.read_rank` once #111 lands),
+     granularity's expert changes, the copy deficit. The AttnRes first-step transient has one coarse cap (1.3) for
+     every changing tensor (measured +0.5 to +1.27), so its open side is barely gated. `Stated.rank_one_lift` is
+     declared, not derived.
+   - Pool's parameter-gradient offsets (+1, +1/2 along compression) are hand-derived: the engine does not carry the
+     per-use gradient's count lineage. W_z (+1.29) passes on the k se margin only.
+   - No conformance check carries an attained floor today (all cases x Adam / Muon: unattained bounds, none with a
+     floor below its exponent); the floor gate is exercised only synthetically.
    - The AttnRes profile's per-tensor signs are not derived (`depth_read.PROFILED` lists them; "downstream of the first
      read" is the whole block).
    - The HDiT conformance (`experiments/coord_check_axes.py`) keeps 3 seeds unchecked against the power rule (too slow

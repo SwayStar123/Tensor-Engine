@@ -464,7 +464,6 @@ def test_the_gate_is_the_allowance_plus_k_standard_errors():
     for error, fails in ((-(0.15 + k * 0.01) + 1e-3, False), (-(0.15 + k * 0.01) - 1e-3, True), (5.0, False)):
         trimmed = replace(_check(0.0), cut=8, raw=error, raw_se=0.01, far=LOWER)
         assert (off([trimmed], 0.15) != []) == fails, error
-    k = stats.t.ppf(1 - validate.ERROR_RATE / 2, 20)
     assert off([_check(0.15 + k * 0.01 + 1e-3)] * 2, 0.15) == []        # two checks: a larger k each
 
 
@@ -770,9 +769,10 @@ def test_a_bounded_deviation_fires_beyond_its_offset():
     assert fired and "(lower deviation, offset +1.00)" in fired[0], validate.fired(checks, case.allowance)
 
 
-def test_a_multi_stream_mixing_s_own_gradient_is_a_derived_upper_bound():
-    """`COEFFICIENT_GRADIENT`'s unattained reading cuts the mixing's gradient alone (`HyperResidual.unattained_inputs`):
-    grad B is an upper bound along every axis; the write's (C) and a mix weight's (A) gradients are not."""
+def test_a_multi_stream_mixing_s_own_gradient_over_copies_is_an_upper_bound():
+    """`COEFFICIENT_GRADIENT`'s unattained reading (Cauchy-Schwarz plus a measured L^-1/2) cuts the mixing's gradient
+    alone where the streams start as copies (`HyperResidual.unattained_inputs`): grad B is an upper bound along every
+    axis; the write's (C) and a mix weight's (A) gradients are not."""
     from tensor_engine.bounds import bounds
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d = derive_for(conformance_graph(), ADAM, init_independent_of=())
@@ -780,6 +780,18 @@ def test_a_multi_stream_mixing_s_own_gradient_is_a_derived_upper_bound():
         found = bounds(d, d, axis, False)
         assert found[("grad", "B")].side == UPPER
         assert ("grad", "C") not in found and ("grad", "A") not in found
+
+
+def test_a_multi_stream_mixing_s_own_gradient_is_attained_off_copies(monkeypatch):
+    """Where the streams do not start as copies, `COEFFICIENT_GRADIENT` cuts no input of the multi-stream residual."""
+    from tensor_engine import copies
+    from tensor_engine.claims import COEFFICIENT_GRADIENT
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    g = conformance_graph()
+    (op,) = (op for op in g.ops if op.kind == "hyper_residual")
+    assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset({1})
+    monkeypatch.setattr(copies, "exact_axes", lambda graph: {})
+    assert of(op).unattained_inputs(op, COEFFICIENT_GRADIENT, g) == frozenset()
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
@@ -885,7 +897,7 @@ def test_routed_full_mean(kind, axis, opt):
     assert full_mean_gate(checks, case.allowance) == ([], [])
 
 
-@pytest.mark.parametrize("kind", sorted(_cases()))
+@pytest.mark.parametrize("kind", sorted(kind for kind, case in _cases().items() if case.deviations is not tuple))
 def test_primitive_case_deviations_are_seen(kind):
     """Each deviation of a case is seen, beyond the allowance on its side, in some run of the case (`stale`)."""
     case = _cases()[kind]
@@ -905,6 +917,22 @@ def test_routed_experts_run_in_the_fast_tier():
     own = [d for d in case.deviations() if d.rests_on in checks[0].stated and d.axis in (None, "experts")]
     assert own and gate(checks, case.allowance) == ([], [])
     assert stale([checks], own, case.allowance) == []
+
+
+def test_final_gain_bend_is_the_same_under_each_case_optimizer():
+    """A case's `depth_read.final_gain_mean` renders Adam's init for all its runs: the bend is the same under each
+    optimizer the case runs."""
+    from tensor_engine.primitives.depth_read import FINAL_GAIN_MEAN, final_gain_mean
+    checked = 0
+    for kind, case in sorted(_cases().items()):
+        if case.deviations is tuple:
+            continue
+        for dev in (d for d in case.deviations() if d.why == FINAL_GAIN_MEAN):
+            checked += 1
+            for opt in case.optimizers:
+                bend = final_gain_mean(case.graph(), _optimizer(opt), dict(case.kwargs)).offset
+                assert bend == pytest.approx(dev.offset, abs=1e-9), (kind, opt)
+    assert checked, "no case carries the final gain's mean"
 
 
 def _structure(graph):
