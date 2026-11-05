@@ -104,9 +104,6 @@ theorem linear_gain_bounds {C : LinearConsts} {kf s Pσ Pf Pk : ℝ} {n m : ℕ}
 
 /-! ### A fresh Gaussian row against an independent input is a Gaussian mixture -/
 
-theorem measurable_gaussianReal_var : Measurable fun v : NNReal => gaussianReal 0 v :=
-  measurable_gaussianReal.comp measurable_prodMk_left
-
 /-- A weighted sum of independent standard Gaussians: `∑ a_j Z_j ~ N(0, ∑ a_j²)`. -/
 theorem hasLaw_wsum {Ω' : Type*} [MeasurableSpace Ω'] {μ : Measure Ω'} [IsProbabilityMeasure μ] {n : ℕ}
     {Z : Fin n → Ω' → ℝ} (hZ : ∀ j, HasLaw (Z j) (gaussianReal 0 1) μ) (hind : iIndepFun Z μ) (a : Fin n → ℝ) :

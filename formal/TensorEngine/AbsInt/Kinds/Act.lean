@@ -5,7 +5,7 @@
    fourth moment `lip² Q` (Q the input's, or `3 T hi` from `E Z⁴ = 3 v²`); sources passed through. Witnesses from the
    proved claims (act_relu_forward, act_bounded_forward, act_tanh_lower, act_silu_lower, act_gelu_lower; tanh's lower
    one on mixing laws of bounded moment ratio, `tanh_mix_lower`); a fresh Gaussian row on an independent input
-   yields such a mixture (`hasLaw_gaussMix_of_indep`). -/
+   yields such a mixture (`hasLaw_gaussMix_of_indep`, Kinds/Linear). -/
 import TensorEngine.AbsInt.Pre.Act
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.Proofs.ActLower
@@ -63,9 +63,6 @@ theorem upperConst_nonneg {fn : String} (w : ActMoments fn) : 0 ≤ w.hi := by
   have := (w.upper 1).2
   simp only [NNReal.coe_one, mul_one] at this
   exact (integral_nonneg fun _ => sq_nonneg _).trans this
-
-theorem measurable_gaussianReal_var : Measurable fun v : NNReal => gaussianReal 0 v :=
-  measurable_gaussianReal.comp measurable_prodMk_left
 
 /-- A Dirac mixing law is the Gaussian itself. -/
 theorem gaussMix_dirac (v : NNReal) : gaussMix (Measure.dirac v) = gaussianReal 0 v :=
@@ -635,62 +632,5 @@ theorem actExec_witness {fn : String} (w : ActMoments fn) (A : Finset String) (r
   ⟨⟨⟨{ kind := "act", fn := fn }, [0], none, {}⟩, fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i), actκ w,
     actLaw w, some []⟩, ⟨[fun N => ⌈N⌉₊], [fun _ ω i => ω i]⟩, fun N => ⌈N⌉₊, rfl, _, _, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, rfl, rfl, fun _ j => (measurable_pi_apply j).aestronglyMeasurable⟩
-
-/-! ### A fresh Gaussian row against an independent input is a Gaussian mixture -/
-
-/-- A weighted sum of independent standard Gaussians: `∑ a_j Z_j ~ N(0, ∑ a_j²)`. -/
-theorem hasLaw_wsum {Ω' : Type*} [MeasurableSpace Ω'] {μ : Measure Ω'} [IsProbabilityMeasure μ] {n : ℕ}
-    {Z : Fin n → Ω' → ℝ} (hZ : ∀ j, HasLaw (Z j) (gaussianReal 0 1) μ) (hind : iIndepFun Z μ) (a : Fin n → ℝ) :
-    HasLaw (fun ω => ∑ j, a j * Z j ω) (gaussianReal 0 (∑ j, a j ^ 2).toNNReal) μ := by
-  set X : Fin n → Ω' → ℝ := fun j ω => a j * Z j ω
-  have hlaw : ∀ j, HasLaw (X j) (gaussianReal 0 (.mk (a j ^ 2) (sq_nonneg _) * 1)) μ := fun j => by
-    simpa [X] using gaussianReal_const_mul (hZ j) (a j)
-  have hindX : iIndepFun X μ := hind.comp (fun j x => a j * x) fun j => measurable_const_mul (a j)
-  have hL2 : ∀ j, MemLp (X j) 2 μ := fun j => (hlaw j).hasGaussianLaw.memLp_two
-  have hY := hindX.hasGaussianLaw_fun_sum fun j => (hlaw j).hasGaussianLaw
-  have hmean : ∫ ω, ∑ j, X j ω ∂μ = 0 := by
-    rw [integral_finsetSum _ fun j _ => (hL2 j).integrable one_le_two]
-    exact Finset.sum_eq_zero fun j _ => by rw [(hlaw j).integral_eq, integral_id_gaussianReal]
-  have hvar : Var[fun ω => ∑ j, X j ω; μ] = ∑ j, a j ^ 2 := by
-    rw [show (fun ω => ∑ j, X j ω) = ∑ j, X j from (Finset.sum_fn _ _).symm,
-      IndepFun.variance_sum (fun j _ => hL2 j) fun j _ j' _ h => hindX.indepFun h]
-    simp [fun j => (hlaw j).variance_eq, variance_id_gaussianReal]
-  exact ⟨hY.aemeasurable, by rw [hY.map_eq_gaussianReal, hmean, hvar]⟩
-
-/-- **A fresh Gaussian linear map's output entry is a Gaussian mixture**: a standard Gaussian row `G`, scaled by `c`,
-    against an input `X` independent of it has `c ∑ G_j X_j` of law `gaussMix ρ`, `ρ` the law of `c² ‖X‖²`
-    (conditionally on `X`, `N(0, c² ‖X‖²)`). -/
-theorem hasLaw_gaussMix_of_indep {μ : Measure Ω} [IsProbabilityMeasure μ] {n : ℕ} {G X : Ω → Fin n → ℝ}
-    (hG : HasLaw G (Measure.pi fun _ => gaussianReal 0 1) μ) (hX : AEMeasurable X μ) (hind : IndepFun G X μ)
-    (c : ℝ) :
-    HasLaw (fun ω => ∑ j, c * G ω j * X ω j)
-      (gaussMix (μ.map fun ω => (c ^ 2 * ∑ j, X ω j ^ 2).toNNReal)) μ := by
-  set PG := Measure.pi fun _ : Fin n => gaussianReal 0 1
-  have hGX := hind.hasLaw_prod hG (hasLaw_map hX)
-  set F : (Fin n → ℝ) × (Fin n → ℝ) → ℝ := fun p => ∑ j, c * p.1 j * p.2 j
-  have hF : Measurable F := by fun_prop
-  set q : (Fin n → ℝ) → NNReal := fun x => (c ^ 2 * ∑ j, x j ^ 2).toNNReal
-  have hq : Measurable q := by fun_prop
-  have hcoord : iIndepFun (fun j (g : Fin n → ℝ) => g j) PG :=
-    (iIndepFun_iff_hasLaw_pi_pi fun j => (measurePreserving_eval (fun _ => gaussianReal 0 1) j).hasLaw).mpr
-      HasLaw.id
-  refine ⟨hF.comp_aemeasurable hGX.aemeasurable, ?_⟩
-  rw [show (fun ω => ∑ j, c * G ω j * X ω j) = F ∘ fun ω => (G ω, X ω) from rfl,
-    ← AEMeasurable.map_map_of_aemeasurable (hGX.map_eq ▸ hF.aemeasurable) hGX.aemeasurable, hGX.map_eq,
-    show (fun ω => q (X ω)) = q ∘ X from rfl, ← AEMeasurable.map_map_of_aemeasurable hq.aemeasurable hX]
-  ext s hs
-  rw [Measure.map_apply hF hs, Measure.prod_apply_symm (hF hs), gaussMix,
-    Measure.bind_apply hs measurable_gaussianReal_var.aemeasurable,
-    lintegral_map (f := fun v : NNReal => gaussianReal 0 v s)
-      ((Measure.measurable_coe hs).comp measurable_gaussianReal_var) hq]
-  refine lintegral_congr fun x => ?_
-  have h := (hasLaw_wsum (Z := fun j (g : Fin n → ℝ) => g j)
-    (fun j => (measurePreserving_eval (fun _ => gaussianReal 0 1) j).hasLaw) hcoord fun j => c * x j).map_eq
-  have hqx : q x = (∑ j, (c * x j) ^ 2).toNNReal := by simp only [q, Finset.mul_sum, mul_pow]
-  rw [hqx, ← h, Measure.map_apply (by fun_prop) hs]
-  congr 1
-  ext g
-  simp only [Set.mem_preimage, F]
-  rw [Finset.sum_congr rfl fun j _ => show c * g j * x j = c * x j * g j by ring]
 
 end TensorEngine.AbsInt

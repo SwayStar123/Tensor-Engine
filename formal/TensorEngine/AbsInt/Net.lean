@@ -83,6 +83,9 @@ def Conc (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (c
 /-- The centred Gaussian scale mixture with mixing law `ρ` on the variance. -/
 noncomputable def gaussMix (ρ : Measure NNReal) : Measure ℝ := ρ.bind fun v => gaussianReal 0 v
 
+theorem measurable_gaussianReal_var : Measurable fun v : NNReal => gaussianReal 0 v :=
+  measurable_gaussianReal.comp measurable_prodMk_left
+
 /-- The law facts of a tensor of size `d`, entries `v`, at scale exponent value `e` beyond `N0` (`Law`). -/
 def LawHolds (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (e N0 : ℝ) (L : Law) : Prop :=
   (∀ Q, L.q4 = some Q → ∀ N : ℝ, 1 ≤ N → N0 ≤ N → Integrable (fun ω => ms (d N) (v N ω) ^ 2) μ ∧
