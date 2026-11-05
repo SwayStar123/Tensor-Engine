@@ -217,7 +217,10 @@ before they are relied on.
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
 - A routed matrix use's members' own changes add as √k (member-private input), not aligned; at init the weights' change
-  splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31).
+  splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
+  centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
+- A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
+  or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
