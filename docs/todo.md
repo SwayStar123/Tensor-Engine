@@ -1071,6 +1071,12 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
          - Placements leave returned extra outputs unconstrained (named only); lint re-derives once per held tied use.
          - Conflicts are computed per infeasible ray (stacked fused qkv without o: 25 filters, ~33 s, 2 distinct).
          - `liveness.executed` gives a BF input's position slot seq extent (probe 12b `[unchecked]`).
+         - The previous-solve fixed point is stated per result (`previous solve fixed point`); show it maximal and
+           start-independent to drop the statement.
+         - Exchange ties are split at their midpoint by probing every depth level (derive_for on hdit 3.0 → 6.5 s):
+           detect them from the main solve's duals instead.
+         - RoPE's rotate-half slices make Llama's wq / wk sliced, unsplittable parameters ('row-block step unchecked'
+           under Adam): decide whether a slice read only by a rotation is a row slice.
        Value ops on float-cast integer ids (`torch.tanh(ids.float())`, `ids.float() + 1`) crash or reject imprecisely;
        only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check
