@@ -71,7 +71,7 @@ def stepIn : StepCert := (onesCert, ⟨(none, none, none, none), 2, 0, some 1, 1
 
 /-- `W_h1`'s init output: Θ(1) with constants `[1, 2]`, fourth moment 12, Gaussian-mixture entries of moment ratio 2,
     a function of `W_h1`. -/
-def linOut : Cert := ⟨Exp.one, 2, some 1, 1, [], { q4 := some 12, gmix := some 2 }, some ["W_h1"]⟩
+def linOut : Cert := ⟨Exp.one, 2, some 1, 1, [], { m4 := some 12, gmix := some 2 }, some ["W_h1"]⟩
 
 /-- `W_h1`'s output: `linOut` at init, a shared change of exponent width^(-1/2) with constants `[1, 2]`. -/
 def stepOut : StepCert := (linOut, ⟨(some (Mlp2.width (-1/2)), none, none, none), 2, 2, some 1, 1, []⟩)
@@ -114,7 +114,7 @@ theorem stepRun_witness : stepRun stepDecl [stepIn] stepNodes = some stepFinal :
       (by
         simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, hs1, Option.map_some, ite_true]
         norm_num [Cert.of, linearStepNode, witnessNode, linearκ, linearLaw, linearStepκΔ, witnessConsts, stepIn,
-          stepOut, linOut, onesCert, Node.deps, Node.fresh, Node.src, Cert.q4e, Mlp2.linear, GOp.toFOp,
+          stepOut, linOut, onesCert, Node.deps, Node.fresh, Node.src, Cert.m4e, Mlp2.linear, GOp.toFOp,
           List.eraseDups_cons])
   have t2 : stopNode.transfer stepDecl [.ok stepOut] = .ok stepOut :=
     StepNode.transfer_of_certify (cs := [_])
@@ -293,12 +293,12 @@ theorem alignedNode_transfer : alignedNode.transfer stepDecl [.ok stepIn] = .ok 
       Mlp2.linear, GOp.toFOp]
   have hs : alignedNode.stated = [] := by decide
   exact StepNode.transfer_of_certify (cs := [_])
-    (by simp [StepNode.missing, StepNode.live, stepIn, onesCert, Cert.q4e, DCert.changed, stepDecl, alignedNode,
+    (by simp [StepNode.missing, StepNode.live, stepIn, onesCert, Cert.m4e, DCert.changed, stepDecl, alignedNode,
       linearStepNode, witnessNode, Mlp2.linear, GOp.toFOp])
     (by
       simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, hs, Option.map_some, ite_true]
       norm_num [Cert.of, alignedNode, linearStepNode, witnessNode, linearκ, linearLaw, linearOuterκΔ, witnessConsts,
-        alignedConsts, stepIn, alignedOut, linOut, onesCert, Node.deps, Node.fresh, Node.src, Cert.q4e, Mlp2.linear,
+        alignedConsts, stepIn, alignedOut, linOut, onesCert, Node.deps, Node.fresh, Node.src, Cert.m4e, Mlp2.linear,
         GOp.toFOp, List.eraseDups_cons])
 
 theorem alignedRun_witness : stepRun stepDecl [stepIn] [alignedNode] = some alignedFinal := by
@@ -394,7 +394,7 @@ noncomputable def chainScale : StepNode (ℕ × ℕ → ℝ) where
 /-- The scaled output: Θ(N^(-1/2)) at init (fourth moment 12, Gaussian-mixture entries of ratio 2, a function of
     `W_h1`), its change Θ(N^(-1/2)) two-sided with constants `[1, 4√3]`. -/
 noncomputable def chainOut : StepCert :=
-  (⟨Mlp2.width (-1/2), 2, some 1, 1, [], { q4 := some 12, gmix := some 2 }, some ["W_h1"]⟩,
+  (⟨Mlp2.width (-1/2), 2, some 1, 1, [], { m4 := some 12, gmix := some 2 }, some ["W_h1"]⟩,
     ⟨(some (Mlp2.width (-1/2)), none, none, none), 2, 4 * √3, some 1, 1, []⟩)
 
 noncomputable def chainFinal : List (Except String StepCert) := [.ok stepIn, .ok alignedOut, .ok chainOut]
@@ -427,7 +427,7 @@ theorem chainRun_witness : stepRun stepDecl [stepIn] [alignedNode, chainScale] =
       (by
         simp only [StepNode.certify, List.map_cons, List.map_nil, h1, hs, Option.map_some]
         norm_num [Cert.of, chainScale, scaleκ, scaleLaw, scaleκΔ, StepNode.twoSided, StepNode.live, alignedOut,
-          linOut, chainOut, DCert.changed, Node.deps, Node.fresh, Node.src, Cert.q4e, List.eraseDups_cons])
+          linOut, chainOut, DCert.changed, Node.deps, Node.fresh, Node.src, Cert.m4e, List.eraseDups_cons])
   have i1 : alignedNode.op.inputs = [0] := rfl
   have i2 : chainScale.op.inputs = [1] := rfl
   simpa [stepRun, chainFinal, propagateV, i1, i2, alignedNode_transfer] using t2

@@ -38,9 +38,10 @@ noncomputable def actκ {fn : String} (w : ActMoments fn) : List Cert → ℝ ×
     | none => (w.lip * c.hi, none, c.N0)
   | _ => (0, none, 0)
 
-/-- The law fact of `act`: fourth moment `lip² Q`, `Q` the input's effective one (`Cert.q4e`); no mixture law. -/
+/-- The law fact of `act`: entry fourth moment `lip² M`, `M` the input's effective one (`Cert.m4e`); no mixture
+    law. -/
 noncomputable def actLaw {fn : String} (w : ActMoments fn) : List Cert → Law
-  | [c] => { q4 := c.q4e.map (w.lip ^ 2 * ·) }
+  | [c] => { m4 := c.m4e.map (w.lip ^ 2 * ·) }
   | _ => {}
 
 /-- Act, executed: the node has no pretrained grown part, its `fn` is the witness's, it reads one tensor (size `d`)

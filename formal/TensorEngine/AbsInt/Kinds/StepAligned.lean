@@ -1,7 +1,7 @@
 /- Local soundness at step t of a linear op whose update is aligned with its unchanged input, under
    `Pre.linearStepOuter`: the init part from `Kinds/Linear.lean`; the change `kf U x0` has, row by row by
    Cauchy–Schwarz, `ms(Δy) ≤ kf² n_in² ms(x0) ms(U)`, with equality for an outer product `U = δ x0ᵀ`; Cauchy–Schwarz
-   in expectation with the declared fourth moment of `U` and the input's (its certificate's `q4e`) gives the engine's
+   in expectation with the declared fourth moment of `U` and the input's (its certificate's `m4e`) gives the engine's
    shared channel `mu + gain + factor + x` with the aligned gain (fan_in) from above; for the outer product
    `ms(U) = ms(δ) ms(x0)`, so Cauchy–Schwarz `(E ms U)² ≤ E ms(δ) E[ms(x0) ms(U)]` with `δ`'s declared upper bound gives it from below. -/
 import TensorEngine.AbsInt.Kinds.StepLinear
@@ -77,7 +77,8 @@ omit [MeasurableSpace Ω] in
 /-- The update's mean square squared is at most its fourth moment. -/
 theorem updateMs_sq_le (U : Update Ω) (p : String) (N : ℝ) (ω : Ω) :
     updateMs U p N ω ^ 2 ≤ (∑ j ∈ Finset.range (U.size p N), |U.val p N ω j| ^ 4) / U.size p N := by
-  simpa only [updateMs, ms, sq_abs, fun z : ℝ => Even.pow_abs ⟨2, rfl⟩ z] using ms_sq_le (U.size p N) (U.val p N ω)
+  simpa only [updateMs, ms, ms4, sq_abs, fun z : ℝ => Even.pow_abs ⟨2, rfl⟩ z] using
+    ms_sq_le (U.size p N) (U.val p N ω)
 
 omit [MeasurableSpace Ω] in
 /-- The executed linear op's output mean square, as row sums. -/
@@ -132,7 +133,8 @@ theorem update_action_ms {U : Update Ω} {p : String} {od n : ℝ → ℕ} {kf :
 
 /-- **A linear op with an aligned update at step t**, on an unchanged input `x0` (`Pre.linearStepOuter`): the change
     `kf U x0` has `E ms(Δy) ≤ kf² n_in² E[ms(x0) ms(U)] ≤ kf² n_in² √(E ms(x0)²) √(E dmom₄(U))
-    ≤ kf² n_in² √(Q C4) N^(2 val x + 2 val mu)` (`Q` the input certificate's `q4e`) for any update with its declared
+    ≤ kf² n_in² √(M C4) N^(2 val x + 2 val mu)` (`E ms(x0)² ≤ E ms4(x0) ≤ M N^(4 val x)`, `M` the input certificate's
+    `m4e`) for any update with its declared
     fourth moment, so the shared channel
     `mu + gu + k + x` bounds it from above when `val fan_in ≤ val gu`. For the outer product `U = δ x0ᵀ` the first
     inequality is an equality and `E[ms(x0) ms(U)] ≥ (E ms U)² E ms(x0) / (D N^(2 val mu))` (Cauchy–Schwarz, `δ`'s
@@ -145,8 +147,8 @@ theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (tw
   have hinit := step_init (linear_init_kindSound C gauss A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
   refine ⟨by simpa using hinit, ?_⟩
   -- the input's effective init fourth moment, present since `needs = 4`
-  obtain ⟨Q, hq4⟩ : ∃ Q, c0.1.q4e = some Q := by
-    cases hq : c0.1.q4e with
+  obtain ⟨Q, hm4⟩ : ∃ Q, c0.1.m4e = some Q := by
+    cases hq : c0.1.m4e with
     | none =>
       simp [StepNode.missing, hn4, hq] at hm
       split_ifs at hm
@@ -158,7 +160,7 @@ theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (tw
   obtain ⟨hmem, hzero⟩ := linear_step_channels hkind hst hrk hug hf hpg hdc
   show DConc A r asm μ ⟨od, fun N ω => n.exec N ω [t.v0 N ω], fun N ω => n.execT U N ω [t.vt N ω]⟩ _
   rw [hexec, hexT, hvt, hκΔ, hord]
-  simp only [linearOuterκΔ, hq4]
+  simp only [linearOuterκΔ, hm4]
   set vf := val A r (fans n.op.op).1
   have hv0 : 2 * val A r ((m.add (gu.add k)).add c0.1.exp) =
       2 * val A r m + 2 * val A r gu + 2 * val A r k + 2 * val A r c0.1.exp := by simp; ring
@@ -176,7 +178,7 @@ theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (tw
   have hasm0 : ∀ s ∈ c0.1.stated, asm s := fun s hs => hasm s (stated_sub (List.subset_append_left _ _) s hs)
   obtain ⟨hxint, hxhold⟩ := h0.1 hasm0
   obtain ⟨hxlaw, -, hxm⟩ := h0.2 hasm0
-  have hx4 := q4e_sound hxint hxhold hxm hxlaw
+  have hx4 := m4e_sound hxint hxhold hxlaw
   have hxe : ∀ N : ℝ, 1 ≤ N → ∀ l : Fin (t.dim N), AEStronglyMeasurable (fun ω => t.v0 N ω l) μ := fun N hN l =>
     ((measurable_pi_apply l).comp (hxm N hN)).aestronglyMeasurable
   -- the change against `kf² n² E[ms(x0) ms(U)]`, integrable
@@ -189,7 +191,7 @@ theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (tw
           kf N ^ 2 * (t.dim N : ℝ) ^ 2 * ∫ ω, ms (t.dim N) (t.v0 N ω) * updateMs U p N ω ∂μ) := by
     intro N hN hNx hN0
     obtain ⟨hod, hsize, hmeas, -, -, hlow⟩ := hb N hN hN0
-    obtain ⟨hx2i, hx4⟩ := hx4.1 Q hq4 N hN hNx
+    obtain ⟨hx2i, hx4⟩ := ms_sq_of_m4 (hxm N hN) (hx4.1 Q hm4 N hN hNx).1 (hx4.1 Q hm4 N hN hNx).2
     obtain ⟨hU4i, hU4⟩ := hU p 4 m C4 hd4 N hN
     have hNp : 0 < N := by linarith
     have hUn := updateMs_nonneg U p N

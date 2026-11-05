@@ -27,13 +27,14 @@ def linearκ (C : LinearConsts) : List Cert → ℝ × Option ℝ × ℝ
   | [c] => (C.b * C.sHi * C.kHi * c.hi, c.lo.map (C.a * C.sLo * C.kLo * ·), max c.N0 C.N0)
   | _ => (0, none, 0)
 
-/-- The law facts of a linear op's output from its input's, for Gaussian rows (`gauss`; else none): its fourth
-    moment from the input's effective one `Q` (`Cert.q4e`), `3 (b sHi kHi)² Q`; Gaussian-mixture entries when the
-    input also has a lower constant `l`, of moment ratio `b sHi kHi Q / l` (`linearForward_init_kindSound`). -/
+/-- The law facts of a linear op's output from its input's, for Gaussian rows (`gauss`; else none): its entry fourth
+    moment from the input's effective one `M` (`Cert.m4e`), `3 (b sHi kHi)² M` (`E y_i⁴ = 3 kf⁴ s⁴ E‖x‖⁴`);
+    Gaussian-mixture entries when the input also has a lower constant `l`, of moment ratio `b sHi kHi M / l`
+    (`linearForward_init_kindSound`). -/
 noncomputable def linearLaw (C : LinearConsts) (gauss : Bool) : List Cert → Law
   | [c] => if gauss then
-      { q4 := c.q4e.map (3 * (C.b * C.sHi * C.kHi) ^ 2 * ·)
-        gmix := c.q4e.bind fun Q => c.lo.map fun l => C.b * C.sHi * C.kHi * Q / l }
+      { m4 := c.m4e.map (3 * (C.b * C.sHi * C.kHi) ^ 2 * ·)
+        gmix := c.m4e.bind fun Q => c.lo.map fun l => C.b * C.sHi * C.kHi * Q / l }
     else {}
   | _ => {}
 

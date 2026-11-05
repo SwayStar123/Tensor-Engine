@@ -5,6 +5,7 @@
    discharged: the lower bound holds with no almost-sure condition on `x0`. -/
 import TensorEngine.AbsInt.StepWitness
 import TensorEngine.AbsInt.Witness
+import TensorEngine.Proofs.CLT.HomogeneousRelu
 import TensorEngine.Proofs.Composition.Lemmas
 
 namespace TensorEngine.AbsInt
@@ -71,23 +72,16 @@ theorem hidX_ms {N : ℝ} (hN : 1 ≤ N) :
     ⟨h.1, h.2.trans relu_sq_mean⟩
   simpa only [ms, ems, hidX, sq_abs] using h
 
-/-- The hidden input's fourth moment: `E ms(x0)² ≤ E relu(Z)⁴ ≤ 3`. -/
-theorem hidX_q4 {N : ℝ} (hN : 1 ≤ N) :
-    Integrable (fun ω => ms (wdim N) (hidX N ω) ^ 2) gaussianEntries ∧
-      ∫ ω, ms (wdim N) (hidX N ω) ^ 2 ∂gaussianEntries ≤ 3 := by
-  obtain ⟨h4i, h4⟩ := avg_integral (wdim_pos hN) fun l => coord_comp (f := fun z => |Ops.relu z| ^ 4)
-    (2 * ⌈N⌉₊ + l, 1) (measurable_relu.abs.pow_const 4) (integrable_abs_relu_pow 4)
-  simp only [abs_pow_four] at h4i h4
-  have hle : ∀ ω, ms (wdim N) (hidX N ω) ^ 2 ≤ (∑ l ∈ Finset.range (wdim N), hidX N ω l ^ 4) / wdim N :=
-    fun ω => ms_sq_le _ _
-  have hi : Integrable (fun ω => ms (wdim N) (hidX N ω) ^ 2) gaussianEntries :=
-    h4i.mono' ((hidX_ms hN).1.aestronglyMeasurable.pow 2) (Filter.Eventually.of_forall fun ω => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-      exact hle ω)
-  refine ⟨hi, (integral_mono hi h4i hle).trans ?_⟩
-  have := relu_four_le
-  simp only [abs_pow_four] at this
-  linarith
+/-- The hidden input's entry fourth moment: `E ms4(x0) = E relu(Z)⁴ = 3/2`. -/
+theorem hidX_m4 {N : ℝ} (hN : 1 ≤ N) :
+    Integrable (fun ω => ms4 (wdim N) (hidX N ω)) gaussianEntries ∧
+      ∫ ω, ms4 (wdim N) (hidX N ω) ∂gaussianEntries = 3 / 2 := by
+  have hi : Integrable (fun z => Ops.relu z ^ 4) (gaussianReal 0 1) := by
+    simpa only [abs_pow_four] using integrable_abs_relu_pow 4
+  have h := avg_integral (wdim_pos hN) (v := 3 / 2) fun l =>
+    let h := coord_comp (f := fun z => Ops.relu z ^ 4) (2 * ⌈N⌉₊ + l, 1) (measurable_relu.pow_const 4) hi
+    ⟨h.1, h.2.trans (by simpa using CLT.gaussian_relu_fourth 1)⟩
+  simpa only [ms4, hidX] using h
 
 /-- The hidden input is a function of the source `input`. -/
 theorem hidX_deps : DepsHold witnessSrc wdim hidX (some ["input"]) := fun N _ => by
@@ -150,15 +144,16 @@ noncomputable def hidConsts : OuterConsts := ⟨1, 2, 1, 1, 1 / 2, 1 / 2, 1⟩
 /-- `alignedNode` with the hidden witness's change constants. -/
 noncomputable def hidNode : StepNode WΩ := { alignedNode with κΔ := linearOuterκΔ hidConsts 12 true }
 
-/-- The hidden input's value: `E ms = 1/2` exactly, fourth moment 3, a function of the source `input`, unchanged. -/
+/-- The hidden input's value: `E ms = 1/2` exactly, entry fourth moment 3/2, a function of the source `input`,
+    unchanged. -/
 noncomputable def hidIn : StepCert :=
-  (⟨Exp.one, 1 / 2, some (1 / 2), 1, [], { q4 := some 3 }, some ["input"]⟩, stepIn.2)
+  (⟨Exp.one, 1 / 2, some (1 / 2), 1, [], { m4 := some (3 / 2) }, some ["input"]⟩, stepIn.2)
 
-/-- `W_h1`'s output: Θ(1) at init (fourth moment 36, Gaussian-mixture entries of ratio 12, a function of `W_h1` and
-    `input`), a shared change of exponent 0 two-sided with constants `[1/4, 24]` (`4 √(3 · 12)`). -/
+/-- `W_h1`'s output: Θ(1) at init (entry fourth moment 18, Gaussian-mixture entries of ratio 6, a function of `W_h1`
+    and `input`), a shared change of exponent 0 two-sided with constants `[1/4, 12√2]` (`4 √((3/2) · 12)`). -/
 noncomputable def hidOut : StepCert :=
-  (⟨Exp.one, 1, some (1 / 2), 1, [], { q4 := some 36, gmix := some 12 }, some ["W_h1", "input"]⟩,
-    ⟨(some Exp.one, none, none, none), 2, 24, some (1 / 4), 1, []⟩)
+  (⟨Exp.one, 1, some (1 / 2), 1, [], { m4 := some 18, gmix := some 6 }, some ["W_h1", "input"]⟩,
+    ⟨(some Exp.one, none, none, none), 2, 12 * √2, some (1 / 4), 1, []⟩)
 
 noncomputable def hidFinal : List (Except String StepCert) := [.ok hidIn, .ok hidOut]
 
@@ -183,17 +178,17 @@ theorem hidRun_witness : stepRun hidDecl [hidIn] [hidNode] = some hidFinal := by
     simp [StepNode.twoSided, StepNode.live, hidIn, stepIn, DCert.changed, hidNode, alignedNode, linearStepNode,
       witnessNode, Mlp2.linear, GOp.toFOp]
   have hs : hidNode.stated = [] := by decide
-  have hsq : √(36 : ℝ) = 6 := by
-    rw [show (36 : ℝ) = 6 * 6 by norm_num]
-    exact Real.sqrt_mul_self (by norm_num)
+  have hsq : 4 * √(18 : ℝ) = 12 * √2 := by
+    rw [show (18 : ℝ) = 3 ^ 2 * 2 by norm_num, Real.sqrt_mul (by norm_num), Real.sqrt_sq (by norm_num)]
+    ring
   have t1 : hidNode.transfer hidDecl [.ok hidIn] = .ok hidOut :=
     StepNode.transfer_of_certify (cs := [_])
-      (by simp [StepNode.missing, StepNode.live, hidIn, stepIn, Cert.q4e, DCert.changed, hidDecl, hidNode,
+      (by simp [StepNode.missing, StepNode.live, hidIn, stepIn, Cert.m4e, DCert.changed, hidDecl, hidNode,
         alignedNode, linearStepNode, witnessNode, Mlp2.linear, GOp.toFOp])
       (by
         simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, hs, Option.map_some, ite_true]
         norm_num [Cert.of, hidNode, alignedNode, linearStepNode, witnessNode, linearκ, linearLaw, linearOuterκΔ,
-          witnessConsts, hidConsts, hidIn, stepIn, hidOut, hsq, Cert.q4e, Node.deps, Node.fresh, Node.src, Mlp2.linear,
+          witnessConsts, hidConsts, hidIn, stepIn, hidOut, hsq, Cert.m4e, Node.deps, Node.fresh, Node.src, Mlp2.linear,
           GOp.toFOp, List.eraseDups_cons])
   have i1 : hidNode.op.inputs = [0] := rfl
   simpa [stepRun, hidFinal, propagateV, i1] using t1
@@ -238,11 +233,11 @@ theorem hidNode_pre (asm : String → Prop) :
     simp [sq_abs, integral_sq_gaussianReal_zero, mul_comm]
 
 /-- **The aligned step obligation holds on a random hidden input**: on the width ray, the unchanged input
-    `x0 = relu(g)` (`g` iid N(0, 1) from the source `input`; `E ms x0 = 1/2` exactly, fourth moment at most 3) →
+    `x0 = relu(g)` (`g` iid N(0, 1) from the source `input`; `E ms x0 = 1/2` exactly, entry fourth moment 3/2) →
     `W_h1` declaring "aligned" updates,
     fresh Gaussian init weights and SGD's update shape `δ x0ᵀ` (`δ` iid Gaussian of variance `N^(-2)`, independent
     of `x0`; declared fourth moment `12 N^(-4)`) runs to `hidFinal` (every value known, `W_h1`'s change in the shared
-    channel of exponent 0, two-sided with constants `[1/4, 24]`), the hypotheses of `absint_step_of_kinds` hold with
+    channel of exponent 0, two-sided with constants `[1/4, 12√2]`), the hypotheses of `absint_step_of_kinds` hold with
     the precondition discharged by `linear_step_aligned_kindSound`, and every tensor's init and change lie within its
     step value. -/
 theorem absint_step_witness_hidden (asm : String → Prop) :
@@ -261,8 +256,8 @@ theorem absint_step_witness_hidden (asm : String → Prop) :
     · simp only [Tensor.of, hidNet0, (hidX_ms hN).2, val_one, mul_zero, Real.rpow_zero, mul_one, le_refl, true_and]
       intro l hl
       rw [← Option.some.inj hl]
-    · obtain rfl : (3 : ℝ) = Q := Option.some.inj hQ
-      simpa [Tensor.of, hidNet0, val_one] using hidX_q4 hN
+    · obtain rfl : (3 / 2 : ℝ) = Q := Option.some.inj hQ
+      simpa [Tensor.of, hidNet0, val_one] using And.intro (hidX_m4 hN).1 (hidX_m4 hN).2.le
   all_goals obtain rfl : k = 0 := by simpa using hk
   · exact fun _ _ => rfl
   · exact fun _ _ => rfl

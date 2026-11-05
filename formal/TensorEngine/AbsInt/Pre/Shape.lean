@@ -21,10 +21,10 @@ def passLaw : List Cert → Law
   | [c] => c.law
   | _ => {}
 
-/-- The law of `scale` by a multiplier with `kf² ≤ cHi N^(2 val k)`: the effective fourth moment times `cHi²`, and a
-    Gaussian mixture's ratio times `cHi` (its mixing law pushed forward by `kf²`). -/
+/-- The law of `scale` by a multiplier with `kf² ≤ cHi N^(2 val k)`: the effective entry fourth moment times `cHi²`,
+    and a Gaussian mixture's ratio times `cHi` (its mixing law pushed forward by `kf²`). -/
 noncomputable def scaleLaw (cHi : ℝ) : List Cert → Law
-  | [c] => { q4 := c.q4e.map (cHi ^ 2 * ·), gmix := c.law.gmix.map (cHi * ·) }
+  | [c] => { m4 := c.m4e.map (cHi ^ 2 * ·), gmix := c.law.gmix.map (cHi * ·) }
   | _ => {}
 
 /-- The constants of `scale`: the input's, times the multiplier's bounds (`cHi` upper, `cLo` lower), beyond the larger

@@ -1,5 +1,6 @@
-/- The law component's moment facts: a Gaussian scale mixture's second and fourth moments from its mixing law, and
-   the effective fourth moment `Cert.q4e` sound from a certificate's law facts and upper constant. -/
+/- The law component's moment facts: a Gaussian scale mixture's second and fourth moments from its mixing law, the
+   entry fourth moment bounding the mean square's (`ms_sq_of_m4`), and the effective one `Cert.m4e` sound from a
+   certificate's law facts and upper constant. -/
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.AbsInt.Net
 import TensorEngine.Proofs.ElementwiseBasic
@@ -102,43 +103,48 @@ theorem memLp_of_ms {μ : Measure Ω} {d : ℕ} {x : Ω → ℕ → ℝ} (hms : 
   rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _), ms, mul_div_cancel₀ _ hd]
   exact Finset.single_le_sum (f := fun j => x ω j ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_range.mpr hj)
 
-/-- `ms(x)² ≤ avg x_i⁴` (Cauchy–Schwarz). -/
-theorem ms_sq_le (d : ℕ) (x : ℕ → ℝ) : ms d x ^ 2 ≤ (∑ i ∈ Finset.range d, x i ^ 4) / d := by
+/-- `ms(x)² ≤ ms4(x)` (Cauchy–Schwarz). -/
+theorem ms_sq_le (d : ℕ) (x : ℕ → ℝ) : ms d x ^ 2 ≤ ms4 d x := by
   rcases Nat.eq_zero_or_pos d with rfl | hd
-  · simp [ms]
+  · simp [ms, ms4]
   have hd' : (0 : ℝ) < d := Nat.cast_pos.mpr hd
   have h := sq_sum_le_card_mul_sum_sq (s := Finset.range d) (f := fun i => x i ^ 2)
   have h4 : ∀ i, (x i ^ 2) ^ 2 = x i ^ 4 := fun i => by ring
   simp only [Finset.card_range, h4] at h
-  rw [ms, div_pow, div_le_div_iff₀ (by positivity) hd']
+  rw [ms, ms4, div_pow, div_le_div_iff₀ (by positivity) hd']
   calc (∑ i ∈ Finset.range d, x i ^ 2) ^ 2 * d ≤ (d * ∑ i ∈ Finset.range d, x i ^ 4) * d := by gcongr
     _ = _ := by ring
 
-/-- On measurable Gaussian-mixture entries whose mixing laws have finite mean and `MixRatio a`, with an integrable
-    mean square: `ms(x)²` is integrable with `E ms(x)² ≤ avg E x_i⁴ ≤ 3 a E ms(x)`. -/
-theorem ems_sq_gaussMix_le {μ : Measure Ω} {d : ℕ} {x : Ω → ℕ → ℝ} {ρ : ℕ → Measure NNReal} {a : ℝ}
-    (ha : 0 ≤ a) (hm : Measurable fun ω (j : Fin d) => x ω j)
+/-- An entry fourth moment bound bounds the mean square's: on measurable entries with `ms4` integrable of
+    expectation at most `B`, `ms²` is integrable of expectation at most `B` (`ms_sq_le`). -/
+theorem ms_sq_of_m4 {μ : Measure Ω} {d : ℕ} {x : Ω → ℕ → ℝ} (hm : Measurable fun ω (j : Fin d) => x ω j) {B : ℝ}
+    (hi : Integrable (fun ω => ms4 d (x ω)) μ) (hle : ∫ ω, ms4 d (x ω) ∂μ ≤ B) :
+    Integrable (fun ω => ms d (x ω) ^ 2) μ ∧ ∫ ω, ms d (x ω) ^ 2 ∂μ ≤ B := by
+  have hI : Integrable (fun ω => ms d (x ω) ^ 2) μ := hi.mono' ((measurable_ms hm).pow_const 2).aestronglyMeasurable
+    (Filter.Eventually.of_forall fun ω => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+      exact ms_sq_le d (x ω))
+  exact ⟨hI, (integral_mono hI hi fun ω => ms_sq_le d (x ω)).trans hle⟩
+
+/-- On Gaussian-mixture entries whose mixing laws have finite mean and `MixRatio a`, with an integrable mean
+    square: `ms4(x)` is integrable with `E ms4(x) = avg E x_i⁴ ≤ 3 a E ms(x)`. -/
+theorem ems4_gaussMix_le {μ : Measure Ω} {d : ℕ} {x : Ω → ℕ → ℝ} {ρ : ℕ → Measure NNReal} {a : ℝ}
+    (ha : 0 ≤ a)
     (hlaw : ∀ i < d, HasLaw (fun ω => x ω i) (gaussMix (ρ i)) μ ∧ ∫⁻ t, ENNReal.ofReal t ∂ρ i ≠ ⊤ ∧
       MixRatio a (ρ i))
     (hint : Integrable (fun ω => ms d (x ω)) μ) :
-    Integrable (fun ω => ms d (x ω) ^ 2) μ ∧ ∫ ω, ms d (x ω) ^ 2 ∂μ ≤ 3 * a * ∫ ω, ms d (x ω) ∂μ := by
+    Integrable (fun ω => ms4 d (x ω)) μ ∧ ∫ ω, ms4 d (x ω) ∂μ ≤ 3 * a * ∫ ω, ms d (x ω) ∂μ := by
   have F := fun i (hi : i < d) => gaussMix_four ha (hlaw i hi).2.1 (hlaw i hi).2.2
   have h4 : ∀ i ∈ Finset.range d, Integrable (fun ω => x ω i ^ 4) μ := fun i hi =>
     (hlaw i (Finset.mem_range.mp hi)).1.integrable_comp (F i (Finset.mem_range.mp hi)).1
   have hE : ∀ i ∈ Finset.range d, ∫ ω, x ω i ^ 4 ∂μ = ∫ z, z ^ 4 ∂gaussMix (ρ i) := fun i hi =>
     (hlaw i (Finset.mem_range.mp hi)).1.integral_comp (measurable_id.pow_const 4).aestronglyMeasurable
-  have hB : Integrable (fun ω => (∑ i ∈ Finset.range d, x ω i ^ 4) / d) μ := (integrable_finsetSum _ h4).div_const _
-  have hI : Integrable (fun ω => ms d (x ω) ^ 2) μ := hB.mono' ((measurable_ms hm).pow_const 2).aestronglyMeasurable
-    (Filter.Eventually.of_forall fun ω => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-      exact ms_sq_le d (x ω))
   have hx := (ms_comp_laws (g := id) (fun i hi => (hlaw i hi).1) fun i hi =>
     sq_integrable_of_ms hint hi (hlaw i hi).1).2
   simp only [id] at hx
-  refine ⟨hI, ?_⟩
-  calc ∫ ω, ms d (x ω) ^ 2 ∂μ ≤ ∫ ω, (∑ i ∈ Finset.range d, x ω i ^ 4) / d ∂μ :=
-        integral_mono hI hB fun ω => ms_sq_le d (x ω)
-    _ = (∑ i ∈ Finset.range d, ∫ z, z ^ 4 ∂gaussMix (ρ i)) / d := by
+  refine ⟨(integrable_finsetSum _ h4).div_const _, ?_⟩
+  calc ∫ ω, ms4 d (x ω) ∂μ = (∑ i ∈ Finset.range d, ∫ z, z ^ 4 ∂gaussMix (ρ i)) / d := by
+        simp only [ms4]
         rw [integral_div, integral_finsetSum _ h4, Finset.sum_congr rfl hE]
     _ ≤ (∑ i ∈ Finset.range d, 3 * a * ∫ z, z ^ 2 ∂gaussMix (ρ i)) / d := by
         gcongr with i hi
@@ -198,26 +204,26 @@ theorem mix_map_const_mul {ρ : Measure NNReal} {a b c : ℝ} (hfin : ∫⁻ v, 
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- **The effective fourth moment is sound**: from a certificate's law facts, upper constant and measurable entries
-    with an integrable mean square, `c.q4e` is a fourth moment bound (`q4`, or `3 T hi` from `gmix = T`). -/
-theorem q4e_sound {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {c : Cert}
+/-- **The effective entry fourth moment is sound**: from a certificate's law facts, upper constant and entries with
+    an integrable mean square, `c.m4e` is an entry fourth moment bound (`m4`, or `3 T hi` from `gmix = T`). -/
+theorem m4e_sound {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {c : Cert}
     (hint : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (v N ω)) μ) (hc : Holds A r (ems μ d v) c)
-    (hm : VecMeas (fun _ => ‹_›) d v) (hl : LawHolds μ d v (Exp.val A r c.exp) c.N0 c.law) :
-    LawHolds μ d v (Exp.val A r c.exp) c.N0 { q4 := c.q4e } := by
-  refine ⟨fun Q hQ N hN hN0 => ?_, fun T hT => by simp at hT⟩
-  simp only [Cert.q4e] at hQ
-  cases hq : c.law.q4 with
-  | some Q0 =>
-    simp only [hq, Option.some_or, Option.some.injEq] at hQ
-    subst hQ
+    (hl : LawHolds μ d v (Exp.val A r c.exp) c.N0 c.law) :
+    LawHolds μ d v (Exp.val A r c.exp) c.N0 { m4 := c.m4e } := by
+  refine ⟨fun M hM N hN hN0 => ?_, fun T hT => by simp at hT⟩
+  simp only [Cert.m4e] at hM
+  cases hq : c.law.m4 with
+  | some M0 =>
+    simp only [hq, Option.some_or, Option.some.injEq] at hM
+    subst hM
     exact hl.1 _ hq N hN hN0
   | none =>
-    simp only [hq, Option.none_or, Option.map_eq_some_iff] at hQ
-    obtain ⟨T, hT, rfl⟩ := hQ
+    simp only [hq, Option.none_or, Option.map_eq_some_iff] at hM
+    obtain ⟨T, hT, rfl⟩ := hM
     obtain ⟨ρ, hρ⟩ := hl.2 T hT N hN hN0
     have hN' : 0 < N := by linarith
     have hp : 0 ≤ N ^ (2 * Exp.val A r c.exp) := Real.rpow_nonneg hN'.le _
-    obtain ⟨hi4, hE4⟩ := ems_sq_gaussMix_le (mul_nonneg (le_max_right T 0) hp) (hm N hN)
+    obtain ⟨hi4, hE4⟩ := ems4_gaussMix_le (mul_nonneg (le_max_right T 0) hp)
       (fun i hi => ⟨(hρ i hi).1, (hρ i hi).2.1, (hρ i hi).2.2.trans (by gcongr; exact le_max_left _ _)⟩) (hint N hN)
     refine ⟨hi4, hE4.trans ?_⟩
     have h4 : N ^ (4 * Exp.val A r c.exp) = N ^ (2 * Exp.val A r c.exp) * N ^ (2 * Exp.val A r c.exp) := by
@@ -228,5 +234,13 @@ theorem q4e_sound {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ �
         ≤ 3 * (max T 0 * N ^ (2 * Exp.val A r c.exp)) * (c.hi * N ^ (2 * Exp.val A r c.exp)) :=
           mul_le_mul_of_nonneg_left (hc.2 N hN hN0).1 (by positivity)
       _ = _ := by ring
+
+/-- An entry fourth moment bound `M N^(4e)` has `0 ≤ M`. -/
+theorem m4_nonneg {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {e N0 M : ℝ} {L : Law}
+    (h : LawHolds μ d v e N0 L) (hM : L.m4 = some M) : 0 ≤ M := by
+  have hN : (1 : ℝ) ≤ max N0 1 := le_max_right _ _
+  obtain ⟨-, hle⟩ := h.1 M hM _ hN (le_max_left _ _)
+  exact nonneg_of_mul_nonneg_left ((integral_nonneg fun ω => ms4_nonneg _ _).trans hle)
+    (Real.rpow_pos_of_pos (by linarith) _)
 
 end TensorEngine.AbsInt
