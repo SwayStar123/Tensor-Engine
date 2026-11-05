@@ -7,6 +7,7 @@ import pytest
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, ADAMUON, ADEMAMIX, LAMB, LARS, LION, MARS, MUON, NORMUON,
                            Elementwise, Mono, Orthogonal, TrainingScale, Undetermined, derive_for, parameterize)
 from tensor_engine.calculus import Chain, MemoryClass, transform_rule_data
+from tensor_engine.dual import Dual
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.relative import Relative
 from tensor_engine.sde import schedule
@@ -162,9 +163,8 @@ def _scg_engine(result):
 
 
 def test_scg_batch_against_the_normalised_after_filter_transforms():
-    """The paper's beta ~ 1/K and alpha ~ B T^-2/3 against the sign and polar steps. Slow sign and slow Muon take
-    1 - beta1 from the declared clock: slow Muon executes a constant momentum, slow undamped sign skips the check on
-    its beta1-geometric filter (docs/research/scg_batch.md M4, M9)."""
+    """The paper's beta ~ 1/K and alpha ~ B T^-2/3 against the sign and polar steps. Slow sign, slow Muon and slow
+    Dual take 1 - beta1 from the declared clock (docs/research/scg_batch.md M9)."""
     bst = {"batch": Fraction(2, 3), "tokens": Fraction(1)}   # the paper's BS ~ T^2/3
     paper = ref.SCG_BATCH["one_minus_beta1"]
     assert paper.at(bst) == 0                                  # alpha constant at the BST point (main:365)
@@ -186,12 +186,10 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
     assert lion["one_minus_beta1"].at(bst) == paper.at(bst)    # fixed memory meets the paper on the BST line
     assert lion["one_minus_beta1"].at(off) != paper.at(off)    # and only there
 
-    slow_muon_schedule = schedule(Orthogonal(memory_class="slow"), SCALE)
-    slow_muon = _scg_engine(slow_muon_schedule)
-    assert "not geometric" in slow_muon["fw_stepsize"].reason   # the cause: the executed momentum ignores beta1
-    assert isinstance(slow_muon_schedule.lr, Undetermined)            # the refusal voids the lr as well
-    assert slow_muon["one_minus_beta1"] == slow_sign["one_minus_beta1"]
-    _compare("SCG_BATCH_SLOW_MUON", slow_muon, "SCG_BATCH")
+    for transform in (Orthogonal(memory_class="slow"), Dual(kind="spectral", memory_class="slow")):
+        slow_muon = _scg_engine(schedule(transform_rule_data(transform), SCALE))
+        assert slow_muon == slow_sign                 # the executed beta1 filter is accepted: derived like sign's
+        _compare("SCG_BATCH", slow_muon)
 
 
 def test_shared_default_rules_equal_fresh_ones_and_follow_the_optimizer():

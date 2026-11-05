@@ -16,8 +16,9 @@ arXiv 2603.21191 (`docs/papers/scg_batch.md`) against `sde.schedule` (`docs/rese
   trajectories under weak force. Each is inapplicable in the other's family.
 - **Paper errors:** A1 + A3 globally force constant f; on the iterate ball the theorem needs μη ≥ 3e·log(2Δ/ε) (derived
   here, unreviewed: then Δ ≲ ε^0.8, so no fixed problem qualifies as ε → 0). No manifold variant exists in either paper.
-- **Engine gaps / bug:** fixed-memory Lion / Muon refused (A10); slow Muon / `Dual` execute a constant 0.95 momentum
-  that ignores β1; slow `Dual(sign)` is derived anyway (the β1 check sits inside the gain test, sde.py:558).
+- **Engine gaps / bug:** fixed-memory Lion / Muon refused (A10); the β1 check sits inside the gain test
+  (sde.py:558), so a slow step without one is derived unchecked (slow Muon / `Dual` executed a constant 0.95 momentum
+  until fixed: they now execute β1).
 
 **β-clock measurement** (`python -m experiments.fuzz.clocks {calibrate,measure,transfer}`; EMA-then-sign with
 β1 = β2, i.e. SCG's sign step without the FW decay; 128 seeds). Verdicts only where the base's own null passes: heavy

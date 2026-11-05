@@ -2,7 +2,8 @@
 
 Interpretive note (task 73, item 3). Paper entries: `docs/papers/scg_batch.md`, `docs/papers/scg_trust_region.md`.
 Anchors: `[main:N]` = `references/papers/scg_batch/main_arxiv.tex:N` (Islamov et al.); `[tr:N]` =
-`references/papers/scg_trust_region/main.tex:N` (Kovalev). Derivations marked *(derived here)* are ours, unreviewed.
+`references/papers/scg_trust_region/main.tex:N` (Kovalev); `[p9:N]`, `[p15:N]` =
+`origin/pro-answers:pro_answers/p9.txt`, `p15.txt`; `[REPORT.md:N]` = `results/fuzz/REPORT.md`. Derivations marked *(derived here)* are ours, unreviewed.
 
 ## 0. Dictionary
 
@@ -39,12 +40,12 @@ Engine: `schedule(transform_rule_data(T, memory_class=m), TrainingScale.weak_for
 | transform | class | engine lr / wd (weak force) | paper | p9 / p15 / fuzzer |
 |---|---|---|---|---|
 | Muon `Orthogonal` | fixed (default) | `undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)` | at b = 2/3 this is the paper's class: lr ~ K^{−1} | fuzzer A10: (B/D)^{1/2}, B^{+0.51}, K^{−0.56} (μ = 0.5) [REPORT.md:241, 302] |
-| | slow | `undetermined (executed first moment: transform muon: first-moment filter Filter(taps=(1.95,), tails=((0.95, 0.95),)) is not geometric in beta1)` | — | — |
+| | slow | `B D^-1` / `1` (executes and declares β1) | — | — |
 | | hybrid | `ValueError: second_moment_normalised: transform muon has no running second moment` (the constructor `Orthogonal(memory_class="hybrid")` refuses earlier, calculus.py:1317) | — | — |
-| `Dual` spectral / columns / rows | fixed (class constant) | as Muon fixed (`transform dual ...`) | as Muon | — |
-| | slow (rule-data override only) | as Muon slow | — | — |
+| `Dual` spectral / columns / rows | fixed (default) | as Muon fixed (`transform dual ...`) | as Muon | — |
+| | slow (`memory_class="slow"`) | as Muon slow | — | — |
 | `Dual` sign | fixed | as Muon fixed | as Muon | — |
-| | slow (override) | `B D^-1` / `1`: **engine bug (M9)** | — | — |
+| | slow | `B D^-1` / `1` (executes β1; the β1 check still skips it, M9) | — | — |
 | Lion / sign `Elementwise(damped=False)` | fixed (default) | `undetermined (transform lion fixed-beta ...)` | at b = 2/3: lr ~ K^{−1} | A10: B^{+0.48}, K^{−0.57} |
 | | slow | `B D^-1` / `1` | — | p9 Thm 14: K^{−1} the unique nontrivial exponent at zero force [p9:758-796]; fuzzer −1.002 [REPORT.md:281] |
 | | hybrid | refused (no second moment) | — | — |
@@ -52,16 +53,13 @@ Engine: `schedule(transform_rule_data(T, memory_class=m), TrainingScale.weak_for
 | SGD `Identity` (linear reference) | slow (heavy ball) | `B^2 D^(-3/2)` / `B^-1 D^(1/2)` | not covered | — |
 | | fixed | `B D^(-1/2)` / `D^(-1/2)` | — | — |
 | | hybrid | refused | — | — |
-| `Sphere(MUON / LION / ADAM)`, normalised step | forced fixed | `schedule` (via `parameter_schedules`): lr and wd `undetermined (transform … fixed-beta … underived)`; the parameterize path's `Assignment.weight_decay` is `None` (calculus.py:2462) | no manifold result (§6) | — |
+| `Sphere(MUON / LION / ADAM)`, normalised step | forced fixed | `schedule` (via `parameter_schedules`): lr and wd `undetermined (transform … fixed-beta … underived)`; the parameterize path's `Assignment.weight_decay` is `None` | no manifold result (§6) | — |
 
 Wherever lr is determined, lr·wd (`weight_decay_decoupled`) = `B D^-1`, 1 − β1 = `B D^-1` (slow) or `1` (fixed, hybrid).
-Paper column: §1. Muon's executed momentum is the constant `Orthogonal.momentum` (calculus.py:1398, 1424: `filtered` and
-`momentum_filter` ignore `betas`), so no Muon or Scion step executes a moving β1; the slow refusal is that mismatch,
-reported through the filter check. `Dual.filtered` / `momentum_filter` go through the same constant (dual.py:85, 155,
-190), but `_filter_gain`, the only place β1 is checked, runs only when output[0] or damping[0] is nonzero
-(sde.py:558); sign has output (0, 0) and no damping, so slow `Dual(sign)` gets `B D^-1` / `1` for a step whose momentum
-never moves (M9). A probe `Orthogonal` subclass whose `momentum_filter` uses `betas[0]` gives `B D^-1` / wd `1` for
-every form (EMA, Nesterov EMA, Nesterov, heavy ball).
+Paper column: §1. Slow `Orthogonal` and slow `Dual` execute and declare the emitted β1 (`Orthogonal._mu`; fixed memory keeps
+`momentum` = 0.95), so slow Muon and every slow `Dual` kind derive. `_filter_gain`, the only place β1 is checked, still
+runs only when output[0] or damping[0] is nonzero (sde.py:558): sign checks nothing, which is benign for a β1-geometric
+filter and unchecked otherwise (M9).
 
 ## 3. Two questions, two families
 
@@ -84,7 +82,7 @@ every form (EMA, Nesterov EMA, Nesterov, heavy ball).
 | M2 | lr: paper K^{−1}·log(1/ε) at its clock B·D^{−2/3}; engine K^{−1} only at the slow clock B/D | differing assumption | same power, different clocks. The paper never prescribes a slow EMA; its K^{−1} holds at its own clock because a fixed force saturates the normalised response (p15 (4.7) [p15:437-438]: η ≍ s_B^{−1}K^{−(1−u)} for a fixed nonzero normalised mean; its u = 0 case is K^{−1} at fixed B). The engine's K^{−1} needs the slow clock under weak force (p9 Thm 14); at a faster clock it gives (h1·B/D)^{1/2} (heuristic, §7). The log is the paper's convergence factor |
 | M3 | lr at the paper's own point (α const = fixed memory): paper K^{−1}, engine Undetermined, fuzzer (B/D)^{1/2} | engine gap (A10) + differing assumption | the engine refuses; the heuristic §7 gives K^{−1/2} under weak force, against the paper's fixed-force K^{−1} |
 | M5 | lr·wd = β ~ 1/K vs engine `weight_decay_decoupled` B/D | agree | both fix the decay horizon in t (p15 (4.10) [p15:515], p9 (50) [p9:1430]) |
-| M6 | wd: paper 1/η ~ 1/log T; engine slow sign `1`, slow LMO (Muon, `Dual` spectral) Undetermined (M4) | agree up to the log (slow sign) | §5 |
+| M6 | wd: paper 1/η ~ 1/log T; engine slow sign, slow Muon and slow `Dual` `1` | agree up to the log | §5 |
 | M7 | optimal batch T^{2/3} (T^{1/2} nonconvex) vs none | differing question, no gap | the paper's T^{2/3} is the upper edge of the flat regime 2 of its bound, [(μρσ*/L)², (Tμρσ*/L)^{2/3}] [main:330], chosen for "balancing final performance and hardware efficiency" [main:335-348]; the nonconvex T^{1/2} is the same construction on uSCG's stationarity bound [main:1646-1670]. Both need L, μ, ρ, σ* (constant estimation, out of scope). Batch is an input axis; the engine's only batch thresholds are validity conditions (B vs √D skew regime, sde.py:159; offset certificate, sde.py:390), a coincidence of exponent with T^{1/2} |
 | M8 | A1 + A3 | paper error | §8 |
 
@@ -92,8 +90,7 @@ Engine gaps and bugs found on the way (no paper counterpart: the paper has no sl
 
 | # | issue | class | reason |
 |---|---|---|---|
-| M4 | slow Muon / Scion refused | engine gap | constant executed momentum (§2) |
-| M9 | slow `Dual(sign)` returns `B D^-1` / `1` while executing the constant 0.95 Nesterov momentum | engine bug | the β1 check sits only in `_filter_gain`, gated off for output (0, 0) without damping (sde.py:558; §2) |
+| M9 | the β1 check sits only in `_filter_gain`, gated off for output (0, 0) without damping (sde.py:558): a slow step with no gain test is derived unchecked | engine gap | M4 (slow Muon / `Dual` executing a constant 0.95) is fixed; the check for every non-fixed class is not a few lines (todo SCG) |
 
 ## 5. The tightened family and w *(derived here)*
 
@@ -134,6 +131,7 @@ E N(m) ~ (B/(D h1))^{1/2}. The step covariance is correlated over 1/h1 steps, so
 Checks: h1 = B/D gives B/D (engine slow, p9 Thm 14); h1 = 1 gives (B/D)^{1/2} (fuzzer A10's B^{+0.48..0.51},
 K^{−0.56..0.57}). At the paper's clock h1 = B·D^{−2/3} it gives **B·D^{−5/6}**, not the paper's K^{−1} (M2). Rigour =
 Q1′. Adam is excluded: m/√v is linear in m.
+It gives lr from the clock under weak force; it says nothing about the loss-optimal clock (§11).
 
 ## 8. Paper error: A3 with A1 *(derived here; unreviewed statement)*
 
@@ -179,10 +177,15 @@ f* = min_{ℝ^d} f attained, and
 the oracle returns at each query x an independent g with E g = ∇f(x) and E‖g − ∇f(x)‖₂² ≤ σ*²/B. Run, from x_0 = 0
 with m_0 an oracle sample at x_0, for k = 0, …, K − 1: g_k an oracle sample at x_k; m_{k+1} = (1 − α)m_k + αg_k;
 d_{k+1} any element of argmin_{‖d‖≤1}⟨m_{k+1}, d⟩ (the sup below includes the choice); x_{k+1} = (1 − β)x_k + βηd_{k+1} (so ‖x_k‖ ≤ η). Take a token budget T → ∞,
-B = T^b with 0 < b < 2/3, K = T/B (rounded), α = min{1, T^a} with a ≤ 0. Assume 𝓕_B ≠ ∅ (it can be empty: with x_0 = 0 it needs
-Δ(e^{μR/2} − 1) ≤ √(2LΔ)R/2 + LR²/8, §8). Let E_T(a) = inf_{β ∈ (0, 1), η ∈ (0, R]} sup_{𝓕_B}
+B = T^b with 0 < b < 2/3, K = T/B (rounded), α = min{1, T^a} with a ≤ 0. (𝓕_B always holds the constant f; by §8 every member has
+g(0) = f(0) − f* with g(0)(e^{μR/2} − 1) ≤ √(2L·g(0))R/2 + LR²/8.) Let E_T(a) = inf_{β ∈ (0, 1), η ∈ (0, R]} sup_{𝓕_B}
 E[f(x_K) − f*] and e(a) = liminf_T −log E_T(a)/log T. Determine e; is it maximised exactly at a = b − 2/3? (Context:
 the paper's bound does not apply here, since it needs μη ≳ log T, §8.)
+
+**Q3 (loss-optimal clock at fixed force, §11).** Q1′'s sign iteration with H = H0 fixed, η = c/K and the entries of
+x0 − x* iid from a law with a positive continuous density at |·| = c: show the final-loss-optimal h is
+Γ(D)/K·(1 + o(1)) with Γ(D) ≍ D^{1/2} as D → ∞ (h* ∝ (B/K)^{1/2}), and Γ ≍ D/log²D when every |x0 − x*| entry equals
+one value below c.
 
 ## 10. Engine changes implied
 
@@ -193,3 +196,10 @@ In `docs/todo.md`, "SCG batch comparison (2026-11-05)".
 `experiments/fuzz/clocks.py` (findings 2026-11-05): on frozen quadratics the loss-optimal 1 − β of EMA-then-sign follows
 the engine's B/D in the weak-force family (K^-1.02, B^0.01) and neither clock in a fixed problem (≈ B^1/2 K^-1/2; the
 paper's K^-2/3 is closer). A check of the clocks as loss-optimal rules, not of the paper's theorem.
+
+**Why (B/K)^{1/2}** *(derived here, heuristic, unreviewed; a numpy replica of the harness)*. §7 does not predict it:
+inverted at the held lr ∝ B/D it gives h = B/D, and its Θ(1) drift and diffusion is a matching condition, not a loss
+optimum. Needed: (a) at lr = c/K and hK ≫ 1 the path in t sees B, h only through hK and H·D^{1/2}, so h* = Γ(H²D)/K
+(B- minus K-exponent = 1: measured 0.99, 1.00; force family → B/D); (b) Γ ∝ (H²D)^{1/2}: equilibrium variance
+∝ c/(H(Dγ)^{1/2}), γ = hK, wants γ large (the OU-plus-lag crossover γ ~ (cHD^{1/2})^{2/3} is a regime change, not an
+optimum), and offsets dense at the reach c leave late-arrival loss ∝ γ^{3/2}/(cHD^{1/2})³. Equal |x0 − x*|: K^-0.22…-0.43, B^0.57…0.91 (Q3).

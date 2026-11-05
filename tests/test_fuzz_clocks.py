@@ -1,6 +1,7 @@
 """The beta-clock check (experiments/fuzz/clocks.py): the quadratic's A1-A4 constants, the paper's momentum rule as
 rendered, the gates, and the comparison's plumbing."""
 import math
+import multiprocessing
 from fractions import Fraction
 
 import numpy as np
@@ -219,3 +220,24 @@ def test_the_closed_form_beta_optimum_does_not_depend_on_the_rendering():
     assert planted.predicted == clean.predicted + offset
     assert planted.exact == pytest.approx(clean.exact - float(offset), abs=1e-4)
     assert all(abs(e.estimate - e.exact) < float(offset) / 2 for e in (clean, planted))
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(multiprocessing.get_start_method() != "fork",
+                    reason="the pool's workers must inherit the reduced constants, which spawn does not give them")
+def test_a_reduced_measurement_calibrates_its_own_null_then_reads_the_clocks(monkeypatch):
+    """The measurement at one base, 64 seeds, 8 null repeats, 6 power repeats and the offsets +-1/3: the heavy-ball null
+    passes its gates at this operating point (no false positive, coverage and power shown), and the force family's
+    K-path exponent is consistent with the engine's while the fixed family's rendered engine clock is a mismatch."""
+    base = clocks.BASES[0]
+    for name, value in {"SEEDS": 64, "REPEATS": 8, "POWER_REPEATS": 6, "BASES": (base,), "POWER_BASES": (base,),
+                        "CONDITIONS": {clocks._key(base): base}, "OFFSETS": ("-1/3", "1/3")}.items():
+        monkeypatch.setattr(clocks, name, value)
+    calibration = clocks.calibrate()
+    entry = calibration["bases"][clocks._key(base)]
+    assert entry["gate"] is None and clocks.power_gate(entry) is None
+    assert entry["false_positives"]["k"] == 0 and entry["false_positives"]["n"] == 6 * 8
+    rows = {(r["family"], r["path"], r["rendered"]): r for r in clocks.measure(calibration)["rows"]}
+    assert rows["force", "fixed_batch", "engine"]["engine"]["verdict"] == "consistent"
+    assert rows["fixed", "fixed_batch", "engine"]["engine"]["verdict"] == "mismatch"
+    assert rows["fixed", "fixed_steps", "engine"]["engine"]["verdict"] == "mismatch"

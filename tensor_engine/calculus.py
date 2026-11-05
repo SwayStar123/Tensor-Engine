@@ -1297,7 +1297,7 @@ class Orthogonal(Transform):
     on a diffuse input law only. A fixed counted rank is polar (a given fixed R refuses "linear")."""
     rank: str | Mono = "full"
     branch: str = "polar"
-    momentum: float = 0.95      # mu of the executed momentum
+    momentum: float = 0.95      # mu of the executed momentum on fixed memory; slow memory executes beta1
     memory_class: MemoryClass = MemoryClass.FIXED
     form: Momentum = Momentum.NESTEROV
     executable = True
@@ -1394,8 +1394,12 @@ class Orthogonal(Transform):
         """U V^T is the spectral ball's LMO (exactly; Newton-Schulz approximates it)."""
         return UnitBall("matrix")
 
+    def _mu(self, betas) -> float:
+        """The executed momentum: ``momentum`` on fixed memory, else the emitted beta1 (the slow clock)."""
+        return self.momentum if self.memory_class is MemoryClass.FIXED else betas[0]
+
     def filtered(self, g, state, betas):
-        return self.form.step(g, state, self.momentum)
+        return self.form.step(g, state, self._mu(betas))
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
@@ -1421,7 +1425,7 @@ class Orthogonal(Transform):
         return 1.0 + law.corr * (law.cols - r) / r
 
     def momentum_filter(self, betas):
-        return self.form.filter(self.momentum)
+        return self.form.filter(self._mu(betas))
 
     def correlation_map(self, rows, cols):
         from .newton_schulz import correlation_map

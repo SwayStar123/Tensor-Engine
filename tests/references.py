@@ -507,16 +507,12 @@ _SCG_CLOCK = (
 )
 _SCG_SLOW_SIGN = (
     _SCG_CLOCK + " The slow undamped sign step skips `_filter_gain` (output (0, 0), no damping); benign here, since "
-    "its Lion filter is beta1-geometric. The same skip derives slow `Dual(sign)`, which runs a constant 0.95 momentum "
-    "(`docs/research/scg_batch.md` M9)."
+    "its Lion filter is beta1-geometric (`docs/research/scg_batch.md` M9). Slow Muon and slow `Dual` execute beta1 and "
+    "meet the same record."
 )
 _SCG_READER = (
     "The reader's derivation (docs/cloud_leads/73.md), not the paper's corollary: " + _SCG_CLOCK[0].lower()
     + _SCG_CLOCK[1:]
-)
-_SCG_SLOW_MUON = (
-    _SCG_CLOCK + " Slow Muon's `_filter_gain` check runs (eps damping) and refuses outright, so 1 - beta1 is the "
-    "declared clock only."
 )
 KNOWN_DISAGREEMENTS.update({
     ("SCG_BATCH", "one_minus_beta1"): _SCG_SLOW_SIGN,
@@ -532,12 +528,6 @@ KNOWN_DISAGREEMENTS.update({
         "A differing assumption: fixed memory holds 1 - beta1 at O(1), which is the paper's alpha at its BST point "
         "B ~ T^2/3 (constant, asserted in the test) and nowhere else. The paper's constant is an upper-bound choice "
         "that is 1 at the crossover (9a.2), the engine's a fixed clock; neither is derived against the other."),
-    ("SCG_BATCH_SLOW_MUON", "fw_stepsize"): (
-        "An engine gap: the eps damping gain (1, 0) of the shipped Muon makes `_filter_gain` run, and its executed "
-        "momentum (`Orthogonal.momentum_filter`, a constant 0.95 that ignores betas) is not geometric in beta1, so "
-        "`moment_error` voids every output, including the decoupled decay (= horizon, independent of the gain): an "
-        "over-refusal. Only the declared clock 1 - beta1 ~ B / D is derived, and it is no execution of beta1."),
-    ("SCG_BATCH_SLOW_MUON", "one_minus_beta1"): _SCG_SLOW_MUON,
 })
 
 # Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.

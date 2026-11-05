@@ -34,10 +34,9 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from scipy.stats import norm, t as student
 
 from experiments.fuzz.closed_form import exact_residuals
-from experiments.fuzz.gate import clopper_pearson
+from experiments.fuzz.gate import clopper_pearson, half_width
 from experiments.fuzz.optimum import LEVEL, SD_INFLATION, Slope, base_optimum, slope
 from experiments.fuzz.quadratic import (Condition, Quadratic, engine_exponent, losses, path, path_exponent, render,
                                         rule_value)
@@ -230,9 +229,6 @@ def widest(rows: list[dict], keys) -> dict[str, float]:
             for k in keys}
 
 
-COVER = float(norm.ppf(1 - LEVEL / 2)) * SD_INFLATION     # `Slope.ci`'s half-width over the bootstrap sd
-
-
 def _null(job) -> dict:
     """One heavy-ball repeat, judged against the exact exponent plus a planted offset."""
     family, kind, key, offset, repeat, truth, limit, tolerance = job
@@ -242,11 +238,12 @@ def _null(job) -> dict:
     found = absolute(slope(SGD, quad, kind, base, NULL_QUANTITY, seeds=SEEDS, seed=1000 + repeat, mutant=mutant),
                      SGD, quad, kind, base, NULL_QUANTITY, mutant)
     judged = found.boundary is None and not found.unresolved
+    low, high = _absolute_ci(found)
     claimed = truth + float(Fraction(offset))
     return {"family": family, "path": kind, "base": key, "offset": offset, "repeat": repeat,
             "measured": found.measured, "claimed": claimed, "judged": judged,
             "fired": judged and bool(found.against(claimed).flagged(tolerance)),
-            "covered": judged and bool(abs(found.measured - limit) <= COVER * found.sd),
+            "covered": judged and low <= limit <= high,
             "sd": found.sd}
 
 
@@ -378,8 +375,8 @@ def measure(calibration: dict) -> dict:
 
 
 def _mean_ci(values: np.ndarray) -> tuple[float, float, float]:
-    half = float(student.ppf(1 - LEVEL / 2, len(values) - 1) * values.std(ddof=1) / math.sqrt(len(values)))
-    return float(values.mean()), float(values.mean()) - half, float(values.mean()) + half
+    mean, half = float(values.mean()), half_width(values, LEVEL)
+    return mean, mean - half, mean + half
 
 
 def _transfer_row(job) -> dict:

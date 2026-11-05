@@ -103,11 +103,13 @@ IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-u
 From `docs/research/scg_batch.md` (§4, §10) and the β-clock check (findings 2026-11-05):
 - Extend Q1 (A10): lr ∝ (h1·B/D)^1/2 for a step normalised after a filter of first clock h1 ∈ [B/D, 1] (heuristic,
   §7); gate on Q1′ (§9).
-- `schedule` checks that the executed first-moment filter follows β1 for every non-fixed class, not only inside the
-  gain test (sde.py:558), and every transform whose class can scale executes the emitted β1 (slow Muon / `Dual`
-  run a constant 0.95; slow `Dual(sign)` is derived anyway, M9).
+- Fuzzer-bug-fix task: `schedule` runs the β1 check (`_filter_gain`) only when output[0] or damping[0] is nonzero
+  (sde.py:558). Repro: `_filter_gain(transform_rule_data(Elementwise(damped=False, memory_class="slow")), Mono.of(batch=1,
+  tokens=-1))` returns "first-moment filter ... is not geometric in beta1" (Lion's tail rate is β2), yet `schedule` derives
+  slow Lion. Checking every non-fixed class refuses slow Lion, so the check needs a per-transform statement of which beta
+  its first-moment filter follows (a new declaration on the filter), not a gate change.
 - Sphere: derive slow normalised sphere steps (as slow Lion is) or refuse with the real reason
-  (`Assignment.memory_class_for` forces fixed, calculus.py:2428).
+  (`Assignment.memory_class_for` forces fixed).
 - Emit `weight_decay_decoupled` = B/D also when lr is Undetermined (the shrinkage clock does not use the response).
 - With A3 / A5: `ISO_HORIZON` states that a fixed problem with T → ∞ is outside it; there the measured optimal slow
   1 − β is ≈ B^1/2 K^-1/2, not B/D (open, beside A3).
