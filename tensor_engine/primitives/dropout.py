@@ -287,6 +287,18 @@ class Dropout(Primitive):
         return replace(x, tensor=builder.g.dropout(x.tensor, float(rates[0]), name=name or node.name, ratio=ratio,
                                                    per=per))       # an entrywise mask keeps the layout
 
+    # ----- validation ------------------------------------------------------------------------------------------------
+    def conformance_case(self):
+        from ..validate import ConformanceCase
+        return ConformanceCase(conformance_graph, kwargs=(("base", {"in": 16, "hidden": 64, "out": 8}), ("seq", 8),
+                                                          ("batch", 2)))
+
+
+def conformance_graph() -> Graph:
+    """A relu MLP with a constant-rate dropout after each hidden activation."""
+    from ..model_zoo.models import dropout_mlp
+    return dropout_mlp()
+
 
 def external_drop_paths() -> dict:
     """The drop-path functions of the libraries the model has already imported, by library: timm's
