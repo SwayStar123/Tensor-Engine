@@ -317,6 +317,9 @@ before they are relied on.
     of the input extents a parameter is broadcast over, not Adam's P_eff) capped by a fixed vocab feeding it
     position-wise; past the crossover (≈ R) the other regime holds, sharply at step one
     ([log](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)). Parameter dimensions match input dimensions from the right, consuming one occurrence.
+  - Under Muon with R below the fans the derived step-one regime ("exactly B") holds nowhere past step one: the lag
+    lift (≈ 140 at R = 16) puts the lifted crossing at the base, so the shipped step-one exponents fail from step 2 on
+    and `rank="auto"` is useful for Muon only where R stays above the fans after the lift (2026-11-05).
   - A parameter shared across depth has one update from the summed layer gradients; its per-layer descent and depth
     capture remain undetermined rather than inheriting the independent-block common-cone certificate.
   - A co-leading unknown or second mean-carrying summand makes the propagated capture law unknown unless a

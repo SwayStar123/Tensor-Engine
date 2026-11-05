@@ -374,6 +374,11 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
          10-30% low) and ignores the input-set cap (findings 2026-11-04);
        - the release gate reads rows resting on a rank "above" crossing undetermined (not identity), even measured
          wholly above an exact crossing;
+       - Muon with R below the fans: the step-one regime holds nowhere past step one (lift ≈ 140 moves the crossing to
+         the base): derive a later-step regime (the lifted rank L·R, capped by the fans) and ship it for steps ≥ 2;
+       - the measured crossover location resolves only 4x for Muon / Dual: their lines meet at 55–57 because the
+         quintic's share of a readout-spiked spectrum is not derived (findings 2026-11-04); deriving that share (or
+         `step_constants` with the readout spike) would make 2x resolvable;
        - Lean checks the exact-rank gain (`updateGains_flat_exact_sound`, a witness) but not that `read_rank`'s r is the
          executed update's rank (the upper bound needs no rank fact); that rests on the differential and the measured
          tests;
