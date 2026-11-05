@@ -11,7 +11,7 @@ positions), the normalised entries are a tensor dim, so the op mixes that dim's 
 from __future__ import annotations
 
 import math
-from functools import lru_cache
+from functools import cache, lru_cache
 
 import numpy as np
 
@@ -137,31 +137,36 @@ class FeatureSoftmax(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import ConformanceCase
-        from .route import MOE_BASE, MOE_EXPECTED, moe_block
-        moe = dict(MOE_EXPECTED)
+        from ..calculus import ADAM, FLAT_SPECTRUM
+        from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
+        from .depth_read import final_gain_mean
+        from .route import MEMBER_CHANGE, MEMBER_CHANGE_CAP, MOE_BASE, ROUTER_RANK, ROUTER_RANK_CAP, moe_block
         predicted = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
                      *((q, name) for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")))
-        return ConformanceCase(
-            graph=lambda: moe_block("softmax", shared_act="softplus", normalize=False), axes=("width", "experts"),
-            optimizers=("adam", "muon"), tol=0.25,
-            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 3),
-                    ("gradient_scale", "init")),
-            expected=((("width", "param", "ln_f"), moe[("param", "ln_f")]),
-                      (("experts", "delta", "routed"), ROUTED_CHANGE),
-                      *((("experts", "delta", name), moe[("delta", name)]) for name in ("glu", "W_down")),
-                      (("experts", "delta", "W_router"), MUON_RANK),
-                      (("experts", "delta", "scores"), WEIGHTS_CHANGE),
-                      (("experts", "param", "W_router"), ROUTER_SUM))
-            + tuple((("experts", *key), SELECTED_WEIGHTS) for key in predicted))
+        along = (("delta", "routed", SWITCHING), ("delta", "scores", WEIGHTS_CHANGE), ("param", "W_router", ROUTER_SUM),
+                 *((q, name, SELECTED_WEIGHTS) for q, name in predicted))
+        kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(35)),
+                  ("gradient_scale", "init"))   # 35 seeds needed: width- and experts-adam
+
+        def graph():
+            return moe_block("softmax", shared_act="softplus", normalize=False)
+
+        def deviations():
+            return (*(Deviation(q, name, "lower", why, axis="experts") for q, name, why in along),
+                    Deviation("delta", "W_router", "lower", ROUTER_RANK, axis="experts", rests_on=FLAT_SPECTRUM,
+                              cap=ROUTER_RANK_CAP),
+                    *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", rests_on=FLAT_SPECTRUM,
+                                cap=MEMBER_CHANGE_CAP) for name in ("glu", "W_down")),
+                    final_gain_mean(graph(), ADAM, dict(kwargs)))
+        return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
+                               optimizers=("adam", "muon"), kwargs=kwargs, deviations=cache(deviations))
 
 
 # deviations of the case from the rules (measured in docs/findings_log.md, "A raw top-k of softmax router weights")
 SELECTED_WEIGHTS = "`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor of the Gaussian logit law"
 ROUTER_SUM = "the logit gradient's law summed over positions; above the law, not derived"
-ROUTED_CHANGE = ("`SPREAD_MEMBERS`' order-statistic factor (about +0.5, as on the routed output) and a rest not "
-                 "derived; not selection switching: the measured passes hold the selection")
-MUON_RANK = "Muon: the logit gradient's rank is N - 1, below the positions; not derived"
+SWITCHING = ("`SPREAD_MEMBERS`' order-statistic factor and `route.FIXED_SELECTION`'s switching in the seeds not "
+             "trimmed, not separated")
 WEIGHTS_CHANGE = "the weights' change: Adam matches -1 + sigma / sqrt(2 ln N); Muon has no law; not derived"
 
 

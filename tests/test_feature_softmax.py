@@ -1,6 +1,7 @@
 """A softmax over an explicit feature dim (`primitives.feature_softmax`): its rules are the n-slot softmax claims read
 with n the dim's size, the executed op and its predicted moments, the order-statistic deviation of a top-k selection of
 its weights (the conformance case's expected entries), and the frontend's rejection of an axis it cannot execute."""
+from dataclasses import replace
 from fractions import Fraction as F
 
 import numpy as np
@@ -15,7 +16,11 @@ from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import measure
+from tensor_engine.validate import Deviation, _checks, fired, measure, off, seed_mean
+from tensor_engine.assumptions import GradientScale
+from tensor_engine.bounds import LOWER
+
+from .slope_checks import slope_check
 
 N = Mono.of(experts=1)       # a growing member count
 
@@ -93,15 +98,27 @@ RATIOS = (1, 2, 4)
 COUNTS = [MOE_BASE["experts"] * r for r in RATIOS]
 
 
+# Finite-size allowances (`validate.off`) on the slopes over the experts 8..32: the order-statistic law's gap to a
+# quantity, and the stated deviation's, which must lie beyond it. 12 seeds give every check k se within them
+LAW_SIZES, DEVIATION_SIZES = 0.1, 0.3
+RAW_SEEDS = 12
+ORDER_STATISTIC = ("at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on the largest weights (`SPREAD_MEMBERS`): the "
+                   "selected weights' slope is above the engine's")
+
+
 @pytest.fixture(scope="module")
 def raw_router():
     """The conformance case's MoE block (softmax router read raw, logit RMS ~1) measured along the experts at 256
-    positions (the case's 32 give the same slopes within 0.1: routed output -0.54 there, -0.52 here), 3 seeds:
-    {quantity: slope over N}, and the measured logit RMS."""
-    _, _, data = measure(moe_block("softmax", shared_act="softplus", normalize=False), ADAM, "experts", RATIOS,
-                         MOE_BASE, {}, seq=64, batch=4, seeds=3)
-    slopes = {key: np.polyfit(np.log(COUNTS), np.log([data[r][key] for r in RATIOS]), 1)[0] for key in data[1]}
-    return slopes, data[1][("forward", "W_router")]
+    positions (the case's 32 give the same slopes within 0.1: routed output -0.54 there, -0.52 here): {(quantity,
+    name): its `Check`}, the measured logit RMS, and the router's parameter gradient over its logit gradient per seed."""
+    graph = moe_block("softmax", shared_act="softplus", normalize=False)
+    d, rules_, data, executed = measure(graph, ADAM, "experts", RATIOS, MOE_BASE, {}, seq=64, batch=4, seeds=RAW_SEEDS)
+    checks = {(c.quantity, c.name): c for c in _checks(graph, d, rules_, ADAM, "experts", RATIOS, data,
+                                                       GradientScale.TRAINING, executed, init_independent_of=("depth",))}
+    sigma = seed_mean("forward", data[1][("forward", "W_router")])
+    over = [[param ** 0.5 / grad for param, grad in zip(data[r][("param", "W_router")], data[r][("grad", "W_router")])]
+            for r in RATIOS]
+    return checks, sigma, over
 
 
 def _predicted(sigma: float) -> dict[str, float]:
@@ -124,27 +141,32 @@ def _predicted(sigma: float) -> dict[str, float]:
     return {key: np.polyfit(np.log(COUNTS), np.log(v), 1)[0] for key, v in out.items()}
 
 
-@pytest.mark.parametrize(("quantity", "law", "engine"), [
-    (("forward", "routed"), "selected", -1),
-    *(((q, name), "values", -1.5) for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")),
-    (("grad", "gate"), "values", -1.5), (("grad", "glu"), "values", -1.5),
-    (("grad", "W_router"), "logits", -1.5)], ids=str)
-def test_a_raw_top_k_of_the_weights_carries_the_order_statistic_factor(raw_router, quantity, law, engine):
+@pytest.mark.parametrize(("quantity", "law"), [
+    (("forward", "routed"), "selected"),
+    *(((q, name), "values") for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")),
+    (("grad", "gate"), "values"), (("grad", "glu"), "values"),
+    (("grad", "W_router"), "logits")], ids=str)
+def test_a_raw_top_k_of_the_weights_carries_the_order_statistic_factor(raw_router, quantity, law):
     """A stated deviation, not a tolerance (`SPREAD_MEMBERS`: at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on
     the largest weights; the conformance case's expected entries cite this test): read without renormalising, each
     quantity carrying the selected weights follows its slope under the stated Gaussian logit law at the measured logit
     RMS, not the engine's exponent."""
-    slopes, sigma = raw_router
-    assert slopes[quantity] == pytest.approx(_predicted(round(sigma, 2))[law], abs=0.1)
-    assert slopes[quantity] > engine + 0.3          # the engine's exponent is not what the finite sizes show
+    checks, sigma, _ = raw_router
+    check = checks[quantity]
+    assert off([replace(check, engine=_predicted(round(sigma, 2))[law], bound=None)], LAW_SIZES) == []
+    deviation = Deviation(*quantity, LOWER, ORDER_STATISTIC)
+    assert str(check) in fired(list(checks.values()), DEVIATION_SIZES)
+    assert off([replace(check, expected=deviation)], DEVIATION_SIZES) == []
 
 
 def test_the_routers_parameter_gradient_sums_its_logit_gradient_over_independent_positions(raw_router):
     """The router's parameter gradient at init is its logit gradient summed over independent positions (CLT, the
-    gradient scale the conformance case reads), so it carries the logit gradient's stated deviation (tested above).
-    Measured: 0.06 above the logit gradient's slope, 0.13 above the law's (not separately explained)."""
-    slopes, _ = raw_router
-    assert slopes[("param", "W_router")] == pytest.approx(slopes[("grad", "W_router")], abs=0.1)
+    gradient scale the conformance case reads), so it carries the logit gradient's stated deviation (tested above): its
+    slope is the logit gradient's, to the engine's difference of the two exponents. Measured: 0.06 above the logit
+    gradient's slope, 0.13 above the law's (not separately explained)."""
+    checks, _, over = raw_router
+    engine = checks[("param", "W_router")].engine - checks[("grad", "W_router")].engine
+    assert off([slope_check("param / grad", "W_router", engine, RATIOS, over)], LAW_SIZES) == []
 
 
 def test_a_softmax_over_a_feature_axis_not_executed_last_is_rejected():

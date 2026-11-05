@@ -14,6 +14,14 @@
   `module_conformance` holds BatchNorm's mode and lists lowering internals; (B, F) feature slices execute; minimal
   conflicts learn cores. `tests/slope_null.py` Frontier replica issue pins are generated from the graph (mHC
   projections); split copies keep parameter and tensor names apart (findings 2026-11-04).
+- **Generality audit item 2, overstated or silent (2026-11-04).** `EngineOptimizer` requires eps on damped,
+  non-tangent groups; `step_constants(betas=)` records them in `stated`; `group_constants` lost `rms` / `greedy`;
+  the frontend reads every traced power law from a third build per width axis (refuses clamps; gap and depth stated);
+  soundness x* tied to `derive_for` at k ≤ 8; conformance gated at a named allowance plus k·se (registered 0.05, power
+  rule), one-sided where the derivation marks a bound (`bounds.py`) or a `Deviation` is declared (seen in some run); the
+  hf_transfer provenance keeps torch's PEP 440 local label. Follow-up: far seeds trimmed only under a stated
+  re-selection mechanism (MoE powered at 37-49 seeds), its full mean gated in the slow tier with the routed cases'
+  full runs (a fast route experts / Muon run stays); Adam-mini's one-use block step in closed form (an engine fix).
 - **Law and sources in the AbsInt certificate (task 71, 2026-11-05).** Certificates carry an entry fourth moment, a
   Gaussian-scale-mixture ratio, entry measurability and source sets, propagated by per-kind rules; own draws come
   from a table generated from the primitives, must be fresh, and are checked against the engine's lineage on the

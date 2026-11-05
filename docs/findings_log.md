@@ -71,6 +71,67 @@ Task 68 S5. Per-channel statistics over B·T entries leave the width calculus un
 O(1/(B·T)) mean bias, so the rules hold at leading order in B: stated (`batch-coupled statistics`, by any op whose
 reduction covers the batch). Found: `module_conformance` probed in eval mode and stepped in train mode (BatchNorm
 measured with running statistics, readout change -0.33 against 0); `GroupNorm(1, C)` failed its graph check.
+## 2026-11-05 — The slow tier gates routed changes' full mean by a bootstrap-t interval
+
+The trimmed gate cannot see a re-selection share that grows (40% of seeds at +2 passes it). The slow tier now gates the
+untrimmed mean of the changes a re-selection reaches (route, feature_softmax, granularity; five per run;
+`validate.full_mean_gate`) two-sided at 0.05 over those checks by a bootstrap-t interval, 50 draws beyond each tail,
+at 268 seeds (its power rule: 214 on route experts / Muon). Bootstrap-t over the percentile interval: at 128 seeds and
+0.05/61 it fired 0.0013 (MoE law) and 0.0007 (Gaussian), the percentile 0.0016 and 0.0009. At 268 seeds, the band's
+two edges together: nominal 0.05, Gaussian 0.056, MoE law 0.046 (3000 runs); 0.05/5 (nominal 0.01), 0.0080 and 0.0096
+(5000 runs); 0.05/61, 0.0007 and 0.0011 (8000 runs). Power at 0.05/5: 40% of seeds at +2 1.00, 20% at +2 0.78, the
+measured share doubled (+0.34, just beyond the allowance) 0.12. The ten routed runs add ~7-24 CPU-minutes.
+
+## 2026-11-05 — Far seeds trimmed where re-selection is stated
+
+Routed-MoE changes are a bulk plus seeds whose step re-selects an expert (slope jump ~2, 15-21% under Muon, more often
+at more members). Their mean needed 70-130 seeds and its t gate fired up to 6x its level on bootstraps of them. Now a
+derivation stating `route.FIXED_SELECTION` (`Stated.far_seeds`) gates the mean of the seeds within 5 robust sd of the
+median (t, h - 1 df) and the untrimmed mean one-sided from below; elsewhere nothing is trimmed. Null centred at the
+bulk, 0.05: Gaussian 0.046-0.056, the measured law (+2 in 17%, -2 in 3%) 0.049-0.055 at 16-48 seeds; at 0.05/61
+0.0007-0.0016 (nominal 0.0008). Power vs ±0.5: ≥ 0.995. Partial-seed mutants at 48 seeds: 40% at +2 fires 0.98 with
+no stated mechanism, passes (0.10, from samples where jumps reach half) with it; 40% at -2 fires 0.99 either way;
+20% at -2 fires 0.31 through the untrimmed gate (0.18 untrimmed). Bootstraps of the measured slopes: 0.045-0.08,
+granularity Muon `moe` / `res` 0.08-0.11 (a re-selection at the threshold). Route now needs 29 seeds, not 96; its
+SWITCHING deviation stays on the routed change only (Adam, experts: +0.29 trimmed), `moe` / `res` / `ln_f` are
+within the allowance once trimmed. Granularity Muon's `moe` and `res` sit at -0.36 to -0.38 without a re-selection,
+beyond the allowance (`EXPERT_CHANGE`); Adam's routed change, -0.38, is restored as a deviation.
+The mean of per-seed log-slopes replaced the log of the seed-mean value on 2026-11-04; Jensen moves it by half the
+log variance's slope. Over the suite's fits (re-selection changes apart) the two differ by 0.001 median, 0.034 at the
+99th percentile; most, hyper_residual depth's `S_pre` gradient (+0.15, 3.4 se) and an L2 case at 3 seeds (+0.32).
+
+## 2026-11-05 — The final gain's gradient mean bends its width slope at B T >= 32, n 32
+
+`depth_read.FINAL_GAIN_MEAN`: its ms ratio to the CLT part, R = B T l^2 (1 - 1/V) / n, is O(1) from B T >= 32 at n 32,
+where the slope bends toward 2x the exponent (`test_final_gain_gradient_mean_bends_its_width_slope`).
+
+## 2026-11-04 — Adam-mini's one-use block step has a closed form; Adafactor's 8-use gap is the draw's too-uniform rows
+
+Both pinned first-step gaps (mlp depth 2, gelu, 32/128/10) are the drawn step's i.i.d. Gaussian entries. Adam-mini
+batch 1: row blocks on G = k delta x^T step sign(delta_i) x sqrt(n) / ||x||, so the gain is |k| ||delta||_1 sqrt(n)
+||x||_2 exactly; the draw read ||delta||_1 / ||delta||_2 on 10 Gaussian entries where the readout's softmax residual
+has E|delta| / rms 0.60, not 0.80. Now a closed form (`step_constants.block_rank_one_step`): held-out seeds 100-169,
+`W_out` 1.26 -> 0.99, `W_h1` 1.21 -> 1.00, `W_in` (lookup columns) 1.01 -> 1.00 (se ≤ 0.023). Adafactor batch 8
+`W_h1`: ||G||_F is right (predicted E||G||^2 within 4%); the gain per ||G||_F is 118 drawn, 97 measured. For K <<
+rows, cols the factored gain is ~ sqrt(mn) rho_r rho_c ||G||_F, rho = E||a|| / sqrt(E||a||^2) of a row's (column's)
+8-use vector: 0.97 each for Gaussian entries, measured 0.89 (signals) and 0.88 (inputs), giving 101 against 97 (4%
+finite size, as the Gaussian draw's 118 against 120). Entry kurtosis alone (5.9, 7.3, Gamma-matched) gives 0.93 and
+0.91; the rest is a scale each row and column shares across uses (fixed weights, gelu's mean), which the law does
+not carry. Stated in `DRAWN_STEP` with its size; the pin stays.
+
+## 2026-11-04 — Most named conformance opt-outs were seed noise
+
+Conformance now gates each slope (the mean per-seed log-slope, paired se) at a named finite-size allowance plus k se
+(k at a run's 0.05 Bonferroni level, `validate.off`) and fails a check whose k se exceeds its allowance. With seeds
+set by that power rule (6-96 instead of 3-4), many hand-named deviations sat within the allowance in every run:
+keymask's first steps, most of attnres's block profile, route's `W_router` entries, sink_softmax `W_out`, hyper_residual's
+head_pre entries. The old seed-mean estimator at the new seeds agrees within 0.03 on each, so seeds, not the estimator,
+removed them. The real ones are one-sided: derived (unattained claims, coherent depth sums, `rank_one_lift` first
+steps: `bounds.py`) or explicit `Deviation`s, open in every run of their case and seen in at least one. Open:
+routed-MoE changes under Muon are too heavy-tailed to power at affordable seeds (~80-150 needed; see 2026-11-05, far
+seeds trimmed where a mechanism is stated). At power-rule seeds
+two first-step gain predictions miss by 20-26% (Adam-mini batch 1 `W_out` 1.26, Adafactor batch 8 `W_h1` 1.20; se ≤
+0.02), which the old 3·se band hid; open (todo, generality audit item 2).
 
 ## 2026-11-05 — The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence
 

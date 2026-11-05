@@ -248,18 +248,12 @@ class Keymask(Primitive):
         return out
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase
         base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
-        first_step = ("the indexer's query / key are readout-like projections (width -> a fixed size, init n^-1, so "
-                      "n^-1/2 at init) followed by a parameterless norm: the engine reads the normalised change at "
-                      "the trained (grown, O(1)) input scale, O(1); at the first step the input is still at its init "
-                      "scale, so the relative change is min(1, n^1/2 lr), growing with width until it saturates "
-                      "(the selector passes the index scores' change exactly)")
         # gradients at init (the measurement's): the indexer's readout-like operands are n^-1/2 there, not grown
-        return ConformanceCase(conformance_graph, optimizers=("adam",),
-                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("gradient_scale", "init")),
-                               expected=tuple(((("delta", name), first_step)) for name in ("qi", "ki", "index",
-                                                                                            "selector")))
+        return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, optimizers=("adam",),
+                               kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 48),
+                                       ("gradient_scale", "init")))
 
     # ----- frontend ----------------------------------------------------------------------------------------------------
     def traced(self):

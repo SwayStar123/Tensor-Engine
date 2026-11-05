@@ -112,12 +112,9 @@ def conformance_failures(args, widths):
         )
     except Exception as error:  # broad on purpose: any measurement error fails the gate with its cause
         return [f"{type(error).__name__}: {error}"]
-    return [
-        f"{axis}: {check}"
-        for axis, axis_checks in checks.items()
-        for check in axis_checks
-        if check.exceeds(TOLERANCE)
-    ]
+    # train 10's registered criterion, not `validate.off`: at 3 seeds its k se would leave every check underpowered
+    return [f"{axis}: {check}" for axis, axis_checks in checks.items() for check in axis_checks
+            if not abs(check.error) <= TOLERANCE]          # a NaN error (an undetermined row) fails
 
 
 def gated_positions(cfg, traced):
@@ -339,7 +336,8 @@ def criteria(arm, derivation, widths, rms, steps):
             comparable.append((quantity, name))
     data = {ratio: {key: rms[width][key] for key in comparable} for ratio, width in zip(ratios, widths)}
     checks = {(check.quantity, check.name): check
-              for check in compare(derivation.graph, derivation, "width", ratios, data, step=steps)
+              for check in compare(derivation.graph, derivation, "width", ratios, data, step=steps,
+                                   first_one_use_step=False)        # every step has batch x positions > 1 uses
               } if comparable else {}
     rows = []
     for key in keys:
@@ -350,8 +348,8 @@ def criteria(arm, derivation, widths, rms, steps):
         if reason is None and not math.isfinite(check.engine):
             reason = f"the derived exponent's slope is {check.engine}"
         ys = [mean[width][key] for width in widths]
-        measured = (check.measured if check is not None
-                    else float(np.polyfit(np.log(ratios), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None)
+        # the slope of the seeds' mean RMS (PROTOCOL 1a.1), not `compare`'s mean of per-seed slopes
+        measured = float(np.polyfit(np.log(ratios), np.log(ys), 1)[0]) if all(y > 0 for y in ys) else None
         direction, power, gaps, _ = laws[key]
         reached = reach.get(key, ())
         fits = [] if reason or direction is None else [
@@ -379,7 +377,7 @@ def criteria(arm, derivation, widths, rms, steps):
             "violations": violations.get(key, []),
             "undetermined": reason,
             "reported": arm in UNSOUND_REPORTED and key in violations,
-            "slope_holds": reason is None and slope_holds(direction, check.measured, check.engine, SLOPE_TOLERANCE),
+            "slope_holds": reason is None and slope_holds(direction, measured, check.engine, SLOPE_TOLERANCE),
         })
     return rows
 

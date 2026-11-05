@@ -20,21 +20,30 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 
 1. **Wrong result.** None open: the init-law and rank-reading items are fixed (`docs/done.md`).
 2. **Overstated or silent.**
-   - `EngineOptimizer` fills a group without eps with `DEFAULT_EPS = 1e-12` (torch_optim.py:39); require eps on damped
-     groups, as betas are.
-   - Conformance opt-outs (`off(..., expected=)`, tests/test_conformance.py:33; `ConformanceCase.expected`) skip named
-     checks in both directions. The derivation should mark stated bounds; test them one-sided.
-   - Conformance tolerances are hand literals (`Check.exceeds(tol)`, validate.py:114; 0.1-0.4 across tests;
-     experiments/release/coord.py:16; tests/test_executor.py 5%). Give `Check` a fitted SE; gate at k·SE plus a stated
-     finite-size allowance.
-   - Extent and RMS exponents are read as power laws from two builds (`_exponent_reading`, frontend.py:1684, :2527),
-     so clamped sizes pass. State it or add a third build per axis. Extends P0.10.
-   - `step_constants()` renders first steps at `DEFAULT_BETAS` (step_constants.py:1230), which AdEMAMix's first step
-     reads, unstated. Take `betas`, record them in `stated`.
-   - `group_constants(by="rms"/"greedy")` (step_constants.py:1094) returns ratios of one-sided bounds as lr
-     multipliers. Drop them or carry the bound direction.
-   - Soundness x* is tied to `derive_for` only at k ≤ 4 (tests/test_claims_soundness.py:18, :27) for a claim at
-     every k. Extend the range or state it.
+   - MoE re-selection jumps a seed's slope by ~2. The fast gate trims far seeds where `route.FIXED_SELECTION` is stated;
+     the slow tier gates the full mean (`validate.full_mean_gate`, bootstrap-t, 268 seeds). Open: derived switching
+     terms (the switching share is capped at its measured size; a doubled share, +0.34, fires 12%); at the trim threshold
+     (granularity Muon `moe`) the kept set is unstable (bootstraps fire ~0.10 at 0.05).
+   - The three-build check reads one power law over (low, high, high²/low) per width axis; a bend outside them, and
+     a clamp past the traced depth, are stated (`traced_power_law`, `structural_depth`), not detected.
+   - Drawn first steps read i.i.d. Gaussian rows and columns: Adafactor batch 8 `W_h1` 1.20 high (pinned,
+     `FACTORED_GAPS`, `step_constants.DRAWN_STEP`). Open: the rows' and columns' K-use norm law.
+   - Finite-width terms `predicted_rms` omits, derived only in tests/test_executor.py: keys and values sharing their
+     input (`_shared_input_ms`); a tied head's own logit under the final norm's spread (`_own_row_approx`, approximate:
+     its floor is master's 0.95).
+   - Capped deviations are regression tripwires at held-out measured sizes, not bounds: MoE switching, member change
+     and the router's Muon rank (`route.ROUTER_RANK`: derive it through `calculus.read_rank` once #111 lands),
+     granularity's expert changes, the copy deficit. The AttnRes first-step transient has one coarse cap (1.3) for
+     every changing tensor (measured +0.5 to +1.27), so its open side is barely gated. `Stated.rank_one_lift` is
+     declared, not derived.
+   - Pool's parameter-gradient offsets (+1, +1/2 along compression) are hand-derived: the engine does not carry the
+     per-use gradient's count lineage. W_z (+1.29) passes on the k se margin only.
+   - No conformance check carries an attained floor today (all cases x Adam / Muon: unattained bounds, none with a
+     floor below its exponent); the floor gate is exercised only synthetically.
+   - The AttnRes profile's per-tensor signs are not derived (`depth_read.PROFILED` lists them; "downstream of the first
+     read" is the whole block).
+   - The HDiT conformance (`experiments/coord_check_axes.py`) keeps 3 seeds unchecked against the power rule (too slow
+     to measure on the cloud box).
 3. **Code smell.**
    - Manifolds dispatched by `"stiefel"` / `"spectral_ball"` strings (torch_optim.py:114, :172; tangent.py:43;
      lipschitz.py:694); damping.py:142 restates `Manifold.noise_powers`. Move retraction, checks and degree onto
@@ -48,8 +57,12 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
    - Encoding strings `"one_hot"` / `"position_index"` / `"dense"` compared in six places (roles.py:412,
      capture.py:188, min_width.py:114, :223, claims/coefficient_certificates.py:157, step_constants.py:588). Use
      `is_lookup_input` / `LOOKUP_ENCODINGS`.
-   - Measured-slope tests with hand exponents and cutoffs (tests/test_propagation_measured.py:94,
-     tests/test_depth_tied.py:283, tests/test_gain_lr.py:298). Use derived predictions and `_assert_exponent_ci`.
+   - Measured-slope tests with hand exponents and hand-literal slope tolerances: port to derived exponents and `off`
+     (tests/test_propagation_measured.py:94, test_depth_tied.py:283, test_gain_lr.py:298, test_muon_rank,
+     test_rule_findings.py:104-877 incl. :227's hand exponent, test_hyper_depth_tied, test_copies, test_copy_sum,
+     test_dropout, test_second_moment, test_lipschitz, test_gradient_peak, test_depthmix.py:198, test_routing.py:343,
+     test_update_norms.py:512/536, test_conformance.py:86/110/112, test_hdit_transfer.py:865,
+     experiments/optimum_power.py:101).
    - Paper tables inside tests (tests/test_calculus.py:118 Qiu; tests/test_depth.py:16 CompleteP);
      tests/test_references_completep.py:115 pins disagreements by name. Move them to tests/references.py.
    - Tests pin engine factors by HF or traced name (tests/test_hf_transfer.py:335, tests/test_frontend.py:3382,
@@ -116,15 +129,13 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
    - Lean audit leftovers (task 58):
      - the desiderata read `Claim.unattained` only; ATTAINS `upper_only` rows whose reason names no emitted assumption
        (the `_TIES` rows of add / bias / lerp / mul) still count as attained. General fix: `_attained_change` /
-       `_unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
+       `unattained_gradients` consult ATTAINS and require each upper-only reason to cite an emitted `Stated`;
      - unproved, stated: Muon's matrix Daleckii–Krein step and `readout_coherence`'s concentration (`first-step
        coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is proved); the O(1) step of a
        running second moment with b2 moving and b1 != b2 (`moving-beta step bound`, false for a spike after zeros);
        product change moments, both directions, for every product (`product change moments`);
      - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves
        finite constants ≥ them);
-     - `step_constants.group_constants(by="rms" | "greedy")` reads per-group constants from first-step statistics:
-       check it against the "no per-group constant estimation" rule;
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
      pretrained derivation on the adapter stack and a case where an override changes a rule;
    - composition theorem (tasks 70, 71, `docs/formalization.md`): 96 open obligations in prose, 35 local, to state

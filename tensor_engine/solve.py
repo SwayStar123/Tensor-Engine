@@ -836,7 +836,7 @@ def _unattained_inputs(graph: Graph, op, used) -> frozenset[int]:
     return frozenset(found)
 
 
-def _unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
+def unattained_gradients(graph: Graph, a: Assumptions, zero: set[str]) -> tuple[set[str], set[Tensor]]:
     """The parameters and tensors whose gradient is only an upper bound, so that a parameter's update (`Param.mu`) is not
     attained at its scale. A gradient is attained if some path from the loss to it is: an edge (consumer, input) is
     attained when the consumer's output gradient is and its backward result for that input does not read an unattained
@@ -919,7 +919,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     attained_terms_of: dict[Tensor, list] = {}   # the part of those that rests on attained claims and updates only
     forward_metadata: dict[Tensor, tuple[Op, list[Affine], list, bool]] = {}
     partial: set[Tensor] = set()                 # tensors with change terms resting on an unattained claim or update
-    weak_params, _ = _unattained_gradients(graph, a, zero)
+    weak_params, _ = unattained_gradients(graph, a, zero)
     weak_updates = {Var("mu", name) for name in weak_params}     # updates whose gradient is only an upper bound
     live, mapped = {}, graph.fixed_inits
     for name, p in graph.params.items():
@@ -3957,7 +3957,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
-    weak = _unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
+    weak = unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
     for _ in range(sweeps):
         ctx = _EvalContext(graph, assumptions, factors, like)
         like = ctx

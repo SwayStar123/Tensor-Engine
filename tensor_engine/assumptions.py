@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
+from statistics import NormalDist
 from typing import TYPE_CHECKING
 
 from .exponents import Envelope, Mono
@@ -155,13 +156,20 @@ class Stated:
     assumption itself in a narrower setting their statements name. Neither discharges it;
     `tools/formalization_map.py` reports both with the flag. ``entails``: assumptions it includes (its statement
     says so; `calculus.reduced` drops them beside it); not part of its identity. ``rise``: for a finite-size factor the
-    rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`)."""
+    rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`).
+    ``rank_one_lift``: the rule it accompanies reads an update flat over min(fan_in, fan_out) directions, so a rank-one
+    step (a first step with one use) is larger by that rank's square root (`bounds`); declared on the assumption, not
+    derived; not part of its identity. ``far_seeds``: its failure jumps some seeds' measured slopes far out, the
+    untrimmed mean opening on that side (`bounds.UPPER` / `LOWER`; `validate.fit` trims them); declared, not part of
+    its identity."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
     special_cases: tuple[str, ...] = ()
     entails: tuple = field(default=(), compare=False, repr=False)
     rise: Callable | None = field(default=None, compare=False, repr=False)
+    rank_one_lift: bool = field(default=False, compare=False, repr=False)
+    far_seeds: str | None = field(default=None, compare=False, repr=False)
 
 
 class ParamIssue(str):
@@ -247,6 +255,24 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
                           "of W is stable (docs/findings_log.md 2026-10-31). Per readout:\n"
                           + "\n".join(f"{name}: {'; '.join(reasons)}" for name, reasons in generic.items())))
     return tuple(out)
+
+
+def traced_power_law(axis: str, values: tuple) -> Stated:
+    """What the frontend reads along a width-like axis from its builds (`frontend._Builder.exponents`)."""
+    return Stated(f"traced power laws along {axis}",
+                  f"Every extent, scalar and RMS the trace reads along {axis} is one power law over its builds at "
+                  f"{axis} = {', '.join(map(str, values))} (integers and scalars exact over the pair; at the "
+                  "third build integers within one rounding, scalars exact or an exact power of such a traced "
+                  "integer extent, else refused even if rounded; loaded tables within their sampling noise): a clamp "
+                  "outside these builds is not seen.")
+
+
+def structural_depth(axis: str) -> Stated:
+    """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``)."""
+    return Stated(f"structural depth {axis}",
+                  f"{axis} is read from the stack structure (one block per stack, repeated with identical operations), "
+                  "not as a power law over builds: a dependence on it that does not change the traced block (e.g. "
+                  f"min({axis}, 8) inside it) is not seen.")
 
 
 def declared_positions(positions: Mono) -> Stated:
@@ -613,7 +639,9 @@ NOMINAL_SHAPE_RMS = Stated(
     "full-rank entry scale (`Transform.full_rank`): the rule's exponents rest on that reading, which no executed step "
     "realises (the transform does not execute)")
 
-LOADED_SAMPLING_SDS = 3     # the sampling standard deviations of an RMS ratio between builds taken as no drift
+LOADED_SAMPLING_SDS = 3     # an axis's two-sided false-refusal level, in standard deviations, for a table's RMS drift
+# per comparison (an axis's pair and third build): Bonferroni over the two keeps the axis's level
+LOADED_COMPARISON_SDS = NormalDist().inv_cdf(1 - NormalDist().cdf(-LOADED_SAMPLING_SDS) / 2)
 
 # stated by the bias and add primitives
 SHIFTED_ZEROS = Stated(
@@ -626,16 +654,13 @@ SHIFTED_ZEROS = Stated(
 LOADED_TABLE_ENTRIES = Stated(
     "loaded table entries",
     "a fixed table read from the module's buffer at each scale (its shape may grow with a scaling axis) has Theta(1) "
-    "entries: at the traced scales its RMS differs from the base build's by at most "
-    f"{LOADED_SAMPLING_SDS} sampling standard deviations of the two builds' RMS over n entries, taken as "
-    "sqrt(1 / (2 n)) each (Gaussian entries, kurtosis 3: a heavier-tailed random table is refused more often, which "
-    "is the safe side; a sparse table's own kurtosis is not used, it would hide its drift), so a drift inside that "
-    "noise is accepted: across a factor-2 step a width^-1 drift passes below 14 entries in the base build and a "
-    "width^-1/2 drift below 56 (3 hypot(1 / sqrt(2 n), 1 / sqrt(4 n)) >= e ln 2 for width^-e), about width^0.4 at "
-    "100; every table gets this band, deterministic or not; the "
-    "offset's max(x, 1) is then exact, an upper bound if the table is "
-    "smaller (a running mean is 0 at init), and a multiplied table (an inverse running deviation) is bounded away "
-    "from zero. Two builds do not determine these laws")
+    "entries: at the pair and third builds its RMS is within "
+    f"{LOADED_COMPARISON_SDS:.2f} sampling sds of the base build's (sd sqrt(1 / (2 n)) per build: Gaussian entries, "
+    f"which refuses heavier tails more often; Bonferroni over the two keeps a {LOADED_SAMPLING_SDS}-sd level per "
+    "axis). A drift inside that noise passes: across a factor-2 pair a width^-1 drift up to 3 base entries, "
+    "width^-1/2 up to 13. Every table gets this band; the offset's max(x, 1) is then exact, an upper bound if the "
+    "table is smaller (a running mean is 0 at init), and a multiplied table is bounded away from zero. Three builds "
+    "do not determine these laws")
 
 
 # stated by the norm primitive and the normalised residual (which renormalises like a norm); on every read of its

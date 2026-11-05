@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import hashlib
-import importlib.metadata
+import importlib
 import json
 import math
 import multiprocessing
@@ -34,6 +34,7 @@ from typing import NamedTuple
 import numpy as np
 import torch
 import torch.nn.functional as F
+from packaging.version import Version
 from torch import nn
 
 import tensor_engine
@@ -770,11 +771,12 @@ def read_protocol(out: Path, protocol: type = Protocol):
 
 
 def provenance(model: str, source) -> dict:
-    """What a model's runs depend on beyond the protocol: module constants, data source path, library versions."""
+    """What a model's runs depend on beyond the protocol: module constants, data source path, library versions (the
+    runtime ``__version__``, PEP 440-normalised; its local label, e.g. ``+cu130``, names the build and is kept)."""
     constants = {"BETAS": BETAS, "EPS": EPS, "WEIGHT_DECAY": WEIGHT_DECAY, "CLIP": CLIP, "WARMUP": WARMUP,
                  "FLOOR": FLOOR, "LOG2_STEP": LOG2_STEP, "VAL_SEED": VAL_SEED, "TEST_SEED": TEST_SEED,
                  "SPLIT_SEED": SPLIT_SEED, "EVAL_CHUNK": EVAL_CHUNK}
-    versions = {name: importlib.metadata.version(name) for name in ("torch", LIBRARY[model])}
+    versions = {name: str(Version(importlib.import_module(name).__version__)) for name in ("torch", LIBRARY[model])}
     data = str(Path(source or default_shard()))
     return json.loads(json.dumps({"constants": constants, "data": data, "versions": versions}))
 

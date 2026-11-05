@@ -1,14 +1,18 @@
 """GraphModel's execution of a graph (the primitives' execution halves, `roles`): structure read from the graph,
 not from names or fixed axes."""
+import math
 from fractions import Fraction
 
 import pytest
 import torch
+from scipy import stats
 
 from tensor_engine import Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.primitives import of
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.validate import ERROR_RATE
 
 
 def _stack(depth: Mono) -> Graph:
@@ -20,6 +24,48 @@ def _stack(depth: Mono) -> Graph:
     h = g.residual(h, g.linear(u, d, "W_down"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
     return g
+
+
+# A comparison must resolve this relative error between readings (a stated resolution, not derived): a sampling band
+# wider than it refuses the comparison, as too few runs to tell the readings apart.
+RESOLUTION = 0.05
+
+
+def _rms_band(ms: list[float], comparisons: int = 1) -> tuple[float, float]:
+    """The RMS over runs' mean squares ``ms`` and its sampling band, relative (delta method: the two-sided Student-t
+    quantile at `validate.ERROR_RATE` split over the test's ``comparisons``, times sd(ms) / (2 mean(ms) sqrt(runs))),
+    which must resolve RESOLUTION."""
+    values = torch.tensor(ms, dtype=torch.float64)
+    k = stats.t.ppf(1 - ERROR_RATE / (2 * comparisons), len(values) - 1)
+    band = k * (values.std() / (2 * values.mean() * len(values) ** 0.5)).item()
+    assert band < RESOLUTION, (band, ms)
+    return values.mean().sqrt().item(), band
+
+
+def _assert_rms_within_sampling(ms: list[float], predicted: float, allowance: float = 0.0, comparisons: int = 1):
+    """The RMS within its sampling band, plus a finite-size ``allowance``, of ``predicted``."""
+    rms, band = _rms_band(ms, comparisons)
+    assert abs(rms / predicted - 1) < allowance + band, (rms, predicted, band)
+
+
+def _rms_outside_sampling(ms: list[float], other: float, comparisons: int = 1, miss: float = 0.0) -> bool:
+    """Whether the RMS misses ``other`` by more than ``miss`` (relative) plus its sampling band."""
+    rms, band = _rms_band(ms, comparisons)
+    return abs(rms / other - 1) > miss + band
+
+
+def test_the_rms_sampling_gate_fires_beyond_its_band_and_refuses_an_unresolved_one():
+    ms = (1 + 0.05 * torch.randn(24, generator=torch.Generator().manual_seed(0), dtype=torch.float64)).tolist()
+    rms, band = _rms_band(ms)
+    _assert_rms_within_sampling(ms, rms * (1 + 0.9 * band))
+    for sign in (1, -1):
+        with pytest.raises(AssertionError):
+            _assert_rms_within_sampling(ms, rms * (1 + sign * 1.1 * band))
+    assert _rms_outside_sampling(ms, rms * (1 + 1.1 * band)) and not _rms_outside_sampling(ms, rms)
+    assert _rms_outside_sampling(ms, rms / (1.3 + 1.1 * band), miss=0.3)
+    assert not _rms_outside_sampling(ms, rms / (1.3 + 0.9 * band), miss=0.3)
+    with pytest.raises(AssertionError):
+        _rms_band(ms[:4])
 
 
 def _model(graph: Graph, shape: Shape) -> GraphModel:
@@ -86,18 +132,50 @@ def _attention(mask: str) -> Graph:
     return g
 
 
+_INITS_RMS, _INITS_SOFTMAX = 32, 32
+
+
+def _shared_input_ms(keys: list[int], score_rms: float, fan_in: int, value_ms: float, repeat: float) -> float:
+    """The mean square Sum_j p_j v_j adds over the width limit's independent scores and values when keys and values are
+    independent Gaussian maps of one isotropic input of ``fan_in`` entries: given the weights each head's values regress
+    on the scores (s_j = u . h_j, v_j = W_v h_j: share ||W_v u||^2 / (||u||^2 ||W_v||_F^2 / fan_in) = 1/fan_in of their
+    energy on average), so ``value_ms`` / fan_in reads E(Sum p s)^2 / score_rms^2 for E Sum p^2, averaged over the rows'
+    ``keys`` under i.i.d. N(0, score_rms^2) scores (fixed-seed draws, `softmax.SAMPLES`), on the part not shared by
+    repeated tokens (``repeat``). The query's own key (also read through the query) is read as any other."""
+    import numpy as np
+    from tensor_engine.primitives.softmax import SAMPLES
+    gain = []
+    for k in keys:
+        s = np.random.default_rng(0).standard_normal((SAMPLES, k)) * score_rms
+        p = np.exp(s - s.max(axis=1, keepdims=True))
+        p /= p.sum(axis=1, keepdims=True)
+        gain.append(((p * s).sum(axis=1) ** 2).mean() / score_rms ** 2 - (p ** 2).sum(axis=1).mean())
+    return (1 - repeat) * value_ms * float(np.mean(gain)) / fan_in
+
+
 @pytest.mark.parametrize("mask", ["causal", "none"])
 def test_softmax_mask_is_executed_and_predicted(mask):
+    """The attention output at its width-limit prediction plus the finite-width term of keys and values sharing their
+    input (`_shared_input_ms`): 1.4% (causal) and 4.6% (no mask) of the RMS at fan-in 64, measured 1.2% and 4.8% over
+    200 held-out inits (residual -0.3% and +0.2%, unresolved at these inits); the band resolves the term."""
+    from tensor_engine.primitives.keymask import Visibility
+    from tensor_engine.primitives.softmax import visible_rows
     graph = _attention(mask)
-    torch.manual_seed(0)
-    model = _model(graph, Shape({"vocab": 256, "d": 64, "heads": 4, "head_dim": 16}, {"width": 1.0}, {}))
-    with torch.no_grad():
-        _, rec = model(torch.randint(0, 256, (64, 16)), record=True)
-    later = rec["probs"][0][:, 0, 1:]                     # what the first query puts on later keys
-    assert (later > 0).all() if mask == "none" else (later == 0).all()
-    measured = rec["attn"][0].pow(2).mean().sqrt().item()
-    predicted = model.predicted_rms(16)["attn"][0]
-    assert abs(measured / predicted - 1) < 0.1, (measured, predicted)
+    sizes = {"vocab": 256, "d": 64, "heads": 4, "head_dim": 16}
+    ms = []
+    for seed in range(_INITS_SOFTMAX):
+        torch.manual_seed(seed)
+        model = _model(graph, Shape(sizes, {"width": 1.0}, {}))
+        with torch.no_grad():
+            _, rec = model(torch.randint(0, 256, (64, 16)), record=True)
+        later = rec["probs"][0][:, 0, 1:]                 # what the first query puts on later keys
+        assert (later > 0).all() if mask == "none" else (later == 0).all()
+        ms.append(rec["attn"][0].pow(2).mean().item())
+    rms = model.predicted_rms(16)
+    keys = visible_rows(Visibility(mask), 16, 16).sum(axis=1).tolist()
+    shared = _shared_input_ms(keys, rms["scores"][0], sizes["d"], rms["W_v"][0] ** 2, 1 / sizes["vocab"])
+    _assert_rms_within_sampling(ms, math.sqrt(rms["attn"][0] ** 2 + shared), comparisons=2)
+    assert _rms_outside_sampling(ms, rms["attn"][0], comparisons=2)
     with pytest.raises(ValueError):
         graph.softmax(graph.tensors["scores"], "bad", mask="sliding")
 
@@ -202,7 +280,7 @@ def test_a_random_bias_enters_the_first_step_forward_statistics():
     from tensor_engine.step_constants import step_constants
     graph = _biased(appended=False)
     model = _model(graph, _BIASED_SHAPE)
-    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ)
+    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ, betas=DEFAULT_BETAS)
     forward = steps.forward
     measured = _measured_products(graph, ("b", "b0", "sum"))
     for name in ("b", "b0", "sum"):
@@ -221,7 +299,7 @@ def test_a_zero_init_bias_leaves_the_statistics_unchanged():
     model = _model(graph, _BIASED_SHAPE)
     predicted = model.predicted_rms(_SEQ, with_rho=True)
     assert predicted["b"] == predicted["W"] and predicted["b0"] == predicted["zero"]
-    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ)
+    steps = step_constants(model, ADAM, batch=_BATCH, seq_len=_SEQ, betas=DEFAULT_BETAS)
     x, y = steps.forward["W"][0], steps.forward["b"][0]
     assert steps.params[("b", 0)].law.stored_std == 0.0
     assert (y.rms, y.rho, y.rho_across, y.kurt, y.abs, y.uses) == (x.rms, x.rho, x.rho_across, x.kurt, x.abs, x.uses)
@@ -312,8 +390,8 @@ def test_graph_model_rejects_a_mismatched_feature_concat_extent():
 _TIED_BASE = {"heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
 
 
-def _tied_logits_rms(graph, deriv, rules, shape, unit, seeds=8, seq=16):
-    """The executed logits' RMS over ``seeds`` inits and random tokens, and the model of the last seed."""
+def _tied_logits_ms(graph, deriv, rules, shape, unit, seeds=_INITS_RMS, seq=16):
+    """The executed logits' mean square at each of ``seeds`` inits and random tokens, and the model of the last seed."""
     ms = []
     for seed in range(seeds):
         torch.manual_seed(seed)
@@ -322,26 +400,33 @@ def _tied_logits_rms(graph, deriv, rules, shape, unit, seeds=8, seq=16):
         with torch.no_grad():
             (logits,), _ = model(tokens)
         ms.append(logits.pow(2).mean().item())
-    return (sum(ms) / len(ms)) ** 0.5, model
+    return ms, model
+
+
+# how far the CLT reading alone misses at d >= vocab: master's band, measured, not derived (the engine's own term
+# there is 0.40-3.0 of the CLT mean square at these shapes, at most d / vocab of it, so no sqrt(2) - 1 follows)
+OWN_TERM_MISS = 0.3
 
 
 @pytest.mark.parametrize("vocab, width", [(512, 32), (32, 64), (16, 128)])
 def test_a_tied_head_s_init_rms_adds_its_own_rows(vocab, width):
     """A tied embedding and head: the head reads a stream holding its token's row, so the token's logit adds the own
-    term (`own_rows`: d / vocab of the mean square, dominant at d >= vocab) to the CLT sum. Predicted matches executed
+    term (`own_rows`: at most d / vocab of the CLT mean square, comparable to it at d >= vocab) to the CLT sum. Predicted matches executed
     at vocab >> d and d >= vocab; the CLT reading alone misses where the own term dominates."""
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(tied=True)
     deriv = derive_for(graph, ADAM)
     assert "own-row readout" in {s.name for s in deriv.stated}
     shape = Shape({**_TIED_BASE, "vocab": vocab, "d_model": 16}, {"width": width / 16, "depth": 1.0}, {"stream": 2})
-    measured, model = _tied_logits_rms(graph, deriv, parameterize(deriv, ADAM), shape, unit=False)
+    ms, model = _tied_logits_ms(graph, deriv, parameterize(deriv, ADAM), shape, unit=False)
     rms = model.predicted_rms(16)
-    predicted = rms["unembed"][0]
-    assert abs(measured / predicted - 1) < 0.05, (measured, predicted)
+    _assert_rms_within_sampling(ms, rms["unembed"][0], comparisons=2)
     head = graph.tensors["unembed"].producer
     clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
-    assert (abs(measured / clt - 1) > 0.3) == (width >= vocab), (measured, clt)
+    if width >= vocab:
+        assert _rms_outside_sampling(ms, clt, comparisons=2, miss=OWN_TERM_MISS), (ms, clt)
+    else:       # the CLT holds up to the own term's O(width / vocab) share of the mean square
+        _assert_rms_within_sampling(ms, clt, allowance=math.sqrt(1 + width / vocab) - 1, comparisons=2)
 
 
 def test_a_tied_head_over_a_vocabulary_growing_with_width_adds_its_own_rows():
@@ -354,11 +439,12 @@ def test_a_tied_head_over_a_vocabulary_growing_with_width_adds_its_own_rows():
     g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "head", shared="embed", scale=None, free_axes=("width",)))
     deriv = derive_for(g, ADAM)
     shape = Shape({"vocab": 64, "d": 64}, {"width": 1.0, "depth": 1.0}, {"s": 2})
-    measured, model = _tied_logits_rms(g, deriv, parameterize(deriv, ADAM), shape, unit=False)
+    ms, model = _tied_logits_ms(g, deriv, parameterize(deriv, ADAM), shape, unit=False)
     rms = model.predicted_rms(16)
     head = g.tensors["head"].producer
     clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0]
-    assert abs(measured / rms["head"][0] - 1) < 0.05 < abs(measured / clt - 1), (measured, rms["head"][0], clt)
+    _assert_rms_within_sampling(ms, rms["head"][0], comparisons=2)
+    assert _rms_outside_sampling(ms, clt, comparisons=2)
 
 
 @pytest.mark.parametrize("vocab, width", [(512, 128), (16, 128)])
@@ -375,10 +461,10 @@ def test_a_tied_head_s_unit_constant_is_its_base_shape_s_and_its_multiplier_carr
     effective = []
     for ratio in (1.0, width / 16):
         shape = Shape({**_TIED_BASE, "vocab": vocab, "d_model": 16}, {"width": ratio, "depth": 1.0}, {"stream": 2})
-        measured, model = _tied_logits_rms(graph, deriv, rules, shape, unit=True)
-        predicted = model.predicted_rms(16)["unembed"][0]
-        assert abs(measured / predicted - 1) < 0.05, (ratio, measured, predicted)
-        assert ratio != 1.0 or abs(measured - 1) < 0.05, measured
+        ms, model = _tied_logits_ms(graph, deriv, rules, shape, unit=True)
+        _assert_rms_within_sampling(ms, model.predicted_rms(16)["unembed"][0], comparisons=3)
+        if ratio == 1.0:
+            _assert_rms_within_sampling(ms, 1.0, comparisons=3)
         effective.append((model.use_multiplier(head) * model.factor(head), model.op_scale[(head, 0)]))
     (base, constant), (wide, wide_constant) = effective
     derived = (rules["embed"].multiplier + deriv.factors["unembed"]).value({"width": width / 16, "depth": 1.0})
@@ -387,7 +473,9 @@ def test_a_tied_head_s_unit_constant_is_its_base_shape_s_and_its_multiplier_carr
 
 def test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_carry():
     """The base-shape pass holds only the axes the head's derived multiplier carries (here the width): at depth 4 the
-    constant differs from the base's, so the logits still start at RMS 1 where the stream is deeper."""
+    constant differs from the base's, so the logits still start at RMS 1 where the stream is deeper, less the final
+    norm's spread on the own logit (O(1/n)): above master's edge 0.95 (not derived: `_own_row_approx` is no floor),
+    and within the sampling band of `_own_row_approx`, a separate check."""
     from tensor_engine import UnitInit
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(tied=True)
@@ -397,11 +485,34 @@ def test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_c
     constants = []
     for depth in (1.0, 4.0):
         shape = Shape({**_TIED_BASE, "vocab": 16, "d_model": 16}, {"width": 1.0, "depth": depth}, {"stream": 2})
-        measured, model = _tied_logits_rms(graph, deriv, rules, shape, unit=True)
+        ms, model = _tied_logits_ms(graph, deriv, rules, shape, unit=True)
         assert model._multiplier_scale(head).axes == {"width"}
-        assert abs(measured - 1) < 0.05, (depth, measured)
+        rms, band = _rms_band(ms, comparisons=4)
+        assert 0.95 < rms < 1 + band, (rms, band)
+        _assert_rms_within_sampling(ms, _own_row_approx(graph, model, 16), comparisons=4)
         constants.append(model.op_scale[(head, 0)])
     assert constants[1] < 0.95 * constants[0], constants
+
+
+def _own_row_approx(graph, model, vocab: int) -> float:
+    """The tied logits' RMS under the final norm's spread, approximately: the own logit k e . h / r (r the norm's
+    per-position RMS) has E[y^2] >= k^2 (E e . h)^2 / E r^2 (Cauchy-Schwarz), `claims.LINEAR_INIT_COHERENT`'s squared
+    mean alone; the other logits read a unit direction, untouched by the spread. Not a floor: E r^2 and E e . h are read
+    at their predicted values (`own_rows.OWN_ROW`: h = e + z, coefficient 1), which miss the stream's finite-width
+    spread, so it does not follow the fall from depth 1 to depth 4 (at depth 4: measured 0.9656, this 0.969).
+    Measured: the own logit 7% (depth 1) and 11% (depth 4) below its prediction, the others at theirs (200 held-out
+    inits)."""
+    from tensor_engine.claims import LINEAR_INIT_COHERENT
+    from tensor_engine.init_law import ENTRY_KURTOSIS
+    head = graph.tensors["unembed"].producer
+    rms = model.predicted_rms(16)
+    n, s = model.ctx.numel(head.inputs[0].dims), rms["embed"][0]
+    rest = n * (rms[graph.tensors["ln_f"].producer.inputs[0].name][-1] ** 2 - s ** 2)
+    full = LINEAR_INIT_COHERENT.evaluate(k=1.0, c=1.0, n=n, s=s, m4=ENTRY_KURTOSIS[model.init_law] * s ** 4, z=rest)
+    mean = LINEAR_INIT_COHERENT.evaluate(k=1.0, c=1.0, n=n, s=s, m4=s ** 4, z=0.0)
+    clt = of(head).predict(head, [(rms["ln_f"][0], 0.0)], model.ctx)[0] * model.op_scale[(head, 0)]
+    own = vocab * rms["unembed"][0] ** 2 - (vocab - 1) * clt ** 2
+    return math.sqrt((own * mean / full + (vocab - 1) * clt ** 2) / vocab)
 
 
 @pytest.mark.parametrize("tied, passes", [(False, 1), (True, 2)], ids=["untied", "tied"])
@@ -431,17 +542,17 @@ def test_a_weight_read_on_its_own_transpose_of_a_dense_code_adds_its_own_rows():
     deriv = derive_for(g, ADAM)
     shape = Shape({"in": 8, "hidden": 64, "code": 4}, {"width": 8.0}, {})
     ms = []
-    for seed in range(32):
+    for seed in range(150):
         torch.manual_seed(seed)
         model = GraphModel(g, deriv, parameterize(deriv, ADAM), shape)
         with torch.no_grad():
             outs, _ = model(torch.randint(0, 8, (1, 64), generator=torch.Generator().manual_seed(100 + seed)))
         ms.append(outs[1].pow(2).mean().item())
-    measured = (sum(ms) / len(ms)) ** 0.5
     rms = model.predicted_rms(64)
     wf = g.tensors["Wf"].producer
     clt = of(wf).predict(wf, [(rms["ad"][0], 0.0)], model.ctx)[0]
-    assert abs(measured / rms["Wf"][0] - 1) < 0.05 < abs(measured / clt - 1), (measured, rms["Wf"][0], clt)
+    _assert_rms_within_sampling(ms, rms["Wf"][0], comparisons=2)
+    assert _rms_outside_sampling(ms, clt, comparisons=2)
 
 
 def _tied_head(between=lambda g, h: h, embed_dims=None, extra=None):
@@ -575,14 +686,14 @@ def test_a_tied_head_s_first_step_constants_refuse_naming_the_two_uses():
     from tensor_engine.step_constants import step_constants
     _, model = _refusal(_tied_head(_normed), _BASE)
     with pytest.raises(NotImplementedError) as error:
-        step_constants(model, ADAM, batch=2, seq_len=4)
+        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == (
         "first-step constants of head: it reads embed's own rows (`own_rows`); its init moment is derived, and neither "
         "the first step's joint gradient law of embed's two uses (whose sum this use's input correlates with the rows) "
         "nor its backward through them is: untie embed for first-step constants")
     _, model = _refusal(_tied_head(lambda g, h: g.act(h, "tanh", name="a")), _BASE)
     with pytest.raises(NotImplementedError, match=r"its init moment is not derived \(its input carries embed through"):
-        step_constants(model, ADAM, batch=2, seq_len=4)
+        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
 def test_a_size_changing_slice_is_not_executed():

@@ -106,9 +106,10 @@ class Unfold(Reshape):
             f"{op.output.name}: unfold fluctuation requires sliding-window position covariance statistics")
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
-        return ConformanceCase(conformance_graph, kwargs=(("base", {"in": 12, "width": 24, "taps": 4, "out": 8}),
-                                                          ("seq", 4), ("batch", 2)))
+        from ..validate import SMALL_SIZES, ConformanceCase
+        return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
+                               kwargs=(("base", {"in": 12, "width": 24, "taps": 4, "out": 8}),
+                                                          ("seq", 4), ("batch", 2), ("seeds", 12)))
 
 
 def conformance_graph():

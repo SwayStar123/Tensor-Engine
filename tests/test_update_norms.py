@@ -4,12 +4,14 @@ update-RMS matching (`UnitRMS`), the Sinkhorn-balanced update (`Balanced`), and 
 
 """
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
 import pytest
 import torch
 
+from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, Structure
 from tensor_engine.calculus import (ADAM, MUON, RANK_ONE_GRADIENT, Chain, Elementwise, OneUseDirection, Orthogonal,
@@ -182,7 +184,7 @@ def test_rms_matching_uses_each_stacked_members_shape():
     weight = torch.nn.Parameter(torch.zeros_like(gradient))
     weight.grad = gradient.clone()
     optimizer = EngineOptimizer([{"betas": (0.9, 0.99),
-        "params": [weight], "lr": 1.0, "transform": UnitRMS(gamma=gamma),
+        "params": [weight], "lr": 1.0, "eps": DEFAULT_EPS, "transform": UnitRMS(gamma=gamma),
         "group_ndim": 1, "out_ndim": 1,
     }])
     optimizer.step()
@@ -248,7 +250,8 @@ def test_rank_one_gradient_rms_by_shape_and_by_actual():
 def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
     from tensor_engine.torch_optim import EngineOptimizer
     w = torch.nn.Parameter(torch.randn(4, 3))
-    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "transform": UnitRMS()}], momentum=0.5)
+    opt = EngineOptimizer([{"betas": (0.9, 0.99), "params": [w], "lr": 0.1, "eps": DEFAULT_EPS,
+                           "transform": UnitRMS()}], momentum=0.5)
     assert opt.param_groups[0]["transform"] == UnitRMS(Orthogonal(momentum=0.5))
 
 
@@ -1067,17 +1070,35 @@ def test_clip_factors_are_empty_without_a_score():
     assert score_clip_factors(derive_for(mlp(), MUON)) == {}
 
 
-def test_deepseek_v41_assignment_conforms_on_the_transformer():
-    """Measured vs engine slopes along width for RMS-matched Muon (hidden) + balanced embedding / head: within 0.3 on
-    every tensor (bare `Chain(UnitRMS())` on the embedding and head is off by up to -0.5 here: their published shape
-    factor sqrt(max(d, vocab)) is sqrt(vocab), a constant, while d_model < vocab; the engine's -max(fans)/2 holds
-    once the width exceeds the vocabulary)."""
+# d_model 32-256 at two heads: a pre-norm block's subleading terms (norms, softmax rows); and the seeds giving every
+# check k se within it (`validate.off`'s power rule)
+DEEPSEEK_SIZES, DEEPSEEK_SEEDS = 0.3, 24
+
+
+def _deepseek_checks(optimizer):
     from tensor_engine.validate import conformance, expected_quantities, measured
     base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
-    checks = conformance(deep_transformer(modern=True), DEEPSEEK_V41, "width", ratios=(1, 2, 4, 8), base=base,
-                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")
+    checks = conformance(deep_transformer(modern=True), optimizer, "width", ratios=(1, 2, 4, 8), base=base,
+                         base_depth={"stream": 2}, batch=1, seq=4, seeds=DEEPSEEK_SEEDS, gradient_scale="init")
     assert measured(checks) == expected_quantities(deep_transformer(modern=True))
-    assert [str(c) for c in checks if c.exceeds(0.3)] == []
+    return checks
+
+
+@pytest.mark.slow
+def test_deepseek_v41_assignment_conforms_on_the_transformer():
+    """Measured vs engine slopes along width for RMS-matched Muon (hidden) + balanced embedding / head: within the
+    allowance on every tensor."""
+    from tensor_engine.validate import off
+    assert off(_deepseek_checks(DEEPSEEK_V41), DEEPSEEK_SIZES) == []
+
+
+@pytest.mark.slow
+def test_bare_unit_rms_is_off_on_the_embedding_and_head():
+    """The gate fires on bare `Chain(UnitRMS())`: its published shape factor sqrt(max(d, vocab)) is sqrt(vocab), a
+    constant, while d_model < vocab, so the embedding's and head's changes are off by about -1/2 (the engine's
+    -max(fans)/2 holds once the width exceeds the vocabulary)."""
+    from tensor_engine.validate import fired
+    assert any(f.startswith("delta   embed ") for f in fired(_deepseek_checks(Chain(UnitRMS())), DEEPSEEK_SIZES))
 
 
 def test_post_second_moment_is_not_spectral_and_its_action_is_its_executed_steps():

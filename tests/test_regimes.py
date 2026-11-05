@@ -22,6 +22,8 @@ from tensor_engine.primitives.base import Primitive
 from tensor_engine import rules
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
+from tensor_engine.validate import engine_slope, fired, measure, off
+from tests.slope_checks import slope_check
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
 
@@ -432,9 +434,9 @@ def test_a_traced_unfused_width_scale_before_a_gelu_is_reported(scaled):
 
 def _weak(graph):
     from tensor_engine.assumptions import Assumptions
-    from tensor_engine.solve import _unattained_gradients, resolve_assumptions
+    from tensor_engine.solve import unattained_gradients, resolve_assumptions
     zero = {name for name, p in graph.params.items() if p.zero_init}
-    weak_params, weak_tensors = _unattained_gradients(graph, resolve_assumptions(graph, Assumptions()), zero)
+    weak_params, weak_tensors = unattained_gradients(graph, resolve_assumptions(graph, Assumptions()), zero)
     return weak_params, {t.name for t in weak_tensors}
 
 
@@ -442,10 +444,11 @@ def test_a_grown_bias_behind_an_unattained_gradient_does_not_attain_its_read():
     """mHC's Sinkhorn backward annihilates the gradient of streams that are copies (`SINKHORN_STEP_DERIVATIVE.unattained`,
     where the loss is invariant to the projection by copy symmetry), and the mixing is reached by no other path: the
     logits projection and its zero-init bias have no attained gradient, so the bias's grown size is no attained
-    alternative of the Sinkhorn read. Every other read keeps its."""
+    alternative of the Sinkhorn read; the mixing's own gradient is unattained too (`COEFFICIENT_GRADIENT.unattained`).
+    Every other read keeps its."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     g = conformance_graph()
-    assert _weak(g) == ({"S_res", "W_res"}, {"S_res", "W_res"})
+    assert _weak(g) == ({"S_res", "W_res"}, {"B", "S_res", "W_res"})
     attained = {(read.op, read.tensor): read.attained for read in derive_for(g, ADAM).reads}
     assert attained == {("xh", "stream"): True, ("A", "S_pre"): True, ("C", "S_post"): True, ("B", "S_res"): False,
                         ("ln", "read"): True, ("xf", "res"): True, ("head_pre", "S_head_pre"): True,
@@ -515,7 +518,7 @@ def test_a_change_with_mixed_attained_and_unattained_contributions_keeps_the_att
     scales = {"W_a": ParamScales(-N, ONE), "W_b": ParamScales(-N, ONE), "W_out": ParamScales(-N, -N)}
 
     def verdict(weak):
-        monkeypatch.setattr(solve, "_unattained_gradients", lambda *args: (set(weak), set()))
+        monkeypatch.setattr(solve, "unattained_gradients", lambda *args: (set(weak), set()))
         d = evaluate(g, scales)
         (read,) = d.reads
         return d.forward["merged"], read.change_attained, d.regimes()[read]
@@ -533,7 +536,7 @@ def test_a_wholly_unattained_change_does_not_borrow_the_larger_unattained_term(m
     x = g.input("x", fixed)
     merged = g.add(g.linear(x, width, "W_a"), g.linear(x, width, "W_b"), "merged")
     g.loss(g.linear(g.act(merged, "tanh", "act"), fixed, "W_out"))
-    monkeypatch.setattr(solve, "_unattained_gradients", lambda *args: ({"W_a"}, set()))
+    monkeypatch.setattr(solve, "unattained_gradients", lambda *args: ({"W_a"}, set()))
     d = evaluate(g, {"W_a": ParamScales(-N, ONE), "W_b": ParamScales(-N, -N), "W_out": ParamScales(-N, -N)})
     (read,) = d.reads
     assert d.delta["merged"] == ONE and d.attained_delta["merged"] == -N
@@ -547,24 +550,45 @@ def _mhc_derivation(optimizer):
     return derive_for(conformance_graph(), optimizer)
 
 
+# Finite-size allowance (`validate.off`) on the trained read's slope along depth 2..16, and the seeds giving every check
+# k se within it (the power rule)
+MHC_SIZES = 0.1
+MHC_SEEDS = 6
+MHC_RATIOS = (1, 2, 4, 8)
+MHC_BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
+
+
+def _mhc_checks(optimizer, step, edit_rules=None):
+    """The trained reads of S_pre and S_res (the larger forward / change RMS per seed) against the derivation's."""
+    d = _mhc_derivation(optimizer)
+    _, _, data, _ = measure(d.graph, optimizer, "depth", MHC_RATIOS, MHC_BASE, {"stream": 2}, batch=2, seq=4,
+                            seeds=MHC_SEEDS, step=step, init_independent_of=(), derivation=d, edit_rules=edit_rules)
+    return d, [slope_check("trained", tensor, engine_slope(d.trained(tensor), "depth", MHC_RATIOS), MHC_RATIOS,
+                           [[max(f, c) for f, c in zip(data[r][("forward", tensor)], data[r][("delta", tensor)])]
+                            for r in MHC_RATIOS]) for tensor in ("S_pre", "S_res")]
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
 @pytest.mark.parametrize("step", [1, 10, 40])
 def test_the_mhc_trained_reads_conform_to_the_engine(optimizer, step):
     """The shipped trained read (the larger forward/change RMS) must have the engine's depth exponent."""
-    import numpy as np
-    from tensor_engine.validate import measure
-    ratios = (1, 2, 4, 8)
-    d = _mhc_derivation(optimizer)
-    g = d.graph
+    d, checks = _mhc_checks(optimizer, step)
     assert _rays(d)[("B", "S_res")] == "unknown" and _rays(d)[("A", "S_pre")] is None
-    _, _, data = measure(g, optimizer, "depth", ratios, {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}, {"stream": 2},
-                         batch=2, seq=4, seeds=3, step=step, init_independent_of=(), derivation=d)
-    for tensor in ("S_pre", "S_res"):
-        measured = [max(data[r][("forward", tensor)], data[r][("delta", tensor)]) for r in ratios]
-        slope = np.polyfit(np.log(ratios), np.log(measured), 1)[0]
-        expected = float(d.trained(tensor).get("depth"))
-        assert abs(slope - expected) < 0.1, (tensor, slope, expected)
+    assert off(checks, MHC_SIZES) == []
+
+
+@pytest.mark.slow
+def test_the_mhc_gate_fires_on_a_shifted_init():
+    """The pre and residual maps' init raised by depth^1/2: each trained read leaves the engine's."""
+    def edit(rules):
+        for name in ("W_pre", "W_res"):
+            rules[name] = replace(rules[name], init_std=rules[name].init_std + Mono.of(depth=Fraction(1, 2)))
+        return rules
+
+    _, checks = _mhc_checks(ADAM, 1, edit)
+    failing = fired(checks, MHC_SIZES)
+    assert all(any(f.startswith(f"trained {t}") for f in failing) for t in ("S_pre", "S_res"))
 
 
 def test_a_primitive_declares_only_diagnostic_reads():

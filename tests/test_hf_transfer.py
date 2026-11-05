@@ -13,6 +13,7 @@ import types
 import numpy as np
 import pytest
 import torch
+from packaging.version import Version
 
 import experiments.hf_transfer as h
 import tensor_engine
@@ -843,12 +844,17 @@ def test_provenance_is_written_checked_and_never_changes_the_protocol(tmp_path, 
     assert set(saved["constants"]) == {"BETAS", "EPS", "WEIGHT_DECAY", "CLIP", "WARMUP", "FLOOR", "LOG2_STEP",
                                        "VAL_SEED", "TEST_SEED", "SPLIT_SEED", "EVAL_CHUNK"}
     assert saved["constants"]["BETAS"] == list(h.BETAS) and saved["data"] == STORIES
-    assert set(saved["versions"]) == {"torch", "transformers"} and saved["versions"]["torch"] == torch.__version__
+    assert set(saved["versions"]) == {"torch", "transformers"}
+    assert Version(saved["versions"]["torch"]) == Version(torch.__version__)       # the build's local label included
     for name, value in (("EPS", 1e-6), ("CLIP", 2.0), ("SPLIT_SEED", 7)):          # a changed constant refuses
         with monkeypatch.context() as patch:
             patch.setattr(h, name, value)
             with pytest.raises(ValueError, match="provenance"):
                 h.execute_sweep(InlinePool(), TOY, "llama", "W", tmp_path, STORIES)
+    with monkeypatch.context() as patch:                                          # so does another torch build
+        patch.setattr(torch, "__version__", f"{Version(torch.__version__).public}+other")
+        with pytest.raises(ValueError, match="provenance"):
+            h.execute_sweep(InlinePool(), TOY, "llama", "W", tmp_path, STORIES)
     with pytest.raises(ValueError, match="provenance"):                          # so does another data source
         h.execute_sweep(InlinePool(), TOY, "llama", "W", tmp_path, "other.txt")
     h.execute_sweep(InlinePool(), TOY, "llama", "W", tmp_path, STORIES)         # unchanged: resumes

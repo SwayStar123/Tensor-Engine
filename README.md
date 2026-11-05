@@ -140,15 +140,17 @@ traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 checks = validate.module_conformance(
     MLP, example, traced, derivation, rules, ADAM,
-    ratios=(4, 8, 16), seeds=8, device="cpu",
+    ratios=(4, 8, 16), seeds=60, device="cpu",
 )
-failures = [check for axis_checks in checks.values() for check in axis_checks if check.exceeds(0.4)]
-assert not failures, "\n".join(map(str, failures))
+failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, validate.SMALL_SIZES)]
+assert not failures, "\n".join(failures)
 ```
 
 `ratios` are ratios of the trace's base size. A stack is measured from 2 blocks (from base depth 1,
 `ratios={"depth": (2, 4, 8)}`; other axes then run at its smallest size); fused SDPA internals are measured on a
 reference path checked equal to the op, and top-k selections are held over the step.
+`validate.SMALL_SIZES` is a stated finite-size allowance for these small sizes, not derived; `off` fails any check whose
+sampling margin exceeds it ("underpowered") and names the seeds needed (at 60 seeds the power rule held for this model when written).
 
 `scale` gives the absolute target value of every scaling axis used by the rules; ratios are computed against recorded
 trace bases. Required axes (including stack, heads/groups/experts, batch, or tokens axes) must be present, and unknown

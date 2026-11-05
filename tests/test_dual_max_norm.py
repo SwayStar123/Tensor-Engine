@@ -11,6 +11,7 @@ import torch
 from scipy.optimize import minimize
 
 from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine.bounds import UPPER
 from tensor_engine.calculus import Chain
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError
@@ -23,7 +24,8 @@ from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall, operator_norm
-from tensor_engine.validate import conformance, expected_quantities, measured
+from tensor_engine import validate
+from tensor_engine.validate import Check, Deviation, conformance, expect, expected_quantities, measured, off, stale
 
 n = Mono.of(width=1)
 ONE = Mono()
@@ -635,7 +637,15 @@ def test_a_traced_packed_bias_derives_and_steps_each_slice_on_its_own():
 # input token's at init, the batch's tokens' in the update) with vocab - k CLT logits at n^-1/2, scaling like
 # sqrt(a k / vocab + b / n) with O(1) amplitudes a, b: -1/2 while the CLT classes dominate, as at these sizes, and the
 # engine's 0 once n >> vocab / k. The whole-vocab slope only shows the CLT part; the parts measured apart are the check
-TIED_HEAD = {("forward", "unembed"): Fraction(-1, 2), ("delta", "unembed"): Fraction(-1, 2)}
+CLT_CLASSES = -0.5
+CROSSOVER = ("the head's RMS over vocab = 512 classes is dominated by the CLT classes at these widths (d_model 32-256 "
+             "<< vocab / k), below the aligned logits' exponent")
+HEAD_CROSSOVER = tuple(Deviation(quantity, "unembed", UPPER, CROSSOVER) for quantity in ("forward", "delta"))
+# the finite-size allowance (`validate.off`) of the dense transformer's width check at these settings: a pre-norm
+# block's subleading terms over d_model 32-256 at two heads (`test_conformance.TRANSFORMER_SIZES`)
+TIED_SIZES = 0.3
+# seeds giving every check of each run k se within TIED_SIZES (`validate.off`'s power rule)
+TIED_SEEDS, PARTS_SEEDS = 28, 12
 _TIED_BASE = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
 
 
@@ -643,34 +653,31 @@ _TIED_BASE = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 8
 def test_tied_transformer_conformance_across_widths():
     """deep_transformer(tied=True) under DUAL on the shipped path at d_model 32-128, vocab 512 (sqrt(vocab) <= d <<
     vocab: the head's own step, rescaled), 4 positions per step: every expected quantity is measured, and has the
-    engine's width exponent within 0.3 per doubling (`test_conformance.test_transformer_width`'s tolerance), the
-    lookup's change included, but the tied head's two, which have the crossover's -1/2 within the same tolerance."""
+    engine's width exponent within TIED_SIZES, the lookup's change included, but the tied head's two: the crossover's
+    deviation below the engine's (seen), at its CLT classes' exponent within the same allowance."""
     graph = M.deep_transformer(tied=True)
     checks = conformance(graph, DUAL, "width", ratios=(1, 2, 4), base=_TIED_BASE, base_depth={"stream": 2}, batch=1,
-                         seq=4, seeds=3, gradient_scale="init")
+                         seq=4, seeds=TIED_SEEDS, gradient_scale="init")
     assert measured(checks) == expected_quantities(graph)
-    listed = {(c.quantity, c.name): c.measured for c in checks if (c.quantity, c.name) in TIED_HEAD}
-    assert {key: abs(value - TIED_HEAD[key]) <= 0.3 for key, value in listed.items()} == dict.fromkeys(TIED_HEAD, True)
-    assert [str(c) for c in checks if c.exceeds(0.3) and (c.quantity, c.name) not in TIED_HEAD] == []
-
-
-def _slope(values, ratios):
-    return np.polyfit(np.log2(ratios), np.log2(values), 1)[0]
+    checks = expect(checks, HEAD_CROSSOVER, "width")
+    clt = [dataclasses.replace(c, engine=CLT_CLASSES, expected=None) for c in checks if c.expected]
+    assert off(checks, TIED_SIZES) == [] and stale([checks], HEAD_CROSSOVER, TIED_SIZES) == []
+    assert off(clt, TIED_SIZES) == []
 
 
 @pytest.mark.slow
 def test_the_tied_heads_aligned_logits_have_the_engines_exponent():
-    """The crossover's two parts, measured apart on the shipped path (d_model 32-256, vocab 512, 3 seeds, 4 positions):
-    the input token's own logit at init and the batch's tokens' logit changes in a step are Θ(1) (the engine's
-    coherent reading, slope 0), the other classes' logits n^-1/2 (slope -1/2), each within 0.3 per doubling. This, not
-    the whole-vocab slope (dominated by the CLT classes at these sizes), checks the engine's exponent."""
+    """The crossover's two parts, measured apart on the shipped path (d_model 32-256, vocab 512, 4 positions): the
+    input token's own logit at init and the batch's tokens' logit changes in a step have the engine's exponent for the
+    head (its coherent reading), the other classes' logits their CLT exponent, each within TIED_SIZES. This, not the
+    whole-vocab slope (dominated by the CLT classes at these sizes), checks the engine's exponent."""
     graph = M.deep_transformer(tied=True)
     d = derive_for(graph, DUAL)
     rules = parameterize(d, DUAL)
-    ratios, rows = (1, 2, 4, 8), []
+    ratios, parts = (1, 2, 4, 8), []
     for ratio in ratios:
-        parts = []
-        for seed in range(3):
+        seeds = []
+        for seed in range(PARTS_SEEDS):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, Shape(_TIED_BASE, {"width": float(ratio), "depth": 1.0},
                                                       {"stream": 2})).double()
@@ -685,10 +692,16 @@ def test_the_tied_heads_aligned_logits_have_the_engines_exponent():
             batch = torch.zeros(512, dtype=torch.bool)
             batch[torch.cat([tokens.ravel(), targets.ravel()])] = True
             change = (after - before).detach()
-            parts.append([before.detach()[own].square().mean().sqrt().item(),
+            seeds.append([before.detach()[own].square().mean().sqrt().item(),
                           before.detach()[~own].square().mean().sqrt().item(),
                           change[:, :, batch].square().mean().sqrt().item(),
                           change[:, :, ~batch].square().mean().sqrt().item()])
-        rows.append(np.mean(parts, axis=0))
-    slopes = [_slope(column, ratios) for column in np.array(rows).T]
-    assert [abs(slope - expected) <= 0.3 for slope, expected in zip(slopes, (0, -0.5, 0, -0.5))] == [True] * 4, slopes
+        parts.append(seeds)
+    forward, delta = (validate.engine_slope(m["unembed"], "width", ratios) for m in (d.forward, d.delta))
+    rows = (("forward", "own logit", forward), ("forward", "other logits", CLT_CLASSES),
+            ("delta", "batch logits", delta), ("delta", "other changes", CLT_CLASSES))
+    checks = []
+    for i, (quantity, label, engine) in enumerate(rows):
+        f = validate.fit(np.log(ratios), [[seed[i] for seed in seeds] for seeds in parts], 1)
+        checks.append(Check(quantity, label, engine, f.slope, f.se, len(parts[0])))
+    assert off(checks, TIED_SIZES) == []

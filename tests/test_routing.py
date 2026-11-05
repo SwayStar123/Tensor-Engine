@@ -49,6 +49,8 @@ from experiments.release.coord import ERROR_RATE, fit_passes, low_side, row_law,
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
+from tensor_engine.validate import (FULL_MEAN_SEEDS, SMALL_SIZES, Deviation, conformance, expect, expected_quantities,
+                                    full_mean_gate, gate, measured, powered_seeds, stale)
 from tests import references as ref
 from tests.cached import cache, copied
 

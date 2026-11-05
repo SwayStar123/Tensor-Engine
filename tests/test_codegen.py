@@ -146,10 +146,10 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
     build = lambda width, length, window: model_type(width, 3 * length, 4 * length, window)  # noqa: E731
     example = lambda width, query, key: (torch.randn(2, query, width), torch.randn(2, key, width))  # noqa: E731
     traced = trace(build, lambda m: example(m.width, m.query, m.key), widths=None,
-                   axes={"width": (8, 16), "length": (2, 4), "window": (2, 4)},
+                   axes={"width": (8, 16), "length": (4, 8), "window": (2, 4)},   # window < queries at every build
                    layouts={"query": "BTF", "memory": "BTF"})
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
-    target = {"width": 16, "length": 4, "window": 4}
+    target = {"width": 16, "length": 8, "window": 4}
     eager = build(**target)
     generated = build(**target)
     torch.manual_seed(123)
@@ -160,7 +160,7 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
     traced.apply_multipliers(eager, rules, target)
     runtime["apply_multipliers"](generated)
 
-    eager_inputs = tuple(value.requires_grad_() for value in example(16, 12, 16))
+    eager_inputs = tuple(value.requires_grad_() for value in example(16, 24, 32))
     generated_inputs = tuple(value.detach().clone().requires_grad_() for value in eager_inputs)
     eager_output = eager(*eager_inputs)
     generated_output = generated(*generated_inputs)

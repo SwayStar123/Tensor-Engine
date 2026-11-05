@@ -188,6 +188,12 @@ class Mix(Primitive):
         null = identical and (fixes_sums(op, 0, AXIS) or (SCALE in out and not op.attrs.get("targets")))
         return [ALL if null else passes(out), passes(out)]
 
+    def unattained_inputs(self, op, claim, graph):
+        """None for claims.COEFFICIENT_GRADIENT: for values that are not copies, the weights' gradient's mean term is
+        the aligned (LLN) training reading that `COEFFICIENT_GRADIENT_INDEPENDENCE` states (independent terms at init),
+        a stated assumption, not an unattained bound."""
+        return frozenset() if claim.name == COEFFICIENT_GRADIENT.name else super().unattained_inputs(op, claim, graph)
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """The weights' gradient <g_k, x_i> centered along a copy axis: where the axis is summed (i) its source-centered
@@ -399,10 +405,11 @@ class Mix(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import ConformanceCase
-        return ConformanceCase(graph=_conformance_graph, axes=("width",), optimizers=("adam", "muon"),
+        from ..validate import SMALL_SIZES, ConformanceCase
+        return ConformanceCase(graph=_conformance_graph, allowance=SMALL_SIZES, axes=("width",),
+                               optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "m": 32}), ("ratios", (1, 2, 4, 8)),
-                                       ("batch", 2), ("seq", 4), ("seeds", 3), ("gradient_scale", "init")))
+                                       ("batch", 2), ("seq", 4), ("seeds", 8), ("gradient_scale", "init")))
 
 
 def _conformance_graph() -> Graph:
