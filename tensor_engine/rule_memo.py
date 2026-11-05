@@ -51,6 +51,7 @@ class _Unkeyable(TypeError):
 
     def within(self, container, items):
         """This error, one level out: ``items`` are ``container``'s (step, item) pairs, one of them the failing one."""
+        # "[?]": a field read back as a new object (a property building it per access) is not found by identity
         self.path.append(next((step for step, item in items if item is self.current), "[?]"))
         self.current = container
         return self

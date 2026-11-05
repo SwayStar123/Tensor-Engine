@@ -673,12 +673,12 @@ SIGNAL_CASES = {
 }
 # The approximation budget of the per-entry gradient mean square: an explicit budget, not derived. Inside it (1800 seeds):
 # W_q 0.96 lookup; W_k 0.98-1.01 and W_v 0.84-0.99 below T = 16 (`test_attention_mask_signals`, 10,000 seeds: W_q 0.82
-# for a window over 8 keys, the slots 0.82-1.00). In this file a cell outside it, or within three standard errors of its edge
-# (where a budget check would pass a regression of that size), is pinned two-sided (`OPEN_RMS`, `_check_rms`): the
-# second layer's W_q and W_k, the lookup's W_k, W_q dense at T = 4 (0.85) and under a random key bias (0.83); in
-# `test_attention_mask_signals` the cells of its `OPEN_RMS` by its own calibrated rule (0.76-0.80); T = 8 is pinned as
-# a recorded deficit (W_q 0.807). Open: W_q is low (0.74-0.85; dense 0.85 / 0.81 / 0.77 at T = 4 / 8 / 16), W_v falls
-# with T (0.90 / 0.84 / 0.78), W_k is high on correlated operands (1.21).
+# for a window over 8 keys, the slots 0.82-1.00). In this file a cell outside it, or within three standard errors of
+# its edge (where a budget check would pass a regression of that size), is pinned two-sided (`OPEN_RMS`,
+# `_check_rms`): the second layer's W_q and W_k, the lookup's W_k, W_q dense at T = 4 (0.85) and under a random key
+# bias (0.83); in `test_attention_mask_signals` the cells of its `OPEN_RMS` by its own calibrated rule (0.76-0.80); T
+# = 8 is pinned as a recorded deficit (W_q 0.807). Open: W_q is low (0.74-0.85; dense 0.85 / 0.81 / 0.77 at T = 4 / 8
+# / 16), W_v falls with T (0.90 / 0.84 / 0.78), W_k is high on correlated operands (1.21).
 RMS_MODEL_ERROR = 0.20
 
 
@@ -824,7 +824,7 @@ OPEN_RMS = {("two_layer", "W_q"): 0.740, ("two_layer", "W_k"): 1.212, ("lookup",
 
 def _check_rms(case, name):
     """The cell's check: a pinned ratio (`OPEN_RMS`) within three standard errors both ways, else at least three
-    standard errors inside `RMS_MODEL_ERROR` around one (the pin rule: a cell nearer the edge must be pinned)."""
+    standard errors inside `RMS_MODEL_ERROR` around one."""
     ratio, error = _rms_ratio(case, name)
     if (case, name) in OPEN_RMS:
         assert abs(ratio - OPEN_RMS[case, name]) <= 3 * error, (ratio, error)

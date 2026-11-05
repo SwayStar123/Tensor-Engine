@@ -136,7 +136,7 @@ def test_a_marker_naming_a_module_that_does_not_exist_is_an_error(tmp_path):
 
 
 def test_the_repository_markers_name_their_launched_modules(repository):
-    """The subprocess launch sites and the shared-build declaration name what they run."""
+    """The subprocess and exec sites and the shared-build declaration name what they run."""
     from tools.test_select import MARKER, ROOT, marker_names
     named = {name for rel in repository.files for line in (ROOT / rel).read_text(encoding="utf-8").splitlines()
              if MARKER in line for name in marker_names(line)}

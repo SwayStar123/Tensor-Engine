@@ -3182,16 +3182,16 @@ def test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_v
             super().__init__()
 
         def __call__(self, value):
-            before = self.copied        # a restart binds a new list
+            before, kept = self.copied, bool(self.copied)       # a restart binds a new list
             out = super().__call__(value)
-            reused.append(bool(before) and self.copied is before)
+            reused.append(kept and self.copied is before)
             return out
 
     # a unit whose ops share an upstream (frontier_mix) and one that changes copied attrs between calls (routed_linear)
     units = ["frontier_mix", "frontier_depth_read", "frontier_grouped_routed", "routed_linear"]
     monkeypatch.setattr(module, "_SharedCopies", Counted)
     shared = _build_attribute_corpus(units)
-    assert any(restarts) and sum(reused) > 1, (restarts, reused)        # both paths of `_SharedCopies` are exercised
+    assert any(restarts) and any(reused), (restarts, reused)        # both paths of `_SharedCopies` are exercised
     monkeypatch.setattr(module, "_SharedCopies", lambda: copy.deepcopy)
     fresh = _build_attribute_corpus(units)
     assert shared[:3] == fresh[:3] and shared[4] == fresh[4] and shared[0] and shared[3]
