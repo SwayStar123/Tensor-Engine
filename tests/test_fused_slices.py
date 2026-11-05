@@ -14,7 +14,7 @@ import torch.nn.functional as F
 
 import numpy as np
 
-from tests.slope_null import band, lowered, slopes
+from tests.slope_null import Mean, lowered, slopes
 from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
 from tensor_engine import parts, solve
 from tensor_engine.assumptions import Assumptions, NotDerived, NotMaximal
@@ -323,7 +323,7 @@ def float64():
 
 
 def differential(fused, separate, pairs):
-    """Per (quantity, fused tensor, separate tensor): the engine's slope difference, the measured one and its band,
+    """Per (quantity, fused tensor, separate tensor): the engine's slope difference and the measured one (`Mean`),
     both models' nulls combined (the seed sets draw the same normals, but the models' base constants differ, e.g.
     the q and k inits' product, which moves the scores' softmax at finite width: the paired spread is not their
     null)."""
@@ -331,7 +331,7 @@ def differential(fused, separate, pairs):
     for quantity in ("forward", "delta"):
         for f, s in pairs:
             (ef, mf), (es, ms) = fused[quantity, f], separate[quantity, s]
-            out[quantity, f, s] = (ef - es, mf.mean() - ms.mean(), math.hypot(band(mf), band(ms)))
+            out[quantity, f, s] = (ef - es, Mean.of(mf) - Mean.of(ms))
     return out
 
 
@@ -343,15 +343,15 @@ def test_fused_projection_is_the_separate_rule_up_to_exchanges(float64):
     e, separate = measured(lambda w: Attention(w, "separate"))
     for name in slices(d):
         engine, slope = fused["forward", name]
-        assert abs(slope.mean() - engine) <= band(slope), name
+        assert Mean.of(slope).within(engine), name
     shared = [("o.weight", "o.weight"), ("add", "add")]
     pairs = list(zip(slices(d), outputs(e, "qkv"))) + shared
-    for (quantity, f, s), (engine, diff, null) in differential(fused, separate, pairs).items():
-        assert abs(diff - engine) <= null, (quantity, f, s)
+    for (quantity, f, s), (engine, diff) in differential(fused, separate, pairs).items():
+        assert diff.within(engine), (quantity, f, s, diff)
         if (f, s) in shared:
             assert engine == 0
         else:
-            assert engine != 0 and abs(diff) > null, (quantity, f, s)
+            assert engine != 0 and diff.rejects(0, at=engine), (quantity, f, s, diff)
 
 
 def test_starved_value_slice_moves_the_stream_less_than_the_separate_one(float64):
@@ -359,10 +359,10 @@ def test_starved_value_slice_moves_the_stream_less_than_the_separate_one(float64
     measured below the separate model's at init and per step, by the engine's gap; the gap is not zero."""
     d, fused = measured(lambda w: Attention(w, out_proj=False))
     e, separate = measured(lambda w: Attention(w, "separate", out_proj=False))
-    for (quantity, f, s), (engine, diff, null) in differential(fused, separate, [(branch(d), branch(e))]).items():
+    for (quantity, f, s), (engine, diff) in differential(fused, separate, [(branch(d), branch(e))]).items():
         assert engine < 0
-        assert abs(diff - engine) <= null, quantity
-        assert abs(diff) > null, quantity
+        assert diff.within(engine), (quantity, diff)
+        assert diff.rejects(0, at=engine), (quantity, diff)
 
 
 # ----- one step over the row slices (`calculus.RowBlocks`, `parts.row_block_steps`) --------------------------------
@@ -608,7 +608,8 @@ def test_a_spanned_steps_shares_follow_the_largest_blocks_spectrum(step, ranks, 
     end carries a finite-width bias above the seed noise (Newton-Schulz ~0.1, shrinking with width; Shampoo ~0.007)."""
     gaps = np.array([block_gap(EXECUTED[step], ranks, seed) for seed in range(6)])
     expected, other = {"ratio": (-GAP, 0.0), "fill": (0.0, -GAP)}[end]
-    assert abs(gaps.mean() - expected) + band(gaps) < abs(gaps.mean() - other), gaps
+    gap = Mean.of(gaps)
+    assert abs(gap.value - expected) + gap.band < abs(gap.value - other), gap
 
 
 # Adam at a base eps far above the gradients': its eps, sized at the hidden slice, still damps none (the rule end)
@@ -627,5 +628,6 @@ def test_slices_move_at_their_realised_steps(float64, optimizer, tokens, seeds, 
     engine, slope = found["delta", a]
     ends = {"ratio": engine + (d.grad[a] - d.grad[z]).get("width"), "fill": engine}
     expected, other = ends[end], ends["fill" if end == "ratio" else "ratio"]
-    assert abs(slope.mean() - expected) <= band(slope), (slope.mean(), expected)
-    assert abs(slope.mean() - other) > band(slope), (slope.mean(), other)
+    mean = Mean.of(slope)
+    assert mean.within(expected), (mean, expected)
+    assert mean.rejects(other, at=expected), (mean, other)

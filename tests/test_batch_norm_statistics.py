@@ -2,6 +2,7 @@
 coupling exactly where a norm's statistic sums over the batch, the batch rules carry it, the constants that read the
 statistic refuse, and the width exponents hold on the user's module (`validate.module_conformance`)."""
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -18,7 +19,7 @@ from tensor_engine.primitives.base import Primitive
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
-from tests.slope_null import band, lowered, slopes
+from tests.slope_null import Mean, lowered, predicted, shifted, slopes
 
 
 class MLP(nn.Module):
@@ -173,7 +174,8 @@ def test_a_depth_stack_states_the_coupling_and_holds_every_block():
 
 
 def _slopes(case, base, *, wrong=None):
-    """`slopes` at ratios (1, 2, 4) of ``base`` in float64; ``wrong``: a parameter whose lr is n times the rule's."""
+    """The derivation and `slopes` at ratios (1, 2, 4) of ``base`` in float64; ``wrong``: a parameter whose lr is n
+    times the rule's."""
     build, example, layout, _ = CASES[case]
     previous = torch.get_default_dtype()
     torch.set_default_dtype(torch.float64)
@@ -181,42 +183,61 @@ def _slopes(case, base, *, wrong=None):
         traced, d = _derived(build, example, layout, (base, 2 * base))
         rules = parameterize(d, ADAM)
         if wrong is not None:
-            rules[wrong] = replace(rules[wrong], lr=rules[wrong].lr + Mono.of(width=1))
+            rules[wrong] = replace(rules[wrong], lr=rules[wrong].lr + WRONG)
         found, hidden = slopes(build, example, traced, d, rules, ADAM, seeds=1, sets=6, allow_unobservable=True)
         assert hidden == lowered("bn.weight", "bn2.weight")
-        return traced, found
+        return traced, d, found
     finally:
         torch.set_default_dtype(previous)
 
 
-def _offsets(measured, keys=None) -> dict:
-    """{(quantity, tensor): (measured slope - engine exponent, its band)} of the derived (non-input) tensors."""
-    return {key: (values.mean() - float(engine), band(values)) for key, (engine, values) in measured.items()
-            if keys is None or key in keys}
+WRONG = Mono.of(width=1)
+
+
+def _subleading(d, name) -> Fraction | None:
+    """The rate n^r of the next term in tensor ``name``'s change relative to its derived one: for a weight's output
+    y = W h the init weight's term W_0 dh, which carries W_0's gain forward[y] - forward[h]. None if no weight produces
+    ``name`` or that term is not below the derived change."""
+    op = d.graph.tensors[name].producer
+    if op.param is None or len(op.inputs) != 1:
+        return None
+    (h,) = op.inputs
+    rate = (d.forward[name] - d.forward[h.name] + d.delta[h.name] - d.delta[name]).get("width")
+    return rate if rate < 0 else None
 
 
 @pytest.mark.parametrize("case, base", [("batch_norm_1d", 512), ("batch_norm_2d", 64)])
 def test_width_slopes_match_the_engine_under_batch_statistics(case, base):
     """Forward, gradient and one-step change slopes along width of every derived tensor (the norms' and weights'
-    outputs, the weights' gradients) lie in the calibrated null band of the engine's exponents. A slope outside it
-    must be a finite-width bias: its offset shrinks from a quarter of the widths and stays below 1/4, half the
-    nearest competing exponent (the MLP readout's change: its W dh part, init n^-1, is a relative n^-1/2 term)."""
-    traced, measured = _slopes(case, base)
+    outputs, the weights' gradients) lie in the calibrated null band of the engine's exponents. A change outside it
+    must be the derived finite-width term: its weight's W_0 dh part, n^r below the derived change (the MLP readout:
+    init n^-1, r = -1/2). Both parts move the output down the loss, so they add: the slope sits below the engine's
+    exponent, and the measurements at n and n/4 extrapolated at that rate (offset(n/4) = 4^-r offset(n)) land in the
+    band of the engine's exponent."""
+    traced, d, measured = _slopes(case, base)
     inputs = {t.name for t in traced.graph.tensors.values() if t.producer is None}
-    offsets = _offsets({key: value for key, value in measured.items() if key[1] not in inputs})
-    assert {("delta", "bn.bias"), ("grad", "bn2.bias"), ("param", "mid.weight"),
-            ("delta", "mid.weight")} <= set(offsets)
-    misses = {key: value for key, value in offsets.items() if abs(value[0]) > value[1]}
+    means = {key: (float(engine), Mean.of(values)) for key, (engine, values) in measured.items()
+             if key[1] not in inputs}
+    assert {("delta", "bn.bias"), ("grad", "bn2.bias"), ("param", "mid.weight"), ("delta", "mid.weight")} <= set(means)
+    misses = {key for key, (engine, mean) in means.items() if not mean.within(engine)}
     if misses:
-        smaller = _offsets(_slopes(case, base // 4)[1], misses)
-        assert all(abs(smaller[key][0]) > abs(offset) and abs(offset) + spread < 1 / 4
-                   for key, (offset, spread) in misses.items()), (misses, smaller)
+        smaller = _slopes(case, base // 4)[2]
+    for key in misses:
+        quantity, name = key
+        rate = _subleading(d, name) if quantity == "delta" else None
+        assert rate is not None, (key, means[key])
+        engine, mean = means[key]
+        factor = 4 ** -rate
+        extrapolated = (mean.scaled(factor) - Mean.of(smaller[key][1])).scaled(1 / (factor - 1))
+        assert mean.value < engine and extrapolated.within(engine), (key, mean, extrapolated)
 
 
 @pytest.mark.parametrize("case, base", [("batch_norm_1d", 32), ("batch_norm_2d", 16)])
 def test_a_wrong_lr_exponent_is_detected(case, base):
-    """The hidden weight stepped at n^0 instead of its n^-1 moves its output with slope near 1, outside the band."""
-    _, measured = _slopes(case, base, wrong="mid.weight")
+    """The hidden weight stepped at n times its lr moves its output at the exponent the engine predicts for that rule
+    (`predicted`): outside the band, nearer the wrong exponent than the engine's."""
+    _, d, measured = _slopes(case, base, wrong="mid.weight")
     engine, values = measured["delta", "mid.weight"]
-    # outside the band, and past halfway to the wrong exponent (engine + 1): the detector reads the error, not noise
-    assert values.mean() - float(engine) > 0.5 > band(values)
+    wrong = predicted(d, shifted(d, "mid.weight", WRONG))["delta", "mid.weight"]
+    mean = Mean.of(values)
+    assert mean.rejects(engine, at=wrong) and abs(mean.value - wrong) < abs(mean.value - engine), (mean, wrong)
