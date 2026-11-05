@@ -465,6 +465,7 @@ before they are relied on.
 - [Sign after a slow EMA needs lr ∝ K^-1: measured −1.00](findings_log.md#2026-11-04--sign-after-a-slow-ema-needs-lr--k-1-measured-100)
 - [One-step lr scales as B^((d+1)/2); the engine's slow-memory rule gets it wrong](findings_log.md#2026-11-04--one-step-lr-scales-as-bd12-the-engines-slow-memory-rule-gets-it-wrong)
 - [The theory fuzzer finds two coefficient bugs, an unchecked batch rule and a validator artefact](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)
+- [The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share](findings_log.md#2026-11-04--the-composition-theorems-per-tensor-reading-depth_stacks-and-depth_pushs-change-rules-certify-the-read-share)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
 - [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)
 - [The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds](findings_log.md#2026-11-04--the-particle-noise-tests-power-on-the-dropout-residue-is-10-of-60-under-the-hashed-replica-seeds)
