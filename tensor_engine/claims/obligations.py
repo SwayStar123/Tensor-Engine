@@ -43,13 +43,34 @@ CONVENTIONS = ("Ray N ≥ 1. An init certificate (e; lo, hi, N0) is `AbsInt.Hold
                "defined; these fix the rule's branch.")
 
 
+# the facts an obligation may rest on that no certificate carries (`needs`)
+FACTS = {
+    "per_entry": "a moment of single entries, positions or sources of one tensor (equal per-entry moments, a "
+                 "certificate per position): a certificate bounds the mean over all entries",
+    "cross_entry": "orthogonality, independence or a common component across entries or positions of one tensor: the "
+                   "lineage does not track positions (`tensor_engine/lineage.py`)",
+    "correlated": "a joint law or cross moment of operands whose deps overlap (orthogonality, a joint moment witness, "
+                  "conditional independence given a shared input), or of a weight already in its input's deps",
+    "as_bound": "an almost-sure bound on an input (a conditional variance, a range, a norm window, column sums): "
+                "certificates bound expectations, gmix a moment ratio",
+    "small_ball": "a lower-tail bound P(ms(x) < θ E ms x) ≤ δ(θ) with δ small (q4 gives only Paley–Zygmund's "
+                  "δ = 1 − (1 − θ)² lo_x²/Q)",
+    "blocks": "certificates uniform over the L blocks a residual stream repeats (the engine certifies one block's "
+              "tensors)",
+    "change_law": "a law, dependence or cross moment of a change beyond its order-k moments (a change certificate "
+                  "carries no law or deps)",
+    "update_law": "the update's law or dependence on the tensor it acts on (independence, its structure, an operator "
+                  "norm) beyond its declared moments (`UpdateDecl`)",
+}
+
+
 @dataclass(frozen=True)
 class Obligation:
     """``pre``: the precondition's Lean name, applied to the binders ``params``; ``module``: its file `Pre/<module>`;
     ``hyp`` / ``concl``: the precondition and the transfer bound with explicit constants (``{hyp:<id>}`` /
     ``{concl:<id>}`` inline another obligation's); ``proved_by``: the theorem proving ``obl_<id>``; ``related``:
     proved claims related to its mathematics, not a proof; ``named``: its kinds, or the function deriving them from
-    the stage (read once the primitives are imported)."""
+    the stage (read once the primitives are imported); ``needs``: a `FACTS` key, or empty when local."""
     id: str
     named: tuple[str, ...] | Callable[[str], tuple[str, ...]]
     stage: str
@@ -60,6 +81,7 @@ class Obligation:
     proved_by: str
     related: tuple[str, ...] = ()
     params: tuple[str, ...] = ()
+    needs: str = ""
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -75,7 +97,8 @@ class Obligation:
 
     @property
     def math(self) -> str:
-        return f"Hypotheses: {self.hypotheses} Conclusion: {self.conclusion}"
+        local = f"Needs: {self.needs}: {FACTS[self.needs]}." if self.needs else "Local."
+        return f"Hypotheses: {self.hypotheses} Conclusion: {self.conclusion} {local}"
 
     def args(self) -> list[str]:
         """The names of the explicit binders, applied to ``pre``."""
@@ -111,9 +134,9 @@ def identity_kinds(stage: str) -> tuple[str, ...]:
 
 
 def _o(stage: str, id: str, kinds: str | Callable[[str], tuple[str, ...]], module: str, hyp: str, concl: str,
-       related: str = "", *, pre: str, proved_by: str, params: tuple[str, ...] = ()) -> Obligation:
+       related: str = "", *, pre: str, proved_by: str, params: tuple[str, ...] = (), needs: str = "") -> Obligation:
     return Obligation(id, tuple(kinds.split()) if isinstance(kinds, str) else kinds, stage, pre, module, hyp, concl,
-                      proved_by, tuple(related.split()), params)
+                      proved_by, tuple(related.split()), params, needs)
 
 
 def _init(*args, **kwargs) -> Obligation:
@@ -124,51 +147,61 @@ def _step(*args, **kwargs) -> Obligation:
     return _o("step", *args, **kwargs)
 
 
-_LINEAR = ("(C : Pre.LinearConsts)",)
+_LINEAR = ("(C : Pre.LinearConsts)", "(gauss : Bool)")
 _SCALE = ("(kf : ℝ → ℝ)", "(cHi cLo N0 : ℝ)")
 STEP_INPUT = ("One input with a step certificate (init certificate; change of order k with channel exponents e_c "
               "and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k")
 
 INIT: tuple[Obligation, ...] = (
-    _init("act_gaussian_input", "act", "Act",
-          "fn with a Gaussian moment witness w (Z ~ N(0, v): E φ(Z)² ≤ hi_w v for every v; with a lower moment m, "
-          "m(V) E_ρ v ≤ E_ρ E φ(Z_v)² on every mixing law ρ meeting the witness's condition at M = E ms(x), M ≤ V "
-          "where the rule requires a bounded input: no condition for relu, silu, gelu, identity; E_ρ v² ≤ K M E_ρ v "
-          "for tanh, m(V) = 1/(1 + 3KV)); every input entry a centred Gaussian scale mixture (law ∫ N(0, v) dρ(v), "
-          "e.g. a fresh Gaussian linear map's output on an input independent of its weights); the witness's "
-          "executed op entrywise, the input's size.",
-          "Exponent ξ: (ξ; m(hi_x) lo_x, hi_w hi_x, N0_x).",
+    _init("act_exec", "act", "Act",
+          "fn with a Gaussian moment witness w (E φ(Z)² ≤ hi_w v for Z ~ N(0, v); φ(z)² ≤ lip z²; with a lower "
+          "moment m, m(T) E_ρ v ≤ E_ρ E φ(Z_v)² on every mixing law ρ of finite mean, for the bounded activations "
+          "those with E_ρ v² ≤ T E_ρ v: relu, silu, gelu, identity any ρ; tanh m = 1/(1 + 3T)); the witness's "
+          "executed op entrywise, the input's size. The input's law (and entry measurability) is read from its "
+          "certificate.",
+          "Exponent ξ. Input gmix T (T⁺ = max(T, 0)): (ξ; m(T⁺) lo_x, hi_w hi_x, N0_x); otherwise upper only, "
+          "hi = lip hi_x (any law). Law: q4 = lip² Q with Q the input's q4, or 3 T⁺ hi_x from its gmix "
+          "(E x_i⁴ = 3 E_ρ v²); no gmix. Deps the input's.",
           "act_silu_lower_identity_holds act_gelu_lower_identity_holds act_tanh_lower_identity_holds",
-          pre="Pre.gaussianMixtureAct", params=("{fn : String}", "(w : Pre.ActMoments fn)"),
+          pre="Pre.actExec", params=("{fn : String}", "(w : Pre.ActMoments fn)"),
           proved_by="AbsInt.act_kindSound"),
     _init("add_dominant", "add", "Add",
-          "Ops.biasAdd of two inputs of the output's size, measurable entries, any joint law.",
+          "Ops.biasAdd of two inputs of the output's size, any joint law.",
           "Exponent max(α, β) (ADD_FORWARD): hi = 2(hi_a + hi_b); when b's exponent ≤ a's componentwise: if "
           "hi_b < lo_a, lo = (√lo_a − √hi_b)² (L² Minkowski); else if b's exponent is strictly below a's along the "
-          "ray (gap g), lo = lo_a/4 beyond N0 = (4 hi_b/lo_a)^(1/(2g)); else lo = none.", "add_bound_identity_holds",
+          "ray (gap g), lo = lo_a/4 beyond N0 = (4 hi_b/lo_a)^(1/(2g)); else lo = none. Law: q4 = 8(Q_a + Q_b) "
+          "when both inputs have an effective one (ms(a+b) ≤ 2 ms a + 2 ms b); deps the union.",
+          "add_bound_identity_holds",
           pre="Pre.addDominant", proved_by="AbsInt.add_kindSound"),
     _init("identity_exec", identity_kinds, "Shape",
           "One input, no pretrained part, executed as the identity, the input's size.",
-          "Exponent ξ, the input's certificate.", pre="Pre.identityExec", proved_by="AbsInt.identity_kindSound"),
+          "Exponent ξ, the input's certificate (law and deps included).", pre="Pre.identityExec",
+          proved_by="AbsInt.identity_kindSound"),
     _init("position_reduce_orthogonal", "position_reduce", "Reduce",
           "Given the kind's stated assumptions (`Node.stated`: the primitive's), the K reduced positions of each "
-          "output entry pairwise orthogonal in L² at init (E x_(p,i) x_(p',i) = 0, p ≠ p'); entries in L²; "
+          "output entry pairwise orthogonal in L² at init (E x_(p,i) x_(p',i) = 0, p ≠ p'); "
           "executed as kf Σ_(p < K) x_(p,i) (Ops.sumFin, Ops.scaleBy) over a bijection of (position, output entry) "
           "onto the input's entries; no pretrained part; beyond N0, K ∈ [c_K, C_K] N^size, kf² ∈ [k_lo, k_hi] "
           "N^(2κ).",
           "Exponent ξ + size/2 + κ, exact: E ms(y) = kf² K E ms(x), (ξ + size/2 + κ; k_lo c_K lo_x, k_hi C_K hi_x, "
-          "max(N0_x, N0)), conditional on the stated assumption.",
+          "max(N0_x, N0)), conditional on the stated assumption. No law; deps the input's.",
           "sum_of_mean_plus_noise_identity_holds", pre="Pre.positionReduceOrthogonal",
-          params=("(C : Pre.ReduceConsts)",), proved_by="AbsInt.positionReduce_kindSound"),
+          params=("(C : Pre.ReduceConsts)",), proved_by="AbsInt.positionReduce_kindSound", needs="cross_entry"),
     _init("scale_constant", "scale", "Shape",
           "Ops.scaleBy by kf N with kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0), the input's size.",
-          "Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)).", "gain_forward_identity_holds",
+          "Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). Law: q4 = cHi² Q_x (x's effective q4), "
+          "gmix = cHi T_x; deps the input's.",
+          "gain_forward_identity_holds",
           pre="Pre.scale", params=_SCALE, proved_by="AbsInt.scale_kindSound"),
     _init("linear_fresh_gaussian", "linear", "Linear",
-          "Ops.linear by kf with rows orthogonal in L² of second moment s², independent of x; σ present, no "
-          "coherent init component; beyond N0_C: fan-in in [a, b] N^f, s² ∈ [sLo, sHi] N^(2σ), kf² ∈ [kLo, kHi] "
-          "N^(2κ).",
-          "Exponent σ + f/2 + ξ + κ (LINEAR_INIT_FORWARD), exact: (a sLo kLo lo_x, b sHi kHi hi_x, max(N0_x, N0_C)).",
+          "Ops.linear by kf with weights whose rows are functions of the node's own draw p (its parameter), "
+          "L²-orthogonal of second moment s² (gauss: s G, G's rows standard Gaussian), the sources independent "
+          "(`Sources`), p fresh (absent from the input's deps); σ present, no coherent init component; beyond "
+          "N0_C: fan-in in [a, b] N^f, s² ∈ [sLo, sHi] N^(2σ), kf² ∈ [kLo, kHi] N^(2κ).",
+          "Exponent σ + f/2 + ξ + κ (LINEAR_INIT_FORWARD), exact: (a sLo kLo lo_x, b sHi kHi hi_x, max(N0_x, N0_C)). "
+          "Law (gauss only), with c = b sHi kHi and the input's effective q4 Q (its q4, or 3 T⁺ hi_x from its "
+          "gmix T): q4 = 3 c² Q (E y_i⁴ = 3 kf⁴ s⁴ E‖x‖⁴); gmix = c Q / lo_x (given x, y_i ~ N(0, kf² s² ‖x‖²)). "
+          "Deps p and the input's.",
           "linear_init_forward_identity_holds", pre="Pre.freshGaussianLinear", params=_LINEAR,
           proved_by="AbsInt.linear_init_kindSound"),
     _init("grouped_fresh_gaussian", "grouped", "Linear",
@@ -179,7 +212,8 @@ INIT: tuple[Obligation, ...] = (
           proved_by="AbsInt.grouped_init_kindSound"),
     _init("reshape_bijection", "reshape", "Shape",
           "One input, no pretrained part, Ops.reindex by a bijection of the entries.",
-          "Exponent ξ, the input's certificate.", "reshape_forward_identity_holds", pre="Pre.reshapeExec",
+          "Exponent ξ, the input's certificate (law and deps included).", "reshape_forward_identity_holds",
+          pre="Pre.reshapeExec",
           proved_by="AbsInt.reshape_kindSound"),
 )
 
@@ -202,17 +236,18 @@ STEP: tuple[Obligation, ...] = (
     _step("linear_step_outer", "linear", "StepAligned",
           "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order 2 "
           "and needs 4; live parameter p of update exponent μ; Ops.linear by kf with init weights W0 fresh against "
-          "x0 (rows L²-orthogonal, independent of x0, constants C) at init and W0 + U at step t; U of size "
+          "x0 (the node's own draw, as in linear_fresh_gaussian, constants C) at init and W0 + U at step t; U of size "
           "od·n_in with a.e.-measurable entries, any law and any dependence on x0 and W0, its fourth moment "
           "declared (E dmom_4(U) ≤ C4 N^(4μ)); the rule's update gain g (from the declared structure) one term "
-          "with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ), ms(x0)² integrable with "
-          "E ms(x0)² ≤ K (E ms(x0))² (kurtosis). For two-sided: g = f (the aligned gain), U_il = δ_i x0_l for a "
+          "with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ). The input's init fourth moment Q "
+          "(its certificate's effective q4; without one the transfer is UNKNOWN: needs 4). For two-sided: g = f (the aligned "
+          "gain), U_il = δ_i x0_l for a "
           "random δ of any law and any dependence on x0 (SGD's update shape, or t steps on the same input), "
           "ms(δ) integrable with E ms(δ) · E ms(x0) ≤ D N^(2μ), E ms(U) ≥ sLo N^(2μ), n_in ≥ a N^f, "
           "kf² ≥ kLo N^(2κ), the input's change certificate unchanged; no almost-sure condition on x0.",
           "Upper, any U (row Cauchy–Schwarz: ms(Δy) ≤ kf² n_in² ms(x0) ms(U); then E[ms(x0) ms(U)] ≤ "
           "√(E ms(x0)²) √(E ms(U)²), E ms(U)² ≤ E dmom_4(U)): the rule's shared channel μ + g + κ + ξ with "
-          "hi = kHi b² √(K C4) hi_x beyond max(N0_x, CΔ.N0), loose by N^(2(g − f)) when g > f. Two-sided for "
+          "hi = kHi b² √(Q C4) beyond max(N0_x, CΔ.N0), loose by N^(2(g − f)) when g > f. Two-sided for "
           "the outer product (ms(U) = ms(δ) ms(x0) and Cauchy–Schwarz give E[ms(x0) ms(U)] ≥ (E ms U)² / "
           "E ms(δ)): lo = kLo a² (sLo²/D) lo_x.",
           "aligned_update_action_identity_holds", pre="Pre.linearStepOuter",
@@ -220,9 +255,10 @@ STEP: tuple[Obligation, ...] = (
           proved_by="AbsInt.linear_step_aligned_kindSound"),
     _step("linear_step_unchanged_input", "linear", "StepLinear",
           "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order "
-          "and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (rows L²-orthogonal, independent of "
-          "x0, constants C) at init and W0 + U at step t. Independence model: U's rows L²-orthogonal of second "
-          "moment u², independent of x0 (a gradient update correlates with x0; this models only an update "
+          "and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (the node's own draw, as in "
+          "linear_fresh_gaussian, constants C) at init and W0 + U at step t. Independence model: U's rows "
+          "L²-orthogonal of second moment u², independent of x0 (a gradient update correlates with x0; this "
+          "models only an update "
           "independent of the input it acts on). Precondition, not derived from the update declaration (whose "
           "moment bound is not used): beyond CΔ.N0, fan-in in [a, b] N^f, u² ∈ [sLo, sHi] N^(2μ) with μ the "
           "node's update exponent, kf² ∈ [kLo, kHi] N^(2κ); the rule's update gain g (from the declared "
@@ -232,7 +268,7 @@ STEP: tuple[Obligation, ...] = (
           "by N^(g − f/2) in scale when 2g > f. Two-sided (lo = a sLo kLo lo_x) only for the independent "
           "structure (2g = f).", "independent_update_action_identity_holds",
           pre="Pre.linearStepUpdate", params=("(C CΔ : Pre.LinearConsts)", "(two : Bool)"),
-          proved_by="AbsInt.linear_step_kindSound"),
+          proved_by="AbsInt.linear_step_kindSound", needs="update_law"),
 )
 
 OBLIGATIONS: tuple[Obligation, ...] = INIT + STEP

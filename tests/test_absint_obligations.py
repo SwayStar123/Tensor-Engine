@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 
 from tensor_engine.claims import CLAIMS, absint
-from tensor_engine.claims.obligations import ABSINT, CONVENTIONS, OBLIGATIONS, generated_files, identity_kinds
+from tensor_engine.claims.obligations import ABSINT, CONVENTIONS, FACTS, OBLIGATIONS, generated_files, identity_kinds
 from tensor_engine.rulelang.lean import dispatch
-from tools.absint_queue import DIRECTION, FACTS, OPEN, queue
+from tools.absint_queue import DIRECTION, OPEN, queue
 
 FORMAL = Path(__file__).parents[1] / "formal" / "TensorEngine"
 PROOFS = (FORMAL / "Proofs" / "AbsInt.lean").read_text(encoding="utf-8")
@@ -128,9 +128,13 @@ def test_queue_is_self_contained():
         assert not re.search(r"\bgiven G\b", statement, re.I) or defines_g, own
 
 
-def test_open_needs_are_facts():
-    """Each open entry is local or needs one `FACTS` key, every key needed by some entry, and the queue prints it."""
+def test_needs_are_facts():
+    """Each obligation is local or needs one `FACTS` key, every key needed by some open entry, the queue and the Lean
+    docstring print it."""
+    assert {o.needs for o in OBLIGATIONS} - {""} <= set(FACTS)
     assert {o.needs for o in OPEN} - {""} == set(FACTS), sorted({o.needs for o in OPEN} ^ set(FACTS) - {""})
+    for o in OBLIGATIONS:
+        assert o.math.endswith(f"Needs: {o.needs}: {FACTS[o.needs]}." if o.needs else "Local."), o.id
     bodies = queue().split("\n## ")[1:]
     for o, body in zip(OPEN, bodies, strict=True):
         line = f"Needs: {o.needs}: {FACTS[o.needs]}." if o.needs else "Local."

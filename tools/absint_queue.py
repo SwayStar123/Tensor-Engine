@@ -16,7 +16,7 @@ from pathlib import Path
 
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims import CLAIMS
-from tensor_engine.claims.obligations import CONVENTIONS, STEP_INPUT
+from tensor_engine.claims.obligations import CONVENTIONS, FACTS, STEP_INPUT
 from tensor_engine.rulelang.lean import dispatch, expr
 
 DIRECTION = {"init": "forward", "step": "delta"}
@@ -63,25 +63,6 @@ _INIT4 = ("the init gmix T (E x_i⁴ = 3 E_ρi v² ≤ 3 T N^(2ξ) E x_i², so E
           "E ms(x)², not the entries' fourth moments)")
 
 # the facts a precondition may need that no certificate carries
-FACTS = {
-    "per_entry": "a moment of single entries, positions or sources of one tensor (equal per-entry moments, a "
-                 "certificate per position): a certificate bounds the mean over all entries",
-    "cross_entry": "orthogonality, independence or a common component across entries or positions of one tensor: the "
-                   "lineage does not track positions (`tensor_engine/lineage.py`)",
-    "correlated": "a joint law or cross moment of operands whose deps overlap (orthogonality, a joint moment witness, "
-                  "conditional independence given a shared input), or of a weight already in its input's deps",
-    "as_bound": "an almost-sure bound on an input (a conditional variance, a range, a norm window, column sums): "
-                "certificates bound expectations, gmix a moment ratio",
-    "small_ball": "a lower-tail bound P(ms(x) < θ E ms x) ≤ δ(θ) with δ small (q4 gives only Paley–Zygmund's "
-                  "δ = 1 − (1 − θ)² lo_x²/Q)",
-    "blocks": "certificates uniform over the L blocks a residual stream repeats (the engine certifies one block's "
-              "tensors)",
-    "change_law": "a law, dependence or cross moment of a change beyond its order-k moments (a change certificate "
-                  "carries no law or deps)",
-    "update_law": "the update's law or dependence on the tensor it acts on (independence, its structure, an operator "
-                  "norm) beyond its declared moments (`UpdateDecl`)",
-}
-
 INIT: tuple[Open, ...] = (
     _init("act_relu_symmetric", "act",
           "fn = relu; the input's gmix T (centred Gaussian scale-mixture entries, so symmetric: x_i ~ −x_i), any "

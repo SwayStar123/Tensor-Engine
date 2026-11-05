@@ -38,11 +38,11 @@ def obl_scale_step : Prop :=
     at step t; U of size od·n_in with a.e.-measurable entries, any law and any dependence on x0 and W0, its fourth
     moment declared (E dmom_4(U) ≤ C4 N^(4μ)); the rule's update gain g (from the declared structure) one term
     with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ). The input's init fourth moment Q (its
-    certificate's q4; without one the transfer is UNKNOWN: needs 4). For two-sided: g = f (the aligned gain), U_il
-    = δ_i x0_l for a random δ of any law and any dependence on x0 (SGD's update shape, or t steps on the same
-    input), ms(δ) integrable with E ms(δ) · E ms(x0) ≤ D N^(2μ), E ms(U) ≥ sLo N^(2μ), n_in ≥ a N^f, kf² ≥ kLo
-    N^(2κ), the input's change certificate unchanged; no almost-sure condition on x0. Conclusion: Upper, any U
-    (row Cauchy–Schwarz: ms(Δy) ≤ kf² n_in² ms(x0) ms(U); then E[ms(x0) ms(U)] ≤ √(E ms(x0)²) √(E ms(U)²), E
+    certificate's effective q4; without one the transfer is UNKNOWN: needs 4). For two-sided: g = f (the aligned
+    gain), U_il = δ_i x0_l for a random δ of any law and any dependence on x0 (SGD's update shape, or t steps on
+    the same input), ms(δ) integrable with E ms(δ) · E ms(x0) ≤ D N^(2μ), E ms(U) ≥ sLo N^(2μ), n_in ≥ a N^f, kf²
+    ≥ kLo N^(2κ), the input's change certificate unchanged; no almost-sure condition on x0. Conclusion: Upper, any
+    U (row Cauchy–Schwarz: ms(Δy) ≤ kf² n_in² ms(x0) ms(U); then E[ms(x0) ms(U)] ≤ √(E ms(x0)²) √(E ms(U)²), E
     ms(U)² ≤ E dmom_4(U)): the rule's shared channel μ + g + κ + ξ with hi = kHi b² √(Q C4) beyond max(N0_x,
     CΔ.N0), loose by N^(2(g − f)) when g > f. Two-sided for the outer product (ms(U) = ms(δ) ms(x0) and
     Cauchy–Schwarz give E[ms(x0) ms(U)] ≥ (E ms U)² / E ms(δ)): lo = kLo a² (sLo²/D) lo_x. Local. -/
