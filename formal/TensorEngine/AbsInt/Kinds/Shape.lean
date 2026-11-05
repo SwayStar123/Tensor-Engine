@@ -56,15 +56,15 @@ theorem identity_rule (hk : ∃ rs, Gen.forwardRules op.kind = some rs ∧ rs.fo
 
 end rule
 
-/-- A transfer whose output entries are input entries and whose mean square is the input's keeps the input's law
-    facts (the output's exponent value and threshold at least the input's). -/
+/-- A transfer whose output entries are input entries and whose entry fourth moment is the input's keeps the input's
+    law facts (the output's threshold at least the input's). -/
 theorem lawHolds_pass {μ : Measure Ω} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {e N0 N0' : ℝ} {L : Law}
-    (hms : ∀ N ω, ms (od N) (w N ω) = ms (d N) (v N ω))
+    (hm4 : ∀ N ω, ms4 (od N) (w N ω) = ms4 (d N) (v N ω))
     (hent : ∀ N : ℝ, ∀ i < od N, ∃ j < d N, ∀ ω, w N ω i = v N ω j) (hN0 : N0 ≤ N0')
     (h : LawHolds μ d v e N0 L) : LawHolds μ od w e N0' L := by
-  refine ⟨fun Q hQ N hN hN' => ?_, fun T hT N hN hN' => ?_⟩
-  · simp only [hms]
-    exact h.1 Q hQ N hN (hN0.trans hN')
+  refine ⟨fun M hM N hN hN' => ?_, fun T hT N hN hN' => ?_⟩
+  · simp only [hm4]
+    exact h.1 M hM N hN (hN0.trans hN')
   · obtain ⟨ρ, hρ⟩ := h.2 T hT N hN (hN0.trans hN')
     choose! J hJ using hent N
     refine ⟨fun i => ρ (J i), fun i hi => ?_⟩
@@ -91,18 +91,18 @@ theorem depsHold_const (S : String → ℝ → MeasurableSpace Ω) (d : ℝ → 
     DepsHold S d (fun N (_ : Ω) => f N) (some D) := fun N _ =>
   @measurable_const _ _ _ (⨆ l ∈ D, S l N) _
 
-/-- **Facts of a transfer whose output entries are input entries** with the input's mean squares and law
+/-- **Facts of a transfer whose output entries are input entries** with the input's entry fourth moments and law
     (`hlaw`), the node's sources. -/
 theorem facts_pass {A : Finset String} {r : String → ℝ} {asm : String → Prop} {S : String → ℝ → MeasurableSpace Ω}
     {μ : Measure Ω} {n : Node Ω} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {c0 c : Cert} (h0 : Facts A r asm S μ d v c0)
-    (hms : ∀ N ω, ms (od N) (w N ω) = ms (d N) (v N ω))
+    (hm4 : ∀ N ω, ms4 (od N) (w N ω) = ms4 (d N) (v N ω))
     (hent : ∀ N : ℝ, ∀ i < od N, ∃ j < d N, ∀ ω, w N ω i = v N ω j) (hval : val A r c.exp = val A r c0.exp)
     (hN0 : c0.N0 ≤ c.N0) (hlaw : c.law = c0.law) (hst : ∀ s ∈ c0.stated, s ∈ c.stated)
     (hdeps : c.deps = n.deps [c0]) : Facts A r asm S μ od w c := by
   intro hasm
   obtain ⟨hl, hd, hm⟩ := h0 fun s hs => hasm s (hst s hs)
   rw [hdeps]
-  exact ⟨by rw [hval, hlaw]; exact lawHolds_pass hms hent hN0 hl,
+  exact ⟨by rw [hval, hlaw]; exact lawHolds_pass hm4 hent hN0 hl,
     n.facts_of_outMeas (outMeas_pass hent) (.cons ⟨hd, hm⟩ .nil)⟩
 
 /-- Same mean squares (at the same `N`) and the exponents' values: the input's certificate holds of the output with
@@ -149,23 +149,24 @@ theorem reshape_kindSound : KindSound "reshape" (Pre.reshapeExec (Ω := Ω)) := 
     rw [← this]
     simp [Ops.reindex]
     rfl
+  have hm4 : ∀ N ω, ms4 (od N) (fun i => if h : i < od N then
+      Ops.reindex (σ N) (fun t : Fin (d N) => v N ω t) ⟨i, h⟩ else 0) = ms4 (d N) (v N ω) := fun N ω => by
+    have hsum : ∑ i ∈ Finset.range (od N), (if h : i < od N then
+        Ops.reindex (σ N) (fun t : Fin (d N) => v N ω t) ⟨i, h⟩ else 0) ^ 4 = ∑ j ∈ Finset.range (d N), v N ω j ^ 4 := by
+      rw [Finset.sum_range, Finset.sum_range]
+      simp only [Fin.is_lt, ↓reduceDIte, Ops.reindex]
+      exact Equiv.sum_comp (Equiv.ofBijective _ (hσ N)) fun j => v N ω j ^ 4
+    rw [ms4, ms4, hsum, show ((od N : ℕ) : ℝ) = d N from congrArg Nat.cast (hbij N)]
   exact ⟨conc_pass h0.1 hms (reshape_rule_val hkind hng he) rfl rfl rfl (stated_sub (List.Subset.refl _)),
-    facts_pass h0.2 hms (fun N i hi => ⟨σ N ⟨i, hi⟩, (σ N ⟨i, hi⟩).2, fun ω => by simp [hi, Ops.reindex]⟩)
+    facts_pass h0.2 hm4 (fun N i hi => ⟨σ N ⟨i, hi⟩, (σ N ⟨i, hi⟩).2, fun ω => by simp [hi, Ops.reindex]⟩)
       (reshape_rule_val hkind hng he) le_rfl rfl (stated_sub (List.Subset.refl _)) rfl⟩
-
-/-- A fourth moment bound `Q N^(4e)` on a nonnegative integral has `0 ≤ Q`. -/
-theorem q4_nonneg {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {e N0 Q : ℝ} {L : Law}
-    (h : LawHolds μ d v e N0 L) (hQ : L.q4 = some Q) : 0 ≤ Q := by
-  have hN : (1 : ℝ) ≤ max N0 1 := le_max_right _ _
-  obtain ⟨-, hle⟩ := h.1 Q hQ _ hN (le_max_left _ _)
-  exact nonneg_of_mul_nonneg_left ((integral_nonneg fun ω => sq_nonneg _).trans hle)
-    (Real.rpow_pos_of_pos (by linarith) _)
 
 /-- **`scale`** executed as `Ops.scaleBy` by `kf N` (`Pre.scale`: `kf²` within `[cLo, cHi] N^(2 val k)` for the rule's
     factor `k` along the ray): `E ms (kf x) = kf² E ms x`, so the output is integrable and holds the certificate with
     exponent `val k + val x` (the rule's), upper constant `cHi · hi`, lower constant `cLo · lo` when the input is
-    two-sided, and threshold `max N0' N0`; the fourth moment bound is `cHi² Q` (`Q` the input's effective one), a
-    Gaussian mixture stays one of ratio `cHi T` (its mixing law pushed forward by `kf²`), the sources the input's. -/
+    two-sided, and threshold `max N0' N0`; the entry fourth moment bound is `cHi² M` (`M` the input's effective
+    one), a Gaussian mixture stays one of ratio `cHi T` (its mixing law pushed forward by `kf²`), the sources the
+    input's. -/
 theorem scale_kindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) : KindSound "scale" (Pre.scale kf cHi cLo N0 (Ω := Ω)) := by
   intro A r _ asm S n μ ins od hkind ⟨d, v, k, hd, hv, hng, hf, hexec, hκ, hlaw, hod, hcLo, hk⟩ cs c hcs hc
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
@@ -191,18 +192,19 @@ theorem scale_kindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) : KindSound "scale
       ems_nonneg μ od v N, Real.rpow_nonneg (by linarith) _, sq_nonneg _, hku, fun _ => hkl⟩
   obtain ⟨hi, hh⟩ := h0.1 (hasm0 hasm)
   obtain ⟨hl, hd, hm⟩ := h0.2 (hasm0 hasm)
-  have hl4 := q4e_sound hi hh hm hl
-  refine ⟨⟨fun Q' hQ' N hN hN' => ?_, fun T' hT' N hN hN' => ?_⟩, n.facts_of_outMeas (outMeas_one fun N _ hx =>
+  have hl4 := m4e_sound hi hh hl
+  refine ⟨⟨fun M' hM' N hN hN' => ?_, fun T' hT' N hN hN' => ?_⟩, n.facts_of_outMeas (outMeas_one fun N _ hx =>
     measurable_pi_iff.mpr fun i => ((measurable_pi_apply i).comp hx).mul_const _) (.cons ⟨hd, hm⟩ .nil)⟩
-  · simp only [Cert.of, hlaw, Pre.scaleLaw, Option.map_eq_some_iff] at hQ'
-    obtain ⟨Q, hQ, rfl⟩ := hQ'
+  · simp only [Cert.of, hlaw, Pre.scaleLaw, Option.map_eq_some_iff] at hM'
+    obtain ⟨M, hM, rfl⟩ := hM'
     obtain ⟨hNx, hNk⟩ := hN0 N hN'
-    obtain ⟨hi4, hle⟩ := hl4.1 Q hQ N hN hNx
-    have hQ0 := q4_nonneg hl4 hQ
+    obtain ⟨hi4, hle⟩ := hl4.1 M hM N hN hNx
+    have hM0 := m4_nonneg hl4 hM
     obtain ⟨hku, -⟩ := hk N hN hNk
     have hNp : 0 < N := by linarith
-    have hms2 : ∀ ω, ms (od N) (fun i => Ops.scaleBy (v N ω i) (kf N)) ^ 2 =
-        kf N ^ 4 * ms (od N) (v N ω) ^ 2 := fun ω => by rw [hms]; ring
+    have hm4 : ∀ ω, ms4 (od N) (fun i => Ops.scaleBy (v N ω i) (kf N)) = kf N ^ 4 * ms4 (od N) (v N ω) := fun ω => by
+      simp only [ms4, Ops.scaleBy, mul_pow, ← Finset.sum_mul]
+      ring
     have hkk : kf N ^ 4 ≤ cHi ^ 2 * N ^ (4 * val A r k) := by
       have h2 : (N ^ (2 * val A r k)) ^ 2 = N ^ (4 * val A r k) := by
         rw [← Real.rpow_natCast, ← Real.rpow_mul hNp.le]
@@ -211,11 +213,11 @@ theorem scale_kindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) : KindSound "scale
       calc kf N ^ 4 = (kf N ^ 2) ^ 2 := by ring
         _ ≤ (cHi * N ^ (2 * val A r k)) ^ 2 := pow_le_pow_left₀ (sq_nonneg _) hku 2
         _ = _ := by rw [mul_pow, h2]
-    refine ⟨by simp only [hms2]; exact hi4.const_mul _, ?_⟩
-    simp only [hms2, integral_const_mul]
-    calc kf N ^ 4 * ∫ ω, ms (od N) (v N ω) ^ 2 ∂μ ≤ kf N ^ 4 * (Q * N ^ (4 * val A r c0.exp)) :=
+    refine ⟨by simp only [hm4]; exact hi4.const_mul _, ?_⟩
+    simp only [hm4, integral_const_mul]
+    calc kf N ^ 4 * ∫ ω, ms4 (od N) (v N ω) ∂μ ≤ kf N ^ 4 * (M * N ^ (4 * val A r c0.exp)) :=
           mul_le_mul_of_nonneg_left hle (by positivity)
-      _ ≤ cHi ^ 2 * N ^ (4 * val A r k) * (Q * N ^ (4 * val A r c0.exp)) :=
+      _ ≤ cHi ^ 2 * N ^ (4 * val A r k) * (M * N ^ (4 * val A r c0.exp)) :=
           mul_le_mul_of_nonneg_right hkk (by positivity)
       _ = _ := by
         simp only [Cert.of]

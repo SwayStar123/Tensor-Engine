@@ -80,19 +80,20 @@ noncomputable def hidden2 (N : ℝ) (ω : WΩ) : ℕ → ℝ := w2Node.exec N ω
 def witnessEnv : List Cert := [onesCert]
 
 /-- The abstract values, all two-sided: Θ(1) up to the residual sum (lo = (√(1/2) − √(1/8))² = 1/8, the ReLU
-    dominating the quarter, itself a Gaussian mixture of ratio `2/16` by `scaleLaw`), then Θ(N^(-1/2)) from the scale
-    on; `W_h2`'s output a Gaussian mixture of ratio `2 · (771/8) / (1/8) = 1542` (`linearLaw`), so the tanh's lower
-    constant is `1/(1 + 3·1542)` of its input's. -/
+    dominating the quarter, itself a Gaussian mixture of ratio `2/16` by `scaleLaw`; the sum's entry fourth moment
+    `(12^(1/4) + (3/64)^(1/4))⁴ = 1875/64` by `addLaw`), then Θ(N^(-1/2)) from the scale on; `W_h2`'s output a
+    Gaussian mixture of ratio `2 · (1875/64) / (1/8) = 1875/4` (`linearLaw`), so the tanh's lower constant is
+    `1/(1 + 3·1875/4) = 4/5629` of its input's. -/
 noncomputable def witnessFinal : List (Except String Cert) :=
   [.ok onesCert,
-    .ok ⟨Exp.one, 2, some 1, 1, [], { q4 := some 12, gmix := some 2 }, some ["W_h1"]⟩,
-    .ok ⟨Exp.one, 1, some (1 / 2), 1, [], { q4 := some 12 }, some ["W_h1"]⟩,
-    .ok ⟨Exp.one, 1 / 8, some (1 / 16), 1, [], { q4 := some (3 / 64), gmix := some (1 / 8) }, some ["W_h1"]⟩,
-    .ok ⟨Exp.one, 9 / 4, some (1 / 8), 1, [], { q4 := some (771 / 8) }, some ["W_h1"]⟩,
-    .ok ⟨Mlp2.width (-1/2), 9 / 4, some (1 / 8), 1, [], { q4 := some (771 / 8) }, some ["W_h1"]⟩,
-    .ok ⟨Mlp2.width (-1/2), 9 / 2, some (1 / 8), 1, [], { q4 := some (2313 / 2), gmix := some 1542 },
+    .ok ⟨Exp.one, 2, some 1, 1, [], { m4 := some 12, gmix := some 2 }, some ["W_h1"]⟩,
+    .ok ⟨Exp.one, 1, some (1 / 2), 1, [], { m4 := some 12 }, some ["W_h1"]⟩,
+    .ok ⟨Exp.one, 1 / 8, some (1 / 16), 1, [], { m4 := some (3 / 64), gmix := some (1 / 8) }, some ["W_h1"]⟩,
+    .ok ⟨Exp.one, 9 / 4, some (1 / 8), 1, [], { m4 := some (1875 / 64) }, some ["W_h1"]⟩,
+    .ok ⟨Mlp2.width (-1/2), 9 / 4, some (1 / 8), 1, [], { m4 := some (1875 / 64) }, some ["W_h1"]⟩,
+    .ok ⟨Mlp2.width (-1/2), 9 / 2, some (1 / 8), 1, [], { m4 := some (5625 / 16), gmix := some (1875 / 4) },
       some ["W_h2", "W_h1"]⟩,
-    .ok ⟨Mlp2.width (-1/2), 9 / 2, some (1 / 37016), 1, [], { q4 := some (2313 / 2) }, some ["W_h2", "W_h1"]⟩]
+    .ok ⟨Mlp2.width (-1/2), 9 / 2, some (1 / 11258), 1, [], { m4 := some (5625 / 16) }, some ["W_h2", "W_h1"]⟩]
 
 /-- The executed tensors, each of size `⌈N⌉`. -/
 noncomputable def witnessNet : Net WΩ where
@@ -128,60 +129,64 @@ theorem witness_certRun : certRun witnessEnv witnessNodes = some witnessFinal :=
       rw [show (8 : ℝ) = 2 ^ 2 * 2 by norm_num, Real.sqrt_mul (by norm_num), Real.sqrt_sq (by norm_num)]
     rw [h8, show (√2)⁻¹ - (2 * √2)⁻¹ = (√2)⁻¹ / 2 by ring, div_pow, inv_pow, Real.sq_sqrt (by norm_num)]
     norm_num
+  have hm4 : ((12 : ℝ) ^ (1 / 4 : ℝ) + (3 / 64 : ℝ) ^ (1 / 4 : ℝ)) ^ 4 = 1875 / 64 := by
+    have hb : (0 : ℝ) ≤ 3 / 64 := by norm_num
+    have h4 : (((4 : ℝ) ^ 4) ^ (1 / 4 : ℝ)) = 4 := by
+      rw [← Real.rpow_natCast, ← Real.rpow_mul (by norm_num)]
+      norm_num
+    have ht : ((3 / 64 : ℝ) ^ (1 / 4 : ℝ)) ^ 4 = 3 / 64 := by
+      rw [← Real.rpow_natCast, ← Real.rpow_mul hb]
+      norm_num
+    rw [show (12 : ℝ) = 4 ^ 4 * (3 / 64) by norm_num, Real.mul_rpow (by norm_num) hb, h4]
+    linear_combination 625 * ht
   have t1 : witnessNode.transfer [.ok onesCert] =
-      .ok ⟨Exp.one, 2, some 1, 1, [], { q4 := some 12, gmix := some 2 }, some ["W_h1"]⟩ :=
+      .ok ⟨Exp.one, 2, some 1, 1, [], { m4 := some 12, gmix := some 2 }, some ["W_h1"]⟩ :=
     Node.transfer_of_certify (cs := [_]) (by
       simp only [Node.certify, List.map_cons, List.map_nil, onesCert, h1, hs1, Option.map_some]
-      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup,
-        Cert.q4e, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
+      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
         List.eraseDups_nil, witnessNode, linearκ, linearLaw, witnessConsts])
   have t2 : (actAt reluMoments "h1" 1).transfer
-      [.ok ⟨Exp.one, 2, some 1, 1, [], { q4 := some 12, gmix := some 2 }, some ["W_h1"]⟩] =
-      .ok ⟨Exp.one, 1, some 2⁻¹, 1, [], { q4 := some 12 }, some ["W_h1"]⟩ :=
+      [.ok ⟨Exp.one, 2, some 1, 1, [], { m4 := some 12, gmix := some 2 }, some ["W_h1"]⟩] =
+      .ok ⟨Exp.one, 1, some 2⁻¹, 1, [], { m4 := some 12 }, some ["W_h1"]⟩ :=
     Node.transfer_of_certify (cs := [_]) (by
       simp only [Node.certify, List.map_cons, List.map_nil, h2, hs2, Option.map_some]
-      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup,
-        Cert.q4e, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
+      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
         List.eraseDups_nil, actAt, actκ, actLaw, reluMoments])
   have t3 : quarterNode.transfer
-      [.ok ⟨Exp.one, 2, some 1, 1, [], { q4 := some 12, gmix := some 2 }, some ["W_h1"]⟩] =
-      .ok ⟨Exp.one, 8⁻¹, some 16⁻¹, 1, [], { q4 := some (3 / 64), gmix := some 8⁻¹ }, some ["W_h1"]⟩ :=
+      [.ok ⟨Exp.one, 2, some 1, 1, [], { m4 := some 12, gmix := some 2 }, some ["W_h1"]⟩] =
+      .ok ⟨Exp.one, 8⁻¹, some 16⁻¹, 1, [], { m4 := some (3 / 64), gmix := some 8⁻¹ }, some ["W_h1"]⟩ :=
     Node.transfer_of_certify (cs := [_]) (by
       simp only [Node.certify, List.map_cons, List.map_nil, h3, hs3, Option.map_some]
-      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup,
-        Cert.q4e, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
+      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
         List.eraseDups_nil, quarterNode, scaleAt, scaleκ, scaleLaw])
-  have t4 : addNode.transfer [.ok ⟨Exp.one, 1, some 2⁻¹, 1, [], { q4 := some 12 }, some ["W_h1"]⟩,
-      .ok ⟨Exp.one, 8⁻¹, some 16⁻¹, 1, [], { q4 := some (3 / 64), gmix := some 8⁻¹ }, some ["W_h1"]⟩] =
-      .ok ⟨Exp.one, 9 / 4, some 8⁻¹, 1, [], { q4 := some (771 / 8) }, some ["W_h1"]⟩ :=
+  have t4 : addNode.transfer [.ok ⟨Exp.one, 1, some 2⁻¹, 1, [], { m4 := some 12 }, some ["W_h1"]⟩,
+      .ok ⟨Exp.one, 8⁻¹, some 16⁻¹, 1, [], { m4 := some (3 / 64), gmix := some 8⁻¹ }, some ["W_h1"]⟩] =
+      .ok ⟨Exp.one, 9 / 4, some 8⁻¹, 1, [], { m4 := some (1875 / 64) }, some ["W_h1"]⟩ :=
     Node.transfer_of_certify (cs := [_, _]) (by
       simp only [Node.certify, List.map_cons, List.map_nil, h4, hs4, Option.map_some]
-      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup,
-        Cert.q4e, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
-        List.eraseDups_nil, addNode, addκ, addLo, addLaw, hle, hsq])
-  have t5 : scaleNode.transfer [.ok ⟨Exp.one, 9 / 4, some 8⁻¹, 1, [], { q4 := some (771 / 8) }, some ["W_h1"]⟩] =
-      .ok ⟨Mlp2.width (-1/2), 9 / 4, some 8⁻¹, 1, [], { q4 := some (771 / 8) }, some ["W_h1"]⟩ :=
+      simp only [Cert.of, Cert.m4e, addNode, addLaw, Option.some_or, Option.bind_some, Option.map_some, hm4]
+      norm_num [Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
+        List.eraseDups_nil, addκ, addLo, hle, hsq])
+  have t5 : scaleNode.transfer [.ok ⟨Exp.one, 9 / 4, some 8⁻¹, 1, [], { m4 := some (1875 / 64) }, some ["W_h1"]⟩] =
+      .ok ⟨Mlp2.width (-1/2), 9 / 4, some 8⁻¹, 1, [], { m4 := some (1875 / 64) }, some ["W_h1"]⟩ :=
     Node.transfer_of_certify (cs := [_]) (by
       simp only [Node.certify, List.map_cons, List.map_nil, h5, hs5, Option.map_some]
-      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup,
-        Cert.q4e, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
+      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
         List.eraseDups_nil, scaleNode, scaleAt, scaleκ, scaleLaw])
   have t6 : w2Node.transfer
-      [.ok ⟨Mlp2.width (-1/2), 9 / 4, some 8⁻¹, 1, [], { q4 := some (771 / 8) }, some ["W_h1"]⟩] =
-      .ok ⟨Mlp2.width (-1/2), 9 / 2, some 8⁻¹, 1, [], { q4 := some (2313 / 2), gmix := some 1542 },
+      [.ok ⟨Mlp2.width (-1/2), 9 / 4, some 8⁻¹, 1, [], { m4 := some (1875 / 64) }, some ["W_h1"]⟩] =
+      .ok ⟨Mlp2.width (-1/2), 9 / 2, some 8⁻¹, 1, [], { m4 := some (5625 / 16), gmix := some (1875 / 4) },
         some ["W_h2", "W_h1"]⟩ :=
     Node.transfer_of_certify (cs := [_]) (by
       simp only [Node.certify, List.map_cons, List.map_nil, h6, hs6, Option.map_some]
-      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup,
-        Cert.q4e, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
+      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
         List.eraseDups_nil, w2Node, linearκ, linearLaw, witnessConsts])
   have t7 : (actAt tanhMoments "h2" 6).transfer [.ok ⟨Mlp2.width (-1/2), 9 / 2, some 8⁻¹, 1, [],
-      { q4 := some (2313 / 2), gmix := some 1542 }, some ["W_h2", "W_h1"]⟩] =
-      .ok ⟨Mlp2.width (-1/2), 9 / 2, some 37016⁻¹, 1, [], { q4 := some (2313 / 2) }, some ["W_h2", "W_h1"]⟩ :=
+      { m4 := some (5625 / 16), gmix := some (1875 / 4) }, some ["W_h2", "W_h1"]⟩] =
+      .ok ⟨Mlp2.width (-1/2), 9 / 2, some 11258⁻¹, 1, [], { m4 := some (5625 / 16) }, some ["W_h2", "W_h1"]⟩ :=
     Node.transfer_of_certify (cs := [_]) (by
       simp only [Node.certify, List.map_cons, List.map_nil, h7, hs7, Option.map_some]
-      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup,
-        Cert.q4e, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
+      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup, Cert.m4e, Mlp2.linear, GOp.toFOp, List.eraseDups_cons,
         List.eraseDups_nil, actAt, actκ, actLaw, tanhMoments])
   have i1 : witnessNode.op.inputs = [0] := rfl
   have i2 : (actAt reluMoments "h1" 1).op.inputs = [1] := rfl

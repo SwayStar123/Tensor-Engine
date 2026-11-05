@@ -4,7 +4,6 @@
    independent of the input by the sources, E ms(y) = k² s² n_in E ms(x), give the two-sided certificate `linearκ`; a
    fresh Gaussian row makes each output entry a Gaussian scale mixture (`hasLaw_gaussMix_of_indep`), which gives the
    law facts `linearLaw`. -/
-import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Probability.Independence.InfinitePi
 import Mathlib.Probability.ProductMeasure
 import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
@@ -195,14 +194,14 @@ theorem lintegral_four_of_indep {μ : Measure Ω} [IsProbabilityMeasure μ] {n :
   rw [(hasLaw_gaussMix_of_indep hG hX hind c).lintegral_comp (f := fun z => ENNReal.ofReal (z ^ 4))
     (measurable_id.pow_const 4).ennreal_ofReal.aemeasurable, lintegral_four_gaussMix, h]
 
-/-- **The fourth moment of a fresh Gaussian linear map's output**: rows `G i` standard Gaussian, each independent of
-    the input `X` of integrable `‖X‖⁴`; the output's mean square `(∑ Y_i²)/m` has an integrable square, of
-    expectation at most `E (∑ Y_i⁴)/m = 3 c⁴ E ‖X‖⁴` (`ms² ≤` the average of the fourth powers). -/
-theorem linear_q4_at {μ : Measure Ω} [IsProbabilityMeasure μ] {n m : ℕ} (hm : 0 < m) {G : Fin m → Ω → Fin n → ℝ}
+/-- **The entry fourth moment of a fresh Gaussian linear map's output**: rows `G i` standard Gaussian, each
+    independent of the input `X` of integrable `‖X‖⁴`; the output's entry fourth moment `(∑ Y_i⁴)/m` is integrable of
+    expectation `3 c⁴ E ‖X‖⁴`. -/
+theorem linear_m4_at {μ : Measure Ω} [IsProbabilityMeasure μ] {n m : ℕ} (hm : 0 < m) {G : Fin m → Ω → Fin n → ℝ}
     {X : Ω → Fin n → ℝ} (hG : ∀ i, HasLaw (G i) (Measure.pi fun _ => gaussianReal 0 1) μ) (hX : AEMeasurable X μ)
     (hind : ∀ i, IndepFun (G i) X μ) (c : ℝ) (hX4 : Integrable (fun ω => (∑ j, X ω j ^ 2) ^ 2) μ) :
-    Integrable (fun ω => ((∑ i, (∑ j, c * G i ω j * X ω j) ^ 2) / m) ^ 2) μ ∧
-      ∫ ω, ((∑ i, (∑ j, c * G i ω j * X ω j) ^ 2) / m) ^ 2 ∂μ ≤ 3 * c ^ 4 * ∫ ω, (∑ j, X ω j ^ 2) ^ 2 ∂μ := by
+    Integrable (fun ω => (∑ i, (∑ j, c * G i ω j * X ω j) ^ 4) / m) μ ∧
+      ∫ ω, (∑ i, (∑ j, c * G i ω j * X ω j) ^ 4) / m ∂μ = 3 * c ^ 4 * ∫ ω, (∑ j, X ω j ^ 2) ^ 2 ∂μ := by
   set Y : Fin m → Ω → ℝ := fun i ω => ∑ j, c * G i ω j * X ω j
   have hR : Integrable (fun ω => 3 * (c ^ 2 * ∑ j, X ω j ^ 2) ^ 2) μ :=
     (hX4.const_mul (3 * c ^ 4)).congr (Filter.Eventually.of_forall fun ω => by ring)
@@ -223,21 +222,7 @@ theorem linear_q4_at {μ : Measure Ω} [IsProbabilityMeasure μ] {n m : ℕ} (hm
       (integral_nonneg fun ω => by positivity), ← integral_const_mul]
     exact integral_congr_ae (Filter.Eventually.of_forall fun ω => by simp only; ring)
   have hm0 : (m : ℝ) ≠ 0 := by positivity
-  have hB : Integrable (fun ω => (∑ i, Y i ω ^ 4) / m) μ :=
-    (integrable_finsetSum _ fun i _ => (hY4 i).1).div_const _
-  have hle : ∀ ω, ((∑ i, Y i ω ^ 2) / m) ^ 2 ≤ (∑ i, Y i ω ^ 4) / m := fun ω => by
-    have h := sq_sum_le_card_mul_sum_sq (s := Finset.univ) (f := fun i => Y i ω ^ 2)
-    simp only [Finset.card_univ, Fintype.card_fin, ← pow_mul] at h
-    rw [div_pow, div_le_div_iff₀ (by positivity) (by positivity)]
-    nlinarith [h, (by positivity : (0 : ℝ) < m)]
-  have hms : AEMeasurable (fun ω => (∑ i, Y i ω ^ 2) / m) μ :=
-    (Finset.aemeasurable_fun_sum _ fun i _ => (hYm i).pow_const 2).div_const _
-  have hint : Integrable (fun ω => ((∑ i, Y i ω ^ 2) / m) ^ 2) μ :=
-    hB.mono' (hms.pow_const 2).aestronglyMeasurable
-      (Filter.Eventually.of_forall fun ω => by
-        rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-        exact hle ω)
-  refine ⟨hint, (integral_mono hint hB hle).trans_eq ?_⟩
+  refine ⟨(integrable_finsetSum _ fun i _ => (hY4 i).1).div_const _, ?_⟩
   rw [integral_div, integral_finsetSum _ fun i _ => (hY4 i).1]
   simp only [fun i => (hY4 i).2, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   field_simp
@@ -392,33 +377,36 @@ theorem linearForward_init_kindSound {kind : String}
     exact lawHolds_unknown _ _ _ _ _
   | true =>
   obtain ⟨G, rfl, hrows⟩ := hrows
-  have hx4 := q4e_sound hxint hxhold hxm hxlaw
+  have hx4 := m4e_sound hxint hxhold hxlaw
+  have hx2 : ∀ M, cx.m4e = some M → ∀ N : ℝ, 1 ≤ N → cx.N0 ≤ N →
+      Integrable (fun ω => ms (d N) (v N ω) ^ 2) μ ∧ ∫ ω, ms (d N) (v N ω) ^ 2 ∂μ ≤ M * N ^ (4 * ξ) :=
+    fun M hM N hN hN0 => ms_sq_of_m4 (hxm N hN) (hx4.1 M hM N hN hN0).1 (hx4.1 M hM N hN hN0).2
   simp only [LawHolds, Cert.of, hlaw, linearLaw, ↓reduceIte, hκ, linearκ]
   -- shared per-`N` data: the input vector, the rows, their independence
   have hXa : ∀ N : ℝ, 1 ≤ N → Measurable fun ω (l : Fin (d N)) => v N ω l := hxm
   have hind : ∀ N : ℝ, 1 ≤ N → ∀ i : Fin (od N), IndepFun (fun ω (l : Fin (d N)) => G N ω i l)
       (fun ω (l : Fin (d N)) => v N ω l) μ := fun N hN i =>
     indepFun_of_sources hS hpD (hrows N hN i i.2).2 (hxdeps N hN)
-  have hQ0 : ∀ Q, cx.q4e = some Q → ∀ N : ℝ, 1 ≤ N → max cx.N0 C.N0 ≤ N → 0 ≤ Q * N ^ (4 * ξ) := fun Q hQ N hN hN0 =>
-    (integral_nonneg fun _ => sq_nonneg _).trans ((hx4.1 Q hQ N hN ((le_max_left _ _).trans hN0)).2)
+  have hQ0 : ∀ Q, cx.m4e = some Q → ∀ N : ℝ, 1 ≤ N → max cx.N0 C.N0 ≤ N → 0 ≤ Q * N ^ (4 * ξ) := fun Q hQ N hN hN0 =>
+    (integral_nonneg fun _ => sq_nonneg _).trans ((hx2 Q hQ N hN ((le_max_left _ _).trans hN0)).2)
   have hsq : ∀ {N : ℝ} (x : ℝ), 0 < N → N ^ (4 * x) = (N ^ (2 * x)) ^ 2 := fun x hN => by
     rw [show 4 * x = 2 * x * 2 by ring, Real.rpow_mul hN.le, Real.rpow_two]
   refine ⟨fun Q' hQ' N hN hN0 => ?_, fun T hT N hN hN0 => ?_⟩
   · obtain ⟨Q, hQ, rfl⟩ := Option.map_eq_some_iff.mp hQ'
     obtain ⟨hm, -, h0, hup, -, hsc⟩ := hgain N hN ((le_max_right _ _).trans hN0)
-    obtain ⟨hq4i, hq4⟩ := hx4.1 Q hQ N hN ((le_max_left _ _).trans hN0)
+    obtain ⟨hs2i, hs2⟩ := hx2 Q hQ N hN ((le_max_left _ _).trans hN0)
     have hX4 : Integrable (fun ω => (∑ j : Fin (d N), v N ω j ^ 2) ^ 2) μ :=
-      (hq4i.const_mul ((d N : ℝ) ^ 2)).congr (Filter.Eventually.of_forall fun ω => by
+      (hs2i.const_mul ((d N : ℝ) ^ 2)).congr (Filter.Eventually.of_forall fun ω => by
         simp only [sum_sq_eq_ms]
         ring)
-    obtain ⟨hyi, hy⟩ := linear_q4_at hm (fun i => (hrows N hN i i.2).1) (hXa N hN).aemeasurable (hind N hN)
+    obtain ⟨hyi, hy⟩ := linear_m4_at hm (fun i => (hrows N hN i i.2).1) (hXa N hN).aemeasurable (hind N hN)
       (kf N * s N) hX4
-    have hms : ∀ ω, ms (od N) (linearExec od d kf (fun N ω i l => s N * G N ω i l) N ω [v N ω]) =
-        (∑ i : Fin (od N), (∑ j : Fin (d N), kf N * s N * G N ω i j * v N ω j) ^ 2) / od N := fun ω => by
-      rw [ms, Finset.sum_range]
+    have hms : ∀ ω, ms4 (od N) (linearExec od d kf (fun N ω i l => s N * G N ω i l) N ω [v N ω]) =
+        (∑ i : Fin (od N), (∑ j : Fin (d N), kf N * s N * G N ω i j * v N ω j) ^ 4) / od N := fun ω => by
+      rw [ms4, Finset.sum_range]
       simp only [linearExec_gauss_apply (Fin.is_lt _)]
     simp only [hms]
-    refine ⟨hyi, hy.trans ?_⟩
+    refine ⟨hyi, hy.trans_le ?_⟩
     have hE : ∫ ω, (∑ j : Fin (d N), v N ω j ^ 2) ^ 2 ∂μ = (d N : ℝ) ^ 2 * ∫ ω, ms (d N) (v N ω) ^ 2 ∂μ := by
       rw [← integral_const_mul]
       exact integral_congr_ae (Filter.Eventually.of_forall fun ω => by simp only [sum_sq_eq_ms]; ring)
@@ -426,7 +414,7 @@ theorem linearForward_init_kindSound {kind : String}
     have hQP := hQ0 Q hQ N hN hN0
     have hg2 : (kf N ^ 2 * s N ^ 2 * d N) ^ 2 ≤ (C.b * C.sHi * C.kHi * Z) ^ 2 := pow_le_pow_left₀ h0 hup 2
     have hN' : 0 < N := by linarith
-    rw [hsq ξ hN'] at hQP hq4
+    rw [hsq ξ hN'] at hQP hs2
     rw [hE, hsq _ hN', hsc]
     calc 3 * (kf N * s N) ^ 4 * ((d N : ℝ) ^ 2 * ∫ ω, ms (d N) (v N ω) ^ 2 ∂μ)
         = 3 * (kf N ^ 2 * s N ^ 2 * d N) ^ 2 * ∫ ω, ms (d N) (v N ω) ^ 2 ∂μ := by ring
@@ -437,10 +425,10 @@ theorem linearForward_init_kindSound {kind : String}
     obtain ⟨l, hl, rfl⟩ := Option.map_eq_some_iff.mp hT
     obtain ⟨-, -, h0, hup, -, hsc⟩ := hgain N hN ((le_max_right _ _).trans hN0)
     have hNx := (le_max_left _ _).trans hN0
-    obtain ⟨hq4i, hq4⟩ := hx4.1 Q hQ N hN hNx
+    obtain ⟨hs2i, hs2⟩ := hx2 Q hQ N hN hNx
     have hN' : 0 < N := by linarith
     have hQP := hQ0 Q hQ N hN hN0
-    rw [hsq ξ hN'] at hQP hq4
+    rw [hsq ξ hN'] at hQP hs2
     have hl0 : 0 < l := hxhold.1 l hl
     have hE1 : l * N ^ (2 * ξ) ≤ ems μ d v N := ((hxhold.2 N hN hNx).2 l hl)
     set Z := N ^ (2 * val A r σ) * N ^ vf * N ^ (2 * val A r k)
@@ -450,7 +438,7 @@ theorem linearForward_init_kindSound {kind : String}
     have h1 : Integrable f μ :=
       ((hxint N hN).const_mul g).congr (Filter.Eventually.of_forall fun ω => (hf ω).symm)
     have h2 : Integrable (fun ω => f ω ^ 2) μ :=
-      (hq4i.const_mul (g ^ 2)).congr (Filter.Eventually.of_forall fun ω => by simp only [hf]; ring)
+      (hs2i.const_mul (g ^ 2)).congr (Filter.Eventually.of_forall fun ω => by simp only [hf]; ring)
     obtain ⟨hm1, hm2⟩ := mixLaw_moments (fun ω => by positivity) h1 h2
     refine ⟨fun _ => μ.map fun ω => (f ω).toNNReal, fun i hi => ⟨(hasLaw_gaussMix_of_indep (hrows N hN i hi).1
       (hXa N hN).aemeasurable (hind N hN ⟨i, hi⟩) (kf N * s N)).congr
@@ -572,8 +560,8 @@ noncomputable def witnessNode : Node (ℕ × ℕ → ℝ) where
 
 theorem witnessNode_src : witnessNode.op.src = some ["W_h1"] := rfl
 
-/-- The all-ones input's certificate: exponent 1, exact, fourth moment 1, deterministic. -/
-def onesCert : Cert := ⟨Exp.one, 1, some 1, 1, [], { q4 := some 1 }, some []⟩
+/-- The all-ones input's certificate: exponent 1, exact, entry fourth moment 1, deterministic. -/
+def onesCert : Cert := ⟨Exp.one, 1, some 1, 1, [], { m4 := some 1 }, some []⟩
 
 /-- The witness ray: width grows as `N`. -/
 abbrev wA : Finset String := {"width"}
@@ -609,9 +597,11 @@ theorem freshGaussianLinear_gaussian (asm : String → Prop) {n : Node (ℕ × �
 /-- The all-ones input lies within `onesCert` (any sources: it is a function of none). -/
 theorem onesCert_conc (asm : String → Prop) (S : String → ℝ → MeasurableSpace (ℕ × ℕ → ℝ)) :
     ConcF wA (fun _ => 1) asm S gaussianEntries (fun N => ⌈N⌉₊) (fun _ _ _ => 1) onesCert := by
-  have hms1 : ∀ N : ℝ, 1 ≤ N → ms ⌈N⌉₊ (fun _ => (1 : ℝ)) = 1 := fun N hN => by
-    have : (⌈N⌉₊ : ℝ) ≠ 0 := by have := Nat.ceil_pos.mpr (by linarith : 0 < N); positivity
-    simp [ms, this]
+  have hd : ∀ N : ℝ, 1 ≤ N → (⌈N⌉₊ : ℝ) ≠ 0 := fun N hN => by
+    have := Nat.ceil_pos.mpr (by linarith : 0 < N)
+    positivity
+  have hms1 : ∀ N : ℝ, 1 ≤ N → ms ⌈N⌉₊ (fun _ => (1 : ℝ)) = 1 := fun N hN => by simp [ms, hd N hN]
+  have hm41 : ∀ N : ℝ, 1 ≤ N → ms4 ⌈N⌉₊ (fun _ => (1 : ℝ)) = 1 := fun N hN => by simp [ms4, hd N hN]
   refine ⟨fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_, ?_⟩,
     fun _ _ => measurable_const, fun _ _ => measurable_const⟩⟩
   · exact (integrable_const 1).congr (Filter.Eventually.of_forall fun _ => (hms1 N hN).symm)
@@ -620,7 +610,7 @@ theorem onesCert_conc (asm : String → Prop) (S : String → ℝ → Measurable
   · simp [ems, hms1 N hN, onesCert]
   · simp only [onesCert, Option.some.injEq] at hQ
     subst hQ
-    simp only [hms1 N hN, one_pow, onesCert, val_one, mul_zero, Real.rpow_zero, mul_one]
+    simp only [hm41 N hN, onesCert, val_one, mul_zero, Real.rpow_zero, mul_one]
     exact ⟨integrable_const 1, by simp⟩
   · intro T hT
     simp [onesCert] at hT

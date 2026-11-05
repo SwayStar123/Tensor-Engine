@@ -2,7 +2,7 @@
    max) bounds the executed sum's expected mean square by 2(hi_a + hi_b) for any law; when one input dominates
    (componentwise exponent, and hi_b < lo_a or a positive exponent gap along the ray) the sum attains it, with
    lo = (√lo_a − √hi_b)², resp. lo_a/4 beyond a threshold from the gap (L² Minkowski); otherwise lo = none (equal
-   exponents with overlapping constants can cancel). -/
+   exponents with overlapping constants can cancel); the entry fourth moment by L⁴ Minkowski (`ms4_add_le`). -/
 import TensorEngine.AbsInt.Kinds.Shape
 import TensorEngine.AbsInt.Pre.Add
 import TensorEngine.Proofs.Elementwise
@@ -205,55 +205,106 @@ theorem add_local (hr : ∀ a, 0 ≤ r a) {μ : Measure Ω} {d : ℝ → ℕ} {v
     rw [hp] at hN0
     exact (key p hp).2 N hN hN0
 
-/-- **The executed sum's law facts.** With the inputs' effective fourth moments (`la`, `lb`, at their exponents'
-    values, which are at most the output's `m`) and measurable entries: a fourth moment bound `8 (Qa + Qb) N^(4 val m)`
-    when both inputs have one (`ms(a+b)² ≤ 8 (ms a² + ms b²)`; any laws, any dependence), and no mixture claim. -/
+/-- `(x + y)⁴ ≤ ((α + β)/α)³ x⁴ + ((α + β)/β)³ y⁴` for `α, β > 0` (convexity of `z⁴` at the weights
+    `α/(α+β)`, `β/(α+β)`). -/
+theorem add_pow_four_le {α β : ℝ} (hα : 0 < α) (hβ : 0 < β) (x y : ℝ) :
+    (x + y) ^ 4 ≤ (α + β) ^ 3 / α ^ 3 * x ^ 4 + (α + β) ^ 3 / β ^ 3 * y ^ 4 := by
+  have hc := (Even.convexOn_pow (𝕜 := ℝ) (n := 4) ⟨2, rfl⟩).2 (Set.mem_univ ((α + β) / α * x))
+    (Set.mem_univ ((α + β) / β * y)) (by positivity : 0 ≤ α / (α + β)) (by positivity : 0 ≤ β / (α + β))
+    (by field_simp)
+  simp only [smul_eq_mul] at hc
+  have e1 : α / (α + β) * ((α + β) / α * x) + β / (α + β) * ((α + β) / β * y) = x + y := by field_simp
+  have e2 : α / (α + β) * ((α + β) / α * x) ^ 4 + β / (α + β) * ((α + β) / β * y) ^ 4 =
+      (α + β) ^ 3 / α ^ 3 * x ^ 4 + (α + β) ^ 3 / β ^ 3 * y ^ 4 := by
+    field_simp
+  rwa [e1, e2] at hc
+
+/-- **Minkowski in L⁴ over (draw × entry)**: for entry fourth moments of expectation at most `Ma` and `Mb`, the
+    sum's is integrable (given measurable) with `E ms4(a + b) ≤ (Ma^(1/4) + Mb^(1/4))⁴` (any joint law). -/
+theorem ms4_add_le {μ : Measure Ω} {d : ℕ} {a b : Ω → ℕ → ℝ} {Ma Mb : ℝ}
+    (hm : AEStronglyMeasurable (fun ω => ms4 d fun j => a ω j + b ω j) μ)
+    (ia : Integrable (fun ω => ms4 d (a ω)) μ) (ib : Integrable (fun ω => ms4 d (b ω)) μ)
+    (ha : ∫ ω, ms4 d (a ω) ∂μ ≤ Ma) (hb : ∫ ω, ms4 d (b ω) ∂μ ≤ Mb) :
+    Integrable (fun ω => ms4 d fun j => a ω j + b ω j) μ ∧
+      ∫ ω, ms4 d (fun j => a ω j + b ω j) ∂μ ≤ (Ma ^ (1 / 4 : ℝ) + Mb ^ (1 / 4 : ℝ)) ^ 4 := by
+  have hpt : ∀ {α β : ℝ}, 0 < α → 0 < β → ∀ ω, ms4 d (fun j => a ω j + b ω j) ≤
+      (α + β) ^ 3 / α ^ 3 * ms4 d (a ω) + (α + β) ^ 3 / β ^ 3 * ms4 d (b ω) := fun hα hβ ω => by
+    simp only [ms4]
+    rw [mul_div_assoc', mul_div_assoc', ← add_div, Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib]
+    exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun j _ => add_pow_four_le hα hβ _ _) (Nat.cast_nonneg _)
+  have iz : Integrable (fun ω => ms4 d fun j => a ω j + b ω j) μ :=
+    ((ia.const_mul _).add (ib.const_mul _)).mono' hm (Filter.Eventually.of_forall fun ω => by
+      rw [Real.norm_of_nonneg (ms4_nonneg _ _)]
+      exact hpt (α := 1) (β := 1) one_pos one_pos ω)
+  refine ⟨iz, ?_⟩
+  have hMa : 0 ≤ Ma := (integral_nonneg fun ω => ms4_nonneg _ _).trans ha
+  have hMb : 0 ≤ Mb := (integral_nonneg fun ω => ms4_nonneg _ _).trans hb
+  set p := Ma ^ (1 / 4 : ℝ)
+  set q := Mb ^ (1 / 4 : ℝ)
+  have hp : 0 ≤ p := Real.rpow_nonneg hMa _
+  have hq : 0 ≤ q := Real.rpow_nonneg hMb _
+  have h4 : ∀ {M : ℝ}, 0 ≤ M → (M ^ (1 / 4 : ℝ)) ^ 4 = M := fun hM => by
+    rw [← Real.rpow_natCast, ← Real.rpow_mul hM]
+    norm_num
+  -- the bound at `α = p + ε`, `β = q + ε`, then `ε → 0`
+  have hε : ∀ ε : ℝ, 0 < ε → ∫ ω, ms4 d (fun j => a ω j + b ω j) ∂μ ≤ (p + q + 2 * ε) ^ 3 * (p + q) := by
+    intro ε hε
+    have hα : 0 < p + ε := by linarith
+    have hβ : 0 < q + ε := by linarith
+    have hfrac : ∀ {t : ℝ}, 0 ≤ t → 0 < t + ε → t ^ 4 / (t + ε) ^ 3 ≤ t := fun {t} ht htε => by
+      rw [div_le_iff₀ (by positivity)]
+      nlinarith [pow_le_pow_left₀ ht (by linarith : t ≤ t + ε) 3]
+    calc ∫ ω, ms4 d (fun j => a ω j + b ω j) ∂μ
+        ≤ ∫ ω, ((p + ε + (q + ε)) ^ 3 / (p + ε) ^ 3 * ms4 d (a ω) +
+            (p + ε + (q + ε)) ^ 3 / (q + ε) ^ 3 * ms4 d (b ω)) ∂μ :=
+          integral_mono iz ((ia.const_mul _).add (ib.const_mul _)) (hpt hα hβ)
+      _ ≤ (p + ε + (q + ε)) ^ 3 / (p + ε) ^ 3 * Ma + (p + ε + (q + ε)) ^ 3 / (q + ε) ^ 3 * Mb := by
+          rw [integral_add (ia.const_mul _) (ib.const_mul _), integral_const_mul, integral_const_mul]
+          gcongr
+      _ = (p + q + 2 * ε) ^ 3 * (p ^ 4 / (p + ε) ^ 3 + q ^ 4 / (q + ε) ^ 3) := by
+          rw [h4 hMa, h4 hMb]
+          ring
+      _ ≤ (p + q + 2 * ε) ^ 3 * (p + q) := by gcongr <;> exact hfrac ‹_› ‹_›
+  have ht : Filter.Tendsto (fun ε => (p + q + 2 * ε) ^ 3 * (p + q)) (nhdsWithin 0 (Set.Ioi 0))
+      (nhds ((p + q + 2 * 0) ^ 3 * (p + q))) :=
+    ((by fun_prop : Continuous fun ε : ℝ => (p + q + 2 * ε) ^ 3 * (p + q)).tendsto 0).mono_left nhdsWithin_le_nhds
+  exact (ge_of_tendsto ht (eventually_nhdsWithin_of_forall fun ε hε0 => hε ε hε0)).trans_eq (by ring)
+
+/-- **The executed sum's law facts.** With the inputs' effective entry fourth moments (`la`, `lb`, at their
+    exponents' values, which are at most the output's `m`) and measurable entries: an entry fourth moment bound
+    `(Ma^(1/4) + Mb^(1/4))⁴ N^(4 val m)` when both inputs have one (`ms4_add_le`; any laws, any dependence), and no
+    mixture claim. -/
 theorem add_lawHolds {μ : Measure Ω} {d : ℝ → ℕ} {va vb : ℝ → Ω → ℕ → ℝ} {ca cb : Cert}
     {m : Exp} {N0 : ℝ} (hma : VecMeas (fun _ => ‹_›) d va) (hmb : VecMeas (fun _ => ‹_›) d vb)
-    (la : LawHolds μ d va (val A r ca.exp) ca.N0 { q4 := ca.q4e })
-    (lb : LawHolds μ d vb (val A r cb.exp) cb.N0 { q4 := cb.q4e })
+    (la : LawHolds μ d va (val A r ca.exp) ca.N0 { m4 := ca.m4e })
+    (lb : LawHolds μ d vb (val A r cb.exp) cb.N0 { m4 := cb.m4e })
     (hva : val A r ca.exp ≤ val A r m) (hvb : val A r cb.exp ≤ val A r m) (ha0 : ca.N0 ≤ N0) (hb0 : cb.N0 ≤ N0) :
     LawHolds μ d (fun N ω j => Ops.biasAdd (va N ω j) (vb N ω j)) (val A r m) N0 (addLaw [ca, cb]) := by
   simp only [Ops.biasAdd]
-  refine ⟨fun Q hQ N hN hN' => ?_, fun T hT => ?_⟩
-  · simp only [addLaw, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hQ
-    obtain ⟨a, ha, b, hb, rfl⟩ := hQ
-    obtain ⟨ia, hla⟩ := la.1 a ha N hN (ha0.trans hN')
-    obtain ⟨ib, hlb⟩ := lb.1 b hb N hN (hb0.trans hN')
-    have ha' := q4_nonneg la ha
-    have hb' := q4_nonneg lb hb
-    have hNp : 0 < N := by linarith
-    have hpt : ∀ ω, ms (d N) (fun j => va N ω j + vb N ω j) ^ 2 ≤
-        8 * (ms (d N) (va N ω) ^ 2 + ms (d N) (vb N ω) ^ 2) := fun ω => by
-      have h1 := ms_add_le (d N) (fun j => va N ω j) (fun j => vb N ω j)
-      have h2 := ms_nonneg (d N) (fun j => va N ω j + vb N ω j)
-      nlinarith [sq_nonneg (ms (d N) (va N ω) - ms (d N) (vb N ω)), ms_nonneg (d N) (va N ω),
-        ms_nonneg (d N) (vb N ω)]
-    have iz : Integrable (fun ω => ms (d N) (fun j => va N ω j + vb N ω j) ^ 2) μ :=
-      ((ia.add ib).const_mul 8).mono'
-        ((measurable_ms (measurable_add_vec (hma N hN) (hmb N hN))).pow_const 2).aestronglyMeasurable
-        (Filter.Eventually.of_forall fun ω => by
-          rw [Real.norm_of_nonneg (sq_nonneg _)]
-          exact hpt ω)
-    refine ⟨iz, ?_⟩
-    have hp : ∀ v, v ≤ val A r m → N ^ (4 * v) ≤ N ^ (4 * val A r m) := fun v hv =>
-      Real.rpow_le_rpow_of_exponent_le hN (by linarith)
-    calc ∫ ω, ms (d N) (fun j => va N ω j + vb N ω j) ^ 2 ∂μ
-        ≤ ∫ ω, 8 * (ms (d N) (va N ω) ^ 2 + ms (d N) (vb N ω) ^ 2) ∂μ :=
-          integral_mono iz ((ia.add ib).const_mul 8) hpt
-      _ = 8 * (∫ ω, ms (d N) (va N ω) ^ 2 ∂μ + ∫ ω, ms (d N) (vb N ω) ^ 2 ∂μ) := by
-          rw [integral_const_mul, integral_add ia ib]
-      _ ≤ 8 * (a * N ^ (4 * val A r ca.exp) + b * N ^ (4 * val A r cb.exp)) := by gcongr
-      _ ≤ 8 * (a * N ^ (4 * val A r m) + b * N ^ (4 * val A r m)) := by
-          exact mul_le_mul_of_nonneg_left (add_le_add (mul_le_mul_of_nonneg_left (hp _ hva) ha')
-            (mul_le_mul_of_nonneg_left (hp _ hvb) hb')) (by norm_num)
-      _ = _ := by ring
-  · simp [addLaw] at hT
+  refine ⟨fun M hM N hN hN' => ?_, fun T hT => by simp [addLaw] at hT⟩
+  simp only [addLaw, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hM
+  obtain ⟨a, ha, b, hb, rfl⟩ := hM
+  obtain ⟨ia, hla⟩ := la.1 a ha N hN (ha0.trans hN')
+  obtain ⟨ib, hlb⟩ := lb.1 b hb N hN (hb0.trans hN')
+  have ha' := m4_nonneg la ha
+  have hb' := m4_nonneg lb hb
+  set K := N ^ (4 * val A r m)
+  have hK : 0 ≤ K := Real.rpow_nonneg (by linarith) _
+  have hp : ∀ v, v ≤ val A r m → N ^ (4 * v) ≤ K := fun v hv => Real.rpow_le_rpow_of_exponent_le hN (by linarith)
+  have hmz := (measurable_ms4 (v := fun ω j => va N ω j + vb N ω j)
+    (measurable_add_vec (hma N hN) (hmb N hN))).aestronglyMeasurable (μ := μ)
+  obtain ⟨iz, hz⟩ := ms4_add_le hmz ia ib (hla.trans (mul_le_mul_of_nonneg_left (hp _ hva) ha'))
+    (hlb.trans (mul_le_mul_of_nonneg_left (hp _ hvb) hb'))
+  refine ⟨iz, hz.trans_eq ?_⟩
+  have hK4 : (K ^ (1 / 4 : ℝ)) ^ 4 = K := by
+    rw [← Real.rpow_natCast, ← Real.rpow_mul hK]
+    norm_num
+  rw [Real.mul_rpow ha' hK, Real.mul_rpow hb' hK, ← add_mul, mul_pow, hK4]
 
 /-- **`add` is sound at init** wherever it executes the sum of two inputs of the output's size: the engine's exponent
     (the componentwise max, claims.ADD_FORWARD), upper constant 2(hi_a + hi_b), a lower constant when an input
-    dominates (`addLo`: (√lo_a − √hi_b)², or lo_a/4 beyond the exponent gap's threshold), the fourth moment bound
-    `8 (Qa + Qb)` and the union of the inputs' sources. -/
+    dominates (`addLo`: (√lo_a − √hi_b)², or lo_a/4 beyond the exponent gap's threshold), the entry fourth moment
+    bound `(Ma^(1/4) + Mb^(1/4))⁴` (L⁴ Minkowski) and the union of the inputs' sources. -/
 theorem add_kindSound : KindSound "add" (Pre.addDominant (Ω := Ω)) := by
   intro A r hr asm S n μ ins od hk ⟨va, vb, hdims, hvals, hex, hκ, hlaw, hng⟩ cs c hcs hc
   rw [hdims, hvals] at hcs
@@ -294,7 +345,7 @@ theorem add_kindSound : KindSound "add" (Pre.addDominant (Ω := Ω)) := by
       (fun N _ h => measurable_add_vec (h (od, va) (by simp)) (h (od, vb) (by simp)))
       (.cons ⟨da, ma⟩ (.cons ⟨db, mb⟩ .nil))⟩
     simp only [Cert.of, hκ, hlaw, addκ]
-    exact add_lawHolds ma mb (q4e_sound ia hca1 ma la) (q4e_sound ib hcb1 mb lb) hva hvb
+    exact add_lawHolds ma mb (m4e_sound ia hca1 la) (m4e_sound ib hcb1 lb) hva hvb
       (le_max_of_le_left (le_max_left _ _)) (le_max_of_le_left (le_max_right _ _))
 
 section witness

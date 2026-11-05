@@ -25,6 +25,9 @@ structure Inputs (Ω : Type*) where
 /-- The mean square of the first `d` entries. -/
 noncomputable def ms (d : ℕ) (v : ℕ → ℝ) : ℝ := (∑ j ∈ Finset.range d, v j ^ 2) / d
 
+/-- The entry fourth moment of the first `d` entries, `(1/d) Σ_j v_j⁴`. -/
+noncomputable def ms4 (d : ℕ) (v : ℕ → ℝ) : ℝ := (∑ j ∈ Finset.range d, v j ^ 4) / d
+
 variable {Ω : Type*}
 
 /-- Tensor `out` is the executed op `exec` (its weights drawn from `ω`) of tensors `inputs`. -/
@@ -34,6 +37,9 @@ def Net.Computes (X : Net Ω) (out : ℕ) (inputs : List ℕ) (exec : ℝ → Ω
 /-- The mean square is nonnegative. -/
 theorem ms_nonneg (d : ℕ) (x : ℕ → ℝ) : 0 ≤ ms d x :=
   div_nonneg (Finset.sum_nonneg fun _ _ => sq_nonneg _) (Nat.cast_nonneg _)
+
+theorem ms4_nonneg (d : ℕ) (x : ℕ → ℝ) : 0 ≤ ms4 d x :=
+  div_nonneg (Finset.sum_nonneg fun _ _ => by positivity) (Nat.cast_nonneg _)
 
 /-- The pointwise Minkowski step: `s t (x+y)² − (s−t)(t x² − s y²) = (t x + s y)²`. -/
 theorem ms_add_ge (d : ℕ) (x y : ℕ → ℝ) (s t : ℝ) :
@@ -67,6 +73,15 @@ theorem measurable_ms {m : MeasurableSpace Ω} {d : ℕ} {v : Ω → ℕ → ℝ
   rw [he]
   exact (by fun_prop : Measurable fun x : Fin d → ℝ => (∑ j, x j ^ 2) / d).comp h
 
+omit [MeasurableSpace Ω] in
+/-- The entry fourth moment of the first `d` entries is measurable where they are, as a vector. -/
+theorem measurable_ms4 {m : MeasurableSpace Ω} {d : ℕ} {v : Ω → ℕ → ℝ}
+    (h : Measurable[m] fun ω (j : Fin d) => v ω j) : Measurable[m] fun ω => ms4 d (v ω) := by
+  have he : (fun ω => ms4 d (v ω)) = (fun x : Fin d → ℝ => (∑ j, x j ^ 4) / d) ∘ fun ω (j : Fin d) => v ω j :=
+    funext fun ω => by simp [ms4, Finset.sum_range]
+  rw [he]
+  exact (by fun_prop : Measurable fun x : Fin d → ℝ => (∑ j, x j ^ 4) / d).comp h
+
 /-- The expected mean square of a tensor of size `d` with entries `v`. -/
 noncomputable def ems (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (N : ℝ) : ℝ := ∫ ω, ms (d N) (v N ω) ∂μ
 
@@ -93,8 +108,8 @@ def MixRatio (T : ℝ) (ρ : Measure NNReal) : Prop :=
 
 /-- The law facts of a tensor of size `d`, entries `v`, at scale exponent value `e` beyond `N0` (`Law`). -/
 def LawHolds (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (e N0 : ℝ) (L : Law) : Prop :=
-  (∀ Q, L.q4 = some Q → ∀ N : ℝ, 1 ≤ N → N0 ≤ N → Integrable (fun ω => ms (d N) (v N ω) ^ 2) μ ∧
-      ∫ ω, ms (d N) (v N ω) ^ 2 ∂μ ≤ Q * N ^ (4 * e)) ∧
+  (∀ M, L.m4 = some M → ∀ N : ℝ, 1 ≤ N → N0 ≤ N → Integrable (fun ω => ms4 (d N) (v N ω)) μ ∧
+      ∫ ω, ms4 (d N) (v N ω) ∂μ ≤ M * N ^ (4 * e)) ∧
   (∀ T, L.gmix = some T → ∀ N : ℝ, 1 ≤ N → N0 ≤ N → ∃ ρ : ℕ → Measure NNReal, ∀ i < d N,
       HasLaw (fun ω => v N ω i) (gaussMix (ρ i)) μ ∧ ∫⁻ t, ENNReal.ofReal t ∂ρ i ≠ ⊤ ∧
       MixRatio (T * N ^ (2 * e)) (ρ i))

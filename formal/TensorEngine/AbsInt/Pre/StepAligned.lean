@@ -28,14 +28,14 @@ structure OuterConsts where
   N0 : ℝ
 
 /-- The change constants of a linear op acting by an aligned update on its unchanged input, `C4` the update's
-    declared fourth-moment constant, `Q` the input's effective init fourth moment (`Cert.q4e`): upper
-    `kHi b² √(Q C4)`, lower `kLo a² (sLo² / D) lo_x` when `two`. -/
+    declared fourth-moment constant, `M` the input's effective init entry fourth moment (`Cert.m4e`; it bounds
+    `E ms(x0)²`): upper `kHi b² √(M C4)`, lower `kLo a² (sLo² / D) lo_x` when `two`. -/
 noncomputable def linearOuterκΔ (CΔ : OuterConsts) (C4 : ℝ) (two : Bool) :
     UpdateDecl → List StepCert → ℝ × Option ℝ × ℝ
-  | _, [c] => match c.1.q4e with
+  | _, [c] => match c.1.m4e with
     | some Q => (CΔ.kHi * CΔ.b ^ 2 * √(Q * C4),
         if two then c.1.lo.map (CΔ.kLo * CΔ.a ^ 2 * (CΔ.sLo ^ 2 / CΔ.D) * ·) else none, max c.1.N0 CΔ.N0)
-    -- unreachable: at `needs = 4` `StepNode.missing` rejects an input without `q4e`
+    -- unreachable: at `needs = 4` `StepNode.missing` rejects an input without `m4e`
     | none => (0, none, 0)
   | _, _ => (0, none, 0)
 

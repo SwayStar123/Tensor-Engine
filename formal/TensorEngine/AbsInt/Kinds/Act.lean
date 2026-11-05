@@ -2,7 +2,7 @@
    generated claims ACT_RELU_FORWARD / ACT_BOUNDED_FORWARD and the identity fall-through, with the bounded-input
    requirement `x ≤ 0` for tanh / silu / gelu / relu6); the constants from the executed activation's Gaussian second
    moment integrated over the mixing laws the input's certificate carries (`gmix`), else from `φ² ≤ lip z²`; the
-   fourth moment `lip² Q` (Q the input's effective one, `Cert.q4e`); sources passed through. Witnesses from the
+   entry fourth moment `lip² M` (M the input's effective one, `Cert.m4e`); sources passed through. Witnesses from the
    proved claims (act_relu_forward, act_bounded_forward, act_tanh_lower, act_silu_lower, act_gelu_lower; tanh's lower
    one on mixing laws of bounded moment ratio, `tanh_mix_lower`); a fresh Gaussian row on an independent input
    yields such a mixture (`hasLaw_gaussMix_of_indep`, Kinds/Linear). -/
@@ -109,6 +109,16 @@ theorem ms_act_le {fn : String} (w : ActMoments fn) (d : ℕ) (x : ℕ → ℝ) 
   rw [← mul_div_assoc, Finset.mul_sum]
   exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => w.lip_sq (x i)) (Nat.cast_nonneg _)
 
+/-- `ms4(φ ∘ x) ≤ lip² · ms4 x` (`φ⁴ ≤ lip² z⁴`). -/
+theorem ms4_act_le {fn : String} (w : ActMoments fn) (d : ℕ) (x : ℕ → ℝ) :
+    ms4 d (fun i => w.φ (x i)) ≤ w.lip ^ 2 * ms4 d x := by
+  unfold ms4
+  rw [← mul_div_assoc, Finset.mul_sum]
+  refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg _)
+  calc w.φ (x i) ^ 4 = (w.φ (x i) ^ 2) ^ 2 := by ring
+    _ ≤ (w.lip * x i ^ 2) ^ 2 := pow_le_pow_left₀ (sq_nonneg _) (w.lip_sq (x i)) 2
+    _ = _ := by ring
+
 omit [MeasurableSpace Ω] in
 /-- The activation of measurable entries is measurable (any σ-algebra). -/
 theorem measurable_act {fn : String} (w : ActMoments fn) {m : MeasurableSpace Ω} {d : ℕ} {x : Ω → ℕ → ℝ}
@@ -196,26 +206,23 @@ theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ �
     exact (mul_le_mul_of_nonneg_right (le_max_left T 0) hp).trans
       (mul_le_of_le_one_right hT (Real.rpow_le_one_of_one_le_of_nonpos hN (by linarith [hb hbd])))
 
-/-- **The activation's law fact `actLaw w`**: `E ms(φ x)² ≤ lip² E ms(x)²`, the input's effective fourth moment
-    (`q4e_sound`). -/
+/-- **The activation's law fact `actLaw w`**: `E ms4(φ x) ≤ lip² E ms4(x)`, the input's effective entry fourth
+    moment (`m4e_sound`). -/
 theorem act_lawHolds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ → ℕ} {x : ℝ → Ω → ℕ → ℝ}
     (hm : VecMeas (fun _ => ‹_›) d x)
     (hint : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ) {c : Cert} (hc : Holds A r (ems μ d x) c)
     (hlaw : LawHolds μ d x (val A r c.exp) c.N0 c.law) :
     LawHolds μ d (fun N ω i => w.φ (x N ω i)) (val A r c.exp) c.N0 (actLaw w [c]) := by
-  refine ⟨fun Q hQ N hN hN0 => ?_, fun T hT => by simp [actLaw] at hT⟩
-  simp only [actLaw, Option.map_eq_some_iff] at hQ
-  obtain ⟨Q', hQ', rfl⟩ := hQ
-  obtain ⟨hi4, hE4⟩ := (q4e_sound hint hc hm hlaw).1 Q' hQ' N hN hN0
-  have hle : ∀ ω, ms (d N) (fun i => w.φ (x N ω i)) ^ 2 ≤ w.lip ^ 2 * ms (d N) (x N ω) ^ 2 := fun ω => by
-    rw [← mul_pow]
-    exact pow_le_pow_left₀ (ms_nonneg _ _) (ms_act_le w _ _) 2
-  have hI : Integrable (fun ω => ms (d N) (fun i => w.φ (x N ω i)) ^ 2) μ :=
-    (hi4.const_mul _).mono' ((measurable_ms (measurable_act w (hm N hN))).pow_const 2).aestronglyMeasurable
+  refine ⟨fun M hM N hN hN0 => ?_, fun T hT => by simp [actLaw] at hT⟩
+  simp only [actLaw, Option.map_eq_some_iff] at hM
+  obtain ⟨M', hM', rfl⟩ := hM
+  obtain ⟨hi4, hE4⟩ := (m4e_sound hint hc hlaw).1 M' hM' N hN hN0
+  have hI : Integrable (fun ω => ms4 (d N) (fun i => w.φ (x N ω i))) μ :=
+    (hi4.const_mul _).mono' (measurable_ms4 (measurable_act w (hm N hN))).aestronglyMeasurable
       (Filter.Eventually.of_forall fun ω => by
-        rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
-        exact hle ω)
-  refine ⟨hI, (integral_mono hI (hi4.const_mul _) hle).trans ?_⟩
+        rw [Real.norm_eq_abs, abs_of_nonneg (ms4_nonneg _ _)]
+        exact ms4_act_le w _ _)
+  refine ⟨hI, (integral_mono hI (hi4.const_mul _) fun ω => ms4_act_le w _ _).trans ?_⟩
   rw [integral_const_mul, mul_assoc]
   exact mul_le_mul_of_nonneg_left hE4 (sq_nonneg _)
 

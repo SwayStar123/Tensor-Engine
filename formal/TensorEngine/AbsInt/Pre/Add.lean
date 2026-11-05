@@ -33,10 +33,10 @@ noncomputable def addκ (A : Finset String) (r : String → ℝ) : List Cert →
     (2 * (ca.hi + cb.hi), lo.map (·.1), max (max ca.N0 cb.N0) ((lo.map (·.2)).getD 0))
   | _ => (0, none, 0)
 
-/-- `add`'s law: a fourth moment bound `8 (Qa + Qb)` when both inputs have an effective one (`Cert.q4e`; any laws,
-    any dependence). -/
+/-- `add`'s law: an entry fourth moment bound `(Ma^(1/4) + Mb^(1/4))⁴` (Minkowski in L⁴; `≤ 8 (Ma + Mb)`, tight
+    at `a = b`) when both inputs have an effective one (`Cert.m4e`; any laws, any dependence). -/
 noncomputable def addLaw : List Cert → Law
-  | [ca, cb] => { q4 := (ca.q4e.bind fun a => cb.q4e.map fun b => 8 * (a + b)) }
+  | [ca, cb] => { m4 := ca.m4e.bind fun a => cb.m4e.map fun b => (a ^ (1 / 4 : ℝ) + b ^ (1 / 4 : ℝ)) ^ 4 }
   | _ => {}
 
 /-- The node executes the sum of two inputs of the output's size, with `add`'s constants on the ray and law, and
