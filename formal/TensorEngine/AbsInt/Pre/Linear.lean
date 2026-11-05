@@ -46,12 +46,14 @@ def FreshRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → 
     IndepFun (fun ω (l : Fin (d N)) => W N ω i l) (fun ω (l : Fin (d N)) => v N ω l) μ
 
 /-- Linear at init: one input, a random init part of exponent `σ`, no pretrained grown part or reused weight, weights
-    fresh against the input (`FreshRows`), sizes, `s²` and `kf²` within `C`'s bounds beyond `C.N0`. -/
+    fresh against the input (`FreshRows`), not batched (every row reads the whole input, the rule model's
+    `.flag .batched` false), sizes, `s²` and `kf²` within `C`'s bounds beyond `C.N0`. -/
 def freshGaussianLinear (C : LinearConsts) : Precond Ω := fun A r _ n μ ins od =>
   ∃ d v σ k mu g kf s W, ins.dims = [d] ∧ ins.vals = [v] ∧ n.op.p = some ⟨some σ, mu, g⟩ ∧
     pretrainedShape n.op.p = false ∧ n.op.ctx.factor = some k ∧ initCoherent n.op.op n.op.ctx.assumptions = false ∧
     n.exec = linearExec od d kf W ∧ n.κ = linearκ C ∧ IsProbabilityMeasure μ ∧
     0 < C.a ∧ 0 < C.sLo ∧ 0 < C.kLo ∧ (∀ N : ℝ, 1 ≤ N → FreshRows μ d od v W s N) ∧
+    n.op.op.batched = false ∧
     ∀ N : ℝ, 1 ≤ N → C.N0 ≤ N → 0 < od N ∧
       C.a * N ^ Exp.val A r (fans n.op.op).1 ≤ d N ∧ (d N : ℝ) ≤ C.b * N ^ Exp.val A r (fans n.op.op).1 ∧
       C.sLo * N ^ (2 * Exp.val A r σ) ≤ s N ^ 2 ∧ s N ^ 2 ≤ C.sHi * N ^ (2 * Exp.val A r σ) ∧

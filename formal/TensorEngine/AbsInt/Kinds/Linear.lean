@@ -104,7 +104,7 @@ theorem linearForward_init_kindSound {kind : String}
     (hkind : ∃ rs, Gen.forwardRules kind = some rs ∧ rs.forward = Gen.linearForward) (C : LinearConsts) :
     KindSound kind (freshGaussianLinear (Ω := Ω) C) := by
   intro A r _ asm n μ ins od hk hpre cs c hcs hc
-  obtain ⟨d, v, σ, k, mu, g, kf, s, W, hd, hv, hp, hng, hf, hcoh, hexec, hκ, hμ, ha, hsLo, hkLo, hrows, hb⟩ := hpre
+  obtain ⟨d, v, σ, k, mu, g, kf, s, W, hd, hv, hp, hng, hf, hcoh, hexec, hκ, hμ, ha, hsLo, hkLo, hrows, -, hb⟩ := hpre
   have := hμ
   obtain ⟨cx, e, hcx, he, rfl⟩ := certify_one hd hv hcs hc
   rw [hp] at hng he
@@ -191,7 +191,8 @@ theorem val_wwidth (q : ℚ) : val wA (fun _ => 1) (Mlp2.width q) = q := by
 theorem freshGaussianLinear_gaussian (asm : String → Prop) {n : Node (ℕ × ℕ → ℝ)} {mu g : Option Exp}
     (hp : n.op.p = some ⟨some (Mlp2.width (-1/2)), mu, g⟩) (hng : pretrainedShape n.op.p = false)
     (hf : n.op.ctx.factor = some Exp.one) (hcoh : initCoherent n.op.op n.op.ctx.assumptions = false)
-    (hfan : (fans n.op.op).1 = Mlp2.width 1) (hexec : n.exec = witnessNode.exec) (hκ : n.κ = linearκ witnessConsts) :
+    (hfan : (fans n.op.op).1 = Mlp2.width 1) (hexec : n.exec = witnessNode.exec) (hκ : n.κ = linearκ witnessConsts)
+    (hbat : n.op.op.batched = false := by rfl) :
     freshGaussianLinear witnessConsts wA (fun _ => 1) asm n gaussianEntries
         ⟨[fun N => ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => ⌈N⌉₊) ∧
       Conc wA (fun _ => 1) asm gaussianEntries (fun N => ⌈N⌉₊) (fun _ _ _ => 1) ⟨Exp.one, 1, some 1, 1, []⟩ := by
@@ -201,7 +202,7 @@ theorem freshGaussianLinear_gaussian (asm : String → Prop) {n : Node (ℕ × �
     simp [ms, this]
   refine ⟨⟨_, _, _, _, _, _, fun _ => 1, fun N => N ^ (-1/2 : ℝ), fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), rfl,
     rfl, hp, hng, hf, hcoh, hexec, hκ, inferInstance, one_pos, one_pos, one_pos,
-    fun N _ => gaussian_freshRows _ (fun _ i l => (i, l)) fun i l l' h => Fin.ext (by simpa using h),
+    fun N _ => gaussian_freshRows _ (fun _ i l => (i, l)) fun i l l' h => Fin.ext (by simpa using h), hbat,
     fun N hN hN0 => ?_⟩, fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩⟩
   · have hN' : 0 < N := by linarith
     simp only [hfan, val_wwidth, val_one, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one, one_mul, one_pow,

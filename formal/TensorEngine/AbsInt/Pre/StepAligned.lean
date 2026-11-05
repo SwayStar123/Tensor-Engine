@@ -1,8 +1,8 @@
 /- Step precondition of a linear op whose update is aligned with the unchanged input it acts on: at init
    `Pre.freshGaussianLinear`; at step t the executed `Ops.linear` with weights `W0 + U`, any update `U` (its fourth
    moment from the declaration), an input of bounded kurtosis, and the engine's update gain at least the fan-in.
-   Two-sided: `U` the outer product `δ x0ᵀ` (SGD's first step) on a normalised or bounded input, the gain exactly
-   the fan-in ("aligned"). -/
+   Two-sided: `U` the outer product `δ x0ᵀ` (SGD's update shape) with a declared upper bound on `δ`, on any input
+   law, the gain exactly the fan-in ("aligned"). -/
 import TensorEngine.AbsInt.Pre.StepLinear
 
 namespace TensorEngine.AbsInt.Pre
@@ -16,29 +16,30 @@ noncomputable def updateMs (U : Update Ω) (p : String) (N : ℝ) (ω : Ω) : �
   (∑ j ∈ Finset.range (U.size p N), |U.val p N ω j| ^ 2) / U.size p N
 
 /-- An aligned linear op's constants beyond `N0`: fan-in in `[a, b] N^f`, `kf²` in `[kLo, kHi] N^(2κ)`, the input's
-    kurtosis `K` (`E ms(x0)² ≤ K (E ms(x0))²`) and lower spread `bx`, and the update's lower mean square `sLo`. -/
+    kurtosis `K` (`E ms(x0)² ≤ K (E ms(x0))²`), the update's lower mean square `sLo` and the outer factor's upper
+    bound `D` (`E ms(δ) E ms(x0) ≤ D N^(2 mu)`). -/
 structure OuterConsts where
   a : ℝ
   b : ℝ
   kLo : ℝ
   kHi : ℝ
   K : ℝ
-  bx : ℝ
   sLo : ℝ
+  D : ℝ
   N0 : ℝ
 
 /-- The change constants of a linear op acting by an aligned update on its unchanged input, `C4` the update's
-    declared fourth-moment constant: upper `kHi b² √(K C4) hi_x`, lower `kLo a² bx sLo lo_x` when `two`. -/
+    declared fourth-moment constant: upper `kHi b² √(K C4) hi_x`, lower `kLo a² (sLo² / D) lo_x` when `two`. -/
 noncomputable def linearOuterκΔ (CΔ : OuterConsts) (C4 : ℝ) (two : Bool) :
     UpdateDecl → List StepCert → ℝ × Option ℝ × ℝ
   | _, [c] => (CΔ.kHi * CΔ.b ^ 2 * √(CΔ.K * C4) * c.1.hi,
-      if two then c.1.lo.map (CΔ.kLo * CΔ.a ^ 2 * CΔ.bx * CΔ.sLo * ·) else none, max c.1.N0 CΔ.N0)
+      if two then c.1.lo.map (CΔ.kLo * CΔ.a ^ 2 * (CΔ.sLo ^ 2 / CΔ.D) * ·) else none, max c.1.N0 CΔ.N0)
   | _, _ => (0, none, 0)
 
 /-- Linear at step t with an aligned update on an unchanged input: any `U` (any law, any dependence on `x0` and `W`)
     whose fourth moment is declared (`(m, C4)`, needed at order 4), an input of kurtosis at most `K`. Two-sided only
-    for the aligned gain, a normalised or bounded input (a.s. `ms(x0) ≥ bx E ms(x0)`) and `U = δ x0ᵀ` (SGD's first
-    step, or t steps on one input; not `Σ_s δ_s x_sᵀ` with `x_s ≠ x0`). -/
+    for the aligned gain and `U = δ x0ᵀ` (SGD's update shape, or t steps on one input; not `Σ_s δ_s x_sᵀ` with
+    `x_s ≠ x0`), `δ` of any law and dependence on `x0` with `E ms(δ) E ms(x0) ≤ D N^(2 mu)`. -/
 def linearStepOuter (C : LinearConsts) (CΔ : OuterConsts) (two : Bool) : StepPrecond Ω :=
   fun A r asm d n μ U ins od =>
   ∃ j t σ m g p k st rk gu pg kf W C4, ins = [(j, t)] ∧
@@ -51,16 +52,16 @@ def linearStepOuter (C : LinearConsts) (CΔ : OuterConsts) (two : Bool) : StepPr
     n.exec = linearExec od t.dim kf W ∧
     n.execT U = linearExec od t.dim kf (fun N ω i l => W N ω i l + updateRows U p t.dim N ω i l) ∧
     n.κΔ = linearOuterκΔ CΔ C4 two ∧ Exp.val A r (fans n.op.op).1 ≤ Exp.val A r gu ∧
-    (two → Exp.val A r gu = Exp.val A r (fans n.op.op).1 ∧ 0 < CΔ.a ∧ 0 < CΔ.kLo ∧ 0 < CΔ.bx ∧ 0 < CΔ.sLo) ∧
+    (two → Exp.val A r gu = Exp.val A r (fans n.op.op).1 ∧ 0 < CΔ.a ∧ 0 < CΔ.kLo ∧ 0 < CΔ.sLo ∧ 0 < CΔ.D) ∧
     ∀ N : ℝ, 1 ≤ N → CΔ.N0 ≤ N → 0 < od N ∧ U.size p N = od N * t.dim N ∧
       (∀ j, AEStronglyMeasurable (fun ω => U.val p N ω j) μ) ∧
       (t.dim N : ℝ) ≤ CΔ.b * N ^ Exp.val A r (fans n.op.op).1 ∧ kf N ^ 2 ≤ CΔ.kHi * N ^ (2 * Exp.val A r k) ∧
       Integrable (fun ω => ms (t.dim N) (t.v0 N ω) ^ 2) μ ∧
       ∫ ω, ms (t.dim N) (t.v0 N ω) ^ 2 ∂μ ≤ CΔ.K * ems μ t.dim t.v0 N ^ 2 ∧
       (two → CΔ.a * N ^ Exp.val A r (fans n.op.op).1 ≤ t.dim N ∧ CΔ.kLo * N ^ (2 * Exp.val A r k) ≤ kf N ^ 2 ∧
-        (∀ᵐ ω ∂μ, CΔ.bx * ems μ t.dim t.v0 N ≤ ms (t.dim N) (t.v0 N ω)) ∧
-        (∃ δ : Ω → ℕ → ℝ, ∀ ω i l, i < od N → l < t.dim N →
-          updateRows U p t.dim N ω i l = δ ω i * t.v0 N ω l) ∧
+        (∃ δ : Ω → ℕ → ℝ, (∀ ω i l, i < od N → l < t.dim N →
+          updateRows U p t.dim N ω i l = δ ω i * t.v0 N ω l) ∧ Integrable (fun ω => ms (od N) (δ ω)) μ ∧
+          (∫ ω, ms (od N) (δ ω) ∂μ) * ems μ t.dim t.v0 N ≤ CΔ.D * N ^ (2 * Exp.val A r m)) ∧
         CΔ.sLo * N ^ (2 * Exp.val A r m) ≤ ∫ ω, updateMs U p N ω ∂μ)
 
 end TensorEngine.AbsInt.Pre

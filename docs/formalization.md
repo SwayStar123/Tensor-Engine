@@ -1829,11 +1829,13 @@ bound does not imply non-collapse in probability).
 - Stated assumptions: a node's names are its primitive's `assumes` (`AbsInt/Stated.lean`, generated); a
   precondition may read them (`asm`), e.g. `position_reduce_orthogonal` gets orthogonality only from
   INDEPENDENT_POSITIONS.
-- Obligations (`KindSound`, `StepKindSound`), generated from `claims/obligations.py`, one per kind and precondition
-  at init and at step; 13 of 105 proved: linear and broadcast grouped with L²-orthogonal rows independent of the input;
-  act on Gaussian scale mixtures with a moment witness (relu, silu, gelu, identity for any mixing law; tanh under
-  E_ρ v² ≤ K M E_ρ v; relu6 upper only); add (any law; a lower bound under a dominant input, by constants or a strict
-  exponent gap); position_reduce under its stated assumption; scale, reshape, the identity kinds; at step t
+- Obligations (`KindSound`, `StepKindSound`): 13 stated in Lean (generated from `claims/obligations.py`, notation
+  its `CONVENTIONS`), all proved; 92 open in prose (`tools/absint_queue.py`, exponents rendered from the rules they
+  name), together covering every kind's forward and change rule. Proved: linear and broadcast grouped with
+  L²-orthogonal rows independent of the input; act on Gaussian scale mixtures with a moment witness (relu, silu,
+  gelu, identity for any mixing law; tanh under E_ρ v² ≤ K M E_ρ v; relu6 upper only); add (any law; a lower bound
+  under a dominant input, by constants or a strict exponent gap); position_reduce under its stated assumption;
+  scale, reshape, the identity kinds (rule the input's, ops returning its values: `identity_kinds`); at step t
   stop_gradient, reshape, scale, and linear with a live update on an unchanged input: any update, upper at the
   rule's channel from the update declaration's order-4 moment and the input's kurtosis (random hidden inputs
   included); two-sided for an update of SGD's shape δ x0ᵀ on a normalised or bounded input at the aligned gain, and
@@ -1841,7 +1843,7 @@ bound does not imply non-collapse in probability).
 - Witnesses: `absint_witness` (6 nodes: Gaussian linear → relu → add → scale → a second Gaussian linear on the
   random output → tanh, its moment ratio 12 proved; nonzero exponents), `absint_step_witness_aligned` (δ x0ᵀ, δ an
   independent Gaussian, on the all-ones input: Θ(1) change, two-sided), `absint_step_witness` (independent update,
-  two-sided), `absint_reduce_witness`. The open queue: `python -m tensor_engine.claims.obligations --queue <file>`.
+  two-sided), `absint_reduce_witness`. The open queue: `python tools/absint_queue.py <file>`.
 - Open (todo P0.2): the other obligations; an aligned update over inputs that differ from x0 (lower bound); a changed
   input through a live linear op; order lowering; variant-dependent `stated` overrides; depth_stack's and
   depth_push's step rules are the uniformly-read share, not the executed change.

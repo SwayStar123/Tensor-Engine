@@ -1,5 +1,5 @@
-"""The abstract interpreter (task 70): the composition theorem over a graph and the per-kind obligations proved so far
-(`obligations.py`), and a nondegenerate instance of it.
+"""The abstract interpreter (task 70): the composition theorem over a graph, the per-kind obligations stated in Lean
+(`obligations.py`, each proved), and nondegenerate instances of it.
 
 Lean: statements in `formal/TensorEngine/Generated/AbsInt.lean` (each proved obligation reads `AbsInt.obl_<id>`,
 generated into `AbsInt/Obligations.lean`); proofs in `formal/TensorEngine/Proofs/AbsInt.lean` from
@@ -11,12 +11,14 @@ from .obligations import OBLIGATIONS, generated_files
 
 AREA = "AbsInt"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.AbsInt.Obligations", "TensorEngine.AbsInt.ObligationsStep",
-                                  "TensorEngine.AbsInt.StepWitness", "TensorEngine.AbsInt.ReduceWitness")
+                                  "TensorEngine.AbsInt.StepWitness", "TensorEngine.AbsInt.StepWitnessHidden",
+                                  "TensorEngine.AbsInt.ReduceWitness")
 LEAN_OPENS: tuple[str, ...] = ("TensorEngine.AbsInt", "TensorEngine.Rules", "MeasureTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _USED_BY = ("verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as "
-            "`solve.evaluate` runs them): every tensor's executed expected mean square within its certificate")
+            "`solve.evaluate` runs them): every tensor's executed expected mean square within its certificate where "
+            "every node meets the precondition of a proved obligation of its kind")
 
 ABSINT_OF_KINDS = Claim(
     name="absint_of_kinds",
@@ -43,7 +45,8 @@ ABSINT_OF_KINDS = Claim(
 
 _STEP_USED_BY = ("verification of the engine's change propagation over t steps (`changeNode`; `solve._propagate`'s "
                  "sweep for graphs without stream ops): every tensor's init expected mean square and its change's "
-                 "expected moment within its step certificate")
+                 "expected moment within its step certificate where every node meets the precondition of a proved "
+                 "obligation of its kind")
 
 ABSINT_STEP_OF_KINDS = Claim(
     name="absint_step_of_kinds",
@@ -92,10 +95,10 @@ ABSINT_WITNESS = Claim(
     name="absint_witness",
     used_by=_USED_BY,
     statement=("The init theorem is not vacuous: on the width ray, an all-ones input of size ⌈N⌉ through the engine's "
-               "Mlp2 ops (a Gaussian linear map, an activation, a residual add, a scale by N^(-1/2), a second "
-               "Gaussian linear map on the random activation output, a second activation) runs with every tensor "
-               "known, and every executed tensor's expected mean square lies within its certificate, the exponents "
-               "the engine's (nonzero from the scale on)."),
+               "Mlp2 ops (a Gaussian linear map, a relu, a quarter-scaled copy of the linear output, the residual add "
+               "of the two, a scale by N^(-1/2), a second Gaussian linear map on the random sum, a tanh) runs with "
+               "every tensor known and two-sided, and every executed tensor's expected mean square lies within its "
+               "certificate, the exponents the engine's (nonzero from the scale on)."),
     terms=(),
     lean_identity=("∀ asm : String → Prop, certRun witnessEnv witnessNodes = some witnessFinal ∧ "
                    "(∀ i (hi : i < witnessFinal.length), ConcE AbsInt.wA (fun _ => 1) asm gaussianEntries "
@@ -106,10 +109,10 @@ ABSINT_WITNESS = Claim(
 
 OBLIGATION_CLAIMS: tuple[Claim, ...] = tuple(
     Claim(name=f"obl_{o.id}",
-          used_by=f"{_USED_BY if o.stage == 'init' else _STEP_USED_BY}; the local transfer of kind "
-                  f"{', '.join(o.kinds)} under `{o.pre}`",
+          used_by=f"{_USED_BY if o.stage == 'init' else _STEP_USED_BY}; the local transfer of its kinds under "
+                  f"`{o.pre}`",
           statement=o.math, terms=(), lean_identity=f"AbsInt.obl_{o.id}")
-    for o in OBLIGATIONS if o.proved_by is not None)
+    for o in OBLIGATIONS)
 
 ABSINT_STEP_WITNESS = Claim(
     name="absint_step_witness",
@@ -155,8 +158,35 @@ ABSINT_STEP_WITNESS_ALIGNED = Claim(
                    "StepConc AbsInt.wA (fun _ => 1) asm gaussianEntries (.of stepNet0 alignedNet i) alignedFinal[i]"),
 )
 
+ABSINT_STEP_WITNESS_HIDDEN = Claim(
+    name="absint_step_witness_hidden",
+    used_by=_STEP_USED_BY,
+    statement=("The aligned step bound is two-sided on a random hidden input: the engine's Mlp2 hidden linear op "
+               "declared aligned, on the unchanged input x0 = relu(g) with g iid standard Gaussian (kurtosis 12), "
+               "Gaussian init weights independent of x0 and an update of SGD's shape δ x0ᵀ (δ an independent "
+               "Gaussian vector), runs with the output changed and two-sided, every tensor within its step value "
+               "in expected moment."),
+    terms=(),
+    lean_identity=("∀ asm : String → Prop, stepRun hidDecl [hidIn] [hidNode] = some hidFinal ∧ hidOut.2.changed ∧ "
+                   "hidOut.2.lo.isSome ∧ ∀ i (hi : i < hidFinal.length), StepConc AbsInt.wA (fun _ => 1) asm "
+                   "gaussianEntries (.of hidNet0 hidNet i) hidFinal[i]"),
+)
+
+ABSINT_STEP_WITNESS_CHAIN = Claim(
+    name="absint_step_witness_chain",
+    used_by=_STEP_USED_BY,
+    statement=("A change propagates through a non-identity kind: the aligned linear witness's changed output, "
+               "scaled by N^(-1/2) (a scale node), runs with every step value known and the scaled output changed "
+               "and two-sided, every tensor within its step value in expected moment."),
+    terms=(),
+    lean_identity=("∀ asm : String → Prop, stepRun stepDecl [stepIn] [alignedNode, chainScale] = some chainFinal ∧ "
+                   "chainOut.2.changed ∧ chainOut.2.lo.isSome ∧ ∀ i (hi : i < chainFinal.length), StepConc "
+                   "AbsInt.wA (fun _ => 1) asm gaussianEntries (.of chainNet0 chainNet i) chainFinal[i]"),
+)
+
 GENERIC: tuple[Claim, ...] = (ABSINT_OF_KINDS, ABSINT_WITNESS, ABSINT_STEP_OF_KINDS, ABSINT_STEP_SWEEP,
-                              ABSINT_STEP_WITNESS, ABSINT_STEP_WITNESS_ALIGNED, ABSINT_REDUCE_WITNESS)
+                              ABSINT_STEP_WITNESS, ABSINT_STEP_WITNESS_ALIGNED, ABSINT_STEP_WITNESS_HIDDEN,
+                              ABSINT_STEP_WITNESS_CHAIN, ABSINT_REDUCE_WITNESS)
 CLAIMS: tuple[Claim, ...] = (*GENERIC, *OBLIGATION_CLAIMS)
 
 extra_generated_files = generated_files
