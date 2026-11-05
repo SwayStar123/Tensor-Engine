@@ -42,7 +42,7 @@ def obl_add_dominant : Prop :=
     KindSound (Ω := Ω) "add" Pre.addDominant
 
 /-- `identity_exec`: Hypotheses: One input, no pretrained part, executed as the identity, the input's size.
-    Conclusion: Exponent ξ, the input's certificate (law and deps included). Local. -/
+    Conclusion: Exponent ξ, the input's certificate (moment facts and deps; the row layout dropped). Local. -/
 def obl_identity_exec : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "depth_stack" Pre.identityExec ∧
@@ -96,7 +96,7 @@ def obl_grouped_fresh_gaussian : Prop :=
     KindSound (Ω := Ω) "grouped" (Pre.freshGaussianLinear C gauss)
 
 /-- `reshape_bijection`: Hypotheses: One input, no pretrained part, Ops.reindex by a bijection of the entries.
-    Conclusion: Exponent ξ, the input's certificate (law and deps included). Local. -/
+    Conclusion: Exponent ξ, the input's certificate (moment facts and deps; the row layout dropped). Local. -/
 def obl_reshape_bijection : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "reshape" Pre.reshapeExec
@@ -124,11 +124,11 @@ def obl_add_orthogonal : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "add" Pre.addOrthogonal
 
-/-- `offset_centered`: Hypotheses: Ops.offsetBy a fixed table c (a constant: c_j = c) with ms(c) ∈ [cLo, cHi]
-    beyond N0 (cLo > 0), the input's size. Conclusion: Exponent max(ξ, 0) (ADD_FORWARD). Input with a gmix
-    (centred): exact, E ms = E ms(x) + ms(c); hi = hi_x + cHi, lo = lo_x if ξ ≥ 0 componentwise, cLo if ξ ≤ 0,
-    lo_x + cLo at ξ = 0 (`termsLo`), N0 = max(N0_x, N0). Otherwise add_dominant's constants for x and the table
-    (0; cLo, cHi). No law; deps the input's. Local. -/
+/-- `offset_centered`: Hypotheses: Ops.offsetBy a fixed deterministic table c with ms(c) ∈ [cLo, cHi] beyond N0
+    (cLo > 0), the input's size. Conclusion: Exponent max(ξ, 0) (ADD_FORWARD). Input with a gmix (centred): exact,
+    E ms = E ms(x) + ms(c); hi = hi_x + cHi, lo = lo_x if ξ ≥ 0 componentwise, cLo if ξ ≤ 0, lo_x + cLo at ξ = 0
+    (`termsLo`), N0 = max(N0_x, N0). Otherwise add_dominant's constants for x and the table (0; cLo, cHi). No law;
+    deps the input's. Local. -/
 def obl_offset_centered : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (c : ℝ → ℕ → ℝ) (cLo cHi N0 : ℝ),
     KindSound (Ω := Ω) "offset" (Pre.offsetCentered c cLo cHi N0)
@@ -241,15 +241,16 @@ def obl_norm_eps_dominated : Prop :=
 
 /-- `attend_coherent`: Hypotheses: Ops.attend of the values (input 1) by the probabilities (input 0), any joint
     law: each output entry Σ_k p_k v_k over K ≤ CK keys (the rule's keys of value 0 along the ray), its K slots
-    reading, in order, one row of the rows input 0's certificate carries (its law's rows L: K entries per row;
-    else the fact is missing and the transfer UNKNOWN), so p ≥ 0 summing to 1 over each entry's keys for every
-    draw beyond N0_p; the reads' squares average to at most CK ms(v) for the values and Cw ms(p) for the
-    probabilities (each value entry read by at most CK od/d_v slots); a probability law, the output nonempty. No
-    Ops op for attend's layout is modelled: the slots are any such layout. Conclusion: Exponent the rule's in
-    either branch (ATTEND_MEAN_PLUS_NOISE: its noise term keys/2 + weight + noise dominates ξ_v, keys being 0 and
-    the probabilities' exponent ≥ 0 since E ms(p) ≥ 1/(CK Cw)). Upper only: hi = CK hi_v ((Σ_k p_k v_k)² ≤ Σ_k
-    v_k², Jensen), N0 the inputs' max. Not max_k hi_k: X, Y iid uniform on {0, √2} (E X² = 1), weights the
-    indicator of the larger, give E max(X², Y²) = 3/2 > 1. No law; deps the inputs'. Local. -/
+    reading, in order, one row of the rows input 0's certificate carries (its law's rows L, set only by a softmax
+    and dropped by every pass-through kind: K entries per row; else the fact is missing and the transfer UNKNOWN),
+    so p ≥ 0 summing to 1 over each entry's keys for every draw beyond N0_p; the reads' squares average to at most
+    CK ms(v) for the values and Cw ms(p) for the probabilities (each value entry read by at most CK od/d_v slots);
+    a probability law, the output nonempty. No Ops op for attend's layout is modelled: the slots are any such
+    layout. Conclusion: Exponent the rule's in either branch (ATTEND_MEAN_PLUS_NOISE: its noise term keys/2 +
+    weight + noise dominates ξ_v, keys being 0 and the probabilities' exponent ≥ 0 since E ms(p) ≥ 1/(CK Cw)).
+    Upper only: hi = CK hi_v ((Σ_k p_k v_k)² ≤ Σ_k v_k², Jensen), N0 the inputs' max. Not max_k hi_k: X, Y iid
+    uniform on {0, √2} (E X² = 1), weights the indicator of the larger, give E max(X², Y²) = 3/2 > 1. No law; deps
+    the inputs'. Local. -/
 def obl_attend_coherent : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (CK Cw : ℝ),
     KindSound (Ω := Ω) "attend" (Pre.attendFixed CK Cw)
@@ -305,7 +306,8 @@ def obl_sinkhorn_fixed_size : Prop :=
 /-- `expand_copies`: Hypotheses: One input, no pretrained part; executed as Ops.expandCopies, K N ≥ 1 copies of
     every entry, laid out by a bijection of the output onto feature × copy (any layout: repeat_interleave or a
     broadcast); any law. Conclusion: Exponent ξ (EXPAND_FORWARD), exact: the input's certificate (ms and entry
-    fourth moment kept pointwise, the entries input entries: law and deps included). Local. -/
+    fourth moment kept pointwise, the entries input entries: moment facts and deps kept, the row layout dropped).
+    Local. -/
 def obl_expand_copies : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "expand" Pre.expandRepeat
@@ -353,14 +355,14 @@ def obl_bias_zero_init : Prop :=
     KindSound (Ω := Ω) "bias" Pre.biasZero ∧
     KindSound (Ω := Ω) "score_bias" Pre.biasZero
 
-/-- `spatial_transform_fixed`: Hypotheses: Constant padding and nearest resizing, no cropping: one input, no
-    pretrained part; executed as Ops.reindex by σ N of the input with the pad constant c appended (Ops.concat2),
-    every input entry read K N times; beyond N ≥ 1 the output nonempty and the copies a fraction q = K d / od ∈ [1
-    − πhi, 1 − πlo] of it (0 ≤ πlo ≤ πhi < 1); the rule's insertsConstant flag set only when c ≠ 0 and πlo > 0,
-    unset only when c = 0 or πhi = 0; the law a probability measure; any input law. Conclusion: E avg_k = q E
-    avg_k(x) + (1 − q) c^k exactly. Exponent ξ, max(ξ, 0) when a constant is inserted: hi = hi_x + πhi c²; lo = (1
-    − πhi) lo_x when no constant is inserted or ξ ≥ 0 componentwise, πlo c² when one is and ξ ≤ 0 componentwise,
-    else none; N0_x. Law: m4 = M + πhi c⁴, M the input's effective m4; deps the input's. Local. -/
+/-- `spatial_transform_fixed`: Hypotheses: Constant padding and integer-factor nearest upsampling, no cropping:
+    one input, no pretrained part; executed as Ops.reindex by σ N of the input with the pad constant c appended
+    (Ops.concat2), every input entry read K N times; beyond N ≥ 1 the output nonempty and the copies a fraction q
+    = K d / od ∈ [1 − πhi, 1 − πlo] of it (0 ≤ πlo ≤ πhi < 1); the rule's insertsConstant flag set only when c ≠ 0
+    and πlo > 0, unset only when c = 0 or πhi = 0; the law a probability measure; any input law. Conclusion: E
+    avg_k = q E avg_k(x) + (1 − q) c^k exactly. Exponent ξ, max(ξ, 0) when a constant is inserted: hi = hi_x + πhi
+    c²; lo = (1 − πhi) lo_x when no constant is inserted or ξ ≥ 0 componentwise, πlo c² when one is and ξ ≤ 0
+    componentwise, else none; N0_x. Law: m4 = M + πhi c⁴, M the input's effective m4; deps the input's. Local. -/
 def obl_spatial_transform_fixed : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (πlo πhi c : ℝ),
     KindSound (Ω := Ω) "spatial_transform" (Pre.spatialPad πlo πhi c)

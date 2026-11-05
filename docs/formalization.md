@@ -1873,8 +1873,8 @@ is stated below the threshold; an expectation only: a lower bound does not imply
   (independent update), all two-sided; `absint_reduce_witness`; each obligation has its own witness.
   The open queue: `python tools/absint_queue.py <file>`.
 - Open (todo P0.2): the other obligations; keymask is proved but in no Lean example graph (its scores are a contract
-  on distinct q, k: `contract_gaussian_moment`, a joint law of overlapping operands), which also blocks every
-  attention graph past its scores; a norm carries no law, so mul after a pre-norm is UNKNOWN; softmax over growing
+  on distinct q, k: `contract_gaussian_moment`, a joint law of overlapping operands); keymask → softmax does not
+  compose (ragged visible rows vs `softmaxFixed`'s K per row; the visible-only exec is not torch's tensor); a norm carries no law, so mul after a pre-norm is UNKNOWN; softmax over growing
   keys (upper side `as_bound`; causal: a log factor); position independence (positions are implicit in the IR);
   modelling non-parameter draws as sources; a change certificate carries no law or sources; an aligned update over
   inputs that differ from x0 (lower bound); a changed input through a live linear op; order lowering;

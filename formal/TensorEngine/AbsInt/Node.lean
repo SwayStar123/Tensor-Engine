@@ -14,7 +14,7 @@ variable {Ω : Type*}
 /-- One op as the engine reads it (`op`: its forward rule's inputs), the executed op (weights drawn from `ω`), the
     explicit constant map and law map from its inputs' certificates, and the first fact its constants need of them
     that is missing (`missingFact`, e.g. an entry fourth moment; `none`: all present), which makes the transfer
-    UNKNOWN with that reason. -/
+    UNKNOWN with that reason (classical: a reason for proofs, not computed on a concrete graph). -/
 structure Node (Ω : Type*) where
   op : FOp
   exec : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ

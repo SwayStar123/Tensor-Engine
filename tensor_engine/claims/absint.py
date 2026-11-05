@@ -163,7 +163,8 @@ ABSINT_WITNESS_PARALLEL = _graph_witness("absint_witness_parallel", "par", "(Par
     f"SiLU, W_up, their product, W_down and a LayerScale gain of 1; every row rotated at position 1) {_GRAPH_RUN}. "
     "Two-sided up to the SiLU; the product is upper only (√(M_a M_b) from both inputs' entry fourth moments), and so "
     "are W_down and the gain. The next node, contract(q_rope, k_rep), meets no proved precondition (distinct "
-    "parameters' outputs without init coherence), so the window keymask on the scores is not reached."))
+    "parameters' outputs without init coherence); past it, the window keymask's ragged visible rows meet no softmax "
+    "precondition either (fixed K per row, and torch keeps the masked zeros)."))
 
 OBLIGATION_CLAIMS: tuple[Claim, ...] = tuple(
     Claim(name=f"obl_{o.id}",

@@ -230,7 +230,7 @@ INIT: tuple[Obligation, ...] = (
           witness="AbsInt.add_witness"),
     _init("identity_exec", identity_kinds, "Shape",
           "One input, no pretrained part, executed as the identity, the input's size.",
-          "Exponent ξ, the input's certificate (law and deps included).", pre="Pre.identityExec",
+          "Exponent ξ, the input's certificate (moment facts and deps; the row layout dropped).", pre="Pre.identityExec",
           proved_by="AbsInt.identity_kindSound",
           witness="AbsInt.identity_pre_witness"),
     _init("position_reduce_orthogonal", "position_reduce", "Reduce",
@@ -273,7 +273,7 @@ INIT: tuple[Obligation, ...] = (
           witness="AbsInt.grouped_fresh_witness"),
     _init("reshape_bijection", "reshape", "Shape",
           "One input, no pretrained part, Ops.reindex by a bijection of the entries.",
-          "Exponent ξ, the input's certificate (law and deps included).", "reshape_forward_identity_holds",
+          "Exponent ξ, the input's certificate (moment facts and deps; the row layout dropped).", "reshape_forward_identity_holds",
           pre="Pre.reshapeExec",
           proved_by="AbsInt.reshape_kindSound",
           witness="AbsInt.reshape_pre_witness"),
@@ -303,7 +303,7 @@ INIT: tuple[Obligation, ...] = (
           "add_forward_identity_holds", pre="Pre.addOrthogonal", proved_by="AbsInt.add_orth_kindSound",
           witness="AbsInt.add_orth_witness"),
     _init("offset_centered", "offset", "AddMore",
-          "Ops.offsetBy a fixed table c (a constant: c_j = c) with ms(c) ∈ [cLo, cHi] beyond N0 (cLo > 0), the "
+          "Ops.offsetBy a fixed deterministic table c with ms(c) ∈ [cLo, cHi] beyond N0 (cLo > 0), the "
           "input's size.",
           "Exponent max(ξ, 0) (ADD_FORWARD). Input with a gmix (centred): exact, E ms = E ms(x) + ms(c); hi = hi_x "
           "+ cHi, lo = lo_x if ξ ≥ 0 componentwise, cLo if ξ ≤ 0, lo_x + cLo at ξ = 0 (`termsLo`), N0 = max(N0_x, "
@@ -422,7 +422,7 @@ INIT: tuple[Obligation, ...] = (
     _init("attend_coherent", "attend", "Mix",
           "Ops.attend of the values (input 1) by the probabilities (input 0), any joint law: each output entry "
           "Σ_k p_k v_k over K ≤ CK keys (the rule's keys of value 0 along the ray), its K slots reading, in order, "
-          "one row of the rows input 0's certificate carries (its law's rows L: K entries per row; else the fact is "
+          "one row of the rows input 0's certificate carries (its law's rows L, set only by a softmax and dropped by every pass-through kind: K entries per row; else the fact is "
           "missing and the transfer UNKNOWN), so p ≥ 0 summing to 1 over each entry's keys for every draw beyond "
           "N0_p; the reads' squares average to at most CK ms(v) for the values and Cw ms(p) for the probabilities "
           "(each value entry read by at most CK od/d_v slots); a probability law, the output nonempty. No Ops op for "
@@ -486,7 +486,7 @@ INIT: tuple[Obligation, ...] = (
           "One input, no pretrained part; executed as Ops.expandCopies, K N ≥ 1 copies of every entry, laid out by a "
           "bijection of the output onto feature × copy (any layout: repeat_interleave or a broadcast); any law.",
           "Exponent ξ (EXPAND_FORWARD), exact: the input's certificate (ms and entry fourth moment kept pointwise, "
-          "the entries input entries: law and deps included).",
+          "the entries input entries: moment facts and deps kept, the row layout dropped).",
           "expand_forward_identity_holds", pre="Pre.expandRepeat", proved_by="AbsInt.expand_kindSound",
           witness="AbsInt.expand_witness"),
     _init("rope_rotation", "rope", "ShapeInit",
@@ -530,7 +530,7 @@ INIT: tuple[Obligation, ...] = (
           "add_forward_identity_holds", pre="Pre.biasZero", proved_by="AbsInt.biasZero_kindSound",
           witness="AbsInt.biasZero_witness"),
     _init("spatial_transform_fixed", "spatial_transform", "ShapeInit",
-          "Constant padding and nearest resizing, no cropping: one input, no pretrained part; executed as "
+          "Constant padding and integer-factor nearest upsampling, no cropping: one input, no pretrained part; executed as "
           "Ops.reindex by σ N of the input with the pad constant c appended (Ops.concat2), every input entry read "
           "K N times; beyond N ≥ 1 the output nonempty and the copies a fraction q = K d / od ∈ [1 − πhi, 1 − πlo] "
           "of it (0 ≤ πlo ≤ πhi < 1); the rule's insertsConstant flag set only when c ≠ 0 and πlo > 0, unset only "

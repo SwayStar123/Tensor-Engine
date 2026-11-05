@@ -76,7 +76,7 @@ def obl_linear_step_unchanged_input : Prop :=
     feature × copy (any layout: repeat_interleave or a broadcast); any law. The same copies at step t. Conclusion:
     Channels the input's (EXPAND_FORWARD of the change); E dmom_k exactly the input's (the copies): (hi_Δ, lo_Δ
     when two-sided, N0_Δ). Init: Exponent ξ (EXPAND_FORWARD), exact: the input's certificate (ms and entry fourth
-    moment kept pointwise, the entries input entries: law and deps included). Local. -/
+    moment kept pointwise, the entries input entries: moment facts and deps kept, the row layout dropped). Local. -/
 def obl_expand_step : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     StepKindSound (Ω := Ω) "expand" Pre.expandStep
@@ -115,16 +115,16 @@ def obl_rope_step : Prop :=
 
 /-- `spatial_transform_step`: Hypotheses: One input with a step certificate (init certificate; change of order k
     with channel exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k. At init: Constant padding
-    and nearest resizing, no cropping: one input, no pretrained part; executed as Ops.reindex by σ N of the input
-    with the pad constant c appended (Ops.concat2), every input entry read K N times; beyond N ≥ 1 the output
-    nonempty and the copies a fraction q = K d / od ∈ [1 − πhi, 1 − πlo] of it (0 ≤ πlo ≤ πhi < 1); the rule's
-    insertsConstant flag set only when c ≠ 0 and πlo > 0, unset only when c = 0 or πhi = 0; the law a probability
-    measure; any input law. The same pad constant at step t. Conclusion: The pad entries do not change: exactly E
-    dmom_k(Δout) = q E dmom_k(Δ), q = K d / od ∈ [1 − πhi, 1]: (hi_Δ, (1 − πhi) lo_Δ when two-sided, N0_Δ) at the
-    input's channels (change 0). Init: E avg_k = q E avg_k(x) + (1 − q) c^k exactly. Exponent ξ, max(ξ, 0) when a
-    constant is inserted: hi = hi_x + πhi c²; lo = (1 − πhi) lo_x when no constant is inserted or ξ ≥ 0
-    componentwise, πlo c² when one is and ξ ≤ 0 componentwise, else none; N0_x. Law: m4 = M + πhi c⁴, M the
-    input's effective m4; deps the input's. Local. -/
+    and integer-factor nearest upsampling, no cropping: one input, no pretrained part; executed as Ops.reindex by
+    σ N of the input with the pad constant c appended (Ops.concat2), every input entry read K N times; beyond N ≥
+    1 the output nonempty and the copies a fraction q = K d / od ∈ [1 − πhi, 1 − πlo] of it (0 ≤ πlo ≤ πhi < 1);
+    the rule's insertsConstant flag set only when c ≠ 0 and πlo > 0, unset only when c = 0 or πhi = 0; the law a
+    probability measure; any input law. The same pad constant at step t. Conclusion: The pad entries do not
+    change: exactly E dmom_k(Δout) = q E dmom_k(Δ), q = K d / od ∈ [1 − πhi, 1]: (hi_Δ, (1 − πhi) lo_Δ when two-
+    sided, N0_Δ) at the input's channels (change 0). Init: E avg_k = q E avg_k(x) + (1 − q) c^k exactly. Exponent
+    ξ, max(ξ, 0) when a constant is inserted: hi = hi_x + πhi c²; lo = (1 − πhi) lo_x when no constant is inserted
+    or ξ ≥ 0 componentwise, πlo c² when one is and ξ ≤ 0 componentwise, else none; N0_x. Law: m4 = M + πhi c⁴, M
+    the input's effective m4; deps the input's. Local. -/
 def obl_spatial_transform_step : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (πlo πhi c : ℝ),
     StepKindSound (Ω := Ω) "spatial_transform" (Pre.spatialStep πlo πhi c)
