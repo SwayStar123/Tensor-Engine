@@ -29,9 +29,6 @@ structure ActMoments (fn : String) where
     ∀ ρ : Measure NNReal, mix M ρ → ∫⁻ v, ENNReal.ofReal v ∂ρ ≠ ⊤ →
       ENNReal.ofReal (m V) * ∫⁻ v, ENNReal.ofReal v ∂ρ ≤ ∫⁻ v, ENNReal.ofReal (∫ z, φ z ^ 2 ∂gaussianReal 0 v) ∂ρ
 
-/-- The centred Gaussian scale mixture with mixing law `ρ` on the variance. -/
-noncomputable def gaussMix (ρ : Measure NNReal) : Measure ℝ := ρ.bind fun v => gaussianReal 0 v
-
 /-- The constants of `act`: the input's times the witness's (the lower one at `V` = the input's upper constant). -/
 def actκ {fn : String} (w : ActMoments fn) : List Cert → ℝ × Option ℝ × ℝ
   | [c] => (w.hi * c.hi, w.lo.bind fun m => c.lo.map (m c.hi * ·), c.N0)

@@ -61,10 +61,10 @@ structure StepNode (Ω : Type*) extends Node Ω where
 
 variable [MeasurableSpace Ω]
 
-/-- A precondition at step t, on the ray, the interpretation of the stated assumptions, the declaration, the node,
-    the law, the update, its inputs (with their tensor indices) and its output's size. -/
+/-- A precondition at step t, on the ray, the interpretation of the stated assumptions, the sources' σ-algebras, the
+    declaration, the node, the law, the update, its inputs (with their tensor indices) and its output's size. -/
 abbrev StepPrecond (Ω : Type*) [MeasurableSpace Ω] :=
-  Finset String → (String → ℝ) → (String → Prop) → UpdateDecl → StepNode Ω → Measure Ω → Update Ω →
-    List (ℕ × Tensor Ω) → (ℝ → ℕ) → Prop
+  Finset String → (String → ℝ) → (String → Prop) → (String → ℝ → MeasurableSpace Ω) → UpdateDecl → StepNode Ω →
+    Measure Ω → Update Ω → List (ℕ × Tensor Ω) → (ℝ → ℕ) → Prop
 
 end TensorEngine.AbsInt

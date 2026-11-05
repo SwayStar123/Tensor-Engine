@@ -25,10 +25,12 @@ def StepNode.live (n : StepNode Ω) : Option String :=
 def StepNode.rule (n : StepNode Ω) : VNode ChangeVal := changeNode n.op.op n.op.inputs n.op.p n.op.ctx
 
 /-- The first moment the node's change transfer needs that is missing (`none`: all present): every changed input's
-    certificate is of order `needs` (an unchanged one is zero beyond its threshold), and a live parameter's update is
-    declared at order `needs` with the engine's update exponent (`mu`). -/
+    certificate is of order `needs` (an unchanged one is zero beyond its threshold), at order 4 every input's init
+    certificate has its fourth moment (`Law.q4`: a product with a change needs order 4 of each factor), and a live
+    parameter's update is declared at order `needs` with the engine's update exponent (`mu`). -/
 def StepNode.missing (d : UpdateDecl) (n : StepNode Ω) (cs : List StepCert) : Option String :=
   if cs.any fun c => c.2.changed && c.2.order != n.needs then some s!"{n.op.op.kind}: moment {n.needs} of an input"
+  else if n.needs = 4 && cs.any (·.1.law.q4.isNone) then some s!"{n.op.op.kind}: init moment 4 of an input"
   else n.live.bind fun p => match d.moment p n.needs with
     | some (e, _) => if n.op.p.bind (·.mu) = some e then none else some s!"the declared update of {p} is not mu"
     | none => some s!"moment {n.needs} of the update of {p}"
@@ -40,14 +42,15 @@ def StepNode.twoSided (d : UpdateDecl) (n : StepNode Ω) (cs : List StepCert) : 
   (cs.filter (·.2.changed)).length + (if n.live.isSome then 1 else 0) ≤ 1 ||
     n.live.isNone && changed.all fun a => changed.all fun b => (d.cross a.1 b.1).isSome
 
-/-- The node's step certificate from known inputs: the engine's exponents, the node's constants (the change's lower
-    constant only when two-sided), stated assumptions. -/
+/-- The node's step certificate from known inputs with fresh own draws: the engine's exponents, the node's constants
+    (the change's lower constant only when two-sided), law fact and sources at init, stated assumptions. -/
 def StepNode.certify (d : UpdateDecl) (n : StepNode Ω) (cs : List StepCert) : Option StepCert :=
-  (n.rule.rule (cs.map StepCert.val)).map fun (f, chans) =>
+  if n.fresh (cs.map (·.1)) then (n.rule.rule (cs.map StepCert.val)).map fun (f, chans) =>
     let st := (n.stated ++ cs.flatMap fun c => c.1.stated ++ c.2.stated).eraseDups
     let k := n.κΔ d cs
-    (Cert.of f (n.κ (cs.map (·.1))) st,
+    (Cert.of f (n.κ (cs.map (·.1))) st (n.law (cs.map (·.1))) (n.deps (cs.map (·.1))),
       ⟨chans, n.order, k.1, if n.twoSided d cs then k.2.1 else none, k.2.2, st⟩)
+  else none
 
 /-- The step transfer: UNKNOWN if an input is, a needed moment is missing, or the rule fails. -/
 def StepNode.transfer (d : UpdateDecl) (n : StepNode Ω) (vs : List (Except String StepCert)) :
@@ -56,7 +59,7 @@ def StepNode.transfer (d : UpdateDecl) (n : StepNode Ω) (vs : List (Except Stri
   if let some m := n.missing d cs then throw m
   match n.certify d cs with
   | some c => pure c
-  | none => throw s!"{n.op.op.kind}: the change rule fails"
+  | none => throw s!"{n.op.op.kind}: the change rule fails or an own draw is not fresh"
 
 /-- The abstract values of a graph's tensors at step t (the known inputs `env` first). -/
 def stepRun (d : UpdateDecl) (env : List StepCert) (nodes : List (StepNode Ω)) :
@@ -148,11 +151,15 @@ theorem absint_step_sweep (d : UpdateDecl) (nodes : List (StepNode Ω)) (env : L
       rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
       refine List.forall₂_same.mpr fun n _ => ⟨rfl, fun vs c hc => ?_⟩
       obtain ⟨cs, rfl, -, hcert⟩ := StepNode.transfer_ok (Option.some.inj hc)
-      obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hcert
-      exact ⟨cs, rfl, he⟩) env final h hknown
+      unfold StepNode.certify at hcert
+      split at hcert
+      · obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hcert
+        exact ⟨cs, rfl, he⟩
+      · simp at hcert) env final h hknown
   exact ⟨vals, by rw [hv]; rfl, hF⟩
 
 variable [MeasurableSpace Ω] (A : Finset String) (r : String → ℝ) (asm : String → Prop)
+  (S : String → ℝ → MeasurableSpace Ω)
 
 /-- The update has its declared moments: `E Σ_j |U_j|^k / size ≤ C N^(k val e)`, integrable. -/
 def UpdateDecl.MomentSat (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω) : Prop :=
@@ -183,7 +190,7 @@ def DConc (μ : Measure Ω) (t : Tensor Ω) (c : DCert) : Prop :=
 
 /-- A tensor lies within its step-t value (UNKNOWN: trivially). -/
 def StepConc (μ : Measure Ω) (t : Tensor Ω) : Except String StepCert → Prop
-  | .ok c => Conc A r asm μ t.dim t.v0 c.1 ∧ DConc A r asm μ t c.2
+  | .ok c => ConcF A r asm S μ t.dim t.v0 c.1 ∧ DConc A r asm μ t c.2
   | .error _ => True
 
 /-- Local soundness at step t, on the node's own data: when the update has its declared moments and its inputs
@@ -192,12 +199,12 @@ def StepConc (μ : Measure Ω) (t : Tensor Ω) : Except String StepCert → Prop
 def StepNode.LocalSound (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω) (n : StepNode Ω)
     (ins : List (ℕ × Tensor Ω)) (outDim : ℝ → ℕ) : Prop :=
   d.MomentSat A r μ U → d.CrossSat A r μ ins → ∀ cs c,
-    List.Forall₂ (fun t c => StepConc A r asm μ t.2 (.ok c)) ins cs → n.missing d cs = none →
+    List.Forall₂ (fun t c => StepConc A r asm S μ t.2 (.ok c)) ins cs → n.missing d cs = none →
       n.certify d cs = some c →
-      StepConc A r asm μ ⟨outDim, fun N ω => n.exec N ω (ins.map (·.2.v0 N ω)),
+      StepConc A r asm S μ ⟨outDim, fun N ω => n.exec N ω (ins.map (·.2.v0 N ω)),
         fun N ω => n.execT U N ω (ins.map (·.2.vt N ω))⟩ (.ok c)
 
-variable {A r asm}
+variable {A r asm S}
 
 /-- **The engine's rules compose soundly over t steps.** For a graph executed at init by `X0` and at step t by `X`
     (weights `W0 + U`), the update having its declared moments and the tensors their declared cross terms, each node
@@ -207,13 +214,13 @@ theorem absint_step_sound (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω) (hU
     (X0 X : Net Ω) (hX : ∀ a b e C, d.cross a b = some (e, C) → CrossBound A r μ (.of X0 X a) (.of X0 X b) e C)
     (nodes : List (StepNode Ω)) (env : List StepCert) (final : List (Except String StepCert))
     (h : stepRun d env nodes = some final)
-    (henv : ∀ i (hi : i < env.length), StepConc A r asm μ (.of X0 X i) (.ok env[i]))
+    (henv : ∀ i (hi : i < env.length), StepConc A r asm S μ (.of X0 X i) (.ok env[i]))
     (hcomp0 : ∀ k (hk : k < nodes.length), X0.Computes (env.length + k) nodes[k].op.inputs nodes[k].exec)
     (hcomp : ∀ k (hk : k < nodes.length), X.Computes (env.length + k) nodes[k].op.inputs (nodes[k].execT U))
-    (hloc : ∀ k (hk : k < nodes.length), nodes[k].LocalSound A r asm d μ U
+    (hloc : ∀ k (hk : k < nodes.length), nodes[k].LocalSound A r asm S d μ U
       (nodes[k].op.inputs.map fun j => (j, .of X0 X j)) (X0.dim (env.length + k))) :
-    ∀ i (hi : i < final.length), StepConc A r asm μ (.of X0 X i) final[i] := by
-  refine graph_soundV (fun i v => StepConc A r asm μ (.of X0 X i) v) id _ _ final h
+    ∀ i (hi : i < final.length), StepConc A r asm S μ (.of X0 X i) final[i] := by
+  refine graph_soundV (fun i v => StepConc A r asm S μ (.of X0 X i) v) id _ _ final h
     (fun i hi => by simp only [List.getElem_map]; exact henv i (by simpa using hi)) fun k hk vs v hv hvs => ?_
   simp only [List.length_map] at hk
   simp only [List.getElem_map, Option.some.injEq, List.map_id, id, List.length_map] at hv hvs ⊢
@@ -239,8 +246,8 @@ theorem absint_step_sound (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω) (hU
 
 /-- Kind `kind`'s step transfer is locally sound wherever `pre` holds. -/
 def StepKindSound (kind : String) (pre : StepPrecond Ω) : Prop :=
-  ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) → ∀ (asm : String → Prop) d n μ U ins od,
-    n.op.op.kind = kind → pre A r asm d n μ U ins od → n.LocalSound A r asm d μ U ins od
+  ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) → ∀ (asm : String → Prop) S d n μ U ins od,
+    n.op.op.kind = kind → pre A r asm S d n μ U ins od → n.LocalSound A r asm S d μ U ins od
 
 /-- **Step-t soundness from per-kind obligations.** -/
 theorem absint_step_of_kinds (hr : ∀ a, 0 ≤ r a) (d : UpdateDecl) (μ : Measure Ω) (U : Update Ω)
@@ -248,14 +255,14 @@ theorem absint_step_of_kinds (hr : ∀ a, 0 ≤ r a) (d : UpdateDecl) (μ : Meas
     (hX : ∀ a b e C, d.cross a b = some (e, C) → CrossBound A r μ (.of X0 X a) (.of X0 X b) e C)
     (nodes : List (StepNode Ω)) (env : List StepCert) (final : List (Except String StepCert))
     (h : stepRun d env nodes = some final)
-    (henv : ∀ i (hi : i < env.length), StepConc A r asm μ (.of X0 X i) (.ok env[i]))
+    (henv : ∀ i (hi : i < env.length), StepConc A r asm S μ (.of X0 X i) (.ok env[i]))
     (hcomp0 : ∀ k (hk : k < nodes.length), X0.Computes (env.length + k) nodes[k].op.inputs nodes[k].exec)
     (hcomp : ∀ k (hk : k < nodes.length), X.Computes (env.length + k) nodes[k].op.inputs (nodes[k].execT U))
     (hkind : ∀ k (hk : k < nodes.length), ∃ pre, StepKindSound nodes[k].op.op.kind pre ∧
-      pre A r asm d nodes[k] μ U (nodes[k].op.inputs.map fun j => (j, .of X0 X j)) (X0.dim (env.length + k))) :
-    ∀ i (hi : i < final.length), StepConc A r asm μ (.of X0 X i) final[i] :=
+      pre A r asm S d nodes[k] μ U (nodes[k].op.inputs.map fun j => (j, .of X0 X j)) (X0.dim (env.length + k))) :
+    ∀ i (hi : i < final.length), StepConc A r asm S μ (.of X0 X i) final[i] :=
   absint_step_sound d μ U hU X0 X hX nodes env final h henv hcomp0 hcomp fun k hk =>
     let ⟨_, hs, hp⟩ := hkind k hk
-    hs A r hr asm d _ μ U _ _ rfl hp
+    hs A r hr asm S d _ μ U _ _ rfl hp
 
 end TensorEngine.AbsInt
