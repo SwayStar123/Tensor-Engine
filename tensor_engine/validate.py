@@ -818,17 +818,18 @@ def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
                    init_law: InitLaw | str = InitLaw.GAUSSIAN):
     """One forward and backward pass of the shipped model (`GraphModel`, float64) on a random batch against random
-    targets (``data``'s laws; the mean loss, `_mean_loss`): (model, inputs, logits, recording, loss input), the
-    recording holding every activation with its gradient."""
+    targets (``data``'s laws; the mean loss, `_mean_loss`): (model, inputs, logits, recording, loss input, RNG state
+    before the forward), the recording holding every activation with its gradient."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.manual_seed(int(seed))
     model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
     inputs = _draw_inputs(model, batch, seq, data)
+    masks = torch.get_rng_state()
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
     _mean_loss(graph, [logits], _draw_targets(data, batch, seq, logits.shape[-1]), batch).backward()
-    return model, inputs, logits, rec, t_out
+    return model, inputs, logits, rec, t_out, masks
 
 
 def _draw_targets(data, batch: int, seq: int, classes: int) -> torch.Tensor:
@@ -844,9 +845,9 @@ def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
                     init_independent_of=("depth",)) -> dict[str, list[np.ndarray]]:
     """The backward signals of one pass (`_backward_pass`): for every tensor with a position axis, per layer, the loss
     gradient with respect to it as a (batch, positions, features) array."""
-    _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
-                                     base_depth=base_depth, data=data, derivation=derivation,
-                                     init_independent_of=init_independent_of)
+    _, _, _, rec, _, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+                                        base_depth=base_depth, data=data, derivation=derivation,
+                                        init_independent_of=init_independent_of)
     return {name: [x.grad.detach().numpy() for x in values
                    if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
             for name, values in rec.items()}
@@ -864,9 +865,9 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     inputs)."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     # one pass: which outputs `measure_signals` reports, their shapes and the class count
-    _, _, logits, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
-                                          base_depth=base_depth, data=data, derivation=d,
-                                          init_independent_of=init_independent_of)
+    _, _, logits, rec, _, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
+                                             base_depth=base_depth, data=data, derivation=d,
+                                             init_independent_of=init_independent_of)
     signals = [(name, layer, x.shape) for name, values in rec.items() for layer, x in enumerate(values)
                if x.grad is not None and x.dim() == 2 + len(graph.tensors[name].dims)]
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
@@ -905,9 +906,9 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     second-moment matrix of its feature vectors over the batch's uses (activations, and loss gradients with respect to
     them), for the tensors with at most as many features as the batch has uses."""
     from .assumptions import SpectralProbe
-    _, _, _, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
-                                     base_depth=base_depth, data=data, derivation=derivation,
-                                     init_independent_of=init_independent_of)
+    _, _, _, rec, _, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+                                        base_depth=base_depth, data=data, derivation=derivation,
+                                        init_independent_of=init_independent_of)
 
     def eigenvalues(x):
         """None when the batch has fewer uses than features: the sample covariance then has zero eigenvalues that the
@@ -941,7 +942,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     lr of the measured steps, small enough that the loss is linear in it (the gains are then its first-order
     coefficients). ``base_eps``: the optimizer's damping (times each rule's eps exponent); ``base_betas``: its betas
     (an uncorrected moment's first step reads them). ``init_law``: as `measure`'s."""
-    model, inputs, logits, rec, t_out = _backward_pass(
+    model, inputs, logits, rec, t_out, masks = _backward_pass(
         graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed, base_depth=base_depth, data=data,
         derivation=derivation, init_independent_of=init_independent_of, init_law=init_law)
     dl = rec[t_out.name][0].grad.detach()
@@ -955,6 +956,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
             if g["name"] not in active:
                 g["lr"] = 0.0
         EngineOptimizer(pgroups).step()
+        torch.set_rng_state(masks)                  # the same dropout masks as the recorded forward
         with torch.no_grad():
             (after,), _ = model(None, inputs=inputs)
         moved = {key: saved[key] - p.detach() for key, p in keys.items()}

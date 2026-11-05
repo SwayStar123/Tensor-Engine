@@ -1,4 +1,4 @@
-"""`validate.measure` holds the random ops' masks (dropout) fixed across the optimizer step, so `delta` is the update's change."""
+"""Validation holds the random ops' masks (dropout) fixed across the optimizer step, so a change is the update's."""
 import torch
 
 from tensor_engine import validate
@@ -28,3 +28,10 @@ def test_measure_is_bitwise_unchanged_on_a_graph_without_random_ops(monkeypatch)
     held = _measure(mlp(), 1e-3)
     monkeypatch.setattr(torch, "set_rng_state", lambda state: None)
     assert _measure(mlp(), 1e-3) == held
+
+
+def test_first_step_function_change_is_zero_without_an_update_on_a_dropout_graph(monkeypatch):
+    monkeypatch.setattr(validate.EngineOptimizer, "step", lambda self: None)
+    out = validate.measure_first_step(dropout_mlp(), ADAM, BASE, {}, batch=4, seq=4, groups={"readout": ["W_out"]},
+                                      eta=1.0)
+    assert out.rms["readout"] == 0.0 and out.aligned["readout"] == 0.0
