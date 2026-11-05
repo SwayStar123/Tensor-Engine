@@ -1621,6 +1621,9 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
       grown channel (a gain-1 fixed point, where the raised probe diverges, ~200 probe-steps per sweep), so their
       coefficient and law are not derived. Decided (user, 2026-11-05): derive the coefficient from the fixed point's
       closed form, in a dedicated task right after train 10. (ii) module conformance, 273 checks (P0.10.2; task 38).
+    - Probe cost (PROTOCOL change log 2026-11-05): DeepSeek's derivations and probes take ≈ 55 min per coord run on 4
+      CPUs, ≈ 51 of them SP's unsettled derivation; open: reuse a probe's unaffected upstream values (≈ 34%), cut a
+      diverging raised sweep early, and stop an unsettled derivation sooner.
     - Also open: the joint law omits the cross terms of crossovers acting multiplicatively (stated, `coord.low_side`);
       gradient rules' claim readings are not recorded as crossovers; `BaseCount` matches a claim argument by name and
       exponent.

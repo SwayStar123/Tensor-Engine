@@ -3764,19 +3764,25 @@ def _reach(d: Derivation, axis: str) -> dict:
     the crossover's direction is read from. A raised sweep that does not settle within PROBE_SWEEPS gives the sign of
     the rows' response only (`crossover.reach`, ``diverging``). The premises are stated (`crossover.CROSSOVER_PROBE`,
     recorded in ``d.stated``). Where another probe's sweep fails or does not settle, the crossover reaches the rows of
-    its `_rests_on` closure, mixed; so do all, where the unprobed sweep does not settle (`Reach.why` says which). The
-    sweep re-run unprobed must give the derivation's rows on the ray."""
+    its `_rests_on` closure, mixed; so do all, where the derivation or its unprobed re-run does not settle (`Reach.why`
+    says which). The sweep re-run unprobed must give the derivation's rows on the ray."""
     found = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if c.axis == axis))
     if not found:
         return {}
     d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))
+
+    def unprobed(why):
+        return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c.axis == axis)
+                for key, cs in d.crossovers.items() if any(c.axis == axis for c in cs)}
+
+    if not d.settled:       # its re-run on the ray would not settle either; only its cost would differ
+        return unprobed("the derivation's own sweep does not settle")
     ray = {axis: Fraction(1)}
     along = along_axis(d, axis)
     base, settled = _probed_rows(along, None)
     if not settled:
-        why = f"the derivation's sweep re-run on the ray does not settle within {MAX_STREAM_ITERATIONS} sweeps"
-        return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c.axis == axis)
-                for key, cs in d.crossovers.items() if any(c.axis == axis for c in cs)}
+        return unprobed(f"the derivation's sweep re-run on the ray does not settle within {MAX_STREAM_ITERATIONS} "
+                        "sweeps")
     derived = {(q, name): None if v is None else v.at(ray)
                for q, by in (("forward", d.forward), ("delta", d.delta)) for name, v in by.items()}
     if any(derived.get(key) != slope for key, slope in base.items()):

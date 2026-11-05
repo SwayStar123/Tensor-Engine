@@ -392,7 +392,9 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
 5. **Stage 1a** (one array of 1-node elements, 4 tasks each: 126 tiny-landscape runs, 8 resume runs, 2 coordinate
    chains (pilot, seed count, gate: `slurm/coord_chain.sh`); ≈ 6 GPU-h of training at the assumed MFU, but start-up
    dominated (compile, engine trace): budget ≤ 1 h per element apart from the coordinate chains (two coord runs each,
-   change log 2026-11-04), ≤ 140 GPU-h).
+   change log 2026-11-04; each run's derivations and crossover probes on the node's CPU, measured on a 4-CPU box:
+   Llama ≈ 5 s, DeepSeek ≈ 55 min, of which the SP arm's unsettled derivation ≈ 51 min, change log 2026-11-05),
+   ≤ 140 GPU-h).
 
    ```bash
    bash experiments/release/slurm/stage1a.sh
@@ -633,3 +635,10 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   (with them two gaps leave no fit to test at four widths): stated, it biases toward failing. `seeds.py` records the
   pilot's device in the count, and `coord.py --count` refuses a count from a pilot not on a GPU for the gate (a CPU
   chain still runs, as a CPU check). Arms, widths, levels and thresholds unchanged.
+- 2026-11-05, before any stage ran: the crossover probe's cost, measured per coord run on a 4-CPU box (derivation /
+  probe): Llama 1 s / 0.4 s per arm; DeepSeek Engine 59–86 s / 72–74 s, μP 71 s / 82 s (54 crossovers, 162 probe
+  sweeps; the 8 diverging raised sweeps are 57% of it), SP 3055 s / 1444 s. SP's derivation does not settle, so its
+  probe re-ran an unsettled sweep for nothing: an unsettled derivation now reads every crossover row undetermined
+  without probing (the same verdict, and SP's rows are reported, not gated), which saves ≈ 24 min per DeepSeek coord
+  run, ≈ 48 min per chain. Open: reusing the unaffected upstream values (≈ 34% of a probe) and an earlier divergence
+  cutoff. Arms, widths, levels and thresholds unchanged.

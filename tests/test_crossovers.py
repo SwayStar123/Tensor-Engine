@@ -226,6 +226,16 @@ def test_a_reach_states_why_exactly_where_it_derives_no_one_sided_law():
             Reach(c, direction, coefficient, why)
 
 
+def test_an_unsettled_derivation_reads_every_crossover_row_undetermined_without_probing(monkeypatch):
+    """Its sweep did not reach the streams' fixed point, so neither would its re-run on the ray: every row a crossover
+    rests on is mixed, naming why, and no probe sweep runs (DeepSeek SP: 24 min of sweeps that ended the same way)."""
+    d = replace(derive_for(head(), ADAM), settled=False)
+    monkeypatch.setattr(solve, "_probed_rows", lambda *args: pytest.fail("probed an unsettled derivation"))
+    reaches = [r for rs in d.crossover_reach("width").values() for r in rs]
+    assert reaches and all(r.direction == MIXED and r.why == "the derivation's own sweep does not settle"
+                           for r in reaches)
+
+
 def test_reach_refuses_rows_that_are_not_its_sweeps():
     """The probes compare with the derivation's own sweep, re-run at its scales: rows edited after the fact are
     refused, not read."""
