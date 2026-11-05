@@ -9,8 +9,8 @@ from fractions import Fraction
 import numpy as np
 from scipy.stats import norm
 
-from experiments.fuzz.quadratic import (ACTIVE_EPS, BASE_EPS, PATHS, Condition, Measure, Quadratic, Rendered,
-                                        exponent_along, measured, path, render, stream_seed)
+from experiments.fuzz.quadratic import (ACTIVE_EPS, BASE_EPS, Condition, Measure, Quadratic, Rendered,
+                                        exponent_along, measured, path, render, stream_seed, variable)
 from tensor_engine import Mono
 from tensor_engine.calculus import Chain
 
@@ -132,7 +132,7 @@ class Slope:
 
 def _slope(quantity: str, kind: str, base: Condition, conditions, optima: list[Optimum], predicted,
            reason) -> Slope:
-    x = np.log2([getattr(c, PATHS[kind]) for c in conditions])
+    x = np.log2([getattr(c, variable(kind)) for c in conditions])
     draws = np.stack([o.draws for o in optima])
     whole = np.isfinite(draws).all(0)
     fits = np.polyfit(x, draws[:, whole], 1)[0] if whole.sum() > 1 else np.array([math.nan])

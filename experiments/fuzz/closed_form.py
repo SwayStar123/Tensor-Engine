@@ -10,8 +10,8 @@ import torch
 from scipy.optimize import minimize_scalar
 
 from experiments.fuzz.optimum import Optimum, base_centre, optimum
-from experiments.fuzz.quadratic import (PATHS, Condition, Measure, Quadratic, Rendered, exponent_along, layout, path,
-                                        render)
+from experiments.fuzz.quadratic import (Condition, Measure, Quadratic, Rendered, exponent_along, layout, path,
+                                        render, variable)
 from tensor_engine import Mono
 from tensor_engine.calculus import Chain
 from tensor_engine.torch_optim import EngineOptimizer
@@ -124,7 +124,7 @@ def exact_residuals(chain: Chain, quad: Quadratic, kind: str, base: Condition, f
     if any(o.reason for o in estimates):
         raise ValueError(f"the estimator's limit has no interior optimum: {[o.reason for o in estimates]}")
     optima = tuple(exact_optimum(quad, c, base, r, quantity, lr_log2) for r, c in zip(rendered, conditions))
-    x = np.log2([getattr(c, PATHS[kind]) for c in conditions])
+    x = np.log2([getattr(c, variable(kind)) for c in conditions])
 
     def fit(y):
         return float(np.polyfit(x, y, 1)[0])

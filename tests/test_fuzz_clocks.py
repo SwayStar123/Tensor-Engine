@@ -10,7 +10,7 @@ import torch
 
 from experiments.fuzz import clocks, closed_form, quadratic
 from experiments.fuzz.optimum import Slope
-from experiments.fuzz.quadratic import PATHS, Condition, Quadratic
+from experiments.fuzz.quadratic import Condition, Quadratic, variable
 from tensor_engine import SGD, Chain, Mono
 from tensor_engine.calculus import Elementwise
 from tensor_engine.torch_optim import EngineOptimizer
@@ -71,7 +71,7 @@ def test_the_paper_clock_renders_the_stated_formula(quad, base, kind):
     stated = {f: [stated_alpha(quad, c, base, f) for c in conditions] for f in clocks.FORMS}
     for f, alphas in stated.items():
         assert clocks.paper_prediction(quad, kind, base, form=f)["alpha"] == pytest.approx(alphas, rel=1e-12)
-    x = np.log2([getattr(c, PATHS[kind]) for c in conditions])
+    x = np.log2([getattr(c, variable(kind)) for c in conditions])
     slopes = {f: np.polyfit(x, np.log2(a), 1)[0] for f, a in stated.items()}
     linear = all(np.allclose(np.log2(a), np.polyval(np.polyfit(x, np.log2(a), 1), x), atol=1e-9)
                  for a in stated.values())
@@ -101,7 +101,7 @@ def _physics(truth: float):
         conditions = quadratic.path(kind, base)
         training = quad.training(conditions, base)
         rendered = [1 - quadratic.render(chain, quad, c, base, training, mutant).group["betas"][0] for c in conditions]
-        x = np.log2([getattr(c, PATHS[kind]) for c in conditions])
+        x = np.log2([getattr(c, variable(kind)) for c in conditions])
         optima = truth * x - np.log2(rendered) + 1.0
         predicted, reason = quadratic.exponent_along(quadratic.render(chain, quad, base, base, training, mutant),
                                                      quantity, kind, mutant)
@@ -123,7 +123,7 @@ def test_the_measured_exponent_is_the_absolute_optimum_s_under_either_clock(monk
     monkeypatch.setattr(clocks, "slope", _physics(truth))
     clock_set = ("engine", "paper") if paper is not None else ("engine",)
     for clock in clock_set:
-        row = clocks._measure_row((family, kind, key, clock, 0.05, None, None))
+        row = clocks._measure_row((family, kind, key, clock, 0.05, None, None, None))
         assert row["measured"] == pytest.approx(truth, abs=1e-9)
         if engine is None:
             assert row["engine"] == {"exponent": None, "verdict": f"undetermined ({why})"}
@@ -131,16 +131,16 @@ def test_the_measured_exponent_is_the_absolute_optimum_s_under_either_clock(monk
             assert row["engine"]["exponent"] == str(engine)
             assert row["engine"]["residual"] == pytest.approx(truth - float(engine), abs=1e-9)
             assert row["engine"]["verdict"] == "mismatch"
-        gated = clocks._measure_row((family, kind, key, clock, 0.05, "not calibrated: test", None))
+        gated = clocks._measure_row((family, kind, key, clock, 0.05, "not calibrated: test", None, None))
         assert gated["measured"] == row["measured"] and gated["gate"] == "not calibrated: test"
         assert all(gated[p]["verdict"] in ("not calibrated: test", row[p]["verdict"]) and "p" not in gated[p]
                    for p in ("engine", "paper"))
     monkeypatch.setattr(clocks, "slope", _physics(float(engine if engine is not None else
                                                         quadratic.path_exponent(paper, kind))))
     judged = "engine" if engine is not None else "paper"
-    assert clocks._measure_row((family, kind, key, "engine", 0.05, None, None))[judged]["verdict"] == "consistent"
-    weak = clocks._measure_row((family, kind, key, "engine", 0.05, None, "weak"))
-    assert weak[judged]["verdict"] == "not rejected (weak)"
+    assert clocks._measure_row((family, kind, key, "engine", 0.05, None, None, None))[judged]["verdict"] == "consistent"
+    weak = clocks._measure_row((family, kind, key, "engine", 0.05, None, "weak", "hb"))
+    assert weak[judged]["verdict"] == "not rejected (weak; hb)"
 
 
 def _rate(k, n):
@@ -167,10 +167,76 @@ def test_a_row_is_gated_by_its_base_its_null_case_and_lion_s_spread():
     spread["fixed/fixed_steps"] = {"ratio": 2.0}
     entry = {"gate": None, "null_cases": ["force/fixed_batch", "fixed/fixed_steps"], "lion_spread": spread}
     calibration = {"inflation": 1.55, "bases": {"B=1,K=1024": entry, "B=64,K=1024": {**entry, "gate": "failed"}}}
-    assert clocks.row_gate(calibration, "force", "fixed_batch", "B=1,K=1024") is None
-    assert clocks.row_gate(calibration, "force", "fixed_batch", "B=64,K=1024") == "not calibrated: failed"
-    assert "no interior optimum" in clocks.row_gate(calibration, "force", "fixed_tokens", "B=1,K=1024")
-    assert clocks.row_gate(calibration, "fixed", "fixed_steps", "B=1,K=1024").startswith("withheld")
+    assert clocks.row_gate(calibration, None, "force", "fixed_batch", "B=1,K=1024") is None
+    assert clocks.row_gate(calibration, None, "force", "fixed_batch", "B=64,K=1024") == "not calibrated: failed"
+    assert "no heavy-ball null case" in clocks.row_gate(calibration, None, "force", "fixed_tokens", "B=1,K=1024")
+    assert clocks.row_gate(calibration, None, "fixed", "fixed_steps", "B=1,K=1024").startswith("withheld")
+    assert clocks.row_gate(calibration, {"ratio": 1.0}, "force", "fixed_tokens", "B=1,K=1024") is None
+    assert clocks.row_gate(calibration, {"ratio": 2.0}, "force", "fixed_batch", "B=1,K=1024").startswith("withheld")
+
+
+def test_a_row_with_a_measured_lion_bias_is_judged_against_its_base_s_lion_band():
+    """Lion's band where the row's bias is measured (power then claimed only up to heavy ball's band); heavy ball's,
+    qualified, where it is not."""
+    power = [{"offset": o, **_rate(20, 20)} for o in clocks.OFFSETS]
+    entry = {"gate": None, "band": 0.05, "power": power, "null_cases": ["force/fixed_batch"],
+             "lion_spread": {"force/fixed_batch": {"ratio": 1.0}}}
+    calibration = {"inflation": 1.55, "bases": {"a": entry}}
+    measured = {"rows": {"force/fixed_steps/a": {"ratio": 1.0}}, "bands": {"a": 0.04}}
+    assert clocks._judging(calibration, measured, "force", "fixed_steps", "a") == (0.04, None, None, None)
+    assert clocks._judging(calibration, measured, "force", "fixed_batch", "a") == (0.05, None, None,
+                                                                                  clocks.HEAVY_BALL_ONLY)
+    wide = clocks._judging(calibration, {**measured, "bands": {"a": 0.08}}, "force", "fixed_steps", "a")
+    assert wide[0] == 0.08 and "up to heavy ball's band" in wide[2]
+
+
+def test_the_lion_band_is_the_largest_upper_bound_of_the_bias():
+    z = float(clocks.norm.ppf(1 - clocks.LEVEL))
+    entries = [{"bias": -0.03, "window_shift": 0.01, "bias_sd": 0.01}, {"bias": 0.02, "window_shift": 0.0,
+                                                                      "bias_sd": 0.02}]
+    assert clocks.lion_band(entries) == pytest.approx(max(0.04 + z * 0.01, 0.02 + z * 0.02))
+
+
+def test_the_brute_force_finds_a_planted_optimum_and_refuses_an_edge():
+    """A log loss quadratic in the log2 multiplier around 0.37 with multiplicative seed noise: recovered from a centre
+    0.9 away (re-centred), its bootstrap sd below 0.02; a loss falling without bound raises."""
+    rng = np.random.default_rng(0)
+
+    def measure(grid):
+        return np.exp(2 * (np.asarray(grid)[:, None] - 0.37) ** 2) * (1 + 0.05 * rng.standard_normal((len(grid), 512)))
+
+    found = clocks.brute(measure, 0.37 + 0.9)
+    assert found["log2_c"] == pytest.approx(0.37, abs=0.02) and found["wide"] == pytest.approx(0.37, abs=0.02)
+    assert 0 < np.nanstd(found["draws"]) < 0.02
+    with pytest.raises(ValueError, match="edge"):
+        clocks.brute(lambda grid: np.exp(-np.asarray(grid))[:, None] * np.ones((1, 8)), 0.0)
+
+
+def test_holm_tags_every_judged_verdict(monkeypatch):
+    """`measure` with a stand-in physics far from every prediction: each judged verdict carries Holm's call, and a
+    mismatch this large survives it."""
+    monkeypatch.setattr(clocks, "slope", _physics(3.0))
+    monkeypatch.setattr(clocks, "_pool", lambda function, jobs: [function(j) for j in jobs])
+    monkeypatch.setattr(clocks, "BST_BASES", ())
+    power = [{"offset": o, **_rate(20, 20)} for o in clocks.OFFSETS]
+    spread = {f"{f}/{k}": {"ratio": 1.0} for f in clocks.FAMILIES for k in clocks.KINDS}
+    entry = {"gate": None, "band": 0.05, "power": power, "null_cases": list(spread), "lion_spread": spread}
+    calibration = {"inflation": 1.55, "bases": {k: entry for k in clocks.CONDITIONS}}
+    found = clocks.measure(calibration, {"rows": {}, "bands": {}})
+    judged = [r[p] for r in found["rows"] for p in ("engine", "paper") if "p" in r[p]]
+    assert judged and all(v["holm"] for v in judged if v["verdict"].startswith("mismatch"))
+    assert all("holm" not in r[p] for r in found["rows"] for p in ("engine", "paper") if "p" not in r[p])
+
+
+def test_rows_where_the_two_clocks_agree_are_marked_inseparable(monkeypatch):
+    """Along B at fixed K in the force family both clocks predict 0 (should-fix: credit both, separate neither)."""
+    quad, base = clocks.FAMILIES["force"], clocks.BASES[0]
+    engine = quadratic.engine_exponent(clocks.CHAIN, quad, "fixed_steps", base, clocks.QUANTITY)[0]
+    paper = quadratic.path_exponent(clocks.paper_rule(quad, "fixed_steps", base)[0], "fixed_steps")
+    assert engine == paper == 0
+    monkeypatch.setattr(clocks, "slope", _physics(0.0))
+    row = clocks._measure_row(("force", "fixed_steps", clocks._key(base), "engine", 0.05, None, None, None))
+    assert row["separable"] is False and row["engine"]["verdict"] == row["paper"]["verdict"] == "consistent"
 
 
 def test_the_band_is_the_widest_bias_per_base_over_interior_cases():
@@ -226,18 +292,38 @@ def test_the_closed_form_beta_optimum_does_not_depend_on_the_rendering():
 @pytest.mark.skipif(multiprocessing.get_start_method() != "fork",
                     reason="the pool's workers must inherit the reduced constants, which spawn does not give them")
 def test_a_reduced_measurement_calibrates_its_own_null_then_reads_the_clocks(monkeypatch):
-    """The measurement at one base, 64 seeds, 8 null repeats, 6 power repeats and the offsets +-1/3: the heavy-ball null
-    passes its gates at this operating point (no false positive, coverage and power shown), and the force family's
-    K-path exponent is consistent with the engine's while the fixed family's rendered engine clock is a mismatch."""
+    """The measurement at one base, 64 seeds, 8 null repeats, 6 power repeats, the offsets +-1/3 and a 512-seed brute
+    force: the heavy-ball null passes its gates at this operating point (no false positive, coverage and power shown),
+    every row's Lion bias is measured with a brute-force sd far inside its band, and the force family's K-path exponent
+    is consistent with the engine's while the fixed family's rendered engine clock is a mismatch surviving Holm."""
     base = clocks.BASES[0]
     for name, value in {"SEEDS": 64, "REPEATS": 8, "POWER_REPEATS": 6, "BASES": (base,), "POWER_BASES": (base,),
-                        "CONDITIONS": {clocks._key(base): base}, "OFFSETS": ("-1/3", "1/3")}.items():
+                        "BST_BASES": (base,), "CONDITIONS": {clocks._key(base): base}, "OFFSETS": ("-1/3", "1/3"),
+                        "BRUTE_SEEDS": 512}.items():
         monkeypatch.setattr(clocks, name, value)
     calibration = clocks.calibrate()
     entry = calibration["bases"][clocks._key(base)]
     assert entry["gate"] is None and clocks.power_gate(entry) is None
     assert entry["false_positives"]["k"] == 0 and entry["false_positives"]["n"] == 6 * 8
-    rows = {(r["family"], r["path"], r["rendered"]): r for r in clocks.measure(calibration)["rows"]}
+    measured_bias = clocks.bias(calibration)
+    band = measured_bias["bands"][clocks._key(base)]
+    assert all("error" not in e and e["brute_sd"] < band / 4 for e in measured_bias["rows"].values())
+    rows = {(r["family"], r["path"], r["rendered"]): r for r in clocks.measure(calibration, measured_bias)["rows"]}
+    assert rows["force", "fixed_batch", "engine"]["band"] == band
     assert rows["force", "fixed_batch", "engine"]["engine"]["verdict"] == "consistent"
-    assert rows["fixed", "fixed_batch", "engine"]["engine"]["verdict"] == "mismatch"
-    assert rows["fixed", "fixed_steps", "engine"]["engine"]["verdict"] == "mismatch"
+    for kind in ("fixed_batch", "fixed_steps"):
+        verdict = rows["fixed", kind, "engine"]["engine"]
+        assert verdict["verdict"] == "mismatch" and verdict["holm"]
+
+
+def test_a_ray_path_moves_batch_and_steps_by_its_powers():
+    """BST's ray: B x f^2, K x f, read along tokens: B / D moves as T^(-1/3) and B^(1/2) K^(-1/2) as T^(1/6); the
+    named paths are rays with the variable they always had."""
+    assert quadratic.path(clocks.BST, Condition(1, 1024)) == (Condition(1, 1024), Condition(4, 2048),
+                                                              Condition(16, 4096))
+    assert variable(clocks.BST) == "tokens" and variable("fixed_tokens") == "batch"
+    assert quadratic.path_exponent(Mono.of(batch=1, tokens=-1), clocks.BST) == Fraction(-1, 3)
+    assert quadratic.path_exponent(Mono.of(batch=1, tokens="-1/2"), clocks.BST) == Fraction(1, 6)
+    assert quadratic.path("fixed_tokens", Condition(4, 64)) == (Condition(4, 64), Condition(8, 32), Condition(16, 16))
+    with pytest.raises(ValueError, match="unknown path"):
+        quadratic.path("ray:1", Condition(1, 1))

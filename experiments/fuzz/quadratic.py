@@ -36,23 +36,37 @@ class Condition:
         return self.batch * self.steps
 
 
-PATHS = {"fixed_tokens": "batch", "fixed_batch": "steps", "fixed_steps": "batch"}     # path -> its log variable
+RAYS = {"fixed_tokens": (1, -1), "fixed_batch": (0, 1), "fixed_steps": (1, 0)}   # path -> (p, q) of `ray`
+
+
+def ray(kind: str) -> tuple[int, int]:
+    """A path's (p, q): batch x f^p and steps x f^q per factor f; a named `RAYS` path or "ray:p:q"."""
+    if kind in RAYS:
+        return RAYS[kind]
+    name, *exponents = kind.split(":")
+    if name != "ray" or len(exponents) != 2:
+        raise ValueError(f"unknown path {kind!r}")
+    return int(exponents[0]), int(exponents[1])
+
+
+def variable(kind: str) -> str:
+    """The path's log variable: tokens where they move along it, else batch."""
+    return "tokens" if sum(ray(kind)) else "batch"
+
+
+def _times(value: int, factor: int, power: int) -> int:
+    return value * factor ** power if power >= 0 else value // factor ** -power
 
 
 def path(kind: str, base: Condition, factors=(1, 2, 4)) -> tuple[Condition, ...]:
-    if kind == "fixed_tokens":
-        return tuple(Condition(base.batch * f, base.steps // f) for f in factors)
-    if kind == "fixed_batch":
-        return tuple(Condition(base.batch, base.steps * f) for f in factors)
-    if kind == "fixed_steps":
-        return tuple(Condition(base.batch * f, base.steps) for f in factors)
-    raise ValueError(f"unknown path {kind!r}")
+    p, q = ray(kind)
+    return tuple(Condition(_times(base.batch, f, p), _times(base.steps, f, q)) for f in factors)
 
 
 def path_exponent(mono: Mono, kind: str) -> Fraction:
-    """d log (rendered quantity) / d log (the path's variable)."""
-    return {"fixed_tokens": mono.get("batch"), "fixed_batch": mono.get("tokens"),
-            "fixed_steps": mono.get("batch") + mono.get("tokens")}[kind]
+    """d log (rendered quantity) / d log (the path's `variable`)."""
+    p, q = ray(kind)
+    return (p * mono.get("batch") + (p + q) * mono.get("tokens")) / (p + q or p)
 
 
 @dataclass(frozen=True)
