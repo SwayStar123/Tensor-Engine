@@ -18,14 +18,16 @@ noncomputable def reduceNode : Node WΩ where
   exec := reduceExec (fun N => ⌈N⌉₊) (fun _ => 1) (fun N => ⌈N⌉₊) (fun N => Equiv.prodUnique (Fin ⌈N⌉₊) (Fin 1))
     fun N => (⌈N⌉₊ : ℝ)⁻¹
   κ := reduceκ reduceConsts
+  law _ := {}
+  src := some []
 
-/-- The input's certificate: iid standard Gaussian entries, E ms = 1 exactly. -/
-def reduceIn : Cert := ⟨Exp.one, 1, some 1, 1, []⟩
+/-- The input's certificate: iid standard Gaussian entries, E ms = 1 exactly; law and sources not tracked. -/
+def reduceIn : Cert := ⟨Exp.one, 1, some 1, 1, [], {}, none⟩
 
 /-- The output's: exponent −1/2 (E ms = 1/⌈N⌉), two-sided, resting on the kind's stated assumption. -/
 noncomputable def reduceOut : Cert :=
   ⟨Mlp2.width (-1 / 2), 2, some (1 / 4), 1,
-    ["position-reduction initialization independence and trained-change coherence"]⟩
+    ["position-reduction initialization independence and trained-change coherence"], {}, none⟩
 
 /-- Tensor 0 the positions `ω (0, j)`, tensor 1 their executed mean. -/
 noncomputable def reduceNet : Net WΩ where
@@ -43,7 +45,8 @@ theorem reduce_certRun : certRun [reduceIn] [reduceNode] = some [.ok reduceIn, .
   have t : reduceNode.transfer [.ok reduceIn] = .ok reduceOut :=
     Node.transfer_of_certify (cs := [_]) (by
       simp only [Node.certify, List.map_cons, List.map_nil, reduceIn, h, hs, Option.map_some]
-      norm_num [Cert.of, reduceNode, reduceκ, reduceConsts, reduceOut, List.eraseDups_cons, List.eraseDups_nil])
+      norm_num [Cert.of, Node.fresh, Node.deps, reduceNode, reduceκ, reduceConsts, reduceOut, List.eraseDups_cons,
+        List.eraseDups_nil])
   have i : reduceNode.op.inputs = [0] := rfl
   simpa [certRun, propagateV, i] using t
 
@@ -51,10 +54,10 @@ theorem reduce_certRun : certRun [reduceIn] [reduceNode] = some [.ok reduceIn, .
     output a two-sided certificate of exponent −1/2 whose stated assumptions are the kind's (the engine's
     `INDEPENDENT_POSITIONS`), and every tensor lies within its certificate given them; the positions' orthogonality,
     read by the precondition only under that assumption, holds. -/
-theorem absint_reduce_witness (asm : String → Prop) :
+theorem absint_reduce_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace WΩ) :
     certRun [reduceIn] [reduceNode] = some [.ok reduceIn, .ok reduceOut] ∧
       reduceOut.stated = statedOf "position_reduce" ∧ reduceOut.stated ≠ [] ∧
-      ∀ i (hi : i < 2), ConcE wA (fun _ => 1) asm gaussianEntries (reduceNet.dim i) (reduceNet.val i)
+      ∀ i (hi : i < 2), ConcE wA (fun _ => 1) asm S gaussianEntries (reduceNet.dim i) (reduceNet.val i)
         [.ok reduceIn, .ok reduceOut][i] := by
   have hrow := fun N : ℝ => gaussian_scaled_row (fun l : Fin ⌈N⌉₊ => ((0 : ℕ), (l : ℕ)))
     (fun l l' h => Fin.ext (by simpa using h)) 1
@@ -67,11 +70,11 @@ theorem absint_reduce_witness (asm : String → Prop) :
     simp only [show ∀ l : Fin ⌈N⌉₊, ∫ ω, ω (0, (l : ℕ)) ^ 2 ∂gaussianEntries = 1 from fun l => by
       simpa using (hrow N).2.2 l, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
     exact div_self (hceil N hN)
-  refine ⟨reduce_certRun, by decide, by simp [reduceOut], (absint_of_kinds (A := wA) (r := fun _ => 1) (asm := asm)
+  refine ⟨reduce_certRun, by decide, by simp [reduceOut], (absint_of_kinds (A := wA) (r := fun _ => 1) (asm := asm) (S := S)
     (fun _ => zero_le_one) gaussianEntries reduceNet [reduceNode] [reduceIn] _ reduce_certRun (fun i hi => ?_)
     (fun k hk => ?_) fun k hk => ?_).1⟩
   · obtain rfl : i = 0 := by simpa using hi
-    refine fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩
+    refine ⟨fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨lawHolds_unknown _ _ _ _ _, trivial⟩⟩
     · simp only [reduceNet, ms, Finset.sum_range]
       exact (integrable_finsetSum _ fun l _ => by simpa using ((hrow N).1 l).integrable_sq).div_const _
     · simp only [reduceIn, List.getElem_singleton, Option.some.injEq] at hl
@@ -82,7 +85,7 @@ theorem absint_reduce_witness (asm : String → Prop) :
     exact fun _ _ => rfl
   · obtain rfl : k = 0 := by simpa using hk
     refine ⟨_, positionReduce_kindSound reduceConsts, _, _, _, _, _, Mlp2.width 1, Mlp2.width (-1), rfl, rfl, rfl,
-      rfl, rfl, rfl, rfl, one_pos, by norm_num [reduceConsts], fun N _ j => by simpa [reduceNet] using (hrow N).1 j,
+      rfl, rfl, rfl, rfl, rfl, rfl, one_pos, by norm_num [reduceConsts], fun N _ j => by simpa [reduceNet] using (hrow N).1 j,
       fun _ N _ i p q hpq => by
         have h := (hrow N).2.1 p q hpq
         simp only [one_mul] at h
