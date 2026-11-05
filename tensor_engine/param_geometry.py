@@ -260,7 +260,7 @@ class ParamGeometry:
     assumption: the use count of the rank reading (`calculus.read_rank`). ``input_sets``: each use's (bound, base) on
     the distinct inputs it reads per step (`input_set.distinct_inputs`; None: some use's are unbounded), which caps
     that rank too. ``routed``: each use's share k / N of the positions selecting a routed member of a stack, (scale,
-    base value) from its route (`route.ROUTED_ATTRS`; None: not a routed member). ``base_*``: those counts at the
+    base value) from its route (`member_share`). ``base_*``: those counts at the
     trace's base build (None: unknown). ``norm``: its `ParamNorm` (None only for a geometry built by hand)."""
     fan_in: Mono
     fan_out: Mono
@@ -273,7 +273,7 @@ class ParamGeometry:
     base_fan_in: int | None = None
     base_fan_out: int | None = None
     base_uses: int | None = None
-    routed: tuple[tuple[Mono, Fraction] | None, ...] = ()
+    routed: tuple[tuple[Mono, Fraction] | tuple[None, None] | None, ...] = ()
 
     @property
     def read_fan_in(self) -> Mono:
@@ -317,15 +317,27 @@ def routed_share(count: int, constant: Fraction, what: str) -> int:
     return int(share)
 
 
-def use_terms(uses: Mono, base: int | None, routed: tuple[Mono | None, Fraction | None] | None):
-    """A use's per-step outer-product terms as (scale, base value): all ``uses`` for an unrouted use or a router (its
-    matrix spans the members), the share k / N selecting a routed member (``routed``, `ParamGeometry.routed`) of
-    them. None: a member whose share is not recorded."""
+UNRECORDED = (None, None)       # the share of a routed member whose route recorded no exposure
+
+
+def member_share(op) -> tuple[Mono, Fraction] | tuple[None, None] | None:
+    """A use's share k / N of the positions selecting it as (scale, constant) (`route.ROUTED_ATTRS`): None for a use
+    that is not a routed member (a router's matrix spans the members), `UNRECORDED` for one without its exposure."""
+    if op.attrs.get("support_over") not in op.param.group_dims:
+        return None
+    share = (op.attrs.get("exposure_scale"), op.attrs.get("exposure_constant"))
+    return UNRECORDED if None in share else share
+
+
+def use_terms(uses: Mono, base: int | None, routed: tuple[Mono, Fraction] | tuple[None, None] | None):
+    """A use's per-step outer-product terms as (scale, base value): all ``uses`` for a use that is not a routed member,
+    the share k / N selecting a routed member (``routed``, `member_share`) of them. None: a member whose share is
+    `UNRECORDED`."""
     if routed is None:
         return uses, base
-    scale, constant = routed
-    if scale is None or constant is None:
+    if routed == UNRECORDED:
         return None
+    scale, constant = routed
     return uses + scale, None if base is None else routed_share(base, constant, "a routed member's terms per step")
 
 
@@ -364,11 +376,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                 "must not shrink along any axis"
             )
         counts.setdefault(op.param.name, []).append((count, graph.base_uses.get(op.output.name)))
-        # a member of a stacked parameter: its matrix sums over the positions selecting it; one spanning the members
-        # (a router) over all of them
-        member = op.attrs.get("support_over") in op.param.group_dims
-        routed.setdefault(op.param.name, []).append(
-            (op.attrs.get("exposure_scale"), op.attrs.get("exposure_constant")) if member else None)
+        routed.setdefault(op.param.name, []).append(member_share(op))
         matrix_use = of(op).applies_matrix and len(op.inputs) == 1
         inputs.setdefault(op.param.name, []).append(use_bound(op, distinct) if matrix_use else None)
         # a weight matrix applied in its stored orientation (`Primitive.applies_matrix` / `param_transposed`)

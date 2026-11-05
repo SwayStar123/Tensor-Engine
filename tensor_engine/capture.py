@@ -5,7 +5,7 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .assumptions import Choice, Stated
+from .assumptions import Choice, ExactRank, Stated
 from .claims.capture import CAPTURE_DESCENT, CAPTURE_FRAME, LEDGER_BOUND, LINEAR_MEAN_DECOMPOSITION, TIED_COHERENCE
 from .errors import DerivationError
 from .exponents import ONE, Mono
@@ -240,8 +240,12 @@ def _trained_param_scales(d) -> dict[str, Mono]:
     return {name: scale for name, scale in trained.items() if scale is not None}
 
 
-def _rank(cap: Mono | None, g: ParamGeometry) -> tuple[Mono, Mono] | None:
+def _rank(cap: Mono | ExactRank | None, g: ParamGeometry) -> tuple[Mono, Mono] | None:
+    """(rank, own-input frame) by exponents; None where they are not ordered along every ray, or a read rank exceeds a
+    fan's exponent along an axis (the frame of such a base regime is not derived)."""
     fi, fo = g.read_fan_in, g.fan_out
+    if isinstance(cap, ExactRank):          # below both fans: an outer-product term, its own frame
+        return (cap.r, cap.r) if cap.r.le(fi) and cap.r.le(fo) else None
     own = fi if cap is None or fi.le(cap) else cap if cap.le(fi) else None
     if own is None or not (own.le(fo) or fo.le(own)):
         return None
@@ -397,8 +401,9 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None],
                 Outcome.UNDETERMINED, "a transposed or non-matrix use reads the stored matrix from its other side")
         elif ranks is None:
             own = population = persistence = Obligation(
-                Outcome.UNDETERMINED, "rank, fan-in and fan-out are not ordered along every scaling ray: project the "
-                                      "graph onto one (Graph.along)")
+                Outcome.UNDETERMINED, "rank, fan-in and fan-out are not ordered along every scaling ray (project the "
+                                      "graph onto one, Graph.along), or a read rank exceeds a fan's exponent along "
+                                      "an axis")
         else:
             r, frame = ranks
             flat, kept = transform.structure == Structure.FLAT, transform.keeps_row_space
@@ -406,7 +411,9 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None],
             own = _capture(frame, r, law, null, flat, kept, OWN_FRAME_GAP, single_plain_linear_use)
             population = _capture(g.read_fan_in, r, law, null, flat, kept, DICTIONARY_GAP, single_plain_linear_use)
             # the own inputs span literally only at R >= fan_in: "full" by definition, else a strict exponent order
-            spans = transform.cap is None or g.read_fan_in.strictly_below(transform.cap)
+            # (a read rank here is an outer-product term at most fan_in: it does not span)
+            spans = transform.cap is None or (not isinstance(transform.cap, ExactRank)
+                                              and g.read_fan_in.strictly_below(transform.cap))
             persistence = _persistence(law, drift, spans, transform.momentum_filter(BETAS),
                                        transform.zero_state_term(BETAS))
         if name not in depth:

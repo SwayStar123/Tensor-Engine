@@ -258,14 +258,18 @@ def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
     """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps, action 'flat' with cap R = hard uses per step read at the base
     (`calculus.read_rank`, claims.BALANCED_DIAGONAL): with O(1) uses below the fans it is aligned (lr as Adam's); with
     uses ~ width the hidden matrix is diluted to fan_in - min(fans)/2 (as Adam's sign), but a matrix with a fixed fan
-    is not diluted at all (the readout keeps n^-1 where Adam's sign drops to n^-1/2)."""
+    is not diluted at all (the readout keeps n^-1 where Adam's sign drops to n^-1/2): R = 16 at the base, above the
+    fixed fan-out (8), which is the readout's reading (below it, R ~ width would be its rank up to their meeting), and
+    below the input set (32, the one-hot input's vocab)."""
+    def counted_above_out(graph):
+        return with_base_counts(graph, {"in": 32, "hidden": 64, "out": 8}, 16)
     assert Balanced().cap is None and Balanced().rank == "full" and BALANCED_FLAT_SPECTRUM in Balanced().assumes
     assert Balanced(rank="one").assumes == (DENSE_RANK_ONE_FACTOR,) and Balanced(rank="full").cap is None
     one_pass = Balanced(rank="one", iterations=1)      # the sign fact is proved for three normalisations or more
     assert one_pass.structure == Structure.FLAT and one_pass.assumes == (BALANCED_FLAT_SPECTRUM,)
     assert Balanced(tau=0, iterations=1).one_use_direction is None
     for pos in (ONE, n):
-        graph = counted(mlp(pos))
+        graph = counted_above_out(mlp(pos))
         rules = parameterize(derive_for(graph, BALANCED), BALANCED)
         assert all(r.eps is None for r in rules.values())
         b, adam = lrs(graph, BALANCED), lrs(graph, ADAM)
@@ -273,8 +277,9 @@ def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
         assert b["W_h1"] == adam["W_h1"]
     assert lrs(mlp(n), ADAM)["W_out"] == n * F(-1, 2)
     # The hard use count is the same cap as an explicit rank, while a different P_eff does not affect it.
-    assert lrs(counted(mlp(n)), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=n)))
-    assert lrs(counted(mlp(positions=n * 2, uses=n)), BALANCED) == lrs(counted(mlp(n)), BALANCED)
+    assert lrs(counted_above_out(mlp(n)), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=n)))
+    assert (lrs(counted_above_out(mlp(positions=n * 2, uses=n)), BALANCED)
+            == lrs(counted_above_out(mlp(n)), BALANCED))
     assert lrs(counted(mlp()), BALANCED) == lrs(mlp(), Chain(Balanced(rank="one")))
 
 
@@ -586,7 +591,7 @@ def test_post_moment_rules_and_settings():
     rank = Mono.of(seq=1)
     assert PostSecondMoment(Orthogonal(rank=rank), "rows").cap == rank
     assert PostSecondMoment(Orthogonal(rank=rank), "rows").structure == "flat"
-    with pytest.raises(ValueError, match="rank-capped"):
+    with pytest.raises(ValueError, match="flat update below full rank"):
         PostSecondMoment(Orthogonal(rank=rank), "entry")
     with pytest.raises(ValueError, match="no rank cap"):
         SignOrthogonal(rank=rank)

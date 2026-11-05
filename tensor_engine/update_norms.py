@@ -586,8 +586,8 @@ class PostSecondMoment(Wrapper):
                              "block's")
         if (self.block is SecondMoment.ENTRY and not self.inner.unresolved_rank
                 and self.inner.structure == Structure.FLAT and self.inner.cap is not None):
-            raise ValueError(f"PostSecondMoment of {self.inner.name} with rank cap {self.inner.cap}: an entrywise "
-                             "division of a rank-capped flat update is not derived")
+            raise ValueError(f"PostSecondMoment of {self.inner.name} with rank {self.inner.cap}: an entrywise "
+                             "division of a flat update below full rank is not derived")
 
     @property
     def name(self):

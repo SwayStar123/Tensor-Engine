@@ -30,8 +30,8 @@ from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from .assumptions import (ROUTED_SIGN_COHERENCE, TESTED_USE_NONCANCELLATION, VALUE_CHANGE_COHERENCE,
-                          Assumptions, Choice, Coherence, GradientScale, Propagation, Stated, Structure, coherence,
-                          declared_positions)
+                          Assumptions, Choice, Coherence, ExactRank, GradientScale, Propagation, Stated, Structure,
+                          coherence, declared_positions)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
@@ -252,12 +252,14 @@ def value_change_stated(size: Mono, a: Assumptions) -> tuple[Stated, ...]:
     return (VALUE_CHANGE_COHERENCE,) if beats else ()
 
 
-def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE, rank: Mono | None = None) -> list[Mono]:
+def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE,
+                 rank: Mono | ExactRank | None = None) -> list[Mono]:
     """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input (terms of a max).
 
     "flat" (flat spectrum over r = min(rank, fi, fo) directions; Muon, whose rank is that of the gradient it
         orthogonalises, ``rank`` = R, e.g. ~ the positions per step; None: R >= every fan): ||dW||_op =
-        sqrt(fi fo / r), gain = fi - r/2 = max(fi - min(fi, fo)/2, fi - R/2). R = 1 is the aligned gain fi.
+        sqrt(fi fo / r), gain = fi - r/2 = max(fi - min(fi, fo)/2, fi - R/2). R = 1 is the aligned gain fi. An
+        `ExactRank` is r itself: fi - r/2.
     Otherwise dW @ x is a sum over fan-in (`sum_gains`):
     "aligned" (rank one, built from past inputs): gain fi (LLN), the muP assumption.
     "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each
@@ -266,6 +268,8 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
         checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
+    if how == Structure.FLAT and isinstance(rank, ExactRank):      # claims.FLAT_UPDATE_ACTION at rank r
+        return _present_terms(FLAT_UPDATE_ACTION, (0,), update=ONE, fan_in=fi, rank=rank.r, x=ONE)
     if how == Structure.FLAT:            # claims.FLAT_UPDATE_ACTION: rank min(rank cap, fi, fo), one term per cap
         return _prune(_present(FLAT_UPDATE_ACTION, update=ONE, fan_in=fi, rank=fi.min(fo), cap=rank, x=ONE))
     if how == Structure.ALIGNED:         # claims.ALIGNED_UPDATE_ACTION
@@ -311,8 +315,8 @@ def param_structure(op: Op, a: Assumptions) -> Structure | str:
     return dict(a.structures).get(op.param.name, a.update_alignment)
 
 
-def update_rank(op: Op, a: Assumptions) -> Mono | None:
-    """Cap R on the rank of op's parameter's "flat" updates (None: R >= every fan)."""
+def update_rank(op: Op, a: Assumptions) -> Mono | ExactRank | None:
+    """Cap R on the rank of op's parameter's "flat" updates, or the rank itself (`ExactRank`); None: R >= every fan."""
     return dict(a.update_ranks).get(op.param.name)
 
 

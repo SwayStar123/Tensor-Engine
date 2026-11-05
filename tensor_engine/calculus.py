@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Callable
 import numpy as np
 
 from .assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
-                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, Stated, Structure)
+                          CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice, ExactRank, Stated, Structure)
 from .capture import Law
 from .crossover import BaseCount, Crossover
 from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
@@ -54,7 +54,8 @@ from .exponents import ONE, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
 from .newton_schulz import NEWTON_SCHULZ_LINEAR_GAIN, NEWTON_SCHULZ_STEPS
-from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector, use_terms
+from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
+                             use_terms)
 from .unit_ball import UnitBall
 
 if TYPE_CHECKING:
@@ -82,7 +83,9 @@ class Optimizer:
         return None
 
     def with_settings(self, **settings) -> Optimizer:
-        """This optimizer with ``settings`` reaching every transform it runs (`calculus.with_settings`)."""
+        """This optimizer with ``settings`` reaching every transform it runs (`calculus.with_settings`): e.g. a preset
+        with ``rank="auto"``, its rank read at the declared base counts (a conformance measurement's) instead of its
+        default "full"."""
         raise NotImplementedError
 
     def structure_for(self, param, geometry: ParamGeometry) -> str:
@@ -1212,17 +1215,19 @@ RANK_ONE_GRADIENT = Stated(
 
 
 def _checked_rank(owner: str, rank, block=None):
-    """``rank`` with a Mono equal to ONE read as "one"; rejects other than "full", "one", "auto" or a Mono no axis
-    shrinks (a rank is at least 1), and "auto" with a ``block`` (its fans have no base size to read the rank at)."""
-    if rank == "auto" and block is not None:
-        raise ValueError(f"{owner} rank 'auto' with block {block}: a block's rank is min(R, b_in, b_out) over the "
+    """``rank`` with a Mono or `ExactRank` equal to ONE read as "one"; rejects other than "full", "one", "auto", a Mono
+    or `ExactRank` no axis shrinks (a rank is at least 1), and "auto" or an `ExactRank` with a ``block`` (its fans have
+    no base size to read the rank at)."""
+    if (rank == "auto" or isinstance(rank, ExactRank)) and block is not None:
+        raise ValueError(f"{owner} rank {rank!r} with block {block}: a block's rank is min(R, b_in, b_out) over the "
                          "block's fans, which have no base size to read it at; give the rank")
-    if isinstance(rank, Mono):
-        if not ONE.le(rank):
+    value = rank.r if isinstance(rank, ExactRank) else rank
+    if isinstance(value, Mono):
+        if not ONE.le(value):
             raise ValueError(f"{owner} rank {rank}: a rank cannot shrink along an axis (exponents >= 0)")
-        return "one" if rank == ONE else rank
+        return "one" if value == ONE else rank
     if rank not in ("full", "one", "auto"):
-        raise ValueError(f"{owner} rank {rank!r}: 'full', 'one', 'auto' or a Mono")
+        raise ValueError(f"{owner} rank {rank!r}: 'full', 'one', 'auto', a Mono or an ExactRank")
     return rank
 
 
@@ -1230,89 +1235,111 @@ RANK_READING = Stated(
     "rank reading",
     "rank='auto' reads the gradient's rank r = min(R, b_in, b_out) at the base build: R the parameter's outer-product "
     "terms per step summed over its uses (a routed member's: the share k / N selecting it), capped by the distinct "
-    "inputs they read (a vocab smaller than the width), b_in, b_out its read fans; the regime of the smallest term "
-    "there is derived. Past a crossover (`Derivation.crossovers`) another term is the smallest and its regime's "
-    "exponents apply: the derived ones do not transfer across it. Exponents and crossover ratios are read at step one "
-    "(one lag); past it the momentum history lifts R by the lag count (`LAG_LIFT`), the R term's constant.")
+    "inputs they read (a vocab smaller than the width), b_in, b_out its read fans. r is the term smallest there, with "
+    "its exponents (`ExactRank`: not re-minned with the fans by exponents). Past a crossover (`Derivation.crossovers`) "
+    "another term is the smallest and its regime's exponents apply: the derived ones do not transfer across it. Read "
+    "at step one (one lag); past it the momentum history lifts R (`LAG_LIFT`).")
 
 LAG_LIFT = Stated(
     "lag lift",
-    "Past step one the rank-dependent map acts on a filtered history whose lags bring fresh directions: its update is "
-    "sum_k a_k U_k V_k^T over lag k's R directions, a_k the outermost transform's per-lag amplitude "
-    "(`Transform.lag_response`, from its declared filter and map), so the R term is L(R) R with "
-    "L = sum_k a_k^2 / a_0(1)^2 (`lag_count`, stationary); the input-set cap is not lifted (every lag reads the same "
-    "inputs). Step one reads R exactly (L(1) = 1): its crossings bound a measurement of step 1. A measurement of a "
-    "later step, or of the change through it, is bounded per side by the more conservative of the step-one and the "
-    "lifted crossings (the lift can also add one: R below a fan at the base but L R above it): with the stationary L "
-    "this covers steps 2 to k where the partial L_t lies between L(1) and the stationary L (Muon's do, though not "
-    "monotonically: tests/test_lag_count.py), and a change through k includes step 1 (`Crossover.regime`, `applies`). A "
-    "crossing's constant is the L it was computed at (1 at step one), its counts unlifted. L depends on R (Muon's "
-    "quintic reads 1 / sqrt(R)) and L(R) R is not monotone, so along an axis R grows on the lifted term's meetings "
-    "are bracketed on a grid of 2^(1/8) in the ratio up to R = 2^40 and refined by bisection (two meetings within "
-    "one grid step are missed); past 2^40 L is taken settled at its value there and the meeting is in closed form. "
-    "The stationary sum spans many lags, so the fresh-lag premise holds only while L R is below the term it is "
-    "compared with: a lifted crossing is where the lifted history first fills that term, the end of the premise. L is "
-    "undetermined where the outermost transform declares no per-lag response: Shampoo (its filters are the param "
-    "group's betas, unknown at derivation), SOAP, Sinkhorn, Sign(M), grafts, Dual in a max of uses, and every wrapper "
-    "but UnitRMS by shape; past step one its crossovers are then step one's read at 1 (`UNIT_CROSSOVER_CONSTANT`), a "
-    "crossing the lift would add unknown. The betas move along batch and duration with non-fixed memory, which "
-    "`sde.parameter_schedules` refuses for a counted rank.")
+    "Past step one the rank-dependent map acts on a filtered history whose lags bring fresh directions: the R term is "
+    "L(R) R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes (`Transform.lag_response`; "
+    "stationary, `lag_count`), L = 1 at step one. Premises: the lags' directions stay fresh while L R is below the "
+    "term it is compared with (a lifted crossing ends it); the stationary L bounds steps 2 to k where the partial L_t "
+    "lies between 1 and it; the input-set cap is not lifted (`INPUT_SET_HELD`). Where the outermost transform declares "
+    "no per-lag response L is undetermined, taken >= 1 (the history only adds directions): crossings past step one "
+    "are then step one's, except a smallest R's, which are unknown there.")
+
+INPUT_SET_HELD = Stated(
+    "input set held across lags",
+    "Past step one the distinct-input cap V is not lifted: every lag of the momentum history is read as drawing on "
+    "the same V input vectors. Exact for a raw lookup's rows; an approximation where the inputs depend on trained "
+    "parameters (tanh(W E[tok])), whose values drift across the momentum window and can span more than V directions. "
+    "Stated where V is the smallest term past step one.")
 
 
 @dataclass(frozen=True)
 class RankCrossing:
     """Along ``axis`` the derived rank exponent ``derived`` holds only ``holds`` ("below" / "above") ``ratio`` times the
-    base, where the terms ``counts`` meet; on the other side the rank grows with exponent ``other``."""
+    base (None: unknown), where the terms ``counts`` meet; on the other side the rank grows with exponent ``other``."""
     axis: str
     holds: str
     derived: Fraction
     other: Fraction
-    ratio: float
+    ratio: float | None
     counts: tuple[BaseCount, ...]
 
 
 @dataclass(frozen=True)
 class RankReading:
-    """`read_rank`'s result: ``rank`` "full" (a fan is the smallest term at the base), "one" or a Mono (R is);
-    ``base``: r at the base build; ``crossings``: where its exponents stop holding at step one; ``stated``: what the
-    reading rests on; ``lifted_by``: the transform whose `lag_response` lifts R past step one (`LAG_LIFT`);
-    ``terms``: the min's terms (R first); ``derived``: the rank exponent along each axis."""
-    rank: str | Mono
+    """`read_rank`'s result: ``rank`` "full", "one" or an `ExactRank`; ``base``: r at the base build; ``chosen``: the
+    term r is there; ``crossings``: where its exponents stop holding at step one; ``premises``: what the reading rests
+    on (`stated`); ``lifted_by``: the transform whose `lag_response` lifts R past step one (`LAG_LIFT`); ``terms``:
+    the min's terms (R first); ``derived``: the rank exponent along each axis."""
+    rank: str | ExactRank
     base: int
+    chosen: BaseCount
     crossings: tuple[RankCrossing, ...]
-    stated: tuple[Stated, ...]
+    premises: tuple[Stated, ...]
     lifted_by: Transform
     terms: tuple[BaseCount, ...]
     derived: tuple[tuple[str, Fraction], ...]
 
-    def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
-        """The crossings as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives"), per
-        axis and side. Step one's (constant 1, exact: L(1) = 1) bound step 1; past it, the more conservative of those
-        and the lifted ones (`_lifted_crossings`, constant the L they were computed at where R is one of their terms);
-        one crossover of regime "any" where the two coincide. Where L is undetermined the past-step-one ones are step
-        one's read at 1 (constant None): not a bound, since the lift moves a below crossing earlier and may
-        add one, by an unknown amount; fan-fan crossings too, as their reach depends on the lifted R."""
+    @functools.cached_property
+    def bounds(self) -> tuple[tuple[RankCrossing, float | None, str], ...]:
+        """(crossing, constant, regime) per axis and side: step one's (constant 1, exact: L(1) = 1) bound step 1; past
+        it the more conservative of those and the lifted ones (`_lifted_crossings`, constant the L at it where R is
+        one of its terms; `_unknown_lift` where L is undetermined), an unknown ratio the most conservative; one of
+        regime "any" where the two coincide."""
         undetermined = self.lifted_by.lag_response(1, self.terms[0].base) is None
         out = []
         for axis, derived in self.derived:
-            at_one = [c for c in self.crossings if c.axis == axis]
-            lifted = () if undetermined else _lifted_crossings(axis, derived, self.terms, self.lifted_by)
-            for holds, pick in (("above", max), ("below", min)):
-                ones = [(c, 1.0) for c in at_one if c.holds == holds]
-                pasts = ([(c, None) for c, _ in ones] if undetermined
-                         else ones + [pair for pair in lifted if pair[0].holds == holds])
-                one = pick(ones, key=lambda pair: pair[0].ratio) if ones else None
-                past = pick(pasts, key=lambda pair: pair[0].ratio) if pasts else None
-                regimes = ([(one, "any")] if one is not None and one == past else
-                           [(pair, regime) for pair, regime in ((one, "step one"), (past, "past step one"))
-                            if pair is not None])
-                out += [Crossover(tensor, "delta", axis, RANK_READING.name, "alternatives", c.derived, c.other,
-                                  c.counts, c.ratio, 1, constant, (), True, self.stated, holds, regime)
-                        for (c, constant), regime in regimes]
+            ones = [(c, 1.0) for c in self.crossings if c.axis == axis]
+            if undetermined:
+                later = self._unknown_lift(axis, derived) if self.chosen == self.terms[0] else ones
+            else:
+                later = ones + list(_lifted_crossings(axis, derived, self.terms, self.lifted_by))
+            for holds, pick, unknown in (("above", max, math.inf), ("below", min, -math.inf)):
+                def ratio(pair):
+                    return unknown if pair[0].ratio is None else pair[0].ratio
+                one = pick((pair for pair in ones if pair[0].holds == holds), key=ratio, default=None)
+                past = pick((pair for pair in later if pair[0].holds == holds), key=ratio, default=None)
+                out += ([(*one, "any")] if one is not None and one == past else
+                        [(*pair, regime) for pair, regime in ((one, "step one"), (past, "past step one"))
+                         if pair is not None])
         return tuple(out)
+
+    def _unknown_lift(self, axis: str, derived: Fraction) -> list[tuple[RankCrossing, float | None]]:
+        """Past step one, R the smallest term and L undetermined (>= 1): R's meeting with a term of smaller exponent comes
+        earlier, and L R may pass the next-smallest term at the base, which r then follows until R overtakes it again
+        where that term grows faster; both at an unknown ratio and constant."""
+        uses, others = self.terms[0], self.terms[1:]
+        out = [(dataclasses.replace(c, ratio=None), None) for c in self.crossings if c.axis == axis]
+        nearest = min(others, key=lambda term: (term.base, term.size.get(axis)))
+        if nearest.size.get(axis) > derived:
+            out.append((RankCrossing(axis, "above", derived, nearest.size.get(axis), None, (nearest, uses)), None))
+        return out
+
+    @property
+    def stated(self) -> tuple[Stated, ...]:
+        """Its premises, with `INPUT_SET_HELD` where the input set is the smallest term past step one."""
+        past = [self.chosen, *(count for c, _, regime in self.bounds if regime != "step one" for count in c.counts)]
+        return self.premises + ((INPUT_SET_HELD,) if any(count.input == "input_set" for count in past) else ())
+
+    def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
+        """The `bounds` as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives")."""
+        stated = self.stated
+        return tuple(Crossover(tensor, "delta", c.axis, RANK_READING.name, "alternatives", c.derived, c.other,
+                               c.counts, c.ratio, 1, constant, (), True, stated, c.holds, regime)
+                     for c, constant, regime in self.bounds)
 
 
 _SETTLED = 2.0 ** 40        # the R past which a lag lift is taken settled at its value there (`_lifted_crossings`)
+
+
+def _meeting(a: BaseCount, b: BaseCount, axis: str) -> float:
+    """The ratio along ``axis`` where ``a`` meets ``b`` (their exponents differ)."""
+    return (b.base / a.base) ** (1 / float(a.size.get(axis) - b.size.get(axis)))
 
 
 @functools.lru_cache(maxsize=None)
@@ -1321,8 +1348,11 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     """The crossings along ``axis`` (ratios >= 1) bounding where ``derived`` is the exponent of the min of ``terms``
     with R (the first) lifted to L(R) R by ``transform`` (`LAG_LIFT`), each with its constant: the L at it where R is
     one of its terms, else 1. The min's term changes only where two terms meet: the fixed terms' meetings in closed
-    form, the lifted R's with each fixed term bracketed and bisected; between meetings the min term is the one at the
-    midpoint. The first stretch of ``derived`` ends in a "below" crossing, the last starts with an "above" one."""
+    form (`_meeting`), the lifted R's with each fixed term bracketed and bisected; between meetings the min term is the
+    one at the midpoint. The first stretch of ``derived`` ends in a "below" crossing, the last starts with an "above"
+    one. L depends on R (Muon's quintic reads 1 / sqrt(R)) and L(R) R is not monotone, so along an axis R grows on, the
+    lifted meetings are bracketed on a grid of 2^(1/8) in the ratio up to R = `_SETTLED` (two meetings within one grid
+    step are missed); past it L is taken settled at its value there and the meeting is in closed form."""
     uses, others = terms[0], terms[1:]
     e_r = float(uses.size.get(axis))
     if e_r < 0:
@@ -1337,12 +1367,11 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
         own = math.log(term.base) + float(term.size.get(axis)) * s
         return own + math.log(lift(s)) if term is uses else own
 
-    meetings = {0.0: 1.0}           # log ratio -> ratio, the fixed terms' as `_crossings` computes them
+    meetings = {0.0: 1.0}           # log ratio -> ratio
     for i, a in enumerate(others):
         for b in others[i + 1:]:
             if a.size.get(axis) != b.size.get(axis):
-                term, c = (a, b) if a.size.get(axis) > b.size.get(axis) else (b, a)
-                ratio = (c.base / term.base) ** (1 / float(term.size.get(axis) - c.size.get(axis)))
+                ratio = _meeting(a, b, axis)
                 meetings[math.log(ratio)] = ratio
     step = math.log(2) / 8
     for other in others:
@@ -1376,9 +1405,9 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
         other = Fraction((after if side == "below" else before).size.get(axis))
         c = RankCrossing(axis, side, derived, other, meetings[points[i]], (before, after))
         return c, lift(points[i]) if uses in c.counts else 1.0
-    if not any(holds):
-        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), 1.0, (mins[0],)),
-                 lift(0.0) if mins[0] is uses else 1.0),)
+    if not any(holds):          # the lift moved the base's min off the derived term: it holds nowhere
+        counts = tuple(dict.fromkeys((mins[0], uses)))
+        return ((RankCrossing(axis, "below", derived, Fraction(mins[0].size.get(axis)), 1.0, counts), lift(0.0)),)
     out = []
     first = holds.index(True)
     end = next((i for i in range(first, len(holds)) if not holds[i]), None)
@@ -1395,42 +1424,34 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
 def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
     """The gradient's rank r = min(R, b_in, b_out) read at the base build (`RANK_READING`): R the use count and the
     distinct-input cap, b_in / b_out the read fans; ``lifted_by``: the transform whose `lag_response` lifts R past
-    step one (`LAG_LIFT`). The term smallest at the base (ties: the smallest exponent along the axis, then R; refused
-    where no tied term is smallest along every axis) gives the reading: a fan "full" (r = min(b_in, b_out) by
-    exponents), R its Mono (`counted_rank` takes its min with the fans). Along each axis r follows the smallest term,
-    its exponent falling at each meeting; the crossings bound the stretch on which it has the derived exponent."""
-    uses, stated = _outer_products(geometry)
-    terms = [(uses, True),
-             (BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in), False),
-             (BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out), False)]
+    step one (`LAG_LIFT`). r is the term smallest at the base (tied: the one smallest along every axis, R first;
+    refused where none is), with its exponents: "one" if it is fixed, "full" if it is a fan equal to the fans'
+    exponent-wise min, else an `ExactRank` of its size. Along each axis it holds until a term of smaller exponent meets
+    it (`_crossings`)."""
+    uses, premises = _outer_products(geometry)
+    terms = [uses, BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in),
+             BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out)]
     if (input_set := geometry.input_set) is not None:
-        terms.append((BaseCount("input_set", "distinct inputs per step (summed over its uses)", *input_set), True))
-    unknown = [count.what for count, _ in terms if count.base is None]
+        terms.append(BaseCount("input_set", "distinct inputs per step (summed over its uses)", *input_set))
+    unknown = [count.what for count in terms if count.base is None]
     if unknown:
         raise ValueError(f"rank 'auto': unknown base {'; '.join(unknown)} (declare base sizes and base_uses, or "
                          "trace the model)")
-    base = min(count.base for count, _ in terms)
-    tied = [term for term in terms if term[0].base == base]
-    axes = sorted({axis for count, _ in terms for axis in count.size.axes})
-    chosen = {axis: min(tied, key=lambda term: (term[0].size.get(axis), not term[1])) for axis in axes}
-    if not any(all(count.size.get(axis) == chosen[axis][0].size.get(axis) for axis in axes) for count, _ in tied):
-        raise ValueError(f"rank 'auto': {', '.join(count.what for count, _ in tied)} tie at the base ({base}) and none "
+    base = min(count.base for count in terms)
+    tied = [count for count in terms if count.base == base]
+    axes = sorted({axis for count in terms for axis in count.size.axes})
+    smallest = [count for count in tied if all(count.size.get(axis) <= other.size.get(axis)
+                                               for other in tied for axis in axes)]
+    if not smallest:
+        raise ValueError(f"rank 'auto': {', '.join(count.what for count in tied)} tie at the base ({base}) and none "
                          "is the smallest along every axis, so no one regime holds on a joint ray; project the graph "
                          "onto a scaling ray with Graph.along")
-    if any(counted for _, counted in chosen.values()) or (not axes and any(counted for _, counted in tied)):
-        rank = _checked_rank("read", Mono.from_dict({axis: (c.size.get(axis) if counted else
-                                                            min(t.size.get(axis) for t, r in terms if not r))
-                                                     for axis, (c, counted) in chosen.items()}))
-    else:
-        rank = "full"
-    cap = _rank_cap(rank)
-    crossings, derived = [], []
-    for axis in axes:
-        fans = (geometry.read_fan_in.get(axis), geometry.fan_out.get(axis))     # `counted_rank` along the axis
-        derived.append((axis, min(fans) if cap is None else min(*fans, cap.get(axis))))
-        crossings += _crossings(axis, derived[-1][1], chosen[axis][0], [count for count, _ in terms])
-    return RankReading(rank, base, tuple(crossings), (*stated, LAG_LIFT), lifted_by,
-                       tuple(count for count, _ in terms), tuple(derived))
+    chosen = next((count for count in smallest if count.input in ("uses", "input_set")), smallest[0])
+    fan = chosen.input in ("fan_in", "fan_out") and chosen.size == geometry.read_fan_in.min(geometry.fan_out)
+    rank = "full" if fan else _checked_rank("read", ExactRank(chosen.size))
+    derived = tuple((axis, chosen.size.get(axis)) for axis in axes)
+    crossings = tuple(c for axis in axes for c in _crossings(axis, chosen, terms))
+    return RankReading(rank, base, chosen, crossings, (*premises, LAG_LIFT), lifted_by, tuple(terms), derived)
 
 
 @functools.lru_cache(maxsize=None)
@@ -1462,10 +1483,10 @@ def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, .
         return BaseCount("uses", what, geometry.uses, geometry.base_uses), (RANK_READING,)
     if len(shares) > 1 or None in geometry.routed:
         raise ValueError(f"rank 'auto': the uses select it at different routed shares {geometry.routed}; give the rank")
-    ((scale, constant),) = shares
-    if scale is None or constant is None:
+    (share,) = shares
+    if share == UNRECORDED:
         raise ValueError("rank 'auto': a routed member's share k / N is not recorded (no route exposure); give the rank")
-    size, base = use_terms(geometry.uses, geometry.base_uses, (scale, constant))
+    size, base = use_terms(geometry.uses, geometry.base_uses, share)
     if not ONE.le(size):
         raise ValueError(f"rank 'auto': a routed member's terms per step {size} (k / N of its uses {geometry.uses}) "
                          "shrink along an axis, below one per step past some size; give the rank")
@@ -1473,43 +1494,28 @@ def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, .
             (RANK_READING, BALANCED_EXPOSURE))
 
 
-def _crossings(axis: str, derived: Fraction, first: BaseCount, counts: list[BaseCount]) -> list[RankCrossing]:
-    """Along ``axis`` from ``first`` (the smallest term at the base), r = min of ``counts`` follows a term until one of
-    smaller exponent meets it: the stretch of exponent ``derived`` is bounded by an "above" crossing at its start
-    (past the base) and a "below" one at its end; a ``derived`` on no stretch holds nowhere past the base (ratio 1)."""
-    path = [(1.0, first)]           # (ratio to the base where the term starts to be the min, the term)
-    while True:
-        term = path[-1][1]
-        meets = [((c.base / term.base) ** (1 / float(term.size.get(axis) - c.size.get(axis))), c.size.get(axis), c)
-                 for c in counts if c.size.get(axis) < term.size.get(axis)]
-        if not meets:
-            break
-        at, _, nxt = min(meets, key=lambda m: m[:2])
-        path.append((at, nxt))
-    exponents = [term.size.get(axis) for _, term in path]
-    if derived not in exponents:
-        return [RankCrossing(axis, "below", derived, exponents[0], 1.0, (first,))]
-    k = exponents.index(derived)
-    out = []
-    if k > 0:
-        out.append(RankCrossing(axis, "above", derived, exponents[k - 1], path[k][0],
-                                (path[k - 1][1], path[k][1])))
-    if k + 1 < len(path):
-        out.append(RankCrossing(axis, "below", derived, exponents[k + 1], path[k + 1][0],
-                                (path[k][1], path[k + 1][1])))
-    return out
+def _crossings(axis: str, first: BaseCount, terms: list[BaseCount]) -> list[RankCrossing]:
+    """Along ``axis`` r = min of ``terms`` is ``first`` (the smallest at the base) until the first term of smaller
+    exponent meets it (`_meeting`): a "below" crossing there; none where no term grows slower."""
+    meets = [(_meeting(first, c, axis), c.size.get(axis), c) for c in terms if c.size.get(axis) < first.size.get(axis)]
+    if not meets:
+        return []
+    ratio, other, nxt = min(meets, key=lambda m: m[:2])
+    return [RankCrossing(axis, "below", first.size.get(axis), other, ratio, (first, nxt))]
 
 
-def _rank_cap(rank) -> Mono | None:
-    """R as an exponent; None for "full" (R >= every fan). An unresolved "auto" has none: it is read off a
-    parameter's geometry first (`Transform.resolved`)."""
+def _rank_cap(rank) -> Mono | ExactRank | None:
+    """R as an exponent, or the rank itself (an `ExactRank`); None for "full" (R >= every fan). An unresolved "auto"
+    has none: it is read off a parameter's geometry first (`Transform.resolved`)."""
     if rank == "auto":
         raise ValueError("rank 'auto' is unresolved: it is read off a parameter's geometry (`Transform.resolved`)")
     return None if rank == "full" else ONE if rank == "one" else rank
 
 
-def counted_rank(cap: Mono | None, b_in: Mono, b_out: Mono) -> Mono:
-    """r = min(R, b_in, b_out) as an exponent (``cap``: R; None: R >= every fan)."""
+def counted_rank(cap: Mono | ExactRank | None, b_in: Mono, b_out: Mono) -> Mono:
+    """r = min(R, b_in, b_out) as an exponent (``cap``: R; None: R >= every fan); an `ExactRank` is r itself."""
+    if isinstance(cap, ExactRank):
+        return cap.r
     return b_in.min(b_out) if cap is None else b_in.min(b_out).min(cap)
 
 POST_FILTER_NORMALISATION_MEMORY = Stated(
@@ -1600,8 +1606,8 @@ class Orthogonal(Transform):
     directions, R the gradient's rank per step (at most its hard outer-product terms). Damping normalises G by
     ||G||_F + eps; vectors run Adam.
     ``rank``: R. "full" (default): R >= every fan; "one": R = 1 (O(1) examples a step; the Tensor Programs limit); a
-    Mono: R grows like it; "auto": read off the graph (`read_rank`). Its momentum history lifts R by the lag count
-    (`LAG_LIFT`: the lags its quintic lifts).
+    Mono: R grows like it; "auto": read off the graph (`read_rank`: "full", "one" or r itself, an `ExactRank`). Its
+    momentum history lifts R by the lag count (`LAG_LIFT`: the lags its quintic lifts).
     ``branch``: "polar" (default, `orthogonal_saturated_branch`): unit singular values, entries
     sqrt(r / (fan_in fan_out)); "linear" (`ORTHOGONAL_LINEAR_BRANCH`): a^K G / ||G||_F, entries 1/sqrt(fan_in fan_out),
     on a diffuse input law only. A fixed counted rank is polar (a given fixed R refuses "linear")."""
@@ -1750,6 +1756,8 @@ class Orthogonal(Transform):
         d) leave it to sizes the engine does not read: False. The linear branch's singular values are a^K r^-1/2: False."""
         resolved, fo = self.resolved(geometry), geometry.fan_out
         cap = resolved.cap
+        if isinstance(cap, ExactRank):          # a read rank holds up to its crossovers, not at every size
+            return False
         return (resolved.branch == "polar" and fo.strictly_below(geometry.read_fan_in)
                 and (cap is None or fo.strictly_below(cap)))
 
@@ -2273,14 +2281,17 @@ class Grafted(Transform):
 
     def rank_reading(self, geometry):
         """One geometry, one reading (the direction's or the norm's), with both parts' crossings, lifted by none (the
-        norm part sets the step's Frobenius norm)."""
+        norm part sets the step's Frobenius norm); refused where the parts read different ranks."""
         readings = [reading for part in (self.direction, self.norm)
                     if (reading := part.rank_reading(geometry)) is not None]
         if not readings:
             return None
+        if len({reading.rank for reading in readings}) > 1:
+            raise ValueError(f"graft {self.name}: its parts read ranks {[str(r.rank) for r in readings]}, and one "
+                             "reading's crossovers cannot bound a step whose norm and direction rest on different ones")
         crossings = tuple(dict.fromkeys(c for reading in readings for c in reading.crossings))
-        stated = tuple(dict.fromkeys(s for reading in readings for s in reading.stated))
-        return dataclasses.replace(readings[0], crossings=crossings, stated=stated, lifted_by=self)
+        premises = tuple(dict.fromkeys(s for reading in readings for s in reading.premises))
+        return dataclasses.replace(readings[0], crossings=crossings, premises=premises, lifted_by=self)
 
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))

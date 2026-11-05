@@ -847,7 +847,12 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, *, step: int) -> list[Check]:
     """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): value}}) of the change
-    through optimizer step ``step``, against the derivation at its own gradient scale."""
+    through optimizer step ``step``, against the derivation at its own gradient scale. Parameter rows are refused: their
+    exponent needs the rules' multipliers, which this comparison has none of."""
+    params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
+    if params:
+        raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; compare forward / grad / "
+                         "delta rows only")
     return _checks(graph, derivation, None, None, axis, ratios, data, derivation.assumptions.gradient_scale,
                    init_independent_of=("depth",), positions=ONE, seq=16, step=step)
 

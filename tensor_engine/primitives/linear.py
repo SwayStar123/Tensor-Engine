@@ -11,7 +11,7 @@ from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..param_geometry import is_lookup_input, routed_share, use_terms
+from ..param_geometry import is_lookup_input, member_share, routed_share, use_terms
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
 from ..rulelang import semantics
@@ -346,10 +346,9 @@ class Linear(Primitive):
         fans = (1 if selects else _base_size(summed), _base_size(other))
         over = op.attrs.get("support_over")
         uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
-        member = over in op.param.group_dims
         # a routed member's terms are its k / N share of the uses (the rank reading's, `calculus.read_rank`); an
         # unrecorded share leaves its base unknown
-        terms = use_terms(*uses, (op.attrs.get("exposure_scale"), op.attrs.get("exposure_constant")) if member else None)
+        terms = use_terms(*uses, member_share(op))
         terms = terms or (uses[0], None)
         counts = [BaseCount("fan_in", "a one-hot lookup's fan-in" if selects else f"fan-in {_names(summed)}", fan_in,
                             fans[0]),
