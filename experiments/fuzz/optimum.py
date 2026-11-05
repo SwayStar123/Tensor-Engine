@@ -79,7 +79,9 @@ def optimum(measure: Measure, centre: float, rng: np.random.Generator) -> Optimu
 
 
 def base_centre(measure: Measure, quantity: str) -> float:
-    """The coarse-grid argmin (where the fine grids start)."""
+    """The coarse-grid argmin (where the fine grids start). Beyond lr and eps the grid stops at multiplier 1
+    (log2 <= 0, so 1 - beta stays below its rendered value there); a larger optimum is reached only by `optimum`'s
+    re-centring (up to (`RECENTRES` + 1) x the fine grid's half-width above 1)."""
     grid = COARSE if quantity in ("lr", "eps") else COARSE[COARSE <= 0]
     mean = measure(grid).mean(1)
     finite = np.isfinite(mean)
@@ -148,11 +150,17 @@ def _coarse_seeds(seeds: int) -> int:
     return max(8, seeds // 4)
 
 
-def base_lr(rendered: Rendered, quad: Quadratic, base: Condition, seeds: int, seed: int) -> float:
-    """log2 of the measured optimal lr multiplier at the base condition (where `slope` holds lr for another
-    quantity)."""
-    centre = base_centre(measured(rendered, quad, base, base, "lr", _coarse_seeds(seeds), seed), "lr")
-    return optimum(measured(rendered, quad, base, base, "lr", seeds, seed), centre, _rng(seed, base)).log2_c
+def _held(rendered: Rendered, quad: Quadratic, base: Condition, quantity: str, seeds: int,
+          seed: int) -> dict[str, float] | None:
+    """The other quantities' multipliers while ``quantity`` is searched: lr at its base optimum unless it is lr."""
+    return None if quantity == "lr" else {"lr": 2.0 ** base_optimum(rendered, quad, base, "lr", seeds, seed)}
+
+
+def base_optimum(rendered: Rendered, quad: Quadratic, base: Condition, quantity: str, seeds: int, seed: int) -> float:
+    """log2 of the measured optimal multiplier of ``quantity`` at the base condition (`slope`'s first optimum)."""
+    fixed = _held(rendered, quad, base, quantity, seeds, seed)
+    centre = base_centre(measured(rendered, quad, base, base, quantity, _coarse_seeds(seeds), seed, fixed), quantity)
+    return optimum(measured(rendered, quad, base, base, quantity, seeds, seed, fixed), centre, _rng(seed, base)).log2_c
 
 
 def slope(chain: Chain, quad: Quadratic, kind: str, base: Condition, quantity: str = "lr", *, seeds: int = SEEDS,
@@ -165,7 +173,7 @@ def slope(chain: Chain, quad: Quadratic, kind: str, base: Condition, quantity: s
     eps = ACTIVE_EPS if quantity == "eps" else BASE_EPS
     rendered = [render(chain, quad, c, base, training, mutant, base_betas, eps) for c in conditions]
 
-    fixed = None if quantity == "lr" else {"lr": 2.0 ** base_lr(rendered[0], quad, base, seeds, seed)}
+    fixed = _held(rendered[0], quad, base, quantity, seeds, seed)
     centre = base_centre(measured(rendered[0], quad, base, base, quantity, _coarse_seeds(seeds), seed, fixed),
                          quantity)
     optima = [optimum(measured(r, quad, c, base, quantity, seeds, seed, fixed), centre, _rng(seed, c))

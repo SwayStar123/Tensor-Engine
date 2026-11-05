@@ -83,13 +83,23 @@ class Quadratic:
         force = self._profile().reshape(-1, *[1] * (len(self.shape) - 1)) * self._unit_offset()
         return self.ratio / float(force.square().mean().sqrt())
 
+    @property
+    def curvature_scaling(self) -> Mono:
+        """H's monomial in D / D_base."""
+        return Mono.of(tokens="-1/2") if self.scaling == "force" else Mono()
+
+    @property
+    def offset_scaling(self) -> Mono:
+        """x0 - x*'s monomial in D / D_base."""
+        return Mono.of(tokens="-1/2") if self.scaling == "offset" else Mono()
+
     def curvature(self, tokens_ratio: float) -> torch.Tensor:
         """H's diagonal at D / D_base = ``tokens_ratio``, shaped to broadcast over a stack of parameters."""
-        h = self._h0() * self._profile() * (tokens_ratio ** -0.5 if self.scaling == "force" else 1.0)
+        h = self._h0() * self._profile() * self.curvature_scaling.value({"tokens": tokens_ratio})
         return h.reshape(-1, *[1] * (len(self.shape) - 1))
 
     def offset(self, tokens_ratio: float) -> torch.Tensor:
-        return self._unit_offset() * (tokens_ratio ** -0.5 if self.scaling == "offset" else 1.0)
+        return self._unit_offset() * self.offset_scaling.value({"tokens": tokens_ratio})
 
     def noise(self, generator: torch.Generator, seeds: int, batch: int) -> torch.Tensor:
         """One step's gradient noise for ``seeds`` stacked parameters: the mean of ``batch`` unit samples."""
@@ -102,7 +112,7 @@ class Quadratic:
         """The TrainingScale this quadratic realises over ``conditions``. The engine reads A/sigma where every axis is 1
         (`TrainingScale._dominant`), so ranges are absolute B, D and the ratio is extrapolated there along A's
         monomial; ``base_relative``: the reading the docs leave open (ranges over the base, the base point's ratio)."""
-        mean = Mono() if self.scaling == "fixed" else Mono.of(tokens="-1/2")
+        mean = self.curvature_scaling + self.offset_scaling        # the mean gradient H (x - x*)
         unit = base if base_relative else Condition(1, 1)
         def point(c):
             return {"batch": c.batch / unit.batch, "tokens": c.tokens / unit.tokens}
@@ -166,13 +176,13 @@ def _scaled(group: dict, quantity: str, factor: float) -> dict:
 
 
 def rule_value(rule, quantity: str):
-    """A rendered quantity's rule; "one_minus_betas" only where the two clocks are one rule."""
-    if quantity != "one_minus_betas":
+    """A rendered quantity's rule; a quantity scaling several betas (`BETAS`) only where they follow one rule."""
+    if quantity not in BETAS:
         return getattr(rule, quantity)
-    if rule.one_minus_beta1 != rule.one_minus_beta2:
-        raise ValueError(f"one_minus_betas: the betas follow different clocks ({rule.one_minus_beta1}, "
-                         f"{rule.one_minus_beta2})")
-    return rule.one_minus_beta1
+    values = [getattr(rule, f"one_minus_beta{i + 1}") for i in BETAS[quantity]]
+    if any(v != values[0] for v in values):
+        raise ValueError(f"{quantity}: the betas follow different clocks {tuple(map(str, values))}")
+    return values[0]
 
 
 def exponent_along(rendered: Rendered, quantity: str, kind: str,

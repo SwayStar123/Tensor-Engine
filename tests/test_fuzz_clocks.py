@@ -1,40 +1,90 @@
-"""The beta-clock check (experiments/fuzz/clocks.py): the paper's momentum rule as rendered, and the comparison's
-plumbing."""
+"""The beta-clock check (experiments/fuzz/clocks.py): the quadratic's A1-A4 constants, the paper's momentum rule as
+rendered, the gates, and the comparison's plumbing."""
 import math
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 
 from experiments.fuzz import clocks, closed_form, quadratic
 from experiments.fuzz.optimum import Slope
-from experiments.fuzz.quadratic import Condition, Quadratic
+from experiments.fuzz.quadratic import PATHS, Condition, Quadratic
 from tensor_engine import SGD, Chain, Mono
 from tensor_engine.calculus import Elementwise
 from tensor_engine.torch_optim import EngineOptimizer
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
+QUADRATICS = (*clocks.FAMILIES.values(), Quadratic(scaling="offset"))
 
-@pytest.mark.parametrize("family", clocks.FAMILIES)
+
+@pytest.mark.parametrize("quad", (*QUADRATICS, *clocks.CALIBRATION, Quadratic(law="skewed")), ids=repr)
+@pytest.mark.parametrize("tokens_ratio", (1.0, 4.0))
+def test_the_quadratic_meets_the_stated_constants(quad, tokens_ratio):
+    """A1 ||H d||_1 <= L ||d||_inf, A3 ||grad f||_1 >= mu f on the ball ||x||_inf <= ||x0||_inf (A3 is global in the
+    paper; mu here only holds on that ball), A2 ||x||_1 <= rho ||x||_2, and A4 E||xi||_2^2 = sigma*^2 / B, the last by
+    Monte Carlo within 4 standard errors of its own sample."""
+    c = clocks.constants(quad, tokens_ratio)
+    h = quad.curvature(tokens_ratio).expand(quad.shape).flatten()
+    radius = float(quad.offset(tokens_ratio).abs().max())
+    generator = torch.Generator().manual_seed(0)
+    x = (2 * torch.rand((4096, h.numel()), generator=generator, dtype=torch.float64) - 1) * radius
+    x = torch.cat([x, quad.offset(tokens_ratio).flatten()[None], radius * torch.sign(x[:64])])
+    assert ((h * x).abs().sum(1) >= c.mu * (h * x ** 2).sum(1) / 2 * (1 - 1e-12)).all()
+    d = torch.randn((4096, h.numel()), generator=generator, dtype=torch.float64)
+    assert ((h * d).abs().sum(1) <= c.L * d.abs().max(1).values * (1 + 1e-12)).all()
+    assert (d.abs().sum(1) <= c.rho * d.norm(dim=1) * (1 + 1e-12)).all()
+    for batch in (1, 4):
+        squares = quad.noise(generator, 20000, batch).flatten(1).square().sum(1)
+        error = 4 * float(squares.std()) / math.sqrt(len(squares))
+        assert float(squares.mean()) == pytest.approx(c.sigma_star ** 2 / batch, abs=error)
+
+
+def stated_alpha(quad: Quadratic, condition: Condition, base: Condition, form: str) -> float:
+    """alpha as the TeX states it (O-form main:271, 309-315; full main:1463, 1600-1605 at c = clocks.C), with
+    sigma = sigma* / sqrt(B) (A4, main:244)."""
+    ratio = condition.tokens / base.tokens
+    h = quad.curvature(ratio).expand(quad.shape)
+    lip, mu = float(h.sum()), 2 / float(quad.offset(ratio).abs().max())
+    rho = star = math.sqrt(h.numel())
+    b, t, c = condition.batch, condition.tokens, clocks.C
+    sigma = star / math.sqrt(b)
+    if form == "O":
+        eps = max(lip * b / (mu ** 2 * t), (lip * rho ** 2 * star ** 2 / (mu ** 4 * t)) ** (1 / 3),
+                  rho * star / (mu * (t ** 2 * b) ** (1 / 6)))
+        return min(1.0, (eps * mu) ** 2 / (rho * sigma) ** 2)
+    eps = max(128 * lip * b * math.exp(3 * c) / (mu ** 2 * t),
+              (128 * lip * math.exp(6 * c) * (32 * rho * star) ** 2 / (mu ** 4 * t)) ** (1 / 3),
+              32 * math.exp(1.5 * c) * rho * star / (mu * (t ** 2 * b) ** (1 / 6)))
+    return min(1.0, (eps * mu) ** 2 / ((32 * rho * sigma) ** 2 * math.exp(3 * c)))
+
+
+@pytest.mark.parametrize("quad", QUADRATICS, ids=repr)
 @pytest.mark.parametrize("base", clocks.BASES)
 @pytest.mark.parametrize("kind", clocks.KINDS)
-def test_the_paper_clock_renders_the_stated_formula(family, base, kind):
-    """Rendered 1 - beta under the paper's clock moves as alpha = min{1, (eps mu)^2 B / (rho sigma*)^2} (Thm main:271,
-    A4 main:244) with eps the dominant term of eq. best_eps (main:309-315), evaluated numerically at each condition."""
-    quad = clocks.FAMILIES[family]
-    if clocks.paper_prediction(quad, kind, base)["mono"] is None:
-        with pytest.raises(ValueError, match="regime changes"):
+def test_the_paper_clock_renders_the_stated_formula(quad, base, kind):
+    """Rendered 1 - beta under the paper's clock moves as the TeX's alpha under both constant forms, both betas tied;
+    where the forms disagree along the path there is no paper clock."""
+    conditions = quadratic.path(kind, base)
+    stated = {f: [stated_alpha(quad, c, base, f) for c in conditions] for f in clocks.FORMS}
+    for f, alphas in stated.items():
+        assert clocks.paper_prediction(quad, kind, base, form=f)["alpha"] == pytest.approx(alphas, rel=1e-12)
+    x = np.log2([getattr(c, PATHS[kind]) for c in conditions])
+    slopes = {f: np.polyfit(x, np.log2(a), 1)[0] for f, a in stated.items()}
+    linear = all(np.allclose(np.log2(a), np.polyval(np.polyfit(x, np.log2(a), 1), x), atol=1e-9)
+                 for a in stated.values())
+    if not linear or not math.isclose(*slopes.values(), abs_tol=1e-9):
+        with pytest.raises(ValueError, match="no paper clock"):
             clocks.paper_mutant(quad, kind, base)
         return
-    conditions = quadratic.path(kind, base)
     training = quad.training(conditions, base)
     mutant = clocks.paper_mutant(quad, kind, base)
-    rendered = [1 - quadratic.render(clocks.CHAIN, quad, c, base, training, mutant).group["betas"][i]
-                for c in (base, conditions[-1]) for i in (0, 1)]
-    assert rendered[0] == rendered[1] and rendered[2] == rendered[3]
-    alphas = [clocks.paper_alpha(quad, c, base) for c in (base, conditions[-1])]
-    assert rendered[2] / rendered[0] == pytest.approx(alphas[1] / alphas[0], rel=1e-9)
+    rendered = [quadratic.render(clocks.CHAIN, quad, c, base, training, mutant).group["betas"] for c in conditions]
+    assert all(b1 == b2 for b1, b2 in rendered)
+    for alphas in stated.values():
+        assert [(1 - b[0]) / (1 - rendered[0][0]) for b in rendered] == pytest.approx(
+            [a / alphas[0] for a in alphas], rel=1e-9)
 
 
 def test_the_paper_clock_keeps_alpha_constant_under_bst():
@@ -43,30 +93,94 @@ def test_the_paper_clock_keeps_alpha_constant_under_bst():
     assert clock.get("batch") * Fraction(2, 3) + clock.get("tokens") == 0
 
 
-def test_the_comparison_reads_the_engine_exponent_from_the_derivation(monkeypatch):
-    def fake(chain, quad, kind, base, quantity, **kwargs):
-        rendered = quadratic.exponent_along(quadratic.render(chain, quad, base, base, quad.training(
-            quadratic.path(kind, base), base), kwargs.get("mutant")), quantity, kind, kwargs.get("mutant"))[0]
-        return Slope(quantity, kind, base.steps, rendered, None, None, 0.125, 0.01, 0.0, (0.0, 0.0, 0.0))
+def _physics(truth: float):
+    """A stand-in `slope` whose optimal absolute 1 - beta follows D^truth along the path: the optimal multiplier is
+    read off the betas the group is actually rendered with at each condition."""
+    def fake(chain, quad, kind, base, quantity, *, seeds, mutant=None, seed=0):
+        conditions = quadratic.path(kind, base)
+        training = quad.training(conditions, base)
+        rendered = [1 - quadratic.render(chain, quad, c, base, training, mutant).group["betas"][0] for c in conditions]
+        x = np.log2([getattr(c, PATHS[kind]) for c in conditions])
+        optima = truth * x - np.log2(rendered) + 1.0
+        predicted, reason = quadratic.exponent_along(quadratic.render(chain, quad, base, base, training, mutant),
+                                                     quantity, kind, mutant)
+        return Slope(quantity, kind, base.steps, predicted, reason, None, float(np.polyfit(x, optima, 1)[0]), 0.01,
+                     0.0, tuple(optima))
 
-    monkeypatch.setattr(clocks, "slope", fake)
-    for base, kind in ((Condition(1, 1024), "fixed_batch"), (Condition(64, 1024), "fixed_steps")):
-        quad = clocks.FAMILIES["fixed"]
-        engine, reason = quadratic.engine_exponent(clocks.CHAIN, quad, kind, base, clocks.QUANTITY)
-        paper = quadratic.path_exponent(clocks.paper_prediction(quad, kind, base)["mono"], kind)
-        rows = [clocks._measure_row(("fixed", kind, base, clock, 0.05)) for clock in ("engine", "paper")]
-        rendered = quadratic.path_exponent(clocks.rendered_clock(clocks.CHAIN, quad, kind, base, clocks.QUANTITY),
-                                           kind)
-        assert [row["measured"] for row in rows] == [float(rendered) + 0.125, float(paper) + 0.125]
-        assert all(row["paper"]["exponent"] == str(paper) and row["engine_reason"] == reason for row in rows)
-        assert rows[0]["engine"] == (None if engine is None else {
-            "exponent": str(engine), "residual": float(rendered) + 0.125 - float(engine),
-            "p": rows[0]["engine"]["p"], "verdict": rows[0]["engine"]["verdict"]})
-    assert rows[0]["engine"] is None        # B = 64..256 crosses mean = noise: the engine's clock is undetermined
+    return fake
+
+
+@pytest.mark.parametrize("family, kind, base", [("force", "fixed_batch", Condition(1, 1024)),
+                                                ("fixed", "fixed_steps", Condition(64, 1024))])
+def test_the_measured_exponent_is_the_absolute_optimum_s_under_either_clock(monkeypatch, family, kind, base):
+    """Under either rendering the row reports the optimal absolute value's exponent, judged against the derivation's
+    exponent (or its Undetermined reason) and the paper's; a gated row carries the gate and no verdict."""
+    quad, key = clocks.FAMILIES[family], clocks._key(base)
+    engine, why = quadratic.engine_exponent(clocks.CHAIN, quad, kind, base, clocks.QUANTITY)
+    paper = clocks.paper_rule(quad, kind, base)[0]
+    truth = 0.3
+    monkeypatch.setattr(clocks, "slope", _physics(truth))
+    clock_set = ("engine", "paper") if paper is not None else ("engine",)
+    for clock in clock_set:
+        row = clocks._measure_row((family, kind, key, clock, 0.05, None, None))
+        assert row["measured"] == pytest.approx(truth, abs=1e-9)
+        if engine is None:
+            assert row["engine"] == {"exponent": None, "verdict": f"undetermined ({why})"}
+        else:
+            assert row["engine"]["exponent"] == str(engine)
+            assert row["engine"]["residual"] == pytest.approx(truth - float(engine), abs=1e-9)
+            assert row["engine"]["verdict"] == "mismatch"
+        gated = clocks._measure_row((family, kind, key, clock, 0.05, "not calibrated: test", None))
+        assert gated["measured"] == row["measured"] and gated["gate"] == "not calibrated: test"
+        assert all(gated[p]["verdict"] in ("not calibrated: test", row[p]["verdict"]) and "p" not in gated[p]
+                   for p in ("engine", "paper"))
+    monkeypatch.setattr(clocks, "slope", _physics(float(engine if engine is not None else
+                                                        quadratic.path_exponent(paper, kind))))
+    judged = "engine" if engine is not None else "paper"
+    assert clocks._measure_row((family, kind, key, "engine", 0.05, None, None))[judged]["verdict"] == "consistent"
+    weak = clocks._measure_row((family, kind, key, "engine", 0.05, None, "weak"))
+    assert weak[judged]["verdict"] == "not rejected (weak)"
+
+
+def _rate(k, n):
+    return {"k": k, "n": n, "cp": clocks.clopper_pearson(k, n)}
+
+
+def test_a_base_issues_verdicts_only_where_its_null_passes():
+    assert clocks.gate(_rate(0, 60), _rate(60, 60)) is None
+    assert "false positives" in clocks.gate(_rate(30, 40), _rate(30, 40))
+    assert "false positives" in clocks.gate(_rate(0, 20), _rate(20, 20))       # too few runs: CP upper 0.17
+    assert "coverage" in clocks.gate(_rate(0, 60), _rate(10, 40))
+    assert clocks.gate({"k": 0, "n": 0, "cp": None}, {"k": 0, "n": 0, "cp": None}) == "no judged null runs"
+
+
+def test_consistency_needs_power_at_every_planted_offset():
+    assert clocks.power_gate({"power": [{"offset": o, **_rate(20, 20)} for o in clocks.OFFSETS]}) is None
+    assert "-1/4" in clocks.power_gate({"power": [{"offset": "-1/4", **_rate(10, 20)}, {"offset": "1/3",
+                                                                                         **_rate(20, 20)}]})
+    assert clocks.power_gate({"power": []}) == "power not measured at this base"
+
+
+def test_a_row_is_gated_by_its_base_its_null_case_and_lion_s_spread():
+    spread = {f"{f}/{k}": {"ratio": 1.0} for f in clocks.FAMILIES for k in clocks.KINDS}
+    spread["fixed/fixed_steps"] = {"ratio": 2.0}
+    entry = {"gate": None, "null_cases": ["force/fixed_batch", "fixed/fixed_steps"], "lion_spread": spread}
+    calibration = {"inflation": 1.55, "bases": {"B=1,K=1024": entry, "B=64,K=1024": {**entry, "gate": "failed"}}}
+    assert clocks.row_gate(calibration, "force", "fixed_batch", "B=1,K=1024") is None
+    assert clocks.row_gate(calibration, "force", "fixed_batch", "B=64,K=1024") == "not calibrated: failed"
+    assert "no interior optimum" in clocks.row_gate(calibration, "force", "fixed_tokens", "B=1,K=1024")
+    assert clocks.row_gate(calibration, "fixed", "fixed_steps", "B=1,K=1024").startswith("withheld")
+
+
+def test_the_band_is_the_widest_bias_per_base_over_interior_cases():
+    rows = [{"base": "a", "estimate": 1.1, "exact": 1.0}, {"base": "a", "estimate": -0.3, "exact": 0.0},
+            {"base": "a", "error": "edge"}, {"base": "b", "estimate": 2.0, "exact": 2.05}]
+    assert clocks.widest(rows, ["a", "b"]) == pytest.approx({"a": 0.3, "b": 0.05})
 
 
 def test_tied_lion_betas_execute_scg_with_the_sign_lmo():
-    """Alg. 1 (main:162-174) without the Frank-Wolfe decay: m <- (1 - alpha) m + alpha g, x <- x - lr sign(m)."""
+    """Alg. 1 (main:162-174) without the Frank-Wolfe decay and with m0 = 0: m <- (1 - alpha) m + alpha g,
+    x <- x - lr sign(m)."""
     quad, base = Quadratic(), Condition(1, 64)
     group = quadratic.render(clocks.CHAIN, quad, base, base, quad.training((base,), base)).group
     group = quadratic._scaled({**group, "lr": 0.01}, clocks.QUANTITY, 3.0)
@@ -85,20 +199,23 @@ def test_tied_lion_betas_execute_scg_with_the_sign_lmo():
     assert torch.equal(p.detach(), x)
 
 
-def test_tied_betas_refuse_two_clocks():
-    hybrid = Chain(Elementwise(memory_class="hybrid"))
+def test_tied_betas_read_one_rule_and_refuse_two_clocks():
     quad, base = Quadratic(), Condition(1, 64)
+    rule = quadratic.render(clocks.CHAIN, quad, base, base, quad.training((base,), base)).rule
+    assert quadratic.rule_value(rule, "one_minus_betas") == rule.one_minus_beta1 == rule.one_minus_beta2
+    hybrid = Chain(Elementwise(memory_class="hybrid"))
     rule = quadratic.render(hybrid, quad, base, base, quad.training((base,), base)).rule
     with pytest.raises(ValueError, match="different clocks"):
         quadratic.rule_value(rule, "one_minus_betas")
 
 
 def test_the_closed_form_beta_optimum_does_not_depend_on_the_rendering():
-    """A planted exponent on 1 - beta1 moves heavy ball's exact optimal multiplier by exactly minus that exponent."""
+    """A planted exponent on 1 - beta1 moves heavy ball's exact optimal multiplier by exactly minus that exponent, and
+    the estimator's infinite-seed limit sits within half the planted offset of the exact slope (it resolves it)."""
     base, offset = Condition(1, 32), Fraction(1, 3)
     clean, planted = (closed_form.exact_residuals(SGD, Quadratic(), "fixed_batch", base, mutant=m,
                                                   quantity="one_minus_beta1")
                       for m in (None, {"one_minus_beta1": Mono.of(tokens=offset)}))
     assert planted.predicted == clean.predicted + offset
     assert planted.exact == pytest.approx(clean.exact - float(offset), abs=1e-4)
-    assert math.isfinite(clean.estimate)
+    assert all(abs(e.estimate - e.exact) < float(offset) / 2 for e in (clean, planted))

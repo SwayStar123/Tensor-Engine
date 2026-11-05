@@ -9,7 +9,7 @@ import numpy as np
 import torch
 from scipy.optimize import minimize_scalar
 
-from experiments.fuzz.optimum import base_centre, optimum
+from experiments.fuzz.optimum import Optimum, base_centre, optimum
 from experiments.fuzz.quadratic import (PATHS, Condition, Measure, Quadratic, Rendered, exponent_along, layout, path,
                                         render)
 from tensor_engine import Mono
@@ -90,6 +90,11 @@ def exact_optimum(quad: Quadratic, condition: Condition, base: Condition, render
                                  options={"xatol": 1e-6}).x)
 
 
+def _estimated(measure: Measure, quantity: str) -> Optimum:
+    """The estimator's infinite-seed optimum of ``measure`` (`optimum` from `base_centre`)."""
+    return optimum(measure, base_centre(measure, quantity), np.random.default_rng(0))
+
+
 @dataclass(frozen=True)
 class Exact:
     """A heavy-ball chain's residual of one quantity along a path, in closed form."""
@@ -101,12 +106,18 @@ class Exact:
 
 def exact_residuals(chain: Chain, quad: Quadratic, kind: str, base: Condition, factors=(1, 2, 4),
                     mutant: dict[str, Mono] | None = None, quantity: str = "lr") -> Exact:
-    """For a quantity other than lr, lr stays at the base condition's exact optimal multiplier (as in `slope`)."""
+    """For a quantity other than lr, lr stays at the estimator's infinite-seed limit of the base optimum (`slope`
+    holds it at the estimated one), for the exact optima and the estimate alike."""
     conditions = path(kind, base, factors)
     training = quad.training(conditions, base)
     rendered = [render(chain, quad, c, base, training, mutant) for c in conditions]
     _heavy_ball(rendered[0], quad)
-    lr_log2 = 0.0 if quantity == "lr" else exact_optimum(quad, base, base, rendered[0])
+    lr_log2 = 0.0
+    if quantity != "lr":
+        lr = _estimated(exact_measure(rendered[0], quad, base, base), "lr")
+        if lr.reason:
+            raise ValueError(f"the estimator's limit of the base lr has no interior optimum: {lr.reason}")
+        lr_log2 = lr.log2_c
     measures = [exact_measure(r, quad, c, base, quantity, lr_log2) for r, c in zip(rendered, conditions)]
     centre = base_centre(measures[0], quantity)
     estimates = [optimum(m, centre, np.random.default_rng(0)) for m in measures]
