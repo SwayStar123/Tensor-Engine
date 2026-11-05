@@ -1061,7 +1061,7 @@ def test_traced_param_groups_step_each_member():
 # ----- conformance along granularity --------------------------------------------------------------------------------
 
 # seeds giving every check of a granularity run k se within the allowance (`validate.off`'s power rule), per optimizer
-GRANULARITY_SEEDS = {ADAM: powered_seeds(39), MUON: powered_seeds(13)}
+GRANULARITY_SEEDS = {ADAM: powered_seeds(39), MUON: powered_seeds(31)}
 EXPERT_CHANGE = ("an open Muon deviation along granularity, not covered by the theory: the experts' changes and the "
                  "routed output measure 0.3-0.9 below the engine's exponent 0, as at 8x the positions per step (so not "
                  "the rank regime); the MoE output and residual follow (0.35, seeds without a re-selection: "

@@ -323,12 +323,12 @@ class Route(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
+        from ..validate import SMALL_SIZES, ConformanceCase
         return ConformanceCase(
             graph=lambda: moe_block("sqrt_softplus", shared_act="softplus"), allowance=SMALL_SIZES,
             axes=("width", "experts"), optimizers=("adam", "muon"),
-            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(72)),
-                    ("gradient_scale", "init")),   # 72 seeds needed: experts-adam
+            kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 96),
+                    ("gradient_scale", "init")),
             deviations=moe_deviations())
 
 
