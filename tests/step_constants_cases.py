@@ -1858,6 +1858,62 @@ def test_a_block_step_on_one_use_is_the_closed_form_of_its_signals_law():
     assert columns.gain == pytest.approx(2 * 128 * 0.26 * math.sqrt(10) * gamma_root(10, 0.3, 8.1))
 
 
+@pytest.mark.parametrize("block", ["rows", "columns"])
+@pytest.mark.parametrize("heavy", [False, True], ids=["gaussian", "heavy"])
+def test_a_block_step_on_one_use_is_the_mean_of_executed_gains(block, heavy):
+    """`block_rank_one_step` against the mean executed gain over draws of G = delta x^T, delta and x independent (x
+    Gaussian, delta Gaussian or heavy-tailed, `_mixture`): within the sampling margin where the law is exact (E|delta|,
+    and the chi mean of a Gaussian's norm); where a heavy-tailed delta's E||delta||_2 is read by its Gamma-matched root
+    (`gamma_root`, columns), that root and the true mean both lie in Hoelder's interval [sqrt(m ms) / h, sqrt(m ms)],
+    h = sqrt(1 + (kurt - 1) / m), so the law is within a factor h of the mean."""
+    from tensor_engine.calculus import Elementwise
+    from tensor_engine.step_constants import GradientLaw, Stat, block_rank_one_step, dense_columns
+    m, n, draws = 16, 24, 400
+    p, wide, narrow = 0.2, 0.2071, 0.04224
+    ms = p * wide ** 2 + (1 - p) * narrow ** 2
+    kurt = 3 * (p * wide ** 4 + (1 - p) * narrow ** 4) / ms ** 2
+    abs_mean = math.sqrt(2 / math.pi) * (p * wide + (1 - p) * narrow)
+    delta = Stat(math.sqrt(ms), abs_mean=abs_mean, kurt=kurt) if heavy else Stat(math.sqrt(ms))
+    xs = Stat(1.0)
+    law = GradientLaw(m, dense_columns(n, 1, xs), 1.0, delta, 1.0, True, xs)
+    rng = np.random.default_rng(11)
+    gains = []
+    for _ in range(draws):
+        d = _mixture(rng, m) if heavy else rng.standard_normal(m) * math.sqrt(ms)
+        g = torch.from_numpy(np.outer(d, rng.standard_normal(n)))
+        gains.append(float((g * Elementwise(moment=block).execute(g, {}, 1, DEFAULT_BETAS, 0.0)).sum()))
+    mean, margin = float(np.mean(gains)), sampling_sds(draws, 1) * float(np.std(gains)) / math.sqrt(draws)
+    step = block_rank_one_step(law, rows=block == "rows")
+    assert step.fro == pytest.approx(math.sqrt(m * n))
+    h = math.sqrt(1 + (kurt - 1) / m) if heavy and block == "columns" else 1.0
+    assert (mean - margin) / h <= step.gain <= (mean + margin) * h, (step.gain, mean, margin)
+
+
+@pytest.mark.parametrize("block", ["rows", "columns"])
+def test_a_block_step_on_a_one_hot_or_constant_input_reads_its_l1_norm(block):
+    """With no dense input law (a one-hot lookup or a constant input, entries in {0, 1}) ||x||_2 = sqrt(||x||_1): exact
+    for one use, whose ||x||_1 is fixed (1 or n). The executed gain of one draw is |k| ||delta||_1 sqrt(n) ||x||_2
+    (columns: |k| ||x||_1 sqrt(m) ||delta||_2, the unselected columns not stepping), and the law's is its expectation."""
+    from tensor_engine.calculus import Elementwise
+    from tensor_engine.step_constants import Column, GradientLaw, Stat, block_rank_one_step, gamma_root, lookup_columns
+    m, n = 16, 24
+    delta = Stat(0.1)
+    rng = np.random.default_rng(5)
+    d = rng.standard_normal(m) * 0.1
+    for columns, x in ((lookup_columns([1] + [0] * (n - 1), delta), np.eye(n)[0]), ((Column(n, 1.0, 1.0),), np.ones(n))):
+        law = GradientLaw(m, columns, 1.0, delta, 1.0, True, None)
+        g = torch.from_numpy(np.outer(d, x))
+        u = Elementwise(moment=block).execute(g, {}, 1, DEFAULT_BETAS, 1e-300)       # eps: an unselected column is 0 / 0
+        one = np.abs(d).sum() * math.sqrt(n) * np.linalg.norm(x) if block == "rows" else (
+            np.abs(x).sum() * math.sqrt(m) * np.linalg.norm(d))
+        assert float((g * u).sum()) == pytest.approx(one, rel=1e-9)
+        step = block_rank_one_step(law, rows=block == "rows")
+        expected = (m * delta.abs * math.sqrt(n) * np.linalg.norm(x) if block == "rows"
+                    else np.abs(x).sum() * math.sqrt(m) * gamma_root(m, 0.1, 3.0))
+        assert step.gain == pytest.approx(expected, rel=1e-12)
+        assert step.fro == pytest.approx(float(u.norm()), rel=1e-9)
+
+
 def test_a_trust_ratio_first_step_is_the_inner_at_the_init_rms():
     """LAMB's first step is s Q(G) / RMS(Q(G)), s the init's RMS (the law's stored std): on the executed step with the
     sign inner (RMS 1) the gain is s ||G||_1; a law without an init scale (a vector, a zero init) is refused."""
