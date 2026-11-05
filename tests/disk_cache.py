@@ -27,7 +27,8 @@ reading: frozenset | None = None    # the builds the running test requests; None
 
 def module_version(name: str) -> str:
     """The module's ``__version__``, else its distribution's version (looked up by the module's name)."""
-    return str(getattr(importlib.import_module(name), "__version__", None) or importlib.metadata.version(name))
+    return str(getattr(importlib.import_module(name), "__version__", None)  # test-select: THIRD_PARTY only
+                or importlib.metadata.version(name))
 
 
 def build_key(files, root: Path | None = REPO) -> str:

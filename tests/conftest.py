@@ -275,7 +275,7 @@ HEAVY_SCOPE = "heavy files"
 
 
 @shared_build("tests.rulecheck_differential_shared:prebuild", ("corpus", "witnesses"))
-def rulecheck_corpus():
+def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the builder it declares)
     """Requested by the tests that read the rulecheck attribute corpus or its encoding witnesses
     (`tests.rulecheck_differential_shared`)."""
 
@@ -505,8 +505,8 @@ def select_shard(config, items):
     index, count = parse_shard(config.getoption("shard"))
     unsure = sorted(config.pluginmanager.get_plugin("unsure files").files)
     if unsure:
-        raise pytest.UsageError(f"--shard: the collection of {unsure} was skipped or failed, so its readers of a shared "
-                                "build are unknown and the machines may split the suite differently")
+        raise pytest.UsageError(f"--shard: the collection of {unsure} was skipped or failed, so its readers of a "
+                                "shared build are unknown and the machines may split the suite differently")
     suite = set(suite_files())
     unit_of = reader_units(prebuild.readers(items))
     shard_of = assign_shards(shard_units(file_weights(json.loads(FILE_TIMES.read_text()), suite), unit_of), count)

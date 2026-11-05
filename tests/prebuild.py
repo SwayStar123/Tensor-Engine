@@ -101,14 +101,14 @@ class Prebuild:
         root.mkdir(parents=True, exist_ok=True)
         log, path = tempfile.mkstemp(prefix="prebuild-", suffix=".log", dir=root)
         self.log = Path(path)
-        script = "import importlib, tests.prebuild_watchdog\n" + "".join(
+        script = "import importlib, tests.prebuild_watchdog\n" + "".join(  # test-select: declared builders
             f"importlib.import_module({module!r}).{function}()\n"
             for module, function in (BUILDS[build].split(":") for build in sorted(builds)))
         group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32"
                  else {"start_new_session": True})
         workers = max(1, cores() // 2) if alongside else cores()
         with os.fdopen(log, "wb") as out:
-            self.process = subprocess.Popen(
+            self.process = subprocess.Popen(  # test-select: declared builders (edges at each declaration)
                 [sys.executable, "-c", script], cwd=REPO, stdin=subprocess.PIPE, stdout=out,
                 stderr=subprocess.STDOUT, env=child_env(DISK_CACHE_ROOT=str(root),
                                                                    CORPUS_BUILD_WORKERS=str(workers)), **group)
