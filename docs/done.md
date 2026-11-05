@@ -3,8 +3,8 @@
   retry, value-keyed rows and assumptions; cheaper `tp` limit runs; Lipschitz symbol memo; batched, hashed-seed
   first-step signal pools; corpus build started at session start with its files scheduled last; pruned backward in
   the precision tests (peak 7.3 → 1.7 GB: master's full suite OOMs a 14 GB box there); lazy `tensor_engine/__init__`
-  and `pytest --changed-since REF`; shared builds declared by fixture. #87 did fix the fast tier's corpus stall (its
-  readers are all `slow`); in the full suite the first reader absorbed the build, now started at session start.
+  and `pytest --changed-since REF`; shared builds declared by fixture. #87 had fixed the fast tier's corpus stall
+  (every corpus reader is `slow`); in the full suite the first reader still waited for the build.
 - **Composition theorem, an abstract interpreter (task 70, 2026-11-04).** Certificates (exponent, explicit
   constants, threshold, stated assumptions, or UNKNOWN) over the generated rules; one induction proves the composed
   init derivation and t steps sound given per-kind obligations, exponents `propagate`'s and (for graphs without

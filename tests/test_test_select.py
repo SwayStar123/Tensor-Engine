@@ -117,6 +117,15 @@ def test_in_the_repository_nothing_every_test_loads_is_opaque_and_a_test_selects
     assert set(repository.select({"tests/test_damping.py"})) == {"tests/test_damping.py"} | opaque
 
 
+def test_every_repository_shared_build_is_in_conftests_closure(repository):
+    """The background build runs each declared builder in a subprocess: its declaration's marker is the only edge."""
+    from tests.prebuild import BUILDS
+    modules = {build.split(":")[0].replace(".", "/") + ".py" for build in BUILDS.values()}
+    in_repository = modules & set(repository.files)      # nested test suites declare builds of their own
+    assert "tests/rulecheck_differential_shared.py" in in_repository
+    assert in_repository <= repository.closure(CONFTEST)
+
+
 @pytest.fixture
 def stubbed(monkeypatch):
     """`--changed-since NAME` selects tests/test_NAME.py; pytest.main runs with these arguments."""
