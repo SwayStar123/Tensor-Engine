@@ -112,9 +112,10 @@ def conformance_failures(args, widths):
         )
     except Exception as error:  # broad on purpose: any measurement error fails the gate with its cause
         return [f"{type(error).__name__}: {error}"]
-    # train 10's registered criterion, not `validate.off`: at 3 seeds its k se would leave every check underpowered
+    # the registered |error| <= TOLERANCE, not `validate.off` (at 3 seeds its k se leaves every check underpowered), on
+    # the untrimmed mean per-seed slope (`Check.raw`: a far-seed cut is unstable at 3 seeds; PROTOCOL 2026-11-05)
     return [f"{axis}: {check}" for axis, axis_checks in checks.items() for check in axis_checks
-            if not abs(check.error) <= TOLERANCE]          # a NaN error (an undetermined row) fails
+            if not abs(check.raw - check.engine) <= TOLERANCE]          # a NaN (an undetermined row) fails
 
 
 def gated_positions(cfg, traced):
@@ -289,9 +290,9 @@ def slope_holds(direction, measured, derived, tolerance):
 
 def criteria(arm, derivation, widths, rms, steps):
     """One row per measured quantity (``rms``: width -> quantity -> its RMS per seed): the derived width exponent e
-    (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`) and the measured slope of the seeds' mean
-    RMS over all widths (`validate.compare`; the delta measured is the cumulative change after ``--steps`` steps,
-    compared with the one-step prediction). The crossovers along width that bound a change through ``steps`` steps
+    (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`, read by `validate.compare`) and the
+    measured slope of the seeds' mean RMS over all widths (the delta measured is the cumulative change after
+    ``--steps`` steps, compared with the one-step prediction). The crossovers along width that bound a change through ``steps`` steps
     (`Crossover.applies`) and move the row's slope (`Derivation.crossover_reach`, resting on
     `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``) set its check (`row_law`): none, two-sided
     within SLOPE_TOLERANCE of e; lowering it, at most SLOPE_TOLERANCE above e and, below, their law fitted

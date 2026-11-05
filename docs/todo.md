@@ -21,8 +21,10 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 1. **Wrong result.** None open: the init-law and rank-reading items are fixed (`docs/done.md`).
 2. **Overstated or silent.**
    - Far-seed trimming (`route.FIXED_SELECTION`, `Stated.far_seeds`) was for step-one re-selection jumps (~2), which
-     `HeldSelection` now holds out of the measurement: it cuts at most 1 of 37-44 seeds (slope shift <= 0.01). Open:
-     drop the far-seed machinery (`validate.far_reach`, the full-mean tier) or name what it still guards.
+     `HeldSelection` now holds out of the measurement: it cut at most 1 of 37-44 seeds (slope shift <= 0.01) and
+     none at the re-powered counts (route 20, feature softmax 17; findings 2026-11-05). Open: drop the far-seed
+     machinery (`validate.far_reach`, the full-mean tier and its 268 seeds) or name what it still guards (a measured
+     step past the first, whose earlier steps are not held).
    - The three-build check reads one power law over (low, high, high²/low) per width axis; a bend outside them, and
      a clamp past the traced depth, are stated (`traced_power_law`, `structural_depth`), not detected.
    - Drawn first steps read i.i.d. Gaussian rows and columns: Adafactor batch 8 `W_h1` 1.20 high (pinned,
@@ -114,7 +116,9 @@ IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-u
   - full common random numbers in `validate.measure`;
   - the unshrunk tail, and the unattributed SGD fires (seeds 8, 11, parts of 1 and 25), plus C1 / C2;
   - the band re-selected to 0.23 at train 11 (was 0.20; quantile run depth_stack/depth/muon, cause unattributed);
-    its random-graph rate and power are not re-measured.
+    its random-graph rate and power are not re-measured;
+  - a quantity the engine bounds is judged on its closed side only: an upper bound's attained floor
+    (`Check.floor`) is not gated on fuzzed graphs, so a collapse below it agrees.
 - **Theory:** Q1 (fixed-filter sign / polar batch rule), Q2 (zero-init depth read), and the α = 1 stream `delta` decay
   along depth.
 

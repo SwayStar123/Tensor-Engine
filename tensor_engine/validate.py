@@ -116,7 +116,8 @@ SMALL_SIZES = 0.25
 # estimate beyond the allowance (`stale`), not a test at this rate.
 ERROR_RATE = 0.05
 # A per-seed slope further than FAR robust standard deviations (MAD / 0.6745) from the median is far out (`fit`): a
-# Gaussian seed is with probability ~6e-7; a seed whose step re-selects an MoE expert, its slope jumping by ~2, is.
+# Gaussian seed is with probability ~6e-7; a seed whose step re-selects an MoE expert, its slope jumping by ~2, is
+# (measured before `HeldSelection` held the selection over the measured step; under it no measured seed re-selects).
 FAR = 5.0
 
 
@@ -429,7 +430,8 @@ def powered_seeds(needed: int) -> int:
 
 # Seeds of the slow tier's full-mean runs (`full_mean_gate`): its power rule's need on route experts / Muon's routed
 # change (214, measured at 96 seeds). The rule's sqrt(S) scaling overstates the need of a bootstrap-t interval at
-# few seeds (rare jumps make its t* tails long: route width / Muon "needs" 722 at 64 seeds, powered at 268).
+# few seeds (rare jumps make its t* tails long: route width / Muon "needs" 722 at 64 seeds, powered at 268). Measured
+# before `HeldSelection`; under it the jumps are gone and the need is not re-measured (docs/todo.md).
 FULL_MEAN_SEEDS = powered_seeds(214)
 
 
@@ -1277,6 +1279,9 @@ def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, 
     the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
     derivation at its own gradient scale; fitted over log ``ratios``. ``first_one_use_step``: whether the update
     compared is the first with one use (`Executed`)."""
+    params = sorted(name for ratio in ratios for quantity, name in data[ratio] if quantity == "param")
+    if params and rules is None:
+        raise ValueError(f"compare: parameter rows {params} need the rules' multipliers; pass the rendered rules")
     executed = Executed(tuple(np.log(np.array(ratios, dtype=float))), first_one_use_step)
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale, executed,
                    step=step)

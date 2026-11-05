@@ -157,7 +157,9 @@ def _coord_args(**changes):
 
 
 def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
-    checks = {"width": [Check("forward", "ok", 0.0, 0.1, 0.05), Check("grad", "off", 0.0, 0.5, 0.05)], "depth": []}
+    # the untrimmed mean slope is gated, not a far-trimmed one: "trimmed" sits within TOLERANCE only once trimmed
+    checks = {"width": [Check("forward", "ok", 0.0, 0.1, 0.05, raw=0.1), Check("grad", "off", 0.0, 0.5, 0.05, raw=0.5),
+                        Check("delta", "trimmed", 0.0, 0.1, 0.05, cut=1, raw=0.6)], "depth": []}
     seen = {}
 
     def conformance(cfg, **options):
@@ -166,7 +168,7 @@ def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
 
     monkeypatch.setattr(coord, "engine_conformance", conformance)
     failures = coord.conformance_failures(_coord_args(), [128, 256, 512])
-    assert len(failures) == 1 and failures[0].startswith("width: ") and "off" in failures[0]
+    assert [f.split()[2] for f in failures] == ["off", "trimmed"] and all(f.startswith("width: ") for f in failures)
     assert seen["arm"] == "engine" and seen["seeds"] == coord.CONFORMANCE_SEEDS
     traced, _ = predicted(coord._config(_coord_args(), "llama", "engine", 128, 1, [128, 256, 512]))
     assert set(seen["ratios"]) == set(traced.stacks.values()) and traced.stacks    # every stack axis, from 2 blocks

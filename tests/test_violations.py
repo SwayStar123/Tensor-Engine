@@ -153,3 +153,11 @@ def test_attribution_returns_to_the_enclosing_rule():
     assert [(v.tensor, v.quantity) for v in ctx.violations] == [
         (inner.output.name, "delta"), (outer.output.name, "forward")]
     assert len(ctx.issues) == 3 and ctx.reading is None
+
+
+def test_compare_refuses_a_parameter_row_without_the_rules():
+    g, scales = outgrown_stream()
+    d = evaluate(g, scales)
+    data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
+    with pytest.raises(ValueError, match="need the rules' multipliers"):
+        compare(g, d, "width", (1, 2, 4), data, step=1, first_one_use_step=False)

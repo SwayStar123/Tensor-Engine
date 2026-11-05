@@ -56,7 +56,7 @@ def test_the_estimate_is_the_slope_of_a_power_law_and_ignores_its_constant():
         assert s.estimates() == pytest.approx(np.full(SEEDS, 0.37))
 
 
-def test_the_statistic_is_validates_on_the_same_seeds():
+def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     """`gate.slopes` on a measured graph: each quantity's engine slope, bound side and seed-mean slope are those of
     `validate.conformance` at the same seeds and step (its untrimmed mean, `Check.raw`)."""
     base = {"in": 16, "hidden": 32, "out": 16}

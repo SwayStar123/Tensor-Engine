@@ -2942,8 +2942,8 @@ class _Builder:
                 self.observe(name)
         self.current_stack = None
         streams = {f"{prefix}.stream" for prefix in self.stacks}      # measured at the stack (`validate`)
-        observed = (self.traced.tensor_nodes.keys() | self.traced.layout_nodes.keys() | self.traced.internal_nodes.keys()
-                    | streams)
+        observed = (self.traced.tensor_nodes.keys() | self.traced.layout_nodes.keys()
+                    | self.traced.internal_nodes.keys() | streams)
         for name, node in creator.items():
             if name not in observed:       # a reason recorded where it was lowered stands
                 self.hide(name, f"internal to the lowering of {node}", tuple(

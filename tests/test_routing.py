@@ -1146,16 +1146,17 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
 
 
 def _row(graph, derivation, axis: str, ratios, data, key):
-    """``key``'s check against another derivation of the same graph, on the same measurement."""
+    """``key``'s check against another derivation of the same graph, on the same measurement (every one here runs
+    batch x positions > 1 uses: not a first one-use step)."""
     (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios}, step=1,
                        first_one_use_step=False)
     return check
 
 
 def _band(check, seeds: int, ratios) -> float:
-    """The slope's one-sided Student-t margin at LEVEL (`validate.fit`: the seeds' paired slopes, seeds - 1 degrees of
-    freedom)."""
-    return float(stats.t.isf(LEVEL, seeds - 1)) * check.se
+    """The slope's one-sided Student-t margin at LEVEL (`validate.fit`: the kept seeds' paired slopes, kept - 1 degrees
+    of freedom)."""
+    return float(stats.t.isf(LEVEL, seeds - check.cut - 1)) * check.se
 
 
 def _judged(check, derivation, axis: str, ratios, data):

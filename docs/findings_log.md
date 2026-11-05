@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-05 — Under held selections the MoE cases' switching is gone; the routed change is the routed-positions term
+
+Train 11 joined #113's gate to train 10's measurement, which holds top-k selections across the passes before and after
+the measured step (`validate.HeldSelection`). Re-measured (tests/test_routing.py, tests/test_feature_softmax.py,
+`Route` / `FeatureSoftmax` conformance cases; gate seeds and held-out 1000+): no seed re-selects, so #113's
+`SWITCHING` deviation (re-selection jumps of about 2) is never seen; far-seed trimming cuts at most 1 seed of 37-44,
+by under 0.01, on tight spreads, and none at the re-powered counts (route 20, feature softmax 17 seeds, down from 29
+and 35). Route's routed change along experts is train 10's routed-positions reading (`ROUTED_POSITIONS`): Adam +0.26
+(gate and held-out), Muon +0.10; its crossovers raise and lower it, so no side is derived and the deviation stays,
+capped at 0.3 (a tripwire). Feature softmax's routed change is +0.79 (`ROUTED_CHANGE`: the order-statistic factor
+and a rest not derived). Kept and seen: member change on W_down / glu (Muon -0.25 to -0.31), the router's Muon rank
+(+0.26 / +0.28; `read_rank` refuses the MoE block at rank "auto" and reads the router at its full fan-out), ln_f's
+final-gain offset. Granularity Muon's expert changes now pass (W_down -0.19, glu -0.15, gate -0.08; routed -0.51,
+moe and res on the side their derived crossovers lower), so #113's `EXPERT_CHANGE` caps are gone. This supersedes the
+far-seed entry below; whether far-seed trimming and the slow full-mean tier still guard anything is open (todo).
+
 ## 2026-11-05 — An exchange tie is split at its midpoint, not by operand spelling
 
 Task 68 review. `contract(u, w)` and `contract(w, u)` derived swapped rules (U n^-1/2 / W n^-3/2 and back): the

@@ -642,3 +642,9 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   without probing (the same verdict, and SP's rows are reported, not gated), which saves ≈ 24 min per DeepSeek coord
   run, ≈ 48 min per chain. Open: reusing the unaffected upstream values (≈ 34% of a probe) and an earlier divergence
   cutoff. Arms, widths, levels and thresholds unchanged.
+- 2026-11-05, before any stage ran (train 11): gate 1a.1's `module_conformance` check keeps |error| ≤ 0.4 at 3 seeds,
+  now on the mean of the seeds' per-seed log-slopes (`validate.fit`, untrimmed: `Check.raw`) instead of the slope of
+  the seeds' mean RMS, the one estimator validate keeps (Jensen shift measured: median 0.001, 99th percentile 0.034,
+  findings_log 2026-11-05). Not `validate.off`: its k standard errors at 3 seeds (Student-t, 2 df, Bonferroni over the
+  checks) exceed 0.4, so every check would fail as underpowered; a power-ruled seed count for it is open. The low-side
+  rows' slope is unchanged (the seeds' mean RMS). Arms, widths, levels and thresholds unchanged.

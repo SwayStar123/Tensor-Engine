@@ -60,7 +60,7 @@ class SlopeStat:
     engine's slope over the ratios (`validate._checks`). ``reason``: why there is no slope (then ``values`` is empty);
     ``failed``: the verdict that measurement failure is (`FIRES`), None if it is unobservable. ``side``: the side a
     derived bound leaves open (`validate.Check.side`; None: a point prediction); an upper bound's attained floor
-    (`Check.floor`) is gated by `validate`, not here."""
+    (`Check.floor`) is not gated here, nor by `validate` on fuzzed graphs: a collapse below it agrees (docs/todo.md)."""
     quantity: str
     name: str
     step: int
