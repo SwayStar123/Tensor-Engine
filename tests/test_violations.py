@@ -1,6 +1,7 @@
 """`Derivation.unsound`: the quantities an evaluation past a violated rule requirement leaves without a bound."""
 from fractions import Fraction
 
+import numpy as np
 import pytest
 
 from dataclasses import replace
@@ -11,7 +12,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.rules import ParamScales
 from tensor_engine.rules import Assumptions
 from tensor_engine.solve import _EvalContext, Violation, derive_for, evaluate
-from tensor_engine.validate import _checks, compare
+from tensor_engine.validate import Executed, _checks, compare
 
 n = Mono.of
 OUTGROWN = ("violated: branches of res1 summed over depth stay within the stream's scale at init (scale L^(1/2))")
@@ -124,8 +125,9 @@ def test_conformance_refuses_to_compare_an_exponent_unsound_along_its_axis(key):
     data = {ratio: {key: [float(ratio)]} for ratio in (1, 2, 4)}    # one seed each
     with pytest.raises(ValueError, match=f"{key[0]} {key[1]}: the derivation's exponent rests on rule requirements "
                                          "violated along depth"):
-        compare(g, d, "depth", (1, 2, 4), data, step=1)
-    (check,) = compare(g, d, "width", (1, 2, 4), data, step=1)       # the violation holds along width
+        compare(g, d, "depth", (1, 2, 4), data, step=1, first_one_use_step=False)
+    # the violation holds along depth only
+    (check,) = compare(g, d, "width", (1, 2, 4), data, step=1, first_one_use_step=False)
     assert (check.quantity, check.name) == key
 
 
@@ -136,7 +138,7 @@ def test_conformance_refuses_a_parameter_row_resting_on_a_violation():
     with pytest.raises(ValueError, match="param W1: the derivation's exponent rests on rule requirements violated "
                                          "along depth"):
         _checks(g, d, parameterize(derive_for(g, ADAM), ADAM), "depth", (1, 2, 4), data, d.assumptions.gradient_scale,
-                positions=ONE, seq=16, step=1)
+                Executed(tuple(np.log([1.0, 2.0, 4.0])), False), step=1)
 
 
 def test_attribution_returns_to_the_enclosing_rule():

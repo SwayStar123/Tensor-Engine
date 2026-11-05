@@ -143,8 +143,11 @@ MLP_KWARGS = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, b
 
 
 def _lifts(graph, opt) -> bool:
-    """Whether a trained parameter's rule states a rank-one first-step lift (`Stated.rank_one_lift`)."""
-    d = derive_for(graph, opt, init_independent_of=("depth",))
+    """Whether a trained parameter's rule states a rank-one first-step lift (`Stated.rank_one_lift`), derived at
+    `MLP_KWARGS`' counts (`validate.at_measurement`)."""
+    measured_graph = validate.at_measurement(graph, MLP_KWARGS["base"], {}, batch=MLP_KWARGS["batch"],
+                                             seq=MLP_KWARGS["seq"])
+    d = derive_for(measured_graph, opt, init_independent_of=("depth",))
     return any(s.rank_one_lift for stated in d.param_stated.values() for s in stated)
 
 
@@ -362,8 +365,8 @@ def test_an_uncounted_use_refuses_only_a_read_rank():
     """A use whose terms per step `validate.at_measurement` cannot count records none: an optimizer that reads no rank
     still measures, and a rank "auto" refuses, naming the unknown count (`calculus.read_rank`)."""
     g, base = _pairwise_mix(_SEQ)
-    _, _, out = validate.measure(g, ADAM, "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
-    assert set(out) == {1, 2} and all(math.isfinite(v) for row in out.values() for v in row.values())
+    _, _, out, _ = validate.measure(g, ADAM, "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
+    assert set(out) == {1, 2} and all(math.isfinite(v) for row in out.values() for seeds in row.values() for v in seeds)
     with pytest.raises(ValueError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
         validate.measure(g, _reading(MUON), "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
 
