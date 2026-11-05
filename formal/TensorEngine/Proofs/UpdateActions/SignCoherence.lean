@@ -217,7 +217,7 @@ theorem actions_of_sign_coherent {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X 
 /-- **The sign gains cover n²/P + n**: with P = N^positions and n = c N^fi, Gq = n²/P + n has the scale of the
     engine's "sign" update gains (`updateGains … "sign" …`: max(fan_in − positions/2, fan_in/2)); the fan-in is only
     required to be of order at most N^fi (`SizeUpper`). -/
-theorem upperSum_sq_signGain {fi fo pos : Exp} {rk : Option Exp} {gs : List Exp} {nn : ℝ → ℕ}
+theorem upperSum_sq_signGain {fi fo pos : Exp} {rk : Option RankSetting} {gs : List Exp} {nn : ℝ → ℕ}
     (hr : ∀ a, 0 ≤ r a) (hug : updateGains fi fo "sign" pos rk = pure gs) (hn : SizeUpper A r nn fi) {P : ℝ → ℝ}
     (hP : ∀ N : ℝ, 1 ≤ N → P N = N ^ val A r pos) :
     UpperSum A r (fun N => (nn N : ℝ) ^ 2 / P N + nn N) gs := by

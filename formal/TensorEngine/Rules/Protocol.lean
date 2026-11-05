@@ -5,6 +5,7 @@
    Values:
      mono      `width:1/2,depth:-1` (axis:rational pairs, sorted or not), `1` for the empty monomial
      opt       a mono, or `_` for None
+     rank      a mono (a cap R), `=` and a mono (an exact rank r, `assumptions.ExactRank`), or `_` for None
      list      `;`-separated monos, `-` for the empty list (optList: items may be `_`)
      bool      `0` / `1`;  str: a token without spaces
      boolList  `;`-separated bools, `-` for the empty list
@@ -17,7 +18,7 @@
      backward           xs g                   -> rules.backward(op, xs, g, p, factor, assumptions)
      param_activation   xs                     -> rules.param_activation(op, xs, assumptions, factor or ONE)
      sum_gains          size how diluted       -> rules.sum_gains(size, how, diluted)
-     update_gains       fi fo how positions rank (opt)  -> rules.update_gains(fi, fo, how, positions, rank)
+     update_gains       fi fo how positions rank (rank)  -> rules.update_gains(fi, fo, how, positions, rank)
      propagation_gain   fi fo share (opt)      -> [rules.propagation_gain(fi, fo, share)]
      effective_count    size how diluted       -> [rules._effective_count(size, how, diluted)]
      init_gain          size                   -> [rules.init_gain(size)]
@@ -72,7 +73,7 @@
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
-     vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
+     vi (value_independence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
      `_` None), ca (coherent_averages: the output names of the averages read coherent, `name|name`, `-` empty), bm
      (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
@@ -151,9 +152,18 @@ def parseStructure (item : String) : Except String (String × String) :=
   | [n, h] => pure (n, h)
   | _ => throw s!"bad structure '{item}'"
 
-def parseRank (item : String) : Except String (String × Exp) :=
+/-- A rank value: a cap mono, or `=` and the exact rank's mono. -/
+def parseRankSetting (s : String) : Except String RankSetting :=
+  if s.startsWith "=" then .exact <$> parseMono (s.drop 1).toString else .cap <$> parseMono s
+
+def rankField (f : Fields) (k : String) : Except String (Option RankSetting) :=
+  match lookupField f k with
+  | some s => if s == "_" then pure none else some <$> parseRankSetting s
+  | none => pure none
+
+def parseRank (item : String) : Except String (String × RankSetting) :=
   match item.splitOn ">" with
-  | [n, m] => do pure (n, ← parseMono m)
+  | [n, m] => do pure (n, ← parseRankSetting m)
   | _ => throw s!"bad update rank '{item}'"
 
 /-- `name>mean>trainingOnly` (a mean is a mono or `_`: exactly zero). -/
@@ -348,7 +358,7 @@ def answer (fn : String) (f : Fields) : Except String String := do
     return runRule (some' (sumGains (← mono f "size") (str f "how") (← mono f "diluted")))
   if fn == "update_gains" then
     return runRule (some' (updateGains (← mono f "fi") (← mono f "fo") (str f "how") (← mono f "positions")
-      (← opt f "rank")))
+      (← rankField f "rank")))
   if fn == "propagation_gain" then
     return runRule ((fun e => [some e]) <$> propagationGain (← mono f "fi") (← mono f "fo") (← opt f "share"))
   if fn == "value_change_gains" then

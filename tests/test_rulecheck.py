@@ -219,9 +219,6 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
-    ("tensor_engine/rules.py", "update_gains", "if", "how == Structure.FLAT and isinstance(rank, ExactRank)", "true"):
-        ("a rank='auto' reading's exact rank (`assumptions.ExactRank`): the Lean model's `rankOf` reads rank caps only, "
-         "so the differential encoder refuses one (`_cap`); open until the Lean Assumptions carry it"),
 }
 
 # The rule sets' branches (`rulelang`) no differential query reaches, each for a reviewed reason; the gate

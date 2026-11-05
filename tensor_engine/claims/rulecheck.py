@@ -110,7 +110,8 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "forward pass (linear init, bias, relu, rms norm, stream, residual, gain, add); the concatenation's total is "
         "derived from a dominating part's lower bound and claims.CONCAT_FORWARD (`concat_total_lower`, "
         "`bwdHyp_concatTraining_of_parts`) and the flat update's rank from the sizes, which are counts "
-        "(`updateGains_flat_sound_sizes`). "
+        "(`updateGains_flat_sound_sizes`), or, for an exact rank (`assumptions.ExactRank`, read by the shared rank "
+        "reading), from that reading as a hypothesis (`updateGains_flat_exact_sound`). "
         "The per-op hypotheses DERIVED from the proven claim identities of the other areas (Link3-9.lean, "
         "LinkNorm.lean; each lemma produces the FwdHyp / DeltaHyp / BwdHyp / LowHyp constructor for the executed op, "
         "leaving only the claim's own hypotheses): semantics: for each N a probability space carries the network's "
@@ -493,6 +494,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "param_activation_norm_sound", "param_activation_lerp_sound",
     # round 4: update gains per structure, delta / backward of the remaining cases, bridges, channels, links
     "updateGains_aligned_sound", "updateGains_independent_sound", "updateGains_sign_sound", "updateGains_flat_sound",
+    "updateGains_flat_exact_sound",
     "delta_linear_sound", "backward_linear_init_sound", "backward_linear_nonaligned_sound",
     "backward_residual_normalized_sound", "delta_residual_normalized_sound", "delta_softmax_sound",
     "backward_reshape_sound", "backward_shape_passthrough_sound", "forward_contract_coherent_sound",

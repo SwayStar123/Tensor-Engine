@@ -15,7 +15,7 @@ variable {A : Finset String} {r : String → ℝ}
 /-! ### from the claims to the node hypotheses, given the model's side conditions -/
 
 theorem nodeHyp_linearInit {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : Ctx} {st : String}
-    {rk : Option Exp} {gs : List Exp} {q : Nat → ChangeQ} {qy : ChangeQ}
+    {rk : Option RankSetting} {gs : List Exp} {q : Nat → ChangeQ} {qy : ChangeQ}
     (hk : op.kind = "linear") (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs)

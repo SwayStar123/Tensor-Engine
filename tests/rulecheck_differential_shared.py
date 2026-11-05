@@ -483,11 +483,9 @@ def _m(m: Mono) -> str:
     return _powers(m.powers)
 
 
-def _cap(m) -> str:
-    """A rank cap; the Lean model's `rankOf` reads caps only, so a read rank (`ExactRank`) is refused, not encoded."""
-    if isinstance(m, ExactRank):
-        raise NotImplementedError(f"update rank {m}: the Lean rule model reads rank caps only (`rankOf`)")
-    return _m(m)
+def _rank(m) -> str:
+    """An update rank (`RankSetting`): a cap's mono, or `=` and an exact rank's (`ExactRank`); `_` none."""
+    return "_" if m is None else f"={_m(m.r)}" if isinstance(m, ExactRank) else _m(m)
 
 
 def _o(m) -> str:
@@ -534,8 +532,8 @@ def _assumption_fields(a: Assumptions) -> dict:
             "prd": _o((a.propagation or Propagation()).default),
             "aa": a.activation_alignment, "gs": a.gradient_scale,
             "vi": a.value_independence,
-            # a name's cap is the last entry of the dict
-            "ur": "|".join(f"{_name(n)}>{_cap(m)}" for n, m in dict(a.update_ranks).items()) or "-", "ic": ic,
+            # a name's rank is the last entry of the dict
+            "ur": "|".join(f"{_name(n)}>{_rank(m)}" for n, m in dict(a.update_ranks).items()) or "-", "ic": ic,
             "ca": "|".join(_name(n) for n in a.coherent_averages or ()) or "-",
             "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
             "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-",
@@ -1179,16 +1177,20 @@ def _helper_queries(queries: dict) -> None:
     def add(name, fn, **fields):
         """One helper call; a piecewise result is compared along rays (`_rays`), every argument projected."""
         def encode(v):
-            return _l(v) if isinstance(v, list) else v if isinstance(v, str) else _o(v)
+            return _l(v) if isinstance(v, list) else v if isinstance(v, str) else _rank(v) if isinstance(
+                v, ExactRank) else _o(v)
 
         def at(v, rates):
+            if isinstance(v, ExactRank):
+                return ExactRank(_along(v.r, rates))
             return [at(x, rates) for x in v] if isinstance(v, list) else v if isinstance(v, str) else _along(v, rates)
 
         expected = _expect(fn, *fields.values())
         if expected == ERROR or not any(isinstance(m, Envelope) for m in expected[0]):
             queries[_query(name, {k: encode(v) for k, v in fields.items()})] = expected
             return
-        monos = [m for v in fields.values() for m in (v if isinstance(v, list) else [v]) if isinstance(v, (list, Mono))]
+        monos = [m.r if isinstance(m, ExactRank) else m for v in fields.values()
+                 for m in (v if isinstance(v, list) else [v]) if isinstance(v, (list, Mono, ExactRank))]
         for rates in _rays(sorted({a for m in monos if m is not None for a in m.axes})):
             projected = {k: at(v, rates) for k, v in fields.items()}
             queries[_query(name, {k: encode(v) for k, v in projected.items()})] = _expect(fn, *projected.values())
@@ -1209,7 +1211,7 @@ def _helper_queries(queries: dict) -> None:
         for fo in sizes:
             for how in ["aligned", "independent", "sign", "flat", "1/2"]:
                 for pos in (Mono(), P):
-                    for rank in (None, Mono(), P):
+                    for rank in (None, Mono(), P, ExactRank(P), ExactRank(n * 2)):
                         add("update_gains", rules.update_gains, fi=fi, fo=fo, how=how, positions=pos, rank=rank)
             for share in (None, Mono(), n * Fraction(-1, 2), L * -1, n * -2 + L * Fraction(-1, 2), P * -1):
                 add("propagation_gain", rules.propagation_gain, fi=fi, fo=fo, share=share)
@@ -1244,6 +1246,27 @@ def _grid_unit(unit: tuple, queries: dict, failed: list) -> None:
     propagation_calls = _record(args, queries)
     for q, expected in _sweep_queries(args, propagation_calls):
         assert queries.setdefault(q, expected) == expected, q
+
+
+def _rank_probe(uses: Mono, d: tuple, wide: tuple, base_uses: int) -> Graph:
+    """Dense input (8) -> W_in -> W (``d`` x ``wide``: (width exponent, base size)) -> head (8), every use counted
+    ``base_uses`` at the base and growing like ``uses``: a rank='auto' Muon reads W's rank exactly (`ExactRank`)."""
+    g = Graph(uses=uses)
+    hidden, out = g.dim("d", width=d[0], base_size=d[1]), g.dim("o", width=wide[0], base_size=wide[1])
+    h = g.act(g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), hidden, "W_in", base_uses=base_uses),
+              "relu", name="h0")
+    h = g.act(g.linear(h, out, "W", base_uses=base_uses), "relu", name="h1")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head", base_uses=base_uses))
+    return g
+
+
+def _exact_rank_unit(queries: dict) -> None:
+    """Exact ranks (`ExactRank`, the shared rank reading) in the update gains: W's fans ~ width (64) with R = seq (16),
+    r = seq; fan_out ~ n^2 (4) with fan_in ~ n (64), r = n^2, which re-minning with the fans would read as n."""
+    for graph in (_rank_probe(Mono.of(seq=1), (1, 64), (1, 64), 16), _rank_probe(Mono(), (1, 64), (2, 4), 2048)):
+        args = _final_evaluation(graph, Chain(Orthogonal(rank="auto")), Assumptions())
+        assert any(isinstance(m, ExactRank) for _, m in args[2].update_ranks), args[2].update_ranks
+        _record(args, queries)
 
 
 def _frontier_mix_unit(queries: dict) -> None:
@@ -1357,6 +1380,7 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
     "frontier_depth_read": (("frontier_depth_read",), _frontier_depth_read_unit),
     "frontier_grouped_routed": (("frontier_grouped_routed",), _frontier_grouped_routed_unit),
     "routed_linear": ((), _routed_linear_unit),
+    "exact_rank": ((), _exact_rank_unit),
     "frontier_shortconv_growing": (("frontier_shortconv_growing",), _frontier_shortconv_growing_unit),
     "frontier_variants": (("frontier_delta_rule", "frontier_hyper_residual", "frontier_mix_fixed_sums"),
                           lambda queries: queries.update(_frontier_variant_queries())),
