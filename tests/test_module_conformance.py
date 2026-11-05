@@ -9,7 +9,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, parameterize
+from tensor_engine import ADAM, Mono, derive, derive_for, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Traced, _Builder, _MULTIPLIERS, _symbolic_trace, multiplier, trace
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, VALUE_SHARED,
@@ -488,7 +488,7 @@ def test_a_module_attribute_named_like_a_reference_op_has_no_reference_path():
     assert traced.internal_nodes == {}
     assert {traced.unobservable["forward", "matmul_scores"], traced.unobservable["forward", "matmul_probs"]} == {
         "internal to the fused attention matmul"}
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)     # its sliced projection's row-block step is the optimizer's
     with pytest.raises(UnsupportedMeasurementError, match="module measurement missing"):    # not a TypeError
         module_conformance(MatmulNamedAttention, SDPA_EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
                            seeds=1)

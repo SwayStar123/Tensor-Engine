@@ -2868,8 +2868,9 @@ class _Builder:
         observed = (self.traced.tensor_nodes.keys() | self.traced.layout_nodes.keys() | self.traced.internal_nodes.keys()
                     | streams)
         for name, node in creator.items():
-            if name not in observed:
-                self.hide(name, f"internal to the lowering of {node}")
+            if name not in observed:       # a reason recorded where it was lowered stands
+                self.hide(name, f"internal to the lowering of {node}", tuple(
+                    q for q in ("forward", "grad", "delta") if (q, name) not in self.traced.unobservable))
         self.hide_shared_layout_grads()
         uses = {name: [op for op in self.g.ops if op.param is param]
                 for name, param in self.g.params.items()}

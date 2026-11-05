@@ -309,11 +309,10 @@ def test_a_sliced_parameter_that_cannot_be_split_is_stated(packed, param, reason
 
 def measured(build):
     traced, d = derived(build)
-    # the attention scores and probabilities live inside F.scaled_dot_product_attention: listed, not measured
+    # the attention scores and probabilities inside F.scaled_dot_product_attention are measured on its reference path
     found, hidden = slopes(build, example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
                            allow_unobservable=True)
-    assert hidden == lowered("norm1.weight", "norm2.weight", "scaled_dot_product_attention_scores",
-                             "scaled_dot_product_attention_probs")
+    assert hidden == lowered("norm1.weight", "norm2.weight")
     return d, found
 
 

@@ -12,6 +12,7 @@ from torch import nn
 
 from tensor_engine import ADAM, LION, MUON, SGD, Mono, derive_for, parameterize, trace
 from tensor_engine.errors import DerivationError
+from tensor_engine.validate import STACK_RATIOS
 from tests.slope_null import SETS, Mean, lowered, predicted, shifted, slopes
 
 V, T, B = 32, 4, 64
@@ -178,7 +179,7 @@ def test_mapped_gain_init_is_held_fixed():
                                   for name in traced.graph.fixed_inits}}
     at = predicted(pinned, executed, "depth")["forward", gate]
     for d, conforms in ((pinned, True), (free, False)):
-        measured, hidden = slopes(GatedStack, example, traced, d, parameterize(d, ADAM), ADAM,
+        measured, hidden = slopes(GatedStack, example, traced, d, parameterize(d, ADAM), ADAM, ratios=STACK_RATIOS,
                                   allow_unobservable=True)
         assert hidden == lowered("inp.weight", "blocks.0.f.weight", "out.weight")      # biased Linears
         engine, values = measured["forward", gate]
