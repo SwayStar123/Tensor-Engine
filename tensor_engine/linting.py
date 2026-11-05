@@ -9,7 +9,8 @@ whose summed writes vanish from the trained stream (`Primitive.depth_share`), te
 parameters whose data exposure vanishes with scale (`starved`: routed experts), row slices of a parameter its one rule
 holds below their own maximum (`parts`, carried as `NotMaximal`), rescalings of parameters the loss is invariant to,
 which nothing restores (`rescaling.gauges`), fixed multipliers whose difference from the derived ones the rules carry in
-other parameters (`rescaling.placements`), and coefficients the theory leaves undetermined
+other parameters (`rescaling.placements`), the order choices the derivation states (`_order_choices`: a selection among
+orders no rescaling or automorphism relates, an order not checked, an exchange that moves a stream), and coefficients the theory leaves undetermined
 (`parameterize`; the structures it does not derive, which `Derivation.issues` carries as `NotDerived`: a norm ball
 against a weight manifold or a binding radius, a tied use the step overdrives); then, given a run's number formats, the
 precision analyses' findings (`precision.lint`).
@@ -51,7 +52,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
               *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
               *_not_maximal(derivation), *_gauges(graph, optimizer, derivation, rules, whole),
-              *_placements(derivation, optimizer, whole), *_undetermined(rules), *_not_derived(derivation)]
+              *_placements(derivation, optimizer, whole), *_order_choices(derivation), *_undetermined(rules), *_not_derived(derivation)]
     # a parameter dead whole is reported as dead, and named by no other finding; one naming only such is dropped
     live = [(f, f if f.kind == "dead" else replace(f, params=tuple(p for p in f.params if p not in whole)))
             for f in found]
@@ -367,6 +368,28 @@ def _escape(scaling) -> str:
     return (f"escapes after ln(c / s) / lambda steps, lambda ~ {scaling.growth} (heavy ball: coupling x ~ "
             f"{scaling.coupling}{curvature}, 1 - beta1 ~ {scaling.momentum}{decay}), seed s ~ u {scaling.seed} (u the "
             f"unit roundoff); assumes {', '.join(item.name for item in scaling.stated)}")
+
+
+def _order_choices(derivation) -> list[Finding]:
+    """The tie-break statements of `solve._order_choices`: a selection (its own kind) or an order not checked, each
+    naming the parameters it rests on. A symmetric point is omitted: the automorphism makes the equal rules the
+    canonical choice, not a model defect; an exchange midpoint is an exact rescaling, so nothing is chosen."""
+    kinds = {solve.ORDER_SELECTION: "selection", solve.ORDER_UNCHECKED: "unchecked",
+             solve.EXCHANGE_MOVES_STREAM: "unchecked"}
+    scaling = {solve.ORDER_SELECTION: "the rules hold at the walk's order; another order gives other rules",
+               solve.ORDER_UNCHECKED: "whether the order changes the rules is not checked",
+               solve.EXCHANGE_MOVES_STREAM: "the stream's ordering and grown starts are not re-derived"}
+    fix = {solve.ORDER_SELECTION: "break the tie in the structure (distinct depths or scales for the members), or "
+                                  "accept the stated selection",
+           solve.ORDER_UNCHECKED: "none in the model; raise the budget (`solve.MAX_ORDERS`) or accept it",
+           solve.EXCHANGE_MOVES_STREAM: "accept it, or break the tie so no exchange rescales the stream"}
+    by_statement: dict = {}
+    for name, items in derivation.param_stated.items():
+        for item in items:
+            if item.name in kinds:
+                by_statement.setdefault(item, []).append(name)
+    return [Finding(kinds[item.name], tuple(sorted(names)), f"{item.name}: {item.statement}", scaling[item.name],
+                    fix[item.name], (item,)) for item, names in by_statement.items()]
 
 
 def _undetermined(rules) -> list[Finding]:
