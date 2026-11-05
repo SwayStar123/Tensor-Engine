@@ -1,10 +1,10 @@
 """The delta rule's value projection: why a hidden-to-hidden v gets a readout-like rule, measured on the user's module.
 
 The read o_t = sum_s beta_s (q_t . Phi(t, s) k_s) v_s is bilinear in (q, v): W_q c, W_v / c is an exact symmetry of
-the loss (`DeltaRule.rescaling`), so the engine's point (q hidden, v init n^-1 / lr n^-3/2 under Adam, against a
-normalised key's Theta(n^(1/2)) trained score) and the exchanged one (v hidden, q small) are one gauge orbit; the
-lexicographic solve picks the point by the scan's operand order (`Graph.canonical_ops`), not by the order the
-projections run in. An erasing scan needs beta ||k||^2 = O(1) once trained as at init, so an unnormalised key gets a
+the loss (`DeltaRule.rescaling`): the point with q hidden and v small (against a normalised key's Theta(n^(1/2))
+trained score) and the exchanged one are one gauge orbit, which only an operand order would rank; the derivation takes
+its midpoint (`solve._order_choices`: q and v share one rule), whatever the order of the scan's operands or the
+projections' runs. An erasing scan needs beta ||k||^2 = O(1) once trained as at init, so an unnormalised key gets a
 normalised key's scale, and reads it Theta(1) (a nondegeneracy desideratum): a key computed deeper than v, which the
 order alone would shrink until the erasure vanishes, keeps it.
 """
@@ -17,6 +17,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, Assumptions, derive_for, lint, parameterize, trace
+from tensor_engine.solve import EXCHANGE_MIDPOINT
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import slots
 from tensor_engine.rescaling import gauges, kernel
@@ -149,13 +150,14 @@ def test_the_query_value_exchange_is_a_reported_exact_gauge(float64):
 
 
 def test_the_projection_order_does_not_pick_the_point_on_the_orbit():
-    """Running v's projection first changes no rule: the solve's order is structural (q is the scan's first operand)
-    and breaks the tie between the two siblings, along the exchange gauge."""
-    _, _, _, query_first = derived()
+    """Running v's projection first changes no rule, and neither does the scan's operand order: q and v tie, and the
+    derivation splits their exchange equally (one rule for both, the exchange stated)."""
+    _, _, d, query_first = derived()
     _, _, _, value_first = derived(order="vqk")
     for name, rule in query_first.items():
         assert [getattr(rule, f) for f in FIELDS] == [getattr(value_first[name], f) for f in FIELDS], name
-    assert query_first[VALUE].init_std != query_first[Q].init_std
+    assert [getattr(query_first[VALUE], f) for f in FIELDS] == [getattr(query_first[Q], f) for f in FIELDS]
+    assert f"{EXCHANGE_MIDPOINT} {Q}, {VALUE}" in {s.name for s in d.stated}
 
 
 @pytest.fixture(scope="module")
@@ -179,15 +181,19 @@ def test_value_and_mixer_slopes_match_the_engine(gated):
 
 
 def test_a_hidden_value_rule_is_detected_and_the_exchanged_point_is_not(gated, float64):
-    """v with q's (hidden) rule: v's forward and change and the mixer output's change leave the band (the output's
-    change grows like the trained score, n^(1/2)). The exchanged point (q's and v's rules swapped) moves the mixer
-    output exactly as the engine's does."""
+    """v with a hidden rule (o's): v's forward and change leave the band; q and v both hidden (each at its own maximum,
+    the exchange ignored): the mixer output's change leaves it too (it grows like the trained score, n^(1/2)). The
+    orbit's end with q hidden (derived with q's init given at o's: v takes the whole exchange) moves the mixer output
+    exactly as the engine's midpoint does."""
     build, traced, d, rules, _ = gated
-    hidden = measured(build, traced, d, with_rule(rules, VALUE, Q, *FIELDS))
-    for key in (("forward", VALUE), ("delta", VALUE), ("delta", OUT)):
+    hidden = measured(build, traced, d, with_rule(rules, VALUE, OUT, *FIELDS))
+    for key in (("forward", VALUE), ("delta", VALUE)):
         assert not within(hidden, key), (key, hidden[key])
-    swapped = {**rules, Q: with_rule(rules, Q, VALUE, *FIELDS)[Q], VALUE: with_rule(rules, VALUE, Q, *FIELDS)[VALUE]}
-    exchanged = measured(build, traced, d, swapped)
+    both = measured(build, traced, d, with_rule(with_rule(rules, VALUE, OUT, *FIELDS), Q, OUT, *FIELDS))
+    assert not within(both, ("delta", OUT)), both["delta", OUT]
+    end = parameterize(derive_for(traced.graph, ADAM, init={Q: rules[OUT].init_std}), ADAM)
+    assert end[VALUE].init_std.get("width") < rules[VALUE].init_std.get("width")
+    exchanged = measured(build, traced, d, {**rules, Q: end[Q], VALUE: end[VALUE]})
     for key in (("forward", OUT), ("delta", OUT)):
         assert within(exchanged, key), (key, exchanged[key])
 
@@ -195,11 +201,11 @@ def test_a_hidden_value_rule_is_detected_and_the_exchanged_point_is_not(gated, f
 def test_an_unnormalised_erasing_key_is_kept_a_contraction_once_trained(float64):
     """Erasure with an unnormalised key, projected in either order (the scan reads k before v, so k takes the largest
     scale the contraction allows): the derived key change keeps beta ||k + dk||^2 = O(1) (entries n^-1/2, as at init),
-    measured within the band; the key at q's (hidden) lr moves like n^0 and is detected."""
+    measured within the band; the key at a hidden lr (o's) moves like n^0 and is detected."""
     build, traced, d, rules = derived(normalize=False, order="qvk")
     result = measured(build, traced, d, rules)
     assert within(result, ("delta", K)), result["delta", K]
-    fast = measured(build, traced, d, with_rule(rules, K, Q, "lr"))
+    fast = measured(build, traced, d, with_rule(rules, K, OUT, "lr"))
     assert not within(fast, ("delta", K)), fast["delta", K]
 
 

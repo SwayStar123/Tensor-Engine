@@ -83,6 +83,20 @@ def gauges(graph: Graph, optimizer, ignored: Iterable[str] = ()) -> list[Gauge]:
     return sorted(found, key=lambda g: g.params)
 
 
+def exact(graph: Graph, moved: Mapping[str, Mono]) -> bool:
+    """Whether rescaling each parameter by its ``moved`` scale leaves the loss exactly invariant along every axis: in
+    the span of the gauge directions, fixed-radius manifolds aside (the derivation's LP does not see them)."""
+    names, constraints, _, _ = _sweep(graph, None)
+    reduced, projected_out = _projected(graph, names, constraints, ())
+    return all(_spanned(reduced, [Fraction(0) if p in projected_out else moved.get(p, ONE).get(axis) for p in names])
+               for axis in {axis for m in moved.values() for axis in m.axes})
+
+
+def _spanned(reduced: list[list[Fraction]], row: list[Fraction]) -> bool:
+    """Whether ``row`` lies in the span of the ``reduced`` basis."""
+    return len(rref(reduced + [row], len(row))[1]) == len(reduced)
+
+
 @dataclass(frozen=True)
 class Placement:
     """Fixed multipliers (``sites``: op output -> (fixed, what a free one there derives)) whose difference the
@@ -217,8 +231,7 @@ def _report(derivation, optimizer, fixed: dict[str, Mono], derived: dict[str, Mo
     difference = {key: m for key, m in difference.items() if m != ONE and key not in projected_out}
     axes = sorted({axis for m in difference.values() for axis in m.axes})
     for axis in axes:
-        row = [difference.get(key, ONE).get(axis) for key in names]
-        if len(rref(reduced + [row], len(names))[1]) > len(reduced):
+        if not _spanned(reduced, [difference.get(key, ONE).get(axis) for key in names]):
             return NoPlacement(f"the derivations differ along {axis} by no rescaling of the loss", True)
     found = []
     for rows in _components(reduced):
@@ -257,12 +270,14 @@ FACTOR = "factor"       # a multiplier's coordinate: (FACTOR, its op's output)
 
 def _sweep(graph: Graph, optimizer, sites=()) -> tuple[list, list[Form], dict[str, Form], list]:
     """The forward sweep: the coordinates (parameters by first use, then the fixed multipliers of ``sites`` as
-    (FACTOR, output)), the constraints on them, each tensor's form, and what the rules rest on, by slot form."""
+    (FACTOR, output)), the constraints on them, each tensor's form, and what the rules rest on, by slot form.
+    ``optimizer`` None: no parameter is kept on a manifold."""
     names = list(dict.fromkeys(op.param.name for op in graph.canonical_ops() if op.param is not None))  # by first use
     names += [(FACTOR, op.output.name) for op in sites]
     multiplied = {id(op) for op in sites}
     geometry = param_geometry(graph)
-    manifolds = {p: optimizer.manifold_for(prm, geometry[p]) for p, prm in graph.params.items()}
+    manifolds = {p: None if optimizer is None else optimizer.manifold_for(prm, geometry[p])
+                 for p, prm in graph.params.items()}
     constraints: list[Form] = [{p: Fraction(1)} for p, prm in graph.params.items()
                                if not prm.trainable or prm.ball is not None
                                or (manifolds[p] is not None and manifolds[p].fixed_radius)]

@@ -35,7 +35,10 @@ wrong rule lands ~25 bands out. Lint reports such fixed-multiplier placements as
 growing head, T5, Whisper, MoE routed writes). Found: `derive_for` depended on op order (a tied weight maximised at
 whichever use came first; head-first was degenerate). The lexicographic order is now structural
 (`Graph.canonical_ops`: depth from the inputs, then the scale's regime reads and reads with carrier ops contracted,
-then the operand walk), exactly invariant over random topological orders and inserted carriers.
+then the operand walk, a spelling: a tie it decides is fixed at the mean over the tie's orders where they differ by an
+exact rescaling (q·k, delta-rule q·v: both n^-3/4 init under Adam), else stated, as is a read-count choice between
+points no rescaling relates), so rules are invariant over random topological orders, inserted carriers and swapped
+commutative operands.
 
 ## 2026-11-04 — A parameter read through a value map keeps its traced constant
 

@@ -213,7 +213,7 @@ def test_a_tied_parameter_with_only_free_uses_trades_nothing():
     free = derive_for(shared_free(None), ADAM, init=init)
     (placement,) = placements(derive_for(shared_free(ONE), ADAM, init=init), ADAM)
     assert placement.sites == {"scores": (ONE, free.factors["scores"])} and free.factors["scores"] != ONE
-    assert placement.moved == {"W_k": free.factors["scores"]}
+    assert placement.moved == dict.fromkeys(("W_q", "W_k"), free.factors["scores"] / 2)
 
 
 def test_no_norm_before_the_tied_head_is_no_placement():
@@ -229,11 +229,11 @@ def test_no_norm_before_the_tied_head_is_no_placement():
 
 def test_an_unscaled_score_is_a_placement():
     """The same analysis at a parameter-free op: q . k with multiplier 1 where the derived one is 1/head dim; the rules
-    carry the difference in W_k (which of the pair carries it is the solve's choice)."""
+    carry the difference split equally between W_q and W_k (their exchange at its midpoint, `solve._order_choices`)."""
     free = derive_for(attention(), ADAM)
     (placement,) = placements(derive_for(attention(scale=ONE), ADAM), ADAM)
     assert placement.sites == {"scores": (ONE, free.factors["scores"])} and free.factors["scores"] != ONE
-    assert placement.moved == {"W_k": free.factors["scores"]}
+    assert placement.moved == dict.fromkeys(("W_q", "W_k"), free.factors["scores"] / 2)
 
 
 @pytest.fixture

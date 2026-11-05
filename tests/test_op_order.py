@@ -1,20 +1,26 @@
-"""`derive_for` reads a graph's structure, not the order its ops were added in: every topological order of the ops gives
-the same rules, issues and statements, exactly (the lexicographic objective follows `Graph.canonical_ops`). Covered: a
-tied embedding / head (each order of its uses, the head owning the weight), a weight used in both orientations, a
-fused q / k / v projection (with and without its exchange), delta-rule scans with an unnormalised erasing key (one
-deeper than v), depth-scaled stacks (a residual stream, multi-stream mixing with deferred parameters), a scale read
-twice at the depth of a sibling it trades with."""
+"""`derive_for` reads a graph's structure, not the order its ops were added in nor the order of a commutative op's
+operands: every topological order of the ops, and each operand order, gives the same rules, issues and statements,
+exactly. The lexicographic objective follows `Graph.canonical_ops`; where only its operand walk ranks a tie class and
+the orders differ by an exact rescaling of the loss, the derivation takes their mean (`solve._order_choices`), and where
+they differ otherwise it states the selection. Covered: a tied embedding / head (each order of its uses, the head owning
+the weight), a weight used in both orientations, a fused q / k / v projection (with and without its exchange),
+delta-rule scans with an unnormalised erasing key (one deeper than v), depth-scaled stacks (a residual stream,
+multi-stream mixing with deferred parameters), a scale read twice at the depth of a sibling it trades with, swapped
+operands of a contraction, attention scores, a product and a sum."""
 import copy
 import random
 
 import pytest
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize, trace
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models
+from tensor_engine.rescaling import exact
+from tensor_engine.solve import EXCHANGE_MIDPOINT, ORDER_SELECTION
 from tests import test_delta_rule_value as delta
 from tests import test_fused_slices as fused
 from tests.test_tied_head_gauge import TwoReads, V, T
@@ -72,6 +78,40 @@ def equal_depth(swap=False, normed=True, tied=True, on_u=(), on_w=()):
     r = g.linear(g.norm(second, "n") if normed else second, k, "R")
     g.loss(g.add(r, s, "y") if swap else g.add(s, r, "y"))
     return g
+
+
+def pair(combine, swap=False, coupled=False):
+    """U and W project h at one depth and meet in ``combine`` (a contraction over d, or a product or sum read by R),
+    its operands swapped if ``swap``; ``coupled``: their sum also feeds a readout (no rescaling exchanges them)."""
+    g = Graph()
+    d, k = g.dim("d", width=1), g.dim("k")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (k, d), "A")
+    u, w = g.linear(h, (k, d), "U"), g.linear(h, (k, d), "W")
+    a, b = (w, u) if swap else (u, w)
+    y = (g.contract(a, b, over=d, name="s") if combine == "contract" else
+         g.linear(g.mul(a, b, "m") if combine == "mul" else g.add(a, b, "m"), k, "R"))
+    g.loss(g.add(y, g.linear(g.add(a, b, "sum"), k, "S"), "y") if coupled else y)
+    return g
+
+
+class Scores(fused.Attention):
+    """`fused.Attention` with separate projections; ``swap``: the scores read k . q."""
+
+    def __init__(self, width, swap=False):
+        super().__init__(width, "separate")
+        self.swap = swap
+
+    def forward(self, tokens):
+        x = self.emb(tokens)
+        h = self.norm1(x)
+        q, k = (self.k(h), self.q(h)) if self.swap else (self.q(h), self.k(h))
+        q, k, v = (t.view(x.shape[0], fused.T, fused.HEADS, -1).transpose(1, 2) for t in (q, k, self.v(h)))
+        a = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(x.shape[0], fused.T, -1)
+        return self.head(self.norm2(x + self.o(a)))
+
+
+def scores(swap=False):
+    return trace(lambda w: Scores(w, swap), fused.example, (8, 16), {"tokens": "BT"}).graph
 
 
 GRAPHS = {"two_reads": two_reads, "head_first": lambda: two_reads(HeadFirst), "tied_roundtrip": models.tied_roundtrip,
@@ -138,10 +178,11 @@ def test_a_tied_weight_is_derived_at_its_most_upstream_use(optimizer):
 def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
     """W and U sit at one depth and trade in their score; W is read again by another branch. Swapping the loss's
     commutative sum changes nothing: W, whose scale a norm or a second read needs, is maximised first (U takes the
-    trade), so the second branch's norm reads W Theta(1) (no degenerate issue)."""
+    trade), so the second branch's norm reads W Theta(1) (no degenerate issue). The read-count tie-break selects within
+    an exact rescaling orbit: maximising U first gives a rescaled point, so no selection is stated."""
     expected = rules(equal_depth(False, normed, tied), optimizer)
     assert rules(equal_depth(True, normed, tied), optimizer) == expected
-    assert not expected[2]
+    assert not expected[2] and not named(equal_depth(False, normed, tied), optimizer, ORDER_SELECTION)
     init = {name: rule[1] for name, rule in expected[0].items()}
     assert init["W"].get("width") > init["U"].get("width")
 
@@ -167,3 +208,45 @@ def test_an_op_that_does_not_carry_a_scale_is_its_read(kind, regime):
     u = next(op for op in graph.ops if op.output.name == "U")
     assert graph._scale_reads()[id(u.output)] == {(id(end), 0, regime)}
     assert rules(equal_depth(True, on_u=("relu", kind, "scale")), ADAM)[:3] == rules(graph, ADAM)[:3]
+
+
+def named(graph, optimizer, prefix):
+    return [s.name for s in derive_for(graph, optimizer).stated if s.name.startswith(prefix)]
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize("combine", ["contract", "mul", "add"])
+def test_swapped_operands_derive_the_same_rules(combine, optimizer):
+    """A commutative op's operand order is a spelling: swapping it changes no rule, issue or statement. Through a
+    contraction U and W trade exactly (U c, W / c), and only the walk would rank them: the derivation splits the
+    exchange equally (one rule for both, stated); a product or a sum bounds each alone."""
+    expected = rules(pair(combine), optimizer)
+    assert rules(pair(combine, swap=True), optimizer) == expected
+    assert expected[0]["U"] == expected[0]["W"]
+    assert named(pair(combine), optimizer, EXCHANGE_MIDPOINT) == ([f"{EXCHANGE_MIDPOINT} U, W"]
+                                                                   if combine == "contract" else [])
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_swapped_attention_scores_derive_the_same_rules(optimizer):
+    """Scores k . q for q . k: the same rules. W_q c, W_k / c is exact, so q and k share the exchange's midpoint: the
+    init the fused projection's one rule gives both."""
+    expected = rules(scores(), optimizer)
+    assert rules(scores(swap=True), optimizer) == expected
+    assert expected[0]["q.weight"] == expected[0]["k.weight"]
+    assert named(scores(), optimizer, EXCHANGE_MIDPOINT) == [f"{EXCHANGE_MIDPOINT} k.weight, q.weight"]
+    fused = parameterize(derive_for(fused_qkv(), optimizer), optimizer)["qkv.weight"]
+    assert expected[0]["q.weight"][1] == fused.init_std
+
+
+def test_a_tie_no_rescaling_exchanges_is_stated_not_split():
+    """U and W's sum also feeds a readout: the sum ties their scales, so U c, W / c no longer leaves the loss invariant
+    (as it does without it), and the operand walk's choice is reported in both spellings, which derive different
+    rules."""
+    exchange = {"U": Mono.of(width=1), "W": Mono.of(width=-1)}
+    assert exact(pair("contract"), exchange) and not exact(pair("contract", coupled=True), exchange)
+    for swap in (False, True):
+        graph = pair("contract", swap, coupled=True)
+        assert named(graph, ADAM, ORDER_SELECTION) == [f"{ORDER_SELECTION} U, W"]
+        assert not named(graph, ADAM, EXCHANGE_MIDPOINT)
+    assert rules(pair("contract", coupled=True), ADAM)[0] != rules(pair("contract", True, coupled=True), ADAM)[0]
