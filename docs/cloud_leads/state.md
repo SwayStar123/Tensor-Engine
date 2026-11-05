@@ -115,7 +115,15 @@ Running: task 72 (407f89ad, `cl-absint-obl`), proving the 35 local AbsInt obliga
   - the B^((d+1)/2) one-step case;
   - the HyperP full-rank and MoE all-experts-get-tokens preconditions;
   - an active clip on SGD.
-- **Reach R1–R3 plus masks and MoE dispatch** (the architecture probe, above). After #113 and #115 land, because of frontend.py.
+- **Reach**: the gap list from the 2026-11-04 review plus the architecture probe. After #113 and #115 land, because of frontend.py. Status per gap:
+  - **Data masks** (runtime padding, packed per-document masks): the largest practical gap. Needs a visible-count law from the data, stated as an input, not fitted. Not started.
+  - **MoE as libraries write it:** HF grouped_mm dispatch, DeepSeek-style per-expert routing biases, capacity limits, expert weights stored as one (members, in, out) tensor. Not started.
+  - **Norms over batch / group axes:** #110 settles BatchNorm's width exponents and states its batch / duration rules as leading order in B. Still open: BatchNorm's init prediction, first-step constants, TP limit and unit-scaling constants, and all of these for GroupNorm.
+  - **R1, ops and layouts:** exp / abs / sqrt / pow / cumsum / cumprod / roll; non-token layout ops (mul, layer scale, stack, zeros_like, t / matmul); fixed-index gather (GNN); F.pad on features; runtime extents `[:, :t]`. Unblocks Swin, ConvNeXt layer scale, CLIP, GNNs.
+  - **R2, recurrences:** Python-loop scans lowered to a scan primitive (cumsum of log-gates → exp → kernel contraction, per p12's compositional framing); module-attribute `torch_ops`; nn.LSTM / GRU (crash → lowering or a clean refusal). Unblocks Mamba, RWKV, GLA, DeltaNet loops, LSTM / GRU.
+  - **R3:** growing + fixed fused outputs (MLA) and strided rope slices; Perceiver latents; token mixing (MLP-Mixer); U-ViT depth stacks; loss inside the module (int targets, label smoothing, in-batch contrastive); randomness in forward (`randn_like` as a named draw: VAEs).
+  - **Smaller:** SD3 MMDiT's feature reshape after conv-and-flatten positions; train-mode LayerDrop (a random branch); reshapes that merge or split parameter axes.
+  - **Done or pending merge:** the probe itself (`cl-arch-probe`, 14 families, 40 cases); the suspect rules (#110); finite-width crossovers for rank (#111); the composition theorem and certificate (#112 and #116 merged, task 72 running); the theory fuzzer (#114).
 - **Optimizer-calculus upgrade from p9 / p15** (`origin/pro-answers`), with the fuzzer's optimizer side as the check:
   - per-state-variable grades instead of `output_homogeneity`;
   - the accumulated-covariance exponent α, so the lr exponent is r = (1+α)/2 − u (K^-1 for sign after a slow EMA, measured −1.00);
