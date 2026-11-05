@@ -178,12 +178,15 @@ theorem hidRun_witness : stepRun hidDecl [hidIn] [hidNode] = some hidFinal := by
     simp [StepNode.twoSided, StepNode.live, hidIn, stepIn, DCert.changed, hidNode, alignedNode, linearStepNode,
       witnessNode, Mlp2.linear, GOp.toFOp]
   have hs : hidNode.stated = [] := by decide
-  have hsq : 4 * √(18 : ℝ) = 12 * √2 := by
-    rw [show (18 : ℝ) = 3 ^ 2 * 2 by norm_num, Real.sqrt_mul (by norm_num), Real.sqrt_sq (by norm_num)]
+  have hsq : 4 * (√3 / √2 * √12) = 12 * √(2 : ℝ) := by
+    have h2 : (0 : ℝ) < √2 := by positivity
+    rw [show (12 : ℝ) = 2 ^ 2 * 3 by norm_num, Real.sqrt_mul (by norm_num), Real.sqrt_sq (by norm_num)]
+    field_simp
+    rw [Real.sq_sqrt (by norm_num), Real.sq_sqrt (by norm_num)]
     ring
   have t1 : hidNode.transfer hidDecl [.ok hidIn] = .ok hidOut :=
     StepNode.transfer_of_certify (cs := [_])
-      (by simp [StepNode.missing, StepNode.live, hidIn, stepIn, Cert.m4e, DCert.changed, hidDecl, hidNode,
+      (by simp [StepNode.missing, StepNode.live, hidIn, stepIn, DCert.changed, hidDecl, hidNode,
         alignedNode, linearStepNode, witnessNode, Mlp2.linear, GOp.toFOp])
       (by
         simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, hs, Option.map_some, ite_true]

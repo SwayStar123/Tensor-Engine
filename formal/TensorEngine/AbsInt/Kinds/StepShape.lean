@@ -72,16 +72,18 @@ theorem scale_deltaChannels (hk : op.kind = "scale") {k : Exp} (hf : ctx.factor 
 end rule
 
 /-- A one-input step node's certificate: the input's `c0` (of order `needs` if changed, as `missing` checks), the
-    own draws fresh, the change rule's value `(f, ch)` for it, and the certificate built from them. -/
+    own draws fresh, the change rule's value `(f, ch)` and the change constants `k` for it, and the certificate built
+    from them. -/
 theorem stepCertify_one {d : UpdateDecl} {μ : Measure Ω} {n : StepNode Ω} {j : ℕ} {t : Tensor Ω}
     {cs : List StepCert} {c : StepCert}
     (hcs : List.Forall₂ (fun t c => StepConc A r asm S μ t.2 (.ok c)) [(j, t)] cs) (hm : n.missing d cs = none)
     (hc : n.certify d cs = some c) :
-    ∃ c0 f ch, cs = [c0] ∧ ConcF A r asm S μ t.dim t.v0 c0.1 ∧ DConc A r asm μ t c0.2 ∧
+    ∃ c0 f ch k, cs = [c0] ∧ ConcF A r asm S μ t.dim t.v0 c0.1 ∧ DConc A r asm μ t c0.2 ∧
       (c0.2.changed → c0.2.order = n.needs) ∧ n.rule.rule [c0.val] = some (f, ch) ∧ n.fresh [c0.1] = true ∧
+      n.κΔ d [c0] = some k ∧
       c = (Cert.of f (n.κ [c0.1]) (n.stated ++ (c0.1.stated ++ c0.2.stated)).eraseDups (n.law [c0.1])
           (n.deps [c0.1]),
-        ⟨ch, n.order, (n.κΔ d [c0]).1, if n.twoSided d [c0] then (n.κΔ d [c0]).2.1 else none, (n.κΔ d [c0]).2.2,
+        ⟨ch, n.order, k.1, if n.twoSided d [c0] then k.2.1 else none, k.2.2,
           (n.stated ++ (c0.1.stated ++ c0.2.stated)).eraseDups⟩) := by
   obtain ⟨c0, h0, rfl⟩ : ∃ c0, StepConc A r asm S μ t (.ok c0) ∧ cs = [c0] := by
     cases hcs with
@@ -92,10 +94,10 @@ theorem stepCertify_one {d : UpdateDecl} {μ : Measure Ω} {n : StepNode Ω} {j 
   unfold StepNode.certify at hc
   split at hc
   · rename_i hf
-    simp only [List.map_cons, List.map_nil, Option.map_eq_some_iff, List.flatMap_cons, List.flatMap_nil,
-      List.append_nil] at hc hf
-    obtain ⟨⟨f, ch⟩, he, rfl⟩ := hc
-    exact ⟨c0, f, ch, rfl, h0.1, h0.2, hord, he, hf, rfl⟩
+    simp only [List.map_cons, List.map_nil, Option.bind_eq_some_iff, Option.map_eq_some_iff, List.flatMap_cons,
+      List.flatMap_nil, List.append_nil] at hc hf
+    obtain ⟨k, hk, ⟨f, ch⟩, he, rfl⟩ := hc
+    exact ⟨c0, f, ch, k, rfl, h0.1, h0.2, hord, he, hf, hk, rfl⟩
   · simp at hc
 
 /-- Init part of a one-input step certificate from the kind's init obligation, its stated assumptions widened by
@@ -237,13 +239,15 @@ theorem step_chans {n : StepNode Ω} {c0 : StepCert} {f : Exp} {ch : Option Exp 
 /-- The change constants `passκΔ`: the input's change certificate holds of a change of the same moments (at every
     order) and the same channels' scale. -/
 theorem dconc_pass {d : UpdateDecl} {μ : Measure Ω} {n : StepNode Ω} {t t' : Tensor Ω} {c0 : StepCert}
-    {ch : Option Exp × Option Exp × Option Exp × Option Exp} (hκΔ : n.κΔ = Pre.passκΔ) (hd0 : DConc A r asm μ t c0.2)
+    {ch : Option Exp × Option Exp × Option Exp × Option Exp} {k : ℝ × Option ℝ × ℝ} (hκΔ : n.κΔ = Pre.passκΔ)
+    (hk : n.κΔ d [c0] = some k) (hd0 : DConc A r asm μ t c0.2)
     (hord0 : c0.2.changed → c0.2.order = n.needs) (hneeds : n.needs = n.order) (hpos : 0 < n.order)
     (hdm : ∀ k N ω, dmom k t' N ω = dmom k t N ω) (g : Exp → Exp) (hg : ∀ e, val A r (g e) = val A r e)
     (hch : ch = (c0.2.chans.1.map g, c0.2.chans.2.1.map g, c0.2.chans.2.2.1.map g, c0.2.chans.2.2.2.map g)) :
-    DConc A r asm μ t' ⟨ch, n.order, (n.κΔ d [c0]).1, if n.twoSided d [c0] then (n.κΔ d [c0]).2.1 else none,
-      (n.κΔ d [c0]).2.2, (n.stated ++ (c0.1.stated ++ c0.2.stated)).eraseDups⟩ := by
-  rw [hκΔ]
+    DConc A r asm μ t' ⟨ch, n.order, k.1, if n.twoSided d [c0] then k.2.1 else none, k.2.2,
+      (n.stated ++ (c0.1.stated ++ c0.2.stated)).eraseDups⟩ := by
+  rw [hκΔ] at hk
+  cases hk
   have hst := stated_sub (st := n.stated) (List.subset_append_right c0.1.stated c0.2.stated)
   refine dconc_one hd0 (fun h => (hord0 h).trans hneeds) (changed_map g hch) hpos hst le_rfl
     (fun h l hl => h l (lo_of_ite hl)) (fun N ω h => by rw [hdm, h]) fun hord => ?_
@@ -259,12 +263,12 @@ theorem identity_stepKindSound (k : String) (hf : ∃ rs, Gen.forwardRules k = s
     (hd : ∃ rs, Gen.deltaRules k = some rs ∧ rs.delta = .change 0) :
     StepKindSound k (Pre.identityStep (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
-  obtain ⟨c0, f, ch, rfl, h0, hd0, hord, he, hfr, rfl⟩ := stepCertify_one hcs hm hc
+  obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
   have hinit := step_init (identity_kindSound k hf A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
   obtain ⟨dd, v, hdd, hv, -, hexec, -, -, hod⟩ := hpre
   cases hdd
   subst hod
-  refine ⟨by simpa using hinit, dconc_pass hκΔ hd0 hord hneeds hpos (fun k N ω => ?_) id (fun _ => rfl)
+  refine ⟨by simpa using hinit, dconc_pass hκΔ hk hd0 hord hneeds hpos (fun k N ω => ?_) id (fun _ => rfl)
     ((step_chans id he fun a b c e => ⟨_, by simpa using identity_deltaChannels (hkind ▸ hd) _ a b c e⟩).trans
       (by simp))⟩
   simp [dmom, hexT, hexec]
@@ -281,12 +285,12 @@ theorem sum_range_reindex {m n : ℕ} (σ : Fin m → Fin n) (hσ : Function.Bij
     (`RESHAPE_FORWARD` of the change). -/
 theorem reshape_stepKindSound : StepKindSound "reshape" (Pre.reshapeStep (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
-  obtain ⟨c0, f, ch, rfl, h0, hd0, hord, he, hfr, rfl⟩ := stepCertify_one hcs hm hc
+  obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
   have hinit := step_init (reshape_kindSound A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
   obtain ⟨dd, v, hd, hv, -, σ, hσ, hexec, -, -⟩ := hpre
   cases hd
   have hbij : ∀ N, od N = t.dim N := fun N => by simpa using Fintype.card_congr (Equiv.ofBijective _ (hσ N))
-  refine ⟨by simpa using hinit, dconc_pass hκΔ hd0 hord hneeds hpos (fun k N ω => ?_) (one.add ·)
+  refine ⟨by simpa using hinit, dconc_pass hκΔ hk hd0 hord hneeds hpos (fun k N ω => ?_) (one.add ·)
     (fun _ => by simp) (step_chans _ he fun a b c e => ⟨_, reshape_deltaChannels hkind _ a b c e⟩)⟩
   simp only [dmom, hexT, hexec, List.map_cons, List.map_nil, List.headD_cons, Ops.reindex]
   have := sum_range_reindex (σ N) (hσ N) fun j => |t.vt N ω j - t.v0 N ω j| ^ k
@@ -317,14 +321,15 @@ theorem rpow_half_split {c N v : ℝ} (k : ℕ) (hc : 0 ≤ c) (hN : 0 < N) :
 theorem scale_stepKindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) :
     StepKindSound "scale" (Pre.scaleStep kf cHi cLo N0 (Ω := Ω)) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, rfl, hpre, hexT, hκΔ, hneeds, hpos⟩ - - cs c hcs hm hc
-  obtain ⟨c0, f, ch, rfl, h0, hd0, hord0, he, hfr, rfl⟩ := stepCertify_one hcs hm hc
+  obtain ⟨c0, f, ch, κ, rfl, h0, hd0, hord0, he, hfr, hkΔ, rfl⟩ := stepCertify_one hcs hm hc
   have hinit := step_init (scale_kindSound kf cHi cLo N0 A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
   obtain ⟨dd, v, kx, hd, hv, -, hf, hexec, -, -, hod, hcLo, hk⟩ := hpre
   cases hd
   subst hod
   have hch := step_chans _ he fun a b c e => ⟨_, scale_deltaChannels hkind hf _ a b c e⟩
   refine ⟨by simpa using hinit, ?_⟩
-  rw [hκΔ]
+  rw [hκΔ] at hkΔ
+  cases hkΔ
   have hst := stated_sub (st := n.stated) (List.subset_append_right c0.1.stated c0.2.stated)
   refine dconc_one hd0 (fun h => (hord0 h).trans hneeds) (changed_map _ hch) hpos hst
     (le_max_left _ _) (fun h l hl => ?_) (fun N ω h => ?_) fun hord => ?_

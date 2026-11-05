@@ -14,9 +14,10 @@ variable {Ω : Type*} [MeasurableSpace Ω]
 
 /-- The change constants of a linear op acting by its update on an unchanged input: `linearκ CΔ` of the input's init
     certificate, the lower constant only when `two`. -/
-def linearStepκΔ (CΔ : LinearConsts) (two : Bool) : UpdateDecl → List StepCert → ℝ × Option ℝ × ℝ := fun _ cs =>
+def linearStepκΔ (CΔ : LinearConsts) (two : Bool) : UpdateDecl → List StepCert → Option (ℝ × Option ℝ × ℝ) :=
+  fun _ cs =>
   let k := linearκ CΔ (cs.map (·.1))
-  (k.1, if two then k.2.1 else none, k.2.2)
+  some (k.1, if two then k.2.1 else none, k.2.2)
 
 /-- Parameter `p`'s update entries as row-major weights with `n N` columns. -/
 def updateRows (U : Update Ω) (p : String) (n : ℝ → ℕ) : ℝ → Ω → ℕ → ℕ → ℝ := fun N ω i l =>

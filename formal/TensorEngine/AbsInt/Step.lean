@@ -3,9 +3,9 @@
    abstract value is its init certificate and a change certificate whose exponents are the engine's change channels
    (`changeNode`, one op of `solve._propagate`), bounding the change's k-th moment by the sum over channels. The moment
    order a node needs of its changed inputs and its live parameter's update (`StepNode.needs`) is pinned by its
-   kind's precondition; a missing moment, or a declared update that is not the engine's, gives UNKNOWN. Soundness is
-   `graph_soundV` again (`absint_step_sound`); without stream roles the exponents are the engine's sweep
-   (`absint_step_sweep`). -/
+   kind's precondition; a missing moment, a declared update that is not the engine's, or no change constants for the
+   inputs (`κΔ = none`) gives UNKNOWN. Soundness is `graph_soundV` again (`absint_step_sound`); without stream roles
+   the exponents are the engine's sweep (`absint_step_sweep`). -/
 import TensorEngine.AbsInt.Compose
 import TensorEngine.AbsInt.StepBasic
 import TensorEngine.Proofs.RuleCheck.ChannelGraph
@@ -25,14 +25,10 @@ def StepNode.live (n : StepNode Ω) : Option String :=
 def StepNode.rule (n : StepNode Ω) : VNode ChangeVal := changeNode n.op.op n.op.inputs n.op.p n.op.ctx
 
 /-- The first moment the node's change transfer needs that is missing (`none`: all present): every changed input's
-    certificate is of order `needs` (an unchanged one is zero beyond its threshold), at order 4 every input's init
-    certificate has an effective entry fourth moment (`Cert.m4e`, the quantity an order-4 change certificate bounds:
-    an order-4 transfer bounds a product of an init value with a change, by Hölder in a contraction,
-    `E[ms(x0) ms(U)] ≤ √(E ms4(x0)) √(E ms(U)²)`, or entrywise), and a live parameter's update is declared at order
-    `needs` with the engine's update exponent (`mu`). -/
+    certificate is of order `needs` (an unchanged one is zero beyond its threshold), and a live parameter's update is
+    declared at order `needs` with the engine's update exponent (`mu`). -/
 def StepNode.missing (d : UpdateDecl) (n : StepNode Ω) (cs : List StepCert) : Option String :=
   if cs.any fun c => c.2.changed && c.2.order != n.needs then some s!"{n.op.op.kind}: moment {n.needs} of an input"
-  else if n.needs = 4 && cs.any (·.1.m4e.isNone) then some s!"{n.op.op.kind}: init moment 4 of an input"
   else n.live.bind fun p => match d.moment p n.needs with
     | some (e, _) => if n.op.p.bind (·.mu) = some e then none else some s!"the declared update of {p} is not mu"
     | none => some s!"moment {n.needs} of the update of {p}"
@@ -45,23 +41,23 @@ def StepNode.twoSided (d : UpdateDecl) (n : StepNode Ω) (cs : List StepCert) : 
     n.live.isNone && changed.all fun a => changed.all fun b => (d.cross a.1 b.1).isSome
 
 /-- The node's step certificate from known inputs with fresh own draws: the engine's exponents, the node's constants
-    (the change's lower constant only when two-sided), law fact and sources at init, stated assumptions. -/
+    (the change's lower constant only when two-sided), law fact and sources at init, stated assumptions; `none` also
+    when the kind has no change constants for these inputs. -/
 def StepNode.certify (d : UpdateDecl) (n : StepNode Ω) (cs : List StepCert) : Option StepCert :=
-  if n.fresh (cs.map (·.1)) then (n.rule.rule (cs.map StepCert.val)).map fun (f, chans) =>
+  if n.fresh (cs.map (·.1)) then (n.κΔ d cs).bind fun k => (n.rule.rule (cs.map StepCert.val)).map fun (f, chans) =>
     let st := (n.stated ++ cs.flatMap fun c => c.1.stated ++ c.2.stated).eraseDups
-    let k := n.κΔ d cs
     (Cert.of f (n.κ (cs.map (·.1))) st (n.law (cs.map (·.1))) (n.deps (cs.map (·.1))),
       ⟨chans, n.order, k.1, if n.twoSided d cs then k.2.1 else none, k.2.2, st⟩)
   else none
 
-/-- The step transfer: UNKNOWN if an input is, a needed moment is missing, or the rule fails. -/
+/-- The step transfer: UNKNOWN if an input is, a needed moment is missing, or certifying fails. -/
 def StepNode.transfer (d : UpdateDecl) (n : StepNode Ω) (vs : List (Except String StepCert)) :
     Except String StepCert := do
   let cs ← vs.mapM id
   if let some m := n.missing d cs then throw m
   match n.certify d cs with
   | some c => pure c
-  | none => throw s!"{n.op.op.kind}: the change rule fails or an own draw is not fresh"
+  | none => throw s!"{n.op.op.kind}: the change rule fails, an own draw is not fresh, or no change constants"
 
 /-- The abstract values of a graph's tensors at step t (the known inputs `env` first). -/
 def stepRun (d : UpdateDecl) (env : List StepCert) (nodes : List (StepNode Ω)) :
@@ -155,7 +151,8 @@ theorem absint_step_sweep (d : UpdateDecl) (nodes : List (StepNode Ω)) (env : L
       obtain ⟨cs, rfl, -, hcert⟩ := StepNode.transfer_ok (Option.some.inj hc)
       unfold StepNode.certify at hcert
       split at hcert
-      · obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hcert
+      · obtain ⟨k, -, hk⟩ := Option.bind_eq_some_iff.mp hcert
+        obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hk
         exact ⟨cs, rfl, he⟩
       · simp at hcert) env final h hknown
   exact ⟨vals, by rw [hv]; rfl, hF⟩
