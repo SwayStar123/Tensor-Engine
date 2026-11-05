@@ -3,9 +3,8 @@
    the lower one from the symmetry of Gaussian-mixture entries. Further `Pre.ActMoments` witnesses for `Pre.actExec`:
    quadratic minorants on mixing laws (`quadMoments`: relu6, sin) and `z²/2 ≤ φ(z)² + φ(−z)² ≤ z²` (`pairMoments`:
    gelu_tanh, hardswish). -/
-import TensorEngine.AbsInt.Kinds.Act
+import TensorEngine.AbsInt.GaussInputs
 import TensorEngine.AbsInt.Pre.ActMore
-import TensorEngine.OpsReal.GeluTanh
 
 namespace TensorEngine.AbsInt
 
@@ -370,18 +369,38 @@ noncomputable def boundedDecayOffset : ActOffsetMoments "bounded_decay" where
     have h2 := pow_le_pow_left₀ h0 (hφ (-z)) 2
     linarith
 
-/-- `Pre.actOffsetExec w` is satisfiable for every witness and sources: an act node on the coordinates of a
-    standard Gaussian vector of width `⌈N⌉`; its certificate is two-sided (`lo = w.lo > 0`) on a Gaussian-mixture
-    input. -/
-theorem actOffsetExec_witness {fn : String} (w : ActOffsetMoments fn) (A : Finset String) (r : String → ℝ)
-    (asm : String → Prop) (S : String → ℝ → MeasurableSpace (ℕ → ℝ)) :
-    (∃ (n : Node (ℕ → ℝ)) (ins : Inputs (ℕ → ℝ)) (od : ℝ → ℕ), n.op.op.kind = "act" ∧
-      actOffsetExec w A r asm S n (Measure.infinitePi fun _ => gaussianReal 0 1) ins od) ∧
-    ∀ c : Cert, c.law.gmix.isSome → (actOffsetκ w [c]).2.1 = some w.lo ∧ 0 < w.lo :=
-  ⟨⟨⟨⟨{ kind := "act", fn := fn }, [0], none, {}⟩, fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i), actOffsetκ w,
-    fun _ => {}, fun _ => none⟩, ⟨[fun N => ⌈N⌉₊], [fun _ ω i => ω i]⟩, fun N => ⌈N⌉₊, rfl, _, _, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, inferInstance, fun N hN => Nat.ceil_pos.mpr (by linarith)⟩,
-    fun c hc => ⟨by obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp hc; simp [actOffsetκ, hT], w.lo_pos⟩⟩
+/-- The witness act node: `w`'s activation on one input. -/
+noncomputable def actOffsetNode {fn : String} (w : ActOffsetMoments fn) : Node WΩ :=
+  ⟨⟨{ kind := "act", fn := fn }, [0], none, {}⟩, fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i), actOffsetκ w,
+    fun _ => {}, fun _ => none⟩
+
+/-- Where the act rule fires on a Θ(1) input, the witness node certifies a unit Gaussian row two-sided. -/
+theorem actOffsetNode_certify {fn : String} (w : ActOffsetMoments fn) (hr : (actOffsetNode w).rule.rule [one] = some one) :
+    ∃ c, (actOffsetNode w).certify [gaussRowMixCert one] = some c ∧ c.exp = one ∧ c.hi = w.a + w.b + w.c ∧
+      c.lo = some w.lo := by
+  have hf : (actOffsetNode w).fresh [gaussRowMixCert one] = true := rfl
+  simp only [Node.certify, hf, ↓reduceIte]
+  rw [show [gaussRowMixCert one].map (·.exp) = [one] from rfl, hr]
+  refine ⟨_, rfl, rfl, ?_, ?_⟩ <;> simp [Cert.of, actOffsetNode, actOffsetκ, gaussRowMixCert, gaussRowCert]
+
+/-- `Pre.actOffsetExec w` holds of the witness node for every `w` on a unit Gaussian row, which lies within
+    `gaussRowMixCert one`; the rule's `ξ ≤ 0` branch fires for each executed activation, and the composition run
+    certifies the output two-sided (`lo = w.lo > 0`). -/
+theorem actOffsetExec_witness (asm : String → Prop) :
+    let ins : Inputs WΩ := ⟨[wdim], [gaussRow 0 fun _ => 1]⟩
+    let cert : ∀ {fn : String}, ActOffsetMoments fn → Prop := fun w => ∃ c,
+      (actOffsetNode w).certify [gaussRowMixCert one] = some c ∧ c.exp = one ∧ c.hi = w.a + w.b + w.c ∧
+        c.lo = some w.lo
+    (∀ {fn : String} (w : ActOffsetMoments fn),
+      actOffsetExec w wA (fun _ => 1) asm witnessSrc (actOffsetNode w) gaussianEntries ins wdim) ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun _ => 1) (gaussRowMixCert one) ∧
+      cert sigmoidOffset ∧ cert hardsigmoidOffset ∧ cert softplusOffset ∧ cert sqrtSoftplusOffset ∧
+      cert boundedDecayOffset :=
+  ⟨fun _ => ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, inferInstance, fun _ hN => wdim_pos hN⟩,
+    gaussRow_conc_mix asm 0 (fun N _ => by simp [val_one]) fun _ hN => wdim_pos hN,
+    actOffsetNode_certify _ (by decide +kernel), actOffsetNode_certify _ (by decide +kernel),
+    actOffsetNode_certify _ (by decide +kernel), actOffsetNode_certify _ (by decide +kernel),
+    actOffsetNode_certify _ (by decide +kernel)⟩
 
 /-! ### Lower moments from quadratic minorants (bounded activations on mixing laws with `MixRatio T`) -/
 

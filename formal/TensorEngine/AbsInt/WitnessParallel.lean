@@ -39,43 +39,62 @@ noncomputable def expandNode (g : GOp) (d K : ℝ → ℕ) : Node WΩ where
 /-- `Parallel`'s parameters with a random init part in the prefix, in block order. -/
 def parSrc : List String := ["embed", "W_q", "W_k", "W_v", "W_gate", "W_up", "W_down"]
 
-/-- The query heads, `⌈N⌉` from `N = 1` (positive at every `N`, as `expand`'s copy count must be). -/
-noncomputable def heads (N : ℝ) : ℕ := max ⌈N⌉₊ 1
+/-- The query heads, `⌈N/2⌉` from `N = 1` (positive at every `N`, as `expand`'s copy count must be). -/
+noncomputable def heads (N : ℝ) : ℕ := max ⌈N / 2⌉₊ 1
 
 theorem heads_pos (N : ℝ) : 0 < heads N := lt_of_lt_of_le one_pos (le_max_right _ _)
+
+/-- d_model = heads · head_dim (head_dim 2), as the graph's `merge` reshape requires. -/
+noncomputable def dModel (N : ℝ) : ℕ := heads N * (1 + 1)
+
+/-- A fan-in of d_model entries lies within `[1, 2] N`. -/
+theorem fan_dModel {N : ℝ} (hN : 1 ≤ N) : N ^ val wA (fun _ => 1) (Mlp2.width 1) ≤ dModel N ∧
+    (dModel N : ℝ) ≤ 2 * N ^ val wA (fun _ => 1) (Mlp2.width 1) := by
+  have h1 : 1 ≤ ⌈N / 2⌉₊ := Nat.ceil_pos.mpr (by linarith)
+  have hle := Nat.le_ceil (N / 2)
+  have hlt := Nat.ceil_lt_add_one (by linarith : (0 : ℝ) ≤ N / 2)
+  simp only [dModel, heads, max_eq_left h1, val_wwidth, Rat.cast_one, Real.rpow_one]
+  push_cast
+  refine ⟨by linarith, ?_⟩
+  rcases Nat.lt_or_ge 1 ⌈N / 2⌉₊ with h | h
+  · have := (Nat.lt_ceil.mp h : ((1 : ℕ) : ℝ) < N / 2)
+    push_cast at this
+    linarith
+  · have : (⌈N / 2⌉₊ : ℝ) ≤ 1 := by exact_mod_cast h
+    linarith
 
 /-- One kv head of head_dim 2 (one RoPE pair). -/
 def kvDim : ℝ → ℕ := fun _ => 1 * (1 + 1)
 
 namespace ParW
 
-/-! `Parallel.ops` up to `layer_scale`: d_model = d_ff = `⌈N⌉`, `heads N` query heads of head_dim 2, unit embedding
-    weights, the other projections of variance `N^(2σ)` (σ the declared init scale), the LayerScale gain 1. -/
+/-! `Parallel.ops` up to `layer_scale`: d_model = `dModel N`, d_ff = `⌈N⌉`, `heads N` query heads of head_dim 2, unit
+    embedding weights, the other projections of variance `N^(2σ)` (σ the declared init scale), the LayerScale gain 1. -/
 
 noncomputable def embed : Node WΩ :=
-  linNode 2 (Parallel.ops[0]'(by decide)) (fun N => ⌈N⌉₊) (fun _ => 1) (fun _ => 1) 0
+  linNode 2 (Parallel.ops[0]'(by decide)) dModel (fun _ => 1) (fun _ => 1) 0
 noncomputable def wq : Node WΩ :=
-  linNode 2 (Parallel.ops[1]'(by decide)) (fun N => heads N * (1 + 1)) (fun N => ⌈N⌉₊) (fun N => N ^ (-1/2 : ℝ)) 1
+  linNode 2 (Parallel.ops[1]'(by decide)) dModel dModel (fun N => N ^ (-1/2 : ℝ)) 1
 noncomputable def qRope : Node WΩ := ropeNode (Parallel.ops[2]'(by decide)) heads
 noncomputable def wk : Node WΩ :=
-  linNode 2 (Parallel.ops[3]'(by decide)) kvDim (fun N => ⌈N⌉₊) (fun N => N ^ (-1 : ℝ)) 2
+  linNode 2 (Parallel.ops[3]'(by decide)) kvDim dModel (fun N => N ^ (-1 : ℝ)) 2
 noncomputable def kRope : Node WΩ := ropeNode (Parallel.ops[4]'(by decide)) fun _ => 1
 noncomputable def kRep : Node WΩ := expandNode (Parallel.ops[5]'(by decide)) kvDim heads
 noncomputable def wv : Node WΩ :=
-  linNode 2 (Parallel.ops[6]'(by decide)) kvDim (fun N => ⌈N⌉₊) (fun N => N ^ (-1 : ℝ)) 3
+  linNode 2 (Parallel.ops[6]'(by decide)) kvDim dModel (fun N => N ^ (-1 : ℝ)) 3
 noncomputable def vRep : Node WΩ := expandNode (Parallel.ops[7]'(by decide)) kvDim heads
 noncomputable def wGate : Node WΩ :=
-  linNode 2 (Parallel.ops[8]'(by decide)) (fun N => ⌈N⌉₊) (fun N => ⌈N⌉₊) (fun N => N ^ (-1/2 : ℝ)) 4
+  linNode 2 (Parallel.ops[8]'(by decide)) (fun N => ⌈N⌉₊) dModel (fun N => N ^ (-1/2 : ℝ)) 4
 noncomputable def siluGate : Node WΩ := actNode (Parallel.ops[9]'(by decide)) siluMoments
 noncomputable def wUp : Node WΩ :=
-  linNode 2 (Parallel.ops[10]'(by decide)) (fun N => ⌈N⌉₊) (fun N => ⌈N⌉₊) (fun N => N ^ (-1/2 : ℝ)) 5
+  linNode 2 (Parallel.ops[10]'(by decide)) (fun N => ⌈N⌉₊) dModel (fun N => N ^ (-1/2 : ℝ)) 5
 noncomputable def glu : Node WΩ where
   op := (Parallel.ops[11]'(by decide)).toFOp
   exec := mulExec
   κ := fun cs => (m4Prod cs, none, maxN0 cs)
   missingFact := needsM4e "mul"
 noncomputable def wDown : Node WΩ :=
-  linNode 2 (Parallel.ops[12]'(by decide)) (fun N => ⌈N⌉₊) (fun N => ⌈N⌉₊) (fun N => N ^ (-1/2 : ℝ)) 6
+  linNode 2 (Parallel.ops[12]'(by decide)) dModel (fun N => ⌈N⌉₊) (fun N => N ^ (-1/2 : ℝ)) 6
 noncomputable def layerScale : Node WΩ where
   op := (Parallel.ops[13]'(by decide)).toFOp
   exec := gainExec fun _ _ _ => 1
@@ -103,7 +122,7 @@ theorem parNodes_ops : parNodes.map (·.op) = (Parallel.ops.take 14).map GOp.toF
 
 noncomputable def parDim : ℕ → ℝ → ℕ
   | 0 => fun _ => 1
-  | 2 | 3 => fun N => heads N * (1 + 1)
+  | 1 | 2 | 3 | 13 | 14 => dModel
   | 4 | 5 | 7 => kvDim
   | 6 | 8 => fun N => heads N * kvDim N
   | _ => fun N => ⌈N⌉₊
@@ -262,20 +281,21 @@ theorem par_certRun : certRun [constCert 1 1] parNodes = some parFinal := by
   simpa [certRun, propagateV, parNodes, parFinal, parCerts, i1, i2, i3, i4, i5, i6, i7, i8, i9, i10, i11, i12, i13,
     i14, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13] using t14
 
-/-- A projection of the embedding (`⌈N⌉ ∈ [N, 2N]` features) to `od` entries with `s = N^e`, its parameter `p` declared
-    at σ with `val σ = e`: `freshGaussianLinear`. -/
+/-- A projection of `fi ∈ [N, 2N]` features to `od` entries with `s = N^e`, its parameter `p` declared at σ with
+    `val σ = e`: `freshGaussianLinear`. -/
 theorem par_proj_pre (asm : String → Prop) {k : ℕ} (hk : k < Parallel.ops.length) {p : String} {σ : Exp} {e : ℝ}
     {od : ℝ → ℕ} {mu gr : Option Exp} (hp : p ∈ parSrc) (hpn : (Parallel.ops[k]'hk).op.paramName = some p)
     (hσ : (Parallel.ops[k]'hk).p = some ⟨some σ, mu, gr⟩) (he : val wA (fun _ => 1) σ = e)
     (hng : pretrainedShape (Parallel.ops[k]'hk).p = false) (hf : (Parallel.ops[k]'hk).ctx.factor = some Exp.one)
     (hcoh : initCoherent (Parallel.ops[k]'hk).op (Parallel.ops[k]'hk).ctx.assumptions = false)
-    (hfan : (fans (Parallel.ops[k]'hk).op).1 = Mlp2.width 1) (hod : ∀ N : ℝ, 1 ≤ N → 0 < od N)
-    (x : ℝ → WΩ → ℕ → ℝ) :
+    (hfan : (fans (Parallel.ops[k]'hk).op).1 = Mlp2.width 1) (hod : ∀ N : ℝ, 1 ≤ N → 0 < od N) {fi : ℝ → ℕ}
+    (hfi : ∀ {N : ℝ}, 1 ≤ N → N ^ val wA (fun _ => 1) (Mlp2.width 1) ≤ fi N ∧
+      (fi N : ℝ) ≤ 2 * N ^ val wA (fun _ => 1) (Mlp2.width 1)) (x : ℝ → WΩ → ℕ → ℝ) :
     freshGaussianLinear (fanConsts 2) true wA (fun _ => 1) asm (pairSrc parSrc)
-      (linNode 2 (Parallel.ops[k]'hk) od (fun N => ⌈N⌉₊) (fun N => N ^ e) (parSrc.idxOf p))
-      gaussianEntries ⟨[fun N => ⌈N⌉₊], [x]⟩ od :=
+      (linNode 2 (Parallel.ops[k]'hk) od fi (fun N => N ^ e) (parSrc.idxOf p))
+      gaussianEntries ⟨[fi], [x]⟩ od :=
   linNode_pre asm parSrc hp hpn hσ hng hf hcoh hfan
-    (fun N hN => ⟨hod N hN, (fan_width hN).1, (fan_width hN).2, by rw [rpow_sq hN, he]⟩) x
+    (fun N hN => ⟨hod N hN, (hfi hN).1, (hfi hN).2, by rw [rpow_sq hN, he]⟩) x
 
 open ParW in
 /-- **The init composition applies to the engine's parallel block up to its scores**: the first fourteen ops of
@@ -306,17 +326,17 @@ theorem absint_witness_parallel (asm : String → Prop) :
       interval_cases k
       · exact ⟨_, linear_init_kindSound (fanConsts 2) true, linNode_pre asm parSrc (p := "embed") (by decide) rfl
           rfl rfl rfl (by decide +kernel) (f := Exp.one) (by decide +kernel)
-          (fun N hN => ⟨hceil N hN, (fan_one N).1, (fan_one N).2, by simp [val_one]⟩) _⟩
+          (fun N _ => ⟨Nat.mul_pos (heads_pos N) two_pos, (fan_one N).1, (fan_one N).2, by simp [val_one]⟩) _⟩
       · exact ⟨_, linear_init_kindSound (fanConsts 2) true, par_proj_pre asm (k := 1) (p := "W_q")
           (by decide) (by decide) rfl rfl (by simp [val, Ex.width, Exp.get]) rfl rfl (by decide +kernel)
           (by decide +kernel)
-          (fun N _ => Nat.mul_pos (heads_pos N) two_pos) _⟩
+          (fun N _ => Nat.mul_pos (heads_pos N) two_pos) fan_dModel _⟩
       · exact ⟨_, rope_kindSound, _, heads, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000, fun _ _ => 1,
           rfl, rfl, rfl, rfl, rfl, rfl⟩
       · exact ⟨_, linear_init_kindSound (fanConsts 2) true, par_proj_pre asm (k := 3) (p := "W_k")
           (by decide) (by decide) rfl rfl (by simp [val, Ex.width, Exp.get]) rfl rfl (by decide +kernel)
           (by decide +kernel)
-          (fun _ _ => two_pos) _⟩
+          (fun _ _ => two_pos) fan_dModel _⟩
       · exact ⟨_, rope_kindSound, _, fun _ => 1, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000,
           fun _ _ => 1, rfl, rfl, rfl, rfl, rfl, rfl⟩
       · exact ⟨_, expand_kindSound, _, _, heads, fun N => copyIx (kvDim N) (heads N), rfl, rfl, rfl, heads_pos, rfl,
@@ -324,22 +344,22 @@ theorem absint_witness_parallel (asm : String → Prop) :
       · exact ⟨_, linear_init_kindSound (fanConsts 2) true, par_proj_pre asm (k := 6) (p := "W_v")
           (by decide) (by decide) rfl rfl (by simp [val, Ex.width, Exp.get]) rfl rfl (by decide +kernel)
           (by decide +kernel)
-          (fun _ _ => two_pos) _⟩
+          (fun _ _ => two_pos) fan_dModel _⟩
       · exact ⟨_, expand_kindSound, _, _, heads, fun N => copyIx (kvDim N) (heads N), rfl, rfl, rfl, heads_pos, rfl,
           rfl, rfl⟩
       · exact ⟨_, linear_init_kindSound (fanConsts 2) true, par_proj_pre asm (k := 8) (p := "W_gate")
           (by decide) (by decide) rfl rfl (by simp [val, Ex.width, Exp.get]) rfl rfl (by decide +kernel)
-          (by decide +kernel) hceil _⟩
+          (by decide +kernel) hceil fan_dModel _⟩
       · exact ⟨_, act_kindSound siluMoments, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       · exact ⟨_, linear_init_kindSound (fanConsts 2) true, par_proj_pre asm (k := 10) (p := "W_up")
           (by decide) (by decide) rfl rfl (by simp [val, Ex.width, Exp.get]) rfl rfl (by decide +kernel)
-          (by decide +kernel) hceil _⟩
+          (by decide +kernel) hceil fan_dModel _⟩
       · exact ⟨_, mul_kindSound, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       · exact ⟨_, linear_init_kindSound (fanConsts 2) true, par_proj_pre asm (k := 12) (p := "W_down")
           (by decide) (by decide) rfl rfl (by simp [val, Ex.width, Exp.get]) rfl rfl (by decide +kernel)
-          (by decide +kernel) hceil _⟩
+          (by decide +kernel) (fun N _ => Nat.mul_pos (heads_pos N) two_pos) (fan_width ·) _⟩
       · exact ⟨_, gain_kindSound (fun _ _ => 1) 1 1 1, _, _, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, one_pos,
-          fun N hN _ => ⟨hceil N hN, fun _ _ => by simp [val_one]⟩⟩)
+          fun N _ _ => ⟨Nat.mul_pos (heads_pos N) two_pos, fun _ _ => by simp [val_one]⟩⟩)
   exact ⟨parNodes_ops, par_certRun, hsound, hexp fun v hv => by
     simp only [parFinal, parCerts, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hv
     rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>

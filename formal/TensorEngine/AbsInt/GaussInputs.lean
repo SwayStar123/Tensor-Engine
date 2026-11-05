@@ -1,7 +1,7 @@
 /- Gaussian witness inputs on the width ray: a scaled row of the `input` source's block (`gaussRow`), within an exact
-   certificate with entry fourth moment 3 at its scale's exponent; and a step input (`gaussStep`) whose change, when
-   it changes, is an independent row of scale N^(-1/2), exact at any order; and a step node's certificate on known
-   inputs (`StepNode.certify_of`). -/
+   certificate with entry fourth moment 3 at its scale's exponent (also `gmix = 1`: a point-mass mixture); and a step
+   input (`gaussStep`) whose change, when it changes, is an independent row of scale N^(-1/2), exact at any order; and
+   a step node's certificate on known inputs (`StepNode.certify_of`). -/
 import TensorEngine.AbsInt.StepWitnessHidden
 
 namespace TensorEngine.AbsInt
@@ -73,6 +73,31 @@ theorem gaussRow_conc (asm : String → Prop) (k : ℕ) {s : ℝ → ℝ} {e : E
     exact measurable_pi_iff.mpr fun j => ((measurable_coordSigma (B := witnessBlocks "input" N)
       (q := (2 * ⌈N⌉₊ + k, j)) (by simp [witnessBlocks])).mono
       (le_iSup₂ (f := fun l (_ : l ∈ ["input"]) => witnessSrc l N) "input" (by simp)) le_rfl).const_mul _
+
+/-- `gaussRowCert e` with the Gaussian law as a mixture (`gmix = 1`: a point mass at the variance). -/
+def gaussRowMixCert (e : Exp) : Cert := { gaussRowCert e with law := { m4 := some 3, gmix := some 1 } }
+
+/-- `gaussRow` of any nonempty size, its scale `s² = N^(2 val e)`, lies within `gaussRowMixCert e`. -/
+theorem gaussRow_conc_mix (asm : String → Prop) (k : ℕ) {s : ℝ → ℝ} {e : Exp}
+    (hs : ∀ N : ℝ, 1 ≤ N → s N ^ 2 = N ^ (2 * val wA (fun _ => 1) e)) {d : ℝ → ℕ}
+    (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N) :
+    ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries d (gaussRow k s) (gaussRowMixCert e) := by
+  obtain ⟨hc, hf⟩ := gaussRow_conc asm k hs hd
+  refine ⟨hc, fun hst => ?_⟩
+  obtain ⟨⟨h4, -, -⟩, hdep, hmeas⟩ := hf hst
+  refine ⟨⟨h4, fun T hT N hN _ => ?_, fun _ h => by simp [gaussRowMixCert] at h⟩, hdep, hmeas⟩
+  obtain rfl : T = 1 := (Option.some.inj hT).symm
+  refine ⟨fun _ => Measure.dirac (s N ^ 2).toNNReal, fun i _ => ⟨?_, by simp, ?_⟩⟩
+  · have h1 : HasLaw (fun ω : WΩ => ω (2 * ⌈N⌉₊ + k, i)) (gaussMix (Measure.dirac 1)) gaussianEntries := by
+      rw [gaussMix, Measure.dirac_bind measurable_gaussianReal_var]
+      exact coord_hasLaw _
+    have h := hasLaw_gaussMix_const_mul h1 (s N)
+    rw [Measure.map_dirac, mul_one] at h
+    exact h
+  · unfold MixRatio
+    rw [lintegral_dirac, lintegral_dirac, Real.coe_toNNReal _ (sq_nonneg _), hs N hN, one_mul,
+      ← ENNReal.ofReal_mul (by positivity)]
+    exact ENNReal.ofReal_le_ofReal (le_of_eq (by simp [gaussRowMixCert, gaussRowCert]; ring))
 
 theorem gaussian_abs_sq : ∫ z, |z| ^ 2 ∂gaussianReal 0 1 = 1 := by
   simp [sq_abs, integral_sq_gaussianReal_zero]

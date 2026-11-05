@@ -293,10 +293,10 @@ def cat_norm() -> Graph:
 
 
 def parallel_block() -> Graph:
-    """A parallel block (PaLM / GPT-J: attention and MLP read the same input, both added to it) on the token embedding:
+    """A parallel attention + gated-MLP block without a pre-norm (both read the token embedding, both added to it):
     RoPE on q and k, one kv head repeated to the query heads (multi-query attention), a causal window keymask, a
-    SwiGLU MLP with a LayerScale gain. No pre-norm: a norm's output carries no entry fourth moment, which the init
-    composition's `mul` needs (formal/TensorEngine/AbsInt/WitnessParallel.lean)."""
+    SwiGLU MLP with a LayerScale gain. No pre-norm: a norm carries no law, so the `mul` after it would be UNKNOWN in
+    the init composition (formal/TensorEngine/AbsInt/WitnessParallel.lean)."""
     g = Graph()
     vocab, d, d_ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("d_ff", width=1)
     heads, kv_heads, head_dim = g.dim("heads", width=1), g.dim("kv_heads"), g.dim("head_dim")

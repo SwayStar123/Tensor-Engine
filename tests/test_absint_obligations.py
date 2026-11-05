@@ -92,16 +92,25 @@ def test_related_and_proving_theorems_exist():
     assert not missing, missing
 
 
+# witnesses whose statement is a certified composed run, not the precondition itself
+RUN_WITNESSES = {"absint_reduce_witness", "absint_step_witness", "absint_step_witness_hidden"}
+
+
 def test_every_obligation_has_its_own_axiom_checked_witness():
-    """Each obligation names its own witness theorem, declared in `AbsInt/` and axiom-checked (printed by the
-    generated `Axioms/AbsInt.lean`)."""
+    """Each obligation names its own witness theorem, declared in `AbsInt/`, axiom-checked (printed by the
+    generated `Axioms/AbsInt.lean`) and stating the obligation's precondition (except the composed-run witnesses)."""
     sources = _lean_sources(ABSINT)
     axioms = (FORMAL / "Axioms" / "AbsInt.lean").read_text(encoding="utf-8")
     assert len({o.witness for o in OBLIGATIONS}) == len(OBLIGATIONS)
+    runs = set()
     for o in OBLIGATIONS:
         name = o.witness.removeprefix("AbsInt.")
-        assert o.witness == f"AbsInt.{name}" and re.search(rf"^theorem {name}\b", sources, re.M), (o.id, o.witness)
+        statement = re.search(rf"^theorem {name}\b(.*?):=(?: by)?$", sources, re.M | re.S)
+        assert o.witness == f"AbsInt.{name}" and statement, (o.id, o.witness)
         assert re.search(rf"^#print axioms {re.escape(o.witness)}$", axioms, re.M), (o.id, o.witness)
+        if not re.search(rf"\b{re.escape(o.pre.removeprefix('Pre.'))}\b", statement.group(1)):
+            runs.add(name)
+    assert runs == RUN_WITNESSES, runs ^ RUN_WITNESSES
 
 
 @pytest.mark.parametrize("o", OPEN, ids=lambda o: o.id)

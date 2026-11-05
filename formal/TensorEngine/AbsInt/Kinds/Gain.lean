@@ -1,12 +1,8 @@
 /- Local soundness at init under `Pre/Gain.lean` of `gain` by a deterministic gain (claims.GAIN_FORWARD): `scale`'s
    constants and law at the generated rule's exponent σ + ξ. With a satisfiability witness. -/
-import TensorEngine.AbsInt.GaussDraw
-import TensorEngine.AbsInt.Moments
-import TensorEngine.AbsInt.Obligation
+import TensorEngine.AbsInt.GaussInputs
 import TensorEngine.AbsInt.Pre.Gain
 import TensorEngine.AbsInt.Terms
-import TensorEngine.Proofs.ElementwiseClaims
-import TensorEngine.Proofs.RuleCheck.Forward2Basic
 
 namespace TensorEngine.AbsInt
 
@@ -159,31 +155,33 @@ noncomputable def gainWitness : Node (ℕ × ℕ → ℝ) :=
     κ := Pre.scaleκ 1 1 1
     law := Pre.scaleLaw 1 }
 
-/-- **`Pre.gainBounded` is satisfiable with a nonzero exponent**: ones times the gain `N^(1/2)` (w² = N exactly) hold
-    `(width^(1/2); 1, 1)`. -/
-theorem gain_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace (ℕ × ℕ → ℝ)) :
-    let d : ℝ → ℕ := fun N => ⌈N⌉₊
-    let ins : Inputs (ℕ × ℕ → ℝ) := ⟨[d], [fun _ _ _ => 1]⟩
-    Pre.gainBounded (fun N _ => N ^ (1 / 2 : ℝ)) 1 1 1 wA (fun _ => 1) asm S gainWitness gaussianEntries ins d ∧
-      List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm S gaussianEntries t.1 t.2 c) (ins.dims.zip ins.vals)
-        [onesCert] ∧
-      ∃ c, gainWitness.certify [onesCert] = some c ∧ val wA (fun _ => 1) c.exp = 1 / 2 ∧ c.lo = some 1 := by
-  intro d ins
+/-- **`Pre.gainBounded` is satisfiable with a nonzero exponent**: a Gaussian row of scale `N` times the gain `N^(1/2)`
+    (w² = N exactly) is certified at `width^(3/2)`, two-sided. -/
+theorem gain_witness (asm : String → Prop) :
+    let ins : Inputs (ℕ × ℕ → ℝ) := ⟨[wdim], [gaussRow 0 fun N => N]⟩
+    Pre.gainBounded (fun N _ => N ^ (1 / 2 : ℝ)) 1 1 1 wA (fun _ => 1) asm witnessSrc gainWitness gaussianEntries ins
+        wdim ∧
+      List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries t.1 t.2 c)
+        (ins.dims.zip ins.vals) [gaussRowCert (Mlp2.width 1)] ∧
+      ∃ c, gainWitness.certify [gaussRowCert (Mlp2.width 1)] = some c ∧ val wA (fun _ => 1) c.exp = 3 / 2 ∧
+        c.lo = some 1 := by
+  intro ins
   have hsq : ∀ N : ℝ, 1 ≤ N → (N ^ (1 / 2 : ℝ)) ^ 2 = N ^ (2 * val wA (fun _ => 1) (Mlp2.width (1 / 2))) :=
     fun N hN => by
       rw [val_wwidth, ← Real.rpow_natCast, ← Real.rpow_mul (by linarith)]
       norm_num
   refine ⟨⟨_, _, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, one_pos, fun N hN _ =>
-    ⟨Nat.ceil_pos.mpr (by linarith), fun j _ => by rw [hsq N hN, one_mul]; exact ⟨le_rfl, le_rfl⟩⟩⟩,
-    .cons (onesCert_conc asm S) .nil, ?_⟩
+    ⟨wdim_pos hN, fun j _ => by rw [hsq N hN, one_mul]; exact ⟨le_rfl, le_rfl⟩⟩⟩,
+    .cons (gaussRow_conc asm 0 (fun N _ => width_sq N) fun _ hN => wdim_pos hN) .nil, ?_⟩
   obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
-    (show (gainWitness.rule.rule [Exp.one]).isSome = true by decide)
-  have hf : gainWitness.fresh [onesCert] = true := rfl
-  have hmap : [onesCert].map (·.exp) = [Exp.one] := rfl
+    (show (gainWitness.rule.rule [Mlp2.width 1]).isSome = true by decide +kernel)
+  have hf : gainWitness.fresh [gaussRowCert (Mlp2.width 1)] = true := rfl
+  have hmap : [gaussRowCert (Mlp2.width 1)].map (·.exp) = [Mlp2.width 1] := rfl
   refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, ?_,
-    by simp [Cert.of, gainWitness, Pre.scaleκ, onesCert]⟩
-  show val wA (fun _ => 1) m = 1 / 2
+    by simp [Cert.of, gainWitness, Pre.scaleκ, gaussRowCert]⟩
+  show val wA (fun _ => 1) m = 3 / 2
   rw [gain_rule_val (op := gainWitness.op.op) rfl rfl rfl hrule]
   simp [val_wwidth]
+  norm_num
 
 end TensorEngine.AbsInt

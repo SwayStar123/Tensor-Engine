@@ -1,8 +1,9 @@
-/- A parallel transformer block (`tests/models.py` / `model_zoo.models.parallel_block`: PaLM / GPT-J style, attention
-   and a SwiGLU MLP reading the token embedding, their outputs summed) with RoPE on q and k, multi-query attention (one
-   kv head repeated to the query heads by `expand`), a causal window keymask and a LayerScale gain on the MLP's output,
-   with the parameterization `solve.derive_for` finds for Adam (`sweep_builtin name=parallel_block_adam`). A separate
-   file so that the proofs importing `ExamplesMore` are not rebuilt. Lean core only. -/
+/- A parallel attention + gated-MLP block without a pre-norm (`model_zoo.models.parallel_block`: attention and a
+   SwiGLU MLP reading the token embedding, their outputs summed; a norm carries no law, so `mul` after it would be
+   UNKNOWN) with RoPE on q and k, multi-query attention (one kv head repeated to the query heads by `expand`), a causal
+   window keymask and a LayerScale gain on the MLP's output, with the parameterization `solve.derive_for` finds for
+   Adam (`sweep_builtin name=parallel_block_adam`). A separate file so that the proofs importing `ExamplesMore` are not
+   rebuilt. Lean core only. -/
 import TensorEngine.Rules.ExamplesMore
 
 namespace TensorEngine.Rules
