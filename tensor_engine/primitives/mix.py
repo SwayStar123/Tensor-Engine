@@ -31,8 +31,8 @@ from ..rulelang import (DX, G, K, NOTHING, X, Absent, Attr, Cat, Change, Deviati
                         Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, Under, Var, aligned_gain, claim, common_part,
                         present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
-from .base import (ALL, SCALE, Dependence, OwnGains, Primitive, Sums, backward_sum, derived_factor, gradient_formed,
-                   passes, product_sum, rescaled)
+from .base import (ALL, POSITION_WISE, SCALE, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum,
+                   derived_factor, gradient_formed, passes, product_sum, rescaled)
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -128,6 +128,10 @@ class Mix(Primitive):
     builders = ("mix",)
 
     sums = Sums.DECLARED
+
+    def position_map(self, op):
+        # with `keys`, the values at the key positions are read, not just this position's
+        return POSITION_WISE if op.attrs.get("keys") is None else PositionMap()
 
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them

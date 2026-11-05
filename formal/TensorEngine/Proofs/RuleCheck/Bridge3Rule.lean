@@ -30,7 +30,7 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).2) (h0 : Nonneg qg ∧ Nonneg s2 ∧ Nonneg kk) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N)) :
       BwdHyp A r op xs (some ⟨some σ, μ, gr⟩) (some k) a qg [qgx]
-  | linearNonaligned {op : OpInfo} {a : Assumptions} {st : String} {rk : Option Exp} {gs xs : List Exp}
+  | linearNonaligned {op : OpInfo} {a : Assumptions} {st : String} {rk : Option RankSetting} {gs xs : List Exp}
       {σ gr k : Exp} {μ : Option Exp} {qg qgx s2 qG kk Gq n : ℝ → ℝ} (hk : op.kind = "linear")
       (htr : a.gradientScale = "training") (hst : structureOf op a = pure st) (hna : st ≠ "aligned")
       (hroute : op.routedOutput = none) (hrank : rankOf op a = pure rk)

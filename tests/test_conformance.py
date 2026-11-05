@@ -6,6 +6,7 @@ explained deviations are listed per case (EXPECTED) with the reason; anything el
 rule, a missing sum, or drift between the rules and the executor shows up here.
 """
 import math
+import re
 from dataclasses import replace
 from fractions import Fraction
 
@@ -15,6 +16,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
+from tensor_engine.exponents import ONE
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, SGD, Assignment, Chain, Manifold, Stiefel, executed_transforms
 from tensor_engine.param_geometry import is_matrix, is_vector
@@ -118,14 +120,20 @@ def test_growing_position_reduction_input_backward_factor(operation, factor):
     assert of(op).backward(op, [Mono()], Mono(), None, op.attrs["factor"], None) == [expected]
 
 
+def _reading(opt):
+    """``opt`` with every rank-reading transform at rank "auto": read at the measurement's counts
+    (`validate.at_measurement`), not the default full rank a training run's batch x positions above the widths has."""
+    return opt.with_settings(rank="auto")
+
+
 # Explained first-step deviations. AdaMuon: one use, no momentum history yet, so Sign(M) is exactly rank one and acts
 # aligned, above the flat full-rank rule its training steps follow (`update_norms.SIGN_RANK_ONE_STEP`)
 FIRST_STEP_EXPECTED = {"sign_muon_entry_moment_rms": {("delta", n) for n in ("W_h1", "b_h1", "h1", "W_out", "b_out")}}
 
 
-@pytest.mark.parametrize("opt, init_law", [(Chain(t), "gaussian") for t in executed_transforms()]
-                         + [(DUAL, "gaussian"), (ADAM, "orthogonal"), (MUON, "orthogonal"), (ADAM, "uniform"),
-                            (SGD, "uniform")],
+@pytest.mark.parametrize("opt, init_law", [(_reading(Chain(t)), "gaussian") for t in executed_transforms()]
+                         + [(_reading(DUAL), "gaussian"), (ADAM, "orthogonal"), (_reading(MUON), "orthogonal"),
+                            (ADAM, "uniform"), (SGD, "uniform")],
                          ids=lambda v: getattr(v, "name", v))
 def test_mlp_width(opt, init_law):
     """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
@@ -141,6 +149,246 @@ def test_mlp_width(opt, init_law):
     deviating = [c for c in checks if c.exceeds(0.15)]
     assert {(c.quantity, c.name) for c in deviating} == FIRST_STEP_EXPECTED.get(opt.name, set())
     assert all(c.measured > c.engine for c in deviating)
+
+
+def test_a_row_measured_past_its_rank_crossover_is_undetermined():
+    """A rank "auto" is read at the measurement's own counts (`validate.at_measurement`): batch x positions above the
+    hidden fan at the base reads it full, which holds only up to where the fan meets them (`Derivation.crossed_along`);
+    a row measured past that has no derived exponent over the range and is reported undetermined, not compared."""
+    g = Graph()
+    hidden = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
+    g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"))
+    base, ratios = {"in": 32, "hidden": 32, "out": 32}, (1, 2, 4)
+    muon = _reading(MUON)
+    measured_graph = validate.at_measurement(g, base, {}, batch=64, seq=1)
+    crossed = derive_for(measured_graph, muon).crossed_along("width", ratios, step=1)     # conformance measures step 1
+    assert crossed
+    _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=64, seq=1, seeds=1),
+                                 crossed, g)
+
+
+def test_a_row_measured_past_its_rank_crossover_is_undetermined():
+    """A fixed fan-out above the growing fan-in at the base: the read rank is the fan-in exactly (the base regime)
+    until it meets the fan-out at 128 / 32 = 4x, past which it is fixed ("below"); a measurement reaching past it is
+    reported undetermined, not compared."""
+    g = Graph()
+    hidden = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
+    g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"))
+    base, ratios = {"in": 32, "hidden": 32, "out": 128}, (1, 2, 4, 8)
+    muon = _reading(MUON)
+    crossed = derive_for(validate.at_measurement(g, base, {}, batch=256, seq=1), muon).crossed_along("width", ratios,
+                                                                                                     step=1)
+    assert any(c.holds == "below" and c.crossover < max(ratios) for found in crossed.values() for c in found)
+    _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=256, seq=1, seeds=1),
+                                 crossed, g)
+
+
+def test_a_later_step_is_bounded_by_the_lifted_crossover_only():
+    """16 uses per step below the hidden fan (64) read R; past step one the momentum lifts it above the fan, adding an
+    "above" crossover along width (`calculus.LAG_LIFT`). A measurement of step 2 is undetermined on the rows resting on
+    it; the same rows at step 1 cross nothing and are compared."""
+    g = Graph()
+    hidden = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
+    g.loss(g.linear(g.act(g.linear(h, hidden, "W_h"), "relu", "h1"), g.dim("out"), "W_out"))
+    base, ratios = {"in": 64, "hidden": 64, "out": 64}, (1, 2, 4)
+    muon = _reading(MUON)
+    d = derive_for(validate.at_measurement(g, base, {}, batch=16, seq=1), muon)
+    later = d.crossed_along("width", ratios, step=2)
+    assert later and all(c.regime == "past step one" for found in later.values() for c in found)
+    assert not set(later) & set(d.crossed_along("width", ratios, step=1))
+    _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=16, seq=1, seeds=1,
+                                             step=2), later, g)
+
+
+def _assert_crossed_undetermined(checks, crossed, graph):
+    """Each crossed row is reported undetermined with its crossovers (and never passes); every other row is still
+    checked against its derived exponent."""
+    assert measured(checks) == expected_quantities(graph)
+    for c in checks:
+        if (c.quantity, c.name) in crossed:
+            assert c.undetermined is not None and math.isnan(c.engine) and c.exceeds(1e9)
+            assert all(str(found) in c.undetermined for found in crossed[c.quantity, c.name])
+        else:
+            assert c.undetermined is None and math.isfinite(c.engine)
+    assert any(c.undetermined is None for c in checks)
+
+
+_BATCH, _SEQ = 2, 4      # `spatial_transform.conformance_case`'s, which `_resampled` executes at
+
+
+def _pairwise_mix(key_count=None):
+    """A head-mixing matrix over pairwise (batch, queries, keys, heads) scores; with a ``key_count`` expression, keys
+    the measurement does not count."""
+    g = Graph()
+    d, heads, head_dim = g.dim("d", width=1), g.dim("heads"), g.dim("head_dim", width=1)
+    x = g.input("x", d, encoding="dense")
+    q, k, v = (g.linear(x, (heads, head_dim), f"W_{c}") for c in "qkv")
+    mixed = g.linear(g.contract(q, k, over=head_dim, name="scores", key_count=key_count), heads, "W_mix")
+    probs = g.softmax(mixed, "probs", key_count=key_count)
+    merged = g.reshape(g.attend(probs, v, "attn", key_count=key_count), (g.dim("merged", width=1),), "merge")
+    g.loss(g.linear(merged, g.dim("out"), "W_o"))
+    return g, {"d": 16, "heads": 2, "head_dim": 8, "merged": 16, "out": 8}
+
+
+def _pooled(keepdim):
+    """Matrices after a position mean: no position axis left, or one of extent 1."""
+    g = Graph()
+    d, hidden = g.dim("d", width=1), g.dim("hidden", width=1)
+    a = g.act(g.linear(g.input("x", d, encoding="dense"), d, "W_in"), "relu", "a")
+    pooled = g.position_reduce(a, "pooled", keepdim=keepdim)
+    g.loss(g.linear(g.act(g.linear(pooled, hidden, "W_h"), "relu", "b"), g.dim("out"), "W_out"))
+    return g, {"d": 16, "hidden": 16, "out": 8}
+
+
+def _growing():
+    """An MLP over a sequence that grows (`Graph.seq`): its inputs' position axis is that sequence."""
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "relu", "h")
+    g.loss(g.linear(h, g.dim("out"), "W_out"))
+    return g, {"in": 8, "d": 16, "out": 8}
+
+
+def _resampled():
+    """`spatial_transform.conformance_graph` with matrices on its 30 resampled tokens: their fixed position axis
+    (`ONE`, also the graph's fixed sequence) is the stored extent 30, not the sequence."""
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
+    spatial = g.reshape(h, h.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
+    resized = g.spatial_transform(spatial, "nearest", ("interpolate", (2, 3)), input_shape=("batch", width, 2, 2),
+                                  input_sizes=(2, 32, 2, 2))
+    padded = g.spatial_transform(resized, "crop_pad", ("pad", (-1, 1, -1, 2), 0.25), input_shape=("batch", width, 4, 6),
+                                 input_sizes=(2, 32, 4, 6))
+    tokens = g.reshape(padded, padded.dims, "tokens")
+    tokens.producer.attrs.update(physical_shape=("batch", 30, width), source_batch_axis=0)
+    tokens.layout = ("batch", ONE, width)
+    mixed = g.act(g.linear(g.act(g.linear(tokens, width, "W_tok"), "relu", "t1"), width, "W_mix"), "relu", "t2")
+    g.loss(g.linear(g.position_reduce(mixed, "mean", keepdim=True), g.dim("out"), "W_out"))
+    return g, {"in": 16, "width": 32, "out": 8}
+
+
+def _position_changed(change):
+    """A matrix on the positions of a block pool of linear maps (T // r of them), a concat along the positions of two
+    (2 T), or, after the pool, a layer recording no layout (its count is not the sequence's)."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    if change == "concat":
+        joined = g.concat([g.linear(x, d, "W_a"), g.linear(x, d, "W_b")], (d,), "joined", along="positions")
+    else:
+        joined = g.pool(g.linear(x, d, "W_v"), g.linear(x, d, "W_z", zero_init=True), g.dim("block"), "pooled")
+        if change == "unrecorded":
+            joined = g.shortconv(joined, g.dim("taps"), "conv")
+    g.loss(g.linear(joined, g.dim("out"), "W_out"))
+    return g, {"d": 16, "out": 8, "block": 2, "taps": 2}
+
+
+@pytest.mark.parametrize("build, entries, uncounted", [
+    (_pairwise_mix, {_BATCH * _SEQ, _BATCH * _SEQ ** 2}, set()),
+    (lambda: _pooled(False), {_BATCH * _SEQ, _BATCH}, set()),
+    (lambda: _pooled(True), {_BATCH * _SEQ, _BATCH}, set()),
+    (_growing, {_BATCH * _SEQ}, set()),
+    (_resampled, {_BATCH * _SEQ, _BATCH * 30, _BATCH}, set()),
+    (lambda: _pairwise_mix(_SEQ), {_BATCH * _SEQ}, {"W_mix"}),
+    (lambda: _position_changed("pool"), {_BATCH * _SEQ, _BATCH * _SEQ // 2}, set()),
+    (lambda: _position_changed("concat"), {_BATCH * _SEQ, _BATCH * _SEQ * 2}, set()),
+    (lambda: _position_changed("unrecorded"), {_BATCH * _SEQ}, {"W_out"})],
+    ids=["pairwise", "pooled", "pooled_keepdim", "growing", "resampled", "keyed", "block_pool", "positions_concat",
+         "after_pool_unrecorded"])
+def test_measured_use_counts_are_the_executed_ones(build, entries, uncounted):
+    """Each matrix use's declared terms per step (`validate.at_measurement`) are the entries its input has per feature
+    slot when `GraphModel` runs the base shape, times its further uses: a pairwise input runs over batch x queries x
+    keys, a pooled one over the batch alone, resampled tokens over their stored count. A use it cannot count records
+    none."""
+    from tensor_engine.input_set import further_uses
+    from tensor_engine.primitives import of
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+    g, base = build()
+    measured_graph = validate.at_measurement(g, base, {}, batch=_BATCH, seq=_SEQ)
+    d = derive_for(measured_graph, ADAM)
+    shape = Shape(base, AxisRatios({}), {})
+    model = GraphModel(measured_graph, d, parameterize(d, ADAM), shape)
+    inputs = validate._inputs(measured_graph, shape, _BATCH, _SEQ)
+    _, recorded = model(None, record=True, inputs=inputs)
+    checked, missing = set(), set()
+    for op in measured_graph.ops:
+        if op.param is None or not of(op).applies_matrix or len(op.inputs) != 1:
+            continue
+        if op.output.name not in measured_graph.base_uses:
+            missing.add(op.output.name)
+            continue
+        x = op.inputs[0]
+        (value,) = recorded[x.name] if x.name in recorded else (inputs[x.name],)
+        count = value.numel() // math.prod(dim.base_size for dim in x.dims)
+        assert measured_graph.base_uses[op.output.name] == count * math.prod(
+            dim.base_size for dim in further_uses(op)), op.output.name
+        checked.add(count)
+    assert checked == entries and missing == uncounted
+
+
+def test_an_uncounted_use_refuses_only_a_read_rank():
+    """A use whose terms per step `validate.at_measurement` cannot count records none: an optimizer that reads no rank
+    still measures, and a rank "auto" refuses, naming the unknown count (`calculus.read_rank`)."""
+    g, base = _pairwise_mix(_SEQ)
+    _, _, out = validate.measure(g, ADAM, "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
+    assert set(out) == {1, 2} and all(math.isfinite(v) for row in out.values() for v in row.values())
+    with pytest.raises(ValueError, match=re.escape("W_mix: rank 'auto': unknown base uses per step")):
+        validate.measure(g, _reading(MUON), "width", (1, 2), base, {}, batch=_BATCH, seq=_SEQ, seeds=1)
+
+
+def test_a_dim_lead_axis_counts_its_base_size():
+    """A lead axis that is a dim (a group the matrix is applied across) counts its base size."""
+    g = Graph()
+    group, d = g.dim("group"), g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", g.seq, group, d)
+    g.loss(g.linear(x, g.dim("out"), "W"))
+    measured_graph = validate.at_measurement(g, {"group": 3, "d": 4, "out": 2}, {}, batch=2, seq=5)
+    assert measured_graph.base_uses == {"W": 2 * 5 * 3}
+
+
+def test_measurement_keeps_a_fixed_dims_exact_extent():
+    """A fixed dim's declared extent is its executed size at every shape: a measurement base contradicting it raises,
+    and the graph measured is a copy whose every dim use is its one re-based dim (the original's keep their base
+    sizes)."""
+    g = Graph()
+    fixed = g.dim("fixed", base_size=8)
+    g.loss(g.linear(g.input("x", fixed, encoding="dense"), g.dim("out"), "W"))
+    with pytest.raises(ValueError, match="exact extent 8, not base size 16"):
+        validate.at_measurement(g, {"fixed": 16, "out": 4}, {}, batch=2, seq=3)
+    measured_graph = validate.at_measurement(g, {"fixed": 8, "out": 4}, {}, batch=2, seq=3)
+    out = measured_graph.dims["out"]
+    assert out.base_size == 4 and g.dims["out"].base_size is None
+    assert measured_graph.params["W"].out_dims[0] is out and measured_graph.tensors["W"].dims[0] is out
+    assert all(dim is measured_graph.dims[dim.name] for t in measured_graph.tensors.values() for dim in t.dims)
+
+
+def test_measurement_rederives_the_route_exposure():
+    """A route's exposure k / N is fixed at build from its dims' base sizes (`moe_block`: 1 / 1); measured at
+    `MOE_BASE` the members read the measurement's k / N (`sde.parameter_exposures`, `Linear.base_counts`'s "top")."""
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.route import MOE_BASE, moe_block
+    from tensor_engine.sde import parameter_exposures
+    g = moe_block()
+    k, n = MOE_BASE["topk"], MOE_BASE["experts"]
+    members = {op.param.name for op in g.ops if "support_over" in op.attrs}
+    assert {"W_gate", "W_up", "W_down"} <= members
+    built = parameter_exposures(g)
+    declared = Fraction(g.dims["topk"].base_size, g.dims["experts"].base_size)
+    assert {built[name].constant for name in members} == {declared}
+    measured_graph = validate.at_measurement(g, MOE_BASE, {}, batch=2, seq=16)
+    assert {op.param.name for op in measured_graph.ops if "support_over" in op.attrs} == members
+    exposures = parameter_exposures(measured_graph)
+    assert {exposures[name].constant for name in members} == {Fraction(k, n)} != {declared}
+    for op in measured_graph.ops:
+        if op.param is not None and op.param.name in members:
+            (top,) = (c for c in of(op).base_counts(op, measured_graph) if c.input == "top")
+            assert top.base == k
 
 
 def _tangent(opt, manifold):
@@ -173,11 +421,12 @@ def test_mlp_width_bounded_activation(activation):
     assert off(checks, 0.15) == []
 
 
-SLOW_LAWS = ["gaussian", pytest.param("uniform", marks=pytest.mark.slow), pytest.param("orthogonal", marks=pytest.mark.slow)]
+SLOW_LAWS = ["gaussian", pytest.param("uniform", marks=pytest.mark.slow),
+             pytest.param("orthogonal", marks=pytest.mark.slow)]
 
 
 @pytest.mark.parametrize("init_law", SLOW_LAWS)
-@pytest.mark.parametrize("opt", [ADAM, MUON, DUAL, NORMUON, ADAMUON], ids=lambda o: o.name)
+@pytest.mark.parametrize("opt", [ADAM, *map(_reading, (MUON, DUAL, NORMUON, ADAMUON))], ids=lambda o: o.name)
 def test_transformer_width(opt, init_law):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init", init_law=init_law)
@@ -323,7 +572,8 @@ def test_attention_sequence_gradients():
     kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=3, positions=Mono.of(seq=1),
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
     training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
-    init = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
+    init = {(c.quantity, c.name): c
+            for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
     assert set(training) == set(init) == expected_quantities(attention_block())
     for name in ("W_q", "W_k", "W_v"):
         lo, hi, got = init[("grad", name)].engine, training[("grad", name)].engine, training[("grad", name)].measured
@@ -466,19 +716,33 @@ def _cases():
     return conformance_cases()
 
 
+def _counts(case):
+    """A case's measurement counts, hashable: its base sizes and depths, batch and positions."""
+    k = dict(case.kwargs)
+    return (tuple(k["base"].items()), tuple((k.get("base_depth") or {}).items()), k.get("batch", validate.BATCH),
+            k.get("seq", validate.SEQ))
+
+
+def _at_measurement(build, counts):
+    """A case's graph at its measurement's ``counts`` (`validate.at_measurement`)."""
+    base, depth, batch, seq = counts
+    return validate.at_measurement(build(), dict(base), dict(depth), batch=batch, seq=seq)
+
+
 @copied
-def _case_derivation(build, opt, arguments, options):
-    """`derive_for` of a case's graph, rebuilt so that one entry serves every axis and every primitive sharing the
-    builder."""
-    return derive_for(build(), _optimizer(opt), *arguments, **dict(options))
+def _case_derivation(build, opt, counts, arguments, options):
+    """`derive_for` of a case's graph at its measurement's counts, rebuilt so that one entry serves every axis and
+    every primitive sharing the builder and the counts."""
+    return derive_for(_at_measurement(build, counts), _optimizer(opt), *arguments, **dict(options))
 
 
 @pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
 def test_primitive_case(kind, axis, opt, monkeypatch):
     def shared(graph, optimizer, *arguments, **options):
         assert optimizer is _optimizer(opt)
-        assert _structure(graph) == _structure(case.graph()), "the cache key does not stand for the graph run built"
-        return _case_derivation(case.graph, opt, arguments, tuple(sorted(options.items())))
+        assert _structure(graph) == _structure(_at_measurement(case.graph, _counts(case))), \
+            "the cache key does not stand for the graph run built"
+        return _case_derivation(case.graph, opt, _counts(case), arguments, tuple(sorted(options.items())))
 
     case = _cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
@@ -525,19 +789,21 @@ def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(ar
     def observed(d):
         return repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.assumptions))
 
-    build = _cases()["pool"].graph
+    case = _cases()["pool"]
 
     def fresh(opt):
-        return derive_for(build(), _optimizer(opt), *arguments, **dict(options))
+        return derive_for(_at_measurement(case.graph, _counts(case)), _optimizer(opt), *arguments, **dict(options))
 
-    first = _case_derivation(build, "adam", arguments, options)
-    assert first is not _case_derivation(build, "adam", arguments, options)
+    first = _case_derivation(case.graph, "adam", _counts(case), arguments, options)
+    assert first is not _case_derivation(case.graph, "adam", _counts(case), arguments, options)
     assert observed(first) == observed(fresh("adam"))
-    assert observed(_case_derivation(build, "muon", arguments, options)) == observed(fresh("muon")) != observed(first)
+    assert (observed(_case_derivation(case.graph, "muon", _counts(case), arguments, options)) == observed(fresh("muon"))
+            != observed(first))
 
 
-# Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and input-backward
-# checks above because growing reductions reject reachable trainable parameters pending count-lineage tracking.
+# Kinds without an optimizer conformance case. Position reduction instead has direct forward, coherent-change and
+# input-backward checks above because growing reductions reject reachable trainable parameters pending count-lineage
+# tracking.
 WITHOUT_OWN_CASE = {
     "act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "gain", "lerp",
     "linear", "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream",

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from .base import ALL, KEYS, POSITION, SHIFTS, Dependence, Primitive, mix, passes, weight_std
+from .base import ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_std
 from .bias import Bias
 
 
@@ -24,6 +24,10 @@ class ScoreBias(Bias):
     claims = ()                             # its rule set's are Bias's
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
+
+    def position_map(self, op):
+        # not Bias's True: a (query, key) table row by relative position
+        return PositionMap()
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],

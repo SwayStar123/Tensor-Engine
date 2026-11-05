@@ -1,10 +1,11 @@
 """Optimizer calculus: rules of any optimizer from its gradient transform, against Qiu et al. 2025 Table 1."""
+import dataclasses
 from fractions import Fraction
 
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT,
+from tensor_engine.assumptions import (ADAM_EPS_ABOVE_NOISE, ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNMENT, ExactRank,
                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, RANDOM_BACKWARD_INDEPENDENCE,
                                        READOUT_COHERENCE, STATED_DESIDERATA, TESTED_USE_NONCANCELLATION,
                                        Structure, VANISHING_Z_DOT, declared_positions)
@@ -326,7 +327,7 @@ def test_soap_on_the_sphere_keeps_the_radius():
     groups = param_groups(model, 1e-2, 1e-8, optimizer=opt, base_betas=(0.9, 0.99))
     radius = {g["name"]: g["params"][0].norm().item() for g in groups if g["sphere"]}
     _train(model, EngineOptimizer(groups))
-    assert {g["transform"] for g in groups if g["sphere"]} >= {Rotated(rank="full")}      # "auto" resolved
+    assert {g["transform"] for g in groups if g["sphere"]} >= {Rotated(rank="full")}
     for g in groups:
         if g["sphere"]:
             assert g["params"][0].norm().item() == pytest.approx(radius[g["name"]], rel=1e-4), g["name"]
@@ -344,7 +345,6 @@ def test_execution_reads_the_transform_from_the_descriptor():
     geometry = param_geometry(graph)
     assert update_config(Sphere(ADAM), w, geometry["W_h1"])["transform"] == Elementwise()
     assert update_config(ADAM, w, geometry["W_h1"])["transform"] == Elementwise()
-    # resolved at the parameter: mlp's use count is fixed, so "auto" reads "full"
     assert update_config(SHAMPOO2, w, geometry["W_h1"])["transform"] == Kronecker(0.5, 0.5, rank="full")
     assert update_config(SHAMPOO, w, geometry["W_h1"])["transform"] == Kronecker(0.25, 0.25, rank="full")
     assert update_config(LION, b, geometry["b_h1"])["transform"] == Elementwise(damped=False)
@@ -393,7 +393,7 @@ def test_executability_is_the_transforms_own_answer():
     from tensor_engine.calculus import Elementwise, Grafted, Rotated
     one = Mono()
     assert Elementwise(power=2, moment="factored").executable and not Kronecker(block=(one, one)).executable
-    assert not Rotated(True, False).executable and Grafted(Elementwise(), Kronecker()).executable
+    assert not Rotated(True, False, rank="one").executable and Grafted(Elementwise(), Kronecker()).executable
     with pytest.raises(NotImplementedError, match="no torch execution"):
         Kronecker(block=(one, one)).momentum_filter((0.9, 0.99))
     assert Kronecker(0.5, 0.25).transposed() == Kronecker(0.25, 0.5)
@@ -598,22 +598,32 @@ def test_assumptions_follow_the_rank_regime():
     assert Dual(rank=ONE).rank == "one" and Dual(rank=ONE).assumes == Orthogonal(rank="one").assumes
     assert Dual().assumes == Orthogonal().assumes
     full, grown = (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM), (FLAT_GRADIENT_SPECTRUM,)
-    assert Kronecker(rank="full").assumes == Kronecker().assumes == full       # unresolved "auto" reads "full"
+    assert Kronecker(rank="full").assumes == Kronecker().assumes == full
+    for unresolved in (Kronecker(rank="auto"), Rotated(rank="auto"), Orthogonal(rank="auto"), Dual(rank="auto")):
+        for read in ("assumes", "cap", "structure"):     # an unresolved "auto" claims no regime
+            with pytest.raises(ValueError, match="rank 'auto' is unresolved"):
+                getattr(unresolved, read)
     assert Kronecker(rank=n(1)).assumes == grown
     assert Kronecker(rank="one").assumes == (RANK_ONE_GRADIENT,)
     assert Rotated(rank="full").assumes == Rotated().assumes == (*full, FLAT_SPECTRUM)
     assert Rotated(rank=n(1)).assumes == (*grown, FLAT_SPECTRUM)
     assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, DAMPING_ABOVE_ROUNDOFF)
     assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT,)
-    # one-sided rotation has only the rank-one model: "auto" resolves to it, a growing use count is refused
-    assert Rotated(True, False).assumes == Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT,)
-    one_sided, fixed, grown = Rotated(True, False), ParamGeometry(n(1), n(1)), ParamGeometry(n(1), n(1), uses=n(1))
-    assert one_sided.resolved(fixed).rank == "one" and Rotated().resolved(fixed).rank == "full"
+    # one-sided rotation has only the rank-one model: "auto" reads it where R is the smallest fixed term at the base,
+    # any other reading (the fans "full", or a growing R below them: its Mono) is refused; there is no default
+    assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT,)
+    one_sided = Rotated(True, False, rank="auto")
+    few = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=8)
+    many = dataclasses.replace(few, base_uses=1024)
+    growing = dataclasses.replace(few, uses=Mono.of(batch=1))
+    assert one_sided.resolved(few).rank == "one" and Rotated(rank="auto").resolved(many).rank == "full"
+    assert Rotated(rank="auto").resolved(growing).rank == ExactRank(growing.uses)
     for rank in ("full", n(1)):
         with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
             Rotated(False, True, rank=rank)
-    with pytest.raises(ValueError, match="growing use count"):
-        one_sided.resolved(grown)
+    for refused in (many, growing):
+        with pytest.raises(ValueError, match="one-sided SOAP has only the rank-one model"):
+            one_sided.resolved(refused)
     with pytest.raises(ValueError, match="only at rank 'one'"):
         Rotated(spread=Fraction(1, 2))
     with pytest.raises(ValueError, match="cannot shrink"):

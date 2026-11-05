@@ -132,7 +132,7 @@ theorem rank_min_lower (hr : ∀ a, 0 ≤ r a) {fi fo : Exp} {nin nout rq : ℝ 
 /-- **The flat update's gains from the sizes**: `updateGains_flat_sound` with its rank hypotheses derived, the rank
     r = min(n_in, n_out) and the cap R (when the update's rank is capped) being counts. -/
 theorem updateGains_flat_sound_sizes (hr : ∀ a, 0 ≤ r a) (fi fo pos : Exp) (rk : Option Exp) (gs : List Exp)
-    (s s' : Effects) (h : (updateGains fi fo "flat" pos rk).run s = .ok (gs, s')) (Gq n nout rq Rq : ℝ → ℝ)
+    (s s' : Effects) (h : (updateGains fi fo "flat" pos (rk.map .cap)).run s = .ok (gs, s')) (Gq n nout rq Rq : ℝ → ℝ)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r fi) (hout : ∀ N : ℝ, 1 ≤ N → nout N = N ^ val A r fo)
     (hrq : ∀ N : ℝ, 1 ≤ N → rq N = min (n N) (nout N))
     (hR : ∀ N : ℝ, 1 ≤ N → Rq N = match rk with

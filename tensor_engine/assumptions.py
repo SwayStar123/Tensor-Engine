@@ -72,6 +72,16 @@ class Propagation:
         return f"Propagation({', '.join(parts)}; default {'-' if self.default is None else self.default})"
 
 
+@dataclass(frozen=True)
+class ExactRank:
+    """A flat update's rank r itself, read at the base build (`calculus.read_rank`): not a cap R the rules take the min
+    of with the fans."""
+    r: Mono
+
+    def __str__(self) -> str:
+        return f"exactly {self.r}"
+
+
 class GradientScale(Choice):
     """Which gradient scales the derivation reports (they set SGD learning rates and Adam epsilon)."""
     INIT = "init"                 # sums of independent terms cancel (CLT), as at init
@@ -132,11 +142,6 @@ def structure(value) -> Structure | Beta:
     """A matrix update's structure: a `Structure` or a fraction beta (its action on the input sums with
     coherence beta, `rules.update_gains`)."""
     return _parse(value, Structure, True, "update structure")
-
-
-# A FLAT update's rank cap R that follows the hard number of outer-product terms in each use's gradient.
-# Correlation does not affect this unconditional cap (`Assumptions.update_ranks`, e.g. `update_norms.Balanced`).
-USES_RANK = "uses"
 
 
 @dataclass(frozen=True)
@@ -760,10 +765,10 @@ STATED_DESIDERATA = {"nondegenerate": NONDEGENERATE, "non_lazy": NON_LAZY}
 class Assumptions:
     """Modelling choices that the derivation depends on. They are config, not truths.
 
-    update_alignment: the `Structure` of matrix updates (or a coherence beta). It belongs to the optimizer
-        (see `solve.derive_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon, MuonH), whose
-        same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a random
-        matrix. ``structures``: per-parameter overrides.
+    structures: each parameter's `Structure` of matrix updates (or a coherence beta), set by `solve.derive_for` from
+        its optimizer (`Optimizer.structure_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon,
+        MuonH), whose same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a
+        random matrix. update_alignment: the structure of a parameter with no entry (a bare `derive`).
     propagation: how a fixed initial W acts on a *change* of its input (`Propagation`): the share of the change that
         was built through W^T, per use. None (default): derived from the graph and the parameterization by
         `derive` / `evaluate` (`provenance.derive_propagation`); rule-level calls read it as fully built
@@ -783,8 +788,8 @@ class Assumptions:
         docs/findings.md for measured values.
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
-    update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `USES_RANK`
-        (R follows each use's hard per-step outer-product count; correlation does not affect this bound).
+    update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself
+        (`ExactRank`, a rank="auto" reading).
     depth_tied: output names of the stream updates whose L writes are read as one vector: those whose block has the
         SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
         transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is
@@ -840,7 +845,7 @@ class Assumptions:
     gradient_scale: GradientScale = GradientScale.TRAINING
     value_independence: Beta = Beta("1")
     capture_joint_law: JointLaw = JointLaw.UNKNOWN
-    update_ranks: tuple[tuple[str, Mono | str], ...] = ()
+    update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = ()
     init_coherent: tuple[Tensor, ...] | None = None
     coherent_averages: tuple[str, ...] | None = None
     depth_tied: tuple[str, ...] | None = None

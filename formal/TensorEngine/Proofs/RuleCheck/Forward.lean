@@ -85,7 +85,7 @@ theorem forward_linear_coherent_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk 
     one aligned update, y_i = k A_i ‖x‖², so E[y_i²] ≤ K · kk · qG · n² · mx with qG the grown entries' second moment
     (A_i x_j) and n = fan_in. -/
 theorem forward_linear_zero_init_aligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear")
-    (ctx : Ctx) (hst : structureOf op ctx.assumptions = pure "aligned") (rk : Option Exp)
+    (ctx : Ctx) (hst : structureOf op ctx.assumptions = pure "aligned") (rk : Option RankSetting)
     (hrank : rankOf op ctx.assumptions = pure rk)
     (x k gr : Exp) (rest : List Exp) (μ : Option Exp) (hf : ctx.factor = some k) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (forwardPrim op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s = .ok (ts, s'))

@@ -12,6 +12,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
+from tensor_engine.assumptions import ExactRank
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -533,7 +534,10 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
     assert before.lr == Mono.of(width=-1)
 
 
-def test_frontend_sets_hard_parameter_uses_from_batch_and_positions():
+# rank "auto" reads the traced base counts (`calculus.read_rank`): batch x seq = 2 x 3 at the base below a base width
+# of 8 reads the use count (exactly), above one of 4 reads "full"
+@pytest.mark.parametrize(("widths", "rank"), [((8, 16), ExactRank(Mono.of(batch=1, seq=1))), ((4, 8), "full")])
+def test_frontend_sets_hard_parameter_uses_from_batch_and_positions(widths, rank):
     class Projection(nn.Module):
         def __init__(self, width, batch, seq):
             super().__init__()
@@ -545,12 +549,12 @@ def test_frontend_sets_hard_parameter_uses_from_batch_and_positions():
             return self.proj(x)
 
     traced = trace(Projection, lambda m: (torch.ones(m.batch, m.seq, m.proj.in_features),), widths=None,
-                   axes={"width": (4, 8), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"})
+                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"})
     op = next(op for op in traced.graph.ops if op.kind == "linear")
     assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
     assert op.attrs["positions"] == Mono()
     geometry = param_geometry(traced.graph)["proj.weight"]
-    assert Orthogonal(rank="auto").resolved(geometry).rank == Mono.of(batch=1, seq=1)
+    assert geometry.base_uses == 2 * 3 and Orthogonal(rank="auto").resolved(geometry).rank == rank
 
 
 def test_partial_feature_parameters_count_each_broadcast_feature_axis():
@@ -577,8 +581,10 @@ def test_partial_feature_parameters_count_each_broadcast_feature_axis():
         assert param_geometry(traced.graph)[name].uses == expected
 
 
+# 2 x 3 uses at the base: above a base width 4 reads "full", below one of 8 the use count
+@pytest.mark.parametrize(("widths", "rank"), [((4, 8), "full"), ((8, 16), ExactRank(Mono.of(batch=1, seq=1)))])
 @pytest.mark.parametrize("batched", [False, True])
-def test_grouped_linear_hard_uses_follow_batch_and_positions(batched):
+def test_grouped_linear_hard_uses_follow_batch_and_positions(batched, widths, rank):
     class Projection(nn.Module):
         def __init__(self, width, groups, batch, seq):
             super().__init__()
@@ -595,14 +601,14 @@ def test_grouped_linear_hard_uses_follow_batch_and_positions(batched):
 
     layout = "BTFF" if batched else "BTF"
     traced = trace(Projection, example, widths=None,
-                   axes={"width": (4, 8), "groups": (2, 6), "batch": (2, 4), "seq": (3, 12)},
+                   axes={"width": widths, "groups": (2, 6), "batch": (2, 4), "seq": (3, 12)},
                    layouts={"x": layout})
     op = next(op for op in traced.graph.ops if op.kind == "grouped")
     expected = Mono.of(batch=1, seq=1)
     assert op.attrs["uses"] == expected
     geometry = param_geometry(traced.graph)["weight"]
     assert geometry.uses == expected
-    assert Orthogonal(rank="auto").resolved(geometry).rank == expected
+    assert geometry.base_uses == 2 * 3 and Orthogonal(rank="auto").resolved(geometry).rank == rank
 
 
 def test_traced_elementwise_parameter_owners_record_hard_uses():
@@ -995,8 +1001,11 @@ def test_functional_layer_norm_and_position_selection_execute_exactly(selection)
     assert not derive(traced.graph).issues
 
 
+# the packed q, k, v projection's three uses of 2 x 3 at the base: above a base width 8 reads "full", below one of
+# 32 the use count; the output projection's one use count is below both
+@pytest.mark.parametrize(("widths", "packed"), [((8, 16), "full"), ((32, 64), ExactRank(Mono.of(batch=1, seq=1)))])
 @pytest.mark.parametrize("batch_first", [False, True])
-def test_multihead_attention_need_weights_false(batch_first):
+def test_multihead_attention_need_weights_false(batch_first, widths, packed):
     class Attention(nn.Module):
         def __init__(self, width, batch, seq):
             super().__init__()
@@ -1015,16 +1024,18 @@ def test_multihead_attention_need_weights_false(batch_first):
 
     layout = "BTF" if batch_first else "TBF"
     traced = trace(Attention, example, widths=None,
-                   axes={"width": (8, 16), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout})
+                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout})
     assert not derive(traced.graph).issues
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert [op.kind for op in attention_ops] == ["contract", "softmax", "attend"]
     assert all("position_count" not in op.attrs for op in attention_ops)
-    for name in ("attn.in_proj_weight", "attn.out_proj.weight"):
+    for name, uses, rank in (("attn.in_proj_weight", 3 * 2 * 3, packed),
+                             ("attn.out_proj.weight", 2 * 3, ExactRank(Mono.of(batch=1, seq=1)))):
         op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == name)
         assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
         assert op.attrs["positions"] == Mono()
-        assert Orthogonal(rank="auto").resolved(param_geometry(traced.graph)[name]).rank == Mono.of(batch=1, seq=1)
+        geometry = param_geometry(traced.graph)[name]
+        assert geometry.base_uses == uses and Orthogonal(rank="auto").resolved(geometry).rank == rank
 
 
 @pytest.mark.parametrize("batch_first", [False, True])
@@ -5276,12 +5287,15 @@ def test_frozen_zero_functional_linear_bias_does_not_detach_weight():
     trace(Linear, lambda _m: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"})
 
 
+# 2 x 3 + 2 x 3 uses at the base: above a vocab 7 and base width 4 reads "full", below a vocab 32 and base width 16
+# the use count
+@pytest.mark.parametrize(("vocab", "widths", "rank"), [(7, (4, 8), "full"), (32, (16, 32), ExactRank(Mono.of(t=1)))])
 @pytest.mark.parametrize("embedding_first", [False, True])
-def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embedding_first):
+def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embedding_first, vocab, widths, rank):
     class Tied(nn.Module):
         def __init__(self, width, seq, tokens):
             super().__init__()
-            self.weight = nn.Parameter(torch.randn(7, width))
+            self.weight = nn.Parameter(torch.randn(vocab, width))
             self.seq = seq
             self.tokens = tokens
 
@@ -5295,8 +5309,8 @@ def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embe
             return logits, embedded
 
     example = lambda m: (torch.randn(2, m.seq, m.weight.shape[1]),  # noqa: E731
-                         torch.randint(0, 7, (2, m.tokens)))
-    traced = trace(Tied, example, widths=None, axes={"width": (4, 8), "seq": (3, 6), "tokens": (3, 12)},
+                         torch.randint(0, vocab, (2, m.tokens)))
+    traced = trace(Tied, example, widths=None, axes={"width": widths, "seq": (3, 6), "tokens": (3, 12)},
                    layouts={"x": "BTF", "tokens": "BT"})
     ops = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
     linear = next(op for op in ops if "embedding" not in op.attrs)
@@ -5305,7 +5319,8 @@ def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embe
     assert embedding.attrs["uses"] == Mono.of(tokens=1)
     assert linear.attrs["positions"] == embedding.attrs["positions"] == Mono()
     projected = param_geometry(traced.graph.along({"seq": 1, "tokens": 1}))["weight"]
-    assert Orthogonal(rank="auto").resolved(projected).rank == Mono.of(t=1)
+    assert projected.uses == Mono.of(t=1)
+    assert projected.base_uses == 12 and Orthogonal(rank="auto").resolved(projected).rank == rank
 
 
 @pytest.mark.parametrize("groups", [1, 2])
@@ -5407,8 +5422,12 @@ def test_tensor_unfold_rejects_feature_axis_without_scaling_rule():
         trace(Windows, lambda _model: (torch.randn(2, 7, 3),), (4, 8), {"x": "BTF"}, check=True)
 
 
+# 2 x 2 x 3 output positions at the base: above a base width 4 the growing fan-out (below the fixed read fan-in
+# (4 / groups) x 3 x 3) is the rank exactly, below one of 32 and the read fan-in the use count
+@pytest.mark.parametrize(("widths", "rank"), [((4, 8), ExactRank(Mono.of(width=1))),
+                                              ((32, 64), ExactRank(Mono.of(batch=1, spatial_a=1, spatial_b=1)))])
 @pytest.mark.parametrize("groups", [1, 2])
-def test_conv2d_hard_uses_follow_strided_output_positions(groups):
+def test_conv2d_hard_uses_follow_strided_output_positions(groups, widths, rank):
     class Convolution(nn.Module):
         def __init__(self, width, batch, spatial_a, spatial_b):
             super().__init__()
@@ -5422,13 +5441,13 @@ def test_conv2d_hard_uses_follow_strided_output_positions(groups):
 
     example = lambda m: (torch.randn(m.batch, 4, 2 * m.spatial_a + 1, 2 * m.spatial_b + 1),)  # noqa: E731
     traced = trace(Convolution, example, widths=None,
-                   axes={"width": (4, 8), "batch": (2, 4), "spatial_a": (2, 4), "spatial_b": (3, 9)},
+                   axes={"width": widths, "batch": (2, 4), "spatial_a": (2, 4), "spatial_b": (3, 9)},
                    layouts={"x": "BCHW"})
     op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "conv.weight")
     assert op.attrs["uses"] == Mono.of(batch=1, spatial_a=1, spatial_b=1)
     assert op.attrs["positions"] == Mono()
-    assert Orthogonal(rank="auto").resolved(param_geometry(traced.graph)["conv.weight"]).rank == \
-        Mono.of(batch=1, spatial_a=1, spatial_b=1)
+    geometry = param_geometry(traced.graph)["conv.weight"]
+    assert geometry.base_uses == 12 and Orthogonal(rank="auto").resolved(geometry).rank == rank
 
 
 @pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])

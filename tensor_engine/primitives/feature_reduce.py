@@ -11,7 +11,7 @@ from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
 from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
-from .base import Accumulation, Dependence, Primitive, Sums, derived_factor, passes, rescaled
+from .base import POSITION_WISE, Accumulation, Dependence, Primitive, Sums, derived_factor, passes, rescaled
 
 
 ALIGNED_CHANGES = Stated(
@@ -44,6 +44,9 @@ class FeatureReduce(Primitive):
     rule_set = linear_reduction("feature_reduce", SIZE, Flag("init_coherent"))
 
     sums = Sums.DECLARED
+
+    def position_map(self, op):
+        return POSITION_WISE  # sums feature entries of one position
 
     def local_along(self, op, dim, index):
         return dim not in op.attrs["over"]

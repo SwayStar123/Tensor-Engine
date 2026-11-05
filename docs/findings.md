@@ -318,8 +318,13 @@ before they are relied on.
 
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
-  - Muon's auto rank is capped by the product of all input extents over which the parameter is broadcast, not Adam's
-    correlation-discounted P_eff. Parameter dimensions match input dimensions from the right, consuming one occurrence.
+  - Every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts, R the summed hard use count (the product
+    of the input extents a parameter is broadcast over, not Adam's P_eff) capped by a fixed vocab feeding it
+    position-wise; past the crossover (≈ R) the other regime holds, sharply at step one
+    ([log](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)). Parameter dimensions match input dimensions from the right, consuming one occurrence.
+  - Under Muon with R below the fans the derived step-one regime ("exactly B") holds nowhere past step one: the lag
+    lift (≈ 140 at R = 16) puts the lifted crossing at the base, so the shipped step-one exponents fail from step 2 on
+    and `rank="auto"` is useful for Muon only where R stays above the fans after the lift (2026-11-05).
   - A parameter shared across depth has one update from the summed layer gradients; its per-layer descent and depth
     capture remain undetermined rather than inheriting the independent-block common-cone certificate.
   - A co-leading unknown or second mean-carrying summand makes the propagated capture law unknown unless a
@@ -329,8 +334,8 @@ before they are relied on.
     branch-minus-stream write before renormalisation. Under the diffuse premise's joint sign symmetry and
     width-uniform lower sample-energy bound, RMS renormalisation preserves `DIFFUSE`; it maps `MEAN` to `UNKNOWN`.
   - Fixed-K Newton–Schulz is polar below an absolute rank a^(2K) ≈ 2.4e5 and linear above (`branch="linear"`: lr
-    x r^1/2, only on a derived diffuse input law); momentum lifts ~k* B P directions (k* ≈ 100 at 0.95), constant in
-    t and width (2026-10-25).
+    x r^1/2, only on a derived diffuse input law); momentum lifts a counted rank by L = Σ a_k² / a_0²
+    (`LAG_LIFT`; 187 at R = 1, μ = 0.95), derived and matched to execution (2026-11-04).
   - Executed Muon satisfies proved rule-A and descent bounds. Measurements support row-space capture, while rule B is
     architecture/input dependent and correlated routing, products and several KDA operations remain unknown. The
     dense-linear identity does not cover convolutional or shared-use gradients.
@@ -465,6 +470,11 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence](findings_log.md#2026-11-05--the-absint-law-and-sources-components-entry-fourth-moments-false-convexity-bounds-and-lineage-is-not-dependence)
+- [The lag lift moves a crossover as derived; drifting inputs lift the input-set cap; Muon's L_2 can fall below 1](findings_log.md#2026-11-05--the-lag-lift-moves-a-crossover-as-derived-drifting-inputs-lift-the-input-set-cap-muons-l_2-can-fall-below-1)
+- [The momentum lift of a counted rank is one formula; Muon's grows with the horizon, Shampoo's does not](findings_log.md#2026-11-04--the-momentum-lift-of-a-counted-rank-is-one-formula-muons-grows-with-the-horizon-shampoos-does-not)
+- [Muon's rank crossover meets at 55–57, not 64: a readout spike in the gradient, not Marchenko–Pastur](findings_log.md#2026-11-04--muons-rank-crossover-meets-at-5557-not-64-a-readout-spike-in-the-gradient-not-marchenkopastur)
+- [NorMuon's hidden lr is the full-rank n^-1/2 under the default rank, not Adam's n^-1](findings_log.md#2026-11-04--normuons-hidden-lr-is-the-full-rank-n-12-under-the-default-rank-not-adams-n-1)
+- [The rank regime's crossover is sharp at step one; Shampoo, SOAP and Muon leave it after](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)
 - [The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share](findings_log.md#2026-11-04--the-composition-theorems-per-tensor-reading-depth_stacks-and-depth_pushs-change-rules-certify-the-read-share)
 - [A crossover's direction is derived: P_eff's raises the rows reading it, and the gate's premise was wrong](findings_log.md#2026-11-04--a-crossovers-direction-is-derived-p_effs-raises-the-rows-reading-it-and-the-gates-premise-was-wrong)
 - [The selected-mean centering's rise was overstated: one factor per part, not one per degree](findings_log.md#2026-11-04--the-selected-mean-centerings-rise-was-overstated-one-factor-per-part-not-one-per-degree)

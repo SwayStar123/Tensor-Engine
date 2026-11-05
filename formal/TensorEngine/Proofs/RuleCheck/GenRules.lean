@@ -65,7 +65,7 @@ def concat (op : OpInfo) (parts : List (Option Exp)) : RuleM (List Exp) := do
 /-! Evaluating a generated rule is unfolding: `simp` runs the rule sets through `eval`, stopping at the named parts,
     which the lemmas below evaluate. -/
 attribute [simp] RuleSet.runForward RuleSet.runDelta RuleSet.runBackward RuleSet.runParamActivation eval evalArgs
-  holds evalCase evalParts Env.var Env.attr Env.str Env.flag claimTerms claimComponents presentEach combinations requireAll emitAll
+  holds evalCase evalParts Env.var Env.attr Env.str Env.flag Expr.readsRank claimTerms claimComponents presentEach combinations requireAll emitAll
   actOn actingRoutes route Gen.linearForward
   Gen.linearDelta Gen.linearBackward Gen.linearParamActivation Gen.lerpToEnd
   Gen.groupedMembers Gen.groupedActive Gen.groupedBroadcastBackward Gen.softmaxVisible List.lookup
@@ -144,7 +144,7 @@ private theorem neg_one_ne_one : ¬ ((-1 : Rat) = 1) := by decide
   cases ha : env.op.backwardActionPositions <;>
     simp [Gen.linearBackwardPositions, eval, Env.attr, ha, backwardPositionsOf, eval_linearPositions]
 
-@[simp] theorem updateGainsPart_whole (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) :
+@[simp] theorem updateGainsPart_whole (fi fo : Exp) (how : String) (positions : Exp) (rank : Option RankSetting) :
     updateGainsPart fi fo how positions rank "whole" = updateGains fi fo how positions rank := by
   simp [updateGainsPart]
 
@@ -154,7 +154,7 @@ private theorem neg_one_ne_one : ¬ ((-1 : Rat) = 1) := by decide
 
 /-- A sign update's coherent and own gains are the terms `t0` and `t1` of its whole gains `prune [t0, t1]`; any other
     structure's whole gains are its coherent part, with no own part. -/
-theorem updateGainsPart_split {fi fo : Exp} {how : String} {positions : Exp} {rank : Option Exp} {gs : List Exp}
+theorem updateGainsPart_split {fi fo : Exp} {how : String} {positions : Exp} {rank : Option RankSetting} {gs : List Exp}
     (h : updateGains fi fo how positions rank = pure gs) :
     ∃ cgs ogs, updateGainsPart fi fo how positions rank "coherent" = pure cgs ∧
       updateGainsPart fi fo how positions rank "own" = pure ogs ∧

@@ -22,6 +22,7 @@ Finite sizes bias slopes towards zero; compare with a tolerance.
 from __future__ import annotations
 
 import math
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Callable, Mapping, Sequence
@@ -111,17 +112,20 @@ class Check:
     engine: float        # the engine's exponent along the axis
     measured: float      # fitted log-log slope
     se: float            # standard error of the slope from the seeds (`_slope_se`); NaN: one seed, not estimable
+    undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
 
     @property
     def error(self) -> float:
         return self.measured - self.engine
 
     def exceeds(self, tol: float) -> bool:
-        """Whether the measured slope is off the engine's by more than ``tol``. A NaN error exceeds every tolerance
-        (a plain ``abs(error) > tol`` passes it)."""
+        """Whether the measured slope is off the engine's by more than ``tol``. A NaN error (an undetermined row)
+        exceeds every tolerance (a plain ``abs(error) > tol`` passes it)."""
         return not abs(self.error) <= tol
 
     def __str__(self) -> str:
+        if self.undetermined is not None:
+            return f"{self.quantity:7s} {self.name:16s} UNDETERMINED measured {self.measured:+.2f}: {self.undetermined}"
         return (f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f}"
                 f" ± {self.se:.2f}")
 
@@ -169,6 +173,8 @@ def _ratios(axis: str, ratio: float) -> dict:
 BASE_EPS = 1e-4
 DEFAULT_RATIOS = (1, 2, 4)
 STACK_RATIOS = (2, 4, 8)        # a stack's ratios of a base depth of 1: from 2 blocks (`module_conformance`)
+# a measurement's sequences per step and positions per sequence at the base, unless given
+BATCH, SEQ = 4, 16
 
 
 def _rms(xs, likes=None) -> float:
@@ -260,6 +266,104 @@ def _mean_loss(graph, logits, targets, batch: int):
     return sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)) / counts.pop()
 
 
+def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int):
+    """A copy of ``graph`` with a measurement's base counts declared: each dim's ``base`` size (a fixed dim's exact
+    extent must agree), each route's exposure re-derived at them (`route.rebase_routes`), each stream's ``base_depth``
+    blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
+    its `input_set.further_uses`' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
+    at the measured counts (`calculus.read_rank`, which refuses an unknown one)."""
+    from .input_set import further_uses
+    from .primitives.route import Route, rebase_routes, reference_top
+    for d in graph.dims.values():
+        d.validate_extent(base[d.name])
+    mono_tops = {op.output.name: reference_top(op) for op in graph.ops
+                 if op.kind == Route.kind and op.attrs["top_dim"] is None}
+    g = deepcopy(graph, {id(d): replace(d, base_size=base[d.name]) for d in graph.dims.values()})
+    rebase_routes(g, mono_tops)
+    g.base_depths = dict(base_depth)
+    g.base_uses = {}
+    for op in g.ops:
+        if op.param is not None and of(op).applies_matrix and len(op.inputs) == 1:
+            further = further_uses(op)
+            entries = _lead_entries(g, op.inputs[0], batch, seq)
+            if further is not None and entries is not None:
+                g.base_uses[op.output.name] = entries * math.prod(d.base_size for d in further)
+    return g
+
+
+def _lead_entries(graph, x, batch: int, seq: int) -> int | None:
+    """The entries per feature slot of ``x`` `GraphModel` executes at the base: the product of its physical layout's
+    lead (non-feature) axes, each its stored integer extent (`_stored_lead`) or else "batch" ``batch``, the sequence
+    (`Graph.seq`) ``seq``, a dim its base size, an exact extent itself. None where an axis has no count at the base,
+    or for pairwise scores whose keys have their own count expression."""
+    from .graph import Dim, Graph, count_value
+    from .primitives.base import pairwise_contractions
+    if x.physical_layout is None:       # GraphModel's documented default (`torch_model`, `lipschitz.layout_of`)
+        if any(of(op).position_map(op).changes for op in Graph.upstream_ops((x,))):
+            return None                 # an unrecorded layout after a position change: its count is not the default's
+        contractions = pairwise_contractions(x)
+        if any("position_count" in op.attrs for op in contractions):
+            return None
+        return batch * seq * (seq if contractions else 1)
+    lead = _lead(x)
+    if lead is None:
+        return None
+
+    def size_of(axis):
+        if isinstance(axis, str) and axis == "batch":
+            return batch
+        if isinstance(axis, Mono) and axis == graph.seq:
+            return seq
+        if isinstance(axis, Dim):
+            return axis.base_size
+        if isinstance(axis, int) and not isinstance(axis, bool):
+            return axis
+        return None
+
+    def leaf(atom):
+        if (size := size_of(atom)) is None:
+            raise _Uncounted
+        return size
+
+    count = 1
+    for axis, extent in zip(lead, _stored_lead(x, lead)):
+        try:
+            size = extent if isinstance(extent, int) and not isinstance(extent, bool) else (
+                count_value(axis, leaf) if isinstance(axis, tuple) else size_of(axis))
+        except _Uncounted:
+            return None
+        if size is None:
+            return None
+        count *= size
+    return count
+
+
+class _Uncounted(Exception):
+    """A lead axis whose extent expression has an atom with no count at the base."""
+
+
+def _lead(x) -> tuple | None:
+    """The lead (non-feature) axes of ``x``'s physical layout; None without a layout or one not ending in its dims."""
+    layout = x.physical_layout
+    if layout is None or len(layout) < len(x.dims) or tuple(layout[len(layout) - len(x.dims):]) != x.dims:
+        return None
+    return tuple(layout[:len(layout) - len(x.dims)])
+
+
+def _stored_lead(x, lead: tuple) -> tuple:
+    """The storage extents of ``lead`` the tensor that introduced it records (`physical_shape`): the nearest one up
+    ``x``'s first-input chain of tensors with the same lead axes; None per axis where none records them (a graph
+    input's own axes). A recorded shape is that tensor's `Tensor.physical_layout` (or one of its length), whose lead
+    is ``lead``, so it has ``lead``'s length."""
+    t = x
+    while t.producer is not None and "physical_shape" not in t.producer.attrs:
+        if not t.producer.inputs or _lead(t.producer.inputs[0]) != lead:
+            break
+        t = t.producer.inputs[0]
+    stored = None if t.producer is None else t.producer.attrs.get("physical_shape")
+    return (None,) * len(lead) if stored is None else tuple(stored[:len(lead)])
+
+
 def _aggregate(key: tuple[str, str], values: Sequence[float]) -> float:
     """The seeds' values of one quantity as the measurement: RMS over seeds for a parameter gradient (values are mean
     squares), the mean of the per-seed RMS otherwise."""
@@ -286,7 +390,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                       for ratio, values in per_seed.items()}
 
 
-def measure_seeds(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
+def measure_seeds(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ,
+                  batch: int = BATCH,
                   base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
                   seeds: int = 3, assumptions=None,
                   init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
@@ -305,10 +410,13 @@ def measure_seeds(graph, optimizer, axis: str, ratios, base: dict, base_depth: d
     one's (`_mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
     selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
-    docstring's; ``base_betas``: the optimizer's (`param_groups`)."""
+    docstring's; ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
+    graph at the measurement's counts (`at_measurement`)."""
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
+    if derivation is None:
+        graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
@@ -375,7 +483,7 @@ def measure_seeds(graph, optimizer, axis: str, ratios, base: dict, base_depth: d
 
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
                 base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
-                **kwargs) -> list[Check]:
+                step: int = 1, **kwargs) -> list[Check]:
     """Compare engine exponents with measured GraphModel slopes along one axis.
 
     Args:
@@ -386,10 +494,13 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
         base: Base sizes for width-like dimensions.
         base_depth: Base sizes for depth axes.
         gradient_scale: Init-independent or training-correlated gradient assumption.
+        step: The optimizer update measured (:func:`measure`'s); it selects the crossovers that bound it.
         **kwargs: CPU measurement options accepted by :func:`measure`.
 
     Returns:
-        A check for every measured tensor and parameter quantity.
+        A check for every measured tensor and parameter quantity; one measured across a crossover of its derived
+        exponent (`Derivation.crossed_along`, at the measured ``step``) is undetermined (`Check.undetermined`), not
+        compared.
 
     Assumptions:
         Measurements execute :class:`torch_model.GraphModel`; comparison uses the
@@ -400,14 +511,14 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     training has correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded
     literally, whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
-    d, rules, data = measure_seeds(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
-    return _checks(graph, d, rules, axis, ratios, data, gradient_scale,
-                   positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", 16))
+    d, rules, data = measure_seeds(graph, optimizer, axis, ratios, base, base_depth or {}, step=step, **kwargs)
+    return _checks(d.graph, d, rules, axis, ratios, data, gradient_scale,
+                   positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", SEQ), step=step)
 
 
-def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, seq) -> list[Check]:
+def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, seq, step: int) -> list[Check]:
     """Fit measurements (``data``: {ratio: {key: [value per seed]}}) and compare them with a derivation (shared by
-    both torch executors)."""
+    both torch executors); ``step``: the last optimizer step the measured change covers (`Derivation.crossed_along`)."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
@@ -426,6 +537,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, s
     ray = {axis: Fraction(1)}
     unsound = {k: v for source, kinds in ((d, ("forward", "delta")), (grads, ("grad", "param")))
                for k, v in source.unsound_along(ray).items() if k[0] in kinds}
+    crossed = d.crossed_along(axis, ratios, step=step)
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
@@ -458,6 +570,11 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, *, positions, s
         if key in unsound:
             raise ValueError(f"{quantity} {name}: the derivation's exponent rests on rule requirements violated along "
                              f"{axis}, so bounds nothing: {[v.issue for v in unsound[key]]}")
+        if key in crossed:
+            checks.append(Check(quantity, name, math.nan, slope, _slope_se(key, [data[r][key] for r in ratios], x),
+                                f"measured across a crossover of its derived exponent, so it has none over ratios "
+                                f"{tuple(ratios)}: {'; '.join(map(str, crossed[key]))}"))
+            continue
         # the engine's slope over the same range (an envelope's slope can vary along the axis)
         engine = float(np.polyfit(np.log(np.array(ratios, dtype=float)),
                                   [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
@@ -781,7 +898,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds, steps=steps,
                                device=device, stack_sizes=stack_sizes, init_law=init_law)
         result[axis] = _checks(traced.graph, derivation, rules, axis, executed, data, gradient_scale,
-                               positions=ONE, seq=16)
+                               positions=ONE, seq=16, step=steps)
         got, expected = measured(result[axis]), expected_quantities(traced.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)
@@ -829,11 +946,12 @@ def measured(checks: list[Check]) -> set[tuple[str, str]]:
     return {(c.quantity, c.name) for c in checks}
 
 
-def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None) -> list[Check]:
-    """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}), and
-    parameter gradients given the rendered ``rules``, against the derivation at its own gradient scale."""
+def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *, step: int) -> list[Check]:
+    """`_checks` for another executor's forward / grad / delta RMS ({ratio: {(quantity, name): [value per seed]}}) of
+    the change through optimizer step ``step``, and parameter gradients given the rendered ``rules``, against the
+    derivation at its own gradient scale."""
     return _checks(graph, derivation, rules, axis, ratios, data, derivation.assumptions.gradient_scale,
-                   positions=ONE, seq=16)
+                   positions=ONE, seq=16, step=step)
 
 
 def _structural_zeros(graph):

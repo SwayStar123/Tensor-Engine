@@ -322,6 +322,15 @@ ASSUMPTION_DISPOSITIONS = {
     "module init kept": "conditional modelling assumption — a traced fixed fan-in parameter whose base init is not read as an i.i.d. zero-mean draw keeps the module's own tensor; the engine's init claims assume zero-mean i.i.d. entries",
     "module init redrawn": "conditional statistical model, not proved — the two-seed zero-mean test is calibrated under an i.i.d. zero-mean Gaussian null; dependence between the module's entries is not kept",
     "rank_one_gradient": "conditional modelling assumption — a fixed number of examples and positions per step as the fans grow is a property of the training setup; the graph's fixed use count does not say how it compares with the fans",
+    "rank reading": ("conditional modelling assumption — min(R, b_in, b_out) only bounds the gradient's rank; "
+                     "attaining it needs generic per-step inputs and gradients, its regime holds within the recorded "
+                     "crossovers; past step one the use count carries its lag lift (`calculus.LAG_LIFT`)"),
+    "input set drift": ("conditional modelling assumption — a distinct-input cap whose inputs depend on trained parameters "
+                        "is exact at step one and unknown past it (drift lifts it: measured x1.4-3 with lr, "
+                        "findings 2026-11-05); fixed inputs stay exact"),
+    "lag lift": ("conditional modelling assumption — L = sum a_k^2 / a_0^2 holds for fresh orthonormal lags (L R "
+                 "below the fan it meets); shared directions lift less; checked against execution "
+                 "(tests/test_lag_count.py)"),
     "readout coherence, generic constants": ("conditional modelling assumption — no sign argument covers every base "
                                              "constant: the coherence coefficient is assumed nonzero for generic base "
                                              "constants only; where it vanishes a larger init is stable"),

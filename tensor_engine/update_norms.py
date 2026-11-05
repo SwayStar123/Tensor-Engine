@@ -34,10 +34,10 @@ import dataclasses
 import math
 from dataclasses import dataclass
 
-from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, USES_RANK, Stated, Structure
+from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass, Momentum,
-                       OneUseDirection, Orthogonal, SecondMoment, Transform, Wrapper, _entails_attainment, _linear_map,
-                       orthogonal_saturated_branch)
+                       OneUseDirection, Orthogonal, SecondMoment, Transform, Wrapper, _checked_rank,
+                       _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch, read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .exponents import ONE, Mono, mono_max, mono_min
 
@@ -79,6 +79,10 @@ class UnitRMS(Wrapper):
     gamma: float = 0.2
     by: str = "shape"
     scalar_multiple = True
+
+    def lag_response(self, t, uses):
+        """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
+        return self.inner.lag_response(t, uses) if self.by == "shape" else None
 
     def __post_init__(self):
         if self.by not in ("shape", "actual"):
@@ -271,8 +275,8 @@ class Balanced(Transform):
     fan-in vector per output coordinate, e.g. a head's per-vocabulary rows) or "out" (columns: one fan-out vector per
     input coordinate, e.g. an embedding's per-token columns); `transposed` swaps it, so a table stored (vocab, d)
     normalises its token rows either way. ``rank``: R, the rank of the gradient it balances, as for `Orthogonal`:
-    "uses" (default: R follows each use's hard outer-product count, `Graph.linear`'s ``uses``),
-    "full" (R >= every fan), "one", or a Mono. ``momentum``: b (not published; Muon's 0.95 by default).
+    "full" (default: R >= every fan), "one", a Mono or "auto" (`calculus.read_rank`). ``momentum``: b (not published;
+    Muon's 0.95 by default).
 
     Exponents (claims): entries O(1), exponent 0, whatever the gradient's scale (BALANCED_UNIT_ROWS: unit-RMS rows,
     degree-0 homogeneous, no damping: ``tau`` is relative); structure "flat" with cap R (BALANCED_DIAGONAL: the step is
@@ -282,7 +286,7 @@ class Balanced(Transform):
     Vectors run Adam (as published). Its correlation map is the linear one, an approximation (on Gaussian noise the
     balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); the executed map is measured at each shape
     (`stateless_step`)."""
-    rank: str | Mono = USES_RANK
+    rank: str | Mono = "full"
     momentum: float = 0.95
     tau: float = 1e-3
     iterations: int = 11
@@ -296,11 +300,7 @@ class Balanced(Transform):
         return None
 
     def __post_init__(self):
-        if isinstance(self.rank, Mono):
-            if not ONE.le(self.rank):
-                raise ValueError(f"Balanced rank {self.rank}: a rank cannot shrink along an axis (exponents >= 0)")
-        elif self.rank not in ("full", "one", USES_RANK):
-            raise ValueError(f"Balanced rank {self.rank!r}: 'uses', 'full', 'one' or a Mono")
+        object.__setattr__(self, "rank", _checked_rank("Balanced", self.rank))
         if self.iterations < 1 or self.iterations % 2 == 0:
             raise ValueError(f"Balanced iterations {self.iterations}: an odd number (rows first and last)")
         if self.side not in ("in", "out"):
@@ -327,7 +327,7 @@ class Balanced(Transform):
 
     @property
     def _sign_outer_product(self):
-        return self.rank == "one" and _rank_one_is_sign(self.iterations)
+        return _rank_cap(self.rank) == ONE and _rank_one_is_sign(self.iterations)
 
     @property
     def assumes(self):
@@ -339,9 +339,9 @@ class Balanced(Transform):
         cap ("full", or without the claims' facts)."""
         if self._sign_outer_product:
             return ONE
-        if self.rank == "full" or "step_rank_at_most_gradient_rank" not in BALANCED_DIAGONAL.facts:
+        if "step_rank_at_most_gradient_rank" not in BALANCED_DIAGONAL.facts:
             return None
-        return ONE if self.rank == "one" else self.rank
+        return _rank_cap(self.rank)
 
     @property
     def structure(self):
@@ -355,6 +355,9 @@ class Balanced(Transform):
 
     def vectors(self):
         return Elementwise(memory_class=self.memory_class)
+
+    def resolved(self, geometry):
+        return dataclasses.replace(self, rank=self._read_rank(geometry))
 
     def first_step(self, law, betas):
         """One use: the gradient is rank one and the balanced update is the sign outer product (claim
@@ -421,9 +424,10 @@ class SignOrthogonal(Orthogonal):
     """AdaMuon's direction: Newton-Schulz of Sign(M) (adamuon sec/1.intro.tex:37). Sign(M) has unit entries, so the
     damped quantity ||Sign(M)||_F = sqrt(fan_in fan_out) does not depend on the gradient (degree 0, never damped by
     it). Rank: Sign(M) of a rank-one M is the sign outer product (`SIGN_RANK_ONE_STEP`); of two or more terms it is
-    spread (`SIGN_FULL_RANK`), so "auto" resolves to "full" unless there is one use and no momentum; a growing rank
-    cap R is refused (Sign does not keep it). Its rows leave M's row space: its capture certificate has only the flat
-    saturated branch (`capture.py`). Not a variant on its own (`ADAMUON`)."""
+    spread (`SIGN_FULL_RANK`), so "auto" resolves to "full" unless the reading (`calculus.read_rank`) is exactly one
+    term at the base and there is no momentum, and only then rests on it (`lifted_by`); a growing rank cap R is refused
+    (Sign does not keep it). Its rows leave M's row space: its capture certificate has only the flat saturated branch
+    (`capture.py`). Not a variant on its own (`ADAMUON`)."""
     spectral = False                # Sign(M) mixes M's singular directions
     damping_homogeneity = (0, 0)
     keeps_row_space = False         # Newton-Schulz's input is Sign(M)
@@ -445,15 +449,28 @@ class SignOrthogonal(Orthogonal):
 
     @property
     def assumes(self):
-        regime = (RANK_ONE_GRADIENT,) if self.rank == "one" else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
+        regime = (RANK_ONE_GRADIENT,) if self.cap == ONE else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
         return (SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, orthogonal_saturated_branch(),
                 ORTHOGONAL_INPUT_CAPTURE)
 
     def resolved(self, geometry):
-        if self.rank != "auto":
+        if not self.unresolved_rank:
             return self
-        one = ONE.max(geometry.uses) == ONE and self.momentum == 0
-        return dataclasses.replace(self, rank="one" if one else "full")
+        return dataclasses.replace(self, rank="one" if self._one_term(geometry) else "full")
+
+    def _one_term(self, geometry) -> bool:
+        """Whether M is one exact term: the reading's at the base, without momentum."""
+        reading = read_rank(geometry, self)
+        return reading.rank == "one" and reading.base == 1 and self.momentum == 0
+
+    def lag_response(self, t, uses):
+        """None: Sign(M) mixes the lags' directions (it has no per-lag response)."""
+        return None
+
+    def lifted_by(self, geometry):
+        """Itself where it resolves to rank one (`_one_term`); None where it resolves to "full", which rests on no
+        reading (spread at every one but one exact term)."""
+        return self if self.unresolved_rank and self._one_term(geometry) else None
 
     def eps(self, g, fi, fo):
         return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (RANK_ONE_FROBENIUS, any rank)
@@ -570,9 +587,10 @@ class PostSecondMoment(Wrapper):
         if self.inner_unit_rows and self.block is not SecondMoment.ROWS:
             raise ValueError(f"transform {self.name}: unit inner rows make a rows block's V deterministic, not this "
                              "block's")
-        if self.block is SecondMoment.ENTRY and self.inner.structure == Structure.FLAT and self.inner.cap is not None:
-            raise ValueError(f"PostSecondMoment of {self.inner.name} with rank cap {self.inner.cap}: an entrywise "
-                             "division of a rank-capped flat update is not derived")
+        if (self.block is SecondMoment.ENTRY and not self.inner.unresolved_rank
+                and self.inner.structure == Structure.FLAT and self.inner.cap is not None):
+            raise ValueError(f"PostSecondMoment of {self.inner.name} with rank {self.inner.cap}: an entrywise "
+                             "division of a flat update below full rank is not derived")
 
     @property
     def name(self):
@@ -724,12 +742,11 @@ class PostSecondMoment(Wrapper):
 
 # NorMuon (normuon main.tex:271-289): EMA momentum, NS5, per-neuron second moment (beta2 = 0.95, main.tex:385), 0.2
 # sqrt(mn) / ||O||_F. AdaMuon (adamuon sec/1.intro.tex:26-44): heavy-ball momentum, NS(Sign(M)), entrywise second
-# moment with Muon's beta, the same alignment. The rank is derived ("auto"); the executed composites share the group's
+# moment with Muon's beta, the same alignment. The rank is the default "full"; the executed composites share the group's
 # one eps between Newton-Schulz and the normaliser.
-NORMUON_STEP = UnitRMS(PostSecondMoment(Orthogonal(rank="auto", form=Momentum.EMA), SecondMoment.ROWS), 0.2,
+NORMUON_STEP = UnitRMS(PostSecondMoment(Orthogonal(form=Momentum.EMA), SecondMoment.ROWS), 0.2, by="actual")
+ADAMUON_STEP = UnitRMS(PostSecondMoment(SignOrthogonal(form=Momentum.HEAVY_BALL), SecondMoment.ENTRY, beta=None), 0.2,
                        by="actual")
-ADAMUON_STEP = UnitRMS(PostSecondMoment(SignOrthogonal(rank="auto", form=Momentum.HEAVY_BALL), SecondMoment.ENTRY,
-                                        beta=None), 0.2, by="actual")
 NORMUON = Chain(NORMUON_STEP, "normuon")
 ADAMUON = Chain(ADAMUON_STEP, "adamuon")
 

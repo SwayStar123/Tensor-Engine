@@ -305,7 +305,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 16
+    assert data["schema_version"] == 17
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -541,6 +541,20 @@ def test_depth_read_structure_override_provenance():
                         base_sizes={"width": 32, "depth": 4}, include_provenance=True)
     assert data["parameters"]["read"]["entries"]["lr"]["depends_on"] == ["assumption:structures"]
     assert data["parameters"]["read"]["entries"]["weight_decay"]["depends_on"] == ["assumption:structures"]
+
+
+def test_a_derive_for_derivation_ablates_each_parameters_structure_not_the_unread_fallback():
+    """`derive_for` gives every parameter its structure: the fallback is unread, so it is not ablated, and each
+    parameter's ablations are the other structures (no removal, which would read the fallback)."""
+    graph = _hand_graph()
+    derivation = derive_for(graph, MUON)
+    structures = dict(derivation.assumptions.structures)
+    assert set(structures) == set(graph.params)
+    labels = [label for label, _ in _ablations(derivation)]
+    assert not [label for label in labels if label.startswith("assumption:update_alignment:")]
+    for name, structure in structures.items():
+        assert {label for label in labels if label.startswith(f"assumption:structures:{name}:")} == {
+            f"assumption:structures:{name}:{s}" for s in (*Structure, *BETAS) if s != structure}
 
 
 @pytest.mark.parametrize("cap", [(), (("hidden", Mono()),), (("hidden", Mono.of(width=1)),)])

@@ -91,6 +91,21 @@ class PairCounts(NamedTuple):
 
 
 @dataclass(frozen=True)
+class PositionMap:
+    """How an op's output positions come from its inputs' (`Primitive.position_map`). ``rows``: with the output at one
+    position (one use) a deterministic function of the inputs at that same position, the parameter and that position's
+    row of a fixed table, the table's distinct rows (1: no table); None: it reads another position, an uncounted table
+    or fresh randomness. ``gathers``: the output at each position is a fixed map of one input's value at some
+    position. ``changes``: the output may have another number of positions than the input."""
+    rows: int | None = None
+    gathers: bool = False
+    changes: bool = False
+
+
+POSITION_WISE = PositionMap(rows=1)
+
+
+@dataclass(frozen=True)
 class KeyRestriction:
     """The (query, key) pairs a pairwise tensor shows, out of its positions: how their counts grow (``pairs``; None:
     not derived, ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO`
@@ -329,6 +344,11 @@ class Primitive:
             if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
                 return layouts[0]
         return None
+
+    def position_map(self, op: Op) -> PositionMap:
+        """How the output's positions come from the inputs' (`input_set` reads its rows and gathers, the executed
+        count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
+        return PositionMap()
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
@@ -1186,9 +1206,14 @@ def own_counts(op) -> PairCounts:
     return op.own_pairs or PairCounts(op.attrs["keys"], op.attrs["queries"])
 
 
+def pairwise_contractions(t) -> tuple:
+    """The contractions whose (query, key) pairs ``t`` holds (none: ``t`` is not pairwise)."""
+    return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
+
+
 def contracted_pairs(t) -> PairCounts | None:
     """The pairs of unrestricted scores ``t``: the largest of their contractions' own counts, None if they reach none."""
-    own = [own_counts(op) for op, _ in _reached(t, gradient=False)]
+    own = [own_counts(op) for op in pairwise_contractions(t)]
     return PairCounts(mono_max([p.keys for p in own]), mono_max([p.queries for p in own])) if own else None
 
 

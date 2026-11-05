@@ -126,23 +126,37 @@ theorem actions_of_muon {m nn : ℝ → ℕ} (L : LinLayer Ω m nn) (X : ∀ N, 
 /-! ### The flat gains and entry scale from the model's rank -/
 
 /-- The rank scale of the engine's flat rule: N^val(min(fan_in, fan_out)), capped by N^val R when the update's rank is
-    capped at R (`Orthogonal(rank=R)`). -/
-noncomputable def flatRank (A : Finset String) (r : String → ℝ) (fi fo : Exp) (rk : Option Exp) (N : ℝ) : ℝ :=
+    capped at R (`Orthogonal(rank=R)`), or N^val r for an exact rank r (`assumptions.ExactRank`). -/
+noncomputable def flatRank (A : Finset String) (r : String → ℝ) (fi fo : Exp) (rk : Option RankSetting) (N : ℝ) : ℝ :=
   match rk with
   | none => N ^ val A r (fi.min fo)
-  | some R => min (N ^ val A r (fi.min fo)) (N ^ val A r R)
+  | some (.cap R) => min (N ^ val A r (fi.min fo)) (N ^ val A r R)
+  | some (.exact R) => N ^ val A r R
 
-theorem flatRank_pos (fi fo : Exp) (rk : Option Exp) {N : ℝ} (hN : 1 ≤ N) : 0 < flatRank A r fi fo rk N := by
-  have h : ∀ e : ℝ, 0 < N ^ e := fun e => Real.rpow_pos_of_pos (by linarith) e
-  cases rk with
-  | none => exact h _
-  | some R => exact lt_min (h _) (h _)
+/-- `flatRank`'s exponent: N^`flatRankVal` = `flatRank` for N ≥ 1 (`flatRank_eq`). -/
+noncomputable def flatRankVal (A : Finset String) (r : String → ℝ) (fi fo : Exp) : Option RankSetting → ℝ
+  | none => val A r (fi.min fo)
+  | some (.cap R) => min (val A r (fi.min fo)) (val A r R)
+  | some (.exact R) => val A r R
 
-/-- **The flat gains cover n²/rk**: with the rank scale `flatRank` and a fan-in n of order at most N^fi (`SizeUpper`), Gq = n²/rk has the scale
-    of the engine's "flat" update gains (`updateGains … "flat" …`: fan_in − rank/2, one term per cap). -/
-theorem upperSum_flat {fi fo pos : Exp} {rk : Option Exp} {gs : List Exp} {nn : ℝ → ℕ} (hr : ∀ a, 0 ≤ r a)
-    (hug : updateGains fi fo "flat" pos rk = pure gs) (hn : SizeUpper A r nn fi) :
-    UpperSum A r (fun N => (nn N : ℝ) ^ 2 / flatRank A r fi fo rk N) gs := by
+theorem flatRank_eq (fi fo : Exp) (rk : Option RankSetting) {N : ℝ} (hN : 1 ≤ N) :
+    flatRank A r fi fo rk N = N ^ flatRankVal A r fi fo rk := by
+  rcases rk with _ | (R | R)
+  · rfl
+  · simp only [flatRank, flatRankVal]
+    rcases le_total (val A r (fi.min fo)) (val A r R) with h | h
+    · rw [min_eq_left h, min_eq_left (Real.rpow_le_rpow_of_exponent_le hN h)]
+    · rw [min_eq_right h, min_eq_right (Real.rpow_le_rpow_of_exponent_le hN h)]
+  · rfl
+
+theorem flatRank_pos (fi fo : Exp) (rk : Option RankSetting) {N : ℝ} (hN : 1 ≤ N) : 0 < flatRank A r fi fo rk N := by
+  rw [flatRank_eq fi fo rk hN]
+  exact Real.rpow_pos_of_pos (by linarith) _
+
+/-- The capped (or uncapped) case of `upperSum_flat`. -/
+theorem upperSum_flat_cap {fi fo pos : Exp} {rk : Option Exp} {gs : List Exp} {nn : ℝ → ℕ} (hr : ∀ a, 0 ≤ r a)
+    (hug : updateGains fi fo "flat" pos (rk.map .cap) = pure gs) (hn : SizeUpper A r nn fi) :
+    UpperSum A r (fun N => (nn N : ℝ) ^ 2 / flatRank A r fi fo (rk.map .cap) N) gs := by
   obtain ⟨cn, hcn, hn⟩ := hn
   refine updateGains_flat_sound hr fi fo pos rk gs {} {} (run_of_pure hug {}) _ (fun N => N ^ val A r fi)
     (fun N => N ^ val A r (fi.min fo)) (fun N => N ^ val A r (match rk with | some R => R | none => fi))
@@ -152,9 +166,8 @@ theorem upperSum_flat {fi fo pos : Exp} {rk : Option Exp} {gs : List Exp} {nn : 
     exact lower_count (fun N _ => rfl)
   · have hN0 : (0 : ℝ) < N := by linarith
     have hx : 0 < N ^ val A r (fi.min fo) := Real.rpow_pos_of_pos hN0 _
-    beta_reduce
     refine le_trans (div_le_div_of_nonneg_right (pow_le_pow_left₀ (Nat.cast_nonneg _) (hn N hN) 2)
-      (flatRank_pos fi fo rk hN).le) ?_
+      (flatRank_pos fi fo _ hN).le) ?_
     have e : (cn * N ^ val A r fi) ^ 2 = cn ^ 2 * (N ^ val A r fi) ^ 2 := by ring
     rw [e, mul_div_assoc]
     refine mul_le_mul_of_nonneg_left ?_ (sq_nonneg cn)
@@ -162,7 +175,7 @@ theorem upperSum_flat {fi fo pos : Exp} {rk : Option Exp} {gs : List Exp} {nn : 
     | none => simp [flatRank]
     | some R =>
       have hy : 0 < N ^ val A r R := Real.rpow_pos_of_pos hN0 _
-      simp only [flatRank, Option.isSome_some, if_true]
+      simp only [Option.map_some, flatRank, Option.isSome_some, if_true]
       have hn2 : 0 ≤ (N ^ val A r fi) ^ 2 := sq_nonneg _
       rcases le_total (N ^ val A r (fi.min fo)) (N ^ val A r R) with h | h
       · rw [min_eq_left h]
@@ -170,15 +183,31 @@ theorem upperSum_flat {fi fo pos : Exp} {rk : Option Exp} {gs : List Exp} {nn : 
       · rw [min_eq_right h]
         exact le_add_of_nonneg_left (div_nonneg hn2 hx.le)
 
+/-- **The flat gains cover n²/rk**: with the rank scale `flatRank` and a fan-in n of order at most N^fi (`SizeUpper`), Gq = n²/rk has the scale
+    of the engine's "flat" update gains (`updateGains … "flat" …`: fan_in − rank/2, one term per cap; at an exact rank
+    r, fan_in − r/2). -/
+theorem upperSum_flat {fi fo pos : Exp} {rk : Option RankSetting} {gs : List Exp} {nn : ℝ → ℕ} (hr : ∀ a, 0 ≤ r a)
+    (hug : updateGains fi fo "flat" pos rk = pure gs) (hn : SizeUpper A r nn fi) :
+    UpperSum A r (fun N => (nn N : ℝ) ^ 2 / flatRank A r fi fo rk N) gs := by
+  rcases rk with _ | (R | R)
+  · exact upperSum_flat_cap (rk := none) hr hug hn
+  · exact upperSum_flat_cap (rk := some R) hr hug hn
+  · obtain ⟨cn, hcn, hn⟩ := hn
+    refine updateGains_flat_exact_sound fi fo pos R gs {} {} (run_of_pure hug {}) _ (fun N => N ^ val A r fi)
+      (fun N => N ^ val A r R) (fun N _ => rfl) (lower_count (fun N _ => rfl))
+      (fun N hN => Real.rpow_pos_of_pos (by linarith) _) (cn ^ 2) (fun N hN => ?_)
+    refine le_trans (div_le_div_of_nonneg_right (pow_le_pow_left₀ (Nat.cast_nonneg _) (hn N hN) 2)
+      (flatRank_pos fi fo _ hN).le) (le_of_eq ?_)
+    simp only [flatRank]
+    ring
+
 /-- **The flat entry scale**: qmu = σ² rk/(m n) with σ² at most C ηm² and the sizes m, n of order at least N^fo, N^fi
     (`SizeLower`), rk = `flatRank`, has the scale μ whenever 2 val μ ≥ the exponent
     2 val(ηm) + val(rank) − val fi − val fo (the engine's `Orthogonal.entry`: sing + (rank − fan_in − fan_out)/2). -/
-theorem upper_flatEntry {fi fo : Exp} {rkc : Option Exp} {μ : Exp} {m nn : ℝ → ℕ} (hr : ∀ a, 0 ≤ r a)
+theorem upper_flatEntry {fi fo : Exp} {rkc : Option RankSetting} {μ : Exp} {m nn : ℝ → ℕ} (hr : ∀ a, 0 ≤ r a)
     {ηm : ℝ → ℝ} {s : Exp} (hs : Upper A r (fun N => ηm N ^ 2) s)
     (hn : SizeLower A r nn fi) (hm : SizeLower A r m fo)
-    (hμ : 2 * val A r s + (match rkc with
-        | none => val A r (fi.min fo)
-        | some R => min (val A r (fi.min fo)) (val A r R)) - val A r fi - val A r fo ≤ 2 * val A r μ) :
+    (hμ : 2 * val A r s + flatRankVal A r fi fo rkc - val A r fi - val A r fo ≤ 2 * val A r μ) :
     Upper A r (fun N => (121 / 100 * ηm N) ^ 2 * flatRank A r fi fo rkc N / (m N * nn N)) μ := by
   obtain ⟨C, hC⟩ := hs
   obtain ⟨cn, hcn, hn⟩ := hn
@@ -189,21 +218,9 @@ theorem upper_flatEntry {fi fo : Exp} {rkc : Option Exp} {μ : Exp} {m nn : ℝ 
     exact le_trans (sq_nonneg _) this
   refine ⟨(121 / 100) ^ 2 * C / (cm * cn), fun N hN => ?_⟩
   have hN0 : (0 : ℝ) < N := by linarith
-  have hrank : flatRank A r fi fo rkc N = N ^ (match rkc with
-      | none => val A r (fi.min fo)
-      | some R => min (val A r (fi.min fo)) (val A r R)) := by
-    cases rkc with
-    | none => rfl
-    | some R =>
-      simp only [flatRank]
-      rcases le_total (val A r (fi.min fo)) (val A r R) with h | h
-      · rw [min_eq_left h, min_eq_left (Real.rpow_le_rpow_of_exponent_le hN h)]
-      · rw [min_eq_right h, min_eq_right (Real.rpow_le_rpow_of_exponent_le hN h)]
   beta_reduce
-  rw [hrank]
-  set ρ := (match rkc with
-        | none => val A r (fi.min fo)
-        | some R => min (val A r (fi.min fo)) (val A r R)) with hρ
+  rw [flatRank_eq fi fo rkc hN]
+  set ρ := flatRankVal A r fi fo rkc with hρ
   have hden : 0 < cm * N ^ val A r fo * (cn * N ^ val A r fi) := by positivity
   have hmn : cm * N ^ val A r fo * (cn * N ^ val A r fi) ≤ (m N : ℝ) * nn N :=
     mul_le_mul (hm N hN) (hn N hN) (by positivity) (Nat.cast_nonneg _)

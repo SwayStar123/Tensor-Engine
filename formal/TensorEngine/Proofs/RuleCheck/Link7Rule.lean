@@ -25,7 +25,7 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
     (`hGA`: Gq kk qG ms dx_c), the init part on each channel's change (`hPA`: kk s2 P ms dx_c); the actions' mean
     squares integrable; the model's side conditions (structure, update gains gs, propagation gain pg) as computed. -/
 theorem deltaHyp_linear_of_actions {op : OpInfo} (hk : op.kind = "linear") {σ : Exp} {mu gr : Option Exp}
-    {ctx : Ctx} {rest : List ChangeQ} {st : String} {rk : Option Exp} {gs : List Exp} {pg k : Exp}
+    {ctx : Ctx} {rest : List ChangeQ} {st : String} {rk : Option RankSetting} {gs : List Exp} {pg k : Exp}
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
     (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)

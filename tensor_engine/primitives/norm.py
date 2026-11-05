@@ -15,8 +15,8 @@ from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rul
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (PARAM, SCALE, Accumulation, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed,
-                   mapped_parameter, passes, rescaled, weight_gradient)
+from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
+                   backward_sum, gradient_formed, mapped_parameter, passes, rescaled, weight_gradient)
 
 
 def _per_statistic(op, t, reduce):
@@ -92,6 +92,10 @@ class Norm(Primitive):
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE",)     # LayerNorm's centring (predict, first_step)
 
     builders = ("norm",)
+
+    def position_map(self, op):
+        # BatchNorm / GroupNorm statistics sum over positions
+        return PositionMap() if couples_slots(op) else POSITION_WISE
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""

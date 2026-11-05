@@ -7,7 +7,7 @@ from fractions import Fraction
 import math
 import typing
 
-from .assumptions import DESIDERATA, USES_RANK, Assumptions, Beta, Propagation, Stated
+from .assumptions import DESIDERATA, Assumptions, Beta, Propagation, Stated
 from .capture import Capture, Law, Obligation, Outcome
 from .exponents import Envelope, Mono, mono_max, mono_min
 from .graph import Tensor
@@ -20,7 +20,7 @@ from .provenance import averages, memoized
 from .crossover import BaseCount, Crossover
 from .solve import Derivation, Violation, derive, resolve_assumptions
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -170,12 +170,11 @@ def _ablations(derivation: Derivation):
         if name == "desiderata":
             continue
         value = getattr(assumptions, name)
+        if name == "update_alignment" and set(parameters) <= set(dict(assumptions.structures)):
+            continue        # the fallback no parameter reads (`derive_for` gives each its own)
         if name == "structures":
             selected = dict(value)
             for parameter in parameters:
-                if parameter in selected:
-                    yield f"assumption:structures:{parameter}:remove", replace(
-                        assumptions, structures=tuple(entry for entry in value if entry[0] != parameter))
                 current = selected.get(parameter, assumptions.update_alignment)
                 for alternative in (item for item in _vocabulary("update_alignment") if item != current):
                     yield f"assumption:structures:{parameter}:{alternative}", replace(
@@ -191,10 +190,9 @@ def _ablations(derivation: Derivation):
                 if parameter in selected:
                     yield f"assumption:update_ranks:{parameter}:remove", replace(
                         assumptions, update_ranks=tuple(entry for entry in value if entry[0] != parameter))
-                for cap in (Mono(), USES_RANK):
-                    if selected.get(parameter) != cap:
-                        yield f"assumption:update_ranks:{parameter}:{cap}", replace(
-                            assumptions, update_ranks=_set_entry(value, parameter, cap))
+                if selected.get(parameter) != Mono():
+                    yield f"assumption:update_ranks:{parameter}:{Mono()}", replace(
+                        assumptions, update_ranks=_set_entry(value, parameter, Mono()))
             continue
         elif name == "propagation":
             selected = dict(value.shares)
@@ -253,7 +251,8 @@ def _crossover(c: Crossover) -> dict:
             "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size), "base": b.base, "bound": b.bound}
                      for b in c.base],
             "crossover": c.crossover, "power": c.power, "constant": c.constant, "unit": list(c.unit),
-            "conservative": c.conservative, "under": [_stated(a) for a in c.under]}
+            "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
+            "regime": c.regime}
 
 
 def _crossovers(derivation: Derivation) -> list[dict]:
@@ -268,7 +267,7 @@ def _load_crossover(c) -> Crossover:
         tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], "crossovers.base.size"),
                         b["base"], b["bound"]) for b in c["base"]),
         c["crossover"], c["power"], c["constant"], tuple(c["unit"]), c["conservative"],
-        tuple(_load_stated(a, "crossovers.under") for a in c["under"]))
+        tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"])
 
 
 def _load_crossovers(data) -> dict[tuple[str, str], tuple[Crossover, ...]]:

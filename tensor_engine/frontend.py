@@ -80,7 +80,7 @@ from .param_geometry import contracted
 from .parameterize import Rule
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
-from .primitives.offset import selected_table
+from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.rope import ROPE_BASE
 from .primitives.stop_gradient import StopGradient
 from .sde import B
@@ -4960,19 +4960,31 @@ class _Builder:
         rank = self.records[0][table_node.name].ndim
         if rank > len(x.axes):
             raise FrontendError(f"{n.name}: fixed table adds physical axes")
-        steps = (("unsqueeze", (0,)),) * (len(x.axes) - rank)
-        if x.physical_axes is None:
-            steps += (("permute", tuple(k for role in ("batch", "pos", "feat")
-                                        for k, axis in enumerate(x.axes) if axis.role == role)),)
+        lead = (("unsqueeze", (0,)),) * (len(x.axes) - rank)
+        steps = lead if x.physical_axes is not None else lead + (("permute", tuple(
+            k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role)),)
         selection = self.val(table_node).selection
         if selection is not None:
             attrs = {"table_selection": selection[1] + steps}
             if table is not None:           # a loaded buffer (`add_loaded_table`) records no values
                 attrs["table_value"] = table.tolist()
-            return attrs
+            shapes = [tuple(record[selection[0]].shape) for record in self.records]
+            return attrs | self.table_rows(x, shapes, selection[1] + lead, table)
         if table.numel() == 1:
             return {"table_value": table.reshape(()).tolist()}
         return {"table_value": selected_table(table, steps, None).tolist()}
+
+    @staticmethod
+    def table_rows(x: Value, shapes, steps, values: torch.Tensor | None = None) -> dict:
+        """``table_rows`` of a fixed table (each build's source shape, its ``values`` when recorded) laid out over x's
+        axes by ``steps``: its rows over x's slot axes (`offset.slot_rows`); none where a step regroups its entries or
+        the count differs between builds."""
+        axes = table_axes(len(shapes[0]), steps)
+        if axes is None or len(axes) != len(x.axes):
+            return {}
+        features = sorted({source for source, axis in zip(axes, x.axes) if axis.role == "feat"} - {None})
+        rows = {slot_rows(shape, features, values) for shape in shapes}
+        return {"table_rows": rows.pop()} if len(rows) == 1 else {}
 
     def physical_token_order(self, n, x: Value, positions: int = 1) -> list[int]:
         roles = [axis.role for axis in x.axes]
@@ -5146,6 +5158,8 @@ class _Builder:
         order = list(range(rank)) if x.physical_axes is not None else \
             [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
         output.producer.attrs.update(buffer=buffer.target, physical_rank=rank, buffer_order=order)
+        own = [tuple(record[buffer.name].shape) for record in self.records]
+        output.producer.attrs.update(self.table_rows(x, own, (("unsqueeze", (0,)),) * (rank - len(own[0]))))
         return replace(x, tensor=output)
 
     def multiply(self, n, args, divide: bool) -> Value:
@@ -5359,7 +5373,7 @@ class _Builder:
         if isinstance(b, Value) and b.kind == "const":
             # a fixed (e.g. random Fourier) projection of an input: a new O(1) input-like tensor
             derived = next((op.param.name if op.param is not None else op.output.name
-                            for op in Graph._upstream_ops((a.tensor,) if a.tensor is not None else ())
+                            for op in Graph.upstream_ops((a.tensor,) if a.tensor is not None else ())
                             if op.param is not None or op.is_free_scale), None)
             if derived is not None:
                 raise FrontendError(f"{n.name}: a fixed projection of a value computed from {derived!r} would become a "

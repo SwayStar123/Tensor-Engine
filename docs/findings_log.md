@@ -19,6 +19,82 @@ zero-init writer is named by the updates it builds. So it cannot generate measur
 every lineage source is in the Lean sources but for zero-init writers (`tests/test_absint_deps.py`). (5) Positions are
 implicit in the IR, so position_reduce's orthogonality still rests on INDEPENDENT_POSITIONS.
 
+## 2026-11-05 — The lag lift moves a crossover as derived; drifting inputs lift the input-set cap; Muon's L_2 can fall below 1
+
+`tests/test_rank_regime_measured.py` (shipped `EngineOptimizer`, float64). Dense W_in under Muon: step-one crossover 64,
+lifted 128 (its 128 input fan caps the lifted R). Training W_in alone, the lines meet at 70 at step 1 and 142 at step 3
+(6-seed probe: 124–147 over steps 2–40); each is accepted against the other at α/18, so the mutant reading step one's
+crossover at step k fails. W_h's real lags lift less than fresh ones: 2.5x, 3.0x, 5.4x, 6.1x at steps 2, 3, 10, 30
+against fresh-lag 2.49, 3.62, 23.6 and stationary 127; the engine's crossings bound them. The location decision
+(delta-method se, bootstrap-calibrated) resolves 2x for Shampoo / SOAP (lines meet at 64.0) and only 4x for Muon / Dual
+(55, 57: the quintic's share ratio, not derived). The input-set cap is exact for fixed inputs (σ_{V+1}/σ_1 ≈ 6e-14 at
+every step); when W_h's inputs tanh(W_in E[tok]) drift because W_in trains, Newton–Schulz lifts the drift directions:
+‖O‖²_F over the frozen-input update ×1.002 at base lr 1e-3, ×1.42 at 2e-2, ×2.96 at 0.1 (48-step horizon, width 4V). The
+engine now marks such caps drifting (`input_set.drifting`, `INPUT_SET_DRIFT`): unknown past step one, exact for lookups
+through parameter-free ops. Muon's partial lift lies in [1, L] for R ≥ 5.9e4 (proved: p(x)/x is non-increasing on [0,
+f^-4(y_f)]), but L_2 < 1 for R ≈ [2.28, 2.38] and [10.4, 11.8] (min 0.880; 0.871 at R = 11, executed): the reading now
+carries the interval [min(1, inf_t L_t), sup_t L_t] (`lag_bounds`) and keeps the most conservative end per side.
+On real gradients Muon's executed Frobenius lift ‖O_3‖²/‖O_1‖² is 1.00–1.17x the fresh-lag L_3 (inputs 512, R = 32,
+widths 420–1680) but grows with width and keeps rising in t (4.2–7.0 at t = 4–6 against an L_t plateau of 3.8–3.9),
+inside `lag_bounds`: the fresh-lag L_t approximates the partial lift and does not bound it.
+
+## 2026-11-04 — The momentum lift of a counted rank is one formula; Muon's grows with the horizon, Shampoo's does not
+
+On fresh orthonormal lags (L R below the fan it meets) every rank-reading transform's step after t steps is Σ_k a_k U_k
+V_kᵀ, so its counted rank is L R with L = Σ_k a_k(t)² / a_0(1)² (`calculus.LAG_LIFT`, `lag_count`).
+`tests/test_lag_count.py` drives the shipped `execute` on Haar-random lags: within 10x the seed spread (1e-14–1e-12;
+observed ≤ 1e-11) plus Shampoo's damping bias; the mutant L = 1 misses by > 100x that. Muon at momentum 0.95 (quintic of
+its filter): L = 6.98 at t = 3, 186.9 stationary at R = 1, 71.4 at R = 2, 127 at R = 64, 30.6 at R = 1024; it grows with
+the horizon until R / (1 − μ) passes a^(2K). Shampoo (h_k w_k^-(e_l+e_r) at refresh steps, a test oracle: its betas are
+base constants): L = (1 − β1)² / ((1 − β2)(1 − β1²/β2)), 1.357 at (0.9, 0.95), constant under joint slow clocks. SOAP
+has no per-lag response as executed: its Adam v stays in pre-refresh coordinates and divides older lags by ~eps
+(1e3–1e6x at step 11). The old "at most 1/(1 − μ)" was wrong (polar Newton–Schulz lifts lags down to a^-K). The reading
+keeps step one's regime and exponents; per axis and side each rank crossover is the more conservative of the step-one
+and lifted readings (the lift can add one: R = 16 under a fan of 64 lifts past it), L read at the base R and
+undetermined along R's own axes; only the outermost transform's declared response lifts (wrappers and grafts other than
+`UnitRMS(by="shape")` none). A counted rank under non-fixed memory (slow or hybrid) is refused in
+`sde.parameter_schedules`: the moving clocks move its lift, which the schedule does not derive; this replaces
+Orthogonal's construction-time refusal. The 3-step network probe (2–2.7 R) sits below the fresh-lag 3.6: real lags share
+directions.
+
+## 2026-11-04 — Muon's rank crossover meets at 55–57, not 64: a readout spike in the gradient, not Marchenko–Pastur
+
+Executed Muon is U p5(S / ‖G‖_F) Vᵀ (observed to 1e-11; eps negligible), so RMS(ΔW) = √(share · min(R, n)) / n with share = mean
+p5(t)²; p5 oscillates in [0.68, 1.20], so the share depends on where the spectrum sits. Measured shares 0.76–0.89 below,
+0.835–0.909 above; lines meet at 54.6 (95% CI 49.6–60.3, dense) and 57.1 (52.1–63.6, vocab). Gaussian factors
+(free-product quadrature / Monte Carlo of the Marchenko–Pastur law, and `step_constants`' ensemble) predict slopes
+−0.519 / −1.076 and a meeting at 70–76: the wrong sign. The backward signals lie in the 7-dim span of the readout (OUT −
+1), so G is a rank-7 spike carrying ~93% of ‖G‖²; its t ≈ 0.26–0.46 straddles p5's peak and concentrates there with n. A
+stated spiked law (no fit) gives meetings at 60.7 / 60.9 and above-side slopes 3–6 SE off: right mechanism, not a gate.
+Shampoo / SOAP execute U Vᵀ (share 1) and meet at 64.0 ± 0.1. Gaps: `step_constants`' gradient law has a flat δ spectrum
+(Muon's step above R 10–30% low) and ignores the input-set cap.
+
+## 2026-11-04 — NorMuon's hidden lr is the full-rank n^-1/2 under the default rank, not Adam's n^-1
+
+With every rank-reading default "full" (task 64), NorMuon (`NORMUON_STEP`, which wrapped `Orthogonal(rank="auto")`) on
+`deep_transformer` with Depth-μP branches derives a hidden lr of L^-1/2 n^-1/2 (master: L^-1/2 n^-1, Adam's, from
+reading the graph's growing use count as a rank below the fans). At rank one it is still Adam's
+(`tests/test_optimizer_references.py`); with declared counts "auto" reads the regime the counts give. The depth part
+(the paper's L^-1/2) is unchanged. AdaMuon's hidden lr is unchanged (n^-1/2): Sign(M) with momentum already read full
+rank.
+
+## 2026-11-04 — The rank regime's crossover is sharp at step one; Shampoo, SOAP and Muon leave it after
+
+`tests/test_rank_regime_measured.py` (shipped `EngineOptimizer`, one step, float64): RMS(ΔW_h)/lr of a hidden matrix
+along width, R = batch × positions = 64 (dense) or a one-hot vocab V = 64 under R = 4096, fits on c/16..c/4 and 4c..16c.
+Predicted −1/2 below, −1 above (the auto reading and its crossover). Shampoo and SOAP: −0.500 / −1.000 to ~1e-3, the
+fitted lines meet at 63.9–64.1 (they execute U Vᵀ, so ‖ΔW/lr‖²_F = min(R, n) exactly: the crossover has constant 1 and
+no width). Muon (= Dual at square fans): −0.48 / −0.47 below, −0.986 / −0.977 above (dense / vocab), lines meeting at 58
+/ 56 (smallest t 28, Bonferroni threshold 3.2): a readout spike, not a flat spectrum (entry below). The vocab case
+confirms the input-set cap: the use count alone predicts full rank at every tested width. Past step one the lag lift
+applies (entry below). Also: the engine reads a graft's action from its direction's structure and rank cap, so Q1#Q2's
+lr holds at any stable rank; at full rank it is outside Qiu et al.'s "lr as Q1" premise
+(`docs/papers/precond_transfer.md` L:428, L:1127) and is the srank undershoot the paper itself predicts (L:1732-1738).
+Its stable-rank appendix [L:1733-1738] reports Adam-grafted Shampoo losing lr transfer as the update's stable rank grows
+in late training: the graft keeps Q1's step size (Frobenius) while its action falls like srank^-1/2. That agrees with
+the engine (action read from Q2's rank, not step size from Q1's); it is not a disagreement, so it is not in
+`KNOWN_DISAGREEMENTS`. A graft's lr is still taken at one rank for all of training, so it transfers only while the
+counted rank stays in the regime derived at the base (`Derivation.crossovers`).
 ## 2026-11-04 — The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share
 
 The abstract interpreter (task 70) reads each tensor's change certificate as a bound on that executed tensor. Two

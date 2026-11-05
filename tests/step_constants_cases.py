@@ -1368,7 +1368,7 @@ def test_transforms_without_a_first_step_say_why():
     from tensor_engine.calculus import Kronecker, Rotated
     from tensor_engine.update_norms import Balanced
     law = _law()
-    for transform in (Kronecker(block=(Mono.of(width=1), Mono.of(width=1))), Rotated(left=False)):
+    for transform in (Kronecker(block=(Mono.of(width=1), Mono.of(width=1))), Rotated(left=False, rank="one")):
         with pytest.raises(NotImplementedError):
             transform.first_step(law, BETAS)
     one = _law(uses=1)                                                      # one use: rank one, a sign outer product
@@ -1532,7 +1532,8 @@ def _unexecuted_cases():
     block before it resolves to rows or columns): their declaration cannot be checked against a step, so it is None."""
     from tensor_engine.calculus import Elementwise, Kronecker, Rotated
     block = (Mono.of(width=1), Mono.of(width=1))
-    return (Rotated(True, False), Rotated(False, True), Rotated(block=block), Kronecker(0.5, 0.5, block=block),
+    return (Rotated(True, False, rank="one"), Rotated(False, True, rank="one"),
+            Rotated(block=block), Kronecker(0.5, 0.5, block=block),
             Elementwise(moment="block"))
 
 

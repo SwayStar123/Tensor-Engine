@@ -8,10 +8,10 @@ import torch
 
 import tensor_engine
 from tensor_engine import ADAMUON, DUAL, LION, MUON, NORMUON, SGD, SHAMPOO, SOAP, Sphere, derive_for
-from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, Stated
+from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, ExactRank, Stated
 from tensor_engine.calculus import (ADAM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, _TRANSFORMS, Chain,
                                     Elementwise, Grafted, Identity, Kronecker, Optimizer, Orthogonal, Rotated, Wrapper,
-                                    executed_transforms, uncertified_capture)
+                                    executed_transforms, uncertified_capture, with_settings)
 from tensor_engine.capture import ROW_SPACE_SHARE, Outcome
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE, Mono
@@ -175,10 +175,11 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     small = mlp()
     every = set(small.params)
     vectors = {name for name, p in small.params.items() if not p.is_matrix}
-    for optimizer in (ADAM, ADAFACTOR, SHAMPOO, SOAP, ADAMUON, NORMUON, Sphere(ADAM), Sphere(MUON),
+    for optimizer in (ADAM, ADAFACTOR, SHAMPOO, SOAP, ADAMUON, Sphere(ADAM), Sphere(MUON),
                       Chain(Grafted(FIXED_ADAM, Orthogonal()))):
         assert _attained(small, optimizer) == every, optimizer.name
-    assert _attained(small, ROWS_MOMENT) == every - {"W_out"}      # its unit-row head (`test_a_unit_row_moment_...`)
+    for optimizer in (ROWS_MOMENT, NORMUON):        # their unit-row head (`test_a_unit_row_moment_...`)
+        assert _attained(small, optimizer) == every - {"W_out"}, optimizer.name
     for optimizer in (MUON, Chain(UnitRMS(Orthogonal(), 0.2), "rms"),
                       Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "rms_actual")):
         assert _attained(small, optimizer) == vectors, optimizer.name      # the vectors run Adam
@@ -226,11 +227,13 @@ def test_a_wrappers_own_entailing_assumption_discharges_its_inner(monkeypatch):
 def test_a_unit_row_moment_is_its_own_guard():
     """A rows moment over Newton-Schulz of literal full row rank has a deterministic V, so its eps is a guard
     (`unit_row_moment`, entailing attainment). On the MLP that is only the full-rank step's head, fan_out fixed below a
-    growing fan_in. W_h1's equal fan exponents (d_ff against d in a transformer) and NorMuon's head, a fixed fan_out
-    against a fixed rank cap (R = uses), are not decided: they rest on attainment."""
+    growing fan_in (NorMuon's too, at its default full rank). W_h1's equal fan exponents (d_ff against d in a
+    transformer) and a rank-one NorMuon's head, a fixed fan_out against a fixed rank cap, are not decided: they rest on
+    attainment."""
     graph = mlp()
     matrices = {name for name, p in graph.params.items() if p.is_matrix}
-    for optimizer, unit in ((ROWS_MOMENT, {"W_out"}), (NORMUON, set())):
+    normuon_one = Chain(with_settings(NORMUON_STEP, rank="one"), "normuon_rank_one")
+    for optimizer, unit in ((ROWS_MOMENT, {"W_out"}), (NORMUON, {"W_out"}), (normuon_one, set())):
         stated = derive_for(graph, optimizer).param_stated
         assert {name for name in matrices if UNIT_ROW_MOMENT in stated[name]} == unit, optimizer.name
         assert {name for name in matrices if ATTAINED_STEP_MAGNITUDE in stated[name]} == matrices - unit, optimizer.name
@@ -273,25 +276,33 @@ def test_newton_schulz_rows_are_unit_exactly_at_full_row_rank(rank):
 
 
 WIDTH, BATCH = Mono.of(width=1), Mono.of(batch=1)
-# (fan_in, fan_out, uses, rank); rank "auto": R = uses
+# (fan_in, fan_out, uses, rank); rank "auto": read at the base counts of `_geometry` (R = uses, below both fans)
 UNIT_ROW_CASES = [(WIDTH, ONE, ONE, "auto"), (WIDTH, ONE, BATCH, "auto"), (WIDTH, ONE, ONE, "full"),
                   (WIDTH, WIDTH, ONE, "full")]
 
 
+BASES = {"fan_out": 12, "fan_in": 3, "uses": 2}
+
+
+def _geometry(fan_in, fan_out, uses, rank) -> ParamGeometry:
+    return ParamGeometry(fan_in, fan_out, uses=uses, base_fan_in=BASES["fan_in"], base_fan_out=BASES["fan_out"],
+                         base_uses=BASES["uses"])
+
+
 def _worst_sizes(fan_in, fan_out, uses, rank) -> tuple[int, int, int]:
-    """(fan_out, fan_in, gradient rank) at the worst sizes a unit-row case's exponents allow: fan_out's base 12, every
-    other size's 3 (fan_in, the uses), each growing axis at 32; "full": R above both fans."""
+    """(fan_out, fan_in, gradient rank) at the worst sizes a unit-row case's exponents allow: the `BASES` sizes, each
+    growing axis at 32; "full": R above both fans."""
     def size(mono, base):
         return round(base * mono.value({"width": 32, "batch": 32}))
 
-    fo, fi = size(fan_out, 12), size(fan_in, 3)
-    return fo, fi, size(uses, 3) if rank == "auto" else fo + fi
+    fo, fi = size(fan_out, BASES["fan_out"]), size(fan_in, BASES["fan_in"])
+    return fo, fi, size(uses, BASES["uses"]) if rank == "auto" else fo + fi
 
 
 def _check_unit_rows():
     """Each geometry `Orthogonal.unit_rows` declares has unit rows executed at the worst sizes its exponents allow."""
     declared = [case for case in UNIT_ROW_CASES
-                if Orthogonal(rank=case[3]).unit_rows(ParamGeometry(case[0], case[1], uses=case[2]))]
+                if Orthogonal(rank=case[3]).unit_rows(_geometry(*case))]
     assert declared
     for case in declared:
         rows, saturated = _newton_schulz_rows(*_worst_sizes(*case))
@@ -319,7 +330,7 @@ def _check_forwarded_unit_rows():
     declared = 0
     for case in UNIT_ROW_CASES:
         fo, fi, rank = _worst_sizes(*case)
-        geometry = ParamGeometry(case[0], case[1], uses=case[2])
+        geometry = _geometry(*case)
         for step in _forwarding(Orthogonal(rank=case[3])):
             if not step.unit_rows(geometry):
                 continue
@@ -548,6 +559,14 @@ def test_a_parameter_on_a_manifold_states_the_uncertified_capture():
 
 # ----- the checks catch mis-declarations -------------------------------------------------------------------------------
 
+def _unit_rows_at_equal_exponents(transform, geometry) -> bool:
+    """`Orthogonal.unit_rows` mis-declared: equal exponents (`le`) taken as unit rows, everything else as declared."""
+    cap = transform.resolved(geometry).cap
+    if isinstance(cap, ExactRank):
+        return False
+    return geometry.fan_out.le(geometry.read_fan_in) and (cap is None or geometry.fan_out.le(cap))
+
+
 MUTATIONS = [
     (Balanced, "damping_homogeneity", (1, 0), lambda: _check_damped(Balanced())),
     (Rotated, "damping_homogeneity", None, lambda: _check_damped(Rotated())),
@@ -556,8 +575,7 @@ MUTATIONS = [
     (Identity, "keeps_row_space", False, lambda: _check_row_space(Identity())),
     (PostSecondMoment, "needs_attained_step", lambda self, capture_kept=True: self.inner.needs_attained_step(),
      lambda: _check_attainment(mlp(), NORMUON)),
-    (Orthogonal, "unit_rows", lambda self, geometry: geometry.fan_out.le(geometry.read_fan_in) and (
-        self.resolved(geometry).cap is None or geometry.fan_out.le(self.resolved(geometry).cap)), _check_unit_rows),
+    (Orthogonal, "unit_rows", lambda self, geometry: _unit_rows_at_equal_exponents(self, geometry), _check_unit_rows),
     (Grafted, "unit_rows", lambda self, geometry: self.direction.unit_rows(geometry), _check_forwarded_unit_rows),
     (Corrected, "zero_state_term", lambda self, betas: None, lambda: _check_row_space(Corrected(Orthogonal()))),
 ]

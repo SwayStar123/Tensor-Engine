@@ -21,7 +21,7 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
 
 /-- **The aligned gains** (`updateGains … "aligned" …`, the update gain fan_in): Gq = n² has the scale of the gains,
     for a fan-in n of order at most N^fi (`SizeUpper`: n ≤ c N^fi; sizes are integers, never exact powers). -/
-theorem upperSum_sq_aligned {fi fo pos : Exp} {rk : Option Exp} {gs : List Exp} {nn : ℝ → ℕ}
+theorem upperSum_sq_aligned {fi fo pos : Exp} {rk : Option RankSetting} {gs : List Exp} {nn : ℝ → ℕ}
     (hug : updateGains fi fo "aligned" pos rk = pure gs) (hn : SizeUpper A r nn fi) :
     UpperSum A r (fun N => (nn N : ℝ) ^ 2) gs := by
   obtain ⟨cn, hcn, hn⟩ := hn
@@ -33,7 +33,7 @@ theorem upperSum_sq_aligned {fi fo pos : Exp} {rk : Option Exp} {gs : List Exp} 
     one position, or `val positions ≤ 0`), n² ≤ Cp (n²/P + n) up to a constant, so the engine's "sign" gains
     (`updateGains … "sign" …`: n²/P + n) are at least the worst-case aligned gain n². With growing positions
     they are smaller and the worst case does not give them (`SignCoherence`). -/
-theorem upperSum_sq_sign {fi fo pos : Exp} {rk : Option Exp} {gs : List Exp} {nn : ℝ → ℕ} (hr : ∀ a, 0 ≤ r a)
+theorem upperSum_sq_sign {fi fo pos : Exp} {rk : Option RankSetting} {gs : List Exp} {nn : ℝ → ℕ} (hr : ∀ a, 0 ≤ r a)
     (hug : updateGains fi fo "sign" pos rk = pure gs) (hn : SizeUpper A r nn fi) {P : ℝ → ℝ}
     (hP : ∀ N : ℝ, 1 ≤ N → P N = N ^ val A r pos) {Cp : ℝ} (hCp : ∀ N : ℝ, 1 ≤ N → P N ≤ Cp) :
     UpperSum A r (fun N => (nn N : ℝ) ^ 2) gs := by

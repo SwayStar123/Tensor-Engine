@@ -1140,13 +1140,13 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
     from tensor_engine.validate import compare, measure_seeds
     d, rules, data = measure_seeds(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
                                    assumptions=INIT)
-    return d, data, {(c.quantity, c.name): c for c in compare(graph, d, axis, ratios, data, rules)}
+    return d, data, {(c.quantity, c.name): c for c in compare(d.graph, d, axis, ratios, data, rules, step=1)}
 
 
 def _row(graph, derivation, axis: str, ratios, data, key):
     """``key``'s check against another derivation of the same graph, on the same measurement."""
     from tensor_engine.validate import compare
-    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios})
+    (check,) = compare(graph, derivation, axis, ratios, {r: {key: data[r][key]} for r in ratios}, step=1)
     return check
 
 

@@ -11,6 +11,12 @@ structure Propagation where
   shares : List (String × Option Exp) := []
   default : Option Exp := some Exp.one
 
+/-- A parameter's "flat" update rank (`rules.update_rank`): a cap R the rule takes the min of with the fans
+    (`Orthogonal(rank=R)`), or the rank r itself (`assumptions.ExactRank`, the shared rank reading). -/
+inductive RankSetting
+  | cap (R : Exp)
+  | exact (r : Exp)
+
 /-- `rules.Assumptions` (the same fields and defaults). -/
 structure Assumptions where
   updateAlignment : String := "aligned"
@@ -19,8 +25,7 @@ structure Assumptions where
   activationAlignment : String := "aligned"
   gradientScale : String := "training"
   valueIndependence : String := "1"
-  updateRanks : List (String × Exp) := []   -- per-parameter cap R on a "flat" update's rank
-  usesRank : List String := []              -- parameters whose cap is `USES_RANK` (this use's hard count); disjoint from `updateRanks`
+  updateRanks : List (String × RankSetting) := []   -- per-parameter rank of a "flat" update (cap or exact)
   initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
   coherentAverages : List String := []   -- output names of the averages over a growing count whose operands meet
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
@@ -44,7 +49,6 @@ structure OpInfo where
   paramFanOut : Exp := Exp.one       -- op.param.fan_out (size of its out_dims)
   transpose : Bool := false          -- attrs.get("transpose")
   positions : Option Exp := none     -- attrs.get("positions", ONE)
-  uses : Option Exp := none          -- attrs.get("uses", ONE)
   actionPositions : Option Exp := none -- attrs.get("action_positions", positions)
   backwardActionPositions : Option Exp := none -- attrs.get("backward_action_positions", action positions)
   normKind : String := ""            -- attrs.get("norm_kind")

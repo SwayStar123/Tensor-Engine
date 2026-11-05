@@ -51,7 +51,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
@@ -71,8 +71,8 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claim_terms_used, claims_used, shifted
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, GradientScale, Propagation, Stated,
-                          Structure, attained_divisors, readout_coherence)
+                          STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, Propagation,
+                          Stated, Structure, attained_divisors, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -353,9 +353,20 @@ class Derivation(DesiderataReport):
         along = {key: tuple(v for v in rests if v.excess.at(rates) > 0) for key, rests in self.unsound.items()}
         return {key: rests for key, rests in along.items() if rests}
 
-    def crossovers_along(self, axis: str) -> dict[tuple[str, str], tuple[Crossover, ...]]:
-        """`crossovers` along ``axis`` only."""
-        along = {key: tuple(c for c in found if c.axis == axis) for key, found in self.crossovers.items()}
+    def crossovers_along(self, axis: str, *, step: int) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+        """`crossovers` along ``axis`` that bound a measurement of optimizer step ``step`` (`Crossover.applies`)."""
+        along = {key: tuple(c for c in found if c.axis == axis and c.applies(step))
+                 for key, found in self.crossovers.items()}
+        return {key: found for key, found in along.items() if found}
+
+    def crossed_along(self, axis: str, ratios: Sequence[float], *,
+                      step: int) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+        """The crossovers along ``axis`` a measurement of optimizer step ``step`` over ``ratios`` crosses
+        (`crossovers_along`, `Crossover.crossed_by`): there the row's derived exponent does not hold, so it bounds
+        nothing over them."""
+        lowest, widest = min(ratios), max(ratios)
+        along = {key: tuple(c for c in found if c.crossed_by(lowest, widest))
+                 for key, found in self.crossovers_along(axis, step=step).items()}
         return {key: found for key, found in along.items() if found}
 
     def crossover_reach(self, axis: str) -> dict[tuple[str, str], tuple[crossover.Reach, ...]]:
@@ -1815,6 +1826,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
                 init: dict[str, Mono | str] | None) -> Derivation:
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
+    readings = _rank_crossovers(d, optimizer, geometry)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
@@ -1850,6 +1862,8 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name, regimes in d.param_stated.items():            # its gradient's readings and held rules (`derive`)
         by_param[name] = tuple(dict.fromkeys(by_param.get(name, ()) + regimes))
+    for name, stated in readings.items():
+        by_param[name] = tuple(dict.fromkeys(by_param[name] + stated))
     for op in graph.ops:                    # a parameter rests on the conditions of the ops reading it
         if op.param is not None and op.param.name in by_param:
             by_param[op.param.name] = tuple(dict.fromkeys(
@@ -1884,6 +1898,23 @@ def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]
         stated = primitives.of(op).stated(op, d.assumptions) + (capture.stated if capture is not None else ())
         found += [Rise(s, op, degrees) for s in dict.fromkeys(stated) if s.rise is not None]
     return tuple(found)
+
+
+def _rank_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
+    """Record in ``d`` the crossovers of the trained parameters' rank readings (`Optimizer.rank_reading`) at each use's
+    change row, closed like the rules' (`_rests_on`); what each parameter's reading rests on (`_derive_for` states
+    it)."""
+    readings = {name: reading for name, p in d.graph.params.items()
+                if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
+    own: dict[tuple[str, str], tuple] = {}
+    for op in d.graph.ops:
+        if op.param is not None and op.param.name in readings:
+            if found := readings[op.param.name].crossovers_at(op.output.name):
+                own["delta", op.output.name] = _union(own.get(("delta", op.output.name), ()), found)
+    for key, found in _rests_on(d.graph, own, d.assumptions).items():
+        if key[0] in ("forward", "delta"):
+            d.crossovers[key] = _union(d.crossovers.get(key, ()), found)
+    return {name: reading.stated for name, reading in readings.items()}
 
 
 def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
@@ -1931,8 +1962,7 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
     starts = assumptions.grown_starts
     if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()
-    return replace(assumptions, update_alignment=optimizer.update_structure, structures=structures, update_ranks=ranks,
-                   grown_starts=starts)
+    return replace(assumptions, structures=structures, update_ranks=ranks, grown_starts=starts)
 
 
 def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
@@ -2459,8 +2489,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
             raise DerivationError(f"init_coherent {missing[0]!r}: tensor does not belong to the projected graph")
         coherent = tuple(outputs[t.source] for t in coherent)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
-                   update_ranks=tuple((name, m if isinstance(m, str) else along_scale(m, rates))
-                                      for name, m in assumptions.update_ranks),   # `USES_RANK` as is
+                   update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
+                                      else along_scale(m, rates)) for name, m in assumptions.update_ranks),
                    sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates))
 
 
@@ -3756,7 +3786,8 @@ PROBE_SWEEPS = 8
 
 
 def _reach(d: Derivation, axis: str) -> dict:
-    """By forward or change row, how each crossover along ``axis`` reaches it (`crossover.reach`): the derivation's
+    """By forward or change row, how each "above" crossover along ``axis`` reaches it (`crossover.reach`; a "below"
+    one, the rank reading's, is no claim reading to probe: past it the row is not derived, `Derivation.crossed_along`): the derivation's
     sweep re-run at its scales on the ray (`provenance.along_axis`: every scale an exponent of the one axis "t", so a
     probe leaves no two scales incomparable) with the crossover's claim readings probed (`crossover.probe`, `_PROBE`):
     lowered and raised by `crossover.PROBE` of the gap (raising catches a tie, a max of equal terms such as a stream's
@@ -3766,14 +3797,14 @@ def _reach(d: Derivation, axis: str) -> dict:
     recorded in ``d.stated``). Where another probe's sweep fails or does not settle, the crossover reaches the rows of
     its `_rests_on` closure, mixed; so do all, where the derivation or its unprobed re-run does not settle (`Reach.why`
     says which). The sweep re-run unprobed must give the derivation's rows on the ray."""
-    found = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if c.axis == axis))
+    found = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if c.axis == axis and c.holds == "above"))
     if not found:
         return {}
     d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))
 
     def unprobed(why):
-        return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c.axis == axis)
-                for key, cs in d.crossovers.items() if any(c.axis == axis for c in cs)}
+        return {key: tuple(crossover.Reach(c, crossover.MIXED, None, why) for c in cs if c in found)
+                for key, cs in d.crossovers.items() if any(c in found for c in cs)}
 
     if not d.settled:       # its re-run on the ray would not settle either; only its cost would differ
         return unprobed("the derivation's own sweep does not settle")
@@ -3956,7 +3987,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         xs = [fwd[t] for t in op.inputs]
         zero[out] = primitives.of(op).forward_zero(op, [zero[t] for t in op.inputs], _zero_init(scales.get(name)))
         read = _start_change(op, change, ctx.assumptions, all(zero[t] for t in op.inputs[1:]))
-        if forward is not None:     # read, not run: its callers record no crossovers (`_crossovers` refuses them)
+        if forward is not None:     # read, not run: its callers record no crossovers (`_crossovers` refuses a context without them)
             fwd[out] = forward[out.name]
         elif read:
             with ctx.rule(op, "forward"):

@@ -11,9 +11,9 @@ import pytest
 import torch
 
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
-from tensor_engine.assumptions import USES_RANK, Assumptions, Structure
+from tensor_engine.assumptions import Assumptions, Structure
 from tensor_engine.calculus import (ADAM, MUON, RANK_ONE_GRADIENT, Chain, Elementwise, OneUseDirection, Orthogonal,
-                                    executed_transforms, transform_named, transform_rule_data)
+                                    executed_transforms, transform_named, transform_rule_data, with_settings)
 from tensor_engine.claims import update_norms as update_norm_claims
 from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
@@ -24,10 +24,11 @@ from tensor_engine.sde import schedule
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
 from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
                                         DENSE_RANK_ONE_FACTOR, ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON,
-                                        POST_MOMENT_SHARED_DAMPING, SIGN_FULL_RANK, SIGN_RANK_ONE_STEP,
+                                        NORMUON_STEP, POST_MOMENT_SHARED_DAMPING, SIGN_FULL_RANK, SIGN_RANK_ONE_STEP,
                                         SIGN_SHARED_INPUT, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS,
                                         clip_factor, score_clip_factors)
 from tests.patching import patch_claim, with_constants, without_facts
+from tests.rank_counts import with_base_counts
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -37,7 +38,8 @@ F = Fraction
 n = Mono.of(width=1)
 ONE = Mono()
 MUON_RMS = Chain(UnitRMS())
-BALANCED = Chain(Balanced())
+BALANCED = Chain(Balanced(rank="auto"))
+NORMUON_ONE = Chain(with_settings(NORMUON_STEP, rank="one"), "normuon_rank_one")
 
 
 def mlp(positions=ONE, uses=None):
@@ -48,6 +50,11 @@ def mlp(positions=ONE, uses=None):
     x = g.act(g.linear(x, h, "W_h1"), "relu", name="h1")
     g.loss(g.linear(x, d_out, "W_out"))
     return g
+
+
+def counted(graph, base_uses=4):
+    """``graph`` (`mlp`) at base sizes in = out = 8, hidden = 64, each use counted ``base_uses`` at the base."""
+    return with_base_counts(graph, {"in": 8, "hidden": 64, "out": 8}, base_uses)
 
 
 def lrs(graph, opt):
@@ -248,17 +255,21 @@ def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
 # ----- Balanced: rules -----------------------------------------------------------------------------------------------
 
 def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
-    """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps, action 'flat' with cap R = hard uses per step
-    (claims.BALANCED_DIAGONAL): with O(1) uses it is aligned (lr as Adam's); with uses ~ width the hidden
-    matrix is diluted to fan_in - min(fans)/2 (as Adam's sign), but a matrix with a fixed fan is not diluted at all
-    (the readout keeps n^-1 where Adam's sign drops to n^-1/2)."""
-    assert Balanced().cap == USES_RANK and BALANCED_FLAT_SPECTRUM in Balanced().assumes
+    """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps, action 'flat' with cap R = hard uses per step read at the base
+    (`calculus.read_rank`, claims.BALANCED_DIAGONAL): with O(1) uses below the fans it is aligned (lr as Adam's); with
+    uses ~ width the hidden matrix is diluted to fan_in - min(fans)/2 (as Adam's sign), but a matrix with a fixed fan
+    is not diluted at all (the readout keeps n^-1 where Adam's sign drops to n^-1/2): R = 16 at the base, above the
+    fixed fan-out (8), which is the readout's reading (below it, R ~ width would be its rank up to their meeting), and
+    below the input set (32, the one-hot input's vocab)."""
+    def counted_above_out(graph):
+        return with_base_counts(graph, {"in": 32, "hidden": 64, "out": 8}, 16)
+    assert Balanced().cap is None and Balanced().rank == "full" and BALANCED_FLAT_SPECTRUM in Balanced().assumes
     assert Balanced(rank="one").assumes == (DENSE_RANK_ONE_FACTOR,) and Balanced(rank="full").cap is None
     one_pass = Balanced(rank="one", iterations=1)      # the sign fact is proved for three normalisations or more
     assert one_pass.structure == Structure.FLAT and one_pass.assumes == (BALANCED_FLAT_SPECTRUM,)
     assert Balanced(tau=0, iterations=1).one_use_direction is None
     for pos in (ONE, n):
-        graph = mlp(pos)
+        graph = counted_above_out(mlp(pos))
         rules = parameterize(derive_for(graph, BALANCED), BALANCED)
         assert all(r.eps is None for r in rules.values())
         b, adam = lrs(graph, BALANCED), lrs(graph, ADAM)
@@ -266,9 +277,10 @@ def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
         assert b["W_h1"] == adam["W_h1"]
     assert lrs(mlp(n), ADAM)["W_out"] == n * F(-1, 2)
     # The hard use count is the same cap as an explicit rank, while a different P_eff does not affect it.
-    assert lrs(mlp(n), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=n)))
-    assert lrs(mlp(positions=n * 2, uses=n), BALANCED) == lrs(mlp(n), BALANCED)
-    assert lrs(mlp(), BALANCED) == lrs(mlp(), Chain(Balanced(rank="one")))
+    assert lrs(counted_above_out(mlp(n)), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=n)))
+    assert (lrs(counted_above_out(mlp(positions=n * 2, uses=n)), BALANCED)
+            == lrs(counted_above_out(mlp(n)), BALANCED))
+    assert lrs(counted(mlp()), BALANCED) == lrs(mlp(), Chain(Balanced(rank="one")))
 
 
 def test_balanced_rules_read_their_proved_facts(monkeypatch):
@@ -276,7 +288,7 @@ def test_balanced_rules_read_their_proved_facts(monkeypatch):
     and the first step on a one-use gradient (a sign step, its declared one-use direction at tau = 0), are
     `rank_one_step_is_sign_outer_product`: without a fact the rule does not assume what it proves (the first step is
     read on the gradient's draw)."""
-    graph, one = mlp(), Balanced(rank="one")
+    graph, one = counted(mlp()), Balanced(rank="one")
     x = Stat(1.0)
     one_use = GradientLaw(16, dense_columns(16, 1, x), 1.0, Stat(0.1), 1.0, True, x)
     assert (Balanced(rank=n).cap, one.cap, one.structure) == (n, ONE, Structure.ALIGNED)
@@ -526,14 +538,17 @@ def test_post_moment_shared_eps_exceeds_neither_damped_quantity(inner):
 def test_sign_spreads_a_momentum_of_rank_one_gradients():
     """`SIGN_FULL_RANK`: once the momentum holds two rank-one terms, Sign(M) is no longer rank one and Newton-Schulz
     spreads it, so AdaMuon's sqrt(V) follows full-rank entries (n^-1/2), not the rank-one n^-1; NorMuon's (no sign)
-    stays rank one. Hence "auto" resolves Sign-Muon to "full" unless there is no momentum."""
+    stays rank one. Hence "auto" resolves Sign-Muon to "full" unless the reading is one exact term and there is no
+    momentum."""
     sizes = (32, 64, 128, 256)
     _, signed = _post_moment_sizes(PostSecondMoment(SignOrthogonal(rank="one"), "entry"), "one", sizes)
     _, unsigned = _post_moment_sizes(PostSecondMoment(Orthogonal(rank="one"), "rows"), "one", sizes)
     assert _slope(sizes, signed) > -0.6 and _slope(sizes, unsigned) == pytest.approx(-1.0, abs=0.05)
-    geometry = param_geometry(mlp())["W_h1"]
+    geometry, several = (param_geometry(counted(mlp(), uses))["W_h1"] for uses in (1, 4))
     assert SignOrthogonal(rank="auto").resolved(geometry).rank == "full"
     assert SignOrthogonal(rank="auto", momentum=0.0).resolved(geometry).rank == "one"
+    assert Orthogonal(rank="auto").resolved(several).rank == "one"      # four fixed terms: Muon's rank one ...
+    assert SignOrthogonal(rank="auto", momentum=0.0).resolved(several).rank == "full"     # ... Sign spreads them
     assert SIGN_RANK_ONE_STEP in SignOrthogonal(rank="one").assumes and SIGN_RANK_ONE_STEP in SignOrthogonal().assumes
     assert {SIGN_FULL_RANK, SIGN_SHARED_INPUT} <= set(SignOrthogonal().assumes)
     assert RANK_ONE_GRADIENT in SignOrthogonal(rank="one").assumes and RANK_ONE_GRADIENT not in SignOrthogonal().assumes
@@ -576,7 +591,7 @@ def test_post_moment_rules_and_settings():
     rank = Mono.of(seq=1)
     assert PostSecondMoment(Orthogonal(rank=rank), "rows").cap == rank
     assert PostSecondMoment(Orthogonal(rank=rank), "rows").structure == "flat"
-    with pytest.raises(ValueError, match="rank-capped"):
+    with pytest.raises(ValueError, match="flat update below full rank"):
         PostSecondMoment(Orthogonal(rank=rank), "entry")
     with pytest.raises(ValueError, match="no rank cap"):
         SignOrthogonal(rank=rank)
@@ -625,32 +640,40 @@ def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
     the flat action's n^-1/2 (Muon's lr times its entry scale sqrt(n): the published 0.2 sqrt(max) form), which is
     AdaMuon's (its Sign(M) is spread)."""
     graph = mlp()
-    assert lrs(graph, NORMUON)["W_h1"] == lrs(graph, ADAM)["W_h1"] == -n
+    assert lrs(graph, NORMUON_ONE)["W_h1"] == lrs(graph, ADAM)["W_h1"] == -n
     full = Chain(UnitRMS(PostSecondMoment(Orthogonal(), "rows"), by="actual"))
     assert lrs(graph, full)["W_h1"] == n * F(-1, 2) == lrs(graph, MUON_RMS)["W_h1"] == lrs(graph, ADAMUON)["W_h1"]
+    assert lrs(graph, NORMUON) == lrs(graph, full)        # NorMuon's default rank is "full"
 
 
 @pytest.mark.parametrize("chain, act, expected", [
-    (NORMUON, "relu", ()), (ADAMUON, "sin", ()),
+    (NORMUON.with_settings(rank="auto"), "relu", ()), (ADAMUON, "sin", ()),
     # relu's inputs share a mean component across steps, which the spread step still acts on coherently (with
     # zero-mean sin inputs the same layers conform): above the flat full-rank rule
     (ADAMUON, "relu", ("W_h1", "b_h1", "h1", "W_out"))], ids=["normuon", "adamuon", "adamuon-relu"])
 def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain, act, expected):
-    """At step 4 the momentum holds four terms: NorMuon follows its rank-one (aligned) rules, AdaMuon's spread
-    Sign(M) its flat full-rank ones (`SIGN_FULL_RANK`), except on relu's shared mean (`SIGN_SHARED_INPUT`)."""
+    """At step 4 the momentum holds four terms (one example, one position): NorMuon at rank "auto" reads rank one at
+    the measurement's counts (`validate.at_measurement`); its post-moment declares no per-lag response, so past step
+    one R moves by an unknown factor and the rows resting on the fans' unknown crossing are undetermined, every other
+    following the rank-one (aligned) rules. AdaMuon's spread Sign(M) follows its flat full-rank ones
+    (`SIGN_FULL_RANK`), except on relu's shared mean (`SIGN_SHARED_INPUT`)."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
-    from tensor_engine.validate import conformance, expected_quantities, measured
-    checks = conformance(zoo_mlp(act=act), chain, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
-                         batch=1, seq=1, seeds=4, step=4)
+    from tensor_engine.validate import at_measurement, conformance, expected_quantities, measured
+    base, ratios = {"in": 32, "hidden": 32, "out": 32}, (2, 8, 32)
+    checks = conformance(zoo_mlp(act=act), chain, "width", ratios=ratios, base=base, batch=1, seq=1, seeds=4, step=4)
     assert measured(checks) == expected_quantities(zoo_mlp(act=act))
-    off = [c for c in checks if c.exceeds(0.15)]
+    crossed = derive_for(at_measurement(zoo_mlp(act=act), base, {}, batch=1, seq=1), chain).crossed_along(
+        "width", ratios, step=4)
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == set(crossed)
+    assert bool(crossed) == (chain is not ADAMUON)
+    off = [c for c in checks if c.undetermined is None and c.exceeds(0.15)]
     assert sorted(c.name for c in off) == sorted(expected) and all(c.measured > c.engine for c in off)
 
 
 @pytest.mark.parametrize("chain", [NORMUON, ADAMUON], ids=lambda c: c.name)
 def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
     """Derive, parameterize and train through `EngineOptimizer` on the MLP and the transformer: every matrix runs the
-    composite with its derived rank (its uses; AdaMuon's spread Sign(M): full) and vectors run Adam, and each matrix's first step moves it by exactly
+    composite at its default rank "full" and vectors run Adam, and each matrix's first step moves it by exactly
     its derived lr times 0.2 RMS (the executed alignment)."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
@@ -669,8 +692,7 @@ def test_normuon_and_adamuon_derive_and_execute_on_the_zoo(chain):
         for group in groups:
             (p,) = group["params"]
             if p.dim() >= 2:
-                rank = "full" if chain is ADAMUON else "one"
-                assert isinstance(group["transform"], UnitRMS) and group["transform"].inner.inner.rank == rank
+                assert isinstance(group["transform"], UnitRMS) and group["transform"].inner.inner.rank == "full"
             else:
                 assert group["transform"] == Elementwise(memory_class="fixed")
         before = {k: p.detach().clone() for k, p in model.params.items()}

@@ -44,7 +44,8 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, ONE_, UPDATE, X, Absen
                         Var, broadcast_pick, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
-from .base import Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed, product_sum, weight_gradient
+from .base import (POSITION_WISE, Accumulation, Dependence, Primitive, Sums, backward_sum, gradient_formed,
+                   product_sum, weight_gradient)
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 
 UNCORRELATED = Stated(
@@ -137,6 +138,9 @@ class DepthRead(Primitive):
     builders = ("depth_read",)
 
     sums = Sums.DECLARED
+
+    def position_map(self, op):
+        return POSITION_WISE  # mixes one position's entries
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable

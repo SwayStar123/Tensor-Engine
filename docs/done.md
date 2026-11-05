@@ -4,6 +4,19 @@
   from a table generated from the primitives, must be fresh, and are checked against the engine's lineage on the
   derivation grid. 10 of 13 Lean obligations (and the upper part of an eleventh) and 35 of 96 open ones are local;
   the composed init witness needs no global law proof (tanh's lower constant 1/11258 from propagation).
+- **One `rank="auto"` rule (2026-11-04, task 64).** Every rank-reading transform (Orthogonal, Dual, Kronecker,
+  Rotated, Balanced, SignOrthogonal, wrappers, grafts) reads r = min(R_base, b_in, b_out) at the base counts
+  (`calculus.read_rank`): R the summed use count, capped by the distinct inputs of a position-wise function of lookup
+  inputs (`input_set`, `Primitive.position_map`). Where r stops growing with the fans is a `Derivation.crossovers` entry
+  (`Crossover.holds` "below"/"above"; the release gate reports rows past it undetermined). "auto" refuses unknown base
+  counts, blocks and joint-ray ties; defaults are "full" (NorMuon / AdaMuon presets too); `USES_RANK` is gone; routed
+  members read their k/N share of R (one share function for every count); past step one R carries the derived lag lift
+  (`LAG_LIFT`); conformance declares its measured counts and reports rows past a crossover undetermined; position
+  tables, positions concats and constants cap R too. The reading derives the base regime exactly (`ExactRank`, not
+  re-minned with the fans; the Lean rule model carries `RankSetting.cap | exact`, `updateGains_flat_exact_sound`);
+  the lag lift is an interval [min(1, inf L_t), sup L_t]; unknown lifts and drifting caps report unknown crossovers. Measured on Muon / Dual / Shampoo /
+  SOAP, dense and fixed-vocab, both sides (`tests/test_rank_regime_measured.py`). Grafts need no Θ(1) stable rank (Qiu
+  et al.'s graft lr recorded at rank one, inside its premise).
 - **Composition theorem, an abstract interpreter (task 70, 2026-11-04).** Certificates (exponent, explicit
   constants, threshold, stated assumptions, or UNKNOWN) over the generated rules; one induction proves the composed
   init derivation and t steps sound given per-kind obligations, exponents `propagate`'s and (for graphs without

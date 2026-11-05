@@ -18,8 +18,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidates are in the audit PR body.
 
-1. **Wrong result.** None open: the init-law and Shampoo / SOAP rank items are fixed (`docs/done.md`; P0.5 (e)
-   remains).
+1. **Wrong result.** None open: the init-law and rank-reading items are fixed (`docs/done.md`).
 2. **Overstated or silent.**
    - `EngineOptimizer` fills a group without eps with `DEFAULT_EPS = 1e-12` (torch_optim.py:39); require eps on damped
      groups, as betas are.
@@ -67,7 +66,7 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      should be derived from primitives.
    - Duplicates and dead code: test-only `chain_direction` / `KINDS` / re-exports (torch_precond.py:11-43);
      executor defaults restating their dataclasses (update_norms.py:373, dual.py:178, torch_ops.py:56);
-     `SignOrthogonal.execute` (update_norms.py:464); `Chain.normalises_gradient` (calculus.py:2093); unreachable
+     `SignOrthogonal.execute` (update_norms.py:464); `Chain.normalises_gradient`; unreachable
      `ROPE_BASE` fallbacks (frontend.py:2018, :2956); Lean `MAX_STREAM_ITERATIONS = 20`
      (formal/TensorEngine/Rules/Values.lean:24) named like solve's 200, with stale "20" texts
      (ExamplesMore.lean:160, tests/rulecheck_differential_shared.py:1337).
@@ -348,30 +347,49 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      Layered Stiefel: rectangular Gaussian–Stiefel coupling;
      transpose reuse: a separate law; growing/shrinking ratios: uniform moment bounds. Scope in `docs/formalization.md`.
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
-   - Muon's rank regime (flat vs `rank="one"`): the engine side is done as an option (2026-10-03, T3):
-     `Orthogonal(rank="auto")` reads R from `ParamGeometry.uses` (the componentwise max of its ops' hard use counts) and
-     the regime follows from min(R, fan_in, fan_out), with no threshold. `Orthogonal()`'s default stays "full".
-     ((a) decided 2026-10-23: the default stays "full"; "auto" would make every graph without declared `uses` rank
-     one, the opposite of real training (batch x sequence >> width); graphs that declare `uses` can opt in.) (c), (d)
+   - Rank regime: every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts (`calculus.read_rank`,
+     task 64, `docs/done.md`); defaults are "full". (c), (d)
      and the TP check against `Structure.FLAT` are done (`docs/done.md`; FLAT fails wherever the counted rank grows at
      the tests' fixed B P, findings 2026-10-29). Open:
      - a TP test where B P grows with width, so FLAT can hold with a growing counted rank;
      - the per-direction polar premise fails in the TP limit (findings 2026-10-25: grouped blocks from step 1, every
        graph from step 2): derive whether a sub-a^-K tier can change an exponent (in the limit it carries a constant
        share of the update);
-     - slow memory is rejected for every counted rank (`"one"`, a Mono, `"auto"`; `"full"` is saturated): R counts
-       one step's directions and the lifted count grows like 1 / (1 - momentum), an exponent of the memory clocks in
-       `parameterize`;
      - `Orthogonal(branch="linear")` (crossover r ~ a^(2K) ≈ 2.4e5, absolute) is validated on the executed map only:
        no dense run reaches it; at fixed K the polar default is a finite-range premise (exact only with
        K >~ log r / (2 log a)); `UnitRMS(by="shape")` over it derives under `NOMINAL_SHAPE_RMS` but does not execute
        (executed polar below a^(2K)); no executed-optimizer check that its lr gives a Theta(1) output change on an
        injected sub-a^-K spectrum; a spectral `Dual` meets the same crossover but has no linear branch (it states the
        polar premise);
-     - (e) Shampoo / SOAP `rank="auto"` reads a fixed use count as full rank (`full_rank_gradient` stated), while
-       `Orthogonal(rank="auto")` reads it as rank one: align the two. Inputs from a fixed-size set (vocab < width
-       feeding a matrix) cap the rank too, unmodelled. `Grafted(..., Kronecker())`'s norm equivalence rests on
-       rank Θ(1) (Qiu et al.), unstated;
+     - (e) leftovers of the shared reading:
+       - the lag lift (`calculus.LAG_LIFT`, `lag_count`) is derived for Muon (and Dual's spectral step, UnitRMS by
+         shape) and matched to execution; Shampoo's needs the group's base betas, unknown at derivation (formula only
+         in its test oracle); SOAP has no per-lag response (its v stays in pre-refresh coordinates: carry v across
+         refreshes?); Balanced / Sign-Muon / other wrappers and grafts mix or rescale lags (L undetermined);
+       - lifted rank crossings bracket L(R)·R on a 2^(1/8) ratio grid up to R = 2^40, then take L settled at L(2^40)
+         and add any later meeting in closed form; two meetings within one grid step are missed: an exact root count
+         needs a bound on dL/dR; the lift interval [min(1, inf L_t), sup L_t] is proved for R ≥ 5.9e4 and computed on the
+         grid below it;
+       - an undetermined lift (Shampoo, SOAP, NorMuon, Sign(M), grafts) or a drifting input-set cap
+         (`INPUT_SET_DRIFT`) gives unknown crossovers past step one, so those optimizers' later-step rows are
+         undetermined, not compared: deriving their lifts would recover them;
+       - L's horizon exponent in `sde.schedule` (0 for Shampoo under joint slow clocks, ~1 for polar Muon below
+         a^(2K)): until then a counted rank under non-fixed memory is refused in `parameter_schedules`;
+       - blocked transforms refuse "auto" (blocks have no base size); BatchNorm's running-stat tables are uncounted;
+       - conformance primitive cases `depth_read`, `grouped`, recurrence heads (measured past their crossover) and
+         routed `W_gate` ("auto" refused: its k/N share shrinks along experts) still run Muon at "full";
+       - `step_constants`' gradient law has a flat backward spectrum (no readout spike: Muon's step above R reads
+         10-30% low) and ignores the input-set cap (findings 2026-11-04);
+       - the release gate reads rows resting on a rank "above" crossing undetermined (not identity), even measured
+         wholly above an exact crossing;
+       - Muon with R below the fans: the step-one regime holds nowhere past step one (lift ≈ 140 moves the crossing to
+         the base): derive a later-step regime (the lifted rank L·R, capped by the fans) and ship it for steps ≥ 2;
+       - the measured crossover location resolves only 4x for Muon / Dual: their lines meet at 55–57 because the
+         quintic's share of a readout-spiked spectrum is not derived (findings 2026-11-04); deriving that share (or
+         `step_constants` with the readout spike) would make 2x resolvable;
+       - Lean checks the exact-rank gain (`updateGains_flat_exact_sound`, a witness) but not that `read_rank`'s r is the
+         executed update's rank (the upper bound needs no rank fact); that rests on the differential and the measured
+         tests;
    - r^-1/2 fluctuation corrections: Task 55 proves joint first-layer iid-row statistics, fixed-depth single-input MLP
      hidden statistics for finite pseudo-Lipschitz test families, and fresh fixed-dimensional `GenX` readouts
      (including hidden transposes/reuse), with explicit covariance and a
