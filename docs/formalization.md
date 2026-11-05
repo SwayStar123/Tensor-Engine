@@ -1870,8 +1870,8 @@ is stated below the threshold; an expectation only: a lower bound does not imply
   its `CONVENTIONS`), all proved, 46 local; 62 open in prose (`tools/absint_queue.py`), none local; every one names the fact no certificate carries
   (`FACTS`); `FACT_PHRASES` checks only that the labels agree with the hypotheses' wording, not that a conclusion
   follows. Task 72 proved the 35 local queue entries (or corrected them): bias (random / zero init), orthogonal add,
-  offset, lerp (random or deterministic weight), concat, depth_push, gain, batched grouped, shortconv, norm (eps
-  dominated), softmax at fixed keys (rows carried in the certificate's law, `Law.rows`), the convex reads attend (rows read from that law) / pool / depth_read (any sub-probability weights; no Ops op), sinkhorn
+  offset, lerp (random or deterministic weight), concat, depth_push, gain, batched grouped, shortconv (`Ops.shortConv`), norm (eps
+  dominated), softmax at fixed keys (rows carried in the certificate's law, `Law.rows`), the convex reads attend (rows read from that law) / pool / depth_read (executed `Ops.attendMap` / `Ops.pool` / `Ops.depthRead`, differential-tested against torch; upper only), sinkhorn
   (lo 1/(4n²) from column sums), expand, rope, keymask (upper, a fixed visible set), zero, zero-init linear,
   spatial_transform, act on gelu_tanh / hardswish / sin / relu6 (`ActMoments`) and on the fns nonzero at 0
   (`act_offset`), mul and contract (upper, `√(M_a M_b)`); at step t expand, zero, rope, keymask, spatial_transform,
@@ -1898,7 +1898,9 @@ is stated below the threshold; an expectation only: a lower bound does not imply
   keys (upper side `as_bound`; causal: a log factor); position independence (positions are implicit in the IR);
   modelling non-parameter draws as sources; a change certificate carries no law or sources; an aligned update over
   inputs that differ from x0 (lower bound); a changed input through a live linear op; order lowering;
-  variant-dependent `stated` overrides; depth_stack's and depth_push's step rules are the uniformly-read share, not
+  variant-dependent `stated` overrides; a node's UNKNOWN (`missingFact`, `orderGap`) is Lean-side only: the
+  Python engine still reports an exponent there; certificates drop the assumptions their precondition discharges
+  (`Node.discharged`); depth_stack's and depth_push's step rules are the uniformly-read share, not
   the executed change.
 
 ## Engine findings (wave 2)
