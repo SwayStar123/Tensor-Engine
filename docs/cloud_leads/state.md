@@ -96,7 +96,7 @@ Merged: #116 (2026-11-05; task 71: m4 / gmix law facts and sources in the AbsInt
 2. #110 (task 68, ee9c6f78, `cl-rule-suspects`): suspect rules, solver fallback fix, order and symmetry handling. Three re-reviews; the last closed every must-fix. Moves the q/k norm midpoints in the derivation golden.
 3. #113 (task 65, c968b233, `cl-ga-silent`): the calibrated gate, the third build, the robust and full-mean gates, the Adam-mini fix. Resolve `coord.py` / PROTOCOL / `validate.py` with train 10's gate 1a.1 semantics.
 4. #115 (task 66, c593d19d, `cl-speed2`): suite speed and memory; renames `damping.py` → `step_damping.py` and `parameterize.py` → `parameterization.py`. Merge last; it fixes the new imports.
-5. #114 (task 69, 0c24dbbf, `cl-fuzz`): fixing review must-fixes (committed results/ output, A13 scope, a findings_log entry). After its fix round, a re-check, then merge.
+5. #114 (task 69, 0c24dbbf, `cl-fuzz`, ad253ae): approved. Only `results/fuzz/REPORT.md` is committed; A13 is rescoped as a missing precondition (minimal case tokens → W_gate → sigmoid → mix(·, v) → W_out; SGD only). C1 and C2 are new unclassified candidates for the bug-fix task.
 Running: task 72 (407f89ad, `cl-absint-obl`), proving the 35 local AbsInt obligations.
 
 **Queued tasks, to dispatch as the merge wave lands (all agreed; no need to ask):**
@@ -109,7 +109,7 @@ Running: task 72 (407f89ad, `cl-absint-obl`), proving the 35 local AbsInt obliga
   - A2: a learned position table's gradient goes as seq^-1;
   - A6: a zero-gradient gain before a norm still gets an lr;
   - A12: a dead branch ending in a norm raises KeyError;
-  - A13: the gradient_scale training reading missing from `Rule.assumes`, for a gradient through a width contraction of init-independent factors;
+  - A13: SGD parameters whose init-scale gradient is below the training-scale gradient their lr is sized from; the training reading is missing from `Rule.assumes` (`vocabulary.py:93`, `mix.py:119`, `solve.py:254` / `:1776`, `calculus.py:2145`); plus C1 / C2 from its shrink;
   - the slow-memory K^0 case;
   - the positivity-classification refusals (hardswish / relu6 / hardsigmoid before a norm, delta-rule variants, zero-init shortconv);
   - the B^((d+1)/2) one-step case;
