@@ -1,8 +1,9 @@
 /- Local soundness of an RMS or unit-L2 norm at init under `Pre.normEpsDominated`. Per position
    Σ_j out_j² = Σ_j g_j² x_j² / (T + eps) (T = Σ x², or its mean for rms), so ms(out) ≤ gHi N^(2γ) / c (c = D for
    l2, else 1) on every draw. Lower bound, from the input's certificate only: t/(t + eps) ≥ t/(2A) − t²/(4A²)
-   (eps ≤ A) at A = c B / E ms(x), B ≥ E ms4(x), gives E ms(out) ≥ gLo N^(2γ) lo² / (4 c M). No law fact. -/
-import TensorEngine.AbsInt.Kinds.Linear
+   (eps ≤ A) at A = c B / E ms(x), B ≥ E ms4(x), gives E ms(out) ≥ gLo N^(2γ) lo² / (4 c M), where the certificate
+   puts eps below c E ms(x) (`normLo`). No law fact. -/
+import TensorEngine.AbsInt.Kinds.OrthWitness
 import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.Norm
 
@@ -208,15 +209,40 @@ theorem moment_lower {μ : Measure Ω} [IsProbabilityMeasure μ] {X X4 Y : Ω �
     _ ≤ ∫ ω, Y ω ∂μ := integral_mono (((hX.div_const _).sub ((hX4.const_mul _).div_const _)).const_mul _) hY
         (hpt _ ha hea)
 
+/-- `epsBeyond`'s threshold is sound: beyond it, `eps ≤ k N^t`. -/
+theorem epsBeyond_le {eps k t T N : ℝ} (he : 0 ≤ eps) (hk : 0 < k) (hT : epsBeyond eps k t = some T) (hN : 1 ≤ N)
+    (hTN : T ≤ N) : eps ≤ k * N ^ t := by
+  unfold epsBeyond at hT
+  split_ifs at hT with ht h0
+  · obtain rfl := Option.some.inj hT
+    have hq : 0 ≤ eps / k := div_nonneg he hk.le
+    have h : eps / k ≤ N ^ t := calc
+      eps / k = ((eps / k) ^ (1 / t)) ^ t := by rw [← Real.rpow_mul hq, one_div_mul_cancel ht.ne', Real.rpow_one]
+      _ ≤ N ^ t := Real.rpow_le_rpow (by positivity) hTN ht.le
+    rwa [div_le_iff₀ hk, mul_comm] at h
+  · rcases h0 with rfl | ⟨rfl, hle⟩
+    · exact mul_nonneg hk.le (Real.rpow_nonneg (by linarith) _)
+    · simpa using hle
+
+/-- What a lower constant of `normLo` rests on: the input's lower constant and effective m4, and its threshold. -/
+theorem normLo_eq_some {C : NormConsts} {l2 : Bool} {eps : ℝ} {o : Exp} {c : Cert} {a T : ℝ}
+    (h : normLo C l2 eps o A r c = some (a, T)) : ∃ l M, c.lo = some l ∧ c.m4e = some M ∧
+      epsBeyond eps (l * if l2 then C.cD else 1) (2 * val A r c.exp + if l2 then val A r o else 0) = some T ∧
+      a = C.gLo * l ^ 2 / (4 * M) / (if l2 then C.CD else 1) := by
+  obtain ⟨l, hl, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨M, hM, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨T', hT, h⟩ := Option.map_eq_some_iff.mp h
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
+  exact ⟨l, M, hl, hM, hT, rfl⟩
+
 /-- **An RMS or unit-L2 norm at init is locally sound** under `Pre.normEpsDominated C l2`: on an input within a
     certificate, the executed norm is within the certificate of the engine's generated forward rule (γ, minus size/2
-    for l2) with the constants `normκ C l2`: upper `gHi` (`gHi / cD`), lower `gLo l² / (4 M)` (over `CD`) from the
-    input's lower constant `l` and effective entry fourth moment `M`, threshold `max N0 C.N0`; no law fact, its
+    for l2) with the constants `normκ C l2 eps o`: upper `gHi` (`gHi / cD`), lower `normLo`; no law fact, its
     sources the input's. -/
 theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsDominated (Ω := Ω) C l2) := by
   intro A r _ asm S n μ ins od hk hpre cs c hcs _ hc
-  obtain ⟨d, v, γ, o, P, D, ix, eps, g, hd, hv, hod, hng, hγ, hl, ho, hexec, hκ, hlaw, hμ, he, hgLo, hcD, heps,
-    hb⟩ := hpre
+  obtain ⟨d, v, γ, o, P, D, ix, eps, g, hd, hv, hod, hng, hγ, hl, ho, hexec, hκ, hlaw, hμ, he, hgLo, hcD, hb⟩ :=
+    hpre
   subst hod
   have := hμ
   obtain ⟨cx, e, ⟨hcx, hfx⟩, he', -, rfl⟩ := certify_one hd hv hcs hc
@@ -232,9 +258,8 @@ theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsD
         (List.Forall₂.cons ⟨hxdeps, hxm⟩ List.Forall₂.nil)⟩
   obtain ⟨hxint, hxhold⟩ := hcx (hasm0 hasm)
   obtain ⟨hxlaw, -, hxm⟩ := hfx (hasm0 hasm)
-  have hepsN := heps fun t ht => hasm t (List.mem_eraseDups.mpr (List.mem_append_left _ ht))
   have hx4 := m4e_sound hxint hxhold hxlaw
-  set ξ := val A r cx.exp
+  set ξ := val A r cx.exp with hξ
   set out : ℝ → (Ω → ℕ → ℝ) := fun N ω => normExec l2 ix eps g N ω [v N ω]
   have hmeas : ∀ N : ℝ, 1 ≤ N → Measurable fun ω => ms (od N) (out N ω) := fun N hN =>
     measurable_ms (measurable_normExec l2 (hxm N hN))
@@ -252,8 +277,9 @@ theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsD
   · -- the lower constant is positive
     simp only [Cert.of, hκ, normκ]
     intro lo hlo
-    obtain ⟨l, hl0, hlo⟩ := Option.bind_eq_some_iff.mp hlo
-    obtain ⟨M, hM, rfl⟩ := Option.map_eq_some_iff.mp hlo
+    obtain ⟨⟨a, T⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hlo
+    obtain ⟨l, M, hl0, hM, -, rfl⟩ := normLo_eq_some hp
+    dsimp only
     set N := max (max cx.N0 C.N0) 1
     have hN : 1 ≤ N := le_max_right _ _
     have hN' : 0 < N := by linarith
@@ -284,8 +310,9 @@ theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsD
       simp only [↓reduceIte]
       positivity
   simp only [Cert.of, hκ, normκ] at hN0 ⊢
-  obtain ⟨hpos, hg, hDb⟩ := hb N hN ((le_max_right _ _).trans hN0)
-  have hNx : cx.N0 ≤ N := (le_max_left _ _).trans hN0
+  have hN0' := (le_max_left _ _).trans hN0
+  obtain ⟨hpos, hg, hDb⟩ := hb N hN ((le_max_right _ _).trans hN0')
+  have hNx : cx.N0 ≤ N := (le_max_left _ _).trans hN0'
   have hN' : 0 < N := by linarith
   have hD : 0 < D N := Nat.pos_of_ne_zero fun h => by
     have := Fintype.card_congr (ix N)
@@ -323,8 +350,11 @@ theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsD
             have := hcD rfl
             have : 0 ≤ C.gHi := (hgLo.le).trans hgHi
             positivity)
-  obtain ⟨l, hl0, hlo⟩ := Option.bind_eq_some_iff.mp hlo
-  obtain ⟨M, hM, rfl⟩ := Option.map_eq_some_iff.mp hlo
+  obtain ⟨⟨a, T⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hlo
+  obtain ⟨l, M, hl0, hM, hT, rfl⟩ := normLo_eq_some hp
+  have hTN : T ≤ N := by simpa [hp] using (le_max_right _ _).trans hN0
+  rw [← hξ] at hT
+  dsimp only
   obtain ⟨hi4, hE4⟩ := hx4.1 M hM N hN hNx
   obtain ⟨hi2, hE2⟩ := ms_sq_of_m4 (hxm N hN) hi4 hE4
   have hl := hxhold.1 l hl0
@@ -338,10 +368,26 @@ theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsD
     rw [← Real.rpow_natCast, ← Real.rpow_mul hN'.le]
     ring_nf
   have hm0 : 0 < ems μ od v N := (by positivity : 0 < l * N ^ (2 * ξ)).trans_le hm
+  -- eps below the statistic, from the certificate's threshold
+  have hk : 0 < l * if l2 then C.cD else 1 := by
+    cases l2
+    · simpa using hxhold.1 l hl0
+    · simpa using mul_pos (hxhold.1 l hl0) (hcD rfl)
+  have hepsx : eps ≤ cc * ems μ od v N := by
+    refine (epsBeyond_le he hk hT hN hTN).trans ?_
+    cases l2
+    · simpa [cc, normScale] using hm
+    · obtain ⟨hDl, -⟩ := hDb rfl
+      have := hcD rfl
+      simp only [↓reduceIte, cc, normScale]
+      rw [Real.rpow_add hN']
+      calc l * C.cD * (N ^ (2 * ξ) * N ^ val A r o) = (l * N ^ (2 * ξ)) * (C.cD * N ^ val A r o) := by ring
+        _ ≤ ems μ od v N * D N := mul_le_mul hm hDl (by positivity) hm0.le
+        _ = _ := mul_comm _ _
   have hML := moment_lower (X := fun ω => ms (od N) (v N ω)) (X4 := fun ω => ms4 (od N) (v N ω))
     (Y := fun ω => ms (od N) (out N ω)) (hxint N hN hNx) hi4 (hint N hN) (by positivity) hcc
     (fun a ha hea ω => (hbd a ha hea ω).2) hE4 (hJ.trans hE2) hm0
-    (by simpa [cc, normScale, ems] using hepsN N hN ((le_max_right _ _).trans hN0))
+    (by simpa [ems] using hepsx)
   have hM0 : 0 < M := by
     have : (l * N ^ (2 * ξ)) ^ 2 ≤ M * N ^ (4 * ξ) :=
       (pow_le_pow_left₀ (by positivity) hm 2).trans (hJ.trans hE2)
@@ -387,40 +433,39 @@ def normWitnessOp : FOp :=
    some { sigma := some Exp.one, mu := some Exp.one, grown := some Exp.one },
    { assumptions := Mlp2.assumptions, exact := some Exp.one }⟩
 
-/-- `normWitnessOp` executed over 2 positions of `⌈N⌉` entries, eps 1/2, gain 1. -/
+/-- The witness's constants: gain 1, `D = ⌈N⌉ ∈ [1, 2] N`, from `N = 1`. -/
+def normWitnessConsts : NormConsts := ⟨1, 1, 1, 2, 1⟩
+
+/-- `normWitnessOp` executed over one position of `⌈N⌉` entries, eps 1/2, gain 1. -/
 noncomputable def normWitness : Node (ℕ × ℕ → ℝ) where
   op := normWitnessOp
-  exec := normExec (P := fun _ => 2) (D := fun N => ⌈N⌉₊) true (fun _ => finProdFinEquiv) (1 / 2) fun _ _ => 1
-  κ := normκ ⟨1, 1, 1, 2, 1⟩ true
+  exec := normExec (P := fun _ => 1) (D := wdim) true (fun _ => finProdFinEquiv.trans (finCongr (one_mul _))) (1 / 2)
+    fun _ _ => 1
+  κ := normκ normWitnessConsts true (1 / 2) (Mlp2.width 1) wA (fun _ => 1)
 
-/-- **`normEpsDominated` is satisfiable on a growing ray**, two-sided: on `normWitness` (eps = 1/2 > 0) and an
-    all-ones input the precondition holds and the rule certifies the output (exponent width^(-1/2)) with lower
-    constant `1/8`. -/
+/-- **`normEpsDominated` is satisfiable on a growing ray**, two-sided: on `normWitness` (eps = 1/2 > 0) and `W_h1`'s
+    fresh Gaussian output (`hidden`, within `linOut`: lower constant 1, m4 12, exponent 0) the precondition holds,
+    and the rule certifies the output (exponent width^(-1/2)) with lower constant `1 · 1² / (4 · 12) / 2 = 1/96`,
+    eps below the input's `cD l N^(0 + 1)` beyond `1/2` (`normLo`). -/
 theorem norm_witness (asm : String → Prop) :
-    normEpsDominated ⟨1, 1, 1, 2, 1⟩ true wA (fun _ => 1) asm witnessSrc normWitness gaussianEntries
-        ⟨[fun N => 2 * ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => 2 * ⌈N⌉₊) ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => 2 * ⌈N⌉₊) (fun _ _ _ => 1) (constCert 1 1) ∧
-      ∃ c, normWitness.certify [constCert 1 1] = some c ∧ c.lo = some (1 / 8) := by
-  refine ⟨⟨_, _, Exp.one, Mlp2.width 1, fun _ => 2, fun N => ⌈N⌉₊, fun _ => finProdFinEquiv, 1 / 2, fun _ _ => 1,
-    rfl, rfl, rfl, rfl, Or.inr ⟨_, _, rfl⟩, rfl, rfl, rfl, rfl, rfl, inferInstance, by norm_num, one_pos,
-    fun _ => one_pos, fun _ N hN _ => ?_, fun N hN _ => ?_⟩, ones_conc asm _ two_pos, ?_⟩
-  · have h1 : (1 : ℝ) ≤ ⌈N⌉₊ := by exact_mod_cast Nat.one_le_iff_ne_zero.mpr (Nat.ceil_pos.mpr (by linarith)).ne'
-    have hms : ems gaussianEntries (fun N => 2 * ⌈N⌉₊) (fun _ _ _ => (1 : ℝ)) N = 1 := by
-      simp [ems, ms]
-      linarith
-    rw [hms]
-    simp only [↓reduceIte, mul_one]
-    linarith
+    normEpsDominated normWitnessConsts true wA (fun _ => 1) asm witnessSrc normWitness gaussianEntries
+        ⟨[wdim], [hidden]⟩ wdim ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim hidden linOut ∧
+      ∃ c, normWitness.certify [linOut] = some c ∧ c.lo = some (1 / 96) := by
+  refine ⟨⟨_, _, Exp.one, Mlp2.width 1, fun _ => 1, wdim, _, 1 / 2, fun _ _ => 1, rfl, rfl, rfl, rfl,
+    Or.inr ⟨_, _, rfl⟩, rfl, rfl, rfl, rfl, rfl, inferInstance, by norm_num, one_pos, fun _ => one_pos,
+    fun N hN _ => ?_⟩, linOut_conc asm, ?_⟩
   · obtain ⟨h0, hlo, hhi⟩ := ceil_bounds hN
-    simp only [val_one, val_wwidth, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one, one_pow, mul_one,
-      le_refl, and_self, implies_true, forall_const]
-    exact ⟨by omega, trivial, hlo, hhi⟩
+    simp only [normWitnessConsts, val_one, val_wwidth, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one,
+      one_pow, mul_one, le_refl, and_self, implies_true, forall_const]
+    exact ⟨h0, trivial, hlo, hhi⟩
   · have : ((forwardNode normWitnessOp.op normWitnessOp.inputs normWitnessOp.p
         normWitnessOp.ctx).rule [Exp.one]).isSome = true := by decide +kernel
     obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp this
-    have hfr : normWitness.fresh [constCert 1 1] = true := rfl
+    have hfr : normWitness.fresh [linOut] = true := rfl
     refine ⟨_, by simp only [Node.certify, hfr, ↓reduceIte]; exact congrArg (Option.map _) he, ?_⟩
-    simp [Cert.of, normWitness, normκ, constCert, Cert.m4e]
+    simp [Cert.of, normWitness, normκ, normLo, epsBeyond, normWitnessConsts, linOut, Cert.m4e, val_one,
+      val_wwidth]
     norm_num
 
 end TensorEngine.AbsInt
