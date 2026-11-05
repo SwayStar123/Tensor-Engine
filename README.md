@@ -468,8 +468,9 @@ avoids a stale per-user temp directory. The markers only select tests; an unmark
 `tests/frontier_replicas_shared.py`), integration trains `full`. `full_replica` tests assert the full replicas' exact
 configuration and skip under `reduced`. `--changed-since REF` (`tools/test_select.py`) runs the test files whose static
 import closure holds a file changed since REF, every file for a non-Python change: a dev-loop convenience, never a
-substitute for the fast tier or suite. It helps for edits to tests, tools and experiments; an engine edit selects nearly
-every file (imports inside functions tie the engine's modules together, and conftest reaches the corpus builder).
+substitute for the fast tier or suite (it cannot see state one test file leaves for another). It helps for edits to
+tests, tools and experiments; an engine edit selects nearly every file (imports inside functions tie the engine's
+modules together, and conftest reaches the corpus builder).
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
 tests run when `lake` is on PATH and are skipped otherwise. A clean project build takes hours; instead fetch the
