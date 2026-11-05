@@ -604,18 +604,18 @@ def test_coord_at_a_count_elsewhere_is_a_cpu_check_without_a_verdict(tmp_path, c
     assert "CPU check: PASS at seeds 1..2" in (out := capsys.readouterr().out) and "no verdict" in out
 
 
-@pytest.mark.parametrize("device", ["cpu", None])
+@pytest.mark.parametrize("device", ["mps", None])
 def test_coord_refuses_a_cpu_pilots_count_for_the_gate_but_runs_it_as_a_cpu_check(tmp_path, capsys, device):
-    """A count derived from a CPU pilot (or one with no device recorded) supports no gate run; the same count at other
-    widths is a CPU check."""
+    """A count derived from a pilot not on a GPU (or with no device recorded) supports no gate run; the same count at
+    other widths is a CPU check. `coord.on_gpu` is patched: this run's CPU stands in for a GPU."""
     count = _count_file(tmp_path, device=device)
     with pytest.raises(SystemExit) as exit_info:
         _invoke_coord(tmp_path, "128,256", 1, ["--count", str(count)], WIDTHS=(128, 256), STEPS=1,
-                      on_gpu=lambda d: d is not None and d != "cpu", **_ALL_PASS)
+                      on_gpu=lambda d: d == "cpu", **_ALL_PASS)
     assert exit_info.value.code == 2 and "a CPU count supports no gate" in capsys.readouterr().err
     assert not (tmp_path / "coord.json").exists()
     code, result = _run_coord(tmp_path, "128,256", 1, count=count, WIDTHS=(128, 256, 512), STEPS=1,
-                              on_gpu=lambda d: d is not None and d != "cpu", **_ALL_PASS)
+                              on_gpu=lambda d: d == "cpu", **_ALL_PASS)
     assert result["kind"] == "CPU check" and code == 0
 
 

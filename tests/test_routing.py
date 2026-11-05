@@ -281,6 +281,9 @@ def test_mono_top_requires_and_uses_an_exact_reference_size():
     for optimizer in (ADAM, SGD):
         (centering,) = [r for r in derive_for(graph(2), optimizer).rises if r.stated is SELECTED_MEAN_CENTERING]
         assert centering.factor(lambda x: 1.0, 1) == pytest.approx(0.5 ** 0.5), optimizer
+    along = {d: centering.stated.rise(centering.op, lambda x: 1.0, 1, lambda t, d=d: d)
+             for d in (frozenset({1}), frozenset({0, 1}))}   # along the output gradient: only if every update is linear
+    assert along == {frozenset({1}): pytest.approx((3 / 8) ** 0.5), frozenset({0, 1}): pytest.approx(0.5 ** 0.5)}
 
 
 def test_dim_top_requires_and_uses_exact_reference_sizes():
