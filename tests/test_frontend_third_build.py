@@ -95,6 +95,24 @@ def test_a_clamped_power_of_a_rounded_extent_refuses():
         trace(lambda width: RoundedScale(width, clamp=200), lambda _: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
 
 
+def test_a_coarse_rounded_extent_does_not_excuse_a_clamped_scalar():
+    """An unrelated int(width / 24) layer (1, 2, 5) is off width^1 by ln(5/4); min(width, 115)^-1/2 is no power of
+    it, so it still refuses."""
+    class Coarse(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.scale = min(width, 115) ** -0.5
+            self.inp, self.mid = nn.Linear(32, width), nn.Linear(width, int(width / 24))
+            self.out = nn.Linear(int(width / 24), 4)
+
+        def forward(self, x):
+            return self.out(torch.relu(self.mid(torch.relu(self.inp(x))))) * self.scale
+
+    with pytest.raises(FrontendError, match=r"at width = \(32, 64, 128\) are not one power law: the pair reads "
+                                            r"width\^-1/2"):
+        trace(Coarse, lambda _: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
 def test_a_buffer_whose_rms_is_clamped_refuses():
     """A loaded table's RMS equal in the pair and halved at the third build (no sampling noise: a constant table)."""
     class Table(nn.Module):

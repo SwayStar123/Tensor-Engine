@@ -233,9 +233,10 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
     """What the frontend reads along a width-like axis from its builds (`frontend._Builder.exponents`)."""
     return Stated(f"traced power laws along {axis}",
                   f"Every extent, scalar and RMS the trace reads along {axis} is one power law over its builds at "
-                  f"{axis} = {', '.join(map(str, values))} (integers up to one rounding, scalars up to the rounding a "
-                  "traced integer extent along it shows, raised to their exponent per its own; loaded tables up to "
-                  "their sampling noise): a clamp outside these builds is not seen.")
+                  f"{axis} = {', '.join(map(str, values))} (integers and scalars exact over the pair; at the "
+                  "third build integers within one rounding, scalars exact or an exact power of such a traced "
+                  "integer extent, else refused even if rounded; loaded tables within their sampling noise): a clamp "
+                  "outside these builds is not seen.")
 
 
 def structural_depth(axis: str) -> Stated:
