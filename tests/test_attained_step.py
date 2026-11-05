@@ -8,7 +8,7 @@ import torch
 
 import tensor_engine
 from tensor_engine import ADAMUON, DUAL, LION, MUON, NORMUON, SGD, SHAMPOO, SOAP, Sphere, derive_for
-from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, Stated
+from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, ExactRank, Stated
 from tensor_engine.calculus import (ADAM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, _TRANSFORMS, Chain,
                                     Elementwise, Grafted, Identity, Kronecker, Optimizer, Orthogonal, Rotated, Wrapper,
                                     executed_transforms, uncertified_capture, with_settings)
@@ -559,6 +559,14 @@ def test_a_parameter_on_a_manifold_states_the_uncertified_capture():
 
 # ----- the checks catch mis-declarations -------------------------------------------------------------------------------
 
+def _unit_rows_at_equal_exponents(transform, geometry) -> bool:
+    """`Orthogonal.unit_rows` mis-declared: equal exponents (`le`) taken as unit rows, everything else as declared."""
+    cap = transform.resolved(geometry).cap
+    if isinstance(cap, ExactRank):
+        return False
+    return geometry.fan_out.le(geometry.read_fan_in) and (cap is None or geometry.fan_out.le(cap))
+
+
 MUTATIONS = [
     (Balanced, "damping_homogeneity", (1, 0), lambda: _check_damped(Balanced())),
     (Rotated, "damping_homogeneity", None, lambda: _check_damped(Rotated())),
@@ -567,8 +575,7 @@ MUTATIONS = [
     (Identity, "keeps_row_space", False, lambda: _check_row_space(Identity())),
     (PostSecondMoment, "needs_attained_step", lambda self, capture_kept=True: self.inner.needs_attained_step(),
      lambda: _check_attainment(mlp(), NORMUON)),
-    (Orthogonal, "unit_rows", lambda self, geometry: geometry.fan_out.le(geometry.read_fan_in) and (
-        self.resolved(geometry).cap is None or geometry.fan_out.le(self.resolved(geometry).cap)), _check_unit_rows),
+    (Orthogonal, "unit_rows", lambda self, geometry: _unit_rows_at_equal_exponents(self, geometry), _check_unit_rows),
     (Grafted, "unit_rows", lambda self, geometry: self.direction.unit_rows(geometry), _check_forwarded_unit_rows),
     (Corrected, "zero_state_term", lambda self, betas: None, lambda: _check_row_space(Corrected(Orthogonal()))),
 ]
