@@ -43,22 +43,45 @@ def _pooled(key, value):
 _ATOMS = (str, int, Fraction, Mono, type(None))       # (`Choice`, `Beta` are str; bool is int)
 
 
-def _exact(value, path="assumptions"):
-    """``value`` (at ``path``) as a key of its representation: `exact_key` on envelopes, tuples and frozen value
-    dataclasses item by item, atoms (`_ATOMS`) by value, identity-compared objects (a graph's tensors) by identity;
-    anything else raises, naming the field."""
+class _Unkeyable(TypeError):
+    """A value `_exact` cannot key; the path to it is found only on the way out."""
+
+    def __init__(self, value):
+        self.value, self.current, self.path = value, value, []
+
+    def within(self, container, items):
+        """This error, one level out: ``items`` are ``container``'s (step, item) pairs, one of them the failing one."""
+        self.path.append(next(step for step, item in items if item is self.current))
+        self.current = container
+        return self
+
+    def __str__(self):
+        field = "assumptions" + "".join(reversed(self.path))
+        return (f"rule_memo: no exact key for {field}, a {type(self.value).__name__} ({self.value!r}): add its type to "
+                "_ATOMS if it compares by value, or make it a frozen value dataclass")
+
+
+def _exact(value):
+    """``value`` as a key of its representation: `exact_key` on envelopes, tuples and frozen value dataclasses item by
+    item, atoms (`_ATOMS`) by value, identity-compared objects (a graph's tensors) by identity; anything else raises,
+    naming the field."""
     if isinstance(value, Envelope):
         return exact_key(value)
     if isinstance(value, _ATOMS):
         return type(value), value
     if isinstance(value, tuple):
-        return tuple, tuple(_exact(item, f"{path}[{i}]") for i, item in enumerate(value))
+        try:
+            return tuple, tuple(map(_exact, value))
+        except _Unkeyable as error:
+            raise error.within(value, ((f"[{i}]", item) for i, item in enumerate(value))) from None
     if is_dataclass(value) and type(value).__eq__ is not object.__eq__:
-        return type(value), tuple(_exact(getattr(value, f.name), f"{path}.{f.name}") for f in fields(value))
+        try:
+            return type(value), tuple(_exact(getattr(value, f.name)) for f in fields(value))
+        except _Unkeyable as error:
+            raise error.within(value, ((f".{f.name}", getattr(value, f.name)) for f in fields(value))) from None
     if type(value).__eq__ is object.__eq__:
         return type(value), id(value), value
-    raise TypeError(f"rule_memo: no exact key for {path}, a {type(value).__name__} ({value!r}): add its type to _ATOMS "
-                    "if it compares by value, or make it a frozen value dataclass")
+    raise _Unkeyable(value)
 
 
 _memoized_state = None      # `provenance.memoized_state`, bound on first use (provenance imports this module)

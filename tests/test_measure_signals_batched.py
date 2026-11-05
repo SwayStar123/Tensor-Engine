@@ -21,7 +21,7 @@ def _derived(case):
 
 LAWS = {"iid": None, "skewed": DataLaw(tokens=(0.4, 0.3, 0.2, 0.1), targets=SKEWED_TARGETS.targets),
         "skewed_targets": SKEWED_TARGETS}
-# the mask file's kinds of case under both laws, and every (case, law) `step_constants_cases` passes in batches
+# the mask file's kinds of case at i.i.d. and token-skewed laws, and every (case, law) `step_constants_cases` batches
 CASES = [(case, law) for case in ("causal_4q_6k", "window3_6q_4k", "zero_slot_cross_4q_6k", "lookup", "two_layer",
                                   "key_bias") for law in ("iid", "skewed")] + [
     *((case, "iid") for case in ("T4", "T8", "unmasked", "head32")),

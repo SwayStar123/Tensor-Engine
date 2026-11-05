@@ -947,11 +947,11 @@ def _sgd_filtered(coefficients):
     return Constructed()
 
 
-
 def test_a_constructed_filter_leaves_the_transform_registry_as_it_was():
     before = list(calculus._TRANSFORMS)
     _sgd_filtered(lambda beta: (1.0, 1 - beta))
     assert calculus._TRANSFORMS == before
+
 
 @pytest.mark.parametrize("form, lasting", [(Momentum.HEAVY_BALL, True), (Momentum.NESTEROV, True),
                                            (Momentum.EMA, False), (Momentum.NESTEROV_EMA, False)], ids=str)

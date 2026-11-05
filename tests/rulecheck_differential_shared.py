@@ -3172,9 +3172,25 @@ def test_shared_copies_share_a_graph_until_a_copied_object_changes():
 def test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_version(monkeypatch):
     """The corpus of a few small units of `collect` built with `_SharedCopies` equals the one built with a fresh
     ``copy.deepcopy`` per recorded version: queries, arms and each call's structure (read owners with their attrs)."""
-    units = [unit for unit in _units() if not isinstance(unit, tuple)][:5]      # the first small non-grid units
+    module = importlib.import_module(__name__)
+    restarts, reused = [], []
+
+    class Counted(_SharedCopies):
+        """Counts its restarts (a copied object changed) and the calls made with copies already kept."""
+        def __init__(self):
+            restarts.append(hasattr(self, "memo"))
+            super().__init__()
+
+        def __call__(self, value):
+            reused.append(bool(self.copied))
+            return super().__call__(value)
+
+    # a unit whose ops share an upstream (frontier_mix) and one that changes copied attrs between calls (routed_linear)
+    units = ["frontier_mix", "frontier_depth_read", "frontier_grouped_routed", "routed_linear"]
+    monkeypatch.setattr(module, "_SharedCopies", Counted)
     shared = _build_attribute_corpus(units)
-    monkeypatch.setattr(importlib.import_module(__name__), "_SharedCopies", lambda: copy.deepcopy)
+    assert any(restarts) and sum(reused) > 1, (restarts, reused)        # both paths of `_SharedCopies` are exercised
+    monkeypatch.setattr(module, "_SharedCopies", lambda: copy.deepcopy)
     fresh = _build_attribute_corpus(units)
     assert shared[:3] == fresh[:3] and shared[4] == fresh[4] and shared[0] and shared[3]
 

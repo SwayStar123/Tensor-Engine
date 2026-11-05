@@ -1080,7 +1080,7 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        self-attended score's non-exchangeability, the Gaussian score law at sharper rows); W_v's covariance is off on
        correlated operands (an independent review's split, not re-measured: the executed dO covariance through the
        transport, score-scale mixing, score kurtosis 7 against the Gaussian 3; most unexplained); W_q's RMS is low and
-       W_v's falls with T; cells within ~1 SE of the 0.20 RMS budget (two_layer / lookup W_k pinned at 1.21,
+       W_v's falls with T; cells within ~1-1.5 SE of the 0.20 RMS budget (two_layer / lookup W_k pinned at 1.21,
        W_q at 0.83-0.85 dense and under a key bias, pinned) are not resolved at 1,800 seeds; unequal powers from an
        upstream attention are read at their mean; plain forward `predict` reads zero positions as Gaussian keys and does
        not centre the score RMS (no per-position energies; position concat weights its parts alike), and `attend_out`
@@ -1391,8 +1391,11 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
     - The rulecheck corpus build (~900-1000 CPU-s) and `helper_only[contains]` (a witness search that can't succeed).
     - `test_tp_particle_level`: 5440 `LimitModel` runs of series bookkeeping; `_radial` nests one jvp per Taylor degree.
     - Files over 3 min: `test_lipschitz` and `test_conformance` (torch execution), `deepseek_v41_muon` (two replica
-      derivations), `test_claims_blocks` (`torch.randn` draws).
+      derivations), `test_claims_blocks` (`torch.randn` draws); `test_rule_findings_grid` near it (35 derivations).
+    - `coord_check_axes`, `hdit_jupiter`, `damping_regime`: HDiT and replica derivation time (the items above).
     - `--changed-since` selects nearly every file for an engine edit (imports inside functions).
+    - Harness: `_SharedCopies` detects changes one container level deep; the real `--shard` command line is run on one
+      shard per selection (the rest through `select_shard`).
 
 13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
     - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.
