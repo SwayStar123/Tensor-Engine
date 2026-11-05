@@ -11,6 +11,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Norm
 import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.ElementwiseBasic
 
 open MeasureTheory ProbabilityTheory
 
@@ -384,5 +385,68 @@ theorem l2_norm_backward_adjoint_identity_holds : l2_norm_backward_adjoint_ident
       simp only [l2norm_apply, one_mul]
     · refine Finset.sum_congr rfl fun j _ => ?_
       simp only [l2normVjp_apply, one_mul]
+
+/-! ### Normalised residual (nGPT) -/
+
+theorem normalized_residual_forward_scaling_holds : normalized_residual_forward_scaling := by
+  intro N hN
+  simp
+
+theorem normalized_residual_forward_identity_holds : normalized_residual_forward_identity := by
+  intro n eps factor step x br heps
+  refine ⟨fun i => by simp only [normResidualMix]; ring, ?_⟩
+  set h := normResidualMix factor step x br with hh
+  have hms := meanSquare_nonneg n h
+  have hpos : 0 ≤ meanSquare n h + eps := by linarith
+  have hR : Real.sqrt (meanSquare n h + eps) ^ 2 = meanSquare n h + eps := Real.sq_sqrt hpos
+  have hout : meanSquare n (normResidual eps factor step x br) = meanSquare n h / (meanSquare n h + eps) := by
+    have key : ∀ i, (normResidual eps factor step x br i) ^ 2 = 1 / (meanSquare n h + eps) * h i ^ 2 := by
+      intro i
+      rw [normResidual, rmsnorm_apply, div_pow, hR]
+      ring
+    rw [meanSquare_eq n (normResidual eps factor step x br), Finset.sum_congr rfl fun i _ => key i,
+      ← Finset.mul_sum, mul_div_assoc, ← meanSquare_eq]
+    ring
+  refine ⟨hout, ?_⟩
+  rw [hout]
+  exact div_le_one_of_le₀ (by linarith) hpos
+
+/-! ### Backward of the normalised residual (through the RMS norm of area Norm) -/
+
+/-- The RMS norm's derivative (area Norm's `rms_norm_backward_adjoint`) along an affine family `h + t w`. -/
+lemma normResidual_hasDerivAt {n : ℕ} (eps : ℝ) (dy h w : Fin n → ℝ) (hR : 0 < meanSquare n h + eps)
+    (F : ℝ → Fin n → ℝ) (hF : ∀ t, F t = fun j => h j + t * w j) :
+    HasDerivAt (fun t : ℝ => ∑ i, dy i * rmsnorm eps (F t) i) (∑ j, rmsnormVjp eps dy h j * w j) 0 := by
+  have h2 := (rms_norm_backward_adjoint_identity_holds n eps (fun _ => 1) dy h w hR).2
+  have hfun : (fun t : ℝ => ∑ i, dy i * rmsnorm eps (F t) i)
+      = fun t : ℝ => ∑ i, dy i * rmsnorm eps (fun j => h j + t * w j) i := by
+    funext t; rw [hF]
+  rw [hfun]
+  exact h2
+
+theorem normalized_residual_backward_scaling_holds : normalized_residual_backward_scaling := by
+  intro N γ κ hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1; ring
+
+theorem normalized_residual_backward_identity_holds : normalized_residual_backward_identity := by
+  intro n eps factor hi step x br dy vx vb vs hR
+  set h := normResidualMix factor step x br with hh
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · have key := normResidual_hasDerivAt eps dy h (fun j => (1 - factor * step j) * vx j) hR
+      (fun t => normResidualMix factor step (fun j => x j + t * vx j) br) fun t => by
+        funext j; simp only [normResidualMix, hh]; ring
+    refine key.congr_deriv (Finset.sum_congr rfl fun i _ => by simp only [normResidualVjpX]; ring)
+  · have key := normResidual_hasDerivAt eps dy h (fun j => (factor * step j) * vb j) hR
+      (fun t => normResidualMix factor step x (fun j => br j + t * vb j)) fun t => by
+        funext j; simp only [normResidualMix, hh]; ring
+    refine key.congr_deriv (Finset.sum_congr rfl fun i _ => by simp only [normResidualVjpBranch]; ring)
+  · have key := normResidual_hasDerivAt eps dy h (fun j => (factor * (br j - x j)) * vs j) hR
+      (fun t => normResidualMix factor (fun j => step j + t * vs j) x br) fun t => by
+        funext j; simp only [normResidualMix, hh]; ring
+    refine key.congr_deriv (Finset.sum_congr rfl fun i _ => by simp only [normResidualVjpStep]; ring)
+  · exact meanSquare_mul_right (fun i => rmsnormVjp eps dy h i) (fun i => factor * step i)
+  · intro hbound
+    exact (meanSquare_mul_bounds (-1) hi (fun i => rmsnormVjp eps dy h i) (fun i => factor * step i)).2 hbound
 
 end TensorEngine

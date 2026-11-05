@@ -4,7 +4,7 @@
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
-import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.Norm
 
 namespace TensorEngine.Positivity
 

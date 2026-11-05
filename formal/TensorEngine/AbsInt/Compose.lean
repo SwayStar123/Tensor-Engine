@@ -1,0 +1,271 @@
+/- The composition theorem at init. A tensor's abstract value is a certificate or UNKNOWN (`Except String Cert`,
+   the reason); a node's transfer is the engine's forward rule (`forwardNode`, the generated rules) with explicit
+   constants, UNKNOWN when an input is or the rule fails, so the run continues past it. Soundness is the generic
+   induction `graph_soundV`; `propagateV_sim` ties the exponents to the engine's `propagate`. -/
+import TensorEngine.AbsInt.Node
+import TensorEngine.Proofs.RuleCheck.ChannelGraphBasic
+import TensorEngine.Proofs.RuleCheck.Graph
+
+namespace TensorEngine.AbsInt
+
+open Rules Exp MeasureTheory
+
+section generic
+
+variable {V W : Type}
+
+theorem propagateV_prefix : ∀ (nodes : List (VNode V)) (env final : List V), propagateV env nodes = some final →
+    env <+: final := by
+  intro nodes
+  induction nodes with
+  | nil => intro env final h; simp only [propagateV, Option.some.injEq] at h; subst h; exact List.prefix_refl _
+  | cons node nodes ih =>
+    intro env final h
+    simp only [propagateV, Option.bind_eq_bind] at h
+    cases hvs : node.inputs.mapM (env[·]?) with
+    | none => simp [hvs] at h
+    | some vs =>
+      cases hv : node.rule vs with
+      | none => simp [hvs, hv] at h
+      | some v =>
+        simp only [hvs, hv, Option.bind_some] at h
+        exact (List.prefix_append env [v]).trans (ih _ final h)
+
+theorem mapM_getElem_sim (R : V → W → Prop) {env : List V} {envW : List W} (henv : List.Forall₂ R env envW) :
+    ∀ (ins : List ℕ) (vs : List V), ins.mapM (env[·]?) = some vs →
+      ∃ ws, ins.mapM (envW[·]?) = some ws ∧ List.Forall₂ R vs ws := by
+  intro ins
+  induction ins with
+  | nil => intro vs h; simp at h; subst h; exact ⟨[], rfl, List.Forall₂.nil⟩
+  | cons i ins ih =>
+    intro vs h
+    simp only [List.mapM_cons, Option.bind_eq_bind] at h
+    cases hi : env[i]? with
+    | none => simp [hi] at h
+    | some v =>
+      cases hrest : ins.mapM (env[·]?) with
+      | none => simp [hi, hrest] at h
+      | some vs' =>
+        simp [hi, hrest] at h
+        subst h
+        obtain ⟨hlt, rfl⟩ := List.getElem?_eq_some_iff.mp hi
+        obtain ⟨ws, hws, hR⟩ := ih vs' hrest
+        have hlt' : i < envW.length := henv.length_eq ▸ hlt
+        refine ⟨envW[i] :: ws, by simp [List.mapM_cons, List.getElem?_eq_getElem hlt', hws],
+          List.Forall₂.cons ?_ hR⟩
+        simpa using henv.get hlt hlt'
+
+/-- **Simulation.** A run whose every value is related by `R` to some value (e.g. known) is matched by a run of
+    nodes that, on related inputs, compute a related value wherever the first does so. -/
+theorem propagateV_sim (R : V → W → Prop) :
+    ∀ (nodes : List (VNode V)) (nodes' : List (VNode W)) (env final : List V) (envW : List W),
+      List.Forall₂ (fun n n' => n'.inputs = n.inputs ∧ ∀ vs ws v, List.Forall₂ R vs ws → n.rule vs = some v →
+        (∃ w, R v w) → ∃ w, n'.rule ws = some w ∧ R v w) nodes nodes' →
+      propagateV env nodes = some final → (∀ v ∈ final, ∃ w, R v w) → List.Forall₂ R env envW →
+      ∃ finalW, propagateV envW nodes' = some finalW ∧ List.Forall₂ R final finalW := by
+  intro nodes nodes' env final envW hn
+  induction hn generalizing env envW with
+  | nil =>
+    intro h _ henv
+    simp only [propagateV, Option.some.injEq] at h
+    subst h
+    exact ⟨envW, rfl, henv⟩
+  | @cons n n' _ _ hnn _ ih =>
+    intro h hk henv
+    obtain ⟨hin, hrule⟩ := hnn
+    have hfin := h
+    simp only [propagateV, Option.bind_eq_bind] at h
+    cases hvs : n.inputs.mapM (env[·]?) with
+    | none => simp [hvs] at h
+    | some vs =>
+      cases hv : n.rule vs with
+      | none => simp [hvs, hv] at h
+      | some v =>
+        simp only [hvs, hv, Option.bind_some] at h
+        have hvk : ∃ w, R v w := hk v ((propagateV_prefix _ _ final h).subset (by simp))
+        obtain ⟨ws, hws, hR⟩ := mapM_getElem_sim R henv n.inputs vs hvs
+        obtain ⟨w, hw, hvw⟩ := hrule vs ws v hR hv hvk
+        obtain ⟨finalW, hW, hF⟩ := ih (env ++ [v]) (envW ++ [w]) h hk
+          (List.rel_append henv (List.Forall₂.cons hvw List.Forall₂.nil))
+        refine ⟨finalW, ?_, hF⟩
+        simp only [propagateV, Option.bind_eq_bind, hin, hws, hw, Option.bind_some, hW]
+
+/-- **An ok transfer's exponent is the rule's.** If each node giving a certificate `c` read known inputs `cs` on which
+    its rule gives `val c`, a run with no UNKNOWN value is matched by the rules' run on the inputs' `val`. -/
+theorem propagateV_known {C : Type} (val : C → W) (nodes : List (VNode (Except String C))) (rules : List (VNode W))
+    (hn : List.Forall₂ (fun n n' => n'.inputs = n.inputs ∧ ∀ vs c, n.rule vs = some (.ok c) →
+      ∃ cs : List C, vs = cs.map .ok ∧ n'.rule (cs.map val) = some (val c)) nodes rules)
+    (env : List C) (final : List (Except String C)) (h : propagateV (env.map .ok) nodes = some final)
+    (hknown : ∀ v ∈ final, ∃ c, v = .ok c) :
+    ∃ vals, propagateV (env.map val) rules = some vals ∧
+      List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ val c = e) final vals := by
+  let R := fun (v : Except String C) (e : W) => ∃ c, v = .ok c ∧ val c = e
+  have hsim : List.Forall₂ (fun n n' => n'.inputs = n.inputs ∧ ∀ vs ws v, List.Forall₂ R vs ws → n.rule vs = some v →
+      (∃ w, R v w) → ∃ w, n'.rule ws = some w ∧ R v w) nodes rules := by
+    refine List.Forall₂.imp (fun n n' (hnn : n'.inputs = n.inputs ∧ ∀ vs c, n.rule vs = some (.ok c) →
+      ∃ cs : List C, vs = cs.map .ok ∧ n'.rule (cs.map val) = some (val c)) =>
+        ⟨hnn.1, fun vs ws v hR hv hvk => ?_⟩) hn
+    obtain ⟨_, c, rfl, -⟩ := hvk
+    obtain ⟨cs, rfl, hc⟩ := hnn.2 vs c hv
+    rw [List.forall₂_map_left_iff] at hR
+    have hws : ws = cs.map val := by
+      clear hc hv
+      induction hR with
+      | nil => rfl
+      | cons h _ ih => obtain ⟨_, h1, h2⟩ := h; cases h1; simp [h2, ih]
+    exact ⟨val c, by rw [hws]; exact hc, c, rfl, rfl⟩
+  refine propagateV_sim R nodes rules _ final _ hsim h (fun v hv => ?_) ?_
+  · obtain ⟨c, hc⟩ := hknown v hv
+    exact ⟨val c, c, hc, rfl⟩
+  · rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+    exact List.forall₂_same.mpr fun c _ => ⟨c, rfl, rfl⟩
+
+end generic
+
+theorem propagate_eq_propagateV : ∀ (nodes : List GNode) (env : List Exp),
+    propagate env nodes = propagateV env (nodes.map fun g => ⟨g.inputs, g.rule⟩) := by
+  intro nodes
+  induction nodes with
+  | nil => intro env; rfl
+  | cons g nodes ih =>
+    intro env
+    simp only [propagate, propagateV, List.map_cons, ih]
+
+/-- Known values pass `mapM id` unchanged. -/
+theorem mapM_ok_map {α : Type} (cs : List α) : (cs.map Except.ok).mapM id = (.ok cs : Except String _) := by
+  induction cs with
+  | nil => rfl
+  | cons c cs ih =>
+    simp only [List.map_cons, List.mapM_cons, ih]
+    rfl
+
+theorem mapM_ok_eq {α : Type} {vs : List (Except String α)} {cs : List α} (h : vs.mapM id = .ok cs) :
+    vs = cs.map .ok := by
+  induction vs generalizing cs with
+  | nil => simp only [List.mapM_nil] at h; cases h; rfl
+  | cons v vs ih =>
+    cases v with
+    | error m => simp [List.mapM_cons] at h; cases h
+    | ok c =>
+      cases hr : vs.mapM id with
+      | error m => simp [List.mapM_cons, hr] at h; cases h
+      | ok cs' =>
+        simp [List.mapM_cons, hr] at h
+        cases h
+        simp [ih hr]
+
+variable {Ω : Type*}
+
+/-- The engine's forward rule for the node (`forwardNode`, the generated rules). -/
+def Node.rule (n : Node Ω) : GNode := forwardNode n.op.op n.op.inputs n.op.p n.op.ctx
+
+/-- The node's certificate from known inputs: the engine's exponent, the node's constants, its and its inputs'
+    stated assumptions. -/
+def Node.certify (n : Node Ω) (cs : List Cert) : Option Cert :=
+  (n.rule.rule (cs.map (·.exp))).map fun e => Cert.of e (n.κ cs) (n.stated ++ cs.flatMap (·.stated)).eraseDups
+
+/-- The node's transfer: UNKNOWN (with the reason) if an input is, or if its rule fails. -/
+def Node.transfer (n : Node Ω) (vs : List (Except String Cert)) : Except String Cert := do
+  let cs ← vs.mapM id
+  match n.certify cs with
+  | some c => pure c
+  | none => throw s!"{n.op.op.kind}: the forward rule fails"
+
+theorem Node.transfer_ok {n : Node Ω} {vs : List (Except String Cert)} {c : Cert} (h : n.transfer vs = .ok c) :
+    ∃ cs, vs = cs.map .ok ∧ n.certify cs = some c := by
+  unfold Node.transfer at h
+  cases hcs : vs.mapM id with
+  | error m => simp [hcs, bind, Except.bind] at h
+  | ok cs =>
+    refine ⟨cs, mapM_ok_eq hcs, ?_⟩
+    cases hc : n.certify cs <;> simp [hcs, hc, bind, Except.bind, pure, Except.pure, throw, throwThe,
+      MonadExceptOf.throw] at h ⊢
+    exact h
+
+/-- On known inputs the transfer is the certificate. -/
+theorem Node.transfer_of_certify {n : Node Ω} {cs : List Cert} {c : Cert} (h : n.certify cs = some c) :
+    n.transfer (cs.map .ok) = .ok c := by
+  unfold Node.transfer
+  rw [mapM_ok_map]
+  show (match n.certify cs with | some c => pure c | none => _) = _
+  rw [h]
+  rfl
+
+/-- The abstract values of a graph's tensors (the known inputs `env` first). -/
+def certRun (env : List Cert) (nodes : List (Node Ω)) : Option (List (Except String Cert)) :=
+  propagateV (env.map .ok) (nodes.map fun n => ⟨n.op.inputs, fun vs => some (n.transfer vs)⟩)
+
+variable [MeasurableSpace Ω] (A : Finset String) (r : String → ℝ) (asm : String → Prop)
+
+/-- Local soundness, on the node's own data only: on inputs within certificates `cs`, the executed op's output
+    (of size `outDim`) is within the node's certificate. -/
+def Node.LocalSound (μ : Measure Ω) (n : Node Ω) (ins : Inputs Ω) (outDim : ℝ → ℕ) : Prop :=
+  ∀ cs c, List.Forall₂ (fun t c => Conc A r asm μ t.1 t.2 c) (ins.dims.zip ins.vals) cs → n.certify cs = some c →
+    Conc A r asm μ outDim (fun N ω => n.exec N ω (ins.vals.map (· N ω))) c
+
+variable {A r asm}
+
+/-- A certificate's stated assumptions include those of the inputs it is built from. -/
+theorem stated_sub {st l l' : List String} (h : l ⊆ l') : ∀ s ∈ l, s ∈ (st ++ l').eraseDups := fun _ hs =>
+  List.mem_eraseDups.mpr (List.mem_append_right _ (h hs))
+
+/-- A one-input node's certificate from the input's `c0` (the rule's exponent `e` for `[c0.exp]`). -/
+theorem certify_one {n : Node Ω} {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {ins : Inputs Ω}
+    (hd : ins.dims = [d]) (hv : ins.vals = [v]) {cs : List Cert} {c : Cert}
+    (hcs : List.Forall₂ (fun t c => Conc A r asm μ t.1 t.2 c) (ins.dims.zip ins.vals) cs)
+    (h : n.certify cs = some c) :
+    ∃ c0 e, Conc A r asm μ d v c0 ∧ (forwardNode n.op.op n.op.inputs n.op.p n.op.ctx).rule [c0.exp] = some e ∧
+      c = Cert.of e (n.κ [c0]) (n.stated ++ c0.stated).eraseDups := by
+  rw [hd, hv] at hcs
+  obtain ⟨c0, h0, rfl⟩ : ∃ c0, Conc A r asm μ d v c0 ∧ cs = [c0] := by
+    simp only [List.zip_cons_cons, List.zip_nil_right] at hcs
+    cases hcs with
+    | cons h0 h1 => cases h1; exact ⟨_, h0, rfl⟩
+  simp only [Node.certify, Node.rule, List.map_cons, List.map_nil, Option.map_eq_some_iff, List.flatMap_cons,
+    List.flatMap_nil, List.append_nil] at h
+  obtain ⟨e, he, rfl⟩ := h
+  exact ⟨c0, e, h0, he, rfl⟩
+
+/-- **The engine's forward rules compose soundly at init.** For a graph executed by `X` (node k computes tensor
+    `env.length + k`), each node locally sound and the inputs within their certificates: every tensor lies within its
+    abstract value (explicit constants and threshold, given the stated assumptions; UNKNOWN trivially), and when no
+    tensor is UNKNOWN the exponents are the engine's forward propagation. -/
+theorem absint_init_sound (μ : Measure Ω) (X : Net Ω) (nodes : List (Node Ω)) (env : List Cert)
+    (final : List (Except String Cert)) (h : certRun env nodes = some final)
+    (henv : ∀ i (hi : i < env.length), Conc A r asm μ (X.dim i) (X.val i) env[i])
+    (hcomp : ∀ k (hk : k < nodes.length), X.Computes (env.length + k) nodes[k].op.inputs nodes[k].exec)
+    (hloc : ∀ k (hk : k < nodes.length),
+      nodes[k].LocalSound A r asm μ (X.inputs nodes[k].op.inputs) (X.dim (env.length + k))) :
+    (∀ i (hi : i < final.length), ConcE A r asm μ (X.dim i) (X.val i) final[i]) ∧
+      ((∀ v ∈ final, ∃ c, v = .ok c) → ∃ es, propagate (env.map (·.exp)) (nodes.map Node.rule) = some es ∧
+        List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) final es) := by
+  constructor
+  · refine graph_soundV (fun i v => ConcE A r asm μ (X.dim i) (X.val i) v) id _ _ final h
+      (fun i hi => by simp only [List.getElem_map, ConcE]; exact henv i (by simpa using hi)) fun k hk vs v hv hvs => ?_
+    simp only [List.length_map] at hk
+    simp only [List.getElem_map, Option.some.injEq, List.map_id, id] at hv hvs ⊢
+    subst hv
+    cases ht : nodes[k].transfer vs with
+    | error m => trivial
+    | ok c =>
+      obtain ⟨cs, rfl, hc⟩ := Node.transfer_ok ht
+      rw [List.forall₂_map_right_iff] at hvs
+      have hout : X.val (env.length + k) = fun N ω => nodes[k].exec N ω ((X.inputs nodes[k].op.inputs).vals.map
+          (· N ω)) := by
+        funext N ω
+        simp [hcomp k hk N ω, Net.inputs, Function.comp_def]
+      simp only [ConcE, List.length_map]
+      rw [hout]
+      refine hloc k hk cs c ?_ hc
+      simp only [Net.inputs, List.zip_map', List.forall₂_map_left_iff]
+      exact hvs
+  · intro hknown
+    rw [propagate_eq_propagateV, List.map_map]
+    refine propagateV_known (·.exp) _ _ ?_ env final h hknown
+    rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+    refine List.forall₂_same.mpr fun n _ => ⟨rfl, fun vs c hc => ?_⟩
+    obtain ⟨cs, rfl, hcert⟩ := Node.transfer_ok (Option.some.inj hc)
+    obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp hcert
+    exact ⟨cs, rfl, he⟩
+
+end TensorEngine.AbsInt
