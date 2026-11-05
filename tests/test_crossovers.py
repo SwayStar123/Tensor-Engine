@@ -14,6 +14,7 @@ from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
 from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
                                      BaseCount, Reach, crossovers, reach)
 from tensor_engine.primitives.route import moe_block
+from tensor_engine.errors import DerivationError
 from tensor_engine.rules import Assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph
 
@@ -273,9 +274,10 @@ def _stream_derivation():
 
 
 def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
-    """The raised claim lifts a cycle of gain 1 (the mixing's change acting on the stream's own change), so the raised
-    sweep has no fixed point; the row's coefficient is the cycle's rise per hop (its max-plus cycle mean,
-    `crossover.CYCLE_RATE`)."""
+    """The raised claim lifts a cycle of gain 1, so the raised sweep has no fixed point; the row's coefficient is the
+    growth per hop, a stated convention (`crossover.CYCLE_RATE`). Each hop adds the raised mixing change once:
+    hyper_residual's change rule reads the mixing's change acting on the stream's own change
+    (`FIXED_SUM_ANNIHILATION`), so the per-hop rise is 1."""
     d, reached = _stream_derivation()
     for key in (("delta", "res"), ("delta", "collapse")):
         assert reached[key] and all(r.direction == LOWERS and r.coefficient == 1 and r.why is None for r in reached[key])
@@ -287,13 +289,15 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
     assert solve._probed_rows(along, probe, solve.PROBE_SWEEPS)[1] is False
     base, _ = solve._probed_rows(along, None)
-    assert solve._hop_rates(along, probe)["delta", "res"] == base["delta", "res"] + PROBE * (c.leading - c.dropped)
+    rows, grew = solve._hop_rates(along, solve._fixed_point(along), probe)
+    assert grew is True
+    assert rows["delta", "res"] == base["delta", "res"] + PROBE * (c.leading - c.dropped)
 
 
 def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
     """Where the raised sweep's hops do not grow periodically (`solve._hop_rates` finds none), the reach reads the
     sign only: no coefficient, naming why."""
-    monkeypatch.setattr(solve, "_hop_rates", lambda along, probe: None)
+    monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
     d, reached = _stream_derivation()
     sign_only = [r for r in reached["delta", "res"] if r.crossover.tensor == "W_res"
                  and r.crossover.quantity == "deviation@n" and r.crossover.claim == "propagation_split"]
@@ -304,16 +308,58 @@ def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
 
 
 def test_copy_deviations_that_do_not_settle_within_their_sweeps_unsettle_their_context():
-    """One sweep of the mHC stream's copy deviations (the stream's deviation feeds its own blocks) is not their fixed
-    point: the context is unsettled, naming the sweeps, where the default sweeps settle."""
+    """The mHC stream's copy deviations (the stream's deviation feeds its own blocks) need three passes: with fewer the
+    context is unsettled, naming the sweeps; with three it settles."""
     along = provenance.along_axis(derive_for(conformance_graph(), ADAM, init_independent_of=("depth",)), "width")
     graph, scales, assumptions, factors = along.graph, along.scales, along.assumptions, along.evaluated_factors
-    ctx, fwd, change, _ = solve._sweep(graph, scales, assumptions, factors)
-    trained = {t: solve._trained_scale(fwd[t], change[t]) for t in fwd}
     (flow,) = copies.flows(graph)
     updates = {name: scales[name].mu for name in flow.per_copy}
-    copies.deviations(graph, flow, trained, scales, updates, ctx)
-    assert ctx.settled is True
-    copies.deviations(graph, flow, trained, scales, updates, ctx, sweeps=1)
-    assert ctx.settled is False
-    assert any("copy deviations along n did not reach a fixed point within 1 sweeps" in i for i in ctx.issues)
+
+    def run(sweeps):
+        ctx, fwd, change, _ = solve._sweep(graph, scales, assumptions, factors)
+        trained = {t: solve._trained_scale(fwd[t], change[t]) for t in fwd}
+        copies.deviations(graph, flow, trained, scales, updates, ctx, sweeps=sweeps)
+        return ctx
+
+    issue = "copy deviations along n did not reach a fixed point within 2 sweeps"
+    short = run(2)
+    assert short.settled is False
+    assert any(issue in i for i in short.issues)
+    enough = run(3)
+    assert enough.settled is True
+    assert not any("did not reach a fixed point" in i for i in enough.issues)
+
+
+def test_a_failing_hop_names_its_cause(monkeypatch):
+    """A raised probe whose hops fail leaves its rows mixed, naming the failure."""
+    def failing(*args):
+        raise DerivationError("a test failure")
+
+    monkeypatch.setattr(solve, "_hop_rates", failing)
+    _, reached = _stream_derivation()
+    mixed = [r for r in reached["delta", "res"] if (r.crossover.tensor, r.crossover.quantity, r.crossover.claim)
+             == ("W_res", "deviation@n", "propagation_split")]
+    assert mixed
+    assert all(r.direction == MIXED and "its raised probe's hops fail (a test failure)" in r.why for r in mixed)
+
+
+
+def test_periodic_rates_read_growth_per_period():
+    """`solve._periodic_rates`: a growing row reads its base slope plus its growth per hop (over its period), a settled
+    row its last slope."""
+    base = {"a": 5, "b": 7}
+    rising = [{"a": n, "b": 3} for n in range(14)]
+    assert solve._periodic_rates(rising, base) == ({"a": 6, "b": 3}, True)
+    stepped = [{"a": 2 * (n // 2), "b": 3} for n in range(14)]
+    assert solve._periodic_rates(stepped, base) == ({"a": 6, "b": 3}, True)
+    assert solve._periodic_rates([{"a": 4, "b": 3}] * 14, base) == ({"a": 4, "b": 3}, False)
+
+
+def test_periodic_rates_find_no_period_for_irregular_rows():
+    """`solve._periodic_rates`: growth that does not repeat has no rates; a pattern of None that flips within a lap
+    rules that period out; a growing row whose base has no change has none."""
+    assert solve._periodic_rates([{"a": n * n} for n in range(14)], {"a": 0}) is None
+    flipping = [{"a": 3} for _ in range(14)]
+    flipping[-2] = {"a": None}
+    assert solve._periodic_rates(flipping, {"a": 0}) == ({"a": 3}, False)
+    assert solve._periodic_rates([{"a": n} for n in range(14)], {"a": None}) == ({"a": None}, True)

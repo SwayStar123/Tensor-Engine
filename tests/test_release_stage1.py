@@ -449,7 +449,7 @@ def test_a_diverging_raised_probe_names_its_cause_in_the_gate_and_the_seed_count
     """A raised sweep that does not settle (`solve.PROBE_SWEEPS`) and whose hops do not grow periodically leaves the
     logits' change without a coefficient; coord's row and seeds.py's refusal name the crossovers and the cause."""
     _unsettled_raise(monkeypatch)
-    monkeypatch.setattr(solve, "_hop_rates", lambda along, probe: None)
+    monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     found = derivation.crossover_reach("width")[key]
@@ -468,6 +468,7 @@ def test_a_raised_sweep_reported_unsettled_whose_hops_settle_derives_the_same_co
     derivation = _derivation("mup")[1]
     assert derivation.crossover_reach("width") == expected
     assert any(r.coefficient is not None for rs in expected.values() for r in rs)
+    assert crossover.CYCLE_RATE not in derivation.stated
 
 
 @pytest.mark.parametrize("failure", ["fails", "does not settle"])

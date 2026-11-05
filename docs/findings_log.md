@@ -14,8 +14,8 @@ point per hop), both streams rise by exactly one probe step per hop after a 1–
 crossover; the small mHC conformance graph alike). The note's "~200 probes per sweep" was the copy-deviation loop's
 200-iteration cap, which also ran out silently with the derivation still "settled": on the conformance graph it gave
 W_res's deviation crossover a bogus coefficient 198. Now it unsettles the derivation.
-Closed form: the row sums the paths through the cycle k times, path k reading the claim with coefficient c + kμ
-(μ the per-hop rate, the raised sweep's max-plus cycle mean). To first order in the dropped term every path's
+Closed form: the row sums the paths through the cycle k times, path k reading the claim with coefficient c + kμ (μ the per-hop rate).
+To first order in the dropped term every path's
 correction has exponent −p·gap, so the law's exponents are derived whatever the coefficient: it is not identified
 at first order. It still sets the law's power q (and so whether a row's laws share one, `coord.row_law`). The engine
 takes, by stated convention, the row's growth per hop, μ = 1 (`crossover.CYCLE_RATE`: a hop traverses the cycle once;
