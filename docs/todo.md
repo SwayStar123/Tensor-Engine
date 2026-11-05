@@ -1398,10 +1398,11 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
     test files patch engine rules; `derive` writes 17 ContextVars and may refresh the caller's graph); the safe part
     (~515 CPU-s) is a dozen test call sites for `tests.cached.copied`. A cross-process cache needs a serialisable
     `Derivation` (ParameterMap lambdas, fx Nodes, the desiderata closure).
-    Files over 3 min and why: `test_lipschitz` (370 s: Monte-Carlo bound checks executing torch steps in the
-    harness), `test_frontier_replicas_deepseek_v41_muon` (306 s: two full replica derivations, items 1-4),
-    `test_claims_blocks` (232 s: `torch.randn` draws of the numeric claim checks), `test_conformance` (184 s: 62 %
-    torch execution), `test_rule_findings_grid` (180 s: 35 derivations under patched rules, items 1-4). Also open:
+    Files over 3 min (`file_times.json`; durations under load vary ±20 %) and why: `test_lipschitz` (451 s:
+    Monte-Carlo bound checks executing torch steps in the harness), `test_frontier_replicas_deepseek_v41_muon` (387 s:
+    two full replica derivations, items 1-4), `test_conformance` (369 s: 62 % torch execution), `test_claims_blocks`
+    (272 s: `torch.randn` draws of the numeric claim checks); `test_rule_findings_grid` sits near 180 s (35
+    derivations under patched rules, items 1-4). Also open:
     the corpus build (~900-1000 CPU-s) and `helper_only[contains]` (~140 s: two rule evaluations per linear call in a
     witness search that can't succeed, flat interpreter profile); `test_tp_particle_level` (5440 `LimitModel` runs of
     flat series
