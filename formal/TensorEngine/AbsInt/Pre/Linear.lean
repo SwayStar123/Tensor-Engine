@@ -1,5 +1,5 @@
-/- Precondition of a linear op at init: the executed `Ops.linear` with fresh random weights (each row's entries
-   orthogonal in L², of second moment s², independent of the input, e.g. iid Gaussian), the fan-in, s² and the
+/- Precondition of a linear op at init: the executed `Ops.linear` with fresh Gaussian weights `s G` drawn from the
+   node's own source (each row of `G` standard Gaussian and a function of that source), the fan-in, s² and the
    multiplier's square within explicit bounds of the rule's exponents along the ray. -/
 import TensorEngine.AbsInt.Node
 import TensorEngine.Ops
@@ -27,6 +27,14 @@ def linearκ (C : LinearConsts) : List Cert → ℝ × Option ℝ × ℝ
   | [c] => (C.b * C.sHi * C.kHi * c.hi, c.lo.map (C.a * C.sLo * C.kLo * ·), max c.N0 C.N0)
   | _ => (0, none, 0)
 
+/-- The law facts of a linear op's output from its input's (`linear_lawHolds`): its fourth moment from the input's
+    `q4 = Q`, `3 (b sHi kHi)² Q`; Gaussian-mixture entries when the input also has a lower constant `l`, of moment ratio
+    `b sHi kHi Q / l`. -/
+noncomputable def linearLaw (C : LinearConsts) : List Cert → Law
+  | [c] => { q4 := c.law.q4.map (3 * (C.b * C.sHi * C.kHi) ^ 2 * ·),
+             gmix := c.law.q4.bind fun Q => c.lo.map fun l => C.b * C.sHi * C.kHi * Q / l }
+  | _ => {}
+
 /-- `Ops.linear` by `k N` with the `m N × n N` weights `W N ω` on input 0 (zero past the output). -/
 noncomputable def linearExec (m n : ℝ → ℕ) (k : ℝ → ℝ) (W : ℝ → Ω → ℕ → ℕ → ℝ) :
     ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun N ω xs i =>
@@ -34,9 +42,9 @@ noncomputable def linearExec (m n : ℝ → ℕ) (k : ℝ → ℝ) (W : ℝ → 
     Ops.linear (k N) (fun (i' : Fin (m N)) (j : Fin (n N)) => W N ω i' j) (fun j => (xs.headD fun _ => 0) j) ⟨i, h⟩
   else 0
 
-/-- The weights' law at `N` against an input of size `d` and entries `v`: every entry of the input and of each of
-    the `m N` rows is in L², a row's entries are pairwise orthogonal of second moment `s²`, and each row is
-    independent of the input. -/
+/-- Rows of second moment `s²` fresh against an input of size `d` and entries `v` at `N`: every entry of the input
+    and of each of the `m N` rows is in L², a row's entries are pairwise orthogonal of second moment `s²`, and each
+    row is independent of the input. -/
 def FreshRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (W : ℝ → Ω → ℕ → ℕ → ℝ) (s : ℝ → ℝ) (N : ℝ) :
     Prop :=
   (∀ l : Fin (d N), MemLp (fun ω => v N ω l) 2 μ) ∧ ∀ i : Fin (m N),
@@ -45,14 +53,23 @@ def FreshRows (μ : Measure Ω) (d m : ℝ → ℕ) (v : ℝ → Ω → ℕ → 
     (∀ l : Fin (d N), ∫ ω, W N ω i l ^ 2 ∂μ = s N ^ 2) ∧
     IndepFun (fun ω (l : Fin (d N)) => W N ω i l) (fun ω (l : Fin (d N)) => v N ω l) μ
 
-/-- Linear at init: one input, a random init part of exponent `σ`, no pretrained grown part or reused weight, weights
-    fresh against the input (`FreshRows`), not batched (every row reads the whole input, the rule model's
-    `.flag .batched` false), sizes, `s²` and `kf²` within `C`'s bounds beyond `C.N0`. -/
-def freshGaussianLinear (C : LinearConsts) : Precond Ω := fun A r _ n μ ins od =>
-  ∃ d v σ k mu g kf s W, ins.dims = [d] ∧ ins.vals = [v] ∧ n.op.p = some ⟨some σ, mu, g⟩ ∧
+/-- Gaussian rows from source `p` at `N`: each of the first `m N` rows of `G` (its first `d N` entries) is standard
+    Gaussian and a function of `p`'s draw. -/
+def GaussRows (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) (p : String) (d m : ℝ → ℕ)
+    (G : ℝ → Ω → ℕ → ℕ → ℝ) (N : ℝ) : Prop :=
+  ∀ i < m N, HasLaw (fun ω (l : Fin (d N)) => G N ω i l) (Measure.pi fun _ => gaussianReal 0 1) μ ∧
+    Measurable[S p N] fun ω (l : Fin (d N)) => G N ω i l
+
+/-- Linear at init: one input, a random init part of exponent `σ`, no pretrained grown part or reused weight, the
+    weights `s G` with `G`'s rows Gaussian from the node's own source `p` (its parameter, `GaussRows`) in a model of
+    independent sources, not batched (every row reads the whole input, the rule model's `.flag .batched` false),
+    sizes, `s²` and `kf²` within `C`'s bounds beyond `C.N0`; the law map `linearLaw C`. -/
+def freshGaussianLinear (C : LinearConsts) : Precond Ω := fun A r _ S n μ ins od =>
+  ∃ d v σ k mu g kf, ∃ s : ℝ → ℝ, ∃ G p, ins.dims = [d] ∧ ins.vals = [v] ∧ n.op.p = some ⟨some σ, mu, g⟩ ∧
     pretrainedShape n.op.p = false ∧ n.op.ctx.factor = some k ∧ initCoherent n.op.op n.op.ctx.assumptions = false ∧
-    n.exec = linearExec od d kf W ∧ n.κ = linearκ C ∧ IsProbabilityMeasure μ ∧
-    0 < C.a ∧ 0 < C.sLo ∧ 0 < C.kLo ∧ (∀ N : ℝ, 1 ≤ N → FreshRows μ d od v W s N) ∧
+    n.exec = linearExec od d kf (fun N ω i l => s N * G N ω i l) ∧ n.κ = linearκ C ∧ n.law = linearLaw C ∧
+    n.op.op.paramName = some p ∧ n.src = some [p] ∧ Sources S μ ∧ IsProbabilityMeasure μ ∧
+    0 < C.a ∧ 0 < C.sLo ∧ 0 < C.kLo ∧ (∀ N : ℝ, 1 ≤ N → GaussRows S μ p d od G N) ∧
     n.op.op.batched = false ∧
     ∀ N : ℝ, 1 ≤ N → C.N0 ≤ N → 0 < od N ∧
       C.a * N ^ Exp.val A r (fans n.op.op).1 ≤ d N ∧ (d N : ℝ) ≤ C.b * N ^ Exp.val A r (fans n.op.op).1 ∧
