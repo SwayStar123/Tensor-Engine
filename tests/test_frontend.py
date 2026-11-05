@@ -1,4 +1,4 @@
-"""PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
+"""PyTorch frontend: ordinary nn.Modules traced at three widths and turned into engine graphs."""
 import copy
 import math
 import re

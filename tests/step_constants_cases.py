@@ -799,12 +799,14 @@ def _executed_signal_kernels(name, *laws, case="T4"):
 
 def _assert_matches_executed(engine, jackknife, parts=("within", "across")):
     """The engine's normalised within- and between-sequence covariances against the executed ones, each separately: its
-    Frobenius distance is within the model-error budget of that matrix plus three standard errors."""
+    Frobenius distance is within the model-error budget of that matrix plus its sampling margin (`norm_sds`, the parts
+    checked the comparisons)."""
     measured, error = jackknife(lambda within, across: np.stack([within, across]))
+    k = norm_sds(len(parts))
     for part, predicted in enumerate((engine.within, engine.across_matrix)):
         if ("within", "across")[part] not in parts:
             continue
-        budget = SIGNAL_MODEL_ERROR * np.linalg.norm(measured[part]) + 3 * np.linalg.norm(error[part])
+        budget = SIGNAL_MODEL_ERROR * np.linalg.norm(measured[part]) + k * np.linalg.norm(error[part])
         distance = np.linalg.norm(predicted - measured[part])
         assert distance <= budget, (("within", "across")[part], distance, budget, predicted, measured[part])
 
@@ -861,11 +863,11 @@ OPEN_RMS = {("two_layer", "W_q"): 0.749, ("key_bias", "W_q"): 0.796}
 
 
 def _check_rms(case, name):
-    """The cell's check: a pinned ratio (`OPEN_RMS`) within three standard errors both ways, else `RMS_MODEL_ERROR` plus
-    three standard errors around one."""
+    """The cell's check: a pinned ratio (`OPEN_RMS`) within its sampling margin (`sampling_sds`) both ways, else
+    `RMS_MODEL_ERROR` plus that margin around one."""
     ratio, error = _rms_ratio(case, name)
     target, budget = (OPEN_RMS[case, name], 0.0) if (case, name) in OPEN_RMS else (1.0, RMS_MODEL_ERROR)
-    assert abs(ratio - target) <= budget + 3 * error, (ratio, error)
+    assert abs(ratio - target) <= budget + sampling_sds(SIGNAL_SEEDS, 1) * error, (ratio, error)
 
 
 @pytest.mark.slow
@@ -873,7 +875,7 @@ def _check_rms(case, name):
                                        for n in ("W_q", "W_k", "W_v") if (c, n) not in OPEN_RMS])
 def test_signal_rms_matches_the_executed_backward_signals(case, name):
     """The per-entry mean square of the gradient at each projection's output (optimizer-independent) against the executed
-    one, within `RMS_MODEL_ERROR` plus three standard errors: independent operands, repeated tokens, a second attention
+    one, within `RMS_MODEL_ERROR` plus the sampling margin (`sampling_sds`): independent operands, repeated tokens, a second attention
     layer's correlated operands, and keys sharing a random bias (equicorrelated: read through their centred part,
     `softmax.centred_share`)."""
     _check_rms(case, name)
@@ -897,9 +899,10 @@ def _rms_ratio(case, name):
 @pytest.mark.parametrize("name,recorded", [("W_q", 0.799), ("W_k", 0.980), ("W_v", 0.853)])
 def test_pins_the_open_t8_rms_deficit(name, recorded):
     """Pins the open T = 8 RMS deficit (todo P0.10.3): the engine-over-executed per-entry mean square stays at its recorded
-    value within three standard errors, both ways (W_q and W_v low, W_k near 1), so a fix or a further degradation shows."""
+    value within its sampling margin (`sampling_sds`), both ways (W_q and W_v low, W_k near 1), so a fix or a further
+    degradation shows."""
     ratio, error = _rms_ratio("T8", name)
-    assert abs(ratio - recorded) <= 3 * error, (ratio, error)
+    assert abs(ratio - recorded) <= sampling_sds(SIGNAL_SEEDS, 1) * error, (ratio, error)
 
 
 SCORE_ROWS_SOURCE = ScoreRows.source        # the shipped laws, for mutants built on them
@@ -1725,7 +1728,7 @@ def _mixture(rng, n, p=0.2, wide=0.2071, narrow=0.04224):
 @pytest.mark.parametrize("block", ["entry", "rows", "columns"])
 def test_a_post_moment_first_step_on_one_use_is_its_closed_form(block):
     """On one use `first_step` is the mean of the executed step's gain over draws of the law (G = delta x^T, delta
-    heavy-tailed): within 3 standard errors where exact (per entry; Sign(x) and Sign(delta) blocks), and where a norm is
+    heavy-tailed): within its sampling margin (`sampling_sds`) where exact (per entry; Sign(x) and Sign(delta) blocks), and where a norm is
     read as its root mean square (||x|| per row, ||delta|| per column over Newton-Schulz of G) an upper bound at most
     sqrt(1 + (kurt - 1) / n) above (Hoelder: E||v|| >= sqrt(E||v||^2) / sqrt(E||v||^4 / (E||v||^2)^2))."""
     from tensor_engine.calculus import Orthogonal
@@ -1749,9 +1752,10 @@ def test_a_post_moment_first_step_on_one_use_is_its_closed_form(block):
             assert float(u.norm()) == pytest.approx(math.sqrt(16 * 24 / 0.05), rel=1e-9)
             gains.append(float((g * u).sum()))
         mean, se = float(np.mean(gains)), float(np.std(gains)) / math.sqrt(len(gains))
+        margin = sampling_sds(len(gains), 2) * se          # the two shapes the comparisons
         step = moment.first_step(law, DEFAULT_BETAS)
         assert step.fro == pytest.approx(math.sqrt(16 * 24 / 0.05), rel=1e-12)
-        assert mean - 3 * se <= step.gain <= (mean + 3 * se) * jensen.get((shape, block), 1.0), (shape, block)
+        assert mean - margin <= step.gain <= (mean + margin) * jensen.get((shape, block), 1.0), (shape, block)
 
 
 @pytest.mark.parametrize("block", ["entry", "rows", "columns"])

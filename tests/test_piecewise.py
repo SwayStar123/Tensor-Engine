@@ -806,9 +806,13 @@ def _gate(graph, optimizer, axis, base, base_depth=None, deviations=()):
     return checks
 
 
+# how far the stacks' open crossovers may move a change: the far edges of the bands they were measured in
+CROSSED_CAP, RISE_CAP = 0.6, 0.55
+
+
 def _rise(names, why):
-    """The per-step changes of ``names`` rise above the engine's (a lower-side deviation)."""
-    return tuple(validate.Deviation("delta", name, LOWER, why) for name in names)
+    """The per-step changes of ``names`` rise above the engine's, by at most RISE_CAP (a lower-side deviation)."""
+    return tuple(validate.Deviation("delta", name, LOWER, why, cap=RISE_CAP) for name in names)
 
 
 TRANSFORMER = {"vocab": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 32}
@@ -826,7 +830,7 @@ def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_join
     assert {"sigma[W_up0]", "sigma[W_down0]"} <= set(d.coupled) and d.issues == []
     graph = transformer(n_layers=1, ff_axis=True)
     crossed = tuple(validate.Deviation("delta", name, UPPER, "the crossed projections' changes fall below the "
-                                       "engine's (an open crossover, docs/todo.md)")
+                                       "engine's (an open crossover, docs/todo.md)", cap=CROSSED_CAP)
                     for name in ("W_up0", "act0", "W_down0"))
     _gate(graph, ADAM, "ffn", TRANSFORMER)
     assert validate.stale([_gate(graph, ADAM, "width", TRANSFORMER, deviations=crossed)], crossed, STACK_SIZES) == []
@@ -858,12 +862,13 @@ READOUT_RISE = _rise(("mid.norm", "mid.up", "gelu(mid.up)", "final", "W_out"),
 @pytest.mark.slow
 def test_the_trained_stream_reading_conforms():
     """readout_into_stack with a final norm, Adam and Muon: merge, the zero-init writer and the stream conform along
-    both widths; the readers of the stream through a norm rise along ``outer`` (as in the two-stage stack)."""
-    graph, outer = readout_into_stack(final_norm=True), []
+    both widths; the readers of the stream through a norm rise along ``outer`` under each (as in the two-stage
+    stack)."""
+    graph = readout_into_stack(final_norm=True)
     for optimizer in (ADAM, MUON):
         _gate(graph, optimizer, "inner", READOUT_STACK, {"mid": 2})
-        outer.append(_gate(graph, optimizer, "outer", READOUT_STACK, {"mid": 2}, deviations=READOUT_RISE))
-    assert validate.stale(outer, READOUT_RISE, STACK_SIZES) == []
+        outer = _gate(graph, optimizer, "outer", READOUT_STACK, {"mid": 2}, deviations=READOUT_RISE)
+        assert validate.stale([outer], READOUT_RISE, STACK_SIZES) == [], optimizer.name
 
 
 @pytest.mark.slow

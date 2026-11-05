@@ -7,7 +7,7 @@ from tensor_engine import Law, Mono, derive_for, parameterize
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry
-from tensor_engine.bounds import UPPER
+from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.validate import Deviation, conformance, expect, expected_quantities, measured, fired, off, stale
 
 from tensor_engine.model_zoo.models import lookup_mlp
@@ -17,8 +17,13 @@ BASE = {"vocab": 64, "hidden": 32, "out": 32, "ctx": 16}
 # Finite-size allowance (`validate.off`): hidden widths 32-512 around a lookup, the lookup's subleading terms; and the
 # seeds giving every check k se within it (`validate.off`'s power rule)
 LOOKUP_SIZES, LOOKUP_SEEDS = 0.15, 8
-SPARSE = tuple(Deviation("param", name, UPPER, "the stored matrix's gradient RMS includes the vocabulary's unused rows")
-               for name in ("embed", "pos_embed"))
+# the stored matrix's gradient RMS includes the unused rows: the used fraction falls like n^-1, its RMS n^-1/2 below the
+# engine's per-row gradient; and how far from that -1/2 the measured slope may sit (master's band)
+SPARSE_OFFSET, SPARSE_SIZES = -0.5, 0.1
+SPARSE = tuple(Deviation("param", name, UPPER, "the stored matrix's gradient RMS includes the vocabulary's unused rows",
+                         offset=SPARSE_OFFSET) for name in ("embed", "pos_embed"))
+# the dense reading puts the lookup's forward scale n^-1/2 below the engine's; master saw it miss by more than 0.4
+DENSE_MISS = 0.4
 # the embedding's per-step learning rate and eps, by optimizer (exponents in the width n): SGD moves the selected column
 # by lr * (its gradient entry n^-1), Adam by lr, Muon's unit column has entries n^-1/2
 EMBED = {"sgd": (n, None), "adam": (ONE, Mono.of(width=-1)), "muon": (Mono.of(width="1/2"), Mono.of(width="-1/2"))}
@@ -85,17 +90,15 @@ def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
     assert measured(checks) == expected_quantities(lookup_mlp(positions=True))
     by = {(c.quantity, c.name): c for c in checks}
     assert ("forward", "embed") in by and ("delta", "embed") in by and ("delta", "pos_embed") in by
-    for name in ("embed", "pos_embed"):          # the used fraction of the rows falls like n^-1/2
-        assert off([replace(by[("param", name)], engine=by[("param", name)].engine - 0.5)],
-                   LOOKUP_SIZES) == []
     checks = expect(checks, SPARSE, "width")
+    assert off([c for c in checks if c.expected is not None], SPARSE_SIZES) == []
     assert off(checks, LOOKUP_SIZES) == [] and stale([checks], SPARSE, LOOKUP_SIZES) == []
 
 
 @pytest.mark.usefixtures("one_thread")
 def test_conformance_sees_the_dense_reading(monkeypatch):
     """The check can fire: reading the lookup as a dense sum over its fan-in (the old rule) puts the embedding's forward
-    scale n^-1/2 off the engine's, in the executed network."""
+    scale n^-1/2 below the engine's in the executed network, by more than DENSE_MISS."""
     from tensor_engine.rulelang import vocabulary
     from tensor_engine.primitives import linear
     monkeypatch.setattr(linear, "_selects", lambda op: False)              # the executor's init
@@ -103,7 +106,10 @@ def test_conformance_sees_the_dense_reading(monkeypatch):
     checks = conformance(lookup_mlp(), ADAM, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
                          seeds=LOOKUP_SEEDS)
     assert measured(checks) == expected_quantities(lookup_mlp())
-    assert any(f.startswith("forward embed ") for f in fired(checks, LOOKUP_SIZES))
+    # below the engine by more than DENSE_MISS plus its margin: gated from below only, at that allowance
+    miss = Bound(LOWER, "the dense reading misses below")
+    below = [replace(c, bound=miss) if (c.quantity, c.name) == ("forward", "embed") else c for c in checks]
+    assert any(f.startswith(f"forward {'embed':16s} ") for f in fired(below, DENSE_MISS))
 
 
 def test_the_lookup_encodings_are_one_list():
