@@ -1830,39 +1830,41 @@ bound does not imply non-collapse in probability).
   precondition may read them (`asm`), e.g. `position_reduce_orthogonal` gets orthogonality only from
   INDEPENDENT_POSITIONS.
 - Law and sources components (task 71; `Cert.law`, `Cert.deps`, `Facts`, `AbsInt/Law.lean`): a certificate also
-  carries an optional fourth moment q4 (E ms(x)² ≤ Q N^(4ξ)) and Gaussian-scale-mixture ratio gmix (entries
-  ∫ N(0, v) dρ(v), E_ρ v² ≤ T N^(2ξ) E_ρ v: a fresh Gaussian linear map's output, conditionally N(0, s² ‖x‖²)),
-  entry measurability, and its sources (the named draws it is a function of). A node's own draws (`FOp.src`, by
-  its kind's generated `drawOf`: a parameter's random init) must be fresh against its inputs' sources, else UNKNOWN;
-  `Sources` makes disjoint source sets independent. gmix is the smallest law that discharges act: tanh's lower
-  constant needs a bound on the mixing law's second moment, and a fresh Gaussian linear map's mixing variable is s² ‖x‖², whose ratio is its
-  input's q4 over lo²; q4 is what every other kind can carry (act through φ² ≤ lip z², add 8(Q_a + Q_b) for any
-  dependence, scale, reshape) and what the aligned step reads.
+  carries an optional entry fourth moment m4 (E (1/d) Σ x_j⁴ ≤ M N^(4ξ), the quantity an order-4 change
+  certificate bounds) and Gaussian-scale-mixture ratio gmix (entries ∫ N(0, v) dρ(v), E_ρ v² ≤ T N^(2ξ) E_ρ v: a fresh
+  Gaussian linear map's output, conditionally N(0, s² ‖x‖²)), entry measurability, and its sources (the named draws
+  it is a function of). gmix is the smallest law that discharges act (tanh's lower constant 1/(1 + 3T)); a fresh
+  Gaussian map's mixing ratio is its input's m4 over lo, so m4 is what every kind carries: act lip² M, add
+  (M_a^¼ + M_b^¼)⁴ (Minkowski in L⁴, any dependence), scale, reshape, and the aligned step and the order-4 gate read it.
+- Own draws (`FOp.src`) come from a table generated from the primitives (`AbsInt/Draws.lean`): a parameter with a
+  random init part is a draw named by it; a non-parameter draw (dropout's mask, `noise_channel`) is refused (sources
+  untracked from there on). A node's own draws must be fresh against its inputs' sources, else UNKNOWN; `Sources`
+  makes disjoint source sets independent. `depsRun` (the sources of the ops alone, `absint_deps_run`) is checked on
+  every derivation-grid graph against the engine's lineage (`tests/test_absint_deps.py`): every lineage source is in
+  the Lean sources but for zero-init writers, which the engine names by the updates they build. The lineage is a
+  correlation record, not measurability (a linear output's lineage is its weight and its input's norm), so it cannot
+  generate the sources; it bounds them from below.
 - Obligations (`KindSound`, `StepKindSound`): 13 stated in Lean (generated from `claims/obligations.py`, notation
-  its `CONVENTIONS`), all proved, 11 local (preconditions on the node's own data and its inputs' certificates);
-  90 open in prose (`tools/absint_queue.py`), 31 local; every other one names the fact no certificate carries
-  (`FACTS`). Proved: linear and broadcast grouped with rows from the node's own fresh draw (L²-orthogonal; Gaussian
-  rows add q4 and gmix); act with a moment witness, reading the input's gmix (relu, silu, gelu, identity any
-  mixing law; tanh lower 1/(1 + 3T); else upper lip hi_x for any law); add; position_reduce under its stated
-  assumption (positions not tracked: needs `cross_entry`); scale, reshape, the identity kinds; at step t
-  stop_gradient, reshape, scale, and linear with a live update on an unchanged input: upper from the update's
-  order-4 moment and the input's q4 (`missing` reports a missing one), two-sided for SGD's shape δ x0ᵀ at the
-  aligned gain; for an update independent of x0 (an independence model: needs `update_law`).
+  its `CONVENTIONS`), all proved, 10 local; 94 open in prose (`tools/absint_queue.py`), 36 local; every other one names
+  the fact no certificate carries (`FACTS`), checked by phrase (`FACT_PHRASES`: a local hypothesis states none, a
+  needing one states its fact). Proved: linear and broadcast grouped with rows from the node's own fresh draw
+  (L²-orthogonal; Gaussian rows add m4 and gmix); act with a moment witness, reading the input's gmix (relu, silu,
+  gelu, identity any mixing law; tanh lower 1/(1 + 3T); else upper lip hi_x for any law); add; position_reduce under
+  its stated assumption (`cross_entry`); scale, reshape, the identity kinds; at step t stop_gradient, reshape, scale,
+  and linear with a live update on an unchanged input: upper from the update's order-4 moment and the input's m4,
+  two-sided for SGD's outer-product shape δ x0ᵀ at the aligned gain (`update_law`: the shape is not declared); an
+  update independent of x0 (`update_law`).
 - Witnesses: `absint_witness` (7 nodes: Gaussian linear → relu, plus a quarter copy → a two-sided add → scale → a
   second Gaussian linear on the random sum → tanh; every node's precondition its kind's local one, tanh's lower
-  constant 1/37016 from W_h2's propagated gmix 1542; nonzero exponents); `absint_step_witness_aligned` (δ x0ᵀ on
+  constant 1/11258 from W_h2's propagated gmix 1875/4; nonzero exponents); `absint_step_witness_aligned` (δ x0ᵀ on
   the all-ones input, Θ(1)), `absint_step_witness_hidden` (the same on a random relu input given as a graph input,
-  a source disjoint from the weights'), `absint_step_witness_chain` (the change through a scale node),
+  m4 3/2, a source disjoint from the weights'), `absint_step_witness_chain` (the change through a scale node),
   `absint_step_witness` (independent update), all two-sided; `absint_reduce_witness`. The open queue:
   `python tools/absint_queue.py <file>`.
-- Open (todo P0.2): the other obligations; position independence (not tracked by the engine's lineage either);
-  non-parameter draws (dropout masks: `FOp.src` refuses them, so sources downstream are untracked; the
-  sources run `depsRun`, tied to `certRun` by `certRun_deps`, contains `provenance.py`'s lineage sources on the grid,
-  `tests/test_absint_deps.py`); the order-4 gate reads q4, not the gmix entrywise products need;
-  per-entry fourth moments (q4 bounds E ms², not each entry's: entrywise products need gmix); a change
-  certificate carries no law or sources; an aligned update over inputs that differ from x0 (lower bound); a
-  changed input through a live linear op; order lowering; variant-dependent `stated` overrides; depth_stack's and
-  depth_push's step rules are the uniformly-read share, not the executed change.
+- Open (todo P0.2): the other obligations; position independence (positions are implicit in the IR); modelling
+  non-parameter draws as sources; a change certificate carries no law or sources; an aligned update over inputs that
+  differ from x0 (lower bound); a changed input through a live linear op; order lowering; variant-dependent
+  `stated` overrides; depth_stack's and depth_push's step rules are the uniformly-read share, not the executed change.
 
 ## Engine findings (wave 2)
 Recorded in `docs/findings.md`; each traceable to the claim or test that found it.

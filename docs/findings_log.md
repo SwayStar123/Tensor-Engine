@@ -3,19 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-05 — The AbsInt law component: the mean square's fourth moment does not bound entry products, and positions stay global
+## 2026-11-05 — The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence
 
-Task 71 added a law (q4: E ms(x)² ≤ Q N^(4ξ); gmix: Gaussian-scale-mixture entries with E_ρ v² ≤ T N^(2ξ) E_ρ v) and a
-sources component to the AbsInt certificate. Three limits surfaced while classifying the open obligations (31 of 90 now
-local). (1) q4 bounds the fourth moment of the mean square, not of single entries (x concentrated on one entry), so
-entrywise products of a change with an init tensor (mul, gain, lerp, shortconv steps) need gmix, which only a fresh
-Gaussian linear map (and a scale of it) produces: after an act a GLU product step stays UNKNOWN. (2) Positions are
-tracked neither by the engine's lineage nor by the sources component, so position_reduce's orthogonality and 9 open
-init obligations still rest on a global fact. (3) Two queued upper bounds by convexity "for any law" (attend_coherent,
-pool_fixed_block) look false when the weights depend on the values: E Σ_k p_k ms(v_k) is not bounded by
-max_k E ms(v_k); both stay non-local, conclusions unchanged pending a proof or counterexample. The propagated
-tanh lower constant in the composed witness is 1/37016 (hand proof: 1/1304), loose mainly through add's
-q4 = 8(Q_a + Q_b) for correlated operands.
+Task 71 added a law (m4: E (1/d) Σ x_j⁴ ≤ M N^(4ξ); gmix: Gaussian-scale-mixture entries, E_ρ v² ≤ T N^(2ξ) E_ρ v) and
+a sources component to the AbsInt certificate. (1) A first version carried q4 = E ms(x)², which bounds no single
+entry (x concentrated on one entry), so entrywise products, per-position norms and contract diagonals could not read
+it; the entry fourth moment m4 implies it (Jensen) and propagates as cheaply. (2) add's fourth moment: Minkowski in L⁴
+gives (M_a^¼ + M_b^¼)⁴, tight at a = b; the tempting (√Q_a + √Q_b)² for E ms(a+b)² is false (a = b: 16 Q vs 4 Q).
+With it the composed witness's propagated tanh lower constant is 1/11258 (8(Q_a + Q_b): 1/37016; hand proof
+1/1304). (3) Three queued upper bounds "by convexity, any law" (attend_coherent, pool_fixed_block, depth_read_convex:
+hi = max_k hi_k) are false when the weights depend on the values: X, Y iid uniform on {0, √2}, p the indicator of
+the larger, E (pX + (1−p)Y)² = 3/2 > 1; Jensen gives Σ_k hi_k for any law, max_k under a.s. bounds. (4) The engine's
+lineage is a correlation record, not dependence: a linear output's lineage is its weight plus its input's norm, a
+zero-init writer is named by the updates it builds. So it cannot generate measurable sources; on the derivation grid
+every lineage source is in the Lean sources but for zero-init writers (`tests/test_absint_deps.py`). (5) Positions are
+implicit in the IR, so position_reduce's orthogonality still rests on INDEPENDENT_POSITIONS.
 
 ## 2026-11-04 — The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share
 
