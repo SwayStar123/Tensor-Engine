@@ -2,7 +2,8 @@
    with a deterministic gain within explicit bounds of the rule's gain exponent; the lower constant only where the
    input's certificate puts eps below its statistic (`normLo`). -/
 import TensorEngine.AbsInt.Node
-import TensorEngine.OpsReal.Norm
+import TensorEngine.Ops.Norm
+import TensorEngine.OpsReal
 
 namespace TensorEngine.AbsInt.Pre
 

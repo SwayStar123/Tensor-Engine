@@ -10,14 +10,23 @@ from .core import Claim, claim_exports
 from .obligations import OBLIGATIONS, generated_files
 
 AREA = "AbsInt"
-LEAN_IMPORTS: tuple[str, ...] = (
-    "TensorEngine.AbsInt.Obligations", "TensorEngine.AbsInt.ObligationsStep", "TensorEngine.AbsInt.StepWitnessHidden",
-    "TensorEngine.AbsInt.ReduceWitness", "TensorEngine.AbsInt.WitnessNorm",
-    *(f"TensorEngine.AbsInt.Kinds.{m}" for m in (
-        "ActMore", "AddMore", "Concat", "Gain", "MixWitness", "Norm", "Product", "ShapeInit", "StepProductWitness",
-        "StepShapeMoreWitness")))
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.AbsInt.Obligations", "TensorEngine.AbsInt.ObligationsStep",
+                                  "TensorEngine.AbsInt.ReduceWitness", "TensorEngine.AbsInt.WitnessNorm")
 LEAN_OPENS: tuple[str, ...] = ("TensorEngine.AbsInt", "TensorEngine.Rules", "MeasureTheory")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+# each obligation's own witness (its precondition satisfiable, nondegenerate), axiom-checked
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "AbsInt.actOffsetExec_witness", "AbsInt.add_orth_witness", "AbsInt.attend_witness",
+    "AbsInt.biasZero_witness", "AbsInt.bias_witness", "AbsInt.concat_step_witness", "AbsInt.concat_witness",
+    "AbsInt.contract_witness", "AbsInt.depthPush_witness", "AbsInt.depthRead_witness",
+    "AbsInt.expand_step_witness", "AbsInt.expand_witness", "AbsInt.gain_step_witness",
+    "AbsInt.gain_witness", "AbsInt.grouped_batched_witness", "AbsInt.keymask_step_witness",
+    "AbsInt.keymask_witness", "AbsInt.lerpDet_step_witness", "AbsInt.lerpDet_witness",
+    "AbsInt.lerp_step_witness", "AbsInt.lerp_witness", "AbsInt.linearZero_pre_witness",
+    "AbsInt.lookup_witness", "AbsInt.mul_witness", "AbsInt.norm_witness", "AbsInt.offset_witness",
+    "AbsInt.pool_witness", "AbsInt.rope_step_witness", "AbsInt.rope_witness",
+    "AbsInt.shortconv_step_witness", "AbsInt.shortconv_witness", "AbsInt.sinkhorn_witness",
+    "AbsInt.spatial_step_witness", "AbsInt.spatial_witness", "AbsInt.zero_pre_witness",
+    "AbsInt.zero_step_witness")
 
 _USED_BY = ("verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as "
             "`solve.evaluate` runs them): every tensor's executed expected mean square within its certificate where "

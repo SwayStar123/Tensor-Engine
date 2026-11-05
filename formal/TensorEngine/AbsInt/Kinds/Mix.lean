@@ -4,7 +4,6 @@
    E ms(x_a), at the rule's exponent, which dominates every loaded input's. -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Data.List.GetD
-import TensorEngine.AbsInt.Deterministic
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Mix
 import TensorEngine.AbsInt.Terms

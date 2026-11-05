@@ -2,9 +2,9 @@
    inputs Gaussian at init and changed by independent Gaussians of exponent width^(-1/2) (`gaussStep`, order 4), an
    independent Gaussian update of exponent width^(-1) with its declared fourth moment, no moment missing, and the
    step certificate computed: the change's channel nonzero, its upper constant from the kind's `κΔ`. -/
-import TensorEngine.AbsInt.GaussInputs
+import TensorEngine.AbsInt.Kinds.LinearMore
 import TensorEngine.AbsInt.Kinds.OrthWitness
-import TensorEngine.AbsInt.Kinds.StepProduct
+import TensorEngine.AbsInt.Kinds.StepProductFac
 
 namespace TensorEngine.AbsInt
 

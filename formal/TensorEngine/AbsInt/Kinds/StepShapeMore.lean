@@ -2,10 +2,9 @@
    `Pre/StepShapeMore.lean`: the init part from the kind's init theorem, the change part from the generated change
    rule (expand, keymask, rope: a claim of the change `x ↦ x`; spatial_transform: `change 0`; zero: no channel;
    concat: `CONCAT_FORWARD` of each changed part) and the same executed op acting on the change. -/
-import TensorEngine.AbsInt.Pre.StepShapeMore
-import TensorEngine.AbsInt.Kinds.ShapeInit
-import TensorEngine.AbsInt.Kinds.StepShape
 import TensorEngine.AbsInt.Kinds.Concat
+import TensorEngine.AbsInt.Kinds.ShapeInit
+import TensorEngine.AbsInt.Pre.StepShapeMore
 
 namespace TensorEngine.AbsInt
 

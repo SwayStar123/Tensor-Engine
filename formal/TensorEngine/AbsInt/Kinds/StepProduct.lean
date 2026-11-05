@@ -2,6 +2,9 @@
    kind's init theorem; the change is a sum of `T` products of two factors (init weights, update, an input's init
    value or change), bounded by `Kinds/StepProductFac.lean`, each term landing in a channel of the generated change
    rule (`Kinds/StepProductRule.lean`). -/
+import TensorEngine.AbsInt.Kinds.Gain
+import TensorEngine.AbsInt.Kinds.Lerp
+import TensorEngine.AbsInt.Kinds.LinearMore
 import TensorEngine.AbsInt.Kinds.StepProductFac
 
 namespace TensorEngine.AbsInt

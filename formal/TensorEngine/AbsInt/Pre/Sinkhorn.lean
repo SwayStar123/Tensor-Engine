@@ -1,7 +1,8 @@
 /- Precondition of `sinkhorn` at init on a batch of fixed-size matrices: the executed `Ops.sinkhorn` per matrix
    (`torch_ops.sinkhorn` over the trailing n × n dims), constants from `n` and `eps` only. -/
 import TensorEngine.AbsInt.Node
-import TensorEngine.OpsReal.Sinkhorn
+import TensorEngine.Ops.Sinkhorn
+import TensorEngine.OpsReal
 
 namespace TensorEngine.AbsInt.Pre
 

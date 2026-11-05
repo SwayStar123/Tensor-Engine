@@ -4,6 +4,9 @@
    output's channels, and the short convolution's windows and taps (`shortconvWindowExec`'s layout). -/
 import TensorEngine.AbsInt.Kinds.StepProductRule
 import TensorEngine.AbsInt.Kinds.StepShape
+import TensorEngine.AbsInt.Moments
+import TensorEngine.AbsInt.Pre.StepProduct
+import TensorEngine.Proofs.RuleCheck.Concrete
 
 namespace TensorEngine.AbsInt
 

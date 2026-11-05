@@ -4,8 +4,8 @@
    (eps ≤ A) at A = c B / E ms(x), B ≥ E ms4(x), gives E ms(out) ≥ gLo N^(2γ) lo² / (4 c M), where the certificate
    puts eps below c E ms(x) (`normLo`). No law fact. -/
 import TensorEngine.AbsInt.Kinds.OrthWitness
-import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.Norm
+import TensorEngine.OpsReal.Norm
 
 namespace TensorEngine.AbsInt
 

@@ -1,7 +1,7 @@
 /- Non-vacuity of `Kinds/ShapeInit.lean`'s init obligations on the Gaussian witness space: each kind's op over a growing
    size on iid Gaussian entries (`gaussRow`) within their certificates, and the certificate the run computes. -/
 import TensorEngine.AbsInt.GaussInputs
-import TensorEngine.AbsInt.Kinds.ShapeInit
+import TensorEngine.AbsInt.Pre.ShapeInit
 
 namespace TensorEngine.AbsInt
 

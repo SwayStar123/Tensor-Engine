@@ -3,11 +3,7 @@
    output is a sum of its parts' shares `d_i E ms(x_i) / d` (CONCAT_FORWARD's terms, `within_terms`) and `depth_push`'s
    a weighted mean of the stack's and the entry's, the stack's share at least `L/(L+1)`. -/
 import TensorEngine.AbsInt.GaussInputs
-import TensorEngine.AbsInt.Kinds.Linear
-import TensorEngine.AbsInt.Kinds.Shape
-import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.Concat
-import TensorEngine.Proofs.Elementwise
 
 namespace TensorEngine.AbsInt
 

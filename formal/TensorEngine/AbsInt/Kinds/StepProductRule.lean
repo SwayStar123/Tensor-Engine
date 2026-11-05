@@ -1,14 +1,14 @@
 /- The change rule's terms for the parameter-product kinds (`gain`, `lerp`, `shortconv`): in every channel the generated
    change rule (`GAIN_DELTA`, `LERP_DELTA`, `SHORTCONV_WINDOW`, `actingRoutes`) returns or emits a term at least each
    product term's scale (`Dom`), the facts `Kinds/StepProduct.lean` lands each term on. -/
-import TensorEngine.AbsInt.Kinds.Gain
-import TensorEngine.AbsInt.Kinds.Lerp
-import TensorEngine.AbsInt.Kinds.LinearMore
-import TensorEngine.AbsInt.Pre.StepProduct
+import Mathlib.Data.List.Find
+import Mathlib.Data.Nat.SuccPred
+import TensorEngine.Proofs.RuleCheck.GenRules
+import TensorEngine.Rules.Delta
 
 namespace TensorEngine.AbsInt
 
-open Rules Exp MeasureTheory Pre
+open Rules Exp
 
 /-! ### The change rule's terms -/
 

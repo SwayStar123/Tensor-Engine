@@ -2,7 +2,6 @@
    certificate with entry fourth moment 3 at its scale's exponent; and a step input (`gaussStep`) whose change, when
    it changes, is an independent row of scale N^(-1/2), exact at any order; and a step node's certificate on known
    inputs (`StepNode.certify_of`). -/
-import TensorEngine.AbsInt.Step
 import TensorEngine.AbsInt.StepWitnessHidden
 
 namespace TensorEngine.AbsInt

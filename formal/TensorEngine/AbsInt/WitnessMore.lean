@@ -2,8 +2,6 @@
    zero-init bias and ReLU ops executed with iid Gaussian weights drawn from disjoint coordinate blocks of one
    Gaussian field (`pairBlocks`), every hypothesis of `absint_of_kinds` discharged by the kinds' preconditions. The
    norm and concat graphs are in `WitnessNorm.lean`. -/
-import TensorEngine.AbsInt.Kinds.Act
-import TensorEngine.AbsInt.Deterministic
 import TensorEngine.AbsInt.Kinds.ShapeInit
 import TensorEngine.AbsInt.Witness
 

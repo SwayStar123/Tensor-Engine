@@ -4,8 +4,6 @@
    (`shortconv_window_identity_holds`), each input position in at least one and at most K windows, so
    s² E ms(x) ≤ E ms(y) ≤ s² K E ms(x). -/
 import TensorEngine.AbsInt.GaussInputs
-import TensorEngine.AbsInt.Kinds.Linear
-import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.LinearMore
 import TensorEngine.Proofs.Recurrence
 

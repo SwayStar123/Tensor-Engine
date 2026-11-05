@@ -2,9 +2,8 @@
    over a growing size, its input Gaussian at init and changed by an independent Gaussian of exponent width^(-1/2)
    (`gaussStep`, order 2, exact), with no moment missing and the step certificate computed (the change at
    width^(-1/2), two-sided where the kind's constants give a lower bound). -/
-import TensorEngine.AbsInt.GaussInputs
 import TensorEngine.AbsInt.Kinds.ShapeInitWitness
-import TensorEngine.AbsInt.Kinds.StepShapeMore
+import TensorEngine.AbsInt.Pre.StepShapeMore
 
 namespace TensorEngine.AbsInt
 

@@ -3,8 +3,9 @@
    or of the inputs themselves) on Gaussian values of exponent width¹, and sinkhorn over a growing batch of Gaussian
    logits, each certificate computed. -/
 import TensorEngine.AbsInt.GaussInputs
-import TensorEngine.AbsInt.Kinds.Mix
-import TensorEngine.AbsInt.Kinds.Sinkhorn
+import TensorEngine.AbsInt.Pre.Mix
+import TensorEngine.AbsInt.Pre.Sinkhorn
+import TensorEngine.OpsReal.SinkhornFacts
 
 namespace TensorEngine.AbsInt
 

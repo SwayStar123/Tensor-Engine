@@ -2,19 +2,8 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/AbsInt.lean. -/
 import TensorEngine.AbsInt.Obligations
 import TensorEngine.AbsInt.ObligationsStep
-import TensorEngine.AbsInt.StepWitnessHidden
 import TensorEngine.AbsInt.ReduceWitness
 import TensorEngine.AbsInt.WitnessNorm
-import TensorEngine.AbsInt.Kinds.ActMore
-import TensorEngine.AbsInt.Kinds.AddMore
-import TensorEngine.AbsInt.Kinds.Concat
-import TensorEngine.AbsInt.Kinds.Gain
-import TensorEngine.AbsInt.Kinds.MixWitness
-import TensorEngine.AbsInt.Kinds.Norm
-import TensorEngine.AbsInt.Kinds.Product
-import TensorEngine.AbsInt.Kinds.ShapeInit
-import TensorEngine.AbsInt.Kinds.StepProductWitness
-import TensorEngine.AbsInt.Kinds.StepShapeMoreWitness
 open TensorEngine.AbsInt
 open TensorEngine.Rules
 open MeasureTheory
