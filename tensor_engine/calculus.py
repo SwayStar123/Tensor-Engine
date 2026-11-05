@@ -238,6 +238,16 @@ class OneUseDirection(Choice):
     SIGN = "sign"           # Sign(G) (the sign step, Newton-Schulz of Sign(G))
 
 
+class RowBlocks(Choice):
+    """How one step on a matrix shares itself among row blocks whose gradients differ in scale (a fused projection's
+    slices, `parts.row_block_steps`; `Transform.row_blocks`, None: not declared, refused when they differ)."""
+    OWN = "own"             # each row's step reads its own row's gradient (and the one eps): derived
+    POOLED = "pooled"       # each entry over a statistic of its column pooled over every row: derived
+    # Q_i = G_i f(G^T G), f set by the heaviest blocks D: block i between g_i / g_D and its own step (bracketed)
+    SPANNED = "spanned"
+    EQUAL = "equal"         # the step's input has unit entries whatever the gradient (Sign): the fused step's own scale
+
+
 class MemoryClass(Choice):
     """How a transform's momentum memories scale with the training horizon."""
     SLOW = "slow"
@@ -391,6 +401,7 @@ class Transform:
     # not read off an execution at run time: `tests/step_constants_cases.py` checks each declaration against the executed
     # step, whereas detection selected closed forms by the proportionality of one draw
     one_use_direction: OneUseDirection | None = None
+    row_blocks: RowBlocks | None = None     # its step on row blocks of unequal gradients (None: not declared)
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -733,6 +744,7 @@ class Identity(Transform):
     step_form = StepForm.SGD
     keeps_row_space = True      # U = M
     one_use_direction = OneUseDirection.GRADIENT
+    row_blocks = RowBlocks.OWN
     memory_class: MemoryClass = MemoryClass.SLOW
     stationary_response_degree = 1
 
@@ -971,6 +983,14 @@ class Elementwise(Transform):
     @property
     def entrywise(self):
         return self.moment.entrywise
+
+    @property
+    def row_blocks(self):
+        # per entry or per row; factored V_ij = r_i c_j / sum r is s_i^2 on a block of entry scale s_i (c, sum r: D's);
+        # a column's estimator averages over every row's; Adam-mini's blocks are those it resolves to
+        own = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.FACTORED)
+        return (RowBlocks.OWN if self.moment in own else RowBlocks.POOLED if self.moment is SecondMoment.COLUMNS
+                else None)
 
     @property
     def output_homogeneity(self):
@@ -1652,6 +1672,7 @@ class Orthogonal(Transform):
     keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
     step_form = StepForm.MUON
+    row_blocks = RowBlocks.SPANNED      # p(M M^T) M = M p(M^T M); ||M||_F + eps is D's
 
     def __post_init__(self):
         try:
@@ -1880,6 +1901,14 @@ class Kronecker(Transform):
     @property
     def executable(self):
         return self.block is None
+
+    @property
+    def row_blocks(self):
+        # (L + eps)^-e_l G (R + eps)^-e_r = G (R + eps)^-(e_l + e_r): a bracket's upper end (a block's own step) only
+        # for an operator-monotone x^(e_l + e_r), e_l + e_r <= 1/2. Blocked: a block of rows may straddle two slices,
+        # and straddling blocks are negligible only for growing slices, which one declaration cannot see
+        powers = Fraction(str(self.e_left)) + Fraction(str(self.e_right))
+        return RowBlocks.SPANNED if self.block is None and powers <= Fraction(1, 2) else None
 
     @property
     def one_use_direction(self):
@@ -2533,7 +2562,7 @@ class Chain(Optimizer):
         return scale if isinstance(scale, Undetermined) else lr - scale
 
     def eps(self, r, alpha):
-        return self._for(r.param, r.geometry).eps(*self._stored(r, alpha))
+        return self._for(r.param, r.geometry).eps(*self._stored(r, alpha, r.eps_gradient))
 
     def weight_decay(self, r, lr, radius: str = "update"):
         """A weight-relative step shrinks with its weight, so no radius holds at the step's own scale: it takes the

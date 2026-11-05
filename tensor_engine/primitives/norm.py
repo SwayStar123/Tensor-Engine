@@ -118,7 +118,8 @@ class Norm(Primitive):
         return grads, centered
 
     def stated(self, op, assumptions=None):
-        return self.assumes + ((LAYER_NORM_UNCORRELATED,) if op.attrs.get("norm_kind", "rms") == "layer" else ())
+        layer = op.attrs.get("norm_kind", "rms") == "layer"
+        return super().stated(op, assumptions) + ((LAYER_NORM_UNCORRELATED,) if layer else ())
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,

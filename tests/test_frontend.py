@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
+from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine.assumptions import ExactRank
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
@@ -107,6 +107,40 @@ def test_unbind_last_feature_axis_executes_exactly(dim):
             return x.unbind(dim)[0]
 
     trace(LastAxis, lambda _: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})
+
+
+class _SplitHeads(nn.Module):
+    def __init__(self, width, pieces=2, operation="chunk"):
+        super().__init__()
+        self.pieces, self.operation = pieces, operation
+        self.fused = nn.Linear(width, pieces * width)
+        self.heads = nn.ModuleList(nn.Linear(width, width) for _ in range(pieces))
+
+    def forward(self, x):
+        y = self.fused(x)
+        if self.operation == "chunk":
+            parts = y.chunk(self.pieces, -1)
+        elif self.operation == "split":
+            parts = y.split(y.shape[-1] // self.pieces, -1)
+        else:
+            parts = y.view(y.shape[0], self.pieces, -1).unbind(1)
+        return sum(head(part) for head, part in zip(self.heads, parts))
+
+
+def _split_rules(pieces, operation, batch):
+    traced = trace(lambda width: _SplitHeads(width, pieces, operation),
+                   lambda m: (torch.randn(batch, m.fused.in_features),), (8, 16), {"x": "BF"})
+    return format_table(parameterize(derive_for(traced.graph, ADAM), ADAM))
+
+
+@pytest.mark.parametrize("operation", ["chunk", "split", "unbind"])
+@pytest.mark.parametrize("pieces", [2, 3, 4])
+def test_split_of_a_batch_feature_input_traces_at_coincident_batch_sizes(operation, pieces):
+    """The slice reads the layout's feature axes, never a size match: the batch equals the base width, the piece
+    count or the piece size without changing the graph check or the derived rules."""
+    expected = _split_rules(pieces, operation, 13)
+    for batch in (pieces, 8, 16, 8 * pieces, 8 // pieces if 8 % pieces == 0 else 5):
+        assert _split_rules(pieces, operation, batch) == expected
 
 
 @pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split", "feature"])
@@ -1347,7 +1381,7 @@ class ParameterMath(nn.Module):
 
 def rules_for(build, example, layouts, free=None, check=True):
     t = trace(build, example, (32, 64), layouts, free, check=check)
-    d = derive(t.graph)
+    d = derive(t.graph, optimizer=ADAM)
     return t, d, parameterize(d, ADAM)
 
 
@@ -1780,7 +1814,7 @@ def test_parameter_only_math_is_explicit():
     traced = trace(lambda width: ParameterMath(width, "sqrt"), example, (16, 32), {"x": "BF"})
     assert "a" in traced.graph.params
     squared = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"})
-    assert "a" in squared.constant_parameter_maps
+    assert "a" in squared.graph.fixed_inits
     with pytest.raises(FrontendError, match=r"parameters \['a', 'b'\]"):
         trace(lambda width: ParameterMath(width, "sum"), example, (16, 32), {"x": "BF"})
 
@@ -2017,13 +2051,15 @@ def test_parameter_operations_are_classified_structurally(operation):
                    lambda m: (torch.randn(2, m.weight.shape[1]),),
                    (16, 32), {"x": "BF"})
     if operation in {"neg", "mul", "abs", "exp", "sigmoid", "softplus"}:
-        assert traced.constant_parameter_maps == {"weight"}
+        assert traced.graph.fixed_inits == {"weight"}
+        scales = derive_for(traced.graph, ADAM).params["weight"]
+        assert scales.sigma == Mono() and scales.mu.le(Mono())      # init pinned, step capped
         rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
         rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
         with pytest.raises(ValueError, match="value-changing map.*unit multiplier"):
             traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64})
     else:
-        assert not traced.constant_parameter_maps
+        assert not traced.graph.fixed_inits
 
 
 def test_indexed_parameter_row_executes_exactly():
@@ -2607,7 +2643,7 @@ def test_parameter_selector_must_scale_structurally():
 def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous):
     traced = trace(lambda width: ParameterOperation(width, operation, noncontiguous=noncontiguous),
                    lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
-    assert traced.constant_parameter_maps == {"weight"}
+    assert traced.graph.fixed_inits == {"weight"}
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
@@ -2615,7 +2651,7 @@ def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous
 def test_low_precision_regular_parameter_maps_are_probed_robustly(dtype, operation):
     traced = trace(lambda width: ParameterOperation(width, operation, dtype=dtype),
                    lambda m: (torch.ones(2, m.weight.shape[1], dtype=dtype),), (16, 32), {"x": "BF"})
-    assert traced.constant_parameter_maps == {"weight"}
+    assert traced.graph.fixed_inits == {"weight"}
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float64])
@@ -2628,7 +2664,7 @@ def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
         return model
 
     traced = trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
-    assert not traced.constant_parameter_maps
+    assert not traced.graph.fixed_inits
     assert set(traced.graph.params) == {"weight"}
 
 
@@ -2695,7 +2731,7 @@ def test_cast_probing_preserves_buffers_and_recorded_values(dtype, monkeypatch):
     # The buffer copy is a trace-probing fixture; the IR intentionally models the parameter use, not mutation.
     traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"},
                    check=False)  # GraphModel does not execute stateful buffer mutation.
-    assert not traced.constant_parameter_maps
+    assert not traced.graph.fixed_inits
     assert len(records) == 4          # two builds, each recorded at its dtype and in float64 (`_exact_record`)
     for model, before in models:
         assert torch.equal(model.buf, before)

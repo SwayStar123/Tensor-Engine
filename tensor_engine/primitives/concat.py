@@ -114,6 +114,11 @@ class Concat(Gather, Primitive):
     def local_along(self, op, dim, index):
         return dim != op.attrs.get("axis")          # the parts sit side by side along the concatenated axis only
 
+    def exchangeable_inputs(self, op):
+        """Feature parts of equal dims: permuting them permutes the output's features, which its rules read alike."""
+        alike = op.attrs["along"] == "features" and len({x.dims for x in op.inputs}) == 1
+        return tuple(range(len(op.inputs))) if alike else ()
+
     def invariance(self, op, out, copies):
         # along features a shift of one part, the same at every position, is one of the output; along positions not
         return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs)

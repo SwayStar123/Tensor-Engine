@@ -169,10 +169,15 @@ def test_a_trained_gain_keeps_the_norm_change_theta_1():
 
 # ----- the LP's negative dependencies ----------------------------------------------------------------------------------
 
-def test_a_forward_scale_read_negatively_takes_the_previous_solve():
+def test_a_forward_scale_read_negatively_is_held_and_a_trained_one_takes_the_previous_solve():
+    """A forward scale without an exact affine form read negatively stays its variable, held at one of its terms
+    (`_LPContext.held`); a trained scale read negatively takes the previous solve's."""
     ctx = _LPContext(Assumptions(), {"scores": -N})
     score, change = Affine.var(Var("F", "scores")), Affine.var(Var("Dshared", "scores"))
-    assert ctx.sound(change - score) == change + N
+    assert ctx.sound(change - score) == change - score
+    assert list(ctx.held) == [Var("F", "scores")] and not ctx.used_known
+    trained = Affine.var(Var("T", "scores"))
+    assert ctx.sound(change - trained) == change + N
     assert ctx.used_known
     assert ctx.sound(change + score) == change + score       # read positively: the upper bound is sound
     with pytest.raises(DerivationError, match="negatively"):
@@ -181,7 +186,8 @@ def test_a_forward_scale_read_negatively_takes_the_previous_solve():
 
 def test_a_saturation_in_the_lp_is_x_where_provable_else_the_exact_minimum():
     """min(x, cap) in the LP: x where every feasible point has x <= cap; else an auxiliary M below both with the case
-    split that M attains one (the stability disjunction), exact on every solved ray, Envelope constants included."""
+    split that M attains one (the stability disjunction), exact on every solved ray, Envelope constants included. A
+    divisor without an exact affine form is read at the previous solve's scale (not held: `_LPContext.saturate`)."""
     op = SimpleNamespace(output=SimpleNamespace(name="y"))
     gain, change = Affine.var(Var("sigma", "g")), Affine.var(Var("Dshared", "x"))
     x = Affine.var(Var("F", "x"))
@@ -189,7 +195,7 @@ def test_a_saturation_in_the_lp_is_x_where_provable_else_the_exact_minimum():
     assert at_unit.saturate(op, gain + change - x, gain) == gain + change and not at_unit.disjunctions
     vanishing = _LPContext(Assumptions(), {"x": mono_max([-N, -L])})       # x read at the previous solve's scale
     m = vanishing.saturate(op, gain + change - x, gain)
-    assert m == Affine.var(Var("M", "y:shared")) and vanishing.used_known
+    assert m == Affine.var(Var("M", "y:shared")) and vanishing.used_known and not vanishing.held
     (split,) = vanishing.disjunctions
     relative = gain + change + mono_min([N, L])
     assert set(split.alternatives) == {relative - m, gain - m}
@@ -565,9 +571,9 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
                      replace(claims.RMS_NORM_OUTPUT, unattained="an upper bound, for the test"))
     real, exact_reads = _LPContext._known_reads, []
 
-    def spy(self, expr):
+    def spy(self, expr, hold=True):
         exact_reads.extend(v.owner in self.divisors for v, c in expr.coeffs if c < 0 and v == Var("F", "n1"))
-        return real(self, expr)
+        return real(self, expr, hold)
     monkeypatch.setattr(_LPContext, "_known_reads", spy)
     divided = solve._build(graph(), solve.resolve_assumptions(graph(), Assumptions()), {}, set(), {}).divided
     assert exact_reads and all(exact_reads) and "n1" in divided

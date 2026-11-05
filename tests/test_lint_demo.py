@@ -79,19 +79,30 @@ ROUTER = MOE_LAYER + "mlp.gate.weight"
 # write, ~ k / N of an expert's, fades as experts^-1; normalised ones keep the router's selection, so it starves too
 RAW_EXPERTS = [("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")), ("starved", EXPERTS),
                *MOE_GAUGES, *QK_NORM_GAUGES]
-NORMALIZED_EXPERTS = [("starved", (*EXPERTS, ROUTER)), *MOE_GAUGES, *QK_NORM_GAUGES]
+# the routed write's fixed multiplier 1 where the derived one is L^-1 (the depth budget), carried by down_proj
+# (`rescaling.placements`); freeing the raw experts' fading write (k / N of an expert's) moves its init and change
+# apart: no rescaling, no placement
+ROUTE_PLACEMENT = ("gauge", (MOE_LAYER + "mlp.experts.down_proj",))
+ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
+NORMALIZED_EXPERTS = [("starved", (*EXPERTS, ROUTER)), *ROUTED_GAUGES, *QK_NORM_GAUGES]
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_vit": [VIT_DEAD, *VIT_GAUGES],
-    "hf_vit_fixed_heads": [VIT_DEAD,
-                           ("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")), *VIT_GAUGES],
+    # the fixed 1/sqrt(head dim) of a growing head carried by q_proj and k_proj, n^(-1/4) each as by the fused qkv
+    # below (`rescaling.placements`; derived: 1/head dim; their exchange split equally)
+    "hf_vit_fixed_heads": [VIT_DEAD, ("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")),
+                           *VIT_GAUGES[:2], ("gauge", tuple(VIT_LAYER + f"attention.{p}" for p in (
+                               "k_proj.weight", "q_proj.bias", "q_proj.weight"))), VIT_GAUGES[2]],
     "timm_vit": [TIMM_DEAD, *TIMM_GAUGES],
-    "timm_vit_fixed_heads": [TIMM_DEAD, ("vanishing", ("model.blocks.0.attn.qkv.weight",)), *TIMM_GAUGES],
+    # the same carried by the fused qkv (q and k by n^(-1/4) each) and, for v, by proj
+    "timm_vit_fixed_heads": [TIMM_DEAD, ("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_GAUGES[0],
+                             ("gauge", tuple(f"model.blocks.0.attn.{p}" for p in ("proj.weight", "qkv.bias",
+                                                                                  "qkv.weight"))), *TIMM_GAUGES[1:]],
     "hf_mixtral": [MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
         "input_layernorm.weight", "mlp.experts.down_proj",
-        *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), MOE_GAUGES[2]],
-    "hf_qwen3_moe": [*MOE_GAUGES, *QK_NORM_GAUGES],
-    "hf_olmoe": [OLMOE_PADDING, *MOE_GAUGES, *QK_NORM_GAUGES],
+        *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
+    "hf_qwen3_moe": [*ROUTED_GAUGES, *QK_NORM_GAUGES],
+    "hf_olmoe": [OLMOE_PADDING, *ROUTED_GAUGES, *QK_NORM_GAUGES],
     "hf_qwen3_moe_experts": RAW_EXPERTS,
     "hf_qwen3_moe_normalized_experts": NORMALIZED_EXPERTS,
     "hf_olmoe_experts": [OLMOE_PADDING, *RAW_EXPERTS],

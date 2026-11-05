@@ -12,7 +12,7 @@ import torch
 import torch.nn.functional as F
 
 from experiments.hf_transfer import derived_rules, pixels, read_cifar, split_indices
-from tensor_engine import ADAM, derive, trace
+from tensor_engine import ADAM, derive_for, trace
 from tensor_engine.model_zoo.hdit import HDiT
 
 VAL_IMAGES, TEST_IMAGES = 2500, 2500
@@ -95,6 +95,6 @@ def trace_hdit(bases=BASES):
 def hdit_engine(bases=BASES):
     """``(traced, derivation, rules)`` of the 4-axis trace under Adam; refuses as `hf_transfer.derived_rules`."""
     traced = trace_hdit(bases)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = derived_rules(derivation, ADAM)
     return traced, derivation, rules

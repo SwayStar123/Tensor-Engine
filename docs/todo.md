@@ -1111,7 +1111,38 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        - rope frequencies computed in forward from a literal pow base are checked at the traced head sizes only;
        - Lean: `gelu_tanh` has no claim of its own (reads ACT_LIPSCHITZ / ACT_BACKWARD like sin);
        - GroupNorm (a grouped `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit,
-         unit-scaling constants or Lipschitz bound.
+         unit-scaling constants or Lipschitz bound (all refuse). Batch statistics: the batch / duration rules are
+         stated at leading order in B (`batch-coupled statistics`); `LayerNorm uncorrelated coordinates` over-states
+         BatchNorm (its readers refuse); an l2 over the batch composes its derived batch exponents with the SDE
+         factors additively (not derived); B·T = 2 centred entries (zero gradient) is undetected; `lint`
+         liveness cannot execute BatchNorm1d over (B, F) (`[unchecked]`).
+       - Rule suspects (task 68) open:
+         - Muon / Shampoo over fused slices of unequal gradients: reported with the bracket [g_i/g_D, own step]; the
+           share needs a lower bound on the dominant slice's gradient rank and conditioning (ranks are only upper
+           bounds). SOAP, Dual, Grafted, blocked Shampoo, Shampoo2 and most wrappers declare no `RowBlocks` (refused
+           when unequal), and so does unit-row Muon (fixed-K Newton-Schulz: mHC's coefficient projection).
+         - Dual and HyperP's per-matrix sphere declare no row-block share (mHC's coefficient projection reports
+           under both): Dual could read Orthogonal's entry (SPANNED); a per-matrix sphere rescales every slice by one
+           scalar, so the inner step's share may hold (measure first).
+         - A sliced shared parameter (packed MHA in_proj) is stated unchecked, not split per use.
+         - The erasure is read factor-wise (β and ‖k‖ each Θ(1), stated in `effective memory`), not as β‖k‖².
+         - Saturations and trained-scale negative reads still read the previous solve (exact costs a case split per
+           stream tensor); `canonical_ops` ties with equal regime reads and reads fall back to operand order (a gauge
+           where tested, not proved).
+         - Placements leave returned extra outputs unconstrained (named only); lint re-derives once per held tied use.
+         - Conflicts are computed per infeasible ray (stacked fused qkv without o: 25 filters, ~33 s, 2 distinct).
+         - `liveness.executed` gives a BF input's position slot seq extent (probe 12b `[unchecked]`).
+         - The previous-solve fixed point is stated per result (`previous solve fixed point`); show it maximal and
+           start-independent to drop the statement.
+         - Exchange ties are split at their midpoint by probing every depth level (derive_for on hdit 3.0 → 6.5 s):
+           detect them from the main solve's duals instead. Exchanges are checked only at the final coupled solves,
+           resting on an exchange moving no stream (asserted). Automorphic ties take the
+           symmetric point; only pairwise parameter swaps are searched (mirrored branches are stated selections), and
+           tie groups past 4 members (24 orders) are stated unchecked.
+           Exchangeability is a per-primitive declaration checked against the rules by a test (lerp is read alike
+           only at an O(1) weight).
+         - RoPE's rotate-half slices make Llama's wq / wk sliced, unsplittable parameters ('row-block step unchecked'
+           under Adam): decide whether a slice read only by a rotation is a row slice.
        Value ops on float-cast integer ids (`torch.tanh(ids.float())`, `ids.float() + 1`) crash or reject imprecisely;
        only layout ops reject them exactly: classify them once, which needs the list of ops that take ids.
        FX folds a float table computed in `forward` from Python values to a float32 constant, which the float64 check

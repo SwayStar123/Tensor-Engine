@@ -24,6 +24,8 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.rescaling import LAYER, STREAM, gauges
 from tensor_engine.roles import blocks
 from tensor_engine.rules import _present, aligned_gain
+from tensor_engine import solve
+from tensor_engine.errors import CaseSplitLimitError
 from tensor_engine.solve import evaluate
 from tests.patching import patch_depth_coherence
 from tests.test_liveness import (FUSED, MARGIN, at_point, built, cancelled, fused_attention_graph,
@@ -584,7 +586,11 @@ def test_traced_fused_key_bias_slice_is_dead(bias):
         ("vanishing", ("qkv.weight",), "attend 'scaled_dot_product_attention' reads its head-specific score part "
                                        "'scaled_dot_product_attention_scores' below its trained scale"),   # 2 heads
         ("gauge", ("embed.weight", "qkv.weight"), "the loss is invariant to rescaling embed.weight by c, qkv.weight by "
-                                                  "c^-1")]
+                                                  "c^-1"),
+        # SDPA's fixed 1/sqrt(head dim) where the derived one is 1/head dim: q and k carry n^(-1/4) each, the head v's
+        ("gauge", ("head.weight", *(("qkv.bias",) if bias else ()), "qkv.weight"),
+         "fixed multipliers 'scaled_dot_product_attention_scores' = n^(-1/2) (derived n^-1) carried by qkv.weight by "
+         f"n^(-1/4), {'qkv.bias by n^(-1/4), ' if bias else ''}head.weight by n^(1/4), rules included")]
     if not bias:
         return
     torch.manual_seed(0)
@@ -883,3 +889,31 @@ def test_fixed_position_table_runs_at_its_traced_length():
     assert gauge.kind == "gauge" and gauge.params == ("cls", "head.weight", "pos")
     assert gauge.reason == "the loss is invariant to rescaling cls by c, head.weight by c^-1, pos by c"
     assert_directions_hold(traced, PositionTable(8), (torch.randn(2, 3, 8, dtype=torch.float64),))
+
+
+def test_a_stated_order_selection_is_a_finding_naming_its_parameters():
+    """A relu-separated tie no rescaling or automorphism relates is reported as a selection on U and W; the symmetric
+    tie (an automorphism) is not a finding."""
+    from tests.test_op_order import pair
+    (found,) = [f for f in lint(pair("contract", coupled=True, relu=True), ADAM) if f.kind == "selection"]
+    assert found.params == ("U", "W") and found.reason.startswith("order selection: U, W: ")
+    assert [a.name for a in found.assumes] == ["order selection"]
+    symmetric = lint(pair("contract", coupled=True), ADAM)
+    assert not [f for f in symmetric if f.kind == "selection" or any(
+        a.name in (solve.ORDER_SELECTION, solve.ORDER_UNCHECKED, solve.SYMMETRIC_POINT) for a in f.assumes)]
+
+
+def test_an_order_the_probe_cannot_check_is_an_unchecked_finding(monkeypatch):
+    """A probe that raises `OrderUnchecked` leaves the tie stated unchecked: reported on U and W."""
+    from tests.test_op_order import pair
+    real = solve._solve_axis
+
+    def budgeted(*args, **kwargs):
+        if solve.probing.get():
+            raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(solve, "_solve_axis", budgeted)
+    (found,) = [f for f in lint(pair("contract"), ADAM) if f.kind == "unchecked"]
+    assert found.params == ("U", "W") and "order choice unchecked: U, W: " in found.reason
+    assert "case split" in found.reason

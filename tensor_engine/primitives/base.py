@@ -62,8 +62,8 @@ from typing import TYPE_CHECKING, Any, Mapping, NamedTuple
 
 from .. import lineage, rules
 from ..rulelang import semantics
-from ..assumptions import (LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING, Coherence, GradientScale,
-                           Stated)
+from ..assumptions import (BATCH_COUPLED_STATISTICS, LOADED_TABLE_ENTRIES, SHIFTED_ZEROS, TRAINED_GAIN_READING,
+                           Coherence, GradientScale, Stated)
 from ..capture import Law
 from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, mono_max, mono_min
@@ -129,7 +129,8 @@ class RegimeRead:
     parameter, read at its init scale (its grown size if zero-init). Read by a rule set's `Regime` or, for a variant's declared
     reads, as a diagnostic only (``ratio_of``: that tensor's init scale relative to its trained scale, reported apart
     from derivation failures if ``diagnostic``). ``divisor`` marks a reciprocal read even when that rule's change term
-    is inactive on the current graph."""
+    is inactive on the current graph. ``desideratum`` makes a non-saturating read a nondegeneracy desideratum (its
+    upper bound, if any, is a requirement of the rule's own)."""
     input_index: int | None
     what: str
     saturates: bool = True
@@ -138,6 +139,7 @@ class RegimeRead:
     ratio_of: Tensor | None = None
     diagnostic: bool = False
     divisor: bool = False
+    desideratum: bool = False
 
 
 def _stored_transposed(op: Op) -> bool:
@@ -384,9 +386,9 @@ class Primitive:
         """Reject an op whose concrete feature dimensions violate its execution contract."""
 
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
-        """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes``, or fewer or more when
-        they depend on the op's attributes (a variant of the kind)."""
-        return self.assumes
+        """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes`` and `coupled_examples`,
+        or fewer or more when they depend on the op's attributes (a variant of the kind)."""
+        return self.assumes + coupled_examples(op)
 
     def base_counts(self, op: Op, graph) -> tuple:
         """The counts its rules pass to claims (`crossover.BaseCount`), with their values at the trace's base build
@@ -559,6 +561,11 @@ class Primitive:
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
         `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
+        return ()
+
+    def exchangeable_inputs(self, op: Op) -> tuple[int, ...]:
+        """Operand slots any permutation of which leaves the op, as its rules read it, unchanged
+        (`Graph.automorphism`)."""
         return ()
 
     def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
@@ -954,6 +961,14 @@ class Primitive:
         conformance test runs every primitive's case (a new primitive is measured automatically) and the
         positivity bookkeeping instruments its graph."""
         return None
+
+
+def coupled_examples(op: Op) -> tuple[Stated, ...]:
+    """`BATCH_COUPLED_STATISTICS` where an attribute of ``op`` reduces over the batch (`Reduction.couples_examples`):
+    the only way an op reads other examples (the graph has no batch dim to contract)."""
+    from ..graph import Reduction           # graph imports the primitives
+    coupled = any(isinstance(v, Reduction) and v.couples_examples for v in op.attrs.values())
+    return (BATCH_COUPLED_STATISTICS,) if coupled else ()
 
 
 def undeclared(kind: str, sums: str):

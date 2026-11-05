@@ -6,6 +6,14 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-04)
 
+One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
+an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
+bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure is derived Θ(1). A tied head's n^-1 in
+the final norm gain is a placement lint reports; derivations follow a structural op order, and a tie only the
+operand walk ranks is split at its exchange's midpoint, or stated where no rescaling relates the orders. A
+value-mapped parameter keeps its traced constant. BatchNorm's batch rules hold at leading order in B (stated).
+([log](findings_log.md))
+
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
 effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
 
@@ -469,6 +477,13 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [An exchange tie is split at its midpoint, not by operand spelling](findings_log.md#2026-11-05--an-exchange-tie-is-split-at-its-midpoint-not-by-operand-spelling)
+- [Three standard errors from four seed sets is a 94% band](findings_log.md#2026-11-05--three-standard-errors-from-four-seed-sets-is-a-94-band)
+- [A fused projection's one exponent is maximal only where an exchange reconciles its slices](findings_log.md#2026-11-04--a-fused-projections-one-exponent-is-maximal-only-where-an-exchange-reconciles-its-slices)
+- [The delta rule's readout-like v is a q↔v gauge point, and its erasure is derived](findings_log.md#2026-11-04--the-delta-rules-readout-like-v-is-a-qv-gauge-point-and-its-erasure-is-derived)
+- [A tied head's n^-1 in the final norm gain is an exact placement](findings_log.md#2026-11-04--a-tied-heads-n-1-in-the-final-norm-gain-is-an-exact-placement)
+- [A parameter read through a value map keeps its traced constant](findings_log.md#2026-11-04--a-parameter-read-through-a-value-map-keeps-its-traced-constant)
+- [BatchNorm's batch rules hold at leading order in B](findings_log.md#2026-11-04--batchnorms-batch-rules-hold-at-leading-order-in-b)
 - [The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence](findings_log.md#2026-11-05--the-absint-law-and-sources-components-entry-fourth-moments-false-convexity-bounds-and-lineage-is-not-dependence)
 - [The lag lift moves a crossover as derived; drifting inputs lift the input-set cap; Muon's L_2 can fall below 1](findings_log.md#2026-11-05--the-lag-lift-moves-a-crossover-as-derived-drifting-inputs-lift-the-input-set-cap-muons-l_2-can-fall-below-1)
 - [The momentum lift of a counted rank is one formula; Muon's grows with the horizon, Shampoo's does not](findings_log.md#2026-11-04--the-momentum-lift-of-a-counted-rank-is-one-formula-muons-grows-with-the-horizon-shampoos-does-not)

@@ -1,11 +1,11 @@
 """Does the derivation's answer follow from the constraints, or did the priority order pick it?
 
-`solve._solve_axis` maximises the objective variables (sigma, mu, alpha and stream changes, in graph order, "upstream
-first") one after another subject to the stability rows. Each such lexicographic solve is analysed over its feasible set
-S: the rows, and the desiderata (`desiderata.Desideratum`: each a disjunction, relaxed by the level x* is held to,
-`solver_certificates.Certificate`). The solve analysed is the one `derive` returned: where it enforced the desiderata
-(`Derivation.enforced`) x* is the maximum over the union they make, which `lex` proves (a case split) and the rows alone do
-not.
+`solve._solve_axis` maximises the objective variables (sigma, mu, alpha and stream changes, in canonical op order,
+"upstream first") one after another subject to the stability rows. Each such lexicographic solve is analysed over its
+feasible set S: the rows, and the desiderata (`desiderata.Desideratum`: each a disjunction, relaxed by the level x* is
+held to, `solver_certificates.Certificate`). The solve analysed is the one `derive` returned: where it enforced the
+desiderata (`Derivation.enforced`) x* is the maximum over the union they make, which `lex` proves (a case split) and the
+rows alone do not.
 
 (0) Maximality. x* is the lexicographic maximum over S in the engine's order: one bound per objective, a proof tree
     (multipliers at the leaves, Farkas certificates at empty cases, a case split over a disjunction's alternatives).

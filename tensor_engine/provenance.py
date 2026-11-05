@@ -580,7 +580,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
     found, stated, given, rotated = [], [], [], []
-    for op in graph.ops:
+    for op in graph.canonical_ops():
         dependence = of(op).dependence(op)
         coherent = {i for c in prov.contractions if c.coherent and c.op == op.output.name for i in c.operands}
         averaged = dependence.averaged if dependence.weights is None or dependence.weights in prov.zero else None

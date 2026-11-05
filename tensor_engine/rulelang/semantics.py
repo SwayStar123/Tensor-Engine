@@ -536,8 +536,11 @@ def regime_reads(rs: RuleSet, op) -> tuple:
                lambda: recorder.factor(op))
     for effect in effects:
         evaluate(effect, env)
-    divisors = {(_regime_input(n, op), n.what) for n in walk(rs.forward) if isinstance(n, Regime) and n.divisor}
-    return tuple(RegimeRead(*read, divisor=read[:2] in divisors) for read in recorder.reads)
+    marked = [(n, (_regime_input(n, op), n.what)) for n in walk(rs.forward) if isinstance(n, Regime)]
+    divisors = {key for n, key in marked if n.divisor}
+    desiderata = {key for n, key in marked if n.desideratum}
+    return tuple(RegimeRead(*read, divisor=read[:2] in divisors, desideratum=read[:2] in desiderata)
+                 for read in recorder.reads)
 
 
 def forward(rs: RuleSet, op, xs: list, p, ctx) -> list:

@@ -27,6 +27,9 @@ class Add(Primitive):
     def position_map(self, op):
         return POSITION_WISE
 
+    def exchangeable_inputs(self, op):
+        return (0, 1)           # a + b = b + a
+
     @staticmethod
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
         graph._same(a, b)

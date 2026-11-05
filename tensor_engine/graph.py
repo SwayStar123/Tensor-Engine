@@ -16,8 +16,10 @@ can be declared *free* with ``graph.scale(x)``; the engine then derives them.
 from __future__ import annotations
 
 import copy
+import itertools
 import math
-from dataclasses import dataclass, field, replace
+import weakref
+from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from typing import Any, Union
 
@@ -153,6 +155,11 @@ class Reduction:
             result = result + (extent.size if isinstance(extent, Dim) else extent.scale)
         return result
 
+    @property
+    def couples_examples(self) -> bool:
+        """Whether a statistic sums over the batch (`sde.B`), so each example's output reads the others."""
+        return any(isinstance(extent, Count) and "batch" in extent.scale.axes for extent in self.extents)
+
     def mapped(self, scale) -> "Reduction":
         return replace(self, extents=tuple(replace(e, scale=scale(e.scale)) if isinstance(e, Count) else e
                                            for e in self.extents))
@@ -287,6 +294,12 @@ class Op:
         """The scaling axes a free multiplier may depend on (None: all of them)."""
         return self.attrs.get("free_axes")
 
+    @property
+    def value_mapped(self) -> bool:
+        """It reads its parameter through a value-changing map (e.g. exp, 1 + w; the ``parameter_map`` attr)."""
+        mapped = self.attrs.get("parameter_map")
+        return mapped is not None and mapped.value_changing
+
 
 # Elementwise nonlinearities by scale class (`activations.ACTIVATIONS`). Homogeneous ones pass any scale
 # through; the others only behave as intended (neither saturated nor linearised) at O(1) inputs.
@@ -303,6 +316,9 @@ def along_scale(m: Mono, rates: dict[str, Fraction], axis: str = "t") -> Mono:
     """A scale along a direction in which the given axes grow together at these rates, as the single axis ``axis``
     (`Graph.along`; also for exponent-valued settings outside the graph, e.g. `Assumptions.update_ranks`)."""
     return Mono.of(**{axis: m.at(rates)})
+
+
+_CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `Graph.canonical_classes`)
 
 
 class Graph:
@@ -566,6 +582,131 @@ class Graph:
                   *(v.size for op in self.ops for v in op.attrs.values() if isinstance(v, Reduction)),
                   *(scale for _, scale in self.position_extents.values() if scale is not None)]
         return {axis for scale in scales for axis in scale.axes}
+
+    @property
+    def fixed_inits(self) -> set[str]:
+        """Parameters some use reads through a value-changing map (`Op.value_mapped`): their init is held at one."""
+        return {op.param.name for op in self.ops if op.param is not None and op.value_mapped}
+
+    def canonical_ops(self) -> list[Op]:
+        """`canonical_classes`, flattened."""
+        return [op for level in self.canonical_classes() for tied in level for op in tied]
+
+    def canonical_classes(self) -> list[list[list[Op]]]:
+        """The ops in a topological order, grouped by depth (longest path from the graph's inputs), then within a depth
+        (no op upstream of another) by a structural key: the one whose scale more regime reads need first, then the one
+        read more (`_scale_reads`), so a scale a read would vanish without, or read twice, is not sacrificed to a
+        sibling. Ops sharing a key (a tie class) are ordered by a post-order walk from the loss, then returned, then
+        unread tensors (deepest first, then the graph's insertion order) through each op's operands in order: a
+        spelling, which `solve._order_choices` checks decides nothing. Cached on the graph's whole content (ops, their
+        wiring, names, dims, attributes, pair counts and parameter declarations; the loss, returned and unit-scale
+        tensors; the depth ties): ops are mutated in place."""
+        key = (tuple((id(op), op.kind, op.output.name, op.output.dims, tuple((id(t), t.dims) for t in op.inputs),
+                      repr(op.param), repr(op.attrs), repr(op.own_pairs)) for op in self.ops),
+               tuple(map(id, self.loss_inputs)), tuple(map(id, self.return_inputs)), tuple(map(id, self.unit_tensors)),
+               tuple(sorted(self.depth_tied)))
+        cached = _CANONICAL.get(self)
+        if cached is None or cached[0] != key:
+            cached = _CANONICAL[self] = key, self._classes()
+        return [[list(tied) for tied in level] for level in cached[1]]
+
+    def _classes(self) -> list[list[list[Op]]]:
+        """`canonical_classes`, computed."""
+        depth: dict[int, int] = {}
+        for op in self.ops:
+            depth[id(op)] = 1 + max((depth[id(t.producer)] for t in op.inputs if t.producer is not None), default=0)
+        reads = self._scale_reads()
+        shared: dict[str, frozenset] = {}
+        for op in self.ops:
+            if op.param is not None:
+                shared[op.param.name] = shared.get(op.param.name, frozenset()) | reads[id(op.output)]
+        found = {id(op): reads[id(op.output)] if op.param is None else shared[op.param.name] for op in self.ops}
+        count = {key: (sum(regime for *_, regime in found[key]), len(found[key])) for key in found}
+        read = {id(t) for op in self.ops for t in op.inputs}
+        unread = sorted((op.output for op in self.ops if id(op.output) not in read),
+                        key=lambda t: -depth[id(t.producer)])
+        walk: dict[int, int] = {}
+        for root in (*self.loss_inputs, *self.return_inputs, *unread):
+            todo = [(root, False)]
+            while todo:
+                t, done = todo.pop()
+                op = t.producer
+                if op is None or id(op) in walk:
+                    continue
+                if done:
+                    walk[id(op)] = len(walk)
+                    continue
+                todo.append((t, True))
+                todo.extend((x, False) for x in reversed(op.inputs))
+        key = {id(op): (depth[id(op)], -count[id(op)][0], -count[id(op)][1]) for op in self.ops}
+        ordered = sorted(self.ops, key=lambda op: (key[id(op)], walk[id(op)]))
+        return [[list(tied) for _, tied in itertools.groupby(level, key=lambda op: key[id(op)])]
+                for _, level in itertools.groupby(ordered, key=lambda op: depth[id(op)])]
+
+    def automorphism(self, mapping: dict[str, str]) -> dict[str, str] | None:
+        """The graph's automorphism renaming the parameters by ``mapping`` (a permutation of some of them; the rest
+        fixed), as a map of parameter and tensor names, or None if there is none: an op bijection preserving kinds,
+        attributes, parameter declarations and wiring, up to the operands an op's rules read alike
+        (`Primitive.exchangeable_inputs`), that fixes the graph's inputs, its loss, returned and unit-scale tensors and
+        its depth-tied parameters, and renames a name a tensor and a parameter share alike. What the derivation reads
+        beside the graph (the optimizer, given inits) is the caller's to check (`solve._order_choices`)."""
+        from .primitives import of
+        if any(any(getattr(self.params[a], f.name) != getattr(self.params[b], f.name) for f in fields(Param)
+                   if f.name != "name") for a, b in mapping.items()):
+            return None
+        if {mapping.get(name, name) for name in self.depth_tied} != self.depth_tied:
+            return None
+        image = {id(t): t for t in self.tensors.values() if t.producer is None}
+        free = list(self.ops)
+        for op in self.ops:
+            inputs = [image[id(t)] for t in op.inputs]
+            name = None if op.param is None else mapping.get(op.param.name, op.param.name)
+            slots = of(op).exchangeable_inputs(op)
+
+            def wired(other: Op) -> bool:
+                fixed = [i for i in range(len(inputs)) if i not in slots]
+                return (len(other.inputs) == len(inputs) and all(other.inputs[i] is inputs[i] for i in fixed)
+                        and sorted(id(other.inputs[i]) for i in slots) == sorted(id(inputs[i]) for i in slots))
+            match = next((o for o in free if o.kind == op.kind and o.attrs == op.attrs
+                          and (o.param.name if o.param is not None else None) == name and wired(o)), None)
+            if match is None:
+                return None
+            free.remove(match)
+            image[id(op.output)] = match.output
+        if not all(sorted(id(image[id(t)]) for t in ends) == sorted(id(t) for t in ends)
+                   for ends in (self.loss_inputs, self.return_inputs, self.unit_tensors)):
+            return None
+        names = {t.name: image.get(id(t), t).name for t in self.tensors.values()}
+        if any(names.get(a, b) != b for a, b in mapping.items()):
+            return None         # a tensor named as a parameter but renamed otherwise: no one map of names
+        return {**names, **mapping}
+
+    def _scale_reads(self) -> dict[int, frozenset]:
+        """By tensor id, the reads of its scale, each (op id, operand, is a regime read): the operands its rule set
+        reads against an O(1) reference (a `Regime`; declared diagnostic reads are never applied), every operand of an
+        op that does not carry it, and the loss / returned tensors. A single-input op carries its input's scale where its
+        `Primitive.rescaling` scales the output as a positive power of that input (a multiplier, reshape, homogeneous
+        act, linear map); the default, every slot pinned, carries nothing."""
+        from .primitives import of
+        from .rulelang import semantics
+        ends = {id(t) for t in (*self.loss_inputs, *self.return_inputs)}
+        consumers: dict[int, list[tuple[Op, int]]] = {}
+        for op in self.ops:
+            for i, t in enumerate(op.inputs):
+                consumers.setdefault(id(t), []).append((op, i))
+        reads: dict[int, frozenset] = {}
+        for op in reversed(self.ops):
+            found = {(id(op.output), None, False)} if id(op.output) in ends else set()
+            for c, i in consumers.get(id(op.output), ()):
+                p = of(c)
+                regime = p.rule_set is not None and any(r.input_index == i
+                                                        for r in semantics.regime_reads(p.rule_set, c))
+                rescaling = p.rescaling(c)
+                carries = (len(c.inputs) == 1 and not regime and rescaling.degrees.get(0, 0) > 0
+                           and not any(tie.get(0) for tie in rescaling.ties))
+                found |= reads[id(c.output)] if carries else {(id(c), i, regime)}
+            reads[id(op.output)] = frozenset(found)
+        return reads
 
     @property
     def free_scales(self) -> list[Op]:

@@ -1,4 +1,19 @@
 # Done
+- **Task 68 review fixes (2026-11-05).** Operand spelling no longer decides rules: an exact-exchange tie is split at
+  its midpoint, any other walk-decided tie stated as a selection. `parameterize` refuses a derivation whose row-block
+  steps are not its optimizer's. A previous-solve fixed point and capped proof searches are stated per result.
+  Slope tests use Student-t bands with run-time detector power ≥ 0.99; BatchNorm's finite-width miss is the derived
+  W₀dh term. Refused placement re-derivations are `unchecked`; tied-use choices are capped. An automorphic tie no
+  rescaling relates takes the symmetric point (`Graph.automorphic`, `Primitive.exchangeable_inputs`); remaining
+  selections reach each rule's `assumes`; exhausted probes are stated unchecked; placement amounts are pinned.
+- **Probe's suspect rules (task 68, 2026-11-04).** `parts`: a fused slice below its maximum is `NotMaximal`; row-block
+  shares per transform (`calculus.RowBlocks`), eps at the smallest slice. `DeltaRule.rescaling`, its trained
+  contraction, key step and enforced erasure reads; forward divisors read negatively held at their terms. Value-mapped
+  parameters pinned (`Graph.fixed_inits`). Lint reports fixed-multiplier placements (`rescaling.placements`).
+  Derivations follow `Graph.canonical_ops` (exact op-order invariance). `batch-coupled statistics` stated.
+  `module_conformance` holds BatchNorm's mode and lists lowering internals; (B, F) feature slices execute; minimal
+  conflicts learn cores. `tests/slope_null.py` Frontier replica issue pins are generated from the graph (mHC
+  projections); split copies keep parameter and tensor names apart (findings 2026-11-04).
 - **Law and sources in the AbsInt certificate (task 71, 2026-11-05).** Certificates carry an entry fourth moment, a
   Gaussian-scale-mixture ratio, entry measurability and source sets, propagated by per-kind rules; own draws come
   from a table generated from the primitives, must be fresh, and are checked against the engine's lineage on the

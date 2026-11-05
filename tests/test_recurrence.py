@@ -21,6 +21,7 @@ from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, para
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
 from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.solve import ORDER_SELECTION
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
@@ -55,7 +56,8 @@ def _inputs(B=2, T=7, H=3, dk=5, dv=4, decay="channel", beta=True, seed=0):
 def _transition(a, b, k, erase):
     """A_t = (I - e beta k k^T) Diag(alpha) as a matrix (float64)."""
     dk = k.shape[0]
-    alpha = torch.ones(dk, dtype=DT) if a is None else (a.double() if a.dim() else a.double() * torch.ones(dk, dtype=DT))
+    alpha = torch.ones(dk, dtype=DT) if a is None else (
+        a.double() if a.dim() else a.double() * torch.ones(dk, dtype=DT))
     beta = 1.0 if b is None else float(b)
     erase_term = beta * torch.outer(k.double(), k.double()) if erase else torch.zeros(dk, dk, dtype=DT)
     return (torch.eye(dk, dtype=DT) - erase_term) @ torch.diag(alpha)
@@ -258,7 +260,8 @@ def test_bounded_decay_gap_survives_the_delta_rule_float32_cast(dtype, value):
     output = delta_rule(x, x, x, decay, erase=False)
     cap = 1.0 - DECAY_FLOAT32_GAP
     assert torch.all(decay.float() <= cap)
-    assert output[0, 1, 0, 0] == 1.0 + decay.float()[0, 1, 0, 0]
+    scan = torch.promote_types(dtype, torch.float32)        # the scan runs in at least float32, returns v's dtype
+    assert output[0, 1, 0, 0] == (1.0 + decay.to(scan)[0, 1, 0, 0]).to(x.dtype)
     assert output[0, 1, 0, 0] <= 1.0 + cap
 
 
@@ -374,11 +377,13 @@ def test_decay_approaching_one_has_growing_effective_memory():
 def test_erasure_requires_beta_k_squared_bounded():
     """Without the key's L2 norm the erasing delta rule needs beta ||k||^2 = O(1) (claims.DELTA_RULE_CONTRACTION): the
     engine shrinks the key projection to keys of entries dk^-1/2, and a free key multiplier is derived as dk^-1/2,
-    the L2-normalisation scale; plain linear attention (no erasure) has no such requirement."""
+    the L2-normalisation scale; plain linear attention (no erasure) has no such requirement: its key takes the query's
+    rule (their exchange split equally)."""
     r = parameterize(derive_for(_kda_graph(l2=False), ADAM), ADAM)
-    assert r["W_k"].init_std == n(-1) and r["W_q"].init_std == n("-1/2")
+    assert r["W_k"].init_std == n(-1) and r["W_q"].init_std.get("width") > -1
     assert derive_for(_kda_graph(l2=False, free_key_scale=True), ADAM).factors["k_scale"] == n("-1/2")
-    assert parameterize(derive_for(_kda_graph(l2=False, erase=False), ADAM), ADAM)["W_k"].init_std == n("-1/2")
+    plain = parameterize(derive_for(_kda_graph(l2=False, erase=False), ADAM), ADAM)
+    assert plain["W_k"].init_std == plain["W_q"].init_std
 
 
 def test_only_an_erasing_delta_rule_states_path_noncancellation():
@@ -466,19 +471,27 @@ def test_fixed_memory_is_length_independent():
 
 
 def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms():
-    """The one model the desiderata change in this family is the inconsistent one: a memory declared growing with the
-    sequence length (`memory=seq`) next to a decay gate, which keeps it bounded. Under the pure order the gate is lazy;
-    with the desiderata the gate must learn and the values pay another 1/seq (W_v sigma seq^-2). Measured along the sequence
-    length (3 seeds), neither derivation conforms (the read decays like seq^-1 where both state seq^-1/2 or seq^-3/2): the
-    models to measure are the consistent ones above (`_sequence_checks`), whose derivations the desiderata leave unchanged."""
+    """The inconsistent model of this family: a memory declared growing with the sequence length (`memory=seq`) next to
+    a decay gate, which keeps it bounded. The values pay another 1/seq (W_v sigma seq^-2) and the gate learns: the
+    desiderata's point. W_v at its own maximum (seq^-1, as maximised first) leaves the gate W_decay seq^-1, lazy and
+    read degenerate by its act, which non-laziness and nondegeneracy each exclude. Without them only the read-count
+    tie-break (the gate's act reads W_decay against O(1), nothing reads W_v so) picks the point: a stated selection.
+    Measured along the sequence length (3 seeds), the derivation does not conform (the read decays like seq^-1 where
+    it states seq^-3/2): the models to measure are the consistent ones above (`_sequence_checks`)."""
     # own inputs: values and gates of the scores' input meet them at each position, a coherent read pinned below
     graph = _sequence_graph(Mono.of(seq=1), False, own_inputs=True)
     pure = derive_for(graph, ADAM, Assumptions(desiderata=()))
     default = derive_for(graph, ADAM)
-    assert pure.params["W_v"].sigma.get("seq") == -1 and default.params["W_v"].sigma.get("seq") == -2
-    for assumptions in (Assumptions(desiderata=()), Assumptions()):
-        checks = conformance(graph, ADAM, "seq", assumptions=assumptions, **SEQUENCE_KWARGS)
-        assert max(abs(c.error) for c in checks) > 0.8 and len([c for c in checks if abs(c.error) > 0.25]) >= 15
+    assert pure.params == default.params and default.params["W_v"].sigma.get("seq") == -2 and not default.lazy()
+    assert [s for s in pure.stated if s.name == ORDER_SELECTION and "W_v" in s.statement.split(":")[0]]
+    for desideratum in ("non_lazy", "nondegenerate"):
+        alone = derive_for(graph, ADAM, Assumptions(desiderata=(desideratum,)))
+        assert alone.params == default.params and not any(s.name == ORDER_SELECTION for s in alone.stated)
+    first = derive_for(graph, ADAM, Assumptions(desiderata=()), init={"W_v": Mono.of(seq=-1)})
+    assert set(first.lazy()) == {"decay"} and first.params["W_decay"].sigma.get("seq") == -1
+    assert any(issue.startswith("degenerate: act decay reads its input W_decay") for issue in first.issues)
+    checks = conformance(graph, ADAM, "seq", **SEQUENCE_KWARGS)
+    assert max(abs(c.error) for c in checks) > 0.8 and len([c for c in checks if abs(c.error) > 0.25]) >= 15
 
 
 def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():

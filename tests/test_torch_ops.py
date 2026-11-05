@@ -140,9 +140,9 @@ def test_a_channel_axis_is_a_layer_norm_over_every_other_axis():
     x = torch.randn(4, 3, 5, dtype=torch.float64)
     torch.testing.assert_close(torch_ops.norm(x, (0, 2), kind="layer", eps=1e-5, channel_axis=1),
                                F.batch_norm(x, None, None, training=True, eps=1e-5))
-    for kind, dims in (("rms", (0, 2)), ("layer", (0,))):
-        with pytest.raises(ValueError, match="a channel axis is a layer norm's over every other axis"):
-            torch_ops.norm(x, dims, kind=kind, channel_axis=1)
+    for kind, dims, split in (("rms", (0, 2), None), ("layer", (0,), None), ("layer", (0, 2), (2, 5))):
+        with pytest.raises(ValueError, match="an unreduced channel axis is an ungrouped layer norm's over every other"):
+            torch_ops.norm(x, dims, kind=kind, channel_axis=1, split=split)
 
 
 def test_reduction_counts_follow_a_scaled_graph():

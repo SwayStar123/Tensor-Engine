@@ -3,7 +3,8 @@ bounded activation's knee, a softmax's temperature, a norm's eps) is linear in t
 trained scale, init or change per step, times the op's gain) vanishes. Each such read is reported with a ray where it
 vanishes, as an issue naming the op, unless its declaration selects the diagnostic channel. Reads Theta(1) in training
 (also ones vanishing only at init) and scale-free ops (relu) are not reported. Only saturating reads through attained
-claims are enforced (`Read.enforced`).
+claims are enforced (`Read.enforced`), and non-saturating ones a primitive marks a desideratum (the delta rule's
+erasure).
 """
 from __future__ import annotations
 
@@ -258,19 +259,22 @@ def _softmax_graph() -> Graph:
     return g
 
 
-@pytest.mark.parametrize("kind, graph, whats, saturates", [
-    ("act", lambda: _act_on("gelu", ONE), ("input",), True),
-    ("norm", lambda: _norm_on(ONE), ("input",), False),
-    ("softmax", _softmax_graph, ("input",), True),
-    ("pool", lambda: PRIMITIVES["pool"].conformance_case().graph(), ("logits", "positional bias"), True),
-    ("sink_softmax", lambda: PRIMITIVES["sink_softmax"].conformance_case().graph(), ("input", "sink logit"), True),
-    ("delta_rule", lambda: PRIMITIVES["delta_rule"].conformance_case().graph(), ("decay",), True),
-    ("sinkhorn", lambda: PRIMITIVES["sinkhorn"].conformance_case().graph(), ("input",), True),
+@pytest.mark.parametrize("kind, graph, reads", [     # reads: (what, saturates, enforced)
+    ("act", lambda: _act_on("gelu", ONE), (("input", True, True),)),
+    ("norm", lambda: _norm_on(ONE), (("input", False, False),)),
+    ("softmax", _softmax_graph, (("input", True, True),)),
+    ("pool", lambda: PRIMITIVES["pool"].conformance_case().graph(),
+     (("logits", True, True), ("positional bias", True, True))),
+    ("sink_softmax", lambda: PRIMITIVES["sink_softmax"].conformance_case().graph(),
+     (("input", True, True), ("sink logit", True, True))),
+    ("delta_rule", lambda: PRIMITIVES["delta_rule"].conformance_case().graph(),
+     (("decay", True, True), ("key length", False, True), ("write strength", False, True))),
+    ("sinkhorn", lambda: PRIMITIVES["sinkhorn"].conformance_case().graph(), (("input", True, True),)),
 ])
-def test_every_regime_primitive_declares_its_reads(kind, graph, whats, saturates):
+def test_every_regime_primitive_declares_its_reads(kind, graph, reads):
     d = derive_for(graph(), ADAM)
     assert {(r.what, r.saturates, r.attained, r.enforced) for r in d.reads if r.kind == kind} == {
-        (what, saturates, True, saturates) for what in whats}
+        (what, saturates, True, enforced) for what, saturates, enforced in reads}
 
 
 def test_regime_declarations_drive_the_runtime_reads():

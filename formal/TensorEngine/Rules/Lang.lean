@@ -6,8 +6,8 @@
    outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`, `acting`'s
    routing) go through `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not:
    a factor that is one of its unknowns, `factorUnknown`, is never true here). `saturate` reads its operand at xs[0] =
-   `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` is Python-only (it marks a regime
-   read as a division, not an exponent).
+   `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` and `Regime.desideratum` are
+   Python-only (they mark a regime read as a division and as a nondegeneracy desideratum, not an exponent).
    The vocabulary (`Var`, `Attr`, `StrVar`, `Flag`) reads `OpInfo`, `ParamScales`, `Ctx` and `Assumptions` as the
    Python resolvers (`rulelang.VARS`, ...) read the op; `tests/test_rulelang.py` checks the two lists agree.
    Lean core only (linked into the `rulecheck` executable). -/

@@ -274,9 +274,10 @@ class Reshape(Gather, Primitive):
         if select:
             # Feature indices are recorded in the original executor layout; slice them before an integer
             # position selector can remove an axis and shift those indices.
+            lead = value.dim() - len(op.inputs[0].dims)       # batch and position axes in front of the features
             kept = [slice(round(select[k][0] * n), round(select[k][1] * n)) if k in select else slice(None)
-                    for k, n in enumerate(value.shape[2:])]
-            value = value[(slice(None), slice(None), *kept)]
+                    for k, n in enumerate(value.shape[lead:])]
+            value = value[(*[slice(None)] * lead, *kept)]
         if "position_index" in op.attrs:
             axis, index = op.attrs["position_index"]
             kept = [slice(None)] * value.ndim
@@ -288,11 +289,12 @@ class Reshape(Gather, Primitive):
                 raise ValueError(f"{op.output.name}: sliced feature reshape requires {shape}, "
                                  f"but the input has {value.numel()} elements")
             return value.reshape(*shape)
-        if op.attrs.get("slice") and math.prod(sizes) != math.prod(xs[0].shape[2:]):
+        prefix_rank = xs[0].dim() - len(op.inputs[0].dims)
+        features = math.prod(xs[0].shape[prefix_rank:])
+        if op.attrs.get("slice") and math.prod(sizes) != features:
             # which features it keeps (or which positions it folds in) is not recorded
             raise NotImplementedError(f"slice {op.output.name} changes the number of features "
-                                      f"({math.prod(xs[0].shape[2:])} -> {math.prod(sizes)}): not executed")
-        prefix_rank = xs[0].dim() - len(op.inputs[0].dims)
+                                      f"({features} -> {math.prod(sizes)}): not executed")
         return xs[0].reshape(*xs[0].shape[:prefix_rank], *sizes)
 
     def predict(self, op, xs, ctx):

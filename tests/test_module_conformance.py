@@ -108,6 +108,31 @@ def test_user_module_conformance_small_frontend_model():
     assert not [str(check) for check in checks["width"] if check.exceeds(0.4)]
 
 
+class AffineMLP(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.up, self.norm, self.down = nn.Linear(16, width), nn.LayerNorm(width), nn.Linear(width, 8)
+
+    def forward(self, x):
+        return self.down(self.norm(self.up(x)))
+
+
+def test_module_lowering_internals_are_listed_unobservable():
+    """A module lowered to several ops (a biased Linear, an affine LayerNorm) is observed at its output only: the
+    intermediates fail explicitly, or are listed with ``allow_unobservable``, and everything else is measured."""
+    traced = trace(AffineMLP, EXAMPLE, (16, 32), {"x": "BF"})
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM)
+    with pytest.raises(UnsupportedMeasurementError, match="up.weight"):
+        module_conformance(AffineMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=1)
+    result = module_conformance(AffineMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=1, allow_unobservable=True)
+    hidden = {(u.quantity, u.name) for u in result.unobservable}
+    assert hidden == {(q, name) for q in ("forward", "grad", "delta") for name in ("up.weight", "norm.weight",
+                                                                                  "down.weight")}
+    assert {u.reason for u in result.unobservable if u.name == "up.weight"} == {"internal to the lowering of up"}
+    assert expected_quantities(traced.graph) - hidden <= measured(result["width"])
+
+
 @pytest.mark.slow
 def test_user_module_conformance_measures_the_attention_intermediates_of_a_fused_sdpa():
     build, traced, derivation, rules = _gpt_case()

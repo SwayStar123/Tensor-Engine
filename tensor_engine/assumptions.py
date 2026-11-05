@@ -164,14 +164,24 @@ class Stated:
     rise: Callable | None = field(default=None, compare=False, repr=False)
 
 
-class NotDerived(str):
-    """A `Derivation.issues` entry for coefficients the theory does not determine, carrying the parameters they
-    concern (`lint` reports it)."""
+class ParamIssue(str):
+    """A `Derivation.issues` entry carrying the parameters it concerns (`lint` reports it by its type)."""
 
     def __new__(cls, text: str, params: tuple[str, ...]):
         self = super().__new__(cls, text)
         self.params = tuple(params)
         return self
+
+    def __getnewargs__(self):       # copy and pickle rebuild it with its parameters
+        return str(self), self.params
+
+
+class NotDerived(ParamIssue):
+    """Coefficients the theory does not determine."""
+
+
+class NotMaximal(ParamIssue):
+    """Coefficients the theory determines that the derived rules do not attain (`parts`: a slice of a shared rule)."""
 
 
 @dataclass(frozen=True)
@@ -196,6 +206,15 @@ def attained_divisors(names) -> Stated:
                   "than derived.")
 
 
+def previous_solve_fixed_point(saturations, trained) -> Stated:
+    """Rows of the final solve built from the previous solve's scales (`solve.Frozen`)."""
+    reads = [f"{label} {', '.join(sorted(names))}" for label, names in
+             (("saturation divisors", saturations), ("trained scales", trained)) if names]
+    return Stated("previous-solve fixed point",
+                  f"{len(saturations) + len(trained)} reads ({'; '.join(reads)}) are held at the previous solve's "
+                  "value; the fixed point is self-consistent, not proved maximal or start-independent (todo P0.10 (b))")
+
+
 READOUT_COHERENCE = "readout coherence"
 READOUT_COHERENCE_GENERIC = "readout coherence, generic constants"
 
@@ -208,8 +227,8 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
                 "the coherent gain (claims.PROPAGATION_SPLIT); that reading is attained, and W's derived init maximal, "
                 "only while the coherence coefficient (1/n) sum_j Z_W,j dx_j stays bounded away from zero (Lean "
                 "`Soundness.Coherence k`, claims.SOUNDNESS_STAGE1).")
-    covered = [name for name, reasons in readouts.items() if not reasons]
-    generic = {name: reasons for name, reasons in readouts.items() if reasons}
+    covered = [name for name, reasons in sorted(readouts.items()) if not reasons]
+    generic = {name: reasons for name, reasons in sorted(readouts.items()) if reasons}
     out = []
     if covered:
         out.append(Stated(READOUT_COHERENCE, condition(covered) + " For the first step on one sample at one position "
@@ -657,6 +676,13 @@ SHARED_BATCH_MEAN = Stated(
     "the norm removes), so their sum is aligned (gain K); for centred entries this is an upper bound, so its "
     "round-to-nearest stagnation size (`breaks`) is early there")
 
+BATCH_COUPLED_STATISTICS = Stated(
+    "batch-coupled statistics",
+    "a norm's batch statistic couples the examples. Width and depth rules read a fixed batch, the backward's batch-mean "
+    "and radial parts below a fixed fraction of the gradient; batch and duration rules read the step as a mean of B "
+    "per-example gradients, at leading order in B only (O(1/B) cross-example covariances, an O(1/(B positions)) shift "
+    "of the loss)")
+
 
 # stated by `precision.accumulation`
 MEAN_INDEPENDENT_ROUNDING = Stated(
@@ -872,7 +898,7 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
-        for name in ("coherent_averages", "depth_tied", "copy_common", "grown_starts"):
+        for name in NAME_LISTS:
             if getattr(self, name) is not None:
                 put(name, tuple(getattr(self, name)))
         if not isinstance(self.sinkhorn_defect_decay, Mono) or any(p <= 0 for _, p in self.sinkhorn_defect_decay.powers):
@@ -889,6 +915,33 @@ class Assumptions:
         if unknown:
             raise ValueError(f"unknown desiderata {unknown}: expected a subset of {DESIDERATA}")
         put("desiderata", tuple(d for d in DESIDERATA if d in self.desiderata))
+
+    def held_for(self, name: str) -> tuple:
+        """What the assumptions hold for the parameter or tensor ``name``, each field's default filled in (a restated
+        default is no difference): equal for two names they treat alike."""
+        def paired(field: str):
+            value = getattr(self, field)
+            found = None if value is None else dict(value).get(name)
+            return self.update_alignment if field == "structures" and found is None else found
+
+        def listed(field: str):
+            value = getattr(self, field)
+            return None if value is None else name in {x if isinstance(x, str) else x.name for x in value}
+
+        return (*(paired(field) for field in PARAM_PAIRS + TENSOR_PAIRS), *(listed(field) for field in
+                                                                         NAME_LISTS + TENSOR_LISTS),
+                None if self.propagation is None else self.propagation.share(name))
+
+
+# `Assumptions` fields by how they hold names (`parts._aliased`, `Assumptions.held_for`; a test keeps them complete):
+# lists of names, lists of tensors (the init-coherent ones, matched by random source, which `parts` copies share),
+# (parameter, value) and (tensor, value) pairs, none; and ``propagation`` (its uses' shares)
+NAME_LISTS = ("coherent_averages", "depth_tied", "copy_common", "grown_starts")
+TENSOR_LISTS = ("init_coherent",)
+PARAM_PAIRS = ("structures", "update_ranks")
+TENSOR_PAIRS = ("broadcast_means",)
+UNNAMED = ("update_alignment", "activation_alignment", "gradient_scale", "value_independence", "capture_joint_law",
+           "sinkhorn_defect_decay", "desiderata")
 
 
 def _unit(value, what: str):

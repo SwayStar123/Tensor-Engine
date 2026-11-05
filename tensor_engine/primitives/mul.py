@@ -29,6 +29,9 @@ class Mul(Primitive):
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))
 
+    def exchangeable_inputs(self, op):
+        return (0, 1)           # a b = b a
+
     @staticmethod
     def mul(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
         """Elementwise product of two activations (e.g. a GLU gate)."""

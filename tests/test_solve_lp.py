@@ -14,13 +14,14 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
 from tensor_engine._parametric_affine import WorkBudgetExceeded
+from tensor_engine.assumptions import previous_solve_fixed_point
 from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.graph import Param
 from tensor_engine.lp import (Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational, satisfies,
                               violated)
-from tensor_engine.model_zoo.models import (deep_transformer, hourglass, mlp, mlp_with_positions, readout_into_stack,
-                                           transformer)
+from tensor_engine.model_zoo.models import (deep_transformer, hdit_graph, hourglass, mlp, mlp_with_positions,
+                                           readout_into_stack, transformer)
 from tensor_engine.parametric_explore import AtlasUncertified
 from tensor_engine.primitives.route import moe_block
 
@@ -427,9 +428,10 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     pruning = solve.Pruning((), (), ())
     built = solve.Build(rows=rows, stability=(), desiderata=(), reads=(), exempt=(), divided=frozenset(),
                         forward_attainment={}, imposed=(), pruning=pruning, terms={},
-                        frozen_terms=frozenset(), pieces={})
+                        frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
+                        frozen_params=frozenset(), capped=frozenset(), known_read=frozenset())
     monkeypatch.setattr(solve, "_build", lambda *args, **kwargs: built)
-    monkeypatch.setattr(solve, "_objective_order", lambda *args: list(order))
+    monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])   # one op-free segment
 
     def evaluated(g, scales, assumptions, factors):
         result = SimpleNamespace(mu=scales["weight"].mu, grad=Mono())
@@ -1108,3 +1110,34 @@ def test_an_uncertified_atlas_discards_the_floated_diagonal_searches(monkeypatch
     floated = made[0]                           # the (a, b) diagonal, inits free: its sigma is off the product
     assert floated[3] == {"a": 1, "b": 1} and not floated[4]
     assert all(request is not floated for request in live)
+
+
+def test_previous_solve_reads_are_stated():
+    """A derivation whose final solve's rows read the previous solve's scales (`solve.Frozen`) states that fixed point,
+    naming each read, on itself and on the parameters those rows bound; one without such a row states nothing."""
+    graph = transformer()
+    d = derive_for(graph, ADAM)
+    zero = {name for name, p in graph.params.items() if p.zero_init}
+    built = solve._built(graph, d.assumptions, solve._known(graph, d), zero, {})     # the final solve's build
+    assert any(isinstance(why, solve.Frozen) for _, why in built.rows) and built.frozen_reads
+    reads = [sorted(v.owner for v in built.frozen_reads if v.kind == kind) for kind in ("F", "T")]
+    assert set(reads[0]) <= built.divided           # a saturation's held divisor is one the rules divide by
+    fixed_point = previous_solve_fixed_point(*reads)
+    assert [s for s in d.stated if s.name == fixed_point.name] == [fixed_point]
+    assert built.frozen_params and all(fixed_point in d.param_stated[name] for name in built.frozen_params)
+    assert all(fixed_point not in stated for name, stated in d.param_stated.items() if name not in built.frozen_params)
+    plain = derive_for(mlp(), ADAM)
+    assert all(s.name != fixed_point.name for s in plain.stated)
+
+
+def test_capped_proof_search_is_counted(monkeypatch):
+    """A held read whose proof search stops at MAX_PROOF_FORMS is listed on the derivation, and holding it at its
+    terms (exact) leaves the rules unchanged."""
+    full = derive_for(hdit_graph(), ADAM)
+    assert full.proof_forms_capped == ()
+    monkeypatch.setattr(solve, "MAX_PROOF_FORMS", 1)
+    capped = derive_for(hdit_graph(), ADAM)
+    assert capped.proof_forms_capped and all(v.startswith("F[") for v in capped.proof_forms_capped)
+    assert ({name: (r.sigma, r.mu) for name, r in capped.params.items()}
+            == {name: (r.sigma, r.mu) for name, r in full.params.items()})
+    assert capped.factors == full.factors

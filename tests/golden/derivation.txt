@@ -13529,8 +13529,8 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   param W_q: sigma=n^(-1/2) mu=n^-1 grad_out=L^-1 n^-1 act=1 struct=aligned
   param W_k: sigma=n^(-1/2) mu=n^-1 grad_out=L^-1 n^-1 act=1 struct=aligned
   param W_v: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=aligned
-  param q_norm: sigma=1 mu=1 grad_out=L^-1 act=1 struct=aligned
-  param k_norm: sigma=L^(-1/2) mu=L^(-1/2) grad_out=L^(-1/2) act=1 struct=aligned
+  param q_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=aligned
+  param k_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=aligned
   param W_o: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=aligned
   param ln_mlp: sigma=1 mu=L^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=aligned
   param W_up: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=aligned
@@ -13544,8 +13544,8 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   forward W_q: 1
   forward W_k: 1
   forward W_v: 1
-  forward q_norm: 1
-  forward k_norm: L^(-1/2)
+  forward q_norm: L^(-1/4)
+  forward k_norm: L^(-1/4)
   forward scores: L^(-1/2)
   forward probs: 1
   forward attn: 1
@@ -13566,8 +13566,8 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   delta W_q: 1
   delta W_k: 1
   delta W_v: 1
-  delta q_norm: 1
-  delta k_norm: L^(-1/2)
+  delta q_norm: L^(-1/4)
+  delta k_norm: L^(-1/4)
   delta scores: L^(-1/2)
   delta probs: L^(-1/2)
   delta attn: 1
@@ -13588,8 +13588,8 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   own W_q: 1
   own W_k: 1
   own W_v: L^(-1/2)
-  own q_norm: 1
-  own k_norm: L^(-1/2)
+  own q_norm: L^(-1/4)
+  own k_norm: L^(-1/4)
   own scores: L^(-1/2)
   own probs: L^(-1/2)
   own attn: L^(-1/2)
@@ -13616,8 +13616,8 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   grad attn: L^(-1/2) n^-1
   grad probs: L^(-1/2) n^-1
   grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^-1 n^-1
+  grad k_norm: L^(-3/4) n^-1
+  grad q_norm: L^(-3/4) n^-1
   grad W_v: L^(-1/2) n^-1
   grad W_k: L^-1 n^-1
   grad W_q: L^-1 n^-1
@@ -13630,69 +13630,69 @@ unembed  vocab x d_model             n^-1        1         B D^-1           n^-1
   coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
-param    shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
--------  --------------------------  ----------  --------  ----  ---  ----  -------  -------
-embed    d_model x vocab             1           1         n     -    n^-1  1        1
-ln_attn  d_model                     1           1         n     -    n^-1  1        1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  L     -    L^-1  1        1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  L     -    L^-1  1        1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  1     -    1     1        1
-q_norm   head_dim                    1           1         L     -    L^-1  1        1
-k_norm   head_dim                    1           L^(-1/2)  1     -    1     1        1
-W_o      d_model x d_model           1           n^(-1/2)  1     -    1     1        1
-ln_mlp   d_model                     1           1         n     -    n^-1  1        1
-W_up     d_ff x d_model              1           n^(-1/2)  1     -    1     1        1
-W_down   d_model x d_ff              1           n^(-1/2)  1     -    1     1        1
-ln_f     d_model                     1           1         n     -    n^-1  1        1
-unembed  vocab x d_model             1           n^-1      n^-1  -    n     1        1
+param    shape                       multiplier  init std  lr       eps  wd        1-beta1  1-beta2
+-------  --------------------------  ----------  --------  -------  ---  --------  -------  -------
+embed    d_model x vocab             1           1         n        -    n^-1      1        1
+ln_attn  d_model                     1           1         n        -    n^-1      1        1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  L        -    L^-1      1        1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  L        -    L^-1      1        1
+W_v      heads x head_dim x d_model  1           n^(-1/2)  1        -    1         1        1
+q_norm   head_dim                    1           L^(-1/4)  L^(1/2)  -    L^(-1/2)  1        1
+k_norm   head_dim                    1           L^(-1/4)  L^(1/2)  -    L^(-1/2)  1        1
+W_o      d_model x d_model           1           n^(-1/2)  1        -    1         1        1
+ln_mlp   d_model                     1           1         n        -    n^-1      1        1
+W_up     d_ff x d_model              1           n^(-1/2)  1        -    1         1        1
+W_down   d_model x d_ff              1           n^(-1/2)  1        -    1         1        1
+ln_f     d_model                     1           1         n        -    n^-1      1        1
+unembed  vocab x d_model             1           n^-1      n^-1     -    n         1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier  init std  lr                 eps  wd                 1-beta1  1-beta2
--------  --------------------------  ----------  --------  -----------------  ---  -----------------  -------  -------
-embed    d_model x vocab             1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-ln_attn  d_model                     1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)     -    B^-1 L^-1 D^(1/2)  B D^-1   B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)     -    B^-1 L^-1 D^(1/2)  B D^-1   B D^-1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^2 L D^(-3/2)     -    B^-1 L^-1 D^(1/2)  B D^-1   B D^-1
-k_norm   head_dim                    1           L^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-W_o      d_model x d_model           1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-ln_mlp   d_model                     1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-W_up     d_ff x d_model              1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-W_down   d_model x d_ff              1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-ln_f     d_model                     1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-unembed  vocab x d_model             1           n^-1      B^2 D^(-3/2) n^-1  -    B^-1 D^(1/2) n     B D^-1   B D^-1
+param    shape                       multiplier  init std  lr                    eps  wd                     1-beta1  1-beta2
+-------  --------------------------  ----------  --------  --------------------  ---  ---------------------  -------  -------
+embed    d_model x vocab             1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+ln_attn  d_model                     1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)        -    B^-1 L^-1 D^(1/2)      B D^-1   B D^-1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)        -    B^-1 L^-1 D^(1/2)      B D^-1   B D^-1
+W_v      heads x head_dim x d_model  1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+q_norm   head_dim                    1           L^(-1/4)  B^2 L^(1/2) D^(-3/2)  -    B^-1 L^(-1/2) D^(1/2)  B D^-1   B D^-1
+k_norm   head_dim                    1           L^(-1/4)  B^2 L^(1/2) D^(-3/2)  -    B^-1 L^(-1/2) D^(1/2)  B D^-1   B D^-1
+W_o      d_model x d_model           1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+ln_mlp   d_model                     1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+W_up     d_ff x d_model              1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+W_down   d_model x d_ff              1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+ln_f     d_model                     1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+unembed  vocab x d_model             1           n^-1      B^2 D^(-3/2) n^-1     -    B^-1 D^(1/2) n         B D^-1   B D^-1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param    shape                       multiplier  init std  lr                 eps  wd                 1-beta1  1-beta2
--------  --------------------------  ----------  --------  -----------------  ---  -----------------  -------  -------
-embed    d_model x vocab             1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-ln_attn  d_model                     1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)     -    B^-1 L^-1 D^(1/2)  B D^-1   B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)     -    B^-1 L^-1 D^(1/2)  B D^-1   B D^-1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^2 L D^(-3/2)     -    B^-1 L^-1 D^(1/2)  B D^-1   B D^-1
-k_norm   head_dim                    1           L^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-W_o      d_model x d_model           1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-ln_mlp   d_model                     1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-W_up     d_ff x d_model              1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-W_down   d_model x d_ff              1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-ln_f     d_model                     1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-unembed  vocab x d_model             1           n^-1      B^2 D^(-3/2) n^-1  -    B^-1 D^(1/2) n     B D^-1   B D^-1
+param    shape                       multiplier  init std  lr                    eps  wd                     1-beta1  1-beta2
+-------  --------------------------  ----------  --------  --------------------  ---  ---------------------  -------  -------
+embed    d_model x vocab             1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+ln_attn  d_model                     1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)        -    B^-1 L^-1 D^(1/2)      B D^-1   B D^-1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)        -    B^-1 L^-1 D^(1/2)      B D^-1   B D^-1
+W_v      heads x head_dim x d_model  1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+q_norm   head_dim                    1           L^(-1/4)  B^2 L^(1/2) D^(-3/2)  -    B^-1 L^(-1/2) D^(1/2)  B D^-1   B D^-1
+k_norm   head_dim                    1           L^(-1/4)  B^2 L^(1/2) D^(-3/2)  -    B^-1 L^(-1/2) D^(1/2)  B D^-1   B D^-1
+W_o      d_model x d_model           1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+ln_mlp   d_model                     1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+W_up     d_ff x d_model              1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+W_down   d_model x d_ff              1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+ln_f     d_model                     1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+unembed  vocab x d_model             1           n^-1      B^2 D^(-3/2) n^-1     -    B^-1 D^(1/2) n         B D^-1   B D^-1
 --- rules mup TrainingScale(mean_gradient=1, token_noise=1, axis_ranges=(('batch', 1, 2), ('tokens', 1, 2)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=4, innovations='gaussian')
-param    shape                       multiplier  init std  lr             eps  wd           1-beta1  1-beta2
--------  --------------------------  ----------  --------  -------------  ---  -----------  -------  -------
-embed    d_model x vocab             1           1         B^2 D^-2 n     -    B^-1 D n^-1  B D^-1   B D^-1
-ln_attn  d_model                     1           1         B^2 D^-2 n     -    B^-1 D n^-1  B D^-1   B D^-1
-W_q      heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^-2     -    B^-1 L^-1 D  B D^-1   B D^-1
-W_k      heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^-2     -    B^-1 L^-1 D  B D^-1   B D^-1
-W_v      heads x head_dim x d_model  1           n^(-1/2)  B^2 D^-2       -    B^-1 D       B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^2 L D^-2     -    B^-1 L^-1 D  B D^-1   B D^-1
-k_norm   head_dim                    1           L^(-1/2)  B^2 D^-2       -    B^-1 D       B D^-1   B D^-1
-W_o      d_model x d_model           1           n^(-1/2)  B^2 D^-2       -    B^-1 D       B D^-1   B D^-1
-ln_mlp   d_model                     1           1         B^2 D^-2 n     -    B^-1 D n^-1  B D^-1   B D^-1
-W_up     d_ff x d_model              1           n^(-1/2)  B^2 D^-2       -    B^-1 D       B D^-1   B D^-1
-W_down   d_model x d_ff              1           n^(-1/2)  B^2 D^-2       -    B^-1 D       B D^-1   B D^-1
-ln_f     d_model                     1           1         B^2 D^-2 n     -    B^-1 D n^-1  B D^-1   B D^-1
-unembed  vocab x d_model             1           n^-1      B^2 D^-2 n^-1  -    B^-1 D n     B D^-1   B D^-1
+param    shape                       multiplier  init std  lr                eps  wd               1-beta1  1-beta2
+-------  --------------------------  ----------  --------  ----------------  ---  ---------------  -------  -------
+embed    d_model x vocab             1           1         B^2 D^-2 n        -    B^-1 D n^-1      B D^-1   B D^-1
+ln_attn  d_model                     1           1         B^2 D^-2 n        -    B^-1 D n^-1      B D^-1   B D^-1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^-2        -    B^-1 L^-1 D      B D^-1   B D^-1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^-2        -    B^-1 L^-1 D      B D^-1   B D^-1
+W_v      heads x head_dim x d_model  1           n^(-1/2)  B^2 D^-2          -    B^-1 D           B D^-1   B D^-1
+q_norm   head_dim                    1           L^(-1/4)  B^2 L^(1/2) D^-2  -    B^-1 L^(-1/2) D  B D^-1   B D^-1
+k_norm   head_dim                    1           L^(-1/4)  B^2 L^(1/2) D^-2  -    B^-1 L^(-1/2) D  B D^-1   B D^-1
+W_o      d_model x d_model           1           n^(-1/2)  B^2 D^-2          -    B^-1 D           B D^-1   B D^-1
+ln_mlp   d_model                     1           1         B^2 D^-2 n        -    B^-1 D n^-1      B D^-1   B D^-1
+W_up     d_ff x d_model              1           n^(-1/2)  B^2 D^-2          -    B^-1 D           B D^-1   B D^-1
+W_down   d_model x d_ff              1           n^(-1/2)  B^2 D^-2          -    B^-1 D           B D^-1   B D^-1
+ln_f     d_model                     1           1         B^2 D^-2 n        -    B^-1 D n^-1      B D^-1   B D^-1
+unembed  vocab x d_model             1           n^-1      B^2 D^-2 n^-1     -    B^-1 D n         B D^-1   B D^-1
 --- rules unit None
 param    shape                       multiplier  init std  lr   eps  wd         1-beta1  1-beta2
 -------  --------------------------  ----------  --------  ---  ---  ---------  -------  -------
@@ -13701,8 +13701,8 @@ ln_attn  d_model                     1           1         n    -    n^-1       
 W_q      heads x head_dim x d_model  n^(-1/2)    1         L n  -    L^-1 n^-1  1        1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         L n  -    L^-1 n^-1  1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         n    -    n^-1       1        1
-q_norm   head_dim                    1           1         L    -    L^-1       1        1
-k_norm   head_dim                    L^(-1/2)    1         L    -    L^-1       1        1
+q_norm   head_dim                    L^(-1/4)    1         L    -    L^-1       1        1
+k_norm   head_dim                    L^(-1/4)    1         L    -    L^-1       1        1
 W_o      d_model x d_model           n^(-1/2)    1         n    -    n^-1       1        1
 ln_mlp   d_model                     1           1         n    -    n^-1       1        1
 W_up     d_ff x d_model              n^(-1/2)    1         n    -    n^-1       1        1
@@ -13717,8 +13717,8 @@ ln_attn  d_model                     1           1         B^2 D^(-3/2) n    -  
 W_q      heads x head_dim x d_model  n^(-1/2)    1         B^2 L D^(-3/2) n  -    B^-1 L^-1 D^(1/2) n^-1  B D^-1   B D^-1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         B^2 L D^(-3/2) n  -    B^-1 L^-1 D^(1/2) n^-1  B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
-k_norm   head_dim                    L^(-1/2)    1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
+q_norm   head_dim                    L^(-1/4)    1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
+k_norm   head_dim                    L^(-1/4)    1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
 W_up     d_ff x d_model              n^(-1/2)    1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
@@ -13733,8 +13733,8 @@ ln_attn  d_model                     1           1         B^2 D^(-3/2) n    -  
 W_q      heads x head_dim x d_model  n^(-1/2)    1         B^2 L D^(-3/2) n  -    B^-1 L^-1 D^(1/2) n^-1  B D^-1   B D^-1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         B^2 L D^(-3/2) n  -    B^-1 L^-1 D^(1/2) n^-1  B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
-k_norm   head_dim                    L^(-1/2)    1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
+q_norm   head_dim                    L^(-1/4)    1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
+k_norm   head_dim                    L^(-1/4)    1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
 W_up     d_ff x d_model              n^(-1/2)    1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
@@ -13749,8 +13749,8 @@ ln_attn  d_model                     1           1         B^2 D^-2 n    -    B^
 W_q      heads x head_dim x d_model  n^(-1/2)    1         B^2 L D^-2 n  -    B^-1 L^-1 D n^-1  B D^-1   B D^-1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         B^2 L D^-2 n  -    B^-1 L^-1 D n^-1  B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^2 D^-2 n    -    B^-1 D n^-1       B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^2 L D^-2    -    B^-1 L^-1 D       B D^-1   B D^-1
-k_norm   head_dim                    L^(-1/2)    1         B^2 L D^-2    -    B^-1 L^-1 D       B D^-1   B D^-1
+q_norm   head_dim                    L^(-1/4)    1         B^2 L D^-2    -    B^-1 L^-1 D       B D^-1   B D^-1
+k_norm   head_dim                    L^(-1/4)    1         B^2 L D^-2    -    B^-1 L^-1 D       B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B^2 D^-2 n    -    B^-1 D n^-1       B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B^2 D^-2 n    -    B^-1 D n^-1       B D^-1   B D^-1
 W_up     d_ff x d_model              n^(-1/2)    1         B^2 D^-2 n    -    B^-1 D n^-1       B D^-1   B D^-1
@@ -13763,8 +13763,8 @@ unembed  vocab x d_model             n^-1        1         B^2 D^-2 n    -    B^
   param W_q: sigma=n^(-1/2) mu=n^-1 grad_out=L^-1 n^-1 act=1 struct=sign
   param W_k: sigma=n^(-1/2) mu=n^-1 grad_out=L^-1 n^-1 act=1 struct=sign
   param W_v: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param q_norm: sigma=1 mu=1 grad_out=L^-1 act=1 struct=sign
-  param k_norm: sigma=L^(-1/2) mu=L^(-1/2) grad_out=L^(-1/2) act=1 struct=sign
+  param q_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
+  param k_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
   param W_o: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=sign
   param ln_mlp: sigma=1 mu=L^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=sign
   param W_up: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=sign
@@ -13778,8 +13778,8 @@ unembed  vocab x d_model             n^-1        1         B^2 D^-2 n    -    B^
   forward W_q: 1
   forward W_k: 1
   forward W_v: 1
-  forward q_norm: 1
-  forward k_norm: L^(-1/2)
+  forward q_norm: L^(-1/4)
+  forward k_norm: L^(-1/4)
   forward scores: L^(-1/2)
   forward probs: 1
   forward attn: 1
@@ -13800,8 +13800,8 @@ unembed  vocab x d_model             n^-1        1         B^2 D^-2 n    -    B^
   delta W_q: 1
   delta W_k: 1
   delta W_v: 1
-  delta q_norm: 1
-  delta k_norm: L^(-1/2)
+  delta q_norm: L^(-1/4)
+  delta k_norm: L^(-1/4)
   delta scores: L^(-1/2)
   delta probs: L^(-1/2)
   delta attn: 1
@@ -13822,8 +13822,8 @@ unembed  vocab x d_model             n^-1        1         B^2 D^-2 n    -    B^
   own W_q: 1
   own W_k: 1
   own W_v: L^(-1/2)
-  own q_norm: 1
-  own k_norm: L^(-1/2)
+  own q_norm: L^(-1/4)
+  own k_norm: L^(-1/4)
   own scores: L^(-1/2)
   own probs: L^(-1/2)
   own attn: L^(-1/2)
@@ -13850,8 +13850,8 @@ unembed  vocab x d_model             n^-1        1         B^2 D^-2 n    -    B^
   grad attn: L^(-1/2) n^-1
   grad probs: L^(-1/2) n^-1
   grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^-1 n^-1
+  grad k_norm: L^(-3/4) n^-1
+  grad q_norm: L^(-3/4) n^-1
   grad W_v: L^(-1/2) n^-1
   grad W_k: L^-1 n^-1
   grad W_q: L^-1 n^-1
@@ -13871,8 +13871,8 @@ ln_attn  d_model                     1           1         L^(-1/2)       L^(-1/
 W_q      heads x head_dim x d_model  1           n^(-1/2)  n^-1           L^-1 n^-1      n          1        1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  n^-1           L^-1 n^-1      n          1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  L^(-1/2) n^-1  L^(-1/2) n^-1  L^(1/2) n  1        1
-q_norm   head_dim                    1           1         1              L^-1           1          1        1
-k_norm   head_dim                    1           L^(-1/2)  L^(-1/2)       L^(-1/2)       L^(1/2)    1        1
+q_norm   head_dim                    1           L^(-1/4)  L^(-1/4)       L^(-3/4)       L^(1/4)    1        1
+k_norm   head_dim                    1           L^(-1/4)  L^(-1/4)       L^(-3/4)       L^(1/4)    1        1
 W_o      d_model x d_model           1           n^(-1/2)  L^(-1/2) n^-1  L^(-1/2) n^-1  L^(1/2) n  1        1
 ln_mlp   d_model                     1           1         L^(-1/2)       L^(-1/2) n^-1  L^(1/2)    1        1
 W_up     d_ff x d_model              1           n^(-1/2)  L^(-1/2) n^-1  L^(-1/2) n^-1  L^(1/2) n  1        1
@@ -13887,8 +13887,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2) n          B D^-1   B D^-1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2) n          B D^-1   B D^-1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2) n  B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                B^(-1/2) L^-1           B^(1/2) D^(-1/2)            B D^-1   B D^-1
-k_norm   head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)    B D^-1   B D^-1
+q_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)    B D^-1   B D^-1
+k_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)    B D^-1   B D^-1
 W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2) n  B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2)    B D^-1   B D^-1
 W_up     d_ff x d_model              1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2) n  B D^-1   B D^-1
@@ -13903,8 +13903,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2) n          B D^-1   B D^-1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2) n          B D^-1   B D^-1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2) n  B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                B^(-1/2) L^-1           B^(1/2) D^(-1/2)            B D^-1   B D^-1
-k_norm   head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)    B D^-1   B D^-1
+q_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)    B D^-1   B D^-1
+k_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)    B D^-1   B D^-1
 W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2) n  B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2)    B D^-1   B D^-1
 W_up     d_ff x d_model              1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2) n  B D^-1   B D^-1
@@ -13919,8 +13919,8 @@ ln_attn  d_model                     1           1         B L^(-1/2) D^-1      
 W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1           L^-1 n^-1      n          B D^-1   B D^-1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1           L^-1 n^-1      n          B D^-1   B D^-1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B L^(-1/2) D^-1 n^-1  L^(-1/2) n^-1  L^(1/2) n  B D^-1   B D^-1
-q_norm   head_dim                    1           1         B D^-1                L^-1           1          B D^-1   B D^-1
-k_norm   head_dim                    1           L^(-1/2)  B L^(-1/2) D^-1       L^(-1/2)       L^(1/2)    B D^-1   B D^-1
+q_norm   head_dim                    1           L^(-1/4)  B L^(-1/4) D^-1       L^(-3/4)       L^(1/4)    B D^-1   B D^-1
+k_norm   head_dim                    1           L^(-1/4)  B L^(-1/4) D^-1       L^(-3/4)       L^(1/4)    B D^-1   B D^-1
 W_o      d_model x d_model           1           n^(-1/2)  B L^(-1/2) D^-1 n^-1  L^(-1/2) n^-1  L^(1/2) n  B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B L^(-1/2) D^-1       L^(-1/2) n^-1  L^(1/2)    B D^-1   B D^-1
 W_up     d_ff x d_model              1           n^(-1/2)  B L^(-1/2) D^-1 n^-1  L^(-1/2) n^-1  L^(1/2) n  B D^-1   B D^-1
@@ -13935,8 +13935,8 @@ ln_attn  d_model                     1           1         L^(-1/2)           L^
 W_q      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)           L^-1 n^(-3/2)      n^(1/2)          1        1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)           L^-1 n^(-3/2)      n^(1/2)          1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         L^(-1/2) n^(-1/2)  L^(-1/2) n^(-3/2)  L^(1/2) n^(1/2)  1        1
-q_norm   head_dim                    1           1         1                  L^-1               1                1        1
-k_norm   head_dim                    L^(-1/2)    1         1                  L^-1               1                1        1
+q_norm   head_dim                    L^(-1/4)    1         1                  L^-1               1                1        1
+k_norm   head_dim                    L^(-1/4)    1         1                  L^-1               1                1        1
 W_o      d_model x d_model           n^(-1/2)    1         L^(-1/2) n^(-1/2)  L^(-1/2) n^(-3/2)  L^(1/2) n^(1/2)  1        1
 ln_mlp   d_model                     1           1         L^(-1/2)           L^(-1/2) n^-1      L^(1/2)          1        1
 W_up     d_ff x d_model              n^(-1/2)    1         L^(-1/2) n^(-1/2)  L^(-1/2) n^(-3/2)  L^(1/2) n^(1/2)  1        1
@@ -13951,8 +13951,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      B^(1/2) D^(-1/2) n^(1/2)          B D^-1   B D^-1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      B^(1/2) D^(-1/2) n^(1/2)          B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  B^(1/2) L^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
-k_norm   head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
+q_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
+k_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  B^(1/2) L^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)           B^(-1/2) L^(-1/2) n^-1      B^(1/2) L^(1/2) D^(-1/2)          B D^-1   B D^-1
 W_up     d_ff x d_model              n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  B^(1/2) L^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
@@ -13967,8 +13967,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      B^(1/2) D^(-1/2) n^(1/2)          B D^-1   B D^-1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      B^(1/2) D^(-1/2) n^(1/2)          B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  B^(1/2) L^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
-k_norm   head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
+q_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
+k_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  B^(1/2) L^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)           B^(-1/2) L^(-1/2) n^-1      B^(1/2) L^(1/2) D^(-1/2)          B D^-1   B D^-1
 W_up     d_ff x d_model              n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  B^(1/2) L^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
@@ -13983,8 +13983,8 @@ ln_attn  d_model                     1           1         B L^(-1/2) D^-1      
 W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)           L^-1 n^(-3/2)      n^(1/2)          B D^-1   B D^-1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)           L^-1 n^(-3/2)      n^(1/2)          B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B L^(-1/2) D^-1 n^(-1/2)  L^(-1/2) n^(-3/2)  L^(1/2) n^(1/2)  B D^-1   B D^-1
-q_norm   head_dim                    1           1         B D^-1                    L^-1               1                B D^-1   B D^-1
-k_norm   head_dim                    L^(-1/2)    1         B D^-1                    L^-1               1                B D^-1   B D^-1
+q_norm   head_dim                    L^(-1/4)    1         B D^-1                    L^-1               1                B D^-1   B D^-1
+k_norm   head_dim                    L^(-1/4)    1         B D^-1                    L^-1               1                B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B L^(-1/2) D^-1 n^(-1/2)  L^(-1/2) n^(-3/2)  L^(1/2) n^(1/2)  B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B L^(-1/2) D^-1           L^(-1/2) n^-1      L^(1/2)          B D^-1   B D^-1
 W_up     d_ff x d_model              n^(-1/2)    1         B L^(-1/2) D^-1 n^(-1/2)  L^(-1/2) n^(-3/2)  L^(1/2) n^(1/2)  B D^-1   B D^-1
@@ -13997,8 +13997,8 @@ unembed  vocab x d_model             n^-1        1         B D^-1               
   param W_q: sigma=n^(-1/2) mu=n^(-1/2) grad_out=L^-1 n^-1 act=1 struct=flat
   param W_k: sigma=n^(-1/2) mu=n^(-1/2) grad_out=L^-1 n^-1 act=1 struct=flat
   param W_v: sigma=n^(-1/2) mu=L^(-1/2) n^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param q_norm: sigma=1 mu=1 grad_out=L^-1 act=1 struct=sign
-  param k_norm: sigma=L^(-1/2) mu=L^(-1/2) grad_out=L^(-1/2) act=1 struct=sign
+  param q_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
+  param k_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
   param W_o: sigma=n^(-1/2) mu=L^(-1/2) n^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=flat
   param ln_mlp: sigma=1 mu=L^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=sign
   param W_up: sigma=n^(-1/2) mu=L^(-1/2) n^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=flat
@@ -14012,8 +14012,8 @@ unembed  vocab x d_model             n^-1        1         B D^-1               
   forward W_q: 1
   forward W_k: 1
   forward W_v: 1
-  forward q_norm: 1
-  forward k_norm: L^(-1/2)
+  forward q_norm: L^(-1/4)
+  forward k_norm: L^(-1/4)
   forward scores: L^(-1/2)
   forward probs: 1
   forward attn: 1
@@ -14034,8 +14034,8 @@ unembed  vocab x d_model             n^-1        1         B D^-1               
   delta W_q: 1
   delta W_k: 1
   delta W_v: 1
-  delta q_norm: 1
-  delta k_norm: L^(-1/2)
+  delta q_norm: L^(-1/4)
+  delta k_norm: L^(-1/4)
   delta scores: L^(-1/2)
   delta probs: L^(-1/2)
   delta attn: 1
@@ -14056,8 +14056,8 @@ unembed  vocab x d_model             n^-1        1         B D^-1               
   own W_q: 1
   own W_k: 1
   own W_v: L^(-1/2)
-  own q_norm: 1
-  own k_norm: L^(-1/2)
+  own q_norm: L^(-1/4)
+  own k_norm: L^(-1/4)
   own scores: L^(-1/2)
   own probs: L^(-1/2)
   own attn: L^(-1/2)
@@ -14084,8 +14084,8 @@ unembed  vocab x d_model             n^-1        1         B D^-1               
   grad attn: L^(-1/2) n^-1
   grad probs: L^(-1/2) n^-1
   grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^-1 n^-1
+  grad k_norm: L^(-3/4) n^-1
+  grad q_norm: L^(-3/4) n^-1
   grad W_v: L^(-1/2) n^-1
   grad W_k: L^-1 n^-1
   grad W_q: L^-1 n^-1
@@ -14105,8 +14105,8 @@ ln_attn  d_model                     1           1         L^(-1/2)  L^(-1/2) n^
 W_q      heads x head_dim x d_model  1           n^(-1/2)  1         L^-1           1         1        1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  1         L^-1           1         1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  L^(-1/2)  L^(-1/2)       L^(1/2)   1        1
-q_norm   head_dim                    1           1         1         L^-1           1         1        1
-k_norm   head_dim                    1           L^(-1/2)  L^(-1/2)  L^(-1/2)       L^(1/2)   1        1
+q_norm   head_dim                    1           L^(-1/4)  L^(-1/4)  L^(-3/4)       L^(1/4)   1        1
+k_norm   head_dim                    1           L^(-1/4)  L^(-1/4)  L^(-3/4)       L^(1/4)   1        1
 W_o      d_model x d_model           1           n^(-1/2)  L^(-1/2)  L^(-1/2)       L^(1/2)   1        1
 ln_mlp   d_model                     1           1         L^(-1/2)  L^(-1/2) n^-1  L^(1/2)   1        1
 W_up     d_ff x d_model              1           n^(-1/2)  L^(-1/2)  L^(-1/2)       L^(1/2)   1        1
@@ -14121,8 +14121,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
-k_norm   head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)                                                                             B^(-1/2) L^(-1/2)                                                                                     B^(1/2) L^(1/2) D^(-1/2)                                                                              1        1
+q_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)                                                                             B^(-1/2) L^(-3/4)                                                                                     B^(1/2) L^(1/4) D^(-1/2)                                                                              1        1
+k_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)                                                                             B^(-1/2) L^(-3/4)                                                                                     B^(1/2) L^(1/4) D^(-1/2)                                                                              1        1
 W_o      d_model x d_model           1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)                                                                             B^(-1/2) L^(-1/2) n^-1                                                                                B^(1/2) L^(1/2) D^(-1/2)                                                                              1        1
 W_up     d_ff x d_model              1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
@@ -14137,8 +14137,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) L^-1           B^(1/2) D^(-1/2)           1        1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) L^-1           B^(1/2) D^(-1/2)           1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)   1        1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1           B^(1/2) D^(-1/2)           1        1
-k_norm   head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)   1        1
+q_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)  B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)   1        1
+k_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)  B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)   1        1
 W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)   1        1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2)   1        1
 W_up     d_ff x d_model              1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)   1        1
@@ -14153,8 +14153,8 @@ ln_attn  d_model                     1           1         undetermined (fixed-m
 W_q      heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
-q_norm   head_dim                    1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
-k_norm   head_dim                    1           L^(-1/2)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+q_norm   head_dim                    1           L^(-1/4)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+k_norm   head_dim                    1           L^(-1/4)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_o      d_model x d_model           1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 ln_mlp   d_model                     1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_up     d_ff x d_model              1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
@@ -14169,8 +14169,8 @@ ln_attn  d_model                     1           1         L^(-1/2)          L^(
 W_q      heads x head_dim x d_model  n^(-1/2)    1         n^(1/2)           L^-1 n^(-1/2)      n^(-1/2)          1        1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         n^(1/2)           L^-1 n^(-1/2)      n^(-1/2)          1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         L^(-1/2) n^(1/2)  L^(-1/2) n^(-1/2)  L^(1/2) n^(-1/2)  1        1
-q_norm   head_dim                    1           1         1                 L^-1               1                 1        1
-k_norm   head_dim                    L^(-1/2)    1         1                 L^-1               1                 1        1
+q_norm   head_dim                    L^(-1/4)    1         1                 L^-1               1                 1        1
+k_norm   head_dim                    L^(-1/4)    1         1                 L^-1               1                 1        1
 W_o      d_model x d_model           n^(-1/2)    1         L^(-1/2) n^(1/2)  L^(-1/2) n^(-1/2)  L^(1/2) n^(-1/2)  1        1
 ln_mlp   d_model                     1           1         L^(-1/2)          L^(-1/2) n^-1      L^(1/2)           1        1
 W_up     d_ff x d_model              n^(-1/2)    1         L^(-1/2) n^(1/2)  L^(-1/2) n^(-1/2)  L^(1/2) n^(-1/2)  1        1
@@ -14185,8 +14185,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
-k_norm   head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+q_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+k_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
 W_o      d_model x d_model           n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)                                                                             B^(-1/2) L^(-1/2) n^-1                                                                                B^(1/2) L^(1/2) D^(-1/2)                                                                              1        1
 W_up     d_ff x d_model              n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
@@ -14201,8 +14201,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)           B^(-1/2) L^-1 n^(-1/2)      B^(1/2) D^(-1/2) n^(-1/2)          1        1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)           B^(-1/2) L^-1 n^(-1/2)      B^(1/2) D^(-1/2) n^(-1/2)          1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(1/2)  B^(-1/2) L^(-1/2) n^(-1/2)  B^(1/2) L^(1/2) D^(-1/2) n^(-1/2)  1        1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                   B^(-1/2) L^-1               B^(1/2) D^(-1/2)                   1        1
-k_norm   head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                   B^(-1/2) L^-1               B^(1/2) D^(-1/2)                   1        1
+q_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                   B^(-1/2) L^-1               B^(1/2) D^(-1/2)                   1        1
+k_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                   B^(-1/2) L^-1               B^(1/2) D^(-1/2)                   1        1
 W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(1/2)  B^(-1/2) L^(-1/2) n^(-1/2)  B^(1/2) L^(1/2) D^(-1/2) n^(-1/2)  1        1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)          B^(-1/2) L^(-1/2) n^-1      B^(1/2) L^(1/2) D^(-1/2)           1        1
 W_up     d_ff x d_model              n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(1/2)  B^(-1/2) L^(-1/2) n^(-1/2)  B^(1/2) L^(1/2) D^(-1/2) n^(-1/2)  1        1
@@ -14217,8 +14217,8 @@ ln_attn  d_model                     1           1         undetermined (fixed-m
 W_q      heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
-q_norm   head_dim                    1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
-k_norm   head_dim                    L^(-1/2)    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+q_norm   head_dim                    L^(-1/4)    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+k_norm   head_dim                    L^(-1/4)    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_o      d_model x d_model           n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 ln_mlp   d_model                     1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_up     d_ff x d_model              n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
@@ -14231,8 +14231,8 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   param W_q: sigma=n^(-1/2) mu=n^(-1/2) grad_out=L^-1 n^-1 act=1 struct=flat
   param W_k: sigma=n^(-1/2) mu=n^(-1/2) grad_out=L^-1 n^-1 act=1 struct=flat
   param W_v: sigma=n^(-1/2) mu=L^(-1/2) n^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param q_norm: sigma=1 mu=1 grad_out=L^-1 act=1 struct=sign
-  param k_norm: sigma=L^(-1/2) mu=L^(-1/2) grad_out=L^(-1/2) act=1 struct=sign
+  param q_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
+  param k_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
   param W_o: sigma=n^(-1/2) mu=L^(-1/2) n^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=flat
   param ln_mlp: sigma=1 mu=L^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=sign
   param W_up: sigma=n^(-1/2) mu=L^(-1/2) n^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=flat
@@ -14246,8 +14246,8 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   forward W_q: 1
   forward W_k: 1
   forward W_v: 1
-  forward q_norm: 1
-  forward k_norm: L^(-1/2)
+  forward q_norm: L^(-1/4)
+  forward k_norm: L^(-1/4)
   forward scores: L^(-1/2)
   forward probs: 1
   forward attn: 1
@@ -14268,8 +14268,8 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   delta W_q: 1
   delta W_k: 1
   delta W_v: 1
-  delta q_norm: 1
-  delta k_norm: L^(-1/2)
+  delta q_norm: L^(-1/4)
+  delta k_norm: L^(-1/4)
   delta scores: L^(-1/2)
   delta probs: L^(-1/2)
   delta attn: 1
@@ -14290,8 +14290,8 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   own W_q: 1
   own W_k: 1
   own W_v: L^(-1/2)
-  own q_norm: 1
-  own k_norm: L^(-1/2)
+  own q_norm: L^(-1/4)
+  own k_norm: L^(-1/4)
   own scores: L^(-1/2)
   own probs: L^(-1/2)
   own attn: L^(-1/2)
@@ -14318,8 +14318,8 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   grad attn: L^(-1/2) n^-1
   grad probs: L^(-1/2) n^-1
   grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^-1 n^-1
+  grad k_norm: L^(-3/4) n^-1
+  grad q_norm: L^(-3/4) n^-1
   grad W_v: L^(-1/2) n^-1
   grad W_k: L^-1 n^-1
   grad W_q: L^-1 n^-1
@@ -14339,8 +14339,8 @@ ln_attn  d_model                     1           1         L^(-1/2)  L^(-1/2) n^
 W_q      heads x head_dim x d_model  1           n^(-1/2)  1         L^-1           -        1        1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  1         L^-1           -        1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  L^(-1/2)  L^(-1/2)       -        1        1
-q_norm   head_dim                    1           1         1         L^-1           1        1        1
-k_norm   head_dim                    1           L^(-1/2)  L^(-1/2)  L^(-1/2)       L^(1/2)  1        1
+q_norm   head_dim                    1           L^(-1/4)  L^(-1/4)  L^(-3/4)       L^(1/4)  1        1
+k_norm   head_dim                    1           L^(-1/4)  L^(-1/4)  L^(-3/4)       L^(1/4)  1        1
 W_o      d_model x d_model           1           n^(-1/2)  L^(-1/2)  L^(-1/2)       -        1        1
 ln_mlp   d_model                     1           1         L^(-1/2)  L^(-1/2) n^-1  L^(1/2)  1        1
 W_up     d_ff x d_model              1           n^(-1/2)  L^(-1/2)  L^(-1/2)       -        1        1
@@ -14355,8 +14355,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)          1        1
-k_norm   head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)                                                                             B^(-1/2) L^(-1/2)                                                                                     B^(1/2) L^(1/2) D^(-1/2)  1        1
+q_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)                                                                             B^(-1/2) L^(-3/4)                                                                                     B^(1/2) L^(1/4) D^(-1/2)  1        1
+k_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)                                                                             B^(-1/2) L^(-3/4)                                                                                     B^(1/2) L^(1/4) D^(-1/2)  1        1
 W_o      d_model x d_model           1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)                                                                             B^(-1/2) L^(-1/2) n^-1                                                                                B^(1/2) L^(1/2) D^(-1/2)  1        1
 W_up     d_ff x d_model              1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
@@ -14371,8 +14371,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) L^-1           -                         1        1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) L^-1           -                         1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       -                         1        1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1           B^(1/2) D^(-1/2)          1        1
-k_norm   head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)  1        1
+q_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)  B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)  1        1
+k_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)  B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)  1        1
 W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       -                         1        1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2)  1        1
 W_up     d_ff x d_model              1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       -                         1        1
@@ -14387,8 +14387,8 @@ ln_attn  d_model                     1           1         undetermined (fixed-m
 W_q      heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
-q_norm   head_dim                    1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
-k_norm   head_dim                    1           L^(-1/2)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+q_norm   head_dim                    1           L^(-1/4)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+k_norm   head_dim                    1           L^(-1/4)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_o      d_model x d_model           1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 ln_mlp   d_model                     1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_up     d_ff x d_model              1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
@@ -14403,8 +14403,8 @@ ln_attn  d_model                     1           1         L^(-1/2)  L^(-1/2) n^
 W_q      heads x head_dim x d_model  n^(-1/2)    1         1         L^-1 n^(-1/2)      -        1        1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         1         L^-1 n^(-1/2)      -        1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         L^(-1/2)  L^(-1/2) n^(-1/2)  -        1        1
-q_norm   head_dim                    1           1         1         L^-1               1        1        1
-k_norm   head_dim                    L^(-1/2)    1         1         L^-1               1        1        1
+q_norm   head_dim                    L^(-1/4)    1         1         L^-1               1        1        1
+k_norm   head_dim                    L^(-1/4)    1         1         L^-1               1        1        1
 W_o      d_model x d_model           n^(-1/2)    1         L^(-1/2)  L^(-1/2) n^(-1/2)  -        1        1
 ln_mlp   d_model                     1           1         L^(-1/2)  L^(-1/2) n^-1      L^(1/2)  1        1
 W_up     d_ff x d_model              n^(-1/2)    1         L^(-1/2)  L^(-1/2) n^(-1/2)  -        1        1
@@ -14419,8 +14419,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)          1        1
-k_norm   head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)          1        1
+q_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)          1        1
+k_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)          1        1
 W_o      d_model x d_model           n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)                                                                             B^(-1/2) L^(-1/2) n^-1                                                                                B^(1/2) L^(1/2) D^(-1/2)  1        1
 W_up     d_ff x d_model              n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
@@ -14435,8 +14435,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1 n^(-1/2)      -                         1        1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1 n^(-1/2)      -                         1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2) n^(-1/2)  -                         1        1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1               B^(1/2) D^(-1/2)          1        1
-k_norm   head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1               B^(1/2) D^(-1/2)          1        1
+q_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1               B^(1/2) D^(-1/2)          1        1
+k_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1               B^(1/2) D^(-1/2)          1        1
 W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2) n^(-1/2)  -                         1        1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2) n^-1      B^(1/2) L^(1/2) D^(-1/2)  1        1
 W_up     d_ff x d_model              n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2) n^(-1/2)  -                         1        1
@@ -14451,8 +14451,8 @@ ln_attn  d_model                     1           1         undetermined (fixed-m
 W_q      heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
-q_norm   head_dim                    1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
-k_norm   head_dim                    L^(-1/2)    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+q_norm   head_dim                    L^(-1/4)    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+k_norm   head_dim                    L^(-1/4)    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_o      d_model x d_model           n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 ln_mlp   d_model                     1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_up     d_ff x d_model              n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
@@ -14465,8 +14465,8 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   param W_q: sigma=n^(-1/2) mu=n^-1 grad_out=L^-1 n^-1 act=1 struct=sign
   param W_k: sigma=n^(-1/2) mu=n^-1 grad_out=L^-1 n^-1 act=1 struct=sign
   param W_v: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param q_norm: sigma=1 mu=1 grad_out=L^-1 act=1 struct=sign
-  param k_norm: sigma=L^(-1/2) mu=L^(-1/2) grad_out=L^(-1/2) act=1 struct=sign
+  param q_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
+  param k_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
   param W_o: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=sign
   param ln_mlp: sigma=1 mu=L^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=sign
   param W_up: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=sign
@@ -14480,8 +14480,8 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   forward W_q: 1
   forward W_k: 1
   forward W_v: 1
-  forward q_norm: 1
-  forward k_norm: L^(-1/2)
+  forward q_norm: L^(-1/4)
+  forward k_norm: L^(-1/4)
   forward scores: L^(-1/2)
   forward probs: 1
   forward attn: 1
@@ -14502,8 +14502,8 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   delta W_q: 1
   delta W_k: 1
   delta W_v: 1
-  delta q_norm: 1
-  delta k_norm: L^(-1/2)
+  delta q_norm: L^(-1/4)
+  delta k_norm: L^(-1/4)
   delta scores: L^(-1/2)
   delta probs: L^(-1/2)
   delta attn: 1
@@ -14524,8 +14524,8 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   own W_q: 1
   own W_k: 1
   own W_v: L^(-1/2)
-  own q_norm: 1
-  own k_norm: L^(-1/2)
+  own q_norm: L^(-1/4)
+  own k_norm: L^(-1/4)
   own scores: L^(-1/2)
   own probs: L^(-1/2)
   own attn: L^(-1/2)
@@ -14552,8 +14552,8 @@ unembed  vocab x d_model             n^-1        1         undetermined (transfo
   grad attn: L^(-1/2) n^-1
   grad probs: L^(-1/2) n^-1
   grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^-1 n^-1
+  grad k_norm: L^(-3/4) n^-1
+  grad q_norm: L^(-3/4) n^-1
   grad W_v: L^(-1/2) n^-1
   grad W_k: L^-1 n^-1
   grad W_q: L^-1 n^-1
@@ -14573,8 +14573,8 @@ ln_attn  d_model                     1           1         L^(-1/2)       L^(-1/
 W_q      heads x head_dim x d_model  1           n^(-1/2)  n^-1           L^-1 n^-1      -        1        1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  n^-1           L^-1 n^-1      -        1        1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  L^(-1/2) n^-1  L^(-1/2) n^-1  -        1        1
-q_norm   head_dim                    1           1         1              L^-1           1        1        1
-k_norm   head_dim                    1           L^(-1/2)  L^(-1/2)       L^(-1/2)       L^(1/2)  1        1
+q_norm   head_dim                    1           L^(-1/4)  L^(-1/4)       L^(-3/4)       L^(1/4)  1        1
+k_norm   head_dim                    1           L^(-1/4)  L^(-1/4)       L^(-3/4)       L^(1/4)  1        1
 W_o      d_model x d_model           1           n^(-1/2)  L^(-1/2) n^-1  L^(-1/2) n^-1  -        1        1
 ln_mlp   d_model                     1           1         L^(-1/2)       L^(-1/2) n^-1  L^(1/2)  1        1
 W_up     d_ff x d_model              1           n^(-1/2)  L^(-1/2) n^-1  L^(-1/2) n^-1  -        1        1
@@ -14589,8 +14589,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      -                         B D^-1   B D^-1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      -                         B D^-1   B D^-1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  -                         B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                B^(-1/2) L^-1           B^(1/2) D^(-1/2)          B D^-1   B D^-1
-k_norm   head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)  B D^-1   B D^-1
+q_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)  B D^-1   B D^-1
+k_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)  B D^-1   B D^-1
 W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  -                         B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2)  B D^-1   B D^-1
 W_up     d_ff x d_model              1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  -                         B D^-1   B D^-1
@@ -14605,8 +14605,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      -                         B D^-1   B D^-1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      -                         B D^-1   B D^-1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  -                         B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                B^(-1/2) L^-1           B^(1/2) D^(-1/2)          B D^-1   B D^-1
-k_norm   head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)  B D^-1   B D^-1
+q_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)  B D^-1   B D^-1
+k_norm   head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)  B D^-1   B D^-1
 W_o      d_model x d_model           1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  -                         B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2)  B D^-1   B D^-1
 W_up     d_ff x d_model              1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  -                         B D^-1   B D^-1
@@ -14621,8 +14621,8 @@ ln_attn  d_model                     1           1         B L^(-1/2) D^-1      
 W_q      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1           L^-1 n^-1      -        B D^-1   B D^-1
 W_k      heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1           L^-1 n^-1      -        B D^-1   B D^-1
 W_v      heads x head_dim x d_model  1           n^(-1/2)  B L^(-1/2) D^-1 n^-1  L^(-1/2) n^-1  -        B D^-1   B D^-1
-q_norm   head_dim                    1           1         B D^-1                L^-1           1        B D^-1   B D^-1
-k_norm   head_dim                    1           L^(-1/2)  B L^(-1/2) D^-1       L^(-1/2)       L^(1/2)  B D^-1   B D^-1
+q_norm   head_dim                    1           L^(-1/4)  B L^(-1/4) D^-1       L^(-3/4)       L^(1/4)  B D^-1   B D^-1
+k_norm   head_dim                    1           L^(-1/4)  B L^(-1/4) D^-1       L^(-3/4)       L^(1/4)  B D^-1   B D^-1
 W_o      d_model x d_model           1           n^(-1/2)  B L^(-1/2) D^-1 n^-1  L^(-1/2) n^-1  -        B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B L^(-1/2) D^-1       L^(-1/2) n^-1  L^(1/2)  B D^-1   B D^-1
 W_up     d_ff x d_model              1           n^(-1/2)  B L^(-1/2) D^-1 n^-1  L^(-1/2) n^-1  -        B D^-1   B D^-1
@@ -14637,8 +14637,8 @@ ln_attn  d_model                     1           1         L^(-1/2)           L^
 W_q      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)           L^-1 n^(-3/2)      -        1        1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)           L^-1 n^(-3/2)      -        1        1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         L^(-1/2) n^(-1/2)  L^(-1/2) n^(-3/2)  -        1        1
-q_norm   head_dim                    1           1         1                  L^-1               1        1        1
-k_norm   head_dim                    L^(-1/2)    1         1                  L^-1               1        1        1
+q_norm   head_dim                    L^(-1/4)    1         1                  L^-1               1        1        1
+k_norm   head_dim                    L^(-1/4)    1         1                  L^-1               1        1        1
 W_o      d_model x d_model           n^(-1/2)    1         L^(-1/2) n^(-1/2)  L^(-1/2) n^(-3/2)  -        1        1
 ln_mlp   d_model                     1           1         L^(-1/2)           L^(-1/2) n^-1      L^(1/2)  1        1
 W_up     d_ff x d_model              n^(-1/2)    1         L^(-1/2) n^(-1/2)  L^(-1/2) n^(-3/2)  -        1        1
@@ -14653,8 +14653,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      -                         B D^-1   B D^-1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      -                         B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  -                         B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
-k_norm   head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
+q_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
+k_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  -                         B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)           B^(-1/2) L^(-1/2) n^-1      B^(1/2) L^(1/2) D^(-1/2)  B D^-1   B D^-1
 W_up     d_ff x d_model              n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  -                         B D^-1   B D^-1
@@ -14669,8 +14669,8 @@ ln_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-
 W_q      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      -                         B D^-1   B D^-1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      -                         B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  -                         B D^-1   B D^-1
-q_norm   head_dim                    1           1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
-k_norm   head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
+q_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
+k_norm   head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  -                         B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)           B^(-1/2) L^(-1/2) n^-1      B^(1/2) L^(1/2) D^(-1/2)  B D^-1   B D^-1
 W_up     d_ff x d_model              n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  -                         B D^-1   B D^-1
@@ -14685,8 +14685,8 @@ ln_attn  d_model                     1           1         B L^(-1/2) D^-1      
 W_q      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)           L^-1 n^(-3/2)      -        B D^-1   B D^-1
 W_k      heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)           L^-1 n^(-3/2)      -        B D^-1   B D^-1
 W_v      heads x head_dim x d_model  n^(-1/2)    1         B L^(-1/2) D^-1 n^(-1/2)  L^(-1/2) n^(-3/2)  -        B D^-1   B D^-1
-q_norm   head_dim                    1           1         B D^-1                    L^-1               1        B D^-1   B D^-1
-k_norm   head_dim                    L^(-1/2)    1         B D^-1                    L^-1               1        B D^-1   B D^-1
+q_norm   head_dim                    L^(-1/4)    1         B D^-1                    L^-1               1        B D^-1   B D^-1
+k_norm   head_dim                    L^(-1/4)    1         B D^-1                    L^-1               1        B D^-1   B D^-1
 W_o      d_model x d_model           n^(-1/2)    1         B L^(-1/2) D^-1 n^(-1/2)  L^(-1/2) n^(-3/2)  -        B D^-1   B D^-1
 ln_mlp   d_model                     1           1         B L^(-1/2) D^-1           L^(-1/2) n^-1      L^(1/2)  B D^-1   B D^-1
 W_up     d_ff x d_model              n^(-1/2)    1         B L^(-1/2) D^-1 n^(-1/2)  L^(-1/2) n^(-3/2)  -        B D^-1   B D^-1
@@ -29828,8 +29828,8 @@ logit_scale  vocab                       1           1         -       -     -  
   param W_q: sigma=n^(-1/2) mu=n^-1 grad_out=L^-1 n^-1 act=1 struct=aligned
   param W_k: sigma=n^(-1/2) mu=n^-1 grad_out=L^-1 n^-1 act=1 struct=aligned
   param W_v: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=aligned
-  param q_norm: sigma=1 mu=1 grad_out=L^-1 act=1 struct=aligned
-  param k_norm: sigma=L^(-1/2) mu=L^(-1/2) grad_out=L^(-1/2) act=1 struct=aligned
+  param q_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=aligned
+  param k_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=aligned
   param W_o: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=aligned
   param step_attn: sigma=1 mu=L^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=aligned
   param W_up: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=aligned
@@ -29843,8 +29843,8 @@ logit_scale  vocab                       1           1         -       -     -  
   forward W_q: 1
   forward W_k: 1
   forward W_v: 1
-  forward q_norm: 1
-  forward k_norm: L^(-1/2)
+  forward q_norm: L^(-1/4)
+  forward k_norm: L^(-1/4)
   forward scores: L^(-1/2)
   forward probs: 1
   forward attn: 1
@@ -29865,8 +29865,8 @@ logit_scale  vocab                       1           1         -       -     -  
   delta W_q: 1
   delta W_k: 1
   delta W_v: 1
-  delta q_norm: 1
-  delta k_norm: L^(-1/2)
+  delta q_norm: L^(-1/4)
+  delta k_norm: L^(-1/4)
   delta scores: L^(-1/2)
   delta probs: L^(-1/2)
   delta attn: 1
@@ -29887,8 +29887,8 @@ logit_scale  vocab                       1           1         -       -     -  
   own W_q: 1
   own W_k: 1
   own W_v: L^(-1/2)
-  own q_norm: 1
-  own k_norm: L^(-1/2)
+  own q_norm: L^(-1/4)
+  own k_norm: L^(-1/4)
   own scores: L^(-1/2)
   own probs: L^(-1/2)
   own attn: L^(-1/2)
@@ -29915,8 +29915,8 @@ logit_scale  vocab                       1           1         -       -     -  
   grad attn: L^(-1/2) n^-1
   grad probs: L^(-1/2) n^-1
   grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^-1 n^-1
+  grad k_norm: L^(-3/4) n^-1
+  grad q_norm: L^(-3/4) n^-1
   grad W_v: L^(-1/2) n^-1
   grad W_k: L^-1 n^-1
   grad W_q: L^-1 n^-1
@@ -29929,65 +29929,65 @@ logit_scale  vocab                       1           1         -       -     -  
   coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
-param      shape                       multiplier  init std  lr    eps  wd    1-beta1  1-beta2
----------  --------------------------  ----------  --------  ----  ---  ----  -------  -------
-embed      d_model x vocab             1           1         n     -    n^-1  1        1
-W_q        heads x head_dim x d_model  1           n^(-1/2)  L     -    L^-1  1        1
-W_k        heads x head_dim x d_model  1           n^(-1/2)  L     -    L^-1  1        1
-W_v        heads x head_dim x d_model  1           n^(-1/2)  1     -    1     1        1
-q_norm     head_dim                    1           1         L     -    L^-1  1        1
-k_norm     head_dim                    1           L^(-1/2)  1     -    1     1        1
-W_o        d_model x d_model           1           n^(-1/2)  1     -    1     1        1
-step_attn  d_model                     1           1         n     -    n^-1  1        1
-W_up       d_ff x d_model              1           n^(-1/2)  1     -    1     1        1
-W_down     d_model x d_ff              1           n^(-1/2)  1     -    1     1        1
-step_mlp   d_model                     1           1         n     -    n^-1  1        1
-unembed    vocab x d_model             1           n^-1      n^-1  -    n     1        1
+param      shape                       multiplier  init std  lr       eps  wd        1-beta1  1-beta2
+---------  --------------------------  ----------  --------  -------  ---  --------  -------  -------
+embed      d_model x vocab             1           1         n        -    n^-1      1        1
+W_q        heads x head_dim x d_model  1           n^(-1/2)  L        -    L^-1      1        1
+W_k        heads x head_dim x d_model  1           n^(-1/2)  L        -    L^-1      1        1
+W_v        heads x head_dim x d_model  1           n^(-1/2)  1        -    1         1        1
+q_norm     head_dim                    1           L^(-1/4)  L^(1/2)  -    L^(-1/2)  1        1
+k_norm     head_dim                    1           L^(-1/4)  L^(1/2)  -    L^(-1/2)  1        1
+W_o        d_model x d_model           1           n^(-1/2)  1        -    1         1        1
+step_attn  d_model                     1           1         n        -    n^-1      1        1
+W_up       d_ff x d_model              1           n^(-1/2)  1        -    1         1        1
+W_down     d_model x d_ff              1           n^(-1/2)  1        -    1         1        1
+step_mlp   d_model                     1           1         n        -    n^-1      1        1
+unembed    vocab x d_model             1           n^-1      n^-1     -    n         1        1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param      shape                       multiplier  init std  lr                 eps  wd                 1-beta1  1-beta2
----------  --------------------------  ----------  --------  -----------------  ---  -----------------  -------  -------
-embed      d_model x vocab             1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-W_q        heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)     -    B^-1 L^-1 D^(1/2)  B D^-1   B D^-1
-W_k        heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)     -    B^-1 L^-1 D^(1/2)  B D^-1   B D^-1
-W_v        heads x head_dim x d_model  1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^2 L D^(-3/2)     -    B^-1 L^-1 D^(1/2)  B D^-1   B D^-1
-k_norm     head_dim                    1           L^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-W_o        d_model x d_model           1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-step_attn  d_model                     1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-W_up       d_ff x d_model              1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-W_down     d_model x d_ff              1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-step_mlp   d_model                     1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-unembed    vocab x d_model             1           n^-1      B^2 D^(-3/2) n^-1  -    B^-1 D^(1/2) n     B D^-1   B D^-1
+param      shape                       multiplier  init std  lr                    eps  wd                     1-beta1  1-beta2
+---------  --------------------------  ----------  --------  --------------------  ---  ---------------------  -------  -------
+embed      d_model x vocab             1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+W_q        heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)        -    B^-1 L^-1 D^(1/2)      B D^-1   B D^-1
+W_k        heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)        -    B^-1 L^-1 D^(1/2)      B D^-1   B D^-1
+W_v        heads x head_dim x d_model  1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+q_norm     head_dim                    1           L^(-1/4)  B^2 L^(1/2) D^(-3/2)  -    B^-1 L^(-1/2) D^(1/2)  B D^-1   B D^-1
+k_norm     head_dim                    1           L^(-1/4)  B^2 L^(1/2) D^(-3/2)  -    B^-1 L^(-1/2) D^(1/2)  B D^-1   B D^-1
+W_o        d_model x d_model           1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+step_attn  d_model                     1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+W_up       d_ff x d_model              1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+W_down     d_model x d_ff              1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+step_mlp   d_model                     1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+unembed    vocab x d_model             1           n^-1      B^2 D^(-3/2) n^-1     -    B^-1 D^(1/2) n         B D^-1   B D^-1
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian')
-param      shape                       multiplier  init std  lr                 eps  wd                 1-beta1  1-beta2
----------  --------------------------  ----------  --------  -----------------  ---  -----------------  -------  -------
-embed      d_model x vocab             1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-W_q        heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)     -    B^-1 L^-1 D^(1/2)  B D^-1   B D^-1
-W_k        heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)     -    B^-1 L^-1 D^(1/2)  B D^-1   B D^-1
-W_v        heads x head_dim x d_model  1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^2 L D^(-3/2)     -    B^-1 L^-1 D^(1/2)  B D^-1   B D^-1
-k_norm     head_dim                    1           L^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-W_o        d_model x d_model           1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-step_attn  d_model                     1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-W_up       d_ff x d_model              1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-W_down     d_model x d_ff              1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/2)       B D^-1   B D^-1
-step_mlp   d_model                     1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
-unembed    vocab x d_model             1           n^-1      B^2 D^(-3/2) n^-1  -    B^-1 D^(1/2) n     B D^-1   B D^-1
+param      shape                       multiplier  init std  lr                    eps  wd                     1-beta1  1-beta2
+---------  --------------------------  ----------  --------  --------------------  ---  ---------------------  -------  -------
+embed      d_model x vocab             1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+W_q        heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)        -    B^-1 L^-1 D^(1/2)      B D^-1   B D^-1
+W_k        heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^(-3/2)        -    B^-1 L^-1 D^(1/2)      B D^-1   B D^-1
+W_v        heads x head_dim x d_model  1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+q_norm     head_dim                    1           L^(-1/4)  B^2 L^(1/2) D^(-3/2)  -    B^-1 L^(-1/2) D^(1/2)  B D^-1   B D^-1
+k_norm     head_dim                    1           L^(-1/4)  B^2 L^(1/2) D^(-3/2)  -    B^-1 L^(-1/2) D^(1/2)  B D^-1   B D^-1
+W_o        d_model x d_model           1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+step_attn  d_model                     1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+W_up       d_ff x d_model              1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+W_down     d_model x d_ff              1           n^(-1/2)  B^2 D^(-3/2)          -    B^-1 D^(1/2)           B D^-1   B D^-1
+step_mlp   d_model                     1           1         B^2 D^(-3/2) n        -    B^-1 D^(1/2) n^-1      B D^-1   B D^-1
+unembed    vocab x d_model             1           n^-1      B^2 D^(-3/2) n^-1     -    B^-1 D^(1/2) n         B D^-1   B D^-1
 --- rules mup TrainingScale(mean_gradient=1, token_noise=1, axis_ranges=(('batch', 1, 2), ('tokens', 1, 2)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=4, innovations='gaussian')
-param      shape                       multiplier  init std  lr             eps  wd           1-beta1  1-beta2
----------  --------------------------  ----------  --------  -------------  ---  -----------  -------  -------
-embed      d_model x vocab             1           1         B^2 D^-2 n     -    B^-1 D n^-1  B D^-1   B D^-1
-W_q        heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^-2     -    B^-1 L^-1 D  B D^-1   B D^-1
-W_k        heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^-2     -    B^-1 L^-1 D  B D^-1   B D^-1
-W_v        heads x head_dim x d_model  1           n^(-1/2)  B^2 D^-2       -    B^-1 D       B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^2 L D^-2     -    B^-1 L^-1 D  B D^-1   B D^-1
-k_norm     head_dim                    1           L^(-1/2)  B^2 D^-2       -    B^-1 D       B D^-1   B D^-1
-W_o        d_model x d_model           1           n^(-1/2)  B^2 D^-2       -    B^-1 D       B D^-1   B D^-1
-step_attn  d_model                     1           1         B^2 D^-2 n     -    B^-1 D n^-1  B D^-1   B D^-1
-W_up       d_ff x d_model              1           n^(-1/2)  B^2 D^-2       -    B^-1 D       B D^-1   B D^-1
-W_down     d_model x d_ff              1           n^(-1/2)  B^2 D^-2       -    B^-1 D       B D^-1   B D^-1
-step_mlp   d_model                     1           1         B^2 D^-2 n     -    B^-1 D n^-1  B D^-1   B D^-1
-unembed    vocab x d_model             1           n^-1      B^2 D^-2 n^-1  -    B^-1 D n     B D^-1   B D^-1
+param      shape                       multiplier  init std  lr                eps  wd               1-beta1  1-beta2
+---------  --------------------------  ----------  --------  ----------------  ---  ---------------  -------  -------
+embed      d_model x vocab             1           1         B^2 D^-2 n        -    B^-1 D n^-1      B D^-1   B D^-1
+W_q        heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^-2        -    B^-1 L^-1 D      B D^-1   B D^-1
+W_k        heads x head_dim x d_model  1           n^(-1/2)  B^2 L D^-2        -    B^-1 L^-1 D      B D^-1   B D^-1
+W_v        heads x head_dim x d_model  1           n^(-1/2)  B^2 D^-2          -    B^-1 D           B D^-1   B D^-1
+q_norm     head_dim                    1           L^(-1/4)  B^2 L^(1/2) D^-2  -    B^-1 L^(-1/2) D  B D^-1   B D^-1
+k_norm     head_dim                    1           L^(-1/4)  B^2 L^(1/2) D^-2  -    B^-1 L^(-1/2) D  B D^-1   B D^-1
+W_o        d_model x d_model           1           n^(-1/2)  B^2 D^-2          -    B^-1 D           B D^-1   B D^-1
+step_attn  d_model                     1           1         B^2 D^-2 n        -    B^-1 D n^-1      B D^-1   B D^-1
+W_up       d_ff x d_model              1           n^(-1/2)  B^2 D^-2          -    B^-1 D           B D^-1   B D^-1
+W_down     d_model x d_ff              1           n^(-1/2)  B^2 D^-2          -    B^-1 D           B D^-1   B D^-1
+step_mlp   d_model                     1           1         B^2 D^-2 n        -    B^-1 D n^-1      B D^-1   B D^-1
+unembed    vocab x d_model             1           n^-1      B^2 D^-2 n^-1     -    B^-1 D n         B D^-1   B D^-1
 --- rules unit None
 param      shape                       multiplier  init std  lr   eps  wd         1-beta1  1-beta2
 ---------  --------------------------  ----------  --------  ---  ---  ---------  -------  -------
@@ -29995,8 +29995,8 @@ embed      d_model x vocab             1           1         n    -    n^-1     
 W_q        heads x head_dim x d_model  n^(-1/2)    1         L n  -    L^-1 n^-1  1        1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         L n  -    L^-1 n^-1  1        1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         n    -    n^-1       1        1
-q_norm     head_dim                    1           1         L    -    L^-1       1        1
-k_norm     head_dim                    L^(-1/2)    1         L    -    L^-1       1        1
+q_norm     head_dim                    L^(-1/4)    1         L    -    L^-1       1        1
+k_norm     head_dim                    L^(-1/4)    1         L    -    L^-1       1        1
 W_o        d_model x d_model           n^(-1/2)    1         n    -    n^-1       1        1
 step_attn  d_model                     1           1         n    -    n^-1       1        1
 W_up       d_ff x d_model              n^(-1/2)    1         n    -    n^-1       1        1
@@ -30010,8 +30010,8 @@ embed      d_model x vocab             1           1         B^2 D^(-3/2) n    -
 W_q        heads x head_dim x d_model  n^(-1/2)    1         B^2 L D^(-3/2) n  -    B^-1 L^-1 D^(1/2) n^-1  B D^-1   B D^-1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         B^2 L D^(-3/2) n  -    B^-1 L^-1 D^(1/2) n^-1  B D^-1   B D^-1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
-k_norm     head_dim                    L^(-1/2)    1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
+q_norm     head_dim                    L^(-1/4)    1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
+k_norm     head_dim                    L^(-1/4)    1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
 W_o        d_model x d_model           n^(-1/2)    1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
 step_attn  d_model                     1           1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
 W_up       d_ff x d_model              n^(-1/2)    1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
@@ -30025,8 +30025,8 @@ embed      d_model x vocab             1           1         B^2 D^(-3/2) n    -
 W_q        heads x head_dim x d_model  n^(-1/2)    1         B^2 L D^(-3/2) n  -    B^-1 L^-1 D^(1/2) n^-1  B D^-1   B D^-1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         B^2 L D^(-3/2) n  -    B^-1 L^-1 D^(1/2) n^-1  B D^-1   B D^-1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
-k_norm     head_dim                    L^(-1/2)    1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
+q_norm     head_dim                    L^(-1/4)    1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
+k_norm     head_dim                    L^(-1/4)    1         B^2 L D^(-3/2)    -    B^-1 L^-1 D^(1/2)       B D^-1   B D^-1
 W_o        d_model x d_model           n^(-1/2)    1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
 step_attn  d_model                     1           1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
 W_up       d_ff x d_model              n^(-1/2)    1         B^2 D^(-3/2) n    -    B^-1 D^(1/2) n^-1       B D^-1   B D^-1
@@ -30040,8 +30040,8 @@ embed      d_model x vocab             1           1         B^2 D^-2 n    -    
 W_q        heads x head_dim x d_model  n^(-1/2)    1         B^2 L D^-2 n  -    B^-1 L^-1 D n^-1  B D^-1   B D^-1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         B^2 L D^-2 n  -    B^-1 L^-1 D n^-1  B D^-1   B D^-1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         B^2 D^-2 n    -    B^-1 D n^-1       B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^2 L D^-2    -    B^-1 L^-1 D       B D^-1   B D^-1
-k_norm     head_dim                    L^(-1/2)    1         B^2 L D^-2    -    B^-1 L^-1 D       B D^-1   B D^-1
+q_norm     head_dim                    L^(-1/4)    1         B^2 L D^-2    -    B^-1 L^-1 D       B D^-1   B D^-1
+k_norm     head_dim                    L^(-1/4)    1         B^2 L D^-2    -    B^-1 L^-1 D       B D^-1   B D^-1
 W_o        d_model x d_model           n^(-1/2)    1         B^2 D^-2 n    -    B^-1 D n^-1       B D^-1   B D^-1
 step_attn  d_model                     1           1         B^2 D^-2 n    -    B^-1 D n^-1       B D^-1   B D^-1
 W_up       d_ff x d_model              n^(-1/2)    1         B^2 D^-2 n    -    B^-1 D n^-1       B D^-1   B D^-1
@@ -30053,8 +30053,8 @@ unembed    vocab x d_model             n^-1        1         B^2 D^-2 n    -    
   param W_q: sigma=n^(-1/2) mu=n^-1 grad_out=L^-1 n^-1 act=1 struct=sign
   param W_k: sigma=n^(-1/2) mu=n^-1 grad_out=L^-1 n^-1 act=1 struct=sign
   param W_v: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param q_norm: sigma=1 mu=1 grad_out=L^-1 act=1 struct=sign
-  param k_norm: sigma=L^(-1/2) mu=L^(-1/2) grad_out=L^(-1/2) act=1 struct=sign
+  param q_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
+  param k_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
   param W_o: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=sign
   param step_attn: sigma=1 mu=L^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=sign
   param W_up: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=sign
@@ -30068,8 +30068,8 @@ unembed    vocab x d_model             n^-1        1         B^2 D^-2 n    -    
   forward W_q: 1
   forward W_k: 1
   forward W_v: 1
-  forward q_norm: 1
-  forward k_norm: L^(-1/2)
+  forward q_norm: L^(-1/4)
+  forward k_norm: L^(-1/4)
   forward scores: L^(-1/2)
   forward probs: 1
   forward attn: 1
@@ -30090,8 +30090,8 @@ unembed    vocab x d_model             n^-1        1         B^2 D^-2 n    -    
   delta W_q: 1
   delta W_k: 1
   delta W_v: 1
-  delta q_norm: 1
-  delta k_norm: L^(-1/2)
+  delta q_norm: L^(-1/4)
+  delta k_norm: L^(-1/4)
   delta scores: L^(-1/2)
   delta probs: L^(-1/2)
   delta attn: 1
@@ -30112,8 +30112,8 @@ unembed    vocab x d_model             n^-1        1         B^2 D^-2 n    -    
   own W_q: 1
   own W_k: 1
   own W_v: L^(-1/2)
-  own q_norm: 1
-  own k_norm: L^(-1/2)
+  own q_norm: L^(-1/4)
+  own k_norm: L^(-1/4)
   own scores: L^(-1/2)
   own probs: L^(-1/2)
   own attn: L^(-1/2)
@@ -30140,8 +30140,8 @@ unembed    vocab x d_model             n^-1        1         B^2 D^-2 n    -    
   grad attn: L^(-1/2) n^-1
   grad probs: L^(-1/2) n^-1
   grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^-1 n^-1
+  grad k_norm: L^(-3/4) n^-1
+  grad q_norm: L^(-3/4) n^-1
   grad W_v: L^(-1/2) n^-1
   grad W_k: L^-1 n^-1
   grad W_q: L^-1 n^-1
@@ -30160,8 +30160,8 @@ embed      d_model x vocab             1           1         1              n^-1
 W_q        heads x head_dim x d_model  1           n^(-1/2)  n^-1           L^-1 n^-1      n          1        1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  n^-1           L^-1 n^-1      n          1        1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  L^(-1/2) n^-1  L^(-1/2) n^-1  L^(1/2) n  1        1
-q_norm     head_dim                    1           1         1              L^-1           1          1        1
-k_norm     head_dim                    1           L^(-1/2)  L^(-1/2)       L^(-1/2)       L^(1/2)    1        1
+q_norm     head_dim                    1           L^(-1/4)  L^(-1/4)       L^(-3/4)       L^(1/4)    1        1
+k_norm     head_dim                    1           L^(-1/4)  L^(-1/4)       L^(-3/4)       L^(1/4)    1        1
 W_o        d_model x d_model           1           n^(-1/2)  L^(-1/2) n^-1  L^(-1/2) n^-1  L^(1/2) n  1        1
 step_attn  d_model                     1           1         L^(-1/2)       L^(-1/2) n^-1  L^(1/2)    1        1
 W_up       d_ff x d_model              1           n^(-1/2)  L^(-1/2) n^-1  L^(-1/2) n^-1  L^(1/2) n  1        1
@@ -30175,8 +30175,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2)   
 W_q        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2) n          B D^-1   B D^-1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2) n          B D^-1   B D^-1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2) n  B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)                B^(-1/2) L^-1           B^(1/2) D^(-1/2)            B D^-1   B D^-1
-k_norm     head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)    B D^-1   B D^-1
+q_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)    B D^-1   B D^-1
+k_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)    B D^-1   B D^-1
 W_o        d_model x d_model           1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2) n  B D^-1   B D^-1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2)    B D^-1   B D^-1
 W_up       d_ff x d_model              1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2) n  B D^-1   B D^-1
@@ -30190,8 +30190,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2)   
 W_q        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2) n          B D^-1   B D^-1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      B^(1/2) D^(-1/2) n          B D^-1   B D^-1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2) n  B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)                B^(-1/2) L^-1           B^(1/2) D^(-1/2)            B D^-1   B D^-1
-k_norm     head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)    B D^-1   B D^-1
+q_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)    B D^-1   B D^-1
+k_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)    B D^-1   B D^-1
 W_o        d_model x d_model           1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2) n  B D^-1   B D^-1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2)    B D^-1   B D^-1
 W_up       d_ff x d_model              1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2) n  B D^-1   B D^-1
@@ -30205,8 +30205,8 @@ embed      d_model x vocab             1           1         B D^-1             
 W_q        heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1           L^-1 n^-1      n          B D^-1   B D^-1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1           L^-1 n^-1      n          B D^-1   B D^-1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  B L^(-1/2) D^-1 n^-1  L^(-1/2) n^-1  L^(1/2) n  B D^-1   B D^-1
-q_norm     head_dim                    1           1         B D^-1                L^-1           1          B D^-1   B D^-1
-k_norm     head_dim                    1           L^(-1/2)  B L^(-1/2) D^-1       L^(-1/2)       L^(1/2)    B D^-1   B D^-1
+q_norm     head_dim                    1           L^(-1/4)  B L^(-1/4) D^-1       L^(-3/4)       L^(1/4)    B D^-1   B D^-1
+k_norm     head_dim                    1           L^(-1/4)  B L^(-1/4) D^-1       L^(-3/4)       L^(1/4)    B D^-1   B D^-1
 W_o        d_model x d_model           1           n^(-1/2)  B L^(-1/2) D^-1 n^-1  L^(-1/2) n^-1  L^(1/2) n  B D^-1   B D^-1
 step_attn  d_model                     1           1         B L^(-1/2) D^-1       L^(-1/2) n^-1  L^(1/2)    B D^-1   B D^-1
 W_up       d_ff x d_model              1           n^(-1/2)  B L^(-1/2) D^-1 n^-1  L^(-1/2) n^-1  L^(1/2) n  B D^-1   B D^-1
@@ -30220,8 +30220,8 @@ embed      d_model x vocab             1           1         1                  
 W_q        heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)           L^-1 n^(-3/2)      n^(1/2)          1        1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)           L^-1 n^(-3/2)      n^(1/2)          1        1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         L^(-1/2) n^(-1/2)  L^(-1/2) n^(-3/2)  L^(1/2) n^(1/2)  1        1
-q_norm     head_dim                    1           1         1                  L^-1               1                1        1
-k_norm     head_dim                    L^(-1/2)    1         1                  L^-1               1                1        1
+q_norm     head_dim                    L^(-1/4)    1         1                  L^-1               1                1        1
+k_norm     head_dim                    L^(-1/4)    1         1                  L^-1               1                1        1
 W_o        d_model x d_model           n^(-1/2)    1         L^(-1/2) n^(-1/2)  L^(-1/2) n^(-3/2)  L^(1/2) n^(1/2)  1        1
 step_attn  d_model                     1           1         L^(-1/2)           L^(-1/2) n^-1      L^(1/2)          1        1
 W_up       d_ff x d_model              n^(-1/2)    1         L^(-1/2) n^(-1/2)  L^(-1/2) n^(-3/2)  L^(1/2) n^(1/2)  1        1
@@ -30235,8 +30235,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2)   
 W_q        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      B^(1/2) D^(-1/2) n^(1/2)          B D^-1   B D^-1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      B^(1/2) D^(-1/2) n^(1/2)          B D^-1   B D^-1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  B^(1/2) L^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
-k_norm     head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
+q_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
+k_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
 W_o        d_model x d_model           n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  B^(1/2) L^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)           B^(-1/2) L^(-1/2) n^-1      B^(1/2) L^(1/2) D^(-1/2)          B D^-1   B D^-1
 W_up       d_ff x d_model              n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  B^(1/2) L^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
@@ -30250,8 +30250,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2)   
 W_q        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      B^(1/2) D^(-1/2) n^(1/2)          B D^-1   B D^-1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      B^(1/2) D^(-1/2) n^(1/2)          B D^-1   B D^-1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  B^(1/2) L^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
-k_norm     head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
+q_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
+k_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)                  B D^-1   B D^-1
 W_o        d_model x d_model           n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  B^(1/2) L^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)           B^(-1/2) L^(-1/2) n^-1      B^(1/2) L^(1/2) D^(-1/2)          B D^-1   B D^-1
 W_up       d_ff x d_model              n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  B^(1/2) L^(1/2) D^(-1/2) n^(1/2)  B D^-1   B D^-1
@@ -30265,8 +30265,8 @@ embed      d_model x vocab             1           1         B D^-1             
 W_q        heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)           L^-1 n^(-3/2)      n^(1/2)          B D^-1   B D^-1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)           L^-1 n^(-3/2)      n^(1/2)          B D^-1   B D^-1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         B L^(-1/2) D^-1 n^(-1/2)  L^(-1/2) n^(-3/2)  L^(1/2) n^(1/2)  B D^-1   B D^-1
-q_norm     head_dim                    1           1         B D^-1                    L^-1               1                B D^-1   B D^-1
-k_norm     head_dim                    L^(-1/2)    1         B D^-1                    L^-1               1                B D^-1   B D^-1
+q_norm     head_dim                    L^(-1/4)    1         B D^-1                    L^-1               1                B D^-1   B D^-1
+k_norm     head_dim                    L^(-1/4)    1         B D^-1                    L^-1               1                B D^-1   B D^-1
 W_o        d_model x d_model           n^(-1/2)    1         B L^(-1/2) D^-1 n^(-1/2)  L^(-1/2) n^(-3/2)  L^(1/2) n^(1/2)  B D^-1   B D^-1
 step_attn  d_model                     1           1         B L^(-1/2) D^-1           L^(-1/2) n^-1      L^(1/2)          B D^-1   B D^-1
 W_up       d_ff x d_model              n^(-1/2)    1         B L^(-1/2) D^-1 n^(-1/2)  L^(-1/2) n^(-3/2)  L^(1/2) n^(1/2)  B D^-1   B D^-1
@@ -30278,8 +30278,8 @@ unembed    vocab x d_model             n^-1        1         B D^-1             
   param W_q: sigma=n^(-1/2) mu=n^(-1/2) grad_out=L^-1 n^-1 act=1 struct=flat
   param W_k: sigma=n^(-1/2) mu=n^(-1/2) grad_out=L^-1 n^-1 act=1 struct=flat
   param W_v: sigma=n^(-1/2) mu=L^(-1/2) n^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param q_norm: sigma=1 mu=1 grad_out=L^-1 act=1 struct=sign
-  param k_norm: sigma=L^(-1/2) mu=L^(-1/2) grad_out=L^(-1/2) act=1 struct=sign
+  param q_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
+  param k_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
   param W_o: sigma=n^(-1/2) mu=L^(-1/2) n^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=flat
   param step_attn: sigma=1 mu=L^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=sign
   param W_up: sigma=n^(-1/2) mu=L^(-1/2) n^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=flat
@@ -30293,8 +30293,8 @@ unembed    vocab x d_model             n^-1        1         B D^-1             
   forward W_q: 1
   forward W_k: 1
   forward W_v: 1
-  forward q_norm: 1
-  forward k_norm: L^(-1/2)
+  forward q_norm: L^(-1/4)
+  forward k_norm: L^(-1/4)
   forward scores: L^(-1/2)
   forward probs: 1
   forward attn: 1
@@ -30315,8 +30315,8 @@ unembed    vocab x d_model             n^-1        1         B D^-1             
   delta W_q: 1
   delta W_k: 1
   delta W_v: 1
-  delta q_norm: 1
-  delta k_norm: L^(-1/2)
+  delta q_norm: L^(-1/4)
+  delta k_norm: L^(-1/4)
   delta scores: L^(-1/2)
   delta probs: L^(-1/2)
   delta attn: 1
@@ -30337,8 +30337,8 @@ unembed    vocab x d_model             n^-1        1         B D^-1             
   own W_q: 1
   own W_k: 1
   own W_v: L^(-1/2)
-  own q_norm: 1
-  own k_norm: L^(-1/2)
+  own q_norm: L^(-1/4)
+  own k_norm: L^(-1/4)
   own scores: L^(-1/2)
   own probs: L^(-1/2)
   own attn: L^(-1/2)
@@ -30365,8 +30365,8 @@ unembed    vocab x d_model             n^-1        1         B D^-1             
   grad attn: L^(-1/2) n^-1
   grad probs: L^(-1/2) n^-1
   grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^-1 n^-1
+  grad k_norm: L^(-3/4) n^-1
+  grad q_norm: L^(-3/4) n^-1
   grad W_v: L^(-1/2) n^-1
   grad W_k: L^-1 n^-1
   grad W_q: L^-1 n^-1
@@ -30385,8 +30385,8 @@ embed      d_model x vocab             1           1         n^(1/2)   n^(-1/2) 
 W_q        heads x head_dim x d_model  1           n^(-1/2)  1         L^-1           1         1        1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  1         L^-1           1         1        1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  L^(-1/2)  L^(-1/2)       L^(1/2)   1        1
-q_norm     head_dim                    1           1         1         L^-1           1         1        1
-k_norm     head_dim                    1           L^(-1/2)  L^(-1/2)  L^(-1/2)       L^(1/2)   1        1
+q_norm     head_dim                    1           L^(-1/4)  L^(-1/4)  L^(-3/4)       L^(1/4)   1        1
+k_norm     head_dim                    1           L^(-1/4)  L^(-1/4)  L^(-3/4)       L^(1/4)   1        1
 W_o        d_model x d_model           1           n^(-1/2)  L^(-1/2)  L^(-1/2)       L^(1/2)   1        1
 step_attn  d_model                     1           1         L^(-1/2)  L^(-1/2) n^-1  L^(1/2)   1        1
 W_up       d_ff x d_model              1           n^(-1/2)  L^(-1/2)  L^(-1/2)       L^(1/2)   1        1
@@ -30400,8 +30400,8 @@ embed      d_model x vocab             1           1         undetermined (trans
 W_q        heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
-k_norm     head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)                                                                             B^(-1/2) L^(-1/2)                                                                                     B^(1/2) L^(1/2) D^(-1/2)                                                                              1        1
+q_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)                                                                             B^(-1/2) L^(-3/4)                                                                                     B^(1/2) L^(1/4) D^(-1/2)                                                                              1        1
+k_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)                                                                             B^(-1/2) L^(-3/4)                                                                                     B^(1/2) L^(1/4) D^(-1/2)                                                                              1        1
 W_o        d_model x d_model           1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)                                                                             B^(-1/2) L^(-1/2) n^-1                                                                                B^(1/2) L^(1/2) D^(-1/2)                                                                              1        1
 W_up       d_ff x d_model              1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
@@ -30415,8 +30415,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2) n^
 W_q        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) L^-1           B^(1/2) D^(-1/2)           1        1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) L^-1           B^(1/2) D^(-1/2)           1        1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)   1        1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1           B^(1/2) D^(-1/2)           1        1
-k_norm     head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)   1        1
+q_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)  B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)   1        1
+k_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)  B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)   1        1
 W_o        d_model x d_model           1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)   1        1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2)   1        1
 W_up       d_ff x d_model              1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)   1        1
@@ -30430,8 +30430,8 @@ embed      d_model x vocab             1           1         undetermined (trans
 W_q        heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
-q_norm     head_dim                    1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
-k_norm     head_dim                    1           L^(-1/2)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+q_norm     head_dim                    1           L^(-1/4)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+k_norm     head_dim                    1           L^(-1/4)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_o        d_model x d_model           1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 step_attn  d_model                     1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_up       d_ff x d_model              1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
@@ -30445,8 +30445,8 @@ embed      d_model x vocab             1           1         n^(1/2)           n
 W_q        heads x head_dim x d_model  n^(-1/2)    1         n^(1/2)           L^-1 n^(-1/2)      n^(-1/2)          1        1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         n^(1/2)           L^-1 n^(-1/2)      n^(-1/2)          1        1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         L^(-1/2) n^(1/2)  L^(-1/2) n^(-1/2)  L^(1/2) n^(-1/2)  1        1
-q_norm     head_dim                    1           1         1                 L^-1               1                 1        1
-k_norm     head_dim                    L^(-1/2)    1         1                 L^-1               1                 1        1
+q_norm     head_dim                    L^(-1/4)    1         1                 L^-1               1                 1        1
+k_norm     head_dim                    L^(-1/4)    1         1                 L^-1               1                 1        1
 W_o        d_model x d_model           n^(-1/2)    1         L^(-1/2) n^(1/2)  L^(-1/2) n^(-1/2)  L^(1/2) n^(-1/2)  1        1
 step_attn  d_model                     1           1         L^(-1/2)          L^(-1/2) n^-1      L^(1/2)           1        1
 W_up       d_ff x d_model              n^(-1/2)    1         L^(-1/2) n^(1/2)  L^(-1/2) n^(-1/2)  L^(1/2) n^(-1/2)  1        1
@@ -30460,8 +30460,8 @@ embed      d_model x vocab             1           1         undetermined (trans
 W_q        heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
-k_norm     head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+q_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
+k_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)                                                                                      1        1
 W_o        d_model x d_model           n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)                                                                             B^(-1/2) L^(-1/2) n^-1                                                                                B^(1/2) L^(1/2) D^(-1/2)                                                                              1        1
 W_up       d_ff x d_model              n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
@@ -30475,8 +30475,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2) n^
 W_q        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)           B^(-1/2) L^-1 n^(-1/2)      B^(1/2) D^(-1/2) n^(-1/2)          1        1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)           B^(-1/2) L^-1 n^(-1/2)      B^(1/2) D^(-1/2) n^(-1/2)          1        1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(1/2)  B^(-1/2) L^(-1/2) n^(-1/2)  B^(1/2) L^(1/2) D^(-1/2) n^(-1/2)  1        1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)                   B^(-1/2) L^-1               B^(1/2) D^(-1/2)                   1        1
-k_norm     head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                   B^(-1/2) L^-1               B^(1/2) D^(-1/2)                   1        1
+q_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                   B^(-1/2) L^-1               B^(1/2) D^(-1/2)                   1        1
+k_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                   B^(-1/2) L^-1               B^(1/2) D^(-1/2)                   1        1
 W_o        d_model x d_model           n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(1/2)  B^(-1/2) L^(-1/2) n^(-1/2)  B^(1/2) L^(1/2) D^(-1/2) n^(-1/2)  1        1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)          B^(-1/2) L^(-1/2) n^-1      B^(1/2) L^(1/2) D^(-1/2)           1        1
 W_up       d_ff x d_model              n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(1/2)  B^(-1/2) L^(-1/2) n^(-1/2)  B^(1/2) L^(1/2) D^(-1/2) n^(-1/2)  1        1
@@ -30490,8 +30490,8 @@ embed      d_model x vocab             1           1         undetermined (trans
 W_q        heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
-q_norm     head_dim                    1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
-k_norm     head_dim                    L^(-1/2)    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+q_norm     head_dim                    L^(-1/4)    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+k_norm     head_dim                    L^(-1/4)    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_o        d_model x d_model           n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
 step_attn  d_model                     1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_up       d_ff x d_model              n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            1        1
@@ -30503,8 +30503,8 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   param W_q: sigma=n^(-1/2) mu=n^(-1/2) grad_out=L^-1 n^-1 act=1 struct=flat
   param W_k: sigma=n^(-1/2) mu=n^(-1/2) grad_out=L^-1 n^-1 act=1 struct=flat
   param W_v: sigma=n^(-1/2) mu=L^(-1/2) n^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=flat
-  param q_norm: sigma=1 mu=1 grad_out=L^-1 act=1 struct=sign
-  param k_norm: sigma=L^(-1/2) mu=L^(-1/2) grad_out=L^(-1/2) act=1 struct=sign
+  param q_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
+  param k_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
   param W_o: sigma=n^(-1/2) mu=L^(-1/2) n^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=flat
   param step_attn: sigma=1 mu=L^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=sign
   param W_up: sigma=n^(-1/2) mu=L^(-1/2) n^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=flat
@@ -30518,8 +30518,8 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   forward W_q: 1
   forward W_k: 1
   forward W_v: 1
-  forward q_norm: 1
-  forward k_norm: L^(-1/2)
+  forward q_norm: L^(-1/4)
+  forward k_norm: L^(-1/4)
   forward scores: L^(-1/2)
   forward probs: 1
   forward attn: 1
@@ -30540,8 +30540,8 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   delta W_q: 1
   delta W_k: 1
   delta W_v: 1
-  delta q_norm: 1
-  delta k_norm: L^(-1/2)
+  delta q_norm: L^(-1/4)
+  delta k_norm: L^(-1/4)
   delta scores: L^(-1/2)
   delta probs: L^(-1/2)
   delta attn: 1
@@ -30562,8 +30562,8 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   own W_q: 1
   own W_k: 1
   own W_v: L^(-1/2)
-  own q_norm: 1
-  own k_norm: L^(-1/2)
+  own q_norm: L^(-1/4)
+  own k_norm: L^(-1/4)
   own scores: L^(-1/2)
   own probs: L^(-1/2)
   own attn: L^(-1/2)
@@ -30590,8 +30590,8 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   grad attn: L^(-1/2) n^-1
   grad probs: L^(-1/2) n^-1
   grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^-1 n^-1
+  grad k_norm: L^(-3/4) n^-1
+  grad q_norm: L^(-3/4) n^-1
   grad W_v: L^(-1/2) n^-1
   grad W_k: L^-1 n^-1
   grad W_q: L^-1 n^-1
@@ -30610,8 +30610,8 @@ embed      d_model x vocab             1           1         1         n^-1     
 W_q        heads x head_dim x d_model  1           n^(-1/2)  1         L^-1           -        1        1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  1         L^-1           -        1        1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  L^(-1/2)  L^(-1/2)       -        1        1
-q_norm     head_dim                    1           1         1         L^-1           1        1        1
-k_norm     head_dim                    1           L^(-1/2)  L^(-1/2)  L^(-1/2)       L^(1/2)  1        1
+q_norm     head_dim                    1           L^(-1/4)  L^(-1/4)  L^(-3/4)       L^(1/4)  1        1
+k_norm     head_dim                    1           L^(-1/4)  L^(-1/4)  L^(-3/4)       L^(1/4)  1        1
 W_o        d_model x d_model           1           n^(-1/2)  L^(-1/2)  L^(-1/2)       -        1        1
 step_attn  d_model                     1           1         L^(-1/2)  L^(-1/2) n^-1  L^(1/2)  1        1
 W_up       d_ff x d_model              1           n^(-1/2)  L^(-1/2)  L^(-1/2)       -        1        1
@@ -30625,8 +30625,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2)   
 W_q        heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)          1        1
-k_norm     head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)                                                                             B^(-1/2) L^(-1/2)                                                                                     B^(1/2) L^(1/2) D^(-1/2)  1        1
+q_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)                                                                             B^(-1/2) L^(-3/4)                                                                                     B^(1/2) L^(1/4) D^(-1/2)  1        1
+k_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)                                                                             B^(-1/2) L^(-3/4)                                                                                     B^(1/2) L^(1/4) D^(-1/2)  1        1
 W_o        d_model x d_model           1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)                                                                             B^(-1/2) L^(-1/2) n^-1                                                                                B^(1/2) L^(1/2) D^(-1/2)  1        1
 W_up       d_ff x d_model              1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
@@ -30640,8 +30640,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2)   
 W_q        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) L^-1           -                         1        1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2) L^-1           -                         1        1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       -                         1        1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1           B^(1/2) D^(-1/2)          1        1
-k_norm     head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)  1        1
+q_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)  B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)  1        1
+k_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)  B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)  1        1
 W_o        d_model x d_model           1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       -                         1        1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2)  1        1
 W_up       d_ff x d_model              1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2)       -                         1        1
@@ -30655,8 +30655,8 @@ embed      d_model x vocab             1           1         B D^-1             
 W_q        heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
-q_norm     head_dim                    1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
-k_norm     head_dim                    1           L^(-1/2)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+q_norm     head_dim                    1           L^(-1/4)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+k_norm     head_dim                    1           L^(-1/4)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_o        d_model x d_model           1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 step_attn  d_model                     1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_up       d_ff x d_model              1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
@@ -30670,8 +30670,8 @@ embed      d_model x vocab             1           1         1         n^-1     
 W_q        heads x head_dim x d_model  n^(-1/2)    1         1         L^-1 n^(-1/2)      -        1        1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         1         L^-1 n^(-1/2)      -        1        1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         L^(-1/2)  L^(-1/2) n^(-1/2)  -        1        1
-q_norm     head_dim                    1           1         1         L^-1               1        1        1
-k_norm     head_dim                    L^(-1/2)    1         1         L^-1               1        1        1
+q_norm     head_dim                    L^(-1/4)    1         1         L^-1               1        1        1
+k_norm     head_dim                    L^(-1/4)    1         1         L^-1               1        1        1
 W_o        d_model x d_model           n^(-1/2)    1         L^(-1/2)  L^(-1/2) n^(-1/2)  -        1        1
 step_attn  d_model                     1           1         L^(-1/2)  L^(-1/2) n^-1      L^(1/2)  1        1
 W_up       d_ff x d_model              n^(-1/2)    1         L^(-1/2)  L^(-1/2) n^(-1/2)  -        1        1
@@ -30685,8 +30685,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2)   
 W_q        heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)          1        1
-k_norm     head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)          1        1
+q_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)          1        1
+k_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) L^-1                                                                                         B^(1/2) D^(-1/2)          1        1
 W_o        d_model x d_model           n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)                                                                             B^(-1/2) L^(-1/2) n^-1                                                                                B^(1/2) L^(1/2) D^(-1/2)  1        1
 W_up       d_ff x d_model              n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                         1        1
@@ -30700,8 +30700,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2)   
 W_q        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1 n^(-1/2)      -                         1        1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1 n^(-1/2)      -                         1        1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2) n^(-1/2)  -                         1        1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1               B^(1/2) D^(-1/2)          1        1
-k_norm     head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1               B^(1/2) D^(-1/2)          1        1
+q_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1               B^(1/2) D^(-1/2)          1        1
+k_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)           B^(-1/2) L^-1               B^(1/2) D^(-1/2)          1        1
 W_o        d_model x d_model           n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2) n^(-1/2)  -                         1        1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2) n^-1      B^(1/2) L^(1/2) D^(-1/2)  1        1
 W_up       d_ff x d_model              n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2)  B^(-1/2) L^(-1/2) n^(-1/2)  -                         1        1
@@ -30715,8 +30715,8 @@ embed      d_model x vocab             1           1         B D^-1             
 W_q        heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
-q_norm     head_dim                    1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
-k_norm     head_dim                    L^(-1/2)    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+q_norm     head_dim                    L^(-1/4)    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
+k_norm     head_dim                    L^(-1/4)    1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_o        d_model x d_model           n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
 step_attn  d_model                     1           1         undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  undetermined (fixed-memory response scalings violate 2 * mean_response - integrated_covariance = batch/tokens)  1        1
 W_up       d_ff x d_model              n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)            -                                                                                                               1        1
@@ -30728,8 +30728,8 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   param W_q: sigma=n^(-1/2) mu=n^-1 grad_out=L^-1 n^-1 act=1 struct=sign
   param W_k: sigma=n^(-1/2) mu=n^-1 grad_out=L^-1 n^-1 act=1 struct=sign
   param W_v: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=sign
-  param q_norm: sigma=1 mu=1 grad_out=L^-1 act=1 struct=sign
-  param k_norm: sigma=L^(-1/2) mu=L^(-1/2) grad_out=L^(-1/2) act=1 struct=sign
+  param q_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
+  param k_norm: sigma=L^(-1/4) mu=L^(-1/4) grad_out=L^(-3/4) act=1 struct=sign
   param W_o: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=sign
   param step_attn: sigma=1 mu=L^(-1/2) grad_out=L^(-1/2) n^-1 act=1 struct=sign
   param W_up: sigma=n^(-1/2) mu=L^(-1/2) n^-1 grad_out=L^(-1/2) n^-1 act=1 struct=sign
@@ -30743,8 +30743,8 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   forward W_q: 1
   forward W_k: 1
   forward W_v: 1
-  forward q_norm: 1
-  forward k_norm: L^(-1/2)
+  forward q_norm: L^(-1/4)
+  forward k_norm: L^(-1/4)
   forward scores: L^(-1/2)
   forward probs: 1
   forward attn: 1
@@ -30765,8 +30765,8 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   delta W_q: 1
   delta W_k: 1
   delta W_v: 1
-  delta q_norm: 1
-  delta k_norm: L^(-1/2)
+  delta q_norm: L^(-1/4)
+  delta k_norm: L^(-1/4)
   delta scores: L^(-1/2)
   delta probs: L^(-1/2)
   delta attn: 1
@@ -30787,8 +30787,8 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   own W_q: 1
   own W_k: 1
   own W_v: L^(-1/2)
-  own q_norm: 1
-  own k_norm: L^(-1/2)
+  own q_norm: L^(-1/4)
+  own k_norm: L^(-1/4)
   own scores: L^(-1/2)
   own probs: L^(-1/2)
   own attn: L^(-1/2)
@@ -30815,8 +30815,8 @@ unembed    vocab x d_model             n^-1        1         undetermined (trans
   grad attn: L^(-1/2) n^-1
   grad probs: L^(-1/2) n^-1
   grad scores: L^(-1/2) n^-1
-  grad k_norm: L^(-1/2) n^-1
-  grad q_norm: L^-1 n^-1
+  grad k_norm: L^(-3/4) n^-1
+  grad q_norm: L^(-3/4) n^-1
   grad W_v: L^(-1/2) n^-1
   grad W_k: L^-1 n^-1
   grad W_q: L^-1 n^-1
@@ -30835,8 +30835,8 @@ embed      d_model x vocab             1           1         1              n^-1
 W_q        heads x head_dim x d_model  1           n^(-1/2)  n^-1           L^-1 n^-1      -        1        1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  n^-1           L^-1 n^-1      -        1        1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  L^(-1/2) n^-1  L^(-1/2) n^-1  -        1        1
-q_norm     head_dim                    1           1         1              L^-1           1        1        1
-k_norm     head_dim                    1           L^(-1/2)  L^(-1/2)       L^(-1/2)       L^(1/2)  1        1
+q_norm     head_dim                    1           L^(-1/4)  L^(-1/4)       L^(-3/4)       L^(1/4)  1        1
+k_norm     head_dim                    1           L^(-1/4)  L^(-1/4)       L^(-3/4)       L^(1/4)  1        1
 W_o        d_model x d_model           1           n^(-1/2)  L^(-1/2) n^-1  L^(-1/2) n^-1  -        1        1
 step_attn  d_model                     1           1         L^(-1/2)       L^(-1/2) n^-1  L^(1/2)  1        1
 W_up       d_ff x d_model              1           n^(-1/2)  L^(-1/2) n^-1  L^(-1/2) n^-1  -        1        1
@@ -30850,8 +30850,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2)   
 W_q        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      -                         B D^-1   B D^-1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      -                         B D^-1   B D^-1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  -                         B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)                B^(-1/2) L^-1           B^(1/2) D^(-1/2)          B D^-1   B D^-1
-k_norm     head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)  B D^-1   B D^-1
+q_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)  B D^-1   B D^-1
+k_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)  B D^-1   B D^-1
 W_o        d_model x d_model           1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  -                         B D^-1   B D^-1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2)  B D^-1   B D^-1
 W_up       d_ff x d_model              1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  -                         B D^-1   B D^-1
@@ -30865,8 +30865,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2)   
 W_q        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      -                         B D^-1   B D^-1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1           B^(-1/2) L^-1 n^-1      -                         B D^-1   B D^-1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  -                         B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)                B^(-1/2) L^-1           B^(1/2) D^(-1/2)          B D^-1   B D^-1
-k_norm     head_dim                    1           L^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2)       B^(1/2) L^(1/2) D^(-1/2)  B D^-1   B D^-1
+q_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)  B D^-1   B D^-1
+k_norm     head_dim                    1           L^(-1/4)  B^(1/2) L^(-1/4) D^(-1/2)       B^(-1/2) L^(-3/4)       B^(1/2) L^(1/4) D^(-1/2)  B D^-1   B D^-1
 W_o        d_model x d_model           1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  -                         B D^-1   B D^-1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)       B^(-1/2) L^(-1/2) n^-1  B^(1/2) L^(1/2) D^(-1/2)  B D^-1   B D^-1
 W_up       d_ff x d_model              1           n^(-1/2)  B^(1/2) L^(-1/2) D^(-1/2) n^-1  B^(-1/2) L^(-1/2) n^-1  -                         B D^-1   B D^-1
@@ -30880,8 +30880,8 @@ embed      d_model x vocab             1           1         B D^-1             
 W_q        heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1           L^-1 n^-1      -        B D^-1   B D^-1
 W_k        heads x head_dim x d_model  1           n^(-1/2)  B D^-1 n^-1           L^-1 n^-1      -        B D^-1   B D^-1
 W_v        heads x head_dim x d_model  1           n^(-1/2)  B L^(-1/2) D^-1 n^-1  L^(-1/2) n^-1  -        B D^-1   B D^-1
-q_norm     head_dim                    1           1         B D^-1                L^-1           1        B D^-1   B D^-1
-k_norm     head_dim                    1           L^(-1/2)  B L^(-1/2) D^-1       L^(-1/2)       L^(1/2)  B D^-1   B D^-1
+q_norm     head_dim                    1           L^(-1/4)  B L^(-1/4) D^-1       L^(-3/4)       L^(1/4)  B D^-1   B D^-1
+k_norm     head_dim                    1           L^(-1/4)  B L^(-1/4) D^-1       L^(-3/4)       L^(1/4)  B D^-1   B D^-1
 W_o        d_model x d_model           1           n^(-1/2)  B L^(-1/2) D^-1 n^-1  L^(-1/2) n^-1  -        B D^-1   B D^-1
 step_attn  d_model                     1           1         B L^(-1/2) D^-1       L^(-1/2) n^-1  L^(1/2)  B D^-1   B D^-1
 W_up       d_ff x d_model              1           n^(-1/2)  B L^(-1/2) D^-1 n^-1  L^(-1/2) n^-1  -        B D^-1   B D^-1
@@ -30895,8 +30895,8 @@ embed      d_model x vocab             1           1         1                  
 W_q        heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)           L^-1 n^(-3/2)      -        1        1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         n^(-1/2)           L^-1 n^(-3/2)      -        1        1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         L^(-1/2) n^(-1/2)  L^(-1/2) n^(-3/2)  -        1        1
-q_norm     head_dim                    1           1         1                  L^-1               1        1        1
-k_norm     head_dim                    L^(-1/2)    1         1                  L^-1               1        1        1
+q_norm     head_dim                    L^(-1/4)    1         1                  L^-1               1        1        1
+k_norm     head_dim                    L^(-1/4)    1         1                  L^-1               1        1        1
 W_o        d_model x d_model           n^(-1/2)    1         L^(-1/2) n^(-1/2)  L^(-1/2) n^(-3/2)  -        1        1
 step_attn  d_model                     1           1         L^(-1/2)           L^(-1/2) n^-1      L^(1/2)  1        1
 W_up       d_ff x d_model              n^(-1/2)    1         L^(-1/2) n^(-1/2)  L^(-1/2) n^(-3/2)  -        1        1
@@ -30910,8 +30910,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2)   
 W_q        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      -                         B D^-1   B D^-1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      -                         B D^-1   B D^-1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  -                         B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
-k_norm     head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
+q_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
+k_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
 W_o        d_model x d_model           n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  -                         B D^-1   B D^-1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)           B^(-1/2) L^(-1/2) n^-1      B^(1/2) L^(1/2) D^(-1/2)  B D^-1   B D^-1
 W_up       d_ff x d_model              n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  -                         B D^-1   B D^-1
@@ -30925,8 +30925,8 @@ embed      d_model x vocab             1           1         B^(1/2) D^(-1/2)   
 W_q        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      -                         B D^-1   B D^-1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)           B^(-1/2) L^-1 n^(-3/2)      -                         B D^-1   B D^-1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  -                         B D^-1   B D^-1
-q_norm     head_dim                    1           1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
-k_norm     head_dim                    L^(-1/2)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
+q_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
+k_norm     head_dim                    L^(-1/4)    1         B^(1/2) D^(-1/2)                    B^(-1/2) L^-1               B^(1/2) D^(-1/2)          B D^-1   B D^-1
 W_o        d_model x d_model           n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  -                         B D^-1   B D^-1
 step_attn  d_model                     1           1         B^(1/2) L^(-1/2) D^(-1/2)           B^(-1/2) L^(-1/2) n^-1      B^(1/2) L^(1/2) D^(-1/2)  B D^-1   B D^-1
 W_up       d_ff x d_model              n^(-1/2)    1         B^(1/2) L^(-1/2) D^(-1/2) n^(-1/2)  B^(-1/2) L^(-1/2) n^(-3/2)  -                         B D^-1   B D^-1
@@ -30940,8 +30940,8 @@ embed      d_model x vocab             1           1         B D^-1             
 W_q        heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)           L^-1 n^(-3/2)      -        B D^-1   B D^-1
 W_k        heads x head_dim x d_model  n^(-1/2)    1         B D^-1 n^(-1/2)           L^-1 n^(-3/2)      -        B D^-1   B D^-1
 W_v        heads x head_dim x d_model  n^(-1/2)    1         B L^(-1/2) D^-1 n^(-1/2)  L^(-1/2) n^(-3/2)  -        B D^-1   B D^-1
-q_norm     head_dim                    1           1         B D^-1                    L^-1               1        B D^-1   B D^-1
-k_norm     head_dim                    L^(-1/2)    1         B D^-1                    L^-1               1        B D^-1   B D^-1
+q_norm     head_dim                    L^(-1/4)    1         B D^-1                    L^-1               1        B D^-1   B D^-1
+k_norm     head_dim                    L^(-1/4)    1         B D^-1                    L^-1               1        B D^-1   B D^-1
 W_o        d_model x d_model           n^(-1/2)    1         B L^(-1/2) D^-1 n^(-1/2)  L^(-1/2) n^(-3/2)  -        B D^-1   B D^-1
 step_attn  d_model                     1           1         B L^(-1/2) D^-1           L^(-1/2) n^-1      L^(1/2)  B D^-1   B D^-1
 W_up       d_ff x d_model              n^(-1/2)    1         B L^(-1/2) D^-1 n^(-1/2)  L^(-1/2) n^(-3/2)  -        B D^-1   B D^-1

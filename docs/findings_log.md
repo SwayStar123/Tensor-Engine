@@ -3,6 +3,75 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-05 — An exchange tie is split at its midpoint, not by operand spelling
+
+Task 68 review. `contract(u, w)` and `contract(w, u)` derived swapped rules (U n^-1/2 / W n^-3/2 and back): the
+walk over operands ranked an exact exchange. Where every ordering of a tie class is one exact rescaling of the loss,
+the engine now takes the orbit's midpoint (separate q / k in softmax attention: n^-3/4 each, the fused qkv rule;
+deep_alpha_half's QK-norm gains: L^-1/4 each, was 1 / L^-1/2); any other walk-decided or read-count-decided tie is
+stated as a selection. The growing-memory W_v seq^-2 is the desiderata's point (non-laziness or nondegeneracy alone
+excludes the lazy gate); without desiderata the read-count rule picks it and says so.
+
+## 2026-11-05 — Three standard errors from four seed sets is a 94% band
+
+Task 68 review. The slope tests' band 3·s/√k with k = 4 covers about 94%, not 99.7%; two delta-rule detectors
+passed only because of it (power 0.69; a mixer-output offset inside the t-band). Bands are now Student-t at 99.7%
+and every detector asserts power ≥ 0.99 against the competing exponent the derivation predicts for the wrong rule
+(8 seed sets, 16 for SGD's temperature). BatchNorm's one remaining miss is the derived n^-1/2 W₀dh term (offset ratio
+1.92 against 2 at n/4).
+
+## 2026-11-04 — A fused projection's one exponent is maximal only where an exchange reconciles its slices
+
+Task 68 S1. Fused qkv with an output projection is the separate rule's exact gauge image (q, v ×n^-1/4; k, o
+×n^1/4; lr / eps / wd moved by the optimizer's descriptor): fused minus separate, widths 16-128, q -0.250, k +0.250,
+v -0.250 (nulls ≤ 0.11), branch and stream ±0.001. Without o the one exponent starves v: its write is n^-1/4
+(measured -0.251 forward, -0.267 change), and master reported nothing (maximality was certified by one binding
+slice). `parts` now reports a slice below its own maximum (`NotMaximal`). Row-block steps: an own-row step shifts a
+slice by its gradient deficit (SGD measured -1.96 against -2); a damped step's eps is sized at the smallest slice, so
+Adam keeps every slice at the rule (eps at the largest slice measured -1.91 at base eps 10); Muon / Shampoo over
+unequal slices land between g_i/g_D and their own step, set by the dominant slice's gradient spectrum (measured at
+both ends), so they are reported, not derived. Unit rows do not save it: exact polar would hold every slice, but
+fixed-K Newton-Schulz leaves a slice a power of n or L below the others out of its band (mHC's coefficient
+projection, slices L^-2, L^-1, 1 under Muon: bracketed).
+
+## 2026-11-04 — The delta rule's readout-like v is a q↔v gauge point, and its erasure is derived
+
+Task 68 S2. The read is bilinear in (q, v), so W_q·c, W_v/c is exact (every erase / beta / decay / gate
+variant); lint now reports it (`DeltaRule.rescaling`). v forward -0.505, change -0.52 (engine -1/2), mixer change
+-0.08 ± 0.14 (engine 0); a hidden-rule v reads +0.42. Two defects fixed: erasing scans bounded β‖k‖² at init only
+(an unnormalised key grew to ‖k‖² ~ n), and an unnormalised key projected after q and v made the erasure vanish. The
+second was a frozen negative read (a divisor without an exact affine form took the previous solve's value) plus
+unenforced erasure reads; forward divisors are now held at one of their terms and the reads are desiderata, so
+β‖k‖² = Θ(1) at any order and depth (deep key: slope -0.49 ± 0.03, engine -1/2; the order's point -0.99).
+
+## 2026-11-04 — A tied head's n^-1 in the final norm gain is an exact placement
+
+Task 68 S3. With lr / eps / wd moved by each optimizer's descriptor (checked for Adam, Muon, SGD, Lion,
+Shampoo, SOAP, LAMB), the absorbed rule equals the `free=` rule: logits slopes seed-identical, widths 16-128; the
+wrong rule lands ~25 bands out. Lint reports such fixed-multiplier placements as gauges (also SDPA's 1/√d with a
+growing head, T5, Whisper, MoE routed writes). Found: `derive_for` depended on op order (a tied weight maximised at
+whichever use came first; head-first was degenerate). The lexicographic order is now structural
+(`Graph.canonical_ops`: depth from the inputs, then the scale's regime reads and reads with carrier ops contracted,
+then the operand walk, a spelling: a tie it decides is fixed at the mean over the tie's orders where they differ by an
+exact rescaling (q·k, delta-rule q·v: both n^-3/4 init under Adam), else stated, as is a read-count choice between
+points no rescaling relates), so rules are invariant over random topological orders, inserted carriers and swapped
+commutative operands.
+
+## 2026-11-04 — A parameter read through a value map keeps its traced constant
+
+Task 68 S4. A learned log-temperature is correct as written (logits change -0.024 ± 0.034, engine 0). But a
+map f(p) reads p as a power law only with p at its traced constant and an O(1) step, which nothing enforced: a
+(1 + g) residual gain got init L^-1 (executed as 1; measured +0.15 against -1) and frozen-tower CLIP's s got init and
+lr n^1/2. Now σ = 1 and μ ≤ 0 for every value-mapped parameter (-1.01 ± 0.14 after).
+
+## 2026-11-04 — BatchNorm's batch rules hold at leading order in B
+
+Task 68 S5. Per-channel statistics over B·T entries leave the width calculus unchanged (MLP 512-2048 and CNN
+64-256 in band). The SDE rules assume per-example gradients; batch statistics add O(1/B) cross-covariances and an
+O(1/(B·T)) mean bias, so the rules hold at leading order in B: stated (`batch-coupled statistics`, by any op whose
+reduction covers the batch). Found: `module_conformance` probed in eval mode and stepped in train mode (BatchNorm
+measured with running statistics, readout change -0.33 against 0); `GroupNorm(1, C)` failed its graph check.
+
 ## 2026-11-05 — The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence
 
 Task 71 added a law (m4: E (1/d) Σ x_j⁴ ≤ M N^(4ξ); gmix: Gaussian-scale-mixture entries, E_ρ v² ≤ T N^(2ξ) E_ρ v) and

@@ -518,7 +518,6 @@ class Traced:
     stack_members: dict[str, tuple[str, ...]] = field(default_factory=dict)  # module prefix -> ordered sibling names
     transposed: set[str] = field(default_factory=set)       # stored as (fan-in, fan-out), e.g. nn.Embedding
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
-    constant_parameter_maps: set[str] = field(default_factory=set)
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
     layout_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor holding a node's entries -> that node
     unobservable: dict[tuple[str, str], str] = field(default_factory=dict)   # (quantity, engine tensor) no FX node has
@@ -537,6 +536,8 @@ class Traced:
     # where they are not located: module conformance then raises)
     loss_roles: dict[str, tuple[str, ...]] = field(default_factory=dict)
     stored_shapes: dict[str, tuple[int, ...]] = field(default_factory=dict)   # engine parameter -> base-build shape
+    # module path -> the training flag that selects its traced function (BatchNorm: batch or running statistics)
+    held_modes: dict[str, bool] = field(default_factory=dict)
 
     def _unstacked_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
@@ -547,6 +548,12 @@ class Traced:
                 if indexed is not None:
                     torch_name = f"{prefix}.{self.stack_members[prefix][0]}.{m.group(2)}"
         return torch_name
+
+    def hold_modes(self, model: nn.Module) -> None:
+        """Put every module whose training flag selects its traced function (`held_modes`) in the traced mode."""
+        for name, module in model.named_modules():
+            if (training := self.held_modes.get(self._unstacked_name(name))) is not None:
+                module.train(training)
 
     def engine_name(self, torch_name: str) -> str:
         torch_name = self._unstacked_name(torch_name)
@@ -784,7 +791,7 @@ class Traced:
         graph_param = self.graph.params.get(engine_name)
         if graph_param is not None and graph_param.pretrained:
             raise ValueError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
-        if engine_name in self.constant_parameter_maps:
+        if engine_name in self.graph.fixed_inits:
             raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
         if graph_param is not None and graph_param.ball is not None:
             raise ValueError(f"{name}: a parameter with a norm ball (max_norm) requires a unit multiplier, got "
@@ -2835,6 +2842,7 @@ class _Builder:
             raise FrontendError("the builds trace to different graphs")
         self.find_stream_inputs(nodes[0])
         self.reject_runtime_masks(nodes[0])
+        creator = {}            # engine tensor -> the node whose lowering made it
         for group in zip(*nodes):
             n1 = group[0]
             if any((n.op, n.target, n.name) != (n1.op, n1.target, n1.name) for n in group):
@@ -2848,6 +2856,7 @@ class _Builder:
             self.values[n1.name] = value
             for op in self.g.ops[first_op:]:
                 self.alias_layout(op)
+                creator[op.output.name] = n1.name
                 if op.output.name in self.traced.internal_nodes:
                     self.observe(op.output.name)
             if isinstance(value, Value) and value.tensor is not None:
@@ -2855,6 +2864,12 @@ class _Builder:
                 self.traced.tensor_nodes[name] = n1.name
                 self.observe(name)
         self.current_stack = None
+        streams = {f"{prefix}.stream" for prefix in self.stacks}      # measured at the stack (`validate`)
+        observed = (self.traced.tensor_nodes.keys() | self.traced.layout_nodes.keys() | self.traced.internal_nodes.keys()
+                    | streams)
+        for name, node in creator.items():
+            if name not in observed:
+                self.hide(name, f"internal to the lowering of {node}")
         self.hide_shared_layout_grads()
         uses = {name: [op for op in self.g.ops if op.param is param]
                 for name, param in self.g.params.items()}
@@ -3333,10 +3348,9 @@ class _Builder:
                 self.parameter_storage_shape(p.param), tuple(range(sources[0].ndim)))
             operations = [(node, record, source, modules) for node, record, source, modules in
                           zip(self.groups[n1.name], self.records, sources, self.modules)]
-            self.traced.constant_parameter_maps.add(p.param)
             derivative = derivatives[0]
             node, record, _, modules = operations[0]
-            parameter_map = ParameterMap(float(outputs[0].reshape(-1)[0]), previous.derivative * derivative,
+            parameter_map = ParameterMap(float(outputs[0].detach().reshape(-1)[0]), previous.derivative * derivative,
                                          lambda value, previous=previous, node=node, record=record,
                                          source_node=source_node, modules=modules, parameter=p.param:
                                          _apply_parameter_operation(node, record, source_node, modules,
@@ -3345,8 +3359,9 @@ class _Builder:
             assumption = Stated(
                 "regular map of a constant parameter",
                 "a value-changing elementwise map f of one parameter is represented by that parameter when its "
-                "initial value is a fixed O(1) constant, its gauge multiplier is one, and f and f' are finite and "
-                "nonzero there; consequently its forward and chain-rule exponents are unchanged")
+                "initial value is a fixed O(1) constant (`Graph.fixed_inits`: init held at one, steps O(1)), its "
+                "gauge multiplier is one, and f and f' are finite and nonzero there; consequently its forward, "
+                "chain-rule and step exponents are unchanged")
             if assumption not in self.g.stated:
                 self.g.stated.append(assumption)
             return replace(p, parameter_map=parameter_map)
@@ -3724,6 +3739,7 @@ class _Builder:
                 if len(batch_statistics) != 1:
                     raise FrontendError(f"{path}: {type(mod).__name__} uses batch statistics in some builds only")
                 uses_batch_statistics = batch_statistics.pop()
+                self.traced.held_modes[path] = uses_batch_statistics
                 if x.axes[1].role != "feat" or [a.role for a in x.axes].count("feat") != 1:
                     raise FrontendError(f"{path}: {type(mod).__name__} over an input whose channel axis is not its "
                                         "one feature axis")
