@@ -179,13 +179,9 @@ class Linear(Primitive):
 
     def stated(self, op, assumptions=None):
         """Conditions behind the random-matrix readings and sign-update gains."""
-        update = ()
-        if assumptions is not None:
-            structure = rules.param_structure(op, assumptions)
-            update = rules.tested_use_stated(structure, semantics.quantity(POSITIONS, op), read_fans(op)[0],
-                                             semantics.condition(READS_M, op))
-            if "support_over" in op.attrs:
-                update += rules.routed_split_stated(structure)
+        update = () if assumptions is None else rules.tested_use_stated(
+            rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
+            semantics.condition(READS_M, op))
         if provenance.zero_at_init(op.param):
             return self.assumes + update
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)

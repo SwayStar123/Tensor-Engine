@@ -12,7 +12,6 @@ rule routing for this area.
 """
 from __future__ import annotations
 
-import sys
 from contextlib import contextmanager
 from fractions import Fraction
 
@@ -26,7 +25,6 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   positivity)
 from tensor_engine.claims import attainment
 from tensor_engine.onset import zero_at_init
-from tensor_engine.assumptions import Stated
 from tensor_engine.claims.core import Claim
 from tensor_engine.exponents import Envelope
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
@@ -596,8 +594,18 @@ def test_attains_has_every_op_kind(direction, returned):
     assert kinds <= classified, f"{direction}: op kinds without an ATTAINS entry: {sorted(kinds - classified)}"
 
 
+@pytest.fixture(scope="module")
+def stated_by_kind():
+    """Per op kind, the names of what its primitive states for its ops on the instrumented graphs."""
+    found: dict[str, set[str]] = {}
+    for graph in (make() for make in GRAPHS):
+        for op in graph.ops:
+            found.setdefault(op.kind, set()).update(s.name for s in primitives.of(op).stated(op))
+    return found
+
+
 @pytest.mark.parametrize("key", sorted(ATTAINS), ids=lambda k: "/".join(map(str, k)))
-def test_attains_entry_is_well_formed(key):
+def test_attains_entry_is_well_formed(key, stated_by_kind):
     kind, direction, source, term, role = key
     assert direction in DIRECTIONS and role
     if source == "passthrough":
@@ -607,10 +615,9 @@ def test_attains_entry_is_well_formed(key):
         assert 0 <= term < len(CLAIMS[source].terms), f"{source} has no term {term}"
     how, detail = attains(*key)
     assert how in ATTAIN_KINDS
-    if how == "exact":       # exact, or exact given an assumption a primitive's module states
-        stated = {s.name for p in primitives.PRIMITIVES.values()
-                  for s in vars(sys.modules[type(p).__module__]).values() if isinstance(s, Stated)}
-        assert detail == "" or (detail.startswith("given ") and detail[len("given "):] in stated), detail
+    if how == "exact":       # exact, or exact given an assumption the entry's primitive states
+        given = detail[len("given "):] if detail.startswith("given ") else None
+        assert detail == "" or given in stated_by_kind.get(kind, set()), detail
     elif how == "lower":
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]

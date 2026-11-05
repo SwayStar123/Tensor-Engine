@@ -33,9 +33,10 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import provenance, rulelang
+from .. import provenance, rulelang, rules
 from ..assumptions import (BALANCED_EXPOSURE, COEFFICIENT_GRADIENT_INDEPENDENCE, JOINT_CAPTURE_INDEPENDENCE,
-                           PRODUCT_CHANGE_MOMENTS, JointLaw, Stated)
+                           PRODUCT_CHANGE_MOMENTS, ROUTER_OWN_DESCENT, SUMMED_ROUTER_UPDATE, UNSPLIT_ROUTED_UPDATE,
+                           UNSPLIT_ROUTER_UPDATE, GradientScale, JointLaw, Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
@@ -56,18 +57,51 @@ SPREAD_ROUTING = Stated(
     "the routed output and its gradients",
     consequence=("route_normalizer",))
 
-def _centering(op: Op, size, uses: int, degree: int) -> float:
-    """`SELECTED_MEAN_CENTERING`'s factor: ((k - 1) / k)^((1 + degree) / 2)."""
-    k = size(op.attrs["top_dim"])
-    return ((k - 1) / k) ** ((1 + degree) / 2)
+
+def _centering(op: Op, size, uses: int, degree) -> float:
+    """`SELECTED_MEAN_CENTERING`'s factor in RMS: the root of the smaller of its two proved mean-square factors,
+    (k - 1) / k off the output gradient and, for a scores' update linear in the gradient (degree 1), (k^2 - 1) /
+    (k^2 + 2k) along it."""
+    top = op.attrs["top_dim"]
+    k = size(top) if top is not None else top_base(op) * size(op.attrs["top"])
+    along = (k * k - 1) / (k * k + 2 * k) if degree(op.inputs[0]) == 1 else 1.0
+    return math.sqrt(min((k - 1) / k, along))
+
+
+def top_base(op: Op) -> Fraction:
+    """A route's k at the base build: its exposure constant k / N times N's base size."""
+    return op.attrs["exposure_constant"] * op.inputs[0].dims[0].base_size
+
+
+def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
+    """What the route's reading of the trained uses upstream rests on, by their update structure (`rules.update_gains`
+    splits only a sign update into coherent and own parts; an aligned one is coherent by assumption): a routed
+    member's (values) without that split is summed aligned (an upper bound); where the weights' change splits, a
+    router's (scores) sign or aligned update is read as a bound (`summed router update`), any other (flat,
+    independent, a fraction) is unsplit."""
+    from ..solve import upstream_ops
+
+    def structures(t: Tensor, routed: bool) -> set:
+        return {rules.param_structure(o, assumptions) for o in upstream_ops([t])
+                if o.param is not None and o.param.trainable and (not routed or "support_over" in o.attrs)}
+
+    summed = {Structure.SIGN, Structure.ALIGNED}
+    members, router = structures(op.inputs[1], True), structures(op.inputs[0], False) if split else set()
+    return (((UNSPLIT_ROUTED_UPDATE,) if members - summed else ())
+            + ((SUMMED_ROUTER_UPDATE,) if router & summed else ())
+            + ((UNSPLIT_ROUTER_UPDATE,) if router - summed else ()))
 
 
 SELECTED_MEAN_CENTERING = Stated(
     "selected-mean centering",
-    "normalised weights: the scores' gradient and the weights' change read the members' deviations from their weighted "
-    "mean u (claims.ROUTE_WEIGHT_CHANGE), for uncorrelated members 1 - 2 w_e + sum_j w_j^2 ~ (k - 1) / k of a member's "
-    "square, which the rules read as 1: the change sits below the rules by its root, once more per unit of the "
-    "update's degree in the gradient, and rises toward them as k grows",
+    "normalised weights at uniform weights 1/k (spread routing): the weights' change sum_e ds_e (v_e - u) reads only "
+    "M ds, M = I - J / k idempotent (claims.ROUTE_WEIGHT_CHANGE), so whatever the update, its part off the output "
+    "gradient carries (k - 1) / k of the raw mean square for exchangeable uncorrelated members (claims."
+    "ROUTE_WEIGHTS_SPLIT proves it for the per-position descent step); along it an update linear in the gradient "
+    "carries (k^2 - 1) / (k^2 + 2k) (proved for that step); another update's along part is not derived (`summed "
+    "router update`, `unsplit router update`). The scores' gradient c <g, v_e - u> / S carries (k - 1) / k. The rules "
+    "read 1; the factor recorded is the root of the smaller proved one, so the changes rise toward the rules as k "
+    "grows by at most it",
     rise=_centering)
 
 UNCORRELATED_MEMBERS = Stated(
@@ -164,14 +198,20 @@ class Route(Primitive):
         return sums
 
     def stated(self, op, assumptions=None):
+        # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
+        split = op.attrs["member_values"] and (assumptions is None
+                                               or assumptions.gradient_scale != GradientScale.TRAINING)
         return (self.assumes + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
-                + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ()))
+                + ((ROUTER_OWN_DESCENT,) if split else ())
+                + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())
+                + (() if assumptions is None else _update_stated(op, assumptions, split)))
 
     def base_counts(self, op, graph):
-        over, top, values = op.inputs[0].dims[0], op.attrs.get("top_dim"), op.output.dims
+        over, values = op.inputs[0].dims[0], op.output.dims
         sizes = [d.base_size for d in values]
+        top = top_base(op)
         return (BaseCount("top", f"members selected of {over.name}", op.attrs["top"],
-                          None if top is None else top.base_size),
+                          int(top) if top.denominator == 1 else None),
                 BaseCount("size", f"value coordinates {' x '.join(d.name for d in values)}", op.output.size,
                           None if None in sizes else math.prod(sizes)))
 

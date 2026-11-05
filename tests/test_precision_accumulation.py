@@ -636,11 +636,9 @@ HAND = {
     "route": ("route", moe_block, "routed", "training", [
         ("forward", G, G, (UNCORRELATED_MEMBERS,) + TR), ("normaliser", G, G, (SPREAD_ROUTING,)),
         ("score gradient", W, W, TR), ("normaliser gradient", G, G, TR)]),
-    # at init the trained output is the routed change (`Route.delta`'s init reading, below 1 off the granularity
-    # axis), over a term of 1/k
-    "route-init": ("route", moe_block, "routed", "init", [
-        ("forward", G, lambda d: G + d.delta["routed"], (UNCORRELATED_MEMBERS,) + TR), ("normaliser", G, G, (SPREAD_ROUTING,)),
-        ("score gradient", W, W / 2, STRUCTURAL), ("normaliser gradient", G, G / 2, STRUCTURAL)]),
+    "route-init": ("route", lambda: moe_block().along({"granularity": Fraction(1)}, axis="granularity"), "routed",
+                   "init", [("forward", G, G, (UNCORRELATED_MEMBERS,) + TR), ("normaliser", G, G, (SPREAD_ROUTING,)),
+                            ("score gradient", ONE, ONE, STRUCTURAL), ("normaliser gradient", G, G / 2, STRUCTURAL)]),
     "feature_softmax": ("feature_softmax", lambda: moe_block("softmax"), "scores", "training", [
         ("denominator", N, N, STRUCTURAL), ("weighted gradient", N, N, TR)]),
     "feature_softmax-init": ("feature_softmax", lambda: moe_block("softmax"), "scores", "init", [
@@ -698,7 +696,10 @@ def test_declared_sums_by_hand(case):
     * route: k = G selected members, the trained output over a term c w v gives k (uncorrelated at init: K / 2); the
       normaliser S = sum of k positive scores = k s (claims.ROUTE_NORMALIZER under spread routing: K); backward a
       score's <g, v_e> over the d_model value coordinates and sum_j s_j dw_j over the k members: K in training, K / 2
-      at init.
+      at init. At init along granularity (d_model fixed) the trained output is the routed change, Theta(1): the
+      members' coherent changes (aligned over the k members) and the weights' part along the output gradient
+      (claims.ROUTE_WEIGHTS_SPLIT, D^-1/2 with D fixed) are each k x k^-1, so over a term of 1/k the gain is k; the
+      score gradient's sum over the fixed d_model is 1.
     * feature_softmax (the router's softmax over the N experts): the denominator, N positive exponentials (K); its
       backward sum_e p_e g_e over them (K in training, K / 2 at init), as softmax's (`softmax_sums`).
     * score_bias (a fixed (bucket, head) table read at fixed (query, key) pairs): its rows' gradient sums the batch

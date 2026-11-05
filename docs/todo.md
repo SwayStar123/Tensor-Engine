@@ -1012,21 +1012,20 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
          in the copy deviations (≈ L^-2, n^-1.5); the init reading's stream-gradient independence fails for a stream read
          only through norms (its radial gradient is a depth sum of later write terms); declare RMSNorm's `SCALE`
          invariance so onset predicts the first block's zeros;
-       - routed changes (task 37: on member-private values the members' own changes and, at init, the weights' part
-         off the output gradient add as √k; findings 2026-10-31). Open:
-         - a flat (Muon) update has no derived coherent / own split, so the route sums it aligned (`unsplit routed
-           update`, an upper bound; scores frozen −0.54 for 0): its part along g_p needs E⟨g_p, polar(Σ_q g_q x_qᵀ)
-           x_p⟩, a spectral integral; Muon's routed change stays above the rule at 8-32 positions per step;
-         - a shared input's fluctuations correlate Θ(k / N) per pair, so their joint exponent is
-           max(top/2, top + (top − over)/2); the engine reads top (aligned): exact while k / N or k is fixed, an
-           over-estimate where k grows while k / N shrinks (joint experts × granularity rays). Reading it needs the
-           shared channel to carry the k / N correlation and a claim for the pair moment (Stein and Sheppard to first
-           order in E[1/M]);
-         - claims.ROUTE_WEIGHTS_SPLIT's term constants are not derived (its crossover sits at k = D at unit constants;
-           a toy layer puts it near 2e5);
-         - inherited (prop) changes stay aligned at the route; `member_private` is conservative (a shared parameter or
-           an input without the group makes it shared); the joint rules of `moe_block(normalize=False)` are
-           sampled-on-budget, with no CPU-sized check;
+       - routed changes (findings 2026-10-31). Open:
+         - a flat (Muon) update has no derived coherent / own split: a member's is summed aligned (`unsplit routed
+           update`, an upper bound); a router's makes the weights' split unbounded (`unsplit router update`: −0.40 to
+           −0.32 for −1/2 at 8-32 positions per step). Its part along g_p needs E⟨g_p, polar(Σ_q g_q x_qᵀ) x_p⟩;
+         - a shared input's fluctuations correlate Θ(k / N) per pair (exponent max(top/2, top + (top − over)/2)); the
+           engine reads top, an over-estimate where k grows while k / N shrinks. Needs the k / N correlation in the
+           shared channel and a pair-moment claim;
+         - claims.ROUTE_WEIGHTS_SPLIT's unit constants are proved for one per-position descent step on Gaussian values
+           (raw u = 0 with per-member rates; centred at uniform weights); a toy layer measures the along part far
+           below them (findings 2026-10-31), so the engine reads no constants and a summed update's along part is
+           stated as a bound (`summed router update`). Needs the split's moments under an update summed over positions
+           (sign / Adam, SGD) and at non-uniform normalised weights;
+         - inherited (prop) changes stay aligned at the route; `member_private` is conservative; the joint rules of
+           `moe_block(normalize=False)` have no CPU-sized check;
        - provenance reads a contraction's propagated change W₀·Δx as built (n^0) where DeepSeek measures it CLT-size
          (Δx's share in W₀'s row space ≈ random): a bound reported as attained (not what fails those checks);
        - 3 seeds do not resolve scalar gates (`Check.se` reports it; ~24 seeds would: a protocol decision);

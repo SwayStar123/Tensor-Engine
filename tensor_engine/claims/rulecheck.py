@@ -431,12 +431,13 @@ RULE_MODEL_PRETRAINED_HEAD_NONVACUOUS = Claim(
         "the model's node rule computes the exponent 0 (`Exp.one`) from the two terms width^(-1/2) (random part) and "
         "width^0 (grown part); the logits' second moment is at most a constant (by `forwardNode_localSound`) and at "
         "least 1 (E y^2 = (n/N)^2 + n/N^2 >= 1: the exponent is attained, the grown part's term is not slack); and "
-        "the random part alone is at most 3/N. NOT shown: a grown part produced by training (here a constant "
-        "matrix, aligned with the input by construction), the sign-update (Adam) action of a real pretraining run "
-        "(the aligned action is the hypothesis `hid` of `grownDelta_linear`, met here exactly; the same head under a "
-        "route, member-private input or not, meets its routed branch: `routedGrownDelta`, `routed_run`, "
-        "`routed_grown_upper`, where an aligned update has no own terms to emit), or a pretrained "
-        "weight of any other kind than a linear map."),
+        "the random part alone is at most 3/N. Separately (axiom-checked theorems, `EXTRA_THEOREMS`): the head's "
+        "op marked routed (no route executed; the grown action is still the plain head's) meets "
+        "`grownDelta_linear`'s routed branch (`routedGrownDelta`, `routed_run`, `routed_grown_upper`: an aligned "
+        "update has no own terms to emit). NOT shown: a grown part produced by training (here a constant matrix, "
+        "aligned with the input by construction), the sign-update (Adam) action of a real pretraining run (the "
+        "aligned action is the hypothesis `hid` of `grownDelta_linear`, met here exactly), or a pretrained weight "
+        "of any other kind than a linear map."),
     terms=(),
     lean_identity="""Rules.FwdHyp Rules.wA Rules.wr Rules.GrownWitness.headOp Rules.GrownWitness.headP
       Rules.GrownWitness.headCtx [Rules.EQ Rules.WΩ Rules.wn2 Rules.GrownWitness.X] Rules.GrownWitness.qy ∧

@@ -31,7 +31,8 @@ from scipy.stats import binom
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Exposure, Graph, Mono, Propagation,
                            derive_for, export_rules, rules)
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
-from tensor_engine.assumptions import BALANCED_EXPOSURE, ROUTED_SIGN_COHERENCE
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
+                                       UNSPLIT_ROUTER_UPDATE)
 from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import UnitInit, parameterize
@@ -254,6 +255,9 @@ def test_expert_exposure_enters_the_gradients_and_adams_eps():
 
 
 def test_mono_top_requires_and_uses_an_exact_reference_size():
+    """A Mono k needs its reference size, which the exposure, the claims' base count and the selected-mean centering
+    read (k = 2 of N = 8 at the base: centering (1 / 2)^(1/2), the scores being an input, even under SGD, whose
+    member update has degree 1)."""
     def graph(top_base_size=None):
         g = Graph()
         experts = g.dim("experts", base_size=8)
@@ -272,6 +276,11 @@ def test_mono_top_requires_and_uses_an_exact_reference_size():
     assert rendered["W"].exposure == Exposure(Mono(), Fraction(1, 4))
     data = export_rules(derivation, rendered, optimizer=ADAM, base_sizes={})
     assert data["parameters"]["W"]["exposure"]["constant"] == {"numerator": 1, "denominator": 4}
+    route = derivation.graph.tensors["routed"].producer
+    assert [(c.input, c.base) for c in of(route).base_counts(route, derivation.graph)][0] == ("top", 2)
+    for optimizer in (ADAM, SGD):
+        (centering,) = [r for r in derive_for(graph(2), optimizer).rises if r.stated is SELECTED_MEAN_CENTERING]
+        assert centering.factor(lambda x: 1.0, 1) == pytest.approx(0.5 ** 0.5), optimizer
 
 
 def test_dim_top_requires_and_uses_exact_reference_sizes():
@@ -1387,8 +1396,8 @@ def _rise(derivation, axis: str, base: dict, uses: int, ratios=(1, 2, 4), withou
     graph, total = derivation.graph, 0.0
     for rise in derivation.rises:
         if rise.stated not in without:
-            factors = [rise.factor(lambda dim, r=r: Shape(base, {axis: r}, {}).size(graph, dim.name), uses)
-                       for r in ratios]
+            factors = [rise.factor(lambda x, r=r: x.value({axis: r}) if isinstance(x, Mono)
+                                   else Shape(base, {axis: r}, {}).size(graph, x.name), uses) for r in ratios]
             total += float(np.polyfit(np.log(ratios), np.log(factors), 1)[0])
     return total
 
@@ -1424,8 +1433,8 @@ def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
     """With k_base = 8 (centering 7/8 -> 31/32) and 4 positions per step (at most 4 distinct inputs, below N_base = 16:
     Muon's row-space share is 1) the routed change and the scores' conform below and lie within their remaining
     finite-size rise above (`_rising`) under all three, and the training reading's aligned routed change fails.
-    ``seeds``: the fewest whose standard error separates the errors from TOL (SGD's step is the noisiest). The derivation reads the centering for normalised weights only. Muon at more positions per step:
-    findings 2026-10-31 (open, not derived)."""
+    ``seeds``: the fewest whose standard error separates the errors from TOL (SGD's step is the noisiest). The
+    derivation reads the centering for normalised weights only. Muon at more positions per step: the next test."""
     d, data, checks = _router_only_measured(optimizer, True, seeds=seeds, base=PAST_FACTORS_BASE, batch=1, seq=4)
     rise = _rise(d, "t", PAST_FACTORS_BASE, 4)
     for key in (("delta", "routed"), ("delta", "scores")):
@@ -1437,6 +1446,24 @@ def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
               for normalize in (True, False)}
     assert {n: SELECTED_MEAN_CENTERING in s for n, s in stated.items()} == {True: True, False: False}
     assert (ROW_SPACE_SHARE in stated[True]) == (optimizer is MUON)
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_muon_router_change_exceeds_its_rises(normalize):
+    """Open (todo P0.10.2, `unsplit router update`): at k_base = 8, N_base = 16 and 16 positions per step (router
+    only, 32 seeds), Muon's routed change lies above the rule by more than the derivation's finite-size factors allow
+    (`_rise`) plus the slope's Student-t margin, normalised or not (so not the centering), while Adam's on the same
+    design does not: the excess is the flat router update's. The derivation states the gap under Muon, the summed
+    update's bound under Adam."""
+    seeds, ratios = 32, (1, 2, 4)
+    for optimizer, fires in ((MUON, True), (ADAM, False)):
+        d, _, checks = _router_only_measured(optimizer, normalize, seeds=seeds, base=PAST_FACTORS_BASE, batch=1,
+                                             seq=16)
+        routed = checks["delta", "routed"]
+        excess = routed.error > _rise(d, "t", PAST_FACTORS_BASE, 16) + _band(routed, seeds, ratios)
+        assert excess == fires, (optimizer, routed)
+        stated = (UNSPLIT_ROUTER_UPDATE in d.stated, SUMMED_ROUTER_UPDATE in d.stated)
+        assert stated == (fires, not fires), optimizer
 
 
 def test_granularity_conformance_muon():

@@ -462,6 +462,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [A crossover's direction is derived: P_eff's raises the rows reading it, and the gate's premise was wrong](findings_log.md#2026-11-04--a-crossovers-direction-is-derived-p_effs-raises-the-rows-reading-it-and-the-gates-premise-was-wrong)
+- [The selected-mean centering's rise was overstated: one factor per part, not one per degree](findings_log.md#2026-11-04--the-selected-mean-centerings-rise-was-overstated-one-factor-per-part-not-one-per-degree)
 - [The MoE block's routed change along experts sits above the engine under Adam, below P_eff's crossover](findings_log.md#2026-11-04--the-moe-blocks-routed-change-along-experts-sits-above-the-engine-under-adam-below-p_effs-crossover)
 - [A raw softmax top-k's routed change along experts is not selection switching](findings_log.md#2026-11-04--a-raw-softmax-top-ks-routed-change-along-experts-is-not-selection-switching)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
