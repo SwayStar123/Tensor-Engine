@@ -10,7 +10,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tensor_engine import ADAM, codegen, derive, lint, parameterize
+from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize
 from tensor_engine.assumptions import NotDerived, NotMaximal
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import runtime_mask_reason, trace
@@ -422,7 +422,7 @@ def test_community_model_corpus(case, record_property):
         return
     record_property("status", "traced")
     assert case.expected is None
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     assert set(rules) == set(traced.graph.params)
     if case.lint is not None:
         findings = lint(traced)
@@ -454,7 +454,7 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     case = next(case for case in CASES if case.name == name)
     require_pinned(case.package)
     traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     scale, model = {"width": 32}, case.build(32)
     tied = [n for n, p in model.named_parameters(remove_duplicate=False) if traced.engine_name(n) not in rules]

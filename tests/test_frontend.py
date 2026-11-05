@@ -1370,7 +1370,7 @@ class ParameterMath(nn.Module):
 
 def rules_for(build, example, layouts, free=None, check=True):
     t = trace(build, example, (32, 64), layouts, free, check=check)
-    d = derive(t.graph)
+    d = derive(t.graph, optimizer=ADAM)
     return t, d, parameterize(d, ADAM)
 
 

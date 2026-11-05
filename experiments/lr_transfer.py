@@ -33,7 +33,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, derive, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace
 from experiments.frontend_probes import PROBES
 from experiments.tinystories import splits, windows
@@ -184,7 +184,7 @@ def main():
     widths = [int(w) for w in args.widths.split(",")]
     lrs = [2.0 ** float(e) for e in args.log2_lrs.split(",")]
     traced = trace(task.build, task.example, (widths[0], 2 * widths[0]), task.layouts)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     assert not derivation.issues, derivation.issues
     rules = parameterize(derivation, ADAM)
     scaled = frozenset(op.param.name for op in traced.graph.ops if op.param is not None and op.kind == args.scale_op)

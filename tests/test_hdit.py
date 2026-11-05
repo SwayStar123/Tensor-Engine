@@ -18,13 +18,14 @@ DEPTHS = ("depth_outer", "depth_mid")
 @pytest.fixture(scope="module")
 def hdit_derivation():
     """The HDiT graph's derivation (alpha = 1 in both stacks); the tests only read it."""
-    return derive(hdit_graph(), init_independent_of=DEPTHS)
+    return derive(hdit_graph(), init_independent_of=DEPTHS, optimizer=ADAM)
 
 
 @pytest.fixture(scope="module")
 def hdit_half_derivation():
     """The same with alpha = 1/2 in both stacks (each stack's branch scale imposed as depth^-1/2)."""
-    return derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS)
+    return derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS,
+                  optimizer=ADAM)
 
 
 @copied
@@ -33,7 +34,7 @@ def declared_stacks():
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"},
               stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False)
-    d = derive(t.graph)
+    d = derive(t.graph, optimizer=ADAM)
     return t, d, parameterize(d, ADAM)
 
 
@@ -46,7 +47,7 @@ def test_hdit_traces_and_gets_consistent_width_rules():
     """
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)
-    d = derive(t.graph)
+    d = derive(t.graph, optimizer=ADAM)
     r = parameterize(d, ADAM)
     assert d.issues == [] and d.lazy() == {}
     for name in ("down.0.attn.qkv_proj.weight", "merge.proj.weight", "split.proj.weight", "mapping.up_proj.weight"):
@@ -116,7 +117,7 @@ def test_hdit_stacks_found_by_building_two_depths():
                   images, None, layouts, axes={"width": (32, 64), "depth_outer": (1, 2), "depth_mid": (1, 2)},
                   check=False)
     assert found.stacks == declared.stacks and found.bases == declared.bases
-    r_found = parameterize(derive(found.graph), ADAM)
+    r_found = parameterize(derive(found.graph, optimizer=ADAM), ADAM)
     assert r_declared.keys() == r_found.keys()
     for k in r_declared:
         assert (r_found[k].init_std, r_found[k].lr, r_found[k].eps) == \
@@ -148,7 +149,7 @@ def test_independent_level_widths_derive_cross_level_rules():
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), None, {"x": "BCHW", "c_noise": "BF"},
               axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False)
-    d = derive(t.graph)
+    d = derive(t.graph, optimizer=ADAM)
     r = parameterize(d, ADAM)
     assert d.issues == [] and d.lazy() == {} and d.joint_optimality_unchecked == []
     assert sorted(d.coupled) == ["sigma[merge.proj.weight]", "sigma[split.proj.weight]"]
@@ -171,7 +172,7 @@ def test_four_axis_mid_stack_is_sized_by_its_trained_stream():
         width_outer=width_outer, width_mid=width_mid, depth_outer=depth_outer, depth_mid=depth_mid),
         lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), None, {"x": "BCHW", "c_noise": "BF"},
         axes={"width_outer": (32, 64), "width_mid": (64, 128), "depth_outer": (1, 2), "depth_mid": (1, 2)}, check=False)
-    d = derive(t.graph)
+    d = derive(t.graph, optimizer=ADAM)
     r = parameterize(d, ADAM)
     assert d.issues == [] and d.joint_optimality_unchecked == []
     for name in ("mid.0.attn.out_proj.weight", "mid.0.ff.down_proj.weight"):
