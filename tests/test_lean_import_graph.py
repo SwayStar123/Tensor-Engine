@@ -80,6 +80,11 @@ class _FixtureExternal:
     def imports(self, module):
         return self._imports.get(module, [])
 
+    _namespaces = {"Mathlib.A": {"Ext", "Ext.Sub"}}
+
+    def namespaces(self, module):
+        return self._namespaces.get(module, set())
+
     def closure(self, modules):
         seen, todo = set(), list(modules)
         while todo:
@@ -227,6 +232,17 @@ def test_write_keeps_trailing_comments_and_external_imports_in_the_import_block(
     assert lean_imports.check(uses, write=True)["TensorEngine.A"] == (["TensorEngine.C"], ["TensorEngine.D"], [])
     assert (tmp_path / "A.lean").read_text(encoding="utf-8") == (
         "import Mathlib.A\nimport TensorEngine.B -- why\nimport TensorEngine.D\ndef a := 1\n")
+
+
+def test_write_drops_open_of_namespace_only_removed_imports_declare(tmp_path: Path, monkeypatch):
+    uses = _fixture(tmp_path, monkeypatch, {
+        "A": "import Mathlib.A\nimport TensorEngine.B\nimport TensorEngine.C\nopen Rules Ext Pre\nopen Pre in\n"
+             "def a := 1\n",
+        "B": "def b := 1\n", "C": "namespace Pre\ndef c := 1\nend Pre\n",
+    }, [_decl("a", "A", "b"), _decl("b", "B"), _decl("Pre.c", "C")])
+    lean_imports.check(uses, write=True)
+    assert (tmp_path / "A.lean").read_text(encoding="utf-8") == (
+        "import Mathlib.A\nimport TensorEngine.B\nopen Rules Ext\ndef a := 1\n")
 
 
 @pytest.fixture(scope="module")

@@ -182,6 +182,21 @@ def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], clos
     return out
 
 
+def drop_dead_opens(lines: list[str], dead: set[str]) -> list[str]:
+    """`lines` without the `open` namespaces in `dead` (an `open` left empty goes, keeping a following `in` command)."""
+    out = []
+    for line in lines:
+        m = re.match(r"^(\s*open\s+)([^\n(]*?)(\s+in)?(\s*\(.*)?$", line)
+        names = m.group(2).split() if m else []
+        if not set(names) & dead:
+            out.append(line)
+            continue
+        kept = [n for n in names if n not in dead]
+        if kept:
+            out.append(m.group(1) + " ".join(kept) + (m.group(3) or "") + (m.group(4) or ""))
+    return out
+
+
 class External:
     """The dependencies' modules (Mathlib, ...) and the imports through which their declarations reach importers, read
     from their sources under `.lake/packages`."""
@@ -211,6 +226,11 @@ class External:
                     todo += self.imports(x)
             self._closures[m] = frozenset(seen)
         return self._closures[m]
+
+    def namespaces(self, m: str) -> set[str]:
+        """The namespaces module `m` opens by `namespace` commands."""
+        p = self.files.get(m)
+        return namespaces(p.read_text(encoding="utf-8")) if p else set()
 
     def closure(self, mods) -> set[str]:
         return set().union(*(self._closure_of(m) for m in mods))
@@ -248,6 +268,20 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
         """The external imports of the project modules `mods` and everything they import."""
         return [x for y in mods for z in closure(y) for x in direct[z] if x not in paths]
 
+    decl_spaces = defaultdict(set)      # module -> namespaces its declaration names live in
+    for c, m in uses.module.items():
+        parts = c.split(".")
+        decl_spaces[m] |= {".".join(parts[:i]) for i in range(1, len(parts))}
+
+    def declared(mods, external_mods) -> set[str]:
+        """The namespaces declared by the project modules `mods` (with their imports) and external ones."""
+        spaces = set()
+        for x in external.closure(external_mods + project_external(mods)):
+            spaces |= external.namespaces(x)
+        for x in set().union(*(closure(y) for y in mods)):
+            spaces |= namespaces(paths[x].read_text(encoding="utf-8")) | decl_spaces[x]
+        return spaces
+
     wrong = {}
     for m, p in sorted(paths.items()):
         text = p.read_text(encoding="utf-8")
@@ -284,6 +318,8 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
             block += [f"import {x}" for x in lost]
             block += [original.get(x, f"import {x}") for x in keep]
             lines[at[0]:at[-1] + 1] = block
+            # an `open` of a namespace only the removed imports declared would be unknown
+            lines = drop_dead_opens(lines, declared(graph[m], own) - declared(keep, own + lost))
             p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return wrong
 
