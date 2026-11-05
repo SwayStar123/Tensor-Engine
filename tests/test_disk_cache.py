@@ -215,10 +215,11 @@ def test_the_real_default_sources_include_the_known_modules_the_corpus_reads():
 
 
 def test_the_controller_fixes_one_source_key_that_its_processes_read(monkeypatch):
-    """conftest computes the sources' key once, at configure, in the controller (or a serial run); this process, the
-    workers and the build processes they start inherit it and read it instead of hashing the sources again."""
+    """conftest hashes the sources once, at configure, in the controller (or a serial run), never taking an inherited
+    key; the workers and the build processes they start inherit it and read it instead of hashing again."""
     assert os.environ["DISK_CACHE_SOURCE_KEY"] == disk_cache.source_key()
-    monkeypatch.delenv("DISK_CACHE_SOURCE_KEY")
+    monkeypatch.setenv("DISK_CACHE_SOURCE_KEY", "stale")      # a controller hashes the sources, whatever it inherited
+    disk_cache.source_key.cache_clear()
     monkeypatch.setenv("PYTEST_ADDOPTS", "")
     assert pytest.main(["--collect-only", "-q", "-p", "no:xdist", "-p", "no:cacheprovider", __file__,
                         "-k", "no_such_test"]) == pytest.ExitCode.NO_TESTS_COLLECTED

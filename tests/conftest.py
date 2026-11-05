@@ -379,8 +379,8 @@ def pytest_configure(config):
     shard = config.getoption("shard")
     if shard is not None:
         parse_shard(shard)
-    if not hasattr(config, "workerinput"):      # the workers and their build processes inherit it
-        os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.source_key()
+    if not hasattr(config, "workerinput"):      # hashed here, never inherited; the workers and their builds read it
+        os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.build_key(disk_cache.default_sources())
     prebuild.guard()
     config.pluginmanager.register(UnsureFiles(), "unsure files")
     if not config.option.collectonly:
