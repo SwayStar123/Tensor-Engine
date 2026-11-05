@@ -1832,10 +1832,10 @@ bound does not imply non-collapse in probability).
 - Law and sources components (task 71; `Cert.law`, `Cert.deps`, `Facts`, `AbsInt/Law.lean`): a certificate also
   carries an optional fourth moment q4 (E ms(x)² ≤ Q N^(4ξ)) and Gaussian-scale-mixture ratio gmix (entries
   ∫ N(0, v) dρ(v), E_ρ v² ≤ T N^(2ξ) E_ρ v: a fresh Gaussian linear map's output, conditionally N(0, s² ‖x‖²)),
-  entry measurability, and its sources (the named draws it is a function of). A node's own draws (`Node.src`, from
-  its parameter's random init) must be fresh against its inputs' sources, else UNKNOWN; `Sources` makes disjoint
-  source sets independent. gmix is the smallest law that discharges act: tanh's lower constant needs a bound on the
-  mixing law's second moment, and a fresh Gaussian linear map's mixing variable is s² ‖x‖², whose ratio is its
+  entry measurability, and its sources (the named draws it is a function of). A node's own draws (`FOp.src`, by
+  its kind's generated `drawOf`: a parameter's random init) must be fresh against its inputs' sources, else UNKNOWN;
+  `Sources` makes disjoint source sets independent. gmix is the smallest law that discharges act: tanh's lower
+  constant needs a bound on the mixing law's second moment, and a fresh Gaussian linear map's mixing variable is s² ‖x‖², whose ratio is its
   input's q4 over lo²; q4 is what every other kind can carry (act through φ² ≤ lip z², add 8(Q_a + Q_b) for any
   dependence, scale, reshape) and what the aligned step reads.
 - Obligations (`KindSound`, `StepKindSound`): 13 stated in Lean (generated from `claims/obligations.py`, notation
@@ -1856,8 +1856,9 @@ bound does not imply non-collapse in probability).
   `absint_step_witness` (independent update), all two-sided; `absint_reduce_witness`. The open queue:
   `python tools/absint_queue.py <file>`.
 - Open (todo P0.2): the other obligations; position independence (not tracked by the engine's lineage either);
-  non-parameter draws (dropout masks: `Node.src` names parameters only; sources are not tied to `provenance.py`'s
-  per-tensor source sets, only named the same way); the order-4 gate reads q4, not the gmix entrywise products need;
+  non-parameter draws (dropout masks: `FOp.src` refuses them, so sources downstream are untracked; the
+  sources run `depsRun`, tied to `certRun` by `certRun_deps`, contains `provenance.py`'s lineage sources on the grid,
+  `tests/test_absint_deps.py`); the order-4 gate reads q4, not the gmix entrywise products need;
   per-entry fourth moments (q4 bounds E ms², not each entry's: entrywise products need gmix); a change
   certificate carries no law or sources; an aligned update over inputs that differ from x0 (lower bound); a
   changed input through a live linear op; order lowering; variant-dependent `stated` overrides; depth_stack's and

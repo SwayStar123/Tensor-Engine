@@ -4,8 +4,9 @@ and precondition, the transfer of the kind's generated rule is locally sound (`A
 proved (`proved_by`, a claim of area AbsInt, `absint.py`); the open ones are prose in `tools/absint_queue.py`.
 
 `python -m tensor_engine.claims.obligations --write` writes `formal/TensorEngine/AbsInt/Obligations.lean` (one
-`obl_<id>` per init obligation), `ObligationsStep.lean` (the step ones) and `Stated.lean` (each kind's stated
-assumptions, `Node.stated`). Every obligation's statement reads `CONVENTIONS`."""
+`obl_<id>` per init obligation), `ObligationsStep.lean` (the step ones), `Stated.lean` (each kind's stated
+assumptions, `Node.stated`) and `Draws.lean` (each kind's own draw at init, `FOp.src`). Every obligation's statement
+reads `CONVENTIONS`."""
 from __future__ import annotations
 
 import argparse
@@ -59,8 +60,8 @@ FACTS = {
               "tensors)",
     "change_law": "a law, dependence or cross moment of a change beyond its order-k moments (a change certificate "
                   "carries no law or deps)",
-    "own_draw": "a random draw of the node that is not a parameter's init (a dropout mask): `Node.src` names only "
-                "parameters",
+    "own_draw": "a random draw of the node that is not a parameter's init (a dropout mask): `FOp.src` refuses it "
+                "(`drawOf`: untracked sources)",
     "update_law": "the update's law or dependence on the tensor it acts on (independence, its structure, an operator "
                   "norm) beyond its declared moments (`UpdateDecl`)",
 }
@@ -323,10 +324,39 @@ def _stated_lean() -> str:
                       "end TensorEngine.AbsInt", ""])
 
 
+def draws() -> dict[str, str]:
+    """Each kind's own draw at init: "noise" for a draw that is no parameter (a primitive with a
+    `Primitive.noise_channel` of its own: a dropout mask), "param" for a parameter whose init is random unless zero
+    (`PARAM_KINDS` without `constant_param`: a matrix applied, `applies_matrix`, or a random bias); kinds not listed
+    draw nothing."""
+    from ..primitives import PARAM_KINDS, PRIMITIVES, Primitive
+    noisy = {kind for kind, p in PRIMITIVES.items() if type(p).noise_channel is not Primitive.noise_channel}
+    return {kind: "noise" if kind in noisy else "param" for kind, p in sorted(PRIMITIVES.items())
+            if kind in noisy or (kind in PARAM_KINDS and not p.constant_param)}
+
+
+def _draws_lean() -> str:
+    """`draws()` as `drawTable`: what `AbsInt.FOp.src` reads."""
+    rows = [f"({json.dumps(kind)}, .{draw})" for kind, draw in draws().items()]
+    return "\n".join([_header("the primitives (`claims.obligations.draws`: `Primitive.noise_channel`, `PARAM_KINDS`, "
+                              "`constant_param`)"), "namespace TensorEngine.AbsInt", "",
+                      "/-- An op's own draw at init: its parameter's random init part (`param`) or a draw that is no "
+                      "parameter\n    (`noise`: a dropout mask). -/",
+                      "inductive Draw", "  | param", "  | noise", "",
+                      "/-- Each kind's own draw (a kind not listed draws nothing: no parameter, or one starting at "
+                      "equal entries). -/",
+                      "def drawTable : List (String × Draw) :=",
+                      *(("  [" if i == 0 else "   ") + row + ("]" if i == len(rows) - 1 else ",")
+                        for i, row in enumerate(rows)), "",
+                      "/-- Kind `kind`'s own draw. -/",
+                      "def drawOf (kind : String) : Option Draw := drawTable.lookup kind", "",
+                      "end TensorEngine.AbsInt", ""])
+
+
 def generated_files() -> dict[Path, str]:
-    """Obligations.lean, ObligationsStep.lean and Stated.lean."""
+    """Obligations.lean, ObligationsStep.lean, Stated.lean and Draws.lean."""
     return {ABSINT / "Obligations.lean": _lean("init"), ABSINT / "ObligationsStep.lean": _lean("step"),
-            ABSINT / "Stated.lean": _stated_lean()}
+            ABSINT / "Stated.lean": _stated_lean(), ABSINT / "Draws.lean": _draws_lean()}
 
 
 def main():
