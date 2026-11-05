@@ -139,7 +139,7 @@ Open:
   K^-0.56; engine Undetermined). Q2: depth read with a zero-init query (A11; Δu ∝ L^+0.8…1.0; engine reads the read's
   scale as Θ(1)); the α = 1 stream delta decay along depth (−0.35…−0.5, listed in test_transformer_depth).
   Statements: `results/fuzz/REPORT.md`.
-- **Fuzzer power.** Held-out resolved 0.941, sweep 0.70; ±¼ recovered 168/171. Below ¼ untested. 143 of ~660 shrinks
+- **Fuzzer power.** Held-out resolved 0.941, sweep 0.70; ±¼ recovered 153/171. Below ¼ untested. 143 of ~660 shrinks
   ran.
 
 ## P0 — generality and verification (in progress)

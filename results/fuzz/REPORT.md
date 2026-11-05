@@ -122,10 +122,13 @@ At band 0.19 (before the merge) the one held-out fire was route/experts/muon `de
 
 | Planted offset | Recovered / observable | CI |
 |---|---|---|
-| ±1/2 | 171/171 | [0.979, 1] |
-| ±1/4 | 168/171 | [0.950, 0.996] |
+| ±1/2 | 168/171 | [0.950, 0.996] |
+| ±1/4 | 153/171 | [0.839, 0.936] |
 
-- At both offsets 21 mutants are refused by the engine and 6 are absorbed exactly; none fired elsewhere.
+- At both offsets 21 mutants are refused by the engine and 6 are absorbed exactly.
+- Of the misses (3 at ±1/2, 18 at ±1/4), 3 and 15 fired elsewhere but not at the footprint. They are mostly
+  transformer_glu attention delta and backward mutants (14 of the 21), plus 3 in deep_transformer.
+- At band 0.19, before the master merge, power was 171/171 and 168/171.
 - The previous gate had 158/171 at ±1/2 and 105/171 at ±1/4.
 - Detection limit: ¼.
 
@@ -309,7 +312,8 @@ Already closed-form (follow-ups, not questions):
 
 ## Limits of this run
 
-- **Power:** ±¼ deviations are detected at 0.98; smaller ones are not. 0.32 of the sweep's quantities stay unresolved.
+- **Power:** ±¼ deviations are detected at 0.89 (attention backward / delta rules weakest); smaller ones are
+  not. 0.32 of the sweep's quantities stay unresolved.
 - **Random graphs and seq:** not calibrated (above).
 - **Shrinks:** 143 of about 660 shrinks ran; the tail is unshrunk.
 - **TP:** width only, and too expensive on attention beyond 1–3 steps.
