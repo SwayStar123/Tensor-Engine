@@ -1589,22 +1589,23 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 27. Release-run harness: run the real GPU validation ladder. A CPU dry run (`experiments.release.dryrun`) covers every
     stage's entry points offline, and DDP / FSDP2 resume is bit-exact on 2 CPU processes; hardware (NCCL, bf16 FSDP),
     multi-node mechanics and training outcomes remain unverified. Open: the engine trace's memory and lint at release
-    vocab / seq are measured first by the 1b environment job. Gate 1a.1 (findings 2026-11-03 'Adam's finite-width
-    terms'): a row is one-sided in the direction its crossovers move it (`Derivation.crossover_reach`, probed), gated
-    beyond by their joint fitted law (it fits, a > 0); a coefficient not derived leaves it undetermined; SP's rows
-    resting on violated requirements are reported (PROTOCOL change log 2026-11-04, 2026-11-05). Seed counts come from
-    the power rule on a pilot at the registered widths, chained before the gate in Stage 1a (`slurm/coord_chain.sh`);
-    the CPU check gives Llama 3, DeepSeek 8 (at 128–512). Open (user, 2026-11-04: recorded, nothing changed):
-    (i) the 3-seed pilot's spread is noisy and reads low, so the true power is below 0.95 in about half of pilots
-    (review simulation); a fix is a larger pilot or an upper confidence bound on the spread; (ii) the power is per
-    row, not joint: with k rows near the edge the run passes with about 0.95^k if they are independent (floor 1 − 0.05k);
-    (iii) DeepSeek's enc.stream / dec.stream change rows are undetermined (Engine, μP), so 1a.1 fails DeepSeek as
-    registered: the hc mixers' crossovers sit tied in a stream's grown channel (gain-1 fixed point; the raised probe
-    diverges ~200 probe-steps per sweep), so their coefficient and law are not derived. Missing piece: the coefficient
-    of a crossover tied at a gain-1 fixed point (e.g. from the fixed point's closed form, not a probe). User's choice:
-    gate those rows one-sided above with no low-side law, or derive it. Also open: the joint law omits the cross
-    terms of crossovers acting multiplicatively (stated, `coord.low_side`); gradient rules' claim readings are not
-    recorded as crossovers; `BaseCount` matches a claim argument by name and exponent.
+    vocab / seq are measured first by the 1b environment job.
+    - Gate 1a.1 (findings 2026-11-03, 2026-11-04): a row is one-sided in the direction its crossovers move it
+      (`Derivation.crossover_reach`, probed) and gated beyond by their joint fitted law (fits, a > 0); a coefficient
+      not derived leaves it undetermined; SP's rows resting on violated requirements are reported (PROTOCOL change log
+      2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths
+      (`slurm/coord_chain.sh`); the CPU check gives Llama 3, DeepSeek 8 (at 128–512).
+    - Open (user, 2026-11-04: recorded, nothing changed): (i) the 3-seed pilot's spread reads low, so the true power
+      is below 0.95 in about half of pilots; fix: a larger pilot or an upper confidence bound; (ii) power is per row,
+      not joint (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
+    - Open, needs the user: DeepSeek's enc.stream / dec.stream change rows are undetermined (Engine, μP), so 1a.1
+      fails DeepSeek as registered. The hc mixers' crossovers sit tied in a stream's grown channel (a gain-1 fixed
+      point, where the raised probe diverges, ~200 probe-steps per sweep), so their coefficient and law are not
+      derived. Missing piece: that coefficient, e.g. from the fixed point's closed form. Choice: gate those rows
+      one-sided above with no low-side law, or derive it.
+    - Also open: the joint law omits the cross terms of crossovers acting multiplicatively (stated, `coord.low_side`);
+      gradient rules' claim readings are not recorded as crossovers; `BaseCount` matches a claim argument by name and
+      exponent.
 
 ## Open questions (not tasks yet)
 

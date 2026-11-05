@@ -3748,7 +3748,7 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions) -> di
 # the probed claim readings, ({(tensor, quantity): {(claim, leading, dropped)}}, shift as a share of each gap)
 _PROBE: ContextVar[tuple[dict, Fraction] | None] = ContextVar("crossover_probe", default=None)
 # the most rounds and sweeps a probe's sweep runs: real models settle in 2 (`MAX_STREAM_ITERATIONS`); a raised claim
-# tied in a residual stream's grown channel (a fixed point of gain 1) diverges, rising linearly by ~200 probes per sweep
+# tied in a residual stream's grown channel (a fixed point of gain 1) diverges, rising linearly by ~200 probes per sweep on DeepSeek
 PROBE_SWEEPS = 8
 
 
@@ -3759,7 +3759,7 @@ def _reach(d: Derivation, axis: str) -> dict:
     lowered and raised by `crossover.PROBE` of the gap (raising catches a tie, a max of equal terms such as a stream's
     blocks, which lowering one leaves), lowered by the whole gap. A row is reached where a probe moves its slope, which
     the crossover's direction is read from. A raised sweep that does not settle within PROBE_SWEEPS gives the sign of
-    the rows' response only (`crossover.reach`, ``creeping``). The premises are stated (`crossover.CROSSOVER_PROBE`,
+    the rows' response only (`crossover.reach`, ``diverging``). The premises are stated (`crossover.CROSSOVER_PROBE`,
     recorded in ``d.stated``). Where another probe's sweep fails or does not settle, the crossover reaches the rows of
     its `_rests_on` closure, mixed; so do all, where the unprobed sweep does not settle. The sweep re-run unprobed must
     give the derivation's rows on the ray."""
@@ -3786,13 +3786,13 @@ def _reach(d: Derivation, axis: str) -> dict:
                 probes.append(_probed_rows(along, (carried, share), PROBE_SWEEPS))
             except (DerivationError, ScaleTooComplex):
                 probes.append(None)
-        (lowered, low_settled), (raised, creeping), (far, far_settled) = (p or (None, False) for p in probes)
-        creeping = raised is not None and not creeping
+        (lowered, low_settled), (raised, raised_settled), (far, far_settled) = (p or (None, False) for p in probes)
+        diverging = raised is not None and not raised_settled
         for key, slope in base.items():
             if not (low_settled and far_settled and raised is not None):
                 reached = crossover.Reach(c, crossover.MIXED, None) if c in d.crossovers.get(key, ()) else None
             else:
-                reached = crossover.reach(c, slope, lowered[key], raised[key], far[key], creeping)
+                reached = crossover.reach(c, slope, lowered[key], raised[key], far[key], diverging)
             if reached is not None:
                 out.setdefault(key, []).append(reached)
     return {key: tuple(found) for key, found in out.items()}

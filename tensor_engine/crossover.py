@@ -98,6 +98,8 @@ CROSSOVER_PROBE = Stated(
     "the probes and linear over the small ones, so their signs give its direction and their common slope its "
     "coefficient; a raised sweep that does not settle (it iterates monotonically up) is read for its sign only. Where "
     "the two small probes move a row by different amounts (a breakpoint), the coefficient is not derived.")
+
+
 @dataclass(frozen=True)
 class Reach:
     """A crossover reaching a row (`Derivation.crossover_reach`): its dropped term ``direction`` "lowers" or "raises"
@@ -140,12 +142,12 @@ def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tup
     return shifted
 
 
-def reach(target: Crossover, base, lowered, raised, far, creeping: bool = False) -> Reach | None:
+def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False) -> Reach | None:
     """How ``target`` reaches a row of slope ``base``, which reads ``lowered`` / ``raised`` with the claim's value moved
     down / up by `PROBE` of its gap and ``far`` with it lowered by the whole gap (each None: no row): None where none
     moves it (`CROSSOVER_PROBE`). The coefficient is the side that moves (a tie moves on one side only); where both
     move by different amounts (a breakpoint: the row carries both sides' terms, which one law does not describe), it
-    is not derived. ``creeping``: the raised sweep did not settle (`solve.PROBE_SWEEPS`), so ``raised`` gives only the
+    is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`), so ``raised`` gives only the
     sign of the response and the coefficient is not derived."""
     if base is None or None in (lowered, raised, far):
         return None if (base, lowered, raised, far) == (None,) * 4 else Reach(target, MIXED, None)
@@ -153,7 +155,7 @@ def reach(target: Crossover, base, lowered, raised, far, creeping: bool = False)
     down, up = (base - lowered) / step, (raised - base) / step
     if down == up == far - base == 0:
         return None
-    coefficient = None if creeping or (down and up and down != up) else down or up
+    coefficient = None if diverging or (down and up and down != up) else down or up
     if down >= 0 and up >= 0 and max(down, up) > 0 and far <= base:
         return Reach(target, LOWERS, coefficient)
     if down <= 0 and up <= 0 and min(down, up) < 0 and far >= base:

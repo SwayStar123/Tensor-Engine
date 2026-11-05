@@ -513,7 +513,7 @@ def test_coord_config_reads_every_gated_change_one_sided(arch):
     """At the registered config no crossover along width moves the engine and mu-P arms' gated init scales (two-sided)
     and every gated change is lowered by some, all from identity claims of known base (one-sided; PROTOCOL 1a.1).
     DeepSeek's two streams' changes are undetermined: the hyper-connection mixers' crossovers lower them, but tied in
-    the streams' grown channel, so their coefficient, and the law, is not derived (`crossover.reach`, ``creeping``)."""
+    the streams' grown channel, so their coefficient, and the law, is not derived (`crossover.reach`, ``diverging``)."""
     for arm in ("engine", "mup"):
         args = _coord_args(log2_lr=-8 if arm == "engine" else -10)
         cfg = coord._config(args, arch, arm, GATE_WIDTHS[0], 1, list(GATE_WIDTHS))

@@ -150,7 +150,7 @@ class Stated:
     assumption itself in a narrower setting their statements name. Neither discharges it;
     `tools/formalization_map.py` reports both with the flag. ``entails``: assumptions it includes (its statement
     says so; `calculus.reduced` drops them beside it); not part of its identity. ``rise``: for a finite-size factor the
-    rules read at its asymptote 1, its closed form (op, size, uses, degree) -> the factor (`crossover.Rise`)."""
+    rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`)."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()

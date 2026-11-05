@@ -226,9 +226,9 @@ def test_a_raise_that_does_not_settle_gives_the_sign_only():
     claim, but whether the raised side's slope matches the lowered one's is unknown, so no coefficient is derived."""
     c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     step = PROBE * (c.leading - c.dropped)
-    assert reach(c, 0, 0, 5 * step, 0, creeping=True) == Reach(c, LOWERS, None)
-    assert reach(c, 0, -step, 5 * step, -1, creeping=True) == Reach(c, LOWERS, None)
-    assert reach(c, 0, step, -5 * step, 1, creeping=True) == Reach(c, RAISES, None)
+    assert reach(c, 0, 0, 5 * step, 0, diverging=True) == Reach(c, LOWERS, None)
+    assert reach(c, 0, -step, 5 * step, -1, diverging=True) == Reach(c, LOWERS, None)
+    assert reach(c, 0, step, -5 * step, 1, diverging=True) == Reach(c, RAISES, None)
 
 
 def test_the_reach_states_its_probe():
