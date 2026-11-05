@@ -13,6 +13,7 @@ than by the calls above).
 """
 import argparse
 import ast
+import re
 import subprocess
 from pathlib import Path
 
@@ -28,6 +29,7 @@ SHELLS = {"bash", "sh", "zsh"}
 LS_FILES = ("git", "ls-files")  # test-select: the pattern of a command, not one
 CALLS = {("os", "walk"), ("pytest", "main")}      # a source tree walk; a nested pytest run collects any test file
 MARKER = "# test-select:"
+DOTTED = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
 
 
 def module_name(rel: str) -> str:
@@ -48,6 +50,11 @@ def _exports(tree: ast.Module) -> tuple[dict[str, str], tuple[str, ...]] | None:
     exports = ast.literal_eval(body["_EXPORTS"])
     return {name: module for module, names in exports.items() for name in names}, ast.literal_eval(body["_MODULES"])
 
+
+
+def marker_names(line: str) -> list[str]:
+    """The dotted names in a line's marker reason: the modules it names (each must be one)."""
+    return DOTTED.findall(line.partition(MARKER)[2])
 
 class Graph:
     """The static import graph of the repository's Python files under PACKAGES."""
@@ -117,8 +124,10 @@ class Graph:
         marked = [stmt for stmt in nodes if isinstance(stmt, ast.stmt) and MARKER in lines[stmt.lineno - 1]]
         exempt = {line for stmt in marked for line in range(stmt.lineno, stmt.end_lineno + 1)}
         for stmt in marked:
-            for word in lines[stmt.lineno - 1].partition(MARKER)[2].replace(",", " ").split():
-                edges |= self._resolve(word, rel) if word in self.modules else set()
+            for name in marker_names(lines[stmt.lineno - 1]):
+                if name not in self.modules:
+                    raise ValueError(f"{rel}:{stmt.lineno}: the marker names {name}, not a module of the graph")
+                edges |= self._resolve(name, rel)
         strings, resolved = {}, set()     # module-level string constants; the interpreters of resolved commands
         typing_only = {id(sub) for node in nodes
                        if isinstance(node, ast.If) and _attr_or_name(node.test) == "TYPE_CHECKING"

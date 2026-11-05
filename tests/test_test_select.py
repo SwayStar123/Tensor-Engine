@@ -126,15 +126,20 @@ def test_every_repository_shared_build_is_in_conftests_closure(repository):
     assert in_repository <= repository.closure(CONFTEST)
 
 
-def test_every_dotted_name_in_a_repository_marker_is_a_module(repository):
-    """A marker's dotted names become edges only when they name a module: a misspelt one would drop its edge."""
-    from tools.test_select import MARKER, ROOT
-    named = {(rel, word) for rel in repository.files
-             for line in (ROOT / rel).read_text(encoding="utf-8").splitlines() if MARKER in line
-             for word in line.partition(MARKER)[2].replace(",", " ").replace("(", " ").replace(")", " ").split()
-             if "." in word.strip(".") and word.replace(".", "").replace("_", "").isalnum()}
-    assert {word for _, word in named} >= {"tensor_engine.frontend", "tests.rulecheck_differential_shared"}
-    assert not {(rel, word) for rel, word in named if word not in repository.modules}
+def test_a_marker_naming_a_module_that_does_not_exist_is_an_error(tmp_path):
+    """A misspelt dotted name in a reason would drop its edge silently: the graph refuses it instead."""
+    (tmp_path / "tests").mkdir()
+    from tools.test_select import MARKER
+    (tmp_path / "tests" / "test_typo.py").write_text(f"x = 1  {MARKER} (tests.no_such_module)\n")
+    with pytest.raises(ValueError, match="tests/test_typo.py:1: the marker names tests.no_such_module"):
+        Graph(tmp_path)
+
+
+def test_the_repository_markers_name_their_launched_modules(repository):
+    from tools.test_select import MARKER, ROOT, marker_names
+    named = {name for rel in repository.files for line in (ROOT / rel).read_text(encoding="utf-8").splitlines()
+             if MARKER in line for name in marker_names(line)}
+    assert {"tensor_engine.frontend", "tests.prebuild_watchdog", "tests.rulecheck_differential_shared"} <= named
 
 
 @pytest.fixture
