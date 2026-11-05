@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-04 — A crossover's direction is derived: P_eff's raises the rows reading it, and the gate's premise was wrong
+
+Gate 1a.1 and tests/test_routing.py read every crossover row one-sided above ("an identity claim's dropped term only
+lowers the slope"). That holds only where the rule reads the claim's value with a positive coefficient. A sign
+update's coherent part reads P_eff (claims.ROUTED_EFFECTIVE_POSITIONS) as fan_in²/P_eff, coefficient −½: its dropped
+term P k / N, leading at the base, raises the members' changes along experts (the entry below: routed +0.27).
+`Derivation.crossover_reach` now re-runs the derivation's sweep on the ray with each crossover's claim value probed
+and reads, per row, whether the slope moves, which way, and with what coefficient. On `moe_block` (Adam, init) every member's
+change along experts is raised (−½) and the routed change is raised by P_eff and lowered by the router's propagation
+split: undetermined. The precise reach also drops rows the closure over-included (ln_f's change). At the release
+configs: Llama, no gated row changes; DeepSeek (Engine, μP), the two streams' changes become undetermined: the
+hyper-connection mixers' crossovers lower them but sit tied in the streams' grown channel (a gain-1 fixed point,
+where a raised probe never settles), so their coefficient and law are not derived (open). Along granularity the routed change's joint law
+(RMS² = a + b₁/k + b₂/k²) fits, but its leading term is not resolved at k ≤ 16 (a/se ≈ 0.3 at 12 seeds).
+
 ## 2026-11-04 — The MoE block's routed change along experts sits above the engine under Adam, below P_eff's crossover
 
 `moe_block` (sqrt-softplus router, normalised, batch 2 × seq 16, k = 2, N = 4-16, init reading, 12 seeds): the routed
@@ -11,6 +26,7 @@ member the routed count's dropped term leads (claims.ROUTED_EFFECTIVE_POSITIONS'
 `Derivation.crossovers`): P_eff falls with N, so a sign update's coherent part (fan_in² / P_eff) rises faster than the
 engine's P_eff → 1 reads; Muon's flat update has no P_eff. The earlier figures in `route.MOE_EXPECTED` (+0.12 at
 16-64, +0.09 at P = 4) were not in the findings and are dropped.
+Correction (same day, entry above): the gate's one-sided rule read this row as lowered; P_eff's crossover raises it.
 
 ## 2026-11-04 — A raw softmax top-k's routed change along experts is not selection switching
 
