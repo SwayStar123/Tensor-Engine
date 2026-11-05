@@ -100,12 +100,12 @@ theorem linear_step_dmom (od n : ℝ → ℕ) (kf : ℝ → ℝ) (W R : ℝ → 
     and the proof uses the precondition's `u²` bounds, not `d.MomentSat` / `d.CrossSat`. -/
 theorem linear_step_kindSound (C CΔ : LinearConsts) (two : Bool) :
     StepKindSound "linear" (Pre.linearStepUpdate (Ω := Ω) C CΔ two) := by
-  rintro A r hr asm d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, u, W, rfl, hpre, hvt, hp, hpn, hf,
-    hord, -, hst, hrk, hug, hpg, hexec, hexT, hκΔ, ha, hsLo, hkLo, hrows, hgu, hgu2, hb⟩ - - cs c hcs hm hc
-  obtain ⟨c0, f, ch, rfl, h0, -, -, he, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (linear_init_kindSound C A r hr asm n.toNode μ _ od hkind hpre) h0 he
+  rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, u, W, rfl, hpre, hvt, hp, hpn,
+    hf, hord, -, hst, hrk, hug, hpg, hexec, hexT, hκΔ, ha, hsLo, hkLo, hrows, hgu, hgu2, hb⟩ - - cs c hcs hm hc
+  obtain ⟨c0, f, ch, rfl, h0, -, -, he, hfr, rfl⟩ := stepCertify_one hcs hm hc
+  have hinit := step_init (linear_init_kindSound C A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
   have : IsProbabilityMeasure μ := by
-    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h, -⟩ := hpre
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h, -⟩ := hpre
     exact h
   refine ⟨by simpa using hinit, ?_⟩
   obtain ⟨-, tS, tL, tP, tG, de, hdc, rfl⟩ := changeNode_some he
@@ -128,7 +128,7 @@ theorem linear_step_kindSound (C CΔ : LinearConsts) (two : Bool) :
       obtain ⟨h1, h2', h3, h4⟩ := hzero hS hL hP hG
       exact ⟨h1, h2', h3, h4, by rw [hv0]; linarith [hgu2 h2]⟩
     all_goals simp at h
-  obtain ⟨-, hxhold⟩ := h0 fun s hs => hasm s (stated_sub (List.subset_append_left _ _) s hs)
+  obtain ⟨-, hxhold⟩ := h0.1 fun s hs => hasm s (stated_sub (List.subset_append_left _ _) s hs)
   simp only [linear_step_dmom]
   refine ⟨fun N hN _ => (linear_ems (hrows N hN)).1, Within.mul hxhold (fun N => kf N ^ 2 * u N ^ 2 * t.dim N)
     (fun N => N ^ (2 * val A r m) * N ^ vf * N ^ (2 * val A r k)) (b := CΔ.a * CΔ.sLo * CΔ.kLo) (le_max_left _ _)

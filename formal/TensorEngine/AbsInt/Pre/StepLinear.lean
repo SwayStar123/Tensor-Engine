@@ -26,9 +26,9 @@ def updateRows (U : Update Ω) (p : String) (n : ℝ → ℕ) : ℝ → Ω → �
     independence model, since a gradient update `g x0ᵀ` correlates with `x0` (`Pre.linearStepOuter` covers SGD's).
     The bounds on `u²` are assumed, not taken from the declaration; the engine's update gain `gu` has
     `val fan_in ≤ 2 val gu`, equal when `two` (the "independent" structure). -/
-def linearStepUpdate (C CΔ : LinearConsts) (two : Bool) : StepPrecond Ω := fun A r asm _ n μ U ins od =>
+def linearStepUpdate (C CΔ : LinearConsts) (two : Bool) : StepPrecond Ω := fun A r asm S _ n μ U ins od =>
   ∃ j t σ m g p k st rk gu pg kf u W, ins = [(j, t)] ∧
-    freshGaussianLinear C A r asm n.toNode μ ⟨[t.dim], [t.v0]⟩ od ∧ t.vt = t.v0 ∧
+    freshGaussianLinear C A r asm S n.toNode μ ⟨[t.dim], [t.v0]⟩ od ∧ t.vt = t.v0 ∧
     n.op.p = some ⟨some σ, some m, g⟩ ∧ n.op.op.paramName = some p ∧ n.op.ctx.factor = some k ∧
     n.order = 2 ∧ n.needs = 2 ∧ structureOf n.op.op n.op.ctx.assumptions = pure st ∧
     rankOf n.op.op n.op.ctx.assumptions = pure rk ∧
