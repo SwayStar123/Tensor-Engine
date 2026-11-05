@@ -98,6 +98,22 @@ IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-u
 - **Theory:** Q1 (fixed-filter sign / polar batch rule), Q2 (zero-init depth read), and the α = 1 stream `delta` decay
   along depth.
 
+## SCG batch comparison (2026-11-05), for the optimizer-calculus upgrade
+
+From `docs/research/scg_batch.md` (§4, §10) and the β-clock check (findings 2026-11-05):
+- Extend Q1 (A10): lr ∝ (h1·B/D)^1/2 for a step normalised after a filter of first clock h1 ∈ [B/D, 1] (heuristic,
+  §7); gate on Q1′ (§9).
+- `schedule` checks that the executed first-moment filter follows β1 for every non-fixed class, not only inside the
+  gain test (sde.py:558), and every transform whose class can scale executes the emitted β1 (slow Muon / `Dual`
+  run a constant 0.95; slow `Dual(sign)` is derived anyway, M9).
+- Sphere: derive slow normalised sphere steps (as slow Lion is) or refuse with the real reason
+  (`Assignment.memory_class_for` forces fixed, calculus.py:2428).
+- Emit `weight_decay_decoupled` = B/D also when lr is Undetermined (the shrinkage clock does not use the response).
+- With A3 / A5: `ISO_HORIZON` states that a fixed problem with T → ∞ is outside it; there the measured optimal slow
+  1 − β is ≈ B^1/2 K^-1/2, not B/D (open, beside A3).
+- β-clock check at B ≳ 50 (the paper's middle regime): needs an optimum estimator robust to heavy ball's
+  non-parabolic loss in β (the B = 64 null fails 30/40).
+
 ## P0 — generality and verification (in progress)
 
 1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-14, 2026-10-28 to

@@ -1,4 +1,8 @@
 # Done
+- **SCG batch rules against the engine (task 73, 2026-11-05).** Source-anchored entries for arXiv 2603.21191 and
+  2503.12645; `SCG_BATCH` records and the reader's family compared with `schedule` per transform and memory class;
+  `docs/research/scg_batch.md` classifies each mismatch; `experiments/fuzz/clocks.py` measures the momentum clock on
+  frozen quadratics (findings 2026-11-05).
 - **Theory fuzzer (2026-11-04, task 69).** `experiments/fuzz/`: random graphs over every primitive kind and random
   optimizer chains, measured against the derivation and the TP limit with a calibrated gate (band 0.20; held-out 0/20
   conformance runs, 0/11 kinds fire; planted mutants recovered 168/171 at ±1/2, 153/171 at ±1/4), ddmin shrinking.

@@ -4,7 +4,9 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-04)
+## Current beliefs (summary; updated 2026-11-05)
+
+SCG (arXiv 2603.21191) agrees with the engine on lr·wd ∝ 1/steps and fixed wd; its momentum clock B·D^-2/3 is a worst-case-bound choice for a fixed problem, the engine's slow B/D a trajectory-matching one; on frozen quadratics the engine's clock is optimal in its weak-force family and neither is in a fixed problem (≈ B^1/2 K^-1/2) ([findings log](findings_log.md#2026-11-05--scgs-batch-rules-against-the-engine-decay-and-lr-powers-agree-the-momentum-clock-does-not)).
 
 The theory fuzzer (2026-11-04) finds learned position tables' gradients at seq^-1 (engine seq^0), slow-memory lr rules
 returned without an iso-horizon family, and HyperP's unstated full-rank gradient; fixed-memory Lion / Muon batch rules
@@ -462,6 +464,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [SCG's batch rules against the engine: decay and lr powers agree, the momentum clock does not](findings_log.md#2026-11-05--scgs-batch-rules-against-the-engine-decay-and-lr-powers-agree-the-momentum-clock-does-not)
 - [Sign after a slow EMA needs lr ∝ K^-1: measured −1.00](findings_log.md#2026-11-04--sign-after-a-slow-ema-needs-lr--k-1-measured-100)
 - [One-step lr scales as B^((d+1)/2); the engine's slow-memory rule gets it wrong](findings_log.md#2026-11-04--one-step-lr-scales-as-bd12-the-engines-slow-memory-rule-gets-it-wrong)
 - [The theory fuzzer finds two coefficient bugs, an unchecked batch rule and a validator artefact](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)

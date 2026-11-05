@@ -167,16 +167,12 @@ K = T/(BS) steps, BS = T^b, 0 < b < 2/3. Let E_T(α) = inf_{β, η ≤ R} sup_�
 e(a) = liminf_T −log E_T(T^a)/log T. Determine e; is it maximised exactly at a = b − 2/3? (The paper's bound does not
 apply: it needs μη ≳ log T, §8.)
 
-## 10. Engine changes implied (todo, optimizer-calculus upgrade)
+## 10. Engine changes implied
 
-- Extends Q1 (fixed-filter sign / polar, A10): derive lr ∝ (h1·B/D)^{1/2} for steps normalised after their filter at
-  any first clock h1 ∈ [B/D, 1] (covers SCG's B·D^{−2/3}); gate on Q1′ (`docs/research/scg_batch.md` §7).
-- `schedule` checks that the executed first-moment filter follows β1 for every non-fixed class, independent of the gain
-  test (sde.py:558 gates it today), and any transform whose class can scale executes the emitted β1 (covers slow
-  `Dual(sign)`, M9, and slow Muon / `Dual`, M4).
-- Sphere: derive slow normalised sphere steps (as Lion slow already is) or refuse with the real reason
-  (`Assignment.memory_class_for` forces fixed over a declared slow inner, calculus.py:2428).
-- Emit `weight_decay_decoupled` = B/D always, also when lr is Undetermined: the shrinkage clock does not depend on the
-  response.
-- A3 / A5 (extend): `ISO_HORIZON` also states that a fixed problem with T → ∞ (SCG's family) is outside it: there lr
-  carries log(1/ε) and the memory must be o(run).
+In `docs/todo.md`, "SCG batch comparison (2026-11-05)".
+
+## 11. The β-clock check
+
+`experiments/fuzz/clocks.py` (findings 2026-11-05): on frozen quadratics the loss-optimal 1 − β of EMA-then-sign follows
+the engine's B/D in the weak-force family (K^-1.02, B^0.01) and neither clock in a fixed problem (≈ B^1/2 K^-1/2; the
+paper's K^-2/3 is closer). A check of the clocks as loss-optimal rules, not of the paper's theorem.
