@@ -71,6 +71,7 @@ Task 68 S5. Per-channel statistics over B·T entries leave the width calculus un
 O(1/(B·T)) mean bias, so the rules hold at leading order in B: stated (`batch-coupled statistics`, by any op whose
 reduction covers the batch). Found: `module_conformance` probed in eval mode and stepped in train mode (BatchNorm
 measured with running statistics, readout change -0.33 against 0); `GroupNorm(1, C)` failed its graph check.
+
 ## 2026-11-05 — The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence
 
 Task 71 added a law (m4: E (1/d) Σ x_j⁴ ≤ M N^(4ξ); gmix: Gaussian-scale-mixture entries, E_ρ v² ≤ T N^(2ξ) E_ρ v) and
