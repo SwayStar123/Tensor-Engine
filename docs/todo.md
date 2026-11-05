@@ -1373,8 +1373,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
       rule with an executed-path regression (the default Gaussian `TrainingScale.innovations` derive Adam's).
 
 12. **Test runtime** (targets 5 / 15 / 5 min on 4 cores, no file over 3 min). Task 66 (same 4-core box, warm Lean):
-    full suite ≈ 60 → 55 min, still CPU-bound (≈ 3.4 CPU-h of tests plus the background corpus build); Lean
-    differential set under 5 min. Open, largest first: engine derivation time on the replicas and HDiT (rule
+    full suite ≈ 60 → 44 min, fast tier 22 → 18.5 min, still CPU-bound (2.8 CPU-h of tests plus the background corpus
+    build); Lean differential set 0.5 min warm. Open, largest first: engine derivation time on the replicas and HDiT (rule
     evaluation 25–45 %, HiGHS ≈ 30 %, Kimi K3's refused first coupled attempt ≈ 40 % of each K3 derivation); the
     rulecheck corpus build (≈ 900–1000 CPU-s, now started at session start); `tp`'s per-run series bookkeeping
     (`test_tp_particle_level`: 5440 `LimitModel` runs); `_radial`'s nested jvp per Taylor degree; files still over
