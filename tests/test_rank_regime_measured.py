@@ -1,8 +1,9 @@
 """Measured gradient-rank regime of Muon / Dual / Shampoo / SOAP through the shipped path (`GraphModel`,
 `param_groups`, `EngineOptimizer` steps, float64): the width slope of RMS(dW_h) / lr on both sides of the engine's
 rank crossover (`expected_slopes`) and where the two sides' lines meet, for a dense-input case (R = 64 outer products)
-and a vocab case (V = 64 caps the rank), at step one; past it, the lag lift moving a crossover (`rank_crossovers` at
-the measured step) and the input-set cap with fixed or drifting inputs.
+and a vocab case (V = 64 caps the rank), at step one; past it, the lag lift moving a crossover (to R lifted by
+the partial L_t at the measured step), the executed lift's magnitude against L_t, and the input-set cap with fixed or
+drifting inputs.
 
 Per side the decision accepts the derived slope s iff the seed-mean local slope is significantly closer to s than to the
 other side's s' (equivalence t against the Student quantile at ALPHA / FAMILY). Its false-alarm and miss rates are
@@ -22,7 +23,7 @@ import torch
 from scipy.stats import t as student
 
 from tensor_engine import Graph, Mono, calculus, derive_for, parameterize
-from tensor_engine.calculus import MUON, RANK_READING, SHAMPOO, SOAP, Chain
+from tensor_engine.calculus import MUON, RANK_READING, SHAMPOO, SOAP, Chain, lag_bounds
 from tensor_engine.dual import DUAL
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
@@ -76,6 +77,9 @@ CASES = {
     "vocab": Case("vocab", "vocab", {"vocab": 64, "hidden": BASE_WIDTH, "out": OUT}, batch=64, seq=64),
 }
 FAMILY = len(CASES) * len(PRESETS) * len(SIDES)
+# The lag lift's magnitude case (`test_the_executed_frobenius_lift_is_the_partial_lag_count`).
+LIFT = Case("lift", "dense", {"in": 512, "hidden": BASE_WIDTH, "out": OUT}, batch=4, seq=8)
+BUILDS = {**CASES, LIFT.name: LIFT}
 
 
 # ----- the derivation's prediction (the one place that reads the rank regime) -----------------------------------------
@@ -119,7 +123,7 @@ def expected_slopes(case_name: str, name: str) -> tuple[float, float, float]:
 @lru_cache(maxsize=None)
 def _derived(case_name: str, name: str):
     optimizer = PRESETS[name]          # the shipped preset, as a user runs it
-    derivation = derive_for(CASES[case_name].graph(), optimizer)
+    derivation = derive_for(BUILDS[case_name].graph(), optimizer)
     return derivation, parameterize(derivation, optimizer)
 
 
@@ -127,7 +131,7 @@ def updates(case_name: str, name: str, trained: tuple[str, ...], measured: str, 
             base_lr: float = 1e-3):
     """d(measured) / lr at each of ``steps`` `EngineOptimizer` steps from the engine's init and groups, a fresh batch
     per step; only the ``trained`` parameters' groups step (the groups step independently)."""
-    case = CASES[case_name]
+    case = BUILDS[case_name]
     derivation, rules = _derived(case_name, name)
     torch.manual_seed(seed)
     model = GraphModel(case.graph(), derivation, rules, Shape(case.base, {"width": width / BASE_WIDTH}, {})).double()
@@ -336,12 +340,13 @@ def test_each_side_follows_its_derived_regime_at_more_seeds(case_name, name):
 
 LIFTED = ("dense", "muon")
 LIFT_SEEDS = {"below": 64, "above": 8}      # the narrow widths' lines are the noisy ones, and cheap
-LIFT_REACH = 4      # the widest lifted / step-one location ratio whose widths the check executes (W_h's is ~127x)
+LIFT_REACH = 2      # the widest step-t / step-one location ratio whose widths the check executes (W_h's ~3.6x at step
+                    # 3 would execute 3712-wide square updates)
 
 
 @lru_cache(maxsize=None)
 def _auto(case_name: str, name: str):
-    return derive_for(CASES[case_name].declared(), _at_rank(name, "auto"))
+    return derive_for(BUILDS[case_name].declared(), _at_rank(name, "auto"))
 
 
 def rank_crossovers(case_name: str, name: str, param: str, step: int) -> set[float]:
@@ -350,16 +355,32 @@ def rank_crossovers(case_name: str, name: str, param: str, step: int) -> set[flo
             if c.claim == RANK_READING.name and c.tensor == param and c.axis == "width" and c.applies(step)}
 
 
-def lifted_locations(case_name: str, name: str, param: str) -> set[float]:
-    """The widths where ``param``'s derived exponent stops holding with R lifted by the high end of the lift's interval
-    (the stationary L, `calculus.lag_bounds`, `_lifted_crossings`): where a later step's lines meet. The derivation's
-    past-step-one crossovers bound a change through step k over the whole interval, whose low end includes step one's
-    L = 1, so they bound the location and are not it."""
-    graph = CASES[case_name].declared()
-    reading = _at_rank(name, "auto").rank_reading(graph.params[param], param_geometry(graph)[param])
-    derived = dict(reading.derived)["width"]
-    return {c.ratio * BASE_WIDTH for c, _ in calculus._lifted_crossings("width", derived, reading.terms,
-                                                                         reading.lifted_by, 1)}
+def _reading(case_name: str, name: str, param: str):
+    graph = BUILDS[case_name].declared()
+    return _at_rank(name, "auto").rank_reading(graph.params[param], param_geometry(graph)[param])
+
+
+def partial_lift(case_name: str, name: str, param: str, step: int) -> float:
+    """L_t = sum_k a_k(t)^2 / a_0(1)^2 at t = ``step`` (`LAG_LIFT`), from the `lag_response` of the transform the
+    engine's reading is lifted by, at the reading's base R; it lies in the engine's lift interval (`lag_bounds`)."""
+    reading = _reading(case_name, name, param)
+    response, uses = reading.lifted_by.lag_response, reading.terms[0].base
+    lift = float(np.sum(response(step, uses) ** 2) / response(1, uses)[0] ** 2)
+    low, high = lag_bounds(reading.lifted_by, uses)
+    assert low <= lift <= high, (lift, low, high)
+    return lift
+
+
+def lifted_location(case_name: str, name: str, param: str, lift: float) -> float:
+    """The width where ``param``'s derived exponent stops holding with R lifted to ``lift`` R (R constant along width):
+    the derived term's nearest meeting with a term of smaller width exponent, from the reading's base counts."""
+    reading = _reading(case_name, name, param)
+    uses, chosen, derived = reading.terms[0], reading.chosen, dict(reading.derived)["width"]
+    assert uses.size.get("width") == 0, "the partial lift is read at the base R, so R must not grow along width"
+    assert chosen is not uses, "the base reading must sit on a fan, below R"
+    return BASE_WIDTH * min((term.base * (lift if term is uses else 1.0) / chosen.base)
+                            ** (1 / float(derived - term.size.get("width")))
+                            for term in reading.terms if term.size.get("width") < derived)
 
 
 def lift_steps(slow: bool) -> int:
@@ -369,19 +390,22 @@ def lift_steps(slow: bool) -> int:
 
 
 def _check_lift(steps: int, seeds: dict) -> None:
-    """Each parameter whose step-one and past-step-one rank crossovers differ, trained alone through ``steps`` steps:
-    at step 1 the lines meet at the step-one crossover, at step ``steps`` at the past-step-one one, each against the
-    other (the mutant reading the step-one crossover at step ``steps`` fails). Muon's undetermined share ratio
-    (`RESOLUTION`) is checked within this 2x gap by the step-1 decision on the same tensor."""
+    """Each parameter whose step-``steps`` location (R lifted by the partial L_t, `partial_lift`) differs from its
+    step-one crossover within `LIFT_REACH`, trained alone through ``steps`` steps: at step 1 the lines meet at the
+    step-one crossover, at step ``steps`` at the lifted location, each against the other (the mutant L = 1 at step
+    ``steps`` fails). Here the lifted R passes W_in's fan-in, which caps the location: this checks L_t R >= fan_in, not
+    L_t's magnitude (`test_the_executed_frobenius_lift_is_the_partial_lag_count` does)."""
     case_name, name = LIFTED
-    moved = [p for p in CASES[case_name].graph().params if any(
-        one < past <= LIFT_REACH * one for one in rank_crossovers(case_name, name, p, 1)
-        for past in lifted_locations(case_name, name, p))]
+    moved = {}
+    for param in CASES[case_name].graph().params:
+        for one in rank_crossovers(case_name, name, param, 1):
+            past = lifted_location(case_name, name, param, partial_lift(case_name, name, param, steps))
+            if one < past <= LIFT_REACH * one:
+                moved[param] = one, past
     assert moved, "the lag lift must move a crossover"
-    for param in moved:
-        (one,), (past,) = rank_crossovers(case_name, name, param, 1), lifted_locations(case_name, name, param)
+    for param, (one, past) in moved.items():
         assert min(rank_crossovers(case_name, name, param, steps)) <= past      # the reported bound: at or before it
-        widths = side_widths(min(one, past), max(one, past))
+        widths = side_widths(one, past)
         for at, crossover, other in ((1, one, past), (steps, past, one)):
             lines = side_lines(logs_at(case_name, name, param, widths, seeds, steps, at), widths)
             location_checked(lines, crossover, other, LOCATIONS)
@@ -394,6 +418,47 @@ def test_past_step_one_the_lines_meet_at_the_lifted_crossover():
 @pytest.mark.slow
 def test_past_the_horizon_the_lines_meet_at_the_lifted_crossover():
     _check_lift(lift_steps(slow=True), LIFT_SEEDS)
+
+
+# The lift's magnitude: few uses (R = 32) and wide dense inputs (512), so at width 4 L_3 R neither fan caps R lifted
+# by L_3 ~ 3.3, and the executed Frobenius ratio of W_in's update over its step one measures L_t directly.
+FROBENIUS_STEP = 3
+FROBENIUS_SEEDS = 8
+FROBENIUS_FAMILY = 6        # L_t against each of three mutants and each mutant against it
+LIFT_MUTANTS = {"none": lambda lift: 1.0, "tripled": lambda lift: 3 * lift, "huge": lambda lift: 1e6}
+
+
+def _check_frobenius(multiples: tuple[int, ...], seeds: int) -> None:
+    """The ratio at ``multiples`` of the lifted location (4 and up: neither fan caps the lifted R there)."""
+    case_name, name, param = LIFT.name, "muon", "W_in"
+    lift = partial_lift(case_name, name, param, FROBENIUS_STEP)
+    reading = _reading(case_name, name, param)
+    low, high = lag_bounds(reading.lifted_by, reading.terms[0].base)
+    for width in (multiple * round(lifted_location(case_name, name, param, lift)) for multiple in multiples):
+        ratios = np.array([2 * (logs[-1] - logs[0]) for logs in
+                           (_log_rms(case_name, name, param, width, s, FROBENIUS_STEP) for s in range(seeds))])
+        assert np.all((math.log(low) <= ratios) & (ratios <= math.log(high))), (width, np.exp(ratios), low, high)
+        for mutant in LIFT_MUTANTS.values():
+            expected, other = math.log(lift), math.log(mutant(lift))
+            assert accepts(ratios, expected, other, FROBENIUS_FAMILY), (width, np.exp(ratios), lift, mutant(lift))
+            assert not accepts(ratios, other, expected, FROBENIUS_FAMILY)
+            assert replica_rate(ratios, expected, expected, other, FROBENIUS_FAMILY) <= ALPHA / FROBENIUS_FAMILY
+            assert replica_rate(ratios, other, expected, other, FROBENIUS_FAMILY) <= ALPHA / FROBENIUS_FAMILY
+
+
+def test_the_executed_frobenius_lift_is_the_partial_lag_count():
+    """||O_t||_F^2 / ||O_1||_F^2 of the executed Muon update O_t of W_in (trained alone) at t = `FROBENIUS_STEP`, real
+    gradients: each seed's ratio lies in the engine's lift interval (`lag_bounds`), and the seed mean of its log is
+    significantly closer to log L_t (`partial_lift`) than to each mutant's (L = 1, 3 L_t, 1e6), each mutant rejected,
+    the decisions' false-alarm and miss rates within ALPHA / family on seed replicas. Real lags are not the fresh
+    equal-amplitude ones L_t is derived on (their ratio drifts with width, 0.97-1.15 L_t from 4x to 16x the location),
+    so this checks L_t to within the mutants' factor 3, not exactly."""
+    _check_frobenius((4,), FROBENIUS_SEEDS)
+
+
+@pytest.mark.slow
+def test_the_executed_frobenius_lift_is_the_partial_lag_count_at_wider_widths():
+    _check_frobenius((8, 16), 2 * FROBENIUS_SEEDS)
 
 
 # ----- past step one: the input-set cap -------------------------------------------------------------------------------
