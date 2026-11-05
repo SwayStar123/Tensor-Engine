@@ -128,7 +128,7 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        check it against the "no per-group constant estimation" rule;
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
      pretrained derivation on the adapter stack and a case where an override changes a rule;
-   - composition theorem (tasks 70, 71, `docs/formalization.md`): 92 open obligations in prose, 34 local, to state
+   - composition theorem (tasks 70, 71, `docs/formalization.md`): 90 open obligations in prose, 31 local, to state
      in Lean and prove (`python tools/absint_queue.py <file>`); the others need a fact no certificate carries
      (`FACTS`: position independence, per-entry fourth moments, a.s. bounds, a change's law, …); an aligned update over inputs
      x_s ≠ x0: a lower bound needs a non-cancellation hypothesis on Σ_s δ_s⟨x_s, x0⟩ that does not assume the conclusion; a live linear op on a

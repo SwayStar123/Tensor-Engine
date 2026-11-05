@@ -1840,7 +1840,7 @@ bound does not imply non-collapse in probability).
   dependence, scale, reshape) and what the aligned step reads.
 - Obligations (`KindSound`, `StepKindSound`): 13 stated in Lean (generated from `claims/obligations.py`, notation
   its `CONVENTIONS`), all proved, 11 local (preconditions on the node's own data and its inputs' certificates);
-  92 open in prose (`tools/absint_queue.py`), 34 local; every other one names the fact no certificate carries
+  90 open in prose (`tools/absint_queue.py`), 31 local; every other one names the fact no certificate carries
   (`FACTS`). Proved: linear and broadcast grouped with rows from the node's own fresh draw (L²-orthogonal; Gaussian
   rows add q4 and gmix); act with a moment witness, reading the input's gmix (relu, silu, gelu, identity any
   mixing law; tanh lower 1/(1 + 3T); else upper lip hi_x for any law); add; position_reduce under its stated
@@ -1856,6 +1856,8 @@ bound does not imply non-collapse in probability).
   `absint_step_witness` (independent update), all two-sided; `absint_reduce_witness`. The open queue:
   `python tools/absint_queue.py <file>`.
 - Open (todo P0.2): the other obligations; position independence (not tracked by the engine's lineage either);
+  non-parameter draws (dropout masks: `Node.src` names parameters only; sources are not tied to `provenance.py`'s
+  per-tensor source sets, only named the same way); the order-4 gate reads q4, not the gmix entrywise products need;
   per-entry fourth moments (q4 bounds E ms², not each entry's: entrywise products need gmix); a change
   certificate carries no law or sources; an aligned update over inputs that differ from x0 (lower bound); a
   changed input through a live linear op; order lowering; variant-dependent `stated` overrides; depth_stack's and

@@ -19,7 +19,9 @@ structure Node (Ω : Type*) where
   law : List Cert → Law := fun _ => {}
 
 /-- The sources the node draws itself: its parameter's name when it has a random init part (`none`: unnamed, not
-    tracked), else none (`[]`). -/
+    tracked), else none (`[]`). Sound where the kind's precondition makes `exec` read the draw only through the
+    inputs and this parameter's source (`Node.facts_of_outMeas`, a linear op's rows); a non-parameter draw (a dropout
+    mask) is not modelled. -/
 def Node.src (n : Node Ω) : Option (List String) :=
   match n.op.p with
   | some ⟨some _, _, _⟩ => n.op.op.paramName.map ([·])

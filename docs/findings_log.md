@@ -6,7 +6,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-05 — The AbsInt law component: the mean square's fourth moment does not bound entry products, and positions stay global
 
 Task 71 added a law (q4: E ms(x)² ≤ Q N^(4ξ); gmix: Gaussian-scale-mixture entries with E_ρ v² ≤ T N^(2ξ) E_ρ v) and a
-sources component to the AbsInt certificate. Three limits surfaced while classifying the 92 open obligations (34 now
+sources component to the AbsInt certificate. Three limits surfaced while classifying the open obligations (31 of 90 now
 local). (1) q4 bounds the fourth moment of the mean square, not of single entries (x concentrated on one entry), so
 entrywise products of a change with an init tensor (mul, gain, lerp, shortconv steps) need gmix, which only a fresh
 Gaussian linear map (and a scale of it) produces: after an act a GLU product step stays UNKNOWN. (2) Positions are

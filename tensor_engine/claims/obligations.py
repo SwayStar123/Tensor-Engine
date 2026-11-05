@@ -59,6 +59,8 @@ FACTS = {
               "tensors)",
     "change_law": "a law, dependence or cross moment of a change beyond its order-k moments (a change certificate "
                   "carries no law or deps)",
+    "own_draw": "a random draw of the node that is not a parameter's init (a dropout mask): `Node.src` names only "
+                "parameters",
     "update_law": "the update's law or dependence on the tensor it acts on (independence, its structure, an operator "
                   "norm) beyond its declared moments (`UpdateDecl`)",
 }
@@ -240,8 +242,8 @@ STEP: tuple[Obligation, ...] = (
           "od·n_in with a.e.-measurable entries, any law and any dependence on x0 and W0, its fourth moment "
           "declared (E dmom_4(U) ≤ C4 N^(4μ)); the rule's update gain g (from the declared structure) one term "
           "with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ). The input's init fourth moment Q "
-          "(its certificate's effective q4; without one the transfer is UNKNOWN: needs 4). For two-sided: g = f (the aligned "
-          "gain), U_il = δ_i x0_l for a "
+          "(its certificate's effective q4; without one the transfer is UNKNOWN: needs 4). For two-sided: g = f "
+          "(the aligned gain), U_il = δ_i x0_l for a "
           "random δ of any law and any dependence on x0 (SGD's update shape, or t steps on the same input), "
           "ms(δ) integrable with E ms(δ) · E ms(x0) ≤ D N^(2μ), E ms(U) ≥ sLo N^(2μ), n_in ≥ a N^f, "
           "kf² ≥ kLo N^(2κ), the input's change certificate unchanged; no almost-sure condition on x0.",

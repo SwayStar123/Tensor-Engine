@@ -60,26 +60,17 @@ _SOFTMAX_BOUND = ("upper only, along the segment z + sΔ every weight is ≤ e^(
 _BOUNDED_FNS = ", ".join(sorted(fn for fn, a in ACTIVATIONS.items() if a.scale == "bounded_input"))
 _ORDER4 = "a change of a product needs order 2k of each changed factor (Hölder)"
 _INIT4 = ("the init gmix T (E x_i⁴ = 3 E_ρi v² ≤ 3 T N^(2ξ) E x_i², so E dmom_4(x) ≤ 3 T hi_x N^(4ξ); q4 bounds "
-          "E ms(x)², not the entries' fourth moments)")
+          "E ms(x)², not the entries' fourth moments; the transfer's order-4 gate checks only q4: a Lean statement "
+          "needs it to read gmix)")
 
 # the facts a precondition may need that no certificate carries
 INIT: tuple[Open, ...] = (
-    _init("act_relu_symmetric", "act",
-          "fn = relu; the input's gmix T (centred Gaussian scale-mixture entries, so symmetric: x_i ~ −x_i), any "
-          "scale; Ops.relu.",
-          "Exact: (lo_x/2, hi_x/2).", "ACT_RELU_FORWARD",
-          "relu_second_moment_of_symmetric act_relu_forward_identity_holds"),
-    _init("act_smooth_gaussian", "act",
-          "fn ∈ {tanh, silu, gelu}; the input's gmix T (entry i ~ ∫ N(0, v) dρ_i(v), E x_i² = E_ρi v); regime ξ ≤ 0, "
-          "so E_ρi v² ≤ T E_ρi v.",
-          "Two-sided: silu/gelu (lo_x/4, hi_x/2), tanh (lo_x/(1+3T), hi_x).", "ACT_BOUNDED_FORWARD",
-          "act_silu_lower_identity_holds act_gelu_lower_identity_holds act_tanh_lower_identity_holds"),
     _init("act_other_symmetric", "act",
-          "fn ∈ {gelu_tanh, hardswish, relu6, sin, identity}; the input's gmix T (entry i ~ ∫ N(0, v) dρ_i(v), "
+          "fn ∈ {gelu_tanh, hardswish, relu6, sin} (relu, silu, gelu, tanh and identity are proved in Lean); the "
+          "input's gmix T (entry i ~ ∫ N(0, v) dρ_i(v), "
           "E x_i² = E_ρi v); regime ξ ≤ 0, so E_ρi v² ≤ T E_ρi v.",
           "Two-sided: gelu_tanh, hardswish (lo_x/4, hi_x/2); relu6 (lo_x(1 − T/12)/2, hi_x/2), T < 12 "
-          "(E relu6(Z_v)² ≥ v/2 − v²/24); sin (lo_x(1 − T), hi_x), T < 1 (E sin(Z_v)² = (1 − e^(−2v))/2 ≥ v − v²); "
-          "identity exact."),
+          "(E relu6(Z_v)² ≥ v/2 − v²/24); sin (lo_x(1 − T), hi_x), T < 1 (E sin(Z_v)² = (1 − e^(−2v))/2 ≥ v − v²)."),
     _init("act_saturating", "act",
           "fn ∈ {sigmoid, softplus, sqrt_softplus, hardsigmoid, bounded_decay}; the input's gmix T (symmetric "
           "entries), E ms(x) ≤ hi_x (ξ ≤ 0); bounded_decay is min(exp(g_min sigmoid(x)), 1 − 2^(−24)), g_min < 0.",
@@ -170,7 +161,7 @@ INIT: tuple[Open, ...] = (
           "Mask the node's own draw (iid Bernoulli(q) entries), fresh (absent from x's deps), keep probability q, "
           "r² = (1−q)/q ∈ [ρ_lo, ρ_hi] N^(2ρ).",
           "Exact: E ms = (1 + r²) E ms(x); lo = lo_x (1 + ρ_lo) for ρ = 0, lo_x ρ_lo for ρ > 0, lo_x for ρ < 0; "
-          "hi = hi_x (1 + ρ_hi).", "DROPOUT_FORWARD", "dropout_forward_identity_holds"),
+          "hi = hi_x (1 + ρ_hi).", "DROPOUT_FORWARD", "dropout_forward_identity_holds", needs="own_draw"),
     _init("expand_copies", "expand",
           "Ops.expandCopies, any law.", "Exact: (lo_x, hi_x).", "EXPAND_FORWARD", "expand_forward_identity_holds"),
     _init("feature_reduce_orthogonal", "feature_reduce",
@@ -267,7 +258,8 @@ INIT: tuple[Open, ...] = (
           "k₊ = E‖u‖⁴/(E‖u‖²)²).",
           "[k₋ lo_a lo_b, k₊ hi_a hi_b].", "MUL_FORWARD", needs="correlated"),
     _init("norm_eps_dominated", "norm",
-          "Gain g_i² ∈ [g_lo, g_hi] N^(2γ); the input's q4 Q with lo_x, so E ms(x)² ≤ K_x (E ms x)², K_x = Q/lo_x²; "
+          "Gain g_i² ∈ [g_lo, g_hi] N^(2γ); the input's gmix T with lo_x: per position E mean_q ms(x_q)² ≤ mean_i "
+          "E x_i⁴ ≤ 3 T hi_x N^(4ξ), K_x = 3 T hi_x/lo_x² (q4 bounds only the whole tensor's E ms(x)²); "
           "eps ≤ lo_x N^(2ξ)/2 beyond N0 (stated norm eps dominance); l2: D ∈ [c_D, C_D] N^size.",
           "rms [g_lo/(8K_x), g_hi], l2 [g_lo/(8 K_x C_D), g_hi/c_D]; N0 = max(N0_x, ⌈(2 eps/lo_x)^(1/(2ξ))⌉) for "
           "ξ > 0, N0_x for ξ = 0 and eps ≤ lo_x/2, none for ξ < 0 and eps > 0.", "RMS_NORM_OUTPUT L2_NORM_OUTPUT",
@@ -519,16 +511,17 @@ STEP: tuple[Open, ...] = (
           "The three terms of GAIN_DELTA: w0 deterministic with w0² ≤ w_hi N^(2σ), E dmom_4(v) ≤ M_v⁴ N^(4 e_v) for "
           f"U_w (its declared update moment), Δx (the input's change certificate at the node's order 4) and x0 (from "
           f"{_INIT4}).",
-          "Upper: 3(w_hi hi_Δx + M_U² M_x² + M_U² M_Δx²).", "GAIN_DELTA", "gain_delta_identity_holds"),
+          "Upper, order 2: 3(w_hi M_Δx² + M_U² M_x² + M_U² M_Δx²).", "GAIN_DELTA", "gain_delta_identity_holds"),
     _step("lerp_step", "lerp",
           "The 7 terms of LERP_DELTA, E dmom_4(v) ≤ M_v⁴ N^(4 e_v) for U_w (its declared update moment), Δa, Δb "
           f"(the inputs' change certificates at the node's order 4) and a, b (from {_INIT4}).",
-          "Upper: 7 Σ of the terms.", "LERP_DELTA", "lerp_delta_identity_holds"),
+          "Upper, order 2: 7 Σ of the terms' E ms bounds (M² products).", "LERP_DELTA", "lerp_delta_identity_holds"),
     _step("shortconv_step", "shortconv",
           "The short convolution's change: U_taps on the init window, the init taps on the window's change, and "
           "U_taps on the window's change (3 acting parts), K fixed, order 4 on U_taps (its declared update moment), "
           f"Δx (the input's change certificate at the node's order 4) and x0 (from {_INIT4}).",
-          "Upper: 3K Σ (Cauchy–Schwarz over the taps).", "SHORTCONV_WINDOW", "shortconv_window_identity_holds"),
+          "Upper, order 2: 3K Σ of the parts' M² products (Cauchy–Schwarz over the taps).", "SHORTCONV_WINDOW",
+          "shortconv_window_identity_holds"),
     _step("norm_step_upper", "norm",
           "Lower-tail witness P(ms(x) < θ E ms x) ≤ δ(θ), U_g of order 2, eps dominated (eps ≤ lo_x N^(2ξ)/2), "
           "g² ≤ g_hi N^(2γ).",
