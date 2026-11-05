@@ -18,9 +18,10 @@ from tensor_engine import (ADAM, DUAL, LAMB, LION, MUON, SGD, SHAMPOO, SOAP, der
 from tensor_engine.assumptions import NotDerived
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
-from tensor_engine.rescaling import NoPlacement, placements
+from tensor_engine.errors import DerivationError
+from tensor_engine.rescaling import MAX_HELD_COMBINATIONS, NoPlacement, placements
 from tensor_engine.sde import Undetermined
-from tests.slope_null import band, lowered, slopes
+from tests.slope_null import Mean, lowered, predicted, slopes
 from tests.test_lint_gauge import attention
 
 V, T = 2, 4     # two tokens: the logits' self term (Theta(1)) dominates their random part (n^(-1/2)) at these widths
@@ -193,6 +194,48 @@ def test_a_failing_rederivation_propagates(monkeypatch):
         lint(model, ADAM, derivation=default)
 
 
+def test_a_refused_rederivation_is_an_unchecked_finding(monkeypatch):
+    """The freed graph's derivation raising an engine refusal leaves the placements undecided, reported by lint as
+    unchecked (not a crash)."""
+    def refuse(*args, **kwargs):
+        raise DerivationError("freed derivation refused")
+
+    model = traced()
+    default = derive_for(model.graph, ADAM)
+    monkeypatch.setattr("tensor_engine.rescaling.derive_for", refuse)
+    found = placements(default, ADAM)
+    assert isinstance(found, NoPlacement) and not found.decided and "freed derivation refused" in found.reason
+    (finding,) = [f for f in lint(model, ADAM, derivation=default) if f.kind == "unchecked"]
+    assert "freed derivation refused" in finding.reason
+
+
+class ManyReads(nn.Module):
+    """The tied weight read by the embedding and by ``reads`` heads on the tokens' normed embedding."""
+    def __init__(self, width, reads):
+        super().__init__()
+        self.emb, self.ne = nn.Embedding(V, width), nn.LayerNorm(width)
+        self.lm = nn.Linear(width, V, bias=False)
+        self.lm.weight = self.emb.weight
+        self.reads = reads
+
+    def forward(self, tokens):
+        e = self.ne(self.emb(tokens))
+        return sum(self.lm(e * (i + 1)) for i in range(self.reads))
+
+
+def test_held_use_choices_past_the_cap_are_undecided_and_named():
+    """A tied parameter read by more heads than `MAX_HELD_COMBINATIONS` is not tried use by use."""
+    reads = MAX_HELD_COMBINATIONS + 1
+    model = trace(lambda w: ManyReads(w, reads), example, (8, 16), {"tokens": "BT"})
+    found = placements(derive_for(model.graph, ADAM), ADAM)
+    assert isinstance(found, NoPlacement) and not found.decided
+    count, rest = found.reason.split(" ", 1)     # every read, the embedding's included, is a held-use choice
+    assert int(count) > MAX_HELD_COMBINATIONS
+    assert rest == f"choices of the held use of the tied parameters exceed {MAX_HELD_COMBINATIONS}"
+    (finding,) = [f for f in lint(model, ADAM) if f.kind == "unchecked"]
+    assert found.reason in finding.reason
+
+
 def shared_free(scale):
     """`attention` on a frozen weight read twice, each use with a free multiplier; ``scale``: the scores' multiplier."""
     g = Graph()
@@ -253,7 +296,7 @@ def measured(model, rules=None):
 
 
 def test_measured_gauge_equivalence(float64):
-    """On the module at widths 16..128 (four seed sets, band = 3 sd of their mean): the absorbed and the `free=` rules
+    """On the module at widths 16..128 (the calibrated seed-set band): the absorbed and the `free=` rules
     give the same logits, seed by seed, at the engine's exponents; the final norm's output and gain gradient move by
     the placement's n^-1 between them, as derived. A wrong rule (the gain at its free-rule init and lr, no multiplier)
     puts the logits outside the band."""
@@ -265,12 +308,16 @@ def test_measured_gauge_equivalence(float64):
         engine, values = absorbed[quantity, logits]
         assert engine == freed[quantity, logits][0]
         np.testing.assert_allclose(values, freed[quantity, logits][1], rtol=1e-9)
-        assert abs(values.mean() - float(engine)) <= band(values)
+        assert Mean.of(values).within(engine)
     for key in (("delta", norm), ("param", "norm.weight"), ("param", "norm.bias")):
         for engine, values in (absorbed[key], freed[key]):
-            assert abs(values.mean() - float(engine)) <= band(values), key
-    rules, free_rules = (parameterize(derive_for(t.graph, ADAM), ADAM) for t in (default, free))
-    wrong = measured(default, {**rules, "norm.weight": free_rules["norm.weight"], "norm.bias": free_rules["norm.bias"]})
+            assert Mean.of(values).within(engine), key
+    d, e = (derive_for(t.graph, ADAM) for t in (default, free))
+    rules, free_rules = parameterize(d, ADAM), parameterize(e, ADAM)
+    gain = ("norm.weight", "norm.bias")
+    assert all(rules[name].multiplier == free_rules[name].multiplier for name in gain)   # the free rule's scales run
+    wrong = measured(default, {**rules, **{name: free_rules[name] for name in gain}})
+    at = predicted(d, {name: e.scales[name] for name in gain})
     for quantity in ("forward", "delta"):
         engine, values = wrong[quantity, logits]
-        assert abs(values.mean() - float(engine)) > band(values)
+        assert Mean.of(values).rejects(engine, at=at[quantity, logits]), (quantity, engine, values)

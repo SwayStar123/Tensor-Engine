@@ -95,7 +95,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[growing_slot-adam]",
     "test_cross_arch_toys.py::test_gate_search_converges[0.1]",
     "test_damping_regime.py::test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth",
-    "test_delta_rule_value.py::test_a_deeper_unnormalised_erasing_key_measures_its_derived_slopes",   # 28-68 s
     "test_depth_tied.py::test_a_tied_stream_is_read_per_stream_not_by_one_global_flag",
     "test_depth_zero_init.py::"
     "test_growing_stream_primitives_state_depth_coherence_only_with_an_init_map_term[hyper_residual]",
