@@ -17,8 +17,9 @@ The fuzzer lives in `experiments/fuzz/`, one concept per module:
 | `calibration` | bands and held-out rates |
 | `optim` | the optimizer sweep and CLI |
 
-It validates and is never an input: nothing here feeds an engine constant or exponent. Engine bugs are listed, not fixed.
-The one fix here is to validation code: `validate.measure` / `measure_first_step` redrew dropout masks after the step (V1).
+It validates and is never an input: nothing here feeds an engine constant or exponent. Engine bugs are listed, not
+fixed. The one fix here is to validation code: `validate.measure` / `measure_first_step` redrew dropout masks after
+the step (V1).
 
 Raw outputs are gitignored under `results/fuzz/`. Committed with this report:
 - `arch/summary_v1_shrinks.txt`: the first sweep at the old gate;
@@ -230,7 +231,7 @@ hardswish / relu6 lower bound is a small missing claim.
 | V7 | art (gate) | Readout `delta` at step 3 along width (documented "head approaches its limit from below"), and one noisy non-monotone attend group (seed 7). | The bias is not 1/size. The fuzzer flags it; the test lists already document it. |
 | V8 | pre (data law) | Attention output along seq (seed 39): `value_independence` is violated by 16 one-hot tokens over 64 positions. | Already stated in `Assumptions`; the fuzzer's data violates it. |
 
-### Pro-answer claims (`origin/pro-answers`; unverified until formalised; recorded in `tests/references.py` `PRO_ANSWER_CLAIMS`)
+### Pro-answer claims (unverified; `tests/references.py` `PRO_ANSWER_CLAIMS`)
 
 | Claim | Engine | Measured | Verdict |
 |---|---|---|---|
@@ -247,8 +248,9 @@ hardswish / relu6 lower bound is a small missing claim.
   - T is odd and 0-homogeneous: entrywise sign, or polar(·) = UVᵀ on n×m matrices.
 - Weak-force family indexed by D = BK: σ fixed, H = H₀D^-1/2, x₀ − x* fixed.
 - Prove (i)–(iii):
-  - (i) With η = c√(B/D) and K → ∞, t ↦ x_{⌊tK⌋} converges to an SDE. Its drift is −cJA/σ_c, where J is T's Gaussian
-    linear susceptibility at the filter's stationary covariance. Its diffusion is c²Γ/K, where Γ = Σ_ℓ Cov(T(c₀), T(c_ℓ));
+  - (i) With η = c√(B/D) and K → ∞, t ↦ x_{⌊tK⌋} converges to an SDE. Its drift is −cJA/σ_c, where J is T's
+    Gaussian linear susceptibility at the filter's stationary covariance. Its diffusion is c²Γ/K, where
+    Γ = Σ_ℓ Cov(T(c₀), T(c_ℓ));
     for sign, (2/π) arcsin ρ_ℓ.
   - (ii) Hence η* ∝ (B/D)^½, with explicit bounds in A√B/σ and 1/K.
   - (iii) For polar on Gaussian matrices, J and Γ are finite and nonzero; check the integrability of the 1/(σ_i + σ_j)
