@@ -64,12 +64,6 @@ _INIT4 = "the init certificate's effective m4 (M_x⁴ = its m4, or 3 T⁺ hi_x f
 
 # the facts a precondition may need that no certificate carries
 INIT: tuple[Open, ...] = (
-    _init("act_other_symmetric", "act",
-          "fn ∈ {gelu_tanh, hardswish, sin}, executed ops with no entry in the act op map `actOp` (relu, relu6, "
-          "silu, gelu, tanh and identity are proved in Lean); the input's gmix T (entry i ~ ∫ N(0, v) dρ_i(v), "
-          "E x_i² = E_ρi v); regime ξ ≤ 0, so E_ρi v² ≤ T E_ρi v.",
-          "Two-sided: gelu_tanh, hardswish (lo_x/4, hi_x/2); sin (max(1 − T, 1/(1 + T)²) lo_x, hi_x) "
-          "(E sin(Z_v)² = (1 − e^(−2v))/2 ≥ λv − λ²v², λ ∈ [0, 1])."),
     _init("attend_coherent_bounded", "attend",
           "The coherent branch, any K keys: weights p_k ≥ 0, Σ_k p_k = 1, any joint law of weights and values; "
           "every value entry v_k,i² ≤ B N^(2ξ) a.s.",

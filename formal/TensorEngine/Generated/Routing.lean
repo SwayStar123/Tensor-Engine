@@ -107,7 +107,7 @@ def routed_effective_positions_scaling : Prop :=
   ∀ (N π κ ν : ℝ), 0 < N →
     max 1 (N ^ π * (N ^ κ / N ^ ν)) = max (N ^ (0 : ℝ)) (N ^ ((1 : ℝ) * π + (1 : ℝ) * κ + (-1 : ℝ) * ν))
 
-/-- softplus z = log(1 + e^z) and sqrt_softplus z = sqrt(softplus z), as executed. Per entry: softplus z > 0 and log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|). Hence for a vector of n > 0 entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). The output's scale is O(1) (exponent 0) whatever the input's scale, like the sigmoid's: softplus 0 = log 2, it does not shrink with a small input. Deterministic.
+/-- softplus z = log(1 + e^z) and sqrt_softplus z = sqrt(softplus z) (torch returns z above its threshold 20, within e^-20). Per entry: softplus z > 0 and log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|). Hence for a vector of n > 0 entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). For an O(1) input (the rule requires it: softplus grows like a large input) the output's scale is O(1) (exponent 0); like the sigmoid's it does not shrink with a small input: softplus 0 = log 2. Deterministic.
     Used by: rules.forward (act: softplus, sqrt_softplus).
     Read by (generated): primitives.act.Act.rule_set.forward. -/
 def act_softplus_forward_identity : Prop :=

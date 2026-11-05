@@ -5,6 +5,7 @@ import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Act
 import TensorEngine.AbsInt.Pre.ActMore
 import TensorEngine.AbsInt.Pre.Concat
+import TensorEngine.AbsInt.Pre.Gain
 import TensorEngine.AbsInt.Pre.Lerp
 import TensorEngine.AbsInt.Pre.LinearMore
 import TensorEngine.AbsInt.Pre.Mix
@@ -17,12 +18,13 @@ namespace TensorEngine.AbsInt
 
 /-- `act_exec`: Hypotheses: fn with a Gaussian moment witness w (E φ(Z)² ≤ hi_w v for Z ~ N(0, v); φ(z)² ≤ lip z²;
     with a lower moment m, m(T) E_ρ v ≤ E_ρ E φ(Z_v)² on every mixing law ρ of finite mean, for the bounded
-    activations those with E_ρ v² ≤ T E_ρ v: relu, silu, gelu, identity any ρ; tanh m = 1/(1 + 3T); relu6 (hi_w =
-    1/2) m = max(1/2 − T/48, (1/8)/(1/2 + T/48)²)); the witness's executed op entrywise, the input's size. The
-    input's law (and entry measurability) is read from its certificate. Conclusion: Exponent ξ. Input gmix T (T⁺ =
-    max(T, 0)): (ξ; m(T⁺) lo_x, hi_w hi_x, N0_x); otherwise upper only, hi = lip hi_x (any law). Law: m4 = lip² M
-    (φ⁴ ≤ lip² z⁴), M the input's effective m4 (its m4, or 3 T⁺ hi_x from its gmix: E x_i⁴ = 3 E_ρ v²); no gmix.
-    Deps the input's. Local. -/
+    activations those with E_ρ v² ≤ T E_ρ v: relu, silu, gelu, identity any ρ; gelu_tanh, hardswish (hi_w = 1/2) m
+    = 1/4 any ρ; tanh m = 1/(1 + 3T); relu6 (hi_w = 1/2) m = max(1/2 − T/48, (1/8)/(1/2 + T/48)²); sin (hi_w = 1)
+    m = max(1 − T, 1/(1 + T)²)); the witness's executed op (`actOp`) entrywise, the input's size. The input's law
+    (and entry measurability) is read from its certificate. Conclusion: Exponent ξ. Input gmix T (T⁺ = max(T, 0)):
+    (ξ; m(T⁺) lo_x, hi_w hi_x, N0_x); otherwise upper only, hi = lip hi_x (any law). Law: m4 = lip² M (φ⁴ ≤ lip²
+    z⁴), M the input's effective m4 (its m4, or 3 T⁺ hi_x from its gmix: E x_i⁴ = 3 E_ρ v²); no gmix. Deps the
+    input's. Local. -/
 def obl_act_exec : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] {fn : String} (w : Pre.ActMoments fn),
     KindSound (Ω := Ω) "act" (Pre.actExec w)
@@ -97,14 +99,15 @@ def obl_reshape_bijection : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "reshape" Pre.reshapeExec
 
-/-- `act_saturating`: Hypotheses: fn with a saturating witness w: its executed op φ (sigmoid: Ops.sigmoid;
-    hardsigmoid: Ops.hardSigmoid; softplus: log(1 + e^z); sqrt_softplus: its square root; bounded_decay:
-    min(exp(−5 σ(z)), 1 − 2^(−24))), φ(z)² ≤ a + b|z| + c z² (a, b, c ≥ 0), 2 lo ≤ φ(z)² + φ(−z)² with lo > 0; φ
-    entrywise, the input's size, nonempty at every N ≥ 1; a probability law. The input's law is read from its
-    certificate. Conclusion: Exponent 0 (the rule requires ξ ≤ 0): hi = a + b √hi_x + c hi_x; lo = lo_w when the
-    input has a gmix (symmetric entries), else none; N0 = N0_x. Witnesses: sigmoid, hardsigmoid [1/4, 1]; softplus
-    [(log 2)², 2 (log 2)² + 2 hi_x]; sqrt_softplus [log 2, log 2 + √hi_x]; bounded_decay [min(e^(−5), 1 −
-    2^(−24))², 1]. No law fact; deps the input's. Local. -/
+/-- `act_saturating`: Hypotheses: fn with a witness w: its executed op φ (`actOp`; sigmoid: Ops.sigmoid;
+    hardsigmoid: Ops.hardSigmoid; softplus: Ops.softplus, torch's threshold 20; sqrt_softplus: Ops.sqrtSoftplus;
+    bounded_decay: Ops.boundedDecay = min(exp(−5 σ(z)), 1 − 2^(−24))), φ(z)² ≤ a + b|z| + c z² (a, b, c ≥ 0), 2 lo
+    ≤ φ(z)² + φ(−z)² with lo > 0 (so φ(0) ≠ 0); φ entrywise, the input's size, nonempty at every N ≥ 1; a
+    probability law. The input's law is read from its certificate. Conclusion: Exponent 0; the rule requires ξ ≤
+    0, which is what keeps the output O(1) (softplus and sqrt_softplus grow with their input): hi = a + b √hi_x +
+    c hi_x; lo = lo_w when the input has a gmix (symmetric entries), else none; N0 = N0_x. Witnesses: sigmoid,
+    hardsigmoid [1/4, 1]; softplus [(log 2)², 2 (log 2)² + 2 hi_x]; sqrt_softplus [log 2, log 2 + √hi_x];
+    bounded_decay [min(e^(−5), 1 − 2^(−24))², 1]. No law fact; deps the input's. Local. -/
 def obl_act_saturating : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] {fn : String} (w : Pre.SatMoments fn),
     KindSound (Ω := Ω) "act" (Pre.satExec w)
@@ -139,17 +142,27 @@ def obl_bias_random_init : Prop :=
     KindSound (Ω := Ω) "bias" (Pre.biasRandom C) ∧
     KindSound (Ω := Ω) "score_bias" (Pre.biasRandom C)
 
-/-- `lerp_orthogonal`: Hypotheses: w the node's own draw (`MeanZeroDraw` of its parameter p), fresh (p absent from
-    a's and b's deps), the sources independent; every entry's E w_j² ∈ [sLo, sHi] N^(2σ) beyond N0_C (sLo > 0, the
-    output nonempty); Ops.lerpMix (a + w (b − a)) of two inputs of the output's size. a, b orthogonal
-    (`Cert.orth`) when their deps are tracked and disjoint and one has a gmix. Conclusion: Exponent max(a, σ + b,
-    σ + a) (LERP_FORWARD). Orthogonal inputs: exact, E ms = E ms(a) + avg_j E w_j² (E a_j² + E b_j²); hi = (1 +
-    sHi) hi_a + sHi hi_b, lo the sum of the terms' lo (lo_a; sLo lo_b; sLo lo_a) over those componentwise ≥ all
-    three (`termsLo`). Otherwise upper only, three times that hi (lerp² ≤ 3 (a² + w² b² + w² a²)). N0 = max(N0_a,
-    N0_b, N0_C). No law; deps p and the inputs'. Local. -/
+/-- `lerp_orthogonal`: Hypotheses: A random init weight only (a deterministic one: lerp_deterministic): w the
+    node's own draw (`MeanZeroDraw` of its parameter p), fresh (p absent from a's and b's deps), the sources
+    independent; every entry's E w_j² ∈ [sLo, sHi] N^(2σ) beyond N0_C (sLo > 0, the output nonempty); Ops.lerpMix
+    (a + w (b − a)) of two inputs of the output's size. a, b orthogonal (`Cert.orth`) when their deps are tracked
+    and disjoint and one has a gmix. Conclusion: Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Orthogonal inputs:
+    exact, E ms = E ms(a) + avg_j E w_j² (E a_j² + E b_j²); hi = (1 + sHi) hi_a + sHi hi_b, lo the sum of the
+    terms' lo (lo_a; sLo lo_b; sLo lo_a) over those componentwise ≥ all three (`termsLo`). Otherwise upper only,
+    three times that hi (lerp² ≤ 3 (a² + w² b² + w² a²)). N0 = max(N0_a, N0_b, N0_C). No law; deps p and the
+    inputs'. Local. -/
 def obl_lerp_orthogonal : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : DrawConsts),
     KindSound (Ω := Ω) "lerp" (Pre.lerpOrthogonal C)
+
+/-- `lerp_deterministic`: Hypotheses: A deterministic weight w (a function of N alone), every w_j² ≤ sHi N^(2σ)
+    beyond N0 (sHi ≥ 0), σ the parameter's declared scale; Ops.lerpMix (a + w (b − a)) of two inputs of the
+    output's size, any law. Conclusion: Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Upper only (lerp² ≤ 3 (a² +
+    w² b² + w² a²) pathwise): hi = 3 (hi_a + sHi hi_b + sHi hi_a), no lo, N0 = max(N0_a, N0_b, N0). No law; deps p
+    and the inputs'. Local. -/
+def obl_lerp_deterministic : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ),
+    KindSound (Ω := Ω) "lerp" (Pre.lerpDeterministic w sHi N0)
 
 /-- `concat_parts`: Hypotheses: Any law; parts ps (the engine's input sizes s_i, the dominant one tot) of sizes
     d_i ∈ [c_i, C_i] N^(s_i) (c_i > 0), the output's d ∈ [ct, Ct] N^tot (ct > 0) and nonempty beyond N0;
@@ -171,9 +184,9 @@ def obl_depth_push_append : Prop :=
     KindSound (Ω := Ω) "depth_push" (Pre.depthPushAppend L N0)
 
 /-- `gain_bounded`: Hypotheses: Ops.gainMul by a deterministic gain w with every w_j² ∈ [cLo, cHi] N^(2σ) beyond
-    N0 (cLo > 0, the output nonempty), σ the parameter's random part; the input's size. Conclusion: Exponent σ + ξ
-    (GAIN_FORWARD): (σ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). Law: m4 = cHi² M_x (x's effective m4), gmix = cHi
-    T_x; deps the input's. Local. -/
+    N0 (cLo > 0, the output nonempty), σ the parameter's declared scale; the input's size. Conclusion: Exponent σ
+    + ξ (GAIN_FORWARD): (σ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). Law: m4 = cHi² M_x (x's effective m4), gmix =
+    cHi T_x; deps the input's. Local. -/
 def obl_gain_bounded : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ),
     KindSound (Ω := Ω) "gain" (Pre.gainBounded w cHi cLo N0)
@@ -221,10 +234,12 @@ def obl_norm_eps_dominated : Prop :=
 
 /-- `attend_coherent`: Hypotheses: Ops.attend of the values (input 1) by the probabilities (input 0), any joint
     law: each output entry Σ_k p_k v_k over K ≤ CK keys (the rule's keys of value 0 along the ray), p ≥ 0 summing
-    to 1 over each entry's keys for every draw (an almost-sure bound on input 0: a softmax's output); the reads'
-    squares average to at most CK ms(v) for the values and Cw ms(p) for the probabilities (each value entry read
-    by at most CK od/d_v slots); a probability law, the output nonempty. Conclusion: Exponent the rule's in either
-    branch (ATTEND_MEAN_PLUS_NOISE: its noise term keys/2 + weight + noise dominates ξ_v, keys being 0 and the
+    to 1 over each entry's keys for every draw (stronger than almost surely: a fact about the op producing input
+    0, which no certificate carries; AbsInt.attend_rows_softmax discharges it for an Ops.softmaxRow row); the
+    reads' squares average to at most CK ms(v) for the values and Cw ms(p) for the probabilities (each value entry
+    read by at most CK od/d_v slots); a probability law, the output nonempty. No Ops op for attend's layout is
+    modelled: the slots are any such layout. Conclusion: Exponent the rule's in either branch
+    (ATTEND_MEAN_PLUS_NOISE: its noise term keys/2 + weight + noise dominates ξ_v, keys being 0 and the
     probabilities' exponent ≥ 0 since E ms(p) ≥ 1/(CK Cw)). Upper only: hi = CK hi_v ((Σ_k p_k v_k)² ≤ Σ_k v_k²,
     Jensen), N0 the inputs' max. Not max_k hi_k: X, Y iid uniform on {0, √2} (E X² = 1), weights the indicator of
     the larger, give E max(X², Y²) = 3/2 > 1. No law; deps the inputs'. Needs: as_bound: an almost-sure bound on
@@ -234,38 +249,39 @@ def obl_attend_coherent : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (CK Cw : ℝ),
     KindSound (Ω := Ω) "attend" (Pre.attendFixed CK Cw)
 
-/-- `depth_read_convex`: Hypotheses: The stack (input 0, its sources) and the partial (input 1, if any; at most
-    two inputs, the op's): each output entry Ops.attend of weights computed inside the op (softmax_s(w ·
-    RMSNorm(v_s)), or uniform for a zero query), ≥ 0 and summing to at most 1 for any inputs, measurable in the
-    inputs and the query's draw; the reads' squares average to at most Σ_a load_a ms(x_a) (load_0 = n ≤ C_n
-    sources, load_1 = 1); the rule's stack depth of value 0 along the ray; any joint law of weights and sources.
-    Conclusion: Exponent the rule's in every branch (coherent, uniform or random pseudo-query: it dominates each
-    input's for a depth of value 0). Upper only: hi = Σ_a load_a hi_a (C_n hi_stack + hi_p), N0 the inputs' max.
-    Not max_k hi_k: X, Y iid uniform on {0, √2} (E X² = 1), weights the indicator of the larger, give E max(X²,
-    Y²) = 3/2 > 1. No law; deps the query's draw and the inputs'. Local. -/
+/-- `depth_read_convex`: Hypotheses: At most two inputs (the op's input sizes: the stack and the partial): each
+    output entry Ops.attend, over slots reading input entries, of any weights ≥ 0 summing to at most 1 for every
+    draw and measurable in the inputs and the node's own draws (depth_read's softmax weights are one instance; no
+    Ops op is modelled); the reads' squares average to at most Σ_a load_a ms(x_a); the rule's stack depth of value
+    0 along the ray; any joint law of weights and inputs. Conclusion: Exponent the rule's in every branch
+    (coherent, uniform or random pseudo-query: it dominates each input's for a depth of value 0). Upper only: hi =
+    Σ_a load_a hi_a, N0 the inputs' max. Not max_k hi_k: X, Y iid uniform on {0, √2} (E X² = 1), weights the
+    indicator of the larger, give E max(X², Y²) = 3/2 > 1. No law; deps the node's own draws and the inputs'.
+    Local. -/
 def obl_depth_read_convex : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (load : ℕ → ℝ),
     KindSound (Ω := Ω) "depth_read" (Pre.depthReadFixed load)
 
-/-- `pool_fixed_any`: Hypotheses: The values (input 0) read through each window's softmax weights, computed inside
-    the op from the logits and the positional bias (any logits: ≥ 0 and summing to at most 1 for any inputs),
-    measurable in the inputs and the bias's draw; the reads' squares average to at most load_0 ms(x) (n entries
-    per window, each value entry in at most n/r windows: load_0 = n); the rule's block size of value 0 along the
-    ray; any joint law of logits and values. Conclusion: Exponent the rule's (CONVEX_MEAN_PLUS_NOISE: its noise
-    term x − size/2 = ξ for a block of value 0, in either branch). Upper only: hi = load_0 hi_x, N0 the inputs'
-    max. Not max_k hi_k: X, Y iid uniform on {0, √2} (E X² = 1), weights the indicator of the larger, give E
-    max(X², Y²) = 3/2 > 1. No law; deps the bias's draw and the inputs'. Local. -/
+/-- `pool_fixed_any`: Hypotheses: Two inputs, the values (input 0) and the logits: each output entry Ops.attend,
+    over slots reading value entries, of any weights ≥ 0 summing to at most 1 for every draw and measurable in the
+    inputs and the node's own draws (pool's window softmax is one instance; no Ops op is modelled); the reads'
+    squares average to at most load_0 ms(x); the rule's block size of value 0 along the ray; any joint law of
+    weights and values. Conclusion: Exponent the rule's (CONVEX_MEAN_PLUS_NOISE: its noise term x − size/2 = ξ for
+    a block of value 0, in either branch). Upper only: hi = load_0 hi_x, N0 the inputs' max. Not max_k hi_k: X, Y
+    iid uniform on {0, √2} (E X² = 1), weights the indicator of the larger, give E max(X², Y²) = 3/2 > 1. No law;
+    deps the node's own draws and the inputs'. Local. -/
 def obl_pool_fixed_any : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (load : ℕ → ℝ),
     KindSound (Ω := Ω) "pool" (Pre.poolFixed load)
 
-/-- `sinkhorn_fixed_size`: Hypotheses: One input, the logits, of the output's size: Ops.sinkhorn (iters ≥ 1, eps ≥
+/-- `sinkhorn_fixed_size`: Hypotheses: One input, the logits, of the output's size: Ops.sinkhorn (any iters, eps ≥
     0) on each of a nonempty batch of n × n matrices (any batch size), n ≥ 1 and the rule's rows of value 0 along
-    the ray (n of scale N^0); a probability law. Conclusion: Exponent −rows = 0 (SINKHORN_EXECUTED; its regime
-    makes ξ ≤ 0, so E ms(logits) ≤ hi_x beyond N0_x). hi = 1 (entries in (0, 1]); with H = √(2 n² hi_x) and 4
-    e^(8H) eps ≤ 1, lo = (1/2)(4 e^(8H) n)^(−2): a matrix whose logits' mean square is at most 2 hi_x has every
-    entry ≥ 1/(4 e^(8H) n), which holds with weight ≥ 1/2 (Markov, no almost-sure bound); otherwise upper only. N0
-    = N0_x. Law: m4 = 1; deps the logits'. Local. -/
+    the ray (n of scale N^0); a probability law. Conclusion: Exponent −rows = 0 (SINKHORN_EXECUTED). hi = 1
+    (entries in (0, 1]). When 2 eps (n + eps) ≤ 1 (at the shipped eps = 1e-6: n < 5·10^5), lo = 1/(4 n²) for every
+    draw and any logits: the last step normalises columns to sums S/(S + eps) ≥ 1/2, since every column sum before
+    it is ≥ eps (the start's entries are ≥ eps; a row step of a matrix with column sums in [1/2, 1] has column
+    sums ≥ 1/(2(n + eps))), and Σ_i P_ij² ≥ (Σ_i P_ij)²/n (within a factor 4 of the 1/n² that column sums of 1
+    give); otherwise upper only. N0 = N0_x. Law: m4 = 1; deps the logits'. Local. -/
 def obl_sinkhorn_fixed_size : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (n iters : ℕ) (eps : ℝ),
     KindSound (Ω := Ω) "sinkhorn" (Pre.sinkhornFixed n iters eps)
@@ -287,18 +303,17 @@ def obl_rope_rotation : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "rope" Pre.ropeRows
 
-/-- `keymask_visible`: Hypotheses: The executed scores are extended reals (masked entries −∞, whose square is no
-    real), so the certificate reads the visible scores: Ops.reindex of the input by a map σ N enumerating the
-    visible set, nonempty at N ≥ 1. One input, no pretrained part; at every N ≥ 1 the input's entries share one
-    law γ (a per-entry fact: e.g. identically distributed scores). Without it the statement fails: visible scores
-    0 and masked ones 1 give E ms(visible) = 0 < E ms(x). Conclusion: Exponent ξ (KEYMASK_RESTRICTION), exact in
-    expectation: E ms(visible) = E ms(x) and E ms4(visible) = E ms4(x): (lo_x, hi_x, N0_x). Law the input's (m4 by
-    the common law, gmix entrywise); deps the input's. Needs: per_entry: a moment of single entries, positions or
-    sources of one tensor (equal per-entry moments, a certificate per position): a certificate bounds the mean
-    over all entries. -/
+/-- `keymask_visible`: Hypotheses: No keymask op on reals: the torch keymask fills the masked scores with −inf,
+    which no real tensor holds, and the softmax after it reads only the visible ones, so the node's tensor is its
+    visible scores: Ops.reindex of the input by an injection σ N of the od N visible entries into the d N scores,
+    a fixed set (window and block modes; top-k, chosen by a selector draw, is not covered). One input, no
+    pretrained part; beyond N ≥ 1, od > 0 and d ≤ a od; any law. Conclusion: Exponent ξ (KEYMASK_RESTRICTION),
+    upper only: every even power's average over the visible entries is at most d/od ≤ a times the input's,
+    pointwise: (a hi_x, N0_x). Law: m4 = a M (M the input's m4), the input's gmix (its entries are input entries);
+    deps the input's. Local. -/
 def obl_keymask_visible : Prop :=
-  ∀ (Ω : Type) [MeasurableSpace Ω],
-    KindSound (Ω := Ω) "keymask" Pre.keymaskVisible
+  ∀ (Ω : Type) [MeasurableSpace Ω] (a : ℝ),
+    KindSound (Ω := Ω) "keymask" (Pre.keymaskVisible a)
 
 /-- `zero_exact`: Hypotheses: One input; executed as the zero tensor. Conclusion: Exponent the rule's (input 0); q
     ≡ 0: upper only, hi = 0 at every N ≥ 1 (N0 = 0). Law: m4 = 0; deps the input's. Local. -/
@@ -323,15 +338,15 @@ def obl_bias_zero_init : Prop :=
     KindSound (Ω := Ω) "score_bias" Pre.biasZero
 
 /-- `spatial_transform_fixed`: Hypotheses: Constant padding and nearest resizing, no cropping: one input, no
-    pretrained part; each output entry (by a bijection) a copy of an input entry, every entry copied K N times
-    (Ops.expandCopies), or one of P N pad entries of value c; at N ≥ 1 the output nonempty and P N = π od N, 0 ≤ π
-    < 1; the rule's insertsConstant flag set exactly when c ≠ 0 and π ≠ 0; the law a probability measure; any
-    input law. Conclusion: E ms = (1 − π) E ms(x) + π c² exactly. Exponent ξ, max(ξ, 0) when a constant is
-    inserted: hi = hi_x + π c²; lo = (1 − π) lo_x when no constant is inserted or ξ ≥ 0 componentwise, π c² when
-    one is and ξ ≤ 0 componentwise, else none; N0_x. Law: m4 = M + π c⁴, M the input's effective m4; deps the
-    input's. Local. -/
+    pretrained part; executed as Ops.reindex by σ N of the input with the pad constant c appended (Ops.concat2),
+    every input entry read K N times; beyond N ≥ 1 the output nonempty and the copies a fraction q = K d / od ∈ [1
+    − πhi, 1 − πlo] of it (0 ≤ πlo ≤ πhi < 1); the rule's insertsConstant flag set only when c ≠ 0 and πlo > 0,
+    unset only when c = 0 or πhi = 0; the law a probability measure; any input law. Conclusion: E avg_k = q E
+    avg_k(x) + (1 − q) c^k exactly. Exponent ξ, max(ξ, 0) when a constant is inserted: hi = hi_x + πhi c²; lo = (1
+    − πhi) lo_x when no constant is inserted or ξ ≥ 0 componentwise, πlo c² when one is and ξ ≤ 0 componentwise,
+    else none; N0_x. Law: m4 = M + πhi c⁴, M the input's effective m4; deps the input's. Local. -/
 def obl_spatial_transform_fixed : Prop :=
-  ∀ (Ω : Type) [MeasurableSpace Ω] (π c : ℝ),
-    KindSound (Ω := Ω) "spatial_transform" (Pre.spatialPadCopies π c)
+  ∀ (Ω : Type) [MeasurableSpace Ω] (πlo πhi c : ℝ),
+    KindSound (Ω := Ω) "spatial_transform" (Pre.spatialPad πlo πhi c)
 
 end TensorEngine.AbsInt

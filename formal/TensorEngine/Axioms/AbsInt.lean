@@ -29,6 +29,7 @@ namespace TensorEngine
 #print axioms obl_offset_centered_identity_holds
 #print axioms obl_bias_random_init_identity_holds
 #print axioms obl_lerp_orthogonal_identity_holds
+#print axioms obl_lerp_deterministic_identity_holds
 #print axioms obl_concat_parts_identity_holds
 #print axioms obl_depth_push_append_identity_holds
 #print axioms obl_gain_bounded_identity_holds

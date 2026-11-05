@@ -88,7 +88,7 @@ DIFFERENTIAL_MODULES = {          # module roots -> bridge (what the differentia
     MODEL_ENTRY: MODEL_BRIDGE,
     "TensorEngine.Ops": "ops", "TensorEngine.Ops.Norm": "ops", "TensorEngine.Ops.Attention": "ops",
     "TensorEngine.Ops.Elementwise": "ops", "TensorEngine.Ops.Gelu": "ops", "TensorEngine.Ops.GeluTanh": "ops",
-    "TensorEngine.Ops.Updates": "ops",
+    "TensorEngine.Ops.Updates": "ops", "TensorEngine.Ops.Gates": "ops",
 }
 BRIDGE_TEXT = {
     "rule": "claims -> rule (single-source; the rule computes from the claim)",

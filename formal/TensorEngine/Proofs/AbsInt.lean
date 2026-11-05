@@ -90,6 +90,9 @@ theorem obl_bias_random_init_identity_holds : obl_bias_random_init_identity :=
 theorem obl_lerp_orthogonal_identity_holds : obl_lerp_orthogonal_identity :=
   fun _ _ C => AbsInt.lerp_kindSound C
 
+theorem obl_lerp_deterministic_identity_holds : obl_lerp_deterministic_identity :=
+  fun _ _ w sHi N0 => AbsInt.lerpDet_kindSound w sHi N0
+
 theorem obl_concat_parts_identity_holds : obl_concat_parts_identity :=
   fun _ _ ps tot ct Ct N0 => AbsInt.concat_kindSound ps tot ct Ct N0
 
@@ -127,7 +130,7 @@ theorem obl_rope_rotation_identity_holds : obl_rope_rotation_identity :=
   fun _ _ => AbsInt.rope_kindSound
 
 theorem obl_keymask_visible_identity_holds : obl_keymask_visible_identity :=
-  fun _ _ => AbsInt.keymask_kindSound
+  fun _ _ a => AbsInt.keymask_kindSound a
 
 theorem obl_zero_exact_identity_holds : obl_zero_exact_identity :=
   fun _ _ => AbsInt.zero_kindSound
@@ -139,24 +142,24 @@ theorem obl_bias_zero_init_identity_holds : obl_bias_zero_init_identity :=
   fun _ _ => ⟨AbsInt.biasZero_kindSound "bias" (Or.inl rfl), AbsInt.biasZero_kindSound "score_bias" (Or.inr rfl)⟩
 
 theorem obl_spatial_transform_fixed_identity_holds : obl_spatial_transform_fixed_identity :=
-  fun _ _ π c => AbsInt.spatial_kindSound π c
+  fun _ _ πlo πhi c => AbsInt.spatial_kindSound πlo πhi c
 
 theorem obl_expand_step_identity_holds : obl_expand_step_identity :=
-  fun _ _ pre => AbsInt.expand_stepKindSound pre
+  fun _ _ => AbsInt.expand_stepKindSound
 
 theorem obl_keymask_step_identity_holds : obl_keymask_step_identity :=
-  fun _ _ pre a => AbsInt.keymask_stepKindSound pre a
+  fun _ _ a => AbsInt.keymask_stepKindSound a
 
 theorem obl_rope_step_identity_holds : obl_rope_step_identity :=
-  fun _ _ pre => AbsInt.rope_stepKindSound pre
+  fun _ _ => AbsInt.rope_stepKindSound
 
 theorem obl_spatial_transform_step_identity_holds : obl_spatial_transform_step_identity :=
-  fun _ _ pre ρ => AbsInt.spatial_stepKindSound pre ρ
+  fun _ _ πlo πhi c => AbsInt.spatial_stepKindSound πlo πhi c
 
 theorem obl_zero_step_identity_holds : obl_zero_step_identity :=
-  fun _ _ pre => AbsInt.zero_stepKindSound pre
+  fun _ _ => AbsInt.zero_stepKindSound
 
 theorem obl_concat_step_identity_holds : obl_concat_step_identity :=
-  fun _ _ pre C => AbsInt.concat_stepKindSound pre C
+  fun _ _ pa pb tot ct Ct N0 => AbsInt.concat_stepKindSound pa pb tot ct Ct N0
 
 end TensorEngine

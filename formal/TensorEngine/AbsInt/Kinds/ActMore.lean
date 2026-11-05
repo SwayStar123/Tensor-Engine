@@ -1,10 +1,10 @@
-/- More `act` at init. Saturating activations (`Pre/ActMore.lean`, `satExec`): the rule's exponent is 0 (claims
-   ACT_SIGMOID_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_SOFTPLUS_FORWARD, BOUNDED_DECAY_FORWARD), the upper constant from
-   `φ² ≤ a + b|z| + c z²` and `E ms(x) ≤ hi_x` (ξ ≤ 0), the lower one from the symmetry of Gaussian-mixture entries;
-   witnesses for sigmoid, hardsigmoid, softplus, sqrt_softplus, bounded_decay. Further `Pre.ActMoments` witnesses
-   for `Pre.actExec`: lower moments from quadratic minorants on mixing laws with `MixRatio T` (`quadMoments`, positive
-   at every T), relu6 two-sided; the moment facts for gelu_tanh, hardswish (`pairMoments`) and sin (`quadMoments`),
-   which `actOp` does not cover yet. -/
+/- More `act` at init. Activations nonzero at 0 (`Pre/ActMore.lean`, `satExec`): the rule's exponent is 0 and it
+   requires ξ ≤ 0 (claims ACT_SIGMOID_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_SOFTPLUS_FORWARD, BOUNDED_DECAY_FORWARD),
+   the upper constant from `φ² ≤ a + b|z| + c z²` and `E ms(x) ≤ hi_x` (ξ ≤ 0), the lower one from the symmetry of
+   Gaussian-mixture entries; witnesses for sigmoid, hardsigmoid, softplus, sqrt_softplus, bounded_decay. Further
+   `Pre.ActMoments` witnesses for `Pre.actExec`: lower moments from quadratic minorants on mixing laws with
+   `MixRatio T` (`quadMoments`, positive at every T: relu6, sin), and from `z²/2 ≤ φ(z)² + φ(−z)² ≤ z²`
+   (`pairMoments`: gelu_tanh, hardswish). -/
 import TensorEngine.AbsInt.Kinds.Act
 import TensorEngine.AbsInt.Pre.ActMore
 import TensorEngine.OpsReal.GeluTanh
@@ -15,17 +15,27 @@ open Rules Exp MeasureTheory ProbabilityTheory Pre
 
 variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ}
 
-/-! ### Saturating activations -/
+/-! ### Activations nonzero at 0 -/
 
-/-- For a saturating activation (`satOp`), the act rule's output exponent is 0 and it requires `x ≤ 0`. -/
+/-- Such a witness's activation is nonzero at 0 (`2 lo ≤ 2 φ(0)²`). -/
+theorem Pre.SatMoments.map_zero_ne {fn : String} (w : SatMoments fn) : w.φ 0 ≠ 0 := fun h => by
+  have := w.pair 0
+  rw [neg_zero, h] at this
+  linarith [w.lo_pos]
+
+/-- For an executed activation (`actOp`) nonzero at 0, the act rule's output exponent is 0 and it requires
+    `x ≤ 0`. -/
 theorem sat_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {p : Option ParamScales} {ctx : Ctx}
-    {x e : Exp} {φ : ℝ → ℝ} (hk : op.kind = "act") (hng : pretrainedShape p = false) (hφ : satOp op.fn = some φ)
-    (h : (forwardNode op inputs p ctx).rule [x] = some e) : val A r e = 0 ∧ val A r x ≤ 0 := by
+    {x e : Exp} {φ : ℝ → ℝ} (hk : op.kind = "act") (hng : pretrainedShape p = false) (hφ : actOp op.fn = some φ)
+    (h0 : φ 0 ≠ 0) (h : (forwardNode op inputs p ctx).rule [x] = some e) : val A r e = 0 ∧ val A r x ≤ 0 := by
   obtain ⟨ts, eff, hrun, hreq, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  unfold satOp at hφ
+  unfold actOp at hφ
   split at hφ <;> rename_i hf
   all_goals try (simp at hφ; done)
+  all_goals try (obtain rfl := Option.some.inj hφ
+                 simp [Ops.silu_real, Ops.gelu_real, Ops.geluTanh_real] at h0
+                 done)
   all_goals
     simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, Claims.ACT_SIGMOID_FORWARD,
       Claims.ACT_HARDSIGMOID_FORWARD, Claims.ACT_SOFTPLUS_FORWARD, Claims.BOUNDED_DECAY_FORWARD] at hrun
@@ -139,7 +149,7 @@ theorem sat_ems_le {fn : String} (w : SatMoments fn) {μ : Measure Ω} [IsProbab
     rw [add_mul, e]
     ring
 
-/-- **The saturating activation's expected mean square within `satκ w` at scale 1**, beyond the input's threshold:
+/-- **The activation's expected mean square within `satκ w` at scale 1**, beyond the input's threshold:
     the upper one from `E ms(x) ≤ hi_x N^(2ξ) ≤ hi_x` (`ξ ≤ 0`), the lower one, on Gaussian-mixture entries, from
     their symmetry. -/
 theorem sat_holds {fn : String} (w : SatMoments fn) {μ : Measure Ω} [IsProbabilityMeasure μ] {d : ℝ → ℕ}
@@ -181,7 +191,7 @@ theorem sat_holds {fn : String} (w : SatMoments fn) {μ : Measure Ω} [IsProbabi
         have := hP i hi'
         exact sat_entry_lower w (gaussMix_map_neg _) (h2 i hi')
 
-/-- **Saturating `act` at init, on the node's own data**: the rule's exponent is 0 (claims ACT_SIGMOID_FORWARD,
+/-- **`act` nonzero at 0, at init, on the node's own data**: the rule's exponent is 0 (claims ACT_SIGMOID_FORWARD,
     ACT_HARDSIGMOID_FORWARD, ACT_SOFTPLUS_FORWARD, BOUNDED_DECAY_FORWARD) and the output is within
     `Cert.of e (satκ w [c]) st {} (n.deps [c])`. -/
 theorem sat_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : SatMoments fn) (n : Node Ω) {op : OpInfo}
@@ -191,7 +201,7 @@ theorem sat_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : SatMoments fn) (n :
     (hc : ConcF A r asm S μ d x c) {e : Exp} (he : (forwardNode op inputs p ctx).rule [c.exp] = some e)
     {st : List String} (hst : ∀ s ∈ c.stated, s ∈ st) :
     ConcF A r asm S μ d (fun N ω i => w.φ (x N ω i)) (Cert.of e (satκ w [c]) st {} (n.deps [c])) := by
-  obtain ⟨hv, hx⟩ := sat_rule_val (A := A) hr hk hng (by rw [hf]; exact w.exec) he
+  obtain ⟨hv, hx⟩ := sat_rule_val (A := A) hr hk hng (by rw [hf]; exact w.exec) w.map_zero_ne he
   have hin : (∀ s ∈ st, asm s) → ∀ s ∈ c.stated, asm s := fun h s hs => h s (hst s hs)
   refine ⟨fun h => ?_, fun h => ?_⟩
   all_goals
@@ -204,7 +214,7 @@ theorem sat_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : SatMoments fn) (n :
   · exact ⟨lawHolds_unknown _ _ _ _ _,
       n.facts_of_outMeas (outMeas_one fun N _ hx => measurable_sat w hx) (.cons ⟨hdeps, hm⟩ .nil)⟩
 
-/-- **Saturating `act` is sound at init** (`Pre.satExec w`). -/
+/-- **`act` nonzero at 0 is sound at init** (`Pre.satExec w`). -/
 theorem sat_kindSound {fn : String} (w : SatMoments fn) : KindSound "act" (satExec (Ω := Ω) w) := by
   intro A r hr asm S n μ ins od hk ⟨d, x, hd, hx, hng, hfn, hexec, hκ, hlaw, hod, hμ, hpos⟩ cs c hcs hc
   subst od
@@ -215,28 +225,43 @@ theorem sat_kindSound {fn : String} (w : SatMoments fn) : KindSound "act" (satEx
   rw [hout, hκ, hlaw]
   exact sat_local hr w n hk hng hfn hpos h0 he (stated_sub (List.Subset.refl _))
 
-/-! ### Saturating witnesses -/
+/-! ### Witnesses nonzero at 0 -/
 
 /-- `s² + (1 − s)² ≥ 1/2`. -/
 theorem half_le_sq_add_one_sub_sq (s : ℝ) : 2 * (1 / 4) ≤ s ^ 2 + (1 - s) ^ 2 := by
   nlinarith [sq_nonneg (2 * s - 1)]
 
-/-- softplus `≤ log 2 + |z|` (`1 + e^z ≤ 2 e^|z|`). -/
-theorem softplus_le (z : ℝ) : Real.log (1 + Real.exp z) ≤ Real.log 2 + |z| := by
+/-- softplus `≤ log 2 + |z|` (`1 + e^z ≤ 2 e^|z|`; above torch's threshold `z ≤ log 2 + |z|`). -/
+theorem softplus_le (z : ℝ) : Ops.softplus z ≤ Real.log 2 + |z| := by
+  have hl : 0 ≤ Real.log 2 := Real.log_nonneg one_le_two
+  rw [Ops.softplus_real]
+  split_ifs
+  · linarith [le_abs_self z]
   rw [← Real.log_exp |z|, ← Real.log_mul two_ne_zero (Real.exp_pos _).ne']
   refine Real.log_le_log (by positivity) ?_
   have h1 : 1 ≤ Real.exp |z| := Real.one_le_exp (abs_nonneg z)
   have h2 : Real.exp z ≤ Real.exp |z| := Real.exp_le_exp.mpr (le_abs_self z)
   linarith
 
-/-- softplus(z) + softplus(−z) = log(2 + e^z + e^−z) ≥ 2 log 2. -/
-theorem softplus_add_neg (z : ℝ) : 2 * Real.log 2 ≤ Real.log (1 + Real.exp z) + Real.log (1 + Real.exp (-z)) := by
+/-- softplus(z) + softplus(−z) ≥ 2 log 2: below the threshold `log(2 + e^z + e^−z)`; above it `z > 20 > 2 log 2`. -/
+theorem softplus_add_neg (z : ℝ) : 2 * Real.log 2 ≤ Ops.softplus z + Ops.softplus (-z) := by
+  have hl : Real.log 2 ≤ 1 := by linarith [Real.log_le_sub_one_of_pos (two_pos : (0 : ℝ) < 2)]
+  have hp := Ops.softplus_pos z
+  have hn := Ops.softplus_pos (-z)
+  rw [Ops.softplus_real] at hp ⊢
+  rw [Ops.softplus_real] at hn ⊢
+  split_ifs at hp hn ⊢ with h1 h2 h2
+  · linarith
+  · linarith
+  · linarith
   rw [← Real.log_mul (by positivity) (by positivity), ← Real.log_rpow two_pos, Real.rpow_two]
   refine Real.log_le_log (by norm_num) ?_
   have h : Real.exp z * Real.exp (-z) = 1 := by rw [← Real.exp_add, add_neg_cancel, Real.exp_zero]
   nlinarith [sq_nonneg (Real.exp z - 1), Real.exp_pos z, Real.exp_pos (-z)]
 
-theorem measurable_softplus : Measurable fun z : ℝ => Real.log (1 + Real.exp z) := by fun_prop
+theorem measurable_softplus : Measurable (Ops.softplus : ℝ → ℝ) := by
+  rw [funext Ops.softplus_real]
+  exact Measurable.ite measurableSet_Ioi measurable_id (by fun_prop)
 
 /-- sigmoid: `σ² ≤ 1`, `σ(z)² + σ(−z)² ≥ 1/2` (claims.ACT_SIGMOID_FORWARD). -/
 noncomputable def sigmoidSat : SatMoments "sigmoid" where
@@ -276,10 +301,10 @@ noncomputable def hardsigmoidSat : SatMoments "hardsigmoid" where
     rw [show Ops.hardSigmoid (-z) = 1 - Ops.hardSigmoid z by linarith [hardSigmoid_add_neg z]]
     exact half_le_sq_add_one_sub_sq _
 
-/-- softplus: `sp² ≤ 2 (log 2)² + 2 z²`, `sp(z)² + sp(−z)² ≥ (sp(z) + sp(−z))²/2 ≥ 2 (log 2)²`
-    (claims.ACT_SOFTPLUS_FORWARD). -/
+/-- softplus (`Ops.softplus`, torch's threshold 20): `sp² ≤ 2 (log 2)² + 2 z²`,
+    `sp(z)² + sp(−z)² ≥ (sp(z) + sp(−z))²/2 ≥ 2 (log 2)²` (claims.ACT_SOFTPLUS_FORWARD). -/
 noncomputable def softplusSat : SatMoments "softplus" where
-  φ := fun z => Real.log (1 + Real.exp z)
+  φ := Ops.softplus
   exec := rfl
   meas := measurable_softplus
   a := 2 * Real.log 2 ^ 2
@@ -289,7 +314,7 @@ noncomputable def softplusSat : SatMoments "softplus" where
   b_nonneg := le_rfl
   c_nonneg := zero_le_two
   sq_le z := by
-    have h0 : 0 ≤ Real.log (1 + Real.exp z) := Real.log_nonneg (by linarith [Real.exp_pos z])
+    have h0 := (Ops.softplus_pos z).le
     have h1 := softplus_le z
     have hl : 0 ≤ Real.log 2 := Real.log_nonneg one_le_two
     nlinarith [sq_nonneg (Real.log 2 - |z|), sq_abs z, abs_nonneg z]
@@ -298,13 +323,13 @@ noncomputable def softplusSat : SatMoments "softplus" where
   pair z := by
     have h := softplus_add_neg z
     have hl : 0 ≤ Real.log 2 := Real.log_nonneg one_le_two
-    nlinarith [sq_nonneg (Real.log (1 + Real.exp z) - Real.log (1 + Real.exp (-z)))]
+    nlinarith [sq_nonneg (Ops.softplus z - Ops.softplus (-z))]
 
 /-- √softplus: `φ² = sp ≤ log 2 + |z|`, `sp(z) + sp(−z) ≥ 2 log 2` (claims.ACT_SOFTPLUS_FORWARD). -/
 noncomputable def sqrtSoftplusSat : SatMoments "sqrt_softplus" where
-  φ := fun z => Real.sqrt (Real.log (1 + Real.exp z))
+  φ := Ops.sqrtSoftplus
   exec := rfl
-  meas := measurable_softplus.sqrt
+  meas := by rw [funext Ops.sqrtSoftplus_real]; exact measurable_softplus.sqrt
   a := Real.log 2
   b := 1
   c := 0
@@ -312,21 +337,21 @@ noncomputable def sqrtSoftplusSat : SatMoments "sqrt_softplus" where
   b_nonneg := zero_le_one
   c_nonneg := le_rfl
   sq_le z := by
-    rw [Real.sq_sqrt (Real.log_nonneg (by linarith [Real.exp_pos z]))]
+    rw [Ops.sqrtSoftplus_real, Real.sq_sqrt (Ops.softplus_pos z).le]
     linarith [softplus_le z]
   lo := Real.log 2
   lo_pos := Real.log_pos one_lt_two
   pair z := by
-    rw [Real.sq_sqrt (Real.log_nonneg (by linarith [Real.exp_pos z])),
-      Real.sq_sqrt (Real.log_nonneg (by linarith [Real.exp_pos (-z)]))]
+    rw [Ops.sqrtSoftplus_real, Ops.sqrtSoftplus_real, Real.sq_sqrt (Ops.softplus_pos z).le,
+      Real.sq_sqrt (Ops.softplus_pos (-z)).le]
     exact softplus_add_neg z
 
-/-- bounded_decay, the executed (capped) gate: in `[min(e^-5, 1 − 2^-24), 1]` (claims.BOUNDED_DECAY_FORWARD on
-    the core `exp(−5 σ)`, then the cap). -/
+/-- bounded_decay, the executed (capped) gate `Ops.boundedDecay`: in `[min(e^-5, 1 − 2^-24), 1]`
+    (claims.BOUNDED_DECAY_FORWARD on the core `exp(−5 σ)`, then the cap). -/
 noncomputable def boundedDecaySat : SatMoments "bounded_decay" where
-  φ := fun z => min (Real.exp (-5 * Ops.sigmoid z)) (1 - 1 / 16777216)
+  φ := Ops.boundedDecay
   exec := rfl
-  meas := by simp only [Ops.sigmoid_real]; fun_prop
+  meas := by simp only [funext Ops.boundedDecay_real, Ops.sigmoid_real]; fun_prop
   a := 1
   b := 0
   c := 0
@@ -334,15 +359,15 @@ noncomputable def boundedDecaySat : SatMoments "bounded_decay" where
   b_nonneg := le_rfl
   c_nonneg := le_rfl
   sq_le z := by
-    have h0 : 0 ≤ min (Real.exp (-5 * Ops.sigmoid z)) (1 - 1 / 16777216) :=
-      le_min (Real.exp_pos _).le (by norm_num)
-    have h1 : min (Real.exp (-5 * Ops.sigmoid z)) (1 - 1 / 16777216) ≤ 1 := (min_le_right _ _).trans (by norm_num)
+    have h0 := (Ops.boundedDecay_pos z).le
+    have h1 : Ops.boundedDecay z ≤ 1 := by rw [Ops.boundedDecay_real]; exact (min_le_right _ _).trans (by norm_num)
     nlinarith
   lo := min (Real.exp (-5)) (1 - 1 / 16777216) ^ 2
   lo_pos := by positivity
   pair z := by
-    have hφ : ∀ y, min (Real.exp (-5)) (1 - 1 / 16777216) ≤ min (Real.exp (-5 * Ops.sigmoid y)) (1 - 1 / 16777216) :=
-      fun y => min_le_min_right _ (Real.exp_le_exp.mpr (by
+    have hφ : ∀ y, min (Real.exp (-5)) (1 - 1 / 16777216) ≤ Ops.boundedDecay y := fun y => by
+      rw [Ops.boundedDecay_real]
+      exact min_le_min_right _ (Real.exp_le_exp.mpr (by
         rw [Ops.sigmoid_real]
         nlinarith [Real.sigmoid_le_one y]))
     have h0 : 0 ≤ min (Real.exp (-5)) (1 - 1 / 16777216) := le_min (Real.exp_pos _).le (by norm_num)
@@ -350,7 +375,7 @@ noncomputable def boundedDecaySat : SatMoments "bounded_decay" where
     have h2 := pow_le_pow_left₀ h0 (hφ (-z)) 2
     linarith
 
-/-- `Pre.satExec w` is satisfiable for every witness and sources: a saturating act node on the coordinates of a
+/-- `Pre.satExec w` is satisfiable for every witness and sources: an act node on the coordinates of a
     standard Gaussian vector of width `⌈N⌉`; its certificate is two-sided (`lo = w.lo > 0`) on a Gaussian-mixture
     input. -/
 theorem satExec_witness {fn : String} (w : SatMoments fn) (A : Finset String) (r : String → ℝ)
@@ -473,7 +498,7 @@ noncomputable def quadMoments {fn : String} (hfn : fn ∈ actBoundedFns) {φ : �
 
 /-- ReLU6: `E relu6(Z)² ≤ v/2` (`relu6² ≤ relu²`) on any input, `≥ quadLo(1/2, 1/48, T) E_ρ v` on mixing laws with
     `MixRatio T` (`gauss_relu6_quad`): `≥ (1/2 − T/48) E_ρ v`, positive at every `T`. -/
-noncomputable def relu6LowerMoments : ActMoments "relu6" :=
+noncomputable def relu6Moments : ActMoments "relu6" :=
   quadMoments (by simp [actBoundedFns, Gen.act]) (by simp) measurable_relu6 relu6_sq_le
     (fun v => (integral_mono (gauss_sq_le measurable_relu6 relu6_sq_le v).1
       (gauss_sq_le measurable_relu relu_sq_le v).1 relu6_sq_le_relu).trans_eq (by rw [gaussian_relu_sq, mul_comm]))
@@ -543,12 +568,21 @@ theorem measurable_geluTanh : Measurable (Ops.geluTanh : ℝ → ℝ) := by
   rw [funext Ops.geluTanh_real]
   fun_prop
 
+/-- tanh-approximated GELU: `v/4 ≤ E geluTanh(Z)² ≤ v/2` on any mixing law. -/
+noncomputable def geluTanhMoments : ActMoments "gelu_tanh" :=
+  pairMoments rfl measurable_geluTanh (fun z => (geluTanh_pair z).1) (fun z => (geluTanh_pair z).2)
+
 /-- Hardswish `z hardsigmoid(z)` (`torch_ops`: `x * hardsigmoid(x)`), `hs(z) + hs(−z) = 1`. -/
 theorem hardswish_pair (z : ℝ) :
     z ^ 2 / 2 ≤ (z * Ops.hardSigmoid z) ^ 2 + (-z * Ops.hardSigmoid (-z)) ^ 2 ∧
       (z * Ops.hardSigmoid z) ^ 2 + (-z * Ops.hardSigmoid (-z)) ^ 2 ≤ z ^ 2 := by
   rw [show Ops.hardSigmoid (-z) = 1 - Ops.hardSigmoid z by linarith [hardSigmoid_add_neg z]]
   exact pair_bounds (hardSigmoid_bounds z).1 (hardSigmoid_bounds z).2
+
+/-- Hardswish: `v/4 ≤ E hardswish(Z)² ≤ v/2` on any mixing law. -/
+noncomputable def hardswishMoments : ActMoments "hardswish" :=
+  pairMoments rfl (measurable_id.mul measurable_hardSigmoid) (fun z => (hardswish_pair z).1)
+    (fun z => (hardswish_pair z).2)
 
 /-! ### sin: `E sin(Z)² = (1 − e^(−2v))/2` -/
 
@@ -602,5 +636,11 @@ theorem gauss_sin_quad (l : ℝ) (hl0 : 0 ≤ l) (hl1 : l ≤ 1) (v : NNReal) :
 theorem sin_sq_le (z : ℝ) : Real.sin z ^ 2 ≤ 1 * z ^ 2 := by
   rw [one_mul]
   exact Real.sin_sq_le_sq
+
+/-- sin: `E sin(Z)² ≤ v` on any input, `≥ quadLo(1, 1, T) E_ρ v = max(1 − T, 1/(1 + T)²) E_ρ v` on mixing laws
+    with `MixRatio T` (`gauss_sin_quad`). -/
+noncomputable def sinMoments : ActMoments "sin" :=
+  quadMoments (φ := Real.sin) (by simp [actBoundedFns, Gen.act]) rfl Real.measurable_sin sin_sq_le
+    (fun v => (gauss_sq_le Real.measurable_sin sin_sq_le v).2) one_pos zero_le_one gauss_sin_quad
 
 end TensorEngine.AbsInt

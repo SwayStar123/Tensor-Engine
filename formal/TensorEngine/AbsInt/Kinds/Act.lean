@@ -39,8 +39,13 @@ theorem act_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {
   all_goals first
     | (simp at hφ; done)
     | (obtain rfl := Option.some.inj hφ
-       rw [Ops.sigmoid_real, Real.sigmoid_zero] at h0
-       norm_num at h0)
+       exfalso
+       first
+         | exact (Ops.softplus_pos 0).ne' h0
+         | exact (Ops.sqrtSoftplus_pos 0).ne' h0
+         | exact (Ops.boundedDecay_pos 0).ne' h0
+         | (rw [Ops.sigmoid_real, Real.sigmoid_zero] at h0; norm_num at h0)
+         | (norm_num at h0; done))
     | skip
   all_goals
     simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, Claims.ACT_RELU_FORWARD,
@@ -421,19 +426,6 @@ noncomputable def geluMoments : ActMoments "gelu" where
     cases hm
     exact ⟨by norm_num, fun ρ _ _ => lower_of_pointwise (by norm_num)
       (fun v => (act_gelu_lower_identity_holds.{0}.1 v).1) ρ⟩
-
-/-- ReLU6: upper only (`|relu6 z| ≤ |z|`); no Gaussian lower moment is proved. -/
-noncomputable def relu6Moments : ActMoments "relu6" where
-  φ := Ops.relu6
-  exec := by simp
-  meas := measurable_relu6
-  hi := 1
-  upper := gauss_sq_le measurable_relu6 relu6_sq_le
-  lip := 1
-  lip_nonneg := zero_le_one
-  lip_sq := relu6_sq_le
-  lo := none
-  lower _ hm := by cases hm
 
 /-- The identity activation, exact: `E Z² = v`. -/
 noncomputable def identityMoments : ActMoments "identity" where

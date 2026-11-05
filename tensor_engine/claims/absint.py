@@ -13,7 +13,7 @@ AREA = "AbsInt"
 LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.AbsInt.Obligations", "TensorEngine.AbsInt.ObligationsStep", "TensorEngine.AbsInt.StepWitnessHidden",
     "TensorEngine.AbsInt.ReduceWitness", *(f"TensorEngine.AbsInt.Kinds.{m}" for m in (
-        "ActMore", "Concat", "Lerp", "Norm", "ShapeInit", "Sinkhorn", "StepShapeMore")))
+        "ActMore", "Concat", "Gain", "Norm", "OrthWitness", "ShapeInit", "Sinkhorn", "StepShapeMore")))
 LEAN_OPENS: tuple[str, ...] = ("TensorEngine.AbsInt", "TensorEngine.Rules", "MeasureTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
