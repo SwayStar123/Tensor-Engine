@@ -6,15 +6,18 @@ the mutated derivation's: what a buggy engine would ship and claim, so the plant
 changes a prediction or a rendered rule (a misread scale the solver compensates for moves the executed network instead).
 A mutant that changes neither is absorbed (unobservable at this graph, optimizer and axis); one the engine refuses to
 derive is rejected. Both are counted, with the reason, never dropped. A mutant is recovered only if the gate fires at
-its `footprint`; a fire elsewhere is a miss (counted separately).
+its `footprint` on a row the unmutated run does not fire on (`baseline`); a fire elsewhere is a miss (counted
+separately).
 
-``python -m experiments.fuzz.mutants [--offsets 1/2,1/4] [--out results/fuzz/gate/power.json]`` runs `planted_set` and
+``python -m experiments.fuzz.mutants [--offsets 1/2,1/4] [--workers N] [--out results/fuzz/gate/power.json]`` runs
+`planted_set` and
 writes the power per offset with its Clopper-Pearson interval.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing
 import traceback
 from collections import Counter
 from contextlib import contextmanager
@@ -22,6 +25,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import partial
 from pathlib import Path
+
+import torch
 
 from tensor_engine import primitives
 from tensor_engine.errors import DerivationError
@@ -112,7 +117,7 @@ class Recovery:
     fired: tuple[str, ...] = ()             # the gate's firing rows (`gate.FIRES`), at the footprint or not
     at_op: bool = False                     # a fire is at a mutated op (`at_op`)
     reason: str = ""
-    stats: tuple = ()                       # the measured trusted `gate.SlopeStat`s (re-judged at another band)
+    stats: tuple = ()                       # the measured trusted `gate.SlopeStat`s (sequential at the judging gate)
 
 
 def _refusal(error: Exception) -> bool:
@@ -128,8 +133,17 @@ def _rejected(mutant: Mutant, run: gate_module.Run, error: Exception) -> Recover
     return Recovery(mutant, run.name, "rejected", reason=f"{type(error).__name__}: {error}"[:300])
 
 
-def recover(mutant: Mutant, run: gate_module.Run, gate: gate_module.Gate) -> Recovery:
-    """Plant ``mutant``, derive, and judge ``run``'s executed network with ``gate``."""
+def _key(v: gate_module.Verdict) -> tuple[str, str, int]:
+    return v.quantity, v.name, v.step
+
+
+def baseline(run: gate_module.Run, gate: gate_module.Gate) -> frozenset:
+    """The rows the unmutated ``run`` fires on under ``gate``: a mutant's fire there is no evidence of it."""
+    return frozenset(_key(v) for v in gate.judge(run.trusted_slopes(gate)) if v.verdict in gate_module.FIRES)
+
+
+def recover(mutant: Mutant, run: gate_module.Run, gate: gate_module.Gate, unmutated: frozenset) -> Recovery:
+    """Plant ``mutant``, derive, and judge ``run``'s executed network with ``gate``; ``unmutated``: its `baseline`."""
     graph, optimizer = run.graph(), OPTIMIZERS[run.optimizer]
     options = {"init_independent_of": run.kwargs.get("init_independent_of", ("depth",))}
     before = _predictions(derive_for(graph, optimizer, **options), optimizer)
@@ -141,12 +155,13 @@ def recover(mutant: Mutant, run: gate_module.Run, gate: gate_module.Gate) -> Rec
         if after == before:
             return Recovery(mutant, run.name, "absorbed", reason="no prediction or rendered rule changed")
         try:
-            stats = tuple(run.trusted_slopes())
+            stats = tuple(run.trusted_slopes(gate))
         except RuntimeError as error:   # e.g. the gradient-scale re-derivation the comparison reads
             return _rejected(mutant, run, error)
     bad = [v for v in gate.judge(stats) if v.verdict in gate_module.FIRES]
     where, mutated = footprint(graph, before, after), at_op(graph, mutant)
-    return Recovery(mutant, run.name, "recovered" if any(v.name in where for v in bad) else "missed",
+    evidence = [v for v in bad if v.name in where and _key(v) not in unmutated]
+    return Recovery(mutant, run.name, "recovered" if evidence else "missed",
                     tuple(map(str, bad)), any(v.name in mutated for v in bad), f"footprint {sorted(where)}", stats)
 
 
@@ -154,7 +169,7 @@ HALF = Fraction(1, 2)
 QUARTER = Fraction(1, 4)
 DETECTION = 0.5         # an offset is detected when its power's Clopper-Pearson lower bound reaches this
 _TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}
-_MEASURE = {"ratios": (1, 2, 4, 8), "seeds": gate_module.CASE_SEEDS}
+_MEASURE = {"ratios": gate_module.extended((1, 2, 4))}
 # (name, graph, axis, the kinds planted on it, `gate.slopes` kwargs, documented deviations as `Run.expected`). The
 # head's per-step change approaches its limit only from below at these widths (tests/test_conformance.py,
 # test_transformer_width). No sequence-axis config: at init with random targets the position sums of the gradients
@@ -214,17 +229,34 @@ def summary(recoveries) -> dict:
     return {"offsets": out, "detection_limit": str(min(detected)) if detected else None}
 
 
+def _baseline(task) -> frozenset:
+    torch.set_num_threads(1)
+    return baseline(config(*task), gate_module.CALIBRATED)
+
+
+def _recover(task) -> Recovery:
+    torch.set_num_threads(1)
+    name, opt, mutant, unmutated = task
+    return recover(mutant, config(name, opt), gate_module.CALIBRATED, unmutated)
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="planted-mutant power of the calibrated gate")
     parser.add_argument("--offsets", default="1/2,1/4", help="comma-separated |offset|s")
+    parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--out", type=Path, default=Path("results/fuzz/gate/power.json"))
     args = parser.parse_args(argv)
     gate = gate_module.CALIBRATED
+    planted = list(planted_set(tuple(Fraction(o) for o in args.offsets.split(","))))
     recoveries = []
-    for name, opt, mutant in planted_set(tuple(Fraction(o) for o in args.offsets.split(","))):
-        recoveries.append(recover(mutant, config(name, opt), gate))
-        print(f"{name}/{opt} {mutant}: {recoveries[-1].outcome}", flush=True)
+    with multiprocessing.get_context("spawn").Pool(args.workers) as pool:
+        runs = sorted({(name, opt) for name, opt, _ in planted})
+        baselines = dict(zip(runs, pool.map(_baseline, runs)))
+        for r in pool.imap(_recover, [(name, opt, m, baselines[name, opt]) for name, opt, m in planted]):
+            recoveries.append(r)
+            print(f"{r.run} {r.mutant}: {r.outcome}", flush=True)
     result = {"gate": {"tolerance": gate.tolerance, "provenance": gate.provenance}, **summary(recoveries),
+              "unmutated_fires": {f"{name}/{opt}": sorted(map(list, b)) for (name, opt), b in baselines.items()},
               "mutants": [{"run": r.run, "mutant": str(r.mutant), "outcome": r.outcome, "at_op": r.at_op,
                            "fired": r.fired, "reason": r.reason} for r in recoveries]}
     args.out.parent.mkdir(parents=True, exist_ok=True)

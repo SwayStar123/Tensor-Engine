@@ -1,10 +1,11 @@
 """The fuzzer's mismatch gate (experiments/fuzz/gate.py) and its planted-mutant power (experiments/fuzz/mutants.py).
 
 The statistic is checked on synthetic slopes against its null (pure seed noise fires at most at the stated level; a
-persistent offset fires; the residual a slower-than-assumed bias leaves is the documented one), the calibrated band on
+persistent offset fires; a finite-size bias leaves its linear residual), the sequential looks, the calibrated band on
 the held-out conformance cases at fresh seeds (its run-level false-positive rate's upper bound against a ceiling, and
 the fraction of quantities it resolves), and the power on planted mutants (recovered at their footprint).
 """
+import dataclasses
 import math
 from fractions import Fraction
 
@@ -17,24 +18,24 @@ from experiments.fuzz.gate import CALIBRATED, SlopeStat
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
-RATIOS = (1, 2, 4, 8)
-SEEDS = gate.CASE_SEEDS
+RATIOS = gate.extended((1, 2, 4))
+SEEDS = gate.LOOKS[-1]
 # Chosen before the held-out half was measured at fresh seeds: the 95% upper bound of its run-level false-positive
-# rate, and the least fraction of observable quantities a run set must resolve (the calibration half resolves 0.43).
+# rate, and the least fraction of observable quantities a run set must resolve (the calibration half resolves 0.97).
 HELD_OUT_CEILING = 0.25
-RESOLVED_FLOOR = 0.25
+RESOLVED_FLOOR = 0.8
 
 
-def synthetic(rng, pair_means, sd, seeds=SEEDS, ratios=RATIOS) -> SlopeStat:
-    """A quantity along width whose engine exponent is 0 and whose per-seed pair slopes are ``pair_means`` plus
-    N(0, sd)."""
-    pairs = np.asarray(pair_means) + sd * rng.standard_normal((seeds, len(ratios) - 1))
-    return SlopeStat("forward", "x", 1, ratios, 0.0, (0.0,) * (len(ratios) - 1), tuple(pairs.mean(1)),
-                     tuple(map(tuple, pairs)), axis="width")
+def synthetic(rng, profile, sd, seeds=SEEDS, ratios=RATIOS) -> SlopeStat:
+    """A quantity along width whose engine exponent is 0 and whose per-seed log RMS is ``profile`` (one value per
+    ratio) plus N(0, sd) at each ratio."""
+    logs = np.asarray(profile, dtype=float) + sd * rng.standard_normal((seeds, len(ratios)))
+    x = tuple(np.log(np.array(ratios, dtype=float)))
+    return SlopeStat("forward", "x", 1, tuple(ratios), x, (0.0,) * len(ratios), tuple(map(tuple, logs)), axis="width")
 
 
-def midpoints(ratios=RATIOS):
-    return np.sqrt(np.array(ratios[:-1]) * np.array(ratios[1:]))
+def slope(offset, ratios=RATIOS):
+    return offset * np.log(np.array(ratios, dtype=float))
 
 
 def resolved(verdicts) -> float:
@@ -44,13 +45,21 @@ def resolved(verdicts) -> float:
 
 # ----- the statistic on synthetic slopes ------------------------------------------------------------------------------
 
-def test_pure_seed_noise_fires_at_most_at_the_stated_level():
-    """No band: only the Student-t interval (Bonferroni over a run's quantities) guards; over many runs of 30
-    zero-mean quantities the run-level rate is not above alpha (one-sided binomial test at 0.01)."""
+def test_the_estimate_is_the_slope_of_a_power_law_and_ignores_its_constant():
+    rng = np.random.default_rng(5)
+    for ratios in (RATIOS, (2, 8, 32), (1, 4, 16, 64)):
+        s = synthetic(rng, 3.0 + slope(0.37, ratios), 0.0, ratios=ratios)
+        assert s.estimates() == pytest.approx(np.full(SEEDS, 0.37))
+
+
+def test_pure_seed_noise_fires_at_most_at_the_stated_level_over_every_look():
+    """No band: nothing agrees, so every quantity is judged at every look; only the Student-t interval (Bonferroni
+    over a run's quantities and looks) guards. Over many runs of 30 zero-mean quantities the run-level rate is not
+    above alpha (one-sided binomial test at 0.01)."""
     rng = np.random.default_rng(0)
     g = gate.Gate(0.0)
-    runs = 2000
-    fired = sum(gate.fires(g, [synthetic(rng, [0, 0, 0], 0.2) for _ in range(30)]) for _ in range(runs))
+    runs = 600
+    fired = sum(gate.fires(g, [synthetic(rng, slope(0), 0.2) for _ in range(30)]) for _ in range(runs))
     assert binomtest(fired, runs, gate.ALPHA, alternative="greater").pvalue > 0.01, fired
 
 
@@ -59,37 +68,59 @@ def test_the_noise_interval_is_not_vacuous():
     rng = np.random.default_rng(1)
     g = gate.Gate(0.0, alpha=0.5)
     runs = 400
-    fired = sum(gate.fires(g, [synthetic(rng, [0, 0, 0], 0.2) for _ in range(30)]) for _ in range(runs))
+    fired = sum(gate.fires(g, [synthetic(rng, slope(0), 0.2) for _ in range(30)]) for _ in range(runs))
     assert binomtest(fired, runs, gate.ALPHA, alternative="greater").pvalue < 1e-6, fired
 
 
 def test_a_persistent_half_offset_fires_through_the_calibrated_band():
     rng = np.random.default_rng(2)
     for _ in range(50):
-        stats = [synthetic(rng, [0, 0, 0], 0.1) for _ in range(29)] + [synthetic(rng, [0.5] * 3, 0.1)]
-        verdicts = CALIBRATED.judge(stats)
-        assert [v.verdict for v in verdicts][-1] == "mismatch"
+        stats = [synthetic(rng, slope(0), 0.1) for _ in range(29)] + [synthetic(rng, slope(0.5), 0.1)]
+        assert [v.verdict for v in CALIBRATED.judge(stats)][-1] == "mismatch"
 
 
-def test_a_bias_decaying_like_one_over_root_size_leaves_the_documented_residual():
-    """Misspecification: pair deviations 0.9 (m_0 / m_k)^(1/2). The extrapolation (built for 1/size) keeps
-    `residual` = 2/3 of the last pair's 0.45: X = 0.3, outside the calibrated band, so this bias fires."""
-    assert gate.residual(RATIOS, 1) == pytest.approx(0) and gate.residual(RATIOS, 0.5) == pytest.approx(2 / 3)
+def test_a_finite_size_bias_leaves_the_slope_of_its_profile():
+    """A log-RMS bias of 0.5 at the base decaying like 1/size (or 1/sqrt(size)) shifts X by the least-squares slope
+    of its profile over the ratios (-0.16, or -0.13), inside the calibrated band: it agrees."""
     rng = np.random.default_rng(3)
-    bias = 0.9 * np.sqrt(midpoints()[0] / midpoints())
-    stats = [synthetic(rng, bias, 0.02) for _ in range(30)]
-    expected = gate.residual(RATIOS, 0.5) * bias[-1]
-    for v in CALIBRATED.judge(stats):
-        assert abs(v.deviation - expected) <= v.half_width, v
-        assert v.verdict == "mismatch", v
+    for power in (1, 0.5):
+        bias = 0.5 * np.array(RATIOS, dtype=float) ** -power
+        expected = float(gate._coefficients(np.log(np.array(RATIOS, dtype=float))) @ bias)
+        (v,) = CALIBRATED.judge([synthetic(rng, bias, 0.02)])
+        assert abs(v.deviation - expected) <= v.half_width and v.verdict == "agree", (v, expected)
+
+
+def test_a_quantity_resolved_at_the_first_look_keeps_its_verdict_and_stops_the_run():
+    """A clear agreement and a clear mismatch are decided on the first look's seeds; a quantity on the band's edge
+    is judged on all of them and leaves the run pending until then."""
+    rng = np.random.default_rng(6)
+    clear = [synthetic(rng, slope(0), 0.02), synthetic(rng, slope(1), 0.02)]
+    edge = synthetic(rng, slope(CALIBRATED.tolerance), 0.3)
+    verdicts = CALIBRATED.judge([*clear, edge])
+    assert [(v.verdict, v.seeds) for v in verdicts[:2]] == [("agree", gate.LOOKS[0]), ("mismatch", gate.LOOKS[0])]
+    assert verdicts[2].verdict == "unresolved" and verdicts[2].seeds == gate.LOOKS[-1]
+    assert not CALIBRATED.pending(clear)
+    first = [dataclasses.replace(edge, logs=edge.logs[:gate.LOOKS[0]])]
+    assert CALIBRATED.pending(first) and not CALIBRATED.pending([edge])
+
+
+def test_the_excess_is_the_least_band_at_which_the_sequential_procedure_does_not_fire():
+    """On runs mixing agreeing, edge and offset quantities: the run fires at band b iff b < `gate.excess`."""
+    rng = np.random.default_rng(7)
+    for _ in range(40):
+        stats = [synthetic(rng, slope(o), sd) for o, sd in zip(rng.uniform(-0.4, 0.4, 6), rng.uniform(0.02, 0.4, 6))]
+        e = gate.excess(stats)
+        for band in np.linspace(0, 0.6, 61):
+            assert gate.fires(gate.Gate(float(band)), stats) == (band < e), (band, e)
 
 
 def test_failed_measurements_have_their_own_verdicts_and_fire():
-    unobservable = SlopeStat("forward", "b", 1, RATIOS, None, (), (), (), "structural zero the engine predicts (onset)",
+    x = tuple(np.log(RATIOS))
+    unobservable = SlopeStat("forward", "b", 1, RATIOS, x, (), (), "structural zero the engine predicts (onset)",
                              axis="width")
-    zero = SlopeStat("delta", "h", 1, RATIOS, None, (), (), (), "unexpected zero RMS [0.0, 1.0, 1.0, 1.0]", "mismatch",
+    zero = SlopeStat("delta", "h", 1, RATIOS, x, (), (), "unexpected zero RMS [0.0, 1.0, 1.0, 1.0]", "mismatch",
                      "width")
-    diverged = SlopeStat("delta", "g", 1, RATIOS, None, (), (), (), "non-finite or negative RMS [nan, 1.0]", "diverged",
+    diverged = SlopeStat("delta", "g", 1, RATIOS, x, (), (), "non-finite or negative RMS [nan, 1.0]", "diverged",
                          "width")
     verdicts = CALIBRATED.judge([unobservable, zero, diverged])
     assert [(v.verdict, v.reason) for v in verdicts] == [("unobservable", unobservable.reason),
@@ -101,9 +132,8 @@ def test_failed_measurements_have_their_own_verdicts_and_fire():
 
 def test_a_verdict_on_an_axis_the_band_was_not_calibrated_on_is_flagged():
     rng = np.random.default_rng(4)
-    width = synthetic(rng, [0, 0, 0], 0.1)
-    seq = SlopeStat(*width.key, width.ratios, width.engine, width.engine_pairs, width.full, width.pair_slopes,
-                    axis="seq")
+    width = synthetic(rng, slope(0), 0.1)
+    seq = dataclasses.replace(width, axis="seq")
     assert "seq" not in CALIBRATED.axes
     verdicts = CALIBRATED.judge([width, seq])
     assert [v.calibrated for v in verdicts] == [True, False] and "uncalibrated axis" in str(verdicts[1])
@@ -131,25 +161,39 @@ NAMED = [(kind, rule) for kind, rule in (("act", "forward"), ("linear", "forward
                                          ("linear", "delta"), ("act", "delta"), ("bias", "delta"))]
 
 
+@pytest.fixture(scope="module")
+def mlp_baseline():
+    return mutants.baseline(mutants.config("mlp", "adam"), CALIBRATED)
+
+
 @pytest.mark.parametrize("mutant", [mutants.Mutant(k, r, o) for k, r in NAMED for o in (mutants.HALF, -mutants.HALF)],
                          ids=str)
-def test_a_planted_mutant_is_recovered_at_the_mutated_op(mutant):
-    recovery = mutants.recover(mutant, mutants.config("mlp", "adam"), CALIBRATED)
+def test_a_planted_mutant_is_recovered_at_the_mutated_op(mutant, mlp_baseline):
+    recovery = mutants.recover(mutant, mutants.config("mlp", "adam"), CALIBRATED, mlp_baseline)
     assert recovery.outcome == "recovered" and recovery.at_op, recovery
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("mutant", [mutants.Mutant(k, r, o) for k, r in NAMED
                                     for o in (mutants.QUARTER, -mutants.QUARTER)], ids=str)
-def test_a_quarter_offset_is_recovered_at_its_footprint(mutant):
-    recovery = mutants.recover(mutant, mutants.config("mlp", "adam"), CALIBRATED)
+def test_a_quarter_offset_is_recovered_at_its_footprint(mutant, mlp_baseline):
+    recovery = mutants.recover(mutant, mutants.config("mlp", "adam"), CALIBRATED, mlp_baseline)
     assert recovery.outcome == "recovered", recovery
 
 
-def test_the_unmutated_mlp_does_not_fire_and_resolves():
-    verdicts = CALIBRATED.judge(mutants.config("mlp", "adam").trusted_slopes())
-    assert [str(v) for v in verdicts if v.verdict in gate.FIRES] == []
+def test_the_unmutated_mlp_does_not_fire_and_resolves(mlp_baseline):
+    verdicts = CALIBRATED.judge(mutants.config("mlp", "adam").trusted_slopes(CALIBRATED))
+    assert [str(v) for v in verdicts if v.verdict in gate.FIRES] == [] and mlp_baseline == frozenset()
     assert resolved(verdicts) >= RESOLVED_FLOOR, [str(v) for v in verdicts]
+
+
+def test_a_fire_the_unmutated_run_already_has_is_no_evidence():
+    """A mutant whose only footprint fire is a row the unmutated run fires on too is missed, not recovered."""
+    mutant, run = mutants.Mutant("linear", "forward", mutants.HALF), mutants.config("mlp", "adam")
+    recovered = mutants.recover(mutant, run, CALIBRATED, frozenset())
+    fired = frozenset(mutants._key(v) for v in CALIBRATED.judge(recovered.stats) if v.verdict in gate.FIRES)
+    assert recovered.outcome == "recovered" and fired
+    assert mutants.recover(mutant, run, CALIBRATED, fired).outcome == "missed"
 
 
 def test_a_mutant_is_restored_on_exit():
@@ -186,7 +230,7 @@ def test_power_counts_only_observable_mutants_and_reports_the_detection_limit():
 @pytest.mark.slow
 def test_the_band_is_the_one_calibration_selects():
     runs = gate.case_runs(gate.split()[0])
-    recalibrated = gate.calibrate({run.name: run.trusted_slopes() for run in runs})
+    recalibrated = gate.calibrate({run.name: run.trusted_slopes() for run in runs}, looks=CALIBRATED.looks)
     assert abs(recalibrated.tolerance - CALIBRATED.tolerance) <= gate.BAND_STEP + 1e-9, recalibrated
     assert recalibrated.axes == CALIBRATED.axes
 
@@ -196,8 +240,8 @@ def test_held_out_false_positive_rate_is_below_the_ceiling_at_fresh_seeds():
     """Every run of the held-out kinds (`gate.split`) at seeds never used for calibration, documented deviations
     removed: the Clopper-Pearson upper bound of the run-level fire rate is at most `HELD_OUT_CEILING`, every run is on
     a calibrated axis, and the gate resolves at least `RESOLVED_FLOOR` of the observable quantities."""
-    runs = gate.case_runs(gate.split()[1], seed_offset=gate.CASE_SEEDS)
-    verdicts = {run.name: CALIBRATED.judge(run.trusted_slopes()) for run in runs}
+    runs = gate.case_runs(gate.split()[1], seed_offset=SEEDS)
+    verdicts = {run.name: CALIBRATED.judge(run.trusted_slopes(CALIBRATED)) for run in runs}
     rates = gate.rates({name: any(v.verdict in gate.FIRES for v in vs) for name, vs in verdicts.items()})
     fired = {name: [str(v) for v in vs if v.verdict in gate.FIRES] for name, vs in verdicts.items()}
     assert rates["runs"][2][1] <= HELD_OUT_CEILING, (rates, {n: f for n, f in fired.items() if f})

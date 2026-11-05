@@ -3,7 +3,8 @@ expose and judged by the calibrated gate; the Tensor Programs limit along width;
 
 ``run`` writes one JSON line per recipe seed to ``seeds.jsonl`` (seeds already there are skipped), then shrinks one
 representative of every mismatch group and refusal family not yet in ``shrinks.jsonl``. Records keep each quantity's
-raw slopes (`gate.SlopeStat`), so ``summarize`` re-judges them with the `gate.CALIBRATED` of the day.
+raw log RMS profiles (`gate.SlopeStat`), so ``summarize`` re-judges them with the `gate.CALIBRATED` of the day (on the
+seeds the sequential measurement took at the band of the run's config).
 
     python -m experiments.fuzz.run run --seeds 0:40 --optimizers sgd,adam,muon,lion --out results/fuzz/arch
     python -m experiments.fuzz.run summarize --out results/fuzz/arch
@@ -32,8 +33,8 @@ from .graphs import (OPTIMIZERS, SWEEP_OPTIMIZERS, Recipe, axes, build, check, f
                      refusal_family)
 from .shrink import describe, shrink_recipe
 
-# The ratios of the gate's calibrated operating point (`gate.case_runs`' default ones, extended to span 8)
-RATIOS = (1, 2, 4, 8)
+# The ratios of the gate's calibrated operating point (`gate.case_runs`' default ones, `gate.extended`)
+RATIOS = gate.extended((1, 2, 4))
 # Gradients are measured at init, where their sums are incoherent (CLT): compared with the engine's init-scale ones.
 GRADIENT_SCALE = "init"
 TP_SETTINGS = {"steps": 3, "robust": 2, "virtual": 32, "sample": 128}
@@ -78,8 +79,9 @@ def failure_record(error: Exception) -> dict:
 
 
 def stats(recipe: Recipe, optimizer, axis: str) -> list[gate.SlopeStat]:
-    """The gate's slopes of the recipe's executed graph at the calibrated operating point."""
-    return gate.slopes(lambda: build(recipe), optimizer, axis, ratios=RATIOS, seeds=gate.CASE_SEEDS,
+    """The gate's slopes of the recipe's executed graph at the calibrated operating point, seeds added while
+    `gate.CALIBRATED` leaves a quantity pending."""
+    return gate.slopes(lambda: build(recipe), optimizer, axis, ratios=RATIOS, gate=gate.CALIBRATED,
                        gradient_scale=GRADIENT_SCALE, **measure_kwargs(recipe))
 
 
@@ -138,7 +140,7 @@ def tp_entry(recipe: Recipe, graph, optimizer, kinds: dict) -> dict:
 def run_config(optimizers, only_axes=None) -> dict:
     """What a record's measurements depend on; a results file holds one config."""
     return {"optimizers": [o.name for o in optimizers], "axes": None if only_axes is None else list(only_axes),
-            "ratios": list(RATIOS), "seeds": gate.CASE_SEEDS, "band": gate.CALIBRATED.tolerance}
+            "ratios": list(RATIOS), "looks": list(gate.CALIBRATED.looks), "band": gate.CALIBRATED.tolerance}
 
 
 def run_seed(seed: int, optimizers, only_axes=None) -> dict:

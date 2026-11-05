@@ -67,7 +67,7 @@ def check_records(records, seeds, optimizers, only_axes=None):
             for raw in x["stats"]:
                 s = run.decode_stat(raw)
                 assert s.axis == x["axis"] and s.ratios == run.RATIOS and s.step in gate.STEPS
-                assert (s.reason is None) == (len(s.full) == gate.CASE_SEEDS)
+                assert (s.reason is None) == (s.seeds in gate.LOOKS)
                 assert s.reason is not None or s.name in r["op_kinds"]
         if "width" in r["axes"]:
             assert sorted(t["optimizer"] for t in r["tp"]) == sorted(derived)
