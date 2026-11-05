@@ -20,7 +20,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, derive, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.torch_models import MLP
 
@@ -124,7 +124,7 @@ def experiment(widths, steps, seeds, arms, variants, checkpoints, warmup=None, l
     data = task(steps)
     torch.manual_seed(0)        # the frontend reads base init stds off the traced modules' random draws
     traced = trace(MLP, lambda m: (torch.randn(2, D_IN),), (BASE_WIDTH, 2 * BASE_WIDTH), {"x": "BF"})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     assert not derivation.issues, derivation.issues
     rules = parameterize(derivation, ADAM)
     t_start = time.time()

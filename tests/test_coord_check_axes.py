@@ -554,10 +554,10 @@ def test_engine_refuses_issues_and_undetermined_rules(monkeypatch):
     with pytest.raises(RuntimeError, match="engine rules undetermined: .*W_in.eps"):
         hf.derived_rules(derivation, ADAM)
     # hdit_engine goes through the same check (its derivation is replaced: the real one takes minutes)
-    monkeypatch.setattr(hd, "derive", lambda graph: derivation)
+    monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer: derivation)
     with pytest.raises(RuntimeError, match="undetermined"):
         hd.hdit_engine()
-    monkeypatch.setattr(hd, "derive", lambda graph: issues)
+    monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer: issues)
     with pytest.raises(RuntimeError, match="derivation issues"):
         hd.hdit_engine()
 
