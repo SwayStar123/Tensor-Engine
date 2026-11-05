@@ -21,8 +21,8 @@ noncomputable def scaleκΔ (cHi cLo N0 : ℝ) : UpdateDecl → List StepCert �
 /-- One input `t`, the init precondition `pre` on its init values, the op executed at step t as at init, change
     constants `κΔ`, a positive order that a changed input's certificate must have. -/
 def stepOf (pre : Precond Ω) (κΔ : UpdateDecl → List StepCert → ℝ × Option ℝ × ℝ) : StepPrecond Ω :=
-  fun A r asm _ n μ U ins od =>
-    ∃ j t, ins = [(j, t)] ∧ pre A r asm n.toNode μ ⟨[t.dim], [t.v0]⟩ od ∧ n.execT U = n.exec ∧ n.κΔ = κΔ ∧
+  fun A r asm S _ n μ U ins od =>
+    ∃ j t, ins = [(j, t)] ∧ pre A r asm S n.toNode μ ⟨[t.dim], [t.v0]⟩ od ∧ n.execT U = n.exec ∧ n.κΔ = κΔ ∧
       n.needs = n.order ∧ 0 < n.order
 
 /-- A kind whose forward rule is `input 0` and change rule `change 0`: `identityExec`, constants `passκΔ`. -/

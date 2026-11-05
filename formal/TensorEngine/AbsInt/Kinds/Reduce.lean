@@ -4,6 +4,7 @@
    is a precondition only given the node's stated assumptions, which the output's certificate carries. -/
 import Mathlib.MeasureTheory.Function.L2Space
 import TensorEngine.AbsInt.Pre.Reduce
+import TensorEngine.AbsInt.Kinds.Shape
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
@@ -90,31 +91,46 @@ theorem reduce_ems {μ : Measure Ω} {K od d : ℝ → ℕ} {ix : ∀ N, Fin (K 
 /-- **`position_reduce` is sound at init** under `Pre.positionReduceOrthogonal C`: on an input within a certificate of
     exponent `x`, given the node's stated assumptions (positions pairwise orthogonal in L²), the executed reduction is
     within the certificate of the engine's rule (exponent x + size/2 + factor) with the constants `reduceκ C`:
-    upper `kHi CK hi`, lower `kLo cK lo` when the input's is declared, threshold `max N0 C.N0`. -/
+    upper `kHi CK hi`, lower `kLo cK lo` when the input's is declared, threshold `max N0 C.N0`; no law fact, the
+    sources the input's. -/
 theorem positionReduce_kindSound (C : ReduceConsts) :
     KindSound "position_reduce" (positionReduceOrthogonal (Ω := Ω) C) := by
-  intro A r _ asm n μ ins od hkind ⟨d, v, K, ix, kf, s, k, hd, hv, hng, hs, hf, hexec, hκ, hcK, hkLo, hL2, horth, hb⟩
-    cs c hcs hc
-  obtain ⟨c0, e, h0, he, rfl⟩ := certify_one hd hv hcs hc
+  intro A r _ asm S n μ ins od hkind
+    ⟨d, v, K, ix, kf, s, k, hd, hv, hng, hs, hf, hexec, hκ, hlaw, hsrc, hcK, hkLo, hL2, horth, hb⟩ cs c hcs hc
+  obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hv hcs hc
   simp only [hv, hexec, List.map_cons, List.map_nil]
   have hval := positionReduce_rule_val (A := A) (r := r) hkind hng hs hf he
-  intro hasm
-  obtain ⟨hi, hh⟩ := h0 fun t ht => hasm t (stated_sub (List.Subset.refl _) t ht)
-  have hor := horth fun t ht => hasm t (List.mem_eraseDups.mpr (List.mem_append_left _ ht))
-  refine ⟨fun N hN => (reduce_ems (hL2 N hN)).1, ?_⟩
-  simp only [Holds, Cert.of, hκ, reduceκ, hval]
-  refine Within.mul hh (fun N => kf N ^ 2 * K N) (fun N => N ^ (2 * val A r k) * N ^ val A r s) (le_max_left _ _)
-    rfl lo_map (fun _ => mul_pos hkLo hcK) fun N hN hN0 => ?_
-  obtain ⟨hKl, hKu, hkl, hku⟩ := hb N hN ((le_max_right _ _).trans hN0)
-  have hN' : 0 < N := by linarith
-  refine ⟨by rw [(reduce_ems (hL2 N hN)).2 (hor N hN), mul_assoc], by
-    rw [← Real.rpow_add hN', ← Real.rpow_add hN']; ring_nf, ems_nonneg μ d v N, Real.rpow_nonneg hN'.le _,
-    by positivity, ?_, fun _ => ?_⟩
-  · calc kf N ^ 2 * K N ≤ C.kHi * N ^ (2 * val A r k) * (C.CK * N ^ val A r s) :=
-          mul_le_mul hku hKu (Nat.cast_nonneg _) ((sq_nonneg _).trans hku)
-      _ = _ := by ring
-  · calc C.kLo * C.cK * (N ^ (2 * val A r k) * N ^ val A r s)
-        = C.kLo * N ^ (2 * val A r k) * (C.cK * N ^ val A r s) := by ring
-      _ ≤ _ := mul_le_mul hkl hKl (mul_nonneg hcK.le (Real.rpow_nonneg hN'.le _)) (sq_nonneg _)
+  refine ⟨fun hasm => ?_, fun hasm => ⟨by rw [hlaw]; exact lawHolds_unknown _ _ _ _ _, ?_⟩⟩
+  · obtain ⟨hi, hh⟩ := h0.1 fun t ht => hasm t (stated_sub (List.Subset.refl _) t ht)
+    have hor := horth fun t ht => hasm t (List.mem_eraseDups.mpr (List.mem_append_left _ ht))
+    refine ⟨fun N hN => (reduce_ems (hL2 N hN)).1, ?_⟩
+    simp only [Holds, Cert.of, hκ, reduceκ, hval]
+    refine Within.mul hh (fun N => kf N ^ 2 * K N) (fun N => N ^ (2 * val A r k) * N ^ val A r s) (le_max_left _ _)
+      rfl lo_map (fun _ => mul_pos hkLo hcK) fun N hN hN0 => ?_
+    obtain ⟨hKl, hKu, hkl, hku⟩ := hb N hN ((le_max_right _ _).trans hN0)
+    have hN' : 0 < N := by linarith
+    refine ⟨by rw [(reduce_ems (hL2 N hN)).2 (hor N hN), mul_assoc], by
+      rw [← Real.rpow_add hN', ← Real.rpow_add hN']; ring_nf, ems_nonneg μ d v N, Real.rpow_nonneg hN'.le _,
+      by positivity, ?_, fun _ => ?_⟩
+    · calc kf N ^ 2 * K N ≤ C.kHi * N ^ (2 * val A r k) * (C.CK * N ^ val A r s) :=
+            mul_le_mul hku hKu (Nat.cast_nonneg _) ((sq_nonneg _).trans hku)
+        _ = _ := by ring
+    · calc C.kLo * C.cK * (N ^ (2 * val A r k) * N ^ val A r s)
+          = C.kLo * N ^ (2 * val A r k) * (C.cK * N ^ val A r s) := by ring
+        _ ≤ _ := mul_le_mul hkl hKl (mul_nonneg hcK.le (Real.rpow_nonneg hN'.le _)) (sq_nonneg _)
+  · obtain ⟨-, dd⟩ := h0.2 fun t ht => hasm t (stated_sub (List.Subset.refl _) t ht)
+    show DepsHold S od _ (n.deps [c0])
+    cases hcd : n.deps [c0] with
+    | none => trivial
+    | some X =>
+      obtain ⟨D0, h0d, hsub⟩ := Node.deps_one_sub hsrc hcd
+      rw [h0d] at dd
+      intro N hN
+      let _ : MeasurableSpace Ω := ⨆ l ∈ X, S l N
+      have mX := measurable_deps_mono (S := S) hsub (dd N hN)
+      refine measurable_pi_iff.mpr fun i => ?_
+      have hi : (i : ℕ) < od N := i.2
+      simp only [reduceExec, hi, dite_true, Ops.scaleBy, Ops.sumFin_eq_sum, Fin.eta]
+      exact (Finset.measurable_sum _ fun p _ => (measurable_pi_apply (ix N (p, i))).comp mX).mul_const _
 
 end TensorEngine.AbsInt

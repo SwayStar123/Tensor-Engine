@@ -141,7 +141,7 @@ theorem add_local (hr : ∀ a, 0 ≤ r a) {μ : Measure Ω} {d : ℝ → ℕ} {v
     (hcb : Holds A r (fun N => ∫ ω, ms (d N) (vb N ω) ∂μ) cb) :
     (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (fun j => Ops.biasAdd (va N ω j) (vb N ω j))) μ) ∧
       Holds A r (fun N => ∫ ω, ms (d N) (fun j => Ops.biasAdd (va N ω j) (vb N ω j)) ∂μ)
-        (Cert.of m (addκ A r [ca, cb]) st) := by
+        (Cert.of m (addκ A r [ca, cb]) st {} none) := by
   simp only [Ops.biasAdd]
   set qa := fun N => ∫ ω, ms (d N) (va N ω) ∂μ
   set qb := fun N => ∫ ω, ms (d N) (vb N ω) ∂μ
@@ -198,54 +198,135 @@ theorem add_local (hr : ∀ a, 0 ≤ r a) {μ : Measure Ω} {d : ℝ → ℕ} {v
     rw [hp] at hN0
     exact (key p hp).2 N hN hN0
 
+/-- **The executed sum's law facts.** With the inputs' (`la`, `lb`, at their exponents' values, which are at most the
+    output's `m`) and measurable entries: a fourth moment bound `8 (Qa + Qb) N^(4 val m)` when both inputs have one
+    (`ms(a+b)² ≤ 8 (ms a² + ms b²)`; any laws, any dependence), and no mixture claim. -/
+theorem add_lawHolds {μ : Measure Ω} {d : ℝ → ℕ} {va vb : ℝ → Ω → ℕ → ℝ} {ca cb : Cert}
+    {m : Exp} {N0 : ℝ} (hma : ∀ N j, AEStronglyMeasurable (fun ω => va N ω j) μ)
+    (hmb : ∀ N j, AEStronglyMeasurable (fun ω => vb N ω j) μ)
+    (la : LawHolds μ d va (val A r ca.exp) ca.N0 ca.law) (lb : LawHolds μ d vb (val A r cb.exp) cb.N0 cb.law)
+    (hva : val A r ca.exp ≤ val A r m) (hvb : val A r cb.exp ≤ val A r m) (ha0 : ca.N0 ≤ N0) (hb0 : cb.N0 ≤ N0) :
+    LawHolds μ d (fun N ω j => Ops.biasAdd (va N ω j) (vb N ω j)) (val A r m) N0 (addLaw [ca, cb]) := by
+  simp only [Ops.biasAdd]
+  refine ⟨fun Q hQ N hN hN' => ?_, fun T hT => ?_⟩
+  · simp only [addLaw, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hQ
+    obtain ⟨a, ha, b, hb, rfl⟩ := hQ
+    obtain ⟨ia, hla⟩ := la.1 a ha N hN (ha0.trans hN')
+    obtain ⟨ib, hlb⟩ := lb.1 b hb N hN (hb0.trans hN')
+    have ha' := q4_nonneg la ha
+    have hb' := q4_nonneg lb hb
+    have hNp : 0 < N := by linarith
+    have hpt : ∀ ω, ms (d N) (fun j => va N ω j + vb N ω j) ^ 2 ≤
+        8 * (ms (d N) (va N ω) ^ 2 + ms (d N) (vb N ω) ^ 2) := fun ω => by
+      have h1 := ms_add_le (d N) (fun j => va N ω j) (fun j => vb N ω j)
+      have h2 := ms_nonneg (d N) (fun j => va N ω j + vb N ω j)
+      nlinarith [sq_nonneg (ms (d N) (va N ω) - ms (d N) (vb N ω)), ms_nonneg (d N) (va N ω),
+        ms_nonneg (d N) (vb N ω)]
+    have iz : Integrable (fun ω => ms (d N) (fun j => va N ω j + vb N ω j) ^ 2) μ :=
+      ((ia.add ib).const_mul 8).mono' ((aesm_ms fun j => (hma N j).add (hmb N j)).pow 2)
+        (Filter.Eventually.of_forall fun ω => by
+          rw [Real.norm_of_nonneg (sq_nonneg _)]
+          exact hpt ω)
+    refine ⟨iz, ?_⟩
+    have hp : ∀ v, v ≤ val A r m → N ^ (4 * v) ≤ N ^ (4 * val A r m) := fun v hv =>
+      Real.rpow_le_rpow_of_exponent_le hN (by linarith)
+    calc ∫ ω, ms (d N) (fun j => va N ω j + vb N ω j) ^ 2 ∂μ
+        ≤ ∫ ω, 8 * (ms (d N) (va N ω) ^ 2 + ms (d N) (vb N ω) ^ 2) ∂μ :=
+          integral_mono iz ((ia.add ib).const_mul 8) hpt
+      _ = 8 * (∫ ω, ms (d N) (va N ω) ^ 2 ∂μ + ∫ ω, ms (d N) (vb N ω) ^ 2 ∂μ) := by
+          rw [integral_const_mul, integral_add ia ib]
+      _ ≤ 8 * (a * N ^ (4 * val A r ca.exp) + b * N ^ (4 * val A r cb.exp)) := by gcongr
+      _ ≤ 8 * (a * N ^ (4 * val A r m) + b * N ^ (4 * val A r m)) := by
+          exact mul_le_mul_of_nonneg_left (add_le_add (mul_le_mul_of_nonneg_left (hp _ hva) ha')
+            (mul_le_mul_of_nonneg_left (hp _ hvb) hb')) (by norm_num)
+      _ = _ := by ring
+  · simp [addLaw] at hT
+
 /-- **`add` is sound at init** wherever it executes the sum of two inputs of the output's size: the engine's exponent
-    (the componentwise max, claims.ADD_FORWARD), upper constant 2(hi_a + hi_b), and a lower constant when an input
-    dominates (`addLo`: (√lo_a − √hi_b)², or lo_a/4 beyond the exponent gap's threshold). -/
+    (the componentwise max, claims.ADD_FORWARD), upper constant 2(hi_a + hi_b), a lower constant when an input
+    dominates (`addLo`: (√lo_a − √hi_b)², or lo_a/4 beyond the exponent gap's threshold), the fourth moment bound
+    `8 (Qa + Qb)` and the union of the inputs' sources. -/
 theorem add_kindSound : KindSound "add" (Pre.addDominant (Ω := Ω)) := by
-  intro A r hr asm n μ ins od hk ⟨va, vb, hdims, hvals, hex, hκ, hng, hm⟩ cs c hcs hc
+  intro A r hr asm S n μ ins od hk ⟨va, vb, hdims, hvals, hex, hκ, hlaw, hsrc, hng, hm⟩ cs c hcs hc
   rw [hdims, hvals] at hcs
-  obtain ⟨ca, cb, hca, hcb, rfl⟩ : ∃ ca cb, Conc A r asm μ od va ca ∧ Conc A r asm μ od vb cb ∧ cs = [ca, cb] := by
+  obtain ⟨ca, cb, hca, hcb, rfl⟩ : ∃ ca cb, ConcF A r asm S μ od va ca ∧ ConcF A r asm S μ od vb cb ∧
+      cs = [ca, cb] := by
     cases hcs with
     | cons h1 h2 => cases h2 with
       | cons h3 h4 => cases h4; exact ⟨_, _, h1, h3, rfl⟩
+  unfold Node.certify at hc
+  split at hc
+  swap
+  · simp at hc
   obtain ⟨m, hrule, rfl⟩ := Option.map_eq_some_iff.mp hc
   have hget : ∀ z, get m z = max (get ca.exp z) (get cb.exp z) := add_rule_get hk hng hrule
-  intro hasm
-  have hst : ∀ c' ∈ [ca, cb], ∀ s ∈ c'.stated, asm s := fun c' hc' s hs => hasm s (by
-    simp only [Cert.of, List.mem_eraseDups, List.mem_append, List.mem_flatMap]
-    exact Or.inr ⟨c', hc', hs⟩)
-  obtain ⟨ia, hca⟩ := hca (hst ca (by simp))
-  obtain ⟨ib, hcb⟩ := hcb (hst cb (by simp))
   have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω j => Ops.biasAdd (va N ω j) (vb N ω j) := by
     funext N ω j
     simp [hex, hvals, addExec]
-  rw [hexec, hκ]
-  exact add_local hr _ hget (fun N j => (hm N j).1) (fun N j => (hm N j).2) ia ib hca hcb
+  rw [hexec]
+  have hst : ∀ (hasm : ∀ s ∈ (Cert.of m (n.κ [ca, cb]) (n.stated ++ [ca, cb].flatMap (·.stated)).eraseDups
+      (n.law [ca, cb]) (n.deps [ca, cb])).stated, asm s), ∀ c' ∈ [ca, cb], ∀ s ∈ c'.stated, asm s :=
+    fun hasm c' hc' s hs => hasm s (by
+      simp only [Cert.of, List.mem_eraseDups, List.mem_append, List.mem_flatMap]
+      exact Or.inr ⟨c', hc', hs⟩)
+  refine ⟨fun hasm => ?_, fun hasm => ?_⟩
+  · obtain ⟨ia, hca⟩ := hca.1 (hst hasm ca (by simp))
+    obtain ⟨ib, hcb⟩ := hcb.1 (hst hasm cb (by simp))
+    rw [hκ]
+    exact add_local hr (n.stated ++ [ca, cb].flatMap (·.stated)).eraseDups hget (fun N j => (hm N j).1) (fun N j => (hm N j).2) ia ib hca hcb
+  · obtain ⟨la, da⟩ := hca.2 (hst hasm ca (by simp))
+    obtain ⟨lb, db⟩ := hcb.2 (hst hasm cb (by simp))
+    have hva : val A r ca.exp ≤ val A r m := val_mono A r hr fun z => by rw [hget]; exact le_max_left _ _
+    have hvb : val A r cb.exp ≤ val A r m := val_mono A r hr fun z => by rw [hget]; exact le_max_right _ _
+    refine ⟨?_, ?_⟩
+    · simp only [Cert.of, hκ, hlaw, addκ]
+      exact add_lawHolds (fun N j => (hm N j).1) (fun N j => (hm N j).2) la lb hva hvb
+        (le_max_of_le_left (le_max_left _ _)) (le_max_of_le_left (le_max_right _ _))
+    · show DepsHold S od _ (n.deps [ca, cb])
+      cases hcd : n.deps [ca, cb] with
+      | none => trivial
+      | some X =>
+        obtain ⟨Da, Db, hDa, hDb, hsa, hsb⟩ := Node.deps_two_sub hsrc hcd
+        rw [hDa] at da
+        rw [hDb] at db
+        intro N hN
+        let _ : MeasurableSpace Ω := ⨆ l ∈ X, S l N
+        have ma := measurable_deps_mono (S := S) hsa (da N hN)
+        have mb := measurable_deps_mono (S := S) hsb (db N hN)
+        simp only [Ops.biasAdd]
+        exact measurable_pi_iff.mpr fun i => ((measurable_pi_apply i).comp ma).add ((measurable_pi_apply i).comp mb)
 
 section witness
 
-/-- The witness node: `add` of tensors 0 and 1 with `add`'s executed op and constants on the width ray. -/
+/-- The witness node: `add` of tensors 0 and 1 with `add`'s executed op, constants and law on the width ray. -/
 noncomputable def addWitness : Node Unit :=
-  { op := ⟨{ kind := "add" }, [0, 1], none, {}⟩, exec := addExec, κ := addκ {"width"} (fun _ => 1) }
+  { op := ⟨{ kind := "add" }, [0, 1], none, {}⟩
+    exec := addExec
+    κ := addκ {"width"} (fun _ => 1)
+    law := addLaw
+    src := some [] }
 
-/-- The witness certificates: tensor 0 has exponent width¹ (two-sided), tensor 1 is O(1) with hi = b². -/
+/-- The witness certificates: tensor 0 has exponent width¹ (two-sided), tensor 1 is O(1) with hi = b²; both are
+    constants, a function of no draw. -/
 noncomputable def addWitnessCerts (b : ℝ) : List Cert :=
-  [⟨[("width", 1)], 1, some 1, 1, []⟩, ⟨Exp.one, b ^ 2, none, 1, []⟩]
+  [⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩, ⟨Exp.one, b ^ 2, none, 1, [], {}, some []⟩]
 
 theorem val_width_one : val {"width"} (fun _ => 1) [("width", 1)] = 1 := by simp [val, Exp.get]
 
 /-- On the width ray, inputs of size ⌈N⌉ with entries N and b hold the witness certificates and `Pre.addDominant`
     holds. -/
-theorem add_witness_pre (asm : String → Prop) (b : ℝ) :
+theorem add_witness_pre (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) (b : ℝ) :
     let d : ℝ → ℕ := fun N => ⌈N⌉₊
     let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N, fun _ _ _ => b]⟩
-    Pre.addDominant {"width"} (fun _ => 1) asm addWitness (Measure.dirac ()) ins d ∧
-      List.Forall₂ (fun t c => Conc {"width"} (fun _ => 1) asm (Measure.dirac ()) t.1 t.2 c) (ins.dims.zip ins.vals)
-        (addWitnessCerts b) := by
+    Pre.addDominant {"width"} (fun _ => 1) asm S addWitness (Measure.dirac ()) ins d ∧
+      List.Forall₂ (fun t c => ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) t.1 t.2 c)
+        (ins.dims.zip ins.vals) (addWitnessCerts b) := by
   intro d ins
   have hd : ∀ N : ℝ, 1 ≤ N → d N ≠ 0 := fun N hN => by simp [d]; linarith
-  refine ⟨⟨_, _, rfl, rfl, rfl, rfl, rfl, fun N j => ⟨aestronglyMeasurable_const, aestronglyMeasurable_const⟩⟩, ?_⟩
-  refine .cons ?_ (.cons ?_ .nil) <;> intro _ <;>
+  refine ⟨⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun N j => ⟨aestronglyMeasurable_const, aestronglyMeasurable_const⟩⟩,
+    ?_⟩
+  refine .cons ⟨?_, fun _ => ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S d [] (fun N _ => N)⟩⟩
+    (.cons ⟨?_, fun _ => ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S d [] (fun _ _ => b)⟩⟩ .nil) <;> intro _ <;>
     refine ⟨fun N _ => Integrable.of_finite, by simp, fun N hN _ => ?_⟩ <;>
     simp only [ems, integral_dirac, ms_const (hd N hN)]
   · rw [val_width_one]
@@ -264,41 +345,44 @@ theorem addWitness_rule : ∃ m, addWitness.rule.rule [[("width", 1)], Exp.one] 
   simp only [Exp.get, List.find?]
   cases "width" == x <;> norm_num
 
+/-- The witness node's own draws are fresh: it has none. -/
+theorem addWitness_fresh (cs : List Cert) : addWitness.fresh cs = true := rfl
+
 /-- **`Pre.addDominant` is satisfiable with the constant-dominance branch firing**: with b = 1/2
     (hi_b = 1/4 < lo_a = 1) the transfer is two-sided with lo = (1 − 1/2)² = 1/4. -/
-theorem add_witness (asm : String → Prop) :
+theorem add_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
     let d : ℝ → ℕ := fun N => ⌈N⌉₊
     let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N, fun _ _ _ => 1 / 2]⟩
-    Pre.addDominant {"width"} (fun _ => 1) asm addWitness (Measure.dirac ()) ins d ∧
-      List.Forall₂ (fun t c => Conc {"width"} (fun _ => 1) asm (Measure.dirac ()) t.1 t.2 c) (ins.dims.zip ins.vals)
-        (addWitnessCerts (1 / 2)) ∧
+    Pre.addDominant {"width"} (fun _ => 1) asm S addWitness (Measure.dirac ()) ins d ∧
+      List.Forall₂ (fun t c => ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) t.1 t.2 c)
+        (ins.dims.zip ins.vals) (addWitnessCerts (1 / 2)) ∧
       ∃ c, addWitness.certify (addWitnessCerts (1 / 2)) = some c ∧ c.lo = some (1 / 4) := by
   intro d ins
-  obtain ⟨hpre, hconc⟩ := add_witness_pre asm (1 / 2)
+  obtain ⟨hpre, hconc⟩ := add_witness_pre asm S (1 / 2)
   obtain ⟨m, hrule, hle⟩ := addWitness_rule
   have h4 : √((1 / 2) ^ 2 : ℝ) = 1 / 2 := Real.sqrt_sq (by norm_num)
   have hmap : (addWitnessCerts (1 / 2)).map (·.exp) = [[("width", 1)], Exp.one] := rfl
-  refine ⟨hpre, hconc, _, by rw [Node.certify, hmap, hrule]; rfl, ?_⟩
+  refine ⟨hpre, hconc, _, by rw [Node.certify]; simp only [addWitness_fresh, ↓reduceIte]; rw [hmap, hrule]; rfl, ?_⟩
   simp only [Cert.of, addWitness, addWitnessCerts, addκ, addLo, hle, Option.bind_some, h4, Real.sqrt_one]
   norm_num
 
 /-- **The exponent-gap branch fires**: with b = 2 (hi_b = 4 ≥ lo_a = 1, gap 1 along the ray) the transfer is
     two-sided with lo = lo_a/4 = 1/4 beyond N0 = (4·4/1)^(1/2) = 4. -/
-theorem add_witness_gap (asm : String → Prop) :
+theorem add_witness_gap (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
     let d : ℝ → ℕ := fun N => ⌈N⌉₊
     let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N, fun _ _ _ => 2]⟩
-    Pre.addDominant {"width"} (fun _ => 1) asm addWitness (Measure.dirac ()) ins d ∧
-      List.Forall₂ (fun t c => Conc {"width"} (fun _ => 1) asm (Measure.dirac ()) t.1 t.2 c) (ins.dims.zip ins.vals)
-        (addWitnessCerts 2) ∧
+    Pre.addDominant {"width"} (fun _ => 1) asm S addWitness (Measure.dirac ()) ins d ∧
+      List.Forall₂ (fun t c => ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) t.1 t.2 c)
+        (ins.dims.zip ins.vals) (addWitnessCerts 2) ∧
       ∃ c, addWitness.certify (addWitnessCerts 2) = some c ∧ c.lo = some (1 / 4) ∧ c.N0 = 4 := by
   intro d ins
-  obtain ⟨hpre, hconc⟩ := add_witness_pre asm 2
+  obtain ⟨hpre, hconc⟩ := add_witness_pre asm S 2
   obtain ⟨m, hrule, hle⟩ := addWitness_rule
   have h16 : (4 * 2 ^ 2 / 1 : ℝ) ^ (1 / (2 * (1 - 0)) : ℝ) = 4 := by
     rw [show (4 * 2 ^ 2 / 1 : ℝ) = 4 ^ (2 : ℝ) by norm_num, ← Real.rpow_mul (by norm_num)]
     norm_num
   have hmap : (addWitnessCerts 2).map (·.exp) = [[("width", 1)], Exp.one] := rfl
-  refine ⟨hpre, hconc, _, by rw [Node.certify, hmap, hrule]; rfl, ?_⟩
+  refine ⟨hpre, hconc, _, by rw [Node.certify]; simp only [addWitness_fresh, ↓reduceIte]; rw [hmap, hrule]; rfl, ?_⟩
   simp only [Cert.of, addWitness, addWitnessCerts, addκ, addLo, hle, Option.bind_some, val_width_one, val_one]
   norm_num [h16]
 
