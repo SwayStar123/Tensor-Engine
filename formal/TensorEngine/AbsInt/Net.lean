@@ -107,16 +107,20 @@ theorem measurable_deps_mono {S : String → ℝ → MeasurableSpace Ω} {D D' :
     Measurable[⨆ l ∈ D', S l N] f :=
   hf.mono (iSup₂_mono' fun l hl => ⟨l, h l hl, le_rfl⟩) le_rfl
 
-/-- The sources are sub-σ-algebras, each independent of the join of any set of others (`Sources.of_iIndep`). -/
+/-- The sources are sub-σ-algebras, the joins of disjoint sets of them independent (`Sources.of_iIndep`). -/
 def Sources (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) : Prop :=
-  ∀ N : ℝ, (∀ l, S l N ≤ ‹MeasurableSpace Ω›) ∧ ∀ p (D : Set String), p ∉ D → Indep (S p N) (⨆ l ∈ D, S l N) μ
+  ∀ N : ℝ, (∀ l, S l N ≤ ‹MeasurableSpace Ω›) ∧
+    ∀ D D' : Set String, Disjoint D D' → Indep (⨆ l ∈ D, S l N) (⨆ l ∈ D', S l N) μ
 
 /-- Mutually independent sources are `Sources`. -/
 theorem Sources.of_iIndep {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω}
     (hle : ∀ l N, S l N ≤ ‹MeasurableSpace Ω›) (h : ∀ N, iIndep (S · N) μ) : Sources S μ := fun N =>
-  ⟨fun l => hle l N, fun p D hp => by
-    have := indep_iSup_of_disjoint (fun l => hle l N) (h N) (S := {p}) (T := D) (Set.disjoint_singleton_left.mpr hp)
-    simpa using this⟩
+  ⟨fun l => hle l N, fun _ _ hD => indep_iSup_of_disjoint (fun l => hle l N) (h N) hD⟩
+
+/-- A source is independent of the join of any set of others. -/
+theorem Sources.indep_one {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} (h : Sources S μ) (N : ℝ)
+    {p : String} {D : Set String} (hp : p ∉ D) : Indep (S p N) (⨆ l ∈ D, S l N) μ := by
+  simpa using (h N).2 {p} D (Set.disjoint_singleton_left.mpr hp)
 
 /-- The certificate's law fact and sources hold, given its stated assumptions. -/
 def Facts (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (c : Cert) :
