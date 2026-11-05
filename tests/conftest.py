@@ -592,7 +592,7 @@ def pytest_collection_modifyitems(config, items):
 @contextmanager
 def torch_threads(count):
     """Small matrices: few intra-op threads are faster, in particular on a loaded machine (restored afterwards). Under
-    `-n 4` on 4 cores a worker has one thread already (`OMP_NUM_THREADS`), so ``torch_threads(1)`` changes serial runs."""
+    `-n 4` on 4 cores a worker has one thread already (`OMP_NUM_THREADS`): ``torch_threads(1)`` changes serial runs."""
     threads = torch.get_num_threads()
     torch.set_num_threads(count)
     try:
