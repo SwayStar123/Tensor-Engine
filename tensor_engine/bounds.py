@@ -94,6 +94,17 @@ def _depth_sums(d, axis: str) -> dict[tuple[str, str], Bound]:
     return out
 
 
+def forward_reach(graph, marks) -> dict[str, tuple]:
+    """Each tensor an op ``marks`` (op -> its marks) reaches: the op's output and everything computed from it, with the
+    marks reaching it, its own op's first, then its inputs' in order."""
+    reached = {}
+    for op in graph.ops:
+        found = tuple(dict.fromkeys((*marks(op), *(m for t in op.inputs for m in reached.get(t.name, ())))))
+        if found:
+            reached[op.output.name] = found
+    return reached
+
+
 def _rank_one_lift(d, axis: str) -> dict[tuple[str, str], Bound]:
     lifted = {}
     for name, stated in d.param_stated.items():
@@ -101,12 +112,8 @@ def _rank_one_lift(d, axis: str) -> dict[tuple[str, str], Bound]:
         s = next((s for s in stated if s.rank_one_lift), None)
         if s is not None and min(geometry.read_fan_in.get(axis), geometry.fan_out.get(axis)) > 0:
             lifted[name] = s
-    out, reached = {}, {}
-    for op in d.graph.ops:
-        s = lifted.get(op.param.name) if op.param is not None else None
-        s = s or next((reached[t.name] for t in op.inputs if t.name in reached), None)
-        if s is not None:
-            reached[op.output.name] = s
-            out["delta", op.output.name] = Bound(LOWER, f"a rank-one first step lifts a flat rule by its rank's square "
-                                                        f"root, which grows along {axis} (`{s.name}`)", s)
-    return out
+    def lift(op):
+        return (lifted[op.param.name],) if op.param is not None and op.param.name in lifted else ()
+    reached = forward_reach(d.graph, lift)
+    return {("delta", name): Bound(LOWER, f"a rank-one first step lifts a flat rule by its rank's square root, which "
+                                          f"grows along {axis} (`{s[0].name}`)", s[0]) for name, s in reached.items()}

@@ -71,8 +71,7 @@ FIXED_SELECTION = Stated(
     "the measured slope of every change from the route on (more often at more members, so mostly up; down where only "
     "the smaller count re-selects, so far seeds on both sides are trimmed): conformance gates those changes over the "
     "seeds without a re-selection, those within FAR = 5 robust sd (MAD / 0.6745) of the median, and their untrimmed "
-    "mean from below only (`validate.fit`); the full mean is gated two-sided in the slow tier by "
-    "tests/test_conformance.py::test_routed_full_mean and tests/test_routing.py::test_granularity_full_mean "
+    "mean from below only (`validate.fit`); the full mean is gated two-sided in the slow tier "
     "(`validate.full_mean_gate`)",
     far_seeds="lower")
 

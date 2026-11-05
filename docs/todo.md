@@ -23,7 +23,7 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 2. **Overstated or silent.**
    - MoE re-selection jumps a seed's slope by ~2. The fast gate trims far seeds where `route.FIXED_SELECTION` is stated;
      the slow tier gates the full mean (`validate.full_mean_gate`, bootstrap-t, 268 seeds). Open: derived switching
-     terms (the switching share is capped at its measured size; a doubled share, +0.34, fires 2%); at the trim threshold
+     terms (the switching share is capped at its measured size; a doubled share, +0.34, fires 12%); at the trim threshold
      (granularity Muon `moe`) the kept set is unstable (bootstraps fire ~0.10 at 0.05).
    - The three-build check reads one power law over (low, high, high²/low) per width axis; a bend outside them, and
      a clamp past the traced depth, are stated (`traced_power_law`, `structural_depth`), not detected.
