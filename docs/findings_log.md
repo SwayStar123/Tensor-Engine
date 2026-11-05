@@ -9,10 +9,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 (`hashed_seeds`, `SeedSequence` blocks 2 and 3), as the mask file does: consecutive torch seeds understate their SE
 (2026-11-02). Every kernel and coherence check passes with similar slack. The RMS pins, the executed ratio at the pool
 (old -> new, SE 0.02-0.08): T = 8, a recorded deficit pinning every projection, W_q / W_k / W_v 0.799 / 0.980 / 0.853
--> 0.807 / 0.980 / 0.837; two layers W_q 0.749 -> 0.740. Under `OPEN_RMS`'s rule (pinned iff outside the 0.20 budget)
-two cells join it, W_k on two layers 1.147 -> 1.212 and on a lookup 1.157 -> 1.214, and one leaves: W_q under a
-random key bias 0.796 -> 0.831 (now checked against the budget). Each moved about one SE: cells at the budget's edge
-are not resolved at 1,800 seeds.
+-> 0.807 / 0.980 / 0.837; two layers W_q 0.749 -> 0.740. Each moved about one SE: cells at the budget's edge are not
+resolved at 1,800 seeds, so `OPEN_RMS` pins a cell outside the 0.20 budget or within 3 SE of its edge (the budget's
+check would pass a regression of that size there): W_k on two layers 1.147 -> 1.212 and on a lookup 1.157 -> 1.214
+join it, W_q under a random key bias stays pinned (0.796 -> 0.831, 1.3 SE inside the edge), and W_q dense at T = 4
+(0.846, 1.5 SE inside) is newly pinned.
 ## 2026-11-04 — The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share
 
 The abstract interpreter (task 70) reads each tensor's change certificate as a bound on that executed tensor. Two

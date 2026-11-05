@@ -181,7 +181,8 @@ def test_selected_signals_keep_their_scatter_through_an_entrywise_map(index, dat
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     predicted = predict(graph, ADAM, base, {}, 4, 4, data=law).params[("W_in", 0)].law.delta.uses
     signals = np.stack([measure_signals(graph, ADAM, base, {}, batch=4, seq=4, seed=s, data=law,
-                                        derivation=derivation)["W_in"][0] for s in hashed_seeds(600, SELECTION_SEED_BLOCK)])
+                                        derivation=derivation)["W_in"][0]
+                        for s in hashed_seeds(600, SELECTION_SEED_BLOCK)])
     gram = np.einsum("sbth,scuh->sbctu", signals, signals) / signals.shape[-1]
     same = np.eye(4, dtype=bool)
     within, across = gram[:, same].mean(axis=1), gram[:, ~same].mean(axis=1)       # per seed (seed, 4, 4)
@@ -671,12 +672,13 @@ SIGNAL_CASES = {
     "key_bias": ({"mask": "none", "key_bias": True}, ATTENTION_BASE, 4),
 }
 # The approximation budget of the per-entry gradient mean square: an explicit budget, not derived. Inside it (1800 seeds):
-# W_q 0.85 dense at T = 4, 0.96 lookup, 0.83 under a random key bias; W_k 0.98-1.01 and W_v 0.84-0.99 below T = 16
-# (`test_attention_mask_signals`, 10,000 seeds: W_q 0.82 for a window over 8 keys, the slots 0.82-1.00). Shipped values
-# outside it are pinned two-sided instead of passing through the three-standard-error term: the second layer's W_q and
-# W_k and the lookup's W_k (`OPEN_RMS`), and in `test_attention_mask_signals` the cells of its `OPEN_RMS` (0.76-0.80);
-# T = 8 is pinned as a recorded deficit (W_q 0.807). Open: W_q is low (0.74-0.85; dense 0.85 / 0.81 / 0.77 at T = 4 / 8 / 16), W_v
-# falls with T (0.90 / 0.84 / 0.78), W_k is high on correlated operands (1.21).
+# W_q 0.96 lookup; W_k 0.98-1.01 and W_v 0.84-0.99 below T = 16 (`test_attention_mask_signals`, 10,000 seeds: W_q 0.82
+# for a window over 8 keys, the slots 0.82-1.00). A cell outside it, or within three standard errors of its edge (where
+# the budget plus three standard errors would pass a regression of that size), is pinned two-sided (`OPEN_RMS`): the
+# second layer's W_q and W_k, the lookup's W_k, W_q dense at T = 4 (0.85) and under a random key bias (0.83); in
+# `test_attention_mask_signals` the cells of its `OPEN_RMS` (0.76-0.80); T = 8 is pinned as a recorded deficit (W_q
+# 0.807). Open: W_q is low (0.74-0.85; dense 0.85 / 0.81 / 0.77 at T = 4 / 8 / 16), W_v falls with T (0.90 / 0.84 /
+# 0.78), W_k is high on correlated operands (1.21).
 RMS_MODEL_ERROR = 0.20
 
 
@@ -703,8 +705,8 @@ def _predict_case(case, data=None, batch=4, keywords=None):
 
 @functools.cache
 def _executed_passes(data, case, seeds):
-    """Per seed in ``seeds`` of the shipped model, every backward signal (`validate.measure_signals_batched`) at ``data``
-    (None: the i.i.d. target law), as arrays (seed, batch, positions, feature)."""
+    """Per seed in ``seeds`` of the shipped model, every backward signal (`validate.measure_signals_batched`) at
+    ``data`` (None: the i.i.d. target law), as arrays (seed, batch, positions, feature)."""
     from tensor_engine.validate import measure_signals_batched
 
     keywords, base, seq = SIGNAL_CASES[case]
@@ -814,8 +816,10 @@ def test_the_query_gradients_between_sequence_part_is_an_open_finite_width_term(
     assert norms["T4"] > 3 * errors["T4"] and norms["T4_w32"] < norms["T4"] / 3, (norms, errors)
 
 
-# (case, name) -> the engine-over-executed per-entry mean square, outside `RMS_MODEL_ERROR` (open, todo P0.10.3; 1800 seeds)
-OPEN_RMS = {("two_layer", "W_q"): 0.740, ("two_layer", "W_k"): 1.212, ("lookup", "W_k"): 1.214}
+# (case, name) -> the engine-over-executed per-entry mean square, outside `RMS_MODEL_ERROR` or within three standard
+# errors of its edge (open, todo P0.10.3; 1800 seeds)
+OPEN_RMS = {("two_layer", "W_q"): 0.740, ("two_layer", "W_k"): 1.212, ("lookup", "W_k"): 1.214, ("T4", "W_q"): 0.846,
+            ("key_bias", "W_q"): 0.831}
 
 
 def _check_rms(case, name):
@@ -840,8 +844,8 @@ def test_signal_rms_matches_the_executed_backward_signals(case, name):
 @pytest.mark.slow
 @pytest.mark.parametrize("case,name", OPEN_RMS)
 def test_pins_the_open_rms_deficits(case, name):
-    """Pins the open RMS errors on correlated operands (todo P0.10.3), both ways: W_q low and W_k high on a second
-    attention layer, W_k high on a lookup."""
+    """Pins the open RMS errors (todo P0.10.3), both ways: W_q low and W_k high on a second attention layer, W_k high on
+    a lookup, W_q low at the budget's edge (dense T = 4, a random key bias)."""
     _check_rms(case, name)
 
 
@@ -855,9 +859,10 @@ def _rms_ratio(case, name):
 @pytest.mark.slow
 @pytest.mark.parametrize("name,recorded", [("W_q", 0.807), ("W_k", 0.980), ("W_v", 0.837)])
 def test_pins_the_open_t8_rms_deficit(name, recorded):
-    """Pins the open T = 8 RMS deficit (todo P0.10.3): the engine-over-executed per-entry mean square stays at its recorded
-    value within three standard errors, both ways (W_q and W_v low, W_k near 1), so a fix or a further degradation shows.
-    Its own rule: every projection is pinned at its executed ratio at the pool, inside the budget or not (W_k always was)."""
+    """Pins the open T = 8 RMS deficit (todo P0.10.3): the engine-over-executed per-entry mean square stays at its
+    recorded value within three standard errors, both ways (W_q and W_v low, W_k near 1), so a fix or a further
+    degradation shows. Its own rule: every projection is pinned at its executed ratio at the pool, inside the budget or
+    not (W_k always was)."""
     ratio, error = _rms_ratio("T8", name)
     assert abs(ratio - recorded) <= 3 * error, (ratio, error)
 

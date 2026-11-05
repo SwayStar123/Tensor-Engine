@@ -1081,7 +1081,7 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        correlated operands (an independent review's split, not re-measured: the executed dO covariance through the
        transport, score-scale mixing, score kurtosis 7 against the Gaussian 3; most unexplained); W_q's RMS is low and
        W_v's falls with T; cells within ~1 SE of the 0.20 RMS budget (two_layer / lookup W_k pinned at 1.21,
-       key_bias W_q budget-checked at 0.83 since the hashed seeds) are not resolved at 1,800 seeds; unequal powers from an
+       W_q at 0.83-0.85 dense and under a key bias, pinned) are not resolved at 1,800 seeds; unequal powers from an
        upstream attention are read at their mean; plain forward `predict` reads zero positions as Gaussian keys and does
        not centre the score RMS (no per-position energies; position concat weights its parts alike), and `attend_out`
        reads the rows' correlation as their mean cosine, not the covariance ratio its consumers read (causal T = 63,
