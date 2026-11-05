@@ -680,7 +680,11 @@ def seed_slopes(x, seeds, power: int) -> np.ndarray:
 
 def fit(x, seeds, power: int, far: str | None = None) -> Fit:
     """The seeds' slopes' (`seed_slopes`) mean with its standard error; with ``far`` (`far_reach`), over the seeds whose
-    slope is not far out (`FAR`), on either side. NaN standard errors below two seeds."""
+    slope is not far out (`FAR`), on either side. One seed gives both standard errors NaN (`Check.margin` refuses it).
+    A mean of logs, not the log of the seeds' mean value (the estimator before 2026-11-04): Jensen shifts it by minus
+    half the per-seed log variance's slope over the ratios, largest on few-entry quantities. Measured on the conformance
+    suite's fits (re-selection changes apart): |difference| median 0.001, 99th percentile 0.034, above one se in 1.6%;
+    largest hyper_residual depth's `S_pre` parameter gradient (+0.15, 3.4 se) and an L2 case at 3 seeds (+0.32)."""
     slopes = seed_slopes(x, seeds, power)
     raw = float(slopes.mean())
     if len(slopes) < 2:

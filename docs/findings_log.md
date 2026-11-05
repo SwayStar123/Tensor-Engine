@@ -10,7 +10,8 @@ untrimmed mean of every routed run (route, feature_softmax, granularity; `valida
 run's Bonferroni level by a bootstrap-t interval, 20000 resamples, at 268 seeds (its power rule: 214 on route experts /
 Muon). Bootstrap-t over the percentile interval: at 128 seeds and 0.05/61 it fired 0.0013 (MoE law) and 0.0007
 (Gaussian), the percentile 0.0016 and 0.0009. At 268 seeds, nominal 0.05, the band's two edges together: Gaussian
-0.056, MoE law 0.046 (3000 runs each). Power at 0.05/61: 40% of seeds at +2 1.00, 20% at +2 0.47, the measured share
+0.056, MoE law 0.046 (3000 runs each); at 0.05/61 (nominal 0.0008) 0.0007 and 0.0011 (8000 runs). Power at
+0.05/61: 40% of seeds at +2 1.00, 20% at +2 0.47, the measured share
 doubled (+0.34, just beyond the allowance) 0.02. The ten routed runs pass, powered; they add ~24 CPU-minutes.
 
 ## 2026-11-05 — Far seeds trimmed where re-selection is stated
@@ -27,6 +28,9 @@ granularity Muon `moe` / `res` 0.08-0.11 (a re-selection at the threshold). Rout
 SWITCHING deviation stays on the routed change only (Adam, experts: +0.29 trimmed), `moe` / `res` / `ln_f` are
 within the allowance once trimmed. Granularity Muon's `moe` and `res` sit at -0.36 to -0.38 without a re-selection,
 beyond the allowance (`EXPERT_CHANGE`); Adam's routed change, -0.38, is restored as a deviation.
+The mean of per-seed log-slopes replaced the log of the seed-mean value on 2026-11-04; Jensen moves it by half the
+log variance's slope. Over the suite's fits (re-selection changes apart) the two differ by 0.001 median, 0.034 at the
+99th percentile; most, hyper_residual depth's `S_pre` gradient (+0.15, 3.4 se) and an L2 case at 3 seeds (+0.32).
 
 ## 2026-11-05 — The final gain's gradient mean bends its width slope at B T >= 32, n 32
 
