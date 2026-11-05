@@ -8,8 +8,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 The 35 local queue entries are proved in Lean, each against its generated rule, or corrected:
 - `act_offset` (sigmoid, softplus, ...): N0 = 1 is false; a certificate binds only beyond N0_x (x ≡ −M below it gives
   σ(−M)² < 1/8). The lower constants are 4× the queue's by symmetry.
-- Lookup: with a growing vocabulary the honest one-hot certificate (width^-1/2) puts the rule's exponent below
-  E ms(y) ~ N^(2(σ+κ)); sound only for a fixed one-hot size (then it is `linear_fresh_gaussian`).
+- Lookup: a growing one-hot input e_J has ms = 1/V, so its honest certificate (width^-1/2) puts the rule's
+  σ + ξ + κ below E ms(y) ~ N^(2(σ+κ)): the gap is the index encoding's certificate, not LINEAR_LOOKUP; proved for a
+  fixed one-hot size (`linear_fresh_gaussian`), open for a growing one (an index-input certificate).
 - keymask: "exact on the visible set, any law" is false (visible ≡ 0, masked ≡ 1); upper `a·hi` with d ≤ a·od.
 - concat_step: the rule scales part i by N^(k(s_i−t)/2), the change by N^(s_i−t); k = 4, a size-1 part changed by 1
   beside an unchanged size-N part gives 1/(N+1) against the rule's N^-2. Exact at k = 2 or full-size parts.

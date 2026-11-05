@@ -1847,8 +1847,8 @@ bound does not imply non-collapse in probability).
   output's lineage is its weight and its input's norm), so it cannot generate the sources; it bounds them from
   below.
 - Obligations (`KindSound`, `StepKindSound`): 48 stated in Lean (generated from `claims/obligations.py`, notation
-  its `CONVENTIONS`), all proved, 44 local; 61 open in prose (`tools/absint_queue.py`), two of them local (the parts
-  of `concat_step` and `keymask_step` the proofs leave); every other one names the fact no certificate carries
+  its `CONVENTIONS`), all proved, 44 local; 61 open in prose (`tools/absint_queue.py`), one of them local
+  (`concat_step` over more than two parts); every other one names the fact no certificate carries
   (`FACTS`); `FACT_PHRASES` checks only that the labels agree with the hypotheses' wording, not that a conclusion
   follows. Task 72 proved the 35 local queue entries (or corrected them): bias (random / zero init), orthogonal add,
   offset, lerp (random or deterministic weight), concat, depth_push, gain, batched grouped, shortconv, norm (eps
@@ -1869,7 +1869,7 @@ bound does not imply non-collapse in probability).
   (`absint_witness_mlp2`, `_catnorm`, `_attn_prefix`); `absint_step_witness_aligned` (δ x0ᵀ on the all-ones input,
   Θ(1)), `absint_step_witness_hidden` (the same on a random relu input given as a graph input, m4 3/2, a source
   disjoint from the weights'), `absint_step_witness_chain` (the change through a scale node), `absint_step_witness`
-  (independent update), all two-sided; `absint_reduce_witness`; each obligation has its own nondegenerate witness.
+  (independent update), all two-sided; `absint_reduce_witness`; each obligation has its own witness.
   The open queue: `python tools/absint_queue.py <file>`.
 - Open (todo P0.2): the other obligations; kinds proved but in no Lean example graph (most of task 72's: they occur
   only in Python graphs); CatNorm's norm is upper only (concat carries no m4); attend, contract on distinct q, k, and

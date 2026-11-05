@@ -255,16 +255,18 @@ STEP: tuple[Open, ...] = (
           "N0_Δ). Lower under the floor: lo = ℓ^k lo_Δ; else none (relu annihilates a change on its zero side).",
           "ACT_LIPSCHITZ ACT_SOFTPLUS_LIPSCHITZ", needs="as_bound"),
     _step("concat_step_parts", "concat",
-          "More than two parts, or k > 2 with a part of size below t = max s_i (the proved case: two parts, k = 2 "
-          "or the changed part of size t); Ops.concat2 nested at init and at step t.",
-          "Exactly E dmom_k(Δout) = Σ_i (m_i/M) E dmom_k(Δ_i); for k > 2 and s_i < t the rule's scale N^(k(s_i − "
-          "t)/2) is below the exact weight N^(s_i − t) (k = 4, a size-1 part changed by 1 beside an unchanged "
-          "size-N part gives E dmom_4 = 1/(N + 1) against N^(−2)): the rule is unsound there, flag it.",
+          "More than two parts, Ops.concat2 nested at init and at step t, k = 2 or every changed part of size t (the "
+          "proved case is two parts; the n-part case is an induction over the nesting, not done).",
+          "Exactly E dmom_k(Δout) = Σ_i (m_i/M) E dmom_k(Δ_i): hi = Σ_i C_i hi_i/c_t; lo the unchanged-but-one part's "
+          "c_i lo_i/C_t. (For k > 2 and a changed part below t the rule's N^(k(s_i − t)/2) is below the exact "
+          "N^(s_i − t): refuted, not open.)",
           "CONCAT_FORWARD"),
     _step("keymask_step_lower", "keymask",
-          f"{STEP_INPUT}; the visible set V the same at init and at step t; masked entries −inf at both.",
-          "Two-sided (lo_Δ): not derivable from the input's change certificate, which bounds the mean over all "
-          "entries: a change on the masked entries leaves the visible ones unchanged (the upper bound is proved).", "KEYMASK_RESTRICTION"),
+          f"{STEP_INPUT}; the visible set V the same at init and at step t; the change's per-entry moments equal "
+          "on V and off it.",
+          "Two-sided (lo_Δ): E dmom_k over V equals the input's (the upper bound a·hi_Δ is proved; without equal "
+          "per-entry moments a change on the masked entries alone leaves V unchanged).", "KEYMASK_RESTRICTION",
+          needs="per_entry"),
     _step("unfold_step", "unfold",
           f"{STEP_INPUT}; executed as the same fixed sliding-window gather (window w, zero padding a fraction pad "
           "of the output entries) at init and at step t; per-entry moments of the change equal.",
