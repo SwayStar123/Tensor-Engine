@@ -13,6 +13,12 @@ from pathlib import Path
 import pytest
 
 from tests import disk_cache
+from tests.child_process import REPO, child_env, cores
+
+def file_of(nodeid):
+    """The test file of a node id."""
+    return nodeid.split("::", 1)[0]
+
 
 BUILDS: dict[str, str] = {}     # fixture name -> "module:function" that builds (or reads) every entry of the build
 READERS = pytest.StashKey[dict]()   # the xdist controller's readers ({build: node ids}), from its workers
@@ -95,16 +101,16 @@ class Prebuild:
         root.mkdir(parents=True, exist_ok=True)
         log, path = tempfile.mkstemp(prefix="prebuild-", suffix=".log", dir=root)
         self.log = Path(path)
-        script = "import importlib, tests.prebuild_watchdog\n" + "".join(
+        script = "import importlib, tests.prebuild_watchdog\n" + "".join(  # test-select: declared builders
             f"importlib.import_module({module!r}).{function}()\n"
             for module, function in (BUILDS[build].split(":") for build in sorted(builds)))
         group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32"
                  else {"start_new_session": True})
-        workers = max(1, disk_cache.cores() // 2) if alongside else disk_cache.cores()
+        workers = max(1, cores() // 2) if alongside else cores()
         with os.fdopen(log, "wb") as out:
-            self.process = subprocess.Popen(
-                [sys.executable, "-c", script], cwd=disk_cache.REPO, stdin=subprocess.PIPE, stdout=out,
-                stderr=subprocess.STDOUT, env=disk_cache.child_env(DISK_CACHE_ROOT=str(root),
+            self.process = subprocess.Popen(  # test-select: declared builders (edges at each declaration)
+                [sys.executable, "-c", script], cwd=REPO, stdin=subprocess.PIPE, stdout=out,
+                stderr=subprocess.STDOUT, env=child_env(DISK_CACHE_ROOT=str(root),
                                                                    CORPUS_BUILD_WORKERS=str(workers)), **group)
 
     def stop(self) -> None:
@@ -130,8 +136,8 @@ class Prebuild:
         """Every worker's readers (they must agree), kept for `LongestScopeFirst`'s first assignment."""
         found = json.loads(published(self.config, node.workerinput["workerid"]).read_text())
         assert self.config.stash.setdefault(READERS, found) == found, "the workers' collections declare other readers"
-        files = {nodeid.split("::", 1)[0] for nodeids in found.values() for nodeid in nodeids}
-        self.start(found, alongside=any(nodeid.split("::", 1)[0] not in files for nodeid in ids))
+        files = {file_of(nodeid) for nodeids in found.values() for nodeid in nodeids}
+        self.start(found, alongside=any(file_of(nodeid) not in files for nodeid in ids))
 
     @pytest.hookimpl(tryfirst=True)     # a worker publishes before xdist reports its collection
     def pytest_collection_finish(self, session):

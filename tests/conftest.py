@@ -40,7 +40,7 @@ from pathlib import Path
 # An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
 # torch and OpenBLAS read OMP_NUM_THREADS at import, so set it first; the user's own setting wins.
 if "PYTEST_XDIST_WORKER" in os.environ:
-    from tests.disk_cache import cores
+    from tests.child_process import cores
     share = max(1, cores() // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
     os.environ.setdefault("OMP_NUM_THREADS", str(share))
 
@@ -48,7 +48,7 @@ import pytest
 import torch
 
 from tests import cached, disk_cache, prebuild
-from tests.prebuild import READERS, Prebuild, cache_root, shared_build
+from tests.prebuild import READERS, Prebuild, cache_root, file_of, shared_build
 from tests.lean_runner import LEAN_SKIP_REASON
 from tools import test_select
 
@@ -275,7 +275,7 @@ HEAVY_SCOPE = "heavy files"
 
 
 @shared_build("tests.rulecheck_differential_shared:prebuild", ("corpus", "witnesses"))
-def rulecheck_corpus():
+def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the builder it declares)
     """Requested by the tests that read the rulecheck attribute corpus or its encoding witnesses
     (`tests.rulecheck_differential_shared`)."""
 
@@ -323,7 +323,7 @@ class FileTimes:
         self.collected.update(ids)      # the xdist controller collects nothing itself
 
     def pytest_runtest_logreport(self, report):
-        file = report.nodeid.split("::", 1)[0]
+        file = file_of(report.nodeid)
         self.seconds[file] = self.seconds.get(file, 0.0) + report.duration
         self.reported.add(report.nodeid)
         if report.failed:
@@ -465,7 +465,7 @@ def reader_units(readers):
     joined with the unit of any other build one of them reads, so each build is read, and built, in one shard."""
     unit_of: dict = {}
     for build in sorted(readers):
-        files = {nodeid.split("::", 1)[0] for nodeid in readers[build]}
+        files = {file_of(nodeid) for nodeid in readers[build]}
         joined = {build, *(unit_of[file] for file in files if file in unit_of)}
         unit_of = {file: build if unit in joined else unit for file, unit in unit_of.items()}
         unit_of.update(dict.fromkeys(files, build))
@@ -505,14 +505,14 @@ def select_shard(config, items):
     index, count = parse_shard(config.getoption("shard"))
     unsure = sorted(config.pluginmanager.get_plugin("unsure files").files)
     if unsure:
-        raise pytest.UsageError(f"--shard: the collection of {unsure} was skipped or failed, so its readers of a shared "
-                                "build are unknown and the machines may split the suite differently")
+        raise pytest.UsageError(f"--shard: the collection of {unsure} was skipped or failed, so its readers of a "
+                                "shared build are unknown and the machines may split the suite differently")
     suite = set(suite_files())
     unit_of = reader_units(prebuild.readers(items))
     shard_of = assign_shards(shard_units(file_weights(json.loads(FILE_TIMES.read_text()), suite), unit_of), count)
     kept, dropped = [], []
     for item in items:
-        file = item.nodeid.split("::", 1)[0]
+        file = file_of(item.nodeid)
         if file not in suite:
             raise pytest.UsageError(f"--shard only splits tests/test_*.py files, got {file}")
         (kept if shard_of[unit_of.get(file, file)] == index - 1 else dropped).append(item)
@@ -522,7 +522,7 @@ def select_shard(config, items):
 
 def scope_of(nodeid):
     """The xdist work scope of a node id: the file, but one shared scope for the heavy files."""
-    file = nodeid.split("::", 1)[0]
+    file = file_of(nodeid)
     return HEAVY_SCOPE if file in HEAVY else file
 
 
@@ -545,13 +545,13 @@ def pytest_xdist_make_scheduler(config, log):
 
         def _assign_work_unit(self, node):
             if self.weights is None:
-                files = {*suite_files(), *(nodeid.split("::", 1)[0] for nodeid in self.collection)}
+                files = {*suite_files(), *(file_of(nodeid) for nodeid in self.collection)}
                 self.weights = file_weights(json.loads(FILE_TIMES.read_text()), sorted(files))
                 self.last = {scope_of(nodeid) for nodeids in self.config.stash[READERS].values()
                              for nodeid in nodeids}
 
             def seconds(scope):
-                return sum(self.weights[file] for file in {nodeid.split("::", 1)[0]
+                return sum(self.weights[file] for file in {file_of(nodeid)
                                                            for nodeid, done in self.workqueue[scope].items()
                                                            if not done})
             # the readers go last, so the background build (`Prebuild`) overlaps every other scope (a heavy reader
@@ -585,8 +585,8 @@ def pytest_collection_modifyitems(config, items):
         if config.getoption("replicas") == "reduced" and item.get_closest_marker("full_replica"):
             item.add_marker(pytest.mark.skip(reason="full_replica: needs --replicas full"))
     # the files with slow tests first (`--dist loadfile` orders its scopes by file_times.json itself)
-    slow_files = {item.nodeid.split("::", 1)[0] for item in items if item.get_closest_marker("slow")}
-    items.sort(key=lambda item: item.nodeid.split("::", 1)[0] not in slow_files)
+    slow_files = {file_of(item.nodeid) for item in items if item.get_closest_marker("slow")}
+    items.sort(key=lambda item: file_of(item.nodeid) not in slow_files)
 
 
 @contextmanager

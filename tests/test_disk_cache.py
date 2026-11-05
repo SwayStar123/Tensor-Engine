@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests import disk_cache
+from tests.child_process import child_env
 from tests import rulecheck_differential_shared as shared
 
 
@@ -163,7 +164,7 @@ def test_a_stray_distribution_on_one_process_path_leaves_the_key_and_a_source_by
         (stray / info).write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 9.9\n")
 
     def key(cwd):
-        done = subprocess.run([sys.executable, "-c", KEY_OF, str(source)], cwd=cwd, env=disk_cache.child_env(),
+        done = subprocess.run([sys.executable, "-c", KEY_OF, str(source)], cwd=cwd, env=child_env(),
                               capture_output=True, text=True, check=True)
         return done.stdout.strip().split(maxsplit=1)
 
@@ -224,7 +225,7 @@ def test_the_controller_fixes_one_source_key_that_its_processes_read(monkeypatch
     assert os.environ["DISK_CACHE_SOURCE_KEY"] == disk_cache.build_key(disk_cache.default_sources())
     monkeypatch.setenv("DISK_CACHE_SOURCE_KEY", "fixed")
     read = subprocess.run([sys.executable, "-c", "from tests import disk_cache; print(disk_cache.source_key())"],
-                          cwd=disk_cache.REPO, env=disk_cache.child_env(), capture_output=True, text=True, check=True)
+                          cwd=disk_cache.REPO, env=child_env(), capture_output=True, text=True, check=True)
     assert read.stdout.strip() == "fixed"
 
 

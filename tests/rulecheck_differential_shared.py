@@ -71,6 +71,7 @@ from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
 from tests import disk_cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
+from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
@@ -2663,7 +2664,7 @@ def _build_corpus_payloads(graphs=None, builtin: bool = True, workers: int | Non
     build runs of ``per_task`` and the results merge in order."""
     count = len(_units(graphs, builtin))
     runs = [(lo, min(lo + per_task, count)) for lo in range(0, count, per_task)]
-    workers = min(workers or int(os.environ.get("CORPUS_BUILD_WORKERS", disk_cache.cores())), len(runs))
+    workers = min(workers or int(os.environ.get("CORPUS_BUILD_WORKERS", cores())), len(runs))
     if workers <= 1:
         results = [_corpus_task(graphs, builtin, lo, hi) for lo, hi in runs]
     else:

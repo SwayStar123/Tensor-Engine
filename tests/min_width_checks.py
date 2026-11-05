@@ -1,11 +1,9 @@
 """Helpers of the minimum-width tests: the residual MLP, its executed draws and the binomial detector."""
 import functools
 import json
-import os
 import subprocess
 import sys
 from fractions import Fraction
-from pathlib import Path
 
 import numpy as np
 import torch
@@ -16,8 +14,8 @@ from tensor_engine.claims.rates import RESIDUAL_INIT_WINDOW
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.torch_model import GraphModel, Shape
+from tests.child_process import REPO, child_env
 
-ROOT = Path(__file__).resolve().parent.parent
 ALPHA = 1e-3                                                  # level of every binomial test below
 TOKENS = {1: torch.tensor([[3]]), 3: torch.tensor([[1, 4, 6]])}
 
@@ -73,9 +71,9 @@ def executed_in_child(name, depth, act, widths, seeds):
     """`executed_residual_rms` of seeds 0..seeds-1 at each width, run in a child process whose glibc heap serves the
     freed 9-36 M entry matrices again instead of faulting fresh pages in (half the run time; the settings are the
     child's alone, and other allocators ignore them)."""
-    env = {**os.environ, "MALLOC_MMAP_MAX_": "0", "MALLOC_TRIM_THRESHOLD_": str(2**31 - 1), "PYTHONPATH": str(ROOT)}
+    env = child_env(MALLOC_MMAP_MAX_="0", MALLOC_TRIM_THRESHOLD_=str(2**31 - 1))
     done = subprocess.run([sys.executable, "-m", "tests.min_width_checks", name, str(depth), act, str(seeds),
-                           *map(str, widths)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=3600)
+                           *map(str, widths)], cwd=REPO, env=env, capture_output=True, text=True, timeout=3600)
     assert done.returncode == 0, done.stderr
     return {int(width): np.array(values) for width, values in json.loads(done.stdout).items()}
 
