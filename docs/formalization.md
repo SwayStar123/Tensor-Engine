@@ -1846,22 +1846,22 @@ is stated below the threshold; an expectation only: a lower bound does not imply
   which the engine names by the updates they build. The lineage is a correlation record, not measurability (a linear
   output's lineage is its weight and its input's norm), so it cannot generate the sources; it bounds them from
   below.
-- Obligations (`KindSound`, `StepKindSound`): 48 stated in Lean (generated from `claims/obligations.py`, notation
-  its `CONVENTIONS`), all proved, 44 local; 61 open in prose (`tools/absint_queue.py`), one of them local
-  (`concat_step` over more than two parts); every other one names the fact no certificate carries
+- Obligations (`KindSound`, `StepKindSound`): 49 stated in Lean (generated from `claims/obligations.py`, notation
+  its `CONVENTIONS`), all proved, 46 local; 60 open in prose (`tools/absint_queue.py`), none local; every one names the fact no certificate carries
   (`FACTS`); `FACT_PHRASES` checks only that the labels agree with the hypotheses' wording, not that a conclusion
   follows. Task 72 proved the 35 local queue entries (or corrected them): bias (random / zero init), orthogonal add,
   offset, lerp (random or deterministic weight), concat, depth_push, gain, batched grouped, shortconv, norm (eps
-  dominated), the convex reads attend / pool / depth_read (any sub-probability weights; no Ops op), sinkhorn
+  dominated), softmax at fixed keys (rows carried in the certificate's law, `Law.rows`), the convex reads attend (rows read from that law) / pool / depth_read (any sub-probability weights; no Ops op), sinkhorn
   (lo 1/(4n²) from column sums), expand, rope, keymask (upper, a fixed visible set), zero, zero-init linear,
   spatial_transform, act on gelu_tanh / hardswish / sin / relu6 (`ActMoments`) and on the fns nonzero at 0
   (`act_offset`), mul and contract (upper, `√(M_a M_b)`); at step t expand, zero, rope, keymask, spatial_transform,
-  concat (two parts), gain, lerp, shortconv (upper, order 2 from order-4 moments), each built on its kind's init
+  concat (n parts; concat carries the parts' m4 / gmix), gain, lerp, shortconv (upper, order 2 from order-4 moments), each built on its kind's init
   precondition with one exec shared by both. A node may name a fact its inputs lack (`Node.missingFact`, the init
   analog of `StepNode.missing`): UNKNOWN, e.g. mul and contract without an effective m4. Corrections (findings
   2026-11-05 "Task 72"): `act_offset` holds beyond N0_x, not N0 = 1; a lookup is `linear_fresh_gaussian` with a
   fixed one-hot size (a growing vocabulary breaks it); keymask is upper only; concat_step's rule scaling is exact
-  only at k = 2 or full-size parts; mul / contract are unsound without the m4 gate.
+  only at k = 2 or full-size parts; mul / contract are unsound without the m4 gate; causal softmax over growing keys has ms ≥ H_T/T², a log above
+  the rule's T⁻², so no certificate of polynomial scale holds (the exponent is right).
 - Witnesses: `absint_witness` (7 nodes: Gaussian linear → relu, plus a quarter copy → a two-sided add → scale → a
   second Gaussian linear on the random sum → tanh; every node's precondition its kind's local one, tanh's lower
   constant 1/11258 from W_h2's propagated gmix 1875/4; nonzero exponents); on the engine's example graphs the whole
@@ -1873,8 +1873,9 @@ is stated below the threshold; an expectation only: a lower bound does not imply
   (independent update), all two-sided; `absint_reduce_witness`; each obligation has its own witness.
   The open queue: `python tools/absint_queue.py <file>`.
 - Open (todo P0.2): the other obligations; keymask is proved but in no Lean example graph (its scores are a contract
-  on distinct q, k); CatNorm's norm is upper only (concat carries no m4); attend, contract on distinct q, k, and
-  everything after a softmax wait on softmax's obligation; position independence (positions are implicit in the IR);
+  on distinct q, k: `contract_gaussian_moment`, a joint law of overlapping operands), which also blocks every
+  attention graph past its scores; a norm carries no law, so mul after a pre-norm is UNKNOWN; softmax over growing
+  keys (upper side `as_bound`; causal: a log factor); position independence (positions are implicit in the IR);
   modelling non-parameter draws as sources; a change certificate carries no law or sources; an aligned update over
   inputs that differ from x0 (lower bound); a changed input through a live linear op; order lowering;
   variant-dependent `stated` overrides; depth_stack's and depth_push's step rules are the uniformly-read share, not

@@ -19,6 +19,9 @@ The 35 local queue entries are proved in Lean, each against its generated rule, 
 - sinkhorn: lower 1/(4n²) for every draw when 2 eps (n + eps) ≤ 1 (column sums ≥ 1/2), against the queue's
   e^(−16 H)-sized Markov constant.
 - relu6 / sin: m(T) positive for every T (no T < 12 / T < 1 restriction).
+- Causal softmax over T growing keys: row q has Σ_j p_j² ≥ 1/(q+1) for any scores, so ms(P) ≥ H_T/T², log T above
+  the rule's T⁻²: the exponent is right, but no certificate of polynomial scale holds (a log factor the exponent
+  calculus drops). Fixed keys: two-sided [1/CK², 1/cK] from structure alone.
 
 ## 2026-11-05 — The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence
 

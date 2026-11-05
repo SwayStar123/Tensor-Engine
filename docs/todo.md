@@ -128,10 +128,11 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        check it against the "no per-group constant estimation" rule;
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
      pretrained derivation on the adapter stack and a case where an override changes a rule;
-   - composition theorem (tasks 70–72, `docs/formalization.md`): 61 open obligations in prose (`python
-     tools/absint_queue.py <file>`), one local leftover (concat_step over > 2 parts); a growing one-hot lookup (an index-input certificate);
-     the others need a fact no certificate carries (`FACTS`); softmax's obligation unlocks attend and the rest of
-     the attention graphs' witnesses; a concat law map (m4) makes CatNorm's norm two-sided; position independence: positions are implicit in the IR (`graph.py`), so neither the lineage nor the
+   - composition theorem (tasks 70–72, `docs/formalization.md`): 60 open obligations in prose (`python
+     tools/absint_queue.py <file>`), none local; each needs a fact no certificate carries (`FACTS`); next:
+     `contract_gaussian_moment` (scores of distinct q, k: a joint law) unlocks keymask / softmax / attend on every
+     attention graph; a norm law (m4) unlocks mul after a pre-norm; a growing one-hot lookup (an index-input
+     certificate); causal softmax over growing keys (a log factor, findings 2026-11-05 "Task 72"); position independence: positions are implicit in the IR (`graph.py`), so neither the lineage nor the
      sources can name one. Design: per-position-iid graph inputs declared (INDEPENDENT_POSITIONS becomes an input
      property); lineage pieces gain a position region (own: position p reads p; attend, pool, position_reduce,
      shortconv, delta_rule spread over positions), one rule per primitive (≈40); sources become (name, position)
