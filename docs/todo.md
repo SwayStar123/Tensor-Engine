@@ -105,13 +105,17 @@ Missing preconditions (rule should refuse or state):
   k = 2 (20% of members empty). Fix: `BALANCED_EXPOSURE` (route.py) states P·k/N ≳ 1.
 - **A8 binding clip.** Case: optim chain `sgd_clipped`, residual −0.75 along B. Fix: `UPDATE_CLIPPING`
   (update_norms.py:191) takes a base RMS / d and refuses where the clip binds on a non-normalised inner.
+- **A13 early SGD steps at init gradient scale.** Case: seed 1 of `results/fuzz/arch2` under SGD, `W4` delta X ≈ −0.6
+  at widths 4..64, unchanged with a fixed batch, gone under `gradient_scale="init"`. The default TRAINING scale
+  (assumptions.py:735) sizes SGD's lr from the LLN gradient; "sgd sized by its largest gradient" (calculus.py:654)
+  states only the opposite case. Fix: state the early-step regime (or derive the onset of alignment) for SGD.
 - **A9 `mean_noise_ratio` reading.** Case: optim "input reading": absolute reading gives −2, base-relative −3/2,
   near the crossover −1.86. Fix: document the reading (sde.py:237-257) and state the log relaxation factor outside
   `regime_change`.
 
 Validator / diagnostics bugs (no shipped coefficient changes):
-- **V1 dropout masks.** Case: any dropout graph, depth axis, α = 1 / nGPT: ~160 spurious `delta` rows. Fix:
-  `validate.measure` shares masks across the step (validate.py:326-334); add a dropout conformance case.
+- **V1 dropout masks: fixed** (`validate.measure` / `measure_first_step` restore the pre-forward RNG state;
+  tests/test_validate_dropout.py). Open: a dropout conformance case.
 - **V2 masked zeros.** Case: keymask -> softmax along seq: forward −0.51 vs engine 0. Fix: `_rms` over visible keys
   (validate.py:319).
 - **V3 TP feature_reduce.** Case: mean gives 0 (measured −0.41…−0.51), sum gives −1 (measured −0.48). Fix:
@@ -122,12 +126,21 @@ Validator / diagnostics bugs (no shipped coefficient changes):
   the rank assumptions of the engine derivation and the TP limit match; `tp_check` stops deriving at rank "full".
 
 Open:
-- **(a) False-alarm rate on random graphs.** <<LEAD: status pending>>
-- **(b) Seq-axis calibration.** <<LEAD: status pending>>
+- **(a) False-alarm rate on random graphs.** Measured on TP-agree width rows: 12/31 runs fire (CP [0.22, 0.58]), not
+  at the stated level. Causes: finite-size bias at fuzz base widths 2–16 (fires 27 → 17 at 4× widths; Adam / Muon
+  mostly vanish) and A13 for SGD. Missing: the rate at base widths matched to the calibration set (32–64), SGD rows out
+  of the null until A13 is resolved, and TP at settings fine enough that its step-0 rows agree.
+- **(b) Seq-axis calibration.** No conformance case declares a sequence axis; on four seq graphs param / delta sit at
+  ≈ −½ and grad at ≈ +¼ (incoherent position sums of random-target data at init). Missing: seq conformance cases whose
+  data makes position sums coherent (or a stated init-scale reading along seq), then a per-axis band.
+- **(d) Common random numbers.** Sharing every seed's data across widths cuts the per-seed slope SD ~8%; needs
+  `validate.measure` to draw data from a width-independent generator.
 - **(c) Theory gaps.** Q1: fixed-filter sign / polar batch rule (A10; measured Lion B^+0.48, K^-0.57, Muon B^+0.51,
   K^-0.56; engine Undetermined). Q2: depth read with a zero-init query (A11; Δu ∝ L^+0.8…1.0; engine reads the read's
-  scale as Θ(1)). Statements: `results/fuzz/REPORT.md`.
-- **Fuzzer power.** 87% of verdicts unresolved at 12 seeds; 24 seeds give about 0.58 resolved.
+  scale as Θ(1)); the α = 1 stream delta decay along depth (−0.35…−0.5, listed in test_transformer_depth).
+  Statements: `results/fuzz/REPORT.md`.
+- **Fuzzer power.** Held-out resolved 0.935, sweep 0.68; ±¼ recovered 168/171. Below ¼ untested. 143 of ~660 shrinks
+  ran.
 
 ## P0 — generality and verification (in progress)
 

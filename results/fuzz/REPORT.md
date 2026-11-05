@@ -1,85 +1,185 @@
 # Theory fuzzer: where the engine's rules disagree with the executed network (task 69)
 
-The fuzzer lives in `experiments/fuzz/`:
-- `graphs`: random recipes over every primitive kind;
-- `shrink`: ddmin;
-- `gate`: the calibrated slope gate;
-- `mutants`: planted rule errors;
-- `tp_check`: the TP-limit adapter;
-- `optim`: the optimizer-chain fuzzer;
-- `run`: the sweep driver.
+The fuzzer lives in `experiments/fuzz/`, one concept per module:
 
-It validates and is never an input: nothing here feeds an engine constant or exponent. Bugs are listed, not fixed.
-Raw outputs are gitignored under `results/fuzz/{arch,gate,optim,graphs}`. The one exception is the sweep summary
-`results/fuzz/arch/summary_v1_shrinks.txt`, committed with this report: every mismatch group, its first-pass
-shrink (4-field keys) and its minimal recipe. Reproduce with:
-- `python -m experiments.fuzz.run run --seeds 0:40 --optimizers sgd,adam,muon,lion --out results/fuzz/arch`, then
-  `summarize`;
-- `python -m experiments.fuzz.optim ...`;
+| Module | Concept |
+|---|---|
+| `graphs` | random recipes over every primitive kind |
+| `shrink` | ddmin, for recipes and chains |
+| `gate` | the calibrated slope gate |
+| `mutants` | planted rule errors |
+| `tp_check` | the TP-limit adapter |
+| `run` | the architecture sweep driver |
+| `chains` | random optimizer chains |
+| `quadratic` | the frozen-quadratic setting |
+| `optimum` | the optimal-lr estimator and comparison |
+| `closed_form` | exact heavy-ball references |
+| `calibration` | bands and held-out rates |
+| `optim` | the optimizer sweep and CLI |
+
+It validates and is never an input: nothing here feeds an engine constant or exponent. Engine bugs are listed, not fixed.
+The one fix here is to validation code: `validate.measure` / `measure_first_step` redrew dropout masks after the step (V1).
+
+Raw outputs are gitignored under `results/fuzz/`. Committed with this report:
+- `arch/summary_v1_shrinks.txt`: the first sweep at the old gate;
+- `arch2/summary.txt`: the re-sweep at the current gate, with findings at the coarse key, per-seed clusters and every
+  7-key group with its shrink.
+
+Reproduce with:
+- `python -m experiments.fuzz.run run --seeds 0:40 --optimizers sgd,adam,muon,lion --out DIR`, then `summarize`;
+- `python -m experiments.fuzz.optim {fuzz,cases,power,calibrate,held-out}`;
 - `python -m experiments.fuzz.mutants`.
 
 ## What ran
 
-**Architecture sweep:** 40 recipe seeds × SGD/Adam/Muon/Lion, along width (33 runs per optimizer), depth (24) and seq (8).
-- All 42 primitive kinds (`KINDS`) were covered. The TP limit lacks only `score_bias`.
+**Architecture sweep** (`arch2`, current gate): 40 recipe seeds × SGD/Adam/Muon/Lion, along width (33 runs per
+optimizer), depth (24) and seq (8).
+- All 42 primitive kinds (`KINDS`) and every activation in `ACTIVATIONS` are covered. Both are asserted by set equality
+  on the built ops.
 - 33 of 40 recipes derive under all four optimizers. The 7 others are refused loudly (B1).
 - Verdicts:
 
   | | agree | mismatch | unresolved | unobservable |
   |---|---|---|---|---|
-  | calibrated axes | 3521 | 288 | 30959 | 908 |
-  | seq (not calibrated) | 593 | 67 | 2836 | 64 |
+  | calibrated axes | 18103 | 2850 | 10319 | 844 |
+  | seq (not calibrated) | 2197 | 502 | 797 | 64 |
 
-- 123 mismatch groups. Every multi-seed group, and every single-seed group of the quantities below, was triaged by
-  hand on its minimal recipe. The remaining single-seed groups are **unclassified**; they are listed in the committed
-  summary file.
+  The resolved fraction is 0.68; the first sweep at the old gate (`arch/`) had 0.11.
+- 664 fine mismatch groups merge into 25 findings at the coarse key (quantity, sign, axis). The 143 most frequent fine
+  groups were shrunk, stopped by budget; the single-occurrence tail is listed unshrunk.
+- Every finding is triaged below or attributed to a cause listed below (finite-size bias, A13, A11, seq).
 
-**TP limit (width):** 27 recipe × optimizer runs ran, 39 were rejected or skipped by the cost cap, and 42 were not
-applicable. Lion has no limit rule, and score_bias has none either.
+**TP limit (width only):** run where a limit rule exists. Lion and `score_bias` have none, and attention-heavy recipes
+are capped at 120 s per run.
 
 **Optimizer sweep:**
-- Random chains from `executed_transforms()` and their nested and composed classes (coverage asserted by set equality).
+- Random chains drawn from `executed_transforms()` and their nested and composed classes; coverage is asserted by set
+  equality.
 - About 25% of constructions are refused loudly.
 - The shipped `EngineOptimizer` runs on frozen quadratics across B and K.
 
+**Generality.**
+- No primitive kind or optimizer is skipped or special-cased by name. The `kind ==` branches in `graphs.py` choose
+  between a motif's own variants.
+- The construction table (motifs) is fuzzer data, but the registry gates coverage: a new primitive fails
+  `test_sweep_covers_every_kind_and_activation` until it is reachable.
+- Deriving the motifs from the registry would need a per-primitive fuzz hook, a base-class hook growth CLAUDE.md warns
+  against.
+
 ## Calibration (item 4)
 
-**Architecture gate** (`gate.CALIBRATED`, band 0.15, α = 0.05 per run, Bonferroni over the run's quantities):
-- **Statistic:** a per-seed X that Richardson-extrapolates the last two ratio pairs, assuming 1/size finite-size decay.
-  Under size^-1/2 decay it keeps 2/3 of the last pair's deviation (`gate.residual`).
-- **Band selection:** the empirical 95% quantile of run excess on the calibration half of the primitives' conformance
-  cases (stratified split, documented `expected` deviations removed, no run dropped).
-  - The null is "conformance cases that pass the repo's tests", not random graphs.
-- **Scope:** the rates in this list are measured on conformance cases. The random-graph false-positive rate is not
-  measured: the sweep's mismatches mix real findings with artefacts (V1, V2, V7).
-- **Calibration half:** 1/25 runs fire, CP [0.001, 0.204]. The one run is grouped/HyperP, finding A1.
-- **Held-out half, fresh seeds 12–23:** 0/22 runs fire, CP [0, 0.154]; 0/10 kinds, CP [0, 0.308].
-- **Resolved fraction:** 0.34 on the held-out conformance runs (agree or mismatch). In the sweep it is 0.11, at
-  smaller base sizes. At 24 seeds it would be about 0.58 (2× the cost).
-- **Power** (recovered = a fire at the mutant's footprint):
+### Architecture gate (`gate.CALIBRATED`)
 
-  | Planted offset | Recovered / observable | CI |
-  |---|---|---|
-  | ±1/2 | 158/171 | [0.874, 0.959] |
-  | ±1/4 | 105/171 | [0.537, 0.687] |
+**Estimator.**
+- Per seed, the least-squares log-log slope over ratios 1, 2, 4, 8, 16 minus the engine's slope, paired within the
+  seed. One model and batch are drawn per seed and ratio.
+- The seed mean is judged with a Student-t interval.
+- Finite-size bias is handled by the 16× span rather than by a bias model. Every alternative gave a wider band on the
+  calibration half (`compare_cal`):
 
-  - At ±1/2 a further 21 mutants are refused by the engine and 6 are absorbed exactly.
-  - Detection limit about 1/4. Most misses are attention backward/delta mutants, whose quantities are unresolved.
-- **Seq axis:** not calibrated. Its fires are flagged as such.
+  | Alternative | Band |
+  |---|---|
+  | size-weighted fits | 0.19–0.30 |
+  | 3-point tail | 0.25–0.31 |
+  | Richardson extrapolation (the previous statistic) | 0.52 |
+  | fitted 1/n or 1/√n terms | 0.30–0.64 |
 
-**Optimizer gate** (`optim`):
+**Adaptive seeds.**
+- Looks at 8, 16 and 24 seeds. A run stops at the first look with no unresolved quantity.
+- Bonferroni runs over the run's quantities × all three looks, so the level holds under any stopping rule.
+- `gate.excess` is the exact least non-firing band of that sequential procedure (tested).
+
+**Common random numbers across widths are only partial.**
+- Seeds are shared per ratio, but the data streams diverge with tensor sizes.
+- Fully shared data cut the per-seed slope SD by about 8% (3 runs). It needs a `validate.measure` change; the diff is
+  recorded in todo and not adopted here.
+
+**Band 0.19: what it is calibrated on.**
+- **Set:** `calibrate()` over all 25 runs of `split()[0]`. This is the predefined, stratified calibration half of the
+  primitives' conformance cases (11 kinds), with documented `expected` deviations removed and no run excluded.
+- **Seeds:** 0–23.
+- **Statistic:** the sequential `excess`.
+- **Quantile:** the empirical 95% quantile, i.e. the 24th of 25 excesses: 0.184 (feature_softmax/experts/muon), rounded
+  up to 0.19.
+- **The run above it:** grouped/width/HyperP at 0.361, finding A1.
+
+**History of the band.**
+- The first gate's 0.12 dropped that run because the gate fired on it, which is circular.
+- 0.15 was the same quantile with it kept, at the old Richardson statistic, 12 seeds and ratios to 8.
+- 0.19 is the current estimator's.
+
+**Error rates.** These are on conformance cases; the random-graph rate is in the next subsection.
+
+| Measure | Result |
+|---|---|
+| Calibration half | 1/25 runs fire (A1) |
+| Held-out half, fresh seeds 24+, runs | 1/22 fire, CP [0.001, 0.228] |
+| Held-out half, kinds | 1/10, CP [0.003, 0.445] |
+| Held-out resolved fraction | 0.935 (1005 agree, 1 mismatch, 70 unresolved, 21 unobservable) |
+
+The one held-out fire is route/experts/muon `delta gate`, X −0.21 ± 0.02: finding A7.
+
+**Power** (recovered = a fire at the mutant's footprint):
+
+| Planted offset | Recovered / observable | CI |
+|---|---|---|
+| ±1/2 | 171/171 | [0.979, 1] |
+| ±1/4 | 168/171 | [0.950, 0.996] |
+
+- At both offsets 21 mutants are refused by the engine and 6 are absorbed exactly; none fired elsewhere.
+- The previous gate had 158/171 at ±1/2 and 105/171 at ±1/4.
+- Detection limit: ¼.
+
+### Random-graph false-alarm rate: not at the stated level; the gate is not calibrated on random graphs
+
+**Null:** width rows of fuzz graphs where the TP limit independently agrees with the engine.
+
+**Rate (33 seeds):**
+
+| Unit | Fired / total | CP |
+|---|---|---|
+| Runs | 12/31 | [0.22, 0.58] |
+| Rows | 54/2219 | [0.018, 0.032] |
+
+51/54 of the fired rows are negative `delta` rows. They have two causes.
+
+- **Finite-size bias at the fuzz's base widths** (2–16, batch 2, against 32–64 in the calibration set):
+  - 48/54 fired rows decay toward the engine across the ratios;
+  - re-measured at ratios 4–64, TP-agree fires fall from 27 to 17;
+  - Adam and Muon fires mostly vanish (seed 11 Adam 4 → 0, seed 22 Muon 8 → 3).
+- **SGD's gradient scale (A13):** SGD fires persist at 4× widths (X ≈ −0.6).
+  - A fixed batch (TP's data law) leaves them unchanged (4 → 4, 6 → 6).
+  - The engine's own init-gradient-scale derivation removes them (4 → 0, 6 → 1).
+  - TP's step-0 rows on these graphs also read the init gradient as r^-1/2, so their step-1 "agree" is not a clean
+    null.
+
+**Missing piece** (todo): the rate on random graphs at base widths matched to the calibration set, with SGD rows
+excluded from the null until A13 is resolved.
+
+### Seq axis: not calibrated
+
+- No conformance case declares a sequence axis, so there is no predefined calibration set.
+- A probe on four seq graphs (24 seeds, ratios 1–16) shows systematic deviations, not noise:
+  - param / delta rows at about −½;
+  - grad rows at about +¼.
+- This is the incoherent position sums of random-target data at init, against the engine's coherent-sum (training)
+  reading.
+- A band fitted to it would absorb a systematic ½. Seq verdicts therefore carry `[uncalibrated axis]`.
+- **Missing piece** (todo): seq-axis conformance cases whose data makes position sums coherent.
+
+### Optimizer gate
+
 - **Band:** 0.060 at K0 = 32 and 0.0098 at K0 = 128. It is the largest exact (closed-form heavy-ball) residual on the
-  calibration quadratics, finite-size plus grid bias.
+  calibration quadratics: finite-size plus grid bias.
 - **SD inflation:** 1.55, selected on calibration data.
 - **Held-out:** FPR 0/96 comparisons, CP [0, 0.038]; CI coverage 191/192.
-- **Power** (planted offsets 0.05 / 0.1 / 0.2 / 0.5):
+- **Sweeps:** Holm at 0.05.
+- **Power:**
 
   | Optimizer | 0.05 | 0.1 | 0.2 | 0.5 |
   |---|---|---|---|---|
   | SGD | 4/8 | 6–7/8 | 8/8 | 8/8 |
   | Adam | 0/8 | 3/8 | 8/8 | 8/8 |
-
-- **Sweeps:** Holm at 0.05.
 
 ## Findings, ranked by real-world use affected
 
@@ -102,6 +202,7 @@ Class: **bug** = engine bug (follow-up PR); **pre** = missing precondition (the 
 | A10 | gap | Fixed-memory Lion and Muon are Undetermined in the engine, but measure the clean (B/D)^1/2 that fixed-β Adam derives. Lion: B^+0.48, K^-0.57. Muon (μ = 0.5): B^+0.51, K^-0.56. | optim named cases | No stationary response for sign / polar after a fixed filter (calculus.py:938-972, sde.py:612-615) | Batch / duration transfer for default (fixed-memory) Muon and for Lion. **Q1.** |
 | A11 | gap | AttnRes: with a zero-init query the read's change grows with depth: `ln` +0.8…+1.3, W +0.77…+1.24 (48 seeds, all four 12-seed blocks agree). Matches the open AttnRes deviation (findings 2026-10-11). | depth_stack + zero-init depth_read + concat (seed 9) | The read starts as a mean of uncorrelated sources, scale L^-1/2. The engine reads its trained scale as Θ(1). | Attention-residual / depth-read stacks. **Q2.** |
 | A12 | bug | Dead branch ending in a norm: KeyError in `solve._unattained_divisors`. | an unread `norm(linear(x))` next to `loss(linear(x))` | `ctx.divided` is collected over dead ops, and solve.py:558 reads `d.params[owner]` | Unused heads with a norm (MTP, pooler, projection + l2) on the library path |
+| A13 | pre | Under SGD the default (training) gradient scale sizes the lr from the LLN gradient. In the first steps the gradient is still CLT-scale, so early `delta` sits n^-1/2 below the maximal update (X ≈ −0.6; persists at 4× widths and with a fixed batch; removed by `gradient_scale="init"`). | seed 1 recipe (`arch2/summary.txt`), `W4` delta | `Assumptions.gradient_scale` defaults to TRAINING (assumptions.py:735); "sgd sized by its largest gradient" (calculus.py:654) states only the opposite direction, so no stated assumption covers early SGD steps. | Early-training SGD on any graph; the random-graph null |
 
 B1. Refusal families:
 - **`act_bounded_forward`:** hardswish, relu6.
@@ -120,7 +221,7 @@ hardswish / relu6 lower bound is a small missing claim.
 
 | # | Class | Finding | Root cause |
 |---|---|---|---|
-| V1 | art (validator bug) | The depth-axis `delta` group, about 160 rows (engine 0, measured ≈ −0.6 under α = 1 / nGPT), is dropout noise. It disappears with shared masks. | `validate.measure` draws fresh dropout masks for the after-step forward (validate.py:326-334). `dropout` has no conformance case, so nothing caught it. |
+| V1 | bug, **fixed here** | The depth-axis `delta` group, about 160 rows (engine 0, measured ≈ −0.6 under α = 1 / nGPT), was dropout noise. Minimal repro: `input → linear(width) → dropout → linear → loss`, `validate.measure(..., base_lr=0.0, ratios=(1, 2, 4))`. Before the fix `delta` at the dropout ops is 0.36 with lr = 0; after it, every `delta` is exactly 0 (`tests/test_validate_dropout.py`). In arch2 the dropout seeds' depth groups vanished (seed 22: none left; seed 21: 1 row). | `validate.measure` and `measure_first_step` redrew the masks for the after-step forward. They now restore the pre-forward RNG state. `dropout` has no conformance case, so nothing caught it. |
 | V2 | art (validator convention) | keymask → softmax along seq: forward −0.51 vs engine 0. Over the visible keys it is −0.02. | `validate._rms` averages over masked exact zeros (validate.py:319). |
 | V3 | bug (TP calculator) | TP `feature_reduce` gives 0 for the mean (engine −½, measured −0.41…−0.51) and −1 for the sum (measured −0.48). | feature_reduce.py:193-194 maps through the sample coordinates without the count factor or the zero-mean fluctuation. |
 | V4 | bug (onset) | On a 1-layer transformer, TP is smaller at step 1 only for `delta scores0/probs0` (n^-1/2 vs onset's r^0); it agrees from step 2. | onset.py:393 reads the propagated Δq as aligned with k; it is the n^-3/2-update step. |
@@ -129,7 +230,7 @@ hardswish / relu6 lower bound is a small missing claim.
 | V7 | art (gate) | Readout `delta` at step 3 along width (documented "head approaches its limit from below"), and one noisy non-monotone attend group (seed 7). | The bias is not 1/size. The fuzzer flags it; the test lists already document it. |
 | V8 | pre (data law) | Attention output along seq (seed 39): `value_independence` is violated by 16 one-hot tokens over 64 positions. | Already stated in `Assumptions`; the fuzzer's data violates it. |
 
-### Pro-answer claims (`origin/pro-answers`; unverified until formalised; not yet recorded in `tests/references.py`)
+### Pro-answer claims (`origin/pro-answers`; unverified until formalised; recorded in `tests/references.py` `PRO_ANSWER_CLAIMS`)
 
 | Claim | Engine | Measured | Verdict |
 |---|---|---|---|
@@ -185,16 +286,29 @@ Already closed-form (follow-ups, not questions):
    in HyperP-family presets.
 5. **A6.** Apply scale invariance to dimensionless gains before a norm (zero gradient, so no lr / wd).
 6. **A12.** Restrict divisors to the loss's ancestors.
-7. **V1, V2 (validate).** Shared dropout masks across the step; RMS over visible keys; add a dropout conformance case.
+7. **V2 (validate).** RMS over visible keys; add a dropout conformance case (V1 is fixed here).
+10. **A13.** State (or derive) the early-step gradient scale for SGD; until then exclude SGD from the random-graph null.
 8. **V3, V4, V5 (tp / onset).** The feature_reduce limit; onset's grown vs propagated change; rank-assumption check
    in compare.
 9. **A7, A8.** State P·k/N ≳ 1 on the experts axis; take a base RMS / d input and refuse where the clip binds.
 
+## Arch2 findings not listed above
+
+- **('delta', +, depth) ×947, ('grad', +, depth) ×224, ('param', +, depth) ×164:** seeds 3, 4, 8, 9, 10, 12, 20, 26,
+  27, 34. Every minimal recipe is a depth_stack with a zero-init depth_read, which is A11 (Q2).
+- **('delta', −, width) ×1245:** 26 seeds, all four optimizers.
+  - For Adam, Muon and Lion it is finite-size bias at the fuzz's base widths (see the random-graph rate above).
+  - For SGD it is A13.
+  - The readout cases are the documented "head approaches its limit from below" (V7).
+- **seq groups:** the uncalibrated seq systematic (incoherent position sums at init), plus A2 and V2 inside them.
+- **('delta', −, depth) ×76:** seeds 0, 6, 11, 14, 21, 35, X −0.35…−0.5, with and without dropout.
+  - This is the stream's update-driven decay under α = 1, which `test_transformer_depth` already lists as an expected
+    deviation.
+  - It is unexplained in theory; it joins Q2's depth question in todo.
+
 ## Limits of this run
 
-- **Power.** At fuzz sizes (widths 8–128, batch 2, 12 seeds) 87% of architecture verdicts are unresolved. Only
-  deviations of about 1/4 or more surface, and attention backward rules are barely tested.
-- **Calibration scope.** The calibration null is the conformance cases, not random graphs. Seq is uncalibrated.
-- **Shrinks.** Mismatch shrinks used a 20-call budget and most ended "exhausted". Their minimal cases were finished by
-  hand in triage.
-- **TP coverage.** TP covers width only, and is too expensive for attention-heavy recipes beyond 1–3 steps.
+- **Power:** ±¼ deviations are detected at 0.98; smaller ones are not. 0.32 of the sweep's quantities stay unresolved.
+- **Random graphs and seq:** not calibrated (above).
+- **Shrinks:** 143 of about 660 shrinks ran; the tail is unshrunk.
+- **TP:** width only, and too expensive on attention beyond 1–3 steps.
