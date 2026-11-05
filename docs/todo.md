@@ -1684,6 +1684,9 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
     - Probe cost (PROTOCOL change log 2026-11-05): DeepSeek's derivations and probes take ≈ 55 min per coord run on 4
       CPUs, ≈ 51 of them SP's unsettled derivation; open: reuse a probe's unaffected upstream values (≈ 34%), cut a
       diverging raised sweep early, and stop an unsettled derivation sooner.
+    - Module conformance in 1a.1 keeps train 10's |error| ≤ 0.4 at 3 seeds (`coord.conformance_failures`), not
+      #113's calibrated `validate.off`: at 3 seeds its k se (t with 2 df, Bonferroni over ~270 checks) leaves every
+      check underpowered. Open: a power-ruled seed count for it (a PROTOCOL change, the user's).
     - Also open: the joint law omits the cross terms of crossovers acting multiplicatively (stated, `coord.low_side`);
       gradient rules' claim readings are not recorded as crossovers; `BaseCount` matches a claim argument by name and
       exponent.

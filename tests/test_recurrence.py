@@ -20,7 +20,7 @@ from torch import nn
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
-from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.errors import FrontendError
 from tensor_engine.solve import ORDER_SELECTION
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
@@ -503,7 +503,8 @@ def test_fixed_memory_is_length_independent():
     deviations = [Deviation("param", c.name, UPPER, USE_MEAN, offset=USE_MEAN_OFFSET)
                   for c in checks if c.quantity == "param"]
     failing = fired(checks, SEQUENCE_SIZES)
-    assert {f.split()[1] for f in failing} == {d.name for d in deviations} and all(f.startswith("param") for f in failing)
+    assert {f.split()[1] for f in failing} == {d.name for d in deviations}
+    assert all(f.startswith("param") for f in failing)
     gated = expect(checks, deviations, "seq")
     assert off(gated, SEQUENCE_SIZES) == [] and stale([gated], deviations, SEQUENCE_SIZES) == []
 
@@ -514,8 +515,9 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
     desiderata's point. W_v at its own maximum (seq^-1, as maximised first) leaves the gate W_decay seq^-1, lazy and
     read degenerate by its act, which non-laziness and nondegeneracy each exclude. Without them only the read-count
     tie-break (the gate's act reads W_decay against O(1), nothing reads W_v so) picks the point: a stated selection.
-    Measured along the sequence length (3 seeds), the derivation does not conform (the read decays like seq^-1 where
-    it states seq^-3/2): the models to measure are the consistent ones above (`_sequence_checks`)."""
+    Measured along the sequence length, the derivation does not conform: the gate keeps the memory bounded, so the read
+    misses by the declared memory's growth, as does what reads it and every gradient upstream of it (exactly those
+    gradients fail). The models to measure are the consistent ones above (`_sequence_checks`)."""
     # own inputs: values and gates of the scores' input meet them at each position, a coherent read pinned below
     graph = _sequence_graph(Mono.of(seq=1), False, own_inputs=True)
     pure = derive_for(graph, ADAM, Assumptions(desiderata=()))
@@ -528,8 +530,62 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
     first = derive_for(graph, ADAM, Assumptions(desiderata=()), init={"W_v": Mono.of(seq=-1)})
     assert set(first.lazy()) == {"decay"} and first.params["W_decay"].sigma.get("seq") == -1
     assert any(issue.startswith("degenerate: act decay reads its input W_decay") for issue in first.issues)
-    checks = conformance(graph, ADAM, "seq", **SEQUENCE_KWARGS)
-    assert max(abs(c.error) for c in checks) > 0.8 and len([c for c in checks if abs(c.error) > 0.25]) >= 15
+    checks = conformance(graph, ADAM, "seq", **{**SEQUENCE_KWARGS, "seeds": INCONSISTENT_SEEDS})
+    by = {(c.quantity, c.name): c for c in checks}
+    failing = {(c.quantity, c.name) for c in checks if c.failure(INCONSISTENT_SIZES, ERROR_RATE / len(checks))}
+    # the read does not grow by the declared memory's factor (the engine's o over its values): the read and what reads
+    # it miss by exactly that, and every gradient the read carries back
+    read = by["forward", "o"].engine - by["forward", "W_v"].engine
+    assert read > 0
+    upstream, downstream = _around(graph, "o")
+    assert off([replace(by["forward", name], engine=by["forward", name].engine - read) for name in downstream],
+               INCONSISTENT_SIZES) == []
+    assert {("forward", name) for name in downstream} <= failing
+    assert {key for key in failing if key[0] == "grad"} == {("grad", t) for t in upstream if ("grad", t) in by}
+    # the readout's gradient reads the read's forward and is the use mean over T (`USE_MEAN_OFFSET`): both misses
+    out = by["param", "W_out"]
+    assert off([replace(out, engine=out.engine - read + USE_MEAN_OFFSET)], INCONSISTENT_SIZES) == []
+    assert fired(checks, INCONSISTENT_MISS)       # and some check misses by more than INCONSISTENT_MISS
+
+
+def _around(graph, name):
+    """The tensors upstream of ``name`` (its inputs, transitively) and downstream of it (itself included)."""
+    upstream, todo = set(), [graph.tensors[name]]
+    while todo:
+        producer = todo.pop().producer
+        for t in producer.inputs if producer is not None else ():
+            if t.name not in upstream:
+                upstream.add(t.name)
+                todo.append(t)
+    downstream = {name}
+    for op in graph.ops:
+        if any(t.name in downstream for t in op.inputs):
+            downstream.add(op.output.name)
+    return upstream, downstream
+
+
+# Finite-size allowance (`validate.off`) on the memory read's slope over the values' (T = 8..128), as the bounds below
+MEMORY_SIZES = 0.1
+
+
+def _memory_read_checks(graph):
+    """The read's slope along T over the values' (forward o over W_v, per seed) against the engine's under its default
+    CLT reading (a lower bound: coherence only adds) and under the aligned one (`Assumptions.coherent_averages`, an
+    upper bound: the triangle inequality)."""
+    kwargs = {k: v for k, v in SEQUENCE_KWARGS.items() if k not in ("ratios", "base", "gradient_scale", "seeds")}
+    ratios = SEQUENCE_KWARGS["ratios"]
+    d, _, data, _ = measure(graph, ADAM, "seq", ratios, SEQUENCE_KWARGS["base"], {}, seeds=SEQUENCE_SEEDS, **kwargs)
+    aligned = derive_for(graph, ADAM, Assumptions(coherent_averages=("o",)))
+    read = [[o / v for o, v in zip(data[r][("forward", "o")], data[r][("forward", "W_v")])] for r in ratios]
+
+    def engine(derivation):
+        slope = lambda name: engine_slope(derivation.forward[name], "seq", ratios)  # noqa: E731
+        return slope("o") - slope("W_v")
+
+    return [slope_check("memory", "CLT reading", engine(d), ratios, read,
+                        bound=Bound(LOWER, "the CLT part of the read; coherence only adds")),
+            slope_check("memory", "aligned reading", engine(aligned), ratios, read,
+                        bound=Bound(UPPER, "the aligned sum bounds the read (triangle inequality)"))]
 
 
 def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():

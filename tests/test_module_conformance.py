@@ -306,11 +306,11 @@ def _assert_internals_measured_and_conform(traced, result, names):
     assert not [name for name in names if name in traced.unobservable]
     checks = measured(result["width"])
     assert {(q, name) for q in ("forward", "grad", "delta") for name in names} <= checks
-    assert not [str(c) for c in result["width"] if c.name in names and c.exceeds(0.4)]
+    assert off([c for c in result["width"] if c.name in names], MODULE_SIZES) == []
 
 
 def test_the_internals_of_a_fused_gqa_attention_are_measured_by_a_reference_path_and_conform():
-    traced, result = _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    traced, result = _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=MODULE_SEEDS)
     names = [SDPA + part for part in ("scores", "probs", "key_shared", "value_shared")]
     assert {name: traced.internal_nodes[name][1] for name in names} == {
         SDPA + "scores": SCORES, SDPA + "probs": PROBS, SDPA + "key_shared": KEY_SHARED,
@@ -333,7 +333,7 @@ class SharedHeadsMatmulAttention(SharedHeadsAttention):
 
 
 def test_the_broadcast_operands_of_a_matmul_attention_are_measured_by_a_reference_path_and_conform():
-    traced, result = _conformance(SharedHeadsMatmulAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    traced, result = _conformance(SharedHeadsMatmulAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=MODULE_SEEDS)
     names = ["matmul_key_shared", "matmul_1_value_shared"]
     assert {name: traced.internal_nodes[name][1] for name in names} == dict.fromkeys(names, OPERAND_SHARED)
     _assert_internals_measured_and_conform(traced, result, names)
@@ -470,7 +470,7 @@ def test_the_recorded_roles_are_the_attention_tensors_of_the_engine_graph(cls, s
 
 
 def test_a_fixed_window_mask_of_a_fused_sdpa_is_measured_and_conforms():
-    traced, result = _conformance(WindowAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=2)
+    traced, result = _conformance(WindowAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=MODULE_SEEDS)
     names = [SDPA + part for part in ("scores", "mask", "probs", "key_shared", "value_shared")]
     assert [traced.internal_nodes[name][1] for name in names] == [SCORES, MASKED, PROBS, KEY_SHARED, VALUE_SHARED]
     _assert_internals_measured_and_conform(traced, result, names)
@@ -1067,7 +1067,7 @@ def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_block
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
                                 ratios={"depth": (2, 4, 8)}, seeds=8)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
-    assert not [str(check) for check in checks["depth"] if check.exceeds(0.4)]
+    assert off(checks["depth"], MODULE_SIZES) == []
 
 
 def test_module_conformance_refuses_a_one_block_stack_base():
@@ -1134,11 +1134,12 @@ def test_module_conformance_measures_the_change_of_window_and_top_k_masked_score
     traced = trace(WindowAndTopKAttention, example, (16, 32), {"x": "BTF"})
     derivation = derive(traced.graph)
     checks = module_conformance(WindowAndTopKAttention, example, traced, derivation, parameterize(derivation, ADAM),
-                                ADAM, seeds=1)
+                                ADAM, seeds=MODULE_SEEDS)
     masked = {op.output.name for op in traced.graph.ops if op.kind == "keymask"}
     assert len(masked) == 2
     deltas = [check for check in checks["width"] if check.quantity == "delta" and check.name in masked]
     assert len(deltas) == 2
-    # the slope of the RMS change over the visible entries is the engine's exponent (0), within the gate's tolerance;
+    # the slope of the RMS change over the visible entries is the engine's exponent (0), within the gate's allowance;
     # a change that is zero (or NaN) has no finite slope
-    assert all(math.isfinite(check.measured) and not check.exceeds(0.4) for check in deltas), [str(c) for c in deltas]
+    assert all(math.isfinite(check.measured) for check in deltas), [str(c) for c in deltas]
+    assert off(deltas, MODULE_SIZES) == []

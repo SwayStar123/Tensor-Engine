@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, Structure
 from tensor_engine.calculus import (ADAM, MUON, RANK_ONE_GRADIENT, Chain, Elementwise, OneUseDirection, Orthogonal,
@@ -24,6 +23,7 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import schedule
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
+from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
                                         DENSE_RANK_ONE_FACTOR, ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON,
                                         NORMUON_STEP, POST_MOMENT_SHARED_DAMPING, SIGN_FULL_RANK, SIGN_RANK_ONE_STEP,
@@ -649,28 +649,59 @@ def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
     assert lrs(graph, NORMUON) == lrs(graph, full)        # NorMuon's default rank is "full"
 
 
-@pytest.mark.parametrize("chain, act, expected", [
-    (NORMUON.with_settings(rank="auto"), "relu", ()), (ADAMUON, "sin", ()),
-    # relu's inputs share a mean component across steps, which the spread step still acts on coherently (with
-    # zero-mean sin inputs the same layers conform): above the flat full-rank rule
-    (ADAMUON, "relu", ("W_h1", "b_h1", "h1", "W_out"))], ids=["normuon", "adamuon", "adamuon-relu"])
-def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain, act, expected):
-    """At step 4 the momentum holds four terms (one example, one position): NorMuon at rank "auto" reads rank one at
-    the measurement's counts (`validate.at_measurement`); its post-moment declares no per-lag response, so past step
-    one R moves by an unknown factor and the rows resting on the fans' unknown crossing are undetermined, every other
-    following the rank-one (aligned) rules. AdaMuon's spread Sign(M) follows its flat full-rank ones
-    (`SIGN_FULL_RANK`), except on relu's shared mean (`SIGN_SHARED_INPUT`)."""
+# Finite-size allowance (`validate.off`): hidden widths 64-1024 around one hidden layer, the first-step regimes'
+# subleading terms; and the seeds giving every check k se within it (`validate.off`'s power rule)
+MOMENTUM_SIZES, MOMENTUM_SEEDS = 0.15, 14
+MOMENTUM_BASE, MOMENTUM_RATIOS = {"in": 32, "hidden": 32, "out": 32}, (2, 8, 32)
+NORMUON_AUTO = NORMUON.with_settings(rank="auto")
+
+
+def _momentum_checks(chain, act, **kwargs):
+    """The checks at step 4 (one example, one position); the rows measured across a crossover (engine NaN) are
+    exactly the derivation's `crossed_along` at the measurement's counts (`validate.at_measurement`)."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
     from tensor_engine.validate import at_measurement, conformance, expected_quantities, measured
-    base, ratios = {"in": 32, "hidden": 32, "out": 32}, (2, 8, 32)
-    checks = conformance(zoo_mlp(act=act), chain, "width", ratios=ratios, base=base, batch=1, seq=1, seeds=4, step=4)
+    checks = conformance(zoo_mlp(act=act), chain, "width", ratios=MOMENTUM_RATIOS, base=MOMENTUM_BASE, batch=1, seq=1,
+                         seeds=MOMENTUM_SEEDS, step=4, **kwargs)
     assert measured(checks) == expected_quantities(zoo_mlp(act=act))
-    crossed = derive_for(at_measurement(zoo_mlp(act=act), base, {}, batch=1, seq=1), chain).crossed_along(
-        "width", ratios, step=4)
+    crossed = derive_for(at_measurement(zoo_mlp(act=act), MOMENTUM_BASE, {}, batch=1, seq=1), chain).crossed_along(
+        "width", MOMENTUM_RATIOS, step=4)
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == set(crossed)
     assert bool(crossed) == (chain is not ADAMUON)
-    off = [c for c in checks if c.undetermined is None and c.exceeds(0.15)]
-    assert sorted(c.name for c in off) == sorted(expected) and all(c.measured > c.engine for c in off)
+    return [c for c in checks if c.undetermined is None]
+
+
+@pytest.mark.slow
+def test_the_momentum_gate_fires_on_a_mutated_lr():
+    """The hidden matrix's lr raised by n^1: its per-step change leaves the engine's exponent (on AdaMuon, whose
+    changes are determined; NorMuon's at rank "auto" are all undetermined)."""
+    from tensor_engine.validate import fired
+
+    def edit(rules):
+        rules["W_h1"] = replace(rules["W_h1"], lr=rules["W_h1"].lr + Mono.of(width=1))
+        return rules
+
+    checks = _momentum_checks(ADAMUON, "sin", edit_rules=edit)
+    assert any(f.startswith("delta   W_h1 ") for f in fired(checks, MOMENTUM_SIZES))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("chain, act, expected", [
+    (NORMUON_AUTO, "relu", ()), (ADAMUON, "sin", ()),
+    # relu's inputs share a mean component across steps, which the spread step still acts on coherently (with
+    # zero-mean sin inputs the same layers conform): the changes rise above the flat full-rank rule
+    (ADAMUON, "relu", ("W_h1", "b_h1", "h1"))], ids=["normuon", "adamuon", "adamuon-relu"])
+def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain, act, expected):
+    """At step 4 the momentum holds four terms: NorMuon at rank "auto" reads rank one at the measurement's counts; its
+    post-moment declares no per-lag response, so past step one R moves by an unknown factor and the rows resting on
+    the fans' unknown crossing are undetermined, every other following the rank-one (aligned) rules. AdaMuon's spread
+    Sign(M) follows its flat full-rank ones (`SIGN_FULL_RANK`), except on relu's shared mean (`SIGN_SHARED_INPUT`)."""
+    from tensor_engine.bounds import LOWER
+    from tensor_engine.validate import Deviation, expect, off, stale
+    why = "relu's shared input mean, acted on coherently"
+    shared_mean = [Deviation("delta", name, LOWER, why) for name in expected]
+    checks = expect(_momentum_checks(chain, act), shared_mean, "width")
+    assert off(checks, MOMENTUM_SIZES) == [] and stale([checks], shared_mean, MOMENTUM_SIZES) == []
 
 
 @pytest.mark.parametrize("chain", [NORMUON, ADAMUON], ids=lambda c: c.name)
