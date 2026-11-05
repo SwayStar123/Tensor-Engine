@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-05 — An exchange tie is split at its midpoint, not by operand spelling
+
+Task 68 review. `contract(u, w)` and `contract(w, u)` derived swapped rules (U n^-1/2 / W n^-3/2 and back): the
+walk over operands ranked an exact exchange. Where every ordering of a tie class is one exact rescaling of the loss,
+the engine now takes the orbit's midpoint (separate q / k in softmax attention: n^-3/4 each, the fused qkv rule;
+deep_alpha_half's QK-norm gains: L^-1/4 each, was 1 / L^-1/2); any other walk-decided or read-count-decided tie is
+stated as a selection. The growing-memory W_v seq^-2 is the desiderata's point (non-laziness or nondegeneracy alone
+excludes the lazy gate); without desiderata the read-count rule picks it and says so.
+
+## 2026-11-05 — Three standard errors from four seed sets is a 94% band
+
+Task 68 review. The slope tests' band 3·s/√k with k = 4 covers about 94%, not 99.7%; two delta-rule detectors
+passed only because of it (power 0.69; a mixer-output offset inside the t-band). Bands are now Student-t at 99.7%
+and every detector asserts power ≥ 0.99 against the competing exponent the derivation predicts for the wrong rule
+(8 seed sets, 16 for SGD's temperature). BatchNorm's one remaining miss is the derived n^-1/2 W₀dh term (offset ratio
+1.92 against 2 at n/4).
+
 ## 2026-11-04 — A fused projection's one exponent is maximal only where an exchange reconciles its slices
 
 Task 68 S1. Fused qkv with an output projection is the separate rule's exact gauge image (q, v ×n^-1/4; k, o
