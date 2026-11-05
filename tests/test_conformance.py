@@ -509,6 +509,17 @@ def test_a_bounded_deviation_is_gated_on_both_sides():
             Deviation("forward", "x", UPPER, "malformed", **bad)
 
 
+def test_a_floor_is_gated_whatever_deviation_opens_the_check_and_a_cap_must_reach_the_allowance():
+    """An upper bound's attained floor bounds the slope from below under a bounded deviation too (its side then reads
+    two-sided); a cap inside the allowance would close the open side tighter than the closed one, so the gate refuses
+    it."""
+    check = _check(-0.5, side=UPPER, floor=-0.2, expected=Deviation("forward", "x", UPPER, "capped", cap=0.6))
+    assert "attained floor" in off([check], 0.15)[0]
+    assert off([replace(check, measured=-0.2)], 0.15) == []
+    with pytest.raises(ValueError, match="below the allowance"):
+        off([_check(-0.1, expected=Deviation("forward", "x", UPPER, "capped", cap=0.1))], 0.15)
+
+
 def test_a_deviation_resting_on_an_assumption_applies_only_where_the_derivation_states_it():
     """A rank-reading deviation (`calculus.FLAT_SPECTRUM`) is attached to Muon's checks, not Adam's: an Adam run is gated
     two-sided on it, and a run with no stated assumptions sees nothing of it (`stale`)."""
