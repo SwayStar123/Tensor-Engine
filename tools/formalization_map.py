@@ -359,8 +359,6 @@ ASSUMPTION_DISPOSITIONS = {
                         "the points the automorphism fixes (`solve._order_choices`)"),
     "order choice unchecked": ("solver limit, not checked — whether an order within a depth decides the rules is not "
                                "known (a probe's case split out of budget, or more orders than `solve.MAX_ORDERS`)"),
-    "exchange moves a stream": ("solver approximation, not proved — an exchange fixed at its midpoint rescales a "
-                                "residual stream, whose ordering and grown starts were decided at the order's point"),
     "broadcast gradient mean at " + PREFIX_MARK: ("loss/data statistic — a broadcast parameter's summed-gradient mean "
                                                   "the graph does not force (`provenance.broadcast_parameter_means`)"),
     "centred stationary response": "user declaration — the fixed-memory stationary response is centred (`sde.StationaryResponse.CENTRED`)",
