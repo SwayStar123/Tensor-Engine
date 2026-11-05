@@ -97,8 +97,8 @@ PROBE = Fraction(1, 1024)     # the infinitesimal probe's share of a crossover's
 class Reach:
     """A crossover reaching a row (`Derivation.crossover_reach`): its dropped term ``direction`` "lowers" or "raises"
     the row's local slope along the crossover's axis, or moves it both ways ("mixed": no one-sided reading).
-    ``coefficient``: d(row exponent) / d(claim's value exponent) along the axis, on the claim's path where it leads
-    (None: mixed)."""
+    ``coefficient``: d(row exponent) / d(claim's value exponent) along the axis, on the side that moves it (None:
+    mixed, or not derived, `reach`)."""
     crossover: Crossover
     direction: str
     coefficient: Fraction | None
@@ -111,29 +111,36 @@ class Reach:
         return Fraction(c.power) / self.coefficient, self.coefficient * (c.leading - c.dropped)
 
 
-def probe(target: Crossover, shift: Fraction, counts: tuple[BaseCount, ...]) -> Callable:
-    """`claims.core.shifted`'s shift of the readings of ``target``'s rule that carry it, along its axis: ``shift`` > 0
-    caps every term at the top rate minus ``shift`` (the claim's value lowered, as its dropped term lowers its local
-    slope at a finite size), < 0 raises the top terms by -``shift``. ``counts``: the rule's primitive's base counts."""
-    axis, ray = target.axis, {target.axis: Fraction(1)}
+def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tuple[BaseCount, ...],
+          axis: str = "t") -> Callable:
+    """`claims.core.shifted`'s shift of op ``tensor``'s ``quantity`` rule's readings that carry a crossover in
+    ``carried`` ((claim, leading, dropped) exponents) along ``axis`` (the ray they are evaluated on,
+    `provenance.along_axis`): ``share`` > 0 caps every term at the top rate minus ``share`` of the gap (the claim's
+    value lowered, as its dropped term lowers its local slope at a finite size), < 0 raises the top terms by -``share``
+    of it. ``counts``: the rule's primitive's base counts."""
+    ray = {axis: Fraction(1)}
 
     def shifted(claim, inputs, terms):
-        if claim.name != target.claim or target not in crossovers(target.tensor, target.quantity,
-                                                                  ((claim, tuple(inputs.items())),), counts):
+        kinds = {(c.claim, c.leading, c.dropped)
+                 for c in crossovers(tensor, quantity, ((claim, tuple(inputs.items())),), counts)} & carried
+        if not kinds:
             return terms
         rates = [term.at(ray) for term in terms]
         top = max(rates)
-        if shift < 0:
-            return [term + Mono.of(**{axis: -shift}) if rate == top else term for term, rate in zip(terms, rates)]
-        return [term + Mono.of(**{axis: top - shift - rate}) if rate > top - shift else term
-                for term, rate in zip(terms, rates)]
+        gap = min(leading - dropped for _, leading, dropped in kinds)
+        if share < 0:
+            return [term + Mono.of(**{axis: -share * gap}) if rate == top else term for term, rate in zip(terms, rates)]
+        cap = top - share * gap
+        return [term + Mono.of(**{axis: cap - rate}) if rate > cap else term for term, rate in zip(terms, rates)]
     return shifted
 
 
-def reach(target: Crossover, base, lowered, raised, far) -> Reach | None:
-    """How ``target`` reaches a row of slope ``base`` along its axis, which reads ``lowered`` / ``raised`` with the
-    claim's value moved down / up by the probe (`PROBE` times its gap) and ``far`` with it lowered by the whole gap
-    (each None: no row): None where none moves it. Monotone between the probes is assumed, not derived."""
+def reach(target: Crossover, base, lowered, raised, far, creeping: bool = False) -> Reach | None:
+    """How ``target`` reaches a row of slope ``base``, which reads ``lowered`` / ``raised`` with the claim's value moved
+    down / up by `PROBE` of its gap and ``far`` with it lowered by the whole gap (each None: no row): None where none
+    moves it. The coefficient is the side that moves (a tie moves on one side only). ``creeping``: the raised sweep did
+    not settle (`solve.PROBE_SWEEPS`), so ``raised`` gives only the sign of the response, and the coefficient is not
+    derived where the lowered side does not move. Monotone between the probes is assumed, not derived."""
     if base is None or None in (lowered, raised, far):
         return None if (base, lowered, raised, far) == (None,) * 4 else Reach(target, MIXED, None)
     step = PROBE * (target.leading - target.dropped)
@@ -141,9 +148,9 @@ def reach(target: Crossover, base, lowered, raised, far) -> Reach | None:
     if down == up == far - base == 0:
         return None
     if down >= 0 and up >= 0 and max(down, up) > 0 and far <= base:
-        return Reach(target, LOWERS, max(down, up))
+        return Reach(target, LOWERS, (down or None) if creeping else max(down, up))
     if down <= 0 and up <= 0 and min(down, up) < 0 and far >= base:
-        return Reach(target, RAISES, min(down, up))
+        return Reach(target, RAISES, (down or None) if creeping else min(down, up))
     return Reach(target, MIXED, None)
 
 

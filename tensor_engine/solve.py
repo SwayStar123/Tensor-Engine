@@ -89,7 +89,7 @@ from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope, verify_atlas
 from .provenance import (COHERENT_AVERAGE, averages, backward_regimes, broadcast_parameter_means, coherent_averages,
                          copy_common, damp_propagation, derive_propagation, extrapolate_propagation, init_coherence,
-                         stated_for)
+                         stated_for, along_axis)
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
@@ -3125,9 +3125,11 @@ class _EvalContext(_Channels):
         (`claim_reads`) under ``kept_as`` (default: ``quantity``)."""
         outer, self.reading = self.reading, (op.output.name, quantity)
         probe = _PROBE.get()
+        carried = None if probe is None else probe[0].get((op.output.name, kept_as or quantity))
         try:
-            with claim_reads() as reads, shifted(probe[1] if probe is not None and (probe[0].tensor, probe[0].quantity)
-                                                 == (op.output.name, kept_as or quantity) else None):
+            with claim_reads() as reads, shifted(None if carried is None else crossover.probe(
+                    carried, op.output.name, kept_as or quantity, probe[1],
+                    primitives.of(op).base_counts(op, self.graph))):
                 yield
             self.claim_reads[kept_as or quantity, op.output.name] = reads
         finally:
@@ -3295,38 +3297,40 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
 
 def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
-           injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None):
+           injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None,
+           sweeps: int = MAX_STREAM_ITERATIONS):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
     point (a stream feeds its own blocks), at the copies' trained deviations (`_trained_deviations`, which the changes
     read where a fixed-sum mixing acts on them), iterated from exact copies up. ``injected``: changes entering at given
     tensors besides the parameters' updates (`provenance.built_parts`). ``forward``: init scales to read instead of
-    propagating them (`state`). ``like``: see `_EvalContext`. Returns the evaluation context (with its issues and
-    deviations), forward scales, changes per channel and the streams' changes."""
+    propagating them (`state`). ``like``: see `_EvalContext`. ``sweeps``: the most rounds and sweeps per round. Returns
+    the evaluation context (with its issues and deviations), forward scales, changes per channel and the streams'
+    changes."""
     flows = copies.flows(graph)
     deviations = {(t, f.axis): ONE if t.producer is None else None
                   for f in flows for t in graph.tensors.values() if t.name in f.tensors}
-    for _ in range(MAX_STREAM_ITERATIONS):
+    for _ in range(sweeps):
         ctx, fwd, change, streams = _sweep_changes(graph, scales, assumptions, factors, injected, deviations, forward,
-                                                   like)
+                                                   like, sweeps)
         like = ctx
         found = _trained_deviations(graph, flows, fwd, change, scales, ctx)
         if found == deviations:
             return ctx, fwd, change, streams
         deviations = found
     ctx.settled = False
-    ctx.issues.append(f"copy deviations did not reach a fixed point within {MAX_STREAM_ITERATIONS} rounds; "
+    ctx.issues.append(f"copy deviations did not reach a fixed point within {sweeps} rounds; "
                       f"last state: {deviations}")
     return ctx, fwd, change, streams
 
 
 def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
                    injected: dict[Tensor, Mono] | None, deviations: dict, forward: dict[str, Mono] | None = None,
-                   like=None):
+                   like=None, sweeps: int = MAX_STREAM_ITERATIONS):
     """`_sweep` at fixed copy deviations: the streams' changes from none up to their fixed point."""
     streams: dict = {}
     interior = 0                # sweeps that moved the streams only inside the cone (every axis already settled)
     weak = _unattained_gradients(graph, assumptions, {n for n, p in graph.params.items() if p.zero_init})[0]
-    for _ in range(MAX_STREAM_ITERATIONS):
+    for _ in range(sweeps):
         ctx = _EvalContext(graph, assumptions, factors, like)
         like = ctx
         ctx.deviations = deviations
@@ -3346,7 +3350,7 @@ def _sweep_changes(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     else:
         # not a proof of divergence: a stream can converge slowly (one sweep per small step of its exponent)
         ctx.settled = False
-        ctx.issues.append(f"residual stream changes did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
+        ctx.issues.append(f"residual stream changes did not reach a fixed point within {sweeps} "
                           f"sweeps; last state: {updated}")
     return ctx, fwd, change, streams
 
@@ -3733,65 +3737,74 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions) -> di
     return {key: found for key, found in _rests_on(graph, own, assumptions).items() if key[0] in ("forward", "delta")}
 
 
-_PROBE: ContextVar[tuple[Crossover, Callable] | None] = ContextVar("crossover_probe", default=None)
+# the probed claim readings, ({(tensor, quantity): {(claim, leading, dropped)}}, shift as a share of each gap)
+_PROBE: ContextVar[tuple[dict, Fraction] | None] = ContextVar("crossover_probe", default=None)
+# the most rounds and sweeps a probe's sweep runs: real models settle in 2 (`MAX_STREAM_ITERATIONS`); a raised claim
+# tied in a residual stream's grown channel (a fixed point of gain 1) creeps up by the probe each sweep, never settling
+PROBE_SWEEPS = 8
 
 
 def _reach(d: Derivation, axis: str) -> dict:
     """By forward or change row, how each crossover along ``axis`` reaches it (`crossover.reach`): the derivation's
-    sweep re-run at its scales with the crossover's claim readings probed (`crossover.probe`, `_PROBE`); a row is
-    reached where a probe moves its slope along the axis, which the crossover's direction is read from. A probe whose
-    sweep fails or does not settle (or every probe, where the unprobed one does not) reaches the rows of its `_rests_on`
-    closure, mixed. The sweep re-run unprobed must give the derivation's rows."""
+    sweep re-run at its scales on the ray (`provenance.along_axis`: every scale an exponent of the one axis "t", so a
+    probe leaves no two scales incomparable) with the crossover's claim readings probed (`crossover.probe`, `_PROBE`):
+    lowered and raised by `crossover.PROBE` of the gap (raising catches a tie, a max of equal terms such as a stream's
+    blocks, which lowering one leaves), lowered by the whole gap. A row is reached where a probe moves its slope, which
+    the crossover's direction is read from. A raised sweep that does not settle within PROBE_SWEEPS gives the sign of
+    the rows' response only (`crossover.reach`, ``creeping``). Where another probe's sweep fails or does not settle,
+    the crossover reaches the rows of its `_rests_on` closure, mixed; so do all, where the unprobed sweep does not
+    settle. The sweep re-run unprobed must give the derivation's rows on the ray."""
     found = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if c.axis == axis))
     if not found:
         return {}
     ray = {axis: Fraction(1)}
-    ops = {op.output.name: op for op in d.graph.ops}
+    along = along_axis(d, axis)
+    base, settled = _probed_rows(along, None)
+    if not settled:
+        return {key: tuple(crossover.Reach(c, crossover.MIXED, None) for c in cs if c.axis == axis)
+                for key, cs in d.crossovers.items() if any(c.axis == axis for c in cs)}
+    derived = {(q, name): None if v is None else v.at(ray)
+               for q, by in (("forward", d.forward), ("delta", d.delta)) for name, v in by.items()}
+    if any(derived.get(key) != slope for key, slope in base.items()):
+        raise RuntimeError("the derivation's sweep re-run at its scales on the ray does not give its rows")
     out: dict = {}
-    with rule_memo.scope():
-        base = _probed_rows(d, None, ray)
-        if base is None:
-            return {key: tuple(crossover.Reach(c, crossover.MIXED, None) for c in cs if c.axis == axis)
-                    for key, cs in d.crossovers.items() if any(c.axis == axis for c in cs)}
-        derived = {(q, name): None if v is None else v.at(ray)
-                   for q, by in (("forward", d.forward), ("delta", d.delta)) for name, v in by.items()}
-        if any(derived.get(key) != slope for key, slope in base.items()):
-            raise RuntimeError("the derivation's sweep re-run at its scales does not give its rows")
-        for c in found:
-            counts = primitives.of(ops[c.tensor]).base_counts(ops[c.tensor], d.graph)
-            gap = c.leading - c.dropped
-            probes = []
-            for shift in (crossover.PROBE * gap, -crossover.PROBE * gap, gap):
-                try:
-                    probes.append(_probed_rows(d, (c, crossover.probe(c, shift, counts)), ray))
-                except (DerivationError, ScaleTooComplex):
-                    probes.append(None)
-            for key, slope in base.items():
-                if None in probes:
-                    reached = crossover.Reach(c, crossover.MIXED, None) if c in d.crossovers.get(key, ()) else None
-                else:
-                    reached = crossover.reach(c, slope, *(p[key] for p in probes))
-                if reached is not None:
-                    out.setdefault(key, []).append(reached)
+    for c in found:
+        carried = {(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}
+        probes = []
+        for share in (crossover.PROBE, -crossover.PROBE, Fraction(1)):
+            try:
+                probes.append(_probed_rows(along, (carried, share), PROBE_SWEEPS))
+            except (DerivationError, ScaleTooComplex):
+                probes.append(None)
+        (lowered, low_settled), (raised, creeping), (far, far_settled) = (p or (None, False) for p in probes)
+        creeping = raised is not None and not creeping
+        for key, slope in base.items():
+            if not (low_settled and far_settled and raised is not None):
+                reached = crossover.Reach(c, crossover.MIXED, None) if c in d.crossovers.get(key, ()) else None
+            else:
+                reached = crossover.reach(c, slope, lowered[key], raised[key], far[key], creeping)
+            if reached is not None:
+                out.setdefault(key, []).append(reached)
     return {key: tuple(found) for key, found in out.items()}
 
 
-def _probed_rows(d: Derivation, probe, ray: dict) -> dict | None:
-    """{(forward or delta, tensor): slope along ``ray``, None: no change} of the derivation's sweep under ``probe``
-    (`_PROBE`); None where it does not settle."""
+def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int = MAX_STREAM_ITERATIONS):
+    """({(forward or delta, tensor): slope, None: no change}, whether it settled within ``sweeps``) of the sweep of a
+    derivation on its ray (``along``, `provenance.along_axis`) under ``probe`` (`_PROBE`). Each sweep has its own rule
+    memo: one kept across the probes outgrows memory on large graphs."""
     token = _PROBE.set(probe)
     try:
-        ctx, fwd, change, _ = _sweep(d.graph, d.scales, d.assumptions, d.evaluated_factors)
+        with rule_memo.scope():
+            ctx, fwd, change, _ = _sweep(along.graph, along.scales, along.assumptions, along.evaluated_factors,
+                                         sweeps=sweeps)
     finally:
         _PROBE.reset(token)
-    if not ctx.settled:
-        return None
     rows = {}
     for t, v in fwd.items():
-        rows["forward", t.name] = v.at(ray)
+        rows["forward", t.name] = v.get("t")
         moved = mono_max(c for c in change[t].values() if c is not None)
-        rows["delta", t.name] = None if moved is None else moved.at(ray)
-    return rows
+        rows["delta", t.name] = None if moved is None else moved.get("t")
+    return rows, ctx.settled
 
 
 def _rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions) -> dict:

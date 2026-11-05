@@ -253,7 +253,8 @@ def row_law(reached):
     (None, None, (), why it is undetermined). No crossover: direction None (two-sided). All lowering it: "lowers" (the
     slope is one-sided above the derived exponent), all raising it: "raises" (one-sided below); the law is their
     `Reach.law` terms joined, each a power-q sum, which they must share. A crossover of a claim that is not an identity,
-    a mixed one, both directions, or laws of different powers leave it undetermined."""
+    a mixed one, one whose coefficient is not derived, both directions, or laws of different powers leave it
+    undetermined."""
     if not reached:
         return None, None, (), None
     not_identity = [str(r.crossover) for r in reached if r.crossover.kind != "identity"]
@@ -263,6 +264,11 @@ def row_law(reached):
     mixed = [str(r.crossover) for r in reached if r.direction == crossover.MIXED]
     if mixed:
         return None, None, (), "crossovers move its slope both ways along width: " + "; ".join(mixed)
+    underived = [str(r.crossover) for r in reached if r.coefficient is None]
+    if underived:
+        return None, None, (), ("its coefficient on these crossovers' claims is not derived (a raise of the claim does "
+                                "not settle: a tie in a residual stream's grown channel), so neither is its law: "
+                                + "; ".join(underived))
     directions = {r.direction for r in reached}
     if len(directions) > 1:
         return None, None, (), ("its crossovers lower and raise its slope: " + "; ".join(

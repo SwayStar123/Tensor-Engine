@@ -207,3 +207,13 @@ def test_reach_refuses_rows_that_are_not_its_sweeps():
     d.delta["head"] = d.delta["head"] + Mono.of(width=1)
     with pytest.raises(RuntimeError, match="does not give its rows"):
         d.crossover_reach("width")
+
+
+def test_a_raise_that_does_not_settle_gives_the_sign_only():
+    """A raised claim tied in a gain-1 fixed point creeps (`solve.PROBE_SWEEPS`): the row rose, so it moves with the
+    claim, but its coefficient is the lowered side's, not derived where that does not move (a tie)."""
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    step = PROBE * (c.leading - c.dropped)
+    assert reach(c, 0, 0, 5 * step, 0, creeping=True) == Reach(c, LOWERS, None)
+    assert reach(c, 0, -step, 5 * step, -1, creeping=True) == Reach(c, LOWERS, 1)
+    assert reach(c, 0, step, -5 * step, 1, creeping=True) == Reach(c, RAISES, -1)

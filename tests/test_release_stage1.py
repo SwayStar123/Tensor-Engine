@@ -405,18 +405,20 @@ def test_coord_compares_a_row_its_crossovers_raise_one_sided_below():
     assert vanishing["slope_holds"] is True and vanishing["passed"] is False
 
 
-@pytest.mark.parametrize("both", [False, True])
-def test_coord_reads_a_row_its_crossovers_move_both_ways_as_undetermined(both):
-    """A crossover moving the row's slope both ways (`crossover.MIXED`), or crossovers lowering and raising it,
-    give no one-sided reading: undetermined, naming them."""
+@pytest.mark.parametrize("case, reason", [("mixed", "both ways"), ("both", "lower and raise"),
+                                          ("underived", "coefficient")])
+def test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined(case, reason):
+    """A crossover moving the row's slope both ways (`crossover.MIXED`), crossovers lowering and raising it, or one
+    whose coefficient is not derived give no one-sided reading or law: undetermined, naming them."""
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     (first, *_) = derivation.crossover_reach("width")[key]
-    reaches = ((first, crossover.Reach(first.crossover, crossover.RAISES, Fraction(-1, 2))) if both
-               else (crossover.Reach(first.crossover, crossover.MIXED, None),))
+    reaches = {"mixed": (crossover.Reach(first.crossover, crossover.MIXED, None),),
+               "both": (first, crossover.Reach(first.crossover, crossover.RAISES, Fraction(-1, 2))),
+               "underived": (crossover.Reach(first.crossover, crossover.LOWERS, None),)}[case]
     row = _slope_criteria("mup", _reached(derivation, key, *reaches), key, 1.0)
     assert row["passed"] is False and row["predicted"] is None and str(first.crossover) in row["undetermined"]
-    assert ("lower and raise" if both else "both ways") in row["undetermined"]
+    assert reason in row["undetermined"]
 
 
 def test_coord_keeps_the_two_sided_check_for_a_row_without_crossovers():
@@ -509,17 +511,27 @@ def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_min
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
 def test_coord_config_reads_every_gated_change_one_sided(arch):
     """At the registered config no crossover along width moves the engine and mu-P arms' gated init scales (two-sided)
-    and every gated change is lowered by some, all from identity claims of known base (one-sided; PROTOCOL 1a.1)."""
+    and every gated change is lowered by some, all from identity claims of known base (one-sided; PROTOCOL 1a.1).
+    DeepSeek's two streams' changes are undetermined: the hyper-connection mixers' crossovers lower them, but tied in
+    the streams' grown channel, so their coefficient, and the law, is not derived (`crossover.reach`, ``creeping``)."""
     for arm in ("engine", "mup"):
         args = _coord_args(log2_lr=-8 if arm == "engine" else -10)
         cfg = coord._config(args, arch, arm, GATE_WIDTHS[0], 1, list(GATE_WIDTHS))
         traced, derivation = predicted(cfg)
         reach = derivation.crossover_reach("width")
+        underived = set()
         for name in coord.gated_positions(cfg, traced):
             assert ("forward", name) not in reach, (arm, name)
-            assert coord.row_law(reach[("delta", name)])[:1] == (crossover.LOWERS,), (arm, name)
+            direction, _, _, why = coord.row_law(reach[("delta", name)])
+            if why:
+                underived.add(name)
+                assert "is not derived" in why, why
+            else:
+                assert direction == crossover.LOWERS, (arm, name)
             for r in reach[("delta", name)]:
+                assert r.direction == crossover.LOWERS, (arm, name, str(r.crossover))
                 assert r.crossover.kind == "identity" and r.crossover.crossover is not None, (arm, name, str(r))
+        assert underived == ({"enc.stream", "dec.stream"} if arch == "deepseek" else set()), (arm, underived)
 
 
 def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():

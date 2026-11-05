@@ -1075,7 +1075,7 @@ def derive_propagation(d) -> Propagation:
     unsettled = [p.use for p in parts if p.change is not None and not p.settled]
     if unsettled:
         axes = sorted({a for s in d.scales.values() for m in (s.sigma, s.mu, s.grown) if m is not None for a in m.axes})
-        along = {axis: {p.use: p for p in built_parts(_along(d, axis))} for axis in axes}
+        along = {axis: {p.use: p for p in built_parts(along_axis(d, axis))} for axis in axes}
         for use in unsettled:
             per_axis = {axis: along[axis].get(use) for axis in axes}
             exact = all(q is None or q.settled and q.share is not None for q in per_axis.values())
@@ -1090,14 +1090,15 @@ def derive_propagation(d) -> Propagation:
 
 @dataclass(frozen=True)
 class _Along:
-    """A derivation's evaluated parameterization along one axis (`Graph.along`): what `built_parts` reads."""
+    """A derivation's evaluated parameterization along one axis, as the axis "t" (`Graph.along`): what `built_parts`
+    and `solve._reach` read."""
     graph: Graph
     assumptions: object
     scales: dict
     evaluated_factors: dict
 
 
-def _along(d, axis: str) -> _Along:
+def along_axis(d, axis: str) -> _Along:
     from . import solve
     from .rules import ParamScales
     rates = {axis: Fraction(1)}
