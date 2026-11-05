@@ -1525,7 +1525,7 @@ def _respects(graph: Graph, names: dict[str, str], assumptions: Assumptions, giv
     tables += [dict(t) for t in given.values()]
     if any({names.get(k, k): v for k, v in table.items()} != table for table in tables):
         return False
-    optimizer = (_solve_memo.get() or {}).get("optimizer")
+    optimizer = _optimizer.get()
     if optimizer is None:
         return True
     geometry = param_geometry(graph)
@@ -1634,7 +1634,8 @@ _solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)  
 _solve_certificates: ContextVar[list[SolveCertificate] | None] = ContextVar("_solve_certificates", default=None)
 _branch_requests: ContextVar[list | None] = ContextVar("_branch_requests", default=None)
 _gradient_evaluators: ContextVar[dict[int, object] | None] = ContextVar("_gradient_evaluators", default=None)
-probing: ContextVar[bool] = ContextVar("probing", default=False)      # inside `_order_choices`' probe solves
+probing: ContextVar[bool] = ContextVar("probing", default=False)
+_optimizer: ContextVar = ContextVar("_optimizer", default=None)    # the optimizer `derive` derives for      # inside `_order_choices`' probe solves
 
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -2311,8 +2312,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
     `parameterize` refuses an optimizer whose step would change it)."""
     from .provenance import memoized     # cycle: provenance imports solve
-    with _certifying():
-        _solve_memo.get()["optimizer"] = optimizer      # `_respects` reads its per-parameter data
+    with _certifying(optimizer):
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
             slices = parts.slices_of(graph)
@@ -2344,11 +2344,12 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
 
 
 @contextmanager
-def _certifying():
+def _certifying(optimizer=None):
     """The context a derivation records and checks its certificates in (`derive`): fresh solve memo, certificate,
-    search and gradient-evaluator lists."""
+    search and gradient-evaluator lists, and the optimizer it derives for (`_respects`)."""
     tokens = [(var, var.set(value())) for var, value in ((_solve_memo, dict), (_solve_certificates, list),
-                                                          (_branch_requests, list), (_gradient_evaluators, dict))]
+                                                          (_branch_requests, list), (_gradient_evaluators, dict),
+                                                          (_optimizer, lambda: optimizer))]
     try:
         yield
     finally:
