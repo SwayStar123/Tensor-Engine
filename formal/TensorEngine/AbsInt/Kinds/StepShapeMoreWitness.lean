@@ -3,6 +3,7 @@
    (`gaussStep`, order 2, exact), with no moment missing and the step certificate computed (the change at
    width^(-1/2), two-sided where the kind's constants give a lower bound). -/
 import TensorEngine.AbsInt.GaussInputs
+import TensorEngine.AbsInt.Kinds.ShapeInitWitness
 import TensorEngine.AbsInt.Kinds.StepShapeMore
 
 namespace TensorEngine.AbsInt
@@ -51,10 +52,9 @@ theorem expand_step_witness :
 
 /-! ### zero -/
 
-/-- The zero op at step t. -/
+/-- `zeroWitness` at step t. -/
 def zeroWNode : StepNode WΩ :=
-  { op := ⟨{ kind := "zero" }, [0], none, {}⟩, exec := fun _ _ _ _ => 0, κ := Pre.zeroκ, law := Pre.zeroLaw,
-    execT := fun _ _ _ _ _ => 0, order := 2, needs := 2, κΔ := Pre.zeroκΔ }
+  { zeroWitness with execT := fun _ _ _ _ _ => 0, order := 2, needs := 2, κΔ := Pre.zeroκΔ }
 
 /-- **`Pre.zeroStep` is satisfiable** on `⌈N⌉` Gaussian entries changed at width^(-1/2): the output's change is
     certified with no channel (the zero tensor does not change), upper 0. -/
@@ -65,33 +65,16 @@ theorem zero_step_witness :
       ∃ c, zeroWNode.certify d [gaussIn true] = some c ∧ c.2.chans = (none, none, none, none) ∧ c.2.hi = 0 := by
   refine ⟨⟨0, _, rfl, ⟨_, _, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, two_pos⟩,
     gaussIn_conc asm 0 (fun _ hN => wdim_pos hN) true, by
-      simp [StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, zeroWNode], ?_⟩
+      simp [StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, zeroWNode, zeroWitness], ?_⟩
   obtain ⟨c, hc, hch, hhi, -⟩ := StepNode.certify_of (n := zeroWNode) (d := d) (cs := [gaussIn true])
     (k := (0, none, 0)) (f := Exp.one) (ch := (none, none, none, none)) rfl rfl (by decide +kernel)
   exact ⟨c, hc, hch, hhi⟩
 
 /-! ### spatial_transform -/
 
-/-- `⌈N⌉` copies of the input's entries, then `⌈N⌉` pad entries. -/
-noncomputable def spatialσ (N : ℝ) : Fin (⌈N⌉₊ + ⌈N⌉₊) → Fin (⌈N⌉₊ + 1) := Fin.addCases (Fin.castAdd 1) fun _ => Fin.last _
-
-/-- Each input entry is copied once. -/
-theorem spatialσ_card (N : ℝ) (j : Fin ⌈N⌉₊) :
-    (Finset.univ.filter fun i => spatialσ N i = Fin.castAdd 1 j).card = 1 := by
-  refine Finset.card_eq_one.mpr ⟨Fin.castAdd _ j, Finset.ext fun i => ?_⟩
-  refine Fin.addCases (fun a => by simp [spatialσ, Fin.ext_iff]) (fun b => ?_) i
-  simp only [spatialσ, Fin.addCases_right, Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_singleton,
-    Fin.ext_iff, Fin.val_castAdd, Fin.val_last, Fin.val_natAdd]
-  constructor <;> intro h <;> omega
-
-/-- `spatial_transform` inserting the constant 1: `⌈N⌉` copies and `⌈N⌉` pads (`π = 1/2`), the same at step t. -/
+/-- `spatialWitness` at step t (the same copies and pads). -/
 noncomputable def spatialWNode : StepNode WΩ :=
-  let ex : ℝ → WΩ → List (ℕ → ℝ) → ℕ → ℝ := fun N _ xs i => if h : i < ⌈N⌉₊ + ⌈N⌉₊ then
-    Ops.reindex (spatialσ N) (Ops.concat2 (fun t : Fin ⌈N⌉₊ => (xs.headD fun _ => 0) t) fun _ : Fin 1 => 1) ⟨i, h⟩
-    else 0
-  { op := ⟨{ kind := "spatial_transform", insertsConstant := true }, [0], none, {}⟩, exec := ex,
-    κ := Pre.spatialκ (1 / 2) (1 / 2) 1 true, law := Pre.spatialLaw (1 / 2) 1, execT := fun _ => ex, order := 2,
-    needs := 2, κΔ := Pre.spatialκΔ (1 / 2) }
+  { spatialWitness with execT := fun _ => spatialWitness.exec, order := 2, needs := 2, κΔ := Pre.spatialκΔ (1 / 2) }
 
 /-- **`Pre.spatialStep` is satisfiable with the lower constant firing**: `⌈N⌉` Gaussian entries changed at
     width^(-1/2) next to `⌈N⌉` pads, the change certified two-sided `(1, 1/2)` at width^(-1/2). -/
@@ -102,15 +85,12 @@ theorem spatial_step_witness :
       spatialWNode.missing d [gaussIn true] = none ∧
       ∃ c, spatialWNode.certify d [gaussIn true] = some c ∧ c.2.chans = gaussCh ∧ c.2.hi = 1 ∧
         c.2.lo = some (1 / 2) := by
-  refine ⟨⟨0, _, rfl, ⟨_, _, spatialσ, fun _ => 1, rfl, rfl, rfl, fun N j => spatialσ_card N j, rfl, rfl, rfl,
-    inferInstance, by norm_num, le_rfl, by norm_num, fun _ => ⟨one_ne_zero, by norm_num⟩, (fun h => by cases h),
-    fun N hN => ⟨Nat.add_pos_left (wdim_pos hN) _, by push_cast; linarith, by push_cast; linarith⟩⟩,
-    rfl, rfl, rfl, two_pos⟩, gaussIn_conc asm 0 (fun _ hN => wdim_pos hN) true, by
-      simp [StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, spatialWNode], ?_⟩
+  refine ⟨⟨0, _, rfl, spatial_pre asm _, rfl, rfl, rfl, two_pos⟩, gaussIn_conc asm 0 (fun _ hN => wdim_pos hN) true, by
+      simp [StepNode.missing, StepNode.live, gaussStepCert, DCert.changed, spatialWNode, spatialWitness], ?_⟩
   obtain ⟨c, hc, hch, hhi, hlo⟩ := StepNode.certify_of (n := spatialWNode) (d := d) (cs := [gaussIn true])
     (k := (1, some ((1 - 1 / 2) * 1), 1)) (f := Exp.one) (ch := gaussCh) rfl rfl (by decide +kernel)
   exact ⟨c, hc, hch, hhi, hlo.trans (by norm_num [StepNode.twoSided, StepNode.live, gaussStepCert, DCert.changed,
-    spatialWNode])⟩
+    spatialWNode, spatialWitness])⟩
 
 /-! ### keymask -/
 

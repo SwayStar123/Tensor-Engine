@@ -67,22 +67,4 @@ theorem constCert_conc (asm : String → Prop) (S : String → ℝ → Measurabl
   · intro T hT
     simp [constCert] at hT
 
-/-- The all-ones tensor of `k ⌈N⌉` entries (`k > 0`). -/
-theorem ones_conc (asm : String → Prop) (S : String → ℝ → MeasurableSpace Ω) {μ : Measure Ω}
-    [IsProbabilityMeasure μ] {k : ℕ} (hk : 0 < k) :
-    ConcF A r asm S μ (fun N => k * ⌈N⌉₊) (fun _ _ _ => 1) (constCert 1 1) :=
-  constCert_conc asm S one_pos (fun N hN => by simp [ms]; exact ⟨hk.ne', by linarith⟩)
-    fun N hN => by simp [ms4]; exact ⟨hk.ne', by linarith⟩
-
-/-- On one point, `d N ≠ 0` entries equal to `f N` with `f N² ∈ [lo, hi] N^(2 val e)` hold `(e; lo, hi)` from 1, no
-    law claimed, a function of no draw. -/
-theorem fixed_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) {d : ℝ → ℕ}
-    (hd : ∀ N : ℝ, 1 ≤ N → d N ≠ 0) {e : Exp} {hi lo : ℝ} (hlo : 0 < lo) (f : ℝ → ℝ)
-    (hf : ∀ N : ℝ, 1 ≤ N → lo * N ^ (2 * val A r e) ≤ f N ^ 2 ∧ f N ^ 2 ≤ hi * N ^ (2 * val A r e)) :
-    ConcF A r asm S (Measure.dirac ()) d (fun N _ _ => f N) ⟨e, hi, some lo, 1, [], {}, some []⟩ := by
-  refine ⟨fun _ => ⟨fun N _ _ => Integrable.of_finite, fun l hl => by cases hl; exact hlo, fun N hN _ => ?_⟩,
-    fun _ => ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S _ [] fun N _ => f N, fun _ _ => measurable_const⟩⟩
-  simp only [ems, integral_dirac, ms_const (hd N hN)]
-  exact ⟨(hf N hN).2, fun l hl => by cases hl; exact (hf N hN).1⟩
-
 end TensorEngine.AbsInt

@@ -3,6 +3,7 @@
    E ms(y) = k² s² fi E ms(x) (`linear_init_forward_identity_holds`). Short convolution: one window sum per entry
    (`shortconv_window_identity_holds`), each input position in at least one and at most K windows, so
    s² E ms(x) ≤ E ms(y) ≤ s² K E ms(x). -/
+import TensorEngine.AbsInt.GaussInputs
 import TensorEngine.AbsInt.Kinds.Linear
 import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.LinearMore
@@ -389,13 +390,15 @@ noncomputable def groupedWitness : Node (ℕ × ℕ → ℝ) where
     (fun _ => finProdFinEquiv) (fun _ => finProdFinEquiv) (fun _ => 1) fun N ω i l => 1 * ω (0, i * ⌈N⌉₊ + l)
   κ := linearκ ⟨1, 2, 1, 1, 1, 1, 1⟩
 
-/-- **`groupedBatched` is satisfiable on a growing ray**, two-sided: on `groupedWitness` and an all-ones input the
-    precondition holds and the rule certifies the output (exponent width^(1/2)) with a lower constant. -/
+/-- **`groupedBatched` is satisfiable on a growing ray**, two-sided: on `groupedWitness` and `2⌈N⌉` iid N(0, 1)
+    input entries (independent of the weights) the precondition holds and the rule certifies the output (exponent
+    width^(1/2)) with a lower constant. -/
 theorem grouped_batched_witness (asm : String → Prop) :
     groupedBatched ⟨1, 2, 1, 1, 1, 1, 1⟩ wA (fun _ => 1) asm witnessSrc groupedWitness gaussianEntries
-        ⟨[fun N => 2 * ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => 2 * ⌈N⌉₊) ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => 2 * ⌈N⌉₊) (fun _ _ _ => 1) (constCert 1 1) ∧
-      ∃ c, groupedWitness.certify [constCert 1 1] = some c ∧ c.lo = some 1 := by
+        ⟨[fun N => 2 * ⌈N⌉₊], [gaussRow 0 fun _ => 1]⟩ (fun N => 2 * ⌈N⌉₊) ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => 2 * ⌈N⌉₊) (gaussRow 0 fun _ => 1)
+        (gaussRowCert one) ∧
+      ∃ c, groupedWitness.certify [gaussRowCert one] = some c ∧ c.lo = some 1 := by
   refine ⟨⟨_, _, Exp.one, Exp.one, _, _, fun _ => 1, fun _ => 1, _, "W_h1", fun _ => 2, fun N => ⌈N⌉₊,
     fun N => ⌈N⌉₊, fun _ => finProdFinEquiv, fun _ => finProdFinEquiv, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, witnessSrc_sources, inferInstance, one_pos, one_pos, one_pos,
@@ -404,7 +407,8 @@ theorem grouped_batched_witness (asm : String → Prop) :
       fun i _ l hl => by
         show (0, _) ∈ witnessBlocks "W_h1" N
         simp only [witnessBlocks, ↓reduceIte]
-        exact (show 0 < ⌈N⌉₊ by omega)), fun N hN _ => ?_⟩, ones_conc asm _ two_pos, ?_⟩
+        exact (show 0 < ⌈N⌉₊ by omega)), fun N hN _ => ?_⟩,
+    gaussRow_conc asm 0 (fun N _ => by simp) fun _ hN => Nat.mul_pos two_pos (wdim_pos hN), ?_⟩
   · obtain ⟨h0, hlo, hhi⟩ := ceil_bounds hN
     have hfan : (fans groupedWitnessOp.op).1 = Mlp2.width 1 := rfl
     simp only [groupedWitness, hfan, val_wwidth, val_one, mul_zero, Real.rpow_zero, Rat.cast_one, Real.rpow_one,
@@ -413,9 +417,9 @@ theorem grouped_batched_witness (asm : String → Prop) :
   · have : ((forwardNode groupedWitnessOp.op groupedWitnessOp.inputs groupedWitnessOp.p
         groupedWitnessOp.ctx).rule [Exp.one]).isSome = true := by decide +kernel
     obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp this
-    have hfr : groupedWitness.fresh [constCert 1 1] = true := rfl
+    have hfr : groupedWitness.fresh [gaussRowCert one] = true := rfl
     refine ⟨_, by simp only [Node.certify, hfr, ↓reduceIte]; exact congrArg (Option.map _) he, ?_⟩
-    simp [Cert.of, groupedWitness, linearκ, constCert]
+    simp [Cert.of, groupedWitness, linearκ, gaussRowCert]
 
 /-- A short convolution, parameter `W_h1` (σ = width^(-1/2), a fixed kernel), reading tensor 0. -/
 def shortconvWitnessOp : FOp :=
@@ -454,21 +458,23 @@ theorem shortconv_pre (asm : String → Prop) (v : ℝ → (ℕ × ℕ → ℝ) 
   rw [← Real.rpow_natCast, ← Real.rpow_mul hN'.le, val_wwidth]
   norm_num
 
-/-- **`shortconvRandomTaps` is satisfiable on a growing ray**, two-sided: on `shortconvWitness` and an all-ones
-    input the precondition holds and the rule certifies the output (exponent width^(-1/2)) with a lower constant. -/
+/-- **`shortconvRandomTaps` is satisfiable on a growing ray**, two-sided: on `shortconvWitness` and `4⌈N⌉` iid
+    N(0, 1) input entries (independent of the taps) the precondition holds and the rule certifies the output
+    (exponent width^(-1/2)) with a lower constant. -/
 theorem shortconv_witness (asm : String → Prop) :
     shortconvRandomTaps ⟨1, 1, 2, 1⟩ wA (fun _ => 1) asm witnessSrc shortconvWitness gaussianEntries
-        ⟨[fun N => 2 * 2 * ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => 2 * 2 * ⌈N⌉₊) ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => 2 * 2 * ⌈N⌉₊) (fun _ _ _ => 1)
-        (constCert 1 1) ∧
-      ∃ c, shortconvWitness.certify [constCert 1 1] = some c ∧ c.lo = some 1 := by
-  refine ⟨shortconv_pre asm _, ones_conc asm _ (by norm_num), ?_⟩
+        ⟨[fun N => 2 * 2 * ⌈N⌉₊], [gaussRow 0 fun _ => 1]⟩ (fun N => 2 * 2 * ⌈N⌉₊) ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => 2 * 2 * ⌈N⌉₊) (gaussRow 0 fun _ => 1)
+        (gaussRowCert one) ∧
+      ∃ c, shortconvWitness.certify [gaussRowCert one] = some c ∧ c.lo = some 1 := by
+  refine ⟨shortconv_pre asm _,
+    gaussRow_conc asm 0 (fun N _ => by simp) fun _ hN => Nat.mul_pos (by norm_num) (wdim_pos hN), ?_⟩
   have : ((forwardNode shortconvWitnessOp.op shortconvWitnessOp.inputs shortconvWitnessOp.p
       shortconvWitnessOp.ctx).rule [Exp.one]).isSome = true := by decide +kernel
   obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp this
-  have hfr : shortconvWitness.fresh [constCert 1 1] = true := rfl
+  have hfr : shortconvWitness.fresh [gaussRowCert one] = true := rfl
   refine ⟨_, by simp only [Node.certify, hfr, ↓reduceIte]; exact congrArg (Option.map _) he, ?_⟩
-  simp [Cert.of, shortconvWitness, shortconvκ, constCert]
+  simp [Cert.of, shortconvWitness, shortconvκ, gaussRowCert]
 
 /-! ### A lookup: `freshGaussianLinear` at the fan-in a lookup's rule reads -/
 
@@ -489,7 +495,8 @@ noncomputable def lookupWitness : Node (ℕ × ℕ → ℝ) where
   κ := linearκ ⟨2, 2, 1, 1, 1, 1, 1⟩
   law := linearLaw ⟨2, 2, 1, 1, 1, 1, 1⟩ true
 
-/-- The one-hot input `e_0` of a vocabulary of 2 (`x_0 = 1`, `x_1 = 0`). -/
+/-- The one-hot input `e_0` of a vocabulary of 2 (`x_0 = 1`, `x_1 = 0`): a lookup's input is a one-hot index by
+    definition, so it stays deterministic. -/
 def oneHot (l : ℕ) : ℝ := if l = 0 then 1 else 0
 
 /-- **A lookup satisfies `freshGaussianLinear`**, two-sided: the one-hot `e_0` of a fixed vocabulary of 2 (exact

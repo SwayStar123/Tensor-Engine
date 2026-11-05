@@ -1,9 +1,9 @@
 /- Local soundness at init under `Pre/ShapeInit.lean` of the exact, restricted and zero-valued transfers: the
    rule's exponent and the executed op's moments (the copies of `expand`, the rotation of `rope`
    (`rope_rotation_identity_holds`), the visible scores of `keymask`, the gather of `spatial_transform`), or an
-   output that is exactly zero. Witnesses on Gaussian inputs. -/
+   output that is exactly zero. Witnesses in `Kinds/ShapeInitWitness.lean`. -/
+import TensorEngine.AbsInt.Deterministic
 import TensorEngine.AbsInt.Kinds.Shape
-import TensorEngine.AbsInt.Kinds.Linear
 import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.ShapeInit
 import TensorEngine.AbsInt.Terms
@@ -11,7 +11,7 @@ import TensorEngine.Proofs.Attention
 
 namespace TensorEngine.AbsInt
 
-open Rules Exp MeasureTheory ProbabilityTheory
+open Rules Exp MeasureTheory
 
 variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ}
 
@@ -483,199 +483,5 @@ theorem spatial_kindSound (πlo πhi c : ℝ) :
       _ ≤ (M + πhi * c ^ 4) * N ^ (4 * val A r e) :=
           add_const_le_rpow hN (by linarith) (m4_nonneg hl4 hM) (mul_nonneg hπhi (by positivity))
             (by simpa using hB 4 (by norm_num))
-
-/-! ### Non-vacuity -/
-
-section witness
-
-/-- The witness input: `d N` iid standard Gaussian entries, drawn by the `input` source (row `2⌈N⌉` of the draw,
-    `witnessBlocks`). -/
-noncomputable def gaussInput (N : ℝ) (ω : ℕ × ℕ → ℝ) (j : ℕ) : ℝ := ω (2 * ⌈N⌉₊, j)
-
-/-- Its certificate: O(1), exact (`E ms = 1`), no law claimed, a function of the `input` draw. -/
-noncomputable def gaussCert : Cert := ⟨Exp.one, 1, some 1, 1, [], {}, some ["input"]⟩
-
-/-- `gaussInput` of any nonempty size lies within `gaussCert`. -/
-theorem gaussInput_conc (asm : String → Prop) {d : ℝ → ℕ} (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N) :
-    ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries d gaussInput gaussCert := by
-  have hsq : ∀ q : ℕ × ℕ, Integrable (fun ω : ℕ × ℕ → ℝ => ω q ^ 2) gaussianEntries ∧
-      ∫ ω, ω q ^ 2 ∂gaussianEntries = 1 := fun q => by
-    have h := gaussian_scaled_row (fun _ : Fin 1 => q) (fun _ _ _ => Subsingleton.elim _ _) 1
-    simp only [one_mul, one_pow] at h
-    exact ⟨(h.1 0).integrable_sq, h.2.2 0⟩
-  have hms : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (gaussInput N ω)) gaussianEntries ∧
-      ems gaussianEntries d gaussInput N = 1 := fun N hN => by
-    have hI : ∀ j ∈ Finset.range (d N), Integrable (fun ω : ℕ × ℕ → ℝ => gaussInput N ω j ^ 2) gaussianEntries :=
-      fun j _ => (hsq _).1
-    refine ⟨(integrable_finsetSum _ hI).div_const _, ?_⟩
-    rw [ems]
-    simp only [ms]
-    rw [integral_div, integral_finsetSum _ hI]
-    simp only [gaussInput, (hsq _).2, Finset.sum_const, Finset.card_range, nsmul_eq_mul, mul_one]
-    exact div_self (Nat.cast_ne_zero.mpr (hd N hN).ne')
-  refine ⟨fun _ => ⟨fun N hN _ => (hms N hN).1, fun l hl => by cases hl; exact one_pos, fun N hN _ => ?_⟩,
-    fun _ => ⟨lawHolds_unknown _ _ _ _ _, fun N _ => measurable_vec fun j => ?_,
-      fun N _ => measurable_pi_iff.mpr fun j => measurable_pi_apply _⟩⟩
-  · simp [(hms N hN).2, gaussCert]
-  · exact (measurable_coordSigma (B := witnessBlocks "input" N) (by simp [witnessBlocks])).mono
-      (le_iSup₂ (f := fun l (_ : l ∈ ["input"]) => witnessSrc l N) "input" (by simp)) le_rfl
-
-/-- The witness `expand` node: two copies (`repeat_interleave`) of each of `⌈N⌉` entries. -/
-noncomputable def expandWitness : Node (ℕ × ℕ → ℝ) :=
-  { op := ⟨{ kind := "expand" }, [0], none, {}⟩
-    exec := fun N _ xs i => if h : i < ⌈N⌉₊ * 2 then
-      Ops.expandCopies 2 (fun j : Fin ⌈N⌉₊ => (xs.headD fun _ => 0) j) (finProdFinEquiv.symm ⟨i, h⟩).1
-        (finProdFinEquiv.symm ⟨i, h⟩).2 else 0
-    κ := Pre.passκ
-    law := Pre.passLaw }
-
-/-- **`Pre.expandRepeat` is satisfiable, two-sided**: on `⌈N⌉` iid Gaussian entries (within `gaussCert`) the
-    precondition holds and the rule certifies the copies at the input's constants `(1, 1)`. -/
-theorem expand_witness (asm : String → Prop) :
-    Pre.expandRepeat wA (fun _ => 1) asm witnessSrc expandWitness gaussianEntries
-        ⟨[fun N => ⌈N⌉₊], [gaussInput]⟩ (fun N => ⌈N⌉₊ * 2) ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊) gaussInput gaussCert ∧
-      ∃ c, expandWitness.certify [gaussCert] = some c ∧ c.hi = 1 ∧ c.lo = some 1 := by
-  refine ⟨⟨_, _, fun _ => 2, fun _ => finProdFinEquiv.symm, rfl, rfl, rfl, fun _ => two_pos, rfl, rfl, rfl⟩,
-    gaussInput_conc asm fun N hN => Nat.ceil_pos.mpr (by linarith), ?_⟩
-  obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
-    (show (expandWitness.rule.rule [gaussCert.exp]).isSome = true by decide)
-  have hf : expandWitness.fresh [gaussCert] = true := rfl
-  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, ?_⟩
-  simp [Cert.of, expandWitness, Pre.passκ, gaussCert]
-
-/-- The witness `rope` node: `⌈N⌉` rows of one feature pair, row `p` at position `p` (base 10000). -/
-noncomputable def ropeWitness : Node (ℕ × ℕ → ℝ) :=
-  { op := ⟨{ kind := "rope" }, [0], none, {}⟩
-    exec := fun N _ xs i => if hi : i < ⌈N⌉₊ * (1 + 1) then
-      Ops.rope 10000 (finProdFinEquiv.symm ⟨i, hi⟩).1 1
-        (fun f => (xs.headD fun _ => 0) (finProdFinEquiv.symm.symm ((finProdFinEquiv.symm ⟨i, hi⟩).1, f)))
-        (finProdFinEquiv.symm ⟨i, hi⟩).2 else 0
-    κ := Pre.passκ
-    law := Pre.ropeLaw }
-
-/-- **`Pre.ropeRows` is satisfiable, two-sided**: `⌈N⌉` Gaussian rows rotated at positions `0, 1, …` hold the input's
-    constants `(1, 1)`. -/
-theorem rope_witness (asm : String → Prop) :
-    Pre.ropeRows wA (fun _ => 1) asm witnessSrc ropeWitness gaussianEntries
-        ⟨[fun N => ⌈N⌉₊ * (1 + 1)], [gaussInput]⟩ (fun N => ⌈N⌉₊ * (1 + 1)) ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊ * (1 + 1)) gaussInput gaussCert ∧
-      ∃ c, ropeWitness.certify [gaussCert] = some c ∧ c.hi = 1 ∧ c.lo = some 1 := by
-  refine ⟨⟨_, fun N => ⌈N⌉₊, fun _ => 1, fun _ => finProdFinEquiv.symm, fun _ => 10000, fun _ p => p, rfl, rfl, rfl,
-    rfl, rfl, rfl⟩, gaussInput_conc asm fun N hN => Nat.mul_pos (Nat.ceil_pos.mpr (by linarith)) two_pos, ?_⟩
-  obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
-    (show (ropeWitness.rule.rule [gaussCert.exp]).isSome = true by decide)
-  have hf : ropeWitness.fresh [gaussCert] = true := rfl
-  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, ?_⟩
-  simp [Cert.of, ropeWitness, Pre.passκ, gaussCert]
-
-/-- The witness `keymask` node: the first `⌈N⌉` of `⌈N⌉ + ⌈N⌉` scores visible (`a = 2`). -/
-noncomputable def keymaskWitness : Node (ℕ × ℕ → ℝ) :=
-  { op := ⟨{ kind := "keymask" }, [0], none, {}⟩
-    exec := fun N _ xs i => if h : i < ⌈N⌉₊ then
-      Ops.reindex (Fin.castAdd ⌈N⌉₊) (fun j : Fin (⌈N⌉₊ + ⌈N⌉₊) => (xs.headD fun _ => 0) j) ⟨i, h⟩ else 0
-    κ := Pre.keymaskκ 2
-    law := Pre.keymaskLaw 2 }
-
-/-- **`Pre.keymaskVisible` is satisfiable with half the scores masked**: on `2⌈N⌉` Gaussian scores the precondition
-    holds and the rule certifies the visible half upper only, `a hi = 2`. -/
-theorem keymask_witness (asm : String → Prop) :
-    Pre.keymaskVisible 2 wA (fun _ => 1) asm witnessSrc keymaskWitness gaussianEntries
-        ⟨[fun N => ⌈N⌉₊ + ⌈N⌉₊], [gaussInput]⟩ (fun N => ⌈N⌉₊) ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => ⌈N⌉₊ + ⌈N⌉₊) gaussInput gaussCert ∧
-      ∃ c, keymaskWitness.certify [gaussCert] = some c ∧ c.hi = 2 := by
-  refine ⟨⟨_, _, fun N => Fin.castAdd ⌈N⌉₊, rfl, rfl, rfl, fun _ => Fin.castAdd_injective _ _, fun N hN =>
-    ⟨Nat.ceil_pos.mpr (by linarith), by push_cast; linarith⟩, rfl, rfl, rfl⟩,
-    gaussInput_conc asm fun N hN => Nat.add_pos_left (Nat.ceil_pos.mpr (by linarith)) _, ?_⟩
-  obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
-    (show (keymaskWitness.rule.rule [gaussCert.exp]).isSome = true by decide)
-  have hf : keymaskWitness.fresh [gaussCert] = true := rfl
-  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, ?_⟩
-  simp [Cert.of, keymaskWitness, Pre.keymaskκ, gaussCert]
-
-/-- `Pre.zeroTensor` holds. -/
-theorem zero_pre_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) :
-    ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ), n.op.op.kind = "zero" ∧ Pre.zeroTensor A r asm S n μ ins od :=
-  ⟨{ op := ⟨{ kind := "zero" }, [0], none, {}⟩, exec := fun _ _ _ _ => 0, κ := Pre.zeroκ, law := Pre.zeroLaw },
-    ⟨[fun _ => 1], [fun _ _ _ => 1]⟩, fun _ => 1, rfl, _, _, rfl, rfl, rfl, rfl, rfl⟩
-
-/-- `Pre.linearZero` holds: a linear op of a zero-initialised parameter. -/
-theorem linearZero_pre_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) :
-    ∃ (n : Node Ω) (ins : Inputs Ω) (od : ℝ → ℕ), n.op.op.kind = "linear" ∧ Pre.linearZero A r asm S n μ ins od :=
-  ⟨{ op := ⟨{ kind := "linear", paramName := some "W" }, [0], some ⟨none, some Exp.one, none⟩, {}⟩
-     exec := Pre.linearExec (fun _ => 1) (fun _ => 1) (fun _ => 1) fun _ _ _ _ => 0
-     κ := Pre.zeroκ
-     law := Pre.zeroLaw },
-    ⟨[fun _ => 1], [fun _ _ _ => 1]⟩, fun _ => 1, rfl, _, _, _, _, _, _, rfl, rfl, rfl, rfl, fun _ _ _ _ => rfl,
-    rfl, rfl⟩
-
-/-- The witness `bias` node: a zero-initialised bias whose grown part is O(1). -/
-noncomputable def biasZeroWitness : Node Unit :=
-  { op := ⟨{ kind := "bias", paramName := some "b" }, [0], some ⟨none, some Exp.one, some Exp.one⟩, {}⟩
-    exec := fun _ _ xs j => Ops.biasAdd ((xs.headD fun _ => 0) j) 0
-    κ := Pre.biasZeroκ Exp.one
-    law := Pre.passLaw }
-
-/-- **`Pre.biasZero` is satisfiable with the two-sided branch firing**: on an input of exponent width¹ ≥ grown = O(1),
-    two-sided, the certificate is two-sided at the input's lower constant and exponent value 1. -/
-theorem biasZero_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Unit) (μ : Measure Unit) :
-    Pre.biasZero A r asm S biasZeroWitness μ ⟨[fun _ => 1], [fun _ _ _ => 1]⟩ (fun _ => 1) ∧
-      ∃ c, biasZeroWitness.certify [⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩] = some c ∧ c.lo = some 1 ∧
-        val {"width"} (fun _ => 1) c.exp = 1 := by
-  refine ⟨⟨_, _, _, fun _ _ _ => 0, rfl, rfl, rfl, rfl, fun _ _ _ => rfl, rfl, rfl⟩, ?_⟩
-  obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
-    (show (biasZeroWitness.rule.rule [[("width", 1)]]).isSome = true by decide)
-  have hle : Exp.le Exp.one [("width", 1)] = true := by decide
-  have hget := biasZero_rule_get (Or.inl rfl) rfl hrule
-  have hf : biasZeroWitness.fresh [⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩] = true := rfl
-  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, ?_, ?_⟩
-  · simp [Cert.of, biasZeroWitness, Pre.biasZeroκ, hle]
-  · simp only [Cert.of]
-    rw [val_congr (e := m) (e' := [("width", 1)]) fun z => by rw [hget, max_eq_left ((le_true_iff _ _).mp hle z)]]
-    simp [val, Exp.get]
-
-/-- The witness `spatial_transform` node: one entry and one pad entry of value 1 (`π = 1/2`, a constant inserted). -/
-noncomputable def spatialWitness : Node (ℕ × ℕ → ℝ) :=
-  { op := ⟨{ kind := "spatial_transform", insertsConstant := true }, [0], none, {}⟩
-    exec := fun _ _ xs i => if h : i < 2 then
-      Ops.reindex (fun y : Fin 2 => (y : Fin (1 + 1)))
-        (Ops.concat2 (fun t : Fin 1 => (xs.headD fun _ => 0) t) fun _ : Fin 1 => 1) ⟨i, h⟩ else 0
-    κ := Pre.spatialκ (1 / 2) (1 / 2) 1 true
-    law := Pre.spatialLaw (1 / 2) 1 }
-
-/-- **`Pre.spatialPad` is satisfiable with both lower branches firing**: on a Gaussian entry (within `gaussCert`, O(1))
-    the copy branch gives `(1 − π) lo = 1/2`; on an input of exponent width⁻¹ (below the inserted constant) the rule's
-    exponent is O(1) and the pad branch gives `π c² = 1/2`. -/
-theorem spatial_witness (asm : String → Prop) :
-    Pre.spatialPad (1 / 2) (1 / 2) 1 wA (fun _ => 1) asm witnessSrc spatialWitness gaussianEntries
-        ⟨[fun _ => 1], [gaussInput]⟩ (fun _ => 2) ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun _ => 1) gaussInput gaussCert ∧
-      (∃ c, spatialWitness.certify [gaussCert] = some c ∧ c.lo = some (1 / 2)) ∧
-      ∃ c, spatialWitness.certify [⟨[("width", -1)], 1, some 1, 1, [], {}, some []⟩] = some c ∧
-        c.lo = some (1 / 2) := by
-  refine ⟨⟨_, _, fun _ y => y, fun _ => 1, rfl, rfl, rfl, fun _ j => ?_, rfl, rfl, rfl, inferInstance, by norm_num,
-    le_rfl, by norm_num, fun _ => ⟨one_ne_zero, by norm_num⟩, (fun h => by cases h), fun _ _ => ⟨two_pos, by norm_num,
-    by norm_num⟩⟩, gaussInput_conc asm fun _ _ => one_pos, ?_, ?_⟩
-  · fin_cases j
-    rfl
-  · obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
-      (show (spatialWitness.rule.rule [gaussCert.exp]).isSome = true by decide)
-    have hf : spatialWitness.fresh [gaussCert] = true := rfl
-    refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, ?_⟩
-    have h1 : Exp.le Exp.one gaussCert.exp = true := by decide
-    simp only [Cert.of, spatialWitness, Pre.spatialκ, h1, Bool.or_true, ↓reduceIte]
-    norm_num [gaussCert]
-  · obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
-      (show (spatialWitness.rule.rule [[("width", -1)]]).isSome = true by decide)
-    have h1 : Exp.le Exp.one [("width", -1)] = false := by decide
-    have h2 : Exp.le [("width", -1)] Exp.one = true := by decide
-    have hf : spatialWitness.fresh [⟨[("width", -1)], 1, some 1, 1, [], {}, some []⟩] = true := rfl
-    refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, ?_⟩
-    simp [Cert.of, spatialWitness, Pre.spatialκ, h1, h2]
-
-end witness
 
 end TensorEngine.AbsInt

@@ -34,6 +34,12 @@ theorem width_sq (N : ℝ) : N ^ 2 = N ^ (2 * val wA (fun _ => 1) (Mlp2.width 1)
   rw [val_wwidth, ← Real.rpow_natCast]
   norm_num
 
+/-- The scale of width^q: `(N^q)² = N^(2 val width^q)`. -/
+theorem width_pow_sq (q : ℚ) {N : ℝ} (hN : 1 ≤ N) :
+    (N ^ (q : ℝ)) ^ 2 = N ^ (2 * val wA (fun _ => 1) (Mlp2.width q)) := by
+  rw [val_wwidth, ← Real.rpow_natCast, ← Real.rpow_mul (by linarith)]
+  ring_nf
+
 /-- `gaussRow`'s certificate at exponent `e`: exact, entry fourth moment 3, a function of the `input` draw. -/
 def gaussRowCert (e : Exp) : Cert := ⟨e, 1, some 1, 1, [], { m4 := some 3 }, some ["input"]⟩
 
