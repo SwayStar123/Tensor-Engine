@@ -184,6 +184,13 @@ class HyperResidual(Primitive):
         return sums + tuple(backward_sum(what, length, d) for i, (what, length) in enumerate(gradients)
                             if gradient_formed(op, d, i))
 
+    def unattained_inputs(self, op, claim, graph):
+        """claims.COEFFICIENT_GRADIENT is not known attained for the mixing's gradient (its `unattained`), read as a
+        bound wherever the streams start; the write's reads the branch, not a copy."""
+        if claim.name == COEFFICIENT_GRADIENT.name:
+            return frozenset({1})
+        return super().unattained_inputs(op, claim, graph)
+
     def copy_flow(self, op, copies):
         """Identical streams stay identical when the mixing's columns sum to one and keep that if the
         write vector and the branch are also identical along the stream axis."""
@@ -373,21 +380,21 @@ class HyperResidual(Primitive):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
-        # the mixing's gradients and the copies' first-step changes rest on the unattained Sinkhorn bound: derived upper
-        # bounds (`bounds`), not listed
+        # the mixing's gradients (its own, claims.COEFFICIENT_GRADIENT, and its logits', the Sinkhorn bound) and the
+        # copies' first-step changes rest on unattained claims: derived upper bounds (`bounds`), not listed
         read = "first order in copy deviation, which the bound keeps: measured above it along depth"
+        deficit = "first-step copy deficit (Adam -0.31, Muon -0.06). Cap: measured, rounded up to a tenth, not derived"
         deviations = tuple(Deviation(q, name, "lower", read, axis="depth")
                            for q, name in (("grad", "A"), *((q, name) for q in ("grad", "param")
                                                             for name in ("W_pre", "S_pre"))))
-        deviations += (Deviation("grad", "B", "upper", "raw Sinkhorn-gradient upper bound", axis="depth"),
-                       Deviation("delta", "W_res", "upper", "first-step copy deficit", axis="width"))
+        deviations += (Deviation("delta", "W_res", "upper", deficit, axis="width", cap=0.4),)
         return ConformanceCase(graph=conformance_graph, allowance=SMALL_SIZES, axes=("width", "depth"),
                                optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),
                                        ("base_depth", {"stream": 2}), ("batch", 2), ("seq", 4),
                                        ("seeds", powered_seeds(36)), ("gradient_scale", "init"),
                                        ("init_independent_of", ())),
-                               deviations=deviations)
+                               deviations=lambda: deviations)
 
 
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0) -> Graph:

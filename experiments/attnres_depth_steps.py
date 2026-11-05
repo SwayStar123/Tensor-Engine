@@ -14,7 +14,7 @@ def _errors(graph, optimizer, step, seed):
         base_depth={"stack": 2}, batch=4, seq=16, seeds=1, seed_offset=seed,
         gradient_scale="init", step=step,
     )
-    selected = {d.name for d in _deviations() if (d.axis, d.quantity) == ("depth", "delta")}
+    selected = {d.name for d in _deviations(("depth",), {}) if d.quantity == "delta"}
     return {check.name: check.error for check in checks
             if check.quantity == "delta" and check.name in selected}
 

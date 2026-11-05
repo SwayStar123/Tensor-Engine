@@ -300,7 +300,7 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
     case = conformance_cases()[kind]
     own, runs = DUAL_DEVIATIONS.get(kind, ()), []
     for axis in case.axes:
-        runs.append(expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations + own, axis))
+        runs.append(expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations() + own, axis))
         assert off(runs[-1], case.allowance) == []
     assert stale(runs, own, case.allowance) == []
 

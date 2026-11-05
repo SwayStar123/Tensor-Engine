@@ -326,14 +326,14 @@ class ConformanceCase:
     """How to measure one primitive (`Primitive.conformance_case`): a small graph using it, measured by `conformance`
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
     holds no torch objects), gated by `gate` at a stated finite-size ``allowance``, with the known deviations the
-    derivation does not mark (``deviations``, each seen in some run: `stale`). ``kwargs`` go to `conformance` (base
-    sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
+    derivation does not mark (``deviations``, each seen in some run: `stale`; built on use, as a derived offset needs a
+    derivation). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
     graph: object                                   # () -> Graph
     allowance: float
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
-    deviations: tuple[Deviation, ...] = ()
+    deviations: object = tuple                      # () -> tuple[Deviation, ...]
 
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""
@@ -344,7 +344,7 @@ class ConformanceCase:
             raise ValueError("a conformance case must have at least one expected quantity")
         if got != expected:
             raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
-        return expect(checks, self.deviations, axis)
+        return expect(checks, self.deviations(), axis)
 
 
 # A stated margin over a need measured on one seed set, not derived: the need scales with the slopes' variance, whose

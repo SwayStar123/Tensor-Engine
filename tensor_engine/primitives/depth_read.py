@@ -411,22 +411,23 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
     depth multiplier) along width and depth (blocks), Adam and Muon, gradients compared at init, the tolerance of the
     transformer width check (0.3). The three primitives share the graph, so each measures part of it: depth_read
     width (Adam and Muon), depth_push depth (Adam), depth_stack depth (Muon). Expected deviations, measured and
-    explained (`_expected`): along depth, optimizer-dependent per-step changes that persist through step 50 and the
+    explained (`_deviations`): along depth, optimizer-dependent per-step changes that persist through step 50 and the
     gradients (a depth profile: per layer ~ l^-1/2, not a function of l / L); along width, two the plain
     pre-norm transformer shows at the same settings."""
     from ..validate import ConformanceCase
-    return ConformanceCase(
-        graph=attnres_graph, allowance=ATTNRES_SIZES, axes=axes, optimizers=optimizers,
-        kwargs=(("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16), ("seeds", 24),
-                ("gradient_scale", "init")),
-        deviations=tuple(d for d in _deviations() if d.axis in (None, *axes)))
+    kwargs = (("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16), ("seeds", 24),
+              ("gradient_scale", "init"))
+    return ConformanceCase(graph=attnres_graph, allowance=ATTNRES_SIZES, axes=axes, optimizers=optimizers,
+                           kwargs=kwargs, deviations=functools.cache(lambda: _deviations(axes, dict(kwargs))))
 
 
 _TRANSIENT = ("updates from zero queries without a depth multiplier: the n blocks' own updates add coherently into "
               "every read (a block's change) while a read starts at n^-1/2 of its sources, so its pre-norm turns by "
-              "~n^1/2 of a block's relative change and every block downstream follows. The engine reads the norm's "
-              "saturated change, O(1): its input's trained scale is its change. Later-step behavior remains under "
-              "calibration; see the dated AttnRes finding")
+              "~n^1/2 of a block's relative change and every block downstream follows (measured +0.5 to +1.27). The "
+              "engine reads the norm's saturated change, O(1): its input's trained scale is its change. Later-step "
+              "behavior remains under calibration; see the dated AttnRes finding. Cap: measured, not derived")
+# its cap: the measured size rounded up to a tenth
+TRANSIENT_CAP = 1.3
 _PROFILE = ("a read at layer l weighs every entry 1/l, not 1/n: a block's gradient at init goes as l^-1/2 in its own "
             "position l (measured 2-32 blocks: the first block's flat, slope +0.1; the last block's -0.43 to -0.5, the "
             "engine's typical layer), so the layer-averaged slope sits above the typical layer's -1/2; the first entry "
@@ -443,23 +444,55 @@ FINAL_GAIN_MEAN = ("the final norm gain's gradient has a mean over random target
                    "2026-11-05)")
 
 
-# the profile's entries seen beyond the allowance, listed: no structural set reproduces them (every block tensor is
-# downstream of the first read, and the profile is not one-signed per tensor: q, k measure at the typical layer's -1/2,
-# the values and outputs above it, layer 1 more than layer 0), and a structural superset would hold unseen entries
+def final_gain_bend(graph, optimizer, gain: str, base: dict, base_depth: dict, batch: int, seq: int, ratios,
+                    init_independent_of=("depth",)) -> float:
+    """`FINAL_GAIN_MEAN`'s bend of ``gain``'s gradient slope along width: the least-squares slope over ``ratios`` of
+    1/2 log(1 + R), R = B T l^2 (1 - 1/V) / n, with l the engine's predicted logits RMS (`GraphModel.predicted_rms`)
+    and n the gain's size at each width."""
+    import numpy as np
+    from ..parameterize import parameterize
+    from ..solve import derive_for
+    from ..torch_model import AxisRatios, GraphModel, Shape
+    d = derive_for(graph, optimizer, init_independent_of=init_independent_of)
+    rules = parameterize(d, optimizer)
+    (logits,) = graph.loss_inputs
+    (op,) = (op for op in graph.ops if op.param is not None and op.param.name == gain)
+    bend = []
+    for ratio in ratios:
+        model = GraphModel(graph, d, rules, Shape(base, AxisRatios({"width": float(ratio)}), base_depth))
+        rms, vocab = model.predicted_rms(seq)[logits.name][0], model.ctx.numel(logits.dims)
+        bend.append(0.5 * math.log1p(batch * seq * rms ** 2 * (1 - 1 / vocab) / model.ctx.numel(op.output.dims)))
+    return float(np.polyfit(np.log(ratios), bend, 1)[0])
+
+
+def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
+    """`FINAL_GAIN_MEAN` on ``gain``'s gradient along width, offset by its derived bend (`final_gain_bend`) at a
+    conformance case's settings (``kwargs``, `validate.conformance`'s), the init rendered for ``optimizer``."""
+    from ..validate import Deviation
+    bend = final_gain_bend(graph, optimizer, gain, kwargs["base"], kwargs.get("base_depth", {}),
+                           kwargs["batch"], kwargs["seq"], kwargs.get("ratios", (1, 2, 4)),
+                           kwargs.get("init_independent_of", ("depth",)))
+    return Deviation("param", gain, "upper", FINAL_GAIN_MEAN, axis="width", offset=bend)
+
+
+# the profile's entries seen beyond the allowance, listed, not derived (docs/todo.md: the AttnRes profile's per-tensor
+# signs): every block tensor is downstream of the first read, and the profile is not one-signed per tensor
 PROFILED = (("grad", "embed"), ("grad", "stack"), ("grad", "W_v1"), ("param", "embed"), ("param", "read_attn0"),
             ("param", "read_attn1"), ("param", "read_mlp0"), ("param", "ln_attn1"), ("param", "W_v1"),
             ("param", "W_o1"))
 
 
-def _deviations() -> tuple:
-    """The known deviations (`validate.Deviation`): along depth, every per-step change downstream of the first read
-    (`_TRANSIENT`), and the gradient profile's entries seen beyond the allowance (`_PROFILE`, `PROFILED`; a read's own,
-    `_READS`); along width, the final gain's gradient and the head's change (also the plain transformer's)."""
+def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
+    """The known deviations along ``axes`` (`validate.Deviation`): along depth, every per-step change downstream of the
+    first read (`_TRANSIENT`), and the gradient profile's entries seen beyond the allowance (`_PROFILE`, `PROFILED`; a
+    read's own, `_READS`); along width, the final gain's gradient (`final_gain_mean`, at the case's settings
+    ``kwargs``) and the head's change (also the plain transformer's)."""
+    from ..calculus import ADAM
     from ..validate import Deviation
     g = attnres_graph()
     changing = [t.name for t in g.tensors.values() if t.producer is not None and t.name not in ("embed", "stack")]
-    return (tuple(Deviation("delta", name, "lower", _TRANSIENT, axis="depth") for name in changing)
-            + tuple(Deviation(q, name, "lower", _PROFILE, axis="depth") for q, name in PROFILED)
-            + (Deviation("grad", "read_mlp0", "upper", _READS, axis="depth"),
-               Deviation("param", "ln_f", "upper", FINAL_GAIN_MEAN, axis="width"),
-               Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width")))
+    depth = (tuple(Deviation("delta", name, "lower", _TRANSIENT, axis="depth", cap=TRANSIENT_CAP) for name in changing)
+             + tuple(Deviation(q, name, "lower", _PROFILE, axis="depth") for q, name in PROFILED)
+             + (Deviation("grad", "read_mlp0", "upper", _READS, axis="depth"),))
+    width = (final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))
+    return (depth if "depth" in axes else ()) + (width if "width" in axes else ())
