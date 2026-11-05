@@ -352,8 +352,11 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
          refreshes?); Balanced / Sign-Muon / other wrappers and grafts mix or rescale lags (L undetermined);
        - lifted rank crossings bracket L(R)·R on a 2^(1/8) ratio grid up to R = 2^40, then take L settled at L(2^40)
          and add any later meeting in closed form; two meetings within one grid step are missed: an exact root count
-         needs a bound on dL/dR; where L is undetermined a crossing the lift would add is unknown; partial L_t is not
-         monotone (Muon R = 2: 1.71 at t = 2, 1.29 at t = 3), only checked to lie in [1, L] at fixed R;
+         needs a bound on dL/dR; the lift interval [min(1, inf L_t), sup L_t] is proved for R ≥ 5.9e4 and computed on the
+         grid below it;
+       - an undetermined lift (Shampoo, SOAP, NorMuon, Sign(M), grafts) or a drifting input-set cap
+         (`INPUT_SET_DRIFT`) gives unknown crossovers past step one, so those optimizers' later-step rows are
+         undetermined, not compared: deriving their lifts would recover them;
        - L's horizon exponent in `sde.schedule` (0 for Shampoo under joint slow clocks, ~1 for polar Muon below
          a^(2K)): until then a counted rank under non-fixed memory is refused in `parameter_schedules`;
        - blocked transforms refuse "auto" (blocks have no base size); BatchNorm's running-stat tables are uncounted;

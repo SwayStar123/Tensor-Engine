@@ -2296,7 +2296,8 @@ def test_shortconv_growing_kernel_isolates_each_delta_contribution(contribution,
 
     original = claims.SHORTCONV_WINDOW
     without_kernel = replace(original, terms=tuple(
-        tuple((name, coefficient) for name, coefficient in term if name != "taps") for term in original.terms))
+        tuple((name, coefficient) for name, coefficient in term if name != "taps") for term in original.terms),
+        counts=tuple(name for name in original.counts if name != "taps"))
     patch_everywhere(monkeypatch, "SHORTCONV_WINDOW", original, without_kernel)
     assert _mismatches(_direct_query(graph, "shortconv", "delta", xs, dxs=dxs, p=scales,
                                      assumptions=assumptions))

@@ -55,8 +55,8 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (22188 of 302743 lines); **claim-count share: 21%** (197 of 936 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 10%** (29940 of 302743 lines).
+- **single-source (claims the engine reads): 7%** (22188 of 302817 lines); **claim-count share: 21%** (197 of 936 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 10%** (30071 of 302817 lines).
 The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 17%; 17% including TP. Generated Lean is not counted in those hand-written shares: 35408 lines, of which 19824 are verified by a certificate bridge.
 
 ### Volume by bridge
@@ -65,12 +65,12 @@ The line volume is dominated by a few large files. All bridge figures describe c
 |---|---:|---:|---|
 | rule | 22188 | 7.3% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 0 | 0.0% | claims -> executor (the training code reads the claim) |
-| rule model | 29940 | 9.9% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
+| rule model | 30071 | 9.9% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 60 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 27781 | 9.2% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 106842 | 35.3% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 106785 | 35.3% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 112816 | 37.3% | none (research) |
 | unreached | 2847 | 0.9% | none (no root uses it) |
 
@@ -83,7 +83,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Programs | 48610 | 1% | research | 0 / 35 | - | 766 (0) |
 | LrTransfer | 31655 | 0% | extra | 0 / 10 | - | 174 (0) |
 | Blocks | 25710 | 0% | extra | 0 / 44 | - | 623 (0) |
-| RuleCheck | 15269 | 89% | rule model | 0 / 8 | - | 76 (0) |
+| RuleCheck | 15302 | 89% | rule model | 0 / 8 | - | 76 (0) |
 | DepthRay | 11519 | 0% | extra | 0 / 22 | - | 359 (0) |
 | - | 10477 | 0% | research | - | - | 0 (0) |
 | BlockDepthTwo | 8122 | 0% | extra | 0 / 8 | - | 106 (0) |
@@ -121,9 +121,9 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | shared: Vardim, VardimPL, VardimUniform | 1791 | 0% | extra | - | - | 0 (0) |
 | AdamSdeLimit | 1769 | 100% | rule | 3 / 3 | calculus | 59 (0) |
 | StreamMix | 1711 | 96% | rule | 11 / 11 | primitives | 229 (0) |
-| UpdateActions | 1574 | 54% | rule model | 0 / 10 | - | 66 (0) |
+| UpdateActions | 1586 | 58% | rule model | 0 / 10 | - | 66 (0) |
+| RuleModel | 1416 | 99% | rule model | - | - | 866 (0) |
 | Limits | 1413 | 40% | rule | 0 / 3 | tp | 44 (0) |
-| RuleModel | 1387 | 99% | rule model | - | - | 866 (0) |
 | Coefficients | 1370 | 0% | cited | 0 / 17 | - | 989 (873) |
 | Calculus | 1322 | 100% | rule | 18 / 18 | calculus, dual, max_norm, tangent | 482 (0) |
 | TrainingNoAtom | 1288 | 0% | extra | 0 / 7 | - | 126 (0) |
@@ -211,15 +211,15 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 
 | area | claim theorems about the model | extra theorems about the model |
 |---|---:|---:|
-| RuleCheck | 7 / 8 | 273 / 385 |
-| UpdateActions | 1 / 10 | 4 / 24 |
+| RuleCheck | 7 / 8 | 274 / 386 |
+| UpdateActions | 1 / 10 | 5 / 24 |
 | TrainedRules | 10 / 20 | 8 / 47 |
 | RuleBundles | 0 / 14 | 3 / 25 |
 | TrainedDeep | 9 / 10 | 1 / 50 |
 | TrainedAttention | 6 / 13 | 0 / 66 |
 | TrainedStack | 10 / 26 | 0 / 158 |
 
-332 of 2967 theorem roots.
+334 of 2968 theorem roots.
 
 ### Flags: the engine relies on it, nothing proves it
 
@@ -258,7 +258,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys); special case proved: `Attention.softmax_uniform_init` (rule). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (173):
+*(c) Explicit assumption, nothing proved* (174):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
@@ -337,6 +337,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - inits held on joint rays — conditional modelling assumption — a non-crossed init keeps the product of its per-axis rules where axes grow together: stable, its joint maximality is not derived. At `solve._held_stated`
 - input feature map — conditional modelling assumption — a feature map of integer, per-sample scalar inputs and fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as exponent 0; its entry law is not derived. At `frontend._Builder.feature_input`
 - input law override — user input — overridden input moments for the first-step constants. At `step_constants.StepConstants.stated.input_statement`
+- input set drift — conditional modelling assumption — a distinct-input cap whose inputs depend on trained parameters is exact at step one and unknown past it (drift lifts it: measured x1.4-3 with lr, findings 2026-11-05); fixed inputs stay exact. At `calculus.INPUT_SET_DRIFT`
 - input-proportional consumer update — conditional modelling assumption — holds for SGD / Muon consumers; a column-normalised (Adam, sign, Lion) consumer violates it (tests/test_rule_findings.py section 7). At `assumptions.INPUT_PROPORTIONAL_UPDATE`, `primitives.concat.INPUT_PROPORTIONAL_UPDATE`, `primitives.concat.Concat.assumes`
 - instantaneous second moment — conditional modelling approximation — Adam's v read as one step's squared gradient; its EMA's narrower spread is not credited. At `precision.range.INSTANTANEOUS_SQUARE`
 - integrable normalised read — conditional modelling assumption — inverse normalisers can have non-integrable tails under some input laws. At `primitives.delta_rule.INTEGRABLE_READ`, `primitives.delta_rule.DeltaRule.assumes`

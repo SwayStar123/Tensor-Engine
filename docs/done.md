@@ -7,7 +7,9 @@
   counts, blocks and joint-ray ties; defaults are "full" (NorMuon / AdaMuon presets too); `USES_RANK` is gone; routed
   members read their k/N share of R (one share function for every count); past step one R carries the derived lag lift
   (`LAG_LIFT`); conformance declares its measured counts and reports rows past a crossover undetermined; position
-  tables, positions concats and constants cap R too. Measured on Muon / Dual / Shampoo /
+  tables, positions concats and constants cap R too. The reading derives the base regime exactly (`ExactRank`, not
+  re-minned with the fans; the Lean rule model carries `RankSetting.cap | exact`, `updateGains_flat_exact_sound`);
+  the lag lift is an interval [min(1, inf L_t), sup L_t]; unknown lifts and drifting caps report unknown crossovers. Measured on Muon / Dual / Shampoo /
   SOAP, dense and fixed-vocab, both sides (`tests/test_rank_regime_measured.py`). Grafts need no Θ(1) stable rank (Qiu
   et al.'s graft lr recorded at rank one, inside its premise).
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the

@@ -322,6 +322,9 @@ ASSUMPTION_DISPOSITIONS = {
     "rank reading": ("conditional modelling assumption — min(R, b_in, b_out) only bounds the gradient's rank; "
                      "attaining it needs generic per-step inputs and gradients, its regime holds within the recorded "
                      "crossovers; past step one the use count carries its lag lift (`calculus.LAG_LIFT`)"),
+    "input set drift": ("conditional modelling assumption — a distinct-input cap whose inputs depend on trained parameters "
+                        "is exact at step one and unknown past it (drift lifts it: measured x1.4-3 with lr, "
+                        "findings 2026-11-05); fixed inputs stay exact"),
     "lag lift": ("conditional modelling assumption — L = sum a_k^2 / a_0^2 holds for fresh orthonormal lags (L R "
                  "below the fan it meets); shared directions lift less; checked against execution "
                  "(tests/test_lag_count.py)"),
