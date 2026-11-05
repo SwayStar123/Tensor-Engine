@@ -4,7 +4,7 @@
    multiplier's square within explicit bounds, and the engine's update gain (`updateGains` for the declared
    structure) at least half the fan-in, exactly half when two-sided. -/
 import TensorEngine.AbsInt.Pre.Linear
-import TensorEngine.AbsInt.Step
+import TensorEngine.AbsInt.StepBasic
 
 namespace TensorEngine.AbsInt.Pre
 

@@ -4,6 +4,7 @@
    is a precondition only given the node's stated assumptions, which the output's certificate carries. -/
 import Mathlib.MeasureTheory.Function.L2Space
 import TensorEngine.AbsInt.Pre.Reduce
+import TensorEngine.AbsInt.Obligation
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 

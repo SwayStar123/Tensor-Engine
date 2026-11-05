@@ -3,6 +3,7 @@
    (`tests/test_absint_obligations.py` checks freshness). -/
 import TensorEngine.AbsInt.Pre.StepAligned
 import TensorEngine.AbsInt.Pre.StepShape
+import TensorEngine.AbsInt.Step
 
 namespace TensorEngine.AbsInt
 

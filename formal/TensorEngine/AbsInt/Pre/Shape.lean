@@ -2,7 +2,7 @@
    bounds of the rule's factor), `reshape` (the executed `Ops.reindex` by a bijection of the entries) and the kinds
    whose forward rule is their input and whose executed op keeps the entries (stream, stop_gradient, depth_stack's
    unsqueeze). -/
-import TensorEngine.AbsInt.Obligation
+import TensorEngine.AbsInt.Node
 import TensorEngine.Ops.Elementwise
 
 namespace TensorEngine.AbsInt.Pre

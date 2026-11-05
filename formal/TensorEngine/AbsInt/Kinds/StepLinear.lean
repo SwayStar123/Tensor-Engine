@@ -2,9 +2,9 @@
    `Pre.linearStepUpdate`: the init part from `Kinds/Linear.lean`; the change is `kf U x0`, of exact second moment
    `kf² u² n_in E ms(x0)` (`linear_ems` with the update's rows), and the engine's change rule (`Gen.linearDelta`, read
    through `delta_linear_eq`) puts the update's action `mu + gain + factor + x` in the shared channel. -/
-import TensorEngine.AbsInt.Pre.StepLinear
 import TensorEngine.AbsInt.Kinds.Linear
 import TensorEngine.AbsInt.Kinds.StepShape
+import TensorEngine.AbsInt.Pre.StepLinear
 
 namespace TensorEngine.AbsInt
 

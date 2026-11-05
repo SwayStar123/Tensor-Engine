@@ -1,7 +1,7 @@
 /- Precondition of a linear op at init: the executed `Ops.linear` with fresh random weights (each row's entries
    orthogonal in L², of second moment s², independent of the input, e.g. iid Gaussian), the fan-in, s² and the
    multiplier's square within explicit bounds of the rule's exponents along the ray. -/
-import TensorEngine.AbsInt.Obligation
+import TensorEngine.AbsInt.Node
 import TensorEngine.Ops
 
 namespace TensorEngine.AbsInt.Pre

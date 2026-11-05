@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/AbsInt.lean. -/
 import TensorEngine.AbsInt.Obligations
 import TensorEngine.AbsInt.ObligationsStep
-import TensorEngine.AbsInt.StepWitness
 import TensorEngine.AbsInt.StepWitnessHidden
 import TensorEngine.AbsInt.ReduceWitness
 open TensorEngine.AbsInt

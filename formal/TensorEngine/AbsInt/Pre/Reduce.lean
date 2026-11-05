@@ -1,7 +1,7 @@
 /- Precondition of `position_reduce` at init: the executed sum over the K reduced positions of each output entry
    (`Ops.sumFin`, scaled by `Ops.scaleBy`: `torch`'s sum or mean), the positions pairwise orthogonal in L² given the
    kind's stated assumptions (`Node.stated`), the count and the multiplier's square within explicit bounds. -/
-import TensorEngine.AbsInt.Obligation
+import TensorEngine.AbsInt.Node
 import TensorEngine.Ops.Elementwise
 
 namespace TensorEngine.AbsInt.Pre

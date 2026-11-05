@@ -4,6 +4,7 @@
    certificate `linearκ`. -/
 import Mathlib.Probability.Independence.InfinitePi
 import TensorEngine.AbsInt.Pre.Linear
+import TensorEngine.AbsInt.Obligation
 import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Linear
 import TensorEngine.Proofs.RuleCheck.LangSound

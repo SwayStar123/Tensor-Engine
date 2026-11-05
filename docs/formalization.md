@@ -1838,13 +1838,18 @@ bound does not imply non-collapse in probability).
   scale, reshape, the identity kinds (rule the input's, ops returning its values: `identity_kinds`); at step t
   stop_gradient, reshape, scale, and linear with a live update on an unchanged input: any update, upper at the
   rule's channel from the update declaration's order-4 moment and the input's kurtosis (random hidden inputs
-  included); two-sided for an update of SGD's shape δ x0ᵀ on a normalised or bounded input at the aligned gain, and
-  for an update independent of x0 at the independent gain.
-- Witnesses: `absint_witness` (6 nodes: Gaussian linear → relu → add → scale → a second Gaussian linear on the
-  random output → tanh, its moment ratio 12 proved; nonzero exponents), `absint_step_witness_aligned` (δ x0ᵀ, δ an
-  independent Gaussian, on the all-ones input: Θ(1) change, two-sided), `absint_step_witness` (independent update,
-  two-sided), `absint_reduce_witness`. The open queue: `python tools/absint_queue.py <file>`.
-- Open (todo P0.2): the other obligations; an aligned update over inputs that differ from x0 (lower bound); a changed
+  included); two-sided for an update of SGD's shape δ x0ᵀ at the aligned gain (any law of x0 and δ: E ms(x0) ms(U) ≥
+  (E ms U)²/E ms δ), and for an update independent of x0 at the independent gain.
+- Witnesses: `absint_witness` (7 nodes: Gaussian linear → relu, plus a quarter copy → a two-sided add → scale → a
+  second Gaussian linear on the random sum → tanh, its moment ratio 12 proved; nonzero exponents);
+  `absint_step_witness_aligned` (δ x0ᵀ on the all-ones input, Θ(1)), `absint_step_witness_hidden` (the same on a
+  random relu input), `absint_step_witness_chain` (the change through a scale node), `absint_step_witness`
+  (independent update), all two-sided; `absint_reduce_witness`. The open queue: `python tools/absint_queue.py <file>`.
+- Not local yet: the act and linear preconditions (a Gaussian-mixture law of the input, rows independent of it) are
+  facts about the whole executed net that the certificate does not carry, so a node's obligation is not yet a lemma
+  about its inputs' certificates alone; propagating law / independence facts (a law or independence component in
+  the certificate) is the next open piece.
+- Open (todo P0.2): propagating law / independence facts; the other obligations; an aligned update over inputs that differ from x0 (lower bound); a changed
   input through a live linear op; order lowering; variant-dependent `stated` overrides; depth_stack's and
   depth_push's step rules are the uniformly-read share, not the executed change.
 

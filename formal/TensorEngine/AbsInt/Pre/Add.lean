@@ -2,7 +2,7 @@
    with the constant map `addκ` of the ray: upper constant 2(hi_a + hi_b) for any law, and a lower constant when one
    input dominates the other (its exponent componentwise and either its constants strictly, (√lo_a − √hi_b)², or
    its exponent strictly along the ray, lo_a/4 beyond a threshold from the gap). -/
-import TensorEngine.AbsInt.Obligation
+import TensorEngine.AbsInt.Node
 import TensorEngine.Ops.Elementwise
 
 namespace TensorEngine.AbsInt

@@ -254,7 +254,8 @@ def _header(source: str) -> str:
 def _lean(stage: str) -> str:
     obligations = [o for o in OBLIGATIONS if o.stage == stage]
     modules = {f"TensorEngine.AbsInt.Pre.{o.module}" for o in obligations}
-    imports = sorted(modules - {d for m in modules for d in _pre_imports(m)})
+    sound = "TensorEngine.AbsInt.Obligation" if stage == "init" else "TensorEngine.AbsInt.Step"
+    imports = sorted({sound} | modules - {d for m in modules for d in _pre_imports(m)})
     header = _header(f"tensor_engine/claims/obligations.py ({stage} stage; the statements' notation is its "
                      "`CONVENTIONS`)")
     return "\n".join([header, *(f"import {m}" for m in imports), "", "namespace TensorEngine.AbsInt", "",

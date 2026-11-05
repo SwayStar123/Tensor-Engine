@@ -1,7 +1,7 @@
 /- Step preconditions of the shape-preserving kinds: the init precondition of `Pre/Shape.lean` on the input's init
    values, the op executed at step t as at init (no parameter enters it), and the change constants. -/
 import TensorEngine.AbsInt.Pre.Shape
-import TensorEngine.AbsInt.Step
+import TensorEngine.AbsInt.StepBasic
 
 namespace TensorEngine.AbsInt.Pre
 

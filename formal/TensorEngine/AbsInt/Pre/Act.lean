@@ -2,8 +2,9 @@
    scale mixtures (a fresh Gaussian linear map's output on an input independent of its weights is one, the mixing
    law being that of s²‖x‖²), with a Gaussian moment witness for the constants. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
-import TensorEngine.AbsInt.Obligation
-import TensorEngine.Proofs.RuleCheck.LangSound
+import TensorEngine.AbsInt.Node
+import TensorEngine.Proofs.RuleCheck.ActBounded
+import TensorEngine.Proofs.RuleCheck.Link5Basic
 
 namespace TensorEngine.AbsInt.Pre
 

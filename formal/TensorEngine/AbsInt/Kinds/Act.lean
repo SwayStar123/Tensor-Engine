@@ -6,8 +6,10 @@
    moment ratio, `tanh_mix_lower`); a fresh Gaussian row on an independent
    input yields such a mixture (`hasLaw_gaussMix_of_indep`). -/
 import TensorEngine.AbsInt.Pre.Act
+import TensorEngine.AbsInt.Obligation
 import TensorEngine.Proofs.ActLower
 import TensorEngine.Proofs.ElementwiseClaims
+import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import Mathlib.Probability.ProductMeasure
 import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
 

@@ -3,6 +3,7 @@
    `RESHAPE_FORWARD` of the change; scale: `GAIN_FORWARD` of the factor and the change, each channel shifted by the
    factor) and the executed op acting on the change as on the input. -/
 import TensorEngine.AbsInt.Pre.StepShape
+import TensorEngine.AbsInt.Step
 import TensorEngine.AbsInt.Kinds.Shape
 
 namespace TensorEngine.AbsInt

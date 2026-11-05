@@ -2,6 +2,7 @@
    the generated rule read as in `forward_scale_sound` / `forward_reshape_sound` / `identity_rule_sets`) and the
    executed op's mean-square identity (`gain_forward_identity_holds`, `reshape_forward_identity_holds`). -/
 import TensorEngine.AbsInt.Pre.Shape
+import TensorEngine.AbsInt.Obligation
 import TensorEngine.Proofs.ElementwiseClaims
 import TensorEngine.Proofs.RuleCheck.LangSound
 

@@ -11,8 +11,7 @@ from .obligations import OBLIGATIONS, generated_files
 
 AREA = "AbsInt"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.AbsInt.Obligations", "TensorEngine.AbsInt.ObligationsStep",
-                                  "TensorEngine.AbsInt.StepWitness", "TensorEngine.AbsInt.StepWitnessHidden",
-                                  "TensorEngine.AbsInt.ReduceWitness")
+                                  "TensorEngine.AbsInt.StepWitnessHidden", "TensorEngine.AbsInt.ReduceWitness")
 LEAN_OPENS: tuple[str, ...] = ("TensorEngine.AbsInt", "TensorEngine.Rules", "MeasureTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

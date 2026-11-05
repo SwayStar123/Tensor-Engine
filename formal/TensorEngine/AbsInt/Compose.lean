@@ -2,9 +2,7 @@
    the reason); a node's transfer is the engine's forward rule (`forwardNode`, the generated rules) with explicit
    constants, UNKNOWN when an input is or the rule fails, so the run continues past it. Soundness is the generic
    induction `graph_soundV`; `propagateV_sim` ties the exponents to the engine's `propagate`. -/
-import TensorEngine.AbsInt.Net
-import TensorEngine.AbsInt.Stated
-import TensorEngine.Proofs.RuleCheck.BridgeRule
+import TensorEngine.AbsInt.Node
 import TensorEngine.Proofs.RuleCheck.ChannelGraphBasic
 import TensorEngine.Proofs.RuleCheck.Graph
 
@@ -157,17 +155,6 @@ theorem mapM_ok_eq {α : Type} {vs : List (Except String α)} {cs : List α} (h 
         simp [ih hr]
 
 variable {Ω : Type*}
-
-/-- One op as the engine reads it (`op`: its forward rule's inputs), the executed op (weights drawn from `ω`) and the
-    explicit constant map from its inputs' certificates. -/
-structure Node (Ω : Type*) where
-  op : FOp
-  exec : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ
-  κ : List Cert → ℝ × Option ℝ × ℝ
-
-/-- The stated assumptions the node's rules rest on: its kind's (`statedOf`, the primitive's `assumes`, which
-    `Primitive.stated` reports to `Derivation.stated` unless a variant overrides it). -/
-def Node.stated (n : Node Ω) : List String := statedOf n.op.op.kind
 
 /-- The engine's forward rule for the node (`forwardNode`, the generated rules). -/
 def Node.rule (n : Node Ω) : GNode := forwardNode n.op.op n.op.inputs n.op.p n.op.ctx
