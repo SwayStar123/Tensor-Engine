@@ -463,8 +463,8 @@ def exchangeable(build):
 
 
 def test_exchangeability_is_refused_where_operands_are_read_differently():
-    """A contraction counting keys and queries differently (a causal mask's narrowed pairs, or a finite key count),
-    a concat along positions (their order is read downstream), and a concat of unequal parts declare no exchangeable
+    """A contraction counting keys and queries differently (by its declared counts, or a finite key count), a concat
+    along positions (their order is read downstream), and a concat of unequal parts declare no exchangeable
     operands; a three-part feature concat of equal parts declares all three."""
     assert exchangeable(lambda g, a, b, d, k: g.contract(a, b, over=d, name="s")) == (0, 1)
     assert exchangeable(lambda g, a, b, d, k: g.contract(a, b, over=d, name="s", queries=Mono.of(seq=1))) == ()
@@ -473,3 +473,42 @@ def test_exchangeability_is_refused_where_operands_are_read_differently():
     assert exchangeable(lambda g, a, b, d, k: g.concat(
         [a, g.linear(b, (k, g.dim("e", width=2)), "E")], (k, g.dim("de", width=2)), "c")) == ()
     assert exchangeable(lambda g, a, b, d, k: g.concat([a, b, a], (k, g.dim("d3", width=1)), "c")) == (0, 1, 2)
+
+
+def test_a_contraction_whose_own_pairs_differ_keeps_its_operands_apart():
+    """Keys growing with the sequence, queries fixed, then a window mask whose read narrows both counts alike: the
+    contraction's attributes now agree, but its own pairs (`own_pairs`, what a swap transposes) still differ by
+    direction, so its operands are not exchangeable."""
+    from tensor_engine.primitives import of
+    g = Graph(seq=Mono.of(seq=1))
+    d, k = g.dim("d", width=1), g.dim("k")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (k, d), "A")
+    s = g.contract(g.linear(h, (k, d), "U"), g.linear(h, (k, d), "W"), over=d, name="s", keys=Mono.of(seq=1),
+                   queries=ONE)
+    g.softmax(g.keymask(s, "m", "window", count=4), "p", mask="none")
+    op = s.producer
+    assert op.attrs["keys"] == op.attrs["queries"] and op.own_pairs.keys != op.own_pairs.queries
+    assert of(op).exchangeable_inputs(op) == ()
+
+
+def test_held_for_reads_every_field_its_classes_declare(monkeypatch):
+    """`Assumptions.held_for` reads the fields by their declared class: dropping `broadcast_means` from its class
+    makes two names that differ only there alike; it is read again once declared."""
+    from tensor_engine import assumptions as declared
+    from tensor_engine.assumptions import BroadcastMean
+    held = Assumptions(broadcast_means=(("U", BroadcastMean(statistic="its mean", exponent=Mono.of(width=-1))),))
+    assert held.held_for("U") != held.held_for("W")
+    monkeypatch.setattr(declared, "TENSOR_PAIRS", ())
+    assert held.held_for("U") == held.held_for("W")
+
+
+def test_a_tensor_named_as_another_parameter_is_no_automorphism():
+    """The graph's input renamed "W" while W's own output is renamed: exchanging U and W would map the name "W" to "U"
+    as a parameter and keep it as a tensor (an input is fixed), so no one map of names exists."""
+    graph = pair("contract")
+    assert graph.automorphism({"U": "W", "W": "U"}) is not None
+    for old, new in (("W", "W_out"), ("x", "W")):
+        t = graph.tensors.pop(old)
+        t.name = new
+        graph.tensors[new] = t
+    assert graph.automorphism({"U": "W", "W": "U"}) is None

@@ -210,8 +210,9 @@ def test_every_assumption_field_is_classified_for_aliasing():
     """`parts._aliased` and `Assumptions.held_for` read per field whether it holds names: a new field must be
     classified."""
     from tensor_engine import assumptions
-    assert sorted(assumptions.NAME_LISTS + assumptions.PARAM_PAIRS + assumptions.TENSOR_PAIRS + assumptions.UNNAMED
-                  + ("propagation",)) == sorted(f.name for f in fields(Assumptions))
+    assert sorted(assumptions.NAME_LISTS + assumptions.TENSOR_LISTS + assumptions.PARAM_PAIRS
+                  + assumptions.TENSOR_PAIRS + assumptions.UNNAMED + ("propagation",)) == sorted(
+        f.name for f in fields(Assumptions))
 
 
 def test_a_parameter_named_as_another_uses_output_keeps_its_copies_apart():

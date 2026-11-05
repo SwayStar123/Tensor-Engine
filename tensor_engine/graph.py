@@ -638,8 +638,8 @@ class Graph:
         fixed), as a map of parameter and tensor names, or None if there is none: an op bijection preserving kinds,
         attributes, parameter declarations and wiring, up to the operands an op's rules read alike
         (`Primitive.exchangeable_inputs`), that fixes the graph's inputs, its loss, returned and unit-scale tensors and
-        its depth-tied parameters. What the derivation reads beside the graph (the optimizer, given inits) is the
-        caller's to check (`solve._order_choices`)."""
+        its depth-tied parameters, and renames a name a tensor and a parameter share alike. What the derivation reads
+        beside the graph (the optimizer, given inits) is the caller's to check (`solve._order_choices`)."""
         from .primitives import of
         if any(any(getattr(self.params[a], f.name) != getattr(self.params[b], f.name) for f in fields(Param)
                    if f.name != "name") for a, b in mapping.items()):
@@ -666,7 +666,10 @@ class Graph:
         if not all(sorted(id(image[id(t)]) for t in ends) == sorted(id(t) for t in ends)
                    for ends in (self.loss_inputs, self.return_inputs, self.unit_tensors)):
             return None
-        return {**{t.name: image.get(id(t), t).name for t in self.tensors.values()}, **mapping}
+        names = {t.name: image.get(id(t), t).name for t in self.tensors.values()}
+        if any(names.get(a, b) != b for a, b in mapping.items()):
+            return None         # a tensor named as a parameter but renamed otherwise: no one map of names
+        return {**names, **mapping}
 
     def _scale_reads(self) -> dict[int, frozenset]:
         """By tensor id, the reads of its scale, each (op id, operand, is a regime read): the operands its rule set
