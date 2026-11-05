@@ -445,7 +445,7 @@ def test_community_model_corpus(case, record_property):
         assert [finding.kind for finding in findings] == list(case.lint)
         assert [finding.params for finding in findings
                 if finding.reason.startswith("fixed multipliers")] == [tuple(sorted(p)) for p in case.placed]
-        moved = sorted((p.moved for p in placements(derive_for(traced.graph, ADAM), ADAM)), key=lambda m: sorted(m))
+        moved = sorted((p.moved for p in placements(derive_for(traced.graph, ADAM), ADAM).placements), key=lambda m: sorted(m))
         assert moved == list(case.placed)    # lint orders its findings by parameters
 
 

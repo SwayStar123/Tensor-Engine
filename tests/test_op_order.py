@@ -10,6 +10,8 @@ residual stream, multi-stream mixing with deferred parameters), a scale read twi
 with, swapped operands of a contraction, attention scores, a product and a sum."""
 import copy
 import random
+from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -82,9 +84,10 @@ def equal_depth(swap=False, normed=True, tied=True, on_u=(), on_w=()):
 
 
 def pair(combine, swap=False, coupled=False, relu=False):
-    """U and W project h at one depth and meet in ``combine`` (a contraction over d, or a product or sum read by R),
-    its operands swapped if ``swap``; ``coupled``: their sum also feeds a readout (no rescaling exchanges them);
-    ``relu``: W's output through a relu (a carrier: the tie stays, the automorphism exchanging U and W goes)."""
+    """U and W project h at one depth and meet in ``combine`` (a contraction over d, or a product, sum, feature concat
+    or lerp read by R), its operands swapped if ``swap``; ``coupled``: their sum (or, "concat", their concatenation)
+    also feeds a readout (no rescaling exchanges them); ``relu``: W's output through a relu (a carrier: the tie stays,
+    the automorphism exchanging U and W goes)."""
     g = Graph()
     d, k = g.dim("d", width=1), g.dim("k")
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (k, d), "A")
@@ -92,9 +95,16 @@ def pair(combine, swap=False, coupled=False, relu=False):
     if relu:
         w = g.act(w, "relu", name="r")
     a, b = (w, u) if swap else (u, w)
-    y = (g.contract(a, b, over=d, name="s") if combine == "contract" else
-         g.linear(g.mul(a, b, "m") if combine == "mul" else g.add(a, b, "m"), k, "R"))
-    g.loss(g.add(y, g.linear(g.add(a, b, "sum"), k, "S"), "y") if coupled else y)
+
+    def joined(name):
+        return g.concat([a, b], (k, g.dim(f"{name}_d", width=1)), name)
+
+    y = g.contract(a, b, over=d, name="s") if combine == "contract" else g.linear(
+        {"mul": lambda: g.mul(a, b, "m"), "add": lambda: g.add(a, b, "m"), "concat": lambda: joined("m"),
+         "lerp": lambda: g.lerp(a, b, "m", "t")}[combine](), k, "R")
+    if coupled:
+        y = g.add(y, g.linear(joined("sum") if coupled == "concat" else g.add(a, b, "sum"), k, "S"), "y")
+    g.loss(y)
     return g
 
 
@@ -251,7 +261,7 @@ def test_an_automorphic_tie_no_rescaling_relates_takes_its_symmetric_point():
     exchange = {"U": Mono.of(width=1), "W": Mono.of(width=-1)}
     assert Rescalings.of(pair("contract")).exact(exchange)
     assert not Rescalings.of(pair("contract", coupled=True)).exact(exchange)
-    assert pair("contract", coupled=True).automorphic({"U": "W", "W": "U"})
+    assert pair("contract", coupled=True).automorphism({"U": "W", "W": "U"}) is not None
     for optimizer in (ADAM, SGD):
         expected = rules(pair("contract", coupled=True), optimizer)
         assert rules(pair("contract", True, coupled=True), optimizer) == expected
@@ -266,11 +276,19 @@ def test_a_tie_neither_a_rescaling_nor_an_automorphism_relates_is_a_stated_selec
     """With W's output through a relu no automorphism exchanges U and W either: the walk's order is a selection, stated
     on the derivation and on each of the two rules (and so in `parameterize(...).assumes`)."""
     graph = pair("contract", coupled=True, relu=True)
-    assert not graph.automorphic({"U": "W", "W": "U"})
+    assert graph.automorphism({"U": "W", "W": "U"}) is None
     assert named(graph, ADAM, ORDER_SELECTION) == ["U, W"]
     found = parameterize(derive_for(graph, ADAM), ADAM)
     assert all(ORDER_SELECTION in {s.name for s in found[name].assumes} for name in ("U", "W"))
     assert ORDER_SELECTION not in {s.name for s in found["A"].assumes}
+
+
+def walk_rules(monkeypatch, graph):
+    """The rules at the operand walk's point: derived with no order choice checked."""
+    from tensor_engine import solve
+    with monkeypatch.context() as patch:
+        patch.setattr(solve, "_order_choices", lambda *args, **kwargs: solve._Choices())
+        return {name: (r.init_std, r.lr) for name, r in parameterize(derive_for(graph, ADAM), ADAM).items()}
 
 
 def test_a_probe_out_of_case_split_budget_concludes_nothing(monkeypatch):
@@ -285,6 +303,7 @@ def test_a_probe_out_of_case_split_budget_concludes_nothing(monkeypatch):
             raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
         return real(*args, **kwargs)
 
+    walk = walk_rules(monkeypatch, pair("contract"))
     monkeypatch.setattr(solve, "_solve_axis", budgeted)
     d = derive_for(pair("contract"), ADAM)
     assert not [s for s in d.stated if s.name in (EXCHANGE_MIDPOINT, SYMMETRIC_POINT, ORDER_SELECTION)]
@@ -292,13 +311,113 @@ def test_a_probe_out_of_case_split_budget_concludes_nothing(monkeypatch):
     assert unchecked.statement.startswith("U, W: ") and "case split" in unchecked.statement
     found = parameterize(d, ADAM)
     assert all(unchecked in found[name].assumes for name in ("U", "W"))
-    assert found["U"].init_std != found["W"].init_std
+    assert {name: (r.init_std, r.lr) for name, r in found.items()} == walk
 
 
 def test_a_group_with_more_orders_than_the_cap_is_unchecked(monkeypatch):
     """Beyond `MAX_ORDERS` the orders are not solved: stated unchecked, not split."""
     from tensor_engine import solve
+    walk = walk_rules(monkeypatch, pair("contract"))
     monkeypatch.setattr(solve, "MAX_ORDERS", 0)
     d = derive_for(pair("contract"), ADAM)
     assert named(pair("contract"), ADAM, ORDER_UNCHECKED) == ["U, W"]
     assert not [s for s in d.stated if s.name == EXCHANGE_MIDPOINT]
+    assert {name: (r.init_std, r.lr) for name, r in parameterize(d, ADAM).items()} == walk
+
+
+def test_an_automorphism_the_optimizer_breaks_is_no_symmetry():
+    """U on Adam and W on SGD: the graph's automorphism exchanging them does not carry over to the derivation (the
+    optimizer's data differ), so the tie is a stated selection, not a symmetric point."""
+    from tensor_engine.calculus import Assignment
+    mixed = Assignment([(lambda p, g: p.name == "W", SGD, None), (lambda p, g: True, ADAM, None)], "adam_sgd")
+    graph = pair("contract", coupled=True)
+    assert graph.automorphism({"U": "W", "W": "U"}) is not None
+    assert named(graph, mixed, ORDER_SELECTION) == ["U, W"]
+    assert not named(graph, mixed, SYMMETRIC_POINT)
+
+
+def test_an_automorphism_a_given_init_breaks_is_no_symmetry():
+    """A given init on U alone (a derive input the graph does not carry) breaks the exchange too."""
+    d = derive_for(pair("contract", coupled=True), ADAM, init={"U": Mono.of(width=-1)})
+    assert not [s for s in d.stated if s.name == SYMMETRIC_POINT]
+
+
+def test_a_feature_concat_reads_its_parts_alike():
+    """U and W meet in a contraction and their concatenation feeds a readout: no rescaling relates the orders, but the
+    automorphism does (a feature concat's equal parts are exchangeable), so both spellings derive one symmetric
+    point."""
+    expected = rules(pair("contract", coupled="concat"), ADAM)
+    assert rules(pair("contract", True, coupled="concat"), ADAM) == expected
+    assert expected[0]["U"] == expected[0]["W"]
+    assert named(pair("contract", coupled="concat"), ADAM, SYMMETRIC_POINT) == ["U, W"]
+
+
+@pytest.mark.parametrize("combine", ["add", "mul", "contract", "concat", "lerp"])
+def test_exchangeable_inputs_match_the_rules(combine):
+    """A primitive declares two operands exchangeable (`Primitive.exchangeable_inputs`) exactly where its rules read
+    them alike: the engine's evaluation of the graph at U's scales made unlike W's (and the op's own parameter's moved)
+    gives the same output, change and parameter gradients with the operands swapped. A lerp's operands are read alike
+    only while its weight is O(1) (its start's gradient dy (1 - w), its end's g + sigma): not exchangeable."""
+    from tensor_engine.primitives import of
+    from tensor_engine.solve import evaluate
+    graph = pair(combine)
+    (op,) = [op for op in graph.ops if op.output.name in ("s", "m")]
+    d = derive_for(graph, ADAM)
+    lowered = Mono.of(width=Fraction(-1, 3))
+    scales = {**d.scales, "U": replace(d.scales["U"], sigma=d.scales["U"].sigma + lowered,
+                                       mu=d.scales["U"].mu + lowered, grown=d.scales["U"].mu + lowered)}
+    if op.param is not None:
+        scales[op.param.name] = replace(scales[op.param.name], sigma=scales[op.param.name].sigma + lowered)
+
+    def read(g):
+        e = evaluate(g, scales, d.assumptions, d.evaluated_factors)
+        return e.forward[op.output.name], e.delta[op.output.name], e.params["U"].grad, e.params["W"].grad
+
+    alike = read(graph) == read(pair(combine, swap=True))
+    assert alike == (of(op).exchangeable_inputs(op) == (0, 1)), (combine, alike)
+
+
+def two_streams():
+    """U and W meet in a contraction and each starts a pre-norm residual stream read through a final norm."""
+    g = Graph()
+    d, d_ff, k = g.dim("d", width=1), g.dim("d_ff", width=1), g.dim("k")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (k, d), "A")
+    u, w = g.linear(h, (k, d), "U"), g.linear(h, (k, d), "W")
+    outs = []
+    for name, x in (("u", u), ("w", w)):
+        s = g.stream(x, f"s{name}", depth=Mono.of(depth=1))
+        a = g.act(g.linear(g.norm(s, f"ln{name}"), (k, d_ff), f"Wa{name}"), "relu", name=f"act{name}")
+        s = g.residual(s, g.linear(a, (k, d), f"Wb{name}"), f"res{name}")
+        outs.append(g.linear(g.norm(s, f"lnf{name}"), k, f"R{name}"))
+    g.loss(g.add(g.contract(u, w, over=d, name="c"), g.add(*outs, "o"), "y"))
+    return g
+
+
+def test_moves_stream_tells_the_stream_directions_apart():
+    """`Rescalings.moves_stream` is true exactly on the directions `gauges` labels `STREAM`. (On this graph the walk's
+    alternative for U and W is no exact rescaling, the block weights staying put, so the order is a stated selection,
+    not an exchange that moves the streams.)"""
+    from tensor_engine.rescaling import STREAM, gauges
+    graph = two_streams()
+    rescaled = Rescalings.of(graph)
+    directions = [(v, scope) for g in gauges(graph, ADAM) for v, scope in zip(g.basis, g.scopes)]
+    assert {scope for _, scope in directions} >= {STREAM, None}
+    for vector, scope in directions:
+        moved = {p: Mono.of(width=x) for p, x in vector.items()}
+        assert rescaled.exact(moved) and rescaled.moves_stream(moved) == (scope == STREAM), (vector, scope)
+    assert named(graph, ADAM, ORDER_SELECTION) == ["U, W"]
+
+
+def test_an_unbounded_probe_concludes_nothing(monkeypatch):
+    """A probe whose maximum is unbounded concludes nothing either: the tie is stated unchecked."""
+    from tensor_engine import solve
+    real = solve._solve_axis
+
+    def unbounded(*args, **kwargs):
+        if solve.probing.get():
+            raise solve.Unbounded("a probe's objective is unbounded")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(solve, "_solve_axis", unbounded)
+    assert named(pair("contract"), ADAM, ORDER_UNCHECKED) == ["U, W"]
+    assert not named(pair("contract"), ADAM, EXCHANGE_MIDPOINT)

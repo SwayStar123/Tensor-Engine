@@ -589,11 +589,12 @@ class Graph:
         sibling. Ops sharing a key (a tie class) are ordered by a post-order walk from the loss, then returned, then
         unread tensors (deepest first, then the graph's insertion order) through each op's operands in order: a
         spelling, which `solve._order_choices` checks decides nothing. Cached on the graph's whole content (ops, their
-        wiring, names, attributes and pair counts, the loss and returned tensors): ops are mutated in place."""
-        key = (tuple((id(op), op.kind, op.output.name, tuple(id(t) for t in op.inputs),
-                      None if op.param is None else op.param.name, repr(op.attrs), repr(op.own_pairs))
-                     for op in self.ops),
-               tuple(map(id, self.loss_inputs)), tuple(map(id, self.return_inputs)))
+        wiring, names, dims, attributes, pair counts and parameter declarations; the loss, returned and unit-scale
+        tensors; the depth ties): ops are mutated in place."""
+        key = (tuple((id(op), op.kind, op.output.name, op.output.dims, tuple((id(t), t.dims) for t in op.inputs),
+                      repr(op.param), repr(op.attrs), repr(op.own_pairs)) for op in self.ops),
+               tuple(map(id, self.loss_inputs)), tuple(map(id, self.return_inputs)), tuple(map(id, self.unit_tensors)),
+               tuple(sorted(self.depth_tied)))
         cached = _CANONICAL.get(self)
         if cached is None or cached[0] != key:
             cached = _CANONICAL[self] = key, self._classes()
@@ -632,17 +633,19 @@ class Graph:
         return [[list(tied) for _, tied in itertools.groupby(level, key=lambda op: key[id(op)])]
                 for _, level in itertools.groupby(ordered, key=lambda op: depth[id(op)])]
 
-    def automorphic(self, mapping: dict[str, str]) -> bool:
-        """Whether renaming the parameters by ``mapping`` (a permutation of some of them; the rest fixed) maps the
-        graph onto itself: an op bijection preserving kinds, attributes, parameter declarations and wiring, up to the
-        operands an op's rules read alike (`Primitive.exchangeable_inputs`), that fixes the graph's inputs, its loss,
-        returned and unit-scale tensors and its depth-tied parameters."""
+    def automorphism(self, mapping: dict[str, str]) -> dict[str, str] | None:
+        """The graph's automorphism renaming the parameters by ``mapping`` (a permutation of some of them; the rest
+        fixed), as a map of parameter and tensor names, or None if there is none: an op bijection preserving kinds,
+        attributes, parameter declarations and wiring, up to the operands an op's rules read alike
+        (`Primitive.exchangeable_inputs`), that fixes the graph's inputs, its loss, returned and unit-scale tensors and
+        its depth-tied parameters. What the derivation reads beside the graph (the optimizer, given inits) is the
+        caller's to check (`solve._order_choices`)."""
         from .primitives import of
         if any(any(getattr(self.params[a], f.name) != getattr(self.params[b], f.name) for f in fields(Param)
                    if f.name != "name") for a, b in mapping.items()):
-            return False
+            return None
         if {mapping.get(name, name) for name in self.depth_tied} != self.depth_tied:
-            return False
+            return None
         image = {id(t): t for t in self.tensors.values() if t.producer is None}
         free = list(self.ops)
         for op in self.ops:
@@ -657,11 +660,13 @@ class Graph:
             match = next((o for o in free if o.kind == op.kind and o.attrs == op.attrs
                           and (o.param.name if o.param is not None else None) == name and wired(o)), None)
             if match is None:
-                return False
+                return None
             free.remove(match)
             image[id(op.output)] = match.output
-        return all(sorted(id(image[id(t)]) for t in ends) == sorted(id(t) for t in ends)
-                   for ends in (self.loss_inputs, self.return_inputs, self.unit_tensors))
+        if not all(sorted(id(image[id(t)]) for t in ends) == sorted(id(t) for t in ends)
+                   for ends in (self.loss_inputs, self.return_inputs, self.unit_tensors)):
+            return None
+        return {**{t.name: image.get(id(t), t).name for t in self.tensors.values()}, **mapping}
 
     def _scale_reads(self) -> dict[int, frozenset]:
         """By tensor id, the reads of its scale, each (op id, operand, is a regime read): the operands its rule set

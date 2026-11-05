@@ -89,7 +89,7 @@ def gauges(graph: Graph, optimizer, ignored: Iterable[str] = ()) -> list[Gauge]:
 class Rescalings:
     """The loss's exact rescalings of ``graph`` (`gauges`' span, fixed-radius manifolds aside: the derivation's LP does
     not see them), to test a move of each parameter by its scale (``moved``)."""
-    names: list
+    names: list[str | tuple[str, str]]     # the coordinates (`_sweep`): parameters, and multipliers as (FACTOR, op)
     reduced: list[list[Fraction]]
     projected_out: set[str]
     stream_forms: list[Form]
@@ -132,14 +132,11 @@ class Placement:
     stated: tuple[Stated, ...]
 
 
-class Placed(list):
-    """The placements of `placements`, with ``undecided``: the `NoPlacement`s of the held-use choices the analysis
-    could not decide."""
-    undecided: list
-
-    def __init__(self, found, undecided=()):
-        super().__init__(found)
-        self.undecided = list(undecided)
+@dataclass(frozen=True)
+class Placed:
+    """What `placements` finds: its placements, and the `NoPlacement`s of the held-use choices it could not decide."""
+    placements: tuple[Placement, ...]
+    undecided: tuple["NoPlacement", ...] = ()
 
 
 @dataclass(frozen=True)
@@ -168,7 +165,7 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> Placed | N
     sites = [op for op in ops if op.has_factor and not op.is_free_scale and of(op).output_factor
              and (op.param is None or len(uses[op.param.name]) > 1)]
     if not sites:
-        return Placed([])
+        return Placed(())
     fixed = {op.output.name: op.factor for op in sites}
     traded = {name: [op.output.name for op in ops] for name, ops in uses.items()
               if any(op.output.name in fixed for op in ops)
@@ -181,7 +178,7 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> Placed | N
     outcomes = [_placed(derivation, optimizer, fixed, traded, set(kept), ignored) for kept in product(*choices)]
     found = [outcome for outcome in outcomes if not isinstance(outcome, NoPlacement)]
     if found:
-        return Placed(found[0], [o for o in outcomes if isinstance(o, NoPlacement) and not o.decided]
+        return Placed(tuple(found[0]), tuple(o for o in outcomes if isinstance(o, NoPlacement) and not o.decided)
                       ) if all(f == found[0] for f in found) else NoPlacement(
             "holding different uses of a tied parameter fixed finds different placements", False)
     return next((outcome for outcome in outcomes if not outcome.decided), outcomes[0])
