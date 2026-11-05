@@ -260,7 +260,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - spread attention — conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys); special case proved: `Attention.softmax_uniform_init` (rule). At `assumptions.SPREAD_ATTENTION`, `primitives.attend.SPREAD_ATTENTION`, `primitives.attend.Attend.assumes`, `primitives.sink_softmax.SPREAD_ATTENTION`, `primitives.sink_softmax.SinkSoftmax.assumes`, `primitives.softmax.SPREAD_ATTENTION`, `primitives.softmax.Softmax.assumes`
 - vanishing Z-dot — conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish; special case proved: `TrainedRules.propagation_zdot` (research), `Programs.netsor_transpose_zdot` (research). At `assumptions.VANISHING_Z_DOT`, `primitives.linear.VANISHING_Z_DOT`
 
-*(c) Explicit assumption, nothing proved* (176):
+*(c) Explicit assumption, nothing proved* (179):
 
 - Gaussian gradient entries — conditional statistical model, not proved: `compounding.ratchet_drift` / `compounding.flushed_fraction`; checked against torch on Gaussian gradients in tests/test_compounding_bias.py. At `assumptions.GAUSSIAN_GRADIENT_ENTRIES`, `compounding.GAUSSIAN_GRADIENT_ENTRIES`
 - Gaussian response not derived — conditional transfer regime — a fixed-memory transform's response claims under iid Gaussian innovations are not used (`sde.schedule`); its schedule rests on the stated response law it names. At `sde.schedule`
