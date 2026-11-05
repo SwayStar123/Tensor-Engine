@@ -38,8 +38,9 @@ def _mlp(positions: Mono) -> Graph:
 
 
 # Finite-size allowance (`validate.off`) on the per-step change's slope over width 64..1024: the default is within it, the
-# misdeclared reading beyond it, the unaligned one's deviation beyond it; 3 seeds give every check k se within it
-READING_SIZES = 0.1
+# misdeclared reading beyond it, the unaligned one's deviation beyond it; and the seeds that resolve the unaligned one's
+# miss (~0.2) at the run's level (3 resolve it at one check's only)
+READING_SIZES, READING_SEEDS = 0.1, 10
 UNALIGNED = Deviation("delta", "a2", UPPER, "executed positions growing with width dilute what the default reads as "
                                             "aligned: its alignment fails and the step under-learns")
 
@@ -47,7 +48,7 @@ UNALIGNED = Deviation("delta", "a2", UPPER, "executed positions growing with wid
 def _run(declared, executed):
     """A run's checks over width (`validate.conformance`) for the declared P_eff, with ``executed`` the positions run."""
     return conformance(_mlp(declared), ADAM, "width", (1, 4, 16), {"in": 16, "hidden": 64, "out": 16}, batch=1,
-                       seq=1 if executed == ONE else 4, positions=executed, seeds=3)
+                       seq=1 if executed == ONE else 4, positions=executed, seeds=READING_SEEDS)
 
 
 def _change(checks):
