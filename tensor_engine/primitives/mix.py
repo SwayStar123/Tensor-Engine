@@ -185,8 +185,9 @@ class Mix(Primitive):
         return [ALL if null else passes(out), passes(out)]
 
     def unattained_inputs(self, op, claim, graph):
-        """claims.COEFFICIENT_GRADIENT fails for none of them: the weights' gradient reads the values' common part
-        only where they are not copies the read sees up to scale (`copy_backward` centers it there)."""
+        """None for claims.COEFFICIENT_GRADIENT: for values that are not copies, the weights' gradient's mean term is
+        the aligned (LLN) training reading that `COEFFICIENT_GRADIENT_INDEPENDENCE` states (independent terms at init),
+        a stated assumption, not an unattained bound."""
         return frozenset() if claim.name == COEFFICIENT_GRADIENT.name else super().unattained_inputs(op, claim, graph)
 
     # ----- theory --------------------------------------------------------------------------------------------------

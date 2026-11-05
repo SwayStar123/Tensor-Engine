@@ -11,7 +11,7 @@ positions), the normalised entries are a tensor dim, so the op mixes that dim's 
 from __future__ import annotations
 
 import math
-from functools import lru_cache
+from functools import cache, lru_cache
 
 import numpy as np
 
@@ -156,7 +156,7 @@ class FeatureSoftmax(Primitive):
                                 cap=MEMBER_CHANGE_CAP) for name in ("glu", "W_down")),
                     final_gain_mean(graph(), ADAM, dict(kwargs)))
         return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
-                               optimizers=("adam", "muon"), kwargs=kwargs, deviations=lru_cache(deviations))
+                               optimizers=("adam", "muon"), kwargs=kwargs, deviations=cache(deviations))
 
 
 # deviations of the case from the rules (measured in docs/findings_log.md, "A raw top-k of softmax router weights")

@@ -404,6 +404,9 @@ ATTNRES_BASE = (("vocab", 64), ("d_model", 32), ("heads", 2), ("head_dim", 16), 
 # the finite-size allowance (`validate.off`) of the transformer width check at the same settings: d_model 32-256 with a
 # fixed head count, where a pre-norm block's slopes still carry its subleading terms
 ATTNRES_SIZES = 0.3
+# the case's settings (`validate.conformance`'s keywords)
+ATTNRES_KWARGS = (("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16),
+                  ("seeds", 24), ("gradient_scale", "init"))
 
 
 def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[str, ...] = ("adam", "muon")):
@@ -415,18 +418,19 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
     gradients (a depth profile: per layer ~ l^-1/2, not a function of l / L); along width, two the plain
     pre-norm transformer shows at the same settings."""
     from ..validate import ConformanceCase
-    kwargs = (("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16), ("seeds", 24),
-              ("gradient_scale", "init"))
     return ConformanceCase(graph=attnres_graph, allowance=ATTNRES_SIZES, axes=axes, optimizers=optimizers,
-                           kwargs=kwargs, deviations=functools.cache(lambda: _deviations(axes, dict(kwargs))))
+                           kwargs=ATTNRES_KWARGS,
+                           deviations=functools.cache(lambda: _deviations(axes, dict(ATTNRES_KWARGS))))
 
 
 _TRANSIENT = ("updates from zero queries without a depth multiplier: the n blocks' own updates add coherently into "
               "every read (a block's change) while a read starts at n^-1/2 of its sources, so its pre-norm turns by "
-              "~n^1/2 of a block's relative change and every block downstream follows (measured +0.5 to +1.27). The "
+              "~n^1/2 of a block's relative change and every block downstream follows. The "
               "engine reads the norm's saturated change, O(1): its input's trained scale is its change. Later-step "
-              "behavior remains under calibration; see the dated AttnRes finding. Cap: measured, not derived")
-# its cap: the measured size rounded up to a tenth
+              "behavior remains under calibration; see the dated AttnRes finding. One coarse cap for every changing "
+              "tensor (+0.5 to +1.27 measured): a regression tripwire at the largest held-out size, not a bound")
+# its cap (`validate.Deviation`: a tripwire): the largest size at held-out seeds (1000+) and the gate's, rounded up to a
+# tenth; coarse (docs/todo.md)
 TRANSIENT_CAP = 1.3
 _PROFILE = ("a read at layer l weighs every entry 1/l, not 1/n: a block's gradient at init goes as l^-1/2 in its own "
             "position l (measured 2-32 blocks: the first block's flat, slope +0.1; the last block's -0.43 to -0.5, the "
@@ -467,7 +471,9 @@ def final_gain_bend(graph, optimizer, gain: str, base: dict, base_depth: dict, b
 
 def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
     """`FINAL_GAIN_MEAN` on ``gain``'s gradient along width, offset by its derived bend (`final_gain_bend`) at a
-    conformance case's settings (``kwargs``, `validate.conformance`'s), the init rendered for ``optimizer``."""
+    conformance case's settings (``kwargs``, `validate.conformance`'s), the init rendered for ``optimizer``. A case
+    passes one optimizer for all its runs: the bend is the same under each of its optimizers
+    (`test_final_gain_bend_is_the_same_under_each_case_optimizer`)."""
     from ..validate import Deviation
     bend = final_gain_bend(graph, optimizer, gain, kwargs["base"], kwargs.get("base_depth", {}),
                            kwargs["batch"], kwargs["seq"], kwargs.get("ratios", (1, 2, 4)),
@@ -494,5 +500,7 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     depth = (tuple(Deviation("delta", name, "lower", _TRANSIENT, axis="depth", cap=TRANSIENT_CAP) for name in changing)
              + tuple(Deviation(q, name, "lower", _PROFILE, axis="depth") for q, name in PROFILED)
              + (Deviation("grad", "read_mlp0", "upper", _READS, axis="depth"),))
+    if "width" not in axes:
+        return depth if "depth" in axes else ()
     width = (final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))
-    return (depth if "depth" in axes else ()) + (width if "width" in axes else ())
+    return (depth if "depth" in axes else ()) + width

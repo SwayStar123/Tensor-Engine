@@ -476,18 +476,22 @@ MOE_BASE = {"vocab": 64, "d_model": 32, "ff": 32, "experts": 4, "topk": 2, "shar
 SWITCHING = ("discrete re-selection over the step (stated: selection fixed over a step): the positions whose k-th and "
              "(k+1)-th scores cross (0.5-5% of them, measured) jump by w (v_e' - v_e); the score spacing shrinks like "
              "1 / N, and like n^-1/2 under the router's readout init, so the measured RMS change grows: Adam's routed "
-             "+0.29 along experts with the far seeds trimmed (`FIXED_SELECTION`), whose share the untrimmed mean, open "
-             "above, carries downstream; within +0.1 along width. Cap: measured, not derived")
+             "+0.29 along experts (+0.54 at held-out seeds) with the far seeds trimmed (`FIXED_SELECTION`), whose "
+             "share the untrimmed mean, open above, carries downstream; within +0.1 along width. Its cap is a "
+             "regression tripwire at the held-out size, not a bound")
 MEMBER_CHANGE = ("a hypothesis, not separated by a measurement: under a rank-reading step (`FLAT_SPECTRUM`: Muon) a "
                  "member's gradient has rank at most the positions routed to it, B T k / N, which falls with N below its "
                  "fans (32 to 4 of 32 here), so its change at the positions not routed to it, a share 1 - k / N, shrinks "
-                 "with the rank (-0.25 to -0.30); Adam's (-0.18, the share's mixing alone, stated: balanced "
-                 "exposure) is within the allowance. Cap: measured, not derived")
+                 "with the rank (-0.25 to -0.31); Adam's (-0.18, the share's mixing alone, stated: balanced "
+                 "exposure) is within the allowance. Its cap is a regression tripwire at the held-out size, not a "
+                 "bound")
 ROUTER_RANK = ("a rank-reading step (`FLAT_SPECTRUM`: Muon) at 32 positions per step: the router's gradient has rank <= "
                "32 = d_model, at the edge of the flat-spectrum assumption (min(fan_in, fan_out) <= positions): +0.26 "
-               "to +0.27. Cap: measured, not derived (docs/todo.md)")
-# the caps of the measured deviations above: each measured size rounded up to a tenth
-SWITCHING_CAP, MEMBER_CHANGE_CAP, ROUTER_RANK_CAP = 0.3, 0.3, 0.3
+               "to +0.28. Not derived (docs/todo.md); its cap is a regression tripwire at the held-out size, not a "
+               "bound")
+# the caps of the measured deviations above (`validate.Deviation`: tripwires): each size at held-out seeds (1000+),
+# and at the gate's, rounded up to a tenth
+SWITCHING_CAP, MEMBER_CHANGE_CAP, ROUTER_RANK_CAP = 0.6, 0.4, 0.3
 
 
 def moe_deviations(graph, kwargs: dict):

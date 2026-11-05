@@ -144,8 +144,9 @@ class Deviation:
     its case or test (UPPER: below the exponent, LOWER: above), its closed side gated as a bound's, and seen (beyond the
     allowance on its side) in at least one of those runs (`stale`). ``axis``: only along that axis. ``rests_on``: only
     in runs whose derivation states that assumption (`Check.stated`), the deviation being its failure.
-    Bounded, gated two-sided: ``offset`` (a known offset: within the allowance of engine + offset) or ``cap`` (its
-    magnitude: the open side gated at the exponent -/+ cap)."""
+    Gated two-sided: ``offset`` (a known offset: within the allowance of engine + offset) or ``cap`` (the open side
+    gated at the exponent -/+ cap). A cap set at a measured size, held-out seeds rounded up, is a regression
+    tripwire, not a bound: nothing derives it."""
     quantity: str
     name: str
     side: str
@@ -385,13 +386,14 @@ class ConformanceCase:
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
     holds no torch objects), gated by `gate` at a stated finite-size ``allowance``, with the known deviations the
     derivation does not mark (``deviations``, each seen in some run: `stale`; built on use, as a derived offset needs a
-    derivation). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
+    derivation, which `functools.cache` keeps). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds,
+    gradient_scale, ...)."""
     graph: object                                   # () -> Graph
     allowance: float
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
-    deviations: object = tuple                      # () -> tuple[Deviation, ...]
+    deviations: Callable[[], tuple[Deviation, ...]] = tuple     # built on use (no deviations: `tuple`)
 
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""

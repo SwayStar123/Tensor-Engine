@@ -252,7 +252,9 @@ class Pool(Primitive):
                   "does not carry (parameter-gradient count lineage): +1 along compression (measured +0.8 to +1.3)")
         pooled = ("used at the T / r pooled positions, which compression shrinks: the use mean of their incoherent "
                   "gradients at init grows as (T / r)^-1/2, +1/2 (measured +0.5 to +0.7; the training reading is 0)")
-        offsets = {before: 1.0, pooled: 0.5}       # derived: r, and (T / r)^-1/2, along compression
+        # hand-derived offsets (the lineage the engine does not carry, docs/todo.md): r, and (T / r)^-1/2, along
+        # compression. W_z measures +1.29, outside +1 + the allowance (1.25): it passes on the k se margin only
+        offsets = {before: 1.0, pooled: 0.5}
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("seq", 32), ("batch", 8), ("seeds", 14)),
                                deviations=lambda: tuple(
