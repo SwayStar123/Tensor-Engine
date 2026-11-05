@@ -12,7 +12,7 @@ from torch import nn
 
 from tensor_engine import ADAM, LION, MUON, SGD, Mono, derive_for, parameterize, trace
 from tensor_engine.errors import DerivationError
-from tests.slope_null import band, lowered, slopes
+from tests.slope_null import SETS, Mean, lowered, predicted, shifted, slopes
 
 V, T, B = 32, 4, 64
 RATIOS = (1, 2, 4, 8)
@@ -78,7 +78,7 @@ def clip(frozen):
 
 
 def within(measured, engine) -> bool:
-    return abs(measured.mean() - engine) <= band(measured)
+    return Mean.of(measured).within(engine)
 
 
 def test_log_temperature_is_a_fixed_constant_of_the_graph():
@@ -118,8 +118,9 @@ def test_log_temperature_conforms_under_adam():
         assert within(values, engine), (key, engine, values)
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_capped_temperature_step_conforms_and_a_wrong_lr_is_detected(optimizer):
+# SGD's slowed step is the noisier: 16 seed sets give its detector the power `Mean.rejects` asks
+@pytest.mark.parametrize("optimizer, sets", [(ADAM, SETS), (SGD, 16)], ids=["adam", "sgd"])
+def test_capped_temperature_step_conforms_and_a_wrong_lr_is_detected(optimizer, sets):
     """With frozen towers only the temperature moves the logits, so their change measures its step: the step capped at
     its fixed constant (a growing step would move exp(s) by more than any power), and an lr off by n^-1 lies outside
     the band."""
@@ -128,17 +129,20 @@ def test_capped_temperature_step_conforms_and_a_wrong_lr_is_detected(optimizer):
     rules = parameterize(d, optimizer)
     assert d.params["logit_scale"].mu.le(d.params["logit_scale"].sigma)
     logits = traced.graph.loss_inputs[0].name
-    slow = replace(rules["logit_scale"], lr=rules["logit_scale"].lr + Mono.of(width=-1))
-    (engine, values), (_, wrong) = (logits_change(build, traced, d, r, optimizer, logits)
-                                    for r in (rules, {**rules, "logit_scale": slow}))
+    slower = Mono.of(width=-1)
+    slow = replace(rules["logit_scale"], lr=rules["logit_scale"].lr + slower)
+    engine, values = logits_change(build, traced, d, rules, optimizer, logits)
+    _, wrong = logits_change(build, traced, d, {**rules, "logit_scale": slow}, optimizer, logits, sets)
     assert within(values, engine), (engine, values)
-    assert not within(wrong, engine), (engine, wrong)
+    at = predicted(d, shifted(d, "logit_scale", slower))["delta", logits]
+    assert Mean.of(wrong).rejects(engine, at=at), (engine, wrong, at)
 
 
-def logits_change(build, traced, d, rules, optimizer, logits):
+def logits_change(build, traced, d, rules, optimizer, logits, sets=SETS):
     """The logits' measured change with the towers frozen: of the towers' Linears only the forward is observed, and
     their matmul parts are internal to the lowering."""
-    measured, hidden = slopes(build, clip_example, traced, d, rules, optimizer, ratios=RATIOS, allow_unobservable=True)
+    measured, hidden = slopes(build, clip_example, traced, d, rules, optimizer, ratios=RATIOS, sets=sets,
+                              allow_unobservable=True)
     assert hidden == lowered(*TOWERS, quantities=("forward",))
     return measured["delta", logits]
 
@@ -168,10 +172,15 @@ def test_mapped_gain_init_is_held_fixed():
         if op.value_mapped:
             op.attrs["parameter_map"] = replace(op.attrs["parameter_map"], value_changing=False)
     assert not unpinned.fixed_inits
-    for graph, conforms in ((traced.graph, True), (unpinned, False)):
-        d = derive_for(graph, ADAM)
+    pinned, free = (derive_for(graph, ADAM) for graph in (traced.graph, unpinned))
+    # what the unpinned rules execute: their scales, but the fixed constants at their constant (pinned)
+    executed = {**free.scales, **{name: replace(free.scales[name], sigma=pinned.scales[name].sigma)
+                                  for name in traced.graph.fixed_inits}}
+    at = predicted(pinned, executed, "depth")["forward", gate]
+    for d, conforms in ((pinned, True), (free, False)):
         measured, hidden = slopes(GatedStack, example, traced, d, parameterize(d, ADAM), ADAM,
                                   allow_unobservable=True)
         assert hidden == lowered("inp.weight", "blocks.0.f.weight", "out.weight")      # biased Linears
         engine, values = measured["forward", gate]
-        assert within(values, engine) == conforms, (conforms, engine, values)
+        mean = Mean.of(values)
+        assert (mean.within(engine) if conforms else mean.rejects(engine, at=at)), (conforms, engine, mean, at)

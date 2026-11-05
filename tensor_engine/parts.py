@@ -1,7 +1,6 @@
-"""Each disjoint row slice of a parameter's output (a fused projection chunked into q, k, v) held to the maximality it
-would have as its own parameter: one rule is maximal once one slice binds, so `check` reports the slices it leaves below
-their own bound (`NotMaximal`), and states the sliced parameters it cannot split. One step over the slices moves each by
-its transform's `calculus.RowBlocks` share at the slices' own gradients (`row_block_steps`)."""
+"""Each disjoint row slice of a parameter's output (a fused q, k, v projection) held to the maximality it would have as
+its own parameter (`check`), and one step over the slices moving each by its transform's `calculus.RowBlocks` share
+(`row_block_steps`)."""
 from __future__ import annotations
 
 import copy
@@ -15,7 +14,7 @@ from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono
 from .graph import Graph, Op, Tensor
 from .primitives import of
-from .provenance import init_provenance
+from .provenance import init_provenance, memoized
 
 
 @dataclass(frozen=True)
@@ -97,25 +96,25 @@ ROW_BLOCK_SPECTRA = Stated(
 @dataclass
 class RowBlockSteps:
     """What one step over each trained sliced parameter's row slices does (`row_block_steps`)."""
-    shifts: dict[str, dict[str, Mono]]    # parameter -> slice -> its update over the rule (moved slices only)
-    eps_gradients: dict[str, Mono | Envelope]  # parameter -> the gradient its damping is sized at (not its own)
-    issues: list[NotDerived]              # the steps not derived, or moving a slice above its rule
-    stated: tuple[Stated, ...]
+    # parameter -> slice -> its update over the rule (moved slices only)
+    shifts: dict[str, dict[str, Mono]] = field(default_factory=dict)
+    # parameter -> the gradient its damping is sized at (not its own)
+    eps_gradients: dict[str, Mono | Envelope] = field(default_factory=dict)
+    issues: list[NotDerived] = field(default_factory=list)      # the steps not derived, or moving a slice above its rule
+    stated: tuple[Stated, ...] = ()
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)   # the statements each rests on
 
 
 def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps:
-    """Each trained sliced parameter's one step over its row slices, from its transform's `RowBlocks` at the slices'
-    own gradients (``d``'s point on the split graph). A damped own-row step's eps is a coefficient the engine owns: it
-    tracks the quantity it is added to entry by entry, so it is sized at the smallest slice's gradient (axis by axis)
-    and damps none; a slice moves off its rule only where no eps fixes it (SGD's step is its gradient)."""
+    """Each trained sliced parameter's one step over its row slices: its transform's `RowBlocks` share at the slices' own
+    gradients. A damped own-row step's eps tracks the smallest slice's gradient, so damps none."""
     slices = slices or slices_of(d.graph)
     trained = [s for s in slices.found if d.params[s.param].mu is not None]
     steps_of = {s.param: optimizer.transform_for(d.params[s.param].param, d.params[s.param].geometry) for s in trained}
     coupled = [s for s in trained if not _scale_free(optimizer, d.params[s.param], steps_of[s.param])]
     # a step whose share reads the slices' gradients, which an unsplit parameter's slices do not give
     unchecked = [s for s in coupled if s.reason is not None]
-    steps = RowBlockSteps({}, {}, [], ())
+    steps = RowBlockSteps()
     if unchecked:
         statement = Stated("row-block step unchecked", "The one step of " + "; ".join(
             f"{s.param} ({s.reason})" for s in unchecked) + " is read as moving each of its row slices at the "
@@ -163,6 +162,23 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
         steps.issues.append(NotDerived(f"coefficients not derived: {name}'s one {transform.name} step over slices of "
                                        f"unequal gradients ({listed}): {why}", (name,)))
     return steps
+
+
+def unstepped(d, optimizer) -> str | None:
+    """Why ``d``'s row-block steps (`Derivation.row_steps`) are not ``optimizer``'s, if they differ."""
+    if d.row_steps is not None and d.row_steps[0] is optimizer:
+        return None
+    with memoized(d.derived_with[1] if d.derived_with else {}):     # the derivation's zero set
+        steps = row_block_steps(d, optimizer)
+    held = RowBlockSteps() if d.row_steps is None else d.row_steps[1]
+    if steps == held:
+        return None
+    by = "no optimizer" if d.row_steps is None else d.row_steps[0].name
+    found = [f"{name} moves its slices {shift}" for name, shift in steps.shifts.items()]
+    found += [f"{name}'s eps sized at {g}" for name, g in steps.eps_gradients.items()]
+    found += list(steps.issues) + [s.name for s in steps.stated]
+    return (f"derived with {by}, whose step over its sliced parameters' row slices is not {optimizer.name}'s"
+            f"{': ' + '; '.join(found) if found else ''}")
 
 
 def _accepted(steps: RowBlockSteps, name: str, shift: dict) -> str | None:

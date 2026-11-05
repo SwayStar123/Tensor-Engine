@@ -3339,7 +3339,7 @@ class _Builder:
                           zip(self.groups[n1.name], self.records, sources, self.modules)]
             derivative = derivatives[0]
             node, record, _, modules = operations[0]
-            parameter_map = ParameterMap(float(outputs[0].reshape(-1)[0]), previous.derivative * derivative,
+            parameter_map = ParameterMap(float(outputs[0].detach().reshape(-1)[0]), previous.derivative * derivative,
                                          lambda value, previous=previous, node=node, record=record,
                                          source_node=source_node, modules=modules, parameter=p.param:
                                          _apply_parameter_operation(node, record, source_node, modules,

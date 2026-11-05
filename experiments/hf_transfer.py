@@ -7,7 +7,7 @@
     python -m experiments.hf_transfer run --model vit --diagnostic --data <cifar> --out results/hf_transfer_diag
     python -m experiments.hf_transfer analyze --diagnostic --compare results/hf_transfer_matched
 
-The engine arm uses only the public API (`trace`, `derive`, `parameterize`, `Traced.init_`, `apply_multipliers`,
+The engine arm uses only the public API (`trace`, `derive_for`, `parameterize`, `Traced.init_`, `apply_multipliers`,
 `param_groups`); per-role lr multipliers also use the release experiment's graph-derived `engine_roles`.
 Everything the schedule decides is a pure function of the run files, so a sweep resumes and the analysis recomputes
 every grid centre.
@@ -39,7 +39,7 @@ from torch import nn
 import tensor_engine
 from experiments.tinystories import path as default_shard
 from experiments.tinystories import splits, windows
-from tensor_engine import ADAM, Undetermined, derive, format_table, parameterize, trace
+from tensor_engine import ADAM, Undetermined, derive_for, format_table, parameterize, trace
 
 MODELS = ("llama", "vit")
 ARMS = {"W": ("sp", "mup", "engine"), "L": ("sp", "engine")}
@@ -547,7 +547,7 @@ def engine(model: str, p: Protocol):
     else:
         traced = trace(lambda width, depth: build_vit(width, depth, p), lambda m: (torch.randn(2, 3, IMAGE, IMAGE),),
                        None, {"image": "BCHW"}, axes={"width": widths, "depth": (1, 2)})
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = derived_rules(derivation, ADAM)
     check_adamw_executable(rules)
     return traced, derivation, rules

@@ -22,7 +22,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.base import slots
 from tensor_engine.rescaling import gauges, kernel
 from tensor_engine.torch_ops import delta_rule  # bare name: fx autowrap sees module globals only
-from tests.slope_null import band, lowered, slopes
+from tests.slope_null import Mean, lowered, predicted, shifted, slopes
 from tests.test_liveness import delta_graph
 
 V, T, HEADS = 32, 4, 2
@@ -94,7 +94,13 @@ def measured(build, traced, d, rules):
 
 def within(result, key) -> bool:
     engine, values = result[key]
-    return abs(values.mean() - engine) <= band(values)
+    return Mean.of(values).within(engine)
+
+
+def rejected(result, key, wrong) -> bool:
+    """``key``'s slope leaves the engine's band, with power against the exponent ``wrong`` predicts for it."""
+    engine, values = result[key]
+    return Mean.of(values).rejects(engine, at=wrong[key])
 
 
 def with_rule(rules, name, source, *fields):
@@ -187,10 +193,13 @@ def test_a_hidden_value_rule_is_detected_and_the_exchanged_point_is_not(gated, f
     exactly as the engine's midpoint does."""
     build, traced, d, rules, _ = gated
     hidden = measured(build, traced, d, with_rule(rules, VALUE, OUT, *FIELDS))
+    assert rules[VALUE].multiplier == rules[OUT].multiplier       # the same fan-in: v executes o's scales
+    wrong = predicted(d, {VALUE: d.scales[OUT]})
     for key in (("forward", VALUE), ("delta", VALUE)):
-        assert not within(hidden, key), (key, hidden[key])
+        assert rejected(hidden, key, wrong), (key, hidden[key], wrong[key])
     both = measured(build, traced, d, with_rule(with_rule(rules, VALUE, OUT, *FIELDS), Q, OUT, *FIELDS))
-    assert not within(both, ("delta", OUT)), both["delta", OUT]
+    wrong = predicted(d, {VALUE: d.scales[OUT], Q: d.scales[OUT]})
+    assert rejected(both, ("delta", OUT), wrong), (both["delta", OUT], wrong["delta", OUT])
     end = parameterize(derive_for(traced.graph, ADAM, init={Q: rules[OUT].init_std}), ADAM)
     assert end[VALUE].init_std.get("width") < rules[VALUE].init_std.get("width")
     exchanged = measured(build, traced, d, {**rules, Q: end[Q], VALUE: end[VALUE]})
@@ -206,7 +215,8 @@ def test_an_unnormalised_erasing_key_is_kept_a_contraction_once_trained(float64)
     result = measured(build, traced, d, rules)
     assert within(result, ("delta", K)), result["delta", K]
     fast = measured(build, traced, d, with_rule(rules, K, OUT, "lr"))
-    assert not within(fast, ("delta", K)), fast["delta", K]
+    wrong = predicted(d, shifted(d, K, rules[OUT].lr - rules[K].lr))
+    assert rejected(fast, ("delta", K), wrong), (fast["delta", K], wrong["delta", K])
 
 
 def _without_desiderata(traced):
@@ -246,7 +256,10 @@ def test_a_deeper_unnormalised_erasing_key_measures_its_derived_slopes(float64):
     result = measured(build, traced, d, rules)
     for key in keys:
         assert within(result, key), (key, result[key])
-    _, pure = _without_desiderata(traced)
-    shrunk = measured(build, traced, d, {**rules, **{name: pure[name] for name in ("mixer.k.0.weight", DEEP_K, VALUE)}})
+    order, pure = _without_desiderata(traced)
+    names = ("mixer.k.0.weight", DEEP_K, VALUE)
+    assert all(pure[name].multiplier == rules[name].multiplier for name in names)
+    shrunk = measured(build, traced, d, {**rules, **{name: pure[name] for name in names}})
+    wrong = predicted(d, {name: order.scales[name] for name in names})
     for key in keys[:2]:
-        assert not within(shrunk, key), (key, shrunk[key])
+        assert rejected(shrunk, key, wrong), (key, shrunk[key], wrong[key])

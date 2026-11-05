@@ -10,7 +10,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tensor_engine import ADAM, codegen, derive, lint, parameterize
+from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize
 from tensor_engine.assumptions import NotDerived, NotMaximal
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import runtime_mask_reason, trace
@@ -27,6 +27,7 @@ class CorpusCase:
     expected: str | None
     options: dict = field(default_factory=dict)       # extra `trace` arguments
     lint: tuple[str, ...] | None = None               # expected `lint` finding kinds in order; None: not linted
+    placed: tuple[tuple[str, ...], ...] = ()          # the parameters each multiplier-placement finding moves, in order
 
 
 class _TokenOutput(nn.Module):
@@ -309,16 +310,29 @@ LAYER_DROP = ("the forward branches on a random draw (e.g. LayerDrop: `if torch.
 # gauges (`rescaling.gauges`): Llama's final norm against the head, and its block's six rescalings with the embedding;
 # a placement (`rescaling.placements`): the growing head's fixed 1/sqrt(head dim), carried by k_proj
 ROPE_LINT = ("unchecked", "vanishing", "gauge", "gauge", "gauge")    # the rope tables are buffers a trace does not keep
+# theory: the fixed n^-1/2 against the derived n^-1 (a growing head dim) is a rescaling of k only
+ROPE_PLACED = (("model.model.layers.0.self_attn.k_proj.weight",),)
 # two bias tables with unread buckets (tied embeddings are read); a placement: the unscaled scores and the tied head's
 # multipliers, carried by the k maps and the decoder's final norm
 T5_LINT = ("dead", "dead", "vanishing", "gauge", "gauge")
+# theory: T5 leaves the scores unscaled (1 against the derived n^-1) in all three attentions, so each k carries it, and
+# the tied head's multiplier (derived n^-1 on the decoder's final norm) is carried by that norm
+T5_PLACED = ((*(f"model.decoder.block.0.layer.{layer}.{attention}.k.weight"
+                for layer, attention in ((0, "SelfAttention"), (1, "EncDecAttention"))),
+              "model.decoder.final_layer_norm.weight", "model.encoder.block.0.layer.0.SelfAttention.k.weight"),)
 # fixed position table (tied proj_out is read); gauges: the decoder's stream, each fc1 against its norm, the encoder's
 # attention; placements: the decoder's scores and tied head (its final norm carries the head's n^-1), the encoder's
 # scores
 WHISPER_LINT = ("unchecked", "vanishing", "vanishing", "vanishing", *("gauge",) * 6)
+# theory: Whisper's fixed n^-1/2 on q (derived 1) and unscaled scores (derived n^-1) rescale the k maps; the decoder's
+# also moves the tied head, carried by the decoder's final norm (weight and bias), the encoder's only its k
+WHISPER_PLACED = (("model.model.decoder.layer_norm.bias", "model.model.decoder.layer_norm.weight",
+                   "model.model.decoder.layers.0.encoder_attn.k_proj.weight",
+                   "model.model.decoder.layers.0.self_attn.k_proj.weight"),
+                  ("model.model.encoder.layers.0.self_attn.k_proj.weight",))
 # two unstacked layers: the final norm against the head, the stream's writers, per layer the router and gate_up_proj
 # against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each projection's scale and trade their gains
-MIXTRAL_LINT, QWEN3_MOE_LINT = ("gauge",) * 4, ("gauge",) * 10
+MIXTRAL_LINT, QWEN3_MOE_LINT = ("gauge",) * 4, ("gauge",) * 10     # no fixed multiplier: no placement
 
 # expected: None when the model traces, else the exact rejection
 CASES = (
@@ -329,17 +343,17 @@ CASES = (
     CorpusCase("hf_llama_padding_mask", "transformers", _padded(_causal_lm("LlamaConfig")), PADDED_TOKEN_INPUT,
                {"tokens": "BT", "attention_mask": "BT"}, PADDING_MASK),
     CorpusCase("hf_llama_growing_head_dim", "transformers", _llama(), TOKEN_INPUT, {"tokens": "BT"}, None,
-               lint=ROPE_LINT),
+               lint=ROPE_LINT, placed=ROPE_PLACED),
     CorpusCase("hf_llama3_rope_growing_head_dim", "transformers",
                _llama(rope_type="llama3", rope_theta=500000.0, factor=8.0, low_freq_factor=1.0, high_freq_factor=4.0,
                       original_max_position_embeddings=4), TOKEN_INPUT, {"tokens": "BT"}, None,
-               lint=ROPE_LINT),
+               lint=ROPE_LINT, placed=ROPE_PLACED),
     CorpusCase("hf_yarn_rope_growing_head_dim", "transformers",
                _llama(rope_type="yarn", rope_theta=10000.0, factor=4.0, original_max_position_embeddings=2),
-               TOKEN_INPUT, {"tokens": "BT"}, None, lint=ROPE_LINT),
+               TOKEN_INPUT, {"tokens": "BT"}, None, lint=ROPE_LINT, placed=ROPE_PLACED),
     CorpusCase("hf_linear_rope_growing_head_dim", "transformers",
                _llama(rope_type="linear", rope_theta=10000.0, factor=2.0), TOKEN_INPUT, {"tokens": "BT"}, None,
-               lint=ROPE_LINT),
+               lint=ROPE_LINT, placed=ROPE_PLACED),
     CorpusCase("hf_qwen2", "transformers", _causal_lm("Qwen2Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_qwen3", "transformers", _causal_lm("Qwen3Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_mistral_sliding", "transformers", _causal_lm("MistralConfig", sliding_window=2), TOKEN_INPUT,
@@ -358,12 +372,12 @@ CASES = (
                _batched_mm(_causal_lm("Qwen3MoeConfig", num_hidden_layers=2, **QWEN3_MOE)), TOKEN_INPUT,
                {"tokens": "BT"}, None, lint=QWEN3_MOE_LINT),
     CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"},
-               None, lint=T5_LINT),
+               None, lint=T5_LINT, placed=T5_PLACED),
     CorpusCase("hf_whisper", "transformers", _whisper(False), SPEECH_INPUT,
-               {"features": "BCT", "decoder_tokens": "BT"}, None, lint=WHISPER_LINT),
+               {"features": "BCT", "decoder_tokens": "BT"}, None, lint=WHISPER_LINT, placed=WHISPER_PLACED),
     CorpusCase("hf_whisper_pretrained_table", "transformers", _whisper(False), SPEECH_INPUT,
                {"features": "BCT", "decoder_tokens": "BT"}, None, {"pretrained": True},
-               WHISPER_LINT),
+               WHISPER_LINT, WHISPER_PLACED),
     CorpusCase("hf_whisper_train", "transformers", _whisper(True), SPEECH_INPUT,
                {"features": "BCT", "decoder_tokens": "BT"}, LAYER_DROP),
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
@@ -408,10 +422,13 @@ def test_community_model_corpus(case, record_property):
         return
     record_property("status", "traced")
     assert case.expected is None
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     assert set(rules) == set(traced.graph.params)
     if case.lint is not None:
-        assert [finding.kind for finding in lint(traced)] == list(case.lint)
+        findings = lint(traced)
+        assert [finding.kind for finding in findings] == list(case.lint)
+        assert [finding.params for finding in findings
+                if finding.reason.startswith("fixed multipliers")] == list(case.placed)
 
 
 @pytest.mark.slow
@@ -437,7 +454,7 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     case = next(case for case in CASES if case.name == name)
     require_pinned(case.package)
     traced = trace(case.build, case.example, (8, 16), case.layouts, **case.options)
-    derivation = derive(traced.graph)
+    derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     scale, model = {"width": 32}, case.build(32)
     tied = [n for n, p in model.named_parameters(remove_duplicate=False) if traced.engine_name(n) not in rules]
