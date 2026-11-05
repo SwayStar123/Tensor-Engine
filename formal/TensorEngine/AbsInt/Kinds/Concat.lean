@@ -2,6 +2,7 @@
    bijection has `d ms(out) = Σ_i d_i ms(x_i)` (claims.CONCAT_FORWARD, `concat_forward_identity_holds`), so `concat`'s
    output is a sum of its parts' shares `d_i E ms(x_i) / d` (CONCAT_FORWARD's terms, `within_terms`) and `depth_push`'s
    a weighted mean of the stack's and the entry's, the stack's share at least `L/(L+1)`. -/
+import TensorEngine.AbsInt.GaussInputs
 import TensorEngine.AbsInt.Kinds.Linear
 import TensorEngine.AbsInt.Kinds.Shape
 import TensorEngine.AbsInt.Moments
@@ -389,33 +390,32 @@ theorem pow_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpac
 theorem twoCeil (N : ℝ) : 2 * ⌈N⌉₊ = ([fun N : ℝ => ⌈N⌉₊, fun N : ℝ => ⌈N⌉₊].map (· N)).sum := by simp [two_mul]
 
 /-- The witness node: `depth_push` of tensor 1 onto tensor 0, both of `⌈N⌉` entries (`L = 1`). -/
-noncomputable def pushWitness : Node Unit :=
+noncomputable def pushWitness : Node WΩ :=
   { op := ⟨{ kind := "depth_push" }, [0, 1], none, {}⟩
     exec := catExec [fun N => ⌈N⌉₊, fun N => ⌈N⌉₊] (fun N => 2 * ⌈N⌉₊) fun N => Fin.cast (twoCeil N)
     κ := pushκ 1 1
     law := fun _ => {} }
 
-/-- **`Pre.depthPushAppend` is satisfiable with a nonzero exponent**: pushing `N` onto a one-entry stack of `N`
-    (`L = 1`) holds two-sided `(width¹; 1/2, 1)`. -/
-theorem depthPush_witness (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
-    let d : ℝ → ℕ := fun N => ⌈N⌉₊
-    let ins : Inputs Unit := ⟨[d, d], [fun N _ _ => N ^ ((1 : ℚ) : ℝ), fun N _ _ => N ^ ((1 : ℚ) : ℝ)]⟩
-    let cs : List Cert := [⟨Mlp2.width 1, 1, some 1, 1, [], {}, some []⟩, ⟨Mlp2.width 1, 1, some 1, 1, [], {}, some []⟩]
-    Pre.depthPushAppend 1 1 wA (fun _ => 1) asm S pushWitness (Measure.dirac ()) ins (fun N => 2 * ⌈N⌉₊) ∧
-      List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm S (Measure.dirac ()) t.1 t.2 c) (ins.dims.zip ins.vals) cs ∧
-      ∃ c, pushWitness.certify cs = some c ∧ c.hi = 1 ∧ c.lo = some (1 / 2) := by
-  intro d ins cs
-  refine ⟨⟨d, d, _, _, _, rfl, rfl, fun N => (finCongr (twoCeil N)).bijective, rfl, rfl, rfl, rfl, one_pos,
-    fun N hN _ => ⟨by show 0 < 2 * ⌈N⌉₊; have := Nat.ceil_pos.mpr (by linarith : (0 : ℝ) < N); omega,
-      by simp [d]⟩⟩,
-    .cons (pow_concF asm S (fun _ => ceil_ne_zero) 1) (.cons (pow_concF asm S (fun _ => ceil_ne_zero) 1)
+/-- **`Pre.depthPushAppend` is satisfiable with a nonzero exponent**: pushing iid N(0, N²) entries (width¹) onto a
+    one-entry stack of independent such entries (`L = 1`) holds two-sided `(width¹; 1/2, 1)`. -/
+theorem depthPush_witness (asm : String → Prop) :
+    let ins : Inputs WΩ := ⟨[wdim, wdim], [gaussRow 0 fun N => N, gaussRow 1 fun N => N]⟩
+    let cs : List Cert := [gaussRowCert (Mlp2.width 1), gaussRowCert (Mlp2.width 1)]
+    Pre.depthPushAppend 1 1 wA (fun _ => 1) asm witnessSrc pushWitness gaussianEntries ins (fun N => 2 * ⌈N⌉₊) ∧
+      List.Forall₂ (fun t c => ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries t.1 t.2 c)
+        (ins.dims.zip ins.vals) cs ∧
+      ∃ c, pushWitness.certify cs = some c ∧ c.exp = Mlp2.width 1 ∧ c.hi = 1 ∧ c.lo = some (1 / 2) := by
+  intro ins cs
+  have hw : ∀ N : ℝ, 1 ≤ N → N ^ 2 = N ^ (2 * val wA (fun _ => 1) (Mlp2.width 1)) := fun N _ => width_sq N
+  refine ⟨⟨wdim, wdim, _, _, _, rfl, rfl, fun N => (finCongr (twoCeil N)).bijective, rfl, rfl, rfl, rfl, one_pos,
+    fun N hN _ => ⟨Nat.mul_pos two_pos (wdim_pos hN), by simp⟩⟩,
+    .cons (gaussRow_conc asm 0 hw fun _ hN => wdim_pos hN) (.cons (gaussRow_conc asm 1 hw fun _ hN => wdim_pos hN)
       .nil), ?_⟩
-  obtain ⟨m, hrule⟩ := Option.isSome_iff_exists.mp
-    (show (pushWitness.rule.rule [Mlp2.width 1, Mlp2.width 1]).isSome = true by decide +kernel)
+  have hrule : pushWitness.rule.rule [Mlp2.width 1, Mlp2.width 1] = some (Mlp2.width 1) := by decide +kernel
   have hf : pushWitness.fresh cs = true := rfl
   have hmap : cs.map (·.exp) = [Mlp2.width 1, Mlp2.width 1] := rfl
-  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, ?_⟩
-  simp [Cert.of, pushWitness, pushκ, cs]
+  refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte]; rw [hmap, hrule]; rfl, rfl, ?_⟩
+  simp [Cert.of, pushWitness, pushκ, cs, gaussRowCert]
   norm_num
 
 /-- The witness parts: `⌈N⌉ ∈ [1, 2] N` entries of size width¹ (the dominant) and one entry of fixed size. -/

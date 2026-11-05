@@ -85,20 +85,4 @@ theorem fixed_concF (asm : String → Prop) (S : String → ℝ → MeasurableSp
   simp only [ems, integral_dirac, ms_const (hd N hN)]
   exact ⟨(hf N hN).2, fun l hl => by cases hl; exact (hf N hN).1⟩
 
-/-- `N` (width¹, exact) on `⌈N⌉` entries. -/
-theorem width_ceil_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) :
-    ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) (fun N => ⌈N⌉₊) (fun N _ _ => N)
-      ⟨[("width", 1)], 1, some 1, 1, [], {}, some []⟩ :=
-  fixed_concF asm S (fun _ => ceil_ne_zero) one_pos (fun N => N) fun N _ => by
-    have hv : val {"width"} (fun _ => 1) [("width", 1)] = 1 := by simp [val, Exp.get]
-    rw [hv, mul_one, Real.rpow_two]
-    simp
-
-/-- `q > 0` (`O(1)`, exact) on `⌈N⌉` entries. -/
-theorem const_ceil_concF (asm : String → Prop) (S : String → ℝ → MeasurableSpace Unit) (q : ℝ) (hq : 0 < q) :
-    ConcF {"width"} (fun _ => 1) asm S (Measure.dirac ()) (fun N => ⌈N⌉₊) (fun _ _ _ => q)
-      ⟨Exp.one, q ^ 2, some (q ^ 2), 1, [], {}, some []⟩ :=
-  fixed_concF asm S (fun _ => ceil_ne_zero) (by positivity) (fun _ => q)
-    fun N _ => by simp [val_one]
-
 end TensorEngine.AbsInt

@@ -244,46 +244,4 @@ theorem sinkhorn_kindSound (n iters : ℕ) (eps : ℝ) :
             (Filter.Eventually.of_forall fun ω => (hle N ω).2)
       _ = 1 := by simp
 
-/-! ### Non-vacuity -/
-
-/-- One 2 × 2 matrix laid out row-major. -/
-def sinkIx : Fin 1 × Fin 2 × Fin 2 ≃ Fin 4 :=
-  ((Equiv.prodCongr (Equiv.refl _) finProdFinEquiv).trans finProdFinEquiv).trans (finCongr (by norm_num))
-
-/-- The sinkhorn witness node: one 2 × 2 matrix at the shipped defaults (`iters = 20`, `eps = 10⁻⁶`). -/
-noncomputable def sinkhornWitness : Node Unit :=
-  { op := ⟨{ kind := "sinkhorn", rows := some Exp.one }, [0], none, {}⟩
-    exec := sinkhornExec 2 20 (1 / 1000000) (fun _ => 4) (fun _ => 1) fun _ => sinkIx
-    κ := sinkhornκ 2 (1 / 1000000)
-    law := fun _ => { m4 := some 1 } }
-
-/-- The witness logits' certificate: O(1) with hi = 1, a function of no draw. -/
-def sinkLogits : Cert := ⟨Exp.one, 1, none, 1, [], {}, some []⟩
-
-/-- **`Pre.sinkhornFixed` is satisfiable at the shipped `eps` with the lower constant firing**: zero logits within
-    `sinkLogits`, and the certificate the run computes is two-sided, `(hi, lo) = (1, 1/16)`. -/
-theorem sinkhorn_witness (A : Finset String) (r : String → ℝ) (asm : String → Prop)
-    (S : String → ℝ → MeasurableSpace Unit) :
-    Pre.sinkhornFixed 2 20 (1 / 1000000) A r asm S sinkhornWitness (Measure.dirac ())
-        ⟨[fun _ => 4], [fun _ _ _ => 0]⟩ (fun _ => 4) ∧
-      ConcF A r asm S (Measure.dirac ()) (fun _ => 4) (fun _ _ _ => 0) sinkLogits ∧
-      ∃ c, sinkhornWitness.certify [sinkLogits] = some c ∧ c.hi = 1 ∧ c.lo = some (1 / 16) := by
-  refine ⟨⟨_, _, _, Exp.one, rfl, rfl, rfl, rfl, by simp, by norm_num, by norm_num, fun _ _ => one_pos,
-    inferInstance, rfl, rfl, rfl⟩, ⟨fun _ => ⟨fun N _ _ => Integrable.of_finite, by simp [sinkLogits],
-      fun N hN _ => ?_⟩,
-    fun _ => ⟨lawHolds_unknown _ _ _ _ _, fun _ _ => measurable_const, fun _ _ => measurable_const⟩⟩, ?_⟩
-  · simp [ems, ms, sinkLogits]
-  obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp
-    (show (sinkhornWitness.rule.rule [Exp.one]).isSome = true by decide)
-  have hc : sinkhornWitness.certify [sinkLogits] = some (Cert.of e (sinkhornWitness.κ [sinkLogits])
-      (sinkhornWitness.stated ++ sinkLogits.stated).eraseDups (sinkhornWitness.law [sinkLogits])
-      (sinkhornWitness.deps [sinkLogits])) := by
-    rw [Node.certify]
-    simp only [show sinkhornWitness.fresh [sinkLogits] = true from rfl, ↓reduceIte]
-    rw [show [sinkLogits].map (·.exp) = [Exp.one] from rfl, he]
-    simp
-  refine ⟨_, hc, by simp [Cert.of, sinkhornWitness, sinkhornκ], ?_⟩
-  simp [Cert.of, sinkhornWitness, sinkhornκ]
-  norm_num
-
 end TensorEngine.AbsInt

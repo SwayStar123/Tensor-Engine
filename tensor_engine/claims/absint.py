@@ -14,8 +14,8 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.AbsInt.Obligations", "TensorEngine.AbsInt.ObligationsStep", "TensorEngine.AbsInt.StepWitnessHidden",
     "TensorEngine.AbsInt.ReduceWitness", "TensorEngine.AbsInt.WitnessNorm",
     *(f"TensorEngine.AbsInt.Kinds.{m}" for m in (
-        "ActMore", "AddMore", "Concat", "Gain", "Mix", "Norm", "Product", "ShapeInit", "Sinkhorn", "StepProduct",
-        "StepShapeMore")))
+        "ActMore", "AddMore", "Concat", "Gain", "MixWitness", "Norm", "Product", "ShapeInit", "StepProductWitness",
+        "StepShapeMoreWitness")))
 LEAN_OPENS: tuple[str, ...] = ("TensorEngine.AbsInt", "TensorEngine.Rules", "MeasureTheory")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

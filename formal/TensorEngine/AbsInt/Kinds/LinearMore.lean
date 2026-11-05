@@ -436,33 +436,39 @@ noncomputable def shortconvWitness : Node (ℕ × ℕ → ℝ) where
     fun N ω c j => N ^ (-1/2 : ℝ) * ω (0, c * 2 + j)
   κ := shortconvκ ⟨1, 1, 2, 1⟩
 
-/-- **`shortconvRandomTaps` is satisfiable on a growing ray**, two-sided: on `shortconvWitness` (each sequence's first
-    position sees one tap, the zero padding) and an all-ones input the precondition holds and the rule certifies the
-    output (exponent width^(-1/2)) with a lower constant. -/
-theorem shortconv_witness (asm : String → Prop) :
+/-- `shortconvRandomTaps` holds for `shortconvWitness` (each sequence's first position sees one tap, the zero
+    padding) on any input of its size. -/
+theorem shortconv_pre (asm : String → Prop) (v : ℝ → (ℕ × ℕ → ℝ) → ℕ → ℝ) :
     shortconvRandomTaps ⟨1, 1, 2, 1⟩ wA (fun _ => 1) asm witnessSrc shortconvWitness gaussianEntries
-        ⟨[fun N => 2 * 2 * ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => 2 * 2 * ⌈N⌉₊) ∧
-      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => 2 * 2 * ⌈N⌉₊) (fun _ _ _ => 1)
-        (constCert 1 1) ∧
-      ∃ c, shortconvWitness.certify [constCert 1 1] = some c ∧ c.lo = some 1 := by
-  refine ⟨⟨_, _, Mlp2.width (-1/2), Exp.one, _, _, fun _ => 2, fun _ => 2, fun N => ⌈N⌉₊, fun _ => 2, seqLayout,
+      ⟨[fun N => 2 * 2 * ⌈N⌉₊], [v]⟩ (fun N => 2 * 2 * ⌈N⌉₊) := by
+  refine ⟨_, _, Mlp2.width (-1/2), Exp.one, _, _, fun _ => 2, fun _ => 2, fun N => ⌈N⌉₊, fun _ => 2, seqLayout,
     fun N => N ^ (-1/2 : ℝ), _, "W_h1", rfl, rfl, rfl, rfl, rfl, rfl, rfl, val_one _ _, rfl, rfl, rfl,
     witnessSrc_sources, inferInstance, one_pos,
     fun N _ => srcRows_of_gaussRows (gaussRows_coords (fun N c j => (0, c * 2 + j))
       (fun c j j' h => Fin.ext (by simp only [Prod.mk.injEq] at h; omega))
       fun c hc j _ => by
         simp only [witnessBlocks, ↓reduceIte]
-        exact (show 0 < ⌈N⌉₊ by omega)), fun N hN _ => ?_⟩, ones_conc asm _ (by norm_num), ?_⟩
-  · have hN' : 0 < N := by linarith
-    refine ⟨by norm_num, by norm_num, ?_⟩
-    rw [← Real.rpow_natCast, ← Real.rpow_mul hN'.le, val_wwidth]
-    norm_num
-  · have : ((forwardNode shortconvWitnessOp.op shortconvWitnessOp.inputs shortconvWitnessOp.p
-        shortconvWitnessOp.ctx).rule [Exp.one]).isSome = true := by decide +kernel
-    obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp this
-    have hfr : shortconvWitness.fresh [constCert 1 1] = true := rfl
-    refine ⟨_, by simp only [Node.certify, hfr, ↓reduceIte]; exact congrArg (Option.map _) he, ?_⟩
-    simp [Cert.of, shortconvWitness, shortconvκ, constCert]
+        exact (show 0 < ⌈N⌉₊ by omega)), fun N hN _ => ?_⟩
+  have hN' : 0 < N := by linarith
+  refine ⟨by norm_num, by norm_num, ?_⟩
+  rw [← Real.rpow_natCast, ← Real.rpow_mul hN'.le, val_wwidth]
+  norm_num
+
+/-- **`shortconvRandomTaps` is satisfiable on a growing ray**, two-sided: on `shortconvWitness` and an all-ones
+    input the precondition holds and the rule certifies the output (exponent width^(-1/2)) with a lower constant. -/
+theorem shortconv_witness (asm : String → Prop) :
+    shortconvRandomTaps ⟨1, 1, 2, 1⟩ wA (fun _ => 1) asm witnessSrc shortconvWitness gaussianEntries
+        ⟨[fun N => 2 * 2 * ⌈N⌉₊], [fun _ _ _ => 1]⟩ (fun N => 2 * 2 * ⌈N⌉₊) ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries (fun N => 2 * 2 * ⌈N⌉₊) (fun _ _ _ => 1)
+        (constCert 1 1) ∧
+      ∃ c, shortconvWitness.certify [constCert 1 1] = some c ∧ c.lo = some 1 := by
+  refine ⟨shortconv_pre asm _, ones_conc asm _ (by norm_num), ?_⟩
+  have : ((forwardNode shortconvWitnessOp.op shortconvWitnessOp.inputs shortconvWitnessOp.p
+      shortconvWitnessOp.ctx).rule [Exp.one]).isSome = true := by decide +kernel
+  obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp this
+  have hfr : shortconvWitness.fresh [constCert 1 1] = true := rfl
+  refine ⟨_, by simp only [Node.certify, hfr, ↓reduceIte]; exact congrArg (Option.map _) he, ?_⟩
+  simp [Cert.of, shortconvWitness, shortconvκ, constCert]
 
 /-! ### A lookup: `freshGaussianLinear` at the fan-in a lookup's rule reads -/
 
