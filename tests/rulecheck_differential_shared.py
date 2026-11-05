@@ -3169,6 +3169,24 @@ def test_shared_copies_share_a_graph_until_a_copied_object_changes():
     assert upstream.inputs[0].layout == ("probe",)
 
 
+def test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_version(monkeypatch):
+    """The corpus of a few small units of `collect` built with `_SharedCopies` equals the one built with a fresh
+    ``copy.deepcopy`` per recorded version: queries, arms and each call's structure (read owners with their attrs)."""
+    units = [unit for unit in _units() if not isinstance(unit, tuple)][:5]      # the first small non-grid units
+    shared = _build_attribute_corpus(units)
+    monkeypatch.setattr(importlib.import_module(__name__), "_SharedCopies", lambda: copy.deepcopy)
+    fresh = _build_attribute_corpus(units)
+    assert shared[:3] == fresh[:3] and shared[4] == fresh[4] and shared[0] and shared[3]
+
+    def per_call(calls):
+        """Each call's arguments and read owners pickled one by one (the sharing between them is the copies' own)."""
+        return sorted((tuple(map(_structure, args)),
+                       sorted((_structure(owner), sorted(attrs)) for owner, attrs in reads.items()))
+                      for args, reads in calls)
+
+    assert per_call(shared[3]) == per_call(fresh[3])
+
+
 def test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_attrs():
     graph = attnres_graph()
     op = next(op for op in graph.ops if op.kind == "depth_read")
