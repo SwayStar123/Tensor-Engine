@@ -23,6 +23,7 @@ BASE_EPS = 1e-8            # far below the noise's root second moment (1 / sqrt(
 ACTIVE_EPS = 1.0           # the base eps whose optimum is searched: the base point's root second moment
 GRAPH = mlp(depth=0, zero_bias=False)   # one matrix W_out (out x in) and one vector b_out, both nonzero at init
 SKEWED_LAW = "skewed"
+BETAS = {"one_minus_beta1": (0,), "one_minus_beta2": (1,), "one_minus_betas": (0, 1)}  # quantity -> betas it scales
 
 
 @dataclass(frozen=True)
@@ -136,7 +137,7 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
            mutant: dict[str, Mono] | None = None, base_betas: tuple[float, float] | None = None,
            base_eps: float = BASE_EPS) -> Rendered:
     """The engine's group for the quadratic's parameter at ``condition``; ``mutant``: a planted extra exponent per
-    rendered quantity ("lr", "eps", "one_minus_beta1", "one_minus_beta2")."""
+    rendered quantity ("lr", "eps" or one of `BETAS`)."""
     d = derive_for(GRAPH, chain)
     rules = parameterize(d, chain, training=training)
     name = "b_out" if quad.vector else "W_out"
@@ -158,16 +159,26 @@ def _scaled(group: dict, quantity: str, factor: float) -> dict:
         if quantity not in group:
             raise ValueError(f"group has no {quantity} to scale")
         return {**group, quantity: group[quantity] * factor}
-    index = {"one_minus_beta1": 0, "one_minus_beta2": 1}[quantity]
     betas = list(group["betas"])
-    betas[index] = 1 - (1 - betas[index]) * factor
+    for index in BETAS[quantity]:
+        betas[index] = 1 - (1 - betas[index]) * factor
     return {**group, "betas": tuple(betas)}
+
+
+def rule_value(rule, quantity: str):
+    """A rendered quantity's rule; "one_minus_betas" only where the two clocks are one rule."""
+    if quantity != "one_minus_betas":
+        return getattr(rule, quantity)
+    if rule.one_minus_beta1 != rule.one_minus_beta2:
+        raise ValueError(f"one_minus_betas: the betas follow different clocks ({rule.one_minus_beta1}, "
+                         f"{rule.one_minus_beta2})")
+    return rule.one_minus_beta1
 
 
 def exponent_along(rendered: Rendered, quantity: str, kind: str,
                mutant: dict[str, Mono] | None) -> tuple[Fraction | None, str | None]:
     """The engine's exponent of ``quantity`` along the path (plus the mutant's), or why there is none."""
-    value = getattr(rendered.rule, quantity)
+    value = rule_value(rendered.rule, quantity)
     if rendered.undetermined is not None:
         return None, rendered.undetermined
     if not isinstance(value, Mono):

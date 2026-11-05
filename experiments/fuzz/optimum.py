@@ -9,8 +9,8 @@ from fractions import Fraction
 import numpy as np
 from scipy.stats import norm
 
-from experiments.fuzz.quadratic import (ACTIVE_EPS, BASE_EPS, PATHS, Condition, Measure, Quadratic, exponent_along,
-                                        measured, path, render, stream_seed)
+from experiments.fuzz.quadratic import (ACTIVE_EPS, BASE_EPS, PATHS, Condition, Measure, Quadratic, Rendered,
+                                        exponent_along, measured, path, render, stream_seed)
 from tensor_engine import Mono
 from tensor_engine.calculus import Chain
 
@@ -144,6 +144,17 @@ def _rng(seed: int, condition: Condition) -> np.random.Generator:
     return np.random.default_rng(stream_seed(seed, "boot", condition.batch, condition.steps) % 2 ** 32)
 
 
+def _coarse_seeds(seeds: int) -> int:
+    return max(8, seeds // 4)
+
+
+def base_lr(rendered: Rendered, quad: Quadratic, base: Condition, seeds: int, seed: int) -> float:
+    """log2 of the measured optimal lr multiplier at the base condition (where `slope` holds lr for another
+    quantity)."""
+    centre = base_centre(measured(rendered, quad, base, base, "lr", _coarse_seeds(seeds), seed), "lr")
+    return optimum(measured(rendered, quad, base, base, "lr", seeds, seed), centre, _rng(seed, base)).log2_c
+
+
 def slope(chain: Chain, quad: Quadratic, kind: str, base: Condition, quantity: str = "lr", *, seeds: int = SEEDS,
           seed: int = 0, factors=(1, 2, 4), mutant: dict[str, Mono] | None = None,
           base_betas: tuple[float, float] | None = None) -> Slope:
@@ -154,15 +165,9 @@ def slope(chain: Chain, quad: Quadratic, kind: str, base: Condition, quantity: s
     eps = ACTIVE_EPS if quantity == "eps" else BASE_EPS
     rendered = [render(chain, quad, c, base, training, mutant, base_betas, eps) for c in conditions]
 
-    def coarse(q, fixed):
-        return measured(rendered[0], quad, base, base, q, max(8, seeds // 4), seed, fixed)
-
-    fixed = None
-    if quantity != "lr":
-        lr = optimum(measured(rendered[0], quad, base, base, "lr", seeds, seed), base_centre(coarse("lr", None), "lr"),
-                     _rng(seed, base))
-        fixed = {"lr": 2.0 ** lr.log2_c}
-    centre = base_centre(coarse(quantity, fixed), quantity)
+    fixed = None if quantity == "lr" else {"lr": 2.0 ** base_lr(rendered[0], quad, base, seeds, seed)}
+    centre = base_centre(measured(rendered[0], quad, base, base, quantity, _coarse_seeds(seeds), seed, fixed),
+                         quantity)
     optima = [optimum(measured(r, quad, c, base, quantity, seeds, seed, fixed), centre, _rng(seed, c))
               for r, c in zip(rendered, conditions)]
     return _slope(quantity, kind, base, conditions, optima, *exponent_along(rendered[0], quantity, kind, mutant))
