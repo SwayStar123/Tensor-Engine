@@ -403,14 +403,15 @@ def _tied_logits_ms(graph, deriv, rules, shape, unit, seeds=_INITS_RMS, seq=16):
     return ms, model
 
 
-# where the own term dominates (d >= vocab: at least the CLT sum's mean square), how far the CLT reading alone misses
+# how far the CLT reading alone misses at d >= vocab: master's band, measured, not derived (the engine's own term
+# there is 0.40-3.0 of the CLT mean square at these shapes, at most d / vocab of it, so no sqrt(2) - 1 follows)
 OWN_TERM_MISS = 0.3
 
 
 @pytest.mark.parametrize("vocab, width", [(512, 32), (32, 64), (16, 128)])
 def test_a_tied_head_s_init_rms_adds_its_own_rows(vocab, width):
     """A tied embedding and head: the head reads a stream holding its token's row, so the token's logit adds the own
-    term (`own_rows`: d / vocab of the mean square, dominant at d >= vocab) to the CLT sum. Predicted matches executed
+    term (`own_rows`: at most d / vocab of the CLT mean square, comparable to it at d >= vocab) to the CLT sum. Predicted matches executed
     at vocab >> d and d >= vocab; the CLT reading alone misses where the own term dominates."""
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(tied=True)
@@ -473,7 +474,8 @@ def test_a_tied_head_s_unit_constant_is_its_base_shape_s_and_its_multiplier_carr
 def test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_carry():
     """The base-shape pass holds only the axes the head's derived multiplier carries (here the width): at depth 4 the
     constant differs from the base's, so the logits still start at RMS 1 where the stream is deeper, less the final
-    norm's spread on the own logit (O(1/n), down to `_own_row_floor`; measured 0.989 at depth 1, 0.976 at depth 4)."""
+    norm's spread on the own logit (O(1/n), approximately `_own_row_approx`, within the sampling band below it;
+    measured 0.989 at depth 1, 0.976 at depth 4)."""
     from tensor_engine import UnitInit
     from tensor_engine.model_zoo.models import deep_transformer
     graph = deep_transformer(tied=True)
@@ -486,18 +488,20 @@ def test_a_tied_head_s_unit_constant_absorbs_the_depth_its_multiplier_does_not_c
         ms, model = _tied_logits_ms(graph, deriv, rules, shape, unit=True)
         assert model._multiplier_scale(head).axes == {"width"}
         rms, band = _rms_band(ms, comparisons=2)
-        floor = _own_row_floor(graph, model, 16)
-        assert floor * (1 - band) < rms < 1 + band, (rms, floor, band)
+        approx = _own_row_approx(graph, model, 16)
+        assert approx * (1 - band) < rms < 1 + band, (rms, approx, band)
         constants.append(model.op_scale[(head, 0)])
     assert constants[1] < 0.95 * constants[0], constants
 
 
-def _own_row_floor(graph, model, vocab: int) -> float:
-    """The tied logits' RMS floor under the final norm's spread: the own logit k e . h / r (r the norm's per-position
-    RMS, read at its predicted value by `own_rows.OWN_ROW`) has E[y^2] >= k^2 (E e . h)^2 / E r^2 (Cauchy-Schwarz),
-    `claims.LINEAR_INIT_COHERENT`'s squared mean alone; the other logits read a unit direction, untouched by the spread.
-    The stream holds the embedding at coefficient 1 (h = e + z). Measured: the own logit 7% (depth 1) and 11% (depth 4)
-    below its prediction, the others at theirs (200 held-out inits)."""
+def _own_row_approx(graph, model, vocab: int) -> float:
+    """The tied logits' RMS under the final norm's spread, approximately: the own logit k e . h / r (r the norm's
+    per-position RMS) has E[y^2] >= k^2 (E e . h)^2 / E r^2 (Cauchy-Schwarz), `claims.LINEAR_INIT_COHERENT`'s squared
+    mean alone; the other logits read a unit direction, untouched by the spread. Not a floor: E r^2 and E e . h are read
+    at their predicted values (`own_rows.OWN_ROW`: h = e + z, coefficient 1), which miss the stream's finite-width
+    spread, so it does not follow the fall from depth 1 to depth 4 (at depth 4: measured 0.9656, this 0.969).
+    Measured: the own logit 7% (depth 1) and 11% (depth 4) below its prediction, the others at theirs (200 held-out
+    inits)."""
     from tensor_engine.claims import LINEAR_INIT_COHERENT
     from tensor_engine.init_law import ENTRY_KURTOSIS
     head = graph.tensors["unembed"].producer

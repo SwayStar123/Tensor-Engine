@@ -472,7 +472,8 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False):
 # giving every check k se within them (`validate.off`'s power rule).
 SEQUENCE_SIZES, INCONSISTENT_SIZES = 0.15, 0.25
 SEQUENCE_SEEDS, INCONSISTENT_SEEDS = 30, 24
-# the largest miss the inconsistent declaration must show beyond (its parameter gradients and changes miss by ~1-2)
+# the largest miss the inconsistent declaration must show beyond: master's band, measured, not derived (the derived
+# misses, the read's and W_out's gradient's, are gated below)
 INCONSISTENT_MISS = 0.8
 
 
@@ -529,6 +530,9 @@ def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_co
                    INCONSISTENT_SIZES) == []
         assert {("forward", name) for name in downstream} <= failing
         assert {key for key in failing if key[0] == "grad"} == {("grad", t) for t in upstream if ("grad", t) in by}
+        # the readout's gradient reads the read's forward and is the use mean over T (`USE_MEAN_OFFSET`): both misses
+        out = by["param", "W_out"]
+        assert off([replace(out, engine=out.engine - read + USE_MEAN_OFFSET)], INCONSISTENT_SIZES) == []
         assert fired(checks, INCONSISTENT_MISS), assumptions      # and some check misses by more than INCONSISTENT_MISS
 
 
