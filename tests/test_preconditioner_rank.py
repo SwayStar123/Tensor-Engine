@@ -54,18 +54,15 @@ def _counted(base_uses, uses=None):
 
 def _crossovers_follow_the_reading(d, graph, transform):
     """Each hidden use's change row carries its parameter's reading's crossovers (`read_rank`, declared counts), lifted by
-    none: Shampoo's filters are the param group's betas, SOAP has no per-lag response (`calculus.LAG_LIFT`, L >= 1).
-    A smallest fan's are step one's at every step (constant 1); a smallest R's step-one ones each have an unknown
-    counterpart past step one (crossover and constant None)."""
+    none: Shampoo's filters are the param group's betas, SOAP has no per-lag response (`calculus.LAG_LIFT`). Step one's
+    are exact (constant 1); past it R moves by an unknown factor, so a crossing it may move is unknown (crossover and
+    constant None) and each step-one-only crossing has such a counterpart."""
     geometry = param_geometry(graph)
     for w in HIDDEN:
-        reading = read_rank(geometry[w], transform)
-        expected = reading.crossovers_at(w)
+        expected = read_rank(geometry[w], transform).crossovers_at(w)
         assert set(expected) <= set(d.crossovers.get(("delta", w), ())), w
-        if reading.chosen != reading.terms[0]:
-            assert {(c.regime, c.constant) for c in expected} <= {("any", 1.0)}, w
-            continue
-        assert {(c.regime, c.constant) for c in expected if c.crossover is not None} <= {("step one", 1.0)}, w
+        assert {(c.regime, c.constant) for c in expected if c.crossover is not None} <= {("step one", 1.0),
+                                                                                        ("any", 1.0)}, w
         assert all((c.regime, c.constant) == ("past step one", None) for c in expected if c.crossover is None), w
         assert {(c.axis, c.holds) for c in expected if c.regime == "step one"} <= {
             (c.axis, c.holds) for c in expected if c.regime == "past step one"}, w

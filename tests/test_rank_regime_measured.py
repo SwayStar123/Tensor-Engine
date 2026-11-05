@@ -24,6 +24,7 @@ from scipy.stats import t as student
 from tensor_engine import Graph, Mono, calculus, derive_for, parameterize
 from tensor_engine.calculus import MUON, RANK_READING, SHAMPOO, SOAP, Chain
 from tensor_engine.dual import DUAL
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp.nulltest import ALPHA
@@ -335,6 +336,7 @@ def test_each_side_follows_its_derived_regime_at_more_seeds(case_name, name):
 
 LIFTED = ("dense", "muon")
 LIFT_SEEDS = {"below": 64, "above": 8}      # the narrow widths' lines are the noisy ones, and cheap
+LIFT_REACH = 4      # the widest lifted / step-one location ratio whose widths the check executes (W_h's is ~127x)
 
 
 @lru_cache(maxsize=None)
@@ -346,6 +348,18 @@ def rank_crossovers(case_name: str, name: str, param: str, step: int) -> set[flo
     """The widths of ``param``'s rank-reading crossovers along width that bound optimizer step ``step``."""
     return {c.crossover * BASE_WIDTH for c in _auto(case_name, name).crossovers.get(("delta", param), ())
             if c.claim == RANK_READING.name and c.tensor == param and c.axis == "width" and c.applies(step)}
+
+
+def lifted_locations(case_name: str, name: str, param: str) -> set[float]:
+    """The widths where ``param``'s derived exponent stops holding with R lifted by the high end of the lift's interval
+    (the stationary L, `calculus.lag_bounds`, `_lifted_crossings`): where a later step's lines meet. The derivation's
+    past-step-one crossovers bound a change through step k over the whole interval, whose low end includes step one's
+    L = 1, so they bound the location and are not it."""
+    graph = CASES[case_name].declared()
+    reading = _at_rank(name, "auto").rank_reading(graph.params[param], param_geometry(graph)[param])
+    derived = dict(reading.derived)["width"]
+    return {c.ratio * BASE_WIDTH for c, _ in calculus._lifted_crossings("width", derived, reading.terms,
+                                                                         reading.lifted_by, 1)}
 
 
 def lift_steps(slow: bool) -> int:
@@ -360,11 +374,13 @@ def _check_lift(steps: int, seeds: dict) -> None:
     other (the mutant reading the step-one crossover at step ``steps`` fails). Muon's undetermined share ratio
     (`RESOLUTION`) is checked within this 2x gap by the step-1 decision on the same tensor."""
     case_name, name = LIFTED
-    moved = [p for p in CASES[case_name].graph().params
-             if rank_crossovers(case_name, name, p, 1) != rank_crossovers(case_name, name, p, steps)]
+    moved = [p for p in CASES[case_name].graph().params if any(
+        one < past <= LIFT_REACH * one for one in rank_crossovers(case_name, name, p, 1)
+        for past in lifted_locations(case_name, name, p))]
     assert moved, "the lag lift must move a crossover"
     for param in moved:
-        (one,), (past,) = rank_crossovers(case_name, name, param, 1), rank_crossovers(case_name, name, param, steps)
+        (one,), (past,) = rank_crossovers(case_name, name, param, 1), lifted_locations(case_name, name, param)
+        assert min(rank_crossovers(case_name, name, param, steps)) <= past      # the reported bound: at or before it
         widths = side_widths(min(one, past), max(one, past))
         for at, crossover, other in ((1, one, past), (steps, past, one)):
             lines = side_lines(logs_at(case_name, name, param, widths, seeds, steps, at), widths)
@@ -400,7 +416,8 @@ def _tail_ratios(trained: tuple[str, ...], seed: int, steps: int) -> list[float]
 
 
 def test_a_fixed_input_set_caps_the_rank_past_step_one():
-    """`LAG_LIFT` does not lift the input-set cap (every lag reads the same inputs): with W_in frozen W_h's inputs
+    """The input-set cap holds past step one on fixed inputs, and drifting ones make it undetermined there
+    (`calculus.INPUT_SET_DRIFT`, `input_set.drifting`): with W_in frozen W_h's inputs
     take V values, so its update keeps rank V at every step (sigma_(V+1) / sigma_1 at roundoff, the null: step one,
     where both arms read the same inputs); with W_in trained they drift across the momentum window and the
     detector fires."""

@@ -653,14 +653,20 @@ def test_post_moment_lr_is_adams_at_rank_one_and_sqrt_width_at_full_rank():
     (ADAMUON, "relu", ("W_h1", "b_h1", "h1", "W_out"))], ids=["normuon", "adamuon", "adamuon-relu"])
 def test_normuon_and_adamuon_conform_after_momentum_has_built_up(chain, act, expected):
     """At step 4 the momentum holds four terms (one example, one position): NorMuon at rank "auto" reads rank one at
-    the measurement's counts (`validate.at_measurement`) and follows its rank-one (aligned) rules, AdaMuon's spread
-    Sign(M) its flat full-rank ones (`SIGN_FULL_RANK`), except on relu's shared mean (`SIGN_SHARED_INPUT`)."""
+    the measurement's counts (`validate.at_measurement`); its post-moment declares no per-lag response, so past step
+    one R moves by an unknown factor and the rows resting on the fans' unknown crossing are undetermined, every other
+    following the rank-one (aligned) rules. AdaMuon's spread Sign(M) follows its flat full-rank ones
+    (`SIGN_FULL_RANK`), except on relu's shared mean (`SIGN_SHARED_INPUT`)."""
     from tensor_engine.model_zoo.models import mlp as zoo_mlp
-    from tensor_engine.validate import conformance, expected_quantities, measured
-    checks = conformance(zoo_mlp(act=act), chain, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
-                         batch=1, seq=1, seeds=4, step=4)
+    from tensor_engine.validate import at_measurement, conformance, expected_quantities, measured
+    base, ratios = {"in": 32, "hidden": 32, "out": 32}, (2, 8, 32)
+    checks = conformance(zoo_mlp(act=act), chain, "width", ratios=ratios, base=base, batch=1, seq=1, seeds=4, step=4)
     assert measured(checks) == expected_quantities(zoo_mlp(act=act))
-    off = [c for c in checks if c.exceeds(0.15)]
+    crossed = derive_for(at_measurement(zoo_mlp(act=act), base, {}, batch=1, seq=1), chain).crossed_along(
+        "width", ratios, step=4)
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == set(crossed)
+    assert bool(crossed) == (chain is not ADAMUON)
+    off = [c for c in checks if c.undetermined is None and c.exceeds(0.15)]
     assert sorted(c.name for c in off) == sorted(expected) and all(c.measured > c.engine for c in off)
 
 

@@ -1243,19 +1243,19 @@ RANK_READING = Stated(
 LAG_LIFT = Stated(
     "lag lift",
     "Past step one the rank-dependent map acts on a filtered history whose lags bring fresh directions: the R term is "
-    "L(R) R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes (`Transform.lag_response`; "
-    "stationary, `lag_count`), L = 1 at step one. Premises: the lags' directions stay fresh while L R is below the "
-    "term it is compared with (a lifted crossing ends it); the stationary L bounds steps 2 to k where the partial L_t "
-    "lies between 1 and it; the input-set cap is not lifted (`INPUT_SET_HELD`). Where the outermost transform declares "
-    "no per-lag response L is undetermined, taken >= 1 (the history only adds directions): crossings past step one "
-    "are then step one's, except a smallest R's, which are unknown there.")
+    "L R, L = sum_k a_k^2 / a_0(1)^2 over the outermost transform's per-lag amplitudes (`Transform.lag_response`), "
+    "1 at step one and, over steps 2 to k, within [min(1, inf_t L_t), sup_t L_t] of its partial counts (`lag_bounds`: "
+    "Muon's L_2 dips to 0.87 at R ~ 11); each side's crossing past step one is the more conservative of the two ends'. "
+    "Premise: the lags' directions stay fresh while L R is below the term it is compared with (a lifted crossing ends "
+    "it). Where the outermost transform declares no per-lag response L is undetermined, and every crossing R's "
+    "meetings could move is unknown past step one (crossover None).")
 
-INPUT_SET_HELD = Stated(
-    "input set held across lags",
-    "Past step one the distinct-input cap V is not lifted: every lag of the momentum history is read as drawing on "
-    "the same V input vectors. Exact for a raw lookup's rows; an approximation where the inputs depend on trained "
-    "parameters (tanh(W E[tok])), whose values drift across the momentum window and can span more than V directions. "
-    "Stated where V is the smallest term past step one.")
+INPUT_SET_DRIFT = Stated(
+    "input set drift",
+    "Past step one a distinct-input cap V whose inputs depend on trained parameters is not a bound: their values drift "
+    "across the momentum window, so the lags' inputs span more than V directions (measured on tanh(W_in E[tok]): "
+    "||O||_F^2 up to x3 over the horizon at a large lr); where it is a term its crossings past step one are unknown, "
+    "like an undetermined lift's. A cap on fixed inputs (a lookup through parameter-free ops) holds at every step.")
 
 
 @dataclass(frozen=True)
@@ -1275,7 +1275,8 @@ class RankReading:
     """`read_rank`'s result: ``rank`` "full", "one" or an `ExactRank`; ``base``: r at the base build; ``chosen``: the
     term r is there; ``crossings``: where its exponents stop holding at step one; ``premises``: what the reading rests
     on (`stated`); ``lifted_by``: the transform whose `lag_response` lifts R past step one (`LAG_LIFT`); ``terms``:
-    the min's terms (R first); ``derived``: the rank exponent along each axis."""
+    the min's terms (R first); ``derived``: the rank exponent along each axis; ``drifting``: whether the input-set
+    term's inputs depend on trained parameters (`INPUT_SET_DRIFT`)."""
     rank: str | ExactRank
     base: int
     chosen: BaseCount
@@ -1284,21 +1285,26 @@ class RankReading:
     lifted_by: Transform
     terms: tuple[BaseCount, ...]
     derived: tuple[tuple[str, Fraction], ...]
+    drifting: bool = False
 
     @functools.cached_property
     def bounds(self) -> tuple[tuple[RankCrossing, float | None, str], ...]:
         """(crossing, constant, regime) per axis and side: step one's (constant 1, exact: L(1) = 1) bound step 1; past
-        it the more conservative of those and the lifted ones (`_lifted_crossings`, constant the L at it where R is
-        one of its terms; `_unknown_lift` where L is undetermined), an unknown ratio the most conservative; one of
-        regime "any" where the two coincide."""
-        undetermined = self.lifted_by.lag_response(1, self.terms[0].base) is None
+        it the most conservative of those (`_unknown_lift`'s where a term's value past step one is undetermined: R's
+        under an undetermined lift, a drifting input set's) and the lifted ones at either end of a determined lift's
+        interval (`_lifted_crossings`, constant the L at it where R is one of its terms), an unknown ratio the most
+        conservative; one of regime "any" where the two coincide."""
+        moved = {"input_set"} if self.drifting else set()
+        determined = self.lifted_by.lag_response(1, self.terms[0].base) is not None
+        if not determined:
+            moved.add(self.terms[0].input)
         out = []
         for axis, derived in self.derived:
             ones = [(c, 1.0) for c in self.crossings if c.axis == axis]
-            if undetermined:
-                later = self._unknown_lift(axis, derived) if self.chosen == self.terms[0] else ones
-            else:
-                later = ones + list(_lifted_crossings(axis, derived, self.terms, self.lifted_by))
+            # each moving term's crossings, the others held: every crossing both cause involves the unknown one's side
+            later = self._unknown_lift(axis, derived, moved) + (
+                [pair for end in (0, 1) for pair in _lifted_crossings(axis, derived, self.terms, self.lifted_by, end)]
+                if determined else [])
             for holds, pick, unknown in (("above", max, math.inf), ("below", min, -math.inf)):
                 def ratio(pair):
                     return unknown if pair[0].ratio is None else pair[0].ratio
@@ -1309,22 +1315,30 @@ class RankReading:
                          if pair is not None])
         return tuple(out)
 
-    def _unknown_lift(self, axis: str, derived: Fraction) -> list[tuple[RankCrossing, float | None]]:
-        """Past step one, R the smallest term and L undetermined (>= 1): R's meeting with a term of smaller exponent comes
-        earlier, and L R may pass the next-smallest term at the base, which r then follows until R overtakes it again
-        where that term grows faster; both at an unknown ratio and constant."""
-        uses, others = self.terms[0], self.terms[1:]
-        out = [(dataclasses.replace(c, ratio=None), None) for c in self.crossings if c.axis == axis]
-        nearest = min(others, key=lambda term: (term.base, term.size.get(axis)))
-        if nearest.size.get(axis) > derived:
-            out.append((RankCrossing(axis, "above", derived, nearest.size.get(axis), None, (nearest, uses)), None))
+    def _unknown_lift(self, axis: str, derived: Fraction, moved: set[str]) -> list[tuple[RankCrossing, float | None]]:
+        """Past step one, the terms ``moved`` scaled by unknown factors, the others held: the derived exponent's stretch
+        ends earlier, at an unknown ratio, where a moved term of smaller exponent may meet it (any smaller-exponent term,
+        if r's own term moved), else at step one's crossing; and starts later, unknown, where a moved term of larger
+        exponent (any, if r's own) may be below it at the base."""
+        chosen = self.chosen
+
+        def exponent(term):
+            return term.size.get(axis)
+        others = [term for term in self.terms if term != chosen]
+        reach = others if chosen.input in moved else [term for term in others if term.input in moved]
+        smaller = [term for term in reach if exponent(term) < derived]
+        larger = [term for term in reach if exponent(term) > derived]
+        out = [] if smaller else [(c, 1.0) for c in self.crossings if c.axis == axis]
+        for holds, by in (("below", smaller), ("above", larger)):
+            if by:
+                term = min(by, key=lambda t: (t.base, exponent(t)))
+                out.append((RankCrossing(axis, holds, derived, exponent(term), None, (chosen, term)), None))
         return out
 
     @property
     def stated(self) -> tuple[Stated, ...]:
-        """Its premises, with `INPUT_SET_HELD` where the input set is the smallest term past step one."""
-        past = [self.chosen, *(count for c, _, regime in self.bounds if regime != "step one" for count in c.counts)]
-        return self.premises + ((INPUT_SET_HELD,) if any(count.input == "input_set" for count in past) else ())
+        """Its premises, with `INPUT_SET_DRIFT` where a drifting input set is a term."""
+        return self.premises + ((INPUT_SET_DRIFT,) if self.drifting else ())
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
         """The `bounds` as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives")."""
@@ -1343,11 +1357,11 @@ def _meeting(a: BaseCount, b: BaseCount, axis: str) -> float:
 
 
 @functools.lru_cache(maxsize=None)
-def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...],
-                      transform: Transform) -> tuple[tuple[RankCrossing, float], ...]:
+def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...], transform: Transform,
+                      which: int) -> tuple[tuple[RankCrossing, float], ...]:
     """The crossings along ``axis`` (ratios >= 1) bounding where ``derived`` is the exponent of the min of ``terms``
-    with R (the first) lifted to L(R) R by ``transform`` (`LAG_LIFT`), each with its constant: the L at it where R is
-    one of its terms, else 1. The min's term changes only where two terms meet: the fixed terms' meetings in closed
+    with R (the first) lifted to L(R) R by ``transform``, L the ``which`` end (0 low, 1 high) of `lag_bounds` (`LAG_LIFT`),
+    each with its constant: the L at it where R is one of its terms, else 1. The min's term changes only where two terms meet: the fixed terms' meetings in closed
     form (`_meeting`), the lifted R's with each fixed term bracketed and bisected; between meetings the min term is the
     one at the midpoint. The first stretch of ``derived`` ends in a "below" crossing, the last starts with an "above"
     one. L depends on R (Muon's quintic reads 1 / sqrt(R)) and L(R) R is not monotone, so along an axis R grows on, the
@@ -1361,7 +1375,7 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     settled = max(0.0, (math.log(_SETTLED) - math.log(uses.base)) / e_r) if e_r > 0 else math.inf
 
     def lift(s):            # L at the R of log ratio s (the use count's own, also where a smaller term caps it)
-        return lag_count(transform, uses.base * math.exp(e_r * min(s, settled)))
+        return lag_bounds(transform, uses.base * math.exp(e_r * min(s, settled)))[which]
 
     def log_value(term, s):
         own = math.log(term.base) + float(term.size.get(axis)) * s
@@ -1451,7 +1465,25 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
     rank = "full" if fan else _checked_rank("read", ExactRank(chosen.size))
     derived = tuple((axis, chosen.size.get(axis)) for axis in axes)
     crossings = tuple(c for axis in axes for c in _crossings(axis, chosen, terms))
-    return RankReading(rank, base, chosen, crossings, (*premises, LAG_LIFT), lifted_by, tuple(terms), derived)
+    return RankReading(rank, base, chosen, crossings, (*premises, LAG_LIFT), lifted_by, tuple(terms), derived,
+                       input_set is not None and geometry.input_drifts)
+
+
+@functools.lru_cache(maxsize=None)
+def lag_bounds(transform: Transform, uses: float) -> tuple[float, float] | None:
+    """(min(1, inf_t L_t), sup_t L_t) of the partial lag counts L_t = sum_k a_k(t)^2 / a_0(1)^2 at ``uses`` directions
+    per lag (`LAG_LIFT`), every step t until L_t is within 1e-9 of the stationary L (`lag_count`), which they include;
+    None where the response is not derived."""
+    stationary = lag_count(transform, uses)
+    if stationary is None:
+        return None
+    first, low, high, t = transform.lag_response(1, uses)[0] ** 2, 1.0, stationary, 1
+    while True:
+        partial = float(np.sum(transform.lag_response(t, uses) ** 2) / first)
+        low, high = min(low, partial), max(high, partial)
+        if abs(partial - stationary) <= 1e-9 * stationary:
+            return low, high
+        t += 1
 
 
 @functools.lru_cache(maxsize=None)

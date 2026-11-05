@@ -106,6 +106,22 @@ def distinct_inputs(graph: Graph) -> dict[str, Bound | None]:
     return {name: None if read is None else _product(counts[f] for f in read) for name, read in factors.items()}
 
 
+def drifting(graph: Graph) -> set[str]:
+    """The tensors whose values move with training: produced by an op with a trainable parameter or reading one (a
+    stream start also its blocks' writes), so a bound on their distinct values holds within a step, not across the
+    steps a momentum history spans (`calculus.INPUT_SET_DRIFT`)."""
+    out: set[str] = set()
+    while True:
+        known = len(out)
+        for op in graph.ops:
+            if (op.param is not None and op.param.trainable) or any(t.name in out for t in op.inputs):
+                out.add(op.output.name)
+            if of(op).stream_role == "update" and op.output.name in out:
+                out.add(Graph.stream_of(op.output).name)
+        if len(out) == known:
+            return out
+
+
 def further_uses(op: Op) -> list[Dim] | None:
     """The input dims a single-input matrix use neither contracts nor indexes members by: each a further use of the
     matrix per position. None where x_u spans several positions (a convolution's window)."""

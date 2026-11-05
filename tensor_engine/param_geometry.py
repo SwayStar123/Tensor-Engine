@@ -259,7 +259,8 @@ class ParamGeometry:
     exponent over the scaling axes. A sum of K outer products has rank at most K without any independence
     assumption: the use count of the rank reading (`calculus.read_rank`). ``input_sets``: each use's (bound, base) on
     the distinct inputs it reads per step (`input_set.distinct_inputs`; None: some use's are unbounded), which caps
-    that rank too. ``routed``: each use's share k / N of the positions selecting a routed member of a stack, (scale,
+    that rank too; ``input_drifts``: some bounded use's inputs depend on trained parameters (`input_set.drifting`).
+    ``routed``: each use's share k / N of the positions selecting a routed member of a stack, (scale,
     base value) from its route (`member_share`). ``base_*``: those counts at the
     trace's base build (None: unknown). ``norm``: its `ParamNorm` (None only for a geometry built by hand)."""
     fan_in: Mono
@@ -274,6 +275,7 @@ class ParamGeometry:
     base_fan_out: int | None = None
     base_uses: int | None = None
     routed: tuple[tuple[Mono, Fraction] | tuple[None, None] | None, ...] = ()
+    input_drifts: bool = False
 
     @property
     def read_fan_in(self) -> Mono:
@@ -356,12 +358,13 @@ def _summed(what: str, counts) -> tuple[Mono, int | None]:
 
 def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     """Every parameter's `ParamGeometry`."""
-    from .input_set import distinct_inputs, use_bound
+    from .input_set import distinct_inputs, drifting, use_bound
     from .primitives import of
-    distinct = distinct_inputs(graph)
+    distinct, moving = distinct_inputs(graph), drifting(graph)
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
     counts: dict[str, list] = {}          # per parameter: each use's (hard outer-product terms, at the base build)
     inputs: dict[str, list] = {}          # per parameter: each use's bound on its distinct inputs (None: unbounded)
+    drifts: dict[str, bool] = {}          # per parameter: whether a bounded use's inputs move with training
     applied: dict[str, list] = {}         # per parameter: (op using it, whether it reads a one-hot input)
     routed: dict[str, list] = {}          # per parameter: each use's routed share (None: not routed)
     for op in graph.ops:
@@ -378,7 +381,10 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
         counts.setdefault(op.param.name, []).append((count, graph.base_uses.get(op.output.name)))
         routed.setdefault(op.param.name, []).append(member_share(op))
         matrix_use = of(op).applies_matrix and len(op.inputs) == 1
-        inputs.setdefault(op.param.name, []).append(use_bound(op, distinct) if matrix_use else None)
+        bound = use_bound(op, distinct) if matrix_use else None
+        inputs.setdefault(op.param.name, []).append(bound)
+        drifts[op.param.name] = drifts.get(op.param.name, False) or (bound is not None
+                                                                     and op.inputs[0].name in moving)
         # a weight matrix applied in its stored orientation (`Primitive.applies_matrix` / `param_transposed`)
         stored = of(op).applies_matrix and not of(op).param_transposed(op)
         uses.setdefault(op.param.name, []).append(stored and lookup)
@@ -392,7 +398,8 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
         out[name] = ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if any(uses.get(name, ())) else "RMS", not p.is_matrix,
                                   p.is_matrix and bool(uses.get(name)) and all(uses[name]), count,
                                   _param_norm(p, applied.get(name, [])), None if None in bounds else tuple(bounds),
-                                  _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())))
+                                  _base(p.in_dims), _base(p.out_dims), base_uses, tuple(routed.get(name, ())),
+                                  drifts.get(name, False))
     return out
 
 

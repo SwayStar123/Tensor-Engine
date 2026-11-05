@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine.calculus import Kronecker, Orthogonal, Rotated, lag_count
+from tensor_engine.calculus import Kronecker, Orthogonal, Rotated, lag_bounds, lag_count
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, newton_schulz_polynomial
 
@@ -184,9 +184,15 @@ def test_muons_partial_lift_stays_below_the_stationary_lift():
         assert np.all(partial <= stationary * (1 + LAG_COUNT_TOLERANCE)), uses
 
 
-@pytest.mark.xfail(strict=True, reason="L_2 < 1 at R ~ 2.3 and 10.4-11.8 (0.871 at R = 11, executed): `LAG_LIFT`'s "
-                                       "premise that L_t >= L(1) fails at step 2")
-def test_muons_partial_lift_stays_above_step_ones():
-    """The lower half of the premise: every partial L_t >= L(1) = 1 on the dense grid below the proved R."""
-    for uses, partial, _ in _partials():
-        assert np.all(partial >= 1 - 1e-12), (uses, partial.min())
+def test_the_engines_lift_interval_covers_every_partial_lift():
+    """The lower half of a constant-L premise fails (L_2 < 1 at R ~ 2.3 and 10.4-11.8; 0.871 at R = 11, executed), so
+    the engine carries the interval [min(1, inf_t L_t), sup_t L_t] (`lag_bounds`): on the dense grid below the proved
+    R it is the partial lifts' own range (to four horizons), and it dips below 1 exactly where they do."""
+    dips = []
+    for uses, partial, stationary in _partials():
+        low, high = lag_bounds(Orthogonal(), uses)
+        assert low == pytest.approx(min(1.0, partial.min()), rel=1e-12), uses
+        assert high == pytest.approx(max(partial.max(), stationary), rel=LAG_COUNT_TOLERANCE), uses
+        if low < 1:
+            dips.append(uses)
+    assert dips and all(2.2 < r < 2.4 or 10.3 < r < 11.9 for r in dips), dips
