@@ -317,8 +317,6 @@ def test_soap_second_moment_stays_with_the_eigenvalue_rank_when_the_basis_turns(
 
 
 def test_soap_on_the_sphere_keeps_the_radius():
-    import torch
-
     from tensor_engine.calculus import Sphere
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import EngineOptimizer

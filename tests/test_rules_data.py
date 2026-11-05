@@ -12,7 +12,7 @@ from tensor_engine.solve import evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DEPTH_COHERENCE, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence,
                                        GradientScale)
-from tensor_engine.calculus import Chain, Elementwise, POST_FILTER_NORMALISATION_MEMORY
+from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations
 from tensor_engine.roles import ParamRole

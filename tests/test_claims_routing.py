@@ -95,7 +95,6 @@ def test_route_forward_reads_its_claims(monkeypatch):
 
 def test_route_normalizer_drives_the_weights(monkeypatch):
     op = _route_op()
-    top = op.attrs["top"]
     patch_claim(monkeypatch, rules, "ROUTE_NORMALIZER", _with_terms(ROUTE_NORMALIZER, (
         (("top", F(1, 2)), ("score", F(1))),)))
     assert rules.forward(op, [W, V], None, _Ctx()) == [S + V]          # weight = -top / 2: top / 2 cancels

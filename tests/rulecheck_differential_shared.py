@@ -64,7 +64,7 @@ from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primit
                            solve)
 from tensor_engine.exponents import Envelope, exact_key
 from tensor_engine.assumptions import USES_RANK, BroadcastMean
-from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
+from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import Dim, Reduction, _TensorSource, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
@@ -1668,7 +1668,6 @@ def test_comparison_sees_the_tied_and_copy_sum_readings(monkeypatch):
     with monkeypatch.context() as m:
         m.setitem(vocabulary.FLAGS, "copy_common", lambda env: True)            # every sum read as having a common part
         assert _mismatches(queries())
-    from tensor_engine.primitives import residual
     with monkeypatch.context() as m:
         m.setattr(rules, "stream_depth_tied", lambda op, a: False)               # every stream read as untied
         assert _mismatches(queries())
