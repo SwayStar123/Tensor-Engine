@@ -252,7 +252,7 @@ theorem absint_step_witness_hidden (asm : String → Prop) :
     hidUpdate_momentSat hidNet0 hidNet (fun a b e C h => by simp [hidDecl] at h) [hidNode] [hidIn] hidFinal
     hidRun_witness (fun i hi => ?_) (fun k hk => ?_) (fun k hk => ?_) fun k hk => ?_⟩
   · obtain rfl : i = 0 := by simpa using hi
-    refine unchanged_conc asm rfl ⟨fun _ => ⟨fun N hN => (hidX_ms hN).1, fun l hl => ?_, fun N hN _ => ?_⟩,
+    refine unchanged_conc asm rfl ⟨fun _ => ⟨fun N hN _ => (hidX_ms hN).1, fun l hl => ?_, fun N hN _ => ?_⟩,
       fun _ => ⟨⟨fun Q hQ N hN _ => ?_, fun T hT => by simp at hT⟩, hidX_deps,
         fun N _ => measurable_pi_iff.mpr fun l => measurable_relu.comp (measurable_pi_apply _)⟩⟩
     · rw [← Option.some.inj hl]

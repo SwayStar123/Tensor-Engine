@@ -114,16 +114,19 @@ theorem positionReduce_kindSound (C : ReduceConsts) :
   refine ⟨fun hasm => ?_, fun hasm => ?_⟩
   · obtain ⟨hi, hh⟩ := h0.1 (hasm0 hasm)
     obtain ⟨-, -, hm⟩ := h0.2 (hasm0 hasm)
-    have hL2 : ∀ N : ℝ, 1 ≤ N → ∀ j : Fin (d N), MemLp (fun ω => v N ω j) 2 μ := fun N hN j =>
-      memLp_of_ms (hi N hN) j.2 ((measurable_pi_apply j).comp (hm N hN)).aestronglyMeasurable
+    have hL2 : ∀ N : ℝ, 1 ≤ N → c0.N0 ≤ N → ∀ j : Fin (d N), MemLp (fun ω => v N ω j) 2 μ := fun N hN hN0 j =>
+      memLp_of_ms (hi N hN hN0) j.2 ((measurable_pi_apply j).comp (hm N hN)).aestronglyMeasurable
     have hor := horth fun t ht => hasm t (List.mem_eraseDups.mpr (List.mem_append_left _ ht))
-    refine ⟨fun N hN => (reduce_ems (hL2 N hN)).1, ?_⟩
+    have hN0x : ∀ N, (n.κ [c0]).2.2 ≤ N → c0.N0 ≤ N := fun N h => by
+      rw [hκ] at h
+      exact le_of_max_le_left h
+    refine ⟨fun N hN hN0 => (reduce_ems (hL2 N hN (hN0x N hN0))).1, ?_⟩
     simp only [Holds, Cert.of, hκ, reduceκ, hval]
     refine Within.mul hh (fun N => kf N ^ 2 * K N) (fun N => N ^ (2 * val A r k) * N ^ val A r s) (le_max_left _ _)
       rfl lo_map (fun _ => mul_pos hkLo hcK) fun N hN hN0 => ?_
     obtain ⟨hKl, hKu, hkl, hku⟩ := hb N hN ((le_max_right _ _).trans hN0)
     have hN' : 0 < N := by linarith
-    refine ⟨by rw [(reduce_ems (hL2 N hN)).2 (hor N hN), mul_assoc], by
+    refine ⟨by rw [(reduce_ems (hL2 N hN ((le_max_left _ _).trans hN0))).2 (hor N hN), mul_assoc], by
       rw [← Real.rpow_add hN', ← Real.rpow_add hN']; ring_nf, ems_nonneg μ d v N, Real.rpow_nonneg hN'.le _,
       by positivity, ?_, fun _ => ?_⟩
     · calc kf N ^ 2 * K N ≤ C.kHi * N ^ (2 * val A r k) * (C.CK * N ^ val A r s) :=

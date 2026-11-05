@@ -58,7 +58,7 @@ theorem addLo_le {ca cb : Cert} {p : ℝ × ℝ} (h : addLo A r ca cb = some p) 
 theorem addLo_holds {qz qx qy : ℝ → ℝ} {ca cb : Cert} {m : Exp} {l n1 : ℝ} (hr : ∀ a, 0 ≤ r a)
     (hca : Holds A r qx ca) (hcb : Holds A r qy cb) (hhi : 0 ≤ cb.hi) (hl : addLo A r ca cb = some (l, n1))
     (hm : ∀ z, get m z = get ca.exp z)
-    (hz : ∀ N : ℝ, 1 ≤ N → ∀ s t : ℝ, (s - t) * (t * qx N - s * qy N) ≤ s * t * qz N) :
+    (hz : ∀ N : ℝ, 1 ≤ N → max ca.N0 cb.N0 ≤ N → ∀ s t : ℝ, (s - t) * (t * qx N - s * qy N) ≤ s * t * qz N) :
     0 < l ∧ ∀ N : ℝ, 1 ≤ N → max (max ca.N0 cb.N0) n1 ≤ N → l * N ^ (2 * val A r m) ≤ qz N := by
   have hv : val A r m = val A r ca.exp := by simp [val, hm]
   unfold addLo at hl
@@ -77,7 +77,7 @@ theorem addLo_holds {qz qx qy : ℝ → ℝ} {ca cb : Cert} {m : Exp} {l n1 : �
       have hy := (hcb.2 N hN hN0.1.2).1
       have hpow : N ^ (2 * val A r cb.exp) ≤ N ^ (2 * val A r ca.exp) :=
         Real.rpow_le_rpow_of_exponent_le hN (by linarith)
-      exact minkowski_lower (Real.rpow_pos_of_pos (by linarith) _) (hz N hN) hx
+      exact minkowski_lower (Real.rpow_pos_of_pos (by linarith) _) (hz N hN (max_le hN0.1.1 hN0.1.2)) hx
         (hy.trans (mul_le_mul_of_nonneg_left hpow hhi)) hhi hlt
     · refine ⟨by positivity, fun N hN hN0 => ?_⟩
       rw [max_le_iff, max_le_iff] at hN0
@@ -108,8 +108,8 @@ theorem addLo_holds {qz qx qy : ℝ → ℝ} {ca cb : Cert} {m : Exp} {l n1 : �
       have h4 : √(la / 4) = √la / 2 := by
         rw [Real.sqrt_div' _ (by norm_num : (0 : ℝ) ≤ 4), show (4 : ℝ) = 2 ^ 2 by norm_num,
           Real.sqrt_sq (by norm_num)]
-      have := minkowski_lower (Real.rpow_pos_of_pos hNp (2 * val A r ca.exp)) (hz N hN) hx hy' (by positivity)
-        (by linarith)
+      have := minkowski_lower (Real.rpow_pos_of_pos hNp (2 * val A r ca.exp)) (hz N hN (max_le hN0.1.1 hN0.1.2)) hx
+        hy' (by positivity) (by linarith)
       rwa [h4, show (√la - √la / 2) ^ 2 = la / 4 by nlinarith [Real.sq_sqrt hla.le]] at this
 
 /-- The engine's `add` exponent (claims.ADD_FORWARD through `forwardNode`) is the componentwise max of its two
@@ -135,26 +135,31 @@ theorem measurable_add_vec {m : MeasurableSpace Ω} {d : ℕ} {x y : Ω → ℕ 
   measurable_pi_iff.mpr fun j => ((measurable_pi_apply j).comp hx).add ((measurable_pi_apply j).comp hy)
 
 /-- **The executed sum lies within `add`'s certificate.** Inputs `va, vb` of size `d` with measurable entries and
-    integrable mean squares, holding `ca, cb`; `m` the engine's exponent for them: the sum `va + vb`
-    (`Ops.biasAdd`) has an integrable mean square and holds the certificate of exponent `m` with `add`'s
-    constants (`addκ`): hi = 2(hi_a + hi_b), and when an input dominates (`addLo`) lo = (√lo_a − √hi_b)² or, by an
-    exponent gap, lo_a/4; N0 = max(N0_a, N0_b) and the gap's threshold. -/
+    mean squares integrable beyond their thresholds, holding `ca, cb`; `m` the engine's exponent for them: the sum
+    `va + vb` (`Ops.biasAdd`) has a mean square integrable beyond both and holds the certificate of exponent `m` with
+    `add`'s constants (`addκ`): hi = 2(hi_a + hi_b), and when an input dominates (`addLo`) lo = (√lo_a − √hi_b)² or,
+    by an exponent gap, lo_a/4; N0 = max(N0_a, N0_b) and the gap's threshold. -/
 theorem add_local (hr : ∀ a, 0 ≤ r a) {μ : Measure Ω} {d : ℝ → ℕ} {va vb : ℝ → Ω → ℕ → ℝ} {ca cb : Cert}
     {m : Exp} (st : List String) (hget : ∀ z, get m z = max (get ca.exp z) (get cb.exp z))
     (hma : VecMeas (fun _ => ‹_›) d va) (hmb : VecMeas (fun _ => ‹_›) d vb)
-    (ia : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (va N ω)) μ)
-    (ib : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (vb N ω)) μ)
+    (ia : ∀ N : ℝ, 1 ≤ N → ca.N0 ≤ N → Integrable (fun ω => ms (d N) (va N ω)) μ)
+    (ib : ∀ N : ℝ, 1 ≤ N → cb.N0 ≤ N → Integrable (fun ω => ms (d N) (vb N ω)) μ)
     (hca : Holds A r (fun N => ∫ ω, ms (d N) (va N ω) ∂μ) ca)
     (hcb : Holds A r (fun N => ∫ ω, ms (d N) (vb N ω) ∂μ) cb) :
-    (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (fun j => Ops.biasAdd (va N ω j) (vb N ω j))) μ) ∧
+    (∀ N : ℝ, 1 ≤ N → max ca.N0 cb.N0 ≤ N →
+      Integrable (fun ω => ms (d N) (fun j => Ops.biasAdd (va N ω j) (vb N ω j))) μ) ∧
       Holds A r (fun N => ∫ ω, ms (d N) (fun j => Ops.biasAdd (va N ω j) (vb N ω j)) ∂μ)
         (Cert.of m (addκ A r [ca, cb]) st {} none) := by
   simp only [Ops.biasAdd]
   set qa := fun N => ∫ ω, ms (d N) (va N ω) ∂μ
   set qb := fun N => ∫ ω, ms (d N) (vb N ω) ∂μ
   set qz := fun N => ∫ ω, ms (d N) (fun j => va N ω j + vb N ω j) ∂μ
-  have iz : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (fun j => va N ω j + vb N ω j)) μ := fun N hN =>
-    (((ia N hN).add (ib N hN)).const_mul 2).mono'
+  have iab : ∀ N : ℝ, 1 ≤ N → max ca.N0 cb.N0 ≤ N → Integrable (fun ω => ms (d N) (va N ω)) μ ∧
+      Integrable (fun ω => ms (d N) (vb N ω)) μ := fun N hN hN0 =>
+    ⟨ia N hN ((le_max_left _ _).trans hN0), ib N hN ((le_max_right _ _).trans hN0)⟩
+  have iz : ∀ N : ℝ, 1 ≤ N → max ca.N0 cb.N0 ≤ N →
+      Integrable (fun ω => ms (d N) (fun j => va N ω j + vb N ω j)) μ := fun N hN hN0 =>
+    (((iab N hN hN0).1.add (iab N hN hN0).2).const_mul 2).mono'
       (measurable_ms (measurable_add_vec (hma N hN) (hmb N hN))).aestronglyMeasurable
       (Filter.Eventually.of_forall fun ω => by
         rw [Real.norm_of_nonneg (ms_nonneg _ _)]
@@ -162,15 +167,16 @@ theorem add_local (hr : ∀ a, 0 ≤ r a) {μ : Measure Ω} {d : ℝ → ℕ} {v
   refine ⟨iz, ?_⟩
   have h0 : ∀ (v : ℝ → Ω → ℕ → ℝ) N, 0 ≤ ∫ ω, ms (d N) (v N ω) ∂μ := fun v N =>
     integral_nonneg fun ω => ms_nonneg _ _
-  have hz : ∀ N : ℝ, 1 ≤ N → ∀ s t : ℝ, (s - t) * (t * qa N - s * qb N) ≤ s * t * qz N := by
-    intro N hN s t
+  have hz : ∀ N : ℝ, 1 ≤ N → max ca.N0 cb.N0 ≤ N → ∀ s t : ℝ, (s - t) * (t * qa N - s * qb N) ≤ s * t * qz N := by
+    intro N hN hN0 s t
+    obtain ⟨ia', ib'⟩ := iab N hN hN0
     simp only [qa, qb, qz]
-    rw [← integral_const_mul, ← integral_const_mul, ← integral_sub ((ia N hN).const_mul _) ((ib N hN).const_mul _),
+    rw [← integral_const_mul, ← integral_const_mul, ← integral_sub (ia'.const_mul _) (ib'.const_mul _),
       ← integral_const_mul, ← integral_const_mul]
-    exact integral_mono ((((ia N hN).const_mul _).sub ((ib N hN).const_mul _)).const_mul _)
-      ((iz N hN).const_mul _) fun ω => ms_add_ge _ _ _ s t
-  have hza : ∀ N : ℝ, 1 ≤ N → ∀ s t : ℝ, (s - t) * (t * qb N - s * qa N) ≤ s * t * qz N :=
-    fun N hN s t => by linarith [hz N hN t s]
+    exact integral_mono (((ia'.const_mul _).sub (ib'.const_mul _)).const_mul _)
+      ((iz N hN hN0).const_mul _) fun ω => ms_add_ge _ _ _ s t
+  have hza : ∀ N : ℝ, 1 ≤ N → max cb.N0 ca.N0 ≤ N → ∀ s t : ℝ, (s - t) * (t * qb N - s * qa N) ≤ s * t * qz N :=
+    fun N hN hN0 s t => by linarith [hz N hN (by rwa [max_comm]) t s]
   have hia := hca.hi_nonneg (h0 va)
   have hib := hcb.hi_nonneg (h0 vb)
   have hva : val A r ca.exp ≤ val A r m := val_mono A r hr fun z => by rw [hget]; exact le_max_left _ _
@@ -195,8 +201,9 @@ theorem add_local (hr : ∀ a, 0 ≤ r a) {μ : Measure Ω} {d : ℝ → ℕ} {v
     have hub := (hcb.2 N hN ((le_max_right _ _).trans hN1)).1
     calc qz N ≤ 2 * (qa N + qb N) := by
           simp only [qa, qb, qz]
-          rw [← integral_add (ia N hN) (ib N hN), ← integral_const_mul]
-          exact integral_mono (iz N hN) (((ia N hN).add (ib N hN)).const_mul _) fun ω => ms_add_le _ _ _
+          rw [← integral_add (iab N hN hN1).1 (iab N hN hN1).2, ← integral_const_mul]
+          exact integral_mono (iz N hN hN1) (((iab N hN hN1).1.add (iab N hN hN1).2).const_mul _) fun ω =>
+            ms_add_le _ _ _
       _ ≤ 2 * (ca.hi * N ^ (2 * val A r m) + cb.hi * N ^ (2 * val A r m)) := by
           gcongr
           · exact hua.trans (mul_le_mul_of_nonneg_left (hp _ hva) hia)
@@ -335,7 +342,8 @@ theorem add_kindSound : KindSound "add" (Pre.addDominant (Ω := Ω)) := by
     obtain ⟨-, -, ma⟩ := hca.2 (hst hasm ca (by simp))
     obtain ⟨-, -, mb⟩ := hcb.2 (hst hasm cb (by simp))
     rw [hκ]
-    exact add_local hr (n.stated ++ [ca, cb].flatMap (·.stated)).eraseDups hget ma mb ia ib hca1 hcb1
+    have h := add_local hr (n.stated ++ [ca, cb].flatMap (·.stated)).eraseDups hget ma mb ia ib hca1 hcb1
+    exact ⟨fun N hN hN0 => h.1 N hN ((le_max_left _ _).trans hN0), h.2⟩
   · obtain ⟨ia, hca1⟩ := hca.1 (hst hasm ca (by simp))
     obtain ⟨ib, hcb1⟩ := hcb.1 (hst hasm cb (by simp))
     obtain ⟨la, da, ma⟩ := hca.2 (hst hasm ca (by simp))
@@ -379,7 +387,7 @@ theorem add_witness_pre (asm : String → Prop) (S : String → ℝ → Measurab
   refine .cons ⟨?_, fun _ => ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S d [] (fun N _ => N),
     fun _ _ => measurable_const (a := fun _ => _)⟩⟩ (.cons ⟨?_, fun _ => ⟨lawHolds_unknown _ _ _ _ _,
       depsHold_const S d [] (fun _ _ => b), fun _ _ => measurable_const (a := fun _ => _)⟩⟩ .nil) <;> intro _ <;>
-    refine ⟨fun N _ => Integrable.of_finite, by simp, fun N hN _ => ?_⟩ <;>
+    refine ⟨fun N _ _ => Integrable.of_finite, by simp, fun N hN _ => ?_⟩ <;>
     simp only [ems, integral_dirac, ms_const (hd N hN)]
   · rw [val_width_one]
     refine ⟨by norm_num, fun l hl => ?_⟩

@@ -159,7 +159,7 @@ theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (tw
         rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
         exact updateMs_sq_le U p N ω)
     have hU2 : MemLp (updateMs U p N) 2 μ := (memLp_two_iff_integrable_sq hUm).mpr hU2i
-    have hxm : AEStronglyMeasurable (fun ω => ms (t.dim N) (t.v0 N ω)) μ := (hxint N hN).aestronglyMeasurable
+    have hxm : AEStronglyMeasurable (fun ω => ms (t.dim N) (t.v0 N ω)) μ := (hxint N hN hNx).aestronglyMeasurable
     have hx2 : MemLp (fun ω => ms (t.dim N) (t.v0 N ω)) 2 μ := (memLp_two_iff_integrable_sq hxm).mpr hx2i
     have hP : Integrable (fun ω => ms (t.dim N) (t.v0 N ω) * updateMs U p N ω) μ :=
       ((hx2i.add hU2i).div_const 2).mono' (hxm.mul hUm) (Filter.Eventually.of_forall fun ω => by

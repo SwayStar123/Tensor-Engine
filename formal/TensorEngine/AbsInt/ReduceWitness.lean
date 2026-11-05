@@ -75,7 +75,8 @@ theorem absint_reduce_witness (asm : String → Prop) (S : String → ℝ → Me
     (fun _ => zero_le_one) gaussianEntries reduceNet [reduceNode] [reduceIn] _ reduce_certRun (fun i hi => ?_)
     (fun k hk => ?_) fun k hk => ?_).1⟩
   · obtain rfl : i = 0 := by simpa using hi
-    refine ⟨fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨lawHolds_unknown _ _ _ _ _, trivial,
+    refine ⟨fun _ => ⟨fun N hN _ => ?_, fun l hl => ?_, fun N hN _ => ?_⟩,
+      fun _ => ⟨lawHolds_unknown _ _ _ _ _, trivial,
       fun N _ => measurable_pi_iff.mpr fun j => measurable_pi_apply _⟩⟩
     · simp only [reduceNet, ms, Finset.sum_range]
       exact (integrable_finsetSum _ fun l _ => by simpa using ((hrow N).1 l).integrable_sq).div_const _

@@ -175,7 +175,8 @@ theorem actκ_N0 {fn : String} (w : ActMoments fn) (c : Cert) : (actκ w [c]).2.
     or, otherwise, from `φ² ≤ lip z²`. -/
 theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ → ℕ} {x : ℝ → Ω → ℕ → ℝ}
     (hm : VecMeas (fun _ => ‹_›) d x)
-    (hint : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ) {c : Cert} (hc : Holds A r (ems μ d x) c)
+    {c : Cert} (hint : ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ)
+    (hc : Holds A r (ems μ d x) c)
     (hlaw : LawHolds μ d x (val A r c.exp) c.N0 c.law) (hb : fn ∈ actBoundedFns → val A r c.exp ≤ 0) :
     Within (actκ w [c]).1 (actκ w [c]).2.1 (actκ w [c]).2.2 (fun N => N ^ (2 * val A r c.exp))
       (ems μ d fun N ω i => w.φ (x N ω i)) := by
@@ -183,7 +184,7 @@ theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ �
   | none =>
     simp only [actκ, hg]
     refine ⟨fun l hl => by simp at hl, fun N hN hN0 => ⟨?_, fun l hl => by simp at hl⟩⟩
-    calc ems μ d (fun N ω i => w.φ (x N ω i)) N ≤ w.lip * ems μ d x N := (act_ems_lip w (hm N hN) (hint N hN)).2
+    calc ems μ d (fun N ω i => w.φ (x N ω i)) N ≤ w.lip * ems μ d x N := (act_ems_lip w (hm N hN) (hint N hN hN0)).2
       _ ≤ w.lip * (c.hi * N ^ (2 * val A r c.exp)) := mul_le_mul_of_nonneg_left (hc.2 N hN hN0).1 w.lip_nonneg
       _ = _ := by ring
   | some T =>
@@ -195,7 +196,7 @@ theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ �
       exact mul_pos (w.lower m hm' _ hT).1 (hc.1 l0 hl0)
     obtain ⟨ρ, hρ⟩ := hlaw.2 T hg N hN hN0
     obtain ⟨hu, hlo⟩ := hc.2 N hN hN0
-    obtain ⟨Eu, El⟩ := act_ems w (fun i hi => (hρ i hi).1) (hint N hN)
+    obtain ⟨Eu, El⟩ := act_ems w (fun i hi => (hρ i hi).1) (hint N hN hN0)
     have hp : 0 ≤ N ^ (2 * val A r c.exp) := Real.rpow_nonneg (by linarith) _
     refine ⟨?_, fun l hl => ?_⟩
     · calc ems μ d (fun N ω i => w.φ (x N ω i)) N ≤ w.hi * ems μ d x N := Eu
@@ -215,7 +216,8 @@ theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ �
     moment (`m4e_sound`). -/
 theorem act_lawHolds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ → ℕ} {x : ℝ → Ω → ℕ → ℝ}
     (hm : VecMeas (fun _ => ‹_›) d x)
-    (hint : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ) {c : Cert} (hc : Holds A r (ems μ d x) c)
+    {c : Cert} (hint : ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ)
+    (hc : Holds A r (ems μ d x) c)
     (hlaw : LawHolds μ d x (val A r c.exp) c.N0 c.law) :
     LawHolds μ d (fun N ω i => w.φ (x N ω i)) (val A r c.exp) c.N0 (actLaw w [c]) := by
   refine ⟨fun M hM N hN hN0 => ?_, fun T hT => by simp [actLaw] at hT⟩
@@ -247,7 +249,7 @@ theorem act_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActMoments fn) (n :
   all_goals
     obtain ⟨hint, hc0⟩ := hc.1 (hin h)
     obtain ⟨hl, hd, hm⟩ := hc.2 (hin h)
-  · refine ⟨fun N hN => (act_ems_lip w (hm N hN) (hint N hN)).1, ?_⟩
+  · refine ⟨fun N hN hN0 => (act_ems_lip w (hm N hN) (hint N hN ((actκ_N0 w c).symm.trans_le hN0))).1, ?_⟩
     show Within _ _ _ (fun N => N ^ (2 * val A r e)) _
     rw [hv]
     exact act_holds w hm hint hc0 hl hb'

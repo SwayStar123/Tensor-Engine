@@ -92,7 +92,8 @@ theorem biasZero_kindSound (k : String) (hk : k = "bias" ∨ k = "score_bias") :
   rw [hw]
   refine ⟨fun hasm => ?_, fun hasm => ?_⟩
   · obtain ⟨hi, hh⟩ := h0.1 fun s hs => hasm s (hst s hs)
-    refine ⟨hi, holds_raise hh (ems_nonneg μ od v) hle (by simp [Cert.of, hκ, Pre.biasZeroκ])
+    refine ⟨fun N hN hN0 => hi N hN (by simpa only [Cert.of, hκ, Pre.biasZeroκ] using hN0),
+      holds_raise hh (ems_nonneg μ od v) hle (by simp [Cert.of, hκ, Pre.biasZeroκ])
       (by simp [Cert.of, hκ, Pre.biasZeroκ]) fun l hl => ?_⟩
     simp only [Cert.of, hκ, Pre.biasZeroκ] at hl
     split_ifs at hl with hg
@@ -281,11 +282,12 @@ theorem keymask_kindSound (a : ℝ) : KindSound "keymask" (Pre.keymaskVisible a 
   · obtain ⟨hi, hh⟩ := h0.1 fun s hs => hasm s (hst s hs)
     obtain ⟨-, hdp, hm⟩ := h0.2 fun s hs => hasm s (hst s hs)
     obtain ⟨-, hmw⟩ := n.facts_of_outMeas (outMeas_pass hent) (.cons ⟨hdp, hm⟩ .nil)
-    have hE := fun N hN => hdom (hi N hN) (measurable_ms (hmw N hN)).aestronglyMeasurable
+    have hE := fun N hN hN0 => hdom (hi N hN hN0) (measurable_ms (hmw N hN)).aestronglyMeasurable
       (fun ω => ms_nonneg _ _) (hle 2 even_two N hN)
-    refine ⟨fun N hN => (hE N hN).1, fun l hl => by simp at hl, fun N hN hN0 => ⟨?_, fun l hl => by simp at hl⟩⟩
+    refine ⟨fun N hN hN0 => (hE N hN hN0).1, fun l hl => by simp at hl, fun N hN hN0 => ⟨?_, fun l hl => by
+      simp at hl⟩⟩
     rw [hval, mul_assoc]
-    exact (hE N hN).2.trans (mul_le_mul_of_nonneg_left (hh.2 N hN hN0).1 ha)
+    exact (hE N hN hN0).2.trans (mul_le_mul_of_nonneg_left (hh.2 N hN hN0).1 ha)
   · obtain ⟨hl, hdp, hm⟩ := h0.2 fun s hs => hasm s (hst s hs)
     obtain ⟨hdw, hmw⟩ := n.facts_of_outMeas (outMeas_pass hent) (.cons ⟨hdp, hm⟩ .nil)
     refine ⟨⟨fun M' hM' N hN hN0 => ?_, fun T hT N hN hN0 => ?_⟩, hdw, hmw⟩
@@ -418,12 +420,13 @@ theorem spatial_kindSound (πlo πhi c : ℝ) :
   refine ⟨fun hasm => ?_, fun hasm => ?_⟩
   · obtain ⟨hi, hh⟩ := h0.1 fun s hs => hasm s (hst s hs)
     have hhi := hh.hi_nonneg (ems_nonneg μ d v)
-    refine ⟨fun N hN => (hE 2 two_pos N hN (hi N hN)).1, fun l hl => ?_, fun N hN hN' => ⟨?_, fun l hl => ?_⟩⟩
+    refine ⟨fun N hN hN' => (hE 2 two_pos N hN (hi N hN (hN0 N hN'))).1, fun l hl => ?_,
+      fun N hN hN' => ⟨?_, fun l hl => ?_⟩⟩
     · rcases spatialκ_lo (by rw [← hκ]; exact hl) with ⟨l0, hl0, rfl, -⟩ | ⟨rfl, hb, -⟩
       · exact mul_pos (by linarith) (hh.1 l0 hl0)
       · obtain ⟨hc, hπ⟩ := hins hb
         exact mul_pos hπ (by positivity)
-    · have hq2 : ems μ od w N = q N * ems μ d v N + (1 - q N) * c ^ 2 := (hE 2 two_pos N hN (hi N hN)).2
+    · have hq2 : ems μ od w N = q N * ems μ d v N + (1 - q N) * c ^ 2 := (hE 2 two_pos N hN (hi N hN (hN0 N hN'))).2
       obtain ⟨hq1, hq1'⟩ := hqb N hN
       have hx := (hh.2 N hN (hN0 N hN')).1
       have hv0 := ems_nonneg μ d v N
@@ -434,7 +437,7 @@ theorem spatial_kindSound (πlo πhi c : ℝ) :
         _ ≤ c0.hi * N ^ (2 * val A r c0.exp) + πhi * c ^ 2 := by linarith
         _ ≤ (c0.hi + πhi * c ^ 2) * N ^ (2 * val A r e) :=
           add_const_le_rpow hN (by linarith) hhi (mul_nonneg hπhi (sq_nonneg c)) (by simpa using hB 2 two_pos)
-    · have hq2 : ems μ od w N = q N * ems μ d v N + (1 - q N) * c ^ 2 := (hE 2 two_pos N hN (hi N hN)).2
+    · have hq2 : ems μ od w N = q N * ems μ d v N + (1 - q N) * c ^ 2 := (hE 2 two_pos N hN (hi N hN (hN0 N hN'))).2
       obtain ⟨hq1, hq1'⟩ := hqb N hN
       have hv0 := ems_nonneg μ d v N
       have hc2 := mul_nonneg (by linarith : (0 : ℝ) ≤ 1 - q N) (sq_nonneg c)
@@ -510,7 +513,7 @@ theorem gaussInput_conc (asm : String → Prop) {d : ℝ → ℕ} (hd : ∀ N : 
     rw [integral_div, integral_finsetSum _ hI]
     simp only [gaussInput, (hsq _).2, Finset.sum_const, Finset.card_range, nsmul_eq_mul, mul_one]
     exact div_self (Nat.cast_ne_zero.mpr (hd N hN).ne')
-  refine ⟨fun _ => ⟨fun N hN => (hms N hN).1, fun l hl => by cases hl; exact one_pos, fun N hN _ => ?_⟩,
+  refine ⟨fun _ => ⟨fun N hN _ => (hms N hN).1, fun l hl => by cases hl; exact one_pos, fun N hN _ => ?_⟩,
     fun _ => ⟨lawHolds_unknown _ _ _ _ _, fun N _ => measurable_vec fun j => ?_,
       fun N _ => measurable_pi_iff.mpr fun j => measurable_pi_apply _⟩⟩
   · simp [(hms N hN).2, gaussCert]

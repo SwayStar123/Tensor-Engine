@@ -129,19 +129,24 @@ theorem grouped_batched_kindSound (C : LinearConsts) : KindSound "grouped" (grou
     obtain ⟨hxint, hxhold⟩ := hcx (hasm0 hasm)
     obtain ⟨-, hxdeps, hxm⟩ := hfx (hasm0 hasm)
     rw [hD] at hxdeps
-  · have hfr := fun N (hN : 1 ≤ N) => grouped_ems (μ := μ) (oix := oix) (ix := ix) (kf := kf) (s := s)
-      (fun l => memLp_of_ms (hxint N hN) l.2 ((measurable_pi_apply l).comp (hxm N hN)).aestronglyMeasurable)
+  · have hfr := fun N (hN : 1 ≤ N) (hN0 : cx.N0 ≤ N) => grouped_ems (μ := μ) (oix := oix) (ix := ix) (kf := kf)
+      (s := s) (fun l => memLp_of_ms (hxint N hN hN0) l.2
+        ((measurable_pi_apply l).comp (hxm N hN)).aestronglyMeasurable)
       fun i => by
         obtain ⟨hmeas, h1, h2, h3⟩ := hsr N hN i i.2
         exact ⟨h1, h2, h3, indepFun_of_sources hS hpD hmeas
           (measurable_vec fun l => (measurable_pi_apply (ix N (((oix N).symm i).1, l))).comp (hxdeps N hN))⟩
-    refine ⟨fun N hN => (hfr N hN).1, ?_⟩
+    have hN0x : ∀ N, (n.κ [cx]).2.2 ≤ N → cx.N0 ≤ N := fun N h => by
+      rw [hκ] at h
+      exact le_of_max_le_left h
+    refine ⟨fun N hN hN0 => (hfr N hN (hN0x N hN0)).1, ?_⟩
     simp only [Holds, Cert.of, hκ, linearκ]
     refine Within.mul hxhold (fun N => kf N ^ 2 * s N ^ 2 * fi N)
       (fun N => N ^ (2 * val A r σ) * N ^ vf * N ^ (2 * val A r k)) (le_max_left _ _) rfl lo_map
       (fun _ => by positivity) fun N hN hN0 => ?_
     obtain ⟨hm, h0, hup, hlo, hsc⟩ := hgain N hN ((le_max_right _ _).trans hN0)
-    refine ⟨by rw [(hfr N hN).2 hm]; ring, by rw [hsc], ems_nonneg μ d v N, by positivity, h0, hup, fun _ => hlo⟩
+    refine ⟨by rw [(hfr N hN ((le_max_left _ _).trans hN0)).2 hm]; ring, by rw [hsc], ems_nonneg μ d v N,
+      by positivity, h0, hup, fun _ => hlo⟩
   · refine ⟨by simp only [Cert.of, hlaw]; exact lawHolds_unknown _ _ _ _ _, ?_,
       fun N hN => measurable_groupedExec (fun i hi => (hsr N hN i hi).1.mono ((hS N).1 p) le_rfl) (hxm N hN)⟩
     simp only [Cert.of]
@@ -318,16 +323,17 @@ theorem shortconv_kindSound (C : ShortconvConsts) : KindSound "shortconv" (short
     obtain ⟨hxint, hxhold⟩ := hcx (hasm0 hasm)
     obtain ⟨-, hxdeps, hxm⟩ := hfx (hasm0 hasm)
     rw [hD] at hxdeps
-  · have hems := fun N (hN : 1 ≤ N) (hK : 1 ≤ K N) => shortconv_ems (μ := μ) (ix := ix) (s := s) hK
-      (fun l => memLp_of_ms (hxint N hN) l.2 ((measurable_pi_apply l).comp (hxm N hN)).aestronglyMeasurable)
+  · have hems := fun N (hN : 1 ≤ N) (hN0 : cx.N0 ≤ N) (hK : 1 ≤ K N) => shortconv_ems (μ := μ) (ix := ix) (s := s)
+      hK (fun l => memLp_of_ms (hxint N hN hN0) l.2 ((measurable_pi_apply l).comp (hxm N hN)).aestronglyMeasurable)
       (fun c => (hsr N hN c c.2).2) fun bt c => indepFun_of_sources hS hpD (hsr N hN c c.2).1
         (measurable_vec fun j => measurable_shortconvWindow (hxdeps N hN) bt c j)
-    refine ⟨fun N hN => ?_, ?_, fun N hN hN0 => ?_⟩
-    · obtain ⟨hint⟩ : Nonempty (Integrable (fun ω => ms (od N) (shortconvWindowExec K ix W N ω [v N ω])) μ) := by
+    refine ⟨fun N hN hN0 => ?_, ?_, fun N hN hN0 => ?_⟩
+    · simp only [Cert.of, hκ, shortconvκ] at hN0
+      obtain ⟨hint⟩ : Nonempty (Integrable (fun ω => ms (od N) (shortconvWindowExec K ix W N ω [v N ω])) μ) := by
         rcases Nat.lt_or_ge (K N) 1 with hK | hK
         · refine ⟨(integrable_const 0).congr (Filter.Eventually.of_forall fun ω => ?_)⟩
           simp [ms, shortconvWindowExec, Nat.lt_one_iff.mp hK]
-        · exact ⟨(hems N hN hK).1⟩
+        · exact ⟨(hems N hN ((le_max_left _ _).trans hN0) hK).1⟩
       exact hint
     · simp only [Cert.of, hκ, shortconvκ]
       intro l hl
@@ -335,7 +341,7 @@ theorem shortconv_kindSound (C : ShortconvConsts) : KindSound "shortconv" (short
       exact mul_pos ha (hxhold.1 l0 hl0)
     simp only [Cert.of, hκ, shortconvκ] at hN0
     obtain ⟨hK, hKC, hslo, hshi⟩ := hb N hN ((le_max_right _ _).trans hN0)
-    obtain ⟨-, hlo, hup⟩ := hems N hN hK
+    obtain ⟨-, hlo, hup⟩ := hems N hN ((le_max_left _ _).trans hN0) hK
     obtain ⟨hxu, hxl⟩ := hxhold.2 N hN ((le_max_left _ _).trans hN0)
     have hN' : 0 < N := by linarith
     have hsc : N ^ (2 * val A r e) = N ^ (2 * val A r σ) * N ^ (2 * val A r cx.exp) := by

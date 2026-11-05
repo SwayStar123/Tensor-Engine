@@ -1819,9 +1819,9 @@ plus the stated desiderata).
 ## Composition theorem: an abstract interpreter (task 70; `formal/TensorEngine/AbsInt/`, claims `absint`)
 A tensor's abstract value is a certificate (`Cert`: the engine's exponent, explicit constants `lo`/`hi`, a width
 threshold, the stated assumptions it rests on) or UNKNOWN with its reason; a node's transfer is its generated rule
-(`forwardNode`; at step t `changeNode`) plus a constant map. Concretisation (`Conc`): given the stated assumptions, the
-executed tensor's expected mean square lies within the certificate beyond the threshold (an expectation only: a lower
-bound does not imply non-collapse in probability).
+(`forwardNode`; at step t `changeNode`) plus a constant map. Concretisation (`Conc`): given the stated assumptions, beyond
+the threshold the executed tensor's mean square is integrable and its expectation lies within the certificate (nothing
+is stated below the threshold; an expectation only: a lower bound does not imply non-collapse in probability).
 - Generic, one induction over the graph: init (`absint_init_sound`, `absint_of_kinds`; exponents `propagate`'s) and
   t steps (`absint_step_sound`, `absint_step_of_kinds`): the update declares its moments (exponent tied to the node's
   μ) and the cross terms of tensors' changes; each node declares the change order its changed inputs need.

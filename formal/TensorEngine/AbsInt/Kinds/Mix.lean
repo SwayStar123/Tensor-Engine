@@ -235,7 +235,8 @@ theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ} {slot : ℝ
   rw [hexec']
   -- the inputs' facts, by index
   have hfa : (∀ c ∈ cs, ∀ s ∈ c.stated, asm s) → ∀ a < ins.dims.length,
-      (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms ((ins.dims.getD a 0) N) ((ins.vals.getD a 0) N ω)) μ) ∧
+      (∀ N : ℝ, 1 ≤ N → cs.foldr (fun (c : Cert) (t : ℝ) => max c.N0 t) 0 ≤ N →
+        Integrable (fun ω => ms ((ins.dims.getD a 0) N) ((ins.vals.getD a 0) N ω)) μ) ∧
       (∃ ha : a < cs.length, Holds A r (ems μ (ins.dims.getD a 0) (ins.vals.getD a 0)) cs[a] ∧
         DepsHold S (ins.dims.getD a 0) (ins.vals.getD a 0) cs[a].deps) ∧
       VecMeas (fun _ => ‹_›) (ins.dims.getD a 0) (ins.vals.getD a 0) := fun hasm a ha => by
@@ -243,31 +244,37 @@ theorem convexRead_localSound {load : ℕ → ℝ} {K : ℝ → ℕ} {slot : ℝ
     have hs := hasm _ (List.getElem_mem hac)
     obtain ⟨hi, hh⟩ := (hin a hac).1 hs
     obtain ⟨-, hd, hm⟩ := (hin a hac).2 hs
-    exact ⟨hi, ⟨hac, hh, hd⟩, hm⟩
+    exact ⟨fun N hN hN0 => hi N hN (((le_foldr_max cs 0).2 _ (List.getElem_mem hac)).trans hN0), ⟨hac, hh, hd⟩,
+      hm⟩
   have hmeas : (∀ c ∈ cs, ∀ s ∈ c.stated, asm s) → ∀ N : ℝ, 1 ≤ N →
       Measurable fun ω (i : Fin (od N)) => convexExec od K slot wt N ω (ins.vals.map (· N ω)) i :=
     fun hasm N hN => measurable_convexExec hL hN (hWm N _ hN (fun a ha => (hfa hasm a ha).2.2 N hN)
       fun l hl => hWsrc l hl N) fun a ha => (hfa hasm a ha).2.2 N hN
   refine ⟨fun hasm => ?_, fun hasm => ?_⟩
   · have hs := hst hasm
-    have hI : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ∑ a ∈ Finset.range ins.dims.length,
-        load a * ms ((ins.dims.getD a 0) N) ((ins.vals.getD a 0) N ω)) μ := fun N hN =>
-      integrable_finsetSum _ fun a ha => ((hfa hs a (Finset.mem_range.mp ha)).1 N hN).const_mul _
+    have hI : ∀ N : ℝ, 1 ≤ N → cs.foldr (fun (c : Cert) (t : ℝ) => max c.N0 t) 0 ≤ N →
+        Integrable (fun ω => ∑ a ∈ Finset.range ins.dims.length,
+          load a * ms ((ins.dims.getD a 0) N) ((ins.vals.getD a 0) N ω)) μ := fun N hN hN0 =>
+      integrable_finsetSum _ fun a ha => ((hfa hs a (Finset.mem_range.mp ha)).1 N hN hN0).const_mul _
     have hle : ∀ N : ℝ, 1 ≤ N → ∀ ω, ms (od N) (convexExec od K slot wt N ω (ins.vals.map (· N ω))) ≤
         ∑ a ∈ Finset.range ins.dims.length, load a * ms ((ins.dims.getD a 0) N) ((ins.vals.getD a 0) N ω) :=
       fun N hN ω => convexExec_ms_le hw hL hN ω
-    have hint : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (od N) (convexExec od K slot wt N ω
-        (ins.vals.map (· N ω)))) μ := fun N hN =>
-      (hI N hN).mono' (measurable_ms (hmeas hs N hN)).aestronglyMeasurable
+    have hint : ∀ N : ℝ, 1 ≤ N → cs.foldr (fun (c : Cert) (t : ℝ) => max c.N0 t) 0 ≤ N →
+        Integrable (fun ω => ms (od N) (convexExec od K slot wt N ω (ins.vals.map (· N ω)))) μ := fun N hN hN0 =>
+      (hI N hN hN0).mono' (measurable_ms (hmeas hs N hN)).aestronglyMeasurable
         (Filter.Eventually.of_forall fun ω => by rw [Real.norm_of_nonneg (ms_nonneg _ _)]; exact hle N hN ω)
-    refine ⟨hint, fun l hl => by simp [Cert.of, hκ, convexκ] at hl, fun N hN hN0 => ⟨?_, fun l hl => by
+    have hM : ∀ N, (n.κ cs).2.2 ≤ N → cs.foldr (fun (c : Cert) (t : ℝ) => max c.N0 t) 0 ≤ N := fun N h => by
+      rw [hκ] at h
+      exact h
+    refine ⟨fun N hN hN0 => hint N hN (hM N hN0), fun l hl => by simp [Cert.of, hκ, convexκ] at hl,
+      fun N hN hN0 => ⟨?_, fun l hl => by
       simp [Cert.of, hκ, convexκ] at hl⟩⟩
     simp only [Cert.of, hκ, convexκ] at hN0 ⊢
     calc ems μ od (fun N ω => convexExec od K slot wt N ω (ins.vals.map (· N ω))) N
         ≤ ∫ ω, ∑ a ∈ Finset.range ins.dims.length, load a * ms ((ins.dims.getD a 0) N) ((ins.vals.getD a 0) N ω) ∂μ :=
-          integral_mono (hint N hN) (hI N hN) (hle N hN)
+          integral_mono (hint N hN hN0) (hI N hN hN0) (hle N hN)
       _ = ∑ a ∈ Finset.range ins.dims.length, load a * ems μ (ins.dims.getD a 0) (ins.vals.getD a 0) N := by
-          rw [integral_finsetSum _ fun a ha => ((hfa hs a (Finset.mem_range.mp ha)).1 N hN).const_mul _]
+          rw [integral_finsetSum _ fun a ha => ((hfa hs a (Finset.mem_range.mp ha)).1 N hN hN0).const_mul _]
           exact Finset.sum_congr rfl fun a _ => integral_const_mul _ _
       _ ≤ ∑ a ∈ Finset.range cs.length, load a * ((cs[a]?).map (·.hi)).getD 0 * N ^ (2 * val A r e) := by
           rw [hlc]
@@ -385,7 +392,7 @@ theorem attend_kindSound (CK Cw : ℝ) : KindSound "attend" (Pre.attendFixed (Ω
     have hE : 1 / CK ≤ Cw * ems μ (ins.dims.getD 0 0) (ins.vals.getD 0 0) N := by
       rw [ems, ← integral_const_mul]
       calc 1 / CK = ∫ _ω, 1 / CK ∂μ := by simp
-        _ ≤ _ := integral_mono (integrable_const _) ((hint N hN).const_mul _) hlow
+        _ ≤ _ := integral_mono (integrable_const _) ((hint N hN hN0).const_mul _) hlow
     have hCw : 0 ≤ Cw := by
       by_contra hC
       nlinarith [mul_nonpos_of_nonpos_of_nonneg (not_le.mp hC).le (ems_nonneg μ (ins.dims.getD 0 0)

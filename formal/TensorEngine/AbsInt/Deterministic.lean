@@ -31,7 +31,7 @@ theorem concF_zero {asm : String → Prop} {S : String → ℝ → MeasurableSpa
   have hms : ∀ N, (fun ω : Ω => ms (od N) ((fun _ _ _ => (0 : ℝ)) N ω)) = fun _ => 0 := fun N => by
     funext ω
     simp [ms]
-  refine ⟨fun _ => ⟨fun N _ => by rw [hms]; exact integrable_zero _ _ _,
+  refine ⟨fun _ => ⟨fun N _ _ => by rw [hms]; exact integrable_zero _ _ _,
     ⟨by simp [hlo], fun N _ _ => ⟨by simp [ems, hms, hhi], by simp [hlo]⟩⟩⟩, fun _ => ⟨⟨fun M hM N _ _ => ?_,
       fun T hT => by simp [hlaw] at hT⟩, ?_, fun _ _ => measurable_const⟩⟩
   · simp only [hlaw, Option.some.injEq] at hM
@@ -54,7 +54,7 @@ theorem constCert_conc (asm : String → Prop) (S : String → ℝ → Measurabl
     {μ : Measure Ω} [IsProbabilityMeasure μ] {d : ℝ → ℕ} {f : ℝ → ℕ → ℝ} {q q4 : ℝ} (hq : 0 < q)
     (hms : ∀ N : ℝ, 1 ≤ N → ms (d N) (f N) = q) (hms4 : ∀ N : ℝ, 1 ≤ N → ms4 (d N) (f N) = q4) :
     ConcF A r asm S μ d (fun N _ => f N) (constCert q q4) := by
-  refine ⟨fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_, ?_⟩,
+  refine ⟨fun _ => ⟨fun N hN _ => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_, ?_⟩,
     fun _ _ => measurable_const, fun _ _ => measurable_const⟩⟩
   · exact (integrable_const q).congr (Filter.Eventually.of_forall fun _ => (hms N hN).symm)
   · simp only [constCert, Option.some.injEq] at hl
@@ -80,7 +80,7 @@ theorem fixed_concF (asm : String → Prop) (S : String → ℝ → MeasurableSp
     (hd : ∀ N : ℝ, 1 ≤ N → d N ≠ 0) {e : Exp} {hi lo : ℝ} (hlo : 0 < lo) (f : ℝ → ℝ)
     (hf : ∀ N : ℝ, 1 ≤ N → lo * N ^ (2 * val A r e) ≤ f N ^ 2 ∧ f N ^ 2 ≤ hi * N ^ (2 * val A r e)) :
     ConcF A r asm S (Measure.dirac ()) d (fun N _ _ => f N) ⟨e, hi, some lo, 1, [], {}, some []⟩ := by
-  refine ⟨fun _ => ⟨fun N _ => Integrable.of_finite, fun l hl => by cases hl; exact hlo, fun N hN _ => ?_⟩,
+  refine ⟨fun _ => ⟨fun N _ _ => Integrable.of_finite, fun l hl => by cases hl; exact hlo, fun N hN _ => ?_⟩,
     fun _ => ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S _ [] fun N _ => f N, fun _ _ => measurable_const⟩⟩
   simp only [ems, integral_dirac, ms_const (hd N hN)]
   exact ⟨(hf N hN).2, fun l hl => by cases hl; exact (hf N hN).1⟩

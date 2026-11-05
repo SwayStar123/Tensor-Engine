@@ -30,9 +30,10 @@ ABSINT_OF_KINDS = Claim(
                "run (`certRun`, each node's generated rule and its constants) succeeds, executed by a net whose "
                "inputs hold their certificates and whose nodes compute their executed ops, with every node's kind "
                "locally sound under some precondition holding there (`KindSound`), every tensor's mean square is "
-               "integrable and its expectation lies within its certificate, with its law facts (entry fourth moment, "
-               "Gaussian scale mixture) and sources (`Facts`), given the certificate's stated assumptions (or it is "
-               "UNKNOWN), and when none is UNKNOWN the exponents are "
+               "integrable beyond its certificate's threshold and its expectation lies within the certificate, with "
+               "its law facts (entry fourth moment, Gaussian scale mixture) and sources (`Facts`), given the "
+               "certificate's stated assumptions (or it is UNKNOWN: an input is, the node names a missing input fact "
+               "(`missingFact`), or its rule fails), and when none is UNKNOWN the exponents are "
                "the engine's (`propagate`). Proof: induction over the graph (`absint_init_sound`)."),
     terms=(),
     lean_identity=("∀ {Ω : Type} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop} "
@@ -60,9 +61,10 @@ ABSINT_STEP_OF_KINDS = Claim(
                "moments and the tensors their declared cross terms, a graph whose step run (`stepRun`: each node's "
                "change rule, its moment-order needs and constants) succeeds, executed at init by X0 and at step t "
                "by X (weights W0 + U), the inputs within their step values and every node's kind locally sound "
-               "under a precondition holding there (`StepKindSound`): given the stated assumptions, every tensor's "
-               "init mean square and its change's moment of the node's order are integrable and their expectations "
-               "lie within its step value (or it is UNKNOWN). Proof: induction over the graph (`absint_step_sound`)."),
+               "under a precondition holding there (`StepKindSound`): given the stated assumptions, beyond their "
+               "thresholds every tensor's init mean square and its change's moment of the node's order are integrable "
+               "and their expectations lie within its step value (or it is UNKNOWN: an input is, the node names a "
+               "missing fact or moment (`missing`), or its rule or change constants fail). Proof: induction over the graph (`absint_step_sound`)."),
     terms=(),
     lean_identity=("∀ {Ω : Type} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop} "
                    "{S : String → ℝ → MeasurableSpace Ω}, "

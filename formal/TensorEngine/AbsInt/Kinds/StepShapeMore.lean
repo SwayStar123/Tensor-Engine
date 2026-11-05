@@ -618,7 +618,7 @@ theorem onesStep_conc {m : ℕ} (hm : 0 < m) (b : Bool) :
   have hdm : ∀ N, dmom 2 (onesStep (Ω := Ω) m b) N = fun _ => if b then 1 else 0 := fun N => by
     funext ω
     cases b <;> norm_num [dmom, hd]
-  refine ⟨⟨fun _ => ⟨fun N _ => ?_, fun l h => ?_, fun N _ _ => ⟨?_, fun l h => ?_⟩⟩, fun _ =>
+  refine ⟨⟨fun _ => ⟨fun N _ _ => ?_, fun l h => ?_, fun N _ _ => ⟨?_, fun l h => ?_⟩⟩, fun _ =>
     ⟨lawHolds_unknown _ _ _ _ _, depsHold_const S _ [] fun _ _ => 1, fun _ _ => measurable_const (a := fun _ => (1 : ℝ))⟩⟩,
     fun _ => ⟨fun N _ _ => ?_, fun l h => ?_, fun N _ _ => ⟨?_, fun l h => ?_⟩⟩⟩
   · simp [ms, hd]

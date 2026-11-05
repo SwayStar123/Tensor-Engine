@@ -109,7 +109,9 @@ theorem conc_pass {μ : Measure Ω} {asm : String → Prop} {d od : ℝ → ℕ}
   obtain ⟨hi, hh⟩ := h0 fun s hs => hasm s (hst s hs)
   have hf : ∀ N, (fun ω => ms (od N) (w N ω)) = fun ω => ms (d N) (v N ω) := fun N => funext (hms N)
   have hq : ems μ od w = ems μ d v := funext fun N => by simp only [ems, hf N]
-  refine ⟨fun N hN => by rw [hf N]; exact hi N hN, ?_⟩
+  refine ⟨fun N hN hN' => by
+    rw [hf N]
+    exact hi N hN (hN0 ▸ hN'), ?_⟩
   rw [hq]
   simpa only [Holds, hval, hhi, hlo, hN0] using hh
 
@@ -177,7 +179,9 @@ theorem scale_kindSound (kf : ℝ → ℝ) (cHi cLo N0 : ℝ) : KindSound "scale
       c0.N0 ≤ N ∧ N0 ≤ N := fun N h => by simpa only [Cert.of, hκ, Pre.scaleκ, max_le_iff] using h
   refine ⟨fun hasm => ?_, fun hasm => ?_⟩
   · obtain ⟨hi, hh⟩ := h0.1 (hasm0 hasm)
-    refine ⟨fun N hN => by simp only [hms]; exact (hi N hN).const_mul _, ?_⟩
+    refine ⟨fun N hN hN' => by
+      simp only [hms]
+      exact (hi N hN (hN0 N hN').1).const_mul _, ?_⟩
     simp only [Holds, Cert.of, hκ, Pre.scaleκ, hval]
     refine Within.mul hh (fun N => kf N ^ 2) (fun N => N ^ (2 * val A r k)) (le_max_left _ _) rfl lo_map
       (fun _ => hcLo) fun N hN hN' => ?_

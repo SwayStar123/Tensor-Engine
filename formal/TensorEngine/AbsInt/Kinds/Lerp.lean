@@ -152,23 +152,28 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
     rw [hDa] at da
     rw [hDb] at db
     set N0 := max (max ca.N0 cb.N0) C.N0
-    have hent := fun N (hN : 1 ≤ N) j (hj : j < od N) =>
-      integral_lerp_sq (memLp_entry (ia N hN) (ma N hN) hj) (memLp_entry (ib N hN) (mb N hN) hj)
+    have hab : ∀ N, N0 ≤ N → ca.N0 ≤ N ∧ cb.N0 ≤ N := fun N hN0 =>
+      max_le_iff.mp ((le_max_left _ _).trans hN0)
+    have hent := fun N (hN : 1 ≤ N) (hN0 : N0 ≤ N) j (hj : j < od N) =>
+      integral_lerp_sq (memLp_entry (ia N hN (hab N hN0).1) (ma N hN) hj)
+        (memLp_entry (ib N hN (hab N hN0).2) (mb N hN) hj)
         ((hW N hN).2 j hj).1 ((indepFun_of_sources hS (D := Da ++ Db) (by simp [hpa, hpb]) (hW N hN).1
           ((measurable_deps_mono (fun l hl => by simp [hl]) (da N hN)).prodMk
             (measurable_deps_mono (fun l hl => by simp [hl]) (db N hN)))).comp
           (measurable_pi_apply (⟨j, hj⟩ : Fin (od N)))
           (by fun_prop : Measurable fun q : (Fin (od N) → ℝ) × (Fin (od N) → ℝ) => (q.1 ⟨j, hj⟩, q.2 ⟨j, hj⟩)))
-    have hz := fun N (hN : 1 ≤ N) => ms_integral fun j hj => (hent N hN j hj).1
-    have hqa : ∀ N : ℝ, 1 ≤ N → ems μ od va N = (∑ j ∈ Finset.range (od N), ∫ ω, va N ω j ^ 2 ∂μ) / od N :=
-      fun N hN => (ms_integral fun j hj => (memLp_entry (ia N hN) (ma N hN) hj).integrable_sq).2
-    have hqb : ∀ N : ℝ, 1 ≤ N → ems μ od vb N = (∑ j ∈ Finset.range (od N), ∫ ω, vb N ω j ^ 2 ∂μ) / od N :=
-      fun N hN => (ms_integral fun j hj => (memLp_entry (ib N hN) (mb N hN) hj).integrable_sq).2
+    have hz := fun N (hN : 1 ≤ N) (hN0 : N0 ≤ N) => ms_integral fun j hj => (hent N hN hN0 j hj).1
+    have hqa : ∀ N : ℝ, 1 ≤ N → N0 ≤ N →
+        ems μ od va N = (∑ j ∈ Finset.range (od N), ∫ ω, va N ω j ^ 2 ∂μ) / od N := fun N hN hN0 =>
+      (ms_integral fun j hj => (memLp_entry (ia N hN (hab N hN0).1) (ma N hN) hj).integrable_sq).2
+    have hqb : ∀ N : ℝ, 1 ≤ N → N0 ≤ N →
+        ems μ od vb N = (∑ j ∈ Finset.range (od N), ∫ ω, vb N ω j ^ 2 ∂μ) / od N := fun N hN hN0 =>
+      (ms_integral fun j hj => (memLp_entry (ib N hN (hab N hN0).2) (mb N hN) hj).integrable_sq).2
     -- the weighted terms `σ + b`, `σ + a`
     set T2 : ℝ → ℝ := fun N => (∑ j ∈ Finset.range (od N), (∫ ω, W N ω j ^ 2 ∂μ) * ∫ ω, vb N ω j ^ 2 ∂μ) / od N
     set T3 : ℝ → ℝ := fun N => (∑ j ∈ Finset.range (od N), (∫ ω, W N ω j ^ 2 ∂μ) * ∫ ω, va N ω j ^ 2 ∂μ) / od N
-    have hweight : ∀ {v : ℝ → Ω → ℕ → ℝ} {cv : Cert}, Holds A r (ems μ od v) cv → cv.N0 ≤ N0 → (∀ N : ℝ, 1 ≤ N →
-        ems μ od v N = (∑ j ∈ Finset.range (od N), ∫ ω, v N ω j ^ 2 ∂μ) / od N) →
+    have hweight : ∀ {v : ℝ → Ω → ℕ → ℝ} {cv : Cert}, Holds A r (ems μ od v) cv → cv.N0 ≤ N0 →
+        (∀ N : ℝ, 1 ≤ N → N0 ≤ N → ems μ od v N = (∑ j ∈ Finset.range (od N), ∫ ω, v N ω j ^ 2 ∂μ) / od N) →
         Within (C.sHi * cv.hi) (cv.lo.map (C.sLo * ·)) N0 (fun N => N ^ (2 * val A r (σ.add cv.exp)))
           (fun N => (∑ j ∈ Finset.range (od N), (∫ ω, W N ω j ^ 2 ∂μ) * ∫ ω, v N ω j ^ 2 ∂μ) / od N) :=
       fun {v cv} hv hvN hq => within_weighted hsLo (hv.mono_N0 hvN)
@@ -177,7 +182,7 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
           obtain ⟨hl, hu⟩ := sum_weighted (fun j _ => integral_nonneg fun _ => sq_nonneg (v N _ j)) hs
           have hP : 0 < N ^ (2 * val A r σ) := Real.rpow_pos_of_pos (zero_lt_one.trans_le hN) _
           have h0 := (hs 0 hpos).1.trans (hs 0 hpos).2
-          refine ⟨by rw [hq N hN]; exact hl, by rw [hq N hN]; exact hu,
+          refine ⟨by rw [hq N hN hN0]; exact hl, by rw [hq N hN hN0]; exact hu,
             nonneg_of_mul_nonneg_left ((mul_pos hsLo hP).le.trans h0) hP, ems_nonneg μ od v N⟩
     have hT2 := hweight hcb1 ((le_max_right _ _).trans (le_max_left _ _)) hqb
     have hT3 := hweight hca1 ((le_max_left _ _).trans (le_max_left _ _)) hqa
@@ -199,7 +204,11 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
     rw [hκS] at hterms
     have hsum := fun N (hN : 1 ≤ N) => avg_three (od N) (fun j => ∫ ω, va N ω j ^ 2 ∂μ)
       (fun j => ∫ ω, vb N ω j ^ 2 ∂μ) (fun j => ∫ ω, W N ω j ^ 2 ∂μ)
-    refine ⟨fun N hN => (hz N hN).1, ?_⟩
+    have hκN0 : (n.κ [ca, cb]).2.2 = N0 := by
+      rw [hκ]
+      simp only [lerpκ]
+      split_ifs <;> rfl
+    refine ⟨fun N hN hN0 => (hz N hN (hκN0.symm.trans_le hN0)).1, ?_⟩
     cases ho : ca.orth cb with
     | true =>
       obtain ⟨Da', Db', hDa', hDb', hD, hg⟩ := Cert.orth_spec ho
@@ -220,8 +229,8 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
         · exact Or.inr (centred_of_gmix lb hT hN ((le_max_right _ _).trans hN0') j hj)
       have heq : ems μ od (fun N ω j => Ops.lerpMix (va N ω j) (vb N ω j) (W N ω j)) N =
           ems μ od va N + T2 N + T3 N := by
-        rw [ems, (hz N hN).2, Finset.sum_congr rfl fun j hj => (hent N hN j (Finset.mem_range.mp hj)).2.2
-          ((hW N hN).2 j (Finset.mem_range.mp hj)).2 (horth j (Finset.mem_range.mp hj)), hqa N hN]
+        rw [ems, (hz N hN hN0).2, Finset.sum_congr rfl fun j hj => (hent N hN hN0 j (Finset.mem_range.mp hj)).2.2
+          ((hW N hN).2 j (Finset.mem_range.mp hj)).2 (horth j (Finset.mem_range.mp hj)), hqa N hN hN0]
         simpa using hsum N hN 1
       rw [heq]
       exact hterms.2 N hN hN0
@@ -233,8 +242,9 @@ theorem lerp_kindSound (C : DrawConsts) : KindSound "lerp" (Pre.lerpOrthogonal C
       have hu := (hterms.2 N hN hN0).1
       have hle : ems μ od (fun N ω j => Ops.lerpMix (va N ω j) (vb N ω j) (W N ω j)) N ≤
           3 * (ems μ od va N + T2 N + T3 N) := by
-        rw [ems, (hz N hN).2, hqa N hN, ← hsum N hN 3]
-        exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun j hj => (hent N hN j (Finset.mem_range.mp hj)).2.1)
+        rw [ems, (hz N hN hN0).2, hqa N hN hN0, ← hsum N hN 3]
+        exact div_le_div_of_nonneg_right (Finset.sum_le_sum fun j hj =>
+          (hent N hN hN0 j (Finset.mem_range.mp hj)).2.1)
           (Nat.cast_nonneg _)
       simp only [termsκ, lerpTerms, Cert.term, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
         add_zero] at hu
@@ -276,13 +286,17 @@ theorem lerpDet_kindSound (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ) :
     obtain ⟨-, -, ma⟩ := h1.2 sa
     obtain ⟨-, -, mb⟩ := h2.2 sb
     set N0' := max (max ca.N0 cb.N0) N0
-    have hent := fun N (hN : 1 ≤ N) j (hj : j < od N) =>
-      integral_lerp_sq (W := fun _ => w N j) (memLp_entry (ia N hN) (ma N hN) hj)
-        (memLp_entry (ib N hN) (mb N hN) hj) (memLp_const _) (indepFun_const_left _ _)
-    have hz := fun N (hN : 1 ≤ N) => ms_integral fun j hj => (hent N hN j hj).1
-    have hq : ∀ {v : ℝ → Ω → ℕ → ℝ}, (∀ N : ℝ, 1 ≤ N → ∀ j < od N, MemLp (fun ω => v N ω j) 2 μ) →
-        ∀ N : ℝ, 1 ≤ N → ems μ od v N = (∑ j ∈ Finset.range (od N), ∫ ω, v N ω j ^ 2 ∂μ) / od N :=
-      fun hv N hN => (ms_integral fun j hj => (hv N hN j hj).integrable_sq).2
+    have hab : ∀ N, N0' ≤ N → ca.N0 ≤ N ∧ cb.N0 ≤ N := fun N hN0 =>
+      max_le_iff.mp ((le_max_left _ _).trans hN0)
+    have hla := fun N (hN : 1 ≤ N) (hN0 : N0' ≤ N) j (hj : j < od N) => memLp_entry (ia N hN (hab N hN0).1) (ma N hN) hj
+    have hlb := fun N (hN : 1 ≤ N) (hN0 : N0' ≤ N) j (hj : j < od N) => memLp_entry (ib N hN (hab N hN0).2) (mb N hN) hj
+    have hent := fun N (hN : 1 ≤ N) (hN0 : N0' ≤ N) j (hj : j < od N) =>
+      integral_lerp_sq (W := fun _ => w N j) (hla N hN hN0 j hj) (hlb N hN hN0 j hj) (memLp_const _)
+        (indepFun_const_left _ _)
+    have hz := fun N (hN : 1 ≤ N) (hN0 : N0' ≤ N) => ms_integral fun j hj => (hent N hN hN0 j hj).1
+    have hq : ∀ {v : ℝ → Ω → ℕ → ℝ} {N : ℝ}, (∀ j < od N, MemLp (fun ω => v N ω j) 2 μ) →
+        ems μ od v N = (∑ j ∈ Finset.range (od N), ∫ ω, v N ω j ^ 2 ∂μ) / od N :=
+      fun hv => (ms_integral fun j hj => (hv j hj).integrable_sq).2
     -- the weighted terms `σ + b`, `σ + a`, upper only
     have hup : ∀ {v : ℝ → Ω → ℕ → ℝ} {cv : Cert}, Holds A r (ems μ od v) cv → cv.N0 ≤ N0' →
         Within (sHi * cv.hi) none N0' (fun N => N ^ (2 * val A r (σ.add cv.exp)))
@@ -310,7 +324,10 @@ theorem lerpDet_kindSound (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ) :
         fun N hN _ => mul_nonneg (mul_nonneg hsHi (Real.rpow_nonneg (by linarith) _)) (ems_nonneg μ od va N)⟩
       (fun N _ _ => by simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; ring)
     simp only [termsκ, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero] at hW
-    refine ⟨fun N hN => (hz N hN).1, ?_⟩
+    have hN0z : ∀ N, (n.κ [ca, cb]).2.2 ≤ N → N0' ≤ N := fun N h => by
+      rw [hκ] at h
+      exact h
+    refine ⟨fun N hN hN0 => (hz N hN (hN0z N hN0)).1, ?_⟩
     rw [Holds, Cert.of, hκ]
     refine ⟨fun l hl => by simp [lerpUpκ] at hl, fun N hN hN0 => ⟨?_, fun l hl => by simp [lerpUpκ] at hl⟩⟩
     simp only [lerpUpκ] at hN0 ⊢
@@ -318,14 +335,13 @@ theorem lerpDet_kindSound (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ) :
     have hle : ems μ od (fun N ω j => Ops.lerpMix (va N ω j) (vb N ω j) (w N j)) N ≤
         3 * (ems μ od va N + sHi * N ^ (2 * val A r σ) * ems μ od vb N +
           sHi * N ^ (2 * val A r σ) * ems μ od va N) := by
-      rw [ems, (hz N hN).2, hq (fun N hN j hj => memLp_entry (ia N hN) (ma N hN) hj) N hN,
-        hq (fun N hN j hj => memLp_entry (ib N hN) (mb N hN) hj) N hN]
+      rw [ems, (hz N hN hN0).2, hq (hla N hN hN0), hq (hlb N hN hN0)]
       calc (∑ j ∈ Finset.range (od N), ∫ ω, Ops.lerpMix (va N ω j) (vb N ω j) (w N j) ^ 2 ∂μ) / od N
           ≤ (∑ j ∈ Finset.range (od N), 3 * (∫ ω, va N ω j ^ 2 ∂μ + sHi * N ^ (2 * val A r σ) *
               (∫ ω, va N ω j ^ 2 ∂μ + ∫ ω, vb N ω j ^ 2 ∂μ))) / od N := by
             refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun j hj => ?_) (Nat.cast_nonneg _)
             have hj := Finset.mem_range.mp hj
-            refine ((hent N hN j hj).2.1).trans ?_
+            refine ((hent N hN hN0 j hj).2.1).trans ?_
             simp only [integral_const, probReal_univ, one_smul]
             have hs : 0 ≤ ∫ ω, va N ω j ^ 2 ∂μ + ∫ ω, vb N ω j ^ 2 ∂μ :=
               add_nonneg (integral_nonneg fun ω => sq_nonneg _) (integral_nonneg fun ω => sq_nonneg _)

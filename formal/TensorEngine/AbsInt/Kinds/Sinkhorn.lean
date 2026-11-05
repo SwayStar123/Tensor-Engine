@@ -213,7 +213,7 @@ theorem sinkhorn_kindSound (n iters : ℕ) (eps : ℝ) :
       fun N hN => (integrable_const (1 : ℝ)).mono'
         (measurable_ms (measurable_sinkhornExec (hm N hN))).aestronglyMeasurable
         (Filter.Eventually.of_forall fun ω => by rw [Real.norm_of_nonneg (ms_nonneg _ _)]; exact (hle N ω).1)
-    refine ⟨hint, ?_⟩
+    refine ⟨fun N hN _ => hint N hN, ?_⟩
     simp only [Holds, Cert.of, hκ, sinkhornκ, hv0, mul_zero, Real.rpow_zero]
     refine ⟨fun l hl => ?_, fun N hN hN0 => ⟨?_, fun l hl => ?_⟩⟩
     · split_ifs at hl
@@ -269,7 +269,8 @@ theorem sinkhorn_witness (A : Finset String) (r : String → ℝ) (asm : String 
       ConcF A r asm S (Measure.dirac ()) (fun _ => 4) (fun _ _ _ => 0) sinkLogits ∧
       ∃ c, sinkhornWitness.certify [sinkLogits] = some c ∧ c.hi = 1 ∧ c.lo = some (1 / 16) := by
   refine ⟨⟨_, _, _, Exp.one, rfl, rfl, rfl, rfl, by simp, by norm_num, by norm_num, fun _ _ => one_pos,
-    inferInstance, rfl, rfl, rfl⟩, ⟨fun _ => ⟨fun N _ => Integrable.of_finite, by simp [sinkLogits], fun N hN _ => ?_⟩,
+    inferInstance, rfl, rfl, rfl⟩, ⟨fun _ => ⟨fun N _ _ => Integrable.of_finite, by simp [sinkLogits],
+      fun N hN _ => ?_⟩,
     fun _ => ⟨lawHolds_unknown _ _ _ _ _, fun _ _ => measurable_const, fun _ _ => measurable_const⟩⟩, ?_⟩
   · simp [ems, ms, sinkLogits]
   obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp

@@ -248,7 +248,7 @@ theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsD
     exact (norm_ms_bounds (ix := ix) (ω := ω) l2 (v N ω) hpos he (by linarith : (0 : ℝ) < eps + 1)
       (by linarith) le_rfl fun j hj => ⟨sq_nonneg _, Finset.single_le_sum (f := fun j => g N j ^ 2)
         (fun _ _ => sq_nonneg _) (Finset.mem_range.mpr hj)⟩).1
-  refine ⟨hint, ?_, fun N hN hN0 => ?_⟩
+  refine ⟨fun N hN _ => hint N hN, ?_, fun N hN hN0 => ?_⟩
   · -- the lower constant is positive
     simp only [Cert.of, hκ, normκ]
     intro lo hlo
@@ -339,7 +339,7 @@ theorem norm_kindSound (C : NormConsts) (l2 : Bool) : KindSound "norm" (normEpsD
     ring_nf
   have hm0 : 0 < ems μ od v N := (by positivity : 0 < l * N ^ (2 * ξ)).trans_le hm
   have hML := moment_lower (X := fun ω => ms (od N) (v N ω)) (X4 := fun ω => ms4 (od N) (v N ω))
-    (Y := fun ω => ms (od N) (out N ω)) (hxint N hN) hi4 (hint N hN) (by positivity) hcc
+    (Y := fun ω => ms (od N) (out N ω)) (hxint N hN hNx) hi4 (hint N hN) (by positivity) hcc
     (fun a ha hea ω => (hbd a ha hea ω).2) hE4 (hJ.trans hE2) hm0
     (by simpa [cc, normScale, ems] using hepsN N hN ((le_max_right _ _).trans hN0))
   have hM0 : 0 < M := by

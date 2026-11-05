@@ -64,14 +64,17 @@ theorem gain_kindSound (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) :
   refine ⟨fun hasm => ?_, fun hasm => ?_⟩
   · obtain ⟨hi, hh⟩ := h0.1 (hasm0 hasm)
     obtain ⟨-, -, hm⟩ := h0.2 (hasm0 hasm)
-    -- every entry's square is at most their sum: integrable at every `N`
-    have iz : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (od N) fun j => Ops.gainMul (v N ω j) (w N j)) μ :=
-      fun N hN => ((hi N hN).const_mul (∑ j ∈ Finset.range (od N), w N j ^ 2)).mono'
+    -- every entry's square is at most their sum: integrable beyond the input's threshold
+    have iz : ∀ N : ℝ, 1 ≤ N → c0.N0 ≤ N → Integrable (fun ω => ms (od N) fun j => Ops.gainMul (v N ω j) (w N j)) μ :=
+      fun N hN hNx => ((hi N hN hNx).const_mul (∑ j ∈ Finset.range (od N), w N j ^ 2)).mono'
         (measurable_ms (hmeas N (hm N hN))).aestronglyMeasurable (Filter.Eventually.of_forall fun ω => by
           rw [Real.norm_of_nonneg (ms_nonneg _ _)]
           exact (ms_gain _ _ _ (lo := 0) (fun j _ => sq_nonneg _) fun j hj =>
             Finset.single_le_sum (f := fun j => w N j ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_range.mpr hj)).2)
-    refine ⟨iz, ?_⟩
+    have hN0x : ∀ N, (n.κ [c0]).2.2 ≤ N → c0.N0 ≤ N := fun N h => by
+      rw [hκ] at h
+      exact le_of_max_le_left h
+    refine ⟨fun N hN hN' => iz N hN (hN0x N hN'), ?_⟩
     simp only [Holds, Cert.of, hκ, Pre.scaleκ]
     have hW := within_weighted (e := c0.exp) (σ := σ) (sLo := cLo) (sHi := cHi)
       (T := ems μ od fun N ω j => Ops.gainMul (v N ω j) (w N j)) hcLo (hh.mono_N0 (le_max_left _ _))
@@ -82,9 +85,9 @@ theorem gain_kindSound (w : ℝ → ℕ → ℝ) (cHi cLo N0 : ℝ) :
         refine ⟨?_, ?_, nonneg_of_mul_nonneg_left ((mul_pos hcLo hP).le.trans ((hb 0 hpos).2.trans (hb 0 hpos).1))
           hP, ems_nonneg μ od v N⟩
         · rw [ems, ems, ← integral_const_mul]
-          exact integral_mono ((hi N hN).const_mul _) (iz N hN) fun ω => (hg ω).1
+          exact integral_mono ((hi N hN (hN0 N hN').1).const_mul _) (iz N hN (hN0 N hN').1) fun ω => (hg ω).1
         · rw [ems, ems, ← integral_const_mul]
-          exact integral_mono (iz N hN) ((hi N hN).const_mul _) fun ω => (hg ω).2
+          exact integral_mono (iz N hN (hN0 N hN').1) ((hi N hN (hN0 N hN').1).const_mul _) fun ω => (hg ω).2
     refine ⟨hW.1, fun N hN hN' => ?_⟩
     simpa only [hsc N hN, val_add, mul_add, Real.rpow_add (zero_lt_one.trans_le hN)] using hW.2 N hN hN'
   obtain ⟨hi, hh⟩ := h0.1 (hasm0 hasm)

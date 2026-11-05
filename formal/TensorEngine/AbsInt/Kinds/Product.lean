@@ -181,15 +181,13 @@ theorem needsM4e_two {k : String} {ca cb : Cert} (h : needsM4e k [ca, cb] = none
   exact ⟨_, _, (Option.isSome_iff_exists.mp hall.1).choose_spec, (Option.isSome_iff_exists.mp hall.2).choose_spec⟩
 
 /-- **A product of two inputs within their certificates.** Inputs `va, vb` within `ca, cb` with effective entry
-    fourth moments `M_a, M_b`, integrable `ms4` at every `N ≥ 1`, and an output, a measurable function of them, whose
-    mean square is at most `K N √ms4(a) √ms4(b)`, `K N ≤ kc N^(2s)` beyond `N0`: the output
-    holds `(e; hi = kc √(M_a M_b), N0)` for `val e = val a + val b + s`, no law fact, the node's sources. -/
+    fourth moments `M_a, M_b`, and an output, a measurable function of them, whose mean square is at most
+    `K N √ms4(a) √ms4(b)`, `K N ≤ kc N^(2s)` beyond `N0`: the output holds `(e; hi = kc √(M_a M_b), N0)` for
+    `val e = val a + val b + s`, no law fact, the node's sources. -/
 theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {va vb out : ℝ → Ω → ℕ → ℝ} {ca cb : Cert}
     {Ma Mb kc s N0 hi : ℝ} {K : ℝ → ℝ} {e : Exp} {st : List String}
     (hca : ConcF A r asm S μ da va ca) (hcb : ConcF A r asm S μ db vb cb) (hMa : ca.m4e = some Ma)
     (hMb : cb.m4e = some Mb) (hst : (∀ s ∈ st, asm s) → (∀ s ∈ ca.stated, asm s) ∧ ∀ s ∈ cb.stated, asm s)
-    (hint : ∀ N : ℝ, 1 ≤ N →
-      Integrable (fun ω => ms4 (da N) (va N ω)) μ ∧ Integrable (fun ω => ms4 (db N) (vb N ω)) μ)
     (hout : OutMeas [(da, va), (db, vb)] od out) (hK0 : ∀ N, 0 ≤ K N)
     (hpt : ∀ N : ℝ, 1 ≤ N → ∀ ω,
       ms (od N) (out N ω) ≤ K N * (√(ms4 (da N) (va N ω)) * √(ms4 (db N) (vb N ω))))
@@ -202,10 +200,17 @@ theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {
       (.cons ⟨(hcb.2 (hst h).2).2.1, (hcb.2 (hst h).2).2.2⟩ .nil))
   refine ⟨fun h => ?_, fun h => ⟨lawHolds_unknown _ _ _ _ _, (hF h).1, (hF h).2⟩⟩
   obtain ⟨h1, h2⟩ := hst h
-  have key : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (od N) (out N ω)) μ ∧ ∫ ω, ms (od N) (out N ω) ∂μ ≤
-      K N * √((∫ ω, ms4 (da N) (va N ω) ∂μ) * ∫ ω, ms4 (db N) (vb N ω) ∂μ) := fun N hN => by
-    obtain ⟨hi, hle⟩ := integral_sqrt_mul_le (fun ω => ms4_nonneg _ _) (fun ω => ms4_nonneg _ _) (hint N hN).1
-      (hint N hN).2
+  obtain ⟨ia, hca1⟩ := hca.1 h1
+  obtain ⟨ib, hcb1⟩ := hcb.1 h2
+  obtain ⟨la, -, -⟩ := hca.2 h1
+  obtain ⟨lb, -, -⟩ := hcb.2 h2
+  have E4a := (m4e_sound ia hca1 la).1 Ma hMa
+  have E4b := (m4e_sound ib hcb1 lb).1 Mb hMb
+  have key : ∀ N : ℝ, 1 ≤ N → N0 ≤ N → Integrable (fun ω => ms (od N) (out N ω)) μ ∧
+      ∫ ω, ms (od N) (out N ω) ∂μ ≤ K N * √((∫ ω, ms4 (da N) (va N ω) ∂μ) * ∫ ω, ms4 (db N) (vb N ω) ∂μ) :=
+      fun N hN hN0 => by
+    obtain ⟨hi, hle⟩ := integral_sqrt_mul_le (fun ω => ms4_nonneg _ _) (fun ω => ms4_nonneg _ _)
+      (E4a N hN (ha0.trans hN0)).1 (E4b N hN (hb0.trans hN0)).1
     have hZ : Integrable (fun ω => ms (od N) (out N ω)) μ := (hi.const_mul (K N)).mono'
       (measurable_ms ((hF h).2 N hN)).aestronglyMeasurable (ae_of_all _ fun ω => by
         rw [Real.norm_of_nonneg (ms_nonneg _ _)]
@@ -213,14 +218,10 @@ theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {
     refine ⟨hZ, (integral_mono hZ (hi.const_mul _) (hpt N hN)).trans ?_⟩
     rw [integral_const_mul, Real.sqrt_mul (integral_nonneg fun _ => ms4_nonneg _ _)]
     exact mul_le_mul_of_nonneg_left hle (hK0 N)
-  refine ⟨fun N hN => (key N hN).1, fun l hl => by simp [Cert.of] at hl, fun N hN hN0 => ⟨?_, fun l hl => by
+  refine ⟨fun N hN hN0 => (key N hN hN0).1, fun l hl => by simp [Cert.of] at hl, fun N hN hN0 => ⟨?_, fun l hl => by
     simp [Cert.of] at hl⟩⟩
-  obtain ⟨ia, hca1⟩ := hca.1 h1
-  obtain ⟨ib, hcb1⟩ := hcb.1 h2
-  obtain ⟨la, -, -⟩ := hca.2 h1
-  obtain ⟨lb, -, -⟩ := hcb.2 h2
-  obtain ⟨-, Ea⟩ := (m4e_sound ia hca1 la).1 Ma hMa N hN (ha0.trans hN0)
-  obtain ⟨-, Eb⟩ := (m4e_sound ib hcb1 lb).1 Mb hMb N hN (hb0.trans hN0)
+  obtain ⟨-, Ea⟩ := E4a N hN (ha0.trans hN0)
+  obtain ⟨-, Eb⟩ := E4b N hN (hb0.trans hN0)
   have hNp : 0 < N := by linarith
   have hMa0 : 0 ≤ Ma := m4_nonneg (m4e_sound ia hca1 la) hMa
   have hMb0 : 0 ≤ Mb := m4_nonneg (m4e_sound ib hcb1 lb) hMb
@@ -231,7 +232,7 @@ theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {
     rw [← Real.rpow_natCast, ← Real.rpow_mul hNp.le]
     ring_nf
   show ems μ od out N ≤ hi * N ^ (2 * val A r e)
-  calc ems μ od out N ≤ K N * √((∫ ω, ms4 (da N) (va N ω) ∂μ) * ∫ ω, ms4 (db N) (vb N ω) ∂μ) := (key N hN).2
+  calc ems μ od out N ≤ K N * √((∫ ω, ms4 (da N) (va N ω) ∂μ) * ∫ ω, ms4 (db N) (vb N ω) ∂μ) := (key N hN hN0).2
     _ ≤ kc * N ^ (2 * s) * √(Ma * pa ^ 2 * (Mb * pb ^ 2)) := by
         rw [← h4, ← h4]
         exact mul_le_mul (hK N hN hN0) (Real.sqrt_le_sqrt (mul_le_mul Ea Eb (integral_nonneg fun _ => ms4_nonneg _ _)
@@ -247,14 +248,14 @@ theorem product_concF (n : Node Ω) {μ : Measure Ω} {da db od : ℝ → ℕ} {
     entry fourth moments, `ms_mul_le`, `product_concF`) beyond the inputs' thresholds; no law fact, the union of
     the sources. -/
 theorem mul_kindSound : KindSound "mul" (Pre.mulFourth (Ω := Ω)) := by
-  intro A r hr asm S n μ ins od hk ⟨va, vb, hdims, hvals, hng, hex, hκ, hlaw, hmiss, hint⟩ cs c hcs hm hc
+  intro A r hr asm S n μ ins od hk ⟨va, vb, hdims, hvals, hng, hex, hκ, hlaw, hmiss⟩ cs c hcs hm hc
   obtain ⟨ca, cb, e, rfl, hca, hcb, hrule, -, rfl⟩ := certify_two hdims hvals hcs hc
   obtain ⟨Ma, Mb, hMa, hMb⟩ := needsM4e_two (hmiss ▸ hm)
   have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω j => va N ω j * vb N ω j := by
     funext N ω j
     simp [hex, hvals, mulExec, Ops.mulElem]
   rw [hexec, hκ, hlaw]
-  refine product_concF n hca hcb hMa hMb stated_two hint
+  refine product_concF n hca hcb hMa hMb stated_two
     (fun N m h => measurable_pi_iff.mpr fun j => ((measurable_pi_apply j).comp (h (od, va) (by simp))).mul
       ((measurable_pi_apply j).comp (h (od, vb) (by simp)))) (fun _ => zero_le_one)
     (fun N _ ω => by simpa using ms_mul_le (od N) (va N ω) (vb N ω)) (K := fun _ => 1) (kc := 1) (s := 0)
@@ -267,7 +268,7 @@ theorem mul_kindSound : KindSound "mul" (Pre.mulFourth (Ω := Ω)) := by
     one diagonal score, not the mean square over all. -/
 theorem contract_kindSound (C : ContractConsts) : KindSound "contract" (Pre.contractCoherent C (Ω := Ω)) := by
   intro A r hr asm S n μ ins od hk ⟨G, Tq, Tk, d, dA, dB, ixA, ixB, ixO, kf, va, vb, o, k, hdims, hvals, hng, hb,
-    ho, hf, hex, hκ, hlaw, hmiss, hint, hC⟩ cs c hcs hm hc
+    ho, hf, hex, hκ, hlaw, hmiss, hC⟩ cs c hcs hm hc
   obtain ⟨ca, cb, e, rfl, hca, hcb, hrule, -, rfl⟩ := certify_two hdims hvals hcs hc
   obtain ⟨Ma, Mb, hMa, hMb⟩ := needsM4e_two (hmiss ▸ hm)
   have hexec : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) =
@@ -275,7 +276,7 @@ theorem contract_kindSound (C : ContractConsts) : KindSound "contract" (Pre.cont
     funext N ω
     simp [hex, hvals]
   rw [hexec, hκ, hlaw]
-  refine product_concF n hca hcb hMa hMb stated_two hint (fun N m h => measurable_pi_iff.mpr fun j => ?_)
+  refine product_concF n hca hcb hMa hMb stated_two (fun N m h => measurable_pi_iff.mpr fun j => ?_)
     (fun N => by positivity) (fun N _ ω => contract_ms_le (ixA N) (ixB N) (ixO N) (kf N) _ _)
     (K := fun N => kf N ^ 2 * d N ^ 2) (kc := C.kHi * C.Cd ^ 2) (s := val A r o + val A r k) (fun N hN hN0 => ?_)
     ?_ (le_max_of_le_left (le_max_left _ _)) (le_max_of_le_left (le_max_right _ _)) (by simp [m4Prod, hMa, hMb])
@@ -307,7 +308,7 @@ theorem widthCert_conc (asm : String → Prop) (S : String → ℝ → Measurabl
     ConcF wA (fun _ => 1) asm S gaussianEntries wdim (fun N _ _ => N) widthCert := by
   have hd : ∀ N : ℝ, 1 ≤ N → wdim N ≠ 0 := fun N hN => (Nat.ceil_pos.mpr (by linarith)).ne'
   have hv : val wA (fun _ => 1) (Mlp2.width 1) = 1 := by simpa using val_wwidth 1
-  refine ⟨fun _ => ⟨fun N hN => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_, ?_⟩,
+  refine ⟨fun _ => ⟨fun N hN _ => ?_, fun l hl => ?_, fun N hN _ => ?_⟩, fun _ => ⟨⟨fun Q hQ N hN _ => ?_, ?_⟩,
     fun _ _ => measurable_const, fun _ _ => measurable_const⟩⟩
   · exact integrable_const _
   · simp only [widthCert, Option.some.injEq] at hl
@@ -323,11 +324,6 @@ theorem widthCert_conc (asm : String → Prop) (S : String → ℝ → Measurabl
     norm_num
   · intro T hT
     simp [widthCert] at hT
-
-/-- `W_h1`'s output has integrable `ms4` at every `N ≥ 1` (its certificate's `m4` from `N0 = 1`). -/
-theorem hidden_ms4 (asm : String → Prop) {N : ℝ} (hN : 1 ≤ N) :
-    Integrable (fun ω => ms4 (wdim N) (hidden N ω)) gaussianEntries :=
-  (((linOut_conc asm).2 (by simp [linOut])).1.1 12 rfl N hN hN).1
 
 /-- The `mul` witness node: tensor 0 times tensor 1. -/
 noncomputable def mulWitness : Node WΩ :=
@@ -345,7 +341,7 @@ theorem mul_witness (asm : String → Prop) :
         (ins.dims.zip ins.vals) [linOut, widthCert] ∧ mulWitness.missingFact [linOut, widthCert] = none ∧
       ∃ c, mulWitness.certify [linOut, widthCert] = some c ∧ val wA (fun _ => 1) c.exp = 1 ∧ c.hi = √12 := by
   intro ins
-  refine ⟨⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun N hN => ⟨hidden_ms4 asm hN, integrable_const _⟩⟩,
+  refine ⟨⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
     .cons (linOut_conc asm) (.cons (widthCert_conc asm _) .nil), rfl, ?_⟩
   obtain ⟨e, hrule⟩ := Option.isSome_iff_exists.mp
     (show (mulWitness.rule.rule [Exp.one, Mlp2.width 1]).isSome = true by decide +kernel)
@@ -382,7 +378,7 @@ theorem contract_witness (asm : String → Prop) :
       ∃ c, contractWitness.certify [linOut, linOut] = some c ∧ val wA (fun _ => 1) c.exp = 1 ∧ c.hi = 48 := by
   intro ins
   refine ⟨⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl, rfl, rfl, Or.inl rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    fun N hN => ⟨hidden_ms4 asm hN, hidden_ms4 asm hN⟩, fun N hN _ => ⟨?_, by simp [contractWConsts, val_one]⟩⟩,
+    fun N hN _ => ⟨?_, by simp [contractWConsts, val_one]⟩⟩,
     .cons (linOut_conc asm) (.cons (linOut_conc asm) .nil), rfl, ?_⟩
   · simp only [contractWConsts, val_wwidth, Rat.cast_one, Real.rpow_one]
     linarith [Nat.ceil_lt_add_one (by linarith : (0 : ℝ) ≤ N)]

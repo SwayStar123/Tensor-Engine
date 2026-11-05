@@ -22,7 +22,8 @@ ABSINT = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "AbsI
 
 CONVENTIONS = ("Ray N ≥ 1. An init certificate (e; lo, hi, N0) is `AbsInt.Holds`: lo N^(2e) ≤ q(N) ≤ hi N^(2e) for "
                "N ≥ N0, q(N) = E ms(X_N), ms(v) = Σ_j v_j² / dim; upper only: lo = none. Input x has (ξ; lo_x, hi_x, "
-               "N0_x). A size of exponent f lies in [c_f, C_f] N^f, a scalar s of exponent σ has s² in [a, b] "
+               "N0_x). Nothing is stated below a certificate's threshold: the mean square is integrable for N ≥ N0 "
+               "(`Conc`). A size of exponent f lies in [c_f, C_f] N^f, a scalar s of exponent σ has s² in [a, b] "
                "N^(2σ). The exponent is the generated rule's (`Rules/Gen.lean`) in the branch named; N0 is the "
                "inputs' max unless stated. Step t: weights W0 + U, the update U declaring each parameter's k-th "
                "moments E Σ_j |U_j|^k / size ≤ C N^(k e) and the cross terms of two tensors' changes "
@@ -485,8 +486,8 @@ INIT: tuple[Obligation, ...] = (
           "the input's.",
           pre="Pre.spatialPad", params=("(πlo πhi c : ℝ)",), proved_by="AbsInt.spatial_kindSound"),
     _init("mul_fourth_moment", "mul", "Product",
-          "Ops.mulElem of two inputs of the output's size, any joint law, no pretrained part; the inputs' ms4 "
-          "integrable at every N ≥ 1 (below their thresholds too). UNKNOWN (`Node.missingFact`) unless both inputs "
+          "Ops.mulElem of two inputs of the output's size, any joint law, no pretrained part. UNKNOWN "
+          "(`Node.missingFact`) unless both inputs "
           "have an effective m4 M_a, M_b (each its m4, or 3 T⁺ hi from its gmix): a = b = X, X a scaled "
           "Student-t(3) entry (E X² = 1, E X⁴ = ∞), holds (0; hi 1) but X² has no integrable mean square.",
           "Exponent α + β (MUL_FORWARD). Upper only: hi = √(M_a M_b), N0 = max(N0_a, N0_b) (a_i² b_i² ≤ "
@@ -496,7 +497,7 @@ INIT: tuple[Obligation, ...] = (
           "Ops.contract per block (`contractExec`: score (g, q, k) = kf Σ_c a_(g,q,c) b_(g,k,c) over layouts of "
           "the inputs and scores) of two inputs, any joint law (e.g. contract(x, x)), on the rule's coherent branch "
           "(same inputs or init-coherent), no pretrained part; beyond N0_C the contracted size d ≤ Cd N^(over) and "
-          "kf² ≤ kHi N^(2 factor); the inputs' ms4 integrable at every N ≥ 1. UNKNOWN unless both inputs have an "
+          "kf² ≤ kHi N^(2 factor). UNKNOWN unless both inputs have an "
           "effective m4 M_a, M_b (mul_fourth_moment's counterexample: a certificate implies none).",
           "Exponent α + β + over + factor (CONTRACT_SELF_DIAGONAL). Upper only: hi = kHi Cd² √(M_a M_b), "
           "N0 = max(N0_a, N0_b, N0_C) (S² ≤ kf² ‖a_q‖² ‖b_k‖², ‖a_q‖⁴ ≤ d Σ_c a_qc⁴, so ms(S) ≤ kf² d² (t ms4(a) "

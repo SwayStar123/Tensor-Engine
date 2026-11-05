@@ -1,6 +1,6 @@
 /- The concretisation: a tensor at ray parameter N as a function of a random draw, and what it means for it to lie
-   within a certificate (`Conc`: given the certificate's stated assumptions, its mean square is integrable and its
-   expectation `Holds`; `Facts`: its law fact and its sources hold). -/
+   within a certificate (`Conc`: given the certificate's stated assumptions, beyond its threshold its mean square is
+   integrable and its expectation `Holds`; `Facts`: its law fact and its sources hold). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Probability.HasLaw
@@ -92,9 +92,10 @@ theorem ems_nonneg (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ �
 variable (A : Finset String) (r : String → ℝ) (asm : String → Prop)
 
 /-- The tensor lies within `c`: if `c`'s stated assumptions hold (`asm` interprets them), its mean square is
-    integrable at every `N ≥ 1` and its expectation `Holds` `c`. -/
+    integrable beyond `c.N0` and its expectation `Holds` `c` (nothing is stated below the threshold). -/
 def Conc (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (c : Cert) : Prop :=
-  (∀ s ∈ c.stated, asm s) → (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (v N ω)) μ) ∧ Holds A r (ems μ d v) c
+  (∀ s ∈ c.stated, asm s) → (∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (fun ω => ms (d N) (v N ω)) μ) ∧
+    Holds A r (ems μ d v) c
 
 /-- The centred Gaussian scale mixture with mixing law `ρ` on the variance. -/
 noncomputable def gaussMix (ρ : Measure NNReal) : Measure ℝ := ρ.bind fun v => gaussianReal 0 v

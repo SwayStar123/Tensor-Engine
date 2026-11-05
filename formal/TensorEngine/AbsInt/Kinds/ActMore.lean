@@ -147,8 +147,9 @@ theorem actOffset_ems_le {fn : String} (w : ActOffsetMoments fn) {μ : Measure �
     their symmetry. -/
 theorem actOffset_holds {fn : String} (w : ActOffsetMoments fn) {μ : Measure Ω} [IsProbabilityMeasure μ] {d : ℝ → ℕ}
     {x : ℝ → Ω → ℕ → ℝ} (hm : VecMeas (fun _ => ‹_›) d x)
-    (hint : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ) (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N)
-    {c : Cert} (hc : Holds A r (ems μ d x) c) (hlaw : LawHolds μ d x (val A r c.exp) c.N0 c.law)
+    (hd : ∀ N : ℝ, 1 ≤ N → 0 < d N) {c : Cert}
+    (hint : ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ)
+    (hc : Holds A r (ems μ d x) c) (hlaw : LawHolds μ d x (val A r c.exp) c.N0 c.law)
     (hx : val A r c.exp ≤ 0) :
     Within (actOffsetκ w [c]).1 (actOffsetκ w [c]).2.1 (actOffsetκ w [c]).2.2 (fun _ => 1)
       (ems μ d fun N ω i => w.φ (x N ω i)) := by
@@ -164,7 +165,7 @@ theorem actOffset_holds {fn : String} (w : ActOffsetMoments fn) {μ : Measure Ω
     have hle : ems μ d x N ≤ c.hi := hu.trans (mul_le_of_le_one_right hhi hs1)
     show _ ≤ _ * 1
     rw [mul_one]
-    refine (actOffset_ems_le w (hm N hN) (hint N hN)).2.trans ?_
+    refine (actOffset_ems_le w (hm N hN) (hint N hN hN0)).2.trans ?_
     have := w.b_nonneg
     have := w.c_nonneg
     gcongr <;> exact hle
@@ -174,7 +175,7 @@ theorem actOffset_holds {fn : String} (w : ActOffsetMoments fn) {μ : Measure Ω
     have hφ := fun i (hi : i < d N) => (hρ i hi).1
     have hP : ∀ i < d N, IsProbabilityMeasure (gaussMix (ρ i)) := fun i hi =>
       (hφ i hi).isProbabilityMeasure_iff.mp ‹_›
-    have h2 := fun i (hi : i < d N) => sq_integrable_of_ms (hint N hN) hi (hφ i hi)
+    have h2 := fun i (hi : i < d N) => sq_integrable_of_ms (hint N hN hN0) hi (hφ i hi)
     have hE := (ms_comp_laws (g := w.φ) hφ fun i hi => have := hP i hi
       w.integrable_comp (h2 i hi) measurable_id fun _ => rfl).2
     show w.lo * 1 ≤ ∫ ω, ms (d N) (fun i => w.φ (x N ω i)) ∂μ
@@ -201,10 +202,10 @@ theorem actOffset_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActOffsetMome
   all_goals
     obtain ⟨hint, hc0⟩ := hc.1 (hin h)
     obtain ⟨hl, hdeps, hm⟩ := hc.2 (hin h)
-  · refine ⟨fun N hN => (actOffset_ems_le w (hm N hN) (hint N hN)).1, ?_⟩
+  · refine ⟨fun N hN hN0 => (actOffset_ems_le w (hm N hN) (hint N hN hN0)).1, ?_⟩
     show Within _ _ _ (fun N => N ^ (2 * val A r e)) _
     simp only [hv, mul_zero, Real.rpow_zero]
-    exact actOffset_holds w hm hint hd hc0 hl hx
+    exact actOffset_holds w hm hd hint hc0 hl hx
   · exact ⟨lawHolds_unknown _ _ _ _ _,
       n.facts_of_outMeas (outMeas_one fun N _ hx => measurable_comp_vec w.meas hx) (.cons ⟨hdeps, hm⟩ .nil)⟩
 

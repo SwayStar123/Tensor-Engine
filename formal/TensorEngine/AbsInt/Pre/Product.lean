@@ -29,12 +29,10 @@ def maxN0 : List Cert → ℝ
 def mulExec : ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ := fun _ _ xs j => Ops.mulElem (xs.getD 0 0 j) (xs.getD 1 0 j)
 
 /-- The product of two inputs of the output's size, any joint law: no pretrained part, executed as `mulExec`,
-    constants upper `√(M_a M_b)` beyond the inputs' thresholds, no law fact, missing without both inputs' `m4e`; the
-    inputs' entry fourth moments integrable at every `N ≥ 1` (below the thresholds too). -/
-def mulFourth : Precond Ω := fun _ _ _ _ n μ ins od => ∃ va vb, ins.dims = [od, od] ∧ ins.vals = [va, vb] ∧
+    constants upper `√(M_a M_b)` beyond the inputs' thresholds, no law fact, missing without both inputs' `m4e`. -/
+def mulFourth : Precond Ω := fun _ _ _ _ n _ ins od => ∃ va vb, ins.dims = [od, od] ∧ ins.vals = [va, vb] ∧
   pretrainedShape n.op.p = false ∧ n.exec = mulExec ∧ n.κ = (fun cs => (m4Prod cs, none, maxN0 cs)) ∧
-  n.law = (fun _ => {}) ∧ n.missingFact = needsM4e "mul" ∧
-  ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms4 (od N) (va N ω)) μ ∧ Integrable (fun ω => ms4 (od N) (vb N ω)) μ
+  n.law = (fun _ => {}) ∧ n.missingFact = needsM4e "mul"
 
 /-- A contraction's declared constants: the contracted size `d ≤ Cd N^(val over)`, the factor's square
     `kf² ≤ kHi N^(2 val factor)`, beyond `N0`. -/
@@ -64,15 +62,13 @@ def contractExec (G Tq Tk d dA dB od : ℝ → ℕ) (ixA : ∀ N, Fin (G N) × F
     inputs or init-coherent: claims.CONTRACT_SELF_DIAGONAL), with the rule's contracted size `over` and factor:
     no pretrained part, executed as `contractExec` over block layouts, `d ≤ Cd N^(val over)` and
     `kf² ≤ kHi N^(2 val factor)` beyond `C.N0`, constants upper `kHi Cd² √(M_a M_b)` beyond the inputs' thresholds
-    and `C.N0`, no law fact, missing without both inputs' `m4e`; the inputs' entry fourth moments integrable at every
-    `N ≥ 1`. -/
-def contractCoherent (C : ContractConsts) : Precond Ω := fun A r _ _ n μ ins od =>
+    and `C.N0`, no law fact, missing without both inputs' `m4e`. -/
+def contractCoherent (C : ContractConsts) : Precond Ω := fun A r _ _ n _ ins od =>
   ∃ G Tq Tk d dA dB ixA ixB ixO kf va vb o k, ins.dims = [dA, dB] ∧ ins.vals = [va, vb] ∧
     pretrainedShape n.op.p = false ∧ (n.op.op.sameInputs = true ∨ initCoherent n.op.op n.op.ctx.assumptions = true) ∧
     n.op.op.over = some o ∧ n.op.ctx.factor = some k ∧ n.exec = contractExec G Tq Tk d dA dB od ixA ixB ixO kf ∧
     n.κ = (fun cs => (C.kHi * C.Cd ^ 2 * m4Prod cs, none, max (maxN0 cs) C.N0)) ∧ n.law = (fun _ => {}) ∧
     n.missingFact = needsM4e "contract" ∧
-    (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms4 (dA N) (va N ω)) μ ∧ Integrable (fun ω => ms4 (dB N) (vb N ω)) μ) ∧
     ∀ N : ℝ, 1 ≤ N → C.N0 ≤ N → (d N : ℝ) ≤ C.Cd * N ^ Exp.val A r o ∧ kf N ^ 2 ≤ C.kHi * N ^ (2 * Exp.val A r k)
 
 end TensorEngine.AbsInt.Pre

@@ -138,10 +138,16 @@ theorem depthPush_kindSound (L N0 : ℝ) : KindSound "depth_push" (Pre.depthPush
         refine le_of_mul_le_mul_left ?_ hpos
         rw [hid, hod]
         nlinarith [(Nat.cast_nonneg (ds N) : (0 : ℝ) ≤ ds N), (Nat.cast_nonneg (de N) : (0 : ℝ) ≤ de N)]
-    have iz : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (od N) (catExec [ds, de] od σ N ω [vs N ω, ve N ω])) μ :=
-      fun N hN => ((is N hN).add (ie N hN)).mono' (measurable_ms (hmeas N (ms' N hN) (me N hN))).aestronglyMeasurable
-        (Filter.Eventually.of_forall fun ω => by rw [Real.norm_of_nonneg (ms_nonneg _ _)]; exact hle_ms N ω)
-    refine ⟨iz, ?_⟩
+    have hN0se : ∀ N, (n.κ [cs', ce]).2.2 ≤ N → (cs'.N0 ≤ N ∧ ce.N0 ≤ N) ∧ N0 ≤ N := fun N h => by
+      rw [hκ] at h
+      simpa only [pushκ, max_le_iff] using h
+    have iz : ∀ N : ℝ, 1 ≤ N → cs'.N0 ≤ N → ce.N0 ≤ N →
+        Integrable (fun ω => ms (od N) (catExec [ds, de] od σ N ω [vs N ω, ve N ω])) μ := fun N hN hNs hNe =>
+      ((is N hN hNs).add (ie N hN hNe)).mono' (measurable_ms (hmeas N (ms' N hN) (me N hN))).aestronglyMeasurable
+        (Filter.Eventually.of_forall fun ω => by
+          rw [Real.norm_of_nonneg (ms_nonneg _ _)]
+          exact hle_ms N ω)
+    refine ⟨fun N hN hN0 => iz N hN (hN0se N hN0).1.1 (hN0se N hN0).1.2, ?_⟩
     simp only [Holds, Cert.of, hκ, pushκ]
     refine ⟨fun l hl => ?_, fun N hN hN0 => ?_⟩
     · obtain ⟨l0, hl0, rfl⟩ := Option.map_eq_some_iff.mp hl
@@ -153,7 +159,7 @@ theorem depthPush_kindSound (L N0 : ℝ) : KindSound "depth_push" (Pre.depthPush
         ds N * ems μ ds vs N + de N * ems μ de ve N := by
       simp only [ems]
       rw [← integral_const_mul, integral_congr_ae (Filter.Eventually.of_forall fun ω => hid N ω),
-        integral_add ((is N hN).const_mul _) ((ie N hN).const_mul _), integral_const_mul, integral_const_mul]
+        integral_add ((is N hN hNs).const_mul _) ((ie N hN hNe).const_mul _), integral_const_mul, integral_const_mul]
     have hP : 0 < N ^ (2 * val A r cs'.exp) := Real.rpow_pos_of_pos (by linarith) _
     have hPe : N ^ (2 * val A r ce.exp) ≤ N ^ (2 * val A r cs'.exp) :=
       Real.rpow_le_rpow_of_exponent_le hN (by linarith [val_mono A r hr hle])
@@ -321,17 +327,21 @@ theorem concat_kindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
     hasm s (stated_sub (l' := (L.map (·.2.2)).flatMap (·.stated))
       (fun s hs => List.mem_flatMap.mpr ⟨x.2.2, List.mem_map.mpr ⟨x, hx, rfl⟩, hs⟩) s hs)
   refine ⟨fun hasm => ?_, fun hasm => ?_⟩
-  · have hx : ∀ x ∈ L, (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (x.1.d N) (x.2.1 N ω)) μ) ∧
+  · have hx : ∀ x ∈ L, (∀ N : ℝ, 1 ≤ N → x.2.2.N0 ≤ N → Integrable (fun ω => ms (x.1.d N) (x.2.1 N ω)) μ) ∧
         Holds A r (ems μ x.1.d x.2.1) x.2.2 := fun x hxL => (hL x hxL).1 (hst hasm x hxL)
-    have hems : ∀ N : ℝ, 1 ≤ N →
+    set F := (L.map (·.2.2)).foldr (fun (c : Cert) (m : ℝ) => max c.N0 m) N0
+    have hems : ∀ N : ℝ, 1 ≤ N → F ≤ N →
         Integrable (fun ω => ms (od N) (catExec ((L.map (·.1)).map (·.d)) od σ N ω ((L.map (·.2.1)).map (· N ω)))) μ ∧
         ems μ od (fun N ω => catExec ((L.map (·.1)).map (·.d)) od σ N ω ((L.map (·.2.1)).map (· N ω))) N =
-          (L.map fun x => (x.1.d N : ℝ) / od N * ems μ x.1.d x.2.1 N).sum := fun N hN => by
+          (L.map fun x => (x.1.d N : ℝ) / od N * ems μ x.1.d x.2.1 N).sum := fun N hN hN0 => by
       have hl := integral_list_sum L (fun x ω => (x.1.d N : ℝ) / od N * ms (x.1.d N) (x.2.1 N ω))
-        fun x hxL => ((hx x hxL).1 N hN).const_mul _
+        fun x hxL => ((hx x hxL).1 N hN ((hcN0 x.2.2 (List.mem_map.mpr ⟨x, hxL, rfl⟩)).trans hN0)).const_mul _
       simp only [ems, hms]
       refine ⟨hl.1, hl.2.trans (congrArg List.sum (List.map_congr_left fun x _ => integral_const_mul _ _))⟩
-    refine ⟨fun N hN => (hems N hN).1, ?_⟩
+    have hF : ∀ N, (n.κ (L.map (·.2.2))).2.2 ≤ N → F ≤ N := fun N h => by
+      rw [hκ] at h
+      exact h
+    refine ⟨fun N hN hN0 => (hems N hN (hF N hN0)).1, ?_⟩
     have hT : concatTerms (L.map (·.1)) tot ct Ct (L.map (·.2.2)) = (L.map fun x =>
         (((concatTerm x.2.2.exp x.1.s tot, x.1.C * x.2.2.hi / ct, x.2.2.lo.map (x.1.c / Ct * ·)) : Term),
           fun N => (x.1.d N : ℝ) / od N * ems μ x.1.d x.2.1 N)).map (·.1) := by
@@ -341,7 +351,9 @@ theorem concat_kindSound (ps : List CatPart) (tot : Exp) (ct Ct N0 : ℝ) :
     refine within_terms hr hmax _ (List.forall₂_map_left_iff.mpr (List.forall₂_map_right_iff.mpr
       (List.forall₂_same.mpr fun x _ z => rfl))) (List.forall_iff_forall_mem.2 fun t ht => ?_)
       (List.forall_iff_forall_mem.2 fun t ht N _ _ => ?_)
-      fun N hN _ => by rw [(hems N hN).2, List.map_map]; rfl
+      fun N hN hN0 => by
+        rw [(hems N hN hN0).2, List.map_map]
+        rfl
     · obtain ⟨x, hxL, rfl⟩ := List.mem_map.mp ht
       exact concat_term_within ((hx x hxL).2.mono_N0 (hcN0 x.2.2 (List.mem_map.mpr ⟨x, hxL, rfl⟩)))
         (ems_nonneg μ x.1.d x.2.1) (hc0 x.1 (List.mem_map.mpr ⟨x, hxL, rfl⟩)) hct fun N hN hN0 =>

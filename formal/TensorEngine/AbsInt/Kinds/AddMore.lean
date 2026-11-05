@@ -131,8 +131,11 @@ theorem add_orth_kindSound : KindSound "add" (Pre.addOrthogonal (Ω := Ω)) := b
       rcases hg with ⟨T, hT⟩ | ⟨T, hT⟩
       · exact Or.inl (centred_of_gmix la hT hN ((le_max_left _ _).trans hN0) j hj)
       · exact Or.inr (centred_of_gmix lb hT hN ((le_max_right _ _).trans hN0) j hj)
-    refine ⟨(add_local hr [] hget ma mb ia ib hca1 hcb1).1, ?_⟩
     have hκ' : n.κ [ca, cb] = termsκ [ca.term, cb.term] (max ca.N0 cb.N0) := by simp [hκ, addOrthκ, ho]
+    have hN0ab : ∀ N, (n.κ [ca, cb]).2.2 ≤ N → max ca.N0 cb.N0 ≤ N := fun N h => by
+      rw [hκ'] at h
+      exact h
+    refine ⟨fun N hN hN0 => (add_local hr [] hget ma mb ia ib hca1 hcb1).1 N hN (hN0ab N hN0), ?_⟩
     rw [Holds, Cert.of, hκ']
     exact within_terms hr hmax [(ca.term, ems μ od va), (cb.term, ems μ od vb)]
       (.cons (fun z => by simp [Cert.term]) (.cons (fun z => by simp [Cert.term]) .nil))
@@ -140,8 +143,8 @@ theorem add_orth_kindSound : KindSound "add" (Pre.addOrthogonal (Ω := Ω)) := b
       ⟨fun N _ _ => ems_nonneg μ od va N, fun N _ _ => ems_nonneg μ od vb N⟩
       fun N hN hN0 => by
         rw [List.map_cons, List.map_cons, List.map_nil, List.sum_cons, List.sum_cons, List.sum_nil, add_zero]
-        exact (ems_add_orth (fun j hj => memLp_entry (ia N hN) (ma N hN) hj)
-          (fun j hj => memLp_entry (ib N hN) (mb N hN) hj) (horth N hN hN0)).2
+        exact (ems_add_orth (fun j hj => memLp_entry (ia N hN ((le_max_left _ _).trans hN0)) (ma N hN) hj)
+          (fun j hj => memLp_entry (ib N hN ((le_max_right _ _).trans hN0)) (mb N hN) hj) (horth N hN hN0)).2
   · obtain ⟨sa, sb⟩ := stated_two hasm
     obtain ⟨ia, hca1⟩ := h1.1 sa
     obtain ⟨ib, hcb1⟩ := h2.1 sb
@@ -191,8 +194,10 @@ theorem offset_kindSound (c : ℝ → ℕ → ℝ) (cLo cHi N0 : ℝ) :
       rw [hκ']
       have hTe : Holds A r (ems μ od fun N (_ : Ω) => c N) (tableCert cLo cHi N0) := by
         rwa [show ems μ od (fun N (_ : Ω) => c N) = fun N => ms (od N) (c N) from funext fun N => by simp [ems]]
-      exact add_local hr [] (fun z => by simp [maxList_pair hmax, tableCert]) mx
-        (fun N _ => measurable_const) ix (fun N _ => integrable_const _) hx hTe
+      have h := add_local hr [] (m := e) (vb := fun N (_ : Ω) => c N)
+        (fun z => by simp [maxList_pair hmax, tableCert]) mx
+        (fun N _ => measurable_const) ix (fun N _ _ => integrable_const _) hx hTe
+      exact ⟨fun N hN hN0 => h.1 N hN ((le_max_left _ _).trans hN0), h.2⟩
     | some T =>
       have hκ' : n.κ [cx] = termsκ [cx.term, (tableCert cLo cHi N0).term] (max cx.N0 N0) := by
         simp [hκ, offsetκ, hg]
@@ -200,7 +205,8 @@ theorem offset_kindSound (c : ℝ → ℕ → ℝ) (cLo cHi N0 : ℝ) :
       have hmeas : ∀ N : ℝ, 1 ≤ N →
           Measurable fun ω (j : Fin (od N)) => Ops.offsetBy (v N ω j) (c N j) := fun N hN =>
         measurable_pi_iff.mpr fun j => ((measurable_pi_apply j).comp (mx N hN)).add_const _
-      refine ⟨fun N hN => (((ix N hN).add (integrable_const (ms (od N) (c N)))).const_mul 2).mono'
+      refine ⟨fun N hN hN0 => (((ix N hN ((le_max_left _ _).trans hN0)).add
+        (integrable_const (ms (od N) (c N)))).const_mul 2).mono'
         (measurable_ms (hmeas N hN)).aestronglyMeasurable (Filter.Eventually.of_forall fun ω => by
           rw [Real.norm_of_nonneg (ms_nonneg _ _)]
           exact ms_add_le _ _ _), ?_⟩
@@ -211,7 +217,7 @@ theorem offset_kindSound (c : ℝ → ℕ → ℝ) (cLo cHi N0 : ℝ) :
         ⟨fun N _ _ => ems_nonneg μ od v N, fun N _ _ => ms_nonneg _ _⟩
         fun N hN hN0 => by
           rw [List.map_cons, List.map_cons, List.map_nil, List.sum_cons, List.sum_cons, List.sum_nil, add_zero]
-          exact (ems_offset (c := c N) (fun j hj => memLp_entry (ix N hN) (mx N hN) hj)
+          exact (ems_offset (c := c N) (fun j hj => memLp_entry (ix N hN ((le_max_left _ _).trans hN0)) (mx N hN) hj)
             (centred_of_gmix lx hg hN ((le_max_left _ _).trans hN0))).2
   · obtain ⟨-, hxd, mx⟩ := hfx (hasm0 hasm)
     simp only [Cert.of, hlaw]
@@ -256,13 +262,17 @@ theorem biasAdd_kindSound {kind : String} (hkind : kind = "bias" ∨ kind = "sco
   · obtain ⟨ix, hx⟩ := hcx (hasm0 hasm)
     obtain ⟨-, hxd, mx⟩ := hfx (hasm0 hasm)
     rw [hD] at hxd
-    have hsum : ∀ N : ℝ, 1 ≤ N → _ := fun N hN => ems_add_orth (fun j hj => memLp_entry (ix N hN) (mx N hN) hj)
+    have hsum : ∀ N : ℝ, 1 ≤ N → cx.N0 ≤ N → _ := fun N hN hN0 =>
+      ems_add_orth (fun j hj => memLp_entry (ix N hN hN0) (mx N hN) hj)
       (hBl2 N hN) fun j hj => integral_mul_eq_zero_of_indep
         ((indepFun_of_sources hS hpD (hB N hN).1 (hxd N hN)).symm.comp
           (measurable_pi_apply (⟨j, hj⟩ : Fin (od N))) (measurable_pi_apply (⟨j, hj⟩ : Fin (od N))))
         (measurable_entry (mx N hN) hj).aestronglyMeasurable (measurable_entry (hBmeas N hN) hj).aestronglyMeasurable
         (Or.inr ((hB N hN).2 j hj).2)
-    refine ⟨fun N hN => (hsum N hN).1, ?_⟩
+    have hN0x : ∀ N, (n.κ [cx]).2.2 ≤ N → cx.N0 ≤ N := fun N h => by
+      rw [hκ] at h
+      exact le_of_max_le_left h
+    refine ⟨fun N hN hN0 => (hsum N hN (hN0x N hN0)).1, ?_⟩
     rw [Holds, Cert.of, hκ, biasκ]
     exact within_terms hr hmax [(cx.term, ems μ od v), ((σ, C.sHi, some C.sLo), ems μ od B)]
       (.cons (fun z => by simp [Cert.term]) (.cons (fun z => by simp) .nil))
@@ -270,9 +280,9 @@ theorem biasAdd_kindSound {kind : String} (hkind : kind = "bias" ∨ kind = "sco
         ⟨(hBm N hN ((le_max_right _ _).trans hN0)).2, fun l hl => by
           cases hl; exact (hBm N hN ((le_max_right _ _).trans hN0)).1⟩⟩⟩
       ⟨fun N _ _ => ems_nonneg μ od v N, fun N _ _ => ems_nonneg μ od B N⟩
-      fun N hN _ => by
+      fun N hN hN0 => by
         rw [List.map_cons, List.map_cons, List.map_nil, List.sum_cons, List.sum_cons, List.sum_nil, add_zero]
-        exact (hsum N hN).2
+        exact (hsum N hN ((le_max_left _ _).trans hN0)).2
   · obtain ⟨-, hxd, mx⟩ := hfx (hasm0 hasm)
     rw [hD] at hxd
     simp only [Cert.of, hlaw]

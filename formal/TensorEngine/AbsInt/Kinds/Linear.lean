@@ -358,15 +358,19 @@ theorem linearForward_init_kindSound {kind : String}
     obtain ⟨hxint, hxhold⟩ := hcx (hasm0 hasm)
     obtain ⟨hxlaw, hxdeps, hxm⟩ := hfx (hasm0 hasm)
     rw [hD] at hxdeps
-    have hfr : ∀ N : ℝ, 1 ≤ N → FreshRows μ d od v W s N := fun N hN =>
-      freshRows_of_srcRows hS hpD (hsr N hN) (hxdeps N hN) (hxint N hN)
-  · refine ⟨fun N hN => (linear_ems (hfr N hN)).1, ?_⟩
+    have hfr : ∀ N : ℝ, 1 ≤ N → cx.N0 ≤ N → FreshRows μ d od v W s N := fun N hN hN0 =>
+      freshRows_of_srcRows hS hpD (hsr N hN) (hxdeps N hN) (hxint N hN hN0)
+  · have hN0x : ∀ N, (n.κ [cx]).2.2 ≤ N → cx.N0 ≤ N := fun N h => by
+      rw [hκ] at h
+      exact le_of_max_le_left h
+    refine ⟨fun N hN hN0 => (linear_ems (hfr N hN (hN0x N hN0))).1, ?_⟩
     simp only [Holds, Cert.of, hκ, linearκ]
     refine Within.mul hxhold (fun N => kf N ^ 2 * s N ^ 2 * d N)
       (fun N => N ^ (2 * val A r σ) * N ^ vf * N ^ (2 * val A r k)) (le_max_left _ _) rfl lo_map
       (fun _ => by positivity) fun N hN hN0 => ?_
     obtain ⟨hm, hn, h0, hup, hlo, hsc⟩ := hgain N hN ((le_max_right _ _).trans hN0)
-    refine ⟨by rw [(linear_ems (kf := kf) (hfr N hN)).2 hm hn]; ring, by rw [hsc], ems_nonneg μ d v N,
+    refine ⟨by rw [(linear_ems (kf := kf) (hfr N hN ((le_max_left _ _).trans hN0))).2 hm hn]; ring, by rw [hsc],
+      ems_nonneg μ d v N,
       by positivity, h0, hup, fun _ => hlo⟩
   -- the sources and measurability, then the law facts
   refine ⟨?_, ?_, fun N hN => measurable_linearExec (fun i hi => (hsr N hN i hi).1.mono ((hS N).1 p) le_rfl)
@@ -443,7 +447,7 @@ theorem linearForward_init_kindSound {kind : String}
     set f : Ω → ℝ := fun ω => (kf N * s N) ^ 2 * ∑ j : Fin (d N), v N ω j ^ 2
     have hf : ∀ ω, f ω = g * ms (d N) (v N ω) := fun ω => by simp only [f, g, sum_sq_eq_ms]; ring
     have h1 : Integrable f μ :=
-      ((hxint N hN).const_mul g).congr (Filter.Eventually.of_forall fun ω => (hf ω).symm)
+      ((hxint N hN hNx).const_mul g).congr (Filter.Eventually.of_forall fun ω => (hf ω).symm)
     have h2 : Integrable (fun ω => f ω ^ 2) μ :=
       (hs2i.const_mul (g ^ 2)).congr (Filter.Eventually.of_forall fun ω => by simp only [hf]; ring)
     obtain ⟨hm1, hm2⟩ := mixLaw_moments (fun ω => by positivity) h1 h2
