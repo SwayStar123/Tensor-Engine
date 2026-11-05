@@ -1072,7 +1072,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        self-attended score's non-exchangeability, the Gaussian score law at sharper rows); W_v's covariance is off on
        correlated operands (an independent review's split, not re-measured: the executed dO covariance through the
        transport, score-scale mixing, score kurtosis 7 against the Gaussian 3; most unexplained); W_q's RMS is low and
-       W_v's falls with T; unequal powers from an
+       W_v's falls with T; cells within ~1 SE of the 0.20 RMS budget (two_layer / lookup W_k pinned at 1.21,
+       key_bias W_q budget-checked at 0.83 since the hashed seeds) are not resolved at 1,800 seeds; unequal powers from an
        upstream attention are read at their mean; plain forward `predict` reads zero positions as Gaussian keys and does
        not centre the score RMS (no per-position energies; position concat weights its parts alike), and `attend_out`
        reads the rows' correlation as their mean cosine, not the covariance ratio its consumers read (causal T = 63,
@@ -1379,7 +1380,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
     (`test_tp_particle_level`: 5440 `LimitModel` runs); `_radial`'s nested jvp per Taylor degree; files still over
     3 min under load (`test_lipschitz`, `test_frontier_replicas_deepseek_v41_muon`, `test_tp_particle_level`,
     `test_claims_blocks`). `--changed-since` selects every test file for any engine edit: the engine's modules reach
-    each other through imports inside functions.
+    each other through imports inside functions. Test harness: `_SharedCopies` (rulecheck corpus) detects changes one container level
+    deep; the real `--shard` command line is checked end to end on one shard per selection.
 
 13. **Optimizer calculus follow-ups (task 24).** Open, each with its reason:
     - Adafactor's beta2_t = 1 - t^-c (c < 1) is a self-scaling clock between FIXED and SLOW: no memory class expresses it.
