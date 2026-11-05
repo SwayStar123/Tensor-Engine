@@ -3,6 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-05 — The lag lift moves a crossover as derived; drifting inputs lift the input-set cap; Muon's L_2 can fall below 1
+
+`tests/test_rank_regime_measured.py` (shipped `EngineOptimizer`, float64). Dense W_in under Muon: step-one crossover 64,
+lifted 128 (its 128 input fan caps the lifted R). Training W_in alone, the lines meet at 70 at step 1 and 142 at step 3
+(6-seed probe: 124–147 over steps 2–40); each is accepted against the other at α/18, so the mutant reading step one's
+crossover at step k fails. W_h's real lags lift less than fresh ones: 2.5x, 3.0x, 5.4x, 6.1x at steps 2, 3, 10, 30
+against fresh-lag 2.49, 3.62, 23.6 and stationary 127; the engine's crossings bound them. The location decision
+(delta-method se, bootstrap-calibrated) resolves 2x for Shampoo / SOAP (lines meet at 64.0) and only 4x for Muon / Dual
+(55, 57: the quintic's share ratio, not derived). The input-set cap is exact for fixed inputs (σ_{V+1}/σ_1 ≈ 6e-14 at
+every step); when W_h's inputs tanh(W_in E[tok]) drift because W_in trains, Newton–Schulz lifts the drift directions:
+‖O‖²_F over the frozen-input update ×1.002 at base lr 1e-3, ×1.42 at 2e-2, ×2.96 at 0.1 (48-step horizon, width 4V). The
+engine now marks such caps drifting (`input_set.drifting`, `INPUT_SET_DRIFT`): unknown past step one, exact for lookups
+through parameter-free ops. Muon's partial lift lies in [1, L] for R ≥ 5.9e4 (proved: p(x)/x is non-increasing on [0,
+f^-4(y_f)]), but L_2 < 1 for R ≈ [2.28, 2.38] and [10.4, 11.8] (min 0.880; 0.871 at R = 11, executed): the reading now
+carries the interval [min(1, inf_t L_t), sup_t L_t] (`lag_bounds`) and keeps the most conservative end per side.
+
 ## 2026-11-04 — The momentum lift of a counted rank is one formula; Muon's grows with the horizon, Shampoo's does not
 
 On fresh orthonormal lags (L R below the fan it meets) every rank-reading transform's step after t steps is Σ_k a_k U_k
@@ -49,16 +65,17 @@ rank.
 along width, R = batch × positions = 64 (dense) or a one-hot vocab V = 64 under R = 4096, fits on c/16..c/4 and 4c..16c.
 Predicted −1/2 below, −1 above (the auto reading and its crossover). Shampoo and SOAP: −0.500 / −1.000 to ~1e-3, the
 fitted lines meet at 63.9–64.1 (they execute U Vᵀ, so ‖ΔW/lr‖²_F = min(R, n) exactly: the crossover has constant 1 and
-no width). Muon (= Dual at square fans): −0.48 / −0.47 below, −0.986 / −0.977 above (dense / vocab), lines meeting at
-58 / 56 (smallest t 28, Bonferroni threshold 3.2): a readout spike, not a flat spectrum (entry below). The vocab case confirms the input-set cap: the use count alone predicts full rank at every tested
-width. Past step one the lag lift applies (entry below). Also: the engine reads a graft's action from its direction's structure and rank cap,
-so Q1#Q2's lr holds at any stable rank; at full rank it is outside Qiu et al.'s "lr as Q1" premise
+no width). Muon (= Dual at square fans): −0.48 / −0.47 below, −0.986 / −0.977 above (dense / vocab), lines meeting at 58
+/ 56 (smallest t 28, Bonferroni threshold 3.2): a readout spike, not a flat spectrum (entry below). The vocab case
+confirms the input-set cap: the use count alone predicts full rank at every tested width. Past step one the lag lift
+applies (entry below). Also: the engine reads a graft's action from its direction's structure and rank cap, so Q1#Q2's
+lr holds at any stable rank; at full rank it is outside Qiu et al.'s "lr as Q1" premise
 (`docs/papers/precond_transfer.md` L:428, L:1127) and is the srank undershoot the paper itself predicts (L:1732-1738).
-Its stable-rank appendix [L:1733-1738] reports Adam-grafted Shampoo losing lr transfer as the update's stable rank grows in
-late training: the graft keeps Q1's step size (Frobenius) while its action falls like srank^-1/2. That agrees with the
-engine (action read from Q2's rank, not step size from Q1's); it is not a disagreement, so it is not in
-`KNOWN_DISAGREEMENTS`. A graft's lr is still taken at one rank for all of training, so it transfers only while the counted
-rank stays in the regime derived at the base (`Derivation.crossovers`).
+Its stable-rank appendix [L:1733-1738] reports Adam-grafted Shampoo losing lr transfer as the update's stable rank grows
+in late training: the graft keeps Q1's step size (Frobenius) while its action falls like srank^-1/2. That agrees with
+the engine (action read from Q2's rank, not step size from Q1's); it is not a disagreement, so it is not in
+`KNOWN_DISAGREEMENTS`. A graft's lr is still taken at one rank for all of training, so it transfers only while the
+counted rank stays in the regime derived at the base (`Derivation.crossovers`).
 
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 
