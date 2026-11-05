@@ -33,8 +33,9 @@ def module_version(name: str) -> str:
 
 def build_key(files, root: Path | None = REPO) -> str:
     """The digest of every file's path (relative to ``root``; absolute without one) and bytes, the interpreter and the
-    versions of `THIRD_PARTY`: only these direct imports (a transitive dependency counts through its importer's
-    version), never every distribution on ``sys.path``, which differs between processes (a stray ``*.egg-info``)."""
+    versions of `THIRD_PARTY`, never every distribution on ``sys.path``, which differs between processes (a stray
+    ``*.egg-info``). Accepted limits: a transitive dependency upgraded alone (sympy under the same torch) and a module
+    imported dynamically are not keyed."""
     digest = hashlib.sha256()
     for file in sorted(files):
         name = file.relative_to(root) if root is not None else file.resolve()
