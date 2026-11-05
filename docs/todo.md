@@ -32,8 +32,9 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      plus the per-row / per-column weight scale the uses share) in the draw or a closed form.
    - Finite-width terms `predicted_rms` omits, derived only in tests/test_executor.py: keys and values sharing their
      input (+1/fan_in of the value energy, `_shared_input_ms`), the final norm's spread on a tied head's own logit
-     (bounded, `_own_row_floor`). The final gain's gradient mean (`depth_read.FINAL_GAIN_MEAN`) is a listed deviation;
-     its crossover R = B T l^2 (1 - 1/V) / n is derivable for the gate.
+     (approximate, `_own_row_approx`: E r^2 at its predicted value, not a floor). The final gain's gradient mean
+     (`depth_read.FINAL_GAIN_MEAN`) is a listed deviation; its crossover R = B T l^2 (1 - 1/V) / n is derivable for
+     the gate.
    - The MoE router's Muon change above its exponent along experts (`route.ROUTER_RANK`: rank <= positions, at the
      flat-spectrum edge) is a listed deviation; derive it in `bounds` through `calculus.read_rank` and its crossovers
      once #111 (`cl-rank-auto`, task 64) lands (not on master at 2c87b333); `Stated.rank_one_lift` is likewise declared

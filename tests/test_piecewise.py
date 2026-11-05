@@ -806,7 +806,7 @@ def _gate(graph, optimizer, axis, base, base_depth=None, deviations=()):
     return checks
 
 
-# how far the stacks' open crossovers may move a change: the far edges of the bands they were measured in
+# how far the stacks' open crossovers may move a change: master's bands, measured, not derived
 CROSSED_CAP, RISE_CAP = 0.6, 0.55
 
 

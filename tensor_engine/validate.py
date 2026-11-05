@@ -176,7 +176,7 @@ class Check:
     floor: float | None = None      # an upper bound's attained part's slope (`Bound.floor`): gated from below
     expected: Deviation | None = None
     cut: int = 0                    # far-out seeds trimmed from each end (`fit`)
-    stated: tuple[Stated, ...] = () # the assumptions of the derivation compared (`Derivation.stated`)
+    stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
 
     @property
     def error(self) -> float:
@@ -196,6 +196,8 @@ class Check:
         if dev is not None and dev.offset is not None:
             return dev.offset - allowance, dev.offset + allowance
         if dev is not None and dev.cap is not None:
+            if dev.cap < allowance:
+                raise ValueError(f"deviation {dev.quantity} {dev.name}: cap {dev.cap} below the allowance {allowance}")
             return (-dev.cap, allowance) if dev.side == UPPER else (-allowance, dev.cap)
         return (-math.inf if self.side == UPPER else -allowance, math.inf if self.side == LOWER else allowance)
 
@@ -221,14 +223,14 @@ class Check:
 
     def failure(self, allowance: float, level: float) -> str | None:
         """Why the check fails at a finite-size ``allowance`` plus its margin (`margin`) on a closed side; None if it
-        passes. A NaN slope fails; an upper bound's floor is gated from below the same way."""
+        passes. A NaN slope fails; an upper bound's floor is gated from below the same way, whatever else is open."""
         margin = self.margin(level)       # fewer than two seeds raise: no gate
         if math.isnan(self.error) or math.isnan(self.se):
             return f"{self}: NaN slope"
         low, high = self.band(allowance)
         if self.error < low - margin or self.error > high + margin:
             return str(self)
-        if self.side == UPPER and self.floor is not None and self.measured < self.floor - allowance - margin:
+        if self.floor is not None and self.measured < self.floor - allowance - margin:
             return f"{self}: below its attained floor {self.floor:+.2f}"
         return None
 
@@ -280,8 +282,8 @@ def fired(checks: Sequence[Check], allowance: float) -> list[str]:
 
 def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> list[Check]:
     """New checks: ``checks`` with each `Deviation` that applies along ``axis`` (and to the check's derivation:
-    `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation), as does one on a derived bound's
-    side (the derivation already allows it)."""
+    `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation), as does one on a derived
+    bound's side (the derivation already allows it)."""
     by_key = {(c.quantity, c.name): c for c in checks}
     for dev in deviations:
         if dev.axis not in (None, axis):
@@ -331,9 +333,15 @@ class ConformanceCase:
         return expect(checks, self.deviations, axis)
 
 
+# A stated margin over a need measured on one seed set, not derived: the need scales with the slopes' variance, whose
+# estimate from S seeds has relative sd sqrt(2 / (S - 1)) (0.43 at 12); a 95% chi-square upper bound on it,
+# (S - 1) / chi2_0.05(S - 1), would be 2.4x at 12 seeds (1.46x at 48). A run left underpowered still fails (`off`).
+POWER_MARGIN = 1.25
+
+
 def powered_seeds(needed: int) -> int:
-    """The seeds a case runs: the power rule's minimum (`Check.seeds_needed`) plus a 25% safety margin."""
-    return math.ceil(1.25 * needed)
+    """The seeds a case runs: the power rule's minimum (`Check.seeds_needed`) times POWER_MARGIN."""
+    return math.ceil(POWER_MARGIN * needed)
 
 
 def _ratios(axis: str, ratio: float) -> dict:

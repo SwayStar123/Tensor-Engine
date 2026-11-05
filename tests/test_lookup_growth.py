@@ -22,8 +22,6 @@ LOOKUP_SIZES, LOOKUP_SEEDS = 0.15, 8
 SPARSE_OFFSET, SPARSE_SIZES = -0.5, 0.1
 SPARSE = tuple(Deviation("param", name, UPPER, "the stored matrix's gradient RMS includes the vocabulary's unused rows",
                          offset=SPARSE_OFFSET) for name in ("embed", "pos_embed"))
-# the dense reading puts the lookup's forward scale n^-1/2 below the engine's; master saw it miss by more than 0.4
-DENSE_MISS = 0.4
 # the embedding's per-step learning rate and eps, by optimizer (exponents in the width n): SGD moves the selected column
 # by lr * (its gradient entry n^-1), Adam by lr, Muon's unit column has entries n^-1/2
 EMBED = {"sgd": (n, None), "adam": (ONE, Mono.of(width=-1)), "muon": (Mono.of(width="1/2"), Mono.of(width="-1/2"))}
@@ -98,7 +96,9 @@ def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
 @pytest.mark.usefixtures("one_thread")
 def test_conformance_sees_the_dense_reading(monkeypatch):
     """The check can fire: reading the lookup as a dense sum over its fan-in (the old rule) puts the embedding's forward
-    scale n^-1/2 below the engine's in the executed network, by more than DENSE_MISS."""
+    scale below the engine's in the executed network by the init the dense fan-in takes off (n^-1/2), less the
+    allowance."""
+    lookup = _rules(lookup_mlp(), ADAM)[1]["embed"].init_std
     from tensor_engine.rulelang import vocabulary
     from tensor_engine.primitives import linear
     monkeypatch.setattr(linear, "_selects", lambda op: False)              # the executor's init
@@ -106,10 +106,12 @@ def test_conformance_sees_the_dense_reading(monkeypatch):
     checks = conformance(lookup_mlp(), ADAM, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
                          seeds=LOOKUP_SEEDS)
     assert measured(checks) == expected_quantities(lookup_mlp())
-    # below the engine by more than DENSE_MISS plus its margin: gated from below only, at that allowance
+    gap = float((lookup - _rules(lookup_mlp(), ADAM)[1]["embed"].init_std).get("width"))
+    assert gap == 0.5
+    # below the engine by more than the gap less the allowance, plus its margin: gated from below only
     miss = Bound(LOWER, "the dense reading misses below")
     below = [replace(c, bound=miss) if (c.quantity, c.name) == ("forward", "embed") else c for c in checks]
-    assert any(f.startswith(f"forward {'embed':16s} ") for f in fired(below, DENSE_MISS))
+    assert any(f.startswith(f"forward {'embed':16s} ") for f in fired(below, gap - LOOKUP_SIZES))
 
 
 def test_the_lookup_encodings_are_one_list():
