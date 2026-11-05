@@ -7,11 +7,11 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, solve
+from tensor_engine import ADAM, SGD, Graph, Mono, copies, derive_for, provenance, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.core import TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
-from tensor_engine.crossover import (CROSSOVER_PROBE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
+from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
                                      BaseCount, Reach, crossovers, reach)
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import Assumptions
@@ -246,12 +246,13 @@ def test_reach_refuses_rows_that_are_not_its_sweeps():
 
 
 def test_a_raise_that_does_not_settle_gives_the_sign_only():
-    """A raised claim tied in a gain-1 fixed point diverges (`solve.PROBE_SWEEPS`): the row rose, so it moves with the
-    claim, but whether the raised side's slope matches the lowered one's is unknown, so no coefficient is derived."""
+    """A raised claim whose sweep does not settle (`solve.PROBE_SWEEPS`) and whose hops do not grow periodically: the
+    row rose, so it moves with the claim, but whether the raised side's slope matches the lowered one's is unknown, so
+    no coefficient is derived."""
     c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     step = PROBE * (c.leading - c.dropped)
-    diverging = "the raised probe's sweep does not settle within its sweeps, so its response {} there gives the " \
-                "sign only"
+    diverging = "the raised probe's sweep does not settle and its hops do not grow periodically, so its response " \
+                "{} gives the sign only"
     assert reach(c, 0, 0, 5 * step, 0, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
     assert reach(c, 0, -step, 5 * step, -1, diverging=True) == Reach(c, LOWERS, None, diverging.format(5))
     assert reach(c, 0, step, -5 * step, 1, diverging=True) == Reach(c, RAISES, None, diverging.format(-5))
@@ -263,3 +264,56 @@ def test_the_reach_states_its_probe():
     assert CROSSOVER_PROBE not in d.stated
     d.crossover_reach("width")
     assert CROSSOVER_PROBE in d.stated
+
+
+def _stream_derivation():
+    """The conformance graph's derivation (an mHC stream) with its width crossovers' reach read."""
+    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
+    return d, d.crossover_reach("width")
+
+
+def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
+    """The raised claim lifts a cycle of gain 1 (the mixing's change acting on the stream's own change), so the raised
+    sweep has no fixed point; the row's coefficient is the cycle's rise per hop (its max-plus cycle mean,
+    `crossover.CYCLE_RATE`)."""
+    d, reached = _stream_derivation()
+    for key in (("delta", "res"), ("delta", "collapse")):
+        assert reached[key] and all(r.direction == LOWERS and r.coefficient == 1 and r.why is None for r in reached[key])
+        assert {r.crossover.tensor for r in reached[key]} >= {"W_res", "W_post"}
+    assert CYCLE_RATE in d.stated
+    c = next(c for c in d.crossovers["delta", "res"]
+             if (c.tensor, c.quantity, c.claim) == ("W_res", "deviation@n", "propagation_split"))
+    along = provenance.along_axis(d, "width")
+    probe = ({(c.tensor, c.quantity): {(c.claim, c.leading, c.dropped)}}, -PROBE)
+    assert solve._probed_rows(along, probe, solve.PROBE_SWEEPS)[1] is False
+    base, _ = solve._probed_rows(along, None)
+    assert solve._hop_rates(along, probe)["delta", "res"] == base["delta", "res"] + PROBE * (c.leading - c.dropped)
+
+
+def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
+    """Where the raised sweep's hops do not grow periodically (`solve._hop_rates` finds none), the reach reads the
+    sign only: no coefficient, naming why."""
+    monkeypatch.setattr(solve, "_hop_rates", lambda along, probe: None)
+    d, reached = _stream_derivation()
+    sign_only = [r for r in reached["delta", "res"] if r.crossover.tensor == "W_res"
+                 and r.crossover.quantity == "deviation@n" and r.crossover.claim == "propagation_split"]
+    assert sign_only
+    for r in sign_only:
+        assert r.coefficient is None and "do not grow periodically" in r.why
+    assert CYCLE_RATE not in d.stated
+
+
+def test_copy_deviations_that_do_not_settle_within_their_sweeps_unsettle_their_context():
+    """One sweep of the mHC stream's copy deviations (the stream's deviation feeds its own blocks) is not their fixed
+    point: the context is unsettled, naming the sweeps, where the default sweeps settle."""
+    along = provenance.along_axis(derive_for(conformance_graph(), ADAM, init_independent_of=("depth",)), "width")
+    graph, scales, assumptions, factors = along.graph, along.scales, along.assumptions, along.evaluated_factors
+    ctx, fwd, change, _ = solve._sweep(graph, scales, assumptions, factors)
+    trained = {t: solve._trained_scale(fwd[t], change[t]) for t in fwd}
+    (flow,) = copies.flows(graph)
+    updates = {name: scales[name].mu for name in flow.per_copy}
+    copies.deviations(graph, flow, trained, scales, updates, ctx)
+    assert ctx.settled is True
+    copies.deviations(graph, flow, trained, scales, updates, ctx, sweeps=1)
+    assert ctx.settled is False
+    assert any("copy deviations along n did not reach a fixed point within 1 sweeps" in i for i in ctx.issues)

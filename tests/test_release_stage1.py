@@ -414,8 +414,8 @@ def test_coord_compares_a_row_its_crossovers_raise_one_sided_below():
     ("both", "lower and raise"),
     ("breakpoint", "not derived, so neither is its law: {} (a breakpoint: the probes move it by 1 lowered and 2 raised "
                    "per unit of the claim)"),
-    ("diverging", "not derived, so neither is its law: {} (the raised probe's sweep does not settle within its sweeps, so "
-                  "its response 5 there gives the sign only)")])
+    ("diverging", "not derived, so neither is its law: {} (the raised probe's sweep does not settle and its hops do "
+                  "not grow periodically, so its response 5 gives the sign only)")])
 def test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined(case, reason):
     """A crossover moving the row's slope both ways (`crossover.MIXED`), crossovers lowering and raising it, or one
     whose coefficient is not derived (a breakpoint, a diverging raised sweep) give no one-sided reading or law:
@@ -434,24 +434,40 @@ def test_coord_reads_a_row_without_a_derived_one_sided_law_as_undetermined(case,
     assert reason.format(c) in row["undetermined"]
 
 
-def test_a_diverging_raised_probe_names_its_cause_in_the_gate_and_the_seed_count(monkeypatch):
-    """The probe as run: a raised sweep that does not settle (`solve.PROBE_SWEEPS`) leaves the logits' change
-    without a coefficient; coord's row and seeds.py's refusal name the crossovers and the cause."""
+def _unsettled_raise(monkeypatch):
+    """Report every raised probe's sweep (`solve._probed_rows`) as not settling, as a gain-1 cycle's does."""
     probed = solve._probed_rows
 
-    def unsettled_raise(along, probe, sweeps=None):
+    def unsettled(along, probe, sweeps=None):
         rows, settled = probed(along, probe, sweeps)
         return rows, settled and (probe is None or probe[1] > 0)
 
-    monkeypatch.setattr(solve, "_probed_rows", unsettled_raise)
+    monkeypatch.setattr(solve, "_probed_rows", unsettled)
+
+
+def test_a_diverging_raised_probe_names_its_cause_in_the_gate_and_the_seed_count(monkeypatch):
+    """A raised sweep that does not settle (`solve.PROBE_SWEEPS`) and whose hops do not grow periodically leaves the
+    logits' change without a coefficient; coord's row and seeds.py's refusal name the crossovers and the cause."""
+    _unsettled_raise(monkeypatch)
+    monkeypatch.setattr(solve, "_hop_rates", lambda along, probe: None)
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     found = derivation.crossover_reach("width")[key]
-    assert found and all(r.coefficient is None and "does not settle" in r.why for r in found)
+    assert found and all(r.coefficient is None and "do not grow periodically" in r.why for r in found)
     row = _slope_criteria("mup", derivation, key, 1.0)
     assert all(f"{r.crossover} ({r.why})" in row["undetermined"] for r in found)
     _, reasons = seed_count([{**row, "arm": "mup", "reported": False}])
     assert any(row["undetermined"] in reason for reason in reasons)
+
+
+def test_a_raised_sweep_reported_unsettled_whose_hops_settle_derives_the_same_coefficients(monkeypatch):
+    """Llama's raised probes settle: read hop by hop (`solve._hop_rates`) they rise by nothing, so the coefficients
+    are those of the settled sweeps."""
+    expected = _derivation("mup")[1].crossover_reach("width")
+    _unsettled_raise(monkeypatch)
+    derivation = _derivation("mup")[1]
+    assert derivation.crossover_reach("width") == expected
+    assert any(r.coefficient is not None for rs in expected.values() for r in rs)
 
 
 @pytest.mark.parametrize("failure", ["fails", "does not settle"])
@@ -567,26 +583,20 @@ def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_min
 def test_coord_config_reads_every_gated_change_one_sided(arch):
     """At the registered config no crossover along width moves the engine and mu-P arms' gated init scales (two-sided)
     and every gated change is lowered by some, all from identity claims of known base (one-sided; PROTOCOL 1a.1).
-    DeepSeek's two streams' changes are undetermined: the hyper-connection mixers' crossovers lower them, but tied in
-    the streams' grown channel, so their coefficient, and the law, is not derived (`crossover.reach`, ``diverging``)."""
+    DeepSeek's streams' hyper-connection mixer crossovers sit on a gain-1 cycle: their coefficient is read per hop
+    (`crossover.CYCLE_RATE`)."""
     for arm in ("engine", "mup"):
         args = _coord_args(log2_lr=-8 if arm == "engine" else -10)
         cfg = coord._config(args, arch, arm, GATE_WIDTHS[0], 1, list(GATE_WIDTHS))
         traced, derivation = predicted(cfg)
         reach = derivation.crossover_reach("width")
-        underived = set()
         for name in coord.gated_positions(cfg, traced):
             assert ("forward", name) not in reach, (arm, name)
             direction, _, _, why = coord.row_law(reach[("delta", name)])
-            if why:
-                underived.add(name)
-                assert "is not derived" in why, why
-            else:
-                assert direction == crossover.LOWERS, (arm, name)
+            assert why is None and direction == crossover.LOWERS, (arm, name, why)
             for r in reach[("delta", name)]:
                 assert r.direction == crossover.LOWERS, (arm, name, str(r.crossover))
                 assert r.crossover.kind == "identity" and r.crossover.crossover is not None, (arm, name, str(r))
-        assert underived == ({"enc.stream", "dec.stream"} if arch == "deepseek" else set()), (arm, underived)
 
 
 def test_coord_reads_an_exponent_without_a_finite_value_as_undetermined():

@@ -176,15 +176,16 @@ def deviations(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dic
     """Return tensor deviations along one copy flow, iterated to their fixed point (a stream's deviation feeds its own
     blocks) within ``sweeps`` (default `solve.MAX_STREAM_ITERATIONS`); one that does not settle unsettles ``ctx``."""
     from .solve import MAX_STREAM_ITERATIONS
+    sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
     dev: dict[Tensor, Mono | None] = {}
-    for _ in range(MAX_STREAM_ITERATIONS if sweeps is None else sweeps):
+    for _ in range(sweeps):
         previous = dev
         dev = deviation_pass(graph, flow, scale, scales, updates, ctx, previous)
         if dev == previous:
             return dev
     ctx.settled = False
     ctx.issues.append(f"copy deviations along {flow.axis} did not reach a fixed point within "
-                      f"{MAX_STREAM_ITERATIONS if sweeps is None else sweeps} sweeps; last state: {dev}")
+                      f"{sweeps} sweeps; last state: {dev}")
     return dev
 
 

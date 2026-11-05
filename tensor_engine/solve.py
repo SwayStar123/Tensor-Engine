@@ -3870,7 +3870,8 @@ def _hop_rates(along, probe: tuple[dict, Fraction]) -> dict | None:
         growth = [{key: None if value is None else value - later[key] for key, value in lap.items()}
                   for lap, later in zip(laps, laps[1:])]
         if growth[0] == growth[1] == growth[2]:
-            return {key: base[key] + rise / period if rise else last[key] for key, rise in growth[0].items()}
+            return {key: base[key] + rise / period if rise and base[key] is not None else last[key]
+                    for key, rise in growth[0].items()}
     return None
 
 
