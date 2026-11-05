@@ -40,7 +40,10 @@ with all earlier ones fixed. Maximising a *sum* of exponents is wrong: the graph
 a norm gain feeding three projections can shrink while all three weights grow), and a sum rewards making an upstream
 tensor vanish so that downstream parameters get larger. Upstream-first means no tensor is sacrificed for later ones,
 and the result is unique by construction. "Upstream" is that of the unrolled network: a residual stream's change is
-maximised before the representative block that reads it (`_objective_order`).
+maximised before the representative block that reads it (`_objective_order`). Siblings at one depth are ranked by
+their scales' reads, then by the operand walk, a spelling: where the walk decides between orders an exact rescaling
+of the loss relates, the solution is their mean (the exchange split equally); where an order decides otherwise, the
+selection is stated (`_order_choices`).
 
 The solution is then re-evaluated exactly with `Mono` arithmetic, which checks all
 constraints and assumptions and computes backward (gradient) scales.
@@ -1220,39 +1223,163 @@ def _noise_terms(op: Op, xs: list, dxs: list, frozen, ctx, channel) -> list:
 
 
 def _objective_order(graph: Graph, zero: set[str], streams=frozenset()) -> list[Var]:
-    """Lexicographic maximisation order: `Graph.canonical_ops`, upstream first; a parameter at its first use there.
-    Inside a residual stream, the ops are one representative block standing for all L, and every block but the first
-    reads the change earlier blocks made to the stream, which the unrolled network computes before the block's
-    stream-reading inits: so the stream's init-map and grown-map changes (``Var("Sprop", stream)``, ``Var("S",
-    stream)``) are maximised where it starts. Otherwise those inits take what only the first block can afford (e.g.
-    after frozen layers), capping the others' change: a lazy stack (docs/findings.md 2026-10-02). `_solve` lowers the
-    maximised change to the one the stream's own update terms attain; ``streams``: those ordered (`derive` leaves out
-    the ones the op order already attains: the same optimum). Likewise a block's parameters acting only on what earlier
-    blocks wrote (`Primitive.deferred_inputs`, e.g. multi-stream mixing) come right after the op that writes."""
+    """`_objective_segments`, flattened."""
+    return [v for _, segment in _objective_segments(graph, zero, streams) for v in segment]
+
+
+def _objective_segments(graph: Graph, zero: set[str], streams=frozenset()) -> list[tuple[Op, list[Var]]]:
+    """Lexicographic maximisation order, by the op each variable is ordered at: `Graph.canonical_ops`, upstream first; a
+    parameter at its first use there. Inside a residual stream, the ops are one representative block standing for all L,
+    and every block but the first reads the change earlier blocks made to the stream, which the unrolled network
+    computes before the block's stream-reading inits: so the stream's init-map and grown-map changes (``Var("Sprop",
+    stream)``, ``Var("S", stream)``) are maximised where it starts. Otherwise those inits take what only the first block
+    can afford (e.g. after frozen layers), capping the others' change: a lazy stack (docs/findings.md 2026-10-02).
+    `_solve` lowers the maximised change to the one the stream's own update terms attain; ``streams``: those ordered
+    (`derive` leaves out the ones the op order already attains: the same optimum). Likewise a block's parameters acting
+    only on what earlier blocks wrote (`Primitive.deferred_inputs`, e.g. multi-stream mixing) come right after the op
+    that writes."""
     deferred = _deferred_params(graph)
     late = {name for names in deferred.values() for name in names}
-    order, seen = [], set()
+    segments, seen = [], set()
 
-    def add(p) -> None:
+    def add(order, p) -> None:
         if p.name not in zero:
             order.append(Var("sigma", p.name))
         if p.trainable:
             order.append(Var("mu", p.name))
 
     for op in graph.canonical_ops():
+        order = []
         if primitives.of(op).stream_role == "start" and op.output.name in streams:
             order.extend((Var("Sprop", op.output.name), Var("S", op.output.name)))
         p = op.param
         if p is not None and p.name not in seen and p.name not in late:   # a shared parameter: at its first use
             seen.add(p.name)
-            add(p)
+            add(order, p)
         if op.is_free_scale:
             order.append(Var("alpha", op.output.name))
         for name in deferred.get(id(op), ()):
             if name not in seen:
                 seen.add(name)
-                add(graph.params[name])
-    return order
+                add(order, graph.params[name])
+        segments.append((op, order))
+    return segments
+
+
+Probe = Callable[..., dict[Var, Fraction]]
+
+
+def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: list[Var], axes: list[str],
+                   values: dict[Var, dict[str, Fraction]], probe: Probe) -> tuple[list, tuple[Stated, ...]]:
+    """Where the order within a depth of `Graph.canonical_classes` decides the solution ``values``: an op's variables
+    below what they reach maximised first among the depth's (``probe``: the lexicographic maximum of the objectives with
+    the given variables held, on one axis; without the desiderata if ``kept`` is False). A tie class (its order a
+    spelling) whose orders all differ by exact rescalings of the loss (`_is_exchange`) is fixed at the mean of their
+    solutions, the exchange split equally: the rows pinning its variables there, and its statement. Otherwise, as where
+    the read counts decide, every order that gives a point no rescaling maps to this one is stated as a selection."""
+    live = set(order)
+    of_op = {id(op): [v for v in segment if v in live] for op, segment in segments}
+    rows, stated = [], []
+
+    def tail(ops: list[Op]) -> tuple[list[Var], dict[str, dict[Var, Fraction]]]:
+        """The order from the ops' first variable on, and per axis the solution's values held before it."""
+        start = order.index(of_op[id(ops[0])][0])
+        return order[start:], {axis: {v: values[v][axis] for v in order[:start]} for axis in axes}
+
+    def below(ops: list[Op]) -> list[Op]:
+        _, held = tail(ops)
+
+        def rises(op, kept: bool) -> bool:
+            return any(probe(of_op[id(op)], axis, held[axis], kept)[v] > values[v][axis]
+                       for axis in axes for v in of_op[id(op)])
+        # the first is at its maximum; the desiderata only lower one: checked where the solve without them rises
+        return [op for op in ops[1:] if rises(op, False) and rises(op, True)]
+
+    def solutions(ops: list[Op], ranked: list[list[Op]]) -> list[dict[Var, dict[str, Fraction]]]:
+        """The solutions with ``ops`` (consecutive in the order) maximised in each ranking."""
+        rest, held = tail(ops)
+        rest = rest[sum(len(of_op[id(op)]) for op in ops):]
+        found = []
+        for ranking in ranked:
+            objectives = [v for op in ranking for v in of_op[id(op)]] + rest
+            per_axis = {axis: probe(objectives, axis, held[axis]) for axis in axes}
+            found.append({v: {axis: per_axis[axis][v] for axis in axes} for v in objectives})
+        return found
+
+    def named(ops: list[Op]) -> str:
+        return ", ".join(sorted(op.param.name if op.param is not None else op.output.name for op in ops))
+
+    def selection(ops: list[Op], ranked: list[list[Op]], points: list, how: str) -> None:
+        for ranking, point in zip(ranked, points):
+            if not _is_exchange(graph, point, values):
+                stated.append(Stated(f"{ORDER_SELECTION} {named(ops)}", f"{how} orders {named(ops)}; maximised in the "
+                                     f"order {', '.join(named([op]) for op in ranking)} they give a point no "
+                                     "rescaling of the loss maps to the derived one"))
+                return
+
+    for level in graph.canonical_classes():
+        ops = [op for tied in level for op in tied if of_op[id(op)]]
+        lowered = below(ops) if len(ops) > 1 else []
+        if not lowered:
+            continue
+        decided = []
+        for tied in level:
+            members = [op for op in tied if of_op[id(op)]]
+            if len(members) < 2 or not below(members):
+                continue
+            decided += members
+            ranked = [list(p) for p in itertools.permutations(members)][1:]
+            points = solutions(members, ranked)
+            if not all(_is_exchange(graph, point, values) for point in points):
+                selection(members, ranked, points, "the operand walk")
+                continue
+            moved = [v for op in members for v in of_op[id(op)] if any(
+                point[v][axis] != values[v][axis] for point in points for axis in axes)]
+            mean = {v: Mono.from_dict({axis: (values[v][axis] + sum(point[v][axis] for point in points))
+                                             / (len(points) + 1) for axis in axes}) for v in moved}
+            traded = ", ".join(sorted({v.owner for v in moved}))
+            why = f"the exchange of {traded} at its midpoint"
+            rows += [row for v, m in mean.items() for row in ((Affine.var(v) - m, why), (m - Affine.var(v), why))]
+            stated.append(Stated(f"{EXCHANGE_MIDPOINT} {traded}",
+                                 f"{traded} trade exactly (a rescaling of the loss) and only the operand walk ranks "
+                                 "them: each is taken at the mean of its maximal points over every order of its tie "
+                                 f"class ({', '.join(f'{v} = {m}' for v, m in sorted(mean.items(), key=str))})"))
+        late = [op for op in lowered if op not in decided]
+        if late:
+            ranked = [late[:1] + [op for op in ops if op is not late[0]]]
+            selection(ops, ranked, solutions(ops, ranked), "the read-count tie-break")
+    return rows, tuple(stated)
+
+
+EXCHANGE_MIDPOINT, ORDER_SELECTION = "exchange midpoint:", "order selection:"
+
+
+def _is_exchange(graph: Graph, point: dict[Var, dict[str, Fraction]], values: dict[Var, dict[str, Fraction]]) -> bool:
+    """Whether ``point`` is ``values`` rescaled exactly (`rescaling.exact`): each parameter's sigma and mu moved by one
+    scale, nothing else moved."""
+    from .rescaling import exact        # (imports solve)
+    moved: dict[str, Mono] = {}
+    for v, by_axis in point.items():
+        shift = Mono.from_dict({axis: x - values[v][axis] for axis, x in by_axis.items()})
+        if v.kind not in ("sigma", "mu"):
+            if shift != ONE:
+                return False
+        elif moved.setdefault(v.owner, shift) != shift:
+            return False
+    return exact(graph, moved)
+
+
+@contextmanager
+def _probing():
+    """The context of `_order_choices`' solves: uncertified, memoised apart from the derivation's own solves."""
+    memo = _solve_memo.get()
+    tokens = [(var, var.set(value)) for var, value in ((_solve_memo, None if memo is None else memo.setdefault(
+        "probes", {})), (_solve_certificates, None), (_branch_requests, None), (probing, True))]
+    try:
+        yield
+    finally:
+        for var, token in reversed(tokens):
+            var.reset(token)
 
 
 def _deferred_params(graph: Graph) -> dict[int, list[str]]:
@@ -1295,6 +1422,7 @@ _solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)  
 _solve_certificates: ContextVar[list[SolveCertificate] | None] = ContextVar("_solve_certificates", default=None)
 _branch_requests: ContextVar[list | None] = ContextVar("_branch_requests", default=None)
 _gradient_evaluators: ContextVar[dict[int, object] | None] = ContextVar("_gradient_evaluators", default=None)
+probing: ContextVar[bool] = ContextVar("probing", default=False)      # inside `_order_choices`' probe solves
 
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -2520,7 +2648,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     forward_attainment = built.forward_attainment
     variables = sorted({v for expr in [*(e for e, _ in rows), *(a for d in stability for a in d.alternatives)]
                         for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
-    order = _objective_order(graph, zero, streams)
+    segments = _objective_segments(graph, zero, streams)
+    order = [v for _, segment in segments for v in segment]
+    ordered = list(order)
     axes = sorted({ax for expr, _ in rows for ax in expr.const.axes})
 
     values: dict[Var, dict[str, Fraction]] = {v: {} for v in order}
@@ -2605,12 +2735,12 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     abandoned: dict[str, str] = {}
     conflicts: dict[str, DesiderataConflict] = {}
 
+    def requested(axis) -> tuple[Desideratum, ...]:
+        return stability + mandatory(axis) + (enforced() if mode[axis] == "enforced" else ())
+
     def attempt(axis) -> dict[Var, Fraction]:
         try:
-            requested = stability + mandatory(axis)
-            if mode[axis] == "enforced":
-                requested += enforced()
-            return _solve_axis(rows, variables, order, axis, pins(axis), requested)
+            return _solve_axis(rows, variables, order, axis, pins(axis), requested(axis))
         except CertificateValidationError:
             raise
         except (CaseSplitLimitError, Infeasible, Unbounded) as error:
@@ -2629,8 +2759,16 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
 
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
     # nothing in its blocks is trained): lower it to the attained change, or stop maximising it if it has none
-    since = _Since()
-    for _ in range(MAX_FIXED_POINT_ITERATIONS):
+    def settle() -> Derivation:
+        for _ in range(MAX_FIXED_POINT_ITERATIONS):
+            derivation = solved()
+            if derivation is not None:
+                return derivation
+        state = {str(v): dict(values[v]) for v in order if v.kind == "S"}
+        raise DerivationError(f"stream changes did not settle at their attained values; last state: {state}")
+
+    def solved() -> Derivation | None:
+        """One round: each axis solved and the derivation evaluated; None if a desideratum or stream change moved."""
         for axis in axes:
             for v, x in attempt(axis).items():
                 values[v][axis] = x
@@ -2654,11 +2792,39 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
                 if change.get(axis) < values[v][axis]:
                     attained.setdefault(v, {})[axis] = change.get(axis)
                     lowered = True
-        if not lowered:
-            break
-    else:
-        state = {str(v): dict(values[v]) for v in order if v.kind == "S"}
-        raise DerivationError(f"stream changes did not settle at their attained values; last state: {state}")
+        return None if lowered else derivation
+
+    def probe(objectives: list[Var], axis: str, held: dict[Var, Fraction], kept: bool = True) -> dict[Var, Fraction]:
+        """With ``kept``, over the points meeting the desiderata as well (an order they exclude decides nothing) where
+        the solution meets them and the solve can hold them there; else over those of the solution's own solve."""
+        pinned = {**pins(axis), **held}
+        objectives = [v for v in objectives if v not in pinned]
+        if not objectives:
+            return pinned
+        with _probing():
+            if kept and mode[axis] != "rejected" and enforced():
+                try:
+                    return _solve_axis(rows, variables, objectives, axis, pinned, requested(axis) + enforced())
+                except (CaseSplitLimitError, Infeasible, Unbounded):
+                    pass
+            return _solve_axis(rows, variables, objectives, axis, pinned, requested(axis))
+
+    since = _Since()
+    derivation = settle()
+    exchanges, selections = _order_choices(graph, segments, order, axes, values, probe)
+    if exchanges:       # solved again with each exchange at its midpoint: the first solves are superseded
+        since.keep((lambda c: False, lambda r: False))
+        rows = [*rows, *exchanges]
+        order[:] = ordered
+        values = {v: {} for v in order}
+        attained.clear()
+        mode.update(dict.fromkeys(axes, "order"))
+        abandoned.clear()
+        conflicts.clear()
+        derivation = settle()
+        if _order_choices(graph, segments, order, axes, values, probe)[0]:
+            raise DerivationError("an exchange fixed at its midpoint still leaves the tie order a choice")
+    derivation.stated += selections
     derivation.reads, derivation.exempt = reads, exempt
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     if unattained_divided:

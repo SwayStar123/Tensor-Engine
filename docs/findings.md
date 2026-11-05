@@ -9,8 +9,10 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
 an output projection); otherwise a slice below its maximum is reported, and Muon / Shampoo over unequal slices are
 bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure is derived Θ(1). A tied head's n^-1 in
-the final norm gain is a placement lint reports; derivations follow a structural op order. A value-mapped parameter
-keeps its traced constant. BatchNorm's batch rules hold at leading order in B (stated). ([log](findings_log.md))
+the final norm gain is a placement lint reports; derivations follow a structural op order, and a tie only the
+operand walk ranks is split at its exchange's midpoint, or stated where no rescaling relates the orders. A
+value-mapped parameter keeps its traced constant. BatchNorm's batch rules hold at leading order in B (stated).
+([log](findings_log.md))
 
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
 effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).

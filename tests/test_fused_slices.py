@@ -337,8 +337,9 @@ def differential(fused, separate, pairs):
 
 def test_fused_projection_is_the_separate_rule_up_to_exchanges(float64):
     """Fused q / k / v with an output projection: each slice moves at the engine's exponents, and against the separate
-    model the slices differ by the exchange (q, v down and k up by the same power) while the attention branch and the
-    stream do not; the slices' alternative (no exchange: the separate exponents) lies outside the band."""
+    model the slices differ by the exchanges where the engine says so (v down and o up by the same power; q and k
+    agree, the separate pair's exchange split equally as the fused rule splits it) while the attention branch and the
+    stream do not; the value slice's alternative (no exchange: the separate exponent) lies outside the band."""
     d, fused = measured(lambda w: Attention(w))
     e, separate = measured(lambda w: Attention(w, "separate"))
     for name in slices(d):
@@ -346,12 +347,13 @@ def test_fused_projection_is_the_separate_rule_up_to_exchanges(float64):
         assert Mean.of(slope).within(engine), name
     shared = [("o.weight", "o.weight"), ("add", "add")]
     pairs = list(zip(slices(d), outputs(e, "qkv"))) + shared
+    moved = set()
     for (quantity, f, s), (engine, diff) in differential(fused, separate, pairs).items():
         assert diff.within(engine), (quantity, f, s, diff)
-        if (f, s) in shared:
-            assert engine == 0
-        else:
-            assert engine != 0 and diff.rejects(0, at=engine), (quantity, f, s, diff)
+        if engine != 0:
+            assert (f, s) not in shared and diff.rejects(0, at=engine), (quantity, f, s, diff)
+            moved.add(s)
+    assert moved == {"v.weight"}
 
 
 def test_starved_value_slice_moves_the_stream_less_than_the_separate_one(float64):

@@ -88,9 +88,11 @@ NORMALIZED_EXPERTS = [("starved", (*EXPERTS, ROUTER)), *ROUTED_GAUGES, *QK_NORM_
 EXPECTED = {
     "hf_llama": LLAMA_GAUGES,
     "hf_vit": [VIT_DEAD, *VIT_GAUGES],
-    # the fixed 1/sqrt(head dim) of a growing head carried by k_proj (`rescaling.placements`; derived: 1/head dim)
+    # the fixed 1/sqrt(head dim) of a growing head carried by q_proj and k_proj, n^(-1/4) each as by the fused qkv
+    # below (`rescaling.placements`; derived: 1/head dim; their exchange split equally)
     "hf_vit_fixed_heads": [VIT_DEAD, ("vanishing", tuple(VIT_LAYER + f"attention.{p}_proj.weight" for p in "kq")),
-                           *VIT_GAUGES[:2], ("gauge", (VIT_LAYER + "attention.k_proj.weight",)), VIT_GAUGES[2]],
+                           *VIT_GAUGES[:2], ("gauge", tuple(VIT_LAYER + f"attention.{p}" for p in (
+                               "k_proj.weight", "q_proj.bias", "q_proj.weight"))), VIT_GAUGES[2]],
     "timm_vit": [TIMM_DEAD, *TIMM_GAUGES],
     # the same carried by the fused qkv (q and k by n^(-1/4) each) and, for v, by proj
     "timm_vit_fixed_heads": [TIMM_DEAD, ("vanishing", ("model.blocks.0.attn.qkv.weight",)), TIMM_GAUGES[0],

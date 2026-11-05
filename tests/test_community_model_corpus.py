@@ -308,28 +308,33 @@ LAYER_DROP = ("the forward branches on a random draw (e.g. LayerDrop: `if torch.
               "with the branch off, e.g. in eval mode, or write it without Python control flow)")
 
 # gauges (`rescaling.gauges`): Llama's final norm against the head, and its block's six rescalings with the embedding;
-# a placement (`rescaling.placements`): the growing head's fixed 1/sqrt(head dim), carried by k_proj
+# a placement (`rescaling.placements`): the growing head's fixed 1/sqrt(head dim), carried by q_proj and k_proj
 ROPE_LINT = ("unchecked", "vanishing", "gauge", "gauge", "gauge")    # the rope tables are buffers a trace does not keep
-# theory: the fixed n^-1/2 against the derived n^-1 (a growing head dim) is a rescaling of k only
-ROPE_PLACED = (("model.model.layers.0.self_attn.k_proj.weight",),)
+# theory: the fixed n^-1/2 against the derived n^-1 (a growing head dim) is a rescaling of q and k, n^(-1/4) each
+# (their exchange split equally)
+ROPE_PLACED = (tuple(f"model.model.layers.0.self_attn.{p}_proj.weight" for p in "kq"),)
 # two bias tables with unread buckets (tied embeddings are read); a placement: the unscaled scores and the tied head's
 # multipliers, carried by the k maps and the decoder's final norm
 T5_LINT = ("dead", "dead", "vanishing", "gauge", "gauge")
-# theory: T5 leaves the scores unscaled (1 against the derived n^-1) in all three attentions, so each k carries it, and
+# theory: T5 leaves the scores unscaled (1 against the derived n^-1) in all three attentions: each self-attention's q
+# and k carry half (their exchange split equally), the cross-attention's k (its q at another depth) all of it, and
 # the tied head's multiplier (derived n^-1 on the decoder's final norm) is carried by that norm
-T5_PLACED = ((*(f"model.decoder.block.0.layer.{layer}.{attention}.k.weight"
-                for layer, attention in ((0, "SelfAttention"), (1, "EncDecAttention"))),
-              "model.decoder.final_layer_norm.weight", "model.encoder.block.0.layer.0.SelfAttention.k.weight"),)
+T5_PLACED = ((*(f"model.decoder.block.0.layer.0.SelfAttention.{p}.weight" for p in "kq"),
+              "model.decoder.block.0.layer.1.EncDecAttention.k.weight", "model.decoder.final_layer_norm.weight",
+              *(f"model.encoder.block.0.layer.0.SelfAttention.{p}.weight" for p in "kq")),)
 # fixed position table (tied proj_out is read); gauges: the decoder's stream, each fc1 against its norm, the encoder's
 # attention; placements: the decoder's scores and tied head (its final norm carries the head's n^-1), the encoder's
 # scores
 WHISPER_LINT = ("unchecked", "vanishing", "vanishing", "vanishing", *("gauge",) * 6)
-# theory: Whisper's fixed n^-1/2 on q (derived 1) and unscaled scores (derived n^-1) rescale the k maps; the decoder's
-# also moves the tied head, carried by the decoder's final norm (weight and bias), the encoder's only its k
+# theory: Whisper's fixed n^-1/2 on q (derived 1) and unscaled scores (derived n^-1) rescale each self-attention's q
+# (weight and bias) and k, half each (their exchange split equally), and the cross-attention's k; the decoder's also
+# moves the tied head, carried by the decoder's final norm (weight and bias)
 WHISPER_PLACED = (("model.model.decoder.layer_norm.bias", "model.model.decoder.layer_norm.weight",
                    "model.model.decoder.layers.0.encoder_attn.k_proj.weight",
-                   "model.model.decoder.layers.0.self_attn.k_proj.weight"),
-                  ("model.model.encoder.layers.0.self_attn.k_proj.weight",))
+                   *(f"model.model.decoder.layers.0.self_attn.{p}" for p in ("k_proj.weight", "q_proj.bias",
+                                                                              "q_proj.weight"))),
+                  tuple(f"model.model.encoder.layers.0.self_attn.{p}" for p in ("k_proj.weight", "q_proj.bias",
+                                                                               "q_proj.weight")))
 # two unstacked layers: the final norm against the head, the stream's writers, per layer the router and gate_up_proj
 # against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each projection's scale and trade their gains
 MIXTRAL_LINT, QWEN3_MOE_LINT = ("gauge",) * 4, ("gauge",) * 10     # no fixed multiplier: no placement

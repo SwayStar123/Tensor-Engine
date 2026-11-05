@@ -16,6 +16,7 @@ can be declared *free* with ``graph.scale(x)``; the engine then derives them.
 from __future__ import annotations
 
 import copy
+import itertools
 import math
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -574,11 +575,16 @@ class Graph:
         return {op.param.name for op in self.ops if op.param is not None and op.value_mapped}
 
     def canonical_ops(self) -> list[Op]:
-        """The ops in a topological order fixed by structure, not insertion: by depth (longest path from the graph's
-        inputs); at equal depth (no op upstream of another) the one whose scale more regime reads need first, then the
-        one read more (`_scale_reads`), so a scale a read would vanish without, or read twice, is not sacrificed to a
-        sibling; then by a post-order walk from the loss, then returned, then unread tensors (by name) through each
-        op's operands in order."""
+        """`canonical_classes`, flattened."""
+        return [op for level in self.canonical_classes() for tied in level for op in tied]
+
+    def canonical_classes(self) -> list[list[list[Op]]]:
+        """The ops in a topological order fixed by structure, not insertion, grouped by depth (longest path from the
+        graph's inputs), then within a depth (no op upstream of another) by a structural key: the one whose scale more
+        regime reads need first, then the one read more (`_scale_reads`), so a scale a read would vanish without, or
+        read twice, is not sacrificed to a sibling. Ops sharing a key (a tie class) are ordered by a post-order walk
+        from the loss, then returned, then unread tensors (deepest first, then the graph's order) through each op's
+        operands in order: a spelling, which `solve._order_choices` checks decides nothing."""
         depth: dict[int, int] = {}
         for op in self.ops:
             depth[id(op)] = 1 + max((depth[id(t.producer)] for t in op.inputs if t.producer is not None), default=0)
@@ -590,7 +596,8 @@ class Graph:
         found = {id(op): reads[id(op.output)] if op.param is None else shared[op.param.name] for op in self.ops}
         count = {key: (sum(regime for *_, regime in found[key]), len(found[key])) for key in found}
         read = {id(t) for op in self.ops for t in op.inputs}
-        unread = sorted((op.output for op in self.ops if id(op.output) not in read), key=lambda t: t.name)
+        unread = sorted((op.output for op in self.ops if id(op.output) not in read),
+                        key=lambda t: -depth[id(t.producer)])
         walk: dict[int, int] = {}
         for root in (*self.loss_inputs, *self.return_inputs, *unread):
             todo = [(root, False)]
@@ -604,7 +611,10 @@ class Graph:
                     continue
                 todo.append((t, True))
                 todo.extend((x, False) for x in reversed(op.inputs))
-        return sorted(self.ops, key=lambda op: (depth[id(op)], -count[id(op)][0], -count[id(op)][1], walk[id(op)]))
+        key = {id(op): (depth[id(op)], -count[id(op)][0], -count[id(op)][1]) for op in self.ops}
+        ordered = sorted(self.ops, key=lambda op: (key[id(op)], walk[id(op)]))
+        return [[list(tied) for _, tied in itertools.groupby(level, key=lambda op: key[id(op)])]
+                for _, level in itertools.groupby(ordered, key=lambda op: depth[id(op)])]
 
     def _scale_reads(self) -> dict[int, frozenset]:
         """By tensor id, the reads of its scale, each (op id, operand, is a regime read): the operands its rule set

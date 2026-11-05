@@ -104,13 +104,14 @@ def test_bilinear_score_and_value_output_gauges():
 
 
 def test_a_fixed_score_multiplier_adds_only_its_placement():
-    """q . k at multiplier 1 (derived: 1/head dim): the same loss gauges, and one more finding, the placement W_k
-    carries (`rescaling.placements`)."""
+    """q . k at multiplier 1 (derived: 1/head dim): the same loss gauges, and one more finding, the placement W_q and
+    W_k carry, half each (their exchange split equally; `rescaling.placements`)."""
     derived = {(f.params, f.reason) for f in gauges(attention())}
     found = gauges(attention(scale=ONE))
     extra = [f for f in found if (f.params, f.reason) not in derived]
-    assert len(found) == len(derived) + 1 and [f.params for f in extra] == [("W_k",)]
-    assert extra[0].reason.startswith("fixed multipliers 'scores' = 1 (derived n^-1) carried by W_k by n^-1")
+    assert len(found) == len(derived) + 1 and [f.params for f in extra] == [("W_k", "W_q")]
+    assert extra[0].reason.startswith("fixed multipliers 'scores' = 1 (derived n^-1) carried by W_q by n^(-1/2), W_k "
+                                      "by n^(-1/2)")
 
 
 def test_a_nonhomogeneous_query_or_hypersphere_breaks_the_score_gauge():
