@@ -2554,7 +2554,7 @@ class _Builder:
     # ----- helpers ------------------------------------------------------------------------------
     def exponents(self, values) -> dict[str, Fraction]:
         """Exponent along each axis from a quantity's value in each build (base first): read from the axis's pair and
-        checked at its third build (integers up to one rounding, `_rounds_power_law`; scalars up to `rounding`)."""
+        checked at its third build (integers up to one rounding, `_rounds_power_law`; scalars exactly, or as an exact power of a `rounded_extents` integer)."""
         base, out = values[0], {}
         for k, (axis, values_along) in enumerate(self.axes.items()):
             pair, third = values[1 + k], values[self.third_builds[axis]]
@@ -2571,9 +2571,10 @@ class _Builder:
             triple = (base, pair, third)
             if all(isinstance(v, numbers.Integral) for v in triple):
                 fits = _rounds_power_law(triple, values_along, exponent)
-            else:                          # a power of a rounded extent moves by its rounding to that power
-                off = abs(math.log(third / base) - float(exponent) * math.log(third_ratio))
-                fits = off <= abs(float(exponent)) * self.rounding[axis] + 1e-6
+            else:                          # or c * v**p of a rounded extent v, p read from the two pairs
+                fits = math.isclose(third_ratio ** float(exponent), third / base, rel_tol=1e-6) or any(
+                    math.isclose((v[2] / v[0]) ** (math.log(pair / base) / math.log(v[1] / v[0])), third / base,
+                                 rel_tol=1e-6) for v in self.rounded_extents[axis])
             if not fits:                   # the pair reads a power law the third build is off
                 raise FrontendError(f"{self.current_node}: values {triple} at {axis} = {values_along} are not one "
                                     f"power law: the pair reads {axis}^{exponent}, which the third build does not "
@@ -2583,25 +2584,25 @@ class _Builder:
         return out
 
     @functools.cached_property
-    def rounding(self) -> dict[str, float]:
-        """Per axis, the largest |log| offset of a traced integer extent's third build from its pair's power law, per
-        unit of its exponent: a scalar ``c * v**p`` of such an extent ``v`` is off its own law by ``|p f|`` times it."""
+    def rounded_extents(self) -> dict[str, set[tuple[int, int, int]]]:
+        """Per axis, the traced integer extents (base, pair, third) that are one rounding of a power law but not an
+        exact one: the integers a scalar the third build reads as off its law may be a power of."""
         out = {}
         for k, (axis, values_along) in enumerate(self.axes.items()):
-            third_ratio = values_along[2] / values_along[0]
             builds = (self.records[0], self.records[1 + k], self.records[self.third_builds[axis]])
-            offs = [0.0]
+            out[axis] = set()
             for name, tensor in builds[0].items():
                 if not isinstance(tensor, torch.Tensor) or not all(isinstance(b.get(name), torch.Tensor)
                                                                      and b[name].dim() == tensor.dim() for b in builds):
                     continue
-                for base, pair, third in zip(*(b[name].shape for b in builds)):
-                    if pair == base or 0 in (base, pair, third):
+                for triple in zip(*(b[name].shape for b in builds)):
+                    base, pair, third = triple
+                    if pair == base or 0 in triple:
                         continue
                     f = _exponent_reading(pair / base, values_along[1] / values_along[0])
-                    if f and _rounds_power_law((base, pair, third), values_along, f):
-                        offs.append(abs(math.log(third / base) - float(f) * math.log(third_ratio)) / abs(float(f)))
-            out[axis] = max(offs)
+                    exact = math.isclose((values_along[2] / values_along[0]) ** float(f), third / base, rel_tol=1e-6)
+                    if not exact and _rounds_power_law(triple, values_along, f):
+                        out[axis].add(triple)
         return out
 
     def dim(self, *sizes: int) -> Dim:
