@@ -18,7 +18,8 @@ from __future__ import annotations
 import copy
 import itertools
 import math
-from dataclasses import dataclass, field, replace
+import weakref
+from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from typing import Any, Union
 
@@ -317,6 +318,9 @@ def along_scale(m: Mono, rates: dict[str, Fraction], axis: str = "t") -> Mono:
     return Mono.of(**{axis: m.at(rates)})
 
 
+_CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `Graph.canonical_classes`)
+
+
 class Graph:
     """The IR: dims, parameters, tensors and ops. The op builders (``graph.linear(...)``, ``graph.norm(...)``, ...)
     are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq`` and
@@ -579,12 +583,24 @@ class Graph:
         return [op for level in self.canonical_classes() for tied in level for op in tied]
 
     def canonical_classes(self) -> list[list[list[Op]]]:
-        """The ops in a topological order fixed by structure, not insertion, grouped by depth (longest path from the
-        graph's inputs), then within a depth (no op upstream of another) by a structural key: the one whose scale more
-        regime reads need first, then the one read more (`_scale_reads`), so a scale a read would vanish without, or
-        read twice, is not sacrificed to a sibling. Ops sharing a key (a tie class) are ordered by a post-order walk
-        from the loss, then returned, then unread tensors (deepest first, then the graph's order) through each op's
-        operands in order: a spelling, which `solve._order_choices` checks decides nothing."""
+        """The ops in a topological order, grouped by depth (longest path from the graph's inputs), then within a depth
+        (no op upstream of another) by a structural key: the one whose scale more regime reads need first, then the one
+        read more (`_scale_reads`), so a scale a read would vanish without, or read twice, is not sacrificed to a
+        sibling. Ops sharing a key (a tie class) are ordered by a post-order walk from the loss, then returned, then
+        unread tensors (deepest first, then the graph's insertion order) through each op's operands in order: a
+        spelling, which `solve._order_choices` checks decides nothing. Cached on the graph's whole content (ops, their
+        wiring, names, attributes and pair counts, the loss and returned tensors): ops are mutated in place."""
+        key = (tuple((id(op), op.kind, op.output.name, tuple(id(t) for t in op.inputs),
+                      None if op.param is None else op.param.name, repr(op.attrs), repr(op.own_pairs))
+                     for op in self.ops),
+               tuple(map(id, self.loss_inputs)), tuple(map(id, self.return_inputs)))
+        cached = _CANONICAL.get(self)
+        if cached is None or cached[0] != key:
+            cached = _CANONICAL[self] = key, self._classes()
+        return [[list(tied) for tied in level] for level in cached[1]]
+
+    def _classes(self) -> list[list[list[Op]]]:
+        """`canonical_classes`, computed."""
         depth: dict[int, int] = {}
         for op in self.ops:
             depth[id(op)] = 1 + max((depth[id(t.producer)] for t in op.inputs if t.producer is not None), default=0)
@@ -615,6 +631,37 @@ class Graph:
         ordered = sorted(self.ops, key=lambda op: (key[id(op)], walk[id(op)]))
         return [[list(tied) for _, tied in itertools.groupby(level, key=lambda op: key[id(op)])]
                 for _, level in itertools.groupby(ordered, key=lambda op: depth[id(op)])]
+
+    def automorphic(self, mapping: dict[str, str]) -> bool:
+        """Whether renaming the parameters by ``mapping`` (a permutation of some of them; the rest fixed) maps the
+        graph onto itself: an op bijection preserving kinds, attributes, parameter declarations and wiring, up to the
+        operands an op's rules read alike (`Primitive.exchangeable_inputs`), that fixes the graph's inputs, its loss,
+        returned and unit-scale tensors and its depth-tied parameters."""
+        from .primitives import of
+        if any(any(getattr(self.params[a], f.name) != getattr(self.params[b], f.name) for f in fields(Param)
+                   if f.name != "name") for a, b in mapping.items()):
+            return False
+        if {mapping.get(name, name) for name in self.depth_tied} != self.depth_tied:
+            return False
+        image = {id(t): t for t in self.tensors.values() if t.producer is None}
+        free = list(self.ops)
+        for op in self.ops:
+            inputs = [image[id(t)] for t in op.inputs]
+            name = None if op.param is None else mapping.get(op.param.name, op.param.name)
+            slots = of(op).exchangeable_inputs(op)
+
+            def wired(other: Op) -> bool:
+                fixed = [i for i in range(len(inputs)) if i not in slots]
+                return (len(other.inputs) == len(inputs) and all(other.inputs[i] is inputs[i] for i in fixed)
+                        and sorted(id(other.inputs[i]) for i in slots) == sorted(id(inputs[i]) for i in slots))
+            match = next((o for o in free if o.kind == op.kind and o.attrs == op.attrs
+                          and (o.param.name if o.param is not None else None) == name and wired(o)), None)
+            if match is None:
+                return False
+            free.remove(match)
+            image[id(op.output)] = match.output
+        return all(sorted(id(image[id(t)]) for t in ends) == sorted(id(t) for t in ends)
+                   for ends in (self.loss_inputs, self.return_inputs, self.unit_tensors))
 
     def _scale_reads(self) -> dict[int, frozenset]:
         """By tensor id, the reads of its scale, each (op id, operand, is a regime read): the operands its rule set

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import product
 from math import gcd, lcm, prod
-from typing import Callable, Iterable, Mapping
+from typing import Iterable, Mapping
 
 from .assumptions import ParamIssue, Stated
 from .exponents import ONE, Mono
@@ -85,16 +85,34 @@ def gauges(graph: Graph, optimizer, ignored: Iterable[str] = ()) -> list[Gauge]:
     return sorted(found, key=lambda g: g.params)
 
 
-def exact(graph: Graph) -> Callable[[Mapping[str, Mono]], bool]:
-    """The test whether rescaling each parameter by its ``moved`` scale leaves the loss exactly invariant along every
-    axis: in the span of the gauge directions, fixed-radius manifolds aside (the derivation's LP does not see them)."""
-    names, constraints, _, _ = _sweep(graph, None)
-    reduced, projected_out = _projected(graph, names, constraints, ())
+@dataclass(frozen=True)
+class Rescalings:
+    """The loss's exact rescalings of ``graph`` (`gauges`' span, fixed-radius manifolds aside: the derivation's LP does
+    not see them), to test a move of each parameter by its scale (``moved``)."""
+    names: list
+    reduced: list[list[Fraction]]
+    projected_out: set[str]
+    stream_forms: list[Form]
 
-    def test(moved: Mapping[str, Mono]) -> bool:
-        return all(_spanned(reduced, [Fraction(0) if p in projected_out else moved.get(p, ONE).get(axis)
-                                      for p in names]) for axis in {axis for m in moved.values() for axis in m.axes})
-    return test
+    @staticmethod
+    def of(graph: Graph) -> "Rescalings":
+        names, constraints, forms, _ = _sweep(graph, None)
+        reduced, projected_out = _projected(graph, names, constraints, ())
+        return Rescalings(names, reduced, projected_out, [forms[b.stream.name] for b in blocks(graph).values()])
+
+    def exact(self, moved: Mapping[str, Mono]) -> bool:
+        """Whether the move leaves the loss exactly invariant along every axis."""
+        return all(_spanned(self.reduced, [Fraction(0) if p in self.projected_out else moved.get(p, ONE).get(axis)
+                                           for p in self.names]) for axis in _axes(moved))
+
+    def moves_stream(self, moved: Mapping[str, Mono]) -> bool:
+        """Whether the move rescales a residual stream (a `STREAM` direction)."""
+        return any(_dot(form, {p: moved.get(p, ONE).get(axis) for p in form}) for form in self.stream_forms
+                   for axis in _axes(moved))
+
+
+def _axes(moved: Mapping[str, Mono]) -> set[str]:
+    return {axis for m in moved.values() for axis in m.axes}
 
 
 def _spanned(reduced: list[list[Fraction]], row: list[Fraction]) -> bool:

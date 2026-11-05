@@ -347,10 +347,20 @@ ASSUMPTION_DISPOSITIONS = {
                                    "saturation divisors and trained scales at the previous solve's value; the fixed "
                                    "point is self-consistent, not shown maximal or start-independent (todo P0.10 (b))"),
     "exchange midpoint": ("solver choice, exact — a tie class only the operand walk ranks, whose orders differ by an "
-                          "exact rescaling of the loss (`rescaling.exact`), is taken at the mean of their solutions "
+                          "exact rescaling of the loss (`rescaling.Rescalings.exact`), is taken at the mean of their "
+                          "solutions "
                           "(`solve._order_choices`): the gauge point no spelling picks"),
     "order selection": ("solver choice, stated, not derived — an order within a depth (operand walk or read counts) "
-                        "picks between points no rescaling of the loss relates (`solve._order_choices`)"),
+                        "picks between points no rescaling of the loss relates and no automorphism of the graph "
+                        "exchanges (`solve._order_choices`); stated on each rule it decides"),
+    "symmetric point": ("solver choice, structural — tied parameters an automorphism of the graph exchanges "
+                        "(`graph.Graph.automorphic`) but no rescaling relates take equal rules: the lexicographic "
+                        "maximum over "
+                        "the points the automorphism fixes (`solve._order_choices`)"),
+    "order choice unchecked": ("solver limit, not checked — whether an order within a depth decides the rules is not "
+                               "known (a probe's case split out of budget, or more orders than `solve.MAX_ORDERS`)"),
+    "exchange moves a stream": ("solver approximation, not proved — an exchange fixed at its midpoint rescales a "
+                                "residual stream, whose ordering and grown starts were decided at the order's point"),
     "broadcast gradient mean at " + PREFIX_MARK: ("loss/data statistic — a broadcast parameter's summed-gradient mean "
                                                   "the graph does not force (`provenance.broadcast_parameter_means`)"),
     "centred stationary response": "user declaration — the fixed-memory stationary response is centred (`sde.StationaryResponse.CENTRED`)",
