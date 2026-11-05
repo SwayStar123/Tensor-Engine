@@ -65,6 +65,22 @@ seeds trimmed where a mechanism is stated). At power-rule seeds
 two first-step gain predictions miss by 20-26% (Adam-mini batch 1 `W_out` 1.26, Adafactor batch 8 `W_h1` 1.20; se ≤
 0.02), which the old 3·se band hid; open (todo, generality audit item 2).
 
+## 2026-11-05 — The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence
+
+Task 71 added a law (m4: E (1/d) Σ x_j⁴ ≤ M N^(4ξ); gmix: Gaussian-scale-mixture entries, E_ρ v² ≤ T N^(2ξ) E_ρ v) and
+a sources component to the AbsInt certificate. (1) A first version carried q4 = E ms(x)², which bounds no single
+entry (x concentrated on one entry), so entrywise products, per-position norms and contract diagonals could not read
+it; the entry fourth moment m4 implies it (Jensen) and propagates as cheaply. (2) add's fourth moment: Minkowski in L⁴
+gives (M_a^¼ + M_b^¼)⁴, tight at a = b; the tempting (√Q_a + √Q_b)² for E ms(a+b)² is false (a = b: 16 Q vs 4 Q).
+With it the composed witness's propagated tanh lower constant is 1/11258 (8(Q_a + Q_b): 1/37016; hand proof
+1/1304). (3) Three queued upper bounds "by convexity, any law" (attend_coherent, pool_fixed_block, depth_read_convex:
+hi = max_k hi_k) are false when the weights depend on the values: X, Y iid uniform on {0, √2}, p the indicator of
+the larger, E (pX + (1−p)Y)² = 3/2 > 1; Jensen gives Σ_k hi_k for any law, max_k under a.s. bounds. (4) The engine's
+lineage is a correlation record, not dependence: a linear output's lineage is its weight plus its input's norm, a
+zero-init writer is named by the updates it builds. So it cannot generate measurable sources; on the derivation grid
+every lineage source is in the Lean sources but for zero-init writers (`tests/test_absint_deps.py`). (5) Positions are
+implicit in the IR, so position_reduce's orthogonality still rests on INDEPENDENT_POSITIONS.
+
 ## 2026-11-04 — The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share
 
 The abstract interpreter (task 70) reads each tensor's change certificate as a bound on that executed tensor. Two
