@@ -1021,7 +1021,9 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
     2. **Conformance on the user's module.** Done parts in `docs/done.md`; SDPA dropout's and `nn.MultiheadAttention`'s
        internals stay unobservable. Gate 1a.1 fails on DeepSeek (findings 2026-10-30). Open:
-       - those counts predate trains 5b-9 (mean loss, eps / T): re-run `coord.py`'s conformance call on both models;
+       - re-measured at train 10 (`coord.conformance_failures`, 3 seeds): Llama 0, DeepSeek 273 beyond 0.4 (width grad
+         133, delta 41, param 38; depth grad 37, param 18; experts param 6), #49's clusters; one of the two reasons
+         DeepSeek is not release-ready (task 38 fixes them at their roots);
        - the gate compares step-0 gradients with the training reading (153 misses pass under the init reading):
          whether 1a.1 should check gradients at the init reading is the user's decision;
        - mHC: copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0 while the measured one is second order
@@ -1614,11 +1616,11 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
     - Open (user, 2026-11-04: recorded, nothing changed): (i) the 3-seed pilot's spread reads low, so the true power
       is below 0.95 in about half of pilots; fix: a larger pilot or an upper confidence bound; (ii) power is per row,
       not joint (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
-    - Open, needs the user: DeepSeek's enc.stream / dec.stream change rows are undetermined (Engine, μP), so 1a.1
-      fails DeepSeek as registered. The hc mixers' crossovers sit tied in a stream's grown channel (a gain-1 fixed
-      point, where the raised probe diverges, ~200 probe-steps per sweep), so their coefficient and law are not
-      derived. Missing piece: that coefficient, e.g. from the fixed point's closed form. Choice: gate those rows
-      one-sided above with no low-side law, or derive it.
+    - DeepSeek is not release-ready for two reasons: (i) its enc.stream / dec.stream change rows are undetermined
+      (Engine, μP), so the pilot supports no count and 1a.1 fails: the hc mixers' crossovers sit tied in a stream's
+      grown channel (a gain-1 fixed point, where the raised probe diverges, ~200 probe-steps per sweep), so their
+      coefficient and law are not derived. Decided (user, 2026-11-05): derive the coefficient from the fixed point's
+      closed form, in a dedicated task right after train 10. (ii) module conformance, 273 checks (P0.10.2; task 38).
     - Also open: the joint law omits the cross terms of crossovers acting multiplicatively (stated, `coord.low_side`);
       gradient rules' claim readings are not recorded as crossovers; `BaseCount` matches a claim argument by name and
       exponent.
