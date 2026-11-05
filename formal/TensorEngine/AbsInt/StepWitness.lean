@@ -231,7 +231,7 @@ theorem absint_step_witness (asm : String → Prop) :
     refine ⟨_, linear_step_kindSound witnessConsts witnessConsts true, 0, _, _, _, _, "W_h1", _, "independent", none,
       Mlp2.width (1 / 2), Mlp2.width (1 / 2), fun _ => 1, fun N => N ^ (-1 : ℝ),
       fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), true, rfl, hlin.1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hug, hpg,
-      rfl,
+      rfl, rfl,
       rfl, rfl, one_pos, one_pos, one_pos,
       fun N _ => gaussian_indepRows _ (fun N i l => (⌈N⌉₊ + (i * ⌈N⌉₊ + l), 0))
         fun i l l' h => Fin.ext (by simpa using h), hgu.ge, fun _ => hgu, fun N hN _ => ?_⟩
@@ -335,7 +335,7 @@ theorem alignedNode_pre (asm : String → Prop) :
       simp [sq_abs, integral_sq_gaussianReal_zero]
   refine ⟨0, _, _, _, _, "W_h1", _, "aligned", none, Mlp2.width 1, Mlp2.width (1 / 2), fun _ => 1,
     fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), 3, true, rfl, hlin.1, rfl, rfl, rfl, rfl, rfl, rfl, by simp [stepDecl],
-    rfl, rfl, alignedNode_updateGains, alignedNode_propagationGain, rfl, rfl, rfl,
+    rfl, rfl, alignedNode_updateGains, alignedNode_propagationGain, rfl, rfl, rfl, rfl,
     by rw [alignedNode_fan, val_wwidth, Rat.cast_one],
     fun _ => ⟨by rw [alignedNode_fan, val_wwidth, Rat.cast_one], one_pos, one_pos, one_pos, one_pos⟩, fun N hN _ => ?_⟩
   have hN' : 0 < N := by linarith

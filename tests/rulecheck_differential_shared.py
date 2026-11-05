@@ -64,7 +64,7 @@ from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primit
                            solve)
 from tensor_engine.exponents import Envelope, exact_key
 from tensor_engine.assumptions import USES_RANK, BroadcastMean
-from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
+from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
 from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import Dim, Reduction, _TensorSource, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
@@ -304,7 +304,8 @@ def growing_sink_softmax_graph(*, zero_init: bool = False) -> Graph:
     return g
 
 
-def route_graph(*, normalize: bool = True, softmax: bool = False) -> Graph:
+def route_graph(*, normalize: bool = True, softmax: bool = False, values_act: bool = False) -> Graph:
+    """``values_act``: the values an activation of the members' matrix use (not member-private values)."""
     g = Graph()
     members = g.dim("members", base_size=1, experts=1)
     top = Mono.of(experts=Fraction(1, 2))
@@ -314,8 +315,24 @@ def route_graph(*, normalize: bool = True, softmax: bool = False) -> Graph:
     if softmax:         # router probabilities over the members
         scores = g.feature_softmax(scores, members, "probs")
     values = g.linear(source, (members, hidden), "W_values")
+    if values_act:
+        values = g.act(values, "silu", "values")
     routed = g.route(scores, values, members, top, "routed", normalize=normalize, top_base_size=1,
                      scale=Mono.of(experts=Fraction(-1, 3)))
+    g.loss(g.linear(routed, g.dim("classes"), "W_out"))
+    return g
+
+
+def private_route_graph() -> Graph:
+    """A route over a member-private input: grouped up -> act -> grouped down (``private_input`` on the down use)."""
+    g = Graph()
+    members = g.dim("members", base_size=1, experts=1)
+    hidden, out = g.dim("hidden", width=1), g.dim("out", width=1)
+    source = g.input("source", g.dim("in", width=1), encoding="dense")
+    scores = g.linear(source, members, "W_scores")
+    up = g.act(g.grouped(source, members, hidden, "W_up"), "silu", "up")
+    routed = g.route(scores, g.grouped(up, members, out, "W_down"), members, Mono.of(experts=Fraction(1, 2)), "routed",
+                     top_base_size=1)
     g.loss(g.linear(routed, g.dim("classes"), "W_out"))
     return g
 
@@ -386,6 +403,8 @@ GRAPHS = {
     "frontier_gated_broadcast": lambda: M.gated_residual(broadcast=True),
     "frontier_route": route_graph,
     "frontier_route_unnormalized": lambda: route_graph(normalize=False),
+    "frontier_route_act_values": lambda: route_graph(values_act=True),
+    "frontier_route_private": private_route_graph,
     "frontier_feature_softmax": lambda: route_graph(normalize=False, softmax=True),
     "frontier_score_bias": score_bias_graph,
     "frontier_score_bias_shared": shared_score_bias_graph,
@@ -461,7 +480,8 @@ FULL = {*FULL_ASSUMPTIONS, "structural", "dropout_mlp", "dropout_stack", "two_he
         "frontier_grouped", "frontier_grouped_routed", "frontier_grouped_routed_zero",
         "frontier_shortconv_growing", "frontier_shortconv_growing_zero", "frontier_sink_softmax_growing_random",
         "frontier_route", "frontier_route_unnormalized", "frontier_sinkhorn"}
-SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
+# only these optimizers (the hourglass alone takes ~3 s per derivation; the MoE blocks' attribute corpora outgrow 15 GB)
+SLOW = {"hdit": ("adam", "hyperp"), "moe": ("adam",), "moe_unnormalized": ("adam",)}
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
 
@@ -551,6 +571,8 @@ def _op_fields(op) -> dict:
          # defined for an op with a transform (`vocabulary._inserts_constant`)
          "inserts_constant": "1" if "transform" in at and inserts_constant(at["transform"]) else "0",
          "normalize": "1" if at.get("normalize") else "0",
+         "member_values": "1" if at.get("member_values") else "0",
+         "private_input": "1" if at.get("private_input") else "0",
          "same": "1" if len(op.inputs) >= 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]),
          "infeat": _l([t.dims[-1].size if t.dims else None for t in op.inputs]), "outsize": _m(op.output.size),
@@ -1648,7 +1670,6 @@ def test_comparison_sees_the_tied_and_copy_sum_readings(monkeypatch):
     with monkeypatch.context() as m:
         m.setitem(vocabulary.FLAGS, "copy_common", lambda env: True)            # every sum read as having a common part
         assert _mismatches(queries())
-    from tensor_engine.primitives import residual
     with monkeypatch.context() as m:
         m.setattr(rules, "stream_depth_tied", lambda op, a: False)               # every stream read as untied
         assert _mismatches(queries())
@@ -2267,7 +2288,7 @@ def test_shortconv_growing_kernel_isolates_each_delta_contribution(contribution,
     assert not _mismatches(queries)
 
     original = claims.SHORTCONV_WINDOW
-    without_kernel = replace(original, terms=tuple(
+    without_kernel = replace(original, counts=tuple(c for c in original.counts if c != "taps"), terms=tuple(
         tuple((name, coefficient) for name, coefficient in term if name != "taps") for term in original.terms))
     patch_everywhere(monkeypatch, "SHORTCONV_WINDOW", original, without_kernel)
     assert _mismatches(_direct_query(graph, "shortconv", "delta", xs, dxs=dxs, p=scales,
@@ -2836,6 +2857,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     reads = {kind: set() for kind in MODELLED_KINDS}
     values = {
         "per": ("coordinate", "example"), "normalized": (False, True), "normalize": (False, True),
+        "member_values": (False, True), "private_input": (False, True),
         "fn": ("identity", "sigmoid"), "norm_kind": ("rms", "l2"),
         "batched": (False, True), "transpose": (False, True), "erase": (False, True),
         "transform": (("pad", (1, 1), 0), ("pad", (1, 1), 0.25)),      # no constant / a nonzero constant written

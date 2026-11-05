@@ -216,6 +216,11 @@ before they are relied on.
 **Established** (Lean proof, conformance tests, or 3 seeds):
 - A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
   (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes).
+- A routed matrix use's members' own changes add as √k (member-private input), not aligned; at init the weights' change
+  splits along the output gradient (aligned, D^-1/2) and off it (√k), a crossover near k ~ D (2026-10-31); its
+  centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
+- A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
+  or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
@@ -440,6 +445,8 @@ before they are relied on.
 - **Strengthen wave 1's weak results:** HDEPTH for gradient-based training, the attention witnesses, the coefficient
   certificates (T13, T14).
 - **The LoRA radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups** (todo P2.17a-b).
+- **Muon's routed weights' factor:** a small base's routed change stays above the rule beyond both stated
+  finite-size factors (2026-10-31).
 - **Positions and batch:** the noise count per token along width and depth, and positions grown with the batch on a
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
 - **Duration exponent:** the tuned cosine-to-0 peak lr falls as T^-0.36 (width 128, T 1k-16k, 2 seeds)
@@ -460,9 +467,14 @@ before they are relied on.
 - [Task 72: the local AbsInt obligations, five corrected and one framework gap](findings_log.md#2026-11-05--task-72-the-local-absint-obligations-five-corrected-and-one-framework-gap)
 - [The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence](findings_log.md#2026-11-05--the-absint-law-and-sources-components-entry-fourth-moments-false-convexity-bounds-and-lineage-is-not-dependence)
 - [The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share](findings_log.md#2026-11-04--the-composition-theorems-per-tensor-reading-depth_stacks-and-depth_pushs-change-rules-certify-the-read-share)
+- [A crossover's direction is derived: P_eff's raises the rows reading it, and the gate's premise was wrong](findings_log.md#2026-11-04--a-crossovers-direction-is-derived-p_effs-raises-the-rows-reading-it-and-the-gates-premise-was-wrong)
+- [The selected-mean centering's rise was overstated: one factor per part, not one per degree](findings_log.md#2026-11-04--the-selected-mean-centerings-rise-was-overstated-one-factor-per-part-not-one-per-degree)
+- [The MoE block's routed change along experts sits above the engine under Adam, below P_eff's crossover](findings_log.md#2026-11-04--the-moe-blocks-routed-change-along-experts-sits-above-the-engine-under-adam-below-p_effs-crossover)
+- [A raw softmax top-k's routed change along experts is not selection switching](findings_log.md#2026-11-04--a-raw-softmax-top-ks-routed-change-along-experts-is-not-selection-switching)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
 - [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)
 - [The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds](findings_log.md#2026-11-04--the-particle-noise-tests-power-on-the-dropout-residue-is-10-of-60-under-the-hashed-replica-seeds)
+- [Adam's finite-width terms explain gate 1a.1's logit-change slope](findings_log.md#2026-11-03--adams-finite-width-terms-explain-gate-1a1s-logit-change-slope)
 - [Attention-mask zero parts not consistent with zero: W_v's between-sequence part at i.i.d. targets](findings_log.md#2026-11-03--attention-mask-zero-parts-not-consistent-with-zero-w_vs-between-sequence-part-at-iid-targets)
 - [Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds)
 - [A tied head's own-row term is derived; its coherent exponent holds only once d ≳ V](findings_log.md#2026-11-03--a-tied-heads-own-row-term-is-derived-its-coherent-exponent-holds-only-once-d--v)
@@ -483,6 +495,7 @@ before they are relied on.
 - [The lexicographic maximum does not transfer to the shipped lr](findings_log.md#2026-11-01--the-lexicographic-maximum-does-not-transfer-to-the-shipped-lr)
 - [Lean audit: unstated attainment premises, and HDEPTH assumed incoherent grown maps](findings_log.md#2026-11-01--lean-audit-unstated-attainment-premises-and-hdepth-assumed-incoherent-grown-maps)
 - [The width limit holds for all time on a basin, not at a duration-scaled lr](findings_log.md#2026-11-01--the-width-limit-holds-for-all-time-on-a-basin-not-at-a-duration-scaled-lr)
+- [Routed members' own changes add as sqrt k on a member-private input; the weights' change is D^-1/2 coherent at init](findings_log.md#2026-10-31--routed-members-own-changes-add-as-sqrt-k-on-a-member-private-input-the-weights-change-is-d-12-coherent-at-init)
 - [Writes identical in every block add coherently](findings_log.md#2026-10-31--writes-identical-in-every-block-add-coherently)
 - [HDiT merge / split: the inits couple the two widths; zero-init writes into a stream after a readout were capped by its init](findings_log.md#2026-10-31--hdit-merge--split-the-inits-couple-the-two-widths-zero-init-writes-into-a-stream-after-a-readout-were-capped-by-its-init)
 - [Proved finite-width rates certify the n^-1/2 exponent, not a usable width beyond the first layers](findings_log.md#2026-10-31--proved-finite-width-rates-certify-the-n-12-exponent-not-a-usable-width-beyond-the-first-layers)
@@ -497,6 +510,7 @@ before they are relied on.
 - [Hidden matrices are universal; vector-like parameters are not](findings_log.md#2026-10-31--hidden-matrices-are-universal-vector-like-parameters-are-not)
 - [Depth coherence on the joint ray: α = 1 upper-bound exponents hold for every history; α = ½ coherence stays bounded (κ ≤ 1.6) but untheorised](findings_log.md#2026-10-31--depth-coherence-on-the-joint-ray-α--1-upper-bound-exponents-hold-for-every-history-α--½-coherence-stays-bounded-κ--16-but-untheorised)
 - [The readout's coherent term can vanish for a monotone non-odd activation](findings_log.md#2026-10-31--the-readouts-coherent-term-can-vanish-for-a-monotone-non-odd-activation)
+- [Release-model conformance: Llama conforms, DeepSeek's misses are the step-0 reading and open mHC items](findings_log.md#2026-10-30--release-model-conformance-llama-conforms-deepseeks-misses-are-the-step-0-reading-and-open-mhc-items)
 - [A renormalised stream forgets its writes at rate c^2, not c](findings_log.md#2026-10-30--a-renormalised-stream-forgets-its-writes-at-rate-c2-not-c)
 - [lint's precision findings hold on executed low-precision training; the zero-init readout bias does not](findings_log.md#2026-10-30--lints-precision-findings-hold-on-executed-low-precision-training-the-zero-init-readout-bias-does-not)
 - [At a nonzero limit gradient the first Adam step has a limit even at ε = 0](findings_log.md#2026-10-30--at-a-nonzero-limit-gradient-the-first-adam-step-has-a-limit-even-at-ε--0)

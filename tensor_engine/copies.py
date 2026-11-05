@@ -133,18 +133,29 @@ def deviation_terms(op: Op, xs: list, devs: list, p: ParamScales | None, update,
     parts = [(None, devs, update if per_copy else None),
              (Channel.NOISE, none, p.sigma if per_copy and flow.per_copy[op.param.name] else None)]
     saved, terms = (ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted), []
+    # the change rule run on the deviations: its requirements are op's change rule's, its claim readings kept apart and
+    # counted as that rule's (`solve._crossovers`)
     try:
-        for noise, ins, deviation in parts:
-            if deviation is None and all(d is None for d in ins):
-                continue
-            assumptions = saved[0] if noise is None else rules.noise_assumptions(saved[0], noise)
-            ctx.assumptions, ctx.channel, ctx.deviation_axis = assumptions, Channel.DEVIATION, flow.axis
-            ctx.emitted = {c: [] for c in Channel}
-            q = None if p is None else ParamScales(p.sigma, deviation, p.grown)
-            terms += rules.delta(op, xs, ins, q, ctx) + ctx.emitted[Channel.DEVIATION]
+        with ctx.rule(op, "delta", kept_as=deviation_row(flow.axis)):
+            for noise, ins, deviation in parts:
+                if deviation is None and all(d is None for d in ins):
+                    continue
+                assumptions = saved[0] if noise is None else rules.noise_assumptions(saved[0], noise)
+                ctx.assumptions, ctx.channel, ctx.deviation_axis = assumptions, Channel.DEVIATION, flow.axis
+                ctx.emitted = {c: [] for c in Channel}
+                q = None if p is None else ParamScales(p.sigma, deviation, p.grown)
+                terms += rules.delta(op, xs, ins, q, ctx) + ctx.emitted[Channel.DEVIATION]
     finally:
         ctx.assumptions, ctx.channel, ctx.deviation_axis, ctx.emitted = saved
     return terms
+
+
+DEVIATION_ROW = "deviation@"
+
+
+def deviation_row(axis: str) -> str:
+    """The quantity a deviation run along copy axis ``axis`` keeps its claim readings under (`solve._crossovers`)."""
+    return DEVIATION_ROW + axis
 
 
 def deviation_of(op: Op, out_scale, xs: list, devs: list, p, update, ctx, flow: Flow):

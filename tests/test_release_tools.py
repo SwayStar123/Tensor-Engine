@@ -19,6 +19,7 @@ from experiments.release import (
 )
 from experiments.release.data import Order
 from experiments.release.train import digest, main as train_main
+from tests.release_fixtures import write_planted
 from tests.test_release_train import _tiny_config, _write_data
 
 pytestmark = pytest.mark.usefixtures("one_thread")    # tiny models: intra-op threads only add contention
@@ -193,6 +194,7 @@ def test_target_center_is_architecture_specific():
                 loss = (lr - optimum) ** 2
                 rows.append(
                     {
+                        "name": f"{arch}-{width}-{lr}",
                         "stage": "W",
                         "arch": arch,
                         "arm": "sp",
@@ -203,13 +205,14 @@ def test_target_center_is_architecture_specific():
                         "nonembedding_params": width * width,
                     }
                 )
-    assert sweep.target_sp_center(rows, "llama") > sweep.target_sp_center(
-        rows, "deepseek"
+    assert sweep.target_sp_center(rows, "llama", 2**20) > sweep.target_sp_center(
+        rows, "deepseek", 2**20
     )
 
 
 def test_extend_edge_and_seed_neighbours(tmp_path):
-    for i, lr in enumerate((-10, -9.5, -9)):
+    grid = sweep.half_grid(sweep.PROTOCOL["centres"]["llama"]["sp"], sweep.PROTOCOL["grid_points"]["W"])
+    for i, lr in enumerate(grid):
         d = tmp_path / str(i)
         d.mkdir()
         config = sweep.base_config("small", "W", "llama", "sp", 256, 8, lr, 1)
@@ -218,21 +221,16 @@ def test_extend_edge_and_seed_neighbours(tmp_path):
                 {
                     **config,
                     "config": config,
-                    "val_loss": lr + 11,
+                    "val_loss": lr - grid[0] + 1,
                 }
             )
         )
         (d / "config.json").write_text(json.dumps(config))
     extended = sweep.generate("small", "W", "extend", tmp_path)
-    assert [x["log2_lr"] for x in extended] == [-11, -10.5]
+    assert [x["log2_lr"] for x in extended] == [grid[0] - 1, grid[0] - 0.5]
     seeds = sweep.generate("small", "W", "seeds", tmp_path)
     assert {(x["seed"], x["log2_lr"]) for x in seeds} == {
-        (2, -10.5),
-        (2, -10),
-        (2, -9.5),
-        (3, -10.5),
-        (3, -10),
-        (3, -9.5),
+        (seed, grid[0] + offset) for seed in (2, 3) for offset in (-0.5, 0, 0.5)
     }
 
 
@@ -265,9 +263,26 @@ def test_identity_requires_embedded_fields_and_distinguishes_beta_control():
 
 def test_analysis_math_and_claim():
     assert analyze.parabola_optimum([-1, 0, 1], [4, 1, 2]) == pytest.approx(0.25)
+    for ys in ([1, 2, 3], [3, 2, 1], [4, 1, math.inf], [math.inf, 1, 2]):    # an edge minimum or a diverged neighbour
+        with pytest.raises(ValueError, match="lacks a finite interior minimum"):
+            analyze.parabola_optimum([-1, 0, 1], ys)
     assert analyze.drift_slope([2, 4, 8], [1, 1.5, 2]) == pytest.approx(0.5)
     assert analyze.claim_verdict([1, 1.2, 1.1], [1.1, 1.2, 1.15])["matches"]
     assert not analyze.claim_verdict([2, 2.1, 2.05], [1, 1.1, 1.05])["matches"]
+    assert not analyze.claim_verdict([0.5, 0.5, 0.5], [1, 1.1, 1.05])["matches"]    # the claim is two-sided
+
+
+@pytest.mark.parametrize("engine, sp, one_sided, two_sided", [
+    ([1.0, 1.1, 1.2], [1.05, 1.1, 1.15], True, True),
+    ([0.5, 0.5, 0.5], [1.0, 1.1, 1.2], True, False),    # far better: only the one-sided bound holds
+    ([2.0, 2.1, 2.2], [1.0, 1.1, 1.2], False, False),
+    ([math.inf, 0.5, 0.5], [3.0, 3.1, 3.2], False, False),    # one diverged Engine seed: inf - finite
+    ([3.0, 3.1, 3.2], [math.inf, 0.5, 0.5], True, False),    # one diverged SP seed: finite - inf
+    ([math.inf, 0.5, 0.5], [math.inf, 0.5, 0.5], False, False),    # inf - inf is undefined
+])
+def test_within_seed_noise_sidedness_and_divergence(engine, sp, one_sided, two_sided):
+    assert analyze.within_seed_noise(engine, sp, one_sided=True) is one_sided
+    assert analyze.within_seed_noise(engine, sp, one_sided=False) is two_sided
 
 
 def test_gpt2_zero_checkpoint_loss():
@@ -319,22 +334,130 @@ def _gate_status(stage, root, number):
     return line.split("**")[1]
 
 
+def _gate_line(root):
+    """Gate 1a.1's line of `collect`'s summary."""
+    return next(line for line in (collect.collect("1a", root) / "summary.md").read_text().splitlines()
+                if line.startswith("| 1a.1 "))
+
+
+def _coord_result(arms=("sp", "mup", "engine")):
+    """A coord JSON as coord.main writes it: every arm's forward and delta rows of the stream and the logits."""
+    rows = [{"arm": arm, "quantity": quantity, "tensor": tensor, "predicted": 0.0, "measured": 0.01,
+             "rms": {"128": 1.0, "256": 1.0}, "undetermined": None, "passed": True}
+            for arm in arms for quantity in ("forward", "delta") for tensor in ("blocks.stream", "out.weight")]
+    return {"arch": "llama", "widths": [128, 256], "steps": 10, "criteria": rows, "issues": {},
+            "gated": {arm: ["blocks.stream", "out.weight"] for arm in ("sp", "mup", "engine")},
+            "conformance_failures": [], "kind": "gate", "device": "cuda", "checks_passed": True,
+            "passed": True, "seeds": [1, 2]}
+
+
+def _write_coord(root, arch, result, count=2):
+    """``arch``'s coord JSON and, unless ``count`` is None, the count file the gate run would have been given."""
+    (root / "coord").mkdir(exist_ok=True)
+    (root / "coord" / f"{arch}.json").write_text(json.dumps(result))
+    if count is not None:
+        (root / "coord" / f"{arch}.count.json").write_text(
+            json.dumps({"arch": arch, "widths": [128, 256], "steps": 10, "seeds": count}))
+
+
 def test_gate_1a1_pass_fail_and_missing(tmp_path):
     assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"
     for arch in ("llama", "deepseek"):
-        path = tmp_path / "coord" / f"{arch}.json"
-        path.parent.mkdir(exist_ok=True)
-        path.write_text(
-            json.dumps(
-                {
-                    "passed": True,
-                    "conformance_failures": [],
-                    "criteria": [{"passed": True}],
-                }
-            )
-        )
+        _write_coord(tmp_path, arch, _coord_result())
     assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
-    (tmp_path / "coord" / "llama.json").write_text(json.dumps({"passed": False}))
+    _write_coord(tmp_path, "llama", {**_coord_result(), "passed": False})
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+@pytest.mark.parametrize("changes, count", [
+    ({"seeds": [1, 2, 3]}, 5), ({"seeds": [1, 2, 3]}, 2), ({"seeds": None}, 2), ({"widths": [128, 512]}, 2),
+    ({"widths": [128, 256, 512]}, 2), ({}, None)])
+def test_gate_1a1_fails_a_gate_result_not_run_at_its_count_files_seeds_and_widths(tmp_path, changes, count):
+    """Every row passes: only the missing or mismatching count file fails it."""
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    result = {**_coord_result(), **changes}
+    _write_coord(tmp_path, "llama", result, count)
+    assert result["passed"] is True and all(row["passed"] for row in result["criteria"])
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+def test_gate_1a1_passes_a_gate_result_at_its_count_files_seeds_and_widths(tmp_path):
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    _write_coord(tmp_path, "llama", {**_coord_result(), "seeds": [1, 2, 3, 4, 5]}, 5)
+    assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
+
+
+def test_gate_1a1_fails_a_pilot_that_supports_no_seed_count_and_misses_without_either_file(tmp_path):
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"    # neither llama file exists
+    (tmp_path / "coord" / "llama.count.json").write_text(json.dumps({"seeds": None, "reasons": ["a = 0.0"]}))
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"    # the chain ended at the count: no coord JSON follows
+    assert "llama: the pilot supports no seed count: a = 0.0" in _gate_line(tmp_path)
+
+
+def test_gate_1a1_names_each_undetermined_row_with_its_cause(tmp_path):
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    result = _coord_result()
+    result["criteria"][0].update(passed=False, undetermined="a cause")
+    _write_coord(tmp_path, "llama", {**result, "passed": False})
+    row = result["criteria"][0]
+    assert f"llama {row['arm']} {row['quantity']} {row['tensor']} (a cause)" in _gate_line(tmp_path)
+
+
+def test_gate_1a1_does_not_let_a_supported_count_stand_in_for_the_gate_run(tmp_path):
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    (tmp_path / "coord" / "llama.count.json").write_text(json.dumps({"seeds": 5, "effects": []}))
+    assert _gate_status("1a", tmp_path, "1a.1") == "MISSING"
+
+
+def test_gate_1a1_fails_a_cpu_check_whose_checks_all_passed(tmp_path):
+    """A CPU check (--count at other widths or steps) has no verdict: passed is None."""
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    _write_coord(tmp_path, "llama", {**_coord_result(), "kind": "CPU check", "checks_passed": True, "passed": None})
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+@pytest.mark.parametrize("changes", [{"device": "cpu"}, {"device": None}, {"kind": "diagnostic"}])
+def test_gate_1a1_fails_a_result_not_the_gate_on_a_gpu_and_says_why(tmp_path, changes):
+    """PROTOCOL 1a.1 never uses a CPU number: every row passing, a gate kind run on a CPU (or with no device recorded)
+    fails, with the reason in the criterion; the same result on cuda:0 passes."""
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    _write_coord(tmp_path, "llama", {**_coord_result(), **changes})
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+    line = _gate_line(tmp_path)
+    kind, device = changes.get("kind", "gate"), changes.get("device", "cuda")
+    assert f"llama: not the gate on a GPU (kind {kind}, device {device})" in line
+    _write_coord(tmp_path, "llama", {**_coord_result(), "device": "cuda:0"})
+    assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
+
+
+@pytest.mark.parametrize("incomplete", ["arm", "quantity", "tensor"])
+def test_gate_1a1_fails_a_coord_result_missing_an_arm_quantity_or_tensor(tmp_path, incomplete):
+    """An existing but incomplete file is a failed run (coord never reruns over its output), so FAIL, not MISSING."""
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    result = _coord_result(("sp", "engine")) if incomplete == "arm" else _coord_result()
+    if incomplete == "quantity":
+        result["criteria"] = [row for row in result["criteria"] if row["quantity"] == "forward"]
+    if incomplete == "tensor":
+        result["criteria"] = [row for row in result["criteria"] if row["tensor"] != "out.weight" or row["arm"] != "mup"]
+    _write_coord(tmp_path, "llama", result)
+    assert result["passed"] is True and all(row["passed"] for row in result["criteria"])
+    assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
+
+
+def test_gate_1a1_passes_reported_baseline_rows_but_not_a_reported_engine_row(tmp_path):
+    """Reported rows (`coord.UNSOUND_REPORTED` arms resting on violated requirements) do not fail the gate."""
+    _write_coord(tmp_path, "deepseek", _coord_result())
+    result = _coord_result()
+    for row in result["criteria"]:
+        if row["arm"] == "sp":
+            row.update(passed=False, reported=True)
+    _write_coord(tmp_path, "llama", result)
+    assert _gate_status("1a", tmp_path, "1a.1") == "PASS"
+    for row in result["criteria"]:
+        if row["arm"] == "engine":
+            row.update(passed=False, reported=True)
+    _write_coord(tmp_path, "llama", result)
     assert _gate_status("1a", tmp_path, "1a.1") == "FAIL"
 
 
@@ -486,6 +609,17 @@ def test_gate_1b1_pass_fail_and_missing(tmp_path):
     assert _gate_status("1b", tmp_path, "1b.1") == "FAIL"
 
 
+
+def test_stage1b_summary_reports_the_release_size_engine_trace(tmp_path):
+    payload = _environment_payload()
+    payload["trace"]["llama"].update(seconds=310.5, cumulative_peak_rss_gib=14.2, lint_findings=0)
+    (tmp_path / "check_env.json").write_text(json.dumps(payload))
+    collect.collect("1b", tmp_path)
+    summary = (tmp_path / "collect" / "1b" / "summary.md").read_text()
+    assert "cumulative peak RSS (GiB)" in summary
+    assert "| llama | 310.5 | 14.2 | 0 |" in summary
+    assert "| deepseek | 1.0 | None | None |" in summary    # absent fields show as None
+
 def _write_bench_matrix(root, variants=collect.BENCH_VARIANTS):
     configs = {c["name"]: c for variant in variants for c in sweep.generate(variant, "1b", "bench", root / "absent")}
     for config in configs.values():
@@ -519,6 +653,25 @@ def test_gate_1b2_pass_fail_and_missing(tmp_path):
             row.update(finished=False, oom=True)
             candidate.write_text(json.dumps(row))
     assert _gate_status("1b", tmp_path, "1b.2") == "FAIL"
+
+
+def test_a_bench_run_resumed_in_its_last_steps_has_no_throughput_and_fails_the_gate_without_crashing(tmp_path):
+    _write_bench_matrix(tmp_path, variants=("small",))
+    for path in (tmp_path / "runs").glob("*/final.json"):
+        row = json.loads(path.read_text())
+        path.write_text(json.dumps({**row, "tokens_per_s": None, "mfu": None}))    # what train.py writes for a late resume
+    assert _gate_status("1b", tmp_path, "1b.2") == "FAIL"
+    collect.collect("1b", tmp_path)
+
+
+def test_a_finished_bench_row_without_throughput_fails_1b_2_naming_it_instead_of_a_smaller_micro_batch_winning(tmp_path):
+    _write_bench_matrix(tmp_path)
+    assert _gate_status("1b", tmp_path, "1b.2") == "PASS"
+    rows = [(path, json.loads(path.read_text())) for path in (tmp_path / "runs").glob("*/final.json")]
+    path, victim = max(((p, r) for p, r in rows if r["arch"] == "llama"), key=lambda item: item[1]["micro_seqs"])
+    path.write_text(json.dumps({**victim, "tokens_per_s": None, "mfu": None}))
+    assert _gate_status("1b", tmp_path, "1b.2") == "FAIL"
+    assert f"no throughput measured for {victim['name']}" in (collect.collect("1b", tmp_path) / "summary.md").read_text()
 
 
 def test_collect_picks_largest_safe_micro_and_writes_calibration(tmp_path):
@@ -706,6 +859,11 @@ def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
         if r["arch"] == "llama"
     ]
     target_tokens = 20 * sweep._estimate_params("llama", *target)
+    with torch.device("meta"):
+        model = Llama(*target, 50304, 1024)
+    target_params = sum(p.numel() for p in model.parameters()) - model.tok.weight.numel()
+    # the fixture's W optima, -10 - 0.5 log2(width / 256) at width² params, extrapolated to the T model's own params
+    center = round(2 * (-10 - 0.25 * (math.log2(target_params) - 16))) / 2
     actual_target = {
         (
             r["stage"],
@@ -720,8 +878,8 @@ def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
         for r in target_rows
     }
     expected_target = {
-        ("T", "llama", "sp", *target, target_tokens, lr, 1)
-        for lr in (-12.5, -12, -11.5, -11, -10.5)
+        ("T", "llama", "sp", *target, target_tokens, center + offset, 1)
+        for offset in (-1, -0.5, 0, 0.5, 1)
     }
     expected_target |= {
         ("T", "llama", "engine", *target, target_tokens, -8, seed) for seed in (1, 2, 3)
@@ -733,91 +891,47 @@ def test_exact_llama_grid_and_target_matrices(tmp_path, variant, dw, target):
     assert actual_target == expected_target
 
 
-def _stage2_fixture(root, engine_drift=0.0):
-    for arch in ("llama", "deepseek"):
-        for arm in ("sp", "engine"):
-            for width in (256, 512, 1024, 2048):
-                optimum = (
-                    (-10 - 0.5 * math.log2(width / 256))
-                    if arm == "sp"
-                    else (-8 + engine_drift * math.log2(width / 256))
-                )
-                for seed in (1, 2, 3):
-                    for offset in (-0.5, 0, 0.5):
-                        lr = optimum + offset
-                        name = f"W-{arch}-{arm}-{width}-{lr}-{seed}"
-                        _write_run(
-                            root,
-                            {
-                                "name": name,
-                                "stage": "W",
-                                "arch": arch,
-                                "arm": arm,
-                                "width": width,
-                                "depth": 8 if arch == "llama" else 2,
-                                "tokens": 1_050_000_000,
-                                "batch_seqs": 256,
-                                "seed": seed,
-                                "log2_lr": lr,
-                                "val_loss": 1 + offset * offset,
-                                "finished": True,
-                            },
-                        )
-        for arm, base in (("engine", 1.0), ("sp", 1.001)):
-            for seed in (1, 2, 3):
-                _write_run(
-                    root,
-                    {
-                        "name": f"T-{arch}-{arm}-{seed}",
-                        "stage": "T",
-                        "arch": arch,
-                        "arm": arm,
-                        "width": 1024,
-                        "depth": 4,
-                        "tokens": 100,
-                        "batch_seqs": 256,
-                        "seed": seed,
-                        "log2_lr": -8,
-                        "test_loss": base + seed * 0.001,
-                        "finished": True,
-                    },
-                )
-        _write_run(
-            root,
-            {
-                "name": f"T-{arch}-beta",
-                "stage": "T",
-                "arch": arch,
-                "arm": "engine",
-                "width": 1024,
-                "depth": 4,
-                "tokens": 100,
-                "batch_seqs": 256,
-                "seed": 1,
-                "log2_lr": -8,
-                "test_loss": 1.0,
-                "engine_hold_betas": True,
-                "finished": True,
-            },
-        )
-    (root / "gpt2_reference.json").write_text(json.dumps({"test_loss": 2.0}))
+def _stage2_fixture(root):
+    """W, P and T (with parity) exactly as the ladder generates them; L, D and X are absent, so 2.5 stays MISSING."""
+    for stage in ("W", "P"):
+        for phase in ("grid", "extend", "seeds"):
+            write_planted(root, sweep.generate("small", stage, phase, root / "runs"))
+    for phase in ("target", "target-seeds"):
+        write_planted(root, sweep.generate("small", "T", phase, root / "runs"))
+    _passing_parity(root)
+
+
+def _passing_parity(root):
+    (parity,) = sweep.generate("small", "T", "parity", root / "runs")
     _write_run(
         root,
-        {
-            "name": "parity",
-            "stage": "parity",
-            "arch": "llama",
-            "arm": "sp",
-            "width": 768,
-            "depth": 12,
-            "tokens": 10_000,
-            "batch_seqs": 512,
-            "seed": 1,
-            "log2_lr": -10,
-            "test_loss": 1.5,
-            "finished": True,
-        },
+        {**parity, "test_loss": 1.5, "finished": True},
+        [{"kind": "eval", "step": 100, "split": "test", "loss": 1.5, "tokens": 4096}],
     )
+    (root / "gpt2_reference.json").write_text(json.dumps({"test_loss": 2.0, "tokens": 4096}))
+
+
+def _run_dir(root, **fields):
+    (match,) = [
+        path.parent for path in (root / "runs").glob("*/final.json")
+        if all(json.loads(path.read_text()).get(key) == value for key, value in fields.items())
+    ]
+    return match
+
+
+def _rewrite_target(root, label, seed, **fields):
+    """Overwrite one target run per architecture; tuned SP's are the seeds at its best seed-1 grid point."""
+    for arch in ("llama", "deepseek"):
+        rows = [row for row in analyze.load_runs(root) if row["stage"] == "T" and row["arch"] == arch]
+        arm = [row for row in rows if analyze.target_arm(row) == label]
+        if label == "tuned sp":
+            arm = analyze.best_point(arm)
+        (row,) = [row for row in arm if row["seed"] == seed]
+        path = row["path"] / "final.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), **fields}))
+
+
+DIVERGED = {"test_loss": None, "val_loss": None, "diverged": 40, "finished": False}    # as train.py writes it
 
 
 def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path):
@@ -828,7 +942,8 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path):
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == [
         "PASS", "PASS", "PASS", "PASS", "MISSING"
     ]
-    victim = tmp_path / "runs" / "W-llama-engine-256--8.0-1" / "final.json"
+    shape = {"stage": "W", "arch": "llama", "arm": "engine", "width": 256, "seed": 1}
+    victim = _run_dir(tmp_path, **shape, log2_lr=-8.0) / "final.json"
     saved = victim.read_text()
     victim.unlink()
     assert _gate_status("2", tmp_path, "2.1") == "MISSING"
@@ -844,7 +959,7 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path):
     for path in duplicate.iterdir():
         path.unlink()
     duplicate.rmdir()
-    neighbour = tmp_path / "runs" / "W-llama-engine-256--7.5-1" / "final.json"
+    neighbour = _run_dir(tmp_path, **shape, log2_lr=-7.5) / "final.json"
     row = json.loads(neighbour.read_text())
     row["val_loss"] = None
     neighbour.write_text(json.dumps(row))
@@ -852,72 +967,199 @@ def test_stage2_gates_pass_fail_missing_duplicate_and_divergence(tmp_path):
     assert any(r.get("name") == row["name"] for r in analyze.load_runs(tmp_path))
 
 
-def _save_generated(root, configs, engine_drift=0.0):
-    for config in configs:
-        lr = config["log2_lr"]
-        if config["arm"] == "sp":
-            optimum = -10 - 0.5 * math.log2(config["width"] / 256)
-        else:
-            optimum = -8 + engine_drift * math.log2(config["width"] / 256)
-        row = {
-            **config,
-            "val_loss": 1 + 0.2 * (lr - optimum) ** 2 + (
-                math.log2(config["role_lr"][config["scan_role"]]) ** 2
-                if config.get("scan_role") else 0
-            ),
-            "test_loss": 1 + 0.2 * (lr - optimum) ** 2,
-            "finished": True,
-            "gpu_seconds": 3600.0 * config["nodes"] * 4,
-            "nonembedding_params": config["width"] ** 2 * config["depth"],
-        }
-        _write_run(root, row)
+def test_gate_2_3_compares_engine_with_tuned_sps_best_point_seeds(tmp_path):
+    _stage2_fixture(tmp_path)
+    for arch in ("llama", "deepseek"):
+        rows = [row for row in analyze.load_runs(tmp_path) if row["stage"] == "T" and row["arch"] == arch]
+        assert sorted(analyze.target_arm(row) for row in rows) == sorted(
+            ["engine"] * 3 + ["tuned sp"] * 7 + ["beta control", "sp-transfer", "mup-transfer"]
+        )
+        assert all(row["transfer_source"] in ("", "proxy") for row in rows)
+    for seed, loss in zip((1, 2, 3), (1.0, 1.01, 1.02)):
+        _rewrite_target(tmp_path, "engine", seed, test_loss=loss + 0.01)    # worse, but within the 0.02 range
+        _rewrite_target(tmp_path, "tuned sp", seed, test_loss=loss)
+    assert _gate_status("2", tmp_path, "2.3") == "PASS"
+    assert _gate_status("2", tmp_path, "2.4") == "PASS"
+    for seed in (1, 2, 3):
+        _rewrite_target(tmp_path, "engine", seed, test_loss=1.05)
+    assert _gate_status("2", tmp_path, "2.3") == "FAIL"
+    for seed in (1, 2, 3):
+        _rewrite_target(tmp_path, "engine", seed, test_loss=0.5)    # far better than SP: passes the one-sided criterion
+    assert _gate_status("2", tmp_path, "2.3") == "PASS"
 
 
-def _synthetic_small_run(root, engine_drift=0.0):
+def test_gate_2_4_flags_a_control_better_than_the_engine_by_more_than_its_seed_range(tmp_path):
+    _stage2_fixture(tmp_path)
+    for seed, loss in zip((1, 2, 3), (1.0, 1.01, 1.02)):
+        _rewrite_target(tmp_path, "engine", seed, test_loss=loss)    # mean 1.01, range 0.02
+    _rewrite_target(tmp_path, "beta control", 1, test_loss=0.995)    # better by 0.015: within the range
+    assert _gate_status("2", tmp_path, "2.4") == "PASS"
+    _rewrite_target(tmp_path, "beta control", 1, test_loss=0.985)    # better by 0.025
+    assert _gate_status("2", tmp_path, "2.4") == "FLAG"
+    detail = (collect.collect("2", tmp_path) / "summary.md").read_text()
+    assert "llama control - engine -0.025 (engine range 0.02)" in detail
+    _rewrite_target(tmp_path, "beta control", 1, test_loss=2.0)    # a worse control is never flagged
+    assert _gate_status("2", tmp_path, "2.4") == "PASS"
+    _rewrite_target(tmp_path, "engine", 3, **DIVERGED)    # an engine seed that diverged: any finite control is better
+    _rewrite_target(tmp_path, "beta control", 1, test_loss=2.0)
+    assert _gate_status("2", tmp_path, "2.4") == "FLAG"
+
+
+def test_gate_2_3_fails_when_tuned_sp_diverged_at_every_seed_1_grid_point(tmp_path):
+    _stage2_fixture(tmp_path)
+    for row in analyze.load_runs(tmp_path):
+        if row["stage"] == "T" and row["arch"] == "llama" and analyze.target_arm(row) == "tuned sp" and row["seed"] == 1:
+            path = row["path"] / "final.json"
+            path.write_text(json.dumps({**json.loads(path.read_text()), **DIVERGED}))
+    assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # no baseline: not a traceback, not a vacuous pass
+
+
+def test_gate_2_3_waits_for_every_seed_1_tuned_sp_grid_point_before_failing(tmp_path):
+    _stage2_fixture(tmp_path)
+    grid = sorted(
+        (row for row in analyze.load_runs(tmp_path)
+         if row["stage"] == "T" and row["arch"] == "llama" and analyze.target_arm(row) == "tuned sp" and row["seed"] == 1),
+        key=lambda row: row["log2_lr"],
+    )
+    assert len(grid) == sweep.TARGET_SP_POINTS
+    for row in grid[:-1]:
+        path = row["path"] / "final.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), **DIVERGED}))
+    last = grid[-1]["path"] / "final.json"
+    saved = last.read_text()
+    last.unlink()    # four diverged, one not reported yet
+    assert _gate_status("2", tmp_path, "2.3") == "MISSING"
+    last.write_text(json.dumps({**json.loads(saved), **DIVERGED}))
+    assert _gate_status("2", tmp_path, "2.3") == "FAIL"
+
+
+def _set_val_loss(root, selects, loss):
+    for row in analyze.load_runs(root):
+        if selects(row):
+            path = row["path"] / "final.json"
+            path.write_text(json.dumps({**json.loads(path.read_text()), "val_loss": loss(row)}))
+
+
+def test_gate_2_5_covers_an_exploratory_role_scan_curve(tmp_path):
+    _synthetic_small_run(tmp_path)
+    _passing_parity(tmp_path)
+    assert _gate_status("2", tmp_path, "2.5") == "PASS"
+    _set_val_loss(    # seed-1 minimum at the scan's lowest lr: monotone in the scanned role's lr
+        tmp_path,
+        lambda row: row["stage"] == "X" and row["arch"] == "llama" and row.get("scan_role") == "hidden" and row["gauge"] == "mup",
+        lambda row: 1 + math.log2(row["role_lr"]["hidden"]) / 100,
+    )
+    assert _gate_status("2", tmp_path, "2.5") == "FAIL"
+
+
+def test_gate_2_5_also_requires_the_seed_averaged_minimum_to_be_interior(tmp_path):
+    _synthetic_small_run(tmp_path)
+    _passing_parity(tmp_path)
+    assert _gate_status("2", tmp_path, "2.5") == "PASS"
+    def loss(row):    # seed 1: best at -8 (interior), a near-best edge at -9.5; seeds 2 and 3 are bad where they ran
+        return 10.0 if row["seed"] > 1 else {-8.0: 1.0, -9.5: 1.1}.get(row["log2_lr"], 5.0)
+
+    _set_val_loss(
+        tmp_path,
+        lambda row: row["stage"] == "W" and row["arch"] == "llama" and row["arm"] == "engine" and row["width"] == 256,
+        loss,
+    )
+    assert _gate_status("2", tmp_path, "2.5") == "FAIL"    # the seed-1 anchor is interior, the averaged minimum is the edge
+
+
+def test_beta_control_gap_with_infinite_losses():
+    inf = math.inf
+    assert analyze.beta_control_gap([1.0, 1.0, inf], [5.0])[2]
+    assert not analyze.beta_control_gap([1.0, 1.1, 1.2], [inf])[2]
+    assert not analyze.beta_control_gap([inf, inf, inf], [inf])[2]
+
+
+def test_gate_2_3_counts_a_diverged_seed_as_infinite(tmp_path):
+    _stage2_fixture(tmp_path)
+    for seed in (1, 2, 3):
+        _rewrite_target(tmp_path, "engine", seed, test_loss=0.5)
+        _rewrite_target(tmp_path, "tuned sp", seed, test_loss=3.0 + seed / 10)
+    _rewrite_target(tmp_path, "engine", 1, **DIVERGED)
+    assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # not MISSING: a diverged seed is a result
+    collect.collect("2", tmp_path)
+    summary = (tmp_path / "collect" / "2" / "summary.md").read_text()
+    assert "- `T-llama-engine-" in summary.split("## Diverged runs")[1]
+    assert "## Failed runs" not in summary
+    _rewrite_target(tmp_path, "tuned sp", 2, **DIVERGED)
+    assert _gate_status("2", tmp_path, "2.3") == "FAIL"    # both diverged: inf - inf
+    _rewrite_target(tmp_path, "engine", 1, test_loss=0.5, val_loss=1.0, diverged=None, finished=True)
+    assert _gate_status("2", tmp_path, "2.3") == "PASS"    # only SP diverged
+
+
+def _synthetic_small_run(root, engine_drift=0.0, noise=True):
+    def save(stage, phase):
+        configs = sweep.generate("small", stage, phase, root / "runs")
+        write_planted(root, configs, engine_drift, noise)
+        return configs
+
     for stage in ("W", "L", "D", "P"):
-        _save_generated(
-            root, sweep.generate("small", stage, "grid", root / "runs"), engine_drift
+        for phase in ("grid", "extend", "seeds"):
+            save(stage, phase)
+    for stage, phase in (
+        ("T", "target"), ("T", "target-seeds"), ("T", "parity"), ("X", "xglobal"), ("X", "xglobal-seeds"),
+    ):
+        save(stage, phase)
+    for role in ("in", "hidden", "write", "out", "vector"):
+        assert {row["scan_role"] for row in save("X", "xroles")} == {role}
+    for stage, phase in (("X", "xfinal"), ("X", "xtransfer"), ("X", "xtransfer-seeds"), ("XT", "xtarget")):
+        save(stage, phase)
+
+
+def test_xglobal_generates_only_the_unit_gauge_and_no_x_config_duplicates_a_p_config(tmp_path):
+    _synthetic_small_run(tmp_path)
+    runs = tmp_path / "runs"
+    xglobal = sweep.generate("small", "X", "xglobal", runs)
+    assert {c["gauge"] for c in xglobal} == {"unit"}
+    everything = [
+        c
+        for stage, phase in (
+            ("P", "grid"), ("X", "xglobal"), ("X", "xglobal-seeds"), ("X", "xroles"), ("X", "xfinal"), ("X", "xtransfer"), ("X", "xtransfer-seeds"), ("XT", "xtarget"),
         )
-        _save_generated(
-            root, sweep.generate("small", stage, "extend", root / "runs"), engine_drift
-        )
-        _save_generated(
-            root, sweep.generate("small", stage, "seeds", root / "runs"), engine_drift
-        )
-    _save_generated(
-        root, sweep.generate("small", "T", "target", root / "runs"), engine_drift
-    )
-    _save_generated(
-        root, sweep.generate("small", "T", "target-seeds", root / "runs"), engine_drift
-    )
-    _save_generated(
-        root, sweep.generate("small", "T", "parity", root / "runs"), engine_drift
-    )
-    _save_generated(
-        root, sweep.generate("small", "X", "xglobal", root / "runs"), engine_drift
-    )
-    for _ in range(5):
-        generated = sweep.generate("small", "X", "xroles", root / "runs")
-        assert {row["scan_role"] for row in generated} == {
-            ("in", "hidden", "write", "out", "vector")[_]
-        }
-        _save_generated(root, generated, engine_drift)
-    _save_generated(
-        root, sweep.generate("small", "X", "xfinal", root / "runs"), engine_drift
-    )
-    _save_generated(
-        root, sweep.generate("small", "X", "xtransfer", root / "runs"), engine_drift
-    )
-    _save_generated(
-        root, sweep.generate("small", "X", "xtransfer-seeds", root / "runs"), engine_drift
-    )
-    _save_generated(
-        root, sweep.generate("small", "XT", "xtarget", root / "runs"), engine_drift
-    )
+        for c in sweep.generate("small", stage, phase, runs)
+    ]
+    identities = [json.dumps({k: v for k, v in c.items() if k not in ("name", "stage")}, sort_keys=True) for c in everything]
+    assert len(identities) == len(set(identities))
+    x_mup = [c for c in everything if c["stage"] == "X" and c["gauge"] == "mup"]
+    assert {c["arch"] for c in x_mup} == {"llama", "deepseek"}
+    assert all(c["role_lr"] for c in x_mup)    # no global-grid run in the μP gauge
+    rows = sweep._results(runs)
+    for c in sweep.generate("small", "X", "xfinal", runs):
+        assert c["log2_lr"] == sweep.proxy_lr(rows, c["arch"], gauge=c["gauge"])    # P's optimum in the μP gauge
+
+
+def _averaged_best_moved(rows):
+    """Landscape curves whose seed-averaged best point is not their seed-1 best."""
+    curves = {}
+    for row in rows:
+        if row["stage"] in ("W", "L", "D", "P"):
+            key = (row["stage"], row["arch"], row["arm"], row["width"], row["depth"], row["tokens"])
+            curves.setdefault(key, {}).setdefault(row["log2_lr"], []).append(row)
+    return [
+        key for key, by_lr in curves.items()
+        if min(by_lr, key=lambda lr: sum(map(analyze.measured_loss, by_lr[lr])) / len(by_lr[lr]))
+        != analyze.best_lr([row for values in by_lr.values() for row in values])
+    ]
+
+
+def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_path):
+    _synthetic_small_run(tmp_path)
+    _passing_parity(tmp_path)
+    assert _averaged_best_moved(analyze.load_runs(tmp_path))    # the fixture's seed noise exercises the anchor
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == ["PASS"] * 5
+    for seed in (2, 3):    # seed-1 best -8; seeds 2 and 3 make -7.5 the averaged best, whose neighbour -7 has seed 1 only
+        shape = {"stage": "W", "arch": "llama", "arm": "engine", "width": 256, "log2_lr": -7.5, "seed": seed}
+        path = _run_dir(tmp_path, **shape) / "final.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "val_loss": 0.9}))
+    assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == ["PASS"] * 5
 
 
 def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
-    _synthetic_small_run(tmp_path)
+    _synthetic_small_run(tmp_path, noise=False)    # the planted optima are exact only without seed noise
     analyze.main(["--root", str(tmp_path), "--variant", "small"])
     output = collect.collect("2", tmp_path)
     assert _gate_status("2", tmp_path, "2.1") == "PASS"
@@ -1016,3 +1258,87 @@ def test_tuning_gpu_hours_follow_the_protocol_per_arm(tmp_path):
         ("llama", "engine"): seconds["p-engine"] / 3600,
         ("llama", "sp-tuned"): (seconds["t-sp-grid"] + seconds["t-sp-seed"]) / 3600,
     })
+
+
+def _tiny_gpt2(path, dim=24, vocab=50257, seq=1024):
+    from safetensors.torch import save_file
+
+    torch.manual_seed(0)
+    state = {
+        "wte.weight": torch.randn(vocab, dim),
+        "wpe.weight": torch.randn(seq, dim) * 0.1,
+        "ln_f.weight": torch.ones(dim),
+        "ln_f.bias": torch.zeros(dim),
+    }
+    path.mkdir()
+    save_file(state, str(path / "model.safetensors"))
+
+
+def _gpt2_data(path, tokenizer="gpt2"):
+    path.mkdir()
+    tokens = torch.randint(0, 50257, (6 * 1024 + 500,), generator=torch.Generator().manual_seed(1))
+    tokens.numpy().astype("<u2").tofile(path / "test.bin")
+    entry = [{"file": "test.bin", "tokens": len(tokens), "sha256": ""}]
+    (path / "manifest.json").write_text(
+        json.dumps({"tokenizer": tokenizer, "dtype": "uint16", "splits": {"test": entry}})
+    )
+    return tokens
+
+
+@pytest.mark.parametrize("delta, status", [(-0.1, "PASS"), (0.1, "FAIL")])
+def test_gpt2_reference_feeds_parity_gate(tmp_path, delta, status):
+    source, data, root = tmp_path / "source", tmp_path / "data", tmp_path / "root"
+    root.mkdir()
+    _tiny_gpt2(source)
+    tokens = _gpt2_data(data).long()
+    gpt2_reference.main(["--root", str(root), "--variant", "small", "--source", str(source), "--data", str(data)])
+    reference = json.loads((root / "gpt2_reference.json").read_text())
+    state = gpt2_reference.load_checkpoint(source)
+    expected = sum(
+        gpt2_reference.loss(state, tokens[None, i * 1024 : (i + 1) * 1024], tokens[None, i * 1024 + 1 : (i + 1) * 1024 + 1])
+        for i in range(4)
+    ) / 4
+    # 6 windows exist, far fewer than final_eval_tokens asks for; the parity run (world 4) evaluates a multiple of 4
+    assert reference == {"test_loss": pytest.approx(expected, rel=1e-5), "tokens": 4 * 1024}
+    assert _gate_status("2", root, "2.2") == "MISSING"
+    _write_run(
+        root,
+        {
+            "name": "parity", "stage": "parity", "arch": "llama", "arm": "sp", "width": 768, "depth": 12,
+            "tokens": 10_000, "batch_seqs": 512, "seed": 1, "log2_lr": -10,
+            "test_loss": reference["test_loss"] + delta, "finished": True,
+        },
+        [{"kind": "eval", "step": 100, "split": "test", "loss": 1.0, "tokens": reference["tokens"]}],
+    )
+    assert _gate_status("2", root, "2.2") == status
+    assert not list(root.glob("gpt2_reference.json.*"))    # written atomically: no temporary left behind
+
+
+@pytest.mark.parametrize("events, reason", [
+    ([{"kind": "eval", "split": "test", "tokens": 2048}], "evaluated 2048 test tokens, the reference 4096"),
+    ([{"kind": "eval", "split": "val", "tokens": 4096}], "no test eval record"),
+])
+def test_parity_gate_fails_when_the_test_tokens_differ_from_the_reference(tmp_path, events, reason):
+    (tmp_path / "gpt2_reference.json").write_text(json.dumps({"test_loss": 2.0, "tokens": 4096}))
+    _write_run(
+        tmp_path,
+        {"name": "parity", "stage": "parity", "arch": "llama", "arm": "sp", "width": 768, "depth": 12,
+         "tokens": 10_000, "batch_seqs": 512, "seed": 1, "log2_lr": -10, "test_loss": 1.0, "finished": True},
+        events,
+    )
+    summary = (collect.collect("2", tmp_path) / "summary.md").read_text()
+    line = next(line for line in summary.splitlines() if line.startswith("| 2.2 "))
+    assert "**FAIL**" in line and reason in line
+
+
+def test_gpt2_reference_rejects_bad_inputs(tmp_path):
+    source, data = tmp_path / "source", tmp_path / "data"
+    _tiny_gpt2(source)
+    _gpt2_data(data, tokenizer="bytes")
+    with pytest.raises(ValueError, match="needs 'gpt2'"):
+        gpt2_reference.evaluate(source, data, "small", torch.device("cpu"))
+    (source / "model.safetensors").unlink()
+    with pytest.raises(FileNotFoundError, match="model.safetensors"):
+        gpt2_reference.evaluate(source, data, "small", torch.device("cpu"))
+    with pytest.raises(SystemExit):
+        gpt2_reference.main(["--root", str(tmp_path), "--variant", "small", "--source", str(source)])    # --data is required

@@ -91,7 +91,7 @@ Merged: #116 (2026-11-05; task 71: m4 / gmix law facts and sources in the AbsInt
 
 ## Merge queue and roadmap (2026-11-05; read this first after a compaction)
 
-**Merge queue, right after train 10 (#47 + #107, #49, #71 as `cl-train10`) lands, in order.** Each lead is standing by. Tell it "train 10 is in": it merges master, reruns and pastes raw lines. Then run the Windows execution-golden test in a D: worktree, squash-merge, and pool_done.
+**Train 10 merged as #117 (ddcc8e8fe, 2026-11-06; Windows golden unchanged; Llama passes the gate 1a.1 CPU check; DeepSeek is not release-ready: four undetermined stream rows → task 75, and 273 conformance clusters → task 38).** The five PRs below go in as train 11 (task 74, `cl-train11`), one integration and one verification. After it merges, pool_done each PR lead. **Merge queue, in train 11's order:** Each lead is standing by. Tell it "train 10 is in": it merges master, reruns and pastes raw lines. Then run the Windows execution-golden test in a D: worktree, squash-merge, and pool_done.
 1. #111 (task 64, fc50596d, `cl-rank-auto` on `cl-gate1a1`): one rank="auto" rule; re-reviewed clean.
 2. #110 (task 68, ee9c6f78, `cl-rule-suspects`): suspect rules, solver fallback fix, order and symmetry handling. Three re-reviews; the last closed every must-fix. Moves the q/k norm midpoints in the derivation golden.
 3. #113 (task 65, c968b233, `cl-ga-silent`): the calibrated gate, the third build, the robust and full-mean gates, the Adam-mini fix. Resolve `coord.py` / PROTOCOL / `validate.py` with train 10's gate 1a.1 semantics.
@@ -100,7 +100,7 @@ Merged: #116 (2026-11-05; task 71: m4 / gmix law facts and sources in the AbsInt
 Running: task 72 (407f89ad, `cl-absint-obl`), proving the 35 local AbsInt obligations.
 
 **Queued tasks, to dispatch as the merge wave lands (all agreed; no need to ask):**
-- **Docs cleanup (first, right after the merge wave; user 2026-11-05: "too messy").** `docs/todo.md` is 1638 lines.
+- **Docs cleanup (first, right after train 11 merges; user 2026-11-05: "too messy").** `docs/todo.md` is 1638 lines.
   - Rewrite it as a short prioritised list: drop or move what is done, merge duplicates, and keep one line of "why" per item, with detail pointed into findings / research.
   - Fold this roadmap into it, so todo is the single source and state.md only tracks orchestration.
   - Prune this file's stale sections: train 5 leftovers, "Not yet landed", the 2026-10-30 header.

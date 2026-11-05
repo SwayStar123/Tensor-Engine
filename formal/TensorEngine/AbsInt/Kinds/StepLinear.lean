@@ -12,25 +12,25 @@ open Rules Exp MeasureTheory Pre
 
 variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop}
 
-/-- The linear change rule's channels on one input: the update's action `m + (gu + k) + x` is a shared term, and on
-    an unchanged input it is the only term of any channel. -/
+/-- The linear change rule's channels on one input, for a use not under a route: the update's action
+    `m + (gu + k) + x` is a shared term, and on an unchanged input it is the only term of any channel. -/
 theorem linear_step_channels {op : OpInfo} (hk : op.kind = "linear") {ctx : Ctx} {st : String}
     (hst : structureOf op ctx.assumptions = pure st) {rk : Option Exp} (hrank : rankOf op ctx.assumptions = pure rk)
     {gu : Exp} (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure [gu]) {pg k : Exp}
     (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
-    {x σ m : Exp} {g dS dL dP dG : Option Exp} {tS tL tP tG : List Exp} {de : Effects}
+    (hpl : Plain op) {x σ m : Exp} {g dS dL dP dG : Option Exp} {tS tL tP tG : List Exp} {de : Effects}
     (h : (deltaChannels op [x] [dS] [dL] [dP] [dG] (some ⟨some σ, some m, g⟩) ctx).run {} = .ok ((tS, tL, tP, tG), de)) :
     (m.add (gu.add k)).add x ∈ tS ∧
       (dS = none → dL = none → dP = none → dG = none → tS = [(m.add (gu.add k)).add x] ∧ tL = [] ∧ tP = [] ∧
         tG = []) := by
   have e1 := delta_linear_eq op hk { ctx with channel := "shared" } st hst rk hrank [gu] hug pg k hf hpg x σ (some m)
-    g dS [] []
+    g dS [] [] (.inl hpl)
   have e2 := delta_linear_eq op hk { ctx with channel := "local" } st hst rk hrank [gu] hug pg k hf hpg x σ none g dL
-    [] []
+    [] [] (.inl hpl)
   have e3 := delta_linear_eq op hk { ctx with channel := "prop" } st hst rk hrank [gu] hug pg k hf hpg x σ none g dP
-    [] []
+    [] [] (.inl hpl)
   have e4 := delta_linear_eq op hk { ctx with channel := "prop_grown" } st hst rk hrank [gu] hug pg k hf hpg x σ none
-    g dG [] []
+    g dG [] [] (.inl hpl)
   simp [deltaChannels, e1, e2, e3, e4] at h
   obtain ⟨hts, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
   simp only [Prod.mk.injEq] at hts
@@ -101,7 +101,8 @@ theorem linear_step_dmom (od n : ℝ → ℕ) (kf : ℝ → ℝ) (W R : ℝ → 
 theorem linear_step_kindSound (C CΔ : LinearConsts) (two : Bool) :
     StepKindSound "linear" (Pre.linearStepUpdate (Ω := Ω) C CΔ two) := by
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, u, W, gauss, rfl, hpre, hvt, hp,
-    hpn, hf, hord, -, hst, hrk, hug, hpg, hexec, hexT, hκΔ, ha, hsLo, hkLo, hrows, hgu, hgu2, hb⟩ - - cs c hcs hm hc
+    hpn, hf, hord, -, hst, hrk, hug, hpg, hpl, hexec, hexT, hκΔ, ha, hsLo, hkLo, hrows, hgu, hgu2, hb⟩ - - cs c hcs hm
+    hc
   obtain ⟨c0, f, ch, κ, rfl, h0, -, -, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
   have hinit := step_init (linear_init_kindSound C gauss A r hr asm S n.toNode μ _ od hkind hpre)
     h0 (StepNode.missing_init hm) hfr he
@@ -112,7 +113,7 @@ theorem linear_step_kindSound (C CΔ : LinearConsts) (two : Bool) :
   obtain ⟨-, tS, tL, tP, tG, de, hdc, rfl⟩ := changeNode_some he
   rw [hp] at hdc
   simp only [List.map_cons, List.map_nil, StepCert.val] at hdc
-  obtain ⟨hmem, hzero⟩ := linear_step_channels hkind hst hrk hug hf hpg hdc
+  obtain ⟨hmem, hzero⟩ := linear_step_channels hkind hst hrk hug hf hpg hpl hdc
   show DConc A r asm μ ⟨od, fun N ω => n.exec N ω [t.v0 N ω], fun N ω => n.execT U N ω [t.vt N ω]⟩ _
   rw [hκΔ] at hk
   cases hk

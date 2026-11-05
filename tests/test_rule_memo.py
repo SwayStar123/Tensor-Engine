@@ -11,8 +11,8 @@ import tensor_engine
 from tensor_engine import ADAM, DUAL, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Stated
-from tensor_engine.claims.core import (_TERMS_USED, _USED, claim_terms_used, claims_used, log_claim_reads, read_under,
-                                       regimes_read)
+from tensor_engine.claims.core import (_TERMS_USED, _USED, claim_reads, claim_terms_used, claims_used, log_claim_reads,
+                                       read_under, regimes_read)
 from tensor_engine.claims.linear import LINEAR_INIT_FORWARD
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Envelope, Mono, ONE
@@ -33,7 +33,7 @@ def observed(run):
     with claims_used() as claims, claim_terms_used() as terms, semantics.record_branches() as branches:
         d = run()
     return d, repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.evaluated_factors,
-                    d.assumptions.propagation, claims, terms, sorted(map(repr, branches))))
+                    d.assumptions.propagation, d.crossovers, d.unsound, claims, terms, sorted(map(repr, branches))))
 
 
 def counted_replays(monkeypatch) -> list:
@@ -170,7 +170,7 @@ def test_once_runs_once_per_key_in_a_scope_and_replays_its_logs():
 
     def compute(value):
         calls.append(value)
-        log_claim_reads([claim], [(claim, ((0, ONE),))])
+        log_claim_reads([claim], [(claim, ((0, ONE),))], [(claim, (("x", ONE),))])
         semantics.record_taken({("rules", "forward", value, "true")})
         return [value]
 
@@ -185,6 +185,12 @@ def test_once_runs_once_per_key_in_a_scope_and_replays_its_logs():
         assert [run(("k",), 1), run(("k",), 1)] == fresh and len(calls) == 3
         assert run(("other",), 2)[0] == [2] and len(calls) == 4
     assert run(("k",), 1) == fresh[0] and len(calls) == 5           # the scope's entries are gone
+    with rule_memo.scope():
+        run(("k",), 1)
+        with claim_reads() as reads:        # an entry recorded without its readings is recomputed, not replayed
+            run(("k",), 1)
+            run(("k",), 1)
+        assert len(calls) == 7 and reads == [(claim, (("x", ONE),))] * 2
 
 
 def test_a_claims_shared_reading_is_its_evaluation_by_representation():
@@ -192,7 +198,7 @@ def test_a_claims_shared_reading_is_its_evaluation_by_representation():
     claim's own evaluation, and equal envelopes printed differently read separately."""
     from tensor_engine.claims import core
     claim = core.Claim("shared_reading_test", "", "", terms=((("x", F(1)), ("y", F(-1, 2))), (("x", F(2)),)),
-                       lean_identity="")
+                       lean_identity="", counts=(), terms_kind="alternatives")
     twin = replace(claim, terms=((("x", 1), ("y", F(-1, 2))), (("x", 2),)))
     assert claim == twin
     for x in (MONO, *EQUAL_ENVELOPES):

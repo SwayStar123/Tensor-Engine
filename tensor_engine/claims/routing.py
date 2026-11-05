@@ -17,11 +17,11 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 `Real.log (1 + Real.exp z)`)."""
 from __future__ import annotations
 
-from ..assumptions import ALIGNED_MEMBERS
+from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Routing"
-LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic")
+LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ROUTE_NORMALIZER = Claim(
@@ -48,7 +48,9 @@ ROUTE_NORMALIZER = Claim(
 
 ROUTE_FORWARD = Claim(
     name="route_forward",
-    used_by="the route primitive's forward (the routed sum at init)",
+    used_by=("the route primitive's forward (the routed sum at init) and its change in the local channel (the members' "
+             "own changes; that they meet the hypotheses, conditionally uncorrelated with mean zero, is stated, "
+             "`route.UNCORRELATED_MEMBERS`, not derived)"),
     statement=("out = c sum_{j < k} w_j y_j over the k selected members, the weights w_j deterministic and the "
                "members' outputs y_j in L^2 pairwise uncorrelated (E[y_i y_j] = 0 for i != j, e.g. independent with "
                "mean zero): E[out^2] = c^2 sum_j w_j^2 E[y_j^2], exactly. At init this holds conditionally on the "
@@ -121,6 +123,65 @@ ROUTE_WEIGHT_CHANGE = Claim(
 """,
 )
 
+ROUTE_WEIGHTS_SPLIT = Claim(
+    name="route_weights_split",
+    used_by=("the route primitive's change at the init reading on member-private values: the weights' part "
+             "sum_e dw_e (v_e - u) split along the output gradient and off it"),
+    statement=("k vectors x_e in R^D (a selected member's weights' term dw_e (v_e - u)) and a unit vector g^ (the "
+               "output gradient's direction): exactly, |sum_e x_e|^2 = (sum_e <x_e, g^>)^2 "
+               "+ |sum_e (x_e - <x_e, g^> g^)|^2 (Pythagoras, deterministic). The two parts' moments under the "
+               "router's own descent (stated by the route primitive): values v_e i.i.d. N(0, s I_D) (s = sigma^2, "
+               "the variance) independent of g, written in an orthonormal basis whose first vector is g^ "
+               "(coordinates v_e0 = <v_e, g^> and v_e(d+1), D = m + 1, all independent N(0, s); this rotation, by "
+               "the isotropic law's rotation invariance, is not formalised), |g| = G. Raw values (u = 0) with "
+               "per-member rates c_e (dw_e = -c_e <g, v_e>): E |x_e|^2 = c_e^2 G^2 s^2 (D + 2), along g^ "
+               "G^2 s^2 ((sum c_e)^2 + 2 sum c_e^2), off it G^2 s^2 (D - 1) sum c_e^2. Values centred at their mean "
+               "(u = the mean, normalised weights at spread routing's uniform 1/k) with one rate c: along g^ "
+               "c^2 G^2 s^2 ((k - 1)^2 + 2 (k - 1)), off it c^2 G^2 s^2 (k - 1)(D - 1): k - 1 members' worth, so "
+               "relative to the raw values (k^2 - 1) / (k^2 + 2k) along g^ and (k - 1) / k off it, the two factors "
+               "selected-mean centering reads (stated by the route primitive). So at uniform rates the routed "
+               "weights' change per coordinate is (k'^2 + k' (D + 1)) / (D + 2) times the raw member term's mean "
+               "square c^2 G^2 s^2 (D + 2) / D (k' = k raw, k - 1 centred), and for D >= 1 that lies within "
+               "[1/3, 2] of the exponent model k'^2 / D + k'; the k^2 leading term needs the rates one-signed and "
+               "comparable (sum c_e ~ k c). "
+               "Exponent reading with x_e of scale N^term per coordinate, k = N^top, D = N^size: the part along g^ "
+               "is term + top - size / 2 (aligned over the members, D^-1/2 of a member's term), the rest "
+               "term + top / 2 (an uncorrelated sum); the scaling statement is the model k^2 / D + k. The square is "
+               "the two terms' squares' sum, so the dropped one only lowers the local slope. The unit constants hold "
+               "for this per-position descent step only; the engine reads the split under other updates too "
+               "(`summed router update`), so it does not read them."),
+    terms=((("term", F(1)), ("top", F(1)), ("size", F(-1, 2))), (("term", F(1)), ("top", F(1, 2)))),
+    counts=("top", "size"),
+    terms_kind="identity",
+    identity_under=ROUTER_OWN_DESCENT,
+    lean_identity="""(
+∀ (k D : ℕ) (x : Fin k → Fin D → ℝ) (gh : Fin D → ℝ), ∑ d, gh d ^ 2 = 1 →
+  ∑ d, (∑ e, x e d) ^ 2
+    = (∑ e, ∑ d, x e d * gh d) ^ 2 + ∑ d, (∑ e, (x e d - (∑ c, x e c * gh c) * gh d)) ^ 2) ∧
+(""" + PROBABILITY + """
+  (k m : ℕ) (s : NNReal) (c : Fin k → ℝ) (cu G : ℝ) (v : Fin k → Fin (m + 1) → Ω → ℝ),
+  (∀ e i, Measurable (v e i)) → iIndepFun (fun p : Fin k × Fin (m + 1) => v p.1 p.2) →
+  (∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) →
+  (∀ e, ∫ ω, ∑ i, (-(c e * G * v e 0 ω) * v e i ω) ^ 2 = c e ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (m + 3)) ∧
+  ∫ ω, (∑ e, -(c e * G * v e 0 ω) * v e 0 ω) ^ 2
+    = G ^ 2 * (s : ℝ) ^ 2 * ((∑ e, c e) ^ 2 + 2 * ∑ e, c e ^ 2) ∧
+  ∫ ω, ∑ d : Fin m, (∑ e, -(c e * G * v e 0 ω) * v e d.succ ω) ^ 2 = G ^ 2 * (s : ℝ) ^ 2 * (m * ∑ e, c e ^ 2) ∧
+  (0 < k →
+    ∫ ω, (∑ e, -(cu * G * (v e 0 ω - (∑ f, v f 0 ω) / k)) * (v e 0 ω - (∑ f, v f 0 ω) / k)) ^ 2
+      = cu ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (((k : ℝ) - 1) ^ 2 + 2 * (k - 1)) ∧
+    ∫ ω, ∑ d : Fin m, (∑ e, -(cu * G * (v e 0 ω - (∑ f, v f 0 ω) / k))
+        * (v e d.succ ω - (∑ f, v f d.succ ω) / k)) ^ 2
+      = cu ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (((k : ℝ) - 1) * m))) ∧
+(∀ (k D : ℝ), 0 ≤ k → 1 ≤ D →
+  (k ^ 2 / D + k) / 3 ≤ (k ^ 2 + k * (D + 1)) / (D + 2) ∧ (k ^ 2 + k * (D + 1)) / (D + 2) ≤ 2 * (k ^ 2 / D + k))
+""",
+    lean_scaling="""
+∀ (N τ t σ : ℝ), 0 < N →
+  (N ^ τ) ^ 2 * ((N ^ t) ^ 2 / N ^ σ + N ^ t)
+    = (N ^ ({c0_term} * τ + {c0_top} * t + {c0_size} * σ)) ^ 2 + (N ^ ({c1_term} * τ + {c1_top} * t)) ^ 2
+""",
+)
+
 SPARSE_RMS = Claim(
     name="sparse_rms",
     used_by=("the route primitive's backward to the scores (nonzero for the k selected of the N members) and the "
@@ -182,6 +243,9 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
                "proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = "
                "s^positions, k = s^top, N = s^members: max(0, positions + top - members)."),
     terms=((), (("positions", F(1)), ("top", F(1)), ("members", F(-1)))),
+    counts=("positions", "top", "members"),
+    terms_kind="identity",
+    power=1,                            # M = 1 + n q, a count: its terms add linearly
     lean_identity="(" + PROBABILITY + """
   (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),
   (∀ i, Measurable (B i)) → (∀ i ω, B i ω = 0 ∨ B i ω = 1) → (∀ i, ∫ ω, B i ω = q) →
@@ -270,8 +334,8 @@ ACT_SOFTPLUS_BACKWARD = Claim(
 """,
 )
 
-CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_CHANGE, SPARSE_RMS, SPARSE_ALIGNED_SUM,
-          ROUTED_EFFECTIVE_POSITIONS,
+CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT, SPARSE_RMS,
+          SPARSE_ALIGNED_SUM, ROUTED_EFFECTIVE_POSITIONS,
           ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, ACT_SOFTPLUS_BACKWARD)
 
 # further Lean theorems whose axioms the tests check
@@ -284,9 +348,14 @@ _DERIVATIVE = "upper_only: derivative bound; attained where the derivative is bo
 _SPARSE_GROWN = ("upper_only: grown part acting on a gradient supported on the routed members: the aligned sum over "
                  "the active members (sparse_aligned_sum, attained by equal entries) is a training statement "
                  "(stated: aligned members)")
-_ROUTE_ALIGNED = ("upper_only: assumed alignment of the k selected members' changes (activation_alignment aligned); "
-                  "measured: the members' own changes add aligned, the weights' change (score change x the members' "
-                  "independent outputs) nearly independently")
+_ROUTE_ALIGNED = ("upper_only: the k selected members' coherent changes (shared channel), inherited changes and, in "
+                  "training, the weights' change read aligned (activation_alignment aligned): an upper bound")
+_ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at the init reading, D^-1/2 of a member's "
+                  "term: attained up to constants by the router's own per-position descent step (route_weights_split's "
+                  "Gaussian moments); a router update summed over positions is read through the same exponent, "
+                  "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
+_TIES = "upper_only: product terms of a change can cancel (ties)"
+_OWN = "exact: given uncorrelated members' own changes"
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----
     **{("act", "forward", "act_softplus_forward", 0, f"{fn}: 1"): "lower: act_softplus_forward"
@@ -301,6 +370,8 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- route -----
     ("route", "forward", "route_forward", 0, "factor+x1"): "exact",
     ("route", "forward", "route_forward", 0, "factor+x0+x1"): "exact",
+    # the members' own changes (local channel)
+    **{("route", "delta", "route_forward", 0, role): _OWN for role in ("dx1+factor", "dx1+factor+x0")},
     ("route", "backward", "route_backward_values", 0, "in1: factor+g"): "exact",
     ("route", "backward", "equicorrelated_sum", 0, "in0: factor+g+gain-x0+x1"):
         "upper_only: the coherent term needs g aligned with the members' deviations v_e - u (training alignment)",
@@ -311,7 +382,12 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: the selected member's term c <g, v_e - u> / S is an upper bound (see equicorrelated_sum)",
     **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
-    **{("route", "delta", "equicorrelated_sum", 1, role): "upper_only: product terms of a change can cancel (ties)"
+    **{("route", "delta", "route_weights_split", i, role): _ROUTE_WEIGHTS if i == 0 else _TIES
+       for i in (0, 1) for role in ("dx0+factor-x0+x1", "dx0+factor+x1")},
+    # the members' own term and the weights' rest share their graph part, so each is also listed under the other claim
+    **{("route", "delta", "route_weights_split", 1, role): _OWN for role in ("dx1+factor", "dx1+factor+x0")},
+    **{("route", "delta", "route_forward", 0, role): _TIES for role in ("dx0+factor-x0+x1", "dx0+factor+x1")},
+    **{("route", "delta", "equicorrelated_sum", 1, role): _TIES
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
     # unnormalised weights (the score itself): the same terms without the normaliser's -x0
     ("route", "backward", "route_backward_values", 0, "in1: factor+g+x0"): "exact",
@@ -323,28 +399,30 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: the selected member's term c <g, v_e - u> is an upper bound (v_e = u cancels it)",
     **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
        for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
-    **{("route", "delta", "equicorrelated_sum", 1, role): "upper_only: product terms of a change can cancel (ties)"
+    **{("route", "delta", "equicorrelated_sum", 1, role): _TIES
        for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
 }
 
 
 def _grouped_entries() -> dict:
     """The grouped map's per-member terms are the linear map's: the same keys under the grouped kind."""
-    from .positivity import ATTAINS
+    from .positivity import ATTAINS, GROUPED_EMITTED
     keys = [("forward", "linear_init_forward", 0, "factor+sigma+x0"), ("param_activation", "passthrough", 0, "factor+x0"),
             ("backward", "linear_backward_random", 0, "in0: factor+g+sigma"),
             ("backward", "linear_backward_aligned", 0, "in0: factor+g+grown")]
     keys += [("backward", c, i, "in0: factor+g+gain+grown") for c, i in (
         ("equicorrelated_sum", 0), ("flat_update_action", 0), ("independent_update_action", 0),
         ("sign_update_coherence", 0), ("sign_update_coherence", 1))]
+    updates = (("aligned_update_action", 0), ("equicorrelated_sum", 0), ("flat_update_action", 0),
+               ("independent_update_action", 0), ("sign_update_coherence", 0), ("sign_update_coherence", 1))
     for role in ("dx0+factor+gain+grown", "emit prop_grown: dx0+factor+gain+grown", "factor+gain+mu+x0"):
-        keys += [("delta", c, i, role) for c, i in (("aligned_update_action", 0), ("equicorrelated_sum", 0),
-                                                     ("flat_update_action", 0), ("independent_update_action", 0),
-                                                     ("sign_update_coherence", 0), ("sign_update_coherence", 1))]
+        keys += [("delta", c, i, role) for c, i in updates]
     for role in ("dx0+factor+gain+sigma", "emit local: dx0+factor+gain+sigma"):
         keys += [("delta", c, i, role) for c, i in (("linear_init_forward", 0), ("propagation_split", 0),
                                                      ("propagation_split", 1))]
-    return {("grouped", *key): ATTAINS[("linear", *key)] for key in keys}
+    emitted = {("grouped", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
+               for role, terms in GROUPED_EMITTED.items() for c, i in terms}
+    return {("grouped", *key): ATTAINS[("linear", *key)] for key in keys} | emitted
 
 
 ATTAINS_ENTRIES.update(_grouped_entries())

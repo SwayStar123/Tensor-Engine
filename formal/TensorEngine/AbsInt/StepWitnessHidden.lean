@@ -211,7 +211,7 @@ theorem hidNode_pre (asm : String → Prop) :
       [(0, ⟨wdim, hidX, hidX⟩)] wdim := by
   refine ⟨0, _, _, _, _, "W_h1", _, "aligned", none, Mlp2.width 1, Mlp2.width (1 / 2), fun _ => 1,
     fun N ω i j => N ^ (-1/2 : ℝ) * ω (i, j), 12, true, rfl, hid_fresh asm, rfl, rfl, rfl, rfl, rfl, rfl,
-    by simp [hidDecl], rfl, rfl, alignedNode_updateGains, alignedNode_propagationGain, rfl, rfl, rfl,
+    by simp [hidDecl], rfl, rfl, alignedNode_updateGains, alignedNode_propagationGain, rfl, rfl, rfl, rfl,
     by rw [hidNode_fan], fun _ => ⟨by rw [hidNode_fan], one_pos, one_pos, by norm_num [hidConsts],
       by norm_num [hidConsts]⟩,
     fun N hN _ => ?_⟩

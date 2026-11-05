@@ -1,9 +1,24 @@
+import hashlib
 import json
 import math
+import os
+import shlex
+import shutil
+import signal
+import sys
+import threading
+import time
+import tarfile
 from pathlib import Path
 import pytest
 
 from experiments import p06_jupiter as p06
+
+
+@pytest.fixture(autouse=True)
+def release_env(monkeypatch):
+    monkeypatch.setenv("RELEASE_VENV", "/scratch/my venv")
+    monkeypatch.delenv("RELEASE_CONTAINER", raising=False)
 
 
 def test_task_lists_are_deterministic_and_unique(tmp_path):
@@ -15,7 +30,7 @@ def test_task_lists_are_deterministic_and_unique(tmp_path):
         b = (second / f"p06_{name}.txt").read_text().splitlines()
         assert a == b
         assert len(a) == len(set(a)) == len(p06.MATRIX[name])
-        assert a[0].endswith(f"run {name} 0000")
+        assert a[0] == f"'/scratch/my venv/bin/python' -m experiments.p06_jupiter run {name} 0000"
 
     for name in ("hyperp", "rank"):
         for task in p06.MATRIX[name]:
@@ -24,10 +39,19 @@ def test_task_lists_are_deterministic_and_unique(tmp_path):
             assert ("--depth" in task.args) == (axis == "width")
 
 
+def _child(code, effect=None):
+    """A subprocess.Popen stand-in that runs ``effect(command)`` and exits with ``code``."""
+    def popen(command):
+        if effect:
+            effect(command)
+        return type("Child", (), {"wait": lambda self: code, "terminate": lambda self: None})()
+    return popen
+
+
 def test_run_uses_own_shard_and_done_is_an_idempotence_marker(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
     calls = []
-    def run(command, check):
+    def run(command):
         calls.append(command)
         from experiments.lora_gap import resolve
         from experiments.xarch_common import DEVICE, TASKS
@@ -37,8 +61,7 @@ def test_run_uses_own_shard_and_done_is_an_idempotence_marker(tmp_path, monkeypa
                  "device": DEVICE}
                 for spec in resolve("baselines_wide")]
         (tmp_path / "p06/lora/0000.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
-        return type("R", (), {"returncode": 0})()
-    monkeypatch.setattr(p06.subprocess, "run", run)
+    monkeypatch.setattr(p06.subprocess, "Popen", _child(0, run))
     assert p06.run_task("lora", "0000") == 0
     assert calls[0][-2:] == ["--out", str(tmp_path / "p06/lora/0000.jsonl")]
     assert (tmp_path / "p06/lora/0000.done").is_file()
@@ -48,10 +71,9 @@ def test_run_uses_own_shard_and_done_is_an_idempotence_marker(tmp_path, monkeypa
 
 def test_successful_empty_shard_is_not_marked_done(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
-    def run(command, check):
+    def run(command):
         (tmp_path / "p06/lora/0000.jsonl").write_text("")
-        return type("R", (), {"returncode": 0})()
-    monkeypatch.setattr(p06.subprocess, "run", run)
+    monkeypatch.setattr(p06.subprocess, "Popen", _child(0, run))
     with pytest.raises(ValueError, match="shard is empty"):
         p06.run_task("lora", "0000")
     assert not (tmp_path / "p06/lora/0000.done").exists()
@@ -176,9 +198,42 @@ def test_collect_revalidates_done_shards(tmp_path, monkeypatch, capsys):
 
 def test_run_propagates_failure_without_done(tmp_path, monkeypatch):
     monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
-    monkeypatch.setattr(p06.subprocess, "run", lambda command, check: type("R", (), {"returncode": 7})())
+    monkeypatch.setattr(p06.subprocess, "Popen", _child(7))
     assert p06.run_task("rank", "0000") == 7
     assert not (tmp_path / "p06/rank/0000.done").exists()
+
+
+def test_run_task_forwards_sigusr1_to_the_child_and_exits_with_the_requeue_code(tmp_path, monkeypatch):
+    """pack.sbatch sends SIGUSR1 ahead of the time limit; a real child that appends a cell then sleeps must be stopped."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    marker = tmp_path / "started"
+    script = ("import pathlib, sys, time\n"
+              "out = pathlib.Path(sys.argv[sys.argv.index('--out') + 1])\n"
+              "out.write_text('{\"cell\": 1}\\n')\n"
+              f"pathlib.Path({str(marker)!r}).touch()\n"
+              "time.sleep(60)\n")
+    real_popen = p06.subprocess.Popen
+    children = []
+
+    def popen(command):
+        child = real_popen([sys.executable, "-c", script, *command[-2:]])
+        children.append(child)
+        return child
+    monkeypatch.setattr(p06.subprocess, "Popen", popen)
+
+    def signal_when_started():
+        while not marker.exists():
+            time.sleep(0.05)
+        os.kill(os.getpid(), signal.SIGUSR1)
+    threading.Thread(target=signal_when_started, daemon=True).start()
+    before = signal.getsignal(signal.SIGUSR1)
+    started = time.monotonic()
+    assert p06.run_task("rank", "0000") == p06.REQUEUE_CODE == 3
+    assert time.monotonic() - started < 30
+    assert children[0].poll() is not None
+    assert (tmp_path / "p06/rank/0000.jsonl").read_text() == '{"cell": 1}\n'    # the partial shard stays for the resume
+    assert not (tmp_path / "p06/rank/0000.done").exists()
+    assert signal.getsignal(signal.SIGUSR1) == before
 
 
 def test_collect_merges_completed_shards_and_records_missing(tmp_path, monkeypatch):
@@ -506,3 +561,147 @@ def test_environment_data_roots(monkeypatch, tmp_path):
     shard.parent.mkdir(parents=True)
     shard.write_bytes(b"x")
     assert Path(tinystories.path()) == shard
+
+
+def test_task_lines_use_the_release_interpreter(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELEASE_CONTAINER", "/scratch/release.sif")
+    p06.write_tasks(tmp_path, ("rank",))
+    line = (tmp_path / "p06_rank.txt").read_text().splitlines()[0]
+    assert shlex.split(line)[:5] == ["apptainer", "exec", "--nv", "/scratch/release.sif",
+                                     "/scratch/my venv/bin/python"]
+    monkeypatch.delenv("RELEASE_VENV")
+    with pytest.raises(RuntimeError, match="RELEASE_VENV is required"):
+        p06.write_tasks(tmp_path, ("rank",))
+
+
+
+def test_missing_release_root_names_the_variable(monkeypatch):
+    monkeypatch.delenv("RELEASE_ROOT", raising=False)
+    with pytest.raises(RuntimeError, match="RELEASE_ROOT is required"):
+        p06.release_root()
+
+
+def test_partial_hyperp_shard_is_not_valid():
+    task = p06.MATRIX["hyperp"][0]
+    spacing = float(p06._arg(task, "--spacing"))
+    from experiments.xarch_common import TASKS
+    from experiments.xarch_transfer import OFFSETS
+    axis = task.args[task.args.index("--axis") + 1]
+    fixed = "depth" if axis == "width" else "width"
+    def row(offset):
+        return {"task": p06._arg(task, "--task"), "method": p06._arg(task, "--methods"),
+                axis: int(p06._arg(task, "--values")), fixed: int(p06._arg(task, f"--{fixed}")),
+                "seed": int(p06._arg(task, "--seeds")), "steps": int(p06._arg(task, "--steps")),
+                "lr": 2.0 ** (TASKS[p06._arg(task, "--task")].centre[p06._arg(task, "--methods")] + offset * spacing),
+                "batch_size": TASKS[p06._arg(task, "--task")].batch_size, "wd": 0.0}
+    assert p06._validate_shard("hyperp", task, [row(o) for o in OFFSETS])
+    with pytest.raises(ValueError, match="does not match task"):
+        p06._validate_shard("hyperp", task, [row(o) for o in OFFSETS[:-1]])
+
+
+def _release_env(monkeypatch, root):
+    monkeypatch.setenv("RELEASE_ROOT", str(root))
+    for name, path in p06.staged_inputs(root).items():
+        monkeypatch.setenv(name, str(path))
+
+
+def _write_cifar(directory):
+    directory.mkdir(parents=True)
+    for name in p06.CIFAR_FILES:
+        (directory / name).touch()
+
+
+def _fake_cifar_archive(tmp_path):
+    source = tmp_path / "src/cifar-10-batches-py"
+    _write_cifar(source)
+    archive = tmp_path / "cifar.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(source, arcname="cifar-10-batches-py")
+    return archive
+
+
+def _prefetch_with_archive(tmp_path, monkeypatch, archive):
+    from experiments import tinystories, xarch_common as xc
+    _release_env(monkeypatch, tmp_path / "root")
+    monkeypatch.setattr(xc, "BASES", tmp_path / "root/p06/bases")
+    monkeypatch.setattr(tinystories, "path", lambda: "present")
+    monkeypatch.setattr(xc, "dataset", lambda name: None)
+    downloads = []
+
+    def urlretrieve(url):    # a fresh temporary copy per call, like the real one
+        copy = tmp_path / f"download{len(downloads)}"
+        shutil.copy(archive, copy)
+        downloads.append(copy)
+        return str(copy), None
+    monkeypatch.setattr(p06.urllib.request, "urlretrieve", urlretrieve)
+    xc.downloads = downloads
+    return xc
+
+
+def test_prefetch_treats_a_partially_extracted_cifar_as_absent_and_verifies_the_archive(tmp_path, monkeypatch):
+    archive = _fake_cifar_archive(tmp_path)
+    xc = _prefetch_with_archive(tmp_path, monkeypatch, archive)
+    (xc.data_root() / "cifar-10-batches-py").mkdir(parents=True)
+    (xc.data_root() / "cifar-10-batches-py/data_batch_1").touch()    # a killed extraction
+    with pytest.raises(RuntimeError, match="expected c58f30108f718f92721af3b95e74349a"):
+        p06.prefetch()
+    monkeypatch.setattr(p06, "CIFAR_MD5", hashlib.md5(archive.read_bytes()).hexdigest())
+    p06.prefetch()
+    assert all((xc.data_root() / "cifar-10-batches-py" / name).is_file() for name in p06.CIFAR_FILES)
+    assert len(xc.downloads) == 2 and not any(path.exists() for path in xc.downloads)    # temporary archives are removed
+
+
+def test_prefetch_downloads_only_what_is_missing_and_reports_bases(tmp_path, monkeypatch, capsys):
+    from experiments import tinystories, xarch_common as xc
+    _release_env(monkeypatch, tmp_path)
+    monkeypatch.setattr(xc, "BASES", tmp_path / "p06/bases")
+    _write_cifar(tmp_path / "p06/data/cifar-10-batches-py")
+    monkeypatch.setattr(tinystories, "path", lambda: "present")
+    monkeypatch.setattr(xc, "dataset", lambda name: None)
+    monkeypatch.setattr(p06.urllib.request, "urlretrieve", lambda url: pytest.fail("cifar re-downloaded"))
+    assert p06.prefetch() == 1
+    (hint,) = capsys.readouterr().out.splitlines()
+    command, wrapped = hint.split(" --wrap ")
+    assert command.endswith("sbatch --account=$ACCOUNT --partition=booster --gres=gpu:1 --time=12:00:00")    # a GPU node
+    assert shlex.split(wrapped) == ["source experiments/release/slurm/env.sh && '/scratch/my venv/bin/python' "
+                                    "-m experiments.xarch_pretrain --widths 256,512,1024 --depth 4"]
+    (tmp_path / "p06/bases").mkdir()
+    for width in (256, 512, 1024):
+        (tmp_path / f"p06/bases/gpt_w{width}_d4.pt").touch()
+    assert p06.prefetch() == 0
+
+
+@pytest.mark.parametrize("name", ["HF_HOME", "TE_DATA", "TE_BASES"])
+def test_prefetch_refuses_caches_outside_the_release_environment(tmp_path, monkeypatch, name):
+    _release_env(monkeypatch, tmp_path)
+    monkeypatch.setenv(name, str(tmp_path / "elsewhere"))
+    monkeypatch.setattr(p06.urllib.request, "urlretrieve", lambda url: pytest.fail("downloaded into a stray cache"))
+    with pytest.raises(RuntimeError, match=f"source experiments/release/slurm/env.sh first: {name}="):
+        p06.prefetch()
+    monkeypatch.delenv(name)
+    with pytest.raises(RuntimeError, match=f"{name}=<unset>"):
+        p06.prefetch()
+
+
+def test_prefetch_hint_sources_the_release_environment(tmp_path, capsys):
+    p06.write_tasks(tmp_path, ("rank",))
+    assert capsys.readouterr().out.splitlines()[-1].endswith(
+        "source experiments/release/slurm/env.sh && '/scratch/my venv/bin/python' -m experiments.p06_jupiter prefetch")
+
+
+def test_printed_array_runs_at_most_the_node_cap_at_once(tmp_path, capsys):
+    from experiments.release.sweep import MAX_NODES
+    p06.write_tasks(tmp_path, ("rank",))
+    (command,) = [line for line in capsys.readouterr().out.splitlines() if line.startswith("sbatch")]
+    elements = math.ceil(len(p06.MATRIX["rank"]) / 4)    # pack.sbatch: 4 tasks per one-node element
+    assert f" --array=0-{elements - 1}%{MAX_NODES} " in command
+
+
+def test_printed_arrays_together_run_at_most_the_node_cap(tmp_path, capsys):
+    from experiments.release.sweep import MAX_NODES
+    p06.write_tasks(tmp_path, p06.EXPERIMENTS)
+    commands = [line for line in capsys.readouterr().out.splitlines() if line.startswith("sbatch")]
+    assert len(commands) == len(p06.EXPERIMENTS)
+    throttles = [int(command.split(" --array=")[1].split()[0].split("%")[1]) for command in commands]
+    assert min(throttles) >= 1 and sum(throttles) == MAX_NODES
+    assert all(command.startswith('sbatch --account="$ACCOUNT" ') for command in commands)

@@ -145,7 +145,7 @@ class FeatureSoftmax(Primitive):
             kwargs=(("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", 3),
                     ("gradient_scale", "init")),
             expected=((("width", "param", "ln_f"), moe[("param", "ln_f")]),
-                      (("experts", "delta", "routed"), SWITCHING),
+                      (("experts", "delta", "routed"), ROUTED_CHANGE),
                       *((("experts", "delta", name), moe[("delta", name)]) for name in ("glu", "W_down")),
                       (("experts", "delta", "W_router"), MUON_RANK),
                       (("experts", "delta", "scores"), WEIGHTS_CHANGE),
@@ -156,7 +156,8 @@ class FeatureSoftmax(Primitive):
 # deviations of the case from the rules (measured in docs/findings_log.md, "A raw top-k of softmax router weights")
 SELECTED_WEIGHTS = "`SPREAD_MEMBERS`: the selected weights carry the order-statistic factor of the Gaussian logit law"
 ROUTER_SUM = "the logit gradient's law summed over positions; above the law, not derived"
-SWITCHING = "`SPREAD_MEMBERS`' order-statistic factor and `route.FIXED_SELECTION`'s switching, not separated"
+ROUTED_CHANGE = ("`SPREAD_MEMBERS`' order-statistic factor (about +0.5, as on the routed output) and a rest not "
+                 "derived; not selection switching: the measured passes hold the selection")
 MUON_RANK = "Muon: the logit gradient's rank is N - 1, below the positions; not derived"
 WEIGHTS_CHANGE = "the weights' change: Adam matches -1 + sigma / sqrt(2 ln N); Muon has no law; not derived"
 

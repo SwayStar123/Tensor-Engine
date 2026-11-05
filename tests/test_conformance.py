@@ -21,6 +21,8 @@ from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.validate import Check, conformance, expected_quantities, measured
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count
+from tensor_engine.assumptions import GradientScale
+from tensor_engine.solve import evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
 from tensor_engine.rules import Assumptions
@@ -329,21 +331,43 @@ def test_attention_sequence_gradients():
     assert abs(training[("forward", "scores")].error) < 0.2 and abs(training[("forward", "probs")].error) < 0.2
 
 
+def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_solve():
+    """A parameterization that is not the solver's (W_v's init halved in width): the init reading must evaluate its
+    own scales; re-solving under init gives the maximal parameterization's gradients instead."""
+    graph = attention_block()
+    maximal = derive_for(graph, ADAM)
+    scales = {n: replace(s, sigma=s.sigma + Mono.of(width=-1)) if n == "W_v" else s for n, s in maximal.scales.items()}
+    shipped = evaluate(graph, scales, maximal.assumptions, maximal.evaluated_factors)
+    init = replace(shipped.assumptions, gradient_scale=GradientScale.INIT)
+    reading = evaluate_resolved(graph, shipped.scales, init, shipped.evaluated_factors)
+    assert reading.params["W_q"].grad != derive_for(graph, ADAM, init).params["W_q"].grad
+    ratios = (1, 2, 4)
+    checks = conformance(graph, ADAM, "width", ratios=ratios, base={"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8},
+                         batch=1, seq=4, seeds=1, derivation=shipped, gradient_scale="init")
+
+    def slope(m):
+        return float(np.polyfit(np.log(ratios), [math.log(m.value(validate._ratios("width", r))) for r in ratios], 1)[0])
+    got = {(c.quantity, c.name): c.engine for c in checks}
+    for name, p in reading.params.items():
+        assert got["grad", name] == pytest.approx(slope(reading.grad[name]))
+        assert got["param", name] == pytest.approx(slope(parameterize(shipped, ADAM)[name].multiplier + p.grad))
+
+
 # ----- the measurement must not drop or hide a quantity ---------------------------------------------------------------
 
 MLP = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=1)
 
 
 def poisoned(monkeypatch, value, key=("forward", "h0")):
-    """`validate.measure` with ``value`` injected as ``key``'s measurement at every ratio."""
-    real = validate.measure
+    """`validate.measure_seeds` with ``value`` injected as ``key``'s measurement of every seed at every ratio."""
+    real = validate.measure_seeds
 
     def measure(*args, **kwargs):
         d, rules, data = real(*args, **kwargs)
         for per_ratio in data.values():
-            per_ratio[key] = value
+            per_ratio[key] = [value] * len(per_ratio[key])
         return d, rules, data
-    monkeypatch.setattr(validate, "measure", measure)
+    monkeypatch.setattr(validate, "measure_seeds", measure)
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.0, 0.0])
@@ -357,13 +381,13 @@ def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value):
 
 @pytest.mark.parametrize("ratio", [2, 8, 32])
 def test_a_quantity_missing_at_a_ratio_raises(monkeypatch, ratio):
-    real = validate.measure
+    real = validate.measure_seeds
 
     def measure(*args, **kwargs):
         d, rules, data = real(*args, **kwargs)
         del data[ratio][("forward", "h0")]
         return d, rules, data
-    monkeypatch.setattr(validate, "measure", measure)
+    monkeypatch.setattr(validate, "measure_seeds", measure)
     with pytest.raises(ValueError, match="not measured at every ratio"):
         conformance(mlp(), ADAM, "width", **MLP)
 
@@ -383,9 +407,9 @@ def test_a_structural_zero_the_engine_predicts_is_left_out():
 
 
 def test_a_nan_error_fails_the_tolerance_filter():
-    nan = Check("forward", "x", 0.0, float("nan"))
+    nan = Check("forward", "x", 0.0, float("nan"), 0.1)
     assert math.isnan(nan.error) and nan.exceeds(0.15) and off([nan], 0.15) == [str(nan)]
-    assert not Check("forward", "x", 0.0, 0.1).exceeds(0.15) and Check("forward", "x", 0.0, 0.2).exceeds(0.15)
+    assert not Check("forward", "x", 0.0, 0.1, 0.1).exceeds(0.15) and Check("forward", "x", 0.0, 0.2, 0.1).exceeds(0.15)
 
 
 @pytest.mark.parametrize("step", [0, -1, True, 1.5])
@@ -460,6 +484,27 @@ def test_primitive_case(kind, axis, opt, monkeypatch):
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
     monkeypatch.setattr(validate, "derive_for", shared)
     assert case.run(axis, _optimizer(opt)) == []
+
+
+def test_the_graph_measurement_holds_the_selections_of_its_measured_passes_but_not_of_earlier_steps(monkeypatch):
+    from tensor_engine.primitives import conformance_cases
+    case = conformance_cases()["route"]
+    draws = []
+    mask = validate.HeldSelection.mask
+
+    def spy(self, draw):
+        used = mask(self, draw)
+        draws.append((used, draw()))                                # (the selection used, the one drawn afresh)
+        return used
+
+    monkeypatch.setattr(validate.HeldSelection, "mask", spy)
+    conformance(case.graph(), ADAM, "experts", **{**dict(case.kwargs), "ratios": (1, 2, 4), "seeds": 2, "step": 2})
+    assert len(draws) == 3 * 2 * 2                                  # before and after the step, per seed and ratio
+    moved = False
+    for before, after in (draws[i:i + 2] for i in range(0, len(draws), 2)):
+        assert (after[0] == before[0]).all()
+        moved |= bool((after[1] != before[0]).any())
+    assert moved, "no selection moved: the test would not tell holding from redrawing"
 
 
 def _structure(graph):
@@ -571,14 +616,14 @@ def test_parameter_and_output_gradient_onsets_are_distinct():
 
 @pytest.mark.parametrize("ratio", [2, 32])
 def test_a_quantity_present_only_at_one_ratio_raises(monkeypatch, ratio):
-    real = validate.measure
+    real = validate.measure_seeds
 
     def measure(*args, **kwargs):
         d, rules, data = real(*args, **kwargs)
-        data[ratio][("forward", "unknown")] = 1.0
+        data[ratio][("forward", "unknown")] = [1.0]
         return d, rules, data
 
-    monkeypatch.setattr(validate, "measure", measure)
+    monkeypatch.setattr(validate, "measure_seeds", measure)
     with pytest.raises(ValueError, match="not measured at every ratio"):
         conformance(mlp(), ADAM, "width", **MLP)
 

@@ -128,7 +128,7 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        check it against the "no per-group constant estimation" rule;
    - extend pinned-override certificates beyond the adapter residual/init: certify the per-parameter structures of a
      pretrained derivation on the adapter stack and a case where an override changes a rule;
-   - composition theorem (tasks 70–72, `docs/formalization.md`): 60 open obligations in prose (`python
+   - composition theorem (tasks 70–72, `docs/formalization.md`): 62 open obligations in prose (`python
      tools/absint_queue.py <file>`), none local; each needs a fact no certificate carries (`FACTS`); next:
      `contract_gaussian_moment` (scores of distinct q, k: a joint law); then keymask → softmax, which does not
      compose yet: the shipped window / blocks masks give ragged visible rows (blocks: empty rows, NaN in torch)
@@ -1024,8 +1024,35 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
        eps C rho^(K-1) (exact zero only at eps = 0; findings 2026-10-23). Open astra target (statement in
        `docs/research/spectral_view.md` 1.5): executed Sinkhorn column-sum sensitivity <= eps C rho^(K-1), rho < 1 from
        the entry floor; then the engine can state a coefficient instead of the unproved C, rho.
-    2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
-       unobservable (listed via `allow_unobservable`), while depth is covered by an observable residual stack.
+    2. **Conformance on the user's module.** Done parts in `docs/done.md`; SDPA dropout's and `nn.MultiheadAttention`'s
+       internals stay unobservable. Gate 1a.1 fails on DeepSeek (findings 2026-10-30). Open:
+       - re-measured at train 10 (`coord.conformance_failures`, 3 seeds): Llama 0, DeepSeek 273 beyond 0.4 (width grad
+         133, delta 41, param 38; depth grad 37, param 18; experts param 6), #49's clusters; one of the two reasons
+         DeepSeek is not release-ready (task 38 fixes them at their roots);
+       - the gate compares step-0 gradients with the training reading (153 misses pass under the init reading):
+         whether 1a.1 should check gradients at the init reading is the user's decision;
+       - mHC: copy backprop keeps the raw Sinkhorn gradient as a bound for ε > 0 while the measured one is second order
+         in the copy deviations (≈ L^-2, n^-1.5); the init reading's stream-gradient independence fails for a stream read
+         only through norms (its radial gradient is a depth sum of later write terms); declare RMSNorm's `SCALE`
+         invariance so onset predicts the first block's zeros;
+       - routed changes (findings 2026-10-31). Open:
+         - a flat (Muon) update has no derived coherent / own split: a member's is summed aligned (`unsplit routed
+           update`, an upper bound); a router's makes the weights' split unbounded (`unsplit router update`: −0.40 to
+           −0.32 for −1/2 at 8-32 positions per step). Its part along g_p needs E⟨g_p, polar(Σ_q g_q x_qᵀ) x_p⟩;
+         - a shared input's fluctuations correlate Θ(k / N) per pair (exponent max(top/2, top + (top − over)/2)); the
+           engine reads top, an over-estimate where k grows while k / N shrinks. Needs the k / N correlation in the
+           shared channel and a pair-moment claim;
+         - claims.ROUTE_WEIGHTS_SPLIT's unit constants are proved for one per-position descent step on Gaussian values
+           (raw u = 0 with per-member rates; centred at uniform weights); a toy layer measures the along part far
+           below them (findings 2026-10-31), so the engine reads no constants and a summed update's along part is
+           stated as a bound (`summed router update`). Needs the split's moments under an update summed over positions
+           (sign / Adam, SGD) and at non-uniform normalised weights;
+         - inherited (prop) changes stay aligned at the route; `member_private` is conservative; the joint rules of
+           `moe_block(normalize=False)` have no CPU-sized check;
+       - provenance reads a contraction's propagated change W₀·Δx as built (n^0) where DeepSeek measures it CLT-size
+         (Δx's share in W₀'s row space ≈ random): a bound reported as attained (not what fails those checks);
+       - 3 seeds do not resolve scalar gates (`Check.se` reports it; ~24 seeds would: a protocol decision);
+       - a quantity zero in exact arithmetic in every measured block is fitted at float roundoff: no dtype-aware floor.
     3. **Frontend reach.** The corpus (`tests/test_community_model_corpus.py`) pins each model's outcome and, for the
        newest traces, its `lint` kinds (Llama RoPE `unchecked` + `vanishing`; Mixtral / Qwen3-MoE `batched_mm` clean;
        T5 `dead` buckets and tied aliases, `vanishing`; Whisper `unchecked` position table, `dead` tied proj_out,
@@ -1582,9 +1609,29 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
     output). Pinned by a test; needs onset and the recording to refer to the same quantity.
 26. The execution golden is platform-sensitive (float round-off on another OS / torch changes thousands of rows), so
     cloud workers cannot validate it. Consider tolerance-based comparison for float rows.
-27. Release-run harness: run the real GPU validation ladder; Stage 1 artifact/schema hardening, synthetic analysis,
-    gate boundaries, one-command Stage 2/3 advancement and preprocessing are covered, but hardware and training
-    outcomes remain unverified.
+27. Release-run harness: run the real GPU validation ladder. A CPU dry run (`experiments.release.dryrun`) covers every
+    stage's entry points offline, and DDP / FSDP2 resume is bit-exact on 2 CPU processes; hardware (NCCL, bf16 FSDP),
+    multi-node mechanics and training outcomes remain unverified. Open: the engine trace's memory and lint at release
+    vocab / seq are measured first by the 1b environment job.
+    - Gate 1a.1 (findings 2026-11-03, 2026-11-04): a row is one-sided in the direction its crossovers move it
+      (`Derivation.crossover_reach`, probed) and gated beyond by their joint fitted law (fits, a > 0); a coefficient
+      not derived leaves it undetermined; SP's rows resting on violated requirements are reported (PROTOCOL change log
+      2026-11-04, 2026-11-05). Seed counts come from the power rule on a GPU pilot at the registered widths
+      (`slurm/coord_chain.sh`); the CPU check gives Llama 3, DeepSeek 8 (at 128–512).
+    - Open (user, 2026-11-04: recorded, nothing changed): (i) the 3-seed pilot's spread reads low, so the true power
+      is below 0.95 in about half of pilots; fix: a larger pilot or an upper confidence bound; (ii) power is per row,
+      not joint (about 0.95^k over k independent edge rows, floor 1 − 0.05k).
+    - DeepSeek is not release-ready for two reasons: (i) its enc.stream / dec.stream change rows are undetermined
+      (Engine, μP), so the pilot supports no count and 1a.1 fails: the hc mixers' crossovers sit tied in a stream's
+      grown channel (a gain-1 fixed point, where the raised probe diverges, ~200 probe-steps per sweep), so their
+      coefficient and law are not derived. Decided (user, 2026-11-05): derive the coefficient from the fixed point's
+      closed form, in a dedicated task right after train 10. (ii) module conformance, 273 checks (P0.10.2; task 38).
+    - Probe cost (PROTOCOL change log 2026-11-05): DeepSeek's derivations and probes take ≈ 55 min per coord run on 4
+      CPUs, ≈ 51 of them SP's unsettled derivation; open: reuse a probe's unaffected upstream values (≈ 34%), cut a
+      diverging raised sweep early, and stop an unsettled derivation sooner.
+    - Also open: the joint law omits the cross terms of crossovers acting multiplicatively (stated, `coord.low_side`);
+      gradient rules' claim readings are not recorded as crossovers; `BaseCount` matches a claim argument by name and
+      exponent.
 
 ## Open questions (not tasks yet)
 

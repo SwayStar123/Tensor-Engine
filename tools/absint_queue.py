@@ -373,6 +373,15 @@ STEP: tuple[Open, ...] = (
           "Part 2 (U Δx), the update's gains independent / flat / sign: U, Δx built by the same steps (the update's "
           "dependence on the change it acts on), U entries of second moment μ², ms(Δx) = δ².",
           "Find declared hypotheses giving E ms(U Δx) ≤ C μ² n δ² and show them necessary.", needs="update_law"),
+    _step("linear_step_routed", "linear grouped",
+          "A use under a route (support_over set) splits its change: the parts the route reads aligned across the "
+          "members in the shared channel (the update's and a grown map's coherent action, the built part of W0 Δx) "
+          "and the members' own parts in the local channel (the CLT part of W0 Δx; the update's and grown map's own "
+          "fluctuations, there only on a member-private input). The update's structure: ΔW = ΔW_c + ΔW_o, the "
+          "coherent part common to the members, the own part each member's.",
+          "Per channel a bound on the parts the rule places there: the coherent action of ΔW_c and the own action "
+          "of ΔW_o (constants from their declared gains), and the built / CLT split of W0 Δx; state the "
+          "constants or UNKNOWN.", needs="update_law"),
     _step("linear_step_sum", "linear grouped",
           "The linear change Δy = U x0 + W0 Δx + U Δx (the rule's acting parts 0, 1, 2), with part certificates "
           "(e_p; hi_p, lo_p) at order 2; for the c₀ lower bound, a declared cross-Gram c₀ D ≼ G of the parts.",
@@ -392,6 +401,17 @@ STEP: tuple[Open, ...] = (
           "lo_dom/4 beyond the width where every other term's hi N^(2e) ≤ lo_dom N^(2e_dom)/4, or c₀ lo under the "
           "cross-Gram; otherwise UNKNOWN.", "MUL_DELTA", "mul_delta_identity_holds",
           needs="change_law"),
+    _step("route_step_member_private", "route",
+          "Member-private values (each selected member's own weights and input), normalised weights at uniform "
+          "weights 1/k over the k selected members, the selection fixed over the step: each member's own change "
+          "(the local channel of its values' change) and, at the init reading, the weights' change off the output "
+          "gradient, conditionally orthogonal across the members given (the shared input, the router); the "
+          "weights' part along the output gradient aligned (D^-1/2 of a member's term, ROUTE_WEIGHTS_SPLIT); the "
+          "other terms as in MUL_DELTA. A special case: the members' own changes need no uniform weights.",
+          "Upper: the members' own changes summed with weights 1/k carry k · (1/k²) of one member's mean square "
+          "(orthogonal terms), the weights' off part (k − 1)/k of its raw mean square; state the constants "
+          "(hi from the members' change certificates and the weights' bound) or UNKNOWN.",
+          "MUL_DELTA ROUTE_FORWARD ROUTE_WEIGHTS_SPLIT", "route_forward_identity_holds", needs="correlated"),
     _step("norm_step_upper", "norm",
           "Lower-tail witness P(ms(x) < θ E ms x) ≤ δ(θ), U_g of order 2, eps dominated (eps ≤ lo_x N^(2ξ)/2), "
           "g² ≤ g_hi N^(2γ).",

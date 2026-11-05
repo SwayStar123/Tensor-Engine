@@ -18,6 +18,12 @@ import numpy as np
 DATASET = "HuggingFaceFW/fineweb-edu"
 CONFIG = "sample-100BT"
 DATA_PREFIX = "sample/100BT/"
+GPT2 = "openai-community/gpt2"
+TOKENIZER = "tokenizer.json"
+BYTES_PER_TOKEN = 2.0    # ASSUMED parquet bytes per GPT-2 token (PROTOCOL.md, "about 2"); never measured here
+SIZE_MARGIN = 1.25    # ASSUMED safety factor on the estimate, covering a true 2.5 bytes per token
+TRAIN_SHARE = 0.998    # crc split: buckets 0 and 1 of 1000 are test and val
+REFERENCE = "model.safetensors"    # the checkpoint gpt2_reference.load_checkpoint reads, offline, from the download directory
 
 
 def _sha256(path: Path) -> str:
@@ -208,7 +214,7 @@ def tokenize(args) -> None:
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir()
-    tokenizer_path = src / "tokenizer.json" if args.tokenizer == "gpt2" else None
+    tokenizer_path = src / TOKENIZER if args.tokenizer == "gpt2" else None
     eos, vocab = (256, 256) if args.tokenizer == "bytes" else (50256, 50257)
     writers = {
         s: _ShardWriter(staging, s, args.shard_tokens) for s in ("train", "val", "test")
@@ -244,53 +250,87 @@ def tokenize(args) -> None:
     print(f"train windows (1025 tokens): {max(0, counts['train'] - 1) // 1024}")
 
 
-def _select_data_files(paths, count: int) -> list[str]:
-    if count <= 0:
+def _select_data_files(paths, count: int | None = None) -> list[str]:
+    """The first ``count`` sample-100BT files in name order, or all of them."""
+    if count is not None and count <= 0:
         raise ValueError(f"files must be positive, got {count}")
     matches = sorted(
         path
         for path in paths
         if path.startswith(DATA_PREFIX) and path.endswith(".parquet")
     )
-    if len(matches) < count:
+    if count is not None and len(matches) < count:
         raise ValueError(
             f"requested {count} {CONFIG} files, but repository has {len(matches)}"
         )
     return matches[:count]
 
 
-def download(args) -> None:
+def _fetch(repo: str, repo_type: str, files: list[str], out: Path, known: dict[str, str]) -> list[dict]:
+    """Download ``files`` into ``out``, keeping any already there with the remote size; LFS hashes are checked.
+
+    A kept file is not re-hashed when ``known`` (path to sha256, from an earlier ``sources.json``) holds the remote hash.
+    """
     from huggingface_hub import HfApi, hf_hub_download
+
+    remote = {
+        info.path: info
+        for info in HfApi().get_paths_info(repo, files, repo_type=repo_type)
+    }
+    records = []
+    for name in files:
+        path = out / name
+        lfs = remote[name].lfs
+        if not (path.is_file() and path.stat().st_size == remote[name].size):
+            hf_hub_download(repo, name, repo_type=repo_type, local_dir=out)
+        elif lfs is not None and known.get(name) == lfs.sha256:
+            records.append({"path": name, "sha256": lfs.sha256})
+            continue
+        digest = _sha256(path)
+        if lfs is not None and digest != lfs.sha256:
+            raise ValueError(f"{path} does not match {repo}'s hash; delete it and rerun")
+        records.append({"path": name, "sha256": digest})
+    return records
+
+
+def _files_for_tokens(sizes: list[int], tokens: int) -> int:
+    """Smallest prefix of ``sizes`` (bytes, in file order) reaching ``tokens`` train tokens under the assumed constants."""
+    needed = tokens / TRAIN_SHARE * BYTES_PER_TOKEN * SIZE_MARGIN
+    total = 0
+    for count, size in enumerate(sizes, 1):
+        total += size
+        if total >= needed:
+            return count
+    raise ValueError(f"all {len(sizes)} {CONFIG} files ({total} bytes) are below the {needed:.3g} bytes needed for {tokens} tokens")
+
+
+def download(args) -> None:
+    from huggingface_hub import HfApi
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    paths = _select_data_files(
-        HfApi().list_repo_files(DATASET, repo_type="dataset"), args.files
-    )
-    records = []
-    for remote in paths:
-        path = Path(
-            hf_hub_download(DATASET, remote, repo_type="dataset", local_dir=out)
+    listing = HfApi().list_repo_files(DATASET, repo_type="dataset")
+    count = args.files
+    if args.train_tokens is not None:
+        matches = _select_data_files(listing)
+        info = {i.path: i.size for i in HfApi().get_paths_info(DATASET, matches, repo_type="dataset")}
+        count = _files_for_tokens([info[name] for name in matches], args.train_tokens)
+        print(
+            f"--train-tokens {args.train_tokens}: {count} files "
+            f"(assumed {BYTES_PER_TOKEN} bytes/token, train share {TRAIN_SHARE}, margin {SIZE_MARGIN})"
         )
-        records.append({"path": str(path.relative_to(out)), "sha256": _sha256(path)})
-    tokenizer = Path(
-        hf_hub_download("openai-community/gpt2", "tokenizer.json", local_dir=out)
-    )
-    (out / "sources.json").write_text(
-        json.dumps(
-            {
-                "dataset": DATASET,
-                "config": CONFIG,
-                "files": records,
-                "tokenizer": {
-                    "path": str(tokenizer.relative_to(out)),
-                    "sha256": _sha256(tokenizer),
-                },
-            },
-            indent=2,
-        )
-        + "\n"
-    )
+    paths = _select_data_files(listing, count)
+    sources = out / "sources.json"
+    known = {}
+    if sources.is_file():
+        previous = json.loads(sources.read_text())
+        known = {r["path"]: r["sha256"] for r in (*previous["files"], previous["tokenizer"], previous["reference"])}
+    files = _fetch(DATASET, "dataset", paths, out, known)
+    tokenizer, reference = _fetch(GPT2, "model", [TOKENIZER, REFERENCE], out, known)
+    record = {"dataset": DATASET, "config": CONFIG, "files": files, "tokenizer": tokenizer, "reference": reference}
+    temporary = sources.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(record, indent=2) + "\n")
+    os.replace(temporary, sources)
 
 
 def verify(data: Path) -> bool:
@@ -312,7 +352,9 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("download")
     p.add_argument("--out", required=True)
-    p.add_argument("--files", type=int, required=True)
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--files", type=int)
+    group.add_argument("--train-tokens", type=int)
     p = sub.add_parser("tokenize")
     p.add_argument("--src", required=True)
     p.add_argument("--out", required=True)

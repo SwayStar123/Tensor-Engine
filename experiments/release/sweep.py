@@ -8,13 +8,18 @@ import json
 import math
 import os
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import torch
 
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
+from . import analyze
 from . import arms
+
+GPUS_PER_NODE = 4    # JUPITER booster node
+MAX_NODES = 8    # 32 GPUs, the most any stage runs at once (the disk estimate and the compute table assume it)
 
 # Single source of truth for protocol dimensions, grids, and compute accounting.
 PROTOCOL = {
@@ -82,12 +87,34 @@ def shape_key(config):
     return json.dumps([config[field] for field in SHAPE_FIELDS], separators=(",", ":"))
 
 
+def array_throttles(jobs):
+    """The ``--array`` throttles %K of (nodes, elements) array jobs that run at once: each K >= 1 and the sum of K * nodes
+    within MAX_NODES, the spare nodes handed out one element at a time, round robin."""
+    budget = MAX_NODES - sum(nodes for nodes, _ in jobs)
+    if budget < 0:
+        pairs = " ".join(f"{nodes}:{elements}" for nodes, elements in jobs)
+        raise ValueError(f"jobs of {pairs} (nodes:elements) need more than MAX_NODES={MAX_NODES} nodes at once")
+    throttles = [1] * len(jobs)
+    grew = True
+    while grew:
+        grew = False
+        for i, (nodes, elements) in enumerate(jobs):
+            if throttles[i] < elements and nodes <= budget:
+                throttles[i] += 1
+                budget -= nodes
+                grew = True
+    return throttles
+
+
 def _calibration():
     root = Path(
         os.environ.get("RELEASE_ROOT", Path(__file__).parents[2] / "results/release")
     )
     path = root / "calibration" / "micro.json"
     return path, json.loads(path.read_text()) if path.exists() else None
+
+
+TARGET_SP_POINTS = 5    # tuned SP's target grid; collect's gate 2.3 waits for every seed-1 point of it
 
 
 def half_grid(center: float, points: int) -> list[float]:
@@ -145,10 +172,10 @@ def _flops_per_token(arch, width, depth, seq, vocab, experts):
 def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, experts, nodes=None):
     if nodes is None:
         work = _flops_per_token(arch, width, depth, seq, vocab, experts) * tokens
-        capacity_10h = 10 * 3600 * 4 * PROTOCOL["peak_flops"] * _assumed_mfu(arch, width)
-        nodes = min(8, max(1, math.ceil(work / capacity_10h)))
+        capacity_10h = 10 * 3600 * GPUS_PER_NODE * PROTOCOL["peak_flops"] * _assumed_mfu(arch, width)
+        nodes = min(MAX_NODES, max(1, math.ceil(work / capacity_10h)))
     parallel = "fsdp" if params > 1.5e9 else "ddp"
-    state = 16 * params / (4 * nodes if parallel == "fsdp" else 1)
+    state = 16 * params / (GPUS_PER_NODE * nodes if parallel == "fsdp" else 1)
     if arch == "llama":
         activation = seq * width * depth * 34 * 2
         act_ckpt = False
@@ -159,7 +186,7 @@ def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, exper
         activation = block_inputs + scores
         act_ckpt = True
     per_sequence = activation + seq * vocab * 6
-    capacity = batch_seqs // (4 * nodes)
+    capacity = batch_seqs // (GPUS_PER_NODE * nodes)
     micro = 1
     while (
         micro * 2 <= capacity
@@ -176,7 +203,7 @@ def _resources(arch, width, depth, params, tokens, batch_seqs, seq, vocab, exper
 
 def _requeue_tokens(seq):
     spec = PROTOCOL["requeue"]
-    gpus = 4 * spec["nodes"]
+    gpus = GPUS_PER_NODE * spec["nodes"]
     seconds = spec["slices"] * (spec["minutes"] - spec["lead_minutes"]) * 60
     rate = _assumed_mfu("llama", 1024) * PROTOCOL["peak_flops"] * gpus / _flops_per_token("llama", 1024, 8, seq, 50304, 0)
     step_tokens = spec["batch_seqs"] * seq
@@ -199,7 +226,7 @@ def base_config(variant, stage, arch, arm, width, depth, lr, seed, *, nodes=None
     )
     reference = {"batch_seqs": batch, "tokens": tokens}
     proxy_w, proxy_d = PROTOCOL["proxy"][arch]
-    if stage == "T":
+    if stage in ("T", "XT"):    # constants tuned at the proxy transfer in batch and duration
         pp = _estimate_params(arch, proxy_w, proxy_d)
         reference = {"batch_seqs": 128, "tokens": 20 * pp}
     dims = dict(DEEPSEEK_DIMS) if arch == "deepseek" else {}
@@ -267,12 +294,30 @@ def run_name(c):
         suffix += f"-{c['transfer_source']}"
     if c.get("bench"):
         suffix += (
-            f"-e{c['experts']}-B{c['batch_seqs']}-n{c['nodes']}"
+            f"-e{c['experts']}-n{c['nodes']}"
             f"-ckpt{int(c['act_ckpt'])}-micro{c['micro_seqs']}"
         )
         if c.get("dense_moe_benchmark"):
             suffix += "-dense"
-    return f"{c['stage']}-{c['arch']}-{c['arm']}-d{c['width']}-L{c['depth']}-lr{c['log2_lr']:.1f}-s{c['seed']}{suffix}"
+    # variants share the runs directory, and their W and L runs differ only in tokens
+    return (
+        f"{c['stage']}-{c['arch']}-{c['arm']}-d{c['width']}-L{c['depth']}-lr{c['log2_lr']:.1f}-s{c['seed']}"
+        f"-B{c['batch_seqs']}-tok{c['tokens']}{suffix}"
+    )
+
+
+def in_variant(variant, row):
+    """Whether a W/L/D/P/T/X/XT run is ``variant``'s: one of its shapes at its tokens (W and L differ between the
+    variants only there). P, D and X are shared by every variant; other fields (micro-batch, compile, ...) may be edited
+    between the submissions."""
+    if row["stage"] not in CALIBRATED_STAGES:
+        return False
+    if (row["width"], row["depth"]) not in _shape("P" if row["stage"] == "X" else row["stage"], row["arch"], variant):
+        return False
+    base = base_config(
+        variant, row["stage"], row["arch"], row["arm"], row["width"], row["depth"], row["log2_lr"], row["seed"]
+    )
+    return row["tokens"] == round(base["tokens"] * row["duration_factor"])
 
 
 def _results(root):
@@ -294,19 +339,15 @@ def _results(root):
     return ans
 
 
-def best_lr(rows):
-    if not rows:
-        return None
-
-    def loss(row):
-        value = row.get("val_loss")
-        return value if value is not None and math.isfinite(value) else math.inf
-
-    return min(rows, key=lambda row: (loss(row), row["log2_lr"]))["log2_lr"]
+def nonembedding_params(config):
+    """As train.py records them: ``arms.parameter_counts`` of the model ``config`` builds."""
+    with torch.random.fork_rng(devices=[]), torch.device("meta"):    # construct seeds the global generator
+        model = arms.construct(SimpleNamespace(**config))
+    return arms.parameter_counts(model)[1]
 
 
-def target_sp_center(rows, arch):
-    from .analyze import parabola_optimum
+def target_sp_center(rows, arch, target_params):
+    """The W SP optima's linear fit of log2 lr* vs log2 non-embedding params, at ``target_params``."""
     grouped = {}
     for r in rows:
         if (
@@ -314,26 +355,29 @@ def target_sp_center(rows, arch):
             and r.get("arch") == arch
             and r.get("arm") == "sp"
         ):
-            grouped.setdefault((r["arch"], r["width"]), []).append(r)
+            grouped.setdefault(r["width"], []).append(r)
     points = []
-    for (_, _), values in grouped.items():
+    for width, values in grouped.items():
         by_lr = {}
         for row in values:
-            by_lr.setdefault(row["log2_lr"], []).append(row.get("val_loss", math.inf))
+            by_lr.setdefault(row["log2_lr"], []).append(analyze.measured_loss(row))
         xs = sorted(by_lr)
         ys = [sum(by_lr[x]) / len(by_lr[x]) for x in xs]
-        best = min(range(len(ys)), key=ys.__getitem__)
-        if best in (0, len(xs) - 1) or not all(math.isfinite(ys[i]) for i in (best - 1, best, best + 1)):
-            raise ValueError(f"{arch} W curve lacks a finite interior optimum")
-        lr = parabola_optimum(xs, ys)
+        best = xs.index(analyze.best_lr(values))    # gate 2.5's anchor: the seed-1 best, where seeds 2 and 3 ran
+        if (
+            best in (0, len(xs) - 1)
+            or not all(math.isfinite(ys[i]) for i in (best - 1, best, best + 1))
+            or analyze.interior_minimum(ys) is None
+        ):
+            raise ValueError(f"{arch} W curve at width {width} lacks a finite interior optimum")
+        lr = analyze.parabola_optimum(xs, ys)
         points.append((math.log2(values[0]["nonembedding_params"]), lr))
     if len(points) < 2:
         raise ValueError("target requires at least two W optima")
     import numpy as np
 
     slope, intercept = np.polyfit(*zip(*points), 1)
-    target_params = max(x for x, _ in points)
-    return round(2 * (slope * target_params + intercept)) / 2
+    return round(2 * (slope * math.log2(target_params) + intercept)) / 2
 
 
 def fitted_role_lrs(rows, arch, gauge):
@@ -355,35 +399,53 @@ def fitted_role_lrs(rows, arch, gauge):
         by_multiplier = {}
         for row in candidates:
             multiplier = row["role_lr"][role]
-            by_multiplier.setdefault(multiplier, []).append(
-                math.inf if row.get("val_loss") is None else row["val_loss"]
-            )
+            by_multiplier.setdefault(multiplier, []).append(analyze.measured_loss(row))
         xs = sorted(math.log2(value) for value in by_multiplier)
         ys = [sum(by_multiplier[2**x]) / len(by_multiplier[2**x]) for x in xs]
-        best = xs[min(range(len(ys)), key=ys.__getitem__)]
+        best = xs[analyze.finite_min(ys, f"{arch} {gauge} {role} role scan")]
         role_lrs[role] = 2 ** (round(2 * best) / 2)
     return role_lrs
 
 
 def proxy_lr(rows, arch, arm="engine", gauge="mup"):
+    """P's grid in the μP gauge; the unit gauge's own global grid in X."""
     candidates = [
         row
         for row in rows
-        if row.get("stage") in ("P", "X")
-        and row.get("arch") == arch
+        if row.get("arch") == arch
         and row.get("arm") == arm
-        and row.get("gauge", "mup") == gauge
         and row.get("seed") == 1
+        and (
+            row.get("stage") == "P" if gauge == "mup"
+            else row.get("stage") == "X" and row.get("gauge") == gauge and not row.get("role_lr")
+        )
     ]
-    optimum = best_lr(candidates)
+    optimum = analyze.best_lr(candidates)
     if optimum is None:
         raise ValueError(f"missing {arch} {arm} {gauge} proxy results")
     return optimum
 
 
+def qualifying_transfers(rows):
+    """Exploratory step 5: the best-point runs of (b) and (c), per gauge, whose 3-seed val mean
+    (val selects every constant) is within the larger 3-seed range of (a)'s (one-sided)."""
+    qualifying = []
+    for gauge in ("mup", "unit"):
+        runs = [row for row in rows if row.get("stage") == "X" and row.get("arch") == "deepseek" and row.get("gauge") == gauge]
+        own = [analyze.measured_loss(row, "val_loss") for row in runs if row.get("transfer_source") == "own"]
+        if len(own) != 3:
+            continue
+        for source in ("llama-zero", "llama-retuned"):
+            point = analyze.best_point([row for row in runs if row.get("transfer_source") == source])
+            losses = [analyze.measured_loss(row, "val_loss") for row in point]
+            if len(losses) == 3 and analyze.within_seed_noise(losses, own, one_sided=True):
+                qualifying.append(point)
+    return qualifying
+
+
 def generate(variant, stage, phase, results):
     arms = ["sp", "mup", "engine"] if stage != "D" else ["sp", "engine"]
-    rows = _results(results)
+    rows = [row for row in _results(results) if in_variant(variant, row)]
     configs = []
     if phase == "tiny":
         for arch in ("llama", "deepseek"):
@@ -473,19 +535,16 @@ def generate(variant, stage, phase, results):
                 and r.get("stage") == stage
                 and r.get("seed") == 1
             ]
-            optimum = best_lr(curve)
-            if optimum is None:
-                continue
-            lrs = sorted(r["log2_lr"] for r in curve)
-            chosen = (
-                (
-                    [lrs[0] - 1, lrs[0] - 0.5]
-                    if optimum == lrs[0]
-                    else [lrs[-1] + 0.5, lrs[-1] + 1] if optimum == lrs[-1] else []
+            if phase == "extend":    # decided by the grid alone: at most one extension, whatever it finds
+                grid = half_grid(PROTOCOL["centres"][key[0]][key[1]], PROTOCOL["grid_points"][stage])
+                optimum = analyze.best_lr([r for r in curve if r["log2_lr"] in grid])
+                chosen = (
+                    [grid[0] - 1, grid[0] - 0.5] if optimum == grid[0]
+                    else [grid[-1] + 0.5, grid[-1] + 1] if optimum == grid[-1] else []
                 )
-                if phase == "extend"
-                else [optimum - 0.5, optimum, optimum + 0.5]
-            )
+            else:
+                optimum = analyze.best_lr(curve)
+                chosen = [optimum - 0.5, optimum, optimum + 0.5]
             for lr in chosen:
                 for seed in [1] if phase == "extend" else [2, 3]:
                     config = base_config(variant, stage, *key[:2], key[2], key[3], lr, seed)
@@ -493,9 +552,10 @@ def generate(variant, stage, phase, results):
                     configs.append(config)
     elif phase == "target":
         for arch in ("llama", "deepseek"):
-            center = target_sp_center(rows, arch)
             w, d = _shape("T", arch, variant)[0]
-            for lr in half_grid(center, 5):
+            target = nonembedding_params(base_config(variant, "T", arch, "sp", w, d, 0.0, 1))
+            center = target_sp_center(rows, arch, target)
+            for lr in half_grid(center, TARGET_SP_POINTS):
                 configs.append(base_config(variant, "T", arch, "sp", w, d, lr, 1))
             engine_lr = proxy_lr(rows, arch)
             for seed in (1, 2, 3):
@@ -521,7 +581,7 @@ def generate(variant, stage, phase, results):
                 and row.get("seed") == 1
                 and not row.get("transfer_source")
             ]
-            optimum = best_lr(curve)
+            optimum = analyze.best_lr(curve)
             if optimum is None:
                 raise ValueError(f"missing {arch} target SP grid")
             w, d = _shape("T", arch, variant)[0]
@@ -604,7 +664,7 @@ def generate(variant, stage, phase, results):
                         seen.add(identity)
                         if phase == "bench":
                             estimated = c["micro_seqs"]
-                            capacity = c["batch_seqs"] // (4 * c["nodes"])
+                            capacity = c["batch_seqs"] // (GPUS_PER_NODE * c["nodes"])
                             for micro in (estimated, estimated // 2, estimated // 4):
                                 if micro >= 1 and capacity % micro == 0:
                                     candidate = dict(c)
@@ -627,11 +687,18 @@ def generate(variant, stage, phase, results):
     elif phase == "xglobal":
         for arch in ("llama", "deepseek"):
             w, d = PROTOCOL["proxy"][arch]
-            for gauge in ("mup", "unit"):
-                for lr in half_grid(PROTOCOL["centres"][arch]["engine"], 9):
-                    c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
-                    c["gauge"] = gauge
-                    configs.append(c)
+            for lr in half_grid(PROTOCOL["centres"][arch]["engine"], 9):    # the μP gauge's global grid is P's
+                c = base_config(variant, "X", arch, "engine", w, d, lr, 1)
+                c["gauge"] = "unit"
+                configs.append(c)
+    elif phase == "xglobal-seeds":
+        for arch in ("llama", "deepseek"):
+            w, d = PROTOCOL["proxy"][arch]
+            lr = proxy_lr(rows, arch, gauge="unit")
+            for seed in (2, 3):
+                c = base_config(variant, "X", arch, "engine", w, d, lr, seed)
+                c["gauge"] = "unit"
+                configs.append(c)
     elif phase == "xroles":
         for arch in ("llama", "deepseek"):
             w, d = PROTOCOL["proxy"][arch]
@@ -698,9 +765,13 @@ def generate(variant, stage, phase, results):
                 and row.get("transfer_source") == "llama-retuned"
                 and row.get("seed") == 1
             ]
-            lr = best_lr(candidates)
-            if lr is None:
+            if not candidates:
                 raise ValueError(f"missing {gauge} retuned transfer grid")
+            point = analyze.best_point(candidates)
+            if not point:
+                print(f"xtransfer-seeds: skipping the {gauge} gauge, its retuned grid diverged at every point", file=sys.stderr)
+                continue    # the source does not qualify, as in xtarget
+            lr = point[0]["log2_lr"]
             for seed in (2, 3):
                 c = base_config(
                     variant, "X", "deepseek", "engine", w, d, lr, seed
@@ -712,32 +783,14 @@ def generate(variant, stage, phase, results):
                 )
                 configs.append(c)
     elif phase == "xtarget":
+        qualifying = qualifying_transfers(rows)
+        if not qualifying:
+            raise ValueError("no transfer is within seed noise of DeepSeek's own constants: xtarget is not due")
+        chosen = min(qualifying, key=lambda point: sum(map(analyze.measured_loss, point)) / len(point))[0]    # val selects
         w, d = _shape("T", "deepseek", variant)[0]
-        for gauge in ("mup", "unit"):
-            candidates = [
-                row
-                for row in rows
-                if row.get("arch") == "deepseek"
-                and row.get("gauge") == gauge
-                and row.get("transfer_source") in ("llama-zero", "llama-retuned")
-            ]
-            if not candidates:
-                raise ValueError(f"missing conditional {gauge} transfer result")
-            chosen = min(
-                candidates,
-                key=lambda row: (
-                    math.inf if row.get("test_loss") is None else row["test_loss"]
-                ),
-            )
-            c = base_config(
-                variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], 1
-            )
-            c.update(
-                gauge=gauge,
-                transfer_source=chosen["transfer_source"],
-                role_lr=chosen.get("role_lr", {}),
-            )
-            configs.append(c)
+        c = base_config(variant, "XT", "deepseek", "engine", w, d, chosen["log2_lr"], 1)
+        c.update(gauge=chosen["gauge"], transfer_source=chosen["transfer_source"], role_lr=chosen["role_lr"])
+        configs.append(c)
     else:
         raise ValueError(f"unsupported phase {phase}")
     calibration_path, calibration = _calibration()
@@ -784,6 +837,7 @@ def main(argv=None):
             "gpuresume",
             "requeue",
             "xglobal",
+            "xglobal-seeds",
             "xroles",
             "xfinal",
             "xtransfer",

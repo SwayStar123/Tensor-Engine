@@ -34,38 +34,39 @@ def obl_scale_step : Prop :=
     StepKindSound (Ω := Ω) "scale" (Pre.scaleStep kf cHi cLo N0)
 
 /-- `linear_step_outer`: Hypotheses: One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x,
-    N0_x); the node's order 2 and needs 4; live parameter p of update exponent μ; Ops.linear by kf with init
-    weights W0 fresh against x0 (the node's own draw, as in linear_fresh_gaussian, constants C) at init and W0 + U
-    at step t; U of size od·n_in with a.e.-measurable entries, any law and any dependence on x0 and W0, its fourth
-    moment declared (E dmom_4(U) ≤ C4 N^(4μ)); the rule's update gain g (from the declared structure) one term
-    with f ≤ g; beyond CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ). The input's entry fourth moment M (its
-    certificate's effective m4; without one its change constants are UNKNOWN). For two-sided: g = f (the aligned
-    gain) and the update's structure the outer product U_il = δ_i x0_l for a random δ of any law and any
-    dependence on x0 (SGD's update shape, or t steps on the same input), ms(δ) integrable with E ms(δ) · E ms(x0)
-    ≤ D N^(2μ), E ms(U) ≥ sLo N^(2μ), n_in ≥ a N^f, kf² ≥ kLo N^(2κ), the input's change certificate unchanged; no
-    almost-sure condition on x0. Conclusion: Upper, any U (row Cauchy–Schwarz: ms(Δy) ≤ kf² n_in² ms(x0) ms(U);
-    then E[ms(x0) ms(U)] ≤ √(E ms(x0)²) √(E ms(U)²), E ms(x0)² ≤ M N^(4ξ), E ms(U)² ≤ E dmom_4(U)): the rule's
-    shared channel μ + g + κ + ξ with hi = kHi b² √(M C4) beyond max(N0_x, CΔ.N0), loose by N^(2(g − f)) when g >
-    f. Two-sided for the outer product (ms(U) = ms(δ) ms(x0) and Cauchy–Schwarz give E[ms(x0) ms(U)] ≥ (E ms U)² /
-    E ms(δ)): lo = kLo a² (sLo²/D) lo_x. Needs (the two-sided part only): update_law: the update's law or
-    dependence on the tensor it acts on (independence, its structure, an operator norm) beyond its declared
-    moments (`UpdateDecl`). -/
+    N0_x); a use not under a route (support_over absent; a routed use's shared / local split is open); the node's
+    order 2 and needs 4; live parameter p of update exponent μ; Ops.linear by kf with init weights W0 fresh
+    against x0 (the node's own draw, as in linear_fresh_gaussian, constants C) at init and W0 + U at step t; U of
+    size od·n_in with a.e.-measurable entries, any law and any dependence on x0 and W0, its fourth moment declared
+    (E dmom_4(U) ≤ C4 N^(4μ)); the rule's update gain g (from the declared structure) one term with f ≤ g; beyond
+    CΔ.N0: od > 0, n_in ≤ b N^f, kf² ≤ kHi N^(2κ). The input's entry fourth moment M (its certificate's effective
+    m4; without one its change constants are UNKNOWN). For two-sided: g = f (the aligned gain) and the update's
+    structure the outer product U_il = δ_i x0_l for a random δ of any law and any dependence on x0 (SGD's update
+    shape, or t steps on the same input), ms(δ) integrable with E ms(δ) · E ms(x0) ≤ D N^(2μ), E ms(U) ≥ sLo
+    N^(2μ), n_in ≥ a N^f, kf² ≥ kLo N^(2κ), the input's change certificate unchanged; no almost-sure condition on
+    x0. Conclusion: Upper, any U (row Cauchy–Schwarz: ms(Δy) ≤ kf² n_in² ms(x0) ms(U); then E[ms(x0) ms(U)] ≤ √(E
+    ms(x0)²) √(E ms(U)²), E ms(x0)² ≤ M N^(4ξ), E ms(U)² ≤ E dmom_4(U)): the rule's shared channel μ + g + κ + ξ
+    with hi = kHi b² √(M C4) beyond max(N0_x, CΔ.N0), loose by N^(2(g − f)) when g > f. Two-sided for the outer
+    product (ms(U) = ms(δ) ms(x0) and Cauchy–Schwarz give E[ms(x0) ms(U)] ≥ (E ms U)² / E ms(δ)): lo = kLo a²
+    (sLo²/D) lo_x. Needs (the two-sided part only): update_law: the update's law or dependence on the tensor it
+    acts on (independence, its structure, an operator norm) beyond its declared moments (`UpdateDecl`). -/
 def obl_linear_step_outer : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.LinearConsts) (CΔ : Pre.OuterConsts) (two : Bool),
     StepKindSound (Ω := Ω) "linear" (Pre.linearStepOuter C CΔ two)
 
 /-- `linear_step_unchanged_input`: Hypotheses: One input, unchanged (x^t = x^0), within its init certificate (ξ;
-    lo_x, hi_x, N0_x); the node's order and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (the
-    node's own draw, as in linear_fresh_gaussian, constants C) at init and W0 + U at step t. Independence model:
-    U's rows L²-orthogonal of second moment u², independent of x0 at every N ≥ 1 (a gradient update correlates
-    with x0; this models only an update independent of the input it acts on). Precondition, not derived from the
-    update declaration (whose moment bound is not used): beyond CΔ.N0, fan-in in [a, b] N^f, u² ∈ [sLo, sHi]
-    N^(2μ) with μ the node's update exponent, kf² ∈ [kLo, kHi] N^(2κ); the rule's update gain g (from the declared
-    structure) has f ≤ 2g. Conclusion: The change kf U x0 has E ms = kf² u² n_in E ms(x0) exactly (exponent μ +
-    f/2 + κ + ξ); the rule's shared channel μ + g + κ + ξ bounds it from above: hi = b sHi kHi hi_x beyond
-    max(N0_x, CΔ.N0), loose by N^(g − f/2) in scale when 2g > f. Two-sided (lo = a sLo kLo lo_x) only for the
-    independent structure (2g = f). Needs: update_law: the update's law or dependence on the tensor it acts on
-    (independence, its structure, an operator norm) beyond its declared moments (`UpdateDecl`). -/
+    lo_x, hi_x, N0_x); a use not under a route (support_over absent; a routed use's shared / local split is open);
+    the node's order and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (the node's own draw, as
+    in linear_fresh_gaussian, constants C) at init and W0 + U at step t. Independence model: U's rows L²-
+    orthogonal of second moment u², independent of x0 at every N ≥ 1 (a gradient update correlates with x0; this
+    models only an update independent of the input it acts on). Precondition, not derived from the update
+    declaration (whose moment bound is not used): beyond CΔ.N0, fan-in in [a, b] N^f, u² ∈ [sLo, sHi] N^(2μ) with
+    μ the node's update exponent, kf² ∈ [kLo, kHi] N^(2κ); the rule's update gain g (from the declared structure)
+    has f ≤ 2g. Conclusion: The change kf U x0 has E ms = kf² u² n_in E ms(x0) exactly (exponent μ + f/2 + κ + ξ);
+    the rule's shared channel μ + g + κ + ξ bounds it from above: hi = b sHi kHi hi_x beyond max(N0_x, CΔ.N0),
+    loose by N^(g − f/2) in scale when 2g > f. Two-sided (lo = a sLo kLo lo_x) only for the independent structure
+    (2g = f). Needs: update_law: the update's law or dependence on the tensor it acts on (independence, its
+    structure, an operator norm) beyond its declared moments (`UpdateDecl`). -/
 def obl_linear_step_unchanged_input : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C CΔ : Pre.LinearConsts) (two : Bool),
     StepKindSound (Ω := Ω) "linear" (Pre.linearStepUpdate C CΔ two)

@@ -111,6 +111,9 @@ def _components(e: Expr, env) -> list[tuple[int, list]]:
     if isinstance(e, Cat):
         return [(i, evaluate(part, env)) for i, part in enumerate(e.parts)]
     c, combos = _claim_combinations(e, env)
+    if c.counts:
+        raise ValueError(f"claim {c.name}: an Acting reads each term as a single-term claim, which would drop its "
+                         "crossovers (it declares counts)")
     return [(i, rules._present_terms(c, (i,), **combo)) for combo in combos for i in range(len(c.terms))]
 
 
@@ -391,13 +394,13 @@ def _update_gains_args(node, env) -> tuple:
 
 
 def _eval_UpdateGains(node, env) -> list:
-    return rules.update_gains(*_update_gains_args(node, env))
+    return rules.update_gains(*_update_gains_args(node, env), node.part)
 
 
 def _eval_OnTestedInput(node, env) -> list:
     fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
     read_under(*rules.tested_use_stated(how, positions, fan_in, node.routed is not None and holds(node.routed, env)))
-    return rules.update_gains(fan_in, fan_out, how, positions, rank)
+    return rules.update_gains(fan_in, fan_out, how, positions, rank, node.e.part)
 
 
 def _eval_SumGains(node, env) -> list:
@@ -407,7 +410,7 @@ def _eval_SumGains(node, env) -> list:
 def _eval_PropagationGain(node, env) -> list:
     return [rules.propagation_gain(_one(evaluate(node.fan_in, env), "fan_in"),
                                    _one(evaluate(node.fan_out, env), "fan_out"),
-                                   _opt(evaluate(node.share, env), "share"))]
+                                   _opt(evaluate(node.share, env), "share"), node.part)]
 
 
 _EVALUATORS = {

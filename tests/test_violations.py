@@ -1,0 +1,153 @@
+"""`Derivation.unsound`: the quantities an evaluation past a violated rule requirement leaves without a bound."""
+from fractions import Fraction
+
+import pytest
+
+from dataclasses import replace
+
+from tensor_engine import ADAM, Graph, Mono, parameterize
+from tensor_engine.assumptions import GradientScale
+from tensor_engine.exponents import ONE
+from tensor_engine.rules import ParamScales
+from tensor_engine.rules import Assumptions
+from tensor_engine.solve import _EvalContext, Violation, derive_for, evaluate
+from tensor_engine.validate import _checks, compare
+
+n = Mono.of
+OUTGROWN = ("violated: branches of res1 summed over depth stay within the stream's scale at init (scale L^(1/2))")
+
+
+def outgrown_stream(factor=Mono(), later=n(depth=-1)):
+    """embed -> stream; res1 adds an O(1) branch at ``factor`` over L blocks (1: outgrowing the stream, SP's residual),
+    res2 one at factor ``later`` (L^-1); a final norm and head."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=n(depth=1))
+    a = g.residual(h, g.linear(g.norm(h, "ln1", gain=False), d, "W1"), "res1", scale=factor)
+    b = g.residual(a, g.linear(g.norm(a, "ln2", gain=False), d, "W2"), "res2", scale=later)
+    g.loss(g.linear(g.norm(b, "ln_f", gain=False), vocab, "head"))
+
+    def scales(sigma, mu):
+        return ParamScales(n(width=sigma), n(width=mu), n(width=mu))
+    return g, {"embed": scales(0, 0), "W1": scales("-1/2", -1), "W2": scales("-1/2", -1), "head": scales(-1, -1)}
+
+
+STREAM_FORWARD = ("stream", "res1", "res2")
+CHANGES = ("stream", "ln1", "W1", "res1", "ln2", "W2", "res2", "ln_f", "head")
+
+
+def test_a_branch_outgrowing_the_stream_leaves_what_rests_on_its_dropped_term_unsound():
+    """The violation is res1's forward rule's; the stream's forward (every op on it: the stream at a typical layer) rests
+    on it, the norms' do not (invariant to their input's scale), and every change downstream of the stream or on it
+    does (the embedding's, upstream, does not)."""
+    g, scales = outgrown_stream()
+    d = evaluate(g, scales)
+    violation = Violation("res1", "forward", OUTGROWN, n(depth="1/2"))
+    assert OUTGROWN in d.issues
+    forward_and_change = {key: rests for key, rests in d.unsound.items() if key[0] in ("forward", "delta")}
+    assert forward_and_change == {
+        **{("forward", name): (violation,) for name in STREAM_FORWARD},
+        **{("delta", name): (violation,) for name in CHANGES}}
+
+
+def test_the_gradients_and_parameter_rows_rest_on_the_scales_their_backward_pass_reads():
+    """Trained activations (the default): every gradient on or upstream of the stream rests on it (the embedding's
+    input too), and so does every parameter's row, the head's through the final norm's change. At init the activations
+    are forward scales only: the final norm's forward is invariant to the stream, so the head, and the gradient the
+    head sends back to the final norm, rest on nothing."""
+    g, scales = outgrown_stream()
+    violation = Violation("res1", "forward", OUTGROWN, n(depth="1/2"))
+    trained = evaluate(g, scales)
+    assert trained.assumptions.gradient_scale == GradientScale.TRAINING
+    init = evaluate(g, scales, replace(trained.assumptions, gradient_scale=GradientScale.INIT))
+    for d, grads, params in ((trained, ("tokens", "embed", "stream", "ln1", "W1", "res1", "ln2", "W2", "res2", "ln_f"),
+                              ("embed", "W1", "W2", "head")),
+                             (init, ("tokens", "embed", "stream", "ln1", "W1", "res1", "ln2", "W2", "res2"),
+                              ("embed", "W1", "W2"))):
+        rows = {key: rests for key, rests in d.unsound.items() if key[0] in ("grad", "param")}
+        assert rows == {**{("grad", name): (violation,) for name in grads},
+                        **{("param", name): (violation,) for name in params}}
+
+
+def test_a_norm_is_invariant_to_its_input_forward_violation_but_its_change_rests_on_it():
+    """ln1 reads res1's input, the stream: its forward is untouched by the stream's violation, its change is not."""
+    d = evaluate(*outgrown_stream())
+    assert ("forward", "ln1") not in d.unsound and ("delta", "ln1") in d.unsound
+    assert ("forward", "ln_f") not in d.unsound and ("delta", "ln_f") in d.unsound
+
+
+def test_a_violation_on_a_later_stream_op_reaches_the_earlier_ones_through_membership():
+    """res2's branch outgrows the stream while res1's is bounded: res1 and the stream's start, earlier on the stream,
+    rest on it; the embedding's change, upstream of the stream, does not."""
+    d = evaluate(*outgrown_stream(n(depth=-1), later=Mono()))
+    violation = Violation("res2", "forward", OUTGROWN.replace("res1", "res2"), n(depth="1/2"))
+    assert violation.issue in d.issues
+    assert {key: rests for key, rests in d.unsound.items() if key[0] in ("forward", "delta")} == {
+        **{("forward", name): (violation,) for name in STREAM_FORWARD},
+        **{("delta", name): (violation,) for name in CHANGES}}
+
+
+def test_a_bounded_branch_leaves_nothing_unsound():
+    d = evaluate(*outgrown_stream(n(depth=-1)))
+    assert d.issues == [] and d.unsound == {}
+
+
+def test_a_change_rule_violation_leaves_forward_scales_sound():
+    """tanh's change rule needs an O(1) input change (W's is n): its change and the head's rest on it, no forward scale
+    does, and the model's own "changes by O(1)" checks are desiderata, not rule requirements."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    g.loss(g.linear(g.act(g.linear(x, d, "W"), "tanh", "phi"), vocab, "head"))
+    scales = {"embed": ParamScales(ONE, ONE, ONE), "W": ParamScales(n(width="-1/2"), ONE, ONE),
+              "head": ParamScales(n(width=-1), n(width=-1), n(width=-1))}
+    violation = Violation("phi", "delta", "violated: input change of act phi must be O(1) (scale n)", n(width=1))
+    d = evaluate(g, scales)
+    assert "violated: W changes by O(1) per step (shared) (scale n)" in d.issues
+    assert d.unsound == {
+        **{("delta", name): (violation,) for name in ("phi", "head")},
+        # trained activations: the head reads phi's change, so the gradients behind phi and the head's row rest on it
+        **{("grad", name): (violation,) for name in ("tokens", "embed", "W", "phi")},
+        **{("param", name): (violation,) for name in ("embed", "W", "head")}}
+
+
+def test_a_violation_is_unsound_only_along_the_rays_it_fails_on():
+    d = evaluate(*outgrown_stream())
+    assert d.unsound_along({"depth": Fraction(1)}) == d.unsound
+    assert d.unsound_along({"width": Fraction(1)}) == {}
+
+
+@pytest.mark.parametrize("key", [("delta", "head"), ("grad", "embed")])
+def test_conformance_refuses_to_compare_an_exponent_unsound_along_its_axis(key):
+    g, scales = outgrown_stream()
+    d = evaluate(g, scales)
+    data = {ratio: {key: [float(ratio)]} for ratio in (1, 2, 4)}    # one seed each
+    with pytest.raises(ValueError, match=f"{key[0]} {key[1]}: the derivation's exponent rests on rule requirements "
+                                         "violated along depth"):
+        compare(g, d, "depth", (1, 2, 4), data)
+    (check,) = compare(g, d, "width", (1, 2, 4), data)       # the violation holds along width
+    assert (check.quantity, check.name) == key
+
+
+def test_conformance_refuses_a_parameter_row_resting_on_a_violation():
+    g, scales = outgrown_stream()
+    d = evaluate(g, scales)
+    data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
+    with pytest.raises(ValueError, match="param W1: the derivation's exponent rests on rule requirements violated "
+                                         "along depth"):
+        _checks(g, d, parameterize(derive_for(g, ADAM), ADAM), "depth", (1, 2, 4), data, d.assumptions.gradient_scale,
+                positions=ONE, seq=16)
+
+
+def test_attribution_returns_to_the_enclosing_rule():
+    g, scales = outgrown_stream()
+    ctx = _EvalContext(g, Assumptions(), {})
+    outer, inner = g.ops[0], g.ops[1]
+    with ctx.rule(outer, "forward"):
+        with ctx.rule(inner, "delta"):
+            ctx.require_le(n(depth=1), ONE, "inner")
+        ctx.require_le(n(depth=1), ONE, "outer")
+    ctx.require_le(n(depth=1), ONE, "unattributed")
+    assert [(v.tensor, v.quantity) for v in ctx.violations] == [
+        (inner.output.name, "delta"), (outer.output.name, "forward")]
+    assert len(ctx.issues) == 3 and ctx.reading is None

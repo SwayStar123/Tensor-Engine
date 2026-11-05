@@ -585,7 +585,8 @@ STEP: tuple[Obligation, ...] = (
           pre="Pre.scaleStep", params=_SCALE, proved_by="AbsInt.scale_stepKindSound",
           witness="AbsInt.scale_step_witness"),
     _step("linear_step_outer", "linear", "StepAligned",
-          "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order 2 "
+          "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); a use not under a "
+          "route (support_over absent; a routed use's shared / local split is open); the node's order 2 "
           "and needs 4; live parameter p of update exponent μ; Ops.linear by kf with init weights W0 fresh against "
           "x0 (the node's own draw, as in linear_fresh_gaussian, constants C) at init and W0 + U at step t; U of size "
           "od·n_in with a.e.-measurable entries, any law and any dependence on x0 and W0, its fourth moment "
@@ -607,7 +608,8 @@ STEP: tuple[Obligation, ...] = (
           proved_by="AbsInt.linear_step_aligned_kindSound",
           witness="AbsInt.absint_step_witness_hidden", needs="update_law", part="the two-sided part"),
     _step("linear_step_unchanged_input", "linear", "StepLinear",
-          "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); the node's order "
+          "One input, unchanged (x^t = x^0), within its init certificate (ξ; lo_x, hi_x, N0_x); a use not under a "
+          "route (support_over absent; a routed use's shared / local split is open); the node's order "
           "and needs 2; Ops.linear by kf with init weights W0 fresh against x0 (the node's own draw, as in "
           "linear_fresh_gaussian, constants C) at init and W0 + U at step t. Independence model: U's rows "
           "L²-orthogonal of second moment u², independent of x0 at every N ≥ 1 (a gradient update correlates "

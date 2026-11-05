@@ -8,6 +8,7 @@ selecting another branch.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
@@ -148,12 +149,14 @@ class Stated:
     hypothesis, or as the value of a parameter the claim leaves free). ``special_cases``: claims proving the
     assumption itself in a narrower setting their statements name. Neither discharges it;
     `tools/formalization_map.py` reports both with the flag. ``entails``: assumptions it includes (its statement
-    says so; `calculus.reduced` drops them beside it); not part of its identity."""
+    says so; `calculus.reduced` drops them beside it); not part of its identity. ``rise``: for a finite-size factor the
+    rules read at its asymptote 1, its closed form (op, size, uses, degrees) -> the factor (`crossover.Rise`)."""
     name: str
     statement: str
     consequence: tuple[str, ...] = ()
     special_cases: tuple[str, ...] = ()
     entails: tuple = field(default=(), compare=False, repr=False)
+    rise: Callable | None = field(default=None, compare=False, repr=False)
 
 
 class NotDerived(str):
@@ -488,6 +491,42 @@ ROUTED_SIGN_COHERENCE = Stated(
     "a routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
     "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
     "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated)")
+
+UNSPLIT_ROUTED_UPDATE = Stated(
+    "unsplit routed update",
+    "a routed member's update whose structure has no derived coherent / own split (`rules.update_gains` reads it whole "
+    "as coherent: flat, independent or a fraction) is summed aligned across the selected members by the route: an "
+    "upper bound in exponent (the triangle inequality over the k members), approached at a rate not derived")
+
+ROUTER_OWN_DESCENT = Stated(
+    "router's own descent",
+    "at the init reading the weights' change of a route on member-private values takes its exponents from the "
+    "router's own per-position descent step, the case that attains them: each member's dw_e <g^, v_e - u> is one-"
+    "signed across the selected members (dw_e = -c_e <g, v_e - u>, c_e >= 0; its k^2 leading term needs the rates "
+    "comparable, sum c_e ~ k c) and <g^, v_e - u> a CLT sum over the D value coordinates (coefficient-gradient "
+    "independence). claims.ROUTE_WEIGHTS_SPLIT proves its consequence for i.i.d. Gaussian values: raw values (u = 0) "
+    "with per-member rates, and values centred at their mean under uniform weights (k - 1 members' worth). Other "
+    "router updates read the same exponents as a bound (`summed router update`) or not at all (`unsplit router "
+    "update`)",
+    consequence=("route_weights_split",), entails=(COEFFICIENT_GRADIENT_INDEPENDENCE,))
+
+SUMMED_ROUTER_UPDATE = Stated(
+    "summed router update",
+    "a router (a trained parameter the route's scores are computed from) with a sign or aligned update: the init "
+    "reading of the weights' change keeps the exponents `router's own descent` attains, the part along the output "
+    "gradient as an upper bound (not derived) and the rest as an uncorrelated sum (`uncorrelated members' own "
+    "changes`). An aligned update (SGD) is that descent at one position per step (the bound is then attained) and sums "
+    "it over several; a sign update's sign map breaks the descent's proportionality at any count. A toy layer "
+    "measures the along part 40x below the members' term at k = 128, D = 32 (findings 2026-10-31), far below the unit "
+    "constants")
+
+UNSPLIT_ROUTER_UPDATE = Stated(
+    "unsplit router update",
+    "a router (a trained parameter the route's scores are computed from) whose update has no derived coherent / own "
+    "split (`rules.update_gains` splits only a sign update, and an aligned one is coherent by assumption: here flat, "
+    "independent or a fraction, e.g. Muon's polar update) is not the router's own descent, so the init reading of the "
+    "weights' change (claims.ROUTE_WEIGHTS_SPLIT) is neither derived nor a bound for it: under Muon the router-only "
+    "change measures above it (findings 2026-10-31, open; todo P0.10.2)")
 
 JOINT_CAPTURE_INDEPENDENCE = Stated(
     "joint capture independence",

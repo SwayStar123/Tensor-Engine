@@ -19,7 +19,10 @@ POSITIONS = [ONE, Mono.of(seq=1), Mono.of(width=1), Mono.of(width=3), Mono.of(ba
 
 
 def _with_terms(claim, terms):
-    return claim.__class__(**{**claim.__dict__, "terms": terms})
+    """``claim`` with other terms, its counts those still among their arguments."""
+    arguments = {name for term in terms for name, _ in term}
+    counts = tuple(name for name in claim.counts or () if name in arguments)
+    return claim.__class__(**{**claim.__dict__, "terms": terms, "counts": counts})
 
 
 # ----- (a) the claims reproduce the current rule --------------------------------------------------

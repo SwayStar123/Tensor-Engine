@@ -363,6 +363,15 @@ def test_acting_on_a_present_claim_routes_claim_terms_in_claim_order():
         Acting(gain, (0,), (3,), False)
 
 
+def test_acting_refuses_a_claim_that_declares_counts():
+    """An Acting reads each claim term as a single-term claim, which would drop the claim's crossovers silently."""
+    split = present("PROPAGATION_SPLIT", sigma=Input(1), fan_in=Input(2), fan_out=Input(3), dx=Change(0),
+                    factor=Input(1), share=Input(1))
+    e = Acting(split, init=(0,), grown=(1,), decorrelates=False)
+    with pytest.raises(ValueError, match="claim propagation_split: an Acting reads each term"):
+        run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W, W, W, W], [W], None, _Ctx(rules.Channel.PROP))
+
+
 @pytest.mark.parametrize("init,grown,message", [((1,), (1,), "both init and grown"),
                                                  ((1,), (3,), "components of a Cat of 3"),
                                                  ((-1,), (), "components of a Cat of 3")])
