@@ -13,8 +13,8 @@ from tensor_engine.claims.core import TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
 from tensor_engine.crossover import (CROSSOVER_PROBE, CYCLE_RATE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
                                      BaseCount, Reach, crossovers, reach)
-from tensor_engine.primitives.route import moe_block
 from tensor_engine.errors import DerivationError
+from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import Assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph
 
@@ -343,7 +343,6 @@ def test_a_failing_hop_names_its_cause(monkeypatch):
     assert all(r.direction == MIXED and "its raised probe's hops fail (a test failure)" in r.why for r in mixed)
 
 
-
 def test_periodic_rates_read_growth_per_period():
     """`solve._periodic_rates`: a growing row reads its base slope plus its growth per hop (over its period), a settled
     row its last slope."""
@@ -356,10 +355,12 @@ def test_periodic_rates_read_growth_per_period():
 
 
 def test_periodic_rates_find_no_period_for_irregular_rows():
-    """`solve._periodic_rates`: growth that does not repeat has no rates; a pattern of None that flips within a lap
-    rules that period out; a growing row whose base has no change has none."""
+    """`solve._periodic_rates`: growth that does not repeat at every hop of the window has no rates (an irregular
+    phase, a one-off None); a growing row whose base has no change has none."""
     assert solve._periodic_rates([{"a": n * n} for n in range(14)], {"a": 0}) is None
+    odd_phase = [{"a": n if n % 2 == 0 else 100 + n * n} for n in range(15)]
+    assert solve._periodic_rates(odd_phase, {"a": 0}) is None
     flipping = [{"a": 3} for _ in range(14)]
     flipping[-2] = {"a": None}
-    assert solve._periodic_rates(flipping, {"a": 0}) == ({"a": 3}, False)
+    assert solve._periodic_rates(flipping, {"a": 0}) is None
     assert solve._periodic_rates([{"a": n} for n in range(14)], {"a": None}) == ({"a": None}, True)

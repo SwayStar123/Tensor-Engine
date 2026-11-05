@@ -3880,17 +3880,18 @@ def _hop_rates(along, start: tuple, probe: tuple[dict, Fraction]) -> tuple[dict,
 
 
 def _periodic_rates(trail: list[dict], base: dict) -> tuple[dict, bool] | None:
-    """({row: slope}, whether a row grows) of rows hopped ``trail`` from ``base``, where each row's growth repeats over
-    the last three laps of one period up to `MAX_PERIOD`: a settled row its last slope, a growing one its base slope
-    plus its growth per hop (None where its base has no change); None where no period fits."""
+    """({row: slope}, whether a row grows) of rows hopped ``trail`` from ``base``, where for one period up to
+    `MAX_PERIOD` every hop of the last three periods is the hop a period before plus one same growth: a settled row its
+    last slope, a growing one its base slope plus its growth per hop (None where its base has no change); None where no
+    period fits."""
     last = trail[-1]
     for period in range(1, MAX_PERIOD + 1):
-        laps = [trail[-1 - k * period] for k in range(4)]
-        if any((lap[key] is None) != (value is None) for lap in laps for key, value in last.items()):
+        window = trail[-4 * period:]
+        if any((hop[key] is None) != (value is None) for hop in window for key, value in last.items()):
             continue
-        growth = [{key: None if value is None else value - later[key] for key, value in lap.items()}
-                  for lap, later in zip(laps, laps[1:])]
-        if growth[0] == growth[1] == growth[2]:
+        growth = [{key: None if value is None else value - before[key] for key, value in hop.items()}
+                  for before, hop in zip(window, window[period:])]
+        if all(g == growth[0] for g in growth):
             rates = {key: (None if base[key] is None else base[key] + rise / period) if rise else last[key]
                      for key, rise in growth[0].items()}
             return rates, any(growth[0].values())
