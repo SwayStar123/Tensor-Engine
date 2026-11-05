@@ -231,7 +231,7 @@ def test_power_counts_only_observable_mutants_and_reports_the_detection_limit():
 def test_the_band_is_the_one_calibration_selects():
     runs = gate.case_runs(gate.split()[0])
     recalibrated = gate.calibrate({run.name: run.trusted_slopes() for run in runs}, looks=CALIBRATED.looks)
-    assert abs(recalibrated.tolerance - CALIBRATED.tolerance) <= gate.BAND_STEP + 1e-9, recalibrated
+    assert recalibrated.tolerance == CALIBRATED.tolerance, recalibrated
     assert recalibrated.axes == CALIBRATED.axes
 
 

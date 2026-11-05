@@ -75,15 +75,10 @@ are capped at 120 s per run.
 - Per seed, the least-squares log-log slope over ratios 1, 2, 4, 8, 16 minus the engine's slope, paired within the
   seed. One model and batch are drawn per seed and ratio.
 - The seed mean is judged with a Student-t interval.
-- Finite-size bias is handled by the 16× span rather than by a bias model. Every alternative gave a wider band on the
-  calibration half (`compare_cal`):
-
-  | Alternative | Band |
-  |---|---|
-  | size-weighted fits | 0.19–0.30 |
-  | 3-point tail | 0.25–0.31 |
-  | Richardson extrapolation (the previous statistic) | 0.52 |
-  | fitted 1/n or 1/√n terms | 0.30–0.64 |
+- Finite-size bias is handled by the 16× span rather than by a bias model. Plain least squares was chosen over
+  size-weighted fits, a 3-point tail fit, Richardson extrapolation (the previous statistic) and fitted 1/n or 1/√n
+  terms. The comparison ran on the calibration half only, as a scratch script that is not shipped, so its band values
+  are not reproducible from the branch.
 
 **Adaptive seeds.**
 - Looks at 8, 16 and 24 seeds. A run stops at the first look with no unresolved quantity.
@@ -235,7 +230,7 @@ hardswish / relu6 lower bound is a small missing claim.
 
 | Claim | Engine | Measured | Verdict |
 |---|---|---|---|
-| p9: sign after a slow EMA needs lr ∝ K^-1 | −1 | −1.002 [−1.081, −0.923] | engine and claim agree. With unequal betas (0.9, 0.99) the residual is still −0.13 at K0 = 1024. |
+| p9: sign after a slow EMA needs lr ∝ K^-1 (Thm 14: tightness at zero force) | −1 | −1.002 [−1.081, −0.923]: the loss-optimal lr of the undamped sign step (Lion's) with slow memory, β1 = β2, on a frozen quadratic with force; a related check, not the theorem's statement | engine and claim agree. With unequal betas (0.9, 0.99) the residual is still −0.13 at K0 = 1024. |
 | p11 Thm 5.1: one step, η* ∝ B^((d+1)/2), d the gradient homogeneity | ½ (SGD), 0 (Adam), Undetermined (Lion, Muon) | 1.008, 0.507, 0.507, 0.518 | the claim holds; the engine is wrong at fixed A (A3) |
 | fixed-β classes | Adam (B/D)^½ | 0.50 / −0.53 | consistent. Lion and Muon measure the same power, but the engine has no rule (A10). |
 

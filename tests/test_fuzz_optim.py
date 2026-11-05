@@ -233,3 +233,22 @@ def test_the_cli_writes_json(tmp_path, monkeypatch):
     monkeypatch.setattr(optim, "_band", lambda: SMALL_BAND)
     optim.main(["fuzz", "--seed", "0", "--attempts", "2", "--out", str(tmp_path)])
     assert json.loads((tmp_path / "fuzz_0.json").read_text())["attempts"] == 2
+
+
+def test_the_pro_answer_records_are_the_named_cases_claims_and_their_engine_verdicts():
+    """`tests/references.py` holds the claims; the named cases carry the same exponents, the engine agrees with p9 and
+    disagrees with p11 exactly where `KNOWN_DISAGREEMENTS` records it (finding A3)."""
+    from tests.references import KNOWN_DISAGREEMENTS, PRO_ANSWER_CLAIMS
+    cases = {case.name: case for case in optim.named_cases()}
+
+    def engine(case):
+        return quadratic.engine_exponent(case.chain, case.quad, case.kind, Condition(1, case.steps),
+                                         factors=case.factors)[0]
+
+    p9 = cases["p9 sign after a slow EMA"]
+    claim = PRO_ANSWER_CLAIMS["P9_SIGN_SLOW_EMA"]["lr_along_steps"].get("tokens")
+    assert p9.claimed == claim and engine(p9) == claim
+    assert ("P11_ONE_STEP_LR", "batch") in KNOWN_DISAGREEMENTS
+    for update, exponent in PRO_ANSWER_CLAIMS["P11_ONE_STEP_LR"].items():
+        (case,) = [c for name, c in cases.items() if name.startswith(f"p11 one step, {update} ")]
+        assert case.claimed == exponent.get("batch") and engine(case) != exponent.get("batch")

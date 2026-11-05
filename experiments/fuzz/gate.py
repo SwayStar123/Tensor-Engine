@@ -8,8 +8,7 @@ Null: the engine's exponent is the asymptotic slope; errors are seed noise and f
 seed's least-squares log-RMS slope over every ratio minus the engine's (`estimates`), paired within the seed (one model
 and batch per seed and ratio), its seed mean judged with a Student-t interval (seeds - 1 df). Finite-size bias is
 handled by span, not by a model of it: the ratios cover at least `SPAN` (`extended`), where a bias decaying with size
-weighs little in the slope, and the band absorbs what remains (size-weighted fits, a tail fit, Richardson
-extrapolation and fitted 1/size or 1/sqrt(size) terms each gave a wider band on the calibration half). Verdicts
+weighs little in the slope, and the band absorbs what remains. Verdicts
 (h the half-width): mismatch (|X| - h > tolerance, or an unpredicted zero RMS), diverged (non-finite or negative RMS;
 a fire like mismatch), agree (|X| + h <= tolerance), unresolved (straddles the band's edge), unobservable (no slope).
 
