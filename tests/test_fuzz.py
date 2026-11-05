@@ -118,8 +118,12 @@ def test_summary_is_consistent_with_the_records(swept):
         assert s["uncalibrated"] == {k: sum(v.verdict == k and not v.calibrated for *_, v in verdicts)
                                      for k in run.VERDICTS}
         assert s["outcomes"] == Counter((o["optimizer"], o["status"]) for r in records for o in r["outcomes"])
-        assert set(s["kinds_covered"]) == {op.kind for r in records for op in build(Recipe.from_json(
-            r["recipe"])).ops}
+        for optimizer, by_axis in s["measured_kinds"].items():
+            for axis, kinds in by_axis.items():
+                assert set(kinds) == {op.kind for r in records for x in r["runs"] if "stats" in x
+                                      and x["optimizer"] == optimizer and axis in ("any", x["axis"])
+                                      for op in build(Recipe.from_json(r["recipe"])).ops}
+        assert set(s["measured_kinds"]) == {x["optimizer"] for r in records for x in r["runs"] if "stats" in x}
         mismatched = Counter(run.mismatch_key(v, r["op_kinds"], x["optimizer"], x["axis"])
                              for r, x, v in verdicts if v.verdict in gate.FIRES)
         assert {k: len(g["occurrences"]) for k, g in s["mismatches"].items()} == mismatched
@@ -138,6 +142,8 @@ def test_summary_is_consistent_with_the_records(swept):
         assert all(f["shrunk"] is not None for f in s["families"].values())
         text = run.format_summary(s)
         assert f"seeds {len(records)}; gate band {judge.tolerance}" in text and f"config {s['config']}" in text
+        assert all(f"measured kinds {o}: {len(b['any'])}/{len(run.KINDS)}, missing" in text
+                   for o, b in s["measured_kinds"].items())
         assert "verdicts: " + ", ".join(f"{k} {n}" for k, n in s["verdicts"].items()) in text
         assert all(f"{status}] x{f['count']} seeds" in text for (status, _), f in s["families"].items())
         assert all(f"  {c}: x{f['count']} in {len(f['fine'])} fine groups" in text for c, f in coarse.items())

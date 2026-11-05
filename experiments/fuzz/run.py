@@ -411,7 +411,12 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
     """Everything the sweep found, re-judged with ``judge`` (default: today's `gate.CALIBRATED`)."""
     judge = judge or gate.CALIBRATED
     shrunk = {s["key"]: s for s in shrinks}
-    covered = set().union(*(r["kinds"] for r in records)) if records else set()
+    measured = defaultdict(lambda: defaultdict(set))
+    for r in records:
+        for run in r["runs"]:
+            if "stats" in run:
+                measured[run["optimizer"]]["any"] |= set(r["kinds"])
+                measured[run["optimizer"]][run["axis"]] |= set(r["kinds"])
     outcomes = Counter((o["optimizer"], o["status"]) for r in records for o in r["outcomes"])
     configs = {json.dumps(r["config"]) for r in records}
     if len(configs) > 1:
@@ -466,7 +471,8 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
         "band": judge.tolerance, "provenance": judge.provenance, "axes": sorted(judge.axes), "seeds": len(records),
         "config": next((r["config"] for r in records), None),
         "record_status": dict(Counter(r["status"] for r in records)),
-        "kinds_covered": sorted(covered), "kinds_missing": sorted(KINDS - covered),
+        "measured_kinds": {o: {axis: sorted(kinds) for axis, kinds in by_axis.items()}
+                           for o, by_axis in sorted(measured.items())},
         "outcomes": dict(outcomes),
         "families": {k: {"count": f["count"], "seeds": sorted(f["seeds"]), "builders": sorted(map(str, f["builders"])),
                          "op_kinds": sorted(map(str, f["op_kinds"])),
@@ -491,36 +497,40 @@ def _shrunk_text(s: dict | None) -> list[str]:
     return [head, *("      " + line for line in s["describe"].splitlines())]
 
 
-def format_summary(s: dict) -> str:
-    lines = [f"seeds {s['seeds']}; gate band {s['band']} ({s['provenance']})",
-             f"config {s['config']}; records {s['record_status']}",
-             f"kinds covered {len(s['kinds_covered'])}; missing {s['kinds_missing']}",
-             "outcomes: " + ", ".join(f"{o}/{st} {n}" for (o, st), n in sorted(s["outcomes"].items())),
-             "refusal / crash families:"]
-    for (status, family), f in sorted(s["families"].items(), key=lambda kv: -kv[1]["count"]):
-        lines.append(f"  [{status}] x{f['count']} seeds {f['seeds']} at builders {f['builders']} op kinds "
-                     f"{f['op_kinds']}: {family[:300]}")
-        lines += _shrunk_text(f["shrunk"])
-    lines.append("runs: " + ", ".join(f"{o}/{a}/{st} {n}" for (o, a, st), n in sorted(s["runs"].items())))
-    lines += [f"  run {st} x{n}: {fam[:300]}" for (st, fam), n in sorted(s["run_errors"].items())]
-    lines.append("verdicts: " + ", ".join(f"{v} {n}" for v, n in s["verdicts"].items())
-                 + " (on uncalibrated axes: " + ", ".join(f"{v} {n}" for v, n in s["uncalibrated"].items()) + ")")
-    lines.append(f"findings: mismatch groups merged at (quantity, sign of X, axis), {len(s['findings'])} of "
-                 f"{len(s['mismatches'])} fine groups:")
+def _measured_text(measured: dict) -> list[str]:
+    """Per optimizer, the primitive kinds never measured (a derived recipe's run with stats), overall and per axis."""
+    lines = []
+    for optimizer, by_axis in measured.items():
+        axes_text = (f"{axis} {sorted(KINDS - set(kinds))}" for axis, kinds in sorted(by_axis.items()) if axis != "any")
+        lines.append(f"measured kinds {optimizer}: {len(by_axis['any'])}/{len(KINDS)}, missing "
+                     f"{sorted(KINDS - set(by_axis['any']))}; missing per axis: {'; '.join(axes_text)}")
+    return lines
+
+
+def _counts(counter: dict, key_text) -> str:
+    return ", ".join(f"{key_text(k)} {n}" for k, n in sorted(counter.items()))
+
+
+def _findings_text(s: dict) -> list[str]:
+    lines = [f"findings: mismatch groups merged at (quantity, sign of X, axis), {len(s['findings'])} of "
+             f"{len(s['mismatches'])} fine groups:"]
     for coarse, f in sorted(s["findings"].items(), key=lambda kv: -kv[1]["count"]):
         x = f["x_range"]
-        lines.append(f"  {coarse}: x{f['count']} in {len(f['fine'])} fine groups, seeds {f['seeds']}")
-        lines.append(f"    op kinds {f['op_kinds']}; optimizers {f['optimizers']}; steps {f['steps']}"
-                     + ("" if x is None else f"; X {x[0]:+.2f}..{x[1]:+.2f} (+- up to {f['half_width']:.2f})"))
-        lines.append("    recipe of " + ("(not shrunk)" if f["recipe"] is None else f"{f['recipe_of']}:"))
+        lines += [f"  {coarse}: x{f['count']} in {len(f['fine'])} fine groups, seeds {f['seeds']}",
+                  f"    op kinds {f['op_kinds']}; optimizers {f['optimizers']}; steps {f['steps']}"
+                  + ("" if x is None else f"; X {x[0]:+.2f}..{x[1]:+.2f} (+- up to {f['half_width']:.2f})"),
+                  "    recipe of " + ("(not shrunk)" if f["recipe"] is None else f"{f['recipe_of']}:")]
         if f["recipe"] is not None:
             lines += _shrunk_text(f["recipe"])
     lines.append("per recipe seed, fired (quantity, op kind, axis) with optimizers:")
-    for seed, fired in s["clusters"].items():
-        lines.append(f"  seed {seed}: " + "; ".join(f"{k} {o}" for k, o in fired.items()))
-    lines.append("detail (kept after the findings: the 7-field key is what shrinking and the shrink records use)")
-    lines.append(f"mismatch groups {gate.FIRES} (quantity, op kind, step, verdict, sign of X, optimizer, axis; axes "
-                 f"outside {sorted(s['axes'])} uncalibrated):")
+    lines += [f"  seed {seed}: " + "; ".join(f"{k} {o}" for k, o in fired.items())
+              for seed, fired in s["clusters"].items()]
+    return lines
+
+
+def _mismatches_text(s: dict) -> list[str]:
+    lines = [f"mismatch groups {gate.FIRES} (quantity, op kind, step, verdict, sign of X, optimizer, axis; axes "
+             f"outside {sorted(s['axes'])} uncalibrated):"]
     for key, g in sorted(s["mismatches"].items(), key=lambda kv: -len(kv[1]["occurrences"])):
         occ = g["occurrences"]
         dev = [o["deviation"] for o in occ if o["deviation"] is not None]
@@ -533,18 +543,39 @@ def format_summary(s: dict) -> str:
             lines.append(f"    seed {o['seed']} {o['verdict']} {o['name']} step {o['step']}: {text}"
                          + (f"; {o['tp']}" if o["tp"] else ""))
         lines += _shrunk_text(g["shrunk"])
-    lines.append("TP: " + ", ".join(f"{o}/{st} {n}" for (o, st), n in sorted(s["tp_status"].items())))
+    return lines
+
+
+def _tp_text(s: dict) -> list[str]:
+    pair = lambda k: f"{k[0]}/{k[1]}"
+    lines = ["TP: " + _counts(s["tp_status"], pair)]
     if s["tp_no_width"]:
-        lines.append("  TP not run (no width axis): "
-                     + ", ".join(f"{o} {n}" for o, n in sorted(s["tp_no_width"].items())))
-    lines.append("  TP rows: " + ", ".join(f"{o}/{k} {n}" for (o, k), n in sorted(s["tp_rows"].items())))
+        lines.append("  TP not run (no width axis): " + _counts(s["tp_no_width"], str))
+    lines.append("  TP rows: " + _counts(s["tp_rows"], pair))
     lines += [f"  TP {st} x{n}: {fam[:300]}" for (st, fam), n in sorted(s["tp_not_run"].items(), key=lambda kv: -kv[1])]
     lines.append("TP real disagreements (quantity, op kind, optimizer):")
     for key, rows in sorted(s["tp_real"].items(), key=lambda kv: -len(kv[1])):
         lines.append(f"  {key}: x{len(rows)} in seeds {sorted({r['seed'] for r in rows})}")
         lines += [f"    seed {r['seed']} {r['name']} step {r['step']}: {r['verdict'][:160]}; gate {r['gate']}"
                   for r in rows[:2]]
-    return "\n".join(lines)
+    return lines
+
+
+def format_summary(s: dict) -> str:
+    lines = [f"seeds {s['seeds']}; gate band {s['band']} ({s['provenance']})",
+             f"config {s['config']}; records {s['record_status']}",
+             *_measured_text(s["measured_kinds"]),
+             "outcomes: " + _counts(s["outcomes"], lambda k: f"{k[0]}/{k[1]}"),
+             "refusal / crash families:"]
+    for (status, family), f in sorted(s["families"].items(), key=lambda kv: -kv[1]["count"]):
+        lines.append(f"  [{status}] x{f['count']} seeds {f['seeds']} at builders {f['builders']} op kinds "
+                     f"{f['op_kinds']}: {family[:300]}")
+        lines += _shrunk_text(f["shrunk"])
+    lines.append("runs: " + _counts(s["runs"], lambda k: "/".join(k)))
+    lines += [f"  run {st} x{n}: {fam[:300]}" for (st, fam), n in sorted(s["run_errors"].items())]
+    lines.append("verdicts: " + ", ".join(f"{v} {n}" for v, n in s["verdicts"].items())
+                 + " (on uncalibrated axes: " + ", ".join(f"{v} {n}" for v, n in s["uncalibrated"].items()) + ")")
+    return "\n".join([*lines, *_findings_text(s), *_mismatches_text(s), *_tp_text(s)])
 
 
 def _seeds(text: str) -> range:
