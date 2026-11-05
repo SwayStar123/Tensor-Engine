@@ -18,13 +18,19 @@ arXiv 2603.21191 (`docs/papers/scg_batch.md`) against `sde.schedule` (`docs/rese
   that ignores β1; slow `Dual(sign)` is derived anyway (the β1 check sits inside the gain test, sde.py:558).
 
 **β-clock measurement** (`python -m experiments.fuzz.clocks {calibrate,measure,transfer}`; EMA-then-sign with
-β1 = β2, i.e. SCG's sign step without the FW decay; 128 seeds; null: heavy ball's closed-form optimal 1 − β1, band
-0.064, false positives 0/60 CP [0, 0.060], power 20/20 at ±1/4, ±1/3; B = 1 bases only, the B = 64 null fails 30/40):
-- force family (the engine's own assumption): optimal 1 − β ∝ K^-1.02 [−1.07, −0.97] and K^-0.99, B^0.01: the engine's
-  clock; the paper's K^-2/3 rejected; at 16× K the paper's clock loses 24% more.
-- fixed problem (the paper's setting): K^-0.55 [−0.59, −0.51] and K^-0.50, B^+0.44 and B^+0.51: neither clock; the
-  paper's is closer along K and loses 19% less at 16× K. At fixed tokens both families give B^+0.99 (engine 1, paper
-  2/3 rejected).
+β1 = β2, i.e. SCG's sign step without the FW decay; 128 seeds). Verdicts only where the base's own null passes: heavy
+ball's closed-form optimal 1 − β1; B = 1, K = 1024: band 0.076, false positives 0/60 CP [0, 0.060], coverage 60/60,
+power 20/20 at ±1/4, ±1/3; K = 4096: same FP / coverage, power not run; B = 64 has no power (0/20), so it issues only
+mismatches. Lion's repeat sd is within the inflation (ratio ≤ 1.39); its bias is unquantified.
+- force family (the engine's own assumption): optimal 1 − β ∝ K^-1.02 [−1.07, −0.97], B^+0.01: consistent with the
+  engine's B/D.
+- fixed problem (the paper's setting): K^-0.55 [−0.59, −0.51] and K^-0.50 [−0.54, −0.46]: the engine's −1 and the
+  paper's −2/3 both mismatch; along B at fixed K, B^+0.44 and B^+0.51 (engine 0: mismatch). At 16× K the paper's clock
+  loses 19% less than the engine's (both undershoot the far optimum).
+- fixed tokens: B^+0.99 in both families (engine 1, consistent).
+- The paper's own prediction depends on its dropped constants: with the full theorem's constants (c = 1) every B = 1
+  base sits in the middle regime, so its B-path and fixed-token exponents (0 vs 1/3; 2/3 vs 1) are constant-sensitive;
+  only its K-path −2/3 is robust (and rejected).
 This tests the clocks as loss-optimal rules, not the paper's theorem (its bound is near-vacuous here). The fixed-problem
 exponents (≈ B^1/2 K^-1/2) are an open engine finding beside A3 / A5. Muon at slow memory cannot be measured: its
 executed momentum ignores the rendered β1.
