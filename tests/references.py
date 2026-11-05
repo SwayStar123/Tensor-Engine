@@ -477,9 +477,9 @@ PRO_ANSWER_CLAIMS = {
     "P11_ONE_STEP_LR": {update: Mono.of(batch=Fraction(d + 1, 2))
                         for update, d in (("sgd", 1), ("adam", 0), ("lion", 0), ("muon", 0))},
     # Reader's derivation (docs/cloud_leads/73.md), unverified. B ~ T^b with 0 <= b <= 2/3 (alpha is capped at 1 for
-    # b > 2/3), so steps ~ T^(1-b), alpha ~ T^(b-2/3), lr ~ 1/steps ~ T^(b-1), wd ~ T^-w, written for the BST line's
-    # power B ~ T^b as B itself. w = 0 is the reader's claim: the main-text theorem's numerical c forces it (and
-    # Kovalev's radius >= ||x*||), but the full theorem (main:1455-1463) depends on beta, eta only through beta*eta,
+    # b > 2/3), so steps ~ T^(1-b), alpha ~ T^(b-2/3), lr ~ 1/steps ~ T^(b-1), wd ~ T^-w; recorded
+    # per axis, B and T as separate exponents. w = 0 is the reader's claim: the main-text theorem's numerical c forces
+    # it (and Kovalev's radius >= ||x*||), but the full theorem (main:1455-1463) depends on beta, eta only through beta*eta,
     # so every w >= 0 satisfies it (docs/research/scg_batch.md §5).
     "READER_SCG_BATCH_FAMILY": {
         "one_minus_beta1": Mono.of(batch=1, tokens="-2/3"),
@@ -496,18 +496,28 @@ KNOWN_DISAGREEMENTS[("P11_ONE_STEP_LR", "batch")] = (
     "family it is right at K = 1 (B^1/2). Checked by tests/test_fuzz_optim.py."
 )
 
-_SCG_ALPHA = (
+_SCG_CLOCK = (
     "A differing assumption. The engine's slow class puts 1 - beta1 on the run's step clock, B / D; the paper's alpha is "
     "the Theorem's sufficient choice at the Corollary's eps ~ T^-1/3, an upper-bound parameter at fixed T, not a "
     "trajectory match: B T^-2/3 = (B / D) T^1/3 for every batch exponent, so along B ~ T^2/3 the paper's alpha is "
     "constant and the engine's T^-1/3. With the full constants the BST alpha is exactly 1, the no-momentum cap "
-    "(`docs/papers/scg_batch.md` 9a.2). Unresolved in theory; the fuzzer measures the clocks (task 73). The engine's "
-    "slow sign beta1 is read from its executed Lion filter only through `_filter_gain`, which an undamped sign step "
-    "skips (M9)."
+    "(`docs/papers/scg_batch.md` 9a.2). Unresolved in theory; the fuzzer measures the clocks (task 73)."
+)
+_SCG_SLOW_SIGN = (
+    _SCG_CLOCK + " The slow undamped sign step executes a beta1-geometric Lion filter, but `_filter_gain` is skipped "
+    "for it (M9), so the clock is declared, not read from that filter."
+)
+_SCG_READER = (
+    "The reader's derivation (docs/cloud_leads/73.md), not the paper's corollary: " + _SCG_CLOCK[0].lower()
+    + _SCG_CLOCK[1:]
+)
+_SCG_SLOW_MUON = (
+    _SCG_CLOCK + " Slow Muon's `_filter_gain` check runs (eps damping) and refuses outright, so 1 - beta1 is the "
+    "declared clock only."
 )
 KNOWN_DISAGREEMENTS.update({
-    ("SCG_BATCH", "one_minus_beta1"): _SCG_ALPHA,
-    ("READER_SCG_BATCH_FAMILY", "one_minus_beta1"): _SCG_ALPHA,
+    ("SCG_BATCH", "one_minus_beta1"): _SCG_SLOW_SIGN,
+    ("READER_SCG_BATCH_FAMILY", "one_minus_beta1"): _SCG_READER,
     ("SCG_BATCH_FIXED_MEMORY", "fw_stepsize"): (
         "An engine gap (fuzzer finding A10, `results/fuzz/REPORT.md`): default Muon and Lion keep a fixed-beta filter "
         "before the normalisation, with no stationary response in the engine, so their decoupled decay is Undetermined. "
@@ -524,7 +534,7 @@ KNOWN_DISAGREEMENTS.update({
         "momentum (`Orthogonal.momentum_filter`, a constant 0.95 that ignores betas) is not geometric in beta1, so "
         "`moment_error` voids every output, including the decoupled decay (= horizon, independent of the gain): an "
         "over-refusal. Only the declared clock 1 - beta1 ~ B / D is derived, and it is no execution of beta1."),
-    ("SCG_BATCH_SLOW_MUON", "one_minus_beta1"): _SCG_ALPHA,
+    ("SCG_BATCH_SLOW_MUON", "one_minus_beta1"): _SCG_SLOW_MUON,
 })
 
 # Record fields the engine computes no coefficient for, each with why: compared with nothing, never with a stand-in.

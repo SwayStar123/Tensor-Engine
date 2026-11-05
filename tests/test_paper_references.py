@@ -349,9 +349,12 @@ def test_parser_reads_extremes_monomial_symbols_and_equations(tmp_path):
     assert parse(r"$A^\top$", bind=width) == Mono.of(width=1)  # a transpose, not a power
     assert parse(r"\cdot \left(\frac{B}{A}\right)^{2/3}", bind=width + (("B", None),)) == Mono.of(width="-2/3")
     assert parse(r"inversely proportional to $\sqrt{A}$", bind=width) == Mono.of(width="-1/2")
-    for bare in (r"\sigma(B)", r"(A)", r"\left(A"):  # only a balanced \left( ... \right) group is a factor
-        with pytest.raises(ValueError, match="undefined symbol|unbalanced"):
-            parse(bare, bind=width + (("B", None), (r"\sigma", None)))
+    symbols = width + (("B", None), (r"\sigma", None))
+    for bare in (r"\sigma(B)", r"(A)"):  # only a balanced \left( ... \right) group is a factor
+        with pytest.raises(ValueError, match="undefined symbol"):
+            parse(bare, bind=symbols)
+    with pytest.raises(ValueError, match="unbalanced"):
+        parse(r"\left(A", bind=symbols)
     with pytest.raises(ValueError, match="not a number"):
         parse(r"$2^{A}$", bind=width)
     half = width + (("a", ref.Number("f.md", "t:1", "a=1/2")),)

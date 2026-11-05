@@ -163,13 +163,14 @@ def _scg_engine(result):
 
 def test_scg_batch_against_the_normalised_after_filter_transforms():
     """The paper's beta ~ 1/K and alpha ~ B T^-2/3 against the sign and polar steps. Slow sign and slow Muon take
-    1 - beta1 from the declared clock, not from a filter they execute (docs/research/scg_batch.md M4, M9)."""
+    1 - beta1 from the declared clock: slow Muon executes a constant momentum, slow undamped sign skips the check on
+    its beta1-geometric filter (docs/research/scg_batch.md M4, M9)."""
     bst = {"batch": Fraction(2, 3), "tokens": Fraction(1)}   # the paper's BS ~ T^2/3
     paper = ref.SCG_BATCH["one_minus_beta1"]
     assert paper.at(bst) == 0                                  # alpha constant at the BST point (main:365)
     slow = schedule(Elementwise(damped=False, memory_class="slow"), SCALE)
     slow_sign = _scg_engine(slow)
-    assert slow_sign["one_minus_beta1"].at(bst) == bst["batch"] - bst["tokens"]   # the slow clock, 1 / steps
+    assert slow_sign["one_minus_beta1"].at(bst) == -slow.steps.at(bst) != paper.at(bst)   # the slow clock, 1 / steps
     _compare("SCG_BATCH", slow_sign)
     _compare("READER_SCG_BATCH_FAMILY", {"lr": slow.lr, "one_minus_beta1": slow.one_minus_beta1,
                                          "weight_decay": slow.weight_decay})
@@ -177,12 +178,15 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
     lion, muon = (_scg_engine(schedule(transform, SCALE)) for transform in (LION.transform, MUON.transform))
     for fixed in (lion, muon):
         assert isinstance(fixed["fw_stepsize"], Undetermined)
+        assert "fixed-beta stationary response" in fixed["fw_stepsize"].reason   # the cause: A10
         _compare("SCG_BATCH_FIXED_MEMORY", fixed, "SCG_BATCH")
     assert lion["one_minus_beta1"] == muon["one_minus_beta1"] == Mono()
     assert lion["one_minus_beta1"].at(bst) == paper.at(bst)    # fixed memory meets the paper on the BST line only
 
-    slow_muon = _scg_engine(schedule(Orthogonal(memory_class="slow"), SCALE))
+    slow_muon_schedule = schedule(Orthogonal(memory_class="slow"), SCALE)
+    slow_muon = _scg_engine(slow_muon_schedule)
     assert "not geometric" in slow_muon["fw_stepsize"].reason   # the cause: the executed momentum ignores beta1
+    assert isinstance(slow_muon_schedule.lr, Undetermined)            # the refusal voids the lr as well
     assert slow_muon["one_minus_beta1"] == slow_sign["one_minus_beta1"]
     _compare("SCG_BATCH_SLOW_MUON", slow_muon, "SCG_BATCH")
 
