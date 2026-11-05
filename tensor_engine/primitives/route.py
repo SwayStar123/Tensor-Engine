@@ -58,13 +58,13 @@ SPREAD_ROUTING = Stated(
     consequence=("route_normalizer",))
 
 
-def _centering(op: Op, size, uses: int, degree) -> float:
-    """`SELECTED_MEAN_CENTERING`'s factor in RMS: the root of the smaller of its two proved mean-square factors,
-    (k - 1) / k off the output gradient and, for a scores' update linear in the gradient (degree 1), (k^2 - 1) /
-    (k^2 + 2k) along it."""
+def _centering(op: Op, size, uses: int, degrees) -> float:
+    """`SELECTED_MEAN_CENTERING`'s factor in RMS: the root of the smaller of its proved mean-square factors, (k - 1) / k
+    off the output gradient and, where every update upstream of the scores is linear in the gradient (degree 1),
+    (k^2 - 1) / (k^2 + 2k) along it; otherwise the along part is not derived and read at 1."""
     top = op.attrs["top_dim"]
     k = size(top) if top is not None else top_base(op) * size(op.attrs["top"])
-    along = (k * k - 1) / (k * k + 2 * k) if degree(op.inputs[0]) == 1 else 1.0
+    along = (k * k - 1) / (k * k + 2 * k) if degrees(op.inputs[0]) == {1} else 1.0
     return math.sqrt(min((k - 1) / k, along))
 
 
@@ -100,8 +100,9 @@ SELECTED_MEAN_CENTERING = Stated(
     "ROUTE_WEIGHTS_SPLIT proves it for the per-position descent step); along it an update linear in the gradient "
     "carries (k^2 - 1) / (k^2 + 2k) (proved for that step); another update's along part is not derived (`summed "
     "router update`, `unsplit router update`). The scores' gradient c <g, v_e - u> / S carries (k - 1) / k. The rules "
-    "read 1; the factor recorded is the root of the smaller proved one, so the changes rise toward the rules as k "
-    "grows by at most it",
+    "read 1; the factor recorded is the root of the smaller proved one: where every update upstream of the scores is "
+    "linear in the gradient the changes rise toward the rules as k grows by at most it; otherwise only the off part "
+    "is bounded and how far the along part rises is not derived",
     rise=_centering)
 
 UNCORRELATED_MEMBERS = Stated(

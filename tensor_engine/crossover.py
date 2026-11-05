@@ -91,8 +91,13 @@ class Crossover:
 
 LOWERS, RAISES, MIXED = "lowers", "raises", "mixed"
 PROBE = Fraction(1, 1024)     # the infinitesimal probe's share of a crossover's gap (`probe`)
-
-
+CROSSOVER_PROBE = Stated(
+    "crossover probe",
+    "A crossover's reach (`Derivation.crossover_reach`) is read off the derivation's sweep with the claim's value "
+    "probed down and up by 1/1024 of its gap and down by the whole gap: a row's response is taken monotone between "
+    "the probes and linear over the small ones, so their signs give its direction and their common slope its "
+    "coefficient; a raised sweep that does not settle (it iterates monotonically up) is read for its sign only. Where "
+    "the two small probes move a row by different amounts (a breakpoint), the coefficient is not derived.")
 @dataclass(frozen=True)
 class Reach:
     """A crossover reaching a row (`Derivation.crossover_reach`): its dropped term ``direction`` "lowers" or "raises"
@@ -138,19 +143,21 @@ def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tup
 def reach(target: Crossover, base, lowered, raised, far, creeping: bool = False) -> Reach | None:
     """How ``target`` reaches a row of slope ``base``, which reads ``lowered`` / ``raised`` with the claim's value moved
     down / up by `PROBE` of its gap and ``far`` with it lowered by the whole gap (each None: no row): None where none
-    moves it. The coefficient is the side that moves (a tie moves on one side only). ``creeping``: the raised sweep did
-    not settle (`solve.PROBE_SWEEPS`), so ``raised`` gives only the sign of the response, and the coefficient is not
-    derived where the lowered side does not move. Monotone between the probes is assumed, not derived."""
+    moves it (`CROSSOVER_PROBE`). The coefficient is the side that moves (a tie moves on one side only); where both
+    move by different amounts (a breakpoint: the row carries both sides' terms, which one law does not describe), it
+    is not derived. ``creeping``: the raised sweep did not settle (`solve.PROBE_SWEEPS`), so ``raised`` gives only the
+    sign of the response and the coefficient is not derived."""
     if base is None or None in (lowered, raised, far):
         return None if (base, lowered, raised, far) == (None,) * 4 else Reach(target, MIXED, None)
     step = PROBE * (target.leading - target.dropped)
     down, up = (base - lowered) / step, (raised - base) / step
     if down == up == far - base == 0:
         return None
+    coefficient = None if creeping or (down and up and down != up) else down or up
     if down >= 0 and up >= 0 and max(down, up) > 0 and far <= base:
-        return Reach(target, LOWERS, (down or None) if creeping else max(down, up))
+        return Reach(target, LOWERS, coefficient)
     if down <= 0 and up <= 0 and min(down, up) < 0 and far >= base:
-        return Reach(target, RAISES, (down or None) if creeping else min(down, up))
+        return Reach(target, RAISES, coefficient)
     return Reach(target, MIXED, None)
 
 
@@ -158,16 +165,17 @@ def reach(target: Crossover, base, lowered, raised, far, creeping: bool = False)
 class Rise:
     """A factor at most 1 that op ``op``'s rules read at its asymptote 1 (``stated``, with its closed form
     `Stated.rise`): at a finite size the changes resting on it sit below the rules by the factor, so they rise toward
-    them as it grows. ``degree``: a tensor's trained updates' largest degree in the gradient (a factor the gradient
-    carries enters the update that often)."""
+    them as it grows (by at most it only where its statement derives every part it reads at 1). ``degrees``: the
+    degrees in the gradient of the trained updates upstream of a tensor (a factor the gradient carries enters an
+    update that often)."""
     stated: Stated
     op: Op = field(compare=False)
-    degree: Callable[[Tensor], int] = field(compare=False)
+    degrees: Callable[[Tensor], frozenset[int]] = field(compare=False)
 
     def factor(self, size: Callable[[Dim | Mono], float], uses: int) -> float:
         """Its value with ``uses`` positions per step and ``size`` a dim's size (a `Mono`'s: its factor over the
         base)."""
-        return self.stated.rise(self.op, size, uses, self.degree)
+        return self.stated.rise(self.op, size, uses, self.degrees)
 
 
 def stated(found: Iterable[Crossover]) -> tuple[Stated, ...]:

@@ -11,8 +11,8 @@ from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, solve
 from tensor_engine.claims import CLAIMS, SIGN_UPDATE_COHERENCE
 from tensor_engine.claims.core import TERMS_KINDS, Claim
 from tensor_engine.claims.trained_rules import CANONICAL_BUILT_PART
-from tensor_engine.crossover import (LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT, BaseCount, Reach,
-                                     crossovers, reach)
+from tensor_engine.crossover import (CROSSOVER_PROBE, LOWERS, MIXED, PROBE, RAISES, UNIT_CROSSOVER_CONSTANT,
+                                     BaseCount, Reach, crossovers, reach)
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import Assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -201,6 +201,17 @@ def test_reach_reads_the_direction_off_the_probes():
     assert reach(c, 0, None, step, 0).direction == MIXED
 
 
+def test_reach_derives_no_coefficient_where_the_probes_sides_differ():
+    """A breakpoint: branches of coefficients 1 and 2 tie at the base, so lowering the claim moves the row by the slower
+    one and raising it by the faster; the row carries both terms, which one law does not describe. Equal sides keep
+    theirs."""
+    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    step = PROBE * (c.leading - c.dropped)
+    assert reach(c, 0, -step, 2 * step, -1) == Reach(c, LOWERS, None)
+    assert reach(c, 0, 2 * step, -step, 1) == Reach(c, RAISES, None)
+    assert reach(c, 0, -2 * step, 2 * step, -1) == Reach(c, LOWERS, 2)
+
+
 def test_reach_refuses_rows_that_are_not_its_sweeps():
     """The probes compare with the derivation's own sweep, re-run at its scales: rows edited after the fact are
     refused, not read."""
@@ -211,10 +222,18 @@ def test_reach_refuses_rows_that_are_not_its_sweeps():
 
 
 def test_a_raise_that_does_not_settle_gives_the_sign_only():
-    """A raised claim tied in a gain-1 fixed point creeps (`solve.PROBE_SWEEPS`): the row rose, so it moves with the
-    claim, but its coefficient is the lowered side's, not derived where that does not move (a tie)."""
+    """A raised claim tied in a gain-1 fixed point diverges (`solve.PROBE_SWEEPS`): the row rose, so it moves with the
+    claim, but whether the raised side's slope matches the lowered one's is unknown, so no coefficient is derived."""
     c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
     step = PROBE * (c.leading - c.dropped)
     assert reach(c, 0, 0, 5 * step, 0, creeping=True) == Reach(c, LOWERS, None)
-    assert reach(c, 0, -step, 5 * step, -1, creeping=True) == Reach(c, LOWERS, 1)
-    assert reach(c, 0, step, -5 * step, 1, creeping=True) == Reach(c, RAISES, -1)
+    assert reach(c, 0, -step, 5 * step, -1, creeping=True) == Reach(c, LOWERS, None)
+    assert reach(c, 0, step, -5 * step, 1, creeping=True) == Reach(c, RAISES, None)
+
+
+def test_the_reach_states_its_probe():
+    """A derivation whose crossovers were probed states the probe's premises (`crossover.CROSSOVER_PROBE`)."""
+    d = derive_for(head(), ADAM)
+    assert CROSSOVER_PROBE not in d.stated
+    d.crossover_reach("width")
+    assert CROSSOVER_PROBE in d.stated

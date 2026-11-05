@@ -1180,17 +1180,25 @@ def _holds(check, derivation, axis: str, ratios, data) -> bool:
     return undetermined is None and slope and (fit is None or fit["passed"])
 
 
-@pytest.mark.parametrize("a, errs", [(0.0, "passes"), (0.4, "fails")])
-def test_the_shared_low_side_checks_err_at_their_level(a, errs):
-    """Calibrated at the granularity tests' operating point (sizes 1-8, 12 seeds, RMS^2 = a + b / k with 2%
-    multiplicative seed noise): a law without its leading term passes `fit_passes` (the t-test), and one that holds
-    fails it (the F; at a = 0.4 the t-test has power ~1), at most at LEVEL, within four binomial standard errors."""
+@pytest.mark.parametrize("power, gaps, a", [(2.0, [0.5], 0.4), (-2.0, [-0.5], 0.4), (2.0, [0.5, 1.0], 1.0)],
+                         ids=["lowers", "raises", "joint"])
+def test_the_shared_low_side_checks_err_at_their_level(power, gaps, a):
+    """Calibrated at the granularity tests' operating point (sizes 1-8, 12 seeds, multiplicative 2% seed noise) on the
+    law RMS^power = a + sum_i n^(-power gaps_i) (lowering, raising with a negative power, and a joint law of two gaps):
+    one without its leading term (a = 0) passes `fit_passes` (the t-test), and one that holds at ``a`` fails it (the
+    F), each at LEVEL within four binomial standard errors; at ``a`` the t-test misses at most at LEVEL (its power)."""
     rng = np.random.default_rng(3)
-    ratios, draws, errors = (1, 2, 4, 8), 20000, 0
-    for _ in range(draws):
-        seeds = [[math.sqrt(a + 1 / r) * (1 + 0.02 * rng.standard_normal()) for r in ratios] for _ in range(12)]
-        errors += fit_passes(low_side(0.0, 2.0, [0.5], ratios, seeds), LEVEL) is (errs == "passes")
-    assert errors / draws <= LEVEL + 4 * math.sqrt(LEVEL * (1 - LEVEL) / draws), errors
+    ratios, draws = np.array([1.0, 2.0, 4.0, 8.0]), 40000
+    rates = {}
+    for lead in (0.0, a):
+        law = (lead + sum(ratios ** (-power * g) for g in gaps)) ** (1 / power)
+        noisy = law * (1 + 0.02 * rng.standard_normal((draws, 12, len(ratios))))
+        fits = [low_side(0.0, power, gaps, ratios, seeds) for seeds in noisy]
+        passed = np.array([fit_passes(fit, LEVEL) for fit in fits])
+        rates[lead] = passed.mean(), np.mean([fit["t"] < fit["threshold"] for fit in fits])
+    se = 4 * math.sqrt(LEVEL * (1 - LEVEL) / draws)
+    assert abs(rates[0.0][0] - LEVEL) <= se, rates
+    assert abs(1 - rates[a][0] - LEVEL) <= se and rates[a][1] <= LEVEL, rates
 
 
 @contextlib.contextmanager
@@ -1390,8 +1398,9 @@ def _router_only_measured(optimizer, normalize: bool, seeds: int, base=MOE_BASE,
 
 def _rise(derivation, axis: str, base: dict, uses: int, ratios=(1, 2, 4), without=()) -> float:
     """The most the derivation's finite-size factors (`Derivation.rises`, but those ``without`` states) raise a change's
-    slope along ``axis`` at the measured sizes: each factor's log-log slope, summed over all of them (a bound for
-    every row)."""
+    slope along ``axis`` at the measured sizes: each factor's log-log slope, summed over all of them (a derived bound
+    for every row only where each factor's statement derives every part it reads at 1: not the centering's along part
+    under an update not linear in the gradient, where the check tests it)."""
     from tensor_engine.torch_model import Shape
     graph, total = derivation.graph, 0.0
     for rise in derivation.rises:

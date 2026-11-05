@@ -153,7 +153,7 @@ DIFFUSE_LAW = Stated(
     "The input law is jointly sign-symmetric (x and -x are equally likely), its mean is an O(1/n) energy share, "
     "||C_c||_op <= c+ tr C / n, and sample energies obey ||x||^2 >= a E||x||^2 almost surely for a > 0 "
     "independent of width.")
-def _row_space_share(op, size, uses: int, degree: int) -> float:
+def _row_space_share(op, size, uses: int, degrees) -> float:
     """`ROW_SPACE_SHARE`'s factor at most: (r / s)^1/2, r = min(R, fan_in, fan_out), s = min(R, fan_in), the rank cap R
     at most the uses per step."""
     from .primitives.linear import fan_dims

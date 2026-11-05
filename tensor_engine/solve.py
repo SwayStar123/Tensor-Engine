@@ -1872,17 +1872,17 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:
     """The finite-size factors (`Stated.rise`) each op's rules and its parameter's capture certificate state, with the
     trained updates' degrees in the gradient."""
-    degrees = {name: sum(optimizer.output_homogeneity_for(p, geometry[name])) for name, p in graph.params.items()
-               if p.trainable}
+    by_param = {name: sum(optimizer.output_homogeneity_for(p, geometry[name])) for name, p in graph.params.items()
+                if p.trainable}
 
-    def degree(t: Tensor) -> int:
-        return max((degrees[name] for name in upstream_params([t]) if name in degrees), default=0)
+    def degrees(t: Tensor) -> frozenset[int]:
+        return frozenset(by_param[name] for name in upstream_params([t]) if name in by_param)
 
     found = []
     for op in graph.ops:
         capture = d.capture.get(op.param.name) if op.param is not None else None
         stated = primitives.of(op).stated(op, d.assumptions) + (capture.stated if capture is not None else ())
-        found += [Rise(s, op, degree) for s in dict.fromkeys(stated) if s.rise is not None]
+        found += [Rise(s, op, degrees) for s in dict.fromkeys(stated) if s.rise is not None]
     return tuple(found)
 
 
@@ -3748,7 +3748,7 @@ def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions) -> di
 # the probed claim readings, ({(tensor, quantity): {(claim, leading, dropped)}}, shift as a share of each gap)
 _PROBE: ContextVar[tuple[dict, Fraction] | None] = ContextVar("crossover_probe", default=None)
 # the most rounds and sweeps a probe's sweep runs: real models settle in 2 (`MAX_STREAM_ITERATIONS`); a raised claim
-# tied in a residual stream's grown channel (a fixed point of gain 1) creeps up by the probe each sweep, never settling
+# tied in a residual stream's grown channel (a fixed point of gain 1) diverges, rising linearly by ~200 probes per sweep
 PROBE_SWEEPS = 8
 
 
@@ -3759,12 +3759,14 @@ def _reach(d: Derivation, axis: str) -> dict:
     lowered and raised by `crossover.PROBE` of the gap (raising catches a tie, a max of equal terms such as a stream's
     blocks, which lowering one leaves), lowered by the whole gap. A row is reached where a probe moves its slope, which
     the crossover's direction is read from. A raised sweep that does not settle within PROBE_SWEEPS gives the sign of
-    the rows' response only (`crossover.reach`, ``creeping``). Where another probe's sweep fails or does not settle,
-    the crossover reaches the rows of its `_rests_on` closure, mixed; so do all, where the unprobed sweep does not
-    settle. The sweep re-run unprobed must give the derivation's rows on the ray."""
+    the rows' response only (`crossover.reach`, ``creeping``). The premises are stated (`crossover.CROSSOVER_PROBE`,
+    recorded in ``d.stated``). Where another probe's sweep fails or does not settle, the crossover reaches the rows of
+    its `_rests_on` closure, mixed; so do all, where the unprobed sweep does not settle. The sweep re-run unprobed must
+    give the derivation's rows on the ray."""
     found = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if c.axis == axis))
     if not found:
         return {}
+    d.stated = tuple(dict.fromkeys(d.stated + (crossover.CROSSOVER_PROBE,)))
     ray = {axis: Fraction(1)}
     along = along_axis(d, axis)
     base, settled = _probed_rows(along, None)
@@ -3799,10 +3801,11 @@ def _reach(d: Derivation, axis: str) -> dict:
 def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int = MAX_STREAM_ITERATIONS):
     """({(forward or delta, tensor): slope, None: no change}, whether it settled within ``sweeps``) of the sweep of a
     derivation on its ray (``along``, `provenance.along_axis`) under ``probe`` (`_PROBE`). Each sweep has its own rule
-    memo: one kept across the probes outgrows memory on large graphs."""
+    memo, even inside another scope: the probe changes the rules' readings, and one memo kept across the probes
+    outgrows memory on large graphs."""
     token = _PROBE.set(probe)
     try:
-        with rule_memo.scope():
+        with rule_memo.scope(fresh=True):
             ctx, fwd, change, _ = _sweep(along.graph, along.scales, along.assumptions, along.evaluated_factors,
                                          sweeps=sweeps)
     finally:

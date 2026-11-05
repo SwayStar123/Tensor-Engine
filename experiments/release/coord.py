@@ -218,7 +218,10 @@ def low_side(e, power, gaps, ratios, seeds):
     decay the law cannot carry, e.g. one slower than its dropped terms but still vanishing, fails it); and the largest
     cosine between the leading term and another over the ratios (near 1: barely separable, which the standard error
     carries). Unidentifiable (a reason, not a fit) without more widths than terms (no fit to test) or with fewer than
-    two seeds, or seeds that do not vary."""
+    two seeds, or seeds that do not vary. Approximation: crossovers acting on the row multiplicatively also give
+    cross terms b_ij r^(power (e - gaps_i - gaps_j)), omitted (each decays faster than its factors' terms; with them
+    two gaps leave no fit to test at four widths); an omitted term the law cannot carry raises F and biases a, so
+    toward failing."""
     exponents = [power * e, *(power * (e - gap) for gap in gaps)]
     names = ["b"] if len(gaps) == 1 else [f"b{i}" for i in range(1, len(gaps) + 1)]
     law = f"RMS^{power:g} = a n^{exponents[0] + 0.0:g}" + "".join(f" + {b} n^{x + 0.0:g}"     # + 0.0: no -0
@@ -266,9 +269,9 @@ def row_law(reached):
         return None, None, (), "crossovers move its slope both ways along width: " + "; ".join(mixed)
     underived = [str(r.crossover) for r in reached if r.coefficient is None]
     if underived:
-        return None, None, (), ("its coefficient on these crossovers' claims is not derived (a raise of the claim does "
-                                "not settle: a tie in a residual stream's grown channel), so neither is its law: "
-                                + "; ".join(underived))
+        return None, None, (), ("its coefficient on these crossovers' claims is not derived (the probes' two sides "
+                                "move it by different amounts, or a raise of the claim does not settle: a tie in a "
+                                "residual stream's grown channel), so neither is its law: " + "; ".join(underived))
     directions = {r.direction for r in reached}
     if len(directions) > 1:
         return None, None, (), ("its crossovers lower and raise its slope: " + "; ".join(
@@ -293,7 +296,8 @@ def criteria(arm, derivation, widths, rms):
     (forward: `Derivation.forward`, delta: the one-step `Derivation.delta`) and the measured slope of the seeds' mean
     RMS over all widths (`validate.compare`; the delta measured is the cumulative change after ``--steps`` steps,
     compared with the one-step prediction). The crossovers along width that move the row's slope
-    (`Derivation.crossover_reach`) set its check (`row_law`): none, two-sided within SLOPE_TOLERANCE of e; lowering
+    (`Derivation.crossover_reach`, resting on `crossover.CROSSOVER_PROBE`, which a reached row records in ``stated``)
+    set its check (`row_law`): none, two-sided within SLOPE_TOLERANCE of e; lowering
     it, at most SLOPE_TOLERANCE above e and, below, their law fitted (`low_side`) with its leading coefficient
     significantly positive (`judge`); raising it, the mirror (at least SLOPE_TOLERANCE below e; the law's power is
     negative). A quantity without a single derived exponent (missing, an Envelope, Undetermined, not finitely
@@ -356,6 +360,8 @@ def criteria(arm, derivation, widths, rms):
             "measured": measured,
             "rms": {str(width): rms[width][key] for width in widths},
             "crossovers": [f"{r.crossover} ({r.direction})" for r in reached],
+            "stated": [s.name for s in crossover.stated(r.crossover for r in reached)]
+                      + ([crossover.CROSSOVER_PROBE.name] if reached else []),
             "local_min_widths": [None if (low := r.crossover.min_ratio(SLOPE_TOLERANCE)) is None else low * widths[0]
                                  for r in reached],
             "low_side": [] if reason else fits,
@@ -428,11 +434,14 @@ def main():
                          f"{(count['arch'], count['widths'], count['steps'])}, not this run's {run}")
     kind = ("pilot" if args.pilot else "diagnostic" if args.seeds is not None
             else "gate" if (tuple(widths), args.steps) == (WIDTHS, STEPS) and on_gpu(args.device) else "CPU check")
+    if kind == "gate" and (count.get("device") is None or not on_gpu(count["device"])):
+        parser.error(f"{args.count} was derived from a pilot on {count.get('device')}: a CPU count supports no gate")
     seeds = PILOT_SEEDS if args.pilot else range(1, (args.seeds if args.seeds is not None else count["seeds"]) + 1)
     rows, issues, gated = [], {}, {}
     for arm in ARMS:
         args.log2_lr = -8 if arm == "engine" else -10
         traced, derivation = predicted(_config(args, args.arch, arm, widths[0], 1, widths))
+        derivation.crossover_reach("width")     # the probes before the measurement: a failing derivation stops here
         issues[arm] = [str(issue) for issue in derivation.issues]    # reported: an arm's issues do not block its exponents
         positions = gated_positions(_config(args, args.arch, arm, widths[0], 1, widths), traced)
         gated[arm] = list(positions)

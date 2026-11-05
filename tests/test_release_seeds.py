@@ -132,7 +132,8 @@ def test_fails_regardless_marks_a_slope_failure_and_a_lack_of_fit():
 
 def _pilot(path, rows, **changes):
     pilot = {"arch": "llama", "kind": "pilot", "seeds": list(coord.PILOT_SEEDS), "widths": [128, 256, 512, 1024],
-             "steps": coord.STEPS, "gated": {"engine": ["x", "y"]}, "missing": [], "criteria": rows, **changes}
+             "steps": coord.STEPS, "device": "cuda", "gated": {"engine": ["x", "y"]}, "missing": [], "criteria": rows,
+             **changes}
     path.write_text(json.dumps(pilot))
     return path
 
@@ -151,10 +152,18 @@ def test_main_writes_the_seed_count(tmp_path, capsys, monkeypatch):
     code, count = _main(monkeypatch, path)
     assert code == 0
     assert count == {"arch": "llama", "widths": [128, 256, 512, 1024], "steps": coord.STEPS, "pilot": str(path),
-                     "seeds": n, "effects": effects}
+                     "device": "cuda", "seeds": n, "effects": effects}
     out = capsys.readouterr().out
-    assert f"llama: seed count {n} at widths [128, 256, 512, 1024], {coord.STEPS} steps" in out
+    assert f"llama: seed count {n} at widths [128, 256, 512, 1024], {coord.STEPS} steps\n" in out
     assert "FAILS in the pilot" not in out
+
+
+def test_main_labels_a_cpu_pilots_count(tmp_path, capsys, monkeypatch):
+    """A CPU pilot's count is written with its device, for a CPU check, and says it is refused for the gate."""
+    rows = _rows(np.random.default_rng(5), 30)
+    code, count = _main(monkeypatch, _pilot(tmp_path / "p.json", rows, device="cpu"))
+    assert code == 0 and count["device"] == "cpu" and count["seeds"] == seeds.seed_count(rows)[0]
+    assert "(pilot on cpu: a CPU check count, refused for the gate)" in capsys.readouterr().out
 
 
 def test_main_prints_the_fails_note_for_a_fails_regardless_effect(tmp_path, capsys, monkeypatch):

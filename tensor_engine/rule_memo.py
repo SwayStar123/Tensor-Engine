@@ -20,9 +20,9 @@ _ONCE: ContextVar[dict | None] = ContextVar("rule_memo_once", default=None)
 
 
 @contextlib.contextmanager
-def scope():
-    """A memo for the evaluations inside, unless an enclosing scope has one."""
-    if _MEMO.get() is not None:
+def scope(fresh: bool = False):
+    """A memo for the evaluations inside, unless an enclosing scope has one (``fresh``: a new one regardless)."""
+    if _MEMO.get() is not None and not fresh:
         yield
         return
     token, pool_token, once_token = _MEMO.set({}), _POOL.set({}), _ONCE.set({})

@@ -1,4 +1,5 @@
-"""Gate 1a.1's power rule: each model's seed count from its pilot run (`coord.py --pilot`), for `coord.py --count`."""
+"""Gate 1a.1's power rule: each model's seed count from its pilot run (`coord.py --pilot`), for `coord.py --count`. The
+count records the pilot's device: one from a CPU pilot serves a CPU check only (coord refuses it for the gate)."""
 
 import argparse
 import json
@@ -6,7 +7,7 @@ import math
 from pathlib import Path
 from scipy import stats
 
-from .coord import PILOT_SEEDS, POWER, fit_level
+from .coord import PILOT_SEEDS, POWER, fit_level, on_gpu
 
 
 def power(a, spread, seeds, level):
@@ -67,7 +68,8 @@ def main():
     else:
         seeds, effects = seed_count(pilot["criteria"])
     count = {"arch": pilot["arch"], "widths": pilot["widths"], "steps": pilot["steps"], "pilot": str(args.pilot),
-             "seeds": seeds, **({"reasons": effects} if seeds is None else {"effects": effects})}
+             "device": pilot.get("device"), "seeds": seeds,
+             **({"reasons": effects} if seeds is None else {"effects": effects})}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(count, indent=2) + "\n")
     if seeds is None:
@@ -82,7 +84,9 @@ def main():
               f"(a/spread {e['a'] / e['spread']:.2f}): power {e['power']:.3f} at {seeds} seeds, {below} at "
               f"{seeds - 1}" + ("; FAILS in the pilot at any seed count (slope check or lack-of-fit F)"
                                 if e["fails_regardless"] else ""))
-    print(f"{pilot['arch']}: seed count {seeds} at widths {pilot['widths']}, {pilot['steps']} steps")
+    gpu = count["device"] is not None and on_gpu(count["device"])
+    print(f"{pilot['arch']}: seed count {seeds} at widths {pilot['widths']}, {pilot['steps']} steps"
+          + ("" if gpu else f" (pilot on {count['device']}: a CPU check count, refused for the gate)"))
     return 0
 
 

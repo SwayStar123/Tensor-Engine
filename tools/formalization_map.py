@@ -158,6 +158,9 @@ ASSUMPTION_DISPOSITIONS = {
                             "counts every key as visible: exact for a nonzero shift, an upper bound while a bias sits "
                             "at its zero init",
     "canonical built part": "conditional modelling assumption — the part of a change built through W^T is k W^T v and the rest is independent of W and mean zero, so the propagation split's two terms add exactly (`claims.steps.TRANSPOSE_REUSE_MIXED`); for any other built part it is an upper bound",
+    "crossover probe": ("diagnostic convention, not proved — a crossover's direction and coefficient on a row are read "
+                        "off the sweep probed by 1/1024 of the gap, taking the response monotone and linear between "
+                        "the probes; it decides how gate 1a.1 compares a slope, not the exponent"),
     "unit crossover constant": "diagnostic convention, not proved — a crossover's terms with no fixed constants are read equal where their exponent readings are (counts at base, other arguments at 1); it locates where an exponent is measurable, not the exponent",
     "aligned head change": "conditional modelling assumption — the trained head-specific score change depends on the O(1) learning-rate constants",
     "loaded table entries": "conditional modelling assumption — a table loaded per scale from a module buffer is read "
@@ -327,7 +330,13 @@ ASSUMPTION_DISPOSITIONS = {
     "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate at init and need not be completely aligned in training; carried by the parameters upstream of the scan (`provenance.backward_regimes`)",
     "selected-mean centering": ("conditional modelling approximation — the members' deviations from their selected "
                                 "mean carry (k - 1) / k of a member's square, read as 1 (bounds this factor's "
-                                "contribution to the rise at a small base, not the total rise)"),
+                                "contribution to the rise at a small base, not the total rise); the part along the "
+                                "output gradient is proved only for an update linear in the gradient"),
+    "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
+                             "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
+                             "for i.i.d. Gaussian values only"),
+    "summed router update": ("conditional modelling approximation — a sign or aligned router update keeps the descent "
+                             "step's exponents, the part along the output gradient as an upper bound not derived"),
     "selection fixed over a step": "conditional modelling assumption — routing boundaries can change during a finite update",
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
     "sgd sized by its largest gradient": "conditional modelling assumption — the selected run-wide peak is an optimizer scaling convention",
@@ -347,6 +356,9 @@ ASSUMPTION_DISPOSITIONS = {
     "uncorrelated selected members": "conditional modelling assumption — router selection can choose correlated experts",
     "uncorrelated members' own changes": ("conditional modelling assumption — members' own changes can correlate "
                                           "through what they share"),
+    "unsplit router update": ("open, not derived — a router update without a coherent / own split (e.g. Muon's) is "
+                              "not the router's own descent: the weights' change is neither derived nor bounded "
+                              "(measured above it, todo P0.10.2)"),
     "unsplit routed update": ("conditional modelling approximation — an update without a derived coherent / own split "
                               "is summed aligned across the members, an upper bound with no derived approach rate"),
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
