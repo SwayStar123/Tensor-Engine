@@ -1,9 +1,9 @@
 # Done
 - **Theory fuzzer (2026-11-04, task 69).** `experiments/fuzz/`: random graphs over every primitive kind and random
-  optimizer chains, measured against the derivation and the TP limit with a calibrated gate (band 0.20; held-out 0/22
-  conformance runs fire; planted mutants recovered 168/171 at ±1/2, 153/171 at ±1/4), ddmin shrinking. Fixed
-  `validate`'s dropout-mask redraw across the step. Findings and math questions in
-  `results/fuzz/REPORT.md`; follow-ups in todo.
+  optimizer chains, measured against the derivation and the TP limit with a calibrated gate (band 0.20; held-out 0/20
+  conformance runs, 0/11 kinds fire; planted mutants recovered 168/171 at ±1/2, 153/171 at ±1/4), ddmin shrinking.
+  Fixed `validate`'s dropout-mask redraw across the step; added dropout's conformance case. Findings and math
+  questions in `results/fuzz/REPORT.md`; follow-ups in todo.
 - **Law and sources in the AbsInt certificate (task 71, 2026-11-05).** Certificates carry an entry fourth moment, a
   Gaussian-scale-mixture ratio, entry measurability and source sets, propagated by per-kind rules; own draws come
   from a table generated from the primitives, must be fresh, and are checked against the engine's lineage on the

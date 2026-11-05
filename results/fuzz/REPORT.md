@@ -99,36 +99,41 @@ are capped at 120 s per run.
   recorded in todo and not adopted here.
 
 **Band 0.20: what it is calibrated on.**
-- **Set:** `calibrate()` over all 25 runs of `split()[0]`. This is the predefined, stratified calibration half of the
-  primitives' conformance cases (11 kinds), with documented `expected` deviations removed and no run excluded.
-- **Seeds:** 0–23.
-- **Statistic:** the sequential `excess`.
-- **Quantile:** the 24th of 25 excesses, i.e. the largest after dropping the single largest run: just above 0.19
-  (feature_softmax/experts/muon), rounded up to 0.20. With 25 runs this is not a principled 5% level. The slow test
+- **Set:** `calibrate()` over all 29 runs of `split()[0]`. This is the predefined split rule's calibration half of the
+  primitives' conformance cases, with documented `expected` deviations removed and no run excluded:
+  - 11 kinds: pool, depth_stack, feature_softmax, grouped, depth_read, feature_reduce, mix, shortconv, sinkhorn,
+    spatial_transform, unfold;
+  - the rule sorts kinds by (axes, name) and alternates them.
+- **Seeds:** 0–23. **Statistic:** the sequential `excess`.
+- **Quantile:** the 28th of 29 excesses, i.e. the largest after dropping the single largest run: 0.190
+  (feature_softmax/experts/muon), rounded up to 0.20. With 29 runs this is not a principled 5% level. The slow test
   re-selects it exactly at head.
-- **Why it moved:** the same estimator gave 0.19 before the master merge brought engine changes (claims/positivity,
-  depth_stack, stream). That run's excess moved from 0.184 to just above 0.19, so the band was re-selected at head.
 - **The run above it:** grouped/width/HyperP at 0.361, finding A1.
 
 **History of the band.**
-- The first gate's 0.12 dropped that run because the gate fired on it, which is circular.
-- 0.15 was the same quantile with it kept, at the old Richardson statistic, 12 seeds and ratios to 8.
-- 0.19, then 0.20 after the master merge, are the current estimator's.
+- 0.12 dropped the A1 run because the gate fired on it, which is circular.
+- 0.15 was the same quantile with A1 kept, at the old Richardson statistic, 12 seeds and ratios to 8.
+- 0.19 came from the current estimator on the 25-run half.
+- The master merge's engine changes moved the quantile run from 0.184 to just above 0.19, giving 0.20.
+- The new dropout conformance case then shifted the alternating split (six kinds swapped halves). Re-selection on the
+  new 29-run half gives 0.20 again.
 
 **Error rates.**
 - These are on conformance cases. The random-graph rate, 20/41 runs firing, is in the next subsection.
-- The held-out half is no longer untouched: it was evaluated at bands 0.19 and 0.20, and its fire was triaged (A7).
+- The held-out half is not untouched:
+  - it was evaluated at bands 0.19 and 0.20, and its fire was triaged (A7);
+  - six of its current kinds (keymask, score_bias, sink_softmax, spatial_pool, stop_gradient, zero) were in the
+    calibration half before the split moved, measured there at seeds 0–23; the held-out evaluation uses seeds 24+.
 - Runs within a kind are correlated, so the kind-level rate is the honest one.
 
 | Measure | Result |
 |---|---|
-| Calibration half | 1/25 runs fire (A1) |
-| Held-out half, kinds (correlated runs merged) | 0/10, CP [0, 0.308] |
-| Held-out half, runs, band 0.20 | 0/22, CP [0, 0.154] |
-| Held-out half, runs, band 0.19 | 1/22, CP [0.001, 0.228] |
-| Held-out resolved fraction | 0.941 (1012 agree, 64 unresolved, 21 unobservable) |
-
-At band 0.19 (before the merge) the one held-out fire was route/experts/muon `delta gate`, X −0.21 ± 0.02: finding A7.
+| Calibration half | 1/29 runs fire (A1) |
+| Held-out half, kinds (correlated runs merged), current split, band 0.20 | 0/11, CP [0, 0.285] |
+| Held-out half, runs, current split, band 0.20 | 0/20, CP [0, 0.168] |
+| Held-out half, runs, previous split, band 0.20 | 0/22, CP [0, 0.154] |
+| Held-out half, runs, previous split, band 0.19 | 1/22, CP [0.001, 0.228] (route/experts/muon `delta gate`, X −0.21 ± 0.02: A7) |
+| Held-out resolved fraction, current split | 0.953 (1085 agree, 54 unresolved, 28 unobservable) |
 
 **Power.**
 - **Scope:** width only; three zoo graphs (an mlp, a GLU transformer, a deep transformer); SGD, Adam and Muon (no Lion).
