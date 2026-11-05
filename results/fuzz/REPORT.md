@@ -313,7 +313,7 @@ Already closed-form (follow-ups, not questions):
 ## Limits of this run
 
 - **Power:** ±¼ deviations are detected at 0.89 (attention backward / delta rules weakest); smaller ones are
-  not. 0.32 of the sweep's quantities stay unresolved.
+  not. 0.30 of the sweep's quantities stay unresolved.
 - **Random graphs and seq:** not calibrated (above).
 - **Shrinks:** 143 of about 660 shrinks ran; the tail is unshrunk.
 - **TP:** width only, and too expensive on attention beyond 1–3 steps.
