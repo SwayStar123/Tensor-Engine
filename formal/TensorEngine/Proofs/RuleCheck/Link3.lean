@@ -14,6 +14,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Attention
 import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.Norm
 import TensorEngine.Proofs.RuleCheck.BridgeRule
 import TensorEngine.Proofs.RuleCheck.Link3Basic
 import TensorEngine.Proofs.RuleCheck.PerOp4

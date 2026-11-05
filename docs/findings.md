@@ -464,6 +464,7 @@ before they are relied on.
 - [Muon's rank crossover meets at 55–57, not 64: a readout spike in the gradient, not Marchenko–Pastur](findings_log.md#2026-11-04--muons-rank-crossover-meets-at-5557-not-64-a-readout-spike-in-the-gradient-not-marchenkopastur)
 - [NorMuon's hidden lr is the full-rank n^-1/2 under the default rank, not Adam's n^-1](findings_log.md#2026-11-04--normuons-hidden-lr-is-the-full-rank-n-12-under-the-default-rank-not-adams-n-1)
 - [The rank regime's crossover is sharp at step one; Shampoo, SOAP and Muon leave it after](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)
+- [The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share](findings_log.md#2026-11-04--the-composition-theorems-per-tensor-reading-depth_stacks-and-depth_pushs-change-rules-certify-the-read-share)
 - [A Welch test on the mismatch family calls the dropout residue in 56 of 60](findings_log.md#2026-11-04--a-welch-test-on-the-mismatch-family-calls-the-dropout-residue-in-56-of-60)
 - [The router score sum is consistent with its null under Muon at the joint-ray init](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)
 - [The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds](findings_log.md#2026-11-04--the-particle-noise-tests-power-on-the-dropout-residue-is-10-of-60-under-the-hashed-replica-seeds)

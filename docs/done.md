@@ -12,6 +12,14 @@
   the lag lift is an interval [min(1, inf L_t), sup L_t]; unknown lifts and drifting caps report unknown crossovers. Measured on Muon / Dual / Shampoo /
   SOAP, dense and fixed-vocab, both sides (`tests/test_rank_regime_measured.py`). Grafts need no Θ(1) stable rank (Qiu
   et al.'s graft lr recorded at rank one, inside its premise).
+- **Composition theorem, an abstract interpreter (task 70, 2026-11-04).** Certificates (exponent, explicit
+  constants, threshold, stated assumptions, or UNKNOWN) over the generated rules; one induction proves the composed
+  init derivation and t steps sound given per-kind obligations, exponents `propagate`'s and (for graphs without
+  stream-role ops) the sweep's. 13 Lean obligations, all proved, among them the aligned-gain step (any update upper;
+  SGD's update shape δ x0ᵀ two-sided for inputs of bounded kurtosis, no almost-sure condition) and position_reduce
+  under its stated assumption; nondegenerate init (tanh on a random hidden layer) and step witnesses (a random relu
+  input, a chained change); 92
+  open obligations in prose (the queue).
 - **Particle-noise test powered (2026-11-04).** `compare(robust=K)` tests only the rows read larger than the
   engine's order, on K full-count and 2K quarter-count replicas (Welch's t, `nulltest.particle_t`), Bonferroni over
   that family; a called row keeps its verdict after the "noise" prefix. Dropout residue: 56/60 called; level at the

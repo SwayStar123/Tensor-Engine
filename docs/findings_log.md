@@ -76,6 +76,15 @@ in late training: the graft keeps Q1's step size (Frobenius) while its action fa
 the engine (action read from Q2's rank, not step size from Q1's); it is not a disagreement, so it is not in
 `KNOWN_DISAGREEMENTS`. A graft's lr is still taken at one rank for all of training, so it transfers only while the
 counted rank stays in the regime derived at the base (`Derivation.crossovers`).
+## 2026-11-04 — The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share
+
+The abstract interpreter (task 70) reads each tensor's change certificate as a bound on that executed tensor. Two
+rules do not fit it: depth_stack's delta is `change 0 + UNIFORM_WEIGHT` (sources^-1 times the input's change) and
+depth_push's carries the same mixture weight, while the executed ops (`x.unsqueeze(2)`, an append) keep the entry's
+change. So the rule certifies the share a later uniform depth_read sees, not the stacked tensor: a step obligation
+for these kinds must be stated over the stack and its read together. No engine change: the composed exponent at the
+read is unaffected. A soundness gap in the step bookkeeping was also found and fixed before any proof used it: an
+input change certificate of another moment order than the node needs was accepted (`StepNode.missing`).
 
 ## 2026-11-04 — A Welch test on the mismatch family calls the dropout residue in 56 of 60
 

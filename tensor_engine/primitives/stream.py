@@ -53,6 +53,9 @@ class Stream(Primitive):
     def carried(self, op):
         return op.inputs
 
+    def value_preserving_inputs(self, op):
+        return (0,)                         # its input
+
     def dependence(self, op):
         return Dependence()     # the identity
 

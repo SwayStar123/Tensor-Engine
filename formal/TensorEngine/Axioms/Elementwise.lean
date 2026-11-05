@@ -49,10 +49,6 @@ namespace TensorEngine
 #print axioms residual_forward_scaling_holds
 #print axioms residual_backward_identity_holds
 #print axioms residual_backward_scaling_holds
-#print axioms normalized_residual_forward_identity_holds
-#print axioms normalized_residual_forward_scaling_holds
-#print axioms normalized_residual_backward_identity_holds
-#print axioms normalized_residual_backward_scaling_holds
 #print axioms lerp_forward_identity_holds
 #print axioms lerp_forward_scaling_holds
 #print axioms lerp_backward_identity_holds
