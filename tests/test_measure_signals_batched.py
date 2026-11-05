@@ -19,16 +19,22 @@ def _derived(case):
     return graph, dict(derivation=derivation)
 
 
-@pytest.mark.parametrize("data", [None, DataLaw(tokens=(0.4, 0.3, 0.2, 0.1), targets=SKEWED_TARGETS.targets)],
-                         ids=["iid", "skewed"])
-@pytest.mark.parametrize("case", ["causal_4q_6k", "window3_6q_4k", "zero_slot_cross_4q_6k", "lookup", "two_layer",
-                                  "key_bias"])
-def test_each_seed_of_the_batch_is_the_single_seed_pass(case, data):
+LAWS = {"iid": None, "skewed": DataLaw(tokens=(0.4, 0.3, 0.2, 0.1), targets=SKEWED_TARGETS.targets),
+        "skewed_targets": SKEWED_TARGETS}
+# the mask file's kinds of case under both laws, and every (case, law) `step_constants_cases` passes in batches
+CASES = [(case, law) for case in ("causal_4q_6k", "window3_6q_4k", "zero_slot_cross_4q_6k", "lookup", "two_layer",
+                                  "key_bias") for law in ("iid", "skewed")] + [
+    *((case, "iid") for case in ("T4", "T8", "unmasked", "head32")),
+    *((case, "skewed_targets") for case in ("T4", "T8", "T16", "T4_w32", "causal_4q_6k"))]
+
+
+@pytest.mark.parametrize("case, law", [pytest.param(case, law, id=f"{case}-{law}") for case, law in CASES])
+def test_each_seed_of_the_batch_is_the_single_seed_pass(case, law):
     """Seed i of the batch has `measure_signals`'s outputs at seed i (same names, layers and shapes): its parameters,
     inputs and targets are the same draws (a different draw would move the signals at O(1)), and the batched arithmetic
     stays within float64 round-off of the per-seed one (bitwise equal on Linux x86-64 torch 2.14). Equality per seed
     implies equality in distribution."""
-    _, base, seq = SIGNAL_CASES[case]
+    _, base, seq, data = *SIGNAL_CASES[case], LAWS[law]
     graph, derived = _derived(case)
     batched = measure_signals_batched(graph, ADAM, base, {}, batch=4, seq=seq, seeds=SEEDS, data=data, **derived)
     for i, seed in enumerate(SEEDS):
