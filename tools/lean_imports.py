@@ -182,18 +182,36 @@ def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], clos
     return out
 
 
+OPEN = re.compile(r"(\s*open\s+(?:scoped\s+)?)(.*)$")
+OPEN_STOP = {"hiding", "renaming", "in"}
+NAMESPACE = re.compile(r"[^\W\d][\w.'\u00ab\u00bb]*")
+IN_SCOPE = re.compile(r"(?:^|\s)in(?:\s+(.*))?$")
+
+
 def drop_dead_opens(lines: list[str], dead: set[str]) -> list[str]:
-    """`lines` without the `open` namespaces in `dead` (an `open` left empty goes, keeping a following `in` command)."""
+    """`lines` without the `open` namespaces in `dead`: an `open` left with no namespace goes (any `hiding`,
+    `renaming` or name list with it), keeping the command an `in` scoped it over."""
     out = []
     for line in lines:
-        m = re.match(r"^(\s*open\s+)([^\n(]*?)(\s+in)?(\s*\(.*)?$", line)
-        names = m.group(2).split() if m else []
+        m = OPEN.match(line)
+        if not m:
+            out.append(line)
+            continue
+        rest = m.group(2)
+        names, end = [], 0
+        for token in re.finditer(r"\S+", rest):
+            if token.group() in OPEN_STOP or not NAMESPACE.fullmatch(token.group()):
+                break
+            names.append(token.group())
+            end = token.end()
         if not set(names) & dead:
             out.append(line)
             continue
         kept = [n for n in names if n not in dead]
         if kept:
-            out.append(m.group(1) + " ".join(kept) + (m.group(3) or "") + (m.group(4) or ""))
+            out.append(m.group(1) + " ".join(kept) + rest[end:])
+        elif (scoped := IN_SCOPE.search(rest[end:])) and scoped.group(1):
+            out.append(line[:len(line) - len(line.lstrip())] + scoped.group(1))
     return out
 
 
@@ -274,7 +292,8 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
         decl_spaces[m] |= {".".join(parts[:i]) for i in range(1, len(parts))}
 
     def declared(mods, external_mods) -> set[str]:
-        """The namespaces declared by the project modules `mods` (with their imports) and external ones."""
+        """The namespaces declared by the project modules `mods` (with their imports) and external ones. Lean core's
+        are declared by no module read here, so they are never reported (and never dropped)."""
         spaces = set()
         for x in external.closure(external_mods + project_external(mods)):
             spaces |= external.namespaces(x)
@@ -319,7 +338,8 @@ def check(uses: Uses, write: bool = False) -> dict[str, tuple[list[str], list[st
             block += [original.get(x, f"import {x}") for x in keep]
             lines[at[0]:at[-1] + 1] = block
             # an `open` of a namespace only the removed imports declared would be unknown
-            lines = drop_dead_opens(lines, declared(graph[m], own) - declared(keep, own + lost))
+            own_spaces = namespaces(text) | decl_spaces[m]
+            lines = drop_dead_opens(lines, declared(graph[m], own) - declared(keep, own + lost) - own_spaces)
             p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return wrong
 
