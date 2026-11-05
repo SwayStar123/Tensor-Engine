@@ -87,7 +87,7 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
 
 def test_readme_mlp():
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     _check(traced, lambda: MLP(1024), rules, 1024, base_lr=3e-3, base_eps=1e-8)
 
 
@@ -148,7 +148,7 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
     traced = trace(build, lambda m: example(m.width, m.query, m.key), widths=None,
                    axes={"width": (8, 16), "length": (2, 4), "window": (2, 4)},
                    layouts={"query": "BTF", "memory": "BTF"})
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     target = {"width": 16, "length": 4, "window": 4}
     eager = build(**target)
     generated = build(**target)
@@ -224,14 +224,14 @@ def test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen(b
 def test_small_gpt_with_depth_and_weight_decay():
     traced = trace(lambda width, depth: GPT(width, n_layer=depth), TOKENS, None, {"idx": "BT"},
                    axes={"width": (32, 64), "depth": (1, 2)})
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     _check(traced, lambda: GPT(128, n_layer=4), rules, 128, base_lr=1e-2, base_eps=1e-8, depths={"depth": 4},
            base_weight_decay=0.1)
 
 
 def test_generated_file_runs_without_the_engine(tmp_path):
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     code = generate(traced, MLP(128), rules, {"width": 128}, base_lr=3e-3, base_eps=1e-8, numeric_scales={},
                     base_betas=(0.9, 0.99))
     path = code.write(tmp_path / "rules_mlp.py")

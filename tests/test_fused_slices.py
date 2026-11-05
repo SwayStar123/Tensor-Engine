@@ -457,7 +457,32 @@ def test_a_damped_own_row_steps_eps_tracks_the_smallest_slice(optimizer):
 
 def test_sign_descent_moves_every_slice_at_the_rule():
     _, d, _ = pooled(LION)
-    assert parts.row_block_steps(d, LION) == parts.RowBlockSteps({}, {}, [], (), {})
+    assert parts.row_block_steps(d, LION) == parts.RowBlockSteps()
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=lambda o: o.name)
+@pytest.mark.parametrize("build, inputs, dims", [(Pooled, features(), {"x": "BTF"}),
+                                                 (lambda w: Attention(w), example, {"tokens": "BT"})],
+                         ids=["unequal", "balanced"])
+def test_parameterize_refuses_a_derivation_lacking_its_row_block_steps(build, inputs, dims, optimizer):
+    """A derivation made without the optimizer (or for another) renders only where the optimizer's step over its row
+    slices adds nothing to it (then as the one made with it); otherwise it is refused, naming what the step adds."""
+    graph = trace(build, inputs, (8, 16), dims).graph
+    plain, stepped = solve.derive(graph), solve.derive(graph, optimizer=optimizer)
+    if build is Pooled:
+        hidden, summed = slices(stepped, "fused.weight")
+        assert stepped.grad[hidden] != stepped.grad[summed]
+    if stepped.row_steps == (optimizer, parts.RowBlockSteps()):
+        assert parameterize(plain, optimizer) == parameterize(stepped, optimizer)
+    else:
+        with pytest.raises(ValueError, match=f"derived with no optimizer, .* not {optimizer.name}'s: .*derive_for"):
+            parameterize(plain, optimizer)
+    other = ADAM if optimizer is MUON else MUON
+    if parts.row_block_steps(stepped, other) != stepped.row_steps[1]:
+        with pytest.raises(ValueError, match=f"derived with {optimizer.name}, .* not {other.name}'s"):
+            parameterize(stepped, other)
+    else:
+        parameterize(stepped, other)
 
 
 def test_unit_row_muon_over_unequal_slices_is_bracketed():

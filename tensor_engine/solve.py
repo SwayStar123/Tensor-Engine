@@ -61,7 +61,7 @@ from math import gcd
 import highspy
 import numpy as np
 
-from . import copies, primitives, rule_memo, rules
+from . import copies, parts, primitives, rule_memo, rules
 from .primitives.route import refresh_routed_support, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
@@ -324,6 +324,8 @@ class Derivation(DesiderataReport):
     certificates: tuple[SolveCertificate | SearchCertificate, ...] = field(default=(), repr=False, compare=False)
     certification: tuple[str, ...] = ()
     settled: bool = True        # the residual streams' fixed points were reached (else `issues` says which not)
+    # (optimizer, `parts.RowBlockSteps`): the step its sliced parameters' row slices take (None: not derived, `derive`)
+    row_steps: tuple | None = field(default=None, repr=False, compare=False)
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -1948,17 +1950,16 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
     """Derive the maximal stable parameterization, reporting unsupported or undetermined quantities instead of fitting
-    them. ``optimizer``: the step a fused parameter's row slices take (`parts.row_block_steps`; None: each at the
-    rule)."""
+    them. ``optimizer``: the step a sliced parameter's row slices take (`parts.row_block_steps`; None: not derived,
+    `parameterize` refuses an optimizer whose step would change it)."""
     from .provenance import memoized     # cycle: provenance imports solve
     with _certifying():
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
-            from .parts import RowBlockSteps, check, row_block_steps, slices_of    # (imports solve) slices
-            slices = slices_of(graph)
-            steps = (RowBlockSteps({}, {}, [], ()) if optimizer is None
-                     else row_block_steps(derivation, optimizer, slices))
-            below, unchecked = check(derivation, slices, steps.shifts)
+            slices = parts.slices_of(graph)
+            steps = parts.RowBlockSteps() if optimizer is None else parts.row_block_steps(derivation, optimizer, slices)
+            derivation.row_steps = None if optimizer is None else (optimizer, steps)
+            below, unchecked = parts.check(derivation, slices, steps.shifts)
             derivation.issues.extend(below + steps.issues)
             derivation.stated += unchecked + steps.stated
             for name, gradient in steps.eps_gradients.items():
