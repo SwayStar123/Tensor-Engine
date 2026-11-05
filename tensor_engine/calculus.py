@@ -1283,6 +1283,9 @@ ORTHOGONAL_INPUT_CAPTURE = Stated(
     "population, persistence and depth obligations are derived or stated in `Derivation.capture` (`capture.py`).",
     entails=(ATTAINED_STEP_MAGNITUDE, UNCERTIFIED_INPUT_CAPTURE))
 
+ORTHOGONAL_MOMENTUM = 0.95      # Muon's fixed Nesterov momentum
+
+
 @dataclass(frozen=True)
 class Orthogonal(Transform):
     """Muon: ``form`` momentum (`Momentum`, Nesterov by default), then fixed-K Newton-Schulz (`newton_schulz.py`) over r = min(R, fan_in, fan_out)
@@ -1297,7 +1300,7 @@ class Orthogonal(Transform):
     on a diffuse input law only. A fixed counted rank is polar (a given fixed R refuses "linear")."""
     rank: str | Mono = "full"
     branch: str = "polar"
-    momentum: float = 0.95      # mu of the executed momentum on fixed memory; slow memory executes beta1
+    momentum: float = ORTHOGONAL_MOMENTUM      # the executed mu on fixed memory; slow memory executes beta1
     memory_class: MemoryClass = MemoryClass.FIXED
     form: Momentum = Momentum.NESTEROV
     executable = True
@@ -1315,6 +1318,9 @@ class Orthogonal(Transform):
             raise ValueError(f"transform {self.name}: unknown memory class {self.memory_class!r}") from None
         if self.memory_class is MemoryClass.HYBRID:
             raise ValueError(f"transform {self.name} cannot use hybrid memory; it has no running second moment")
+        if self.memory_class is not MemoryClass.FIXED and self.momentum != ORTHOGONAL_MOMENTUM:
+            raise ValueError(f"transform {self.name}: momentum {self.momentum} with {self.memory_class.value} memory: "
+                             "it runs the emitted beta1; momentum applies to fixed memory only")
         try:
             object.__setattr__(self, "form", Momentum(self.form))
         except ValueError:

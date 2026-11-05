@@ -350,3 +350,19 @@ def test_a_slow_dual_checks_its_rank_like_muon():
         Dual(rank="one", memory_class="slow")
     with pytest.raises(ValueError, match="hybrid"):
         Dual(memory_class="hybrid")
+
+
+@pytest.mark.parametrize("make", [lambda **k: Orthogonal(**k), lambda **k: Dual(kind="sign", **k)], ids=["muon", "dual"])
+def test_slow_memory_refuses_an_explicit_momentum(make):
+    """Slow memory runs the emitted beta1, so a momentum other than the fixed default is refused, not ignored."""
+    with pytest.raises(ValueError, match="momentum applies to fixed memory only"):
+        make(memory_class="slow", momentum=0.9)
+    assert make(memory_class="fixed", momentum=0.9).momentum == 0.9
+
+
+def test_engine_optimizer_refuses_a_momentum_for_slow_muon():
+    group = {"params": [torch.nn.Parameter(torch.randn(4, 6))], "transform": Orthogonal(memory_class="slow"),
+             "betas": (0.9, 0.99), "lr": 0.01}
+    with pytest.raises(ValueError, match="momentum applies to fixed memory only"):
+        EngineOptimizer([group], momentum=0.9)
+    EngineOptimizer([dict(group, transform=Orthogonal(memory_class="fixed"))], momentum=0.9)
