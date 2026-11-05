@@ -172,7 +172,9 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
     slow_sign = _scg_engine(slow)
     assert slow_sign["one_minus_beta1"].at(bst) == -slow.steps.at(bst) != paper.at(bst)   # the slow clock, 1 / steps
     _compare("SCG_BATCH", slow_sign)
-    _compare("READER_SCG_BATCH_FAMILY", {"lr": slow.lr, "one_minus_beta1": slow.one_minus_beta1,
+    reader_clock, reader_lr = ref.PRO_ANSWER_CLAIMS["READER_SCG_BATCH_FAMILY"]["lr"]
+    assert slow.lr == reader_lr and slow.one_minus_beta1 != reader_clock   # the same lr power at a different clock
+    _compare("READER_SCG_BATCH_FAMILY", {"lr": (slow.one_minus_beta1, slow.lr), "one_minus_beta1": slow.one_minus_beta1,
                                          "weight_decay": slow.weight_decay})
 
     lion, muon = (_scg_engine(schedule(transform, SCALE)) for transform in (LION.transform, MUON.transform))
@@ -182,9 +184,9 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
         _compare("SCG_BATCH_FIXED_MEMORY", fixed, "SCG_BATCH")
     assert all(transform_rule_data(optimizer.transform).memory_class is MemoryClass.FIXED for optimizer in (LION, MUON))
     assert lion["one_minus_beta1"] == muon["one_minus_beta1"]
-    off = {"batch": Fraction(1), "tokens": Fraction(0)}
     assert lion["one_minus_beta1"].at(bst) == paper.at(bst)    # fixed memory meets the paper on the BST line
-    assert lion["one_minus_beta1"].at(off) != paper.at(off)    # and only there
+    for off in ({"batch": Fraction(1), "tokens": Fraction(0)}, {"batch": Fraction(0), "tokens": Fraction(1)}):
+        assert lion["one_minus_beta1"].at(off) != paper.at(off)    # and off it, in two directions
 
     for transform in (Orthogonal(memory_class="slow"), Dual(kind="spectral", memory_class="slow")):
         slow_muon = _scg_engine(schedule(transform_rule_data(transform), SCALE))

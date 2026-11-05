@@ -100,7 +100,7 @@ IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-u
 
 ## SCG batch comparison (2026-11-05), for the optimizer-calculus upgrade
 
-From `docs/research/scg_batch.md` (§4, §10) and the β-clock check (findings 2026-11-05):
+From `docs/research/scg_batch.md` (§4) and the β-clock check (findings 2026-11-05):
 - Extend Q1 (A10): lr ∝ (h1·B/D)^1/2 for a step normalised after a filter of first clock h1 ∈ [B/D, 1] (heuristic,
   §7); gate on Q1′ (§9).
 - Fuzzer-bug-fix task: `schedule` runs the β1 check (`_filter_gain`) only when output[0] or damping[0] is nonzero
@@ -113,9 +113,8 @@ From `docs/research/scg_batch.md` (§4, §10) and the β-clock check (findings 2
 - Emit `weight_decay_decoupled` = B/D also when lr is Undetermined (the shrinkage clock does not use the response).
 - With A3 / A5: `ISO_HORIZON` states that a fixed problem with T → ∞ is outside it; there the measured optimal slow
   1 − β is ≈ B^1/2 K^-1/2, not B/D (open, beside A3).
-- β-clock check at B ≳ 50 (the paper's middle regime): the B = 64 null passes (FP 0/40, coverage 37/40) but its band
-  is 0.578 and its power 0/20 at every planted offset, so no "consistent" verdicts; needs an optimum estimator robust
-  to heavy ball's non-parabolic loss in β.
+- β-clock check at B ≳ 50 (the paper's middle regime): the B = 64 null has no power (findings 2026-11-05); needs an
+  optimum estimator robust to heavy ball's non-parabolic loss in β.
 
 ## P0 — generality and verification (in progress)
 

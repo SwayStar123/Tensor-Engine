@@ -49,9 +49,9 @@ Scaling: a budget T → ∞, B = T^b with 0 < b < 2/3, K = T/B (rounded), α = m
   inequality forces f constant (the KL inequality gives exponential growth of f − f* along steepest-ascent paths,
   smoothness at most quadratic). The proof only uses the KL inequality at iterates, i.e. on the ball ‖x‖ ≤ η, and its
   contraction step needs μηc/(2e^{3c/2}) ≥ log(2Δ/ε), i.e. μη ≥ 3e·log(2Δ/ε) at the best c = 2/3. With the KL
-  inequality only on ‖x‖ ≤ R, following steepest ascent from 0 for path length R/2 shows that every member of 𝓕_B
-  has g(0) = f(0) − f* with g(0)(e^{μR/2} − 1) ≤ √(2L·g(0))·R/2 + LR²/8 (so g(0) is small when μR is large; constant f
-  always belongs). Under μR ≥ 3e·log(2g(0)/ε) this forces g(0) ≲ ε^{0.80}(L/μ²)^{0.20} up to logarithms, so the
+  inequality only on ‖x‖ ≤ R, following steepest ascent from 0 for path length R shows that every member of 𝓕_B
+  has g(0) = f(0) − f* with g(0)(e^{μR} − 1) ≤ √(2L·g(0))·R + LR²/2 (so g(0) is small when μR is large; constant f
+  always belongs). Under μR ≥ 3e·log(2g(0)/ε) this forces g(0) ≲ ε^{0.89}(L/μ²)^{0.11} up to logarithms, so the
   published bound says nothing about this class as ε → 0 with the constants fixed: the question is about 𝓕_B itself,
   with R fixed.
 - **Numerical evidence (not proof, a different criterion).** On fixed noisy quadratics (diagonal curvature, Gaussian

@@ -81,8 +81,8 @@ filter and unchecked otherwise (M9).
 | M1 | 1 − β1: engine slow B/D vs paper B·D^{−2/3} (const at b = 2/3) | differing assumption | different family and question (§3). In the paper's family a slow clock (α = 1/K, β = c/K) leaves the momentum lag 8Lβη e^{3c/2}/(αμ) = 8cLη e^{3c/2}/μ ~ (L/μ²)·log(1/ε) in the bound [main:1514], so it cannot reach ε → 0 (the noise term 2βηρσ/α = 2cηρσ*(BS)^{−1/2} vanishes for b > 0). In the engine's the paper's clock gives a different trajectory |
 | M2 | lr: paper K^{−1}·log(1/ε) at its clock B·D^{−2/3}; engine K^{−1} only at the slow clock B/D | differing assumption | same power, different clocks. The paper never prescribes a slow EMA; its K^{−1} holds at its own clock because a fixed force saturates the normalised response (p15 (4.7) [p15:437-438]: η ≍ s_B^{−1}K^{−(1−u)} for a fixed nonzero normalised mean; its u = 0 case is K^{−1} at fixed B). The engine's K^{−1} needs the slow clock under weak force (p9 Thm 14); at a faster clock it gives (h1·B/D)^{1/2} (heuristic, §7). The log is the paper's convergence factor |
 | M3 | lr at the paper's own point (α const = fixed memory): paper K^{−1}, engine Undetermined, fuzzer (B/D)^{1/2} | engine gap (A10) + differing assumption | the engine refuses; the heuristic §7 gives K^{−1/2} under weak force, against the paper's fixed-force K^{−1} |
-| M5 | lr·wd = β ~ 1/K vs engine `weight_decay_decoupled` B/D | agree | both fix the decay horizon in t (p15 (4.10) [p15:515], p9 (50) [p9:1430]) |
-| M6 | wd: paper 1/η ~ 1/log T; engine slow sign, slow Muon and slow `Dual` `1` | agree up to the log | §5 |
+| M5 | lr·wd = β ~ 1/K vs engine `weight_decay_decoupled` B/D | agree, slow class only | both fix the decay horizon in t (p15 (4.10) [p15:515], p9 (50) [p9:1430]). At the paper's own point (fixed memory, b = 2/3) the engine refuses (A10): an engine gap |
+| M6 | wd: paper 1/η ~ 1/log T; engine slow sign, slow Muon and slow `Dual` `1` | agree up to the log, slow class only | §5; fixed memory refuses (A10), as M5 |
 | M7 | optimal batch T^{2/3} (T^{1/2} nonconvex) vs none | differing question, no gap | the paper's T^{2/3} is the upper edge of the flat regime 2 of its bound, [(μρσ*/L)², (Tμρσ*/L)^{2/3}] [main:330], chosen for "balancing final performance and hardware efficiency" [main:335-348]; the nonconvex T^{1/2} is the same construction on uSCG's stationarity bound [main:1646-1670]. Both need L, μ, ρ, σ* (constant estimation, out of scope). Batch is an input axis; the engine's only batch thresholds are validity conditions (B vs √D skew regime, sde.py:159; offset certificate, sde.py:390), a coincidence of exponent with T^{1/2} |
 | M8 | A1 + A3 | paper error | §8 |
 
@@ -104,13 +104,14 @@ Claim (external, unverified): bsz ~ T^b, steps ~ T^{1−b}, α ~ T^{b−2/3}, lr
   w ≥ 0: η ∝ T^w log T, lr = βη unchanged, α and K unchanged up to e^{3c} → 1; w < 0 (c → ∞) breaks it through e^{3c}.
   But global A1 + A3 admit only constant f (`docs/papers/scg_batch.md` 9a.1), so this freedom is vacuous.
 - Under A3 on the η-ball (the only non-vacuous reading; the proof uses A3 nowhere else, §8) at a fixed μ, w = 0 is
-  forced. With ℓ = log(2Δ/ε) and c = T^{−w}, μη/2 = e^{3c/2}ℓ/c ≥ T^w ℓ, so §8's inequality
+  forced, by §8's unreviewed argument, which also leaves only vanishing-Δ problems in the class. With ℓ = log(2Δ/ε) and c = T^{−w}, μη/2 = e^{3c/2}ℓ/c ≥ T^w ℓ, so §8's inequality
   Δ(e^{μη/2} − 1) ≤ √(2LΔ)·η/2 + Lη²/8 gives (2Δ/ε)^{T^w} ≤ 1 + poly(T, ℓ): ℓ = O(T^{−w} log T) → 0 for w > 0, i.e.
   Δ ≤ (ε/2)·e^{o(1)}, nothing left to optimise. At w = 0 the class keeps Δ ≲ ε^{0.80} ≫ ε (§8). Kovalev's η is the
   step radius (= Islamov's βη); in his star-convex theorem the ball radius is η/β = lr/(lr·wd) ≥ ‖x*‖ [tr:356-358]
   and the bound grows with it [tr:365-370], so his corollary's radius D = ‖x*‖ (η = βD [tr:393]) is the bound's best:
   w = 0 there too.
-- Engine: slow sign gives lr ∝ B/D, lr·wd ∝ B/D, so wd fixed: w = 0, from `ISO_HORIZON`, not from either paper.
+- Engine: slow sign, slow Muon and slow `Dual` give lr ∝ B/D, lr·wd ∝ B/D, so wd fixed: w = 0, from `ISO_HORIZON`, not
+  from either paper. Fixed memory, the paper's own point, refuses (A10).
 
 ## 6. Manifold-constrained variant
 
@@ -131,7 +132,13 @@ E N(m) ~ (B/(D h1))^{1/2}. The step covariance is correlated over 1/h1 steps, so
 Checks: h1 = B/D gives B/D (engine slow, p9 Thm 14); h1 = 1 gives (B/D)^{1/2} (fuzzer A10's B^{+0.48..0.51},
 K^{−0.56..0.57}). At the paper's clock h1 = B·D^{−2/3} it gives **B·D^{−5/6}**, not the paper's K^{−1} (M2). Rigour =
 Q1′. Adam is excluded: m/√v is linear in m.
-It gives lr from the clock under weak force; it says nothing about the loss-optimal clock (§11).
+It gives lr from the clock under weak force; it says nothing about the loss-optimal clock.
+
+**Why the measured fixed-problem clock is (B/K)^{1/2}** *(heuristic, unreviewed; a numpy replica of the harness)*.
+Inverted at lr ∝ B/D the rule above gives h = B/D, a matching condition, not an optimum. (a) At lr = c/K, hK ≫ 1, the
+path in t sees B, h only through hK and H·D^{1/2}, so h* = Γ(H²D)/K (force family: B/D). (b) Γ ∝ (H²D)^{1/2}: the
+equilibrium variance ∝ c/(H(Dγ)^{1/2}), γ = hK, wants γ large; offsets dense at the reach c leave late-arrival loss
+∝ γ^{3/2}/(cHD^{1/2})³. With equal |x0 − x*| entries the exponents move (Q3).
 
 ## 8. Paper error: A3 with A1 *(derived here; unreviewed statement)*
 
@@ -145,7 +152,8 @@ s ≤ η/2, so g ≥ Δe^{μs}. A1 with g ≥ 0 gives ‖∇g(x0)‖_* ≤ √(2
 
 With μη ≥ 3e·log(2Δ/ε) the left side is ≥ Δ((2Δ/ε)^{3e/2} − 1) and grows faster in η than the right, so take
 μη = 3e·log(2Δ/ε): the Lη² term gives Δ ≲ ε^{0.80}(L/μ²)^{0.20}·polylog (exponents (3e/2)/(1+3e/2) = 0.803,
-1/(1+3e/2) = 0.197), the √(2LΔ) term the smaller ε^{0.89}(L/μ²)^{0.11}.
+1/(1+3e/2) = 0.197), the √(2LΔ) term the smaller ε^{0.89}(L/μ²)^{0.11}. From x0 = 0 the ascent runs path length η:
+Δ(e^{μη} − 1) ≤ √(2LΔ)·η + Lη²/2, so Δ ≲ ε^{0.89}(L/μ²)^{0.11}·polylog (3e/(1+3e) = 0.891).
 No fixed-Δ problem qualifies as ε → 0; the class is non-empty only with Δ → 0, and the exponent is attained by the
 1-D g = L'(cosh μr − 1)/μ² with L' = L/cosh μη (g'' clamped outside the ball). The paper's own route (ζ-QC on a set
 of diameter R, μ = ζ/R [main:229]) gives R ≥ 2η on the ball, so μη ≤ ζ/2 < 3e·log(2Δ/ε) for ζ ≤ 1, ε ≤ Δ. The
@@ -177,29 +185,12 @@ f* = min_{ℝ^d} f attained, and
 the oracle returns at each query x an independent g with E g = ∇f(x) and E‖g − ∇f(x)‖₂² ≤ σ*²/B. Run, from x_0 = 0
 with m_0 an oracle sample at x_0, for k = 0, …, K − 1: g_k an oracle sample at x_k; m_{k+1} = (1 − α)m_k + αg_k;
 d_{k+1} any element of argmin_{‖d‖≤1}⟨m_{k+1}, d⟩ (the sup below includes the choice); x_{k+1} = (1 − β)x_k + βηd_{k+1} (so ‖x_k‖ ≤ η). Take a token budget T → ∞,
-B = T^b with 0 < b < 2/3, K = T/B (rounded), α = min{1, T^a} with a ≤ 0. (𝓕_B always holds the constant f; by §8 every member has
-g(0) = f(0) − f* with g(0)(e^{μR/2} − 1) ≤ √(2L·g(0))R/2 + LR²/8.) Let E_T(a) = inf_{β ∈ (0, 1), η ∈ (0, R]} sup_{𝓕_B}
+B = T^b with 0 < b < 2/3, K = T/B (rounded), α = min{1, T^a} with a ≤ 0. (𝓕_B always holds the constant f; §8's ascent from x_0 = 0, path length R, gives every
+member g(0) = f(0) − f* with g(0)(e^{μR} − 1) ≤ √(2L·g(0))R + LR²/2.) Let E_T(a) = inf_{β ∈ (0, 1), η ∈ (0, R]} sup_{𝓕_B}
 E[f(x_K) − f*] and e(a) = liminf_T −log E_T(a)/log T. Determine e; is it maximised exactly at a = b − 2/3? (Context:
 the paper's bound does not apply here, since it needs μη ≳ log T, §8.)
 
-**Q3 (loss-optimal clock at fixed force, §11).** Q1′'s sign iteration with H = H0 fixed, η = c/K and the entries of
+**Q3 (loss-optimal clock at fixed force, §7).** Q1′'s sign iteration with H = H0 fixed, η = c/K and the entries of
 x0 − x* iid from a law with a positive continuous density at |·| = c: show the final-loss-optimal h is
 Γ(D)/K·(1 + o(1)) with Γ(D) ≍ D^{1/2} as D → ∞ (h* ∝ (B/K)^{1/2}), and Γ ≍ D/log²D when every |x0 − x*| entry equals
 one value below c.
-
-## 10. Engine changes implied
-
-In `docs/todo.md`, "SCG batch comparison (2026-11-05)".
-
-## 11. The β-clock check
-
-`experiments/fuzz/clocks.py` (findings 2026-11-05): on frozen quadratics the loss-optimal 1 − β of EMA-then-sign follows
-the engine's B/D in the weak-force family (K^-1.02, B^0.01) and neither clock in a fixed problem (≈ B^1/2 K^-1/2; the
-paper's K^-2/3 is closer). A check of the clocks as loss-optimal rules, not of the paper's theorem.
-
-**Why (B/K)^{1/2}** *(derived here, heuristic, unreviewed; a numpy replica of the harness)*. §7 does not predict it:
-inverted at the held lr ∝ B/D it gives h = B/D, and its Θ(1) drift and diffusion is a matching condition, not a loss
-optimum. Needed: (a) at lr = c/K and hK ≫ 1 the path in t sees B, h only through hK and H·D^{1/2}, so h* = Γ(H²D)/K
-(B- minus K-exponent = 1: measured 0.99, 1.00; force family → B/D); (b) Γ ∝ (H²D)^{1/2}: equilibrium variance
-∝ c/(H(Dγ)^{1/2}), γ = hK, wants γ large (the OU-plus-lag crossover γ ~ (cHD^{1/2})^{2/3} is a regime change, not an
-optimum), and offsets dense at the reach c leave late-arrival loss ∝ γ^{3/2}/(cHD^{1/2})³. Equal |x0 − x*|: K^-0.22…-0.43, B^0.57…0.91 (Q3).
