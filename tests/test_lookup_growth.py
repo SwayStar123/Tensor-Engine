@@ -106,11 +106,10 @@ def test_conformance_sees_the_dense_reading(monkeypatch):
     checks = conformance(lookup_mlp(), ADAM, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
                          seeds=LOOKUP_SEEDS)
     assert measured(checks) == expected_quantities(lookup_mlp())
-    # below the engine by more than DENSE_MISS: the engine shifted down by it, gated from below only
-    miss = Bound(LOWER, "the dense reading misses by at least DENSE_MISS")
-    shifted = [replace(c, engine=c.engine - DENSE_MISS, bound=miss) if (c.quantity, c.name) == ("forward", "embed") else c
-               for c in checks]
-    assert any(f.startswith(f"forward {'embed':16s} ") for f in fired(shifted, 0.0))
+    # below the engine by more than DENSE_MISS plus its margin: gated from below only, at that allowance
+    miss = Bound(LOWER, "the dense reading misses below")
+    below = [replace(c, bound=miss) if (c.quantity, c.name) == ("forward", "embed") else c for c in checks]
+    assert any(f.startswith(f"forward {'embed':16s} ") for f in fired(below, DENSE_MISS))
 
 
 def test_the_lookup_encodings_are_one_list():
