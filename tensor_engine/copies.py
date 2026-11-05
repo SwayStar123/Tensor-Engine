@@ -172,28 +172,37 @@ def deviation_of(op: Op, out_scale, xs: list, devs: list, p, update, ctx, flow: 
     return mono_max(deviation_terms(op, xs, devs, p, update, ctx, flow))
 
 
-def deviations(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dict, ctx) -> dict:
-    """Return tensor deviations along one copy flow."""
+def deviations(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dict, ctx, sweeps: int | None = None) -> dict:
+    """Return tensor deviations along one copy flow, iterated to their fixed point (a stream's deviation feeds its own
+    blocks) within ``sweeps`` (default `solve.MAX_STREAM_ITERATIONS`); one that does not settle unsettles ``ctx``."""
+    from .solve import MAX_STREAM_ITERATIONS
+    dev: dict[Tensor, Mono | None] = {}
+    for _ in range(MAX_STREAM_ITERATIONS if sweeps is None else sweeps):
+        previous = dev
+        dev = deviation_pass(graph, flow, scale, scales, updates, ctx, previous)
+        if dev == previous:
+            return dev
+    ctx.settled = False
+    ctx.issues.append(f"copy deviations along {flow.axis} did not reach a fixed point within "
+                      f"{MAX_STREAM_ITERATIONS if sweeps is None else sweeps} sweeps; last state: {dev}")
+    return dev
+
+
+def deviation_pass(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dict, ctx, previous: dict) -> dict:
+    """One sweep of `deviations`: each stream's deviation read at ``previous`` (the last sweep's)."""
     starts: dict[str, list[Tensor]] = {}
     for op in graph.ops:
         if of(op).stream_role == "update":
             starts.setdefault(Graph.stream_of(op.output).name, []).append(op.output)
-    from .solve import MAX_STREAM_ITERATIONS
     dev: dict[Tensor, Mono | None] = {t: scale[t] for t in inputs(graph, flow)}
-    for _ in range(MAX_STREAM_ITERATIONS):
-        previous = dict(dev)
-        for op in graph.ops:
-            if op.output.name not in flow.tensors:
-                continue
-            p = scales.get(op.param.name) if op.param else None
-            value = deviation_of(op, scale[op.output], [scale[t] for t in op.inputs], [dev.get(t) for t in op.inputs],
-                                 p, updates.get(op.param.name) if op.param else None, ctx, flow)
-            values = [v for v in (value, *(previous.get(r) for r in starts.get(op.output.name, ()))) if v is not None]
-            dev[op.output] = mono_max(values) if values else None
-        if dev == previous:
-            return dev
-    ctx.issues.append(f"copy deviations along {flow.axis} did not reach a fixed point within "
-                      f"{MAX_STREAM_ITERATIONS} sweeps; last state: {dev}")
+    for op in graph.ops:
+        if op.output.name not in flow.tensors:
+            continue
+        p = scales.get(op.param.name) if op.param else None
+        value = deviation_of(op, scale[op.output], [scale[t] for t in op.inputs], [dev.get(t) for t in op.inputs],
+                             p, updates.get(op.param.name) if op.param else None, ctx, flow)
+        values = [v for v in (value, *(previous.get(r) for r in starts.get(op.output.name, ()))) if v is not None]
+        dev[op.output] = mono_max(values) if values else None
     return dev
 
 
