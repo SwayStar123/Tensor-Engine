@@ -32,7 +32,7 @@ from .graph import Graph, Op
 from .lp import rref
 from .onset import invariant_params
 from .param_geometry import param_geometry
-from .parameterize import parameterize
+from .parameterization import parameterize
 from .primitives import of
 from .primitives.base import PARAM
 from .roles import blocks

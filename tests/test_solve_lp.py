@@ -16,7 +16,7 @@ from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, s
 from tensor_engine._parametric_affine import WorkBudgetExceeded
 from tensor_engine.assumptions import previous_solve_fixed_point
 from tensor_engine.calculus import SGD
-from tensor_engine.exponents import Affine, Var
+from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.graph import Param
 from tensor_engine.lp import (Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational, satisfies,
                               violated)
@@ -234,28 +234,43 @@ def test_lexicographic_memo_hit_is_a_fresh_solve_and_every_keyed_input_misses():
 
 
 def test_row_forms_are_shared_only_between_equal_index_and_weights():
-    """`_row_forms` in `derive`'s memo equals its computation outside, per (index, weights), and is shared by the
-    expression object; `_exact_rows` is its exact part."""
+    """`_row_forms` in `derive`'s memo equals its computation outside, per (index, weights), and is shared by equal
+    expressions (a row is a function of the expression's value), also where their constants are equal envelopes printed
+    differently (each read at the weights); `_exact_rows` is its exact part."""
     exprs = [expr for expr, _ in _rows([({A: 1, B: F(1, 3)}, 1), ({C: -2}, 0)])] + [Affine(Mono.of(depth=1), ((A, F(1)),))]
     cases = [([A, B, C], {"width": F(1)}), ([C, B, A], {"width": F(1)}), ([A, B, C], {"width": F(2)}),
              ([A, B, C], {"width": F(1), "depth": F(1)})]
     indexed = [({v: i for i, v in enumerate(variables)}, weights) for variables, weights in cases]
     fresh = [solve._row_forms(exprs, index, weights) for index, weights in indexed]
     assert len({repr(forms) for forms in fresh}) == len(cases)
+    width = Mono.of(width=-1)
+    printed = [Affine(envelope, ((A, F(1)),)) for envelope in (Envelope(((width,),)), Envelope(((width,), (width,))))]
+    assert printed[0] == printed[1] and str(printed[0]) != str(printed[1])
     memo = {}
     token = solve._solve_memo.set(memo)
     try:
         for _ in range(2):
             assert [solve._row_forms(exprs, index, weights) for index, weights in indexed] == fresh
         first = solve._row_forms(exprs, *indexed[0])
-        assert all(a is b for a, b in zip(first, solve._row_forms(exprs, *indexed[0])))
-        equal = [Affine(e.const, e.coeffs) for e in exprs]       # equal expressions, other objects: their own rows
-        assert solve._row_forms(equal, *indexed[0]) == first
-        assert all(a is not b for a, b in zip(first, solve._row_forms(equal, *indexed[0])))
+        equal = [Affine(e.const, e.coeffs) for e in exprs]       # equal expressions, other objects: the same rows
+        assert all(a is b for a, b in zip(first, solve._row_forms(equal, *indexed[0])))
+        for index, weights in indexed:
+            one, other = solve._row_forms(printed, index, weights)
+            assert one is other
+            assert [one] == solve._row_forms(printed[1:], index, weights) == fresh_rows(printed[1:], index, weights)
         assert [exact for exact, _ in solve._exact_rows(exprs, *indexed[0])] == [form[0] for form in first]
     finally:
         solve._solve_memo.reset(token)
     assert len([key for key in memo if key[0] == "rows"]) == len(cases)
+
+
+def fresh_rows(exprs, index, weights):
+    """`_row_forms` outside a memo."""
+    token = solve._solve_memo.set(None)
+    try:
+        return solve._row_forms(exprs, index, weights)
+    finally:
+        solve._solve_memo.reset(token)
 
 
 def test_lexicographic_memo_keeps_no_failure_but_the_infeasible_one_names_its_own_rows():

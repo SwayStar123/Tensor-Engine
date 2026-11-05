@@ -22,7 +22,7 @@ from ..claims import ROUND_NEAREST_STALL, STOCHASTIC_ROUNDING_VARIANCE
 from ..exponents import Mono, Scale
 from ..findings import Finding, nearest_params
 from ..formats import FP32, Format
-from ..parameterize import Gauge, MultiplierFree
+from ..parameterization import Gauge, MultiplierFree
 from ..primitives.base import UndeclaredSums
 from ..sde import Undetermined
 from .accumulation import Rounding, op_errors

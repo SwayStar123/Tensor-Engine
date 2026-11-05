@@ -48,7 +48,7 @@ from tensor_engine.assumptions import NotDerived
 from tensor_engine.exponents import Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
@@ -116,15 +116,19 @@ STREAM = "stream:ancestors:-;outputs:1:write:"
 CASES = cases()
 
 # (model, optimizer) -> file suffix for a derivation case; (model, None) -> file suffix for the model's trace-level
-# tests
+# tests. A file holds at most about 180 s of derivations (`tests/file_times.json`): two DeepSeek or three Kimi K3 ones.
 SHARDS = {
-    **{("deepseek_v4", o): "deepseek_v4_adam_muon" for o in ("adam", "muon", None)},
+    **{("deepseek_v4", o): "deepseek_v4_adam" for o in ("adam", None)},
+    ("deepseek_v4", "muon"): "deepseek_v4_muon",       # with a second derivation of its graph (renamed parameters)
     **{("deepseek_v4", o): "deepseek_v4_dual_hyperp" for o in ("dual", "hyperp")},
     **{("deepseek_v41", o): "deepseek_v41_adam" for o in ("adam", None)},
     **{("deepseek_v41", o): "deepseek_v41_muon" for o in ("muon", "deepseek_v41")},
     ("deepseek_v41", "dual"): "deepseek_v41_dual",
-    **{("kimi_k3", o): "kimi_k3" for o in ("adam", "muon", "dual", "hyperp", "moonlight", None)},
-    **{("kimi_k3_residual", o): "kimi_k3" for o in ("adam", "muon", "dual", None)},
+    **{(model, o): "kimi_k3" for model in ("kimi_k3", "kimi_k3_residual") for o in ("adam", None)},
+    ("kimi_k3", "hyperp"): "kimi_k3",
+    **{(model, "muon"): "kimi_k3_muon" for model in ("kimi_k3", "kimi_k3_residual")},
+    ("kimi_k3", "moonlight"): "kimi_k3_muon",
+    **{(model, "dual"): "kimi_k3_dual" for model in ("kimi_k3", "kimi_k3_residual")},
 }
 MHC_PAIRS = [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")]
 INDEXED = ["deepseek_v4", "deepseek_v41"]      # the replicas whose indexers have their own objective

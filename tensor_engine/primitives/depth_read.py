@@ -458,7 +458,7 @@ def final_gain_bend(graph, optimizer, gain: str, base: dict, base_depth: dict, b
     1/2 log(1 + R), R = B T l^2 (1 - 1/V) / n, with l the engine's predicted logits RMS (`GraphModel.predicted_rms`)
     and n the gain's size at each width."""
     import numpy as np
-    from ..parameterize import parameterize
+    from ..parameterization import parameterize
     from ..solve import derive_for
     from ..torch_model import AxisRatios, GraphModel, Shape
     d = derive_for(graph, optimizer, init_independent_of=init_independent_of)

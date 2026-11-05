@@ -11,7 +11,7 @@ from torch import nn
 from tensor_engine import ADAM, ADEMAMIX, MARS, derive, derive_for, parameterize
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
 from tensor_engine.geometry import HYPERP
-from tensor_engine.parameterize import MultiplierFree, UnitInit
+from tensor_engine.parameterization import MultiplierFree, UnitInit
 from tensor_engine.codegen import generate
 from tensor_engine.init_law import plan_stated, stated
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace

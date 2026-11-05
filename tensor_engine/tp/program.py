@@ -370,7 +370,7 @@ class LimitModel:
     def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:
         """The parameter's init as the executor draws it (`Primitive.init`), at the virtual shape."""
         with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(seed)
+            torch.default_generator.manual_seed(seed)       # the CPU stream only, as the fork restores
             return of(op).init(op, list(shape), scale, self.ctx).to(self.dtype)
 
     def factor(self, op: Op) -> Scalar:

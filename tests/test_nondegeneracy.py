@@ -418,7 +418,7 @@ def test_a_key_bias_is_invariant_through_the_softmax():
     (rope) or normalised after the bias."""
     import torch
 
-    from tensor_engine.parameterize import parameterize
+    from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.model_zoo.models import gpt
 
@@ -482,7 +482,7 @@ def test_loss_read_is_not_invariant_despite_a_normalising_consumer():
 
     from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.onset import first_block_null
-    from tensor_engine.parameterize import parameterize
+    from tensor_engine.parameterization import parameterize
 
     graph = read_graph(distinct=False)
     graph.loss(graph.tensors["read"])

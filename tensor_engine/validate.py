@@ -39,7 +39,7 @@ from .bounds import LOWER, UPPER, Bound, bounds, forward_reach
 from .exponents import ONE, Mono
 from .init_law import InitLaw
 from .onset import forward_sweep, onset
-from .parameterize import Gauge, MultiplierFree, parameterize
+from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
 from .primitives.keymask import objective
 from .solve import Derivation, derive_for, evaluate_resolved
@@ -826,7 +826,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = d
-    # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, damping.py)
+    # the other reading keeps the derivation's `assumptions.propagation` fixed point (as solve.py, step_damping.py)
     if gradient_scale != d.assumptions.gradient_scale:
         grads = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale(gradient_scale)),
                                   d.evaluated_factors)
@@ -1399,7 +1399,7 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
     """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
-    torch.manual_seed(int(seed))
+    torch.default_generator.manual_seed(int(seed))
     model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
     return model, _draw_inputs(model, batch, seq, data)
 
@@ -1464,7 +1464,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     model = GraphModel(graph, d, parameterize(d, optimizer), Shape(base, _ratios_of(ratios), base_depth or {}))
     drawn = []
     for seed in seeds:                              # `_backward_pass`'s draws, in its order
-        torch.manual_seed(int(seed))
+        torch.default_generator.manual_seed(int(seed))   # `torch.manual_seed` also queues a stack per absent device
         params = model.initial_params()
         inputs = _draw_inputs(model, batch, seq, data)
         drawn.append((params, inputs, _draw_targets(data, batch, seq, logits.shape[-1])))

@@ -32,7 +32,7 @@ from tensor_engine import primitives
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.solve import derive_for
 
 from . import gate as gate_module

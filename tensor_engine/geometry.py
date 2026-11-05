@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from .calculus import ADAM, MUON, Assignment, Chain, Elementwise, Manifold, Optimizer
 from .param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, has_group_dims, is_matrix, is_vector
 from .update_norms import Balanced, UnitRMS
-from .parameterize import Gauge, MultiplierFree, UnitInit
+from .parameterization import Gauge, MultiplierFree, UnitInit
 
 SPHERE = Manifold()                                   # per-matrix sphere, normalised steps (lr is a relative step)
 ROW_SPHERE_RAW = Manifold(per="row", step="raw")      # every row on its sphere, raw steps then retraction

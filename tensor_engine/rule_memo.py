@@ -1,22 +1,25 @@
 """A memo of the change rules a sweep runs (`solve._delta_terms` on a `solve._EvalContext`), scoped to the outermost
-`solve._derived_propagation` (`scope`: no op, claim or rule set changes inside). `recorded` also serves
-`provenance.built_parts`; `forward_terms` the forward rules; `once` other rule evaluations that read only their key."""
+`solve._derive` or `solve._derived_propagation` (`scope`: no op, claim or rule set changes inside). `recorded` also
+serves `provenance.built_parts`; `forward_terms` the forward rules; `once` other rule evaluations that read only their
+key. Assumptions are keyed by representation (`token`)."""
 from __future__ import annotations
 
 import contextlib
 from contextlib import ExitStack
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
+from fractions import Fraction
 
 from .claims.core import (claim_reads, claim_terms_used, claims_used, log_claim_reads, reads_active, regimes_active,
                           shifting)
-from .exponents import exact_key
+from .exponents import Envelope, Mono, exact_key
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS
 
 _MEMO: ContextVar[dict | None] = ContextVar("rule_memo", default=None)
 _POOL: ContextVar[dict | None] = ContextVar("rule_memo_pool", default=None)
 _ONCE: ContextVar[dict | None] = ContextVar("rule_memo_once", default=None)
+_TOKENS: ContextVar[tuple[dict, dict] | None] = ContextVar("rule_memo_tokens", default=None)
 
 
 @contextlib.contextmanager
@@ -25,19 +28,83 @@ def scope(fresh: bool = False):
     if _MEMO.get() is not None and not fresh:
         yield
         return
-    token, pool_token, once_token = _MEMO.set({}), _POOL.set({}), _ONCE.set({})
+    tokens = [(var, var.set(value)) for var, value in ((_MEMO, {}), (_POOL, {}), (_ONCE, {}), (_TOKENS, ({}, {})))]
     try:
         yield
     finally:
-        _ONCE.reset(once_token)
-        _POOL.reset(pool_token)
-        _MEMO.reset(token)
+        for var, reset in reversed(tokens):
+            var.reset(reset)
 
 
 def _pooled(key, value):
     """The scope's one ``value`` for an exact ``key`` (thousands of entries repeat a few hundred logs and terms)."""
     pool = _POOL.get()
     return value if pool is None else pool.setdefault(key, value)
+
+
+_ATOMS = (str, int, Fraction, Mono, type(None))       # (`Choice`, `Beta` are str; bool is int)
+
+
+class _Unkeyable(TypeError):
+    """A value `_exact` cannot key; the path to it is found only on the way out."""
+
+    def __init__(self, value):
+        self.value, self.current, self.path = value, value, []
+
+    def within(self, container, items):
+        """This error, one level out: ``items`` are ``container``'s (step, item) pairs, one of them the failing one."""
+        # "[?]": a field read back as a new object (a property building it per access) is not found by identity
+        self.path.append(next((step for step, item in items if item is self.current), "[?]"))
+        self.current = container
+        return self
+
+    def __str__(self):
+        field = "assumptions" + "".join(reversed(self.path))
+        return (f"rule_memo: no exact key for {field}, a {type(self.value).__name__} ({self.value!r}): add its type to "
+                "_ATOMS if it compares by value, or make it a frozen value dataclass")
+
+
+def _exact(value):
+    """``value`` as a key of its representation: `exact_key` on envelopes, tuples and frozen value dataclasses item by
+    item, atoms (`_ATOMS`) by value, identity-compared objects (a graph's tensors) by identity; anything else raises,
+    naming the field."""
+    if isinstance(value, Envelope):
+        return exact_key(value)
+    if isinstance(value, _ATOMS):
+        return type(value), value
+    if isinstance(value, tuple):
+        try:
+            return tuple, tuple(map(_exact, value))
+        except _Unkeyable as error:
+            raise error.within(value, ((f"[{i}]", item) for i, item in enumerate(value))) from None
+    if is_dataclass(value) and type(value).__eq__ is not object.__eq__:
+        try:
+            return type(value), tuple(_exact(getattr(value, f.name)) for f in fields(value))
+        except _Unkeyable as error:
+            raise error.within(value, ((f".{f.name}", getattr(value, f.name)) for f in fields(value))) from None
+    if type(value).__eq__ is object.__eq__:
+        return type(value), id(value), value
+    raise _Unkeyable(value)
+
+
+_memoized_state = None      # `provenance.memoized_state`, bound on first use (provenance imports this module)
+
+
+def token(assumptions) -> tuple:
+    """The object whose id stands for ``assumptions`` in memo keys: one per representation (`_exact`) and enclosing
+    `provenance.memoized` state object, kept alive by the scope (outside one: one per call)."""
+    global _memoized_state
+    if _memoized_state is None:
+        from .provenance import memoized_state as _memoized_state
+    maps, state = _TOKENS.get(), _memoized_state()
+    if maps is None:
+        return state, assumptions
+    by_id, by_value = maps
+    found = by_id.get((id(assumptions), id(state)))
+    if found is None:
+        found = by_id[id(assumptions), id(state)] = assumptions, state, by_value.setdefault(
+            (id(state), _exact(assumptions)), (state, assumptions))
+    return found[2]
 
 
 def _frozen(terms: dict) -> tuple:
@@ -170,7 +237,7 @@ def once(key: tuple, kept, compute):
 
 @dataclass(frozen=True)
 class _Entry:
-    assumptions: object         # kept alive: its id is in the key
+    token: object               # the assumptions' `token`, kept alive: its id is in the key
     reads: tuple
     effects: tuple
     logs: Logs
@@ -196,10 +263,10 @@ class _Entry:
         return self.terms
 
 
-def _call(key: tuple, ctx, compute, freeze, emitting: bool):
+def _call(key: tuple, held, ctx, compute, freeze, emitting: bool):
     """(the frozen terms of a recorded call to which ``ctx`` gives the same reads, its effects replayed, None), else
-    (None, ``compute(view)``), recorded if it read nothing else of the context. ``emitting``: the call sets the
-    context's emitted terms (a delta rule's)."""
+    (None, ``compute(view)``), recorded if it read nothing else of the context. ``held``: the assumptions' `token` the
+    key holds by id; ``emitting``: the call sets the context's emitted terms (a delta rule's)."""
     entries = _MEMO.get().setdefault(key, [])
     for entry in entries:
         if entry.logs.replayable() and entry.holds(ctx):
@@ -212,8 +279,8 @@ def _call(key: tuple, ctx, compute, freeze, emitting: bool):
         if emitting:
             ctx.emitted = view.emitted
     if view.complete:
-        entries.append(_Entry(ctx.assumptions, tuple(view.reads), tuple(view.effects), _pooled_logs(logs), view.channel,
-                              _frozen(view.emitted) if emitting else None, freeze(terms)))
+        entries.append(_Entry(held, tuple(view.reads), tuple(view.effects), _pooled_logs(logs),
+                              view.channel, _frozen(view.emitted) if emitting else None, freeze(terms)))
     return None, terms
 
 
@@ -224,10 +291,11 @@ def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     if memo is None or regimes_active() or shifting():    # (a replay would skip the regimes, `regimes_read`, or shift)
         return compute(op, xs, change, live, frozen, ctx)
     # the rule's arguments; what else it reads of ``ctx`` is checked per entry (`_Entry.holds`)
-    key = (op, id(ctx.assumptions), ctx.deviation_axis, exact_key(xs),
+    held = token(ctx.assumptions)
+    key = (op, id(held), ctx.deviation_axis, exact_key(xs),
            tuple(exact_key(change[t][c]) for t in op.inputs for c in CHANGE_CHANNELS),
            param_key(live), param_key(frozen))
-    replayed, terms = _call(key, ctx, lambda view: compute(op, xs, change, live, frozen, view), _frozen, True)
+    replayed, terms = _call(key, held, ctx, lambda view: compute(op, xs, change, live, frozen, view), _frozen, True)
     return terms if replayed is None else {c: list(by) for c, by in replayed}
 
 
@@ -237,7 +305,8 @@ def forward_terms(compute, op, xs: list, p, ctx) -> list:
     memo = _MEMO.get()
     if memo is None or regimes_active() or shifting():    # (a replay would skip the regimes or shift the rule reads)
         return compute(op, xs, p, ctx)
-    key = ("forward", op, id(ctx.assumptions), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))
-    replayed, terms = _call(key, ctx, lambda view: compute(op, xs, p, view),
+    held = token(ctx.assumptions)
+    key = ("forward", op, id(held), ctx.channel, ctx.deviation_axis, exact_key(xs), param_key(p))
+    replayed, terms = _call(key, held, ctx, lambda view: compute(op, xs, p, view),
                             lambda found: _pooled(("forward", exact_key(found)), tuple(found)), False)
     return terms if replayed is None else list(replayed)

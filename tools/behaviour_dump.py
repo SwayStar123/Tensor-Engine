@@ -250,7 +250,7 @@ def _write_frozen_rules(frozen) -> None:
 def freeze_rules() -> None:
     """Derive and render the rules of every execution case and write them to `FROZEN_RULES`."""
     from tensor_engine import derive_for, parameterize
-    from tensor_engine.parameterize import UnitInit
+    from tensor_engine.parameterization import UnitInit
     frozen = {}
     for case, (make, _, _) in _model_cases().items():
         for oname, opt in _optimizers().items():
@@ -279,7 +279,7 @@ def format_frozen_rules() -> None:
 
 
 def _load_frozen():
-    from tensor_engine.parameterize import Rule
+    from tensor_engine.parameterization import Rule
     from tensor_engine.roles import ParamRole
     raw = json.loads(FROZEN_RULES.read_text(encoding="utf-8"))
     out = {}

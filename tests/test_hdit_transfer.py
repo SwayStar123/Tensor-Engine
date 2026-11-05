@@ -21,7 +21,8 @@ import experiments.hdit_transfer as ht
 import tensor_engine
 from experiments import hf_transfer as hf
 from tensor_engine import Mono, Undetermined
-from tests.experiment_helpers import PROXY, SYNTHETIC, TOY, InlinePool, P, bowl, landscape_train, synthetic_cifar
+from tests.experiment_helpers import (PROXY, SYNTHETIC, TOY, InlinePool, P, bowl, landscape_train,  # noqa: F401
+                                      synthetic_cifar, toy, toy_engine)
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 

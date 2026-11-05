@@ -7,7 +7,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import SGD, Assumptions, Mono, derive_for
-from tensor_engine.parameterize import UnitInit
+from tensor_engine.parameterization import UnitInit
 from tensor_engine.validate import conformance, engine_slope, fired, measure, off
 
 from tensor_engine.model_zoo.models import deep_transformer

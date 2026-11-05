@@ -45,6 +45,12 @@
   the lag lift is an interval [min(1, inf L_t), sup L_t]; unknown lifts and drifting caps report unknown crossovers. Measured on Muon / Dual / Shampoo /
   SOAP, dense and fixed-vocab, both sides (`tests/test_rank_regime_measured.py`). Grafts need no Θ(1) stable rank (Qiu
   et al.'s graft lr recorded at rank one, inside its premise).
+- **Test runtime, part 2 (task 66, 2026-11-05).** Byte-identical engine and goldens. Rule memo across the held
+  retry, value-keyed rows and assumptions; cheaper `tp` limit runs; Lipschitz symbol memo; batched, hashed-seed
+  first-step signal pools; corpus build started at session start with its files scheduled last; pruned backward in
+  the precision tests (peak 7.3 → 1.7 GB: master's full suite OOMs a 14 GB box there); lazy `tensor_engine/__init__`
+  and `pytest --changed-since REF`; shared builds declared by fixture. #87 had fixed the fast tier's corpus stall
+  (every corpus reader is `slow`); in the full suite the first reader still waited for the build.
 - **Composition theorem, an abstract interpreter (task 70, 2026-11-04).** Certificates (exponent, explicit
   constants, threshold, stated assumptions, or UNKNOWN) over the generated rules; one induction proves the composed
   init derivation and t steps sound given per-kind obligations, exponents `propagate`'s and (for graphs without

@@ -14,7 +14,7 @@ import torch
 from experiments.dropout_noise import bigram_task, build, measure, mlp_task, slope, train
 from tensor_engine import Assumptions, Graph, Mono
 from tensor_engine.calculus import ADAM, SGD
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -257,7 +257,7 @@ def test_backward_includes_the_ratio_term_for_a_growing_ratio():
 def _relative_feature_change(assumptions, seed: int, width: int, steps: int = 30) -> dict[str, float]:
     """RMS change of the hidden activations over ``steps`` Adam steps (eval mode, the same probe inputs), relative to
     their size at init, for the SP-style init the dropout MLP tests pin (every matrix at 1 / sqrt(fan_in))."""
-    from tensor_engine.parameterize import parameterize
+    from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape
     graph = dropout_mlp(p=0.2)
     d = derive_for(graph, ADAM, assumptions, init={"W_out": Mono.of(width=-HALF), "W_h1": Mono.of(width=-HALF)})

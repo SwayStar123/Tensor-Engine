@@ -8,7 +8,7 @@ from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
 from tensor_engine.input_set import distinct_inputs, use_bound
 from tensor_engine.param_geometry import is_lookup_input, param_geometry
-from tensor_engine.parameterize import Rule
+from tensor_engine.parameterization import Rule
 from tensor_engine.primitives import of
 from tensor_engine.roles import parameter_roles
 from tensor_engine.torch_model import GraphModel, Shape

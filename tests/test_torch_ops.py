@@ -8,7 +8,7 @@ from torch import nn
 
 from tensor_engine import Assumptions, Graph, Mono
 from tensor_engine.graph import Count, Reduction
-from tensor_engine.parameterize import Rule
+from tensor_engine.parameterization import Rule
 from tensor_engine.roles import parameter_roles
 from tensor_engine.solve import _EvalContext
 from tensor_engine.torch_model import GraphModel, Shape

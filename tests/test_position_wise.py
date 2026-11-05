@@ -6,7 +6,7 @@ import torch
 
 from tensor_engine import Graph, Mono
 from tensor_engine.graph import Count, Reduction
-from tensor_engine.parameterize import Rule
+from tensor_engine.parameterization import Rule
 from tensor_engine.primitives import of
 from tensor_engine.roles import parameter_roles
 from tensor_engine.torch_model import GraphModel, Shape

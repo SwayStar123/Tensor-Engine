@@ -77,7 +77,7 @@ from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
 from .param_geometry import contracted
-from .parameterize import Rule
+from .parameterization import Rule
 from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
@@ -1254,7 +1254,7 @@ def _load_check_buffers(traced: Traced, model: nn.Module, engine,
 
 def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, float] | None = None,
                        gm: fx.GraphModule | None = None):
-    from .parameterize import Rule
+    from .parameterization import Rule
     from .torch_model import GraphModel, Shape
     from . import roles
 
