@@ -15,7 +15,7 @@ from tensor_engine.claims import FLAT_UPDATE_ACTION
 from tensor_engine.assumptions import BALANCED_EXPOSURE, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, INPUT_SET_DRIFT, LAG_LIFT, RANK_READING, Assignment, Chain, Elementwise,
                                     Grafted, Kronecker, Orthogonal, Rotated, Sphere, Wrapper, _lifted_crossings,
-                                    _outer_products, counted_rank, lag_bounds, lag_count, read_rank)
+                                    _outer_products, counted_rank, lag_bounds, read_rank)
 from tensor_engine.crossover import UNIT_CROSSOVER_CONSTANT, BaseCount, crossovers
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
@@ -289,7 +289,7 @@ def test_a_base_smaller_fan_growing_faster_is_read_exactly_until_the_other_fan_m
     """fan_out ~ n^2 (base 4) is smallest at the base, fan_in ~ n (64) meets it at (64 / 4)^(1 / (2 - 1)) = 16, a
     fixed R (2048) later: r is fan_out's size exactly (not min(fans) ~ n, the regime past 16), exponent 2 below 16,
     and the transform and a flat update's gain read it without re-minning it with the fans."""
-    n, n2 = Mono.of(width=1), Mono.of(width=2)
+    n2 = Mono.of(width=2)
     g = Graph(uses=ONE)
     d, wide = g.dim("d", width=1, base_size=64), g.dim("o", width=2, base_size=4)
     h = g.act(g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), d, "W_in", base_uses=2048), "relu",
@@ -423,15 +423,6 @@ def test_a_graft_carries_both_parts_crossings():
     geometry = param_geometry(_graph(MANY, ONE))["W"]
     graft = Grafted(Orthogonal(rank="auto"), SignOrthogonal(rank="auto"))
     assert graft.rank_reading(geometry).crossings == _read(geometry, graft).crossings != ()
-
-
-def test_a_graft_whose_parts_read_different_ranks_is_refused(monkeypatch):
-    geometry = param_geometry(_graph(FEW))["W"]
-    graft = Grafted(Orthogonal(rank="auto"), Kronecker(rank="auto"))
-    assert graft.rank_reading(geometry).rank == _read(geometry).rank
-    monkeypatch.setattr(Kronecker, "rank_reading", lambda self, g: replace(read_rank(g, self), rank="full"))
-    with pytest.raises(ValueError, match="its parts read ranks .* rest on different ones"):
-        graft.rank_reading(geometry)
 
 
 def test_one_sided_rotation_reads_rank_one_and_refuses_full():

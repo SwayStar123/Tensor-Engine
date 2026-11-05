@@ -2309,14 +2309,9 @@ class Grafted(Transform):
         return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))
 
     def lifted_by(self, geometry):
-        """Itself (no per-lag response: the norm part sets the step's Frobenius norm) where a part reads; refused where
-        the parts read different ranks."""
-        ranks = {reading.rank for part in (self.direction, self.norm)
-                 if (reading := part.rank_reading(geometry)) is not None}
-        if len(ranks) > 1:
-            raise ValueError(f"graft {self.name}: its parts read ranks {sorted(map(str, ranks))}, and one reading's "
-                             "crossovers cannot bound a step whose norm and direction rest on different ones")
-        return self if ranks else None
+        """Itself (no per-lag response: the norm part sets the step's Frobenius norm) where a part reads (both read the
+        one shared reading)."""
+        return self if any(part.rank_reading(geometry) is not None for part in (self.direction, self.norm)) else None
 
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
