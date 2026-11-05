@@ -324,13 +324,13 @@ theorem measurable_linearExec {mΩ : MeasurableSpace Ω} {od d : ℝ → ℕ} {k
     Gaussian row against its independent input gives a Gaussian mixture), and its sources the weight's and the
     input's. -/
 theorem linearForward_init_kindSound {kind : String}
-    (hkind : ∃ rs, Gen.forwardRules kind = some rs ∧ rs.forward = Gen.linearForward) (C : LinearConsts)
-    (gauss : Bool) : KindSound kind (freshGaussianLinear (Ω := Ω) C gauss) := by
+    (hkind : ∃ rs, Gen.forwardRules kind = some rs ∧ rs.forward = Gen.linearForward) (hdraw : drawOf kind = some .param)
+    (C : LinearConsts) (gauss : Bool) : KindSound kind (freshGaussianLinear (Ω := Ω) C gauss) := by
   intro A r _ asm S n μ ins od hk hpre cs c hcs hc
   obtain ⟨d, v, σ, k, mu, g, kf, s, W, p, hd, hv, hp, hpn, hng, hf, hcoh, hexec, hκ, hlaw, hS, hμ, ha, hsLo,
     hkLo, hrows, hb⟩ := hpre
   have := hμ
-  have hsrc : n.src = some [p] := by simp [Node.src, hp, hpn]
+  have hsrc : n.op.src = some [p] := by simp [FOp.src, hk ▸ hdraw, hp, hpn]
   have hsr : ∀ N : ℝ, 1 ≤ N → SrcRows S μ p d od W s N := by
     cases gauss with
     | false => exact hrows
@@ -342,8 +342,8 @@ theorem linearForward_init_kindSound {kind : String}
   have hval := linear_init_rule_val (A := A) (r := r) (hk ▸ hkind) hng hf hcoh he
   obtain ⟨D, hD, hpD⟩ : ∃ D, cx.deps = some D ∧ p ∉ D := by
     cases hD : cx.deps with
-    | none => simp [Node.fresh, hsrc, hD] at hfresh
-    | some D => exact ⟨D, rfl, by simpa [Node.fresh, hsrc, hD] using hfresh⟩
+    | none => simp [Node.fresh, FOp.fresh, hsrc, hD] at hfresh
+    | some D => exact ⟨D, rfl, by simpa [Node.fresh, FOp.fresh, hsrc, hD] using hfresh⟩
   simp only [hv, hexec, List.map_cons, List.map_nil]
   set vf := val A r (fans n.op.op).1
   set ξ := val A r cx.exp
@@ -482,13 +482,13 @@ theorem linearForward_init_kindSound {kind : String}
     (`linearForward_init_kindSound`). -/
 theorem linear_init_kindSound (C : LinearConsts) (gauss : Bool) :
     KindSound "linear" (freshGaussianLinear (Ω := Ω) C gauss) :=
-  linearForward_init_kindSound ⟨_, rfl, rfl⟩ C gauss
+  linearForward_init_kindSound ⟨_, rfl, rfl⟩ rfl C gauss
 
 /-- **A grouped op at init is locally sound** under `Pre.freshGaussianLinear C gauss`: its forward rule is
     linear's. -/
 theorem grouped_init_kindSound (C : LinearConsts) (gauss : Bool) :
     KindSound "grouped" (freshGaussianLinear (Ω := Ω) C gauss) :=
-  linearForward_init_kindSound ⟨_, rfl, rfl⟩ C gauss
+  linearForward_init_kindSound ⟨_, rfl, rfl⟩ rfl C gauss
 
 /-! ### Non-vacuity: Gaussian weights on a growing ray -/
 
@@ -570,7 +570,7 @@ noncomputable def witnessNode : Node (ℕ × ℕ → ℝ) where
   κ := linearκ witnessConsts
   law := linearLaw witnessConsts true
 
-theorem witnessNode_src : witnessNode.src = some ["W_h1"] := rfl
+theorem witnessNode_src : witnessNode.op.src = some ["W_h1"] := rfl
 
 /-- The all-ones input's certificate: exponent 1, exact, fourth moment 1, deterministic. -/
 def onesCert : Cert := ⟨Exp.one, 1, some 1, 1, [], { q4 := some 1 }, some []⟩
@@ -659,6 +659,6 @@ theorem freshGaussianLinear_witness (asm : String → Prop) :
   have : ((forwardNode witnessNode.op.op witnessNode.op.inputs witnessNode.op.p witnessNode.op.ctx).rule
       [Exp.one]).isSome = true := by decide +kernel
   exact Option.isSome_iff_exists.mp (by
-    simpa [Node.certify, Node.rule, Node.fresh, witnessNode_src, onesCert] using this)
+    simpa [Node.certify, Node.rule, Node.fresh, FOp.fresh, witnessNode_src, onesCert] using this)
 
 end TensorEngine.AbsInt

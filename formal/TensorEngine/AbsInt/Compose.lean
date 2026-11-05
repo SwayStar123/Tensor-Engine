@@ -159,16 +159,30 @@ variable {Ω : Type*}
 /-- The engine's forward rule for the node (`forwardNode`, the generated rules). -/
 def Node.rule (n : Node Ω) : GNode := forwardNode n.op.op n.op.inputs n.op.p n.op.ctx
 
-/-- The node's sources: its own draws and its inputs' sources (`none` if any is not tracked). -/
-def Node.deps (n : Node Ω) (cs : List Cert) : Option (List String) := do
-  let own ← n.src
-  let ds ← cs.mapM (·.deps)
+/-- The op's sources from its inputs' (`ds`): its own draws and theirs (`none` if any is not tracked). -/
+def _root_.TensorEngine.Rules.FOp.deps (o : FOp) (ds : List (Option (List String))) : Option (List String) := do
+  let own ← o.src
+  let ds ← ds.mapM id
   pure (own ++ ds.flatten).eraseDups
 
+/-- Each of the op's own draws is fresh: every input's sources (`ds`) are tracked and none of them is that draw. -/
+def _root_.TensorEngine.Rules.FOp.fresh (o : FOp) (ds : List (Option (List String))) : Bool :=
+  (o.src.getD []).all fun p => ds.all fun d => d.any fun D => !D.contains p
+
+/-- The node's sources from its inputs' certificates. -/
+def Node.deps (n : Node Ω) (cs : List Cert) : Option (List String) := n.op.deps (cs.map (·.deps))
+
+/-- Whether the node's own draws are fresh against its inputs' certificates. -/
+def Node.fresh (n : Node Ω) (cs : List Cert) : Bool := n.op.fresh (cs.map (·.deps))
+
+/-- The sources of a graph's tensors (the inputs' `env` first), op by op. -/
+def depsRun (env : List (Option (List String))) (ops : List FOp) : Option (List (Option (List String))) :=
+  propagateV env (ops.map fun o => ⟨o.inputs, fun ds => some (o.deps ds)⟩)
+
 /-- A one-input node's sources: its own and the input's. -/
-theorem Node.deps_one {n : Node Ω} {c : Cert} {L D : List String} (hs : n.src = some L) (hc : c.deps = some D) :
+theorem Node.deps_one {n : Node Ω} {c : Cert} {L D : List String} (hs : n.op.src = some L) (hc : c.deps = some D) :
     n.deps [c] = some (L ++ D).eraseDups := by
-  simp [Node.deps, hs, hc]
+  simp [Node.deps, FOp.deps, hs, hc]
 
 /-- Every input's sources, when `mapM` tracks them all. -/
 theorem mapM_deps_mem : ∀ {cs : List Cert} {ds : List (List String)}, cs.mapM (·.deps) = some ds →
@@ -192,21 +206,18 @@ theorem mapM_deps_mem : ∀ {cs : List Cert} {ds : List (List String)}, cs.mapM 
 /-- A node's tracked sources contain each input's, all tracked. -/
 theorem Node.deps_sub {n : Node Ω} {cs : List Cert} {X : List String} (h : n.deps cs = some X) :
     ∀ c ∈ cs, ∃ D, c.deps = some D ∧ ∀ l ∈ D, l ∈ X := by
-  cases hs : n.src with
-  | none => simp [Node.deps, hs] at h
+  cases hs : n.op.src with
+  | none => simp [Node.deps, FOp.deps, hs] at h
   | some L =>
     cases hd : cs.mapM (·.deps) with
-    | none => simp [Node.deps, hs, hd] at h
+    | none => simp [Node.deps, FOp.deps, hs, hd] at h
     | some ds =>
-      simp only [Node.deps, hs, hd, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq] at h
+      simp only [Node.deps, FOp.deps, hs, List.mapM_map, CompTriple.comp_eq, hd, Option.bind_eq_bind,
+        Option.bind_some, Option.pure_def, Option.some.injEq] at h
       intro c hc
       obtain ⟨D, hD, hm⟩ := mapM_deps_mem hd c hc
       exact ⟨D, hD, fun l hl => h ▸ List.mem_eraseDups.mpr
         (List.mem_append_right _ (List.mem_flatten.mpr ⟨D, hm, hl⟩))⟩
-
-/-- Each of the node's own draws is fresh: every input's sources are tracked and none of them is that draw. -/
-def Node.fresh (n : Node Ω) (cs : List Cert) : Bool :=
-  (n.src.getD []).all fun p => cs.all fun c => c.deps.any fun D => !D.contains p
 
 /-- The node's certificate from known inputs with fresh own draws: the engine's exponent, the node's constants and
     law fact, its and its inputs' stated assumptions, and sources. -/
@@ -245,6 +256,35 @@ theorem Node.transfer_of_certify {n : Node Ω} {cs : List Cert} {c : Cert} (h : 
 /-- The abstract values of a graph's tensors (the known inputs `env` first). -/
 def certRun (env : List Cert) (nodes : List (Node Ω)) : Option (List (Except String Cert)) :=
   propagateV (env.map .ok) (nodes.map fun n => ⟨n.op.inputs, fun vs => some (n.transfer vs)⟩)
+
+/-- **The sources run is the certificates'.** Wherever the run gives a certificate, its sources are `depsRun`'s on the
+    ops alone, from the inputs' sources. -/
+theorem certRun_deps {env : List Cert} {nodes : List (Node Ω)} {final : List (Except String Cert)}
+    (h : certRun env nodes = some final) :
+    ∃ ds, depsRun (env.map (·.deps)) (nodes.map (·.op)) = some ds ∧
+      List.Forall₂ (fun v d => ∀ c, v = .ok c → c.deps = d) final ds := by
+  let R := fun (v : Except String Cert) (d : Option (List String)) => ∀ c, v = .ok c → c.deps = d
+  have hcs : ∀ {cs : List Cert} {ws}, List.Forall₂ R (cs.map .ok) ws → ws = cs.map (·.deps) := by
+    intro cs ws hR
+    rw [List.forall₂_map_left_iff] at hR
+    induction hR with
+    | nil => rfl
+    | cons h _ ih => simp [h _ rfl, ih]
+  refine propagateV_sim R _ _ _ final _ ?_ h (fun v _ => ?_) ?_
+  · rw [List.forall₂_map_left_iff, List.map_map, List.forall₂_map_right_iff]
+    refine List.forall₂_same.mpr fun n _ => ⟨rfl, fun vs ws v hR hv _ => ⟨_, rfl, fun c hc => ?_⟩⟩
+    obtain ⟨cs, rfl, hcert⟩ := Node.transfer_ok ((Option.some.inj hv).trans hc)
+    rw [hcs hR]
+    unfold Node.certify at hcert
+    split at hcert
+    · obtain ⟨e, -, rfl⟩ := Option.map_eq_some_iff.mp hcert
+      rfl
+    · simp at hcert
+  · cases v with
+    | ok c => exact ⟨c.deps, fun c' h => by cases h; rfl⟩
+    | error m => exact ⟨none, fun c h => by cases h⟩
+  · rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+    exact List.forall₂_same.mpr fun c _ c' h => by cases h; rfl
 
 variable [MeasurableSpace Ω] (A : Finset String) (r : String → ℝ) (asm : String → Prop)
   (S : String → ℝ → MeasurableSpace Ω)

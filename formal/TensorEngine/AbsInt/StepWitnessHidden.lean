@@ -193,7 +193,8 @@ theorem hidRun_witness : stepRun hidDecl [hidIn] [hidNode] = some hidFinal := by
       (by
         simp only [StepNode.certify, List.map_cons, List.map_nil, h1, h2s, hs, Option.map_some, ite_true]
         norm_num [Cert.of, hidNode, alignedNode, linearStepNode, witnessNode, linearκ, linearLaw, linearOuterκΔ,
-          witnessConsts, hidConsts, hidIn, stepIn, hidOut, hsq, Cert.q4e, Node.deps, Node.fresh, Node.src, Mlp2.linear,
+          witnessConsts, hidConsts, hidIn, stepIn, hidOut, hsq, Cert.q4e, Node.deps, Node.fresh, FOp.deps, FOp.fresh,
+          FOp.src, drawOf, drawTable, List.lookup, Mlp2.linear,
           GOp.toFOp, List.eraseDups_cons])
   have i1 : hidNode.op.inputs = [0] := rfl
   simpa [stepRun, hidFinal, propagateV, i1] using t1

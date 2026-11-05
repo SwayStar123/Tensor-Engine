@@ -1,5 +1,6 @@
 /- The node of the init composition: one op as the engine reads it, its executed op and constant map, and the
    precondition a kind's obligation is stated under. -/
+import TensorEngine.AbsInt.Draws
 import TensorEngine.AbsInt.Net
 import TensorEngine.AbsInt.Stated
 import TensorEngine.Proofs.RuleCheck.BridgeRule
@@ -18,14 +19,15 @@ structure Node (Ω : Type*) where
   κ : List Cert → ℝ × Option ℝ × ℝ
   law : List Cert → Law := fun _ => {}
 
-/-- The sources the node draws itself: its parameter's name when it has a random init part (`none`: unnamed, not
-    tracked), else none (`[]`). Sound where the kind's precondition makes `exec` read the draw only through the
-    inputs and this parameter's source (`Node.facts_of_outMeas`, a linear op's rows); a non-parameter draw (a dropout
-    mask) is not modelled. -/
-def Node.src (n : Node Ω) : Option (List String) :=
-  match n.op.p with
-  | some ⟨some _, _, _⟩ => n.op.op.paramName.map ([·])
-  | _ => some []
+/-- The sources the op draws itself (its kind's `drawOf`): its parameter's name when the parameter's init has a random
+    part, `none` (untracked) for a draw that is no parameter (a dropout mask) or an unnamed parameter, else `[]`.
+    Sound where the kind's precondition makes `exec` read the draw only through the inputs and this parameter's
+    source (`Node.facts_of_outMeas`, a linear op's rows). -/
+def _root_.TensorEngine.Rules.FOp.src (o : FOp) : Option (List String) :=
+  match drawOf o.op.kind, o.p with
+  | some .noise, _ => none
+  | some .param, some ⟨some _, _, _⟩ => o.op.paramName.map ([·])
+  | _, _ => some []
 
 /-- The stated assumptions the node's rules rest on: its kind's (`statedOf`, the primitive's `assumes`, which
     `Primitive.stated` reports to `Derivation.stated` unless a variant overrides it). -/

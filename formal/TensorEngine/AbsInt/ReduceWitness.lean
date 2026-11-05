@@ -44,7 +44,8 @@ theorem reduce_certRun : certRun [reduceIn] [reduceNode] = some [.ok reduceIn, .
   have t : reduceNode.transfer [.ok reduceIn] = .ok reduceOut :=
     Node.transfer_of_certify (cs := [_]) (by
       simp only [Node.certify, List.map_cons, List.map_nil, reduceIn, h, hs, Option.map_some]
-      norm_num [Cert.of, Node.fresh, Node.deps, Node.src, reduceNode, reduceκ, reduceConsts, reduceOut,
+      norm_num [Cert.of, Node.fresh, Node.deps, FOp.deps, FOp.fresh, FOp.src, drawOf, drawTable, List.lookup,
+        reduceNode, reduceκ, reduceConsts, reduceOut,
         List.eraseDups_cons,
         List.eraseDups_nil])
   have i : reduceNode.op.inputs = [0] := rfl
