@@ -61,13 +61,15 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 64 | one `rank="auto"` rule for every rank-reading optimizer (P0.5 (e)); on `cl-gate1a1` |
 | 65 | generality audit: the overstated-or-silent batch, plus the hf_transfer version test |
 | 66 | test runtime part 2 (P0.12) |
-| 67 | integration train 10, release: #47 + #107, #49, #71 |
+| 67 | done (train 10, #117) |
 | 68 | the probe's suspect rules: fused qkv, delta-rule v, tied head, log-temperature, BatchNorm |
 | 69 | theory fuzzer: random graphs and optimizer chains vs derived exponents and the TP limit; shrink and classify |
 | 70 | done (#112) |
 | 71 | done (#116) |
 | 72 | prove the 35 local AbsInt obligations in Lean |
 | 73 | conditional-gradient batch / duration rules (arXiv 2603.21191) against the engine: references, comparison, the β-clock check |
+| 74 | integration train 11: #111, #110, #113, #114, #115 |
+| 75 | derive DeepSeek's undetermined stream-row coefficient for gate 1a.1 |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
