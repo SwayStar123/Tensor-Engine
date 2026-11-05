@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import itertools
 import math
+import weakref
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from typing import Any, Union
@@ -317,6 +318,9 @@ def along_scale(m: Mono, rates: dict[str, Fraction], axis: str = "t") -> Mono:
     return Mono.of(**{axis: m.at(rates)})
 
 
+_CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `Graph.canonical_classes`)
+
+
 class Graph:
     """The IR: dims, parameters, tensors and ops. The op builders (``graph.linear(...)``, ``graph.norm(...)``, ...)
     are the primitives' (`Primitive.builders`, installed at the end of this module); the graph's ``seq`` and
@@ -590,9 +594,9 @@ class Graph:
                       None if op.param is None else op.param.name, repr(op.attrs), repr(op.own_pairs))
                      for op in self.ops),
                tuple(map(id, self.loss_inputs)), tuple(map(id, self.return_inputs)))
-        cached = getattr(self, "_canonical", None)
+        cached = _CANONICAL.get(self)
         if cached is None or cached[0] != key:
-            cached = self._canonical = key, self._classes()
+            cached = _CANONICAL[self] = key, self._classes()
         return [[list(tied) for tied in level] for level in cached[1]]
 
     def _classes(self) -> list[list[list[Op]]]:
