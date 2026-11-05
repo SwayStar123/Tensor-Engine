@@ -18,7 +18,8 @@ from tensor_engine import (ADAM, DUAL, LAMB, LION, MUON, SGD, SHAMPOO, SOAP, der
 from tensor_engine.assumptions import NotDerived
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
-from tensor_engine.rescaling import NoPlacement, placements
+from tensor_engine.errors import DerivationError
+from tensor_engine.rescaling import MAX_HELD_COMBINATIONS, NoPlacement, placements
 from tensor_engine.sde import Undetermined
 from tests.slope_null import band, lowered, slopes
 from tests.test_lint_gauge import attention
@@ -191,6 +192,48 @@ def test_a_failing_rederivation_propagates(monkeypatch):
     monkeypatch.setattr("tensor_engine.rescaling.derive_for", fail)
     with pytest.raises(RuntimeError, match="freed derivation failed"):
         lint(model, ADAM, derivation=default)
+
+
+def test_a_refused_rederivation_is_an_unchecked_finding(monkeypatch):
+    """The freed graph's derivation raising an engine refusal leaves the placements undecided, reported by lint as
+    unchecked (not a crash)."""
+    def refuse(*args, **kwargs):
+        raise DerivationError("freed derivation refused")
+
+    model = traced()
+    default = derive_for(model.graph, ADAM)
+    monkeypatch.setattr("tensor_engine.rescaling.derive_for", refuse)
+    found = placements(default, ADAM)
+    assert isinstance(found, NoPlacement) and not found.decided and "freed derivation refused" in found.reason
+    (finding,) = [f for f in lint(model, ADAM, derivation=default) if f.kind == "unchecked"]
+    assert "freed derivation refused" in finding.reason
+
+
+class ManyReads(nn.Module):
+    """The tied weight read by the embedding and by ``reads`` heads on the tokens' normed embedding."""
+    def __init__(self, width, reads):
+        super().__init__()
+        self.emb, self.ne = nn.Embedding(V, width), nn.LayerNorm(width)
+        self.lm = nn.Linear(width, V, bias=False)
+        self.lm.weight = self.emb.weight
+        self.reads = reads
+
+    def forward(self, tokens):
+        e = self.ne(self.emb(tokens))
+        return sum(self.lm(e * (i + 1)) for i in range(self.reads))
+
+
+def test_held_use_choices_past_the_cap_are_undecided_and_named():
+    """A tied parameter read by more heads than `MAX_HELD_COMBINATIONS` is not tried use by use."""
+    reads = MAX_HELD_COMBINATIONS + 1
+    model = trace(lambda w: ManyReads(w, reads), example, (8, 16), {"tokens": "BT"})
+    found = placements(derive_for(model.graph, ADAM), ADAM)
+    assert isinstance(found, NoPlacement) and not found.decided
+    count, rest = found.reason.split(" ", 1)     # every read, the embedding's included, is a held-use choice
+    assert int(count) > MAX_HELD_COMBINATIONS
+    assert rest == f"choices of the held use of the tied parameters exceed {MAX_HELD_COMBINATIONS}"
+    (finding,) = [f for f in lint(model, ADAM) if f.kind == "unchecked"]
+    assert found.reason in finding.reason
 
 
 def shared_free(scale):

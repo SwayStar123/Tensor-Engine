@@ -55,7 +55,8 @@ def _inputs(B=2, T=7, H=3, dk=5, dv=4, decay="channel", beta=True, seed=0):
 def _transition(a, b, k, erase):
     """A_t = (I - e beta k k^T) Diag(alpha) as a matrix (float64)."""
     dk = k.shape[0]
-    alpha = torch.ones(dk, dtype=DT) if a is None else (a.double() if a.dim() else a.double() * torch.ones(dk, dtype=DT))
+    alpha = torch.ones(dk, dtype=DT) if a is None else (
+        a.double() if a.dim() else a.double() * torch.ones(dk, dtype=DT))
     beta = 1.0 if b is None else float(b)
     erase_term = beta * torch.outer(k.double(), k.double()) if erase else torch.zeros(dk, dk, dtype=DT)
     return (torch.eye(dk, dtype=DT) - erase_term) @ torch.diag(alpha)

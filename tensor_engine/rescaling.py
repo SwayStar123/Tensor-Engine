@@ -23,7 +23,7 @@ import copy
 from dataclasses import dataclass
 from fractions import Fraction
 from itertools import product
-from math import gcd, lcm
+from math import gcd, lcm, prod
 from typing import Iterable, Mapping
 
 from .assumptions import ParamIssue, Stated
@@ -37,10 +37,12 @@ from .primitives import of
 from .primitives.base import PARAM
 from .roles import blocks
 from .sde import Undetermined
+from .errors import DerivationError
 from .solve import Unbounded, derive_for
 
 Form = dict[str, Fraction]          # a log-scale: parameter -> coefficient of its log-factor
 LAYER, STREAM = "layer", "stream"   # a direction's scope (`Gauge.scopes`)
+MAX_HELD_COMBINATIONS = 16          # most held-use choices over tied parameters `placements` tries
 
 
 @dataclass(frozen=True)
@@ -109,7 +111,8 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> list[Place
     whole-output multiplier (`Primitive.output_factor`) freed, except on a parameter's single use (there multiplier and
     scale trade: the parameterization's own gauge). A tied parameter whose uses all carry multipliers keeps one fixed,
     each in turn, its difference moved onto its uses; the choices that find placements must agree. A freed graph the
-    solve leaves unbounded finds none; any other `derive_for` failure propagates."""
+    solve leaves unbounded finds none, and one the engine refuses (`DerivationError`, `NotImplementedError`) or more than
+    `MAX_HELD_COMBINATIONS` held-use choices are undecided."""
     graph = derivation.graph
     ops = graph.canonical_ops()
     uses: dict[str, list[Op]] = {}
@@ -124,8 +127,12 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> list[Place
     traded = {name: [op.output.name for op in ops] for name, ops in uses.items()
               if any(op.output.name in fixed for op in ops)
               and all(op.output.name in fixed or op.is_free_scale for op in ops)}
-    outcomes = [_placed(derivation, optimizer, fixed, traded, set(kept), ignored)
-                for kept in product(*([o for o in outputs if o in fixed] for outputs in traded.values()))]
+    choices = [[o for o in outputs if o in fixed] for outputs in traded.values()]
+    count = prod(len(c) for c in choices)
+    if count > MAX_HELD_COMBINATIONS:
+        return NoPlacement(f"{count} choices of the held use of the tied parameters exceed {MAX_HELD_COMBINATIONS}",
+                           False)
+    outcomes = [_placed(derivation, optimizer, fixed, traded, set(kept), ignored) for kept in product(*choices)]
     found = [outcome for outcome in outcomes if not isinstance(outcome, NoPlacement)]
     if found:
         return found[0] if all(f == found[0] for f in found) else NoPlacement(
@@ -144,6 +151,8 @@ def _placed(derivation, optimizer, fixed: dict[str, Mono], traded: dict[str, lis
         free = derive_for(freed, optimizer, derivation.assumptions, *derivation.derived_with)
     except Unbounded as error:      # with these uses held, a multiplier trades with a scale: no parameterization
         return NoPlacement(f"holding {sorted(kept)} fixed: {error}", True)
+    except (DerivationError, NotImplementedError) as error:
+        return NoPlacement(f"holding {sorted(kept)} fixed, the freed graph is not derived: {error}", False)
     derived = {name: fixed[name] if name in kept else free.factors[name] for name in fixed}
     difference = _difference(derivation, free, optimizer, fixed, derived)
     if isinstance(difference, NoPlacement):
