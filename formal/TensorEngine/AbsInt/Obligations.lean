@@ -10,26 +10,29 @@ import TensorEngine.AbsInt.Pre.Shape
 
 namespace TensorEngine.AbsInt
 
-/-- `act_gaussian_input`: Hypotheses: fn with a Gaussian moment witness w (Z ~ N(0, v): E φ(Z)² ≤ hi_w v for every
-    v; with a lower moment m, m(V) E_ρ v ≤ E_ρ E φ(Z_v)² on every mixing law ρ meeting the witness's condition at
-    M = E ms(x), M ≤ V where the rule requires a bounded input: no condition for relu, silu, gelu, identity; E_ρ
-    v² ≤ K M E_ρ v for tanh, m(V) = 1/(1 + 3KV)); every input entry a centred Gaussian scale mixture (law ∫ N(0,
-    v) dρ(v), e.g. a fresh Gaussian linear map's output on an input independent of its weights); the witness's
-    executed op entrywise, the input's size. Conclusion: Exponent ξ: (ξ; m(hi_x) lo_x, hi_w hi_x, N0_x). -/
-def obl_act_gaussian_input : Prop :=
+/-- `act_exec`: Hypotheses: fn with a Gaussian moment witness w (E φ(Z)² ≤ hi_w v for Z ~ N(0, v); φ(z)² ≤ lip z²;
+    with a lower moment m, m(T) E_ρ v ≤ E_ρ E φ(Z_v)² on every mixing law ρ of finite mean, for the bounded
+    activations those with E_ρ v² ≤ T E_ρ v: relu, silu, gelu, identity any ρ; tanh m = 1/(1 + 3T)); the witness's
+    executed op entrywise, the input's size. The input's law (and entry measurability) is read from its
+    certificate. Conclusion: Exponent ξ. Input gmix T (T⁺ = max(T, 0)): (ξ; m(T⁺) lo_x, hi_w hi_x, N0_x);
+    otherwise upper only, hi = lip hi_x (any law). Law: m4 = lip² M (φ⁴ ≤ lip² z⁴), M the input's effective m4
+    (its m4, or 3 T⁺ hi_x from its gmix: E x_i⁴ = 3 E_ρ v²); no gmix. Deps the input's. Local. -/
+def obl_act_exec : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] {fn : String} (w : Pre.ActMoments fn),
-    KindSound (Ω := Ω) "act" (Pre.gaussianMixtureAct w)
+    KindSound (Ω := Ω) "act" (Pre.actExec w)
 
-/-- `add_dominant`: Hypotheses: Ops.biasAdd of two inputs of the output's size, measurable entries, any joint law.
-    Conclusion: Exponent max(α, β) (ADD_FORWARD): hi = 2(hi_a + hi_b); when b's exponent ≤ a's componentwise: if
-    hi_b < lo_a, lo = (√lo_a − √hi_b)² (L² Minkowski); else if b's exponent is strictly below a's along the ray
-    (gap g), lo = lo_a/4 beyond N0 = (4 hi_b/lo_a)^(1/(2g)); else lo = none. -/
+/-- `add_dominant`: Hypotheses: Ops.biasAdd of two inputs of the output's size, any joint law. Conclusion:
+    Exponent max(α, β) (ADD_FORWARD): hi = 2(hi_a + hi_b); when b's exponent ≤ a's componentwise: if hi_b < lo_a,
+    lo = (√lo_a − √hi_b)² (L² Minkowski); else if b's exponent is strictly below a's along the ray (gap g), lo =
+    lo_a/4 beyond N0 = (4 hi_b/lo_a)^(1/(2g)); else lo = none. Law: m4 = (M_a^(1/4) + M_b^(1/4))⁴ when both inputs
+    have an effective one (Minkowski in L⁴ over draw × entry; ≤ 8(M_a + M_b), tight at a = b); deps the union.
+    Local. -/
 def obl_add_dominant : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "add" Pre.addDominant
 
 /-- `identity_exec`: Hypotheses: One input, no pretrained part, executed as the identity, the input's size.
-    Conclusion: Exponent ξ, the input's certificate. -/
+    Conclusion: Exponent ξ, the input's certificate (law and deps included). Local. -/
 def obl_identity_exec : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "depth_stack" Pre.identityExec ∧
@@ -38,39 +41,49 @@ def obl_identity_exec : Prop :=
 
 /-- `position_reduce_orthogonal`: Hypotheses: Given the kind's stated assumptions (`Node.stated`: the
     primitive's), the K reduced positions of each output entry pairwise orthogonal in L² at init (E x_(p,i)
-    x_(p',i) = 0, p ≠ p'); entries in L²; executed as kf Σ_(p < K) x_(p,i) (Ops.sumFin, Ops.scaleBy) over a
-    bijection of (position, output entry) onto the input's entries; no pretrained part; beyond N0, K ∈ [c_K, C_K]
-    N^size, kf² ∈ [k_lo, k_hi] N^(2κ). Conclusion: Exponent ξ + size/2 + κ, exact: E ms(y) = kf² K E ms(x), (ξ +
-    size/2 + κ; k_lo c_K lo_x, k_hi C_K hi_x, max(N0_x, N0)), conditional on the stated assumption. -/
+    x_(p',i) = 0, p ≠ p'); executed as kf Σ_(p < K) x_(p,i) (Ops.sumFin, Ops.scaleBy) over a bijection of
+    (position, output entry) onto the input's entries; no pretrained part; beyond N0, K ∈ [c_K, C_K] N^size, kf² ∈
+    [k_lo, k_hi] N^(2κ). Conclusion: Exponent ξ + size/2 + κ, exact: E ms(y) = kf² K E ms(x), (ξ + size/2 + κ;
+    k_lo c_K lo_x, k_hi C_K hi_x, max(N0_x, N0)), conditional on the stated assumption. No law; deps the input's.
+    Needs: cross_entry: orthogonality, independence or a common component across entries or positions of one
+    tensor: the lineage does not track positions (`tensor_engine/lineage.py`). -/
 def obl_position_reduce_orthogonal : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.ReduceConsts),
     KindSound (Ω := Ω) "position_reduce" (Pre.positionReduceOrthogonal C)
 
 /-- `scale_constant`: Hypotheses: Ops.scaleBy by kf N with kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0), the
-    input's size. Conclusion: Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). -/
+    input's size. Conclusion: Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). Law: m4 = cHi² M_x (x's
+    effective m4), gmix = cHi T_x; deps the input's. Local. -/
 def obl_scale_constant : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (kf : ℝ → ℝ) (cHi cLo N0 : ℝ),
     KindSound (Ω := Ω) "scale" (Pre.scale kf cHi cLo N0)
 
-/-- `linear_fresh_gaussian`: Hypotheses: Ops.linear by kf with rows orthogonal in L² of second moment s²,
-    independent of x; σ present, no coherent init component; beyond N0_C: fan-in in [a, b] N^f, s² ∈ [sLo, sHi]
-    N^(2σ), kf² ∈ [kLo, kHi] N^(2κ). Conclusion: Exponent σ + f/2 + ξ + κ (LINEAR_INIT_FORWARD), exact: (a sLo kLo
-    lo_x, b sHi kHi hi_x, max(N0_x, N0_C)). -/
+/-- `linear_fresh_gaussian`: Hypotheses: Ops.linear by kf with weights whose rows are functions of the node's own
+    draw p (its parameter), L²-orthogonal of second moment s² (gauss: s G, G's rows standard Gaussian), the
+    sources independent (`Sources`), p fresh (absent from the input's deps); σ present, no coherent init
+    component; beyond N0_C: fan-in in [a, b] N^f, s² ∈ [sLo, sHi] N^(2σ), kf² ∈ [kLo, kHi] N^(2κ). Conclusion:
+    Exponent σ + f/2 + ξ + κ (LINEAR_INIT_FORWARD), exact: (a sLo kLo lo_x, b sHi kHi hi_x, max(N0_x, N0_C)). Law
+    (gauss only), with c = b sHi kHi and the input's effective m4 M: m4 = 3 c² M (E y_i⁴ = 3 kf⁴ s⁴ E‖x‖⁴ ≤ 3 kf⁴
+    s⁴ d² E (1/d) Σ x_j⁴); gmix = c M / lo_x (given x, y_i ~ N(0, kf² s² ‖x‖²)). Deps p and the input's. Local. -/
 def obl_linear_fresh_gaussian : Prop :=
-  ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.LinearConsts),
-    KindSound (Ω := Ω) "linear" (Pre.freshGaussianLinear C)
+  ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.LinearConsts) (gauss : Bool),
+    KindSound (Ω := Ω) "linear" (Pre.freshGaussianLinear C gauss)
 
 /-- `grouped_fresh_gaussian`: Hypotheses: A broadcast grouped op (every member reads the whole input x; one dense
-    Ops.linear by the members' stacked G·out × in matrix): Ops.linear by kf with rows orthogonal in L² of second
-    moment s², independent of x; σ present, no coherent init component; beyond N0_C: fan-in in [a, b] N^f, s² ∈
-    [sLo, sHi] N^(2σ), kf² ∈ [kLo, kHi] N^(2κ). Conclusion: Exponent σ + f/2 + ξ + κ (LINEAR_INIT_FORWARD), exact:
-    (a sLo kLo lo_x, b sHi kHi hi_x, max(N0_x, N0_C)). -/
+    Ops.linear by the members' stacked G·out × in matrix): Ops.linear by kf with weights whose rows are functions
+    of the node's own draw p (its parameter), L²-orthogonal of second moment s² (gauss: s G, G's rows standard
+    Gaussian), the sources independent (`Sources`), p fresh (absent from the input's deps); σ present, no coherent
+    init component; beyond N0_C: fan-in in [a, b] N^f, s² ∈ [sLo, sHi] N^(2σ), kf² ∈ [kLo, kHi] N^(2κ).
+    Conclusion: Exponent σ + f/2 + ξ + κ (LINEAR_INIT_FORWARD), exact: (a sLo kLo lo_x, b sHi kHi hi_x, max(N0_x,
+    N0_C)). Law (gauss only), with c = b sHi kHi and the input's effective m4 M: m4 = 3 c² M (E y_i⁴ = 3 kf⁴ s⁴
+    E‖x‖⁴ ≤ 3 kf⁴ s⁴ d² E (1/d) Σ x_j⁴); gmix = c M / lo_x (given x, y_i ~ N(0, kf² s² ‖x‖²)). Deps p and the
+    input's. Local. -/
 def obl_grouped_fresh_gaussian : Prop :=
-  ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.LinearConsts),
-    KindSound (Ω := Ω) "grouped" (Pre.freshGaussianLinear C)
+  ∀ (Ω : Type) [MeasurableSpace Ω] (C : Pre.LinearConsts) (gauss : Bool),
+    KindSound (Ω := Ω) "grouped" (Pre.freshGaussianLinear C gauss)
 
 /-- `reshape_bijection`: Hypotheses: One input, no pretrained part, Ops.reindex by a bijection of the entries.
-    Conclusion: Exponent ξ, the input's certificate. -/
+    Conclusion: Exponent ξ, the input's certificate (law and deps included). Local. -/
 def obl_reshape_bijection : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "reshape" Pre.reshapeExec

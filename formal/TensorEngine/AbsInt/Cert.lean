@@ -8,17 +8,33 @@ namespace TensorEngine.AbsInt
 
 open Rules Exp
 
+/-- A tensor's law facts beyond its threshold (`LawHolds`), each optional (both `none`: UNKNOWN): an upper entry
+    fourth moment `E (1/d) Σ_j x_j⁴ ≤ M N^(4 val exp)` (`m4`; it bounds `E ms(x)²` and entrywise products), and
+    centred Gaussian scale-mixture entries whose mixing law has `E_ρ v² ≤ T N^(2 val exp) E_ρ v` (`gmix`: a fresh
+    Gaussian linear map's output, conditionally on its input `N(0, s² ‖x‖²)`). -/
+structure Law where
+  m4 : Option ℝ := none
+  gmix : Option ℝ := none
+
 /-- A tensor's certificate: exponent, upper constant `hi`, lower constant `lo` (`some`: two-sided), width threshold
-    `N0`, and the names of the stated assumptions (`assumptions.py`) it rests on. -/
+    `N0`, the names of the stated assumptions (`assumptions.py`) it rests on, its law fact, and its sources (`deps`:
+    the draws it is a function of, `none`: not tracked; `DepsHold`). -/
 structure Cert where
   exp : Exp
   hi : ℝ
   lo : Option ℝ
   N0 : ℝ
   stated : List String
+  law : Law
+  deps : Option (List String)
 
-/-- The certificate of exponent `e` with constants `(hi, lo, N0)`. -/
-def Cert.of (e : Exp) (k : ℝ × Option ℝ × ℝ) (stated : List String) : Cert := ⟨e, k.1, k.2.1, k.2.2, stated⟩
+/-- The effective entry fourth moment: `m4`, else `3 T hi` from a Gaussian-mixture law (`avg E x_i⁴ =
+    3 avg E_ρ v²`, `T` clipped at 0; `m4e_sound`). -/
+def Cert.m4e (c : Cert) : Option ℝ := c.law.m4.or (c.law.gmix.map fun T => 3 * max T 0 * c.hi)
+
+/-- The certificate of exponent `e` with constants `(hi, lo, N0)`, law fact and sources. -/
+def Cert.of (e : Exp) (k : ℝ × Option ℝ × ℝ) (stated : List String) (law : Law) (deps : Option (List String)) :
+    Cert := ⟨e, k.1, k.2.1, k.2.2, stated, law, deps⟩
 
 variable (A : Finset String) (r : String → ℝ)
 
