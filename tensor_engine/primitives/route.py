@@ -468,24 +468,27 @@ SWITCHING = ("discrete re-selection over the step (stated: selection fixed over 
              "1 / N, and like n^-1/2 under the router's readout init, so the measured RMS change grows (+0.3), and so "
              "does every change downstream of the routed output; without the switched positions it is within +0.1 "
              "along width")
-MEMBER_CHANGE = ("a member's change is coherent only at the positions routed to it (its update is built from them): "
-                 "the RMS over all members and positions mixes in the incoherent change at the others, whose share "
-                 "1 - k / N grows with N (Muon -0.3; Adam -0.18, within the allowance); stated: balanced exposure")
-
-
-ROUTER_RANK = ("Muon at 32 positions per step: the router's gradient has rank <= 32 = d_model, at the edge of the "
-               "flat-spectrum assumption (min(fan_in, fan_out) <= positions); not derived (docs/todo.md)")
+MEMBER_CHANGE = ("a rank-reading step (`FLAT_SPECTRUM`: Muon) on a member: its gradient has rank at most the positions "
+                 "routed to it, B T k / N, which falls with N below its fans (32 to 4 of 32 here), so its change at the "
+                 "positions not routed to it, a share 1 - k / N, shrinks with the rank (-0.3; the rank read as the cause "
+                 "of the excess over Adam's, not separated by a measurement); Adam's (-0.18, the share's mixing alone, "
+                 "stated: balanced exposure) is within the allowance")
+ROUTER_RANK = ("a rank-reading step (`FLAT_SPECTRUM`: Muon) at 32 positions per step: the router's gradient has rank <= "
+               "32 = d_model, at the edge of the flat-spectrum assumption (min(fan_in, fan_out) <= positions); not "
+               "derived (docs/todo.md)")
 
 
 def moe_deviations():
     """The deviations of `Route`'s case (`validate.Deviation`)."""
+    from ..calculus import FLAT_SPECTRUM
     from ..validate import Deviation
     from .depth_read import FINAL_GAIN_MEAN
     return (*(Deviation("delta", name, "lower", SWITCHING, axis="experts")
               for name in ("routed", "moe", "res", "ln_f")),
             Deviation("param", "ln_f", "upper", FINAL_GAIN_MEAN, axis="width"),
-            *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts") for name in ("W_down", "glu")),
-            Deviation("delta", "scores", "lower", ROUTER_RANK, axis="experts"))
+            *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", rests_on=FLAT_SPECTRUM)
+              for name in ("W_down", "glu")),
+            Deviation("delta", "scores", "lower", ROUTER_RANK, axis="experts", rests_on=FLAT_SPECTRUM))
 
 
 def moe_block(router: str = "sigmoid", shared_act: str = "silu", normalize: bool = True, positions: Mono = ONE):

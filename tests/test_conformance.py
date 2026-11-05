@@ -492,6 +492,50 @@ def test_an_expected_deviation_is_open_on_its_side_and_must_be_seen_in_some_run(
         Deviation("forward", "x", "both", "no side")
 
 
+def test_a_bounded_deviation_is_gated_on_both_sides():
+    """An offset gates two-sided around engine + offset (the lookup's -1/2, the use mean's); a cap gates the open side
+    at the cap (the piecewise, dual crossovers): each fires beyond its edge plus k se, on either side."""
+    k = stats.t.ppf(1 - validate.ERROR_RATE / 2, 20)
+    offset = Deviation("forward", "x", UPPER, "a known offset", offset=-0.5)
+    cap = Deviation("forward", "x", LOWER, "a capped rise", cap=0.55)
+    for dev, (low, high) in ((offset, (-0.6, -0.4)), (cap, (-0.1, 0.55))):
+        for edge, sign in ((low, -1), (high, 1)):
+            assert off([_check(edge + sign * (k * 0.01 - 1e-3), expected=dev)], 0.1) == []
+            assert off([_check(edge + sign * (k * 0.01 + 1e-3), expected=dev)], 0.1) != []
+    assert stale([[_check(-0.5, expected=offset)]], [offset], 0.1) == []
+    assert "offset -0.50" in str(_check(-0.5, expected=offset)) and "cap 0.55" in str(_check(0.5, expected=cap))
+    for bad in ({"offset": 0.5}, {"offset": -0.5, "cap": 0.5}, {"cap": 0.0}):
+        with pytest.raises(ValueError):
+            Deviation("forward", "x", UPPER, "malformed", **bad)
+
+
+def test_a_deviation_resting_on_an_assumption_applies_only_where_the_derivation_states_it():
+    """A rank-reading deviation (`calculus.FLAT_SPECTRUM`) is attached to Muon's checks, not Adam's: an Adam run is gated
+    two-sided on it, and a run with no stated assumptions sees nothing of it (`stale`)."""
+    from tensor_engine.calculus import FLAT_SPECTRUM
+    dev = Deviation("forward", "x", UPPER, "rank-reading", rests_on=FLAT_SPECTRUM)
+    muon, adam = (replace(_check(-0.5), stated=s) for s in (derive_for(mlp(), o).stated for o in (MUON, ADAM)))
+    assert off(expect([muon], [dev], "width"), 0.15) == []
+    assert off(expect([adam], [dev], "width"), 0.15) != []
+    assert stale([expect([adam], [dev], "width")], [dev], 0.15) == [dev] and stale([[]], [dev], 0.15) == [dev]
+
+
+def test_a_bound_s_failure_names_the_assumption_its_open_side_rests_on():
+    from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
+    check = replace(_check(1.0), bound=Bound(UPPER, "a depth sum", GROWN_MAP_ATTAINMENT))
+    assert f"`{GROWN_MAP_ATTAINMENT.name}`" in off([check], 0.15)[0]
+
+
+def test_bounds_merge_one_side_and_refuse_two():
+    from tensor_engine.bounds import _merged
+    merged = _merged("k", Bound(UPPER, "a"), Bound(UPPER, "b", floor=Mono()))
+    assert merged == Bound(UPPER, "a; b", floor=Mono())
+    with pytest.raises(ValueError, match="both sides"):
+        _merged("k", Bound(UPPER, "a"), Bound(LOWER, "b"))
+    with pytest.raises(ValueError, match="floors"):
+        _merged("k", Bound(UPPER, "a", floor=Mono()), Bound(UPPER, "b", floor=Mono.of(width=-1)))
+
+
 def test_expect_returns_new_checks_and_refuses_a_misplaced_deviation():
     checks = [_check(1.0, side=UPPER)]
     marked = expect(checks, [Deviation("forward", "x", LOWER, "violates the bound")], "width")
@@ -514,6 +558,8 @@ def test_an_underpowered_check_is_reported_apart_with_the_seeds_it_needs():
     assert check.margin(level, needed) <= 0.15 < check.margin(level, needed - 1)
     with pytest.raises(ValueError, match="no finite standard error"):
         _check(0.0, se=float("nan")).seeds_needed(0.15, level)
+    with pytest.raises(ValueError, match="no seed count brings"):
+        _check(0.0).seeds_needed(0.0, level)
 
 
 def test_an_underpowered_check_beyond_its_margin_still_fails():
@@ -530,7 +576,7 @@ def test_a_nan_slope_fails_and_fewer_than_two_seeds_refuse():
 
 
 def test_the_slope_is_the_seeds_mean_log_slope_trimmed_of_far_out_seeds():
-    """`_fit`: each seed's least-squares log-slope (paired across ratios); with no far-out seed (`validate.FAR` robust
+    """`fit`: each seed's least-squares log-slope (paired across ratios); with no far-out seed (`validate.FAR` robust
     sds from the median) their mean and spread over sqrt(S); with two jumps above, two slopes cut from each end, the
     trimmed mean and Yuen's standard error (Winsorised sum of squares over h (h - 1)); a parameter gradient's seeds are
     mean squares (power 2)."""
@@ -538,15 +584,15 @@ def test_the_slope_is_the_seeds_mean_log_slope_trimmed_of_far_out_seeds():
     rng = np.random.default_rng(0)
     seeds = np.exp(np.outer(x, rng.normal(1.0, 0.1, 12)) + rng.normal(0, 0.05, (3, 12)))
     slopes = np.sort([np.polyfit(x, np.log(per_seed), 1)[0] for per_seed in seeds.T])
-    assert validate._fit(x, seeds, 1) == pytest.approx((slopes.mean(), slopes.std(ddof=1) / math.sqrt(12), 0))
+    assert validate.fit(x, seeds, 1) == pytest.approx((slopes.mean(), slopes.std(ddof=1) / math.sqrt(12), 0))
     seeds[2, :2] *= 100.0                                   # two re-selection jumps
     slopes = np.sort([np.polyfit(x, np.log(per_seed), 1)[0] for per_seed in seeds.T])
     winsorised = np.clip(slopes, slopes[2], slopes[-3])
-    slope, se, cut = validate._fit(x, seeds, 1)
+    slope, se, cut = validate.fit(x, seeds, 1)
     assert cut == 2 and slope == pytest.approx(slopes[2:-2].mean())
     assert se == pytest.approx(math.sqrt(((winsorised - winsorised.mean()) ** 2).sum() / (8 * 7)))
     assert abs(slope - 1.0) < 0.1 < abs(np.mean(slopes) - 1.0)
-    assert validate._fit(x, seeds, 2) == pytest.approx((slope / 2, se / 2, 2))
+    assert validate.fit(x, seeds, 2) == pytest.approx((slope / 2, se / 2, 2))
 
 
 def test_far_out_cuts_keep_two_seeds_and_need_a_spread():
@@ -557,13 +603,13 @@ def test_far_out_cuts_keep_two_seeds_and_need_a_spread():
 
 def _gated(slopes, allowance, shift=0.0):
     """Whether the gate at ERROR_RATE fails one run whose per-seed slopes are ``slopes`` + ``shift`` (engine 0), fitted
-    by `_fit` over two ratios e apart."""
+    by `fit` over two ratios e apart."""
     return _fitted(np.asarray(slopes) + shift).failure(allowance, validate.ERROR_RATE) is not None
 
 
 def _fitted(slopes):
-    """The check of engine 0 fitted (`_fit`) to per-seed slopes ``slopes`` over two ratios e apart."""
-    slope, se, cut = validate._fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1)
+    """The check of engine 0 fitted (`fit`) to per-seed slopes ``slopes`` over two ratios e apart."""
+    slope, se, cut = validate.fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1)
     return Check("delta", "x", 0.0, slope, se, len(slopes), cut=cut)
 
 

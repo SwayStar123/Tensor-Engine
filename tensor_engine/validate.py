@@ -17,7 +17,7 @@ Conventions matching the engine's: the step is the mean loss's (over the batch a
 loss summed over the batch and positions (`Derivation.grad`, O(1) per output entry); base_eps is relative to the
 position-summed loss's gradient at the run's base seq (`BASE_EPS`, held as positions grow), so the step runs
 base_eps / seq; block tensors are averaged over layers.
-A slope and its standard error come from the seeds (`_fit`, far-out seeds trimmed); finite sizes bias slopes from
+A slope and its standard error come from the seeds (`fit`, far-out seeds trimmed); finite sizes bias slopes from
 the exponent, which the gate (`off`) admits as a stated allowance.
 """
 from __future__ import annotations
@@ -32,7 +32,7 @@ import torch
 import torch.nn.functional as F
 from scipy import stats
 
-from .assumptions import GradientScale
+from .assumptions import GradientScale, Stated
 from .bounds import LOWER, UPPER, Bound, bounds
 from .exponents import ONE, Mono
 from .init_law import InitLaw
@@ -116,7 +116,7 @@ FAR = 5.0
 
 
 def _cut(slopes) -> int:
-    """The seeds `_fit` trims from each end: the far-out ones (`FAR`) on the side with more, at least two kept."""
+    """The seeds `fit` trims from each end: the far-out ones (`FAR`) on the side with more, at least two kept."""
     med = np.median(slopes)
     scale = FAR * np.median(np.abs(slopes - med)) / 0.6745
     if scale == 0:
@@ -136,16 +136,32 @@ def _spread(seeds: int, cut: int) -> float:
 class Deviation:
     """A known deviation of a measured slope that no derived bound (`bounds`) allows: open on ``side`` in every run of
     its case or test (UPPER: below the exponent, LOWER: above), its closed side gated as a bound's, and seen (beyond the
-    allowance on its side) in at least one of those runs (`stale`). ``axis``: only along that axis."""
+    allowance on its side) in at least one of those runs (`stale`). ``axis``: only along that axis. ``rests_on``: only
+    in runs whose derivation states that assumption (`Check.stated`), the deviation being its failure.
+    Bounded, gated two-sided: ``offset`` (a known offset: within the allowance of engine + offset) or ``cap`` (its
+    magnitude: the open side gated at the exponent -/+ cap)."""
     quantity: str
     name: str
     side: str
     why: str
     axis: str | None = None
+    rests_on: Stated | None = None
+    offset: float | None = None
+    cap: float | None = None
 
     def __post_init__(self):
         if self.side not in (UPPER, LOWER):
             raise ValueError(f"deviation {self.quantity} {self.name}: side {self.side!r}, not {UPPER!r} or {LOWER!r}")
+        if self.offset is not None and self.cap is not None:
+            raise ValueError(f"deviation {self.quantity} {self.name}: an offset or a cap, not both")
+        if self.offset is not None and (self.offset == 0 or (self.offset < 0) != (self.side == UPPER)):
+            raise ValueError(f"deviation {self.quantity} {self.name}: offset {self.offset} not on its {self.side} side")
+        if self.cap is not None and self.cap <= 0:
+            raise ValueError(f"deviation {self.quantity} {self.name}: cap {self.cap} not positive")
+
+    @property
+    def bounded(self) -> bool:
+        return self.offset is not None or self.cap is not None
 
 
 @dataclass(frozen=True)
@@ -154,12 +170,13 @@ class Check:
     name: str            # tensor or parameter name
     engine: float        # the engine's exponent along the axis
     measured: float      # fitted log-log slope
-    se: float = math.nan            # its standard error over the seeds (`_fit`; NaN: fewer than two seeds)
+    se: float = math.nan            # its standard error over the seeds (`fit`; NaN: fewer than two seeds)
     seeds: int = 0
     bound: Bound | None = None      # the side on which the engine's exponent is only a bound (`bounds`)
     floor: float | None = None      # an upper bound's attained part's slope (`Bound.floor`): gated from below
     expected: Deviation | None = None
-    cut: int = 0                    # far-out seeds trimmed from each end (`_fit`)
+    cut: int = 0                    # far-out seeds trimmed from each end (`fit`)
+    stated: tuple[Stated, ...] = () # the assumptions of the derivation compared (`Derivation.stated`)
 
     @property
     def error(self) -> float:
@@ -167,12 +184,24 @@ class Check:
 
     @property
     def side(self) -> str | None:
-        """The one side the gate is open on: an explicit deviation's, else a derived bound's (None: two-sided)."""
-        return self.expected.side if self.expected else self.bound.side if self.bound else None
+        """The one side the gate is open on: an unbounded deviation's, else a derived bound's (None: two-sided)."""
+        if self.expected is not None:
+            return None if self.expected.bounded else self.expected.side
+        return self.bound.side if self.bound else None
+
+    def band(self, allowance: float) -> tuple[float, float]:
+        """The error's (low, high) at a finite-size ``allowance``, before the margin: shifted by a deviation's offset,
+        widened to its cap on its side, open on a one-sided gate's side."""
+        dev = self.expected
+        if dev is not None and dev.offset is not None:
+            return dev.offset - allowance, dev.offset + allowance
+        if dev is not None and dev.cap is not None:
+            return (-dev.cap, allowance) if dev.side == UPPER else (-allowance, dev.cap)
+        return (-math.inf if self.side == UPPER else -allowance, math.inf if self.side == LOWER else allowance)
 
     def margin(self, level: float, seeds: int | None = None) -> float:
         """k se at ``seeds`` (default: the check's, trimmed in the same proportion), k the Student-t quantile at
-        ``level`` with h - 1 degrees of freedom (h the seeds kept, `_fit`), one-sided for a bound or a deviation."""
+        ``level`` with h - 1 degrees of freedom (h the seeds kept, `fit`), one-sided for a bound or a deviation."""
         n = seeds or self.seeds
         if n < 2:
             raise ValueError(f"{self.quantity} {self.name}: fewer than two seeds give no standard error, so no gate")
@@ -184,6 +213,8 @@ class Check:
         """None if k se is within ``allowance`` (powered), else the seeds the power rule needs at this spread."""
         if not math.isfinite(self.se):
             raise ValueError(f"{self.quantity} {self.name}: no finite standard error, so no seed count")
+        if allowance <= 0:
+            raise ValueError(f"{self.quantity} {self.name}: allowance {allowance}: no seed count brings k se within it")
         if self.margin(level) <= allowance:
             return None
         return next(n for n in itertools.count(self.seeds + 1) if self.margin(level, n) <= allowance)
@@ -191,25 +222,32 @@ class Check:
     def failure(self, allowance: float, level: float) -> str | None:
         """Why the check fails at a finite-size ``allowance`` plus its margin (`margin`) on a closed side; None if it
         passes. A NaN slope fails; an upper bound's floor is gated from below the same way."""
-        side, margin = self.side, self.margin(level)       # fewer than two seeds raise: no gate
+        margin = self.margin(level)       # fewer than two seeds raise: no gate
         if math.isnan(self.error) or math.isnan(self.se):
             return f"{self}: NaN slope"
-        below, above = self.error < -(allowance + margin), self.error > allowance + margin
-        if (side != UPPER and below) or (side != LOWER and above):
+        low, high = self.band(allowance)
+        if self.error < low - margin or self.error > high + margin:
             return str(self)
-        if side == UPPER and self.floor is not None and self.measured < self.floor - allowance - margin:
+        if self.side == UPPER and self.floor is not None and self.measured < self.floor - allowance - margin:
             return f"{self}: below its attained floor {self.floor:+.2f}"
         return None
 
     def seen(self, allowance: float, level: float) -> bool:
         """Whether the check is powered at ``level`` (`seeds_needed`) and its point estimate beyond ``allowance`` on the
         open side: an underpowered run sees nothing."""
-        beyond = self.error < -allowance if self.side == UPPER else self.side == LOWER and self.error > allowance
+        side = self.expected.side if self.expected else None
+        beyond = self.error < -allowance if side == UPPER else side == LOWER and self.error > allowance
         return beyond and self.seeds_needed(allowance, level) is None
 
     def __str__(self) -> str:
-        side = f" ({self.side} bound)" if self.side else ""
         cut = f" ({2 * self.cut} of {self.seeds} seeds trimmed)" if self.cut else ""
+        dev, side = self.expected, ""
+        if dev is not None:
+            size = (f", offset {dev.offset:+.2f}" if dev.offset is not None
+                    else f", cap {dev.cap:.2f}" if dev.cap is not None else "")
+            side = f" ({dev.side} deviation{size})"
+        elif self.bound is not None:
+            side = f" ({self.bound.side} bound)" + (f" [`{self.bound.stated.name}`]" if self.bound.stated else "")
         return (f"{self.quantity:7s} {self.name:16s} engine {self.engine:+.2f} measured {self.measured:+.2f} "
                 f"se {self.se:.3f}{cut}{side}")
 
@@ -241,8 +279,9 @@ def fired(checks: Sequence[Check], allowance: float) -> list[str]:
 
 
 def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> list[Check]:
-    """New checks: ``checks`` with each `Deviation` that applies along ``axis`` attached; one naming no check raises (a
-    misspelt expectation), as does one on a derived bound's side (the derivation already allows it)."""
+    """New checks: ``checks`` with each `Deviation` that applies along ``axis`` (and to the check's derivation:
+    `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation), as does one on a derived bound's
+    side (the derivation already allows it)."""
     by_key = {(c.quantity, c.name): c for c in checks}
     for dev in deviations:
         if dev.axis not in (None, axis):
@@ -250,6 +289,8 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
         check = by_key.get((dev.quantity, dev.name))
         if check is None:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: no such check along {axis}")
+        if dev.rests_on is not None and dev.rests_on not in check.stated:
+            continue
         if check.bound is not None and check.bound.side == dev.side:
             raise ValueError(f"deviation {dev.quantity} {dev.name}: the derivation marks it ({check.bound.why})")
         by_key[dev.quantity, dev.name] = replace(check, expected=dev)
@@ -260,7 +301,7 @@ def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allo
     """The deviations seen (`Check.seen`, at each run's `gate` level) in none of ``runs`` (checks with the deviations
     attached, `expect`)."""
     seen = {c.expected for checks in runs for c in checks
-            if c.expected is not None and c.seen(allowance, ERROR_RATE / len(checks))}
+            if c.expected is not None and c.seen(allowance, ERROR_RATE / max(len(checks), 1))}
     return [dev for dev in deviations if dev not in seen]
 
 
@@ -537,7 +578,7 @@ def seed_mean(quantity: str, values) -> float:
     return float(np.mean(values)) ** (1 / _POWER.get(quantity, 1))
 
 
-def _fit(x, seeds, power: int) -> tuple[float, float, int]:
+def fit(x, seeds, power: int) -> tuple[float, float, int]:
     """Each seed's least-squares slope of log(value) / power over ``x`` (``seeds``: ratios x seeds; the seeds are paired
     across ratios, as `measure` draws them), their mean trimmed of the far-out seeds (`_cut`; none: the plain mean),
     Yuen's standard error (the Winsorised slopes' spread times `_spread`, h - 1 degrees of freedom: `Check.margin`), and
@@ -586,7 +627,7 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, exec
             raise ValueError(f"{quantity} {name}: unexpected zero RMS {ys} along {axis}")
         if any(y == 0 for v in seeds for y in v):
             raise ValueError(f"{quantity} {name}: a seed's RMS is zero, so it has no log-slope: {seeds} along {axis}")
-        slope, se, cut = _fit(x, seeds, _POWER.get(quantity, 1))
+        slope, se, cut = fit(x, seeds, _POWER.get(quantity, 1))
         if not math.isfinite(slope):
             raise ValueError(f"{quantity} {name}: non-finite slope from {ys} along {axis}")
         if quantity == "forward":
@@ -603,17 +644,17 @@ def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, exec
             m = None if r is None else rules[name].multiplier + r.grad
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
-        engine = _engine_slope(m, axis, ratios)
+        engine = engine_slope(m, axis, ratios)
         bound, floor = one_sided.get(key), None
         if bound is not None and bound.floor is not None:
-            floor = _engine_slope(bound.floor, axis, ratios)
+            floor = engine_slope(bound.floor, axis, ratios)
             if floor >= engine:
                 bound, floor = None, None       # its attained part leads over these ratios: two-sided here
-        checks.append(Check(quantity, name, engine, slope, se, len(seeds[0]), bound, floor, cut=cut))
+        checks.append(Check(quantity, name, engine, slope, se, len(seeds[0]), bound, floor, cut=cut, stated=d.stated))
     return checks
 
 
-def _engine_slope(m, axis, ratios) -> float:
+def engine_slope(m, axis, ratios) -> float:
     """The engine's slope over the measured range (an envelope's slope can vary along the axis)."""
     return float(np.polyfit(np.log(np.array(ratios, dtype=float)),
                             [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])

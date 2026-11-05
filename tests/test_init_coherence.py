@@ -8,7 +8,7 @@ import pytest
 
 from tensor_engine import SGD, Assumptions, Mono, derive_for
 from tensor_engine.parameterize import UnitInit
-from tensor_engine.validate import _engine_slope, fired, measure, off
+from tensor_engine.validate import conformance, engine_slope, fired, measure, off
 
 from tensor_engine.model_zoo.models import deep_transformer
 from .slope_checks import slope_check
@@ -43,9 +43,10 @@ def test_unit_gauge_coherent_forward_conforms_at_three_widths(build, target, bas
     graph = build()
     derivation = derive_for(graph, SGD)
     coherent = _forward_seeds(graph, derivation, base, base_depth, target)
-    engine = _engine_slope(derivation.forward[target], "width", RATIOS)
+    engine = engine_slope(derivation.forward[target], "width", RATIOS)
     assert engine == 0
-    assert off([slope_check("forward", target, engine, RATIOS, coherent)], UNIT_SIZES) == []
+    check = slope_check("forward", target, engine, RATIOS, coherent)
+    assert off([check], UNIT_SIZES) == []
 
     if target == "scores":
         clt = derive_for(graph, SGD, Assumptions(init_coherent=()))
@@ -53,11 +54,12 @@ def test_unit_gauge_coherent_forward_conforms_at_three_widths(build, target, bas
         # The readings' derived scores factors (`Derivation.factors`) differ by width^1/2; comparing paired slopes
         # avoids accepting a shared finite-width bias merely because it happens to have the convenient sign.
         gap = [[a / b for a, b in zip(c, o)] for c, o in zip(clt_seeds, coherent)]
-        engine_gap = (_engine_slope(clt.factors[target], "width", RATIOS)
-                      - _engine_slope(derivation.factors[target], "width", RATIOS))
-        checks = [slope_check("forward", "CLT over coherent", engine_gap, RATIOS, gap)]
-        assert off(checks, CLT_GAP_SIZES) == []
-        assert fired([slope_check("forward", "CLT over coherent", 0.0, RATIOS, gap)], CLT_GAP_SIZES)
+        engine_gap = (engine_slope(clt.factors[target], "width", RATIOS)
+                      - engine_slope(derivation.factors[target], "width", RATIOS))
+        assert off([slope_check("forward", "CLT over coherent", engine_gap, RATIOS, gap)], CLT_GAP_SIZES) == []
+        # no gap (the readings agree) fires, at the level of the run's two slope checks
+        refuted = slope_check("forward", "CLT over coherent", 0.0, RATIOS, gap)
+        assert str(refuted) in fired([check, refuted], CLT_GAP_SIZES)
 
 
 def test_the_unit_gauge_forward_gate_fires_on_a_shifted_init():
@@ -70,5 +72,6 @@ def test_the_unit_gauge_forward_gate_fires_on_a_shifted_init():
         return rules
 
     base = {"vocab": 32, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64, "ctx": 4}
-    shifted = _forward_seeds(graph, derivation, base, {}, "scores", edit)
-    assert fired([slope_check("forward", "scores", 0.0, RATIOS, shifted)], UNIT_SIZES)
+    checks = conformance(graph, SGD, "width", RATIOS, base, seeds=SEEDS, derivation=derivation, gauge=UnitInit(),
+                         edit_rules=edit)
+    assert any(f.startswith(f"forward {'scores':16s} ") for f in fired(checks, UNIT_SIZES))

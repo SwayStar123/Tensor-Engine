@@ -413,7 +413,7 @@ def test_forward_and_once_calls_inside_regimes_read_run_each_time():
 
 
 def test_the_unattained_gradients_memo_hits_equal_fresh_and_a_changed_key_misses(monkeypatch):
-    """`solve._unattained_gradients` is keyed on the graph, the assumptions object and the zero-init set."""
+    """`solve.unattained_gradients` is keyed on the graph, the assumptions object and the zero-init set."""
     graph, _ = tied_depth_stack_case()
     other_graph, _ = tied_depth_stack_case()
     assumptions = derive_for(graph, ADAM).assumptions
@@ -423,7 +423,7 @@ def test_the_unattained_gradients_memo_hits_equal_fresh_and_a_changed_key_misses
     monkeypatch.setattr(solve, "_unattained_gradients_of", lambda *args: computed.append(1) or real(*args))
 
     def unattained(graph=graph, a=assumptions, zero=frozenset({"embed"})):
-        return solve._unattained_gradients(graph, a, set(zero))
+        return solve.unattained_gradients(graph, a, set(zero))
 
     fresh = unattained()
     assert len({repr(unattained(zero=zero)) for zero in ({"embed"}, {"W_up"}, set())}) == 3 and len(computed) == 4

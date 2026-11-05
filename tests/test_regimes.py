@@ -21,7 +21,7 @@ from tensor_engine.primitives.base import Primitive
 from tensor_engine import rules
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
-from tensor_engine.validate import _engine_slope, fired, measure, off
+from tensor_engine.validate import engine_slope, fired, measure, off
 from tests.slope_checks import slope_check
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
@@ -430,9 +430,9 @@ def test_a_traced_unfused_width_scale_before_a_gelu_is_reported(scaled):
 
 def _weak(graph):
     from tensor_engine.assumptions import Assumptions
-    from tensor_engine.solve import _unattained_gradients, resolve_assumptions
+    from tensor_engine.solve import unattained_gradients, resolve_assumptions
     zero = {name for name, p in graph.params.items() if p.zero_init}
-    weak_params, weak_tensors = _unattained_gradients(graph, resolve_assumptions(graph, Assumptions()), zero)
+    weak_params, weak_tensors = unattained_gradients(graph, resolve_assumptions(graph, Assumptions()), zero)
     return weak_params, {t.name for t in weak_tensors}
 
 
@@ -513,7 +513,7 @@ def test_a_change_with_mixed_attained_and_unattained_contributions_keeps_the_att
     scales = {"W_a": ParamScales(-N, ONE), "W_b": ParamScales(-N, ONE), "W_out": ParamScales(-N, -N)}
 
     def verdict(weak):
-        monkeypatch.setattr(solve, "_unattained_gradients", lambda *args: (set(weak), set()))
+        monkeypatch.setattr(solve, "unattained_gradients", lambda *args: (set(weak), set()))
         d = evaluate(g, scales)
         (read,) = d.reads
         return d.forward["merged"], read.change_attained, d.regimes()[read]
@@ -531,7 +531,7 @@ def test_a_wholly_unattained_change_does_not_borrow_the_larger_unattained_term(m
     x = g.input("x", fixed)
     merged = g.add(g.linear(x, width, "W_a"), g.linear(x, width, "W_b"), "merged")
     g.loss(g.linear(g.act(merged, "tanh", "act"), fixed, "W_out"))
-    monkeypatch.setattr(solve, "_unattained_gradients", lambda *args: ({"W_a"}, set()))
+    monkeypatch.setattr(solve, "unattained_gradients", lambda *args: ({"W_a"}, set()))
     d = evaluate(g, {"W_a": ParamScales(-N, ONE), "W_b": ParamScales(-N, -N), "W_out": ParamScales(-N, -N)})
     (read,) = d.reads
     assert d.delta["merged"] == ONE and d.attained_delta["merged"] == -N
@@ -558,7 +558,7 @@ def _mhc_checks(optimizer, step, edit_rules=None):
     d = _mhc_derivation(optimizer)
     _, _, data, _ = measure(d.graph, optimizer, "depth", MHC_RATIOS, MHC_BASE, {"stream": 2}, batch=2, seq=4,
                             seeds=MHC_SEEDS, step=step, init_independent_of=(), derivation=d, edit_rules=edit_rules)
-    return d, [slope_check("trained", tensor, _engine_slope(d.trained(tensor), "depth", MHC_RATIOS), MHC_RATIOS,
+    return d, [slope_check("trained", tensor, engine_slope(d.trained(tensor), "depth", MHC_RATIOS), MHC_RATIOS,
                            [[max(f, c) for f, c in zip(data[r][("forward", tensor)], data[r][("delta", tensor)])]
                             for r in MHC_RATIOS]) for tensor in ("S_pre", "S_res")]
 
