@@ -89,7 +89,7 @@ def gauges(graph: Graph, optimizer, ignored: Iterable[str] = ()) -> list[Gauge]:
 class Rescalings:
     """The loss's exact rescalings of ``graph`` (`gauges`' span, fixed-radius manifolds aside: the derivation's LP does
     not see them), to test a move of each parameter by its scale (``moved``)."""
-    names: list
+    names: list[str | tuple[str, str]]     # the coordinates (`_sweep`): parameters, and multipliers as (FACTOR, op)
     reduced: list[list[Fraction]]
     projected_out: set[str]
     stream_forms: list[Form]

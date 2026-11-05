@@ -1296,11 +1296,13 @@ class OrderUnchecked(Exception):
 @dataclass
 class _Choices:
     """What `_order_choices` found: the rows fixing exchanges at their midpoint (``exchanges``, with the moves they
-    make, ``moved``) and automorphic ties at their symmetric point (``symmetric``), the statements, and the statements
-    each parameter's rule rests on (``by_param``)."""
+    make, ``moved``) and automorphic ties at their symmetric point (``symmetric``; each group's parameters and each
+    variable's lowest and highest value over the group's orders, ``symmetric_groups``, stated once solved), the
+    statements, and the statements each parameter's rule rests on (``by_param``)."""
     exchanges: list = field(default_factory=list)
     moved: dict = field(default_factory=dict)
     symmetric: list = field(default_factory=list)
+    symmetric_groups: list = field(default_factory=list)
     stated: list = field(default_factory=list)
     by_param: dict = field(default_factory=dict)
 
@@ -1309,17 +1311,29 @@ class _Choices:
         for name in params:
             self.by_param[name] = self.by_param.get(name, ()) + (statement,)
 
+    def merge(self, other: "_Choices") -> None:
+        self.exchanges += other.exchanges
+        self.moved.update(other.moved)
+        self.symmetric += other.symmetric
+        self.symmetric_groups += other.symmetric_groups
+        self.stated += other.stated
+        for name, items in other.by_param.items():
+            self.by_param[name] = self.by_param.get(name, ()) + items
+
 
 def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: list[Var], axes: list[str],
-                   values: dict[Var, dict[str, Fraction]], probe: Probe, levels: dict | None = None) -> _Choices:
+                   values: dict[Var, dict[str, Fraction]], probe: Probe, respects: Callable[[dict[str, str]], bool],
+                   held: set[str], levels: dict | None = None) -> _Choices:
     """Where the order within a depth of `Graph.canonical_classes` decides the solution ``values``: an op's variables
     below what they reach maximised first among the depth's (``probe``: the lexicographic maximum of the objectives with
     the given variables held, on one axis; without the desiderata if ``kept`` is False; `OrderUnchecked` where it
     cannot conclude). A tie class (its order a spelling) splits into the groups that trade. A group whose orders all
     differ by exact rescalings of the loss (`_is_exchange`) is fixed at the mean of their solutions, the exchange split
-    equally; else one the graph's automorphisms exchange (`Graph.automorphic`) at its symmetric point (equal rules);
+    equally; else one an automorphism of the graph exchanges (`Graph.automorphism`) that also ``respects`` what the
+    derivation reads beside the graph (the optimizer's data, given inits) at its symmetric point (equal rules);
     else, as where the read counts decide, the order is a selection, stated on the derivation and on each parameter's
-    rule. ``levels``: the depths to check (`_level_key` -> their trading groups, which are not searched again; None:
+    rule; ``held``: the parameters whose init is given (no symmetric point is stated on them). ``levels``: the depths
+    to check (`_level_key` -> their trading groups, which are not searched again; None:
     every depth, searched); each group checked is added to `_exchanged_levels`."""
     live = set(order)
     of_op = {id(op): [v for v in segment if v in live] for op, segment in segments}
@@ -1392,9 +1406,12 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
 
     def symmetric(group: list[Op]) -> list[tuple[Op, Op]] | None:
         """Pairs of the group the graph's automorphisms exchange, connecting all of it; None if they do not."""
-        pairs = [(a, b) for a, b in itertools.combinations(group, 2) if a.param is not None and b.param is not None
-                 and [v.kind for v in of_op[id(a)]] == [v.kind for v in of_op[id(b)]]
-                 and _automorphic(graph, a.param.name, b.param.name)]
+        def exchanges(a: Op, b: Op) -> bool:
+            if a.param is None or b.param is None or [v.kind for v in of_op[id(a)]] != [v.kind for v in of_op[id(b)]]:
+                return False
+            names = _automorphism(graph, a.param.name, b.param.name)
+            return names is not None and respects(names)
+        pairs = [(a, b) for a, b in itertools.combinations(group, 2) if exchanges(a, b)]
         linked = {id(group[0])}
         for _ in group:
             linked |= {id(x) for a, b in pairs for x in (a, b) if id(a) in linked or id(b) in linked}
@@ -1423,10 +1440,9 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
             why = f"the symmetric point of {named(group)}"
             found.symmetric += [row for a, b in pairs for u, w in zip(of_op[id(a)], of_op[id(b)])
                                 for row in ((Affine.var(u) - Affine.var(w), why), (Affine.var(w) - Affine.var(u), why))]
-            found.state(Stated(SYMMETRIC_POINT, f"{named(group)}: an automorphism of the graph exchanges them and no "
-                               "rescaling relates their orders' points; they take equal rules, the lexicographic "
-                               f"maximum over the points the automorphism fixes, not the {how}'s"),
-                        params(group))
+            spread = {v: tuple(Mono.from_dict({axis: pick(p[v][axis] for p in (values, *points)) for axis in axes})
+                               for pick in (min, max)) for op in group for v in of_op[id(op)]}
+            found.symmetric_groups.append((params(group), spread))
             return
         ranking = next(r for r, point in zip(ranked, points) if not _is_exchange(graph, point, values))
         found.state(Stated(ORDER_SELECTION, f"{named(group)}: the {how} orders them; maximised in the order "
@@ -1437,12 +1453,13 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
         found.state(Stated(ORDER_UNCHECKED, f"{named(ops)}: whether their order decides the rules is not checked "
                            f"({why})"), params(ops))
 
-    remembered = _exchanged_levels()
+    remembered, whole = _exchanged_levels(), found
     for level in graph.canonical_classes():
         key = _level_key(level)
         if levels is not None and key not in levels:
             continue
         ops = [op for tied in level for op in tied if of_op[id(op)]]
+        found, checked = _Choices(), set()      # the level's, kept only if all of it concludes
         try:
             lowered = below(ops) if levels is None and len(ops) > 1 else []
             if levels is None and not lowered:
@@ -1459,7 +1476,7 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
                     groups = trading(members, risen)
                 decided += members
                 for group in groups:
-                    remembered.setdefault(key, set()).add(tuple(op.output.name for op in group))
+                    checked.add(tuple(op.output.name for op in group))
                     if math.factorial(len(group)) - 1 > MAX_ORDERS:
                         unchecked(group, f"{len(group)} members trade: more orders than MAX_ORDERS = {MAX_ORDERS}")
                         continue
@@ -1469,21 +1486,54 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
             if late:
                 ranked = [late[:1] + [op for op in ops if op is not late[0]]]
                 fix(ops, ranked, solutions(ops, ranked), "read-count tie-break", structural=True)
-        except OrderUnchecked as error:
-            unchecked(ops, str(error))
-    return found
+        except OrderUnchecked as error:     # the whole level stays at the walk's point
+            found = _Choices()
+            unchecked(ops, f"{error}; the depth is left at the operand walk's point")
+        else:
+            remembered.setdefault(key, set()).update(checked)
+        whole.merge(found)
+    return whole
 
 
-def _automorphic(graph: Graph, a: str, b: str) -> bool:
-    """`Graph.automorphic` for the exchange of ``a`` and ``b``, once per `derive` call (`_solve_memo`; the entry keeps
-    the graph)."""
+def _automorphism(graph: Graph, a: str, b: str) -> dict[str, str] | None:
+    """`Graph.automorphism` exchanging ``a`` and ``b``, once per `derive` call (`_solve_memo`; the entry keeps the
+    graph)."""
     memo = _solve_memo.get()
     if memo is None:
-        return graph.automorphic({a: b, b: a})
-    known = memo.setdefault("automorphic", {})
+        return graph.automorphism({a: b, b: a})
+    known = memo.setdefault("automorphisms", {})
     if (id(graph), a, b) not in known:
-        known[id(graph), a, b] = graph, graph.automorphic({a: b, b: a})
+        known[id(graph), a, b] = graph, graph.automorphism({a: b, b: a})
     return known[id(graph), a, b][1]
+
+
+def _respects(graph: Graph, names: dict[str, str], assumptions: Assumptions, given: dict[str, dict]) -> bool:
+    """Whether renaming by ``names`` (`Graph.automorphism`) also maps what the derivation reads beside the graph onto
+    itself: every name-keyed entry of ``assumptions`` and of ``given`` (inits, pretrained parts, multipliers, by
+    name), and each parameter's optimizer data (`derive`'s optimizer: its transform, manifold and rule data)."""
+    def keyed(value) -> dict | None:
+        if isinstance(value, Propagation):
+            return dict(value.shares)
+        if isinstance(value, tuple) and value and all(isinstance(x, tuple) and len(x) == 2 and isinstance(x[0], str)
+                                                      for x in value):
+            return dict(value)
+        if isinstance(value, tuple) and all(isinstance(x, (str, Tensor)) for x in value):
+            return dict.fromkeys((x if isinstance(x, str) else x.name for x in value), True)
+        return None
+
+    tables = [t for t in (keyed(getattr(assumptions, f.name)) for f in fields(assumptions)) if t]
+    tables += [dict(t) for t in given.values()]
+    if any({names.get(k, k): v for k, v in table.items()} != table for table in tables):
+        return False
+    optimizer = (_solve_memo.get() or {}).get("optimizer")
+    if optimizer is None:
+        return True
+    geometry = param_geometry(graph)
+
+    def data(name: str) -> tuple:
+        p, g = graph.params[name], geometry[name]
+        return repr(optimizer.transform_for(p, g)), repr(optimizer.manifold_for(p, g)), repr(optimizer.rule_data_for(p, g))
+    return all(data(a) == data(b) for a, b in names.items() if a in graph.params)
 
 
 def _level_key(level: list[list[Op]]) -> tuple[str, ...]:
@@ -2262,6 +2312,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     `parameterize` refuses an optimizer whose step would change it)."""
     from .provenance import memoized     # cycle: provenance imports solve
     with _certifying():
+        _solve_memo.get()["optimizer"] = optimizer      # `_respects` reads its per-parameter data
         with memoized(dict(init or {})):
             derivation = _derive(graph, assumptions, init_independent_of, init)
             slices = parts.slices_of(graph)
@@ -2990,11 +3041,18 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     since = _Since()
     derivation = settle()
     levels = None if every_level else {key: set(groups) for key, groups in _exchanged_levels().items()}
-    choices = _order_choices(graph, segments, order, axes, values, probe, levels)
-    if choices.exchanges or choices.symmetric:      # solved again with them fixed: the first solves are superseded
-        before = {v: dict(values[v]) for v in order}
+    held = set(fixed) | set(zero)
+
+    def respects(names: dict[str, str]) -> bool:
+        return _respects(graph, names, assumptions, {"init": fixed, "zero": dict.fromkeys(zero, True), "grown": grown,
+                                                     "factors": pinned_factors or {}})
+    choices = _order_choices(graph, segments, order, axes, values, probe, respects, held, levels)
+
+    def resolved(extra: list, what: str) -> Derivation:
+        """Solved again with ``extra`` rows: the solves before are superseded."""
+        nonlocal rows, values
         since.keep((lambda c: False, lambda r: False))
-        rows = [*rows, *choices.exchanges, *choices.symmetric]
+        rows = [*rows, *extra]
         order[:] = ordered
         values = {v: {} for v in order}
         attained.clear()
@@ -3002,21 +3060,35 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         abandoned.clear()
         conflicts.clear()
         try:
-            derivation = settle()
+            return settle()
         except (Infeasible, Unbounded) as error:
-            fixed_at = "; ".join(s.statement for s in choices.stated if s.name in (EXCHANGE_MIDPOINT, SYMMETRIC_POINT))
-            raise DerivationError(f"the order choices fixed ({fixed_at}) leave no solution: "
-                                  f"{_reason(error)}") from error
-        if not choices.symmetric and not _is_exchange(graph, {v: values[v] for v in before}, before):
+            raise DerivationError(f"{what} leaves no solution: {_reason(error)}") from error
+
+    if choices.exchanges:
+        before = {v: dict(values[v]) for v in order}
+        derivation = resolved(choices.exchanges, f"fixing the exchanges at their midpoint ({choices.moved})")
+        if not _is_exchange(graph, {v: values[v] for v in before}, before):
             raise DerivationError(f"the exchanges' midpoint {choices.moved} is no exact rescaling of the order's point")
-        moved = {}
-        for v, m in choices.moved.items():
-            moved[v.owner] = Mono.from_dict({axis: m.get(axis) - before[v][axis] for axis in axes})
+        moved = {v.owner: Mono.from_dict({axis: m.get(axis) - before[v][axis] for axis in axes})
+                 for v, m in choices.moved.items()}
         if _rescalings(graph).moves_stream(moved):
             # the stream order and grown starts were decided before any exchange was known
             choices.state(Stated(EXCHANGE_MOVES_STREAM, f"{', '.join(sorted(moved))}: their exchange rescales a "
                                  "residual stream, whose ordering and grown starts were decided at the order's point"),
                           sorted(moved))
+    if choices.symmetric:
+        groups = "; ".join(", ".join(sorted(names)) for names, _ in choices.symmetric_groups)
+        derivation = resolved(choices.symmetric, f"the symmetric point of {groups}")
+        for names, spread in choices.symmetric_groups:
+            given = []
+            for name in sorted(names):
+                scales = [f"{kind} {Mono.from_dict(values[v])} (over the orders {spread[v][0]} to {spread[v][1]})"
+                          for kind, v in (("init", Var("sigma", name)), ("update", Var("mu", name))) if v in spread]
+                given.append(f"{name}: {', '.join(scales)}")
+            choices.state(Stated(SYMMETRIC_POINT, f"{', '.join(sorted(names))}: an automorphism of the graph (and of "
+                                 "what the derivation reads beside it) exchanges them, and no rescaling relates their "
+                                 "orders' points; they take equal rules, the lexicographic maximum over the points it "
+                                 f"fixes: {'; '.join(given)}"), [name for name in names if name not in held])
     derivation.stated += tuple(choices.stated)
     for name, items in choices.by_param.items():
         derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items

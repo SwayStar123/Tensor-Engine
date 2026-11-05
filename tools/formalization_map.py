@@ -354,7 +354,7 @@ ASSUMPTION_DISPOSITIONS = {
                         "picks between points no rescaling of the loss relates and no automorphism of the graph "
                         "exchanges (`solve._order_choices`); stated on each rule it decides"),
     "symmetric point": ("solver choice, structural — tied parameters an automorphism of the graph exchanges "
-                        "(`graph.Graph.automorphic`) but no rescaling relates take equal rules: the lexicographic "
+                        "(`graph.Graph.automorphism`) but no rescaling relates take equal rules: the lexicographic "
                         "maximum over "
                         "the points the automorphism fixes (`solve._order_choices`)"),
     "order choice unchecked": ("solver limit, not checked — whether an order within a depth decides the rules is not "

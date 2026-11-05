@@ -539,7 +539,7 @@ class Primitive:
 
     def exchangeable_inputs(self, op: Op) -> tuple[int, ...]:
         """Operand slots any permutation of which leaves the op, as its rules read it, unchanged
-        (`Graph.automorphic`)."""
+        (`Graph.automorphism`)."""
         return ()
 
     def multiplicative_inputs(self, op: Op) -> tuple[tuple[int, int], ...]:
