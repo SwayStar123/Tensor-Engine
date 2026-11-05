@@ -142,7 +142,7 @@ theorem ke_updateGains (fi fo : Exp) (how : String) (positions : Exp) (rank : Op
 theorem ke_propagationGain (fi fo : Exp) (s : Option Exp) : KE (propagationGain fi fo s) := by
   unfold propagationGain; ke_tac
 
-theorem ke_updateGainsPart (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) (part : String) :
+theorem ke_updateGainsPart (fi fo : Exp) (how : String) (positions : Exp) (rank : Option RankSetting) (part : String) :
     KE (updateGainsPart fi fo how positions rank part) := by
   have := ke_updateGains fi fo how positions rank
   unfold updateGainsPart
