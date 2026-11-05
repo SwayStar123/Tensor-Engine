@@ -72,75 +72,31 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
      (formal/TensorEngine/Rules/Values.lean:24) named like solve's 200, with stale "20" texts
      (ExamplesMore.lean:160, tests/rulecheck_differential_shared.py:1337).
 
-## Theory-fuzzer findings (2026-11-04, `results/fuzz/REPORT.md`)
+## Theory-fuzzer findings (2026-11-04)
 
-One entry per bug or missing precondition; IDs are the report's. Each: minimal case, then fix scope.
-
-Engine bugs:
-- **A2 position-table gradient.** Case: `input(pos, position_index)` -> `linear(zero_init)` -> add to the embedding ->
-  tied unembed; gradient measured seq^-1, engine seq^0. Fix: feed the row-share law (linear.py:508-517) into the
-  parameter-gradient scale read by rules.py:456-467 / linear.py:92, so SGD lr, Adam eps and Muon column change follow.
-- **A3 slow-memory lr without an iso-horizon family.** Case: `schedule(Identity(), TrainingScale(Mono(), ...))`; at
-  fixed mean force the exact lr is K^0 / B^1, the engine gives K^-1/2 / B^1/2 (SGD), B^0 (Adam). Fix: run
-  `_has_joint_scaling` in the slow and hybrid branches too (sde.py:621-630, as :593, :617 do); state in `ISO_HORIZON`
-  that it needs a family; refuse otherwise. Also unblocks the p11 claim (`tests/references.py`).
-- **A4 / B1 positivity attainment keys.** Case: `linear(width)` -> hardswish -> norm -> linear -> loss raises "0
-  matching positivity classifications". Also relu6, hardsigmoid, β-less / q-is-k delta_rule, zero-init shortconv
-  before a norm. Fix: slot-named roles and alias canonicalisation in `positivity.ATTAINS` / `ATTAINS_ENTRIES`, the
-  missing rows, a hardswish / relu6 lower-bound claim; make test_claims_positivity.py:547 enumerate the builders'
-  configuration space, not its fixture.
-- **A6 gain before a norm.** Case: `norm(gain(x, dims=()))`; zero gradient but an lr and weight decay, so decay
-  shrinks g until the norm's eps binds. Fix: apply the norm's scale invariance (norm.py:153-155) to a dimensionless
-  gain (no lr, no decay).
-- **A12 dead branch ending in a norm.** Case: an unread `norm(linear(x))` beside `loss(linear(x))` gives KeyError in
-  `solve._unattained_divisors` (solve.py:558). Fix: collect `ctx.divided` over the loss's ancestors only.
-
-Missing preconditions (rule should refuse or state):
-- **A1 HyperP full-rank gradient.** Case: `conformance_cases()['grouped']` under HYPERP, ratios (4, 8, 16): width^+0.5
-  drift. Fix: `Orthogonal(rank="full")` states `FULL_RANK_GRADIENT` (calculus.py:1343) and `Manifold.lr`
-  (calculus.py:2280) refuses without it; HyperP-family presets declare the rank.
-- **A5 displacement scale.** Case: optim "offset" quadratic (Δ ∝ D^-1/2), exact K^-2, engine K^-3/2. Fix: state Δ = Θ(1)
-  in `ISO_HORIZON` / `weak_force` (sde.py:628), or add a displacement exponent to `TrainingScale`.
-- **A7 experts axis at fixed tokens per step.** Case: `conformance_cases()['route']`, Adam, experts at N = 32, P = 32,
-  k = 2 (20% of members empty). Fix: `BALANCED_EXPOSURE` (route.py) states P·k/N ≳ 1.
-- **A8 binding clip.** Case: optim chain `sgd_clipped`, residual −0.75 along B. Fix: `UPDATE_CLIPPING`
-  (update_norms.py:191) takes a base RMS / d and refuses where the clip binds on a non-normalised inner.
-- **A13 early SGD steps at init gradient scale.** Case: seed 1 of `results/fuzz/arch2` under SGD, `W4` delta X ≈ −0.6
-  at widths 4..64, unchanged with a fixed batch, gone under `gradient_scale="init"`. The default TRAINING scale
-  (assumptions.py:735) sizes SGD's lr from the LLN gradient; "sgd sized by its largest gradient" (calculus.py:654)
-  states only the opposite case. Fix: state the early-step regime (or derive the onset of alignment) for SGD.
-- **A9 `mean_noise_ratio` reading.** Case: optim "input reading": absolute reading gives −2, base-relative −3/2,
-  near the crossover −1.86. Fix: document the reading (sde.py:237-257) and state the log relaxation factor outside
-  `regime_change`.
-
-Validator / diagnostics bugs (no shipped coefficient changes):
-- **V1 dropout masks: fixed** (`validate.measure` / `measure_first_step` restore the pre-forward RNG state;
-  tests/test_validate_dropout.py). Open: a dropout conformance case.
-- **V2 masked zeros.** Case: keymask -> softmax along seq: forward −0.51 vs engine 0. Fix: `_rms` over visible keys
-  (validate.py:319).
-- **V3 TP feature_reduce.** Case: mean gives 0 (measured −0.41…−0.51), sum gives −1 (measured −0.48). Fix:
-  feature_reduce.py:193-194 adds the count factor and the zero-mean fluctuation.
-- **V4 onset step 1.** Case: 1-layer transformer, TP `delta scores0/probs0` n^-1/2 vs onset r^0 at step 1. Fix:
-  onset.py:393 reads the grown, not the propagated, Δq.
-- **V5 Muon rank assumption.** Case: 188 Muon `update` rows, TP smaller by r^-1/2. Fix: `tp/compare.py:224` checks that
-  the rank assumptions of the engine derivation and the TP limit match; `tp_check` stops deriving at rank "full".
-
-Open:
-- **(a) False-alarm rate on random graphs.** Measured on TP-agree width rows: 20/41 runs fire (CP [0.33, 0.65]), not
-  at the stated level. Causes: finite-size bias at fuzz base widths 2–16 (fires 27 → 17 at 4× widths; Adam / Muon
-  mostly vanish) and A13 for SGD. Missing: the rate at base widths matched to the calibration set (32–64), SGD rows out
-  of the null until A13 is resolved, and TP at settings fine enough that its step-0 rows agree.
-- **(b) Seq-axis calibration.** No conformance case declares a sequence axis; on four seq graphs param / delta sit at
-  ≈ −½ and grad at ≈ +¼ (incoherent position sums of random-target data at init). Missing: seq conformance cases whose
-  data makes position sums coherent (or a stated init-scale reading along seq), then a per-axis band.
-- **(d) Common random numbers.** Sharing every seed's data across widths cuts the per-seed slope SD ~8%; needs
-  `validate.measure` to draw data from a width-independent generator.
-- **(c) Theory gaps.** Q1: fixed-filter sign / polar batch rule (A10; measured Lion B^+0.48, K^-0.57, Muon B^+0.51,
-  K^-0.56; engine Undetermined). Q2: depth read with a zero-init query (A11; Δu ∝ L^+0.8…1.0; engine reads the read's
-  scale as Θ(1)); the α = 1 stream delta decay along depth (−0.35…−0.5, listed in test_transformer_depth).
-  Statements: `results/fuzz/REPORT.md`.
-- **Fuzzer power.** Held-out resolved 0.941, sweep 0.70; ±¼ recovered 153/171. Below ¼ untested. 143 of ~660 shrinks
-  ran.
+IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-up PR's scope.
+- **Engine bugs:**
+  - A2: feed the row-share law into the parameter-gradient scale (position tables).
+  - A3: run `_has_joint_scaling` in sde.py's slow / hybrid branches.
+  - A4 / B1: positivity attainment keys by slot, the missing rows, and a configuration-space coverage test.
+  - A6: scale invariance for a dimensionless gain before a norm.
+  - A12: divisors restricted to the loss's ancestors.
+- **Missing preconditions:**
+  - A1: HyperP-family flat steps state `FULL_RANK_GRADIENT`.
+  - A5: the displacement scale in `TrainingScale` or `ISO_HORIZON`.
+  - A7: P·k/N ≳ 1 in `BALANCED_EXPOSURE`.
+  - A8: refuse a binding clip.
+  - A9: document `mean_noise_ratio`.
+  - A13: the training-gradient reading in the affected rules' `assumes`.
+- **Validator / diagnostics:** V2 RMS over visible keys; V3 TP feature_reduce; V4 onset step 1; V5 the rank check in
+  `tp.compare`.
+- **Fuzzer:**
+  - the random-graph false-alarm rate at base widths matched to calibration, with the A13 structure out of the null;
+  - a seq-axis calibration set;
+  - full common random numbers in `validate.measure`;
+  - the unshrunk tail, and the unattributed SGD fires (seeds 8, 11, parts of 1 and 25), plus C1 / C2.
+- **Theory:** Q1 (fixed-filter sign / polar batch rule), Q2 (zero-init depth read), and the α = 1 stream `delta` decay
+  along depth.
 
 ## P0 — generality and verification (in progress)
 

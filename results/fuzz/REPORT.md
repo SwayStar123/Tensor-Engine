@@ -21,10 +21,8 @@ It validates and is never an input: nothing here feeds an engine constant or exp
 fixed. The one fix here is to validation code: `validate.measure` / `measure_first_step` redrew dropout masks after
 the step (V1).
 
-Raw outputs are gitignored under `results/fuzz/`. Committed with this report:
-- `arch/summary_v1_shrinks.txt`: the first sweep at the old gate;
-- `arch2/summary.txt`: the re-sweep at the current gate, with findings at the coarse key, per-seed clusters and every
-  7-key group with its shrink.
+Generated outputs (sweep records, summaries, power and calibration JSON) are gitignored under `results/fuzz/`. This
+report is the only committed result: the minimal cases needed for each finding are written into it.
 
 Reproduce with:
 - `python -m experiments.fuzz.run run --seeds 0:40 --optimizers sgd,adam,muon,lion --out DIR`, then `summarize`;
@@ -35,8 +33,17 @@ Reproduce with:
 
 **Architecture sweep** (`arch2`, current gate): 40 recipe seeds × SGD/Adam/Muon/Lion, along width (33 runs per
 optimizer), depth (24) and seq (8).
-- All 42 primitive kinds (`KINDS`) and every activation in `ACTIVATIONS` are covered. Both are asserted by set equality
-  on the built ops.
+- **Construction coverage:** all 42 primitive kinds (`KINDS`) and every activation in `ACTIVATIONS` occur in built
+  recipes, asserted by set equality.
+- **Measured coverage:** kinds occurring in at least one recipe that derived and was measured under that optimizer.
+  It is the same for SGD, Adam, Muon and Lion:
+
+  | Axis | Measured | Missing |
+  |---|---|---|
+  | any | 41/42 | `spatial_transform` |
+  | width | 41/42 | `spatial_transform` |
+  | depth | 40/42 | `lerp`, `spatial_transform` |
+  | seq | 33/42 | `hyper_residual`, `lerp`, `position_reduce`, `score_bias`, `sink_softmax`, `spatial_pool`, `spatial_transform`, `stop_gradient`, `unfold` |
 - 33 of 40 recipes derive under all four optimizers. The 7 others are refused loudly (B1).
 - Verdicts:
 
@@ -49,7 +56,8 @@ optimizer), depth (24) and seq (8).
   measured before the master merge, then re-judged at the current band.
 - 631 fine mismatch groups merge into 24 findings at the coarse key (quantity, sign, axis). The 143 most frequent fine
   groups were shrunk, stopped by budget; the single-occurrence tail is listed unshrunk.
-- Every finding is triaged below or attributed to a cause listed below (finite-size bias, A13, A11, seq).
+- Every finding is triaged below or attributed to a stated cause: finite-size bias, A13, A11 or seq. The SGD fires on
+  seeds 8, 11 and parts of 1 and 25 stay unattributed.
 
 **TP limit (width only):** run where a limit rule exists. Lion and `score_bias` have none, and attention-heavy recipes
 are capped at 120 s per run.
@@ -76,10 +84,9 @@ are capped at 120 s per run.
 - Per seed, the least-squares log-log slope over ratios 1, 2, 4, 8, 16 minus the engine's slope, paired within the
   seed. One model and batch are drawn per seed and ratio.
 - The seed mean is judged with a Student-t interval.
-- Finite-size bias is handled by the 16× span rather than by a bias model. Plain least squares was chosen over
-  size-weighted fits, a 3-point tail fit, Richardson extrapolation (the previous statistic) and fitted 1/n or 1/√n
-  terms. The comparison ran on the calibration half only, as a scratch script that is not shipped, so its band values
-  are not reproducible from the branch.
+- Finite-size bias is handled by the 16× span rather than by a bias model.
+- The estimator was chosen among alternatives (size-weighted, tail, Richardson, fitted 1/n terms) in an unshipped
+  scratch comparison. No claim is made about which data that choice saw.
 
 **Adaptive seeds.**
 - Looks at 8, 16 and 24 seeds. A run stops at the first look with no unresolved quantity.
@@ -96,8 +103,9 @@ are capped at 120 s per run.
   primitives' conformance cases (11 kinds), with documented `expected` deviations removed and no run excluded.
 - **Seeds:** 0–23.
 - **Statistic:** the sequential `excess`.
-- **Quantile:** the empirical 95% quantile, i.e. the 24th of 25 excesses: just above 0.19
-  (feature_softmax/experts/muon), rounded up to 0.20. The slow test re-selects it exactly at head.
+- **Quantile:** the 24th of 25 excesses, i.e. the largest after dropping the single largest run: just above 0.19
+  (feature_softmax/experts/muon), rounded up to 0.20. With 25 runs this is not a principled 5% level. The slow test
+  re-selects it exactly at head.
 - **Why it moved:** the same estimator gave 0.19 before the master merge brought engine changes (claims/positivity,
   depth_stack, stream). That run's excess moved from 0.184 to just above 0.19, so the band was re-selected at head.
 - **The run above it:** grouped/width/HyperP at 0.361, finding A1.
@@ -107,23 +115,41 @@ are capped at 120 s per run.
 - 0.15 was the same quantile with it kept, at the old Richardson statistic, 12 seeds and ratios to 8.
 - 0.19, then 0.20 after the master merge, are the current estimator's.
 
-**Error rates.** These are on conformance cases; the random-graph rate is in the next subsection.
+**Error rates.**
+- These are on conformance cases. The random-graph rate, 20/41 runs firing, is in the next subsection.
+- The held-out half is no longer untouched: it was evaluated at bands 0.19 and 0.20, and its fire was triaged (A7).
+- Runs within a kind are correlated, so the kind-level rate is the honest one.
 
 | Measure | Result |
 |---|---|
 | Calibration half | 1/25 runs fire (A1) |
-| Held-out half, fresh seeds 24+, runs | 0/22 fire, CP [0, 0.154] |
-| Held-out half, kinds | 0/10, CP [0, 0.308] |
+| Held-out half, kinds (correlated runs merged) | 0/10, CP [0, 0.308] |
+| Held-out half, runs, band 0.20 | 0/22, CP [0, 0.154] |
+| Held-out half, runs, band 0.19 | 1/22, CP [0.001, 0.228] |
 | Held-out resolved fraction | 0.941 (1012 agree, 64 unresolved, 21 unobservable) |
 
 At band 0.19 (before the merge) the one held-out fire was route/experts/muon `delta gate`, X −0.21 ± 0.02: finding A7.
 
-**Power** (recovered = a fire at the mutant's footprint):
+**Power.**
+- **Scope:** width only; three zoo graphs (an mlp, a GLU transformer, a deep transformer); SGD, Adam and Muon (no Lion).
+  The two transformers are measured at `gradient_scale="init"`.
+- **Definitions:** recovered is a fire at the mutant's footprint. At-op is a fire on the mutated op's own output,
+  parameter or (for backward) inputs.
 
-| Planted offset | Recovered / observable | CI |
+| Planted offset | Recovered / observable | At-op / observable |
 |---|---|---|
-| ±1/2 | 168/171 | [0.950, 0.996] |
-| ±1/4 | 153/171 | [0.839, 0.936] |
+| ±1/2 | 168/171 [0.950, 0.996] | 162/171 [0.902, 0.976] |
+| ±1/4 | 153/171 [0.839, 0.936] | 149/171 [0.812, 0.918] |
+
+- Per config at ±1/4:
+
+  | Config | Recovered | At-op |
+  |---|---|---|
+  | mlp | 54/54 | 51/54 |
+  | transformer_glu | 90/105 | 89/105 |
+  | deep_transformer | 9/12 | 9/12 |
+
+- At-op can include a fire that also occurs without the mutant, so it is not a strict localisation rate.
 
 - At both offsets 21 mutants are refused by the engine and 6 are absorbed exactly.
 - Of the misses (3 at ±1/2, 18 at ±1/4), 3 and 15 fired elsewhere but not at the footprint. They are mostly
@@ -143,21 +169,24 @@ At band 0.19 (before the merge) the one held-out fire was route/experts/muon `de
 | Runs | 20/41 | [0.33, 0.65] |
 | Rows | 105/3423 | [0.025, 0.037] |
 
-At 33 seeds and band 0.19 it was 12/31 runs and 54/2219 rows; 51 of those 54 rows were negative `delta` rows. They
-have two causes.
+Excluding only the structure A13 selects (a derived criterion: SGD parameters with `grad_init < grad_peak`, and the
+tensors their updates attain) leaves **16/41** runs (CP [0.24, 0.55]) and 86/3282 rows. That is an upper bound on what
+A13 explains: the narrower "shifted" reading leaves 20/41.
 
-- **Finite-size bias at the fuzz's base widths** (2–16, batch 2, against 32–64 in the calibration set):
-  - 48/54 fired rows decay toward the engine across the ratios;
-  - re-measured at ratios 4–64, TP-agree fires fall from 27 to 17;
-  - Adam and Muon fires mostly vanish (seed 11 Adam 4 → 0, seed 22 Muon 8 → 3).
-- **SGD's gradient scale (A13):** SGD fires persist at 4× widths (X ≈ −0.6).
-  - A fixed batch (TP's data law) leaves them unchanged (4 → 4, 6 → 6).
-  - The engine's own init-gradient-scale derivation removes them (4 → 0, 6 → 1).
-  - TP's step-0 rows on these graphs also read the init gradient as r^-1/2, so their step-1 "agree" is not a clean
-    null.
+The remaining fires have three causes:
+- **Finite-size bias** at the fuzz's base widths (2–16, batch 2, against 32–64 in the calibration set). This covers most
+  Adam (9/16 runs) and Muon (6/16) fires:
+  - at 33 seeds, 48 of 54 fired rows decayed toward the engine across the ratios;
+  - re-measured at ratios 4–64, the fires fell from 27 to 17 (seed 11 Adam 4 → 0, seed 22 Muon 8 → 3).
+- **A13**, on SGD only. A fixed batch leaves its fires unchanged; the engine's own `gradient_scale="init"` removes them.
+- **Not attributed:** SGD fires on seeds 8, 11 and parts of 1 and 25 persist under `gradient_scale="init"`. They are not
+  A13 and are unclassified.
 
-**Missing piece** (todo): the rate on random graphs at base widths matched to the calibration set, with SGD rows
-excluded from the null until A13 is resolved.
+TP's step-0 rows on the A13 graphs read the init gradient as r^-1/2, so on those graphs TP's step-1 "agree" is not a
+clean null.
+
+**Missing piece** (todo): the rate at base widths matched to the calibration set, with the A13 structure out of the
+null.
 
 ### Seq axis: not calibrated
 
@@ -177,6 +206,8 @@ excluded from the null until A13 is resolved.
 - **SD inflation:** 1.55, selected on calibration data.
 - **Held-out:** FPR 0/96 comparisons, CP [0, 0.038]; CI coverage 191/192.
 - **Sweeps:** Holm at 0.05.
+- **Scope of the null:** the band and the SD inflation come only from heavy-ball SGD's closed form. The Adam / Lion /
+  Muon verdicts, including A10 and the measured powers behind Q1, therefore rest on an uncalibrated null.
 - **Power:**
 
   | Optimizer | 0.05 | 0.1 | 0.2 | 0.5 |
@@ -205,7 +236,7 @@ Class: **bug** = engine bug (follow-up PR); **pre** = missing precondition (the 
 | A10 | gap | Fixed-memory Lion and Muon are Undetermined in the engine, but measure the clean (B/D)^1/2 that fixed-β Adam derives. Lion: B^+0.48, K^-0.57. Muon (μ = 0.5): B^+0.51, K^-0.56. | optim named cases | No stationary response for sign / polar after a fixed filter (calculus.py:938-972, sde.py:612-615) | Batch / duration transfer for default (fixed-memory) Muon and for Lion. **Q1.** |
 | A11 | gap | AttnRes: with a zero-init query the read's change grows with depth: `ln` +0.8…+1.3, W +0.77…+1.24 (48 seeds, all four 12-seed blocks agree). Matches the open AttnRes deviation (findings 2026-10-11). | depth_stack + zero-init depth_read + concat (seed 9) | The read starts as a mean of uncorrelated sources, scale L^-1/2. The engine reads its trained scale as Θ(1). | Attention-residual / depth-read stacks. **Q2.** |
 | A12 | bug | Dead branch ending in a norm: KeyError in `solve._unattained_divisors`. | an unread `norm(linear(x))` next to `loss(linear(x))` | `ctx.divided` is collected over dead ops, and solve.py:558 reads `d.params[owner]` | Unused heads with a norm (MTP, pooler, projection + l2) on the library path |
-| A13 | pre | Under SGD the default (training) gradient scale sizes the lr from the LLN gradient. In the first steps the gradient is still CLT-scale, so early `delta` sits n^-1/2 below the maximal update (X ≈ −0.6; persists at 4× widths and with a fixed batch; removed by `gradient_scale="init"`). | seed 1 recipe (`arch2/summary.txt`), `W4` delta | `Assumptions.gradient_scale` defaults to TRAINING (assumptions.py:735); "sgd sized by its largest gradient" (calculus.py:654) states only the opposite direction, so no stated assumption covers early SGD steps. | Early-training SGD on any graph; the random-graph null |
+| A13 | pre | Under a gradient-linear step (SGD; not Adam, Muon or Lion), the lr is sized from the training-scale gradient (`grad_peak`). For a parameter whose gradient is a width contraction of factors that are independent at init (CLT at init, LLN once training aligns them), the engine's own `grad_init` is n^-1/2 lower. Until training correlates the sum, that parameter's update sits n^-1/2 below the maximal update: W_gate / gate X −0.62 ± 0.26 (d = 32), −0.54 ± 0.14 (d = 64); −0.1 under `gradient_scale="init"`; Adam agrees; a plain MLP agrees everywhere. Scope is derived: exactly the parameters with `grad_init < grad_peak` under a gradient-linear step. Not early SGD in general. | `tokens → W_gate(vocab → n) → sigmoid → mix(·, v) → W_out → loss`, with v a dense input of dims (n, m~width). Embedding and value projection are not needed; sigmoid and W_out are (without them other deviations appear, candidates C1 / C2). | The training reading is global (`Assumptions.gradient_scale`, assumptions.py:735) and enters through `gradient_coherence` (rulelang/vocabulary.py:93-95; mix.py:119-122), `grad_peak` (solve.py:254-266, 1776-1787) and SGD's lr (calculus.py:2145-2150). W_gate's `assumes` lists "coefficient-gradient independence" (assumptions.py:274) and "sgd sized by its largest gradient" (calculus.py:654, the opposite direction only). No affected rule states that its lr rests on the training reading. | SGD on gated mixes / coefficient weights (mix, hyper_residual) before training aligns them |
 
 B1. Refusal families:
 - **`act_bounded_forward`:** hardswish, relu6.
@@ -219,6 +250,11 @@ B1. Refusal families:
 All trigger only with a divisor (norm) downstream. One root cause (A4). This blocks MobileNetV2/V3, EfficientNet-lite,
 hardsigmoid SE gates, DeltaNet with β = 1 plus an output norm, shared-QK linear attention, and zero-init shortconv. The
 hardswish / relu6 lower bound is a small missing claim.
+
+Unclassified candidates found while shrinking A13 (not triaged; reproduce with the A13 case, d = 32):
+- **C1:** without the sigmoid, every `delta` fires under both gradient scales (W_out −1.36 under SGD, −0.86 at init).
+- **C2:** with the loss directly on the mix (no W_out), the grad and param rows fail under both scales: W_gate grad,
+  engine +0.5, measured 0.
 
 ### Validation and diagnostics (no shipped coefficient changes)
 
@@ -290,11 +326,11 @@ Already closed-form (follow-ups, not questions):
    in HyperP-family presets.
 5. **A6.** Apply scale invariance to dimensionless gains before a norm (zero gradient, so no lr / wd).
 6. **A12.** Restrict divisors to the loss's ancestors.
-7. **V2 (validate).** RMS over visible keys; add a dropout conformance case (V1 is fixed here).
-10. **A13.** State (or derive) the early-step gradient scale for SGD; until then exclude SGD from the random-graph null.
-8. **V3, V4, V5 (tp / onset).** The feature_reduce limit; onset's grown vs propagated change; rank-assumption check
-   in compare.
-9. **A7, A8.** State P·k/N ≳ 1 on the experts axis; take a base RMS / d input and refuse where the clip binds.
+7. **A13.** Put the training-gradient reading in the affected rules' `assumes`.
+8. **A7, A8.** State P·k/N ≳ 1 on the experts axis; take a base RMS / d input and refuse where the clip binds.
+9. **V2 (validate).** RMS over visible keys. V1 is fixed here, with a dropout conformance case.
+10. **V3, V4, V5 (tp / onset).** The feature_reduce limit; onset's grown vs propagated change; the rank-assumption
+    check in compare.
 
 ## Arch2 findings not listed above
 
@@ -302,7 +338,7 @@ Already closed-form (follow-ups, not questions):
   27, 34. Every minimal recipe is a depth_stack with a zero-init depth_read, which is A11 (Q2).
 - **('delta', −, width) ×1245:** 26 seeds, all four optimizers.
   - For Adam, Muon and Lion it is finite-size bias at the fuzz's base widths (see the random-graph rate above).
-  - For SGD it is A13.
+  - For SGD, partly A13 (the derived structure above) and partly unattributed.
   - The readout cases are the documented "head approaches its limit from below" (V7).
 - **seq groups:** the uncalibrated seq systematic (incoherent position sums at init), plus A2 and V2 inside them.
 - **('delta', −, depth) ×76:** seeds 0, 6, 11, 14, 21, 35, X −0.35…−0.5, with and without dropout.
