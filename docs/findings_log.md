@@ -14,7 +14,7 @@ initialization, optimizer and exponents do not determine (gpt-6-pro P18, Theorem
 tie with z² = 1 + βu has RMS² = A + B + 2C + (B + C)βu − Cβ²u²/4 + Cβ³u³/8 − 5Cβ⁴u⁴/64 + …: it departs from a pure
 power only through the correlation C, which is free, so a truncation's bias on the leading term has no derived sign.
 
-## 2026-11-06 — Gate 1a.1 reads mixed rows to third order; seeing a −0.3 decay costs 214 to 2013 seeds
+## 2026-11-06 — Gate 1a.1 reads mixed rows to third order; seeing a −0.3 decay costs 214 to 1912 seeds
 
 Gate 1a.1 fits a mixed row's RMS² as a series in u to the highest order the widths identify (third at 128–2048).
 Simulated (0.5% noise): second order alone false-failed correct mixes from slope −0.1, worse with seeds (0.97 at 30);
@@ -22,8 +22,8 @@ third order is calibrated to slope −0.13 on equal ties and −0.31 on decaying
 is caught by the lack-of-fit F alone (1 df): n^−0.3 is detected 0.56 at 3 seeds, and llama's real engine arm with
 lr ∝ width^−0.3 passed at 10 seeds. Powering that F to 0.95 against n^−0.3 at the family's level (1.2·10⁻⁴ over 4
 fits and 204 conformance checks) asks llama 214 seeds (107 even at 0.025 per test; binding row: the engine logits'
-change); DeepSeek's pilot (Engine and μP) asks ≥ 2013 (the engine mix_5 change's law nearly absorbs the decay: |e|²
-6·10⁻⁵ against noise 5.6·10⁻³). Pilot plug-ins make a count uncertain by about ×0.5–2. Llama passes
+change); DeepSeek's pilot (Engine and μP) asks ≥ 1912 (the engine mix_5 change's law nearly absorbs the decay: |e|²
+6.3·10⁻⁵ against noise 5.6·10⁻³). Pilot plug-ins make a count uncertain by about ×0.5–2. Llama passes
 its CPU check at 214 seeds (every change row's F ≤ 0.59 against 14.9; conformance at 15, none failing).
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict

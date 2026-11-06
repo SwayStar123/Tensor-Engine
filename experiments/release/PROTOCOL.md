@@ -394,7 +394,7 @@ GPU-hours use the assumed MFU (Compute) until Stage 1b replaces it; wall times a
    dominated (compile, engine trace): budget ≤ 1 h per element apart from the coordinate chains (two coord runs each,
    change log 2026-11-04; each run's derivations and crossover probes on the node's CPU, measured on a 4-CPU box:
    Llama ≈ 5 s, DeepSeek ≈ 55 min, of which the SP arm's unsettled derivation ≈ 51 min, change log 2026-11-05;
-   the derived seed counts (CPU pilots: Llama 214, DeepSeek ≥ 2013): change log 2026-11-06, decay),
+   the derived seed counts (CPU pilots: Llama 214, DeepSeek ≥ 1912): change log 2026-11-06, decay),
    ≤ 140 GPU-h).
 
    ```bash
@@ -678,10 +678,10 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   t-test may fire too, so this bounds detection from below). Cause: a mixed row's slow decay is caught by the F alone
   (n^−0.3: 0.56 at 3 seeds), and llama's real engine arm with lr ∝ width^−0.3 passed at 10 seeds. A law curve not
   positive, or a decay the law absorbs, supports no count. CPU pilots at 128–2048 (labelled, never the gate's count):
-  Llama 214 (binding: the engine logits' change; its CPU check passes at 214), conformance 15; DeepSeek ≥ 2013 (Engine
+  Llama 214 (binding: the engine logits' change; its CPU check passes at 214), conformance 15; DeepSeek ≥ 1912 (Engine
   and μP only, no conformance, so a looser level: SP's derivation exceeds 15 GB; binding: the engine mix_5 change,
-  whose third-order law nearly absorbs the decay, |e|² = 6·10⁻⁵ against a per-seed noise 5.6·10⁻³). The 3-seed pilot
+  whose third-order law nearly absorbs the decay, |e|² = 6.3·10⁻⁵ against a per-seed noise 5.6·10⁻³). The 3-seed pilot
   plugs in its noise (10 df) and law, so a count is uncertain by about ×0.5–2. JUPITER impact: a gate run is seeds ×
   5 widths × 3 arms measurements (≈ 2.3 s each for Llama, ≈ 9.4 s for DeepSeek on 4 CPUs; GPU time not measured):
-  Llama 3210, DeepSeek ≈ 30 000. coord.py keeps no partial result, so a gate run past the 12 h job limit never
+  Llama 3210, DeepSeek ≈ 29 000. coord.py keeps no partial result, so a gate run past the 12 h job limit never
   finishes on requeue (open).
