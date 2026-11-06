@@ -80,9 +80,9 @@ shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
-(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1) (proved, C and
-rho < 1 n-free: claims.SINKHORN_COLUMN_SENSITIVITY), exactly zero only at `eps = 0`, and the engine keeps the gradient
-scale as the bound unless the iteration growth is declared
+(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1) (proved in ℓ1
+over the logits, C n-free: claims.SINKHORN_COLUMN_SENSITIVITY), exactly zero only at `eps = 0`, and the engine keeps
+the gradient scale as the bound unless the iteration growth is declared
 ([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed

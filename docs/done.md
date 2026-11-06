@@ -1,7 +1,7 @@
 # Done
 - **Sinkhorn's column sensitivity proved (task 83, 2026-11-06).** gpt-6-pro's p19, in Lean on `Ops.sinkhorn`: the
-  column sums' logit derivative is ≤ ε C ρ^(K−1) with C and ρ < 1 independent of n and K. claims.SINKHORN_COLUMN_SENSITIVITY
-  closes the copy rule's open hypothesis (bounded logits remain stated).
+  column sums' logit gradient is ≤ ε C ρ^(K−1) in ℓ1, C and ρ < 1 independent of n and K.
+  claims.SINKHORN_COLUMN_SENSITIVITY closes the copy rule's fixed-count hypothesis (bounded logits remain stated).
 - **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
   or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails
   (`tests/test_generality_audit_*.py`) for every reproducible rank 1–2 item.

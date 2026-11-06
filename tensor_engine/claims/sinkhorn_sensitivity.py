@@ -4,9 +4,6 @@ Lean: statement generated into `formal/TensorEngine/Generated/SinkhornSensitivit
 `formal/TensorEngine/Proofs/SinkhornSensitivity.lean`."""
 from __future__ import annotations
 
-import math
-from typing import NamedTuple
-
 from .core import Claim, claim_exports
 
 AREA = "SinkhornSensitivity"
@@ -22,52 +19,6 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"SinkhornSensitivity.{t}" for t in (
     "sinkhorn_log_sensitivity"))
 
 
-class Constants(NamedTuple):
-    """`Constants.lean`'s R, tau, D, floor, gap, q for logit bound H and eps."""
-    R: float
-    tau: float
-    D: float
-    floor: float
-    gap: float
-    q: float
-
-
-def constants(eps: float, H: float) -> Constants:
-    R = math.exp(2 * H)
-    tau = (R - 1) / (R + 1)
-    D = math.log(R) + max(-math.log(1 - eps), math.log(1 + eps * R))
-    floor = (1 - eps) * math.exp(-D)
-    gap = (floor / (floor + eps)) ** 2 * (1 - tau)
-    return Constants(R, tau, D, floor, gap, 1 - gap)
-
-
-def _second_derivative_constants(gap: float) -> tuple[float, float, float]:
-    """sinkSecondSpan, sinkSecondForce, sinkV for a gap (`Iterates2.lean`; the bars use the gap lower bound)."""
-    span = 4 + 8 / gap
-    force = 2 + span ** 2 / 4
-    return span, force, 4 * force / gap
-
-
-def column_prefactor(eps: float, H: float) -> float:
-    """`sinkC1 eps H` of `Main.lean`: |d/ds column sum| <= eps C1 (1 - gap(eps, H + 1) / 2)^(K - 1)."""
-    c, wide = constants(eps, H), constants(eps, H + 1)
-    _, force, V = _second_derivative_constants(wide.gap)
-    M = V + 2 * force
-    return max(2 * c.R, (2 * wide.D + M / 2) / ((c.floor + eps) * (1 - wide.gap / 2)))
-
-
-def uniform_rate(H: float) -> float:
-    """rho = 1 - 1 / (sinkR (H + 1) + 1)^5 of `UniformMain.lean`."""
-    return 1 - 1 / (math.exp(2 * (H + 1)) + 1) ** 5
-
-
-def uniform_prefactor(H: float) -> float:
-    """`sinkC1Bar H` of `UniformMain.lean`, the eps <= 1/2 constant independent of n and K."""
-    R, wide = math.exp(2 * H), math.exp(2 * (H + 1))
-    _, force, V = _second_derivative_constants(2 / (wide + 1) ** 5)
-    return max(2 * R, (2 * math.log(wide * (wide + 2)) + (V + 2 * force) / 2) * (4 * R * (R + 2)))
-
-
 _LOG_AND_VALUE = """
 (∀ (n : ℕ) (ε H : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (i j : Fin n),
   1 ≤ n → 0 < ε → ε < 1 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) →
@@ -80,22 +31,22 @@ _LOG_AND_VALUE = """
       SinkhornSensitivity.sinkQ ε H ^ (K - 2))"""
 
 _SENSITIVITY = """
-(∀ H : ℝ, 0 ≤ H → ∃ C : ℝ, 0 ≤ C ∧
-  ∀ (n : ℕ) (ε : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (j : Fin n),
-    1 ≤ n → 0 < ε → ε ≤ 1 / 2 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) →
-    ∃ d : ℝ, HasDerivAt (fun s : ℝ => ∑ i, Ops.sinkhorn K ε (fun a b => Z a b + s * E a b) i j) d 0 ∧
-      |d| ≤ ε * C * (1 - 1 / (SinkhornSensitivity.sinkR (H + 1) + 1) ^ 5) ^ (K - 1))"""
+(∀ (n : ℕ) (ε H : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (j : Fin n),
+  1 ≤ n → 0 < ε → ε ≤ 1 / 2 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) →
+  ∃ d : ℝ, HasDerivAt (fun s : ℝ => ∑ i, Ops.sinkhorn K ε (fun a b => Z a b + s * E a b) i j) d 0 ∧
+    |d| ≤ ε * SinkhornSensitivity.sinkC1Bar H * (1 - 1 / (SinkhornSensitivity.sinkR (H + 1) + 1) ^ 5) ^ (K - 1))"""
 
 SINKHORN_COLUMN_SENSITIVITY = Claim(
     name="sinkhorn_column_sensitivity",
     used_by="the sinkhorn primitive's copy-defect assumptions (`sinkhorn._copy_defect`)",
-    statement=("Executed Sinkhorn (`torch_ops.sinkhorn`, Lean `Ops.sinkhorn`), n >= 1, K iterations, logits |Z| <= H "
-               "(0 <= H), directions |E| <= 1, over the reals (float rounding not covered). For 0 < eps < 1: the "
+    statement=("Executed Sinkhorn (`torch_ops.sinkhorn`, Lean `Ops.sinkhorn`), n >= 1, K iterations, logits |Z| <= H, "
+               "directions |E| <= 1, over the reals (float rounding not covered). For 0 < eps < 1: the "
                "log-entries have derivative <= 2 + 8 / delta (K >= 1), and the column sums are within eps D / (h + "
                "eps) q^(K-2) of 1 - eps (K >= 2), delta = 1 - q the gap, D, h of `Constants.lean`. For eps <= 1/2, "
-               "|d/ds sum_i sinkhorn(Z + sE)_ij| <= eps C rho^(K-1) with explicit C = `sinkC1Bar H` independent of n "
-               "and K, and rho = 1 - 1 / (exp(2 (H + 1)) + 1)^5 (the rate is at H + 1, an artefact of the "
-               "interpolation route; the eps-dependent form is `sinkhorn_column_sensitivity`, all 0 < eps < 1)."),
+               "|d/ds sum_i sinkhorn(Z + sE)_ij| <= eps C rho^(K-1) with C = `sinkC1Bar H` independent of n and K "
+               "(a bound on the l1 norm of the column sum's logit gradient, not per entry), and rho = 1 - 1 / "
+               "(exp(2 (H + 1)) + 1)^5 (the rate is at H + 1, an artefact of the interpolation route; the "
+               "eps-dependent form is `sinkhorn_column_sensitivity`, all 0 < eps < 1)."),
     terms=(),
     lean_identity=_LOG_AND_VALUE + " ∧" + _SENSITIVITY,
     facts={"column_sum_sensitivity": _SENSITIVITY},

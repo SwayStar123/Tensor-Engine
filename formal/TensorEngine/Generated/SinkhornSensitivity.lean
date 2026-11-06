@@ -6,7 +6,7 @@ import TensorEngine.Proofs.SinkhornSensitivity.Constants
 
 namespace TensorEngine
 
-/-- Executed Sinkhorn (`torch_ops.sinkhorn`, Lean `Ops.sinkhorn`), n >= 1, K iterations, logits |Z| <= H (0 <= H), directions |E| <= 1, over the reals (float rounding not covered). For 0 < eps < 1: the log-entries have derivative <= 2 + 8 / delta (K >= 1), and the column sums are within eps D / (h + eps) q^(K-2) of 1 - eps (K >= 2), delta = 1 - q the gap, D, h of `Constants.lean`. For eps <= 1/2, |d/ds sum_i sinkhorn(Z + sE)_ij| <= eps C rho^(K-1) with explicit C = `sinkC1Bar H` independent of n and K, and rho = 1 - 1 / (exp(2 (H + 1)) + 1)^5 (the rate is at H + 1, an artefact of the interpolation route; the eps-dependent form is `sinkhorn_column_sensitivity`, all 0 < eps < 1).
+/-- Executed Sinkhorn (`torch_ops.sinkhorn`, Lean `Ops.sinkhorn`), n >= 1, K iterations, logits |Z| <= H, directions |E| <= 1, over the reals (float rounding not covered). For 0 < eps < 1: the log-entries have derivative <= 2 + 8 / delta (K >= 1), and the column sums are within eps D / (h + eps) q^(K-2) of 1 - eps (K >= 2), delta = 1 - q the gap, D, h of `Constants.lean`. For eps <= 1/2, |d/ds sum_i sinkhorn(Z + sE)_ij| <= eps C rho^(K-1) with C = `sinkC1Bar H` independent of n and K (a bound on the l1 norm of the column sum's logit gradient, not per entry), and rho = 1 - 1 / (exp(2 (H + 1)) + 1)^5 (the rate is at H + 1, an artefact of the interpolation route; the eps-dependent form is `sinkhorn_column_sensitivity`, all 0 < eps < 1).
     Used by: the sinkhorn primitive's copy-defect assumptions (`sinkhorn._copy_defect`).
     Read by (generated): primitives.sinkhorn._copy_defect. -/
 def sinkhorn_column_sensitivity_identity : Prop :=
@@ -19,18 +19,16 @@ def sinkhorn_column_sensitivity_identity : Prop :=
     |∑ i, Ops.sinkhorn K ε Z i j - (1 - ε)| ≤
       ε * SinkhornSensitivity.sinkD ε H / (SinkhornSensitivity.sinkFloor ε H + ε) *
         SinkhornSensitivity.sinkQ ε H ^ (K - 2)) ∧
-  (∀ H : ℝ, 0 ≤ H → ∃ C : ℝ, 0 ≤ C ∧
-    ∀ (n : ℕ) (ε : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (j : Fin n),
-      1 ≤ n → 0 < ε → ε ≤ 1 / 2 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) →
-      ∃ d : ℝ, HasDerivAt (fun s : ℝ => ∑ i, Ops.sinkhorn K ε (fun a b => Z a b + s * E a b) i j) d 0 ∧
-        |d| ≤ ε * C * (1 - 1 / (SinkhornSensitivity.sinkR (H + 1) + 1) ^ 5) ^ (K - 1))
+  (∀ (n : ℕ) (ε H : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (j : Fin n),
+    1 ≤ n → 0 < ε → ε ≤ 1 / 2 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) →
+    ∃ d : ℝ, HasDerivAt (fun s : ℝ => ∑ i, Ops.sinkhorn K ε (fun a b => Z a b + s * E a b) i j) d 0 ∧
+      |d| ≤ ε * SinkhornSensitivity.sinkC1Bar H * (1 - 1 / (SinkhornSensitivity.sinkR (H + 1) + 1) ^ 5) ^ (K - 1))
 
 /-- Consequence `column_sum_sensitivity` of `sinkhorn_column_sensitivity_identity`, read by the rules. -/
 def sinkhorn_column_sensitivity_column_sum_sensitivity : Prop :=
-  (∀ H : ℝ, 0 ≤ H → ∃ C : ℝ, 0 ≤ C ∧
-    ∀ (n : ℕ) (ε : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (j : Fin n),
-      1 ≤ n → 0 < ε → ε ≤ 1 / 2 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) →
-      ∃ d : ℝ, HasDerivAt (fun s : ℝ => ∑ i, Ops.sinkhorn K ε (fun a b => Z a b + s * E a b) i j) d 0 ∧
-        |d| ≤ ε * C * (1 - 1 / (SinkhornSensitivity.sinkR (H + 1) + 1) ^ 5) ^ (K - 1))
+  (∀ (n : ℕ) (ε H : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (j : Fin n),
+    1 ≤ n → 0 < ε → ε ≤ 1 / 2 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) →
+    ∃ d : ℝ, HasDerivAt (fun s : ℝ => ∑ i, Ops.sinkhorn K ε (fun a b => Z a b + s * E a b) i j) d 0 ∧
+      |d| ≤ ε * SinkhornSensitivity.sinkC1Bar H * (1 - 1 / (SinkhornSensitivity.sinkR (H + 1) + 1) ^ 5) ^ (K - 1))
 
 end TensorEngine

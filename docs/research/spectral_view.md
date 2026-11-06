@@ -96,12 +96,15 @@ engine: `Sinkhorn.fixed_sums`, `FIXED_SUM_ANNIHILATION`, `onset.first_block_null
 
 **S5b (proved; 0 < ε < 1).** `sinkhorn_column_sensitivity` (`Proofs/SinkhornSensitivity/Main.lean`, p19 by another
 route): for |Z| ≤ H, |E| ≤ 1 and K ≥ 1, |D c_K[E]| ≤ ε C₁(ε, H) (1 − δ(ε, H+1)/2)^(K−1), C₁ explicit and n-free; for
-ε ≤ ½, C = `sinkC1Bar H` and ρ = 1 − 1/(e^{2(H+1)} + 1)^5 (claims.SINKHORN_COLUMN_SENSITIVITY). The route interpolates a
-K-uniform second-derivative bound on the segment Z + sE (Taylor/Landau), so δ is taken at H + 1 and C₁ carries the
-squared inverse gap: measured/bound ≤ 2e-7 (`tests/test_claims_sinkhorn_sensitivity.py`); the ε ≤ ½ form is
-numerically vacuous at practical K (ρ = 1 − 2.5e-6 at H = 0.25), a qualitative n-free statement. Checked (`tests/test_streammix.py`,
-K = 1..5): nonzero and falling by more than 10× per iteration at uniform logits (×ε) and at diagonal logits; the
-measured ρ is ≈ 0.06 at logit scale 0.1, ≈ 0.3 at scale 1, → 1 as the range grows. At the executed K = 20 the replica's
+ε ≤ ½, C = `sinkC1Bar H` and ρ = 1 − 1/(e^{2(H+1)} + 1)^5 (claims.SINKHORN_COLUMN_SENSITIVITY). This bounds ‖∇_Z c_j‖₁:
+per entry (the rules' RMS exponents) it is n times weaker than a generic gradient's RMS, so a growing matrix's
+declared iteration growth still allows C a matrix-size factor. The route interpolates a K-uniform second-derivative
+bound on the segment Z + sE (Taylor/Landau), so δ is taken at H + 1 and C₁ carries the squared inverse gap:
+measured/bound ≤ 2e-7 (`tests/test_claims_sinkhorn_sensitivity.py`); the ε ≤ ½ form is numerically vacuous at
+practical K (ρ = 1 − 2.5e-6 at H = 0.25). Open (no rule reads it): δ(H) via p19's fixed-point derivative, and the
+Hessian (5).
+Checked (`tests/test_streammix.py`, K = 1..5): nonzero and falling by more than 10× per iteration at uniform logits
+(×ε) and at diagonal logits; the measured ρ is ≈ 0.06 at logit scale 0.1, ≈ 0.3 at scale 1, → 1 as the range grows. At the executed K = 20 the replica's
 defect is below fp64 resolution (~1e-22, from K ≈ 5).
 
 **Permutation symmetry does not give exact zero for ε > 0.** The loss is symmetric under row permutations only (identical

@@ -8,8 +8,10 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 gpt-6-pro's p19, formalised on `Ops.sinkhorn` (claims.SINKHORN_COLUMN_SENSITIVITY, task 83), says three things.
 - The executed column sums tend to 1 − ε, not 1: the defect from one tends to ε. This lies inside SINKHORN_EXECUTED's
   defect band [ε/(T+ε), ε/(m+ε)], since m ≤ 1 − ε ≤ T, and refines it: |c_K − (1 − ε)| ≤ ε D/(h+ε) q^(K−2).
-- The column sums' logit Jacobian is ≤ ε C ρ^(K−1), with C, ρ < 1 independent of n and K, and of ε on ε ≤ 1/2. So the
-  copy rule's "C and ρ < 1 are unproved" hypothesis is now a theorem, under bounded logits.
+- The column sums' logit gradient is ≤ ε C ρ^(K−1) in ℓ1 (sup over |E| ≤ 1), with C, ρ < 1 independent of n and K,
+  and of ε on ε ≤ 1/2. So the copy rule's fixed-count hypothesis is a theorem, under bounded logits. Read per entry
+  (the rules' RMS exponents) the bound loses a factor n: a declared iteration growth still allows C a matrix-size
+  factor.
 - The derivative is nonzero at every finite K, even at uniform logits (p19's closed form, checked against autograd but
   not formalised): the defect is small, not zero.
 

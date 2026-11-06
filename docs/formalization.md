@@ -443,9 +443,9 @@ three. By area:
   (`fixed_sum_annihilation`). Spectral view (`spectral_view.md` §1 lists the theorems): S1, S2′(a), and S2's round with
   its executed ε = 0 floors. Open: S2 composed over rounds at ε = 0.
 - **SinkhornSensitivity** (p19, on `Ops.sinkhorn`, 0 < ε < 1, |Z| ≤ H, real arithmetic): S3 |D log M_K| ≤ 2 + 8/δ;
-  the column value |c_K − (1 − ε)| ≤ ε D/(h+ε) q^(K−2); (H_osc); S5b |D c_K| ≤ ε C₁ (1 − δ(ε, H+1)/2)^(K−1), C₁ n-free
-  and K-free (ε ≤ ½: `sinkC1Bar`). The rate is at H + 1 and C₁ is loose (Taylor route, not p19's fixed point). The copy
-  rule reads it (claims.SINKHORN_COLUMN_SENSITIVITY).
+  the column value |c_K − (1 − ε)| ≤ ε D/(h+ε) q^(K−2); (H_osc); S5b |D c_K[E]| ≤ ε C₁ (1 − δ(ε, H+1)/2)^(K−1) for
+  |E| ≤ 1 (ℓ1 over the logits), C₁ n-free and K-free (ε ≤ ½: `sinkC1Bar`). The rate is at H + 1 and C₁ is loose
+  (Taylor route, not p19's fixed point). The copy rule reads it (claims.SINKHORN_COLUMN_SENSITIVITY).
 - **Recurrence:** the scan's exact unrolling; the erasure's contraction (0 <= e beta, e beta |k|^2 <= 2); the state
   bound; the readout's moment; the VJPs in q, v, k, beta, decay; short-conv window moments; the bounded-decay gate.
   Lean covers the uncapped real core; Python tests cover the executed cap.

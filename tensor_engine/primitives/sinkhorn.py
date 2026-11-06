@@ -30,9 +30,10 @@ POSITIVE_EPS_TRANSFER = Stated(
 
 
 def _copy_defect(op, decay) -> tuple[Stated, ...]:
-    """The copy rule's assumptions on the column sums of identical input copies at ``op``. The defect's sensitivity
-    is eps C rho^(K-1) (SINKHORN_COLUMN_SENSITIVITY: H of BOUNDED_LOGITS, rate at H + 1, eps <= 1/2), so a fixed
-    iteration count states nothing; only a declared growth of the count does."""
+    """The copy rule's assumptions on the column sums of identical input copies at ``op``. The defect's logit
+    gradient is eps C rho^(K-1) in l1 (SINKHORN_COLUMN_SENSITIVITY: C n-free, H of BOUNDED_LOGITS, rate at H + 1), so
+    a fixed count on a fixed-size matrix states nothing (a growing one keeps the whole gradient); only a declared
+    growth of the count does, and its C may carry a matrix-size factor (an RMS exponent from an l1 bound)."""
     if "column_sum_sensitivity" not in SINKHORN_COLUMN_SENSITIVITY.facts:
         raise DerivationError("the sinkhorn copy rule needs the column-sum sensitivity of "
                               "claims.SINKHORN_COLUMN_SENSITIVITY")
@@ -41,11 +42,12 @@ def _copy_defect(op, decay) -> tuple[Stated, ...]:
     gamma = ", ".join(f"{a}: {p}" for a, p in decay.powers)
     return (Stated("declared Sinkhorn iteration growth",
                    "the iteration count grows with the scaling axes so that C rho^(K-1) <= c prod "
-                   f"N_axis^(-gamma_axis), gamma = {{{gamma}}} "
+                   f"N_axis^(-gamma_axis) (C with any matrix-size factor), gamma = {{{gamma}}} "
                    f"(Assumptions.sinkhorn_defect_decay); the traced K={op.attrs['iters']} is the model's count "
                    "at the traced size and is not checked against it; on copied input streams the copy rule's "
-                   "source-constant term takes the eps scale minus gamma; claims.SINKHORN_COLUMN_SENSITIVITY: "
-                   "eps C rho^(K-1), eps <= 1/2"),)
+                   "source-constant term takes the eps scale minus gamma; claims.SINKHORN_COLUMN_SENSITIVITY "
+                   "bounds the l1 norm of the logit gradient with C n-free, so per entry (RMS) C may grow like the "
+                   "matrix size"),)
 
 
 class Sinkhorn(Primitive):

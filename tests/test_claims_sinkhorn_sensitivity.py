@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import inspect
 import math
+from typing import NamedTuple
 
 import pytest
 import torch
 
 from tensor_engine import Graph, claims
-from tensor_engine.claims.sinkhorn_sensitivity import (
-    AREA, CLAIMS, SINKHORN_COLUMN_SENSITIVITY, column_prefactor, constants, uniform_prefactor, uniform_rate)
+from tensor_engine.claims.sinkhorn_sensitivity import AREA, CLAIMS, SINKHORN_COLUMN_SENSITIVITY
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import sinkhorn
@@ -31,6 +31,54 @@ SHIPPED = tuple(inspect.signature(Sinkhorn.sinkhorn).parameters[k].default for k
 HS = [0.25, 0.5]
 # float64 autograd at eps = 1e-6 loses about u n K / eps accuracy: p19's form is compared there at K = 1 only
 P19_CASES = [(1e-6, 1)] + [(eps, k) for eps in (1e-3, 0.3) for k in (1, 2, 5, 20)]
+
+
+# ----- hand mirrors of `Constants.lean` (checked only through the bounds below) --------------------------------------
+
+class Constants(NamedTuple):
+    """`Constants.lean`'s R, tau, D, floor, gap, q for logit bound H and eps."""
+    R: float
+    tau: float
+    D: float
+    floor: float
+    gap: float
+    q: float
+
+
+def constants(eps: float, H: float) -> Constants:
+    R = math.exp(2 * H)
+    tau = (R - 1) / (R + 1)
+    D = math.log(R) + max(-math.log(1 - eps), math.log(1 + eps * R))
+    floor = (1 - eps) * math.exp(-D)
+    gap = (floor / (floor + eps)) ** 2 * (1 - tau)
+    return Constants(R, tau, D, floor, gap, 1 - gap)
+
+
+def _second_derivative_constants(gap: float) -> tuple[float, float, float]:
+    """sinkSecondSpan, sinkSecondForce, sinkV for a gap (`Constants.lean`; the bars use the gap lower bound)."""
+    span = 4 + 8 / gap
+    force = 2 + span ** 2 / 4
+    return span, force, 4 * force / gap
+
+
+def column_prefactor(eps: float, H: float) -> float:
+    """`sinkC1 eps H` of `Constants.lean`: |d/ds column sum| <= eps C1 (1 - gap(eps, H + 1) / 2)^(K - 1)."""
+    c, wide = constants(eps, H), constants(eps, H + 1)
+    _, force, V = _second_derivative_constants(wide.gap)
+    M = V + 2 * force
+    return max(2 * c.R, (2 * wide.D + M / 2) / ((c.floor + eps) * (1 - wide.gap / 2)))
+
+
+def uniform_rate(H: float) -> float:
+    """rho = 1 - 1 / (sinkR (H + 1) + 1)^5 of `UniformMain.lean` and the claim."""
+    return 1 - 1 / (math.exp(2 * (H + 1)) + 1) ** 5
+
+
+def uniform_prefactor(H: float) -> float:
+    """`sinkC1Bar H` of `Constants.lean`, the eps <= 1/2 constant independent of n and K."""
+    R, wide = math.exp(2 * H), math.exp(2 * (H + 1))
+    _, force, V = _second_derivative_constants(2 / (wide + 1) ** 5)
+    return max(2 * R, (2 * math.log(wide * (wide + 2)) + (V + 2 * force) / 2) * (4 * R * (R + 2)))
 
 
 def _jvp(fn, z, e):
@@ -65,26 +113,33 @@ def test_lean_template_fills_and_names_the_executed_op():
 
 @pytest.mark.parametrize("n", [2, 4, 16])
 @pytest.mark.parametrize("H", HS)
-@pytest.mark.parametrize("eps,K", CASES)
-def test_column_sum_value_and_log_sensitivity_bounds(n, H, eps, K):
+@pytest.mark.parametrize("eps,K", [(eps, k) for eps, k in CASES if k >= 2])
+def test_column_sum_value_bound(n, H, eps, K):
+    c = constants(eps, H)
+    for seed in range(3):
+        z, _ = _sample(n, H, seed)
+        columns = sinkhorn(z, K, eps).sum(-2)
+        assert (columns - (1 - eps)).abs().max().item() <= eps * c.D / (c.floor + eps) * c.q ** (K - 2)
+
+
+@pytest.mark.parametrize("n", [2, 4, 16])
+@pytest.mark.parametrize("H", HS)
+@pytest.mark.parametrize("eps,K", CASES + [SHIPPED])
+def test_log_sensitivity_bound(n, H, eps, K):
+    """S3 is K-uniform and measurable at the shipped (eps, K) too."""
     c = constants(eps, H)
     for seed in range(3):
         z, e = _sample(n, H, seed)
-        columns = sinkhorn(z, K, eps).sum(-2)
-        if K >= 2:
-            bound = eps * c.D / (c.floor + eps) * c.q ** (K - 2)
-            assert (columns - (1 - eps)).abs().max().item() <= bound
         _, dlog = _jvp(lambda x: sinkhorn(x, K, eps).log(), z, e)
         assert dlog.abs().max().item() <= 2 + 8 / c.gap
 
 
 @pytest.mark.parametrize("n", [2, 4, 16])
 @pytest.mark.parametrize("H", HS)
-@pytest.mark.parametrize("eps,K", CASES + [SHIPPED])
+@pytest.mark.parametrize("eps,K", CASES)
 def test_column_sum_sensitivity_bounds_with_explicit_constants(n, H, eps, K):
     """A consistency check: the explicit S5b constants are inherently loose (measured / bound at most 2e-7 over these
-    cases: sinkC1 carries the squared inverse gap), so only a gross error fails it. At the shipped (eps, K) the measured
-    derivative is round-off: that case only pins the defaults inside the bound."""
+    cases: sinkC1 carries the squared inverse gap), so only a gross error fails it."""
     wide = constants(eps, H + 1)
     bound = eps * column_prefactor(eps, H) * (1 - wide.gap / 2) ** (K - 1)
     uniform = eps * uniform_prefactor(H) * uniform_rate(H) ** (K - 1)
@@ -97,14 +152,16 @@ def test_column_sum_sensitivity_bounds_with_explicit_constants(n, H, eps, K):
 
 
 def test_value_and_log_sensitivity_bounds_are_tight_within_two_orders():
-    """Teeth: at small H the measured column-sum defect and log-derivative reach 1/100 of their bounds."""
+    """Teeth: at small H the measured column-sum defect and log-derivative reach 1/100 of their bounds, the latter
+    also at the shipped (eps, K)."""
     z, e = _sample(16, 0.25, 0)
     c = constants(0.3, 0.25)
     defect = (sinkhorn(z, 2, 0.3).sum(-2) - 0.7).abs().max().item()
     assert defect >= 0.01 * 0.3 * c.D / (c.floor + 0.3)
-    c = constants(1e-6, 0.25)
-    _, dlog = _jvp(lambda x: sinkhorn(x, 1, 1e-6).log(), z, e)
-    assert dlog.abs().max().item() >= 0.01 * (2 + 8 / c.gap)
+    for eps, K in ((1e-6, 1), SHIPPED):
+        c = constants(eps, 0.25)
+        _, dlog = _jvp(lambda x: sinkhorn(x, K, eps).log(), z, e)
+        assert dlog.abs().max().item() >= 0.01 * (2 + 8 / c.gap)
 
 
 @pytest.mark.parametrize("H", [0.0, 0.5, 1.0, 2.0])

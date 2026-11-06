@@ -441,8 +441,9 @@ ASSUMPTION_DISPOSITIONS = {
     "data law": "data input of the first-step constants — the token and target laws (`assumptions.DataLaw`) are not derivable from the graph",
     "declared Sinkhorn iteration growth": ("declared modelling choice — the iteration count's growth "
                                            "(`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against "
-                                           "the traced count; C and rho < 1 are proved n-free under bounded logits "
-                                           "(`claims.SINKHORN_COLUMN_SENSITIVITY`, real arithmetic)"),
+                                           "the traced count; C and rho < 1 are proved under bounded logits, C n-free "
+                                           "in l1 over the logits (`claims.SINKHORN_COLUMN_SENSITIVITY`), so per "
+                                           "entry C may carry the matrix-size factor the declaration allows"),
     "declared P_eff": ("declared modelling input — a sign-like update's effective position count (`rules.update_gains`) "
                        "is the declared positions, not derived from the data; reported with the derivation, nothing "
                        "proves it"),
