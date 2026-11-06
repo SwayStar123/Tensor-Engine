@@ -3,45 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — mHC depth exponents match p21 except the mixer's leverage, an unattained bound; the leak is ~ε per block
+## 2026-11-06 — mHC depth rules match p21; mixing-only gradients are upper bounds; Sinkhorn ε reads at depth scale
 
-gpt-6-pro p21 (unverified; task 85 formalises Lemma 1 / Theorem 7) against the engine on the mHC conformance graph and
-the DeepSeek-V4 replica (reduced):
-- **Writes:** L^-1, coherent = p21's coherent row. A fixed L^-1/2 multiplier moves the other L^-1/2 into `W_down`: the
-  engine never enters p21's γ = ½ regime (its α = O(L^-1/2) is sufficient only, Lemma 18).
-- **Gate α, mixer projection, bias:** the rules (init and Adam / Muon lr L^0, SGD lr L) agree with p21 Lemma 15 in R1
-  (s = a + γ = 1; SGD at ε > 0 had dropped to L^0, entry below); for mixing-only parameters SGD's lr and the
-  epsilon read an upper-bound gradient (next item).
-- **Leak:** L·ε/n ≪ 1 is only necessary (p21 Lemma 1, n/(n+ε), K ≥ 2; the Lean bound 1 − ε/(n(1+nε)+ε) holds for every K,
-  and K = 1 exceeds n/(n+ε)). The proved sufficient condition is 4e^(8H)·L·ε ≤ η (column-sum floor m ≥ 1/(4e^(8H)));
-  near a doubly stochastic mixing m ~ 1, each block keeps ~1 − ε (Lemma 4, exact at symmetric logits): L·ε ≪ 1.
-- **The mixer's Θ(1) leverage bound is not attained.** One Adam step of the mixer alone (`W_res`, `S_res`) moves the output
-  with slope −0.86 ± 0.09 (SE, 3 seeds) in L = 4..32, t = −9.3 against the engine's 0 (a proved bound, the sums'
-  change summed over depth); branch only +0.03 ± 0.03, all +0.003 ± 0.03. The gap from Sinkhorn's entry floor is
-  depth-independent (`MixingBound.gap`), so the disagreement contracts (R1); the mixer reaches the consensus only
-  through the column ε-defect (εL fixed) and the rows' Sinkhorn defect (C ρ^(K−1), unproved), both Θ(1) in exponent
-  with constants the theory does not bound. Parameters whose every path to the loss enters a Sinkhorn (`alpha_res`,
-  `base_res` on V4; not `fn`, which feeds the gates) already have an upper-bound gradient
-  (`SINKHORN_STEP_DERIVATIVE.unattained`, `bounds`): the coefficients reading it (SGD's lr, Adam / Muon ε) are bounds;
-  Adam / Muon lr are pinned by the logits' bounded change. Marking the mixing's depth-summed change terms unattained
-  changes no rule (counterfactual: only the stream op joins `exempt`), as the stream's change is already partial.
-- **b = 0:** the disagreement after a block is 1.08× that block's write deviation at d = 32, not 1: the init logits
-  (W_res, n^-1/2) are not small there. Width sweep (L = 8): the executed contraction r = 0.36 / 0.20 / 0.11 at
-  d = 32 / 128 / 512, slope −0.41 ± 0.02 against the logits' −0.50 (t = 3.7; logits' RMS −0.498 ± 0.009): a
-  finite-width effect that vanishes, slightly slower than the logit scale (not explained).
-CPU checks: `experiments/mhc_depth_checks.py` (Adam, 3 seeds, float64); fixed ε = 1e-3 retention = s^L to 5 digits,
-transferred ε flat.
-
-## 2026-11-06 — A depth-transferred Sinkhorn epsilon reads as exact column sums
-
-Refines 2026-10-23 "Sinkhorn's copied-stream cotangent is a contracting defect": the copy rule kept the logits' whole
-gradient for eps > 0 at fixed size without a declared iteration growth, so mHC's SGD lr for the mixing logits dropped by L
-(W_res L n^-1 -> n^-1, S_res L -> 1; DeepSeek-V4 `hc.alpha_res` / `hc.base_res` alike). The source-constant cotangent
-reaches the logits only through d(s/(s+eps)) = eps s' / (s+eps)^2; SINKHORN_EXECUTED bounds it at fixed n and K by
-eps / m^2 times a 4^K-type constant times the cotangent, without C or rho. With eps ~ L^-1 that is the deviation part's
-order, so the logits' gradient is the centered reading and every optimizer reads as at eps = 0 (gpt-6-pro p21 Lemma 15:
-SGD lr L). Executed: the logit gradient under a column-constant cotangent has slope 1 in eps (K = 1, 2, 4). A
-width-constant eps still keeps the gradient scale; a declared growth now changes nothing on the mHC conformance graph.
+Against gpt-6-pro p21 (unverified), on the mHC conformance graph and DeepSeek-V4 (reduced):
+- Writes L^-1 (coherent); gate α, mixer projection and bias: init and Adam / Muon lr L^0, SGD lr L (p21 Lemma 15).
+- Fixed: for ε > 0 the Sinkhorn copy rule kept the logits' whole gradient. SINKHORN_EXECUTED bounds the copies'
+  source-constant logit cotangent at fixed n, K by ε times a 4^K-type constant, so a depth-transferred ε ~ L^-1 reads
+  as ε = 0: W_res / S_res (V4 `hc.alpha_res` / `base_res`) SGD lr 1 → L, Adam ε 1 → L^-1; the mHC `fn` slice
+  gradients bracketing Muon go [L^-2, L^-1, 1] → [L^-2, L^-1, L^-1].
+- The mixing contracts the streams' disagreement, so parameters whose every path to the loss enters it act on the
+  output through the sums' defects only. One Adam step of these alone, each arm on `conformance_graph(random_biases)`
+  with its own derivation: output slope −0.93 ± 0.17, stream −0.94 ± 0.09 in L = 4..32 (3 seeds; permutation null
+  ±0.63; engine 0); branch-only and all-parameter arms inside their nulls. Their gradient is already an upper bound
+  (`SINKHORN_STEP_DERIVATIVE.unattained`), so SGD's lr and ε for them are bounds; Adam / Muon lr are pinned by the
+  logits' bounded change.
+- Leak: per block the consensus keeps ≤ n/(n+ε) (K ≥ 2), ~1 − ε near double stochasticity; loss ≤ 4e^(8H)·L·ε.
+  L·ε/n ≪ 1 is only necessary. Exact for identical copies, leading order with disagreement.
+`experiments/mhc_depth_checks.py` (CPU).
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
