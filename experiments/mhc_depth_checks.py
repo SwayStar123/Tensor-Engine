@@ -1,17 +1,21 @@
-"""mHC depth checks on the shipped engine: consensus leakage of the executed Sinkhorn mixing (fixed eps vs the
-engine's eps * L), one-block consensus (over depth, and over width at fixed depth), and one Adam step per parameter
-group (mixing-only, branch-only, all), each slope printed next to the engine's derived exponent, seed SE and t.
+"""mHC depth checks on the shipped engine: consensus retention of the executed Sinkhorn mixing against the engine's
+stated leak bounds (fixed eps vs the engine's eps * L), one-block consensus (over depth, and over width at fixed
+depth), and one Adam step per trainable arm (mixer-only, branch-only, all; each arm its own derivation on the
+random-bias graph), each slope printed next to the engine's derived exponent, seed SE, t and a permutation null.
 
     python -m experiments.mhc_depth_checks --out results/mhc_depth_checks.json
 """
 import argparse
 import json
+import re
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import mix_streams
@@ -21,9 +25,10 @@ from tensor_engine.validate import _draw_inputs, _model_and_inputs, _ratios, _re
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
 L0, BATCH, SEQ, ETA, ITERS = 4, 2, 4, 1e-4, 20
 WIDTH_L, WIDTH_RATIOS = 8, (1, 4, 16)
-MIXER = ("W_res", "S_res")
-GROUPS = {"mixing": {"W_res", "S_res"}, "branch": {"W_up", "W_down"}, "all": None}
+ARMS = {"mixer": {"W_res", "S_res"}, "branch": {"W_up", "W_down"}, "all": None}
+PERMUTATIONS = 2000
 _derived = {}
+_arms = {}
 
 
 def derived(eps):
@@ -34,16 +39,20 @@ def derived(eps):
     return _derived[eps]
 
 
-def engine_exponent(eps, axis, tensor, mixer_only=False):
-    """The derivation's exponent along ``axis`` of ``tensor``'s change per step relative to its init scale. With
-    ``mixer_only`` every parameter but the mixer's is frozen (needs random biases: frozen zero biases are refused)."""
-    if mixer_only:
+def arm_derived(eps, arm):
+    """The random-bias graph with only the arm's parameters trainable (``None``: all), its derivation and rules."""
+    if (eps, arm) not in _arms:
         graph = conformance_graph(eps=eps, random_biases=True)
         for name, param in graph.params.items():
-            param.trainable = name in MIXER
+            param.trainable = ARMS[arm] is None or name in ARMS[arm]
         d = derive_for(graph, ADAM, init_independent_of=("depth",))
-    else:
-        d = derived(eps)[1]
+        _arms[eps, arm] = graph, d, parameterize(d, ADAM)
+    return _arms[eps, arm]
+
+
+def engine_exponent(eps, arm, axis, tensor):
+    """The arm derivation's exponent along ``axis`` of ``tensor``'s change per step relative to its init scale."""
+    d = arm_derived(eps, arm)[1]
     return float((d.delta[tensor] - d.forward[tensor]).get(axis))
 
 
@@ -71,16 +80,30 @@ def init_forward(eps, L, seed, fixed, width=1):
     return model, rec
 
 
+def engine_leak(eps, L, eps_eff):
+    """The engine's stated per-block leak bounds at the executed eps (its `Sinkhorn._leakage` statement, whose
+    numeric cap is read from the text) and over L blocks: (statement, cap, cap^L, lower at m ~ 1, lower^L)."""
+    graph, d, _ = derived(eps)
+    op = next(o for o in graph.ops if o.kind == "sinkhorn")
+    rows = replace(op.attrs["rows"], base_size=BASE["n"])
+    scale, _ = next(iter(d.numeric_scales.values()))
+    stated = of(op)._leakage(rows, op.attrs["iters"], eps_eff, scale)
+    cap = float(re.search(r"at most ([0-9.e+-]+) for every iters", stated.statement).group(1))
+    lower = 1 - eps_eff / (1 + eps_eff)
+    return stated, cap, cap ** L, lower, lower ** L
+
+
 def leakage(eps, L, seed, fixed):
     model, rec = init_forward(eps, L, seed, fixed)
     y = rec["copies"][0]
     for B in rec["B"]:
         y = mix_streams(B, y)
     eps_eff = eps if fixed else eps * eps_transfer(eps, L)
-    s = (1 - eps_eff) / (1 - (BASE["n"] + 1) * eps_eff ** (2 * ITERS) / (1 + BASE["n"] * eps_eff))
     start = rec["copies"][0].mean(-2)
-    column = [B.sum(-2).mean().item() for B in rec["B"]]
-    return {"retention": rms(y.mean(-2)) / rms(start), "s_pow_L": s ** L, "column_sum_product": float(np.prod(column))}
+    _, cap, cap_L, lower, lower_L = engine_leak(eps, L, eps_eff)
+    retention = rms(y.mean(-2)) / rms(start)
+    return {"retention": retention, "cap": cap, "cap_pow_L": cap_L, "lower_m1": lower, "lower_m1_pow_L": lower_L,
+            "within": bool(lower_L <= retention <= cap_L)}
 
 
 def one_block(eps, L, seed, width=1):
@@ -103,19 +126,16 @@ def one_block(eps, L, seed, width=1):
             "W_res_rms": float(np.mean([rms(t) for t in rec["W_res"]]))}
 
 
-def step_change(eps, L, seed, active):
-    """Relative RMS change of the logits and of the final stream after one Adam step of the ``active`` groups."""
-    graph, d, rules = derived(eps)
+def step_change(eps, L, seed, arm):
+    """Relative RMS change of the logits and of the final stream after one Adam step of the arm's trainable
+    parameters (the others are frozen in the graph the rules were derived on, so they get no group)."""
+    graph, d, rules = arm_derived(eps, arm)
     model, inputs = _model_and_inputs(graph, ADAM, BASE, {"depth": L / L0}, batch=BATCH, seq=SEQ, seed=seed,
                                       base_depth={"stream": L0}, data=None, derivation=d,
                                       init_independent_of=("depth",))
     logits, rec, _ = _record_pass(graph, model, inputs, batch=BATCH, seq=SEQ, data=None)
     before, stream = logits.detach(), rec["res"][-1].detach()
-    groups = param_groups(model, ETA, DEFAULT_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)
-    for g in groups:
-        if active is not None and g["name"].rsplit("__", 1)[0] not in active:
-            g["lr"] = 0.0
-    EngineOptimizer(groups).step()
+    EngineOptimizer(param_groups(model, ETA, DEFAULT_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)).step()
     with torch.no_grad():
         (after,), rec2 = model(None, record=True, inputs=inputs)
     return {"logits": rms(after - before) / rms(before), "stream": rms(rec2["res"][-1] - stream) / rms(stream)}
@@ -136,9 +156,19 @@ def spread(xs, table, key, f=lambda v: v):
     return float(np.mean(per_seed)), float(np.std(per_seed, ddof=1) / np.sqrt(n))
 
 
-def report(label, m, se, predicted, note=""):
+def permutation_band(xs, table, key, seed=0):
+    """2.5-97.5% band of the mean log-log slope when each seed's depth labels are shuffled (``PERMUTATIONS`` draws)."""
+    rng = np.random.default_rng(seed)
+    x = np.log(xs)
+    ys = np.log([[table[v][s][key] for v in xs] for s in range(len(table[xs[0]]))])
+    null = [np.mean([np.polyfit(rng.permutation(x), y, 1)[0] for y in ys]) for _ in range(PERMUTATIONS)]
+    return float(np.percentile(null, 2.5)), float(np.percentile(null, 97.5))
+
+
+def report(label, m, se, predicted, note="", band=None):
+    null = "" if band is None else f"  null [{band[0]:+.3f}, {band[1]:+.3f}]"
     print(f"  slope {label:24s} {m:+.3f} +- {se:.3f} (SE)  engine {predicted:+.3f}{note}  "
-          f"t = {(m - predicted) / se:+.2f}")
+          f"t = {(m - predicted) / se:+.2f}{null}")
 
 
 def main():
@@ -157,20 +187,16 @@ def main():
         name = "fixed eps" if fixed else "transferred eps"
         for L in depths:
             print(f"  {name:16s} L={L:3d} "
-                  + "  ".join(f"{k}={np.mean([r[k] for r in table[L]]):.5f}" for k in table[L][0]))
+                  + "  ".join(f"{k}={np.mean([r[k] for r in table[L]]):.5f}" for k in table[L][0] if k != "within"))
         fits = np.array([linear_slope(depths, [-np.log(table[L][s]["retention"]) for L in depths]) for s in seeds])
         se = np.std(fits, ddof=1) / np.sqrt(len(fits))
         print(f"  {name:16s} slope = {np.mean(fits):.3e} +- {se:.1e} (SE)  (eps = {args.eps:g})")
-        band = np.array([linear_slope(depths, [-np.log(table[L][s]["column_sum_product"]) for L in depths])
-                         for s in seeds])
-        print(f"  predicted from executed column sums {np.mean(band):.3e}, max |difference| "
-              f"{np.max(np.abs(fits - band)):.1e} (the seeds' retention is deterministic: no seed null)")
+        print(f"  {name:16s} retention within [lower(m ~ 1)^L, cap^L] for every L and seed: "
+              f"{all(r['within'] for L in depths for r in table[L])}")
         if fixed:
-            n, e = BASE["n"], args.eps
-            lemma = -np.log((1 - e) / (1 - (n + 1) * e ** (2 * ITERS) / (1 + n * e)))
-            print(f"  p21 Lemma 4 (symmetric logits) -log(s) = {lemma:.3e}")
-        else:
-            print("  engine: flat (eps * depth fixed by its numeric scale), to O(eps^2 L)")
+            stated, *_ = engine_leak(args.eps, depths[0], args.eps)
+            print(f"  engine statement: {stated.statement}")
+            print(f"  engine eps numeric scale (Mono, depth power): {derived(args.eps)[1].numeric_scales}")
         out[f"leakage_{'fixed' if fixed else 'transferred'}"] = {"table": table, "slope": fits.tolist()}
 
     print("(b) disagreement after a block / that block's write deviation (transferred eps)")
@@ -187,23 +213,17 @@ def main():
         mean = {k: np.mean([x[k] for x in wtable[r]]) for k in wtable[r][0]}
         print(f"  d={BASE['d'] * r:4d} (ratio-1) mean {mean['mean'] - 1:.5f}  last {mean['last'] - 1:.5f}  "
               f"r {mean['r']:.5f}  init RMS S_res {mean['S_res_rms']:.4f}  W_res {mean['W_res_rms']:.4f}")
-    d = derived(args.eps)[1]
-    s_pred, w_pred = (float(d.forward[t].get("width")) for t in ("S_res", "W_res"))
-    print(f"  engine forward width exponent: S_res (the Sinkhorn's input) {s_pred:+.3f}, W_res {w_pred:+.3f}")
-    for label, key, f, pred in (("r vs W_res exponent", "r", lambda v: v, w_pred),
-                                ("(ratio-1) vs 2x W_res", "mean", lambda v: v - 1, 2 * w_pred),
-                                ("init RMS W_res", "W_res_rms", lambda v: v, w_pred),
-                                ("init RMS S_res", "S_res_rms", lambda v: v, s_pred)):
-        m, se = spread(ratios, wtable, key, f)
-        report(label, m, se, pred)
-    print("  predictions: W_res = the W_res projection output's forward width power (the init logits); "
-          "2x = quadrature of independent parts; S_res reads its trained scale (zero-init bias), not its init")
+    w_pred = float(derived(args.eps)[1].forward["W_res"].get("width"))
+    print(f"  engine forward width exponent of W_res: {w_pred:+.3f}")
+    for label, key in (("r vs W_res exponent", "r"), ("init RMS W_res", "W_res_rms")):
+        m, se = spread(ratios, wtable, key)
+        report(label, m, se, w_pred)
     out["width_sweep"] = wtable
 
     reference = None
     for eps in (0.0, 1e-6):
-        table = {L: [{f"{group}_{q}": v for group, active in GROUPS.items()
-                      for q, v in step_change(eps, L, s, active).items()} for s in seeds] for L in depths}
+        table = {L: [{f"{arm}_{q}": v for arm in ARMS for q, v in step_change(eps, L, s, arm).items()}
+                     for s in seeds] for L in depths}
         out[f"steps_eps_{eps:g}"] = table
         if reference:
             gap = max(abs(table[L][s][k] / reference[L][s][k] - 1)
@@ -211,17 +231,16 @@ def main():
             print(f"(c, d) eps = {eps:g}: every value matches eps = 0 to a relative {gap:.1e}")
             continue
         reference = table
-        print(f"(c, d) one Adam step (eta {ETA:g}), relative RMS change, eps = {eps:g}")
+        print(f"(c, d) one Adam step (eta {ETA:g}), relative RMS change, eps = {eps:g}, "
+              f"permutation null {PERMUTATIONS} draws")
         for L in depths:
             mean = {k: np.mean([r[k] for r in table[L]]) for k in table[L][0]}
-            print(f"  L={L:3d} " + "  ".join(f"{k}={v:.3e}" for k, v in mean.items()) +
-                  f"  mixing/branch logits={mean['mixing_logits'] / mean['branch_logits']:.3e}")
+            print(f"  L={L:3d} " + "  ".join(f"{k}={v:.3e}" for k, v in mean.items()))
         for k in table[depths[0]][0]:
-            group, q = k.split("_")
-            mixer = group == "mixing"
+            arm, q = k.split("_")
             m, se = spread(depths, table, k)
-            report(k, m, se, engine_exponent(eps, "depth", "head" if q == "logits" else "res", mixer),
-                   " (proved upper bound, not attained)" if mixer else "")
+            report(k, m, se, engine_exponent(eps, arm, "depth", "head" if q == "logits" else "res"),
+                   band=permutation_band(depths, table, k))
 
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(out, indent=1))
