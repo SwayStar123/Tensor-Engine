@@ -14,6 +14,10 @@ never add them. Item numbers are stable because code and docs cite them: cite as
     count (decided 2026-11-06).
   - DeepSeek is not release-ready: four stream rows undetermined (findings 2026-11-06 'A gain-1 cycle…'), 273
     conformance clusters (task 38, P0.10.2). Also: pilot power, probe cost, omitted cross terms.
+- **Release target seed count (user decision).** Paired verdicts at Δ = κh²/8 need n = 6 / 19 / 106 / 418 seeds at
+  r = σ/(κh²) = 0.05 / 0.1 / 0.25 / 0.5 (target budget ×1.9 / ×4.9 / ×25 / ×97): accept via `ACCEPT_SEEDS`, or register a
+  wider Δ with a source before any stage. Gate 2.1's range ≤ 0.75 and `hdit_transfer_preregistration.md`'s range rule
+  are still uncalibrated. → PROTOCOL "Paired verdicts"
 - **Theory-fuzzer bug fixes.** Each is a minimal case where the engine is wrong or silent on some graph; A4/B1 and A12
   refuse real models. → `research/theory_fuzzer.md` "Bug-fix task"
   - engine bugs A2, A3, A4 / B1, A6, A12; the slow-memory K^0 case; positivity refusals; the B^((d+1)/2) case;
