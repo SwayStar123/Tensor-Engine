@@ -12,11 +12,12 @@ import math
 import numpy as np
 from scipy import stats
 
-from experiments.release import analyze, paired
+from experiments.release import analyze, paired, sweep
 from experiments.release.paired import LEVEL, equivalence_power, equivalent, non_inferior, seed_count
 
 DRAWS = 4000
-CHAIN_DRAWS = 300
+CHAIN_DRAWS = 100    # per r (about 1 min each at the largest n)
+CHAIN_RATIOS = (0.1, 0.25, 0.5)
 KAPPA = 1.0    # the chain's curvature (nats per octave²)
 FIXED_COUNTS = (2, 3, 5, 10, 20)
 RATIOS = (0.05, 0.1, 0.25, 0.5, 0.75, 1.0)
@@ -100,12 +101,15 @@ def flip_example():
               f"{verdicts[0]}/{verdicts[1]}                   {verdicts[2]}/{verdicts[3]}")
 
 
-def proxy_rows(rng, r, optimum):
-    """Synthetic P rows of the Engine and SP arms at r = σ/(κh²): L(x) = κ(x − x*)²/2 plus a per-seed shift and per-run
-    noise (each of sd σ/√2, so a run's across-seed sd is σ); seed 1 on the 9-point grid, seeds 2 and 3 at its best ± 1."""
+def proxy_rows(rng, r, offset):
+    """Synthetic P rows of the Engine and SP arms at r = σ/(κh²): L(x) = κ(x − x*)²/2 plus a per-seed shift (common to
+    its lrs) and independent per-run noise, each of sd σ/√2 so a run's across-seed sd is σ; x* is ``offset`` from the
+    arm's registered grid centre; seed 1 on the 9-point grid, seeds 2 and 3 at its best ± 1."""
     sigma = r * KAPPA * paired.STEP**2
     rows = []
     for arm in ("engine", "sp"):
+        centre = sweep.PROTOCOL["centres"]["llama"][arm]
+        optimum = centre + offset
         shift = rng.normal(0, sigma / math.sqrt(2), 4)
         draw = lambda seed, x: KAPPA * (x - optimum) ** 2 / 2 + shift[seed] + rng.normal(0, sigma / math.sqrt(2))
 
@@ -113,35 +117,39 @@ def proxy_rows(rng, r, optimum):
             return {"name": f"{arm}-{x}-s{seed}", "stage": "P", "arch": "llama", "arm": arm, "seed": seed,
                     "log2_lr": x, "val_loss": draw(seed, x)}
 
-        rows += [row(1, -10 + paired.STEP * i) for i in range(9)]
+        rows += [row(1, x) for x in sweep.half_grid(centre, 9)]
         best = analyze.best_lr(rows[-9:])
-        rows += [row(seed, best + offset) for seed in (2, 3) for offset in (-paired.STEP, 0, paired.STEP)]
+        rows += [row(seed, best + step) for seed in (2, 3) for step in (-paired.STEP, 0, paired.STEP)]
     return rows
 
 
 def chain_table(rng, r):
     """The shipped path end to end: rows -> `arch_tolerance` / `arch_seed_count` -> `non_inferior` of targets whose true
-    gap is the true Δ (the null boundary) and 2Δ (a mutant); Engine − tuned SP per-seed differences have sd √2σ."""
+    gap is the true Δ (the null boundary) and 2Δ (a mutant); Engine − tuned SP per-seed differences have sd √2σ. An
+    undetermined Δ or n is no rejection (gates 2.3 / 2.4 would FAIL on it)."""
     delta, sigma = KAPPA * paired.STEP**2 / 8, r * KAPPA * paired.STEP**2
-    lcb_below, undetermined, counts, passes = 0, 0, [], {1: 0, 2: 0}
+    undetermined, ratios, counts, lcb_below, rejects, mutant_fails = 0, [], [], 0, 0, 0
     for _ in range(CHAIN_DRAWS):
-        rows = proxy_rows(rng, r, -8 + rng.uniform(-paired.STEP / 2, paired.STEP / 2))
+        rows = proxy_rows(rng, r, rng.uniform(-paired.STEP / 2, paired.STEP / 2))
         try:
             bound, count = analyze.arch_tolerance(rows, "llama"), analyze.arch_seed_count(rows, "llama")
         except ValueError:
             undetermined += 1
             continue
-        lcb_below += bound <= delta
+        ratios.append(bound / delta)
         counts.append(count)
+        lcb_below += bound <= delta
         reference = {seed: 0.0 for seed in range(1, count + 1)}
-        for factor in passes:
-            gap = {seed: factor * delta + math.sqrt(2) * sigma * rng.standard_normal() for seed in reference}
-            passes[factor] += non_inferior(gap, reference, bound)
+        gap = lambda factor: {seed: factor * delta + math.sqrt(2) * sigma * rng.standard_normal() for seed in reference}
+        rejects += non_inferior(gap(1), reference, bound)
+        mutant_fails += not non_inferior(gap(2), reference, bound)
     done = len(counts)
-    print(f"  r={r}: {CHAIN_DRAWS} draws, undetermined {undetermined}, mean n {np.mean(counts):.1f}, "
-          f"P(Δ_lcb <= Δ) {lcb_below / done:.3f}")
-    print(f"    non-inferiority rejects at the true boundary (gap = Δ): {passes[1] / done:.4f}   (expected <= 0.10)")
-    print(f"    fails on the 2Δ mutant: {1 - passes[2] / done:.4f}")
+    q1, median, q3 = np.percentile(counts, [25, 50, 75]) if done else (math.nan,) * 3
+    print(f"  r={r}: P(undetermined) {undetermined / CHAIN_DRAWS:.3f}, median Δ_lcb/Δ {np.median(ratios) if done else math.nan:.3f}, "
+          f"n median {median:.0f} (quartiles {q1:.0f}, {q3:.0f}), P(Δ_lcb <= Δ | determined) {lcb_below / max(done, 1):.3f}")
+    print(f"    NI rejects at the true boundary (gap = Δ): {rejects / CHAIN_DRAWS:.4f} unconditional   (expected <= 0.10)")
+    print(f"    fails on the 2Δ mutant: {(mutant_fails + undetermined) / CHAIN_DRAWS:.4f} unconditional "
+          f"({mutant_fails / max(done, 1):.4f} given determined)")
 
 
 def main():
@@ -157,7 +165,8 @@ def main():
     print("Seed-count table")
     count_table()
     print("Whole chain through analyze (Δ from κ_lcb, n from the power rule, then the paired verdict)")
-    chain_table(rng, 0.1)
+    for r in CHAIN_RATIOS:
+        chain_table(rng, r)
     print("Range rule flip (reference 1,2,3; engine +3 each; then seeds 4,5: reference 0 / 5, engine 3 / 8)")
     flip_example()
 

@@ -97,31 +97,37 @@ minimum is at an edge. Seeds: seed 1 runs the full grid; seeds 2 and 3 run the b
 - **Pairing.** Every release arm seeds its init (`torch.manual_seed`) and data order (`Order`) from the run's seed, so
   two arms' runs with the same seed share the data order exactly. The init pairing is approximate: different arms
   draw from the same RNG stream at different scales. bf16 non-determinism makes even a rerun of one seed a nearly
-  independent draw ("Where σ comes from", σ_prec), so the pairing correlation may be small. Compared arms must have the
-  same seeds.
+  independent draw ("Where σ comes from", σ_prec), so the pairing correlation may be small. Compared arms must have
+  the same seeds.
 - **Tests,** each at 0.05: non-inferiority (one-sided paired t: mean difference ≥ Δ rejected) for the one-sided uses;
-  TOST (both one-sided tests: the 90% interval inside (−Δ, Δ)) for "matches". Normal differences are assumed.
-- **Δ = κ_lcb h²/8** per architecture. The half-octave grid leaves a grid-tuned point up to h/2 from its optimum, costing
-  up to κh²/8 ("Noise floor and power"). A gap below that is one two perfectly tuned arms can show by grid placement
-  alone, so no smaller Δ is meaningful; a larger one would be a choice, not derived. κ_lcb is a one-sided 95% lower
-  confidence bound on κ from P's Engine curve (μP gauge, val loss) at the seed-1 anchor's best ± 1 (the three lrs where
-  seeds 1..3 all ran): κ̂ = (ȳ₋ − 2ȳ₀ + ȳ₊)/h² from the per-lr seed means, SE = √(6/s)·σ̂_E/h² (s seeds, σ̂_E the pooled
-  across-seed sd there, seed shift included, 3(s − 1) df), κ_lcb = κ̂ − t·SE; measured in Stage 2 before any target run.
-  Why a bound: Δ_lcb ≤ Δ with probability ≥ 0.95, and on that event each test's rate under its null at the true Δ is
-  ≤ 0.05, so the unconditional rate is ≤ 0.10 (union bound). n is planned at the plug-in Δ_lcb and σ̂ (6 df), so the
-  realised power is not exactly 0.95. `experiments/paired_power.py` checks the chain through `analyze`.
-- **Seed count n** per architecture: the smallest n ≥ 2 at which TOST has power ≥ 0.95 at a true difference 0 (the same
-  rule and power as gate 1a.1's; it bounds non-inferiority's power at 0 from below), with spread σ̂_d = √2·max(σ̂_E,
-  σ̂_SP). σ̂² per arm: the across-seed sample variance pooled over P's best ± 1 lrs (seeds 1..3 at each), seed shift
-  included; √2 assumes no pairing correlation, conservative when it is ≥ 0.
+  TOST (both one-sided tests: the 90% interval inside (−Δ, Δ)) for "matches". Normal differences are assumed (an
+  approximation: `experiments/paired_power.py` also runs the size table with Student-t₃ differences as a robustness
+  check).
+- **Δ = κ_lcb h²/8** per architecture. The half-octave grid leaves a grid-tuned point up to h/2 from its optimum,
+  costing up to κh²/8 ("Noise floor and power"). A gap below that is one two perfectly tuned arms can show by grid
+  placement alone, so no smaller Δ is meaningful; a larger one would be a choice, not derived. κ_lcb is a one-sided
+  95% lower confidence bound on κ from P's Engine curve (μP gauge, val loss) at the seed-1 anchor's best ± 1 (the
+  three lrs where seeds 1..3 all ran): κ̂ = (ȳ₋ − 2ȳ₀ + ȳ₊)/h² from the per-lr seed means, SE = √(6/s)·σ̂_res/h²
+  (s seeds; σ̂_res the two-way seed × lr residual sd over the three points, 2(s − 1) df: the seed shift cancels in
+  the second difference), κ_lcb = κ̂ − t·SE; measured in Stage 2 before any target run. Why a bound: Δ_lcb ≤ Δ with
+  probability ≥ 0.95, and then each test's rate under its null at the true Δ is ≤ 0.05, so the unconditional rate
+  is ≤ 0.10. n is planned at the plug-in Δ_lcb and σ̂, so the realised power is not exactly 0.95.
+  `experiments/paired_power.py` checks the chain through `analyze`.
+- **Seed count n** per architecture: the smallest n ≥ 2 at which TOST has power ≥ 0.95 at a true difference 0 (the
+  same rule and power as gate 1a.1's; it bounds non-inferiority's power at 0 from below), with spread
+  σ̂_d = √2·max(σ̂_E, σ̂_SP). σ̂² per arm: the across-seed sample variance pooled over P's best ± 1 lrs (seeds 1..3 at
+  each), seed shift included (paired differences share it only partly); √2 assumes no pairing correlation,
+  conservative when it is ≥ 0.
 - **Proxy to target (assumption, stated):** Δ and n come from P's val loss; the target verdicts use test loss at T.
   κ carrying over is an assumption (transfer fixes the optimum's location, not the curvature at another scale and
-  duration); σ does for SP, and shrinks with width for the Engine (σ_init), so n is conservative there. One Δ per architecture serves both exploratory gauges (from the μP gauge's curve).
+  duration); σ does for SP, and shrinks with width for the Engine (σ_init), so n is conservative there. One Δ per
+  architecture serves both exploratory gauges (from the μP gauge's curve).
 - **Undetermined:** no positive κ_lcb (or no interior minimum) gives no Δ, and a zero or non-finite spread no n; the
   verdicts needing them FAIL and the target phase is not generated.
 - **Divergence** (loss ∞): a diverged seed of the tested arm fails both tests; a seed where only the reference
-  diverged is dropped from non-inferiority (the remaining finite pairs are tested; fewer than 2 pass) and fails TOST.
-  Reports list the dropped seeds.
+  diverged is dropped from non-inferiority (the remaining finite pairs are tested; fewer than 2 fail: no test is
+  possible, so a control diverged at all but one seed FLAGs gate 2.4 and tuned SP diverged at all but one seed fails
+  2.3) and fails TOST. Reports list the dropped seeds.
 - **Winner's curse:** tuned SP's seed 1 at its best point is the minimum of its grid, biased toward SP: conservative
   for non-inferiority, but for TOST it can shrink a real Engine advantage toward "matches". Exploratory (c)'s seed 1
   at its retuned argmin biases (c) low: anti-conservative for its non-inferiority against (a).
@@ -152,7 +158,7 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
   4 σ: 0.95 / 0.85 / 0.55 / 0.24 / 0.06 (s = 3); 1.00 / 1.00 / 0.98 / 0.73 / 0.27 (s = 10): more seeds made it more
   lenient (numbers from the removed rule's Monte Carlo, `experiments/optimum_power.py` in git history). Replaced by "Paired verdicts" (change log 2026-11-06).
 - **Seed count of the paired verdicts.** With σ_d = √2σ, Δ/σ_d = 1/(8√2 r), and the power rule (`paired.seed_count`)
-  gives (n grows further than shown, since Δ uses κ_lcb < κ̂):
+  gives, at the true Δ (the realised counts, from Δ_lcb < Δ, are below the table):
 
   | r | 0.05 | 0.1 | 0.25 | 0.5 | 0.75 | 1 |
   |---|---|---|---|---|---|---|
@@ -169,6 +175,22 @@ tilt, which is a real per-seed optimum shift). r = σ/(κh²) is the noise over 
   own resolution κh²/8. Accepting it, or registering a wider Δ with a source, is the user's decision, taken through
   `ACCEPT_SEEDS` before the target phase. n is driven by TOST (the "matches" report); non-inferiority alone would
   need about 20% fewer. The Compute table's totals still assume 3 seeds.
+- **Realised counts** (whole chain through `analyze`, `python -m experiments.paired_power`: synthetic P curves with a
+  per-seed shift and independent run noise, 100 draws per r, so ±0.05 on a rate; Δ_lcb and n from the 3-seed P
+  data):
+
+  | r | 0.1 | 0.25 | 0.5 |
+  |---|---|---|---|
+  | P(Δ undetermined): gates 2.3 / 2.4 FAIL by κ noise | 0.00 | 0.03 | 0.27 |
+  | median Δ_lcb / Δ | 0.84 | 0.63 | 0.53 |
+  | n, median (quartiles) | 30 (20, 44) | 406 (184, 792) | 1576 (860, 6654) |
+  | P(Δ_lcb ≤ Δ given determined) | 0.97 | 0.90 | 0.90 |
+  | non-inferiority rejects at gap = Δ (unconditional, ≤ 0.10) | 0.02 | 0.01 | 0.00 |
+  | fails at gap = 2Δ | 1.00 | 1.00 | 1.00 |
+
+  The 3 P seeds bound κ loosely (2(s − 1) = 4 df), so Δ_lcb sits well below Δ and n is 1.6× to 3.8× the table's
+  (r = 0.1 to 0.5); at r ≈ 0.5 more than a quarter of pilots leave Δ undetermined. The tests stay conservative at the
+  true boundary and fire on the 2Δ mutant. More P seeds would tighten κ_lcb; that is a protocol choice, not made here.
 - **Blur of a measured optimum in loss.** Excess loss κ·E(x̂ − x*)²/2 = σ·SE²/(2rh²): ≈ 0.18 σ·r at s = 3, so
   misplacing the lr by its own noise costs < σ for r ≤ 1. The Engine target uses P's seed-1 grid argmin
   (`sweep.proxy_lr`), not the fitted optimum: quantisation alone costs ≤ κh²/8 = σ/(8r).
@@ -718,9 +740,9 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   200). `coord.py --skip-conformance` runs a CPU check without module_conformance (refused for the gate): no check
   result, exit 1, its lines tagged with the run's kind. Arms, widths, levels and thresholds unchanged.
 - 2026-11-06, before any stage ran: the range rule ("match" iff |mean gap| ≤ the larger seed range; gates 2.3, 2.4,
-  exploratory step 5) is replaced by the paired tests of "Paired verdicts" at Δ = κ_lcb h²/8 (a lower confidence bound; reference-only
-  diverged seeds dropped), with seed counts from gate 1a.1's power rule, accepted by the user through `ACCEPT_SEEDS` before the target phase. Reason (external
-  review): an Engine worse by exactly 3 on every paired seed failed at 3 seeds, but two more seeds with the same
-  differences widened the ranges and flipped it to "match"; the rule was not calibrated against its null. Remains:
-  gate 2.1's range ≤ 0.75 octaves is a threshold on fitted optima across widths, not seed noise (uncalibrated, as
-  stated); arm (d) already uses standard-error rules.
+  exploratory step 5) is replaced by the paired tests of "Paired verdicts" at Δ = κ_lcb h²/8 (a lower confidence
+  bound; reference-only diverged seeds dropped), with seed counts from gate 1a.1's power rule, accepted by the user
+  through `ACCEPT_SEEDS` before the target phase. Reason (external review): an Engine worse by exactly 3 on every
+  paired seed failed at 3 seeds, but two more seeds with the same differences widened the ranges and flipped it to
+  "match"; the rule was not calibrated against its null. Remains: gate 2.1's range ≤ 0.75 octaves is a threshold on
+  fitted optima across widths, not seed noise (uncalibrated, as stated); arm (d) already uses standard-error rules.

@@ -151,9 +151,9 @@ def _p_rows():
     Δ and the seed count."""
     return [
         {"name": f"P-{arm}-{lr}-s{seed}", "stage": "P", "arch": "deepseek", "arm": arm, "seed": seed, "log2_lr": lr,
-         "val_loss": 1 + 0.2 * (lr + 8) ** 2 + 0.004 * (seed - 2)}
-        for arm in ("engine", "sp") for lr in (-10 + 0.5 * i for i in range(9)) for seed in (1, 2, 3)
-        if seed == 1 or -8.5 <= lr <= -7.5
+         "val_loss": 1 + 0.2 * (lr - centre) ** 2 + 0.004 * (seed - 2)}
+        for arm in ("engine", "sp") for centre in [sweep.PROTOCOL["centres"]["deepseek"][arm]]
+        for lr in sweep.half_grid(centre, 9) for seed in (1, 2, 3) if seed == 1 or abs(lr - centre) <= 0.5
     ]
 
 
@@ -445,10 +445,23 @@ def test_proxy_lr_reads_p_in_the_mup_gauge_and_the_unit_global_grid_in_the_unit_
         assert sweep.proxy_lr(rows, arch, gauge="unit") == lowest[arch]
 
 
-def test_an_undetermined_seed_count_fails_the_ladder_with_its_reason_once_exploratory_runs_exist(tmp_path):
-    for row in _p_rows():
-        write_run(tmp_path, {**row, "val_loss": 1 + 0.2 * (row["log2_lr"] + 8) ** 2}, finished=True)    # no seed spread
-    write_run(tmp_path, _x("mup", "own", 1, -8.0, 1.0, 1.0), finished=True)
-    state, due, reason, _ = advance.decide(tmp_path, "small")
-    assert (state, due) == ("failed", None)
-    assert reason.startswith("xtarget: deepseek has no seed count")
+
+
+def _flatten_p(tmp_path):
+    """P's seeds all equal: no spread, so no seed count."""
+    for path in (tmp_path / "runs").glob("*/final.json"):
+        row = json.loads(path.read_text())
+        if row["stage"] == "P":
+            centre = sweep.PROTOCOL["centres"]["deepseek"][row["arm"]]
+            path.write_text(json.dumps({**row, "val_loss": 1 + 0.2 * (row["log2_lr"] - centre) ** 2}))
+
+
+def test_xtarget_is_judged_only_once_every_earlier_phase_is_complete(tmp_path, monkeypatch):
+    _write_x(tmp_path, [_x("mup", "own", 1, -8.0, 1.0, 1.0)])
+    _flatten_p(tmp_path)
+    state, due, reason, _ = advance.decide(tmp_path, "small")    # P's data cannot give n, but earlier phases are still due
+    assert state == "submit" and due.key != "xtarget", reason
+    real = advance.expected
+    monkeypatch.setattr(advance, "expected", lambda due, variant, root: real(due, variant, root) if due.key == "xtarget" else [])
+    state, due, reason, _ = advance.decide(tmp_path, "small")    # every earlier phase complete: xtarget is judged, and named
+    assert (state, due) == ("failed", None) and reason.startswith("xtarget: deepseek has no seed count"), reason

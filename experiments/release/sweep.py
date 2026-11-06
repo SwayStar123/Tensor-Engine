@@ -122,6 +122,15 @@ def half_grid(center: float, points: int) -> list[float]:
     return [center + 0.5 * (i - points // 2) for i in range(points)]
 
 
+def extension_lrs(stage, arch, arm, curve):
+    """The lrs of the one extension of a seed-1 ``curve``: two beyond the grid edge its grid-only best point sits on."""
+    grid = half_grid(PROTOCOL["centres"][arch][arm], PROTOCOL["grid_points"][stage])
+    optimum = analyze.best_lr([r for r in curve if r["log2_lr"] in grid])
+    if optimum == grid[0]:
+        return [grid[0] - 1, grid[0] - 0.5]
+    return [grid[-1] + 0.5, grid[-1] + 1] if optimum == grid[-1] else []
+
+
 def _shape(stage, arch, variant):
     v = PROTOCOL["variants"][variant]
     if stage == "W":
@@ -546,12 +555,7 @@ def generate(variant, stage, phase, results):
                 and r.get("seed") == 1
             ]
             if phase == "extend":    # decided by the grid alone: at most one extension, whatever it finds
-                grid = half_grid(PROTOCOL["centres"][key[0]][key[1]], PROTOCOL["grid_points"][stage])
-                optimum = analyze.best_lr([r for r in curve if r["log2_lr"] in grid])
-                chosen = (
-                    [grid[0] - 1, grid[0] - 0.5] if optimum == grid[0]
-                    else [grid[-1] + 0.5, grid[-1] + 1] if optimum == grid[-1] else []
-                )
+                chosen = extension_lrs(stage, key[0], key[1], curve)
             else:
                 optimum = analyze.best_lr(curve)
                 chosen = [optimum - 0.5, optimum, optimum + 0.5]

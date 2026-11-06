@@ -184,15 +184,19 @@ def anchor_losses(rows, arch, arm):
     curve = {}
     for row in rows:
         if row.get("stage") == "P" and row.get("arch") == arch and row.get("arm") == arm:
-            curve.setdefault(row["log2_lr"], {})[row["seed"]] = measured_loss(row)
+            if row["seed"] in curve.setdefault(row["log2_lr"], {}):
+                raise ValueError(f"{arch} {arm}: P has two runs at log2 lr {row['log2_lr']}, seed {row['seed']}: {row['name']}")
+            curve[row["log2_lr"]][row["seed"]] = measured_loss(row)
     name = f"{arch} {arm}"
     first = sorted(x for x, losses in curve.items() if 1 in losses)
-    if len(first) < sweep.PROTOCOL["grid_points"]["P"]:
+    grid = sweep.half_grid(sweep.PROTOCOL["centres"][arch][arm], sweep.PROTOCOL["grid_points"]["P"])
+    if not all(x in first for x in grid):
         raise Pending(f"{name}: P's seed-1 grid is incomplete")
-    anchor = best_lr([row for row in rows if row.get("stage") == "P" and row.get("arch") == arch and row.get("arm") == arm])
+    runs = [row for row in rows if row.get("stage") == "P" and row.get("arch") == arch and row.get("arm") == arm]
+    anchor = best_lr(runs)
     index = first.index(anchor)
     if not 0 < index < len(first) - 1:
-        if len(first) == sweep.PROTOCOL["grid_points"]["P"]:
+        if not all(x in first for x in sweep.extension_lrs("P", arch, arm, [row for row in runs if row["seed"] == 1])):
             raise Pending(f"{name}: P's seed-1 best point is a grid edge and its extension has not run")
         raise ValueError(f"{name}: P's seed-1 best point is a grid edge")
     points = []
@@ -218,9 +222,12 @@ def arch_tolerance(rows, arch):
         means = [float(np.mean(losses)) for losses in points]
         seeds = len(points[0])
         kappa = (means[0] - 2 * means[1] + means[2]) / h**2    # the seed-1 anchor's second difference
-        error = math.sqrt(6 / seeds) * arm_spread(rows, arch, "engine") / h**2
+        table = np.array(points).T    # seeds × lrs
+        residual = table - table.mean(0) - table.mean(1, keepdims=True) + table.mean()    # the seed shift cancels in κ̂'s second difference
+        df = 2 * (seeds - 1)
+        error = math.sqrt(6 / seeds) * math.sqrt(float(np.sum(residual**2)) / df) / h**2
         # κ_lcb ≤ κ with probability ≥ 0.95, so Δ_lcb ≤ Δ then, and each test's rate at the true Δ is ≤ 0.05: ≤ 0.10 in all
-        bound = kappa - stats.t.isf(paired.LEVEL, 3 * (seeds - 1)) * error
+        bound = kappa - stats.t.isf(paired.LEVEL, df) * error
         return paired.tolerance(bound)
     except Pending as error:
         raise Pending(f"{arch} has no tolerance yet: {error}") from error
@@ -331,9 +338,11 @@ def main(argv=None):
         except ValueError as error:
             target_lines.append(f"- {arch}: undetermined: {error}.")
             continue
-        engine, sp = first_seeds(arms["engine"], count), first_seeds(arms["tuned sp"], count)
-        report = paired_report(engine, sp, delta) if engine and sp else "missing"
-        target_lines.append(f"- {arch} Engine vs tuned SP, seeds 1..{count}: {report}.")
+        engine = first_seeds(arms["engine"], count)
+        for name, label in (("tuned SP", "tuned sp"), ("β control", "beta control")):
+            reference = first_seeds(arms[label], count)
+            report = paired_report(engine, reference, delta) if engine and reference else "missing"
+            target_lines.append(f"- {arch} Engine vs {name}, seeds 1..{count}: {report}.")
     target_lines += ["", "Tuning GPU-hours:"]
     target_lines += [
         f"- {arch} {arm}: {hours:.6g}" for (arch, arm), hours in sorted(tuning_gpu_hours(rows).items())

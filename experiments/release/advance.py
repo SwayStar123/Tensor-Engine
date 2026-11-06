@@ -113,11 +113,14 @@ def decide(root: Path, variant: str, active_jobs=(), retry=False) -> tuple[str, 
     by_name = {row.get("name"): row for row in rows}
     history = submitted(root, variant, "phase")
     active = set(active_jobs)
-    try:
-        ladder = list(phases(variant, rows))
-    except ValueError as error:    # xtarget's qualification rests on P's Δ and n, which the data leave undetermined
-        return "failed", None, f"xtarget: {error}", []
-    for due in ladder:
+    ladder = phases(variant, rows)
+    while True:
+        try:
+            due = next(ladder, None)
+        except ValueError as error:    # xtarget's qualification rests on P's Δ and n, which the data leave undetermined
+            return "failed", None, f"xtarget: {error}", []
+        if due is None:
+            break
         try:
             configs = expected(due, variant, root)
         except ValueError as error:    # e.g. a curve where every run diverged

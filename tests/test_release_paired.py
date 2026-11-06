@@ -49,8 +49,8 @@ def test_a_reference_diverged_seed_does_not_rescue_clearly_worse_finite_pairs():
     assert dropped(losses, reference) == [2]
 
 
-def test_fewer_than_two_finite_pairs_pass_non_inferiority():
-    assert non_inferior({1: 100.0, 2: 100.0, 3: 100.0}, {1: 1.0, 2: INF, 3: INF}, 1.0)    # the reference diverged at all but one
+def test_fewer_than_two_finite_pairs_fail_non_inferiority():
+    assert not non_inferior({1: -100.0, 2: -100.0, 3: -100.0}, {1: 1.0, 2: INF, 3: INF}, 1.0)    # no test is possible
 
 
 @pytest.mark.parametrize("test", TESTS)

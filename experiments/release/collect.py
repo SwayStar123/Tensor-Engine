@@ -237,10 +237,14 @@ def _combine(statuses, bad):
     return "PASS"
 
 
-def _target_gates(runs, targets):
+def _target_gates(runs):
     """Gates 2.3 and 2.4 as ((status, detail), (status, detail)): the paired tests at each architecture's Δ and seed
-    count n, on seeds 1..n. An architecture whose P data leave Δ or n undetermined fails both; one still missing P runs
-    for them, or a compared arm's seeds, is missing."""
+    count n, on seeds 1..n. An architecture whose P data leave Δ or n undetermined, or a target arm with two runs of one
+    seed, fails both; one still missing P runs for them, or a compared arm's seeds, is missing."""
+    try:
+        targets = {arch: analyze.target_losses(runs, arch) for arch in ("llama", "deepseek")}
+    except ValueError as error:
+        return ("FAIL", f"; {error}"), ("FAIL", f"; {error}")
     sp_diverged = any(    # every seed-1 point of tuned SP's target grid reported, all diverged: no baseline (FAIL, not a vacuous pass)
         not targets[arch]["tuned sp"]
         and len({
@@ -255,9 +259,11 @@ def _target_gates(runs, targets):
     for arch, arms in targets.items():
         try:
             delta, count = analyze.arch_tolerance(runs, arch), analyze.arch_seed_count(runs, arch)
-        except analyze.Pending:
+        except analyze.Pending as error:
             transfer.append("MISSING")
             beta.append("MISSING")
+            for notes in details.values():
+                notes.append(str(error))
             continue
         except ValueError as error:
             transfer.append("FAIL")
@@ -396,8 +402,7 @@ def _stage2(runs, root):
                 "PASS" if passed and width_complete else "MISSING" if not width_complete else "FAIL"
             )
         )
-    targets = {arch: analyze.target_losses(runs, arch) for arch in ("llama", "deepseek")}
-    (transfer, transfer_detail), (beta, beta_detail) = _target_gates(runs, targets)
+    (transfer, transfer_detail), (beta, beta_detail) = _target_gates(runs)
     parity_rows = [row for row in runs if row.get("stage") == "parity"]
     reference = root / "gpt2_reference.json"
     parity, parity_detail = "MISSING", ""
