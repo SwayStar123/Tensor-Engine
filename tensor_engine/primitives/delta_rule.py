@@ -52,13 +52,11 @@ UNCORRELATED_SCORES = Stated(
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
     "the delta rule's state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` "
-    "unless declared). The decay's horizon is read Theta(1): a decay bounded away from 1, as certified for "
-    "``bounded_decay``; a decay -> 0 shortens it, making the rule an over-estimate. The erasure's, at init with random "
-    "keys, is ~ dk / (beta ||k||^2 (2 - beta ||k||^2)) (the state's mean square contracts by that per step, "
-    "`DeltaRule.predict`), read Theta(dk) at beta ||k||^2 bounded away from 0 and 2 (the nondegenerate "
-    "desideratum; at 2 a Householder step forgets nothing; `_contraction` requires only O(1)). The trained scan is "
-    "read at the init horizon, taking trained keys to spread over Theta(dk) directions: not derived (aligned keys "
-    "erase faster, down to memory 1 for identical keys)",
+    "unless declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a "
+    "contraction gap (`DeltaRule.issues` reports one that does not); a decay -> 0 shortens it (an over-estimate). The "
+    "erasure's, at init with random keys, is ~ dk / (beta ||k||^2 (2 - beta ||k||^2)) (`DeltaRule.predict`), read "
+    "Theta(dk) at beta ||k||^2 bounded away from 0 and 2; trained keys are read at that horizon, not derived (aligned "
+    "keys erase faster)",
     consequence=("delta_rule_state_bound",))
 
 FIRST_ORDER_CHANGE = Stated(
@@ -351,10 +349,14 @@ class DeltaRule(Primitive):
 
     def issues(self, op):
         memory = op.attrs["memory"]
-        if "decay" not in op.attrs["slots"] or memory.le(ONE):
+        if "decay" not in op.attrs["slots"]:
             return ()
         gate = op.inputs[op.attrs["slots"].index("decay")]
         certificate = _contraction_certificate(gate)
+        if memory.le(ONE):
+            return () if certificate is not None else (
+                f"{op.output.name}: delta_rule reads a fixed memory {memory} next to a decay gate whose primitive rule "
+                "establishes no contraction gap: the Theta(1) decay horizon (`EFFECTIVE_MEMORY`) is not certified",)
         if certificate is not None and certificate.execution_dtype == "float32":
             return (f"{op.output.name}: delta_rule declares growing memory {memory} next to a decay gate "
                     f"whose primitive rule establishes the float32 contraction gap {certificate.gap:g}",)
@@ -529,15 +531,11 @@ class DeltaRule(Primitive):
         return out
 
     def predict(self, op, xs, ctx):
-        """Init moments. Exact when q, k, v, beta and the decay are independent, keys and gates i.i.d. across positions,
-        key channels exchangeable and sign-symmetric, and ||k|| fixed (an L2 norm). A gate's mean is read as rho^1/2 rms
-        (a nonnegative i.i.d. gate; a positively associated one reads it high). Sources' correlation (rho_k, rho_v cross
-        terms; q, k of one input, `UNCORRELATED_SCORES`) is read as 0 for T > 1: the rho is a lower reading (one
-        position, o = beta (q . k) v, is exact). E[S_t S_t^T] = sigma_t I with sigma_t = g sigma_(t-1) + E[beta^2] k^2
-        v^2, g = E[alpha^2] psi, and E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t; erasure gives psi = 1 - 2 E[beta] k^2 +
-        E[beta^2] dk k^4, phi = 1 - E[beta] k^2 (else 1). A fluctuating ||k|| (larger psi) or a positively associated
-        decay (larger E[prod alpha^2], no erasure) makes the RMS a lower reading. g > 1, a state growing geometrically
-        with T, is refused."""
+        """Init moments, exact for independent q, k, v, beta and decay, keys and gates i.i.d. across positions, key
+        channels exchangeable and sign-symmetric, ||k|| fixed; source correlations across positions are read as 0 (a
+        lower rho). E[S_t S_t^T] = sigma_t I, sigma_t = g sigma_(t-1) + E[beta^2] k^2 v^2, g = E[alpha^2] psi;
+        E[S_u | S_t] = (E[alpha] phi)^(u - t) S_t; erasure: psi = 1 - 2 E[beta] k^2 + E[beta^2] dk k^4,
+        phi = 1 - E[beta] k^2 (else 1); a gate's mean is rho^1/2 rms. g > 1 (a state growing with T) is refused."""
         s = dict(zip(op.attrs["slots"], xs))
         dk = ctx.numel(op.inputs[0].dims[-1:])
         (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]

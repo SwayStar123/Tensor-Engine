@@ -258,6 +258,15 @@ def test_bounded_decay_gap_discharge_rejects_growing_memory():
     assert derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM).issues == []
 
 
+@pytest.mark.parametrize("erase", [True, False])
+def test_a_fixed_memory_next_to_an_uncertified_decay_is_reported(erase):
+    """A raw sigmoid decay can approach 1: the fixed memory's Theta(1) horizon (`EFFECTIVE_MEMORY`) is not certified."""
+    assert derive_for(_kda_graph(erase=erase, decay_fn="sigmoid"), ADAM).issues == [
+        "o: delta_rule reads a fixed memory 1 next to a decay gate whose primitive rule establishes no contraction gap: "
+        "the Theta(1) decay horizon (`EFFECTIVE_MEMORY`) is not certified"]
+    assert derive_for(_kda_graph(erase=erase), ADAM).issues == []
+
+
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
 @pytest.mark.parametrize("value", [-math.inf, -10_000.0, -20.0, -16.0, 0.0, math.inf])
@@ -529,7 +538,7 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
     beta = g.act(g.linear(own("x_beta"), (heads,), "W_beta"), "sigmoid", "beta")
     a = g.act(g.linear(own("x_decay"), (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
     derived = effective_memory(seq, dk.size, decay, erase)
-    if erase and memory is None and not derived.le(ONE):     # the builder's op and attrs, past its refusal
+    if erase and memory is None and not derived.le(ONE):     # mirrors the builder's attrs (memory, erase, slots)
         o = g._op(DeltaRule.kind, (q, k, v, beta), v.dims, "o", memory=derived, erase=True,
                   slots=("q", "k", "v", "beta"))
     else:
@@ -640,6 +649,9 @@ WIDTH_MEMORY_CASES = {"fixed": (False, True), "plain": (False, False), "erasing"
 TIED_SEQUENCE_CHANGES = ("changes along a sequence tied to width (open finding): with the memory fixed by a decay, one "
                          "step's changes fall below the engine's (by ~0.4 at seq ~ n); neither the CLT reading of the "
                          "changes nor the graph's positions removes it")
+# the control's misses, a tripwire (`Deviation.cap`), not derived: held-out seeds 12-23 at seq ~ n (the larger ray)
+# measured up to 0.472 (h_x_beta), o and merge 0.644, W_out 1.113; rounded up
+TIED_SEQUENCE_CAPS, TIED_SEQUENCE_CAP = {"o": 0.7, "merge": 0.7, "W_out": 1.2}, 0.5
 
 
 def _width_memory(seq, erase, decay):
@@ -690,15 +702,10 @@ def _read_changes(scan, control) -> list[Check]:
 
 
 def test_a_growing_memory_along_width():
-    """The memory grows with the sequence, tied to width (seq ~ dk ~ n, and seq ~ n^1/2), no decay; the control is the
-    same graph with a decay gate (memory fixed, the same T). All three (the control, the plain sum, the erasing scan)
-    conform in the forward and the gradients, and their parameter gradients are the use mean over T (`USE_MEAN`).
-    The control's changes miss the engine's (`TIED_SEQUENCE_CHANGES`, open; deviations seen at seq ~ n). The scans'
-    changes are gated over the control's, which assumes that miss is common to the three graphs and additive in the
-    exponent. It holds for the plain sum: its changes upstream of the read are the control's plus the engine's
-    difference, within the allowance, and its read change (and what reads it) lies between its CLT and aligned
-    readings. It fails for the erasing scan: its value change misses the control's by more than the engine's difference
-    on both rays (W_x, W_k, W_beta, beta too at seq ~ n), and its read change falls below the CLT reading at seq ~ n:
+    """A memory growing with a sequence tied to width (seq ~ n, n^1/2), no decay, against a decay-gated control (memory
+    fixed). All three conform in the forward and gradients (parameter gradients: `USE_MEAN`); the control's changes
+    miss (`TIED_SEQUENCE_CHANGES`, capped). The scans' changes are gated over the control's (the miss taken common and
+    additive): the plain sum conforms; the erasing scan's value change and its read change at seq ~ n fall below,
     what `UNVALIDATED_ERASING_MEMORY` refuses."""
     seen, runs = [], []
     for seq in (n(1), n(Fraction(1, 2))):
@@ -708,7 +715,8 @@ def test_a_growing_memory_along_width():
         for name, (_, checks, _, _) in cases.items():
             deviations = [Deviation("param", key[1], UPPER, USE_MEAN, offset=use_mean)
                           for key in checks if key[0] == "param"]
-            changes = [Deviation("delta", key[1], UPPER, TIED_SEQUENCE_CHANGES)
+            changes = [Deviation("delta", key[1], UPPER, TIED_SEQUENCE_CHANGES,
+                                 cap=TIED_SEQUENCE_CAPS.get(key[1], TIED_SEQUENCE_CAP))
                        for key in checks if key[0] == "delta" and name == "fixed"]
             gated += expect([c for key, c in checks.items() if key[0] != "delta" or changes], deviations + changes,
                             "width")
