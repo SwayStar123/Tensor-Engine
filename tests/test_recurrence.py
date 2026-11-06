@@ -22,18 +22,19 @@ from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, para
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
 from tensor_engine.errors import FrontendError
-from tensor_engine.exponents import mono_min
-from tensor_engine.solve import ORDER_SELECTION
+from tensor_engine.exponents import ONE, mono_min
+from tensor_engine.solve import ORDER_SELECTION, evaluate_resolved
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import DeltaRule
+from tensor_engine.primitives.delta_rule import DeltaRule, effective_memory
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
-from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Deviation, engine_slope, conformance, expect,
-                                    expected_quantities, fired, measure, measured, off, stale)
+from tensor_engine.assumptions import Coherence
+from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, engine_slope, conformance, expect,
+                                    expected_quantities, fired, measure, measured, off, powered_seeds, stale)
 
 from .slope_checks import slope_check
 
@@ -432,79 +433,47 @@ def _bare_scan(seq: Mono, key: Mono, erase: bool = True, decay: bool = False, me
 
 @pytest.mark.parametrize("seq, key", [(n(1), n(1)), (n(2), n(1)), (n(Fraction(1, 2)), n(1)), (Mono.of(seq=1), n(1))],
                          ids=["seq=dk", "seq=dk^2", "seq=dk^1/2", "apart"])
-def test_an_erasing_scan_without_a_decay_and_a_growing_memory_is_refused(seq, key):
-    """Its memory min(seq, dk) grows (an envelope when they grow apart), where the erasure's change rules miss the
-    measurement (`UNVALIDATED_ERASING_MEMORY`, `test_a_growing_erasing_memory_does_not_conform`), default or declared;
-    a fixed sequence or key dim, a decay, or no erasure keeps it built."""
-    memory = DeltaRule.effective_memory(seq, key, False, True)
-    assert not memory.le(Mono())
-    for declared in (None, memory):
-        with pytest.raises(ValueError, match="rules are not validated at a growing memory"):
-            _bare_scan(seq, key, memory=declared)
-    assert _bare_scan(seq, Mono()).producer.attrs["memory"] == Mono()
-    assert _bare_scan(Mono(), key).producer.attrs["memory"] == Mono()
-    assert _bare_scan(seq, key, decay=True).producer.attrs["memory"] == Mono()
+def test_an_erasing_scan_with_a_growing_memory_is_refused(seq, key):
+    """Its change rules fail conformance there (`UNVALIDATED_ERASING_MEMORY`, `test_a_growing_memory_along_width`):
+    the derived memory min(seq, dk) (an envelope when they grow apart) and any growing one declared next to a decay are
+    refused; a fixed sequence or key dim, a decay's fixed default, or no erasure keeps it built."""
+    memory = effective_memory(seq, key, False, True)
+    assert not memory.le(ONE)
+    for decay, declared in ((False, None), (False, memory), (True, seq)):
+        with pytest.raises(ValueError, match="change rules fail conformance at a growing memory"):
+            _bare_scan(seq, key, decay=decay, memory=declared)
+    assert _bare_scan(seq, Mono()).producer.attrs["memory"] == ONE
+    assert _bare_scan(Mono(), key).producer.attrs["memory"] == ONE
+    assert _bare_scan(seq, key, decay=True).producer.attrs["memory"] == ONE
     assert _bare_scan(seq, key, erase=False).producer.attrs["memory"] == seq
 
 
 def test_a_declared_envelope_memory_is_refused():
     seq, key = Mono.of(seq=1), n(1)
     with pytest.raises(ValueError, match="an envelope.* one monomial memory"):
-        _bare_scan(seq, key, decay=True, memory=mono_min([seq, key]))
+        _bare_scan(seq, key, erase=False, decay=True, memory=mono_min([seq, key]))
 
 
 @pytest.mark.parametrize("seq, key, erase", [(n(2), n(1), False), (Mono.of(seq=1), Mono(), True)])
 def test_without_a_decay_only_the_derived_memory_may_be_declared(seq, key, erase):
     """No decay: the memory is structural (the sequence, capped by the erasure horizon dk), so a declaration must be
-    the derived memory; next to a decay one may be declared (the decay -> 1 regime, `DeltaRule.issues`)."""
+    the derived memory; next to a decay one may be declared (the decay -> 1 regime, `DeltaRule.issues`), a growing one
+    only without erasure."""
     derived = _bare_scan(seq, key, erase=erase).producer.attrs["memory"]
-    assert derived == DeltaRule.effective_memory(seq, key, False, erase)
+    assert derived == effective_memory(seq, key, False, erase)
     assert _bare_scan(seq, key, erase=erase, memory=derived).producer.attrs["memory"] == derived
     for other in {Mono(), key, seq} - {derived}:
         with pytest.raises(ValueError, match="memory is structural"):
             _bare_scan(seq, key, erase=erase, memory=other)
-        assert _bare_scan(seq, key, erase=erase, decay=True, memory=other).producer.attrs["memory"] == other
-
-
-def _growing_erasing_scan() -> Graph:
-    """`_kda_graph(decay=False)` along width with the sequence growing as the key dim (memory n, refused by the
-    builder): the scan op built directly, at its derived memory, to measure what the refusal rests on."""
-    g = Graph(seq=n(1))
-    heads, (d, dk, dv, hv) = g.dim("heads"), (g.dim(name, width=1) for name in ("d", "dk", "dv", "hv"))
-    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "h")
-    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), f"W_{c}_l2", gain=False, over=(dk,), kind="l2") for c in "qk")
-    v = g.linear(h, (heads, dv), "W_v")
-    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
-    memory = DeltaRule.effective_memory(g.seq, dk.size, False, True)
-    o = g._op(DeltaRule.kind, (q, k, v, beta), v.dims, "o", memory=memory, erase=True, slots=("q", "k", "v", "beta"))
-    g.loss(g.linear(g.reshape(o, (hv,), "merge"), g.dim("out"), "W_out"))
-    return g
-
-
-GROWING_ERASING_SEEDS = 6     # seeds giving every forward check k se within the allowance (`validate.off`'s power rule)
-
-
-def test_a_growing_erasing_memory_does_not_conform():
-    """What `UNVALIDATED_ERASING_MEMORY` rests on, measured with seq ~ dk ~ n (T = dk = 16..256): the forward scales
-    (the memory's init read among them) conform, but the read's change after one step and the write strength's gradient
-    fall below the engine's (the erasure's change terms, read memory^2, and its gradient path)."""
-    graph = _growing_erasing_scan()
-    checks = conformance(graph, ADAM, "width", ratios=(1, 4, 16), seq=16, positions=n(1), batch=1,
-                         base={"in": 16, "d": 64, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
-                         seeds=GROWING_ERASING_SEEDS, gradient_scale="init")
-    assert measured(checks) == expected_quantities(graph)
-    by = {(c.quantity, c.name): c for c in checks}
-    assert off([c for c in checks if c.quantity == "forward"], SMALL_SIZES) == []
-    failing = fired(checks, SMALL_SIZES)
-    for key in (("delta", "o"), ("grad", "beta")):
-        assert str(by[key]) in failing and by[key].measured < by[key].engine, by[key]
+        if not erase or other.le(ONE):      # an erasing scan's growing memory is refused (the test above)
+            assert _bare_scan(seq, key, erase=erase, decay=True, memory=other).producer.attrs["memory"] == other
 
 
 def test_a_declared_memory_above_the_sequence_is_refused():
     with pytest.raises(ValueError, match="exceeds the sequence"):
-        _bare_scan(Mono.of(seq=1), Mono(), decay=True, memory=Mono.of(width=1))
-    assert _bare_scan(Mono.of(seq=1), Mono(), decay=True, memory=Mono.of(seq=1)).producer.attrs["memory"] == \
-        Mono.of(seq=1)
+        _bare_scan(Mono.of(seq=1), Mono(), erase=False, decay=True, memory=Mono.of(width=1))
+    assert _bare_scan(Mono.of(seq=1), Mono(), erase=False, decay=True, memory=Mono.of(seq=1)).producer.attrs[
+        "memory"] == Mono.of(seq=1)
 
 
 # ===== conformance beyond the primitive's own case ==================================================================
@@ -541,11 +510,15 @@ SEQUENCE_KWARGS = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "
                        batch=1, seq=8, seeds=3, positions=Mono.of(seq=1), gradient_scale="init")
 
 
-def _sequence_graph(memory, erase, decay=True, own_inputs=False):
+def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq=1), width=False):
     """``own_inputs``: the values and gates read inputs of their own, not the scores' (a growing memory of maps of one
-    fixed-size input is read coherent: `test_a_growing_memory_over_maps_of_the_scores_input_is_coherent`)."""
-    g = Graph(seq=Mono.of(seq=1))
-    d_in, d, heads, dk, dv, hv, out = (g.dim(s) for s in ("in", "d", "heads", "dk", "dv", "hv", "out"))
+    fixed-size input is read coherent: `test_a_growing_memory_over_maps_of_the_scores_input_is_coherent`). ``width``:
+    d and the head dims grow with width. An erasing scan's growing memory, which the builder refuses, is built past the
+    refusal (`Graph._op` at its derived memory), to measure what the refusal rests on."""
+    g = Graph(seq=seq)
+    grows = {"width": 1} if width else {}
+    d_in, d, heads, dk, dv, hv, out = (g.dim(s, **(grows if s in ("d", "dk", "dv", "hv") else {}))
+                                       for s in ("in", "d", "heads", "dk", "dv", "hv", "out"))
 
     def normed(name):
         return g.norm(g.linear(g.input(name, d_in, encoding="dense"), d, f"W_{name}"), f"h_{name}")
@@ -555,7 +528,12 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False):
     v = g.linear(own("x_v"), (heads, dv), "W_v")
     beta = g.act(g.linear(own("x_beta"), (heads,), "W_beta"), "sigmoid", "beta")
     a = g.act(g.linear(own("x_decay"), (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
-    o = g.delta_rule(q, k, v, a, beta, "o", memory=memory, erase=erase)
+    derived = effective_memory(seq, dk.size, decay, erase)
+    if erase and memory is None and not derived.le(ONE):
+        o = g._op(DeltaRule.kind, (q, k, v, beta), v.dims, "o", memory=derived, erase=True,
+                  slots=("q", "k", "v", "beta"))
+    else:
+        o = g.delta_rule(q, k, v, a, beta, "o", memory=memory, erase=erase)
     g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
     return g
 
@@ -650,6 +628,73 @@ def _around(graph, name):
         if any(t.name in downstream for t in op.inputs):
             downstream.add(op.output.name)
     return upstream, downstream
+
+
+# Along width with the sequence tied to it (T = 16 x ratio^e): the values and gates of inputs of their own and an input
+# dim above every T run, so the scores and values meet at init only as the CLT reading has them (over one 16-feature
+# input their coherent part, ~ T / in of the read's mean square, mixes in)
+WIDTH_MEMORY_KWARGS = dict(ratios=(1, 4, 16), seq=16, batch=1, gradient_scale="init",
+                           base={"in": 256, "d": 64, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16})
+WIDTH_MEMORY_SEEDS = powered_seeds(9)       # the power rule needs 9 (W_x_decay's gradient)
+WIDTH_MEMORY_CASES = {"fixed": (False, True), "plain": (False, False), "erasing": (True, False)}     # (erase, decay)
+
+
+def _width_memory(seq, erase, decay):
+    """The checks along width, the derivation and its CLT reading of the changes (the shipped scales,
+    `Assumptions.activation_alignment` independent)."""
+    graph = _sequence_graph(None, erase, decay, own_inputs=True, seq=seq, width=True)
+    checks = conformance(graph, ADAM, "width", positions=seq, seeds=WIDTH_MEMORY_SEEDS, **WIDTH_MEMORY_KWARGS)
+    assert measured(checks) == expected_quantities(graph)
+    d = derive_for(graph, ADAM)
+    clt = evaluate_resolved(graph, d.scales, replace(d.assumptions, activation_alignment=Coherence.INDEPENDENT),
+                            d.evaluated_factors)
+    return {(c.quantity, c.name): c for c in checks}, d, clt
+
+
+def _differential(a: Check, b: Check, engine: float, bound: Bound | None = None) -> Check:
+    """a's slope less b's against ``engine``; their seeds are drawn apart, so the standard errors add in quadrature."""
+    return Check(a.quantity, f"{a.name} - fixed", engine, a.measured - b.measured, math.hypot(a.se, b.se),
+                 min(a.seeds, b.seeds), bound=bound)
+
+
+def _read_change(scan, fixed) -> list[Check]:
+    """The read's change over the fixed memory's, between the CLT scan over the aligned fixed memory (a lower bound:
+    coherence only adds) and the aligned scan over the CLT fixed memory (an upper bound: the triangle inequality)."""
+    (checks, d, clt), (fixed_checks, fixed_d, fixed_clt) = scan, fixed
+    slope = lambda m: float(m.get("width"))  # noqa: E731
+    a, b = checks["delta", "o"], fixed_checks["delta", "o"]
+    return [_differential(a, b, slope(clt.delta["o"]) - slope(fixed_d.delta["o"]),
+                          Bound(LOWER, "the CLT reading of the change; coherence only adds")),
+            _differential(a, b, slope(d.delta["o"]) - slope(fixed_clt.delta["o"]),
+                          Bound(UPPER, "the aligned reading of the change bounds it (triangle inequality)"))]
+
+
+@pytest.mark.parametrize("seq", [n(1), n(Fraction(1, 2))], ids=["seq=n", "seq=n^1/2"])
+def test_a_growing_memory_along_width(seq):
+    """The memory grows with the sequence, tied to width (seq ~ dk ~ n, and seq ~ n^1/2), no decay; the control is the
+    same graph with a decay gate (memory fixed, the same T). All three (the control, the plain sum, the erasing scan)
+    conform in the forward and the gradients, and their parameter gradients are the use mean over T (`USE_MEAN`). Every
+    change carries one step's dilution over the T positions, as much in the control: the plain sum's changes upstream
+    of the read are the control's plus the engine's difference. Over the control's, the plain sum's read change lies
+    between its CLT and aligned readings (one step on random data reads it CLT), but the erasing scan's falls below the
+    CLT reading at seq ~ n: what `UNVALIDATED_ERASING_MEMORY` refuses."""
+    cases = {name: _width_memory(seq, *flags) for name, flags in WIDTH_MEMORY_CASES.items()}
+    use_mean = -float(seq.get("width")) / 2
+    gated = []
+    for checks, _, _ in cases.values():
+        kept = [c for c in checks.values() if c.quantity != "delta"]
+        gated += expect(kept, [Deviation("param", c.name, UPPER, USE_MEAN, offset=use_mean)
+                               for c in kept if c.quantity == "param"], "width")
+    plain, fixed = cases["plain"][0], cases["fixed"][0]
+    graph = _sequence_graph(None, False, False, own_inputs=True, seq=seq, width=True)
+    _, downstream = _around(graph, "o")
+    gated += [_differential(plain[key], fixed[key], plain[key].engine - fixed[key].engine)
+              for key in plain if key[0] == "delta" and key in fixed and key[1] not in downstream]
+    gated += _read_change(cases["plain"], cases["fixed"])
+    assert off(gated, SMALL_SIZES) == []
+    erasing = _read_change(cases["erasing"], cases["fixed"])
+    if seq == n(1):
+        assert [str(erasing[0])] == fired(erasing, SMALL_SIZES)
 
 
 # Finite-size allowance (`validate.off`) on the memory read's slope over the values' (T = 8..128), as the bounds below
@@ -1074,23 +1119,28 @@ def _exact_mean_square(op, ctx, T, n):
     ids=["erase-seq", "sum-seq", "erase-dk", "erase-seq-dk^2"])
 def test_the_derived_memory_is_the_measured_read_growth(axis, seq, key, erase, small, N):
     """The read's mean square at init is the mean over positions of sum_(d < t) psi^d (`DeltaRule.predict`, exact
-    here), measured at (T, dk) ``small`` and grown 4-fold along ``axis`` within the Student-t band. The derived memory's
-    exponent (`DeltaRule.effective_memory`; the builder refuses a growing one on an erasing scan without decay, whose
-    change rules miss: `test_a_growing_erasing_memory_does_not_conform`) is the one the exact slope approaches along
-    the ray (its gap to the slope shrinks below the measured band within three more 4-fold steps), and the measured
-    slope excludes every other reading: fixed, the sequence's, the erasure horizon's."""
-    exponent = float(DeltaRule.effective_memory(seq, key, False, erase).get(axis))
+    here), measured at (T, dk) ``small`` and grown 4-fold along ``axis`` within the Student-t band, and the measured
+    slope is the exact one between them. The derived memory's exponent (`effective_memory`; the builder refuses a
+    growing one on an erasing scan, whose change rules miss: `test_a_growing_memory_along_width`) is the exact slope's
+    limit along the ray: its gap to it is a first-order correction (1 / T or 1 / dk), shrinking by about the growth
+    factor 4 per step, so geometrically; a wrong exponent leaves a gap that does not shrink. The measured slope
+    excludes every other reading: fixed, the sequence's, the erasure horizon's."""
+    exponent = float(effective_memory(seq, key, False, erase).get(axis))
     step = tuple(4 ** float(m.get(axis)) for m in (seq, key))
     grow = lambda size, k=1: tuple(round(s * f ** k) for s, f in zip(size, step))  # noqa: E731
     op, ctx = _delta_op(erase, 4, 4)
     exact = lambda size: _exact_mean_square(op, ctx, *size)  # noqa: E731
+    excluded = ({0.0, float(seq.get(axis))} | ({float(key.get(axis))} if erase else set())) - {exponent}
+    comparisons = 2 + 1 + len(excluded)     # the two means, the slope against the exact one, each excluded reading
     gen = torch.Generator().manual_seed(0)
     measured = [_read_mean_squares(erase, *size, 12, N, gen) for size in (small, grow(small))]
     for size, values in zip((small, grow(small)), measured):
-        mean, band = _mean_band(values, 3)
+        mean, band = _mean_band(values, comparisons)
         assert abs(mean - exact(size)) < band, (size, mean, exact(size), band)
-    slope, band = _mean_band([math.log(b / a, 4) for a, b in zip(*measured)], 3)
-    gaps = [abs(math.log(exact(grow(small, k + 1)) / exact(grow(small, k)), 4) - exponent) for k in range(4)]
-    assert all(b < a for a, b in zip(gaps, gaps[1:])) and gaps[-1] < band, (gaps, band)    # gaps[0]: measured sizes'
-    others = {0.0, float(seq.get(axis))} | ({float(key.get(axis))} if erase else set())
-    assert all(abs(slope - other) > band for other in others - {exponent}), (slope, exponent, band)
+    slope, band = _mean_band([math.log(b / a, 4) for a, b in zip(*measured)], comparisons)
+    gaps = [math.log(exact(grow(small, k + 1)) / exact(grow(small, k)), 4) - exponent for k in range(4)]
+    assert abs(slope - exponent - gaps[0]) < band, (slope, exponent + gaps[0], band)
+    # each gap at most half the last: a correction falling at least as size^-1/2, the geometric midpoint between a
+    # first-order one (ratio 4) and a constant gap (ratio 1)
+    assert all(0 < abs(b) <= abs(a) / 2 for a, b in zip(gaps, gaps[1:])), gaps
+    assert all(abs(slope - other) > band for other in excluded), (slope, exponent, band)
