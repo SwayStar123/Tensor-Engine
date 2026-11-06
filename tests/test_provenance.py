@@ -11,6 +11,7 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph,
 from tensor_engine.assumptions import BroadcastMean, GradientScale
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
+from tensor_engine.tp.tape import Layout
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, evaluate_resolved
 from tensor_engine.onset import (invariances, linearized_log_growth_factor, linearized_logarithmic_onset, onset,
                                  orders)
@@ -350,6 +351,34 @@ def test_a_reshape_does_not_change_a_sum_s_coherence(monkeypatch):
                           for k in (name, name + OWN))
     monkeypatch.setattr(provenance, "without_fixed", lambda parity, out: Parity.of(parity).without(by_name))
     assert verdict(graph) != expected
+
+
+@pytest.mark.parametrize("op", ["scale", "permute"])
+def test_an_op_keeping_its_input_s_dims_links_none_of_them(op):
+    """A constant scale (or a permutation) of an (a, b) tensor maps no dim onto another: a sum over b of a part odd
+    only in a source of a reads as without it (LLN), while a reshape merging (h, f) into d reads one of h as varying
+    along d, as a sum over h does."""
+    def layout(op):
+        g = Graph()
+        d_in, a, b = g.dim("in"), g.dim("a", width=1), g.dim("b", width=1)
+        h, f, d = g.dim("h", width=1), g.dim("f"), g.dim("d", width=1)
+        x = g.input("x", d_in)
+        y = g.linear(x, (a, b), "W")
+        if op == "scale":
+            y = g.scale(y, Mono.of(), "y")
+        elif op == "permute":
+            y = g.reshape(y, (b, a), "y", order=(1, 0))
+        z = g.reshape(g.linear(x, (h, f), "Q"), (d,), "z")
+        g.loss(g.add(g.linear(y, d_in, "head"), g.linear(z, d_in, "h2"), "l"))
+        out = Layout(g, {"in": 4, "a": 2, "b": 2, "h": 4, "f": 4, "d": 16}, 8)
+        out.add_source("V", [g.dims["a"]])
+        out.add_source("U", [g.dims["h"]])
+        return g, out
+    g, linked = layout(op)
+    _, plain = layout(None)
+    b, d, h = (g.dims[name] for name in "bdh")
+    assert linked.sum_of({"V": -1}, [b]) == plain.sum_of({"V": -1}, [b])
+    assert linked.sum_of({"U": -1}, [d])[1:] == linked.sum_of({"U": -1}, [h])[1:]
 
 
 def test_muon_hidden_updates_are_finite_rank():

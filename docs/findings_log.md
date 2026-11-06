@@ -47,8 +47,9 @@ such a draw is shared by every term whatever reshapes follow. No Z-dot machinery
 rows are initial vectors and the diagonal is their moment. The same bug hit contract / mix / delta_rule on
 Wᵀc1 · Wᵀc2 (all now agree with TP; derivation golden unchanged). Dropping by the summed dims' names (TP's
 `Layout.along`) is unsafe: a reshape merging growing `heads` into `d_model` makes independent q, k scores read coherent.
-TP had that flaw (r^0 merged, r^-1/2 unmerged); its sums now read a summed dim as every growing dim regroups link it to
-(`Layout.linked`).
+TP had that flaw (r^0 merged, r^-1/2 unmerged); its sums now read a summed dim as every growing dim a reshape's factor
+segment links it to (`Layout.linked`; a scale or permutation links none). The links are graph-wide by dim name
+(conservative: one heads -> d_model merge makes every d_model sum read heads sources as varying).
 
 ## 2026-11-06 — Hyper-connections under Muon (F11): an init copy deviation the transient orders read as trained
 

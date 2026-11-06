@@ -51,18 +51,44 @@ def check_regroups(graph: Graph, base: dict) -> None:
                                  f"hold {after}")
 
 
-def _regroup_classes(graph: Graph) -> dict[str, frozenset[str]]:
-    """Each growing dim's class under the regroups (ops keeping their input's entries) that map growing dims onto
-    growing dims: an entry varying along one varies along the others it is carried into."""
+def _regroup_classes(graph: Graph, base: dict) -> dict[str, frozenset[str]]:
+    """Each growing dim's class under the regroups (ops keeping their input's entries): the growing dims of one factor
+    segment of a reshape (input and output dims whose row-major index ranges coincide at every width) are linked, an
+    entry varying along one varying along the others. An op whose output has its input's dims (a scale, a permutation)
+    links none. Classes are graph-wide by dim name: one merge of heads into d_model links heads with every d_model
+    (conservative: more sources read as varying)."""
     from ..primitives import of
     classes = {d.name: frozenset((d.name,)) for d in graph.dims.values() if Layout.grows(d)}
     for op in graph.ops:
-        if op.inputs and of(op).keeps_entries(op):
-            joined = frozenset().union(*(classes[d.name] for t in (op.inputs[0], op.output) for d in t.dims
-                                         if d.name in classes))
+        if not op.inputs or not of(op).keeps_entries(op) or sorted(d.name for d in op.inputs[0].dims) == sorted(
+                d.name for d in op.output.dims):
+            continue
+        for segment in _segments(op.inputs[0].dims, op.output.dims, base):
+            joined = frozenset().union(*(classes[d.name] for d in segment if d.name in classes))
             for name in joined:
                 classes[name] = joined
     return classes
+
+
+def _segments(before, after, base: dict) -> list[list[Dim]]:
+    """The factor segments of a row-major regroup of ``before`` into ``after``: minimal runs of each whose sizes agree in
+    base product and in growth (the rest of a side, if they never do, is one segment)."""
+    def size(dims):
+        return math.prod(base[d.name] for d in dims), sum(Layout.grows(d) for d in dims)
+    segments, i, j = [], 0, 0
+    while i < len(before) or j < len(after):
+        k, m = i, j
+        while True:
+            (pb, gb), (pa, ga) = size(before[i:k]), size(after[j:m])
+            if k > i and m > j and gb == ga and math.isclose(pb, pa) or (k == len(before) and m == len(after)):
+                break
+            if m == len(after) or k < len(before) and (gb, pb) < (ga, pa):     # the smaller side at large width
+                k += 1
+            else:
+                m += 1
+        segments.append([*before[i:k], *after[j:m]])
+        i, j = k, m
+    return segments
 
 
 class Layout:
@@ -75,7 +101,6 @@ class Layout:
         self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         self.derived: dict[str, tuple[str, frozenset[str]]] = {}    # derived key (`collapsed`) -> (its source, dims)
         self._along_masks: dict[frozenset, tuple[int, int]] = {}    # summed dims -> `_masks`
-        self.linked = _regroup_classes(graph)       # growing dim -> the growing dims regroups carry its entries into
         for d in graph.dims.values():
             b = self.base[d.name]
             d.validate_extent(b)
@@ -88,6 +113,7 @@ class Layout:
                 raise ValueError(f"growing dim {d.name}: base size {b!r} must be positive with at least one particle")
             if w == 0 and not (isinstance(b, int) and not isinstance(b, bool) and b > 0):
                 raise ValueError(f"fixed dim {d.name}: base size {b!r} must be a positive integer")
+        self.linked = _regroup_classes(graph, self.base)    # growing dim -> the growing dims regroups carry it into
 
     @staticmethod
     def grows(d: Dim) -> bool:
