@@ -19,7 +19,7 @@ base constant that tuning at the target recovers and transfer, by design, does n
 - A run whose training or val loss is non-finite has val = ∞; a non-finite test loss is test = ∞. A mean over seeds
   with any ∞ is ∞.
 
-## Roles (`experiments.release.arms.engine_roles`; graph dims and derived rules, never names)
+## Roles (`experiments.release.arms.engine_roles`; graph dims and stream side, never names)
 
 Definitions as `experiments/release/PROTOCOL.md`, "Exploratory arm". Traced at the proxy (tracing is not a run); lr
 exponents in brackets; each block's parameters as block 0's:

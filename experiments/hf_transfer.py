@@ -600,10 +600,10 @@ def _mup_groups(net: nn.Module, roles: dict, lr: float) -> list[dict]:
     return ordinary_groups(net, lr, lr_scale)
 
 
-def _scale_role_lr(traced, rules, groups: list[dict], role_lr: dict) -> None:
+def _scale_role_lr(traced, groups: list[dict], role_lr: dict) -> None:
     """Multiply each group's lr by the multiplier of its graph-derived role; AdamW's lr-coupled decay follows."""
     from experiments.release.arms import apply_role_lr, engine_roles   # the release stack loads only for role runs
-    roles = engine_roles(traced, rules)
+    roles = engine_roles(traced)
     absent = set(role_lr) - set(roles.values())
     if absent:
         raise ValueError(f"role_lr names roles no parameter has: {sorted(absent)} "
@@ -625,7 +625,7 @@ def _engine_groups(p: Protocol, arm: str, net: nn.Module, setup: tuple, scale: d
         elif p.matched_policies and vector:    # base weight decay 0 for these groups; every rule factor is untouched
             group["weight_decay"] = 0.0
     if role_lr:
-        _scale_role_lr(traced, rules, groups, role_lr)
+        _scale_role_lr(traced, groups, role_lr)
     return groups
 
 

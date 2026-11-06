@@ -17,6 +17,7 @@ from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
 from . import analyze
 from . import arms
+from .arms import TUNED_ROLES
 
 GPUS_PER_NODE = 4    # JUPITER booster node
 MAX_NODES = 8    # 32 GPUs, the most any stage runs at once (the disk estimate and the compute table assume it)
@@ -382,7 +383,7 @@ def target_sp_center(rows, arch, target_params):
 
 def fitted_role_lrs(rows, arch, gauge):
     role_lrs = {}
-    for role in ("in", "hidden", "write", "out", "vector"):
+    for role in TUNED_ROLES:
         candidates = [
             row
             for row in rows
@@ -705,7 +706,7 @@ def generate(variant, stage, phase, results):
             for gauge in ("mup", "unit"):
                 lr = proxy_lr(rows, arch, gauge=gauge)
                 fixed = fitted_role_lrs(rows, arch, gauge)
-                roles = ("in", "hidden", "write", "out", "vector")
+                roles = TUNED_ROLES
                 if len(fixed) == len(roles):
                     continue
                 role = roles[len(fixed)]

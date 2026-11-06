@@ -27,8 +27,7 @@ pytestmark = pytest.mark.usefixtures("one_thread")    # tiny models: intra-op th
 
 @pytest.fixture
 def real_plots():
-    """Tests whose subject is the landscape PNGs; matplotlib is an optional extra."""
-    pytest.importorskip("matplotlib", reason="plot tests need the `experiments` extra")
+    """Marks the tests whose subject is the landscape PNGs (`_no_plots` stubs the plots out for the rest)."""
 
 
 @pytest.fixture(autouse=True)
@@ -514,6 +513,7 @@ def resume_root(trained_resume_pairs, tmp_path):
     return root
 
 
+@pytest.mark.corpus
 def test_gate_1a2_runs_the_real_collect_flow(tmp_path, real_plots):
     assert _gate_status("1a", tmp_path, "1a.2") == "MISSING"
     planned = sweep.generate("small", "smoke", "tiny", tmp_path / "absent")
@@ -1158,6 +1158,7 @@ def test_gates_are_anchored_on_the_seed_1_best_point_where_the_seeds_ran(tmp_pat
     assert [_gate_status("2", tmp_path, f"2.{i}") for i in range(1, 6)] == ["PASS"] * 5
 
 
+@pytest.mark.corpus
 def test_stage2_analysis_dry_run_and_planted_drift(tmp_path, real_plots):
     _synthetic_small_run(tmp_path, noise=False)    # the planted optima are exact only without seed noise
     analyze.main(["--root", str(tmp_path), "--variant", "small"])

@@ -1,6 +1,7 @@
 """Characterization corpus for small, randomly initialized community models."""
 from __future__ import annotations
 
+import importlib
 import importlib.metadata
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -18,6 +19,8 @@ from tensor_engine.exponents import Mono
 from tensor_engine.frontend import runtime_mask_reason, trace
 from tensor_engine.parts import sliced
 from tensor_engine.rescaling import placements
+
+pytestmark = pytest.mark.corpus
 
 
 @dataclass(frozen=True)
@@ -75,7 +78,7 @@ class _DiffusionOutput(nn.Module):
 
 
 def _gpt2(width: int) -> nn.Module:
-    transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
+    transformers = importlib.import_module("transformers")
     config = transformers.GPT2Config(
         vocab_size=32,
         n_positions=8,
@@ -93,7 +96,7 @@ def _gpt2(width: int) -> nn.Module:
 def _llama(**rope_parameters) -> Callable[[int], nn.Module]:
     """Llama with head_dim = width / 2; ``rope_parameters`` select a scaled RoPE (frequencies in its buffer)."""
     def build(width: int) -> nn.Module:
-        transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
+        transformers = importlib.import_module("transformers")
         config = transformers.LlamaConfig(
             vocab_size=32,
             hidden_size=width,
@@ -111,7 +114,7 @@ def _llama(**rope_parameters) -> Callable[[int], nn.Module]:
 
 def _causal_lm(config_name: str, **options) -> Callable[[int], nn.Module]:
     def build(width: int) -> nn.Module:
-        transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
+        transformers = importlib.import_module("transformers")
         config = getattr(transformers, config_name)(**{
             "vocab_size": 32,
             "hidden_size": width,
@@ -147,7 +150,7 @@ class _Seq2SeqOutput(nn.Module):
 
 
 def _t5(width: int) -> nn.Module:
-    transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
+    transformers = importlib.import_module("transformers")
     config = transformers.T5Config(
         vocab_size=32,
         d_model=width,
@@ -165,7 +168,7 @@ def _t5(width: int) -> nn.Module:
 
 
 def _hf_vit(width: int) -> nn.Module:
-    transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
+    transformers = importlib.import_module("transformers")
     config = transformers.ViTConfig(
         image_size=8,
         patch_size=4,
@@ -200,7 +203,7 @@ class _MMDiTOutput(nn.Module):
 
 
 def _sd3_mmdit(width: int) -> nn.Module:
-    diffusers = pytest.importorskip("diffusers", reason="community corpus requires diffusers")
+    diffusers = importlib.import_module("diffusers")
     return _MMDiTOutput(diffusers.SD3Transformer2DModel(
         sample_size=8,
         patch_size=2,
@@ -217,7 +220,7 @@ def _sd3_mmdit(width: int) -> nn.Module:
 
 
 def _timm_vit(width: int) -> nn.Module:
-    timm = pytest.importorskip("timm.models.vision_transformer", reason="community corpus requires timm")
+    timm = importlib.import_module("timm.models.vision_transformer")
     return _ImageOutput(timm.VisionTransformer(
         img_size=8,
         patch_size=4,
@@ -230,7 +233,7 @@ def _timm_vit(width: int) -> nn.Module:
 
 
 def _torchvision_resnet(width: int) -> nn.Module:
-    resnet = pytest.importorskip("torchvision.models.resnet", reason="community corpus requires torchvision")
+    resnet = importlib.import_module("torchvision.models.resnet")
     return resnet.ResNet(
         resnet.Bottleneck,
         [1, 1, 1, 1],
@@ -240,7 +243,7 @@ def _torchvision_resnet(width: int) -> nn.Module:
 
 
 def _diffusers_unet(width: int) -> nn.Module:
-    diffusers = pytest.importorskip("diffusers", reason="community corpus requires diffusers")
+    diffusers = importlib.import_module("diffusers")
     model = diffusers.UNet2DModel(
         sample_size=8,
         in_channels=3,
@@ -265,7 +268,7 @@ class _SpeechOutput(nn.Module):
 
 def _whisper(train: bool) -> Callable[[int], nn.Module]:
     def build(width: int) -> nn.Module:
-        transformers = pytest.importorskip("transformers", reason="community corpus requires transformers")
+        transformers = importlib.import_module("transformers")
         config = transformers.WhisperConfig(
             vocab_size=32,
             num_mel_bins=4,
@@ -416,8 +419,8 @@ def _pinned(package: str) -> str:
 
 
 def require_pinned(package: str) -> None:
-    """Skip when ``package`` is missing; fail unless it and torch are at the versions the outcomes were recorded at."""
-    pytest.importorskip(package, reason=f"community corpus requires {package}")
+    """Fail unless it and torch are at the versions the outcomes were recorded at."""
+    importlib.import_module(package)
     for name in (package, "torch"):
         installed = importlib.metadata.version(name).split("+")[0]
         assert installed == _pinned(name), \

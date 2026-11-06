@@ -4,6 +4,8 @@ Markers only select tests, except ``torch_threads(n)`` (run with n torch threads
   * ``lean``: the test runs Lean (`lake`). Derived from `tests.lean_runner.requires_lean`, which every Lean test
     carries, so `-m "not lean"` drops them all.
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
+  * ``corpus``: the test imports a package of `tests/requirements-corpus.txt`. Selecting one without that package
+    installed aborts the run (`pytest_collection_finish`), never skips it.
   * ``full_replica``: the test asserts the full frontier replicas' exact configuration (op names that depend on the
     layer count, exposure constants, the frozen snapshot); skipped under ``--replicas reduced``.
 
@@ -28,9 +30,11 @@ last, while the build runs in the background.
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import ctypes
+import importlib.util
 import json
 import os
 import platform
+import re
 import statistics
 import subprocess
 import sys
@@ -401,6 +405,7 @@ def merged_times(table, seconds):
 def pytest_configure(config):
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
+                 "corpus: needs the packages of tests/requirements-corpus.txt; the run aborts when they are missing",
                  "full_replica: asserts the full frontier replicas' exact configuration; skipped under --replicas "
                  "reduced",
                  "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
@@ -601,6 +606,18 @@ def pytest_xdist_make_scheduler(config, log):
 
 def is_slow(nodeid):
     return nodeid in SLOW or nodeid.split("[", 1)[0] in SLOW
+
+
+def pytest_collection_finish(session):
+    """Abort the run when a selected ``corpus`` test lacks a package of `requirements-corpus.txt` (no silent skip)."""
+    if not any(item.get_closest_marker("corpus") for item in session.items):
+        return
+    with open(ROOT / "tests" / "requirements-corpus.txt") as lines:
+        names = [re.split("[=<>]", line.strip())[0] for line in lines if line.strip() and not line.startswith("#")]
+    missing = [name for name in names if importlib.util.find_spec(name) is None]
+    if missing:
+        raise pytest.UsageError(f"corpus tests are selected but {missing} are not installed: "
+                                "pip install -r tests/requirements-corpus.txt")
 
 
 def pytest_collection_modifyitems(config, items):
