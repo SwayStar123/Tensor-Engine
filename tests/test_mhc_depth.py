@@ -74,7 +74,7 @@ def test_stated_consensus_and_leakage():
 
 def test_leakage_cap_depends_on_the_iteration_count():
     many, one = _leakage(20, Mono.of(depth=1)), _leakage(1, Mono.of(depth=1))
-    assert "n/(n+eps) (gpt-6-pro p21 Lemma 1, unverified, task 85)" in many
+    assert "n/(n+eps) (pre-final total T < n after a row step)" in many
     assert "n/(n+eps)" not in one and "and 1 - eps/(n(1+n eps)+eps) (m >=" in one
     assert all("loss is <= eta if 4 exp(8H) L eps <= eta" in text for text in (many, one))
 
@@ -98,11 +98,11 @@ def test_builder_rejects_a_vanishing_gap(monkeypatch):
 
 
 def _mixing_issues(d):
-    return [issue for issue in d.issues if isinstance(issue, NotDerived) and "only through its mixing" in issue]
+    return [issue for issue in d.issues if isinstance(issue, NotDerived) and "only through stream mixings" in issue]
 
 
 def test_mixing_only_parameters_are_not_derived():
-    """Exactly the parameters upstream of the Sinkhorn's logits alone (not of the stream, write or branch)."""
+    """Exactly the parameters whose every path to the loss enters the mixing."""
     d = derive_for(conformance_graph(random_biases=True), ADAM)
     assert mixing_only_params(d.graph) == [("S_res", "W_res")]
     assert [issue.params for issue in _mixing_issues(d)] == mixing_only_params(d.graph)
@@ -123,5 +123,24 @@ def test_a_mixing_parameter_feeding_the_write_is_not_listed():
     branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     X = g.hyper_residual(X, g.sinkhorn(logits, n, n, "B"), write, branch, "res")
     g.loss(g.linear(g.norm(g.mix(read, X, n, "collapse"), "ln_f"), vocab, "head"))
+    assert mixing_only_params(g) == []
+    assert _mixing_issues(derive_for(g, ADAM)) == []
+
+
+def test_a_mixing_parameter_read_after_the_residual_is_not_listed():
+    """The final collapse gate sliced from the mixing's logits: their linear reaches the loss past every mixing."""
+    g = Graph()
+    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
+    x0 = g.linear(g.input("tokens", vocab), d, "embed")
+    X = g.stream(g.expand(x0, (n, d), "copies"), "stream", depth=Mono.of(depth=1))
+    logits = g.bias(g.linear(g.norm(x0, "x0h", gain=False), (n, n), "W_res"), "S_res", zero_init=False)
+    xh = g.norm(X, "xh", gain=False)
+    write = g.act(g.bias(g.linear(xh, (n,), "W_post"), "S_post", zero_init=False), "sigmoid", name="C")
+    read = g.act(g.bias(g.linear(xh, (n,), "W_pre"), "S_pre", zero_init=False), "sigmoid", name="A")
+    h = g.norm(g.mix(read, X, n, "read"), "ln")
+    branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
+    X = g.hyper_residual(X, g.sinkhorn(logits, n, n, "B"), write, branch, "res")
+    gate = g.act(g.slice(logits, (n,), "collapse_logits"), "sigmoid", name="collapse_gate")
+    g.loss(g.linear(g.norm(g.mix(gate, X, n, "collapse"), "ln_f"), vocab, "head"))
     assert mixing_only_params(g) == []
     assert _mixing_issues(derive_for(g, ADAM)) == []

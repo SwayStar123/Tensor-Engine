@@ -291,10 +291,10 @@ def define_tests(namespace):
         projections = mhc_projections(t.graph) if optimizer in ROW_COUPLED else []
         # mHC's mixing-only parameters first: their depth transfer is not derived (`HyperResidual.issues`)
         mixing_only = mixing_only_params(t.graph)
-        assert len(mixing_only) == len(sinkhorn_reads(t.graph))      # the projection also feeds the read and write
+        assert len(mixing_only) == len(sinkhorn_reads(t.graph))      # one mixing-only set per mixing (its gate, bias)
         assert not set(mhc_projections(t.graph)) & {name for params in mixing_only for name in params}
         assert [(type(i), i.params) for i in d.issues[:len(mixing_only)]] == [(NotDerived, p) for p in mixing_only]
-        assert all("only through its mixing" in issue for issue in d.issues[:len(mixing_only)])
+        assert all("only through stream mixings" in issue for issue in d.issues[:len(mixing_only)])
         rest = d.issues[len(mixing_only):]
         assert rest[:len(known)] == [_issue(*row) for row in known]
         row_coupled = rest[len(known):]

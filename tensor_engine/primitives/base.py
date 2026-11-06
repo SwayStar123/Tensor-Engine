@@ -70,7 +70,7 @@ from ..exponents import ONE, Mono, Scale, mono_max, mono_min
 from ..netsor import Outside
 
 if TYPE_CHECKING:
-    from ..graph import Dim, Op, Tensor
+    from ..graph import Dim, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -369,7 +369,7 @@ class Primitive:
         applies are `Regime` effects of its rule set."""
         return ()
 
-    def issues(self, op: Op) -> tuple[str, ...]:
+    def issues(self, op: Op, graph: Graph) -> tuple[str, ...]:
         """Diagnostics of this op that depend on its graph alone, reported once per derivation (`solve`): a warning that
         reads no scale, context or assumption (anything that does is a rule's, in its rule set)."""
         return ()

@@ -82,6 +82,12 @@ a depth-transferred eps ~ L^-1 reads as `eps = 0`; a width-constant eps keeps th
 growth is declared
 ([findings_log](findings_log.md#2026-11-06--a-depth-transferred-sinkhorn-epsilon-reads-as-exact-column-sums); [findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
+mHC's depth rules agree with gpt-6-pro p21 (writes L^-1; gates, mixer, bias L^0 Adam, L SGD), but the Sinkhorn mixing
+contracts the streams' disagreement (gap bounded below), so parameters whose every path to the loss enters it reach
+the output only through its sums' defects: their Θ(1) leverage bound is not attained (measured ~L^-0.86) and their
+depth transfer is `NotDerived`. The Sinkhorn leak is ~ε per block near double stochasticity (proved: loss ≤ 4e^(8H)·L·ε)
+([findings_log](findings_log.md#2026-11-06--mhc-depth-exponents-match-p21-except-the-mixers-leverage-now-undetermined-the-leak-is-ε-per-block)).
+
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
 masks without a derivable visibility law reject (todo P0.7.6 item 5). First-step constants read the visible-key matrix
 of a single-part fixed mask and zero key / value / query positions as constant keys and zero rows, on the stated score-row

@@ -30,7 +30,8 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
 STREAM_CONSENSUS = Stated(
     "stream consensus",
     "the mixing's contraction gap is bounded below, so the streams' disagreement stays within O(one block's write) "
-    "(geometric memory, claims.HYPER_STREAM_DEVIATION), not accumulated over depth; at leading order in depth the "
+    "plus the column sums' spread times the mean (geometric memory, claims.HYPER_STREAM_DEVIATION), not accumulated "
+    "over depth; at leading order in depth the "
     "mixing's parameters then reach the consensus only through its column and row sums' defects (gpt-6-pro p21 "
     "Theorem 8, unverified, task 85)")
 
@@ -184,21 +185,20 @@ class HyperResidual(Primitive):
     def stated(self, op, assumptions=None):
         return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
 
-    def issues(self, op):
-        """The parameters reaching the stream only through the mixing (`STREAM_CONSENSUS`: the builder bounds the gap
-        below): `DEPTH_DELTA` bounds their leverage over depth by Theta(1), its attainment resting on underived
-        constants."""
+    def issues(self, op, graph):
+        """The mixing's trainable parameters whose every path to the loss enters a stream mixing (`STREAM_CONSENSUS`:
+        the builder bounds the gap below): `DEPTH_DELTA` bounds their leverage over depth by Theta(1), its attainment
+        resting on underived constants."""
         from ..solve import upstream_params
-        stream, mixing, write, branch = op.inputs
-        params = upstream_params([mixing]) - upstream_params([stream, write, branch])
-        if not params:
+        names = tuple(sorted(name for name in upstream_params([op.inputs[1]]) - _reached_past_mixings(graph)
+                             if graph.params[name].trainable))
+        if not names:
             return ()
-        names = tuple(sorted(params))
         return (NotDerived(
-            f"coefficients not derived: {', '.join(names)} reach stream {op.attrs['stream']!r} only through its "
-            "mixing, whose disagreement contracts (gap bounded below): their leverage over depth is the "
-            "disagreement's (one block's write) plus the mixing's column and row sums' change, which the engine bounds by Theta(1) but "
-            "whose constants (the eps-defect, the rows' Sinkhorn defect) are not derived", names),)
+            f"coefficients not derived: {', '.join(names)} reach the loss only through stream mixings, whose "
+            "disagreement contracts (gap bounded below): their leverage over depth is the disagreement's (one block's "
+            "write) plus the mixings' column and row sums' change, which the engine bounds by Theta(1) but whose "
+            "constants (the eps-defect, the rows' Sinkhorn defect) are not derived", names),)
 
     def sum_rule(self, op, d):
         """Over the depth, one write c b per block (`stream_depth_sums`: under `FIXED_MIXING` as the forward rule's
@@ -430,6 +430,20 @@ class HyperResidual(Primitive):
                                        ("seeds", powered_seeds(36)), ("gradient_scale", "init"),
                                        ("init_independent_of", ())),
                                deviations=lambda: deviations)
+
+
+def _reached_past_mixings(graph: Graph) -> set[str]:
+    """The parameters with a path to the loss that enters no `hyper_residual`'s mixing input."""
+    found, seen, todo = set(), set(), list(graph.loss_inputs)
+    while todo:
+        producer = todo.pop().producer
+        if producer is None or id(producer) in seen:
+            continue
+        seen.add(id(producer))
+        if producer.param is not None:
+            found.add(producer.param.name)
+        todo += [t for i, t in enumerate(producer.inputs) if not (producer.kind == HyperResidual.kind and i == 1)]
+    return found
 
 
 # the copy deficit's cap (`validate.Deviation`: a tripwire): its size at held-out seeds (1000+) and the gate's, rounded

@@ -190,16 +190,17 @@ class Sinkhorn(Primitive):
     @staticmethod
     def _leakage(rows, iters, eps, scale) -> Stated:
         """The consensus part's per-block retention under the column eps-defect. Proved for every iters: the column
-        sums are at most ``bound``; for iters >= 2 at most n/(n+eps) (gpt-6-pro p21 Lemma 1, unverified)."""
+        sums are at most ``bound``; for iters >= 2 a row step precedes the final column step, so the pre-final total is
+        below n and the cap is n/(n+eps) (SINKHORN_EXECUTED's eps/(T+eps) defect floor)."""
         n = rows.base_size
         bound = "1 - eps/(n(1+n eps)+eps)" if n is None else f"{1 - eps / (n * (1 + n * eps) + eps):.12g}"
-        cap = bound if iters == 1 else "n/(n+eps) (gpt-6-pro p21 Lemma 1, unverified, task 85)"
+        cap = bound if iters == 1 else "n/(n+eps) (pre-final total T < n after a row step)"
         bounds = "" if iters == 1 else f"; at most {bound} for every iters"
         size = "" if n is None else f", n={n}"
-        text = (f"per block the stream consensus keeps between 1 - eps/(m+eps) and {cap} (m >= 1/(4 exp(8H)) the "
-                f"pre-final column-sum floor, SINKHORN_EXECUTED; iters={iters}, eps={eps:g}{size}{bounds}), ~ 1 - eps "
-                "near a doubly stochastic mixing (m ~ 1). Over L blocks the loss is <= eta if 4 exp(8H) L eps <= eta "
-                "(L eps <= eta at m ~ 1) and only if cap^L >= 1 - eta")
+        text = (f"under bounded sinkhorn logits, per block the stream consensus keeps between 1 - eps/(m+eps) and "
+                f"{cap} (m >= 1/(4 exp(8H)) the pre-final column-sum floor, SINKHORN_EXECUTED; iters={iters}, "
+                f"eps={eps:g}{size}{bounds}), ~ 1 - eps near a doubly stochastic mixing (m ~ 1). Over L blocks the "
+                "loss is <= eta if 4 exp(8H) L eps <= eta (L eps <= eta at m ~ 1) and only if cap^L >= 1 - eta")
         if scale.powers:
             tail = "; the transfer keeps eps times the composed depth fixed: the loss is a fixed factor, not vanishing"
         else:
