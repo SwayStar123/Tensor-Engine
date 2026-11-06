@@ -45,12 +45,12 @@ theorem delta_act_sound (op : OpInfo) (hk : op.kind = "act") (x : Exp) (xr : Lis
   unfold actLipschitzClaim at h1
   split_ifs at h1 <;>
   · refine present_sound _ _ ts s1 s' h1 Q ?_ ?_ ?_ qz ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
-    · simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, Q]; exact h0
-    · cases dx <;> simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, Scaled, lookupE, Q, OptScale]
+    · simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ, Q]; exact h0
+    · cases dx <;> simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ, Scaled, lookupE, Q, OptScale]
         at hx ⊢; exact hx
-    · cases dx <;> simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, termProd, Q, OptScale] at hx ⊢
+    · cases dx <;> simp [ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ, termProd, Q, OptScale] at hx ⊢
       intro N hN; simp [hx N hN]
-    · simp [claimSum, termProd, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, Q]
+    · simp [claimSum, termProd, ACT_LIPSCHITZ, ACT_SOFTPLUS_LIPSCHITZ, ACT_EXP_LIPSCHITZ, ACT_SQRT_LIPSCHITZ, Q]
 
 /-- `delta` of a bias: claims.ADD_BOUND, the change of x + b is dx + db (one step of the bias: `qmu`). -/
 theorem delta_bias_sound (op : OpInfo) (hk : op.kind = "bias") (x : Exp) (xr : List Exp) (dx : Option Exp)

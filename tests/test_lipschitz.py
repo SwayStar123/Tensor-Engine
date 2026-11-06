@@ -673,7 +673,8 @@ def _delta(op, ctx):
 # branch. The branches with an unbounded rule (route k < N or normalised weights, top-k key masks, batch statistics, a
 # grouped convolution, ...) are in UNBOUNDED.
 VARIANTS = {
-    "act": (lambda op, ctx: op.attrs["fn"], set(ACTIVATIONS)),
+    # a floored activation (sqrt) has no finite rule: `test_floored_sqrt_has_no_certificate`
+    "act": (lambda op, ctx: op.attrs["fn"], {fn for fn, a in ACTIVATIONS.items() if not a.floored}),
     "bias": (_flags("channel_axis", "param_slice"), {"plain", "channel_axis", "param_slice"}),
     "concat": (lambda op, ctx: op.attrs["along"], {"features", "positions"}),
     "delta_rule": (_delta, {"beta+decay erase=True", " erase=True", "beta erase=False", "+decay erase=False",
