@@ -53,6 +53,7 @@ from tensor_engine.parameterization import parameterize
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
+from tests.mhc_shared import mixing_only_params
 from tests.propagation_cases import read_snapshot
 from tests.propagation_prereg_shared import DERIVED, FRONTIER_KEYS
 
@@ -288,8 +289,15 @@ def define_tests(namespace):
                            if isinstance(ray, dict))
         assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
         projections = mhc_projections(t.graph) if optimizer in ROW_COUPLED else []
-        assert d.issues[:len(known)] == [_issue(*row) for row in known]
-        row_coupled = d.issues[len(known):]
+        # mHC's mixing-only parameters first: their depth transfer is not derived (`HyperResidual.issues`)
+        mixing_only = mixing_only_params(t.graph)
+        assert len(mixing_only) == len(sinkhorn_reads(t.graph))      # the projection also feeds the read and write
+        assert not set(mhc_projections(t.graph)) & {name for params in mixing_only for name in params}
+        assert [(type(i), i.params) for i in d.issues[:len(mixing_only)]] == [(NotDerived, p) for p in mixing_only]
+        assert all("only through its mixing" in issue for issue in d.issues[:len(mixing_only)])
+        rest = d.issues[len(mixing_only):]
+        assert rest[:len(known)] == [_issue(*row) for row in known]
+        row_coupled = rest[len(known):]
         assert [issue.params for issue in row_coupled] == [(name,) for name in projections]
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
