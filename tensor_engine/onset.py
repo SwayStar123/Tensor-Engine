@@ -37,9 +37,8 @@ class DegenerateInit(DerivationError):
 
 TRANSIENT_PROPAGATION = Stated(
     "steady-state transient propagation",
-    "Transient orders approximate each nonzero gradient path's propagation share by its steady-state share, and read "
-    "the changes upstream of an op's part built through its own backward (the part read aligned with its other "
-    "inputs, `provenance.aligned_parts`) at the steady alignment; structural zeros are computed exactly.",
+    "Transient orders approximate each nonzero gradient path's propagation share by its steady-state share; "
+    "structural zeros are computed exactly.",
 )
 
 @dataclass(frozen=True)
@@ -391,9 +390,7 @@ def orders(derivation, optimizer, damping: bool = True) -> Orders:
         update = {p: _step_order(optimizer, graph.params[p], geometry[p], scales[p].mu, grads[p], training[p],
                                  training[p].max(at_init[p]), damping) for p in trained}
         step = {p: replace(s, mu=update[p], grown=grown[p]) if p in grown else s for p, s in scales.items()}
-        moved = built_by(k, GradientScale.TRAINING)
-        aligned = provenance.aligned_parts(derivation, now, built_by(k - 1, scale), step, moved)
-        change = state(derivation, step, moved, aligned)[0]
+        change = state(derivation, step, built_by(k, GradientScale.TRAINING))[0]
         out.grad.append(grads)
         out.update.append(update)
         out.tensor_grad.append({t: v if on.grad[t] is not None and on.grad[t] <= k else None
