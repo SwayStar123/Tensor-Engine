@@ -133,7 +133,8 @@ BETA_CLOCK_KEPT = Stated(
     "beta clock kept",
     "Convention: each 1 - beta transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly "
     "and the memory rate -log beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (pro answer p15 "
-    "eq. 4.1, unverified) would keep the rate exactly instead. No identity proves either optimal.",
+    "eq. 4.1, unverified) would keep the rate exactly instead. No identity proves either optimal. The rate follows the "
+    "clock's exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the rate has no clock.",
     consequence=("sde_beta_clock",),
 )
 HYBRID_LIMIT = Stated(

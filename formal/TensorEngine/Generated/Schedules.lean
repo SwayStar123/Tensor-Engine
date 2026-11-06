@@ -64,13 +64,14 @@ def sde_fixed_mean_response_scaling : Prop :=
     N ^ A * (N ^ g * N ^ r) / N ^ f =
       N ^ ((1 : ℝ) * A + (1 : ℝ) * g + (1 : ℝ) * r + (-1 : ℝ) * f)
 
-/-- Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v shortens: Gamma = 2 r - v. For p_a = 1 it is a linear filter's integrated covariance, the DC gain squared times the per-step covariance; for a nonlinear readout of Gaussian states Mehler's sandwich gives it for nonnegative taps (both stated, not proved here). The product r is passed already multiplied; at v = 0 it is 2 q b. Lean checks the coefficients compute 2 r - v and, at p_a = 1 with f = b + gamma + v/2 (sde_filtered_noise's reading), 2 (1 + p_b) b + 2 gamma: v cancels.
+/-- Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v shortens: Gamma = 2 r - v. For p_a = 1 it is a linear filter's integrated covariance, the DC gain squared times the per-step covariance; for a nonlinear readout of Gaussian states Mehler's sandwich gives it for nonnegative taps (both stated, not proved here). The product r is passed already multiplied; at v = 0 it is 2 q b. Lean checks the coefficients compute 2 r - v and, at p_a = 1 with f = b + v/2 + gamma (sde_filtered_noise's coefficients, its constants here, plus the gain as sde._filtered_state adds it), 2 (1 + p_b) b + 2 gamma: v cancels.
     Used by: sde._readout_response (Gamma = 2 r - v, v the exponent of the readout filter's squared-weight ratio, `sde._squared_weight_ratio`).
     Read by (generated): sde._readout_response. -/
 def sde_fixed_integrated_covariance_identity : Prop :=
-  (∀ (f b v pa pb : ℝ), (2 : ℝ) * (pa * f + pb * b) + (-1 : ℝ) * v = 2 * (pa * f + pb * b) - v) ∧
+  (∀ (r v : ℝ), (2 : ℝ) * r + (-1 : ℝ) * v = 2 * r - v) ∧
   ∀ (γ b v pb : ℝ),
-    (2 : ℝ) * ((b + γ + v / 2) + pb * b) + (-1 : ℝ) * v = 2 * ((1 + pb) * b + γ)
+    (2 : ℝ) * (((1 : ℝ) * b + ((1 : ℝ) / 2) * v + γ) + pb * b) + (-1 : ℝ) * v =
+      2 * ((1 + pb) * b + γ)
 
 /-- Exponent reading of `sde_fixed_integrated_covariance_identity` (coefficients generated from the engine). -/
 def sde_fixed_integrated_covariance_scaling : Prop :=
@@ -148,7 +149,7 @@ def sde_filter_partial_sum_identity : Prop :=
 def sde_filter_partial_sum_scaling : Prop :=
   ∀ (N c v : ℝ), 0 < N → N ^ c / N ^ v = N ^ ((1 : ℝ) * c + (-1 : ℝ) * v)
 
-/-- Lean: (1) for beta > 0, 1 - beta <= -log beta <= (1 - beta) / beta. (2) Rate = clock in exponents: for betas beta_K in (0, 1) with 1 - beta_K = Theta(K^-a), -log beta_K = Theta(K^-a) when a > 0 (then beta_K -> 1) or beta_K stays above some beta0 > 0. (3) The bound away from 0 is needed at a = 0: beta_K = exp(-(K + 1)) has 1 - beta_K = Theta(1) but -log beta_K = K + 1 unbounded. A fixed clock's beta is a fixed number in (0, 1); at beta = 0 (no memory) the rate has no clock.
+/-- Lean: (1) for beta > 0, 1 - beta <= -log beta <= (1 - beta) / beta. (2) Rate = clock in exponents: for betas beta_K in (0, 1) with 1 - beta_K = Theta(K^-a), -log beta_K = Theta(K^-a) when a > 0 (then beta_K -> 1) or beta_K stays above some beta0 > 0. (3) At a = 0 the bound is exact: -log beta_K = Theta(1) iff beta_K stays above some beta0 > 0; (4) it can fail: beta_K = exp(-(K + 1)) has 1 - beta_K = Theta(1) but -log beta_K = K + 1 unbounded. A fixed clock's beta is a fixed number in (0, 1); at beta = 0 (no memory) the rate has no clock.
     Used by: sde.BETA_CLOCK_KEPT (a beta's memory rate -log beta follows its clock 1 - beta, which torch_bridge.param_groups transfers). -/
 def sde_beta_clock_identity : Prop :=
   (∀ (β : ℝ), 0 < β → 1 - β ≤ -Real.log β ∧ -Real.log β ≤ (1 - β) / β) ∧
@@ -156,6 +157,10 @@ def sde_beta_clock_identity : Prop :=
     (0 < a ∨ ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K) →
     (fun K => 1 - β K) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a)) →
     (fun K => -Real.log (β K)) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a))) ∧
+  (∀ (β : ℕ → ℝ), (∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1) →
+    (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) →
+    ((fun K => -Real.log (β K)) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) ↔
+      ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K)) ∧
   (∃ β : ℕ → ℝ, (∀ K, 0 < β K ∧ β K < 1) ∧
     (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) ∧
     ¬ (fun K => -Real.log (β K)) =O[Filter.atTop] (fun _ : ℕ => (1 : ℝ)))

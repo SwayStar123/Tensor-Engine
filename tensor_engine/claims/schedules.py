@@ -113,28 +113,6 @@ SDE_FIXED_MEAN_RESPONSE = Claim(
 """,
 )
 
-SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
-    name="sde_fixed_integrated_covariance",
-    used_by=("sde._readout_response (Gamma = 2 r - v, v the exponent of the readout filter's squared-weight ratio, "
-             "`sde._squared_weight_ratio`)"),
-    statement=("Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, "
-               "squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v "
-               "shortens: Gamma = 2 r - v. For p_a = 1 it is a linear filter's integrated covariance, the DC gain "
-               "squared times the per-step covariance; for a nonlinear readout of Gaussian states Mehler's sandwich "
-               "gives it for nonnegative taps (both stated, not proved here). The product r is passed already "
-               "multiplied; at v = 0 it is 2 q b. Lean checks the coefficients compute 2 r - v and, at p_a = 1 with "
-               "f = b + gamma + v/2 (sde_filtered_noise's reading), 2 (1 + p_b) b + 2 gamma: v cancels."),
-    terms=((("readout", F(2)), ("averaging", F(-1))),),
-    lean_identity="""
-(∀ (f b v pa pb : ℝ), {c0_readout} * (pa * f + pb * b) + {c0_averaging} * v = 2 * (pa * f + pb * b) - v) ∧
-∀ (γ b v pb : ℝ),
-  {c0_readout} * ((b + γ + v / 2) + pb * b) + {c0_averaging} * v = 2 * ((1 + pb) * b + γ)
-""",
-    lean_scaling="""
-∀ (N r v : ℝ), 0 < N → (N ^ r) ^ 2 / N ^ v = N ^ ({c0_readout} * r + {c0_averaging} * v)
-""",
-)
-
 SDE_FIXED_MATCHING = Claim(
     name="sde_fixed_matching",
     used_by="sde.schedule (the fixed-memory matching condition 2 m - Gamma = h)",
@@ -191,6 +169,32 @@ SDE_FILTERED_NOISE = Claim(
 """,
     lean_scaling="""
 ∀ (N n v : ℝ), 0 < N → Real.sqrt (N ^ v * (N ^ n) ^ 2) = N ^ ({c0_noise} * n + {c0_averaging} * v)
+""",
+)
+
+SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
+    name="sde_fixed_integrated_covariance",
+    used_by=("sde._readout_response (Gamma = 2 r - v, v the exponent of the readout filter's squared-weight ratio, "
+             "`sde._squared_weight_ratio`)"),
+    statement=("Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, "
+               "squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v "
+               "shortens: Gamma = 2 r - v. For p_a = 1 it is a linear filter's integrated covariance, the DC gain "
+               "squared times the per-step covariance; for a nonlinear readout of Gaussian states Mehler's sandwich "
+               "gives it for nonnegative taps (both stated, not proved here). The product r is passed already "
+               "multiplied; at v = 0 it is 2 q b. Lean checks the coefficients compute 2 r - v and, at p_a = 1 with "
+               "f = b + v/2 + gamma (sde_filtered_noise's coefficients, its constants here, plus the gain as "
+               "sde._filtered_state adds it), 2 (1 + p_b) b + 2 gamma: v cancels."),
+    terms=((("readout", F(2)), ("averaging", F(-1))),),
+    constants=(("filtered_noise", dict(SDE_FILTERED_NOISE.terms[0])["noise"]),
+               ("filtered_averaging", dict(SDE_FILTERED_NOISE.terms[0])["averaging"])),
+    lean_identity="""
+(∀ (r v : ℝ), {c0_readout} * r + {c0_averaging} * v = 2 * r - v) ∧
+∀ (γ b v pb : ℝ),
+  {c0_readout} * (({k_filtered_noise} * b + {k_filtered_averaging} * v + γ) + pb * b) + {c0_averaging} * v =
+    2 * ((1 + pb) * b + γ)
+""",
+    lean_scaling="""
+∀ (N r v : ℝ), 0 < N → (N ^ r) ^ 2 / N ^ v = N ^ ({c0_readout} * r + {c0_averaging} * v)
 """,
 )
 
@@ -270,8 +274,9 @@ SDE_BETA_CLOCK = Claim(
              "torch_bridge.param_groups transfers)"),
     statement=("Lean: (1) for beta > 0, 1 - beta <= -log beta <= (1 - beta) / beta. (2) Rate = clock in exponents: "
                "for betas beta_K in (0, 1) with 1 - beta_K = Theta(K^-a), -log beta_K = Theta(K^-a) when a > 0 (then "
-               "beta_K -> 1) or beta_K stays above some beta0 > 0. (3) The bound away from 0 is needed at a = 0: "
-               "beta_K = exp(-(K + 1)) has 1 - beta_K = Theta(1) but -log beta_K = K + 1 unbounded. A fixed clock's "
+               "beta_K -> 1) or beta_K stays above some beta0 > 0. (3) At a = 0 the bound is exact: -log beta_K = "
+               "Theta(1) iff beta_K stays above some beta0 > 0; (4) it can fail: beta_K = exp(-(K + 1)) has "
+               "1 - beta_K = Theta(1) but -log beta_K = K + 1 unbounded. A fixed clock's "
                "beta is a fixed number in (0, 1); at beta = 0 (no memory) the rate has no clock."),
     terms=(),
     lean_identity="""
@@ -280,6 +285,10 @@ SDE_BETA_CLOCK = Claim(
   (0 < a ∨ ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K) →
   (fun K => 1 - β K) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a)) →
   (fun K => -Real.log (β K)) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a))) ∧
+(∀ (β : ℕ → ℝ), (∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1) →
+  (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) →
+  ((fun K => -Real.log (β K)) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) ↔
+    ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K)) ∧
 (∃ β : ℕ → ℝ, (∀ K, 0 < β K ∧ β K < 1) ∧
   (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) ∧
   ¬ (fun K => -Real.log (β K)) =O[Filter.atTop] (fun _ : ℕ => (1 : ℝ)))

@@ -81,7 +81,7 @@ theorem sde_fixed_mean_response_scaling_holds : sde_fixed_mean_response_scaling 
   ring
 
 theorem sde_fixed_integrated_covariance_identity_holds : sde_fixed_integrated_covariance_identity :=
-  ⟨fun _ _ _ _ _ => by ring, fun _ _ _ _ => by ring⟩
+  ⟨fun _ _ => by ring, fun _ _ _ _ => by ring⟩
 
 theorem sde_fixed_integrated_covariance_scaling_holds : sde_fixed_integrated_covariance_scaling := by
   intro N r v hN
@@ -261,7 +261,7 @@ theorem beta_rate_theta {β : ℕ → ℝ} {β₀ : ℝ} (hβ₀ : 0 < β₀)
     exact lo
 
 theorem sde_beta_clock_identity_holds : sde_beta_clock_identity := by
-  refine ⟨fun β h0 => beta_rate_bounds h0, ?_, ?_⟩
+  refine ⟨fun β h0 => beta_rate_bounds h0, ?_, ?_, ?_⟩
   · intro β a h hpos hθ
     obtain ⟨β₀, hβ₀, hb⟩ : ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K := by
       rcases hpos with ha | hb
@@ -273,6 +273,16 @@ theorem sde_beta_clock_identity_holds : sde_beta_clock_identity := by
         linarith
       · exact hb
     exact (beta_rate_theta hβ₀ h hb).trans hθ
+  · intro β h hθ
+    refine ⟨fun hO => ?_, fun ⟨β₀, hβ₀, hb⟩ => (beta_rate_theta hβ₀ h hb).trans hθ⟩
+    -- -log beta_K <= c eventually, so beta_K >= exp(-c)
+    obtain ⟨c, hc⟩ := hO.isBigO.bound
+    refine ⟨Real.exp (-c), Real.exp_pos _, ?_⟩
+    filter_upwards [hc, h] with K hK hβ
+    rw [norm_one, mul_one, Real.norm_eq_abs] at hK
+    have hlog : -c ≤ Real.log (β K) := by linarith [le_abs_self (-Real.log (β K))]
+    calc Real.exp (-c) ≤ Real.exp (Real.log (β K)) := Real.exp_le_exp.2 hlog
+      _ = β K := Real.exp_log hβ.1
   · have he : 2 < Real.exp 1 := by
       have := Real.add_one_lt_exp (x := 1) one_ne_zero
       linarith

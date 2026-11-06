@@ -135,6 +135,15 @@ def test_fixed_schedule_claim_coordinates_are_composed_independently(monkeypatch
     _assert_fixed_outputs(schedule(_fixed_data(), scale), _expected_fixed(claims, source))
 
 
+@pytest.mark.parametrize("p_b", [0, 1])
+def test_linear_readout_covariance_is_the_dc_gain_squared(p_b):
+    """At p_a = 1 the engine's Gamma is 2 (1 + p_b) b + 2 gamma whatever the averaging v (the claim's Lean part (b))."""
+    mean, b, gain = Mono.of(batch=-1), Mono.of(batch="-1/2"), Mono.of(tokens="1/3")
+    expected = (b * (1 + p_b) + gain) * 2
+    for v in (Mono(), sde.H * F(1, 2), sde.H):
+        assert sde._readout_response(mean, b, gain, v, Grade(first=1, second=p_b))[1] == expected
+
+
 def test_moment_candidates_come_from_the_claim(monkeypatch):
     scale = TrainingScale(Mono.of(tokens=-10), axis_ranges=(("batch", 4, 4), ("tokens", 16, 16)),
                           mean_noise_ratio=1)
