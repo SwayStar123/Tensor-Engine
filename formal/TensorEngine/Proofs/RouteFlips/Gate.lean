@@ -142,9 +142,9 @@ theorem boundary_jump (C : Finset (Fin E)) (a b : Fin E) (ha : a ∉ C) (hb : b 
   sorry
 
 /-- Lemma 5 (weight bounds): `0 < w ≤ 1/k` when every common score is at least `z`, and
-`e^{-B0}/k ≤ w` when the common scores exceed `z` by at most `B0`. -/
+`e^{-B0}/k ≤ w` when the common scores exceed `z` by at most `B0 ≥ 0`. -/
 theorem boundary_weight_bounds (k : ℕ) (C : Finset (Fin E)) (hC : C.card + 1 = k) (s : Fin E → ℝ)
-    (z B0 : ℝ) :
+    (z B0 : ℝ) (hB0 : 0 ≤ B0) :
     0 < Real.exp z / (∑ c ∈ C, Real.exp (s c) + Real.exp z) ∧
       ((∀ c ∈ C, z ≤ s c) → Real.exp z / (∑ c ∈ C, Real.exp (s c) + Real.exp z) ≤ 1 / k) ∧
       ((∀ c ∈ C, s c - z ≤ B0) →
