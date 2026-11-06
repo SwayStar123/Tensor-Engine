@@ -78,17 +78,20 @@ def leakage(eps, L, seed, fixed):
 
 
 def one_block(eps, L, seed, width=1):
-    """Mean and last disagreement ratio, and the init RMS of the Sinkhorn's input (S_res) and of W_res."""
+    """Mean and last disagreement ratio, the mean contraction r of the previous disagreement by the executed B, and the init RMS of the Sinkhorn's input (S_res) and of W_res."""
     model, rec = init_forward(eps, L, seed, False, width)
     factor = model.factors["res"]
-    prev, ratios = rec["copies"][0], []
+    prev, ratios, contraction = rec["copies"][0], [], []
     for l, (B, C, b, X) in enumerate(zip(rec["B"], rec["C"], rec["W_down"], rec["res"])):
         write = factor * (C - C.mean(-1, keepdim=True)).unsqueeze(-1) * b.unsqueeze(-2)
         assert torch.allclose(X, mix_streams(B, prev) + factor * C.unsqueeze(-1) * b.unsqueeze(-2))
         if l:
             ratios.append(rms(X - X.mean(-2, keepdim=True)) / rms(write))
+            y = prev - prev.mean(-2, keepdim=True)
+            mixed = mix_streams(B, y)
+            contraction.append(rms(mixed - mixed.mean(-2, keepdim=True)) / rms(y))
         prev = X
-    return {"mean": float(np.mean(ratios)), "last": ratios[-1],
+    return {"mean": float(np.mean(ratios)), "last": ratios[-1], "r": float(np.mean(contraction)),
             "S_res_rms": float(np.mean([rms(t) for t in rec["S_res"]])),
             "W_res_rms": float(np.mean([rms(t) for t in rec["W_res"]]))}
 
@@ -158,22 +161,31 @@ def main():
     wtable = {r: [one_block(args.eps, WIDTH_L, s, r) for s in seeds] for r in ratios}
     for r in ratios:
         mean = {k: np.mean([x[k] for x in wtable[r]]) for k in wtable[r][0]}
-        print(f"  d={BASE['d'] * r:4d} (ratio-1) mean {mean['mean'] - 1:.5f}  last {mean['last'] - 1:.5f}  "
+        print(f"  d={BASE['d'] * r:4d} (ratio-1) mean {mean['mean'] - 1:.5f}  last {mean['last'] - 1:.5f}  r {mean['r']:.5f}  "
               f"init RMS S_res {mean['S_res_rms']:.4f}  W_res {mean['W_res_rms']:.4f}")
     d = derived(args.eps)[1]
     s_pred, w_pred = (float(d.forward[t].get("width")) for t in ("S_res", "W_res"))
     print(f"  engine forward width exponent: S_res (the Sinkhorn's input) {s_pred:+.3f}, W_res {w_pred:+.3f}")
-    for label, key, f, pred in (("(ratio-1) mean vs S_res", "mean", lambda v: v - 1, s_pred),
-                                ("(ratio-1) mean vs W_res", "mean", lambda v: v - 1, w_pred),
-                                ("init RMS S_res", "S_res_rms", lambda v: v, s_pred),
-                                ("init RMS W_res", "W_res_rms", lambda v: v, w_pred)):
+    for label, key, f, pred in (("r vs W_res exponent", "r", lambda v: v, w_pred),
+                                ("(ratio-1) vs 2x W_res", "mean", lambda v: v - 1, 2 * w_pred),
+                                ("init RMS W_res", "W_res_rms", lambda v: v, w_pred),
+                                ("init RMS S_res", "S_res_rms", lambda v: v, s_pred)):
         m, se = spread(ratios, wtable, key, f)
         report(label, m, se, pred)
+    print("  predictions: W_res = the W_res projection output's forward width power (the init logits); 2x = quadrature "
+          "of independent parts; S_res reads its trained scale (zero-init bias), not its init")
     out["width_sweep"] = wtable
 
+    first = None
     for eps in (0.0, 1e-6):
         table = {L: [{f"{group}_{q}": v for group, active in GROUPS.items()
                       for q, v in step_change(eps, L, s, active).items()} for s in seeds] for L in depths}
+        if first:
+            gap = max(abs(table[L][s][k] / first[L][s][k] - 1) for L in depths for s in seeds for k in first[L][s])
+            print(f"(c, d) eps = {eps:g}: every value matches eps = 0 to a relative {gap:.1e}")
+            out[f"steps_eps_{eps:g}"] = table
+            continue
+        first = first or table
         print(f"(c, d) one Adam step (eta {ETA:g}), relative RMS change, eps = {eps:g}")
         for L in depths:
             mean = {k: np.mean([r[k] for r in table[L]]) for k in table[L][0]}
