@@ -128,6 +128,23 @@ def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeyp
     assert with_memo == [observed(lambda: derive_for(graph, optimizer))[1]] + [observed(run)[1] for run in evaluations]
 
 
+def test_a_memo_restarted_at_its_key_bound_changes_no_result(monkeypatch):
+    graph, evaluations_of = tied_depth_stack_case()
+    derived, derivation = observed(lambda: derive_for(graph, ADAM))
+    evaluations = evaluations_of(derived)
+    unbounded = [derivation] + [observed(run)[1] for run in evaluations]
+    restarts = []
+    call = rule_memo._call
+
+    def counted(*args):
+        restarts.append(len(rule_memo._MEMO.get()) >= rule_memo.MAX_KEYS)
+        return call(*args)
+    monkeypatch.setattr(rule_memo, "MAX_KEYS", 8)
+    monkeypatch.setattr(rule_memo, "_call", counted)
+    bounded = [observed(lambda: derive_for(graph, ADAM))[1]] + [observed(run)[1] for run in evaluations]
+    assert any(restarts) and bounded == unbounded
+
+
 def test_a_forward_entry_is_replayed_only_for_the_same_reads_and_channel_and_never_after_an_emit():
     """`forward_terms` replays a forward rule's terms and issues where the multiplier and deviation it read, and the
     channel it found, are the same; a rule that emits is run every time, its terms reaching the context."""

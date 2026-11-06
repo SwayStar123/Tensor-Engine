@@ -263,11 +263,19 @@ class _Entry:
         return self.terms
 
 
+# Keys before `_call` empties the memo: real derivations stay below 12k (DeepSeek's), an unsettled sweep adds ~30 a pass
+MAX_KEYS = 1 << 16
+
+
 def _call(key: tuple, held, ctx, compute, freeze, emitting: bool):
     """(the frozen terms of a recorded call to which ``ctx`` gives the same reads, its effects replayed, None), else
     (None, ``compute(view)``), recorded if it read nothing else of the context. ``held``: the assumptions' `token` the
     key holds by id; ``emitting``: the call sets the context's emitted terms (a delta rule's)."""
-    entries = _MEMO.get().setdefault(key, [])
+    memo = _MEMO.get()
+    if len(memo) >= MAX_KEYS:       # a sweep that does not settle keys every pass anew: restart (a replay equals a run)
+        memo.clear()
+        _POOL.get().clear()
+    entries = memo.setdefault(key, [])
     for entry in entries:
         if entry.logs.replayable() and entry.holds(ctx):
             return entry.replay(ctx), None
