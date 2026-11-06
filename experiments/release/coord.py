@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+from dataclasses import replace
 from fractions import Fraction
 import json
 import math
@@ -14,7 +15,7 @@ from tensor_engine import Mono, crossover
 from tensor_engine.frontend import _symbolic_trace
 from tensor_engine.validate import (STACK_RATIOS, HeldSelection, UnsupportedMeasurementError, _change,
                                     _ModuleRecorder, _node_positions, _ratios, _recorded_values, _rms,
-                                    _structural_position, compare)
+                                    _structural_position, compare, gate)
 
 from .arms import TRACE_BATCH, _builders, _engine_key, build, engine_conformance, predicted
 from .config import RunConfig
@@ -22,7 +23,6 @@ from .train import training_loss
 
 
 TOLERANCE = 0.4    # PROTOCOL 1a.1: the engine arm's module_conformance slopes
-CONFORMANCE_SEEDS = 3    # PROTOCOL 1a.1: module_conformance's seeds (the power rule sets the low side's only)
 SLOPE_TOLERANCE = 0.15    # PROTOCOL 1a.1: |measured - derived| width slope of every gated quantity
 # PROTOCOL 1a.1: the rate at which the gate's low-side checks, all together over both models, pass an arm whose
 # crossover law has no leading term, and the rate at which they fail one whose law holds (each split equally between
@@ -36,6 +36,8 @@ PILOT_SEEDS = range(101, 104)    # PROTOCOL 1a.1: the pilot's seeds, disjoint fr
 POWER = 0.95    # PROTOCOL 1a.1: the power each low-side t-test must reach at the seed count its pilot derives
 ARMS = ("sp", "mup", "engine")
 ARCHS = ("llama", "deepseek")
+# PROTOCOL 1a.1: the rate at which a model's module_conformance checks, all together, fail a correct engine (`gate`)
+CONFORMANCE_RATE = ERROR_RATE / len(ARCHS)
 # PROTOCOL 1a.1: arms outside the theory's domain, whose rows resting on violated requirements are reported, not gated
 UNSOUND_REPORTED = ("sp",)
 QUANTITIES = ("forward", "delta")
@@ -102,22 +104,40 @@ def _config(args, arch, arm, width, seed, widths):
     )
 
 
-def conformance_failures(args, widths):
-    """Engine-arm checks missing the measured slope by more than TOLERANCE, or the error that stopped the measurement
-    (its type and message); PROTOCOL 1a.1 gates both."""
+def conformance_checks(args, widths, seeds):
+    """(the engine arm's module_conformance checks over ``seeds``, each named with its axis; the error that stopped the
+    measurement, its type and message, instead). PROTOCOL 1a.1 gates the error."""
     cfg = _config(args, args.arch, "engine", widths[0], 1, widths)
     try:
         traced, _ = predicted(cfg)
         checks = engine_conformance(
-            cfg, ratios={axis: STACK_RATIOS for axis in set(traced.stacks.values())}, seeds=CONFORMANCE_SEEDS,
-            steps=1, device=args.device
+            cfg, ratios={axis: STACK_RATIOS for axis in set(traced.stacks.values())}, seeds=len(seeds),
+            first_seed=seeds.start, steps=1, device=args.device
         )
     except Exception as error:  # broad on purpose: any measurement error fails the gate with its cause
-        return [f"{type(error).__name__}: {error}"]
-    # the registered |error| <= TOLERANCE on the mean per-seed slope (PROTOCOL 2026-11-05), not `validate.off` (at 3
-    # seeds its k se leaves every check underpowered)
-    return [f"{axis}: {check}" for axis, axis_checks in checks.items() for check in axis_checks
-            if not abs(check.error) <= TOLERANCE]          # a NaN (an undetermined row) fails
+        return [], f"{type(error).__name__}: {error}"
+    return [replace(check, name=f"{axis}:{check.name}") for axis, axis_checks in checks.items()
+            for check in axis_checks], None
+
+
+def conformance_level(checks):
+    """Each module_conformance check's level in a model run with ``checks`` checks (`gate`)."""
+    return CONFORMANCE_RATE / max(checks, 1)
+
+
+def conformance_record(checks, error):
+    """The pilot's module_conformance record for `seeds.py`: each check's slope and spread, whether it fails at TOLERANCE
+    plus its margin whatever the seeds (`Check.failure`), and the seeds the power rule needs (`Check.seeds_needed`;
+    None: powered at the pilot's seeds, or no finite standard error)."""
+    level = conformance_level(len(checks))
+    rows = []
+    for check in checks:
+        finite = math.isfinite(check.se)
+        rows.append({"quantity": check.quantity, "name": check.name, "engine": check.engine,
+                     "measured": check.measured, "se": check.se, "seeds": check.seeds,
+                     "failure": check.failure(TOLERANCE, level) if finite else None,
+                     "seeds_needed": check.seeds_needed(TOLERANCE, level) if finite else None})
+    return {"error": error, "level": level, "checks": rows}
 
 
 def gated_positions(cfg, traced):
@@ -467,13 +487,17 @@ def main():
                          f"{(count['arch'], count['widths'], count['steps'])}, not this run's {run}")
     kind = ("pilot" if args.pilot else "diagnostic" if args.seeds is not None
             else "gate" if (tuple(widths), args.steps) == (WIDTHS, STEPS) and on_gpu(args.device) else "CPU check")
-    if args.pilot and args.skip_conformance:
-        parser.error("a pilot never runs module_conformance: --skip-conformance is for a CPU check")
     if kind == "gate" and args.skip_conformance:
         parser.error("the gate runs module_conformance: --skip-conformance is for a CPU check only")
     if kind == "gate" and (count.get("device") is None or not on_gpu(count["device"])):
         parser.error(f"{args.count} was derived from a pilot on {count.get('device')}: a CPU count supports no gate")
     seeds = PILOT_SEEDS if args.pilot else range(1, (args.seeds if args.seeds is not None else count["seeds"]) + 1)
+    conformance_seeds = (PILOT_SEEDS if args.pilot else range(1, args.seeds + 1) if args.seeds is not None
+                         else range(1, (count.get("conformance_seeds") or 0) + 1))
+    if not args.skip_conformance and len(conformance_seeds) < 2:
+        parser.error("module_conformance needs a standard error, so at least two seeds: " + (
+            f"--seeds {args.seeds}" if args.seeds is not None
+            else f"{args.count} has no conformance_seeds (its pilot skipped module_conformance)"))
     rows, issues, gated = [], {}, {}
     for arm in ARMS:
         args.log2_lr = -8 if arm == "engine" else -10
@@ -499,10 +523,19 @@ def main():
             rms[width] = {key: [sample[key] for sample in samples] for key in samples[0]}
         rows += criteria(arm, derivation, widths, rms, args.steps)
     judge(rows)
-    failures = None if args.pilot or args.skip_conformance else conformance_failures(args, widths)  # None: not run
+    record = failures = underpowered = None        # None: not run, or (failures) not judged by a pilot
+    if not args.skip_conformance:
+        checks, error = conformance_checks(args, widths, conformance_seeds)
+        if args.pilot:
+            record = conformance_record(checks, error)
+        else:
+            failing, underpowered = gate(checks, TOLERANCE, CONFORMANCE_RATE)
+            failures = ([] if error is None else [error]) + failing
     tag = "" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
     for failure in failures or []:
         print(f"{tag}conformance FAIL {failure}")
+    for note in underpowered or []:
+        print(f"{tag}conformance UNDERPOWERED {note}")
     for row in rows:
         verdict = ("PASS" if row["passed"] else f"REPORTED ({row['undetermined']})" if row["reported"]
                    else f"UNDETERMINED ({row['undetermined']})" if row["undetermined"] else "FAIL")
@@ -524,7 +557,7 @@ def main():
         print(f"{tag}{arm:6s} {quantity:7s} {tensor:24s} MISSING")
     rows_passed = all(gated.values()) and not missing and all(row["passed"] or row["reported"] for row in rows)
     # without module_conformance a run has no check result, only its rows'
-    checks_passed = None if args.pilot or args.skip_conformance else rows_passed and not failures
+    checks_passed = None if args.pilot or args.skip_conformance else rows_passed and not failures and not underpowered
     if args.skip_conformance:
         print(f"{kind}: NO RESULT, module conformance NOT run (--skip-conformance); the slope and low-side rows "
               f"{'all pass' if rows_passed else 'do not all pass'} at seeds 1..{len(seeds)}, widths {widths}, "
@@ -546,7 +579,10 @@ def main():
                 "missing": missing,
                 "criteria": rows,
                 "issues": issues,
+                "conformance": record,
+                "conformance_seeds": None if args.skip_conformance else len(conformance_seeds),
                 "conformance_failures": failures,
+                "conformance_underpowered": underpowered,
                 "skip_conformance": args.skip_conformance,
                 "checks_passed": checks_passed,
                 "passed": checks_passed if kind == "gate" else None,

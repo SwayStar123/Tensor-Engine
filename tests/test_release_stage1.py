@@ -157,8 +157,9 @@ def _coord_args(**changes):
     return argparse.Namespace(**{**values, **changes})
 
 
-def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
-    checks = {"width": [Check("forward", "ok", 0.0, 0.1, 0.05), Check("grad", "off", 0.0, 0.5, 0.05)], "depth": []}
+def test_coord_conformance_checks_are_the_engine_arms_named_by_axis(monkeypatch):
+    checks = {"width": [Check("forward", "ok", 0.0, 0.1, 0.05, 2), Check("grad", "off", 0.0, 0.5, 0.05, 2)],
+              "depth": [Check("forward", "ok", 0.0, 0.1, 0.05, 2)]}
     seen = {}
 
     def conformance(cfg, **options):
@@ -166,12 +167,82 @@ def test_coord_reports_engine_conformance_checks_beyond_tolerance(monkeypatch):
         return checks
 
     monkeypatch.setattr(coord, "engine_conformance", conformance)
-    failures = coord.conformance_failures(_coord_args(), [128, 256, 512])
-    assert [f.split()[2] for f in failures] == ["off"] and all(f.startswith("width: ") for f in failures)
-    assert seen["arm"] == "engine" and seen["seeds"] == coord.CONFORMANCE_SEEDS
+    found, error = coord.conformance_checks(_coord_args(), [128, 256, 512], range(5, 8))
+    assert error is None and [(c.quantity, c.name) for c in found] == [
+        ("forward", "width:ok"), ("grad", "width:off"), ("forward", "depth:ok")]
+    assert seen["arm"] == "engine" and seen["seeds"] == 3 and seen["first_seed"] == 5
     traced, _ = predicted(coord._config(_coord_args(), "llama", "engine", 128, 1, [128, 256, 512]))
     assert set(seen["ratios"]) == set(traced.stacks.values()) and traced.stacks    # every stack axis, from 2 blocks
     assert all(min(ratios) * traced.bases[axis] >= 2 for axis, ratios in seen["ratios"].items())
+
+
+def _conformance_gate(tmp_path, checks, seeds=2):
+    """A gate run whose module_conformance returns ``checks``, at ``seeds`` conformance seeds; (exit code, JSON)."""
+    return _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path, conformance_seeds=seeds), WIDTHS=(128, 256),
+                      STEPS=1, on_gpu=lambda device: True,
+                      **{**_ALL_PASS, "engine_conformance": lambda cfg, **options: {"width": checks}})
+
+
+def _margin(check, checks):
+    return check.margin(coord.CONFORMANCE_RATE / len(checks))
+
+
+def test_coord_gate_fails_a_conformance_check_outside_the_allowance_plus_its_margin(tmp_path, capsys):
+    """The allowance (TOLERANCE) plus the check's k se (k at the run's share of CONFORMANCE_RATE over its checks), not
+    the bare allowance: an error beyond TOLERANCE but inside the margin passes, one beyond both fails."""
+    inside = Check("forward", "inside", 0.0, coord.TOLERANCE + 0.1, 0.002, 2)
+    beyond = Check("grad", "beyond", 0.0, coord.TOLERANCE + 0.5, 0.002, 2)
+    checks = [inside, beyond]
+    assert 0.1 < _margin(inside, checks) < 0.5
+    assert coord.TOLERANCE + 0.5 > coord.TOLERANCE + _margin(beyond, checks)
+    code, result = _conformance_gate(tmp_path, checks)
+    assert len(result["conformance_failures"]) == 1 and "beyond" in result["conformance_failures"][0]
+    assert "width:beyond" in result["conformance_failures"][0]
+    assert result["conformance_underpowered"] == [] and result["conformance_seeds"] == 2
+    assert result["kind"] == "gate" and result["passed"] is False and code == 1
+    assert "conformance FAIL " in capsys.readouterr().out
+
+
+def test_coord_gate_fails_an_underpowered_conformance_check(tmp_path, capsys):
+    """k se above the allowance leaves a check unable to see a deviation it admits: it fails the gate, with the seeds
+    the power rule needs, and is not also listed as failing."""
+    noisy = Check("forward", "noisy", 0.0, 0.0, 0.5, 2)
+    quiet = Check("grad", "quiet", 0.0, 0.0, 0.001, 2)
+    checks = [noisy, quiet]
+    level = coord.conformance_level(len(checks))
+    assert _margin(noisy, checks) > coord.TOLERANCE >= _margin(quiet, checks)
+    code, result = _conformance_gate(tmp_path, checks)
+    assert result["conformance_failures"] == []
+    (note,) = result["conformance_underpowered"]
+    assert "width:noisy" in note and f"needs ~{noisy.seeds_needed(coord.TOLERANCE, level)} seeds" in note
+    assert result["checks_passed"] is False and result["passed"] is False and code == 1
+    assert "conformance UNDERPOWERED " in capsys.readouterr().out
+
+
+def test_coord_gate_passes_powered_conformance_checks_within_the_band(tmp_path):
+    checks = [Check("forward", "a", 0.0, 0.1, 0.002, 2), Check("grad", "b", 0.0, -0.2, 0.002, 2)]
+    code, result = _conformance_gate(tmp_path, checks)
+    assert result["conformance_failures"] == [] and result["conformance_underpowered"] == []
+    assert result["passed"] is True and code == 0
+
+
+def test_coord_runs_the_gates_conformance_at_the_counts_seeds_and_a_diagnostic_at_its_own(tmp_path):
+    seen = []
+    patches = {**_ALL_PASS, "engine_conformance": lambda cfg, **options: seen.append(options) or {}}
+    _invoke_coord(tmp_path / "count", "128,256", 1, ["--count", str(_count_file(tmp_path, conformance_seeds=4))],
+                  WIDTHS=(128, 256), STEPS=1, **patches)
+    _invoke_coord(tmp_path / "diagnostic", "128,256", 1, ["--seeds", "3"], WIDTHS=(128, 256), STEPS=1, **patches)
+    assert [(o["seeds"], o["first_seed"]) for o in seen] == [(4, 1), (3, 1)]
+
+
+def test_coord_refuses_a_count_without_conformance_seeds_unless_conformance_is_skipped(tmp_path, capsys):
+    count = _count_file(tmp_path, conformance_seeds=None)
+    with pytest.raises(SystemExit) as exit_info:
+        _invoke_coord(tmp_path, "128,256", 1, ["--count", str(count)], WIDTHS=(128, 256), STEPS=1, **_ALL_PASS)
+    assert exit_info.value.code == 2 and "has no conformance_seeds" in capsys.readouterr().err
+    code, out = _invoke_coord(tmp_path / "skipped", "128,256", 1, ["--count", str(count), "--skip-conformance"],
+                              WIDTHS=(128, 256), STEPS=1, **_ALL_PASS)
+    assert json.loads(out.read_text())["conformance_seeds"] is None
 
 
 def _invoke_coord(tmp_path, widths, steps, seeding, **patches):
@@ -761,10 +832,10 @@ def _all_pass(arm, derivation, widths, rms, steps):
             for row in _CRITERIA(arm, derivation, widths, rms, steps)]
 
 
-def _count_file(tmp_path, widths=(128, 256), steps=1, arch="llama", seeds=2, device="cuda"):
+def _count_file(tmp_path, widths=(128, 256), steps=1, arch="llama", seeds=2, device="cuda", conformance_seeds=2):
     path = tmp_path / "llama.count.json"
     path.write_text(json.dumps({"arch": arch, "widths": list(widths), "steps": steps, "seeds": seeds,
-                                "device": device}))
+                                "device": device, "conformance_seeds": conformance_seeds}))
     return path
 
 
@@ -871,13 +942,49 @@ def test_coord_refuses_a_count_that_supports_no_gate_at_this_run(tmp_path, chang
     assert not (tmp_path / "coord.json").exists()
 
 
-def test_coord_pilot_runs_the_pilot_seeds_without_a_verdict(tmp_path):
-    conformance = []
+def test_coord_pilot_runs_the_pilot_seeds_and_records_conformance_without_a_verdict(tmp_path):
+    seen = []
+    checks = [Check("forward", "powered", 0.0, 0.1, 0.002, 3), Check("grad", "noisy", 0.0, 0.0, 0.5, 3),
+              Check("delta", "off", 0.0, 2.0, 0.002, 3)]
+
+    def conformance(cfg, **options):
+        seen.append(options)
+        return {"width": checks}
+
     code, result = _run_coord(tmp_path, "128,256", 1, None, ARMS=("engine",), pilot=True,
-                              engine_conformance=lambda cfg, **options: conformance.append(cfg) or {})
+                              engine_conformance=conformance)
     assert result["kind"] == "pilot" and result["seeds"] == list(coord.PILOT_SEEDS)
-    assert result["passed"] is None and result["checks_passed"] is None and code == 0 and not conformance
-    assert result["conformance_failures"] is None
+    assert result["passed"] is None and result["checks_passed"] is None and code == 0
+    assert [(o["seeds"], o["first_seed"]) for o in seen] == [(len(coord.PILOT_SEEDS), coord.PILOT_SEEDS.start)]
+    assert result["conformance_failures"] is None and result["conformance_underpowered"] is None
+    level = coord.conformance_level(len(checks))
+    record = result["conformance"]
+    assert record["error"] is None and record["level"] == level
+    for row, check in zip(record["checks"], [replace(c, name=f"width:{c.name}") for c in checks]):
+        assert row == {"quantity": check.quantity, "name": check.name, "engine": check.engine,
+                       "measured": check.measured, "se": check.se, "seeds": check.seeds,
+                       "failure": check.failure(coord.TOLERANCE, level),
+                       "seeds_needed": check.seeds_needed(coord.TOLERANCE, level)}
+    assert [row["seeds_needed"] is None for row in record["checks"]] == [True, False, True]
+    assert [row["failure"] is None for row in record["checks"]] == [True, True, False]
+
+
+def test_coord_pilot_records_a_conformance_measurement_error(tmp_path):
+    def failing(cfg, **options):
+        raise RuntimeError("held top-k selection was not recorded")
+
+    code, result = _run_coord(tmp_path, "128,256", 1, None, ARMS=("engine",), pilot=True, engine_conformance=failing)
+    assert code == 0 and result["conformance"] == {
+        "error": "RuntimeError: held top-k selection was not recorded", "level": coord.conformance_level(0),
+        "checks": []}
+
+
+def test_coord_pilot_can_skip_conformance(tmp_path):
+    ran = []
+    _invoke_coord(tmp_path / "skipped", "128,256", 1, ["--pilot", "--skip-conformance"], ARMS=("engine",),
+                  engine_conformance=lambda cfg, **options: ran.append(cfg) or {})
+    skipped = json.loads((tmp_path / "skipped" / "coord.json").read_text())
+    assert not ran and skipped["conformance"] is None and skipped["conformance_seeds"] is None
 
 
 def test_coord_needs_exactly_one_of_pilot_count_or_seeds(tmp_path):
