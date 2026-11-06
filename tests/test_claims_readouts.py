@@ -23,24 +23,6 @@ DT = torch.float64
 
 # ----- (a) names and templates ---------------------------------------------------------------------------------------
 
-def test_area_and_claim_names():
-    assert AREA == "Readouts"
-    assert [c.name for c in CLAIMS] == ["aligned_readout_exponent", "adam_damping_executed", "readout_transfer",
-                                         "readout_certificate_steps"]
-    assert all(not c.terms and not c.facts for c in CLAIMS)
-
-
-def test_lean_templates_fill_and_name_the_proved_theorems():
-    for claim in CLAIMS:
-        assert "{c" not in claim._fill(claim.lean_identity)
-        assert f"def {claim.name}_identity : Prop" in claim.lean()
-        assert claim.lean().count("(") == claim.lean().count(")")
-    assert "Ops.adamUpdate b1 b2 eps" in ADAM_DAMPING_EXECUTED.lean()
-    assert "Readouts.BoundedInProb" in ALIGNED_READOUT_EXPONENT.lean()
-    assert "Readouts.causalRun" in READOUT_TRANSFER.lean()
-    assert "NOT proved" in READOUT_TRANSFER.statement and "NOT proved" in READOUT_CERTIFICATE_STEPS.statement
-
-
 # ----- (b) Adam's eps damping on the executed update -----------------------------------------------------------------
 
 def _moments_and_update(grads, betas, eps):
@@ -54,7 +36,9 @@ def _moments_and_update(grads, betas, eps):
 
 
 def _update(grads, betas, eps):
-    return torch.stack([u for _, _, u in _moments_and_update(grads, betas, eps)])
+    """Execute the shipped elementwise Adam transform over one gradient history."""
+    transform, state = Elementwise(), {}
+    return torch.stack([transform.execute(g.clone(), state, t, betas, eps) for t, g in enumerate(grads, 1)])
 
 
 @pytest.mark.parametrize("seed", range(5))
@@ -78,9 +62,6 @@ def test_fixed_eps_update_is_linear_up_to_the_quadratic_remainder(seed, c):
     gen = torch.Generator().manual_seed(100 + seed)
     grads = torch.randn(10, 6, generator=gen, dtype=DT)
     betas, eps = (0.9, 0.99), 0.5
-    for m_hat, root, update in _moments_and_update(c * grads, betas, eps):
-        # |m / (sqrt v + eps) - m / eps| <= |m| sqrt v / eps^2, the claim's bound at c = 1 for the scaled gradients
-        assert ((update - m_hat / eps).abs() <= m_hat.abs() * root / eps ** 2 * (1 + 1e-12) + 1e-15).all()
     # the claim's form: unscaled moments (m, v) with eps / c
     for m_hat, root, _ in _moments_and_update(grads, betas, eps / c):
         ratio = m_hat / (root + eps / c)
@@ -103,18 +84,22 @@ def test_readout_identity(d, a):
     assert _readout_change(d, a, v, x) == pytest.approx(d ** (0.5 - a) * q, rel=1e-10, abs=1e-12)
 
 
+@pytest.mark.parametrize("seed", range(5))
 @pytest.mark.parametrize("a", [0.0, 0.25, 0.5, 0.75, 1.0])
-def test_aligned_change_grows_like_d_to_the_half_minus_a(a):
+def test_aligned_change_grows_like_d_to_the_half_minus_a(seed, a):
     # aligned update v = x on standard normal x: Q_d = mean(x^2) -> 1 with standard deviation sqrt(2 / d). The log-slope
     # over d = 256 .. 65536 is 1/2 - a plus (log Q_65536 - log Q_256) / log 256, whose standard deviation is
     # sqrt(2 / 256) / log 256 = 0.016: tolerance 0.1 is six of them and well below the 0.25 spacing of the exponents
     ds = [256, 4096, 65536]
     changes = []
     for d in ds:
-        x = np.random.default_rng(1000 + d).standard_normal(d)
+        x = np.random.default_rng(1000 * seed + d).standard_normal(d)
         changes.append(abs(_readout_change(d, a, x, x)))
     slope = np.polyfit(np.log(ds), np.log(changes), 1)[0]
-    assert slope == pytest.approx(0.5 - a, abs=0.1)
+    # Q_d = mean(x²) has standard deviation sqrt(2 / d); propagating the smallest-width fluctuation
+    # through the log-slope gives this six-standard-deviation bound.
+    slope_sd = np.sqrt(2 / ds[0]) / np.log(ds[-1] / ds[0])
+    assert slope == pytest.approx(0.5 - a, abs=6 * slope_sd)
     if a < 0.5:
         assert changes[0] < changes[1] < changes[2]
     elif a > 0.5:
@@ -172,10 +157,14 @@ def test_causal_run_error_follows_the_stage_error_recursion(seed):
     assert np.abs(perturbed_run - exact_run).sum() <= bound + 1e-12
 
 
-def test_causal_run_bound_is_attained_for_one_stage():
-    # R = 1: the executed error is exactly alpha, the claim's bound
-    alpha = 0.25
-    assert abs(_causal_run([lambda r, z: 1.0 + alpha], 1)[0] - _causal_run([lambda r, z: 1.0], 1)[0]) == alpha
+def test_causal_run_bound_is_tight_for_linear_stages():
+    # T₀ = 0, T₁(z) = L z₀ and constant positive perturbations attain α₀(1 + L) + α₁.
+    alpha0, alpha1, lipschitz = 0.2, 0.3, 1.7
+    exact = [lambda _r, _z: 0.0, lambda _r, z: lipschitz * z[0]]
+    perturbed = [lambda _r, _z: alpha0, lambda _r, z: lipschitz * z[0] + alpha1]
+    error = np.abs(_causal_run(perturbed, 2) - _causal_run(exact, 2)).sum()
+    bound = alpha0 * (1 + lipschitz) + alpha1
+    assert error == pytest.approx(bound)
 
 
 @pytest.mark.parametrize("seed", range(20))

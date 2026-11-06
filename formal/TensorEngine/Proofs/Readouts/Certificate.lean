@@ -7,14 +7,11 @@ import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import TensorEngine.Proofs.Readouts.UniformLimits
 
 /-!
-# The Gaussian-projection certificate's probabilistic steps (p20 Lemmas 4.1, 4.2)
+# Probability bounds for Gaussian readout certificates
 
-Lemma 4.1: pointwise limits in probability plus a `q`-th moment bound on the Lipschitz constants give
-uniform limits in probability (on any compact metric parameter space, the box `[0,1]^m` included).
-Lemma 4.2's two probabilistic steps: a conditionally Gaussian vector whose conditional covariance
-converges in probability has Gaussian limiting characteristic function; and the maximum of finitely
-many nonnegative variables has mean at most `N^{1/q}` times their largest `L^q` norm (the dyadic
-chaining increment bound (4.8)).
+Pointwise convergence in probability with moment-controlled Lipschitz constants becomes uniform on a
+compact parameter space. Conditional Gaussian covariance convergence yields convergence of characteristic
+functions, and a finite maximum is controlled by the largest moment of its entries.
 -/
 
 namespace TensorEngine.Readouts
@@ -23,7 +20,7 @@ open MeasureTheory Filter Topology
 
 variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
 
-/-- Lemma 4.1: the limit is `L`-Lipschitz and the convergence is uniform in probability. -/
+/-- The limiting field is `L`-Lipschitz and the convergence is uniform in probability. -/
 theorem uniform_limit_in_probability {X : Type*} [MetricSpace X] [CompactSpace X]
     (B : ℕ → Ω → X → ℝ) (b : X → ℝ) (K : ℕ → Ω → ℝ) (L q : ℝ) (hq : 1 ≤ q) (hL : 0 ≤ L)
     (hBm : ∀ d x, Measurable fun ω => B d ω x) (hKm : ∀ d, Measurable (K d))
@@ -221,9 +218,8 @@ theorem uniform_limit_in_probability {X : Type*} [MetricSpace X] [CompactSpace X
         μ {ω | η / 2 ≤ dist (B d ω z) (b z)} := add_le_add_right hfin _
   exact hu.trans_lt (hadd.trans_lt hsumlt)
 
--- The pointwise PSD hypothesis records that each `Kd` is a covariance and bounds the integrands.
-/-- Lemma 4.2, finite-dimensional laws: if `Y_d` is conditionally centred Gaussian given `𝓑_d` with
-covariance `K_d` (its conditional characteristic function is `exp(-½ tᵀ K_d t)`) and `K_d → K` in
+/-- For finite-dimensional laws, if `Y_d` is conditionally centred Gaussian given `𝓑_d` with
+covariance `K_d` (so `hKd_psd` holds because every covariance is positive semidefinite; its conditional characteristic function is `exp(-½ tᵀ K_d t)`) and `K_d → K` in
 probability entrywise, the characteristic functions converge to `exp(-½ tᵀ K t)`. -/
 theorem charFun_tendsto_of_conditional_gaussian {k : ℕ} (𝓑 : ℕ → MeasurableSpace Ω)
     (h𝓑 : ∀ d, 𝓑 d ≤ ‹MeasurableSpace Ω›) (Y : ℕ → Ω → Fin k → ℝ)
@@ -382,7 +378,7 @@ theorem charFun_tendsto_of_conditional_gaussian {k : ℕ} (𝓑 : ℕ → Measur
 
 
 
-/-- (4.8)'s engine: the mean of the largest of `N` nonnegative variables is at most `N^{1/q}` times
+/-- The mean of the largest of `N` nonnegative variables is at most `N^{1/q}` times
 their largest `L^q` norm (`E max ≤ (E max^q)^{1/q} ≤ (Σ_i E Z_i^q)^{1/q}`). -/
 theorem integral_sup_le_card_rpow {ι : Type*} (S : Finset ι) (hS : S.Nonempty) (Z : ι → Ω → ℝ)
     (q A : ℝ) (hq : 1 ≤ q) (hZm : ∀ i, Measurable (Z i)) (hZ0 : ∀ i ω, 0 ≤ Z i ω)

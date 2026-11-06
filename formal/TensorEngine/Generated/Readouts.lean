@@ -13,7 +13,7 @@ open Topology
 namespace TensorEngine
 
 /-- A reader update d^-a v changes the readout d^-1/2 (w + d^-a v)^T x by exactly d^(1/2-a) Q_d, Q_d = (1/d) v^T x the empirical alignment. Assuming Q_d tight, the change vanishes in probability for a > 1/2. Assuming Q_d converges in law to M with P(M != 0) > 0, it is not tight for a < 1/2, and diverges if |M| >= c > 0 almost surely. So a = 1/2 (effective weight change d^-1) is the only order-one exponent under tight alignment with a nonzero limit; the alignment law is an assumption.
-    Used by: rules.update_gains ('aligned': gain fan_in) at a readout, cf. `aligned_update_action`. -/
+    Used by: research justification for the alignment assumption behind the d^-1/2 readout multiplier; no engine computation reads it. -/
 def aligned_readout_exponent_identity : Prop :=
   (∀ {d : ℕ}, 1 ≤ d → ∀ (a : ℝ) (v x : Fin d → ℝ),
       (d : ℝ)⁻¹ ^ (1 / 2 : ℝ) * ∑ i, ((d : ℝ) ^ (-a) * v i) * x i =
@@ -34,7 +34,7 @@ def aligned_readout_exponent_identity : Prop :=
       (c : ℝ) (hc : 0 < c) (hMc : ∀ᵐ ω ∂μ, c ≤ |M ω|) (a : ℝ), a < 1 / 2 → ∀ A : ℝ,
         Tendsto (fun (d : ℕ) => μ {ω | A < |(d : ℝ) ^ (1 / 2 - a) * Q d ω|}) atTop (𝓝 1))
 
-/-- On the executed Adam update (`Ops.adamUpdate`, `calculus.Elementwise.execute`), scaling every gradient by c > 0 is dividing eps by c; scaling lr and eps with c scales the step exactly; with eps fixed the damped ratio m / (sqrt v + eps / c) is (c / eps) m up to (c^2 / eps^2) |m| sqrt v (m, v the bias-corrected moments). So eps must scale with the gradient for a scale-free step.
+/-- On the executed Adam update (`Ops.adamUpdate`, `calculus.Elementwise.execute`), scaling every gradient by c > 0 is dividing eps by c; scaling lr and eps with c scales the step exactly; with eps fixed a pure damped ratio m / (sqrt v + eps / c) is (c / eps) m up to (c^2 / eps^2) |m| sqrt v when c sqrt(v) / eps < 1 (the regime where the estimate is informative). The first two identities verify the engine computation; the pure inequality does not by itself prescribe eps scaling.
     Used by: calculus.Elementwise.eps (eps tracks the gradient), cf. `adam_damping`. -/
 def adam_damping_executed_identity : Prop :=
   (∀ (b1 b2 eps c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
@@ -42,10 +42,10 @@ def adam_damping_executed_identity : Prop :=
     (∀ (b1 b2 epsBar etaBar c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
       (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
         c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧
-    (∀ {m v eps c : ℝ}, 0 ≤ v → 0 < eps → 0 < c →
+    (∀ {m v eps c : ℝ}, 0 ≤ v → 0 < eps → 0 < c → c * Real.sqrt v / eps < 1 →
       |m / (Real.sqrt v + eps / c) - (c / eps) * m| ≤ (c ^ 2 / eps ^ 2) * |m| * Real.sqrt v)
 
-/-- Deterministic and in-probability transfer lemmas. Causal substitution of readout fields (`causalExecution`) preserves convergence in probability, for random fields converging locally uniformly on locally compact domains. If bounded-Lipschitz tests separate two laws by at most d and both have p-th moment at most C (p > 1), their means differ by at most M d + 2 C M^(1-p). A uniform objective error eps moves an eps'-approximate minimiser to a (2 eps + eps')-approximate one. Scalar causal stages with per-stage error alpha_k and Lipschitz L_k propagate to a sum error at most sum_k alpha_k prod_(j>k) (1 + L_j). NOT proved: the in-law composition with a functional Gaussian fluctuation limit (the limiting field's construction) and the training closure.
+/-- Deterministic and in-probability research lemmas. On one probability space, causal substitution of readout fields (`causalExecution`) preserves convergence in probability to a random limit, for random fields converging locally uniformly on locally compact domains. A Gaussian fluctuation limit supplies only convergence in law; the corresponding in-law composition remains open. If bounded-Lipschitz tests separate two laws by at most d and both have p-th moment at most C (p > 1), their means differ by at most M d + 2 C M^(1-p). The minimizer result assumes uniform closeness over all of H: a uniform objective error eps moves an eps'-approximate minimiser to a (2 eps + eps')-approximate one. Scalar causal stages assume uniform closeness over all of R^R; per-stage errors alpha_k and Lipschitz constants L_k propagate to a sum error at most sum_k alpha_k prod_(j>k) (1 + L_j). NOT proved: the in-law composition with a functional Gaussian fluctuation limit (the limiting field's construction) and the training closure.
     Used by: no rule yet: the lemmas a stated readout-feedback assumption for stream-computed scalars (hyper_residual mixing, route scores) would cite. -/
 def readout_transfer_identity : Prop :=
   (∀ {Ω H V : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [TopologicalSpace H] [TopologicalSpace V]
@@ -80,7 +80,7 @@ def readout_transfer_identity : Prop :=
       ∑ r, |Readouts.causalRun T' r - Readouts.causalRun T r| ≤
         ∑ k, α k * ∏ j ∈ Finset.univ.filter (k < ·), (1 + L j))
 
-/-- Steps toward a Gaussian limit of a width-d random readout field. On a compact metric space, pointwise limits in probability plus Lipschitz constants with q-th moment at most L^q (q >= 1) give an L-Lipschitz limit and uniform convergence in probability. A conditionally centred Gaussian vector whose conditional covariance converges in probability entrywise has the Gaussian limiting characteristic function; Gaussian characteristic functions converge when their quadratic forms do. E max of N nonnegative variables is at most N^(1/q) times their largest L^q norm. Interpolations with summable steps D_j converging to f satisfy dist(f, I_J) <= sum_n D_(J+1+n), geometric A r^j giving A r^(J+1) / (1 - r). NOT proved: the construction of the interpolation operators, the edge-counting estimate and the identification of the limiting field.
+/-- Steps toward a Gaussian limit of a width-d random readout field. On a compact metric space, pointwise limits in probability plus Lipschitz constants with q-th moment at most L^q (q >= 1) give an L-Lipschitz limit and uniform convergence in probability. A conditionally centred Gaussian vector whose conditional covariance converges in probability entrywise has the Gaussian limiting characteristic function. E max of N nonnegative variables is at most N^(1/q) times their largest L^q norm. Interpolations with geometric steps A r^j converging to f satisfy A r^(J+1) / (1 - r). NOT proved: the construction of the interpolation operators, the edge-counting estimate and the identification of the limiting field.
     Used by: no rule yet: the steps a limiting-Gaussian-field readout assumption would cite, with `readout_transfer`. -/
 def readout_certificate_steps_identity : Prop :=
   (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
@@ -111,14 +111,6 @@ def readout_certificate_steps_identity : Prop :=
       (hZi : ∀ i, Integrable (fun ω => Z i ω ^ q) μ) (hA : ∀ i ∈ S, ∫ ω, Z i ω ^ q ∂μ ≤ A ^ q)
       (hA0 : 0 ≤ A),
       ∫ ω, S.sup' hS (fun i => Z i ω) ∂μ ≤ (S.card : ℝ) ^ (1 / q) * A) ∧
-    (∀ {T : Type*} (Q : ℕ → T → ℝ) (Qlim : T → ℝ) (φ : ℕ → T → ℂ)
-      (hφ : ∀ n t, φ n t = Complex.exp (-(Q n t : ℂ) / 2))
-      (hQ : ∀ t, Tendsto (fun n ↦ Q n t) atTop (𝓝 (Qlim t))),
-      ∀ t, Tendsto (fun n ↦ φ n t) atTop (𝓝 (Complex.exp (-(Qlim t : ℂ) / 2)))) ∧
-    (∀ {X : Type*} [PseudoMetricSpace X] (I : ℕ → X) (f : X) (D : ℕ → ℝ)
-      (hstep : ∀ j, dist (I j) (I (j + 1)) ≤ D (j + 1))
-      (hsum : Summable D) (hlim : Tendsto I atTop (𝓝 f)) (J : ℕ),
-      dist f (I J) ≤ ∑' n : ℕ, D (J + 1 + n)) ∧
     (∀ {X : Type*} [PseudoMetricSpace X] (I : ℕ → X) (f : X) (A r : ℝ) (hr0 : 0 ≤ r) (hr1 : r < 1)
       (hstep : ∀ j, dist (I j) (I (j + 1)) ≤ A * r ^ (j + 1))
       (hlim : Tendsto I atTop (𝓝 f)) (J : ℕ),

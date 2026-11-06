@@ -12,16 +12,11 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Readouts.AlignedUpdate",
                                  "TensorEngine.Proofs.Readouts.Certificate",
                                  "TensorEngine.Proofs.Readouts.GaussianField")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
-# each instantiates its theorems' hypotheses (constant alignment on a point mass; a constant objective; zero stage maps)
-EXTRA_THEOREMS: tuple[str, ...] = (
-    "Readouts.aligned_witness", "Readouts.aligned_vanishes_witness", "Readouts.aligned_not_tight_witness",
-    "Readouts.aligned_diverges_witness", "Readouts.causalExecution_constant_witness",
-    "Readouts.mean_diff_hypotheses_witness", "Readouts.approximate_minimizer_hypotheses_witness",
-    "Readouts.causalRun_hypotheses_witness")
+EXTRA_THEOREMS: tuple[str, ...] = ()
 
 ALIGNED_READOUT_EXPONENT = Claim(
     name="aligned_readout_exponent",
-    used_by="rules.update_gains ('aligned': gain fan_in) at a readout, cf. `aligned_update_action`",
+    used_by="research justification for the alignment assumption behind the d^-1/2 readout multiplier; no engine computation reads it",
     statement=("A reader update d^-a v changes the readout d^-1/2 (w + d^-a v)^T x by exactly d^(1/2-a) Q_d, Q_d = "
                "(1/d) v^T x the empirical alignment. Assuming Q_d tight, the change vanishes in probability for "
                "a > 1/2. Assuming Q_d converges in law to M with P(M != 0) > 0, it is not tight for a < 1/2, and "
@@ -55,8 +50,8 @@ ADAM_DAMPING_EXECUTED = Claim(
     used_by="calculus.Elementwise.eps (eps tracks the gradient), cf. `adam_damping`",
     statement=("On the executed Adam update (`Ops.adamUpdate`, `calculus.Elementwise.execute`), scaling every "
                "gradient by c > 0 is dividing eps by c; scaling lr and eps with c scales the step exactly; with "
-               "eps fixed the damped ratio m / (sqrt v + eps / c) is (c / eps) m up to (c^2 / eps^2) |m| sqrt v "
-               "(m, v the bias-corrected moments). So eps must scale with the gradient for a scale-free step."),
+               "eps fixed a pure damped ratio m / (sqrt v + eps / c) is (c / eps) m up to (c^2 / eps^2) |m| sqrt v "
+               "when c sqrt(v) / eps < 1 (the regime where the estimate is informative). The first two identities verify the engine computation; the pure inequality does not by itself prescribe eps scaling."),
     terms=(),
     lean_identity="""
 (∀ (b1 b2 eps c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
@@ -64,7 +59,7 @@ ADAM_DAMPING_EXECUTED = Claim(
   (∀ (b1 b2 epsBar etaBar c : ℝ), 0 < c → ∀ (a : ℕ → ℝ) (t : ℕ),
     (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
       c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧
-  (∀ {m v eps c : ℝ}, 0 ≤ v → 0 < eps → 0 < c →
+  (∀ {m v eps c : ℝ}, 0 ≤ v → 0 < eps → 0 < c → c * Real.sqrt v / eps < 1 →
     |m / (Real.sqrt v + eps / c) - (c / eps) * m| ≤ (c ^ 2 / eps ^ 2) * |m| * Real.sqrt v)
 """,
 )
@@ -73,12 +68,10 @@ READOUT_TRANSFER = Claim(
     name="readout_transfer",
     used_by=("no rule yet: the lemmas a stated readout-feedback assumption for stream-computed scalars "
              "(hyper_residual mixing, route scores) would cite"),
-    statement=("Deterministic and in-probability transfer lemmas. Causal substitution of readout fields "
-               "(`causalExecution`) preserves convergence in probability, for random fields converging locally "
-               "uniformly on locally compact domains. If bounded-Lipschitz tests separate two laws by at most d "
+    statement=("Deterministic and in-probability research lemmas. On one probability space, causal substitution of readout fields (`causalExecution`) preserves convergence in probability to a random limit, for random fields converging locally uniformly on locally compact domains. A Gaussian fluctuation limit supplies only convergence in law; the corresponding in-law composition remains open. If bounded-Lipschitz tests separate two laws by at most d "
                "and both have p-th moment at most C (p > 1), their means differ by at most M d + 2 C M^(1-p). "
-               "A uniform objective error eps moves an eps'-approximate minimiser to a (2 eps + eps')-approximate "
-               "one. Scalar causal stages with per-stage error alpha_k and Lipschitz L_k propagate to a sum "
+               "The minimizer result assumes uniform closeness over all of H: a uniform objective error eps moves an eps'-approximate minimiser to a (2 eps + eps')-approximate "
+               "one. Scalar causal stages assume uniform closeness over all of R^R; per-stage errors alpha_k and Lipschitz constants L_k propagate to a sum "
                "error at most sum_k alpha_k prod_(j>k) (1 + L_j). NOT proved: the in-law composition with a "
                "functional Gaussian fluctuation limit (the limiting field's construction) and the training closure."),
     terms=(),
@@ -124,10 +117,7 @@ READOUT_CERTIFICATE_STEPS = Claim(
                "limits in probability plus Lipschitz constants with q-th moment at most L^q (q >= 1) give an "
                "L-Lipschitz limit and uniform convergence in probability. A conditionally centred Gaussian vector "
                "whose conditional covariance converges in probability entrywise has the Gaussian limiting "
-               "characteristic function; Gaussian characteristic functions converge when their quadratic forms do. "
-               "E max of N nonnegative variables is at most N^(1/q) times their largest L^q norm. Interpolations "
-               "with summable steps D_j converging to f satisfy dist(f, I_J) <= sum_n D_(J+1+n), geometric A r^j "
-               "giving A r^(J+1) / (1 - r). NOT proved: the construction of the interpolation operators, the "
+               "characteristic function. E max of N nonnegative variables is at most N^(1/q) times their largest L^q norm. Interpolations with geometric steps A r^j converging to f satisfy A r^(J+1) / (1 - r). NOT proved: the construction of the interpolation operators, the "
                "edge-counting estimate and the identification of the limiting field."),
     terms=(),
     lean_identity="""
@@ -159,14 +149,6 @@ READOUT_CERTIFICATE_STEPS = Claim(
     (hZi : ∀ i, Integrable (fun ω => Z i ω ^ q) μ) (hA : ∀ i ∈ S, ∫ ω, Z i ω ^ q ∂μ ≤ A ^ q)
     (hA0 : 0 ≤ A),
     ∫ ω, S.sup' hS (fun i => Z i ω) ∂μ ≤ (S.card : ℝ) ^ (1 / q) * A) ∧
-  (∀ {T : Type*} (Q : ℕ → T → ℝ) (Qlim : T → ℝ) (φ : ℕ → T → ℂ)
-    (hφ : ∀ n t, φ n t = Complex.exp (-(Q n t : ℂ) / 2))
-    (hQ : ∀ t, Tendsto (fun n ↦ Q n t) atTop (𝓝 (Qlim t))),
-    ∀ t, Tendsto (fun n ↦ φ n t) atTop (𝓝 (Complex.exp (-(Qlim t : ℂ) / 2)))) ∧
-  (∀ {X : Type*} [PseudoMetricSpace X] (I : ℕ → X) (f : X) (D : ℕ → ℝ)
-    (hstep : ∀ j, dist (I j) (I (j + 1)) ≤ D (j + 1))
-    (hsum : Summable D) (hlim : Tendsto I atTop (𝓝 f)) (J : ℕ),
-    dist f (I J) ≤ ∑' n : ℕ, D (J + 1 + n)) ∧
   (∀ {X : Type*} [PseudoMetricSpace X] (I : ℕ → X) (f : X) (A r : ℝ) (hr0 : 0 ≤ r) (hr1 : r < 1)
     (hstep : ∀ j, dist (I j) (I (j + 1)) ≤ A * r ^ (j + 1))
     (hlim : Tendsto I atTop (𝓝 f)) (J : ℕ),

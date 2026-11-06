@@ -35,6 +35,26 @@ theorem approximate_minimizer_transfer {H : Type*} [Nonempty H]
     linarith
   linarith
 
+private theorem integral_tail_bound {S : Type*} [MeasurableSpace S]
+    (ρ : MeasureTheory.Measure S) (Z clip : S → ℝ) (p C M : ℝ) (hM0 : 0 < M)
+    (hZi : MeasureTheory.Integrable Z ρ) (hcZi : MeasureTheory.Integrable clip ρ)
+    (hZp : MeasureTheory.Integrable (fun ω => |Z ω| ^ p) ρ)
+    (hZC : ∫ ω, |Z ω| ^ p ∂ρ ≤ C)
+    (htail : ∀ ω, |Z ω - clip ω| ≤ |Z ω| ^ p * M ^ (1 - p)) :
+    |∫ ω, Z ω ∂ρ - ∫ ω, clip ω ∂ρ| ≤ C * M ^ (1 - p) := by
+  rw [← MeasureTheory.integral_sub hZi hcZi]
+  have hi := MeasureTheory.norm_integral_le_of_norm_le
+    (f := fun ω => Z ω - clip ω) (hZp.const_mul (M ^ (1 - p)))
+    (Filter.Eventually.of_forall fun ω => by
+      simpa [Real.norm_eq_abs, abs_mul, abs_of_nonneg (Real.rpow_nonneg hM0.le (1 - p)), mul_comm]
+        using htail ω)
+  calc
+    |∫ ω, Z ω - clip ω ∂ρ| ≤ ∫ ω, M ^ (1 - p) * |Z ω| ^ p ∂ρ := by
+      simpa [Real.norm_eq_abs] using hi
+    _ = M ^ (1 - p) * ∫ ω, |Z ω| ^ p ∂ρ := MeasureTheory.integral_const_mul _ _
+    _ ≤ M ^ (1 - p) * C := mul_le_mul_of_nonneg_left hZC (Real.rpow_nonneg hM0.le _)
+    _ = C * M ^ (1 - p) := mul_comm _ _
+
 /-- If every `1`-bounded `1`-Lipschitz test separates the laws of `X` and `Y` by at most `δ` and
 both have `p`-th absolute moment at most `C` (`p > 1`), their means differ by at most
 `M δ + 2 C M^{1-p}` for every `M ≥ 1`. -/
@@ -148,30 +168,10 @@ theorem mean_diff_le_of_bl {Ω Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpac
             rw [← sub_div, abs_div, abs_of_pos hM0]
             field_simp
       _ ≤ M * δ := hm
-  have htailX : |∫ ω, X ω ∂μ - ∫ ω, clip (X ω) ∂μ| ≤ C * M ^ (1 - p) := by
-    rw [← MeasureTheory.integral_sub hXi hcX]
-    have hi := MeasureTheory.norm_integral_le_of_norm_le
-      (f := fun ω => X ω - clip (X ω)) (hXp.const_mul (M ^ (1 - p)))
-      (Filter.Eventually.of_forall fun ω => by
-        simpa [Real.norm_eq_abs, abs_mul, abs_of_nonneg (Real.rpow_nonneg hM0.le (1 - p)), mul_comm] using tail_bound (X ω))
-    calc
-      |∫ ω, X ω - clip (X ω) ∂μ| ≤ ∫ ω, M ^ (1 - p) * |X ω| ^ p ∂μ := by
-        simpa [Real.norm_eq_abs] using hi
-      _ = M ^ (1 - p) * ∫ ω, |X ω| ^ p ∂μ := MeasureTheory.integral_const_mul _ _
-      _ ≤ M ^ (1 - p) * C := mul_le_mul_of_nonneg_left hXC (Real.rpow_nonneg hM0.le _)
-      _ = C * M ^ (1 - p) := mul_comm _ _
-  have htailY : |∫ ω, Y ω ∂ν - ∫ ω, clip (Y ω) ∂ν| ≤ C * M ^ (1 - p) := by
-    rw [← MeasureTheory.integral_sub hYi hcY]
-    have hi := MeasureTheory.norm_integral_le_of_norm_le
-      (f := fun ω => Y ω - clip (Y ω)) (hYp.const_mul (M ^ (1 - p)))
-      (Filter.Eventually.of_forall fun ω => by
-        simpa [Real.norm_eq_abs, abs_mul, abs_of_nonneg (Real.rpow_nonneg hM0.le (1 - p)), mul_comm] using tail_bound (Y ω))
-    calc
-      |∫ ω, Y ω - clip (Y ω) ∂ν| ≤ ∫ ω, M ^ (1 - p) * |Y ω| ^ p ∂ν := by
-        simpa [Real.norm_eq_abs] using hi
-      _ = M ^ (1 - p) * ∫ ω, |Y ω| ^ p ∂ν := MeasureTheory.integral_const_mul _ _
-      _ ≤ M ^ (1 - p) * C := mul_le_mul_of_nonneg_left hYC (Real.rpow_nonneg hM0.le _)
-      _ = C * M ^ (1 - p) := mul_comm _ _
+  have htailX := integral_tail_bound μ X (fun ω => clip (X ω)) p C M hM0 hXi hcX hXp hXC
+    (fun ω => tail_bound (X ω))
+  have htailY := integral_tail_bound ν Y (fun ω => clip (Y ω)) p C M hM0 hYi hcY hYp hYC
+    (fun ω => tail_bound (Y ω))
   calc
     |∫ ω, X ω ∂μ - ∫ ω, Y ω ∂ν| ≤
         |∫ ω, X ω ∂μ - ∫ ω, clip (X ω) ∂μ| +

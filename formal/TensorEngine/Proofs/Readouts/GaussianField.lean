@@ -4,45 +4,15 @@ import Mathlib.Analysis.Complex.Exponential
 import Mathlib.Analysis.SpecialFunctions.Exp
 
 /-!
-This file records the self-contained analytic cores of Lemma 4.2.  It does not
-construct dyadic multilinear interpolation or formalize conditional Gaussian
-laws: those require substantial measure-theoretic infrastructure absent from
-the project.  `gaussian_characteristic_limit` proves the characteristic-
-function passage once the conditional-Gaussian calculation has supplied its
-displayed formula.  `interpolation_chaining_bound` proves (4.9) for any
-interpolation operators satisfying (4.8), and
-`geometric_interpolation_chaining_bound` gives its explicit geometric tail.
-Thus the requested edge-counting expectation estimate and distributional
-identification are intentionally left unclaimed.
+# Geometric interpolation error
+
+Successive interpolation errors bounded by a geometric sequence give an explicit bound on the
+distance from any finite interpolation level to its limit.
 -/
 
 namespace TensorEngine.Readouts
 
 open Filter Topology
-
-/-- Gaussian characteristic functions converge when their quadratic covariance forms do. -/
-theorem gaussian_characteristic_limit {T : Type*} (Q : ℕ → T → ℝ) (Qlim : T → ℝ)
-    (φ : ℕ → T → ℂ)
-    (hφ : ∀ n t, φ n t = Complex.exp (-(Q n t : ℂ) / 2))
-    (hQ : ∀ t, Tendsto (fun n ↦ Q n t) atTop (𝓝 (Qlim t))) :
-    ∀ t, Tendsto (fun n ↦ φ n t) atTop
-      (𝓝 (Complex.exp (-(Qlim t : ℂ) / 2))) := by
-  intro t
-  simp_rw [hφ]
-  exact (((Complex.continuous_ofReal.tendsto (Qlim t)).comp (hQ t)).neg.div_const 2).cexp
-
-/-- Successive interpolation bounds sum to a bound on the limiting interpolation error. -/
-theorem interpolation_chaining_bound {X : Type*} [PseudoMetricSpace X]
-    (I : ℕ → X) (f : X) (D : ℕ → ℝ)
-    (hstep : ∀ j, dist (I j) (I (j + 1)) ≤ D (j + 1))
-    (hsum : Summable D) (hlim : Tendsto I atTop (𝓝 f)) (J : ℕ) :
-    dist f (I J) ≤ ∑' n : ℕ, D (J + 1 + n) := by
-  rw [dist_comm]
-  have htail : Summable (fun n ↦ D (n + 1)) :=
-    hsum.comp_injective Nat.succ_injective
-  have h := dist_le_tsum_of_dist_le_of_tendsto (fun n ↦ D (n + 1))
-    (fun n ↦ by simpa [Nat.add_comm] using hstep n) htail hlim J
-  simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using h
 
 /-- A geometric increment envelope gives the explicit denominator in the chaining bound. -/
 theorem geometric_interpolation_chaining_bound {X : Type*} [PseudoMetricSpace X]

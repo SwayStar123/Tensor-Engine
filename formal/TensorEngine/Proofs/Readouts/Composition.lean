@@ -1,8 +1,3 @@
-/-
-Copyright (c) 2026 Tensor Engine authors. All rights reserved.
-Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Tensor Engine authors
--/
 import Mathlib.Topology.CompactOpen
 
 /-!
@@ -45,17 +40,5 @@ def causalExecution (T : ℕ → C(H × V, V)) (Z₀ : C(H, V)) : ℕ → C(H, V
   | 0 => Z₀
   | r + 1 => evaluateAlong (T r) (causalExecution T Z₀ r)
 
-/-- Finite causal substitution preserves compact-open convergence. -/
-theorem tendsto_causalExecution {ι : Type*} {l : Filter ι}
-    (T : ι → ℕ → C(H × V, V)) (Tlim : ℕ → C(H × V, V))
-    (Z₀ : ι → C(H, V)) (Zlim : C(H, V))
-    (hT : ∀ r, Tendsto (fun i ↦ T i r) l (𝓝 (Tlim r)))
-    (hZ₀ : Tendsto Z₀ l (𝓝 Zlim)) (r : ℕ) :
-    Tendsto (fun i ↦ causalExecution (T i) (Z₀ i) r) l
-      (𝓝 (causalExecution Tlim Zlim r)) := by
-  induction r with
-  | zero => exact hZ₀
-  | succ r ihr =>
-      exact continuous_evaluateAlong.continuousAt.tendsto.comp ((hT r).prodMk_nhds ihr)
 
 end TensorEngine.Readouts

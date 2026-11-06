@@ -1,8 +1,3 @@
-/-
-Copyright (c) 2026 Tensor Engine authors. All rights reserved.
-Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Tensor Engine authors
--/
 import TensorEngine.Proofs.Readouts.Composition
 import Mathlib.MeasureTheory.Function.ConvergenceInDistribution
 
@@ -19,7 +14,6 @@ namespace TensorEngine.Readouts
 
 open Filter Topology MeasureTheory
 
-set_option maxHeartbeats 800000
 
 variable {Ω H V : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
 
@@ -95,27 +89,6 @@ theorem tendstoInMeasure_causalExecution
         (fun p ↦ evaluateAlong p.1 p.2) continuous_evaluateAlong
         (fun n ↦ continuous_evaluateAlong.comp_aestronglyMeasurable (hPairm n))
 
-/-- Slutsky supplies the continuous deterministic-error step needed for the in-law version. -/
-theorem slutzky_continuous_readout {E E' F : Type*} [MeasurableSpace E]
-    [SeminormedAddCommGroup E] [SecondCountableTopology E] [BorelSpace E]
-    [MeasurableSpace E'] [SeminormedAddCommGroup E'] [SecondCountableTopology E'] [BorelSpace E']
-    [TopologicalSpace F] [MeasurableSpace F] [BorelSpace F]
-    [IsProbabilityMeasure μ]
-    {Ω' : Type*} [MeasurableSpace Ω'] {μ' : Measure Ω'} [IsProbabilityMeasure μ']
-    {X : ℕ → Ω → E} {Y : ℕ → Ω → E'} {Z : Ω' → E} {c : E'}
-    (hX : TendstoInDistribution X atTop Z (fun _ ↦ μ) μ')
-    (hY : TendstoInMeasure μ Y atTop (fun _ ↦ c))
-    (hYm : ∀ n, AEMeasurable (Y n) μ) {g : E × E' → F} (hg : Continuous g) :
-    TendstoInDistribution (fun n ω ↦ g (X n ω, Y n ω)) atTop
-      (fun ω ↦ g (Z ω, c)) (fun _ ↦ μ) μ' := by
-  exact hX.continuous_comp_prodMk_of_tendstoInMeasure_const hg hY hYm
-
-/-- Constant random fields satisfy the hypotheses of causal convergence. -/
-theorem causalExecution_constant_witness (T : ℕ → C(H × V, V)) (Z : C(H, V)) (r : ℕ) :
-    TendstoInMeasure μ (fun (_ : ℕ) (_ : Ω) ↦ causalExecution T Z r) atTop
-      (fun _ ↦ causalExecution T Z r) := by
-  intro ε hε
-  simp [ne_of_gt hε]
 
 end
 

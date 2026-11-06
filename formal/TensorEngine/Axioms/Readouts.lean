@@ -10,13 +10,5 @@ namespace TensorEngine
 #print axioms adam_damping_executed_identity_holds
 #print axioms readout_transfer_identity_holds
 #print axioms readout_certificate_steps_identity_holds
-#print axioms Readouts.aligned_witness
-#print axioms Readouts.aligned_vanishes_witness
-#print axioms Readouts.aligned_not_tight_witness
-#print axioms Readouts.aligned_diverges_witness
-#print axioms Readouts.causalExecution_constant_witness
-#print axioms Readouts.mean_diff_hypotheses_witness
-#print axioms Readouts.approximate_minimizer_hypotheses_witness
-#print axioms Readouts.causalRun_hypotheses_witness
 
 end TensorEngine

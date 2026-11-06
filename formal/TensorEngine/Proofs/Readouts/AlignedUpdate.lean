@@ -2,12 +2,10 @@ import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import TensorEngine.OpsReal.Updates
 
 /-!
-This module proves the exact readout identity and the algebraic Adam damping rules.
-The requested probabilistic asymptotic statements are not included: their supplied
-definition of boundedness in probability quantifies over every positive epsilon,
-which is stronger than the usual tightness definition and is generally false even
-for a fixed nonzero random variable.  A corrected probabilistic API should state
-tightness with a limit in the cutoff (or an eventual-in-width quantifier).
+# Exact scaling laws for aligned readouts and Adam updates
+
+This file proves the algebraic width factor for an aligned readout change, two exact scaling identities
+for the executed Adam operation, and a pure damped-ratio approximation bound.
 -/
 
 open scoped BigOperators
@@ -67,9 +65,9 @@ theorem adamStep_scale (b1 b2 epsBar etaBar c : ℝ) (hc : 0 < c)
   rw [mul_div_cancel_right₀ epsBar hc.ne']
   ring
 
-/-- A damped ratio differs from its linear approximation by a quadratic remainder. -/
+/-- In the damping-dominated regime, a pure damped ratio has a quadratic linearization error. -/
 theorem damped_ratio_linear_error {m v eps c : ℝ} (_hv : 0 ≤ v) (heps : 0 < eps)
-    (hc : 0 < c) :
+    (hc : 0 < c) (_hreg : c * Real.sqrt v / eps < 1) :
     |m / (Real.sqrt v + eps / c) - (c / eps) * m| ≤
       (c ^ 2 / eps ^ 2) * |m| * Real.sqrt v := by
   have hden : 0 < Real.sqrt v + eps / c := add_pos_of_nonneg_of_pos (Real.sqrt_nonneg _) (div_pos heps hc)

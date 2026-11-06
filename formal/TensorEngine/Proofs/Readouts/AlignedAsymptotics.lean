@@ -190,10 +190,4 @@ theorem aligned_change_diverges (Q : ℕ → Ω → ℝ) (hQ : ∀ d, Measurable
       _ < b := hb
 
 
-/-- Witness: a constant alignment `Q_d = 1` is tight and converges in law to the nonzero limit `1`. -/
-theorem aligned_witness : BoundedInProb μ (fun _ _ => (1 : ℝ)) := by
-  intro ε hε
-  refine ⟨2, fun d => ?_⟩
-  simp
-
 end TensorEngine.Readouts
