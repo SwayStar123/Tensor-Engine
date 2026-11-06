@@ -16,6 +16,7 @@ import TensorEngine.Proofs.Attention
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.Norm
 import TensorEngine.Proofs.Recurrence
+import TensorEngine.Proofs.Routing
 import TensorEngine.Proofs.RuleCheck.BridgeRule
 import TensorEngine.Proofs.RuleCheck.Link5Basic
 import TensorEngine.Proofs.RuleCheck.PerOp4
@@ -405,5 +406,26 @@ theorem fwdHyp_act_bounded_decay_of_claim [∀ N, IsProbabilityMeasure (volume :
     meanSquare_le_one _ fun i => by
       obtain ⟨h0, h1⟩ := bounded_decay_forward_identity_holds.1 (X N ω i)
       nlinarith [Real.exp_pos (-5)]))
+
+/-- Softplus, from claims.ACT_SOFTPLUS_FORWARD: ms(softplus x) ≤ 2 (log 2)² + 2 ms x ≤ 2 (ms x + 1) for every input. -/
+theorem fwdHyp_act_softplus_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+    (hk : op.kind = "act") (hf : op.fn = "softplus") {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)}
+    (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) :
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.softplus (X N ω i)) :=
+  FwdHypPrim.actAffine hk (Or.inl hf) (EQ_nonneg n X) 2 (fun N _ => EQ_le_add_const _ X hX 2 1 (by norm_num) N
+    (fun ω => by
+      have h := (act_softplus_forward_identity_holds.2.1 (n N) (X N ω)).1
+      nlinarith [Real.log_nonneg (one_le_two (α := ℝ)), Real.log_le_sub_one_of_pos (two_pos (α := ℝ))]))
+
+/-- sqrt_softplus, from claims.ACT_SOFTPLUS_FORWARD: ms(sqrt_softplus x) ≤ log 2 + (1 + ms x)/2 ≤ 2 (ms x + 1) for
+    every input. -/
+theorem fwdHyp_act_sqrt_softplus_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+    (hk : op.kind = "act") (hf : op.fn = "sqrt_softplus") {p : Option ParamScales} {ctx : Ctx}
+    {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) :
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.sqrtSoftplus (X N ω i)) :=
+  FwdHypPrim.actAffine hk (Or.inr hf) (EQ_nonneg n X) 2 (fun N _ => EQ_le_add_const _ X hX 2 1 (by norm_num) N
+    (fun ω => by
+      have h := (act_softplus_forward_identity_holds.2.1 (n N) (X N ω)).2
+      nlinarith [Real.log_le_sub_one_of_pos (two_pos (α := ℝ)), Ops.meanSquare_nonneg (n N) (X N ω)]))
 
 end TensorEngine.Rules

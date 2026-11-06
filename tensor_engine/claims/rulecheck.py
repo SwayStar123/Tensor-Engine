@@ -520,7 +520,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # graph level
     "graph_sound", "localSound_linear_init", "backward_graph_sound",
     # round 5: uncovered forward / backward cases, which ops emit, channel bridges, the stream sweep
-    "forward_act_pass_sound", "forward_norm_l2_nogain_sound", "forward_linear_zero_init_sound",
+    "forward_act_pass_sound", "forward_act_affine_sound", "forward_norm_l2_nogain_sound",
+    "forward_linear_zero_init_sound",
     "concat_slot_upper", "concat_training_slots", "ke_delta", "deltaChannels_split", "deltaChannelsSound_of_channels",
     "deltaHyp_gain_sound", "deltaHyp_lerp_sound", "deltaHyp_linear_sound", "delta_concat_run", "deltaHyp_sound",
     "change_graph_sound_of_claims", "find_set", "sweep_grows", "evaluateStreams_grows", "evaluateStreams_fixed",
@@ -546,7 +547,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "fwdHyp_biasZero_of_claim", "fwdHyp_add_of_claim", "fwdHyp_offset_of_claim", "fwdHyp_scale_of_claim",
     "fwdHyp_gain_of_claim", "fwdHyp_act_relu_of_claim", "fwdHyp_act_tanh_of_claim", "fwdHyp_act_silu_of_claim",
     "fwdHyp_act_sigmoid_of_claim", "fwdHyp_act_gelu_of_claim", "fwdHyp_act_relu6_of_claim",
-    "fwdHyp_act_hardswish_of_claim", "fwdHyp_act_pass_of_claim",
+    "fwdHyp_act_hardswish_of_claim", "fwdHyp_act_pass_of_claim", "fwdHyp_act_softplus_of_claim",
+    "fwdHyp_act_sqrt_softplus_of_claim",
     "fwdHyp_act_hardsigmoid_of_claim", "fwdHyp_act_bounded_decay_of_claim", "fwdHyp_normRms_of_claim",
     "fwdHyp_normRmsNoGain_of_claim", "fwdHyp_normL2_of_claim", "fwdHyp_normL2NoGain_of_claim",
     "fwdHyp_reshape_of_claim", "fwdHyp_expand_of_claim", "fwdHyp_rope_of_claim",

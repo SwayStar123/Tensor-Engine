@@ -1,5 +1,6 @@
-/- The forward cases the bridges did not cover yet: the activations without a forward claim, the unit-L2
-   norm without a gain, a zero-initialised linear op with any update structure. -/
+/- The forward cases the bridges did not cover yet: the activations without a forward claim, softplus / sqrt_softplus
+   (bounded through the rule's O(1)-input requirement), the unit-L2 norm without a gain, a zero-initialised linear op
+   with any update structure. -/
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.GenRules
@@ -28,6 +29,41 @@ theorem forward_act_pass_sound (op : OpInfo) (hk : op.kind = "act")
   · simp [forwardPrim, hk, hf, nth, need, requireLe] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     exact ⟨x, rfl, upper_of_single hx K hid h0⟩
+
+/-- A quantity of a scale that is at most O(1) is bounded. -/
+theorem bounded_of_upper (hr : ∀ a, 0 ≤ r a) {q : ℝ → ℝ} {x : Exp} (hx : Upper A r q x) (hle : x.le Exp.one = true) :
+    ∃ C, ∀ N : ℝ, 1 ≤ N → q N ≤ C := by
+  obtain ⟨C, hC⟩ := hx
+  have hv : val A r x ≤ 0 := by simpa using val_mono A r hr ((le_true_iff x Exp.one).mp hle)
+  refine ⟨max C 0, fun N hN => (hC N hN).trans ?_⟩
+  have h1 : N ^ (2 * val A r x) ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos hN (by linarith)
+  have h2 : 0 ≤ N ^ (2 * val A r x) := Real.rpow_nonneg (by linarith) _
+  calc C * N ^ (2 * val A r x) ≤ max C 0 * N ^ (2 * val A r x) := mul_le_mul_of_nonneg_right (le_max_left _ _) h2
+    _ ≤ max C 0 * 1 := mul_le_mul_of_nonneg_left h1 (le_max_right _ _)
+    _ = max C 0 := mul_one _
+
+/-- `forward` of softplus / sqrt_softplus: claims.ACT_SOFTPLUS_FORWARD (ms(act x) ≤ K (ms x + 1)), read at the
+    exponent 0 the rule gives. Sound only through the rule's requirement that the input be O(1) (`hreq`: x ≤ 1). -/
+theorem forward_act_affine_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "act")
+    (hf : op.fn = "softplus" ∨ op.fn = "sqrt_softplus") (x : Exp)
+    (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s')) (hreq : ∀ b ∈ s'.requires, b.1.le b.2 = true)
+    (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qx N + 1)) :
+    ∃ m, maxList ts = some m ∧ Upper A r qy m := by
+  have hrun : ts = [one] ∧ (x.add one, one) ∈ s'.requires := by
+    rcases hf with hf | hf <;>
+    · simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, ACT_SOFTPLUS_FORWARD] at h
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
+      simp
+  obtain ⟨rfl, hm⟩ := hrun
+  obtain ⟨C, hC⟩ := bounded_of_upper hr hx ((le_true_iff _ _).mpr fun a => by
+    simpa using (le_true_iff _ _).mp (hreq _ hm) a)
+  refine ⟨_, rfl, max K 0 * (max C 0 + 1), fun N hN => ?_⟩
+  have hq : qx N + 1 ≤ max C 0 + 1 := by linarith [hC N hN, le_max_left C 0]
+  calc qy N ≤ K * (qx N + 1) := hid N hN
+    _ ≤ max K 0 * (qx N + 1) := mul_le_mul_of_nonneg_right (le_max_left _ _) (by linarith [h0 N hN])
+    _ ≤ max K 0 * (max C 0 + 1) := mul_le_mul_of_nonneg_left hq (le_max_right _ _)
+    _ = max K 0 * (max C 0 + 1) * N ^ (2 * val A r (List.foldl Exp.max one [])) := by simp
 
 /-- `forward` of a unit-L2 norm without a gain: claims.L2_NORM_OUTPUT with g = 1, Σ_i out_i² ≤ 1, so the mean square
     over the D = n entries is ≤ 1/n (`hid`: qy · n ≤ K). -/

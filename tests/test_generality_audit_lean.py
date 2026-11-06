@@ -44,16 +44,17 @@ def test_link8_uniform_backward_bound_covers_every_constant():
     assert max(value for _, value in ACT_BACKWARD.constants) <= Fraction(int(num), int(den))
 
 
-@pytest.mark.parametrize("path, anchor", [("TensorEngine/Proofs/RuleCheck/BridgeRule.lean", "| actBounded "),
-                                          ("TensorEngine/Proofs/RuleCheck/Forward2.lean",
-                                           "theorem forward_act_bounded_sound "),
-                                          ("TensorEngine/Proofs/RuleCheck/ConcreteDeep.lean",
-                                           "theorem nodeHyp_actBounded ")])
-def test_lean_act_bounded_names_are_the_routed_set(path, anchor):
-    """The activations the rule check's bounded-forward case admits (`hf : op.fn = ... ∨ ...`) are the ones the act
-    rule routes to ACT_BOUNDED_FORWARD."""
+@pytest.mark.parametrize("path, anchor, claim", [
+    ("TensorEngine/Proofs/RuleCheck/BridgeRule.lean", "| actBounded ", "ACT_BOUNDED_FORWARD"),
+    ("TensorEngine/Proofs/RuleCheck/Forward2.lean", "theorem forward_act_bounded_sound ", "ACT_BOUNDED_FORWARD"),
+    ("TensorEngine/Proofs/RuleCheck/ConcreteDeep.lean", "theorem nodeHyp_actBounded ", "ACT_BOUNDED_FORWARD"),
+    ("TensorEngine/Proofs/RuleCheck/BridgeRule.lean", "| actAffine ", "ACT_SOFTPLUS_FORWARD"),
+    ("TensorEngine/Proofs/RuleCheck/PerOp7.lean", "theorem forward_act_affine_sound ", "ACT_SOFTPLUS_FORWARD")])
+def test_lean_act_forward_case_names_are_the_routed_set(path, anchor, claim):
+    """The activations a rule-check forward case for one claim admits (`hf : op.fn = ... ∨ ...`) are the ones the act
+    rule routes to that claim."""
     hf = re.search(r"\(hf : (op\.fn = .+?)\)", _lean_source(path).split(anchor, 1)[1], re.S).group(1)
-    assert sorted(re.findall(r'op\.fn = "(\w+)"', hf)) == sorted(_routed("forward", "ACT_BOUNDED_FORWARD"))
+    assert sorted(re.findall(r'op\.fn = "(\w+)"', hf)) == sorted(_routed("forward", claim))
 
 
 def _hf(text: str, anchor: str) -> list[str]:
@@ -77,12 +78,11 @@ def _link_fns(paths: list[str], pattern: str) -> list[list[str]]:
     return out
 
 
-_SOFTPLUS_LINK = pytest.mark.xfail(strict=True, raises=AssertionError,
-                                   reason="softplus / sqrt_softplus have no forward or delta link yet")
+_SOFTPLUS_DELTA = pytest.mark.xfail(strict=True, raises=AssertionError,
+                                   reason="softplus / sqrt_softplus have no delta link yet")
 
 
-@pytest.mark.parametrize("claim, fns", [pytest.param(c, f, marks=_SOFTPLUS_LINK if "softplus" in f else ())
-                                        for c, f in _forward_routes().items()])
+@pytest.mark.parametrize("claim, fns", list(_forward_routes().items()))
 def test_lean_forward_links_cover_each_forward_route(claim, fns):
     """Each forward route of the act rule (a claim, or none) is covered by Link3's `fwdHyp_act_*_of_claim` theorems,
     none of which mixes routes: a new activation without a forward link fails here."""
@@ -100,7 +100,7 @@ def test_lean_delta_links_are_the_lipschitz_routed_set(anchor):
     assert _hf(text, anchor) == sorted(_routed("delta", "ACT_LIPSCHITZ"))
 
 
-@pytest.mark.parametrize("fns", [pytest.param(f, marks=_SOFTPLUS_LINK if "softplus" in f else ())
+@pytest.mark.parametrize("fns", [pytest.param(f, marks=_SOFTPLUS_DELTA if "softplus" in f else ())
                                  for d, c, f in _act_routes() if d == "delta" and c != "ACT_LIPSCHITZ"])
 def test_lean_delta_links_cover_every_delta_route(fns):
     """Every delta route of the act rule has a link; ACT_LIPSCHITZ's is `deltaHyp_act_of_claim`."""

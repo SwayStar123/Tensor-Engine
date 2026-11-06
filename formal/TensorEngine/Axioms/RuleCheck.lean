@@ -157,6 +157,7 @@ namespace TensorEngine
 #print axioms Rules.localSound_linear_init
 #print axioms Rules.backward_graph_sound
 #print axioms Rules.forward_act_pass_sound
+#print axioms Rules.forward_act_affine_sound
 #print axioms Rules.forward_norm_l2_nogain_sound
 #print axioms Rules.forward_linear_zero_init_sound
 #print axioms Rules.concat_slot_upper
@@ -245,6 +246,8 @@ namespace TensorEngine
 #print axioms Rules.fwdHyp_act_relu6_of_claim
 #print axioms Rules.fwdHyp_act_hardswish_of_claim
 #print axioms Rules.fwdHyp_act_pass_of_claim
+#print axioms Rules.fwdHyp_act_softplus_of_claim
+#print axioms Rules.fwdHyp_act_sqrt_softplus_of_claim
 #print axioms Rules.fwdHyp_act_hardsigmoid_of_claim
 #print axioms Rules.fwdHyp_act_bounded_decay_of_claim
 #print axioms Rules.fwdHyp_normRms_of_claim

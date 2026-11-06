@@ -119,6 +119,10 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_act_const_sound op hk hf _ _ _ ctx {} ts eff hrun _ K hid
     exact fin m hm hU
+  | actAffine hk hf h0 K hid =>
+    cases hes with | cons hx _ =>
+    obtain ⟨m, hm, hU⟩ := forward_act_affine_sound hr op hk hf _ _ _ ctx {} ts eff hrun hreq _ _ hx h0 K hid
+    exact fin m hm hU
   | normRms hk hl hg h0 K hid =>
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_norm_rms_sound op hk hl _ _ _ _ _ ctx {} ts eff hrun _ _ hg h0 K hid
