@@ -4242,13 +4242,10 @@ COPY_COMMON_PREFIX = "common part of copy sum at "
 def _copy_stated(site: str) -> Stated:
     """The training-built mean a sum over copies read as coherent rests on (`provenance.copy_common`), per sum."""
     return Stated(f"{COPY_COMMON_PREFIX}{site}",
-                  "the training-time mean over the copies of their gradients (exactly zero at init: each copy's "
-                  "gradient is odd in independent per-copy factors) is taken nonzero once a trainable weight on or after "
-                  "the copies' consumers has moved (`provenance.copy_common`), so the sum is read as coherent at the "
-                  "training gradient scale. The criterion is structural and necessary, not sufficient: the mean's size "
-                  "is not derived and can be far below the copies' spread (a scalar gate read through a final norm), "
-                  "where the Tensor Programs limit tells it from zero only above its particle floor (`tp.compare` "
-                  "nondegeneracy rows)")
+                  "the copies' gradients' mean (exactly zero at init: each is odd in independent per-copy factors) is "
+                  "taken nonzero once a trainable weight on or after their consumers has moved "
+                  "(`provenance.copy_common`), so the sum is read as coherent at the training gradient scale; "
+                  "necessary, not sufficient: the mean's size is not derived")
 
 
 def _copies_stated(a: Assumptions) -> tuple:
@@ -4258,12 +4255,12 @@ def _copies_stated(a: Assumptions) -> tuple:
 
 def _copy_param_stated(d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """`_copy_stated` for each trained parameter whose training-scale gradient the coherent reading of a copy sum sets:
-    its gradient's order changes when that sum alone is read as independent (CLT)."""
+    its gradient's order changes when that sum alone is read as independent (CLT). One evaluation per such sum."""
     a = d.assumptions
     result: dict[str, tuple[Stated, ...]] = {}
     if a.gradient_scale == GradientScale.INIT:
         return result
-    for site in a.copy_common:
+    for site in a.copy_common or ():
         alone = replace(a, copy_common=tuple(s for s in a.copy_common if s != site))
         without = evaluate_resolved(d.graph, d.scales, alone, d.evaluated_factors).params
         for name in sorted(n for n, r in d.params.items() if n in without and without[n].grad != r.grad):

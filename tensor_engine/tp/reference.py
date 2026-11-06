@@ -61,6 +61,11 @@ class Reference:
     def real(self) -> list[Row]:
         return [r for r in self.rows if r.kind == "real"]
 
+    @property
+    def nondegenerate(self) -> list[Row]:
+        """Open rows: TP smaller where the engine states a mean the run cannot resolve (`compare._nondegeneracy`)."""
+        return [r for r in self.rows if r.kind == "nondegeneracy"]
+
 
 def has_limit_rule(kind: str) -> bool:
     return type(PRIMITIVES[kind]).limit is not Primitive.limit

@@ -13,33 +13,40 @@ along the summed growing dims (`provenance.along`): a fixed-size draw is shared 
 needed for a one-sided matrix: its rows are initial vectors and the diagonal is their moment. The same bug hit
 contract / mix / delta_rule on Wᵀc1 · Wᵀc2 (all now agree with TP; derivation golden unchanged).
 
-## 2026-11-06 — A gate's training-built common part is real but below the limit's particle floor (F3); F11 is transient
+## 2026-11-06 — Hyper-connections under Muon (F11): an init copy deviation the transient orders read as trained
+
+Fuzz 28 (embed → expand → stream → W_res → sinkhorn(eps 0) → hyper_residual → mix → W_out): W_res's init gradient TP
+r^-3/2, engine r^-1 at step 1. Not a nondegeneracy (no expectation is small by accident; the deficits are exact orders,
+and `tp.compare` leaves every row real). The first block's W_res gradient is exactly zero (identical copies,
+`first_block_null`); in block 2 the copies differ only by the write weights p = W_pre·stream, a fixed-size readout
+whose mean is exactly zero by W_pre's sign symmetry (r^-1/2), so the centred mixing gradient is r^-1/2 below what the
+transient orders read with the trained copy deviation (`Derivation.deviation`, W_pre@copies 1). After step 1, dL/dp's
+common part needs W_out aligned with x, built through collapse ∝ p: a product of two initially small factors, so the
+deficit may close only after a width-dependent number of steps (not verified). Open: transient orders with step-k copy
+deviations and propagation shares.
+
+## 2026-11-06 — A gate's training-built common part is real but below the limit's particle floor (F3)
 
 Sweep family F3 (TP smaller after step 1: a scalar gate / router / head-shared gain read against a growing vector).
 Minimal case `h + expand(sigmoid(W_gate h)) · W_f h → ln_f → head` (`tests/test_tp_reference.scalar_gate`). The
-gate's gradient is δ_c = g_y,c · f_c (an inner product over width); at init its LLN mean is exactly zero (head's sign
-symmetry), n^-1/2 (engine and TP agree). After step 1, to first order in the step: δ_c ⊃ g_c·Δf_c with
-Δf_c = -η Σ_b s_b K^h_bc g_b, whose mean -η Σ_b s_b K^h_bc E[Z^{g_c} Z^{g_b}] has the b = c term ∝ (1 - 1/K) tr(J J^T) > 0;
-plus Δg_c·f_c through Δhead = -η Σ_b e_b z_b^T, where ln_f's radial identity J_c^T z_c = 0 removes exactly the b = c
-term (only that one). No identity cancels the rest: the expectation is nonzero, not a missing precondition. Measured:
-finite width (16 seeds) a seed-mean of δ at θ1 of 0.020 rms, flat over widths 256..4096, seed spread ∝ r^-1/2; the
-limit itself reads r^0 (0.017) at 1024 particles, r^-1/2 at 32: the mean is about 0.04 of the per-coordinate spread
-at width 16, below the 32-particle floor (0.26 sd), so `_split_null` takes the sum as zero-mean. Without ln_f the
-b = c head term survives and the limit resolves it (the controls). Not certifiable by low-dimensional quadrature (a
-joint law over the batch through softmax, norm and sigmoid, data- and lr-dependent): stated per parameter
-(`solve._copy_stated`, "common part of copy sum at <site>", on the parameters whose gradient order it sets) and, in
-`tp.compare`, a TP-smaller row is kind "nondegeneracy" where the engine's own transient orders with that part zero
-(`onset.common_parts`, `orders(reading=...)`) give the limit's order and the limit tested the sum against zero (a
-floor; a parity zero stays real). The q/k-norm gains are the same class through their stated broadcast gradient mean
-(transformer, Adam: every non-agree row becomes nondegeneracy, floor 0.81 sd; their mean's size was not measured at
-finite width). Left real: the step-1 `delta W_gate` rows (r^0 vs r^-1/2) read the steady propagation share of Δh along
-W_gate^T, built from a gate gradient still at its init scale (`TRANSIENT_PROPAGATION`), not this part.
-F11 (fuzz 28, Muon, hyper-connections) is not nondegeneracy: the first block's W_res gradient is exactly zero
-(copies identical, `first_block_null`); in block 2 the copies differ only by the write weights p = W_pre·stream, a
-fixed-size readout of the stream whose LLN mean is exactly zero (r^-1/2), so the centred mixing gradient is r^-1/2
-below the engine's step-1 order, which reads the trained copy deviation (`Derivation.deviation` W_pre@copies 1).
-After step 1, dL/dp's common part needs W_out aligned with x, built through collapse ∝ p (r^-1/2): a product of two
-initially small factors. Open: transient orders with step-k copy deviations and shares.
+gate's gradient is δ_c = g_y,c · f_c (an inner product over width); at init its LLN mean is exactly zero (the head's
+sign symmetry), n^-1/2 (engine and TP agree). After step 1, to first order in the step: δ_c ⊃ g_c·Δf_c with
+Δf_c = -η Σ_b s_b K^h_bc g_b, whose mean has the b = c term ∝ (1 - 1/K) tr(J J^T) > 0; plus Δg_c·f_c through
+Δhead = -η Σ_b e_b z_b^T, where ln_f's radial identity J_c^T z_c = 0 removes exactly the b = c term (only that one). No
+identity cancels the rest: the expectation is nonzero, not a missing precondition. Measured: at finite width (16 seeds)
+the seed-mean of δ at θ1 is 0.020 rms, flat over widths 256..4096, while the seed spread falls ∝ r^-1/2; the limit
+reads r^0 (0.017) at 1024 particles and r^-1/2 at 32. The mean is about 0.04 of the per-coordinate spread at width 16,
+below the 32-particle floor (0.26 sd), so `_split_null` takes the sum as zero-mean. Without ln_f the b = c head term
+survives and the limit resolves it (the controls). Not certifiable by low-dimensional quadrature (a joint law over the
+batch through softmax, norm and sigmoid, data- and lr-dependent): stated per sum on the parameters whose gradient order
+it sets (`solve._copy_stated`), and `tp.compare` marks a TP-smaller row "nondegeneracy" (open, not agreement) where the
+engine's orders with that stated mean zero give the limit's order and the limit tested the sum against zero at that
+step (`onset.common_parts`, `orders(reading=)`; floors are now per training state). The q/k-norm gains are the same
+class through their stated broadcast gradient mean (zoo transformer, Adam: all four non-agree rows become open, floor
+0.81 sd); their mean is open: at finite width (SGD, 8 seeds) a seed-mean above the seed noise shows only at width ratio
+16 (layer 0, step 2: 0.0023 against a spread of 0.0033), too few widths for an exponent. Left real: the step-1
+`delta W_gate` rows (r^0 vs r^-1/2) read the steady propagation share of Δh along W_gate^T, built from a gate gradient
+still at its init scale (`TRANSIENT_PROPAGATION`), not this part.
 
 ## 2026-11-06 — A feature reduction's coherence is per summed dim; the engine reads it for all of them
 

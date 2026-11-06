@@ -1,5 +1,5 @@
-"""`experiments.tp_reference`'s summary: real rows grouped by (quantity, op kind, verdict family), out-of-reach entries
-and failed runs by reason family, row kinds per (source, optimizer)."""
+"""`experiments.tp_reference`'s summary: real rows grouped by (quantity, op kind, verdict family), open nondegeneracy
+rows one by one, out-of-reach entries and failed runs by reason family, row kinds per (source, optimizer)."""
 import random
 
 from experiments.fuzz.graphs import random_recipe
@@ -24,7 +24,8 @@ def test_summary_groups_real_rows_and_reasons():
             _row("forward", "h1", "real", "TP smaller"),
             _row("forward", "h2", "real", "TP smaller; the engine predicts r^-1 at this step"),
             _row("delta", "h1", "onset", "TP smaller; engine's order from step 2"),
-            _row("forward", "W", "real", "TP LARGER", op_kind="linear")]},
+            _row("forward", "W", "real", "TP LARGER", op_kind="linear"),
+            {**_row("grad", "g", "nondegeneracy", "TP smaller"), "note": "open: rests on 'm'; the limit ..."}]},
         {"source": "fuzz", "graph": "3", "optimizer": "adam", "status": "out_of_reach", "rows": [], "out_of_reach": [
             {"name": "s7", "kind": "score_bias", "reason": "op kind 'score_bias' has no limit rule",
              "triage": "unsupported", "where": ""}]},
@@ -37,7 +38,9 @@ def test_summary_groups_real_rows_and_reasons():
     assert dict(s["real"]) == {
         ("forward", "act", "TP smaller"): ["zoo/a/sgd: h1 step 0 engine 0 TP -1/2", "zoo/a/sgd: h2 step 0 engine 0 TP -1/2"],
         ("forward", "linear", "TP LARGER"): ["zoo/a/sgd: W step 0 engine 0 TP -1/2"]}
-    assert dict(s["kinds"]) == {("zoo", "sgd", "real"): 3, ("zoo", "sgd", "onset"): 1}
+    assert dict(s["kinds"]) == {("zoo", "sgd", "real"): 3, ("zoo", "sgd", "onset"): 1,
+                                ("zoo", "sgd", "nondegeneracy"): 1}
+    assert s["open"] == ["zoo/a/sgd: grad g step 0 engine 0 TP -1/2: open: rests on 'm'; the limit ..."]
     assert dict(s["reach"]) == {("unsupported", "score_bias", "op kind '_' has no limit rule"): 2,
                                 ("skipped", "", "over the N s cap"): 1}
     assert dict(s["status"]) == {("zoo", "sgd", "ran"): 1, ("fuzz", "adam", "out_of_reach"): 2,

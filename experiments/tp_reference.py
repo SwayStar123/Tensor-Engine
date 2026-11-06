@@ -183,9 +183,10 @@ def verdict_family(verdict: str) -> str:
 
 def summary(records: list[dict]) -> dict:
     """Run statuses and row kinds per (source, optimizer); out-of-reach entries and failures by (status, kind,
-    reason family); real rows by (quantity, op kind, verdict family) with where they occur."""
+    reason family); real rows by (quantity, op kind, verdict family) with where they occur; the open nondegeneracy rows
+    one by one with the stated mean they rest on and the limit's floor (their note)."""
     status, kinds = Counter(), Counter()
-    reach, real = Counter(), defaultdict(list)
+    reach, real, open_rows = Counter(), defaultdict(list), []
     for r in records:
         key = (r["source"], r["optimizer"])
         status[(*key, r["status"])] += 1
@@ -199,7 +200,10 @@ def summary(records: list[dict]) -> dict:
                 real[(row["quantity"], row["op_kind"], verdict_family(row["verdict"]))].append(
                     f"{r['source']}/{r['graph']}/{r['optimizer']}: {row['name']} step {row['step']} "
                     f"engine {row['engine']} TP {row['tp']}")
-    return {"status": status, "kinds": kinds, "reach": reach, "real": real}
+            if row["kind"] == "nondegeneracy":
+                open_rows.append(f"{r['source']}/{r['graph']}/{r['optimizer']}: {row['quantity']} {row['name']} step "
+                                 f"{row['step']} engine {row['engine']} TP {row['tp']}: {row['note']}")
+    return {"status": status, "kinds": kinds, "reach": reach, "real": real, "open": open_rows}
 
 
 def format_summary(s: dict) -> str:
@@ -213,6 +217,8 @@ def format_summary(s: dict) -> str:
     for k, where in sorted(s["real"].items(), key=lambda kv: -len(kv[1])):
         lines.append(f"  x{len(where)} {k}")
         lines += [f"    {w}" for w in where]
+    lines.append(f"open nondegeneracy rows (a stated mean below the limit's floor): {len(s['open'])}")
+    lines += [f"  {w}" for w in s["open"]]
     return "\n".join(lines)
 
 

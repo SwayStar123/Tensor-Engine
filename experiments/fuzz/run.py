@@ -146,7 +146,7 @@ def tp_entry(recipe: Recipe, graph, optimizer, kinds: dict) -> dict:
                 "out_of_reach": [asdict(g) for g in result.out_of_reach]}
     rows = [{"quantity": r.quantity, "name": r.name, "step": r.step, "op_kind": kinds.get(r.name),
              "engine": None if r.engine is None else str(r.engine), "tp": None if r.tp is None else str(r.tp),
-             "kind": r.kind, "verdict": r.verdict[:300]} for r in result.rows]
+             "kind": r.kind, "verdict": r.verdict[:300], "note": r.note[:300]} for r in result.rows]
     return {**entry, "status": "ran", "rows": rows}
 
 
@@ -472,10 +472,14 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
                           for o in r["outcomes"] if o["status"] == "derived")
     tp_reasons = Counter((t["status"], refusal_family(t.get("reason") or t.get("message", "")))
                          for r in records for t in r["tp"] if t["status"] != "ran")
-    tp_real = defaultdict(list)
+    tp_real, tp_open = defaultdict(list), []
     for r in records:
         for t in r["tp"]:
             for row in t.get("rows", []):
+                if row["kind"] == "nondegeneracy":
+                    tp_open.append({"seed": r["seed"], "optimizer": t["optimizer"], "quantity": row["quantity"],
+                                    "name": row["name"], "step": row["step"], "engine": row["engine"],
+                                    "tp": row["tp"], "note": row["note"]})
                 if row["kind"] == "real":
                     tp_real[(row["quantity"], row["op_kind"], t["optimizer"])].append(
                         {"seed": r["seed"], "name": row["name"], "step": row["step"], "engine": row["engine"],
@@ -495,7 +499,7 @@ def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -
         "uncalibrated": {v: uncalibrated[v] for v in VERDICTS},
         "mismatches": mismatches, "findings": findings(mismatches), "clusters": clusters(mismatches),
         "tp_status": dict(tp_status), "tp_rows": dict(tp_rows), "tp_no_width": dict(tp_no_width),
-        "tp_not_run": dict(tp_reasons), "tp_real": dict(tp_real),
+        "tp_not_run": dict(tp_reasons), "tp_real": dict(tp_real), "tp_open": tp_open,
     }
 
 
@@ -572,6 +576,9 @@ def _tp_text(s: dict) -> list[str]:
         lines.append(f"  {key}: x{len(rows)} in seeds {sorted({r['seed'] for r in rows})}")
         lines += [f"    seed {r['seed']} {r['name']} step {r['step']}: {r['verdict'][:160]}; gate {r['gate']}"
                   for r in rows[:2]]
+    lines.append(f"TP open nondegeneracy rows (a stated mean below the limit's floor): {len(s['tp_open'])}")
+    lines += [f"  seed {r['seed']} {r['optimizer']} {r['quantity']} {r['name']} step {r['step']} engine {r['engine']} "
+              f"TP {r['tp']}: {r['note']}" for r in s["tp_open"]]
     return lines
 
 

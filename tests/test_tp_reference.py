@@ -1,5 +1,6 @@
 """`limit_reference`: the caller's derivation against the Tensor Programs limit, its rows those of `tp.compare`, what is
 out of its reach, and a planted fault it must catch."""
+import math
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from experiments.tp_engine_check import GRAPHS, TRANSFORMER_BASE, base_lr
-from tensor_engine import (ADAM, LION, MUON, SGD, Graph, Mono, derive, derive_for, derive_in_limit_regime,
+from tensor_engine import (ADAM, LION, MUON, SGD, Assumptions, Graph, Mono, derive, derive_for, derive_in_limit_regime,
                            limit_reference, parameterize)
 from tensor_engine.model_zoo.models import attention_block, mlp, transformer
 from tensor_engine.parameterization import rule_for
@@ -188,18 +189,27 @@ def test_a_copy_sums_common_part_is_stated_on_the_parameters_it_sets():
     assert resting(derive_for(scalar_gate(broadcast=False), SGD)) == set()
 
 
-def test_nondegeneracy_needs_a_tested_sum_and_the_engines_order_without_the_part():
-    """`_nondegeneracy` on one TP-smaller row of the scalar gate's gradient after step 1: a nondegeneracy row only at the
-    order the engine predicts with the gate's common part zero (n^-1/2, `onset.orders` ``reading``) and only where the
-    limit tested the sum against zero (a resolution floor; a parity zero has none)."""
+def test_nondegeneracy_needs_a_stated_part_a_test_at_that_step_and_the_engines_order_without_it():
+    """`_nondegeneracy` on one TP-smaller row of the scalar gate's gradient at theta_1: open ("nondegeneracy") only at
+    the order the engine predicts with the gate's common part zero (n^-1/2, `onset.orders` ``reading``), only where the
+    limit tested the gate's sum against zero at theta_1 (a parity zero, an unrelated tensor or another step does not
+    count), and only where the engine states the part on a parameter."""
     d = derive_for(scalar_gate(), SGD)
 
-    def kind(tp, floors):
+    def judged(tp, floors, derivation=d):
         row = Row("grad", "scalar", 1, Fraction(0), tp, 1.0, "TP smaller", kind="real")
-        return _nondegeneracy([row], d, SGD, True, floors)[0].kind
-    assert kind(Fraction(-1, 2), {"scalar@0": 0.26}) == "nondegeneracy"
-    assert kind(Fraction(-1, 2), {}) == "real"
-    assert kind(Fraction(-1), {"scalar@0": 0.26}) == "real"
+        return _nondegeneracy([row], derivation, SGD, True, floors)[0]
+    tested = {("scalar@0", 1): 0.26}
+    assert judged(Fraction(-1, 2), tested).kind == "nondegeneracy"
+    assert judged(Fraction(-1, 2), tested).note == (f"open: rests on '{COPY_COMMON_PREFIX}gate_d'; the limit does not "
+                                                     "tell its mean from zero below 0.26 sd at this step")
+    assert "cannot resolve any mean" in judged(Fraction(-1, 2), {("scalar@0", 1): math.inf}).note
+    assert judged(Fraction(-1, 2), {}).kind == "real"
+    assert judged(Fraction(-1, 2), {("gate@0", 1): 0.26}).kind == "real"
+    assert judged(Fraction(-1, 2), {("scalar@0", 0): 0.26, ("scalar@0", 2): 0.26}).kind == "real"
+    assert judged(Fraction(-1), tested).kind == "real"
+    unstated = derive_for(scalar_gate(), SGD, Assumptions(copy_common=()))
+    assert judged(Fraction(-1, 2), tested, unstated).kind == "real"
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
@@ -211,7 +221,7 @@ def test_a_common_part_below_the_particle_floor_is_a_nondegeneracy_row(optimizer
     rows = reference_rows(d, GATE_BASE, steps=3, robust=0, virtual=32, sample=128)
     found = {(r.quantity, r.name, r.step) for r in rows if r.kind == "nondegeneracy"}
     assert {("grad", name, step) for name in ("scalar", "gate", "W_gate") for step in (1, 2)} <= found
-    assert all(f"'{COPY_COMMON_PREFIX}gate_d'" in r.note for r in rows if r.kind == "nondegeneracy")
+    assert all(f"open: rests on '{COPY_COMMON_PREFIX}gate_d'" in r.note for r in rows if r.kind == "nondegeneracy")
     assert not [r for r in rows if r.kind == "real" and r.quantity == "grad"]
 
 

@@ -809,6 +809,7 @@ class LimitModel:
         self.fluctuations = trace.fluctuations
         self.issues = trace.issues
         for t in range(steps + 1):
+            self.resolution.step = t        # the null tests' floors are per training state (`Resolution.floors`)
             try:
                 values = self.forward(tokens, step=t, inputs=inputs)
             except Saturated as e:       # the run left the regime of bounded maps: report it and stop

@@ -349,28 +349,35 @@ class Orders:
 
 @dataclass(frozen=True)
 class CommonPart:
-    """A training-built mean the derivation reads as nonzero though nothing derives its size (a coherent copy sum,
-    `solve._copy_stated`; a broadcast parameter's gradient mean): its statement's name, the tensors or parameter its
-    sum's gradient lands on, and the derivation's assumptions with that mean zero (`orders`' ``reading``)."""
+    """A training-built mean the derivation states on its parameters (a coherent copy sum, `solve._copy_stated`; a
+    broadcast parameter's gradient mean) though nothing derives its size: the statement's name, the parameters it is
+    stated on, the tensors or parameters whose gradient sum reads it, and the assumptions with that mean zero (`orders`'
+    ``reading``)."""
     stated: str
-    summed: tuple[str, ...]
+    params: tuple[str, ...]
+    tensors: tuple[str, ...]
+    params_summed: tuple[str, ...]
     without: Assumptions
 
 
 def common_parts(derivation) -> tuple[CommonPart, ...]:
-    """Every `CommonPart` of the derivation."""
+    """Every `CommonPart` the derivation states on some parameter (`Derivation.param_stated`)."""
     a = derivation.assumptions
     ops = {op.output.name: op for op in derivation.graph.ops}
+
+    def on(stated: str) -> tuple[str, ...]:
+        return tuple(n for n, items in derivation.param_stated.items() if any(s.name == stated for s in items))
     copies = tuple(a.copy_common or ())
-    parts = [CommonPart(f"{COPY_COMMON_PREFIX}{site}", tuple(t.name for t in ops[site].inputs),
+    parts = [CommonPart(f"{COPY_COMMON_PREFIX}{site}", on(f"{COPY_COMMON_PREFIX}{site}"),
+                        tuple(t.name for t in ops[site].inputs), (),
                         replace(a, copy_common=tuple(s for s in copies if s != site))) for site in copies]
     means = dict(a.broadcast_means or ())
     for site, mean in means.items():
         if mean.statistic is not None and mean.exponent is not None:
             zero = tuple(sorted({**means, site: replace(mean, exponent=None)}.items()))
-            parts.append(CommonPart(f"{BROADCAST_MEAN_PREFIX}{site}", (ops[site].param.name,),
-                                    replace(a, broadcast_means=zero)))
-    return tuple(parts)
+            parts.append(CommonPart(f"{BROADCAST_MEAN_PREFIX}{site}", on(f"{BROADCAST_MEAN_PREFIX}{site}"), (),
+                                    (ops[site].param.name,), replace(a, broadcast_means=zero)))
+    return tuple(p for p in parts if p.params)
 
 
 def _step_order(optimizer, param, geometry, mu: Mono, g: Mono | None, training: Mono, peak: Mono,
@@ -394,7 +401,7 @@ def orders(derivation, optimizer, damping: bool = True, reading=None) -> Orders:
     trained = [p for p, r in derivation.params.items() if r.param.trainable]      # not those the loss ignores
     on = onset(graph, [p for p in trained if derivation.params[p].sigma is None], strict=False)
     scales, a = derivation.scales, derivation.assumptions
-    read = reading or a
+    read = reading if reading is not None else a
     prop = read.propagation or Propagation()
 
     def built_by(k: int, scale: GradientScale):
