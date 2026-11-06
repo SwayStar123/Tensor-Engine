@@ -124,48 +124,65 @@ def scaled_grad(logits, targets, params, diag):
 
 
 def lanczos(apply, start, k):
-    """Gauss quadrature (nodes, weights summing to 1) of the spectral measure of ``start`` under the symmetric operator,
-    from k Lanczos steps with full reorthogonalisation (fewer at an invariant subspace)."""
-    q = (start / start.norm()).double()
-    basis, alphas, betas = [q], [], []
-    for _ in range(k):
-        w = apply(basis[-1]).double()
-        alphas.append(float(w @ basis[-1]))
-        stack = torch.stack(basis)
-        w = w - stack.T @ (stack @ w)
-        w = w - stack.T @ (stack @ w)
+    """(alphas, betas) of k Lanczos steps on the symmetric operator from ``start``, fully reorthogonalised (fewer at an
+    invariant subspace); any leading m steps are the m-step run."""
+    basis = torch.zeros(k, start.numel(), dtype=torch.float64)
+    basis[0] = start.double() / start.norm()
+    alphas, betas = [], []
+    for j in range(k):
+        w = apply(basis[j]).double()
+        alphas.append(float(w @ basis[j]))
+        for _ in range(2):
+            w -= basis[:j + 1].T @ (basis[:j + 1] @ w)
         beta = float(w.norm())
-        if len(alphas) == k or beta < 1e-10 * max(1.0, max(abs(a) for a in alphas)):
-            break
+        if j + 1 == k or beta < 1e-10 * max(1.0, max(abs(a) for a in alphas)):
+            return np.array(alphas), np.array(betas)
         betas.append(beta)
-        basis.append(w / beta)
-    nodes, vectors = np.linalg.eigh(np.diag(alphas) + np.diag(betas, 1) + np.diag(betas, -1))
+        basis[j + 1] = w / beta
+
+
+def gauss(alphas, betas, m=None):
+    """Gauss quadrature (nodes, weights summing to 1) of the start vector's spectral measure from the first m steps."""
+    m = m or len(alphas)
+    nodes, vectors = np.linalg.eigh(np.diag(alphas[:m]) + np.diag(betas[:m - 1], 1) + np.diag(betas[:m - 1], -1))
     return nodes, vectors[0] ** 2
 
 
 def extremes(apply, n, k, seed=0):
     """(top, bottom) eigenvalue of the operator from Lanczos with a random start."""
-    nodes, _ = lanczos(apply, torch.randn(n, generator=torch.Generator().manual_seed(seed), dtype=torch.float64), k)
+    nodes, _ = gauss(*lanczos(apply, torch.randn(n, generator=torch.Generator().manual_seed(seed)), k))
     return float(nodes[-1]), float(nodes[0])
 
 
-def laplace(nodes, weights, norm2, ts):
-    """R(t) over ``ts`` from the positive nodes; the gradient-energy share on nodes <= 1e-6 * the top one, which have
-    no decaying bias mass, is reported (not used); ``frozen``: R's share at ts[-1] from nodes with 2 lambda t < 1."""
-    keep = nodes > 1e-6 * nodes.max()
-    mass = norm2 * weights[keep] / (2 * nodes[keep])
-    decay = np.exp(-2 * np.outer(ts, nodes[keep]))
-    R = decay @ mass
-    frozen = float((decay[-1] * mass)[2 * nodes[keep] * ts[-1] < 1].sum() / R[-1])
-    return R, float(weights[~keep].sum()), frozen
+def gradient_decay(nodes, weights, norm2, ts):
+    """(G(t) = |g~|^2 sum_j w_j exp(-2 lambda_j t) = -dR/dt over ``ts`` from the nonnegative nodes, the gradient-energy
+    share on negative nodes, left out: they grow under the flow and carry no decaying bias)."""
+    keep = nodes >= 0
+    return np.exp(-2 * np.outer(ts, nodes[keep])) @ weights[keep] * norm2, float(weights[~keep].sum())
 
 
-def slope_q(ts, R):
-    """(q from the least-squares slope of log R on log t, local q between consecutive horizons); None where R <= 0."""
-    if np.any(R <= 0):
+def slope_q(ts, G):
+    """(q = -d log G / d log t - 1 by least squares over ``ts``, local q between consecutive horizons); None where
+    G <= 0."""
+    if np.any(G <= 0):
         return None, None
-    x, y = np.log(ts), np.log(R)
-    return float(-np.polyfit(x, y, 1)[0]), [float(v) for v in -np.diff(y) / np.diff(x)]
+    x, y = np.log(ts), np.log(G)
+    return float(-np.polyfit(x, y, 1)[0] - 1), [float(v) - 1 for v in -np.diff(y) / np.diff(x)]
+
+
+def spectral_q(apply, g, noise, ts, k):
+    """q from Lanczos on g (and on the noise-only vector, subtracted), with the k/2-step q as a convergence check."""
+    steps = lanczos(apply, g, k)
+    G, negative = gradient_decay(*gauss(*steps), float(g @ g), ts)
+    G_half = gradient_decay(*gauss(*steps, len(steps[0]) // 2), float(g @ g), ts)[0]
+    G_noise = gradient_decay(*gauss(*lanczos(apply, noise, k)), float(noise @ noise), ts)[0]
+    q, local = slope_q(ts, G)
+    q_clean, local_clean = slope_q(ts, G - G_noise)
+    top = float(gauss(*steps)[0][-1])
+    return {"q": q, "q_half_steps": slope_q(ts, G_half)[0], "q_debiased": q_clean, "local_q": local,
+            "local_q_debiased": local_clean, "G": G.tolist(), "G_noise": G_noise.tolist(), "negative_share": negative,
+            "lambda_top": top, "steps_needed": math.ceil(2 * math.sqrt(2 * max(top, 0) * ts[-1])),
+            "steps": len(steps[0])}
 
 
 def fit_power(t, L, grid=np.arange(0.05, 4.0, 0.002)):
@@ -236,9 +253,9 @@ def edge(args):
         start = time.time()
         held = held or draw(split[True], args.heldout, args.seq, np.random.default_rng(456))
         params, diag, beta1, excluded = adam_metric(opt, ratios)
-        apply, _ = curvature(lambda: model(held[0])[0], held[1], params, diag, "hessian")
+        apply, _ = curvature(lambda: model(held[0])[0][0], held[1], params, diag, "hessian")
         top, bottom = extremes(apply, sum(p.numel() for p in params), args.lanczos)
-        raw, _ = curvature(lambda: model(held[0])[0], held[1], params, [torch.ones_like(a) for a in diag], "hessian")
+        raw, _ = curvature(lambda: model(held[0])[0][0], held[1], params, [torch.ones_like(a) for a in diag], "hessian")
         b = 2 * (1 + beta1) / (1 - beta1)
         with torch.no_grad():
             loss = loss_fn(model(held[0])[0], held[1]).item()
@@ -269,18 +286,10 @@ def spectrum_lanczos(args):
             start, per_batch = time.time(), []
             for _ in range(args.samples):
                 x, y = draw(split[True], args.heldout, args.seq, rng)
-                apply, g = curvature(lambda: model(x)[0], y, params, diag, kind)
+                apply, g = curvature(lambda: model(x)[0][0], y, params, diag, kind)
                 h = args.heldout // 2
-                halves = [scaled_grad(model(x[s])[0], y[s], params, diag) for s in (slice(0, h), slice(h, None))]
-                noise = (halves[0] - halves[1]) / 2
-                full = lanczos(apply, g, args.lanczos)
-                R, negative, frozen = laplace(*full, float(g @ g), ts)
-                R_noise = laplace(*lanczos(apply, noise, args.lanczos), float(noise @ noise), ts)[0]
-                q, local = slope_q(ts, R)
-                q_clean, local_clean = slope_q(ts, R - R_noise)
-                per_batch.append({"q": q, "q_debiased": q_clean, "local_q": local, "local_q_debiased": local_clean,
-                                  "R": R.tolist(), "R_noise": R_noise.tolist(), "negative_share": negative,
-                                  "frozen_share": frozen, "nodes_min_max": [float(full[0][0]), float(full[0][-1])]})
+                halves = [scaled_grad(model(x[s])[0][0], y[s], params, diag) for s in (slice(0, h), slice(h, None))]
+                per_batch.append(spectral_q(apply, g, (halves[0] - halves[1]) / 2, ts, args.lanczos))
             emit(args, {"probe": "spectrum_lanczos", "curvature": kind, "preset": args.preset, "width": args.width,
                         "depth": args.depth, "seed": args.seed, "schedule": args.schedule, "steps": args.steps,
                         "log2_peak": args.log2_peak, "step": t, "t": ts.tolist(),

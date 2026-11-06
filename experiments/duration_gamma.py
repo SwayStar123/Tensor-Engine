@@ -187,6 +187,7 @@ def report(args):
                   f" null resample[{s['null_resample'][0]:+.3f},{s['null_resample'][1]:+.3f}] param +-{s['null_param'][1]:.3f}"
                   f"  {'OUTSIDE null (wider band)' if s['outside_null'] else 'inside null'}")
         if len(Ts) >= 3:
+            print("  cap hypothesis: local gamma rises to 1/2 after the break (trend > 0); spectrum: constant (trend 0)")
             entry["models"] = m = model_comparison(per_T, args.draws // 4)
             print(f"  power law gamma {m['gamma_power']:.3f} SS {m['ss_power']:.2f} | cap SS {m['ss_cap']:.2f} break T {m['break_T']:.0f} | dSS {m['delta_ss']:+.2f}"
                   f" p(power) {m['p_delta_ss_under_power']:.2f}, detector power {m['power_of_delta_ss']:.2f}; trend {m['trend']:+.3f} p(power) {m['p_trend_under_power']:.2f},"
@@ -197,20 +198,20 @@ def report(args):
         if (p, w, "cosine") not in gammas:
             continue
         g = gammas[(p, w, "cosine")]
-        lo, v, hi = (q_of_gamma(x) for x in (g["ci_t"][0], g["value"], g["ci_t"][1]))
+        lo, v, hi = (q_of_gamma(x) if x < 1 else float("nan") for x in (g["ci_t"][0], g["value"], g["ci_t"][1]))
         pred = {"q": [lo, v, hi], "linear": [gamma_linear(x) for x in (lo, v, hi)], "constant": [gamma_constant(x) for x in (lo, v, hi)]}
         print(f"\n{p} width {w:g} spectrum endpoint from cosine gamma {g['value']:.3f}: q {v:.3f} [{lo:.3f},{hi:.3f}]")
         for sch in ("linear", "constant"):
             m = gammas.get((p, w, sch))
             print(f"  gamma_{sch}: predicted {pred[sch][1]:.3f} [{pred[sch][0]:.3f},{pred[sch][2]:.3f}]  measured "
-                  + (f"{m['value']:.3f} [{m['ci_t'][0]:.3f},{m['ci_t'][1]:.3f}]" if m else "n/a") + "  (cap: local slope -> 1/2 after the break)")
+                  + (f"{m['value']:.3f} [{m['ci_t'][0]:.3f},{m['ci_t'][1]:.3f}]" if m else "n/a") + "")
         summary[f"{p}|{w:g}|prediction"] = pred
     if args.summary_out:
         with open(args.summary_out, "w") as f:
             json.dump(summary, f, indent=1)
 
 
-def main():
+def parser():
     ap = argparse.ArgumentParser()
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--presets", default="mup")
@@ -231,7 +232,11 @@ def main():
     ap.add_argument("--draws", type=int, default=2000)
     ap.add_argument("--sweep-out", default="results/duration_gamma_sweep.jsonl")
     ap.add_argument("--summary-out", default=None)
-    args = ap.parse_args()
+    return ap
+
+
+def main():
+    args = parser().parse_args()
     if args.report:
         report(args)
     else:

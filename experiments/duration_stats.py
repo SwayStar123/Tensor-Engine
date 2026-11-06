@@ -111,15 +111,12 @@ def fit_power(x, y, se):
 def fit_cap(x, y, se, points=401):
     """Weighted y = min(c, a - CAP_SLOPE x), profiled over the break: (prediction, chi2, log2 break T)."""
     w = 1 / se ** 2
-    best = None
-    for xc in np.linspace(x.min(), x.max(), points):
-        tail = CAP_SLOPE * np.maximum(x - xc, 0)
-        c = np.average(y + tail, weights=w)
-        pred = c - tail
-        chi2 = float(np.sum(w * (y - pred) ** 2))
-        if best is None or chi2 < best[1]:
-            best = (pred, chi2, float(xc))
-    return best
+    breaks = np.linspace(x.min(), x.max(), points)
+    tail = CAP_SLOPE * np.maximum(x[None] - breaks[:, None], 0)
+    c = ((y + tail) * w).sum(1) / w.sum()
+    chi2 = (w * (y - (c[:, None] - tail)) ** 2).sum(1)
+    k = int(np.argmin(chi2))
+    return c[k] - tail[k], float(chi2[k]), float(breaks[k])
 
 
 def _bend(design, x, m, se):
@@ -129,8 +126,11 @@ def _bend(design, x, m, se):
 
 
 def model_comparison(optima, draws=500, seed=0):
-    """Power law against the cap model on the per-T means, each calibrated by parametric bootstrap around both fits."""
-    Ts, x, m, se, n = moments(optima)
+    """Power law against the cap model on the per-T means (pooled seed sd, assumed equal across T), each calibrated by
+    parametric bootstrap around both fits."""
+    Ts, x, m, _, n = moments(optima)
+    sd = np.sqrt(sum(np.var(optima[T], ddof=1) * (len(optima[T]) - 1) for T in Ts) / np.sum(n - 1))
+    se = sd / np.sqrt(n)
     design = Design(x, se, n)
     power, cap, dss, trend = _bend(design, x, m, se)
     rng = np.random.default_rng(seed)
