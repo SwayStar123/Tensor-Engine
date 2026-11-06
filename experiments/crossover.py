@@ -2,9 +2,9 @@
 `coord_check_axes`).
 
     D=<cifar-10-batches-py>
-    python -m experiments.crossover predict --data $D --steps 10 --lr 0.00390625 --out results/crossover_s10
+    python -m experiments.crossover predict --data $D --steps 10 --lr 0.00390625 --seeds 3 --out results/crossover_s10
     python -m experiments.crossover compare --data $D --records results/coord_wide --out results/crossover_s10
-    python -m experiments.crossover terms --data $D --steps 10 --lr 0.00390625 --ratios 1,2,4,8,16 \\
+    python -m experiments.crossover terms --data $D --steps 10 --lr 0.00390625 --seeds 3 --ratios 1,2,4,8,16 \\
         --out results/crossover_s10
 
 Along width_outer (ratio r = w_outer / 32) merge reads the outer stream x (Theta(1)) with fan-in 4 w_outer, init
@@ -165,21 +165,25 @@ def main():
     parser.add_argument("--records", help="compare: a coord_check_axes width_outer results dir")
     parser.add_argument("--steps", type=int, default=c.STEPS)
     parser.add_argument("--lr", type=float, default=c.LR)
-    parser.add_argument("--seeds", type=int, default=c.SEEDS)
+    parser.add_argument("--seeds", type=int, help="predict, terms: seeds per cell (compare: the records' seeds)")
     parser.add_argument("--ratios", type=c.parse_ratios, default=(1, 2, 4, 8, 16))
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
+    if args.command != "compare" and args.seeds is None:
+        parser.error(f"{args.command} needs --seeds (the count coord_check_axes' `analyze` reports as powering every "
+                     "module)")
     images, engine = load_cifar(args.data), hdit_engine()
-    steps, lr, ratios = args.steps, args.lr, args.ratios
+    steps, lr, ratios, seeds = args.steps, args.lr, args.ratios, args.seeds
     if args.command == "compare":
         records = c.load_records(args.records)
         settings = records[0]["settings"]
         steps, lr, ratios = settings["steps"], settings["lr"], tuple(settings["ratios"])
+        seeds = len({r["seed"] for r in records})
     if args.command == "terms":
-        lines = [f"measured terms, steps {steps}, lr {lr}, ratios {ratios}, {args.seeds} seeds"]
-        lines += terms_text(images, engine, ratios, steps, lr, args.seeds)
+        lines = [f"measured terms, steps {steps}, lr {lr}, ratios {ratios}, {seeds} seeds"]
+        lines += terms_text(images, engine, ratios, steps, lr, seeds)
     else:
-        constants = run_base(images, engine, steps, lr, args.seeds)
+        constants = run_base(images, engine, steps, lr, seeds)
         lines = base_text(constants, ratios, steps, lr)
     if args.command == "compare":
         base = {r["seed"]: r["delta"] for r in records if r["arm"] == "engine" and r["ratio"] == 1}
