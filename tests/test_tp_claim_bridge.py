@@ -70,6 +70,24 @@ def test_tape_mean_and_odd_sums_read_the_sum_claim(monkeypatch):
             tape._summed(odd, ("width",)).coef(Fraction(1, 3)).item()) == (Fraction(1, 3), 6.0)
 
 
+def test_layout_sum_split_reads_the_sum_claim(monkeypatch):
+    """The real `Layout.sum_of`: a part odd under a source varying along a reads the noise channel along a and the mean
+    channel along the copied dim b."""
+    from tensor_engine import Graph
+    from tensor_engine.tp.tape import Layout
+
+    graph = Graph()
+    a, b = graph.dim("a", width=1), graph.dim("b", width=1)
+    layout = Layout(graph, {"a": 1, "b": 1}, 4)
+    layout.add_source("S", (a,))
+    assert layout.sum_of({"S": -1}, (a, b)) == (0.5 * 0.25, Fraction(3, 2), True)
+    assert layout.sum_of({}, (a, b)) == (0.25 * 0.25, Fraction(2), False)
+
+    monkeypatch.setattr(claim_bridge, "SUM_OF_MEAN_PLUS_NOISE", _sum_claim())
+    assert layout.sum_of({"S": -1}, (a, b)) == (0.5 * 0.25, Fraction(1, 3) + 2, True)
+    assert layout.sum_of({}, (a, b)) == (0.25 * 0.25, Fraction(4), False)
+
+
 def test_null_split_reads_both_sum_channels(monkeypatch):
     tape = Tape(_Layout(), resolution=_Resolution([True, False]))
     before = Series()
