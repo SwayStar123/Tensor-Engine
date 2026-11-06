@@ -11,6 +11,7 @@ import tarfile
 
 from . import analyze
 from . import sweep
+from .arms import TUNED_ROLES
 from .coord import ARMS, QUANTITIES, UNSOUND_REPORTED, on_gpu
 from .data import Order
 from .train import digest, next_logged
@@ -386,7 +387,7 @@ def _stage2(runs, root):
         required.append(("T", arch, "sp", None))
         required.append(("X-global", arch, "unit", None))    # the μP gauge's global grid is P
         for gauge in ("mup", "unit"):
-            required.extend(("X-role", arch, gauge, role) for role in ("in", "hidden", "write", "out", "vector"))
+            required.extend(("X-role", arch, gauge, role) for role in TUNED_ROLES)
     required.extend(("X-retuned", "deepseek", gauge, None) for gauge in ("mup", "unit"))
 
     def present(item):

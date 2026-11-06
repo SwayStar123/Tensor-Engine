@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 from scipy import stats
 
-from .coord import PILOT_SEEDS, POWER, fit_level, on_gpu
+from .coord import PILOT_SEEDS, POWER, SLOPE_TOLERANCE, fit_level, on_gpu, slope_check, slope_level
 
 
 def power(a, spread, seeds, level):
@@ -24,7 +24,8 @@ def seed_count(rows):
     and spread are the pilot's a and its per-seed standard deviation; the level is the gate's (`coord.fit_level`) over
     the pilot's fits, which are the gate's. A pilot row undetermined other than as reported, or with a <= 0 or a
     non-finite a or spread, leaves the count undetermined. Each effect records whether its row failed in the pilot
-    on what more seeds do not fix (the slope check, the lack-of-fit F)."""
+    on what more seeds do not fix (the slope check, the lack-of-fit F). The count also brings every slope check's margin
+    (`Check.margin`, the pilot's spread) within SLOPE_TOLERANCE: a wider one leaves the check underpowered."""
     reasons = [f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}"
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
@@ -36,9 +37,12 @@ def seed_count(rows):
     if reasons or not fits:
         return None, reasons or ["the pilot has no low-side fit"]
     level = fit_level(len(fits))
+    slopes = [slope_check(row) for row in rows if row["slope"] is not None]
+    slope = slope_level(len(slopes))
 
     def enough(seeds):
-        return min(power(e["a"], e["spread"], seeds, level) for e in effects) >= POWER
+        return (min(power(e["a"], e["spread"], seeds, level) for e in effects) >= POWER
+                and all(check.margin(slope, seeds) <= SLOPE_TOLERANCE for check in slopes))
 
     high = 2    # power rises with the seed count at a > 0: double, then bisect to the smallest
     while not enough(high):

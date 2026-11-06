@@ -45,7 +45,7 @@ CASES = {
 }
 
 
-def mean_fractions(case: str, optimizer, steps: int, lr: float, base_width: int, ratios, seeds: int):
+def mean_fractions(case: str, optimizer, steps: int, lr: float, base_width: int, ratios, seeds):
     """Per width: (the RMS gradient at the shared parameter's output, the mean fraction of the copies' gradient: the RMS of
     its mean over the copies divided by its RMS: r^-1/2 for independent mean-zero copies, constant for a common part)."""
     build, sizes, depth, classes, copy, shared = CASES[case]
@@ -55,7 +55,7 @@ def mean_fractions(case: str, optimizer, steps: int, lr: float, base_width: int,
     grads, fractions = [], []
     for ratio in ratios:
         gs, fs = [], []
-        for seed in range(seeds):
+        for seed in seeds:
             torch.manual_seed(seed)
             shape = Shape(sizes(base_width), _ratios("width", ratio), depth)
             model = GraphModel(graph, d, rules, shape)
@@ -137,7 +137,7 @@ def main() -> None:
     if args.case != "gqa":
         for opt in (ADAM, SGD):
             for steps in args.steps:
-                grads, fractions = mean_fractions(args.case, opt, steps, args.lr, args.base, args.ratios, args.seeds)
+                grads, fractions = mean_fractions(args.case, opt, steps, args.lr, args.base, args.ratios, range(args.seeds))
                 r = CASES[args.case] and np.array([base_heads(args.case, args.base) * k for k in args.ratios], dtype=float)
                 print(f"{opt.name:5s} {args.case} steps {steps}: gradient slope {np.polyfit(x, np.log(grads), 1)[0]:+.2f}, "
                       f"mean fraction x sqrt(r) {[round(f * float(np.sqrt(rr)), 2) for f, rr in zip(fractions, r)]}")

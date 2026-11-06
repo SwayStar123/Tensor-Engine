@@ -1,5 +1,6 @@
 """PyTorch frontend: ordinary nn.Modules traced at three widths and turned into engine graphs."""
 import copy
+import importlib
 import math
 import re
 from dataclasses import replace
@@ -4909,7 +4910,7 @@ def _bucket_trace(mode="sdpa", **options):
 def _t5_buckets(bidirectional, buckets):
     """transformers' T5 relative-position map to ``buckets`` buckets (log-spaced up to 8, split by sign if
     ``bidirectional``)."""
-    t5 = pytest.importorskip("transformers.models.t5.modeling_t5")
+    t5 = importlib.import_module("transformers.models.t5.modeling_t5")
     return lambda offsets: t5.T5Attention._relative_position_bucket(offsets, bidirectional, buckets, 8)
 
 
@@ -4939,6 +4940,7 @@ def test_score_bias_over_other_bucket_counts(buckets, unread):
     assert _unread_rows(traced) == unread
 
 
+@pytest.mark.corpus
 @pytest.mark.parametrize("bidirectional, buckets, unread", [(True, 8, "3-4, 7"), (True, 6, "3"), (False, 4, "3"),
                                                             (False, 2, None)])
 def test_t5_relative_position_buckets_are_a_score_bias(bidirectional, buckets, unread):
@@ -5782,8 +5784,9 @@ def test_combined_nanogpt_equivalent_corpus_matches_fx_and_export():
 
 
 @pytest.mark.slow
+@pytest.mark.corpus
 def test_torchvision_vision_transformer_width_depth_corpus():
-    torchvision = pytest.importorskip("torchvision.models.vision_transformer")
+    torchvision = importlib.import_module("torchvision.models.vision_transformer")
     VisionTransformer = torchvision.VisionTransformer
 
     def build(width, depth):

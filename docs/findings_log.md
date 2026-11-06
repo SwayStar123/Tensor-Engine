@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — T-2 group 2: measured slopes sit off their exponents at small sizes, beyond the seed-set band
+## 2026-11-06 — T-2 group 2: slopes of the tied-block, Muon, precision, gradient-peak and second-moment tests sit off their exponents (sibling of the entry below)
 
 Re-measured with independent seed sets (`tests/slope_null.py`), these slopes are off the engine's exponent by more
 than their spread; each is a strict xfail or recorded-offset assertion in its test. The engine's exponent is the
@@ -24,6 +24,72 @@ large-size limit; none is a derivation error found yet.
   against -1/2, a constant offset (+0.039) at n = 2048 to 32768; along n = 16 P^2 the offset falls (0.061, 0.015, 0.005).
 - Lipschitz (`test_lipschitz`): the prenorm stack's block constants along width ~ depth^2 have local slopes -2.49, -3.17,
   -3.16, -3.09 against -3: no geometric sequence to extrapolate.
+
+## 2026-11-06 — Attention-mask nulls: 213 of 240 powered, 17 unresolved and stated by their rules, none contradicted
+
+Refines 2026-11-03. 22 nulls of `test_attention_mask_signals` were skipped as powerless: a mutant inside the 10% / 20%
+budget passes the budget check. Each null now also reads `_nearer`, the execution's signed distance from the midpoint
+of the shipped and mutant predictions (noise the executed statistic's only). It counts only where half the mutant's
+displacement exceeds the shipped prediction's measured residual: otherwise its sign is the model error's, not the
+rule's. The coherence family gains an identity-covariance mutant and, on the zero-slot cases, the slot mutant (the zero
+key read as a Gaussian key). Calibration block (10,000 seeds), powered at z >= 9.57: kernel 99 / 102, rms 17 / 18,
+coherence 60 / 80, slot 7 / 10, centring 18 / 18, scale 12 / 12; 29 only by `_nearer` (half-gap over residual 1.3-483).
+- Unresolved, the rule stating it unconfirmed where it fires (`softmax.ScoreRows.unconfirmed`):
+  - the zero slot's key-slot mean square at T = 4 lies midway between the shipped 0.81 and the Gaussian-key 1.15 (z
+    -0.9): the zero-slot rule is not confirmed at T = 4 (4 x 6: z 28.8); nor its 5-8% effect on W_k's RMS (z 3.9, 1.6)
+    or on the step coherence of W_k at T = 4 (z 1.6) and W_v (both cases; at T = 4 the execution is 8x nearer the
+    Gaussian-key reading at i.i.d. targets, z -5.3, short of a contradiction);
+  - the mask's effect on W_v's step coherence (causal 6 x 4 skewed, window over 8 keys, window 6 x 4: shipped and
+    mutant 0.1-3% apart, residuals larger) and on W_q's RMS over 8 windowed keys (z 5.3);
+  - the query gradient's 0.7-1.2% cross-row correlation on unmasked keys at i.i.d. targets (kernel against the
+    identity: z 12-13, but half-gap over residual 0.12-0.19); at the skewed law it is resolved.
+- Equal (no null; asserted, with the rule's statement): W_q's step coherence on fully visible rows (cross 4 x 6, both
+  zero-slot cases) is the identity's and the Gaussian-key reading's value exactly. The coherence formula at an identity
+  Jacobian Gram matrix reads only the kernel's diagonal, so it is blind to the rows' equicorrelation (2.875 at rho 0,
+  0.008, 0.1); the z -158..-500 listed before was the budget check of an identical prediction, not a contradiction.
+- None contradicted: no execution lies within half the gap of a mutant with z <= -9.57 (window 6 x 4 W_v at i.i.d.
+  targets, z -12, has half-gap over residual 0.05: the model error's sign).
+The budgets stay unverified (`UNVERIFIED_SIGNAL_BUDGET`, `UNVERIFIED_RMS_BUDGET`; todo "Bound SCORE_ROWS's error"): the
+law's error is a term beyond the row law, not identified; the measured deficit grows with T (W_q RMS 0.85 / 0.81 / 0.77
+at T = 4 / 8 / 16).
+## 2026-11-06 — The release "write" role was gauge-dependent: under unit scaling the lr-sign rule called residual writes "hidden"
+
+`experiments.release.arms.engine_roles` read "write" from a negative depth exponent of the derived lr. The unit gauge
+moves the depth factor into the multiplier, so there the residual writes (Llama `wo`, `w2`; DeepSeek `wo_b`, MoE
+`w_down`, `shared_down`) had no lr depth exponent and were labelled "hidden". The role is now structural: the output
+is carried into the residual stream (`roles.stream_contacts == {out}`). Checked on the tiny llama and deepseek configs:
+the μP gauge's roles are identical to the old rule's, the unit gauge's differ exactly in those parameters. No recorded
+result is affected: no golden, test fixture or committed result holds unit-gauge role scans (the xroles stage had not
+run).
+## 2026-11-06 — Measured slopes sit off their exponents at small sizes beyond the seed-set band
+
+Gated by the calibrated seed-set band (`tests/slope_null.py`), these slopes miss the engine's exponent by more than
+seed noise (mean +- se over seed sets); the tests gate them at the finite-size allowance (`validate.SMALL_SIZES`)
+instead. Source: subleading terms at the sizes run, unless named; none is derived.
+- Depth-mixing reads at init, L = 2..32 (test_depthmix): tied read_attn0 / read_out +0.176 +- 0.016 / +0.147 +- 0.010
+  against L^0; untied -0.394 +- 0.016 / -0.360 +- 0.019 against L^-1/2. Tied reads reach the entries' scale by L = 256.
+- Dropout stack noise ratio, L = 2..16: alpha 1 init -0.382 +- 0.004, trained -0.412 +- 0.005 against -1/2;
+  alpha 1/2 trained -0.116 +- 0.006 against 0. Open.
+- Dropout MLP, per-coordinate mask, W_h1 at init, widths 64-512: +0.023 +- 0.002 against 0. Open.
+- Gain step (test_gain_lr), widths 64-512: logit norm -0.026 +- 0.007 (96 draws) against 0; after three
+  shipped-path steps, z's orthogonal change -0.041 +- 0.008 and its aligned part +0.530 +- 0.009 (40 draws) against 0
+  and 1/2.
+- Score-parameter steps on spread attention under Adam, T = 32..1024: W_q -0.089 +- 0.012, W_k -0.077 +- 0.013 against
+  seq^0. Open.
+
+Not finite-size, and not gated at the allowance:
+- Dropout on attention probabilities along seq 16..128 (shipped path, init): -0.124 +- 0.008 against 0. A differing
+  assumption: nearby positions' values are correlated (`Assumptions.value_independence` beta < 1); beta is not
+  measured, so the slope is not derived (open; the test is a strict xfail).
+- The gain step's second-order remainders (test_gain_lr): their exponents are not derived (open); the test checks
+  only that they fall below the first-order term, with no power check.
+
+## 2026-11-06 — The positions-incoherent SGD step's P^-1/2 is not derived
+
+An SGD step of the use mean over P positions on incoherent gradients (noise targets) moves h1 like P^-1/2 (the
+step's noise; test_rule_findings `test_sgd_lr_holds_for_the_use_mean_step`). The engine's init-scale reading
+(`ParamResult.grad_init`) gives this on attention, where the positions are a tensor dim (seq^-1/2), but keeps P^0 on the
+`Graph.positions` axis, so there it is pinned, not derived. Open.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
