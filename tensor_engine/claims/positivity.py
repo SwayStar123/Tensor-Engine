@@ -648,41 +648,41 @@ _OWN = "a training statement (one step's update): " + _PAIRING
 # a linear weight's grown part at init (only a zero-init or pretrained weight has one)
 _LINEAR_GROWN = "the grown part (exactly 0 at init for a zero-init weight, what training added for a pretrained one); "
 _GROWN = "a training statement (the accumulated updates): " + _PAIRING
+_LIPSCHITZ = "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range"
+_NO_BACKWARD_LOWER = "upper_only: act_backward_lower does not cover {} (no input-law statement)"
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
     ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'lower: act_gelu_lower',    # every scale, as silu
     # Gaussian (unbounded) inputs: act_bounded_forward's bound needs every entry <= R; ActLower's bounds do not
+    ('act', 'forward', 'act_bounded_forward', 0, 'hardswish: x0'): 'lower: act_hardswish_lower',
+    ('act', 'forward', 'act_bounded_forward', 0, 'relu6: x0'): 'lower: act_relu6_lower',   # x <= 0 (BOUNDED_INPUT)
     ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): 'lower: act_silu_lower',
     ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): 'lower: act_tanh_lower',     # x <= 0 (BOUNDED_INPUT)
+    ('act', 'forward', 'act_hardsigmoid_forward', 0, 'hardsigmoid: 1'): 'lower: act_hardsigmoid_forward',
     ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'): 'exact',
     ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
-    ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'):
-        "upper_only: gelu_tanh has no claim; its lower bound at an O(1) input (as gelu's) is not stated",
+    ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'): 'lower: act_gelu_tanh_lower',
     ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
-    # sin has no claim: (2/pi)|z| <= |sin z| for |z| <= pi/2 (activations.py), attained at an O(1) input
-    ('act', 'forward', 'passthrough', 0, 'sin: x0'): 'exact',
-    ('act', 'delta', 'act_lipschitz', 0, 'gelu: dx0'):
-        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
-    ('act', 'delta', 'act_lipschitz', 0, 'gelu_tanh: dx0'):
-        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
+    ('act', 'forward', 'passthrough', 0, 'sin: x0'): 'lower: act_sin_lower',              # x <= 0 (BOUNDED_INPUT)
+    ('act', 'delta', 'act_lipschitz', 0, 'gelu: dx0'): _LIPSCHITZ,
+    ('act', 'delta', 'act_lipschitz', 0, 'gelu_tanh: dx0'): _LIPSCHITZ,
+    ('act', 'delta', 'act_lipschitz', 0, 'hardsigmoid: dx0'): _LIPSCHITZ + '; flat outside (-3, 3)',
+    ('act', 'delta', 'act_lipschitz', 0, 'hardswish: dx0'): _LIPSCHITZ + '; flat below -3',
     ('act', 'delta', 'act_lipschitz', 0, 'identity: dx0'): 'exact',
-    ('act', 'delta', 'act_lipschitz', 0, 'relu: dx0'):
-        ("upper_only: Lipschitz bound; attained where act' is bounded below on the input's range; relu "
-         'removes a change of its inactive half'),
-    ('act', 'delta', 'act_lipschitz', 0, 'sigmoid: dx0'):
-        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
-    ('act', 'delta', 'act_lipschitz', 0, 'silu: dx0'):
-        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
-    ('act', 'delta', 'act_lipschitz', 0, 'sin: dx0'):
-        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
-    ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'):
-        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
+    ('act', 'delta', 'act_lipschitz', 0, 'relu: dx0'): _LIPSCHITZ + '; relu removes a change of its inactive half',
+    ('act', 'delta', 'act_lipschitz', 0, 'relu6: dx0'): _LIPSCHITZ + '; flat outside (0, 6)',
+    ('act', 'delta', 'act_lipschitz', 0, 'sigmoid: dx0'): _LIPSCHITZ,
+    ('act', 'delta', 'act_lipschitz', 0, 'silu: dx0'): _LIPSCHITZ,
+    ('act', 'delta', 'act_lipschitz', 0, 'sin: dx0'): _LIPSCHITZ,
+    ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'): _LIPSCHITZ,
     ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
-    ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'):
-        "upper_only: act_backward_lower does not cover gelu_tanh (no input-law statement)",
+    ('act', 'backward', 'act_backward', 0, 'gelu_tanh: in0: g'): _NO_BACKWARD_LOWER.format('gelu_tanh'),
+    ('act', 'backward', 'act_backward', 0, 'hardsigmoid: in0: g'): _NO_BACKWARD_LOWER.format('hardsigmoid'),
+    ('act', 'backward', 'act_backward', 0, 'hardswish: in0: g'): _NO_BACKWARD_LOWER.format('hardswish'),
     ('act', 'backward', 'act_backward', 0, 'identity: in0: g'): 'exact',
     # E[act'(X)^2] bounded below for a Gaussian input, and E[(dy act'(X))^2] = E[dy^2] E[act'^2] for dy independent of X
     ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'relu6: in0: g'): _NO_BACKWARD_LOWER.format('relu6'),
     ('act', 'backward', 'act_backward', 0, 'sigmoid: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'silu: in0: g'): 'lower: act_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'sin: in0: g'):

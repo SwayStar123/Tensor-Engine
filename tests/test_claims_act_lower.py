@@ -22,8 +22,8 @@ from tensor_engine.gaussian_quadrature import normal_nodes
 
 from tensor_engine import Mono, constants, rules, torch_ops
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_LOWER, ACT_BOUNDED_FORWARD, ACT_GAUSSIAN_BRACKETS,
-                                  ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_KERNEL_POS, ACT_SILU_LOWER,
-                                  ACT_TANH_LOWER)
+                                  ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
+                                  ACT_KERNEL_POS, ACT_RELU6_LOWER, ACT_SILU_LOWER, ACT_SIN_LOWER, ACT_TANH_LOWER)
 from tensor_engine.claims.act_lower import LEAN_MOMENT, MOMENTS, bracket_ok, gaussian_bracket
 from tests.lean_runner import failure, lean_file, requires_lean
 from tensor_engine.model_zoo.models import mlp
@@ -127,10 +127,14 @@ def test_claims_share_the_rule_terms():
     assert ACT_BACKWARD_LOWER.terms is ACT_BACKWARD.terms
     assert ACT_GELU_LOWER.terms is ACT_BOUNDED_FORWARD.terms
     assert ACT_GELU_BACKWARD_LOWER.terms is ACT_BACKWARD.terms
+    for claim in (ACT_RELU6_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER, ACT_SIN_LOWER):
+        assert claim.terms is ACT_BOUNDED_FORWARD.terms
     assert ACT_GAUSSIAN_BRACKETS.terms == () and ACT_KERNEL_POS.terms == ()
 
 
-@pytest.mark.parametrize("fn,claim", [("tanh", ACT_TANH_LOWER), ("silu", ACT_SILU_LOWER), ("gelu", ACT_GELU_LOWER)])
+@pytest.mark.parametrize("fn,claim", [("tanh", ACT_TANH_LOWER), ("silu", ACT_SILU_LOWER), ("gelu", ACT_GELU_LOWER),
+                                      ("relu6", ACT_RELU6_LOWER), ("gelu_tanh", ACT_GELU_TANH_LOWER),
+                                      ("hardswish", ACT_HARDSWISH_LOWER), ("sin", ACT_SIN_LOWER)])
 def test_forward_rule_returns_the_attained_exponent(fn, claim):
     """rules.forward for a bounded activation returns exactly the exponent whose attainment the claim proves."""
     assert rules.forward(_act(fn), [X_SMALL], None, _Ctx()) == claim.exponent(x=X_SMALL)
@@ -156,6 +160,45 @@ def test_claim_constants():
     assert ACT_BACKWARD_LOWER.value("silu_coef") == F(1, 8)
     assert (ACT_GELU_LOWER.value("lower_coef"), ACT_GELU_LOWER.value("upper_coef")) == (F(1, 4), F(1, 2))
     assert ACT_GELU_BACKWARD_LOWER.value("gelu_coef") == F(1, 4)
+
+
+@pytest.mark.parametrize("v", VARIANCES)
+def test_relu6_lower_constants(v):
+    """act_relu6_lower: the quartic minorant family and the upper bound at every variance; the exponent reading's
+    constant 23/48 = 1/2 - 1/48 (l = 1, v <= 1) below the moment for v <= 1."""
+    v = float(v)
+    half, quartic = (float(ACT_RELU6_LOWER.value(k)) for k in ("upper_coef", "quartic_coef"))
+    m = _grid_forward("relu6", v)
+    for l in (0.0, 0.25, 0.5, 1.0):
+        assert l * half * v <= m + l ** 2 * quartic * v ** 2
+    assert m <= half * v * (1 + 1e-12)      # equal up to P(z > 6) for small v: quadrature rounding only
+    assert ACT_RELU6_LOWER.value("lower_coef") == ACT_RELU6_LOWER.value("upper_coef") - ACT_RELU6_LOWER.value(
+        "quartic_coef")
+    if v <= 1:
+        assert float(ACT_RELU6_LOWER.value("lower_coef")) * v <= m
+
+
+@pytest.mark.parametrize("v", VARIANCES + ("100", "1e4"))
+@pytest.mark.parametrize("fn,claim", [("gelu_tanh", ACT_GELU_TANH_LOWER), ("hardswish", ACT_HARDSWISH_LOWER)])
+def test_pair_lower_constants(fn, claim, v):
+    """act_gelu_tanh_lower / act_hardswish_lower: v/4 <= E phi(z)^2 <= v/2 at every scale, from
+    z^2/2 <= phi(z)^2 + phi(-z)^2 <= z^2 (checked pointwise on the executed numpy function)."""
+    v = float(v)
+    m = _grid_forward(fn, v)
+    assert float(claim.value("lower_coef")) * v <= m <= float(claim.value("upper_coef")) * v
+    z = np.linspace(-50.0, 50.0, 100001)
+    pair = constants.ACTIVATIONS[fn](z) ** 2 + constants.ACTIVATIONS[fn](-z) ** 2
+    assert np.all(z ** 2 / 2 <= pair * (1 + 1e-12)) and np.all(pair <= z ** 2 * (1 + 1e-12))
+
+
+@pytest.mark.parametrize("v", VARIANCES)
+def test_sin_lower_closed_form(v):
+    """act_sin_lower: E sin(z)^2 = (1 - e^(-2v))/2, and the reading's v/4 <= E sin^2 <= v for v <= 1."""
+    v = float(v)
+    m = _grid_forward("sin", v)
+    assert m == pytest.approx((1 - math.exp(-2 * v)) / 2, rel=1e-9, abs=1e-12)
+    if v <= 1:
+        assert float(ACT_SIN_LOWER.value("lower_coef")) * v <= m <= v
 
 
 # ----- (b) quadrature constants lie inside the brackets -------------------------------------------------------------

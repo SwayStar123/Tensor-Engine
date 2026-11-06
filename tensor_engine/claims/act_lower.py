@@ -31,7 +31,8 @@ AREA = "ActLower"
 # (`Limits.kernel`) and the rational bracket checks (`ActLower.bracketOk`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.CDF",
                                  "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Elementwise",
-                                 "TensorEngine.OpsReal.Gelu", "TensorEngine.Proofs.ActLower.CdfCheck",
+                                 "TensorEngine.OpsReal.Gelu", "TensorEngine.OpsReal.GeluTanh",
+                                 "TensorEngine.Proofs.ActLower.CdfCheck",
                                  "TensorEngine.Proofs.ActLower.Check", "TensorEngine.Proofs.Limits.Defs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -201,6 +202,82 @@ ACT_GELU_BACKWARD_LOWER = Claim(
 """,
 )
 
+# ----- relu6, gelu_tanh, hardswish, sin: forward lower bounds (also AbsInt's moment witnesses, Kinds/ActMore) --------
+
+ACT_RELU6_LOWER = Claim(
+    name="act_relu6_lower",
+    used_by="ATTAINS (act forward, relu6: the [x] term of `act_bounded_forward` is attained for x <= 0)",
+    statement=("ReLU6 as executed (`Ops.relu6` = min(max(z, 0), 6)) on z ~ N(0, v): (1) for every l in [0, 1], "
+               "l v/2 <= E[relu6(z)^2] + l^2 v^2/48 (pointwise l relu(z)^2 <= relu6(z)^2 + l^2 z^4/144, with "
+               "E relu(z)^2 = v/2 and E z^4 = 3 v^2); (2) E[relu6(z)^2] <= v/2 (relu6^2 <= relu^2). Exponent reading: "
+               "for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement), l = 1 gives "
+               "E[relu6(z)^2] >= v/2 - v^2/48 >= (23/48) v: the rule's [x] is attained with constant 23/48. For x > 0 "
+               "relu6 saturates (E[relu6^2] <= 36), which the requirement excludes."),
+    terms=ACT_BOUNDED_FORWARD.terms,
+    constants=(("lower_coef", F(23, 48)), ("upper_coef", F(1, 2)), ("quartic_coef", F(1, 48))),
+    lean_identity="""(∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
+    l * {k_upper_coef} * v ≤ ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * {k_quartic_coef} * (v : ℝ) ^ 2) ∧
+  ∀ (v : NNReal), ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 v) ≤ {k_upper_coef} * v
+""",
+    lean_scaling="""
+∀ (N ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
+  {k_lower_coef} * (N ^ ({c0_x} * ξ)) ^ 2 ≤ ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+    ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ {k_upper_coef} * (N ^ ξ) ^ 2
+""",
+)
+
+
+def _pair_lower(name: str, executed: str, op: str) -> Claim:
+    """v/4 <= E[phi(z)^2] <= v/2 on N(0, v) for phi(z) = z s(z) with s(z) + s(-z) = 1, 0 <= s <= 1 (as silu)."""
+    return Claim(
+        name=f"act_{name}_lower",
+        used_by=f"ATTAINS (act forward, {name}: its [x] term is attained, at every input scale for a symmetric input)",
+        statement=(f"{executed} is z s(z) with s(-z) = 1 - s(z) and 0 <= s <= 1, so phi(z)^2 + phi(-z)^2 = "
+                   "z^2 (s^2 + (1 - s)^2) is in [z^2/2, z^2], and on the symmetric law z ~ N(0, v), every v >= 0: "
+                   "v/4 <= E[phi(z)^2] <= v/2. Exponent reading: for a Gaussian input of ANY exponent x the output's "
+                   "mean square is between N^(2x)/4 and N^(2x)/2: the rule's [x] is attained with constant 1/4 (as "
+                   "for silu, `act_silu_lower`)."),
+        terms=ACT_BOUNDED_FORWARD.terms,
+        constants=(("lower_coef", F(1, 4)), ("upper_coef", F(1, 2))),
+        lean_identity=f"""
+∀ (v : NNReal), {{k_lower_coef}} * (v : ℝ) ≤ ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 v) ∧
+  ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 v) ≤ {{k_upper_coef}} * (v : ℝ)
+""",
+        lean_scaling=f"""
+∀ (N ξ : ℝ), 0 < N →
+  {{k_lower_coef}} * (N ^ ({{c0_x}} * ξ)) ^ 2 ≤ ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+    ∫ z, ({op}) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ {{k_upper_coef}} * (N ^ ξ) ^ 2
+""",
+    )
+
+
+ACT_GELU_TANH_LOWER = _pair_lower(
+    "gelu_tanh", "The tanh-approximated GELU as executed (`Ops.geluTanh`, s(z) = (1 + tanh(sqrt(2/pi) (z + "
+    "0.044715 z^3)))/2)", "Ops.geluTanh z")
+ACT_HARDSWISH_LOWER = _pair_lower(
+    "hardswish", "Hardswish as executed (z `Ops.hardSigmoid` z, s = hardsigmoid)", "z * Ops.hardSigmoid z")
+
+ACT_SIN_LOWER = Claim(
+    name="act_sin_lower",
+    used_by="ATTAINS (act forward, sin: its [x] term is attained for x <= 0)",
+    statement=("sin as executed (`Ops.Scalar.sin`) on z ~ N(0, v): E[sin(z)^2] = (1 - e^(-2v))/2 exactly "
+               "(sin^2 = (1 - cos 2z)/2 and E cos 2z = Re E e^(2iz) = e^(-2v), the Gaussian characteristic "
+               "function). Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's "
+               "BOUNDED_INPUT requirement), (1 - e^(-v))/2 >= (v - v^2/2)/2 >= v/4 and 1 - e^(-2v) <= 2v, so "
+               "v/4 <= E[sin(z)^2] <= v: the rule's [x] is attained with constant 1/4. For x > 0 E[sin^2] -> 1/2 "
+               "(saturation), which the requirement excludes."),
+    terms=ACT_BOUNDED_FORWARD.terms,
+    constants=(("lower_coef", F(1, 4)),),
+    lean_identity="""
+∀ (v : NNReal), ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 v) = (1 - Real.exp (-2 * v)) / 2
+""",
+    lean_scaling="""
+∀ (N ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
+  {k_lower_coef} * (N ^ ({c0_x} * ξ)) ^ 2 ≤ ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+    ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ (N ^ ξ) ^ 2
+""",
+)
+
 ACT_ABS_MEAN = Claim(
     name="act_abs_mean",
     used_by=("coefficient certificates (the mean |.| of a silu / gelu layer's output, which an Adam step-1 coefficient "
@@ -321,7 +398,8 @@ ACT_KERNEL_POS = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_BACKWARD_LOWER, ACT_GELU_LOWER,
-                             ACT_GELU_BACKWARD_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
+                             ACT_GELU_BACKWARD_LOWER, ACT_RELU6_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
+                             ACT_SIN_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
                              ACT_KERNEL_POS)
 
 # further Lean theorems whose axioms the tests check: the closed-form brackets, the moment-only lower bounds, the

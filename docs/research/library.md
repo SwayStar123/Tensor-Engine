@@ -152,7 +152,7 @@ T5 `dead` buckets and tied aliases, `vanishing`; Whisper `unchecked` position ta
 - DUAL on the traced GPT-2 / Gemma / Gemma3 (tied embeddings, now the max-norm step) is not re-run;
 - Lean: rope's frequency-vector form has no executable op or differential case (`Ops.rope` takes a base);
 - rope frequencies computed in forward from a literal pow base are checked at the traced head sizes only;
-- Lean: `gelu_tanh` has no claim of its own (reads ACT_LIPSCHITZ / ACT_BACKWARD like sin);
+- Lean: `gelu_tanh` and sin have no forward claim (output ~ input; attainment: ACT_GELU_TANH_LOWER, ACT_SIN_LOWER);
 - GroupNorm (a grouped `Reduction`), like BatchNorm, has no init prediction, first-step constants, TP limit,
   unit-scaling constants or Lipschitz bound (all refuse). Batch statistics: the batch / duration rules are
   stated at leading order in B (`batch-coupled statistics`); `LayerNorm uncorrelated coordinates` over-states

@@ -33,6 +33,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              OFFSET_LOWER,
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
+from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.graph import total_size
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
@@ -455,6 +456,17 @@ def _structural() -> Graph:
     return g
 
 
+def _every_activation() -> Graph:
+    """One layer per registered activation (`activations.ACTIVATIONS`): ATTAINS classifies every activation's terms."""
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.input("x", g.dim("in"))
+    for fn in ACTIVATIONS:
+        h = g.act(g.linear(h, n, f"W_{fn}"), fn, fn)
+    g.loss(g.linear(h, g.dim("out"), "Wout"))
+    return g
+
+
 def _l2_gained() -> Graph:
     g = Graph()
     d = g.dim("d", width=1)
@@ -464,13 +476,12 @@ def _l2_gained() -> Graph:
 
 
 GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.mlp(2, zero_bias=False),
-          lambda: M.mlp(2, "gelu_tanh"),
           lambda: M.transformer(scale_heads=True, qk_norm=True, glu=True),
           lambda: M.deep_transformer(), lambda: M.deep_transformer(stream="normalized", logit_scale=True),
           lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
           lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1)),
           lambda: M.attention_block(), lambda: M.attention_block("scaled"), lambda: M.attention_block("norm", unit=True),
-          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained,
+          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _every_activation, _l2_gained,
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1),
           lambda: M.dropout_attention(),
