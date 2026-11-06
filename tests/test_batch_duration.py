@@ -13,13 +13,14 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
 from tensor_engine import calculus
 from tensor_engine.calculus import (Chain, Elementwise, Grafted, Identity, MemoryClass, MemoryClocks, Momentum,
                                     Orthogonal, TransformRuleData, executed_transforms, transform_rule_data)
+from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FILTERED_RMS,
-                               FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, Innovations, Undetermined,
-                               _filter_gain, momentum_filter_tau, schedule)
+                               FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON, NO_ISO_HORIZON_FAMILY, Innovations,
+                               Undetermined, _filter_gain, momentum_filter_tau, schedule)
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tests import references as ref
@@ -32,7 +33,7 @@ def ranged(A=Mono(), sigma=Mono(), **kwargs):
 
 def test_schedule_uses_parameter_exposure_scaling():
     exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
-    scale = TrainingScale(Mono.of(tokens=-1),
+    scale = TrainingScale(Mono.of(tokens="-1/2", experts="1/2"),       # the family at the expert's D e
                           axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
                           mean_noise_ratio=1)
     result = schedule(Elementwise(), scale, exposure=exposure)
@@ -41,14 +42,15 @@ def test_schedule_uses_parameter_exposure_scaling():
 
 
 def test_exposure_moves_sgd_lr_and_decay_but_not_the_betas():
-    # lr ~ B D^(-1/2) and decay ~ D^(-1/2) are not degree 0 under (B, D) -> (B + e, D + e), e = experts^-1: the shifts
-    # are e^(1/2) and e^(-1/2); the horizon B/D and the steps D/B cancel e, so the beta clocks stay put
-    scale = TrainingScale(Mono.of(tokens=-1),
-                          axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4)),
-                          mean_noise_ratio=1)
+    # the first moment a ~ (D e)^-1/2 is not degree 0 under (B, D) -> (B + e, D + e), e = experts^-1: lr and decay
+    # shift by e^(1/2) and e^(-1/2); the horizon B/D and the steps D/B cancel e, so the beta clocks stay put
+    # each on its own iso-horizon family: A ~ (D e)^-1/2
+    ranges = (("batch", 16, 64), ("tokens", 4096, 16384), ("experts", 1, 4))
     exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
-    unit = schedule(Identity(), scale, exposure=Exposure())
-    result = schedule(Identity(), scale, exposure=exposure)
+    unit = schedule(Identity(), TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=ranges, mean_noise_ratio=1),
+                    exposure=Exposure())
+    result = schedule(Identity(), TrainingScale(Mono.of(tokens="-1/2", experts="1/2"), axis_ranges=ranges,
+                                                mean_noise_ratio=1), exposure=exposure)
     assert result.lr == unit.lr + Mono.of(experts="-1/2")
     assert result.weight_decay == unit.weight_decay + Mono.of(experts="1/2")
     assert result.weight_decay_decoupled == unit.weight_decay_decoupled
@@ -93,20 +95,24 @@ def test_fixed_offset_certificate_uses_exposure_scale_and_constant():
                     exposure=exposure).offset_certificate_status.value == "failed"
 
 
-@pytest.mark.parametrize("scale, expected", [
-    (ranged(Mono.of(tokens=-1)), (Mono.of(batch="1/2", tokens="-1/2"), Mono.of(batch="-1/2"), Mono.of(batch="1/2", tokens="-1/2"))),
-    (TrainingScale(Mono.of(tokens="-1/4"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                   mean_noise_ratio=0.25),
-     (Mono.of(batch="1/2", tokens="-3/4"), Mono.of(batch="-1/2"), Mono.of(batch="1/2", tokens="-1/4"))),
-    (ranged(Mono()), (Mono.of(batch=1, tokens=-1), Mono(), Mono())),
+def test_adam_family_row_is_derived():
+    result = schedule(Elementwise(), ranged(Mono.of(tokens="-1/2")))
+    assert (result.lr, result.eps, result.weight_decay) == (
+        Mono.of(batch="1/2", tokens="-1/2"), Mono.of(batch="-1/2"), Mono.of(batch="1/2", tokens="-1/2"))
+
+
+@pytest.mark.parametrize("scale", [
+    ranged(Mono.of(tokens=-1)),
+    TrainingScale(Mono.of(tokens="-1/4"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                  mean_noise_ratio=0.25),
+    ranged(Mono()),
 ])
-def test_adam_regime_rows_are_derived(scale, expected):
-    result = schedule(Elementwise(), scale)
-    assert (result.lr, result.eps, result.weight_decay) == expected
+def test_adam_regime_rows_off_the_family_are_refused(scale):
+    assert schedule(Elementwise(), scale).lr == Undetermined(NO_ISO_HORIZON_FAMILY)
 
 
 def test_complete_d_p_schedule_keeps_paper_claim_separate_from_engine_result():
-    result = schedule(Elementwise(), ranged(Mono.of(tokens=-1)))
+    result = schedule(Elementwise(), ranged(Mono.of(tokens="-1/2")))
     engine = {
         "lr": result.lr,
         "weight_decay": result.weight_decay,
@@ -133,7 +139,7 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
 
 
 def test_power_lines_claim_is_separate_from_computed_engine_exponents():
-    engine = ref.engine_iso_horizon_adamw(schedule(Elementwise(), ranged()))
+    engine = ref.engine_iso_horizon_adamw(schedule(Elementwise(), ranged(Mono.of(tokens="-1/2"))))
     assert ref.POWER_LINES_ADAMW == {
         "timescale_tpp": Mono.of(tokens="-0.527", parameters="0.527"),
         "weight_decay_at_fixed_n_b_eta": Mono.of(tokens="-0.473"),
@@ -290,15 +296,12 @@ def test_gradient_coupled_l2_tracks_force_over_parameter_scale():
     assert any(item.name == "coupled L2 force balance" for item in result.assumes)
 
 
-@pytest.mark.parametrize("mean, ratio, expected", [
-    (Mono.of(tokens=-1), 1, Mono.of(tokens="-1/2")),
-    (Mono.of(tokens="-1/4"), 100, Mono.of(tokens="-1/4")),
-])
-def test_gradient_coupled_l2_uses_resolved_first_moment(mean, ratio, expected):
+@pytest.mark.parametrize("mean, ratio", [(Mono.of(tokens=-1), 1), (Mono.of(tokens="-1/4"), 100)])
+def test_gradient_coupled_l2_is_undetermined_off_the_family(mean, ratio):
     result = schedule(Elementwise(), TrainingScale(
         mean, axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)), mean_noise_ratio=ratio
     ), parameter_scale=Mono())
-    assert result.weight_decay_gradient_coupled == expected
+    assert result.weight_decay_gradient_coupled == Undetermined(NO_ISO_HORIZON_FAMILY)
 
 
 def test_gradient_coupled_l2_is_undetermined_for_fixed_or_declared_response():
@@ -329,7 +332,7 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
     optimizer = Chain(Elementwise(), gradient_coupled_l2=True)
     graph = mlp(biases=False)
     derivation = derive_for(graph, optimizer)
-    training = ranged(Mono.of(tokens=-1))
+    training = ranged(Mono.of(tokens="-1/2"))
     mup = parameterize(derivation, optimizer, training=training)["W_h1"]
     unit = parameterize(derivation, optimizer, gauge=UnitInit(), training=training)["W_h1"]
     assert mup.gradient_coupled_l2
@@ -764,7 +767,7 @@ def test_innovations_exclude_a_skewed_stationary_response():
 
 
 def test_epsilon_constant_offset_is_derived():
-    result = schedule(Elementwise(), ranged(Mono.of(tokens=-1), epsilon_response="fixed_dominant"))
+    result = schedule(Elementwise(), ranged(Mono.of(tokens="-1/2"), epsilon_response="fixed_dominant"))
     assert result.eps == Mono()
     assert result.lr == Mono.of(batch=1, tokens="-1/2")
 
@@ -870,9 +873,6 @@ DRIFT = Mono.of(batch=1, tokens=-1)
     # hybrid Adam: the drift reads a (lr = h - (a - b)) but its fixed first moment's RMS is b: update = lr + b - b,
     # where drift and noise exponents differ the step RMS is not the mean response
     (Elementwise(memory_class="hybrid"), WEAK, HALF, HALF),
-    # with the mean dominant a = b = 0, so drift and RMS agree: update = lr = h
-    (Elementwise(memory_class="hybrid"), MEAN, DRIFT, DRIFT),
-    (Elementwise(), MEAN, DRIFT, DRIFT),
     # fixed Adam, centred: lr = h - (A - b) = B/2 - D/2; both states at b: update = lr
     (Elementwise(memory_class="fixed"), TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=WEAK.axis_ranges,
                                                       mean_noise_ratio=0.5, stationary_response="centred"),
@@ -1073,3 +1073,72 @@ def test_heavy_ball_decay_equilibrium_is_iso_horizon(batch, tokens, one_thread):
         runs[b, d, without] = weight.mean().item()
     assert runs[batch, tokens, False] / runs[16, 2048, False] == pytest.approx(1.0, rel=0.05)
     assert runs[batch, tokens, True] / runs[16, 2048, False] != pytest.approx(1.0, rel=0.05)
+
+
+FAMILY_TRANSFORMS = [Identity(), Elementwise(), Elementwise(memory_class="hybrid"),
+                     Elementwise(damped=False, memory_class="slow")]
+
+
+def _family_mean(scale: TrainingScale) -> Mono:
+    """The mean gradient of the iso-horizon family: drift K A and diffusion K sigma^2 / B both Theta(1), so A scales as
+    the step noise sigma B^-1/2 times K^-1/2 = (B/D)^1/2."""
+    B, D = Mono.of(batch=1), Mono.of(tokens=1)
+    return scale.token_noise + B * Fraction(-1, 2) + (B - D) * Fraction(1, 2)
+
+
+@pytest.mark.parametrize("transform", FAMILY_TRANSFORMS, ids=str)
+def test_a_fixed_force_has_no_iso_horizon_family_on_every_memory_class(transform):
+    """Fuzzer A3: at a fixed mean force A the SGD optimum is eta* ~ A Delta / (K A^2 + sigma^2 / B), which is no
+    horizon-matched monomial; slow and hybrid memory returned one (K^-1/2, B^1/2 for SGD) instead of refusing."""
+    fixed = ranged()
+    assert fixed.mean_gradient != _family_mean(fixed)
+    result = schedule(transform, fixed)
+    assert result.lr == Undetermined(NO_ISO_HORIZON_FAMILY)
+    family = TrainingScale(_family_mean(fixed), axis_ranges=fixed.axis_ranges, mean_noise_ratio=0.5)
+    assert not isinstance(schedule(transform, family).lr, Undetermined)
+
+
+@pytest.mark.parametrize("transform", [Identity(), Elementwise()], ids=str)
+def test_one_step_at_fixed_force_is_refused(transform):
+    """p11 Thm 5.1 (fuzzer case "p11 one step"): one step at fixed A gives eta* ~ B^((d+1)/2), a loss optimum off the
+    iso-horizon family (K = 1 fixed); the engine gave B^1/2 (SGD) and B^0 (Adam)."""
+    one_step = TrainingScale(Mono(), axis_ranges=(("batch", 1, 8), ("tokens", 1, 8)), mean_noise_ratio=0.05)
+    assert one_step.mean_gradient != _family_mean(one_step)
+    assert schedule(transform, one_step).lr == Undetermined(NO_ISO_HORIZON_FAMILY)
+
+
+@pytest.mark.parametrize("transform", [Dual(kind="sign"), Orthogonal()], ids=str)
+def test_a_slow_declaration_over_a_fixed_executed_filter_is_refused(transform):
+    """M9: a rule-data override declaring slow memory while the step executes its fixed momentum (a tail at a constant
+    0.95) has a first-moment memory that does not move with the slow clock B/D."""
+    declared = transform_rule_data(transform, memory_class="slow")
+    result = schedule(declared, TrainingScale.weak_force())
+    assert isinstance(result.lr, Undetermined)
+    assert "has memory clock 1, not the declared slow first-moment clock B D^-1" in result.lr.reason
+    executed = replace(transform, memory_class="slow")      # the slow constructor executes beta1
+    assert not isinstance(schedule(executed, TrainingScale.weak_force()).lr, Undetermined)
+
+
+def test_slow_lion_memory_follows_its_beta2_clock():
+    """M9: slow Lion's sign argument decays at beta2, so its memory is the second clock's; it derives when that equals
+    the first clock (the default) and is refused when a declared clock pair splits them."""
+    lion = Elementwise(damped=False, memory_class="slow")
+    assert [r for _, r in lion.momentum_filter((0.99, 0.999)).tails] == [0.999]
+    H = Mono.of(batch=1, tokens=-1)
+    assert schedule(lion, TrainingScale.weak_force()).lr == H      # lr = horizon - response, response degree 0
+    split = transform_rule_data(lion, memory_clocks=MemoryClocks(H, H * 2))
+    declared = replace(TrainingScale.weak_force(), stationary_mean_response=Mono(), integrated_covariance=Mono())
+    result = schedule(split, declared)
+    assert isinstance(result.lr, Undetermined)
+    assert "has memory clock B^2 D^-2, not the declared slow first-moment clock B D^-1" in result.lr.reason
+
+
+def test_weak_force_states_the_family_at_the_parameter_exposure():
+    """An expert seeing D E tokens is on its iso-horizon family only when A ~ (D E)^-1/2: the global-D convention
+    is refused at a moving exposure, the exposure's weak force derives."""
+    exposure = Exposure(Mono.of(experts=-1), Fraction(1, 4))
+    scale = TrainingScale.weak_force("experts", exposure=exposure)
+    assert scale.mean_gradient == _family_mean(scale) + exposure.scale * Fraction(-1, 2)
+    assert schedule(Elementwise(), TrainingScale.weak_force("experts"), exposure=exposure).lr == Undetermined(
+        NO_ISO_HORIZON_FAMILY)
+    assert not isinstance(schedule(Elementwise(), scale, exposure=exposure).lr, Undetermined)

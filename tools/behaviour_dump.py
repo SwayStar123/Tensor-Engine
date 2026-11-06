@@ -106,7 +106,7 @@ def derivation() -> str:
                   "graft": Grafted(Elementwise(), Elementwise())}
     for n, t in transforms.items():
         buf.append(f"calc {n}: entry={t.entry(g, fi, fo)} eps={t.eps(g, fi, fo)} struct={t.structure}")
-    schedule_scale = TrainingScale(Mono.of(tokens=-1), axis_ranges=(("batch", 16, 64),
+    schedule_scale = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64),
                                                                     ("tokens", 4096, 16384)),
                                    mean_noise_ratio=1)
     for label, transform in transforms.items():

@@ -121,7 +121,8 @@ SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
 
 SDE_FIXED_MATCHING = Claim(
     name="sde_fixed_matching",
-    used_by="sde.schedule (the fixed-memory matching condition 2 m - Gamma = h)",
+    used_by=("sde.schedule (the fixed-memory matching condition 2 m - Gamma = h, and on slow and hybrid memory the "
+             "iso-horizon family's: the mean gradient and its per-step covariance)"),
     statement=("Algebra of the stated fixed-memory matching condition compares twice the "
                "stationary mean-response exponent minus the integrated-covariance exponent equals the "
                "horizon exponent h. Exponent reading computes its left side."),
