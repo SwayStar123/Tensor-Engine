@@ -1952,13 +1952,14 @@ def test_detached_parameter_use_does_not_reach_the_designated_loss():
     assert "gain" not in derivation.params
 
 
-def _live_rules_unchanged_by_dead_branch(live, reference, dead):
+def _live_derivation_unchanged_by_dead_branch(live, reference, dead):
     assert {f"parameter {name} does not affect the loss" for name in dead} <= set(live.issues)
-    assert set(live.params) == set(reference.params)
     assert not dead & set(live.params)
-    for name, result in reference.params.items():
-        assert (live.params[name].sigma, live.params[name].mu, live.params[name].grad) == (
-            result.sigma, result.mu, result.grad)
+    assert {name: (r.sigma, r.mu, r.grad) for name, r in live.params.items()} == {
+        name: (r.sigma, r.mu, r.grad) for name, r in reference.params.items()}
+    for field in ("scales", "forward", "delta", "attained_delta"):
+        assert getattr(live, field) == getattr(reference, field), field
+    assert live.stated == reference.stated
 
 
 def test_dead_graph_branch_ending_in_a_norm_leaves_the_live_rules_unchanged():
@@ -1971,7 +1972,22 @@ def test_dead_graph_branch_ending_in_a_norm_leaves_the_live_rules_unchanged():
         g.loss(g.linear(g.linear(x, n, "W_in"), d_out, "W_out"))
         return derive(g)
 
-    _live_rules_unchanged_by_dead_branch(build(True), build(False), {"W_dead", "ln_dead"})
+    _live_derivation_unchanged_by_dead_branch(build(True), build(False), {"W_dead", "ln_dead"})
+
+
+def test_dead_branch_with_products_and_norms_adds_no_statements_to_a_live_trunk():
+    def build(dead):
+        g = Graph()
+        d_in, d = g.dim("in"), g.dim("d", width=1)
+        h = g.linear(g.input("x", d_in, encoding="dense"), d, "embed")
+        trunk = g.add(g.linear(h, d, "a"), g.act(g.linear(h, d, "b"), "gelu", name="g"), "trunk")
+        if dead:
+            n = g.norm(h, "ln")
+            g.norm(g.mul(g.linear(n, d, "d"), h, "prod"), "ln2")
+        g.loss(g.linear(trunk, g.dim("out"), "W_out"))
+        return derive(g)
+
+    _live_derivation_unchanged_by_dead_branch(build(True), build(False), {"d", "ln", "ln2"})
 
 
 def test_dead_traced_head_ending_in_a_norm_leaves_the_live_rules_unchanged():
@@ -1993,7 +2009,7 @@ def test_dead_traced_head_ending_in_a_norm_leaves_the_live_rules_unchanged():
         return derive(trace(lambda width: Head(width, dead), lambda m: (torch.randn(2, 8),), (16, 32),
                             {"x": "BF"}).graph)
 
-    _live_rules_unchanged_by_dead_branch(derived(True), derived(False), {"aux.weight", "norm.weight"})
+    _live_derivation_unchanged_by_dead_branch(derived(True), derived(False), {"aux.weight", "norm.weight"})
 
 
 def test_graph_model_executes_parameter_map_chains_after_perturbation():
