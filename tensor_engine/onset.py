@@ -180,12 +180,16 @@ def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None, d
     for op in reversed(graph.ops):
         out = frozenset.intersection(*uses[op.output.name]) if uses[op.output.name] else frozenset()
         kinds_of[op.output.name] = out
-        operands = (of(op).derived_invariance(op, out, [copies.get(t.name, frozenset()) for t in op.inputs])
-                    if op.output.name not in dominated else [passes(out)] * (len(op.inputs) + (op.param is not None)))
+        operands, own = (
+            [of(op).derived_invariance(op, o, [copies.get(t.name, frozenset()) for t in op.inputs])
+             if op.output.name not in dominated else [passes(o)] * (len(op.inputs) + (op.param is not None))
+             for o in (out, frozenset())])
         stated = of(op).rescaling(op).stated
         slots = [*range(len(op.inputs)), *([PARAM] if op.param is not None else [])]
-        reads = [{**relies[op.output.name], **dict.fromkeys(stated.get(slot, ()) if kinds - passes(out) else ())}
-                 for slot, kinds in zip(slots, operands)]
+        # a slot inherits the output's reliance where the output's invariance changed what the op derived for it
+        reads = [{**(relies[op.output.name] if kinds != base else {}),
+                  **dict.fromkeys(stated.get(slot, ()) if kinds - passes(out) else ())}
+                 for slot, kinds, base in zip(slots, operands, own)]
         for t, kinds, read in zip(op.inputs, operands, reads):
             uses[t.name].append(kinds)
             relies[t.name] |= read

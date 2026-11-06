@@ -668,6 +668,30 @@ def test_every_builder_is_called_by_some_graph():
     assert UNCALLED_BUILDERS == {"grouped.grouped_conv"}
 
 
+def _literal_members() -> list[tuple[str, str]]:
+    """(configuration prefix, variant label, whether it is the as-built value) for every `Literal` member each builder argument can take."""
+    cases = primitives.conformance_cases()
+    found = []
+    for kind in sorted(primitives.PRIMITIVES):
+        makers = ([cases[kind].graph] if kind in cases else []) + GRAPHS
+        for builder in primitives.PRIMITIVES[kind].builders:
+            args = next((a for m in makers if (a := _first_call(m, builder)) is not None), None)
+            for name, value in (args or {}).items():
+                for part in _annotation(builder, name):
+                    if typing.get_origin(part) is typing.Literal:
+                        found += [(f"{kind}.{builder}", f"{name}={v}", v == value) for v in typing.get_args(part)]
+    return found
+
+
+@pytest.mark.parametrize("prefix,label,as_built", _literal_members())
+def test_every_literal_member_of_a_builder_argument_builds(prefix, label, as_built):
+    """A new `Literal` value needing a companion argument (`COMPANIONS`) fails here instead of going untested."""
+    if as_built:
+        assert f"{prefix}[as built]" in CONFIGURATIONS
+        return
+    CONFIGURATIONS[f"{prefix}[{label}]"]()
+
+
 @pytest.mark.parametrize("name", sorted(CONFIGURATIONS))
 def test_every_configuration_with_a_downstream_divisor_derives(name):
     """No builder configuration is refused for an unclassified forward term (fuzz A4: hardswish / relu6 /

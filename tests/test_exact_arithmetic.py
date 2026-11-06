@@ -240,7 +240,7 @@ def test_shuffled_reduction_and_stochastic_rounding_break_copies_at_unit_roundof
 
 # ----- the stated assumptions ---------------------------------------------------------------------------------------
 
-def _attention(rotated: bool) -> Graph:
+def _attention(rotated: bool, norm_after: bool = False) -> Graph:
     """One attention layer with a key bias, optionally rotated (rope) after it, which removes the shift invariance."""
     g = Graph()
     vocab, d, heads, hd = g.dim("vocab"), g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim")
@@ -250,8 +250,18 @@ def _attention(rotated: bool) -> Graph:
     k = g.rope(k, "rope", over=k.dims[-1]) if rotated else k
     o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None, free_axes=("width",)), "probs"),
                  g.linear(h, (heads, hd), "W_v"), "att")
-    g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "unembed"))
+    merged = g.reshape(o, (d,), "merge")
+    g.loss(g.linear(g.norm(merged, "post_norm") if norm_after else merged, vocab, "unembed"))
     return g
+
+
+def test_a_key_bias_relies_on_its_own_invariance_not_on_a_norm_after_the_softmax():
+    """The key bias is invariant through the softmax's key shift; a norm downstream of the attention (whose own eps
+    dominance a gain before it would rest on) is not part of the path that produced that invariance."""
+    from tensor_engine.onset import invariant_reliance
+    assert invariant_reliance(_attention(rotated=False, norm_after=True)) == {"b_k": ()}
+    d = derive_for(_attention(rotated=False, norm_after=True), ADAM)
+    assert parameterize(d, ADAM)["b_k"].assumes == (LOSS_INVARIANT_PARAMETER,)
 
 
 def test_exact_arithmetic_is_stated_exactly_where_a_result_rests_on_it():

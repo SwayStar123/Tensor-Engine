@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from collections import Counter
 import math
-
 from typing import Literal, get_args
+
 from .. import lineage, provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..exponents import ONE

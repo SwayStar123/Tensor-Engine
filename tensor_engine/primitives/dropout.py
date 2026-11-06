@@ -19,8 +19,8 @@ from __future__ import annotations
 
 import functools
 import math
-
 from typing import Literal, get_args
+
 from .. import rulelang, rules
 from ..assumptions import Stated
 from ..capture import averaged

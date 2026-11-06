@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
-
 from typing import Literal, get_args
+
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, SHARED_BATCH_MEAN, Coherence, Stated
 from ..capture import Law

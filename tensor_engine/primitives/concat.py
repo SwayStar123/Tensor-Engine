@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from fractions import Fraction
+from typing import Literal, get_args
 
 import numpy as np
 
-from typing import Literal, get_args
 from .. import lineage, provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale
 from ..capture import join_scaled, leading_indices
