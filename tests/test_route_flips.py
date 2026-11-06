@@ -1,0 +1,130 @@
+"""Selection flips in top-k routing (`experiments/route_flips.py`, through the public API) against the engine's
+derivation and p22 (unverified): a step's routed change is H (selection held) + J (flips), with the flip fraction
+p ~ r / G (beta = 1, Gaussian logits) and ||J|| ~ sqrt(p) x contrast.
+
+Expected exponents come from the derivation (`derive_for` along width, `route_flips.scheduled` along tokens under the
+engine's batch / duration schedule); a slope passes when its 95% seed interval (the null at the operating point) widened
+by the finite-size allowance `validate.SMALL_SIZES` holds the prediction and, where a competing prediction exists, the
+whole interval lies on the prediction's side of their midpoint."""
+from __future__ import annotations
+
+import functools
+
+import numpy as np
+import pytest
+
+from experiments import route_flips
+from tensor_engine.onset import invariant_params
+from tensor_engine.validate import SMALL_SIZES
+
+pytestmark = pytest.mark.slow
+
+SEEDS = 5
+FIT = route_flips.TOKEN_RATIOS[2:]      # the small-step end, r / G <= 0.13 (the local slopes settle there)
+ROUTER = "router.weight"                # the router's use: its output is the logits
+
+
+@functools.cache
+def duration():
+    return route_flips.duration_case(SEEDS, ratios=FIT)
+
+
+@functools.cache
+def width(top: int):
+    return route_flips.width_case(SEEDS, top=top)
+
+
+def _along(m, axis: str) -> float:
+    return float(m.get(axis))
+
+
+def _check(sizes, values, expected: float, competitor: float | None = None):
+    mean, low, high = route_flips.slope(sizes, values)
+    where = f"slope {mean:+.3f} [{low:+.3f}, {high:+.3f}], expected {expected:+.3f}"
+    assert low - SMALL_SIZES <= expected <= high + SMALL_SIZES, where
+    if competitor is not None:
+        middle = (expected + competitor) / 2
+        assert (high < middle) if expected < competitor else (low > middle), f"{where}, competitor {competitor:+.3f}"
+
+
+def _duration_exponents():
+    """(r, G, the routed change) along tokens, as the engine derives them."""
+    (forward, delta), _ = duration()
+    return _along(delta[ROUTER], "tokens"), _along(forward[ROUTER], "tokens"), _along(delta["route"], "tokens")
+
+
+def test_the_schedule_shrinks_the_score_step_over_a_fixed_gap():
+    r, gap, _ = _duration_exponents()
+    assert r < gap == 0
+    table = duration()[1]
+    _check(FIT, table["score_step"], r)
+    _check(FIT, table["gap"], gap)
+
+
+def test_the_held_part_follows_the_engines_change():
+    r, gap, routed = _duration_exponents()
+    _check(FIT, duration()[1]["held"], routed, competitor=(r - gap) / 2)
+
+
+def test_flips_follow_p22_along_duration():
+    r, gap, routed = _duration_exponents()
+    table = duration()[1]
+    _check(FIT, table["flip_fraction"], r - gap)
+    _check(FIT, table["flips"], (r - gap) / 2, competitor=routed)
+
+
+@pytest.mark.xfail(strict=True, reason="route.FIXED_SELECTION: the route's change counts the held part only, so along "
+                   "a vanishing score step over a fixed gap it reads the step's exponent; the flips give half of it "
+                   "(p22). Fixed when the route's delta rule adds the flips' part J")
+def test_routed_change_follows_the_engine_along_duration():
+    r, gap, routed = _duration_exponents()
+    _check(FIT, duration()[1]["delta"], routed, competitor=(r - gap) / 2)
+
+
+def test_width_rules_set_the_gap_the_step_and_the_routed_change():
+    """The engine's router (init n^-1, a Theta(1) logit step): G ~ n^-1/2 against a Theta(1) step, so p grows toward
+    saturation (between 0 and the exponent of r / G, p22) instead of vanishing, and the routed change keeps the
+    engine's exponent."""
+    derivation, table = width(2)
+    r, gap = _along(derivation.delta[ROUTER], "width"), _along(derivation.forward[ROUTER], "width")
+    _check(route_flips.WIDTHS, table["gap"], gap)
+    _check(route_flips.WIDTHS, table["score_step"], r)
+    _check(route_flips.WIDTHS, table["delta"], _along(derivation.delta["route"], "width"))
+    mean, low, high = route_flips.slope(route_flips.WIDTHS, table["flip_fraction"])
+    assert low <= r - gap and high >= 0 and 0 <= mean <= r - gap, (mean, low, high)
+
+
+@pytest.mark.parametrize("case", ["duration", "width"])
+def test_flip_fraction_is_linear_in_the_step_over_the_gap(case):
+    """p ~ (r / G)^beta with beta = 1 for Gaussian logits (p22): the slope of p against that of r / G, per seed,
+    nearer 1 than the alternatives 1/2 and 2 (inside their midpoints) at every seed."""
+    sizes, table = (FIT, duration()[1]) if case == "duration" else (route_flips.WIDTHS, width(2)[1])
+    ratio = table["score_step"] / table["gap"]
+    x = np.log(np.asarray(sizes, float))
+    beta = [np.polyfit(x, np.log(p), 1)[0] / np.polyfit(x, np.log(q), 1)[0]
+            for p, q in zip(table["flip_fraction"], ratio)]
+    assert 0.75 < min(beta) and max(beta) < 1.5, beta
+
+
+def test_normalised_top1_router_is_loss_invariant_with_zero_gradient():
+    traced, _, _ = route_flips.traced_rules(1)
+    assert ROUTER in invariant_params(traced.graph)
+    gradients = route_flips.router_gradients()
+    assert gradients[2] > 1e-6 and gradients[1] < 1e-12 * gradients[2], gradients
+
+
+@pytest.mark.xfail(strict=True, reason="the derivation steps a loss-invariant router (onset.invariant_params): its own "
+                   "update gives the logits a Theta(1) change, while executed its gradient is 0 and the logits move "
+                   "only through the input (the init's CLT action, n^-1/2). Fixed when the derivation gives an "
+                   "invariant parameter no own change")
+def test_top1_router_logits_change_as_derived():
+    derivation, table = width(1)
+    router = next(op for op in derivation.graph.ops if op.param is not None and op.param.name == ROUTER)
+    source = router.inputs[0].name
+    through_input = _along(derivation.forward[ROUTER] + derivation.delta[source] - derivation.forward[source], "width")
+    _check(route_flips.WIDTHS, table["score_step"], _along(derivation.delta[ROUTER], "width"), competitor=through_input)
+
+
+def test_top1_routed_change_keeps_the_engines_exponent():
+    derivation, table = width(1)
+    _check(route_flips.WIDTHS, table["delta"], _along(derivation.delta["route"], "width"))
