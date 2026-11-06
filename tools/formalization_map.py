@@ -526,6 +526,7 @@ RESEARCH_AREA_REASONS = {
     "VardimPoincare": "Gaussian Poincare and Lipschitz moment research for the pseudo-Lipschitz VarDim theorem, not a shipped rule",
     "VardimUniform": "research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem, not a shipped rule",
     "VardimPL": "research infrastructure for the pseudo-Lipschitz VarDim master theorem (round D), not a shipped rule",
+    "Readouts": "aligned-readout exponent, executed Adam eps damping and readout transfer lemmas; read by assumption prose, not a rule",
     "Vardim": "variable-dimension limit research validating the TP calculator, not a shipped rule",
     "AdamBatch": "Adam batch-limit research, not a shipped rule",
     "AdamRelu": "Adam/ReLU limit research, not a shipped rule",

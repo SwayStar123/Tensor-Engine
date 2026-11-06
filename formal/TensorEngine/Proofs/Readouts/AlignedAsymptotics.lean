@@ -4,7 +4,7 @@ import Mathlib.MeasureTheory.Function.ConvergenceInMeasure
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
 /-!
-# Which reader-update exponent moves a readout by Θ(1) (p20 Lemma 6.1, asymptotics)
+# Which reader-update exponent moves a readout by Θ(1)
 
 A reader update `Δu = d^{-a} v` changes the readout `d^{-1/2} Δuᵀ x` by exactly `d^{1/2-a} Q_d`
 (`aligned_readout_identity`), `Q_d = (1/d) vᵀx` the empirical alignment. With `Q_d` tight the change

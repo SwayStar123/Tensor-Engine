@@ -3,7 +3,7 @@ import Mathlib.Topology.Algebra.Order.LiminfLimsup
 import Mathlib.Analysis.ODE.DiscreteGronwall
 
 /-!
-# Width transfer of the expected loss and of near-optimal hyperparameters (p20 Theorem 7.1, Lemma 9.3)
+# Width transfer of the expected loss and of near-optimal hyperparameters
 
 Bounded-Lipschitz closeness of two loss laws plus a uniform `p`-th moment bound gives closeness of the
 means (clip at `±M`); a uniformly close objective transfers approximate minimisers; and a causal chain
@@ -35,7 +35,7 @@ theorem approximate_minimizer_transfer {H : Type*} [Nonempty H]
     linarith
   linarith
 
-/-- (7.5): if every `1`-bounded `1`-Lipschitz test separates the laws of `X` and `Y` by at most `δ` and
+/-- If every `1`-bounded `1`-Lipschitz test separates the laws of `X` and `Y` by at most `δ` and
 both have `p`-th absolute moment at most `C` (`p > 1`), their means differ by at most
 `M δ + 2 C M^{1-p}` for every `M ≥ 1`. -/
 theorem mean_diff_le_of_bl {Ω Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpace Ω']
@@ -203,7 +203,7 @@ private lemma causalPrefix_succ {R : ℕ} (T : Fin R → (Fin R → ℝ) → ℝ
     causalPrefix T (n + 1) = Function.update (causalPrefix T n) ⟨n, hn⟩ (T ⟨n, hn⟩ (causalPrefix T n)) := by
   simp [causalPrefix, List.take_add_one, List.getElem_finRange, hn, List.foldl_append]
 
-/-- Lemma 9.3 (9.4): if each limit stage is `L r`-Lipschitz in the earlier readouts (sum norm) and each
+/-- If each limit stage is `L r`-Lipschitz in the earlier readouts (sum norm) and each
 finite stage is within `α r` of its limit everywhere, the executed readouts differ in sum norm by at
 most `Σ_k α_k Π_{j > k} (1 + L_j)`. -/
 theorem causalRun_sum_dist_le {R : ℕ} (T T' : Fin R → (Fin R → ℝ) → ℝ) (L α : Fin R → ℝ)

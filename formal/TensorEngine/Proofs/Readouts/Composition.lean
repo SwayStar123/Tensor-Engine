@@ -8,12 +8,12 @@ import Mathlib.Topology.CompactOpen
 /-!
 # Functional random-readout composition
 
-This file proves the deterministic continuous-mapping core of Theorem 3.1.  Its probabilistic
+This file proves the deterministic continuous-mapping core of the composition theorem.  Its probabilistic
 consequences are proved in `CompositionProb`.
 
 The state `V` contains all readouts already produced.  Thus stage `r` can only inspect the state
 handed to it by stages `< r`; `causalExecution` makes that ordering explicit.  Taking
-`V = Fin R → ℝ` and having stage `r` replace coordinate `r` gives the encoding in Theorem 3.1.
+`V = Fin R → ℝ` and having stage `r` replace coordinate `r` gives the encoding of scalar readouts.
 -/
 
 namespace TensorEngine.Readouts
