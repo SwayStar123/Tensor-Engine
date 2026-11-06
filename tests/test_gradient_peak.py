@@ -77,7 +77,8 @@ def test_an_sgd_lr_above_the_init_gradient_states_the_training_reading():
     which sizes it), the plain MLP and Adam's normalised step do not."""
     d = derive_for(gated_mix(), SGD)
     gate = d.params["W_gate"]
-    assert width(gate.grad) - width(gate.grad_init) == 0.5
+    # the derived CLT / LLN gap: the init-scale sum is m^-1/2 below the aligned one, so training exceeds init
+    assert width(gate.grad) - width(gate.grad_init) == 0.5 and not gate.grad.le(gate.grad_init)
     sgd = parameterize(d, SGD, GAUGE)
     assert TRAINING_GRADIENT_LR in sgd["W_gate"].assumes and TRAINING_GRADIENT_LR not in sgd["W_out"].assumes
     assert TRAINING_GRADIENT_LR not in parameterize(derive_for(normalised_projection(), SGD), SGD, GAUGE)["W_r"].assumes

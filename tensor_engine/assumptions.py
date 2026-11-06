@@ -329,10 +329,9 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "reading takes as complete alignment")
 
 TRAINING_GRADIENT_LR = Stated(
-    "sgd lr at the training gradient",
-    "an update linear in the gradient takes its lr from the training-scale gradient, which here exceeds the init-scale "
-    "one (`ParamResult.grad_init`: a sum of terms independent at init, aligned by training): until training aligns "
-    "the sum, the update is below its maximal size by grad_init / grad; gradient_scale=\"init\" sizes it at init")
+    "gradient-linear lr at the training gradient",
+    "an update linear in the gradient is sized by the training-scale gradient, above the init-scale one; "
+    "until training aligns the sum it sits below maximal by grad_init / grad")
 
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
