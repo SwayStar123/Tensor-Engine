@@ -9,7 +9,7 @@ from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION, TRAINED_GAIN_READING,
                            VANISHING_Z_DOT)
 from ..crossover import BaseCount
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, Scale, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import is_lookup_input, member_share, routed_share, use_terms
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
@@ -116,9 +116,8 @@ DELTA = If(And(StrIn(Str("channel"), ("shared", "local")), present_(Var("support
                                  If(SHARED, NOTHING, Ref("random")),
                                  Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
                              init=(1,), grown=(2,), decorrelates=True)))))
-# a fused multiplier scales this use's gradient contribution; a lookup row's mean-loss gradient reads only the uses
-# holding its id, a share of them (`row_share`)
-PARAM_ACTIVATION = If(Flag("selects"), Sum(X, K, Var("row_share")), Sum(X, K))
+# a fused multiplier scales this use's gradient contribution; a lookup row's by its `read_share` of the uses
+PARAM_ACTIVATION = If(Flag("selects"), Sum(X, K, Var("read_share")), Sum(X, K))
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads: `FAN_IN`, `FAN_OUT`."""
@@ -189,11 +188,12 @@ class Linear(Primitive):
         update = () if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
             semantics.condition(READS_M, op))
+        rows = _encoding(op).row_stated if _selects(op) else ()       # the gradient's `read_share`
         if provenance.zero_at_init(op.param):
-            return self.assumes + update
+            return self.assumes + update + rows
         coherent = assumptions is not None and rules.init_coherent(op, assumptions)
         forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
-        return self.assumes + forward + update
+        return self.assumes + forward + update + rows
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod
@@ -580,20 +580,27 @@ def _product(op, model, x, layer: int, name: str):
     return node
 
 
-def row_share(op) -> Mono | None:
-    """The share of an example's uses that hold one id of a lookup's input, its encoding's law
-    (`torch_ops.Encoding.row_share`: a position index once per sequence, a token id 1 / size of them under
-    `UNIFORM_IDS`); None for an input that is not a lookup."""
+def _encoding(op):
+    from ..torch_ops import ENCODINGS
+    return ENCODINGS[op.inputs[0].encoding]
+
+
+def read_share(op) -> Scale | None:
+    """The mean-loss gradient of a lookup row read in a step over one use's: the share of an example's uses holding
+    its id (`torch_ops.Encoding.row_share`), at least the one use reading it, max(1 / size, 1 / uses) for a token id
+    (`UNIFORM_IDS`; an envelope where the two grow along different axes) and 1 / uses for a position index; None for
+    an input that is not a lookup."""
     if not _selects(op):
         return None
-    from ..torch_ops import ENCODINGS
-    x = op.inputs[0]
-    return ENCODINGS[x.encoding].row_share(x.size, sequence_uses(op))
+    uses = sequence_uses(op)
+    return mono_max([_encoding(op).row_share(op.inputs[0].size, uses), -uses])
 
 
 def _row_gradient(op, d) -> Accumulation:
     """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
-    holding t (the other positions add exact zeros): `weight_gradient` over their `row_share`."""
-    from ..torch_ops import ENCODINGS
-    s = weight_gradient(op, d, semantics.quantity(POSITIONS, op), row_share(op))
-    return replace(s, what="row gradient", assumes=s.assumes + ENCODINGS[op.inputs[0].encoding].row_stated)
+    holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses one id
+    holds (`torch_ops.Encoding.row_share`)."""
+    encoding = _encoding(op)
+    s = weight_gradient(op, d, semantics.quantity(POSITIONS, op),
+                        encoding.row_share(op.inputs[0].size, sequence_uses(op)))
+    return replace(s, what="row gradient", assumes=s.assumes + encoding.row_stated)

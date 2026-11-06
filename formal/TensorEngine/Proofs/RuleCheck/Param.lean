@@ -17,13 +17,14 @@ open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- A matrix weight's gradient: dW_ij = k g_i x_j, so its mean square is ≤ K qg qx kk. A lookup's row (`selects`) is read
-    by a share qs of the uses the mean loss averages over (`linear.row_share`): ≤ K qg qx kk qs. -/
+/-- A matrix weight's gradient: dW_ij = k g_i x_j, so its mean square is ≤ K qg qx kk. For a lookup (`selects`) the
+    rule adds the row's share of the uses (`readShare`, `linear.read_share`); the share law itself (a read row's
+    mean-loss gradient is that share of one use's) is the hypothesis `hid`, not proved here. -/
 theorem param_activation_linear_sound (op : OpInfo) (hk : op.kind = "linear" ∨ op.kind = "grouped")
     (a : Assumptions) (x k g : Exp)
     (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects) (h : (paramActivation op (x :: xr) a k).run s = .ok (m, s'))
     (q qg qx kk qs : ℝ → ℝ) (hg : Upper A r qg g) (hx : Upper A r qx x) (hkk : Upper A r kk k)
-    (hs : ∀ sh, op.rowShare = some sh → Upper A r qs sh) (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk ∧ Nonneg qs) (K : ℝ)
+    (hs : ∀ sh, op.readShare = some sh → Upper A r qs sh) (h0 : Nonneg qg ∧ Nonneg qx ∧ Nonneg kk ∧ Nonneg qs) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * (qg N * qx N * kk N * if op.selects then qs N else 1)) :
     Upper A r q (g.add m) := by
   have hu := upper_mul (upper_mul hg hx h0.1 h0.2.1) hkk (nonneg_mul h0.1 h0.2.1) h0.2.2.1
@@ -34,7 +35,7 @@ theorem param_activation_linear_sound (op : OpInfo) (hk : op.kind = "linear" ∨
     all_goals obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     all_goals exact upper_of_val_eq (upper_of_single hu K hid hn) (by simp; ring)
   · simp only [hsel, if_true] at hid
-    cases hrs : op.rowShare with
+    cases hrs : op.readShare with
     | none =>      -- no row share: the rule errors
       rcases hk with hk | hk <;> simp [paramActivation, hk, nth, hsel, hrs, need, holds, Env.flag, Env.var, oneTerm] at h
       all_goals cases h
