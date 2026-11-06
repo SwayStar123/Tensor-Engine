@@ -485,3 +485,16 @@ exact per-mode mean/variance recursion, not a fitted engine rule, with bounded m
 optimization at two truncations. Measured interval slopes over four durations (D = 256..2048): exposure $+0.103$
 ($\alpha<\beta$), $-0.009$ ($\alpha=\beta$), $-0.062$ ($\alpha>\beta$); fixed-$\eta$ horizon $-0.5274$ (D = 2048..16384),
 in agreement with $-0.527$. No conclusion about the claimed asymptotics follows.
+
+## Open work (from todo P1.7)
+
+### P1.7 Duration exponent gamma
+Finding 2026-10-02 (done.md "P1.7 γ measured"): the tuned cosine-to-0 peak lr per horizon falls as T^-γ with γ ≈ 0.36
+(width 128, T = 1k-16k, 2 seeds) against the engine's fixed-horizon ½. Open:
+- rerun as a fixed-horizon sweep with more seeds and widths, and explain the gap;
+- candidate explanations (external, unverified; formulas in the "Duration exponent (P1.7)" bullet above): the
+  residual-weighted spectrum exponent q with the schedule endpoint (cosine: γ = (3q − 2)/(3q + 1), 0.36 at q ≈ 1.23), a
+  decaying signal-to-noise profile, or a horizon-long β2 with a fast β1 (γ = 1 − ν/2); measure q and check whether β
+  was held fixed in the tuned runs; test the schedule endpoint and the per-beta clocks;
+- decide whether `sde` reports the duration exponent as undetermined / a measured structural input (also in the
+  fixed-horizon rule lr ~ sqrt(B) D^-gamma); γ is also a probe-measured input (todo P2.12, `probe_inputs.md`).

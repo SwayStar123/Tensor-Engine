@@ -1193,6 +1193,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   assumptions. Per-entry assumption provenance remains open.
   No exponent is undetermined; base constants are undetermined by construction, as stated once in the schema docs.
 
+- **Weight-decay equilibrium under momentum; attributions (2026-10-06, separate session; findings).** Claim part (d),
+  the correlation factor K, the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2.
 - **PR #4 review fixes (2026-10-06, four rounds).** Tied parameters shared in the TP limit; `step_constants` rejects depth ties
   and output-scaled metadata ops (softmax attention under the unit gauge) with explicit errors, keeps correlations at any size and
   reports input-law overrides; fading dropout and dropout on attention probabilities in training raise (eval forwards the notes);

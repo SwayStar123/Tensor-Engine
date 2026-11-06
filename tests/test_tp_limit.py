@@ -554,6 +554,29 @@ def test_rows_read_from_the_transient_orders_name_their_assumption():
     assert all(TRANSIENT_PROPAGATION.name not in r.note for r in _verdicts(mlp(depth=3, act="tanh"), SGD, MLP_BASE))
 
 
+@pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
+def test_step_one_changes_follow_the_limit_where_only_the_scores_backward_aligns_them(opt):
+    """At step 1 the change of q reaching the scores is mostly the input's change through W_q's init (Theta(1), CLT
+    against k); only the part built through the scores' own backward is aligned with k, and that backward is still at
+    its init scale. `onset.orders` predicts every step-1 change of a one-layer transformer at the limit's order,
+    including the scores' transient deficit, which closes at step 2."""
+    from tensor_engine.model_zoo.models import transformer
+    from tensor_engine.onset import orders
+    from tensor_engine.tp.compare import scalar_exp
+
+    g = transformer(n_layers=1)
+    d = derive_for(g, opt, init_independent_of=("depth",))
+    tokens, targets = _tf_data()
+    rows = compare(g, d, parameterize(d, opt), opt, {**TF_BASE, "ctx": 4}, tokens, targets, 1,
+                   base_lr=0.5 if opt is SGD else 0.02, base_eps=BASE_EPS, virtual=32, sample=128)
+    ahead = orders(d, opt)
+    step_one = {r.name: r for r in rows if r.quantity == "delta" and r.step == 1}
+    assert {name: scalar_exp(ahead.at("delta", name, 1)) for name in step_one} == {
+        name: r.tp for name, r in step_one.items()}
+    deficits = {name for name, r in step_one.items() if r.tp != r.engine}
+    assert "scores0" in deficits and all(ahead.first("delta", name) == 2 for name in deficits)
+
+
 def _tf_data():
     gen = torch.Generator().manual_seed(0)
     return torch.randint(0, 16, (2, 4), generator=gen), torch.randint(0, 16, (2, 4), generator=gen)
@@ -628,34 +651,35 @@ def test_limit_muon_spectrum_against_the_declared_structure(rank, monkeypatch):
     """At a fixed batch (B P = 4 outer products per step) the hidden matrix orthogonalises its whole momentum history,
     t B P terms (its algebraic rank bound), at every width. Each option's counted rank min(R, fan_in, fan_out) is fixed
     except "full"'s n for the hidden matrix: there `Structure.FLAT` fails (`flat_failures`: the finite gradient's
-    participation does not grow with r), and the hidden update's entry row disagrees at both steps (engine n^-1/2,
-    limit n^-1, the rank-one entry)."""
-    from tensor_engine.exponents import ONE
+    participation does not grow with r), and `compare` refuses the derivation (`rank_regime_mismatches`: another rank
+    regime than the limit's); the fixed ones compare with no disagreement."""
     opt = MUON if rank == "full" else Chain(Orthogonal(rank=rank), "muon")
     record = record_muon(monkeypatch)
     graph = mlp(depth=2)
-    bad = _bad(_verdicts(graph, opt, MLP_BASE))
+    d = derive_for(graph, opt, init_independent_of=("depth",))
+    rules = parameterize(d, opt)
+    LimitModel(graph, d, rules, opt, MLP_BASE, base_lr=0.02, virtual=64, sample=256).train(TOKENS, TARGETS, 2)
     assert assert_muon_spectra(record, 2)[1] == set()
     hidden = [c for c in record.calls if c.kind == "grown"]
     assert hidden and all(c.terms == c.step * TOKENS.numel() for c in hidden)
-    d = derive_for(graph, opt, init_independent_of=("depth",))
-    rules = parameterize(d, opt)
     for r in (8, 32):
         for seed in range(3):
             finite.finite_trace(graph, d, rules, opt, MLP_BASE, {"width": float(r)}, TOKENS, TARGETS, 2, base_lr=0.02,
                                 seed=seed)
     assert set(flat_failures(record, graph, opt)) == ({("W_h1", 1), ("W_h1", 2)} if rank == "full" else set())
     geometry = param_geometry(graph)
-    expected = set()
+    growing = set()
     for name in ("W_in", "W_h1", "W_out"):
         transform = opt.transform_for(graph.params[name], geometry[name])
-        counted = transform.counted(geometry[name].read_fan_in, geometry[name].fan_out)
-        if counted != ONE:      # the limit's update entry is the rank-one one, 1/sqrt(fan_in fan_out) = n^-1
-            expected |= {("update", name, step, Fraction(-1) + (counted / 2).get("width"), Fraction(-1))
-                         for step in (1, 2)}
-    assert {(r.quantity, r.name, r.step, r.engine, r.tp) for r in bad} == expected
-    assert expected == ({("update", "W_h1", step, Fraction(-1, 2), Fraction(-1)) for step in (1, 2)}
-                        if rank == "full" else set())
+        if transform.counted(geometry[name].read_fan_in, geometry[name].fan_out).get("width") != 0:
+            growing.add(name)
+    assert growing == ({"W_h1"} if rank == "full" else set())
+    if growing:
+        with pytest.raises(NotImplementedError, match="rank regime mismatch") as refused:
+            _verdicts(graph, opt, MLP_BASE)
+        assert all(f"{name}: the derivation reads rank" in str(refused.value) for name in growing)
+    else:
+        assert _bad(_verdicts(graph, opt, MLP_BASE)) == []
 
 
 @pytest.mark.parametrize("seed", range(3))
@@ -686,17 +710,22 @@ def test_momentum_history_breaks_the_per_direction_polar_premise_from_step_two(m
 
 def test_linear_branch_needs_a_diffuse_law_and_overshoots_the_finite_rank_limit():
     """The linear branch is refused where the input law is a frame (one-hot tokens cap the gradient's rank). On a
-    derived diffuse law it derives, but the limit's finite-rank update is polar, so its lr, larger by r^1/2, makes
-    the next layer's input grow like r^1/2 at the first step."""
+    derived diffuse law it derives, at a growing counted rank, which the limit's finite-rank (polar) update does not
+    realise: `compare` refuses it (`rank_regime_mismatches`). Run anyway, its lr, larger by r^1/2, makes the next
+    layer's input grow like r^1/2 at the first step."""
     linear = Chain(Orthogonal(branch="linear"), "muon")
     with pytest.raises(DerivationError, match="'W_h1'.*needs a derived diffuse input law, the graph gives frame"):
         derive_for(mlp(depth=2), linear)
     graph = dense_tanh_mlp()
     d = derive_for(graph, linear, init_independent_of=("depth",))
     x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0))
-    rows = compare(graph, d, parameterize(d, linear), linear, MLP_BASE, torch.zeros(4, 1, dtype=torch.long), TARGETS,
-                   2, base_lr=0.02, virtual=64, sample=256, inputs={"x": x})
-    assert [r.verdict for r in _bad(rows)] == ["LIMIT SATURATES: step 1: act h1 (layer 0): input grows like r^1/2"]
+    tokens, rules = torch.zeros(4, 1, dtype=torch.long), parameterize(d, linear)
+    with pytest.raises(NotImplementedError, match="rank regime mismatch: W_h1: the derivation reads rank full"):
+        compare(graph, d, rules, linear, MLP_BASE, tokens, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
+                inputs={"x": x})
+    trace = LimitModel(graph, d, rules, linear, MLP_BASE, base_lr=0.02, virtual=64, sample=256,
+                       training=False).train(tokens, TARGETS, 2, {"x": x})
+    assert trace.issues[-1] == "step 1: act h1 (layer 0): input grows like r^1/2"
 
 
 def test_newton_schulz_core_runs_both_branches_of_a_flat_spectrum():

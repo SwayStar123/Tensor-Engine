@@ -4,7 +4,7 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-05)
+## Current beliefs (summary; updated 2026-11-06)
 
 SCG (arXiv 2603.21191) agrees with the engine's slow class on lr·wd ∝ 1/steps and fixed wd (at the paper's own fixed-memory point the engine refuses, A10); its momentum clock B·D^-2/3 is a worst-case-bound choice for a fixed problem, the engine's slow B/D a trajectory-matching one; on frozen quadratics the engine's clock is consistent with the measured optimum in its weak-force family (B = 1) and neither is in a fixed problem (≈ B^1/2 K^-1/2 at B = 1, T^0.18 on the paper's BS ∝ T^2/3 ray), with Lion's estimator bias measured ([findings log](findings_log.md#2026-11-05--scgs-batch-rules-against-the-engine-decay-and-lr-powers-agree-the-momentum-clock-does-not)).
 
@@ -19,11 +19,7 @@ bracketed, not derived. The delta rule's v is a q↔v gauge point; its erasure i
 the final norm gain is a placement lint reports; derivations follow a structural op order, and a tie only the
 operand walk ranks is split at its exchange's midpoint, or stated where no rescaling relates the orders. A
 value-mapped parameter keeps its traced constant. BatchNorm's batch rules hold at leading order in B (stated).
-([log](findings_log.md))
-The theory fuzzer (2026-11-04) finds learned position tables' gradients at seq^-1 (engine seq^0), slow-memory lr rules
-returned without an iso-horizon family, and HyperP's unstated full-rank gradient; fixed-memory Lion / Muon batch rules
-remain open ([findings
-log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)).
+(findings log 2026-11-04 'A fused projection's one exponent...', 'The delta rule's readout-like v...', 'A tied head's n^-1...', 'A parameter read through a value map...', 'BatchNorm's batch rules...'; 2026-11-05 'An exchange tie is split at its midpoint...').
 
 Slow-memory SGD (heavy ball) needs lr B^2 D^-3/2: its undamped sum carries a 1/(1 - beta1) = D/B gain. Precision
 effects are exponent crossings of format constants; their sizes need the caller's base values ([findings log](findings_log.md#2026-10-27--low-precision-update-stagnation-follows-the-stall-law)).
@@ -85,25 +81,18 @@ Direct operand reads are classified from attained forward and change alternative
 ([findings_log](findings_log.md#2026-10-23--sinkhorns-copied-stream-cotangent-is-a-contracting-defect-exact-zero-only-at-epsilon-zero); [findings_log](findings_log.md#2026-10-16--mhc-sinkhorn-reads-are-unknown-under-the-copy-deviation-rules)).
 
 A fixed sliding-window attention mask scales by the number of unmasked keys per query, not the stored key extent; fixed
-masks without a derivable visibility law reject. First-step constants read the visible-key matrix (queries x keys) of a
-single-part fixed mask and zero key / value / query positions (add_zero_attn, zero bias_k / bias_v) as constant keys and
-zero rows, on the stated score-row law (`softmax.SCORE_ROWS`): row expectations are exact given its fixed-seed 20000-draw
-moment tables; key-centring is exact for equicorrelated keys only, and rows seeing both constant and correlated keys
-reject (findings 2026-10-29, 2026-10-31). Other masks reject (todo P0.7.6 item 5). Executed, the query and key
-gradients' position covariances are the rows' second moments, not the query-axis loss kernel. The slot null (no score
-classes) fails only the value slots' gradients, 4 x 6's key slot and W_q's RMS (T = 4's key slot: no power): it reads
-every key at the pair-averaged score RMS (sigma sqrt(4/5) at T = 4): the slot read as Gaussian with under-scaled real
-keys. Open (todo P0.10.3; numbers and pins in the log):
-the query side on correlated operands (realised position correlations; the values' shared part is not centred); W_q's
-RMS is low, W_v's falls with T and W_k's is high on correlated operands (1.21, [log](findings_log.md#2026-11-04--square-attention-signal-checks-on-hashed-seeds-w_ks-rms-is-high-on-correlated-operands));
-at T = 16 W_v's and W_q's within-sequence kernels are 15% and 20% off (the 10% budget;
-hidden by the old three-SE term, [log](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds));
-W_q's and W_k's between-sequence parts at a skewed law and W_v's at i.i.d. targets (W_q's a 1/width term; the others,
-predicted zero, 0.46-1.46% of the kernel where pinned as not consistent with zero,
-[log](findings_log.md#2026-11-03--attention-mask-zero-parts-not-consistent-with-zero-w_vs-between-sequence-part-at-iid-targets)); the key
-slot's gradient; plain forward `predict` reads zero positions as Gaussian keys. Every auxiliary first-step statistic inherits
-its tensor's position extent; the loss/query length is not a default for source-axis offset, interpolation,
-normalization, or exact-zero paths.
+masks without a derivable visibility law reject (todo P0.7.6 item 5). First-step constants read the visible-key matrix
+of a single-part fixed mask and zero key / value / query positions as constant keys and zero rows, on the stated score-row
+law (`softmax.SCORE_ROWS`: exact given its fixed-seed 20000-draw moment tables; key-centring exact for equicorrelated keys
+only; rows seeing constant and correlated keys reject). Plain forward `predict` reads zero positions as Gaussian keys.
+Executed, the query and key gradients' position covariances are the rows' second moments, not the query-axis loss kernel.
+Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
+source-axis offset, interpolation, normalization, or exact-zero paths. Open (todo P0.10.3; numbers and pins in the log):
+the query side on correlated operands; W_q's RMS is low, W_v's falls with T and W_k's is high (1.21); T = 16's W_v and
+W_q within-sequence kernels are 15% and 20% off the 10% budget; W_q's, W_k's and W_v's between-sequence parts at a
+skewed law or i.i.d. targets, predicted zero, are 0.46-1.46% of the kernel where pinned as not consistent with zero; the
+key slot's gradient (the slot null, a Gaussian slot among under-scaled real keys, fails only the value slots, 4 x 6's key
+slot and W_q's RMS). (findings log 2026-10-15, 10-29, 10-31, 11-02, 11-03, 11-04 attention-mask entries).
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
@@ -183,14 +172,12 @@ Replica runs report `Trace.fill`, but no bound yet connects it to verdict error
 ([log](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)).
 Axis-dependent op multipliers marked as imposed constrain the maximum over the marked input's forward alternatives.
 Subdominant initialization exponents remain free, while an alternative that raises the maximum rejects. A norm's
-change is min(relative, saturated), solved exactly; a normalised residual with imposed α = ½ derives a
-depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis (one clause along
-the interpolation, init included): measured exact suffix norms do not grow with L on the full L = 256 grid; at init it
-is proved at fixed n with numerical (float64) constants (stream ε = 0; the shipped ε = 1e-12 for every L ≥ 16 at n ≥ 32,
-and at n = 16 with window truncation), width-uniformity up to n^o(1) (ε = 0 and small ε > 0) being asymptotic and
-numerically useless (w = n − 1 at every width evaluated; [log](findings_log.md#2026-10-29--init-transport-is-proved-at-fixed-width-with-numerical-constants-width-uniform-up-to-no1-only-asymptotically)); the trained case is open, its decoupling lemma
-refuted ([log](findings_log.md#2026-10-29--trained-transport-is-open-decoupling-fails-and-relu-flip-sets-leave-a-square-root-coupling)). The first-step movement's fall in L is a finite-depth correction, on a heuristic width-first
-calculation ([log](findings_log.md#2026-10-29--alpha-half-drift-is-a-finite-depth-correction-its-lr-non-linearity-is-a-lr-kink-and-a-chord-heuristic)).
+change is min(relative, saturated), solved exactly. A normalised residual with imposed α = ½ derives a
+depth-independent step (lr L^−½), resting on a stated pathwise tangent operator-norm hypothesis
+(`NORMALIZED_STREAM_TRANSPORT`, one clause along the interpolation, init included). Init transport is proved at fixed
+width with numerical constants (width-uniformity up to n^o(1) is asymptotic and numerically useless); the trained case
+is open, its decoupling lemma refuted; the first-step movement's fall in L is a finite-depth correction on a heuristic
+width-first calculation (findings log 2026-10-29: init transport, trained transport, alpha-half drift).
 
 The six-input batch construction has exact population first-step orthogonality; every-step cancellation remains a
 conjecture, and the nonzero finite-width residual has no established rate ([log](findings_log.md#2026-10-12--batch-adam-cancellation-is-a-width-limit-prediction-not-a-finite-width-property)).
@@ -266,6 +253,12 @@ before they are relied on.
   - Every frontier primitive has a conformance case. AttnRes depth changes are whitelisted; its later-step behavior is
     uncalibrated and its detector has no measured power control, so the optimizer-dependent interpretation and earlier
     raw counts are not current beliefs.
+  - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
+    asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
+    selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
+    step past the first is gated untrimmed). A copy deviation not converging in 200 sweeps unsettles the derivation. The
+    fuzzer's calibration band is 0.23: the AttnRes case's narrowed deviations entered its null, not a measurement
+    (findings log 2026-11-04 'Most named conformance opt-outs were seed noise'; 2026-11-05 'Three standard errors...'; 2026-11-06 the three entries on held selections, copy deviations and the fuzzer band).
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.
   - **Rules from claims:** the rules compute from single-source claims.
@@ -392,24 +385,20 @@ before they are relied on.
     s_scale = 1/√d_model makes its scaling vectors' lr n^½ (not n) times the matrices'. Both are equal-RMS / equal-rate
     heuristics tuned per size, not width rules (2026-10-25).
 - **LoRA.**
-  - The engine's A init n^-1 is maximal in the limit (cloud task T5).
-  - With SGD at lr 0.5, the three observed crossing-time trajectories at widths 64--1024 are 7/8/9/10/11,
-    6/7/9/10/12 and 6/8/9/11/11 steps. Whether onset grows with width is not established; per-width growth medians
-    range from x1.54 to x1.72 and do not establish TP-limit convergence or the delay's scaling form (2026-10-12).
-
+  - The engine's A init n^-1 is maximal in the limit (cloud task T5). Whether SGD onset grows with width is not
+    established (findings 2026-10-12 'SGD adapter onset and fixed-beta transfer: descriptive measurements').
   - The structural-zero onset is exact; `onset.orders` predicts the remaining transient orders under its stated
-    steady-state propagation-share approximation (2026-10-12). With a normalised step every order is the derivation's from
-    step 2 (step-1 output changes n^-1/2); with SGD, or damping above the deficient gradient, never at a fixed step
-    (~½ ln n / ln λ steps). Matches the limit for every parameter and non-stream tensor row; the recorded stream
-    is the frozen layer-0 embedding and its pinned zero changes are not the predicted typical-layer stream. At finite
-    width step 1 and the SGD deficit hold, while
+    steady-state propagation-share approximation. With a normalised step every order is the derivation's from step 2
+    (step-1 output changes n^-1/2); with SGD, or damping above the deficient gradient, never at a fixed step
+    (~½ ln n / ln λ steps). It matches the limit for every parameter and non-stream tensor row; the recorded stream is the
+    frozen layer-0 embedding, so its pinned zero changes are not the predicted typical-layer stream. At finite width
     steps 2-4 carry an n^-1/2 transient (pre-registered slopes failed there; post hoc two-term fits place the onset at
-    step 2). For a verified scalar product saddle, a caller-supplied constant Jacobian conditionally gives the leading
-    crossing coefficient `d / ln(λ)`; amplitude and threshold leave an unknown O(1) intercept. The graph prerequisite
-    and Jacobian remain underived (2026-10-22).
-  - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the
-    cause (A off the sphere matches μP). At width 256 the shortfall against μP is the O(1) radius / B-lr constant: radius x8 recovers
-    μP (2026-10-06; width 1024 untuned, the factor's width dependence open).
+    step 2). A caller-supplied constant Jacobian conditionally gives a verified scalar product saddle's crossing
+    coefficient `d / ln(λ)`; the graph prerequisite and Jacobian remain underived (findings 2026-10-12 'Fixed-rank
+    zero-init onset'; 2026-10-22 'Product-onset coefficient is conditional').
+  - On the sphere, A's radius is a gauge for B's lr, and at width 256 the shortfall against μP is the O(1) radius / B-lr
+    constant (radius x8 recovers μP; width 1024 untuned, the factor's width dependence open; 2026-10-06 'GPU validation: frontier replicas,
+    larger GPT width transfer, LoRA sphere gauge').
 - **Dropout:** a constant rate is maximal, and its effect fades in μP logits and in α = 1 streams.
 
 - **The propagation reading is derived, and the two implicit desiderata are stated (2026-10-05; T8, T9).**
@@ -495,6 +484,7 @@ before they are relied on.
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)
 - [The fuzzer's band moved to 0.23 with the AttnRes case's narrowed deviations, not with any measurement](findings_log.md#2026-11-06--the-fuzzers-band-moved-to-023-with-the-attnres-cases-narrowed-deviations-not-with-any-measurement)
+- [Task 72: the local AbsInt obligations, five corrected and one framework gap](findings_log.md#2026-11-05--task-72-the-local-absint-obligations-five-corrected-and-one-framework-gap)
 - [Under held selections the MoE cases' switching is gone; the routed change is the routed-positions term](findings_log.md#2026-11-05--under-held-selections-the-moe-cases-switching-is-gone-the-routed-change-is-the-routed-positions-term)
 - [An exchange tie is split at its midpoint, not by operand spelling](findings_log.md#2026-11-05--an-exchange-tie-is-split-at-its-midpoint-not-by-operand-spelling)
 - [Three standard errors from four seed sets is a 94% band](findings_log.md#2026-11-05--three-standard-errors-from-four-seed-sets-is-a-94-band)
@@ -512,13 +502,13 @@ before they are relied on.
 - [Sign after a slow EMA needs lr ∝ K^-1: measured −1.00](findings_log.md#2026-11-04--sign-after-a-slow-ema-needs-lr--k-1-measured-100)
 - [One-step lr scales as B^((d+1)/2); the engine's slow-memory rule gets it wrong](findings_log.md#2026-11-04--one-step-lr-scales-as-bd12-the-engines-slow-memory-rule-gets-it-wrong)
 - [The theory fuzzer finds two coefficient bugs, an unchecked batch rule and a validator artefact](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)
-- [Task 72: the local AbsInt obligations, five corrected and one framework gap](findings_log.md#2026-11-05--task-72-the-local-absint-obligations-five-corrected-and-one-framework-gap)
 - [The AbsInt law and sources components: entry fourth moments, false convexity bounds, and lineage is not dependence](findings_log.md#2026-11-05--the-absint-law-and-sources-components-entry-fourth-moments-false-convexity-bounds-and-lineage-is-not-dependence)
 - [The lag lift moves a crossover as derived; drifting inputs lift the input-set cap; Muon's L_2 can fall below 1](findings_log.md#2026-11-05--the-lag-lift-moves-a-crossover-as-derived-drifting-inputs-lift-the-input-set-cap-muons-l_2-can-fall-below-1)
 - [The momentum lift of a counted rank is one formula; Muon's grows with the horizon, Shampoo's does not](findings_log.md#2026-11-04--the-momentum-lift-of-a-counted-rank-is-one-formula-muons-grows-with-the-horizon-shampoos-does-not)
 - [Muon's rank crossover meets at 55–57, not 64: a readout spike in the gradient, not Marchenko–Pastur](findings_log.md#2026-11-04--muons-rank-crossover-meets-at-5557-not-64-a-readout-spike-in-the-gradient-not-marchenkopastur)
 - [NorMuon's hidden lr is the full-rank n^-1/2 under the default rank, not Adam's n^-1](findings_log.md#2026-11-04--normuons-hidden-lr-is-the-full-rank-n-12-under-the-default-rank-not-adams-n-1)
 - [The rank regime's crossover is sharp at step one; Shampoo, SOAP and Muon leave it after](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)
+- [Square attention signal checks on hashed seeds: W_k's RMS is high on correlated operands](findings_log.md#2026-11-04--square-attention-signal-checks-on-hashed-seeds-w_ks-rms-is-high-on-correlated-operands)
 - [The composition theorem's per-tensor reading: depth_stack's and depth_push's change rules certify the read share](findings_log.md#2026-11-04--the-composition-theorems-per-tensor-reading-depth_stacks-and-depth_pushs-change-rules-certify-the-read-share)
 - [A crossover's direction is derived: P_eff's raises the rows reading it, and the gate's premise was wrong](findings_log.md#2026-11-04--a-crossovers-direction-is-derived-p_effs-raises-the-rows-reading-it-and-the-gates-premise-was-wrong)
 - [The selected-mean centering's rise was overstated: one factor per part, not one per degree](findings_log.md#2026-11-04--the-selected-mean-centerings-rise-was-overstated-one-factor-per-part-not-one-per-degree)
@@ -529,14 +519,14 @@ before they are relied on.
 - [The particle-noise test's power on the dropout residue is 10 of 60 under the hashed replica seeds](findings_log.md#2026-11-04--the-particle-noise-tests-power-on-the-dropout-residue-is-10-of-60-under-the-hashed-replica-seeds)
 - [Adam's finite-width terms explain gate 1a.1's logit-change slope](findings_log.md#2026-11-03--adams-finite-width-terms-explain-gate-1a1s-logit-change-slope)
 - [Attention-mask zero parts not consistent with zero: W_v's between-sequence part at i.i.d. targets](findings_log.md#2026-11-03--attention-mask-zero-parts-not-consistent-with-zero-w_vs-between-sequence-part-at-iid-targets)
+- [At every horizon the order-one one-step optimum stays a zero-loss optimum, and the kernel benchmark is 1/K, not 1/(TK)](findings_log.md#2026-11-02--at-every-horizon-the-order-one-one-step-optimum-stays-a-zero-loss-optimum-and-the-kernel-benchmark-is-1k-not-1tk)
+- [At an order-one target the one-step loss-minimising lr on [1/4, 5] ∋ 1/K is more than twice the frozen-kernel optimum](findings_log.md#2026-11-02--at-an-order-one-target-the-one-step-loss-minimising-lr-on-14-5--1k-is-more-than-twice-the-frozen-kernel-optimum)
 - [Attention-mask signals at 10,000 seeds: open T16 kernels the 3-SE term hid, and correlated consecutive seeds](findings_log.md#2026-11-02--attention-mask-signals-at-10000-seeds-open-t16-kernels-the-3-se-term-hid-and-correlated-consecutive-seeds)
 - [A tied head's own-row term is derived; its coherent exponent holds only once d ≳ V](findings_log.md#2026-11-03--a-tied-heads-own-row-term-is-derived-its-coherent-exponent-holds-only-once-d--v)
 - [An average over a growing count whose operands meet is a coherent sum](findings_log.md#2026-11-03--an-average-over-a-growing-count-whose-operands-meet-is-a-coherent-sum)
 - [Depth-tied hyper-residual writes are one vector: their depth sum is L](findings_log.md#2026-11-02--depth-tied-hyper-residual-writes-are-one-vector-their-depth-sum-is-l)
 - [Weighted reads of one input's maps over a growing count do not average down](findings_log.md#2026-11-02--weighted-reads-of-one-inputs-maps-over-a-growing-count-do-not-average-down)
 - [A softmax router's gradient is dense under unnormalised top-k weights](findings_log.md#2026-11-02--a-softmax-routers-gradient-is-dense-under-unnormalised-top-k-weights)
-- [At every horizon the order-one one-step optimum stays a zero-loss optimum, and the kernel benchmark is 1/K, not 1/(TK)](findings_log.md#2026-11-02--at-every-horizon-the-order-one-one-step-optimum-stays-a-zero-loss-optimum-and-the-kernel-benchmark-is-1k-not-1tk)
-- [At an order-one target the one-step loss-minimising lr on [1/4, 5] ∋ 1/K is more than twice the frozen-kernel optimum](findings_log.md#2026-11-02--at-an-order-one-target-the-one-step-loss-minimising-lr-on-14-5--1k-is-more-than-twice-the-frozen-kernel-optimum)
 - [SP's one-step argmin collapse depends on the selection](findings_log.md#2026-11-02--sps-one-step-argmin-collapse-depends-on-the-selection)
 - [HDiT's grown-start crossover: w* ≈ 135 at the coordinate check's lr, reached only at 512; above it merge / split fit flat](findings_log.md#2026-11-02--hdits-grown-start-crossover-w--135-at-the-coordinate-checks-lr-reached-only-at-512-above-it-merge--split-fit-flat)
 - [A mean over the width of entries sharing a mean is Θ(1), not n^-½; fixed fan-ins share their input's norm](findings_log.md#2026-11-01--a-mean-over-the-width-of-entries-sharing-a-mean-is-θ1-not-n-½-fixed-fan-ins-share-their-inputs-norm)
@@ -548,7 +538,6 @@ before they are relied on.
 - [The lexicographic maximum does not transfer to the shipped lr](findings_log.md#2026-11-01--the-lexicographic-maximum-does-not-transfer-to-the-shipped-lr)
 - [Lean audit: unstated attainment premises, and HDEPTH assumed incoherent grown maps](findings_log.md#2026-11-01--lean-audit-unstated-attainment-premises-and-hdepth-assumed-incoherent-grown-maps)
 - [The width limit holds for all time on a basin, not at a duration-scaled lr](findings_log.md#2026-11-01--the-width-limit-holds-for-all-time-on-a-basin-not-at-a-duration-scaled-lr)
-- [Routed members' own changes add as sqrt k on a member-private input; the weights' change is D^-1/2 coherent at init](findings_log.md#2026-10-31--routed-members-own-changes-add-as-sqrt-k-on-a-member-private-input-the-weights-change-is-d-12-coherent-at-init)
 - [Writes identical in every block add coherently](findings_log.md#2026-10-31--writes-identical-in-every-block-add-coherently)
 - [HDiT merge / split: the inits couple the two widths; zero-init writes into a stream after a readout were capped by its init](findings_log.md#2026-10-31--hdit-merge--split-the-inits-couple-the-two-widths-zero-init-writes-into-a-stream-after-a-readout-were-capped-by-its-init)
 - [Proved finite-width rates certify the n^-1/2 exponent, not a usable width beyond the first layers](findings_log.md#2026-10-31--proved-finite-width-rates-certify-the-n-12-exponent-not-a-usable-width-beyond-the-first-layers)
@@ -556,6 +545,7 @@ before they are relied on.
 - [Without rank stability the NETSOR⊤+ gap is bounded moments; TP3's NoRS proof does not close it](findings_log.md#2026-10-31--without-rank-stability-the-netsor-gap-is-bounded-moments-tp3s-nors-proof-does-not-close-it)
 - [Adam's batch / duration exponents under Gaussian innovations; fixed-memory Muon's susceptibility changes sign](findings_log.md#2026-10-31--adams-batch--duration-exponents-under-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)
 - [The score-row law is exact under its tables, key-centred, and covers zero positions](findings_log.md#2026-10-31--the-score-row-law-is-exact-under-its-tables-key-centred-and-covers-zero-positions)
+- [Routed members' own changes add as sqrt k on a member-private input; the weights' change is D^-1/2 coherent at init](findings_log.md#2026-10-31--routed-members-own-changes-add-as-sqrt-k-on-a-member-private-input-the-weights-change-is-d-12-coherent-at-init)
 - [Falling steps state their damping cap; unit rows under a strict order; declared one-use first steps](findings_log.md#2026-10-31--falling-steps-state-their-damping-cap-unit-rows-under-a-strict-order-declared-one-use-first-steps)
 - [Capture: rules A and B need the row space, the flat branch does not; manifolds are uncertified](findings_log.md#2026-10-31--capture-rules-a-and-b-need-the-row-space-the-flat-branch-does-not-manifolds-are-uncertified)
 - [HF Llama and timm ViT on CPU: the lr optimum transfers; at width 512 the engine trails tuned SP on ViT even with matched policies](findings_log.md#2026-10-31--hf-llama-and-timm-vit-on-cpu-the-lr-optimum-transfers-at-width-512-the-engine-trails-tuned-sp-on-vit-even-with-matched-policies)
