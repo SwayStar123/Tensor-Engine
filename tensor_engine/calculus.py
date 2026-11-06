@@ -1706,7 +1706,7 @@ class Orthogonal(Transform):
     ||G||_F + eps; vectors run Adam.
     ``rank``: R. "full" (default): R >= every fan; "one": R = 1 (O(1) examples a step; the Tensor Programs limit); a
     Mono: R grows like it; "auto": read off the graph (`read_rank`: "full", "one" or r itself, an `ExactRank`). Its
-    momentum history lifts R by the lag count (`LAG_LIFT`: the lags its quintic lifts).
+    momentum history lifts R by the lag count (`LAG_LIFT`: the lags its orthogonaliser's singular-value map lifts).
     ``branch``: "polar" (default, `newton_schulz.orthogonal_saturated_branch`): unit singular values, entries
     sqrt(r / (fan_in fan_out)); "linear" (`newton_schulz.ORTHOGONAL_LINEAR_BRANCH`): a^K G / ||G||_F, entries
     1/sqrt(fan_in fan_out), on a diffuse input law only. A fixed counted rank is polar (a given fixed R refuses
