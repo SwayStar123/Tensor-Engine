@@ -54,6 +54,7 @@ class Offset(Primitive):
 
     def keeps_entries(self, op):
         return True
+
     def hidden_after(self, op, hidden):
         value = self.recorded(op)
         if every_entry(value, lambda c: c == 0):

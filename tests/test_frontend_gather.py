@@ -466,10 +466,23 @@ def test_a_runtime_pad_of_an_axis_without_a_runtime_extent_is_refused():
         trace(GatheredPad, TOKENS, (8, 16), {"x": "BTF"})
 
 
-def test_a_zero_pad_of_the_features_is_the_identity():
+def test_zero_amounts_on_the_feature_axis_pad_only_the_positions():
     traced = trace(lambda width: Padded(width, shift=True), TOKENS, (8, 16), {"x": "BTF"})
     (pad,) = [op for op in traced.graph.ops if op.kind == "spatial_transform"]
     assert pad.attrs["transform"] == ("pad", (0, 0, 1, 0), None)
+
+
+def test_a_zero_pad_of_the_features_alone_is_the_identity():
+    class Plain(Padded):
+        def forward(self, x):
+            return self.out(self.inp(x))
+
+    class FeatureZeroPad(Padded):
+        def forward(self, x):
+            return self.out(F.pad(self.inp(x), (0, 0)))
+
+    plain = [op.kind for op in trace(Plain, TOKENS, (8, 16), {"x": "BTF"}).graph.ops]
+    assert [op.kind for op in trace(FeatureZeroPad, TOKENS, (8, 16), {"x": "BTF"}).graph.ops] == plain
 
 
 def test_a_pad_of_the_features_is_refused():

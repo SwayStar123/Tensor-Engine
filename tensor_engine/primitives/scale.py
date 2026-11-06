@@ -59,6 +59,7 @@ class Scale(Primitive):
 
     def keeps_entries(self, op):
         return True
+
     def hidden_after(self, op, hidden):
         # a finite recorded multiplier keeps 0 (a derived factor is positive); -inf only a positive one (a negative or
         # zero one makes +inf or NaN); a buffer's entries are not recorded

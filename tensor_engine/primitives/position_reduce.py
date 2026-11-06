@@ -197,6 +197,7 @@ class PositionReduce(Primitive):
             f"{op.output.name}: position_reduce fluctuation requires position covariance statistics"
         )
 
+
 def _checked_table(name, table, axes):
     """A fixed table as rows of floats: finite, nonnegative (no row cancels a coherent change), not all zero."""
     rows = tuple(tuple(float(entry) for entry in row) for row in table)

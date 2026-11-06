@@ -222,7 +222,7 @@ def test_a_matmul_with_a_fixed_left_operand_drawn_per_build_is_refused(check):
         def __init__(self, width):
             super().__init__()
             self.width = width
-            self.register_buffer("fixed", torch.rand(5, 5))
+            self.register_buffer("fixed", torch.randn(5, 5))
             self.fc = nn.Linear(width, width)
 
         def forward(self, x):

@@ -305,8 +305,8 @@ FRACTIONAL_POWER = ("a non-integer or negative power is finite and Lipschitz onl
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
 # a fixed map over the batch axis (a gather, a segment sum, a fixed adjacency) makes one example read another's entries
-BATCH_COUPLING = ("{} along the batch axis couples the examples, which a batch axis declares independent (e.g. a graph's "
-                  "nodes declared as the batch); declare the coupled axis as positions: layout 'TF' for one graph, "
+BATCH_COUPLING = ("{} along the batch axis couples the examples, which a batch axis declares independent (e.g. a "
+                  "graph's nodes declared as the batch); declare the coupled axis as positions: layout 'TF' for one graph, "
                   "'BTF' for a batch of graphs sharing the index table")
 SEGMENT_SUMS = {"index_add", "index_add_", "scatter_add", "scatter_add_"}     # a fixed table's transposed gather
 ZERO_FACTORIES = {"zeros", "zeros_like", "new_zeros"}                         # the base a segment sum accumulates into
@@ -6777,9 +6777,12 @@ class _Builder:
                 raise FrontendError(f"{n.name}: {what} differs along an axis besides {along}; only whole positions "
                                     "are modelled")
             tables = [first.reshape(-1) for first in slices]
-        if any(table.shape != tables[0].shape or not torch.equal(table, tables[0]) for table in tables[1:]):
-            raise FrontendError(f"{n.name}: {what} differs between builds; a table over a position axis that grows "
-                                "with a scaling axis would need its row counts' (degrees') law, which no rule reads")
+        if any(table.shape != tables[0].shape for table in tables[1:]):
+            raise FrontendError(f"{n.name}: {what} grows with a scaling axis; its row counts' (degrees') law would "
+                                "set the exponent, and no rule reads it")
+        if any(not torch.equal(table, tables[0]) for table in tables[1:]):
+            raise FrontendError(f"{n.name}: {what} differs between builds (e.g. drawn afresh); only a fixed table is "
+                                "modelled")
         return tables[0]
 
     def gather(self, n, x: Value, index_nodes) -> Value:

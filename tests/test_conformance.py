@@ -50,7 +50,7 @@ ATTENTION_SIZES = 0.2       # the same: the scores' and weights' forward scales,
 GRAPH_SIZES = 0.3           # widths 32-128 over one graph's 6 nodes: few coordinates per measured tensor
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
-GRAPH_SEEDS = 24
+GRAPH_SEEDS = 24             # powered by the same rule: `off` counts an underpowered check as a failure
 HEAD = (Deviation("delta", "unembed", UPPER, HEAD_CHANGE),)
 
 

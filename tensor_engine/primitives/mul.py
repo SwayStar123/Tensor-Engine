@@ -158,8 +158,11 @@ class Mul(Primitive):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
 
 
-def _powers(t) -> Counter:
+def _powers(t, seen=None) -> Counter:
     """The factors of a chain of `mul` ops ending at ``t`` (each a tensor no `mul` produced) with their powers."""
+    seen = {} if seen is None else seen
     if t.producer is None or t.producer.kind != Mul.kind:
         return Counter({t.name: 1})
-    return sum((_powers(x) for x in t.producer.inputs), Counter())
+    if t.name not in seen:
+        seen[t.name] = sum((_powers(x, seen) for x in t.producer.inputs), Counter())
+    return seen[t.name]
