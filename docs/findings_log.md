@@ -33,8 +33,8 @@ fallback removed (GA2 L-2) and the new lower-moment claims (L-3): (a) a pre-norm
 hardsigmoid used to raise `DerivationError: … has 0 matching positivity classifications` (no ATTAINS row for those
 activations) and now derives (exponents as for gelu); (b) gelu_tanh before a norm no longer states `attained divisors`:
 ACT_GELU_TANH_LOWER proves it (exponents unchanged); (c) in nondegeneracy reports, rows that were "attained" or
-"upper_only" only through a borrowed entry are now uncited and flagged (L-2b open: about 1,300 rows over the
-positivity graphs, mostly inner claims passed into an outer one), and a trained-scale row T[x] is a definition.
+"upper_only" only through a borrowed entry lost that status (now cited by dataflow: entry above), and a
+trained-scale row T[x] is a definition.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
