@@ -29,9 +29,10 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
 
 STREAM_CONSENSUS = Stated(
     "stream consensus",
-    "the mixing's contraction gap is depth-independent, so the streams' disagreement stays within O(one block's write) "
+    "the mixing's contraction gap is bounded below, so the streams' disagreement stays within O(one block's write) "
     "(geometric memory, claims.HYPER_STREAM_DEVIATION), not accumulated over depth; at leading order in depth the "
-    "mixing's parameters reach the stream's consensus only through its column and row sums' defects")
+    "mixing's parameters then reach the consensus only through its column and row sums' defects (gpt-6-pro p21 "
+    "Theorem 8, unverified, task 85)")
 
 
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)

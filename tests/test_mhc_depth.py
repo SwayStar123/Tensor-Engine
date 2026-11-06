@@ -11,6 +11,7 @@ from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_ops import sinkhorn
 
+
 def _logits(n, scale):
     z = torch.randn(64, n, n, dtype=torch.float64, generator=torch.Generator().manual_seed(0)) * scale
     sharp = torch.zeros(1, n, n, dtype=torch.float64)
@@ -65,20 +66,20 @@ def test_stated_consensus_and_leakage():
     assert "stream consensus" in positive and "uniform init mixing" in positive
     assert "eps=1e-06" in positive["Sinkhorn leakage over depth"]
     exact = {s.name for s in derive_for(conformance_graph(eps=0.0), ADAM).stated}
-    assert {"stream consensus", "exact double stochasticity"} <= exact
+    assert "stream consensus" in exact
     assert "Sinkhorn leakage over depth" not in exact
 
 
 def test_leakage_cap_depends_on_the_iteration_count():
     many, one = _leakage(20, Mono.of(depth=1)), _leakage(1, Mono.of(depth=1))
-    assert "n/(n+eps) (p21 Lemma 1, unverified)" in many
+    assert "n/(n+eps) (gpt-6-pro p21 Lemma 1, unverified, task 85)" in many
     assert "n/(n+eps)" not in one and "and 1 - eps/(n(1+n eps)+eps) (iters=1" in one
 
 
 def test_leakage_transfer_clause_needs_a_composed_depth():
     composed, plain = _leakage(20, Mono.of(depth=1)), _leakage(20, Mono())
-    assert "eps*L fixed" in composed and "loss grows with L" not in composed
-    assert "eps*L fixed" not in plain and "loss grows with L" in plain
+    assert "composed depth fixed" in composed and "loss grows with L" not in composed
+    assert "composed depth fixed" not in plain and "loss grows with L" in plain
 
 
 def test_builder_rejects_a_vanishing_gap(monkeypatch):

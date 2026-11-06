@@ -402,9 +402,9 @@ def test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_grad
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
-def test_eps_without_composed_depth_keeps_the_whole_gradient_reading(optimizer):
-    """Without a composed depth eps stays width-constant (no numeric scale), so the copies' source-constant cotangent
-    is the whole gradient and the mixing's gradient, lr and epsilon read as at eps = 0, declared growth or not."""
+def test_eps_without_composed_depth_has_no_scale_and_reads_as_exact_columns(optimizer):
+    """Without a composed depth eps has no numeric scale; on this graph the mixing's gradient, lr and epsilon read as
+    at eps = 0, declared growth or not."""
     def scales(eps, decay=Mono()):
         d = derive_for(conformance_graph(eps=eps, depth=Mono()), optimizer, Assumptions(sinkhorn_defect_decay=decay))
         r = parameterize(d, optimizer)

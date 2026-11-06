@@ -34,12 +34,7 @@ POSITIVE_EPS_TRANSFER = Stated(
 UNIFORM_INIT_MIXING = Stated(
     "uniform init mixing",
     "at vanishing logits (zero bias and a vanishing projection) the executed mixing is s_{eps,K} J, so the streams "
-    "reach consensus after one block (gpt-6-pro p21 Lemma 4, unverified (task 85))")
-
-EXACT_MIXING = Stated(
-    "exact double stochasticity",
-    "for exact double stochasticity (eps = 0, K -> inf) the mixer's parameters drop out of the stream's consensus at "
-    "leading order (gpt-6-pro p21 Theorem 8, unverified (task 85))")
+    "reach consensus after one block (gpt-6-pro p21 Lemma 4, unverified, task 85)")
 
 
 def _copy_defect(op, decay) -> tuple[Stated, ...]:
@@ -187,7 +182,7 @@ class Sinkhorn(Primitive):
         if scale is None:
             return MixingBound((Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
                                        "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),
-                                UNIFORM_INIT_MIXING, EXACT_MIXING), None, gap)
+                                UNIFORM_INIT_MIXING), None, gap)
         stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
         defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
         return MixingBound((stated, self._leakage(rows, iters, eps, scale), UNIFORM_INIT_MIXING), defect, gap)
@@ -195,18 +190,17 @@ class Sinkhorn(Primitive):
     @staticmethod
     def _leakage(rows, iters, eps, scale) -> Stated:
         """The consensus part's per-block retention under the column eps-defect. Proved for every iters: the column
-        sums are at most ``bound`` (iters = 1 is the worst case); for iters >= 2 at most n/(n+eps) (p21 Lemma 1,
-        unverified)."""
+        sums are at most ``bound``; for iters >= 2 at most n/(n+eps) (gpt-6-pro p21 Lemma 1, unverified)."""
         n = rows.base_size
         bound = "1 - eps/(n(1+n eps)+eps)" if n is None else f"{1 - eps / (n * (1 + n * eps) + eps):.12g}"
-        cap = bound if iters == 1 else "n/(n+eps) (p21 Lemma 1, unverified)"
+        cap = bound if iters == 1 else "n/(n+eps) (gpt-6-pro p21 Lemma 1, unverified, task 85)"
         text = (f"each block keeps the stream consensus only up to the column sums' eps-defect: its retention lies "
                 f"between 1 - eps/(m+eps) (m the pre-final column-sum floor) and {cap} (iters={iters}, eps={eps:g}"
-                f"{'' if n is None else f', n={n}'}; at most {bound} for every iters), ~ 1 - eps near a doubly "
+                f"{'' if n is None else f', n={n}'}{'' if iters == 1 else f'; at most {bound} for every iters'}), ~ 1 - eps near a doubly "
                 "stochastic mixing (m ~ 1, the uniform init). The L-block leak is negligible (loss <= eta) if "
                 "L eps/(m+eps) <= eta and only if cap^L >= 1-eta (cap the upper end above)")
         if scale.powers:
-            tail = "; the transfer keeps eps*L fixed, so the loss is a fixed factor, not vanishing"
+            tail = "; the transfer keeps eps times the composed depth fixed, so the loss is a fixed factor, not vanishing"
         else:
             tail = "; eps does not shrink with depth, so the loss grows with L (strict depth limit zero, p21 Lemma 2)"
         return Stated("Sinkhorn leakage over depth", text + tail)
