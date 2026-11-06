@@ -26,7 +26,7 @@ def _names(node: ast.AST) -> set[str]:
 
 
 def _all_sources() -> list[Path]:
-    return [path for path in sorted(PACKAGE.rglob("*.py")) if path != Path(__file__)]
+    return [path for path in sorted(PACKAGE.rglob("*.py")) if path != Path(__file__)]  # test-select: tensor_engine
 
 
 def engine_sources() -> list[Path]:
@@ -135,6 +135,10 @@ def _attributes(obj, attrs: list[str]) -> bool:
     return True
 
 
+def _engine_module(name: str):
+    return importlib.import_module("tensor_engine." + name)  # test-select: tensor_engine
+
+
 def resolves(dotted: str) -> bool:
     """Whether ``dotted`` names an existing object: ``module.attr...`` (``module`` any engine module, by its full dotted
     name or its basename: ``route`` is ``primitives.route``; `tensor_engine.` is optional) or ``Class.attr...`` (any
@@ -143,10 +147,9 @@ def resolves(dotted: str) -> bool:
     homes = [(module, parts[1:]) for module in _modules() if module.rpartition(".")[2] == parts[0]]
     homes += [(module, parts[len(module.split(".")):]) for module in _modules()
               if parts[:len(module.split("."))] == module.split(".")]
-    found = any(_attributes(importlib.import_module("tensor_engine." + module), rest) for module, rest in homes)
+    found = any(_attributes(_engine_module(module), rest) for module, rest in homes)
     # a nested class (defined in a function or class body) is no module attribute: only its source members count
-    return found or any(parts[1] in members or _attributes(getattr(importlib.import_module("tensor_engine." + module),
-                                                                   parts[0], None), parts[1:2])
+    return found or any(parts[1] in members or _attributes(getattr(_engine_module(module), parts[0], None), parts[1:2])
                         for module, members in _classes().get(parts[0], []) if len(parts) > 1)
 
 
