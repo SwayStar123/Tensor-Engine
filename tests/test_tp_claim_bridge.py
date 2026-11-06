@@ -21,6 +21,14 @@ class _Layout:
     def along(self, parity, dims):
         return parity
 
+    def sum_of(self, parity, dims):
+        """`Layout.sum_of` at base / V = 4 per summed dim, CLT where the part is odd."""
+        clt = -1 in parity.values()
+        return (2.0 if clt else 4.0) ** len(dims), len(dims) * claim_bridge.sum_power(1, zero_mean=clt), clt
+
+    def particles(self, dims):
+        return 8
+
     def collapsed(self, parity, kept):
         return {}
 
