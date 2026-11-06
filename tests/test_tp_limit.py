@@ -558,6 +558,26 @@ def _tf_data():
     return torch.randint(0, 16, (2, 4), generator=gen), torch.randint(0, 16, (2, 4), generator=gen)
 
 
+@pytest.mark.parametrize("layers", [1, 2])
+@pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
+def test_step_one_changes_are_never_below_the_limit(opt, layers):
+    """`onset.orders` bounds every step-1 change of a transformer from above (it may over-predict a transient deficit,
+    e.g. layer 0's scores, results/fuzz/REPORT.md V4; never under-predict it)."""
+    from tensor_engine.model_zoo.models import transformer
+    from tensor_engine.onset import orders
+    from tensor_engine.tp.compare import scalar_exp
+
+    g = transformer(n_layers=layers)
+    d = derive_for(g, opt, init_independent_of=("depth",))
+    tokens, targets = _tf_data()
+    rows = compare(g, d, parameterize(d, opt), opt, {**TF_BASE, "ctx": 4}, tokens, targets, 1,
+                   base_lr=0.5 if opt is SGD else 0.02, base_eps=BASE_EPS, virtual=32, sample=128)
+    ahead = orders(d, opt)
+    step_one = [r for r in rows if r.quantity == "delta" and r.step == 1 and r.tp is not None]
+    assert step_one
+    assert [r.name for r in step_one if scalar_exp(ahead.at("delta", r.name, 1)) < r.tp] == []
+
+
 @functools.cache
 def _tied_damping():
     return damping(derive_for(deep_transformer(tied=True), ADAM, init_independent_of=("depth",)), ADAM, 1)

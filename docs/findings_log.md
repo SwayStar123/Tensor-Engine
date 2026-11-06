@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Onset's step-1 attention-score change: a layer-0 deficit no derived condition isolates
+
+Fuzz V4: on a 1-layer transformer (SGD and Adam) the TP limit's step-1 `delta scores0/probs0` is n^-1/2, onset's r^0;
+from step 2 they agree. Δq0 is Θ(1) from the input's change through W_q0's init, independent of k = W_k0 a (CLT);
+only the part built through the scores' own backward (dq = Σ dS k) carries k, and that backward is at its init scale
+(n^-1/2) at step 1. Reading only that part aligned (`provenance.aligned_parts`, reverted) matched layer 0 but read
+layer 1 of a 2-layer transformer at n^-1/2 where TP has r^0 at step 1 (robust at 128 / 512 particles), although the
+layers' TP gradients and updates have the same orders. So the rest of Δq is not independent of k in general, and
+lineage does not separate the layers (in both, Δq's rest and k share the embedding's and earlier blocks' sources).
+Open: why layer 1 is aligned at step 1. Onset keeps the aligned reading, an upper bound; a test pins onset ≥ TP on
+every step-1 change of 1- and 2-layer transformers.
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never
