@@ -19,6 +19,7 @@ from tensor_engine.primitives.base import Primitive
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
+from tensor_engine.torch_optim import DEFAULT_BETAS
 from tests.slope_null import Mean, lowered, predicted, shifted, slopes
 
 
@@ -115,7 +116,7 @@ def test_constants_reading_a_batch_statistic_refuse():
     with pytest.raises(NotImplementedError, match="reduces executed axes"):
         model.predicted_rms(1)
     with pytest.raises(NotImplementedError, match="reduces executed axes"):
-        step_constants(model, ADAM, batch=8, seq_len=1)
+        step_constants(model, ADAM, batch=8, seq_len=1, betas=DEFAULT_BETAS)
 
 
 def test_single_group_norm_executes_as_group_norm():
