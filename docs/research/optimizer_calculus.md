@@ -53,3 +53,106 @@ The upgrade, with the fuzzer's optimizer side as the check:
 Other engine-relevant P9–P13 claims to triage and formalise: γ = 1 − 1/(p+v) in the frozen-linear class; η* ∝
 B^((d+1)/2) below the noise scale; λ_T = −log r / T, with log-parametrised decays needing no T power in their lr;
 Laurent-polynomial exactness for polynomial programs.
+
+## Accumulated covariance α and fixed-β certificates (task 79, items 2 and 4; 2026-11-06)
+
+Interpretive; *derived here* = ours, unreviewed. Anchors `[p15 (n)]` = equations of `origin/pro-answers:pro_answers/p15.txt`
+(unverified answer). Checked by hand: Lemma 4 (4.4)–(4.6), Lemma 3 (4.2), (7.19)–(7.20). Not re-derived: Theorem 7.3's
+proof, (4.8)–(4.9). Exponents below are in h = B/D at weak force (A ~ σD^-1/2, noise σ_B = σB^-1/2, A/σ_B = h^1/2).
+
+**The rule.** Lemma 4 is moment bookkeeping: with U = s_B h^u (h^s b + V) and lr = s_B^-1 h^r, finite drift and
+covariance force r = (1+α)/2 − u, s = (1−α)/2 [p15 (4.6)]. In the engine's variables (m the mean-response exponent,
+Γ the per-step integrated covariance) drift is r = h − m and (4.6) is `_has_joint_scaling` 2m − Γ = h. So the fixed
+branch already is (4.6) at α = 0, and the slow branch (lr = h − u, u read at the mean scale a) is (4.4) at α = 1, s = 0.
+*Derived here:* for a readout T of degree q of one filtered state R = Σ f_j g_{k−j} (f_j ≥ 0), with the filter's
+squared-weight exponent v = α h, v = exponent of max(Σf²/(Σf)², B/D) (`_averaging`'s quantity):
+m = A + (q−1)(b + v/2), Γ = 2q(b + v/2) − v, so 2m − Γ = 2(A − b) = h for every α and q: weak force makes (4.6)
+automatic, given a nonzero linear susceptibility. Γ's form: for q = 1 it is the DC gain (exact); for nonlinear T,
+Mehler's expansion Cov(T(R_0), T(R_j)) = Σ_k ρ_j^k ‖J_k T‖² (Gaussian R, one temporal filter, any Σ) gives
+ρ_j ‖J_1T‖² ≤ Cov ≤ ρ_j Var T for ρ_j ∈ [0, 1], so Σ_j Cov ≍ Σ_j ρ_j iff J_1 T ≠ 0, the same condition as a nonzero
+mean susceptibility. Negative taps (MARS's prefilter, a high-pass two-EMA) break the sandwich: state or refuse there.
+
+**α per memory primitive** (from Σf²/(Σf)², 1 − β_i ≍ h^{a_i}):
+
+| primitive | α | note |
+|---|---|---|
+| EMA, fixed β | 0 | |
+| EMA, gap h^a, 0 < a < 1 | a | [p15 (4.3)] |
+| EMA, slow (a = 1) | 1 | |
+| beyond horizon (a > 1) | 1 | bias-corrected: running average [p15 Lemma 3]; uncorrected adds gain K^{1−a} (`_filter_gain` already) |
+| heavy ball / Nesterov sum (m' = βm + g) | a | plus DC gain h^-a, so u = −a/2 for a linear readout |
+| Muon's Nesterov EMA (1−β², β²(1−β)β^j) | a | |
+| Lion argument β1 m + (1−β1) g, m on β2 | min(2a1, a2, 1) | Σf² = (1−β1)² + β1²(1−β2)/(1+β2) [p15 (7.20)] |
+| AdEMAMix numerator | irrelevant | linear readout: r = 1/2 − gain for every α |
+| hybrid (fast m, slow v) | 0 | from m's filter; linear in m only [p15 Cor. 7.2] |
+
+So a scale-invariant readout (u = 0) gives lr ∝ h^((1+α)/2): K^-1/2 fixed, K^-3/4 at a = 1/2, K^-1 slow; a linear one
+gives h^(1/2) times s_B^-1 and its gain, whatever α. **The memory class must come from the readout's α, not a state's β:**
+Lion with fixed β1 and slow β2 has α = 0 (lr ∝ (B/D)^1/2), not the slow class's B/D.
+
+**Engine today** (`schedule(transform_rule_data(T, memory_class=m), TrainingScale.weak_force())`, 2026-11-06):
+
+| transform | fixed | slow | hybrid | (4.6) says |
+|---|---|---|---|---|
+| sgd (heavy ball) | B D^-1/2 | B² D^-3/2 | refused | agree (r = 1/2 + a, s_B^-1 = B^1/2): refactor |
+| adam, adam_factored, adam_mini_*, ademamix, mars_adam, *_clipped(_relative) | B^1/2 D^-1/2 | same | same | agree: refactor |
+| shampoo, soap | undetermined | B^1/2 D^-1/2 | same | linear readout, but a correlated Gram state: outside the single-filter rule; keep |
+| lion / sign, mars_lion, adam_trust, sgd_trust, balanced | undetermined | B D^-1 | refused | slow agrees; fixed: (B/D)^1/2 (item 4) |
+| muon, muon_rms, mars_muon | undetermined | `Orthogonal(memory_class="slow")` B D^-1 (a rule-data override keeps β = 0.95 and refuses) | refused | slow agrees; fixed: item 4 |
+| Dual spectral / columns / rows / sign | undetermined | B D^-1 | — | as Muon / Lion |
+| muon_rows_moment_rms, sign_muon_entry_moment_rms | undetermined | B D^-1 | **B D^-1** (override only) | hybrid **wrong**: a degree-0 readout of a fast m has m = h/2, lr = (B/D)^1/2; the hybrid branch is valid only for output[0] = 1 (Cor. 7.2's exact corrector needs a linear numerator) |
+| any, custom clock (B/D)^a | undetermined (needs a declared response) | | | derivable from the filter as above |
+
+**Item 4: what certifies the fixed-memory weak-force rule.** p15 §7 (Theorems 7, 7.3, Cor. 7.1, 7.2) proves ODE
+limits for increments H/K, i.e. lr ∝ 1/K at a fixed nonzero force [p15 (4.7)]; its §9 limits say the K^-1/2 diffusion
+scaling also needs centring / weak signal, a martingale limit and the correction drift. The engine's weak-force
+schedule is that diffusion scaling, so **p15 does not prove what the engine needs.** *Derived here (sketch):* with the
+Poisson decomposition (7.5) the martingale part has a Brownian limit (martingale FCLT) and the correction drift is
+η²K·E[D_x u·T] = O(h^1/2) → 0 when the kernel depends on x only through the weak mean (constant Σ). The engine must
+state this as an assumption ("fast-state diffusion limit: constant noise covariance, martingale FCLT"). What it can
+check from structure:
+
+| transform | bounded readout | χ = D E T at zero mean | α = 0 | output |
+|---|---|---|---|---|
+| Lion / sign, `Dual(sign)` | yes (F = 1) | 2φ(0)/sd > 0, closed form | yes (f ≥ 0) | derive (B/D)^1/2; state Gaussian innovations (existing law) and the diffusion limit |
+| `Dual(rows/columns)` (unit-norm lines) | yes | PSD derivative (I − uuᵀ)/‖z‖ everywhere, PD in expectation for nondegenerate Gaussian *(derived here)* | yes | derive, same statements |
+| exact polar (`Orthogonal`/`Dual(spectral)` with the exact option) | yes (√min(m,n)) | derivative PSD (kills only sym(Uᵀ E V)); PD in expectation under a nondegenerate Gaussian (kernel varies with R) *(derived here)*; = (E‖Z‖_*/nm) I at isotropic Σ | yes | derive, same statements |
+| shipped quintic NS (Muon default) | yes, R_{j+1} ≤ |a|R + |b|R³ + |c|R⁵ | at isotropic Σ a positive scalar (the quintic is > 0 on (0, 1.2], *derived here*); under anisotropic Σ indefinite possible (derivative not PSD; findings 2026-10-31 sign change) | yes | Undetermined unless the user states isotropic innovations or picks a `monotone` orthogonaliser |
+
+λ_min(Σ) > 0 and Lipschitz G (Theorem 7.3's (7.18)) are stated, never checked. Rates: Cor. 7.1's K^-1/2 needs a
+compact state (a clipped gradient), so it does not cover raw Gaussian momentum; Theorem 7.3's K^-1/3 does. Both are
+ODE-limit rates, usable only for a fixed-force family (lr ∝ K^-1 at fixed B, batch undetermined because the response
+saturates nonlinearly in A√B/σ); the engine has no such family today (A3).
+
+**Measured** (shipped `EngineOptimizer`, frozen quadratic, `python -m experiments.fuzz.optim grades`, 16 seeds, K0 = 128,
+factors 1, 2, 4; claims from `optim.lemma4_lr`; 95% CIs with the calibrated SD inflation):
+
+| case (a = 1/2) | path | (4.6) | measured |
+|---|---|---|---|
+| sign after EMA | fixed batch | −0.75 | −0.785 [−0.855, −0.715] |
+| | fixed tokens | +0.75 | +0.789 [0.723, 0.855] |
+| Adam | fixed batch / tokens | ∓0.5 | −0.530 [−0.592, −0.468] / +0.484 [0.417, 0.551] |
+| heavy-ball SGD | fixed batch / tokens | −1.0 / +1.5 | −1.030 [−1.094, −0.966] / +1.517 [1.451, 1.583] |
+
+Further (scratch runs, not in the CLI): heavy ball's closed form at a = 1/4, 1/2, 3/4 and K0 = 128–2048 lies within
+0.04 of −(1/2 + a) along K (0.11 along B at a = 1/4, K0 = 128, shrinking to 0.02 at 2048); sign at a = 1/4: −0.60
+[−0.66, −0.54] (K0 = 512, predicted −0.625), a = 3/4: −0.90 [−0.98, −0.83] (−0.875); sign at a = 1/2 with 64 seeds:
+−0.773 [−0.801, −0.746] (K0 = 512), −0.785 [−0.809, −0.762] (2048), a small unexplained excess of ≈ −0.03 beyond the
+CI (the band is calibrated only to K0 = 128); Lion with β1 = 0.5 fixed and β2 slow: −0.55 [−0.62, −0.47] / +0.56
+[0.47, 0.65] (K0 = 128), −0.48 [−0.53, −0.42] / +0.53 [0.45, 0.61] (512), i.e. α = 0. Fixed-memory Lion and Muon
+(μ = 0.5) were already measured at (B/D)^1/2 (`results/fuzz/REPORT.md` A10: B^+0.48±0.08, K^−0.57±0.10;
+B^+0.51±0.12, K^−0.56±0.10). Muon with the exact polar factor waits for the orthogonaliser option (not on origin).
+
+**Engine changes recommended.**
+1. `sde.schedule`: one branch for every class of a transform declaring a degree q: v = `_averaging` of the readout
+   filter's Σf²/(Σf)² exponent (read at two clock probes from `momentum_filter`, as `_filter_gain` reads its gain;
+   refuse on a negative tap), m = A + γ + (q−1)(b + γ + v/2), Γ = 2q(b + γ + v/2) − v (γ the DC gain exponent),
+   lr = h − m. Generalise `SDE_FIXED_MEAN_RESPONSE` / `SDE_FIXED_INTEGRATED_COVARIANCE` with a v input (v = 0 is
+   today's claim, so fixed and slow outputs are unchanged: a refactor) and drop the custom-clock refusal where the
+   filter is declared. The slow branch's `SLOW_MEMORY_RESPONSE` stays stated.
+2. Hybrid branch: refuse unless `output_homogeneity[0] == 1` (fixes the override row above).
+3. Declare `stationary_response_degree = 0` plus a susceptibility claim for sign (Lion, `Dual(sign)`), unit lines and
+   the exact polar; new claims: sign's 2φ(0)/σ and arcsin covariance, Mehler's sandwich. Quintic NS stays None unless
+   `monotone` or a stated isotropic law.
+4. A new `Stated` "fast-state diffusion limit" on every fixed-memory and intermediate-clock rule (not proved by p15).
+5. Read the memory class from α (item 3's gap order applied to the readout filter), so Lion (fixed β1, slow β2) is α = 0.
