@@ -84,7 +84,7 @@ def test_step_orders_read_the_forward_at_that_step(opt):
     """At step 1 the zero-init bias is zero: the readout's input is W_h1's alone (n^-1/2 at a 1/n init), so onset's
     step-1 readout update is the limit's, below the steady one, and no step-1..3 order is below the limit."""
     from tensor_engine.onset import orders
-    from tensor_engine.tp.compare import scalar_exp
+    from tensor_engine.tp.compare import STEP_QUANTITIES, scalar_exp
 
     g = bias_mlp()
     d = derive_for(g, opt, init=W_H1_INIT)
@@ -92,15 +92,14 @@ def test_step_orders_read_the_forward_at_that_step(opt):
     ahead = orders(d, opt)
 
     def step(r):
-        return r.step + 1 if r.quantity == "grad" else r.step
+        return r.step - STEP_QUANTITIES[r.quantity][1]
 
     def onset_of(r):
-        quantity = r.quantity if r.quantity != "grad" else "grad" if r.name in g.params else "tensor_grad"
-        return scalar_exp(ahead.at(quantity, r.name, step(r)))
+        return scalar_exp(ahead.at(STEP_QUANTITIES[r.quantity][0], r.name, step(r)))
 
     readout = next(r for r in ref.rows if (r.quantity, r.name, r.step) == ("update", "W_out", 1))
     assert onset_of(readout) == readout.tp < scalar_exp(d.scales["W_out"].mu)
-    rows = [r for r in ref.rows if r.quantity != "forward" and r.tp is not None and 1 <= step(r) <= 3]
+    rows = [r for r in ref.rows if r.quantity in STEP_QUANTITIES and r.tp is not None and 1 <= step(r) <= 3]
     assert rows
     assert [str(r) for r in rows if onset_of(r) is None or onset_of(r) < r.tp] == []
 

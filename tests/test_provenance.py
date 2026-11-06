@@ -418,10 +418,10 @@ def test_nonproduct_persistent_deficit_does_not_claim_product_onset(monkeypatch)
         replace(derivation.assumptions, gradient_scale=GradientScale.INIT))[2]
     calls = 0
 
-    def deficient_state(derived, scales, assumptions):
+    def deficient_state(derived, scales, assumptions, forward=None):
         nonlocal calls
         calls += 1
-        change, tensor_grad, grads = real_state(derived, scales, assumptions)
+        change, tensor_grad, grads = real_state(derived, scales, assumptions, forward)
         if calls > 2:
             for param in training:
                 update = derivation.scales[param].mu - n(width=1)
@@ -645,11 +645,11 @@ def test_orders_reject_an_increasing_order_recurrence(monkeypatch):
     at_init = real_state(d, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT))[2]
     calls = 0
 
-    def increasing_state(derivation, scales, assumptions):
+    def increasing_state(derivation, scales, assumptions, forward=None):
         nonlocal calls
         calls += 1
         assert calls < 1000, "orders did not terminate on a strictly increasing recurrence"
-        change, tensor_grad, grads = real_state(derivation, scales, assumptions)
+        change, tensor_grad, grads = real_state(derivation, scales, assumptions, forward)
         if calls <= 2:
             return change, tensor_grad, grads
         for p in training:
