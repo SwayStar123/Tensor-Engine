@@ -4,7 +4,8 @@
 
    Helpers here: the weighted Jensen inequality used by the Sinkhorn step (`weighted_mean_sq_le`), the executed
    `Ops.sinkhorn` as a final column step of a positive matrix (`cols_defect`, `rounds_cols`, `sinkhorn_exec_defect`),
-   and `floor_kernel_osc` (Dobrushin bound for floored stochastic kernels). Also the Sinkhorn spectral-view theorems
+   the softmax and executed-entry bounds (`sinkhornSoftmax_pos`, `sinkhorn_output_ratio`, `floor_of_ratio`), and the
+   floored stochastic kernels (`kernel_excess_mass`, `floor_kernel_osc`). Also the Sinkhorn spectral-view theorems
    (`docs/research/spectral_view.md` §1). -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.Calculus.Deriv.Add
@@ -1306,16 +1307,10 @@ theorem sinkhorn_column_defect_sensitivity {n : ℕ} (r : ℕ) (ε H v : ℝ)
         intro Y hY
         simp only [sinkhornRounds]
         exact ih _ (cols_pos _ (rows_pos Y hY))
-  have soft_pos : ∀ (Y : Fin n → Fin n → ℝ) i k,
-      0 < sinkhornSoftmax ε Y i k := by
-    intro Y i k
-    simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
-    exact add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) <|
-      Finset.sum_pos (fun l _ => Real.exp_pos _) ⟨k, Finset.mem_univ k⟩) hε
   have hX : ∀ i k, 0 < X i k := fun i k => by
-    exact rounds_pos r _ (cols_pos _ (soft_pos Z)) i k
+    exact rounds_pos r _ (cols_pos _ (sinkhornSoftmax_pos ε hε Z)) i k
   have hX' : ∀ i k, 0 < X' i k := fun i k => by
-    exact rounds_pos r _ (cols_pos _ (soft_pos Z')) i k
+    exact rounds_pos r _ (cols_pos _ (sinkhornSoftmax_pos ε hε Z')) i k
   have hratioX := ratio_prefinal r v ε Z Z' hε hpert
   have hratio := (ratio_step ((4 : ℝ) ^ (r + 1) * v) ε X X'
     (mul_nonneg (by positivity) hv) hε hX hX' hratioX).1

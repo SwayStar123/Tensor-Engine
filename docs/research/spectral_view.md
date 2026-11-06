@@ -37,8 +37,8 @@ osc(u) ≤ 2(2 − m_P)‖W_0‖_∞/(1 − (1 − m_P)(1 − m_Q)) ≤ (4/m_P �
 On (F) at ε = 0, |Z| ≤ H: a round reads one post-column state X = M_k (P = rows(X), Q′ = X). X = x A y with the round
 invariant's potential ratios, so entries differ by at most 2e^{4H} within a row and 2e^{8H} within a column:
 m_P = 1/(2e^{4H}), m_Q = 1/(2e^{8H}) (the exact DS scaling has m = e^{−4H}). The constant 8/m_P = 16e^{4H} is uniform
-in K and beats 4^{r+1} once r + 1 > log₄(16e^{4H}) = 2 + 2.89H. Checked (ε = 0): the sup-norm Jacobian of
-log M is 3.486–3.489 at K = 1, 3.610–3.708 at K = 2, 3.631–3.729 at K = 5, and stable after K = 5 (K = 20, 200 within
+in K and beats `sinkhorn_executed`'s log-ratio factor 4^{r+1} once r + 1 > log₄(16e^{4H}) = 2 + 2.89H.
+Checked (ε = 0): the sup-norm Jacobian of log M is 3.486–3.489 at K = 1, 3.610–3.708 at K = 2, 3.631–3.729 at K = 5, and stable after K = 5 (K = 20, 200 within
 1e-4 relative of K = 5).
 
 **S2′ (weighted L2).** ‖W‖²_X := Σ_ij X_ij W_ij².
