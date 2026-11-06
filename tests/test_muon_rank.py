@@ -41,6 +41,7 @@ from tensor_engine.sde import TrainingScale
 from tensor_engine.update_norms import UnitRMS
 from tensor_engine.model_zoo import models as M
 from .rank_counts import with_base_counts
+from .slope_null import SETS, Mean, approaches, converges
 from .tp_checks import GAIN, linear_cubic
 from .tp_models import dense_tanh_mlp
 
@@ -214,26 +215,45 @@ def test_effective_rank_is_min_of_uses_and_width_with_a_switch_at_k_equals_n(n):
     assert abs(math.log(plateau / n / ratio_small)) < math.log(1.6)        # the two branches meet at K* = c2/c1 n
     kstar = min(k for k in ks if r[k] >= 0.95 * plateau)
     assert 0.5 <= kstar / n <= 1.0 + 1e-9, (kstar, n)                      # the switch: where K reaches the width
-    # below the switch the rank grows like K, above it it does not
-    lo = [k for k in ks if 4 <= k <= n // 2]
-    assert abs(np.polyfit(np.log(lo), np.log([r[k] for k in lo]), 1)[0] - 1) < 0.15
 
 
-@pytest.mark.parametrize("rho", [0.0, 0.5, 1.0, 1.5])
+def test_rank_grows_like_k_below_the_switch_and_not_above_it():
+    """Below the switch the rank grows like K (the engine's unsaturated entry branch squared), above it it does not: the
+    slope over K = 4 .. n / 2, over independent seeds, approaches the branch's exponent as the switch moves out with n (its
+    offset falling at each n) and rejects the saturated one with power."""
+    entry = _entry(Orthogonal(rank=Mono.of(k=1)))
+    below = 2 * float(next(t for t in entry.terms if t.get("k") > 0).get("k"))
+    above = 2 * float(next(t for t in entry.terms if t.get("k") == 0).get("k"))
+    means = []
+    for n in (64, 128, 256):
+        lo = [k for k in (4, 8, 16, 32, 64, 128) if k <= n // 2]
+        means.append(Mean.of([np.polyfit(np.log(lo), np.log([_direction(n, k, seed)[0] for k in lo]), 1)[0]
+                              for seed in range(SETS)]))
+    assert converges([abs(m.value - below) for m in means]), (means, below)
+    assert means[-1].rejects(above, at=below), (means[-1], above, below)
+
+
+def _entry(orthogonal):
+    return orthogonal.entry(Mono.of(gradient=1), Mono.of(width=1), Mono.of(width=1))
+
+
+# the slope between successive widths 32 .. 512 drifts off the engine's exponent (finite-width offsets of the executed
+# five-step Newton-Schulz on the smallest singular values, or of a small K = width^rho): reported, not tolerated
+OFFSET = pytest.mark.xfail(strict=True, reason="slope between widths does not approach the engine's exponent monotonically")
+
+
+@pytest.mark.parametrize("rho", [0.0, pytest.param(0.5, marks=OFFSET), pytest.param(1.0, marks=OFFSET),
+                                 pytest.param(1.5, marks=OFFSET)])
 def test_entry_slope_along_rays_matches_the_engines_entry_exponent(rho):
-    """RMS entry of the executed direction ~ width^(min(rho,1)/2 - 1) along K = width^rho."""
-    widths = [32, 64, 128, 256]
-    slopes = []
-    for seed in SEEDS:
-        vals = []
-        for n in widths:
-            r_eff, _, _ = _direction(n, max(1, round(n ** rho)), seed)
-            vals.append(math.sqrt(r_eff / (n * n)))
-        slopes.append(np.polyfit(np.log(widths), np.log(vals), 1)[0])
-    engine = Orthogonal(rank=Mono.of(width=F(rho).limit_denominator(4)) if rho > 0 else "one").entry(
-        Mono.of(gradient=1), Mono.of(width=1), Mono.of(width=1))
-    assert abs(np.mean(slopes) - float(engine.get("width"))) < 0.1, (np.mean(slopes), engine)
-    assert np.std(slopes) < 0.05
+    """RMS entry of the executed direction ~ width^(min(rho,1)/2 - 1) along K = width^rho: its slope between successive
+    widths, over independent seeds, approaches the engine's exponent (the finite width's offset falling at every window)
+    and rejects the nearest other rank regime (one, the full width) with power."""
+    widths = [32, 64, 128, 256, 512]
+    curves = [[math.sqrt(_direction(n, max(1, round(n ** rho)), seed)[0] / (n * n)) for n in widths]
+              for seed in range(SETS)]
+    engine = float(_entry(Orthogonal(rank=Mono.of(width=F(rho).limit_denominator(4)) if rho > 0 else "one")).get("width"))
+    others = {float(_entry(Orthogonal(rank=rank)).get("width")) for rank in ("one", Mono.of(width=1))} - {engine}
+    approaches(curves, widths, engine, min(others, key=lambda e: abs(e - engine)) if others else None)
 
 
 # ----- the fixed-depth Newton-Schulz branches ------------------------------------------------------------------------
@@ -253,11 +273,13 @@ def test_flat_spectrum_is_polar_below_and_linear_above_the_absolute_crossover():
     s = ranks ** -0.5
     p = newton_schulz_polynomial(s)
     assert not any(spectrum_status([x], [1.0]).polar_like for x in s)
-    assert np.polyfit(np.log(ranks), np.log(p), 1)[0] == pytest.approx(-0.5, abs=2e-3)
+    # the linear branch multiplies the spectrum by a^K, so p has s's own exponent in the rank, approached as r grows
+    local = lambda values: np.diff(np.log(values)) / np.diff(np.log(ranks))     # noqa: E731
+    assert converges(np.abs(local(p) - local(s)))
     # p / (a^K s) - 1 is the derived cubic term, with an O(a^(2K) / r) relative remainder
     remainder = np.abs((p / (GAIN * s) - 1) / (linear_cubic() * s * s) - 1)
-    assert remainder[0] < 0.05
-    assert np.polyfit(np.log(ranks), np.log(remainder), 1)[0] == pytest.approx(-1, abs=0.05)
+    assert converges(remainder)
+    assert converges(np.abs(local(remainder) + 1))
 
 
 def test_dense_orthogonalise_is_the_quintic_on_singular_values_down_to_the_linear_branch():

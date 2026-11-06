@@ -12,6 +12,9 @@ import pytest
 from experiments.propagation_pair import READINGS, slopes
 from tensor_engine import ADAM, SGD
 from tensor_engine.model_zoo import models as M
+from tensor_engine.rules import Channel
+from tests import slope_null
+from tests.slope_null import SETS
 
 pytestmark = pytest.mark.slow
 
@@ -79,17 +82,18 @@ def test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_
     assert b_tied["W"] > 10 * abs(b_untied["W"])
 
 
-def test_tied_blocks_add_their_propagated_changes_coherently_and_independent_ones_do_not():
+@pytest.mark.parametrize("alpha", ["-1", "-1/2"])
+@pytest.mark.parametrize("tied", [False, True])
+def test_tied_blocks_add_their_propagated_changes_coherently_and_independent_ones_do_not(alpha, tied):
     """Engine finding 8, measured (`experiments/tied_blocks.py`): the response of the final stream to an upstream change,
-    along depth 2 .. 32. At branch L^-1/2 the independent stack stays O(1) and the tied stack grows like L^1/2 (slope 0.46
-    measured): the stated policy selects a coherent prop sum (`rules.depth_coherence`) from the structurally derived tie
+    along depth 2 .. 32, over independent seed sets. The stream's own change is Theta(1) and the blocks add the propagated
+    sum `sum_exponent`: at branch L^-1/2 the independent stack stays O(1) and the tied stack grows like L^1/2: the stated
+    policy selects a coherent prop sum (`rules.depth_coherence`) from the structurally derived tie
     (`roles.depth_tied_streams`) and says the tied alpha = 1/2 stack has no stable parameterization
-    (`tests/test_depth_tied.py`)."""
-    import numpy as np
+    (`tests/test_depth_tied.py`). Its slope approaches the derived exponent as the depth grows."""
+    from experiments.tied_blocks import DEPTHS, response, sum_exponent
 
-    from experiments.tied_blocks import DEPTHS, response
-    x = np.log(DEPTHS)
-    slope = {(alpha, tied): float(np.polyfit(x, np.log(response(alpha, tied, 2)), 1)[0])
-             for alpha in ("-1", "-1/2") for tied in (False, True)}
-    assert abs(slope["-1/2", False]) < 0.15 and slope["-1/2", True] > 0.3
-    assert abs(slope["-1", False]) < 0.3 and abs(slope["-1", True]) < 0.15
+    def exponent(tied):
+        return max(0.0, sum_exponent(alpha, tied, Channel.PROP))
+    slope_null.approaches([response(alpha, tied, 2, first_seed=2 * k) for k in range(SETS)], DEPTHS, exponent(tied),
+                          exponent(not tied))

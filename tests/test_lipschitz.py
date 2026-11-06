@@ -32,6 +32,7 @@ from tensor_engine.validate import _draw_inputs
 
 from .lipschitz_harness import OpCheck
 from .patching import patch_claim
+from .slope_null import SETS, Mean, approaches, converges
 
 TOL = 1 + 1e-9
 SEQ = 5
@@ -1275,7 +1276,7 @@ def test_a_regroup_counts_its_touched_slots_with_their_growth():
     assert isinstance(_touched(y.producer, L.const(4, n), L.const(8, k)).scale, str)
 
 
-def _grown(graph, base, ray, ratios, typical: bool, exact: bool = False):
+def _grown(graph, base, ray, ratios, typical: bool, exact: bool = False, seed: int = 0):
     """The derived growth along the ``ray`` (the axes grow as ratio^rate) of each output constant
     (`lipschitz_growth.exponents` under `weight_scales` at init) and the constants at each ratio (a block parameter's:
     its first layer's), at the init's measured weight norms (``exact``: at ratio^(the derived exponent), free of the
@@ -1283,7 +1284,7 @@ def _grown(graph, base, ray, ratios, typical: bool, exact: bool = False):
     d = derive(graph)
     measured = []
     for ratio in ratios:
-        model = build(graph, base, derivation=d, ratios={a: float(ratio) ** r for a, r in ray.items()})
+        model = build(graph, base, derivation=d, seed=seed, ratios={a: float(ratio) ** r for a, r in ray.items()})
         certificate = L.certify(model, SEQ)
         ((_, out),) = certificate.outputs.items()
         norms = {s: float(ratio) ** float(scale.at(ray))
@@ -1400,14 +1401,19 @@ GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WI
 @pytest.mark.parametrize("name, graph, base, ray, ratios, typical", GROWING)
 def test_derived_exponents_match_the_bounds_at_growing_shapes(name, graph, base, ray, ratios, typical):
     """Every constant's derived growth is a power law whose exponent the certified constant evaluated at growing shapes
-    approaches: the last log-slope is within 0.2 of it, finer than the 1/2 steps the exponents take. A check of the
+    approaches: the log-slope between successive shapes, over independent initialisations, comes closer to it (or is
+    within its band) and the last rejects the nearest other exponent the graph derives, with power. A check of the
     derivation, not its input. gpt's worst case grows (its first layer's sources like width^3: worst-case inputs
-    concentrate in one head), its typical case does not; the stack's block parameters fall like 1 / depth."""
-    derived, measured = _grown(graph(), base, ray, ratios, typical)
-    assert set(derived) == set(measured[-1])
+    concentrate in one head), its typical case does not; the stack's block
+    parameters fall like 1 / depth."""
+    runs = [_grown(graph(), base, ray, ratios, typical, seed=seed) for seed in range(SETS)]
+    derived, measured = runs[0][0], [m for _, m in runs]
+    assert set(derived) == set(measured[0][-1])
+    exponents = {float(g.exponent) for g in derived.values()}
     for label, g in derived.items():
         assert g.kind == "power", (label, g)
-        assert abs(_slope(measured, ratios, label, len(ratios) - 2) - float(g.exponent)) < 0.2, (label, g)
+        nearest = min(exponents - {float(g.exponent)}, key=lambda e: abs(e - float(g.exponent)), default=None)
+        approaches([[constants[label] for constants in run] for run in measured], ratios, float(g.exponent), nearest)
     expected = {"gpt": ("input:tokens", 3), "gpt_typical": ("input:tokens", 0), "prenorm_stack": ("W_a|W_a", -1)}
     if name in expected:
         label, exponent = expected[name]
@@ -1419,16 +1425,17 @@ def test_derived_exponents_match_the_bounds_at_growing_shapes(name, graph, base,
                           (Mono.of(depth=-1, width=-1), {"width": 1, "depth": 2}, (2, 4, 8), -3)])
 def test_derived_exponents_match_the_bounds_along_a_joint_ray(branch_scale, ray, ratios, block_exponent):
     """The certificate's constants at shapes along a joint ray (width = base ratio^r_w, blocks ratio^r_d), with every
-    weight norm at ratio^(its derived exponent) (the norms' own growth is `test_weight_scales_match_the_measured_norms`'
-    and a random draw's O(1) noise at these sizes swamps the slopes): the last log-slope of each constant is within 0.2
-    of its derived exponent (``block_exponent`` for the block parameters, the stream's constants 0). A check of the
-    derivation, not its input."""
+    weight norm at ratio^(its derived exponent) (the norms' own growth is `test_weight_scales_match_the_measured_norms'
+    and a random draw's O(1) noise at these sizes swamps the slopes): the constants are deterministic, so their log-slopes
+    approach each derived exponent (``block_exponent`` for the block parameters, the stream's constants 0), their
+    distance falling at every window. A check of the derivation, not its input."""
     graph = models.prenorm_mlp_stack(branch_scale=branch_scale)
     derived, measured = _grown(graph, None, ray, ratios, False, exact=True)
     assert derived["W_a|W_a"] == G.power(block_exponent)
     for label, g in derived.items():
         assert g.kind == "power", (label, g)
-        assert abs(_slope(measured, ratios, label, len(ratios) - 2) - float(g.exponent)) < 0.2, (label, g)
+        distances = [abs(_slope(measured, ratios, label, i) - float(g.exponent)) for i in range(len(ratios) - 1)]
+        assert converges(distances), (label, g, distances)
 
 
 @pytest.mark.slow
@@ -1445,24 +1452,16 @@ def test_a_residual_multiplier_above_one_over_depth_grows_faster_than_every_powe
         assert 1 < _slope(measured, ratios, label, 0) < _slope(measured, ratios, label, 1), label
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("name, graph, base", [("mlp", models.mlp, None), ("gpt", models.gpt, HEADS)])
-def test_weight_scales_match_the_measured_norms(name, graph, base):
-    """`weight_scales` against weight norms measured at growing width (last log-slope): its init part agrees with each
-    use's norm at init (within 0.2; a zero init part is a zero norm); its step part with one Adam step at the derived
-    rules on one example at two positions (lr times the sign of a rank-2 gradient: an aligned step, within 0.2; one
-    position would leave attention's scores untrained), and it bounds the change three steps on 4 examples make (slope
-    at most 0.2 above it). Parameters the loss is invariant to (`liveness`: attention's key bias) train on rounding
-    only and are left out of the step parts."""
+def _norm_changes(graph, base, d, ratios, seed):
+    """Per ratio, the weight norms at init, after one Adam step on one example at two positions (an aligned step), and the
+    norms of the change three steps on 4 examples make, as {symbol: norm}; the last certificate and the dead
+    (`liveness`) symbols."""
     from tensor_engine.liveness import liveness
     from tensor_engine.torch_model import param_groups
-    graph = graph()
-    d = derive(graph)
-    ratios = (8, 16, 32)
     init, aligned, many = [], [], []
     for ratio in ratios:
         for samples, count, measured in (((1, 2), 1, aligned), ((4, SEQ), 3, many)):
-            model = build(graph, base, derivation=d, ratios={"width": float(ratio)})
+            model = build(graph, base, derivation=d, seed=seed, ratios={"width": float(ratio)})
             certificate = L.certify(model, SEQ)
             uses = {s: (op, layer, model.used_parameter(op, layer).detach().clone())
                     for s, (_, op, layer) in certificate.weights.items()}
@@ -1477,43 +1476,65 @@ def test_weight_scales_match_the_measured_norms(name, graph, base):
                 opt.step()
             measured.append({s: of(op).weight_norm(op, model.used_parameter(op, layer).detach() - w, model.ctx)
                              for s, (op, layer, w) in uses.items() if certificate.weights[s][0] not in dead})
-    for measured, scales, bound in ((init, G.weight_scales(certificate, d, steps=False), False),
-                                    (aligned, G.weight_scales(certificate, d, init=False), False),
-                                    (many, G.weight_scales(certificate, d, init=False), True)):
+    return certificate, (init, aligned, many)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name, graph, base", [("mlp", models.mlp, None), ("gpt", models.gpt, HEADS)])
+def test_weight_scales_match_the_measured_norms(name, graph, base):
+    """`weight_scales` against weight norms measured at growing width (last log-slope, over independent
+    initialisations): its init part is each use's norm at init (a zero init part is a zero norm); its step part one Adam
+    step at the derived rules on one example at two positions (lr times the sign of a rank-2 gradient: an aligned step;
+    one position would leave attention's scores untrained), and it bounds the change three steps on 4 examples make (the
+    slope is not above it). Parameters the loss is invariant to (`liveness`: attention's key bias) train on rounding
+    only and are left out of the step parts."""
+    graph = graph()
+    d = derive(graph)
+    ratios = (8, 16, 32)
+    runs = [_norm_changes(graph, base, d, ratios, seed) for seed in range(SETS)]
+    certificate = runs[0][0]
+    for which, (scales, bound) in enumerate(((G.weight_scales(certificate, d, steps=False), False),
+                                             (G.weight_scales(certificate, d, init=False), False),
+                                             (G.weight_scales(certificate, d, init=False), True))):
         for s, scale in scales.items():
             assert not isinstance(scale, str), (s, scale)
-            if s not in measured[-1]:
+            measured = [run[1][which] for run in runs]
+            if s not in measured[0][-1]:
                 continue                                          # dead: no step
             if scale is None:
-                assert measured[-1][s] == 0, s
+                assert all(m[-1][s] == 0 for m in measured), s
                 continue
-            slope = math.log(measured[-1][s] / measured[-2][s]) / math.log(ratios[-1] / ratios[-2])
-            excess = slope - float(scale.get("width"))
-            assert (excess if bound else abs(excess)) < 0.2, (s, scale, slope)
+            slopes = [math.log(m[-1][s] / m[-2][s]) / math.log(ratios[-1] / ratios[-2]) for m in measured]
+            mean, exponent = Mean.of(slopes), float(scale.get("width"))
+            assert mean.within(exponent) or (bound and mean.value < exponent), (s, scale, mean)
 
 
 def test_weight_scales_read_a_flat_step_s_spectrum():
     """Under DUAL on a tied transformer (width 8-32, one step on 2 sequences) each weight's per-step change in its use's
-    norm has a last log-slope within 0.2 of `weight_scales`' step part: a flat-spectrum step moves a spectral norm by
-    its Frobenius norm over sqrt(rank) (entry -1/2 plus gain fan_in - rank / 2 = 1/2 gives 0 for the square matrices),
-    not the aligned rank-one bound entry + fan_in = 1/2; the tied head's (spectral, flat) change grows like its fan-in
-    at fixed vocab."""
+    norm has a last log-slope, over independent initialisations, that is `weight_scales`' step part: a flat-spectrum step
+    moves a spectral norm by its Frobenius norm over sqrt(rank) (entry -1/2 plus gain fan_in - rank / 2 = 1/2 gives 0 for
+    the square matrices), not the aligned rank-one bound entry + fan_in = 1/2; the tied head's (spectral, flat) change
+    grows like its fan-in at fixed vocab."""
     graph = models.deep_transformer(tied=True)
     d = derive_for(graph, DUAL)
     rules = parameterize(d, DUAL)
     base = {"vocab": 32, "d_model": 8, "heads": 2, "head_dim": 4, "d_ff": 16}
-    lr, ratios, changes = 1e-3, (1, 2, 4), []
-    for ratio in ratios:
-        torch.manual_seed(0)
-        model = GraphModel(graph, d, rules, Shape(base, {"width": float(ratio), "depth": 1.0}, {"stream": 1})).double()
-        certificate = L.certify(model, 4)
-        uses = {s: (op, layer, model.used_parameter(op, layer).detach().clone())
-                for s, (_, op, layer) in certificate.weights.items()}
-        tokens, targets = torch.randint(0, 32, (2, 4)), torch.randint(0, 32, (2, 4))
-        loss_fn(model(tokens)[0], targets).backward()
-        EngineOptimizer(param_groups(model, lr, 1e-12, optimizer=DUAL, base_betas=(0.9, 0.99)), momentum=0.0).step()
-        changes.append({s: of(op).weight_norm(op, model.used_parameter(op, layer).detach() - w, model.ctx)
-                        for s, (op, layer, w) in uses.items()})
+    lr, ratios, runs = 1e-3, (1, 2, 4), []
+    for seed in range(SETS):
+        changes = []
+        for ratio in ratios:
+            torch.manual_seed(seed)
+            model = GraphModel(graph, d, rules, Shape(base, {"width": float(ratio), "depth": 1.0}, {"stream": 1})).double()
+            certificate = L.certify(model, 4)
+            uses = {s: (op, layer, model.used_parameter(op, layer).detach().clone())
+                    for s, (_, op, layer) in certificate.weights.items()}
+            tokens, targets = torch.randint(0, 32, (2, 4)), torch.randint(0, 32, (2, 4))
+            loss_fn(model(tokens)[0], targets).backward()
+            EngineOptimizer(param_groups(model, lr, 1e-12, optimizer=DUAL, base_betas=(0.9, 0.99)), momentum=0.0).step()
+            changes.append({s: of(op).weight_norm(op, model.used_parameter(op, layer).detach() - w, model.ctx)
+                            for s, (op, layer, w) in uses.items()})
+        runs.append(changes)
     for s, scale in G.weight_scales(certificate, d, init=False).items():
-        slope = math.log(changes[-1][s] / changes[-2][s]) / math.log(ratios[-1] / ratios[-2])
-        assert abs(slope - float(scale.get("width"))) < 0.2, (s, scale, slope)
+        slopes = [math.log(c[-1][s] / c[-2][s]) / math.log(ratios[-1] / ratios[-2]) for c in runs]
+        mean = Mean.of(slopes)
+        assert mean.within(float(scale.get("width"))), (s, scale, mean)

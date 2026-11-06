@@ -9,6 +9,7 @@ projections feeding the delta rule's head-wise RMSNorm, `docs/findings_log.md`).
 """
 import math
 
+import numpy as np
 import pytest
 import torch
 
@@ -17,6 +18,7 @@ from tensor_engine.assumptions import GradientScale, Stated
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.tp.finite import finite_trace
+from tests.slope_null import SETS, Mean, predicted, shifted
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -92,7 +94,7 @@ def test_a_regime_read_only_at_init_reaches_the_parameters_whose_sgd_step_compar
     assert probe not in adam.stated and not any(probe in stated for stated in adam.param_stated.values())
 
 
-def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seeds=3, positions=4) -> float:
+def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seeds=3, positions=4, first_seed=0) -> float:
     """Log-log slope along the width ratio of the RMS change of ``quantity`` after the first step (mean of ``seeds``)."""
     g = normalised_projection()
     d = derive_for(g, optimizer)
@@ -103,7 +105,7 @@ def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seed
     base, changes = {"vocab": 16, "d_model": 16, "k": 8}, []
     for ratio in ratios:
         runs = []
-        for seed in range(seeds):
+        for seed in range(first_seed, first_seed + seeds):
             gen = torch.Generator().manual_seed(seed)
             tokens = torch.randint(0, 16, (2, positions), generator=gen)
             targets = torch.randint(0, 16, (2, positions), generator=gen)
@@ -112,16 +114,33 @@ def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seed
             change = trace["values"][1][(quantity, 0)] - trace["values"][0][(quantity, 0)]
             runs.append(change.double().pow(2).mean().sqrt().item())
         changes.append(sum(runs) / seeds)
-    xs, ys = [math.log(r) for r in ratios], [math.log(c) for c in changes]
-    n = len(xs)
-    return (n * sum(a * b for a, b in zip(xs, ys)) - sum(xs) * sum(ys)) / (n * sum(a * a for a in xs) - sum(xs) ** 2)
+    return float(np.polyfit([math.log(r) for r in ratios], [math.log(c) for c in changes], 1)[0])
+
+
+def sized_by_training_gradient(d) -> dict:
+    """The scales of ``d`` with each lr sized by the training gradient instead of the peak (`ParamResult.grad_peak`)."""
+    scales = {}
+    for name, r in d.params.items():
+        scales.update(shifted(d, name, r.grad_peak - r.grad))
+    return scales
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("quantity", ["W_r", "embed"])
 def test_the_first_sgd_step_is_flat_in_width_under_the_peak_rule(quantity):
-    assert abs(first_step_slope(SGD, quantity)) < 0.15
-    assert first_step_slope(SGD, quantity, peak=False) > 0.35         # sized by the training gradient: n^1/2 too large
+    """The first step's change has the derived exponent under the peak rule and rejects the exponent derived for the lr
+    sized by the training gradient, with power. Without the peak rule it is not flat (rejects the peak rule's exponent,
+    with power against the training one) and stays within the exponent derived for that lr: the derived exponent bounds
+    a change, which the init-scale gradient's excess may not all reach (W_r's: its input's change enters through its
+    n^-1 init)."""
+    d = derive_for(normalised_projection(), SGD)
+    key = ("delta", quantity)
+    peak, training = predicted(d, {})[key], predicted(d, sized_by_training_gradient(d))[key]
+    sets = {peaked: Mean.of([first_step_slope(SGD, quantity, peaked, first_seed=3 * k) for k in range(SETS)])
+            for peaked in (True, False)}
+    assert sets[True].within(peak) and sets[True].rejects(training, at=peak), (sets[True], peak, training)
+    assert sets[False].rejects(peak, at=training), (sets[False], peak, training)
+    assert sets[False].within(training) or sets[False].value < training, (sets[False], training)
 
 
 @pytest.mark.slow

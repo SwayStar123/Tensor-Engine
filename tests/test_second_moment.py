@@ -3,11 +3,12 @@ blocks, their exact steps on rank-one gradients, their scaling against the execu
 derive-and-execute path through `EngineOptimizer` on zoo models."""
 import math
 
-import numpy as np
 import pytest
 import torch
 
 from tensor_engine import ADAFACTOR, ADAM, ADAM_MINI, Assignment, Chain, Mono, derive_for, parameterize
+from tensor_engine.assumptions import Coherence
+from tensor_engine.rules import aligned_gain
 from tensor_engine.calculus import (BLOCK_SECOND_MOMENT, FACTORED_SECOND_MOMENT, Elementwise, SecondMoment,
                                     executed_transforms)
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -18,6 +19,7 @@ from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.relative import Relative, started_matrices
 from tensor_engine.update_norms import UPDATE_CLIPPING, Clipped
+from tests.slope_null import SETS, approaches
 
 BETAS = (0.9, 0.99)
 FACTORED = Elementwise(power=2, moment="factored")
@@ -134,26 +136,33 @@ def test_unresolved_blocks_do_not_execute():
         block.transposed()
 
 
+USES = (2, 8, 32, 64)
+
+
 @pytest.mark.parametrize("transform", [FACTORED, Elementwise(moment="rows"), Elementwise()], ids=lambda t: t.moment)
 def test_normalised_sum_over_uses_is_diluted_like_a_sign_step(transform):
     """The "sign" structure's gain law max(n - P/2, n/2) (exponents) for each estimator, measured on the executed first
-    step: G = sum over P independent uses of delta_u x_u^T with n = 2048 inputs, so n^2 / P >> n and the RMS gain of the
-    step on a use's own input falls like P^-1/2."""
-    n, rows, seeds = 2048, 32, 4
-    gen = torch.Generator().manual_seed(5)
-    uses = (2, 8, 32)
-    gains = []
-    for p in uses:
-        squares = []
-        for _ in range(seeds):
-            delta = torch.randn(p, rows, generator=gen, dtype=torch.double)
-            x = torch.randn(p, n, generator=gen, dtype=torch.double)
-            step = transform.execute(delta.T @ x, {}, 1, (0.0, 0.99), 1e-300)
-            squares.append(((step @ x.T).pow(2).mean() / x.pow(2).mean()).item())
-        gains.append(math.sqrt(sum(squares) / seeds))
-    slope = np.polyfit(np.log(uses), np.log(gains), 1)[0]
-    # offset over 12 seeds: factored +0.039 (sd 0.001: the systematic sqrt(n) term beside n / sqrt(P)), sign <= 0.006
-    assert slope == pytest.approx(-0.5, abs=0.06), (gains, slope)
+    step: G = sum over P independent uses of delta_u x_u^T with n = 16 P^2 inputs (n^2 / P >> n, the offsets falling
+    with P), and the RMS gain of the step on a use's own input, over the n inputs it sums, falls like P^-1/2: the slope
+    between successive P over independent seed sets approaches the sum's independent gain (`rules.sum_gains`: the step
+    is normalised by the sum's size) and rejects the aligned one with power."""
+    rows, seeds = 128, 4
+
+    def gains(first):
+        gen = torch.Generator().manual_seed(first)
+        out = []
+        for p in USES:
+            n, squares = 16 * p * p, []
+            for _ in range(seeds):
+                delta = torch.randn(p, rows, generator=gen, dtype=torch.double)
+                x = torch.randn(p, n, generator=gen, dtype=torch.double)
+                step = transform.execute(delta.T @ x, {}, 1, (0.0, 0.99), 1e-300)
+                squares.append(((step @ x.T).pow(2).mean() / x.pow(2).mean()).item())
+            out.append(math.sqrt(sum(squares) / seeds) / n)
+        return out
+
+    gain = {how: -float(aligned_gain(Mono.of(uses=1), how).get("uses")) for how in Coherence}
+    approaches([gains(5 + k) for k in range(SETS)], USES, gain[Coherence.INDEPENDENT], gain[Coherence.ALIGNED])
 
 
 @pytest.mark.parametrize("vocab", [64, 256, 1024])

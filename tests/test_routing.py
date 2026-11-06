@@ -52,6 +52,7 @@ from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
 from tensor_engine.validate import SMALL_SIZES, compare, expected_quantities, gate, measure, powered_seeds
 from tests import references as ref
+from tests.slope_null import converges
 from tests.cached import cache, copied
 
 F_ = Fraction
@@ -348,15 +349,18 @@ def test_routed_member_effective_positions_has_the_conditional_single_token_regi
     {"positions": 2, "top": 0, "experts": 1},
 ])
 def test_engine_effective_positions_follow_the_exact_conditional_law_asymptotically(rates):
-    """The engine's max(0, p + k - n) exponent is the large-T slope of the exact effective count 2/pi / E^2."""
+    """The engine's max(0, p + k - n) exponent is the large-T slope of the exact effective count 2/pi / E^2: the exact
+    law's log-slope over each factor-4 window approaches it, its distance falling at every window (or zero: the law is exactly a power there)."""
     op = _op_of(_minimal_routed_positions().along(rates), "expert")
-    at = {}
-    for t in (16.0, 64.0):
+    engine = float(_positions(op).get("t"))
+    distance, scales = [], (16.0, 64.0, 256.0, 1024.0, 4096.0)
+    exact = []
+    for t in scales:
         positions, k = round(op.attrs["positions"].value({"t": t})), op.attrs["support"].value({"t": t})
         n = op.attrs["support_over"].size.value({"t": t})
-        at[t] = _positions(op).value({"t": t}), 2 / math.pi / _signed_mean(positions, k / n) ** 2
-    slope = lambda i: math.log(at[64.0][i] / at[16.0][i]) / math.log(4)    # noqa: E731
-    assert slope(1) == pytest.approx(slope(0), abs=0.1)
+        exact.append(2 / math.pi / _signed_mean(positions, k / n) ** 2)
+    distance = [abs(math.log(b / a) / math.log(4) - engine) for a, b in zip(exact, exact[1:])]
+    assert converges(distance), (engine, distance)
 
 
 @pytest.mark.parametrize("positions", [Mono.of(positions=1), Mono()], ids=["growing_positions", "fixed_positions"])

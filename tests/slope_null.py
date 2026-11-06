@@ -95,3 +95,32 @@ def lowered(*modules: str, quantities=("forward", "grad", "delta")) -> set[tuple
     """The (quantity, name) pairs `module_conformance` lists unobservable for modules lowered to several ops (a biased
     Linear's or an affine norm's weight use; attention's scores and probabilities): what ``slopes`` must return."""
     return {(q, name) for q in quantities for name in modules}
+
+
+def converges(distances) -> bool:
+    """Whether a deterministic quantity's distances to its limit (a finite-size offset, not a spread) fall at every step
+    (or are exactly zero): the limit the engine states is the one the sequence approaches."""
+    return all(later < earlier or later == earlier == 0 for earlier, later in zip(distances, distances[1:]))
+
+
+def windows(curves, sizes) -> list[Mean]:
+    """The log-log slope between each pair of successive ``sizes``, as a mean over seed sets: ``curves`` has one
+    measured curve (a value per size) per independent seed set."""
+    steps = np.diff(np.log(np.asarray(curves, dtype=float)), axis=1) / np.diff(np.log(np.asarray(sizes, dtype=float)))
+    return [Mean.of(steps[:, i]) for i in range(steps.shape[1])]
+
+
+def approaches(curves, sizes, derived: float, other: float | None = None) -> None:
+    """The engine's exponent is the limit of a finite-size measurement: the slope between successive ``sizes`` (`windows`)
+    is within ``derived``'s band or closer to it than the window before (an offset that is not noise must fall), and
+    the last window rejects ``other`` (a competing exponent) with power."""
+    steps = windows(curves, sizes)
+    distance = [abs(w.value - derived) for w in steps]
+    assert all(w.within(derived) or (i > 0 and distance[i] < distance[i - 1]) for i, w in enumerate(steps[1:], 1)), (
+        steps, derived)
+    last = steps[-1]
+    if other is not None and other != derived:
+        if last.se == 0:        # a deterministic curve has no spread to take a band from: the nearer exponent wins
+            assert abs(last.value - derived) < abs(last.value - other), (last, derived, other)
+        else:
+            assert last.rejects(other, at=derived), (last, derived, other)

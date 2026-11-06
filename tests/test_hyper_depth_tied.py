@@ -5,7 +5,10 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, roles
+from tensor_engine.assumptions import Coherence
+from tensor_engine.rules import aligned_gain
 from tensor_engine.solve import DerivationError
+from tests.slope_null import SETS, approaches
 
 DEPTHS = (2, 4, 8, 16, 32)
 BASE = {"vocab": 32, "d": 32, "n": 3, "d_ff": 64}
@@ -46,7 +49,7 @@ def test_tied_input_written_stack_derives_at_inverse_depth_untied_at_either():
         assert d.assumptions.depth_tied == ()
 
 
-def _write_sum(alpha, tied, seeds=3):
+def _write_sum(alpha, tied, first_seed, seeds=3):
     import torch
 
     from tensor_engine.torch_model import GraphModel, Shape
@@ -58,7 +61,7 @@ def _write_sum(alpha, tied, seeds=3):
     out = []
     for depth in DEPTHS:
         acc = []
-        for seed in range(seeds):
+        for seed in range(first_seed, first_seed + seeds):
             torch.manual_seed(seed)
             shape = Shape(BASE, _ratios("depth", depth / DEPTHS[0]), {"stream": DEPTHS[0]})
             model = GraphModel(graph, d, rules, shape)
@@ -70,12 +73,22 @@ def _write_sum(alpha, tied, seeds=3):
     return out
 
 
+def _derived_sum_exponent(alpha, tied):
+    """The depth exponent of the writes' sum relative to the start: the write's scale plus the sum's gain, coherent when
+    the engine reads the blocks' writes as one vector (`roles.depth_tied_residuals`), random otherwise."""
+    graph = input_written_graph(Mono.of(depth=alpha), tied)
+    how = Coherence.ALIGNED if "res" in roles.depth_tied_residuals(graph) else Coherence.INDEPENDENT
+    return float(Mono.of(depth=alpha).get("depth") + aligned_gain(Mono.of(depth=1), how).get("depth"))
+
+
 @pytest.mark.slow
-def test_measured_sum_of_input_written_hyper_blocks_is_coherent_when_tied():
-    """Executor at init (depths 2 .. 32, 3 seeds; both graphs run the untied graph's parameterization): log-log slope of
-    RMS(final stream - start) / RMS(start). Theory: tied L * scale, untied sqrt(L) * scale; tolerances fixed before the
-    run. Measured (untied / tied): L^-1 -0.50 / -0.00, L^-1/2 +0.00 / +0.50."""
-    x = np.log(DEPTHS)
-    slope = {(a, t): np.polyfit(x, np.log(_write_sum(a, t)), 1)[0] for a in ("-1", "-1/2") for t in (False, True)}
-    assert slope["-1", False] < -0.35 and abs(slope["-1", True]) < 0.15
-    assert abs(slope["-1/2", False]) < 0.15 and slope["-1/2", True] > 0.35
+@pytest.mark.parametrize("alpha", ["-1", "-1/2"])
+@pytest.mark.parametrize("tied", [False, True])
+def test_measured_sum_of_input_written_hyper_blocks_is_coherent_when_tied(alpha, tied):
+    """Executor at init (depths 2 .. 32, SETS independent seed sets of 3 seeds; both graphs run the untied graph's
+    parameterization): the log-log slope of RMS(final stream - start) / RMS(start) approaches the derived sum exponent
+    (tied: coherent, untied: random) as the depth grows, its distance falling at every window, and rejects the other
+    reading with power."""
+    curves = [_write_sum(alpha, tied, 3 * k) for k in range(SETS)]
+    derived, other = _derived_sum_exponent(alpha, tied), _derived_sum_exponent(alpha, not tied)
+    approaches(curves, DEPTHS, derived, other)
