@@ -149,6 +149,8 @@ def test_history_validation_rejects_invalid_ratio_or_entries(observation, match)
         validate_damping_history([{"a": observation}], ["a"], 1)
 
 
+# Regression pin of the classifier's convention (`DampingObservation.classification`): sqrt(v_hat) / eps = 1, the entry
+# equal to the damping, is the boundary; not an engine coefficient.
 @pytest.mark.parametrize(
     "ratio,expected",
     [(0.999999, "epsilon_dominant"), (1.0, "boundary"), (1.000001, "gradient_dominant"),
