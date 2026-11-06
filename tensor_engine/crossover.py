@@ -151,13 +151,15 @@ CYCLE_RATE = Stated(
     "reads the claim with coefficient k mu. The row sums the passes with weights not derived (`PATH_MIX`).")
 PATH_MIX = Stated(
     "crossover path mix",
-    "A tied or cyclic row (`Reach.mixed`) is a mix of paths reading the claim with coefficients 0, kappa, 2 kappa, ... "
-    "and weights not derived, taken to be analytic in the dropped term's ratio u (a cycle's path weights must decay so "
-    "that their series converges). It is read through RMS^q (q = p / kappa) as a series in u to the highest order the "
-    "widths identify with a lack-of-fit df, at least the second, where a mix first departs from a pure power; the "
-    "remainder biases a with its own sign, which is not derived, and the lack-of-fit F carries what it can. A tie from "
-    "a hard min or max switching within the measured widths is not such a mix; the probe cannot tell it apart (stated, "
-    "not checked).")
+    "A tied or cyclic row (`Reach.mixed`) sums paths V_k reading the claim with coefficients 0, kappa, 2 kappa, ... (a "
+    "forward pass of L blocks passes a cycle at most L times): RMS^2 = sum_ij <V_i, V_j> z^(i+j), z = y^(kappa / p), y "
+    "the claim's power-p value over its leading term, with a path Gram matrix not derived (it depends on more than the "
+    "initialization). It is read as RMS^2 = a + sum_j c_j u^j in the dropped term's ratio u = n^(-p gap), analytic at "
+    "u = 0, to the highest order the widths identify with a lack-of-fit df, at least the second, where a mix first "
+    "departs from a pure power; a = |sum_k V_k|^2 at the asymptote is positive only where the paths do not cancel "
+    "there. The remainder biases a with its own sign, which is not derived; the lack-of-fit F carries what it can. A tie "
+    "from a hard min or max switching within the measured widths is not such a mix; the probe cannot tell it apart "
+    "(stated, not checked).")
 
 
 @dataclass(frozen=True)

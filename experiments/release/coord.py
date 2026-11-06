@@ -261,10 +261,10 @@ def row_law(reached):
     or (None, None, (), why it is undetermined, False). No crossover: direction None (two-sided). All lowering it:
     "lowers" (the slope is one-sided above the derived exponent), all raising it: "raises" (one-sided below); the law
     is their `Reach.law` terms joined, each a power-q sum, which they must share; ``mixed``: some reach is tied or a
-    gain-1 cycle (`Reach.mixed`), so the row's law is read to the order its widths identify (`law_drops`,
-    `crossover.PATH_MIX`). A crossover of a claim that is not an identity, one moving it both ways, one whose
-    coefficient is not derived (each with its `Reach.why`), both directions, or laws of different powers leave it
-    undetermined."""
+    gain-1 cycle (`Reach.mixed`), so the row's law is its RMS^2, gaps p (leading - dropped) / 2, read to the order its
+    widths identify (`law_drops`, `crossover.PATH_MIX`). A crossover of a claim that is not an identity, one moving it
+    both ways, one whose coefficient is not derived (each with its `Reach.why`), both directions, or (unmixed) laws of
+    different powers leave it undetermined."""
     if not reached:
         return None, None, (), None, False
     not_identity = [str(r.crossover) for r in reached if r.crossover.kind != "identity"]
@@ -283,13 +283,16 @@ def row_law(reached):
     if len(directions) > 1:
         return None, None, (), ("its crossovers lower and raise its slope: " + "; ".join(
             f"{r.crossover} ({r.direction})" for r in reached)), False
+    if any(r.mixed for r in reached):     # the path mix's RMS^2 (`crossover.PATH_MIX`): u = n^(-p gap) per order
+        gaps = dict.fromkeys(Fraction(r.crossover.power) * (r.crossover.leading - r.crossover.dropped) / 2
+                             for r in reached)
+        return directions.pop(), Fraction(2), tuple(sorted(gaps)), None, True
     laws = dict.fromkeys(r.law() for r in reached)
     powers = {q for q, _ in laws}
     if len(powers) > 1:
         return None, None, (), "its crossovers' laws are sums of different powers: " + "; ".join(
             f"{r.crossover} (power {r.law()[0]})" for r in reached), False
-    return (directions.pop(), powers.pop(), tuple(sorted(dict.fromkeys(g for _, g in laws))), None,
-            any(r.mixed for r in reached))
+    return directions.pop(), powers.pop(), tuple(sorted(dict.fromkeys(g for _, g in laws))), None, False
 
 
 def law_drops(gaps, mixed, widths):

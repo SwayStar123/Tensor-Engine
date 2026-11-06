@@ -650,8 +650,8 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
 
 def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     """A row on a gain-1 cycle sums the paths through it k times, path k reading the claim with coefficient k mu (mu
-    the growth per hop, `crossover.CYCLE_RATE`), with weights not derived: a mix (`crossover.PATH_MIX`) read through
-    RMS^(p / mu) to the order its widths identify. The mHC stream's changes (mu = 1 on claims of power 2 and gap 1/2)
+    the growth per hop, `crossover.CYCLE_RATE`), with a path Gram matrix not derived: a mix (`crossover.PATH_MIX`) read
+    through RMS^2 to the order its widths identify. The mHC stream's changes (mu = 1 on claims of power 2 and gap 1/2)
     get the derived power 2 and, at the registered widths, drops 1/2, 1 and 3/2: RMS^2 = a + b1/n + b2/n^2 + b3/n^3.
     A row whose only mix is a cycle is fitted with that law, stating both, and its pilot supports a seed count."""
     d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
@@ -675,6 +675,19 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_a_mix():
     assert {crossover.CYCLE_RATE.name, crossover.PATH_MIX.name} <= set(row["stated"])
     count, _ = seed_count([{**row, "arm": "mup", "reported": False}], coord.test_level(1))
     assert count is not None
+
+
+def test_coord_reads_a_mixed_row_through_its_rms_squared_whatever_its_coefficients():
+    """A mix's law is its RMS^2, a polynomial in the paths' z (`crossover.PATH_MIX`), so its power is 2 and its gap
+    p (leading - dropped) / 2 whatever coefficient its reaches carry: tied reaches of coefficients 1/2 and 1 (unmixed
+    laws of powers 4 and 2, undetermined together) give one RMS^2 law."""
+    key = ("delta", "out.weight")
+    first, second = _derivation("mup")[1].crossover_reach("width")[key]
+    halved = replace(first, coefficient=Fraction(1, 2))
+    gap = Fraction(first.crossover.power) * (first.crossover.leading - first.crossover.dropped) / 2
+    assert coord.row_law((halved, second)) == (crossover.LOWERS, 2, (gap,), None, True)
+    unmixed = coord.row_law((replace(halved, tied=False), replace(second, tied=False)))
+    assert unmixed[1] is None and "different powers" in unmixed[3]
 
 
 def test_coord_reads_a_row_without_a_mix_to_first_order():
