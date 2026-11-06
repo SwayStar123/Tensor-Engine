@@ -121,9 +121,10 @@ are capped at 120 s per run.
 - The new dropout conformance case then shifted the alternating split (six kinds swapped halves). Re-selection on the
   new 29-run half gives 0.20 again.
 - Train 11 (#113's gate and train 10 merged; the fuzzer ported to them) moved the quantile run to
-  depth_stack/depth/muon at 0.221, giving 0.23. Not attributed among held top-k selection, layer-averaged parameter
-  gradients, derivation at the measurement's counts and one-sided bounds. Selected with dropout's case given a
-  placeholder `allowance` (unread by the fuzzer) while dropout.py lacked #113's argument.
+  depth_stack/depth/muon at 0.221 (from 0.104), giving 0.23. Cause: #113 narrowed the AttnRes case's documented
+  deviations to the profile rows beyond its 0.3 allowance, so the rows inside it (X +0.2 to +0.3) enter the null; a
+  swap of the deviation lists alone reproduces both values, and every measurement change moves the run by 0
+  (findings 2026-11-06).
 
 **Error rates.**
 - These are on conformance cases. The random-graph rate, 20/41 runs firing, is in the next subsection.

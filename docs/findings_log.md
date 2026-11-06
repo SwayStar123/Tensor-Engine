@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — The fuzzer's band moved to 0.23 with the AttnRes case's narrowed deviations, not with any measurement
+
+The fuzzer's calibration band (`experiments/fuzz/gate.py`, `calibrate`) re-selects to 0.23 at train 11 (0.20 at
+#114). Its quantile run, depth_stack / depth / Muon, went from excess 0.104 to 0.221; feature_softmax / experts / Muon
+stays at 0.190. Cause: the fuzzer leaves out each case's documented deviations, and #113 (87d597edc) narrowed the
+AttnRes case's from every depth-axis block gradient and parameter gradient (`_PROFILE`, ~105 entries) to the 10
+beyond its 0.3 allowance (`PROFILED`). The ~56 rows inside it (X +0.2 to +0.3: a read at layer l weighs entries 1/l,
+so the layer average sits above the typical layer's slope) now enter the fuzzer's null. Swapping only the deviation
+lists between the two branches reproduces 0.104 and 0.221 exactly; every row's X and h is identical. Layer-averaged
+parameter mean squares, the derivation at the measured counts, one-sided bounds, held selections and the port each
+move this run by 0. The band thus absorbs a documented mechanism the gate admits through its allowance: a faithful
+reading of the fuzzer's null as defined (cases passing the repo's gate), wider by 0.03 for every run.
+
 ## 2026-11-05 — Under held selections the MoE cases' switching is gone; the routed change is the routed-positions term
 
 Train 11 joined #113's gate to train 10's measurement, which holds top-k selections across the passes before and after

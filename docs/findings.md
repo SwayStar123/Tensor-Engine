@@ -482,6 +482,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The fuzzer's band moved to 0.23 with the AttnRes case's narrowed deviations, not with any measurement](findings_log.md#2026-11-06--the-fuzzers-band-moved-to-023-with-the-attnres-cases-narrowed-deviations-not-with-any-measurement)
 - [Under held selections the MoE cases' switching is gone; the routed change is the routed-positions term](findings_log.md#2026-11-05--under-held-selections-the-moe-cases-switching-is-gone-the-routed-change-is-the-routed-positions-term)
 - [An exchange tie is split at its midpoint, not by operand spelling](findings_log.md#2026-11-05--an-exchange-tie-is-split-at-its-midpoint-not-by-operand-spelling)
 - [Three standard errors from four seed sets is a 94% band](findings_log.md#2026-11-05--three-standard-errors-from-four-seed-sets-is-a-94-band)
