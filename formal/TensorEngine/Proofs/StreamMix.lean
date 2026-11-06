@@ -2,8 +2,11 @@
    from `tensor_engine/claims/streammix.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds` when the
    claim has an exponent reading) per claim; `TensorEngine/Axioms/StreamMix.lean` checks they use no `sorry`.
 
-   Helpers here: the weighted Jensen inequality used by the Sinkhorn step (`weighted_mean_sq_le`), and the executed
-   `Ops.sinkhorn` as a final column step of a positive matrix (`cols_defect`, `rounds_cols`, `sinkhorn_exec_defect`). -/
+   Helpers here: the weighted Jensen inequality used by the Sinkhorn step (`weighted_mean_sq_le`), the executed
+   `Ops.sinkhorn` as a final column step of a positive matrix (`cols_defect`, `rounds_cols`, `sinkhorn_exec_defect`),
+   the softmax and executed-entry bounds (`sinkhornSoftmax_pos`, `sinkhorn_output_ratio`, `floor_of_ratio`), and the
+   floored stochastic kernels (`kernel_excess_mass`, `floor_kernel_osc`). Also the Sinkhorn spectral-view theorems
+   (`docs/research/spectral_view.md` §1). -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Analysis.Calculus.Deriv.Mul
@@ -156,30 +159,12 @@ theorem weighted_sum_vjp_scaling_holds : weighted_sum_vjp_scaling := by
 /-! ### sinkhorn_step_derivative -/
 
 theorem sinkhorn_step_derivative_identity_holds : sinkhorn_step_derivative_identity := by
-  refine ⟨fun n x w i hx => ?_, fun n ymax y w hy0 hymax hsum => ?_⟩
-  · set S := ∑ k, x k with hS
-    have hSpos : 0 < S := Finset.sum_pos (fun k _ => hx k) ⟨i, Finset.mem_univ i⟩
-    have hnum : HasDerivAt (fun t : ℝ => x i * (1 + t * w i)) (x i * w i) 0 := by
-      have h1 : HasDerivAt (fun t : ℝ => t * w i) (1 * w i) 0 := (hasDerivAt_id 0).mul_const (w i)
-      have h2 := (h1.const_add 1).const_mul (x i)
-      simpa using h2
-    have hden : HasDerivAt (fun t : ℝ => ∑ k, x k * (1 + t * w k)) (∑ k, x k * w k) 0 := by
-      have hk : ∀ k, HasDerivAt (fun t : ℝ => x k * (1 + t * w k)) (x k * w k) 0 := by
-        intro k
-        have h1 : HasDerivAt (fun t : ℝ => t * w k) (1 * w k) 0 := (hasDerivAt_id 0).mul_const (w k)
-        have h2 := (h1.const_add 1).const_mul (x k)
-        simpa using h2
-      have := HasDerivAt.fun_sum (u := Finset.univ) (fun k _ => hk k)
-      simpa using this
-    have hd0 : (∑ k, x k * (1 + (0 : ℝ) * w k)) = S := by simp [hS]
-    have hdiv := hnum.div hden (by rw [hd0]; exact hSpos.ne')
-    convert hdiv using 1
-    rw [hd0]
-    simp only [zero_mul, add_zero, mul_one]
-    have hmean : ∑ k, x k / S * w k = (∑ k, x k * w k) / S := by
-      rw [Finset.sum_div]
-      exact Finset.sum_congr rfl fun k _ => by ring
-    rw [hmean]
+  refine ⟨fun n ε t₀ x w i hε hx hγ => ?_, fun n ymax y w hy0 hymax hsum => ?_⟩
+  · have hden0 : (∑ k, x t₀ k) + ε ≠ 0 :=
+      (add_pos_of_pos_of_nonneg (Finset.sum_pos (fun k _ => hx k) ⟨i, Finset.mem_univ i⟩) hε).ne'
+    have hden : HasDerivAt (fun t => (∑ k, x t k) + ε) (∑ k, x t₀ k * w k) t₀ :=
+      (HasDerivAt.fun_sum (u := Finset.univ) fun k _ => hγ k).add_const ε
+    convert (hγ i).div hden hden0 using 1
     field_simp
   · set m := ∑ k, y k * w k with hm
     have hm2 : m ^ 2 ≤ ymax * ∑ k, w k ^ 2 := by
@@ -565,6 +550,13 @@ lemma ratio_softmax {n : ℕ} (v ε : ℝ) (Z Z' : Fin n → Fin n → ℝ)
     exact hm
   · exact hu
 
+/-- Softmax-plus-ε entries are positive. -/
+lemma sinkhornSoftmax_pos {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (Z : Fin n → Fin n → ℝ) (i j : Fin n) :
+    0 < sinkhornSoftmax ε Z i j := by
+  simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
+  exact add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) <|
+    Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩) hε
+
 /-- The initial column normalization followed by `r` complete rounds carries a
     logit perturbation to the pre-final executed iterate. -/
 lemma ratio_prefinal {n : ℕ} (r : ℕ) (v ε : ℝ) (Z Z' : Fin n → Fin n → ℝ)
@@ -579,10 +571,7 @@ lemma ratio_prefinal {n : ℕ} (r : ℕ) (v ε : ℝ) (Z Z' : Fin n → Fin n �
   intro i j
   have hv : 0 ≤ v := (abs_nonneg (Z i j - Z' i j)).trans (h i j)
   have hsoft := ratio_softmax v ε Z Z' hε h
-  have hpos : ∀ (X : Fin n → Fin n → ℝ) i j, 0 < sinkhornSoftmax ε X i j := fun X i j => by
-    simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
-    exact add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) <|
-      Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩) hε
+  have hpos : ∀ (X : Fin n → Fin n → ℝ) i j, 0 < sinkhornSoftmax ε X i j := sinkhornSoftmax_pos ε hε
   have hcols := (ratio_step (2 * v) ε (sinkhornSoftmax ε Z) (sinkhornSoftmax ε Z')
     (by positivity) hε (hpos Z) (hpos Z') (by
       intro k l
@@ -1098,10 +1087,7 @@ lemma initial_exponential_invariant {n : ℕ} (ε H : ℝ) (Z : Fin n → Fin n 
   have hone4 : 1 ≤ Real.exp (4 * H) := by
     rw [← Real.exp_zero]
     exact Real.exp_le_exp.mpr (by linarith)
-  have hA : ∀ i j, 0 < A i j := fun i j => by
-    simp only [A, sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
-    exact add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) <|
-      Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩) hε
+  have hA : ∀ i j, 0 < A i j := sinkhornSoftmax_pos ε hε Z
   have hεm : ε ≤ 1 / Real.exp (2 * H) := by
     have he2 : Real.exp (2 * H) ≤ Real.exp (8 * H) := Real.exp_le_exp.mpr (by linarith)
     have hm : ε ≤ 1 / (4 * Real.exp (8 * H)) := by
@@ -1229,10 +1215,7 @@ theorem sinkhorn_prefinal_floor {n : ℕ} (r : ℕ) (ε H : ℝ)
   let B := sinkhornCols ε A
   let i₀ : Fin n := ⟨0, hn⟩
   have hH : 0 ≤ H := (abs_nonneg (Z i₀ i₀)).trans (hZ i₀ i₀)
-  have hA : ∀ i j, 0 < A i j := fun i j => by
-    simp only [A, sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
-    exact add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) <|
-      Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩) hε
+  have hA : ∀ i j, 0 < A i j := sinkhornSoftmax_pos ε hε Z
   obtain ⟨x, y, hInv⟩ := initial_exponential_invariant ε H Z i₀ hε hsmall hZ
   obtain ⟨x', y', hFinal⟩ := sinkhornRounds_exponential_invariant A ε H hH hε
     hsmall hA (sinkhornSoftmax_cross_row_ratio ε H Z hε hZ)
@@ -1303,16 +1286,10 @@ theorem sinkhorn_column_defect_sensitivity {n : ℕ} (r : ℕ) (ε H v : ℝ)
         intro Y hY
         simp only [sinkhornRounds]
         exact ih _ (cols_pos _ (rows_pos Y hY))
-  have soft_pos : ∀ (Y : Fin n → Fin n → ℝ) i k,
-      0 < sinkhornSoftmax ε Y i k := by
-    intro Y i k
-    simp only [sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
-    exact add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) <|
-      Finset.sum_pos (fun l _ => Real.exp_pos _) ⟨k, Finset.mem_univ k⟩) hε
   have hX : ∀ i k, 0 < X i k := fun i k => by
-    exact rounds_pos r _ (cols_pos _ (soft_pos Z)) i k
+    exact rounds_pos r _ (cols_pos _ (sinkhornSoftmax_pos ε hε Z)) i k
   have hX' : ∀ i k, 0 < X' i k := fun i k => by
-    exact rounds_pos r _ (cols_pos _ (soft_pos Z')) i k
+    exact rounds_pos r _ (cols_pos _ (sinkhornSoftmax_pos ε hε Z')) i k
   have hratioX := ratio_prefinal r v ε Z Z' hε hpert
   have hratio := (ratio_step ((4 : ℝ) ^ (r + 1) * v) ε X X'
     (mul_nonneg (by positivity) hv) hε hX hX' hratioX).1
@@ -1351,22 +1328,19 @@ theorem sinkhorn_column_defect_sensitivity {n : ℕ} (r : ℕ) (ε H v : ℝ)
   simpa only [A, d, mul_assoc] using
     hscalar.trans (mul_le_mul_of_nonneg_left hsum (div_nonneg hε (sq_nonneg _)))
 
-/-- Every executed Sinkhorn entry is uniform up to the stated exponential
-    condition number, independently of the iteration count. -/
-theorem sinkhorn_entries_uniform {n : ℕ} (iters : ℕ) (ε H : ℝ)
-    (Z : Fin n → Fin n → ℝ) (hn : 1 ≤ n) (hiters : 1 ≤ iters)
-    (hZ : ∀ i j, |Z i j| ≤ H) (hε : 0 ≤ ε)
+/-- The executed output is a diagonal scaling `x A y` of the softmax-plus-ε `A` with the round invariant's ratio bounds,
+    and its column sums lie in `[1/2, 1]`. -/
+lemma sinkhorn_exponential_output {n : ℕ} (iters : ℕ) (ε H : ℝ)
+    (Z : Fin n → Fin n → ℝ) (hn : 1 ≤ n) (hZ : ∀ i j, |Z i j| ≤ H) (hε : 0 ≤ ε)
     (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) :
-    ∀ i j, 1 / (4 * Real.exp (8 * H) * n) ≤ Ops.sinkhorn iters ε Z i j ∧
-      Ops.sinkhorn iters ε Z i j ≤ 2 * Real.exp (8 * H) / n := by
+    ∃ x y, PostColumnInvariant (sinkhornSoftmax ε Z) (Ops.sinkhorn iters ε Z) x y
+        (2 * Real.exp (4 * H)) (2 * Real.exp (2 * H)) (1 / (4 * Real.exp (8 * H))) ∧
+      ∀ j, 1 / 2 ≤ ∑ i, Ops.sinkhorn iters ε Z i j ∧ ∑ i, Ops.sinkhorn iters ε Z i j ≤ 1 := by
   let A := sinkhornSoftmax ε Z
   let B := sinkhornCols ε A
   let i₀ : Fin n := ⟨0, hn⟩
   have hH : 0 ≤ H := (abs_nonneg (Z i₀ i₀)).trans (hZ i₀ i₀)
-  have hA : ∀ i j, 0 < A i j := fun i j => by
-    simp only [A, sinkhornSoftmax, softmaxRow, sumFin_eq_sum]
-    exact add_pos_of_pos_of_nonneg (div_pos (Real.exp_pos _) <|
-      Finset.sum_pos (fun k _ => Real.exp_pos _) ⟨j, Finset.mem_univ j⟩) hε
+  have hA : ∀ i j, 0 < A i j := sinkhornSoftmax_pos ε hε Z
   have hcross := sinkhornSoftmax_cross_row_ratio ε H Z hε hZ
   have hwithin := sinkhornSoftmax_row_ratio ε H Z hε hZ
   obtain ⟨x, y, hInv⟩ := initial_exponential_invariant ε H Z i₀ hε hsmall hZ
@@ -1383,55 +1357,79 @@ theorem sinkhorn_entries_uniform {n : ℕ} (iters : ℕ) (ε H : ℝ)
   have hBcols : ∀ j, 1 / 2 ≤ ∑ i, B i j ∧ ∑ i, B i j ≤ 1 := by
     exact cols_sum_band ε (1 / Real.exp (2 * H)) A hε (by positivity) hεcol
       (sinkhornSoftmax_col_floor ε H Z hε hZ)
-  obtain ⟨x', y', hFinal, hcols⟩ := sinkhornRounds_exponential_state A ε H hH hε
-    hsmall hA hcross hwithin (iters - 1) B x y hInv hBcols
-  rcases hFinal with ⟨hx, hy, hscale, hxratio, _hyratio, _hrows⟩
-  have he48 : Real.exp (4 * H) ≤ Real.exp (8 * H) := Real.exp_le_exp.mpr (by linarith)
-  have he44 : Real.exp (8 * H) = Real.exp (4 * H) * Real.exp (4 * H) := by
+  exact sinkhornRounds_exponential_state A ε H hH hε hsmall hA hcross hwithin (iters - 1) B x y hInv hBcols
+
+/-- Executed entries differ by at most a factor `2 exp (8 H)` within a column and `2 exp (4 H)` within a row. -/
+lemma sinkhorn_output_ratio {n : ℕ} (iters : ℕ) (ε H : ℝ)
+    (Z : Fin n → Fin n → ℝ) (hn : 1 ≤ n) (hZ : ∀ i j, |Z i j| ≤ H) (hε : 0 ≤ ε)
+    (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) (i j l : Fin n) :
+    Ops.sinkhorn iters ε Z l j ≤ 2 * Real.exp (8 * H) * Ops.sinkhorn iters ε Z i j ∧
+      Ops.sinkhorn iters ε Z i l ≤ 2 * Real.exp (4 * H) * Ops.sinkhorn iters ε Z i j := by
+  let A := sinkhornSoftmax ε Z
+  obtain ⟨x, y, ⟨hx, hy, hX, hxr, hyr, _⟩, _⟩ := sinkhorn_exponential_output iters ε H Z hn hZ hε hsmall
+  have hA : ∀ i j, 0 ≤ A i j := fun i j => (sinkhornSoftmax_pos ε hε Z i j).le
+  have he : Real.exp (8 * H) = Real.exp (4 * H) * Real.exp (4 * H) := by
     rw [← Real.exp_add]
-    congr 1
-    ring
-  intro i j
-  have hratio : ∀ p k, sinkhornRounds ε (iters - 1) B k j ≤
-      2 * Real.exp (8 * H) * sinkhornRounds ε (iters - 1) B p j := by
-    intro p k
-    rw [hscale k j, hscale p j]
-    have h := mul_le_mul (hxratio k p) (hcross p k j) (hA k j).le
-      (mul_nonneg (by positivity) (hx p).le)
-    have h' := mul_le_mul_of_nonneg_right h (hy j).le
-    rw [he44]
-    change x' k * A k j * y' j ≤
-      2 * (Real.exp (4 * H) * Real.exp (4 * H)) * (x' p * A p j * y' j)
-    convert h' using 1 <;> ring
-  have hlowerSum := (hcols j).1
-  have hupperSum := (hcols j).2
-  have hsumRatio : ∑ k, sinkhornRounds ε (iters - 1) B k j ≤
-      n * (2 * Real.exp (8 * H) * sinkhornRounds ε (iters - 1) B i j) := by
-    calc
-      _ ≤ ∑ _k : Fin n, 2 * Real.exp (8 * H) *
-          sinkhornRounds ε (iters - 1) B i j := Finset.sum_le_sum fun k _ => hratio i k
-      _ = _ := by simp
-  have hpos : 0 < sinkhornRounds ε (iters - 1) B i j := by
-    rw [hscale i j]
-    exact mul_pos (mul_pos (hx i) (hA i j)) (hy j)
-  have hnreal : (0 : ℝ) < n := by exact_mod_cast hn
-  have hentryUpper : sinkhornRounds ε (iters - 1) B i j ≤
-      2 * Real.exp (8 * H) / n := by
-    have hself : ∀ k, sinkhornRounds ε (iters - 1) B i j ≤
-        2 * Real.exp (8 * H) * sinkhornRounds ε (iters - 1) B k j := by
-      intro k
-      exact hratio k i
-    have hs : n * sinkhornRounds ε (iters - 1) B i j ≤
-        2 * Real.exp (8 * H) * ∑ k, sinkhornRounds ε (iters - 1) B k j := by
-      rw [Finset.mul_sum]
-      simpa using Finset.sum_le_sum (s := Finset.univ) fun k _ => hself k
-    rw [le_div_iff₀ hnreal]
-    nlinarith [Real.exp_pos (8 * H)]
-  simp only [Ops.sinkhorn]
+    ring_nf
+  have he4 : Real.exp (4 * H) = Real.exp (2 * H) * Real.exp (2 * H) := by
+    rw [← Real.exp_add]
+    ring_nf
+  rw [hX l j, hX i j, hX i l, he]
   constructor
-  · rw [div_le_iff₀ (by positivity)]
-    nlinarith [hsumRatio, Real.exp_pos (8 * H), hnreal]
-  · exact hentryUpper
+  · have h1 := mul_le_mul (hxr l i) (sinkhornSoftmax_cross_row_ratio ε H Z hε hZ i l j) (hA l j)
+      (mul_nonneg (by positivity) (hx i).le)
+    calc x l * A l j * y j ≤ 2 * Real.exp (4 * H) * x i * (Real.exp (4 * H) * A i j) * y j :=
+          mul_le_mul_of_nonneg_right h1 (hy j).le
+      _ = _ := by ring
+  · rw [he4]
+    have h1 := mul_le_mul (sinkhornSoftmax_row_ratio ε H Z hε hZ i j l) (hyr l j) (hy l).le
+      (mul_nonneg (Real.exp_pos _).le (hA i j))
+    calc x i * A i l * y l = x i * (A i l * y l) := by ring
+      _ ≤ x i * (Real.exp (2 * H) * A i j * (2 * Real.exp (2 * H) * y j)) :=
+          mul_le_mul_of_nonneg_left h1 (hx i).le
+      _ = _ := by ring
+
+/-- An entry within a factor `c` of every other is at least `1 / (c n)` of their sum. -/
+private lemma floor_of_ratio {n : ℕ} (hn : 1 ≤ n) (c : ℝ) (f : Fin n → ℝ) (q : Fin n) (hc : 0 < c)
+    (hf : ∀ l, f l ≤ c * f q) : (∑ l, f l) * (1 / c / n) ≤ f q := by
+  have hn0 : (n : ℝ) ≠ 0 := by exact_mod_cast (Nat.ne_of_gt hn)
+  have hs : ∑ l, f l ≤ n * (c * f q) := by
+    simpa using Finset.sum_le_sum fun l (_ : l ∈ Finset.univ) => hf l
+  have h : (∑ l, f l) * (1 / c / n) ≤ n * (c * f q) * (1 / c / n) :=
+    mul_le_mul_of_nonneg_right hs (by positivity)
+  have he : n * (c * f q) * (1 / c / n) = f q := by
+    field_simp
+  linarith
+
+/-- Every executed Sinkhorn entry is uniform up to the stated exponential
+    condition number, independently of the iteration count. -/
+theorem sinkhorn_entries_uniform {n : ℕ} (iters : ℕ) (ε H : ℝ)
+    (Z : Fin n → Fin n → ℝ) (hn : 1 ≤ n)
+    (hZ : ∀ i j, |Z i j| ≤ H) (hε : 0 ≤ ε)
+    (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) :
+    ∀ i j, 1 / (4 * Real.exp (8 * H) * n) ≤ Ops.sinkhorn iters ε Z i j ∧
+      Ops.sinkhorn iters ε Z i j ≤ 2 * Real.exp (8 * H) / n := by
+  obtain ⟨_, _, _, hcols⟩ := sinkhorn_exponential_output iters ε H Z hn hZ hε hsmall
+  intro i j
+  have hratio : ∀ p k, Ops.sinkhorn iters ε Z k j ≤
+      2 * Real.exp (8 * H) * Ops.sinkhorn iters ε Z p j := fun p k =>
+    (sinkhorn_output_ratio iters ε H Z hn hZ hε hsmall p j k).1
+  have hnreal : (0 : ℝ) < n := by exact_mod_cast hn
+  have hentryUpper : Ops.sinkhorn iters ε Z i j ≤
+      2 * Real.exp (8 * H) / n := by
+    have hs : n * Ops.sinkhorn iters ε Z i j ≤
+        2 * Real.exp (8 * H) * ∑ k, Ops.sinkhorn iters ε Z k j := by
+      rw [Finset.mul_sum]
+      simpa using Finset.sum_le_sum (s := Finset.univ) fun k _ => hratio k i
+    rw [le_div_iff₀ hnreal]
+    nlinarith [Real.exp_pos (8 * H), (hcols j).2]
+  refine ⟨?_, hentryUpper⟩
+  calc 1 / (4 * Real.exp (8 * H) * n) = 1 / 2 * (1 / (2 * Real.exp (8 * H)) / n) := by
+        field_simp
+        ring
+    _ ≤ (∑ k, Ops.sinkhorn iters ε Z k j) * (1 / (2 * Real.exp (8 * H)) / n) :=
+        mul_le_mul_of_nonneg_right (hcols j).1 (by positivity)
+    _ ≤ _ := floor_of_ratio hn _ (fun k => Ops.sinkhorn iters ε Z k j) i (by positivity) (hratio i)
 
 /-- The final column step `y ↦ y_ij / (s_j + ε)` of a positive `y` of total at most `T`: positive entries, column sums
     `s_j / (s_j + ε)` with defect at least `ε / (T + ε)`. -/
@@ -1560,7 +1558,7 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
     fun s s' hslo hslo' => ?_, fun d A B hd hA hB hratio => ?_, fun v Z Z' hratio => ?_,
     fun r d A B hd hA hB hratio => ?_, fun r v Z Z' hratio => ?_,
     fun d A B hd hA hratio => ?_, fun iters Z => ?_,
-    ⟨fun iters H Z hn hiters hZ hsmall => ?_,
+    ⟨fun iters H Z hn hZ hsmall => ?_,
       ⟨fun r H Z hn hZ hsmall => ?_,
         fun r H v Z Z' hn hZ hZ' hpert hsmall => ?_⟩⟩⟩
   · exact (Finset.sum_div _ _ _).symm
@@ -1650,7 +1648,7 @@ theorem sinkhorn_executed_identity_holds : sinkhorn_executed_identity := by
   · exact ratio_prefinal r v ε Z Z' hε hratio
   · exact ratio_column_sums d A B hd hA hratio
   · exact sinkhorn_exec_defect ε hε iters Z
-  · exact sinkhorn_entries_uniform iters ε H Z hn hiters hZ hε hsmall
+  · exact sinkhorn_entries_uniform iters ε H Z hn hZ hε hsmall
   · exact sinkhorn_prefinal_floor r ε H Z hn hZ hε hsmall
   · exact sinkhorn_column_defect_sensitivity r ε H v Z Z' hn hZ hZ' hpert hε hsmall
 
@@ -1669,6 +1667,242 @@ theorem sinkhorn_executed_scaling_holds : sinkhorn_executed_scaling := by
   refine ⟨by simp, ?_⟩
   rw [← Real.rpow_neg hN.le]
   congr 1; ring
+
+/-! ### Sinkhorn spectral view (docs/research/spectral_view.md §1) -/
+
+/-- S1: `Ops.sinkhorn` keeps the cross ratios of its softmax-plus-ε input, division-free; every factor is positive when
+`0 ≤ ε`. -/
+theorem sinkhorn_cross_ratio_invariant {n : ℕ} (K : ℕ) (ε : ℝ) (Z : Fin n → Fin n → ℝ) (i k j l : Fin n) :
+    let M := Ops.sinkhorn K ε Z
+    let A := Ops.sinkhornSoftmax ε Z
+    M i j * M k l * (A i l * A k j) = M i l * M k j * (A i j * A k l) := by
+  dsimp only
+  let A := Ops.sinkhornSoftmax ε Z
+  let invariant := fun X : Fin n → Fin n → ℝ =>
+    X i j * X k l * (A i l * A k j) = X i l * X k j * (A i j * A k l)
+  have step : ∀ X, invariant X → invariant (Ops.sinkhornRows ε X) ∧ invariant (Ops.sinkhornCols ε X) := by
+    intro X h
+    simp only [invariant, Ops.sinkhornRows_apply, Ops.sinkhornCols_apply, div_eq_mul_inv] at h ⊢
+    exact ⟨by linear_combination ((∑ b, X i b) + ε)⁻¹ * ((∑ b, X k b) + ε)⁻¹ * h,
+      by linear_combination ((∑ a, X a j) + ε)⁻¹ * ((∑ a, X a l) + ε)⁻¹ * h⟩
+  have rounds : ∀ r X, invariant X → invariant (Ops.sinkhornRounds ε r X) := by
+    intro r
+    induction r with
+    | zero => exact fun X h => h
+    | succ r ih =>
+      intro X h
+      simp only [Ops.sinkhornRounds]
+      exact ih _ (step _ (step _ h).1).2
+  exact rounds _ _ (step A (by simp only [invariant]; ring)).2
+
+/-- An executed ε row/column step along a positive curve `Γ` with relative derivative `W` at `t₀`: the output is positive
+with relative derivative `W - Σ Γ W / (Σ Γ + ε)`, so it meets these hypotheses for the next step. -/
+theorem sinkhorn_eps_step_hasDerivAt {n : ℕ} (ε t₀ : ℝ) (hε : 0 ≤ ε) (Γ : ℝ → Fin n → Fin n → ℝ)
+    (W : Fin n → Fin n → ℝ) (hX : ∀ i j, 0 < Γ t₀ i j)
+    (hΓ : ∀ i j, HasDerivAt (fun t => Γ t i j) (Γ t₀ i j * W i j) t₀) :
+    (∀ i j, 0 < Ops.sinkhornRows ε (Γ t₀) i j ∧ HasDerivAt (fun t => Ops.sinkhornRows ε (Γ t) i j)
+      (Ops.sinkhornRows ε (Γ t₀) i j * (W i j - (∑ b, Γ t₀ i b * W i b) / ((∑ b, Γ t₀ i b) + ε))) t₀) ∧
+    (∀ i j, 0 < Ops.sinkhornCols ε (Γ t₀) i j ∧ HasDerivAt (fun t => Ops.sinkhornCols ε (Γ t) i j)
+      (Ops.sinkhornCols ε (Γ t₀) i j * (W i j - (∑ a, Γ t₀ a j * W a j) / ((∑ a, Γ t₀ a j) + ε))) t₀) := by
+  constructor <;> intro i j <;> refine ⟨?_, ?_⟩
+  · rw [Ops.sinkhornRows_apply]
+    exact div_pos (hX i j) (add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun b _ => hX i b) ⟨j, Finset.mem_univ j⟩) hε)
+  · simpa only [Ops.sinkhornRows_apply] using
+      sinkhorn_step_derivative_identity_holds.1 n ε t₀ (fun t => Γ t i) (W i) j hε (hX i) (hΓ i)
+  · rw [Ops.sinkhornCols_apply]
+    exact div_pos (hX i j) (add_pos_of_pos_of_nonneg
+      (Finset.sum_pos (fun a _ => hX a j) ⟨i, Finset.mem_univ i⟩) hε)
+  · simpa only [Ops.sinkhornCols_apply] using
+      sinkhorn_step_derivative_identity_holds.1 n ε t₀ (fun t a => Γ t a j) (fun a => W a j) i hε
+        (fun a => hX a j) (fun a => hΓ a j)
+
+/-- One row of `sinkhorn_step_weighted_contraction`. -/
+private lemma row_weighted_contraction {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε) (x w : Fin n → ℝ)
+    (hx : ∀ j, 0 ≤ x j) :
+    ∑ j, x j * (w j - (∑ b, x b * w b) / ((∑ b, x b) + ε)) ^ 2 ≤ ∑ j, x j * w j ^ 2 := by
+  set r := ∑ b, x b with hr_def
+  set q := ∑ b, x b * w b with hq_def
+  set c := q / (r + ε) with hc_def
+  have hr : 0 ≤ r := Finset.sum_nonneg fun b _ => hx b
+  have hexpand : ∑ j, x j * (w j - c) ^ 2 = ∑ j, x j * w j ^ 2 - 2 * c * q + c ^ 2 * r := by
+    calc
+      _ = ∑ j, (x j * w j ^ 2 - 2 * c * (x j * w j) + c ^ 2 * x j) :=
+            Finset.sum_congr rfl fun j _ => by ring
+      _ = _ := by
+        rw [Finset.sum_add_distrib, Finset.sum_sub_distrib]
+        simp only [← Finset.mul_sum, ← hq_def, ← hr_def]
+  have key : 0 ≤ 2 * c * q - c ^ 2 * r := by
+    by_cases hd : r + ε = 0
+    · simp [hc_def, hd]
+    · have hd' : 0 < r + ε := lt_of_le_of_ne (add_nonneg hr hε) (Ne.symm hd)
+      have : 2 * c * q - c ^ 2 * r = q ^ 2 * (r + 2 * ε) / (r + ε) ^ 2 := by
+        rw [hc_def]
+        field_simp
+        ring
+      rw [this]
+      exact div_nonneg (mul_nonneg (sq_nonneg _) (by linarith)) (sq_nonneg _)
+  rw [hexpand]
+  linarith
+
+/-- S2′(a), the step's log-derivative (`sinkhorn_eps_step_hasDerivAt`) does not increase `Σ X W²`. -/
+theorem sinkhorn_step_weighted_contraction {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε)
+    (X W : Fin n → Fin n → ℝ) (hX : ∀ i j, 0 ≤ X i j) :
+    ∑ i, ∑ j, X i j * (W i j - (∑ b, X i b * W i b) / ((∑ b, X i b) + ε)) ^ 2 ≤
+        ∑ i, ∑ j, X i j * W i j ^ 2 ∧
+      ∑ i, ∑ j, X i j * (W i j - (∑ a, X a j * W a j) / ((∑ a, X a j) + ε)) ^ 2 ≤
+        ∑ i, ∑ j, X i j * W i j ^ 2 := by
+  constructor
+  · exact Finset.sum_le_sum fun i _ => row_weighted_contraction ε hε (X i) (W i) (hX i)
+  · rw [Finset.sum_comm, Finset.sum_comm (f := fun i j => X i j * W i j ^ 2)]
+    exact Finset.sum_le_sum fun j _ =>
+      row_weighted_contraction ε hε (fun a => X a j) (fun a => W a j) (fun a => hX a j)
+
+/-- A stochastic kernel's mass above the entry floor `m / n` is `1 - m` in every row. -/
+private lemma kernel_excess_mass {n : ℕ} (hn : 1 ≤ n) (m : ℝ) (K : Fin n → Fin n → ℝ)
+    (hKs : ∀ i, ∑ j, K i j = 1) (q : Fin n) : ∑ j, (K q j - m / n) = 1 - m := by
+  have hn0 : (n : ℝ) ≠ 0 := by exact_mod_cast (Nat.ne_of_gt hn)
+  rw [Finset.sum_sub_distrib, hKs, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  field_simp
+
+/-- A stochastic kernel's entry floor `m / n` forces `m ≤ 1`. -/
+private lemma floor_le_one {n : ℕ} (hn : 1 ≤ n) (m : ℝ) (K : Fin n → Fin n → ℝ)
+    (hK : ∀ i j, m / n ≤ K i j) (hKs : ∀ i, ∑ j, K i j = 1) : m ≤ 1 := by
+  have h := Finset.sum_nonneg fun j (_ : j ∈ Finset.univ) => sub_nonneg.mpr (hK ⟨0, hn⟩ j)
+  rw [kernel_excess_mass hn m K hKs] at h
+  linarith
+
+/-- A stochastic kernel whose entries have a common `m / n` floor contracts
+pairwise oscillations by `1 - m`. -/
+private lemma floor_kernel_osc {n : ℕ} (hn : 1 ≤ n) (m D : ℝ) (K : Fin n → Fin n → ℝ)
+    (hK : ∀ i j, m / n ≤ K i j) (hKs : ∀ i, ∑ j, K i j = 1)
+    (u : Fin n → ℝ) (hu : ∀ i k, |u i - u k| ≤ D) :
+    ∀ i k, |(∑ j, K i j * u j) - ∑ j, K k j * u j| ≤ (1 - m) * D := by
+  intro i k
+  have : Nonempty (Fin n) := ⟨⟨0, hn⟩⟩
+  have hmass := kernel_excess_mass hn m K hKs
+  have hnonneg (q j : Fin n) : 0 ≤ K q j - m / n := sub_nonneg.mpr (hK q j)
+  obtain ⟨z, hz⟩ := Finite.exists_min u
+  have hre (q : Fin n) :
+      (∑ j, K q j * u j) = (∑ j, (m / n) * u j) +
+        ∑ j, (K q j - m / n) * u j := by
+    rw [← Finset.sum_add_distrib]
+    congr 1
+    funext j
+    ring
+  rw [hre i, hre k, add_sub_add_left_eq_sub]
+  rw [← Finset.sum_sub_distrib]
+  have heq : (∑ j, ((K i j - m / n) * u j - (K k j - m / n) * u j)) =
+      ∑ j, (K i j - m / n) * (u j - u z) -
+        ∑ j, (K k j - m / n) * (u j - u z) := by
+    rw [Finset.sum_sub_distrib]
+    have hi := hmass i
+    have hk := hmass k
+    simp_rw [mul_sub]
+    rw [Finset.sum_sub_distrib, Finset.sum_sub_distrib, ← Finset.sum_mul,
+      ← Finset.sum_mul, hi, hk]
+    ring
+  rw [heq]
+  have hbound (q : Fin n) : 0 ≤ ∑ j, (K q j - m / n) * (u j - u z) ∧
+      ∑ j, (K q j - m / n) * (u j - u z) ≤ (1 - m) * D := by
+    constructor
+    · exact Finset.sum_nonneg fun j _ => mul_nonneg (hnonneg q j) (sub_nonneg.mpr (hz j))
+    · rw [← hmass q, Finset.sum_mul]
+      exact Finset.sum_le_sum fun j _ => mul_le_mul_of_nonneg_left
+        ((le_abs_self _).trans (hu j z)) (hnonneg q j)
+  rw [abs_le]
+  constructor <;> nlinarith [hbound i, hbound k]
+
+/-- S2's one-round pairwise-oscillation recursion for the potential. -/
+theorem sinkhorn_round_osc {n : ℕ} (hn : 1 ≤ n) (mP mQ W0 D : ℝ)
+    (P Qt : Fin n → Fin n → ℝ) (a b u : Fin n → ℝ)
+    (hP : ∀ i j, mP / n ≤ P i j) (hQ : ∀ i j, mQ / n ≤ Qt i j)
+    (hPs : ∀ i, ∑ j, P i j = 1) (hQs : ∀ i, ∑ j, Qt i j = 1)
+    (ha : ∀ i, |a i| ≤ W0) (hb : ∀ j, |b j| ≤ W0)
+    (hu : ∀ i k, |u i - u k| ≤ D) :
+    ∀ i k, |(-a i + ∑ j, P i j * b j + ∑ j, P i j * ∑ l, Qt j l * u l)
+          - (-a k + ∑ j, P k j * b j + ∑ j, P k j * ∑ l, Qt j l * u l)| ≤
+      2 * W0 + (1 - mP) * (2 * W0 + (1 - mQ) * D) := by
+  intro i k
+  have hosc : ∀ f : Fin n → ℝ, (∀ i, |f i| ≤ W0) → ∀ i k, |f i - f k| ≤ 2 * W0 := fun f hf i k =>
+    (abs_sub _ _).trans ((add_le_add (hf i) (hf k)).trans_eq (by ring))
+  let g := fun j => b j + ∑ l, Qt j l * u l
+  have hg : ∀ j q, |g j - g q| ≤ 2 * W0 + (1 - mQ) * D := fun j q => by
+    calc |g j - g q| = |(b j - b q) + ((∑ l, Qt j l * u l) - ∑ l, Qt q l * u l)| := by
+          simp only [g]
+          ring_nf
+      _ ≤ _ := (abs_add_le _ _).trans (add_le_add (hosc b hb j q) (floor_kernel_osc hn mQ D Qt hQ hQs u hu j q))
+  have hPg : ∀ p, ∑ j, P p j * b j + ∑ j, P p j * ∑ l, Qt j l * u l = ∑ j, P p j * g j := fun p => by
+    simp only [g, mul_add, Finset.sum_add_distrib]
+  calc |(-a i + ∑ j, P i j * b j + ∑ j, P i j * ∑ l, Qt j l * u l)
+          - (-a k + ∑ j, P k j * b j + ∑ j, P k j * ∑ l, Qt j l * u l)|
+        = |-(a i - a k) + ((∑ j, P i j * g j) - ∑ j, P k j * g j)| := by
+          rw [← hPg i, ← hPg k]
+          ring_nf
+    _ ≤ |-(a i - a k)| + |(∑ j, P i j * g j) - ∑ j, P k j * g j| := abs_add_le _ _
+    _ ≤ _ := by
+          rw [abs_neg]
+          exact add_le_add (hosc a ha i k) (floor_kernel_osc hn mP _ P hP hPs g hg i k)
+
+/-- One round's kernels on an executed ε = 0 state `X = Ops.sinkhorn K` (`P = rows X`, `Qt = Xᵀ`) satisfy
+`sinkhorn_round_osc`'s hypotheses with `mP = 1 / (2 exp (4 H))`, `mQ = 1 / (2 exp (8 H))`, uniformly in `K`. -/
+theorem sinkhorn_round_kernels_executed {n : ℕ} (hn : 1 ≤ n) (H : ℝ) (Z : Fin n → Fin n → ℝ)
+    (hZ : ∀ i j, |Z i j| ≤ H) (K : ℕ) :
+    let P := Ops.sinkhornRows 0 (Ops.sinkhorn K 0 Z)
+    let Qt := fun j i => Ops.sinkhorn K 0 Z i j
+    (∀ i j, 1 / (2 * Real.exp (4 * H)) / n ≤ P i j) ∧ (∀ i j, 1 / (2 * Real.exp (8 * H)) / n ≤ Qt i j) ∧
+      (∀ i, ∑ j, P i j = 1) ∧ (∀ j, ∑ i, Qt j i = 1) := by
+  intro P Qt
+  let X := Ops.sinkhorn K 0 Z
+  have hratio := sinkhorn_output_ratio K 0 H Z hn hZ le_rfl (by simp)
+  have hpos := (sinkhorn_exec_defect 0 le_rfl K Z).1
+  have hrow (i : Fin n) : 0 < ∑ b, X i b := Finset.sum_pos (fun b _ => hpos i b) ⟨i, Finset.mem_univ i⟩
+  have hcol := (sinkhorn_exec_defect 0 le_rfl K Z).2.2 rfl
+  refine ⟨fun i j => ?_, fun j i => ?_, fun i => ?_, hcol⟩
+  · simp only [P, Ops.sinkhornRows_apply, add_zero]
+    rw [le_div_iff₀ (hrow i), mul_comm]
+    exact floor_of_ratio hn _ (X i) j (by positivity) fun l => (hratio i j l).2
+  · have h := floor_of_ratio hn _ (fun l => X l j) i (by positivity) fun l => (hratio i j l).1
+    rwa [show ∑ l, X l j = 1 from hcol j, one_mul] at h
+  · simp only [P, Ops.sinkhornRows_apply, add_zero]
+    rw [← Finset.sum_div, div_self (hrow i).ne']
+
+/-- `sinkhorn_round_osc` on the kernels an executed ε = 0 round reads (`sinkhorn_round_kernels_executed`). -/
+theorem sinkhorn_round_osc_executed {n : ℕ} (hn : 1 ≤ n) (H : ℝ) (Z : Fin n → Fin n → ℝ)
+    (hZ : ∀ i j, |Z i j| ≤ H) (K : ℕ) (W0 D : ℝ) (a b u : Fin n → ℝ)
+    (ha : ∀ i, |a i| ≤ W0) (hb : ∀ j, |b j| ≤ W0) (hu : ∀ i k, |u i - u k| ≤ D) :
+    let P := Ops.sinkhornRows 0 (Ops.sinkhorn K 0 Z)
+    let Qt := fun j i => Ops.sinkhorn K 0 Z i j
+    ∀ i k, |(-a i + ∑ j, P i j * b j + ∑ j, P i j * ∑ l, Qt j l * u l)
+          - (-a k + ∑ j, P k j * b j + ∑ j, P k j * ∑ l, Qt j l * u l)| ≤
+      2 * W0 + (1 - 1 / (2 * Real.exp (4 * H))) * (2 * W0 + (1 - 1 / (2 * Real.exp (8 * H))) * D) := by
+  intro P Qt
+  obtain ⟨hP, hQ, hPs, hQs⟩ := sinkhorn_round_kernels_executed hn H Z hZ K
+  exact sinkhorn_round_osc hn _ _ W0 D P Qt a b u hP hQ hPs hQs ha hb hu
+
+/-- S2's recursion keeps the oscillation bound `2 (2 - mP) W0 / (1 - (1 - mP) (1 - mQ))` from round to round. -/
+theorem sinkhorn_round_osc_invariant {n : ℕ} (hn : 1 ≤ n) (mP mQ W0 D : ℝ) (hmP : 0 < mP) (hmQ : 0 ≤ mQ)
+    (P Qt : Fin n → Fin n → ℝ) (a b u : Fin n → ℝ)
+    (hP : ∀ i j, mP / n ≤ P i j) (hQ : ∀ i j, mQ / n ≤ Qt i j)
+    (hPs : ∀ i, ∑ j, P i j = 1) (hQs : ∀ i, ∑ j, Qt i j = 1)
+    (ha : ∀ i, |a i| ≤ W0) (hb : ∀ j, |b j| ≤ W0)
+    (hu : ∀ i k, |u i - u k| ≤ D) (hD : D ≤ 2 * (2 - mP) * W0 / (1 - (1 - mP) * (1 - mQ))) :
+    ∀ i k, |(-a i + ∑ j, P i j * b j + ∑ j, P i j * ∑ l, Qt j l * u l)
+          - (-a k + ∑ j, P k j * b j + ∑ j, P k j * ∑ l, Qt j l * u l)| ≤
+      2 * (2 - mP) * W0 / (1 - (1 - mP) * (1 - mQ)) := by
+  intro i k
+  have hP1 := floor_le_one hn mP P hP hPs
+  have hQ1 := floor_le_one hn mQ Qt hQ hQs
+  have hpos : 0 < 1 - (1 - mP) * (1 - mQ) := by nlinarith
+  refine (sinkhorn_round_osc hn mP mQ W0 D P Qt a b u hP hQ hPs hQs ha hb hu i k).trans ?_
+  have h1P : 0 ≤ 1 - mP := by linarith
+  have h1Q : 0 ≤ 1 - mQ := by linarith
+  calc 2 * W0 + (1 - mP) * (2 * W0 + (1 - mQ) * D)
+        ≤ 2 * W0 + (1 - mP) * (2 * W0 + (1 - mQ) * (2 * (2 - mP) * W0 / (1 - (1 - mP) * (1 - mQ)))) := by
+          gcongr
+    _ = 2 * (2 - mP) * W0 / (1 - (1 - mP) * (1 - mQ)) := by
+          field_simp
+          ring
 
 /-! ### fixed_sum_annihilation -/
 

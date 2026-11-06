@@ -1,4 +1,9 @@
 # Done
+- **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
+  or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails
+  (`tests/test_generality_audit_*.py`) for every reproducible rank 1–2 item.
+  Decided (S-5): in the unit gauge every stored tensor is Θ(1) at all times; a weight with no init scale takes its
+  multiplier from its trained scale (audit group 9 implements it).
 - **Accumulated covariance α and fixed-β certificates (task 79 items 2 and 4, 2026-11-06).** At the weak force
   `sde.schedule` reads α off the readout's executed filter evaluated at symbolic betas (`symbolic_betas`; lr =
   (B/D)^((1+α)/2) for sign); fixed Lion, sign, unit-line `Dual`, exact-polar Muon and intermediate clocks derive under
