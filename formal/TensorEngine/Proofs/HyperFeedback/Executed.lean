@@ -6,12 +6,12 @@ import Mathlib.Analysis.Calculus.ContDiff.Defs
 import TensorEngine.Proofs.HyperFeedback.Secant
 
 /-!
-# The executed multi-stream block's secant split (p18 Lemma 1 on `Ops.hyperUpdate`)
+# The executed multi-stream block's secant split (`Ops.hyperUpdate`)
 
 A block `X ↦ Ops.hyperUpdate σ X (M X) (c X) (β X)` whose mixing `M`, write `c` and branch `β` are
 read from the stream differentiates along a segment into a transport-plus-write part (the mixing held,
 acting on the direction; the write's derivative) and a mixer-feedback part (the mixing's derivative
-acting on the stream). With `exact_secant_recurrence` this is p18's exact recurrence
+acting on the stream). With `exact_secant_recurrence` this is the exact recurrence
 `Δ_{l+1} = (A_l + B_l) Δ_l + f_l` for the executed op, `B_l` the feedback.
 -/
 
@@ -68,10 +68,10 @@ theorem hyperUpdate_line_deriv (σ : ℝ) (M : (Fin n → Fin d → ℝ) → Fin
   convert hsum.add hwrite using 1
   all_goals simp [Finset.sum_add_distrib, add_assoc, add_left_comm, add_comm]
 
-/-- p18 Lemma 1 for the executed block: with `C¹` mixing, write and branch, the block's change over a
+/-- For the executed block: with `C¹` mixing, write and branch, the block's change over a
 segment is the integrated transport-plus-write map plus the integrated mixer feedback, both applied to
-the segment's direction. State it by building `P t`, `Q t` as continuous linear maps in `U` from
-`transportPart`/`feedbackPart` at `x + t • Δ` and applying `exact_secant_recurrence`. -/
+the segment's direction. `P t`, `Q t` are `transportPart`/`feedbackPart` at `x + t • Δ`, as continuous linear
+maps in `U`. -/
 theorem hyperUpdate_secant (σ : ℝ) (M : (Fin n → Fin d → ℝ) → Fin n → Fin n → ℝ)
     (c : (Fin n → Fin d → ℝ) → Fin n → ℝ) (β : (Fin n → Fin d → ℝ) → Fin d → ℝ)
     (hM : ContDiff ℝ 1 M) (hc : ContDiff ℝ 1 c) (hβ : ContDiff ℝ 1 β) (x Δ : Fin n → Fin d → ℝ) :

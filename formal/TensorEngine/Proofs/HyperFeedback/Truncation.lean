@@ -3,13 +3,13 @@ import Mathlib.Analysis.Normed.Operator.Basic
 import TensorEngine.Proofs.HyperFeedback.Expansion
 
 /-!
-# Certified truncation of the feedback expansion (p18 Theorem 11, Corollaries 3.1, 11.1)
+# Certified truncation of the feedback expansion
 
 With transport bounds `‖A_l‖ ≤ a_l` (`a_l ≥ 1`) and feedback bounds `‖B_l‖ ≤ b_l`, the coefficient of
 `k` feedback passes is at most `S P λ^k / k!` (`S` the input and source sizes, `P = Π a_l`,
 `λ = Σ b_l / a_l` the cumulative feedback gain), so keeping `r` passes errs by at most
 `S P e^{zλ} (zλ)^{r+1}/(r+1)!`. A depth-free cutoff needs `λ` and `Σ (a_l − 1)` bounded uniformly in
-depth; a fixed gate size does not give that. The RMS curve's coefficients `h_s` are determined by the
+depth; a fixed gate size does not give that (a remark, not proved). The RMS curve's coefficients `h_s` are determined by the
 curve on any open interval of `z`.
 -/
 
@@ -88,7 +88,7 @@ private lemma prod_le_exp_sum_sub_one (a : ℕ → ℝ) (ha : ∀ l, 1 ≤ a l) 
         · exact (Real.exp_pos _).le
       _ = _ := by rw [← Real.exp_add]
 
-/-- (32): the `k`-pass coefficient is at most `S P λ^k / k!`. -/
+/-- The `k`-pass coefficient is at most `S P λ^k / k!`. -/
 theorem feedbackCoeff_norm_le (A B : ℕ → E →L[ℝ] E) (f : ℕ → E) (x : E) (a b : ℕ → ℝ)
     (ha1 : ∀ l, 1 ≤ a l) (hA : ∀ l, ‖A l‖ ≤ a l) (hB : ∀ l, ‖B l‖ ≤ b l) (L k : ℕ) :
     ‖feedbackCoeff (fun l => (A l : E →ₗ[ℝ] E)) (fun l => (B l : E →ₗ[ℝ] E)) f x L k‖ ≤
@@ -193,7 +193,7 @@ theorem feedbackCoeff_norm_le (A B : ℕ → E →L[ℝ] E) (f : ℕ → E) (x :
                         · exact hPa
                       · exact hpow
 
-/-- (33): truncating after `r` feedback passes errs by at most `S P e^{zλ} (zλ)^{r+1}/(r+1)!`. -/
+/-- Truncating after `r` feedback passes errs by at most `S P e^{zλ} (zλ)^{r+1}/(r+1)!`. -/
 theorem feedback_truncation_le (A B : ℕ → E →L[ℝ] E) (f : ℕ → E) (x : E) (a b : ℕ → ℝ)
     (ha1 : ∀ l, 1 ≤ a l) (hA : ∀ l, ‖A l‖ ≤ a l) (hB : ∀ l, ‖B l‖ ≤ b l) (L r : ℕ) (z : ℝ)
     (hz : 0 ≤ z) :
@@ -274,7 +274,7 @@ theorem feedback_truncation_le (A B : ℕ → E →L[ℝ] E) (f : ℕ → E) (x 
     simp only [sub_self, norm_zero]
     positivity
 
-/-- Corollary 11.1: with `Σ (a_l − 1) ≤ A0`, `Σ b_l ≤ B0` and `S ≤ S0` the truncation error is at most
+/-- With `Σ (a_l − 1) ≤ A0`, `Σ b_l ≤ B0` and `S ≤ S0` the truncation error is at most
 `S0 e^{A0 + z B0} (z B0)^{r+1}/(r+1)!`, uniformly in depth. -/
 theorem feedback_truncation_uniform (A B : ℕ → E →L[ℝ] E) (f : ℕ → E) (x : E) (a b : ℕ → ℝ)
     (ha1 : ∀ l, 1 ≤ a l) (hA : ∀ l, ‖A l‖ ≤ a l) (hB : ∀ l, ‖B l‖ ≤ b l) (L r : ℕ) (z A0 B0 S0 : ℝ)
@@ -331,7 +331,7 @@ theorem feedback_truncation_uniform (A B : ℕ → E →L[ℝ] E) (f : ℕ → E
         _ ≤ S0 * Real.exp (A0 + z * B0) * (z * B0) ^ (r + 1) := by
           gcongr
 
-/-- Corollary 3.1: the coefficients `h_s` of the squared RMS curve `Σ_s h_s z^s` are determined by the
+/-- The coefficients `h_s` of the squared RMS curve `Σ_s h_s z^s` are determined by the
 curve on any nonempty open interval. -/
 theorem curve_coeffs_unique (N : ℕ) (h h' : ℕ → ℝ) (lo hi : ℝ) (hlohi : lo < hi)
     (heq : ∀ z ∈ Set.Ioo lo hi, ∑ s ∈ range (N + 1), h s * z ^ s = ∑ s ∈ range (N + 1), h' s * z ^ s) :
