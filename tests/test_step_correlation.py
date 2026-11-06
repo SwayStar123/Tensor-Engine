@@ -11,7 +11,6 @@ from tensor_engine import newton_schulz, step_correlation
 from tensor_engine.calculus import transform_named
 from tensor_engine.dual import Dual
 from tensor_engine.linear_filter import Filter
-from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.torch_optim import EngineOptimizer
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -45,26 +44,31 @@ def test_filter_gram_is_the_truncated_filters_correlation(filt):
     assert late[0, 3] == pytest.approx(geometric.autocorrelation()(3), abs=1e-12)
 
 
+@pytest.mark.parametrize("orthogonaliser", list(newton_schulz.Orthogonaliser))
 @pytest.mark.parametrize("shape", [(64, 64), (512, 512), (128, 352), (64, 256), (16, 512)])
-def test_orthogonal_linear_fraction_matches_simulation(shape):
-    """c1 = (E<O(A), A>)^2 / (D E|O(A)|^2), derived by quadrature over Marchenko-Pastur. It depends on
-    the aspect ratio and, through the unconverged small singular values, on the size."""
+def test_orthogonal_linear_fraction_matches_simulation(shape, orthogonaliser):
+    """c1 = (E<O(A), A>)^2 / (D E|O(A)|^2), derived by quadrature over Marchenko-Pastur from each orthogonaliser's
+    singular-value map. It depends on the aspect ratio and, through the quintic's unconverged small singular values,
+    on the size."""
     gen = torch.Generator().manual_seed(0)
     samples = max(2, 200_000 // (shape[0] * shape[1]))
     dot = norm = 0.0
     for _ in range(samples):
         a = torch.randn(*shape, generator=gen)
-        o = orthogonalise(a)
+        o = orthogonaliser(a)
         dot += (o * a).sum().item()
         norm += (o * o).sum().item()
     measured = (dot / samples) ** 2 / (a.numel() * norm / samples)
-    assert newton_schulz.orthogonal_linear_fraction(*shape) == pytest.approx(measured, abs=0.015)
+    assert newton_schulz.orthogonal_linear_fraction(*shape, orthogonaliser) == pytest.approx(measured, abs=0.015)
 
 
-def test_orthogonal_table_regenerates():
-    rhos = [r for r, _ in newton_schulz.ORTHOGONAL_HIGHER if 0 < r < 1]
-    regenerated = newton_schulz.orthogonal_map(newton_schulz.ORTHOGONAL_TABLE_SHAPE, rhos, samples=150, seed=1)
-    for (rho, _, h), (_, stored) in zip(regenerated, newton_schulz.ORTHOGONAL_HIGHER[1:-1]):
+@pytest.mark.parametrize("orthogonaliser", list(newton_schulz.Orthogonaliser))
+def test_orthogonal_table_regenerates(orthogonaliser):
+    table = orthogonaliser.rules.higher_chaos
+    rhos = [r for r, _ in table if 0 < r < 1]
+    regenerated = newton_schulz.orthogonal_map(newton_schulz.ORTHOGONAL_TABLE_SHAPE, rhos, samples=150, seed=1,
+                                               orthogonaliser=orthogonaliser)
+    for (rho, _, h), (_, stored) in zip(regenerated, table[1:-1]):
         assert h == pytest.approx(stored, abs=0.01), rho
 
 

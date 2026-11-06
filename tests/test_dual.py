@@ -113,8 +113,8 @@ def test_each_kind_is_degree_zero_with_its_declared_damping(kind):
     torch.manual_seed(2)
     g = torch.randn(5, 7, dtype=torch.double)
     transform = Dual(kind=kind)
-    damping = 0 if transform.damping_homogeneity is None else sum(transform.damping_homogeneity)
-    assert transform.output_homogeneity == (0, 0) and transform.normalises_after_filter
+    damping = 0 if transform.damping is None else transform.damping[0].grade.gradient
+    assert transform.output.grade.gradient == 0 and transform.normalises_after_filter
     torch.testing.assert_close(transform.execute(7.0 * g, {}, 1, (0.9, 0.99), 1e-6 * 7.0 ** damping),
                                transform.execute(g, {}, 1, (0.9, 0.99), 1e-6))
 
@@ -346,7 +346,7 @@ def test_slow_muon_and_slow_dual_derive_from_their_executed_beta1():
     ran)."""
     scale = TrainingScale.weak_force()
     for transform in (param.values[0] for param in SLOW_MOMENTUM):
-        assert _filter_gain(transform_rule_data(transform), Mono.of(batch=1, tokens=-1))[1] is None
+        assert _filter_gain(transform_rule_data(transform), (Mono.of(batch=1, tokens=-1),) * 2, None)[1] is None
         rule = schedule(transform_rule_data(transform), scale)
         assert rule.lr == Mono.of(batch=1, tokens=-1) and rule.one_minus_beta1 == Mono.of(batch=1, tokens=-1)
         assert rule.weight_decay == Mono()

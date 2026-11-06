@@ -1,129 +1,91 @@
-# Generality audit (2026-11-03): open items
+# Generality audit 2 (2026-11-06)
 
-The audit PR is #103; probes and discarded candidates are in its PR body. Each group below is a set of
-concrete PR scopes. Ranked. Paths under `tensor_engine/` unless given.
+Task 88, ranked: what is hardcoded, narrower than its theory, or resting on an avoidable assumption. Detail per
+finding: `generality_audit_detail.md`. `xfail X` = a strict xfail `GA2-<id>` in `tests/test_generality_audit_X.py`.
+Effort: S < 1 day, M days, L a week+.
 
 ## 1. Wrong result
+- **Q-1** pre-pool gradient at compression^-1 (`pool.py:259`); in todo "Per-position lineage". xfail primitives_b. L.
+- **A2-3** trained c moves W's SGD lr / wd in Wᵀ(W c) from 1, 1 to n^-1/2, n^1/2; cause open. xfail primitives_a. M.
+- **P-2** undecayed delta rule gets fixed memory: W_v loses seq^-1 (`delta_rule.py:312`). xfail primitives_a. S.
+- **O-2** `rank="full"` not checked by `read_rank` at base counts (`calculus.py:1565`; task 77). xfail calculus. S-M.
+- **Q-3** BatchNorm / GroupNorm declared SCALE invariant: false cancellation (`norm.py:158`). xfail primitives_b. S.
+- **O-1a** range report omits the executed v on spheres and LAMB (`calculus.py:2859`). xfail calculus. S.
 
-None open: the init-law and rank-reading items are fixed (`docs/done.md` "Generality audit GA-1, GA-2 (2026-11-03)").
+## 2. Silent overreach
+- **O-1b** Adam on a raw sphere drops MOVING_BETA_STEP_BOUND (`sde.py:511`). xfail calculus. S.
+- **O-3** slow Orthogonal's lag lift uses momentum 0.95, not beta1 (`calculus.py:1781`). xfail calculus. S.
+- **S-2** sampled multi-axis rules never state it (`solve.py:3496`). xfail solver. S.
+- **P-3a** a score scale drops stated `uniform head scores` (`attend.py:49`). xfail primitives_a. S.
+- **L-1** act claims cited for activations outside their Lean statements (`act.py:43`). xfail lean. M.
+- **L-2** attainment borrows other activations' rows (`claims/attainment.py:94`). xfail lean. S.
 
-## 2. Overstated or silent
+## 3. Missed coverage
+- **Q-4 / P-1** SCALE invariance not derived from `rescaling` (`base.py:784`; A6, task 77). xfail primitives_a, _b. S-M.
+- **P-3b** per-head score bias behind a scale read live (`bias.py:118`). xfail primitives_a. S.
+- **P-4** routed bias ignores the k/N member share (`bias.py:73`). xfail primitives_a. S-M.
+- **Q-2** growing means with upstream parameters refused (`position_reduce.py:84`). xfail primitives_b. M.
+- **O-4** normalise-after-filter forced to fixed memory (`calculus.py:2863`; task 79). xfail calculus. M.
+- **O-1c** hybrid Adam on a raw sphere refused (`sde.py:493`). xfail calculus. S.
+- **L-3** proved AbsInt lower moments unread (`claims/positivity.py:659`; A4). xfail lean. M.
+- **S-1** stream fixed point iterated under a 200 cap (`solve.py:3795`). M.
+- **Q-5** hand MoE and copy-deficit caps (`route.py:631`, `hyper_residual.py:409`; tasks 86, 37). M.
+- **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
+- **P-5** softmax average restated as four claim families (`base.py:411`). M-L.
+- **A2-2** `Stated.rank_one_lift` is a hand flag (`update_norms.py:401`). M.
+- **F-1** module conformance backprops the output sum (`validate.py:824`; UD10). xfail frontend. M.
+- **F-3** float subtraction unsupported. xfail frontend. S.
+- **F-4** norms matched by one text template (no isolable xfail). M.
+- **F-5** every `torch.nn` module is an fx leaf. xfail frontend. M.
+- **F-6** stacks found only via integers in parameter paths. xfail frontend. M.
+- **F-7** a reused module shares weights, not bias / norm gain. xfail frontend. S.
+- **F-8** size-1 feature axis does not broadcast (task 80). xfail frontend. M.
+- **F-9** `repeat_kv` with n_kv == n_rep misread. xfail frontend. S.
+- **F-12** elementwise maps by registry name (task 80). xfail frontend. M.
+- **UD5** `frontend.multiplier` along depth axes (`frontier_primitives.md`; task 87). M.
+- **T-1** attention-mask zero-slot rule has no powered check (`test_attention_mask_signals.py:546`). M.
+- **T-2** ~144 slope asserts with hand tolerances (`test_rule_findings.py:104`). L.
+- **T-4** paper tables in tests (`test_calculus.py:120`). S-M.
+- **T-5** factors pinned by name (`test_hf_transfer.py:337`, `test_frontend.py:3437`). S.
+- **T-6** experiment roles from an lr sign (`release/arms.py:409`). S.
+- **T-7** uncalibrated release / hf gate constants (`hf_transfer.py:56`; task 84). M.
+- **T-8** hand lr / eps tables (`test_optimizer_state.py`). M.
 
-- The three-build check reads one power law over (low, high, high²/low) per width axis; a bend outside them, and
-  a clamp past the traced depth, are stated (`traced_power_law`, `structural_depth`), not detected.
-- Drawn first steps read i.i.d. Gaussian rows and columns: Adafactor batch 8 `W_h1` 1.20 high (pinned,
-  `FACTORED_GAPS`, `step_constants.DRAWN_STEP`). Open: the rows' and columns' K-use norm law.
-- Finite-width terms `predicted_rms` omits, derived only in tests/test_executor.py: keys and values sharing their
-  input (`_shared_input_ms`); a tied head's own logit under the final norm's spread (`_own_row_approx`, approximate:
-  its floor is master's 0.95).
-- Capped deviations are regression tripwires at held-out measured sizes, not bounds: MoE routed change
-  (`route.ROUTED_POSITIONS`: its crossovers raise and lower it, so no side is derived), member change and the
-  router's Muon rank (`route.ROUTER_RANK`), the copy deficit. `read_rank` would need two things to derive
-  ROUTER_RANK: (i) accept a count that shrinks along an axis, a routed member's k / N share of the uses per step
-  (it refuses the block on W_gate: "terms per step experts^-1 ... shrink along an axis"), with its floor at one
-  term; (ii) a spectral share: at the router r = min(R, b_in, b_out) = N already, the rank the engine reads, and the
-  +0.26 to +0.28 comes from where the gradient's singular values sit when R, d_model and N are comparable (Muon's
-  executed share of r, findings 2026-11-04), which no count gives. The AttnRes first-step transient has one coarse cap (1.3) for every changing tensor
-  (measured +0.5 to +1.27), so its open side is barely gated. `Stated.rank_one_lift` is declared, not derived.
-- `validate.bounds` does not read train 10's derived crossover direction (`Derivation.crossover_reach`;
-  tests/test_routing.py attaches it, `_crossover_bounded`). Tried at train 11 and backed out: (i) a crossover
-  lowering a row while the rank-one lift raises it (`test_mlp_width` W_out) collides in `bounds._merged`, which
-  refuses both sides: opposite finite-size effects need a two-sided reading there; (ii) a crossover's open side is
-  unlimited, also far past it (delta_rule W_out at 0.03-0.79x, hyper_residual W_res at 0.1x of the measured 1-16x):
-  bound only where some reaching crossover's `min_ratio(allowance)` exceeds the lowest measured ratio. Then
-  `HEAD_CHANGE` (transformer, depth_read, grouped) is derived and goes.
-- Pool's parameter-gradient offsets (+1, +1/2 along compression) are hand-derived: the engine does not carry the
-  per-use gradient's count lineage. W_z (+1.29) passes on the k se margin only.
-- No conformance check carries an attained floor today (all cases x Adam / Muon: unattained bounds, none with a
-  floor below its exponent); the floor gate is exercised only synthetically.
-- The AttnRes profile's per-tensor signs are not derived (`depth_read.PROFILED` lists them; "downstream of the first
-  read" is the whole block).
-- The HDiT conformance (`experiments/coord_check_axes.py`) keeps 3 seeds unchecked against the power rule (too slow
-  to measure on the cloud box).
+## 4. Smell
+- **P-6 / Q-9** unerrored fixed-seed constants (`constants.py:320`, `softmax.py:273`). S.
+- **P-7** silent `min(decay, 1.0)` (`delta_rule.py:505`). S.
+- **P-8** ~120 `Primitive` members, drifting hook clusters (`base.py`). L.
+- **Q-6 / Q-7 / Q-8** route restates mix, shortconv restates grouped conv, nGPT residual is a flag. M.
+- **Q-11** kind dispatch (`score_clip.py:99`, `own_rows.py:93`). S.
+- **O-5** `StepForm` hand-lists three optimizers (`calculus.py:226`). M.
+- **O-6** manifold / ball kinds dispatched by string (`torch_optim.py:41`). M.
+- **O-7** dead or duplicate (`update_norms.py:483`, `torch_precond.py:11`). S.
+- **S-3** verdicts as strings parsed back (`solve.py:2497`). S.
+- **S-6** gauge encoded twice (`torch_model.py:102`). S.
+- **A2-4** contradicting `activation_alignment` override unreported. S.
+- **A2-5** desiderata stated when applicable, not binding (`solve.py:2728`). S-M.
+- **A2-7** row provenance rebuilt by `mock.patch` (`nondegeneracy.py`). M.
+- **L-5** wrong comment on sin's attainment (`positivity.py:662`). S.
+- **L-6** stale "20" sweep-cap prose (`ExamplesMore.lean:160`). S.
+- **L-7** claim prose drift (`claims/elementwise.py:113`). S.
+- **L-8** "Read by" from a hand module list (`claim_readers.py:50`). S.
+- **F-10** growing table accepted added, refused multiplied. xfail frontend. S.
+- **F-11** raw `AttributeError`s (`frontend.py:3686`). xfail frontend. S.
+- **F-13** hand op lists and encoding strings in the frontend (`frontend.py:3068`). S.
+- **F-14** `SMALL_SIZES` / `POWER_MARGIN` without a null (task 84). S.
+- **T-3** no negative control per primitive conformance case. M.
+- **T-9** `importorskip` silently skips corpus checks (`test_dropout.py:401`). S.
+- **T-10** budgets measured on the data they gate (`test_rule_findings.py:468`). S.
 
-## 3. Code smell
+## Carried from 2026-11-03 (checked still open)
+- Three-build power law stated, not detected (`traced_power_law`).
+- Drawn first steps read i.i.d. Gaussian rows (`FACTORED_GAPS`).
+- `predicted_rms` omits finite-width terms (`_shared_input_ms`, `_own_row_approx`).
+- `validate.bounds` ignores `Derivation.crossover_reach` (`HEAD_CHANGE`).
+- Floor gate only synthetic; AttnRes signs and `TRANSIENT_CAP` underived; HDiT 3 seeds unchecked.
+- `Transform` hooks per family; hand coverage lists (`VARIANTS`, `WITHOUT_OWN_CASE`); executor defaults restated.
+- P0.9: seeded score_clip test (`test_update_norms.py:855`); Lean L4 / L5 / LC2 / LC3; UD3; G6.
 
-### Dispatch by string or class
-- Manifolds dispatched by `"stiefel"` / `"spectral_ball"` strings (torch_optim.py:114, :172; tangent.py:43;
-  lipschitz.py:694); step_damping.py:142 restates `Manifold.noise_powers`. Move retraction, checks and degree onto
-  `Constraint` / `Manifold`.
-- Ops selected by concrete class outside their rules: own_rows.py:93 (`Linear.kind`), primitives/base.py:635
-  (`isinstance(self, Gather)`).
-- `Transform` hooks grow per family (calculus.py:345-381: Adam-SDE claims, `null_map_sampler`, `uses`, `cap`,
-  `StepForm`). Add to the P3 hook review.
-- Verdicts parsed from strings: sde.py:387 `startswith("passes")`, solve.py:1981 `startswith(("sigma[", "mu[", "alpha["))`.
-
-### Cross-primitive reaches and restated laws
-- Cross-primitive reaches: a consumer's read updates its contraction's `attrs` (`base.read_pairs`,
-  primitives/base.py:1210); score_clip.py:99 (`kind == "concat"`). Add a score-producer description hook.
-- claims/coefficient_certificates.py:1535-1600 restates the SGD / Adam / Muon step laws and per-op changes; :157-176
-  keys activation sups by name. Move them to transform, primitive and `Activation` metadata.
-
-### Encoding strings and hand lists
-- Encoding strings `"one_hot"` / `"position_index"` / `"dense"` compared in six places (roles.py:412,
-  capture.py:188, min_width.py:114, :223, claims/coefficient_certificates.py:157, step_constants.py:588). Use
-  `is_lookup_input` / `LOOKUP_ENCODINGS`.
-- Hand coverage lists (tests/test_lipschitz.py:598 `VARIANTS`, tests/test_conformance.py:496 `WITHOUT_OWN_CASE`)
-  should be derived from primitives.
-
-### Tests and experiments pinning hand values
-- Measured-slope tests with hand exponents and hand-literal slope tolerances: port to derived exponents and `off`
-  (tests/test_propagation_measured.py:94, test_depth_tied.py:283, test_gain_lr.py:298, test_muon_rank,
-  test_rule_findings.py:104-877 incl. :227's hand exponent, test_hyper_depth_tied, test_copies, test_copy_sum,
-  test_dropout, test_second_moment, test_lipschitz, test_gradient_peak, test_depthmix.py:198, test_routing.py:343,
-  test_update_norms.py:512/536, test_conformance.py:86/110/112, test_hdit_transfer.py:865,
-  experiments/optimum_power.py:101).
-- Paper tables inside tests (tests/test_calculus.py:118 Qiu; tests/test_depth.py:16 CompleteP);
-  tests/test_references_completep.py:115 pins disagreements by name. Move them to tests/references.py.
-- Tests pin engine factors by HF or traced name (tests/test_hf_transfer.py:335, tests/test_frontend.py:3382,
-  :3397). Compare against derived rule values.
-- Experiment roles: experiments/release/arms.py:284 takes "write" from an lr exponent's sign, sweep.py / advance.py
-  restate the role tuple. Use structural roles.
-
-### Silent constants and caps
-- Fixed-seed Monte Carlo or measured theory constants carry no error (constants.py:320, primitives/softmax.py:273,
-  newton_schulz.py:47). Quadrature, or state the error.
-- primitives/delta_rule.py:476 `min(decay, 1.0)` silently caps a decay RMS above 1; refuse or state it.
-
-### Duplicates and dead code
-- Duplicates and dead code: test-only `chain_direction` / `KINDS` / re-exports (torch_precond.py:11-43);
-  executor defaults restating their dataclasses (update_norms.py:373, dual.py:178, torch_ops.py:56);
-  `SignOrthogonal.execute` (update_norms.py:464); `Chain.normalises_gradient`; unreachable
-  `ROPE_BASE` fallbacks (frontend.py:2018, :2956); Lean `MAX_STREAM_ITERATIONS = 20`
-  (formal/TensorEngine/Rules/Values.lean:24) named like solve's 200, with stale "20" texts
-  (ExamplesMore.lean:160, tests/rulecheck_differential_shared.py:1337).
-
-## P0.9 Maintenance pass: deferred items
-
-The pass itself is done (2026-10-04, `docs/done.md` "P0.9 Maintenance pass"). Each item says why it was not done.
-- Seeded test: `test_score_clip_coalesces_shared_component_parameters_and_clips_exactly` is seeded (0); unseeded it
-  failed for 9 of 60 seeds (2026-10-30): find why the clip is inexact there.
-- Lean layout, now with the rules lead (P0.8 import layout; T13 / T14 are done):
-  - L4 / L5: module merges (RuleCheck, TrainedRules, the Witness chains; one Axioms module);
-  - LC3: Coefficients' per-file controls.
-- Needs a decision or theory:
-  - G6: split `frontend` / `solve` / `calculus`;
-  - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...); across Adam variants
-    NormAdam/Consistent is ~71% like Programs/Adam/Consistent, NormAdam/Congr and AdamBatch/Congr copy
-    Programs/Adam/Congr, and CloseBase/CloseInd repeat: one consistency lemma parameterised by the event layout would
-    remove them;
-  - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
-  - (UD5, `frontend.multiplier` along depth axes, stays under "mHC" in `frontier_primitives.md`.)
-- Generality (UD10): loss as a registry primitive. `validate` and `torch_model` assume cross-entropy over one class dim.
-  Parked 2026-10-11 after ~20 review rounds (branch `w-ud10`, not merged): primitive-owned mean CE/MSE needs executed
-  position metadata through every primitive, which kept surfacing new layout bugs. Missing first: one canonical
-  executed-length layout (per tensor, through every primitive and the frontend) that construction validates, so
-  positional broadcasting, selections and pooling are caught structurally; then target laws for soft-label and
-  growing-class CE (log growth), and pooling attainment classes.
-
-## Primitive hook review (at the frontier merge)
-`frontier-arch` adds base-class hooks: `copy_axes`, `deferred_inputs`, `visible_keys`, `hidden_after`, `pair_inputs`,
-`pair_restriction`, `contracts_pairs`, `keeps_history`, `bilinear_score`, `rescaling` (was `homogeneous`; its degree-0
-norm input is the fact `Norm.invariance`'s `SCALE` also encodes), `traced`, `conformance_case`. Each is general in
-principle, but the hook count grows with each architecture family. Check whether a smaller set of concepts (e.g. one
-description of which axes an op reads, sums and keeps) subsumes them.
-
-Cloud wave 2 added `first_step`, `first_step_excluded` (T11), `equivariant`, `copy_flow` (T12) and `invariance` (the
-integration pass's consolidation of T11's `null_shifts` / `null_param` and T12's `scale_invariant` / `free_inputs`;
-T9's `sums_copies` became `copy_axes(op, repeated=True)`). Include them in the review; open: declare the sound
-invariances not yet declared (`SCALE` through linear / gain / scale), which may add first-block zeros.
+## Closed
+- A2-6: a vanishing norm input gets a crossover note (`solve._eps_notes`). S-4: not reproduced. L-4: a work item.
+- Fixed since 2026-11-03: `test_update_norms` hand slope, `test_routing.py:343`.
