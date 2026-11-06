@@ -10,11 +10,12 @@ from __future__ import annotations
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
-# Lean modules the generated statements import: the area's executable ops (`Ops/Elementwise.lean`; exact GELU:
-# `OpsReal/Gelu.lean`; tanh GELU: `Ops/GeluTanh.lean`)
+# Lean modules the generated statements import: the area's executable ops (`Ops/Elementwise.lean`; abs's and exp's
+# backward: `Ops/ElementwiseVjp.lean`; exact GELU: `OpsReal/Gelu.lean`; tanh GELU: `Ops/GeluTanh.lean`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Basic.Real.Sign", "Mathlib.Probability.CDF",
                                  "Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Elementwise",
-                                 "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh")
+                                 "TensorEngine.Ops.ElementwiseVjp", "TensorEngine.OpsReal.Gelu",
+                                 "TensorEngine.Ops.GeluTanh")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- activations ---------------------------------------------------------------------------------------
@@ -209,15 +210,16 @@ ACT_EXP_LIPSCHITZ = Claim(
 ACT_EXP_BACKWARD = Claim(
     name="act_exp_backward",
     used_by="rules.backward (act, exp: the input's gradient is the output's times exp of the input)",
-    statement=("The derivative of exp is exp (HasDerivAt; torch's backward is dy * exp(x)), at most e^R on |x| <= R. "
-               "So for every entry of x in the range: e^(-2R) ms(dy) <= ms(dy * exp x) <= e^(2R) ms(dy), attained "
+    statement=("The derivative of exp is exp (HasDerivAt), so its executed backward `Ops.expVjp` (torch's dy * exp(x)) "
+               "is dy * exp x, and exp x is at most e^R on |x| <= R. So for every entry of x in the range: e^(-2R) "
+               "ms(dy) <= ms(expVjp(dy, x)) <= e^(2R) ms(dy), attained "
                "within e^(4R). Deterministic. The rule's [g] rests on the range (`assumptions.bounded_input_range`)."),
     terms=((("g", F(1)),),),
     lean_identity="""
-(∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧
+(∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧ (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
   ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
-    Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => dy i * Real.exp (x i)) ∧
-      Ops.meanSquare n (fun i => dy i * Real.exp (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
+    Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ∧
+      Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
 """,
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
@@ -230,8 +232,8 @@ ACT_BACKWARD_ADJOINT = Claim(
     statement=("`Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp` and `Ops.reluVjp` are the "
                "vector-Jacobian products of the executed activations (they are what torch autograd of `torch_ops.act` computes, checked "
                "by tests/test_lean_differential_elementwise.py): for every direction v, the derivative at t = 0 of "
-               "t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt); so is abs's dy sgn(x) "
-               "(`Real.sign`). ReLU and abs need x_i != 0 (at the kink torch's subgradient is 0, which is not a "
+               "t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt); so is abs's `Ops.absVjp` "
+               "(dy sgn(x), torch's sgn 0 = 0). ReLU and abs need x_i != 0 (at the kink torch's subgradient is 0, which is not a "
                "derivative). Deterministic. "
                "No exponent reading."),
     terms=(),
@@ -249,7 +251,7 @@ ACT_BACKWARD_ADJOINT = Claim(
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.relu (x i + t * v i))
         (∑ i, Ops.reluVjp (dy i) (x i) * v i) 0) ∧
     ((∀ i, x i ≠ 0) →
-      HasDerivAt (fun t : ℝ => ∑ i, dy i * |x i + t * v i|) (∑ i, dy i * Real.sign (x i) * v i) 0)
+      HasDerivAt (fun t : ℝ => ∑ i, dy i * |x i + t * v i|) (∑ i, Ops.absVjp (dy i) (x i) * v i) 0)
 """,
 )
 
@@ -257,7 +259,8 @@ ACT_BACKWARD = Claim(
     name="act_backward",
     used_by="rules.backward (act: gradient scale = the output gradient's)",
     statement=("The backward maps of the activations as executed (`Ops.reluVjp`, `Ops.tanhVjp`, "
-               "`Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`, and abs's dy sgn(x), torch's with sgn 0 = 0) multiply "
+               "`Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`, and `Ops.absVjp`, dy sgn(x) with torch's sgn 0 = 0) "
+               "multiply "
                "the incoming gradient entrywise by "
                "act'(x_i), a number bounded independent of x: |act'| <= 1 (relu, tanh), <= 1/4 (sigmoid), <= 3/2 "
                "(silu; the true supremum is about 1.1), <= 5/4 (exact gelu, gelu' = Phi + x phi with |x| phi(x) "
@@ -274,7 +277,7 @@ ACT_BACKWARD = Claim(
   Ops.meanSquare n (fun i => Ops.sigmoidVjp (dy i) (x i)) ≤ (1 / 4) ^ 2 * Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.siluVjp (dy i) (x i)) ≤ (3 / 2) ^ 2 * Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.geluVjp (dy i) (x i)) ≤ (5 / 4) ^ 2 * Ops.meanSquare n dy ∧
-  Ops.meanSquare n (fun i => dy i * Real.sign (x i)) ≤ Ops.meanSquare n dy
+  Ops.meanSquare n (fun i => Ops.absVjp (dy i) (x i)) ≤ Ops.meanSquare n dy
 """,
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N →

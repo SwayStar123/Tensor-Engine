@@ -8,6 +8,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.OpsReal.ElementwiseVjp
 import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseClaims
@@ -122,7 +123,7 @@ theorem act_backward_adjoint_identity_holds : act_backward_adjoint_identity := b
       rcases lt_or_gt_of_ne (hx i) with h | h
       · simpa [Real.sign_of_neg h, sign_neg h] using hasDerivAt_abs (hx i)
       · simpa [Real.sign_of_pos h, sign_pos h] using hasDerivAt_abs (hx i)
-    simpa [mul_assoc] using (habs.comp (0 : ℝ) hin).const_mul (dy i)
+    simpa [absVjp_real, mul_assoc] using (habs.comp (0 : ℝ) hin).const_mul (dy i)
 
 theorem act_backward_scaling_holds : act_backward_scaling := by
   intro N γ hN
@@ -162,8 +163,8 @@ theorem act_backward_identity_holds : act_backward_identity := by
         = dy i ^ 2 * (Real.sigmoid (x i) * (1 + x i * (1 - Real.sigmoid (x i)))) ^ 2 := by ring
       _ ≤ dy i ^ 2 * (3 / 2) ^ 2 := mul_le_mul_of_nonneg_left hsq (sq_nonneg _)
       _ = (3 / 2) ^ 2 * dy i ^ 2 := by ring
-  · simpa using meanSquare_le_mul (fun i => dy i * Real.sign (x i)) dy 1 fun i => by
-      rcases Real.sign_apply_eq (x i) with h | h | h <;> simp [h]
+  · simpa using meanSquare_le_mul (fun i => Ops.absVjp (dy i) (x i)) dy 1 fun i => by
+      rcases Real.sign_apply_eq (x i) with h | h | h <;> simp [absVjp_real, h]
       positivity
 
 /-! ### Lipschitz bounds of the activations (the forward change) -/
@@ -413,9 +414,10 @@ theorem act_exp_backward_scaling_holds : act_exp_backward_scaling := by
   simp
 
 theorem act_exp_backward_identity_holds : act_exp_backward_identity := by
-  refine ⟨Real.hasDerivAt_exp, fun n R dy x hx =>
-    ⟨(meanSquare_mul_bounds (Real.exp (-R) ^ 2) 0 dy fun i => Real.exp (x i)).1 fun i => ?_,
-      (meanSquare_mul_bounds 0 (Real.exp R ^ 2) dy fun i => Real.exp (x i)).2 fun i => ?_⟩⟩
+  refine ⟨Real.hasDerivAt_exp, expVjp_real, fun n R dy x hx => ?_⟩
+  simp only [expVjp_real]
+  refine ⟨(meanSquare_mul_bounds (Real.exp (-R) ^ 2) 0 dy fun i => Real.exp (x i)).1 fun i => ?_,
+    (meanSquare_mul_bounds 0 (Real.exp R ^ 2) dy fun i => Real.exp (x i)).2 fun i => ?_⟩
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (neg_le_of_abs_le (hx i))) 2
   · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le (hx i))) 2
 

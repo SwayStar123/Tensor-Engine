@@ -8,7 +8,7 @@
                                                                          |x| / exp)
      act_vjp        fn n dy[n] x[n]                  -> dx[n]           (reluVjp / tanhVjp / sigmoidVjp / siluVjp /
                                                                          geluVjp / relu6Vjp / hardSigmoidVjp /
-                                                                         dy sgn x, sgn 0 = 0 / dy exp x)
+                                                                         absVjp / expVjp)
      bias           n x[n] b[n]                      -> y[n]            (biasAdd)
      gain           n x[n] w[n]                      -> y[n]            (gainMul; also gainVjpX with x = dy)
      scale          n k x[n]                         -> y[n]            (scaleBy)
@@ -29,6 +29,7 @@
 -/
 import PrimCheck.Parse
 import TensorEngine.Ops.Elementwise
+import TensorEngine.Ops.ElementwiseVjp
 import TensorEngine.Ops.Gates
 import TensorEngine.Ops.NormResidual
 import TensorEngine.Ops.Gelu
@@ -64,8 +65,8 @@ def activationVjp (fn : String) (dy x : Float) : Except String Float :=
   | "gelu" => pure (geluVjp dy x)
   | "relu6" => pure (relu6Vjp dy x)
   | "hardsigmoid" => pure (hardSigmoidVjp dy x)
-  | "abs" => pure (if 0 < x then dy else if x < 0 then -dy else 0)
-  | "exp" => pure (dy * Scalar.exp x)
+  | "abs" => pure (absVjp dy x)
+  | "exp" => pure (expVjp dy x)
   | _ => throw s!"unknown activation '{fn}'"
 
 def run : String → Parser (List Float)

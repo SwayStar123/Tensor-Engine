@@ -4,6 +4,7 @@ import Mathlib.Basic.Real.Sign
 import Mathlib.Probability.CDF
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Ops.Elementwise
+import TensorEngine.Ops.ElementwiseVjp
 import TensorEngine.OpsReal.Gelu
 import TensorEngine.Ops.GeluTanh
 open MeasureTheory
@@ -118,14 +119,14 @@ def act_exp_lipschitz_identity : Prop :=
 def act_exp_lipschitz_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- The derivative of exp is exp (HasDerivAt; torch's backward is dy * exp(x)), at most e^R on |x| <= R. So for every entry of x in the range: e^(-2R) ms(dy) <= ms(dy * exp x) <= e^(2R) ms(dy), attained within e^(4R). Deterministic. The rule's [g] rests on the range (`assumptions.bounded_input_range`).
+/-- The derivative of exp is exp (HasDerivAt), so its executed backward `Ops.expVjp` (torch's dy * exp(x)) is dy * exp x, and exp x is at most e^R on |x| <= R. So for every entry of x in the range: e^(-2R) ms(dy) <= ms(expVjp(dy, x)) <= e^(2R) ms(dy), attained within e^(4R). Deterministic. The rule's [g] rests on the range (`assumptions.bounded_input_range`).
     Used by: rules.backward (act, exp: the input's gradient is the output's times exp of the input).
     Read by (generated): primitives.act.Act.rule_set.backward. -/
 def act_exp_backward_identity : Prop :=
-  (∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧
+  (∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧ (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
     ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
-      Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => dy i * Real.exp (x i)) ∧
-        Ops.meanSquare n (fun i => dy i * Real.exp (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
+      Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ∧
+        Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
 
 /-- Exponent reading of `act_exp_backward_identity` (coefficients generated from the engine). -/
 def act_exp_backward_scaling : Prop :=
@@ -175,7 +176,7 @@ def act_lipschitz_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N →
     (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp` and `Ops.reluVjp` are the vector-Jacobian products of the executed activations (they are what torch autograd of `torch_ops.act` computes, checked by tests/test_lean_differential_elementwise.py): for every direction v, the derivative at t = 0 of t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt); so is abs's dy sgn(x) (`Real.sign`). ReLU and abs need x_i != 0 (at the kink torch's subgradient is 0, which is not a derivative). Deterministic. No exponent reading.
+/-- `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp` and `Ops.reluVjp` are the vector-Jacobian products of the executed activations (they are what torch autograd of `torch_ops.act` computes, checked by tests/test_lean_differential_elementwise.py): for every direction v, the derivative at t = 0 of t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt); so is abs's `Ops.absVjp` (dy sgn(x), torch's sgn 0 = 0). ReLU and abs need x_i != 0 (at the kink torch's subgradient is 0, which is not a derivative). Deterministic. No exponent reading.
     Used by: rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations). -/
 def act_backward_adjoint_identity : Prop :=
   ∀ (n : ℕ) (dy x v : Fin n → ℝ),
@@ -191,9 +192,9 @@ def act_backward_adjoint_identity : Prop :=
         HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.relu (x i + t * v i))
           (∑ i, Ops.reluVjp (dy i) (x i) * v i) 0) ∧
       ((∀ i, x i ≠ 0) →
-        HasDerivAt (fun t : ℝ => ∑ i, dy i * |x i + t * v i|) (∑ i, dy i * Real.sign (x i) * v i) 0)
+        HasDerivAt (fun t : ℝ => ∑ i, dy i * |x i + t * v i|) (∑ i, Ops.absVjp (dy i) (x i) * v i) 0)
 
-/-- The backward maps of the activations as executed (`Ops.reluVjp`, `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`, and abs's dy sgn(x), torch's with sgn 0 = 0) multiply the incoming gradient entrywise by act'(x_i), a number bounded independent of x: |act'| <= 1 (relu, tanh), <= 1/4 (sigmoid), <= 3/2 (silu; the true supremum is about 1.1), <= 5/4 (exact gelu, gelu' = Phi + x phi with |x| phi(x) <= 1/4; the true supremum is about 1.13, `act_gelu_exact`), <= 1 (abs). Hence for every dy and x, ms(vjp) <= c^2 ms(dy) with c = 1, 1, 1/4, 3/2, 5/4, 1 respectively. Deterministic. The rule's gradient exponent g is therefore an upper bound; it is attained when act' is O(1) on a non-vanishing fraction of the entries (an O(1) input; for a saturated tanh / sigmoid the gradient is smaller).
+/-- The backward maps of the activations as executed (`Ops.reluVjp`, `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`, and `Ops.absVjp`, dy sgn(x) with torch's sgn 0 = 0) multiply the incoming gradient entrywise by act'(x_i), a number bounded independent of x: |act'| <= 1 (relu, tanh), <= 1/4 (sigmoid), <= 3/2 (silu; the true supremum is about 1.1), <= 5/4 (exact gelu, gelu' = Phi + x phi with |x| phi(x) <= 1/4; the true supremum is about 1.13, `act_gelu_exact`), <= 1 (abs). Hence for every dy and x, ms(vjp) <= c^2 ms(dy) with c = 1, 1, 1/4, 3/2, 5/4, 1 respectively. Deterministic. The rule's gradient exponent g is therefore an upper bound; it is attained when act' is O(1) on a non-vanishing fraction of the entries (an O(1) input; for a saturated tanh / sigmoid the gradient is smaller).
     Used by: rules.backward (act: gradient scale = the output gradient's).
     Read by (generated): primitives.act.Act.rule_set.backward. -/
 def act_backward_identity : Prop :=
@@ -203,7 +204,7 @@ def act_backward_identity : Prop :=
     Ops.meanSquare n (fun i => Ops.sigmoidVjp (dy i) (x i)) ≤ (1 / 4) ^ 2 * Ops.meanSquare n dy ∧
     Ops.meanSquare n (fun i => Ops.siluVjp (dy i) (x i)) ≤ (3 / 2) ^ 2 * Ops.meanSquare n dy ∧
     Ops.meanSquare n (fun i => Ops.geluVjp (dy i) (x i)) ≤ (5 / 4) ^ 2 * Ops.meanSquare n dy ∧
-    Ops.meanSquare n (fun i => dy i * Real.sign (x i)) ≤ Ops.meanSquare n dy
+    Ops.meanSquare n (fun i => Ops.absVjp (dy i) (x i)) ≤ Ops.meanSquare n dy
 
 /-- Exponent reading of `act_backward_identity` (coefficients generated from the engine). -/
 def act_backward_scaling : Prop :=
