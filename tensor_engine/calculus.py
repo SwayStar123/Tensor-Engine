@@ -380,7 +380,8 @@ class Transform:
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
     # the premise under which an absolute cap on its step's RMS stays inactive (`update_norms.Clipped`): its rules are
     # the uncapped step's, refused where a gradient-growing step's RMS grows (`Chain.lr`, `sde.schedule`); None: no
-    # cap. Read on the outermost transform only: a wrapper's rescale (`UnitRMS`, `Relative`) may undo the cap's effect
+    # cap. A wrapper forwards its inner's, none where it renormalises the step (`UnitRMS`, normalised `Relative`,
+    # `PostSecondMoment`)
     step_cap: Stated | None = None
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
@@ -629,6 +630,7 @@ class Wrapper(Transform):
     stationary_response_degree = _inner("stationary_response_degree")
     structure = _inner("structure")
     cap = _inner("cap")
+    step_cap = _inner("step_cap")
     unresolved_rank = _inner("unresolved_rank")
     spectral = _inner("spectral")
     input_law = _inner("input_law")
@@ -1246,7 +1248,8 @@ FULL_RANK_GRADIENT = Stated(
     "backward signals spanning them (a fixed-size input set such as vocab < width, or few output classes, caps R). "
     "Where the graph declares the counts that cap R (the uses per step a trace or measurement records, the distinct "
     "inputs) the rank is read off them instead (`declared_rank`); with the distinct inputs alone it is checked against "
-    "them (`full_rank_reading`); with neither it is stated.")
+    "them (`full_rank_reading`); with neither it is stated. Declared counts are read even where the rule asks "
+    "rank=\"full\".")
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
     "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "
@@ -1618,8 +1621,9 @@ def _outer_products(geometry: ParamGeometry) -> tuple[BaseCount, tuple[Stated, .
                          "rank")
     size, base = use_terms(geometry.uses, geometry.base_uses, share)
     if not ONE.le(size):
+        shrinks = ", ".join(axis for axis in sorted(size.axes) if size.get(axis) < 0)
         raise ValueError(f"rank 'auto': a routed member's terms per step {size} (k / N of its uses {geometry.uses}) "
-                         "shrink along an axis, below one per step past some size; give the rank")
+                         f"shrink along {shrinks}, below one per step past some size; give the rank")
     return (BaseCount("uses", f"its routed share k / N of the {what}", size, base),
             (RANK_READING, BALANCED_EXPOSURE))
 

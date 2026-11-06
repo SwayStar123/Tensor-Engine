@@ -183,7 +183,7 @@ def test_dominance_uses_the_stated_relative_constant():
     a, _, assumption, error = equal.moments()
     assert a == Mono()
     assert error is not None  # b still has distinct, unranged candidates
-    assert "A/sigma=3" in assumption.statement
+    assert "A/sigma = 3" in assumption.statement
 
     crossover = TrainingScale(Mono.of(batch=1), Mono.of(tokens="1/2"),
                               axis_ranges=(("batch", 1, 20), ("tokens", 1, 1)),
@@ -1122,6 +1122,18 @@ def test_a_slow_declaration_over_a_fixed_executed_filter_is_refused(transform):
     assert "has memory clock 1, not the declared slow first-moment clock B D^-1" in result.lr.reason
     executed = replace(transform, memory_class="slow")      # the slow constructor executes beta1
     assert not isinstance(schedule(executed, TrainingScale.weak_force()).lr, Undetermined)
+
+
+@pytest.mark.parametrize("memory", ["fixed", "hybrid"])
+def test_a_fixed_or_hybrid_declaration_over_a_beta_filter_is_the_declared_classs_rule(memory):
+    """M9 reverse: the declared clocks say how the betas are set, so a filter that reads them (slow Adam's EMA at beta1)
+    under fixed clocks is a constant-beta filter, O(1) memory, and derives the native class's rule (the forward
+    refusal needs a constant-tail filter whose memory does not move, which a clock check can see only where one moves)."""
+    adam = Elementwise(memory_class="slow")
+    declared = schedule(transform_rule_data(adam, memory_class=memory), TrainingScale.weak_force())
+    native = schedule(Elementwise(memory_class=memory), TrainingScale.weak_force())
+    assert not isinstance(declared.lr, Undetermined)
+    assert (declared.lr, declared.update) == (native.lr, native.update)
 
 
 def test_slow_lion_memory_follows_its_beta2_clock():
