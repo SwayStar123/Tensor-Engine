@@ -105,12 +105,13 @@ class Exact:
 
 
 def exact_residuals(chain: Chain, quad: Quadratic, kind: str, base: Condition, factors=(1, 2, 4),
-                    mutant: dict[str, Mono] | None = None, quantity: str = "lr") -> Exact:
+                    mutant: dict[str, Mono] | None = None, quantity: str = "lr",
+                    base_betas: tuple[float, float] | None = None) -> Exact:
     """For a quantity other than lr, lr stays at the estimator's infinite-seed limit of the base optimum (`slope`
     holds it at the estimated one), for the exact optima and the estimate alike."""
     conditions = path(kind, base, factors)
     training = quad.training(conditions, base)
-    rendered = [render(chain, quad, c, base, training, mutant) for c in conditions]
+    rendered = [render(chain, quad, c, base, training, mutant, base_betas) for c in conditions]
     _heavy_ball(rendered[0], quad)
     lr_log2 = 0.0
     if quantity != "lr":
