@@ -138,6 +138,20 @@ def test_derivation_diagnostics_reach_the_export():
     assert load_rules(data).diagnostics == ("parameter W_unused does not affect the loss",)
 
 
+def test_unreached_parameter_exports_no_init_and_no_coefficients():
+    graph = mlp(depth=2, biases=False)
+    graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    entry = data["parameters"]["W_unused"]
+    assert {c: entry["entries"][c]["status"] for c in ("init_std", "multiplier", "lr", "eps", "weight_decay")} == {
+        "init_std": "not_applicable", "multiplier": "exponent", "lr": "not_applicable", "eps": "not_applicable",
+        "weight_decay": "not_applicable"}
+    loaded = load_rules(data).rules["W_unused"]
+    assert (loaded.init_std, loaded.lr, loaded.eps, loaded.weight_decay) == (None,) * 4
+
+
 @pytest.mark.parametrize("optimizer,training,field,expected", [
     (ADAM, TrainingScale(corrector_status="computed"), "corrector_status", "computed"),
     (ADAM, TrainingScale(), "offset_certificate_status", "unchecked"),

@@ -34,13 +34,14 @@ def act_relu_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 * ((1 : ℝ) / 2) = (N ^ ((1 : ℝ) * ξ)) ^ 2 * ((1 : ℝ) / 2)
 
-/-- tanh, SiLU and exact GELU as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`). Per entry, deterministic: |tanh z| <= |z|, |tanh z| <= 1, |tanh z| >= |z| / (1 + |z|); |silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|). Hence for a vector with every entry bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x) and Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x) (ms = mean square). So for an O(1)-bounded input the output's scale is the input's up to constants (exponent x: the rule's [x]); for a large input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT requirement). The two-sided bound needs |x_i| <= R for every entry; a Gaussian input has unbounded entries, which this claim does not cover (it needs a tail bound; for a Gaussian input see act_silu_lower / act_gelu_lower).
-    Used by: rules.forward / rules.delta (act: tanh, silu, gelu; the BOUNDED_INPUT requirement that the input be O(1)).
+/-- tanh, SiLU and exact GELU as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`), relu6 (`Ops.relu6`) and hardswish (z `Ops.hardSigmoid` z). Per entry, deterministic: |tanh z| <= |z|, |tanh z| <= 1, |tanh z| >= |z| / (1 + |z|); |silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|); |relu6 z| <= |z| and |hardswish z| <= |z| (upper bounds only: relu6 and hardswish vanish on a half-line, so their lower bounds are Gaussian, act_relu6_lower / act_hardswish_lower). Hence for a vector with every entry bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x) and Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x) (ms = mean square). So for an O(1)-bounded input the output's scale is the input's up to constants (exponent x: the rule's [x]); for a large input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT requirement). The two-sided bound needs |x_i| <= R for every entry; a Gaussian input has unbounded entries, which this claim does not cover (it needs a tail bound; for a Gaussian input see act_silu_lower / act_gelu_lower).
+    Used by: rules.forward / rules.delta (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be O(1)).
     Read by (generated): primitives.act.Act.rule_set.forward. -/
 def act_bounded_forward_identity : Prop :=
   (∀ z : ℝ, |Ops.tanhAct z| ≤ |z| ∧ |Ops.tanhAct z| ≤ 1 ∧ |z| / (1 + |z|) ≤ |Ops.tanhAct z|) ∧
     (∀ z : ℝ, |Ops.silu z| ≤ |z| ∧ |z| / (1 + Real.exp |z|) ≤ |Ops.silu z|) ∧
     (∀ z : ℝ, |Ops.gelu z| ≤ |z| ∧ |z| * cdf (gaussianReal 0 1) (-|z|) ≤ |Ops.gelu z|) ∧
+    (∀ z : ℝ, |Ops.relu6 z| ≤ |z| ∧ |z * Ops.hardSigmoid z| ≤ |z|) ∧
     ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
       Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ Ops.meanSquare n x ∧
       Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ 1 ∧

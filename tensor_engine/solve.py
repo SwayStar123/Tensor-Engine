@@ -73,9 +73,9 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claim_terms_used, claims_used, shifted
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          LOSS_INVARIANT_PARAMETER, STATED_DESIDERATA, ZERO_PRODUCTS, Beta, Coherence, ExactRank,
-                          GradientScale, Propagation, Stated, Structure, attained_divisors,
-                          previous_solve_fixed_point, readout_coherence)
+                          LOSS_INVARIANT_PARAMETER, STATED_DESIDERATA, TRAINING_GRADIENT_LR, UNREACHED_PARAMETER,
+                          ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, Propagation, Stated, Structure,
+                          attained_divisors, previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -2237,7 +2237,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
 
 def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
-    d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init, optimizer)
+    d = derive(graph, _for(graph.reaching(), optimizer, assumptions), init_independent_of, init, optimizer)
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
     readings = _rank_crossovers(d, optimizer, geometry)
@@ -2256,7 +2256,9 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
             if name in at_init.params:
                 r.grad_init = at_init.params[name].grad
                 if r.param.trainable and optimizer.sized_by_peak(r.param, r.geometry):  # the peak reads grad_init
-                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ())
+                    # a training gradient above the init one on some ray sizes the lr there: its reading is assumed
+                    lifted = () if r.grad.le(r.grad_init) else (TRAINING_GRADIENT_LR,)
+                    read = d.param_stated.get(name, ()) + init_regimes.get(name, ()) + lifted
                     d.param_stated[name] = tuple(dict.fromkeys(read))
     from .onset import onset
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
@@ -2425,6 +2427,8 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
             f"searches={sum(isinstance(c, SearchCertificate) for c in certificates)}",
             f"weighted={sum(bool(c.weights) for c in certificates)}",
         )
+        derivation.issues[:0] = [f"parameter {name} does not affect the loss"
+                                 for name, reason in unstepped.items() if reason is UNREACHED_PARAMETER]
         return derivation
 
 
@@ -2800,15 +2804,20 @@ def _same_scales(a: Derivation, b: Derivation) -> bool:
 
 
 def unstepped_graph(graph: Graph, init: dict | None) -> tuple[Graph, dict[str, Stated]]:
-    """``graph``, or a copy in which every parameter whose gradient is identically zero at every step
-    (`onset.invariant_params`) is frozen, and why. One also zero at init stays zero, so the ops adding it (a parameter
-    tied to their one input, `Rescaling.param_summand`) are the identity and are dropped with it."""
+    """The graph a derivation steps, and the parameters it does not step, each with why: the ops no loss or returned
+    tensor reads are dropped with their parameters (`Graph.reaching`, `UNREACHED_PARAMETER`), and every parameter
+    whose gradient is identically zero wherever it is defined (`onset.invariant_params`) is frozen
+    (`LOSS_INVARIANT_PARAMETER`). One of those also zero at init stays zero, so the ops adding it (a parameter tied to
+    their one input, `Rescaling.param_summand`) are the identity and are dropped with it."""
     import copy
     from .onset import invariant_params, zero_params      # cycle: onset imports solve
+    reached = graph.reaching()
+    unreached = dict.fromkeys((name for name in graph.params if name not in reached.params), UNREACHED_PARAMETER)
+    graph = reached
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     ignored = sorted(name for name in invariant_params(graph, zero=zero) if graph.params[name].trainable)
     if not ignored:
-        return graph, {}
+        return graph, unreached
     zeros = zero_params(graph, zero)
     g = copy.deepcopy(graph)
     for name in ignored:
@@ -2823,7 +2832,7 @@ def unstepped_graph(graph: Graph, init: dict | None) -> tuple[Graph, dict[str, S
             _bypass(g, op)
         del g.params[name]
         g.depth_tied.discard(name)
-    return g, dict.fromkeys(ignored, LOSS_INVARIANT_PARAMETER)
+    return g, unreached | dict.fromkeys(ignored, LOSS_INVARIANT_PARAMETER)
 
 
 def _bypass(g: Graph, op: Op) -> None:

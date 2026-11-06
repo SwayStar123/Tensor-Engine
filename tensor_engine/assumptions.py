@@ -328,6 +328,11 @@ COEFFICIENT_GRADIENT_INDEPENDENCE = Stated(
     "of the noise of the vector it multiplies; in training the two are correlated, which the aligned (training) "
     "reading takes as complete alignment")
 
+TRAINING_GRADIENT_LR = Stated(
+    "gradient-linear lr at the training gradient",
+    "an update linear in the gradient is sized by the training-scale gradient, above the init-scale one; "
+    "until training aligns the sum it sits below maximal by grad_init / grad")
+
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
     "the values' gradient sum_k w_k g_k over a growing number of output gradients (a mix's targets, attention's "
@@ -404,6 +409,12 @@ LOSS_INVARIANT_PARAMETER = Stated(
     "eps), up to rounding: the derivation does not step it (no update, lr, eps, weight decay or beta clocks; one zero "
     "at init stays zero and its op is dropped). Decay would shrink it until the eps binds, and a scale-invariant step "
     "would make the rounding residue a full-size step (`exact cancellation`).")
+
+UNREACHED_PARAMETER = Stated(
+    "unreached parameter",
+    "No loss or returned tensor is computed from this parameter, so it has no gradient and no derived rule: it is left "
+    "out of the optimizer (no lr, eps, weight decay or beta clocks), gets no multiplier, and keeps the module's own "
+    "init.")
 
 EXACT_COPIES = Stated(
     "bitwise copies",
@@ -690,6 +701,12 @@ INIT_STREAM_BRANCH_ORTHOGONALITY = Stated(
     "a normalised residual's stream and branch, whose product a per-layer random weight flips, are read at their "
     "width-limit cross moment 0 (width before depth): at width n it is O(n^-1/2) per layer, so at a fixed width a deep "
     "enough stack can break the depth-uniform lower bound on the stream (`normalized_residual_forward_lower`)")
+
+SYMMETRIC_ACT_INPUT = Stated(
+    "symmetric activation input",
+    "an activation's pre-activation is read at init as a centred Gaussian (the width limit): the lower bounds of "
+    "silu, gelu, relu6, hardswish and hardsigmoid (`act_silu_lower`, ...) pair phi(z) with phi(-z), so a skewed or "
+    "shifted input law (a bias, a mean) can put their output below the bound")
 
 LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",

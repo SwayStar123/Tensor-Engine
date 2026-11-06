@@ -9,6 +9,7 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.ActLower
 import TensorEngine.Proofs.ActLower.AbsMean
 import TensorEngine.Proofs.ActLower.Brackets
+import TensorEngine.Proofs.ActLower.Piecewise
 import TensorEngine.Proofs.Gelu.CdfSeries
 
 open MeasureTheory ProbabilityTheory
@@ -66,6 +67,35 @@ theorem act_silu_lower_scaling_holds : act_silu_lower_scaling := by
   rw [one_mul]
   have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
   obtain ⟨h1, h2⟩ := ActLower.gauss_silu_sq ((N ^ ξ) ^ 2).toNNReal
+  rw [Real.coe_toNNReal _ hw0] at h1 h2
+  constructor <;> linarith
+
+/-! ### act_relu6_lower -/
+
+theorem act_relu6_lower_identity_holds : act_relu6_lower_identity := fun v => by
+  obtain ⟨h1, h2⟩ := ActLower.gauss_relu6_sq v
+  constructor <;> linarith
+
+theorem act_relu6_lower_scaling_holds : act_relu6_lower_scaling := by
+  intro N ξ hN hξ
+  rw [one_mul]
+  have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
+  have hw1 := ActLower.rpow_sq_le_one hN hξ
+  obtain ⟨h1, h2⟩ := ActLower.gauss_relu6_sq ((N ^ ξ) ^ 2).toNNReal
+  rw [Real.coe_toNNReal _ hw0] at h1 h2
+  constructor <;> nlinarith
+
+/-! ### act_hardswish_lower -/
+
+theorem act_hardswish_lower_identity_holds : act_hardswish_lower_identity := fun v => by
+  obtain ⟨h1, h2⟩ := ActLower.gauss_hardswish_sq v
+  constructor <;> linarith
+
+theorem act_hardswish_lower_scaling_holds : act_hardswish_lower_scaling := by
+  intro N ξ hN
+  rw [one_mul]
+  have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
+  obtain ⟨h1, h2⟩ := ActLower.gauss_hardswish_sq ((N ^ ξ) ^ 2).toNNReal
   rw [Real.coe_toNNReal _ hw0] at h1 h2
   constructor <;> linarith
 

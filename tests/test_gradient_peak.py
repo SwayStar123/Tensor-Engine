@@ -13,12 +13,12 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize, rules
-from tensor_engine.assumptions import GradientScale, Stated
+from tensor_engine.assumptions import TRAINING_GRADIENT_LR, GradientScale, Stated
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.tp.finite import finite_trace
 
-from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.model_zoo.models import deep_transformer, mlp
 
 GAUGE = PRESETS["mup"].gauge
 
@@ -59,6 +59,33 @@ def test_the_training_gradient_sizes_sgd_where_it_is_the_larger():
 def test_normalised_steps_do_not_read_the_init_gradient(optimizer):
     d = derive_for(normalised_projection(), optimizer)
     assert all(r.grad_init is None for r in d.params.values())
+
+
+def gated_mix() -> Graph:
+    """tokens -> W_gate (to a fixed n) -> sigmoid -> mix over n with a dense input v (n, m ~ width) -> W_out."""
+    g = Graph()
+    vocab, n, m = g.dim("vocab"), g.dim("n"), g.dim("m", width=1)
+    gate = g.act(g.linear(g.input("tokens", vocab), n, "W_gate"), "sigmoid")
+    g.loss(g.linear(g.mix(gate, g.input("v", (n, m), "dense"), n, "mix"), vocab, "W_out"))
+    return g
+
+
+def test_an_sgd_lr_above_the_init_gradient_states_the_training_reading():
+    """W_gate's gradient sums sigma' g_r v_ir over the width m, with g = W_out^T dL independent of v at init: CLT there
+    (m^-1/2 times the training sum, aligned: LLN). SGD's lr is sized from the larger training gradient, so its rule rests
+    on the training reading; W_out (gradient the same at both scales), a normaliser's W_r (init gradient the larger,
+    which sizes it), the plain MLP and Adam's normalised step do not."""
+    d = derive_for(gated_mix(), SGD)
+    gate = d.params["W_gate"]
+    # the derived CLT / LLN gap: the init-scale sum is m^-1/2 below the aligned one, so training exceeds init
+    assert width(gate.grad) - width(gate.grad_init) == 0.5 and not gate.grad.le(gate.grad_init)
+    sgd = parameterize(d, SGD, GAUGE)
+    assert TRAINING_GRADIENT_LR in sgd["W_gate"].assumes and TRAINING_GRADIENT_LR not in sgd["W_out"].assumes
+    assert TRAINING_GRADIENT_LR not in parameterize(derive_for(normalised_projection(), SGD), SGD, GAUGE)["W_r"].assumes
+    plain, adam = derive_for(mlp(), SGD), derive_for(gated_mix(), ADAM)
+    for derivation, optimizer in ((plain, SGD), (adam, ADAM)):
+        assert not any(TRAINING_GRADIENT_LR in rule.assumes
+                       for rule in parameterize(derivation, optimizer, GAUGE).values())
 
 
 def test_a_falling_step_is_sized_by_the_training_gradient():
