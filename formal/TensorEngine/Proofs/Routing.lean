@@ -579,6 +579,112 @@ theorem route_weights_split_scaling_holds : route_weights_split_scaling := by
   rw [mul_add, ← Real.rpow_sub hN, ← Real.rpow_add hN, ← Real.rpow_add hN]
   congr 1 <;> congr 1 <;> ring
 
+/-! ### route_flip -/
+
+namespace RoutingProofs.Flip
+
+/-- Lemma 4 up to its factor 2: the normalised positive-weight averages over `B` and `A`, `B`'s total at least `A`'s,
+    differ by at most twice the diameter times the weight `B` puts outside `A`. -/
+lemma jump_bound {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] {n : ℕ} (A B : Finset (Fin n))
+    (s : Fin n → ℝ) (F : Fin n → E) (D : ℝ) (hs : ∀ e, 0 < s e) (hA : A.Nonempty)
+    (hAB : ∑ e ∈ A, s e ≤ ∑ e ∈ B, s e) (hD : ∀ a b, ‖F a - F b‖ ≤ D) :
+    ‖(∑ e ∈ B, (s e / ∑ j ∈ B, s j) • F e) - ∑ e ∈ A, (s e / ∑ j ∈ A, s j) • F e‖
+      ≤ 2 * D * ∑ e ∈ B \ A, s e / ∑ j ∈ B, s j := by
+  set ZA := ∑ j ∈ A, s j
+  set ZB := ∑ j ∈ B, s j
+  have hZA : 0 < ZA := Finset.sum_pos (fun e _ => hs e) hA
+  have hZB : 0 < ZB := lt_of_lt_of_le hZA hAB
+  obtain ⟨e₀, he₀⟩ := hA
+  have hD0 : 0 ≤ D := by simpa using hD e₀ e₀
+  set c : Fin n → ℝ := fun e => (if e ∈ B then s e / ZB else 0) - (if e ∈ A then s e / ZA else 0) with hc
+  have hsum : ∀ (T : Finset (Fin n)) (Z : ℝ) (f : Fin n → E),
+      ∑ e ∈ T, (s e / Z) • f e = ∑ e, (if e ∈ T then s e / Z else 0) • f e := fun T Z f => by
+    simp only [ite_smul, zero_smul]
+    rw [Finset.sum_ite_mem, Finset.univ_inter]
+  have hmass : ∀ (T : Finset (Fin n)) (Z : ℝ), Z = ∑ j ∈ T, s j → 0 < Z →
+      ∑ e, (if e ∈ T then s e / Z else 0) = 1 := fun T Z hZ hpos => by
+    rw [Finset.sum_ite_mem, Finset.univ_inter, ← Finset.sum_div, ← hZ, div_self hpos.ne']
+  have hc0 : ∑ e, c e = 0 := by
+    simp only [hc, Finset.sum_sub_distrib, hmass B ZB rfl hZB, hmass A ZA rfl hZA, sub_self]
+  have hdiff : (∑ e ∈ B, (s e / ZB) • F e) - ∑ e ∈ A, (s e / ZA) • F e = ∑ e, c e • (F e - F e₀) := by
+    have h0 : ∑ e, c e • F e₀ = 0 := by rw [← Finset.sum_smul, hc0, zero_smul]
+    rw [hsum B ZB F, hsum A ZA F]
+    simp only [smul_sub, Finset.sum_sub_distrib, h0, sub_zero]
+    rw [← Finset.sum_sub_distrib]
+    simp only [hc, sub_smul]
+  -- the positive part of c lives on B \ A
+  have hpos : ∀ e, max (c e) 0 ≤ if e ∈ B \ A then s e / ZB else 0 := by
+    intro e
+    have hse := hs e
+    by_cases hB : e ∈ B <;> by_cases hAe : e ∈ A <;> simp only [hc, hB, hAe, ite_true, ite_false, Finset.mem_sdiff,
+      not_true, not_false_eq_true, and_true, and_false]
+    · have : s e / ZB ≤ s e / ZA := div_le_div_of_nonneg_left hse.le hZA hAB
+      exact max_le (by linarith) le_rfl
+    · simpa using (div_pos hse hZB).le
+    · exact max_le (by linarith [div_pos hse hZA]) le_rfl
+    · simp
+  have habs : ∑ e, |c e| = 2 * ∑ e, max (c e) 0 := by
+    have : ∀ x : ℝ, |x| = 2 * max x 0 - x := fun x => by
+      rcases le_total 0 x with h | h
+      · rw [abs_of_nonneg h, max_eq_left h]; ring
+      · rw [abs_of_nonpos h, max_eq_right h]; ring
+    simp only [this, Finset.sum_sub_distrib, ← Finset.mul_sum, hc0, sub_zero]
+  rw [hdiff]
+  calc ‖∑ e, c e • (F e - F e₀)‖ ≤ ∑ e, ‖c e • (F e - F e₀)‖ := norm_sum_le _ _
+    _ ≤ ∑ e, |c e| * D := Finset.sum_le_sum fun e _ => by
+        rw [norm_smul, Real.norm_eq_abs]; exact mul_le_mul_of_nonneg_left (hD e e₀) (abs_nonneg _)
+    _ = D * (2 * ∑ e, max (c e) 0) := by rw [← Finset.sum_mul, habs, mul_comm]
+    _ ≤ D * (2 * ∑ e ∈ B \ A, s e / ZB) := by
+        refine mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left ?_ (by norm_num)) hD0
+        calc ∑ e, max (c e) 0 ≤ ∑ e, (if e ∈ B \ A then s e / ZB else 0) := Finset.sum_le_sum fun e _ => hpos e
+          _ = ∑ e ∈ B \ A, s e / ZB := by rw [Finset.sum_ite_mem, Finset.univ_inter]
+    _ = 2 * D * ∑ e ∈ B \ A, s e / ZB := by ring
+
+/-- The entering weight is at most 1, and 0 when the selection is kept. -/
+lemma entering_le {n : ℕ} (A B : Finset (Fin n)) (s : Fin n → ℝ) (hs : ∀ e, 0 < s e) (hA : A.Nonempty)
+    (hAB : ∑ e ∈ A, s e ≤ ∑ e ∈ B, s e) :
+    ∑ e ∈ B \ A, s e / ∑ j ∈ B, s j ≤ if A = B then 0 else 1 := by
+  have hZB : 0 < ∑ j ∈ B, s j := lt_of_lt_of_le (Finset.sum_pos (fun e _ => hs e) hA) hAB
+  split_ifs with h
+  · simp [h]
+  · calc ∑ e ∈ B \ A, s e / ∑ j ∈ B, s j ≤ ∑ e ∈ B, s e / ∑ j ∈ B, s j :=
+          Finset.sum_le_sum_of_subset_of_nonneg Finset.sdiff_subset fun e _ _ => (div_pos (hs e) hZB).le
+      _ = 1 := by rw [← Finset.sum_div, div_self hZB.ne']
+
+/-- Lemma 3: a step smaller than half the margin keeps every selected score above every unselected one. -/
+lemma kept {n : ℕ} (A : Finset (Fin n)) (s u : Fin n → ℝ) (G r : ℝ) (hG : ∀ i ∈ A, ∀ j ∉ A, G ≤ s i - s j)
+    (hu : ∀ e, |u e| ≤ r) (hr : 2 * r < G) : ∀ i ∈ A, ∀ j ∉ A, s j + u j < s i + u i := by
+  intro i hi j hj
+  have h := hG i hi j hj
+  linarith [(abs_le.mp (hu i)).1, (abs_le.mp (hu j)).2]
+
+end RoutingProofs.Flip
+
+theorem route_flip_identity_holds : route_flip_identity := by
+  refine ⟨fun n A B s F D hs hA hAB hD => ⟨RoutingProofs.Flip.jump_bound A B s F D hs hA hAB hD,
+      RoutingProofs.Flip.entering_le A B s hs hA hAB⟩, fun _ => RoutingProofs.Flip.kept, ?_, ?_⟩
+  · intro Ω _ μ n A s u G r hG
+    refine (measure_mono fun ω hω => ?_).trans (measure_union_le _ _)
+    obtain ⟨i, hi, j, hj, hle⟩ := hω
+    by_contra hcon
+    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le, not_exists, not_lt] at hcon
+    have := RoutingProofs.Flip.kept (A ω) (s ω) (u ω) (G ω) r (hG ω) hcon.2 hcon.1 i hi j hj
+    linarith
+  · intro Ω _ _ Q S lo hi hS hQ h0 hb
+    have heq : ∫ ω, Q ω = ∫ ω in S, Q ω := (setIntegral_eq_integral_of_forall_compl_eq_zero h0).symm
+    have hconst : ∀ c : ℝ, ∫ _ in S, c = c * (volume S).toReal := fun c => by
+      rw [setIntegral_const, smul_eq_mul, mul_comm, Measure.real]
+    refine ⟨heq, ?_, ?_⟩
+    · rw [heq, ← hconst]
+      exact setIntegral_mono_on (integrable_const lo).integrableOn hQ.integrableOn hS fun ω hω => (hb ω hω).1
+    · rw [heq, ← hconst]
+      exact setIntegral_mono_on hQ.integrableOn (integrable_const hi).integrableOn hS fun ω hω => (hb ω hω).2
+
+theorem route_flip_scaling_holds : route_flip_scaling := by
+  intro N j x hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1; ring
+
 /-! ### sparse_rms -/
 
 theorem sparse_rms_identity_holds : sparse_rms_identity := by

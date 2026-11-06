@@ -16,6 +16,8 @@ namespace TensorEngine
 #print axioms route_weight_change_scaling_holds
 #print axioms route_weights_split_identity_holds
 #print axioms route_weights_split_scaling_holds
+#print axioms route_flip_identity_holds
+#print axioms route_flip_scaling_holds
 #print axioms sparse_rms_identity_holds
 #print axioms sparse_rms_scaling_holds
 #print axioms sparse_aligned_sum_identity_holds

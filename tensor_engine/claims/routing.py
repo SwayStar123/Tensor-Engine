@@ -17,7 +17,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 `Real.log (1 + Real.exp z)`)."""
 from __future__ import annotations
 
-from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT
+from ..assumptions import ALIGNED_MEMBERS, ROUTE_MARGIN, ROUTER_OWN_DESCENT
 from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Routing"
@@ -182,6 +182,54 @@ ROUTE_WEIGHTS_SPLIT = Claim(
 """,
 )
 
+ROUTE_FLIP = Claim(
+    name="route_flip",
+    used_by=("the route primitive's change: the part a re-selection adds over a step (the flip term), beside the "
+             "change at the selection held"),
+    statement=("A step moves the scores s to s' = s + u and the members' outputs F to F'; A, B are the selections "
+               "before and after. Exactly dy = H + J with H = R_A(s', F') - R_A(s, F) (selection held) and "
+               "J = R_B(s', F') - R_A(s', F') (p22 Lemma 1). For positive scores with weights s_e / sum_{A} s, B "
+               "selected at s' (sum_A s' <= sum_B s') and members within D of each other: |J| <= 2 D sum_{B \\ A} "
+               "s'_e / sum_B s' <= 2 D 1[A != B] (Lemma 4 up to its factor 2): J = 0 unless the selection changes, "
+               "and it is at most the entering members' weight times the members' diameter. A re-selection needs a "
+               "selected member and an unselected one whose order the step reverses, so with margin G (every "
+               "selected score at least G above every unselected one) and |u_e| <= r for all e, 2 r < G keeps the "
+               "selection (Lemma 3); hence P(flip) <= P(G <= 2 r) + P(max_e |u_e| > r). For a quantity Q vanishing "
+               "off the flip event S (|J|^2 per position), E Q = E[Q 1_S], and lo <= Q <= hi on S gives "
+               "lo P(S) <= E Q <= hi P(S): the flip RMS is sqrt(P(flip)) times the jump's (Theorem 6). Exponent "
+               "reading: the jump is the routed sum over the members that swap (the routed output's own scale "
+               "N^jump when all k do, `route_forward`), the excess min(0, step - gap) the log of the fraction "
+               "of the selection a step of scale N^step re-selects at a margin of scale N^gap, read as "
+               "min(1, r / sigma) under the route margin (stated: a linear modulus, beta = 1): jump + excess / 2. "
+               "The margin's law, the crossing and the members' contrast are not part of the Lean statement."),
+    terms=((("jump", F(1)), ("excess", F(1, 2))),),
+    regime=ROUTE_MARGIN,
+    lean_identity="""(
+∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (n : ℕ) (A B : Finset (Fin n)) (s : Fin n → ℝ)
+    (F : Fin n → E) (D : ℝ),
+  (∀ e, 0 < s e) → A.Nonempty → ∑ e ∈ A, s e ≤ ∑ e ∈ B, s e → (∀ a b, ‖F a - F b‖ ≤ D) →
+  ‖(∑ e ∈ B, (s e / ∑ j ∈ B, s j) • F e) - ∑ e ∈ A, (s e / ∑ j ∈ A, s j) • F e‖
+      ≤ 2 * D * ∑ e ∈ B \\ A, s e / ∑ j ∈ B, s j ∧
+    ∑ e ∈ B \\ A, s e / ∑ j ∈ B, s j ≤ if A = B then 0 else 1) ∧
+(∀ (n : ℕ) (A : Finset (Fin n)) (s u : Fin n → ℝ) (G r : ℝ),
+  (∀ i ∈ A, ∀ j ∉ A, G ≤ s i - s j) → (∀ e, |u e| ≤ r) → 2 * r < G →
+  ∀ i ∈ A, ∀ j ∉ A, s j + u j < s i + u i) ∧
+(∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (n : ℕ) (A : Ω → Finset (Fin n)) (s u : Ω → Fin n → ℝ)
+    (G : Ω → ℝ) (r : ℝ),
+  (∀ ω, ∀ i ∈ A ω, ∀ j ∉ A ω, G ω ≤ s ω i - s ω j) →
+  μ {ω | ∃ i ∈ A ω, ∃ j ∉ A ω, s ω i + u ω i ≤ s ω j + u ω j}
+    ≤ μ {ω | G ω ≤ 2 * r} + μ {ω | ∃ e, r < |u ω e|}) ∧
+(""" + PROBABILITY + """
+  (Q : Ω → ℝ) (S : Set Ω) (lo hi : ℝ),
+  MeasurableSet S → Integrable Q → (∀ ω ∉ S, Q ω = 0) → (∀ ω ∈ S, lo ≤ Q ω ∧ Q ω ≤ hi) →
+  ∫ ω, Q ω = ∫ ω in S, Q ω ∧
+    lo * (volume S).toReal ≤ ∫ ω, Q ω ∧ ∫ ω, Q ω ≤ hi * (volume S).toReal)
+""",
+    lean_scaling="""
+∀ (N j x : ℝ), 0 < N → (N ^ j) ^ 2 * N ^ x = (N ^ ({c0_jump} * j + {c0_excess} * x)) ^ 2
+""",
+)
+
 SPARSE_RMS = Claim(
     name="sparse_rms",
     used_by=("the route primitive's backward to the scores (nonzero for the k selected of the N members) and the "
@@ -333,8 +381,8 @@ ACT_SOFTPLUS_BACKWARD = Claim(
 """,
 )
 
-CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT, SPARSE_RMS,
-          SPARSE_ALIGNED_SUM, ROUTED_EFFECTIVE_POSITIONS,
+CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT, ROUTE_FLIP,
+          SPARSE_RMS, SPARSE_ALIGNED_SUM, ROUTED_EFFECTIVE_POSITIONS,
           ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, ACT_SOFTPLUS_BACKWARD)
 
 # further Lean theorems whose axioms the tests check
@@ -355,6 +403,8 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
 _TIES = "upper_only: product terms of a change can cancel (ties)"
 _OWN = "exact: given uncorrelated members' own changes"
+_FLIP = ("upper_only: a re-selection's part, attained only under the route's crossing and expert-contrast hypotheses "
+         "(stated: `route crossing`, `expert contrast`); a measured pass holds the selection (`validate.HeldSelection`)")
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----
     **{("act", "forward", "act_softplus_forward", 0, f"{fn}: 1"): "lower: act_softplus_forward"
@@ -388,6 +438,12 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     **{("route", "delta", "route_forward", 0, role): _TIES for role in ("dx0+factor-x0+x1", "dx0+factor+x1")},
     **{("route", "delta", "equicorrelated_sum", 1, role): _TIES
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+    # a re-selection (operand 2: the ranking tensor): unsaturated, saturated at the routed sum (its jump, read through
+    # route_forward), and the held terms that share a graph part with it
+    **{("route", "delta", "route_flip", 0, role): _FLIP
+       for role in ("1/2*dx2+factor+x0+x1-1/2*x2", "1/2*dx2+factor+x1-1/2*x2", "factor+x0+x1", "factor+x1",
+                    "dx0+factor+x1", "dx0+factor-x0+x1", "dx1+factor", "dx1+factor+x0")},
+    **{("route", "delta", "route_forward", 0, role): _FLIP for role in ("factor+x0+x1", "factor+x1")},
     # unnormalised weights (the score itself): the same terms without the normaliser's -x0
     ("route", "backward", "route_backward_values", 0, "in1: factor+g+x0"): "exact",
     ("route", "backward", "equicorrelated_sum", 0, "in0: factor+g+gain+x1"):

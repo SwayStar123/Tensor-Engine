@@ -38,7 +38,7 @@ from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTI
                      PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
-from .graph import Op
+from .graph import Op, Tensor
 
 
 class Channel(Choice):
@@ -465,6 +465,23 @@ class _Emitted:
         return getattr(self._ctx, name)
 
 
+def ranking_tensor(t: Tensor) -> Tensor:
+    """Where the per-position order of ``t``'s entries along its last dim is formed: back through every map that keeps
+    that order (`Primitive.order_preserving`) to the first tensor not produced by one."""
+    while t.producer is not None and primitives.of(t.producer).order_preserving(t.producer, t.dims[-1]):
+        t = t.producer.inputs[0]
+    return t
+
+
+def operands(op: Op) -> tuple:
+    """The tensors op's change rule reads (`delta`'s ``xs`` and ``dxs``): its inputs, then for a rule set that ranks an
+    input (`rulelang.RuleSet.ranks`) that input's `ranking_tensor`."""
+    rs = primitives.of(op).rule_set
+    if rs is None or rs.ranks is None:
+        return tuple(op.inputs)
+    return (*op.inputs, ranking_tensor(op.inputs[rs.ranks]))
+
+
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:
     """Terms for the change of op's output, for one change channel (``ctx.channel``) (`Primitive.delta`).
 
@@ -473,7 +490,8 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     init-map ``prop`` and grown-map ``prop_grown`` channels. Below a route the members' changes split by coherence
     across them (`primitives.linear.SPLIT_DELTA`, read by `Route.delta`).
     Parameters are live only in the "shared" call (``p.mu is None`` otherwise).
-    ``dxs[i] is None`` means input i has no change in this channel. A rule sends a term to
+    ``xs`` and ``dxs`` are the `operands`' scales and changes; ``dxs[i] is None``: operand i has no change in this
+    channel. A rule sends a term to
     another channel with ``ctx.emit``.
     """
     return primitives.of(op).delta(op, xs, dxs, p, ctx)

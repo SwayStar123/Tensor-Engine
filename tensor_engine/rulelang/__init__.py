@@ -464,6 +464,9 @@ class RuleSet:
     backward: tuple[Expr, ...] | Each
     param_activation: Expr | None = None
     forward_homogeneity: str | None = None      # the Lean theorem that its forward is covariant under exponent shifts
+    # an input the op ranks along its last dim (a top-k): its delta also reads, after the inputs, the tensor where that
+    # ranking is formed (`rules.operands`)
+    ranks: int | None = None
 
     def __post_init__(self):
         if isinstance(self.backward, Each) and self.backward.first:

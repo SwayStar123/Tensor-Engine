@@ -460,12 +460,14 @@ class _Channels:
 
 
 def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str, list]:
-    """Delta terms of op's output in every channel; parameters are live only in "shared"."""
+    """Delta terms of op's output in every channel, from its operands' (`rules.operands`) scales ``xs`` and changes;
+    parameters are live only in "shared"."""
     ctx.emitted = {c: [] for c in CHANNELS}
     terms = {}
+    operands = rules.operands(op)
     for c in CHANNELS:
         ctx.channel = c
-        terms[c] = rules.delta(op, xs, [change[t][c] for t in op.inputs], live if c == Channel.SHARED else frozen, ctx)
+        terms[c] = rules.delta(op, xs, [change[t][c] for t in operands], live if c == Channel.SHARED else frozen, ctx)
     return {c: [ctx.sound(t) for t in terms[c] + ctx.emitted[c]] for c in CHANNELS}
 
 
@@ -885,7 +887,7 @@ def _attained_change(op, xs, change, live, frozen, partial, update_ok, claims_ok
     scratch.divisors, scratch.minimums = ctx.divisors, dict(ctx.minimums)
     if exact is not None:
         scratch.exact = {t.name: exact[t] for t in op.inputs}
-    inputs = {t: NO_CHANGE if t in partial else change[t] for t in op.inputs}
+    inputs = {t: NO_CHANGE if t in partial else change[t] for t in rules.operands(op)}
     terms = _delta_terms(op, xs, inputs, live.get(name) if update_ok else frozen.get(name), frozen.get(name), scratch)
     if len(scratch.minimums) != len(ctx.minimums):
         return []
@@ -1016,7 +1018,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init")
             ctx.frozen = ctx.used_known = False
             delta_before = len(used)
-            terms = _delta_terms(op, xs, change, live.get(name), frozen.get(name), ctx)
+            operand_xs = [fwd[t] for t in rules.operands(op)]
+            terms = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), ctx)
             ctx.frozen = ctx.used_known
         # The desiderata are lower bounds: none rests on a claim whose bound is not attained (`Claim.unattained`).
         attained = not _unattained_inputs(graph, op, used)
@@ -1075,7 +1078,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 scratch.divisors, scratch.minimums = ctx.divisors, ctx.minimums
                 scratch.deviations = ctx.deviations
                 count = len(ctx.minimums)
-                at_exact = _delta_terms(op, xs, change, live.get(name), frozen.get(name), scratch)
+                at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)
                 assert len(ctx.minimums) == count, "the exact-scale terms introduced a minimum of their own"
         if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
             own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP]
@@ -1101,7 +1104,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             # (without desiderata only the presence of an alternative is read: the upper-bound terms, not the exact ones)
             change_terms_of[out] = [term for c in CHANNELS for term in (terms if at_exact is None else at_exact)[c]]
             attained_terms_of[out] = change_terms_of[out] if whole else _attained_change(
-                op, xs, change, live, frozen, partial - {out}, claims_ok and name not in weak_params, claims_ok, a, known,
+                op, operand_xs, change, live, frozen, partial - {out}, claims_ok and name not in weak_params, claims_ok, a, known,
                 ctx, exact if with_desiderata and None not in exact_inputs else None)
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
                            for c in CHANNELS}
@@ -1117,7 +1120,8 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
             first = len(ctx.rows)
             for c in noisy:
                 ctx.used_known = False
-                noise_terms = _noise_terms(op, [trained[t] for t in op.inputs], [noise[t][c] for t in op.inputs],
+                operands = rules.operands(op)
+                noise_terms = _noise_terms(op, [trained[t] for t in operands], [noise[t][c] for t in operands],
                                            frozen.get(name), ctx, c)
                 ctx.frozen = ctx.used_known     # rows built from the previous solve's scales
                 if _in_stream(op):
@@ -1261,8 +1265,8 @@ def _deviation_var(graph: Graph, op: Op, trained: dict, p, ctx: _LPContext, flow
     if out.name not in flow.derived:
         return trained[out]
     ctx.used_known = False
-    terms = copies.deviation_terms(op, [trained[t] for t in op.inputs],
-                                   [ctx.deviations.get((t, axis)) for t in op.inputs], p,
+    terms = copies.deviation_terms(op, [trained[t] for t in rules.operands(op)],
+                                   [ctx.deviations.get((t, axis)) for t in rules.operands(op)], p,
                                    None if p is None else p.mu, ctx, flow)
     ctx.frozen = ctx.used_known         # rows built from the previous solve's scales (`exact`)
     try:
@@ -4183,11 +4187,13 @@ def path_change(d: Derivation, name: str, path: list[tuple[Op, int]]) -> dict[st
         if not own and id(op) not in through:
             continue
         param = op.param.name if op.param else None
-        inputs = {t: NO_CHANGE for t in op.inputs}
+        # every other source of change off; a ranking read upstream carries the change the path set on it
+        operands = rules.operands(op)
+        inputs = {t: change.get(t, NO_CHANGE) for t in operands[len(op.inputs):]} | {t: NO_CHANGE for t in op.inputs}
         if not own:
             entering = op.inputs[through[id(op)]]
             inputs[entering] = change[entering]
-        terms = _delta_terms(op, [d.trained(t.name) for t in op.inputs], inputs,
+        terms = _delta_terms(op, [d.trained(t.name) for t in operands], inputs,
                              d.scales[name] if own else frozen.get(param), frozen.get(param), ctx)
         change[op.output] = {c: mono_max(terms[c]) for c in CHANNELS}
     if ctx.issues:
@@ -4693,7 +4699,9 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         with claims_used() as used, ctx.rule(op, "delta"):
-            terms = rule_memo.delta_terms(_delta_terms, op, xs, change, scales.get(name), frozen.get(name), ctx)
+            operand_xs = [fwd[t] for t in rules.operands(op)]
+            terms = rule_memo.delta_terms(_delta_terms, op, operand_xs, change, scales.get(name), frozen.get(name),
+                                          ctx)
         claims_ok = not _unattained_inputs(graph, op, used)
         update_ok = name not in ctx.weak_params
         whole = claims_ok and update_ok and not any(t in partial for t in op.inputs)
@@ -4723,10 +4731,10 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             if not whole:       # the rule re-run on the attained contributions (`_attained_change`)
                 attained = NO_CHANGE
                 if claims_ok:
-                    inputs = {t: NO_CHANGE if t in partial else change[t] for t in op.inputs}
+                    inputs = {t: NO_CHANGE if t in partial else change[t] for t in rules.operands(op)}
                     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
                     scratch.deviations = ctx.deviations
-                    again = rule_memo.delta_terms(_delta_terms, op, xs, inputs,
+                    again = rule_memo.delta_terms(_delta_terms, op, operand_xs, inputs,
                                                   scales.get(name) if update_ok else frozen.get(name), frozen.get(name),
                                                   scratch)
                     attained = {c: mono_max(again[c]) for c in CHANNELS}
@@ -4811,7 +4819,8 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
             updated = dict(streams)
             for op in graph.ops:
                 name = op.param.name if op.param else None
-                terms = _noise_terms(op, [trained[t] for t in op.inputs], [noise[t] for t in op.inputs],
+                operands = rules.operands(op)
+                terms = _noise_terms(op, [trained[t] for t in operands], [noise[t] for t in operands],
                                      frozen.get(name), ctx, c)
                 if _in_stream(op):
                     stream = graph.stream_of(op.output).name

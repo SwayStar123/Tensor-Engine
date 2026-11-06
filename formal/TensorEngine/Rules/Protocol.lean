@@ -25,8 +25,10 @@
      eval_regime        xs saturates           -> evaluate Regime with xs[0] as operand and xs[1] as gain
      prune              terms                  -> rules._prune(terms)
      sweep              n_in strict ops        -> solve.evaluate's propagation (`Sweep.lean`): `ops` is the ops'
-                                                  field strings (the keys above plus `in`: input tensor indices
-                                                  `.`-separated or `-`, `stream`: the stream's name or `_`), each
+                                                  field strings (the keys above plus `in`: the operands' tensor
+                                                  indices, `rules.operands`: the inputs, then a further tensor a
+                                                  delta reads, which forward rules never read, `.`-separated or
+                                                  `-`, `stream`: the stream's name or `_`), each
                                                   percent-encoded, `,`-separated (`-`: none); `n_in` graph inputs;
                                                   `strict=1`: fail on a violated `require_le`; `cap`: the
                                                   number of sweeps (solve's `MAX_STREAM_ITERATIONS`, default

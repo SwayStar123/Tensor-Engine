@@ -456,6 +456,12 @@ class Primitive:
         """Inputs whose values this op returns unchanged, for following structural facts upstream."""
         return ()
 
+    def order_preserving(self, op: Op, dim: Dim) -> bool:
+        """Whether, per position, each output entry along ``dim`` is one strictly monotone function of input 0's entry
+        there (the same for every entry), so the order along ``dim`` is input 0's (or its reverse): what a top-k reads
+        (`rules.ranking_tensor`)."""
+        return False
+
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
