@@ -9,6 +9,7 @@ from experiments.tp_engine_check import base_lr
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, limit_reference,
                            rules)
 from tensor_engine.assumptions import BroadcastMean, GradientScale
+from tensor_engine.exponents import ONE
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine.tp.tape import Layout
@@ -648,6 +649,46 @@ def test_orders_read_zero_inits_from_the_derivation():
     d = derive_for(mlp(depth=2, biases=False), ADAM, init={"W_out": "zero"})
     o = orders(d, ADAM, damping=False)
     assert (o.first("update", "W_out"), o.first("update", "W_h1"), o.at("update", "W_h1", 1)) == (1, 2, None)
+
+
+def _bias_after(bias: bool) -> Graph:
+    """x -> W_in -> relu -> W_h1 [-> + zero-init b_h1] -> relu -> W_out, W_h1 summing over a dim growing in width and
+    depth."""
+    g = Graph()
+    d_in, m, h_dim, d_out = g.dim("in"), g.dim("mid", width=1, depth=1), g.dim("hidden", width=1), g.dim("out")
+    h = g.linear(g.act(g.linear(g.input("x", d_in), m, "W_in"), "relu", name="h0"), h_dim, "W_h1")
+    h = g.bias(h, "b_h1") if bias else h
+    g.loss(g.linear(g.act(h, "relu", name="h1"), d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
+def test_step_one_reads_a_zero_bias_on_every_axis(opt):
+    """At step 1 the zero-init bias is zero, so the readout's input is the bias-free graph's (width and depth), and the
+    readout's step-1 gradient falls below its steady one by exactly that."""
+    init = {"W_h1": n(width=-1, depth=-1)}
+    d = derive_for(_bias_after(True), opt, init=init)
+    twin = derive_for(_bias_after(False), opt, init=init)
+    shift = twin.forward["h1"] - d.forward["h1"]
+    assert shift.get("depth") < 0 and shift.get("width") < 0
+    o = orders(d, opt)
+    assert o.at("grad", "W_out", 1) == o.steady["grad"]["W_out"] + shift
+
+
+def test_a_zero_parameter_limit_drops_vanishing_groups_and_refuses_rising_ones():
+    """`onset._vanishing`, zeta -> infinity faster than every axis: a min group with a falling monomial vanishes, a
+    rising monomial leaves its group, and a forward rising alone (a division by the zero parameter) or falling in one
+    zeta while rising in another has no limit."""
+    from tensor_engine.exponents import mono_max, mono_min
+    from tensor_engine.onset import _vanishing
+
+    z, w = {"z"}, {"z", "w"}
+    assert _vanishing(mono_max([n(width=-1), n(z=-1)]), z) == (n(width=-1), ONE)
+    assert _vanishing(mono_min([n(width=1), n(z=1, width=-2)]), z) == (n(width=1), mono_min([n(width=1), n(width=-2)]))
+    assert _vanishing(n(z=-1, width=2), z) == (None, n(width=2))
+    for rising in (n(z=1), n(z=-1, w=1)):
+        with pytest.raises(DerivationError, match="no limit"):
+            _vanishing(rising, w)
 
 
 def test_orders_follow_structural_onset_past_sixteen_steps():

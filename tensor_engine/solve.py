@@ -4204,8 +4204,14 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,
 
 def forward_scales(d: Derivation, scales: dict[str, ParamScales], a: Assumptions) -> dict[str, Mono]:
     """Forward scales by name of ``d``'s graph with its parameters at ``scales`` (a zero-init one read at its grown part,
-    `claims.LINEAR_ZERO_INIT_GROWN`), propagated by the forward rules."""
-    ctx, fwd, _, _ = _sweep(d.graph, scales, a, d.evaluated_factors)
+    `claims.LINEAR_ZERO_INIT_GROWN`), propagated by the forward rules alone (`_propagate`'s forward: an update op's
+    stream read imposes requirements only)."""
+    ctx = _EvalContext(d.graph, a, d.evaluated_factors)
+    fwd = {t: ONE for t in d.graph.tensors.values() if t.producer is None}
+    for op in d.graph.ops:
+        with ctx.rule(op, "forward"):
+            fwd[op.output] = mono_max(rule_memo.forward_terms(rules.forward, op, [fwd[t] for t in op.inputs],
+                                                              scales.get(op.param.name if op.param else None), ctx))
     if ctx.issues:
         raise DerivationError("invalid forward state: " + "; ".join(ctx.issues))
     return {t.name: v for t, v in fwd.items()}
