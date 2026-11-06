@@ -34,7 +34,7 @@ Over one round u ← −a + P b′ + P Q′ᵀ u_prev; P Q′ᵀ is row-stochast
 so osc(u) ≤ 4‖W_0‖_∞ + (1 − m)² osc(u_prev), u_0 = 0 (the initial column step is the first Q′), and osc(u) ≤ 4‖W_0‖_∞/(1 − (1 − m)²) ≤ 4‖W_0‖_∞/m. ∎
 On (F) at ε = 0, |Z| ≤ H: a round reads one post-column state X = M_k, P = rows(X) (entries ≥ 1/(4e^{8H}n) over row
 sums ≤ 2e^{8H}) and Q′ = X itself (≥ 1/(4e^{8H}n)), so m = 1/(8e^{16H}) (`sinkhorn_round_osc_executed`); the exact
-DS scaling has m = e^{−4H}. This m makes 4/m = 32e^{16H}: uniform in K but larger than 4^{r+1} until r ≳ 11.5H + 1.5. Checked (ε = 0): the sup-norm Jacobian of
+DS scaling has m = e^{−4H}. This m makes the Jacobian constant 4 + 8/m = 4 + 256e^{16H}: uniform in K but larger than 4^{r+1} until r ≳ 11.5H. Checked (ε = 0): the sup-norm Jacobian of
 log M is 3.486–3.489 at K = 1, 3.610–3.708 at K = 2, 3.631–3.729 at K = 5, and stable after K = 5 (K = 20, 200 within
 1e-4 relative of K = 5).
 
