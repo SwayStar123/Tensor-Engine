@@ -188,10 +188,10 @@ def test_budget_drops_reach_the_schedule_and_never_touch_sp_or_the_engine_in_a_s
         rows = ht.transfer_summary(runs, P, budget, sweep, ht.sweep_fits(runs, P, budget, sweep), ht.design(runs, P))
         assert rows["transfer"]["engine"]["seeds"] == 3
         assert rows["transfer"]["sp"]["seeds"] == rows["transfer"]["mup"]["seeds"] == len(transfer_seeds)
-        assert rows["tuned"]["sp"]["seeds"] == rows["tuned"]["engine"]["seeds"] == 3
-        assert rows["tuned"]["mup"]["seeds"] == len(mup_seeds)
+        assert rows["tuned"]["sp"]["seeds"] == rows["tuned"]["engine"]["seeds"] == 2         # seeds 2, 3: not the chooser
+        assert (rows["tuned"]["mup"] or {"seeds": 0})["seeds"] == len(mup_seeds) - 1
         claims = rows["claims"]                     # a seed sets the init draw and the batches: same seeds pair
-        assert claims["Engine vs tuned SP"]["seeds"] == [1, 2, 3] and claims["Engine vs tuned SP"]["equivalent"]
+        assert claims["Engine vs tuned SP"]["seeds"] == [2, 3] and claims["Engine vs tuned SP"]["equivalent"]
         dropped = f"not paired: seeds [1, 2, 3] vs {sorted(transfer_seeds)}"
         assert claims["Engine vs SP transfer"]["why"] == (None if len(transfer_seeds) == 3 else dropped)
 
@@ -214,11 +214,11 @@ def test_a_sequential_design_runs_kappas_looks_then_n_seeds_at_every_claim_point
     assert n == verdicts.seed_count(d["delta"], d["spread"]) > 3
     lm = ht.analyze(tmp_path)["sweeps"]["lm"]
     rows = [lm["transfer"]["engine"], lm["transfer"]["sp"], lm["tuned"]["sp"]]
-    assert all(r["seed_ids"] == list(range(1, n + 1)) for r in rows)
-    assert all(c["seeds"] == list(range(1, n + 1)) for c in lm["claims"].values())
+    assert all(r["seed_ids"] == list(range(2, n + 2)) for r in rows)             # n seeds, none of them seed 1
+    assert all(c["seeds"] == list(range(2, n + 2)) for c in lm["claims"].values())
     assert lm["claims"]["Engine vs tuned SP"]["equivalent"] and not lm["claims"]["Engine vs SP transfer"]["equivalent"]
     assert ht.phase_points("transfer", runs, p, ht.read_budget(tmp_path)) == []
-    assert all(s <= n for (arm, *cond), rs in runs.items() for _, s in rs if tuple(cond) != PROXY)
+    assert all(s <= n + 1 for (arm, *cond), rs in runs.items() for _, s in rs if tuple(cond) != PROXY)
 
 
 def test_conditions_are_centred_on_the_nearest_condition_run_so_far_and_wait_for_its_grid():
@@ -834,12 +834,13 @@ def test_analysis_on_a_landscape_with_known_answers(tmp_path, monkeypatch):
     sp_optima = [-9.0, -9.0, -9.5, -10.0]                                          # x 0, -1, 1, 2: flat below
     assert [f["optimum"] for f in wo["arms"]["sp"]["fits"]] == pytest.approx(sp_optima)
     assert wo["arms"]["sp"]["slope"] == pytest.approx(-0.35)
-    assert wo["arms"]["sp"]["bounds"] == pytest.approx(list(verdicts.drift_bounds(wo["x"], sp_optima)))
+    offsets = [o - round(o / 0.5) * 0.5 for o in sp_optima]                        # from each fit's centre grid point
+    assert wo["arms"]["sp"]["bounds"] == pytest.approx(list(verdicts.drift_bounds(wo["x"], sp_optima, offsets)))
     assert wo["arms"]["sp"]["above_proxy"]["slope"] == pytest.approx(-0.5)       # without the below-proxy condition
     assert wo["arms"]["engine"]["above_proxy"]["slope"] == pytest.approx(0.0, abs=1e-9)
     assert wo["arms"]["mup"]["above_proxy"]["bounds"] == pytest.approx([0.0, 0.0], abs=1e-9)
     assert all(a["tolerance"] == TAU for s in summary["sweeps"].values() for a in s["arms"].values())
-    assert wo["engine"]["pass"] and wo["informative"] is bool(verdicts.drift_negative(wo["x"], sp_optima)) is True
+    assert wo["engine"]["pass"] and wo["informative"] is bool(verdicts.drift_negative(wo["x"], sp_optima, offsets)) is True
     assert wo["label"] == "pass" and wo["gate_2_1"]["pass"] and wo["gate_2_1"]["checks"]["sp_drift"] is True
     assert wo["noisy_proxy"] is False and wo["complete"] is True
     lo = summary["sweeps"]["lo"]
@@ -855,7 +856,7 @@ def test_analysis_on_a_landscape_with_known_answers(tmp_path, monkeypatch):
     assert overall["incomplete"] == [] and overall["uninformative_passes"] == []    # noise-free: SP is shown to fall
     assert summary["design"]["delta"] == pytest.approx(DELTA) and summary["design"]["seeds"] is None
     claim = wo["claims"]["Engine vs tuned SP"]
-    assert claim["equivalent"] and claim["delta"] == summary["design"]["delta"] and claim["diffs"] == [0.0] * 3
+    assert claim["equivalent"] and claim["delta"] == summary["design"]["delta"] and claim["diffs"] == [0.0] * 2
     assert summary["proxy"]["noisy_proxy"] is False and summary["proxy"]["sd"]["engine"] == pytest.approx(0.0, abs=1e-9)
     assert summary["engine_tree"] == ht.tree_hash() and summary["budget"]["load_factor"] == pytest.approx(1 / 53)
 
@@ -946,7 +947,7 @@ def test_the_report_carries_every_registered_quantity(tmp_path, monkeypatch):
     wo = summary["sweeps"]["wo"]
     assert set(wo["claims"]) == set(ht.CLAIMS) and set(summary["sweeps"]["lo"]["claims"]) == {
         "Engine vs tuned SP", "Engine vs SP transfer"}
-    assert wo["claims"]["Engine vs tuned SP"]["seeds"] == [1, 2, 3]
+    assert wo["claims"]["Engine vs tuned SP"]["seeds"] == [2, 3]
     assert wo["claims"]["Engine vs muP transfer"]["diffs"] is not None
     assert len(wo["seed_shift"]["engine"]["values"]) == 3 and wo["seed_shift"]["engine"]["min"] == pytest.approx(1.0)
     assert wo["shift"]["engine"] == pytest.approx(1.0) and wo["shift"]["sp"] == pytest.approx(-1.0)
@@ -1056,7 +1057,7 @@ def test_toy_run_resumes_analyzes_and_plots(toy, tmp_path, monkeypatch):
         row = wo["transfer"][arm]
         assert (row is None) == (fits[arm][0].optimum is None)
         assert row is None or row["seeds"] == len(ht.transfer_seeds(budget, arm))
-    assert wo["tuned"]["sp"]["seeds"] == 3 and wo["tuned"]["engine"]["seeds"] == 3
+    assert wo["tuned"]["sp"]["seeds"] == 2 and wo["tuned"]["engine"]["seeds"] == 2
     assert "### wo sweep" in ht.format_summary(summary)
     assert [path.name for path in ht.plot(out) if path.stat().st_size > 0] == ["hdit_loss.png", "hdit_optimum.png"]
 

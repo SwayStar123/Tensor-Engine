@@ -319,7 +319,7 @@ def test_the_transfer_phase_waits_for_the_accepted_seed_count_and_then_runs_n_se
     (out / "ACCEPT_SEEDS").write_text(f"{d['seeds']}\n")
     plan = stage.next_round(out, "unused", PYTHON, 8)
     seeds = {pt.seed for pt in round_points(plan)[0]}
-    assert plan["phase"] == "transfer" and d["seeds"] in seeds and seeds <= set(range(1, d["seeds"] + 1))
+    assert plan["phase"] == "transfer" and d["seeds"] + 1 in seeds and seeds <= set(range(2, d["seeds"] + 2))
 
 
 def test_a_run_that_never_produces_a_file_stops_the_driver_after_max_attempts(tmp_path):

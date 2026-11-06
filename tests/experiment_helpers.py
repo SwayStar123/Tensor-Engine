@@ -88,12 +88,13 @@ def landscape_train(test_shift=0.0, diverge=(), sp_flat_below=False, engine_widt
 
 
 def anchor_noise(train, amount=0.01):
-    """`train` with the Engine's proxy val loss at log2 lr -9 (the landscape's optimum) moved by +amount on seed 2 and
-    -amount on seed 3: they disagree on κ, so its first look cannot stop; the seed means are unchanged."""
+    """`train` with the Engine's proxy val loss at log2 lr -9 (the landscape's optimum) moved by +amount on even seeds
+    and -amount on odd ones from 2: each seed's κ draw is κ ∓ 8·amount, so a look's bound is positive and precise only
+    from the third look (4, 8, 16 seeds) on, and the seed means of the even looks are unchanged."""
     def noisy(p, point, root, rules, factors):
         record = train(p, point, root, rules, factors)
-        if (point.arm, point.cond, point.k * hf.LOG2_STEP) == ("engine", p.proxy, -9.0) and point.seed in (2, 3):
-            record["val"] += amount * (5 - 2 * point.seed)
+        if (point.arm, point.cond, point.k * hf.LOG2_STEP) == ("engine", p.proxy, -9.0) and point.seed >= 2:
+            record["val"] += amount * (-1) ** point.seed
         return record
     return noisy
 

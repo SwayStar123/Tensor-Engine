@@ -140,6 +140,15 @@ def test_per_seed_optima_and_arm_statistics_on_a_drifting_landscape():
     assert fits[0].seed_optima == pytest.approx([optima[0] - 0.1, optima[0], optima[0] + 0.1])
 
 
+def test_each_optimum_is_weighted_by_its_offset_from_its_fits_centre_point():
+    axis, optima, bests = [6.0, 7.0, 8.0, 9.0], [-9.0, -9.2, -8.5, -9.1], [-18, -18, -17, -18]    # offsets 0, -0.2, 0, -0.1
+    stats = h.arm_stats(axis, [h.Fit([], k, o, None, [o] * 3) for k, o in zip(bests, optima)], TAU)
+    offsets = [0.0, -0.2, 0.0, -0.1]
+    assert stats["bounds"] == pytest.approx(list(verdicts.drift_bounds(axis, optima, offsets)))
+    assert stats["bounds"] != pytest.approx(list(verdicts.drift_bounds(axis, optima, [0.0] * 4)))
+    assert stats["fixed"] is verdicts.drift_fixed(axis, optima, offsets, TAU)
+
+
 def test_slope_needs_three_points():
     fits = [h.Fit([], 0, o, None, [o] * 3) for o in (-9.0, -9.5)]
     stats = h.arm_stats([6.0, 7.0], fits, TAU)
@@ -149,7 +158,7 @@ def test_slope_needs_three_points():
 
 
 def stats_for(optima, axis=(6.0, 7.0, 8.0)):
-    return h.arm_stats(list(axis), [h.Fit([], 0, o, None, [o] * 3) for o in optima], TAU)
+    return h.arm_stats(list(axis), [h.Fit([], None if o is None else round(o / h.LOG2_STEP), o, None, [o] * 3) for o in optima], TAU)
 
 
 def test_the_drift_verdicts_pass_fail_at_their_null_and_fire_on_a_mutant():
@@ -246,6 +255,8 @@ def test_claims_report_why_they_are_untested_and_handle_divergence():
     assert h.claim(None, row([1.0] * 3), DELTA) is None
     unpaired = h.claim(row([1.0] * 3), row([1.0], (1,)), DELTA)
     assert unpaired["equivalent"] is None and unpaired["why"] == "not paired: seeds [1, 2, 3] vs [1]"
+    shared = h.claim(row([9.0, 1.0, 1.1]), row([1.0, 1.0], (2, 3)), DELTA)             # only the seeds both rows ran pair
+    assert shared["seeds"] == [2, 3] and shared["diffs"] == pytest.approx([0.0, 0.1]) and shared["why"] is None
     one = h.claim(row([1.0], (1,)), row([1.0], (1,)), DELTA)
     assert one["equivalent"] is None and one["why"] == "not paired: seeds [1] vs [1]"
     no_delta = h.claim(row([1.0, 1.1, 1.2]), row([1.0, 1.1, 1.2]), None)
@@ -294,19 +305,20 @@ def test_an_undetermined_delta_says_why():
 
 def test_sequential_looks_ask_for_seeds_until_the_bound_is_precise():
     ks = [-19, -18, -17]                                     # seed 1's best grid point -18 (-9.0) and neighbours
-    noise = {(-18, 2): 0.01, (-18, 3): -0.01}                 # seeds 2 and 3 disagree at the centre; the rest do not
+    noise = lambda s: 0.005 * (-1) ** s                      # the centre's alternating error: κ = 0.1, each seed's draw κ ± 0.04  # noqa: E731
     def engine(k, s):
-        return bowl(-9.0, curvature=0.05)(k, s) + noise.get((k, s), 0.0)
-    walk = [verdicts.curvature_bound([[engine(k, s) for k in ks] for s in range(2, 2 + n)], verdicts.LOOK_LEVEL)
-            for n in verdicts.LOOKS[:3]]
+        return bowl(-9.0, curvature=0.05)(k, s) + (noise(s) if k == -18 and s > 1 else 0.0)
+    walk = [verdicts.curvature_bound([[engine(k, s) for k in ks] for s in verdicts.look_seeds(look)], verdicts.LOOK_LEVEL)
+            for look in (1, 2, 3)]
     assert walk[0][1] <= 0 < walk[1][1] < verdicts.PRECISION * walk[1][0]    # look 2 is positive but imprecise
     assert walk[2][1] >= verdicts.PRECISION * walk[2][0]                     # look 3 is precise
-    val = {(k, 1): engine(k, 1) for k in range(-21, -14)} | {(k, s): engine(k, s) for k in ks for s in range(2, 6)}
-    sp = {(k, 1): bowl(-9.0)(k, 1) for k in range(-21, -14)} | {(k, s): 1.0 + 0.001 * s for k in ks for s in range(2, 10)}
+    second, third = verdicts.look_seeds(2), verdicts.look_seeds(3)
+    val = {(k, 1): engine(k, 1) for k in range(-21, -14)} | {(k, s): engine(k, s) for k in ks for s in second}
+    sp = {(k, 1): bowl(-9.0)(k, 1) for k in range(-21, -14)} | {(k, s): 1.0 + 0.001 * s for k in ks for s in range(2, 4)}
     pending = h.paired_design(val, sp, -18, P, True)
-    assert pending["delta"] is None and sorted(pending["pending"]) == sorted((k, s) for k in ks for s in range(6, 10))
+    assert pending["delta"] is None and sorted(pending["pending"]) == sorted((k, s) for k in ks for s in third[len(second):])
     assert pending["why"].startswith("the Engine's proxy lacks runs")    # a positive, imprecise bound does not stop
-    val |= {(k, s): engine(k, s) for k in ks for s in range(6, 10)}
+    val |= {(k, s): engine(k, s) for k in ks for s in third}
     done = h.paired_design(val, sp, -18, P, True)
     assert done["delta"] == pytest.approx(verdicts.tolerance(walk[2][1])) and done["pending"] == [] and done["seeds"]
 
@@ -401,15 +413,26 @@ def test_transfer_summary_claim_uses_test_losses_at_the_proxy_lr(engine_offset, 
     assert out["target"] == [128, 8]
     assert out["transfer"]["mup"] == out["transfer"]["sp"]     # mup is not run on the depth sweep
     assert len(out["transfer"]["sp"]["test"]) == 1 and len(out["transfer"]["engine"]["test"]) == 3
-    assert len(out["tuned"]["sp"]["test"]) == 3
+    assert out["tuned"]["sp"]["seed_ids"] == out["tuned"]["engine"]["seed_ids"] == [2, 3]    # not seed 1, whose grid chose it
     seeds = [out["transfer"]["sp"]["seeds"], out["transfer"]["engine"]["seeds"], out["tuned"]["sp"]["seeds"]]
-    assert seeds == [1, 3, 3]
+    assert seeds == [1, 3, 2]
     engine_row = out["transfer"]["engine"]
     assert engine_row["log2_lr"] == -9.0 and engine_row["mean"] == pytest.approx(1.5 + engine_offset)
     assert out["tuned"]["sp"]["mean"] == pytest.approx(1.5)
     claim = out["claims"]["Engine vs tuned SP"]
-    assert claim["equivalent"] is matches and claim["gap"] == pytest.approx(engine_offset) and claim["seeds"] == [1, 2, 3]
+    assert claim["equivalent"] is matches and claim["gap"] == pytest.approx(engine_offset) and claim["seeds"] == [2, 3]
     assert out["claims"]["Engine vs muP transfer"]["why"] == "not paired: seeds [1, 2, 3] vs [1]"
+
+
+def test_a_tuned_point_is_compared_without_the_seed_that_chose_its_grid():
+    runs = {}
+    for depth in (2, 4, 8):
+        fill(runs, ("sp", 128, depth), lambda k, s: bowl(-9.0)(k, s) - 0.3 * (s == 1))    # seed 1 alone sees a lower loss
+        fill(runs, ("engine", 128, depth), bowl(-9.0))
+    out = h.transfer_summary(runs, P, "L", h.sweep_fits(runs, P, "L"), DELTA)
+    tuned, claim = out["tuned"]["sp"], out["claims"]["Engine vs tuned SP"]
+    assert tuned["seed_ids"] == [2, 3] and tuned["mean"] == pytest.approx(1.5)
+    assert claim["gap"] == pytest.approx(0.0) and claim["equivalent"]
 
 
 def test_lr_schedule_warms_up_over_two_percent_then_cosines_to_a_tenth():
@@ -732,8 +755,8 @@ def test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm(model, toy_e
     assert {(r["arm"], r["seed"]) for r in records} >= {(arm, s) for arm in h.ARMS["W"] for s in h.SEEDS}
     summary = h.analyze(tmp_path)[model]
     assert list(summary) == ["W"] and summary["W"]["complete"]
-    assert [r["seeds"] for r in summary["W"]["tuned"].values()] == [3, 3, 3]
-    assert summary["W"]["claims"]["Tuned engine vs tuned muP"]["seeds"] == [1, 2, 3]    # tuned rows always exist
+    assert [r["seeds"] for r in summary["W"]["tuned"].values()] == [2, 2, 2]               # seeds 2, 3: not the chooser
+    assert summary["W"]["claims"]["Tuned engine vs tuned muP"]["seeds"] == [2, 3]
     assert summary["W"]["gate"] is None                                              # two widths: no slope, no gate
     assert all(path.stat().st_size > 0 for path in h.plot(tmp_path))
 
@@ -791,9 +814,9 @@ def test_full_protocol_schedule_gate_and_transfer_on_a_synthetic_landscape(tmp_p
     assert w["transfer"]["sp"]["mean"] == pytest.approx(1.5 + 0.1)             # SP at the proxy lr: one octave off
     assert {r["seed"] for (arm, _, _), rs in runs.items() if arm == "mup" for r in rs.values()} == {1}
     assert len(w["transfer"]["sp"]["test"]) == len(w["transfer"]["mup"]["test"]) == 1
-    assert len(w["transfer"]["engine"]["test"]) == len(w["tuned"]["sp"]["test"]) == 3
+    assert len(w["transfer"]["engine"]["test"]) == 3 and len(w["tuned"]["sp"]["test"]) == 2
     assert summary["L"]["gate"]["pass"] and "sp_drift" not in summary["L"]["gate"]["checks"]
-    assert [w["tuned"][arm]["seeds"] for arm in ("sp", "mup", "engine")] == [3, 1, 3]    # muP is budgeted to one seed
+    assert [w["tuned"][arm] and w["tuned"][arm]["seeds"] for arm in ("sp", "mup", "engine")] == [2, None, 2]    # muP: one seed, the chooser's
     assert w["shift"] == pytest.approx({"sp": -1.0, "mup": 0.0, "engine": 0.0})
     assert w["claims"]["Engine vs muP transfer"]["seeds"] == [[1, 2, 3], [1]]
     assert summary["L"]["tuned"]["mup"] == summary["L"]["tuned"]["sp"] and summary["L"]["shift"]["mup"] is not None
@@ -854,34 +877,36 @@ def test_followup_report_rows_claims_and_shifts_on_a_landscape_with_known_answer
     for table, arms in expect.items():
         for arm, (log2_lr, loss) in arms.items():
             row = w[table][arm]
-            assert (row["log2_lr"], row["seeds"], row["range"]) == (log2_lr, 3, pytest.approx(0.0)), (table, arm)
+            seeds = 3 if table == "transfer" else 2                                   # tuned rows skip seed 1
+            assert (row["log2_lr"], row["seeds"], row["range"]) == (log2_lr, seeds, pytest.approx(0.0)), (table, arm)
             assert row["mean"] == pytest.approx(loss), (table, arm)
     assert w["shift"] == pytest.approx({"sp": -1.0, "mup": 0.0, "engine": 1.0})
     for arm, expected in (("sp", -1.0), ("mup", 0.0), ("engine", 1.0)):
         assert w["seed_shift"][arm]["values"] == pytest.approx([expected] * 3), arm
     claims = w["claims"]
     assert set(claims) == set(h.CLAIMS)
-    assert all(c["seeds"] == [1, 2, 3] and c["delta"] == pytest.approx(DELTA) for c in claims.values())
+    assert all(c["delta"] == pytest.approx(DELTA) for c in claims.values())
+    assert [claims[n]["seeds"] for n in h.CLAIMS] == [[2, 3], [1, 2, 3], [2, 3]]       # a tuned side drops seed 1
     assert [claims[n]["equivalent"] for n in h.CLAIMS] == [False, False, True]          # |gap| < Δ = 0.00625 only last
     assert claims["Engine vs tuned SP"]["gap"] == pytest.approx(0.1)               # transfer 1.6 vs tuned SP 1.5
     assert claims["Engine vs muP transfer"]["gap"] == pytest.approx(0.099)
     assert claims["Tuned engine vs tuned muP"]["gap"] == pytest.approx(-0.001)
     for name, expected in zip(h.CLAIMS, (0.1, 0.099, -0.001)):
-        assert claims[name]["diffs"] == pytest.approx([expected] * 3), name
+        assert claims[name]["diffs"] == pytest.approx([expected] * len(claims[name]["seeds"])), name
     assert w["gate"] is None and h.analyze(tmp_path)["transfers_along_width"] is None
     text = h.format_summary(h.analyze(tmp_path))
     assert "Gate" not in text and "Transfers along width" not in text
     delta = h.fmt(w["design"]["delta"], 4)
     assert (f"Engine vs tuned SP: does not match (gap +0.1, 90% interval [0.1, 0.1], Δ {delta}, "
-            "not worse by Δ: no, seeds [1, 2, 3])") in text
+            "not worse by Δ: no, seeds [2, 3])") in text
     assert (f"Tuned engine vs tuned muP: matches (gap -0.001, 90% interval [-0.001, -0.001], Δ {delta}, "
-            "not worse by Δ: yes, seeds [1, 2, 3])") in text
-    assert "Engine vs tuned SP: seed 1 +0.1000, seed 2 +0.1000, seed 3 +0.1000" in text
-    assert "Tuned engine vs tuned muP: seed 1 -0.0010, seed 2 -0.0010, seed 3 -0.0010" in text
+            "not worse by Δ: yes, seeds [2, 3])") in text
+    assert "Engine vs tuned SP: seed 2 +0.1000, seed 3 +0.1000" in text
+    assert "Tuned engine vs tuned muP: seed 2 -0.0010, seed 3 -0.0010" in text
     assert f"Paired claims (from the proxy): Δ {delta}, paired spread 0.0000, power-rule seeds n/a (no seed count" in text
     assert "sp: -1.00, -1.00, -1.00 (min -1.00, max -1.00)" in text
     assert "Optimum shift, target - proxy (octaves): sp -1.00, mup 0.00, engine 1.00" in text
-    assert "| engine tuned | -8.0 | 3 | 1.5000 |" in text and "| mup tuned | -9.0 | 3 | 1.5010 |" in text
+    assert "| engine tuned | -8.0 | 2 | 1.5000 |" in text and "| mup tuned | -9.0 | 2 | 1.5010 |" in text
 
 
 def test_tuned_row_carries_the_reason_when_its_best_point_is_not_a_bracketed_optimum():
@@ -953,7 +978,7 @@ def test_format_summary_reports_seed_counts(tmp_path, monkeypatch):
     w = summary["llama"]["W"]
     sp_row = rows["sp at proxy lr"]
     assert sp_row[1:3] == ["1", f"{w['transfer']['sp']['mean']:.4f}"]
-    assert rows["engine at proxy lr"][1] == "3" and rows["sp tuned"][1] == "3"
+    assert rows["engine at proxy lr"][1] == "3" and rows["sp tuned"][1] == "2"
     assert "Transfers along width" in text
 
 
@@ -1028,15 +1053,16 @@ def test_paired_differences_are_per_seed_and_need_the_same_seeds():
     runs = paired_runs(FOLLOWUP_P)
     out = h.transfer_summary(runs, FOLLOWUP_P, "W", h.sweep_fits(runs, FOLLOWUP_P, "W"), DELTA)
     claims = out["claims"]
-    assert claims["Engine vs tuned SP"]["seeds"] == [1, 2, 3]
-    assert claims["Engine vs tuned SP"]["diffs"] == pytest.approx([0.01, 0.02, 0.03])
+    assert claims["Engine vs tuned SP"]["seeds"] == [2, 3]                       # tuned rows skip seed 1
+    assert claims["Engine vs tuned SP"]["diffs"] == pytest.approx([0.02, 0.03])
     assert claims["Engine vs muP transfer"]["diffs"] == pytest.approx([0.01, -0.005, 0.03])
-    assert claims["Tuned engine vs tuned muP"]["diffs"] == pytest.approx([0.01, -0.005, 0.03])
+    assert claims["Tuned engine vs tuned muP"]["diffs"] == pytest.approx([-0.005, 0.03])
     runs = paired_runs(P)                                          # default protocol: muP transfers with one seed
     default = h.transfer_summary(runs, P, "W", h.sweep_fits(runs, P, "W"), DELTA)["claims"]
-    assert [default[n]["diffs"] is None for n in h.CLAIMS] == [False, True, True]
-    assert [h.paired_line(n, c) for n, c in default.items()][1:] == [
-        f"{n}: not paired: seeds [1, 2, 3] vs [1]" for n in list(h.CLAIMS)[1:]]
+    assert default["Engine vs tuned SP"]["diffs"] is not None and default["Engine vs muP transfer"]["diffs"] is None
+    assert default["Tuned engine vs tuned muP"] is None                       # muP's one seed is the chooser's: no tuned row
+    assert h.paired_line("Engine vs muP transfer", default["Engine vs muP transfer"]) == (
+        "Engine vs muP transfer: not paired: seeds [1, 2, 3] vs [1]")
     assert h.paired_line("x", claims["Engine vs muP transfer"]) == "x: seed 1 +0.0100, seed 2 -0.0050, seed 3 +0.0300"
 
 
@@ -1074,11 +1100,11 @@ def test_clipping_at_the_target_points_is_listed_per_seed_for_clipped_arms_only(
         for (_, seed), r in rs.items():
             r["clipped_fraction"] = {"sp": 0.1 * seed, "mup": 0.5 + 0.1 * seed, "engine": None}[arm]
     out = h.transfer_summary(runs, FOLLOWUP_P, "W", h.sweep_fits(runs, FOLLOWUP_P, "W"), DELTA)
-    assert out["tuned"]["sp"]["clipped"] == pytest.approx([0.1, 0.2, 0.3])
+    assert out["tuned"]["sp"]["clipped"] == pytest.approx([0.2, 0.3])
     assert out["transfer"]["mup"]["clipped"] == pytest.approx([0.6, 0.7, 0.8])
     assert out["transfer"]["engine"]["clipped"] == [None] * 3
     lines = h._clipping_lines(out)
-    assert "sp tuned (log2 lr -9.0): 0.100, 0.200, 0.300" in lines
+    assert "sp tuned (log2 lr -9.0): 0.200, 0.300" in lines
     assert "mup at proxy lr (log2 lr -9.0): 0.600, 0.700, 0.800" in lines
     assert not any(line.startswith("engine") for line in lines)
 
@@ -1099,7 +1125,7 @@ def test_a_pooled_clipping_section_and_the_summary_carry_the_statistics(tmp_path
     sp_runs = sum(len(rs) for (arm, _, _), rs in runs.items() if arm == "sp")
     assert summary["clipping"] == {"llama": {"sp": {"runs": sp_runs, "median": 0.25, "min": 0.25, "max": 0.25}}}
     text = h.format_summary(summary)
-    assert "sp: 0.250, 0.250 .. 0.250 (" in text and "sp tuned (log2 lr -10.0): 0.250, 0.250, 0.250" in text
+    assert "sp: 0.250, 0.250 .. 0.250 (" in text and "sp tuned (log2 lr -10.0): 0.250, 0.250" in text
     assert "| slope | 90% interval | fixed within ±τ | falls |" in text
 
 
@@ -1264,7 +1290,8 @@ def test_diagnostic_report_reads_the_registered_outcome_beside_the_followup(tmp_
     claims = summary["claims"]
     assert claims["Diagnostic vs engine transfer"]["equivalent"] is vs_engine
     assert claims["Diagnostic vs tuned SP"]["equivalent"] is vs_sp
-    assert claims["Diagnostic vs tuned SP"]["gap"] == pytest.approx(diag_test - 1.3)
+    assert claims["Diagnostic vs tuned SP"]["seeds"] == [2, 3]                       # tuned SP skips seed 1
+    assert claims["Diagnostic vs tuned SP"]["gap"] == pytest.approx(diag_test + 0.0005 - 1.3)    # the diagnostic's seeds 2, 3
     assert claims["Diagnostic vs engine transfer"]["seeds"] == [1, 2, 3]
     h.main(["analyze", "--diagnostic", "--out", str(out), "--compare", str(compare)])
     text = capsys.readouterr().out

@@ -280,16 +280,17 @@ def ls_slope(xs, ys) -> float | None:
 
 def arm_stats(axis: list[float], fits: list[Fit], tolerance: float) -> dict:
     """Drift slope of one arm's determined optima over a sweep (axis in doublings), its two one-sided (1 - LEVEL)
-    bounds and the calibrated drift tests at tolerance τ: fixed within ±τ (TOST), falling, past ±τ (one-sided); with
-    fewer than MIN_SLOPE_POINTS optima no test passes."""
-    pairs = [(a, f.optimum) for a, f in zip(axis, fits) if f.optimum is not None]
-    xs, ys = [a for a, _ in pairs], [o for _, o in pairs]
+    bounds and the calibrated drift tests at tolerance τ: fixed within ±τ (TOST), falling, past ±τ (one-sided); each
+    optimum is weighted by its offset from its parabola's centre point; with fewer than MIN_SLOPE_POINTS optima no
+    test passes."""
+    found = [(a, f.optimum, f.optimum - f.best * LOG2_STEP) for a, f in zip(axis, fits) if f.optimum is not None]
+    xs, ys, offsets = ([row[i] for row in found] for i in range(3))
     out = {"fits": fits, "determined": all(f.optimum is not None for f in fits), "slope": ls_slope(xs, ys),
            "tolerance": tolerance, "bounds": None, "fixed": False, "negative": False, "drifts": False}
     if len(xs) >= MIN_SLOPE_POINTS:
-        low, high = verdicts.drift_bounds(xs, ys)
-        out.update(bounds=[low, high], fixed=verdicts.drift_fixed(xs, ys, tolerance),
-                   negative=verdicts.drift_negative(xs, ys), drifts=low > tolerance or high < -tolerance)
+        low, high = verdicts.drift_bounds(xs, ys, offsets)
+        out.update(bounds=[low, high], fixed=verdicts.drift_fixed(xs, ys, offsets, tolerance),
+                   negative=verdicts.drift_negative(xs, ys, offsets), drifts=low > tolerance or high < -tolerance)
     return out
 
 
@@ -372,16 +373,18 @@ def paired_design(engine_val, sp_val, centre: int, p, sequential: bool = False) 
 
 def claim(a: dict | None, b: dict | None, delta: float | None) -> dict | None:
     """Rows a and b (test losses) compared seed against seed (a seed sets both arms' init draw and data order) as one
-    `verdicts.paired` record, plus ``delta`` and the seeds; untested (`why`) when the rows ran other seeds, or fewer than
-    2, or Δ is undetermined."""
+    `verdicts.paired` record, plus ``delta`` and the seeds both rows ran; untested (`why`) when they share fewer than 2,
+    or Δ is undetermined."""
     if not (a and b):
         return None
     out = {"seeds": [a["seed_ids"], b["seed_ids"]], "delta": delta, "diffs": None, "diverged": [], "dropped": [], "finite": [],
            "gap": None, "interval": None, "equivalent": None, "non_inferior": None, "why": None}
-    if a["seed_ids"] != b["seed_ids"] or len(a["seed_ids"]) < 2:
+    common = [s for s in a["seed_ids"] if s in b["seed_ids"]]
+    if len(common) < 2:
         return {**out, "why": f"not paired: seeds {a['seed_ids']} vs {b['seed_ids']}"}
-    record = verdicts.paired(dict(zip(a["seed_ids"], a["test"])), dict(zip(b["seed_ids"], b["test"])), delta)
-    return {**out, **record, "seeds": a["seed_ids"], "why": None if delta is not None else "Δ undetermined"}
+    record = verdicts.paired({s: a["test"][a["seed_ids"].index(s)] for s in common},
+                             {s: b["test"][b["seed_ids"].index(s)] for s in common}, delta)
+    return {**out, **record, "seeds": common, "why": None if delta is not None else "Δ undetermined"}
 
 
 def losses(runs: Runs, arm: str, cond: tuple, field: str = "val") -> dict[tuple, float]:
@@ -913,7 +916,7 @@ def loss_row(runs: Runs, arm: str, cond: tuple, k: int | None, seeds: tuple) -> 
     """Test loss of the given seeds at one point (the range is descriptive; hf_pergroup's registered rules read it);
     None if k is undetermined or a seed has not run."""
     rs = [runs.get((arm, *cond), {}).get((k, s)) for s in seeds]
-    if k is None or None in rs:
+    if k is None or not seeds or None in rs:
         return None
     test = losses(runs, arm, cond, "test")
     values = [test[(k, s)] for s in seeds]
@@ -965,11 +968,12 @@ CLAIMS = {"Engine vs tuned SP": (("transfer", "engine"), ("tuned", "sp")),
 
 def transfer_summary(runs: Runs, p: Protocol, sweep: str, fits: dict[str, list[Fit]], delta: float | None) -> dict:
     """Test loss at the target per arm: transferred (proxy-optimal grid point) and tuned (own seed-averaged best
-    grid point), the optimum shifts and the paired claims between arms at Δ."""
+    grid point, on the seeds after seed 1, whose grid chose it: the winner's curse), the optimum shifts and the paired
+    claims between arms at Δ."""
     cond = target(p, sweep)
     transfer = {arm: clipped_row(runs, arm, cond, k, transfer_seeds(p, arm))
                 for arm, k in transfer_indices(fits).items()}
-    tuned = {arm: tuned_row(runs, arm, cond, f[-1], arm_seeds(p, arm), clipped_row) for arm, f in fits.items()}
+    tuned = {arm: tuned_row(runs, arm, cond, f[-1], arm_seeds(p, arm)[1:], clipped_row) for arm, f in fits.items()}
     shift = {arm: optimum_shift(f) for arm, f in fits.items()}
     seed_shift = {arm: seed_shifts(f) for arm, f in fits.items()}
     if sweep == "L":                           # muP is width-only: on the depth sweep it is SP

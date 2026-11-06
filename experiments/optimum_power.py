@@ -5,7 +5,8 @@ with independent per-run loss noise σ = r·κh² and a per-seed common loss shi
 grid (2-point edge extension), seed 1 on the full grid, the other seeds at seed 1's best point ± 1, seeds averaged,
 `analyze.parabola_optimum`; gate 2.1 through `verdicts.drift_fixed` / `drift_negative` at `analyze.drift_tolerance`.
 Also HDiT's drift test (`hdit_power`): the shipped `hf_transfer` path (grid centring, shifts, extensions, edge ->
-undetermined, `arm_stats`, `engine_verdict`) on synthetic per-condition losses at its sweeps' coordinates and τ = h/(2D).
+undetermined, `arm_stats`, `engine_verdict`) on synthetic per-condition losses at its sweeps' coordinates and τ = h/(2D),
+and the chance that all nine sweeps pass at a fixed optimum.
 Validation of the derived formulas only; nothing here feeds the protocol.
 
     python -m experiments.optimum_power     # ~3 min
@@ -112,6 +113,21 @@ def hdit_power(rng, r, xs, draws=DRAWS):
     return tau, *rates
 
 
+def hdit_report(rng):
+    print(f"HDiT engine verdict through the shipped path, the sweeps' coordinates (3 conditions: 1 df, 4: 2 df), s = 3, "
+          f"offset 1σ, {DRAWS} draws: P(pass) at β = +τ / -τ (size), β = 0 (power), β = 2τ (mutant)")
+    power = {}
+    for xs in sorted({sweep.xs for sweep in SWEEPS.values()}, key=len):
+        for r in (0.25, 0.5, 1.0):
+            tau, up, down, power[len(xs), r], mutant = hdit_power(rng, r, xs)
+            print(f"  x = {xs} τ = {tau:.3f}  r={r:<5} edge {up:.3f}/{down:.3f}  β=0 {power[len(xs), r]:.3f}  β=2τ {mutant:.3f}")
+    print("P(all nine sweeps pass | engine fixed), the sweeps' power rates multiplied (independent draws; the real sweeps "
+          "share the proxy's runs):")
+    for r in (0.25, 0.5, 1.0):
+        total = math.prod(power[len(sweep.xs), r] for sweep in SWEEPS.values())
+        print(f"  r={r:<5} {total:.2g}")
+
+
 def main():
     rng = np.random.default_rng(0)
     print("Vertex SE (octaves), fixed window, s = 3: small-noise formula vs MC robust sd (20000 draws)")
@@ -153,12 +169,7 @@ def main():
         sp = [np.mean([verdicts.drift_negative(axis, o) for o in slopes[beta]]) for beta in (0.0, -0.5)]
         print(f"  r={r:<5} " + "  |  ".join(cells) + f"  |  SP β=0 {sp[0]:.3f}  β=-0.5 {sp[1]:.3f}")
 
-    print(f"HDiT engine verdict through the shipped path, the sweeps' coordinates (3 conditions: 1 df, 4: 2 df), s = 3, "
-          f"offset 1σ, {DRAWS} draws: P(pass) at β = +τ / -τ (size), β = 0 (power), β = 2τ (mutant)")
-    for xs in sorted({sweep.xs for sweep in SWEEPS.values()}, key=len):
-        for r in (0.25, 0.5, 1.0):
-            tau, up, down, power, mutant = hdit_power(rng, r, xs)
-            print(f"  x = {xs} τ = {tau:.3f}  r={r:<5} edge {up:.3f}/{down:.3f}  β=0 {power:.3f}  β=2τ {mutant:.3f}")
+    hdit_report(rng)
 
 
 if __name__ == "__main__":

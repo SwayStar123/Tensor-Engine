@@ -175,7 +175,8 @@ engine coefficients (part of the treatment, not confounds); this asks whether th
   within the larger 3-seed range) are replaced by `experiments/verdicts.py`'s calibrated tests, shared with HDiT. Gate:
   optimum determined and `drift_fixed` within τ = h/(2D) (D = 2 for both sweeps: τ = 0.125 octave per doubling); SP's
   criterion `drift_negative`. Claims: paired by seed (a seed sets init and data order), TOST / non-inferiority at
-  Δ = κ_lcb h²/8 from the proxy's Engine curve, κ from seeds 2-3. The default protocol's one-seed μP rows are unpaired,
-  so their claims are untested. An engine failure that is only unshown reads "unshown", not the registered "engine
+  Δ = κ_lcb h²/8 from the proxy's Engine curve, κ from seeds 2-3. A tuned point's best was chosen with seed 1's grid,
+  so tuned rows (and the claims with one, paired on the seeds both rows ran) use seeds 2, 3, not seed 1. The default
+  protocol's one-seed μP rows are unpaired or, tuned, absent, so their claims are untested. An engine failure that is only unshown reads "unshown", not the registered "engine
   finding" (that reading needs a failure the data show). Reports change with the helpers; the CPU results in findings were judged under the
   range rule.

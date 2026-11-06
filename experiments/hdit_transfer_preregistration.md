@@ -260,7 +260,8 @@ proxy's 53 s.
 - 2026-11-06, after the sweep (task 84): the range rules are replaced by the calibrated tests of
   `experiments/verdicts.py` (release PROTOCOL "Paired verdicts"), and `analyze` now judges these runs by them.
   - Engine verdict: optimum determined everywhere and `drift_fixed` (TOST on the drift slope, residual SE, each side
-    at 0.05) within τ = h/(2D), D the doublings from the proxy to the sweep's target along each grown axis (2 for
+    at 0.05, the line fit weighted by 1/(1 + 12d²/h²), d each optimum's offset from its parabola's centre grid point)
+    within τ = h/(2D), D the doublings from the proxy to the sweep's target along each grown axis (2 for
     every sweep: τ = 0.125). Range, per-seed ranges and slopes, and the noise-limited rule are gone.
   - Informative: SP's `drift_negative`. Gate 2.1's reading: an engine failure that is only unshown (not shown
     fixed, not shown drifting) reads "unshown", no finding; otherwise engine finding if μP passes the engine verdict,
@@ -268,7 +269,9 @@ proxy's 53 s.
   - Claims: paired by seed (a seed sets the init draw and the data generator's key, so same-seed runs see the same
     batches; the init pairing is partial). TOST ("matches") and non-inferiority ("not worse") at Δ = κ_lcb h²/8
     from the proxy's Engine curve at seed 1's best grid point ± 1, κ bounded from seeds 2-3; the power rule's n is
-    reported. With both budget drops (this sweep's), Engine vs SP / μP transfer and tuned Engine vs tuned μP are
-    unpaired and untested.
+    reported. A tuned point's best was chosen with seed 1's grid, so tuned rows and every claim that has one use the
+    seeds after seed 1 (2, 3 here; 2..n+1 sequentially), pairing on the seeds both rows ran; μP's one seed is seed 1,
+    so its tuned row and "Tuned engine vs tuned μP" do not exist. With both budget drops (this sweep's), Engine vs
+    SP / μP transfer is unpaired and untested.
   - The CPU results in `docs/findings_log.md` (2026-11-01) were judged under the range rule. The JUPITER bundle is
     registered with the calibrated tests before any run.

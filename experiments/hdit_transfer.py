@@ -212,10 +212,12 @@ def look_points(runs: Runs, p: Protocol) -> list[Point]:
 
 
 def claim_seeds(p: Protocol, b: Budget, d: dict, table: str, arm: str) -> tuple | None:
-    """A claim point's seeds: sequential, 1..n (the power rule; None while undetermined); else the budget's."""
+    """A claim point's seeds: sequential, 2..n+1 (the power rule; None while undetermined); else the budget's. A tuned
+    point's best was chosen with seed 1's grid, so no claim point uses seed 1 there; sequentially none does at all, so
+    the pairs are the same n seeds."""
     if p.sequential:
-        return None if d["seeds"] is None else tuple(range(1, d["seeds"] + 1))
-    return transfer_seeds(b, arm) if table == "transfer" else arm_seeds(b, arm)
+        return None if d["seeds"] is None else tuple(range(2, d["seeds"] + 2))
+    return transfer_seeds(b, arm) if table == "transfer" else arm_seeds(b, arm)[1:]
 
 
 def claim_indices(fits: dict[str, list[Fit]]) -> dict[str, dict[str, int | None]]:
@@ -571,13 +573,13 @@ def run(p: Protocol, out, root, workers: int = 4) -> None:
 
 def transfer_summary(runs: Runs, p: Protocol, b: Budget, sweep: str, fits: dict[str, list[Fit]], d: dict) -> dict:
     """Test loss at the target per arm: transferred (proxy-optimal grid point) and tuned (own seed-averaged best grid
-    point) at the claims' seeds, the optimum shifts and the paired claims at Δ between arms that ran."""
+    point) at the claims' seeds (`claim_seeds`), the optimum shifts and the paired claims at Δ between arms that ran."""
     cond = target(p, sweep)
 
     def row(table, arm, k, fit):
         seeds = claim_seeds(p, b, d, table, arm)
-        return seeds and (loss_row(runs, arm, cond, k, seeds) if table == "transfer"
-                          else tuned_row(runs, arm, cond, fit, seeds))
+        return (loss_row(runs, arm, cond, k, seeds) if table == "transfer"
+                else tuned_row(runs, arm, cond, fit, seeds)) if seeds else None
 
     transfer = {arm: row("transfer", arm, k, None) for arm, k in transfer_indices(fits).items()}
     tuned = {arm: row("tuned", arm, None, f[-1]) for arm, f in fits.items()}

@@ -26,7 +26,7 @@ change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` call
 | precision | fp32 | fp32 parameters, optimizer states and loss; matmuls in TF32 (`torch.set_float32_matmul_precision("high")`, `Protocol.matmul`); no autocast, no `torch.compile` | the claim is about lr transfer, so no bf16 rounding of updates enters it |
 | device | CPU | `Protocol.device = "cuda"`, one GPU per run | init is drawn on the CPU and moved, so a seed gives the same init as on the CPU path; each (seed, step) batch is drawn on the host and moved, so batches equal the CPU's |
 | budget rule | load-factor drops of muP / baseline seeds | none: `budget.json` records no load factor (`null`) and no drops, every arm runs seeds 1-3 | the drops are a wall-time allowance on a shared CPU box, keyed to its measured seconds; here the cost is the table below |
-| claim seeds | fixed: seeds 1-3 (as the budget gives), κ from seeds 2-3 | κ's sequential looks, then seeds 1..n at every claim point (`Protocol.sequential`) | the power rule; "Verdicts and seeds" |
+| claim seeds | fixed: seeds 1-3 (as the budget gives), κ from seeds 2-3 | κ's sequential looks, then seeds 2..n+1 at every claim point (`Protocol.sequential`) | the power rule; "Verdicts and seeds" |
 | engine depth bases | 1 (= the proxy) | 1; the proxy is at depth 4 | the frontend traces one block per stack; see "The engine at this proxy" |
 | execution | one pool of workers | Slurm array of nodes, 4 slots (one GPU each) per node, each slot runs its runs one after the other | no internet and no shared memory between nodes |
 
@@ -35,7 +35,8 @@ change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` call
 `experiments/verdicts.py`, as in the release PROTOCOL's "Paired verdicts"; h = ½ octave.
 
 - **Engine verdict** per sweep: the optimum is determined at every condition and the drift slope is shown within ±τ
-  by `drift_fixed` (TOST, each side at 0.05, SE from the line fit's residuals). τ = h/(2D), D the doublings from the
+  by `drift_fixed` (TOST, each side at 0.05, a weighted line fit whose weight 1/(1 + 12d²/h²) tracks each vertex's
+  variance, d its offset from its parabola's centre grid point; SE from the weighted residuals). τ = h/(2D), D the doublings from the
   proxy to the sweep's target along each grown axis (2 for every sweep: τ = 0.125 octave per doubling): a drift within
   τ costs at most the grid's own Δ at the target. With 3 or 4 conditions the test has 1 or 2 df (t = 6.31 / 2.92);
   six of the nine sweeps have 3. A failure reads **drifts** (the slope shown past ±τ) or **unshown** (determined, but
@@ -43,20 +44,22 @@ change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` call
   is False on any of them, and its report lists the unshown sweeps apart.
 - **Expected power** (`python -m experiments.optimum_power`, `hdit_power`: the shipped `hf_transfer` path (grid centred
   on the previous condition, shifts, extensions, edge = undetermined, `arm_stats`, `engine_verdict`) on synthetic
-  per-condition losses at the sweeps' coordinates, τ = 0.125, 3 seeds, a per-seed shift of 1σ, 4000 draws; r = σ/(κh²)
-  as in the release PROTOCOL): P(pass) at r = 0.25 / 0.5 / 1, with 3 conditions (1 df) and 4 (2 df):
+  per-condition losses at the sweeps' coordinates, τ = 0.125, 3 seeds, 4000 draws; r = σ/(κh²) as in the release
+  PROTOCOL, σ the shift-free run noise, the per-seed shift sd σ): P(pass) at r = 0.25 / 0.5 / 1, with 3 conditions (1 df)
+  and 4 (2 df):
 
   | | r = 0.25 | r = 0.5 | r = 1 |
   |---|---|---|---|
-  | size, slope +τ / −τ, 3 conditions | 0.057 / 0.053 | 0.044 / 0.044 | 0.021 / 0.024 |
-  | size, slope +τ / −τ, 4 conditions | 0.062 / 0.054 | 0.051 / 0.045 | 0.026 / 0.026 |
-  | power, slope 0, 3 / 4 conditions | 0.28 / 0.75 | 0.09 / 0.20 | 0.02 / 0.04 |
-  | mutant, slope 2τ, 3 / 4 conditions | 0.001 / 0.000 | 0.005 / 0.001 | 0.015 / 0.005 |
+  | size, slope +τ / −τ, 3 conditions | 0.045 / 0.049 | 0.038 / 0.041 | 0.026 / 0.022 |
+  | size, slope +τ / −τ, 4 conditions | 0.056 / 0.052 | 0.050 / 0.052 | 0.032 / 0.027 |
+  | power, slope 0, 3 / 4 conditions | 0.29 / 0.82 | 0.08 / 0.24 | 0.03 / 0.05 |
+  | mutant, slope 2τ, 3 / 4 conditions | 0.001 / 0.000 | 0.010 / 0.001 | 0.011 / 0.005 |
 
-  The null's edge is within about 2 binomial SE (0.007, 4000 draws) of 0.05 or below it, except 0.062 at r = 0.25 with
-  4 conditions; no cause is claimed. At
-  realistic noise most sweeps end unshown, not drifts: the test is calibrated but underpowered here. The decision is
-  the user's (more conditions per sweep, or a pooled SE across sweeps).
+  The size is at or below 0.05 within the binomial SE (0.003-0.004 at 4000 draws; 0.056 is 1.8 SE). P(all nine sweeps
+  pass | engine fixed), the per-sweep power rates multiplied (six sweeps have 3 conditions, three have 4; independent
+  draws, whereas the real sweeps share the proxy's runs): 3e-4 at r = 0.25, 5e-9 at r = 0.5, 1e-13 at r = 1. The
+  overall rule is calibrated but almost never passes at these noise levels, and most single sweeps end unshown, not
+  drifts. The decision is the user's (more conditions per sweep, or a pooled SE across sweeps).
 - **Informative:** SP's slope shown negative (`drift_negative`, 0.05). **Gate 2.1:** the engine verdict and SP
   informative. A drifts or undetermined engine failure reads as an engine finding if μP passes the engine verdict, finite-size
   first if μP's slope is shown past ±τ, else unread; an unshown failure reads unshown (no evidence, not a finding: the
@@ -65,15 +68,18 @@ change log, 2026-11-06). Schedule and analysis are the CPU code (`stage.py` call
   so two arms' same-seed runs see the same batches; their init draws differ in scale, so the pairing is partial.
   "Matches": TOST (`equivalent`); "not worse": non-inferiority (`non_inferior`); both at Δ.
 - **Δ** = κ_lcb h²/8 from the Engine's proxy val curve at seed 1's best grid point ± 1, without seed 1 (the chooser).
-  κ's lower bound is taken at looks 1-6 of 2, 4, 8, 16, 32, 64 seeds besides seed 1 (look 1 = seeds 2-3), each look at
-  0.05 / 6 (Bonferroni), until a bound is positive and within 1/√2 of its estimate or the last is in; Δ uses the largest
+  κ is the mean of the seeds' second differences (a per-seed shift or tilt cancels in each), its lower bound their t
+  interval, taken at looks 1-5 of 4, 8, 16, 32, 64 seeds besides seed 1 (look 1 = seeds 2-5), each look at
+  0.05 / 5 (Bonferroni), until a bound is positive and within 1/√2 of its estimate or the last is in; Δ uses the largest
   positive bound walked (`verdicts.walk`). Seeds 4.. run at those three lrs in the "looks" phase, after the sweeps. No
   positive bound after the last look: Δ undetermined, the claims untested, no transfer phase.
 - **n:** the power rule (`seed_count`: TOST power ≥ 0.95 at a true difference 0) at the spread √2·max(σ̂_Engine,
   σ̂_SP), σ̂ the across-seed sd pooled over the proxy anchor's three lrs (`verdicts.pooled_spread`): SP's seeds 1-3, the
   Engine's every seed walked there (seeds 1..1+s of the last look). Every claim's two points (transfer and tuned
-  rows) run seeds 1..n in the transfer phase. Fits and optima keep seeds 1-3.
-- **Cost:** the budget table counts 2-3 transfer runs per arm and no looks. The looks add at most 186 Engine proxy runs
+  rows) run seeds 2..n+1 in the transfer phase: a tuned point's best was chosen with seed 1's grid and the seed-mean,
+  so seed 1 (whose own loss chose the grid's points) is left out of the claims, as of κ (winner's curse); seeds 2-3
+  also entered the choice (a residual selection, not removed). Fits and optima keep seeds 1-3.
+- **Cost:** the budget table counts 2-3 transfer runs per arm and no looks (the claims' seeds 2..n+1 are the same count). The looks add at most 186 Engine proxy runs
   (15.2 GPU-h at 294 s). n can be large (release PROTOCOL, "Noise floor and power"), so the driver stops before the
   transfer phase until `$HDIT_OUT/ACCEPT_SEEDS` holds n; the stop reason gives n, the runs and their GPU-hours.
 
@@ -204,3 +210,8 @@ directory and the results directory (their `protocol.json` refuses the new proto
   seeds"), replacing the CPU registration's range rules. The CPU results in findings were judged under the range rule;
   this bundle is registered with the calibrated tests before any run. The engine verdict's failures read drifts or
   unshown, and the test's expected power at these sweeps is stated (low at 3 conditions).
+- Before any stage ran (2026-11-06, task 84): the drift fit is weighted by each vertex's offset from its parabola's
+  centre point (equal weights had made the TOST anti-conservative: size 0.062 at r = 0.25, 4 conditions, now 0.056);
+  κ comes from per-seed second differences (df s − 1) at looks of 4, 8, 16, 32, 64 seeds (2 seeds: df 1); tuned
+  claim points and, sequentially, every claim point run seeds 2..n+1, not seed 1. The expected-power table is
+  recalibrated.

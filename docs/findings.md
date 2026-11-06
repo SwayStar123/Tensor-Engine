@@ -30,7 +30,7 @@ init are bounded at the start's trained scale for steps not growing with the gra
 SGD keeps the init), stated to hold above a crossover width: w_base (init / aligned change)^2 from base constants, 135
 at HDiT's check settings, reached only at 512 because the aligned change shrinks below it; above it merge / split fit
 flat but three outer and middle writers grow with width (findings 2026-11-02). HDiT's four-axis CPU transfer passes no gate on a noisy proxy; above
-it the optimum holds along width_outer and drifts like SP's along width_mid (findings 2026-11-01).
+it the optimum holds along width_outer and drifts like SP's along width_mid (findings 2026-11-01; judged by the withdrawn range rule, task 84, not re-judged: the runs are not in the repo).
 
 At a frozen parameter with iid Gaussian innovations, weak force f/s = φ/√K and eps co-scaled with the noise, Adam's
 batch / duration exponents in all three memory classes equal `sde.schedule`'s (Lean, Θ only; explicit bounds for K ≥ φ²:
@@ -364,9 +364,9 @@ before they are relied on.
     agree qualitatively (coarse grids). Along the experts axis the lr does not move (2026-10-06).
 - **LR transfer** (3 seeds):
   - HF Llama and timm ViT on CPU, public API, 400 steps, far below TP5's minimum scale (2026-10-31): the optimum
-    transfers along width and depth (four gates pass, three noise-limited, close to the limits); with no clipping and
-    no 1-D decay the engine is within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds) and trails it
-    on ViT, as μP does.
+    was called transferring along width and depth (four gates pass, three noise-limited, close to the limits) and the
+    engine within tolerance of tuned SP at width 512 on Llama (worse in 3/3 seeds), trailing it on ViT as μP does,
+    both by the withdrawn range rule (task 84); the calibrated tests have not been run on these runs (not in the repo).
   - That ViT gap is per-role base constants carried by the engine's exponents (task 42, 2026-11-01; post hoc, not
     fully), no calibrated exponent; SP's single lr is no ceiling either (Llama, 3/3 seeds). Lead: Llama's norm-gain lr.
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
