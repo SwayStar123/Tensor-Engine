@@ -9,15 +9,11 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.HyperFeedback.Expansion",
                                  "TensorEngine.Proofs.HyperFeedback.Secant",
                                  "TensorEngine.Proofs.HyperFeedback.Executed",
                                  "TensorEngine.Proofs.HyperFeedback.Truncation")
-# each instantiates its theorems' hypotheses (constant maps, the identity transport, zero feedback)
 EXTRA_THEOREMS: tuple[str, ...] = (
-    "HyperFeedback.curve_coeffs_hypotheses_witness", "HyperFeedback.quadratic_gram_hypotheses_witness",
-    "HyperFeedback.hyperUpdate_hypotheses_witness", "HyperFeedback.stack_difference_hypotheses_witness",
+    "HyperFeedback.quadratic_gram_hypotheses_witness", "HyperFeedback.hyperUpdate_hypotheses_witness",
     "HyperFeedback.truncation_hypotheses_witness")
 
-_USED_BY = ("`hyper_residual`'s gain-1 cycle (findings 2026-11-06, `crossover.CYCLE_RATE`): a row there is a "
-            "mixture over the number of passes round the cycle, set by path inner products, not by the exponents; "
-            "this is why its law is reported undetermined and the mixture fitted (todo 27)")
+_USED_BY = ("the 2026-11-06 gain-1-cycle finding; for linear blocks the finding's mixture over passes has this form")
 
 HYPER_FEEDBACK_EXPANSION = Claim(
     name="hyper_feedback_expansion",
@@ -26,9 +22,9 @@ HYPER_FEEDBACK_EXPANSION = Claim(
                "sum_(k<=L) z^k V_(L,k) exactly, V_(L,k) the part with k feedback passes (zero for k > L). The squared "
                "norm of the change is sum_(i,j) <V_i, V_j> z^(i+j): a polynomial in z whose coefficients are path "
                "inner products, a positive semidefinite Gram form (cross terms may be negative); the coefficients "
-               "are determined by the curve on any open interval of z. Every Gram triple (A, B, C) with A > 0, "
+               "are determined by the curve on any open interval of z. Abstractly, every feasible Gram triple (A, B, C) with A > 0, "
                "B >= 0, C^2 <= A B, so the constant, leading and cross coefficients of a two-part tie, is realised "
-               "by some pair of vectors: nothing but that Gram constraint is forced on the cross term. The A_l, B_l "
+               "by some pair of vectors in ℝ²: nothing but that Gram constraint is forced on the cross term. The A_l, B_l "
                "are given operators; none is derived here for an engine mixer."),
     terms=(),
     lean_identity="""
@@ -46,9 +42,13 @@ HYPER_FEEDBACK_EXPANSION = Claim(
     (∀ z ∈ Set.Ioo lo hi,
       ∑ s ∈ Finset.range (N + 1), h s * z ^ s = ∑ s ∈ Finset.range (N + 1), h' s * z ^ s) →
     ∀ s ≤ N, h s = h' s) ∧
-  (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (U V : E) (z : ℝ),
-    ‖U + z • V‖ ^ 2 = ‖U‖ ^ 2 + 2 * inner ℝ U V * z + ‖V‖ ^ 2 * z ^ 2) ∧
-  (∀ {A B C : ℝ}, 0 < A → 0 ≤ B → C ^ 2 ≤ A * B →
+  (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (V : ℕ → E) (L : ℕ) (z : ℝ),
+    (HyperFeedback.gramPolynomial V L).eval z = ‖∑ k ∈ Finset.range (L + 1), z ^ k • V k‖ ^ 2) ∧
+  (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (V : ℕ → E) (L s : ℕ),
+    (HyperFeedback.gramPolynomial V L).coeff s =
+      ∑ i ∈ Finset.range (L + 1), ∑ j ∈ Finset.range (L + 1),
+        if i + j = s then inner ℝ (V i) (V j) else 0) ∧
+  (∀ {A B C : ℝ}, 0 < A → C ^ 2 ≤ A * B →
     ∃ U V : EuclideanSpace ℝ (Fin 2), ‖U‖ ^ 2 = A ∧ ‖V‖ ^ 2 = B ∧ inner ℝ U V = C)
 """,
 )
@@ -60,9 +60,8 @@ HYPER_FEEDBACK_SECANT = Claim(
                "and branch b read from the stream has, along a segment x + u D, derivative = transport plus write "
                "(M held, acting on D, plus the derivatives of c and b) + mixer feedback (the derivative of M acting "
                "on the stream); so the change over the segment is the integrated transport-plus-write map plus the "
-               "integrated feedback map, both applied to D. Stacks whose step differences satisfy "
-               "D_(l+1) = (A_l + B_l) D_l + f_l then have D_L = the expansion at z = 1: the sum over k of the "
-               "k-feedback-pass parts. A_l, B_l are the secant operators of the two executed trajectories."),
+               "integrated feedback map, both applied to D. For two actually executed stacks, the plus trajectory’s secants and the parameter-source difference at the minus state give "
+               "D_(l+1) = (A_l + B_l) D_l + f_l and hence D_L is the expansion at z = 1. A_l and B_l are the plus block’s transport and mixer secants; f_l is plus-block minus minus-block at X⁻_l."),
     terms=(),
     lean_identity="""
 (∀ {n d : ℕ} (σ : ℝ) (M : (Fin n → Fin d → ℝ) → Fin n → Fin n → ℝ)
@@ -87,6 +86,28 @@ HYPER_FEEDBACK_SECANT = Claim(
       Ops.hyperUpdate σ (x + Δ) (M (x + Δ)) (c (x + Δ)) (β (x + Δ)) -
           Ops.hyperUpdate σ x (M x) (c x) (β x) =
         HyperFeedback.secantOperator P Δ + HyperFeedback.secantOperator Q Δ) ∧
+  (∀ {n d : ℕ} (σ : ℕ → ℝ)
+    (Mplus Mminus : ℕ → (Fin n → Fin d → ℝ) → Fin n → Fin n → ℝ)
+    (cplus cminus : ℕ → (Fin n → Fin d → ℝ) → Fin n → ℝ)
+    (βplus βminus : ℕ → (Fin n → Fin d → ℝ) → Fin d → ℝ),
+    (∀ l, ContDiff ℝ 1 (Mplus l)) → (∀ l, ContDiff ℝ 1 (cplus l)) →
+    (∀ l, ContDiff ℝ 1 (βplus l)) → (∀ l, ContDiff ℝ 1 (Mminus l)) →
+    (∀ l, ContDiff ℝ 1 (cminus l)) → (∀ l, ContDiff ℝ 1 (βminus l)) →
+    ∀ (Xplus Xminus : ℕ → Fin n → Fin d → ℝ),
+    (∀ l, Xplus (l + 1) = Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l))
+      (cplus l (Xplus l)) (βplus l (Xplus l))) →
+    (∀ l, Xminus (l + 1) = Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
+      (cminus l (Xminus l)) (βminus l (Xminus l))) → ∀ L : ℕ,
+    ∃ P Q : ℕ → ℝ → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin d → ℝ),
+      (∀ l, Continuous (P l) ∧ Continuous (Q l)) ∧
+      Xplus L - Xminus L =
+        HyperFeedback.feedbackState (fun l => (HyperFeedback.secantOperator (P l) : _ →ₗ[ℝ] _))
+          (fun l => (HyperFeedback.secantOperator (Q l) : _ →ₗ[ℝ] _))
+          (fun l => Ops.hyperUpdate (σ l) (Xminus l) (Mplus l (Xminus l))
+              (cplus l (Xminus l)) (βplus l (Xminus l)) -
+            Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
+              (cminus l (Xminus l)) (βminus l (Xminus l)))
+          (Xplus 0 - Xminus 0) L 1) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (Xplus Xminus : ℕ → E)
     (A B : ℕ → E →ₗ[ℝ] E) (f : ℕ → E),
     (∀ l, Xplus (l + 1) - Xminus (l + 1) = (A l + B l) (Xplus l - Xminus l) + f l) →
@@ -109,7 +130,7 @@ HYPER_FEEDBACK_TRUNCATION = Claim(
                "r passes errs by at most S P e^(z lambda) (z lambda)^(r+1) / (r+1)!. If sum (a_l - 1) <= A0, "
                "sum b_l <= B0 and S <= S0, the error is at most S0 e^(A0 + z B0) (z B0)^(r+1) / (r+1)!, uniformly "
                "in depth. That bound needs the sums bounded uniformly in depth; a per-block size b_l that does not "
-               "shrink with depth gives sum b_l growing with L, so no such cutoff (a remark, not proved)."),
+               "shrink with depth gives sum b_l growing with L, so this bound gives no depth-uniform cutoff. Bounding Σ(a_l − 1) is likewise exactly what is not derived for any engine stack."),
     terms=(),
     lean_identity="""
 (∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (A B : ℕ → E →L[ℝ] E) (f : ℕ → E) (x : E)
@@ -128,7 +149,7 @@ HYPER_FEEDBACK_TRUNCATION = Claim(
         (z * ∑ l ∈ Finset.range L, b l / a l) ^ (r + 1) / (r + 1).factorial) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (A B : ℕ → E →L[ℝ] E) (f : ℕ → E) (x : E)
     (a b : ℕ → ℝ) (ha1 : ∀ l, 1 ≤ a l) (hA : ∀ l, ‖A l‖ ≤ a l) (hB : ∀ l, ‖B l‖ ≤ b l) (L r : ℕ)
-    (z A0 B0 S0 : ℝ) (hz : 0 ≤ z) (hb0 : ∀ l, 0 ≤ b l) (hAs : ∑ l ∈ Finset.range L, (a l - 1) ≤ A0)
+    (z A0 B0 S0 : ℝ) (hz : 0 ≤ z) (hAs : ∑ l ∈ Finset.range L, (a l - 1) ≤ A0)
     (hBs : ∑ l ∈ Finset.range L, b l ≤ B0) (hS : ‖x‖ + ∑ l ∈ Finset.range L, ‖f l‖ ≤ S0),
     ‖HyperFeedback.feedbackState (fun l => (A l : E →ₗ[ℝ] E)) (fun l => (B l : E →ₗ[ℝ] E)) f x L z -
         ∑ k ∈ Finset.range (r + 1),

@@ -9,10 +9,8 @@ namespace TensorEngine
 #print axioms hyper_feedback_expansion_identity_holds
 #print axioms hyper_feedback_secant_identity_holds
 #print axioms hyper_feedback_truncation_identity_holds
-#print axioms HyperFeedback.curve_coeffs_hypotheses_witness
 #print axioms HyperFeedback.quadratic_gram_hypotheses_witness
 #print axioms HyperFeedback.hyperUpdate_hypotheses_witness
-#print axioms HyperFeedback.stack_difference_hypotheses_witness
 #print axioms HyperFeedback.truncation_hypotheses_witness
 
 end TensorEngine

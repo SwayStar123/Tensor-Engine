@@ -1,5 +1,4 @@
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
-import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.Proofs.HyperFeedback.Expansion
 
 open scoped Interval

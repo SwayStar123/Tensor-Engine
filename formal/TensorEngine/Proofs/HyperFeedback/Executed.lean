@@ -3,6 +3,7 @@ import Mathlib.Analysis.Calculus.Deriv.Comp
 import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Prod
 import Mathlib.Analysis.Calculus.ContDiff.Defs
+import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.Proofs.HyperFeedback.Secant
 
 /-!
@@ -161,5 +162,62 @@ theorem hyperUpdate_secant (σ : ℝ) (M : (Fin n → Fin d → ℝ) → Fin n �
       (fderiv ℝ β) (fun X => (hM.differentiable one_ne_zero X).hasFDerivAt)
       (fun X => (hc.differentiable one_ne_zero X).hasFDerivAt)
       (fun X => (hβ.differentiable one_ne_zero X).hasFDerivAt) x Δ t
+
+/-- Two executed stacks differ by the feedback expansion whose source is their parameter mismatch. -/
+theorem executed_stack_feedback (σ : ℕ → ℝ)
+    (Mplus Mminus : ℕ → (Fin n → Fin d → ℝ) → Fin n → Fin n → ℝ)
+    (cplus cminus : ℕ → (Fin n → Fin d → ℝ) → Fin n → ℝ)
+    (βplus βminus : ℕ → (Fin n → Fin d → ℝ) → Fin d → ℝ)
+    (hMplus : ∀ l, ContDiff ℝ 1 (Mplus l)) (hcplus : ∀ l, ContDiff ℝ 1 (cplus l))
+    (hβplus : ∀ l, ContDiff ℝ 1 (βplus l))
+    (_hMminus : ∀ l, ContDiff ℝ 1 (Mminus l)) (_hcminus : ∀ l, ContDiff ℝ 1 (cminus l))
+    (_hβminus : ∀ l, ContDiff ℝ 1 (βminus l))
+    (Xplus Xminus : ℕ → Fin n → Fin d → ℝ)
+    (hplus : ∀ l, Xplus (l + 1) = Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l))
+      (cplus l (Xplus l)) (βplus l (Xplus l)))
+    (hminus : ∀ l, Xminus (l + 1) = Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
+      (cminus l (Xminus l)) (βminus l (Xminus l))) (L : ℕ) :
+    ∃ P Q : ℕ → ℝ → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin d → ℝ),
+      (∀ l, Continuous (P l) ∧ Continuous (Q l)) ∧
+      Xplus L - Xminus L =
+        feedbackState (fun l => (secantOperator (P l) : _ →ₗ[ℝ] _))
+          (fun l => (secantOperator (Q l) : _ →ₗ[ℝ] _))
+          (fun l => Ops.hyperUpdate (σ l) (Xminus l) (Mplus l (Xminus l))
+              (cplus l (Xminus l)) (βplus l (Xminus l)) -
+            Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
+              (cminus l (Xminus l)) (βminus l (Xminus l)))
+          (Xplus 0 - Xminus 0) L 1 := by
+  classical
+  have hsec : ∀ l, ∃ P Q : ℝ → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin d → ℝ),
+      Continuous P ∧ Continuous Q ∧
+      Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l)) (cplus l (Xplus l))
+          (βplus l (Xplus l)) -
+        Ops.hyperUpdate (σ l) (Xminus l) (Mplus l (Xminus l)) (cplus l (Xminus l))
+          (βplus l (Xminus l)) =
+        secantOperator P (Xplus l - Xminus l) + secantOperator Q (Xplus l - Xminus l) := by
+    intro l
+    obtain ⟨P, Q, hP, hQ, _, _, heq⟩ := hyperUpdate_secant (σ l) (Mplus l) (cplus l)
+      (βplus l) (hMplus l) (hcplus l) (hβplus l) (Xminus l) (Xplus l - Xminus l)
+    refine ⟨P, Q, hP, hQ, ?_⟩
+    simpa [sub_add_cancel] using heq
+  choose P Q hP hQ hsec using hsec
+  refine ⟨P, Q, fun l => ⟨hP l, hQ l⟩, ?_⟩
+  apply stack_difference_recurrence
+  intro l
+  rw [hplus, hminus]
+  have hs := hsec l
+  simp only [LinearMap.add_apply]
+  calc
+    _ = (Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l)) (cplus l (Xplus l))
+          (βplus l (Xplus l)) -
+        Ops.hyperUpdate (σ l) (Xminus l) (Mplus l (Xminus l)) (cplus l (Xminus l))
+          (βplus l (Xminus l))) +
+        (Ops.hyperUpdate (σ l) (Xminus l) (Mplus l (Xminus l)) (cplus l (Xminus l))
+          (βplus l (Xminus l)) -
+        Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l)) (cminus l (Xminus l))
+          (βminus l (Xminus l))) := by abel
+    _ = _ := by
+      rw [hs]
+      simp only [ContinuousLinearMap.coe_coe]
 
 end TensorEngine.HyperFeedback

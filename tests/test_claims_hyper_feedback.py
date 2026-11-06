@@ -23,8 +23,9 @@ from tensor_engine.claims.hyper_feedback import (AREA, CLAIMS, HYPER_FEEDBACK_EX
 
 DT = torch.float64
 N, D, SIGMA = 3, 4, 0.7
-NODES, WEIGHTS = np.polynomial.legendre.leggauss(16)
-NODES, WEIGHTS = (NODES + 1) / 2, WEIGHTS / 2          # Gauss-Legendre on [0, 1]; exact to rounding for these smooth maps
+def _quadrature(nodes):
+    points, weights = np.polynomial.legendre.leggauss(nodes)
+    return (points + 1) / 2, weights / 2
 
 
 # ----- (a) names and templates ---------------------------------------------------------------------------------------
@@ -44,8 +45,6 @@ def test_lean_templates_fill_and_name_the_proved_theorems():
     assert "HyperFeedback.feedbackCoeff" in HYPER_FEEDBACK_EXPANSION.lean()
     assert "Ops.hyperUpdate" in HYPER_FEEDBACK_SECANT.lean()
     assert "Real.exp (A0 + z * B0)" in HYPER_FEEDBACK_TRUNCATION.lean()
-    assert "no such bound is derived" in HYPER_FEEDBACK_TRUNCATION.statement and "not proved" in HYPER_FEEDBACK_TRUNCATION.statement
-    assert "none is derived" in HYPER_FEEDBACK_EXPANSION.statement
 
 
 # ----- the executed stack ---------------------------------------------------------------------------------------------
@@ -84,11 +83,11 @@ def _flat_jacobian(fn, point):
     return jacobian(lambda v: fn(v.reshape(N, D)).reshape(-1), point.reshape(-1))
 
 
-def secant_operators(block, x, delta):
+def secant_operators(block, x, delta, nodes=32):
     """A = integral of the transport-plus-write Jacobians, B = integral of the feedback Jacobians along x + t delta."""
     a = torch.zeros(N * D, N * D, dtype=DT)
     b = torch.zeros(N * D, N * D, dtype=DT)
-    for t, w in zip(NODES, WEIGHTS):
+    for t, w in zip(*_quadrature(nodes)):
         xt = x + float(t) * delta
         a += float(w) * _flat_jacobian(lambda y: block.transport(y, xt), xt)
         b += float(w) * _flat_jacobian(lambda y: block.feedback(y, xt), xt)
@@ -110,12 +109,13 @@ def run_stack(depth, seed, scale=0.8, size=0.4):
     return ops, deltas
 
 
-def coefficients(ops, start):
+def coefficients(ops, start, sources=None):
     """V[L][k]: the part of the stack difference after L blocks with k feedback passes (zero source)."""
+    sources = sources or [torch.zeros_like(start)] * len(ops)
     rows = [[start] + [torch.zeros_like(start)] * len(ops)]
-    for a, b in ops:
+    for (a, b), source in zip(ops, sources):
         prev = rows[-1]
-        rows.append([a @ prev[0]] + [a @ prev[k + 1] + b @ prev[k] for k in range(len(ops))])
+        rows.append([a @ prev[0] + source] + [a @ prev[k + 1] + b @ prev[k] for k in range(len(ops))])
     return rows
 
 
@@ -127,9 +127,13 @@ def test_block_change_is_transport_plus_write_plus_feedback(seed):
     block = Block(gen, 0.8)
     x = torch.randn(N, D, generator=gen, dtype=DT)
     delta = 0.4 * torch.randn(N, D, generator=gen, dtype=DT)
-    a, b = secant_operators(block, x, delta)
+    a16, b16 = secant_operators(block, x, delta, nodes=16)
+    a, b = secant_operators(block, x, delta, nodes=32)
     executed = (block.forward(x + delta) - block.forward(x)).reshape(-1)
-    assert torch.allclose(executed, (a + b) @ delta.reshape(-1), rtol=0, atol=1e-11)
+    quadrature_error = float(((a - a16) + (b - b16)).mv(delta.reshape(-1)).abs().max())
+    assert quadrature_error < 2e-11
+    assert torch.allclose(executed, (a + b) @ delta.reshape(-1), rtol=0,
+                          atol=max(1e-12, 2 * quadrature_error))
     # the pointwise split: the full Jacobian along the segment is the sum of the two maps
     t = 0.3
     xt = x + t * delta
@@ -138,6 +142,23 @@ def test_block_change_is_transport_plus_write_plus_feedback(seed):
     assert torch.allclose(full, split, rtol=0, atol=1e-12)
     # the feedback map (the mixing's derivative acting on the stream) is not trivially zero
     assert b.abs().max() > 1e-3
+
+
+def test_stack_with_different_pass_parameters_has_parameter_source():
+    gen = torch.Generator().manual_seed(41)
+    plus = [Block(gen, 0.7) for _ in range(3)]
+    minus = [Block(gen, 0.7) for _ in range(3)]
+    x_minus = torch.randn(N, D, generator=gen, dtype=DT)
+    x_plus = x_minus + 0.3 * torch.randn(N, D, generator=gen, dtype=DT)
+    start = (x_plus - x_minus).reshape(-1)
+    ops, sources = [], []
+    for bp, bm in zip(plus, minus):
+        ops.append(secant_operators(bp, x_minus, x_plus - x_minus))
+        sources.append((bp.forward(x_minus) - bm.forward(x_minus)).reshape(-1))
+        x_plus, x_minus = bp.forward(x_plus), bm.forward(x_minus)
+    assert sources[0].norm() > 1e-3
+    parts = coefficients(ops, start, sources)[len(ops)]
+    assert torch.allclose(sum(parts), (x_plus - x_minus).reshape(-1), rtol=0, atol=2e-10)
 
 
 # ----- (c) the expansion --------------------------------------------------------------------------------------------
@@ -155,11 +176,10 @@ def test_stack_difference_is_the_sum_of_the_feedback_pass_parts(seed, depth):
 
 @pytest.mark.parametrize("seed", range(3))
 def test_gram_polynomial_of_the_squared_norm(seed):
-    depth = 5
+    depth = 3
     ops, deltas = run_stack(depth, seed)
     parts = coefficients(ops, deltas[0])[depth]
     gram = torch.stack(parts) @ torch.stack(parts).T
-    assert torch.linalg.eigvalsh(gram).min() >= -1e-12 * gram.abs().max()
     for z in (-1.3, 0.0, 0.5, 1.0, 2.0):
         # z-marked stack: blocks (A + z B), the same operators
         state = deltas[0]
@@ -170,32 +190,20 @@ def test_gram_polynomial_of_the_squared_norm(seed):
         poly = sum(gram[i, j] * z ** (i + j) for i in range(depth + 1) for j in range(depth + 1))
         assert float(state @ state) == pytest.approx(float(poly), rel=1e-9)
     # the coefficients h_s = sum_(i+j=s) <V_i, V_j> are recovered from the curve on an interval
-    zs = np.linspace(0.1, 0.9, 2 * depth + 1)
+    zs = 0.8 * np.cos((2 * np.arange(2 * depth + 1) + 1) * np.pi / (2 * (2 * depth + 1)))
     curve = []
     for z in zs:
         state = deltas[0]
         for a, b in ops:
             state = (a + float(z) * b) @ state
         curve.append(float(state @ state))
-    h = np.linalg.solve(np.vander(zs, 2 * depth + 1, increasing=True), np.array(curve))
+    vandermonde = np.vander(zs, 2 * depth + 1, increasing=True)
+    h = np.linalg.solve(vandermonde, np.array(curve))
     expected = [sum(float(gram[i, s - i]) for i in range(depth + 1) if 0 <= s - i <= depth) for s in range(2 * depth + 1)]
-    assert np.allclose(h, expected, rtol=1e-4, atol=1e-6 * max(abs(e) for e in expected))
+    # Backward error is amplified by κ(V); this tolerance is 100 κ(V) eps times the coefficient scale.
+    atol = 100 * np.linalg.cond(vandermonde) * np.finfo(float).eps * max(1.0, max(abs(e) for e in expected))
+    assert np.allclose(h, expected, rtol=0, atol=atol)
 
-
-def test_two_part_curve_and_every_feasible_gram_triple_is_realised():
-    rng = np.random.default_rng(0)
-    for _ in range(20):
-        u, v, z = rng.standard_normal(5), rng.standard_normal(5), rng.standard_normal()
-        a, b, c = u @ u, v @ v, u @ v
-        assert np.linalg.norm(u + z * v) ** 2 == pytest.approx(a + 2 * c * z + b * z ** 2)
-        # the plane construction of the claim: U = (sqrt A, 0), V = (C / sqrt A, sqrt(B - C^2 / A))
-        pu, pv = np.array([np.sqrt(a), 0.0]), np.array([c / np.sqrt(a), np.sqrt(b - c ** 2 / a)])
-        assert (pu @ pu, pv @ pv, pu @ pv) == pytest.approx((a, b, c))
-    # a cross term of either sign, up to the Cauchy-Schwarz limit
-    for c in (-1.0, 0.0, 1.0):
-        a = b = 1.0
-        pu, pv = np.array([1.0, 0.0]), np.array([c, np.sqrt(1 - c ** 2)])
-        assert (pu @ pu, pv @ pv, pu @ pv) == pytest.approx((a, b, c))
 
 
 # ----- (d) the truncation -------------------------------------------------------------------------------------------

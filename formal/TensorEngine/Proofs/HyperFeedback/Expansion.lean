@@ -1,6 +1,5 @@
 /- Exact feedback-count expansions and their norm statistics. -/
 import Mathlib.Analysis.InnerProductSpace.PiL2
-import Mathlib.Data.Finset.NatAntidiagonal
 
 open scoped BigOperators InnerProductSpace
 
@@ -112,16 +111,26 @@ theorem norm_sum_sq (V : ℕ → E) (L : ℕ) (z : ℝ) :
   simp [real_inner_smul_left, real_inner_smul_right, pow_add]
   ring
 
-/-- Triangle inequality bounds the change by the norms of its feedback coefficients. -/
-theorem norm_sum_le (V : ℕ → E) (L : ℕ) (z : ℝ) :
-    ‖∑ k ∈ Finset.range (L + 1), z ^ k • V k‖ ≤
-      ∑ k ∈ Finset.range (L + 1), |z| ^ k * ‖V k‖ := by
-  calc
-    _ ≤ ∑ k ∈ Finset.range (L + 1), ‖z ^ k • V k‖ := _root_.norm_sum_le _ _
-    _ = _ := by simp [norm_smul]
+/-- The Gram polynomial packages each antidiagonal of path inner products as one coefficient. -/
+noncomputable def gramPolynomial (V : ℕ → E) (L : ℕ) : Polynomial ℝ :=
+  ∑ i ∈ Finset.range (L + 1), ∑ j ∈ Finset.range (L + 1),
+    Polynomial.monomial (i + j) ⟪V i, V j⟫_ℝ
+
+/-- Evaluating the Gram polynomial gives the squared norm curve. -/
+theorem gramPolynomial_eval (V : ℕ → E) (L : ℕ) (z : ℝ) :
+    (gramPolynomial V L).eval z = ‖∑ k ∈ Finset.range (L + 1), z ^ k • V k‖ ^ 2 := by
+  rw [norm_sum_sq]
+  simp only [gramPolynomial, Polynomial.eval_finsetSum, Polynomial.eval_monomial]
+
+/-- Its degree-`s` coefficient is the sum over the antidiagonal `i + j = s`. -/
+theorem gramPolynomial_coeff (V : ℕ → E) (L s : ℕ) :
+    (gramPolynomial V L).coeff s =
+      ∑ i ∈ Finset.range (L + 1), ∑ j ∈ Finset.range (L + 1),
+        if i + j = s then ⟪V i, V j⟫_ℝ else 0 := by
+  simp [gramPolynomial, Polynomial.coeff_monomial]
 
 /-- A linear feedback curve has the familiar quadratic Gram statistic. -/
-theorem norm_add_smul_sq (U V : E) (z : ℝ) :
+private theorem norm_add_smul_sq (U V : E) (z : ℝ) :
     ‖U + z • V‖ ^ 2 = ‖U‖ ^ 2 + 2 * ⟪U, V⟫_ℝ * z + ‖V‖ ^ 2 * z ^ 2 := by
   rw [← real_inner_self_eq_norm_sq]
   simp only [inner_add_left, inner_add_right, real_inner_smul_left, real_inner_smul_right]
@@ -129,7 +138,7 @@ theorem norm_add_smul_sq (U V : E) (z : ℝ) :
   ring
 
 /-- Every admissible quadratic Gram triple with positive constant term occurs in `ℝ²`. -/
-theorem quadratic_gram_realized {A B C : ℝ} (hA : 0 < A) (_hB : 0 ≤ B) (hC : C ^ 2 ≤ A * B) :
+theorem quadratic_gram_realized {A B C : ℝ} (hA : 0 < A) (hC : C ^ 2 ≤ A * B) :
     ∃ U V : EuclideanSpace ℝ (Fin 2), ‖U‖ ^ 2 = A ∧ ‖V‖ ^ 2 = B ∧ ⟪U, V⟫_ℝ = C := by
   let U : EuclideanSpace ℝ (Fin 2) := WithLp.toLp 2 ![Real.sqrt A, 0]
   let V : EuclideanSpace ℝ (Fin 2) :=

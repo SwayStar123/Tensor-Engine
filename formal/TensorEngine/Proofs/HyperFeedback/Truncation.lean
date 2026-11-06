@@ -9,8 +9,7 @@ With transport bounds `‖A_l‖ ≤ a_l` (`a_l ≥ 1`) and feedback bounds `‖
 `k` feedback passes is at most `S P λ^k / k!` (`S` the input and source sizes, `P = Π a_l`,
 `λ = Σ b_l / a_l` the cumulative feedback gain), so keeping `r` passes errs by at most
 `S P e^{zλ} (zλ)^{r+1}/(r+1)!`. A depth-free cutoff needs `λ` and `Σ (a_l − 1)` bounded uniformly in
-depth; a fixed gate size does not give that (a remark, not proved). The RMS curve's coefficients `h_s` are determined by the
-curve on any open interval of `z`.
+depth; a fixed gate size does not give that (a remark, not proved).
 -/
 
 namespace TensorEngine.HyperFeedback
@@ -278,7 +277,7 @@ theorem feedback_truncation_le (A B : ℕ → E →L[ℝ] E) (f : ℕ → E) (x 
 `S0 e^{A0 + z B0} (z B0)^{r+1}/(r+1)!`, uniformly in depth. -/
 theorem feedback_truncation_uniform (A B : ℕ → E →L[ℝ] E) (f : ℕ → E) (x : E) (a b : ℕ → ℝ)
     (ha1 : ∀ l, 1 ≤ a l) (hA : ∀ l, ‖A l‖ ≤ a l) (hB : ∀ l, ‖B l‖ ≤ b l) (L r : ℕ) (z A0 B0 S0 : ℝ)
-    (hz : 0 ≤ z) (hb0 : ∀ l, 0 ≤ b l) (hAs : ∑ l ∈ range L, (a l - 1) ≤ A0)
+    (hz : 0 ≤ z) (hAs : ∑ l ∈ range L, (a l - 1) ≤ A0)
     (hBs : ∑ l ∈ range L, b l ≤ B0) (hS : ‖x‖ + ∑ l ∈ range L, ‖f l‖ ≤ S0) :
     ‖feedbackState (fun l => (A l : E →ₗ[ℝ] E)) (fun l => (B l : E →ₗ[ℝ] E)) f x L z -
         ∑ k ∈ range (r + 1),
@@ -289,18 +288,19 @@ theorem feedback_truncation_uniform (A B : ℕ → E →L[ℝ] E) (f : ℕ → E
   let q := ∑ l ∈ range L, b l / a l
   have hS0 : 0 ≤ S0 := (by positivity : 0 ≤ S).trans hS
   have hB0 : 0 ≤ B0 := by
-    have : 0 ≤ ∑ l ∈ range L, b l := sum_nonneg fun l hl => hb0 l
+    have : 0 ≤ ∑ l ∈ range L, b l :=
+      sum_nonneg fun l _ => (norm_nonneg (B l)).trans (hB l)
     exact this.trans hBs
   have hq0 : 0 ≤ q := by
     apply sum_nonneg
     intro l hl
-    exact div_nonneg (hb0 l) (zero_le_one.trans (ha1 l))
+    exact div_nonneg ((norm_nonneg (B l)).trans (hB l)) (zero_le_one.trans (ha1 l))
   have hqB : q ≤ B0 := by
     calc
       q ≤ ∑ l ∈ range L, b l := by
         apply sum_le_sum
         intro l hl
-        exact div_le_self (hb0 l) (ha1 l)
+        exact div_le_self ((norm_nonneg (B l)).trans (hB l)) (ha1 l)
       _ ≤ B0 := hBs
   have hP0 : 0 ≤ P := zero_le_one.trans (one_le_prod_range a ha1 L)
   have hPA : P ≤ Real.exp A0 := by
