@@ -200,8 +200,9 @@ proxy's 53 s.
 
 ## Implementation (`experiments/hdit_transfer.py`)
 
-- Import from `experiments/hf_transfer.py`, never copy: the grid, schedule, fit, slope, gate and claim helpers (`grid_index`, `vertex`, `seed_optimum`, `seed1_grid`, `seed1_optimum`, `plan`, `Fit`, `fit_condition`,
-  `ls_slope`, `arm_stats`, `gate`, `transfer_claim`, `paired_differences`, `seed_shifts`, `lr_factor`,
+- Import from `experiments/hf_transfer.py`, never copy: the grid, schedule, fit, gate and claim helpers (`grid_index`,
+  `vertex`, `seed_optimum`, `seed1_grid`, `seed1_optimum`, `plan`, `Fit`, `fit_condition`, `arm_stats`, `gate`,
+  `transfer_claim`, `paired_differences`, `seed_shifts`, `lr_factor`,
   `code_version`). Rename `_write_atomic` / `_json_safe` there to `write_atomic` / `json_safe` and generalise `_drive`
   to take the execute function, updating its callers (no output change). The `Protocol` here carries the fields
   those read (`radius`, `extend_by`, `max_extensions`, `max_shifts`).
@@ -268,8 +269,10 @@ proxy's 53 s.
     finite-size first if μP's slope is shown past ±τ, else none.
   - Claims: paired by seed (a seed sets the init draw and the data generator's key, so same-seed runs see the same
     batches; the init pairing is partial). TOST ("matches") and non-inferiority ("not worse") at Δ = κ_lcb h²/8
-    from the proxy's Engine curve at seed 1's best grid point ± 1, κ bounded from seeds 2-3 (1 df, t = 6.31: Δ is mostly undetermined on the non-sequential path); the power rule's n is
-    reported. A tuned point's best was chosen with seed 1's grid, so tuned rows and every claim that has one use the
+    from the proxy's Engine curve at seed 1's best grid point ± 1, κ bounded from seeds 2-3 (1 df, t = 6.31: Δ is
+    mostly undetermined at r ≳ 0.15 on the non-sequential path; noncentral t on the seeds' second differences, 63 %
+    determined at r = 0.1, 45 % at 0.15, 28 % at 0.25); the power rule's n is reported. A tuned point's best was chosen
+    with seed 1's grid, so tuned rows and every claim that has one use the
     seeds after seed 1 (2, 3 here; 2..n+1 sequentially), pairing on the seeds both rows ran; μP's one seed is seed 1,
     so its tuned row and "Tuned engine vs tuned μP" do not exist. With both budget drops (this sweep's), Engine vs
     SP / μP transfer is unpaired and untested.

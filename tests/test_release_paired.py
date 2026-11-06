@@ -387,3 +387,21 @@ def test_the_sufficient_statistic_draw_passes_at_the_rate_of_non_inferior():
     pooled = (exact + drawn) / 2
     assert 0.1 < pooled < 0.9    # a rate the comparison can resolve
     assert abs(exact - drawn) < 4 * math.sqrt(2 * pooled * (1 - pooled) / DRAWS)
+
+
+def test_pooled_fixed_is_drift_fixed_for_one_fit_and_pools_df_over_fits():
+    """One fit: `drift_fixed`. Two identical k-point fits: the same variance and slope on df 2(k − 2), so the pass edge
+    is |slope| + t(2(k − 2)) · √(R / (k − 2) / sxx), checked from both sides; an undetermined fit fails and leaves the
+    pool."""
+    from experiments.optimum_power import pooled_fixed
+
+    axis, optima, offsets = [0.0, 1.0, 2.0, 3.0, 4.0], [0.0, 0.3, 0.1, 0.5, 0.35], [0.0, 0.1, 0.0, 0.2, 0.1]
+    fit = (axis, optima, offsets)
+    line = verdicts.weighted_line(*fit)
+    k = len(axis)
+    for tau in (0.2, 0.5, 1.0):
+        assert pooled_fixed([fit], [tau]) == [drift_fixed(*fit, tau)]
+    edge = abs(line.slope) + float(stats.t.isf(LEVEL, 2 * (k - 2))) * math.sqrt(line.residual / (k - 2) / line.sxx)
+    assert pooled_fixed([fit, fit], [edge * 1.0001] * 2) == [True, True]
+    assert pooled_fixed([fit, fit], [edge * 0.9999] * 2) == [False, False]
+    assert pooled_fixed([fit, None], [edge * 1.0001] * 2) == [drift_fixed(*fit, edge * 1.0001), False]

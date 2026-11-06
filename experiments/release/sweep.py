@@ -486,10 +486,12 @@ def seed_counts(variant, results):
     return {arch: design["seeds"] for arch, design in seed_designs(variant, results).items()}
 
 
-def target_run_gpu_hours(variant, arch):
-    """One T run's GPU-hours at the assumed MFU (the PROTOCOL's Compute arithmetic, no contingency)."""
-    (width, depth), = _shape("T", arch, variant)
-    config = base_config(variant, "T", arch, "engine", width, depth, 0.0, 1)
+def run_gpu_hours(variant, stage, arch, width=None):
+    """One run's GPU-hours at the assumed MFU (the PROTOCOL's Compute arithmetic, no contingency): the stage's depth,
+    at ``width`` (default: the stage's first); `base_config` raises when the run does not fit the memory budget."""
+    (first, depth), *_ = _shape(stage, arch, variant)
+    width = width or first
+    config = base_config(variant, stage, arch, "engine", width, depth, 0.0, 1)
     flops = _flops_per_token(arch, width, depth, config["seq"], config["vocab"], config["experts"]) * config["tokens"]
     return flops / (PROTOCOL["peak_flops"] * _assumed_mfu(arch, width)) / 3600
 

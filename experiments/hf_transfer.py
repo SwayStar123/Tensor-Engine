@@ -1121,7 +1121,8 @@ def transfer_table(s: dict) -> list[str]:
             lr = fmt(r["log2_lr"], 1) + (f" ({r['why']})" if r.get("why") else "")
             cells = [lr, str(r["seeds"]), fmt(r["mean"], 4)]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
-    return [*lines, "", "A row's mean covers all its seeds; a claim pairs only the seeds its two rows share (a tuned row's exclude seed 1)."]
+    return [*lines, "", "A row's mean covers all its seeds; a claim pairs only the seeds its two rows share "
+            "(a tuned row's seeds exclude seed 1)."]
 
 
 def claim_line(name: str, c: dict | None) -> str:

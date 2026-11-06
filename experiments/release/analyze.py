@@ -366,7 +366,7 @@ def main(argv=None):
             target_lines.append(f"- {arch}: undetermined: {error}.")
             continue
         delta, count = design["delta"], design["seeds"]
-        target_lines.append(f"- {design_line(arch, design, sweep.target_run_gpu_hours(a.variant, arch))}.")
+        target_lines.append(f"- {design_line(arch, design, sweep.run_gpu_hours(a.variant, "T", arch))}.")
         engine = compared_seeds(arms["engine"], count)
         for name, label in (("tuned SP", "tuned sp"), ("β control", "beta control")):
             reference = compared_seeds(arms[label], count)

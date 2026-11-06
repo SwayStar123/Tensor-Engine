@@ -133,21 +133,28 @@ def vertex_weight(offset):
     return 1 / (1 + 12 * offset**2 / STEP**2)
 
 
-def _weighted_line(axis, optima, offsets):
-    """(weights, x̄, ȳ, Σw(x − x̄)², slope) of the `vertex_weight`ed least-squares line."""
+class WeightedLine(NamedTuple):
+    slope: float
+    sxx: float    # Σw(x − x̄)²
+    residual: float    # Σw(y − ŷ)²
+
+
+def weighted_line(axis, optima, offsets):
+    """The `vertex_weight`ed least-squares line of ``optima`` against ``axis``."""
     weights = [vertex_weight(d) for d in offsets]
     total = sum(weights)
     mean_x = sum(w * x for w, x in zip(weights, axis)) / total
     mean_y = sum(w * y for w, y in zip(weights, optima)) / total
     sxx = sum(w * (x - mean_x) ** 2 for w, x in zip(weights, axis))
     slope = sum(w * (x - mean_x) * (y - mean_y) for w, x, y in zip(weights, axis, optima)) / sxx
-    return weights, mean_x, mean_y, sxx, slope
+    residual = sum(w * (y - mean_y - slope * (x - mean_x)) ** 2 for w, x, y in zip(weights, axis, optima))
+    return WeightedLine(slope, sxx, residual)
 
 
 def drift_slope(axis, optima, offsets):
     """The weighted least-squares slope of ``optima`` (octaves) against ``axis`` (log₂ size), each point weighted by
     `vertex_weight` of its offset from its fit's centre."""
-    return float(_weighted_line(axis, optima, offsets)[-1])
+    return float(weighted_line(axis, optima, offsets).slope)
 
 
 def drift_bounds(axis, optima, offsets, level=LEVEL):
@@ -156,8 +163,7 @@ def drift_bounds(axis, optima, offsets, level=LEVEL):
     k = len(axis)
     if k < 3:
         raise ValueError(f"a drift test needs at least 3 conditions, got {k}")
-    weights, mean_x, mean_y, sxx, slope = _weighted_line(axis, optima, offsets)
-    residual = sum(w * (y - mean_y - slope * (x - mean_x)) ** 2 for w, x, y in zip(weights, axis, optima))
+    slope, sxx, residual = weighted_line(axis, optima, offsets)
     half = float(stats.t.isf(level, k - 2)) * math.sqrt(residual / (k - 2) / sxx)
     return float(slope - half), float(slope + half)
 

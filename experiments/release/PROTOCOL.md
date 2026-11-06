@@ -158,32 +158,42 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
 - **Gate 2.1, size and power** (`python -m experiments.optimum_power`: the protocol's estimator, s = 3, offset 1σ, four
   widths, 4000 draws; Llama τ 0.125 / DeepSeek τ 0.158). The drift fit is weighted: a vertex at offset d from its
   parabola's centre point has variance ∝ 1 + 12d²/h² (the vertex-SE line above), so weight 1/(1 + 12d²/h²)
-  (`verdicts.vertex_weight`); unweighted, size reached 0.08 at r ≤ 0.1. P(pass) of `drift_fixed` at the null edge
+  (`verdicts.vertex_weight`). P(pass) of `drift_fixed` at the null edge
   β = ±τ, at β = 0 and at a mutant β = 2τ; SP's `drift_negative` at β = 0 and β = −0.5:
 
   | r | size, Llama +τ / −τ | size, DeepSeek +τ / −τ | β = 0 (L / D) | β = 2τ (L / D) | SP β = 0 | SP β = −0.5 |
   |---|---|---|---|---|---|---|
-  | 0.02 | 0.049 / 0.048 | 0.050 / 0.052 | 1.00 / 1.00 | 0.000 / 0.000 | 0.051 | 1.00 |
-  | 0.05 | 0.047 / 0.050 | 0.052 / 0.056 | 1.00 / 1.00 | 0.000 / 0.000 | 0.051 | 1.00 |
-  | 0.1 | 0.060 / 0.055 | 0.051 / 0.050 | 1.00 / 1.00 | 0.000 / 0.000 | 0.048 | 1.00 |
-  | 0.25 | 0.051 / 0.051 | 0.059 / 0.056 | 0.75 / 0.89 | 0.000 / 0.000 | 0.038 | 1.00 |
-  | 0.5 | 0.044 / 0.040 | 0.045 / 0.049 | 0.19 / 0.30 | 0.000 / 0.000 | 0.038 | 0.93 |
-  | 0.75 | 0.028 / 0.033 | 0.038 / 0.036 | 0.07 / 0.12 | 0.002 / 0.003 | 0.041 | 0.78 |
-  | 1 | 0.020 / 0.019 | 0.025 / 0.030 | 0.03 / 0.05 | 0.003 / 0.003 | 0.050 | 0.66 |
+  | 0.02 | 0.049 / 0.054 | 0.054 / 0.048 | 1.00 / 1.00 | 0.000 / 0.000 | 0.050 | 1.00 |
+  | 0.05 | 0.049 / 0.054 | 0.047 / 0.054 | 1.00 / 1.00 | 0.000 / 0.000 | 0.051 | 1.00 |
+  | 0.1 | 0.053 / 0.064 | 0.045 / 0.055 | 1.00 / 1.00 | 0.000 / 0.000 | 0.050 | 1.00 |
+  | 0.25 | 0.052 / 0.052 | 0.059 / 0.051 | 0.77 / 0.89 | 0.000 / 0.000 | 0.042 | 1.00 |
+  | 0.5 | 0.041 / 0.043 | 0.048 / 0.048 | 0.20 / 0.31 | 0.001 / 0.000 | 0.043 | 0.93 |
+  | 0.75 | 0.028 / 0.032 | 0.039 / 0.038 | 0.07 / 0.13 | 0.004 / 0.003 | 0.044 | 0.79 |
+  | 1 | 0.022 / 0.021 | 0.029 / 0.032 | 0.03 / 0.06 | 0.006 / 0.004 | 0.049 | 0.65 |
 
-  (One run, seed 0, 4000 draws per cell: binomial SE 0.0034 at 0.05.) The table's largest size is 0.060, about 3 SE
-  above 0.05; an earlier run of the script gave up to 0.064, about 4 SE. An independent Monte Carlo (Llama, s = 3, offset
-  1σ, 4000 draws) gave size at +τ / −τ with the weights estimated from the fit's own offsets d̂ (as shipped) of 0.060 /
-  0.049, 0.060 / 0.052, 0.051 / 0.055 at r = 0.02 / 0.1 / 0.25; with the true offsets' weights 0.059 / 0.047, 0.055 /
-  0.047, 0.042 / 0.041; unweighted 0.079 / 0.066, 0.078 / 0.066, 0.054 / 0.059. At r ≈ 0.25 the excess comes from
-  estimating the weights from the fit itself (an outward vertex error lowers its own weight, shrinking the weighted
-  residual; with true weights the test is conservative there). At r ≤ 0.1 an excess of ≈ 0.005-0.01 on the +τ edge
-  remains even with true weights and no cause is established (the normal law holds within 5 % there), so the level is
-  registered as an approximation, unchanged; size is conservative from r = 0.5 on. `vertex_weight` assumes every fitted
-  point carries the same seeds (the shift then cancels); where the seed-averaged minimum's fit mixes in seed-1-only
-  points it is an approximation. **Power is low:** four widths leave 2 df, so a truly fixed engine passes 19-30% of
-  pilots at r = 0.5 and 3-5% at r = 1 (gate 2.1 FAILs for lack of evidence, not drift; the user decides: more widths,
-  more seeds, or a wider τ with a source). A drifting engine (2τ) almost never passes; SP's fall is shown at 0.66-1.00.
+  (One run, seed 0, 4000 draws per cell: binomial SE 0.0034 at 0.05.) The table's largest size is 0.064, about 4 SE
+  above 0.05. The script also prints Llama's size at +τ / −τ with the weights from the fit's own offsets d̂ (as shipped,
+  the table above), from the true offsets' weights, and unweighted:
+
+  | r | shipped | true weights | unweighted |
+  |---|---|---|---|
+  | 0.02 | 0.049 / 0.054 | 0.047 / 0.053 | 0.066 / 0.074 |
+  | 0.05 | 0.049 / 0.054 | 0.047 / 0.052 | 0.068 / 0.071 |
+  | 0.1 | 0.053 / 0.064 | 0.049 / 0.057 | 0.064 / 0.077 |
+  | 0.25 | 0.052 / 0.052 | 0.043 / 0.043 | 0.059 / 0.057 |
+  | 0.5 | 0.041 / 0.043 | 0.033 / 0.033 | 0.038 / 0.040 |
+
+  Unweighted, size reaches 0.077 at r ≤ 0.1. With true weights size is ≤ 0.057 (within 2 SE of 0.05): estimating the
+  weights from the fit itself costs ≈ 0.005-0.01 at r ≤ 0.1 (an outward vertex error lowers its own weight, shrinking
+  the weighted residual) and is conservative with true weights from r = 0.25. The small remaining excess at r ≤ 0.1 is
+  within Monte Carlo noise and its cause is not established (the first table's vertex-SE formula agrees with its
+  Monte Carlo within 5 % there), so the level is registered as an approximation, unchanged; size is conservative from
+  r = 0.5 on. `vertex_weight` assumes every fitted point carries the same seeds (the shift then cancels); where the
+  seed-averaged minimum's fit mixes in seed-1-only
+  points it is an approximation. **Power is low:** four widths leave 2 df, so a truly fixed engine passes 20-31% of
+  pilots at r = 0.5 and 3-6% at r = 1 (gate 2.1 FAILs for lack of evidence, not drift; the user decides: more widths,
+  more seeds, or a wider τ with a source; `python -m experiments.optimum_power --options` gives each option's power,
+  size and added GPU-h). A drifting engine (2τ) almost never passes; SP's fall is shown at 0.65-1.00.
 - **Seed counts and budget** (`python -m experiments.paired_power`, ≈ 10 min). At the true Δ the power rule (Δ/σ_d =
   1/(16r)) gives n = 10 / 35 / 210 / 834 / 1873 / 3328 at r = 0.05 / 0.1 / 0.25 / 0.5 / 0.75 / 1. The realised counts
   come through the chain `analyze` runs on synthetic P curves (the Engine's seeds 2..65 at its anchor; Δ_lcb and n from
@@ -213,10 +223,11 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
 
   A target set is 5 SP grid + n SP + n Engine + n β control + 2 transfer = 3n + 7 runs per architecture (one n for
   both) against the Compute table's T column taken as 13 equal-cost runs; no contingency; 0.63 GPU-h per P run; the
-  exploratory arm's n-dependent DeepSeek P-shape runs are 6n (2 gauges × own, zero-shot and retuned seeds), 6n + 75 in all. From r ≈ 0.25 the budget is far beyond what the ladder carries
-  (Compute); n is driven by TOST (non-inferiority alone needs about 20% fewer). r is measured from Stage 2's P runs
-  first; `ACCEPT_SEEDS` stays the gate before the target phase; the budget decision is the user's then. Accepting the
-  counts, or registering a wider Δ with a source before any stage, is that decision.
+  exploratory arm's n-dependent DeepSeek P-shape runs are 6n (2 gauges × own, zero-shot and retuned seeds), 6n + 75 in
+  all. From r ≈ 0.25 the budget is far beyond what the ladder carries (Compute); n is driven by TOST (non-inferiority
+  alone needs about 20% fewer). r is measured from Stage 2's P runs first; `ACCEPT_SEEDS` stays the gate before the
+  target phase; the budget decision is the user's then. Accepting the counts, or registering a wider Δ with a source
+  before any stage, is that decision.
 - **Blur of a measured optimum in loss.** Excess loss κ·E(x̂ − x*)²/2 = σ·SE²/(2rh²): ≈ 0.18 σ·r at s = 3, so
   misplacing the lr by its own noise costs < σ for r ≤ 1. The Engine target uses P's seed-1 grid argmin
   (`sweep.proxy_lr`), not the fitted optimum: quantisation alone costs ≤ κh²/8 = σ/(8r).
@@ -239,11 +250,11 @@ run's across-seed sd is √2σ and a paired difference's, without pairing correl
   at release widths (the CPU toy's escapes grow with width).
 
 **Plugging in the pilot.** σ and κ are task statistics; the engine does not supply them. κ̂ = 2a of the parabola fit
-(1a.2 gives it, seed 1 only, so no σ̂). σ̂ first comes from Stage 2: the lr × seed two-way residual of P's Engine anchor table
-(`verdicts.run_noise`) and of each W landscape at best ± 1 (4 df). With r̂ = σ̂/(κ̂h²), read SE, gate 2.1's pass rate for a fixed engine and seeds
-from above, or rerun the Monte Carlo at r̂. Illustration only, not a
-measurement: σ = 0.005 nats and +0.02 nats one octave off (κ = 0.04) give r = 0.5, SE ≈ 0.17 octaves, a fixed engine
-passing gate 2.1 in 19-30 % of pilots, Δ ≈ 0.65 octaves resolvable with 3 seeds.
+(1a.2 gives it, seed 1 only, so no σ̂). σ̂ first comes from Stage 2: the lr × seed two-way residual of P's Engine anchor
+table (`verdicts.run_noise`) and of each W landscape at best ± 1 (4 df). With r̂ = σ̂/(κ̂h²), read SE, gate 2.1's pass
+rate for a fixed engine and seeds from above, or rerun the Monte Carlo at r̂. Illustration only, not a measurement:
+σ = 0.005 nats and +0.02 nats one octave off (κ = 0.04) give r = 0.5, SE ≈ 0.17 octaves, a fixed engine passing
+gate 2.1 in 20-31 % of pilots, Δ ≈ 0.65 octaves resolvable with 3 seeds.
 
 ## Exploratory arm: cross-architecture constants (not part of the headline claim)
 
@@ -420,7 +431,9 @@ Starts only after every Stage 2 gate passes and the user gives go.
 - **Assumed MFU:** Llama 25% (d ≤ 512), 35% (1024), 40% (≥ 2048); DeepSeek half of that.
 - **Tokens** = 20 × total params, embeddings and all experts included.
 - **Contingency:** +15% for grid extensions and failed or requeued jobs.
-- **Exploratory arm:** about 125 GPU-h in Stage 2 (including arm (d)) (pilot) for every variant, plus at most one DeepSeek T run in Stage 3. It is not in the totals below.
+- **Exploratory arm:** about 125 GPU-h in Stage 2 (including arm (d)) (pilot) for every variant, at the 3-seed pilot
+  (its n-dependent DeepSeek P-shape runs add 6n at the chosen n, "Noise floor and power"), plus at most one DeepSeek
+  T run in Stage 3. It is not in the totals below.
 - **Seeds:** the totals assume 3 target seeds; the paired verdicts' counts and their cost are in "Noise floor and power".
 
 | variant | D_W | d_L (Llama / DeepSeek) | T Llama | T DeepSeek | W | L | D | P | T (incl. β control) | total (+15%) | days on 32 GPUs |
