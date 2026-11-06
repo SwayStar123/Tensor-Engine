@@ -3,6 +3,7 @@
 import json
 import subprocess
 
+from experiments import verdicts
 from experiments.release import advance, analyze, collect, sweep
 from tests.release_fixtures import planted_optimum, planted_result, write_run
 
@@ -78,10 +79,17 @@ def test_small_then_medium_ladder_in_one_root_gates_each_variant(tmp_path, monke
     # curves: W 2 archs x 3 arms x 4 widths, L 2 x 3 x 4 depths, D 2 x 2 arms x 3 durations, P 2 x 3; each gets
     # seeds 2 and 3 at three points. Edge minima extend by two points: μP (planted at -8, grid centre -10) on W, L and
     # P, and SP at d2048 on W (planted at -11.5, the grid's low end).
-    assert list(small) == [due.key for due in advance.BASE + advance.ROLES + advance.TAIL] + ["xtarget"]
+    # P's sequential κ looks: each look reached by an architecture runs its new seeds at the anchor's three lrs, Engine arm
+    p_rows = sweep._results(tmp_path / "runs")
+    reached = {arch: (lambda stop: len(verdicts.LOOKS) - 1 if stop is None else stop)(analyze.kappa_looks(p_rows, arch)[0])
+               for arch in ("llama", "deepseek")}
+    kappa = {f"kappa-{look}": sum(3 * len(analyze.new_seeds(look)) for arch in reached if reached[arch] >= look)
+             for look in range(1, len(verdicts.LOOKS))}
+    kappa = {key: runs for key, runs in kappa.items() if runs}
+    assert list(small) == [due.key for due in advance.BASE + advance.ROLES + advance.TAIL if not due.key.startswith("kappa-") or due.key in kappa] + ["xtarget"]
     assert small == {
         "grid": 168 + 168 + 84 + 54, "extend": 2 * (2 * 5 + 2 * 4 + 2), "seeds": 6 * (24 + 24 + 12 + 6),
-        **target, "parity": 1, "xglobal": 18, "xglobal-seeds": 4,
+        **kappa, **target, "parity": 1, "xglobal": 18, "xglobal-seeds": 4,
         **{f"xroles-{role}": 20 for role in ("in", "hidden", "write", "out", "vector")},
         "xfinal": 2 * (3 + ds), "xtransfer": 2 * (ds + 7), "xtransfer-seeds": 2 * (ds - 1), "xtarget": 1,
     }

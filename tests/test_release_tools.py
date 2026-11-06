@@ -1,12 +1,16 @@
 import csv
 import json
 import math
+import random
+import re
 import shutil
+import statistics
 
 import pytest
 from scipy import stats
 import torch
 
+from experiments import verdicts
 from experiments.models.deepseek import DeepSeekV41, Dims
 from experiments.models.llama import Llama
 from experiments.release import (
@@ -285,37 +289,115 @@ def _p(arm="engine", seed_one=range(9), seed_rest=(3, 4, 5), offsets=(-0.01, 0.0
     ]
 
 
-def test_tolerance_is_the_lower_confidence_bound_of_the_curvature_from_seeds_2_and_3():
-    rows = _p(noise=1.0) + _p("sp")
-    ys = [[0.4 * (0.5 * (i - 4)) ** 2 / 2 + o + NOISE[k][i - 3] for k, o in ((1, 0.0), (2, 0.02))] for i in (3, 4, 5)]    # seed 1 chose the anchor: out
+def test_tolerance_is_the_lower_confidence_bound_of_the_curvature_at_the_first_look_from_seeds_2_and_3():
+    rows = _p(noise=0.4) + _p("sp")
+    ys = [[0.4 * (0.5 * (i - 4)) ** 2 / 2 + o + 0.4 * NOISE[k][i - 3] for k, o in ((1, 0.0), (2, 0.02))] for i in (3, 4, 5)]    # seed 1 chose the anchor: out
     means = [sum(y) / 2 for y in ys]
     kappa = (means[0] - 2 * means[1] + means[2]) / 0.25
     seed_means = [sum(ys[j][k] for j in range(3)) / 3 for k in range(2)]
     grand = sum(means) / 3
     residual = sum((ys[j][k] - means[j] - seed_means[k] + grand) ** 2 for j in range(3) for k in range(2)) / 2    # 2(s' − 1) df, s' = 2
-    lcb = kappa - stats.t.isf(0.05, 2) * math.sqrt(6 / 2) * math.sqrt(residual) / 0.25
+    lcb = kappa - stats.t.isf(verdicts.LOOK_LEVEL, 2) * math.sqrt(6 / 2) * math.sqrt(residual) / 0.25    # each look at LEVEL / looks
     assert 0 < lcb < kappa
+    assert analyze.kappa_looks(rows, "llama")[0] == 0
     assert analyze.arch_tolerance(rows, "llama") == pytest.approx(lcb * 0.25 / 8)
     assert analyze.arch_seed_count(rows, "llama") >= 2
 
 
 def test_seed_ones_values_at_the_anchor_do_not_enter_the_curvature_bound():
-    base = analyze.arch_tolerance(_p(noise=1.0), "llama")
+    base = analyze.arch_tolerance(_p(noise=0.4), "llama")
     moved = [{**row, "val_loss": row["val_loss"] - 5.0} if row["seed"] == 1 and row["log2_lr"] == sweep.PROTOCOL["centres"]["llama"]["engine"] else row
-             for row in _p(noise=1.0)]    # seed 1 at the anchor (index 4) drops: its argmin stays
+             for row in _p(noise=0.4)]    # seed 1 at the anchor (index 4) drops: its argmin stays
     assert analyze.arch_tolerance(moved, "llama") == pytest.approx(base)
 
 
 def test_a_per_seed_shift_does_not_widen_the_curvature_bound():
-    shifted, unshifted = _p(offsets=(-0.3, 0.0, 0.3), noise=1.0), _p(offsets=(0.0, 0.0, 0.0), noise=1.0)
+    shifted, unshifted = _p(offsets=(-0.3, 0.0, 0.3), noise=0.4), _p(offsets=(0.0, 0.0, 0.0), noise=0.4)
     assert analyze.arch_tolerance(shifted, "llama") == pytest.approx(analyze.arch_tolerance(unshifted, "llama"))    # κ̂'s seed shift cancels
 
 
-def test_a_noise_dominated_curvature_bound_leaves_the_tolerance_undetermined():
-    rows = _p(noise=10.0)
-    with pytest.raises(ValueError, match="llama has no tolerance: no tolerance") as error:
+def _looks(last, noise, kappa=0.4, arch="llama"):
+    """P rows with the Engine arm's seeds 2..``last`` at the anchor (index 3..5) on the parabola of ``_p`` plus ``noise`` times
+    a fixed pseudo-random draw per run; seed 1 is exact and the SP arm keeps its three seeds."""
+    centre = sweep.PROTOCOL["centres"][arch]["engine"]
+    engine = [row for row in _p(kappa=kappa, arch=arch) if row["seed"] == 1]
+    engine += [
+        {"name": f"P-{arch}-engine-{i}-s{seed}", "stage": "P", "arch": arch, "arm": "engine", "seed": seed,
+         "log2_lr": centre + 0.5 * (i - 4),
+         "val_loss": kappa * (0.5 * (i - 4)) ** 2 / 2 + noise * random.Random(f"{seed} {i}").gauss(0, 1)}
+        for seed in range(2, last + 1) for i in (3, 4, 5)
+    ]
+    return engine + _p("sp", arch=arch)
+
+
+def _bound(rows, look, arch="llama"):
+    """κ's lower bound at ``look``, from the Engine rows of seeds 2..1+LOOKS[look] at the anchor, built by hand."""
+    centre = sweep.PROTOCOL["centres"][arch]["engine"]
+    loss = {(row["seed"], row["log2_lr"]): row["val_loss"] for row in rows if row["arm"] == "engine"}
+    table = [[loss[seed, centre + 0.5 * (i - 4)] for i in (3, 4, 5)] for seed in range(2, 2 + verdicts.LOOKS[look])]
+    return verdicts.curvature_bound(table, verdicts.LOOK_LEVEL)
+
+
+LAST = 1 + verdicts.LOOKS[-1]
+SCALES = (0.0, 0.05, 0.1, 0.15, 0.2, 0.3, 1.0)    # P's noise, from none to far above what κ = 0.4 resolves
+
+
+def test_the_sequential_design_stops_at_the_first_look_with_a_positive_bound_and_fixes_delta_there():
+    stops = []
+    for noise in SCALES:
+        rows = _looks(LAST, noise)
+        bounds = [_bound(rows, look) for look in range(len(verdicts.LOOKS))]
+        positive = [look for look, bound in enumerate(bounds) if bound > 0]
+        stop, bound, due = analyze.kappa_looks(rows, "llama")
+        assert (stop, due) == (positive[0] if positive else None, None), noise
+        stops.append(stop)
+        if positive:    # that look's bound, not a later one
+            assert bound == pytest.approx(bounds[stop])
+            assert analyze.arch_tolerance(rows, "llama") == pytest.approx(verdicts.tolerance(bounds[stop]))
+    assert 0 in stops and None in stops and any(stop not in (0, None) for stop in stops)    # the scales exercise every outcome
+
+
+def test_a_look_uses_the_seeds_2_to_1_plus_its_count_and_none_of_the_later_ones():
+    noise = next(noise for noise in SCALES if analyze.kappa_looks(_looks(LAST, noise), "llama")[0] not in (0, None))
+    rows = _looks(LAST, noise)
+    stop = analyze.kappa_looks(rows, "llama")[0]
+    base = analyze.arch_tolerance(rows, "llama")
+    centre = sweep.PROTOCOL["centres"]["llama"]["engine"]    # one lr only: a shift common to a seed's lrs cancels
+    shift = lambda keep: [{**row, "val_loss": row["val_loss"] - 0.01} if row["arm"] == "engine" and row["log2_lr"] == centre and keep(row["seed"])
+                          else row for row in rows]
+    assert analyze.arch_tolerance(shift(lambda seed: seed > 1 + verdicts.LOOKS[stop]), "llama") == pytest.approx(base)    # later seeds
+    assert analyze.arch_tolerance(shift(lambda seed: seed == 2), "llama") != pytest.approx(base)    # a seed of the look
+    assert analyze.arch_tolerance(shift(lambda seed: seed == 1), "llama") == pytest.approx(base)    # seed 1 chose the anchor
+
+
+def test_the_next_look_is_pending_while_its_runs_are_absent_and_undetermined_after_the_last():
+    noise = next(noise for noise in SCALES if _bound(_looks(LAST, noise), 0) <= 0)
+    for look in range(1, len(verdicts.LOOKS)):
+        rows = _looks(1 + verdicts.LOOKS[look - 1], noise)    # every earlier look in, this one's seeds absent
+        if analyze.kappa_looks(rows, "llama")[2] is None:
+            continue    # an earlier look stopped at this noise
+        assert analyze.kappa_looks(rows, "llama")[2] == look
+        with pytest.raises(analyze.Pending, match=re.escape(f"seeds {list(analyze.new_seeds(look))} at its anchor")):
+            analyze.arch_tolerance(rows, "llama")
+        with pytest.raises(analyze.Pending):
+            analyze.arch_seed_count(rows, "llama")
+    rows = _looks(LAST, 1.0)    # noise far above what κ resolves, every look in
+    assert analyze.kappa_looks(rows, "llama") == (None, None, None)
+    with pytest.raises(ValueError, match="llama has no tolerance: .*after the last look") as error:
         analyze.arch_tolerance(rows, "llama")
     assert not isinstance(error.value, analyze.Pending)
+
+
+def test_the_seed_spread_pools_every_engine_seed_up_to_the_stopping_look():
+    noisy = _looks(LAST, 0.05)
+    stop = analyze.kappa_looks(noisy, "llama")[0]
+    assert stop is not None
+    seeds = [1, *analyze.look_seeds(stop)]
+    assert seeds == list(range(1, 2 + verdicts.LOOKS[stop]))
+    lrs = analyze.anchor(noisy, "llama", "engine")[0]
+    by_name = {(row["seed"], row["log2_lr"]): row["val_loss"] for row in noisy if row["arm"] == "engine"}
+    expected = math.sqrt(sum(statistics.variance([by_name[seed, lr] for seed in seeds]) for lr in lrs) / 3)
+    assert analyze.arm_spread(noisy, "llama", "engine", seeds) == pytest.approx(expected)
 
 
 def test_p_runs_not_in_yet_are_pending_and_p_data_that_cannot_decide_are_not():
