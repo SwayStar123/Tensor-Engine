@@ -73,9 +73,9 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claim_terms_used, claims_used, shifted
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          LOSS_INVARIANT_PARAMETER, STATED_DESIDERATA, TRAINING_GRADIENT_LR, UNREACHED_PARAMETER,
-                          ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, Propagation, Stated, Structure,
-                          attained_divisors, previous_solve_fixed_point, readout_coherence)
+                          LOSS_INVARIANT_PARAMETER, STATED_DESIDERATA, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT,
+                          UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, Propagation,
+                          Stated, Structure, attained_divisors, previous_solve_fixed_point, readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -2274,6 +2274,10 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     for name, assumptions in _primitive_param_stated(graph).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
+    # the backward's seed (`_backward_sweep`): Theta(1) per coordinate, a reading where the loss's input scales
+    for name in upstream_params([t for t in graph.loss_inputs if any(dim.size.powers for dim in t.dims)]):
+        if name in by_param:
+            by_param[name] += (UNIT_LOSS_GRADIENT,)
     for name, assumptions in _broadcast_param_stated(graph, d.assumptions).items():
         if name in by_param:
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))

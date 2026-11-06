@@ -333,6 +333,12 @@ TRAINING_GRADIENT_LR = Stated(
     "an update linear in the gradient is sized by the training-scale gradient, above the init-scale one; "
     "until training aligns the sum it sits below maximal by grad_init / grad")
 
+UNIT_LOSS_GRADIENT = Stated(
+    "unit loss gradient per coordinate",
+    "the loss's gradient is Theta(1) in each coordinate of its input (`Graph.loss`); over a dim that scales this is a "
+    "loss summed over its coordinates, not cross-entropy with them as classes, whose p - onehot has l1 norm <= 2: RMS "
+    "classes^-1/2, its sums over the classes O(1)")
+
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
     "the values' gradient sum_k w_k g_k over a growing number of output gradients (a mix's targets, attention's "
