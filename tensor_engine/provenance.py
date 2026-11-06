@@ -237,6 +237,7 @@ class InitProvenance:
     inputs: frozenset = frozenset()                                  # graph inputs (sources of the data law)
     law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
+    varies: dict[str, frozenset] = field(default_factory=dict)       # source -> the growing dims its entries vary along
     deterministic: frozenset = frozenset()  # tensors reading no lineage source at init: zero, or of such by an op
                                             # adding none (random biases and dropout masks are no lineage source)
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
@@ -385,7 +386,8 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict]], zero: frozenset,
     """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name)."""
     from .primitives import of
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
-                         inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None))
+                         inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
+                         varies={name: _growing(p.shape) for name, p in graph.params.items()})
     deterministic = set(zeros)
     par, trans, lin = out.parity, out.transposes, out.lineage
     sweep = Sweep(out)
@@ -428,6 +430,19 @@ def source(name: str) -> Parity:
 def without_own(p: Mapping) -> Parity:
     """The parity with its own-values keys dropped (what a Gaussian product W x keeps of x)."""
     return Parity.of(p).without(_SOURCES.marked)
+
+
+def _growing(dims) -> frozenset[str]:
+    return frozenset(d.name for d in dims if grows((d,)))
+
+
+def along(parity: Mapping, dims, out: InitProvenance) -> Parity:
+    """The part of ``parity`` that can zero a sum over ``dims`` (as `tp.tape.Layout.along`): a source whose entries do
+    not vary along a summed growing dim (a fixed-size weight) is one draw shared by every term, so a part odd under it
+    still has a nonzero mean over the terms for that draw."""
+    summed = _growing(dims)
+    return Parity.of(parity).without(source_mask(k for s, varies in out.varies.items() if not varies & summed
+                                                 for k in (s, s + OWN)))
 
 
 def zdot_parity(fed: Mapping, x: Mapping, fed_leaf: Mapping) -> Parity:
