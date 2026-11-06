@@ -1,5 +1,6 @@
 """`rule_memo`: the memo of change-rule calls inside a derivation or evaluation changes no observable result, and an
 entry is replayed only where everything it read of the context is the same."""
+import dataclasses
 import functools
 from dataclasses import dataclass, replace
 from fractions import Fraction as F
@@ -9,6 +10,7 @@ import pytest
 
 import tensor_engine
 from tensor_engine import ADAM, DUAL, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
+from tensor_engine.solve import Derivation
 from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Propagation, Stated
 from tensor_engine.claims.core import (_TERMS_USED, _USED, claim_reads, claim_terms_used, claims_used, log_claim_reads,
@@ -143,6 +145,84 @@ def test_a_memo_restarted_at_its_key_bound_changes_no_result(monkeypatch):
     monkeypatch.setattr(rule_memo, "_call", counted)
     bounded = [observed(lambda: derive_for(graph, ADAM))[1]] + [observed(run)[1] for run in evaluations]
     assert any(restarts) and bounded == unbounded
+
+
+def test_a_once_memo_restarted_at_its_bound_changes_no_result(monkeypatch):
+    graph, evaluations_of = tied_depth_stack_case()
+    derived, derivation = observed(lambda: derive_for(graph, ADAM))
+    evaluations = evaluations_of(derived)
+    unbounded = [derivation] + [observed(run)[1] for run in evaluations]
+    restarts = []
+    once = rule_memo.once
+
+    def counted(*args):
+        restarts.append(len(rule_memo._ONCE.get() or ()) >= rule_memo.MAX_ONCE)
+        return once(*args)
+    monkeypatch.setattr(rule_memo, "MAX_ONCE", 2)
+    monkeypatch.setattr(rule_memo, "once", counted)
+    bounded = [observed(lambda: derive_for(graph, ADAM))[1]] + [observed(run)[1] for run in evaluations]
+    assert any(restarts) and bounded == unbounded
+
+
+def _mutated(value) -> None:
+    """Change ``value``'s containers, and the parameter results in them, in place."""
+    if isinstance(value, list):
+        value.append("changed")
+        value.extend(value[:-1])
+    elif isinstance(value, dict):
+        for item in list(value.values()):
+            _mutated(item)
+            if isinstance(item, solve.ParamResult):
+                item.sigma = None
+        value["changed"] = None
+        value.pop(next(iter(value)))
+
+
+def _evaluated_case():
+    graph, evaluations_of = tied_depth_stack_case()
+    derived = derive_for(graph, ADAM)
+    return graph, derived, lambda: solve._evaluated(graph, derived.scales, derived.assumptions, derived.factors)
+
+
+def test_an_evaluated_derivation_is_computed_once_and_each_call_gets_its_own_copy(monkeypatch):
+    graph, derived, evaluated = _evaluated_case()
+    computed = []
+    evaluation = solve._evaluation
+    monkeypatch.setattr(solve, "_evaluation", lambda *args: computed.append(args) or evaluation(*args))
+    with rule_memo.scope():
+        first = evaluated()
+        assert first.params and first.streams and first.crossovers and first.stated
+        for field in dataclasses.fields(first):
+            _mutated(getattr(first, field.name))
+        second = observed(evaluated)
+        fresh = observed(lambda: solve._evaluation(graph, derived.scales, derived.assumptions, dict(derived.factors)))
+    assert len(computed) == 2 and second[0] is not first      # (the memoized call and the fresh one)
+    assert second[1] == fresh[1]
+
+
+def test_no_mutable_container_of_a_derivation_sits_below_what_own_copy_copies():
+    """`solve._own_copy` copies `_OWN_DEPTH` container levels and the parameter results; everything beneath must be
+    immutable (a dataclass with `frozen`, a tuple of such, an atom)."""
+    _, _, evaluated = _evaluated_case()
+    derivation = evaluated()
+    shared = (solve.Graph,)
+
+    def walk(value, depth, where):
+        if isinstance(value, (list, dict, set)):
+            assert depth < solve._OWN_DEPTH, f"{where}: a {type(value).__name__} below the copied depth"
+            items = value.values() if isinstance(value, dict) else value
+            for item in items:
+                walk(item, depth + 1, f"{where}[]")
+        elif isinstance(value, tuple):
+            for item in value:
+                walk(item, depth, f"{where}()")
+        elif dataclasses.is_dataclass(value) and not isinstance(value, shared):
+            if isinstance(value, solve.ParamResult):
+                assert depth < solve._OWN_DEPTH, f"{where}: a ParamResult below the copied depth"
+            else:
+                assert value.__dataclass_params__.frozen, f"{where}: a mutable {type(value).__name__}"
+    for field in dataclasses.fields(Derivation):
+        walk(getattr(derivation, field.name), 0, field.name)
 
 
 def test_a_forward_entry_is_replayed_only_for_the_same_reads_and_channel_and_never_after_an_emit():

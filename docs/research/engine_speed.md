@@ -9,7 +9,7 @@ PR #115.
 - The desiderata case split: a fresh `Highs` model and row forms per branch; reuse one, prune known-infeasible sets.
 - `_couplings` (`parametric_explore`, `_components`): not yet profiled finely.
 - Propagation re-sweeps (measured on the derivation golden): every `_sweep` settles its deviations in one round,
-  2159 of 6982 need a second stream pass, and repeated passes cost ~5 s of ~290 CPU-s (rule memo hits). The
+  2159 of 6982 need a second stream pass, and repeated passes cost ~5 s of ~290 CPU-s even with every rule a memo hit. The
   redundancy was the solver re-evaluating unchanged solutions (2.9k of 5.7k evaluations, ~29 s): `_evaluated` now
   runs once per key within a `rule_memo` scope. A per-op dirty set over the passes could save at most the ~5 s.
 - Derivation memo: unsound as a library cache (tests patch engine rules; `derive` writes ContextVars); a dozen

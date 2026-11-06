@@ -576,8 +576,19 @@ def test_a_reused_highs_instance_solves_cold():
     thread = threading.Thread(target=lambda: fresh.append(tie()))
     thread.start()
     thread.join()
-    for objective in ({0: 1.0}, {1: 1.0}):
-        polyhedron.maximize(objective)
+    bigger = Polyhedron([({0: F(1), 1: F(1), 2: F(1)}, F(3)), ({2: F(-1)}, F(0)), ({2: F(1)}, F(2))], 3)
+    others = [
+        lambda: polyhedron.maximize({0: 1.0}),
+        lambda: polyhedron.maximize({1: 1.0}),
+        lambda: polyhedron.maximize({0: 1.0}, extra=[({0: F(1)}, F(-1)), ({0: F(-1)}, F(0))]),      # infeasible
+        lambda: Polyhedron([({1: F(1)}, F(1))], 2).maximize({0: 1.0}),                              # unbounded
+        lambda: farkas_support(rows, 2, {}, [0.0] * 3),
+        lambda: farkas_support([({0: F(1)}, F(-1)), ({0: F(-1)}, F(-1))], 1, {}, [1.0, 1.0]),       # infeasible rows
+        lambda: bigger.maximize({0: 1.0, 2: 1.0}),
+    ]
+    assert [other().status for other in others[2:4]] == ["infeasible", "unbounded"]
+    for other in others:
+        other()
         assert tie() == fresh[0]
 
 

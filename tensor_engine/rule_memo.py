@@ -1,7 +1,8 @@
 """A memo of the change rules a sweep runs (`solve._delta_terms` on a `solve._EvalContext`), scoped to the outermost
 `solve._derive` or `solve._derived_propagation` (`scope`: no op, claim or rule set changes inside). `recorded` also
 serves `provenance.built_parts`; `forward_terms` the forward rules; `once` other rule evaluations that read only their
-key. Assumptions are keyed by representation (`token`)."""
+key (and the graph and claims, which nothing changes inside a scope). Assumptions are keyed by representation
+(`token`)."""
 from __future__ import annotations
 
 import contextlib
@@ -222,10 +223,11 @@ def recorded(compute):
 
 def once(key: tuple, kept, compute):
     """``compute()`` once per ``key`` within the scope (outside one: every time), its `Logs` replayed where it is
-    skipped; ``kept``: the objects whose ids ``key`` holds, kept alive with the entry."""
+    skipped; ``kept``: the objects whose ids ``key`` holds, kept alive with the entry. May read the graph and claims."""
     memo = _ONCE.get()
     if memo is None or regimes_active() or shifting():    # (a replay would skip the regimes or shift the call reads)
         return compute()
+    _restart_at(MAX_ONCE, memo)
     if key in memo and memo[key][1].replayable():
         value, logs, _ = memo[key]
         logs.replay()
@@ -263,8 +265,20 @@ class _Entry:
         return self.terms
 
 
+def _restart_at(bound: int, memo: dict, *pools: dict) -> None:
+    """Empty ``memo`` and ``pools`` once ``memo`` holds ``bound`` keys (a replay equals a run, so a restart changes no
+    result)."""
+    if len(memo) >= bound:
+        memo.clear()
+        for pool in pools:
+            pool.clear()
+
+
 # Keys before `_call` empties the memo: real derivations stay below 12k (DeepSeek's), an unsettled sweep adds ~30 a pass
 MAX_KEYS = 1 << 16
+# Entries before `once` empties its memo (each keeps an evaluated `Derivation`, ~0.3 MB on a reduced frontier replica):
+# a scope holds at most 47 on the reduced replicas and HDiT
+MAX_ONCE = 256
 
 
 def _call(key: tuple, held, ctx, compute, freeze, emitting: bool):
@@ -272,9 +286,7 @@ def _call(key: tuple, held, ctx, compute, freeze, emitting: bool):
     (None, ``compute(view)``), recorded if it read nothing else of the context. ``held``: the assumptions' `token` the
     key holds by id; ``emitting``: the call sets the context's emitted terms (a delta rule's)."""
     memo = _MEMO.get()
-    if len(memo) >= MAX_KEYS:       # a sweep that does not settle keys every pass anew: restart (a replay equals a run)
-        memo.clear()
-        _POOL.get().clear()
+    _restart_at(MAX_KEYS, memo, _POOL.get())      # a sweep that does not settle keys every pass anew
     entries = memo.setdefault(key, [])
     for entry in entries:
         if entry.logs.replayable() and entry.holds(ctx):

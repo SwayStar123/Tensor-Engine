@@ -3832,8 +3832,7 @@ def _report_balls(graph: Graph, derivation: Derivation) -> None:
 
 def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions = Assumptions(),
                factors: dict[str, Mono] | None = None) -> Derivation:
-    """`evaluate` without the degeneracy report (the solver's own evaluations): once per graph, scales, assumptions
-    and factors within a `rule_memo` scope (the solver revisits unchanged solutions), each call given its own copy."""
+    """`evaluate` without the degeneracy report, once per inputs within a `rule_memo` scope, each call given a copy."""
     factors = dict(factors or {})
     held = rule_memo.token(assumptions)
     key = ("evaluated", graph, id(held), tuple((name, rule_memo.param_key(s)) for name, s in scales.items()),
@@ -3841,8 +3840,11 @@ def _evaluated(graph: Graph, scales: dict[str, ParamScales], assumptions: Assump
     return _own_copy(rule_memo.once(key, (graph, held), lambda: _evaluation(graph, scales, assumptions, factors)))
 
 
+_OWN_DEPTH = 2     # container levels `_own_copy` copies: `tests/test_rule_memo.py` checks no mutable one sits below
+
+
 def _own_copy(d: Derivation) -> Derivation:
-    """``d`` with its own containers two levels deep and its own parameter results (what a caller may mutate)."""
+    """``d`` with its own containers `_OWN_DEPTH` levels deep and its own parameter results (what a caller may mutate)."""
     def copied(value, depth: int):
         if depth == 0:
             return value
@@ -3851,12 +3853,12 @@ def _own_copy(d: Derivation) -> Derivation:
         if isinstance(value, dict):
             return {k: copied(v, depth - 1) for k, v in value.items()}
         return replace(value) if isinstance(value, ParamResult) else value
-    return replace(d, **{f.name: copied(getattr(d, f.name), 2) for f in fields(d) if f.init})
+    return replace(d, **{f.name: copied(getattr(d, f.name), _OWN_DEPTH) for f in fields(d) if f.init})
 
 
 def _evaluation(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
                 factors: dict[str, Mono]) -> Derivation:
-    """`_evaluated`, computed."""
+    """`_evaluated`'s evaluation: the assumptions resolved, the scales checked and normalised, then evaluated."""
     assumptions = resolve_assumptions(graph, assumptions)
     _check_frozen(graph, {name for name, s in scales.items() if graph.params[name].zero_init or s.sigma is None})
     scales = {name: _scales(graph.params[name], None if graph.params[name].zero_init else s.sigma, s.mu, s.grown)
