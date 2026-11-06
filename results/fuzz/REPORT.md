@@ -392,7 +392,8 @@ seeds (0–4, 6, 8, 9, 11, 14, 15, 19, 23, 25, 26, 30, 31, 36, 37; chosen for A2
 Sweep verdicts (19 seeds, 4 optimizers, every recipe derived): agree 13799, mismatch 1180, unresolved 3041,
 unobservable 512. The groups left are the known ones: SGD `delta` − width (A13 and finite size at base widths 2–16),
 `delta` / `param` / `grad` + depth on zero-init depth reads (A11), the uncalibrated seq systematic (param ≈ −½), and the
-α = 1 stream decay along depth (seeds 0, 6, 11). No new group; no crash.
+α = 1 stream decay along depth (seeds 0, 6, 11), and seed 11's `forward` − width on one linear (X −0.32, firing
+identically on master, unlisted above). Nothing the branch introduced; no crash.
 
 ## Limits of this run
 
