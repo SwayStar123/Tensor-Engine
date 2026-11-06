@@ -48,7 +48,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, ONE_, TRAINING, X, And, Attr
                         Not, Str, Sub, Sum, SumGains, Under, Var, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums, backward_sum, derived_factor,
+from .base import (ALL, POSITION_WISE, SCALE, Accumulation, Dependence, Primitive, Sums, backward_sum, derived_factor,
                    gradient_formed, passes, product_sum, rescaled)
 
 SPREAD_ROUTING = Stated(
@@ -68,6 +68,11 @@ def _centering(op: Op, size, uses: int, degrees) -> float:
     k = size(top) if top is not None else top_base(op) * size(op.attrs["top"])
     along = (k * k - 1) / (k * k + 2 * k) if degrees(op.inputs[0]) == {1} else 1.0
     return math.sqrt(min((k - 1) / k, along))
+
+
+def selection_constant(op: Op) -> bool:
+    """Whether the normalised weights' simplex has dimension k - 1 = 0 at every size: k fixed at one member."""
+    return op.attrs["top"] == ONE and top_base(op) == 1
 
 
 def top_base(op: Op) -> Fraction:
@@ -290,8 +295,11 @@ class Route(Primitive):
 
     def invariance(self, op, out, copies):
         # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
-        # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output
-        return [passes(out, {SCALE}) | ({SCALE} if op.attrs["normalize"] else set()), passes(out, {SCALE})]
+        # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output.
+        # Normalised weights over a fixed selection vary on a (k - 1)-simplex (Jacobian (I - w 1^T) / S, rank k - 1):
+        # where k - 1 is 0 at every size they are locally constant, so the scores' gradient is identically zero
+        scores = passes(out, {SCALE}) | ({SCALE} if op.attrs["normalize"] else set())
+        return [ALL if op.attrs["normalize"] and selection_constant(op) else scores, passes(out, {SCALE})]
 
     def carried(self, op):
         return op.inputs[1:]                # a weighted sum of the members' output coordinates
