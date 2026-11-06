@@ -13,8 +13,7 @@ from tensor_engine.onset import cancelled
 DT = torch.float64
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-Q-1: a parameter before a pool has its gradient read r^-1 too small along "
-                                       "compression (the loss's T / r positions are not carried)")
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-Q-1: the gradient before a pool is read compression^-1 too small")
 def test_pool_upstream_gradient_does_not_shrink_with_the_block():
     """Theory: with a mean loss over the T / r pooled outputs, dL/dout = (r / T) g and each value entry gets the weight
     1 / r of it, so every one of W_v's T uses carries g / T whatever r: W_v's gradient is compression^0."""
@@ -30,9 +29,7 @@ def test_pool_upstream_gradient_does_not_shrink_with_the_block():
         out = pool(v, torch.zeros_like(v), r)                   # zero logits: the conformance graph's uniform pooling
         return torch.autograd.grad((out @ readout).mean(), w_v)[0].square().mean().sqrt().item()
 
-    ratios = (1, 2, 4, 8)
-    slope = np.polyfit(np.log(ratios), np.log([gradient_rms(r) for r in ratios]), 1)[0]
-    assert abs(slope) < 0.1                                     # the executed gradient: compression^0
+    assert np.allclose([gradient_rms(r) for r in (2, 4, 8)], gradient_rms(1), rtol=1e-9)   # executed: compression^0
     control = Graph()                                           # the same chain without the pool
     d = control.dim("d", width=1)
     h = control.linear(control.input("x", control.dim("feats"), encoding="dense"), d, "W_in")
@@ -42,8 +39,7 @@ def test_pool_upstream_gradient_does_not_shrink_with_the_block():
 
 
 @pytest.mark.xfail(strict=True, raises=ValueError,
-                   reason="GA2-Q-2: a mean over a growing position axis with a trainable parameter upstream is refused "
-                          "(parameter-gradient position counts are not represented)")
+                   reason="GA2-Q-2: a mean over a growing position axis with upstream parameters is refused")
 def test_a_mean_pooled_readout_over_a_growing_sequence_derives():
     """A mean-pooled classifier over a growing sequence (ViT / BERT mean pooling): the derivation should exist."""
     g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
@@ -83,8 +79,7 @@ def _executed_w_w_gradient(batch_statistics: bool) -> float:
     return torch.autograd.grad(loss, w_w)[0].abs().max().item()
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-Q-3: Norm declares per-position SCALE invariance also for statistics over "
-                                       "batch / positions (BatchNorm), so W_w is read as gradient-free")
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-Q-3: BatchNorm statistics are declared per-position SCALE invariant, so W_w reads gradient-free")
 def test_batch_statistics_are_not_per_position_scale_invariant():
     """Theory: BatchNorm's statistic spans positions, so a per-position factor (sum_i w_i) does not cancel and W_w's
     gradient is not zero (the executed one is O(1)); per position (LayerNorm) it cancels exactly. Checks `cancelled` only."""
@@ -94,8 +89,7 @@ def test_batch_statistics_are_not_per_position_scale_invariant():
     assert "W_w" not in cancelled(_mixed(batch_statistics=True, doubled=False))
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-Q-4: SCALE invariance does not pass through a degree-1 position-wise op "
-                                       "(here a fixed multiplier), so a gradient-free W_w gets an lr silently")
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-Q-4: SCALE invariance does not pass through a fixed multiplier, so W_w gets an lr")
 def test_scale_invariance_passes_through_a_fixed_multiplier():
     """Theory: 2 (sum_i w_i) v before a per-position LayerNorm is still a per-position rescaling, so W_w's gradient is
     identically zero, as without the multiplier (the executed gradient < 1e-6 is asserted in the Q-3 test)."""

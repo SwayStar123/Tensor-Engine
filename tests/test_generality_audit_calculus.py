@@ -32,8 +32,7 @@ def _executed_state(optimizer, d, name):
     return state.get("inner", state)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-O-1a (rank 1, range report only): a step that executes a running second moment v is reported without "
-                                       "one on a fixed-radius manifold or under a weight-relative normalisation")
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-O-1a (rank 1): range report omits the executed second moment on a fixed-radius or relative step")
 @pytest.mark.parametrize("optimizer", [Sphere(ADAM, step="raw"), Sphere(ADAM), LAMB], ids=lambda o: o.name)
 def test_range_lists_the_executed_second_moment(optimizer):
     """The executed step keeps v (its state), so the stored-tensor range must list W_h1's second moment."""
@@ -67,8 +66,7 @@ def test_hybrid_adam_on_a_raw_sphere_is_scheduled_like_hybrid_adam():
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-O-2: rank='full' is asserted, not checked against the graph's declared "
-                                       "base counts (8 uses per step < width 1024)")
+                   reason="GA2-O-2: rank='full' is not checked against declared base counts (8 uses < width 1024)")
 def test_full_rank_default_is_checked_against_declared_counts():
     """With base uses declared, R >= every fan is decidable: the engine refuses 'full' or derives the read rank's rule."""
     graph = with_base_counts(mlp(biases=False), {"in": 16, "hidden": 1024, "out": 16}, 8)
@@ -122,8 +120,7 @@ def _full_rank_honoured(graph, param: str) -> bool:
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-O-2: rank='full' states FULL_RANK_GRADIENT where the graph's own fixed input set "
-                          "(vocab 8 < growing fans) caps the gradient's rank")
+                   reason="GA2-O-2: rank='full' states FULL_RANK_GRADIENT though the fixed vocab (8) caps the rank")
 def test_full_rank_premise_checked_against_input_set():
     """W_h reads E[token] over a fixed vocab, so its gradient has rank <= vocab = Theta(1) at the base counts
     (`RANK_READING`'s input-set cap): the full-rank rule (lr n^-1/2) does not hold; the reading's (lr 1) does."""

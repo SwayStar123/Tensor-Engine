@@ -141,8 +141,7 @@ def test_per_token_scalar_gate_traces():
 
 
 @pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-9: an expand's copy axis is misread when its neighbour has the same size (n_kv == n_rep); the "
-                          "graph-equals-model check refuses it (coverage gap)")
+                   reason="GA2-F-9: expand misread when the copy axis and its neighbour have equal size (n_kv == n_rep)")
 def test_repeat_kv_expand_with_equal_group_and_repeat_counts():
     """Llama's repeat_kv: kv[:, :, None].expand(B, n_kv, n_rep, T, hd).reshape(B, n_kv * n_rep, T, hd). It traces for
     (n_kv, n_rep) = (2, 3), (3, 2), (2, 4), (4, 2); (2, 2) is the same computation."""
@@ -166,8 +165,7 @@ def test_repeat_kv_expand_with_equal_group_and_repeat_counts():
 
 
 @pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-10 (rank 4, assumption call): a growing fixed table is accepted added (Θ(1) entries stated) but "
-                          "refused multiplied; extending needs the assumption stated in Derivation.stated")
+                   reason="GA2-F-10 (rank 4): a growing fixed table is accepted added but refused multiplied")
 def test_growing_buffer_product_follows_the_added_table_rule():
     assert "mul" in _kinds(_body("buffer_product"))
 
@@ -187,7 +185,6 @@ def test_position_numbers_as_data_is_refused_with_a_frontend_error():
 
 
 @pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-12 (overlaps task 80): an elementwise map is recognised only if listed (leaky_relu is not); "
-                          "asserts the op kind only, not the derived homogeneity degree")
+                   reason="GA2-F-12 (overlaps task 80): an elementwise map is recognised only if listed (leaky_relu is not)")
 def test_homogeneous_elementwise_map_traces():
     assert "act" in _kinds(_body("leaky_relu"))
