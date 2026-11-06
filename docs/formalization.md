@@ -2210,7 +2210,7 @@ items above. Rounds 4-6 are done (`docs/done.md`). Open:
   Adam adapter updates and noncancellation; expose the engine's generic output-change decomposition and check its
   cross-term for nonzero update exponents; extend fixed upstream gradients to changing-loss histories and the adapter
   stack; formalize engine step-dataflow and transient propagation; the representative-stream mismatch remains under
-  todo P0.5.24 (a number with no item; its validation is in findings 2026-10-12, as done.md says).
+  todo P0.5.24.
 - **NETSOR⊤+ without rank stability** (task 40, `claims/no_rank.py`): for jointly PL programs every degree ⇔ `MomBdd`
   (G-vars and inputs), and `ZdotMom` ⇒ `MomBdd`; both proved under `RankStableOpp` (every program using each matrix in
   one orientation, every rank-stable one) and for one μP SGD step (`netsor_mlp_sgd_step_all_degrees`). Open:

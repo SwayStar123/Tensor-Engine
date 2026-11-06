@@ -2,9 +2,8 @@
 
 Open work only, prioritised; one line of "why" per item, detail where the arrow points (done work: `docs/done.md`;
 beliefs: `docs/findings.md`). The generality rule is CLAUDE.md "Design principles": items replace special cases,
-never add them. Item
-numbers are stable because code and docs cite them: cite as P0.7, P1.7, P2.12, "todo 27" (numbers 7 and 8 occur in
-P0 and P1). An item that changes predictions lands with tests and a findings entry.
+never add them. Item numbers are stable because code and docs cite them: cite as P0.7, P1.7, P2.12, "todo 27"
+(numbers 7 and 8 occur in P0 and P1). An item that changes predictions lands with tests and a findings entry.
 
 ## Now: the library path and the release
 
