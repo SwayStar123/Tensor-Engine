@@ -13,7 +13,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "HyperFeedback.quadratic_gram_hypotheses_witness", "HyperFeedback.hyperUpdate_hypotheses_witness",
     "HyperFeedback.truncation_hypotheses_witness")
 
-_USED_BY = ("the 2026-11-06 gain-1-cycle finding; for linear blocks the finding's mixture over passes has this form")
+_USED_BY = ("context for the 2026-11-06 gain-1-cycle finding: for linear blocks the change over passes has the form the finding describes for its mixture")
 
 HYPER_FEEDBACK_EXPANSION = Claim(
     name="hyper_feedback_expansion",
@@ -38,10 +38,15 @@ HYPER_FEEDBACK_EXPANSION = Claim(
       ∑ i ∈ Finset.range (L + 1), ∑ j ∈ Finset.range (L + 1), inner ℝ (V i) (V j) * z ^ (i + j)) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (V : ℕ → E) (a : ℕ → ℝ) (L : ℕ),
     0 ≤ ∑ i ∈ Finset.range (L + 1), ∑ j ∈ Finset.range (L + 1), a i * a j * inner ℝ (V i) (V j)) ∧
-  (∀ (N : ℕ) (h h' : ℕ → ℝ) (lo hi : ℝ), lo < hi →
+  (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (V V' : ℕ → E) (L : ℕ)
+    (lo hi : ℝ), lo < hi →
     (∀ z ∈ Set.Ioo lo hi,
-      ∑ s ∈ Finset.range (N + 1), h s * z ^ s = ∑ s ∈ Finset.range (N + 1), h' s * z ^ s) →
-    ∀ s ≤ N, h s = h' s) ∧
+      ‖∑ k ∈ Finset.range (L + 1), z ^ k • V k‖ ^ 2 =
+        ‖∑ k ∈ Finset.range (L + 1), z ^ k • V' k‖ ^ 2) → ∀ s : ℕ,
+    ∑ i ∈ Finset.range (L + 1), ∑ j ∈ Finset.range (L + 1),
+        (if i + j = s then inner ℝ (V i) (V j) else 0) =
+      ∑ i ∈ Finset.range (L + 1), ∑ j ∈ Finset.range (L + 1),
+        if i + j = s then inner ℝ (V' i) (V' j) else 0) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (V : ℕ → E) (L : ℕ) (z : ℝ),
     (HyperFeedback.gramPolynomial V L).eval z = ‖∑ k ∈ Finset.range (L + 1), z ^ k • V k‖ ^ 2) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (V : ℕ → E) (L s : ℕ),
@@ -91,8 +96,7 @@ HYPER_FEEDBACK_SECANT = Claim(
     (cplus cminus : ℕ → (Fin n → Fin d → ℝ) → Fin n → ℝ)
     (βplus βminus : ℕ → (Fin n → Fin d → ℝ) → Fin d → ℝ),
     (∀ l, ContDiff ℝ 1 (Mplus l)) → (∀ l, ContDiff ℝ 1 (cplus l)) →
-    (∀ l, ContDiff ℝ 1 (βplus l)) → (∀ l, ContDiff ℝ 1 (Mminus l)) →
-    (∀ l, ContDiff ℝ 1 (cminus l)) → (∀ l, ContDiff ℝ 1 (βminus l)) →
+    (∀ l, ContDiff ℝ 1 (βplus l)) →
     ∀ (Xplus Xminus : ℕ → Fin n → Fin d → ℝ),
     (∀ l, Xplus (l + 1) = Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l))
       (cplus l (Xplus l)) (βplus l (Xplus l))) →
@@ -107,7 +111,16 @@ HYPER_FEEDBACK_SECANT = Claim(
               (cplus l (Xminus l)) (βplus l (Xminus l)) -
             Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
               (cminus l (Xminus l)) (βminus l (Xminus l)))
-          (Xplus 0 - Xminus 0) L 1) ∧
+          (Xplus 0 - Xminus 0) L 1 ∧
+      Xplus L - Xminus L =
+        ∑ k ∈ Finset.range (L + 1),
+          HyperFeedback.feedbackCoeff (fun l => (HyperFeedback.secantOperator (P l) : _ →ₗ[ℝ] _))
+            (fun l => (HyperFeedback.secantOperator (Q l) : _ →ₗ[ℝ] _))
+            (fun l => Ops.hyperUpdate (σ l) (Xminus l) (Mplus l (Xminus l))
+                (cplus l (Xminus l)) (βplus l (Xminus l)) -
+              Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
+                (cminus l (Xminus l)) (βminus l (Xminus l)))
+            (Xplus 0 - Xminus 0) L k) ∧
   (∀ {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] (Xplus Xminus : ℕ → E)
     (A B : ℕ → E →ₗ[ℝ] E) (f : ℕ → E),
     (∀ l, Xplus (l + 1) - Xminus (l + 1) = (A l + B l) (Xplus l - Xminus l) + f l) →

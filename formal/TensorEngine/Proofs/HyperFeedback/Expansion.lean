@@ -22,7 +22,8 @@ def feedbackCoeff (A B : ℕ → E →ₗ[ℝ] E) (f : ℕ → E) (x : E) : ℕ 
   | l + 1, k + 1 =>
       A l (feedbackCoeff A B f x l (k + 1)) + B l (feedbackCoeff A B f x l k)
 
-private theorem feedbackCoeff_vanishes (A B : ℕ → E →ₗ[ℝ] E) (f : ℕ → E) (x : E)
+/-- More feedback factors than blocks have zero coefficient. -/
+theorem feedbackCoeff_vanishes (A B : ℕ → E →ₗ[ℝ] E) (f : ℕ → E) (x : E)
     {L k : ℕ} (h : L < k) : feedbackCoeff A B f x L k = 0 := by
   induction L generalizing k with
   | zero => cases k <;> simp_all [feedbackCoeff]
@@ -71,11 +72,6 @@ theorem feedbackState_eq_sum (A B : ℕ → E →ₗ[ℝ] E) (f : ℕ → E) (x 
       _ = _ := by
         simp only [mul_comm z]
         abel
-
-/-- More feedback factors than blocks have zero coefficient. -/
-theorem feedbackCoeff_eq_zero_of_lt (A B : ℕ → E →ₗ[ℝ] E) (f : ℕ → E) (x : E)
-    {L k : ℕ} (h : L < k) : feedbackCoeff A B f x L k = 0 := by
-  exact feedbackCoeff_vanishes A B f x h
 
 end Expansion
 
@@ -129,13 +125,56 @@ theorem gramPolynomial_coeff (V : ℕ → E) (L s : ℕ) :
         if i + j = s then ⟪V i, V j⟫_ℝ else 0 := by
   simp [gramPolynomial, Polynomial.coeff_monomial]
 
-/-- A linear feedback curve has the familiar quadratic Gram statistic. -/
-private theorem norm_add_smul_sq (U V : E) (z : ℝ) :
-    ‖U + z • V‖ ^ 2 = ‖U‖ ^ 2 + 2 * ⟪U, V⟫_ℝ * z + ‖V‖ ^ 2 * z ^ 2 := by
-  rw [← real_inner_self_eq_norm_sq]
-  simp only [inner_add_left, inner_add_right, real_inner_smul_left, real_inner_smul_right]
-  rw [real_inner_comm V U, real_inner_self_eq_norm_sq, real_inner_self_eq_norm_sq]
-  ring
+/-- The coefficients of a squared norm polynomial are fixed by its values on an open interval. -/
+theorem curve_coeffs_unique (N : ℕ) (h h' : ℕ → ℝ) (lo hi : ℝ) (hlohi : lo < hi)
+    (heq : ∀ z ∈ Set.Ioo lo hi, ∑ s ∈ Finset.range (N + 1), h s * z ^ s =
+      ∑ s ∈ Finset.range (N + 1), h' s * z ^ s) :
+    ∀ s ≤ N, h s = h' s := by
+  let p : Polynomial ℝ := ∑ s ∈ Finset.range (N + 1), Polynomial.monomial s (h s - h' s)
+  have hp_eval : ∀ z ∈ Set.Ioo lo hi, p.eval z = 0 := by
+    intro z hz
+    simp only [p, Polynomial.eval_finsetSum, Polynomial.eval_monomial]
+    rw [Finset.sum_congr rfl]
+    · rw [Finset.sum_sub_distrib]
+      exact sub_eq_zero.mpr (heq z hz)
+    · intro s hs
+      ring
+  have hp : p = 0 := by
+    apply Polynomial.eq_zero_of_infinite_isRoot
+    apply (Set.Ioo_infinite hlohi).mono
+    intro z hz
+    exact hp_eval z hz
+  intro s hs
+  have hc := congrArg (fun q : Polynomial ℝ => q.coeff s) hp
+  have hc' : p.coeff s =
+      ∑ t ∈ Finset.range (N + 1), (Polynomial.monomial t (h t - h' t)).coeff s := by
+    simp [p]
+  rw [hc', Polynomial.coeff_zero] at hc
+  rw [Finset.sum_eq_single s] at hc
+  · exact sub_eq_zero.mp (by simpa [Polynomial.coeff_monomial] using hc)
+  · intro t ht hts
+    simp [Polynomial.coeff_monomial, hts]
+  · simp [hs]
+
+/-- Equal squared norm curves on an open interval have equal antidiagonal Gram sums. -/
+theorem gram_antidiagonal_eq_of_norm_sq_eq (V V' : ℕ → E) (L : ℕ) (lo hi : ℝ)
+    (hlohi : lo < hi)
+    (heq : ∀ z ∈ Set.Ioo lo hi,
+      ‖∑ k ∈ Finset.range (L + 1), z ^ k • V k‖ ^ 2 =
+        ‖∑ k ∈ Finset.range (L + 1), z ^ k • V' k‖ ^ 2) (s : ℕ) :
+    ∑ i ∈ Finset.range (L + 1), ∑ j ∈ Finset.range (L + 1),
+        (if i + j = s then ⟪V i, V j⟫_ℝ else 0) =
+      ∑ i ∈ Finset.range (L + 1), ∑ j ∈ Finset.range (L + 1),
+        if i + j = s then ⟪V' i, V' j⟫_ℝ else 0 := by
+  have hpoly : gramPolynomial V L = gramPolynomial V' L := by
+    apply sub_eq_zero.mp
+    apply Polynomial.eq_zero_of_infinite_isRoot
+    apply (Set.Ioo_infinite hlohi).mono
+    intro z hz
+    change (gramPolynomial V L - gramPolynomial V' L).eval z = 0
+    rw [Polynomial.eval_sub, gramPolynomial_eval, gramPolynomial_eval]
+    exact sub_eq_zero.mpr (heq z hz)
+  rw [← gramPolynomial_coeff V L s, ← gramPolynomial_coeff V' L s, hpoly]
 
 /-- Every admissible quadratic Gram triple with positive constant term occurs in `ℝ²`. -/
 theorem quadratic_gram_realized {A B C : ℝ} (hA : 0 < A) (hC : C ^ 2 ≤ A * B) :

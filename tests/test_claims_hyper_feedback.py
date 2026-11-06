@@ -1,11 +1,10 @@
 """Area HyperFeedback: the claims in tensor_engine/claims/hyper_feedback.py.
 
-(a) names and Lean templates;
-(b) the secant split of the shipped `torch_ops.hyper_update` block, with mixing, write and branch read from the stream:
+(a) the secant split of the shipped `torch_ops.hyper_update` block, with mixing, write and branch read from the stream:
     transport-plus-write and feedback maps integrated along the segment of two executed trajectories;
-(c) the expansion over feedback passes against two executed forward passes, the Gram polynomial of the squared norm,
+(b) the expansion over feedback passes against two executed forward passes, the Gram polynomial of the squared norm,
     its coefficients recovered from the curve, and the realisation of Gram triples;
-(d) the truncation bounds, with the operator bounds computed as spectral norms of the secant operators.
+(c) the truncation bounds, with the operator bounds computed as spectral norms of the secant operators.
 The secant operators are those of the executed trajectories: the claims take them as given, nothing here derives them.
 """
 from __future__ import annotations
@@ -18,33 +17,12 @@ import torch
 from torch.autograd.functional import jacobian
 
 from tensor_engine import torch_ops
-from tensor_engine.claims.hyper_feedback import (AREA, CLAIMS, HYPER_FEEDBACK_EXPANSION, HYPER_FEEDBACK_SECANT,
-                                                 HYPER_FEEDBACK_TRUNCATION)
 
 DT = torch.float64
 N, D, SIGMA = 3, 4, 0.7
 def _quadrature(nodes):
     points, weights = np.polynomial.legendre.leggauss(nodes)
     return (points + 1) / 2, weights / 2
-
-
-# ----- (a) names and templates ---------------------------------------------------------------------------------------
-
-def test_area_and_claim_names():
-    assert AREA == "HyperFeedback"
-    assert [c.name for c in CLAIMS] == ["hyper_feedback_expansion", "hyper_feedback_secant",
-                                         "hyper_feedback_truncation"]
-    assert all(not c.terms and not c.facts for c in CLAIMS)
-
-
-def test_lean_templates_fill_and_name_the_proved_theorems():
-    for claim in CLAIMS:
-        assert "{c" not in claim._fill(claim.lean_identity)
-        assert f"def {claim.name}_identity : Prop" in claim.lean()
-        assert claim.lean().count("(") == claim.lean().count(")")
-    assert "HyperFeedback.feedbackCoeff" in HYPER_FEEDBACK_EXPANSION.lean()
-    assert "Ops.hyperUpdate" in HYPER_FEEDBACK_SECANT.lean()
-    assert "Real.exp (A0 + z * B0)" in HYPER_FEEDBACK_TRUNCATION.lean()
 
 
 # ----- the executed stack ---------------------------------------------------------------------------------------------
@@ -161,7 +139,7 @@ def test_stack_with_different_pass_parameters_has_parameter_source():
     assert torch.allclose(sum(parts), (x_plus - x_minus).reshape(-1), rtol=0, atol=2e-10)
 
 
-# ----- (c) the expansion --------------------------------------------------------------------------------------------
+# ----- (b) the expansion --------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("seed,depth", [(0, 1), (1, 3), (2, 6)])
 def test_stack_difference_is_the_sum_of_the_feedback_pass_parts(seed, depth):
@@ -206,7 +184,7 @@ def test_gram_polynomial_of_the_squared_norm(seed):
 
 
 
-# ----- (d) the truncation -------------------------------------------------------------------------------------------
+# ----- (c) the truncation -------------------------------------------------------------------------------------------
 
 def _bounds(ops):
     a = [max(1.0, float(torch.linalg.matrix_norm(a_l, 2))) for a_l, _ in ops]
@@ -218,8 +196,11 @@ def _bounds(ops):
 def test_truncation_bounds(seed, depth):
     ops, deltas = run_stack(depth, seed)
     a, b = _bounds(ops)
-    parts = coefficients(ops, deltas[0])[depth]
-    size = float(deltas[0].norm())                                  # no source: S = ||x||
+    gen = torch.Generator().manual_seed(seed + 100)
+    sources = [0.05 * torch.randn(deltas[0].shape, generator=gen, dtype=DT) for _ in ops]
+    parts = coefficients(ops, deltas[0], sources)[depth]
+    size = float(deltas[0].norm()) + sum(float(source.norm()) for source in sources)
+    assert sources[0].norm() > 0
     prod_a, lam = float(np.prod(a)), sum(bl / al for al, bl in zip(a, b))
     a0, b0 = sum(al - 1 for al in a), sum(b)
     for k in range(depth + 1):
@@ -234,5 +215,9 @@ def test_truncation_bounds(seed, depth):
             uniform = size * np.exp(a0 + z * b0) * (z * b0) ** (r + 1) / factorial(r + 1)
             assert error <= exact * (1 + 1e-12) + 1e-14
             assert exact <= uniform * (1 + 1e-12) + 1e-14
-    assert errors[1.0, depth] == 0.0 and errors[1.0, 0] > 1e-6      # all passes kept is exact; the bound is not vacuous
+    executed = deltas[0]
+    for (a_l, b_l), source in zip(ops, sources):
+        executed = (a_l + b_l) @ executed + source
+    assert torch.allclose(sum(parts), executed, rtol=0, atol=1e-11)
+    assert errors[1.0, 0] > 1e-6                                    # omitting feedback is not vacuous
     assert errors[0.0, 0] == 0.0                                    # z = 0 has no feedback

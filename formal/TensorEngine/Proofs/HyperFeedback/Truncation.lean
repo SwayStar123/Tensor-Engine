@@ -268,7 +268,7 @@ theorem feedback_truncation_le (A B : ℕ → E →L[ℝ] E) (f : ℕ → E) (x 
         have hk : L < k := by
           rw [mem_range] at hkr hkL
           omega
-        simp [feedbackCoeff_eq_zero_of_lt _ _ _ _ hk]
+        simp [feedbackCoeff_vanishes _ _ _ _ hk]
     rw [hsum, ← feedbackState_eq_sum]
     simp only [sub_self, norm_zero]
     positivity
@@ -330,36 +330,5 @@ theorem feedback_truncation_uniform (A B : ℕ → E →L[ℝ] E) (f : ℕ → E
             = S * (P * Real.exp (z * q)) * (z * q) ^ (r + 1) := by ring
         _ ≤ S0 * Real.exp (A0 + z * B0) * (z * B0) ^ (r + 1) := by
           gcongr
-
-/-- The coefficients `h_s` of the squared RMS curve `Σ_s h_s z^s` are determined by the
-curve on any nonempty open interval. -/
-theorem curve_coeffs_unique (N : ℕ) (h h' : ℕ → ℝ) (lo hi : ℝ) (hlohi : lo < hi)
-    (heq : ∀ z ∈ Set.Ioo lo hi, ∑ s ∈ range (N + 1), h s * z ^ s = ∑ s ∈ range (N + 1), h' s * z ^ s) :
-    ∀ s ≤ N, h s = h' s := by
-  let p : Polynomial ℝ := ∑ s ∈ range (N + 1), Polynomial.monomial s (h s - h' s)
-  have hp_eval : ∀ z ∈ Set.Ioo lo hi, p.eval z = 0 := by
-    intro z hz
-    simp only [p, Polynomial.eval_finset_sum, Polynomial.eval_monomial]
-    rw [sum_congr rfl]
-    · rw [sum_sub_distrib]
-      exact sub_eq_zero.mpr (heq z hz)
-    · intro s hs
-      ring
-  have hp : p = 0 := by
-    apply Polynomial.eq_zero_of_infinite_isRoot
-    apply (Set.Ioo_infinite hlohi).mono
-    intro z hz
-    exact hp_eval z hz
-  intro s hs
-  have hc := congrArg (fun q : Polynomial ℝ => q.coeff s) hp
-  have hc' : p.coeff s =
-      ∑ t ∈ range (N + 1), (Polynomial.monomial t (h t - h' t)).coeff s := by
-    simp [p]
-  rw [hc', Polynomial.coeff_zero] at hc
-  rw [sum_eq_single s] at hc
-  · exact sub_eq_zero.mp (by simpa [Polynomial.coeff_monomial] using hc)
-  · intro t ht hts
-    simp [Polynomial.coeff_monomial, hts]
-  · simp [hs]
 
 end TensorEngine.HyperFeedback

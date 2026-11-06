@@ -4,6 +4,7 @@ import Mathlib.Analysis.Calculus.Deriv.Mul
 import Mathlib.Analysis.Calculus.Deriv.Prod
 import Mathlib.Analysis.Calculus.ContDiff.Defs
 import TensorEngine.OpsReal.HyperResidual
+import TensorEngine.Proofs.HyperFeedback.Expansion
 import TensorEngine.Proofs.HyperFeedback.Secant
 
 /-!
@@ -170,8 +171,6 @@ theorem executed_stack_feedback (σ : ℕ → ℝ)
     (βplus βminus : ℕ → (Fin n → Fin d → ℝ) → Fin d → ℝ)
     (hMplus : ∀ l, ContDiff ℝ 1 (Mplus l)) (hcplus : ∀ l, ContDiff ℝ 1 (cplus l))
     (hβplus : ∀ l, ContDiff ℝ 1 (βplus l))
-    (_hMminus : ∀ l, ContDiff ℝ 1 (Mminus l)) (_hcminus : ∀ l, ContDiff ℝ 1 (cminus l))
-    (_hβminus : ∀ l, ContDiff ℝ 1 (βminus l))
     (Xplus Xminus : ℕ → Fin n → Fin d → ℝ)
     (hplus : ∀ l, Xplus (l + 1) = Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l))
       (cplus l (Xplus l)) (βplus l (Xplus l)))
@@ -186,7 +185,16 @@ theorem executed_stack_feedback (σ : ℕ → ℝ)
               (cplus l (Xminus l)) (βplus l (Xminus l)) -
             Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
               (cminus l (Xminus l)) (βminus l (Xminus l)))
-          (Xplus 0 - Xminus 0) L 1 := by
+          (Xplus 0 - Xminus 0) L 1 ∧
+      Xplus L - Xminus L =
+        ∑ k ∈ Finset.range (L + 1),
+          feedbackCoeff (fun l => (secantOperator (P l) : _ →ₗ[ℝ] _))
+            (fun l => (secantOperator (Q l) : _ →ₗ[ℝ] _))
+            (fun l => Ops.hyperUpdate (σ l) (Xminus l) (Mplus l (Xminus l))
+                (cplus l (Xminus l)) (βplus l (Xminus l)) -
+              Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l))
+                (cminus l (Xminus l)) (βminus l (Xminus l)))
+            (Xplus 0 - Xminus 0) L k := by
   classical
   have hsec : ∀ l, ∃ P Q : ℝ → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin d → ℝ),
       Continuous P ∧ Continuous Q ∧
@@ -201,13 +209,21 @@ theorem executed_stack_feedback (σ : ℕ → ℝ)
     refine ⟨P, Q, hP, hQ, ?_⟩
     simpa [sub_add_cancel] using heq
   choose P Q hP hQ hsec using hsec
-  refine ⟨P, Q, fun l => ⟨hP l, hQ l⟩, ?_⟩
-  apply stack_difference_recurrence
-  intro l
-  rw [hplus, hminus]
-  have hs := hsec l
-  simp only [LinearMap.add_apply]
-  calc
+  let A : ℕ → (Fin n → Fin d → ℝ) →ₗ[ℝ] (Fin n → Fin d → ℝ) :=
+    fun l => secantOperator (P l)
+  let B : ℕ → (Fin n → Fin d → ℝ) →ₗ[ℝ] (Fin n → Fin d → ℝ) :=
+    fun l => secantOperator (Q l)
+  have hstep : ∀ l, Xplus (l + 1) - Xminus (l + 1) =
+      (A l + B l) (Xplus l - Xminus l) +
+      (Ops.hyperUpdate (σ l) (Xminus l) (Mplus l (Xminus l)) (cplus l (Xminus l))
+          (βplus l (Xminus l)) -
+        Ops.hyperUpdate (σ l) (Xminus l) (Mminus l (Xminus l)) (cminus l (Xminus l))
+          (βminus l (Xminus l))) := by
+    intro l
+    rw [hplus, hminus]
+    have hs := hsec l
+    simp only [LinearMap.add_apply]
+    calc
     _ = (Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l)) (cplus l (Xplus l))
           (βplus l (Xplus l)) -
         Ops.hyperUpdate (σ l) (Xminus l) (Mplus l (Xminus l)) (cplus l (Xminus l))
@@ -218,6 +234,9 @@ theorem executed_stack_feedback (σ : ℕ → ℝ)
           (βminus l (Xminus l))) := by abel
     _ = _ := by
       rw [hs]
-      simp only [ContinuousLinearMap.coe_coe]
+      rfl
+  refine ⟨P, Q, fun l => ⟨hP l, hQ l⟩, ?_, ?_⟩
+  · simpa [A, B] using stack_difference_recurrence Xplus Xminus A B _ hstep L
+  · simpa [A, B] using stack_difference_eq_coeff_sum Xplus Xminus A B _ hstep L
 
 end TensorEngine.HyperFeedback

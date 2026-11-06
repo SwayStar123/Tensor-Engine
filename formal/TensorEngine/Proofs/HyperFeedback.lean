@@ -13,22 +13,35 @@ namespace HyperFeedback
 
 /-- A strictly interior Gram triple satisfies the realisation hypotheses. -/
 theorem quadratic_gram_hypotheses_witness :
-    ∃ A B C : ℝ, 0 < A ∧ C ^ 2 < A * B :=
-  ⟨1, 1, 0, one_pos, by norm_num⟩
+    ∃ A B C : ℝ, 0 < A ∧ C ≠ 0 ∧ C ^ 2 < A * B :=
+  ⟨1, 1, 1 / 2, one_pos, by norm_num, by norm_num⟩
 
-/-- A stream coordinate gives a nonconstant smooth mixer for the executed-block theorems. -/
+/-- Nonconstant smooth mixing, write, and branch functions satisfy the executed secant theorem. -/
 theorem hyperUpdate_hypotheses_witness :
-    ∃ M : (Fin 1 → Fin 1 → ℝ) → Fin 1 → Fin 1 → ℝ,
-      ContDiff ℝ 1 M ∧ M (fun _ _ => 0) ≠ M (fun _ _ => 1) := by
-  refine ⟨fun X _ _ => X 0 0, ?_, ?_⟩
-  · rw [contDiff_pi]
-    intro i
-    rw [contDiff_pi]
-    intro j
-    exact contDiff_apply_apply ℝ ℝ (0 : Fin 1) (0 : Fin 1)
-  · intro h
-    have := congrFun (congrFun h 0) 0
-    norm_num at this
+    let M : (Fin 2 → Fin 2 → ℝ) → Fin 2 → Fin 2 → ℝ := fun X _ _ => X 0 0
+    let c : (Fin 2 → Fin 2 → ℝ) → Fin 2 → ℝ := fun X _ => X 0 1
+    let β : (Fin 2 → Fin 2 → ℝ) → Fin 2 → ℝ := fun X _ => X 1 0
+    M (fun _ _ => 0) ≠ M (fun _ _ => 1) ∧
+      c (fun _ _ => 0) ≠ c (fun _ _ => 1) ∧
+      β (fun _ _ => 0) ≠ β (fun _ _ => 1) ∧
+      ∃ P Q : ℝ → (Fin 2 → Fin 2 → ℝ) →L[ℝ] (Fin 2 → Fin 2 → ℝ),
+        Continuous P ∧ Continuous Q := by
+  dsimp
+  refine ⟨by intro h; have := congrFun (congrFun h 0) 0; norm_num at this,
+    by intro h; have := congrFun h 0; norm_num at this,
+    by intro h; have := congrFun h 0; norm_num at this, ?_⟩
+  have hM : ContDiff ℝ 1 (fun X : Fin 2 → Fin 2 → ℝ => fun (_ _ : Fin 2) => X 0 0) := by
+    fun_prop
+  have hc : ContDiff ℝ 1 (fun X : Fin 2 → Fin 2 → ℝ => fun (_ : Fin 2) => X 0 1) := by
+    fun_prop
+  have hβ : ContDiff ℝ 1 (fun X : Fin 2 → Fin 2 → ℝ => fun (_ : Fin 2) => X 1 0) := by
+    fun_prop
+  obtain ⟨P, Q, hP, hQ, _⟩ := hyperUpdate_secant 1
+    (fun X : Fin 2 → Fin 2 → ℝ => fun (_ _ : Fin 2) => X 0 0)
+    (fun X : Fin 2 → Fin 2 → ℝ => fun (_ : Fin 2) => X 0 1)
+    (fun X : Fin 2 → Fin 2 → ℝ => fun (_ : Fin 2) => X 1 0) hM hc hβ
+    (fun (_ _ : Fin 2) => 0) (fun (_ _ : Fin 2) => 1)
+  exact ⟨P, Q, hP, hQ⟩
 
 /-- Nonzero feedback and source satisfy the truncation bounds without reducing transport-plus-feedback to identity. -/
 theorem truncation_hypotheses_witness :
@@ -50,8 +63,8 @@ theorem truncation_hypotheses_witness :
 end HyperFeedback
 
 theorem hyper_feedback_expansion_identity_holds : hyper_feedback_expansion_identity :=
-  ⟨HyperFeedback.feedbackState_eq_sum, HyperFeedback.feedbackCoeff_eq_zero_of_lt, HyperFeedback.norm_sum_sq,
-    HyperFeedback.gram_nonnegative, HyperFeedback.curve_coeffs_unique, HyperFeedback.gramPolynomial_eval,
+  ⟨HyperFeedback.feedbackState_eq_sum, HyperFeedback.feedbackCoeff_vanishes, HyperFeedback.norm_sum_sq,
+    HyperFeedback.gram_nonnegative, HyperFeedback.gram_antidiagonal_eq_of_norm_sq_eq, HyperFeedback.gramPolynomial_eval,
     HyperFeedback.gramPolynomial_coeff, HyperFeedback.quadratic_gram_realized⟩
 
 theorem hyper_feedback_secant_identity_holds : hyper_feedback_secant_identity :=
