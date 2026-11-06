@@ -1,5 +1,4 @@
-"""Generality audit 2, Lean and claims area (GA2-L-*): xfail demonstrations. Each test asserts the general behaviour
-and fails today for the reason in its marker."""
+"""Generality audit 2, Lean and claims, ids GA2-L-n: strict xfails asserting the general behaviour."""
 import re
 
 import pytest
@@ -29,32 +28,28 @@ def _executed_ops() -> dict[str, str]:
     return out
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-L-1: ACT_BOUNDED_FORWARD's identity omits relu6 and hardswish, which the act rule routes to it")
-def test_act_bounded_forward_covers_every_activation_the_rule_routes_to_it():
-    """A claim read for an activation states that activation's executed op (as ACT_LIPSCHITZ does for its delta)."""
-    ops = _executed_ops()
-    routed = _routed("forward", "ACT_BOUNDED_FORWARD")
-    assert set(routed) >= {"tanh", "silu", "gelu"}
-    missing = [fn for fn in routed if not re.search(re.escape(ops[fn]) + r"\b", ACT_BOUNDED_FORWARD.lean_identity)]
-    assert missing == []
+def _fails(reason):
+    return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-L-1: ACT_BACKWARD's identity omits 7 routed activations (no executed VJP op named)")
-def test_act_backward_covers_every_activation_the_rule_routes_to_it():
-    """As the forward test: each routed activation's executed VJP op (`Ops.<name>Vjp`) is bounded in the claim's identity."""
-    routed = _routed("backward", "ACT_BACKWARD")
-    assert set(routed) >= {"relu", "tanh", "sigmoid", "silu", "gelu"}
-    missing = [fn for fn in routed if not re.search(rf"Ops\.{fn}Vjp\b", ACT_BACKWARD.lean_identity)]
+@pytest.mark.parametrize("direction, name, claim, required, op_pattern", [
+    pytest.param("forward", "ACT_BOUNDED_FORWARD", ACT_BOUNDED_FORWARD, {"tanh", "silu", "gelu"}, lambda fn: re.escape(_executed_ops()[fn]),
+                 marks=_fails("GA2-L-1: ACT_BOUNDED_FORWARD's identity omits relu6 and hardswish, which the rule routes to it")),
+    pytest.param("backward", "ACT_BACKWARD", ACT_BACKWARD, {"relu", "tanh", "sigmoid", "silu", "gelu"}, lambda fn: rf"Ops\.{fn}Vjp",
+                 marks=_fails("GA2-L-1: ACT_BACKWARD's identity omits 7 routed activations (no executed VJP op named)")),
+])
+def test_act_claim_covers_every_activation_the_rule_routes_to_it(direction, name, claim, required, op_pattern):
+    """A claim read for an activation names that activation's executed op (forward: as ACT_LIPSCHITZ does; backward: its VJP)."""
+    routed = _routed(direction, name)
+    assert set(routed) >= required
+    missing = [fn for fn in routed if not re.search(op_pattern(fn) + r"\b", claim.lean_identity)]
     assert missing == []
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
                    reason="GA2-L-2: attainment.entries falls back to every activation's row, so relu6 borrows gelu/silu/tanh")
 def test_relu6_witness_rows_do_not_borrow_other_activations_attainment():
-    """A relu6 row's status rests only on relu6 entries: no other activation's lower claim, and its change (a
-    Lipschitz bound, ACT_LIPSCHITZ) upper-only as for every non-identity activation."""
+    """A relu6 row rests on relu6 entries only (no other activation's lower claim), its change upper-only (ACT_LIPSCHITZ)."""
     table = attainment.attains_table()
     _, sets = nd.witnesses(lambda: derive_for(mlp(act="relu6"), ADAM))
     rows = [r for ws in sets for r in ws.rows if r.op_kind == "act" and r.why.startswith("term of ")]

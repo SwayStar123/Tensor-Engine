@@ -31,9 +31,9 @@ never add them. Item numbers are stable because code and docs cite them: cite as
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
-- **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, BatchNorm SCALE,
-  delta-rule memory, unchecked rank "full", unstated sampled rules, claims cited outside their domain; each has a
-  strict xfail. → `research/generality_audit.md` "1.", "2."
+- **Generality audit 2 (task 88), wrong results and silent overreach.** Pool position counts, a refuted vanishing
+  Z-dot, delta-rule memory, unchecked rank "full", BatchNorm SCALE, unstated sampled rules, claims cited outside their
+  domain; each has a strict xfail. → `research/generality_audit.md` "1.", "2."
 - **Optimizer-calculus upgrade (p9 / p15).** Per-state grades, the accumulated-covariance exponent, β-clock transfer,
   fixed-β certificates, a monotone orthogonaliser, typed claims; it would derive rules the engine refuses today.
   → `research/optimizer_calculus.md` "The upgrade"; SCG items → `research/scg_batch.md` "Open (todo, 2026-11-05)"
