@@ -1,13 +1,16 @@
-"""Slope, bend and null statistics for the duration exponent from per-T seed optima of log2 peak lr."""
+"""Paired-seed statistics for the duration exponent. Seed s shares its init and batch stream at every T, so each seed has
+its own trajectory log2 eta*_s(T); every statistic is computed per seed and inferred over seeds (t, n - 1 df)."""
 from __future__ import annotations
 
 import numpy as np
 from scipy.stats import t as student
 
 LEVEL = 0.05
-CAP_SLOPE = 0.5        # the engine's derived exponent after the cap
+MIN_SEEDS = 3          # seeds per T for any interval or test
+CAP_SLOPE = 0.5        # the engine's fixed-horizon SDE exponent (tensor_engine/sde.py), the slope after the cap
 
 
+# p23's conditional hypothesis (spectrum endpoint exponent q), not verified: only these maps' arithmetic is tested.
 def q_of_gamma(g):
     """Spectrum-endpoint exponent q of the cosine gamma, inverting gamma = (3q - 2)/(3q + 1)."""
     return (2 + g) / (3 * (1 - g))
@@ -26,123 +29,114 @@ def schedule(name, u):
     return {"cosine": lambda: 0.5 * (1 + np.cos(np.pi * u)), "linear": lambda: 1 - u, "constant": lambda: 1.0 + 0 * u}[name]()
 
 
-class Design:
-    """Every linear slope statistic of the per-T means as one matrix: window slopes, the full-range slope and the trend."""
-
-    def __init__(self, x, se, n, spans=(1, 2)):
-        x, se = np.asarray(x, float), np.asarray(se, float)
-        self.x, self.se, self.n = x, se, np.asarray(n)
-        pairs = [(i, i + k) for k in spans for i in range(len(x) - k)]
-        rows = []
-        for i, j in pairs:
+def contrasts(x, spans=(1, 2)):
+    """Labels and the matrix of linear gamma statistics of a trajectory over log2 T = x: window slopes over 1 and 2 steps,
+    the full-range least-squares slope and, from three points, the trend of the adjacent local slopes against midpoint."""
+    x = np.asarray(x, float)
+    rows, labels, adjacent = [], [], []
+    for k in spans:
+        for i in range(len(x) - k):
             row = np.zeros(len(x))
-            row[i], row[j] = 1 / (x[j] - x[i]), -1 / (x[j] - x[i])    # gamma = -(m_j - m_i) / (x_j - x_i)
+            row[i], row[i + k] = 1 / (x[i + k] - x[i]), -1 / (x[i + k] - x[i])    # gamma = -(y_j - y_i) / (x_j - x_i)
             rows.append(row)
-        self.labels = [f"{2 ** x[i]:g}->{2 ** x[j]:g}" for i, j in pairs]
-        self.mid = np.array([(x[i] + x[j]) / 2 for i, j in pairs])
-        if len(x) >= 2:
-            self.labels.append("full")
-            rows.append(-(x - x.mean()) / np.sum((x - x.mean()) ** 2))
-        adjacent = [r for r, (i, j) in zip(rows, pairs) if j == i + 1]
-        if len(adjacent) >= 2:
-            mid = np.array([(x[i] + x[i + 1]) / 2 for i in range(len(adjacent))])
-            w = 1 / np.array([np.sum(r ** 2 * se ** 2) for r in adjacent])
-            c = w * (mid - np.average(mid, weights=w)) / np.sum(w * (mid - np.average(mid, weights=w)) ** 2)
-            self.labels.append("trend")
-            rows.append(c @ np.array(adjacent))
-        self.L = np.array(rows)
-        self.sd = np.sqrt(np.sum(self.L ** 2 * se ** 2, axis=1))
-        terms = self.L ** 2 * se ** 2
-        self.df = terms.sum(1) ** 2 / np.sum(terms ** 2 / np.maximum(self.n - 1, 1), axis=1)   # Welch-Satterthwaite
-
-    def values(self, m):
-        return self.L @ m
-
-    def t_halfwidth(self):
-        return student.ppf(1 - LEVEL / 2, self.df) * self.sd
+            labels.append(f"{2 ** x[i]:g}->{2 ** x[i + k]:g}")
+            if k == 1:
+                adjacent.append(row)
+    if len(x) >= 2:
+        rows.append(-(x - x.mean()) / np.sum((x - x.mean()) ** 2))
+        labels.append("full")
+    if len(adjacent) >= 2:
+        mid = (x[:-1] + x[1:]) / 2
+        rows.append(((mid - mid.mean()) / np.sum((mid - mid.mean()) ** 2)) @ np.array(adjacent))
+        labels.append("trend")
+    return labels, np.array(rows)
 
 
-def moments(optima):
-    """Sorted Ts, log2 T, per-T mean, standard error and seed count of {T: seed optima}."""
-    Ts = np.array(sorted(optima))
-    mean = np.array([np.mean(optima[T]) for T in Ts])
-    se = np.array([np.std(optima[T], ddof=1) / np.sqrt(len(optima[T])) for T in Ts])
-    return Ts, np.log2(Ts), mean, se, np.array([len(optima[T]) for T in Ts])
+def t_interval(v):
+    """Mean of per-seed values and its half-width of the t interval over seeds."""
+    v = np.asarray(v, float)
+    return float(v.mean()), float(student.ppf(1 - LEVEL / 2, len(v) - 1) * v.std(ddof=1) / np.sqrt(len(v)))
 
 
-def resampled_means(optima, rng, centred):
-    """Per-T means of seeds resampled with replacement; centred: residuals about each T's mean (the null of no T effect)."""
+def slope_report(Y, x, draws=2000, seed=0):
+    """Per statistic of trajectories Y (seeds x T) over log2 T = x: per-seed values, their mean (= the statistic of the mean
+    trajectory), the t CI, and two separate nulls of "eta* the same at every T": the t band and the studentised sign-flip
+    band of the centred per-seed values (the paired-mean null, Monte Carlo p = (1 + k) / (1 + draws))."""
+    Y = np.asarray(Y, float)
+    n = len(Y)
+    if n < MIN_SEEDS:
+        raise ValueError(f"{n} seeds: paired intervals need at least {MIN_SEEDS}")
+    labels, L = contrasts(x)
+    V = Y @ L.T
+    mean, d = V.mean(0), V - V.mean(0)
+    sd = V.std(0, ddof=1)
+    flipped = np.random.default_rng(seed).choice([-1.0, 1.0], (draws, n)) @ d / n
+    t_null = flipped / np.sqrt(np.maximum(np.sum(d ** 2, axis=0) - n * flipped ** 2, 1e-300) / (n - 1) / n)   # studentised, as t_stat
+    flip = np.quantile(t_null, [LEVEL / 2, 1 - LEVEL / 2], axis=0) * sd / np.sqrt(n)
+    p_flip = (1 + np.sum(np.abs(t_null) >= np.abs(mean / (sd / np.sqrt(n))), axis=0)) / (1 + draws)
     out = []
-    for T in sorted(optima):
-        v = np.asarray(optima[T], float)
-        if centred:
-            v = (v - v.mean()) * np.sqrt(len(v) / (len(v) - 1))
-        out.append(rng.choice(v, len(v)).mean())
-    return np.array(out)
+    for j, lab in enumerate(labels):
+        m, h = t_interval(V[:, j])
+        out.append({"label": lab, "value": m, "per_seed": V[:, j].tolist(), "ci_t": [m - h, m + h], "null_t": [-h, h],
+                    "null_flip": [float(flip[0, j]), float(flip[1, j])], "p_flip": float(p_flip[j]),
+                    "outside_t": bool(abs(m) > h), "outside_flip": bool(m < flip[0, j] or m > flip[1, j])})
+    return out
 
 
-def band(draws, level=LEVEL):
-    return np.quantile(draws, [level / 2, 1 - level / 2], axis=0)
-
-
-def slope_report(optima, draws=2000, seed=0):
-    """Per statistic: value, t CI, seed-bootstrap CI, null bands (seed-resampled and parametric) and whether it is outside the wider one."""
-    Ts, x, m, se, n = moments(optima)
-    design = Design(x, se, n)
-    rng = np.random.default_rng(seed)
-    value = design.values(m)
-    boot = band(np.array([design.values(resampled_means(optima, rng, False)) for _ in range(draws)]))
-    null = band(np.array([design.values(resampled_means(optima, rng, True)) for _ in range(draws)]))
-    half = design.t_halfwidth()
-    lo, hi = np.minimum(null[0], -half), np.maximum(null[1], half)
-    return [{"label": lab, "value": float(v), "se": float(s), "ci_t": [float(v - h), float(v + h)],
-             "ci_boot": [float(b0), float(b1)], "null_resample": [float(a), float(b)],
-             "null_param": [float(-h), float(h)], "outside_null": bool(v < l or v > u)}
-            for lab, v, s, h, b0, b1, a, b, l, u in zip(design.labels, value, design.sd, half, *boot, *null, lo, hi)]
-
-
-def fit_power(x, y, se):
-    """Weighted line y = a - gamma x: (prediction, chi2, gamma)."""
-    slope, intercept = np.polyfit(x, y, 1, w=1 / se)
-    pred = intercept + slope * x
-    return pred, float(np.sum(((y - pred) / se) ** 2)), float(-slope)
-
-
-def fit_cap(x, y, se, points=401):
-    """Weighted y = min(c, a - CAP_SLOPE x), profiled over the break: (prediction, chi2, log2 break T)."""
-    w = 1 / se ** 2
+def fits(Y, x, points=101):
+    """Per row of Y: OLS power law and the cap y = min(c, a - CAP_SLOPE x), profiled over its break (a changepoint, so not an
+    equal-parameter comparison): (gamma, SS_power, SS_cap, log2 break)."""
+    Y, xc = np.atleast_2d(Y), x - x.mean()
+    resid = Y - Y.mean(1, keepdims=True)
+    slope = resid @ xc / np.sum(xc ** 2)
+    ss_power = np.sum((resid - slope[:, None] * xc) ** 2, axis=1)
     breaks = np.linspace(x.min(), x.max(), points)
     tail = CAP_SLOPE * np.maximum(x[None] - breaks[:, None], 0)
-    c = ((y + tail) * w).sum(1) / w.sum()
-    chi2 = (w * (y - (c[:, None] - tail)) ** 2).sum(1)
-    k = int(np.argmin(chi2))
-    return c[k] - tail[k], float(chi2[k]), float(breaks[k])
+    Z = Y[:, None, :] + tail[None]                      # y - (c - tail) = Z - c
+    ss = np.sum((Z - Z.mean(2, keepdims=True)) ** 2, axis=2)
+    k = ss.argmin(1)
+    return -slope, ss_power, ss[np.arange(len(Y)), k], breaks[k]
 
 
-def _bend(design, x, m, se):
-    power, cap = fit_power(x, m, se), fit_cap(x, m, se)
-    trend = design.values(m)[-1]
-    return power, cap, power[1] - cap[1], trend
+def t_stat_rows(v):
+    """Paired t statistic of each row of per-seed values."""
+    return v.mean(-1) / (v.std(-1, ddof=1) / np.sqrt(v.shape[-1]))
 
 
-def model_comparison(optima, draws=500, seed=0):
-    """Power law against the cap model on the per-T means (pooled seed sd, assumed equal across T), each calibrated by
-    parametric bootstrap around both fits."""
-    Ts, x, m, _, n = moments(optima)
-    sd = np.sqrt(sum(np.var(optima[T], ddof=1) * (len(optima[T]) - 1) for T in Ts) / np.sum(n - 1))
-    se = sd / np.sqrt(n)
-    design = Design(x, se, n)
-    power, cap, dss, trend = _bend(design, x, m, se)
-    rng = np.random.default_rng(seed)
+def bend_report(Y, x, draws=200, seed=0):
+    """Cap against power law, fitted per seed and to the mean trajectory. Verdict inputs: the one-sided paired t tests of
+    per-seed delta SS = SS_power - SS_cap and per-seed trend (both > 0 under a cap), and a parametric bootstrap of their
+    studentised statistics under the power law fitted to the mean trajectory, with the seed covariance estimated from Y and
+    re-estimated in every simulated n-seed sample (p = (1 + k) / (1 + draws))."""
+    Y, x = np.asarray(Y, float), np.asarray(x, float)
+    n = len(Y)
+    if n < MIN_SEEDS:
+        raise ValueError(f"{n} seeds: paired tests need at least {MIN_SEEDS}")
+    trend_row = contrasts(x)[1][-1]
+    _, ss_p, ss_c, _ = fits(Y, x)
+    dss, trend = ss_p - ss_c, Y @ trend_row
+    mean_g, mean_p, mean_c, brk = fits(Y.mean(0), x)
+    observed = (t_stat_rows(dss), t_stat_rows(trend))
+    centre = Y.mean() - mean_g[0] * (x - x.mean())                      # the power law fitted to the mean trajectory
+    factor = (Y - Y.mean(0)) / np.sqrt(n - 1)
+    S = centre + (np.random.default_rng(seed).normal(size=(draws, n, n)) @ factor).reshape(draws * n, -1)
+    _, a, b, _ = fits(S, x)
+    sims = np.stack([t_stat_rows((a - b).reshape(draws, n)), t_stat_rows((S @ trend_row).reshape(draws, n))], axis=1)
+    return {"gamma_power": float(mean_g[0]), "delta_ss_mean_trajectory": float(mean_p[0] - mean_c[0]), "break_T": float(2 ** brk[0]),
+            "delta_ss_seeds": dss.tolist(), "trend_seeds": trend.tolist(),
+            "delta_ss": float(dss.mean()), "trend": float(trend.mean()),
+            "p_t_delta_ss": float(student.sf(observed[0], n - 1)), "p_t_trend": float(student.sf(observed[1], n - 1)),
+            "p_boot_delta_ss": float((1 + np.sum(sims[:, 0] >= observed[0])) / (1 + draws)),
+            "p_boot_trend": float((1 + np.sum(sims[:, 1] >= observed[1])) / (1 + draws))}
 
-    def simulate(centre):
-        sims = [_bend(design, x, centre + rng.normal(0, se), se) for _ in range(draws)]
-        return np.array([s[2] for s in sims]), np.array([s[3] for s in sims])
 
-    (dss_p, trend_p), (dss_c, trend_c) = simulate(power[0]), simulate(cap[0])
-    dss_thr, trend_thr = np.quantile(dss_p, 1 - LEVEL), np.quantile(trend_p, 1 - LEVEL)
-    return {"gamma_power": power[2], "ss_power": power[1], "ss_cap": cap[1], "break_T": float(2 ** cap[2]),
-            "delta_ss": float(dss), "trend": float(trend),
-            "p_delta_ss_under_power": float(np.mean(dss_p >= dss)), "p_trend_under_power": float(np.mean(trend_p >= trend)),
-            "power_of_delta_ss": float(np.mean(dss_c > dss_thr)), "power_of_trend": float(np.mean(trend_c > trend_thr)),
-            "cap_preferred_under_cap": float(np.mean(dss_c > 0)), "power_preferred_under_power": float(np.mean(dss_p < 0))}
+def bend_rejects(b):
+    """The power law is rejected when all four bend p-values are below LEVEL."""
+    return all(b[k] < LEVEL for k in ("p_t_delta_ss", "p_t_trend", "p_boot_delta_ss", "p_boot_trend"))
+
+
+def mapped_interval(per_seed, mean_value, f):
+    """f applied to the mean-trajectory value, and the t interval over the per-seed mapped values (f is monotone, so this is
+    the interval of the mapped statistic; nan where any seed leaves f's domain)."""
+    m, h = t_interval([f(g) for g in per_seed])
+    return f(mean_value), m - h, m + h

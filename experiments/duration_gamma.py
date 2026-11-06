@@ -1,9 +1,8 @@
 """Fixed-horizon tuned-peak-lr sweep for the duration exponent gamma (todo P1.7), on CPU, over schedules and horizons.
 
-``--sweep``: per (preset, width, schedule, T) a half-octave grid of log2 peak lrs, per seed; the grid is placed at
-``center - slope * log2(T / 1000)`` and extended until the best point has two points on each side. One json line per run
-(resumable, appended by the parent). ``--report``: per-seed parabola optima, local and full slopes with t / bootstrap
-CIs against seed-null bands, the trend of the slope, power law against the cap model, and the p23 predictions.
+Sweep: per (preset, width, schedule, T, seed) a half-octave grid of log2 peak lrs, placed at ``center - slope *
+log2(T / 1000)`` and extended until every seed's best point has two grid points on each side (one json line per run,
+resumable). ``--report``: paired per-seed optima, slopes, bend test and the p23 predictions (experiments/duration_stats.py).
 
     python -m experiments.duration_gamma --steps 1000,2000,4000 --schedules cosine,linear,constant
     python -m experiments.duration_gamma --report --summary-out results/duration_gamma_summary.json
@@ -22,8 +21,8 @@ from collections import defaultdict
 import numpy as np
 import torch
 
-from experiments.duration_stats import (gamma_constant, gamma_linear, model_comparison, q_of_gamma, schedule,
-                                        slope_report)
+from experiments.duration_stats import (MIN_SEEDS, bend_rejects, bend_report, gamma_constant, gamma_linear, mapped_interval, q_of_gamma,
+                                        schedule, slope_report)
 from experiments.reporting import quadratic_optimum
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
@@ -32,14 +31,34 @@ from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
 KEY = ("preset", "width", "depth", "seq", "batch", "schedule", "steps", "seed", "log2_peak")
+CELL = KEY[:7]
 HALF = 0.5
+EVAL_BATCHES = EVAL_WINDOWS = 32
 
 
-def load(path):
+def load(path, repair=False):
+    """Rows of a sweep file; a truncated last line is skipped with a warning (cut from the file with repair), a non-finite
+    val counts as diverged."""
     if not os.path.exists(path):
         return []
-    with open(path) as f:
-        return [json.loads(line) for line in f if line.strip()]
+    with open(path, "rb") as f:
+        lines = f.read().splitlines(keepends=True)
+    rows, end = [], 0
+    for i, line in enumerate(lines):
+        try:
+            row = json.loads(line) if line.strip() else None
+        except json.JSONDecodeError:
+            if i < len(lines) - 1:
+                raise
+            print(f"warning: skipping truncated last line of {path}")
+            if repair:
+                os.truncate(path, end)
+            break
+        end += len(line)
+        if row is not None:
+            row["val"] = row["val"] if np.isfinite(row["val"]) else float("inf")
+            rows.append(row)
+    return rows
 
 
 @functools.lru_cache(maxsize=None)
@@ -60,12 +79,12 @@ def _data(seq, eval_batches, eval_windows):
     return split[False], ev
 
 
-def train(key, eval_batches, eval_windows):
+def train(key):
     """One run through GraphModel + param_groups + EngineOptimizer; val / test are inf if the loss diverged."""
     from experiments.geometry_presets import BASE, BASE_DEPTH
     from experiments.tinystories import windows
     geometry, graph, d, rules = _derived(key["preset"])
-    train_bytes, ev = _data(key["seq"], eval_batches, eval_windows)
+    train_bytes, ev = _data(key["seq"], EVAL_BATCHES, EVAL_WINDOWS)
     torch.manual_seed(key["seed"])
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": key["width"], "depth": key["depth"]}, BASE_DEPTH))
     groups = param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
@@ -94,9 +113,8 @@ def train(key, eval_batches, eval_windows):
 
 
 def _work(job):
-    key, ev = job
     start = time.time()
-    return {**key, **train(key, *ev), "seconds": round(time.time() - start, 1)}
+    return {**job, **train(job), "seconds": round(time.time() - start, 1)}
 
 
 def initial_grid(T, center, slope, points):
@@ -104,30 +122,32 @@ def initial_grid(T, center, slope, points):
     return {c + HALF * k for k in range(-(points // 2), points - points // 2)}
 
 
-def extension(means, need=2):
-    """Grid points to add below / above so the best seed-mean val has ``need`` points on each side (inf counts as worst)."""
-    pts = sorted(means)
-    i = int(np.argmin([means[p] for p in pts]))
+def extension(grid, need=2):
+    """Points to add below / above so the best of {log2 peak: val} has ``need`` grid points on each side (inf is worst)."""
+    pts = sorted(grid)
+    i = int(np.argmin([grid[p] for p in pts]))
     return ([pts[0] - HALF * k for k in range(1, need - i + 1)] + [pts[-1] + HALF * k for k in range(1, need - (len(pts) - 1 - i) + 1)])
+
+
+def split_list(text, cast):
+    return [cast(x) for x in text.split(",")]
 
 
 def sweep(args):
     torch.set_num_threads(1)
-    ev = (args.eval_batches, args.eval_windows)
-    csv = lambda s, f: [f(x) for x in s.split(",")]
-    rows = load(args.sweep_out)
+    rows = load(args.sweep_out, repair=True)
     results = {tuple(r[k] for k in KEY): r for r in rows}
-    cells = {(p, w, args.depth, args.seq, args.batch, sch, T): initial_grid(T, args.center, args.slope, args.points)
-             for p, w, sch, T in itertools.product(csv(args.presets, str), csv(args.widths, float), csv(args.schedules, str), csv(args.steps, int))}
-    for cell in cells:
-        cells[cell] |= {r["log2_peak"] for r in rows if tuple(r[k] for k in KEY[:7]) == cell}
-    limit = {cell: (min(g) - args.max_extend * HALF, max(g) + args.max_extend * HALF) for cell, g in cells.items()}
-    seeds = csv(args.seeds, int)
+    seeds = split_list(args.seeds, int)
+    start = {(p, w, args.depth, args.seq, args.batch, sch, T): initial_grid(T, args.center, args.slope, args.points)
+             for p, w, sch, T in itertools.product(split_list(args.presets, str), split_list(args.widths, float),
+                                                   split_list(args.schedules, str), split_list(args.steps, int))}
+    limit = {cell: (min(g) - args.max_extend * HALF, max(g) + args.max_extend * HALF) for cell, g in start.items()}
+    cells = {cell: set(g) | {r["log2_peak"] for r in rows if tuple(r[k] for k in CELL) == cell} for cell, g in start.items()}
     pool = multiprocessing.get_context("spawn").Pool(args.workers, torch.set_num_threads, (1,)) if args.workers > 1 else None
     while True:
-        jobs = [({**dict(zip(KEY[:7], cell)), "seed": s, "log2_peak": k}, ev) for cell, grid in cells.items() for k in sorted(grid) for s in seeds
-                if tuple({**dict(zip(KEY[:7], cell)), "seed": s, "log2_peak": k}[f] for f in KEY) not in results]
-        jobs.sort(key=lambda j: -j[0]["steps"] * j[0]["width"])     # longest first
+        jobs = [{**dict(zip(CELL, cell)), "seed": s, "log2_peak": k} for cell, grid in cells.items() for k in sorted(grid) for s in seeds]
+        jobs = [j for j in jobs if tuple(j[f] for f in KEY) not in results]
+        jobs.sort(key=lambda j: -j["steps"] * j["width"])     # longest first
         for rec in (pool.imap_unordered(_work, jobs) if pool else map(_work, jobs)):
             results[tuple(rec[k] for k in KEY)] = rec
             with open(args.sweep_out, "a") as f:
@@ -135,77 +155,102 @@ def sweep(args):
             print(json.dumps(rec), flush=True)
         added = 0
         for cell, grid in cells.items():
-            means = {k: np.mean([results[(*cell, s, k)]["val"] for s in seeds]) for k in grid}
-            new = [k for k in extension(means) if limit[cell][0] <= k <= limit[cell][1]]
-            grid.update(new)
+            new = {k for s in seeds for k in extension({k: results[(*cell, s, k)]["val"] for k in grid}) if limit[cell][0] <= k <= limit[cell][1]}
+            grid |= new
             added += len(new)
         if not added:
             break
     if pool:
         pool.close()
+    for cell, grid in cells.items():
+        for s in seeds:
+            if extension({k: results[(*cell, s, k)]["val"] for k in grid}):
+                print(f"UNBRACKETED {dict(zip(CELL, cell))} seed {s} after --max-extend {args.max_extend}: the report excludes this T")
 
 
 def seed_optima(rows):
-    """{(preset, width, schedule): {T: seed optima}}, the seed-mean grid and flag counts; only unflagged parabola fits count."""
-    runs = defaultdict(lambda: defaultdict(dict))        # cell -> seed -> {peak: val}
+    """{(preset, width, schedule): ({T: {seed: optimum}}, {T: reason excluded})}. A T is excluded whole, never by dropping
+    seeds, when it has fewer than MIN_SEEDS seeds, lacks a seed another T of its cell has, or a seed's best point is not
+    bracketed by two grid points on each side or its parabola fit is flagged."""
+    runs = defaultdict(lambda: defaultdict(dict))        # (cell, T) -> seed -> {peak: val}
     for r in rows:
         runs[(r["preset"], r["width"], r["schedule"], r["steps"])][r["seed"]][r["log2_peak"]] = r["val"]
-    out = defaultdict(dict)
-    info = {}
+    cell_seeds = defaultdict(set)
     for (p, w, sch, T), per_seed in runs.items():
-        fits, flags = [], []
-        for s, grid in per_seed.items():
-            opt = quadratic_optimum(list(grid), list(grid.values())) if np.isfinite(list(grid.values())).any() else None
-            if opt is not None and opt.fit is not None and not opt.flag:
-                fits.append(opt.fit)
+        cell_seeds[(p, w, sch)] |= set(per_seed)
+    out = defaultdict(lambda: ({}, {}))
+    for (p, w, sch, T), per_seed in sorted(runs.items()):
+        optima, excluded = out[(p, w, sch)]
+        why = []
+        if len(per_seed) < MIN_SEEDS:
+            why.append(f"{len(per_seed)} seeds < {MIN_SEEDS}")
+        if set(per_seed) != cell_seeds[(p, w, sch)]:
+            why.append(f"seeds {sorted(cell_seeds[(p, w, sch)] - set(per_seed))} absent")
+        fits = {}
+        for s, grid in sorted(per_seed.items()):
+            if extension(grid):
+                why.append(f"seed {s} unbracketed (grid {min(grid):g}..{max(grid):g})")
+                continue
+            opt = quadratic_optimum(list(grid), list(grid.values()))
+            if opt.flag or opt.fit is None:
+                why.append(f"seed {s} fit {opt.flag}")
             else:
-                flags.append(f"seed {s}: {opt.flag if opt else 'diverged'}")
-        peaks = sorted({k for g in per_seed.values() for k in g})
-        mean = {k: float(np.mean([g[k] for g in per_seed.values() if k in g])) for k in peaks}
-        info[(p, w, sch, T)] = {"grid": mean, "dropped": flags}
-        if len(fits) >= 2:
-            out[(p, w, sch)][T] = fits
-    return out, info
+                fits[s] = opt.fit
+        if why:
+            excluded[T] = "; ".join(why)
+        else:
+            optima[T] = fits
+    return out, cell_seeds
 
 
 def report(args):
-    optima, info = seed_optima(load(args.sweep_out))
-    summary, gammas = {}, {}
-    for (p, w, sch), per_T in sorted(optima.items()):
-        Ts = sorted(per_T)
+    cells, _ = seed_optima(load(args.sweep_out))
+    if not cells:
+        print(f"no rows in {args.sweep_out}")
+    summary, full, bends = {}, {}, {}
+    for (p, w, sch), (optima, excluded) in sorted(cells.items()):
         print(f"\n{p} width {w:g} {sch}:")
-        for T in Ts:
-            i = info[(p, w, sch, T)]
-            print(f"  T {T:6d}: log2 eta* {np.mean(per_T[T]):+.2f} +- {np.std(per_T[T], ddof=1) / np.sqrt(len(per_T[T])):.2f} ({len(per_T[T])} seeds)"
-                  + (f"  dropped {i['dropped']}" if i["dropped"] else "") + f"  grid {min(i['grid']):g}..{max(i['grid']):g}")
-        if len(Ts) < 2:
-            continue
-        slopes = slope_report(per_T, args.draws)
-        entry = {"optima": {T: per_T[T] for T in Ts}, "dropped": {T: info[(p, w, sch, T)]["dropped"] for T in Ts}, "slopes": slopes}
-        for s in slopes:
-            print(f"  gamma {s['label']:>11s}: {s['value']:+.3f} t[{s['ci_t'][0]:+.3f},{s['ci_t'][1]:+.3f}] boot[{s['ci_boot'][0]:+.3f},{s['ci_boot'][1]:+.3f}]"
-                  f" null resample[{s['null_resample'][0]:+.3f},{s['null_resample'][1]:+.3f}] param +-{s['null_param'][1]:.3f}"
-                  f"  {'OUTSIDE null (wider band)' if s['outside_null'] else 'inside null'}")
-        if len(Ts) >= 3:
-            print("  cap hypothesis: local gamma rises to 1/2 after the break (trend > 0); spectrum: constant (trend 0)")
-            entry["models"] = m = model_comparison(per_T, args.draws // 4)
-            print(f"  power law gamma {m['gamma_power']:.3f} SS {m['ss_power']:.2f} | cap SS {m['ss_cap']:.2f} break T {m['break_T']:.0f} | dSS {m['delta_ss']:+.2f}"
-                  f" p(power) {m['p_delta_ss_under_power']:.2f}, detector power {m['power_of_delta_ss']:.2f}; trend {m['trend']:+.3f} p(power) {m['p_trend_under_power']:.2f},"
-                  f" power {m['power_of_trend']:.2f}; model preferred right: cap {m['cap_preferred_under_cap']:.2f}, power {m['power_preferred_under_power']:.2f}")
-        gammas[(p, w, sch)] = next(s for s in slopes if s["label"] == "full")
+        for T, reason in excluded.items():
+            print(f"  T {T:6d}: EXCLUDED, {reason}")
+        for T, fits in optima.items():
+            v = list(fits.values())
+            print(f"  T {T:6d}: log2 eta* {np.mean(v):+.2f} +- {np.std(v, ddof=1) / np.sqrt(len(v)):.2f} ({len(v)} seeds)")
+        entry = {"optima": optima, "excluded": excluded}
         summary[f"{p}|{w:g}|{sch}"] = entry
-    for (p, w) in sorted({(p, w) for p, w, _ in gammas}):
-        if (p, w, "cosine") not in gammas:
+        if len(optima) < 3:
+            print(f"  only {len(optima)} usable T (< 3): slope statistics need at least 3, none reported")
             continue
-        g = gammas[(p, w, "cosine")]
-        lo, v, hi = (q_of_gamma(x) if x < 1 else float("nan") for x in (g["ci_t"][0], g["value"], g["ci_t"][1]))
-        pred = {"q": [lo, v, hi], "linear": [gamma_linear(x) for x in (lo, v, hi)], "constant": [gamma_constant(x) for x in (lo, v, hi)]}
-        print(f"\n{p} width {w:g} spectrum endpoint from cosine gamma {g['value']:.3f}: q {v:.3f} [{lo:.3f},{hi:.3f}]")
+        Ts = sorted(optima)
+        x, Y = np.log2(Ts), np.array([[optima[T][s] for T in Ts] for s in sorted(optima[Ts[0]])])
+        entry["slopes"] = slopes = slope_report(Y, x, args.draws)
+        for s in slopes:
+            print(f"  gamma {s['label']:>11s}: {s['value']:+.3f} t[{s['ci_t'][0]:+.3f},{s['ci_t'][1]:+.3f}]"
+                  f" | t band +-{s['null_t'][1]:.3f} {'OUT' if s['outside_t'] else 'in'}"
+                  f" | seed-null band [{s['null_flip'][0]:+.3f},{s['null_flip'][1]:+.3f}] p {s['p_flip']:.4f} {'OUT' if s['outside_flip'] else 'in'}")
+        full[(p, w, sch)] = next(s for s in slopes if s["label"] == "full")
+        if len(Ts) < 4:
+            print(f"  bend: {len(Ts)} usable Ts (< 4), cap against power law not tested")
+            continue
+        entry["bend"] = b = bend_report(Y, x, args.draws // 10)
+        bends[(p, w, sch)] = bend_rejects(b)
+        print(f"  bend (cap vs power law gamma {b['gamma_power']:.3f}): dSS {b['delta_ss']:+.3f} (mean trajectory {b['delta_ss_mean_trajectory']:+.3f}, break T {b['break_T']:.0f})"
+              f" paired-t p {b['p_t_delta_ss']:.3f} boot p {b['p_boot_delta_ss']:.3f}; trend {b['trend']:+.3f} paired-t p {b['p_t_trend']:.3f} boot p {b['p_boot_trend']:.3f}"
+              f" -> {'power law REJECTED' if bends[(p, w, sch)] else 'power law not rejected'}")
+    for (p, w) in sorted({(p, w) for p, w, _ in full}):
+        if (p, w, "cosine") not in full:
+            continue
+        g = full[(p, w, "cosine")]
+        pred = {k: mapped_interval(g["per_seed"], g["value"], lambda x, f=f: f(q_of_gamma(x)) if x < 1 else float("nan"))
+                for k, f in {"q": lambda q: q, "linear": gamma_linear, "constant": gamma_constant}.items()}
+        verdict = {True: "bend test REJECTS the power law: the full-range gamma is not one exponent, read the prediction with that caveat",
+                   False: "bend test does not reject the power law", None: "bend not tested"}[bends.get((p, w, "cosine"))]
+        print(f"\n{p} width {w:g} p23 spectrum endpoint (conditional hypothesis) from full-range cosine gamma {g['value']:.3f}; {verdict}")
+        print(f"  q {pred['q'][0]:.3f} [{pred['q'][1]:.3f},{pred['q'][2]:.3f}] (value at the mean-trajectory gamma; interval: t over per-seed mapped values)")
         for sch in ("linear", "constant"):
-            m = gammas.get((p, w, sch))
-            print(f"  gamma_{sch}: predicted {pred[sch][1]:.3f} [{pred[sch][0]:.3f},{pred[sch][2]:.3f}]  measured "
-                  + (f"{m['value']:.3f} [{m['ci_t'][0]:.3f},{m['ci_t'][1]:.3f}]" if m else "n/a") + "")
-        summary[f"{p}|{w:g}|prediction"] = pred
+            m = full.get((p, w, sch))
+            print(f"  gamma_{sch}: predicted {pred[sch][0]:.3f} [{pred[sch][1]:.3f},{pred[sch][2]:.3f}]  measured "
+                  + (f"{m['value']:.3f} [{m['ci_t'][0]:.3f},{m['ci_t'][1]:.3f}]" if m else "n/a"))
+        summary[f"{p}|{w:g}|prediction"] = {"verdict": verdict, **pred}
     if args.summary_out:
         with open(args.summary_out, "w") as f:
             json.dump(summary, f, indent=1)
@@ -225,9 +270,7 @@ def parser():
     ap.add_argument("--center", type=float, default=-7.0, help="log2 peak at T = 1000")
     ap.add_argument("--slope", type=float, default=0.36, help="grid centre moves by -slope per octave of T")
     ap.add_argument("--points", type=int, default=7)
-    ap.add_argument("--max-extend", type=int, default=8, help="most points added on a side")
-    ap.add_argument("--eval-batches", type=int, default=32)
-    ap.add_argument("--eval-windows", type=int, default=32)
+    ap.add_argument("--max-extend", type=int, default=8, help="most points added on a side, counted from the initial grid")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--draws", type=int, default=2000)
     ap.add_argument("--sweep-out", default="results/duration_gamma_sweep.jsonl")
