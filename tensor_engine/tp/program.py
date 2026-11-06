@@ -58,7 +58,7 @@ from . import BASE_EPS
 from .gaussian import GaussianMatrix
 from .claim_bridge import gaussian_weight_power, sum_power
 from ..provenance import source
-from .series import Saturated, Scalar, Series, Term, par_generic
+from .series import Saturated, Scalar, Series, Term, par_generic, par_mul
 from .nulltest import Resolution
 from .tape import Layout, Node, Tape
 from .updates import Hyper, take_unreached
@@ -287,7 +287,7 @@ class LimitModel:
         self.ctx = ops.Context(size=self.layout.vsize, base_size=lambda d: self.layout.base[d.name],
                                factor=lambda op: 1.0, init_scale=self._init_coef, multiplier=lambda op: 1.0,
                                base_residuals=self._base_residuals, base_std={}, training=training,
-                               runtime_size=self._runtime_size)
+                               runtime_size=self._runtime_size, ratios=AxisRatios())
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}
         self.params: dict[str, object] = {}
@@ -596,12 +596,21 @@ class LimitModel:
     def moment_fluctuation(self, fn, a: Series, b: Series, summed) -> tuple | None:
         """Estimate the CLT-order exponent and RMS coefficient of a zero-limit moment at init.
         The RMS formula assumes independent centered coordinate products with finite second moment;
-        parity alone does not establish those assumptions or a Gaussian limit."""
+        parity alone does not establish those assumptions or a Gaussian limit, nor a sum coherent along some of its
+        dims (`Layout.sum_of`), which is rejected."""
         coef, power = self.layout.sum_factor(summed)
+        independent = sum_power(power, zero_mean=True)
         best = None
         for ea, ta in a.terms.items():
             for eb, tb in b.terms.items():
-                e = ea + eb + sum_power(power, zero_mean=True)
+                for _, pa, _ in ta.parts():
+                    for _, pb, _ in tb.parts():
+                        _, shift, clt = self.layout.sum_of(par_mul(pa, pb), summed)
+                        if clt and shift != independent:
+                            raise NotImplementedError(
+                                f"an init fluctuation coherent along some of the summed dims {sorted(map(str, summed))}:"
+                                " its RMS is not the independent-coordinates estimate")
+                e = ea + eb + independent
                 if best is None or e > best[0]:
                     best = (e, (fn(ta.coef ** 2, tb.coef ** 2) * coef).mean().sqrt().item())
         return best
