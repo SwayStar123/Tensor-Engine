@@ -67,7 +67,7 @@ import numpy as np
 
 from . import copies, crossover, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
-from .primitives.route import refresh_routed_support, support_stated
+from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
 from .claims.core import claim_reads, claim_terms_used, claims_used, shifted
@@ -376,13 +376,13 @@ class Derivation(DesiderataReport):
                  for key, found in self.crossovers.items()}
         return {key: found for key, found in along.items() if found}
 
-    def crossed_along(self, axis: str, ratios: Sequence[float], *,
-                      step: int) -> dict[tuple[str, str], tuple[Crossover, ...]]:
+    def crossed_along(self, axis: str, ratios: Sequence[float], *, step: int,
+                      tolerance: float | None = None) -> dict[tuple[str, str], tuple[Crossover, ...]]:
         """The crossovers along ``axis`` a measurement of optimizer step ``step`` over ``ratios`` crosses
-        (`crossovers_along`, `Crossover.crossed_by`): there the row's derived exponent does not hold, so it bounds
-        nothing over them."""
+        (`crossovers_along`, `Crossover.crossed_by` at slope ``tolerance``): there the row's derived exponent does not
+        hold, so it bounds nothing over them."""
         lowest, widest = min(ratios), max(ratios)
-        along = {key: tuple(c for c in found if c.crossed_by(lowest, widest))
+        along = {key: tuple(c for c in found if c.crossed_by(lowest, widest, tolerance))
                  for key, found in self.crossovers_along(axis, step=step).items()}
         return {key: found for key, found in along.items() if found}
 
@@ -2240,7 +2240,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
     d = derive(graph, _for(graph.reaching(), optimizer, assumptions), init_independent_of, init, optimizer)
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
     geometry = param_geometry(graph)
-    readings = _rank_crossovers(d, optimizer, geometry)
+    readings = _use_crossovers(d, optimizer, geometry)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
     switched_off = () if assumptions.grown_starts is not None else _grown_starts(graph, d)
@@ -2317,16 +2317,18 @@ def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]
     return tuple(found)
 
 
-def _rank_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
-    """Record in ``d`` the crossovers of the trained parameters' rank readings (`Optimizer.rank_reading`) at each use's
-    change row, closed like the rules' (`_rests_on`); what each parameter's reading rests on (`_derive_for` states
-    it)."""
+def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
+    """Record in ``d`` the crossovers at each trained parameter use's change row, closed like the rules'
+    (`_rests_on`): its rank reading's (`Optimizer.rank_reading`) and a routed member's selection's
+    (`selection_crossovers`); what each parameter's reading rests on (`_derive_for` states it)."""
     readings = {name: reading for name, p in d.graph.params.items()
                 if p.trainable and (reading := optimizer.rank_reading(p, geometry[name])) is not None}
     own: dict[tuple[str, str], tuple] = {}
     for op in d.graph.ops:
-        if op.param is not None and op.param.name in readings:
-            if found := readings[op.param.name].crossovers_at(op.output.name):
+        if op.param is not None and op.param.trainable:
+            reading = readings.get(op.param.name)
+            rank = () if reading is None else reading.crossovers_at(op.output.name)
+            if found := rank + selection_crossovers(op, d.graph):
                 own["delta", op.output.name] = _union(own.get(("delta", op.output.name), ()), found)
     for key, found in _rests_on(d.graph, own, d.assumptions).items():
         if key[0] in ("forward", "delta"):

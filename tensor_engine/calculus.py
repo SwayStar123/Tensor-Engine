@@ -378,6 +378,10 @@ class Transform:
     plain_step = False
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
+    # the premise under which an absolute cap on its step's RMS stays inactive (`update_norms.Clipped`): its rules are
+    # the uncapped step's, refused where a gradient-growing step's RMS grows (`Chain.lr`, `sde.schedule`); None: no
+    # cap. Read on the outermost transform only: a wrapper's rescale (`UnitRMS`, `Relative`) may undo the cap's effect
+    step_cap: Stated | None = None
     second_moment_normalised = False # denominator is a running root second moment
     memory_class = MemoryClass.SLOW
     linear = False          # the step is a linear map of the gradient history (homogeneity degree 1 is not enough)
@@ -1239,7 +1243,10 @@ FLAT_GRADIENT_SPECTRUM = Stated(
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "Each step's gradient has rank R >= every fan: per-step batch x positions at least both fans, and inputs and "
-    "backward signals spanning them (a fixed-size input set such as vocab < width, or few output classes, caps R).")
+    "backward signals spanning them (a fixed-size input set such as vocab < width, or few output classes, caps R). "
+    "The graph's distinct-input cap, a fact of the model, is checked (`full_rank_reading`): refused below both fans "
+    "at the base, a crossover where it falls below both. The uses per step are not: a traced example's batch is not "
+    "the training one.")
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
     "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "
@@ -1301,17 +1308,18 @@ class RankCrossing:
 
 @dataclass(frozen=True)
 class RankReading:
-    """`read_rank`'s result: ``rank`` "full", "one" or an `ExactRank`; ``base``: r at the base build; ``chosen``: the
-    term r is there; ``crossings``: where its exponents stop holding at step one; ``premises``: what the reading rests
-    on (`stated`); ``lifted_by``: the transform whose `lag_response` lifts R past step one (`LAG_LIFT`); ``terms``:
-    the min's terms (R first); ``derived``: the rank exponent along each axis; ``drifting``: whether the input-set
-    term's inputs depend on trained parameters (`INPUT_SET_DRIFT`)."""
+    """`read_rank`'s or `full_rank_reading`'s result: ``rank`` "full", "one" or an `ExactRank`; ``base``: r at the
+    base build (None: unknown); ``chosen``: the term r is there; ``crossings``: where its exponents stop holding at
+    step one; ``premises``: what it rests on (`stated`); ``lifted_by``: the transform whose `lag_response` lifts R past
+    step one (`LAG_LIFT`; None: R declared); ``terms``: the min's terms (R first, if read); ``derived``: the rank
+    exponent along each axis; ``drifting``: the input-set term's inputs depend on trained parameters
+    (`INPUT_SET_DRIFT`)."""
     rank: str | ExactRank
-    base: int
+    base: int | None
     chosen: BaseCount
     crossings: tuple[RankCrossing, ...]
     premises: tuple[Stated, ...]
-    lifted_by: Transform
+    lifted_by: Transform | None
     terms: tuple[BaseCount, ...]
     derived: tuple[tuple[str, Fraction], ...]
     drifting: bool = False
@@ -1321,10 +1329,12 @@ class RankReading:
         """(crossing, constant, regime) per axis and side: step one's crossings (constant 1); past it the most
         conservative of those, the lifted ones at either end of `lag_bounds` (`_lifted_crossings`) and, for a term
         undetermined there (R without a lag response, a drifting input set), unknown ones (`_unknown_lift`); regime
-        "any" where the two coincide."""
-        moved = {"input_set"} if self.drifting else set()
-        determined = self.lifted_by.lag_response(1, self.terms[0].base) is not None
-        if not determined:
+        "any" where the two coincide. A declared R has no lift, and a drifting input set only rises past step one
+        (`INPUT_SET_DRIFT`), so under it step one's crossings are the earliest at every step."""
+        read = self.lifted_by is not None
+        moved = {"input_set"} if self.drifting and read else set()
+        determined = read and self.lifted_by.lag_response(1, self.terms[0].base) is not None
+        if read and not determined:
             moved.add(self.terms[0].input)
         out = []
         for axis, derived in self.derived:
@@ -1369,8 +1379,8 @@ class RankReading:
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
         """The `bounds` as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives")."""
-        stated = self.stated
-        return tuple(Crossover(tensor, "delta", c.axis, RANK_READING.name, "alternatives", c.derived, c.other,
+        stated, claim = self.stated, (RANK_READING if self.lifted_by is not None else FULL_RANK_GRADIENT).name
+        return tuple(Crossover(tensor, "delta", c.axis, claim, "alternatives", c.derived, c.other,
                                c.counts, c.ratio, 1, constant, (), True, stated, c.holds, regime)
                      for c, constant, regime in self.bounds)
 
@@ -1492,6 +1502,55 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
     crossings = tuple(c for axis in axes for c in _crossings(axis, chosen, terms))
     return RankReading(rank, base, chosen, crossings, (*premises, LAG_LIFT), lifted_by, tuple(terms), derived,
                        input_set is not None and geometry.input_drifts)
+
+
+def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
+    """`FULL_RANK_GRADIENT` checked against the graph's distinct-input cap V, a fact of the model (R's uses per step
+    are what "full" declares: a traced example's batch is not the training one). Refused where V is below both fans at
+    the base; else r = min(fans) holds along each axis until V falls below both (`_cap_below_fans`; at an unknown
+    ratio where a base is unknown and V grows slower than both). None without a cap."""
+    if geometry.input_set is None:
+        return None
+    fans = (BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in),
+            BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out))
+    cap = BaseCount("input_set", "distinct inputs per step (summed over its uses)", *geometry.input_set)
+    known = None not in (cap.base, *(fan.base for fan in fans))
+    smaller = min(fans, key=lambda fan: fan.base) if known else fans[0]
+    if known and cap.base < smaller.base:
+        raise ValueError(f"rank 'full' ({FULL_RANK_GRADIENT.name}): the {cap.what} cap the gradient's rank at "
+                         f"{cap.base}, below its {smaller.what} {smaller.base} at the base; give rank='auto' (read off "
+                         "the graph) or the rank")
+    r = geometry.read_fan_in.min(geometry.fan_out)
+    axes = sorted({axis for count in (*fans, cap) for axis in count.size.axes})
+    crossings = []
+    for axis in axes:
+        if known:
+            found = _cap_below_fans(cap, fans, axis)
+        else:
+            found = (None, fans[0]) if all(cap.size.get(axis) < fan.size.get(axis) for fan in fans) else None
+        if found is not None:
+            ratio, last = found
+            crossings.append(RankCrossing(axis, "below", r.get(axis), cap.size.get(axis), ratio, (last, cap)))
+    return RankReading("full", smaller.base, smaller, tuple(crossings), (FULL_RANK_GRADIENT,), None,
+                       (*fans, cap), tuple((axis, r.get(axis)) for axis in axes), geometry.input_drifts)
+
+
+def _cap_below_fans(cap: BaseCount, fans, axis: str) -> tuple[float, BaseCount] | None:
+    """The first ratio (>= 1) along ``axis`` from which ``cap`` is below every fan, with the fan it passes last; None
+    if it never is. In log ratio s each fan's {s >= 0 : cap < fan} is a half-line or empty: their intersection."""
+    low, high, last = 0.0, math.inf, fans[0]
+    for fan in fans:
+        slope, gap = float(fan.size.get(axis) - cap.size.get(axis)), math.log(fan.base / cap.base)
+        if slope > 0:
+            start, end = max(0.0, -gap / slope), math.inf
+        elif slope < 0:
+            start, end = 0.0, -gap / slope
+        else:
+            start, end = (0.0, math.inf) if gap > 0 else (0.0, 0.0)
+        if start >= low:
+            low, last = start, fan
+        high = min(high, end)
+    return (math.exp(low), last) if low < high else None
 
 
 @functools.lru_cache(maxsize=1 << 14)       # ~50 `_lifted_crossings` grids of R (<= 321 values at e_r = 1)
@@ -1720,7 +1779,12 @@ class Orthogonal(Transform):
     def assumes(self):
         branch = orthogonal_saturated_branch() if self.branch == "polar" else ORTHOGONAL_LINEAR_BRANCH
         common = (branch, ORTHOGONAL_INPUT_CAPTURE)
-        return (RANK_ONE_GRADIENT, *common) if self.cap == ONE else (FLAT_SPECTRUM, *common)
+        if self.cap == ONE:
+            return (RANK_ONE_GRADIENT, *common)
+        # polar's unit singular values make its lr rank-free (entries ~ sqrt(r), as the flat action reads them); the
+        # linear branch's entries are not, so its lr reads the counted rank
+        full = (FULL_RANK_GRADIENT,) if self.cap is None and self.branch == "linear" else ()
+        return (*full, FLAT_SPECTRUM, *common)
 
     @property
     def input_law(self):
@@ -2516,8 +2580,13 @@ class Chain(Optimizer):
         return out
 
     def rank_reading(self, param, geometry: ParamGeometry) -> RankReading | None:
+        """The transform's; else, where its rules rest on `FULL_RANK_GRADIENT`, that premise checked against the graph
+        (`full_rank_reading`)."""
         try:
-            return self._unresolved(param).rank_reading(geometry)
+            reading = self._unresolved(param).rank_reading(geometry)
+            if reading is None and FULL_RANK_GRADIENT in self._unresolved(param).resolved(geometry).assumes:
+                return full_rank_reading(geometry)
+            return reading
         except ValueError as error:
             raise ValueError(f"parameter {param.name}: {error}") from error
 
@@ -2571,7 +2640,13 @@ class Chain(Optimizer):
         larger than the update the rules ask for. A weight-relative step's entry is per unit of the stored weight's
         scale, which is subtracted too (`_weight_scale`; undetermined without one)."""
         transform = self._for(r.param, r.geometry)
-        lr = (r.mu - alpha) - transform.entry(*self._stored(r, alpha, self.step_gradient(r)))
+        step = transform.entry(*self._stored(r, alpha, self.step_gradient(r)))
+        grows = [axis for axis in step.axes if step.get(axis) > 0]
+        # a gradient-free step is bounded: its RMS rises at most to a constant, which the cap meets or not (stated)
+        if transform.step_cap is not None and not transform.gradient_free_step and grows:
+            raise DerivationError(f"{r.param.name}: {transform.name}'s step RMS grows like {step} along "
+                                  f"{', '.join(grows)}, so its cap binds there (`{transform.step_cap.name}`)")
+        lr = (r.mu - alpha) - step
         if not transform.weight_relative:
             return lr
         from .sde import Undetermined
@@ -2642,7 +2717,7 @@ class Constraint:
     # -(<W, U> / r^2) W to first order (Stiefel: -W sym(W^T U) / s^2), a binding clip changes the singular values
     keeps_row_space = False
     undamped = False            # its step drops the transform's damping (eps None): nothing to attain
-    assumes: tuple = ()
+    assumes: tuple = ()         # what it rests on whatever the inner step (`stated_for` adds what depends on it)
 
     @staticmethod
     def holds(param) -> bool:
@@ -2651,6 +2726,10 @@ class Constraint:
 
     def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
         return inner_lr()
+
+    def stated_for(self, structure: str, cap) -> tuple:
+        """Its assumptions for an inner step of ``structure`` and rank cap ``cap`` (`Optimizer.rank_for`)."""
+        return self.assumes
 
     def eps(self, inner: Callable[[], Mono | None]) -> Mono | None:
         return inner()
@@ -2706,6 +2785,12 @@ class Manifold(Constraint):
         if r.sigma is None:
             raise ValueError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
         return r.mu - r.sigma if self.step == "normalized" else inner_lr()
+
+    def stated_for(self, structure, cap):
+        """A normalised step's lr is its update's entry scale, which a flat update's counted rank sets (a rank-r
+        normalised step's spectral norm is ~ R / sqrt(r)): at no cap, `FULL_RANK_GRADIENT`."""
+        full = self.step == "normalized" and structure == Structure.FLAT and cap is None
+        return self.assumes + ((FULL_RANK_GRADIENT,) if full else ())
 
     def eps(self, inner):
         return None if self.undamped else inner()
@@ -2818,7 +2903,22 @@ class Assignment(Optimizer):
         return self._update(param, geometry)[0].rank_for(param, geometry)
 
     def rank_reading(self, param, geometry):
-        return self._update(param, geometry)[0].rank_reading(param, geometry)
+        """The optimizer's; else, where the manifold's rules rest on `FULL_RANK_GRADIENT`, that premise checked
+        (`full_rank_reading`)."""
+        optimizer, manifold = self._update(param, geometry)
+        reading = optimizer.rank_reading(param, geometry)
+        if reading is None and FULL_RANK_GRADIENT in self._manifold_stated(param, geometry, optimizer, manifold):
+            try:
+                return full_rank_reading(geometry)
+            except ValueError as error:
+                raise ValueError(f"parameter {param.name}: {error}") from error
+        return reading
+
+    @staticmethod
+    def _manifold_stated(param, geometry, optimizer, manifold) -> tuple:
+        if manifold is None:
+            return ()
+        return manifold.stated_for(optimizer.structure_for(param, geometry), optimizer.rank_for(param, geometry))
 
     def lr(self, r, alpha):
         optimizer, manifold = self._update(r.param, r.geometry)
@@ -2840,9 +2940,9 @@ class Assignment(Optimizer):
         return inner if manifold is None else manifold.damping_homogeneity(inner)
 
     def assumptions_for(self, param, geometry, first_update):
-        manifold = self._update(param, geometry)[1]
+        optimizer, manifold = self._update(param, geometry)
         own = super().assumptions_for(param, geometry, first_update)
-        return own if manifold is None else tuple(dict.fromkeys(own + manifold.assumes))
+        return tuple(dict.fromkeys(own + self._manifold_stated(param, geometry, optimizer, manifold)))
 
     def noise_powers(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)

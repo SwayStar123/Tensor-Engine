@@ -722,6 +722,19 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         else:
             assumptions.append(STEP_DIFFUSION_RESPONSE)
             step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
+    if (cap := data.transform.step_cap) is not None and isinstance(lr, Mono):
+        rms = update - lr if isinstance(update, Mono) else None
+        grows = [] if rms is None else [axis for axis in sorted(rms.axes) if rms.get(axis) > 0]
+        # a gradient-free step is bounded: its RMS rises at most to a constant, which the cap meets or not (stated)
+        if not data.transform.gradient_free_step and (rms is None or grows):
+            why = (f"its step RMS is not derived ({update.reason})" if rms is None else
+                   f"its step RMS grows like {rms} along {', '.join(grows)}")
+            unknown = Undetermined(f"transform {name}: {why}, so its cap may bind (`{cap.name}`)")
+            lr = decay = decoupled = update = step_diffusion = unknown
+            eps = unknown if eps is not None else None
+            coupled_l2 = unknown if coupled_l2 is not None else None
+        else:
+            assumptions.append(cap)
     if stays_stated and memory is MemoryClass.FIXED:
         assumptions.append(Stated("Gaussian response not derived",
                                   f"The response claims under iid Gaussian innovations are not used: {stays_stated}."))
