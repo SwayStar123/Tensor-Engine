@@ -69,20 +69,31 @@ local instance : PseudoMetricSpace C(H, V) :=
 theorem tendstoInMeasure_causalExecution
     (T : ℕ → Ω → ℕ → C(H × V, V)) (Tl : Ω → ℕ → C(H × V, V))
     (Z₀ : ℕ → Ω → C(H, V)) (Zl : Ω → C(H, V))
-    (hZm : ∀ r n, AEStronglyMeasurable (fun ω ↦ causalExecution (T n ω) (Z₀ n ω) r) μ)
-    (hp : ∀ r, TendstoInMeasure μ
-      (fun n ω ↦ (T n ω r, causalExecution (T n ω) (Z₀ n ω) r)) atTop
-      (fun ω ↦ (Tl ω r, causalExecution (Tl ω) (Zl ω) r)))
-    (hpm : ∀ r n, AEStronglyMeasurable
-      (fun ω ↦ (T n ω r, causalExecution (T n ω) (Z₀ n ω) r)) μ)
+    (hTm : ∀ r n, AEStronglyMeasurable (fun ω ↦ T n ω r) μ)
+    (hZ₀m : ∀ n, AEStronglyMeasurable (Z₀ n) μ)
+    (hp : ∀ r, TendstoInMeasure μ (fun n ω ↦ T n ω r) atTop (fun ω ↦ Tl ω r))
     (hZ₀ : TendstoInMeasure μ Z₀ atTop Zl) (r : ℕ) :
     TendstoInMeasure μ (fun n ω ↦ causalExecution (T n ω) (Z₀ n ω) r) atTop
       (fun ω ↦ causalExecution (Tl ω) (Zl ω) r) := by
+  have hExecm : ∀ k n, AEStronglyMeasurable
+      (fun ω ↦ causalExecution (T n ω) (Z₀ n ω) k) μ := by
+    intro k
+    induction k with
+    | zero => exact hZ₀m
+    | succ k ih =>
+        intro n
+        exact continuous_evaluateAlong.comp_aestronglyMeasurable
+          ((hTm k n).prodMk (ih n))
   induction r with
   | zero => exact hZ₀
   | succ r ihr =>
-      exact tendstoInMeasure_continuous (fun n ↦ hpm r n) (hp r)
-        (fun p ↦ evaluateAlong p.1 p.2) continuous_evaluateAlong (hZm (r + 1))
+      have hPairm : ∀ n, AEStronglyMeasurable
+          (fun ω ↦ (T n ω r, causalExecution (T n ω) (Z₀ n ω) r)) μ :=
+        fun n ↦ (hTm r n).prodMk (hExecm r n)
+      have hPair := TendstoInMeasure.prodMk (fun n ↦ hTm r n) (hExecm r) hPairm (hp r) ihr
+      exact tendstoInMeasure_continuous hPairm hPair
+        (fun p ↦ evaluateAlong p.1 p.2) continuous_evaluateAlong
+        (fun n ↦ continuous_evaluateAlong.comp_aestronglyMeasurable (hPairm n))
 
 /-- Slutsky supplies the continuous deterministic-error step needed for the in-law version. -/
 theorem slutzky_continuous_readout {E E' F : Type*} [MeasurableSpace E]
@@ -99,11 +110,12 @@ theorem slutzky_continuous_readout {E E' F : Type*} [MeasurableSpace E]
       (fun ω ↦ g (Z ω, c)) (fun _ ↦ μ) μ' := by
   exact hX.continuous_comp_prodMk_of_tendstoInMeasure_const hg hY hYm
 
-/-- The perturbation in a genuinely varying affine field vanishes locally uniformly. -/
-theorem affine_perturbation_witness (e : ℝ) :
-    Tendsto (fun n : ℕ ↦ e / (n + 1)) atTop (𝓝 0) := by
-  apply tendsto_const_nhds.div_atTop
-  exact tendsto_atTop_add_const_right _ _ tendsto_natCast_atTop_atTop
+/-- Constant random fields satisfy the hypotheses of causal convergence. -/
+theorem causalExecution_constant_witness (T : ℕ → C(H × V, V)) (Z : C(H, V)) (r : ℕ) :
+    TendstoInMeasure μ (fun (_ : ℕ) (_ : Ω) ↦ causalExecution T Z r) atTop
+      (fun _ ↦ causalExecution T Z r) := by
+  intro ε hε
+  simp [ne_of_gt hε]
 
 end
 
