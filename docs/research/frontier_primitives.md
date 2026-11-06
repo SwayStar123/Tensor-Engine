@@ -21,7 +21,8 @@ contraction queries.
   configured eager routes reject until the graph represents them exactly.
 - **Hash routing in the frontier replicas.** Selection by a frozen token table.
 - **Route flips (task 86).** Derived (claims.ROUTE_FLIP); open: the growing-k count (stated, unproved), boundary
-  avoidance after training, `keymask`'s held selection, and conformance comparing held passes to the held part.
+  avoidance after training, `keymask`'s held selection, and a route selecting every member (no flips; the rule still
+  adds them).
 - **Not derived, findings 2026-10-30.** Muon's change of a softmax router's logits along experts
   (`route.ROUTER_RANK`), and the router's parameter gradient above its Gaussian-law slope.
 - **`norm` over a routed group.** It is not local along it (an RMS norm mixes it only through `SCALE` when the group is

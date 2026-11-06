@@ -17,12 +17,13 @@ Task 86 (p22, unverified until task 85 formalises it). A step through top-k rout
 - p / (r / G) ≈ 0.21 in every case; per-seed β in (0.75, 1.5): a linear margin modulus (Gaussian, β = 1) fits.
 The route's change now adds J (claims.ROUTE_FLIP: the decomposition, J ≤ 2D·1[A ≠ B], the margin bound and the √p
 sandwich in Lean), reading the step over the margin at the tensor where the ranking is formed (the logits, through
-order-preserving maps), β = 1 stated (`route margin`), its lower side under `route crossing` and `expert contrast`.
+order-preserving maps), β = 1 stated (`route margin`), its lower side under `route crossing`. Conformance's held
+passes compare with the held reading (`Assumptions.held_selection`, `validate.held_reading`).
 Only the routed change along tokens moves (D^-1/2 to D^-1/4), and the router's lr does not, since it is set by its
 own logits' step. Boundary avoidance after training is stated, not established, and the engine's own router (initial
 margin n^-1/2) is in p22's singular regime at lr -> 0. A normalised route whose k is 1 at every size gives the router
-an identically zero gradient (float64 max 5.7e-20 against 1.0e-3 at k = 2): it is loss-invariant, the class task 77
-leaves unstepped.
+an identically zero gradient (float64 max 5.7e-20 against 1.0e-3 at k = 2): it is invariant only locally (`LOCAL`: a
+finite step re-selects), the gradient class task 77 leaves unstepped; until then the route reports the lr it still gets.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
