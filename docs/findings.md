@@ -482,7 +482,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Ties are nearly everywhere: almost every row a crossover reaches mixes a claim-free path with a claim-reading one](findings_log.md#2026-11-06--ties-are-nearly-everywhere-almost-every-row-a-crossover-reaches-mixes-a-claim-free-path-with-a-claim-reading-one)
-- [Gate 1a.1 reads tied and cyclic rows to third order; detecting a −0.3 decay costs ~200 seeds](findings_log.md#2026-11-06--gate-1a1-reads-tied-and-cyclic-rows-to-third-order-detecting-a-03-decay-costs-200-seeds)
+- [Gate 1a.1 reads mixed rows to third order; seeing a −0.3 decay costs 214 to 2013 seeds](findings_log.md#2026-11-06--gate-1a1-reads-mixed-rows-to-third-order-seeing-a-03-decay-costs-214-to-2013-seeds)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)

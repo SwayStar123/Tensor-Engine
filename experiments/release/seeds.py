@@ -13,26 +13,32 @@ from .coord import DECAY, PILOT_SEEDS, POWER, TOLERANCE, n_fits, on_gpu, test_le
 
 
 def power(a, spread, seeds, level):
-    """The probability that the low-side t-test (a's seed mean over its standard error >= the one-sided Student-t
-    quantile at ``level``, seeds - 1 df) passes at ``seeds`` seeds, when the per-seed a is normal with mean ``a`` and
-    standard deviation ``spread``: the noncentral t's tail (normality is the approximation)."""
+    """The probability that the low-side t-test passes: the noncentral t's tail, the per-seed a normal (the
+    approximation)."""
     df = seeds - 1
     return float(stats.nct.sf(stats.t.isf(level, df), df, math.sqrt(seeds) * a / spread))
 
 
-def decay_power(fit, rms, seeds, level):
-    """The probability that the low-side lack-of-fit F (`coord.low_side`) fails at ``seeds`` seeds a row on its pilot
-    law times n^-DECAY (``rms``: width -> the pilot's per-seed RMS; ``fit``: its pilot fit): the noncentral F with
-    noncentrality seeds |e|^2 / noise, e the residual of that curve's shape off the law, noise the pilot's (plugged in,
-    normality the approximation). The t-test on a may fire too, so this is a lower bound on detection."""
-    widths = sorted(rms, key=int)
-    r = np.array([int(w) for w in widths], dtype=float) / int(widths[0])
-    terms = r[:, None] ** np.array(fit["exponents"])
-    law = terms @ np.linalg.lstsq(terms, [np.mean(np.asarray(rms[w]) ** fit["power"]) for w in widths], rcond=None)[0]
-    shape = terms / (law * r ** (-DECAY * fit["power"]))[:, None]
+def decay_shift(fit):
+    """Per seed, the noncentrality |e|^2 / noise of the low-side lack-of-fit F (`coord.low_side`) on a row on its pilot
+    law (``fit["curve"]``) times n^-DECAY: e the residual of that curve's shape off the law, noise the pilot's; 0 where
+    the decay lies in the law's span. None where the law curve is not positive and finite at every width."""
+    r = np.asarray(fit["ratios"])
+    curve = np.asarray(fit["curve"])
+    if not (np.isfinite(curve).all() and (curve > 0).all()):
+        return None
+    shape = r[:, None] ** np.array(fit["exponents"]) / (curve * r ** (-DECAY * fit["power"]))[:, None]
     e = 1 - shape @ np.linalg.lstsq(shape, np.ones(len(r)), rcond=None)[0]
-    df_fit, df_pure = fit["F_df"][0], (seeds - 1) * len(r)
-    return float(stats.ncf.sf(stats.f.isf(level, df_fit, df_pure), df_fit, df_pure, seeds * (e @ e) / fit["noise"]))
+    lost = float(e @ e) <= (len(r) * np.finfo(float).eps) ** 2      # the decay lies in the law's span, to rounding
+    return 0.0 if lost else float(e @ e) / fit["noise"]
+
+
+def decay_power(fit, seeds, level):
+    """The probability that the low-side lack-of-fit F fails at ``seeds`` seeds a row on its pilot law times n^-DECAY:
+    the noncentral F of noncentrality seeds `decay_shift` (the pilot's law and noise plugged in, normality the
+    approximation). The t-test on a may fire too, so detection is at least this."""
+    df_fit, df_pure = fit["F_df"][0], (seeds - 1) * len(fit["ratios"])
+    return float(stats.ncf.sf(stats.f.isf(level, df_fit, df_pure), df_fit, df_pure, seeds * decay_shift(fit)))
 
 
 def margin_power(spread, seeds, level, one_sided):
@@ -48,22 +54,26 @@ def seed_count(rows, level):
     """(the smallest seed count >= 2 at which every low-side fit of the pilot's ``rows`` (`coord.criteria`, judged)
     reaches POWER at ``level`` in its t-test (`power`) and against a decay of n^-DECAY (`decay_power`), with each
     fit's a, spread and powers; None, with the reasons, where the pilot cannot support it). The effect and spread are
-    the pilot's a and its per-seed standard deviation. A pilot row undetermined other
-    than as reported, or with a <= 0 or a non-finite a or spread, leaves the count undetermined. Each effect records
-    whether its row failed in the pilot (the slope check, the lack-of-fit F)."""
+    the pilot's a and its per-seed standard deviation. A pilot row undetermined other than as reported, with a <= 0
+    or a non-finite a or spread, or whose law the decay cannot be told from (`decay_shift` not positive and finite)
+    leaves the count undetermined. Each effect records whether its row failed in the pilot (the slope check, the
+    lack-of-fit F)."""
     reasons = [f"{row['arm']} {row['quantity']} {row['tensor']}: undetermined: {row['undetermined']}"
                for row in rows if row["undetermined"] and not row["reported"]]
     fits = [(row, fit) for row in rows for fit in row["low_side"]]
     effects = [{"arm": row["arm"], "quantity": row["quantity"], "tensor": row["tensor"], "law": fit["law"],
-                "a": fit["a"], "spread": fit["se"] * math.sqrt(fit["df"] + 1), "fit": fit, "rms": row["rms"],
+                "a": fit["a"], "spread": fit["se"] * math.sqrt(fit["df"] + 1), "fit": fit,
                 "fails_in_pilot": not row["slope_holds"] or fit["F"] > fit["F_threshold"]} for row, fit in fits]
     reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: a = {e['a']:.4g}, spread {e['spread']:.4g}"
                 for e in effects if not (e["a"] > 0 and 0 < e["spread"] < math.inf and e["a"] < math.inf)]
+    reasons += [f"{e['arm']} {e['quantity']} {e['tensor']}: its law curve or n^-{DECAY} decay gives the lack-of-fit F "
+                f"no shift ({shift}): the F cannot see the decay" for e in effects
+                if not ((shift := decay_shift(e["fit"])) is not None and 0 < shift < math.inf)]
     if reasons or not fits:
         return None, reasons or ["the pilot has no low-side fit"]
 
     def powers(e, seeds):
-        return power(e["a"], e["spread"], seeds, level), decay_power(e["fit"], e["rms"], seeds, level)
+        return power(e["a"], e["spread"], seeds, level), decay_power(e["fit"], seeds, level)
 
     def enough(seeds):
         return min(min(powers(e, seeds)) for e in effects) >= POWER
@@ -79,7 +89,7 @@ def seed_count(rows, level):
     for e in effects:
         e["power"], e["decay_power"] = powers(e, seeds)
         e["power_below"] = min(powers(e, seeds - 1)) if seeds > 2 else None
-        del e["fit"], e["rms"]
+        del e["fit"]
     return seeds, effects
 
 

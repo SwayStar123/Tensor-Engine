@@ -69,7 +69,7 @@ def test_seed_count_predicts_the_gates_pass_rate():
     level = coord.test_level(len(effects))
     spread = true["se"] * math.sqrt(true["df"] + 1)
     t_count = _t_count(true["a"], spread, level)
-    assert 5 <= t_count <= n
+    assert 5 <= t_count <= 10 and n >= t_count
     for count in (t_count, t_count - 1):
         runs = 1500
         passes = [fit["t"] >= fit["threshold"] for _ in range(runs) for row in _rows(rng, count)
@@ -81,7 +81,8 @@ def test_seed_count_predicts_the_gates_pass_rate():
 @pytest.mark.parametrize("count", [3, 6])
 def test_decay_power_matches_monte_carlo_of_the_lack_of_fit_f(count):
     """`seeds.decay_power` predicts how often the gate's lack-of-fit F fails a row on its law times n^-DECAY, at the
-    pilot's noise (wide ratios, so the decay shows; drop 1/2: RMS^2 = a + b / r, the data's law)."""
+    pilot's noise (wide ratios, so the decay shows; drop 1/2: RMS^2 = a + b / r, the data's law). A 2000-seed pilot:
+    this tests the formula, not the 3-seed plug-in."""
     rng = np.random.default_rng(4)
     ratios = (1.0, 2.0, 4.0, 8.0)
     law = np.sqrt(LAW_A + LAW_B / np.asarray(ratios))
@@ -91,16 +92,14 @@ def test_decay_power_matches_monte_carlo_of_the_lack_of_fit_f(count):
 
     pilot = runs(2000, 0.0)
     fit = coord.low_side(0.0, 2, [0.5], ratios, pilot)
-    rms = {str(round(100 * r)): [s[i] for s in pilot] for i, r in enumerate(ratios)}
     level = 0.01
-    p = seeds.decay_power(fit, rms, count, level)
+    p = seeds.decay_power(fit, count, level)
     assert 0.1 < p < 0.95
     trials = 4000
     fails = 0
     for _ in range(trials):
         f = coord.low_side(0.0, 2, [0.5], ratios, runs(count, coord.DECAY))
-        coord.fit_passes(f, level)
-        fails += f["F"] > f["F_threshold"]
+        fails += f["F"] > stats.f.isf(level, *f["F_df"])
     assert abs(fails / trials - p) <= _bound(p, trials)
 
 
@@ -115,12 +114,28 @@ def test_seed_count_is_minimal_in_both_powers_and_uses_the_gates_level():
 
     def both(row, count):
         f = row["low_side"][0]
-        return seeds.power(f["a"], f["se"] * math.sqrt(f["df"] + 1), count, level), seeds.decay_power(
-            f, row["rms"], count, level)
+        return seeds.power(f["a"], f["se"] * math.sqrt(f["df"] + 1), count, level), seeds.decay_power(f, count, level)
 
     assert min(min(both(row, n)) for row in rows) >= coord.POWER > min(min(both(row, n - 1)) for row in rows)
     assert [(e["power"], e["decay_power"]) for e in effects] == [both(row, n) for row in rows]
     assert [e["power_below"] for e in effects] == [min(both(row, n - 1)) for row in rows]
+
+
+def test_refuses_a_law_curve_not_positive_or_one_the_decay_lies_in():
+    """A row whose pilot law curve is not positive at every width, or whose law carries the n^-DECAY decay itself (a
+    term r^(power (e - DECAY))), gives the lack-of-fit F nothing to see: no count, naming the row."""
+    rng = np.random.default_rng(5)
+    rows = _rows(rng, 30)
+    rows[0]["low_side"][0]["curve"] = [1.0, 0.5, -0.1, 0.2]
+    n, reasons = _count(rows)
+    assert n is None and len(reasons) == 1 and "engine forward x" in reasons[0] and "cannot see the decay" in reasons[0]
+    fit = rows[1]["low_side"][0]
+    fit["exponents"] = [0.0, -2 * coord.DECAY]
+    fit["curve"] = [1.0] * len(RATIOS)
+    assert seeds.decay_shift(fit) == 0.0
+    rows[0] = _rows(rng, 30)[0]
+    n, reasons = _count(rows)
+    assert n is None and len(reasons) == 1 and "engine forward y" in reasons[0] and "(0.0)" in reasons[0]
 
 
 def test_refuses_a_nonpositive_effect_naming_the_row():
