@@ -8,7 +8,6 @@ EngineOptimizer) are compared with them at several widths and depths; `experimen
 import importlib
 from fractions import Fraction
 
-import numpy as np
 import pytest
 import torch
 
@@ -24,6 +23,7 @@ from tensor_engine.validate import measure_noise, measure_noise_layers
 
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 from tests.cached import copied
+from tests.slope_null import SETS, Mean, misses
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -161,12 +161,12 @@ def test_free_ratio_is_a_constant_rate(graph):
 
 
 # ----- numerical conformance --------------------------------------------------------------------------------------------
-TOL = 0.2
+GATED_SEEDS = 4     # seeds of a run gated by `slope_null.misses`, which fails an underpowered check
 
 
-def fitted(xs, runs):
-    """Mean over seeds of the log-log slope of noise / signal vs ``xs`` (runs: seed -> [(noise, signal) per x])."""
-    return float(np.mean([slope(xs, [n / s for n, s in run]) for run in runs]))
+def fitted(xs, runs) -> Mean:
+    """The log-log slope of noise / signal vs ``xs`` over seed sets (runs: seed set -> [(noise, signal) per x])."""
+    return Mean.of([slope(xs, [n / s for n, s in run]) for run in runs])
 
 
 def test_null_has_no_noise():
@@ -187,12 +187,15 @@ def test_measure_noise_matches_its_definition():
     assert model.training                                              # the flag is restored
 
 
-@pytest.mark.parametrize("per", ["coordinate", "example"])
-def test_mlp_width_noise_conformance(per):
+# biased: slopes off the engine's beyond their band at widths 64-512 (findings 2026-11-06 'Measured slopes sit off...')
+@pytest.mark.parametrize("per, biased", [("coordinate", {("init", "W_h1")}), ("example", set())],
+                         ids=["coordinate", "example"])
+def test_mlp_width_noise_conformance(per, biased):
     """Measured noise / signal slope vs width, at init and after a few Adam steps through the shipped path, against
     the engine's `Derivation.noise_ratio` (noise minus the trained scale). At init that is the measured quantity only
     where the trained scale is the init scale: the logits' trained scale is their change, which init does not have
-    (per-example noise is proportional to the signal, so at init the logits' ratio is Theta(1) whatever the width)."""
+    (per-example noise is proportional to the signal, so at init the logits' ratio is Theta(1) whatever the width).
+    Per coordinate, W_h1 at init measures +0.023 +- 0.002 (4 seeds) against 0."""
     widths, names = (64, 128, 256, 512), ["W_h1", "h1", "drop1", "W_out"]
     graph = dropout_mlp(p=0.2, per=per)
     d, _ = build(graph, {"in": 32, "hidden": 64, "out": 10}, {"width": 1.0})
@@ -200,7 +203,7 @@ def test_mlp_width_noise_conformance(per):
     at_init = [n for n in names if d.trained(n) == d.forward[n]]
     assert at_init == ["W_h1", "h1", "drop1"]
     runs = {"init": [], "trained": []}
-    for seed in range(2):
+    for seed in range(GATED_SEEDS):
         per_w = {"init": [], "trained": []}
         for w in widths:
             _, model = build(graph, {"in": 32, "hidden": 64, "out": 10}, {"width": w / 64}, seed=seed)
@@ -210,22 +213,27 @@ def test_mlp_width_noise_conformance(per):
             per_w["trained"].append(measure(model, probe, names, 4))
         for phase in runs:
             runs[phase].append(per_w[phase])
-    for phase in runs:
-        for n in (at_init if phase == "init" else names):
-            got = fitted(widths, [[(m[n][0], m[n][1]) for m in run] for run in runs[phase]])
-            assert abs(got - engine[phase][n]) < TOL, (per, phase, n, engine[phase][n], got)
+    keys = [(phase, n) for phase in runs for n in (at_init if phase == "init" else names)]
+    measured = {(phase, n): fitted(widths, [[(m[n][0], m[n][1]) for m in run] for run in runs[phase]])
+                for phase, n in keys}
+    assert not misses(measured, {(phase, n): engine[phase][n] for phase, n in keys}, biased), per
 
 
-@pytest.mark.parametrize("alpha", [HALF, Fraction(1)], ids=["alpha-half", "alpha-one"])
-def test_stack_depth_noise_conformance(alpha):
-    """The final stream's noise / signal slope vs depth: L^(1/2 - alpha) (engine), at init and after a few steps."""
+@pytest.mark.slow
+@pytest.mark.parametrize("alpha, biased", [(HALF, {"trained"}), (Fraction(1), {"init", "trained"})],
+                         ids=["alpha-half", "alpha-one"])
+def test_stack_depth_noise_conformance(alpha, biased):
+    """The final stream's noise / signal slope vs depth: L^(1/2 - alpha) (engine), at init and after a few steps.
+    Depths 2-16 bias it beyond the band (4 seeds): alpha 1/2 trained -0.116 +- 0.006 against 0; alpha 1 init
+    -0.382 +- 0.004 and trained -0.412 +- 0.005 against -1/2 (findings 2026-11-06 'Measured slopes sit off...'). Slow: a
+    reduced fast variant (2-3 seeds) is underpowered for the gate."""
     depths, base = (2, 4, 8, 16), {"vocab": 64, "d": 64, "ff": 256}
     graph = dropout_stack(alpha, p=0.2)
     d, _ = build(graph, base, {"depth": 1.0, "width": 1.0}, {"stream": 2}, independent=("depth",))
     expected = float(d.noise_ratio()["res"].get("depth"))
     assert expected == float(HALF - alpha)
     runs = {"init": [], "trained": []}
-    for seed in range(2):
+    for seed in range(GATED_SEEDS):
         per_l = {"init": [], "trained": []}
         for L in depths:
             _, model = build(graph, base, {"depth": L / 2, "width": 1.0}, {"stream": 2}, independent=("depth",),
@@ -236,9 +244,8 @@ def test_stack_depth_noise_conformance(alpha):
             per_l["trained"].append(measure(model, probe, ["res"], 4)["res"][2:])
         for phase in runs:
             runs[phase].append(per_l[phase])
-    for phase in runs:
-        got = fitted(depths, runs[phase])
-        assert abs(got - expected) < TOL, (alpha, phase, expected, got)
+    measured = {phase: fitted(depths, runs[phase]) for phase in runs}
+    assert not misses(measured, dict.fromkeys(runs, expected), biased), alpha
 
 
 def test_backward_includes_the_ratio_term_for_a_growing_ratio():
@@ -255,15 +262,20 @@ def test_backward_includes_the_ratio_term_for_a_growing_ratio():
 
 # ----- the non-laziness desideratum, measured: an SP-style init, with and without it ------------------------------------
 
-def _relative_feature_change(assumptions, seed: int, width: int, steps: int = 30) -> dict[str, float]:
+def _sp_derivation(assumptions):
+    """The SP-style init the dropout MLP tests pin (every matrix at 1 / sqrt(fan_in)) under ``assumptions``."""
+    return derive_for(dropout_mlp(p=0.2), ADAM, assumptions,
+                      init={"W_out": Mono.of(width=-HALF), "W_h1": Mono.of(width=-HALF)})
+
+
+def _relative_feature_change(d, seed: int, width: int, steps: int = 30) -> dict[str, float]:
     """RMS change of the hidden activations over ``steps`` Adam steps (eval mode, the same probe inputs), relative to
-    their size at init, for the SP-style init the dropout MLP tests pin (every matrix at 1 / sqrt(fan_in))."""
+    their size at init, under the derivation ``d``."""
     from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape
-    graph = dropout_mlp(p=0.2)
-    d = derive_for(graph, ADAM, assumptions, init={"W_out": Mono.of(width=-HALF), "W_h1": Mono.of(width=-HALF)})
     torch.manual_seed(seed)
-    model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"in": 32, "hidden": 64, "out": 10}, {"width": width / 64}, {}))
+    model = GraphModel(d.graph, d, parameterize(d, ADAM),
+                       Shape({"in": 32, "hidden": 64, "out": 10}, {"width": width / 64}, {}))
     batches, probe = mlp_task(64, seed)
     model.eval()
     with torch.no_grad():
@@ -278,21 +290,23 @@ def _relative_feature_change(assumptions, seed: int, width: int, steps: int = 30
 
 @pytest.mark.slow
 def test_sp_init_is_lazy_under_the_pure_order_and_learns_under_the_desiderata():
-    """Coordinate check along the width (CPU, 3 seeds, 30 Adam steps, widths 64-256): with an SP-style init the pure
-    order's learning rates leave the hidden layers lazy, the relative feature change falling like width^-1/2 (the
-    kernel regime `Derivation.lazy` reports); the default non-laziness desideratum raises them until the features
-    move by a constant fraction (width^0). Measured slopes: pure -0.45 +- 0.02 and default +0.07 +- 0.05 at widths
-    64-512 (the exponents the derivations state: -1/2 and 0)."""
-    widths = (64, 128, 256)
-    slopes = {}
-    for label, assumptions in (("pure", Assumptions(desiderata=())), ("default", Assumptions())):
-        per_seed = []
-        for seed in range(3):
-            runs = [_relative_feature_change(assumptions, seed, w) for w in widths]
-            per_seed.append({n: slope(widths, [r[n] for r in runs]) for n in ("h0", "h1")})
-        slopes[label] = {n: float(np.mean([s[n] for s in per_seed])) for n in ("h0", "h1")}
-    assert all(-0.65 < v < -0.3 for v in slopes["pure"].values()), slopes
-    assert all(-0.2 < v < 0.25 for v in slopes["default"].values()), slopes
+    """Coordinate check along the width (CPU, 30 Adam steps, widths 64-256): with an SP-style init the pure order's
+    learning rates leave the hidden layers lazy (the kernel regime `Derivation.lazy` reports); the default non-laziness
+    desideratum raises them until the features move by a constant fraction. Each relative feature change follows its
+    derivation's exponent (delta - forward) and rejects the other derivation's."""
+    widths, names = (64, 128, 256), ("h0", "h1")
+    derivations = {label: _sp_derivation(a) for label, a in (("pure", Assumptions(desiderata=())),
+                                                              ("default", Assumptions()))}
+    engine = {label: {n: float((d.delta[n] - d.forward[n]).get("width")) for n in names}
+              for label, d in derivations.items()}
+    measured = {}
+    for label, d in derivations.items():
+        runs = [[_relative_feature_change(d, seed, w) for w in widths] for seed in range(GATED_SEEDS)]
+        (other,) = set(engine) - {label}
+        for n in names:
+            measured[label, n] = Mean.of([slope(widths, [r[n] for r in run]) for run in runs])
+            assert measured[label, n].rejects(engine[other][n], at=engine[label][n]), (label, n, measured, engine)
+    assert not misses(measured, {(label, n): engine[label][n] for label in engine for n in names})
 
 
 # ----- the frontend traces dropout --------------------------------------------------------------------------------------
@@ -472,12 +486,36 @@ def test_attention_probability_noise_is_rho_sqrt_sum_of_squared_weights(score_sc
         assert signal == pytest.approx(1.0, rel=0.02)           # (the mean of the draws) the mask's mean passes: sum_k p_k v_k = |v|
 
 
+def _probs_noise_slopes(score_scale: float, seed: int, lengths=(16, 64, 256, 1024)) -> tuple[float, float]:
+    """(measured, predicted) slope of noise / signal vs the number of keys: the predicted one from rho sqrt(sum p^2)."""
+    draws = [probs_noise(T, score_scale, seed=seed) for T in lengths]
+    return tuple(slope(lengths, [d[i] / d[2] for d in draws]) for i in (0, 1))
+
+
+def _formula_limit_slope(score_scale: float, seed: int, lengths=(4096, 16384, 65536)) -> float:
+    """The slope of rho sqrt(mean sum p^2) at key counts where sum p^2's 1 / K terms are negligible: the formula's
+    limit exponent (rho is a constant)."""
+    ys = []
+    for T in lengths:
+        probs = torch.softmax(torch.randn(64, T, generator=torch.Generator().manual_seed(seed), dtype=torch.double)
+                              * score_scale, -1)
+        ys.append(probs.pow(2).sum(-1).mean().sqrt().item())
+    return slope(lengths, ys)
+
+
 def test_attention_probability_noise_ratio_scales_as_the_inverse_square_root_of_the_keys_when_spread():
-    lengths = (16, 64, 256, 1024)
-    spread = [probs_noise(T, 0.5)[0] / probs_noise(T, 0.5)[2] for T in lengths]
-    sharp = [probs_noise(T, 30.0)[0] / probs_noise(T, 30.0)[2] for T in lengths]
-    assert slope(lengths, spread) == pytest.approx(-0.5, abs=0.05)
-    assert slope(lengths, sharp) == pytest.approx(0.0, abs=0.08)        # O(1) keys carry the weight: no averaging
+    """The measured slope follows rho sqrt(sum p^2) for spread and sharp scores (paired per seed). Spread: that
+    formula's limit exponent is the engine's noise ratio exponent along the sequence (its spread-attention reading).
+    Sharp (O(1) keys carry the weight, no averaging): the engine's exponent is rejected."""
+    from tensor_engine.model_zoo.models import dropout_attention
+    engine = float(ratios(derive_for(dropout_attention(), ADAM), "seq")["attn"])
+    pairs = {scale: [_probs_noise_slopes(scale, seed) for seed in range(SETS)] for scale in (0.5, 30.0)}
+    for scale, slopes in pairs.items():
+        assert Mean.of([m - f for m, f in slopes]).conforms(0), (scale, slopes)
+    limit = Mean.of([_formula_limit_slope(0.5, seed) for seed in range(SETS)])
+    assert limit.conforms(engine), (limit, engine)
+    sharp, formula = (Mean.of(s) for s in zip(*pairs[30.0]))
+    assert sharp.rejects(engine, at=formula.value), (sharp, engine, formula)
 
 
 def test_engine_derives_the_attention_probability_rule_from_the_primitive_rules():
@@ -494,26 +532,29 @@ def test_engine_derives_the_attention_probability_rule_from_the_primitive_rules(
     assert {"spread attention"} <= {s.name for s in d.stated}          # the assumption the rule rests on is reported
 
 
+@pytest.mark.xfail(strict=True, reason="measured -0.124 +- 0.008 against 0: the values of nearby positions are "
+                   "correlated (value_independence beta < 1, not measured); open, findings 2026-11-06 "
+                   "'Measured slopes sit off...'")
 def test_attention_probability_noise_conformance_along_the_sequence():
     """Through the shipped path (derive_for -> parameterize -> GraphModel): the output's noise / signal vs the number of
-    keys at init, where the engine's noise and forward exponents are both seq^-1/2 (ratio 0; the measured signal falls a
-    little slower, the values of nearby positions being correlated: `Assumptions.value_independence`)."""
+    keys at init, where the engine's noise and forward exponents are both seq^-1/2 at independent positions (ratio 0).
+    The measured signal falls a little slower (-0.124 +- 0.008, 4 seeds): nearby positions' values are correlated
+    (`Assumptions.value_independence` beta < 1), a differing assumption whose beta is not measured, so not derived."""
     from tensor_engine.model_zoo.models import dropout_attention
     g = dropout_attention(p=0.2)
     d = derive_for(g, ADAM)
     rules = parameterize(d, ADAM)
-    base, lengths, ratio = {"vocab": 32, "d_model": 64, "heads": 4, "head_dim": 16}, (16, 32, 64, 128), []
-    for T in lengths:
-        per_seed = []
-        for seed in range(3):
+    base, lengths, runs = {"vocab": 32, "d_model": 64, "heads": 4, "head_dim": 16}, (16, 32, 64, 128), []
+    for seed in range(GATED_SEEDS):
+        run = []
+        for T in lengths:
             torch.manual_seed(seed)
             model = GraphModel(g, d, rules, Shape(base, {"width": 1.0, "seq": T / 16}, {}))
             tokens = F.one_hot(torch.randint(0, 32, (16, T)), 32).float()
-            noise, signal = measure_noise(model, {"tokens": tokens}, ["attn"], pairs=4)["attn"]
-            per_seed.append(noise / signal)
-        ratio.append(float(np.mean(per_seed)))
+            run.append(measure_noise(model, {"tokens": tokens}, ["attn"], pairs=4)["attn"])
+        runs.append(run)
     expected = float(d.noise["attn"].get("seq") - d.forward["attn"].get("seq"))
-    assert expected == 0 and abs(slope(lengths, ratio) - expected) < TOL
+    assert not misses({"attn": fitted(lengths, runs)}, {"attn": expected})
 
 
 @pytest.mark.parametrize("unit", [False, True])
