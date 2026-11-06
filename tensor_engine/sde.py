@@ -165,10 +165,11 @@ NONDEGENERATE_INNOVATIONS = Stated(
 )
 SIGN_SUSCEPTIBILITY = Stated(
     "sign susceptibility closed form",
-    "The readout is the sign, the l-infinity ball's LMO (the gradient of the l1 norm): for a Gaussian state of "
-    "marginal sd s_i, d/dmu_i E sign(mu_i + R_i) = sqrt(2/pi) / s_i = 2 phi(0) / s_i at mu = 0 (claim "
-    "post_filter_sign_response, proved per coordinate) and the cross terms vanish, so the mean susceptibility is "
-    "diag(2 phi(0) / s_i), positive definite.",
+    "The readout is the sign, the l-infinity ball's LMO (the gradient of the l1 norm). For a Gaussian state of "
+    "marginal sd s_i, E sign(mu_i + R_i) = 2 Phi(mu_i / s_i) - 1 (the Gaussian CDF, stated, not proved here), whose "
+    "derivative at mu = 0 is sqrt(2/pi) / s_i = 2 phi(0) / s_i (claim post_filter_sign_response proves this "
+    "derivative of 2 Phi(f / s) - 1 only); a coordinate's sign depends on its own state alone, so the mean "
+    "susceptibility is diag(2 phi(0) / s_i), positive definite.",
 )
 NORM_GRADIENT_SUSCEPTIBILITY = Stated(
     "norm-gradient susceptibility",
@@ -177,12 +178,6 @@ NORM_GRADIENT_SUSCEPTIBILITY = Stated(
     "definite under a nondegenerate Gaussian R: t -> E N(R + t w) smooths N's slope jump from -N(w) to N(w) on every "
     "line (derived here, unreviewed: docs/research/optimizer_calculus.md). For the exact polar factor, a finite "
     "positive Gaussian susceptibility is pro answer p9 Theorem 10 and p16 Lemma 1.1 (unverified).",
-)
-BALL_SUSCEPTIBILITY = {"entries": SIGN_SUSCEPTIBILITY}     # a ball's LMO whose susceptibility is in closed form
-NONZERO_LONG_RUN_COVARIANCE = Stated(
-    "nonzero long-run covariance",
-    "The readout's fixed-clock filter has a negative tap at its base betas, where Mehler's lower bound fails: the "
-    "long-run covariance of its readout is stated to be nonzero.",
 )
 FORGETTING_CONDITION = Stated(
     "first-moment forgetting condition",
@@ -499,44 +494,91 @@ def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
     return (None, error) if error else (first + gain, None)
 
 
-DEFAULT_BETAS = (0.9, 0.99)         # the base betas a filter is read at where the executed ones are not given
-HORIZON_PROBES = (1e-6, 1e-10)      # the B/D two readings of a filter's squared-weight ratio are taken at
+GAP_PROBE = 1e-4      # 1 - beta at the base probe of a filter's coefficients (`_coefficient_order`)
+GAP_STEP = 1e-2       # the factor each gap is moved by between probes
+ORDER_TOLERANCE = 0.05  # how far a read order may sit off its integer: corrections are O(GAP_PROBE)
+
+
+def _coefficient_order(values) -> tuple[int, tuple[int, ...]] | str | None:
+    """A filter coefficient's leading monomial in the gaps 1 - beta_i: its sign and integer order in each gap, read off
+    its ``values`` at the probes (base, each gap moved by `GAP_STEP`, both moved). A rational function of the betas
+    has integer orders, so the reading is exact once it rounds within `ORDER_TOLERANCE` and the joint probe confirms a
+    monomial; None: identically zero; a string: why it is no monomial."""
+    base, *moved, joint = values
+    if all(value == 0 for value in values):
+        return None
+    if any(value == 0 for value in values) or len({value > 0 for value in values}) != 1:
+        return "a coefficient vanishes or changes sign near beta = 1"
+    reads = [math.log(abs(value / base)) / math.log(GAP_STEP) for value in (*moved, joint)]
+    orders = [round(read) for read in reads[:-1]]
+    if any(abs(read - order) > ORDER_TOLERANCE for read, order in zip(reads, (*orders, sum(orders)))):
+        return f"a coefficient is no monomial in the gaps 1 - beta (orders {', '.join(f'{r:.3f}' for r in reads)})"
+    return (1 if base > 0 else -1), tuple(orders)
 
 
 def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
-                          betas: tuple[float, float]) -> tuple[Mono | None, bool, str | None]:
+                          betas: tuple[float, float] | None) -> tuple[Mono | None, bool | None, str | None]:
     """v, the exponent of max(sum f^2 / (sum f)^2, B/D) for the readout's executed momentum filter f (its accumulated
-    covariance exponent alpha = v / h: K steps of a correlation length (sum f)^2 / sum f^2, capped at the run), and
-    whether f has a negative tap; or why it is not read. Read like `_filter_gain` reads its gain: f at two horizons
-    B/D, 1 - beta = (1 - base) (B/D)^p from the base ``betas`` (a clock slower than the run at p = 1: the run truncates
-    it alike), the slope rounded to the clocks' exponent grid; a filter that ignores a moving first clock is refused.
-    EMA: v = min(p, 1) h; heavy ball and Nesterov the same; Lion's argument min(2 p1, p2, 1) h (pro answer p15
-    (7.20), unverified)."""
+    covariance exponent alpha = v / h: K steps of correlation length (sum f)^2 / sum f^2, capped at the run), whether
+    f has a negative tap (None: not checked), or why it is not derived. On fixed clocks v = 0 and the taps are read at
+    the executed base ``betas``. Otherwise each coefficient's leading monomial in the gaps 1 - beta_i
+    (`_coefficient_order`) has order sum_i k_i p_i in B/D on clocks (B/D)^p_i (a clock slower than the run at p = 1:
+    the run truncates it alike), and the closed forms sum f = sum_k<L h_k + sum_j c_j r_j^L / (1 - r_j) and
+    sum f^2 = sum_k<L h_k^2 + sum_jl c_j c_l (r_j r_l)^L / (1 - r_j r_l) give their leading orders exactly, terms of
+    one sign leaving nothing to cancel; mixed signs are refused, as is a filter ignoring a moving first clock. EMA and
+    heavy ball: v = p h; Lion's argument min(2 p1, p2) h (pro answer p15 (7.20), unverified)."""
+    name = data.transform.name
     powers = []
     for clock in clocks:
         power = clock.get("batch")
         if clock != H * power or power < 0:
-            return None, False, f"EMA clock {clock} is not a nonnegative power of B/D"
+            return None, None, f"EMA clock {clock} is not a nonnegative power of B/D"
         powers.append(min(power, Fraction(1)))
     try:
-        filters = [data.momentum_filter(tuple(1 - (1 - base) * h ** float(p) for p, base in zip(powers, betas)))
-                   for h in HORIZON_PROBES]
+        if not any(powers):
+            if betas is None:
+                return Mono(), None, None
+            f = data.momentum_filter(betas)
+            return Mono(), any(x < 0 for x in f.taps) or any(c < 0 or r < 0 for c, r in f.tails), None
+        gaps = [(GAP_PROBE, GAP_PROBE), (GAP_PROBE * GAP_STEP, GAP_PROBE), (GAP_PROBE, GAP_PROBE * GAP_STEP),
+                (GAP_PROBE * GAP_STEP, GAP_PROBE * GAP_STEP)]
+        filters = [data.momentum_filter(tuple(1 - g for g in point)) for point in gaps]
     except NotImplementedError:
-        return None, False, f"transform {data.transform.name} declares no executed momentum filter"
+        return None, None, f"transform {name} declares no executed momentum filter"
     if powers[0] and filters[0] == filters[1]:
-        return None, False, (f"transform {data.transform.name}: its executed filter {filters[0]} does not follow its "
-                             f"declared first-moment clock {clocks[0]}")
-    if any(f.dc_gain <= 0 for f in filters):
-        return None, False, f"transform {data.transform.name}: filter {filters[0]} has a DC gain <= 0"
-    ratios = [f.power_sum(2) / f.dc_gain ** 2 for f in filters]
-    slope = math.log(ratios[0] / ratios[1]) / math.log(HORIZON_PROBES[0] / HORIZON_PROBES[1])
-    grid = math.lcm(*(p.denominator for p in powers))
-    exponent = Fraction(round(slope * grid), grid)
-    # a quarter of the grid's spacing: the probes' 1 - beta leave corrections O(1 - beta) in the slope
-    if abs(slope - exponent) > 1 / (4 * grid) or exponent < 0:
-        return None, False, (f"transform {data.transform.name}: the squared-weight ratio of filter {filters[0]} "
-                             f"scales as (B/D)^{slope:.3f}, no nonnegative power on the clocks' grid")
-    negative = any(x < 0 for f in filters for x in f.taps) or any(c < 0 or r < 0 for f in filters for c, r in f.tails)
+        return None, None, (f"transform {name}: its executed filter {filters[0]} does not follow its declared "
+                            f"first-moment clock {clocks[0]}")
+    if len({len(f.tails) for f in filters}) != 1:
+        return None, None, f"transform {name}: its filter's geometric tails change with the betas"
+    length = max(len(f.taps) for f in filters)      # a tap that vanishes at a probe is trimmed there
+    columns = ([[f(k) for f in filters] for k in range(length)]
+               + [[f.tails[j][0] for f in filters] for j in range(len(filters[0].tails))]
+               + [[1 - f.tails[j][1] for f in filters] for j in range(len(filters[0].tails))])
+    terms = []
+    for values in columns:
+        read = _coefficient_order(values)
+        if isinstance(read, str):
+            return None, None, f"transform {name}: filter {filters[0]}: {read}"
+        terms.append(read and (read[0], sum(k * p for k, p in zip(read[1], powers))))
+    tails = len(filters[0].tails)
+    heads, coefficients, decays = terms[:length], terms[length:length + tails], terms[length + tails:]
+    if None in coefficients or None in decays or any(sign < 0 for sign, _ in decays):
+        return None, None, f"transform {name}: filter {filters[0]} has a tail ratio outside (0, 1)"
+    if len({sign for sign, _ in coefficients}) > 1:
+        return None, None, f"transform {name}: filter {filters[0]} has tails of both signs, whose squares may cancel"
+    heads = [head for head in heads if head is not None]
+    gain = heads + [(sign, order - decay) for (sign, order), (_, decay) in zip(coefficients, decays)]
+    leading = min(order for _, order in gain)
+    if len({sign for sign, order in gain if order == leading}) > 1:
+        return None, None, f"transform {name}: the leading terms of filter {filters[0]}'s DC gain may cancel"
+    squares = [2 * order for _, order in heads] + [
+        first + second - min(decay_first, decay_second)
+        for (_, first), (_, decay_first) in zip(coefficients, decays)
+        for (_, second), (_, decay_second) in zip(coefficients, decays)]
+    exponent = min(squares) - 2 * leading
+    if exponent < 0:
+        return None, None, f"transform {name}: filter {filters[0]}'s squared-weight ratio grows with the run"
+    negative = any(sign < 0 for sign, _ in heads + coefficients)
     return H * min(exponent, Fraction(1)), negative, None
 
 
@@ -556,13 +598,13 @@ def _readout_response(mean: Mono, b: Mono, gain: Mono, v: Mono, grade) -> tuple[
     return m, SDE_FIXED_INTEGRATED_COVARIANCE.exponent(readout=readout, averaging=v)[0]
 
 
-def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: bool, scale: TrainingScale,
-                         betas: tuple[float, float]) -> tuple[tuple[Stated, ...], str | None]:
+def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: bool | None, scale: TrainingScale,
+                         taps: str) -> tuple[tuple[Stated, ...], str | None]:
     """What a readout nonlinear in its filtered state, on a filter faster than the run, declared monotone, rests on, and
     why it is refused if it is: a bounded (degree-0) readout, its unit ball's LMO (the gradient of the dual
     norm: a positive definite mean susceptibility under nondegenerate Gaussian noise, so the drift J_1 T is nonzero),
-    and nonnegative filter taps for Mehler's covariance sandwich, read at the base ``betas`` (on a fixed clock a
-    nonzero long-run covariance is stated instead)."""
+    and nonnegative filter taps (checked as ``taps`` says; None: unchecked) for Mehler's covariance sandwich (on a fixed
+    filter a nonzero long-run covariance is stated instead)."""
     name = data.transform.name
     if scale.innovations is Innovations.SIGN_SYMMETRIC:
         return (), (f"transform {name}: its readout's susceptibility certificate needs Gaussian innovations, and only "
@@ -577,25 +619,34 @@ def _readout_certificate(data: TransformRuleData, grade, v: Mono, negative_tap: 
     if ball is None:
         return (monotonicity.why,), (f"transform {name}: its readout is monotone but no unit ball's LMO, so its "
                                      "mean susceptibility is only positive semidefinite")
-    certificate = (monotonicity.why, BALL_SUSCEPTIBILITY.get(ball.blocks, NORM_GRADIENT_SUSCEPTIBILITY),
-                   NONDEGENERATE_INNOVATIONS)
-    if not negative_tap:
-        return certificate + (_mehler_covariance(betas),), None
+    susceptibility = SIGN_SUSCEPTIBILITY if ball.blocks == "entries" else NORM_GRADIENT_SUSCEPTIBILITY
+    certificate = (monotonicity.why, susceptibility, NONDEGENERATE_INNOVATIONS)
+    if negative_tap is False:
+        return certificate + (_mehler_covariance(taps),), None
     if v != Mono():
-        return certificate, (f"transform {name}: its readout filter has a negative tap at base betas {betas} on a "
-                             "clock between fixed and the run, where Mehler's lower bound on its accumulated "
-                             "covariance fails")
-    return certificate + (NONZERO_LONG_RUN_COVARIANCE,), None
+        return certificate, (f"transform {name}: its readout filter has a negative tap {taps} on a clock between fixed "
+                             "and the run, where Mehler's lower bound on its accumulated covariance fails")
+    return certificate + (_long_run_covariance(taps if negative_tap else None),), None
 
 
-def _mehler_covariance(betas: tuple[float, float]) -> Stated:
+def _mehler_covariance(taps: str) -> Stated:
     return Stated(
         "Mehler covariance sandwich",
-        "For a non-constant readout T of a Gaussian filtered state whose filter taps are nonnegative (lag "
-        "correlations rho_j in [0, 1]; checked at base betas " + str(betas) + " on the declared clocks), rho_j^k0 "
-        "||J_k0 T||^2 <= Cov(T(R_0), T(R_j)) <= rho_j Var T, k0 its lowest nonzero chaos, so its accumulated "
-        "covariance has its filter's exponent (derived here, unreviewed: docs/research/optimizer_calculus.md; for "
-        "sign the arcsine law Gamma(rho) = (2/pi) arcsin rho, pro answer p16 (9.1), unverified).")
+        f"For a non-constant readout T of a Gaussian filtered state whose filter taps are nonnegative (checked {taps}; "
+        "lag correlations rho_j in [0, 1]), rho_j^k0 ||J_k0 T||^2 <= Cov(T(R_0), T(R_j)) <= rho_j Var T, k0 its lowest "
+        "nonzero chaos, so its accumulated covariance has its filter's exponent (derived here, unreviewed: "
+        "docs/research/optimizer_calculus.md; for sign the arcsine law Gamma(rho) = (2/pi) arcsin rho, pro answer p16 "
+        "(9.1), unverified).")
+
+
+def _long_run_covariance(taps: str | None) -> Stated:
+    """Stated where Mehler's lower bound is unavailable on a fixed readout filter: a negative tap found ``taps``, or
+    the taps unchecked (None: no executed base betas given)."""
+    found = (f"has a negative tap {taps}" if taps else
+             "has taps that were not checked (no executed base betas were given)")
+    return Stated("nonzero long-run covariance",
+                  f"The readout's fixed filter {found}, so Mehler's lower bound is not available: the long-run "
+                  "covariance of its readout is stated to be nonzero.")
 
 
 def _shared_damping(name: str, grades, filter_a: Mono, filter_b: Mono) -> tuple[Mono | Undetermined, bool]:
@@ -622,6 +673,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
              betas: tuple[float, float] | None = None, exposure: Exposure = Exposure(),
              parameter_scale: Mono | None = None) -> ScheduleExponents:
     """Derive one schedule from declared response and memory data.
+
+    At the weak force (A = sigma D^-1/2 with the per-step noise dominant) every class follows one joint drift-diffusion
+    law read off the readout's executed filter (`_readout_response`, `_squared_weight_ratio`); a readout of a filter
+    faster than the run derives only under its certificate. Elsewhere the per-class rules stand: with the mean
+    dominant, slow and hybrid memory keep the drift-only lr = h - u (pro answer p15 (4.7)) and fixed memory is refused;
+    with A below sigma D^-1/2 the drift vanishes, no class has a nondegenerate joint limit (p16 (A)), and slow and
+    hybrid memory keep the noise-matched lr = h - u, a convention, not a derived limit.
 
     A failed offset certificate is reported in ``offset_certificate_status`` but does not discard
     otherwise determined exponents.
@@ -726,7 +784,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         gain = Mono()
     v = negative_tap = None
     if weak:
-        v, negative_tap, v_error = _squared_weight_ratio(data, (beta1, beta2), betas or DEFAULT_BETAS)
+        v, negative_tap, v_error = _squared_weight_ratio(data, (beta1, beta2), betas)
         if v_error:
             moment_error = moment_error or f"readout filter: {v_error}"
     if v is None:
@@ -755,8 +813,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                                     "limit of its filter state with the parameters) stays assumed."))
         response = (grade.second * b + step_noise if grade.first == 1 else
                     Undetermined(f"step diffusion: transform {name} is not linear in its filtered first moment"))
-    # a readout of a filter faster than the run, outside the hybrid limit: its response needs a certificate
-    gated = memory is MemoryClass.FIXED or (v is not None and v != horizon and memory is not MemoryClass.HYBRID)
+    # a readout of a filter faster than the run needs a response certificate: a nonlinear one in every class, a linear
+    # one (Gamma its DC gain) outside the hybrid limit, which states its joint limit
+    linear = grade.first == 1
+    fast = v is not None and v != horizon and (not linear or memory is not MemoryClass.HYBRID)
+    gated = not declared_response and (memory is MemoryClass.FIXED or fast)
     m = gamma = None
     if declared_response:
         response_source = "stated"
@@ -770,7 +831,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                             or "fixed-memory stationary response and integrated covariance are underived")
     elif v is not None or memory is MemoryClass.FIXED:
         m, gamma = _readout_response(scale.mean_gradient, b, gain, v or Mono(), grade)
-    if gated and not declared_response:
+    if gated:
         if v is not None:
             assumptions.append(FAST_STATE_DIFFUSION_LIMIT)
         if data.centred_response or scale.stationary_response is StationaryResponse.CENTRED:
@@ -792,20 +853,20 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                     "centred stationary response",
                     "The user states that the fixed-memory stationary response is centred.",
                 ))
-            elif memory is MemoryClass.FIXED:
+            else:
                 response_source = "derived" if gaussian_response else "transform_declared"
             if gaussian_response:
                 assumptions.append(_gaussian_response_assumption(data, scope, betas))
             else:
                 assumptions.extend((CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY))
-        elif grade.first != 1 and v is not None and data.monotonicity is not None and data.monotonicity.monotone:
-            certificate, refusal = _readout_certificate(data, grade, v, negative_tap, scale, betas or DEFAULT_BETAS)
+        elif not linear and v is not None and data.monotonicity is not None and data.monotonicity.monotone:
+            fixed_filter = beta1 == beta2 == Mono()
+            taps = ((f"at the executed base betas {betas}" if betas else None) if fixed_filter else
+                    "as the leading monomials in the gaps 1 - beta near beta = 1")
+            certificate, refusal = _readout_certificate(data, grade, v, negative_tap, scale, taps)
             assumptions.extend(certificate)
-            if refusal:
-                response_source = "underived"
-                moment_error = moment_error or refusal
-            elif memory is MemoryClass.FIXED:
-                response_source = "transform_declared"
+            response_source = "underived" if refusal else "transform_declared"
+            moment_error = moment_error or refusal
         else:
             response_source = "underived"
             monotonicity = data.monotonicity

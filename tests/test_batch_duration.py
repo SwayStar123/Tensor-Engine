@@ -25,7 +25,7 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, FAST_STATE_DIFFUSION_LIMIT,
                                FILTERED_RMS, FORGETTING_CONDITION, HYBRID_LIMIT, ISO_HORIZON,
-                               NONDEGENERATE_INNOVATIONS, NONZERO_LONG_RUN_COVARIANCE, NORM_GRADIENT_SUSCEPTIBILITY,
+                               NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                SIGN_SUSCEPTIBILITY, Innovations, Undetermined, _filter_gain, _squared_weight_ratio,
                                momentum_filter_tau, schedule)
 from tensor_engine.torch_bridge import param_groups
@@ -1106,21 +1106,32 @@ QUARTERS = [Fraction(1, 4), Fraction(1, 2), Fraction(3, 4), Fraction(1), Fractio
     (Elementwise(damped=False), lambda a1, a2: min(2 * a1, a2)),
 ], ids=["ema", "heavy_ball", "lion_argument"])
 def test_the_squared_weight_ratio_reads_each_filters_alpha(transform, alpha, a1, a2):
-    """v = alpha B/D, capped at the run (B/D), from the executed filter's closed-form ratio (docstring per case)."""
-    v, negative, error = _squared_weight_ratio(_clocked(transform, a1, a2), (DRIFT * a1, DRIFT * a2), (0.9, 0.99))
-    assert error is None and not negative
+    """v = alpha B/D, capped at the run (B/D), from the executed filter's closed-form ratio (docstring per case); the
+    taps' signs are read as leading monomials, with no base betas."""
+    v, negative, error = _squared_weight_ratio(_clocked(transform, a1, a2), (DRIFT * a1, DRIFT * a2), None)
+    assert error is None and negative is False
     assert v == DRIFT * min(alpha(a1, a2), 1)
 
 
-def test_a_fixed_clock_has_no_accumulated_covariance():
+def test_a_fixed_clock_has_no_accumulated_covariance_and_reads_its_taps_at_the_executed_betas():
     for transform in (Elementwise(), Elementwise(damped=False), Orthogonal(), Identity()):
-        assert _squared_weight_ratio(_clocked(transform, 0), (Mono(), Mono()), (0.9, 0.99)) == (Mono(), False, None)
+        data = _clocked(transform, 0)
+        assert _squared_weight_ratio(data, (Mono(), Mono()), (0.9, 0.99)) == (Mono(), False, None)
+        assert _squared_weight_ratio(data, (Mono(), Mono()), None) == (Mono(), None, None)      # taps unchecked
+
+
+@pytest.mark.parametrize("a", [Fraction(1, 12), Fraction(5, 12), Fraction(7, 9)], ids=str)
+def test_the_reading_is_exact_off_the_probes_asymptotics(a):
+    """A slow gap read off two probes by a slope misreads small clocks; the leading monomials do not: Lion's argument
+    on (B/D)^a has alpha = min(2 a, a) = a (p15 (7.20)), lr = (B/D)^((1 + a)/2)."""
+    rule = schedule(_clocked(Elementwise(damped=False), a), WEAK, betas=(0.9, 0.999))
+    assert rule.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=DRIFT * a, unit=DRIFT)[0]
 
 
 def test_a_filter_that_ignores_its_declared_clock_is_refused():
     # Muon's fixed momentum under a slow override: the executed filter does not move with 1 - beta1 = B/D
     data = transform_rule_data(Orthogonal(), memory_class="slow")
-    v, _, error = _squared_weight_ratio(data, (DRIFT, DRIFT), (0.9, 0.99))
+    v, _, error = _squared_weight_ratio(data, (DRIFT, DRIFT), None)
     assert v is None and "does not follow its declared first-moment clock" in error
 
 
@@ -1151,16 +1162,16 @@ def test_a_linear_readout_reads_its_gain_not_its_alpha(a):
 
 @pytest.mark.parametrize("transform", [PostSecondMoment(Orthogonal(), block="rows", beta=None),
                                        PostSecondMoment(SignOrthogonal(), beta=None)], ids=str)
-def test_a_degree_zero_hybrid_readout_has_a_fixed_first_moment(transform):
-    """NorMuon / AdaMuon at a hybrid override: the readout's fast first moment has alpha = 0, so lr is the joint clock
-    algebra's at kappa = 0, (B/D)^1/2 (not the slow rule's B/D)."""
+def test_a_nonlinear_hybrid_readout_needs_the_certificate(transform):
+    """NorMuon / AdaMuon at a hybrid override: the readout's first moment is fast (alpha = 0), so its response needs
+    the certificate the fixed class needs, gated on the filter, not the class; neither declares a monotone map."""
     rule = schedule(transform_rule_data(transform, memory_class="hybrid"), WEAK)
-    assert rule.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=Mono(), unit=DRIFT)[0]
-    assert HYBRID_LIMIT in rule.assumes and FAST_STATE_DIFFUSION_LIMIT not in rule.assumes
+    assert isinstance(rule.lr, Undetermined) and "fast-clock stationary response" in rule.lr.reason
+    assert rule.response_source == "underived" and FAST_STATE_DIFFUSION_LIMIT in rule.assumes
 
 
 def test_a_fixed_memory_sign_rests_on_its_certificate():
-    rule = schedule(LION.transform, WEAK)
+    rule = schedule(LION.transform, WEAK, betas=(0.9, 0.99))
     assert rule.response_source == "transform_declared"
     names = {s.name for s in rule.assumes}
     assert {FAST_STATE_DIFFUSION_LIMIT, NONDEGENERATE_INNOVATIONS, SIGN_SUSCEPTIBILITY,
@@ -1171,21 +1182,42 @@ def test_a_fixed_memory_sign_rests_on_its_certificate():
         assert NORM_GRADIENT_SUSCEPTIBILITY in rule.assumes and SIGN_SUSCEPTIBILITY not in rule.assumes
 
 
-def test_a_negative_tap_is_stated_on_a_fixed_clock_and_refused_between_fixed_and_the_run():
+def _long_run(rule) -> str:
+    (stated,) = [s for s in rule.assumes if s.name == "nonzero long-run covariance"]
+    return stated.statement
+
+
+def test_a_fixed_filter_states_a_nonzero_long_run_covariance_where_its_taps_are_negative_or_unchecked():
     # MARS-Lion's corrected argument at base betas (0.9, 0.99): its second tap is negative
     mars = Corrected(Elementwise(damped=False))
     assert min(mars.momentum_filter((0.9, 0.99)).taps) < 0
     fixed = schedule(mars, WEAK, betas=(0.9, 0.99))
     assert fixed.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=Mono(), unit=DRIFT)[0]
-    assert NONZERO_LONG_RUN_COVARIANCE in fixed.assumes
-    slow_mars = replace(mars, inner=Elementwise(damped=False, memory_class="slow"))
-    clock = DRIFT / 2
-    between = schedule(transform_rule_data(slow_mars, memory_clocks=MemoryClocks(clock, clock)), WEAK,
-                       betas=(0.9, 0.99))
-    assert isinstance(between.lr, Undetermined) and "negative tap" in between.lr.reason
-    assert between.response_source == "underived"
-    slow = schedule(slow_mars, WEAK, betas=(0.9, 0.99))
-    assert slow.lr == DRIFT      # the run's filter: no certificate needed
+    assert "a negative tap at the executed base betas (0.9, 0.99)" in _long_run(fixed)
+    assert "were not checked" in _long_run(schedule(LION.transform, WEAK))
+    assert "Mehler covariance sandwich" in {s.name for s in schedule(LION.transform, WEAK, betas=(0.9, 0.99)).assumes}
+
+
+def test_a_coefficient_that_is_no_monomial_in_the_gaps_is_refused():
+    """MARS-Lion's second tap (1 + g) b1 (1 - b2) - g (1 - b1) is a difference of monomials of one order on slow or
+    intermediate clocks: its order (and sign) is not read exactly, so the filter's alpha is refused."""
+    slow = schedule(replace(Corrected(Elementwise(damped=False)), inner=Elementwise(damped=False, memory_class="slow")),
+                    WEAK)
+    assert isinstance(slow.lr, Undetermined) and "vanishes or changes sign near beta = 1" in slow.lr.reason
+
+
+def test_a_negative_tap_between_fixed_and_the_run_is_refused():
+    """A sign readout whose filter's second weight h_1 = -2 (1 - b1) + (1 - b1) b1 is a negative monomial: Mehler's
+    lower bound fails."""
+    with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+        @dataclasses.dataclass(frozen=True)
+        class Dipped(Elementwise):
+            def momentum_filter(self, betas):
+                gap = 1 - betas[0]
+                return Filter((gap, -2 * gap), ((gap, betas[0]),))
+    rule = schedule(_clocked(Dipped(damped=False), Fraction(1, 2)), WEAK)
+    assert isinstance(rule.lr, Undetermined) and "negative tap as the leading monomials" in rule.lr.reason
+    assert rule.response_source == "underived"
 
 
 @pytest.mark.parametrize("data, refutation", [

@@ -199,16 +199,17 @@ ASSUMPTION_DISPOSITIONS = {
     "nondegenerate Gaussian innovations": ("conditional modelling assumption — iid Gaussian innovations with "
                                            "lambda_min(Sigma) > 0 and a Lipschitz mean gradient, read by the "
                                            "fixed-memory readout certificate"),
-    "sign susceptibility closed form": ("proved per coordinate (`claims.SIGN_RESPONSE`); the l1 gradient's Jacobian "
-                                        "under a Gaussian state is diagonal, so the per-coordinate form is the whole"),
+    "sign susceptibility closed form": ("partly proved: `claims.SIGN_RESPONSE` proves only d/df [2 Phi(f/s) - 1] = "
+                                        "sqrt(2/pi)/s at 0; E sign(mu + R) = 2 Phi(mu/s) - 1 and the diagonal "
+                                        "Jacobian are stated, not formalised"),
     "norm-gradient susceptibility": ("derived on paper, unreviewed (docs/research/optimizer_calculus.md); for the "
                                      "exact polar factor pro answers p9 Theorem 10 and p16 Lemma 1.1, unverified; not "
                                      "formalised"),
     "Mehler covariance sandwich": ("derived on paper, unreviewed (docs/research/optimizer_calculus.md); the sign's "
                                    "arcsine covariance is pro answer p16 (9.1), unverified; not formalised"),
-    "nonzero long-run covariance": ("conditional transfer regime — a fixed-clock readout filter with a negative tap "
-                                    "(MARS-Lion's) loses Mehler's lower bound, so its long-run covariance is stated "
-                                    "nonzero"),
+    "nonzero long-run covariance": ("conditional transfer regime — a fixed readout filter with a negative tap at the "
+                                    "executed betas (MARS-Lion's), or taps unchecked for want of them, loses Mehler's "
+                                    "lower bound, so its long-run covariance is stated nonzero"),
     "sign monotone": ("proved on paper (an l1-norm subgradient), not formalised; read as data by the fixed-memory "
                       "certificate"),
     "unit lines monotone": ("proved on paper (the gradient of a convex smoothing of the line norms), not formalised; "

@@ -56,9 +56,9 @@ def _declaring():
 @pytest.mark.parametrize("transform", _declaring(), ids=str)
 def test_declared_monotonicity_matches_the_executed_stateless_step(transform):
     """A declared monotone step keeps <T(A) - T(B), A - B> >= -(the rank cut's slack) on every random pair and on
-    the quintic's witness; a declared refutation is seen on those pairs. The step is its stateless form, or (where its
-    stated map is exact, the sign) its unit ball's LMO, which it executes on the filtered gradient."""
-    step = transform.stateless_step() or transform.unit_ball().lmo
+    the quintic's witness; a declared refutation is seen on those pairs. The step is its stateless form, or (where it
+    declares none: the sign, whose stated map is exact) its executed first step with no momentum, betas (0, 0)."""
+    step = transform.stateless_step() or (lambda g: transform.execute(g, {}, 1, (0.0, 0.0), 0.0))
     pairs = [*_pairs(), _witness_pair(torch.float64)]
     margins = [((step(a) - step(b)) * (a - b)).sum().item() + _rank_cut_slack(a, b) for a, b in pairs]
     assert (min(margins) >= 0) == transform.monotonicity.monotone, min(margins)

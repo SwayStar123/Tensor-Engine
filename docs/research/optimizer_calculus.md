@@ -104,9 +104,11 @@ polar: nuclear), χ = E ∇²N(R) is PD under a nondegenerate Gaussian R, since 
 raw Gaussian momentum; both rate a fixed-force family (lr ∝ K^-1 at fixed B, batch undetermined) the engine lacks (A3).
 
 **Measured** (shipped `EngineOptimizer`, frozen quadratic; `python -m experiments.fuzz.optim grades --gap a --steps K0
---seeds S`, factors 1, 2, 4; then α typed per case, now the engine's exponents, `sde._squared_weight_ratio`). Band: heavy ball's closed form at the
-planted clock over the calibration quadratics (`grade_null`; 0.056 at a = 1/2, K0 = 128); CIs keep the SD inflation
-selected at the default clock.
+--seeds S`, factors 1, 2, 4; predictions: the engine's derived exponents). Band: heavy ball's closed-form residual
+against the engine at the declared clock over the calibration quadratics (`grade_null`; 0.025 at a = 1/2, K0 = 128;
+0.056 was read against the typed (4.6) while the engine refused); CIs keep the SD inflation selected at the default
+clock. The K0 = 128 rows were re-measured on the shipped engine: same numbers, every case consistent, every rival
+rejected.
 
 | case | K0, seeds | along K (pred.) | along B (pred.) | rivals rejected |
 |---|---|---|---|---|
@@ -120,14 +122,22 @@ selected at the default clock.
 The K0 = 512 sign excess exceeds heavy ball's closed-form finite-size deviation there (≤ 0.023), which Adam, heavy ball
 and Lion stay within; the zero-initialised EMA's boundary layer (a fraction K^(a−1) of the run, [p15 Lemma 3]) would
 shrink like K^-1/2. Open (the K0 = 2048 run exceeded its time box). Fixed Lion and Muon (μ = 0.5) measured (B/D)^1/2
-under an uncalibrated null (`results/fuzz/REPORT.md` A10, "Scope of the null"). Exact-polar Muon awaits its option.
+under an uncalibrated null (`results/fuzz/REPORT.md` A10, "Scope of the null"). Exact-polar Muon is not measured.
 
-**Shipped (task 79).** `sde.schedule` at the weak force (A = σ D^-1/2 with the per-step noise dominant; off it
-today's rules stand): the law above for every class, v read off the executed filter at the declared clocks
-(`_squared_weight_ratio`); a nonlinear readout on a fixed or intermediate clock derives only under the certificate
-(degree 0, declared monotone, a unit ball's LMO, Mehler's taps or a stated nonzero long-run covariance on a fixed
-clock). Derived now: fixed Lion / sign / `Dual(sign / rows / columns)` / exact-polar Muon / MARS-Lion, intermediate
-clocks, degree-0 hybrids at (B/D)^1/2. Quintic NS stays Undetermined (the isotropic-law option is not built).
+**Shipped (task 79).** `sde.schedule` at the weak force (A = σ D^-1/2 with the per-step noise dominant): the law
+above for every class, v read exactly off the executed filter at the declared clocks (`_squared_weight_ratio`: each
+tap and tail coefficient's leading monomial in the gaps 1 − β_i, its integer orders read and checked at probes, then
+Σf and Σf² in closed form with Fraction arithmetic; non-monomial coefficients and possible cancellations refused). A
+nonlinear readout of a filter faster than the run, in every class (hybrid too), derives only under the certificate
+(degree 0, declared monotone, a unit ball's LMO, nonnegative taps as leading monomials, or on a fixed filter at the
+executed base betas, else a stated nonzero long-run covariance). Derived now: fixed Lion / sign / `Dual(sign / rows /
+columns)` (one ball, no max of uses) / exact-polar Muon / MARS-Lion, intermediate clocks. Refused: quintic NS (its
+refutation stated; the isotropic-law option is not built), hybrid NorMuon / AdaMuon (no monotone map declared),
+MARS-Lion on moving clocks (its second tap is a difference of monomials). The narrowing to the weak force: with A
+below σ D^-1/2 the drift vanishes and p16 (A) gives no class a nondegenerate scale, so the earlier noise-matched
+slow / hybrid rule (lr = h − u) stays as a convention and fixed memory stays refused; with the mean dominant (4.7)
+stands. Extending the joint law there would either change every golden slow line or derive fixed memory where no
+joint limit exists.
 
 **Recommended engine changes.**
 1. `sde.schedule` at noise-dominated scales (`TrainingScale._dominant`): one branch for every class with the formula

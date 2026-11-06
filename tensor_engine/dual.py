@@ -113,7 +113,10 @@ class Dual(Transform):
     @property
     def monotonicity(self):
         """A spectral block's orthogonaliser's; the sign and unit lines are their balls' LMOs (subgradients of the dual
-        norms; damped lines, of its convex smoothing): monotone."""
+        norms; damped lines, of its convex smoothing): monotone. None in a max of uses' norms: the governing use's step
+        rescaled into the other balls (or solved) is no one ball's LMO, and no monotonicity is proved for it."""
+        if self.uses:
+            return None
         if self._matrix:
             return self._orthogonal.monotonicity
         return SIGN_MONOTONICITY if self.kind == "sign" else LINE_MONOTONICITY
