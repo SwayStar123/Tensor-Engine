@@ -191,11 +191,12 @@ ROUTE_FLIP = Claim(
                "1). Proved here: unnormalised weights give J = sum_{B \\ A} s' F' - sum_{A \\ B} s' F', the swapped "
                "members' weighted outputs; and for any selection map S locally constant off a set K (p22 Theorem "
                "16), S(s + u) != S(s) forces dist(s, K) <= |u| (the segment from s to s + u meets K), so P(flip) <= "
-               "P(dist(s, K) <= r) + P(|u| > r) for every r. Proved on the executed normalised top-k route "
-               "(`Ops.route`, exp scores), and conjoined here, in `route_change_split` (dy = H + J exactly, |J| <= D"
-               " times the entering gate mass, 0 if A = B), `route_flip_probability` (a flip forces the cutoff gap "
-               "below twice the step's max, the margin form of the top-k instance, K the cutoff ties; P(flip) "
-               "bracketed under an assumed power law of the gap) and `route_flip_rms` (J vanishes off the flip "
+               "P(dist(s, K) <= r) + P(|u| > r) for every r. Its top-k instance: the executed selection "
+               "(`Ops.routeSel` on exp s, k <= N) is locally constant off K = the cutoff ties (some top-k set of s "
+               "ties an unselected score), so a flip forces dist(s, K) <= |u|_inf. Proved on the executed "
+               "normalised top-k route (`Ops.route`, exp scores), and conjoined here, in `route_change_split` (dy = "
+               "H + J exactly, |J| <= D times the entering gate mass, 0 if A = B), `route_flip_probability` (a flip "
+               "forces the cutoff gap below twice the step's max, the margin form; P(flip) bracketed under an assumed power law of the gap) and `route_flip_rms` (J vanishes off the flip "
                "event, so its RMS is within [jlo, jhi] sqrt P(flip) when its size on the event is within [jlo, "
                "jhi]). Exponent reading: jump + excess / 2, the jump the routed sum over the swapped members "
                "(route_forward's when all k swap, adding as sqrt of their count: `uncorrelated selected members`), "
@@ -216,6 +217,10 @@ ROUTE_FLIP = Claim(
     (S : X → ι) (K : Set X) (x u : Ω → X) (r : ℝ),
   (∀ y ∉ K, ∀ᶠ z in nhds y, S z = S y) →
   μ {ω | S (x ω + u ω) ≠ S (x ω)} ≤ μ {ω | Metric.infDist (x ω) K ≤ r} + μ {ω | r < ‖u ω‖}) ∧
+(∀ (N k : ℕ), k ≤ N →
+  let S := fun t : Fin N → ℝ => Ops.routeSel (fun e => Real.exp (t e)) k none
+  let K := {t : Fin N → ℝ | ∃ A, RouteFlips.TopK k A t ∧ ∃ i ∈ A, ∃ j ∉ A, t j = t i}
+  (∀ t ∉ K, ∀ᶠ y in nhds t, S y = S t) ∧ ∀ s u, S (s + u) ≠ S s → Metric.infDist s K ≤ ‖u‖) ∧
 route_change_split_identity.{0, 0, 0, 0, 0, 0, 0} ∧ route_flip_rms_identity.{0, 0, 0, 0, 0} ∧
   route_flip_probability_identity.{0, 0}
 """,

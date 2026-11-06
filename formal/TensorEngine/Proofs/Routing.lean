@@ -627,11 +627,44 @@ theorem boundary_witness :
   · filter_upwards [eventually_gt_nhds h] with y hy
     simp [hy.le, h.le]
 
+/-- The cutoff ties: scores some top-`k` set of which ties an unselected member (k-th and (k+1)-th largest equal). -/
+def cutoffTies (N k : ℕ) : Set (Fin N → ℝ) :=
+  {t | ∃ A, RouteFlips.TopK k A t ∧ ∃ i ∈ A, ∃ j ∉ A, t j = t i}
+
+/-- The executed top-`k` selection on `exp t`. -/
+noncomputable abbrev sel (N k : ℕ) (t : Fin N → ℝ) : Finset (Fin N) :=
+  Ops.routeSel (fun e => Real.exp (t e)) k none
+
+/-- The executed selection is locally constant off the cutoff ties (p22 Theorem 16's hypothesis for `Ops.route`). -/
+lemma sel_eventually_eq {N k : ℕ} (hk : k ≤ N) (t : Fin N → ℝ) (ht : t ∉ cutoffTies N k) :
+    ∀ᶠ y in nhds t, sel N k y = sel N k t := by
+  have hA := RouteFlips.routeSel_exp_topK t k hk
+  have hstrict : ∀ i ∈ sel N k t, ∀ j ∉ sel N k t, t j < t i := fun i hi j hj =>
+    (hA.2 i hi j hj).lt_of_ne fun h => ht ⟨_, hA, i, hi, j, hj, h⟩
+  have hnear : ∀ᶠ y in nhds t, ∀ i, ∀ j, i ∈ sel N k t → j ∉ sel N k t → y j < y i :=
+    Filter.eventually_all.2 fun i => Filter.eventually_all.2 fun j => by
+      by_cases hij : i ∈ sel N k t ∧ j ∉ sel N k t
+      · filter_upwards [(continuous_apply j).continuousAt.eventually_lt (continuous_apply i).continuousAt
+          (hstrict i hij.1 j hij.2)] with y hy _ _ using hy
+      · exact Filter.Eventually.of_forall fun y hi hj => absurd ⟨hi, hj⟩ hij
+  filter_upwards [hnear] with y hy
+  have hB := RouteFlips.routeSel_exp_topK y k hk
+  refine Finset.eq_of_subset_of_card_le (fun j hjB => ?_) (by rw [hA.1, hB.1])
+  by_contra hjA
+  obtain ⟨i, hiA, hiB⟩ : ∃ i ∈ sel N k t, i ∉ sel N k y := by
+    by_contra h
+    push Not at h
+    exact hjA (Finset.eq_of_subset_of_card_le h (by rw [hA.1, hB.1]) ▸ hjB)
+  exact (hy i j hiA hjA).not_ge (hB.2 j hjB i hiB)
+
 end RoutingProofs.Flip
 
 theorem route_flip_identity_holds : route_flip_identity :=
   ⟨fun _ _ _ _ _ => Finset.sum_sdiff_sub_sum_sdiff.symm, fun S K hS => RoutingProofs.Flip.infDist_le_of_ne S K hS,
-    fun μ _ _ S K x u r hS => RoutingProofs.Flip.flip_measure_le μ S K x u r hS, route_change_split_identity_holds,
+    fun μ _ _ S K x u r hS => RoutingProofs.Flip.flip_measure_le μ S K x u r hS,
+    fun _ _ hk => ⟨RoutingProofs.Flip.sel_eventually_eq hk,
+      RoutingProofs.Flip.infDist_le_of_ne _ _ (RoutingProofs.Flip.sel_eventually_eq hk)⟩,
+    route_change_split_identity_holds,
     route_flip_rms_identity_holds, route_flip_probability_identity_holds⟩
 
 theorem route_flip_scaling_holds : route_flip_scaling := by
