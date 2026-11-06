@@ -23,9 +23,10 @@ STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the inde
 INDEXER = "the indexer's detached input invokes the stop-gradient contraction rule"
 COPY_MIXING = ("mixing contracts each block write rather than summing over blocks, so alpha_res and base_res lose "
                "their old depth factor")
-MIXING_LOGIT = ("Sinkhorn.copy_backward propagates the source-centered output cotangent (not its epsilon defect); "
-                "HyperResidual.copy_backward then contracts it with the stream deviation, changing the mixing-logit "
-                "linear gradient from L^-1/2 (or L^-1) to 1")
+MIXING_LOGIT = ("Sinkhorn.copy_backward reads the logits' gradient as the source-centered cotangent plus the copies' "
+                "eps-defect, eps (~ L^-1, composed depth) times the cotangent at fixed size and iters "
+                "(SINKHORN_EXECUTED); HyperResidual.copy_backward contracts the centered part with the stream "
+                "deviation (L^-1): the mixing-logit linear gradient is L^-1")
 COLLAPSE = ("the collapse gate reads the source-centered stream deviation, which is L^-1, rather than the unchanged "
             "copy component")
 EXPERT_PARAM = ("routed_linear changes the expert intermediate width from n to n/granularity: LINEAR_INIT_FORWARD "
@@ -54,10 +55,11 @@ ROUTER_ISSUE = ("degenerate: act {} reads its input {} below its own O(1) scale 
                 "(trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there")
 ROW_BLOCKS = ("a fused mixer's one Muon step over its slices of unequal gradients has no derived share (task 68, "
               "`parts`): stated, its coefficients unchanged")
+# the mixing slice's gradient is L^-1 (MIXING_LOGIT), as the write's: one smaller slice
 ROW_BLOCK_ISSUE = ("coefficients not derived: {}.fn.weight's one muon step over slices of unequal gradients (getitem_{} "
-                   "L^-2, getitem_{} L^-1, getitem_{} 1): getitem_{} moves by its rule times L^-2 to 1; getitem_{} moves "
-                   "by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), "
-                   "the ratio once a slice falls below its band (not derived)")
+                   "L^-2, getitem_{} L^-1, getitem_{} L^-1): getitem_{} moves by its rule times L^-1 to 1: the rule where "
+                   "fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band "
+                   "(not derived)")
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
                "L^-1 experts^-1/2 gradient")
@@ -128,7 +130,8 @@ def _deepseek_changes(version, optimizer):
         old_depth = "L^-1" if version == "deepseek_v41" and hc.startswith("dec.") else "L^(-1/2)"
         changes[("params", f"{hc}.alpha_res")] = ([old_depth, old_depth], ["1", "1"], COPY_MIXING)
         changes[("params", f"{hc}.base_res")] = ([None, old_depth], [None, "1"], COPY_MIXING)
-        changes[("uses", f"{hc}.fn.weight", "grad")] = (old_depth, "1", MIXING_LOGIT)
+        if old_depth != "L^-1":
+            changes[("uses", f"{hc}.fn.weight", "grad")] = (old_depth, "L^-1", MIXING_LOGIT)
     for body in experts:
         params = [f"{body}.w_{part}" for part in ("gate", "up", "down")]
         prefix = "L^-1 "
@@ -158,7 +161,7 @@ def _deepseek_changes(version, optimizer):
                   else zip(("enc.0.attn", "enc.0.moe", "dec.0.attn", "dec.0.moe"), (2, 27, 34, 57)))
         prefix = "blocks.0." if version == "deepseek_v4" else ""
         old, new, reason = changes[("issues",)]
-        stated = [ROW_BLOCK_ISSUE.format(f"{prefix}{layer}.hc", i, i + 1, i + 2, i, i + 1) for layer, i in mixers]
+        stated = [ROW_BLOCK_ISSUE.format(f"{prefix}{layer}.hc", i, i + 1, i + 2, i) for layer, i in mixers]
         changes[("issues",)] = (old, new + stated, f"{reason}; {ROW_BLOCKS}")
     return changes
 

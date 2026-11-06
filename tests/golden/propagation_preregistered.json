@@ -406,7 +406,7 @@
      "blocks.0.csa.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -450,7 +450,7 @@
      "blocks.0.hca.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_5",
       "input_delta": "1",
       "mu": "n^-1",
@@ -494,7 +494,7 @@
      "blocks.0.moe1.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -538,7 +538,7 @@
      "blocks.0.moe2.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_7",
       "input_delta": "1",
       "mu": "n^-1",
@@ -576,10 +576,10 @@
     "issues": [
      "degenerate: act sqrt_softplus reads its input blocks.0.moe1.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
      "degenerate: act sqrt_softplus_1 reads its input blocks.0.moe2.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
-     "coefficients not derived: blocks.0.csa.hc.fn.weight's one muon step over slices of unequal gradients (getitem_2 L^-2, getitem_3 L^-1, getitem_4 1): getitem_2 moves by its rule times L^-2 to 1; getitem_3 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
-     "coefficients not derived: blocks.0.moe1.hc.fn.weight's one muon step over slices of unequal gradients (getitem_27 L^-2, getitem_28 L^-1, getitem_29 1): getitem_27 moves by its rule times L^-2 to 1; getitem_28 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
-     "coefficients not derived: blocks.0.hca.hc.fn.weight's one muon step over slices of unequal gradients (getitem_32 L^-2, getitem_33 L^-1, getitem_34 1): getitem_32 moves by its rule times L^-2 to 1; getitem_33 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
-     "coefficients not derived: blocks.0.moe2.hc.fn.weight's one muon step over slices of unequal gradients (getitem_53 L^-2, getitem_54 L^-1, getitem_55 1): getitem_53 moves by its rule times L^-2 to 1; getitem_54 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)"
+     "coefficients not derived: blocks.0.csa.hc.fn.weight's one muon step over slices of unequal gradients (getitem_2 L^-2, getitem_3 L^-1, getitem_4 L^-1): getitem_2 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
+     "coefficients not derived: blocks.0.moe1.hc.fn.weight's one muon step over slices of unequal gradients (getitem_27 L^-2, getitem_28 L^-1, getitem_29 L^-1): getitem_27 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
+     "coefficients not derived: blocks.0.hca.hc.fn.weight's one muon step over slices of unequal gradients (getitem_32 L^-2, getitem_33 L^-1, getitem_34 L^-1): getitem_32 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
+     "coefficients not derived: blocks.0.moe2.hc.fn.weight's one muon step over slices of unequal gradients (getitem_53 L^-2, getitem_54 L^-1, getitem_55 L^-1): getitem_53 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)"
     ],
     "params": {
      "blocks.0.csa.body.ape": [
@@ -984,7 +984,7 @@
      "blocks.0.csa.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1028,7 +1028,7 @@
      "blocks.0.hca.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_5",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1072,7 +1072,7 @@
      "blocks.0.moe1.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1116,7 +1116,7 @@
      "blocks.0.moe2.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_7",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1534,7 +1534,7 @@
      "dec.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_6",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1578,7 +1578,7 @@
      "dec.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_10",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1644,7 +1644,7 @@
      "enc.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1688,7 +1688,7 @@
      "enc.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
@@ -1737,10 +1737,10 @@
     "issues": [
      "degenerate: act sqrt_softplus reads its input enc.0.moe.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
      "degenerate: act sqrt_softplus_1 reads its input dec.0.moe.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
-     "coefficients not derived: enc.0.attn.hc.fn.weight's one muon step over slices of unequal gradients (getitem_2 L^-2, getitem_3 L^-1, getitem_4 1): getitem_2 moves by its rule times L^-2 to 1; getitem_3 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
-     "coefficients not derived: enc.0.moe.hc.fn.weight's one muon step over slices of unequal gradients (getitem_27 L^-2, getitem_28 L^-1, getitem_29 1): getitem_27 moves by its rule times L^-2 to 1; getitem_28 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
-     "coefficients not derived: dec.0.attn.hc.fn.weight's one muon step over slices of unequal gradients (getitem_34 L^-2, getitem_35 L^-1, getitem_36 1): getitem_34 moves by its rule times L^-2 to 1; getitem_35 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
-     "coefficients not derived: dec.0.moe.hc.fn.weight's one muon step over slices of unequal gradients (getitem_57 L^-2, getitem_58 L^-1, getitem_59 1): getitem_57 moves by its rule times L^-2 to 1; getitem_58 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)"
+     "coefficients not derived: enc.0.attn.hc.fn.weight's one muon step over slices of unequal gradients (getitem_2 L^-2, getitem_3 L^-1, getitem_4 L^-1): getitem_2 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
+     "coefficients not derived: enc.0.moe.hc.fn.weight's one muon step over slices of unequal gradients (getitem_27 L^-2, getitem_28 L^-1, getitem_29 L^-1): getitem_27 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
+     "coefficients not derived: dec.0.attn.hc.fn.weight's one muon step over slices of unequal gradients (getitem_34 L^-2, getitem_35 L^-1, getitem_36 L^-1): getitem_34 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
+     "coefficients not derived: dec.0.moe.hc.fn.weight's one muon step over slices of unequal gradients (getitem_57 L^-2, getitem_58 L^-1, getitem_59 L^-1): getitem_57 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)"
     ],
     "params": {
      "collapse.alpha": [
@@ -2124,7 +2124,7 @@
      "dec.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_6",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2168,7 +2168,7 @@
      "dec.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_10",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2234,7 +2234,7 @@
      "enc.0.attn.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm",
       "input_delta": "1",
       "mu": "n^-1",
@@ -2278,7 +2278,7 @@
      "enc.0.moe.hc.fn.weight": {
       "fan_in": "n",
       "fan_out": "1",
-      "grad": "1",
+      "grad": "L^-1",
       "input": "rms_norm_4",
       "input_delta": "1",
       "mu": "n^-1",
