@@ -15,8 +15,10 @@ STEP = 0.5      # the lr grid step h, in octaves
 
 def tolerance(curvature):
     """Δ = κh²/8: the largest loss excess the half-octave grid's quantisation leaves at a grid-tuned point
-    (L ≈ L* + κ(x − x*)²/2, |x − x*| ≤ h/2), κ in nats per octave²; None when κ is not positive."""
-    return curvature * STEP**2 / 8 if curvature > 0 else None
+    (L ≈ L* + κ(x − x*)²/2, |x − x*| ≤ h/2), κ in nats per octave²; κ is a lower confidence bound (`analyze`)."""
+    if not curvature > 0:
+        raise ValueError(f"no tolerance: curvature bound {curvature} is not positive")
+    return curvature * STEP**2 / 8
 
 
 def differences(losses, reference):
@@ -39,14 +41,19 @@ def interval(d, level=LEVEL):
 
 
 def non_inferior(losses, reference, delta):
-    """``losses`` is shown not worse than ``reference`` by Δ: the paired one-sided t-test rejects mean ≥ Δ at LEVEL.
-    A diverged ``losses`` seed fails; otherwise a seed where only ``reference`` diverged passes."""
+    """``losses`` is shown not worse than ``reference`` by Δ: the paired one-sided t-test rejects mean ≥ Δ at LEVEL. A
+    diverged ``losses`` seed fails; a seed where only ``reference`` diverged is dropped (`dropped`), and fewer than 2
+    pairs left pass (the reference diverged at all but one seed)."""
     d = differences(losses, reference)
     if any(not x < math.inf for x in d):    # +inf or nan: ``losses`` diverged
         return False
-    if -math.inf in d:
-        return True
-    return interval(d)[1] < delta
+    finite = [x for x in d if x > -math.inf]
+    return len(finite) < 2 or interval(finite)[1] < delta
+
+
+def dropped(losses, reference):
+    """The seeds where only ``reference`` diverged, which `non_inferior` drops."""
+    return [seed for seed in sorted(losses) if math.isfinite(losses[seed]) and not math.isfinite(reference[seed])]
 
 
 def equivalent(losses, reference, delta):
@@ -64,11 +71,11 @@ def equivalence_power(delta, spread, seeds, level=LEVEL):
     over the sample variance's χ² law. It bounds `non_inferior`'s power at 0 from below."""
     df = seeds - 1
     quantile = stats.t.isf(level, df)
-    top = df * (delta * math.sqrt(seeds) / (quantile * spread)) ** 2    # χ² above which the interval exceeds ±Δ
+    top = stats.chi2.cdf(df * (delta * math.sqrt(seeds) / (quantile * spread)) ** 2, df)    # past it the interval exceeds ±Δ
 
-    def passing(q):
-        margin = (delta - quantile * spread * math.sqrt(q / df / seeds)) * math.sqrt(seeds) / spread
-        return (2 * stats.norm.cdf(margin) - 1) * stats.chi2.pdf(q, df)
+    def passing(u):    # u: the χ² law's quantile, so the integrand stays on its bulk at any df
+        margin = (delta - quantile * spread * math.sqrt(stats.chi2.ppf(u, df) / df / seeds)) * math.sqrt(seeds) / spread
+        return 2 * stats.norm.cdf(margin) - 1
 
     return float(integrate.quad(passing, 0, top, limit=200)[0])
 
