@@ -235,3 +235,8 @@ def test_an_underived_fixed_memory_rule_states_the_refutation():
     assert isinstance(quintic.lr, sde.Undetermined) and isinstance(exact.lr, sde.Undetermined)
     assert QUINTIC.rules.monotonicity.why in quintic.assumes
     assert POLAR.rules.monotonicity.why not in exact.assumes
+
+
+def test_the_limit_has_a_span_core_for_every_orthogonaliser():
+    from tensor_engine.tp.updates import SPAN_CORES
+    assert set(SPAN_CORES) == set(Orthogonaliser)
