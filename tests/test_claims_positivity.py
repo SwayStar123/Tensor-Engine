@@ -13,10 +13,12 @@ rule routing for this area.
 from __future__ import annotations
 
 import inspect
+import types
+import typing
 from contextlib import contextmanager
 from fractions import Fraction
 from functools import partial
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 from unittest import mock
 
 import pytest
@@ -29,7 +31,7 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   positivity)
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims import attainment
-from tensor_engine.onset import zero_at_init
+from tensor_engine.onset import DegenerateInit, zero_at_init
 from tensor_engine.claims.core import Claim
 from tensor_engine.exponents import Envelope
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
@@ -38,7 +40,6 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              OFFSET_LOWER,
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
-from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Tensor, total_size
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
@@ -506,9 +507,29 @@ class _Alias(NamedTuple):
     slot: str          # the argument whose tensor this one takes
 
 
-def _annotation(builder: str, name: str) -> set[str]:
-    annotation = inspect.signature(getattr(Graph, builder)).parameters[name].annotation
-    return {part.strip() for part in str(annotation).split("|")}
+class _Derived(NamedTuple):
+    make: Callable     # the argument's value from the call's bound arguments (the graph first)
+
+
+# what a Literal value's companion arguments must be for the builder to accept it
+COMPANIONS = {
+    # reduce one dim of a two-dim map (the other is retained), so the output is not a scalar
+    ("feature_reduce", "keepdim", False): {
+        "x": _Derived(lambda a: a["graph"].linear(a["x"], (a["graph"].dim("kept"), a["over"]), "W_kept")),
+        "out": _Derived(lambda a: (a["graph"].dims["kept"],)), "axes": (3,)},
+    ("norm", "clamp", True): {"kind": "l2"},
+    ("pool", "overlap", True): {"out": _Derived(lambda a: a["values"].dims)},
+    ("concat", "along", "positions"): {"dims": _Derived(lambda a: a["xs"][0].dims)},
+    ("keymask", "mode", "window"): {"selector": None, "block": None, "count": 4},
+    ("keymask", "mode", "blocks"): {"selector": None, "count": None, "block": _Derived(lambda a: a["graph"].dim("variant_block"))},
+    ("keymask", "mode", "topk"): {"selector": _Derived(lambda a: a["scores"]), "block": None, "count": 4},
+}
+
+
+def _annotation(builder: str, name: str) -> tuple:
+    """The parts of a builder argument's annotation (the members of a union)."""
+    hint = typing.get_type_hints(getattr(Graph, builder)).get(name, object)
+    return typing.get_args(hint) if typing.get_origin(hint) in (typing.Union, types.UnionType) else (hint,)
 
 
 @contextmanager
@@ -538,15 +559,20 @@ def _first_call(make, builder: str) -> dict | None:
 
 
 def _variants(builder: str, args: dict) -> dict[str, dict]:
-    """label -> argument overrides: as built, each bool flipped, each present optional tensor left out, each tensor slot
-    given an earlier slot's distinct same-shaped tensor."""
+    """label -> argument overrides: as built, each bool flipped, each `Literal` argument over its declared values, each
+    present optional tensor left out, each tensor slot given an earlier slot's distinct same-shaped tensor."""
     out, tensors = {"as built": {}}, []
     for name, value in args.items():
         parts = _annotation(builder, name)
-        if "bool" in parts:
-            out |= {f"{name}={flag}": {name: flag} for flag in (True, False) if flag is not value}
-        if "Tensor" in parts and isinstance(value, Tensor):
-            if "None" in parts:
+        if bool in parts:
+            out |= {f"{name}={flag}": {name: flag} | COMPANIONS.get((builder, name, flag), {})
+                    for flag in (True, False) if flag is not value}
+        for part in parts:
+            if typing.get_origin(part) is typing.Literal:
+                out |= {f"{name}={v}": {name: v} | COMPANIONS.get((builder, name, v), {})
+                        for v in typing.get_args(part) if v != value}
+        if Tensor in parts and isinstance(value, Tensor):
+            if type(None) in parts:
                 out[f"{name}=None"] = {name: None}
             tensors.append((name, value))
     for i, (a, x) in enumerate(tensors):
@@ -563,8 +589,9 @@ def _with_divisor(make, builder: str, overrides: dict) -> Graph:
         if replaced:
             return original(*bound.args, **bound.kwargs)
         replaced.append([bound.arguments[name] for name in overrides if isinstance(bound.arguments[name], Tensor)])
-        bound.arguments.update({name: bound.arguments[v.slot] if isinstance(v, _Alias) else v
-                                for name, v in overrides.items()})
+        arguments = dict(bound.arguments)
+        bound.arguments.update({name: arguments[v.slot] if isinstance(v, _Alias) else v.make(arguments)
+                                if isinstance(v, _Derived) else v for name, v in overrides.items()})
         out = original(*bound.args, **bound.kwargs)
         g = next(iter(bound.arguments.values()))
         g.loss(g.linear(g.norm(out, "divisor"), g.dim("divisor_out"), "W_divisor"))
@@ -632,9 +659,6 @@ CONFIGURATIONS = (
        for shared in (False, True) for erase in (True, False)})
 # configurations refused for a reason their builder or the derivation gives (not an attainment-table gap)
 REFUSED = {
-    "feature_reduce.feature_reduce[keepdim=False]": "does not describe retained dimensions",  # the case's out dims
-    "norm.norm[clamp=True]": "a clamped epsilon is defined for l2 norms only",
-    "pool.pool[overlap=True]": "with overlap the output halves the last channel dim",        # the case's out dims
     "zero.zero[as built]": "identically zero at every step",          # a norm of an exact zero: an exact saddle
 }
 
@@ -650,7 +674,7 @@ def test_every_configuration_with_a_downstream_divisor_derives(name):
     hardsigmoid, a delta rule without beta or with q = k, a zero-init shortconv); the refused ones give their derived
     reason. A divisor whose terms the table attains is not stated as read attained (`attained divisors`)."""
     if name in REFUSED:
-        with pytest.raises((DerivationError, ValueError), match=REFUSED[name]):
+        with pytest.raises(DegenerateInit, match=REFUSED[name]):
             derive_for(CONFIGURATIONS[name](), ADAM)
         return
     d = derive_for(CONFIGURATIONS[name](), ADAM)
@@ -665,6 +689,8 @@ def test_every_configuration_with_a_downstream_divisor_derives(name):
         assert "attained divisors" in stated           # the unrolled read is an upper bound (CONTRACTED, SCORES)
         uncertified = "linear_channel" in name
         assert any("fixed memory (EFFECTIVE_MEMORY) is unresolved" in i for i in d.issues) == uncertified, d.issues
+        if uncertified:      # reported, not refused: the decay's own coefficients are still derived
+            assert d.params["W_decay"].sigma is not None and d.params["W_decay"].mu is not None
 
 
 def test_an_aliased_input_reads_as_the_first_inputs_symbol():

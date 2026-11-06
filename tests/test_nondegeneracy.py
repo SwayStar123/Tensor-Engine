@@ -1,5 +1,6 @@
 """Nondegeneracy: structural onset ("Theta(1) from step k"), exact-saddle rejection, and witness paths (preferred
 LP duals) that verify as exact dual certificates."""
+import dataclasses
 from fractions import Fraction
 
 import pytest
@@ -239,6 +240,16 @@ def test_grown_propagation_rows_retain_delta_claim_and_input_role():
     assert row.symbols == (("dx0", Fraction(1)),)
     assert [(ref.claim, ref.term, ref.how) for ref in row.cited] == [("act_lipschitz", 0, "term")]
     assert attainment.role_matches(row, "relu: dx0")
+
+
+def test_a_row_matching_no_role_of_its_claim_term_is_uncited():
+    """An activation no table role names borrows no other activation's rows."""
+    graph = prenorm_mlp_stack(Mono.of(depth="-1/2"))
+    _, sets = nd.witnesses(lambda: derive_for(graph, SGD, init_independent_of=("depth",), init={"W_b": "zero"}))
+    row = next(row for ws in sets for row in ws.rows if row.why == "term of Dprop_grown[act]")
+    table = attainment.attains_table()
+    assert nd.row_status(row, table)[0] != "uncited"
+    assert nd.row_status(dataclasses.replace(row, fn="nosuch"), table) == ("uncited", [])
 
 
 def test_capture_does_not_change_the_derivation(results):
