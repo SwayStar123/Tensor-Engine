@@ -1,6 +1,6 @@
 name = "TensorEngine"
 defaultTargets = ["TensorEngine", "primcheck", "primcheck_norm", "primcheck_attention", "primcheck_elementwise",
-                  "primcheck_updates", "primcheck_recurrence", "primcheck_sinkhorn", "primcheck_hyper_residual",
+                  "primcheck_updates", "primcheck_recurrence", "primcheck_sinkhorn", "primcheck_hyper_residual", "primcheck_route",
                   "rulecheck"]
 
 [[require]]
@@ -60,6 +60,10 @@ root = "PrimCheck.Recurrence"
 [[lean_exe]]
 name = "primcheck_hyper_residual"
 root = "PrimCheck.HyperResidual"
+
+[[lean_exe]]
+name = "primcheck_route"
+root = "PrimCheck.Route"
 
 # Rule-level verification: the Lean model of the engine's exponent rules (TensorEngine/Rules), evaluated on
 # exponent vectors; compared with tensor_engine/rules.py by tests/test_rulecheck_differential.py.
