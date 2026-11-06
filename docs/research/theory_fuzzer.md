@@ -36,8 +36,8 @@ V2 RMS over visible keys; V3 TP feature_reduce; V4 onset step 1; V5 the rank che
 
 ## Theory
 
-Q1 (fixed-filter sign / polar batch rule), Q2 (zero-init depth read), and the α = 1 stream `delta` decay
-along depth.
+Q2 (zero-init depth read) and the α = 1 stream `delta` decay along depth. Q1 (fixed-filter sign / polar batch rule)
+is derived under stated assumptions (task 79, `optimizer_calculus.md`).
 
 ## Bug-fix task (roadmap, 2026-11-05)
 

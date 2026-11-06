@@ -10,12 +10,13 @@ import tensor_engine
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import ADAMUON, DUAL, LION, MUON, NORMUON, SGD, SHAMPOO, SOAP, Sphere, derive_for
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE, ExactRank, Stated
-from tensor_engine.calculus import (ADAM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, _TRANSFORMS, Chain,
-                                    Elementwise, Grafted, Identity, Kronecker, Optimizer, Orthogonal, Rotated, Wrapper,
-                                    executed_transforms, uncertified_capture, with_settings)
+from tensor_engine.calculus import (ADAM, MOMENTUM, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, _TRANSFORMS,
+                                    Chain, Elementwise, Grafted, Identity, Kronecker, Optimizer, Orthogonal, Rotated,
+                                    Wrapper, executed_transforms, uncertified_capture, with_settings)
 from tensor_engine.capture import ROW_SPACE_SHARE, Outcome
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE, Mono
+from tensor_engine.grades import Grade
 from tensor_engine.dual import Dual
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -43,8 +44,8 @@ def test_the_decision_per_executed_variant():
     Lion, LARS), unless an assumption of its own entails attainment (Muon's input capture, about its executed damped
     step; NorMuon's and AdaMuon's post-moment eps is a damping of their own that it does not cover). Only a step
     that scales with the gradient (SGD) is exempt."""
-    undamped = {t.name for t in VARIANTS if t.damping_homogeneity is None}
-    entailed = {t.name for t in VARIANTS if t.damping_homogeneity is not None and not t.needs_attained_step()}
+    undamped = {t.name for t in VARIANTS if t.damping is None}
+    entailed = {t.name for t in VARIANTS if t.damping is not None and not t.needs_attained_step()}
     needs = {t.name for t in VARIANTS if t.needs_attained_step()}
     assert undamped == {"sgd", "lion", "sgd_trust", "balanced", "mars_lion"}
     assert entailed == {"muon", "muon_rms", "mars_muon"}
@@ -52,7 +53,7 @@ def test_the_decision_per_executed_variant():
                      "adam_factored_clipped_relative", "muon_rows_moment_rms", "sign_muon_entry_moment_rms",
                      "adam_factored_clipped", "ademamix_adam", "mars_adam", "lion", "sgd_trust", "balanced",
                      "mars_lion"}
-    assert {t.name for t in VARIANTS if not t.gradient_free_step and t.damping_homogeneity is None} == {"sgd"}
+    assert {t.name for t in VARIANTS if not t.gradient_free_step and t.damping is None} == {"sgd"}
 
 
 def _walk():
@@ -146,15 +147,15 @@ def _check_damped(transform):
     """Undamped: the group's eps never enters the step and the step is exactly homogeneous of its declared degree in the
     gradient (powers of two scale float64 exactly). Damped: eps changes the step, and where the damped quantity scales
     with the gradient, a gradient far below eps changes it beyond that degree."""
-    degree = float(sum(transform.output_homogeneity))
+    degree = float(transform.output.grade.gradient)
     reference = _step(transform)
-    if transform.damping_homogeneity is None:
+    if transform.damping is None:
         assert torch.equal(_step(transform, eps=1e3), reference)
         for scale in (2.0 ** -40, 2.0 ** 40):
             assert torch.equal(_step(transform, scale), scale ** degree * reference)
         return
     assert _eps_enters(transform)
-    if sum(transform.damping_homogeneity) > 0:
+    if any(grade.gradient > 0 for quantity in transform.damping for grade in quantity.grades):
         scale = 2.0 ** -40
         expected = scale ** degree * reference
         assert (_step(transform, scale) - expected).norm() > 1e-2 * expected.norm()
@@ -202,8 +203,8 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     assert UNCERTIFIED_INPUT_CAPTURE in UnitRMS(columns).assumes and ORTHOGONAL_INPUT_CAPTURE not in columns.assumes
     assert columns.needs_attained_step() and UnitRMS(columns).needs_attained_step()
     mixed = Grafted(Orthogonal(), FIXED_ADAM)
-    with pytest.raises(ValueError, match="incompatible damping scales"):
-        mixed.damping_homogeneity
+    # one eps added to ||M||_F (first-moment grade 1) and sqrt(v) (second-moment grade 1)
+    assert [quantity.grade for quantity in mixed.damping] == [Grade(first=1), Grade(second=1)]
     assert UnitRMS(mixed).needs_attained_step()
     graph = deep_transformer(biases=True)
     kinds = {name: geometry.norm.kind for name, geometry in param_geometry(graph).items()}
@@ -570,8 +571,8 @@ def _unit_rows_at_equal_exponents(transform, geometry) -> bool:
 
 
 MUTATIONS = [
-    (Balanced, "damping_homogeneity", (1, 0), lambda: _check_damped(Balanced())),
-    (Rotated, "damping_homogeneity", None, lambda: _check_damped(Rotated())),
+    (Balanced, "damping", (MOMENTUM,), lambda: _check_damped(Balanced())),
+    (Rotated, "damping", None, lambda: _check_damped(Rotated())),
     (Kronecker, "keeps_row_space", True, lambda: _check_row_space(Kronecker())),
     (SignOrthogonal, "keeps_row_space", True, lambda: _check_row_space(SignOrthogonal())),
     (Identity, "keeps_row_space", False, lambda: _check_row_space(Identity())),

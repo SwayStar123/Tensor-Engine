@@ -176,7 +176,8 @@ def test_newton_schulz_band_drives_spectrum_status_and_the_stated(monkeypatch):
     """`spectrum_status`'s band and the saturated-branch assumption Muon reports read `newton_schulz_band`."""
     import numpy as np
     from tensor_engine import newton_schulz
-    from tensor_engine.calculus import Orthogonal, orthogonal_saturated_branch
+    from tensor_engine.calculus import Orthogonal
+    from tensor_engine.newton_schulz import orthogonal_saturated_branch
     flat = np.full(4, 0.5)                                   # rank 4: p^5(1/2) = 0.765, inside [17/25, 121/100]
     assert newton_schulz.spectrum_status(flat).polar_like
     shipped = orthogonal_saturated_branch()
