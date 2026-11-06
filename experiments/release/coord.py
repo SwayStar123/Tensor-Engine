@@ -112,10 +112,10 @@ def conformance_failures(args, widths):
         )
     except Exception as error:  # broad on purpose: any measurement error fails the gate with its cause
         return [f"{type(error).__name__}: {error}"]
-    # the registered |error| <= TOLERANCE, not `validate.off` (at 3 seeds its k se leaves every check underpowered), on
-    # the untrimmed mean per-seed slope (`Check.raw`: a far-seed cut is unstable at 3 seeds; PROTOCOL 2026-11-05)
+    # the registered |error| <= TOLERANCE on the mean per-seed slope (PROTOCOL 2026-11-05), not `validate.off` (at 3
+    # seeds its k se leaves every check underpowered)
     return [f"{axis}: {check}" for axis, axis_checks in checks.items() for check in axis_checks
-            if not abs(check.raw - check.engine) <= TOLERANCE]          # a NaN (an undetermined row) fails
+            if not abs(check.error) <= TOLERANCE]          # a NaN (an undetermined row) fails
 
 
 def gated_positions(cfg, traced):

@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed
+
+Instrumented `validate.fit` and `full_mean_gate` over every test file calling conformance, module_conformance,
+compare or `_checks` (slow included, 4144 passed) on train 11: 427 far-side fits on real graphs (40 tests, 1-268
+seeds) cut a seed 4 times, all in the fuzzer's calibration runs at 8 seeds, slope shift <= 0.013 (MAD on tight
+spreads, not a re-selection jump; the fuzzer reads per-seed slopes itself). Every route / feature_softmax case, the
+granularity tests and the 268-seed full-mean runs cut nothing, and the full-mean gate failed nothing: with nothing
+cut it re-gates the same mean. `HeldSelection` holds every top-k selection across the measured passes, so the jumps
+(~2) the trimming was for (2026-11-05, "Far seeds trimmed where re-selection is stated", and the slow tier's
+bootstrap-t entry) no longer reach a measurement. Removed: `Stated.far_seeds`, `validate.far_reach` / `FAR`, the
+trimmed `fit`, `Check`'s far / raw fields and `full_mean_gate` with its 268-seed runs; `fit` is the plain mean of
+per-seed slopes, gated at ERROR_RATE as before (its calibration and power still tested).
+
 ## 2026-11-06 — The fuzzer's band moved to 0.23 with the AttnRes case's narrowed deviations, not with any measurement
 
 The fuzzer's calibration band (`experiments/fuzz/gate.py`, `calibrate`) re-selects to 0.23 at train 11 (0.20 at

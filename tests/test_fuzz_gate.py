@@ -58,7 +58,7 @@ def test_the_estimate_is_the_slope_of_a_power_law_and_ignores_its_constant():
 
 def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     """`gate.slopes` on a measured graph: each quantity's engine slope, bound side and seed-mean slope are those of
-    `validate.conformance` at the same seeds and step (its untrimmed mean, `Check.raw`)."""
+    `validate.conformance` at the same seeds and step (its mean per-seed slope, `Check.measured`)."""
     base = {"in": 16, "hidden": 32, "out": 16}
     stats = gate.slopes(mlp, ADAM, "width", ratios=RATIOS, looks=(3,), steps=(1,), base=base, batch=2, seq=2)
     checks = {(c.quantity, c.name): c for c in validate.conformance(mlp(), ADAM, "width", RATIOS, base, seeds=3,
@@ -67,7 +67,7 @@ def test_the_statistic_is_validate_s_own_at_the_same_seeds():
     assert {(s.quantity, s.name) for s in compared} == set(checks)
     for s in compared:
         c = checks[s.quantity, s.name]
-        assert (s.engine, s.side) == (c.engine, c.side) and s.measured == pytest.approx(c.raw, abs=1e-12), (s, c)
+        assert (s.engine, s.side) == (c.engine, c.side) and s.measured == pytest.approx(c.measured, abs=1e-12), (s, c)
 
 
 def test_a_bound_is_judged_on_its_closed_side_only():

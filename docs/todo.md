@@ -20,11 +20,6 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
 
 1. **Wrong result.** None open: the init-law and rank-reading items are fixed (`docs/done.md`).
 2. **Overstated or silent.**
-   - Far-seed trimming (`route.FIXED_SELECTION`, `Stated.far_seeds`) was for step-one re-selection jumps (~2), which
-     `HeldSelection` now holds out of the measurement: it cut at most 1 of 37-44 seeds (slope shift <= 0.01) and
-     none at the re-powered counts (route 20, feature softmax 17; findings 2026-11-05). Open: drop the far-seed
-     machinery (`validate.far_reach`, the full-mean tier and its 268 seeds) or name what it still guards (a measured
-     step past the first, whose earlier steps are not held).
    - The three-build check reads one power law over (low, high, high²/low) per width axis; a bend outside them, and
      a clamp past the traced depth, are stated (`traced_power_law`, `structural_depth`), not detected.
    - Drawn first steps read i.i.d. Gaussian rows and columns: Adafactor batch 8 `W_h1` 1.20 high (pinned,
@@ -1739,7 +1734,7 @@ IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-u
       diverging raised sweep early, and stop an unsettled derivation sooner.
     - Module conformance in 1a.1 moves to the calibrated gate (`validate.off`, allowance 0.4) with its seed count
       from the registered power rule at the 0.05 rate, as the low side's (decided by the user 2026-11-06; a follow-up
-      task after train 11). Until then it keeps |error| ≤ 0.4 at 3 seeds on the untrimmed slope.
+      task after train 11). Until then it keeps |error| ≤ 0.4 at 3 seeds on the mean per-seed slope.
     - Also open: the joint law omits the cross terms of crossovers acting multiplicatively (stated, `coord.low_side`);
       gradient rules' claim readings are not recorded as crossovers; `BaseCount` matches a claim argument by name and
       exponent.

@@ -127,14 +127,9 @@ FIXED_SELECTION = Stated(
     "the change rules hold the selected set fixed over a step: members entering or leaving the top-k change the "
     "output by their weight times the members' output difference at the positions whose k-th and (k+1)-th biased "
     "scores cross, which the rules do not count (a vanishing fraction of positions for a small step); the selection "
-    "has no gradient (as executed), and a balancing bias moves the selection only. A seed whose step re-selects jumps "
-    "the measured slope of every change from the route on (more often at more members, so mostly up; down where only "
-    "the smaller count re-selects, so far seeds on both sides are trimmed): conformance gates those changes over the "
-    "seeds without a re-selection, those within FAR = 5 robust sd (MAD / 0.6745) of the median, and their untrimmed "
-    "mean from below only (`validate.fit`); the full mean is gated two-sided in the slow tier "
-    "(`validate.full_mean_gate`). The measured passes now hold the selection (`validate.HeldSelection`), so a "
-    "measured seed re-selects only through the steps before the measured one",
-    far_seeds="lower")
+    "has no gradient (as executed), and a balancing bias moves the selection only. Conformance's measured passes hold "
+    "the selection (`validate.HeldSelection`), so a measured seed re-selects only through the steps before the "
+    "measured one")
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
 MEMBERS = Var("input_size")         # inputs[0] has the one dim `over` (checked in `Graph.route`)

@@ -50,8 +50,7 @@ from experiments.release.coord import ERROR_RATE, fit_passes, low_side, row_law,
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine.solve import evaluate
-from tensor_engine.validate import (FULL_MEAN_SEEDS, SMALL_SIZES, compare, expected_quantities, full_mean_gate, gate,
-                                    measure, powered_seeds)
+from tensor_engine.validate import SMALL_SIZES, compare, expected_quantities, gate, measure, powered_seeds
 from tests import references as ref
 from tests.cached import cache, copied
 
@@ -1154,9 +1153,9 @@ def _row(graph, derivation, axis: str, ratios, data, key):
 
 
 def _band(check, seeds: int, ratios) -> float:
-    """The slope's one-sided Student-t margin at LEVEL (`validate.fit`: the kept seeds' paired slopes, kept - 1 degrees
-    of freedom)."""
-    return float(stats.t.isf(LEVEL, seeds - check.cut - 1)) * check.se
+    """The slope's one-sided Student-t margin at LEVEL (`validate.fit`: the seeds' paired slopes, seeds - 1 degrees of
+    freedom)."""
+    return float(stats.t.isf(LEVEL, seeds - 1)) * check.se
 
 
 def _judged(check, derivation, axis: str, ratios, data):
@@ -1514,17 +1513,6 @@ def test_granularity_conformance_muon():
     ray = graph.along({"granularity": Fraction(1)}, axis="granularity")     # capture is read on one ray
     rise = _rise(derive_for(ray, MUON, INIT), "granularity", MOE_BASE, 2 * 16)
     assert all(_rising(c, rise, seeds) and c.error > _band(c, seeds, (1, 2, 4)) for c in rising), (rising, rise)
-
-
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=lambda o: o.name)
-def test_granularity_full_mean(optimizer):
-    """Slow tier: the granularity run at FULL_MEAN_SEEDS, the untrimmed means of the changes a far-seed mechanism
-    reaches (`validate.far_reach`) gated by a bootstrap-t interval (`full_mean_gate`), open where the crossovers along
-    granularity move a row one way (`_crossover_bounded`); powered."""
-    graph = moe_block("sqrt_softplus", shared_act="softplus")
-    d, _, checks = _measured(graph, optimizer, "granularity", seeds=FULL_MEAN_SEEDS, **GRANULARITY)
-    assert any(c.slopes for c in checks.values())
-    assert full_mean_gate(_crossover_bounded(checks.values(), d, "granularity"), SMALL_SIZES) == ([], [])
 
 
 # ----- router-score activations -------------------------------------------------------------------------------------
