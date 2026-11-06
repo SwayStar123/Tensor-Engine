@@ -79,23 +79,38 @@ def _data(seq, eval_batches, eval_windows):
     return split[False], ev
 
 
-def train(key):
-    """One run through GraphModel + param_groups + EngineOptimizer; val / test are inf if the loss diverged."""
+def eta_at(key, t):
+    """The sweep's lr before step t: linear warmup over T // 20 steps, then the schedule to 0 at T."""
+    T = key["steps"]
+    warm = max(1, T // 20)
+    return 2 ** key["log2_peak"] * min(1.0, (t + 1) / warm) * float(schedule(key["schedule"], max(0, t - warm) / (T - warm)))
+
+
+def setup(key, betas=(0.9, 0.99)):
+    """The sweep's model and engine groups (base lr 1: each group's lr is its ratio to the peak)."""
     from experiments.geometry_presets import BASE, BASE_DEPTH
-    from experiments.tinystories import windows
     geometry, graph, d, rules = _derived(key["preset"])
-    train_bytes, ev = _data(key["seq"], EVAL_BATCHES, EVAL_WINDOWS)
     torch.manual_seed(key["seed"])
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": key["width"], "depth": key["depth"]}, BASE_DEPTH))
-    groups = param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer, base_betas=(0.9, 0.99))
+    return model, param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer, base_betas=betas)
+
+
+def train(key, hook=None):
+    """One run through GraphModel + param_groups + EngineOptimizer; val / test are inf if the loss diverged.
+    ``hook(t, model, opt, ratios, eta)`` runs before each step t (eta: its lr) and after the last (t = T)."""
+    from experiments.tinystories import windows
+    train_bytes, ev = _data(key["seq"], EVAL_BATCHES, EVAL_WINDOWS)
+    model, groups = setup(key)
     ratio = [g["lr"] for g in groups]
     opt = EngineOptimizer(groups)
     T = key["steps"]
-    peak, warm = 2 ** key["log2_peak"], max(1, T // 20)
+    warm = max(1, T // 20)
     rng = np.random.default_rng(key["seed"])
     tail = []
     for t in range(T):
-        eta = peak * min(1.0, (t + 1) / warm) * float(schedule(key["schedule"], max(0, t - warm) / (T - warm)))
+        eta = eta_at(key, t)
+        if hook is not None:
+            hook(t, model, opt, ratio, eta)
         for g, r in zip(opt.param_groups, ratio):
             g["lr"] = eta * r
         s = windows(train_bytes, key["batch"], key["seq"], rng, device="cpu")
@@ -107,6 +122,8 @@ def train(key):
         opt.step()
         if t >= T - warm:
             tail.append(loss.item())
+    if hook is not None:
+        hook(T, model, opt, ratio, eta_at(key, T))
     with torch.no_grad():
         scores = {w: float(np.mean([loss_fn(model(s[:, :-1])[0], s[:, 1:]).item() for s in ev[w]])) for w in ("val", "test")}
     return {**scores, "train": float(np.mean(tail))}
