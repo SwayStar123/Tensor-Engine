@@ -14,11 +14,14 @@ None.
     fixed-β averaging);
   - 80 (`cl-reach-r1`): reach R1 (elementwise ops, non-token layouts, fixed-index gather);
   - 81 (`cl-tp-reference`): the TP limit as the reference for local exponent rules.
-- Codex Cloud, Sinkhorn Lean lemmas from `research/spectral_view.md` §1 (apply into a worktree, push `cl-codex-<name>`,
-  review, merge): `sinkhorn_cross_ratio_invariant` (task_e_6aed94e1…), `sinkhorn_round_osc` (task_e_6aed94e7…),
-  `sinkhorn_step_weighted_contraction` (task_e_6aed94ee…).
-- gpt-6-pro, waiting for the user to paste: P18 (mHC cycle weights w_k, the DeepSeek gate 1a.1 blocker) and P19
-  (Sinkhorn column sensitivity, S5b / S3); answers go to `results/pro_answers/p18.txt`, `p19.txt`.
+- 82 (`cl-codex-sinkhorn`): verify and land Codex's four Sinkhorn lemmas.
+- 83 (`cl-sinkhorn-sensitivity`, local Codex-backed lead): formalise p19 (S5b, S3, H_osc) on `Ops.sinkhorn`.
+- gpt-6-pro p16–p19 answered (`origin/pro-answers`), all unverified until formalised:
+  - p16: the normalised-step lr is Θ(√(h/K)), B-free; sent to task 79;
+  - p17: the SCG question was ill-posed (e(a) ≡ 0); sent to task 79;
+  - p18: the mHC cycle weights are not init-determined, and RMS² is a Gram polynomial in z of degree ≤ 2L; sent to
+    task 78;
+  - p19: S5b holds for 0 < ε ≤ ½, n-free; task 83.
 
 ## Queued (agreed; they edit frontend / primitives broadly)
 In `docs/todo.md`'s "Now" order:
