@@ -2404,6 +2404,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     from .provenance import memoized     # cycle: provenance imports solve
     full = graph
     graph, unstepped = unstepped_graph(graph, init)
+    assumptions = _without_pruned(full, graph, assumptions)
     init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
     with _certifying():
         with memoized(init):
@@ -2927,6 +2928,28 @@ def _check_broadcast_means(graph: Graph, assumptions: Assumptions) -> None:
                              "no sum for a mean to enter")
 
 
+def _check_assumed_names(graph: Graph, assumptions: Assumptions) -> None:
+    """Refuses assumptions naming an op the graph does not have."""
+    unknown = sorted(set(assumptions.coherent_averages or ()) - set(averages(graph)))
+    if unknown:
+        raise DerivationError(f"coherent_averages names no average of this graph (`Dependence.averaged`): {unknown}")
+    unknown_means = sorted(dict(assumptions.broadcast_means or ()).keys() - dict(broadcast_parameter_means(graph)).keys())
+    if unknown_means:
+        raise DerivationError(f"broadcast_means names no broadcast parameter use: {unknown_means}")
+
+
+def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> Assumptions:
+    """``assumptions`` as the user's ``source`` graph validates them, less the ops `unstepped_graph` dropped (no rule
+    reads them)."""
+    _check_assumed_names(source, assumptions)
+    kept = set(graph.tensors)
+    means = assumptions.broadcast_means
+    averaged = assumptions.coherent_averages
+    return replace(assumptions,
+                   broadcast_means=None if means is None else tuple(m for m in means if m[0] in kept),
+                   coherent_averages=None if averaged is None else tuple(n for n in averaged if n in kept))
+
+
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
     ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`);
@@ -2950,14 +2973,9 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
     if assumptions.coherent_averages is None:
         assumptions = replace(assumptions, coherent_averages=coherent_averages(graph))
-    unknown = sorted(set(assumptions.coherent_averages) - set(averages(graph)))
-    if unknown:
-        raise DerivationError(f"coherent_averages names no average of this graph (`Dependence.averaged`): {unknown}")
+    _check_assumed_names(graph, assumptions)
     inferred_means = dict(broadcast_parameter_means(graph))
     supplied_means = dict(assumptions.broadcast_means or ())
-    unknown_means = sorted(supplied_means.keys() - inferred_means.keys())
-    if unknown_means:
-        raise DerivationError(f"broadcast_means names no broadcast parameter use: {unknown_means}")
     for name, mean in supplied_means.items():
         inferred = inferred_means[name]
         if mean != inferred:                                  # (a resolved default re-enters unchanged)
