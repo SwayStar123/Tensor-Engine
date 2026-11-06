@@ -114,7 +114,7 @@ def act_relu6_lower_scaling : Prop :=
     ((23 : ℝ) / 48) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
       ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
-/-- The tanh-approximated GELU as executed (`Ops.geluTanh`) on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = 1/4, b = 0, hi = 1/2: it, with s(z) = (1 + tanh(sqrt(2/pi) (z + 0.044715 z^3)))/2, is z s(z) with s(-z) = 1 - s(z) and 0 <= s <= 1, so phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in [z^2/2, z^2], and z ~ N(0, v) is symmetric (as for silu, `act_silu_lower`). Exponent reading: for a Gaussian input of ANY exponent x, l = 1 gives E[phi(z)^2] >= 1/4 N^(2x): the rule's [x] is attained with constant 1/4.
+/-- The tanh-approximated GELU as executed (`Ops.geluTanh`) on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = 1/4, b = 0, hi = 1/2: it, with s(z) = (1 + tanh(beta (z + 0.044715 z^3)))/2, beta = ATen's kBeta, is z s(z) with s(-z) = 1 - s(z) and 0 <= s <= 1, so phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in [z^2/2, z^2], and z ~ N(0, v) is symmetric (as for silu, `act_silu_lower`). Exponent reading: for a Gaussian input of ANY exponent x, l = 1 gives E[phi(z)^2] >= 1/4 N^(2x): the rule's [x] is attained with constant 1/4.
     Used by: ATTAINS (act forward, gelu_tanh: the [x] term of its forward rule is attained, at every input scale). -/
 def act_gelu_tanh_lower_identity : Prop :=
   (∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),

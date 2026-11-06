@@ -246,7 +246,7 @@ _PAIR = ("{} is z s(z) with s(-z) = 1 - s(z) and 0 <= s <= 1, so phi(z)^2 + phi(
          "[z^2/2, z^2], and z ~ N(0, v) is symmetric (as for silu, `act_silu_lower`).")
 ACT_GELU_TANH_LOWER = _moment_lower(
     "gelu_tanh", "The tanh-approximated GELU as executed (`Ops.geluTanh`)", "Ops.geluTanh z", F(1, 4), F(0), F(1, 2),
-    _PAIR.format("it, with s(z) = (1 + tanh(sqrt(2/pi) (z + 0.044715 z^3)))/2,"))
+    _PAIR.format("it, with s(z) = (1 + tanh(beta (z + 0.044715 z^3)))/2, beta = ATen's kBeta,"))
 ACT_HARDSWISH_LOWER = _moment_lower(
     "hardswish", "Hardswish as executed (`Ops.hardswish`)", "Ops.hardswish z", F(1, 4), F(0), F(1, 2),
     _PAIR.format("it, z `Ops.hardSigmoid` z,"))

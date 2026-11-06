@@ -159,7 +159,7 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "contraction (the product rule, Cauchy-Schwarz over the features for the aligned gain d^2, MUL_FORWARD per "
         "product of independent factors with constant second moments; LinkContract.lean). Backward: linear at init (LINEAR_BACKWARD_RANDOM), RMS norm with a gain "
         "(RMS_NORM_BACKWARD; the input's mean square bounded below for every draw), softmax, gain, lerp, every "
-        "activation the act rule routes to ACT_BACKWARD (all but softplus / sqrt_softplus), the identity-derivative ops (bias, offset, stream, add: ADD_BACKWARD), the "
+        "activation in the registry (ACT_BACKWARD, softplus / sqrt_softplus ACT_SOFTPLUS_BACKWARD; Link8's `actVjp`), the identity-derivative ops (bias, offset, stream, add: ADD_BACKWARD), the "
         "pre-norm residual (RESIDUAL_BACKWARD), reshape, mul (MUL_BACKWARD, independent entries). Lower: linear at "
         "init (init variance and multiplier bounded below), ReLU of Gaussian entries (ACT_RELU_FORWARD), RMS norm "
         "(RMS_NORM_OUTPUT_LOWER: the input's mean square positive and at least eps for every draw, the output's "

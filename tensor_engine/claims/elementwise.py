@@ -94,7 +94,7 @@ ACT_BOUNDED_FORWARD = Claim(
                "input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT "
                "requirement). The two-sided bounds need |x_i| <= R for every entry; a Gaussian input has "
                "unbounded entries, which this claim does not cover (it needs a tail bound; for a Gaussian input "
-               "see act_silu_lower / act_gelu_lower)."),
+               "see act_silu_lower / act_gelu_lower / act_relu6_lower / act_hardswish_lower)."),
     terms=((("x", F(1)),),),
     lean_identity="""
 (∀ z : ℝ, |Ops.tanhAct z| ≤ |z| ∧ |Ops.tanhAct z| ≤ 1 ∧ |z| / (1 + |z|) ≤ |Ops.tanhAct z|) ∧
@@ -149,8 +149,9 @@ ACT_HARDSIGMOID_FORWARD = Claim(
                "hardsigmoid(z) <= 1, so the output's mean square is at most 1 whatever the input's law (the forward "
                "rule's exponent 0 as an upper bound, deterministic), and its value at zero is 1/2. Under the explicit "
                "unit-scaling input law z ~ N(0, v), symmetry and boundedness give 1/4 <= E[hardsigmoid(z)^2] <= 1. "
-               "Thus even the degenerate shrinking-input witness v = 0 has nonzero second moment 1/4, so the "
-               "forward exponent is zero."),
+               "Thus even the degenerate shrinking-input witness v = 0 has nonzero second moment 1/4, so under the "
+               "Gaussian law the forward exponent is zero; there is no deterministic lower bound (entries <= -3 "
+               "give 0)."),
     terms=((),),
     lean_identity="""
 (∀ z : ℝ, 0 ≤ Ops.hardSigmoid z ∧ Ops.hardSigmoid z ≤ 1) ∧

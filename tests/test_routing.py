@@ -681,6 +681,17 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
             "balanced exposure", "aligned members"} <= names
 
 
+def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
+    """The act delta rule reads a softplus change through `act_softplus_lipschitz`'s floor-free bound, which holds
+    only where no entry straddles torch's threshold: every act op whose activation names such a hypothesis states it,
+    and no other graph does."""
+    d, _ = _moe_derived("sqrt_softplus", ADAM)
+    needed = {ACTIVATIONS[op.attrs["fn"]].lipschitz_stated for op in d.graph.ops if op.kind == "act"} - {None}
+    assert needed and needed <= set(d.stated)
+    dense, _ = _moe_derived("sigmoid", ADAM)
+    assert not {a.lipschitz_stated for a in ACTIVATIONS.values()} & set(dense.stated)
+
+
 # ----- executor ----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("opt", [MUON, HYPERP], ids=lambda o: o.name)

@@ -3,12 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-06 — Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold the delta reading ignores
+## 2026-11-06 — Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on no straddle
 
 `F.softplus` (threshold 20) returns x above 20 and log1p(e^x) at 20, a jump of τ = log(1 + e^-20) ≈ 2.06e-9
 (ulp at 20 is 3.6e-15); sqrt_softplus jumps by at most τ / (2√20) ≈ 2.3e-10. So neither executed op is Lipschitz:
-ACT_SOFTPLUS_LIPSCHITZ now proves |f(a) − f(b)| ≤ c|a − b| + τ_f (c = 1, 1/2) and ms(Δ) ≤ 2c² ms(d) + 2τ_f². The
-delta rule's [dx] reading ignores the floor τ_f, which binds only for changes below ~1e-9. The backward maps (ATen's
+ACT_SOFTPLUS_LIPSCHITZ proves |f(a) − f(b)| ≤ c|a − b| + τ_f (c = 1, 1/2) and ms(Δ) ≤ 2c² ms(d) + 2τ_f², whose
+exponent is max(2δ, 0): an entry straddling 20 moves by ~τ for any d, and for an O(1) Gaussian input the straddle
+fraction ~|d| makes that ~N^δ ≫ N^{2δ} for δ < 0. The delta rule's [dx] is the floor-free ms(Δ) ≤ c² ms(d), proved
+under no straddle (x_i, x_i + d_i on one side of 20), which every softplus act op states
+(`activations.SOFTPLUS_NO_STRADDLE`). The backward maps (ATen's
 softplus_backward, now `Ops.softplusVjp` / `Ops.sqrtSoftplusVjp`) keep |vjp| ≤ |dy|, |dy| / 2 and are the
 derivative off x = 20. In float64 torch, softplus(−745) can underflow to 0 depending on the exp kernel, making
 sqrt_softplus' gradient inf there (the ℝ claims do not see it).
