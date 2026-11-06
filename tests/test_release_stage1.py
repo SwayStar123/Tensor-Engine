@@ -625,7 +625,8 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
     n^-0.3: the law does not fit, at 10 seeds, where `test_coord_mixed_low_side_fails_an_update_vanishing_with_width`
     shows its power), each passing the upper check. A single seed, or seeds that do not vary, give no standard error:
     undetermined. The level is this model's share of ERROR_RATE over its low-side fits (here two: the stream's and the
-    logits' change)."""
+    logits' change); the F's threshold is the noncentral quantile at the tie's remainder bound
+    (`coord.mix_remainder`)."""
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     rng = np.random.default_rng(0)
@@ -634,9 +635,14 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
     (fit,) = kept["low_side"]
     assert fit["level"] == coord.test_level(2) and fit["df"] == 2 and fit["F_df"] == [1, 10]
     assert fit["threshold"] == pytest.approx(stats.t.isf(fit["level"], 2)) and fit["t"] >= fit["threshold"]
-    assert fit["F_threshold"] == pytest.approx(stats.f.isf(fit["level"], 1, 10)) and fit["F"] <= fit["F_threshold"]
+    reached = derivation.crossover_reach("width")[key]
+    drops = coord.law_drops((Fraction(1, 2),), True, len(GATE_WIDTHS))[0]
+    assert fit["remainder"] == coord.mix_remainder(reached, drops, [w / GATE_WIDTHS[0] for w in GATE_WIDTHS]) > 0
+    assert fit["lambda0"] == pytest.approx(3 * fit["remainder"] / fit["noise"])
+    assert fit["F_threshold"] == pytest.approx(stats.ncf.isf(fit["level"], 1, 10, fit["lambda0"]))
+    assert fit["F"] <= fit["F_threshold"]
     assert fit["law"] == "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2 + b3 n^-3" and fit["order"] == 3
-    fast = _law_row(derivation, key, lambda r: 0.2 / r ** 2, 3, rng)
+    fast =_law_row(derivation, key, lambda r: 0.2 / r ** 2, 3, rng)
     (fit,) = fast["low_side"]
     assert fast["slope_holds"] is True and fast["passed"] is False and fit["t"] < fit["threshold"]
     slow = _law_row(derivation, key, lambda r: 0.2 * r ** -0.6, 10, rng)
@@ -708,59 +714,144 @@ def test_coord_reads_a_row_without_a_mix_to_first_order():
                                      "departs from a pure power (`crossover.PATH_MIX`)")
 
 
-def _mixed_rates(rms, seeds, draws, rng):
-    """The rate at which ``rms`` (of the width ratio), measured at the registered widths with 0.5% multiplicative seed
-    noise, fails the low side of a mixed row of power 2 and gap 1/2 (`coord.law_drops`) at the level `judge` gives
-    one fit."""
-    ratios = [width / GATE_WIDTHS[0] for width in GATE_WIDTHS]
-    drops, order, _ = coord.law_drops((Fraction(1, 2),), True, len(ratios))
-    assert order == 3
-    mean = np.array([rms(r) for r in ratios])
+def test_coord_reads_a_mixed_row_of_several_gaps_as_undetermined():
+    """The remainder bound is derived for one gap (`crossover.PATH_MIX`): a tie of gaps 1/2 and 1, whose second order
+    six widths identify, is undetermined, naming why."""
+    derivation = _derivation("mup")[1]
+    key = ("delta", "out.weight")
+    first, second = derivation.crossover_reach("width")[key]
+    _reached(derivation, key, first, replace(second, crossover=replace(second.crossover, dropped=Fraction(0))))
+    widths = (*GATE_WIDTHS, 2 * GATE_WIDTHS[-1])
+    gaps = coord.row_law(derivation.crossover_reach("width")[key])[2]
+    assert gaps == (Fraction(1, 2), Fraction(1)) and coord.law_drops(gaps, True, len(widths))[2] is None
+    rng = np.random.default_rng(0)
+    row = _judged("mup", derivation, widths, {width: {k: _seeds(1.0, rng) for k in KEYS} for width in widths})[key]
+    assert row["passed"] is False and row["low_side"] == [] and row["undetermined"] == (
+        "its path mix has several gaps; the remainder bound its lack-of-fit null rests on is derived for one gap "
+        "(`crossover.PATH_MIX`)")
+
+
+def _mix_reaches(paths):
+    """The reaches of a mix of ``paths`` paths on one claim of power 2 and gap 1/2 (u = 1/r), kappa 1: a tie for two
+    paths, else a gain-1 cycle through ``paths`` - 1 distinct mixers (`coord.mix_remainder`'s M)."""
+    def reach(tensor):
+        found = crossover.Crossover(tensor, "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (), 1.0,
+                                    2, None, (), True)
+        return crossover.Reach(found, crossover.LOWERS, Fraction(1), tied=paths == 2, cycle=paths > 2)
+    return tuple(reach(f"mixer{k}") for k in range(max(1, paths - 1)))
+
+
+MIX_RATIOS = [width / GATE_WIDTHS[0] for width in GATE_WIDTHS]
+MIX_DROPS = coord.law_drops((Fraction(1, 2),), True, len(MIX_RATIOS))[0]      # third order: 1/2, 1, 3/2
+NOISE = 0.005       # the measured per-seed spread of an RMS, multiplicative
+
+
+def _mixed_fit(rms, paths=2):
+    """The gate's low-side fit of ``seeds`` (per seed, the RMS at MIX_RATIOS) on a mix of ``paths`` paths
+    (`_mix_reaches`), with its remainder bound."""
+    remainder = coord.mix_remainder(_mix_reaches(paths), MIX_DROPS, MIX_RATIOS)
+    return coord.low_side(0.0, 2, [float(x) for x in MIX_DROPS], MIX_RATIOS, rms, remainder)
+
+
+def _mixed_rates(rms, seeds, draws, rng, level=None):
+    """The rate at which ``rms`` (of the width ratio), measured at the registered widths with NOISE, fails the low side
+    of a tie of power 2 and gap 1/2 at ``level`` (default: the level `judge` gives one fit)."""
+    mean = np.array([rms(r) for r in MIX_RATIOS])
     failed = 0
     for _ in range(draws):
-        noisy = mean * (1 + 0.005 * rng.standard_normal((seeds, len(ratios))))
-        (row,) = coord.judge([{"slope_holds": True,
-                               "low_side": [coord.low_side(0.0, 2, [float(x) for x in drops], ratios, noisy)]}], 0)
-        failed += not row["passed"]
+        fit = _mixed_fit(mean * (1 + NOISE * rng.standard_normal((seeds, len(MIX_RATIOS)))))
+        failed += not coord.fit_passes(fit, coord.test_level(1) if level is None else level)
     return failed / draws
 
 
-MIXES = {    # s^2 = 1 + beta / n read by paths of claim coefficients 0, 1, 2, ... (p = 2, gap 1/2), adding in RMS
-    "pure": lambda r: math.sqrt(0.05 + 0.15 / r),                                # a pure power: first order exact
-    "tie": lambda r: 1 + math.sqrt(1 + 1 / r),                                   # slope -0.06
-    "light tie": lambda r: 0.2 + math.sqrt(1 + 0.3 / r),                         # -0.04
-    "steep tie": lambda r: 1 + math.sqrt(1 + 3 / r),                             # -0.13
-    "cycle": lambda r: sum((1 + 0.1 / r) ** (k / 2) for k in range(5)),          # four passes of a cycle: -0.03
-    "far cycle": lambda r: sum((k * k + 0.1) * (1 + 0.1 / r) ** (k / 2) for k in range(5)),   # far-weighted: -0.05
-    "steep cycle": lambda r: sum((1 + 1 / r) ** (k / 2) for k in range(5)),      # -0.26
-    "halving cycle": lambda r: sum(0.5 ** k * (1 + 3 / r) ** (k / 2) for k in range(5)),      # -0.31
-    # Gram mixes (RMS^2 = sum_ij G_ij z^(i+j), z = s): orthogonal paths, and paths cancelling in part
-    "orthogonal tie": lambda r: math.sqrt(1 + (1 + 3 / r)),
-    "cancelling tie": lambda r: math.sqrt(1 - 0.6 * math.sqrt(1 + 3 / r) + (1 + 3 / r)),
+def _gram_mix(gram, beta):
+    """RMS(r) of RMS^2 = sum_ij G_ij z^(i+j), z^2 = 1 + beta / r (`crossover.PATH_MIX`, p = 2, gap 1/2, kappa 1)."""
+    gram = np.asarray(gram, dtype=float)
+    k = np.arange(len(gram))
+    return lambda r: math.sqrt(float(((1 + beta / r) ** ((k[:, None] + k) / 2) * gram).sum()))
+
+
+def _paths(weights):
+    """The Gram matrix of parallel paths of RMS ``weights`` (adding in RMS)."""
+    return np.outer(weights, weights)
+
+
+FIVE = np.ones(5)
+MIXES = {    # inside `crossover.PATH_MIX`'s family: G >= 0, beta <= 1 (a tie: two paths; a cycle: five, four mixers)
+    "pure": ([[0, 0], [0, 0.1]], 1.0),                    # RMS^2 = 0.1 + 0.1 / r: exact at first order
+    "tie": (_paths([1, 1]), 1.0),                         # slope -0.06
+    "light tie": (_paths([0.2, 1]), 0.3),                 # -0.04
+    "orthogonal tie": (np.eye(2), 1.0),
+    "cycle": (_paths(FIVE), 0.1),                         # four passes of a cycle: -0.03
+    "far cycle": (_paths(np.arange(5) ** 2 + 0.1), 0.1),  # far-weighted: -0.05
+    "steep cycle": (_paths(FIVE), 1.0),                   # -0.26
+    "halving cycle": (_paths(0.5 ** np.arange(5)), 1.0),
 }
+OUTSIDE = {    # outside it: a larger beta, or paths cancelling in part
+    "steep tie": (_paths([1, 1]), 3.0),                   # slope -0.13
+    "wide tie": (_paths([1, 1]), 10.0),                   # -0.23
+    "cancelling tie": ([[1, -0.3], [-0.3, 1]], 3.0),
+}
+GATE_SEEDS = (214, 1912, 2652)      # the derived counts (PROTOCOL 1a.1, change log 2026-11-06, seed-count options)
+GATE_LEVELS = (1.2e-4, 0.0025)      # DeepSeek's and Llama's per-test levels at those counts
 
 
-@pytest.mark.parametrize("seeds", [3, 10])
+def _exact_false_fail(mix, seeds, level):
+    """(the exact rate at which the lack-of-fit F fails ``mix`` (`MIXES`) at ``seeds`` seeds and ``level`` under the
+    gate's rule, normal NOISE; its true noncentrality; the rule's null bound lambda0): the noncentral F at the true
+    shape's residual off the law, against `coord.lack_of_fit_threshold` at the remainder bound."""
+    gram, beta = mix
+    f = np.array([_gram_mix(gram, beta)(r) ** 2 for r in MIX_RATIOS])
+    variance = (4 * NOISE ** 2 + 2 * NOISE ** 4) / (1 + NOISE ** 2) ** 2      # of RMS^2 over its mean, per seed
+    shape = np.stack([np.asarray(MIX_RATIOS) ** (-2 * float(d)) for d in (0, *MIX_DROPS)], axis=1) / f[:, None]
+    e = 1 - shape @ np.linalg.lstsq(shape, np.ones(len(f)), rcond=None)[0]
+    remainder = coord.mix_remainder(_mix_reaches(len(gram)), MIX_DROPS, MIX_RATIOS)
+    df = (1, (seeds - 1) * len(f))
+    true, null = seeds * float(e @ e) / variance, seeds * remainder / variance
+    return float(stats.ncf.sf(coord.lack_of_fit_threshold(level, df, null), *df, true)), true, null
+
+
 @pytest.mark.parametrize("mix", MIXES)
-def test_coord_mixed_low_side_errs_at_most_at_its_level_on_mixes_it_holds_for(mix, seeds):
-    """`crossover.PATH_MIX` calibrated on its null at the registered widths (third order), 3 and 10 seeds, 0.5% seed
-    noise: mixes whose series in beta / n the third order carries (`MIXES`: equal ties to beta = 3, slope -0.13; a
-    cycle of equal passes to slope -0.26, of halving ones to -0.31) fail at most at the level `judge` gives one fit
-    plus four binomial standard errors. Not a slope bound: an equal tie at beta = 10 (slope -0.23) fails 0.047 at 10
-    seeds. Beyond the domain the remainder shows (the next test)."""
-    draws = 20000
-    level = coord.test_level(1)
-    rate = _mixed_rates(MIXES[mix], seeds, draws, np.random.default_rng(2))
+def test_coord_mixed_low_side_errs_at_most_at_its_level_on_its_stated_family(mix):
+    """`crossover.PATH_MIX` calibrated exactly at the gate's operating point (the derived counts and levels, NOISE):
+    on every mix of its stated family the true lack-of-fit noncentrality is within the rule's bound and the F fails at
+    most at the level."""
+    for seeds in GATE_SEEDS:
+        for level in GATE_LEVELS:
+            rate, true, null = _exact_false_fail(MIXES[mix], seeds, level)
+            assert true <= null and rate <= level, (seeds, level, rate, true, null)
+
+
+@pytest.mark.parametrize("mix", OUTSIDE)
+def test_coord_mixed_low_side_exceeds_its_level_outside_its_stated_family(mix):
+    """The family's boundary is real: a tie past the series' radius at the base width (beta 3, 10) or with paths
+    cancelling in part fails beyond the gate's level at 1912 seeds."""
+    rate, true, null = _exact_false_fail(OUTSIDE[mix], 1912, GATE_LEVELS[0])
+    assert true > null and rate > GATE_LEVELS[0], (rate, true, null)
+
+
+def test_coord_mixed_low_side_rule_matches_its_exact_rate_by_monte_carlo():
+    """The rule as `coord.fit_passes` runs it (the remainder's lambda0 from the estimated noise) on the in-family tie at
+    200 seeds and level 0.01 fails at most at the level plus four binomial standard errors."""
+    draws, level = 2000, 0.01
+    rate = _mixed_rates(_gram_mix(*MIXES["tie"]), 200, draws, np.random.default_rng(5), level)
     assert rate <= level + 4 * math.sqrt(level * (1 - level) / draws)
 
 
-def test_coord_mixed_low_side_exceeds_its_level_on_a_mix_its_order_does_not_carry():
-    """The domain's other side: an equal tie at beta = 30 (slope -0.32), 10 seeds, fails the third-order law beyond
-    the level plus four binomial standard errors (measured 0.146): its remainder is not carried."""
-    draws = 20000
-    level = coord.test_level(1)
-    rate = _mixed_rates(lambda r: 1 + math.sqrt(1 + 30 / r), 10, draws, np.random.default_rng(2))
-    assert rate > level + 4 * math.sqrt(level * (1 - level) / draws)
+def test_coord_mixed_low_side_detects_the_decay_at_its_derived_count():
+    """At the count `seeds.seed_count` derives from a pilot of the in-family tie (2000 seeds: the formula, not the
+    3-seed plug-in), the gate fails the tie times n^-DECAY at least at POWER less four binomial standard errors."""
+    rng = np.random.default_rng(6)
+    tie = _gram_mix(*MIXES["tie"])
+    law = np.array([tie(r) for r in MIX_RATIOS])
+    pilot = _mixed_fit(law * (1 + NOISE * rng.standard_normal((2000, len(law)))))
+    row = {"arm": "engine", "quantity": "delta", "tensor": "x", "undetermined": None, "reported": False,
+           "slope_holds": True, "low_side": [pilot]}
+    count, _ = seed_count(coord.judge([row], 0), coord.test_level(1))
+    assert count is not None
+    draws = 2000
+    rate = _mixed_rates(lambda r: tie(r) * r ** -coord.DECAY, count, draws, rng)
+    assert rate >= coord.POWER - 4 * math.sqrt(coord.POWER * (1 - coord.POWER) / draws)
 
 
 @pytest.mark.parametrize("rms, seeds", [(lambda r: r ** -0.3, 10), (lambda r: r ** -0.5, 3), (lambda r: r ** -0.5, 10),

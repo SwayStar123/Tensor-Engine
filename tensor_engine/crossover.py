@@ -152,15 +152,20 @@ CYCLE_RATE = Stated(
 PATH_MIX = Stated(
     "crossover path mix",
     "A tied or cyclic row (`Reach.mixed`) sums paths V_k reading the claim with coefficients 0, kappa, 2 kappa, ... (a "
-    "forward pass of L blocks passes a cycle at most L times): RMS^2 = sum_ij <V_i, V_j> z^(i+j), z = y^(kappa / p), y "
-    "the claim's power-p value over its leading term, with a path Gram matrix not derived (it depends on more than the "
-    "initialization). It is read as RMS^2 = a + sum_j c_j u^j in the dropped term's ratio u = n^(-p gap), analytic at "
-    "u = 0, to the highest order the widths identify with a lack-of-fit df, at least the second, where a mix first "
-    "departs from a pure power, within the series' radius (the dropped term below the leading one at the base "
-    "width); a = |sum_k V_k|^2 at the asymptote is positive only where the paths do not cancel there, and the slope "
-    "check's side is the probe's: paths cancelling enough to reverse it fail the row. The omitted remainder biases a "
-    "with the sign of the paths' correlation, not derived (a two-path tie with z^2 = 1 + beta u: its u^4 term "
-    "-5 C beta^4 / 64 has -sign C, and C is free); the lack-of-fit F carries what it can. A tie from a hard min or max "
+    "path passes each of the row's M cycle mixers at most once per forward pass, a tie's at most once): RMS^2 = "
+    "sum_ij <V_i, V_j> z^(i+j), z = y^(kappa / p), y the claim's power-p value over its leading term, with a path Gram "
+    "matrix not derived (it depends on more than the initialization). It is read as RMS^2 = a + sum_j c_j u^j in the "
+    "dropped term's ratio u = n^(-p gap), analytic at u = 0, to the highest order the widths identify with a "
+    "lack-of-fit df, at least the second, where a mix first departs from a pure power. Its lack-of-fit F is calibrated "
+    "on a stated family: y = 1 + beta u, 0 < beta <= 1 (the dropped term at most the leading one at the base width, "
+    "inside the series' radius), and nonnegative path correlations <V_i, V_j> >= 0. There RMS^2 is a nonnegative sum "
+    "of (1 + beta u)^(s kappa / p), s <= 2 max(1, M), so its relative residual off the law is within the largest of "
+    "theirs at every width, and the F is tested against the noncentral F at that bound (one gap only; factors of "
+    "several claims of distinct beta in one path checked on a grid, not derived). Outside the family (cancelling "
+    "paths, a larger beta) no measured quantity bounds the remainder. a = |sum_k V_k|^2 at the asymptote is positive "
+    "only where the paths do not cancel there, and the slope check's side is the probe's: paths cancelling enough to "
+    "reverse it fail the row. The remainder also biases a, unsigned, by at most the law fit's constant-term gain times "
+    "the family's Taylor remainder; that bias is not added to the t-test's threshold. A tie from a hard min or max "
     "switching within the measured widths is not such a mix; the probe cannot tell it apart (stated, not checked).")
 
 
