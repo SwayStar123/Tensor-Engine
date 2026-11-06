@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — The gain-1 cycle's mixture is an alignment case of a signed Gram polynomial
+
+Refines the gain-1-cycle entry below (HyperFeedback claims, p18). With the pass marker z, the change of a stack of
+hyper-residual blocks is exactly Σ_k z^k V_k (V_k: k mixer-feedback passes), so RMS² is the Gram polynomial
+Σ_(i,j) ⟨V_i, V_j⟩ z^(i+j), whose cross terms may be negative. The finding's nonnegative mixture Σ_k w_k y^(kμ/p) is
+an upper bound (RMS ≤ Σ_k |z|^k ‖V_k‖), equal to RMS with w_k = ‖V_k‖ only when the V_k lie on a common ray; and z is
+not identified with y^(μ/p). The conclusion (law undetermined, fit the tied row directly) stands.
+
 ## 2026-11-06 — One-step changes along a sequence tied to width fall below the engine, even at fixed memory (open)
 
 A decayed delta-rule scan (memory 1) with its sequence growing with width, Adam, one step: every change measures below

@@ -125,37 +125,6 @@ theorem gramPolynomial_coeff (V : ℕ → E) (L s : ℕ) :
         if i + j = s then ⟪V i, V j⟫_ℝ else 0 := by
   simp [gramPolynomial, Polynomial.coeff_monomial]
 
-/-- The coefficients of a squared norm polynomial are fixed by its values on an open interval. -/
-theorem curve_coeffs_unique (N : ℕ) (h h' : ℕ → ℝ) (lo hi : ℝ) (hlohi : lo < hi)
-    (heq : ∀ z ∈ Set.Ioo lo hi, ∑ s ∈ Finset.range (N + 1), h s * z ^ s =
-      ∑ s ∈ Finset.range (N + 1), h' s * z ^ s) :
-    ∀ s ≤ N, h s = h' s := by
-  let p : Polynomial ℝ := ∑ s ∈ Finset.range (N + 1), Polynomial.monomial s (h s - h' s)
-  have hp_eval : ∀ z ∈ Set.Ioo lo hi, p.eval z = 0 := by
-    intro z hz
-    simp only [p, Polynomial.eval_finsetSum, Polynomial.eval_monomial]
-    rw [Finset.sum_congr rfl]
-    · rw [Finset.sum_sub_distrib]
-      exact sub_eq_zero.mpr (heq z hz)
-    · intro s hs
-      ring
-  have hp : p = 0 := by
-    apply Polynomial.eq_zero_of_infinite_isRoot
-    apply (Set.Ioo_infinite hlohi).mono
-    intro z hz
-    exact hp_eval z hz
-  intro s hs
-  have hc := congrArg (fun q : Polynomial ℝ => q.coeff s) hp
-  have hc' : p.coeff s =
-      ∑ t ∈ Finset.range (N + 1), (Polynomial.monomial t (h t - h' t)).coeff s := by
-    simp [p]
-  rw [hc', Polynomial.coeff_zero] at hc
-  rw [Finset.sum_eq_single s] at hc
-  · exact sub_eq_zero.mp (by simpa [Polynomial.coeff_monomial] using hc)
-  · intro t ht hts
-    simp [Polynomial.coeff_monomial, hts]
-  · simp [hs]
-
 /-- Equal squared norm curves on an open interval have equal antidiagonal Gram sums. -/
 theorem gram_antidiagonal_eq_of_norm_sq_eq (V V' : ℕ → E) (L : ℕ) (lo hi : ℝ)
     (hlohi : lo < hi)
@@ -199,5 +168,30 @@ theorem quadratic_gram_realized {A B C : ℝ} (hA : 0 < A) (hC : C ^ 2 ≤ A * B
     field_simp [ne_of_gt (Real.sqrt_pos.2 hA)]
 
 end Statistics
+
+section NormBound
+
+variable {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+
+/-- The norm of a feedback polynomial is at most the nonnegative mixture of its coefficients' norms. -/
+theorem norm_sum_le_mixture (V : ℕ → E) (L : ℕ) (z : ℝ) :
+    ‖∑ k ∈ Finset.range (L + 1), z ^ k • V k‖ ≤ ∑ k ∈ Finset.range (L + 1), |z| ^ k * ‖V k‖ := by
+  refine (norm_sum_le _ _).trans (Finset.sum_le_sum fun k _ => ?_)
+  rw [norm_smul, norm_pow, Real.norm_eq_abs]
+
+/-- Coefficients on a common ray make the norm, for `z ≥ 0`, exactly the mixture with weights `‖V_k‖`. -/
+theorem norm_sum_eq_mixture_of_ray (V : ℕ → E) (u : E) (hray : ∀ k, ∃ c : ℝ, 0 ≤ c ∧ V k = c • u)
+    (L : ℕ) {z : ℝ} (hz : 0 ≤ z) :
+    ‖∑ k ∈ Finset.range (L + 1), z ^ k • V k‖ = ∑ k ∈ Finset.range (L + 1), z ^ k * ‖V k‖ := by
+  choose c hc hV using hray
+  have hsum : ∑ k ∈ Finset.range (L + 1), z ^ k • V k = (∑ k ∈ Finset.range (L + 1), z ^ k * c k) • u := by
+    rw [Finset.sum_smul]
+    exact Finset.sum_congr rfl fun k _ => by rw [hV, smul_smul]
+  have hnn : 0 ≤ ∑ k ∈ Finset.range (L + 1), z ^ k * c k :=
+    Finset.sum_nonneg fun k _ => mul_nonneg (pow_nonneg hz k) (hc k)
+  rw [hsum, norm_smul, Real.norm_of_nonneg hnn, Finset.sum_mul]
+  exact Finset.sum_congr rfl fun k _ => by rw [hV, norm_smul, Real.norm_of_nonneg (hc k)]; ring
+
+end NormBound
 
 end TensorEngine.HyperFeedback

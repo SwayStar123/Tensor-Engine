@@ -235,8 +235,8 @@ before they are relied on.
   centred moments are proved, and the centering lowers the off part by (k − 1)/k in mean square (2026-11-04).
 - A derivation drops finite-width terms its claims contain (`Derivation.crossovers`, 2026-11-03); a dropped term lowers
   or raises a row by the sign with which its rule reads the claim, derived per row by probing (2026-11-04); on a gain-1
-  cycle (no raised fixed point) the row mixes powers of the claim with weights not derived: its law is undetermined
-  (2026-11-06).
+  cycle (no raised fixed point) the row is a signed Gram polynomial in the pass marker, a nonnegative mixture of powers
+  only under alignment, with weights not derived: its law is undetermined (2026-11-06).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
 - Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
@@ -487,6 +487,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The gain-1 cycle's mixture is an alignment case of a signed Gram polynomial](findings_log.md#2026-11-06--the-gain-1-cycles-mixture-is-an-alignment-case-of-a-signed-gram-polynomial)
 - [One-step changes along a sequence tied to width fall below the engine, even at fixed memory (open)](findings_log.md#2026-11-06--one-step-changes-along-a-sequence-tied-to-width-fall-below-the-engine-even-at-fixed-memory-open)
 - [A scan's memory is min(sequence, decay horizon, erasure horizon); an erasing scan's growing memory is refused](findings_log.md#2026-11-06--a-scans-memory-is-minsequence-decay-horizon-erasure-horizon-an-erasing-scans-growing-memory-is-refused)
 - [Sign's K0 = 512 excess is attributed to finite memory; fixed Lion and Muon are consistent on heavy ball's fixed-class null](findings_log.md#2026-11-06--signs-k0--512-excess-is-attributed-to-finite-memory-fixed-lion-and-muon-are-consistent-on-heavy-balls-fixed-class-null)

@@ -164,7 +164,12 @@ theorem hyperUpdate_secant (σ : ℝ) (M : (Fin n → Fin d → ℝ) → Fin n �
       (fun X => (hc.differentiable one_ne_zero X).hasFDerivAt)
       (fun X => (hβ.differentiable one_ne_zero X).hasFDerivAt) x Δ t
 
-/-- Two executed stacks differ by the feedback expansion whose source is their parameter mismatch. -/
+/-- The point at `t` of the segment from `Xminus l` to `Xplus l`. -/
+def seg (Xminus Xplus : ℕ → Fin n → Fin d → ℝ) (l : ℕ) (t : ℝ) : Fin n → Fin d → ℝ :=
+  Xminus l + t • (Xplus l - Xminus l)
+
+/-- Two executed stacks differ by the feedback expansion whose source is their parameter mismatch; `A_l`, `B_l`
+integrate the plus block's transport-plus-write and feedback parts along the segment from `X⁻_l` to `X⁺_l`. -/
 theorem executed_stack_feedback (σ : ℕ → ℝ)
     (Mplus Mminus : ℕ → (Fin n → Fin d → ℝ) → Fin n → Fin n → ℝ)
     (cplus cminus : ℕ → (Fin n → Fin d → ℝ) → Fin n → ℝ)
@@ -178,6 +183,11 @@ theorem executed_stack_feedback (σ : ℕ → ℝ)
       (cminus l (Xminus l)) (βminus l (Xminus l))) (L : ℕ) :
     ∃ P Q : ℕ → ℝ → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin d → ℝ),
       (∀ l, Continuous (P l) ∧ Continuous (Q l)) ∧
+      (∀ l t U, P l t U = transportPart (σ l) (Mplus l (seg Xminus Xplus l t))
+        (cplus l (seg Xminus Xplus l t)) (fderiv ℝ (cplus l) (seg Xminus Xplus l t) U)
+        (βplus l (seg Xminus Xplus l t)) (fderiv ℝ (βplus l) (seg Xminus Xplus l t) U) U) ∧
+      (∀ l t U, Q l t U = feedbackPart (fderiv ℝ (Mplus l) (seg Xminus Xplus l t) U)
+        (seg Xminus Xplus l t)) ∧
       Xplus L - Xminus L =
         feedbackState (fun l => (secantOperator (P l) : _ →ₗ[ℝ] _))
           (fun l => (secantOperator (Q l) : _ →ₗ[ℝ] _))
@@ -198,17 +208,22 @@ theorem executed_stack_feedback (σ : ℕ → ℝ)
   classical
   have hsec : ∀ l, ∃ P Q : ℝ → (Fin n → Fin d → ℝ) →L[ℝ] (Fin n → Fin d → ℝ),
       Continuous P ∧ Continuous Q ∧
+      (∀ t U, P t U = transportPart (σ l) (Mplus l (seg Xminus Xplus l t))
+        (cplus l (seg Xminus Xplus l t)) (fderiv ℝ (cplus l) (seg Xminus Xplus l t) U)
+        (βplus l (seg Xminus Xplus l t)) (fderiv ℝ (βplus l) (seg Xminus Xplus l t) U) U) ∧
+      (∀ t U, Q t U = feedbackPart (fderiv ℝ (Mplus l) (seg Xminus Xplus l t) U)
+        (seg Xminus Xplus l t)) ∧
       Ops.hyperUpdate (σ l) (Xplus l) (Mplus l (Xplus l)) (cplus l (Xplus l))
           (βplus l (Xplus l)) -
         Ops.hyperUpdate (σ l) (Xminus l) (Mplus l (Xminus l)) (cplus l (Xminus l))
           (βplus l (Xminus l)) =
         secantOperator P (Xplus l - Xminus l) + secantOperator Q (Xplus l - Xminus l) := by
     intro l
-    obtain ⟨P, Q, hP, hQ, _, _, heq⟩ := hyperUpdate_secant (σ l) (Mplus l) (cplus l)
+    obtain ⟨P, Q, hP, hQ, hPc, hQc, heq⟩ := hyperUpdate_secant (σ l) (Mplus l) (cplus l)
       (βplus l) (hMplus l) (hcplus l) (hβplus l) (Xminus l) (Xplus l - Xminus l)
-    refine ⟨P, Q, hP, hQ, ?_⟩
+    refine ⟨P, Q, hP, hQ, hPc, hQc, ?_⟩
     simpa [sub_add_cancel] using heq
-  choose P Q hP hQ hsec using hsec
+  choose P Q hP hQ hPc hQc hsec using hsec
   let A : ℕ → (Fin n → Fin d → ℝ) →ₗ[ℝ] (Fin n → Fin d → ℝ) :=
     fun l => secantOperator (P l)
   let B : ℕ → (Fin n → Fin d → ℝ) →ₗ[ℝ] (Fin n → Fin d → ℝ) :=
@@ -235,7 +250,7 @@ theorem executed_stack_feedback (σ : ℕ → ℝ)
     _ = _ := by
       rw [hs]
       rfl
-  refine ⟨P, Q, fun l => ⟨hP l, hQ l⟩, ?_, ?_⟩
+  refine ⟨P, Q, fun l => ⟨hP l, hQ l⟩, hPc, hQc, ?_, ?_⟩
   · simpa [A, B] using stack_difference_recurrence Xplus Xminus A B _ hstep L
   · simpa [A, B] using stack_difference_eq_coeff_sum Xplus Xminus A B _ hstep L
 

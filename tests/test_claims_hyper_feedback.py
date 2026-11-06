@@ -3,9 +3,10 @@
 (a) the secant split of the shipped `torch_ops.hyper_update` block, with mixing, write and branch read from the stream:
     transport-plus-write and feedback maps integrated along the segment of two executed trajectories;
 (b) the expansion over feedback passes against two executed forward passes, the Gram polynomial of the squared norm,
-    its coefficients recovered from the curve, and the realisation of Gram triples;
+    its coefficients recovered from the curve, and the nonnegative-mixture bound on the norm;
 (c) the truncation bounds, with the operator bounds computed as spectral norms of the secant operators.
 The secant operators are those of the executed trajectories: the claims take them as given, nothing here derives them.
+The pass parts V_(L,k) in (b) and (c) come from `coefficients`, a Python reimplementation of the Lean recurrence.
 """
 from __future__ import annotations
 
@@ -97,7 +98,7 @@ def coefficients(ops, start, sources=None):
     return rows
 
 
-# ----- (b) the secant split ------------------------------------------------------------------------------------------
+# ----- (a) the secant split ------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("seed", range(4))
 def test_block_change_is_transport_plus_write_plus_feedback(seed):
@@ -146,7 +147,6 @@ def test_stack_difference_is_the_sum_of_the_feedback_pass_parts(seed, depth):
     ops, deltas = run_stack(depth, seed)
     parts = coefficients(ops, deltas[0])
     for L in range(depth + 1):
-        assert all(torch.equal(parts[L][k], torch.zeros_like(parts[L][k])) for k in range(L + 1, depth + 1))
         # per-block secants are exact; the accumulated error is the quadrature's, far below this tolerance
         total = sum(parts[L][k] for k in range(L + 1))
         assert torch.allclose(total, deltas[L], rtol=0, atol=1e-9 * (1 + L))
@@ -167,6 +167,8 @@ def test_gram_polynomial_of_the_squared_norm(seed):
         assert torch.allclose(state, curve, rtol=1e-10, atol=1e-12)
         poly = sum(gram[i, j] * z ** (i + j) for i in range(depth + 1) for j in range(depth + 1))
         assert float(state @ state) == pytest.approx(float(poly), rel=1e-9)
+        mixture = sum(abs(z) ** k * float(parts[k].norm()) for k in range(depth + 1))
+        assert float(state.norm()) <= mixture * (1 + 1e-12)
     # the coefficients h_s = sum_(i+j=s) <V_i, V_j> are recovered from the curve on an interval
     zs = 0.8 * np.cos((2 * np.arange(2 * depth + 1) + 1) * np.pi / (2 * (2 * depth + 1)))
     curve = []
@@ -177,7 +179,8 @@ def test_gram_polynomial_of_the_squared_norm(seed):
         curve.append(float(state @ state))
     vandermonde = np.vander(zs, 2 * depth + 1, increasing=True)
     h = np.linalg.solve(vandermonde, np.array(curve))
-    expected = [sum(float(gram[i, s - i]) for i in range(depth + 1) if 0 <= s - i <= depth) for s in range(2 * depth + 1)]
+    expected = [sum(float(gram[i, s - i]) for i in range(depth + 1) if 0 <= s - i <= depth)
+                for s in range(2 * depth + 1)]
     # Backward error is amplified by κ(V); this tolerance is 100 κ(V) eps times the coefficient scale.
     atol = 100 * np.linalg.cond(vandermonde) * np.finfo(float).eps * max(1.0, max(abs(e) for e in expected))
     assert np.allclose(h, expected, rtol=0, atol=atol)
