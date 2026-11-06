@@ -3,6 +3,31 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — One-step changes along a sequence tied to width fall below the engine, even at fixed memory (open)
+
+A decayed delta-rule scan (memory 1) with its sequence growing with width, Adam, one step: every change measures below
+the engine's exponent, by 0.36–0.47 per tensor at seq ~ n (o −0.64, W_out −1.11) and 0.21–0.27 at seq ~ n^1/2. Neither
+the CLT reading nor `Graph(positions=seq)` removes it, and it is not Adam's ε: at ε = 1e-16 ~0.35 remains (ε reaches
+only the β / decay input chains at the largest width, ≤ 0.12). The input layers' miss tracks the fixed input dim (ε
+1e-16, seq ~ n): −0.07 / −0.35 / −0.47 at in = 16 / 256 / 2048, as if Adam's sign-like step of a gradient summed over
+T ~ n positions aligned with each position's input like T^-1/2 down to an input-dim floor, a crossover the engine
+does not model; o and W_out keep a further part (−0.43, −0.93 at in = 16). Open. Gated as stated deviations with caps
+from held-out seeds (`test_a_growing_memory_along_width`).
+
+## 2026-11-06 — A scan's memory is min(sequence, decay horizon, erasure horizon); an erasing scan's growing memory is refused
+
+GA2-P-2: the delta rule's memory defaulted to fixed with neither decay nor erasure, where S_t sums every s <= t. It is
+now one structural rule, min(seq, Θ(1) with a decay, dk with erasure), the erasure's init horizon being
+dk / (β‖k‖²(2 − β‖k‖²)); the init read follows it (measured against `predict`'s exact value, seq = dk² included).
+Prediction change: unerased, undecayed linear attention gets W_v seq^-1 n^-1/2, lr seq^-1 n^-1 (was n^-1/2, n^-1); along
+width with seq tied to width it conforms up to the common miss above. An erasing scan whose memory grows does not: over
+that miss its value change is 0.65 (seq ~ n) and 0.39 (seq ~ n^1/2) below the rule, its read change 0.87 below even
+the CLT reading at seq ~ n. It is refused, decay or not (in=256, own inputs; the earlier in=16 misses were the shared
+input's coherent part). Why the erasing change rules miss is open; their memory factors are unreachable meanwhile.
+GA2-P-7: `predict` capped the decay's RMS at 1. Under independent, i.i.d. keys and gates and a fixed key length the
+init moments are exact, erasure included; a fluctuating key length or an associated decay reads low, a geometrically
+growing state or an impossible gate law is refused.
+
 ## 2026-11-06 — Sign's K0 = 512 excess is attributed to finite memory; fixed Lion and Muon are consistent on heavy ball's fixed-class null
 
 The sign rule lr ∝ (B/D)^((1+a)/2) is p16's λ = hK → ∞ limit (h = 1 − β; unverified answer). For Gaussian innovations
