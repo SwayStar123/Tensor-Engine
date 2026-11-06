@@ -143,8 +143,8 @@ From `docs/research/scg_batch.md` (§4) and the β-clock check (findings 2026-11
   optimum estimator robust to heavy ball's non-parabolic loss in β.
 - Fixed Muon / `Dual` execute their constant `momentum` and ignore the emitted β1, while fixed Lion executes the
   emitted betas: a design asymmetry; unifying it changes the execution golden, so it goes with this upgrade.
-- `Dual(kind="sign", rank="one", memory_class="slow")` is refused by `Orthogonal`'s spectral-rank argument, probably an
-  over-refusal for sign.
+- `parameter_schedules` refuses slow `Dual(sign)` at every rank: its vector block's cap is one (`Dual.cap`), read as a
+  counted rank the lag count lifts; sign has no lift, so probably an over-refusal.
 
 ## P0 — generality and verification (in progress)
 

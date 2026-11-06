@@ -352,9 +352,7 @@ def test_slow_muon_and_slow_dual_derive_from_their_executed_beta1():
         assert rule.weight_decay == Mono()
 
 
-def test_a_slow_dual_checks_its_rank_like_muon():
-    with pytest.raises(ValueError, match="slow memory"):
-        Dual(rank="one", memory_class="slow")
+def test_a_slow_dual_checks_its_memory_like_muon():
     with pytest.raises(ValueError, match="hybrid"):
         Dual(memory_class="hybrid")
 
@@ -369,7 +367,7 @@ def test_slow_memory_refuses_an_explicit_momentum(make):
 
 def test_engine_optimizer_refuses_a_momentum_for_slow_muon():
     group = {"params": [torch.nn.Parameter(torch.randn(4, 6))], "transform": Orthogonal(memory_class="slow"),
-             "betas": (0.9, 0.99), "lr": 0.01}
+             "betas": (0.9, 0.99), "lr": 0.01, "eps": 1e-8}
     with pytest.raises(ValueError, match="momentum applies to fixed memory only"):
         EngineOptimizer([group], momentum=0.9)
     EngineOptimizer([dict(group, transform=Orthogonal(memory_class="fixed"))], momentum=0.9)
