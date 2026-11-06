@@ -554,6 +554,29 @@ def test_rows_read_from_the_transient_orders_name_their_assumption():
     assert all(TRANSIENT_PROPAGATION.name not in r.note for r in _verdicts(mlp(depth=3, act="tanh"), SGD, MLP_BASE))
 
 
+@pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
+def test_step_one_changes_follow_the_limit_where_only_the_scores_backward_aligns_them(opt):
+    """At step 1 the change of q reaching the scores is mostly the input's change through W_q's init (Theta(1), CLT
+    against k); only the part built through the scores' own backward is aligned with k, and that backward is still at
+    its init scale. `onset.orders` predicts every step-1 change of a one-layer transformer at the limit's order,
+    including the scores' transient deficit, which closes at step 2."""
+    from tensor_engine.model_zoo.models import transformer
+    from tensor_engine.onset import orders
+    from tensor_engine.tp.compare import scalar_exp
+
+    g = transformer(n_layers=1)
+    d = derive_for(g, opt, init_independent_of=("depth",))
+    tokens, targets = _tf_data()
+    rows = compare(g, d, parameterize(d, opt), opt, {**TF_BASE, "ctx": 4}, tokens, targets, 1,
+                   base_lr=0.5 if opt is SGD else 0.02, base_eps=BASE_EPS, virtual=32, sample=128)
+    ahead = orders(d, opt)
+    step_one = {r.name: r for r in rows if r.quantity == "delta" and r.step == 1}
+    assert {name: scalar_exp(ahead.at("delta", name, 1)) for name in step_one} == {
+        name: r.tp for name, r in step_one.items()}
+    deficits = {name for name, r in step_one.items() if r.tp != r.engine}
+    assert "scores0" in deficits and all(ahead.first("delta", name) == 2 for name in deficits)
+
+
 def _tf_data():
     gen = torch.Generator().manual_seed(0)
     return torch.randint(0, 16, (2, 4), generator=gen), torch.randint(0, 16, (2, 4), generator=gen)
