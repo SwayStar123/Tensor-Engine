@@ -16,6 +16,7 @@ None.
   - 81 (`cl-tp-reference`): the TP limit as the reference for local exponent rules.
 - 82 (`cl-codex-sinkhorn`): verify and land Codex's four Sinkhorn lemmas.
 - 83 (`cl-sinkhorn-sensitivity`, local Codex-backed lead): formalise p19 (S5b, S3, H_osc) on `Ops.sinkhorn`.
+- 84 (`cl-paired-verdicts`): paired, calibrated release verdicts in place of `within_seed_noise`'s range rule.
 - gpt-6-pro p16–p19 answered (`origin/pro-answers`), all unverified until formalised:
   - p16: the normalised-step lr is Θ(√(h/K)), B-free; sent to task 79;
   - p17: the SCG question was ill-posed (e(a) ≡ 0); sent to task 79;

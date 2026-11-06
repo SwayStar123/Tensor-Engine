@@ -78,6 +78,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 81 | the Tensor Programs limit as the reference for local exponent rules |
 | 82 | verify and land Codex's Sinkhorn lemmas (cross-ratio, ε-step derivative, round oscillation, weighted contraction) |
 | 83 | formalise Sinkhorn's column sensitivity (S5b, S3, H_osc) on the executed op |
+| 84 | calibrated paired verdicts for the release claims (replace the range rule) |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
