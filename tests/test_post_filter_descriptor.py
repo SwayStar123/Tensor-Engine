@@ -88,10 +88,16 @@ def test_every_calculus_transform_and_combinator_derives_post_filter_normalisati
         assert descriptor.normalises_after_filter(param, geometry) is _probe_normalises(executed, normalise), descriptor
 
 
-def test_graft_execute_rejects_incompatible_component_damping_exponents():
+def test_graft_of_differently_damped_parts_runs_both_on_the_one_eps():
+    """`SHARED_DAMPING`: Adam#Shampoo damps sqrt(v) and L, R with the group's one eps; the step is the formula on
+    both parts run at that eps."""
+    torch.manual_seed(7)
+    gradient = torch.randn(3, 4, dtype=torch.double)
     graft = Grafted(Elementwise(), Kronecker())
-    with pytest.raises(ValueError, match=r"graft adam#shampoo.*adam=graft_gradient.*shampoo=.*graft_gradient\^2"):
-        graft.execute(torch.randn(2, 3), {}, 1, (0.9, 0.99), 1e-8)
+    actual = graft.execute(gradient, {}, 1, (0.8, 0.95), 3e-4)
+    norm = graft.norm.execute(gradient, {}, 1, (0.8, 0.95), 3e-4)
+    direction = graft.direction.execute(gradient, {}, 1, (0.8, 0.95), 3e-4)
+    torch.testing.assert_close(actual, direction * (norm.norm() / direction.norm()))
 
 
 @pytest.mark.parametrize("shape,scale", [((2, 3), 1e-2), ((3, 2), 1.0), ((4, 4), 1e2)])

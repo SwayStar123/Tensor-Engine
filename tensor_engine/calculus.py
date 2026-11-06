@@ -50,7 +50,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, mono_min
 from .grades import Expression, Grade, Norm, Polynomial, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
@@ -134,10 +134,6 @@ class Optimizer:
         """Whether L2 is added to the gradient before this update transform."""
         return False
 
-    def output_for(self, param, geometry: ParamGeometry) -> Expression:
-        """This parameter's executed step per unit lr over its states (`Transform.output`)."""
-        return self.transform_for(param, geometry).output
-
     def gradient_linear(self, param, geometry: ParamGeometry) -> bool:
         """Whether a gradient residue ~u moves the weight by O(u lr) (`Transform.linear`): through a raw sphere or
         Stiefel retraction linearly to first order, through a spectral ball's projection 1-Lipschitz (not linear: the
@@ -146,17 +142,20 @@ class Optimizer:
         manifold = self.manifold_for(param, geometry)
         return self.transform_for(param, geometry).linear and (manifold is None or manifold.step == ManifoldStep.RAW)
 
-    def damping_for(self, param, geometry: ParamGeometry) -> tuple[Expression, ...] | None:
-        """The quantities this parameter's damping is added to (`Transform.damping`; None: undamped)."""
-        return self.transform_for(param, geometry).damping
+    def records_for(self, param, geometry: ParamGeometry) -> tuple[Expression, tuple[Expression, ...] | None]:
+        """This parameter's executed step per unit lr and the quantities its eps is added to (None: undamped), read off
+        one resolved transform (`Transform.output`, ``damping``: the damped quantities are nodes of that step)."""
+        transform = self.transform_for(param, geometry)
+        return transform.output, transform.damping
 
     def rule_data_for(self, param, geometry: ParamGeometry) -> TransformRuleData:
         transform = self.transform_for(param, geometry)
+        output, damping = self.records_for(param, geometry)
         return transform_rule_data(
             transform,
             memory_class=self.memory_class_for(param, geometry),
-            output=self.output_for(param, geometry),
-            damping=self.damping_for(param, geometry),
+            output=output,
+            damping=damping,
             second_moment_normalised=self.second_moment_normalised(param, geometry),
             memory_clocks=self.memory_clocks_for(param, geometry),
         )
@@ -341,6 +340,10 @@ class TransformRuleData:
     centring_claims: tuple = ()
     response_claims: tuple = ()
     response_scope: ResponseScope | None = None
+
+    def __post_init__(self):
+        if self.damping is not None:
+            self.output.without(self.damping)     # each damped quantity a node of this step: one object's records
 
     def momentum_filter(self, betas):
         return self.transform.momentum_filter(betas)
@@ -728,6 +731,14 @@ SGD_PEAK = Stated(
     "has not grown to its trained scale yet (its gradient is larger at init): the lr is then smaller than the training-scale "
     "gradient would give, and once the activation has grown the update is below its maximal size by the ratio (the "
     "stable step and the maximal one cannot both be met with one lr)")
+SHARED_DAMPING = Stated(
+    "shared damping tracks the smallest quantity",
+    "One eps (an optimizer group has one) added to quantities of different scales (a graft's parts', a post-moment's "
+    "sqrt(V) and its inner's) tracks the smallest of them on every ray, so it exceeds none and the larger quantities' "
+    "damping vanishes against them. The rules hold for the base constant at which the damping is a guard (a damped "
+    "Newton-Schulz is linear, not orthogonalising).")
+
+
 def falling_step_cap(degree: int, power: int, k: float) -> float:
     """The largest x (x^p + eps)^((d - 1) / p) over gradients x at or below the training scale, over its value at x = 1
     (eps = k): the peak sits at x^p = k / -d, so the cap is 1 where k >= -d and
@@ -2096,8 +2107,8 @@ DEGENERATE_EIGENBASIS = Stated(
     "degenerate eigenbasis",
     "eigh returns any orthonormal basis of a repeated eigenvalue's eigenspace (at a refresh on rank-deficient "
     "statistics, as on every non-square first step, the null space), chosen by roundoff. A gradient reaching that "
-    "space before the next refresh is normalised per coordinate of that arbitrary basis, so the step is no function of L and "
-    "R alone and does not scale exactly with the gradient and eps (tests/test_grades.py). Read as changing no "
+    "space before the next refresh is normalised per coordinate of that arbitrary basis, so the step is no function "
+    "of L and R alone and does not scale exactly with the gradient and eps (tests/test_grades.py). Read as changing no "
     "exponent: another basis of the space re-mixes the per-coordinate normalisation within it, O(1) entries either "
     "way.")
 
@@ -2403,7 +2414,10 @@ class Grafted(Transform):
 
     def assumptions_for(self, first_update: int | None) -> tuple:
         norm = uncertified_capture(self.norm.assumptions_for(first_update))
-        return reduced(norm + self.direction.assumptions_for(first_update))
+        damped = {frozenset(grade for quantity in part.damping for grade in quantity.grades)
+                  for part in (self.norm, self.direction) if part.damping is not None}
+        shared = (SHARED_DAMPING,) if len(damped) == 2 else ()
+        return reduced(norm + self.direction.assumptions_for(first_update) + shared)
 
     @property
     def structure(self):
@@ -2444,17 +2458,8 @@ class Grafted(Transform):
         return out
 
     def eps(self, g, fi, fo):
-        return self._shared_damping(g, fi, fo)
-
-    def _shared_damping(self, g, fi, fo):
-        norm_eps = self.norm.eps(g, fi, fo)
-        direction_eps = self.direction.eps(g, fi, fo)
-        if norm_eps is not None and direction_eps is not None and norm_eps != direction_eps:
-            raise ValueError(
-                f"graft {self.name}: incompatible damping exponents: "
-                f"{self.norm.name}={norm_eps}, {self.direction.name}={direction_eps}"
-            )
-        return norm_eps if norm_eps is not None else direction_eps
+        """Its parts' one eps: the smaller damped quantity's on every ray (`SHARED_DAMPING`)."""
+        return mono_min(eps for part in (self.norm, self.direction) if (eps := part.eps(g, fi, fo)) is not None)
 
     def below_damping_degree(self):
         probe = Mono.of(gradient=1)
@@ -2469,9 +2474,6 @@ class Grafted(Transform):
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         self._executed()
-        # Execution has no parameter exponents, so compare the component rules on independent symbolic axes.
-        self._shared_damping(Mono.of(graft_gradient=1), Mono.of(graft_fan_in=1),
-                             Mono.of(graft_fan_out=1))
         norm = self.norm.execute(g, state.setdefault("norm", {}), t, betas, eps, weight=weight)
         direction = self.direction.execute(g, state.setdefault("direction", {}), t, betas, eps, weight=weight)
         requested_norm = norm.norm()
@@ -2919,10 +2921,10 @@ class Assignment(Optimizer):
             return optimizer.eps(r, alpha)
         return manifold.eps(lambda: optimizer.eps(r, alpha))
 
-    def damping_for(self, param, geometry):
+    def records_for(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
-        inner = optimizer.damping_for(param, geometry)
-        return inner if manifold is None else manifold.damping(inner)
+        output, damping = optimizer.records_for(param, geometry)
+        return (output, damping) if manifold is None else (manifold.output(output), manifold.damping(damping))
 
     def assumptions_for(self, param, geometry, first_update):
         manifold = self._update(param, geometry)[1]
@@ -2957,11 +2959,6 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         # a manifold has no L2 (the radius replaces decay), and `parameterize` then runs no plain step
         return manifold is None and optimizer.gradient_coupled_l2_for(param, geometry)
-
-    def output_for(self, param, geometry):
-        optimizer, manifold = self._update(param, geometry)
-        inner = optimizer.output_for(param, geometry)
-        return inner if manifold is None else manifold.output(inner)
 
     def rule_data_for(self, param, geometry):
         data = super().rule_data_for(param, geometry)

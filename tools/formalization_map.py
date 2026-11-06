@@ -139,8 +139,7 @@ ASSUMPTION_DISPOSITIONS = {
     "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
                               "within constant factors of the factors' (no magnitude conspiracy)",
     "degenerate eigenbasis": "conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation",
-    "shared damping tracks the smallest quantity": "conditional modelling assumption — one eps added to quantities of different grades tracks the smallest, as POST_MOMENT_SHARED_DAMPING reads the width side",
-    "post_moment_shared_damping": "conditional modelling assumption: one group eps serves the inner damping and the normaliser (min envelope); executed homogeneity checked",
+    "shared damping tracks the smallest quantity": "conditional modelling assumption — one group eps serves quantities of different scales (a post-moment's and its inner's, a graft's parts') and tracks the smallest (min envelope, on the width and the batch/duration sides); executed homogeneity checked",
     "relative step weight scale": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
     "second-moment blocks are dense": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
     "sign_correlation_map": "approximation, not proved: the Sign-then-Newton-Schulz correlation map by universality",

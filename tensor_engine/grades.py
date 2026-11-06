@@ -22,11 +22,12 @@ class GradeError(ValueError):
 @dataclass(frozen=True)
 class Grade:
     """Exponents of c: ``first`` and ``second`` under g -> c g, counted on the first moment's scale (a linear filter of
-    g) and on the root second moment's (a filter of g^2: v has second = 2); ``weight`` under W -> c W (read only by
-    tests/test_grades.py: the engine's weight-relative rules are `calculus.Transform.weight_relative`'s)."""
+    g) and on the root second moment's (a filter of g^2: v has second = 2); ``weight`` under W -> c W, so a step sized
+    by the weight (`relative.Relative`, a normalized sphere step) is not read as a constant one (tests/test_grades.py
+    checks it on the executed step; the engine's lr reads `calculus.Transform.weight_relative`)."""
     first: Fraction = Fraction(0)
     second: Fraction = Fraction(0)
-    weight: Fraction = Fraction(0)
+    weight: Fraction = Fraction(0)    # the engine reads none; it records a weight-relative step's |W| (p15's |theta| u)
 
     def __post_init__(self):
         for name in ("first", "second", "weight"):
@@ -48,10 +49,9 @@ class Grade:
 
 
 class Expression:
-    """A quantity over states. Its ``grades`` are those it scales with in some regime of its arguments' sizes: each sum,
-    branch or polynomial picks one dominating term, the same pick wherever that node recurs (x / |x| has grade 0 in
-    every regime). Mixed terms of a sum's powers never dominate. `without` matches nodes by identity: equal states
-    of two parts (a graft's) stay distinct."""
+    """A quantity over states. Its ``grades`` are those it scales with in some regime of its arguments' sizes: each
+    polynomial picks one dominating power, the same pick wherever that node recurs, so x / |x| is grade 0 in every
+    regime. `without` matches nodes by identity: equal states of two parts (a graft's) stay distinct."""
 
     def __mul__(self, other: Expression) -> Expression:
         return Product(((self, Fraction(1)), (other, Fraction(1))))
@@ -62,23 +62,30 @@ class Expression:
     def __pow__(self, power) -> Expression:
         return Product(((self, Fraction(power)),))
 
-    def _choices(self) -> dict[int, tuple[Expression, int]]:
-        """The nodes picking a term, by identity, with their number of terms."""
-        raise NotImplementedError
+    def _nodes(self):
+        """Itself and every node below it."""
+        yield self
 
     def _grade(self, regime: dict[int, int]) -> Grade:
         raise NotImplementedError
 
+    def _without(self, damped: tuple[Expression, ...]) -> Expression:
+        raise NotImplementedError
+
     def without(self, damped: tuple[Expression, ...]) -> Expression:
         """This with the ``damped`` nodes replaced by constants: where a damping dominates the quantities it is added
-        to. Itself where none occurs."""
-        raise NotImplementedError
+        to. Each must be a node of this very expression (records read off one transform object)."""
+        nodes = tuple(self._nodes())
+        missing = [node for node in damped if not _among(node, nodes)]
+        if missing:
+            raise GradeError(f"damped {', '.join(map(str, missing))} not a node of the step {self}")
+        return self._without(damped)
 
     @property
     def grades(self) -> frozenset[Grade]:
-        nodes = list(self._choices().values())
-        return frozenset(self._grade({id(node): pick for (node, _), pick in zip(nodes, picks)})
-                         for picks in itertools.product(*(range(count) for _, count in nodes)))
+        polynomials = list({id(node): node for node in self._nodes() if isinstance(node, Polynomial)}.values())
+        return frozenset(self._grade({id(node): pick for node, pick in zip(polynomials, picks)})
+                         for picks in itertools.product(*(range(len(node.powers)) for node in polynomials)))
 
     @property
     def homogeneous(self) -> bool:
@@ -103,14 +110,14 @@ class State(Expression):
     name: str
     of: Grade
 
-    def _choices(self):
-        return {}
-
     def _grade(self, regime):
         return self.of
 
-    def without(self, damped):
+    def _without(self, damped):
         return CONSTANT if _among(self, damped) else self
+
+    def __str__(self):
+        return self.name
 
 
 @dataclass(frozen=True)
@@ -119,17 +126,21 @@ class Norm(Expression):
     of: Expression
     name: str
 
-    def _choices(self):
-        return self.of._choices()
+    def _nodes(self):
+        yield self
+        yield from self.of._nodes()
 
     def _grade(self, regime):
         return self.of._grade(regime)
 
-    def without(self, damped):
+    def _without(self, damped):
         if _among(self, damped):
             return CONSTANT
-        inner = self.of.without(damped)
+        inner = self.of._without(damped)
         return self if inner is self.of else Norm(inner, self.name)
+
+    def __str__(self):
+        return self.name
 
 
 @dataclass(frozen=True)
@@ -137,8 +148,10 @@ class Product(Expression):
     """A product of powers."""
     factors: tuple[tuple[Expression, Fraction], ...]
 
-    def _choices(self):
-        return {k: v for factor, _ in self.factors for k, v in factor._choices().items()}
+    def _nodes(self):
+        yield self
+        for factor, _ in self.factors:
+            yield from factor._nodes()
 
     def _grade(self, regime):
         out = Grade()
@@ -146,65 +159,55 @@ class Product(Expression):
             out = out + factor._grade(regime) * power
         return out
 
-    def without(self, damped):
+    def _without(self, damped):
         if _among(self, damped):
             return CONSTANT
-        factors = tuple((factor.without(damped), power) for factor, power in self.factors)
+        factors = tuple((factor._without(damped), power) for factor, power in self.factors)
         return self if all(new is old for (new, _), (old, _) in zip(factors, self.factors)) else Product(factors)
 
-
-@dataclass(frozen=True)
-class Either(Expression):
-    """A sum of terms, or a selection between branches."""
-    branches: tuple[Expression, ...]
-
-    def _choices(self):
-        out = {id(self): (self, len(self.branches))}
-        for branch in self.branches:
-            out.update(branch._choices())
-        return out
-
-    def _grade(self, regime):
-        return self.branches[regime[id(self)]]._grade(regime)
-
-    def without(self, damped):
-        if _among(self, damped):
-            return CONSTANT
-        branches = tuple(branch.without(damped) for branch in self.branches)
-        return self if all(new is old for new, old in zip(branches, self.branches)) else Either(branches)
+    def __str__(self):
+        return " ".join(f"{factor}^{power}" for factor, power in self.factors) or "1"
 
 
 @dataclass(frozen=True)
 class Polynomial(Expression):
-    """``steps`` iterations of x -> sum of terms of x's ``degrees`` (those with a nonzero coefficient): x^d for d a
-    product of ``steps`` degrees. Newton-Schulz: a fixed odd matrix polynomial."""
+    """``steps`` iterations of x -> sum of terms of x's ``degrees`` (those with a nonzero coefficient). Newton-Schulz:
+    a fixed odd matrix polynomial."""
     seed: Expression
     degrees: tuple[int, ...]
     steps: int
 
     @property
-    def _powers(self) -> tuple[int, ...]:
+    def powers(self) -> tuple[int, ...]:
+        """The powers of the seed a regime can pick: products of ``steps`` degrees, one per iteration. The extremes,
+        which lead as the seed vanishes or grows, are exact; between them the expansion's mixed powers (7 = 1 + 3 + 3)
+        are not listed, so only the extremes and homogeneity are read off the set."""
         powers = {1}
         for _ in range(self.steps):
             powers = {p * d for p in powers for d in self.degrees}
         return tuple(sorted(powers))
 
-    def _choices(self):
-        return {id(self): (self, len(self._powers)), **self.seed._choices()}
+    def _nodes(self):
+        yield self
+        yield from self.seed._nodes()
 
     def _grade(self, regime):
-        return self.seed._grade(regime) * self._powers[regime[id(self)]]
+        return self.seed._grade(regime) * self.powers[regime[id(self)]]
 
-    def without(self, damped):
-        """A damping dominating a size its seed is normalised by makes the seed small: the lowest power dominates."""
+    def _without(self, damped):
+        """Where a damped node of the seed is replaced, the seed was normalised by the size that damping dominates
+        (Newton-Schulz's m / (||M|| + eps)), so it is small and its lowest power leads."""
         if _among(self, damped):
             return CONSTANT
-        seed = self.seed.without(damped)
-        return self if seed is self.seed else seed ** self._powers[0]
+        seed = self.seed._without(damped)
+        return self if seed is self.seed else seed ** self.powers[0]
+
+    def __str__(self):
+        return f"p^{self.steps}({self.seed})"
 
 
 CONSTANT = Product(())    # grade 0: a constant
 
 
-def _among(node: Expression, damped: tuple[Expression, ...]) -> bool:
-    return any(node is other for other in damped)
+def _among(node: Expression, nodes) -> bool:
+    return any(node is other for other in nodes)

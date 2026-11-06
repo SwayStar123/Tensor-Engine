@@ -2294,7 +2294,7 @@ def _derive_for(graph: Graph, optimizer, assumptions: Assumptions, init_independ
 def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]:
     """The finite-size factors (`Stated.rise`) each op's rules and its parameter's capture certificate state, with the
     trained updates' degrees in the gradient."""
-    by_param = {name: {grade.gradient for grade in optimizer.output_for(p, geometry[name]).grades}
+    by_param = {name: {grade.gradient for grade in optimizer.records_for(p, geometry[name])[0].grades}
                 for name, p in graph.params.items() if p.trainable}
 
     def degrees(t: Tensor) -> frozenset[int]:

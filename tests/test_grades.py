@@ -8,13 +8,15 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine.calculus import (MOMENTUM, Elementwise, Grafted, Identity, Kronecker, Manifold, Orthogonal, Rotated,
-                                    Transform, executed_transforms, newton_schulz)
+from tensor_engine.calculus import (MOMENTUM, SHARED_DAMPING, Chain, Elementwise, Grafted, Identity, Kronecker,
+                                    Manifold, Orthogonal, Rotated, Transform, executed_transforms, newton_schulz)
+from tensor_engine.model_zoo.models import mlp
+from tensor_engine.solve import derive_for
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.grades import Grade
 from tensor_engine.newton_schulz import newton_schulz_polynomial
-from tensor_engine.sde import SHARED_DAMPING, TrainingScale, Undetermined, schedule
+from tensor_engine.sde import TrainingScale, Undetermined, parameter_schedules, schedule
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import NORMUON_STEP, Clipped, UnitRMS
 
@@ -76,7 +78,7 @@ def _damping_grades(damping) -> set:
 def test_the_executed_step_scales_with_its_derived_grade(transform, stream):
     """Gradient stream x c, weight x c_weight, eps x c^(damping's gradient grade): the step scales by c^(its output's
     gradient grade) c_weight^(weight grade) to float64 roundoff. Where its one eps is added to quantities of different
-    grades (`POST_MOMENT_SHARED_DAMPING`), no single scaling of eps keeps it exact, and the output grade holds
+    grades (`SHARED_DAMPING`), no single scaling of eps keeps it exact, and the output grade holds
     undamped."""
     gradients = STREAMS[stream]()
     assert transform.output.homogeneous
@@ -175,7 +177,7 @@ def test_newton_schulz_is_recorded_literally():
 def test_the_claims_exponents_agree_with_the_grades(transform):
     """The entry rule's and the eps rule's gradient exponents (`Chain.noise_powers`) are the output's and the damping's
     gradient grades; a damping shared by quantities of different grades tracks the smallest
-    (`POST_MOMENT_SHARED_DAMPING`)."""
+    (`SHARED_DAMPING`)."""
     probe = Mono.of(gradient=1)
     assert transform.entry(probe, ONE, ONE).get("gradient") == transform.output.grade.gradient
     eps = transform.eps(probe, ONE, ONE)
@@ -190,7 +192,7 @@ DOMINANT = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=RANGES, mean_noise_
                          epsilon_response="fixed_dominant")
 
 
-DOMINATED = [Elementwise(), Elementwise(power=2), Kronecker(), Orthogonal(memory_class="slow"),
+DOMINATED = [Elementwise(), Elementwise(power=2), Kronecker(), Rotated(), Orthogonal(memory_class="slow"),
              Grafted(Identity(), Elementwise()), Grafted(Elementwise(), Identity()),
              Grafted(Orthogonal(memory_class="slow"), Elementwise())]
 
@@ -207,6 +209,18 @@ def test_a_dominant_eps_reads_the_numerator(transform):
     reading = schedule(transform, DOMINANT)
     assert not isinstance(reading.lr, Undetermined) and reading.eps == Mono()
     assert (reading.lr, reading.update) == (reference.lr, reference.update)
+
+
+@pytest.mark.parametrize("transform", DOMINATED, ids=str)
+def test_a_derived_parameter_reads_its_resolved_transforms_records(transform):
+    """Through `parameter_schedules` the matrix's transform is resolved per parameter (a new object), and its step and
+    damped quantities are read off that one object (`Optimizer.records_for`): the dominant-eps reading is the
+    transform's own."""
+    chain = Chain(transform)
+    reading = parameter_schedules(derive_for(mlp(), chain), chain, DOMINANT)["W_h1"]
+    direct = schedule(transform, DOMINANT)
+    assert not isinstance(reading.lr, Undetermined)
+    assert (reading.lr, reading.update, reading.eps) == (direct.lr, direct.update, direct.eps)
 
 
 def test_a_shared_eps_tracks_the_smallest_quantity():

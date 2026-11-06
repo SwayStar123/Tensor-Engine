@@ -9,8 +9,8 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import BATCH_COUPLED_STATISTICS, MOVING_BETA_STEP_BOUND, Choice, Stated
-from .calculus import (MemoryClass, MemoryClocks, Optimizer, ResponseScope, Transform, TransformRuleData,
-                       transform_rule_data)
+from .calculus import (SHARED_DAMPING, MemoryClass, MemoryClocks, Optimizer, ResponseScope, Transform,
+                       TransformRuleData, transform_rule_data)
 from .claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
                      SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE, SDE_MOMENT_CANDIDATE,
                      SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
@@ -459,24 +459,18 @@ def _filter_rms(scale: TrainingScale, first_clock: Mono, step_noise: Mono,
     return (None, error) if error else (first + gain, None)
 
 
-SHARED_DAMPING = Stated(
-    "shared damping tracks the smallest quantity",
-    "One eps is added to quantities of different grades (a post-moment's sqrt(V) and its inner's own, "
-    "`update_norms.POST_MOMENT_SHARED_DAMPING`): it tracks the smallest of them, so it damps none above its size.")
-
-
-def _shared_damping(name: str, grades, filter_a: Mono, filter_b: Mono) -> tuple[Mono | Undetermined, Stated | None]:
+def _shared_damping(name: str, grades, filter_a: Mono, filter_b: Mono) -> tuple[Mono | Undetermined, bool]:
     """The eps exponent: the damped quantities' scale, the smallest on every ray where they differ (`SHARED_DAMPING`),
     undetermined where their scales cross."""
     scales = {SDE_TRANSFORM_RESPONSE.exponent(first_contribution=grade.first * filter_a,
                                               second_contribution=grade.second * filter_b)[0] for grade in grades}
     if len(scales) == 1:
-        return next(iter(scales)), None
+        return next(iter(scales)), False
     smallest = [scale for scale in scales if all(scale.le(other) for other in scales)]
     if not smallest:
         return Undetermined(f"transform {name}: its one eps is added to quantities whose scales cross "
-                            f"({', '.join(map(str, scales))})"), None
-    return smallest[0], SHARED_DAMPING
+                            f"({', '.join(map(str, scales))})"), False
+    return smallest[0], True
 
 
 def _rule_data(transform: Transform | TransformRuleData) -> TransformRuleData:
@@ -591,14 +585,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
     filter_a = filter_a + gain
     u = SDE_TRANSFORM_RESPONSE.exponent(first_contribution=grade.first * filter_a,
                                         second_contribution=grade.second * filter_b)[0]
+    shared = False      # eps is the smallest of its quantities' scales (`SHARED_DAMPING`)
     if damping is None:
         eps = None
     elif eps_response is EpsilonResponse.FIXED_DOMINANT:
         eps = Mono()
     else:
-        eps, eps_assumption = _shared_damping(name, damped, filter_a, filter_b)
-        if eps_assumption is not None:
-            assumptions.append(eps_assumption)
+        eps, shared = _shared_damping(name, damped, filter_a, filter_b)
 
     if memory is MemoryClass.FIXED or declared_response:
         assumptions.append(FIXED_MEMORY_RESPONSE if memory is MemoryClass.FIXED else DECLARED_RESPONSE)
@@ -696,6 +689,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         else:
             assumptions.append(STEP_DIFFUSION_RESPONSE)
             step_diffusion = SDE_STEP_DIFFUSION.exponent(lr=lr, response=response, gain=lifetime)[0]
+    if shared and not isinstance(eps, Undetermined):
+        assumptions.append(SHARED_DAMPING)
     if stays_stated and memory is MemoryClass.FIXED:
         assumptions.append(Stated("Gaussian response not derived",
                                   f"The response claims under iid Gaussian innovations are not used: {stays_stated}."))

@@ -36,8 +36,8 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
-from .calculus import (MOMENTUM, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, Chain, Elementwise, MemoryClass,
-                       Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
+from .calculus import (MOMENTUM, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
+                       MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _entails_attainment, _linear_map, _rank_cap, orthogonal_saturated_branch,
                        read_rank)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
@@ -532,13 +532,6 @@ class SignOrthogonal(Orthogonal):
         return lambda g: orthogonalise(g.sign())
 
 
-POST_MOMENT_SHARED_DAMPING = Stated(
-    "post_moment_shared_damping",
-    "One damping scalar (an optimizer group has one eps) serves a second-moment-normalised update and its inner "
-    "transform: it tracks the smaller of the two damped quantities on every ray (the running root second moment, the "
-    "inner's entry scale; the inner's own, e.g. Muon's ||M||_F), so neither damping exceeds its quantity and the "
-    "larger's vanishes relative to it. The rules hold for the base constant at which the damping is a guard (both "
-    "papers' reading; a damped Newton-Schulz is linear, not orthogonalising).")
 BLOCK_MOMENTS_COMPARABLE = Stated(
     "block_moments_comparable",
     "Normalising a flat update Q by its output coordinates' running RMS, D Q with D diagonal, keeps Q's flat spectrum "
@@ -571,7 +564,7 @@ class PostSecondMoment(Wrapper):
     inner's) or None, the inner filter's one geometric ratio (AdaMuon; several tails refused).
 
     Entries are O(1), degree 0 (|u| <= (1 - beta)^-1/2 per entry, per row RMS for rows). Eps tracks sqrt(V) or, where
-    smaller, the inner's damped quantity (`POST_MOMENT_SHARED_DAMPING`). A row or column block is D Q or Q D (rank and
+    smaller, the inner's damped quantity (`SHARED_DAMPING`). A row or column block is D Q or Q D (rank and
     cap kept, `BLOCK_MOMENTS_COMPARABLE`); per entry an aligned Q stays aligned (`ENTRY_REWEIGHT_ALIGNED`), a full-rank
     flat Q flat (`ENTRY_MOMENTS_SPREAD`), a rank-capped flat Q is refused. Its eps is a damping of its own, resting on
     `attained step magnitude` unless V is deterministic (``inner_unit_rows``, `UNIT_ROW_MOMENT`). Vectors run the
@@ -646,7 +639,7 @@ class PostSecondMoment(Wrapper):
 
     @property
     def damping(self):
-        # the group's one eps: the inner's and sqrt(V)'s (`POST_MOMENT_SHARED_DAMPING`)
+        # the group's one eps: the inner's and sqrt(V)'s (`SHARED_DAMPING`)
         return (*(self.inner.damping or ()), self._root)
 
     def needs_attained_step(self, capture_kept=True):
@@ -664,7 +657,7 @@ class PostSecondMoment(Wrapper):
         else:
             shape = ENTRY_REWEIGHT_ALIGNED if self.block is SecondMoment.ENTRY else None
         unit = (UNIT_ROW_MOMENT,) if self.inner_unit_rows else ()
-        return (POST_MOMENT_SHARED_DAMPING,) + (() if shape is None else (shape,)) + unit
+        return (SHARED_DAMPING,) + (() if shape is None else (shape,)) + unit
 
     def entry(self, g, fi, fo):
         return ONE      # |Q| <= sqrt(V / (1 - beta)), so |u| <= (1 - beta)^-1/2 per entry (row RMS for rows): O(1), degree 0

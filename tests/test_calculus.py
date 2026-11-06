@@ -201,12 +201,14 @@ def test_full_rank_shampoo_and_soap_are_orthogonalisation():
         assert on_sphere["W_q"].lr.get("width") == 0
 
 
-def test_grafting_rejects_mixed_component_damping_rules():
-    """A single optimizer-group epsilon cannot execute components with different damping powers."""
-    from tensor_engine.calculus import Elementwise, Grafted
+def test_grafting_mixed_component_dampings_shares_the_smaller():
+    """One optimizer-group eps over components damping quantities of different grades (sqrt(v), L) tracks the smaller
+    on every ray, under the stated `SHARED_DAMPING`; equal ones state nothing."""
+    from tensor_engine.calculus import SHARED_DAMPING, Elementwise, Grafted
     opt = Chain(Grafted(Elementwise(), Kronecker(0.25, 0.25)))
-    with pytest.raises(ValueError, match=r"graft adam#shampoo.*incompatible damping exponents"):
-        parameterize(derive_for(mlp(biases=False), opt), opt)
+    rules = parameterize(derive_for(mlp(biases=False), opt), opt)
+    assert SHARED_DAMPING in opt.transform.assumes and rules["W_h1"].eps is not None
+    assert SHARED_DAMPING not in Grafted(Elementwise(), Elementwise()).assumes
 
 
 def _tiny_model(optimizer):
@@ -406,8 +408,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     from tensor_engine import Sphere
     from tensor_engine.calculus import (FACTORED_SECOND_MOMENT, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
                                         FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, POST_FILTER_NORMALISATION_MEMORY,
-                                        RANK_ONE_GRADIENT, UNCERTIFIED_INPUT_CAPTURE, Elementwise, Grafted,
-                                        orthogonal_saturated_branch)
+                                        RANK_ONE_GRADIENT, SHARED_DAMPING, UNCERTIFIED_INPUT_CAPTURE, Elementwise,
+                                        Grafted, orthogonal_saturated_branch)
     orthogonal = (FLAT_SPECTRUM, orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal().assumes == orthogonal
     assert Elementwise().assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE)
@@ -415,8 +417,8 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     with pytest.raises(ValueError, match="no damping to place"):
         Elementwise(power=2, damped=False)
     assert Elementwise(damped=False).assumes == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,)
-    assert Grafted(Elementwise(), Orthogonal()).assumes == (
-        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal)
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (      # one eps on sqrt(v) and ||M||_F
+        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ADAM_EPS_ABOVE_NOISE, *orthogonal, SHARED_DAMPING)
     def transforms(optimizer):          # keep only transform-owned assumptions (capture premises: tests/test_capture.py)
         primitive = {VANISHING_Z_DOT, RANDOM_BACKWARD_INDEPENDENCE, BACKWARD_ALIGNMENT, TESTED_USE_NONCANCELLATION,
                      declared_positions(Mono()), *STATED_DESIDERATA.values()}

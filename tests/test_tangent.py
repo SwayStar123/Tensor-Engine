@@ -381,7 +381,7 @@ def test_tangent_rules_are_the_raw_steps_lr_undamped(optimizer, manifold):
         param, g = graph.params[name], geometry[name]
         assert tangent.noise_powers(param, g) == (0, None)
         assert tangent.below_damping_degree(param, g) is None
-        assert tangent.damping_for(param, g) is None
+        assert tangent.records_for(param, g)[1] is None
         assert tangent.normalises_after_filter(param, g)
         assert tangent.memory_class_for(param, g) is MemoryClass.FIXED
         assert TANGENT_STEP in tangent.assumptions_for(param, g, 1)

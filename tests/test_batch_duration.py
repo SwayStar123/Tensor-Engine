@@ -11,8 +11,8 @@ from tensor_engine import (ADAM, LION, EpsilonResponse, MUON, EngineOptimizer, E
                            NO_JOINT_DRIFT_DIFFUSION_SCALING, SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            derive_for, parameterize)
 from tensor_engine import calculus
-from tensor_engine.calculus import (Chain, Elementwise, Grafted, Identity, MemoryClass, MemoryClocks, Momentum,
-                                    Orthogonal, TransformRuleData, executed_transforms, transform_rule_data)
+from tensor_engine.calculus import (MOMENTUM, Chain, Elementwise, Grafted, Identity, MemoryClass, MemoryClocks,
+                                    Momentum, Orthogonal, TransformRuleData, executed_transforms, transform_rule_data)
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.grades import CONSTANT, Grade, State
@@ -781,8 +781,9 @@ def test_damping_grade_uses_declared_filter_moment_scales(damping):
     a, b, _, error = scale.moments()
     assert error is None and a != b
     damped = State("d", damping)
-    slow = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.SLOW, damping=(damped,)), scale)
-    fixed = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.FIXED, damping=(damped,)), scale)
+    records = dict(output=MOMENTUM / damped, damping=(damped,))     # m over the damped quantity
+    slow = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.SLOW, **records), scale)
+    fixed = schedule(transform_rule_data(Elementwise(), memory_class=MemoryClass.FIXED, **records), scale)
     assert slow.eps == (a if damping.first else b)
     assert fixed.eps == b
 
