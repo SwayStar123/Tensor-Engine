@@ -268,7 +268,10 @@ def main(argv=None) -> None:
         if name == "grades":
             command.add_argument("--seeds", type=int, default=SEEDS)
             command.add_argument("--warm", action="store_true")
+        if name in ("cases", "grades"):
             command.add_argument("--case", default="", help="only the cases whose name contains this")
+        if name == "cases":
+            command.add_argument("--seeds", type=int, help="every selected case's seeds (default: its own)")
         if name in ("calibrate", "held-out"):
             command.add_argument("--repeats", type=int, default=12 if name == "calibrate" else 3)
     args = parser.parse_args(argv)
@@ -276,7 +279,9 @@ def main(argv=None) -> None:
     if args.command == "fuzz":
         _write(args.out, f"fuzz_{args.seed}", fuzz(args.seed, args.attempts, band))
     elif args.command == "cases":
-        _write(args.out, "cases", [run_case(c, case_null(c, band)) for c in named_cases()])
+        cases = [replace(c, seeds=args.seeds or c.seeds) for c in named_cases() if args.case in c.name]
+        name = f"cases{'_' + str(args.seeds) if args.seeds else ''}"
+        _write(args.out, name, [run_case(c, case_null(c, band)) for c in cases])
     elif args.command == "grades":
         quad = Quadratic(ratio=args.ratio, warm=args.warm)
         null, exact = grade_null(args.gap, args.steps, args.warm)

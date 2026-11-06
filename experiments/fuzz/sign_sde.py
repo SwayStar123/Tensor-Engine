@@ -10,7 +10,7 @@ the drift being E sign(m) for the EMA's stationary law N(H x, h sigma^2 / (B (2 
 covariance (p16 (9.1); both pro answer p16, unverified). As lambda -> oo at fixed H~ the drift linearises to (9.3) and
 c* is fixed: lr ~ (h / K)^1/2. At finite lambda, theta (the EMA's mean-to-noise ratio) saturates the drift; its
 correction is O(theta^2) = O(H~^2 / (h K)). Dropped: the EMA's lag and zero-initialised layer (both O(1 / lambda)) and
-the per-step discreteness. E X(1)^2 comes from the backward Kolmogorov equation (Crank-Nicolson, central differences).
+the per-step discreteness. E X(1)^2 comes from the backward Kolmogorov equation (Crank-Nicolson, Il'in-fitted central differences).
 """
 from __future__ import annotations
 
@@ -46,10 +46,11 @@ def final_second_moment(c: float, h: float, lam: float, force: float, starts: np
     drift = -c * math.sqrt(lam) * (2 * norm.cdf(theta * GRID) - 1)
     dx = GRID[1] - GRID[0]
     diffusion = c * c * integrated_covariance(h) / 2
-    if np.abs(drift).max() * dx > 2 * diffusion:
-        raise ValueError("cell Peclet number above 1: central differences oscillate; refine GRID")
-    advect, spread = drift / (2 * dx), diffusion / dx ** 2
-    generator = diags([np.full(len(GRID), -2 * spread), spread - advect[1:], spread + advect[:-1]], [0, -1, 1])
+    peclet = drift * dx / (2 * diffusion)
+    with np.errstate(invalid="ignore", divide="ignore"):    # Il'in fitting: stable at any cell Peclet number
+        fitted = np.where(peclet == 0, 1.0, peclet / np.tanh(peclet))
+    advect, spread = drift / (2 * dx), diffusion * fitted / dx ** 2
+    generator = diags([-2 * spread, spread[1:] - advect[1:], spread[:-1] + advect[:-1]], [0, -1, 1])
     half = generator / (2 * TIME_STEPS)
     solve = splu((identity(len(GRID)) - half).tocsc()).solve
     explicit = (identity(len(GRID)) + half).tocsr()

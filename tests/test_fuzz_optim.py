@@ -217,13 +217,17 @@ def test_stacked_seeds_equal_members_for_every_entrywise_chain():
 
 @pytest.mark.slow
 def test_named_cases_run_end_to_end(band):
-    rows = {row["case"] + " " + row["path"]: row for row in (optim.run_case(c, band) for c in optim.named_cases())}
+    rows = {row["case"] + " " + row["path"]: row
+            for row in (optim.run_case(c, optim.case_null(c, band)) for c in optim.named_cases())}
     assert rows["p9 sign after a slow EMA fixed_batch"]["engine_verdict"] == "consistent"
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["claim_verdict"] == "consistent"
     # pins finding A3 of results/fuzz/REPORT.md: this should fail, and be updated, when A3 is fixed
     assert rows["p11 one step, sgd (d=1) fixed_steps"]["engine_verdict"] == "mismatch"
-    # fixed Lion is derived now: alpha = 0, p16's rule at gamma = 0 (its verdict needs a calibrated fixed-memory null)
-    assert rows["fixed-beta lion fixed_tokens"]["engine"] == str(quadratic.path_exponent(P16_LR(0), "fixed_tokens"))
+    # fixed Lion is derived: alpha = 0, p16's rule at gamma = 0, judged on fixed-memory heavy ball's null
+    for kind in ("fixed_tokens", "fixed_batch"):
+        row = rows[f"fixed-beta lion {kind}"]
+        assert row["engine"] == str(quadratic.path_exponent(P16_LR(0), kind)) and row["engine_verdict"] == "consistent"
+    assert rows["fixed-beta adam hybrid fixed_tokens"]["engine_verdict"] is None      # no heavy-ball null
 
 
 @pytest.mark.slow

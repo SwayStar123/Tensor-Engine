@@ -163,7 +163,10 @@ FAST_STATE_DIFFUSION_LIMIT = Stated(
     "drift eta^2 K E[D_x u T] vanishes (O((B/D)^1/2) for a constant covariance; a sketch, not proved). Pro answer "
     "p15's averaging theorems (Theorem 7, 7.3, Corollaries 7.1, 7.2) prove ODE limits at a fixed force only; p16 "
     "(sections 2-10) proves the nondegenerate limit, at lr ~ ((B/D) (1 - beta))^1/2, for sign and the exact polar "
-    "factor after an EMA on a noisy quadratic only (both unverified).",
+    "factor after an EMA on a noisy quadratic only (both unverified). The rule is that limit's: at finite K a "
+    "nonlinear readout sees its filtered mean-to-noise ratio, about (A / (sigma B^-1/2)) (2 / (1 - beta))^1/2, which "
+    "vanishes only as (B/D)^((1 - a)/2) on a clock (B/D)^a and moves the optimal lr by O(its square) (measured on "
+    "sign: findings 2026-11-06).",
 )
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",
