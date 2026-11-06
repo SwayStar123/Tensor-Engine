@@ -36,7 +36,6 @@ from ..provenance import OWN, Parity, source_mask
 
 DERIVED = "@"         # a source restricted to some of its axes (`Layout.collapsed`)
 CONDITION = 1e-6    # |sum_c w_c| / sum_c |w_c| below which 1 / S amplifies rounding: executed slices (`_weighted`)
-ROUNDOFF = 1e-10    # |particle sum| / its root sum of squares at or below which a CLT sum is roundoff of an exact zero
 
 
 def check_regroups(graph: Graph, base: dict) -> None:
@@ -360,6 +359,7 @@ class Tape:
         self.entries: list[_Entry] = []
         self.recording = True
         self.resolution = resolution or Resolution()    # the null tests of the run's law-of-large-numbers sums (`_split_null`)
+        self.dropped: set[str] = set()      # this pass's sums whose nonzero CLT part was dropped (no ``fluctuations``)
 
     def record(self, out: Node, inputs: list, vjp, exact: bool = False) -> Node:
         if self.recording:
@@ -368,6 +368,7 @@ class Tape:
 
     def clear(self) -> None:
         self.entries = []
+        self.dropped = set()
 
     def backward(self, seeds: list[tuple[Node, Series]]) -> None:
         for node, g in seeds:
@@ -492,9 +493,12 @@ class Tape:
         particle contraction (per output coordinate, `series.bilinear`) is kept at CLT order instead. ``weighted``: fn
         is the weighted sum sum_c w_c v_c with that operand the weights, over its dims the output lacks (none: one
         weight per output entry), broadcast along the rest (`_weighted`)."""
+        terms = self.layout.particles(moment)
         value = series_bilinear(fn, a.value, b.value, shift=shift,
                                 moment=(lambda p: self.layout.sum_of(p, moment)) if moment else None,
-                                fluctuations=self.fluctuations, collapse=lambda p: self.layout.collapsed(p, axes))
+                                fluctuations=self.fluctuations, collapse=lambda p: self.layout.collapsed(p, axes),
+                                nonzero=lambda total, second: self.resolution.nonzero(name, total, second, terms),
+                                dropped=lambda: self.dropped.add(name))
         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
         operands = (a, b)
@@ -590,27 +594,38 @@ class Tape:
                  fluctuations: bool = True) -> None:
         """A sum over the particles of ``summed`` (``array``; ``second`` the sum of the squared terms) as the true sum
         (`Layout.sum_of`). A part odd along a summed growing dim (exactly zero mean in the limit: independent mean-zero
-        programs) is its particle sum at CLT order there (parity ``collapse``, default none), unless it is roundoff of an
-        exact zero (`ROUNDOFF`, ``second`` known); otherwise a law of large numbers, tested against zero
-        (`_split_null`). Fresh Gaussian readouts use the empirical Gram as a Monte Carlo covariance estimate
+        programs) is its particle sum at CLT order there (`_add_clt`); otherwise a law of large numbers, tested against
+        zero (`_split_null`). Fresh Gaussian readouts use the empirical Gram as a Monte Carlo covariance estimate
         (`series.bilinear`)."""
-        coef, power = self.layout.sum_factor(summed)
-        if power == 0:
-            out.add_term(exponent, array, parity, origin, dependencies=dependencies)
-            return
         coef, shift, clt = self.layout.sum_of(parity, summed)
-        if not clt:
-            self._split_null(out, exponent, array, second, coef, power, parity, origin, name,
-                             self.layout.particles(summed), dependencies)
-        elif fluctuations:
-            if second is not None:
-                array = array * (array.abs() > ROUNDOFF * second.sqrt())
-            out.add_term(exponent + shift, array * coef, {} if collapse is None else collapse(parity), Origin.CLT,
-                         dependencies=dependencies)
+        if shift == 0:
+            out.add_term(exponent, array, parity, origin, dependencies=dependencies)
+        elif clt:
+            self._add_clt(out, exponent + shift, array, second, coef, parity, name, self.layout.particles(summed),
+                          dependencies, collapse, fluctuations)
+        else:
+            self._split_null(out, exponent, array, second, coef, self.layout.sum_factor(summed)[1], parity, origin,
+                             name, self.layout.particles(summed), dependencies, collapse, fluctuations)
+
+    def _add_clt(self, out: Series, exponent, array: torch.Tensor, second: torch.Tensor | None, coef: float,
+                 parity: dict, name: str, terms: int, dependencies=Families(), collapse=None,
+                 fluctuations: bool = True) -> None:
+        """A CLT sum's particle sum ``array`` (``second`` the sum of its squared terms), times ``coef``: entries that are
+        roundoff of an exact zero (`Resolution.nonzero`) are zero; without ``fluctuations`` it is dropped (recorded in
+        `dropped`); its parity is ``collapse``'s (default none)."""
+        if second is not None:
+            array = array * self.resolution.nonzero(name, array, second, terms)
+        if not bool(array.any()):
+            return
+        if not fluctuations:
+            self.dropped.add(name)
+            return
+        out.add_term(exponent, array * coef, {} if collapse is None else collapse(parity), Origin.CLT,
+                     dependencies=dependencies)
 
     def _split_null(self, out: Series, exponent, array: torch.Tensor, second: torch.Tensor | None, coef: float,
                     power: int, parity: dict, origin: Origin = Origin.ALGEBRAIC, name: str = "", terms: int = 0,
-                    dependencies=Families()) -> None:
+                    dependencies=Families(), collapse=None, fluctuations: bool = True) -> None:
         """A law-of-large-numbers sum (base * mean, r^power) whose mean parity cannot prove zero, nor an exact fact
         remove (`_weighted`). Its sample mean over the V particles has standard error sqrt(second) (the sum of squares: the
         sum of V terms of zero mean has exactly that spread), so an entry within the threshold z (`nulltest.threshold`)
@@ -620,7 +635,7 @@ class Tape:
         zero-mean sums, their CLT fluctuation (r^(power/2)) kept; the resolution is the stated limitation (`nulltest`: the
         threshold is derived from a family-wise false-alarm rate, the floor reported per tensor ``name`` for sums of
         ``terms`` particles). Entries beyond it are the law of large numbers. ``second`` None: no test (every entry is the
-        LLN)."""
+        LLN). The unresolved entries go through `_add_clt` (``collapse``, ``fluctuations``)."""
         if second is None:
             out.add_term(exponent + sum_power(power, zero_mean=False), array * coef, parity, origin,
                          dependencies=dependencies)
@@ -630,8 +645,8 @@ class Tape:
             out.add_term(exponent + sum_power(power, zero_mean=False), array * resolved * coef, parity, origin,
                          dependencies=dependencies)
         if not bool(resolved.all()):
-            out.add_term(exponent + sum_power(power, zero_mean=True), array * ~resolved * math.sqrt(coef), {},
-                         Origin.CLT, dependencies=dependencies)
+            self._add_clt(out, exponent + sum_power(power, zero_mean=True), array * ~resolved, second * ~resolved,
+                          math.sqrt(coef), parity, name, terms, dependencies, collapse, fluctuations)
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
                name: str = "", linear: int | None = None, radial: tuple | None = None,

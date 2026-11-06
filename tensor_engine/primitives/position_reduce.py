@@ -8,7 +8,7 @@ from ..lipschitz import OpBound, const, no_rule
 from .base import POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
 from ..rulelang import semantics
-from .feature_reduce import reduction_sum
+from .feature_reduce import per_count, reduction_sum
 
 SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
 
@@ -153,13 +153,10 @@ class PositionReduce(Primitive):
         return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
 
     def run(self, op, xs, w, ctx):
-        # its sum times its fused factor (`Context.factor`: the mean's 1 / count scale times any fused constant) over the
-        # mean's count at the base shape
         x, axes = xs[0], op.attrs["reduce_axes"]
-        scale = 1.0
-        if op.attrs["operation"] == "mean":
-            scale = op.attrs["size"].value(ctx.ratios) / math.prod(x.shape[axis] for axis in axes)
-        return x.sum(axes, keepdim=op.attrs["keepdim"]) * ctx.factor(op) * scale
+        count = math.prod(x.shape[axis] for axis in axes)
+        return x.sum(axes, keepdim=op.attrs["keepdim"]) * ctx.factor(op) * per_count(
+            op, op.attrs["size"].value(ctx.ratios), count)
 
     def predict(self, op, xs, ctx):
         raise NotImplementedError(f"{op.output.name}: position reduction moments require position covariance statistics")

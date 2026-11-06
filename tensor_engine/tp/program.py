@@ -49,6 +49,7 @@ from .. import roles
 from ..assumptions import NORM_EPS_DOMINANCE
 from ..param_geometry import param_geometry
 from .. import torch_ops as ops
+from ..assumptions import Stated
 from ..calculus import Transform, with_settings
 from ..exponents import Envelope
 from ..graph import Dim, Graph, Op, Tensor
@@ -65,6 +66,12 @@ from .nulltest import Resolution
 from .tape import Layout, Node, Tape
 from .updates import Hyper, take_unreached
 from ..sde import Undetermined
+
+
+INDEPENDENT_COORDINATES = Stated(
+    "independent summed coordinates",
+    "without fluctuations, an init fluctuation recorded for a zero-limit sum, or carried through a reduction, is an RMS "
+    "estimate reading the summed coordinates as independent and centred (sqrt(n)), not derived from their covariance")
 
 
 def to_scalar(m, ratios: dict) -> Scalar:
@@ -294,7 +301,7 @@ class LimitModel:
         self.ctx = ops.Context(size=self.layout.vsize, base_size=lambda d: self.layout.base[d.name],
                                factor=lambda op: 1.0, init_scale=self._init_coef, multiplier=lambda op: 1.0,
                                base_residuals=self._base_residuals, base_std={}, training=training,
-                               runtime_size=self._runtime_size, ratios=AxisRatios())
+                               runtime_size=self._runtime_size, ratios=self.shape.ratios)
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
         self._symmetry: dict[Op, tuple] = {}
         self.params: dict[str, object] = {}
@@ -599,6 +606,20 @@ class LimitModel:
         """Record something the limit could not determine (`Trace.issues`), once."""
         if message not in self.issues:
             self.issues.append(message)
+
+    def record_fluctuation(self, name: str, fn, a: Series, b: Series, summed, scale: Scalar) -> None:
+        """At init, a moment the tape dropped a nonzero CLT part of (`Tape.dropped`: no fluctuations) records its RMS
+        estimate (`moment_fluctuation`) times ``scale`` in `fluctuations`; a sum read as exactly zero records none."""
+        if not (self.at_init and name in self.tape.dropped):
+            return
+        best = self.moment_fluctuation(fn, a, b, summed)
+        if best is not None:
+            self.read_independent(name)
+            self.fluctuations[name] = (best[0] + scale.exp, best[1] * abs(scale.coef))
+
+    def read_independent(self, name: str) -> None:
+        """Record (`issue`) that ``name``'s init fluctuation rests on `INDEPENDENT_COORDINATES`."""
+        self.issue(f"{name}: {INDEPENDENT_COORDINATES.statement}")
 
     def moment_fluctuation(self, fn, a: Series, b: Series, summed) -> tuple | None:
         """Estimate the CLT-order exponent and RMS coefficient of a zero-limit moment at init.

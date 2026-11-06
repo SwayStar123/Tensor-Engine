@@ -43,6 +43,9 @@ class _Resolution:
     def resolved(self, *args):
         return self.value
 
+    def nonzero(self, name, total, second, terms):
+        return torch.ones_like(total, dtype=torch.bool)
+
 
 def _changed(claim, terms):
     return claim.__class__(**{**claim.__dict__, "terms": terms})

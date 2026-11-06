@@ -540,14 +540,8 @@ class Linear(Primitive):
         return StepRule(backward, gradient=gradient, inherit=True)
 
     def limit(self, op, model, xs, layer, name):
-        out = _product(op, model, xs[0], layer, name)
         f = model.factor(op)
-        if (f.coef, f.exp) != (1.0, 0):
-            out = model.tape.scale(out, f, name)
-            if model.at_init and name in model.fluctuations:     # once: forward runs at every step
-                e, c = model.fluctuations[name]
-                model.fluctuations[name] = (e + f.exp, c * abs(f.coef))
-        return out
+        return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
 
 
 def _selects(op) -> bool:
@@ -555,8 +549,9 @@ def _selects(op) -> bool:
     return is_lookup_input(op.inputs[0])
 
 
-def _product(op, model, x, layer: int, name: str):
-    """W x at factor 1: a Gaussian matrix with its updates (both sides grow), or a moment over the growing side."""
+def _product(op, model, x, layer: int, name: str, factor):
+    """W x at factor 1: a Gaussian matrix with its updates (both sides grow), or a moment over the growing side (its
+    dropped init fluctuation recorded times ``factor``)."""
     p = op.param
     transpose = bool(op.attrs.get("transpose"))
     out_dims, in_dims = (p.in_dims, p.out_dims) if transpose else (p.out_dims, p.in_dims)
@@ -571,10 +566,7 @@ def _product(op, model, x, layer: int, name: str):
     def moment(ww, xx):
         return fn(xx, ww)
     node = model.tape.bilinear(moment, w, x, axes, moment=summed, name=name)
-    if summed and model.at_init and node.value.is_zero:
-        out = model.moment_fluctuation(moment, w.value, x.value, summed)
-        if out is not None:
-            model.fluctuations[node.name] = out
+    model.record_fluctuation(name, moment, w.value, x.value, summed, factor)
     return node
 
 

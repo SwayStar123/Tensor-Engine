@@ -296,11 +296,8 @@ class Contract(Primitive):
         fn = model.fn(op)
         node = model.tape.bilinear(fn, a, b, axes, moment=grows, name=name)
         f = model.factor(op)
-        if grows and model.at_init and node.value.is_zero:
-            best = model.moment_fluctuation(fn, a.value, b.value, grows)
-            if best is not None:
-                model.fluctuations[name] = (best[0] + f.exp, best[1] * abs(f.coef))
-        return model.tape.scale(node, f, name) if (f.coef, f.exp) != (1.0, 0) else node
+        model.record_fluctuation(name, fn, a.value, b.value, grows, f)
+        return model.tape.scale(node, f, name)
 
 
 def _require_independent_rows(op, classes: ScoreClasses | None, queries: int, keys: int) -> None:
