@@ -675,7 +675,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   ≈ −0.1). Detection of a vanishing update: n^−0.5 and faster at 1 − level at 3 seeds (a law term with a = 0);
   slower ones by the lack-of-fit F only: n^−0.3 0.56 at 3 seeds, 0.997 at 10; on llama's real engine arm with lr
   ∝ width^−0.3 the gate fires at 30 seeds, not at 10. The power rule powers the t-test only, so the derived counts
-  (Llama 4) do not power the detection of slow decay. Arms and thresholds unchanged; widths extended to 2048.
+  (Llama 4) do not power the detection of slow decay. CPU checks at 128–2048: Llama passes at its count 4 (every arm); DeepSeek, Engine and μP arms only (SP's unsettled derivation exceeds the 15 GB box) and no module conformance, gets count 5 and every row passes, the stream changes included (μP's keymask_1 / mix_5 changes are not mixed: first-order law). Arms and thresholds unchanged; widths extended to 2048.
 - 2026-11-06, before any stage ran (conformance; user decision: module conformance moves to the calibrated gate):
   `validate.gate` at allowance 0.4 replaces |error| ≤ 0.4 at 3 seeds; a check also fails when underpowered. The gate is
   one family: 0.05, split between the models and then over a run's low-side fits and conformance checks together (the

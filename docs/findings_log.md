@@ -17,8 +17,9 @@ noise): second order alone false-failed correct mixes from slope ≈ −0.1, wor
 exceeds the level outside (equal tie β = 10: 0.047 vs 0.025 at 10 seeds). The truncation's bias on a is unsigned (the
 earlier "toward failing" was wrong, also for unmixed rows' omitted cross terms). Cost: slow decay is caught only by
 the lack-of-fit F (n^−0.3: 0.56 at 3 seeds, 0.997 at 10; llama's real arm with lr ∝ width^−0.3 fires at 30 seeds,
-not 10), while the power rule, which powers only a's t-test, gives llama 4 seeds. Llama passes its CPU check at
-128–2048 (4 seeds; conformance at its derived 15).
+not 10), while the power rule, which powers only a's t-test, gives llama 4 seeds. CPU checks at 128–2048: llama
+passes (4 seeds; conformance at its derived 15, none failing or underpowered); DeepSeek's Engine and μP arms
+(SP out of memory; no conformance) pass at 5 seeds, the stream rows included.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
