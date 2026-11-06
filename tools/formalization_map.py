@@ -158,6 +158,9 @@ ASSUMPTION_DISPOSITIONS = {
     "bounded data entries at " + PREFIX_MARK: ("data assumption, not derivable from the graph: a dense input's "
                                                     "entries are bounded, |x| <= O(1); stated only where an "
                                                     "on-range activation's input premise rests on it"),
+    "prefix-product rows at the first factor's scale": ("approximation, not proved: a fixed-count prefix product's "
+                                                         "later rows read at row 0's scale (exact for Theta(1) "
+                                                         "factors, an upper bound for shrinking ones)"),
     "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
                               "within constant factors of the factors' (no magnitude conspiracy)",
     "post_moment_shared_damping": "conditional modelling assumption: one group eps serves the inner damping and the normaliser (min envelope); executed homogeneity checked",
