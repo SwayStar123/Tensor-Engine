@@ -10,13 +10,13 @@ from .. import primitives, provenance, roles
 from ..exponents import ONE, Affine, Var
 from ..errors import DerivationError
 from ..graph import Graph, Op
-from ..rules import NOISE_CHANNELS
+from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .positivity import READINGS, STRUCTURAL
 
 MATCHES = ("term", "shifted", "coef", "constant")
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
-_INPUT_KINDS = ("F", "T", "Dshared", "Dlocal", "Dprop", "Dprop_grown", "S", "Sprop")
+_INPUT_KINDS = frozenset({"F", "T", "S", "Sprop", *("D" + channel for channel in CHANGE_CHANNELS)})
 _NOISE_KINDS = frozenset("N" + channel for channel in NOISE_CHANNELS)
 
 

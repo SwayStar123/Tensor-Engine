@@ -84,13 +84,12 @@ in `tests/test_generality_audit_<area>.py`.
 - **covers**: traced `q @ k.T * scale`, softcaps, ALiBi-style bias paths.
 - **evidence**: `test_uniform_head_scores_stated_through_a_score_scale`.
 - **files**: `primitives/attend.py`, `base.py`.
-## L-1
-- **narrow**: `act.py:43-45` cites ACT_BACKWARD for 7 activations and ACT_BOUNDED_FORWARD for relu6 / hardswish
-  (`Rules/Gen.lean:469-471`), outside those Lean statements.
-- **replacement**: a claim per activation, or one general lemma; coverage carried as data.
-- **covers**: relu6 / hardswish (MobileNet), gelu_tanh, sin (SIREN).
-- **evidence**: `test_act_claim_covers_every_activation_the_rule_routes_to_it` x2 (BOUNDED_FORWARD, BACKWARD).
-- **files**: `claims/elementwise.py`, `activations.py`, `formal/TensorEngine/Ops*.lean`.
+## L-1b
+- **narrow**: ACT_SOFTPLUS_LIPSCHITZ / ACT_SOFTPLUS_BACKWARD state log(1 + e^x), but torch's softplus is x above its
+  threshold 20 (`Ops.softplus`); no Lean VJP is executed for softplus / sqrt_softplus.
+- **replacement**: state the claims over the executed `Ops.softplus` and add its VJP op.
+- **evidence**: the strict xfails `_SOFTPLUS_THRESHOLD` in `tests/test_claims_elementwise.py`.
+- **files**: `claims/elementwise.py`, `formal/TensorEngine/Ops/Gates.lean`.
 ## Q-4 / P-1
 - **narrow**: SCALE invariance is declared by hand (`base.py:784`; only norm / route do), not derived from `rescaling`
   (`linear.py:265`, `gain.py:72`, `act.py:141`, `expand.py:77`, `feature_reduce.py:129`). Zero-gradient parameters keep
@@ -344,23 +343,8 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: one attribution shared by `rule_keys` and `nondegeneracy._claim_refs`; M rows read through their
   pieces.
 - **evidence**: `test_every_witness_row_reads_an_attains_role`.
-- **files**: `nondegeneracy.py`, `claims/attainment.py`, `tests/test_claims_positivity.py`.
-## L-6
-- **narrow**: stale "20" sweep-cap prose at `ExamplesMore.lean:160` and `rulecheck_differential_shared.py:1420`.
-- **replacement**: correct both texts.
-- **files**: those two.
-## L-7
-- **narrow**: claim prose drift: ACT_SIGMOID_FORWARD "ENGINE DISCREPANCY" (`elementwise.py:113`), 7 dead `used_by`
-  references (resolver scan over 949 claims).
-- **replacement**: drop hand `used_by` where a generated reader exists; a test that dotted references resolve.
-- **evidence**: resolver scan.
-- **files**: `claims/elementwise.py`, `norm.py`, `tests/test_claims.py`.
-## L-8
-- **narrow**: "Read by" lines come from a hand tuple (`claim_readers.py:50-56`); `lipschitz_composition` prints no
-  reader.
-- **replacement**: `readers()` scans all modules (the formalization-map scan).
-- **evidence**: scan comparison (4 claims differ).
-- **files**: `claim_readers.py`, `tools/formalization_map.py`.
+- **files**: `nondegeneracy.py`, `claims/attainment.py` (and `forward_upper_only`, the solver's reader),
+  `tests/test_claims_positivity.py`.
 ## F-10
 - **narrow**: `h + buffer` (growing table) is accepted (`add_loaded_table`, `sampling_drift`), `h * buffer` is refused
   (`multiply`, ~`:5290`); an assumption call, the refusal is loud.

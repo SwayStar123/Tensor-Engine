@@ -215,7 +215,8 @@ ACT_RELU6_LOWER = Claim(
                "relu6 saturates (E[relu6^2] <= 36), which the requirement excludes."),
     terms=ACT_BOUNDED_FORWARD.terms,
     constants=(("lower_coef", F(23, 48)), ("upper_coef", F(1, 2)), ("quartic_coef", F(1, 48))),
-    lean_identity="""(∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
+    lean_identity="""
+(∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
     l * {k_upper_coef} * v ≤ ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * {k_quartic_coef} * (v : ℝ) ^ 2) ∧
   ∀ (v : NNReal), ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 v) ≤ {k_upper_coef} * v
 """,
@@ -264,8 +265,8 @@ ACT_SIN_LOWER = Claim(
                "(sin^2 = (1 - cos 2z)/2 and E cos 2z = Re E e^(2iz) = e^(-2v), the Gaussian characteristic "
                "function). Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's "
                "BOUNDED_INPUT requirement), (1 - e^(-2v))/2 >= (1 - e^(-v))/2 >= (v - v^2/2)/2 >= v/4 and "
-               "1 - e^(-2v) <= 2v, so v/4 <= E[sin(z)^2] <= v: the rule's [x] is attained with constant 1/4. For x > 0 E[sin^2] -> 1/2 "
-               "(saturation), which the requirement excludes."),
+               "1 - e^(-2v) <= 2v, so v/4 <= E[sin(z)^2] <= v: the rule's [x] is attained with constant 1/4. For "
+               "x > 0 E[sin^2] -> 1/2 (saturation), which the requirement excludes."),
     terms=ACT_BOUNDED_FORWARD.terms,
     constants=(("lower_coef", F(1, 4)),),
     lean_identity="""

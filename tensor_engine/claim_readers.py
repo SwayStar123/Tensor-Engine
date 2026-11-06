@@ -144,8 +144,9 @@ def resolves(dotted: str) -> bool:
     homes += [(module, parts[len(module.split(".")):]) for module in _modules()
               if parts[:len(module.split("."))] == module.split(".")]
     found = any(_attributes(importlib.import_module("tensor_engine." + module), rest) for module, rest in homes)
+    # a nested class (defined in a function or class body) is no module attribute: only its source members count
     return found or any(parts[1] in members or _attributes(getattr(importlib.import_module("tensor_engine." + module),
-                                                                   parts[0]), parts[1:2])
+                                                                   parts[0], None), parts[1:2])
                         for module, members in _classes().get(parts[0], []) if len(parts) > 1)
 
 

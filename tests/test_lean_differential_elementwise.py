@@ -162,11 +162,12 @@ def test_edge_activations_backward(lean):
 
 
 def test_gate_activations_forward(lean):
-    """hardswish, sin, softplus, sqrt_softplus, bounded_decay (`actOp`'s ops), forward, on the generic inputs and
-    around softplus' threshold 20 (above it torch returns x, which differs from log(1 + e^x) by ~e^-20, far above the
-    tolerance) and bounded_decay's float32 cap (reached for a very negative input)."""
+    """softplus, sqrt_softplus forward on the generic inputs and around softplus' threshold 20 (above it torch returns
+    x, which differs from log(1 + e^x) by ~e^-20, far above the tolerance), and bounded_decay at its float32 cap
+    (reached for a very negative input); hardswish, sin and bounded_decay's generic forward are in
+    `test_edge_activations_backward`."""
     gen = torch.Generator().manual_seed(47)
-    fns = ["hardswish", "sin", "softplus", "sqrt_softplus", "bounded_decay"]
+    fns = ["softplus", "sqrt_softplus"]
     threshold = torch.tensor([19.0, 20.0, math.nextafter(20.0, math.inf), 20.5, 25.0], dtype=torch.float64)
     xs = [*_inputs(gen), threshold]
     cases = [["act", fn, str(x.numel()), *floats(x)] for fn in fns for x in xs]

@@ -470,5 +470,7 @@ def test_the_used_by_resolver_tells_live_code_dead_code_prose_and_lean_names_apa
     assert resolves("route.refresh_routed_support") and resolves("primitives.route")      # a module by its basename
     assert resolves("Norm.predict") and resolves("TrainingScale.weak_force")              # a class found in any module
     assert resolves("GrownMatrix.gauss") and not resolves("GrownMatrix.gone")             # instance attributes count
+    # a class nested in a function body is no module attribute: its source members only, never an AttributeError
+    assert resolves("ModuleTracer.is_leaf_module") and not resolves("ModuleTracer.gone")
     assert not resolves("sde.regime") and not resolves("rules._residual_delta") and not resolves("Norm.gone")
     assert is_lean_name("Ops.sigmoid") and not is_lean_name("sde.regime") and not is_lean_name("Norm.gone")

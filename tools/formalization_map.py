@@ -47,6 +47,7 @@ from __future__ import annotations
 import argparse
 import ast
 import importlib
+import inspect
 import json
 import os
 import pkgutil
@@ -1101,8 +1102,10 @@ def rule_gaps() -> dict[str, str]:
     labels = {label for found in claim_readers.readers().values() for label in found}
 
     def reads(prefix: str, cls: type, module_level: bool) -> bool:
+        """A label inside ``cls``, or (``module_level``) a function of its module (not another class of it)."""
+        module = sys.modules[cls.__module__]
         return any(label.startswith(f"{prefix}.{cls.__name__}.") or module_level and label.rpartition(".")[0] == prefix
-                   for label in labels)
+                   and inspect.isfunction(getattr(module, label.rpartition(".")[2], None)) for label in labels)
 
     out = {}
     for kind, primitive in sorted(PRIMITIVES.items()):

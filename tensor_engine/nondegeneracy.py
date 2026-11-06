@@ -51,7 +51,7 @@ from .onset import Onset, onset, zero_at_init
 PENALTY = {"stability": 1, "init": 1, "update": 2, "requirement": 3, "local": 10, "prop": 10, "noise": 10,
            "definition": 10, "grown": 20, "stream": 50, "desideratum": 100}
 
-_CHANGE_KINDS = frozenset({"Dshared", "Dlocal", "Dprop", "Dprop_grown", "S"})
+_CHANGE_KINDS = frozenset({"S", *("D" + channel for channel in rules.CHANGE_CHANNELS)})
 _TERM = re.compile(r"^term of (\w+)\[(.*)\]$")
 _STREAM = re.compile(r"^(init-map|grown-map) change of stream (.*)$")
 _STABLE = re.compile(r"^(?:stream (.+?)(?:'s (?:init-map|grown-map) change)? is O\(1\) per step"
@@ -385,7 +385,8 @@ def _pseudo_source(term: Affine, symbols: tuple) -> tuple[ClaimRef, ...]:
     """A term no claim produced: a rule passing one input's exponent (or a parameter's own update) through unchanged:
     `claims.positivity.ATTAINS`'s "passthrough". ``symbols``: the term's roles (`attainment.symbols`); a variable that
     is none of the op's inputs or parameter scales ("?<var>") is no passthrough."""
-    if term.const != ONE or len(term.coeffs) != 1 or term.coeffs[0][1] != 1 or not symbols or symbols[0][0].startswith("?"):
+    if (term.const != ONE or len(term.coeffs) != 1 or term.coeffs[0][1] != 1 or not symbols
+            or symbols[0][0].startswith("?")):
         return ()
     return (ClaimRef("passthrough", 0, "term"),)
 

@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Attainment no longer borrows other roles' rows: relu6 / hardswish / hardsigmoid networks derive
+
+`attainment` used to fall back to every ATTAINS row of a claim term when none matched the row's role. With the
+fallback removed (GA2 L-2) and the new lower-moment claims (L-3): (a) a pre-norm transformer with relu6, hardswish or
+hardsigmoid used to raise `DerivationError: … has 0 matching positivity classifications` (no ATTAINS row for those
+activations) and now derives (exponents as for gelu); (b) gelu_tanh before a norm no longer states `attained divisors`:
+ACT_GELU_TANH_LOWER proves it (exponents unchanged); (c) in nondegeneracy reports, rows that were "attained" or
+"upper_only" only through a borrowed entry are now uncited and flagged (L-2b open: about 1,300 rows over the
+positivity graphs, mostly inner claims passed into an outer one), and a trained-scale row T[x] is a definition.
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never

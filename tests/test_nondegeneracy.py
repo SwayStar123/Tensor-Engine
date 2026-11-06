@@ -6,7 +6,7 @@ import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, primitives, rules, solve
 from tensor_engine import nondegeneracy as nd
-from tensor_engine.activations import at_zero
+from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
 from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
 from tensor_engine.onset import DegenerateInit
@@ -519,9 +519,10 @@ def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(rando
     assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))
 
 
-def test_trained_scale_rows_are_definitions_and_noise_rows_are_cited():
+def test_trained_scale_rows_are_definitions_and_noise_rows_read_their_inputs():
     """A row bounding a tensor's trained scale T (the max of its own init and change scales) is a definition, never an
-    attainment row borrowing a passthrough entry; noise rows read their inputs' trained scale and noise as x / dx."""
+    attainment row borrowing a passthrough entry; noise rows read their inputs' trained scale and noise as x / dx (their
+    roles; a role ATTAINS lacks leaves the row uncited, GA2-L-2b)."""
     _, sets = nd.witnesses(lambda: derive_for(dropout_attention(), ADAM, init_independent_of=("depth",)))
     rows = [r for s in sets for r in s.rows]
     trained = [r for r in rows if r.why.startswith("term of T[")]
@@ -544,3 +545,32 @@ def test_an_uncited_row_is_flagged():
     report = nd.ParamReport("W", "param", None, None, None, {"mu[W] @ width": [nd.WitnessRow(row, Fraction(1),
                                                                                            "uncited", [], None)]})
     assert report.flags == ["term of Dshared[x]: uncited"]
+
+
+def _normed_activation_block(fn: str) -> Graph:
+    """Two pre-norm residual blocks whose activation's output a norm reads (its divisor needs the act's lower bound)."""
+    g = Graph()
+    vocab, d, d_ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("d_ff", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    for l in range(2):
+        u = g.act(g.linear(g.norm(h, f"ln{l}"), d_ff, f"W_up{l}"), fn, name=f"act{l}")
+        h = g.add(h, g.linear(g.norm(u, f"pn{l}"), d, f"W_down{l}"), f"res{l}")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+_BOUNDED_CLAIMS = ("ACT_BOUNDED_FORWARD", "ACT_HARDSIGMOID_FORWARD")
+
+
+@pytest.mark.parametrize("fn", sorted(fn for fn, a in ACTIVATIONS.items() if a.forward_claim in _BOUNDED_CLAIMS))
+def test_a_normed_activation_derives_and_its_init_rows_read_its_own_lower_claim(fn):
+    """Each activation the act rule routes to a bounded forward claim derives under a reading norm (relu6, hardswish,
+    hardsigmoid raised "0 matching positivity classifications" while ATTAINS had no row for them), and its init rows
+    are attained by its own ATTAINS entry."""
+    claim = ACTIVATIONS[fn].forward_claim.lower()
+    table = attainment.attains_table()
+    (own,) = [detail for key, (how, detail) in table.items()
+              if key[:4] == ("act", "forward", claim, 0) and key[4].startswith(f"{fn}: ") and how == "lower"]
+    _, sets = nd.witnesses(lambda: derive_for(_normed_activation_block(fn), ADAM))
+    rows = [r for s in sets for r in s.rows if r.op_kind == "act" and r.init and r.why.startswith("term of ")]
+    assert rows and all(nd.row_status(r, table) == ("attained", [own]) for r in rows)
