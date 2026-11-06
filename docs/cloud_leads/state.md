@@ -18,6 +18,8 @@ Orchestration only: open PRs, running and queued tasks, pending user decisions. 
 - 84 (`cl-paired-verdicts`): paired, calibrated release verdicts in place of `within_seed_noise`'s range rule.
 - 85 (local, `cl-moon-*`): moonshots lead 2 on p18 / p20–p22. 86 (`cl-route-flips`): p22 in the MoE rules.
   87 (`cl-mhc-depth`): p21 in the hyper-residual rules.
+- 93 (`cl-duration-gamma`): P1.7, p23's cap-vs-spectrum test. p23 (edge of stability) → task 85 when it next
+  reports (Theorem 7, the uniform-risk transfer certificate).
 - gpt-6-pro p20–p22 answered (`origin/pro-answers`): readouts need a two-level certificate (p20); the
   executed mHC leaks mass, and b = 0 gives one-block consensus (p21); top-k flips scale as √p (p22).
 - gpt-6-pro p16–p19 answered (`origin/pro-answers`), all unverified until formalised:
