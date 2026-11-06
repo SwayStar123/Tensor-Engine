@@ -112,12 +112,36 @@ rejected.
 | heavy ball, a = 1/2 | 128, 16 | −1.030 [−1.094, −0.966] (−1) | +1.517 [1.451, 1.583] (1.5) | fixed, slow |
 | Lion β1 = 0.5, β2 slow | 128, 16 | −0.545 [−0.624, −0.467] (−0.5) | +0.559 [0.467, 0.650] (0.5) | slow |
 | sign, a = 1/4 / 3/4 | 512, 16 | −0.597 / −0.901 (−0.625 / −0.875) | +0.671 / +0.950 (0.625 / 0.875) | slow / fixed only |
-| sign, a = 1/2 | 512, 64 | −0.773 [−0.801, −0.746] | +0.812 [0.775, 0.850], **mismatch** (band 0.023) | fixed, slow |
 
-The K0 = 512 sign excess exceeds heavy ball's closed-form finite-size deviation there (≤ 0.023), which Adam, heavy ball
-and Lion stay within; the zero-initialised EMA's boundary layer (a fraction K^(a−1) of the run, [p15 Lemma 3]) would
-shrink like K^-1/2. Open (the K0 = 2048 run exceeded its time box). Fixed Lion and Muon (μ = 0.5) measured (B/D)^1/2
-under an uncalibrated null (`results/fuzz/REPORT.md` A10, "Scope of the null"). Exact-polar Muon is not measured.
+**Sign's finite-K excess (a = 1/2).** B cancels exactly (p16 §2): the run depends only on K, h = 1 − β and
+H~ = H√D/σ, and both paths move only K (the B path at K0 spans K0/4..K0 at H~ = ratio·√K0; checked: B at K0 = 512
++0.790 [0.763, 0.817] against −(K at K0 = 128, ratio 0.2) +0.795 [0.769, 0.821]). The rule is the λ = hK → ∞ limit;
+at finite λ the EMA's mean-to-noise ratio θ = H~((2 − h)/λ)^1/2 (0.5–0.9 at K0 = 512) saturates the readout,
+E sign = 2Φ(θX) − 1. `experiments/fuzz/sign_sde.py` keeps that drift in p16's SDE (9.3) and predicts each slope
+(`optim sign-sde --steps K0 --ratio r`, no fitted input); it drops the EMA's lag and zero-start layer (O(1/λ)).
+Measured (`optim grades --steps K0 --seeds 64 --ratio r [--warm] --case ", sign"`; SDE prediction in brackets after):
+
+| K0, ratio (λ along K / B) | along K | along B |
+|---|---|---|
+| 128, 0.05 (11–23 / 6–11) | −0.752 [−0.817, −0.688] (−0.750) | +0.804 [0.727, 0.881] (0.748) |
+| 128, 0.1 | −0.773 [−0.814, −0.733] (−0.751) | +0.794 [0.750, 0.837] (0.747) |
+| 128, 0.2 / warm | −0.795 [−0.821, −0.769] / −0.787 (−0.785) | +0.853 [0.826, 0.880] / +0.809 [0.761, 0.857] (0.777) |
+| 128, 0.4 | −0.842 [−0.864, −0.820] (−0.860) | +0.893 [0.873, 0.914] (0.811) |
+| 512, 0.1 / warm (23–45 / 11–23) | −0.773 [−0.801, −0.746] / −0.767 (−0.773) | +0.790 [0.763, 0.817] / +0.784 (0.785) |
+| 2048, 0.05 (45–90 / 23–45) | −0.765 [−0.795, −0.735] (−0.762) | +0.763 [0.735, 0.791] (0.773) |
+
+Every λ ≥ 11 slope is within its CI of the SDE; the excess falls toward −3/4 at fixed H~ = 2.26 (K: −0.795, −0.773,
+−0.765). At λ = 6–11 (K0 = 128 along B) the zero-start layer adds up to +0.08; warming the EMA at the start point
+(`--warm`: 10 memories at lr 0 through the shipped step) removes most of it. So the rule stands; heavy ball's band
+(0.025 at K0 = 128, 0.011 at 512, 0.0096 at 2048) does not cover a nonlinear readout's saturation, which
+`FAST_STATE_DIFFUSION_LIMIT` now states.
+
+**Fixed memory (β = 0.5, K0 = 128, 64 seeds; `optim cases --case fixed-beta --seeds 64`).** Each named case is judged
+on heavy ball's closed-form null in its own memory class (`case_null`; fixed: band 0.0066, SD inflation re-selected
+there 1.55, `optim calibrate --memory fixed`; hybrid: none). K / B: Adam −0.508 [−0.547, −0.468] / +0.506 [0.462, 0.549]; Lion −0.509 [−0.546, −0.473]
+/ +0.514 [0.471, 0.557]; exact-polar Muon −0.482 [−0.531, −0.434] / +0.520 [0.467, 0.572], all consistent with
+(B/D)^1/2; quintic Muon (Undetermined) −0.478 / +0.549. A10's K^−0.56..−0.57 was 16-seed noise (CI ±0.10); the SDE
+predicts no excess here (λ = K/2 ≥ 16, θ ≤ 0.35: Lion −0.499 / +0.496).
 
 **Shipped (task 79).** `sde.schedule` at the weak force (A = σ D^-1/2 with the per-step noise dominant): the law
 above for every class. v is read off the executed filter at symbolic betas (`symbolic_betas`): every weight and tail
@@ -147,7 +171,6 @@ drift-only rule; neither is the joint law, so the earlier per-class rules stand 
 - SOAP's degenerate eigenbasis: stated (`DEGENERATE_EIGENBASIS`), not derived.
 - A Lean op and differential check for the SVD polar factor.
 - The exact polar has no certified capture and no first-step coefficient certificate.
-- The sign excess at a = 1/2, K0 = 512 (+0.06 along B against a 0.023 band): unexplained.
 - Typed claims (exact / bounded / conditional / UNKNOWN).
 - Linear vs clock-kept rendering: linear keeps heavy ball's absorbed gain but leaves (0, 1) at large f; the power form
   never leaves it but drifts the gain.

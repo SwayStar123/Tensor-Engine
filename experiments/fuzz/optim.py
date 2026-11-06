@@ -274,6 +274,8 @@ def main(argv=None) -> None:
             command.add_argument("--seeds", type=int, help="every selected case's seeds (default: its own)")
         if name in ("calibrate", "held-out"):
             command.add_argument("--repeats", type=int, default=12 if name == "calibrate" else 3)
+        if name == "calibrate":
+            command.add_argument("--memory", choices=("slow", "fixed"), default="slow", help="heavy ball's class")
     args = parser.parse_args(argv)
     sgd, band = OPTIMIZERS["sgd"], _band()
     if args.command == "fuzz":
@@ -295,7 +297,11 @@ def main(argv=None) -> None:
     elif args.command == "power":
         _write(args.out, "power", power_curve(sgd, band))
     elif args.command == "calibrate":
-        _write(args.out, "calibrate", {"band": band.by_steps, "inflation": select_inflation(sgd, band, args.repeats)})
+        memory = MemoryClass(args.memory)
+        null = _class_band(memory)
+        chain = Chain(Identity(memory_class=memory), f"heavy_ball_{memory.value}")
+        _write(args.out, f"calibrate_{memory.value}",
+               {"band": null.by_steps, "inflation": select_inflation(chain, null, args.repeats)})
     else:
         _write(args.out, "held_out", held_out_rates(sgd, band, args.repeats))
 
