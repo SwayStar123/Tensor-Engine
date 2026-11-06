@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 from scipy import stats
 
-from .coord import PILOT_SEEDS, POWER, fit_level, on_gpu
+from .coord import PILOT_SEEDS, POWER, TOLERANCE, fit_level, on_gpu
 
 
 def power(a, spread, seeds, level):
@@ -54,6 +54,24 @@ def seed_count(rows):
     return seeds, effects
 
 
+def conformance_count(record):
+    """(the seed count of the pilot's module_conformance ``record`` (`coord.conformance_record`): the most seeds the
+    power rule asks of any check, each with its pilot slope and spread; None, with the reasons, where the pilot cannot
+    support one: a measurement error or a check without a finite standard error). A check outside its band in the pilot
+    fails at any count (recorded ``fails_regardless``), so it asks for none."""
+    checks = record["checks"]
+    if record["error"] is not None:
+        return None, [f"module_conformance: {record['error']}"]
+    reasons = [f"module_conformance {c['quantity']} {c['name']}: standard error {c['se']}"
+               for c in checks if not math.isfinite(c["se"])]
+    if reasons:
+        return None, reasons
+    # A powered check asks for the pilot's own seeds, not fewer (its se is measured there, not extrapolated down);
+    # a model without checks has nothing to power: the two seeds a standard error needs.
+    needed = [c["seeds_needed"] or c["seeds"] for c in checks if c["failure"] is None]
+    return max(needed, default=2), [{**c, "fails_regardless": c["failure"] is not None} for c in checks]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("pilot", type=Path, help="a coord.py --pilot JSON")
@@ -67,9 +85,14 @@ def main():
         seeds, effects = None, [f"gated rows missing from the pilot: {pilot['missing']}; gated {pilot['gated']}"]
     else:
         seeds, effects = seed_count(pilot["criteria"])
+    conformance, checks = None, []      # None: no count, or the pilot skipped module_conformance
+    if seeds is not None and pilot["conformance"] is not None:
+        conformance, checks = conformance_count(pilot["conformance"])
+        if conformance is None:
+            seeds, effects = None, checks
     count = {"arch": pilot["arch"], "widths": pilot["widths"], "steps": pilot["steps"], "pilot": str(args.pilot),
-             "device": pilot.get("device"), "seeds": seeds,
-             **({"reasons": effects} if seeds is None else {"effects": effects})}
+             "device": pilot.get("device"), "seeds": seeds, "conformance_seeds": conformance,
+             **({"reasons": effects} if seeds is None else {"effects": effects, "conformance": checks})}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(count, indent=2) + "\n")
     if seeds is None:
@@ -84,6 +107,15 @@ def main():
               f"(a/spread {e['a'] / e['spread']:.2f}): power {e['power']:.3f} at {seeds} seeds, {below} at "
               f"{seeds - 1}" + ("; FAILS in the pilot at any seed count (slope check or lack-of-fit F)"
                                 if e["fails_regardless"] else ""))
+    if conformance is None:
+        print(f"{pilot['arch']}: the pilot skipped module_conformance: no conformance seed count")
+    else:
+        print(f"{pilot['arch']}: module_conformance seed count {conformance} (every powered check's k se <= "
+              f"{TOLERANCE} at level {pilot['conformance']['level']:.2g}), {len(checks)} checks; the most demanding:")
+        for c in sorted(checks, key=lambda c: (c["failure"] is None, -(c["seeds_needed"] or 0), -c["se"]))[:5]:
+            print(f"  {c['quantity']:7s} {c['name']:24s} measured {c['measured']:+.2f} engine {c['engine']:+.2f} "
+                  f"se {c['se']:.3f}, needs {c['seeds_needed'] or c['seeds']} seeds"
+                  + (f"; FAILS in the pilot at any seed count: {c['failure']}" if c["failure"] else ""))
     gpu = count["device"] is not None and on_gpu(count["device"])
     print(f"{pilot['arch']}: seed count {seeds} at widths {pilot['widths']}, {pilot['steps']} steps"
           + ("" if gpu else f" (pilot on {count['device']}: a CPU check count, refused for the gate)"))
