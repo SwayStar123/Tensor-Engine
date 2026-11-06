@@ -549,6 +549,8 @@ def test_traced_convolution_bounds_hold(name):
 # ----- which ops have no finite rule, and which variants of each rule are checked ----------------------------------------
 
 # the ops whose own rule is unbounded at their executed operands, by corpus model: the reasons they give
+SCAN_UNBOUNDED = ("no bound derived: its constant is a power of its axis's extent, which the certificate's context does "
+                  "not carry")
 UNBOUNDED = {
     "conformance:route": {"route routed: no finite bound: the top-k selection jumps where the biased scores tie"},
     "conformance:feature_softmax": {"route routed: no finite bound: the top-k selection jumps where the biased scores "
@@ -556,6 +558,8 @@ UNBOUNDED = {
     "conformance:keymask": {"keymask far: no finite bound: the top-k selection jumps where the selector's scores tie"},
     "position_reductions": {"position_reduce total: no bound derived: a sum's constant is its reduced position count, "
                             "which the certificate's context does not carry"},
+    "conformance:scan": {f"scan {name}: {SCAN_UNBOUNDED}"
+                         for name in ("cumsum_positions", "cumprod_positions", "cumsum_state")},
     "moe_normalized_every_member": {"route routed: no finite bound: s / sum(s) is unbounded where the scores sum to 0"},
     "traced_batch_norm": {"norm bn.weight: no bound derived: its statistic sums over batch or position entries, coupling "
                           "the slots, whose count is not in the shape"},
@@ -632,7 +636,8 @@ VARIANTS = {
     "spatial_pool": (lambda op, ctx: op.attrs["spatial_pool"]["kind"]
                      + ("+divisor_override" if op.attrs["spatial_pool"].get("divisor_override") else ""),
                      {"max", "avg", "adaptive_max", "adaptive_avg", "avg+divisor_override"}),
-    "spatial_transform": (lambda op, ctx: op.attrs["transform"][0], {"pad", "interpolate"}),
+    "scan": (lambda op, ctx: op.attrs["fn"], set()),
+    "spatial_transform": (lambda op, ctx: op.attrs["transform"][0], {"pad", "interpolate", "roll"}),
     "unfold": (lambda op, ctx: op.attrs["unfold"]["kind"], {"spatial", "tensor"}),
 }
 

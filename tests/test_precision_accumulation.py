@@ -646,6 +646,16 @@ N = Mono.of(experts=1, granularity=1)
 # N: the experts (experts x granularity).
 TR, STRUCTURAL = (TRAINED_GAIN_READING,), ()
 NORMALISED = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
+
+
+def prefix_graph():
+    """A prefix sum over the growing positions of a freely scaled input (no parameter may precede or follow it)."""
+    g = Graph(seq=T, positions=T)
+    x = g.scale(g.input("x", g.dim("out"), encoding="dense"), None, "pre")
+    g.loss(g.norm(g.scan(x, "prefix", "sum", 1, T), "normalized", gain=False))
+    return g
+
+
 HAND = {
     "mix": ("mix", mixed, "mix", "training", [
         ("forward", W, W, (ORTHOGONAL_TERMS,) + TR), ("weights gradient", ONE, ONE, TR),
@@ -691,6 +701,10 @@ HAND = {
         ("weight gradient", B + L, (B + L) / 2, STRUCTURAL)]),
     "depth_push": ("depth_push", attnres_graph, "push", "training", [("stack gradient", L, L, TR)]),
     "depth_push-init": ("depth_push", attnres_graph, "push", "init", [("stack gradient", L, L / 2, STRUCTURAL)]),
+    "scan": ("scan", prefix_graph, "prefix", "training", [
+        ("prefix sum", T, T / 2, (INDEPENDENT_POSITIONS,)), ("prefix gradient", T, T, TR)]),
+    "scan-init": ("scan", prefix_graph, "prefix", "init", [
+        ("prefix sum", T, T / 2, (INDEPENDENT_POSITIONS,)), ("prefix gradient", T, T / 2, STRUCTURAL)]),
     "normalised residual": ("residual", lambda: normalised(), "res", "training", [
         ("depth", L, L, NORMALISED), ("mean square", W, W, STRUCTURAL), ("depth gradient", L, L, NORMALISED),
         ("radial gradient", W, W, TR),
@@ -739,6 +753,9 @@ def test_declared_sums_by_hand(case):
       training, K / 2 at init); the query's gradient over B uses x L sources: all independent at init ((B L)^(1/2)),
       aligned within a use in training (B^(1/2) L).
     * depth_push: an entry's gradient sums the reads of the L later blocks (K in training, K / 2 at init).
+    * scan (a prefix sum over T growing positions): its last row sums T positions, independent at init (stated, as
+      position_reduce's: the trained output over the trained input gives K / 2, the input never changing); backward an
+      entry's gradient sums the later rows' (K in training, K / 2 at init).
     * normalised residual: c = factor x step = L^-1 (derived, alpha = 1) or L^(-1/2) (imposed); with writes
       uncorrelated with the stream, |(1 - c) x + c b| = 1 - c + O(c^2), so renormalising forgets the past at rate c^2:
       memory min(L, 1/c^2) = L in both; each write c (b - x), b and x of unit scale, adds to a stream 1/c times its

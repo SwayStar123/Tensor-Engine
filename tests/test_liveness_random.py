@@ -379,7 +379,7 @@ def spatial_pooling(net: Net):
 
 
 def spatial_transform(net: Net):
-    """Nearest-neighbour upsampling, then a crop / pad with a constant."""
+    """Nearest-neighbour upsampling, then a crop / pad with a constant, then a cyclic roll."""
     x = net.pick(lambda p: p.n % 2 == 0 and p.n >= 2)
     g, (h, w) = net.g, (2, x.n // 2)
     scale = net.rng.choice(((1, 2), (2, 1), (2, 2)))
@@ -390,6 +390,8 @@ def spatial_transform(net: Net):
     out = g.spatial_transform(up, net.fresh("crop_pad"), ("pad", (left, right, top, bottom), 0.25),
                               input_shape=("batch", net.d, h, w), input_sizes=(BATCH, D, h, w))
     h, w = h + top + bottom, w + left + right
+    out = g.spatial_transform(out, net.fresh("roll"), ("roll", (1, -1), (2, 3)), input_shape=("batch", net.d, h, w),
+                              input_sizes=(BATCH, D, h, w))
     return Pos(tokens(net, out, (h, w)), h * w)
 
 
@@ -404,10 +406,18 @@ def unfolding(net: Net):
     return Pos(net.linear(positions, net.d), x.n // 2 - 1)
 
 
+def scan(net: Net):
+    """A prefix sum, or a prefix product of a sigmoid's bounded factors, along the positions."""
+    x = net.pick()
+    if net.rng.random() < 0.5:
+        return Pos(net.g.scan(x.t, net.fresh("cumsum"), "sum", 1, Mono()), x.n)
+    return Pos(net.g.scan(net.act(x.t, "sigmoid"), net.fresh("cumprod"), "prod", 1, Mono()), x.n)
+
+
 BLOCKS = [linear, activation, normalise, affine, blocked, rotary, combine, mixture, reduction, feature_pieces,
           hyper_stream, residual_stream, depth_stack, position_slice, position_concat, pooling, position_reduction,
           short_convolution, attention, window_attention, blocks_attention, topk_attention, delta_rule, experts,
-          spatial_pooling, spatial_transform, unfolding]
+          spatial_pooling, spatial_transform, unfolding, scan]
 
 
 def random_graph(seed: int):

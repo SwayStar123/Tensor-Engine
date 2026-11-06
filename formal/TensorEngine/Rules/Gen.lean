@@ -440,6 +440,10 @@ def routeDScores : Expr :=
 def routeDValues : Expr :=
   (.claim Claims.ROUTE_BACKWARD_VALUES (.cons "scale" (.var .factor) (.cons "weight" routeWeight (.cons "g" (.var .grad) (.cons "top" routeTop (.cons "over" (.var .inputSize) .nil))))) false)
 
+/-- `primitives.scan.SIZE` -/
+def scanSize : Expr :=
+  (.need (.attr .size) "attrs[size]")
+
 /-- `primitives.shortconv.FORWARD` -/
 def shortconvForward : Expr :=
   (.ite (.not (.absent (.var .sigma))) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .sigma) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 1 none) (.term (.claim Claims.SHORTCONV_WINDOW (.cons "sigma" (.var .grown) (.cons "taps" (.var .kernelSize) (.cons "x" (.input 0) .nil))) false) 0 none))
@@ -681,6 +685,13 @@ def sinkSoftmaxWeight : Expr :=
   backward := .inputs [(.claim Claims.GAIN_BACKWARD (.cons "g" (.var .grad) (.cons "sigma" (.var .factor) .nil)) false)]
   paramActivation := none
 
+/-- `scan` -/
+@[simp] def scan : RuleSet where
+  forward := (.seq (.ite (.strIn (.var .fn) ["prod"]) (.regime (.input 0) .unit true) .none) (.case (.var .fn) (.cons ["sum"] (.sum (.input 0) (.sumGains scanSize (.lit "independent"))) (.cons ["prod"] (.input 0) .nil))))
+  delta := (.ite (.absent (.change 0)) .none (.case (.var .fn) (.cons ["sum"] (.sum (.change 0) (.sumGains scanSize (.lit "aligned"))) (.cons ["prod"] (.seq (.require (.change 0) .unit) (.change 0)) .nil))))
+  backward := .inputs [(.case (.var .fn) (.cons ["sum"] (.sum (.var .grad) (.sumGains scanSize (.var .gradientCoherence))) (.cons ["prod"] (.var .grad) .nil)))]
+  paramActivation := none
+
 /-- `shortconv` -/
 @[simp] def shortconv : RuleSet where
   forward := shortconvForward
@@ -759,8 +770,8 @@ def sinkSoftmaxWeight : Expr :=
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
    keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
    ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("score_bias", bias), ("shortconv", shortconv), ("sink_softmax",
-   sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
+   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", bias), ("shortconv", shortconv),
+   ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
    ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("unfold",
    unfold), ("zero", zero)]
 
@@ -774,8 +785,8 @@ def sinkSoftmaxWeight : Expr :=
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
    keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
    ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("score_bias", bias), ("shortconv", shortconv), ("sink_softmax",
-   sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
+   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", bias), ("shortconv", shortconv),
+   ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
    ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("unfold",
    unfold), ("zero", zero)]
 
@@ -789,8 +800,8 @@ def sinkSoftmaxWeight : Expr :=
    feature_softmax), ("gain", gain), ("grouped", grouped), ("hyper_residual", hyper_residual), ("keymask",
    keymask), ("lerp", lerp), ("linear", linear), ("mix", mix), ("mul", mul), ("norm", norm), ("offset", offset),
    ("pool", pool), ("position_reduce", position_reduce), ("reshape", reshape), ("residual", residual), ("rope",
-   rope), ("route", route), ("scale", scale), ("score_bias", bias), ("shortconv", shortconv), ("sink_softmax",
-   sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
+   rope), ("route", route), ("scale", scale), ("scan", scan), ("score_bias", bias), ("shortconv", shortconv),
+   ("sink_softmax", sink_softmax), ("sinkhorn", sinkhorn), ("softmax", softmax), ("spatial_pool", spatial_pool),
    ("spatial_transform", spatial_transform), ("stop_gradient", stop_gradient), ("stream", stream), ("unfold",
    unfold), ("zero", zero)]
 
