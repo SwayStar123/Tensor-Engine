@@ -1244,9 +1244,9 @@ FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "Each step's gradient has rank R >= every fan: per-step batch x positions at least both fans, and inputs and "
     "backward signals spanning them (a fixed-size input set such as vocab < width, or few output classes, caps R). "
-    "The graph's distinct-input cap, a fact of the model, is checked (`full_rank_reading`): refused below both fans "
-    "at the base, a crossover where it falls below both. The uses per step are not: a traced example's batch is not "
-    "the training one.")
+    "Where the graph declares the counts that cap R (the uses per step a trace or measurement records, the distinct "
+    "inputs) the rank is read off them instead (`declared_rank`); with the distinct inputs alone it is checked against "
+    "them (`full_rank_reading`); with neither it is stated.")
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
     "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "
@@ -1379,7 +1379,8 @@ class RankReading:
 
     def crossovers_at(self, tensor: str) -> tuple[Crossover, ...]:
         """The `bounds` as op ``tensor``'s change crossovers: of a min, exact (`Claim.terms_kind` "alternatives")."""
-        stated, claim = self.stated, (RANK_READING if self.lifted_by is not None else FULL_RANK_GRADIENT).name
+        stated = self.stated
+        claim = (FULL_RANK_GRADIENT if FULL_RANK_GRADIENT in self.premises else RANK_READING).name
         return tuple(Crossover(tensor, "delta", c.axis, claim, "alternatives", c.derived, c.other,
                                c.counts, c.ratio, 1, constant, (), True, stated, c.holds, regime)
                      for c, constant, regime in self.bounds)
@@ -1505,18 +1506,17 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
 
 
 def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
-    """`FULL_RANK_GRADIENT` checked against the graph's distinct-input cap V, a fact of the model (R's uses per step
-    are what "full" declares: a traced example's batch is not the training one). Refused where V is below both fans at
-    the base; else r = min(fans) holds along each axis until V falls below both (`_cap_below_fans`; at an unknown
-    ratio where a base is unknown and V grows slower than both). None without a cap."""
-    if geometry.input_set is None:
-        return None
+    """`FULL_RANK_GRADIENT` checked against the distinct-input cap V, a fact of the model, where the uses per step are
+    not declared (where they are the rank is read, `counts_declared`): refused where V is below both fans at the base;
+    else r = min(fans) holds along each axis until V falls below both (step one's crossing: past it a drifting V only
+    rises). None without V or a base: the premise is then only stated."""
     fans = (BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in),
             BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out))
+    if geometry.input_set is None or None in (geometry.input_set[1], *(fan.base for fan in fans)):
+        return None
     cap = BaseCount("input_set", "distinct inputs per step (summed over its uses)", *geometry.input_set)
-    known = None not in (cap.base, *(fan.base for fan in fans))
-    smaller = min(fans, key=lambda fan: fan.base) if known else fans[0]
-    if known and cap.base < smaller.base:
+    smaller = min(fans, key=lambda fan: fan.base)
+    if cap.base < smaller.base:
         raise ValueError(f"rank 'full' ({FULL_RANK_GRADIENT.name}): the {cap.what} cap the gradient's rank at "
                          f"{cap.base}, below its {smaller.what} {smaller.base} at the base; give rank='auto' (read off "
                          "the graph) or the rank")
@@ -1524,15 +1524,28 @@ def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
     axes = sorted({axis for count in (*fans, cap) for axis in count.size.axes})
     crossings = []
     for axis in axes:
-        if known:
-            found = _cap_below_fans(cap, fans, axis)
-        else:
-            found = (None, fans[0]) if all(cap.size.get(axis) < fan.size.get(axis) for fan in fans) else None
-        if found is not None:
+        if (found := _cap_below_fans(cap, fans, axis)) is not None:
             ratio, last = found
             crossings.append(RankCrossing(axis, "below", r.get(axis), cap.size.get(axis), ratio, (last, cap)))
     return RankReading("full", smaller.base, smaller, tuple(crossings), (FULL_RANK_GRADIENT,), None,
                        (*fans, cap), tuple((axis, r.get(axis)) for axis in axes), geometry.input_drifts)
+
+
+def counts_declared(geometry: ParamGeometry) -> bool:
+    """Whether the graph declares every count rank "auto" reads (`read_rank`): the uses per step (a trace's or a
+    measurement's base_uses), the fans' and the distinct inputs' base sizes, a routed share. There a rank "full" that
+    the rules rest on (`FULL_RANK_GRADIENT`) is read instead (`declared_rank`)."""
+    bases = (geometry.base_uses, geometry.base_read_fan_in, geometry.base_fan_out,
+             *(() if geometry.input_set is None else (geometry.input_set[1],)))
+    return None not in bases and UNRECORDED not in geometry.routed
+
+
+def declared_rank(transform: Transform, geometry: ParamGeometry) -> Transform:
+    """``transform`` with its ranks "auto" where its rules rest on a full rank (`FULL_RANK_GRADIENT`) and the graph
+    declares the counts that read it (`counts_declared`): the counts cap R, so they are used, not overridden."""
+    if not transform.unresolved_rank and FULL_RANK_GRADIENT in transform.assumes and counts_declared(geometry):
+        return with_settings(transform, rank="auto")
+    return transform
 
 
 def _cap_below_fans(cap: BaseCount, fans, axis: str) -> tuple[float, BaseCount] | None:
@@ -2566,12 +2579,13 @@ class Chain(Optimizer):
         """The transform for matrices, its vector rule for vectors, with the settings the parameter's geometry
         decides (`Transform.resolved`: a derived Muon rank)."""
         try:
-            return self._unresolved(param).resolved(geometry)
+            return self._unresolved(param, geometry).resolved(geometry)
         except ValueError as error:
             raise ValueError(f"parameter {param.name}: {error}") from error
 
-    def _unresolved(self, param) -> Transform:
-        return self.transform if param.is_matrix else self.vectors
+    def _unresolved(self, param, geometry: ParamGeometry) -> Transform:
+        """Its transform for ``param`` with a full rank the graph's counts read (`declared_rank`)."""
+        return declared_rank(self.transform if param.is_matrix else self.vectors, geometry)
 
     def with_settings(self, **settings) -> Chain:
         out = copy.copy(self)
@@ -2583,8 +2597,9 @@ class Chain(Optimizer):
         """The transform's; else, where its rules rest on `FULL_RANK_GRADIENT`, that premise checked against the graph
         (`full_rank_reading`)."""
         try:
-            reading = self._unresolved(param).rank_reading(geometry)
-            if reading is None and FULL_RANK_GRADIENT in self._unresolved(param).resolved(geometry).assumes:
+            unresolved = self._unresolved(param, geometry)
+            reading = unresolved.rank_reading(geometry)
+            if reading is None and FULL_RANK_GRADIENT in unresolved.resolved(geometry).assumes:
                 return full_rank_reading(geometry)
             return reading
         except ValueError as error:
@@ -2869,6 +2884,10 @@ class Assignment(Optimizer):
         for applies, optimizer, manifold in self.rules:
             if applies(param, geometry):
                 manifold = manifold if manifold is not None and manifold.holds(param) else None
+                # a manifold whose rules rest on a full rank reads it off the counts the graph declares
+                if (FULL_RANK_GRADIENT in self._manifold_stated(param, geometry, optimizer, manifold)
+                        and counts_declared(geometry)):
+                    optimizer = optimizer.with_settings(rank="auto")
                 if manifold is not None and manifold.step == "tangent":
                     transform = optimizer.transform_for(param, geometry)
                     if transform.unit_ball() is None:
