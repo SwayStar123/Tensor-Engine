@@ -8,10 +8,12 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 Sweep F2 (zoo `tied_roundtrip`): W (n -> fixed code) applied to Wᵀ c, c = V1 x fixed-size, read forward n^-3/2 where TP
 has n^-1 (logits diverge under SGD). Given c, Σ_i W_ki W_ji c_j has the LLN diagonal n σ² c_k; the coherence verdicts
 read the parity of the whole product, so c's source V1 made it odd (CLT), and "vanishing Z-dot" was stated wrongly.
-Fixed as the TP limit does (`Layout.along`): linear, contract, mix and delta_rule verdicts drop sources not varying
-along the summed growing dims (`provenance.along`): a fixed-size draw is shared by every term. No Z-dot machinery is
-needed for a one-sided matrix: its rows are initial vectors and the diagonal is their moment. The same bug hit
-contract / mix / delta_rule on Wᵀc1 · Wᵀc2 (all now agree with TP; derivation golden unchanged).
+Fixed: linear, contract, mix and delta_rule verdicts drop the fixed-size parameters' keys (`provenance.without_fixed`):
+such a draw is shared by every term whatever reshapes follow. No Z-dot machinery is needed for a one-sided matrix: its
+rows are initial vectors and the diagonal is their moment. The same bug hit contract / mix / delta_rule on
+Wᵀc1 · Wᵀc2 (all now agree with TP; derivation golden unchanged). Dropping by the summed dims' names (TP's
+`Layout.along`) is unsafe: a reshape merging growing `heads` into `d_model` makes independent q, k scores read coherent.
+TP has that flaw for base sources (`keeps_derived_axes` does not check them): it reads such scores r^0, r^-1/2 unmerged.
 
 ## 2026-11-06 — A gate's training-built common part is real but below the limit's particle floor (F3); F11 is transient
 

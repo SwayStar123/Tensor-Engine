@@ -162,8 +162,7 @@ class Contract(Primitive):
             return provenance.par_mul(xs[0], xs[1])
         # sources read at distinct coordinates flipped apart; a pretrained weight's sign is no symmetry of its law
         apart = provenance.apart(a, b, xs[1], sweep.out)
-        pa, pb = (provenance.along(provenance.without_sources(p, sweep.out.pretrained), op.attrs["over"], sweep.out)
-                  for p in (xs[0], apart))
+        pa, pb = (provenance.summed_parity(p, sweep.out) for p in (xs[0], apart))
         coherent = not provenance.odd_product(pa, pb)
         if a is b:
             reason = "an operand with itself"
