@@ -1,4 +1,6 @@
 """Linear reductions over position axes, including growing pooled counts."""
+import math
+
 from ..assumptions import Stated
 from ..capture import averaged
 from ..exponents import Mono, ONE
@@ -151,8 +153,13 @@ class PositionReduce(Primitive):
         return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
 
     def run(self, op, xs, w, ctx):
-        fn = getattr(xs[0], op.attrs["operation"])
-        return fn(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
+        # its sum times its fused factor (`Context.factor`: the mean's 1 / count scale times any fused constant) over the
+        # mean's count at the base shape
+        x, axes = xs[0], op.attrs["reduce_axes"]
+        scale = 1.0
+        if op.attrs["operation"] == "mean":
+            scale = op.attrs["size"].value(ctx.ratios) / math.prod(x.shape[axis] for axis in axes)
+        return x.sum(axes, keepdim=op.attrs["keepdim"]) * ctx.factor(op) * scale
 
     def predict(self, op, xs, ctx):
         raise NotImplementedError(f"{op.output.name}: position reduction moments require position covariance statistics")
@@ -161,7 +168,7 @@ class PositionReduce(Primitive):
         raise NotImplementedError(f"{op.output.name}: position reduction requires first-step gradient statistics")
 
     def limit(self, op, model, xs, layer, name):
-        return model.linear_map(op, xs[0], model.fn(op), name)
+        return model.tape.scale(model.linear_map(op, xs[0], model.fn(op), name), model.factor(op), name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
         raise NotImplementedError(
