@@ -15,7 +15,9 @@ LEAN_IMPORTS = (
     "TensorEngine.OpsReal",
     "TensorEngine.Proofs.SinkhornSensitivity.Constants",
 )
-EXTRA_THEOREMS: tuple[str, ...] = ()    # the generator does not need names to exist; see `sinkhorn_divisor_osc_summable`
+# H_osc (p19 (8)) and the explicit-constant forms the claim quantifies away
+EXTRA_THEOREMS: tuple[str, ...] = tuple(f"SinkhornSensitivity.{t}" for t in (
+    "sinkhorn_divisor_osc_summable", "sinkhorn_initial_divisor_osc", "sinkhorn_column_sensitivity"))
 
 
 class Constants(NamedTuple):

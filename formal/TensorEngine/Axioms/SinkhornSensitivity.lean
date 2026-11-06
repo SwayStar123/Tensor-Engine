@@ -8,5 +8,8 @@ namespace TensorEngine
 
 #print axioms sinkhorn_column_sensitivity_identity_holds
 #print axioms sinkhorn_column_sensitivity_column_sum_sensitivity_holds
+#print axioms SinkhornSensitivity.sinkhorn_divisor_osc_summable
+#print axioms SinkhornSensitivity.sinkhorn_initial_divisor_osc
+#print axioms SinkhornSensitivity.sinkhorn_column_sensitivity
 
 end TensorEngine
