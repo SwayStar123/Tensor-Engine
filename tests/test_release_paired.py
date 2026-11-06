@@ -1,0 +1,101 @@
+"""The release protocol's paired verdicts (experiments/release/paired.py): the flip regression, divergence handling, size
+and power against Monte Carlo through the shipped functions, the power rule, and the tolerance."""
+import math
+
+import numpy as np
+import pytest
+from scipy import stats
+
+from experiments.paired_power import binomial_interval, draws, rate, ratio_delta
+from experiments.release.paired import (LEVEL, POWER, equivalence_power, equivalent, non_inferior, seed_count,
+                                        tolerance)
+
+DRAWS = 3000
+INF = math.inf
+TESTS = (non_inferior, equivalent)
+
+
+def paired(reference, shifts):
+    return {i + 1: x + s for i, (x, s) in enumerate(zip(reference, shifts))}, {i + 1: x for i, x in enumerate(reference)}
+
+
+@pytest.mark.parametrize("test", TESTS)
+@pytest.mark.parametrize("delta", [1.0, 2.99])
+def test_constant_gap_beyond_tolerance_fails_at_any_seed_count(test, delta):
+    """The removed range rule passed this once two seeds widened the ranges; the paired difference is unchanged."""
+    losses, reference = paired([1.0, 2.0, 3.0], [3.0] * 3)
+    assert not test(losses, reference, delta)
+    losses, reference = paired([1.0, 2.0, 3.0, 0.0, 5.0], [3.0] * 5)
+    assert not test(losses, reference, delta)
+
+
+@pytest.mark.parametrize("test", TESTS)
+def test_differences_within_tolerance_pass(test):
+    losses, reference = paired([1.0, 2.0, 3.0, 0.0, 5.0], [0.1, -0.1, 0.05, 0.0, -0.05])
+    assert test(losses, reference, 1.0)
+
+
+def test_divergence():
+    ok, bad = {1: 1.0, 2: 2.0, 3: 3.0}, {1: 1.0, 2: INF, 3: 3.0}
+    assert not non_inferior(bad, ok, 1.0) and not equivalent(bad, ok, 1.0)
+    assert non_inferior(ok, bad, 1.0) and not equivalent(ok, bad, 1.0)
+    assert not non_inferior(bad, bad, 1.0) and not equivalent(bad, bad, 1.0)
+
+
+@pytest.mark.parametrize("test", TESTS)
+def test_unpaired_or_single_seed_raises(test):
+    with pytest.raises(ValueError, match="unpaired"):
+        test({1: 1.0, 2: 2.0}, {1: 1.0, 3: 2.0}, 1.0)
+    with pytest.raises(ValueError, match="at least 2"):
+        test({1: 1.0}, {1: 1.0}, 1.0)
+
+
+@pytest.mark.parametrize("seeds", [2, 5, 20])
+def test_size_at_the_boundary(seeds):
+    """A true difference of exactly Δ: non_inferior rejects at LEVEL, TOST at most LEVEL, at either edge."""
+    rng = np.random.default_rng(seeds)
+    delta = ratio_delta(0.1)
+    noise = draws(rng, "normal", seeds, DRAWS)
+    low, high = binomial_interval(LEVEL, DRAWS)
+    assert low <= rate(non_inferior, noise, delta, delta) <= high
+    assert rate(equivalent, noise, delta, delta) <= high
+    assert rate(equivalent, noise, -delta, delta) <= high
+
+
+@pytest.mark.parametrize("r", [0.1, 0.25])
+def test_mutant_fires_at_the_power_rule_count(r):
+    """At a true 2Δ: non_inferior fails with the noncentral-t probability; TOST passes only where non_inferior does."""
+    delta = ratio_delta(r)
+    n = seed_count(delta, 1.0)
+    passes = stats.nct.cdf(-stats.t.isf(LEVEL, n - 1), n - 1, delta * math.sqrt(n))
+    assert 1 - passes >= 0.9
+    noise = draws(np.random.default_rng(n), "normal", n, DRAWS)
+    low, high = binomial_interval(passes, DRAWS)
+    assert low <= rate(non_inferior, noise, 2 * delta, delta) <= high
+    assert rate(equivalent, noise, 2 * delta, delta) <= high
+
+
+@pytest.mark.parametrize("seeds,delta", [(3, 2.0), (5, 1.0), (10, 0.8), (20, 0.6)])
+def test_equivalence_power_matches_monte_carlo(seeds, delta):
+    noise = draws(np.random.default_rng(seeds), "normal", seeds, DRAWS)
+    power = equivalence_power(delta, 1.0, seeds)
+    low, high = binomial_interval(power, DRAWS)
+    assert low <= rate(equivalent, noise, 0.0, delta) <= high
+
+
+@pytest.mark.parametrize("delta,spread", [(0.9, 1.0), (0.35, 1.0), (2.0, 1.0), (1.0, 7.0), (0.05, 0.5)])
+def test_seed_count_is_minimal(delta, spread):
+    n = seed_count(delta, spread)
+    assert n >= 2 and equivalence_power(delta, spread, n) >= POWER
+    assert n == 2 or equivalence_power(delta, spread, n - 1) < POWER
+
+
+@pytest.mark.parametrize("delta,spread", [(0.0, 1.0), (-1.0, 1.0), (1.0, 0.0), (1.0, INF), (1.0, math.nan)])
+def test_seed_count_refuses_undetermined_input(delta, spread):
+    with pytest.raises(ValueError, match="no seed count"):
+        seed_count(delta, spread)
+
+
+def test_tolerance():
+    assert tolerance(1.0) == 1 / 32 and tolerance(8.0) == 0.25
+    assert tolerance(0.0) is None and tolerance(-1.0) is None
