@@ -104,9 +104,8 @@ def test_variation_traces_to_its_op(how, kind):
     assert kind in _kinds(_body(how))
 
 
-@pytest.mark.xfail(strict=True, raises=FrontendError,
-                   reason="GA2-F-5: nn.Softmax is an unsupported module though F.softmax traces")
 def test_softmax_module_traces_like_the_function():
+    """GA2-F-5's demonstration, fixed by mapping nn.Softmax (task 80); other leaf modules stay open."""
     assert _kinds(_body("softmax_function"))           # the function spelling traces today
     assert _kinds(_body("softmax_module")) == _kinds(_body("softmax_function"))
 
