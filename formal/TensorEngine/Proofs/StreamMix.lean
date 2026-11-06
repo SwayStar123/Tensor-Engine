@@ -1415,6 +1415,18 @@ lemma sinkhorn_output_ratio {n : ℕ} (iters : ℕ) (ε H : ℝ)
           mul_le_mul_of_nonneg_left h1 (hx i).le
       _ = _ := by ring
 
+/-- An entry within a factor `c` of every other is at least `1 / (c n)` of their sum. -/
+private lemma floor_of_ratio {n : ℕ} (hn : 1 ≤ n) (c : ℝ) (f : Fin n → ℝ) (q : Fin n) (hc : 0 < c)
+    (hf : ∀ l, f l ≤ c * f q) : (∑ l, f l) * (1 / c / n) ≤ f q := by
+  have hn0 : (n : ℝ) ≠ 0 := by exact_mod_cast (Nat.ne_of_gt hn)
+  have hs : ∑ l, f l ≤ n * (c * f q) := by
+    simpa using Finset.sum_le_sum fun l (_ : l ∈ Finset.univ) => hf l
+  have h : (∑ l, f l) * (1 / c / n) ≤ n * (c * f q) * (1 / c / n) :=
+    mul_le_mul_of_nonneg_right hs (by positivity)
+  have he : n * (c * f q) * (1 / c / n) = f q := by
+    field_simp
+  linarith
+
 /-- Every executed Sinkhorn entry is uniform up to the stated exponential
     condition number, independently of the iteration count. -/
 theorem sinkhorn_entries_uniform {n : ℕ} (iters : ℕ) (ε H : ℝ)
@@ -1423,20 +1435,11 @@ theorem sinkhorn_entries_uniform {n : ℕ} (iters : ℕ) (ε H : ℝ)
     (hsmall : 4 * Real.exp (8 * H) * ε ≤ 1) :
     ∀ i j, 1 / (4 * Real.exp (8 * H) * n) ≤ Ops.sinkhorn iters ε Z i j ∧
       Ops.sinkhorn iters ε Z i j ≤ 2 * Real.exp (8 * H) / n := by
-  obtain ⟨x', y', ⟨hx, hy, hscale, _⟩, hcols⟩ := sinkhorn_exponential_output iters ε H Z hn hZ hε hsmall
-  have hpos : ∀ i j, 0 < Ops.sinkhorn iters ε Z i j := fun i j => by
-    rw [hscale i j]
-    exact mul_pos (mul_pos (hx i) (sinkhornSoftmax_pos ε hε Z i j)) (hy j)
+  obtain ⟨_, _, _, hcols⟩ := sinkhorn_exponential_output iters ε H Z hn hZ hε hsmall
   intro i j
   have hratio : ∀ p k, Ops.sinkhorn iters ε Z k j ≤
       2 * Real.exp (8 * H) * Ops.sinkhorn iters ε Z p j := fun p k =>
     (sinkhorn_output_ratio iters ε H Z hn hZ hε hsmall p j k).1
-  have hsumRatio : ∑ k, Ops.sinkhorn iters ε Z k j ≤
-      n * (2 * Real.exp (8 * H) * Ops.sinkhorn iters ε Z i j) := by
-    calc
-      _ ≤ ∑ _k : Fin n, 2 * Real.exp (8 * H) *
-          Ops.sinkhorn iters ε Z i j := Finset.sum_le_sum fun k _ => hratio i k
-      _ = _ := by simp
   have hnreal : (0 : ℝ) < n := by exact_mod_cast hn
   have hentryUpper : Ops.sinkhorn iters ε Z i j ≤
       2 * Real.exp (8 * H) / n := by
@@ -1446,10 +1449,13 @@ theorem sinkhorn_entries_uniform {n : ℕ} (iters : ℕ) (ε H : ℝ)
       simpa using Finset.sum_le_sum (s := Finset.univ) fun k _ => hratio k i
     rw [le_div_iff₀ hnreal]
     nlinarith [Real.exp_pos (8 * H), (hcols j).2]
-  constructor
-  · rw [div_le_iff₀ (by positivity)]
-    nlinarith [hsumRatio, Real.exp_pos (8 * H), hnreal, hpos i j, (hcols j).1]
-  · exact hentryUpper
+  refine ⟨?_, hentryUpper⟩
+  calc 1 / (4 * Real.exp (8 * H) * n) = 1 / 2 * (1 / (2 * Real.exp (8 * H)) / n) := by
+        field_simp
+        ring
+    _ ≤ (∑ k, Ops.sinkhorn iters ε Z k j) * (1 / (2 * Real.exp (8 * H)) / n) :=
+        mul_le_mul_of_nonneg_right (hcols j).1 (by positivity)
+    _ ≤ _ := floor_of_ratio hn _ (fun k => Ops.sinkhorn iters ε Z k j) i (by positivity) (hratio i)
 
 /-- The final column step `y ↦ y_ij / (s_j + ε)` of a positive `y` of total at most `T`: positive entries, column sums
     `s_j / (s_j + ε)` with defect at least `ε / (T + ε)`. -/
@@ -1783,6 +1789,20 @@ theorem sinkhorn_step_weighted_contraction {n : ℕ} (ε : ℝ) (hε : 0 ≤ ε)
     exact Finset.sum_le_sum fun j _ =>
       row_weighted_contraction ε hε (fun a => X a j) (fun a => W a j) (fun a => hX a j)
 
+/-- A stochastic kernel's mass above the entry floor `m / n` is `1 - m` in every row. -/
+private lemma kernel_excess_mass {n : ℕ} (hn : 1 ≤ n) (m : ℝ) (K : Fin n → Fin n → ℝ)
+    (hKs : ∀ i, ∑ j, K i j = 1) (q : Fin n) : ∑ j, (K q j - m / n) = 1 - m := by
+  have hn0 : (n : ℝ) ≠ 0 := by exact_mod_cast (Nat.ne_of_gt hn)
+  rw [Finset.sum_sub_distrib, hKs, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  field_simp
+
+/-- A stochastic kernel's entry floor `m / n` forces `m ≤ 1`. -/
+private lemma floor_le_one {n : ℕ} (hn : 1 ≤ n) (m : ℝ) (K : Fin n → Fin n → ℝ)
+    (hK : ∀ i j, m / n ≤ K i j) (hKs : ∀ i, ∑ j, K i j = 1) : m ≤ 1 := by
+  have h := Finset.sum_nonneg fun j (_ : j ∈ Finset.univ) => sub_nonneg.mpr (hK ⟨0, hn⟩ j)
+  rw [kernel_excess_mass hn m K hKs] at h
+  linarith
+
 /-- A stochastic kernel whose entries have a common `m / n` floor contracts
 pairwise oscillations by `1 - m`. -/
 private lemma floor_kernel_osc {n : ℕ} (hn : 1 ≤ n) (m D : ℝ) (K : Fin n → Fin n → ℝ)
@@ -1791,12 +1811,7 @@ private lemma floor_kernel_osc {n : ℕ} (hn : 1 ≤ n) (m D : ℝ) (K : Fin n �
     ∀ i k, |(∑ j, K i j * u j) - ∑ j, K k j * u j| ≤ (1 - m) * D := by
   intro i k
   have : Nonempty (Fin n) := ⟨⟨0, hn⟩⟩
-  have hn0 : (n : ℝ) ≠ 0 := by exact_mod_cast (Nat.ne_of_gt hn)
-  have hmass (q : Fin n) : ∑ j, (K q j - m / n) = 1 - m := by
-    rw [Finset.sum_sub_distrib, hKs]
-    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin]
-    rw [nsmul_eq_mul]
-    field_simp
+  have hmass := kernel_excess_mass hn m K hKs
   have hnonneg (q j : Fin n) : 0 ≤ K q j - m / n := sub_nonneg.mpr (hK q j)
   obtain ⟨z, hz⟩ := Finite.exists_min u
   have hre (q : Fin n) :
@@ -1830,7 +1845,7 @@ private lemma floor_kernel_osc {n : ℕ} (hn : 1 ≤ n) (m D : ℝ) (K : Fin n �
   constructor <;> nlinarith [hbound i, hbound k]
 
 /-- S2's one-round pairwise-oscillation recursion for the potential. -/
-theorem sinkhorn_round_osc {n : ℕ} (hn : 1 ≤ n) (mP mQ W0 D : ℝ) (hmP : 0 ≤ mP)
+theorem sinkhorn_round_osc {n : ℕ} (hn : 1 ≤ n) (mP mQ W0 D : ℝ)
     (P Qt : Fin n → Fin n → ℝ) (a b u : Fin n → ℝ)
     (hP : ∀ i j, mP / n ≤ P i j) (hQ : ∀ i j, mQ / n ≤ Qt i j)
     (hPs : ∀ i, ∑ j, P i j = 1) (hQs : ∀ i, ∑ j, Qt i j = 1)
@@ -1838,99 +1853,74 @@ theorem sinkhorn_round_osc {n : ℕ} (hn : 1 ≤ n) (mP mQ W0 D : ℝ) (hmP : 0 
     (hu : ∀ i k, |u i - u k| ≤ D) :
     ∀ i k, |(-a i + ∑ j, P i j * b j + ∑ j, P i j * ∑ l, Qt j l * u l)
           - (-a k + ∑ j, P k j * b j + ∑ j, P k j * ∑ l, Qt j l * u l)| ≤
-      4 * W0 + (1 - mP) * (1 - mQ) * D := by
+      2 * W0 + (1 - mP) * (2 * W0 + (1 - mQ) * D) := by
   intro i k
-  have hW : 0 ≤ W0 := (abs_nonneg _).trans (ha ⟨0, hn⟩)
-  have hbosc : ∀ i k, |(∑ j, P i j * b j) - ∑ j, P k j * b j| ≤ 2 * W0 := by
-    intro p q
-    calc
-      |(∑ j, P p j * b j) - ∑ j, P q j * b j| ≤ (1 - mP) * (2 * W0) :=
-        floor_kernel_osc hn mP (2 * W0) P hP hPs b (fun x y => by
-          exact (abs_sub (b x) (b y)).trans ((add_le_add (hb x) (hb y)).trans_eq (by ring))
-        ) p q
-      _ ≤ 2 * W0 := by nlinarith
-  have hinner : ∀ j q, |(∑ l, Qt j l * u l) - ∑ l, Qt q l * u l| ≤ (1 - mQ) * D :=
-    floor_kernel_osc hn mQ D Qt hQ hQs u hu
-  have hnested := floor_kernel_osc hn mP ((1 - mQ) * D) P hP hPs
-    (fun j => ∑ l, Qt j l * u l) hinner i k
-  calc
-    |(-a i + ∑ j, P i j * b j + ∑ j, P i j * ∑ l, Qt j l * u l) -
-        (-a k + ∑ j, P k j * b j + ∑ j, P k j * ∑ l, Qt j l * u l)|
-      ≤ |-a i - -a k| + |(∑ j, P i j * b j) - ∑ j, P k j * b j| +
-        |(∑ j, P i j * ∑ l, Qt j l * u l) - ∑ j, P k j * ∑ l, Qt j l * u l| := by
-          convert abs_add_three (-a i + a k)
-            ((∑ j, P i j * b j) - ∑ j, P k j * b j)
-            ((∑ j, P i j * ∑ l, Qt j l * u l) - ∑ j, P k j * ∑ l, Qt j l * u l) using 1 <;> ring
-    _ ≤ 2 * W0 + 2 * W0 + (1 - mP) * ((1 - mQ) * D) := by
-      exact add_le_add (add_le_add (by
-        rw [show -a i - -a k = -(a i - a k) by ring, abs_neg]
-        exact (abs_sub (a i) (a k)).trans ((add_le_add (ha i) (ha k)).trans_eq (by ring)))
-        (hbosc i k)) hnested
-    _ = 4 * W0 + (1 - mP) * (1 - mQ) * D := by ring
+  have hosc : ∀ f : Fin n → ℝ, (∀ i, |f i| ≤ W0) → ∀ i k, |f i - f k| ≤ 2 * W0 := fun f hf i k =>
+    (abs_sub _ _).trans ((add_le_add (hf i) (hf k)).trans_eq (by ring))
+  let g := fun j => b j + ∑ l, Qt j l * u l
+  have hg : ∀ j q, |g j - g q| ≤ 2 * W0 + (1 - mQ) * D := fun j q => by
+    calc |g j - g q| = |(b j - b q) + ((∑ l, Qt j l * u l) - ∑ l, Qt q l * u l)| := by
+          simp only [g]
+          ring_nf
+      _ ≤ _ := (abs_add_le _ _).trans (add_le_add (hosc b hb j q) (floor_kernel_osc hn mQ D Qt hQ hQs u hu j q))
+  have hPg : ∀ p, ∑ j, P p j * b j + ∑ j, P p j * ∑ l, Qt j l * u l = ∑ j, P p j * g j := fun p => by
+    simp only [g, mul_add, Finset.sum_add_distrib]
+  calc |(-a i + ∑ j, P i j * b j + ∑ j, P i j * ∑ l, Qt j l * u l)
+          - (-a k + ∑ j, P k j * b j + ∑ j, P k j * ∑ l, Qt j l * u l)|
+        = |-(a i - a k) + ((∑ j, P i j * g j) - ∑ j, P k j * g j)| := by
+          rw [← hPg i, ← hPg k]
+          ring_nf
+    _ ≤ |-(a i - a k)| + |(∑ j, P i j * g j) - ∑ j, P k j * g j| := abs_add_le _ _
+    _ ≤ _ := by
+          rw [abs_neg]
+          exact add_le_add (hosc a ha i k) (floor_kernel_osc hn mP _ P hP hPs g hg i k)
 
-/-- One round's kernels on the executed ε = 0 state `X = Ops.sinkhorn (r + 1)` (`P = rows X`, `Qt = Xᵀ`) satisfy
-`sinkhorn_round_osc`'s hypotheses with `mP = 1 / (2 exp (4 H))`, `mQ = 1 / (2 exp (8 H))`, uniformly in `r`. -/
+/-- One round's kernels on an executed ε = 0 state `X = Ops.sinkhorn K` (`P = rows X`, `Qt = Xᵀ`) satisfy
+`sinkhorn_round_osc`'s hypotheses with `mP = 1 / (2 exp (4 H))`, `mQ = 1 / (2 exp (8 H))`, uniformly in `K`. -/
 theorem sinkhorn_round_osc_executed {n : ℕ} (hn : 1 ≤ n) (H : ℝ) (Z : Fin n → Fin n → ℝ)
-    (hZ : ∀ i j, |Z i j| ≤ H) (r : ℕ) :
-    let P := Ops.sinkhornRows 0 (Ops.sinkhorn (r + 1) 0 Z)
-    let Qt := fun j i => Ops.sinkhorn (r + 1) 0 Z i j
+    (hZ : ∀ i j, |Z i j| ≤ H) (K : ℕ) :
+    let P := Ops.sinkhornRows 0 (Ops.sinkhorn K 0 Z)
+    let Qt := fun j i => Ops.sinkhorn K 0 Z i j
     (∀ i j, 1 / (2 * Real.exp (4 * H)) / n ≤ P i j) ∧ (∀ i j, 1 / (2 * Real.exp (8 * H)) / n ≤ Qt i j) ∧
       (∀ i, ∑ j, P i j = 1) ∧ (∀ j, ∑ i, Qt j i = 1) := by
   intro P Qt
-  let X := Ops.sinkhorn (r + 1) 0 Z
-  have hratio := sinkhorn_output_ratio (r + 1) 0 H Z hn hZ le_rfl (by simp)
-  have hpos := (sinkhorn_exec_defect 0 le_rfl (r + 1) Z).1
-  -- an entry within factor `c` of all others is at least `1 / (n c)` of their sum
-  have hfloor : ∀ (c : ℝ) (f : Fin n → ℝ) (q : Fin n), 0 < c → (∀ l, f l ≤ c * f q) →
-      (∑ l, f l) * (1 / c / n) ≤ f q := fun c f q hc hf => by
-    have hs : ∑ l, f l ≤ n * (c * f q) := by
-      simpa using Finset.sum_le_sum fun l (_ : l ∈ Finset.univ) => hf l
-    have h : (∑ l, f l) * (1 / c / n) ≤ n * (c * f q) * (1 / c / n) :=
-      mul_le_mul_of_nonneg_right hs (by positivity)
-    have he : n * (c * f q) * (1 / c / n) = f q := by
-      field_simp
-    linarith
+  let X := Ops.sinkhorn K 0 Z
+  have hratio := sinkhorn_output_ratio K 0 H Z hn hZ le_rfl (by simp)
+  have hpos := (sinkhorn_exec_defect 0 le_rfl K Z).1
   have hrow (i : Fin n) : 0 < ∑ b, X i b := Finset.sum_pos (fun b _ => hpos i b) ⟨i, Finset.mem_univ i⟩
-  have hcol := (sinkhorn_exec_defect 0 le_rfl (r + 1) Z).2.2 rfl
+  have hcol := (sinkhorn_exec_defect 0 le_rfl K Z).2.2 rfl
   refine ⟨fun i j => ?_, fun j i => ?_, fun i => ?_, hcol⟩
   · simp only [P, Ops.sinkhornRows_apply, add_zero]
     rw [le_div_iff₀ (hrow i), mul_comm]
-    exact hfloor _ (X i) j (by positivity) fun l => (hratio i j l).2
-  · have h := hfloor _ (fun l => X l j) i (by positivity) fun l => (hratio i j l).1
+    exact floor_of_ratio hn _ (X i) j (by positivity) fun l => (hratio i j l).2
+  · have h := floor_of_ratio hn _ (fun l => X l j) i (by positivity) fun l => (hratio i j l).1
     rwa [show ∑ l, X l j = 1 from hcol j, one_mul] at h
   · simp only [P, Ops.sinkhornRows_apply, add_zero]
     rw [← Finset.sum_div, div_self (hrow i).ne']
 
-/-- A stochastic kernel's entry floor `m / n` forces `m ≤ 1`. -/
-private lemma floor_le_one {n : ℕ} (hn : 1 ≤ n) (m : ℝ) (P : Fin n → Fin n → ℝ)
-    (hP : ∀ i j, m / n ≤ P i j) (hPs : ∀ i, ∑ j, P i j = 1) : m ≤ 1 := by
-  have h := Finset.sum_le_sum (s := Finset.univ) fun j _ => hP ⟨0, hn⟩ j
-  rw [hPs] at h
-  simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at h
-  have hn0 : (n : ℝ) ≠ 0 := by exact_mod_cast (Nat.ne_of_gt hn)
-  rwa [mul_div_cancel₀ _ hn0] at h
-
-/-- S2's recursion keeps the oscillation bound `4 W0 / (1 - (1 - mP) (1 - mQ)) ≤ 4 W0 / mP` from round to round. -/
+/-- S2's recursion keeps the oscillation bound `2 (2 - mP) W0 / (1 - (1 - mP) (1 - mQ))` from round to round. -/
 theorem sinkhorn_round_osc_invariant {n : ℕ} (hn : 1 ≤ n) (mP mQ W0 D : ℝ) (hmP : 0 < mP) (hmQ : 0 ≤ mQ)
     (P Qt : Fin n → Fin n → ℝ) (a b u : Fin n → ℝ)
     (hP : ∀ i j, mP / n ≤ P i j) (hQ : ∀ i j, mQ / n ≤ Qt i j)
     (hPs : ∀ i, ∑ j, P i j = 1) (hQs : ∀ i, ∑ j, Qt i j = 1)
     (ha : ∀ i, |a i| ≤ W0) (hb : ∀ j, |b j| ≤ W0)
-    (hu : ∀ i k, |u i - u k| ≤ D) (hD : D ≤ 4 * W0 / (1 - (1 - mP) * (1 - mQ))) :
+    (hu : ∀ i k, |u i - u k| ≤ D) (hD : D ≤ 2 * (2 - mP) * W0 / (1 - (1 - mP) * (1 - mQ))) :
     ∀ i k, |(-a i + ∑ j, P i j * b j + ∑ j, P i j * ∑ l, Qt j l * u l)
           - (-a k + ∑ j, P k j * b j + ∑ j, P k j * ∑ l, Qt j l * u l)| ≤
-      4 * W0 / (1 - (1 - mP) * (1 - mQ)) := by
+      2 * (2 - mP) * W0 / (1 - (1 - mP) * (1 - mQ)) := by
   intro i k
   have hP1 := floor_le_one hn mP P hP hPs
   have hQ1 := floor_le_one hn mQ Qt hQ hQs
-  have hc0 : 0 ≤ (1 - mP) * (1 - mQ) := mul_nonneg (by linarith) (by linarith)
   have hpos : 0 < 1 - (1 - mP) * (1 - mQ) := by nlinarith
-  refine (sinkhorn_round_osc hn mP mQ W0 D hmP.le P Qt a b u hP hQ hPs hQs ha hb hu i k).trans ?_
-  calc 4 * W0 + (1 - mP) * (1 - mQ) * D
-        ≤ 4 * W0 + (1 - mP) * (1 - mQ) * (4 * W0 / (1 - (1 - mP) * (1 - mQ))) := by gcongr
-    _ = 4 * W0 / (1 - (1 - mP) * (1 - mQ)) := by
-        field_simp
-        ring
+  refine (sinkhorn_round_osc hn mP mQ W0 D P Qt a b u hP hQ hPs hQs ha hb hu i k).trans ?_
+  have h1P : 0 ≤ 1 - mP := by linarith
+  have h1Q : 0 ≤ 1 - mQ := by linarith
+  calc 2 * W0 + (1 - mP) * (2 * W0 + (1 - mQ) * D)
+        ≤ 2 * W0 + (1 - mP) * (2 * W0 + (1 - mQ) * (2 * (2 - mP) * W0 / (1 - (1 - mP) * (1 - mQ)))) := by
+          gcongr
+    _ = 2 * (2 - mP) * W0 / (1 - (1 - mP) * (1 - mQ)) := by
+          field_simp
+          ring
 
 /-! ### fixed_sum_annihilation -/
 

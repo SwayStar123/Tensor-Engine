@@ -14,7 +14,7 @@ with C_ε(X)_ij = X_ij/(Σ_k X_kj + ε), R_ε(X)_ij = X_ij/(Σ_k X_ik + ε); out
 (`docs/papers/mhc.md` 9b). V := {u1ᵀ + 1vᵀ};
 Δ(W) := max_{i,k,j,l} |W_ij + W_kl − W_il − W_kj| (zero iff W ∈ V; Δ(W) ≤ 4‖W‖_∞).
 
-**S1 (proved; every n, K ≥ 1, ε ≥ 0; Lean `sinkhorn_cross_ratio_invariant`).** For logits Z, Z′ with outputs M, M′ and W_0 := log(softmax Z′ + ε) −
+**S1 (proved; every n, K ≥ 1, ε ≥ 0).** For logits Z, Z′ with outputs M, M′ and W_0 := log(softmax Z′ + ε) −
 log(softmax Z + ε): log M′ − log M − W_0 ∈ V, hence Δ(log M′ − log M) = Δ(W_0), and Δ(W_0) = Δ(Z′ − Z) when ε = 0.
 *Proof.* log R_ε(X′) − log R_ε(X) = (log X′ − log X) − log((r′_i + ε)/(r_i + ε))1ᵀ, a row constant; C_ε adds a column
 constant; the softmax subtracts a row constant. Induct over the steps. ∎ The exp(4^{r+1}v) log-ratio bound of
@@ -24,25 +24,25 @@ The kernel of the finite map is *not* V: a row-constant logit shift gives zero r
 does not (its potential response survives finitely many normalisations); only the K → ∞, ε = 0 limit DS(A) is invariant
 under both diagonal scalings.
 
-**S2 (ε = 0, sup norm; conditional on kernel floors (F); uniform in K and n; Lean: the round, its invariant and (F),
-not yet the steps composed into the recursion).** Let P_k be the row-normalised and Q_k the
-column-normalised form of the iterate each step reads, and assume (F): their entries are ≥ m_P/n and ≥ m_Q/n. With
-W_K := d log M_K[dZ] and W_0 := d log softmax(Z)[dZ] (‖W_0‖_∞ ≤ 2‖dZ‖_∞): ‖W_K‖_∞ ≤ (2 + 4/m_P)‖W_0‖_∞ ≤ (4 + 8/m_P)‖dZ‖_∞.
+**S2 (ε = 0, sup norm; uniform in K and n; the round, its invariant and the floors (F) proved, the composition of the
+linearised steps into the recursion not).** Let P_k be the row-normalised and Q_k the column-normalised form of the
+iterate each step reads, with (F): entries ≥ m_P/n and ≥ m_Q/n. With W_K := d log M_K[dZ] and
+W_0 := d log softmax(Z)[dZ] (‖W_0‖_∞ ≤ 2‖dZ‖_∞): ‖W_K‖_∞ ≤ (4/m_P)‖W_0‖_∞ ≤ (8/m_P)‖dZ‖_∞.
 *Proof.* Linearised steps (`sinkhorn_step_derivative`): W ↦ W − P_k-row-mean(W), W ↦ W − Q_k-column-mean(W). Write
 W = W_0 + u1ᵀ + 1vᵀ, a_k := P_k-row-mean(W_0), b_k := Q_k-column-mean(W_0); a row step sets u ← −a_k − P_k v, a column step
 v ← −b_k − Q_kᵀu. After the final column step W_K,ij = W_0,ij − b_j + Σ_k Q_kj (u_i − u_k), so ‖W_K‖_∞ ≤ 2‖W_0‖_∞ + osc(u).
-Over one round u ← −a + P b′ + P Q′ᵀ u_prev; Dobrushin coefficients 1 − m_P and 1 − m_Q give
-osc(u) ≤ 4‖W_0‖_∞ + (1 − m_P)(1 − m_Q) osc(u_prev), u_0 = 0 (the initial column step is the first Q′), so
-osc(u) ≤ 4‖W_0‖_∞/(1 − (1 − m_P)(1 − m_Q)) ≤ 4‖W_0‖_∞/m_P. ∎
+Over one round u ← −a + P(b′ + Q′ᵀ u_prev); Dobrushin coefficients 1 − m_P and 1 − m_Q give
+osc(u) ≤ 2‖W_0‖_∞ + (1 − m_P)(2‖W_0‖_∞ + (1 − m_Q) osc(u_prev)), u_0 = 0 (the initial column step is the first Q′), so
+osc(u) ≤ 2(2 − m_P)‖W_0‖_∞/(1 − (1 − m_P)(1 − m_Q)) ≤ (4/m_P − 2)‖W_0‖_∞. ∎
 On (F) at ε = 0, |Z| ≤ H: a round reads one post-column state X = M_k (P = rows(X), Q′ = X). X = x A y with the round
 invariant's potential ratios, so entries differ by at most 2e^{4H} within a row and 2e^{8H} within a column:
-m_P = 1/(2e^{4H}), m_Q = 1/(2e^{8H}) (the exact DS scaling has m = e^{−4H}). The constant 4 + 16e^{4H} is uniform in K
-and beats 4^{r+1} from r ≳ 2.9H. Checked (ε = 0): the sup-norm Jacobian of
+m_P = 1/(2e^{4H}), m_Q = 1/(2e^{8H}) (the exact DS scaling has m = e^{−4H}). The constant 8/m_P = 16e^{4H} is uniform
+in K and beats 4^{r+1} once r + 1 > log₄(16e^{4H}) = 2 + 2.89H. Checked (ε = 0): the sup-norm Jacobian of
 log M is 3.486–3.489 at K = 1, 3.610–3.708 at K = 2, 3.631–3.729 at K = 5, and stable after K = 5 (K = 20, 200 within
 1e-4 relative of K = 5).
 
 **S2′ (weighted L2).** ‖W‖²_X := Σ_ij X_ij W_ij².
-(a) *One-step contraction (proved, every ε ≥ 0; Lean `sinkhorn_step_weighted_contraction` with `sinkhorn_eps_step_hasDerivAt`).* At an iterate X with row sums r, the linearised row step is
+(a) *One-step contraction (proved, every ε ≥ 0).* At an iterate X with row sums r, the linearised row step is
 W ↦ W − s ⊙ P-row-mean(W), s_i = r_i/(r_i + ε); it multiplies the ‖·‖_X-orthogonal row-constant component by 1 − s_i ∈ [0, 1)
 and fixes its complement (Σ_j X_ij(W_ij − P-mean_i) = 0), so ‖·‖_X does not increase. Column steps likewise.
 (b) *Weight change (assumed as stated; (H_osc)).* The next weight is X/(r + ε); with t the mean row sum and
@@ -70,15 +70,15 @@ E = e_{00} + e_{11} − e_{01} − e_{10} (Δ(E) = 4): n·max|dM| / ((e^{−4H}/
 Δ(d log M)/Δ(E) = 1 to 1e-12. The adjoint on the mHC reads' cotangents (copied streams) is S5.
 
 **Engine.** Exponents unchanged (v − size forward and backward). The composed constants C(κ, T) of
-`SINKHORN_STEP_DERIVATIVE` and the 4^{r+1} of `SINKHORN_EXECUTED` could be replaced for ε = 0 once S2 is composed over
-rounds (its floor bridge (F) is proved), for r ≳ 2.9H; the ε > 0 path keeps its current bounds until S3 or (H_osc) is proved.
+`SINKHORN_STEP_DERIVATIVE` and the 4^{r+1} of `SINKHORN_EXECUTED` could be replaced for ε = 0 past S2's crossover once
+S2 is composed over rounds; the ε > 0 path keeps its current bounds until S3 or (H_osc) is proved.
 
 **Lean** (`Proofs/StreamMix.lean`, proved): `sinkhorn_cross_ratio_invariant` (S1, division-free, every ε);
 `sinkhorn_eps_step_hasDerivAt` (the executed ε step's log-derivative W ↦ W − s ⊙ P-mean);
 `sinkhorn_step_weighted_contraction` (S2′(a), rows and columns, X ≥ 0); `sinkhorn_round_osc` (one round of S2's
 recursion for floored stochastic kernels), `sinkhorn_round_osc_invariant` (its round-to-round bound),
-`sinkhorn_round_osc_executed` ((F) on executed states). Open: composing the linearised steps into the recursion over
-all K, and (H_osc).
+`sinkhorn_round_osc_executed` ((F) on executed ε = 0 states). Open: composing the linearised steps into the
+recursion over all K, and (H_osc).
 
 ### 1.5 S5: the adjoint on copied streams (column-constant cotangents)
 
