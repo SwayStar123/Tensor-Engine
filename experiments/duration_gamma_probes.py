@@ -353,7 +353,7 @@ def main():
     ap.add_argument("--log2-peak", type=float, default=-7.0)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--heldout", type=int, default=64)
-    ap.add_argument("--lanczos", type=int, default=32, help="Lanczos steps (spectrum: use 64-128)")
+    ap.add_argument("--lanczos", type=int, default=32, help="Lanczos steps (spectrum: >= its reported steps_needed)")
     ap.add_argument("--estimator", default="both", choices=("lanczos", "dynamics", "both"))
     ap.add_argument("--checkpoints", default="1,50,100", help="spectrum: steps at which to measure")
     ap.add_argument("--horizons", default="1000:-7", help="spectrum: T:log2_tuned_peak,... (the q window)")
@@ -361,7 +361,9 @@ def main():
     ap.add_argument("--lr-factor", type=float, default=1 / 8, help="dynamics: constant lr / peak")
     ap.add_argument("--batch-factor", type=int, default=16, help="dynamics: batch / --batch")
     ap.add_argument("--out", default=None, help="append json lines here")
+    ap.add_argument("--threads", type=int, default=1, help="torch threads (more oversubscribe a shared CPU)")
     args = ap.parse_args()
+    torch.set_num_threads(args.threads)
     if args.probe == "edge":
         edge(args)
     if args.probe == "spectrum" and args.estimator != "dynamics":
