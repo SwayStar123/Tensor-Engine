@@ -4,8 +4,6 @@ from __future__ import annotations
 from collections import Counter
 import math
 
-import torch
-
 from .. import lineage, provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
@@ -31,6 +29,11 @@ def reduction_sum(op, d, size, assumes: tuple[Stated, ...]) -> Accumulation:
     trained = (TRAINED_GAIN_READING,) if d.delta.get(x) is not None else ()
     return Accumulation("reduction", size, d.trained(y) - derived_factor(op, d) - d.trained(x), assumes + trained)
 
+
+INDEPENDENT_COORDINATES = Stated(
+    "independent reduced coordinates",
+    "with fluctuations=False, a feature reduction of a tensor whose LLN limit is zero carries its recorded RMS "
+    "fluctuation as a sum of independent centred coordinates (sqrt(n)), not derived from their covariance")
 
 SIZE = Var("over_size")
 
@@ -186,39 +189,38 @@ class FeatureReduce(Primitive):
         return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
 
     def run(self, op, xs, w, ctx):
-        fn = getattr(xs[0], op.attrs["operation"])
-        return fn(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
+        return xs[0].sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"]) * ctx.factor(op) * count_scale(op, ctx)
 
     def predict(self, op, xs, ctx):
-        # a CLT sum of n entries (a coherent one is `unpredicted`); `run`'s mean divides by n (the declared factor is
-        # its scale only)
+        # a CLT sum of n entries (a coherent one is `unpredicted`)
         n = ctx.numel(op.attrs["over"])
-        return xs[0][0] * math.sqrt(n) / (n if op.attrs["operation"] == "mean" else 1), xs[0][1]
+        return xs[0][0] * math.sqrt(n) * ctx.factor(op) * count_scale(op, ctx), xs[0][1]
 
     def first_step(self, op, xs, y, sc):
         raise NotImplementedError(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
-        # the true sum over the reduced coordinates (a moment: LLN, or CLT when exactly zero), times the mean's 1 / n
+        import torch
         from ..tp.series import Series
+        # the true sum over the reduced coordinates (`Tape.reduce`: LLN, or CLT where exactly zero) times `run`'s multiplier
         grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
 
         def total(c):
             return c.sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
         node = model.tape.reduce(xs[0], total, model.map_axes(op, xs[0], name), grows, name)
-        s = normalisation(op, model)
+        s = multiplier(op, model)
         if grows and model.at_init and node.value.is_zero:
             unit = Series.of(torch.ones((), dtype=model.tape.dtype))
             best = model.moment_fluctuation(lambda a, _: total(a), xs[0].value, unit, grows)
             if best is not None:
                 model.fluctuations[name] = (best[0] + s.exp, best[1] * abs(s.coef))
-        return model.tape.scale(node, s, name) if (s.coef, s.exp) != (1.0, 0) else node
+        return model.tape.scale(node, s, name)
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        # a sum of n independent centred coordinates (the RMS estimate's reading, `LimitModel.moment_fluctuation`)
         over = op.attrs["over"]
+        model.issue(f"{op.output.name}: {INDEPENDENT_COORDINATES.statement}")
         count = math.prod(model.layout.base[d.name] for d in over)
-        s = normalisation(op, model)
+        s = multiplier(op, model)
         power = sum_power(sum(map(model.layout.grows, over)), zero_mean=True)
         return exponent + power + s.exp, coef * math.sqrt(count) * abs(s.coef)
 
@@ -233,13 +235,19 @@ class FeatureReduce(Primitive):
                                                         for name in ("W_mean", "W_sum")))
 
 
-def normalisation(op, model):
-    """The op's multiplier on the true sum at width ratio r (a `tp.series.Scalar`): its declared factor, with the mean's
-    1 / (base count) coefficient."""
+def count_scale(op, ctx) -> float:
+    """The op's multiplier on its sum over its fused factor (`Context.factor`: the mean's n^-1 scale times any fused
+    constant, `x.mean() * c`, `x.sum() / width`): the mean's 1 / (count at the base shape)."""
+    if op.attrs["operation"] == "sum":
+        return 1.0
+    return 1 / math.prod(ctx.base_size(d) for d in op.attrs["over"])
+
+
+def multiplier(op, model) -> Scalar:
+    """`run`'s multiplier on the true sum at width ratio r."""
     from ..tp.series import Scalar
     f = model.factor(op)
-    count = math.prod(model.layout.base[d.name] for d in op.attrs["over"]) if op.attrs["operation"] == "mean" else 1
-    return Scalar(f.coef / count, f.exp)
+    return Scalar(f.coef * count_scale(op, model.ctx), f.exp)
 
 
 # finite-size allowance (`validate.off`): widths 64-1024 through a reduction over two groups, whose subleading 1/n terms

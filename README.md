@@ -184,7 +184,7 @@ has no rule for, or whose rules read an update rank its fixed batch does not rea
 ```python
 from tensor_engine import limit_reference
 
-reference = limit_reference(derive_for(graph, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, lr=0.02,
+reference = limit_reference(derive_for(graph, ADAM), {"in": 8, "hidden": 16, "out": 8}, lr=0.02,
                             steps=1, robust=0, virtual=32, sample=128)
 assert reference.applicable and not reference.real
 ```

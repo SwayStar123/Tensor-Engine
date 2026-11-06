@@ -1,9 +1,9 @@
 """The Tensor Programs limit as the reference a derivation's width exponents are checked against, per tensor.
 
-`limit_reference` trains the derivation's graph in the infinite-width limit under its rules (`compare`) and reports
-each row's verdict kind, and what is outside the limit's reach: every op and trained parameter without a limit rule
-or whose rules read an update rank the limit's fixed batch does not realise (before running), else the refusal the run
-raised. `derive_in_limit_regime` derives a graph in the limit's rank regime.
+`limit_reference` trains the derivation's graph in the limit under its rules (`compare`) and gives each row's kind,
+or what is out of the limit's reach. An op or transform without a limit rule stops the whole run (the program cannot
+execute past it); a rank-regime gap refuses the whole derivation (its rules read another regime than the one the
+limit realises, so no row would be a verdict). `derive_in_limit_regime` gives a derivation in the limit's regime.
 """
 from __future__ import annotations
 
@@ -13,10 +13,9 @@ from pathlib import Path
 
 import torch
 
-from ..model_zoo.models import mlp
 from ..param_geometry import param_geometry
 from ..parameterization import parameterize
-from ..primitives import KINDS, PRIMITIVES, Primitive
+from ..primitives import PRIMITIVES, Primitive
 from ..solve import derive_for
 from ..torch_ops import ENCODINGS
 from ..validate import at_measurement
@@ -24,19 +23,20 @@ from . import BASE_EPS
 from .compare import Row, compare, rank_regime_mismatches
 from .program import transform_of
 
-BATCH, POSITIONS = 2, 4
+BATCH, POSITIONS = 2, 4     # the limit's fixed batch: its updates' rank is at most steps * BATCH * POSITIONS
 UNSUPPORTED, UNSUPPORTED_OR_ERROR = "unsupported", "unsupported-or-error"
-DIVERGES = "LIMIT DIVERGES"     # this module's verdict for logits the rules make grow
-SATURATES = "LIMIT SATURATES"   # `compare`'s verdict for a limit whose values saturate
+DERIVABLE = "derivable"     # a rank-regime gap: `derive_in_limit_regime` gives a comparable derivation
+DIVERGES = "LIMIT DIVERGES"     # the row for logits the rules make grow
 
 
 @dataclass(frozen=True)
 class OutOfReach:
-    name: str       # op output, parameter, or "run" (a refusal raised while running)
+    name: str       # op output, parameter, or "run"
+    category: str   # op / transform / rank regime / run refusal
     kind: str       # op kind, the parameter's transform, or the refusal's exception type
     reason: str
-    triage: str = UNSUPPORTED   # UNSUPPORTED: a declared gap; UNSUPPORTED_OR_ERROR: a ValueError (maybe a limit bug)
-    where: str = ""             # a refusal's file:line
+    triage: str = UNSUPPORTED   # UNSUPPORTED, DERIVABLE, or UNSUPPORTED_OR_ERROR (a ValueError: maybe a limit bug)
+    where: str = ""             # a run refusal's file:line
 
 
 @dataclass
@@ -50,34 +50,15 @@ class Reference:
 
     @property
     def agreement(self) -> dict[tuple[str, str], dict[int, str]]:
-        """{(quantity, name): {step: `kind_of` its row}}."""
+        """{(quantity, name): {step: its row's kind}}."""
         out: dict[tuple[str, str], dict[int, str]] = {}
         for r in self.rows:
-            out.setdefault((r.quantity, r.name), {})[r.step] = kind_of(r)
+            out.setdefault((r.quantity, r.name), {})[r.step] = r.kind
         return out
 
     @property
     def real(self) -> list[Row]:
-        return [r for r in self.rows if kind_of(r) == "real"]
-
-
-def kind_of(row: Row) -> str:
-    """agree, real, noise, unresolved or onset (TP smaller where the engine's own onset prediction says its order is
-    reached at a later step), from `compare`'s verdict text. ValueError for a verdict family it does not know."""
-    verdict = row.verdict
-    if verdict in ("agree", ""):
-        return "agree"
-    if verdict.startswith("noise"):
-        return "noise"
-    if verdict.startswith(("unresolved", "unavailable")):
-        return "unresolved"
-    if verdict.startswith((DIVERGES, SATURATES)):
-        return "real"
-    if verdict.startswith(("TP LARGER", "TP larger", "TP smaller")):
-        if "engine's order from step" in verdict or "as the engine predicts at this step" in verdict:
-            return "onset"
-        return "real"
-    raise ValueError(f"unknown tp.compare verdict {verdict!r}")
+        return [r for r in self.rows if r.kind == "real"]
 
 
 def has_limit_rule(kind: str) -> bool:
@@ -86,7 +67,7 @@ def has_limit_rule(kind: str) -> bool:
 
 def declared_gaps(graph, optimizer) -> list[OutOfReach]:
     """Every op without a limit rule and every trained parameter whose transform the limit does not run."""
-    gaps = [OutOfReach(op.output.name, op.kind, f"op kind {op.kind!r} has no limit rule")
+    gaps = [OutOfReach(op.output.name, "op", op.kind, f"op kind {op.kind!r} has no limit rule")
             for op in graph.ops if not has_limit_rule(op.kind)]
     geometry = param_geometry(graph)
     for name, p in graph.params.items():
@@ -94,27 +75,27 @@ def declared_gaps(graph, optimizer) -> list[OutOfReach]:
             try:
                 transform_of(optimizer, p, geometry[name])
             except NotImplementedError as e:
-                gaps.append(OutOfReach(name, str(optimizer.transform_for(p, geometry[name])), str(e)))
+                gaps.append(OutOfReach(name, "transform", str(optimizer.transform_for(p, geometry[name])), str(e)))
     return gaps
 
 
 def rank_gaps(derivation, ratios: dict | None = None) -> list[OutOfReach]:
-    """Every trained parameter whose rules read a flat update's rank the limit does not realise
-    (`rank_regime_mismatches`)."""
-    return [OutOfReach(name, "rank regime", f"{why}; `derive_in_limit_regime` derives at the limit's counted rank")
+    """Every parameter `rank_regime_mismatches` names."""
+    graph, optimizer = derivation.graph, derivation.row_steps[0]
+    geometry = param_geometry(graph)
+    return [OutOfReach(name, "rank regime", str(optimizer.transform_for(graph.params[name], geometry[name])),
+                       f"{why}; `derive_in_limit_regime` derives at the limit's counted rank", DERIVABLE)
             for name, why in rank_regime_mismatches(derivation, ratios).items()]
 
 
 def derive_in_limit_regime(graph, optimizer, base: dict, base_depth: dict | None = None, **derive_kwargs):
-    """(derivation, optimizer) comparable with the limit: ``graph`` at the limit's base counts (`validate.at_measurement`
-    at its batch and positions) derived (``derive_kwargs`` go to `derive_for`) under ``optimizer`` with its rank read
-    there (``rank="auto"``)."""
+    """``graph`` at the limit's counts (`validate.at_measurement` at BATCH, POSITIONS) derived (``derive_kwargs``: to
+    `derive_for`) under ``optimizer`` with its rank read there (``rank="auto"``)."""
     counted = at_measurement(graph, base, base_depth or {}, batch=BATCH, seq=POSITIONS)
-    optimizer = optimizer.with_settings(rank="auto")
-    return derive_for(counted, optimizer, **derive_kwargs), optimizer
+    return derive_for(counted, optimizer.with_settings(rank="auto"), **derive_kwargs)
 
 
-def data(graph, base: dict):
+def limit_data(graph, base: dict):
     """(tokens, targets, inputs): one ids tensor below every id-encoded input's own size, normal draws for the dense
     inputs, one targets tensor labelling every loss input."""
     gen = torch.Generator().manual_seed(0)
@@ -134,45 +115,31 @@ def _where(e: Exception) -> str:
     return f"{Path(frame.filename).name}:{frame.lineno}"
 
 
-def limit_reference(derivation, optimizer, base: dict, *, lr: float, base_depth: dict | None = None, rules=None,
+def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | None = None, rules=None,
                     steps: int = 3, robust: int = 2, virtual: int = 128, sample: int = 512,
                     **compare_kwargs) -> Reference:
-    """``derivation``'s exponents against the limit at ``base`` (and ``base_depth`` blocks per stream), trained at base
-    learning rate ``lr`` on `data`. ``rules``: in place of ``parameterize(derivation, optimizer)`` (a planted fault);
-    ``compare_kwargs`` go to `compare`. A derivation not derived for ``optimizer`` (`derive_for`) is refused
-    (ValueError); one in another rank regime than the limit's has its parameters out of reach (`rank_gaps`). A NotImplementedError while running is a declared gap (UNSUPPORTED), a ValueError is kept with its
-    frame (UNSUPPORTED_OR_ERROR: it may be a limit bug); logits the rules make grow (the limit's one RuntimeError) are
-    a real row, "LIMIT DIVERGES"."""
-    if derivation.row_steps is None or derivation.row_steps[0] is not optimizer:
-        by = "no optimizer (`derive`)" if derivation.row_steps is None else derivation.row_steps[0].name
-        raise ValueError(f"limit_reference: the derivation was derived for {by}, not {optimizer.name}: the limit "
-                         "trains it under the optimizer its rules were derived for (`derive_for`)")
-    graph = derivation.graph
+    """``derivation`` against the limit at ``base`` (``base_depth`` blocks per stream), at base learning rate ``lr``
+    under the optimizer it was derived for. ``rules`` replace its parameterisation (a planted fault). Refusals while
+    running: NotImplementedError UNSUPPORTED, ValueError UNSUPPORTED_OR_ERROR; growing logits are a real row."""
+    if derivation.row_steps is None:
+        raise ValueError("limit_reference: a derivation without an optimizer (`derive`): the limit trains under the "
+                         "one its rules were derived for (`derive_for`)")
+    optimizer, graph = derivation.row_steps[0], derivation.graph
     gaps = declared_gaps(graph, optimizer) + rank_gaps(derivation, compare_kwargs.get("ratios"))
     if gaps:
         return Reference(out_of_reach=gaps)
     try:
-        tokens, targets, inputs = data(graph, base)
+        tokens, targets, inputs = limit_data(graph, base)
         rules = parameterize(derivation, optimizer) if rules is None else rules
         rows = compare(graph, derivation, rules, optimizer, base, tokens, targets, steps, base_depth=base_depth,
                        robust=robust, inputs=inputs, base_lr=lr, base_eps=BASE_EPS, virtual=virtual, sample=sample,
                        **compare_kwargs)
     except (NotImplementedError, ValueError) as e:
         triage = UNSUPPORTED if isinstance(e, NotImplementedError) else UNSUPPORTED_OR_ERROR
-        return Reference(out_of_reach=[OutOfReach("run", type(e).__name__, str(e) or repr(e), triage, _where(e))])
+        refusal = OutOfReach("run", "run refusal", type(e).__name__, str(e) or repr(e), triage, _where(e))
+        return Reference(out_of_reach=[refusal])
     except RuntimeError as e:   # after NotImplementedError, its subclass
         if not str(e).startswith("logits ") or "grow like" not in str(e):
             raise
-        return Reference([Row("limit", "logits", 0, None, None, 0.0, f"{DIVERGES}: {e}")])
+        return Reference([Row("limit", "logits", 0, None, None, 0.0, f"{DIVERGES}: {e}", kind="real")])
     return Reference(rows)
-
-
-def supported_kinds(optimizers) -> dict:
-    """What the limit runs today: the primitive kinds with a limit rule and which of ``optimizers`` have one for every
-    parameter of a one-hidden-layer MLP."""
-    with_rule = sorted(filter(has_limit_rule, KINDS))
-    probe = mlp(depth=1)
-    return {"kinds": with_rule,
-            "missing_kinds": sorted(set(KINDS) - set(with_rule)),
-            "optimizers": sorted(o.name for o in optimizers if not declared_gaps(probe, o)),
-            "unsupported_optimizers": sorted(o.name for o in optimizers if declared_gaps(probe, o))}

@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — A feature reduction's coherence is per summed dim; the engine reads it for all of them
+
+Fuzz V3: the TP limit of `feature_reduce` mapped the particles (no count factor, a centred sum's Monte Carlo residue
+kept at O(1)). Fixed: a sum is LLN along the summed growing dims and CLT along those an odd source of the part varies
+along (`Layout.sum_of`, shared by every TP moment and gradient sum), and a centred sum that is roundoff of an exact
+zero (layer norm, then a mean over its features) reads as zero. The engine's `FeatureReduce.init_parity` gives one
+coherence flag for the whole reduction: a centred W x copied along a second growing dim (expand) and summed over both
+reads coherent (LLN) over both, so the engine derives forward n^0 where TP and finite width give n^-1/2 (an upper
+bound, not exact). Splitting it needs a per-dim size in the rule (`linear_reduction` takes one), not a small change;
+open. Conversely a reduction of an exactly centred tensor (a layer norm's mean) reads as CLT, and its sum over width
+makes the derivation infeasible ("sum is O(1) at init") though the sum is exactly zero. `predict` and `run` also
+dropped a fused constant (`x.mean(-1) * c`, `x.sum(-1) / width`; position reductions alike): one multiplier now.
+
 ## 2026-11-06 — Onset's step-1 attention-score change: a layer-0 deficit no derived condition isolates
 
 Fuzz V4: on a 1-layer transformer (SGD and Adam) the TP limit's step-1 `delta scores0/probs0` is n^-1/2, onset's r^0;

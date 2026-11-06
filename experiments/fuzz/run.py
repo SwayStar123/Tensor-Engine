@@ -26,9 +26,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from tensor_engine import SGD, derive_in_limit_regime, limit_reference
+from experiments.tp_engine_check import base_lr
+from tensor_engine import derive_in_limit_regime, limit_reference
 from tensor_engine.primitives import KINDS
-from tensor_engine.tp.reference import kind_of
+from tensor_engine.tp.compare import rank_regime_mismatches
 
 from . import gate
 from .graphs import (INIT_INDEPENDENT_OF, OPTIMIZERS, SWEEP_OPTIMIZERS, Recipe, axes, build, check, failure,
@@ -121,27 +122,32 @@ def _time_cap(seconds: int):
 
 
 def tp_entry(recipe: Recipe, graph, optimizer, kinds: dict) -> dict:
-    """`limit_reference` at cheap settings on the graph derived in the limit's regime, or why it was skipped or
-    failed."""
+    """`limit_reference` at cheap settings on the derivation the gate judged (`gate.judged`), or, where that one reads
+    a rank regime the limit does not realise, on one derived in the limit's (``rederived``: the parameters that
+    differed); or why it was skipped or failed."""
     mk = measure_kwargs(recipe)
+    entry = {"optimizer": optimizer.name}
     try:
         with _time_cap(TP_SECONDS):
-            derivation, counted = derive_in_limit_regime(graph, optimizer, mk["base"], mk["base_depth"],
-                                                         init_independent_of=INIT_INDEPENDENT_OF)
-            result = limit_reference(derivation, counted, mk["base"], base_depth=mk["base_depth"],
-                                     lr=0.5 if optimizer is SGD else 0.02, **TP_SETTINGS)
+            _, derivation = gate.judged(graph, optimizer, **mk)
+            mismatched = rank_regime_mismatches(derivation)
+            if mismatched:
+                entry["rederived"] = sorted(mismatched)
+                derivation = derive_in_limit_regime(graph, optimizer, mk["base"], mk["base_depth"],
+                                                    init_independent_of=INIT_INDEPENDENT_OF)
+            result = limit_reference(derivation, mk["base"], base_depth=mk["base_depth"],
+                                     lr=base_lr(derivation.graph, optimizer), **TP_SETTINGS)
     except _Overtime:
-        return {"optimizer": optimizer.name, "status": "skipped", "reason": f"over the {TP_SECONDS} s cost cap"}
+        return {**entry, "status": "skipped", "reason": f"over the {TP_SECONDS} s cost cap"}
     except Exception as e:      # the limit failing outside its declared refusals: rejected or crashed
-        return {"optimizer": optimizer.name, **failure_record(e)}
+        return {**entry, **failure_record(e)}
     if not result.applicable:
-        return {"optimizer": optimizer.name, "status": "not_applicable",
-                "reason": "; ".join(g.reason for g in result.out_of_reach)[:2000],
+        return {**entry, "status": "not_applicable", "reason": "; ".join(g.reason for g in result.out_of_reach)[:2000],
                 "out_of_reach": [asdict(g) for g in result.out_of_reach]}
     rows = [{"quantity": r.quantity, "name": r.name, "step": r.step, "op_kind": kinds.get(r.name),
              "engine": None if r.engine is None else str(r.engine), "tp": None if r.tp is None else str(r.tp),
-             "kind": kind_of(r), "verdict": r.verdict[:300]} for r in result.rows]
-    return {"optimizer": optimizer.name, "status": "ran", "rows": rows}
+             "kind": r.kind, "verdict": r.verdict[:300]} for r in result.rows]
+    return {**entry, "status": "ran", "rows": rows}
 
 
 def run_config(optimizers, only_axes=None) -> dict:
@@ -411,7 +417,8 @@ def _tp_match(record: dict, optimizer: str, v: gate.Verdict) -> str:
     row = next((r for r in entry["rows"] if (r["quantity"], r["name"], r["step"]) == _tp_key(v)), None)
     if row is None:
         return "no TP row for {} {} step {}".format(*_tp_key(v))
-    return f"TP {row['tp']} engine {row['engine']}: {row['kind']}"
+    rederived = f" (limit-regime derivation: {', '.join(entry['rederived'])})" if "rederived" in entry else ""
+    return f"TP {row['tp']} engine {row['engine']}: {row['kind']}{rederived}"
 
 
 def summary(records: list[dict], shrinks: list[dict], judge: gate.Gate = None) -> dict:
