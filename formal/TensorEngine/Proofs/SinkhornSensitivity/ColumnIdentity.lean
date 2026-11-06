@@ -45,7 +45,7 @@ theorem column_sum_readout [Nonempty (Fin n)] (ε : ℝ) (hε : 0 ≤ ε)
     simp only [one_div]
   constructor
   · exact hexp
-  · rw [scaled_sweep ε B z hε (Nat.one_le_of_lt j.isLt),
+  · rw [scaled_sweep ε B z hε,
       ← scaled_rowPot ε B z hε, hexp]
     simp_rw [Ops.sinkhornCols_apply]
     change (∑ i, scaled B (x', z.2) i j / (S + ε)) = _

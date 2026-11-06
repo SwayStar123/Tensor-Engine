@@ -10,7 +10,7 @@ variable {n : ℕ}
 
 /-- One differentiated sweep contracts oscillation, up to the second-order forcing. -/
 theorem potDeriv_second_step [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
-    (hε1 : ε < 1) (Z E : Fin n → Fin n → ℝ) (hE : ∀ i j, |E i j| ≤ 1)
+    (hε1 : ε < 1) (Z E : Fin n → Fin n → ℝ)
     (B1 : ℝ → Fin n → Fin n → ℝ)
     (hB : ∀ t i j, HasDerivAt
       (fun r => logInput ε (fun a b => Z a b + r * E a b) i j) (B1 t i j) t)
@@ -25,7 +25,7 @@ theorem potDeriv_second_step [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
     (hvy : ∀ j, HasDerivAt (fun r =>
       (potDeriv ε (fun t => logInput ε (fun a b => Z a b + t * E a b)) B1 k r).2 j)
       (v.2 j) s)
-    (Vk : ℝ) (hVk0 : 0 ≤ Vk) (hv : OscLe v Vk)
+    (Vk : ℝ) (hv : OscLe v Vk)
     (hcross : ∀ i j, |(potDeriv ε
       (fun t => logInput ε (fun a b => Z a b + t * E a b)) B1 (k + 1) s).1 i -
       B1 s i j - (potDeriv ε
@@ -106,12 +106,12 @@ theorem potDeriv_second_step [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
   have htv : ∀ i l, ∑ j, max (P i j - P l j) 0 ≤ sinkTau H := by
     simpa [P, X, Bs, Zs, sinkTau, sinkR] using
       state_row_tv ε H Zs hn hε0.le hs z
-  obtain ⟨fx, hfx, hdx⟩ := potDeriv_second_row ε H hε0 hε1 Z E hE B1 hB hB1
+  obtain ⟨fx, hfx, hdx⟩ := potDeriv_second_row ε H hε0 hε1 Z E B1 hB hB1
     B2 s hB2 hB2b hs k v hvx hvy
   let x2 := fun i => α i * v.1 i + (1 - α i) * ∑ j, P i j * v.2 j + fx i
   have hx2 : ∀ i, HasDerivAt (fun r => (potDeriv ε Bs B1 (k + 1) r).1 i)
       (x2 i) s := by simpa [Bs, z, X, α, P, x2] using hdx
-  obtain ⟨fy, hfy, hdy⟩ := potDeriv_second_col ε H hε0 hε1 Z E hE Bs rfl B1
+  obtain ⟨fy, hfy, hdy⟩ := potDeriv_second_col ε H hε0 hε1 Z E Bs rfl B1
     (by simpa [Bs] using hB) hB1 B2 s hB2 hB2b hs k v
     (by simpa [Bs] using hvx) (by simpa [Bs] using hvy) x2 hx2
     (by simpa [Bs] using hcross)
@@ -121,7 +121,7 @@ theorem potDeriv_second_step [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
   · simpa [v', Bs] using hx2
   · simpa [v', Bs, z, X, xr, Y, α, P, β, Q, y2] using hdy
   · have ho := block_forced_osc (sinkTau H) a Vk (sinkSecondForce ε H)
-      P Q α β v.1 v.2 fx fy hτ0 hτ1 ha0 ha1 hP0 hP1 htv hQ0 hQ1 hα hβ hv
+      P Q α β v.1 v.2 fx fy hτ1 ha0 ha1 hP0 hP1 htv hQ0 hQ1 hα hβ hv
       (by rw [sinkSecondForce]; positivity) hfx hfy
     have hcoef : 1 - (1 - a) ^ 2 * (1 - sinkTau H) = sinkQ ε H := by
       have hone : 1 - a = h / (h + ε) := by

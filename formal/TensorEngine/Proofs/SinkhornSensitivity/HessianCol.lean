@@ -12,7 +12,7 @@ variable {n : ℕ}
 
 /-- A column sweep has the required affine second derivative with bounded forcing. -/
 theorem potDeriv_second_col [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε1 : ε < 1)
-    (Z E : Fin n → Fin n → ℝ) (hE : ∀ i j, |E i j| ≤ 1)
+    (Z E : Fin n → Fin n → ℝ)
     (Bs : ℝ → Fin n → Fin n → ℝ)
     (hBs : Bs = fun t => logInput ε (fun a b => Z a b + t * E a b))
     (B1 : ℝ → Fin n → Fin n → ℝ)
@@ -30,9 +30,6 @@ theorem potDeriv_second_col [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε
     (hcross : ∀ i j, |(potDeriv ε Bs B1 (k + 1) s).1 i - B1 s i j -
       (potDeriv ε Bs B1 k s).2 j| ≤ sinkSecondSpan ε H) :
     let z := pot ε (Bs s) k
-    let X := scaled (Bs s) z
-    let α := fun i => ε / ((∑ l, X i l) + ε)
-    let P := fun i j => X i j / ∑ l, X i l
     let Y := scaled (Bs s) (rowPot ε (Bs s) z.1 z.2, z.2)
     let β := fun j => ε / ((∑ l, Y l j) + ε)
     let Q := fun j i => Y i j / ∑ l, Y l j
@@ -55,7 +52,7 @@ theorem potDeriv_second_col [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε
       (B1 t) (vd t).1 (vd t).2 (hB t) (hp k t).1 (hp k t).2 i
     simpa [xc, xd, zc, vd, potDeriv] using hr
   have hosc : OscLe (potDeriv ε BB B1 (k + 1) s) (8 / sinkGap ε H) :=
-    potDeriv_osc ε H hε0 hε1 Z E hE B1 (by simpa [BB] using hB) hB1 s hs (k + 1)
+    potDeriv_osc ε H hε0 hε1 Z E B1 (by simpa [BB] using hB) hB1 s hs (k + 1)
   let d := sinkSecondSpan ε H
   have hd (j : Fin n) : ∀ l m : Fin n ⊕ Unit,
       |Sum.elim (fun i => xd s i - B1 s i j) (fun _ => (vd s).2 j) l -

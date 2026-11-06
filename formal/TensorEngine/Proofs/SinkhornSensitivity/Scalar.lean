@@ -7,7 +7,7 @@ namespace TensorEngine.SinkhornSensitivity
 open Set
 
 /-- The square root of `1 - δ` lies below its elementary affine majorant. -/
-theorem sqrt_one_sub_le (δ : ℝ) (h0 : 0 ≤ δ) (h1 : δ ≤ 1) :
+theorem sqrt_one_sub_le (δ : ℝ) (h1 : δ ≤ 1) :
     Real.sqrt (1 - δ) ≤ 1 - δ / 2 := by
   have hr : 0 ≤ 1 - δ / 2 := by linarith
   rw [← sq_le_sq₀ (Real.sqrt_nonneg _) hr, Real.sq_sqrt (by linarith)]
@@ -148,7 +148,6 @@ theorem sinkhorn_rows_floor {n : ℕ} (iters : ℕ) (ε H : ℝ) (Z : Fin n → 
           (1 / (4 * E)) / (n * ((9 / 4) * E)) := by
             simp only [E]
             field_simp
-            <;> ring
       _ ≤ (1 / (4 * E)) / (n * (2 * E + ε)) := by
         have hden : 2 * E + ε ≤ (9 / 4) * E := by
           have hEinv : 1 / (4 * E) ≤ E / 4 := by

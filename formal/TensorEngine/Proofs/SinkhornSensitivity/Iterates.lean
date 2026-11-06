@@ -80,7 +80,7 @@ theorem pot_hasDerivAt [Nonempty (Fin n)] (ε : ℝ) (hε : 0 ≤ ε)
 
 /-- The derivatives of every potential iterate have uniformly bounded oscillation. -/
 theorem potDeriv_osc [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε1 : ε < 1)
-    (Z E : Fin n → Fin n → ℝ) (hE : ∀ i j, |E i j| ≤ 1)
+    (Z E : Fin n → Fin n → ℝ)
     (B1 : ℝ → Fin n → Fin n → ℝ)
     (hBd : ∀ t i j, HasDerivAt (fun r => logInput ε (fun a b => Z a b + r * E a b) i j)
       (B1 t i j) t) (hB1 : ∀ t i j, |B1 t i j| ≤ 2)
@@ -223,7 +223,7 @@ theorem potDeriv_osc [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε1 : ε 
         (fun i => hasDerivAt_const s _) (fun j => hasDerivAt_const s _)).2.2
       simpa [fx, fy, Bs, Zs, xr] using hd (hB1 s)
     have hout := block_forced_osc (sinkTau H) a (8 / sinkGap ε H) 2 P Q α β
-      v.1 v.2 fx fy hτ0 hτ1 ha0 ha1 hP0 hP1 htv hQ0 hQ1 hα hβ ih
+      v.1 v.2 fx fy hτ1 ha0 ha1 hP0 hP1 htv hQ0 hQ1 hα hβ ih
       (by norm_num) hforce.1 hforce.2
     have hcoef : 1 - (1 - a) ^ 2 * (1 - sinkTau H) = q := by
       have hone : 1 - a = h / (h + ε) := by
@@ -273,7 +273,7 @@ theorem potDeriv_osc [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε1 : ε 
 
 
 /-- Each executed Sinkhorn log-entry has dimension-free directional sensitivity. -/
-theorem sinkhorn_log_sensitivity (hn : 1 ≤ n) (ε H : ℝ) (hε0 : 0 < ε)
+theorem sinkhorn_log_sensitivity (ε H : ℝ) (hε0 : 0 < ε)
     (hε1 : ε < 1) (Z E : Fin n → Fin n → ℝ) (hZ : ∀ i j, |Z i j| ≤ H)
     (hE : ∀ i j, |E i j| ≤ 1) (K : ℕ) (hK : 1 ≤ K) (i j : Fin n) :
     ∃ d, HasDerivAt (fun s => Real.log (Ops.sinkhorn K ε
@@ -289,12 +289,12 @@ theorem sinkhorn_log_sensitivity (hn : 1 ≤ n) (ε H : ℝ) (hε0 : 0 < ε)
   let v := potDeriv ε B D k 0
   haveI : Nonempty (Fin n) := ⟨i⟩
   have hp := pot_hasDerivAt ε hε0.le B D hBd k 0
-  have ho := potDeriv_osc ε H hε0 hε1 Z E hE D hBd hDb 0 (by simpa using hZ) k
+  have ho := potDeriv_osc ε H hε0 hε1 Z E D hBd hDb 0 (by simpa using hZ) k
   let d := D 0 i j - v.1 i + v.2 j
   refine ⟨d, ?_, ?_⟩
   · have heq (s : ℝ) : Ops.sinkhorn K ε (fun a b => Z a b + s * E a b) i j =
         Real.exp (B s i j - (pot ε (B s) k).1 i + (pot ε (B s) k).2 j) := by
-      rw [hK', sinkhorn_eq_scaled k ε hε0.le hn]
+      rw [hK', sinkhorn_eq_scaled k ε hε0.le]
       rfl
     have hd := ((hBd 0 i j).sub (hp.1 i)).add (hp.2 j)
     convert hd.exp.log (Real.exp_ne_zero _) using 1

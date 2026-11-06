@@ -20,7 +20,6 @@ private lemma sum_posPart_eq {κ : Type*} [Fintype κ] (p q : κ → ℝ)
   rw [← Finset.sum_sub_distrib, ← Finset.sum_congr rfl (fun j _ ↦ he j), hz]
 
 private lemma expectation_tv {κ : Type*} [Fintype κ] (p q : κ → ℝ) (t D : ℝ)
-    (hp : ∀ j, 0 ≤ p j) (hq : ∀ j, 0 ≤ q j)
     (hs : ∑ j, p j = 1) (ht : ∑ j, q j = 1)
     (htv : ∑ j, max (p j - q j) 0 ≤ t)
     (v : κ → ℝ) (hv : ∀ j l, |v j - v l| ≤ D) :
@@ -183,13 +182,13 @@ theorem colConditional_tv {n : ℕ} (X : Fin n → Fin n → ℝ)
 
 /-- Pairwise row total variation contracts the oscillation of expectations. -/
 theorem dobrushin_osc {ι κ : Type*} [Fintype ι] [Fintype κ]
-    (P : ι → κ → ℝ) (τ D : ℝ) (hP0 : ∀ i j, 0 ≤ P i j)
+    (P : ι → κ → ℝ) (τ D : ℝ)
     (hP1 : ∀ i, ∑ j, P i j = 1)
     (htv : ∀ i k, ∑ j, max (P i j - P k j) 0 ≤ τ)
     (v : κ → ℝ) (hv : ∀ j l, |v j - v l| ≤ D) :
     ∀ i k, |∑ j, P i j * v j - ∑ j, P k j * v j| ≤ τ * D := by
   intro i k
-  exact expectation_tv _ _ τ D (hP0 i) (hP0 k) (hP1 i) (hP1 k) (htv i k) v hv
+  exact expectation_tv _ _ τ D (hP1 i) (hP1 k) (htv i k) v hv
 
 
 

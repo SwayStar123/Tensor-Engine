@@ -101,7 +101,7 @@ theorem sinkhorn_divisor_osc_summable (hn : 1 ≤ n) (hε0 : 0 < ε) (hε1 : ε 
         |Real.log ((∑ l, Ops.sinkhornRows ε (Ops.sinkhorn (k + 1) ε Z) l (j k)) + ε) -
           Real.log ((∑ l, Ops.sinkhornRows ε (Ops.sinkhorn (k + 1) ε Z) l (j' k)) + ε)| ≤
         2 * C * q ^ k := by
-    rw [sinkhorn_eq_scaled k ε hε0.le hn Z]
+    rw [sinkhorn_eq_scaled k ε hε0.le Z]
     rw [← scaled_rowPot ε B (pot ε B k) hε0.le]
     rw [log_row_divisor (ε := ε) hε0.le B (pot ε B k) (i k),
       log_row_divisor (ε := ε) hε0.le B (pot ε B k) (i' k),

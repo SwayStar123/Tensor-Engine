@@ -52,7 +52,7 @@ theorem sinkhorn_column_value (hn : 1 ≤ n) (hε0 : 0 < ε) (hε1 : ε < 1)
   have hg : |g| ≤ sinkD ε H * sinkQ ε H ^ k := by simpa [g] using hr
   have he := exp_sub_one_le g (sinkFloor ε H + ε) (by linarith [hf.1]) hf.2 heg
   rw [show 2 + k = (k + 1) + 1 by omega,
-    sinkhorn_eq_scaled (k + 1) ε hε0.le hn Z]
+    sinkhorn_eq_scaled (k + 1) ε hε0.le Z]
   rw [show pot ε (logInput ε Z) (k + 1) =
       sweep ε (logInput ε Z) (pot ε (logInput ε Z) k) by
         simp [pot, Function.iterate_succ_apply']]

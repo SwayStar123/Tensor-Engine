@@ -10,15 +10,16 @@ open scoped BigOperators
 /-- Column sums have exponentially decaying directional sensitivity. -/
 theorem sinkhorn_column_sensitivity {n : ℕ} {ε H : ℝ}
     {Z E : Fin n → Fin n → ℝ} (hn : 1 ≤ n) (hε0 : 0 < ε) (hε1 : ε < 1)
-    (hH : 0 ≤ H) (hZ : ∀ a b, |Z a b| ≤ H) (hE : ∀ a b, |E a b| ≤ 1)
+    (hZ : ∀ a b, |Z a b| ≤ H) (hE : ∀ a b, |E a b| ≤ 1)
     (K : ℕ) (hK : 1 ≤ K) (j : Fin n) :
     ∃ d, HasDerivAt (fun s => ∑ i, Ops.sinkhorn K ε
       (fun a b => Z a b + s * E a b) i j) d 0 ∧
       |d| ≤ ε * sinkC1 ε H * (1 - sinkGap ε (H + 1) / 2) ^ (K - 1) := by
   classical
+  have hH : 0 ≤ H := (abs_nonneg _).trans (hZ ⟨0, hn⟩ ⟨0, hn⟩)
   by_cases hK1 : K = 1
   · subst K
-    obtain ⟨d, hd, hb⟩ := sinkhorn_one_column_sensitivity hn hε0 hε1 hZ hE j
+    obtain ⟨d, hd, hb⟩ := sinkhorn_one_column_sensitivity hn hε0 hZ hE j
     refine ⟨d, hd, ?_⟩
     simp only [Nat.reduceSub, pow_zero, mul_one]
     calc
@@ -49,21 +50,21 @@ theorem sinkhorn_column_sensitivity {n : ℕ} {ε H : ℝ}
               _ ≤ 1 := by simpa using hE i j
             linarith [hZ i j]
       obtain ⟨v, v', _, hv, _, hv', _, hb⟩ :=
-        potDeriv_second_uniform ε (H + 1) hε0 hε1 Z E hE B1
+        potDeriv_second_uniform ε (H + 1) hε0 hε1 Z E B1
           (fun t i j => (hB t i j).1) (fun t i j => (hB t i j).2.2.1)
           (B2 t) t (fun i j => (hB t i j).2.1)
           (fun i j => (hB t i j).2.2.2) hzt k
       exact ⟨v.2 j, v'.2 j, by simpa [Bs] using hv j,
         by simpa [Bs] using hv' j, by simpa [sinkM] using hb j⟩
     obtain ⟨d, hd, hb⟩ := column_sensitivity_taylor hn hε0 hε1 hH hZ hE Bs B1
-      rfl (fun t i j => (hB t i j).2.2.1) (fun t i j => (hB t i j).1) j k hsec
+      rfl (fun t i j => (hB t i j).1) j k hsec
     refine ⟨d, hd, ?_⟩
     let ρ := 1 - sinkGap ε (H + 1) / 2
     have hg := sinkGap_general hε0 hε1 (by linarith : 0 ≤ H + 1)
     have hρ : 0 < ρ := by dsimp [ρ]; linarith
     have hsqrt : Real.sqrt (sinkQ ε (H + 1)) ≤ ρ := by
       rw [sinkQ]
-      exact sqrt_one_sub_le _ hg.1.le hg.2
+      exact sqrt_one_sub_le _ hg.2
     have hpow : Real.sqrt (sinkQ ε (H + 1)) ^ k ≤ ρ ^ k :=
       pow_le_pow_left₀ (Real.sqrt_nonneg _) hsqrt k
     have hcoef : 0 ≤ ε / (sinkFloor ε H + ε) *

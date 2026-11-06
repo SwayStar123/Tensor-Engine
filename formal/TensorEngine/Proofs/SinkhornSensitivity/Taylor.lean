@@ -17,7 +17,6 @@ theorem column_sensitivity_taylor (hn : 1 ≤ n) (hε0 : 0 < ε) (hε1 : ε < 1)
     (hH : 0 ≤ H) (hZ : ∀ a b, |Z a b| ≤ H) (hE : ∀ a b, |E a b| ≤ 1)
     (Bs B1 : ℝ → Fin n → Fin n → ℝ)
     (hBs : Bs = fun t => logInput ε (fun a b => Z a b + t * E a b))
-    (hB1 : ∀ t i j, |B1 t i j| ≤ 2)
     (hBderiv : ∀ t i j, HasDerivAt (fun r => Bs r i j) (B1 t i j) t)
     (j : Fin n) (k : ℕ)
     (hsec : ∀ t ∈ Set.Icc (0 : ℝ) 1, ∃ v v' : ℝ,
@@ -121,7 +120,7 @@ theorem column_sensitivity_taylor (hn : 1 ≤ n) (hε0 : 0 < ε) (hε1 : ε < 1)
   have heq : (fun s => ∑ i, Ops.sinkhorn (k + 2) ε
       (fun a b => Z a b + s * E a b) i j) = fun s => 1 - ε * Real.exp (g s) := by
     funext s
-    rw [show k + 2 = (k + 1) + 1 by omega, sinkhorn_eq_scaled (k + 1) ε hε0.le hn]
+    rw [show k + 2 = (k + 1) + 1 by omega, sinkhorn_eq_scaled (k + 1) ε hε0.le]
     rw [show pot ε (logInput ε (fun a b => Z a b + s * E a b)) (k + 1) =
       sweep ε (logInput ε (fun a b => Z a b + s * E a b))
         (pot ε (logInput ε (fun a b => Z a b + s * E a b)) k) by

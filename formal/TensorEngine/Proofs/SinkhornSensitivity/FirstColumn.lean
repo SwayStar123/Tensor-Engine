@@ -11,7 +11,7 @@ open scoped BigOperators
 variable {n : ℕ} {ε H : ℝ} {Z E : Fin n → Fin n → ℝ}
 
 /-- After the initial column step, a column sum has sensitivity at most `2 ε exp(2H)`. -/
-theorem sinkhorn_one_column_sensitivity (hn : 1 ≤ n) (hε0 : 0 < ε) (hε1 : ε < 1)
+theorem sinkhorn_one_column_sensitivity (hn : 1 ≤ n) (hε0 : 0 < ε)
     (hZ : ∀ a b, |Z a b| ≤ H) (hE : ∀ a b, |E a b| ≤ 1) (j : Fin n) :
     ∃ d, HasDerivAt (fun s => ∑ i, Ops.sinkhorn 1 ε
       (fun a b => Z a b + s * E a b) i j) d 0 ∧ |d| ≤ 2 * ε * sinkR H := by
@@ -57,7 +57,7 @@ theorem sinkhorn_one_column_sensitivity (hn : 1 ≤ n) (hε0 : 0 < ε) (hε1 : �
         simpa [mul_comm] using
           mul_le_mul_of_nonneg_left (by simpa using (hb i 0).2.2.1) (hApos 0 i).le
       _ = 2 * S 0 := by simp [S, Finset.mul_sum]
-  have hfloor := softmax_col_floor hn ε H Z hε0.le hε1 hZ j
+  have hfloor := softmax_col_floor hn ε H Z hε0.le hZ j
   have hSfloor : 1 / sinkR H ≤ S 0 := by
     have hnε : 1 ≤ 1 + (n : ℝ) * ε := by
       exact le_add_of_nonneg_right (mul_nonneg (Nat.cast_nonneg n) hε0.le)

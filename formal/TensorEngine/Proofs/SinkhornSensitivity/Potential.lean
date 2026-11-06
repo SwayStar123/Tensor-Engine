@@ -75,7 +75,7 @@ theorem scaled_colPot (ε : ℝ) (B : Fin n → Fin n → ℝ) (x y : Fin n → 
 
 /-- One potential sweep represents one executed row-then-column round. -/
 theorem scaled_sweep (ε : ℝ) (B : Fin n → Fin n → ℝ) (z : State n)
-    (hε : 0 ≤ ε) (hn : 1 ≤ n) :
+    (hε : 0 ≤ ε) :
     scaled B (sweep ε B z) = Ops.sinkhornCols ε (Ops.sinkhornRows ε (scaled B z)) := by
   rw [sweep, scaled_colPot ε B _ _ hε, ← scaled_rowPot ε B z hε]
 
@@ -87,7 +87,7 @@ private theorem rounds_eq_iterate (k : ℕ) (ε : ℝ) (X : Fin n → Fin n → 
     rw [Ops.sinkhornRounds, ih, Function.iterate_succ_apply]
 
 /-- The potential iterate represents the executed Sinkhorn output. -/
-theorem sinkhorn_eq_scaled (k : ℕ) (ε : ℝ) (hε : 0 ≤ ε) (hn : 1 ≤ n)
+theorem sinkhorn_eq_scaled (k : ℕ) (ε : ℝ) (hε : 0 ≤ ε)
     (Z : Fin n → Fin n → ℝ) :
     Ops.sinkhorn (k + 1) ε Z = scaled (logInput ε Z) (pot ε (logInput ε Z) k) := by
   simp only [Ops.sinkhorn, Nat.add_sub_cancel, pot, rounds_eq_iterate]
@@ -110,7 +110,7 @@ theorem sinkhorn_eq_scaled (k : ℕ) (ε : ℝ) (hε : 0 ≤ ε) (hn : 1 ≤ n)
     | succ m ih =>
       intro z
       rw [Function.iterate_succ_apply', Function.iterate_succ_apply', ih,
-        ← scaled_sweep ε _ _ hε hn]
+        ← scaled_sweep ε _ _ hε]
   exact hinter k _
 
 /-- Row potentials commute with a common additive gauge shift. -/
@@ -194,7 +194,7 @@ theorem sweep_mono (ε : ℝ) (B : Fin n → Fin n → ℝ) (hε : 0 ≤ ε)
 
 
 /-- A balanced positive scaling makes the row half-step fixed. -/
-theorem rowPot_fixed (ε : ℝ) (B : Fin n → Fin n → ℝ) (hε0 : 0 ≤ ε) (hε1 : ε < 1)
+theorem rowPot_fixed (ε : ℝ) (B : Fin n → Fin n → ℝ)
     (p q : Fin n → ℝ) (hp : ∀ i, 0 < p i) (hq : ∀ j, 0 < q j)
     (hbal : (∀ i, ∑ j, Real.exp (B i j) / (p i * q j) = 1 - ε) ∧
       ∀ j, ∑ i, Real.exp (B i j) / (p i * q j) = 1 - ε) :
@@ -209,19 +209,18 @@ theorem rowPot_fixed (ε : ℝ) (B : Fin n → Fin n → ℝ) (hε0 : 0 ≤ ε) 
       intro j
       rw [Real.exp_add, Real.exp_neg, Real.exp_log (hq j)]
       field_simp [(hp i).ne', (hq j).ne']
-      <;> ring
     simp_rw [heq, ← Finset.mul_sum]
     rw [hbal.1 i]
     ring]
 
 /-- A balanced positive scaling is fixed by a complete potential sweep. -/
-theorem sweep_fixed (ε : ℝ) (B : Fin n → Fin n → ℝ) (hε0 : 0 ≤ ε) (hε1 : ε < 1)
+theorem sweep_fixed (ε : ℝ) (B : Fin n → Fin n → ℝ)
     (p q : Fin n → ℝ) (hp : ∀ i, 0 < p i) (hq : ∀ j, 0 < q j)
     (hbal : (∀ i, ∑ j, Real.exp (B i j) / (p i * q j) = 1 - ε) ∧
       ∀ j, ∑ i, Real.exp (B i j) / (p i * q j) = 1 - ε) :
     sweep ε B (fun i => Real.log (p i), fun j => -Real.log (q j)) =
       (fun i => Real.log (p i), fun j => -Real.log (q j)) := by
-  have hr := rowPot_fixed ε B hε0 hε1 p q hp hq hbal
+  have hr := rowPot_fixed ε B p q hp hq hbal
   apply Prod.ext hr
   funext j
   simp only [sweep, colPot, hr]
@@ -233,7 +232,6 @@ theorem sweep_fixed (ε : ℝ) (B : Fin n → Fin n → ℝ) (hε0 : 0 ≤ ε) (
       intro i
       rw [Real.exp_sub, Real.exp_log (hp i)]
       field_simp [(hp i).ne', (hq j).ne']
-      <;> ring
     simp_rw [heq, ← Finset.mul_sum]
     rw [hbal.2 j]
     ring]
@@ -259,7 +257,7 @@ theorem row_interval_invariant (ε : ℝ) (B : Fin n → Fin n → ℝ) (hε : 0
 
 /-- A fixed sweep preserves every coordinatewise order interval around its gauge orbit. -/
 theorem interval_invariant (ε : ℝ) (B : Fin n → Fin n → ℝ) (hε : 0 ≤ ε)
-    (z zstar : State n) (a b : ℝ) (hab : a ≤ b)
+    (z zstar : State n) (a b : ℝ)
     (hfix : sweep ε B zstar = zstar)
     (hhalf : (rowPot ε B zstar.1 zstar.2, zstar.2) = zstar)
     (hlo : (fun i => zstar.1 i + a, fun j => zstar.2 j + a) ≤ z)
@@ -280,7 +278,7 @@ theorem interval_invariant (ε : ℝ) (B : Fin n → Fin n → ℝ) (hε : 0 ≤
 
 /-- Every potential iterate remains in an invariant interval containing the initialization. -/
 theorem pot_interval_invariant (ε : ℝ) (B : Fin n → Fin n → ℝ) (hε : 0 ≤ ε)
-    (zstar : State n) (a b : ℝ) (hab : a ≤ b)
+    (zstar : State n) (a b : ℝ)
     (hfix : sweep ε B zstar = zstar)
     (hhalf : (rowPot ε B zstar.1 zstar.2, zstar.2) = zstar)
     (hlo : (fun i => zstar.1 i + a, fun j => zstar.2 j + a) ≤ initPot ε B)
@@ -292,7 +290,7 @@ theorem pot_interval_invariant (ε : ℝ) (B : Fin n → Fin n → ℝ) (hε : 0
   | zero => exact ⟨hlo, hhi⟩
   | succ k ih =>
     rw [pot, Function.iterate_succ_apply']
-    exact (interval_invariant ε B hε _ zstar a b hab hfix hhalf ih.1 ih.2).1
+    exact (interval_invariant ε B hε _ zstar a b hfix hhalf ih.1 ih.2).1
 
 
 end TensorEngine.SinkhornSensitivity

@@ -11,7 +11,7 @@ theorem sinkhorn_column_sensitivity_identity_holds : sinkhorn_column_sensitivity
   unfold sinkhorn_column_sensitivity_identity
   refine ⟨?_, ?_, ?_⟩
   · intro n ε H K Z E i j hn hε0 hε1 hK hZ hE
-    exact SinkhornSensitivity.sinkhorn_log_sensitivity hn ε H hε0 hε1 Z E hZ hE K hK i j
+    exact SinkhornSensitivity.sinkhorn_log_sensitivity ε H hε0 hε1 Z E hZ hE K hK i j
   · intro n ε H K Z j hn hε0 hε1 hK hZ
     exact SinkhornSensitivity.sinkhorn_column_value hn hε0 hε1 hZ K hK j
   · exact SinkhornSensitivity.sinkhorn_column_sensitivity_uniform

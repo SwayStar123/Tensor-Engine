@@ -12,7 +12,7 @@ variable {n : ℕ}
 
 /-- The second derivative of a row update is a stochastic block plus bounded forcing. -/
 theorem potDeriv_second_row [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
-    (hε1 : ε < 1) (Z E : Fin n → Fin n → ℝ) (hE : ∀ i j, |E i j| ≤ 1)
+    (hε1 : ε < 1) (Z E : Fin n → Fin n → ℝ)
     (B1 : ℝ → Fin n → Fin n → ℝ)
     (hB : ∀ t i j, HasDerivAt
       (fun r => logInput ε (fun a b => Z a b + r * E a b) i j) (B1 t i j) t)
@@ -45,7 +45,7 @@ theorem potDeriv_second_row [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
   let P := fun i j => X i j / ∑ l, X i l
   let d := sinkSecondSpan ε H
   have hp := pot_hasDerivAt ε hε0.le Bs B1 (by simpa [Bs] using hB)
-  have ho := potDeriv_osc ε H hε0 hε1 Z E hE B1 hB hB1 s hs k
+  have ho := potDeriv_osc ε H hε0 hε1 Z E B1 hB hB1 s hs k
   have hH : 0 ≤ H := le_trans (abs_nonneg _)
     (hs (Classical.choice inferInstance) (Classical.choice inferInstance))
   have hgap : 0 < sinkGap ε H := (sinkGap_general hε0 hε1 hH).1

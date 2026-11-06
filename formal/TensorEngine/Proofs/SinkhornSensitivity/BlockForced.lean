@@ -77,7 +77,7 @@ theorem block_avg {n : ℕ} (d : ℝ) (P Q : Fin n → Fin n → ℝ)
 /-- Bounded additive forcing enlarges the block oscillation by at most four forcing radii. -/
 theorem block_forced_osc {n : ℕ} (τ a d e : ℝ) (P Q : Fin n → Fin n → ℝ)
     (α β vx vy fx fy : Fin n → ℝ)
-    (hτ0 : 0 ≤ τ) (hτ1 : τ ≤ 1) (ha0 : 0 ≤ a) (ha1 : a ≤ 1)
+    (hτ1 : τ ≤ 1) (ha0 : 0 ≤ a) (ha1 : a ≤ 1)
     (hP0 : ∀ i j, 0 ≤ P i j) (hP1 : ∀ i, ∑ j, P i j = 1)
     (htv : ∀ i k, ∑ j, max (P i j - P k j) 0 ≤ τ)
     (hQ0 : ∀ j i, 0 ≤ Q j i) (hQ1 : ∀ j, ∑ i, Q j i = 1)
@@ -112,7 +112,7 @@ theorem block_forced_osc {n : ℕ} (τ a d e : ℝ) (P Q : Fin n → Fin n → �
     rw [Finset.sum_add_distrib]
     ring
   have hbase : OscLe (bx, bout) ((1 - (1 - a) ^ 2 * (1 - τ)) * d) :=
-    block_jacobian_osc τ a d P Q α β vx vy hτ0 hτ1 ha0 ha1 hP0 hP1 htv
+    block_jacobian_osc τ a d P Q α β vx vy hτ1 ha0 ha1 hP0 hP1 htv
       hQ0 hQ1 hα hβ hv
   have hdx (i : Fin n) : |dx i| ≤ 2 * e := by
     dsimp [dx]

@@ -52,7 +52,7 @@ theorem fixedStar_ratio (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin n → ℝ
   · intro i j k
     rw [hscaled, hscaled]
     have hA := TensorEngine.sinkhornSoftmax_row_ratio ε H Z hε0.le hZ i k j
-    have hqrat := fixed_q_ratio hn ε H Z hε0.le hε1 hZ p q hp hq hrow hcol k j
+    have hqrat := fixed_q_ratio ε H Z hε0.le hε1 hZ p q hp hq hcol k j
     have hA0 : 0 < Ops.sinkhornSoftmax ε Z i k := by
       rw [← exp_logInput hn ε Z hε0.le i k]
       exact Real.exp_pos _
@@ -134,8 +134,8 @@ theorem executed_interval (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin n → �
     exact Real.one_le_exp (by
       have := hZ ⟨0, hn⟩ ⟨0, hn⟩
       linarith [abs_nonneg (Z ⟨0, hn⟩ ⟨0, hn⟩)])
-  have hqR := fixed_q_bounds hn ε H Z hε0.le hε1 hZ p' q' hp' hq' hr' hc' hpR'
-  have hs := softmax_col_floor hn ε H Z hε0.le hε1 hZ
+  have hqR := fixed_q_bounds ε H Z hε0.le hε1 p' q' hp' hq' hc' hpR'
+  have hs := softmax_col_floor hn ε H Z hε0.le hZ
   have hi := initial_interval hn ε hε0 hε1 B p' q' hp' hq' R hR (by simpa [R] using hpR')
     (by simpa [B, R, exp_logInput hn ε Z hε0.le] using hqR)
     (by simpa [B, R, exp_logInput hn ε Z hε0.le] using hs)
@@ -146,11 +146,11 @@ theorem executed_interval (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin n → �
     constructor
     · simpa [B, exp_logInput hn ε Z hε0.le] using hr'
     · simpa [B, exp_logInput hn ε Z hε0.le] using hc'
-  have hfix := sweep_fixed ε B hε0.le hε1 p' q' hp' hq' hbal
-  have hrowfix := rowPot_fixed ε B hε0.le hε1 p' q' hp' hq' hbal
+  have hfix := sweep_fixed ε B p' q' hp' hq' hbal
+  have hrowfix := rowPot_fixed ε B p' q' hp' hq' hbal
   have hhalf : (rowPot ε B zstar.1 zstar.2, zstar.2) = zstar := by
     exact Prod.ext hrowfix rfl
-  have hit := pot_interval_invariant ε B hε0.le zstar a b hab hfix hhalf
+  have hit := pot_interval_invariant ε B hε0.le zstar a b hfix hhalf
     ⟨fun i => (hirow i).1, fun j => (hicol j).1⟩
     ⟨fun i => (hirow i).2, fun j => (hicol j).2⟩
   have hstar := fixedStar_ratio hn ε H Z hε0 hε1 hZ p' q' hp' hq' hr' hc'

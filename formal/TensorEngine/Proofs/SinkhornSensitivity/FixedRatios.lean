@@ -30,10 +30,9 @@ private lemma row_margin_identity {n : ℕ} (A : Fin n → Fin n → ℝ) (ε : 
     _ = _ := by rw [hrow]
 
 /-- The balanced column potentials have dimension-free pairwise ratio. -/
-theorem fixed_q_ratio {n : ℕ} (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
+theorem fixed_q_ratio {n : ℕ} (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
     (hε : 0 ≤ ε) (hε1 : ε < 1) (hZ : ∀ i j, |Z i j| ≤ H)
     (p q : Fin n → ℝ) (hp : ∀ i, 0 < p i) (hq : ∀ j, 0 < q j)
-    (hrow : ∀ i, ∑ j, Ops.sinkhornSoftmax ε Z i j / (p i * q j) = 1 - ε)
     (hcol : ∀ j, ∑ i, Ops.sinkhornSoftmax ε Z i j / (p i * q j) = 1 - ε) :
     ∀ j l, q j ≤ Real.exp (2 * H) * q l := by
   intro j l
@@ -62,7 +61,7 @@ theorem fixed_p_ratio {n : ℕ} (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin n
   intro i k
   let A := Ops.sinkhornSoftmax ε Z
   let R := Real.exp (2 * H)
-  have hqrat := fixed_q_ratio hn ε H Z hε hε1 hZ p q hp hq hrow hcol
+  have hqrat := fixed_q_ratio ε H Z hε hε1 hZ p q hp hq hcol
   have hterm (j l : Fin n) : A i j / q j * A k l ≤ R * (A k l / q l * A i j) := by
     have hAij : 0 ≤ A i j := by
       simp only [A, Ops.sinkhornSoftmax, Ops.softmaxRow, TensorEngine.Ops.sumFin_eq_sum]
@@ -147,10 +146,9 @@ theorem fixed_regauge {n : ℕ} (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin n
       exact (div_le_iff₀ (hp m)).mpr (by simpa [mul_comm] using hratio)
 
 /-- In the row-factor gauge `[1,R]`, each column factor is controlled by its raw mass. -/
-theorem fixed_q_bounds {n : ℕ} (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
-    (hε : 0 ≤ ε) (hε1 : ε < 1) (hZ : ∀ i j, |Z i j| ≤ H)
+theorem fixed_q_bounds {n : ℕ} (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
+    (hε : 0 ≤ ε) (hε1 : ε < 1)
     (p q : Fin n → ℝ) (hp : ∀ i, 0 < p i) (hq : ∀ j, 0 < q j)
-    (hrow : ∀ i, ∑ j, Ops.sinkhornSoftmax ε Z i j / (p i * q j) = 1 - ε)
     (hcol : ∀ j, ∑ i, Ops.sinkhornSoftmax ε Z i j / (p i * q j) = 1 - ε)
     (hgauge : ∀ i, 1 ≤ p i ∧ p i ≤ Real.exp (2 * H)) :
     ∀ j, (∑ i, Ops.sinkhornSoftmax ε Z i j) / (Real.exp (2 * H) * (1 - ε)) ≤ q j ∧
@@ -180,7 +178,7 @@ theorem fixed_q_bounds {n : ℕ} (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin 
 
 /-- Every column of softmax-plus-floor has mass at least its row mass divided by `R`. -/
 theorem softmax_col_floor {n : ℕ} (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
-    (hε : 0 ≤ ε) (hε1 : ε < 1) (hZ : ∀ i j, |Z i j| ≤ H) :
+    (hε : 0 ≤ ε) (hZ : ∀ i j, |Z i j| ≤ H) :
     ∀ j, (1 + n * ε) / Real.exp (2 * H) ≤ ∑ i, Ops.sinkhornSoftmax ε Z i j := by
   intro j
   have hratio := TensorEngine.sinkhornSoftmax_row_ratio ε H Z hε hZ

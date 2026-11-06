@@ -162,7 +162,7 @@ theorem sweep_contract (hn : 1 ≤ n) (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
         nlinarith
     have htv : ∀ i k, ∑ j, max (P i j - P k j) 0 ≤ τ := by
       simpa [P, X, τ, sinkTau, sinkR] using state_row_tv ε H Z hn hε0.le hZ (xs s, ys s)
-    have hb := block_jacobian_osc τ A d P Q α β v.1 v.2 hτ0 hτ1 hA0 hA1
+    have hb := block_jacobian_osc τ A d P Q α β v.1 v.2 hτ1 hA0 hA1
       hP0 hP1 htv hQ0 hQ1 hα hβ hd
     have hqeq : 1 - (1 - A) ^ 2 * (1 - τ) = sinkQ ε H := by
       dsimp [A, h, τ]

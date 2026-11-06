@@ -67,18 +67,15 @@ theorem sinkC1_le_bar {ε H : ℝ} (hH : 0 ≤ H) (hε : 0 < ε) (hε2 : ε ≤ 
 
 /-- Column sensitivity with a constant independent of epsilon. -/
 theorem sinkhorn_column_sensitivity_uniform :
-    ∀ H, 0 ≤ H → ∃ C, 0 ≤ C ∧ ∀ (n : ℕ) (ε : ℝ) (K : ℕ)
-      (Z E : Fin n → Fin n → ℝ) (j : Fin n), 1 ≤ n → 0 < ε → ε ≤ 1 / 2 →
-      1 ≤ K → (∀ a b, |Z a b| ≤ H) → (∀ a b, |E a b| ≤ 1) →
+    ∀ (n : ℕ) (ε H : ℝ) (K : ℕ) (Z E : Fin n → Fin n → ℝ) (j : Fin n),
+      1 ≤ n → 0 < ε → ε ≤ 1 / 2 → 1 ≤ K → (∀ a b, |Z a b| ≤ H) →
+      (∀ a b, |E a b| ≤ 1) →
       ∃ d : ℝ, HasDerivAt (fun s : ℝ => ∑ i, Ops.sinkhorn K ε
         (fun a b => Z a b + s * E a b) i j) d 0 ∧
-        |d| ≤ ε * C * (1 - 1 / (sinkR (H + 1) + 1) ^ 5) ^ (K - 1) := by
-  intro H hH
-  refine ⟨sinkC1Bar H, ?_, ?_⟩
-  · rw [sinkC1Bar]
-    exact le_max_of_le_left (mul_nonneg (by norm_num) (Real.exp_pos _).le)
-  intro n ε K Z E j hn hε hε2 hK hZ hE
-  obtain ⟨d, hd, hb⟩ := sinkhorn_column_sensitivity hn hε (by linarith) hH hZ hE K hK j
+        |d| ≤ ε * sinkC1Bar H * (1 - 1 / (sinkR (H + 1) + 1) ^ 5) ^ (K - 1) := by
+  intro n ε H K Z E j hn hε hε2 hK hZ hE
+  have hH : 0 ≤ H := (abs_nonneg _).trans (hZ ⟨0, hn⟩ ⟨0, hn⟩)
+  obtain ⟨d, hd, hb⟩ := sinkhorn_column_sensitivity hn hε (by linarith) hZ hE K hK j
   refine ⟨d, hd, le_trans hb ?_⟩
   have hc := sinkC1_le_bar hH hε hε2
   have hg := (sinkGap_ge (by linarith : 0 ≤ H + 1) hε hε2).1

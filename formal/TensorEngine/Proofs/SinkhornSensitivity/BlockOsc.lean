@@ -22,7 +22,7 @@ private lemma stochastic_bounds {n : ℕ} (R : Fin n → Fin n → ℝ) (v : Fin
       _ = hi := by rw [← Finset.sum_mul, hR1 i, one_mul]
 
 /-- A damped row block followed by a damped column block contracts oscillation. -/
-theorem block_jacobian_osc {n : ℕ} (τ a d : ℝ) (P Q : Fin n → Fin n → ℝ) (α β vx vy : Fin n → ℝ) (hτ0 : 0 ≤ τ) (hτ1 : τ ≤ 1) (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (hP0 : ∀ i j, 0 ≤ P i j) (hP1 : ∀ i, ∑ j, P i j = 1) (htv : ∀ i k, ∑ j, max (P i j - P k j) 0 ≤ τ) (hQ0 : ∀ j i, 0 ≤ Q j i) (hQ1 : ∀ j, ∑ i, Q j i = 1) (hα : ∀ i, 0 ≤ α i ∧ α i ≤ a) (hβ : ∀ j, 0 ≤ β j ∧ β j ≤ a) (hv : OscLe (vx, vy) d) :
+theorem block_jacobian_osc {n : ℕ} (τ a d : ℝ) (P Q : Fin n → Fin n → ℝ) (α β vx vy : Fin n → ℝ) (hτ1 : τ ≤ 1) (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (hP0 : ∀ i j, 0 ≤ P i j) (hP1 : ∀ i, ∑ j, P i j = 1) (htv : ∀ i k, ∑ j, max (P i j - P k j) 0 ≤ τ) (hQ0 : ∀ j i, 0 ≤ Q j i) (hQ1 : ∀ j, ∑ i, Q j i = 1) (hα : ∀ i, 0 ≤ α i ∧ α i ≤ a) (hβ : ∀ j, 0 ≤ β j ∧ β j ≤ a) (hv : OscLe (vx, vy) d) :
    OscLe (fun i => α i * vx i + (1 - α i) * ∑ j, P i j * vy j,
           fun j => β j * vy j + (1 - β j) * ∑ i, Q j i * (α i * vx i + (1 - α i) * ∑ l, P i l * vy l))
          ((1 - (1 - a) ^ 2 * (1 - τ)) * d) := by
@@ -54,7 +54,7 @@ theorem block_jacobian_osc {n : ℕ} (τ a d : ℝ) (P Q : Fin n → Fin n → �
     have hc (i : Fin n) : c ≤ u i :=
       le_trans (min_le_left _ _) (hr i (Finset.mem_univ i))
     have huc (i : Fin n) : u i ≤ c + τ * d := by
-      have hosc := dobrushin_osc P τ d hP0 hP1 htv y (fun j l ↦ by
+      have hosc := dobrushin_osc P τ d hP1 htv y (fun j l ↦ by
         rw [abs_le]; constructor <;> nlinarith [(hy j).1, (hy j).2, (hy l).1, (hy l).2]) i r
       change |u i - u r| ≤ τ * d at hosc
       have hir : 0 ≤ u i - u r := sub_nonneg.mpr (hr i (Finset.mem_univ i))

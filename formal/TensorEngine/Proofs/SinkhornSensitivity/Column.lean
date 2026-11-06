@@ -9,7 +9,7 @@ variable {n : ℕ}
 
 /-- The initial executed column divisor has log-oscillation at most `2H`. -/
 theorem sinkhorn_initial_divisor_osc (hn : 1 ≤ n) (ε H : ℝ)
-    (Z : Fin n → Fin n → ℝ) (hε0 : 0 < ε) (hε1 : ε < 1)
+    (Z : Fin n → Fin n → ℝ) (hε0 : 0 ≤ ε)
     (hZ : ∀ i j, |Z i j| ≤ H) :
     ∀ j l,
       |Real.log ((∑ i, Ops.sinkhornSoftmax ε Z i j) + ε) -
@@ -29,7 +29,7 @@ theorem sinkhorn_initial_divisor_osc (hn : 1 ≤ n) (ε H : ℝ)
         exact add_pos_of_pos_of_nonneg (by
           simp only [Ops.softmaxRow, Ops.exp_real, Ops.sumFin_eq_sum]
           exact div_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _)
-            ⟨j, Finset.mem_univ j⟩)) hε0.le) ⟨⟨0, hn⟩, Finset.mem_univ _⟩
+            ⟨j, Finset.mem_univ j⟩)) hε0) ⟨⟨0, hn⟩, Finset.mem_univ _⟩
     linarith
   have hdl : 0 < dl := by
     dsimp [dl]
@@ -39,18 +39,18 @@ theorem sinkhorn_initial_divisor_osc (hn : 1 ≤ n) (ε H : ℝ)
         exact add_pos_of_pos_of_nonneg (by
           simp only [Ops.softmaxRow, Ops.exp_real, Ops.sumFin_eq_sum]
           exact div_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _)
-            ⟨l, Finset.mem_univ l⟩)) hε0.le) ⟨⟨0, hn⟩, Finset.mem_univ _⟩
+            ⟨l, Finset.mem_univ l⟩)) hε0) ⟨⟨0, hn⟩, Finset.mem_univ _⟩
     linarith
   have hjl : dj ≤ Real.exp (2 * H) * dl := by
     dsimp [dj, dl]
     have hs := Finset.sum_le_sum (s := Finset.univ) (fun i _ =>
-      TensorEngine.sinkhornSoftmax_row_ratio ε H Z hε0.le hZ i l j)
+      TensorEngine.sinkhornSoftmax_row_ratio ε H Z hε0 hZ i l j)
     rw [← Finset.mul_sum] at hs
     nlinarith
   have hlj : dl ≤ Real.exp (2 * H) * dj := by
     dsimp [dj, dl]
     have hs := Finset.sum_le_sum (s := Finset.univ) (fun i _ =>
-      TensorEngine.sinkhornSoftmax_row_ratio ε H Z hε0.le hZ i j l)
+      TensorEngine.sinkhornSoftmax_row_ratio ε H Z hε0 hZ i j l)
     rw [← Finset.mul_sum] at hs
     nlinarith
   rw [abs_le]

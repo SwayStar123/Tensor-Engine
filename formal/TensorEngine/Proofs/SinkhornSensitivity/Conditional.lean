@@ -22,7 +22,7 @@ theorem scaled_cross_ratio (B : Fin n → Fin n → ℝ) (z : State n) :
 
 /-- Bounded logits give the required cross-ratio bound for the logged input. -/
 theorem logInput_cross_ratio (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
-    (hn : 1 ≤ n) (hε : 0 ≤ ε) (hZ : ∀ i j, |Z i j| ≤ H) :
+    (hε : 0 ≤ ε) (hZ : ∀ i j, |Z i j| ≤ H) :
     let B := logInput ε Z
     let R := Real.exp (2 * H)
     ∀ i k j l, Real.exp (B i j) * Real.exp (B k l) ≤
@@ -63,7 +63,7 @@ theorem state_row_tv (ε H : ℝ) (Z : Fin n → Fin n → ℝ)
     exact Real.one_le_exp (by linarith)
   · intro i k j l
     have hcancel := scaled_cross_ratio (logInput ε Z) z i k j l
-    have hbase := logInput_cross_ratio ε H Z hn hε hZ i k j l
+    have hbase := logInput_cross_ratio ε H Z hε hZ i k j l
     have hc : 0 < Real.exp (logInput ε Z i l) * Real.exp (logInput ε Z k j) :=
       mul_pos (Real.exp_pos _) (Real.exp_pos _)
     apply le_of_mul_le_mul_right

@@ -55,22 +55,22 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 8%** (27206 of 323875 lines); **claim-count share: 20%** (199 of 1002 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (45600 of 323875 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 22%; 23% including TP. Generated Lean is not counted in those hand-written shares: 36393 lines, of which 19828 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 8%** (27193 of 323861 lines); **claim-count share: 20%** (199 of 1002 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (45600 of 323861 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 22%; 23% including TP. Generated Lean is not counted in those hand-written shares: 36391 lines, of which 19828 are verified by a certificate bridge.
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 27201 | 8.4% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 27188 | 8.4% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 5 | 0.0% | claims -> executor (the training code reads the claim) |
 | rule model | 45600 | 14.1% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 61 | 0.0% | executable ops + differential test against `torch_ops.py` |
 | certificate | 0 | 0.0% | generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound) |
 | TP | 269 | 0.1% | TP comparison (`tp/compare.py`): validation tooling, not the engine |
 | cited | 27614 | 8.5% | cited in `used_by` only (no code reads it; at best a numeric test) |
-| extra | 107162 | 33.1% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
+| extra | 107161 | 33.1% | axiom-checked lemmas no claim uses, whose statements are not about the rule model |
 | research | 112803 | 34.8% | none (research) |
 | unreached | 3160 | 1.0% | none (no root uses it) |
 
@@ -91,7 +91,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | UniformInTime | 6791 | 0% | cited | 0 / 4 | - | 30 (0) |
 | TrainedAttention | 5975 | 84% | rule model | 0 / 13 | - | 216 (0) |
 | AdamBatch | 5458 | 0% | research | 0 / 20 | - | 370 (0) |
-| SinkhornSensitivity | 4977 | 94% | rule | 1 / 1 | primitives | 25 (0) |
+| SinkhornSensitivity | 4963 | 94% | rule | 1 / 1 | primitives | 23 (0) |
 | TrainedStack | 4850 | 33% | cited | 0 / 26 | - | 591 (0) |
 | AdamNet | 4799 | 0% | research | 0 / 11 | - | 107 (0) |
 | BatchLimit | 4753 | 0% | research | 0 / 16 | - | 211 (0) |
@@ -311,7 +311,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - data law — data input of the first-step constants — the token and target laws (`assumptions.DataLaw`) are not derivable from the graph. At `assumptions.DataLaw.statements`
 - decay equilibrium — conditional modelling assumption — `claims.WEIGHT_DECAY_EQUILIBRIUM` is proved for updates orthogonal to the weight; training gradients depend on W. At `assumptions.DECAY_EQUILIBRIUM`, `parameterization.DECAY_EQUILIBRIUM`
 - declared P_eff — declared modelling input — a sign-like update's effective position count (`rules.update_gains`) is the declared positions, not derived from the data; reported with the derivation, nothing proves it. At `assumptions.declared_positions`
-- declared Sinkhorn iteration growth — declared modelling choice — the iteration count's growth (`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against the traced count; C and rho < 1 are proved n-free under bounded logits (`claims.SINKHORN_COLUMN_SENSITIVITY`, real arithmetic). At `primitives.sinkhorn._copy_defect`
+- declared Sinkhorn iteration growth — declared modelling choice — the iteration count's growth (`assumptions.Assumptions.sinkhorn_defect_decay`) is not checked against the traced count; C and rho < 1 are proved under bounded logits, C n-free in l1 over the logits (`claims.SINKHORN_COLUMN_SENSITIVITY`), so per entry C may carry the matrix-size factor the declaration allows. At `primitives.sinkhorn._copy_defect`
 - declared fixed-memory response exponents — user declaration — the stationary mean response and integrated covariance exponents are inputs. At `sde.schedule`
 - declared transform response — conditional transfer regime — the transform's linear susceptibility and covariance response are declared, not derived. At `sde.DECLARED_RESPONSE`
 - degenerate eigenbasis — conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation. At `calculus.DEGENERATE_EIGENBASIS`

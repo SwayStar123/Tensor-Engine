@@ -10,14 +10,12 @@ variable {n : ℕ}
 
 /-- A differentiated row update remains close to every old column coordinate. -/
 theorem potDeriv_cross [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
-    (hε1 : ε < 1) (Z E : Fin n → Fin n → ℝ) (hE : ∀ i j, |E i j| ≤ 1)
+    (hε1 : ε < 1) (Z E : Fin n → Fin n → ℝ)
     (B1 : ℝ → Fin n → Fin n → ℝ)
     (hB : ∀ t i j, HasDerivAt
       (fun r => logInput ε (fun a b => Z a b + r * E a b) i j) (B1 t i j) t)
     (hB1 : ∀ t i j, |B1 t i j| ≤ 2)
-    (B2 : Fin n → Fin n → ℝ) (s : ℝ)
-    (hB2 : ∀ i j, HasDerivAt (fun r => B1 r i j) (B2 i j) s)
-    (hB2b : ∀ i j, |B2 i j| ≤ 2)
+    (s : ℝ)
     (hs : ∀ i j, |Z i j + s * E i j| ≤ H) (k : ℕ) :
     let Bs := fun t => logInput ε (fun a b => Z a b + t * E a b)
     ∀ i j, |(potDeriv ε Bs B1 (k + 1) s).1 i - B1 s i j -
@@ -32,7 +30,7 @@ theorem potDeriv_cross [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
   let P := fun i j => X i j / ∑ l, X i l
   have ho : OscLe v (8 / sinkGap ε H) := by
     simpa [Bs, v] using
-      (potDeriv_osc ε H hε0 hε1 Z E hE B1 hB hB1 s hs k)
+      (potDeriv_osc ε H hε0 hε1 Z E B1 hB hB1 s hs k)
   have hw := block_weights_facts ε hε0.le (Bs s) z.1 z.2
   have hforce (i : Fin n) :
       |∑ l, rowW ε (Bs s) z.1 z.2 i l * B1 s i l| ≤ 2 :=

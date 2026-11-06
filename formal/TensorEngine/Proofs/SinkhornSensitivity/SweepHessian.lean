@@ -52,7 +52,7 @@ theorem rowPot_second [Nonempty (Fin n)] (ε : ℝ) (hε : 0 ≤ ε) (t d : ℝ)
   have hvar := variance_le_osc_sq p (fun l => v l t) d hprob.1 hprob.2 hd'
   refine ⟨V, hvar.1, hvar.2, ?_⟩
   have H := lse_mean_hasDerivAt w hw hp u v a t hu hv
-  convert H using 1 <;> simp [rowW, rowA, lseWeights, w, u, v, a, p, V] <;> ring
+  convert H using 1 <;> simp [rowW, rowA, lseWeights, w, u, v, a, p, V]
 
 /-- The second column-potential derivative is a mean acceleration minus a bounded variance. -/
 theorem colPot_second [Nonempty (Fin n)] (ε : ℝ) (hε : 0 ≤ ε) (t d : ℝ)
@@ -99,7 +99,7 @@ theorem colPot_second [Nonempty (Fin n)] (ε : ℝ) (hε : 0 ≤ ε) (t d : ℝ)
     intro l m
     have hvq (q : Fin n ⊕ Unit) : v q t =
         -Sum.elim (fun i => x1 t i - B1 t i j) (fun _ => y1 t j) q := by
-      cases q <;> simp [v] <;> ring
+      cases q <;> simp [v]
     rw [hvq l, hvq m]
     convert hd m l using 1 <;> ring
   have hvar := variance_le_osc_sq p (fun l => v l t) d hprob.1 hprob.2 hd'

@@ -9,7 +9,7 @@ variable {n : ℕ}
 
 /-- Second derivatives of consecutive potential iterates are bounded uniformly in the iteration. -/
 theorem potDeriv_second_uniform [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
-    (hε1 : ε < 1) (Z E : Fin n → Fin n → ℝ) (hE : ∀ i j, |E i j| ≤ 1)
+    (hε1 : ε < 1) (Z E : Fin n → Fin n → ℝ)
     (B1 : ℝ → Fin n → Fin n → ℝ)
     (hB : ∀ t i j, HasDerivAt
       (fun r => logInput ε (fun a b => Z a b + r * E a b) i j) (B1 t i j) t)
@@ -83,20 +83,20 @@ theorem potDeriv_second_uniform [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
             _ ≤ _ := hlarge
     | succ k ih =>
         obtain ⟨v, hvx, hvy, hvosc⟩ := ih
-        obtain ⟨v', hvx', hvy', hvosc', _⟩ := potDeriv_second_step ε H hε0 hε1 Z E hE
+        obtain ⟨v', hvx', hvy', hvosc', _⟩ := potDeriv_second_step ε H hε0 hε1 Z E
           B1 hB hB1 B2 s hB2 hB2b hs k v (by simpa [Bs] using hvx)
-          (by simpa [Bs] using hvy) (sinkV ε H) hV0 hvosc
-          (potDeriv_cross ε H hε0 hε1 Z E hE B1 hB hB1 B2 s hB2 hB2b hs k)
+          (by simpa [Bs] using hvy) (sinkV ε H) hvosc
+          (potDeriv_cross ε H hε0 hε1 Z E B1 hB hB1 s hs k)
         refine ⟨v', ?_, ?_, ?_⟩
         · simpa [Bs] using hvx'
         · simpa [Bs] using hvy'
         · rwa [hfixed] at hvosc'
   intro k
   obtain ⟨v, hvx, hvy, hvosc⟩ := hall k
-  obtain ⟨v', hvx', hvy', _, hdiff⟩ := potDeriv_second_step ε H hε0 hε1 Z E hE
+  obtain ⟨v', hvx', hvy', _, hdiff⟩ := potDeriv_second_step ε H hε0 hε1 Z E
     B1 hB hB1 B2 s hB2 hB2b hs k v (by simpa [Bs] using hvx)
-    (by simpa [Bs] using hvy) (sinkV ε H) hV0 hvosc
-    (potDeriv_cross ε H hε0 hε1 Z E hE B1 hB hB1 B2 s hB2 hB2b hs k)
+    (by simpa [Bs] using hvy) (sinkV ε H) hvosc
+    (potDeriv_cross ε H hε0 hε1 Z E B1 hB hB1 s hs k)
   exact ⟨v, v', by simpa [Bs] using hvx, by simpa [Bs] using hvy,
     by simpa [Bs] using hvx', by simpa [Bs] using hvy', hvosc, hdiff⟩
 

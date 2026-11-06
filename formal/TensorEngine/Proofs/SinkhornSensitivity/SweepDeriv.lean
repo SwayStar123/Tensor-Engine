@@ -127,7 +127,7 @@ theorem rowPot_hasDerivAt [Nonempty (Fin n)] (ε : ℝ) (hε : 0 ≤ ε) (t : �
     | inl j => convert (hB i j).add (hy j) using 1 <;> rfl
     | inr z => simpa [u, v] using hx i
   convert lse_hasDerivAt w hw hp u v t hu using 1 <;>
-    simp [rowPot, rowW, rowA, lseWeights, w, u, v] <;> ring
+    simp [rowPot, rowW, rowA, lseWeights, w, u, v]
 
 /-- The derivative of a column potential is the displayed weighted average. -/
 theorem colPot_hasDerivAt [Nonempty (Fin n)] (ε : ℝ) (hε : 0 ≤ ε) (t : ℝ)
