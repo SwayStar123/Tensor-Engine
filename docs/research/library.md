@@ -444,9 +444,19 @@ loudly at trace time. Its suspect rules went to task 68 (#110). Status per gap:
 - **Norms over batch / group axes:** #110 settles BatchNorm's width exponents and states its batch / duration rules as
   leading order in B. Still open: BatchNorm's init prediction, first-step constants, TP limit and unit-scaling
   constants, and all of these for GroupNorm.
-- **R1, ops and layouts:** exp / abs / sqrt / pow / cumsum / cumprod / roll; non-token layout ops (mul, layer scale,
-  stack, zeros_like, t / matmul); fixed-index gather (GNN); F.pad on features; runtime extents `[:, :t]`. Unblocks
-  Swin, ConvNeXt layer scale, CLIP, GNNs.
+- **R1, ops and layouts** (task 80, `docs/done.md`): done for exp, abs, integer powers, roll, fixed-extent
+  cumsum / cumprod, layer scale on NHWC / NCHW, stack, zeros_like, in-batch scores (`IN_BATCH_SCORES`), Swin window
+  partition, fixed-index gather / segment sum / fixed `A @ h` (nodes as positions), zero feature pads, runtime-extent
+  pads and slices. ConvNeXt (custom, timm) and CLIP's logits pass module conformance. Open:
+  - refused with the reason: sqrt / fractional powers (needs a lower range certificate), cumsum / cumprod over a
+    growing extent (a position-covariance rule; the width readout finding 2026-11-06), nonzero feature pads, one
+    coordinate of a width-scaling axis (findings 2026-11-06), maps over the batch axis;
+  - exp: the Gaussian-moments branch's rules are stated, not proved; its range is derived only through capped maps;
+  - Swin: shifted-window additive masks on a non-token layout; the window-attention conformance misses (P_eff
+    crossover at 16 positions, the bias-table q gradient; the same in token-layout controls);
+  - GAT: `leaky_relu` has no rule, then the edge softmax's tensor ÷ tensor normalisation;
+  - `einsum` on any layout; batch / duration rules under in-batch scores; the learned log-temperature's measured
+    update (CLIP `logit_scale`, −0.5 vs 0: suspect S4).
 - **R2, recurrences:** Python-loop scans lowered to a scan primitive (cumsum of log-gates → exp → kernel contraction,
   per p12's compositional framing; delta_rule or a diagonal scan for Mamba-1); module-attribute `torch_ops`
   recognition; nn.LSTM / GRU (crash → lowering or a clean refusal). Unblocks Mamba, RWKV, GLA, DeltaNet loops, LSTM /
