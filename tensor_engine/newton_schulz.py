@@ -209,6 +209,16 @@ def _polar_first_step(law):
     return spectral_response(law, 0.0)        # every nonzero singular value to 1
 
 
+def _quintic_span_core(k, a, b, eps):
+    from .tp.updates import newton_schulz_core
+    return newton_schulz_core(k, a, b, eps)
+
+
+def _polar_span_core(k, a, b, eps):
+    from .tp.updates import polar_core
+    return polar_core(k, a, b, eps)
+
+
 @dataclass(frozen=True)
 class OrthogonaliserRules:
     """What one orthogonaliser declares; `Orthogonaliser` reads it."""
@@ -218,6 +228,7 @@ class OrthogonaliserRules:
     higher_chaos: tuple             # its tabulated normalised higher-chaos part h (`correlation_map`)
     first_step: Callable            # law -> its first step (`calculus.Transform.first_step`)
     record: Callable                # normalised seed -> its step's grade record (`grades`, `calculus.Transform.output`)
+    span_core: Callable             # (K, A, B, eps) -> K' with O(D K X^T) = D K' X^T, A = D^T D, B = X^T X (`tp.updates`)
     # the claims about the Lean `Ops.orthogonalise` (capture certificate, first-step coefficient certificates) are
     # about its op
     proved_op: bool
@@ -246,12 +257,12 @@ class Orthogonaliser(Choice):
 RULES = {
     Orthogonaliser.NEWTON_SCHULZ: OrthogonaliserRules(
         lambda g, eps: orthogonalise(g, eps=eps), newton_schulz_polynomial, QUINTIC_MONOTONICITY, ORTHOGONAL_HIGHER,
-        _quintic_first_step, _quintic_record, proved_op=True, linear_branch=True, eps_inert=False,
+        _quintic_first_step, _quintic_record, _quintic_span_core, proved_op=True, linear_branch=True, eps_inert=False,
         spectrum=lambda branch: orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH,
         flat_spectrum=True),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY, POLAR_HIGHER,
-        _polar_first_step, _polar_record, proved_op=False, linear_branch=False, eps_inert=True,
+        _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
         spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False),
 }
 

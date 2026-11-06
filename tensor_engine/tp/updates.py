@@ -188,9 +188,6 @@ def polar_core(k: torch.Tensor, a: torch.Tensor, b: torch.Tensor, eps: float = 0
     return inverse_a @ polar(root_a @ k @ root_b) @ inverse_b
 
 
-SPAN_CORES = {Orthogonaliser.NEWTON_SCHULZ: newton_schulz_core, Orthogonaliser.EXACT_POLAR: polar_core}   # D K X^T
-
-
 def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, coefs: torch.Tensor,
               base_in: float, base_out: float, grow_in: int, grow_out: int, eps: Scalar | None,
               orthogonaliser: Orthogonaliser = Orthogonaliser.NEWTON_SCHULZ):
@@ -209,7 +206,7 @@ def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, co
             UNREACHED.append(crossover)
         return _damped_muon_core(core, a, b, norm, e_norm, eps)
     eps_c = eps.coef if eps is not None and eps.exp == e_norm else 0.0
-    return [(-e_norm, SPAN_CORES[orthogonaliser](core, a, b, eps_c))]
+    return [(-e_norm, orthogonaliser.rules.span_core(core, a, b, eps_c))]
 
 
 def _damped_muon_core(core: torch.Tensor, a: torch.Tensor, b: torch.Tensor, norm: float, e_norm: Fraction,

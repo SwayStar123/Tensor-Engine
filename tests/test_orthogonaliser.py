@@ -252,8 +252,3 @@ def test_fixed_memory_muon_states_the_quintics_refutation_and_derives_the_exact_
     assert isinstance(quintic.lr, sde.Undetermined) and not isinstance(exact.lr, sde.Undetermined)
     assert QUINTIC.rules.monotonicity.why in quintic.assumes
     assert POLAR.rules.monotonicity.why in exact.assumes and sde.NORM_GRADIENT_SUSCEPTIBILITY in exact.assumes
-
-
-def test_the_limit_has_a_span_core_for_every_orthogonaliser():
-    from tensor_engine.tp.updates import SPAN_CORES
-    assert set(SPAN_CORES) == set(Orthogonaliser)
