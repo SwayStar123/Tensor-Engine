@@ -440,12 +440,39 @@ def test_mlp_width_tangent_step(opt):
     assert off(checks, MLP_SIZES) == []
 
 
-@pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish"])
-def test_mlp_width_bounded_activation(activation):
-    """Frontend-relevant bounded-input activations are numerically measured like relu."""
+@pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish", "abs"])
+def test_mlp_width_activation(activation):
+    """Frontend-relevant activations (bounded-input ones, and abs, homogeneous) are numerically measured like relu."""
     checks = conformance(mlp(act=activation), ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(mlp(act=activation))
     assert off(checks, MLP_SIZES) == []
+
+
+def _ranged_exp(depth: int = 2) -> Graph:
+    """An MLP whose hidden layers are exp(tanh(.)): exp's input lies in [-1, 1] (`assumptions.BOUNDED_INPUT_RANGE`)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.input("x", d_in)
+    for i in range(depth):
+        h = g.bias(g.linear(h, n, f"W{i}"), f"b{i}")
+        h = g.act(g.act(h, "tanh", name=f"t{i}"), "exp", name=f"e{i}")
+    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"))
+    return g
+
+
+@pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
+def test_mlp_width_exp_on_a_bounded_range(opt):
+    """exp on a bounded input range is measured as derived (forward 0, change dx, gradient g)."""
+    checks = conformance(_ranged_exp(), opt, "width", **MLP_KWARGS)
+    assert measured(checks) == expected_quantities(_ranged_exp())
+    assert off(checks, MLP_SIZES) == []
+
+
+def test_mlp_width_exp_off_its_range_is_detected():
+    """The range is load-bearing: exp of exp of a Gaussian pre-activation (an unbounded input of variance e^2) has a
+    sample mean square dominated by its largest entries, which grow with the width, and the gate fires on it."""
+    checks = conformance(mlp(act="exp"), ADAM, "width", **MLP_KWARGS)
+    assert _fired(checks, MLP_SIZES, "forward h1")
 
 
 SLOW_LAWS = ["gaussian", pytest.param("uniform", marks=pytest.mark.slow),
@@ -562,6 +589,32 @@ def test_frontend_strided_convolution_conformance(rank):
     for axis in axes:
         assert expected_quantities(traced.graph) <= measured(checks[axis])
         assert off(checks[axis], CONVOLUTION_SIZES) == []
+
+
+@pytest.mark.parametrize("power", [2, 3])
+def test_frontend_integer_power_conformance(power):
+    """x ** k traced as the product of k copies (`mul` of correlated operands) is measured as derived; the chain's inner
+    products have no FX node of their own."""
+    class Power(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc, self.mid = nn.Linear(16, width, bias=False), nn.Linear(width, width, bias=False)
+            self.head = nn.Linear(width, 4, bias=False)
+
+        def forward(self, x):
+            return self.head(self.mid(torch.tanh(self.fc(x))) ** power)
+
+    def example(model):
+        return (torch.randn(4, 16),)
+
+    traced = trace(Power, example, (32, 64), {"x": "BF"}, check=True)
+    derivation = derive(traced.graph)
+    checks = validate.module_conformance(Power, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                         ratios=(1, 4, 16), seeds=24, allow_unobservable=True)
+    assert {u.name for u in checks.unobservable} == {f"pow_1_power{i}" for i in range(2, power)}
+    assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
+        <= measured(checks["width"])
+    assert off(checks["width"], MLP_SIZES) == []
 
 
 def _physical_l2(dim):
