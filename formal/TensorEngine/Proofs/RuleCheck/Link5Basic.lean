@@ -68,6 +68,8 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
   | "softplus" => some Ops.softplus
   | "sqrt_softplus" => some Ops.sqrtSoftplus
   | "bounded_decay" => some Ops.boundedDecay
+  | "abs" => some fun z => |z|
+  | "exp" => some Real.exp
   | "identity" => some id
   | _ => none
 

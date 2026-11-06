@@ -92,6 +92,16 @@ def _combine(kind: str, gs: list[Growth]) -> Growth:
     return Growth("faster", why="; ".join(sorted({g.why for g in gs})))
 
 
+def _exp_growth(g: Growth) -> Growth:
+    """The growth of e^b from b's: bounded (power 0) where b is at most Theta(1), faster than every power where b grows
+    like a positive power (e^b is monotone); otherwise b's own kind."""
+    if g.kind == "zero" or g.kind == "power" and g.exponent <= 0:
+        return power(0)
+    if g.kind == "power":
+        return Growth("faster", why=f"e^(a bound growing like n^{g.exponent})")
+    return g
+
+
 def _growths(bound: Bound, ray: Mapping[str, Fraction], leaf) -> dict[int, Growth]:
     """Every node's growth along ``ray``; ``leaf(name)``: a symbol's."""
     out: dict[int, Growth] = {}
@@ -103,6 +113,8 @@ def _growths(bound: Bound, ray: Mapping[str, Fraction], leaf) -> dict[int, Growt
             g = leaf(node.name)
         elif node.kind == "unbounded":
             g = Growth("infinite", why="; ".join(sorted(node.reasons)))
+        elif node.kind == "exp":
+            g = _exp_growth(out[id(node.args[0])])
         else:
             g = _combine(node.kind, [out[id(a)] for a in node.args])
         out[id(node)] = g

@@ -96,11 +96,18 @@ def test_conversions_hold_and_are_attained(source, target):
 @pytest.mark.parametrize("name", list(ACTIVATIONS))
 def test_activation_constants_hold_on_a_grid(name):
     """sup |phi'| (by divided differences on a fine grid) is at most the declared constant and within 1e-4 of it; the
-    magnitude bound holds."""
+    magnitude bound holds. An activation bounded only on a range: both on several ranges |x| <= m, within 1e-3."""
     act, phi = ACTIVATIONS[name], numpy_functions()[name]
     x = np.linspace(-40, 40, 800001)
     y = phi(x)
     slopes = np.abs(np.diff(y) / np.diff(x))
+    if act.on_range is not None:
+        for m in (0.5, 1.0, 3.0):
+            inside = np.abs(x) <= m
+            c = act.on_range(L.const(m)).evaluate({})
+            assert max(slopes[inside[1:] & inside[:-1]].max(), np.abs(y[inside]).max()) <= c * TOL
+            assert max(slopes[inside[1:] & inside[:-1]].max(), np.abs(y[inside]).max()) >= c * (1 - 1e-3)
+        return
     assert slopes.max() <= act.lipschitz * TOL
     assert slopes.max() >= act.lipschitz - 1e-4
     a, b, cap = act.magnitude

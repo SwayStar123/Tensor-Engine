@@ -120,7 +120,7 @@ theorem act_backward_scaling_holds : act_backward_scaling := by
 
 theorem act_backward_identity_holds : act_backward_identity := by
   intro n dy x
-  refine ⟨?_, ?_, ?_, ?_, Gelu.backward n dy x⟩
+  refine ⟨?_, ?_, ?_, ?_, Gelu.backward n dy x, ?_⟩
   · simpa using meanSquare_le_mul (fun i => Ops.reluVjp (dy i) (x i)) dy 1 fun i => by
       simp only [reluVjp_real]
       split_ifs <;> nlinarith [sq_nonneg (dy i)]
@@ -151,6 +151,9 @@ theorem act_backward_identity_holds : act_backward_identity := by
         = dy i ^ 2 * (Real.sigmoid (x i) * (1 + x i * (1 - Real.sigmoid (x i)))) ^ 2 := by ring
       _ ≤ dy i ^ 2 * (3 / 2) ^ 2 := mul_le_mul_of_nonneg_left hsq (sq_nonneg _)
       _ = (3 / 2) ^ 2 * dy i ^ 2 := by ring
+  · simpa using meanSquare_le_mul (fun i => dy i * Real.sign (x i)) dy 1 fun i => by
+      rcases Real.sign_apply_eq (x i) with h | h | h <;> simp [h]
+      positivity
 
 /-! ### Lipschitz bounds of the activations (the forward change) -/
 
@@ -328,7 +331,64 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
     meanSquare_change_le (f := Ops.geluTanh) geluTanh_lipschitz n x d,
     meanSquare_change_le (f := Ops.Scalar.sin) hsin n x d,
     meanSquare_change_le
-      (f := fun a => min (Real.exp (-5 * Ops.sigmoid a)) (1 - (1 : ℝ) / 16777216)) hdecay n x d⟩
+      (f := fun a => min (Real.exp (-5 * Ops.sigmoid a)) (1 - (1 : ℝ) / 16777216)) hdecay n x d,
+    meanSquare_change_le (f := fun a => |a|) (fun a b => by simpa using abs_abs_sub_abs_le_abs_sub a b) n x d⟩
+
+/-! ### exp on a bounded range -/
+
+/-- `e^t − 1 ≤ t e^t` (`1 − t ≤ e^(−t)`). -/
+private lemma exp_sub_one_le_mul_exp (t : ℝ) : Real.exp t - 1 ≤ t * Real.exp t := by
+  have h := Real.add_one_le_exp (-t)
+  have e : Real.exp (-t) * Real.exp t = 1 := by rw [← Real.exp_add, neg_add_cancel, Real.exp_zero]
+  nlinarith [Real.exp_pos t]
+
+/-- exp is `e^R`-Lipschitz on `[−R, R]`. -/
+lemma abs_exp_sub_exp_le {R a b : ℝ} (ha : |a| ≤ R) (hb : |b| ≤ R) :
+    |Real.exp a - Real.exp b| ≤ Real.exp R * |a - b| := by
+  wlog hab : b ≤ a generalizing a b
+  · rw [abs_sub_comm, abs_sub_comm a]
+    exact this hb ha (le_of_not_ge hab)
+  have hd := exp_sub_one_le_mul_exp (a - b)
+  have e : Real.exp a - Real.exp b = Real.exp b * (Real.exp (a - b) - 1) := by
+    rw [mul_sub, ← Real.exp_add, add_sub_cancel, mul_one]
+  have hea : Real.exp b * Real.exp (a - b) = Real.exp a := by rw [← Real.exp_add, add_sub_cancel]
+  have hle : Real.exp a ≤ Real.exp R := Real.exp_le_exp.mpr (le_of_abs_le ha)
+  rw [abs_of_nonneg (sub_nonneg.mpr (Real.exp_le_exp.mpr hab)), abs_of_nonneg (sub_nonneg.mpr hab), e]
+  calc Real.exp b * (Real.exp (a - b) - 1) ≤ Real.exp b * ((a - b) * Real.exp (a - b)) :=
+        mul_le_mul_of_nonneg_left hd (Real.exp_pos b).le
+    _ = (a - b) * Real.exp a := by rw [← hea]; ring
+    _ ≤ Real.exp R * (a - b) := by rw [mul_comm]; exact mul_le_mul_of_nonneg_right hle (sub_nonneg.mpr hab)
+
+theorem act_exp_forward_scaling_holds : act_exp_forward_scaling := by
+  intro N hN
+  simp
+
+theorem act_exp_forward_identity_holds : act_exp_forward_identity := by
+  refine ⟨Real.exp_zero, Real.exp_pos, fun n R x hn hx => ⟨le_meanSquare _ _ hn fun i => ?_, ?_⟩⟩
+  · exact pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (neg_le_of_abs_le (hx i))) 2
+  · rw [meanSquare_eq, div_le_iff₀ (Nat.cast_pos.mpr hn)]
+    calc ∑ i, Real.exp (x i) ^ 2 ≤ ∑ _i : Fin n, Real.exp R ^ 2 := Finset.sum_le_sum fun i _ =>
+          pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le (hx i))) 2
+      _ = Real.exp R ^ 2 * n := by simp [mul_comm]
+
+theorem act_exp_lipschitz_scaling_holds : act_exp_lipschitz_scaling := by
+  intro N δ hN
+  simp
+
+theorem act_exp_lipschitz_identity_holds : act_exp_lipschitz_identity := by
+  intro n R x d hx
+  refine meanSquare_le_mul _ d (Real.exp R ^ 2) fun i => abs_sub_sq_le ?_
+  simpa using abs_exp_sub_exp_le (hx i).2 (hx i).1
+
+theorem act_exp_backward_scaling_holds : act_exp_backward_scaling := by
+  intro N γ hN
+  simp
+
+theorem act_exp_backward_identity_holds : act_exp_backward_identity := by
+  refine ⟨Real.hasDerivAt_exp, fun n R dy x hx => meanSquare_le_mul _ dy (Real.exp R ^ 2) fun i => ?_⟩
+  have h := pow_le_pow_left₀ (Real.exp_pos _).le (Real.exp_le_exp.mpr (le_of_abs_le (hx i))) 2
+  calc (dy i * Real.exp (x i)) ^ 2 = Real.exp (x i) ^ 2 * dy i ^ 2 := by ring
+    _ ≤ Real.exp R ^ 2 * dy i ^ 2 := mul_le_mul_of_nonneg_right h (sq_nonneg _)
 
 /-! ### mul -/
 

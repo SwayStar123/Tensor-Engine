@@ -287,4 +287,34 @@ theorem actOffsetExec_witness (asm : String → Prop) :
 
 end actOffset
 
+/-! ### `act` bounded only on a range (`Kinds/ActMore.lean`) -/
+
+section actRange
+
+open Pre
+
+/-- The witness act node: `w`'s activation on one input. -/
+noncomputable def actRangeNode {fn : String} (w : ActRangeMoments fn) : Node WΩ :=
+  { op := ⟨{ kind := "act", fn := fn }, [0], none, {}⟩, exec := fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i)
+    κ := actRangeκ w }
+
+/-- `Pre.actRangeExec expRange` holds of the witness node on the all-ones input (within `onesCert`, in the range
+    `|x| ≤ 1`); the rule's `ξ ≤ 0` branch fires and the composition run certifies the output two-sided,
+    `[e^(−2), e²]`. -/
+theorem actRangeExec_witness (asm : String → Prop) :
+    actRangeExec expRange wA (fun _ => 1) asm witnessSrc (actRangeNode expRange) gaussianEntries
+        ⟨[wdim], [fun _ _ _ => 1]⟩ wdim ∧
+      ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (fun _ _ _ => 1) onesCert ∧
+      ∃ c, (actRangeNode expRange).certify [onesCert] = some c ∧ c.exp = one ∧ c.hi = Real.exp 1 ^ 2 ∧
+        c.lo = some (Real.exp (-1) ^ 2) := by
+  refine ⟨⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, inferInstance, fun _ hN => wdim_pos hN,
+    fun _ _ => Filter.Eventually.of_forall fun _ _ _ => by simp [expRange]⟩, onesCert_conc asm witnessSrc, ?_⟩
+  have hr : (actRangeNode expRange).rule.rule [one] = some one := by decide +kernel
+  have hf : (actRangeNode expRange).fresh [onesCert] = true := rfl
+  simp only [Node.certify, hf, ↓reduceIte]
+  rw [show [onesCert].map (·.exp) = [one] from rfl, hr]
+  refine ⟨_, rfl, rfl, ?_, ?_⟩ <;> simp [Cert.of, actRangeNode, actRangeκ, expRange, onesCert]
+
+end actRange
+
 end TensorEngine.AbsInt

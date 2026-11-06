@@ -49,7 +49,7 @@ theorem act_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {
     | skip
   all_goals
     simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, Claims.ACT_RELU_FORWARD,
-      Claims.ACT_BOUNDED_FORWARD] at hrun
+      Claims.ACT_BOUNDED_FORWARD, Claims.ACT_ABS_FORWARD] at hrun
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj hrun)
     simp only [maxList, Option.some.injEq] at hm
     subst hm

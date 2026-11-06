@@ -74,8 +74,9 @@ def test_attrs_on_a_step_without_an_output_are_a_recipe_error():
 def test_a_builder_crash_is_a_recorded_crash(monkeypatch, run):
     def boom(*args, **kwargs):
         raise KeyError("boom")
+    recipe = random_recipe(random.Random(0))         # generating may build (tied weights replay the recipe)
     monkeypatch.setattr(Graph, "input", boom)
-    outcomes = run(random_recipe(random.Random(0)))
+    outcomes = run(recipe)
     for o in [outcomes] if run is smoke else outcomes:
         assert o.status == "crashed" and "KeyError" in o.message and "boom" in o.message
 

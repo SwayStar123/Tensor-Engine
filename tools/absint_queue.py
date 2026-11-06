@@ -255,12 +255,13 @@ STEP: tuple[Open, ...] = (
           "the rule requires every channel of the input change ≤ 0 (O(1)); bounded_decay is "
           "min(exp(g_min sigmoid(x)), 1 − 2^(−24)), g_min ≤ 0; for the lower bound, a declared derivative floor "
           "|φ(a) − φ(b)| ≥ ℓ|a − b| on the a.s. range of x^0, x^t.",
-          "Upper (softplus, sqrt_softplus: ACT_SOFTPLUS_LIPSCHITZ; the others ACT_LIPSCHITZ): |φ(x + Δ) − φ(x)| ≤ "
-          "c|Δ| entrywise with c = 1 (identity, relu, relu6, tanh, sin, softplus), 1/6 (hardsigmoid), 3/2 "
-          "(hardswish, silu), 5/4 (gelu), |g_min|/4 (bounded_decay; 5/4 at the shipped g_min = −5), 7/4 "
-          "(gelu_tanh), 1/4 (sigmoid), 1/2 (sqrt_softplus), so E dmom_k(Δout) ≤ c^k E dmom_k(Δ): (c^k hi_Δ, "
-          "N0_Δ). Lower under the floor: lo = ℓ^k lo_Δ; else none (relu annihilates a change on its zero side).",
-          "ACT_LIPSCHITZ ACT_SOFTPLUS_LIPSCHITZ", needs="as_bound"),
+          "Upper (softplus, sqrt_softplus: ACT_SOFTPLUS_LIPSCHITZ; exp: ACT_EXP_LIPSCHITZ on the a.s. range |x| ≤ M "
+          "of x^0 and x^t; the others ACT_LIPSCHITZ): |φ(x + Δ) − φ(x)| ≤ c|Δ| entrywise with c = 1 (identity, "
+          "relu, relu6, tanh, sin, softplus, abs), e^M (exp), 1/6 (hardsigmoid), 3/2 (hardswish, silu), 5/4 "
+          "(gelu), |g_min|/4 (bounded_decay; 5/4 at the shipped g_min = −5), 7/4 (gelu_tanh), 1/4 (sigmoid), "
+          "1/2 (sqrt_softplus), so E dmom_k(Δout) ≤ c^k E dmom_k(Δ): (c^k hi_Δ, N0_Δ). Lower under the floor: "
+          "lo = ℓ^k lo_Δ; else none (relu annihilates a change on its zero side).",
+          "ACT_LIPSCHITZ ACT_SOFTPLUS_LIPSCHITZ ACT_EXP_LIPSCHITZ", needs="as_bound"),
     _step("keymask_step_lower", "keymask",
           f"{STEP_INPUT}; the visible set V the same at init and at step t; the change's per-entry moments equal "
           "on V and off it.",
