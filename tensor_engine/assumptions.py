@@ -505,9 +505,10 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "~ |x|^2 / fan_in, and E exp(t |x|^2 / fan_in) = prod_j E exp(t x_j^2 / fan_in) stays bounded), shifted by "
         "fixed or init entries, scaled, summed, multiplied by bounded entries or passed through an activation with "
         "|phi(x)| <= a + b |x|; v is taken Theta(1) (the input's scale exponent 0). The proved range claims "
-        f"({', '.join(claims)}) do not apply; its rules are read in expectation under that law, where E on_range(|x|)^2 "
-        "is Theta(1) for an on_range growing at most exponentially (exp: E e^(2x) <= e^(2v)), so the output's "
-        "exponent is 0, its change the input's and its gradient the output gradient's (not proved). Typical values "
+        f"({', '.join(claims)}) do not apply; its rules are read in expectation under that law, where "
+        "E on_range(|x|)^2 is Theta(1) for an on_range growing at most exponentially (exp: E e^(2x) <= e^(2v)), so "
+        "the output's exponent is 0, its change the input's and its gradient the output gradient's (not proved). "
+        "Typical values "
         "reach that expectation only past a width crossover (exp of a Gaussian: the mean square over N entries is a "
         "sum of lognormals of log-variance 4v, which obeys the law of large numbers only for log N > 2v; below "
         "N ~ e^(2v) it is set by its largest entries, about e^(2 sqrt(2 v log N)) / N, which grows with N). v is a "
@@ -517,7 +518,8 @@ def subgaussian_input(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
 
 
 def subgaussian_data(name: str) -> Stated:
-    """A dense graph input's entries taken sub-Gaussian where an entry tail rests on it (`primitives.base.data_premises`)."""
+    """A dense graph input's entries taken sub-Gaussian, where an entry tail rests on it
+    (`primitives.base.data_premises`)."""
     return Stated(
         f"sub-Gaussian data entries at {name}",
         f"The dense data input {name} has sub-Gaussian entries of O(1) variance proxy at every size (e.g. normalised "

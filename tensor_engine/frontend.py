@@ -71,8 +71,8 @@ from .assumptions import IN_BATCH_SCORES, LOADED_COMPARISON_SDS, Stated, structu
 from .errors import FrontendError
 from .exponents import ONE, Mono
 from .fused_reference import op_roles, operand_role, usable_roles
-from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE,
-                     identity_root, node_argument, op_key, overwritten, size_read)
+from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, IN_PLACE_OPERATORS,
+                     VALUE_FREE, identity_root, node_argument, op_key, overwritten, size_read)
 from .graph import Count, Dim, Graph, Op, Param, Reduction, Tensor, count_value
 from .init_law import InitLaw, base_law, matrices, orthogonal_, plan_stated, rms, stated, uniform_
 from .norm_ball import NormBall
@@ -84,6 +84,7 @@ from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.rope import ROPE_BASE
 from .primitives.stop_gradient import StopGradient
 from .sde import B
+from .stale_reads import refuse_stale_reads
 from .topk_dispatch import canonical_routes
 from .torch_bridge import param_groups
 
@@ -995,6 +996,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     records, exact_records = [], []
     for gm, inputs in zip(gms, examples):
         record = _record(gm, inputs)
+        if _out_of_place_augmented(gm, record):
+            record = _record(gm, inputs)
         if canonical_routes(gm, record):
             record = _record(gm, inputs)
         if _canonical_rms_norms(gm, record):
@@ -1007,6 +1010,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                        _rotary_candidates(gms, models, exact_records), redraw, pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
+    _eager_writes_checked(models[0], examples[0])
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
     if probe_loss is not None:
@@ -1596,6 +1600,16 @@ def _data_dependent_branch(error: Exception) -> str | None:
             "made (trace with the branch off, e.g. in eval mode, or write it without Python control flow)")
 
 
+def _eager_writes_checked(model: nn.Module, inputs: tuple) -> None:
+    """`stale_reads.refuse_stale_reads` on the eager forward, every global generator's state kept."""
+    generators = _global_generators()
+    states = [get() for get, _ in generators]
+    with torch.random.fork_rng(devices=list(range(torch.cuda.device_count()))):
+        refuse_stale_reads(model, inputs)
+    for (_, restore), state in zip(generators, states):
+        restore(state)
+
+
 def _global_generators() -> list[tuple[Callable, Callable]]:
     """The (get, set) state functions of the global generators a forward may draw from: torch's CPU generator, Python's
     ``random`` and numpy's if imported."""
@@ -1610,12 +1624,40 @@ def _fingerprint(states: list) -> bytes:
     return pickle.dumps([state.tolist() if isinstance(state, torch.Tensor) else state for state in states])
 
 
+class _AugmentedProxy(fx.Proxy):
+    """Records augmented assignment (``v += 1``) as the in-place operator it runs (`operator.iadd`), as Dynamo does;
+    fx's own proxy records the out-of-place one, losing the write that another name or a view's base sees."""
+
+
+for _name in IN_PLACE_OPERATORS:
+    setattr(_AugmentedProxy, f"__{_name}__", lambda self, other, op=getattr(operator, _name):
+            self.tracer.create_proxy("call_function", op, (self, other), {}))
+
+
+def _out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
+    """Rewrite each augmented assignment no other node sees (on a number, or on a fresh value read by nothing else up
+    its alias chain: `fx_ops.overwritten`) to its out-of-place operator; any other is left for `_Builder.run` to
+    refuse. Returns whether it rewrote."""
+    nodes = list(gm.graph.nodes)
+    seen = set(overwritten(nodes, dict(gm.named_modules()),
+                           lambda m: isinstance(record.get(m.name), torch.Tensor)).values())
+    augmented = [n for n in nodes if n.op == "call_function" and op_key(n) in IN_PLACE_OPERATORS and n not in seen]
+    for n in augmented:
+        n.target = getattr(operator, f"__{op_key(n)[1:]}__")
+    if augmented:
+        gm.recompile()
+    return bool(augmented)
+
+
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                     leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it."""
     class ModuleTracer(fx.Tracer):
         def is_leaf_module(self, module, path):
             return path in leaf_modules or super().is_leaf_module(module, path)
+
+        def proxy(self, node):
+            return _AugmentedProxy(node, self)
 
     tracer = ModuleTracer(autowrap_functions=tuple(_leaf_functions()))
     symbolic_error = None

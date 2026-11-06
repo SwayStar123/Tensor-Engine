@@ -107,6 +107,8 @@ BRIDGE_TEXT = {
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
     "score_bias": "runs bias's rule set and claims (`rule_set` is Bias's); its own module adds only the index table",
+    "scan": ("a prefix sum or product over a fixed count (a fixed linear map, singular values in [1/2, K]; factors "
+             "bounded by O(1)): every exponent passes; growing counts are refused"),
     "spatial_pool": "a fixed-count reduction; its exponent rule is the identity",
     "spatial_transform": ("fixed padding, cropping, and nearest-neighbour replication; its exponent rule follows "
                           "directly from fixed-count coordinate selection and constants"),

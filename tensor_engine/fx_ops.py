@@ -19,7 +19,8 @@ METADATA_ATTRIBUTES = {"shape", "dtype", "device", "ndim", "layout"}
 ALIASING = {"getitem", "view", "reshape", "flatten", "unflatten", "unsqueeze", "squeeze", "expand", "expand_as",
             "view_as", "reshape_as", "narrow", "select", "permute", "transpose", "t", "movedim", "swapaxes", "swapdims",
             "diagonal", "unfold", "as_strided", "detach", "split", "chunk", "unbind", "tensor_split", "real", "imag",
-            "type", "half", "double", *(IDENTITY_METHODS - {"clone"})}
+            "type", "half", "double", "_get_data_attr", *(IDENTITY_METHODS - {"clone"})}    # Dynamo's ``x.data``
+# augmented assignment (``v += 1``), as Dynamo export and the frontend's tracer record it (`frontend._AugmentedProxy`)
 IN_PLACE_OPERATORS = {"iadd", "isub", "imul", "itruediv", "ifloordiv", "imod", "ipow", "imatmul", "iand", "ior", "ixor",
                       "ilshift", "irshift"}
 
@@ -75,7 +76,7 @@ def written(node, modules: dict):
 
 def aliased(node, modules: dict):
     """The node whose storage ``node``'s output may share: a view's or cast's input, an in-place write's target."""
-    if op_key(node) in ALIASING or op_key(node) == "getattr" and node.args[1] in ("T", "mT", "H", "mH"):
+    if op_key(node) in ALIASING or op_key(node) == "getattr" and node.args[1] in ("T", "mT", "H", "mH", "data"):
         return node.args[0]
     return written(node, modules)
 

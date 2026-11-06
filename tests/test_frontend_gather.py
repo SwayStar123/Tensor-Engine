@@ -205,6 +205,38 @@ class Overwritten(nn.Module):
         return self.out(self.body(self, x, self.inp(x)))
 
 
+def _view_added(x):
+    mask = torch.zeros(x.shape[1])
+    tail = mask[6:]
+    tail += 1.0         # augmented assignment on a view writes its base
+    return mask
+
+
+def _data_mask(x):
+    mask = torch.zeros(x.shape[1])
+    mask.data[6:] = 1.0
+    return mask
+
+
+def _detached_doubled(self, x, h):
+    d = h.detach()
+    d *= 2.0            # writes h too
+    return d + h
+
+
+def _renamed_incremented(self, x, h):
+    d = h * 1.0
+    e = d
+    d += 1.0            # writes e too: one tensor under two names
+    return d + e
+
+
+def _data_zeroed(self, x, h):
+    y = h * 1.0
+    h.data.mul_(0.0)
+    return y + h
+
+
 def _overwritten_index(self, x, h):
     index = self.index.clone()
     index[0] = x.shape[1] - 1
@@ -217,12 +249,49 @@ def _overwritten_index(self, x, h):
     (lambda self, x, h: h + _added_mask(x)[None, :, None] * h, "add_"),
     (_overwritten_index, "__setitem__"),
     (lambda self, x, h: self.act(h) + h, "act"),      # nn.ReLU(inplace=True) also rewrites the residual
+    (lambda self, x, h: h + _view_added(x)[None, :, None] * h, "iadd"),
+    (lambda self, x, h: h + _data_mask(x)[None, :, None] * h, "setitem"),
+    (_detached_doubled, "imul"),
+    (_renamed_incremented, "iadd"),
+    (_data_zeroed, "mul_"),
 ])
 def test_a_value_written_in_place_while_read_elsewhere_is_refused(body, writer):
     """FX records an in-place write as a node of its own, so other readers' edges carry the old value: a mask set past
-    the traced extent would be lowered as zero, an index table overwritten from the extent frozen as traced."""
+    the traced extent would be lowered as zero, an index table overwritten from the extent frozen as traced. That
+    includes augmented assignment (recorded as the in-place operator it runs, `frontend._AugmentedProxy`) and writes
+    through ``.data`` or ``.detach()``."""
     with pytest.raises(FrontendError, match=rf"\({writer}\) writes in place while another node reads it"):
         trace(lambda width: Overwritten(width, body), TOKENS, (8, 16), {"x": "BTF"})
+
+
+@pytest.mark.parametrize("alias", [lambda m: m.ravel(), lambda m: m.moveaxis(0, 0),
+                                   lambda m: torch.broadcast_to(m, m.shape), torch.atleast_1d])
+def test_a_read_after_a_write_through_any_alias_is_refused(alias):
+    """The eager forward's writes (`stale_reads`) catch an alias the graph's alias analysis does not name: a read of a
+    tensor after another alias of its storage was written."""
+    def body(self, x, h):
+        mask = torch.zeros(x.shape[1])
+        alias(mask)[6:] = 1.0
+        return h + mask[None, :, None] * h
+    with pytest.raises(FrontendError, match="wrote in place through another alias after the tensor was made"):
+        trace(lambda width: Overwritten(width, body), TOKENS, (8, 16), {"x": "BTF"})
+
+
+def test_an_augmented_assignment_no_other_node_reads_traces():
+    """``out += h`` on a fresh value (a ResNet block's residual) is the out-of-place add, and an augmented assignment
+    on a number writes nothing."""
+    def written(self, x, h):
+        out = h * 2.0
+        out += h
+        n = x.shape[1]
+        n += 0
+        return self.act(out)[:, :n]
+
+    plain = trace(lambda width: Overwritten(width, lambda self, x, h: F.relu(h * 2.0 + h)[:, :x.shape[1] + 0]), TOKENS,
+                  (8, 16), {"x": "BTF"})
+    traced = trace(lambda width: Overwritten(width, written), TOKENS, (8, 16), {"x": "BTF"})
+    assert [(op.kind, op.attrs) for op in traced.graph.ops] == [(op.kind, op.attrs) for op in plain.graph.ops]
+    _check_at(Overwritten(8, written), (torch.randn(2, 6, 3),), traced)
 
 
 def test_an_in_place_write_no_other_node_reads_traces():

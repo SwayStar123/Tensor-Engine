@@ -20,16 +20,21 @@ therefore refuses a cumsum along a growing feature dim (it now rules fixed exten
 
 `exp`'s rules (output O(1), change dx, gradient g) are proved on a bounded input range. The derivation states that
 range per exp op only where the graph bounds the input (`bounded_input_range`: e.g. exp ∘ tanh), else, where it
-derives the input sub-Gaussian at init (a linear map's output through sums, shifts and bounded factors), that law
-(`subgaussian_input`); a heavier input is refused (exp of an exp: E e^(2e^h) = ∞; of h·h: E e^(2h²) = ∞ once
-v ≥ 1/4; of a buffer loaded per width). For a Gaussian input of variance v, E e^(2x) = e^(2v) is Θ(1): the exponent 0
-holds in expectation. The typical value lags: the mean square over N entries is a sum of N lognormals of
+derives the input sub-Gaussian at init, that law (`subgaussian_input`). Given x, (W x)_i is sub-Gaussian of proxy
+~ |x|²/fan_in; unconditionally that is O(1) only for a bounded x (any fan-in: a one-hot lookup) or a sub-Gaussian x
+over a growing fan-in (E e^(t|x|²/n) = Π_j E e^(t x_j²/n) stays bounded); over a fixed fan-in it sums products of two
+sub-Gaussians. A dense data input is sub-Gaussian only under a stated data premise (`subgaussian_data`), stated where
+an exp's premise rests on it. Heavier inputs are refused (exp of W exp(W'x): a Gaussian of lognormal variance, E e^(2y)
+= ∞; of h·h: E e^(2h²) = ∞ once v ≥ 1/4; of a buffer loaded per width; of a fixed fan-in linear map of dense data, as
+in the probe VAE's `exp(0.5 · logvar)` behind `Linear(8, w)`). For a Gaussian input of variance v, E e^(2x) = e^(2v)
+is Θ(1): the exponent 0 holds in expectation. The typical value lags: the mean square over N entries is a sum of N lognormals of
 log-variance 4v, which obeys the law of large numbers only for log N > 2v (the random-energy-model threshold for sums
 of exponentials of Gaussians); below N ≈ e^(2v) it is ≈ e^(2√(2v log N)) / N, local slope √(2v / log N) − 1 in log N.
-In the zoo MLP with exp as its activation (batch 1, so N = width) the second exp reads v ≈ e² ≈ 7.4 (crossover
-N ≈ e^14.8 ≈ 3·10^6). Its measured forward slope over widths 64–1024 is +0.76 ± 0.13 (Adam, 14 seeds; engine 0).
-A simulation of that layer gives +0.69 (64→256) and +0.47 (256→1024), with v itself still rising (5.5 → 6.9). With
-exp ∘ tanh every quantity is the engine's (`test_mlp_width_exp_on_a_bounded_range`, Adam and SGD). The crossover
+In the zoo MLP with exp as its activation (batch 1, so N = width) the second exp read v ≈ e² ≈ 7.4 (crossover
+N ≈ e^14.8 ≈ 3·10^6); its measured forward slope over widths 64–1024 was +0.76 ± 0.13 (Adam, 14 seeds; engine 0), and
+it is now refused (exp of W exp(W'x)). One exp of a one-hot lookup (v = 1) is measured as derived
+(`test_mlp_width_exp_of_a_sub_gaussian_input`); with exp ∘ tanh every quantity is the engine's
+(`test_mlp_width_exp_on_a_bounded_range`, Adam and SGD). The crossover
 width is not derived (v is a base constant), so it is stated, not a `Derivation.crossovers` entry.
 ## 2026-11-06 — One coordinate of a width-scaling axis is a readout, not a hidden coordinate: refused
 
