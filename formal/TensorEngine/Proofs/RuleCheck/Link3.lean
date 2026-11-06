@@ -17,7 +17,6 @@ import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.Norm
 import TensorEngine.Proofs.Recurrence
 import TensorEngine.Proofs.RuleCheck.BridgeRule
-import TensorEngine.Proofs.RuleCheck.Link3Basic
 import TensorEngine.Proofs.RuleCheck.Link5Basic
 import TensorEngine.Proofs.RuleCheck.PerOp4
 import TensorEngine.Proofs.RuleCheck.Sizes
