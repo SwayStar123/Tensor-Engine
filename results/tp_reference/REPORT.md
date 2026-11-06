@@ -8,7 +8,8 @@ Reproduce: `python -m experiments.tp_reference run --out DIR --workers 2`, then 
 
 ## What ran
 
-Settings: steps 3, robust 2, virtual 32, sample 128; 120 s cap per (graph, optimizer), derivation included.
+First sweep before the fixes; settings: steps 3, robust 2, virtual 32, sample 128; 120 s cap per (graph, optimizer),
+derivation included.
 
 - **Zoo (77):** `tp_engine_check.GRAPHS` at their bases, plus every other `tools.desiderata_scan.MODEL_ZOO` variant
   and `model_zoo.models` builder (generic bases: 16 per growing dim, 8 fixed, 4 positions; 2 blocks per stream).
@@ -49,25 +50,49 @@ spatial_pool, spatial_transform, unfold. No row was particle noise.
 
 ## Real disagreements, classified
 
-1607 real rows in 11 families (fuzz groups shrunk by ddmin with "the same (quantity, op kind, verdict family) real
+1607 real rows in 10 families (F5, the gpt key bias, merged into F6; fuzz groups shrunk by ddmin with "the same (quantity, op kind, verdict family) real
 row persists"; zoo and corpus reduced by hand).
 
 | # | Class | Rows | Finding | Minimal case | Root cause | Resolution |
 |---|---|---|---|---|---|---|
-| F1 | convention + onset bug | (candidate) | Downstream of a zero-init bias, forward h1 r^0 vs TP r^-½, update W_out step 1 r^-1 vs r^-3/2 | mlp with a zero-init bias after W_h1, init W_h1 ∝ n^-1 | `Derivation.forward` is the grown size; `convention` exempted only the owning op; onset's step 1 read the grown forward | see below |
-| F2 | engine bug | 7 | W(Wᵀc), fixed `code` side: forward r^-3/2 vs TP r^-1; SGD logits diverge | `tied_roundtrip` | transpose-reuse (Ż) term read by the whole product's parity | see below |
-| F3 | nondegeneracy | 320 | Fixed-size gate / router / shared gain against a growing vector stays at its init gradient through step 3 | `h + expand(sigmoid(W_gate h))·W_f h → ln_f → head` | onset's training-scale common part from step 2 | see below |
-| F4 | missing precondition | 1074 | Gemma: rows after the first RMSNorm r^0 vs TP r^-½ (eps 1e-6) | tied embed × √d → RMSNorm → … | norm input derived at n^-½, eps dominance unchecked | see below |
-| F6 | compare bug | 23 | Exact zeros onset predicts (softmax-cancelled key bias, late-starting updates) left real | gpt `b_k`; `readout_into_stack` | `_first_steps` skipped exactly-zero predictions | see below |
-| F7 | missing precondition | 9 | Change in a fixed-dim span read by a frozen readout: r^-½ | `copy_sum(trainable=False)` | `activation_alignment="aligned"` with nothing downstream trained | see below |
-| F8 | onset over-prediction | 117 | Step-1 change of a key–query product n^-½ vs onset r^0 (fuzz V4) | 1-layer attention; fuzz 24, 25 | open: findings 2026-11-06 'Onset's step-1 attention-score change' | open (safe direction) |
-| F9 | engine bug | 45 | Top-1 routing over one expert: router gradient exactly zero, engine r^-½ | `topk_moe(False)` | route's zero backward over an extent-1 selection | see below |
-| F10 | convention | 1 | `zero` op forward | fuzz 38 | `zero` keeps its source's bound by design | see below |
-| F11 | nondegeneracy | 11 | Sinkhorn hyper-connections under Muon: W_res init grad r^-3/2 vs r^-½ | fuzz 28 | copy symmetry at the stream start | see below |
+| F1 | convention + onset bug | (candidate) | Downstream of a zero-init bias, forward h1 r^0 vs TP r^-½, update W_out step 1 r^-1 vs r^-3/2 | mlp with a zero-init bias after W_h1, init W_h1 ∝ n^-1 | `Derivation.forward` is the grown size; `convention` exempted only the owning op; onset's step 1 read the grown forward | fixed: step-0 forward rows judged against `onset.init_forward`; onset steps read θ_(k-1)'s forward (ζ-limit) |
+| F2 | engine bug | 7 | W(Wᵀc), fixed `code` side: forward r^-3/2 vs TP r^-1; SGD logits diverge | `tied_roundtrip` | transpose-reuse (Ż) term read by the whole product's parity | fixed: coherence drops fixed-size sources (`provenance.without_fixed`); TP regroup linking per segment |
+| F3 | nondegeneracy | 320 | Fixed-size gate / router / shared gain against a growing vector stays at its init gradient through step 3 | `h + expand(sigmoid(W_gate h))·W_f h → ln_f → head` | onset's training-scale common part from step 2 | open: the engine states the training-built mean (`common part of copy sum at …`); nonzero at finite width for the scalar gate (seed-mean flat 0.020 over r 256..4096), uncertified (no low-dim quadrature); rows below a tested floor are kind nondegeneracy, the rest stay real |
+| F4 | missing precondition | 1074 | Gemma: rows after the first RMSNorm r^0 vs TP r^-½ (eps 1e-6) | tied embed × √d → RMSNorm → … | norm input derived at n^-½, eps dominance unchecked | fixed: eps a per-row `Crossover`; the reference limit holds eps at the derived moment's scale (hf_gemma 319 agree) |
+| F6 | compare bug | 23 | Exact zeros onset predicts (softmax-cancelled key bias, late-starting updates) left real | gpt `b_k`; `readout_into_stack` | `_first_steps` skipped exactly-zero predictions | fixed: exact zeros the onset predicts are onset; cancelled key biases are untrained (held at init, no lr) |
+| F7 | missing precondition | 9 | Change in a fixed-dim span read by a frozen readout: r^-½ | `copy_sum(trainable=False)` | `activation_alignment="aligned"` with nothing downstream trained | fixed: built parts stop at fixed-size tensors; W_out's init rises to n^-½ (copy_sum's frozen iff stands) |
+| F8 | onset over-prediction | 117 | Step-1 change of a key–query product n^-½ vs onset r^0 (fuzz V4) | 1-layer attention; fuzz 24, 25 | open: findings 2026-11-06 'Onset's step-1 attention-score change' | open (safe direction): pinned onset ≥ TP; no derived condition separates layer 0 from layer 1 |
+| F9 | engine bug | 45 | Top-1 routing over one expert: router gradient exactly zero, engine r^-½ | `topk_moe(False)` | route's zero backward over an extent-1 selection | fixed: k fixed at 1 with renormalisation → router untrained; a reference k = 1 is an issue, a ray-only zero refused |
+| F10 | convention | 1 | `zero` op forward | fuzz 38 | `zero` keeps its source's bound by design | fixed: the init-time forward reads `zero` exactly |
+| F11 | transient orders | 11 | Sinkhorn hyper-connections under Muon: W_res init grad r^-3/2 vs r^-½ | fuzz 28 | copy symmetry at the stream start | open: transient orders need step-k copy deviations |
 
-Limit-calculator issues: RoPE frequency buffer missing in the limit (8 corpus crashes, L1); inconsistent merge bases
-raise a raw RuntimeError (L2); SIGALRM cannot stop native ops (L3); a parameter without a gradient path raises
-KeyError (L4).
+Limit-calculator issues: RoPE frequency buffer missing in the limit (L1, now a refusal naming the buffer);
+inconsistent merge bases raised a raw RuntimeError (L2, refused up front); SIGALRM cannot stop native ops (L3, open);
+a parameter without a gradient path raised KeyError (L4, refused via `rule_for`). Found by the fix waves: the TP limit
+read a merged-dim sum (heads → d_model) as coherent and `feature_reduce` without its count factor (both fixed: TP sums
+split LLN / CLT per summed dim); a rank-"full" derivation compared with the fixed-batch limit (refused:
+`derive_in_limit_regime`).
+
+## After the fixes (re-sweep at 48ea248be, same settings)
+
+| source | opt | ran | out of reach | rejected | crashed | skipped | agree | real | nondegeneracy | onset | unresolved | convention |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| zoo | sgd | 54 | 9 | 0 | 0 | 14 | 8881 | 63 | 6 | 130 | 0 | 231 |
+| zoo | adam | 62 | 9 | 2 | 0 | 4 | 12158 | 103 | 15 | 190 | 3 | 267 |
+| zoo | muon | 60 | 7 | 4 | 0 | 6 | 11504 | 91 | 11 | 169 | 3 | 259 |
+| corpus | sgd | 7 | 12 | 0 | 6 | 1 | 3426 | 40 | 0 | 46 | 0 | 28 |
+| corpus | adam | 8 | 12 | 0 | 6 | 0 | 4376 | 30 | 0 | 52 | 4 | 32 |
+| corpus | muon | 0 | 1 | 19 | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| fuzz | sgd | 10 | 13 | 8 | 1 | 8 | 2475 | 26 | 0 | 53 | 8 | 48 |
+| fuzz | adam | 16 | 13 | 8 | 0 | 3 | 5531 | 49 | 6 | 149 | 13 | 78 |
+| fuzz | muon | 10 | 16 | 12 | 0 | 2 | 3182 | 41 | 6 | 85 | 3 | 54 |
+
+No bound, crossover or noise rows. Real rows fall from 1607 to 443, every one "TP smaller" (the limit never exceeds
+the engine), all in the open families: F3 (q/k-norm and shared gains' steps 2–3, qwen3 / qwen3-MoE routers and gains,
+parallel_block, fuzz 5 / 34: ≈ 330), F8 (step-1 key-query, softmax, delta-rule changes: dropout_attention,
+attention_head_dim, transformer_plain, topk_moe, fuzz 24 / 25 / 36: ≈ 90), F11 (fuzz 28: 22) and Gemma's init
+`logits` (4). Conventions are now kept as rows for audit (graph-input gradients, stream-start noise / deviation).
+Corpus Muon stays out of reach: traced graphs carry no base uses for rank "auto".
 
 ## Limits of this run
 
