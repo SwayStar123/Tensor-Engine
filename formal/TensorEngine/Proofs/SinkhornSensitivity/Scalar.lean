@@ -1,5 +1,4 @@
 import Mathlib.Analysis.Calculus.Taylor
-import TensorEngine.Proofs.SinkhornSensitivity.Defs
 import TensorEngine.Proofs.StreamMix
 /-! Scalar estimates and the post-row floor bridge for Sinkhorn sensitivity. -/
 

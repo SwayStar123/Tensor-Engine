@@ -1,12 +1,8 @@
-import TensorEngine.Proofs.SinkhornSensitivity.Executed
-import TensorEngine.Proofs.SinkhornSensitivity.Conditional
-import TensorEngine.Proofs.SinkhornSensitivity.SweepJacobian
-import TensorEngine.Proofs.SinkhornSensitivity.BlockOsc
 import TensorEngine.Proofs.SinkhornSensitivity.BlockForced
-import TensorEngine.Proofs.SinkhornSensitivity.LogSumExp
+import TensorEngine.Proofs.SinkhornSensitivity.Conditional
 import TensorEngine.Proofs.SinkhornSensitivity.Constants
-import TensorEngine.Proofs.SinkhornSensitivity.Scalar
-import TensorEngine.Proofs.SinkhornSensitivity.SweepDeriv
+import TensorEngine.Proofs.SinkhornSensitivity.Executed
+import TensorEngine.Proofs.SinkhornSensitivity.SweepJacobian
 /-! First derivatives of the executed Sinkhorn potentials. -/
 
 namespace TensorEngine.SinkhornSensitivity

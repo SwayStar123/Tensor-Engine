@@ -1,7 +1,7 @@
-import TensorEngine.Proofs.SinkhornSensitivity.Potential
+import TensorEngine.Proofs.SinkhornSensitivity.Balanced
 import TensorEngine.Proofs.SinkhornSensitivity.FixedRatios
 import TensorEngine.Proofs.SinkhornSensitivity.Interval
-import TensorEngine.Proofs.SinkhornSensitivity.Balanced
+import TensorEngine.Proofs.SinkhornSensitivity.Potential
 
 
 open scoped BigOperators

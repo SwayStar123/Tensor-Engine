@@ -1,5 +1,5 @@
+import Mathlib.Algebra.Order.Ring.Star
 import TensorEngine.Proofs.SinkhornSensitivity.Defs
-import TensorEngine.Proofs.SinkhornSensitivity.Potential
 
 
 open scoped BigOperators

@@ -1,8 +1,8 @@
 import TensorEngine.Proofs.SinkhornSensitivity.ColumnIdentity
-import TensorEngine.Proofs.SinkhornSensitivity.Potential
 import TensorEngine.Proofs.SinkhornSensitivity.Contraction
-import TensorEngine.Proofs.SinkhornSensitivity.Readout
 import TensorEngine.Proofs.SinkhornSensitivity.Iterates
+import TensorEngine.Proofs.SinkhornSensitivity.Readout
+import TensorEngine.Proofs.SinkhornSensitivity.Scalar
 import TensorEngine.Proofs.SinkhornSensitivity.Uniform
 /-! Taylor interpolation bound for column-sum sensitivity. -/
 

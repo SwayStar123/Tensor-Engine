@@ -1,7 +1,9 @@
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
-import TensorEngine.Proofs.SinkhornSensitivity.Defs
+import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Algebra.Order.Archimedean.Real.Basic
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
 /-! Abstract total-variation estimates used by the Sinkhorn sensitivity proof. -/
 
 namespace TensorEngine.SinkhornSensitivity

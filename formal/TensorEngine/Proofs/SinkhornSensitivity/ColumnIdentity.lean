@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.SinkhornSensitivity.SweepJacobian
+import TensorEngine.Proofs.SinkhornSensitivity.Potential
 /-! Column-sum identities and an elementary exponential estimate. -/
 
 namespace TensorEngine.SinkhornSensitivity

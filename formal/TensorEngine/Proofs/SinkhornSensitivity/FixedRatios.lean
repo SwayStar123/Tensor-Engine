@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.SinkhornSensitivity.Defs
 import TensorEngine.Proofs.StreamMix
 /-! Ratio bounds for the balanced Sinkhorn fixed point. -/
 

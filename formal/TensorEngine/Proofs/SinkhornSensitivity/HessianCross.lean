@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.SinkhornSensitivity.Iterates
-import TensorEngine.Proofs.SinkhornSensitivity.SweepHessian
-import TensorEngine.Proofs.SinkhornSensitivity.Uniform
 import TensorEngine.Proofs.SinkhornSensitivity.HessianBlock
+import TensorEngine.Proofs.SinkhornSensitivity.Iterates
 /-! The cross estimate between a new row potential and an old column potential. -/
 
 namespace TensorEngine.SinkhornSensitivity

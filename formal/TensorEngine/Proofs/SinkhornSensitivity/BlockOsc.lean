@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.SinkhornSensitivity.Defs
 import TensorEngine.Proofs.SinkhornSensitivity.Oscillation
 /-! Oscillation estimate for the two-block Jacobian. -/
 

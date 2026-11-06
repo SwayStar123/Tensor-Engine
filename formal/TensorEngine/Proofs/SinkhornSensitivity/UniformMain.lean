@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.SinkhornSensitivity.Main
-import TensorEngine.Proofs.SinkhornSensitivity.Uniform
 /-! Epsilon-independent constants for column-sum sensitivity. -/
 
 namespace TensorEngine.SinkhornSensitivity

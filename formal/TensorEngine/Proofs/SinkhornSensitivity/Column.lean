@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.SinkhornSensitivity.Executed
 import TensorEngine.Proofs.StreamMix
 
 

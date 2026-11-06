@@ -1,5 +1,6 @@
+import Mathlib.Analysis.InnerProductSpace.Basic
+import Mathlib.Topology.Algebra.Module.ModuleTopology
 import TensorEngine.Proofs.SinkhornSensitivity.SweepDeriv
-import TensorEngine.Proofs.SinkhornSensitivity.Potential
 /-! The componentwise Jacobian of one potential sweep. -/
 
 namespace TensorEngine.SinkhornSensitivity

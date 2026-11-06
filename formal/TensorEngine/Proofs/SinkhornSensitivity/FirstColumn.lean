@@ -1,6 +1,7 @@
-import TensorEngine.Proofs.SinkhornSensitivity.LogSumExp
-import TensorEngine.Proofs.SinkhornSensitivity.FixedRatios
+import TensorEngine.OpsReal.SinkhornFacts
 import TensorEngine.Proofs.SinkhornSensitivity.Constants
+import TensorEngine.Proofs.SinkhornSensitivity.FixedRatios
+import TensorEngine.Proofs.SinkhornSensitivity.LogSumExp
 /-! The one-column-normalisation case of Sinkhorn column-sum sensitivity. -/
 
 namespace TensorEngine.SinkhornSensitivity

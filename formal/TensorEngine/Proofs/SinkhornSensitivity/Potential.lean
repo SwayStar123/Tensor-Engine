@@ -1,6 +1,5 @@
+import TensorEngine.OpsReal.Sinkhorn
 import TensorEngine.Proofs.SinkhornSensitivity.Defs
-import TensorEngine.Proofs.StreamMix
-import TensorEngine.OpsReal.SinkhornFacts
 
 
 open scoped BigOperators
