@@ -16,7 +16,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, parameterize, roles, rules
+from tensor_engine import ADAM, Assumptions, Graph, Mono, claims, parameterize, roles, rules
 from tensor_engine.calculus import MUON
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT
 from tensor_engine.codegen import generate
@@ -32,6 +32,7 @@ from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, s
 from tensor_engine.solve import _along_assumptions, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.cached import copied
+from tests.patching import patch_claim, without_facts
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -331,7 +332,7 @@ def test_permutation_symmetric_logits_keep_a_contracting_copy_defect_only_with_p
     assert all(later < 0.1 * earlier for earlier, later in zip(defect, defect[1:]))
 
 
-def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration():
+def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration(monkeypatch):
     g = Graph()
     n = g.dim("n")
     logits = g.input("logits", (n, n), encoding="dense")
@@ -340,12 +341,19 @@ def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration():
     primitive = Sinkhorn()
     names = lambda op, a=None: {s.name: s.statement for s in primitive.stated(op, a)}      # noqa: E731
     assert not {name for name in names(exact) if "iteration" in name}
-    fixed = names(regularised)
-    assert "declared Sinkhorn iteration growth" not in fixed
-    assert "K=7" in fixed["fixed Sinkhorn iteration count"] and "unproved" in fixed["fixed Sinkhorn iteration count"]
-    declared = names(regularised, Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2")))
-    assert "fixed Sinkhorn iteration count" not in declared
+    decay = Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2"))
+    # the proved column-sum sensitivity (SINKHORN_COLUMN_SENSITIVITY) makes a fixed count a consequence
+    assert not {name for name in names(regularised) if "iteration" in name}
+    declared = names(regularised, decay)
     assert "width: 1/2" in declared["declared Sinkhorn iteration growth"]
+    assert "SINKHORN_COLUMN_SENSITIVITY" in declared["declared Sinkhorn iteration growth"]
+    # without it, the defect's sensitivity is a stated hypothesis
+    patch_claim(monkeypatch, claims, "SINKHORN_COLUMN_SENSITIVITY", without_facts(
+        claims.SINKHORN_COLUMN_SENSITIVITY, "column_sum_sensitivity"))
+    fixed = names(regularised)
+    assert "K=7" in fixed["fixed Sinkhorn iteration count"] and "unproved" in fixed["fixed Sinkhorn iteration count"]
+    declared = names(regularised, decay)
+    assert "fixed Sinkhorn iteration count" not in declared and "unproved" in declared["declared Sinkhorn iteration growth"]
 
 
 def test_sinkhorn_defect_bound_reads_the_matrix_size_from_structure():
@@ -358,8 +366,7 @@ def test_sinkhorn_defect_bound_reads_the_matrix_size_from_structure():
     ops = [g.sinkhorn(g.input(f"z_{d.name}", (d, d), encoding="dense"), d, d, f"B_{d.name}", eps=1e-6).producer
            for d in (fixed, growing)]
     stated = [tuple(s.name for s in Sinkhorn().stated(op)) for op in ops]
-    assert stated[0] == ("bounded sinkhorn logits", "positive sinkhorn epsilon transfer",
-                         "fixed Sinkhorn iteration count")
+    assert stated[0] == ("bounded sinkhorn logits", "positive sinkhorn epsilon transfer")
     assert stated[1] == ("bounded sinkhorn logits", "positive sinkhorn epsilon transfer")
     declared = Sinkhorn().stated(ops[1], Assumptions(sinkhorn_defect_decay=Mono.of(width=1)))
     assert "declared Sinkhorn iteration growth" in {s.name for s in declared}      # the bound the decay supplies
