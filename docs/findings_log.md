@@ -3,6 +3,25 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Attention-mask nulls: a likelihood-ratio detector powers 218 of 230; 12 stay unresolved and stated
+
+Refines 2026-11-03. 22 nulls of `test_attention_mask_signals` were skipped as powerless: a mutant inside the 10% / 20%
+budget passes the budget check. Each null now also runs `_nearer`, the two point predictions' likelihood ratio (the
+execution's signed distance from their midpoint, toward the shipped; noise the executed statistic's only), and the
+coherence family gains an identity-covariance mutant. Calibration block (10,000 seeds), powered at z >= 9.57: kernel
+102 / 102 (z >= 11.7), rms 17 / 18 (14.3), coherence 62 / 70 (10.2), slot 7 / 10 (19.4), centring 18 / 18, scale 12 / 12.
+Unresolved (asserted powerless on both blocks; `SCORE_ROWS` now states its error unbounded, so effects below it are
+unverified):
+- the zero slot's key-slot mean square at T = 4: shipped 0.81, Gaussian-key reading 1.15, executed nearer the latter
+  (z -0.9): the zero-slot rule is not confirmed there (4 x 6: confirmed, z 28.8);
+- the slot rule's 5-8% effect on W_k's RMS (z 3.9, 1.6) and the mask's on W_q's RMS over 8 windowed keys (z 5.3; shipped
+  0.84 vs mutant 1.26): about 3-40x the seeds would resolve them;
+- the mask's effect on W_v's coherence for the 6 x 4 window (shipped and mutant 0.1-3% apart, mutant nearer);
+- the identity's W_q coherence on unmasked keys (cross 4 x 6, both zero-slot cases): the engine's 0.7-1.2% query
+  correlation is below the law's error; the identity is nearer the execution.
+The budgets themselves stay unverified (renamed `UNVERIFIED_SIGNAL_BUDGET`, `UNVERIFIED_RMS_BUDGET`): no derived bound
+on the row law's error exists, and its measured deficit grows with T (W_q RMS 0.85 / 0.81 / 0.77 at T = 4 / 8 / 16).
+
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never

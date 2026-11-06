@@ -34,7 +34,8 @@ SCORE_ROWS = Stated(
     "first-step softmax rows (`RowLaw`, `ScoreRows`): per query row, i.i.d. Gaussian scores over its visible nonzero "
     "keys at their key-centred RMS (`centred_share`) and score 0 at zero keys, rows independent; score and output "
     "gradients independent of what they multiply; the values' shared part uncentred on the query side, position powers "
-    "at their mean (findings 2026-10-24, 2026-10-31)")
+    "at their mean (findings 2026-10-24, 2026-10-31). Its error has no derived bound (the executed checks hold it to "
+    "unverified budgets, todo P0.10.3), so a rule's effect on a first-step statistic below that error is unverified")
 
 
 class Softmax(Primitive):
