@@ -356,6 +356,8 @@ def test_lora_noncontributing_nested_lr_flag_is_reported_but_does_not_gate():
         assert f"{width}: {{0.5: 'extrapolated'" in l2
 
 
+# Synthetic quadratic loss landscapes whose optimum drifts by `slope` per doubling: inputs of the criteria's analyzer,
+# not lr rules of the engine. The pinned means below are regression pins of its per-seed fit on them.
 def _transfer_rows(method, slope):
     rows = []
     for size in (64, 128):

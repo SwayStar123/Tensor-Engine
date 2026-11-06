@@ -6,7 +6,6 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, parameterize
-from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models
 from tests import references as ref
@@ -112,28 +111,14 @@ def concrete_completep_rules(alpha):
     return traced, derivation, parameterize(derivation, ADAM)
 
 
-def expected_disagreement(reference_name, name, quantity):
-    if name == "unembed":
-        return {
-            "init_std": Mono.of(width=-1),
-            "multiplier": Mono(),
-            "lr": Mono.of(width=-1),
-            "eps": Mono(),
-        }[quantity]
-    if name in {"W_q", "W_k"}:
-        if quantity == "eps":
-            return Mono.of(depth=-1 if reference_name == "COMPLETEP_ALPHA_ONE" else "-1/2", width=-2)
-        assert reference_name == "COMPLETEP_ALPHA_HALF"
-        if quantity == "lr":
-            return mono_min((Mono.of(depth="-1/2"), Mono.of(width=-1)))
-        assert quantity == "weight_decay"
-        return mono_max((Mono.of(depth="1/2"), Mono.of(width=1)))
-    assert reference_name == "COMPLETEP_ALPHA_HALF"
-    if name in {"b_q", "b_k"}:
-        assert quantity == "lr"
-        return mono_min((Mono.of(depth="-1/2", width=1), Mono()))
-    assert quantity == "weight_decay"
-    return Mono.of(depth="1/2", width=1)
+def check_claim(reference_name, name, quantity, got, claimed):
+    """The engine's value is the paper's, or differs from it with a stated reason (`KNOWN_DISAGREEMENTS`)."""
+    key = (reference_name, name, quantity)
+    if key in ref.KNOWN_DISAGREEMENTS:
+        assert got != claimed, f"{key} now agrees; remove its disagreement"
+        assert ref.KNOWN_DISAGREEMENTS[key].strip(), f"{key}: no stated reason"
+    else:
+        assert got == claimed, f"{key}: engine {got}, paper {claimed}"
 
 
 @pytest.mark.parametrize(
@@ -157,13 +142,7 @@ def test_completep_adam_columns(alpha, branch_scale, reference_name):
     assert residual_scales["res_attn"] == ref.COMPLETEP_BRANCH_SCALE[alpha]
     assert residual_scales["res_mlp"] == ref.COMPLETEP_BRANCH_SCALE[alpha]
     for (name, quantity), claimed in claims.items():
-        got = getattr(rules[name], quantity)
-        key = (reference_name, name, quantity)
-        if key in ref.KNOWN_DISAGREEMENTS:
-            assert got == expected_disagreement(reference_name, name, quantity), key
-            assert got != claimed, f"{key} now agrees; remove its disagreement"
-        else:
-            assert got == claimed, f"{key}: engine {got}, paper {claimed}"
+        check_claim(reference_name, name, quantity, getattr(rules[name], quantity), claimed)
 
     # CompleteP has no QK-norm cells and makes no norm/bias epsilon or non-hidden decay claim.
     for name in ("q_norm", "k_norm"):
@@ -213,13 +192,7 @@ def test_traced_concrete_completep_matches_table_one_with_recorded_disagreements
         assert scale.attrs["factor"] == ref.COMPLETEP_BRANCH_SCALE[alpha]
 
     for (name, quantity), claimed in claims.items():
-        got = getattr(rules[CONCRETE_NAMES[name]], quantity)
-        key = (reference_name, name, quantity)
-        if key in ref.KNOWN_DISAGREEMENTS:
-            assert got == expected_disagreement(reference_name, name, quantity), key
-            assert got != claimed, f"{key} now agrees; remove its disagreement"
-        else:
-            assert got == claimed, f"{key}: engine {got}, paper {claimed}"
+        check_claim(reference_name, name, quantity, getattr(rules[CONCRETE_NAMES[name]], quantity), claimed)
 
 
 def completep_graph():

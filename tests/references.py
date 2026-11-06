@@ -426,6 +426,38 @@ ADAFACTOR_BOX = {"one_minus_beta1": ONE, "one_minus_beta2_last_step": Mono.of(ba
 # lr over Q1's at rank one, inside that premise; at full rank it is outside it.
 GRAFTING_LR = {"hidden_over_q1_rank_one": ONE}
 
+
+def _cells(lr, eps=None):
+    """Exponents over the zoo's (input, hidden, output) roles per quantity."""
+    roles = ("input", "hidden", "output")
+    return {(role, quantity): value for quantity, values in (("lr", lr), ("eps", eps)) if values
+            for role, value in zip(roles, values)}
+
+
+# Qiu et al. (`docs/papers/precond_transfer.md`, Table `tab:mup-eps` [L:760-771]; SGD [L:830]): lr and damping eps per
+# layer, width only (L = 1 outside residual blocks, batch one). Adam is the SOAP column at e_L = e_R = 0 (the caption's
+# 0-1 indicators). Unblocked: b = d, n_blk = 1; blocked at b = 1: n_blk = d_in d_out. Exponents over the roles' fans
+# (input d_in = 1, output d_out = 1).
+QIU_WIDTH = {
+    "SGD": _cells((n(1), ONE, n(-1))),
+    "ADAM": _cells((ONE, n(-1), n(-1)), (n(-1), n(-1), ONE)),
+    "MUON": _cells((n("1/2"), ONE, n("-1/2")), (n("-1/2"), ONE, n("1/2"))),
+    "SHAMPOO_QUARTER": _cells((n("1/2"), ONE, n("-1/2")), (n(-1), ONE, n(1))),
+    "SHAMPOO_HALF": _cells((ONE, ONE, ONE), (n(-1), ONE, n(1))),
+    "SOAP_BOTH": _cells((n("1/2"), ONE, n("-1/2")), (n("-1/2"), ONE, n("1/2"))),
+    "SOAP_LEFT": _cells((n("1/2"), n("-1/2"), n(-1)), (n("-1/2"), n("-1/2"), ONE)),
+    "SHAMPOO_QUARTER_BLOCKED": _cells((ONE, n(-1), n(-1)), (n(-2), n(-2), ONE)),
+    "SHAMPOO_HALF_BLOCKED": _cells((n(-1), n(-2), n(-1)), (n(-2), n(-2), ONE)),
+    "SOAP_BOTH_BLOCKED": _cells((ONE, n(-1), n(-1)), (n(-1), n(-1), ONE)),
+}
+# The depth part of the same cells with L the block count (Appendix C [L:1586-1671]).
+QIU_DEPTH = {
+    (optimizer, quantity): Mono.of(depth=exponent)
+    for optimizer, lr, eps in (("ADAM", 0, -1), ("MUON", 0, -1), ("SOAP_BOTH", 0, -1), ("SHAMPOO_QUARTER", 0, -2),
+                               ("SHAMPOO_HALF", -1, -2))
+    for quantity, exponent in (("lr", lr), ("eps", eps))
+}
+
 KNOWN_DISAGREEMENTS.update({
     ("ADAMUON_LR", "hidden_over_adam_vectors"): (
         "The engine's AdaMuon direction, Newton-Schulz of Sign(M) divided by its entrywise second moment, is flat and "
@@ -575,9 +607,10 @@ PAPER_CLAIM_RECORDS = {
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
         "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
         "ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR", "LAMB_BATCH", "LARS_BATCH", "ADEMAMIX_CLOCKS",
-        "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR",
+        "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR", "QIU_DEPTH",
     )
 }
+PAPER_CLAIM_RECORDS.update({f"QIU_{name}": claims for name, claims in QIU_WIDTH.items()})
 
 
 class Number(NamedTuple):
@@ -737,9 +770,43 @@ _NGPT_TERMS = {
     ("s_z", "scale"): Source(_NGPT, "tex:297", term=r"\vs_{z,scale}=1/\sqrt{d_{model}}", bind=_NGPT_SCALE),
 }
 
+
+# Table `tab:mup-eps` columns (cell of the joined row: 1 Shampoo, 2 SOAP, 3 Muon) with the (e_L, e_R) each record reads at.
+_QIU_COLUMNS = {
+    "ADAM": (2, 0, 0), "MUON": (3, 0, 0), "SHAMPOO_QUARTER": (1, "1/4", "1/4"), "SHAMPOO_HALF": (1, "1/2", "1/2"),
+    "SOAP_BOTH": (2, 1, 1), "SOAP_LEFT": (2, 1, 0), "SHAMPOO_QUARTER_BLOCKED": (1, "1/4", "1/4"),
+    "SHAMPOO_HALF_BLOCKED": (1, "1/2", "1/2"), "SOAP_BOTH_BLOCKED": (2, 1, 1),
+}
+_QIU_ROWS = {"lr": "L:760-765", "eps": "L:766-771"}
+_B_OUT, _B_IN, _N_BLK = r"b_\mathrm{out}", r"b_\mathrm{in}", r"n_{\mathrm{blk}}"
+
+
+def _qiu_source(name, quantity, symbols):
+    column, e_left, e_right = _QIU_COLUMNS[name]
+    return Source(_PRECOND, _QIU_ROWS[quantity], column,
+                  bind=symbols + (("e_L", Fraction(e_left)), ("e_R", Fraction(e_right))))
+
+
+def _qiu_width_symbols(role, blocked):
+    """The table's symbols at `role`'s fans; blocks equal the fans unless `blocked` (size 1, n_blk = d_in d_out)."""
+    fans = _fans(role, r"\dout", r"\din")
+    out, inn = (axis for _, axis in fans)
+    blocks = ((_B_OUT, None), (_B_IN, None), (_N_BLK, Mono.of(width=[out, inn].count("width")))) if blocked else (
+        (_B_OUT, out), (_B_IN, inn), (_N_BLK, None))
+    return fans + blocks + (("L", None),)
+
+
+_QIU_DEPTH_SYMBOLS = tuple((symbol, None) for symbol in (r"\dout", r"\din", _B_OUT, _B_IN, _N_BLK)) + (("L", "depth"),)
+
 # Every record field has evidence: a Source whose excerpt states its exponents, or, for a categorical claim argued in
 # prose, a Quote; tests/test_paper_references.py checks both.
 PAPER_CLAIM_EVIDENCE = {
+    **{f"QIU_{name}": {
+        field: _qiu_source(name, field[1], _qiu_width_symbols(field[0], name.endswith("_BLOCKED")))
+        for field in claims} for name, claims in QIU_WIDTH.items() if name != "SGD"},
+    "QIU_SGD": {(role, "lr"): Source(_PRECOND, "L:830", term=r"\tfrac{\dout}{\din}", bind=_fans(role, r"\dout", r"\din"))
+                for role, _ in QIU_WIDTH["SGD"]},
+    "QIU_DEPTH": {field: _qiu_source(field[0], field[1], _QIU_DEPTH_SYMBOLS) for field in QIU_DEPTH},
     "TP5_TABLE3": {
         (role, quantity): Source(_TP5, _TP5_ROWS[row], column, variance=row == "init",
                                  bind=((r"\fanin", None),) if row == "init" and role in ("input", "bias") else ())

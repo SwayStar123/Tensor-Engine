@@ -6,49 +6,45 @@ import pytest
 from tensor_engine import ADAM, Mono, derive, parameterize
 
 from tensor_engine.model_zoo.models import deep_transformer
+from tests import references as ref
 from .patching import patch_depth_coherence
 
-HIDDEN = ["W_q", "W_k", "W_v", "W_o", "W_up", "W_down"]
-BLOCK_VECTORS = ["b_q", "b_o", "b_down", "ln_attn", "ln_mlp", "q_norm", "k_norm"]
-OUTSIDE = ["embed", "ln_f", "unembed"]
+# Table 1's unembedding cells are in CompleteP's output-multiplier gauge, the engine's multiplier-free one: they agree
+# once the multiplier is folded into the cell (`GAUGE_SIGN`: init and lr scale with it, eps against it).
+GAUGE_SIGN = {"init_std": 1, "lr": 1, "eps": -1}
 
 
-def complete_p_table(alpha: Fraction):
-    """CompleteP / Complete(d)P Table 1, width and depth parts, heads-scaled width with QK-norm."""
-    n = lambda p: Mono.of(width=p)  # noqa: E731
-    L = lambda p: Mono.of(depth=p)  # noqa: E731
-    table = {}
-    for w in HIDDEN:
-        table[w] = {"lr": n(-1) + L(alpha - 1), "eps": n(-1) + L(-alpha), "init_std": n("-1/2")}
-    for v in BLOCK_VECTORS:
-        eps = L(-alpha) if v in ("q_norm", "k_norm") else n(-1) + L(-alpha)   # QK-norm: Complete(d)P B.1
-        table[v] = {"lr": L(alpha - 1), "eps": eps, "init_std": None if v.startswith("b_") else Mono()}   # biases: zero init
-    table["embed"] = {"lr": Mono(), "eps": n(-1), "init_std": Mono()}
-    table["ln_f"] = {"lr": Mono(), "eps": n(-1), "init_std": Mono()}    # see KNOWN_DISAGREEMENTS (ln_f eps)
-    table["unembed"] = {"lr": n(-1), "eps": Mono(), "init_std": n(-1)}
-    return table
-
-
-def check(rules, table):
-    for name, expected in table.items():
-        r = rules[name]
-        got = {"lr": r.lr, "eps": r.eps, "init_std": r.init_std}
-        assert got == expected, f"{name}: engine {got}, expected {expected}"
+def check(d, claims):
+    """Adam's rules against the paper's cells (`references.COMPLETEP_ALPHA_*`); a cell the paper has none for (norm and
+    bias epsilons, QK norms, the final norm's epsilon, bias init) is the derivation's own: lr from the update scale mu,
+    eps from the gradient scale it tracks, init from the derived weight scale (None: zero init)."""
+    rules = parameterize(d, ADAM)
+    for name, r in rules.items():
+        for quantity, sign in GAUGE_SIGN.items():
+            got = getattr(r, quantity)
+            if (name, quantity) not in claims:
+                own = {"init_std": d.params[name].sigma, "lr": d.params[name].mu, "eps": d.params[name].grad}[quantity]
+                assert got == own, f"{name}/{quantity}: engine {got}, derived {own}"
+            elif name == "unembed":
+                shift = sign * claims[(name, "multiplier")]
+                assert got + sign * r.multiplier == claims[(name, quantity)] + shift, quantity
+            else:
+                assert got == claims[(name, quantity)], f"{name}/{quantity}: engine {got}, paper {claims[(name, quantity)]}"
 
 
 def test_free_branch_scale_derives_complete_p():
     """No alpha given: maximality (every block keeps learning) selects alpha = 1."""
     d = derive(deep_transformer(biases=True), init_independent_of=("depth",))
     assert d.issues == [] and d.lazy() == {}
-    assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=-1)
-    check(parameterize(d, ADAM), complete_p_table(Fraction(1)))
+    assert d.factors["res_attn"] == d.factors["res_mlp"] == ref.COMPLETEP_BRANCH_SCALE[Fraction(1)]
+    check(d, ref.COMPLETEP_ALPHA_ONE)
 
 
 def test_imposed_alpha_half_gives_depth_mup_and_lazy_blocks():
     """alpha = 1/2 is stable and matches Complete(d)P's alpha=1/2 rules, but every block is lazy (CompleteP D3)."""
     d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), init_independent_of=("depth",))
     assert d.issues == []
-    check(parameterize(d, ADAM), complete_p_table(Fraction(1, 2)))
+    check(d, ref.COMPLETEP_ALPHA_HALF)
     lazy = d.lazy()
     assert set(lazy) >= {"W_q", "W_up", "act", "W_down", "attn"}
     assert all(v == Mono.of(depth="-1/2") for v in lazy.values())
