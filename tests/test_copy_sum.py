@@ -184,5 +184,5 @@ def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_co
     measured = [Mean.of([log_slope(ratios, run[i]) for run in runs]) for i in range(2)]
     expected, competing = _exponents(case, optimizer, steps)
     for mean, e, c in zip(measured, expected, competing):
-        assert mean.within(e), (case, steps, mean, e)
+        assert mean.conforms(e), (case, steps, mean, e)
         assert mean.rejects(c, at=e), (case, steps, mean, c)

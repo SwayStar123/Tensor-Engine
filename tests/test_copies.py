@@ -101,9 +101,10 @@ def test_rope_centered_vjp_scales_below_the_whole_gradient_at_several_widths():
     told apart from the former whole-gradient bound, which the whole VJP follows."""
     whole, centered = (float(m.get("width")) for m in _rope_rule())
     measured_centered, measured_whole = (Mean.of(s) for s in zip(*(_rope_slopes(k) for k in range(SETS))))
-    assert measured_centered.within(centered), measured_centered
+    assert measured_centered.conforms(centered), measured_centered
     assert measured_centered.rejects(whole, at=centered), measured_centered
-    assert measured_whole.within(whole), measured_whole
+    assert measured_whole.conforms(whole), measured_whole
+    assert measured_whole.rejects(centered, at=whole), measured_whole
 
 
 def test_rope_rotary_copy_axis_keeps_the_whole_gradient_bound():
@@ -161,8 +162,10 @@ def test_lerp_copy_indexed_weight_vjp_scaling():
     (whole_a, whole_b), (centered_a, _) = _lerp_rule(None)
     expected = [float(m.get("width")) for m in (centered_a, whole_a, whole_b)]
     measured = [Mean.of(s) for s in zip(*(_lerp_slopes(k) for k in range(SETS)))]
-    assert all(m.within(e) for m, e in zip(measured, expected)), (measured, expected)
+    assert all(m.conforms(e) for m, e in zip(measured, expected)), (measured, expected)
     assert measured[0].rejects(expected[1], at=expected[0]), measured[0]
+    assert measured[1].rejects(expected[0], at=expected[1]), measured[1]
+    assert measured[2].rejects(expected[1], at=expected[2]), measured[2]           # b's weight, not a's
 
 
 @pytest.mark.parametrize("centered_cotangent", [None, Mono.of(width=-1)], ids=("constant", "varying"))

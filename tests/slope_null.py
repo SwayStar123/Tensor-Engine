@@ -1,12 +1,13 @@
 """Measured slopes with tolerances from a calibrated null: the spread of each slope over independent seed sets at the
 same sizes, read through Student's t (`Mean`); on the user's module through `validate.module_conformance` (`slopes`)."""
+import itertools
 import math
 from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy import integrate, stats
 
-from tensor_engine.assumptions import NAME_LISTS, TENSOR_LISTS
+from tensor_engine.assumptions import NAME_LISTS, TENSOR_LISTS, TENSOR_PAIRS
 from tensor_engine.solve import evaluate
 from tensor_engine.validate import SMALL_SIZES, Check, module_conformance, off
 
@@ -62,6 +63,23 @@ class Mean:
     def within(self, exponent: float) -> bool:
         return abs(self.value - exponent) <= self.band
 
+    def conforms(self, exponent: float) -> bool:
+        """`within` from a band no wider than the stated finite-size allowance (SMALL_SIZES): a check with no competing
+        exponent to be powered against fails loudly when its band is too wide to tell anything apart."""
+        assert self.band <= SMALL_SIZES, (f"underpowered: band {self.band:.3g} > allowance {SMALL_SIZES} "
+                                          f"(se {self.se:.3g}, df {self.df:.3g}); add seed sets")
+        return self.within(exponent)
+
+    def sets_needed(self, exponent: float, at: float) -> int:
+        """The fewest seed sets at this spread whose detector has POWER (`power`) against ``at`` from ``exponent`` and
+        whose band meets the allowance (`conforms`)."""
+        n = self.df + 1
+
+        def at_sets(m):
+            return Mean(self.value, self.se * math.sqrt(n / m), m - 1)
+        return next(m for m in itertools.count(int(n))
+                    if at_sets(m).band <= SMALL_SIZES and at_sets(m).power(exponent, at) >= POWER)
+
     def power(self, exponent: float, at: float) -> float:
         """The chance a slope whose mean is ``at`` lands outside ``exponent``'s band, at the measured spread: the
         noncentral t's tails, integrated over the spread's chi-square law (`stats.nct` is nan at large shifts)."""
@@ -83,21 +101,23 @@ class Mean:
 
 
 def misses(measured: dict, engine: dict, biased=frozenset()) -> list[str]:
-    """The slopes (`Mean`s by key) off the engine's exponent of the same key: outside the seed-set band; for a key in
+    """The slopes (`Mean`s by key) off the engine's exponent of the same key: outside the seed-set band (`conforms`,
+    failing loudly where that band is wider than the allowance); for a key in
     ``biased`` (a finite-size bias beyond the band, recorded with its numbers in docs/findings_log.md) beyond the
     stated finite-size allowance (`validate.off` at SMALL_SIZES), or underpowered for it."""
     out = [f"{key}: {m} not at {engine[key]}" for key, m in measured.items()
-           if key not in biased and not m.within(engine[key])]
+           if key not in biased and not m.conforms(engine[key])]
     return out + off([Check("slope", str(key), engine[key], m.value, m.se, m.df + 1) for key, m in measured.items()
                       if key in biased], SMALL_SIZES)
 
 
 def predicted(derivation, scales: dict, axis: str = "width", graph=None, **assumptions) -> dict:
     """{(quantity, tensor): exponent along ``axis``} of the derivation's graph (or ``graph``, sharing its parameter
-    names: its structure-derived assumptions re-derived) with ``scales`` replacing some parameters' (sigma, mu) and
+    names: every structure-derived assumption is dropped and re-derived from it, so a derivation given such a list
+    explicitly must not be read through another graph) with ``scales`` replacing some parameters' (sigma, mu) and
     ``assumptions`` some of its assumptions: what the engine predicts for a deliberately wrong rule, a competing
     reading or another graph at the same parameterization (`solve.evaluate`)."""
-    derived = ("propagation", "grown_starts") + ((*NAME_LISTS, *TENSOR_LISTS, "broadcast_means") if graph else ())
+    derived = ("propagation", "grown_starts") + ((*NAME_LISTS, *TENSOR_LISTS, *TENSOR_PAIRS) if graph else ())
     a = replace(derivation.assumptions, **{**dict.fromkeys(derived), **assumptions})
     e = evaluate(graph or derivation.graph, {**derivation.scales, **scales}, a, derivation.evaluated_factors)
     return {**{("forward", name): float(m.get(axis)) for name, m in e.forward.items() if m is not None},

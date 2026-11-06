@@ -10,12 +10,12 @@ from fractions import Fraction
 import numpy as np
 import pytest
 import torch
+from scipy import stats
 
 from tensor_engine import (ADAM, MUON, SGD, EngineOptimizer, Graph, Mono, TrainingScale, calculus, derive_for,
                            parameterize, rules as R, torch_ops, validate)
 from tensor_engine.assumptions import INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS, Assumptions, GradientScale
 from tensor_engine.calculus import Elementwise
-from tensor_engine.bounds import UPPER, Bound
 from tensor_engine.claims import CONTRACT_BACKWARD_KEYS, GAIN_DELTA, LERP_DELTA, SDE_MOMENT_CANDIDATE
 from tensor_engine.claims.core import gradient_of
 from tensor_engine.exponents import mono_max
@@ -28,10 +28,10 @@ from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.softmax import Softmax, causal_softmax, softmax
 from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.validate import SMALL_SIZES, Check, conformance, fired, off
+from tensor_engine.validate import conformance, fired, off
 from tests import references as ref
 from tests.cached import copied
-from tests.slope_null import SETS, Mean, alone, log_slope, misses, predicted
+from tests.slope_null import LEVEL, SETS, Mean, alone, log_slope, misses, predicted
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -162,7 +162,7 @@ def test_softmax_derivative_gain_is_set_by_effective_keys():
             slopes.append(log_slope(Ks, ys))
         expected = log_slope(Ks, formula[:len(Ks)])                       # p, so the formula, is the same in every set
         mean = Mean.of(slopes)
-        assert mean.within(expected), (gap, mean, expected)
+        assert mean.conforms(expected), (gap, mean, expected)
         if gap == 0:            # spread: the formula's limit (its 1 / K terms gone) is the rule's gain
             large = (10 ** 6, 10 ** 7, 10 ** 8)
             limit = log_slope(large, [math.sqrt((1 / K - 1 / K ** 2) / K) for K in large])
@@ -263,7 +263,7 @@ def test_sharp_attention_keeps_the_score_lrs(optimizer, biased, monkeypatch):
         alternative = log_slope(_TS, np.sqrt(mean_sharp[:, 2] / mean_spread[:, 2]))
         ratio = Mean.of([log_slope(_TS, sharp_i[:, s, 1] / spread_i[:, s, 1]) for s in range(spread_i.shape[1])])
         engine = _incoherent_step(d, name, optimizer, "seq")["delta", "attn"]
-        same = engine - engine          # the derivation reads no sharpness: sharp and spread share its exponent
+        same = 0.0          # the derivation reads no sharpness: sharp and spread share its exponent
         assert ratio.value < alternative, (name, ratio, alternative)
         assert ratio.rejects(alternative, at=same), (name, ratio, alternative)
         assert log_slope(_TS, saturated_i[:, 1] / mean_spread[:, 1]) < -1.25, name
@@ -535,7 +535,7 @@ def test_trained_tangential_share_excludes_the_inverse_width_rate():
     training, widths 64-256, one seed per seed set. Every norm's tangential share 1 - cos^2 (= exact / bound) rejects
     the rate at which the bound over-estimates in exponent: the independent share's, the radial loss head's
     (`test_radial_loss_head_makes_the_engine_over_estimate`). The final norm before the readout may carry a small
-    exponent (open, claims.RMS_NORM_BACKWARD): its slope is gated as an upper bound 0 (a share cannot grow past 1).
+    exponent (open, claims.RMS_NORM_BACKWARD): its slope is at most 0 within its one-sided band.
     Every other norm is flat (the rule's reading, exact in exponent: slope 0 within its band) with a small radial share:
     seed-mean cos^2 <= 0.3 at each width."""
     for stream in ("prenorm", "normalized"):
@@ -546,13 +546,11 @@ def test_trained_tangential_share_excludes_the_inverse_width_rate():
             cos2 = np.array([[run[n][name] for n in ws] for run in runs])
             slopes = Mean.of([log_slope(ws, 1 - c) for c in cos2])
             assert slopes.rejects(_independent_share(), at=0), (stream, name, slopes)
-            if name == final:
-                bound = Bound(UPPER, "the tangential share is at most 1")
-                assert not off([Check("slope", name, 0.0, slopes.value, slopes.se, slopes.df + 1, bound)],
-                               SMALL_SIZES), (stream, slopes)
+            if name == final:          # one-sided band: no finite-size allowance
+                assert slopes.value <= stats.t.ppf(LEVEL, slopes.df) * slopes.se, (stream, slopes)
             else:
                 assert cos2.mean(0).max() <= 0.3, (stream, name, cos2)
-                assert slopes.within(0), (stream, name, slopes)
+                assert slopes.conforms(0), (stream, name, slopes)
 
 
 def _radial_head_graph(radial: bool) -> Graph:
@@ -935,17 +933,24 @@ def _sgd_positions_step(T: int, seed: int, targets: str) -> float:
 def test_sgd_lr_holds_for_the_use_mean_step():
     """SGD's lr has no positions factor; its step on x_q is lr / P sum_p g_p x_p^T x_q (the use mean): the self term
     fan_in / P, the incoherent cross term sqrt(fan_in / P) and the coherent E[g x^T] x_q (P^0, the aligned reading).
-    Over P = 64..1024 > fan_in = 16: coherent gradients (a teacher) at the engine's exponent (the lr holds); incoherent
-    ones (noise) below it (the lr is conservative). Their P^-1/2 is not derived: the engine's init reading keeps P^0
-    over the positions axis (open, findings 2026-11-06 'The positions-incoherent SGD step...'), so it is pinned. A
-    position-summed step is P times this (slopes + 1), which no SGD rule carries."""
+    Over P = 64..1024 > fan_in = 16: coherent gradients (a teacher) at the engine's exponent (the lr holds), rejecting
+    the incoherent reading the engine derives where the positions are a tensor dim (attention's W_q,
+    `_incoherent_step`); incoherent ones (noise) below the engine's (the lr is conservative). Their P^-1/2 is not derived on the positions
+    axis: the engine's init reading keeps P^0 there (open, findings 2026-11-06 'The positions-incoherent SGD step...'),
+    so it is pinned. A position-summed step is P times this (slopes + 1), which no SGD rule carries."""
     _, d, rules = _derived(_positions_graph, SGD)
     assert all(r.lr.get("positions") == 0 for r in rules.values())
     engine = predicted(d, alone(d, "W_h1"), "positions")["delta", "h1"]
+    _, attention, _ = _derived(attention_block, SGD)
+    incoherent = _incoherent_step(attention, "W_q", SGD, "seq")["delta", "attn"]
     Ts = [64, 256, 1024]
-    teacher, noise = (Mean.of([log_slope(Ts, [_sgd_positions_step(T, T + s, targets) for T in Ts])
-                               for s in range(SETS)]) for targets in ("teacher", "noise"))
-    assert teacher.within(engine), teacher
+
+    def measured(targets, sets):
+        return Mean.of([log_slope(Ts, [_sgd_positions_step(T, T + s, targets) for T in Ts]) for s in range(sets)])
+    teacher, noise = measured("teacher", SETS), measured("noise", SETS)
+    teacher = measured("teacher", max(SETS, teacher.sets_needed(incoherent, engine)))      # a superset of the sets
+    assert teacher.conforms(engine), teacher
+    assert teacher.rejects(incoherent, at=engine), teacher
     assert noise.value < engine and not noise.within(engine), noise
     assert abs(noise.value + 0.5) < 0.25, noise                    # pin: the step noise's P^-1/2, not derived
 

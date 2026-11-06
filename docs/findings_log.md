@@ -12,15 +12,19 @@ instead. Source: subleading terms at the sizes run, unless named; none is derive
   against L^0; untied -0.394 +- 0.016 / -0.360 +- 0.019 against L^-1/2. Tied reads reach the entries' scale by L = 256.
 - Dropout stack noise ratio, L = 2..16: alpha 1 init -0.382 +- 0.004, trained -0.412 +- 0.005 against -1/2;
   alpha 1/2 trained -0.116 +- 0.006 against 0. Open.
-- Dropout on attention probabilities along seq 16..128: -0.124 +- 0.008 against 0; the values of nearby positions are
-  correlated (`Assumptions.value_independence`).
 - Dropout MLP, per-coordinate mask, W_h1 at init, widths 64-512: +0.023 +- 0.002 against 0. Open.
 - Gain step (test_gain_lr), widths 64-512: logit norm -0.026 +- 0.007 (96 draws) against 0; after three
   shipped-path steps, z's orthogonal change -0.041 +- 0.008 and its aligned part +0.530 +- 0.009 (40 draws) against 0
-  and 1/2. The second-order remainders' exponents are not derived (open): the test checks only that they fall below
-  the first-order term.
+  and 1/2.
 - Score-parameter steps on spread attention under Adam, T = 32..1024: W_q -0.089 +- 0.012, W_k -0.077 +- 0.013 against
   seq^0. Open.
+
+Not finite-size, and not gated at the allowance:
+- Dropout on attention probabilities along seq 16..128 (shipped path, init): -0.124 +- 0.008 against 0. A differing
+  assumption: nearby positions' values are correlated (`Assumptions.value_independence` beta < 1); beta is not
+  measured, so the slope is not derived (open; the test is a strict xfail).
+- The gain step's second-order remainders (test_gain_lr): their exponents are not derived (open); the test checks
+  only that they fall below the first-order term, with no power check.
 
 ## 2026-11-06 — The positions-incoherent SGD step's P^-1/2 is not derived
 

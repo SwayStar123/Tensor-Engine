@@ -507,9 +507,9 @@ def test_attention_probability_noise_ratio_scales_as_the_inverse_square_root_of_
     engine = float(ratios(derive_for(dropout_attention(), ADAM), "seq")["attn"])
     pairs = {scale: [_probs_noise_slopes(scale, seed) for seed in range(SETS)] for scale in (0.5, 30.0)}
     for scale, slopes in pairs.items():
-        assert Mean.of([m - f for m, f in slopes]).within(0), (scale, slopes)
+        assert Mean.of([m - f for m, f in slopes]).conforms(0), (scale, slopes)
     limit = Mean.of([_formula_limit_slope(0.5, seed) for seed in range(SETS)])
-    assert limit.within(engine), (limit, engine)
+    assert limit.conforms(engine), (limit, engine)
     sharp, formula = (Mean.of(s) for s in zip(*pairs[30.0]))
     assert sharp.rejects(engine, at=formula.value), (sharp, engine, formula)
 
@@ -528,11 +528,14 @@ def test_engine_derives_the_attention_probability_rule_from_the_primitive_rules(
     assert {"spread attention"} <= {s.name for s in d.stated}          # the assumption the rule rests on is reported
 
 
+@pytest.mark.xfail(strict=True, reason="measured -0.124 +- 0.008 against 0: the values of nearby positions are "
+                   "correlated (value_independence beta < 1, not measured); open, findings 2026-11-06 "
+                   "'Measured slopes sit off...'")
 def test_attention_probability_noise_conformance_along_the_sequence():
     """Through the shipped path (derive_for -> parameterize -> GraphModel): the output's noise / signal vs the number of
-    keys at init, where the engine's noise and forward exponents are both seq^-1/2 (ratio 0; measured -0.124 +- 0.008,
-    4 seeds: the signal falls a little slower, the values of nearby positions being correlated,
-    `Assumptions.value_independence`; findings 2026-11-06 'Measured slopes sit off...')."""
+    keys at init, where the engine's noise and forward exponents are both seq^-1/2 at independent positions (ratio 0).
+    The measured signal falls a little slower (-0.124 +- 0.008, 4 seeds): nearby positions' values are correlated
+    (`Assumptions.value_independence` beta < 1), a differing assumption whose beta is not measured, so not derived."""
     from tensor_engine.model_zoo.models import dropout_attention
     g = dropout_attention(p=0.2)
     d = derive_for(g, ADAM)
@@ -547,7 +550,7 @@ def test_attention_probability_noise_conformance_along_the_sequence():
             run.append(measure_noise(model, {"tokens": tokens}, ["attn"], pairs=4)["attn"])
         runs.append(run)
     expected = float(d.noise["attn"].get("seq") - d.forward["attn"].get("seq"))
-    assert not misses({"attn": fitted(lengths, runs)}, {"attn": expected}, {"attn"})
+    assert not misses({"attn": fitted(lengths, runs)}, {"attn": expected})
 
 
 @pytest.mark.parametrize("unit", [False, True])

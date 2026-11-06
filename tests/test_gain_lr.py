@@ -359,17 +359,21 @@ ATTENUATION = Fraction(-1, 2)       # the gain lr's width exponent in the negati
 def _assert_attenuation_detected(train_steps):
     """Attenuating the diagnostic gain lr by width^ATTENUATION moves the linearization to the engine's exponent for it,
     away from the shipped one: the param-group coefficient and the optimizer step themselves change."""
-    attenuated = Mean.of([_cross_entropy_draw(seed, train_steps=train_steps, gain_lr_power=float(ATTENUATION))[0]
-                          ["linearization"] for seed in range(32)])
+    slopes = [_cross_entropy_draw(seed, train_steps=train_steps, gain_lr_power=float(ATTENUATION))[0]["linearization"]
+              for seed in range(32)]
     shipped, moved = (_exponents(lr)["linearization"] for lr in (Mono(), Mono.of(width=ATTENUATION)))
+    slopes += [_cross_entropy_draw(seed, train_steps=train_steps, gain_lr_power=float(ATTENUATION))[0]["linearization"]
+               for seed in range(len(slopes), Mean.of(slopes).sets_needed(shipped, moved))]
+    attenuated = Mean.of(slopes)
     assert not misses({"linearization": attenuated}, {"linearization": moved})
     assert attenuated.rejects(shipped, at=moved), attenuated
 
 
 @pytest.mark.slow
 def test_cross_entropy_gain_step_survives_initialized_logit_dependence():
-    """Draws pooled three at a time for the sign-flip diagnostics (`_pooled`)."""
-    draws = [_cross_entropy_draw(seed) for seed in range(24)]
+    """Draws pooled three at a time for the sign-flip diagnostics (`_pooled`): 16 sets keep their band within the
+    allowance."""
+    draws = [_cross_entropy_draw(seed) for seed in range(48)]
     slopes = {name: np.array([draw[0][name] for draw in draws]) for name in draws[0][0]}
     expected = _exponents()
     _assert_conforms(slopes, ("logits", "orthogonal", "linearization", "loss", "aligned", "delta_norm",
