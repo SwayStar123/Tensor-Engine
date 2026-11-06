@@ -8,7 +8,10 @@ PR #115.
 - Rule evaluation in `derive` (14 % of suite CPU): ~200k tree evaluations per derivation; compile rules to closures.
 - The desiderata case split: a fresh `Highs` model and row forms per branch; reuse one, prune known-infeasible sets.
 - `_couplings` (`parametric_explore`, `_components`): not yet profiled finely.
-- Propagation re-sweeps: one graph sweep per contraction in `derive_propagation`.
+- Propagation re-sweeps (measured on the derivation golden): every `_sweep` settles its deviations in one round,
+  2159 of 6982 need a second stream pass, and repeated passes cost ~5 s of ~290 CPU-s (rule memo hits). The
+  redundancy was the solver re-evaluating unchanged solutions (2.9k of 5.7k evaluations, ~29 s): `_evaluated` now
+  runs once per key within a `rule_memo` scope. A per-op dirty set over the passes could save at most the ~5 s.
 - Derivation memo: unsound as a library cache (tests patch engine rules; `derive` writes ContextVars); a dozen
   test call sites could share via `tests.cached.copied` (~515 CPU-s).
 - The rulecheck corpus build (~900-1000 CPU-s) and `helper_only[contains]` (a witness search that can't succeed).
