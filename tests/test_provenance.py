@@ -6,7 +6,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, DerivationError, Graph, Mono, derive_for, rules
-from tensor_engine.assumptions import BroadcastMean, GradientScale
+from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX, evaluate_resolved
@@ -183,19 +183,39 @@ def _stated_mean(derivation, param, output):
     return dict(derivation.assumptions.broadcast_means)[output]
 
 
-def test_nonzero_mean_on_a_structurally_zero_use_is_stated():
+def _shift_graph(shared: bool):
     graph = Graph()
     copies, features, channel = graph.dim("copies", width=1), graph.dim("features"), graph.dim("channel")
     vectors = graph.input("vectors", (copies, features, channel), encoding="dense")
     scores = graph.contract(vectors, vectors, over=channel, name="scores")
     shifted = graph.bias(scores, "score_shift", dims=(features,), param_name="shift")
     graph.loss(graph.softmax(shifted, "probabilities"))
+    if shared:
+        graph.loss(graph.bias(scores, "other_shift", dims=(features,), param_name="shift"))
+    return graph, shifted
+
+
+def test_nonzero_mean_on_a_structurally_zero_use_is_stated():
+    graph, shifted = _shift_graph(shared=True)
     assert shifted.name in invariances(graph)[2]
     supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(Mono())),))
     derivation = derive_for(graph, ADAM, supplied)
+    assert "shift" not in derivation.unstepped
     mean = _stated_mean(derivation, "shift", shifted.name)
     assert mean.exponent == Mono()
     assert mean.statistic == f"user-supplied broadcast mean at {shifted.name}"
+
+
+def test_mean_on_a_pruned_use_is_accepted_and_states_nothing():
+    graph, shifted = _shift_graph(shared=False)
+    supplied = Assumptions(broadcast_means=((shifted.name, BroadcastMean(Mono())),))
+    derivation = derive_for(graph, ADAM, supplied)
+    assert derivation.unstepped["shift"][0] == LOSS_INVARIANT_PARAMETER
+    assert shifted.name not in derivation.graph.tensors
+    assert shifted.name in derivation.source.tensors
+    assert not any(shifted.name in item.name for item in derivation.stated)
+    with pytest.raises(DerivationError, match="names no broadcast parameter use"):
+        derive_for(graph, ADAM, Assumptions(broadcast_means=(("no_such_use", BroadcastMean(Mono())),)))
 
 
 def test_exact_zero_override_of_a_default_mean_is_stated():
