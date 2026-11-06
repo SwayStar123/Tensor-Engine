@@ -17,8 +17,9 @@ from experiments.release import arms, check_env, collect, coord, sweep
 from experiments.release.arms import predicted
 from experiments.release.config import RunConfig
 from experiments.release.seeds import seed_count
-from tensor_engine import ADAM, SGD, Mono, crossover, solve
+from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
 from tensor_engine.errors import DerivationError
+from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.validate import Check
 
 GATE_WIDTHS = (128, 256, 512, 1024)      # PROTOCOL 1a.1's registered llama widths
@@ -539,6 +540,56 @@ def test_coord_low_side_requires_the_crossover_laws_leading_term():
         assert row["passed"] is False and row["low_side"] == [] and "no standard error" in row["undetermined"]
 
 
+def _cycle_row(derivation, key, hops):
+    """``derivation`` with ``key`` reached by its first crossover (coefficient 1, power 2) as a gain-1 cycle of ``hops``."""
+    (first, *_) = derivation.crossover_reach("width")[key]
+    assert first.coefficient == 1 and first.crossover.power == 2
+    return _reached(derivation, key, replace(first, cycle=True, hops=hops))
+
+
+def test_the_stream_rows_of_a_graph_without_base_depths_are_undetermined_as_unbounded():
+    """The conformance graph has no base depths: its stream rows' cycle reaches are unbounded, so `coord.row_law` of them
+    is undetermined."""
+    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
+    for key in (("delta", "res"), ("delta", "collapse")):
+        reached = d.crossover_reach("width")[key]
+        assert any(r.cycle and r.hops is None and r.coefficients() is None for r in reached)
+        _, _, _, why = coord.row_law(reached)
+        assert "unbounded" in why
+
+
+def test_cycle_powers_rescale_the_gaps_to_keep_each_terms_decay():
+    """A cycle of 3 hops allows the laws' powers p / (k mu) for k = 1..3, the primary first, every power x gap kept (the
+    crossover's own power is 2: 2, 1, 2/3); none without a cycle."""
+    derivation = _cycle_row(_derivation("mup")[1], ("delta", "out.weight"), 3)
+    reached = derivation.crossover_reach("width")[("delta", "out.weight")]
+    gaps = (Fraction(1, 2),)
+    assert coord.cycle_powers(reached, Fraction(2), gaps) == [
+        (Fraction(2), (Fraction(1, 2),)), (Fraction(1), (Fraction(1),)), (Fraction(2, 3), (Fraction(3, 2),))]
+    assert coord.cycle_powers([replace(reached[0], cycle=False, hops=None)], Fraction(2), gaps) == []
+    assert coord.cycle_powers([], Fraction(2), gaps) == []
+
+
+@pytest.mark.parametrize("mean_square, passes, differ", [
+    (lambda r: 0.05 + 0.15 / r, False, True),
+    (lambda r: (1 + 0.2 / r) ** 2, True, False)])
+def test_coord_judges_a_cycle_row_over_every_power_its_paths_allow(mean_square, passes, differ):
+    """A row on a 2-hop gain-1 cycle is fitted at the crossover's power 2 and at 1 (`coord.cycle_powers`), stating the
+    convention. A law holding at 2 (MS = 0.05 + 0.15/r) but not at 1 leaves the row undetermined, naming the cycle rate,
+    not passed; one holding at both (RMS = 1 + 0.2/r) passes."""
+    key = ("delta", "out.weight")
+    derivation = _cycle_row(_derivation("mup")[1], key, 2)
+    row = _law_row(derivation, key, mean_square, 3, np.random.default_rng(0))
+    assert row["cycle_powers"] == [2.0, 1.0] and crossover.CYCLE_RATE.name in row["stated"]
+    assert [fit["law"].split(" ")[0] for fit in row["low_side"]] == ["RMS^2", "RMS^1"]
+    assert row["passed"] is passes
+    if differ:
+        assert {fit["passed"] for fit in row["low_side"]} == {True, False}
+        assert "CYCLE_RATE" in row["undetermined"]
+    else:
+        assert all(fit["passed"] for fit in row["low_side"]) and row["undetermined"] is None
+
+
 @pytest.mark.parametrize("widths", [GATE_WIDTHS, GATE_WIDTHS[:3]])
 @pytest.mark.parametrize("mean_square, error", [(lambda r: 0.2 / r, "pass"), (lambda r: 0.05 + 0.15 / r, "fail")])
 def test_coord_low_side_errs_at_its_level(widths, mean_square, error):
@@ -550,7 +601,8 @@ def test_coord_low_side_errs_at_its_level(widths, mean_square, error):
     draws, errors = 20000, 0
     for _ in range(draws):
         seeds = [[math.sqrt(mean_square(r)) * (1 + 0.005 * rng.standard_normal()) for r in ratios] for _ in range(3)]
-        (row,) = coord.judge([{"slope_holds": True, "low_side": [coord.low_side(0.0, 2, [0.5], ratios, seeds)]}])
+        (row,) = coord.judge([{"slope_holds": True, "undetermined": None, "cycle_powers": [],
+                              "low_side": [coord.low_side(0.0, 2, [0.5], ratios, seeds)]}])
         errors += row["passed"] is (error == "pass")
     level = coord.ERROR_RATE / len(coord.ARCHS)
     assert abs(errors / draws - level) <= 4 * math.sqrt(level * (1 - level) / draws)
@@ -692,6 +744,30 @@ def test_coord_at_a_count_fails_when_a_check_fails(tmp_path):
     code, result = _run_coord(tmp_path, "128,256", 1, count=_count_file(tmp_path), WIDTHS=(128, 256), STEPS=1,
                               on_gpu=lambda device: True, **{**_ALL_PASS, "criteria": failing})
     assert result["kind"] == "gate" and result["checks_passed"] is False and result["passed"] is False and code == 1
+
+
+def test_coord_refuses_to_skip_conformance_for_the_gate(tmp_path, capsys):
+    """--skip-conformance is for a CPU check: a gate run (a count at the registered widths and steps on a GPU, patched)
+    with it is refused before anything runs."""
+    with pytest.raises(SystemExit) as exit_info:
+        _invoke_coord(tmp_path, "128,256", 1, ["--count", str(_count_file(tmp_path)), "--skip-conformance"],
+                      WIDTHS=(128, 256), STEPS=1, on_gpu=lambda device: True, **_ALL_PASS)
+    assert exit_info.value.code == 2 and "--skip-conformance is for a CPU check only" in capsys.readouterr().err
+    assert not (tmp_path / "coord.json").exists()
+
+
+def test_coord_skips_conformance_in_a_cpu_check_and_says_so(tmp_path, capsys):
+    """A diagnostic run with --skip-conformance never runs module conformance and says so; without it conformance runs."""
+    ran = []
+    patches = {**_ALL_PASS, "engine_conformance": lambda cfg, **options: ran.append(cfg) or {}}
+    _invoke_coord(tmp_path / "full", "128,256", 1, ["--seeds", "2"], WIDTHS=(128, 256), STEPS=1, **patches)
+    assert ran and "NOT run" not in capsys.readouterr().out
+    ran.clear()
+    code, out = _invoke_coord(tmp_path / "skipped", "128,256", 1, ["--seeds", "2", "--skip-conformance"],
+                              WIDTHS=(128, 256), STEPS=1, **patches)
+    result = json.loads(out.read_text())
+    assert code == 0 and not ran and result["kind"] == "diagnostic" and result["conformance_failures"] is None
+    assert "module conformance NOT run (--skip-conformance)" in capsys.readouterr().out
 
 
 def test_coord_diagnostic_is_no_verdict_even_at_the_registered_widths(tmp_path, capsys):

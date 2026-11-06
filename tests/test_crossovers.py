@@ -290,8 +290,48 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     assert solve._probed_rows(along, probe, solve.PROBE_SWEEPS)[1] is False
     base, _ = solve._probed_rows(along, None)
     rows, grew = solve._hop_rates(along, solve._fixed_point(along), probe)
-    assert grew is True
+    assert {("delta", "res"), ("delta", "collapse")} <= grew
+    own = [r for r in reached["delta", "res"] if r.crossover == c]
+    assert own and all(r.cycle for r in own)
     assert rows["delta", "res"] == base["delta", "res"] + PROBE * (c.leading - c.dropped)
+
+
+def _two_block_stream():
+    """A stream of two residual updates, with a tensor downstream of both and the embedding upstream of the stream."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono())
+    for block in ("a", "b"):
+        h = g.residual(h, g.linear(g.norm(h, "ln_" + block, gain=False), d, "W_" + block), "res_" + block)
+    g.loss(g.linear(h, vocab, "head"))
+    return g
+
+
+def test_traversals_count_a_streams_updates_times_its_base_depth():
+    """A path to a tensor passes each update of the streams it reads once per block: 3 blocks of 2 updates give 6 where
+    a tensor reads the stream's output, none upstream of the stream, None where the base depth is unknown."""
+    g = _two_block_stream()
+    assert solve._traversals(g, "head") is None
+    g.base_depths["stream"] = 3
+    assert solve._traversals(g, "head") == 6
+    assert solve._traversals(g, "embed") == 0
+
+
+def test_the_stream_rows_cycle_reaches_are_unbounded_without_base_depths_and_bounded_with_them():
+    """The conformance graph has no base depths, so its stream rows' cycle reaches have no hops and no coefficients; with
+    a base depth their hops are the row's traversals and their coefficients k times the growth per hop."""
+    _, reached = _stream_derivation()
+    cycles = [r for key in (("delta", "res"), ("delta", "collapse")) for r in reached[key] if r.cycle]
+    assert cycles and all(r.hops is None and r.coefficients() is None for r in cycles)
+    assert all(r.coefficients() == (r.coefficient,) for rs in reached.values() for r in rs if not r.cycle)
+    graph = conformance_graph()
+    graph.base_depths["stream"] = 2
+    bounded = derive_for(graph, ADAM, init_independent_of=("depth",)).crossover_reach("width")
+    cycles = [(key, r) for key, rs in bounded.items() for r in rs if r.cycle]
+    assert cycles
+    for key, r in cycles:
+        assert r.hops == solve._traversals(graph, key[1]) and r.hops >= 1
+        assert r.coefficients() == tuple(k * r.coefficient for k in range(1, r.hops + 1))
 
 
 def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
@@ -330,6 +370,27 @@ def test_copy_deviations_that_do_not_settle_within_their_sweeps_unsettle_their_c
     assert not any("did not reach a fixed point" in i for i in enough.issues)
 
 
+def test_copy_deviations_default_to_the_stream_iteration_cap_and_unsettle_past_it(monkeypatch):
+    """Without ``sweeps`` the cap is `solve.MAX_STREAM_ITERATIONS`: the mHC stream's deviations, needing three passes,
+    run out at 2 and unsettle the context (they were once cut off there silently)."""
+    along = provenance.along_axis(derive_for(conformance_graph(), ADAM, init_independent_of=("depth",)), "width")
+    graph, scales, assumptions, factors = along.graph, along.scales, along.assumptions, along.evaluated_factors
+    (flow,) = copies.flows(graph)
+    updates = {name: scales[name].mu for name in flow.per_copy}
+
+    def run():
+        ctx, fwd, change, _ = solve._sweep(graph, scales, assumptions, factors)
+        trained = {t: solve._trained_scale(fwd[t], change[t]) for t in fwd}
+        copies.deviations(graph, flow, trained, scales, updates, ctx)
+        return ctx
+
+    assert run().settled is True
+    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 2)
+    ctx = run()
+    assert ctx.settled is False
+    assert any("did not reach a fixed point within 2 sweeps" in issue for issue in ctx.issues)
+
+
 def test_a_failing_hop_names_its_cause(monkeypatch):
     """A raised probe whose hops fail leaves its rows mixed, naming the failure."""
     def failing(*args):
@@ -344,14 +405,14 @@ def test_a_failing_hop_names_its_cause(monkeypatch):
 
 
 def test_periodic_rates_read_growth_per_period():
-    """`solve._periodic_rates`: a growing row reads its base slope plus its growth per hop (over its period), a settled
-    row its last slope."""
+    """`solve._periodic_rates`: a growing row reads its base slope plus its growth per hop (over its period) and is
+    returned in the growing set, a settled row its last slope."""
     base = {"a": 5, "b": 7}
     rising = [{"a": n, "b": 3} for n in range(14)]
-    assert solve._periodic_rates(rising, base) == ({"a": 6, "b": 3}, True)
+    assert solve._periodic_rates(rising, base) == ({"a": 6, "b": 3}, {"a"})
     stepped = [{"a": 2 * (n // 2), "b": 3} for n in range(14)]
-    assert solve._periodic_rates(stepped, base) == ({"a": 6, "b": 3}, True)
-    assert solve._periodic_rates([{"a": 4, "b": 3}] * 14, base) == ({"a": 4, "b": 3}, False)
+    assert solve._periodic_rates(stepped, base) == ({"a": 6, "b": 3}, {"a"})
+    assert solve._periodic_rates([{"a": 4, "b": 3}] * 14, base) == ({"a": 4, "b": 3}, set())
 
 
 def test_periodic_rates_find_no_period_for_irregular_rows():
@@ -363,4 +424,4 @@ def test_periodic_rates_find_no_period_for_irregular_rows():
     flipping = [{"a": 3} for _ in range(14)]
     flipping[-2] = {"a": None}
     assert solve._periodic_rates(flipping, {"a": 0}) is None
-    assert solve._periodic_rates([{"a": n} for n in range(14)], {"a": None}) == ({"a": None}, True)
+    assert solve._periodic_rates([{"a": n} for n in range(14)], {"a": None}) == ({"a": None}, {"a"})
