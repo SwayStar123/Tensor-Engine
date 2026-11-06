@@ -17,7 +17,11 @@ crossovers no limit rule holds. Exposed: hf_gemma's init `logits` (engine r^0, T
 limit's regime choice for a fixed eps is `program.symmetry`'s homogeneity probe (rtol 1e-9, so any eps above ~1e-9 of
 the moment dominates), not `REACH`. F7 (copy_sum frozen, 9 rows): not activation alignment (no op reads it) but the built-part
 approximation: a W^T-built gradient summed into a fixed-size tensor (V's update) carries W only through moments (Z-dot
-of a scalar), so W_out's share is now none; W_out's init rises to n^-1/2 and TP agrees on every row.
+of a scalar), so W_out's share is now none; W_out's init rises to n^-1/2 and TP agrees on every row. That moves V's
+CLT gradient order from n^-1/2 to n^0 but builds no common part (the iff of the copy-sum finding stands): finite
+width, 3 seeds, Adam / SGD, r = 4 .. 128: slope -0.04 at init and after two steps, mean fraction x sqrt r flat
+(1.05 -> 0.89), against 1.4 -> 7.2 with trained consumers. `tests/test_copy_sum.py` now derives its orders from the
+engine (`gradient_scale` init / training) instead of writing them.
 
 ## 2026-11-06 — Onset read every step at the grown forward; a zero-init parameter is zero at step 1
 
