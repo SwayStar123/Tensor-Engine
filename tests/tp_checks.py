@@ -17,7 +17,9 @@ from fractions import Fraction
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.calculus import FLAT_SPECTRUM, Orthogonal, orthogonal_saturated_branch
+from tensor_engine.assumptions import Structure
+from tensor_engine.calculus import (FLAT_SPECTRUM, Orthogonal, counted_rank,
+                                    orthogonal_saturated_branch)
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, spectrum_status
 from tensor_engine import newton_schulz
@@ -349,6 +351,21 @@ def flat_failures(record: MuonRecord, graph, optimizer) -> dict[tuple[str, int],
         if abs(slope - counted) >= 0.5:
             assert FLAT_SPECTRUM in transform.assumes, name
             out[(name, step)] = (round(slope, 2), counted)
+    return out
+
+
+def growing_rank(graph, optimizer) -> dict[str, Fraction]:
+    """{matrix: width exponent} of each trained matrix whose transform's flat update counts a rank min(R, fan_in,
+    fan_out) growing with the width, read off the transforms (``structure``, ``cap``), not the derivation."""
+    geometry, out = param_geometry(graph), {}
+    for name, p in graph.params.items():
+        if p.trainable and p.is_matrix:
+            g = geometry[name]
+            transform = optimizer.transform_for(p, g)
+            if transform.structure == Structure.FLAT:
+                grows = counted_rank(transform.cap, g.read_fan_in, g.fan_out).get("width")
+                if grows != 0:
+                    out[name] = grows
     return out
 
 

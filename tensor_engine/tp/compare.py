@@ -23,8 +23,7 @@ order of the width series (the largest exponent with a nonzero term) and its coe
 * unresolved:  a full-count replica seed leads the row at a larger order than this run (seeds disagree on the order);
                that order is still judged against the engine's, so a "TP LARGER" it shows stays reported.
 
-A derivation whose rules read a gradient rank the limit does not realise (`rank_regime_mismatches`) is refused: its
-rows would compare two regimes, neither an agreement nor a disagreement.
+A derivation whose rules read a gradient rank the limit does not realise is refused (`rank_regime_mismatches`).
 
 Init values of moments whose LLN limit is exactly zero (logits, scores) are checked against their
 r^-1/2 fluctuation (`Trace.fluctuations`), which is exact at init.
@@ -231,18 +230,16 @@ def engine_orders(d, ratios: dict | None = None) -> dict[tuple[str, str], Fracti
 
 
 def rank_regime_mismatches(derivation, ratios: dict | None = None) -> dict[str, str]:
-    """{parameter: why} for the trained parameters whose rules read an update flat over a counted rank
-    r = min(R, fan_in, fan_out) (the derivation's `Assumptions.structures` and ``update_ranks``) that grows in this run.
-    The limit trains on a fixed batch, so R <= t B P at every width (`RANK_ONE_GRADIENT`) and its r is fixed."""
+    """{parameter: why} for the trained parameters whose flat update's counted rank min(R, fan_in, fan_out) (the
+    derivation's ``structures`` and ``update_ranks``) grows with the width; the limit's fixed batch has R <= t B P."""
     caps = dict(derivation.assumptions.update_ranks)
     out = {}
     for name, r in derivation.params.items():
         if r.mu is None or r.structure != Structure.FLAT:
             continue
-        counted = counted_rank(caps.get(name), r.geometry.read_fan_in, r.geometry.fan_out)
-        if scalar_exp(counted, ratios) != 0:
-            out[name] = (f"the derivation reads rank {caps.get(name, 'full')} (counted r ~ {counted}), the limit "
-                         f"realises R <= t B P ({RANK_ONE_GRADIENT.name})")
+        grows = scalar_exp(counted_rank(caps.get(name), r.geometry.read_fan_in, r.geometry.fan_out), ratios)
+        if grows != 0:
+            out[name] = f"counted rank r^{grows}, the limit's R <= t B P ({RANK_ONE_GRADIENT.name})"
     return out
 
 
@@ -438,7 +435,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     scale its rules use (a normalisation after a mixer whose output is small at init amplifies the init gradient); the
     step-0 gradient rows are judged against it, every other row against ``derivation``. ``robust``: the full-count
     replica seeds of the particle-noise test (`particle_noise`, on the rows larger than the engine's order), 0 for
-    none. A derivation in another rank regime than the limit's (`rank_regime_mismatches`) is NotImplementedError."""
+    none."""
     if isinstance(robust, bool) or not isinstance(robust, int) or robust < 0 or robust == 1:
         raise ValueError(f"robust={robust!r}: a count of replica seeds, 0 (no particle-noise test) or at least 2")
     mismatched = rank_regime_mismatches(derivation, ratios)

@@ -17,7 +17,6 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.linear_filter import Filter
 from tensor_engine.newton_schulz import newton_schulz_polynomial
-from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import orthogonalise
 from tensor_engine.tp import BASE_EPS, finite
 from tensor_engine.tp.compare import compare, width_exp
@@ -32,8 +31,8 @@ from tensor_engine.tp.updates import (REACH, adam_direction, muon_core, newton_s
                                       take_unreached)
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
-from .tp_checks import (GAIN, HI, LO, assert_muon_spectra, flat_failures, limit_vs_finite, linear_cubic,
-                        log_slope, participation, record_muon)
+from .tp_checks import (GAIN, HI, LO, assert_muon_spectra, flat_failures, growing_rank, limit_vs_finite,
+                        linear_cubic, log_slope, participation, record_muon)
 from .tp_models import (attention_graph, attention_growing_heads_and_dim, dense_tanh_mlp, executor_features,
                         mlp_unequal_sides, mlp_zero_readout, unit)
 
@@ -666,18 +665,13 @@ def test_limit_muon_spectrum_against_the_declared_structure(rank, monkeypatch):
         for seed in range(3):
             finite.finite_trace(graph, d, rules, opt, MLP_BASE, {"width": float(r)}, TOKENS, TARGETS, 2, base_lr=0.02,
                                 seed=seed)
-    assert set(flat_failures(record, graph, opt)) == ({("W_h1", 1), ("W_h1", 2)} if rank == "full" else set())
-    geometry = param_geometry(graph)
-    growing = set()
-    for name in ("W_in", "W_h1", "W_out"):
-        transform = opt.transform_for(graph.params[name], geometry[name])
-        if transform.counted(geometry[name].read_fan_in, geometry[name].fan_out).get("width") != 0:
-            growing.add(name)
-    assert growing == ({"W_h1"} if rank == "full" else set())
+    growing = growing_rank(graph, opt)
+    assert bool(growing) == (rank == "full")
+    assert set(flat_failures(record, graph, opt)) == {(name, t) for name in growing for t in (1, 2)}
     if growing:
         with pytest.raises(NotImplementedError, match="rank regime mismatch") as refused:
             _verdicts(graph, opt, MLP_BASE)
-        assert all(f"{name}: the derivation reads rank" in str(refused.value) for name in growing)
+        assert all(f"{name}: counted rank r^{e}," in str(refused.value) for name, e in growing.items())
     else:
         assert _bad(_verdicts(graph, opt, MLP_BASE)) == []
 
@@ -720,9 +714,11 @@ def test_linear_branch_needs_a_diffuse_law_and_overshoots_the_finite_rank_limit(
     d = derive_for(graph, linear, init_independent_of=("depth",))
     x = torch.randn(4, 1, 8, generator=torch.Generator().manual_seed(0))
     tokens, rules = torch.zeros(4, 1, dtype=torch.long), parameterize(d, linear)
-    with pytest.raises(NotImplementedError, match="rank regime mismatch: W_h1: the derivation reads rank full"):
+    with pytest.raises(NotImplementedError, match="rank regime mismatch") as refused:
         compare(graph, d, rules, linear, MLP_BASE, tokens, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
                 inputs={"x": x})
+    growing = growing_rank(graph, linear)
+    assert growing and all(f"{name}: counted rank r^{e}," in str(refused.value) for name, e in growing.items())
     trace = LimitModel(graph, d, rules, linear, MLP_BASE, base_lr=0.02, virtual=64, sample=256,
                        training=False).train(tokens, TARGETS, 2, {"x": x})
     assert trace.issues[-1] == "step 1: act h1 (layer 0): input grows like r^1/2"
