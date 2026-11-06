@@ -943,7 +943,8 @@ def test_one_position_correlation_between_sequences_is_the_inputs_product():
 
 def test_init_moments_refuse_a_law_outside_their_premise():
     """A gate anticorrelated across positions, a gate of rho 0 (a nonnegative i.i.d. gate of mean 0 is 0: unit
-    scaling's unit inputs), and a growing state (E[alpha^2] psi > 1, here at T = 4096 with no overflow)."""
+    scaling's unit inputs), and a growing state (E[alpha^2] psi > 1, by the decay or by the erasure), refused before the
+    geometric sum overflows at T = 4096. One position reads no gate law: a rho-0 gate there is the inputs' product."""
     op, ctx = _delta_op(False, 4, 4096)
     unit_key = (0.5, 0.0)
     for gates, match in (({"beta": (1.0, -0.1), "decay": (0.9, 1.0)}, "rho -0.1"),
@@ -952,3 +953,10 @@ def test_init_moments_refuse_a_law_outside_their_premise():
         xs = [gates.get(slot, unit_key if slot == "k" else (1.0, 0.0)) for slot in op.attrs["slots"]]
         with pytest.raises(NotImplementedError, match=match):
             of(op).predict(op, xs, ctx)
+    erasing, _ = _delta_op(True, 4, 4096)       # psi = 1 - 2 beta k^2 + beta^2 dk k^4 = 1 - 2 + 4 > 1 at beta = 4
+    law = {"k": unit_key, "beta": (4.0, 1.0), "decay": (1.0, 1.0)}
+    xs = [law.get(slot, (1.0, 0.0)) for slot in erasing.attrs["slots"]]
+    with pytest.raises(NotImplementedError, match="growing geometrically"):
+        of(erasing).predict(erasing, xs, ctx)
+    xs = [{"k": unit_key, "beta": (1.0, 0.0), "decay": (0.9, 0.0)}.get(slot, (1.0, 0.5)) for slot in op.attrs["slots"]]
+    assert of(op).predict(op, xs, replace(ctx, seq_len=1)) == (math.sqrt(4) * 0.5 * 1.0, 0.0)

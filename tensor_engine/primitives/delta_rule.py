@@ -520,6 +520,9 @@ class DeltaRule(Primitive):
         (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]
         beta, rho_beta = s.get("beta", (1.0, 1.0))
         alpha, rho_alpha = s.get("decay", (1.0, 1.0))
+        T = ctx.seq_len
+        if T == 1:          # o = beta (q . k) v, independent factors (as `mul`): no gate law read
+            return q * k * v * beta * math.sqrt(dk), rho_beta * rho_q * rho_k * rho_v
         for name, (rms, rho) in (("beta", (beta, rho_beta)), ("decay", (alpha, rho_alpha))):
             if rho < 0 or (rho == 0 and rms > 0):
                 raise NotImplementedError(f"{op.output.name}: the {name} gate's rho {rho:g} at RMS {rms:g} is not a "
@@ -527,9 +530,6 @@ class DeltaRule(Primitive):
         mean_beta = math.sqrt(rho_beta) * beta
         psi, phi = ((1 - 2 * mean_beta * k ** 2 + beta ** 2 * dk * k ** 4, 1 - mean_beta * k ** 2)
                     if op.attrs["erase"] else (1.0, 1.0))
-        T = ctx.seq_len
-        if T == 1:          # o = beta (q . k) v: independent factors (as `mul`), e.g. step_constants' two sequences
-            return q * k * v * beta * math.sqrt(dk), rho_beta * rho_q * rho_k * rho_v
         growth = alpha ** 2 * psi
         if growth > 1:
             raise NotImplementedError(f"{op.output.name}: E[alpha^2] psi = {growth:g} > 1, a state growing "
