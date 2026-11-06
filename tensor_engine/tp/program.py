@@ -510,11 +510,14 @@ class LimitModel:
 
     def linear_map(self, op: Op, x: Node, fn, name: str, sums: tuple = (), axes: tuple | None = None) -> Node:
         """Apply a fixed map after checking its traced input and carrying its traced output layout."""
+        return self.fixed_map(x, fn, self.map_axes(op, x, name, axes), name, sums)
+
+    def map_axes(self, op: Op, x: Node, name: str, axes: tuple | None = None) -> tuple:
+        """A fixed map's output axes (default its output's traced layout), after checking its traced input."""
         self.validate_axes(x, op.inputs[0], op, name)
         if axes is None and op.inputs[0].physical_layout is not None and op.output.physical_layout is None:
             raise ValueError(f"{op.kind} {name}: TP physical layout for output {op.output.name!r} is unverified")
-        output_axes = self.act_axes(op.output) if axes is None else axes
-        return self.fixed_map(x, fn, output_axes, name, sums)
+        return self.act_axes(op.output) if axes is None else axes
 
     def fixed_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = (),
                   expected_axes: tuple | None = None, what: str = "fixed map") -> Node:

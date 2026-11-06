@@ -4,6 +4,8 @@ from __future__ import annotations
 from collections import Counter
 import math
 
+import torch
+
 from .. import lineage, provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..exponents import ONE
@@ -11,6 +13,7 @@ from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..lipschitz import OpBound, extent
 from ..rulelang import Flag, Var, linear_reduction
 from ..rulelang import semantics
+from ..tp.claim_bridge import sum_power
 from .base import POSITION_WISE, Accumulation, Dependence, Primitive, Sums, derived_factor, passes, rescaled
 
 
@@ -187,17 +190,37 @@ class FeatureReduce(Primitive):
         return fn(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
 
     def predict(self, op, xs, ctx):
+        # a CLT sum of n entries (a coherent one is `unpredicted`); `run`'s mean divides by n (the declared factor is
+        # its scale only)
         n = ctx.numel(op.attrs["over"])
-        return xs[0][0] * math.sqrt(n) * ctx.factor(op), xs[0][1]
+        return xs[0][0] * math.sqrt(n) / (n if op.attrs["operation"] == "mean" else 1), xs[0][1]
 
     def first_step(self, op, xs, y, sc):
         raise NotImplementedError(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
 
     def limit(self, op, model, xs, layer, name):
-        return model.linear_map(op, xs[0], model.fn(op), name)
+        # the true sum over the reduced coordinates (a moment: LLN, or CLT when exactly zero), times the mean's 1 / n
+        from ..tp.series import Series
+        grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
+
+        def total(c):
+            return c.sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
+        node = model.tape.reduce(xs[0], total, model.map_axes(op, xs[0], name), grows, name)
+        s = normalisation(op, model)
+        if grows and model.at_init and node.value.is_zero:
+            unit = Series.of(torch.ones((), dtype=model.tape.dtype))
+            best = model.moment_fluctuation(lambda a, _: total(a), xs[0].value, unit, grows)
+            if best is not None:
+                model.fluctuations[name] = (best[0] + s.exp, best[1] * abs(s.coef))
+        return model.tape.scale(node, s, name) if (s.coef, s.exp) != (1.0, 0) else node
 
     def limit_fluctuation(self, op, model, layer, exponent, coef):
-        return exponent + model.factor(op).exp, coef * abs(model.factor(op).coef)
+        # a sum of n independent centred coordinates (the RMS estimate's reading, `LimitModel.moment_fluctuation`)
+        over = op.attrs["over"]
+        count = math.prod(model.layout.base[d.name] for d in over)
+        s = normalisation(op, model)
+        power = sum_power(sum(map(model.layout.grows, over)), zero_mean=True)
+        return exponent + power + s.exp, coef * math.sqrt(count) * abs(s.coef)
 
     def conformance_case(self):
         from ..validate import ConformanceCase, Deviation
@@ -208,6 +231,15 @@ class FeatureReduce(Primitive):
                                        ("seq", 4), ("batch", 4), ("seeds", 10)),
                                deviations=lambda: tuple(Deviation("param", name, "upper", slow)
                                                         for name in ("W_mean", "W_sum")))
+
+
+def normalisation(op, model):
+    """The op's multiplier on the true sum at width ratio r (a `tp.series.Scalar`): its declared factor, with the mean's
+    1 / (base count) coefficient."""
+    from ..tp.series import Scalar
+    f = model.factor(op)
+    count = math.prod(model.layout.base[d.name] for d in op.attrs["over"]) if op.attrs["operation"] == "mean" else 1
+    return Scalar(f.coef / count, f.exp)
 
 
 # finite-size allowance (`validate.off`): widths 64-1024 through a reduction over two groups, whose subleading 1/n terms
