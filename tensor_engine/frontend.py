@@ -4349,8 +4349,7 @@ class _Builder:
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
             return primitive.trace(self, n1, args)
         if t in ACTIVATION_FUNCTIONS:
-            signature = inspect.signature(
-                t if not isinstance(t, type(torch.tanh)) else torch.overrides.get_testing_overrides()[t])
+            signature = inspect.signature(torch.overrides.get_testing_overrides().get(t, t))   # operator.abs: its own
             bound = signature.bind(*n1.args, **n1.kwargs).arguments
             first = next(iter(signature.parameters))
             options = tuple(sorted((key, value) for key, value in bound.items() if key not in (first, "inplace", "out")

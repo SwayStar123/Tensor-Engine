@@ -4768,6 +4768,7 @@ def test_exp_abs_and_integer_powers_trace_through_their_rules():
     square for a literal integer k >= 1 trace as the product of k copies (`mul`, x ** 1 as x itself). Each derives."""
     example = lambda m: (torch.randn(4, 32),)  # noqa: E731
     cases = ((torch.exp, ["act"]), (lambda x: x.exp(), ["act"]), (torch.abs, ["act"]), (lambda x: x.abs(), ["act"]),
+             (abs, ["act"]), (torch.absolute, ["act"]),
              (lambda x: x ** 2, ["mul"]), (lambda x: x.pow(3), ["mul", "mul"]), (lambda x: torch.pow(x, 2.0), ["mul"]),
              (torch.square, ["mul"]), (lambda x: x ** 1, []))
     for fn, kinds in cases:

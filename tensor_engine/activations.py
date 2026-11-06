@@ -302,7 +302,8 @@ ACTIVATIONS: dict[str, Activation] = {
                           lipschitz=0.25, magnitude=(0.5, 0.25, 1.0)),
     # |c z| = c |z| (claims.ACT_ABS_FORWARD): positively homogeneous like relu, E|z|^2 = 1 exactly; even, one-signed and
     # not monotone; torch's abs'(0) = sgn(0) = 0
-    "abs": Activation("homogeneous", "torch.abs", np.abs, functions=("torch.abs",), methods=("abs",),
+    "abs": Activation("homogeneous", "torch.abs", np.abs, functions=("torch.abs", "torch.absolute", "operator.abs"),
+                      methods=("abs", "absolute"),
                       one_signed=True, forward_claim="ACT_ABS_FORWARD", flat_at_zero=True, derivative_at_zero=0.0,
                       second_moment_claim="ACT_ABS_FORWARD", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),
                       gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None)),

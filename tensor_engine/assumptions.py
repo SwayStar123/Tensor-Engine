@@ -485,8 +485,8 @@ BOUNDED_INPUT_RANGE = Stated(
     "whose entries lie almost surely in |x| <= M with M = O(1) along every scaling axis: e^-M <= exp x <= e^M and "
     "|exp' x| <= e^M there, so its output is O(1), its change is O(the input's) and its gradient O(the output's) "
     "(claims ACT_EXP_FORWARD, ACT_EXP_LIPSCHITZ, ACT_EXP_BACKWARD), and its Lipschitz certificate is e^M at the "
-    "input's max-norm bound M. A Gaussian pre-activation has unbounded entries: there the range is an idealisation (E e^(2x) = "
-    "e^(2 v) is finite, but the proved bounds need the range).",
+    "input's max-norm bound M. A Gaussian pre-activation has unbounded entries: there the range is an idealisation "
+    "(E e^(2x) = e^(2 v) is finite, but the proved bounds need the range, and a large v is measured to matter).",
     consequence=("act_exp_forward", "act_exp_lipschitz", "act_exp_backward"),
 )
 
