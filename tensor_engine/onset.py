@@ -27,7 +27,7 @@ from .exponents import Mono, mono_max, ray_label, witness
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import ANY
+from .primitives.base import ANY, LOCAL
 from .solve import DerivationError, state
 
 
@@ -135,22 +135,24 @@ def _copies(graph: Graph) -> dict[str, frozenset[str]]:
     return exact_axes(graph)
 
 
-def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None) -> frozenset[str]:
-    """Parameters the loss is invariant to whatever their values, so their gradient is identically zero (in exact
-    arithmetic: `assumptions.EXACT_CANCELLATION`): a reverse sweep of the ops' invariances (`Primitive.invariance`), a
-    parameter being invariant (`ANY`) if every use of it is. ``copies``: the dims along which each tensor's slices are
-    identical (`_copies`), at which some invariances hold only; default none, the invariances of every block at every
-    step (e.g. a position-constant bias on a softmax's keys)."""
-    _, null, _ = invariances(graph, copies)
+def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None, finite: bool = False
+                     ) -> frozenset[str]:
+    """Parameters whose gradient is identically zero (in exact arithmetic: `assumptions.EXACT_CANCELLATION`): a reverse
+    sweep of the ops' invariances (`Primitive.invariance`), a parameter being invariant (`ANY`) if every use of it is.
+    ``finite``: only those the loss ignores whatever their values (none of their uses only locally invariant, `LOCAL`).
+    ``copies``: the dims along which each tensor's slices are identical (`_copies`), at which some invariances hold
+    only; default none, the invariances of every block at every step (e.g. a position-constant bias on a softmax's
+    keys)."""
+    _, null, _ = invariances(graph, copies, finite)
     return frozenset(p for p, flag in null.items() if flag)
 
 
-def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None
+def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None, finite: bool = False
                 ) -> tuple[dict[str, frozenset], dict[str, bool], frozenset[str]]:
     """The reverse sweep of `invariant_params`: each tensor's invariance kinds (`Primitive.invariance`), per parameter
     whether the loss ignores its complete gradient, and the outputs of the parameter uses whose own contribution is
-    structurally zero. ``copies`` maps tensor names to the axes they are copied along (default none); the result is
-    (kinds per tensor, null flag per parameter, names of the null use outputs)."""
+    structurally zero. ``copies`` maps tensor names to the axes they are copied along (default none); ``finite``: as
+    `invariant_params`'. The result is (kinds per tensor, null flag per parameter, names of the null use outputs)."""
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     for t in graph.loss_inputs:
@@ -159,19 +161,27 @@ def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None
     null: dict[str, bool] = {}
     null_uses: set[str] = set()
     for op in reversed(graph.ops):
-        out = frozenset.intersection(*uses[op.output.name]) if uses[op.output.name] else frozenset()
+        out = _joined(uses[op.output.name])
         kinds_of[op.output.name] = out
         operands = of(op).invariance(op, out, [copies.get(t.name, frozenset()) for t in op.inputs])
         for t, kinds in zip(op.inputs, operands):
             uses[t.name].append(kinds)
         if op.param is not None:
-            invariant = ANY in operands[len(op.inputs)]
+            invariant = ANY in operands[len(op.inputs)] and not (finite and LOCAL in operands[len(op.inputs)])
             null[op.param.name] = null.get(op.param.name, True) and invariant
             if invariant:
                 null_uses.add(op.output.name)
     for name, kinds in uses.items():
-        kinds_of.setdefault(name, frozenset.intersection(*kinds) if kinds else frozenset())
+        kinds_of.setdefault(name, _joined(kinds))
     return kinds_of, null, frozenset(null_uses)
+
+
+def _joined(kinds: list[frozenset]) -> frozenset:
+    """A tensor's invariances from its uses': those of every use, `LOCAL` if any use's is only local."""
+    if not kinds:
+        return frozenset()
+    every = frozenset.intersection(*kinds)
+    return every | frozenset.union(*kinds) & {LOCAL} if ANY in every else every
 
 
 def first_block_null(graph: Graph) -> frozenset[str]:

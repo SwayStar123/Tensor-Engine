@@ -191,6 +191,7 @@ class UnsupportedFirstStepError(NotImplementedError):
 
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
 ANY = "any"                # every change: the loss does not depend on the tensor (contains all the others)
+LOCAL = "local"            # beside ANY: only every small one (gradient identically zero; a finite change may matter)
 SCALE = "scale"            # a rescaling of all features by one positive factor per position: a normalisation's input
 POSITION = "position"      # adding a vector the same at every position (a bias)
 KEYS = "keys"              # adding a value constant along the key axis of a (query, key) tensor: softmax's invariance
@@ -201,7 +202,7 @@ SHIFTS = frozenset({POSITION, KEYS})
 def passes(out: frozenset, kinds=()) -> frozenset:
     """The invariances an operand inherits from its output's ``out``: every one if the loss ignores the output, else those
     of ``kinds`` (transformations of the operand that are the same transformation of the output) that the output has."""
-    return ALL if ANY in out else out & frozenset(kinds)
+    return ALL | (out & {LOCAL}) if ANY in out else out & frozenset(kinds)
 
 
 PARAM = "param"            # the op's parameter as a `Rescaling` slot (the inputs are their indices)
@@ -458,7 +459,8 @@ class Primitive:
 
     def order_preserving(self, op: Op, dim: Dim) -> bool:
         """Whether, per position, each output entry along ``dim`` is one strictly monotone function of input 0's entry
-        there (the same for every entry), so the order along ``dim`` is input 0's (or its reverse): what a top-k reads
+        there (the same for every entry), so the order along ``dim`` is input 0's (a decreasing map reverses it: the
+        top-k cutoff becomes the bottom-k one, at the same margin scale): what a top-k reads
         (`rules.ranking_tensor`)."""
         return False
 
@@ -794,7 +796,8 @@ class Primitive:
         the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored output's operands are
         ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an operand at out={o}
         means every change of that kind to it changes the output by an o-change (at out=∅: not at all), and the rule at
-        ``out`` is the union of the rules at each single kind of it."""
+        ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this holds of small changes
+        only (locally constant), which `liveness` and the gradient readers take and finite ones (`rescaling`) do not."""
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
     def copy_backward(self, op: Op, xs: list, g, p, factor, a, numeric_scales, sym) -> tuple[list, list]:
