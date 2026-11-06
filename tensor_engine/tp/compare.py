@@ -66,6 +66,7 @@ class Row:
     t: float | None = None       # its particle-noise statistic (`nulltest.particle_t`), where `particle_noise` ran it
     tested: int | None = None    # the particle-noise summary row: the rows its t test ran on (`particle_noise`)
     family: int | None = None    # the particle-noise summary row: its Bonferroni family (rows larger than the engine's)
+    kind: str = "agree"          # agree, real, noise, unresolved or onset (TP smaller before the engine's onset step)
 
     def __str__(self) -> str:
         e = "-" if self.engine is None else str(self.engine)
@@ -178,13 +179,13 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
             unavailable = ", ".join(f"{quantity} {dependency}" for quantity, dependency in missing)
             rows.append(Row("deviation", f"{name}@{axis}", last, claim, None, 0.0, "unavailable",
                             f"fixed point unavailable: {unavailable} do not reach their steady orders at a fixed step; "
-                            f"{_transient(ahead)}"))
+                            f"{_transient(ahead)}", kind="unresolved"))
             continue
         first = max((step for _, _, step in first_steps), default=1)
         if first > last:
             rows.append(Row("deviation", f"{name}@{axis}", last, claim, None, 0.0, "unavailable",
                             f"dependencies reach their steady orders at step {first}, after trace step {last}; "
-                            f"{_transient(ahead)}"))
+                            f"{_transient(ahead)}", kind="unresolved"))
             continue
         for step, step_values in enumerate(trace.values[first:], start=first):
             series = []
@@ -199,7 +200,8 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
             verdict = "agree" if actual == claim else "TP LARGER" if claim is None or (
                 actual is not None and actual > claim) else "TP smaller"
             rows.append(Row("deviation", f"{name}@{axis}", step, claim, actual, coefficient, verdict,
-                            _transient(ahead) if dependencies else ""))   # reads the engine's transient orders
+                            _transient(ahead) if dependencies else "",     # reads the engine's transient orders
+                            kind="agree" if verdict == "agree" else "real"))
     return rows
 
 
@@ -332,22 +334,24 @@ def verdicts(rows, engine: dict, noise: ParticleNoise | None = None, shifts: dic
             row.t = noise.t.get(tag)
         if noise is not None and tag in noise.larger:
             seen = noise.larger[tag]
-            row.verdict = ("TP LARGER" if claim is None or seen > claim else "unresolved") + \
+            row.kind = "real" if claim is None or seen > claim else "unresolved"
+            row.verdict = ("TP LARGER" if row.kind == "real" else "unresolved") + \
                 f": seeds disagree on the order (r^{e} here, r^{seen} at a full-count replica)"
             if tag in noise.untested:
                 _add_note(row, f"particle-noise test: untested, {noise.untested[tag]}")
             out.append(row)
             continue
+        row.kind = "real"
         if claim is None:
             row.verdict = "TP larger (engine: no change)"
         elif e is None:
             row.verdict = "TP smaller (exactly zero)"
         elif e == claim:
-            row.verdict = "agree"
+            row.verdict, row.kind = "agree", "agree"
         elif e > claim:
             row.verdict = "TP LARGER"
         elif shifts and e == claim + shifts.get(key, 0) and shifts.get(key, 0) != 0:
-            row.verdict = "agree"
+            row.verdict, row.kind = "agree", "agree"
             row.note = ("at the init-scale gradient: an update linear in the gradient; the training scale "
                         "(`Assumptions.gradient_scale`) needs alignment")
         else:
@@ -357,13 +361,13 @@ def verdicts(rows, engine: dict, noise: ParticleNoise | None = None, shifts: dic
                 # expansion (g / eps, `adam_direction`) is asymptotic, valid only once r^e c has fallen below the step bound
                 crossover = c ** (1 / float(-e))
                 if crossover > UNREACHABLE:
-                    row.verdict = "agree"
+                    row.verdict, row.kind = "agree", "agree"
                     row.note = (f"up to r ~ {crossover:.0e}: the engine's damping exceeds this (smaller, init-scale) "
                                 f"gradient only beyond it (`Assumptions.gradient_scale`)")
                 else:
                     row.verdict += f"; eps-dominated expansion, valid only for r > {crossover:.0e}"
         if noise is not None and tag in noise.flagged:
-            row.verdict = f"noise ({PARTICLE_DOMINATED}): {row.verdict}"
+            row.verdict, row.kind = f"noise ({PARTICLE_DOMINATED}): {row.verdict}", "noise"
         if noise is not None and tag in noise.untested:
             _add_note(row, f"particle-noise test: untested, {noise.untested[tag]}")
         out.append(row)
@@ -400,8 +404,10 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None) -> list[Row
             if predicted is None:
                 continue
             r.verdict += "; as the engine predicts at this step (its order at no fixed step)"
+            r.kind = "onset"
         else:
             r.verdict += f"; engine's order from step {first + shift}"
+            r.kind = "onset"
         _add_note(r, _transient(ahead))
     return rows
 
@@ -476,7 +482,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         for r in out:     # a later step's gradient still at the init scale: the training scale needs alignment
             if (r.quantity == "grad" and r.step > 0 and r.verdict.startswith("TP smaller")
                     and init_engine.get(("grad", r.name)) == r.tp):
-                r.verdict = "agree"
+                r.verdict, r.kind = "agree", "agree"
                 _add_note(r, "at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs "
                           "alignment")
     out = _first_steps(out, ahead, ratios)
@@ -511,7 +517,8 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                            f"{record.direction} application {record.application}, regression term {term}, "
                            f"output column {column}; pre-whitening cross-product mean only"))
     if trace.saturated is not None:      # the engine's rules take the run out of the limit's domain: a finding
-        out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.issues[-1]))
+        out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.issues[-1],
+                       kind="real"))
     return out
 
 

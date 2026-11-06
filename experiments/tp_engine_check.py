@@ -16,6 +16,7 @@ import time
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine.solve import steps_grow_with_gradient
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.compare import compare
 from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
@@ -25,6 +26,11 @@ OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON}
 LR = {"sgd": 0.5, "adam": 0.02, "muon": 0.02}
 TRANSFORMER_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 4}
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
+
+
+def base_lr(graph, optimizer) -> float:
+    """`LR`'s step for an optimizer whose steps grow with the gradient (SGD's) or a normalised one (Adam's)."""
+    return LR["sgd"] if steps_grow_with_gradient(graph, optimizer) else LR["adam"]
 
 
 GRAPHS = {
