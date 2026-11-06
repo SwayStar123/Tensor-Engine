@@ -11,9 +11,11 @@ from .obligations import OBLIGATIONS, generated_files
 
 AREA = "AbsInt"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.AbsInt.Obligations", "TensorEngine.AbsInt.ObligationsStep",
-                                  "TensorEngine.AbsInt.StepWitnessHidden", "TensorEngine.AbsInt.ReduceWitness")
+                                  "TensorEngine.AbsInt.ReduceWitness", "TensorEngine.AbsInt.WitnessNorm",
+                                  "TensorEngine.AbsInt.WitnessParallel", "TensorEngine.AbsInt.StepWitnessHidden")
 LEAN_OPENS: tuple[str, ...] = ("TensorEngine.AbsInt", "TensorEngine.Rules", "MeasureTheory")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+# each obligation's own witness (its precondition satisfiable, nondegenerate), axiom-checked
+EXTRA_THEOREMS: tuple[str, ...] = tuple(dict.fromkeys(o.witness for o in OBLIGATIONS))
 
 _USED_BY = ("verification of the engine's composed init derivation (`propagate` over `Rules/Gen.lean`'s rules, as "
             "`solve.evaluate` runs them): every tensor's executed expected mean square within its certificate where "
@@ -26,9 +28,10 @@ ABSINT_OF_KINDS = Claim(
                "run (`certRun`, each node's generated rule and its constants) succeeds, executed by a net whose "
                "inputs hold their certificates and whose nodes compute their executed ops, with every node's kind "
                "locally sound under some precondition holding there (`KindSound`), every tensor's mean square is "
-               "integrable and its expectation lies within its certificate, with its law facts (entry fourth moment, "
-               "Gaussian scale mixture) and sources (`Facts`), given the certificate's stated assumptions (or it is "
-               "UNKNOWN), and when none is UNKNOWN the exponents are "
+               "integrable beyond its certificate's threshold and its expectation lies within the certificate, with "
+               "its law facts (entry fourth moment, Gaussian scale mixture, row-stochastic rows) and sources "
+               "(`Facts`), given the certificate's stated assumptions (or it is UNKNOWN: an input is, the node names a "
+               "missing input fact (`missingFact`), or its rule fails), and when none is UNKNOWN the exponents are "
                "the engine's (`propagate`). Proof: induction over the graph (`absint_init_sound`)."),
     terms=(),
     lean_identity=("∀ {Ω : Type} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop} "
@@ -56,9 +59,11 @@ ABSINT_STEP_OF_KINDS = Claim(
                "moments and the tensors their declared cross terms, a graph whose step run (`stepRun`: each node's "
                "change rule, its moment-order needs and constants) succeeds, executed at init by X0 and at step t "
                "by X (weights W0 + U), the inputs within their step values and every node's kind locally sound "
-               "under a precondition holding there (`StepKindSound`): given the stated assumptions, every tensor's "
-               "init mean square and its change's moment of the node's order are integrable and their expectations "
-               "lie within its step value (or it is UNKNOWN). Proof: induction over the graph (`absint_step_sound`)."),
+               "under a precondition holding there (`StepKindSound`): given the stated assumptions, beyond their "
+               "thresholds every tensor's init mean square and its change's moment of the node's order are integrable "
+               "and their expectations lie within its step value (or it is UNKNOWN: an input is, the node names a "
+               "missing fact or moment, or its change rule does not hold at its order (`missing`), or its rule or "
+               "change constants fail). Proof: induction over the graph (`absint_step_sound`)."),
     terms=(),
     lean_identity=("∀ {Ω : Type} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop} "
                    "{S : String → ℝ → MeasurableSpace Ω}, "
@@ -111,6 +116,62 @@ ABSINT_WITNESS = Claim(
                    "List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) witnessFinal es"),
 )
 
+def _graph_witness(name: str, stem: str, ops: str, statement: str) -> Claim:
+    """A composed init witness over an engine example graph (`Rules/Examples*.lean`): nodes `<stem>Nodes` running the
+    graph's ops `ops`, executed by `<stem>Net`, certificates `<stem>Final`, sources `pairSrc <stem>Src`."""
+    nodes, final, net = f"{stem}Nodes", f"{stem}Final", f"{stem}Net"
+    return Claim(
+        name=name,
+        used_by=_USED_BY,
+        statement=statement,
+        terms=(),
+        lean_identity=(f"∀ asm : String → Prop, {nodes}.map (·.op) = {ops}.map GOp.toFOp ∧ "
+                       f"certRun [constCert 1 1] {nodes} = some {final} ∧ "
+                       f"(∀ i (hi : i < {final}.length), ConcE AbsInt.wA (fun _ => 1) asm (pairSrc {stem}Src) "
+                       f"gaussianEntries ({net}.dim i) ({net}.val i) {final}[i]) ∧ "
+                       f"∃ es, propagate ([constCert 1 1].map (·.exp)) ({nodes}.map Node.rule) = some es ∧ "
+                       f"List.Forall₂ (fun v e => ∃ c, v = .ok c ∧ c.exp = e) {final} es"))
+
+
+_GRAPH_RUN = ("executed with iid standard Gaussian weights scaled to each parameter's declared init scale, each "
+              "parameter drawing its own block of one Gaussian field, on an all-ones input of one entry along the "
+              "width ray (sizes as stated): the nodes run exactly the graph's ops, every tensor is known, every node "
+              "meets its kind's local precondition, every executed tensor lies within its certificate (expected mean "
+              "square, law facts, sources) and the exponents are the engine's (`propagate`)")
+
+ABSINT_WITNESS_MLP2 = _graph_witness("absint_witness_mlp2", "mlp", "Mlp2.ops", (
+    f"The init theorem applies to the engine's whole Mlp2 graph (`Mlp2.ops`: W_in, zero-init bias b_in, relu, "
+    f"W_h1, zero-init b_h1, relu, W_out, zero-init b_out; hidden width ⌈N⌉, one output entry) {_GRAPH_RUN}. "
+    "Two-sided up to W_out's output (exponent -1/2); b_out's certificate is upper only, at the rule's exponent 0 "
+    "(its grown part's) above its input's."))
+
+ABSINT_WITNESS_CATNORM = _graph_witness("absint_witness_catnorm", "cat", "CatNorm.ops", (
+    f"The init theorem applies to the engine's whole CatNorm graph (`CatNorm.ops`: two linear embeddings W_1, W_2 "
+    f"of the input, their concat as torch.cat, an RMS norm without a gain over all concatenated features with "
+    f"torch's eps 1e-12, the readout W_out; embeddings of ⌈N⌉ entries, concat and norm of 2⌈N⌉, one output "
+    f"entry) {_GRAPH_RUN}. Every tensor is two-sided: the concat carries the "
+    "entry fourth moment Σ_i (C_i/ct) M_i = 12 + 12 = 24 (`concatLaw`), so the norm's lower constant "
+    "is 1 · (1/2)² / (4 · 24) = 1/384, and the readout's; the norm's eps ≤ E ms(cat) = 1."))
+
+ABSINT_WITNESS_ATTN_PREFIX = _graph_witness("absint_witness_attn_prefix", "attn", "(Attn.ops.take 5)", (
+    f"The init theorem applies to the engine's Attn graph up to its projections (`Attn.ops.take 5`: the embedding, "
+    f"the RMS norm ln with its unit gain over ⌈N⌉ features and torch's eps 1e-12, W_q, W_k, W_v; every tensor "
+    f"but the input of ⌈N⌉ entries) {_GRAPH_RUN}. "
+    "Every tensor is two-sided, the norm's lower constant 1/48 from the embedding's entry fourth moment. The next "
+    "node, contract(q, k), meets no proved precondition: q and k are distinct parameters' outputs without init "
+    "coherence and carry no entry fourth moment."))
+
+ABSINT_WITNESS_PARALLEL = _graph_witness("absint_witness_parallel", "par", "(Parallel.ops.take 14)", (
+    "The init theorem applies to the engine's parallel block up to its scores (`Parallel.ops.take 14`: the "
+    "embedding; W_q and RoPE; W_k, RoPE and expand of the one kv head to the query heads; W_v and expand; W_gate, "
+    f"SiLU, W_up, their product, W_down and a LayerScale gain of 1; every row rotated at position 1; heads "
+    f"max(⌈N/2⌉, 1) of head_dim 2, d_model = 2·heads, one kv head (k, v of 2 entries, expanded to 2·heads), d_ff "
+    f"⌈N⌉) {_GRAPH_RUN}. "
+    "Two-sided up to the SiLU; the product is upper only (√(M_a M_b) from both inputs' entry fourth moments), and so "
+    "are W_down and the gain. The next node, contract(q_rope, k_rep), meets no proved precondition (distinct "
+    "parameters' outputs without init coherence); past it, the window keymask's ragged visible rows meet no softmax "
+    "precondition either (fixed K per row, and torch keeps the masked zeros)."))
+
 OBLIGATION_CLAIMS: tuple[Claim, ...] = tuple(
     Claim(name=f"obl_{o.id}",
           used_by=f"{_USED_BY if o.stage == 'init' else _STEP_USED_BY}; the local transfer of its kinds under "
@@ -134,7 +195,8 @@ ABSINT_STEP_WITNESS = Claim(
 
 ABSINT_REDUCE_WITNESS = Claim(
     name="absint_reduce_witness",
-    used_by=f"{_USED_BY}; the stated assumptions a certificate rests on (`Node.stated`, the primitives' `assumes`)",
+    used_by=f"{_USED_BY}; the stated assumptions a certificate rests on (`Node.stated`: the primitives' `assumes` but "
+            "those a precondition discharges)",
     statement=("A precondition resting on a stated assumption is not vacuous: on the width ray, the engine's mean over "
                "⌈N⌉ iid standard Gaussian positions (position_reduce, size width, factor width^(-1)) runs with the "
                "output known, two-sided of exponent −1/2, its certificate's stated assumptions the kind's "
@@ -208,7 +270,8 @@ ABSINT_DEPS_RUN = Claim(
 
 GENERIC: tuple[Claim, ...] = (ABSINT_OF_KINDS, ABSINT_DEPS_RUN, ABSINT_WITNESS, ABSINT_STEP_OF_KINDS,
                               ABSINT_STEP_SWEEP, ABSINT_STEP_WITNESS, ABSINT_STEP_WITNESS_ALIGNED, ABSINT_STEP_WITNESS_HIDDEN,
-                              ABSINT_STEP_WITNESS_CHAIN, ABSINT_REDUCE_WITNESS)
+                              ABSINT_STEP_WITNESS_CHAIN, ABSINT_REDUCE_WITNESS, ABSINT_WITNESS_MLP2,
+                              ABSINT_WITNESS_CATNORM, ABSINT_WITNESS_ATTN_PREFIX, ABSINT_WITNESS_PARALLEL)
 CLAIMS: tuple[Claim, ...] = (*GENERIC, *OBLIGATION_CLAIMS)
 
 extra_generated_files = generated_files

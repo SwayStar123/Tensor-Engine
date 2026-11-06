@@ -6,9 +6,14 @@
      softmaxBack   T s[T*T] dP[T*T]                   -> dS[T*T]    (causal softmax backward)
      attendBackP   Tq Tk d g[Tq*d] v[Tk*d]            -> dp[Tq*Tk]  (gradient of attend to the weights)
      attendBackV   Tq Tk d p[Tq*Tk] g[Tq*d]           -> dv[Tk*d]   (gradient of attend to the values)
+   and the convex reads (`TensorEngine/Ops/ConvexRead.lean`, one lane / position):
+     pool          T r D v[T*D] z[T*D] bias[r*D]      -> out[(T/r)*D]
+     poolOverlap   T r H v[T*2H] z[T*2H] bias[r*2H]   -> out[(T/r)*H]
+     depthRead     S P F eps stack[S*F] part[P*F] w[F] -> out[F]
 -/
 import PrimCheck.Parse
 import TensorEngine.Ops.Attention
+import TensorEngine.Ops.ConvexRead
 
 open TensorEngine.Ops PrimCheck
 
@@ -32,6 +37,18 @@ def run : String → Parser (List Float)
     let tq ← nat; let tk ← nat; let d ← nat
     let p ← matrix tq tk; let g ← matrix tq d
     pure (flatten (attendBackV p g))
+  | "pool" => do
+    let t ← nat; let r ← nat; let d ← nat
+    let v ← matrix t d; let z ← matrix t d; let b ← matrix r d
+    pure (flatten (pool v z b))
+  | "poolOverlap" => do
+    let t ← nat; let r ← nat; let h ← nat
+    let v ← matrix t (h + h); let z ← matrix t (h + h); let b ← matrix r (h + h)
+    pure (flatten (poolOverlap v z b))
+  | "depthRead" => do
+    let s ← nat; let p ← nat; let f ← nat; let eps ← float
+    let stack ← matrix s f; let part ← matrix p f; let w ← vector f
+    pure (values (depthRead eps stack part w))
   | op => throw s!"unknown op '{op}'"
 
 def main : IO Unit := mainWith run

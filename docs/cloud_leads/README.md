@@ -66,7 +66,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 69 | theory fuzzer: random graphs and optimizer chains vs derived exponents and the TP limit; shrink and classify |
 | 70 | done (#112) |
 | 71 | done (#116) |
-| 72 | prove the 35 local AbsInt obligations in Lean |
+| 72 | PR #118 open: the 35 local AbsInt obligations proved or corrected |
 | 73 | conditional-gradient batch / duration rules (arXiv 2603.21191) against the engine: references, comparison, the β-clock check |
 | 74 | done (train 11, #121) |
 | 75 | derive DeepSeek's undetermined stream-row coefficient for gate 1a.1 |

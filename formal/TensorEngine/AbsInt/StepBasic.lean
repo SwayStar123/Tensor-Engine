@@ -52,13 +52,15 @@ variable {Ω : Type*}
 
 /-- An op at step t: its init node, the op executed with the weights `W0 + U` (`execT U`), the moment order its
     change certificate bounds, the order `needs` each changed input's certificate and its live parameter's declared
-    update must have (pinned by its kind's precondition), and its change's constant map (`none`: no constants for
-    these inputs). -/
+    update must have (pinned by its kind's precondition), its change's constant map (`none`: no constants for
+    these inputs), and the condition its change rule lacks at a moment order (`orderGap`; `none`: the rule holds
+    there), which makes the transfer UNKNOWN at the node's order. -/
 structure StepNode (Ω : Type*) extends Node Ω where
   execT : Update Ω → ℝ → Ω → List (ℕ → ℝ) → ℕ → ℝ
   order : ℕ
   needs : ℕ
   κΔ : UpdateDecl → List StepCert → Option (ℝ × Option ℝ × ℝ)
+  orderGap : ℕ → Option String := fun _ => none
 
 variable [MeasurableSpace Ω]
 

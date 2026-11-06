@@ -1,6 +1,6 @@
 /- The concretisation: a tensor at ray parameter N as a function of a random draw, and what it means for it to lie
-   within a certificate (`Conc`: given the certificate's stated assumptions, its mean square is integrable and its
-   expectation `Holds`; `Facts`: its law fact and its sources hold). -/
+   within a certificate (`Conc`: given the certificate's stated assumptions, beyond its threshold its mean square is
+   integrable and its expectation `Holds`; `Facts`: its law fact and its sources hold). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Probability.HasLaw
@@ -92,9 +92,11 @@ theorem ems_nonneg (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ �
 variable (A : Finset String) (r : String → ℝ) (asm : String → Prop)
 
 /-- The tensor lies within `c`: if `c`'s stated assumptions hold (`asm` interprets them), its mean square is
-    integrable at every `N ≥ 1` and its expectation `Holds` `c`. -/
+    integrable beyond `c.N0` and its expectation `Holds` `c` (nothing is stated below the threshold). -/
 def Conc (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (c : Cert) : Prop :=
-  (∀ s ∈ c.stated, asm s) → (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (v N ω)) μ) ∧ Holds A r (ems μ d v) c
+  (∀ s ∈ c.stated, asm s) →
+      (∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (fun ω => ms (d N) (v N ω)) μ) ∧
+    Holds A r (ems μ d v) c
 
 /-- The centred Gaussian scale mixture with mixing law `ρ` on the variance. -/
 noncomputable def gaussMix (ρ : Measure NNReal) : Measure ℝ := ρ.bind fun v => gaussianReal 0 v
@@ -112,11 +114,39 @@ def LawHolds (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ
       ∫ ω, ms4 (d N) (v N ω) ∂μ ≤ M * N ^ (4 * e)) ∧
   (∀ T, L.gmix = some T → ∀ N : ℝ, 1 ≤ N → N0 ≤ N → ∃ ρ : ℕ → Measure NNReal, ∀ i < d N,
       HasLaw (fun ω => v N ω i) (gaussMix (ρ i)) μ ∧ ∫⁻ t, ENNReal.ofReal t ∂ρ i ≠ ⊤ ∧
-      MixRatio (T * N ^ (2 * e)) (ρ i))
+      MixRatio (T * N ^ (2 * e)) (ρ i)) ∧
+  (∀ w, L.rows = some w → ∀ N : ℝ, 1 ≤ N → N0 ≤ N → ∀ ω, ∀ ρ < w.R N,
+      (∀ k < w.K N, w.pos N ρ k < d N ∧ 0 ≤ v N ω (w.pos N ρ k)) ∧
+        ∑ k ∈ Finset.range (w.K N), v N ω (w.pos N ρ k) = 1)
 
 /-- UNKNOWN law facts hold. -/
-theorem lawHolds_unknown (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (e N0 : ℝ) : LawHolds μ d v e N0 {} := by
-  constructor <;> intro _ h <;> simp at h
+theorem lawHolds_unknown (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ)
+    (e N0 : ℝ) : LawHolds μ d v e N0 {} :=
+  ⟨fun _ h => by simp at h, fun _ h => by simp at h, fun _ h => by simp at h⟩
+
+/-- Law facts without the row fact: the moment facts alone. -/
+theorem LawHolds.noRows {μ : Measure Ω} {d : ℝ → ℕ} {v : ℝ → Ω → ℕ → ℝ} {e N0 : ℝ} {L : Law}
+    (h : LawHolds μ d v e N0 L) : LawHolds μ d v e N0 { L with rows := none } :=
+  ⟨h.1, h.2.1, fun _ h => by simp at h⟩
+
+/-- A transfer whose output entries are input entries and whose entry fourth moment is the input's keeps the input's
+    moment facts (the output's threshold at least the input's). -/
+theorem lawHolds_pass {μ : Measure Ω} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {e N0 N0' : ℝ}
+    {L : Law}
+    (hm4 : ∀ N ω, ms4 (od N) (w N ω) = ms4 (d N) (v N ω))
+    (hent : ∀ N : ℝ, ∀ i < od N, ∃ j < d N, ∀ ω, w N ω i = v N ω j) (hN0 : N0 ≤ N0')
+    (h : LawHolds μ d v e N0 L) : LawHolds μ od w e N0' { L with rows := none } := by
+  refine ⟨fun M hM N hN hN' => ?_, fun T hT N hN hN' => ?_, fun _ h => by simp at h⟩
+  · simp only [hm4]
+    exact h.1 M hM N hN (hN0.trans hN')
+  · obtain ⟨ρ, hρ⟩ := h.2.1 T hT N hN (hN0.trans hN')
+    choose! J hJ using hent N
+    refine ⟨fun i => ρ (J i), fun i hi => ?_⟩
+    obtain ⟨hj, hl⟩ := hJ i hi
+    obtain ⟨h1, h2, h3⟩ := hρ (J i) hj
+    have : (fun ω => w N ω i) = fun ω => v N ω (J i) := funext hl
+    rw [this]
+    exact ⟨h1, h2, h3⟩
 
 /-- The first `d N` entries, as a vector, are `m N`-measurable at every `N ≥ 1`. -/
 def VecMeas (m : ℝ → MeasurableSpace Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) : Prop :=
@@ -140,11 +170,6 @@ def Sources (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) : Prop
   ∀ N : ℝ, (∀ l, S l N ≤ ‹MeasurableSpace Ω›) ∧
     ∀ D D' : Set String, Disjoint D D' → Indep (⨆ l ∈ D, S l N) (⨆ l ∈ D', S l N) μ
 
-/-- A source is independent of the join of any set of others. -/
-theorem Sources.indep_one {S : String → ℝ → MeasurableSpace Ω} {μ : Measure Ω} (h : Sources S μ) (N : ℝ)
-    {p : String} {D : Set String} (hp : p ∉ D) : Indep (S p N) (⨆ l ∈ D, S l N) μ := by
-  simpa using (h N).2 {p} D (Set.disjoint_singleton_left.mpr hp)
-
 /-- The certificate's law fact and sources hold and its entries are measurable, given its stated assumptions. -/
 def Facts (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (c : Cert) :
     Prop :=
@@ -155,6 +180,23 @@ def Facts (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) (d : ℝ
 def ConcF (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) (c : Cert) :
     Prop :=
   Conc A r asm μ d v c ∧ Facts A r asm S μ d v c
+
+variable {A r asm} in
+/-- Same mean squares (at the same `N`) and the exponents' values: the input's certificate holds of the output with
+    the same constants, whatever stated assumptions the output's certificate adds. -/
+theorem conc_pass {μ : Measure Ω} {d od : ℝ → ℕ} {v w : ℝ → Ω → ℕ → ℝ} {c0 c : Cert}
+    (h0 : Conc A r asm μ d v c0) (hms : ∀ N ω, ms (od N) (w N ω) = ms (d N) (v N ω))
+    (hval : Exp.val A r c.exp = Exp.val A r c0.exp) (hhi : c.hi = c0.hi) (hlo : c.lo = c0.lo) (hN0 : c.N0 = c0.N0)
+    (hst : ∀ s ∈ c0.stated, s ∈ c.stated) : Conc A r asm μ od w c := by
+  intro hasm
+  obtain ⟨hi, hh⟩ := h0 fun s hs => hasm s (hst s hs)
+  have hf : ∀ N, (fun ω => ms (od N) (w N ω)) = fun ω => ms (d N) (v N ω) := fun N => funext (hms N)
+  have hq : ems μ od w = ems μ d v := funext fun N => by simp only [ems, hf N]
+  refine ⟨fun N hN hN' => by
+    rw [hf N]
+    exact hi N hN (hN0 ▸ hN'), ?_⟩
+  rw [hq]
+  simpa only [Holds, hval, hhi, hlo, hN0] using hh
 
 /-- `ConcF` for a tensor's abstract value; UNKNOWN (`error`) holds trivially. -/
 def ConcE (S : String → ℝ → MeasurableSpace Ω) (μ : Measure Ω) (d : ℝ → ℕ) (v : ℝ → Ω → ℕ → ℝ) :

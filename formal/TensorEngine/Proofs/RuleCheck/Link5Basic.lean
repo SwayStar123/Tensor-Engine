@@ -1,6 +1,7 @@
 /- The part of `Proofs/RuleCheck/Link5.lean` with the lemmas that use neither the proven claims nor the rule model. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Ops.Elementwise
+import TensorEngine.Ops.GeluTanh
+import TensorEngine.OpsReal.Gates
 import TensorEngine.OpsReal.Gelu
 import TensorEngine.Proofs.RuleCheck.ChannelBridgeBasic
 import TensorEngine.Proofs.RuleCheck.Link3Basic
@@ -52,14 +53,21 @@ end Defs
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
 
-/-- The executed activation (`Ops`, over ℝ) of each covered `fn`. -/
+/-- The executed activation (`Ops`, over ℝ) of each covered `fn` (hardswish: `torch_ops`' `x * hardsigmoid(x)`). -/
 @[simp] noncomputable def actOp : String → Option (ℝ → ℝ)
   | "relu" => some Ops.relu
   | "tanh" => some Ops.tanhAct
   | "sigmoid" => some Ops.sigmoid
+  | "hardsigmoid" => some Ops.hardSigmoid
   | "silu" => some Ops.silu
   | "gelu" => some Ops.gelu
+  | "gelu_tanh" => some Ops.geluTanh
+  | "hardswish" => some fun z => z * Ops.hardSigmoid z
   | "relu6" => some Ops.relu6
+  | "sin" => some Ops.Scalar.sin
+  | "softplus" => some Ops.softplus
+  | "sqrt_softplus" => some Ops.sqrtSoftplus
+  | "bounded_decay" => some Ops.boundedDecay
   | "identity" => some id
   | _ => none
 

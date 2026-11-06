@@ -6,7 +6,7 @@
    proved claims (act_relu_forward, act_bounded_forward, act_tanh_lower, act_silu_lower, act_gelu_lower; tanh's lower
    one on mixing laws of bounded moment ratio, `tanh_mix_lower`); a fresh Gaussian row on an independent input
    yields such a mixture (`hasLaw_gaussMix_of_indep`, Kinds/Linear). -/
-import TensorEngine.AbsInt.Law
+import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.Act
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.Proofs.ActLower
@@ -39,8 +39,13 @@ theorem act_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ} {
   all_goals first
     | (simp at hφ; done)
     | (obtain rfl := Option.some.inj hφ
-       rw [Ops.sigmoid_real, Real.sigmoid_zero] at h0
-       norm_num at h0)
+       exfalso
+       first
+         | exact (Ops.softplus_pos 0).ne' h0
+         | exact (Ops.sqrtSoftplus_pos 0).ne' h0
+         | exact (Ops.boundedDecay_pos 0).ne' h0
+         | (rw [Ops.sigmoid_real, Real.sigmoid_zero] at h0; norm_num at h0)
+         | (norm_num at h0; done))
     | skip
   all_goals
     simp [forwardPrim, hk, hf, nth, need, requireLe, Claim.exponent, Claim.termValue, Claims.ACT_RELU_FORWARD,
@@ -123,7 +128,7 @@ omit [MeasurableSpace Ω] in
 /-- The activation of measurable entries is measurable (any σ-algebra). -/
 theorem measurable_act {fn : String} (w : ActMoments fn) {m : MeasurableSpace Ω} {d : ℕ} {x : Ω → ℕ → ℝ}
     (hm : Measurable[m] fun ω (j : Fin d) => x ω j) : Measurable[m] fun ω (j : Fin d) => w.φ (x ω j) :=
-  measurable_pi_iff.mpr fun j => w.meas.comp ((measurable_pi_apply j).comp hm)
+  measurable_comp_vec w.meas hm
 
 /-- On measurable entries with an integrable mean square (any law), the activation's mean square is integrable,
     its expectation at most `lip` times the input's. -/
@@ -170,7 +175,8 @@ theorem actκ_N0 {fn : String} (w : ActMoments fn) (c : Cert) : (actκ w [c]).2.
     or, otherwise, from `φ² ≤ lip z²`. -/
 theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ → ℕ} {x : ℝ → Ω → ℕ → ℝ}
     (hm : VecMeas (fun _ => ‹_›) d x)
-    (hint : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ) {c : Cert} (hc : Holds A r (ems μ d x) c)
+    {c : Cert} (hint : ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ)
+    (hc : Holds A r (ems μ d x) c)
     (hlaw : LawHolds μ d x (val A r c.exp) c.N0 c.law) (hb : fn ∈ actBoundedFns → val A r c.exp ≤ 0) :
     Within (actκ w [c]).1 (actκ w [c]).2.1 (actκ w [c]).2.2 (fun N => N ^ (2 * val A r c.exp))
       (ems μ d fun N ω i => w.φ (x N ω i)) := by
@@ -178,7 +184,8 @@ theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ �
   | none =>
     simp only [actκ, hg]
     refine ⟨fun l hl => by simp at hl, fun N hN hN0 => ⟨?_, fun l hl => by simp at hl⟩⟩
-    calc ems μ d (fun N ω i => w.φ (x N ω i)) N ≤ w.lip * ems μ d x N := (act_ems_lip w (hm N hN) (hint N hN)).2
+    calc ems μ d (fun N ω i => w.φ (x N ω i)) N ≤ w.lip * ems μ d x N :=
+        (act_ems_lip w (hm N hN) (hint N hN hN0)).2
       _ ≤ w.lip * (c.hi * N ^ (2 * val A r c.exp)) := mul_le_mul_of_nonneg_left (hc.2 N hN hN0).1 w.lip_nonneg
       _ = _ := by ring
   | some T =>
@@ -188,9 +195,9 @@ theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ �
     · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at hl
       obtain ⟨m, hm', l0, hl0, rfl⟩ := hl
       exact mul_pos (w.lower m hm' _ hT).1 (hc.1 l0 hl0)
-    obtain ⟨ρ, hρ⟩ := hlaw.2 T hg N hN hN0
+    obtain ⟨ρ, hρ⟩ := hlaw.2.1 T hg N hN hN0
     obtain ⟨hu, hlo⟩ := hc.2 N hN hN0
-    obtain ⟨Eu, El⟩ := act_ems w (fun i hi => (hρ i hi).1) (hint N hN)
+    obtain ⟨Eu, El⟩ := act_ems w (fun i hi => (hρ i hi).1) (hint N hN hN0)
     have hp : 0 ≤ N ^ (2 * val A r c.exp) := Real.rpow_nonneg (by linarith) _
     refine ⟨?_, fun l hl => ?_⟩
     · calc ems μ d (fun N ω i => w.φ (x N ω i)) N ≤ w.hi * ems μ d x N := Eu
@@ -210,10 +217,11 @@ theorem act_holds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ �
     moment (`m4e_sound`). -/
 theorem act_lawHolds {fn : String} (w : ActMoments fn) {μ : Measure Ω} {d : ℝ → ℕ} {x : ℝ → Ω → ℕ → ℝ}
     (hm : VecMeas (fun _ => ‹_›) d x)
-    (hint : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ) {c : Cert} (hc : Holds A r (ems μ d x) c)
+    {c : Cert} (hint : ∀ N : ℝ, 1 ≤ N → c.N0 ≤ N → Integrable (fun ω => ms (d N) (x N ω)) μ)
+    (hc : Holds A r (ems μ d x) c)
     (hlaw : LawHolds μ d x (val A r c.exp) c.N0 c.law) :
     LawHolds μ d (fun N ω i => w.φ (x N ω i)) (val A r c.exp) c.N0 (actLaw w [c]) := by
-  refine ⟨fun M hM N hN hN0 => ?_, fun T hT => by simp [actLaw] at hT⟩
+  refine ⟨fun M hM N hN hN0 => ?_, fun T hT => by simp [actLaw] at hT, fun _ h => by simp [actLaw] at h⟩
   simp only [actLaw, Option.map_eq_some_iff] at hM
   obtain ⟨M', hM', rfl⟩ := hM
   obtain ⟨hi4, hE4⟩ := (m4e_sound hint hc hlaw).1 M' hM' N hN hN0
@@ -242,7 +250,7 @@ theorem act_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActMoments fn) (n :
   all_goals
     obtain ⟨hint, hc0⟩ := hc.1 (hin h)
     obtain ⟨hl, hd, hm⟩ := hc.2 (hin h)
-  · refine ⟨fun N hN => (act_ems_lip w (hm N hN) (hint N hN)).1, ?_⟩
+  · refine ⟨fun N hN hN0 => (act_ems_lip w (hm N hN) (hint N hN ((actκ_N0 w c).symm.trans_le hN0))).1, ?_⟩
     show Within _ _ _ (fun N => N ^ (2 * val A r e)) _
     rw [hv]
     exact act_holds w hm hint hc0 hl hb'
@@ -254,7 +262,7 @@ theorem act_local (hr : ∀ a, 0 ≤ r a) {fn : String} (w : ActMoments fn) (n :
 /-- **`act` is sound at init** (`Pre.actExec w`): the certificate the engine's act rule, `actκ w` and `actLaw w`
     produce holds for the executed activation's output. -/
 theorem act_kindSound {fn : String} (w : ActMoments fn) : KindSound "act" (actExec (Ω := Ω) w) := by
-  intro A r hr asm S n μ ins od hk ⟨d, x, hd, hx, hng, hfn, hexec, hκ, hlaw, hod⟩ cs c hcs hc
+  intro A r hr asm S n μ ins od hk ⟨d, x, hd, hx, hng, hfn, hexec, hκ, hlaw, hod⟩ cs c hcs _ hc
   subst od
   obtain ⟨c0, e, h0, he, -, rfl⟩ := certify_one hd hx hcs hc
   have hout : (fun N ω => n.exec N ω (ins.vals.map (· N ω))) = fun N ω i => w.φ (x N ω i) := by
@@ -422,19 +430,6 @@ noncomputable def geluMoments : ActMoments "gelu" where
     exact ⟨by norm_num, fun ρ _ _ => lower_of_pointwise (by norm_num)
       (fun v => (act_gelu_lower_identity_holds.{0}.1 v).1) ρ⟩
 
-/-- ReLU6: upper only (`|relu6 z| ≤ |z|`); no Gaussian lower moment is proved. -/
-noncomputable def relu6Moments : ActMoments "relu6" where
-  φ := Ops.relu6
-  exec := by simp
-  meas := measurable_relu6
-  hi := 1
-  upper := gauss_sq_le measurable_relu6 relu6_sq_le
-  lip := 1
-  lip_nonneg := zero_le_one
-  lip_sq := relu6_sq_le
-  lo := none
-  lower _ hm := by cases hm
-
 /-- The identity activation, exact: `E Z² = v`. -/
 noncomputable def identityMoments : ActMoments "identity" where
   φ := id
@@ -450,15 +445,5 @@ noncomputable def identityMoments : ActMoments "identity" where
     cases hm
     exact ⟨one_pos, fun ρ _ _ => lower_of_pointwise zero_le_one
       (fun v => by simp [integral_sq_gaussianReal_zero]) ρ⟩
-
-/-- `Pre.actExec w` is satisfiable for every witness and sources: an act node on the coordinates of a standard
-    Gaussian vector of width `⌈N⌉` (`ω : ℕ → ℝ`, entry `i` = `ω i`). -/
-theorem actExec_witness {fn : String} (w : ActMoments fn) (A : Finset String) (r : String → ℝ)
-    (asm : String → Prop) (S : String → ℝ → MeasurableSpace (ℕ → ℝ)) :
-    ∃ (n : Node (ℕ → ℝ)) (ins : Inputs (ℕ → ℝ)) (od : ℝ → ℕ), n.op.op.kind = "act" ∧
-      actExec w A r asm S n (Measure.infinitePi fun _ => gaussianReal 0 1) ins od :=
-  ⟨⟨⟨{ kind := "act", fn := fn }, [0], none, {}⟩, fun _ _ xs i => w.φ ((xs.headD fun _ => 0) i), actκ w,
-    actLaw w⟩, ⟨[fun N => ⌈N⌉₊], [fun _ ω i => ω i]⟩, fun N => ⌈N⌉₊, rfl, _, _, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl⟩
 
 end TensorEngine.AbsInt

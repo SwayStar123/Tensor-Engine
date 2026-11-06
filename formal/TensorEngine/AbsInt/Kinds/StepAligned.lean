@@ -13,52 +13,9 @@ open Rules Exp MeasureTheory Pre
 
 variable {Ω : Type*} [MeasurableSpace Ω] {A : Finset String} {r : String → ℝ} {asm : String → Prop}
 
-/-- A sum over `range d` is `d` times its mean. -/
-theorem mul_sum_div (d : ℕ) (f : ℕ → ℝ) : (d : ℝ) * ((∑ j ∈ Finset.range d, f j) / d) = ∑ j ∈ Finset.range d, f j := by
-  rcases Nat.eq_zero_or_pos d with rfl | hd
-  · simp
-  · exact mul_div_cancel₀ _ (by positivity)
-
-/-- Row-major reindexing of `range (m n)`. -/
-theorem sum_range_mul (m n : ℕ) (f : ℕ → ℝ) :
-    ∑ j ∈ Finset.range (m * n), f j = ∑ i ∈ Finset.range m, ∑ l ∈ Finset.range n, f (i * n + l) := by
-  induction m with
-  | zero => simp
-  | succ m ih => rw [Nat.succ_mul, Finset.sum_range_add, ih, Finset.sum_range_succ]
-
 omit [MeasurableSpace Ω] in
 theorem updateMs_nonneg (U : Update Ω) (p : String) (N : ℝ) (ω : Ω) : 0 ≤ updateMs U p N ω :=
   div_nonneg (Finset.sum_nonneg fun _ _ => by positivity) (Nat.cast_nonneg _)
-
-/-- Cauchy–Schwarz in expectation for nonnegative `L²` functions. -/
-theorem integral_mul_le_sqrt {μ : Measure Ω} {f g : Ω → ℝ} (hf0 : ∀ ω, 0 ≤ f ω) (hg0 : ∀ ω, 0 ≤ g ω)
-    (hf : MemLp f 2 μ) (hg : MemLp g 2 μ) :
-    ∫ ω, f ω * g ω ∂μ ≤ √(∫ ω, f ω ^ 2 ∂μ) * √(∫ ω, g ω ^ 2 ∂μ) := by
-  have := integral_mul_le_Lp_mul_Lq_of_nonneg Real.HolderConjugate.two_two (ae_of_all _ hf0) (ae_of_all _ hg0)
-    (by simpa using hf) (by simpa using hg)
-  simpa [Real.sqrt_eq_rpow, Real.rpow_two] using this
-
-/-- Cauchy–Schwarz for nonnegative `a`, `b`: `(E[a b])² ≤ E a · E[a b²]`. -/
-theorem integral_mul_sq_le {μ : Measure Ω} {a b : Ω → ℝ} (ha0 : ∀ ω, 0 ≤ a ω) (hb0 : ∀ ω, 0 ≤ b ω)
-    (ha : Integrable a μ) (hb : AEStronglyMeasurable b μ) (hab : Integrable (fun ω => a ω * b ω ^ 2) μ) :
-    (∫ ω, a ω * b ω ∂μ) ^ 2 ≤ (∫ ω, a ω ∂μ) * ∫ ω, a ω * b ω ^ 2 ∂μ := by
-  have hsm : AEStronglyMeasurable (fun ω => √(a ω)) μ :=
-    Real.continuous_sqrt.comp_aestronglyMeasurable ha.aestronglyMeasurable
-  have hf : MemLp (fun ω => √(a ω)) 2 μ := (memLp_two_iff_integrable_sq hsm).mpr
-    (ha.congr (Filter.Eventually.of_forall fun ω => (Real.sq_sqrt (ha0 ω)).symm))
-  have hg : MemLp (fun ω => √(a ω) * b ω) 2 μ := (memLp_two_iff_integrable_sq (hsm.mul hb)).mpr
-    (hab.congr (Filter.Eventually.of_forall fun ω => by simp only [Pi.mul_apply, mul_pow, Real.sq_sqrt (ha0 ω)]))
-  have h := integral_mul_le_sqrt (fun ω => Real.sqrt_nonneg _) (fun ω => mul_nonneg (Real.sqrt_nonneg _) (hb0 ω))
-    hf hg
-  have e1 : ∀ ω, √(a ω) * (√(a ω) * b ω) = a ω * b ω := fun ω => by rw [← mul_assoc, Real.mul_self_sqrt (ha0 ω)]
-  have e2 : ∀ ω, √(a ω) ^ 2 = a ω := fun ω => Real.sq_sqrt (ha0 ω)
-  have e3 : ∀ ω, (√(a ω) * b ω) ^ 2 = a ω * b ω ^ 2 := fun ω => by rw [mul_pow, e2]
-  simp only [e1, e2, e3] at h
-  calc _ ≤ (√(∫ ω, a ω ∂μ) * √(∫ ω, a ω * b ω ^ 2 ∂μ)) ^ 2 :=
-        pow_le_pow_left₀ (integral_nonneg fun ω => mul_nonneg (ha0 ω) (hb0 ω)) h 2
-    _ = _ := by
-        rw [mul_pow, Real.sq_sqrt (integral_nonneg ha0),
-          Real.sq_sqrt (integral_nonneg fun ω => mul_nonneg (ha0 ω) (sq_nonneg _))]
 
 omit [MeasurableSpace Ω] in
 /-- An outer-product update `U_il = δ_i x_l` has `ms(U) = ms(δ) ms(x)`. -/
@@ -144,7 +101,8 @@ theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (tw
   rintro A r hr asm S d n μ U ins od hkind ⟨j, t, σ, m, g, p, k, st, rk, gu, pg, kf, W, C4, gauss, rfl, hpre, hvt, hp,
     hpn, hf, hord, -, hd4, hst, hrk, hug, hpg, hpl, hexec, hexT, hκΔ, hgu, htwo, hb⟩ hU - cs c hcs hm hc
   obtain ⟨c0, f, ch, κ, rfl, h0, -, -, he, hfr, hk, rfl⟩ := stepCertify_one hcs hm hc
-  have hinit := step_init (linear_init_kindSound C gauss A r hr asm S n.toNode μ _ od hkind hpre) h0 hfr he
+  have hinit := step_init (linear_init_kindSound C gauss A r hr asm S n.toNode μ _ od hkind hpre)
+    h0 (StepNode.missing_init hm) hfr he
   refine ⟨by simpa using hinit, ?_⟩
   -- the input's effective init fourth moment, present since `κΔ` is `some`
   rw [hκΔ] at hk
@@ -200,7 +158,7 @@ theorem linear_step_aligned_kindSound (C : LinearConsts) (CΔ : OuterConsts) (tw
         rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
         exact updateMs_sq_le U p N ω)
     have hU2 : MemLp (updateMs U p N) 2 μ := (memLp_two_iff_integrable_sq hUm).mpr hU2i
-    have hxm : AEStronglyMeasurable (fun ω => ms (t.dim N) (t.v0 N ω)) μ := (hxint N hN).aestronglyMeasurable
+    have hxm : AEStronglyMeasurable (fun ω => ms (t.dim N) (t.v0 N ω)) μ := (hxint N hN hNx).aestronglyMeasurable
     have hx2 : MemLp (fun ω => ms (t.dim N) (t.v0 N ω)) 2 μ := (memLp_two_iff_integrable_sq hxm).mpr hx2i
     have hP : Integrable (fun ω => ms (t.dim N) (t.v0 N ω) * updateMs U p N ω) μ :=
       ((hx2i.add hU2i).div_const 2).mono' (hxm.mul hUm) (Filter.Eventually.of_forall fun ω => by

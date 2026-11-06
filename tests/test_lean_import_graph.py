@@ -16,8 +16,10 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # since the trained-claim statements read the model's evaluation (`EvaluatesTo`). The AbsInt area (task 70) adds its
 # modules that read the rule model (27, plus its claim files: 101 / 119 / 117), 94 / 112 / 110 once the rule-free
 # `AbsInt.Node` / `AbsInt.StepBasic` / `ActBounded` split off what the preconditions read; Ops.Norm is 190 once the
-# normalised-residual claims moved to area Norm.
-BUDGETS = {"TensorEngine.Rules.Model": 100, "TensorEngine.Rules.Forward": 120, "TensorEngine.Rules.Delta": 110,
+# normalised-residual claims moved to area Norm. Task 72's per-kind obligations and graph witnesses (each stated about
+# the generated rule, their witnesses in their own modules) make them 116 / 134 / 133; measured now 120 / 138 / 137
+# (Model / Forward / Delta), so Rules.Model has no headroom left against its budget of 120.
+BUDGETS = {"TensorEngine.Rules.Model": 120, "TensorEngine.Rules.Forward": 140, "TensorEngine.Rules.Delta": 140,
            "TensorEngine.Rules.Backward": 20, "TensorEngine.Ops.Norm": 210}
 GENERATED_BUDGET = 130
 
@@ -78,6 +80,12 @@ class _FixtureExternal:
 
     def imports(self, module):
         return self._imports.get(module, [])
+
+    _namespaces = {"Mathlib.A": {"Ext", "Ext.Sub"}}
+    core: set[str] = set()
+
+    def namespaces(self, module):
+        return self._namespaces.get(module, set())
 
     def closure(self, modules):
         seen, todo = set(), list(modules)
@@ -226,6 +234,53 @@ def test_write_keeps_trailing_comments_and_external_imports_in_the_import_block(
     assert lean_imports.check(uses, write=True)["TensorEngine.A"] == (["TensorEngine.C"], ["TensorEngine.D"], [])
     assert (tmp_path / "A.lean").read_text(encoding="utf-8") == (
         "import Mathlib.A\nimport TensorEngine.B -- why\nimport TensorEngine.D\ndef a := 1\n")
+
+
+def test_write_drops_open_of_namespace_only_removed_imports_declare(tmp_path: Path, monkeypatch):
+    uses = _fixture(tmp_path, monkeypatch, {
+        "A": "import Mathlib.A\nimport TensorEngine.B\nimport TensorEngine.C\nopen Rules Ext Pre\nopen Pre in\n"
+             "def a := 1\n",
+        "B": "def b := 1\n", "C": "namespace Pre\ndef c := 1\nend Pre\n",
+    }, [_decl("a", "A", "b"), _decl("b", "B"), _decl("Pre.c", "C")])
+    lean_imports.check(uses, write=True)
+    assert (tmp_path / "A.lean").read_text(encoding="utf-8") == (
+        "import Mathlib.A\nimport TensorEngine.B\nopen Rules Ext\ndef a := 1\n")
+
+
+def test_write_keeps_open_of_core_namespace_removed_imports_also_declare(tmp_path: Path, monkeypatch):
+    class Shared(_FixtureExternal):
+        _namespaces = {"Mathlib.A": {"Nat", "List", "Ext"}}
+        core = {"Nat", "List"}
+
+    uses = _fixture(tmp_path, monkeypatch, {
+        "A": "import TensorEngine.B\nimport TensorEngine.C\nopen Nat List Ext Pre\ndef a := 1\n",
+        "B": "def b := 1\n", "C": "import Mathlib.A\nnamespace Pre\ndef c := 1\nend Pre\n",
+    }, [_decl("a", "A", "b"), _decl("b", "B"), _decl("Pre.c", "C")])
+    monkeypatch.setattr(lean_imports, "External", Shared)
+    lean_imports.check(uses, write=True)
+    assert (tmp_path / "A.lean").read_text(encoding="utf-8") == (
+        "import TensorEngine.B\nopen Nat List\ndef a := 1\n")
+
+
+@pytest.mark.parametrize("opens, rewritten", [
+    ("open scoped Pre\nopen scoped Pre Rules\n", "open scoped Rules\n"),
+    ("open Pre hiding c\nopen Rules hiding c\n", "open Rules hiding c\n"),
+    ("open Pre renaming c → d\nopen Pre Rules\n", "open Rules\n"),
+    ("open Pre (c d)\nopen Rules (c d)\n", "open Rules (c d)\n"),
+    ("open Pre in\n", ""),
+    ("open Pre hiding c in\n", ""),
+    ("open Pre in def a := 1\n", "def a := 1\n"),
+    ("open Nat List\nopen Self\n", "open Nat List\nopen Self\n"),
+])
+def test_write_rewrites_open_forms_validly(tmp_path: Path, monkeypatch, opens, rewritten):
+    head = "import TensorEngine.B\nnamespace Self\nend Self\n"
+    uses = _fixture(tmp_path, monkeypatch, {
+        "A": head.replace("B\n", "B\nimport TensorEngine.C\n") + opens + ("" if "def a" in opens else "def a := 1\n"),
+        "B": "namespace Rules\ndef b := 1\nend Rules\n", "C": "namespace Pre\ndef c := 1\nend Pre\nnamespace Self\nend Self\n",
+    }, [_decl("a", "A", "Rules.b"), _decl("Rules.b", "B"), _decl("Pre.c", "C")])
+    lean_imports.check(uses, write=True)
+    assert (tmp_path / "A.lean").read_text(encoding="utf-8") == (
+        head + rewritten + ("" if "def a" in rewritten else "def a := 1\n"))
 
 
 @pytest.fixture(scope="module")
