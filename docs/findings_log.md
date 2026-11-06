@@ -29,6 +29,14 @@ N ≈ e^14.8 ≈ 3·10^6). Its measured forward slope over widths 64–1024 is +
 A simulation of that layer gives +0.69 (64→256) and +0.47 (256→1024), with v itself still rising (5.5 → 6.9). With
 exp ∘ tanh every quantity is the engine's (`test_mlp_width_exp_on_a_bounded_range`, Adam and SGD). The crossover
 width is not derived (v is a base constant), so it is stated, not a `Derivation.crossovers` entry.
+## 2026-11-06 — One coordinate of a width-scaling axis is a readout, not a hidden coordinate: refused
+
+`h.unbind(-1)[k]` (or `h[..., k]`) of a width-n axis traced since 2026-10-22 (the injective scatter backward gives
+the right gradient RMS, n^-1/2) and derived `mid` in `y = (mid relu(up x))[k]` as a hidden matrix: init n^-1/2, Adam
+lr n^-1, and `up` at lr 1. But only row k of `mid` reads into y, so it is a readout of fan-in n, and `up`'s update
+is aligned with that row: Δy = mid[k]·Δh ~ n^-1/2·n = √n under the derived rules. The per-tensor exponent cannot say
+that one row of a parameter is a readout. Selecting 1 of n width-scaling coordinates is now refused at trace time;
+a fixed-extent axis (q / k / v) and a fixed fraction (slice, split) stay supported.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict
 

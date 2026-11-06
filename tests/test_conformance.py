@@ -576,10 +576,7 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
         assert off(checks[axis], CONVOLUTION_SIZES) == []
 
 
-@pytest.mark.parametrize("aggregate", ["gather", "index_add", "scatter_add", "dense"])
-def test_frontend_fixed_node_map_conformance(aggregate):
-    """Message passing over a fixed graph, its nodes positions: the measured slopes across width are the derivation's,
-    the gather a selection of positions and the segment sum or dense adjacency a fixed table (`PositionReduce`)."""
+def _node_map_checks(aggregate, edit=lambda rules: rules):
     from tests.test_frontend_gather import EXAMPLES, MessagePassing
 
     def build(width):
@@ -587,10 +584,30 @@ def test_frontend_fixed_node_map_conformance(aggregate):
 
     traced = trace(build, EXAMPLES["TF"], (32, 64), {"x": "TF"})
     derivation = derive(traced.graph)
-    checks = validate.module_conformance(build, EXAMPLES["TF"], traced, derivation, parameterize(derivation, ADAM),
-                                         ADAM, ratios=(1, 2, 4), seeds=GRAPH_SEEDS, device="cpu")
-    assert expected_quantities(traced.graph) <= measured(checks["width"])
-    assert off(checks["width"], GRAPH_SIZES) == []
+    checks = validate.module_conformance(build, EXAMPLES["TF"], traced, derivation,
+                                         edit(parameterize(derivation, ADAM)), ADAM, ratios=(1, 2, 4),
+                                         seeds=GRAPH_SEEDS, device="cpu")
+    return traced, checks["width"]
+
+
+@pytest.mark.parametrize("aggregate", ["gather", "index_add", "scatter_add", "dense"])
+def test_frontend_fixed_node_map_conformance(aggregate):
+    """Message passing over a fixed graph, its nodes positions: the measured slopes across width are the derivation's,
+    the gather a selection of positions and the segment sum or dense adjacency a fixed table (`PositionReduce`)."""
+    traced, checks = _node_map_checks(aggregate)
+    assert expected_quantities(traced.graph) <= measured(checks)
+    assert off(checks, GRAPH_SIZES) == []
+
+
+@pytest.mark.parametrize("aggregate", ["gather", "index_add", "scatter_add", "dense"])
+def test_frontend_fixed_node_map_conformance_fires_on_a_mutated_rule(aggregate):
+    """The same measurement at the same allowance flags the map after the aggregation with its lr raised by n^1."""
+    def mutate(rules):
+        rules["lin2.weight"] = replace(rules["lin2.weight"], lr=rules["lin2.weight"].lr + Mono.of(width=1))
+        return rules
+
+    _, checks = _node_map_checks(aggregate, mutate)
+    assert any(f.startswith("delta   lin2.weight ") for f in validate.fired(checks, GRAPH_SIZES))
 
 
 @pytest.mark.parametrize("rank", [1, 3])

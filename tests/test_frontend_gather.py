@@ -22,15 +22,20 @@ def _messages(self, h):
     return h[..., self.edges[0], :]
 
 
+def _segments(self, h):
+    """Zeros with one row per node: a segment sum's output rows are the segments, a fixed count."""
+    return h.new_zeros(h.shape[0], NODES, h.shape[-1]) if self.batched else h.new_zeros(NODES, h.shape[-1])
+
+
 def _scatter_add(self, h):
     """A segment sum at each message's destination, copied along its features (nodes without a batch)."""
-    return torch.zeros_like(h).scatter_add(0, self.edges[1][:, None].expand(-1, h.shape[-1]), _messages(self, h))
+    return _segments(self, h).scatter_add(0, self.edges[1][:, None].expand(-1, h.shape[-1]), _messages(self, h))
 
 
 AGGREGATES = {
     "none": lambda self, h: h,
     "gather": _messages,
-    "index_add": lambda self, h: torch.zeros_like(h).index_add_(-2, self.edges[1], _messages(self, h)) / self.degree,
+    "index_add": lambda self, h: _segments(self, h).index_add_(-2, self.edges[1], _messages(self, h)) / self.degree,
     "scatter_add": lambda self, h: _scatter_add(self, h) / self.degree,
     "dense": lambda self, h: self.adjacency @ h,
 }
@@ -39,9 +44,9 @@ AGGREGATES = {
 class MessagePassing(nn.Module):
     """Two maps of node features around a fixed aggregation over a graph's nodes (positions) and a readout."""
 
-    def __init__(self, width, aggregate="index_add"):
+    def __init__(self, width, aggregate="index_add", batched=False):
         super().__init__()
-        self.aggregate = aggregate
+        self.aggregate, self.batched = aggregate, batched
         self.lin = nn.Linear(4, width, bias=False)
         self.lin2 = nn.Linear(width, width, bias=False)
         self.head = nn.Linear(width, 8, bias=False)
@@ -61,7 +66,7 @@ EXAMPLES = {"TF": lambda _m: (torch.randn(NODES, 4),), "BTF": lambda _m: (torch.
 
 
 def _graph_trace(aggregate, layout="TF"):
-    return trace(lambda width: MessagePassing(width, aggregate), EXAMPLES[layout], (8, 16), {"x": layout})
+    return trace(lambda width: MessagePassing(width, aggregate, layout == "BTF"), EXAMPLES[layout], (8, 16), {"x": layout})
 
 
 @pytest.mark.parametrize("aggregate, layout", [(aggregate, layout) for aggregate in ("gather", "index_add", "dense")
@@ -111,13 +116,19 @@ def test_a_gather_at_indices_computed_from_the_input_is_refused():
 @pytest.mark.parametrize("body, message", [
     (lambda self, h: torch.ones_like(h).index_add_(0, self.edges[1], h[self.edges[0]]),
      "index_add_ accumulates into a tensor that is not a fresh table of zeros"),
-    (lambda self, h: torch.zeros_like(h).scatter_add(0, self.varying, h[self.edges[0]]),
+    (lambda self, h: _segments(self, h).scatter_add(0, self.varying, h[self.edges[0]]),
      "the index table differs along an axis besides 0"),
+    (lambda self, h: torch.zeros_like(h).index_add_(0, self.edges[1], h[self.edges[0]]),
+     "accumulates into zeros whose extent along axis 0 reads a runtime position extent"),
+    (lambda self, h: h.new_zeros(NODES, 2 * h.shape[-1]).scatter_add(
+        0, self.edges[1][:, None].expand(-1, h.shape[-1]), h[self.edges[0]])[:, :h.shape[-1]],
+     "scatter_add into zeros whose shape off axis 0 is not its source's"),
     (lambda self, h: (self.adjacency - 0.1) @ h, "a position table needs finite nonnegative entries"),
 ])
 def test_maps_outside_the_fixed_table_rule_are_refused(body, message):
-    """A segment sum accumulates into fresh zeros, at one index per source position; a signed table may cancel a
-    coherent change."""
+    """A segment sum accumulates into fresh zeros of a fixed row count (zeros as long as a runtime extent would make
+    the model's rows follow it), of the source's extent off the summed axis, at one index per source position; a
+    signed table may cancel a coherent change."""
     class Refused(MessagePassing):
         def __init__(self, width):
             super().__init__(width)
@@ -213,12 +224,13 @@ def test_a_slice_by_a_runtime_extent_executes_at_other_extents():
         _check_at(Halved(8), (torch.randn(2, positions, 3),), traced)
 
 
-def test_a_crop_whose_bound_leaves_the_axis_at_runtime_fails_loudly():
-    """Python clamps a slice past the axis; the crop would pad instead, so it refuses."""
-    crop = lambda x: 3 * x.shape[2] - 6  # noqa: E731
+@pytest.mark.parametrize("crop, positions", [(lambda x: 3 * x.shape[2] - 6, 6), (lambda x: 2 * x.shape[2] - 7, 3)])
+def test_a_crop_whose_bound_leaves_the_axis_at_runtime_fails_loudly(crop, positions):
+    """Python clamps a slice past the axis and wraps a negative stop; the crop would pad or fail instead, so it
+    refuses (traced at 4 positions, both bounds lie in the axis)."""
     traced = _conv(crop)
-    with pytest.raises(FrontendError, match="the slice's bound leaves the axis"):
-        _check_at(Conv(8, crop), (torch.randn(2, 3, 6),), traced)
+    with pytest.raises(FrontendError, match="the slice's bounds leave the axis or cross"):
+        _check_at(Conv(8, crop), (torch.randn(2, 3, positions),), traced)
 
 
 @pytest.mark.parametrize("crop, message", [
@@ -250,6 +262,32 @@ def test_a_pad_by_runtime_extents_executes_at_other_extents():
     traced = trace(Padded, TOKENS, (8, 16), {"x": "BTF"})
     for positions in (6, 5, 3):
         _check_at(Padded(8), (torch.randn(2, positions, 3),), traced)
+
+
+def test_a_crop_removing_every_entry_in_a_later_build_is_refused():
+    """Each build's own amounts are checked: positions growing with the width (4, 8, ...) are cropped whole from the
+    second build on, though not in the first."""
+    class Cropped(Padded):
+        def forward(self, x):
+            t = x.shape[1]
+            return self.out(F.pad(self.inp(x), (0, 0, t % 8 - t, t - t % 8)))
+
+    with pytest.raises(FrontendError, match="cropping removes every source entry on spatial axis 1 in a build"):
+        trace(Cropped, lambda model: (torch.randn(2, model.out.in_features // 2, 3),), (8, 16), {"x": "BTF"})
+
+
+def test_a_runtime_pad_of_an_axis_without_a_runtime_extent_is_refused():
+    """A gathered axis has a fixed extent; a pad by the input's runtime extent would grow it with the input."""
+    class GatheredPad(Padded):
+        def __init__(self, width):
+            super().__init__(width)
+            self.register_buffer("index", torch.tensor([0, 2, 1]))
+
+        def forward(self, x):
+            return self.out(F.pad(self.inp(x)[:, self.index], (0, 0, 0, x.shape[1] - 4)))
+
+    with pytest.raises(FrontendError, match="the axis has no runtime extent, so its padded extent would be frozen"):
+        trace(GatheredPad, TOKENS, (8, 16), {"x": "BTF"})
 
 
 def test_a_zero_pad_of_the_features_is_the_identity():

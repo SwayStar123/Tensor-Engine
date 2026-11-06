@@ -232,8 +232,8 @@ before they are relied on.
   (2026-11-06).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
   trainable parameters on either side reject pending parameter-gradient count lineage.
-- Growing position indexing rejects pending sparse backward rules; growing-axis unbind uses the injective scatter
-  backward.
+- Growing position indexing rejects pending sparse backward rules; one coordinate of a growing feature axis (unbind,
+  `x[..., k]`) is refused: its parameter row is a readout the per-tensor rules cannot single out (2026-11-06).
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
   Batch-position RMS/LayerNorm execution preserves multidimensional feature axes and gains, with explicit channel
   placement for BatchNorm. L2 over a batch or position axis reads that axis's count at the run's shape.
@@ -482,6 +482,7 @@ before they are relied on.
 
 - [A readout after a prefix sum over a growing width moves n^-1/2 below the aligned reading (exact under sign updates)](findings_log.md#2026-11-06--a-readout-after-a-prefix-sum-over-a-growing-width-moves-n-12-below-the-aligned-reading-exact-under-sign-updates)
 - [exp of an unbounded input is Theta(1) in expectation, its typical value only past width ~e^(2v)](findings_log.md#2026-11-06--exp-of-an-unbounded-input-is-theta1-in-expectation-its-typical-value-only-past-width-e2v)
+- [One coordinate of a width-scaling axis is a readout, not a hidden coordinate: refused](findings_log.md#2026-11-06--one-coordinate-of-a-width-scaling-axis-is-a-readout-not-a-hidden-coordinate-refused)
 - [A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict](findings_log.md#2026-11-06--a-gain-1-cycle-leaves-a-rows-law-undetermined-deepseeks-stream-rows-have-no-1a1-verdict)
 - [Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient](findings_log.md#2026-11-06--copy-deviations-capped-silently-at-200-sweeps-and-the-probe-read-the-cap-as-a-coefficient)
 - [Under held selections far-seed trimming cuts nothing; it and the full-mean tier are removed](findings_log.md#2026-11-06--under-held-selections-far-seed-trimming-cuts-nothing-it-and-the-full-mean-tier-are-removed)

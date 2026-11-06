@@ -271,51 +271,13 @@ class _GrowingUnbind(nn.Module):
         return self.up(x).unbind(self.dim)[4]
 
 
-def _growing_unbind_gradient_agreement(derivation, name, dim, widths=(8, 16, 32, 64), seeds=24):
-    """The engine's gradient-RMS exponent of the selected-from tensor against the one measured by executing the
-    module at several widths under independent random output cotangents: (predicted, measured, tolerance = 4 standard errors)."""
-    slopes = []
-    for seed in range(seeds):
-        torch.manual_seed(seed)
-        rms = []
-        for width in widths:
-            model = _GrowingUnbind(width, dim).double()
-            hidden = []
-
-            def record(_module, _inputs, out):
-                out.retain_grad()
-                hidden.append(out)
-
-            model.up.register_forward_hook(record)
-            model(torch.randn(16, 8, 4, dtype=torch.float64)).backward(torch.randn(16, 8, dtype=torch.float64))
-            rms.append(hidden[0].grad.square().mean().sqrt().item())
-        slopes.append(np.polyfit(np.log(widths), np.log(rms), 1)[0])
-    predicted = math.log2(derivation.grad[name].value({"width": 2.0}))
-    return predicted, float(np.mean(slopes)), 4 * float(np.std(slopes, ddof=1)) / math.sqrt(seeds)
-
-
 @pytest.mark.parametrize("dim", [2, -1])
 @pytest.mark.parametrize("check", [False, True])
-def test_unbind_growing_axis_gradient_matches_executed_module(dim, check):
-    example = lambda m: (torch.randn(2, 4, 4),)
-    traced = trace(lambda width: _GrowingUnbind(width, dim), example, (8, 16), {"x": "BTF"}, check=check)
-    op = next(op for op in traced.graph.ops if "physical_index" in op.attrs)
-    predicted, measured, tol = _growing_unbind_gradient_agreement(derive_for(traced.graph, ADAM),
-                                                                 op.inputs[0].name, dim)
-    assert tol < 0.1
-    assert abs(measured - predicted) <= tol
-
-
-def test_unbind_growing_axis_gradient_check_fails_for_a_wrong_backward_exponent(monkeypatch):
-    from tensor_engine.primitives.reshape import Reshape
-    monkeypatch.setattr(Reshape, "backward", lambda self, op, xs, g, p, factor, a: [g])
-    example = lambda m: (torch.randn(2, 4, 4),)
-    traced = trace(_GrowingUnbind, example, (8, 16), {"x": "BTF"}, check=False)
-    op = next(op for op in traced.graph.ops if "physical_index" in op.attrs)
-    predicted, measured, tol = _growing_unbind_gradient_agreement(derive_for(traced.graph, ADAM),
-                                                                 op.inputs[0].name, -1)
-    assert predicted == 0
-    assert abs(measured - predicted) > tol
+def test_unbind_of_a_growing_axis_is_refused(dim, check):
+    """One of n width-scaling coordinates: its map's gradient lives in one row of n, which no rule reads."""
+    with pytest.raises(FrontendError, match="selecting 1 of n width-scaling coordinates has no rule"):
+        trace(lambda width: _GrowingUnbind(width, dim), lambda m: (torch.randn(2, 4, 4),), (8, 16), {"x": "BTF"},
+              check=check)
 
 
 @pytest.mark.parametrize("selection", [0, [0], slice(0, 1)])
@@ -5309,7 +5271,7 @@ def test_position_selection_still_rejects_when_combined_with_noncanonical_featur
 @pytest.mark.parametrize("selector", [0, -1, [0, 2], slice(0, 2)])
 @pytest.mark.parametrize("layout", ["BTFT", "BTTF"])
 @pytest.mark.parametrize("check", [False, True])
-def test_position_selection_rejects_noncanonical_storage(selector, layout, check):
+def test_position_slice_is_a_crop_and_other_selections_need_canonical_storage(selector, layout, check):
     """A contiguous slice is a crop of the position axis; other selections need a canonical token layout."""
     class Selected(nn.Module):
         def __init__(self, width):
@@ -6890,8 +6852,6 @@ def test_concat_dimension_must_match_exactly_across_builds(check):
     example = lambda _: (torch.randn(2, 2, 3), torch.randn(2, 2, 3))  # noqa: E731
     with pytest.raises(FrontendError, match=r"cat: concatenation dimension differs between builds: \(0, 1, 1\)"):
         trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=check)
-
-
 
 
 def test_position_integer_index_rejects_runtime_extent_value():
