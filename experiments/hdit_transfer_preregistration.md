@@ -268,7 +268,7 @@ proxy's 53 s.
     finite-size first if μP's slope is shown past ±τ, else none.
   - Claims: paired by seed (a seed sets the init draw and the data generator's key, so same-seed runs see the same
     batches; the init pairing is partial). TOST ("matches") and non-inferiority ("not worse") at Δ = κ_lcb h²/8
-    from the proxy's Engine curve at seed 1's best grid point ± 1, κ bounded from seeds 2-3; the power rule's n is
+    from the proxy's Engine curve at seed 1's best grid point ± 1, κ bounded from seeds 2-3 (1 df, t = 6.31: Δ is mostly undetermined on the non-sequential path); the power rule's n is
     reported. A tuned point's best was chosen with seed 1's grid, so tuned rows and every claim that has one use the
     seeds after seed 1 (2, 3 here; 2..n+1 sequentially), pairing on the seeds both rows ran; μP's one seed is seed 1,
     so its tuned row and "Tuned engine vs tuned μP" do not exist. With both budget drops (this sweep's), Engine vs

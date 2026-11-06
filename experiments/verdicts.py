@@ -61,6 +61,7 @@ def anchor_table(losses, lrs, seeds, what):
 class Walk(NamedTuple):
     bound: float | None    # the largest positive bound walked; None: none positive
     kappa: float | None    # κ̂ of the look that gave ``bound``
+    look: int              # that look (1-based; 0: none)
     last: int              # the last look walked (1-based; 0: none)
     due: int | None        # the next look when its runs are absent (``wait`` says which) and the walk is not done
     wait: Pending | None
@@ -81,18 +82,19 @@ def walk(table_at):
     Every look's bound holds at once, so the bound is the largest positive one walked; the walk is done once a look's
     bound is within PRECISION of its estimate or every look is in (bound None then: undetermined)."""
     best = kappa = None
+    chosen = 0
     for look in range(1, len(LOOKS) + 1):
         try:
             table = table_at(look_seeds(look))
         except Pending as wait:
-            return Walk(best, kappa, look - 1, look, wait)
+            return Walk(best, kappa, chosen, look - 1, look, wait)
         estimate, bound = curvature_bound(table, LOOK_LEVEL)
         if bound > 0:
             if best is None or bound > best:
-                best, kappa = bound, estimate
+                best, kappa, chosen = bound, estimate, look
             if bound >= PRECISION * estimate:
-                return Walk(best, kappa, look, None, None)
-    return Walk(best, kappa, len(LOOKS), None, None)
+                return Walk(best, kappa, chosen, look, None, None)
+    return Walk(best, kappa, chosen, len(LOOKS), None, None)
 
 
 def pooled_spread(table):
@@ -126,23 +128,35 @@ def drift_tolerance(doublings):
 
 def vertex_weight(offset):
     """A fitted vertex's inverse relative variance, 1/(1 + 12d²/h²), at ``offset`` d from its fit's centre point: the
-    parabola's vertex SE grows with d (PROTOCOL "Noise floor and power")."""
+    parabola's vertex SE grows with d (PROTOCOL "Noise floor and power"). It assumes every fitted point carries the same
+    seeds (the seed shift cancels); a fit mixing in seed-1-only points is approximated."""
     return 1 / (1 + 12 * offset**2 / STEP**2)
 
 
-def drift_bounds(axis, optima, offsets, level=LEVEL):
-    """The weighted least-squares slope of ``optima`` (octaves) against ``axis`` (log₂ size), each weighted by
-    `vertex_weight` of its offset from its fit's centre, and the slope's two one-sided (1 − level) bounds, the SE from
-    the weighted residuals (df = k − 2): a curve that wanders off the line widens them."""
-    k = len(axis)
-    if k < 3:
-        raise ValueError(f"a drift test needs at least 3 conditions, got {k}")
+def _weighted_line(axis, optima, offsets):
+    """(weights, x̄, ȳ, Σw(x − x̄)², slope) of the `vertex_weight`ed least-squares line."""
     weights = [vertex_weight(d) for d in offsets]
     total = sum(weights)
     mean_x = sum(w * x for w, x in zip(weights, axis)) / total
     mean_y = sum(w * y for w, y in zip(weights, optima)) / total
     sxx = sum(w * (x - mean_x) ** 2 for w, x in zip(weights, axis))
     slope = sum(w * (x - mean_x) * (y - mean_y) for w, x, y in zip(weights, axis, optima)) / sxx
+    return weights, mean_x, mean_y, sxx, slope
+
+
+def drift_slope(axis, optima, offsets):
+    """The weighted least-squares slope of ``optima`` (octaves) against ``axis`` (log₂ size), each point weighted by
+    `vertex_weight` of its offset from its fit's centre."""
+    return float(_weighted_line(axis, optima, offsets)[-1])
+
+
+def drift_bounds(axis, optima, offsets, level=LEVEL):
+    """The two one-sided (1 − level) bounds on `drift_slope`, the SE from the weighted residuals (df = k − 2): a curve
+    that wanders off the line widens them."""
+    k = len(axis)
+    if k < 3:
+        raise ValueError(f"a drift test needs at least 3 conditions, got {k}")
+    weights, mean_x, mean_y, sxx, slope = _weighted_line(axis, optima, offsets)
     residual = sum(w * (y - mean_y - slope * (x - mean_x)) ** 2 for w, x, y in zip(weights, axis, optima))
     half = float(stats.t.isf(level, k - 2)) * math.sqrt(residual / (k - 2) / sxx)
     return float(slope - half), float(slope + half)

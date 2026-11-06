@@ -239,10 +239,10 @@ def arch_tolerance(rows, arch):
 
 
 def arch_design(rows, arch):
-    """What the architecture's seed count rests on, from one walk of the looks: Δ, n (the power rule's seed count), σ̂
-    (the Engine's across-seed sd, pooled over every seed up to the last look), σ̂_d (the difference's sd), κ̂ (of the look
-    whose bound gave Δ; positive, as its bound is) and r̂ = σ̂_run/(κ̂h²) with σ̂_run the shift-free run noise
-    (`verdicts.run_noise`) of the table that gave κ̂. Pending / ValueError as `arch_tolerance`, and for the SP anchor."""
+    """What the architecture's seed count rests on, from one walk of the looks: Δ, n (the power rule's seed count), σ̂_d
+    (the difference's sd, the Engine's seeds pooled up to the last look walked), κ̂ (of the look whose bound gave Δ;
+    positive, as its bound is) and r̂ = σ̂/(κ̂h²) with σ̂ the shift-free run noise (`verdicts.run_noise`) of that same
+    look's seeds. Pending / ValueError as `arch_tolerance`, and for the SP anchor."""
     delta, walked = _tolerance(rows, arch)
     try:
         engine = anchor_losses(rows, arch, "engine", [1, *verdicts.look_seeds(walked.last)])
@@ -253,7 +253,7 @@ def arch_design(rows, arch):
         raise Pending(f"{arch} has no seed count yet: {error}", error.missing) from error
     except ValueError as error:
         raise ValueError(f"{arch} has no seed count: {error}") from error
-    sigma = verdicts.run_noise(anchor_losses(rows, arch, "engine", verdicts.look_seeds(walked.last)))
+    sigma = verdicts.run_noise(anchor_losses(rows, arch, "engine", verdicts.look_seeds(walked.look)))
     return {"delta": delta, "seeds": count, "sigma": sigma, "kappa": walked.kappa, "spread": spread,
             "r": sigma / (walked.kappa * verdicts.STEP**2)}
 

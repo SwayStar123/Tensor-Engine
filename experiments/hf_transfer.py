@@ -271,13 +271,6 @@ def fit_condition(val, centre: int | None, p: Protocol, seeds: tuple = SEEDS, st
     return Fit(points, best, optimum, why, seed_optima)
 
 
-def ls_slope(xs, ys) -> float | None:
-    """Least-squares slope, None with fewer than MIN_SLOPE_POINTS points."""
-    if len(xs) < MIN_SLOPE_POINTS:
-        return None
-    return float(np.polyfit(xs, ys, 1)[0])
-
-
 def arm_stats(axis: list[float], fits: list[Fit], tolerance: float) -> dict:
     """Drift slope of one arm's determined optima over a sweep (axis in doublings), its two one-sided (1 - LEVEL)
     bounds and the calibrated drift tests at tolerance τ: fixed within ±τ (TOST), falling, past ±τ (one-sided); each
@@ -285,11 +278,11 @@ def arm_stats(axis: list[float], fits: list[Fit], tolerance: float) -> dict:
     test passes."""
     found = [(a, f.optimum, f.optimum - f.best * LOG2_STEP) for a, f in zip(axis, fits) if f.optimum is not None]
     xs, ys, offsets = ([row[i] for row in found] for i in range(3))
-    out = {"fits": fits, "determined": all(f.optimum is not None for f in fits), "slope": ls_slope(xs, ys),
+    out = {"fits": fits, "determined": all(f.optimum is not None for f in fits), "slope": None,
            "tolerance": tolerance, "bounds": None, "fixed": False, "negative": False, "drifts": False}
     if len(xs) >= MIN_SLOPE_POINTS:
         low, high = verdicts.drift_bounds(xs, ys, offsets)
-        out.update(bounds=[low, high], fixed=verdicts.drift_fixed(xs, ys, offsets, tolerance),
+        out.update(slope=verdicts.drift_slope(xs, ys, offsets), bounds=[low, high], fixed=verdicts.drift_fixed(xs, ys, offsets, tolerance),
                    negative=verdicts.drift_negative(xs, ys, offsets), drifts=low > tolerance or high < -tolerance)
     return out
 
@@ -1128,7 +1121,7 @@ def transfer_table(s: dict) -> list[str]:
             lr = fmt(r["log2_lr"], 1) + (f" ({r['why']})" if r.get("why") else "")
             cells = [lr, str(r["seeds"]), fmt(r["mean"], 4)]
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
-    return lines
+    return [*lines, "", "A row's mean covers all its seeds; a claim pairs only the seeds its two rows share (a tuned row's exclude seed 1)."]
 
 
 def claim_line(name: str, c: dict | None) -> str:

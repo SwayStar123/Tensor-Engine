@@ -146,6 +146,8 @@ def test_each_optimum_is_weighted_by_its_offset_from_its_fits_centre_point():
     offsets = [0.0, -0.2, 0.0, -0.1]
     assert stats["bounds"] == pytest.approx(list(verdicts.drift_bounds(axis, optima, offsets)))
     assert stats["bounds"] != pytest.approx(list(verdicts.drift_bounds(axis, optima, [0.0] * 4)))
+    assert stats["slope"] == pytest.approx(verdicts.drift_slope(axis, optima, offsets))
+    assert stats["slope"] != pytest.approx(verdicts.drift_slope(axis, optima, [0.0] * 4))
     assert stats["fixed"] is verdicts.drift_fixed(axis, optima, offsets, TAU)
 
 
@@ -154,7 +156,6 @@ def test_slope_needs_three_points():
     stats = h.arm_stats([6.0, 7.0], fits, TAU)
     assert stats["slope"] is None and stats["bounds"] is None
     assert not (stats["fixed"] or stats["negative"] or stats["drifts"])
-    assert h.ls_slope([1, 2, 3], [0, 1, 2]) == pytest.approx(1.0)
 
 
 def stats_for(optima, axis=(6.0, 7.0, 8.0)):

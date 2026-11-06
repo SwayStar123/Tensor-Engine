@@ -310,7 +310,7 @@ def test_tolerance_is_the_lower_confidence_bound_of_the_curvature_at_a_precise_f
     kappa = sum(draws) / 4
     lcb = kappa - stats.t.isf(verdicts.LOOK_LEVEL, 3) * statistics.stdev(draws) / 2    # df = s - 1, each look at LEVEL / looks
     assert verdicts.PRECISION * kappa <= lcb < kappa    # precise: the first look is the last one walked
-    bound, _, last, due, _ = analyze.kappa_walk(rows, "llama")
+    bound, _, _, last, due, _ = analyze.kappa_walk(rows, "llama")
     assert (bound, last, due) == (pytest.approx(lcb), 1, None)
     assert analyze.arch_tolerance(rows, "llama") == pytest.approx(lcb * 0.25 / 8)
     assert analyze.arch_seed_count(rows, "llama") >= 2
@@ -330,24 +330,29 @@ def test_a_per_seed_shift_does_not_widen_the_curvature_bound():
 
 def _looks(last, noise, kappa=0.4, arch="llama"):
     """P rows with the Engine arm's seeds 2..``last`` at the anchor (index 3..5) on the parabola of ``_p`` plus ``noise`` times
-    a fixed pseudo-random draw per run; seed 1 is exact and the SP arm keeps its three seeds."""
+    a fixed pseudo-random draw per run (``noise`` may be a function of the seed); seed 1 is exact and the SP arm keeps its three seeds."""
     centre = sweep.PROTOCOL["centres"][arch]["engine"]
     engine = [row for row in _p(kappa=kappa, arch=arch) if row["seed"] == 1]
     engine += [
         {"name": f"P-{arch}-engine-{i}-s{seed}", "stage": "P", "arch": arch, "arm": "engine", "seed": seed,
          "log2_lr": centre + 0.5 * (i - 4),
-         "val_loss": kappa * (0.5 * (i - 4)) ** 2 / 2 + noise * random.Random(f"{seed} {i}").gauss(0, 1)}
+         "val_loss": kappa * (0.5 * (i - 4)) ** 2 / 2
+         + (noise(seed) if callable(noise) else noise) * random.Random(f"{seed} {i}").gauss(0, 1)}
         for seed in range(2, last + 1) for i in (3, 4, 5)
     ]
     return engine + _p("sp", arch=arch)
 
 
-def _bound(rows, look, arch="llama"):
-    """κ's lower bound at ``look`` (1-based), from the Engine rows of seeds 2..1+LOOKS[look - 1] at the anchor, built by hand."""
+def _table(rows, look, arch="llama"):
+    """The Engine rows of seeds 2..1+LOOKS[look - 1] at the anchor (1-based ``look``), built by hand."""
     centre = sweep.PROTOCOL["centres"][arch]["engine"]
     loss = {(row["seed"], row["log2_lr"]): row["val_loss"] for row in rows if row["arm"] == "engine"}
-    table = [[loss[seed, centre + 0.5 * (i - 4)] for i in (3, 4, 5)] for seed in verdicts.look_seeds(look)]
-    return verdicts.curvature_bound(table, verdicts.LOOK_LEVEL)    # (estimate, bound)
+    return [[loss[seed, centre + 0.5 * (i - 4)] for i in (3, 4, 5)] for seed in verdicts.look_seeds(look)]
+
+
+def _bound(rows, look, arch="llama"):
+    """κ's lower bound at ``look`` (1-based)."""
+    return verdicts.curvature_bound(_table(rows, look, arch), verdicts.LOOK_LEVEL)    # (estimate, bound)
 
 
 LAST = 1 + verdicts.LOOKS[-1]
@@ -361,7 +366,7 @@ def test_the_sequential_design_stops_at_the_first_precise_look_and_fixes_delta_a
         precise = [look for look, (estimate, bound) in enumerate(walk, 1) if bound > 0 and bound >= verdicts.PRECISION * estimate]
         assert last == (precise[0] if precise else len(verdicts.LOOKS)), noise    # no look before it is precise
         positive = [bound for _, bound in walk[:last] if bound > 0]
-        bound, _, walked, due, _ = analyze.kappa_walk(rows, "llama")
+        bound, _, _, walked, due, _ = analyze.kappa_walk(rows, "llama")
         assert (walked, due) == (last, None), noise
         assert bound == (pytest.approx(max(positive)) if positive else None), noise
         if positive:
@@ -372,16 +377,29 @@ def test_the_sequential_design_stops_at_the_first_precise_look_and_fixes_delta_a
     assert analyze.kappa_walk(_looks(LAST, 0.3), "llama").bound is None    # undetermined: no positive bound in any look
 
 
-def test_the_design_reads_one_walk_and_reports_the_curvature_of_the_look_that_gave_delta():
+def test_the_design_reads_one_walk_and_takes_kappa_and_sigma_from_the_look_that_gave_delta():
     for noise in (0.0, 0.01, 0.02, 0.05, 0.12):
         rows = _looks(LAST, noise)
         walk = [_bound(rows, look) for look in range(1, len(verdicts.LOOKS) + 1)]
-        last = analyze.kappa_walk(rows, "llama").last
-        estimate, bound = max(walk[:last], key=lambda pair: pair[1])    # the look whose bound is the largest walked
+        walked = analyze.kappa_walk(rows, "llama")
+        chosen = max(range(walked.last), key=lambda i: walk[i][1])    # the look whose bound is the largest walked
+        estimate, bound = walk[chosen]
+        assert walked.look == chosen + 1
         design = analyze.arch_design(rows, "llama")
         assert design["kappa"] == pytest.approx(estimate) and design["delta"] == pytest.approx(verdicts.tolerance(bound))
+        assert design["sigma"] == pytest.approx(verdicts.run_noise(_table(rows, chosen + 1)))
         assert design["r"] == pytest.approx(design["sigma"] / (estimate * verdicts.STEP**2))
         assert design["seeds"] == analyze.arch_seed_count(rows, "llama")
+
+
+def test_sigma_comes_from_the_look_of_the_largest_bound_when_it_is_not_the_last_walked():
+    rows = _looks(LAST, lambda seed: 0.005 if seed <= 5 else 0.1)    # look 1 is tight, the later seeds are noisy
+    walked = analyze.kappa_walk(rows, "llama")
+    assert (walked.look, walked.last) == (1, len(verdicts.LOOKS))
+    design = analyze.arch_design(rows, "llama")
+    assert design["sigma"] == pytest.approx(verdicts.run_noise(_table(rows, 1)))
+    assert design["sigma"] != pytest.approx(verdicts.run_noise(_table(rows, walked.last)))
+    assert design["kappa"] == pytest.approx(walked.kappa)
 
 
 def test_a_look_uses_the_seeds_2_to_1_plus_its_count_and_none_of_the_later_ones():
@@ -409,7 +427,7 @@ def test_the_next_look_is_pending_while_its_runs_are_absent_and_undetermined_aft
         with pytest.raises(analyze.Pending):
             analyze.arch_seed_count(rows, "llama")
     rows = _looks(LAST, 1.0)    # noise far above what κ resolves, every look in
-    assert analyze.kappa_walk(rows, "llama") == (None, None, len(verdicts.LOOKS), None, None)
+    assert analyze.kappa_walk(rows, "llama") == (None, None, 0, len(verdicts.LOOKS), None, None)
     with pytest.raises(ValueError, match="llama has no tolerance: .*after the last look") as error:
         analyze.arch_tolerance(rows, "llama")
     assert not isinstance(error.value, analyze.Pending)

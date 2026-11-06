@@ -162,8 +162,8 @@ def test_curvature_table_has_the_requested_bound():
 def test_the_walk_reports_the_last_look_walked_and_the_next_due_one_from_one():
     result = walked((0.5, 1.0))
     assert (result.last, result.due) == (1, 2) and isinstance(result.wait, verdicts.Pending)
-    assert walked((0.5, 1.0), (0.9, 1.0))[2:4] == (2, None)    # precise at look 2
-    assert walked()[2:4] == (0, 1)
+    assert walked((0.5, 1.0), (0.9, 1.0))[3:5] == (2, None)    # precise at look 2
+    assert walked()[3:5] == (0, 1)
     assert [list(verdicts.look_seeds(look)) for look in (1, 2)] == [[2, 3, 4, 5], list(range(2, 10))]
     assert [list(verdicts.new_seeds(look)) for look in (1, 2, 3)] == [[2, 3, 4, 5], list(range(6, 10)), list(range(10, 18))]
 
@@ -234,6 +234,12 @@ def test_the_largest_positive_bound_walked_is_used_not_the_last():
     assert best == pytest.approx(1.2) and done
 
 
+def test_the_walk_records_the_look_that_gave_the_largest_bound():
+    result = walked((0.6, 2.0), (-1.0, 1.0), (0.3, 1.0), (0.8, 1.0))
+    assert (result.look, result.last, result.kappa) == (1, 4, 2.0)    # not the last look
+    assert walked((-1.0, 1.0)).look == 0
+
+
 def test_the_walk_stops_at_the_first_precise_look():
     best, done = walk((0.5, 1.0), (0.9, 1.0))
     assert best == pytest.approx(0.9) and done
@@ -297,6 +303,15 @@ def test_drift_bounds_weight_each_vertex_by_its_offset():
     half = stats.t.isf(LEVEL, 2) * math.sqrt(0.4 / 2 / 1.625)
     assert (low, high) == pytest.approx((-half, half))
     assert half != pytest.approx(stats.t.isf(LEVEL, 2) * math.sqrt(1 / 2 / SXX))
+
+
+def test_drift_slope_is_the_weighted_slope_the_bounds_surround():
+    optima = [0.0, 1.0, 1.0, 0.5]
+    slope = verdicts.drift_slope(AXIS, optima, ENDS)
+    low, high = drift_bounds(AXIS, optima, ENDS)
+    assert (low + high) / 2 == pytest.approx(slope)
+    assert slope != pytest.approx(verdicts.drift_slope(AXIS, optima, CENTRED))    # the offsets move it
+    assert verdicts.drift_slope(AXIS, [1 + 2 * x for x in AXIS], ENDS) == pytest.approx(2.0)
 
 
 def test_drift_fixed_verdicts():
