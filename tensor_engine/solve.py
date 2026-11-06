@@ -4057,7 +4057,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
                 ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
     overestimated = _own_component_issues(graph, fwd, scales, ctx)
     ctx.issues.extend(overestimated.values())
-    ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op, graph))
+    ctx.issues.extend(issue for op in graph.ops for issue in primitives.of(op).issues(op))
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)

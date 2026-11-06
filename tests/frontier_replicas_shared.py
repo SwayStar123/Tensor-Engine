@@ -49,13 +49,14 @@ from tensor_engine.exponents import Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
+from tensor_engine.solve import upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
-from tests.mhc_shared import mixing_only_params
 from tests.propagation_cases import read_snapshot
 from tests.propagation_prereg_shared import DERIVED, FRONTIER_KEYS
+from tests.test_mhc_depth import behind_sinkhorns, mixing_logits, upper_gradients
 
 
 def registry(tier):
@@ -289,15 +290,8 @@ def define_tests(namespace):
                            if isinstance(ray, dict))
         assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
         projections = mhc_projections(t.graph) if optimizer in ROW_COUPLED else []
-        # mHC's mixing-only parameters first: their depth transfer is not derived (`HyperResidual.issues`)
-        mixing_only = mixing_only_params(t.graph)
-        assert len(mixing_only) == len(sinkhorn_reads(t.graph))      # one mixing-only set per mixing (its gate, bias)
-        assert not set(mhc_projections(t.graph)) & {name for params in mixing_only for name in params}
-        assert [(type(i), i.params) for i in d.issues[:len(mixing_only)]] == [(NotDerived, p) for p in mixing_only]
-        assert all("only through stream mixings" in issue for issue in d.issues[:len(mixing_only)])
-        rest = d.issues[len(mixing_only):]
-        assert rest[:len(known)] == [_issue(*row) for row in known]
-        row_coupled = rest[len(known):]
+        assert d.issues[:len(known)] == [_issue(*row) for row in known]
+        row_coupled = d.issues[len(known):]
         assert [issue.params for issue in row_coupled] == [(name,) for name in projections]
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
@@ -330,6 +324,14 @@ def define_tests(namespace):
         assert bool(reads) == (model in SINKHORN_READS)
         eps = {d.numeric_scales.get((op, "eps"), (None,))[0] for op, _ in reads}
         assert eps == ({Mono.of(depth=-1)} if reads else set())
+
+    def test_mhc_mixing_only_gradients_are_upper_bounds(model, optimizer, replica_tier):
+        """Of the parameters upstream of a Sinkhorn, exactly those every path from the loss to which enters one have an
+        upper-bound gradient (`tests.test_mhc_depth`: the mixer's depth leverage is not attained); the projection that
+        also feeds the gates does not."""
+        d, _ = rules(model, optimizer, replica_tier)
+        behind = behind_sinkhorns(d.graph)
+        assert behind and upper_gradients(d) & upstream_params(mixing_logits(d.graph)) == behind
 
     def test_moe_replica_runs_and_traces_along_each_axis(model, replica_tier):
         rep = registry(replica_tier)[model]
@@ -412,6 +414,8 @@ def define_tests(namespace):
     for test in (test_replica_issues_are_exactly_the_known_degenerate_reads,
                  test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate):
         add(test, "model,optimizer", CASES, lambda case: case)
+    add(test_mhc_mixing_only_gradients_are_upper_bounds, "model,optimizer",
+        [case for case in CASES if case[0] in SINKHORN_READS], lambda case: case)
     add(test_known_reads_name_the_full_replicas_ops, "model", sorted({model for model, _ in CASES}),
         lambda model: (model,))
     for test in (test_derived_predictions_are_frozen, test_shared_parameters_have_the_frozen_full_predictions):

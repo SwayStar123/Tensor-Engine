@@ -58,7 +58,8 @@ def _copy_defect(op, decay) -> tuple[Stated, ...]:
                    f"the iteration count K={iters} is fixed along every scaling axis, so on identical input copies "
                    f"SINKHORN_EXECUTED bounds the source-constant logit cotangent by eps (eps={eps:g}, at its "
                    f"numeric-scale exponent) times a 4^K-type constant times the cotangent, without the contraction "
-                   "rho^(K-1) (an upper bound: executed, the defect is eps C rho^(K-1))"),)
+                   "rho^(K-1) (an upper bound: executed, the defect is eps C rho^(K-1), its contraction rho^(K-1) "
+                   "unproved, docs/todo.md P0.10.1)"),)
 
 
 class Sinkhorn(Primitive):
@@ -175,21 +176,19 @@ class Sinkhorn(Primitive):
                 "geometrically, and SINKHORN_EXECUTED's defect-sensitivity bound makes the column-defect variation "
                 "eps times an iters-fixed function of the logit change "
                 f"(iters={iters}, eps={eps:g}; {reading}; SINKHORN_EXECUTED)")
-        # the contraction gap is the rows' count times the entry floor (claims.HYPER_STREAM_DEVIATION's n delta)
         rows = op.attrs["rows"]
-        size_term = next(i for i, term in enumerate(SINKHORN_EXECUTED.terms) if {name for name, _ in term} == {"size"})
-        gap = rows.size + mono_max(rules._present_terms(SINKHORN_EXECUTED, (size_term,), size=rows.size))
-        if scale is None:
+        if scale is None:   # gap ONE: entries >= 1/(4 exp(8H) n) (SINKHORN_EXECUTED) contract by 1/(4 exp(8H)) per block
             return MixingBound((Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
                                        "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),
-                                UNIFORM_INIT_MIXING), None, gap)
+                                UNIFORM_INIT_MIXING), None, ONE)
         stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
         defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
-        return MixingBound((stated, self._leakage(rows, iters, eps, scale), UNIFORM_INIT_MIXING), defect, gap)
+        return MixingBound((stated, self._leakage(rows, iters, eps, scale), UNIFORM_INIT_MIXING), defect, ONE)
 
     @staticmethod
     def _leakage(rows, iters, eps, scale) -> Stated:
-        """The consensus part's per-block retention under the column eps-defect. Proved for every iters: the column
+        """The consensus part's per-block retention under the column eps-defect: exact for identical copies (a
+        copy-constant stream), a leading-order reading with disagreement. Proved for every iters: the column
         sums are at most ``bound``; for iters >= 2 a row step precedes the final column step, so the pre-final total is
         below n and the cap is n/(n+eps) (SINKHORN_EXECUTED's eps/(T+eps) defect floor)."""
         n = rows.base_size
@@ -197,7 +196,8 @@ class Sinkhorn(Primitive):
         cap = bound if iters == 1 else "n/(n+eps) (pre-final total T < n after a row step)"
         bounds = "" if iters == 1 else f"; at most {bound} for every iters"
         size = "" if n is None else f", n={n}"
-        text = (f"under bounded sinkhorn logits, per block the stream consensus keeps between 1 - eps/(m+eps) and "
+        text = (f"under bounded sinkhorn logits, per block the consensus of identical copies (a copy-constant stream; "
+                f"with disagreement at leading order) keeps between 1 - eps/(m+eps) and "
                 f"{cap} (m >= 1/(4 exp(8H)) the pre-final column-sum floor, SINKHORN_EXECUTED; iters={iters}, "
                 f"eps={eps:g}{size}{bounds}), ~ 1 - eps near a doubly stochastic mixing (m ~ 1). Over L blocks the "
                 "loss is <= eta if 4 exp(8H) L eps <= eta (L eps <= eta at m ~ 1) and only if cap^L >= 1 - eta")
@@ -209,9 +209,9 @@ class Sinkhorn(Primitive):
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """The logits' gradient on copies along the rows is the source-centered reading. Exact column sums (eps = 0)
-        annihilate the source-constant part; with eps > 0 it is the copy defect eps C rho^(K-1) times the cotangent
-        (`_source_constant`): bounded without contraction in K for a fixed iteration count, contracted by the declared
-        growth (`Assumptions.sinkhorn_defect_decay`) otherwise."""
+        annihilate the source-constant part; with eps > 0 it is the copy defect times the cotangent (`_source_constant`):
+        eps times a K-fixed constant for a fixed iteration count (proved), contracted by the declared growth
+        (`Assumptions.sinkhorn_defect_decay`) otherwise (the executed contraction eps C rho^(K-1) is unproved)."""
         grads = rules.backward(op, xs, g, p, factor, a)
         axis = op.attrs["rows"].name
         scale = None if op.attrs["eps"] == 0 else numeric_scales.get((op.output.name, "eps"), ONE)

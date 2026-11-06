@@ -9,10 +9,8 @@ import torch
 from experiments import damping_regime
 from experiments._context import default_dtype
 from tensor_engine import torch_ops
-from tensor_engine.assumptions import NotDerived
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine.exponents import Mono
-from tests.mhc_shared import mixing_only_params
 
 
 RS = np.array([1.0, 2.0, 4.0])
@@ -165,8 +163,7 @@ def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth
         ])
 
     (derivation,) = derived
-    mixing_only = mixing_only_params(derivation.graph)     # mHC's: their depth transfer is not derived
-    assert mixing_only and [(type(i), i.params) for i in derivation.issues] == [(NotDerived, p) for p in mixing_only]
+    assert not derivation.issues
     sinkhorns = [op for op in derivation.graph.ops if op.kind == "sinkhorn"]
     assert sinkhorns and all(op.attrs["eps"] > 0 for op in sinkhorns)
     inverse_depth = Mono.of(depth=Fraction(-1))

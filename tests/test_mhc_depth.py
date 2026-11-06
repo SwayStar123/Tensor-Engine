@@ -1,17 +1,20 @@
 """mHC depth transfer: the executed Sinkhorn's column sums and consensus form (p21 Lemma 1, 4), the engine's stated
-consensus and leakage, the builder's gap check, and the mixing-only parameters' undetermined depth transfer."""
+consensus and leakage, the builder's gap check, and the mixing-only parameters' upper-bound gradient (the coefficients
+that read it)."""
 from __future__ import annotations
+
+from dataclasses import replace
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, Graph, Mono
-from tensor_engine.assumptions import NotDerived
+from tensor_engine import ADAM, SGD, Graph, Mono, parameterize
+from tensor_engine.bounds import UPPER, bounds
+from tensor_engine.calculus import MUON
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
-from tensor_engine.solve import derive_for
+from tensor_engine.solve import derive_for, upstream_params
 from tensor_engine.torch_ops import sinkhorn
-from tests.mhc_shared import mixing_only_params
 
 
 def _logits(n, scale):
@@ -97,50 +100,40 @@ def test_builder_rejects_a_vanishing_gap(monkeypatch):
         conformance_graph(eps=1e-6)
 
 
-def _mixing_issues(d):
-    return [issue for issue in d.issues if isinstance(issue, NotDerived) and "only through stream mixings" in issue]
+def mixing_logits(graph):
+    return [op.inputs[0] for op in graph.ops if op.kind == "sinkhorn"]
 
 
-def test_mixing_only_parameters_are_not_derived():
-    """Exactly the parameters whose every path to the loss enters the mixing."""
-    d = derive_for(conformance_graph(random_biases=True), ADAM)
-    assert mixing_only_params(d.graph) == [("S_res", "W_res")]
-    assert [issue.params for issue in _mixing_issues(d)] == mixing_only_params(d.graph)
-    assert not {"W_pre", "W_post", "W_up", "W_down"} & {p for issue in d.issues for p in issue.params}
+def behind_sinkhorns(graph):
+    """The trainable parameters every path from the loss to which enters a sinkhorn (generated from the graph)."""
+    past = upstream_params(list(graph.loss_inputs), {id(op) for op in graph.ops if op.kind != "sinkhorn"})
+    return {name for name in upstream_params(mixing_logits(graph)) - past if graph.params[name].trainable}
 
 
-def test_a_mixing_parameter_feeding_the_write_is_not_listed():
-    """The write gate sliced from the mixing's logits: their linear also reaches the stream through the write."""
-    g = Graph()
-    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
-    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies"), "stream",
-                 depth=Mono.of(depth=1))
-    xh = g.norm(X, "xh", gain=False)
-    logits = g.bias(g.linear(xh, (n, n), "W_res"), "S_res")
-    write = g.act(g.slice(logits, (n,), "write_logits"), "sigmoid", name="C")
-    read = g.act(g.bias(g.linear(xh, (n,), "W_pre"), "S_pre"), "sigmoid", name="A")
-    h = g.norm(g.mix(read, X, n, "read"), "ln")
-    branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
-    X = g.hyper_residual(X, g.sinkhorn(logits, n, n, "B"), write, branch, "res")
-    g.loss(g.linear(g.norm(g.mix(read, X, n, "collapse"), "ln_f"), vocab, "head"))
-    assert mixing_only_params(g) == []
-    assert _mixing_issues(derive_for(g, ADAM)) == []
+def upper_gradients(d):
+    """The parameters whose gradient the derivation reports as an upper bound only (`bounds`)."""
+    return {name for (what, name), bound in bounds(d, d, "depth", False).items()
+            if what == "param" and bound.side == UPPER}
 
 
-def test_a_mixing_parameter_read_after_the_residual_is_not_listed():
-    """The final collapse gate sliced from the mixing's logits: their linear reaches the loss past every mixing."""
-    g = Graph()
-    vocab, d, n, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("d_ff", width=1)
-    x0 = g.linear(g.input("tokens", vocab), d, "embed")
-    X = g.stream(g.expand(x0, (n, d), "copies"), "stream", depth=Mono.of(depth=1))
-    logits = g.bias(g.linear(g.norm(x0, "x0h", gain=False), (n, n), "W_res"), "S_res", zero_init=False)
-    xh = g.norm(X, "xh", gain=False)
-    write = g.act(g.bias(g.linear(xh, (n,), "W_post"), "S_post", zero_init=False), "sigmoid", name="C")
-    read = g.act(g.bias(g.linear(xh, (n,), "W_pre"), "S_pre", zero_init=False), "sigmoid", name="A")
-    h = g.norm(g.mix(read, X, n, "read"), "ln")
-    branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
-    X = g.hyper_residual(X, g.sinkhorn(logits, n, n, "B"), write, branch, "res")
-    gate = g.act(g.slice(logits, (n,), "collapse_logits"), "sigmoid", name="collapse_gate")
-    g.loss(g.linear(g.norm(g.mix(gate, X, n, "collapse"), "ln_f"), vocab, "head"))
-    assert mixing_only_params(g) == []
-    assert _mixing_issues(derive_for(g, ADAM)) == []
+@pytest.mark.parametrize("eps", [0.0, 1e-6])
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=lambda o: o.name)
+def test_mixing_only_gradients_are_upper_bounds_and_only_gradient_readers_rest_on_them(optimizer, eps):
+    """The mixer's depth leverage is not attained (the disagreement contracts): its gradient is reported an upper bound
+    (`SINKHORN_STEP_DERIVATIVE.unattained`), at eps = 0 and > 0 alike. The logits' change is pinned at their forward
+    scale (Sinkhorn's BOUNDED_CHANGE), so moving that gradient moves exactly the coefficients the optimizer reads it
+    for: the lr of a step not homogeneous of degree 0 in the gradient (SGD's) and the epsilon (it tracks the gradient),
+    on those parameters only."""
+    d = derive_for(conformance_graph(random_biases=True, eps=eps), optimizer)
+    behind = behind_sinkhorns(d.graph)
+    assert behind and upper_gradients(d) == behind
+    assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
+    shift = Mono.of(depth=-1)
+    rules = parameterize(d, optimizer)
+    moved = parameterize(replace(d, params={name: replace(p, grad_out=p.grad_out + shift) if name in behind else p
+                                            for name, p in d.params.items()}), optimizer)
+    assert {name for name in rules if moved[name] != rules[name]} == behind
+    for name in behind:
+        degree = sum(optimizer.output_homogeneity_for(d.graph.params[name], d.params[name].geometry))
+        assert (moved[name].lr == rules[name].lr) == (degree == 0)
+        assert moved[name].eps == (None if rules[name].eps is None else rules[name].eps + shift)

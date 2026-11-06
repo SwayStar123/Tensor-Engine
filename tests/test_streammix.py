@@ -18,7 +18,6 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, parameterize, roles, rules
-from tensor_engine.assumptions import NotDerived
 from tensor_engine.calculus import MUON
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT
 from tensor_engine.codegen import generate
@@ -34,7 +33,6 @@ from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, s
 from tensor_engine.solve import _along_assumptions, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.cached import copied
-from tests.mhc_shared import mixing_only_params
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -139,19 +137,11 @@ def test_hyper_residual_needs_a_substochastic_product_bound():
         g.hyper_residual(X, m, c, g.mix(c, X, n, "read"), "res")
 
 
-def _assert_only_mixing_issues(d):
-    """The derivation's issues are exactly the mixing-only parameters' (`mixing_only_params`), one NotDerived each."""
-    mixing_only = mixing_only_params(d.graph)
-    assert mixing_only and [(type(i), i.params) for i in d.issues] == [(NotDerived, p) for p in mixing_only]
-
-
 def _assert_sinkhorn_reads_unknown(d, reported=()):
-    """No issue but on the ``reported`` parameters and the mixing-only ones (`mixing_only_params`), and every Sinkhorn
-    read is neither vanishing nor attained nondegenerate (`Derivation.regimes`): its backward is an upper bound only
-    (`SINKHORN_STEP_DERIVATIVE.unattained`), so no scale of the logits is attained and the read is never enforced."""
-    mixing_only = [p for params in mixing_only_params(d.graph) for p in params]
-    assert mixing_only
-    assert sorted(p for issue in d.issues for p in issue.params) == sorted((*reported, *mixing_only))
+    """No issue but on the ``reported`` parameters, and every Sinkhorn read is neither vanishing nor attained
+    nondegenerate (`Derivation.regimes`): its backward is an upper bound only (`SINKHORN_STEP_DERIVATIVE.unattained`),
+    so no scale of the logits is attained and the read is never enforced."""
+    assert sorted(p for issue in d.issues for p in issue.params) == sorted(reported)
     reads = [read for read in d.reads if read.kind == "sinkhorn"]
     assert reads and {d.regimes()[read] for read in reads} == {"unknown"}
     assert not any(read.enforced for read in reads)
@@ -353,8 +343,7 @@ def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration():
     assert not {name for name in names(exact) if "iteration" in name}
     fixed = names(regularised)
     assert "declared Sinkhorn iteration growth" not in fixed
-    fixed_count = fixed["fixed Sinkhorn iteration count"]
-    assert "K=7" in fixed_count and "unproved" not in fixed_count
+    assert "K=7" in fixed["fixed Sinkhorn iteration count"] and "unproved" in fixed["fixed Sinkhorn iteration count"]
     declared = names(regularised, Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2")))
     assert "fixed Sinkhorn iteration count" not in declared
     assert "width: 1/2" in declared["declared Sinkhorn iteration growth"]
@@ -378,15 +367,6 @@ def test_sinkhorn_defect_bound_reads_the_matrix_size_from_structure():
     tight, whole = (Sinkhorn().mixing_bound(op, op.attrs["rows"].name, Mono.of(depth=1)) for op in ops)
     assert tight.defect == Mono.of(depth=-1) and "the matrix size is constant" in tight.stated[0].statement
     assert whole.defect == ONE and "the whole-change bound is used" in whole.stated[0].statement
-
-
-@pytest.mark.parametrize("grows", [False, True])
-def test_mixing_gap_is_the_rows_count_times_the_executed_entry_floor(grows):
-    """The entries are Theta(1/n) (SINKHORN_EXECUTED's size term), so the contraction gap n * (1/n) is O(1)."""
-    g = Graph()
-    n = g.dim("n", width=1) if grows else g.dim("n")
-    op = g.sinkhorn(g.input("z", (n, n), encoding="dense"), n, n, "B", eps=1e-6).producer
-    assert Sinkhorn().mixing_bound(op, n.name, Mono.of(depth=1)).gap == Mono()
 
 
 @pytest.mark.parametrize("bad", [Mono.of(width=-1), "width", None])
@@ -498,7 +478,7 @@ def test_hyper_residual_reports_the_executed_mixing():
     assert "finite Sinkhorn mixing" in {s.name for s in exact.stated}
     positive = conformance_graph(eps=1e-6)
     derived = derive_for(positive, ADAM)
-    _assert_only_mixing_issues(derived)
+    assert derived.issues == []
     assert "finite Sinkhorn mixing with eps" in {s.name for s in derived.stated}
 
 
@@ -830,7 +810,7 @@ def test_mhc_traces_as_a_stream_along_width_and_depth():
     (block,) = roles.blocks(t.graph).values()
     assert block.residuals == 2
     assert t.engine_name("h.5.hc_mlp.fn.weight") == "h.0.hc_mlp.fn.weight"
-    _assert_only_mixing_issues(mhc_derivation(ADAM))
+    assert mhc_derivation(ADAM).issues == []
 
 
 def test_codegen_keeps_derived_sinkhorn_constants_end_to_end():
