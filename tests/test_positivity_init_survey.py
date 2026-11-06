@@ -23,10 +23,9 @@ def test_survey_corpus_matches_derivation_and_frontier_suites():
 
 
 def test_survey_uses_the_init_rows_forward_direction():
-    row = nd.RowInfo(0, "term of F[norm]", "init", "F", "norm", "norm", "norm", True,
-                     claims=(nd.ClaimRef("rms_norm_output", 0, "term"),))
-    forward = ("norm", "forward", "rms_norm_output", 0)
-    delta = ("norm", "delta", "rms_norm_output", 0)
+    forward = attainment.Key("norm", "forward", "rms_norm_output", 0, "1")
+    delta = attainment.Key("norm", "delta", "rms_norm_output", 0, "1")
+    row = nd.RowInfo(0, "term of F[norm]", "init", "F", "norm", "norm", "norm", True, cites=((((forward,),),),))
     table = {forward: ("lower", "forward lower"), delta: ("upper_only", "delta upper")}
 
     assert survey.blocker(row, table) is None
@@ -62,7 +61,7 @@ def test_normalized_residual_init_rows_are_attained_for_the_structural_reason():
                         if witness.row.cls != "init":
                             continue
                         assert survey.blocker(witness.row, table) is None      # no init row of these models is blocked
-                        if ("normalized_residual_forward", 0) in {(ref.claim, ref.term) for ref in witness.row.cited}:
+                        if ("normalized_residual_forward", 0) in {(key.source, key.index) for key in witness.row.cited}:
                             rows[model].append((optimizer, report.name, target, witness))
     pinned = [("W_down", "mu[W_down] @ width"), ("W_down", "sigma[W_down] @ width"),
               ("W_up", "mu[W_up] @ depth"), ("W_up", "mu[W_up] @ width"), ("W_up", "sigma[W_up] @ width"),
@@ -93,8 +92,8 @@ def test_normalized_residual_init_rows_stay_blocked_without_derived_side_conditi
     a <= ms(x_0), a <= ms(b_l) fail for x_0 = norm(0) = 0)."""
     derivation, _, _, reports = nd.nondegeneracy(lambda: derive_for(graph(), ADAM, init_independent_of=("depth",)))
     assert "init stream/branch orthogonality" not in {s.name for s in derivation.stated}
-    rows = [w for report in reports for ws in report.witness.values() for w in ws
-            if w.row.cls == "init" and ("normalized_residual_forward", 0) in {(r.claim, r.term) for r in w.row.cited}]
+    rows = [w for report in reports for ws in report.witness.values() for w in ws if w.row.cls == "init"
+            and ("normalized_residual_forward", 0) in {(key.source, key.index) for key in w.row.cited}]
     assert rows
     for witness in rows:
         assert witness.row.holds == {"constant step"}
@@ -153,6 +152,5 @@ def test_pretrained_grown_init_rows_cite_their_update_action():
             if w.row.cls == "init" and w.row.owner in ("W_o", "W_down") and w.status == "upper_only"]
     assert rows
     for row in rows:
-        assert [(ref.claim, ref.term) for ref in row.cited] == [("sign_update_coherence", 0)]
-        roles = [key[4] for key in table if key[:4] == ("linear", "forward", "sign_update_coherence", 0)]
-        assert [role for role in roles if attainment.role_matches(row, role)] == ["factor+gain+grown+x0"]
+        assert row.cited == (("linear", "forward", "sign_update_coherence", 0, "factor+gain+grown+x0"),)
+        assert row.cited[0] in table

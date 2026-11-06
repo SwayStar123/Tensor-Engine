@@ -139,6 +139,7 @@ ATTAINS_ENTRIES = {
     ('depth_push', 'forward', 'passthrough', 0, 'x0'): 'exact',
     ('depth_push', 'delta', 'passthrough', 0, 'dx0'):
         "upper_only: the stack's own change plus the new entries' changes: ties with them can cancel",
+    ('depth_push', 'delta', 'depthmix_uniform_weights', 0, 'dx1+gain'): 'exact',
     ('depth_push', 'delta', 'equicorrelated_sum', 0, 'dx1+gain'):
         "upper_only: coherent depth sum of the blocks' changes into the stack's mixture (the stated depth-coherence "
         "policy)",
@@ -165,9 +166,17 @@ ATTAINS_ENTRIES = {
     **{('depth_read', 'delta', claim, term, role): _RANDOM_QUERY
        for claim, term in (('equicorrelated_sum', 0), ('equicorrelated_sum', 1),
                            ('linear_init_forward', 0), ('propagation_split', 0))
-       for role in ('gain+gain+sigma+x0',)},
-    **{('depth_read', 'delta', claim, 0, 'gain+sigma+x1'): _RANDOM_QUERY
-       for claim in ('linear_init_forward', 'propagation_split')},
+       for role in ('gain+gain+sigma+x0', 'emit prop: gain+gain+sigma+x0')},
+    **{('depth_read', 'delta', claim, 0, role): _RANDOM_QUERY
+       for claim in ('linear_init_forward', 'propagation_split')
+       for role in ('gain+sigma+x1', 'emit prop: gain+sigma+x1')},
+    # the weights' change, a factor of the query's update terms: read at its bound
+    **{('depth_read', 'delta', 'depthmix_spread_weights', 0, role):
+       ("upper_only: the weights' change is read at its bound (depthmix_spread_weights (2): |d alpha_s| <= "
+        "alpha_s 2 M e^(2M)), not below")
+       for role in ('gain+gain+mu+x0', 'gain+mu+x1', 'gain+gain+grown+x0', 'gain+grown+x1', 'gain+gain+sigma+x0',
+                    'gain+sigma+x1', 'emit prop: gain+gain+sigma+x0', 'emit prop: gain+sigma+x1',
+                    'emit prop_grown: gain+gain+grown+x0', 'emit prop_grown: gain+grown+x1')},
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in0: g'): 'exact',
     ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in1: g'): 'exact',
     ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x0'):
@@ -175,6 +184,8 @@ ATTAINS_ENTRIES = {
     ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x1'):
         "upper_only: coherent sums over the features and the sources need the query's gradient terms not to cancel",
     ('depth_read', 'param_activation', 'equicorrelated_sum', 1, 'gain+gain+x0'): 'exact',
+    **{('depth_read', 'param_activation', 'depthmix_uniform_weights', 0, role): 'exact'
+       for role in ('gain+gain+x0', 'gain+gain+x1')},
     ('depth_read', 'param_activation', 'equicorrelated_sum', 1, 'gain+gain+x1'): 'exact',
 }
 

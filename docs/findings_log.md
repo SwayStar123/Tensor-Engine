@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Witness rows cite by dataflow; shortconv's change through random taps was wrongly "exact"
+
+Nondegeneracy rows now cite the ATTAINS keys of the rule terms they are (`attainment.Symbolic` tags every claim
+output and helper gain, so a term's factors are what it was built from, all needed): uncited rows over the
+positivity graphs plus a dropout attention block and a transformer went from 3202 to 0, and no row changed from
+upper_only to attained. The value-matching attribution it replaces cited one of several claims by OR (a route's
+weight change and the product rule, constant outputs "near" any term). Shortconv's `dx0+sigma` change term was
+"exact" (shortconv_window (1)); the identity needs taps independent of the window, which a training change breaks,
+as for linear's `W_random @ dx`: now upper_only, and two shortconv change rows went from attained to upper_only.
+
 ## 2026-11-06 — Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on no straddle
 
 `F.softplus` (threshold 20) returns x above 20 and log1p(e^x) at 20, a jump of τ = log(1 + e^-20) ≈ 2.06e-9

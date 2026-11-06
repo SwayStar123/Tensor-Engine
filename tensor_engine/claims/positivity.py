@@ -613,18 +613,19 @@ EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_we
 # Key: (op kind, direction, source, term index, role).
 # * direction: "forward" (scale at init), "delta" (change per step), "backward" (input gradient), "param_activation"
 #   (parameter gradient).
-# * source: the claim whose term the rule returns, or "passthrough" for a term built from the rule's inputs alone (no
-#   claim: [x], [dx], [g], a parameter's own update mu, x + factor). A term built from a helper gain (`update_gains`,
-#   `sum_gains`, `propagation_gain`) is listed under the gain's claim term (and also under the outer claim, if the
-#   rule passes the gain into one).
+# * source: a claim term the returned term is built from (each one it reads, inner ones fed into an outer claim
+#   included, and those of each helper gain, `rules.gain_helper`: a witness row needs every one attained), or
+#   "passthrough" for a term built from the rule's inputs alone (no claim: [x], [dx], [g], a parameter's own update
+#   mu, x + factor).
 # * role: which of the rule's terms it is, as the exponent's dependence on the rule's inputs: x0, x1 (the inputs'
 #   scales), dx0, dx1 (their changes), g (the output gradient), sigma, mu, grown (the parameter's init / step / grown
 #   scales), factor (the multiplier), gain (a helper gain); "in<i>: " prefixes a backward term with the input it
-#   flows to, "emit local: " a delta term a linear op sends to the local channel, "<fn>: " an activation's function;
+#   flows to, "emit <channel>: " a delta term a call sends to another channel, "<fn>: " an activation's function;
 #   "1" is a term with no input dependence. Roles separate terms one claim serves twice (e.g. linear's update action
 #   on its input, mu + x0, and on the input's change, grown + dx0).
-# tests/test_claims_positivity.py derives the keys by running every rule on symbolic inputs (one fresh axis per
-# input) over many graphs and assumption sets, and checks ATTAINS has exactly those keys.
+# tests/test_claims_positivity.py derives the keys by running every rule on symbolic inputs (`attainment.Symbolic`,
+# also what `nondegeneracy` cites rows with) over many graphs and assumption sets, and checks ATTAINS has exactly
+# those keys.
 # Value: "exact" (the claim's identity is exact and the term is one of its nonnegative summands, so it is attained
 # under the identity's stated hypotheses), "lower: <claim>" (attained by that lower-bound claim, under its side
 # conditions; those in STRUCTURAL are checked per op), or "upper_only: <reason>" (no lower bound: cancellation, an
@@ -648,6 +649,8 @@ _OWN = "a training statement (one step's update): " + _PAIRING
 # a linear weight's grown part at init (only a zero-init or pretrained weight has one)
 _LINEAR_GROWN = "the grown part (exactly 0 at init for a zero-init weight, what training added for a pretrained one); "
 _GROWN = "a training statement (the accumulated updates): " + _PAIRING
+_COMMON = ("upper_only: the common part of the sum, K_eff^-1/2 of it (equicorrelated_sum read at the stated coherence: "
+           "activation_alignment, value_independence or gradient_coherence), is an assumption")
 _LIPSCHITZ = "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range"
 _NO_BACKWARD_LOWER = "upper_only: act_backward_lower does not cover {} (no input-law statement)"
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
@@ -696,6 +699,12 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('add', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
     ('add', 'backward', 'add_backward', 0, 'in1: g'): 'exact',
     # ----- attend -----
+    # the common part's size (`rulelang.common_part`: equicorrelated_sum's effective count), a factor of the mean term
+    ('attend', 'forward', 'equicorrelated_sum', 0, 'x0+x1'): _COMMON,
+    **{('attend', 'backward', 'equicorrelated_sum', term, role): _COMMON
+       for term in (0, 1) for role in ('in0: g+x1', 'in1: g+x0')},
+    **{('contract', 'backward', 'equicorrelated_sum', term, role): _COMMON
+       for term in (0, 1) for role in ('in0: factor+g+x1', 'in1: factor+g+x0')},
     ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1'):
         'upper_only: value_independence specifies a scale but does not establish a nonzero common component',
     ('attend', 'forward', 'attend_mean_plus_noise', 1, 'x0+x1'): 'lower: attend_noise_lower',
@@ -744,6 +753,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
     ('concat', 'backward', 'concat_forward', 0, 'in1: g-x0+x1'):
         'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
+    **{('concat', 'backward', 'concat_forward', 0, role):
+       'upper_only: training term (a downstream grown weight adds a part proportional to the activation)'
+       for role in ('in0: g', 'in1: g')},
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g'):
         'upper_only: equal slice moments or exchangeable gradient coordinates are not structurally established',
     ('concat', 'backward', 'reshape_forward', 0, 'in0: g+x0-x1'):
@@ -770,6 +782,10 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('contract', 'delta', 'equicorrelated_sum', 1, 'dx0+dx1+factor+gain'): 'exact',
     ('contract', 'delta', 'equicorrelated_sum', 1, 'dx0+factor+gain+x1'): 'exact',
     ('contract', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain+x0'): 'exact',
+    # the summand: the product's change (mul_delta) under the sum's gain
+    ('contract', 'delta', 'mul_delta', 0, 'dx0+factor+gain+x1'): 'upper_only: ' + _TIES,
+    ('contract', 'delta', 'mul_delta', 1, 'dx1+factor+gain+x0'): 'upper_only: ' + _TIES,
+    ('contract', 'delta', 'mul_delta', 2, 'dx0+dx1+factor+gain'): 'upper_only: second-order term; ' + _TIES,
     ('contract', 'backward', 'contract_backward_keys', 0, 'in0: factor+g+x1'):
         ('upper_only: the mean term needs dS aligned with the keys (training alignment / '
          'value_independence)'),
@@ -855,6 +871,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          + _TIES),
     ('lerp', 'delta', 'lerp_delta', 1, 'dx1+sigma'): 'upper_only: degenerate at w = 0; ' + _TIES,
     ('lerp', 'delta', 'lerp_delta', 2, 'dx0+sigma'): 'upper_only: artefact of (1 - w) da = da - w da (R4)',
+    # the same terms of a grown-map change sent through the weight's random part to "prop"
+    ('lerp', 'delta', 'lerp_delta', 1, 'emit prop: dx1+sigma'): 'upper_only: degenerate at w = 0; ' + _TIES,
+    ('lerp', 'delta', 'lerp_delta', 2, 'emit prop: dx0+sigma'): 'upper_only: artefact of (1 - w) da = da - w da (R4)',
     ('lerp', 'delta', 'lerp_delta', 3, 'mu+x0'): 'upper_only: dw (b - a) cancels for b = a; the update itself: ' + _OWN,
     ('lerp', 'delta', 'lerp_delta', 4, 'mu+x1'): 'upper_only: dw (b - a) cancels for b = a; the update itself: ' + _OWN,
     ('lerp', 'delta', 'lerp_delta', 5, 'dx1+grown'): 'upper_only: second-order grown term (training)',
@@ -902,6 +921,12 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'linear_init_coherent', 0, 'factor+sigma+x0'): 'lower: linear_init_coherent',
     ('linear', 'forward', 'linear_init_forward', 0, 'factor+sigma+x0'): 'exact',
+    # a lookup's fan-in of one (linear_lookup: a one-hot input selects one column, exactly)
+    **{('linear', direction, 'linear_lookup', 0, role): 'exact' for direction, role in (
+        ('forward', 'factor+gain+grown+x0'), ('forward', 'factor+sigma+x0'), ('backward', 'in0: factor+g+gain+grown'),
+        ('delta', 'dx0+factor+gain+grown'), ('delta', 'dx0+factor+gain+sigma'),
+        ('delta', 'emit local: dx0+factor+gain+sigma'), ('delta', 'emit prop: dx0+factor+gain+sigma'),
+        ('delta', 'emit prop_grown: dx0+factor+gain+grown'), ('delta', 'factor+gain+mu+x0'))},
     ('linear', 'forward', 'linear_zero_init_grown', 0, 'factor+gain+grown+x0'):
         'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'sign_update_coherence', 0, 'factor+gain+grown+x0'):
@@ -1116,6 +1141,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('upper_only: the CLT part of the depth sum is attained for orthogonal block changes '
          "(noncancel_sum), which holds for the 'prop' / 'local' channels at the first step but is not "
          'proved for later steps'),
+    ('residual', 'delta', 'forced_response_near_identity', 0, 'dx0'):
+        'upper_only: the forced response through near-identity steps is bounded above (sqrt(2) exp(K)), not below',
     ('residual', 'delta', 'passthrough', 0, 'dx0'):
         ("upper_only: the stream's own change plus the blocks' changes: ties with the branch terms can "
          'cancel'),
@@ -1124,8 +1151,12 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: through the stream's RMS norm (radial cancellation in training; exact factor at init"
          ' up to 1 - 1/n as in rms_norm_backward_lower_init)'),
     ('residual', 'backward', 'residual_backward', 0, 'in1: factor+g'): 'exact',
-    ('residual', 'param_activation', 'passthrough', 0, 'factor+x0'): 'exact',
-    ('residual', 'param_activation', 'passthrough', 0, 'factor+x1'): 'exact',
+    # the max of the gain gradient's coherent and noise terms: each needed
+    **{('residual', 'param_activation', 'gain_param_gradient', 0, role):
+       'upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-estimates)'
+       for role in ('factor+x0', 'factor+x1')},
+    **{('residual', 'param_activation', 'gain_param_gradient', 1, role): 'exact'
+       for role in ('factor+x0', 'factor+x1')},
     # ----- rope -----
     ('rope', 'forward', 'rope_rotation', 0, 'x0'): 'exact',
     ('rope', 'delta', 'rope_rotation', 0, 'dx0'): 'exact',
@@ -1166,6 +1197,8 @@ _UPDATES = (("aligned_update_action", 0), ("equicorrelated_sum", 0), ("flat_upda
 LINEAR_EMITTED = {
     "emit shared: dx0+factor+gain+grown": _UPDATES + (("sign_update_coherence", 1),),
     "emit shared: dx0+factor+gain+sigma": (("propagation_split", 0),),
+    "emit prop: dx0+factor+gain+sigma": (("linear_init_forward", 0), ("propagation_split", 0),
+                                         ("propagation_split", 1)),
 }
 GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sign_update_coherence", 1),),
                    "emit local: factor+gain+mu+x0": (("sign_update_coherence", 1),)}

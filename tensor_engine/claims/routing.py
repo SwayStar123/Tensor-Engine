@@ -382,6 +382,8 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "Gaussian moments); a router update summed over positions is read through the same exponent, "
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
 _TIES = "upper_only: product terms of a change can cancel (ties)"
+_POSITIONS = ("upper_only: routed_effective_positions proves only the selected-position count M's law; the effective "
+              "count P_eff = Theta(M) is stated (routed sign coherence) and enters negatively")
 _OWN = "exact: given uncorrelated members' own changes"
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----
@@ -392,8 +394,21 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for fn in ("softplus", "sqrt_softplus")},
     # ----- linear: a routed fan-out (the router) -----
     ("linear", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    ("linear", "backward", "sparse_aligned_sum", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    # the positions a member's update sums over (a factor of its update terms)
+    **{("linear", "delta", "routed_effective_positions", term, role): _POSITIONS for term in (0, 1)
+       for role in ("dx0+factor+gain+grown", "emit prop_grown: dx0+factor+gain+grown",
+                    "emit shared: dx0+factor+gain+grown", "factor+gain+mu+x0")},
+    **{("linear", "forward", "routed_effective_positions", term, "factor+gain+grown+x0"): _POSITIONS
+       for term in (0, 1)},
     # ----- grouped: per member the linear map's terms (copied below); its own member sum -----
     ("grouped", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    ("grouped", "backward", "sparse_aligned_sum", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    **{("grouped", "backward", "routed_effective_positions", term, "in0: factor+g+gain+grown"): _POSITIONS
+       for term in (0, 1)},
+    **{("grouped", "delta", "routed_effective_positions", term, role): _POSITIONS for term in (0, 1)
+       for role in ("dx0+factor+gain+grown", "emit prop_grown: dx0+factor+gain+grown",
+                    "emit shared: dx0+factor+gain+grown", "factor+gain+mu+x0")},
     # ----- route -----
     ("route", "forward", "route_forward", 0, "factor+x1"): "exact",
     ("route", "forward", "route_forward", 0, "factor+x0+x1"): "exact",
@@ -412,10 +427,27 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     **{("route", "delta", "route_weights_split", i, role): _ROUTE_WEIGHTS if i == 0 else _TIES
        for i in (0, 1) for role in ("dx0+factor-x0+x1", "dx0+factor+x1")},
     # the members' own term and the weights' rest share their graph part, so each is also listed under the other claim
-    **{("route", "delta", "route_weights_split", 1, role): _OWN for role in ("dx1+factor", "dx1+factor+x0")},
-    **{("route", "delta", "route_forward", 0, role): _TIES for role in ("dx0+factor-x0+x1", "dx0+factor+x1")},
     **{("route", "delta", "equicorrelated_sum", 1, role): _TIES
        for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+    # the summands: the product's change (mul_delta: the weights' change on the values, the weights on the values'
+    # change, both changes), the weights' change itself an upper bound (route_weight_change: the deviation v - u is at
+    # most the values' scale)
+    **{("route", "delta", "mul_delta", term, role): _TIES for term, roles in (
+        (0, ("dx0+factor+gain-x0+x1", "dx0+factor+gain+x1")), (1, ("dx1+factor+gain", "dx1+factor+gain+x0")),
+        (2, ("dx0+dx1+factor+gain-x0", "dx0+dx1+factor+gain"))) for role in roles},
+    **{("route", "delta", "route_weight_change", 0, role):
+       "upper_only: the weights' change times the members' deviation from the mean, at most the values' scale"
+       for role in ("dx0+factor+gain-x0+x1", "dx0+dx1+factor+gain-x0")},
+    # the normaliser S (a factor of every normalised weight's term), two-sided for positive scores
+    **{("route", direction, "route_normalizer", 0, role): "lower: route_normalizer" for direction, role in (
+        ("forward", "factor+x1"), ("backward", "in0: factor+g+gain-x0+x1"), ("backward", "in1: factor+g"),
+        ("delta", "dx0+dx1+factor+gain-x0"), ("delta", "dx0+factor+gain-x0+x1"), ("delta", "dx0+factor-x0+x1"),
+        ("delta", "dx1+factor"), ("delta", "dx1+factor+gain"))},
+    ("route", "backward", "route_weight_change", 0, "in0: factor+g+gain-x0+x1"):
+        "upper_only: the score gradient c <g, v_e - u> / S: |v_e - u| is at most the values' scale, not below",
+    **{("route", "delta", "mul_delta", 0, role): _TIES for role in ("dx0+factor+x1", "dx0+factor-x0+x1")},
+    ("route", "delta", "route_weight_change", 0, "dx0+factor-x0+x1"):
+        "upper_only: the weights' change times the members' deviation from the mean, at most the values' scale",
     # unnormalised weights (the score itself): the same terms without the normaliser's -x0
     ("route", "backward", "route_backward_values", 0, "in1: factor+g+x0"): "exact",
     ("route", "backward", "equicorrelated_sum", 0, "in0: factor+g+gain+x1"):

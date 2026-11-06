@@ -17,8 +17,8 @@ Effort: S < 1 day, M days, L a week+.
 - **O-3** slow Orthogonal's lag lift uses momentum 0.95, not beta1 (`calculus.py:1781`). xfail calculus. S.
 - **S-2** sampled multi-axis rules never state it (`solve.py:3496`). xfail solver. S.
 - **P-3a** a score scale drops stated `uniform head scores` (`attend.py:49`). xfail primitives_a. S.
-- **L-2b** witness rows no ATTAINS role names are uncited (flagged), not attained: inner claims passed into an
-  outer one, `solve.minimum`'s M terms, passthroughs without a key (`nondegeneracy.py`). xfail lean. M.
+- **L-2b** resolved (task 92): witness rows cite through the key derivation's own attribution
+  (`attainment.Symbolic`); `test_every_witness_row_reads_an_attains_role` passes.
 
 ## 3. Missed coverage
 - **Q-4 / P-1** SCALE invariance not derived from `rescaling` (`base.py:784`; A6, task 77). xfail primitives_a, _b. S-M.

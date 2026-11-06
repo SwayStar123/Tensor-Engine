@@ -325,20 +325,18 @@ in `tests/test_generality_audit_<area>.py`.
 - **replacement**: record per desideratum whether the final solve differs from the upstream-first one.
 - **files**: `solve.py`, `desiderata.py`.
 ## A2-7
-- **narrow**: `nondegeneracy.py:29-32, 148-155, 232-243` rebuilds row provenance by nine `mock.patch.object`, a
-  `sys._getframe` walk and regexes.
+- **narrow**: row provenance is still recorded by patching: `nondegeneracy.py:215-220` (`rules.forward` / `delta`,
+  `solve._build`, `_LPContext.le`, in one `ExitStack`) and `solver_certificates.py:61-62` (`solve._solve_axis` /
+  `_solve`), plus the row regexes. The attribution (`attainment.Symbolic`) uses hooks: `claims.core.attributing`,
+  `rules.gain_helper` / `constant_read`, `exponents.maxes_reported`.
 - **replacement**: the LP context records (claim, term, channel, stated) per row on emission.
-- **files**: `solve.py` (`_LPContext`, `_Channels.emit`), `nondegeneracy.py`.
+- **files**: `solve.py` (`_LPContext`, `_Channels.emit`), `nondegeneracy.py`, `claims/solver_certificates.py`.
 ## L-2b
-- **narrow**: with L-2's fallback gone, rows whose role no ATTAINS key names are uncited: nondegeneracy cites the inner
-  claim a rule passes into an outer one (contract / mix / route `mul_delta`, `gain_delta` prop_grown, depth_read and a
-  pretrained linear's update claims) where the key derivation attributes the outer claim; norm changes bounded by
-  `solve.minimum`'s M variable; passthrough rows of kinds with no passthrough key.
-- **replacement**: one attribution shared by `rule_keys` and `nondegeneracy._claim_refs`; M rows read through their
-  pieces.
-- **evidence**: `test_every_witness_row_reads_an_attains_role`.
-- **files**: `nondegeneracy.py`, `claims/attainment.py` (and `forward_upper_only`, the solver's reader),
-  `tests/test_claims_positivity.py`.
+- **resolved** (task 92): `attainment.Symbolic` re-runs a rule with every claim output, constant read and helper gain
+  tagged (`claims.core.attributing`, `rules.gain_helper`); a term's tags are its needed factors. `rule_keys`,
+  `nondegeneracy` (rows matched by value at the recorded call) and `solve.forward_attained` use it; readings are
+  alternatives only through a shared claim (`attainment.by_claims`). Uncited rows over `GRAPHS` (48) plus
+  `dropout_attention` and `transformer`: 3202 -> 0.
 ## F-10
 - **narrow**: `h + buffer` (growing table) is accepted (`add_loaded_table`, `sampling_drift`), `h * buffer` is refused
   (`multiply`, ~`:5290`); an assumption call, the refusal is loud.
