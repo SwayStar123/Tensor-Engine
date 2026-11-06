@@ -7,7 +7,7 @@ import torch
 
 from tensor_engine import ADAM, Exposure, Mono, TrainingScale, derive_for, export_rules
 from tensor_engine.frontend import trace
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.roles import parameter_roles
 from tensor_engine.sde import schedule
 from tensor_engine.model_zoo.torch_models import Llama

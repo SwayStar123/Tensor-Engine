@@ -18,7 +18,7 @@ import torch.nn.functional as F
 
 from tensor_engine.claims import AREAS, CLAIMS, FORMAL, act_lower, coefficients
 from tensor_engine.claims import coefficient_certificates as cc
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tests.test_coefficient_certificates import _certified
 from tools.coefficient_certificates import certify, optimizers
 from tools.coefficient_certificates import CERTIFIED, SHIPPED

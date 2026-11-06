@@ -61,7 +61,7 @@ theorem backward_linear_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : o
     ms ≤ K (kk s2 n qg + kk qG Gq qg). -/
 theorem backward_linear_nonaligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear")
     (a : Assumptions) (htr : a.gradientScale = "training") (st : String) (hst : structureOf op a = pure st)
-    (hna : st ≠ "aligned") (hroute : op.routedOutput = none) (rk : Option Exp) (hrank : rankOf op a = pure rk)
+    (hna : st ≠ "aligned") (hroute : op.routedOutput = none) (rk : Option RankSetting) (hrank : rankOf op a = pure rk)
     (gs : List Exp) (hug : updateGains (fans op).2 (fans op).1 st (backwardPositionsOf op) rk = pure gs)
     (xs : List Exp) (g σ gr k : Exp)
     (μ : Option Exp) (s : Effects) (out : List (Option Exp)) (s' : Effects)

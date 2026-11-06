@@ -16,6 +16,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules
+from tensor_engine.validate import off
 from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION
 from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.exponents import ONE
@@ -483,6 +484,11 @@ def test_a_tensor_read_by_every_block_sums_their_gradients():
         assert init.grad[name].get("depth") == Mono.of(depth="-1/2").get("depth"), name
 
 
+# Finite-size allowance (`validate.off`): 2-16 blocks of a decoder, the sum over blocks' subleading terms; and the seeds
+# giving every check k se within it (`validate.off`'s power rule)
+OUTSIDE_SIZES, OUTSIDE_SEEDS = 0.2, 12
+
+
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_measured_gradients_of_a_tensor_read_by_every_block(opt):
     """Measured at init along depth (alpha = 1 decoder): the outside tensors' gradients fall as L^-1/2 (independent
@@ -491,14 +497,13 @@ def test_measured_gradients_of_a_tensor_read_by_every_block(opt):
     checks = {(c.quantity, c.name): c for c in conformance(
         cross_kv_graph(), opt, "depth", ratios=(1, 2, 4, 8),
         base={"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}, base_depth={"dec": 2}, batch=2,
-        seq=8, seeds=3, gradient_scale="init")}
+        seq=8, seeds=OUTSIDE_SEEDS, gradient_scale="init")}
     assert set(checks) == expected_quantities(cross_kv_graph())
     for name in ("W_k", "W_v", "k_norm", "kv_ln"):
         c = checks[("grad", name)]
-        assert c.engine == pytest.approx(-0.5) and abs(c.error) < 0.2, str(c)
-    for name in ("W_k", "W_v"):
-        c = checks[("param", name)]
-        assert abs(c.error) < 0.2, str(c)
+        assert c.engine == pytest.approx(-0.5)
+    outside = [checks[("grad", name)] for name in ("W_k", "W_v", "k_norm", "kv_ln")]
+    assert off(outside + [checks[("param", name)] for name in ("W_k", "W_v")], OUTSIDE_SIZES) == []
 
 
 def test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block():

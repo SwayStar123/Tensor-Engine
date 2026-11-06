@@ -131,7 +131,7 @@ theorem upperSum_linearGrown {gs : List Exp} {k : Exp} {gr : Option Exp} {Gq kk 
     one the prop_grown call routed to it); prop_grown the grown part's on both (`hidG`); frozen parameters (no step)
     outside the shared channel. A use not under a route (`Plain`). -/
 theorem deltaChannels_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
-    (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp) (hrank : rankOf op ctx.assumptions = pure rk)
+    (hst : structureOf op ctx.assumptions = pure st) (rk : Option RankSetting) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (pg k : Exp)
     (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (x σ : Exp) (mu gr dS dL dP dG : Option Exp) (xr : List Exp) (dr1 dr2 dr3 dr4 : List (Option Exp)) (s : Effects)

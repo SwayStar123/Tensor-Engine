@@ -35,6 +35,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Actions.upperSum_sq_aligned", "Rules.Actions.upperSum_sq_sign", "Rules.Actions.upperSum_sq_signGain",
     "Rules.Actions.upperSum_flat", "Rules.Actions.upper_flatEntry", "Rules.Actions.actions_field",
     "Rules.Actions.Witness.actions_of_adam_witness", "Rules.Actions.Witness.actions_of_muon_witness",
+    "Rules.Actions.Witness.actions_of_muon_exact_witness",
     "Rules.Actions.actions_of_adam_cs", "Rules.Actions.actions_of_adam_const", "Rules.Actions.adamCS_self",
     "Rules.Actions.abs_adamDir_le_one_of_eq", "Rules.Actions.sign_gaussian_row_action",
 )
@@ -202,7 +203,8 @@ UPDATE_GAINS_COVER = Claim(
                "and, if P <= Cp is bounded (e.g. one position), the worst-case aligned gain n^2 also has the scale `gs` "
                "(the worst case of `adam_actions` covers the engine's sign gains only then; for growing positions the "
                "engine's gain is smaller and needs `sign_coherent_actions`' hypotheses); (c) 'flat': Gq = n^2 / rk with "
-               "rk = `flatRank` = N^val(min(fan_in, fan_out)) (capped by N^val R for `Orthogonal(rank=R)`) has the scale "
+               "rk = `flatRank` = N^val(min(fan_in, fan_out)) (capped by N^val R for `Orthogonal(rank=R)`; "
+               "N^val r for an exact rank r, `assumptions.ExactRank`) has the scale "
                "`gs` (r >= 0). Also (`upper_flatEntry`, in the Lean file; it additionally needs `SizeLower` on fan-in and fan-out): the flat entry scale (121/100 ηm)^2 rk / (m n) "
                "has the scale mu when 2 val s + val(rank) - val fi - val fo <= 2 val mu, the engine's Orthogonal.entry; the "
                "product Gq qmu = (121/100 ηm)^2 n/m does not depend on the rank (the bound's rank-independence): the rank "
@@ -259,10 +261,11 @@ SIGN_COHERENT_ACTIONS = Claim(
 MUON_ACTIONS = Claim(
     name="muon_actions",
     used_by=("`LinLayer.Claims.actions` for the 'flat' structure (Muon, calculus.Orthogonal; rules.update_gains 'flat', "
-             "including the rank cap `Orthogonal(rank=R)`)"),
+             "including the rank cap `Orthogonal(rank=R)` and the exact rank `assumptions.ExactRank`)"),
     statement=(_LAYER + _STEPS + "Muon: u_s = `Ops.orthogonalise ks eps d_s` of ANY matrices d_s (in the optimizer the Nesterov "
                "combination of the gradient and the momentum), eps >= 0, ks any number of steps. Hypotheses: `LayerCtx`; "
-               "|eta_s| <= ηm; a rank scale rk > 0 (the model's rank r = min(R, fan_in, fan_out); `flatRank`); qmu = "
+               "|eta_s| <= ηm; a rank scale rk > 0 (the model's rank r = min(R, fan_in, fan_out), or an exact rank r; "
+               "`flatRank`); qmu = "
                "(121/100 ηm)^2 rk / (m n) has the scales mu and gr, n^2 / rk the scale of the gains gs. Conclusion: the "
                "`actions` field holds with Gq = n^2 / rk, qmu as above, qG = T^2 qmu, Ka = 1, for ANY input and changes: "
                "||dW||_op <= 121/100 ηm (`muon_operator_norm`) so ms(kf dW u) <= kf^2 (121/100 ηm)^2 (n/m) ms(u) "
@@ -270,7 +273,9 @@ MUON_ACTIONS = Claim(
                "affects only how this product is split into entry scale and gain: the bound's rank-independence (the bound "
                "does not use the step's actual rank; it is an upper bound, attained by a flat spectrum over r directions "
                "for an input in the row space). Non-vacuity: `Rules.Actions.Witness.actions_of_muon_witness` (fan-in = fan-out = "
-               "ceil(N), the engine's flat gains, one real `Ops.orthogonalise` step, flat entry scale mu = width^(-1/2))."),
+               "ceil(N), the engine's flat gains, one real `Ops.orthogonalise` step, flat entry scale mu = width^(-1/2)) and "
+               "`Rules.Actions.Witness.actions_of_muon_exact_witness` (the same step at the exact rank r = positions, "
+               "seq ~ N^(1/2) below the fans, mu = seq^(1/2) width^(-1))."),
     terms=(),
     lean_identity="Rules.Actions.MuonActionsStatement",
 )

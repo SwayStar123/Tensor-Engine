@@ -554,10 +554,10 @@ def test_engine_refuses_issues_and_undetermined_rules(monkeypatch):
     with pytest.raises(RuntimeError, match="engine rules undetermined: .*W_in.eps"):
         hf.derived_rules(derivation, ADAM)
     # hdit_engine goes through the same check (its derivation is replaced: the real one takes minutes)
-    monkeypatch.setattr(hd, "derive", lambda graph: derivation)
+    monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer: derivation)
     with pytest.raises(RuntimeError, match="undetermined"):
         hd.hdit_engine()
-    monkeypatch.setattr(hd, "derive", lambda graph: issues)
+    monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer: issues)
     with pytest.raises(RuntimeError, match="derivation issues"):
         hd.hdit_engine()
 
@@ -577,9 +577,9 @@ def test_experiments_use_only_the_public_api():
 
 def conformance_result(exceeding):
     result = validate.ModuleConformance()
-    result["width_outer"] = [validate.Check("forward", "merge.proj.weight", -0.5, -0.51, math.nan),
-                             validate.Check("delta", "lerp", 0.0, 1.0 if exceeding else 0.1, math.nan),
-                             validate.Check("forward", "time_in.weight", 0.0, 0.0, math.nan)]
+    result["width_outer"] = [validate.Check("forward", "merge.proj.weight", -0.5, -0.51, se=0.01, seeds=3),
+                             validate.Check("delta", "lerp", 0.0, 1.0 if exceeding else 0.1, se=0.01, seeds=3),
+                             validate.Check("forward", "time_in.weight", 0.0, 0.0, se=0.01, seeds=3)]
     result.unobservable = [validate.Unobservable("width_outer", "grad", "cos_shift", "offset", "a sum"),
                            validate.Unobservable("depth_mid", "grad", "cos_shift", "offset", "a sum")]
     return result
@@ -600,8 +600,8 @@ def test_conformance_report_focuses_merge_and_split_lists_unobservables_and_give
     stacks = set(traced.stacks.values())
     assert stacks and set(called["ratios"]) == set(traced.build_axes)
     assert all(min(called["ratios"][axis]) * traced.bases[axis] >= 2 for axis in stacks)    # a stack from 2 blocks
-    assert "width_outer: 3 checks, " + ("1" if exceeding else "0") + " exceed 0.4" in text
-    assert "focus forward merge.proj.weight engine -0.50 measured -0.51 ± nan error -0.01" in text
+    assert "width_outer: 3 checks, " + ("1" if exceeding else "0") + " off by more than 0.4 + k se" in text
+    assert "focus forward merge.proj.weight engine -0.50 measured -0.51 se 0.010 error -0.01" in text
     assert "focus delta   lerp" in text and "time_in.weight" not in text
     assert "unobservable, not checked (1): grad cos_shift" in text
     assert f"conformance at ratios {called['ratios']}: {'FAIL' if exceeding else 'PASS'}" in text

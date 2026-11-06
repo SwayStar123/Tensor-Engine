@@ -75,7 +75,7 @@ def test_a_fixed_fan_out_head_under_adam_has_the_sign_law_and_propagation_split_
     assert sign.min_ratio(0.5) == 0.0
     assert {key: set(found) for key, found in d.crossovers.items()} == {
         ("delta", "W1"): {first}, ("delta", "head"): {sign, split, first}}
-    assert d.crossovers_along("width") == d.crossovers and d.crossovers_along("depth") == {}
+    assert d.crossovers_along("width", step=1) == d.crossovers and d.crossovers_along("depth", step=1) == {}
 
 
 def test_the_closure_over_includes_a_dominated_input():
@@ -174,9 +174,10 @@ def test_a_crossover_reaches_only_the_rows_it_moves():
     rows whose slope a probe of the claim moves: the final norm's change reads the stream but is invariant to its
     scale, and W1's crossover does not reach the head's init scale."""
     d = derive_for(moe_block(), ADAM, Assumptions(gradient_scale="init"))
-    assert d.crossovers_along("experts")["delta", "ln_f"] and ("delta", "ln_f") not in d.crossover_reach("experts")
+    assert d.crossovers_along("experts", step=1)["delta", "ln_f"]
+    assert ("delta", "ln_f") not in d.crossover_reach("experts")
     reached = {key for key in d.crossover_reach("width")}
-    assert reached <= set(d.crossovers_along("width")) and reached != set(d.crossovers_along("width"))
+    assert reached <= set(d.crossovers_along("width", step=1)) and reached != set(d.crossovers_along("width", step=1))
 
 
 def test_the_head_under_adam_is_lowered_by_its_own_and_w1s_crossovers():

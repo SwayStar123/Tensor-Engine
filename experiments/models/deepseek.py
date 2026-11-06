@@ -138,7 +138,7 @@ class GroupedOutput(nn.Module):
     def __init__(self, heads: int, d: int, dims: Dims):
         super().__init__()
         self.groups, per = dims.groups, heads * dims.head_dim // dims.groups
-        rank = max(d // 4, 8)
+        rank = d // 4                       # a power law in width (a clamp would be refused by the trace's third build)
         self.wo_a = nn.Parameter(torch.randn(self.groups, rank, per) / per ** 0.5)
         self.wo_b = nn.Linear(self.groups * rank, d, bias=False)
 

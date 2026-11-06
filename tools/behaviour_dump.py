@@ -100,7 +100,7 @@ def derivation() -> str:
                   "sh": Kronecker(0.25, 0.25), "sh2": Kronecker(0.5, 0.5), "shfull": Kronecker(0.25, 0.25, rank="full"),
                   "sh1": Kronecker(0.25, 0.25, rank="one"),
                   "shblock": Kronecker(0.25, 0.25, block=(Mono.of(block=1), Mono.of(block=1))),
-                  "soap": Rotated(True, True), "soapL": Rotated(True, False),
+                  "soap": Rotated(True, True), "soapL": Rotated(True, False, rank="one"),
                   "soapfull": Rotated(True, True, rank="full"), "soap1": Rotated(True, True, rank="one"),
                   "soapspread": Rotated(True, True, rank="one", spread=(rules.frac("3/4"), 0)),
                   "graft": Grafted(Elementwise(), Elementwise())}
@@ -118,7 +118,54 @@ def derivation() -> str:
     for how in ("aligned", "independent", "sign", "flat"):
         buf.append(f"update_gains {how}: {rules.update_gains(n, n * 2, how, P)}")
     buf.append(f"init_gain: {rules.init_gain(n)}")
+    buf += _rank_auto_lines()
     return "\n".join(buf) + "\n"
+
+
+def _rank_graph(inputs: str, base_uses: int, uses):
+    """input (dense 8, or a one-hot vocab of 16 / 256) -> W_in -> W (64 x 64, width) -> head (8), every use counted
+    ``base_uses`` at the base, growing like ``uses``."""
+    from tensor_engine import Graph
+    g = Graph(uses=uses)
+    d = g.dim("d", width=1, base_size=64)
+    if inputs == "dense":
+        x = g.input("x", g.dim("in", base_size=8), encoding="dense")
+    else:
+        x = g.input("tokens", g.dim("vocab", base_size=int(inputs.removeprefix("vocab"))))
+    h = g.act(g.linear(x, d, "W_in", base_uses=base_uses), "tanh", name="h0")
+    h = g.act(g.linear(h, d, "W", base_uses=base_uses), "tanh", name="h1")
+    g.loss(g.linear(h, g.dim("out", base_size=8), "head", base_uses=base_uses))
+    return g
+
+
+def _rank_auto_lines() -> list[str]:
+    """rank="auto" (`calculus.read_rank`) at declared base counts: each matrix's reading, the derivation's update ranks
+    and rank crossovers, and the lr / eps they give, for Muon (determined lag lift) and Shampoo (undetermined)."""
+    from tensor_engine import Mono, derive_for, format_table, parameterize
+    from tensor_engine.calculus import RANK_READING, Chain, Kronecker, Orthogonal
+    from tensor_engine.param_geometry import param_geometry
+    batch, seq = Mono.of(batch=1), Mono.of(seq=1)
+    cases = {"dense R=16 (batch)": ("dense", 16, batch), "dense R=256 (batch)": ("dense", 256, batch),
+             "dense R=8 (seq)": ("dense", 8, seq), "vocab16 R=1024 (batch)": ("vocab16", 1024, batch),
+             "vocab256 R=1024 (batch)": ("vocab256", 1024, batch)}
+    out = []
+    for label, case in cases.items():
+        for oname, opt in (("muon", Chain(Orthogonal(rank="auto"))), ("shampoo", Chain(Kronecker(rank="auto")))):
+            graph = _rank_graph(*case)
+            geometry = param_geometry(graph)
+            out.append(f"=== rank auto {label} / {oname}")
+            d = derive_for(graph, opt)
+            for name, p in graph.params.items():
+                if (reading := opt.rank_reading(p, geometry[name])) is not None:
+                    out.append(f"  read {name}: rank={reading.rank} base={reading.base} term={reading.chosen.input} "
+                               f"derived={Mono.from_dict(dict(reading.derived))} mu={d.params[name].mu} "
+                               f"stated={[s.name for s in reading.stated]}")
+            out.append(f"  update_ranks={[(name, str(r)) for name, r in d.assumptions.update_ranks]}")
+            # each at its own use's change row (`Derivation.crossovers` also carries it at the rows resting on it)
+            out += [f"  crossover {c}" for (_, tensor), found in d.crossovers.items() for c in found
+                    if c.claim == RANK_READING.name and c.tensor == tensor]
+            out.append(format_table(parameterize(d, opt)))
+    return out
 
 
 # ======================================================================================================
@@ -203,7 +250,7 @@ def _write_frozen_rules(frozen) -> None:
 def freeze_rules() -> None:
     """Derive and render the rules of every execution case and write them to `FROZEN_RULES`."""
     from tensor_engine import derive_for, parameterize
-    from tensor_engine.parameterize import UnitInit
+    from tensor_engine.parameterization import UnitInit
     frozen = {}
     for case, (make, _, _) in _model_cases().items():
         for oname, opt in _optimizers().items():
@@ -232,7 +279,7 @@ def format_frozen_rules() -> None:
 
 
 def _load_frozen():
-    from tensor_engine.parameterize import Rule
+    from tensor_engine.parameterization import Rule
     from tensor_engine.roles import ParamRole
     raw = json.loads(FROZEN_RULES.read_text(encoding="utf-8"))
     out = {}
@@ -513,8 +560,7 @@ def optimizer_section() -> list[str]:
     for dname, transform in directions.items():
         for sname, scfg in spheres.items():
             run(f"engine {dname} {sname}", {"transform": transform, **scfg})
-    run("engine adam free betas/momentum/eps", {"transform": transforms["adam"], **spheres["free"]},
-        betas=(0.8, 0.9), eps=1e-6)
+    run("engine adam free betas", {"transform": transforms["adam"], **spheres["free"]}, betas=(0.8, 0.9))
     run("engine muon free momentum", {"transform": transforms["muon"], **spheres["free"]}, momentum=0.5)
 
     # every kind with default and non-default transform settings on free groups (the matrices the transform, the

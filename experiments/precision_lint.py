@@ -44,7 +44,7 @@ from tensor_engine import ADAM, SGD, Precision, derive_for, lint, parameterize
 from tensor_engine.findings import nearest_params
 from tensor_engine.formats import BF16, E4M3, FP16
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
-from tensor_engine.parameterize import MultiplierFree, UnitInit
+from tensor_engine.parameterization import MultiplierFree, UnitInit
 from tensor_engine.precision.lint import MAX_AXIS_BINADES
 from tensor_engine.precision.range import ZERO_INIT, Kind, Regime, stored_tensors
 from tensor_engine.precision.stagnation import ratio, unchanged_fraction

@@ -1,4 +1,4 @@
-"""PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
+"""PyTorch frontend: ordinary nn.Modules traced at three widths and turned into engine graphs."""
 import copy
 import math
 import re
@@ -11,7 +11,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
+from tensor_engine import ADAM, MUON, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
+from tensor_engine.assumptions import ExactRank
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
@@ -28,6 +29,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.graph import Count
 from tensor_engine.torch_ops import Context
+from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import read_fans
 from tests.cached import copied
@@ -106,6 +108,40 @@ def test_unbind_last_feature_axis_executes_exactly(dim):
             return x.unbind(dim)[0]
 
     trace(LastAxis, lambda _: (torch.randn(2, 4, 3),), (8, 16), {"x": "BTF"})
+
+
+class _SplitHeads(nn.Module):
+    def __init__(self, width, pieces=2, operation="chunk"):
+        super().__init__()
+        self.pieces, self.operation = pieces, operation
+        self.fused = nn.Linear(width, pieces * width)
+        self.heads = nn.ModuleList(nn.Linear(width, width) for _ in range(pieces))
+
+    def forward(self, x):
+        y = self.fused(x)
+        if self.operation == "chunk":
+            parts = y.chunk(self.pieces, -1)
+        elif self.operation == "split":
+            parts = y.split(y.shape[-1] // self.pieces, -1)
+        else:
+            parts = y.view(y.shape[0], self.pieces, -1).unbind(1)
+        return sum(head(part) for head, part in zip(self.heads, parts))
+
+
+def _split_rules(pieces, operation, batch):
+    traced = trace(lambda width: _SplitHeads(width, pieces, operation),
+                   lambda m: (torch.randn(batch, m.fused.in_features),), (8, 16), {"x": "BF"})
+    return format_table(parameterize(derive_for(traced.graph, ADAM), ADAM))
+
+
+@pytest.mark.parametrize("operation", ["chunk", "split", "unbind"])
+@pytest.mark.parametrize("pieces", [2, 3, 4])
+def test_split_of_a_batch_feature_input_traces_at_coincident_batch_sizes(operation, pieces):
+    """The slice reads the layout's feature axes, never a size match: the batch equals the base width, the piece
+    count or the piece size without changing the graph check or the derived rules."""
+    expected = _split_rules(pieces, operation, 13)
+    for batch in (pieces, 8, 16, 8 * pieces, 8 // pieces if 8 % pieces == 0 else 5):
+        assert _split_rules(pieces, operation, batch) == expected
 
 
 @pytest.mark.parametrize("operation", ["unbind", "split", "chunk", "tensor_split", "feature"])
@@ -211,7 +247,7 @@ def test_tuple_slice_varying_arguments_are_rejected(operation, vary):
 
         def forward(self, x):
             dim = (2 if self.width == 8 else 3) if vary == "dimension" else -1
-            index = self.width // 8 - 1 if vary == "selector" else 0
+            index = int(self.width > 8) if vary == "selector" else 0
             if operation == "split":
                 pieces = x.split(self.width // 2, dim)
             elif operation == "chunk":
@@ -307,7 +343,7 @@ def test_runtime_id_comparison_is_rejected():
         def forward(self, ids):
             return self.embed(ids) * (ids <= 2).unsqueeze(-1)
 
-    examples = iter((torch.zeros(2, 4, dtype=torch.long), torch.full((2, 4), 3, dtype=torch.long)))
+    examples = iter((torch.zeros(2, 4, dtype=torch.long), *(torch.full((2, 4), 3, dtype=torch.long),) * 2))
     with pytest.raises(FrontendError, match=r"unsupported op.*le"):
         trace(RuntimeMask, lambda _: (next(examples),), (8, 16), {"ids": "BT"})
 
@@ -518,8 +554,8 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
 
     traced = trace(RepeatedPositions, example, (4, 8), {"x": "BTF"}, probe_loss=loss)
     op = next(op for op in traced.graph.ops if op.kind == "linear")
-    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0))
-    assert op.attrs["probed_effective_positions"].joint[1] == pytest.approx((4.0, 8.0))
+    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0, 1.0))
+    assert op.attrs["probed_effective_positions"].joint[1] == pytest.approx((4.0, 8.0, 16.0))
     assert op.attrs["positions"] == Mono()
     assert "action_positions" not in op.attrs
     assert "backward_action_positions" not in op.attrs
@@ -533,7 +569,10 @@ def test_probe_reports_effective_positions_without_fitting_an_exponent():
     assert before.lr == Mono.of(width=-1)
 
 
-def test_frontend_sets_hard_parameter_uses_from_batch_and_positions():
+# rank "auto" reads the traced base counts (`calculus.read_rank`): batch x seq = 2 x 3 at the base below a base width
+# of 8 reads the use count (exactly), above one of 4 reads "full"
+@pytest.mark.parametrize(("widths", "rank"), [((8, 16), ExactRank(Mono.of(batch=1, seq=1))), ((4, 8), "full")])
+def test_frontend_sets_hard_parameter_uses_from_batch_and_positions(widths, rank):
     class Projection(nn.Module):
         def __init__(self, width, batch, seq):
             super().__init__()
@@ -545,12 +584,12 @@ def test_frontend_sets_hard_parameter_uses_from_batch_and_positions():
             return self.proj(x)
 
     traced = trace(Projection, lambda m: (torch.ones(m.batch, m.seq, m.proj.in_features),), widths=None,
-                   axes={"width": (4, 8), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"})
+                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": "BTF"})
     op = next(op for op in traced.graph.ops if op.kind == "linear")
     assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
     assert op.attrs["positions"] == Mono()
     geometry = param_geometry(traced.graph)["proj.weight"]
-    assert Orthogonal(rank="auto").resolved(geometry).rank == Mono.of(batch=1, seq=1)
+    assert geometry.base_uses == 2 * 3 and Orthogonal(rank="auto").resolved(geometry).rank == rank
 
 
 def test_partial_feature_parameters_count_each_broadcast_feature_axis():
@@ -577,8 +616,10 @@ def test_partial_feature_parameters_count_each_broadcast_feature_axis():
         assert param_geometry(traced.graph)[name].uses == expected
 
 
+# 2 x 3 uses at the base: above a base width 4 reads "full", below one of 8 the use count
+@pytest.mark.parametrize(("widths", "rank"), [((4, 8), "full"), ((8, 16), ExactRank(Mono.of(batch=1, seq=1)))])
 @pytest.mark.parametrize("batched", [False, True])
-def test_grouped_linear_hard_uses_follow_batch_and_positions(batched):
+def test_grouped_linear_hard_uses_follow_batch_and_positions(batched, widths, rank):
     class Projection(nn.Module):
         def __init__(self, width, groups, batch, seq):
             super().__init__()
@@ -595,14 +636,14 @@ def test_grouped_linear_hard_uses_follow_batch_and_positions(batched):
 
     layout = "BTFF" if batched else "BTF"
     traced = trace(Projection, example, widths=None,
-                   axes={"width": (4, 8), "groups": (2, 6), "batch": (2, 4), "seq": (3, 12)},
+                   axes={"width": widths, "groups": (2, 6), "batch": (2, 4), "seq": (3, 12)},
                    layouts={"x": layout})
     op = next(op for op in traced.graph.ops if op.kind == "grouped")
     expected = Mono.of(batch=1, seq=1)
     assert op.attrs["uses"] == expected
     geometry = param_geometry(traced.graph)["weight"]
     assert geometry.uses == expected
-    assert Orthogonal(rank="auto").resolved(geometry).rank == expected
+    assert geometry.base_uses == 2 * 3 and Orthogonal(rank="auto").resolved(geometry).rank == rank
 
 
 def test_traced_elementwise_parameter_owners_record_hard_uses():
@@ -654,7 +695,7 @@ def test_probe_handles_a_biased_linear_executed_output():
     traced = trace(Biased, lambda m: (torch.ones(2, 3, m.proj.in_features),), (4, 8), {"x": "BTF"},
                    probe_loss=lambda y: y.sum())
     op = next(op for op in traced.graph.ops if op.kind == "linear")
-    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0))
+    assert op.attrs["probed_effective_positions"].joint[0] == pytest.approx((1.0, 1.0, 1.0))
 
 
 def test_probe_accepts_finite_non_power_law_diagnostics():
@@ -691,12 +732,12 @@ def test_probe_sums_shared_parameter_uses_before_measuring(sign):
     if sign < 0:
         assert all(math.isinf(value) for action in report.joint for value in action)
         assert all(value < 0 for value in report.cross_use_gradient_energy)
-        assert report.gradient_coherence == pytest.approx((0.0, 0.0))
+        assert report.gradient_coherence == pytest.approx((0.0, 0.0, 0.0))
     else:
         assert all(math.isfinite(value) for action in report.joint for value in action)
         assert all(value > 0 for value in report.cross_use_gradient_energy)
-        assert report.gradient_coherence == pytest.approx((12.0, 12.0))
-    assert report.diagonal_gradient_energy == pytest.approx((192.0, 768.0))
+        assert report.gradient_coherence == pytest.approx((12.0, 12.0, 12.0))
+    assert report.diagonal_gradient_energy == pytest.approx((192.0, 768.0, 3072.0))
 
 
 @pytest.mark.parametrize("case, expected", [("orthogonal", 1.0), ("coherent", 2.0), ("cancelling", 0.0)])
@@ -722,7 +763,7 @@ def test_probe_reports_hand_computed_shared_gradient_coherence(case, expected):
     traced = trace(Shared, example, (4, 8), {"first": "BTF", "second": "BTF"},
                    probe_loss=lambda output: output.sum())
     report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    assert report.gradient_coherence == pytest.approx((expected, expected))
+    assert report.gradient_coherence == pytest.approx((expected, expected, expected))
     expected_energy = tuple(expected * value for value in report.diagonal_gradient_energy)
     assert report.joint_gradient_energy == pytest.approx(expected_energy)
 
@@ -743,7 +784,7 @@ def test_probe_lookup_options_match_autograd(dtype, options, expected):
     traced = trace(Lookup, lambda _model: (ids,), (4, 8), {"ids": "BT"},
                    probe_loss=lambda output: output.sum())
     report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
-    assert report.gradient_coherence == pytest.approx((expected, expected))
+    assert report.gradient_coherence == pytest.approx((expected, expected, expected))
 
 
 def test_probe_combines_tied_embedding_and_linear_head():
@@ -783,15 +824,15 @@ def test_probe_preserves_exact_tied_lookup_read_cancellation():
                    probe_loss=lambda output: output[1].sum() - 2 * vocab * output[0].sum())
     report = next(op for op in traced.graph.ops if op.kind == "linear").attrs["probed_effective_positions"]
     measured_uses = [value for use in report.uses for state in use for value in state]
-    assert measured_uses == pytest.approx([vocab, 1.0, vocab, 1.0, 1.0, 1.0, 1.0, 1.0])
+    assert measured_uses == pytest.approx([vocab, 1.0, vocab, 1.0, vocab, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
     assert all(math.isinf(value) for action in report.joint for value in action)
-    assert report.joint_gradient_energy == pytest.approx((0.0, 0.0))
+    assert report.joint_gradient_energy == pytest.approx((0.0, 0.0, 0.0))
     measured_energies = [value for state in report.use_gradient_energies for value in state]
     assert measured_energies == pytest.approx(
-        [vocab ** 3 * 4, vocab ** 3 * 4, vocab ** 3 * 8, vocab ** 3 * 8]
+        [vocab ** 3 * 4, vocab ** 3 * 4, vocab ** 3 * 8, vocab ** 3 * 8, vocab ** 3 * 16, vocab ** 3 * 16]
     )
     assert report.cross_use_gradient_energy == pytest.approx(
-        (-2 * vocab ** 3 * 4, -2 * vocab ** 3 * 8)
+        (-2 * vocab ** 3 * 4, -2 * vocab ** 3 * 8, -2 * vocab ** 3 * 16)
     )
 
 
@@ -812,7 +853,7 @@ def test_probe_combines_a_reused_block_parameter():
         return (torch.arange(1, 2 * 2 * width + 1, dtype=torch.float32).reshape(2, 2, width) / width,)
 
     expected = []
-    for width in (2, 3):
+    for width in (2, 3, 4):     # the traced pair and its third build (`frontend._third_value`)
         model = SharedBlock(width)
         x = example(model)[0]
         first = model.block(x)
@@ -995,8 +1036,11 @@ def test_functional_layer_norm_and_position_selection_execute_exactly(selection)
     assert not derive(traced.graph).issues
 
 
+# the packed q, k, v projection's three uses of 2 x 3 at the base: above a base width 8 reads "full", below one of
+# 32 the use count; the output projection's one use count is below both
+@pytest.mark.parametrize(("widths", "packed"), [((8, 16), "full"), ((32, 64), ExactRank(Mono.of(batch=1, seq=1)))])
 @pytest.mark.parametrize("batch_first", [False, True])
-def test_multihead_attention_need_weights_false(batch_first):
+def test_multihead_attention_need_weights_false(batch_first, widths, packed):
     class Attention(nn.Module):
         def __init__(self, width, batch, seq):
             super().__init__()
@@ -1015,16 +1059,18 @@ def test_multihead_attention_need_weights_false(batch_first):
 
     layout = "BTF" if batch_first else "TBF"
     traced = trace(Attention, example, widths=None,
-                   axes={"width": (8, 16), "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout})
+                   axes={"width": widths, "batch": (2, 4), "seq": (3, 12)}, layouts={"x": layout})
     assert not derive(traced.graph).issues
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert [op.kind for op in attention_ops] == ["contract", "softmax", "attend"]
     assert all("position_count" not in op.attrs for op in attention_ops)
-    for name in ("attn.in_proj_weight", "attn.out_proj.weight"):
+    for name, uses, rank in (("attn.in_proj_weight", 3 * 2 * 3, packed),
+                             ("attn.out_proj.weight", 2 * 3, ExactRank(Mono.of(batch=1, seq=1)))):
         op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == name)
         assert op.attrs["uses"] == Mono.of(batch=1, seq=1)
         assert op.attrs["positions"] == Mono()
-        assert Orthogonal(rank="auto").resolved(param_geometry(traced.graph)[name]).rank == Mono.of(batch=1, seq=1)
+        geometry = param_geometry(traced.graph)[name]
+        assert geometry.base_uses == uses and Orthogonal(rank="auto").resolved(geometry).rank == rank
 
 
 @pytest.mark.parametrize("batch_first", [False, True])
@@ -1336,7 +1382,7 @@ class ParameterMath(nn.Module):
 
 def rules_for(build, example, layouts, free=None, check=True):
     t = trace(build, example, (32, 64), layouts, free, check=check)
-    d = derive(t.graph)
+    d = derive(t.graph, optimizer=ADAM)
     return t, d, parameterize(d, ADAM)
 
 
@@ -1769,7 +1815,7 @@ def test_parameter_only_math_is_explicit():
     traced = trace(lambda width: ParameterMath(width, "sqrt"), example, (16, 32), {"x": "BF"})
     assert "a" in traced.graph.params
     squared = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"})
-    assert "a" in squared.constant_parameter_maps
+    assert "a" in squared.graph.fixed_inits
     with pytest.raises(FrontendError, match=r"parameters \['a', 'b'\]"):
         trace(lambda width: ParameterMath(width, "sum"), example, (16, 32), {"x": "BF"})
 
@@ -2006,13 +2052,15 @@ def test_parameter_operations_are_classified_structurally(operation):
                    lambda m: (torch.randn(2, m.weight.shape[1]),),
                    (16, 32), {"x": "BF"})
     if operation in {"neg", "mul", "abs", "exp", "sigmoid", "softplus"}:
-        assert traced.constant_parameter_maps == {"weight"}
+        assert traced.graph.fixed_inits == {"weight"}
+        scales = derive_for(traced.graph, ADAM).params["weight"]
+        assert scales.sigma == Mono() and scales.mu.le(Mono())      # init pinned, step capped
         rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
         rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
         with pytest.raises(ValueError, match="value-changing map.*unit multiplier"):
             traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64})
     else:
-        assert not traced.constant_parameter_maps
+        assert not traced.graph.fixed_inits
 
 
 def test_indexed_parameter_row_executes_exactly():
@@ -2582,7 +2630,7 @@ def test_parameter_selector_must_scale_structurally():
         def __init__(self, width):
             super().__init__()
             self.weight = nn.Parameter(torch.randn(width, width))
-            self.stop = width // (2 if width == 16 else 4)
+            self.stop = 8        # a fixed slice of a growing parameter
 
         def forward(self, x):
             return F.linear(x, self.weight[:, :self.stop])
@@ -2596,7 +2644,7 @@ def test_parameter_selector_must_scale_structurally():
 def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous):
     traced = trace(lambda width: ParameterOperation(width, operation, noncontiguous=noncontiguous),
                    lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
-    assert traced.constant_parameter_maps == {"weight"}
+    assert traced.graph.fixed_inits == {"weight"}
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
@@ -2604,7 +2652,7 @@ def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous
 def test_low_precision_regular_parameter_maps_are_probed_robustly(dtype, operation):
     traced = trace(lambda width: ParameterOperation(width, operation, dtype=dtype),
                    lambda m: (torch.ones(2, m.weight.shape[1], dtype=dtype),), (16, 32), {"x": "BF"})
-    assert traced.constant_parameter_maps == {"weight"}
+    assert traced.graph.fixed_inits == {"weight"}
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float64])
@@ -2617,7 +2665,7 @@ def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
         return model
 
     traced = trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
-    assert not traced.constant_parameter_maps
+    assert not traced.graph.fixed_inits
     assert set(traced.graph.params) == {"weight"}
 
 
@@ -2684,8 +2732,8 @@ def test_cast_probing_preserves_buffers_and_recorded_values(dtype, monkeypatch):
     # The buffer copy is a trace-probing fixture; the IR intentionally models the parameter use, not mutation.
     traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"},
                    check=False)  # GraphModel does not execute stateful buffer mutation.
-    assert not traced.constant_parameter_maps
-    assert len(records) == 4          # two builds, each recorded at its dtype and in float64 (`_exact_record`)
+    assert not traced.graph.fixed_inits
+    assert len(records) == 6          # three builds, each recorded at its dtype and in float64 (`_exact_record`)
     for model, before in models:
         assert torch.equal(model.buf, before)
     for values, snapshots in records:
@@ -2914,7 +2962,7 @@ def test_step_constants_refuse_an_input_with_several_position_axes(width):
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
     with pytest.raises(NotImplementedError,
                        match=rf"x: an input with several position axes \(extents \[4, {width}\]\)"):
-        step_constants(model, ADAM, batch=2, seq_len=4)
+        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
 def test_step_constant_input_positions_follow_the_ratios():
@@ -3998,7 +4046,8 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
     width = lambda model: model.q_proj.in_features if frontend == "sdpa" else model.attn.embed_dim  # noqa: E731
     example = lambda model: (torch.randn(2, model.query, width(model)),  # noqa: E731
                              torch.randn(2, model.key, width(model)))
-    axes = {"width": (8, 16), "query": (6, 12), "key": (16, 32)}    # every build (one-axis probes too) has queries <= keys
+    # every build (third builds too) has queries <= keys and a window below the queries
+    axes = {"width": (8, 16), "query": (12, 24), "key": (48, 96)}
     if visibility == "causal":                      # causal rows need queries <= keys under one scaling law
         axes = {"width": (8, 16), "length": (3, 6)}
         build = lambda width, length: model_type(width, length, 2 * length, 2)  # noqa: E731
@@ -4077,7 +4126,7 @@ def test_traced_attention_records_the_queries_that_see_each_key(route, growing_w
     """contract / softmax / attend (and a window's keymask) record the queries that see a key: the scaling of the
     executed visibility's largest column count, read here independently from each build's mask; it differs from the
     keys a query sees (cross-attention over a longer memory; a window shows a key to at most w queries)."""
-    axes = {"width": (8, 16), "query": (6, 12), "key": (16, 32), **({"window": (2, 4)} if growing_window else {})}
+    axes = {"width": (8, 16), "query": (12, 24), "key": (48, 96), **({"window": (2, 4)} if growing_window else {})}
     base = {axis: sizes[0] for axis, sizes in axes.items()}
 
     def largest_column(axis=None):
@@ -4498,7 +4547,7 @@ def test_rectangular_causal_attention_has_first_step_constants(queries, keys):
     from tensor_engine.primitives.softmax import SCORE_ROWS
     from tensor_engine.step_constants import step_constants
 
-    result = step_constants(_projected_causal_model(queries, keys), ADAM, batch=2, seq_len=queries)
+    result = step_constants(_projected_causal_model(queries, keys), ADAM, batch=2, seq_len=queries, betas=DEFAULT_BETAS)
     assert SCORE_ROWS in result.stated
     unseen = np.arange(keys) >= queries
     for name, extent in (("q.weight", queries), ("k.weight", keys), ("v.weight", keys)):
@@ -4553,7 +4602,7 @@ def test_window_attention_rejects_an_empty_late_query_row():
 
 def test_window_attention_rejects_a_fixed_key_extent_under_growing_queries():
     with pytest.raises(FrontendError, match="sliding-window mask over a fixed key extent"):
-        _window_trace(lambda width, length: WindowRoute(width, 3 * length, 6), {"length": (1, 2)})
+        _window_trace(lambda width, length: WindowRoute(width, 3 * length, 12), {"length": (1, 2)})
 
 
 def test_window_cross_attention_prediction_is_driven_by_the_keymask_count():
@@ -4584,7 +4633,7 @@ def test_window_attention_has_first_step_constants():
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(base, traced.ratios({"width": 8, "length": 1}), {}))
-    result = step_constants(model, ADAM, batch=2, seq_len=3)
+    result = step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
     assert SCORE_ROWS in result.stated
     delta = result.params[("proj.weight", 0)].law.delta
     within = delta.uses.within
@@ -5276,12 +5325,15 @@ def test_frozen_zero_functional_linear_bias_does_not_detach_weight():
     trace(Linear, lambda _m: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"})
 
 
+# 2 x 3 + 2 x 3 uses at the base: above a vocab 7 and base width 4 reads "full", below a vocab 32 and base width 16
+# the use count
+@pytest.mark.parametrize(("vocab", "widths", "rank"), [(7, (4, 8), "full"), (32, (16, 32), ExactRank(Mono.of(t=1)))])
 @pytest.mark.parametrize("embedding_first", [False, True])
-def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embedding_first):
+def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embedding_first, vocab, widths, rank):
     class Tied(nn.Module):
         def __init__(self, width, seq, tokens):
             super().__init__()
-            self.weight = nn.Parameter(torch.randn(7, width))
+            self.weight = nn.Parameter(torch.randn(vocab, width))
             self.seq = seq
             self.tokens = tokens
 
@@ -5295,8 +5347,8 @@ def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embe
             return logits, embedded
 
     example = lambda m: (torch.randn(2, m.seq, m.weight.shape[1]),  # noqa: E731
-                         torch.randint(0, 7, (2, m.tokens)))
-    traced = trace(Tied, example, widths=None, axes={"width": (4, 8), "seq": (3, 6), "tokens": (3, 12)},
+                         torch.randint(0, vocab, (2, m.tokens)))
+    traced = trace(Tied, example, widths=None, axes={"width": widths, "seq": (3, 6), "tokens": (3, 12)},
                    layouts={"x": "BTF", "tokens": "BT"})
     ops = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
     linear = next(op for op in ops if "embedding" not in op.attrs)
@@ -5305,7 +5357,8 @@ def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embe
     assert embedding.attrs["uses"] == Mono.of(tokens=1)
     assert linear.attrs["positions"] == embedding.attrs["positions"] == Mono()
     projected = param_geometry(traced.graph.along({"seq": 1, "tokens": 1}))["weight"]
-    assert Orthogonal(rank="auto").resolved(projected).rank == Mono.of(t=1)
+    assert projected.uses == Mono.of(t=1)
+    assert projected.base_uses == 12 and Orthogonal(rank="auto").resolved(projected).rank == rank
 
 
 @pytest.mark.parametrize("groups", [1, 2])
@@ -5407,8 +5460,12 @@ def test_tensor_unfold_rejects_feature_axis_without_scaling_rule():
         trace(Windows, lambda _model: (torch.randn(2, 7, 3),), (4, 8), {"x": "BTF"}, check=True)
 
 
+# 2 x 2 x 3 output positions at the base: above a base width 4 the growing fan-out (below the fixed read fan-in
+# (4 / groups) x 3 x 3) is the rank exactly, below one of 32 and the read fan-in the use count
+@pytest.mark.parametrize(("widths", "rank"), [((4, 8), ExactRank(Mono.of(width=1))),
+                                              ((32, 64), ExactRank(Mono.of(batch=1, spatial_a=1, spatial_b=1)))])
 @pytest.mark.parametrize("groups", [1, 2])
-def test_conv2d_hard_uses_follow_strided_output_positions(groups):
+def test_conv2d_hard_uses_follow_strided_output_positions(groups, widths, rank):
     class Convolution(nn.Module):
         def __init__(self, width, batch, spatial_a, spatial_b):
             super().__init__()
@@ -5422,13 +5479,13 @@ def test_conv2d_hard_uses_follow_strided_output_positions(groups):
 
     example = lambda m: (torch.randn(m.batch, 4, 2 * m.spatial_a + 1, 2 * m.spatial_b + 1),)  # noqa: E731
     traced = trace(Convolution, example, widths=None,
-                   axes={"width": (4, 8), "batch": (2, 4), "spatial_a": (2, 4), "spatial_b": (3, 9)},
+                   axes={"width": widths, "batch": (2, 4), "spatial_a": (2, 4), "spatial_b": (3, 9)},
                    layouts={"x": "BCHW"})
     op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "conv.weight")
     assert op.attrs["uses"] == Mono.of(batch=1, spatial_a=1, spatial_b=1)
     assert op.attrs["positions"] == Mono()
-    assert Orthogonal(rank="auto").resolved(param_geometry(traced.graph)["conv.weight"]).rank == \
-        Mono.of(batch=1, spatial_a=1, spatial_b=1)
+    geometry = param_geometry(traced.graph)["conv.weight"]
+    assert geometry.base_uses == 12 and Orthogonal(rank="auto").resolved(geometry).rank == rank
 
 
 @pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
@@ -6739,7 +6796,7 @@ def test_concat_dimension_must_match_exactly_across_builds(check):
             return torch.cat((left, right), dim=self.axis)
 
     example = lambda _: (torch.randn(2, 2, 3), torch.randn(2, 2, 3))  # noqa: E731
-    with pytest.raises(FrontendError, match=r"cat: concatenation dimension differs between builds: \(0, 1\)"):
+    with pytest.raises(FrontendError, match=r"cat: concatenation dimension differs between builds: \(0, 1, 1\)"):
         trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=check)
 
 
@@ -8564,14 +8621,14 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
     assert predicted["attn_attended"][0][0] == pytest.approx(
         attend_out(3, 6, predicted["attn_scores"][0][0], value_rms, value_rho, Visibility("none"))[0])
     with _rejects_random_appended_keys():
-        step_constants(model, ADAM, batch=2, seq_len=3)
+        step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
     traced.graph.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
         model.predicted_rms(3)
     traced, model = model_of(False, 3, 3)
-    assert step_constants(model, ADAM, batch=2, seq_len=3).params
+    assert step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params
     traced, model = model_of(False, 3, 5)
-    assert step_constants(model, ADAM, batch=2, seq_len=3).params[("attn.k_proj_weight", 0)].law.delta.positions == 5
+    assert step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS).params[("attn.k_proj_weight", 0)].law.delta.positions == 5
 
 
 def _rejects_random_appended_keys():
@@ -8614,9 +8671,9 @@ def test_multihead_attention_appended_zero_keys_have_first_step_constants(option
                        Shape(base, traced.ratios({"width": 8}), {}))
     if option == "bias_k":
         with _rejects_random_appended_keys():
-            step_constants(model, ADAM, batch=2, seq_len=4)
+            step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
         return
-    result = step_constants(model, ADAM, batch=2, seq_len=4)
+    result = step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     if zero_readout:            # nothing reaches the attention: only the readout steps
         assert {name for name, _ in result.params} == {"head.weight", "head.bias"}
         return
@@ -8712,7 +8769,7 @@ def test_shared_key_projection_merge_keeps_unequal_source_extent():
     derivation = derive_for(traced.graph, ADAM)
     model = GraphModel(traced.graph, derivation, parameterize(derivation, ADAM),
                        Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-    assert step_constants(model, ADAM, batch=2, seq_len=5).params[("k.weight", 0)].law.delta.positions == 3
+    assert step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS).params[("k.weight", 0)].law.delta.positions == 3
 
 
 def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_step():
@@ -8742,7 +8799,7 @@ def test_a_query_read_from_an_attention_over_the_shared_key_refuses_its_first_st
     with pytest.raises(NotImplementedError, match=r"^matmul_2: contract reads matmul_1 and k\.weight as independent at "
                                                   r"init, but both read 'k\.weight' at the same coordinates: its "
                                                   r"first-step constant has no rule for correlated operands$"):
-        step_constants(model, ADAM, batch=2, seq_len=5)
+        step_constants(model, ADAM, batch=2, seq_len=5, betas=DEFAULT_BETAS)
 
 
 def test_coordinate_dropout_first_step_uses_unequal_source_extent():

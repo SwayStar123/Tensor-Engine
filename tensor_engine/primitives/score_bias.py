@@ -11,10 +11,13 @@ from __future__ import annotations
 
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from .base import ALL, KEYS, POSITION, SHIFTS, Dependence, Primitive, mix, passes, weight_std
+from .base import ALL, KEYS, POSITION, SHIFTS, Dependence, PositionMap, Primitive, mix, passes, weight_std
 from .bias import Bias
 
 
+# finite-size allowance (`validate.off`): d_model 32-512 (ratios to 16) with fixed scores over SEQ positions, whose
+# slopes settle closer than a block's
+SCORE_BIAS_SIZES = 0.2
 SEQ = 5                                     # the conformance graph's (query, key) extent, fixed by its index table
 
 
@@ -24,6 +27,10 @@ class ScoreBias(Bias):
     claims = ()                             # its rule set's are Bias's
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
+
+    def position_map(self, op):
+        # not Bias's True: a (query, key) table row by relative position
+        return PositionMap()
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],
@@ -103,10 +110,11 @@ class ScoreBias(Bias):
     limit = Primitive.limit
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
+        from ..validate import ConformanceCase, powered_seeds
         base = {"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8}
-        return ConformanceCase(conformance_graph, tol=0.2, kwargs=(("ratios", (1, 4, 16)), ("seq", SEQ), ("batch", 4),
-                                                                   ("seeds", 3), ("base", base)))
+        return ConformanceCase(conformance_graph, allowance=SCORE_BIAS_SIZES,
+                               kwargs=(("ratios", (1, 4, 16)), ("seq", SEQ), ("batch", 4), ("seeds", powered_seeds(12)),
+                                       ("base", base)))
 
 
 def shared_row(index) -> float:

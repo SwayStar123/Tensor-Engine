@@ -15,8 +15,8 @@ from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rul
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (PARAM, SCALE, Accumulation, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed,
-                   mapped_parameter, passes, rescaled, weight_gradient)
+from .base import (PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap, Primitive, Sums,
+                   backward_sum, gradient_formed, mapped_parameter, passes, rescaled, weight_gradient)
 
 
 def _per_statistic(op, t, reduce):
@@ -93,6 +93,10 @@ class Norm(Primitive):
 
     builders = ("norm",)
 
+    def position_map(self, op):
+        # BatchNorm / GroupNorm statistics sum over positions
+        return PositionMap() if couples_slots(op) else POSITION_WISE
+
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""
 
@@ -114,7 +118,8 @@ class Norm(Primitive):
         return grads, centered
 
     def stated(self, op, assumptions=None):
-        return self.assumes + ((LAYER_NORM_UNCORRELATED,) if op.attrs.get("norm_kind", "rms") == "layer" else ())
+        layer = op.attrs.get("norm_kind", "rms") == "layer"
+        return super().stated(op, assumptions) + ((LAYER_NORM_UNCORRELATED,) if layer else ())
 
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | Reduction | None = None,
@@ -426,10 +431,11 @@ def _normalise(op, x, w, ctx, eps=None):
     """The executor's normalisation of ``x`` (without its gain unless ``w``); ``eps``: instead of the op's."""
     from .. import torch_ops
     reduction = op.attrs["over"]
-    return torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
-                          kind=op.attrs.get("norm_kind", "rms"), clamp=op.attrs.get("clamp", False),
-                          channel_axis=op.attrs.get("channel_axis"), split=reduction.split(x.dim())) \
-        * op.attrs.get("constant_gain", 1.0)
+    out = torch_ops.norm(x, reduction.executed(x.dim()), w, eps=_eps(op, ctx) if eps is None else eps,
+                         kind=op.attrs.get("norm_kind", "rms"), clamp=op.attrs.get("clamp", False),
+                         channel_axis=op.attrs.get("channel_axis"), split=reduction.split(x.dim()))
+    gain = op.attrs.get("constant_gain")            # absent for a unit gain (`norm`): no multiply by 1
+    return out if gain is None else out * gain
 
 
 def reduction_count(op, ctx) -> int:

@@ -1,7 +1,6 @@
 /- The rule model's readers of an op and its context (structure, rank, shares, broadcast means, the acting routes) and
    the stated depth-coherence policy. Lean core only. -/
 import TensorEngine.Rules.Gains
-import TensorEngine.Rules.Op
 
 namespace TensorEngine.Rules
 
@@ -53,12 +52,10 @@ def structureOf (op : OpInfo) (a : Assumptions) : RuleM String := do
     | some (_, s) => s
     | none => a.updateAlignment
 
-/-- `primitives.linear._rank`: the cap on the rank of the parameter's "flat" updates (`dict(update_ranks).get`; none: no
-    cap; the sentinel `USES_RANK`: this use's hard outer-product count). A parameter is in one of the two lists
-    (a Python dict has one entry per name; the test serialises it so). -/
-def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) := do
+/-- `rules.update_rank`: the rank setting of the parameter's "flat" updates, a cap or the exact rank
+    (`dict(update_ranks).get`; none: no cap). -/
+def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option RankSetting) := do
   let name ← need op.paramName "op.param"
-  if a.usesRank.contains name then return some (op.uses.getD Exp.one)
   return (a.updateRanks.reverse.find? (·.1 == name)).map (·.2)
 
 /-- `op.output.name in (a.init_coherent or ())`. -/

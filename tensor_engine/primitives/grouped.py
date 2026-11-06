@@ -16,6 +16,8 @@ nothing over the members (each member's input gradient is its own output gradien
 """
 from __future__ import annotations
 
+import functools
+
 from .. import rulelang
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
@@ -165,22 +167,19 @@ class Grouped(Linear):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import ConformanceCase
+        from ..validate import SMALL_SIZES, ConformanceCase, Deviation
+        from ..calculus import ADAM
+        from .depth_read import HEAD_CHANGE, final_gain_mean
+        kwargs = (("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 10),
+                  ("gradient_scale", "init"))
         return ConformanceCase(
-            graph=grouped_block, axes=("width", "groups"), optimizers=("adam", "muon", "hyperp"), tol=0.25,
-            kwargs=(("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 3),
-                    ("gradient_scale", "init")),
-            expected=GROUPED_EXPECTED)
+            graph=grouped_block, allowance=SMALL_SIZES, axes=("width", "groups"), optimizers=("adam", "muon", "hyperp"),
+            kwargs=kwargs,
+            deviations=functools.cache(lambda: (Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"),
+                                                final_gain_mean(grouped_block(), ADAM, dict(kwargs)))))
 
 
 GROUPED_BASE = {"vocab": 64, "d_model": 32, "heads": 4, "head_dim": 16, "merged": 64}
-GROUPED_EXPECTED: tuple = (
-    (("delta", "unembed"),
-     "not grouping: the head's per-step change approaches its width-independent limit from below at these widths, as "
-     "in the dense transformer (tests/test_conformance.py, test_transformer_width)"),
-    (("param", "ln_f"),
-     "not grouping: the final norm gain's gradient deviates the same way in the dense block (-1.25 to -1.5 for -1)"),
-)
 
 
 def grouped_block():

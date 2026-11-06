@@ -13,7 +13,7 @@ import torch
 
 from tensor_engine import derive_for, roles
 from tensor_engine.geometry import PRESETS
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.tp.compare import width_exp
 from tensor_engine.tp import BASE_EPS
 from tensor_engine.tp.finite import finite_trace

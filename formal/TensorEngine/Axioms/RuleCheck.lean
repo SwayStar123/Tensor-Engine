@@ -128,6 +128,7 @@ namespace TensorEngine
 #print axioms Rules.updateGains_independent_sound
 #print axioms Rules.updateGains_sign_sound
 #print axioms Rules.updateGains_flat_sound
+#print axioms Rules.updateGains_flat_exact_sound
 #print axioms Rules.delta_linear_sound
 #print axioms Rules.backward_linear_init_sound
 #print axioms Rules.backward_linear_nonaligned_sound

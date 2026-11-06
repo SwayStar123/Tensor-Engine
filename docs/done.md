@@ -1,4 +1,37 @@
 # Done
+- **Integration train 11 (2026-11-05, task 74): #111, #110, #113, #114, #115.** One slope estimator (#113's `fit`;
+  train 10's `_slope_se` gone), #111's crossed rows and step filter on train 10's derived crossover reach, gate 1a.1's
+  conformance on the mean per-seed slope (PROTOCOL 2026-11-05), MoE deviations re-measured under held
+  selections, the fuzzer on validate's statistics (band 0.23), and a shared beta over two tails refused when built.
+  Far-seed trimming and the full-mean tier removed: under held selections they cut nothing (findings 2026-11-06).
+- **Task 68 review fixes (2026-11-05).** Operand spelling no longer decides rules: an exact-exchange tie is split at
+  its midpoint, any other walk-decided tie stated as a selection. `parameterize` refuses a derivation whose row-block
+  steps are not its optimizer's. A previous-solve fixed point and capped proof searches are stated per result.
+  Slope tests use Student-t bands with run-time detector power ≥ 0.99; BatchNorm's finite-width miss is the derived
+  W₀dh term. Refused placement re-derivations are `unchecked`; tied-use choices are capped. An automorphic tie no
+  rescaling relates takes the symmetric point (`Graph.automorphic`, `Primitive.exchangeable_inputs`); remaining
+  selections reach each rule's `assumes`; exhausted probes are stated unchecked; placement amounts are pinned.
+- **Probe's suspect rules (task 68, 2026-11-04).** `parts`: a fused slice below its maximum is `NotMaximal`; row-block
+  shares per transform (`calculus.RowBlocks`), eps at the smallest slice. `DeltaRule.rescaling`, its trained
+  contraction, key step and enforced erasure reads; forward divisors read negatively held at their terms. Value-mapped
+  parameters pinned (`Graph.fixed_inits`). Lint reports fixed-multiplier placements (`rescaling.placements`).
+  Derivations follow `Graph.canonical_ops` (exact op-order invariance). `batch-coupled statistics` stated.
+  `module_conformance` holds BatchNorm's mode and lists lowering internals; (B, F) feature slices execute; minimal
+  conflicts learn cores. `tests/slope_null.py` Frontier replica issue pins are generated from the graph (mHC
+  projections); split copies keep parameter and tensor names apart (findings 2026-11-04).
+- **Generality audit item 2, overstated or silent (2026-11-04).** `EngineOptimizer` requires eps on damped,
+  non-tangent groups; `step_constants(betas=)` records them in `stated`; `group_constants` lost `rms` / `greedy`;
+  the frontend reads every traced power law from a third build per width axis (refuses clamps; gap and depth stated);
+  soundness x* tied to `derive_for` at k ≤ 8; conformance gated at a named allowance plus k·se (registered 0.05, power
+  rule), one-sided where the derivation marks a bound (`bounds.py`) or a `Deviation` is declared (seen in some run); the
+  hf_transfer provenance keeps torch's PEP 440 local label. Follow-up: far seeds trimmed only under a stated
+  re-selection mechanism (MoE powered at 37-49 seeds), its full mean gated in the slow tier with the routed cases'
+  full runs (a fast route experts / Muon run stays); Adam-mini's one-use block step in closed form (an engine fix).
+- **Theory fuzzer (2026-11-04, task 69).** `experiments/fuzz/`: random graphs over every primitive kind and random
+  optimizer chains, measured against the derivation and the TP limit with a calibrated gate (band 0.20; held-out 0/20
+  conformance runs, 0/11 kinds fire; planted mutants recovered 168/171 at ±1/2, 153/171 at ±1/4), ddmin shrinking.
+  Fixed `validate`'s dropout-mask redraw across the step; added dropout's conformance case. Findings and math
+  questions in `results/fuzz/REPORT.md`; follow-ups in todo.
 - **The local AbsInt obligations (task 72, 2026-11-05).** All 35 local queue entries proved in Lean or corrected
   (findings 2026-11-05 "Task 72"); 49 obligations stated and proved, incl. softmax (fixed keys, row-stochastic law)
   and n-part concat with a law; `Node.missingFact`; softplus family in `Ops`; composed witnesses on Mlp2, CatNorm,
@@ -8,6 +41,25 @@
   from a table generated from the primitives, must be fresh, and are checked against the engine's lineage on the
   derivation grid. 10 of 13 Lean obligations (and the upper part of an eleventh) and 35 of 96 open ones are local;
   the composed init witness needs no global law proof (tanh's lower constant 1/11258 from propagation).
+- **One `rank="auto"` rule (2026-11-04, task 64).** Every rank-reading transform (Orthogonal, Dual, Kronecker,
+  Rotated, Balanced, SignOrthogonal, wrappers, grafts) reads r = min(R_base, b_in, b_out) at the base counts
+  (`calculus.read_rank`): R the summed use count, capped by the distinct inputs of a position-wise function of lookup
+  inputs (`input_set`, `Primitive.position_map`). Where r stops growing with the fans is a `Derivation.crossovers` entry
+  (`Crossover.holds` "below"/"above"; the release gate reports rows past it undetermined). "auto" refuses unknown base
+  counts, blocks and joint-ray ties; defaults are "full" (NorMuon / AdaMuon presets too); `USES_RANK` is gone; routed
+  members read their k/N share of R (one share function for every count); past step one R carries the derived lag lift
+  (`LAG_LIFT`); conformance declares its measured counts and reports rows past a crossover undetermined; position
+  tables, positions concats and constants cap R too. The reading derives the base regime exactly (`ExactRank`, not
+  re-minned with the fans; the Lean rule model carries `RankSetting.cap | exact`, `updateGains_flat_exact_sound`);
+  the lag lift is an interval [min(1, inf L_t), sup L_t]; unknown lifts and drifting caps report unknown crossovers. Measured on Muon / Dual / Shampoo /
+  SOAP, dense and fixed-vocab, both sides (`tests/test_rank_regime_measured.py`). Grafts need no Θ(1) stable rank (Qiu
+  et al.'s graft lr recorded at rank one, inside its premise).
+- **Test runtime, part 2 (task 66, 2026-11-05).** Byte-identical engine and goldens. Rule memo across the held
+  retry, value-keyed rows and assumptions; cheaper `tp` limit runs; Lipschitz symbol memo; batched, hashed-seed
+  first-step signal pools; corpus build started at session start with its files scheduled last; pruned backward in
+  the precision tests (peak 7.3 → 1.7 GB: master's full suite OOMs a 14 GB box there); lazy `tensor_engine/__init__`
+  and `pytest --changed-since REF`; shared builds declared by fixture. #87 had fixed the fast tier's corpus stall
+  (every corpus reader is `slow`); in the full suite the first reader still waited for the build.
 - **Composition theorem, an abstract interpreter (task 70, 2026-11-04).** Certificates (exponent, explicit
   constants, threshold, stated assumptions, or UNKNOWN) over the generated rules; one induction proves the composed
   init derivation and t steps sound given per-kind obligations, exponents `propagate`'s and (for graphs without

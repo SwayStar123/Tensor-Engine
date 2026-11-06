@@ -39,13 +39,14 @@ class LexSolve:
 # ----- capture -------------------------------------------------------------------------------------
 
 def capture(run) -> list[LexSolve]:
-    """Every `_solve_axis` call of the final `_solve` of ``run()`` (a call of `derive` / `derive_for`)."""
+    """Every certified `_solve_axis` call of the final `_solve` of ``run()`` (a call of `derive` / `derive_for`): not
+    the uncertified probes of its order (`solve._order_choices`)."""
     calls, state = [], {"final": False}
     solve_axis, solve_ = solve._solve_axis, solve._solve
 
     def recording_axis(rows, variables, order, axis, pinned, desiderata=()):
         solution = solve_axis(rows, variables, order, axis, pinned, desiderata)
-        if state["final"]:
+        if state["final"] and not solve.probing.get():
             calls.append(LexSolve(rows, list(variables), list(order), axis, dict(pinned), dict(solution),
                                   tuple(desiderata), requested=tuple(desiderata), enforced=bool(desiderata)))
         return solution

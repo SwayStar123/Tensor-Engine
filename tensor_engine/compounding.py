@@ -17,7 +17,7 @@ from .assumptions import GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED
 from .calculus import Optimizer
 from .exponents import Mono
 from .formats import Format
-from .parameterize import Gauge, MultiplierFree, parameterize
+from .parameterization import Gauge, MultiplierFree, parameterize
 from .sde import B, D, TrainingScale, Undetermined, parameter_schedules
 from .solve import Derivation
 

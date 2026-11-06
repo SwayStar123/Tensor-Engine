@@ -11,7 +11,7 @@ from tensor_engine.assumptions import GAUSSIAN_ENTRIES
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.formats import BF16, E4M3, E5M2, FORMATS, FP16, FP32, MXFP8_E4M3, MXFP8_E5M2
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, mlp
-from tensor_engine.parameterize import MultiplierFree, UnitInit
+from tensor_engine.parameterization import MultiplierFree, UnitInit
 from tensor_engine.precision.range import (
     EMPTY, INSTANTANEOUS_SQUARE, MEAN_LOSS, READOUT_ENTRIES, ZERO_INIT, Kind, Regime, Stored, Threshold,
     block_fractions, crossings, fixed_scale, fractions, loss_scale, stored_tensors, window)

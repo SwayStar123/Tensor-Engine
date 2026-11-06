@@ -30,7 +30,7 @@ import torch
 
 from experiments.exact_arithmetic import shuffled_matmul, stochastic_round
 from tensor_engine import SGD, Graph, derive_for, torch_ops
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.feature_reduce import FeatureReduce
 from tensor_engine.seeded import (coupling, escape_steps, momentum_log_growth, reduction_seed,
                                   stochastic_rounding_seed)

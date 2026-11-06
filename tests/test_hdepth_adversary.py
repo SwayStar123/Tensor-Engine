@@ -25,9 +25,9 @@ def test_functional_adam_matches_engine_for_zero_and_small_gradients():
     moment = torch.zeros_like(expected)
     variance = torch.zeros_like(expected)
     lr, eps = 0.03, 1e-8
-    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": lr,
+    optimizer = EngineOptimizer([{"betas": (0.9, 0.99), "params": [parameter], "lr": lr, "eps": eps,
                                   "transform": transform_named("adam"),
-                                  "sphere": False, "step": "raw"}], eps=eps)
+                                  "sphere": False, "step": "raw"}])
     for step, gradient in enumerate(gradients, 1):
         expected, moment, variance = _adam_update(expected, gradient, moment, variance, step, lr, eps)
         parameter.grad = gradient.clone()

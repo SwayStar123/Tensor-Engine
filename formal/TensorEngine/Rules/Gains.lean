@@ -8,6 +8,7 @@ import TensorEngine.Rules.Claims.LinearInitForward
 import TensorEngine.Rules.Claims.PropagationSplit
 import TensorEngine.Rules.Claims.SignUpdateCoherence
 import TensorEngine.Rules.Claims.SumOfMeanPlusNoise
+import TensorEngine.Rules.Op
 import TensorEngine.Rules.Parse
 
 namespace TensorEngine.Rules
@@ -42,12 +43,21 @@ def sumGains (size : Exp) (how : String) (dilutedBy : Exp := Exp.one) : RuleM (L
   let eff ← effectiveCount size how dilutedBy
   return prune (← EQUICORRELATED_SUM.exponent [("size", size), ("effective", eff)])
 
+/-- claims.FLAT_UPDATE_ACTION at rank min(fi, fo), capped by R when there is one. -/
+def flatCapped (fi fo : Exp) (cap : Option Exp) : RuleM (List Exp) :=
+  FLAT_UPDATE_ACTION.present [("update", some Exp.one), ("fan_in", some fi), ("rank", some (fi.min fo)), ("cap", cap),
+    ("x", some Exp.one)]
+
 /-- `rules.update_gains`: RMS-to-RMS gain of an update with unit entries (terms of a max). -/
-def updateGains (fi fo : Exp) (how : String) (positions : Exp := Exp.one) (rank : Option Exp := none) :
+def updateGains (fi fo : Exp) (how : String) (positions : Exp := Exp.one) (rank : Option RankSetting := none) :
     RuleM (List Exp) := do
-  if how == "flat" then    -- rank min(rank cap, fi, fo): one term per cap
-    return prune (← FLAT_UPDATE_ACTION.present [("update", some Exp.one), ("fan_in", some fi),
-      ("rank", some (fi.min fo)), ("cap", rank), ("x", some Exp.one)])
+  if how == "flat" then
+    match rank with
+    | some (.exact r) =>    -- the term at rank r (the cap term absent)
+      return ← FLAT_UPDATE_ACTION.present [("update", some Exp.one), ("fan_in", some fi), ("rank", some r),
+        ("cap", none), ("x", some Exp.one)]
+    | some (.cap R) => return prune (← flatCapped fi fo (some R))    -- rank min(R, fi, fo): one term per cap
+    | none => return prune (← flatCapped fi fo none)
   if how == "aligned" then return [fi.smul (ALIGNED_UPDATE_ACTION.coef 0 "fan_in")]
   if how == "sign" then return prune (← SIGN_UPDATE_COHERENCE.exponent [("fan_in", fi), ("positions", positions)])
   if how == "independent" then return [fi.smul (INDEPENDENT_UPDATE_ACTION.coef 0 "fan_in")]
@@ -64,7 +74,7 @@ def propagationGain (fi fo : Exp) (share : Option Exp) : RuleM Exp := do
 
 /-- `rules.update_gains(..., part)`: "whole", or a sign update's coherent / own term (claims.SIGN_UPDATE_COHERENCE terms
     0 / 1); any other structure is read whole as coherent, with no own part. -/
-def updateGainsPart (fi fo : Exp) (how : String) (positions : Exp) (rank : Option Exp) (part : String) :
+def updateGainsPart (fi fo : Exp) (how : String) (positions : Exp) (rank : Option RankSetting) (part : String) :
     RuleM (List Exp) := do
   if part == "whole" then return ← updateGains fi fo how positions rank
   if part != "coherent" && part != "own" then throw s!"unknown update gain part '{part}'"

@@ -31,6 +31,15 @@ def _modelled_axis(axis: str) -> None:
         raise ValueError(f"the Lean model reads copies along attrs[copy_axis], not along attrs[{axis}]")
 
 
+def _rank_argument(rank) -> None:
+    """Lean's `updateGains` takes the exact branch only on the literal `Var("rank")` (`Expr.readsRank`), Python on the
+    value: a rank read through anything else would split them."""
+    if isinstance(rank, Var) and rank.name == "rank":
+        return
+    if any(isinstance(m, Ref) or (isinstance(m, Var) and m.name == "rank") for m in walk(rank, lean=True)):
+        raise ValueError("UpdateGains reads the rank only as the literal Var('rank')")
+
+
 def str_(s) -> str:
     return f"(.var .{camel(s.name)})" if isinstance(s, Str) else f"(.lit {_string(s)})"
 
@@ -130,6 +139,7 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, (Under, OnTestedInput)):        # the Lean model states no assumptions
         return expr(n.e, names)
     if isinstance(n, UpdateGains):
+        _rank_argument(n.rank)
         return (f"(.updateGains {expr(n.fan_in, names)} {expr(n.fan_out, names)} {str_(n.how)} "
                 f"{expr(n.positions, names)} {expr(n.rank, names)} {_string(n.part)})")
     if isinstance(n, SumGains):

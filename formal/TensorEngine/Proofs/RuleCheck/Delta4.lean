@@ -25,7 +25,7 @@ variable {A : Finset String} {r : String → ℝ}
     claims.TRANSPOSE_REUSE_ACTION / LINEAR_INIT_FORWARD reading, `hpg` the model's gain). A use not under a route
     (`Plain`). -/
 theorem delta_linear_shared_aligned_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx)
-    (hst : structureOf op ctx.assumptions = pure "aligned") (rk : Option Exp)
+    (hst : structureOf op ctx.assumptions = pure "aligned") (rk : Option RankSetting)
     (hrank : rankOf op ctx.assumptions = pure rk) (hch : ctx.channel = "shared") (pg k : Exp)
     (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (x σ μ gr d : Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp) (s' : Effects)

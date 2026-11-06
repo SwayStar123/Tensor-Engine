@@ -21,12 +21,13 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
     """``inputs``: graph inputs not built from ``tokens`` (dense ones), as `GraphModel.forward`.
 
     ``base_eps`` scales the engine epsilon; the zero-gradient limit assumes damping dominates finite-width noise.
-    None: the damping-free limit, run at `torch_optim.DEFAULT_EPS` (times each rule's eps exponent).
+    None: the damping-free limit, run at `torch_optim.DEFAULT_EPS` (times each rule's eps exponent); the result's
+    ``base_eps`` is the value run.
     """
     torch.manual_seed(seed)
     model = GraphModel(graph, derivation, rules, Shape(base, AxisRatios(ratios), base_depth or {}))
-    groups = param_groups(model, base_lr, DEFAULT_EPS if base_eps is None else base_eps, optimizer=optimizer,
-                          base_betas=betas)
+    base_eps = DEFAULT_EPS if base_eps is None else base_eps
+    groups = param_groups(model, base_lr, base_eps, optimizer=optimizer, base_betas=betas)
     opt = EngineOptimizer(groups, momentum=momentum)
     values, grads, params = [], [], []
     for t in range(steps + 1):
@@ -41,7 +42,7 @@ def finite_trace(graph, derivation, rules, optimizer, base: dict, ratios: dict, 
                       if x.grad is not None})
         opt.step()
     mult = {k: model.multiplier(k.rsplit("__", 1)[0]) for k in model.params}
-    return {"values": values, "grads": grads, "params": params, "mult": mult}
+    return {"values": values, "grads": grads, "params": params, "mult": mult, "base_eps": base_eps}
 
 
 def rms(x: torch.Tensor) -> float:

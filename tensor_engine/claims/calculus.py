@@ -727,10 +727,10 @@ GRAFT_NORM = Claim(
     statement=("Grafting rescales the direction B = Q2(G) (nonzero) to the Frobenius norm of A = Q1(G): the step "
                "S = (||A||_F / ||B||_F) B has ||S||_F = ||A||_F exactly. So the RMS of S's entries is the RMS "
                "of A's: with entries of scale N^norm_entry for Q1 the grafted step's entry scale is the same "
-               "(`Grafted.entry` = Q1's). This is the Frobenius (RMS-entry) statement; that the spectral "
-               "norm, which sets the lr, has the same scale needs the low-stable-rank assumption of the rule "
-               "(Qiu et al. B.4), which is not part of this identity. About mathematical matrices, not an "
-               "executable op."),
+               "(`Grafted.entry` = Q1's). This is the Frobenius (RMS-entry) statement. The step's action on its "
+               "inputs, which sets the lr, is not read from Frobenius ~ spectral at low stable rank (Qiu et al. "
+               "B.4): S is a positive multiple of B, so the engine reads it from Q2's structure and rank cap "
+               "(`rules.update_gains`). About mathematical matrices, not an executable op."),
     terms=((("norm_entry", F(1)),),),
     lean_identity="""
 ∀ (m n : ℕ) (A B : Fin m → Fin n → ℝ), ∑ i, ∑ j, B i j ^ 2 ≠ 0 →

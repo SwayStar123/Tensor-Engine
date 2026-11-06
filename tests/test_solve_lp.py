@@ -14,13 +14,14 @@ from scipy.optimize import linprog
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, solve
 from tensor_engine._parametric_affine import WorkBudgetExceeded
+from tensor_engine.assumptions import previous_solve_fixed_point
 from tensor_engine.calculus import SGD
-from tensor_engine.exponents import Affine, Var
+from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.graph import Param
 from tensor_engine.lp import (Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational, satisfies,
                               violated)
-from tensor_engine.model_zoo.models import (deep_transformer, hourglass, mlp, mlp_with_positions, readout_into_stack,
-                                           transformer)
+from tensor_engine.model_zoo.models import (deep_transformer, hdit_graph, hourglass, mlp, mlp_with_positions,
+                                           readout_into_stack, transformer)
 from tensor_engine.parametric_explore import AtlasUncertified
 from tensor_engine.primitives.route import moe_block
 
@@ -233,28 +234,43 @@ def test_lexicographic_memo_hit_is_a_fresh_solve_and_every_keyed_input_misses():
 
 
 def test_row_forms_are_shared_only_between_equal_index_and_weights():
-    """`_row_forms` in `derive`'s memo equals its computation outside, per (index, weights), and is shared by the
-    expression object; `_exact_rows` is its exact part."""
+    """`_row_forms` in `derive`'s memo equals its computation outside, per (index, weights), and is shared by equal
+    expressions (a row is a function of the expression's value), also where their constants are equal envelopes printed
+    differently (each read at the weights); `_exact_rows` is its exact part."""
     exprs = [expr for expr, _ in _rows([({A: 1, B: F(1, 3)}, 1), ({C: -2}, 0)])] + [Affine(Mono.of(depth=1), ((A, F(1)),))]
     cases = [([A, B, C], {"width": F(1)}), ([C, B, A], {"width": F(1)}), ([A, B, C], {"width": F(2)}),
              ([A, B, C], {"width": F(1), "depth": F(1)})]
     indexed = [({v: i for i, v in enumerate(variables)}, weights) for variables, weights in cases]
     fresh = [solve._row_forms(exprs, index, weights) for index, weights in indexed]
     assert len({repr(forms) for forms in fresh}) == len(cases)
+    width = Mono.of(width=-1)
+    printed = [Affine(envelope, ((A, F(1)),)) for envelope in (Envelope(((width,),)), Envelope(((width,), (width,))))]
+    assert printed[0] == printed[1] and str(printed[0]) != str(printed[1])
     memo = {}
     token = solve._solve_memo.set(memo)
     try:
         for _ in range(2):
             assert [solve._row_forms(exprs, index, weights) for index, weights in indexed] == fresh
         first = solve._row_forms(exprs, *indexed[0])
-        assert all(a is b for a, b in zip(first, solve._row_forms(exprs, *indexed[0])))
-        equal = [Affine(e.const, e.coeffs) for e in exprs]       # equal expressions, other objects: their own rows
-        assert solve._row_forms(equal, *indexed[0]) == first
-        assert all(a is not b for a, b in zip(first, solve._row_forms(equal, *indexed[0])))
+        equal = [Affine(e.const, e.coeffs) for e in exprs]       # equal expressions, other objects: the same rows
+        assert all(a is b for a, b in zip(first, solve._row_forms(equal, *indexed[0])))
+        for index, weights in indexed:
+            one, other = solve._row_forms(printed, index, weights)
+            assert one is other
+            assert [one] == solve._row_forms(printed[1:], index, weights) == fresh_rows(printed[1:], index, weights)
         assert [exact for exact, _ in solve._exact_rows(exprs, *indexed[0])] == [form[0] for form in first]
     finally:
         solve._solve_memo.reset(token)
     assert len([key for key in memo if key[0] == "rows"]) == len(cases)
+
+
+def fresh_rows(exprs, index, weights):
+    """`_row_forms` outside a memo."""
+    token = solve._solve_memo.set(None)
+    try:
+        return solve._row_forms(exprs, index, weights)
+    finally:
+        solve._solve_memo.reset(token)
 
 
 def test_lexicographic_memo_keeps_no_failure_but_the_infeasible_one_names_its_own_rows():
@@ -427,9 +443,10 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     pruning = solve.Pruning((), (), ())
     built = solve.Build(rows=rows, stability=(), desiderata=(), reads=(), exempt=(), divided=frozenset(),
                         forward_attainment={}, imposed=(), pruning=pruning, terms={},
-                        frozen_terms=frozenset(), pieces={})
+                        frozen_terms=frozenset(), pieces={}, held=frozenset(), frozen_reads=frozenset(),
+                        frozen_params=frozenset(), capped=frozenset(), known_read=frozenset())
     monkeypatch.setattr(solve, "_build", lambda *args, **kwargs: built)
-    monkeypatch.setattr(solve, "_objective_order", lambda *args: list(order))
+    monkeypatch.setattr(solve, "_objective_segments", lambda *args: [(None, list(order))])   # one op-free segment
 
     def evaluated(g, scales, assumptions, factors):
         result = SimpleNamespace(mu=scales["weight"].mu, grad=Mono())
@@ -1108,3 +1125,34 @@ def test_an_uncertified_atlas_discards_the_floated_diagonal_searches(monkeypatch
     floated = made[0]                           # the (a, b) diagonal, inits free: its sigma is off the product
     assert floated[3] == {"a": 1, "b": 1} and not floated[4]
     assert all(request is not floated for request in live)
+
+
+def test_previous_solve_reads_are_stated():
+    """A derivation whose final solve's rows read the previous solve's scales (`solve.Frozen`) states that fixed point,
+    naming each read, on itself and on the parameters those rows bound; one without such a row states nothing."""
+    graph = transformer()
+    d = derive_for(graph, ADAM)
+    zero = {name for name, p in graph.params.items() if p.zero_init}
+    built = solve._built(graph, d.assumptions, solve._known(graph, d), zero, {})     # the final solve's build
+    assert any(isinstance(why, solve.Frozen) for _, why in built.rows) and built.frozen_reads
+    reads = [sorted(v.owner for v in built.frozen_reads if v.kind == kind) for kind in ("F", "T")]
+    assert set(reads[0]) <= built.divided           # a saturation's held divisor is one the rules divide by
+    fixed_point = previous_solve_fixed_point(*reads)
+    assert [s for s in d.stated if s.name == fixed_point.name] == [fixed_point]
+    assert built.frozen_params and all(fixed_point in d.param_stated[name] for name in built.frozen_params)
+    assert all(fixed_point not in stated for name, stated in d.param_stated.items() if name not in built.frozen_params)
+    plain = derive_for(mlp(), ADAM)
+    assert all(s.name != fixed_point.name for s in plain.stated)
+
+
+def test_capped_proof_search_is_counted(monkeypatch):
+    """A held read whose proof search stops at MAX_PROOF_FORMS is listed on the derivation, and holding it at its
+    terms (exact) leaves the rules unchanged."""
+    full = derive_for(hdit_graph(), ADAM)
+    assert full.proof_forms_capped == ()
+    monkeypatch.setattr(solve, "MAX_PROOF_FORMS", 1)
+    capped = derive_for(hdit_graph(), ADAM)
+    assert capped.proof_forms_capped and all(v.startswith("F[") for v in capped.proof_forms_capped)
+    assert ({name: (r.sigma, r.mu) for name, r in capped.params.items()}
+            == {name: (r.sigma, r.mu) for name, r in full.params.items()})
+    assert capped.factors == full.factors

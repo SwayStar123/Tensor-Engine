@@ -11,15 +11,16 @@ from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, PER_BLOCK_ACTION
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..param_geometry import is_lookup_input
+from ..param_geometry import is_lookup_input, member_share, routed_share, use_terms
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
                         Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
                         Under, UpdateGains, Var, claim, present_, str_eq)
-from .base import (PARAM, POSITION, Accumulation, Dependence, Primitive, Sums, derived_factor, gradient_formed, passes,
-                   rescaled, sequence_uses, stored_std, weight_gradient, weight_std)
+from .base import (PARAM, POSITION, POSITION_WISE, Accumulation, Dependence, PositionMap, Primitive, Sums,
+                   derived_factor, gradient_formed, passes, rescaled, sequence_uses, stored_std, weight_gradient,
+                   weight_std)
 from .route import support_stated
 
 
@@ -164,6 +165,10 @@ class Linear(Primitive):
     applies_matrix = True
 
     builders = ("linear", "conv")
+
+    def position_map(self, op):
+        # a convolution reads a window of positions; contracted dims are features (positions are not in `Tensor.dims`)
+        return POSITION_WISE if "kernel" not in op.attrs else PositionMap()
 
     def output_layout(self, op):
         x = op.inputs[0]
@@ -398,21 +403,26 @@ class Linear(Primitive):
         summed, other = fan_dims(op)
         selects = semantics.condition(Flag("selects"), op)
         fans = (1 if selects else _base_size(summed), _base_size(other))
+        over = op.attrs.get("support_over")
         uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
+        # a routed member's terms are its k / N share of the uses (the rank reading's, `calculus.read_rank`); an
+        # unrecorded share leaves its base unknown
+        terms = use_terms(*uses, member_share(op))
+        terms = terms or (uses[0], None)
         counts = [BaseCount("fan_in", "a one-hot lookup's fan-in" if selects else f"fan-in {_names(summed)}", fan_in,
                             fans[0]),
                   BaseCount("fan_out", f"fan-out {_names(other)}", fan_out, fans[1]),
-                  # P_eff, the cap on a flat update's rank and a routed member's positions: at most the uses per step
-                  *(BaseCount(name, f"{op.output.name}'s uses per step (batch x positions)", *uses, bound=True)
-                    for name in ("positions", "cap")),
+                  # P_eff, at most the uses per step (a routed member's claim takes all of them as its argument and
+                  # applies the share itself), and the cap on a flat update's rank, at most the use's terms per step
+                  BaseCount("positions", f"{op.output.name}'s uses per step (batch x positions)", *uses, bound=True),
+                  BaseCount("cap", f"{op.output.name}'s outer-product terms per step", *terms, bound=True),
                   BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
                             None if None in fans else min(fans))]
-        over = op.attrs.get("support_over")
         if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
-            top = None if over.base_size is None else op.attrs["exposure_constant"] * over.base_size
+            top = None if over.base_size is None else routed_share(over.base_size, op.attrs["exposure_constant"],
+                                                                   f"members selected of {over.name}")
             counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
-                       BaseCount("top", f"members selected of {over.name}", op.attrs["support"],
-                                 int(top) if top is not None and top.denominator == 1 else None)]
+                       BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
         return tuple(counts)
 
     # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------

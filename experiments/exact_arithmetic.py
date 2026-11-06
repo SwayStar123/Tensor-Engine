@@ -102,7 +102,7 @@ def derived(model_name: str, optimizer):
 def key_bias_step(dtype, seed: int, eps: float, optimizer) -> tuple[float, float]:
     """One step of gpt(2) under the engine's rules for ``optimizer`` (base lr 1e-2, base ``eps``): the key bias's (a
     cancelled gradient) largest gradient and step entry relative to the live query bias's."""
-    from tensor_engine.parameterize import parameterize
+    from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_ops import ENCODINGS
     from tensor_engine.torch_optim import EngineOptimizer
@@ -127,7 +127,7 @@ def first_block_ratios(dtype, seed: int) -> dict[str, float]:
     """mHC's first-block gates (cancelled at identical copies, exact column sums): their largest gradient entry relative
     to the live write gate's."""
     from tensor_engine import ADAM
-    from tensor_engine.parameterize import parameterize
+    from tensor_engine.parameterization import parameterize
     from tensor_engine.torch_model import GraphModel, Shape
     graph, d = derived("mhc", ADAM)
     torch.manual_seed(seed)

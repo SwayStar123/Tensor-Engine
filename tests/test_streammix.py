@@ -136,11 +136,11 @@ def test_hyper_residual_needs_a_substochastic_product_bound():
         g.hyper_residual(X, m, c, g.mix(c, X, n, "read"), "res")
 
 
-def _assert_sinkhorn_reads_unknown(d):
-    """No issue, and every Sinkhorn read is neither vanishing nor attained nondegenerate (`Derivation.regimes`): its
-    backward is an upper bound only (`SINKHORN_STEP_DERIVATIVE.unattained`), so no scale of the logits is attained and
-    the read is never enforced."""
-    assert d.issues == []
+def _assert_sinkhorn_reads_unknown(d, reported=()):
+    """No issue but on the ``reported`` parameters, and every Sinkhorn read is neither vanishing nor attained
+    nondegenerate (`Derivation.regimes`): its backward is an upper bound only (`SINKHORN_STEP_DERIVATIVE.unattained`),
+    so no scale of the logits is attained and the read is never enforced."""
+    assert sorted(p for issue in d.issues for p in issue.params) == sorted(reported)
     reads = [read for read in d.reads if read.kind == "sinkhorn"]
     assert reads and {d.regimes()[read] for read in reads} == {"unknown"}
     assert not any(read.enforced for read in reads)
@@ -800,9 +800,11 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
 
 
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_mhc_derives_without_issues_and_leaves_its_mixing_reads_unknown(opt):
+def test_mhc_derives_and_leaves_its_mixing_reads_unknown(opt):
     d = mhc_derivation(opt)
-    _assert_sinkhorn_reads_unknown(d)
+    # Muon: the coefficient projection's read / write / mixing slices have gradients L^-2, L^-1, 1, and fixed-K
+    # Newton-Schulz leaves the smaller below its band: their share is bracketed, not derived (`parts`)
+    _assert_sinkhorn_reads_unknown(d, ("h.0.hc_attn.fn.weight", "h.0.hc_mlp.fn.weight") if opt is MUON else ())
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731
     # the code's residual adds carry no multiplier (DeepSeek: none): the branches' out-projections take the depth

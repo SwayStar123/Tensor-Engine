@@ -337,7 +337,7 @@ _DELTA, _LO, _HI, _STEPS = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo",
 
 MUON_RANK_CAP = Claim(
     name="muon_rank_cap",
-    used_by=("`calculus.Orthogonal` with a rank cap (`rank=R`; `rank=\"auto\"` reads `ParamGeometry.uses`): "
+    used_by=("`calculus.Orthogonal` with a rank cap (`rank=R`; `rank=\"auto\"` reads it with `calculus.read_rank`): "
              "the entries of the flat update are "
              "sqrt(r/(m n)), r = min(R, m, n); `muon_actions` (its rank-independent product Gq qmu) and "
              "`flat_update_action` (the action of a rank-r orthonormal-column update)"),
@@ -365,8 +365,8 @@ MUON_RANK_CAP = Claim(
                "assumption). (3) The eigendecomposition in (2) exists for every g, wide or tall (spectral "
                "theorem on XᵀX for m ≤ n, on X Xᵀ for n < m), so the hypotheses of (2) are not vacuous. NOT shown: "
                "that R is the hard number of per-step outer-product terms (a graph / data input, `Graph(uses=...)`), "
-               "the momentum horizon's effect on the rank (a factor at most 1/(1 − momentum)), and anything about "
-               "training dynamics."),
+               "the momentum history's lift of the rank (`calculus.LAG_LIFT`, derived from the filter and the "
+               "quintic), and anything about training dynamics."),
     terms=(),
     constants=(("delta", _DELTA), ("lo", _LO), ("hi", _HI), ("steps", _STEPS)),
     lean_identity=lean_ns("""

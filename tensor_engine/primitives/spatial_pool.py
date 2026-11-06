@@ -3,7 +3,7 @@ import math
 
 from .. import provenance, rulelang
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
-from .base import Dependence, Primitive, Sums, passes
+from .base import Dependence, PositionMap, Primitive, Sums, passes
 from .reshape import Reshape
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
@@ -93,6 +93,10 @@ class SpatialPool(Reshape):
     lineage = Primitive.lineage             # channel by channel over positions (untracked), not a regrouping
 
     sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
+
+    def position_map(self, op):
+        # not Reshape's True for a regrouping: windows over spatial positions
+        return PositionMap()
 
     def output_layout(self, op):
         """Pooling changes physical extents; its builder does not establish the output layout."""
@@ -220,10 +224,10 @@ class SpatialPool(Reshape):
         )
 
     def conformance_case(self):
-        from ..validate import ConformanceCase
-        return ConformanceCase(conformance_graph, optimizers=("adam",),
+        from ..validate import SMALL_SIZES, ConformanceCase
+        return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, optimizers=("adam",),
                                kwargs=(("base", {"in": 16, "width": 32, "out": 8}),
-                                       ("seq", 4), ("batch", 2)))
+                                       ("seq", 4), ("batch", 2), ("seeds", 20)))
 
 
 def conformance_graph():

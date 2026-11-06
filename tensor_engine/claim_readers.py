@@ -1,6 +1,6 @@
 """Which engine code reads each claim, generated from the registries: the primitives (`primitives.PRIMITIVES`, with
 their declared ``claims``), the shared rule helpers (`rules`), the optimizer transforms (`calculus`, and the modules
-defining transforms of their own, e.g. `update_norms`), and every function and class of the `RULE_MODULES` (the batch /
+defining transforms of their own, e.g. `update_norms`), and every function and class of the `rule_modules` (the batch /
 duration rules `sde`; `calculus`, whose optimizer descriptors read claims too, e.g. the weight decay rule; `max_norm`,
 the comparison of a parameter's use norms; `tangent`, the executed tangent step; `lipschitz_growth`, the growth
 exponents of a Lipschitz certificate; `min_width`, the proved minimal widths).
@@ -13,7 +13,6 @@ that rule (``<Class>.rule_set.<direction>``); one a primitive declares but reads
 from __future__ import annotations
 
 import ast
-import importlib
 import inspect
 import textwrap
 from functools import cache
@@ -48,10 +47,14 @@ def _module_label(module: ModuleType) -> str:
     return module.__name__.removeprefix("tensor_engine.")
 
 
-# engine modules outside the primitive / transform registries whose rules read claims (scanned whole: their functions
-# and the methods of the classes they define)
-RULE_MODULES = ("sde", "calculus", "tp.claim_bridge", "capture", "max_norm", "tangent", "lipschitz_growth",
-                "min_width", "precision.stagnation", "precision.rounding", "precision.accumulation")
+def rule_modules() -> tuple[ModuleType, ...]:
+    """Engine modules outside the primitive / transform registries whose rules read claims (scanned whole: their
+    functions and the methods of the classes they define)."""
+    from . import calculus, capture, lipschitz_growth, max_norm, min_width, sde, tangent
+    from .precision import accumulation, rounding, stagnation
+    from .tp import claim_bridge
+    return (sde, calculus, claim_bridge, capture, max_norm, tangent, lipschitz_growth, min_width, stagnation, rounding,
+            accumulation)
 
 
 def module_functions(module: ModuleType) -> list[tuple[str, FunctionType]]:
@@ -119,8 +122,8 @@ def readers() -> dict[str, tuple[str, ...]]:
     for module in transform_modules.values():
         for name, fn in functions(module):
             scan(f"{_module_label(module)}.{name}", fn)
-    for name in RULE_MODULES:
-        for label, fn in module_functions(importlib.import_module(f"tensor_engine.{name}")):
+    for module in rule_modules():
+        for label, fn in module_functions(module):
             scan(label, fn)
     by_claim: dict[str, list[str]] = {}       # keyed by the claim's own (Lean) name
     for attr, labels in sorted(found.items()):

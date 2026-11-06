@@ -15,7 +15,7 @@ from the init, by composing per-primitive and per-transform rules (never a fitte
 
 The gain is the first-order loss decrease: by `first_step_descent` (area Pairing) the loss changes by -lr <G, T(G)> to
 first order, so each group's loss-aligned function-space learning rate (`function_space`: ``aligned``) is its total gain over
-the loss gradient's norm, and "equal function-space step per group" means gains set equal (`group_constants`, ``by="gain"``).
+the loss gradient's norm, and "equal function-space step per group" means gains set equal (`group_constants`).
 The step's whole size (``rms``) and the quadratic model of the loss along it (``curvature``, ``greedy``) need more than the
 gain: the logit change of the step summed over the K uses is the independent-Jacobian energy plus a part coherent across uses
 through the Jacobian they share (claim `step_function_space_coherent`; `use_kernels`, `ParamStep.shared_factor`, and for
@@ -644,7 +644,9 @@ DRAWN_STEP = Stated(
     "unless the gradient is a single rank-one pair; a row, column or factored normalisation, Newton-Schulz of Sign(G), "
     "a post-step second moment, a Sinkhorn balance not reduced to a sign step) is read on one fixed-seed draw of the "
     "law's Gaussian ensemble (`_gradient_draw`): within O(1 / sqrt(rows cols)) of the ensemble's expectation by random "
-    "matrix theory (not proved); its Gaussian entries miss non-Gaussian signals")
+    "matrix theory (not proved); its i.i.d. Gaussian entries miss non-Gaussian signals and inputs and a scale a row or "
+    "column shares across uses: on K << rows, cols uses the factored gain goes as rho = E||a|| / sqrt(E||a||^2) of a "
+    "row's (column's) K-use vector, which the draw reads as a Gaussian's (docs/findings_log.md, 2026-11-04)")
 
 
 def _gradient_draw(law: GradientLaw, rng: np.random.Generator, spectral: bool = False):
@@ -863,6 +865,27 @@ def drawn_step(law: GradientLaw, transform, betas) -> StepResponse:
     return StepResponse(float(np.sum(g * u)), float(np.linalg.norm(u)))
 
 
+def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
+    """Row (``rows``) or column blocks' step on one use's gradient G = k delta x^T (m x n, at eps = 0): row i is
+    sign(delta_i) x sqrt(n) / ||x||, so <G, Q(G)> = |k| ||delta||_1 sqrt(n) ||x||_2 exactly (columns: |k| ||x||_1
+    sqrt(m) ||delta||_2), each nonzero row (column) of norm sqrt(n) (sqrt(m)). Its expectation takes delta and x
+    independent, as `expected_l1`, with the norms' Gamma-matched root means (`gamma_root`). Every row is nonzero: the
+    signal's law (`Stat`) has no atom at zero, as `GradientLaw.nonzero` reads it; columns count the inputs' zero
+    columns (`active_cols`). The draw would read ||delta||_1 / ||delta||_2 on one Gaussian draw of m entries, neither
+    the signal's law nor its expectation."""
+    k, d, x, m, n = abs(law.multiplier), law.delta, law.x, law.rows, law.cols
+    if x is None:
+        # a one-hot or constant input, entries in {0, 1}: ||x||_2 = sqrt(||x||_1); its mean sqrt(E ||x||_1) is a Jensen
+        # upper bound, exact where ||x||_1 is fixed (one use of a one-hot or constant input)
+        x_l1 = sum(c.count * c.energy for c in law.columns)
+        x_l2 = math.sqrt(x_l1)
+    else:
+        x_l1, x_l2 = n * x.abs, gamma_root(n, x.rms, x.kurt)
+    if rows:
+        return StepResponse(k * m * d.abs * math.sqrt(n) * x_l2, math.sqrt(m * n))
+    return StepResponse(k * x_l1 * math.sqrt(m) * gamma_root(m, d.rms, d.kurt), math.sqrt(m * law.active_cols()))
+
+
 def drawn_signs(law: GradientLaw, transform, betas) -> tuple[float, int]:
     """The signs of a transform's first step Q on the gradient's draw (`drawn_step`): their agreement with G, <G, sign Q>
     / ||G||_1 (scale-free, so free of the draw's Gaussian magnitudes; 0 for a zero gradient, whose gain is 0), and Q's
@@ -1011,13 +1034,14 @@ class StepConstants:
     validation_probe: bool = False
     theory: StepConstants | None = field(default=None, repr=False)
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
+    betas: tuple[float, float] = field(kw_only=True)        # the betas the first steps were rendered at
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
 
     @property
     def stated(self) -> tuple[Stated, ...]:
         """What the constants were computed under: the data's laws, the first-step rules' assumptions, the input laws,
-        the init law."""
+        the init law, the betas (always stated: any transform's first step may read them)."""
         def summary(value, correlation=False):
             if value is None or np.ndim(value) == 0:
                 return str(value)
@@ -1040,7 +1064,9 @@ class StepConstants:
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
         ratios = (FIRST_STEP_COHERENCE_RATIOS,) if any(p.ratio_closure for p in self.params.values()) else ()
-        return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated
+        betas = Stated("first-step betas",
+                       f"first steps rendered at betas={self.betas}; a momentum filter's first step reads them")
+        return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated + (betas,)
 
     @property
     def uses(self) -> float:
@@ -1091,26 +1117,21 @@ class StepConstants:
         return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(rms_sq), curvature=curvature,
                     greedy=gain / curvature if curvature else math.inf)
 
-    def group_constants(self, groups: Mapping[str, Sequence[str]], reference: str, by: str = "gain") -> dict[str, float]:
-        """The lr multiplier of each group (relative to ``reference``) under a criterion, from `function_space`:
-        ``by="gain"``: equal aligned step, m_g = gain_ref / gain_g (a group with twice the gain gets half the lr); ``"rms"``:
-        equal RMS step (a lower bound of the step); ``"greedy"``: each group at its own one-step optimum t*_g = gain /
-        curvature, m_g = t*_g / t*_ref (the quadratic model of the loss at init; step 1, not the long horizon)."""
+    def group_constants(self, groups: Mapping[str, Sequence[str]], reference: str) -> dict[str, float]:
+        """The lr multiplier of each group relative to ``reference`` for an equal aligned step (`function_space`
+        ``gain``): m_g = gain_ref / gain_g, so a group with twice the gain gets half the lr."""
         if self.theory is not None:
-            return self.theory.group_constants(groups, reference, by)
-        if by not in ("gain", "rms", "greedy"):
-            raise ValueError(f"unknown criterion {by!r}: gain, rms or greedy")
-        fs = {g: self.function_space(set(names)) for g, names in groups.items()}
-        if by == "greedy":
-            return {g: fs[g]["greedy"] / fs[reference]["greedy"] for g in fs}
-        return {g: fs[reference][by] / fs[g][by] for g in fs}
+            return self.theory.group_constants(groups, reference)
+        gains = {g: self.function_space(set(names))["gain"] for g, names in groups.items()}
+        return {g: gains[reference] / gains[g] for g in gains}
 
 
-def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: DataLaw | None = None,
-                   probe: SpectralProbe | None = None, base_lr: float = 1.0,
+def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int = 1, seq_len: int = 1,
+                   data: DataLaw | None = None, probe: SpectralProbe | None = None, base_lr: float = 1.0,
                    input_stats: Mapping[str, Stat] | None = None) -> StepConstants:
     """The first step of a `GraphModel`'s parameters under an engine optimizer descriptor, composed from the
-    primitives' and transforms' rules (module docstring). ``batch``, ``seq_len``: the sequences and positions of the
+    primitives' and transforms' rules (module docstring). ``betas``: the group betas the first steps are read at (a momentum
+    filter's first step depends on them; reported in ``stated``). ``batch``, ``seq_len``: the sequences and positions of the
     batch the mean loss averages over (`torch_model.loss_fn`, as `validate.measure`'s step: the mean over a parameter's
     uses, `rules.param_activation`);
     ``data``: the data's laws (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform), a
@@ -1123,7 +1144,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .primitives import of
     from .torch_model import param_groups
-    from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS
+    from .torch_optim import DEFAULT_EPS
     from .torch_ops import ENCODINGS
 
     graph = model.graph
@@ -1227,7 +1248,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
     # eps unused: only transform / lr / sphere / step are read
     groups = {g["name"]: g for g in param_groups(model, base_lr, DEFAULT_EPS, optimizer=optimizer,
-                                                 base_betas=DEFAULT_BETAS)}
+                                                 base_betas=betas)}
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]
         g = totals[iid]
@@ -1258,11 +1279,12 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                                  logit_moment(g, classes) if g.mixed else 1.0, g.mixed and g.inv_width > 0.0)
     reported_inputs = {t.name: stat for t, stat in inputs.items()
                        if not ENCODINGS[t.encoding].selects or t.name in input_stats}
-    theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len, data=data,
-                                                       base_lr=base_lr, input_stats=input_stats)
+    theory = None if probe is None else step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len,
+                                                       data=data, base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
                          probe is not None, theory, overridden_inputs=frozenset(input_stats),
-                         init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated))
+                         init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
+                         betas=tuple(betas))
 
 
 def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_probs: Sequence[float] | None = None,
