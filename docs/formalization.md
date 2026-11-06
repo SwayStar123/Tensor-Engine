@@ -2551,7 +2551,7 @@ numbering starts at 2; item 1 is gone):
 
 ### P0.8 Close the gap between the engine and the formalization (2026-10-03 review)
 
-The Lean rule model is generated from the engine's rule sets for 42 of the 42 kinds (P0.8.2; `docs/done.md` "Task 29").
+The Lean rule model is generated from the engine's rule sets for 43 of the 43 kinds (P0.8.2; `docs/done.md` "Task 29").
 
 ### P0.8.1 Coverage gate
 
@@ -2570,7 +2570,7 @@ collected queries and supplemental contexts) and executable protocol-consumption
 
 ### P0.8.2 One source for the rules
 
-42 of 42 kinds generated (`done.md`; formalization.md "Rule-level verification"). Open:
+43 of 43 kinds generated (`done.md`; formalization.md "Rule-level verification"). Open:
 - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`), with one Var per
   attribute size (`block_size`, `kernel_size`, `rows_size`, `copy_axis_size`); generic attribute reads need `OpInfo` to
   carry an attribute map (a protocol change);
