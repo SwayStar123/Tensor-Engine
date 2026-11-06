@@ -508,3 +508,28 @@ def test_invalid_mapped_initialization_is_rejected(init, message):
 
     with pytest.raises(FrontendError, match=message):
         trace(build, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+
+
+class _DeadMarker(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(8, width, bias=False)
+        self.out = nn.Linear(width, 3, bias=False)
+        self.aux = nn.Linear(8, width, bias=False)
+
+    def forward(self, x):
+        multiplier(self.aux(x), "dead_marker")
+        return multiplier(self.out(self.fc(x)), "live_marker")
+
+
+def test_a_multiplier_marker_in_a_dead_branch_needs_no_factor():
+    """The derivation's factors cover the ops a loss reaches: generation and application skip the dead marker."""
+    traced = trace(_DeadMarker, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    d = derive_for(traced.graph, ADAM)
+    assert set(d.factors) == {"live_marker"} and "dead_marker" in traced.multiplier_names
+    rules, model, scale = parameterize(d, ADAM), _DeadMarker(64), {"width": 64}
+    code = generate(traced, model, rules, scale, 1e-3, 1e-8, factors=d.factors, numeric_scales=d.numeric_scales,
+                    base_betas=(0.9, 0.99))
+    assert set(code.multipliers) == {"live_marker"}
+    traced.set_multipliers(d.factors, scale)
+    traced.apply_multipliers(model, rules, scale, d.factors)

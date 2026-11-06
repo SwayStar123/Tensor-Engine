@@ -222,18 +222,20 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     init = traced.init_plan(model, rules, scale, init_law)
 
     factors = dict(factors or {})
-    missing = [name for name in traced.multiplier_names if name not in factors]
+    reached = traced.reached
+    markers = [name for name in traced.multiplier_names if name in reached.tensors]
+    missing = [name for name in markers if name not in factors]
     if missing:
         raise ValueError(f"the model has multiplier markers {missing}: pass the derivation's factors")
-    missing = [name for name in traced.free_modules if name not in factors]
+    missing = [name for name in traced.free_modules if name in reached.tensors and name not in factors]
     if missing:
         raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
     marker_ratios = traced.ratios(scale, {axis for factor in factors.values() for axis in factor.axes})
-    multipliers = {name: factors[name].value(marker_ratios) for name in traced.multiplier_names}
+    multipliers = {name: factors[name].value(marker_ratios) for name in markers}
     modules = dict(model.named_modules())
     free = {}
     for name, factor in factors.items():
-        if name in traced.multiplier_names:
+        if name in markers:
             continue
         if name not in modules:
             raise ValueError(f"derived factor {name!r} names no module of the model: "
@@ -247,11 +249,11 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     note = f"scale {dict(scale)}"
     parameter_multipliers = traced.parameter_multipliers(model, rules, ratios)
     from .primitives import of
-    expected_scales = {(op.output.name, attribute): value for op in traced.graph.ops
-                       for attribute, value in of(op).numeric_scales(op, traced.graph).items()}
+    expected_scales = {(op.output.name, attribute): value for op in reached.ops
+                       for attribute, value in of(op).numeric_scales(op, reached).items()}
     if dict(numeric_scales) != expected_scales:
         raise ValueError("numeric_scales must equal the traced graph's complete derived numeric constants")
-    ops = {op.output.name: op for op in traced.graph.ops}
+    ops = {op.output.name: op for op in reached.ops}
     numeric_constants = {}
     for (output, attribute), (scale, reason) in numeric_scales.items():
         numeric_constants[f"{output}.{attribute}"] = {
@@ -261,4 +263,5 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
         }
     return Generated(init=tuple(init), multipliers=multipliers, factors=free,
                      parameter_multipliers=parameter_multipliers, numeric_constants=numeric_constants,
-                     groups=tuple(groups), note=note, stated=stated(init_law, traced.graph) + plan_stated(init) + unreached_stated(rules))
+                     groups=tuple(groups), note=note, stated=stated(init_law, traced.graph) + plan_stated(init)
+                     + unreached_stated(rules))

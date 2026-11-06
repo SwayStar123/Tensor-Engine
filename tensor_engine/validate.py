@@ -102,11 +102,13 @@ class HeldSelection:
 
 
 class ModuleConformance(dict):
-    """``{axis: [Check]}`` of `module_conformance`, plus the `Unobservable` quantities it listed."""
+    """``{axis: [Check]}`` of `module_conformance`, plus the `Unobservable` quantities it listed and the parameters it
+    checked unchanged (``unstepped``)."""
 
     def __init__(self):
         super().__init__()
         self.unobservable: list[Unobservable] = []
+        self.unstepped: dict = {}       # the derivation's unstepped parameters (`Derivation.unstepped`): held fixed
 
 
 # Finite-size allowance (`off`): how far a slope at a case's small sizes may sit from its exponent (subleading terms).
@@ -565,6 +567,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     if derivation is None:
         graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
+    graph = d.graph             # what the derivation steps: the dead ops and the unstepped parameters do not execute
     rules = parameterize(d, optimizer, gauge)
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
@@ -971,7 +974,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
     base_positions = _node_positions(_symbolic_trace(base_model), traced.stacks)
     streams = [f"{prefix}.stream" for prefix in traced.stacks if f"{prefix}.stream" in traced.graph.tensors]
     positions = {name: _structural_position(traced, base_positions, name)      # engine tensor -> (position, role)
-                 for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]}
+                 for name in [*traced.layout_nodes, *traced.tensor_nodes, *traced.internal_nodes, *streams]
+                 if name in d.graph.tensors}
     reference_positions = frozenset(position for position, role in positions.values() if role is not None)
     roles_at = {base_positions[node]: roles for node, roles in traced.loss_roles.items()}
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
@@ -991,7 +995,7 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     scale = {**fixed_scale, **values}
                     marker_ratios = traced.ratios(scale)
                     set_multiplier_values({name: d.factors[name].value(marker_ratios)
-                                           for name in traced.multiplier_names})
+                                           for name in traced.multiplier_names if name in d.graph.tensors})
                     traced.init_(model, rules, scale, init_law=init_law)
                     traced.apply_multipliers(model, rules, scale, d.factors)
                     inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
@@ -1014,6 +1018,8 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
                                                  base_betas=base_betas)
                     opt = EngineOptimizer(groups)
+                    held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
+                                  if traced.engine_name(name) in d.unstepped}
                     for step in range(steps):
                         opt.zero_grad()
                         held.rewind()
@@ -1024,12 +1030,16 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         if step == 0:
                             layers: dict[str, list[float]] = {}     # per engine parameter, averaged per seed
                             for torch_name, p in model.named_parameters():
-                                if p.grad is not None:
+                                if p.grad is not None and traced.engine_name(torch_name) not in d.unstepped:
                                     layers.setdefault(traced.engine_name(torch_name), []).append(
                                         p.grad.pow(2).mean().item())
                             for name, ms in layers.items():
                                 acc.setdefault(("param", name), []).append(float(np.mean(ms)))
                         opt.step()
+                    changed = [name for name, p in model.named_parameters() if name in held_fixed
+                               and not torch.equal(p, held_fixed[name])]
+                    if changed:
+                        raise ValueError(f"unstepped parameters {changed} moved: the optimizer groups must leave them out")
                     held.rewind()
                     traced.hold_modes(model.eval())
                     with torch.no_grad():
@@ -1103,6 +1113,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         executed_sizes[axis] = rounded
     stack_sizes = {axis: min(executed_sizes[axis]) for axis in set(traced.stacks.values()) & set(axes)}
     result = ModuleConformance()
+    result.unstepped = dict(derivation.unstepped)
     for axis in axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
@@ -1110,15 +1121,15 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                                          base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds,
                                          first_seed=first_seed, steps=steps, device=device, stack_sizes=stack_sizes,
                                          init_law=init_law)
-        result[axis] = _checks(traced.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
+        result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
-        got, expected = measured(result[axis]), expected_quantities(traced.graph)
+        got, expected = measured(result[axis]), expected_quantities(derivation.graph)
         missing = expected - got
         hidden = missing & set(traced.unobservable)
         if missing - hidden or (hidden and not allow_unobservable):
             raise UnsupportedMeasurementError(f"{axis}: module measurement missing {sorted(missing)}")
         result.unobservable += [
-            Unobservable(axis, quantity, name, traced.graph.tensors[name].producer.kind,
+            Unobservable(axis, quantity, name, derivation.graph.tensors[name].producer.kind,
                          traced.unobservable[quantity, name])
             for quantity, name in sorted(hidden)]
         if not result[axis]:

@@ -73,9 +73,10 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claim_terms_used, claims_used, shifted
 from .claims.attainment import InitStructure, attains_table, forward_upper_only
 from .assumptions import (DEPTH_COHERENCE, EXACT_CANCELLATION, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
-                          LOSS_INVARIANT_PARAMETER, STATED_DESIDERATA, TRAINING_GRADIENT_LR, UNIT_LOSS_GRADIENT,
-                          UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence, ExactRank, GradientScale, Propagation,
-                          Stated, Structure, attained_divisors, previous_solve_fixed_point, readout_coherence)
+                          LOSS_INVARIANT_PARAMETER, NAME_LISTS, PARAM_PAIRS, STATED_DESIDERATA, TRAINING_GRADIENT_LR,
+                          UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, ZERO_PRODUCTS, Beta, Coherence, ExactRank,
+                          GradientScale, Propagation, Stated, Structure, attained_divisors, previous_solve_fixed_point,
+                          readout_coherence)
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError, ScaleTooComplex
 from .exponents import ONE, Affine, Envelope, Mono, Var, exact_key, mono_max, mono_min, ray_label
 from .graph import Graph, Op, Param, Tensor, along_scale, total_size
@@ -335,7 +336,8 @@ class Derivation(DesiderataReport):
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
     # the graph `derive` was given (``graph``: its copy without the steps it does not take), and the parameters given no
-    # optimizer coefficients, each with why (`unstepped_graph`): frozen in ``graph``, or dropped when identically zero
+    # optimizer coefficients, each with why (`unstepped_graph`): unreached (not in ``graph``), or loss-invariant (frozen
+    # in ``graph``, or dropped when identically zero); parameters the user froze are not listed
     source: Graph | None = None
     unstepped: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     # the init scales it was given, per parameter (pretrained, ``init``, a fixed constant): `_derive_with`'s ``fixed``
@@ -2943,15 +2945,24 @@ def _check_assumed_names(graph: Graph, assumptions: Assumptions) -> None:
 
 
 def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> Assumptions:
-    """``assumptions`` as the user's ``source`` graph validates them, less the ops `unstepped_graph` dropped (no rule
-    reads them)."""
+    """``assumptions`` as the user's ``source`` graph validates them, less the entries naming what `unstepped_graph`
+    dropped (no rule reads them): every name-carrying field (`assumptions.NAME_LISTS` and the pairs)."""
     _check_assumed_names(source, assumptions)
-    kept = set(graph.tensors)
+    _check_coherent_tensors(source, assumptions)
+    dropped = source.tensors.keys() - graph.tensors.keys()
+    dropped_params = source.params.keys() - graph.params.keys()
+    kept = {t.source for t in graph.tensors.values()}
+    changes = {}
+    for field in NAME_LISTS:
+        value = getattr(assumptions, field)
+        changes[field] = None if value is None else tuple(n for n in value if n not in dropped)
+    for field in PARAM_PAIRS:
+        changes[field] = tuple(pair for pair in getattr(assumptions, field) if pair[0] not in dropped_params)
     means = assumptions.broadcast_means
-    averaged = assumptions.coherent_averages
-    return replace(assumptions,
-                   broadcast_means=None if means is None else tuple(m for m in means if m[0] in kept),
-                   coherent_averages=None if averaged is None else tuple(n for n in averaged if n in kept))
+    changes["broadcast_means"] = None if means is None else tuple(m for m in means if m[0] not in dropped)
+    coherent = assumptions.init_coherent
+    changes["init_coherent"] = None if coherent is None else tuple(t for t in coherent if t.source in kept)
+    return replace(assumptions, **changes)
 
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
@@ -2996,12 +3007,17 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions,
                               init_coherent=tuple(graph.tensors[c.op] for c in contractions if c.coherent))
     else:
-        outputs = {tensor.source for tensor in graph.tensors.values()}
-        for output in assumptions.init_coherent:
-            if not isinstance(output, Tensor) or output.source not in outputs:
-                name = getattr(output, "name", repr(output))
-                raise DerivationError(f"init_coherent {name!r}: tensor does not belong to this graph")
+        _check_coherent_tensors(graph, assumptions)
     return assumptions
+
+
+def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
+    """Refuses a supplied ``init_coherent`` naming a tensor the graph does not have."""
+    outputs = {tensor.source for tensor in graph.tensors.values()}
+    for output in assumptions.init_coherent or ():
+        if not isinstance(output, Tensor) or output.source not in outputs:
+            name = getattr(output, "name", repr(output))
+            raise DerivationError(f"init_coherent {name!r}: tensor does not belong to this graph")
 
 
 def along_graph(graph: Graph, rates: dict[str, Fraction]) -> Graph:

@@ -143,7 +143,8 @@ def test_unreached_parameter_exports_no_init_and_no_coefficients():
     graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
-    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32},
+                                               include_provenance=True)))
     entry = data["parameters"]["W_unused"]
     assert {c: entry["entries"][c]["status"] for c in ("init_std", "multiplier", "lr", "eps", "weight_decay")} == {
         "init_std": "not_applicable", "multiplier": "exponent", "lr": "not_applicable", "eps": "not_applicable",

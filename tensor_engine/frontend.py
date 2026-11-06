@@ -813,6 +813,12 @@ class Traced:
                 multipliers[name] = value
         return multipliers
 
+    @property
+    def reached(self) -> Graph:
+        """The graph without the ops no loss reaches (`Graph.reaching`): what a derivation's factors and numeric scales
+        cover."""
+        return self.graph.reaching()
+
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                           scale: Mapping[str, float],
                           factors: Mapping[str, Mono] | None = None) -> list:
@@ -839,7 +845,8 @@ class Traced:
                 raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once")
             registrations.append((module, attribute, value))
 
-        missing = [name for name in self.free_modules if name not in factors]
+        reached = self.reached.tensors
+        missing = [name for name in self.free_modules if name in reached and name not in factors]
         if missing:
             raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
         modules = dict(model.named_modules())
@@ -857,12 +864,14 @@ class Traced:
 
     def set_multipliers(self, factors: Mapping[str, Mono], scale: Mapping[str, float]) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale."""
-        missing = [name for name in self.multiplier_names if name not in factors]
+        reached = self.reached.tensors
+        missing = [name for name in self.multiplier_names if name in reached and name not in factors]
         if missing:
             raise ValueError(f"derived factors are missing marker multipliers: {missing}")
-        required = {axis for name in self.multiplier_names for axis in factors[name].axes}
+        names = [name for name in self.multiplier_names if name in factors]
+        required = {axis for name in names for axis in factors[name].axes}
         ratios = self.ratios(scale, required)
-        set_multiplier_values({name: factors[name].value(ratios) for name in self.multiplier_names})
+        set_multiplier_values({name: factors[name].value(ratios) for name in names})
 
 
 @contextlib.contextmanager

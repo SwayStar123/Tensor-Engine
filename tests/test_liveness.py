@@ -17,6 +17,8 @@ from fractions import Fraction
 import pytest
 import torch
 
+from tensor_engine import ADAM, SGD, derive
+from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Cut, executed, liveness
@@ -24,6 +26,7 @@ from tensor_engine.model_zoo import models
 from tensor_engine.onset import invariant_params
 from tensor_engine.primitives import KINDS, conformance_cases, of
 from tensor_engine.primitives.base import ALL
+from tensor_engine.validate import conformance
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -470,7 +473,7 @@ def test_whole_invariant_parameters_are_onsets(name):
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))
 def test_invariance_rules_are_unions_of_single_kinds(name):
-    """`Primitive.derived_invariance`' contract, which liveness's entry-level pass relies on: on every op of every checked
+    """`Primitive.derived_invariance`'s contract, which liveness's entry-level pass relies on: on every op of every checked
     graph (each primitive's conformance graph among them), the rule at any set of output kinds is the union of its
     rules at none and at each single kind."""
     for op in GRAPHS[name][0]().ops:
@@ -534,3 +537,45 @@ def test_softmax_shift_is_an_invariance_cut(mask):
     shifted = graph.bias(graph.contract(hidden, hidden, over=head_dim, name="scores"), "score_shift", dims=(heads,))
     graph.loss(graph.softmax(shifted, "probabilities", mask=mask))
     assert check(graph).reasons == {"score_shift__0": (Cut("invariant", "softmax 'probabilities'@0"),)}
+
+
+def _chain_with_dead_linear(dead: bool):
+    g = Graph()
+    h, d = dense(g)
+    t = g.act(h, "gelu", name="act")
+    dead_tensor = g.linear(h, d, "dead") if dead else None
+    g.loss(g.linear(t, g.dim("out"), "W_out"))
+    return g, dead_tensor
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
+def test_conformance_compares_only_the_derived_graph_past_a_dead_op(optimizer):
+    """The executed model is the derivation's pruned graph: a dead linear has no row and is not a KeyError."""
+    graph, _ = _chain_with_dead_linear(True)
+    checks = conformance(graph, optimizer, "d", ratios=(2, 4, 8), base={"d": 16, "in": 8, "out": 8}, batch=2, seq=1,
+                         seeds=2)
+    names = {c.name for c in checks}
+    assert checks and not any("dead" in name for name in names)
+
+
+def test_conformance_runs_past_a_loss_invariant_gain():
+    """A scalar gain before an eps = 0 norm is frozen by the derivation, not measured (its gradient is a rounding zero)."""
+    graph = scalar_gain_graph()
+    derivation = derive(graph)
+    assert "scalar" in derivation.unstepped
+    checks = conformance(graph, ADAM, "d", ratios=(2, 4, 8), base={"d": 16, "in": 8, "out": 8}, batch=2, seq=1, seeds=2)
+    assert checks and ("param", "scalar") not in {(c.quantity, c.name) for c in checks}
+
+
+def test_assumptions_naming_dead_tensors_are_dropped_with_them():
+    """Every name-carrying field is validated on the user's graph and loses the entries naming pruned items."""
+    graph, dead = _chain_with_dead_linear(True)
+    reference = derive(_chain_with_dead_linear(False)[0])
+    for field in ("init_coherent",):
+        d = derive(graph, Assumptions(**{field: (dead,)}))
+        assert getattr(d.assumptions, field) == ()
+        assert d.scales == reference.scales
+    d = derive(graph, Assumptions(depth_tied=(dead.name,), copy_common=(dead.name,), grown_starts=(dead.name,),
+                                  update_ranks=(("dead", Mono.of(d=1)),), structures=(("dead", "flat"),)))
+    assert not d.assumptions.depth_tied and not d.assumptions.copy_common and not d.assumptions.grown_starts
+    assert not dict(d.assumptions.update_ranks) and "dead" not in dict(d.assumptions.structures)

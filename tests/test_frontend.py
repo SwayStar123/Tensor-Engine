@@ -31,6 +31,7 @@ from tensor_engine.primitives import of
 from tensor_engine.graph import Count
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS
+from tensor_engine.validate import module_conformance
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import read_fans
 from tests.cached import copied
@@ -2017,6 +2018,17 @@ def test_dead_traced_head_ending_in_a_norm_leaves_the_live_derivation_unchanged(
     _assert_live_derivation_unchanged_by_dead_branch(
         _derived(_trace_head(True).graph, optimizer), _derived(_trace_head(False).graph, optimizer),
         {"aux.weight", "norm.weight"})
+
+
+def test_module_conformance_compares_the_live_graph_of_a_module_with_an_unused_head():
+    traced = _trace_head(True)
+    derivation = derive_for(traced.graph, ADAM)
+    result = module_conformance(lambda width: _Head(width, True), lambda m: (torch.randn(2, 8),), traced, derivation,
+                                parameterize(derivation, ADAM), ADAM, ratios=(2, 4, 8), seeds=2,
+                                gradient_scale="init")
+    dead = {"aux.weight", "norm.weight", "norm.bias"}
+    assert dead == set(result.unstepped) and result["width"]
+    assert not dead & {c.name for c in result["width"]}
 
 
 def test_traced_module_with_an_unused_head_keeps_the_head_out_of_the_optimizer_and_the_multipliers():

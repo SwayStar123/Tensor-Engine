@@ -292,7 +292,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
                 resolved = resolve_assumptions(derivation.graph, assumptions)
             if resolved == derivation.assumptions:
                 continue
-            ablated = derive(derivation.graph, assumptions, independent, init, optimizer)
+            ablated = derive(derivation.source, assumptions, independent, init, optimizer)
         except CertificateValidationError:
             raise
         except DerivationError as error:
