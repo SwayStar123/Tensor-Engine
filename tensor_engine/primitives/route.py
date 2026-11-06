@@ -86,7 +86,7 @@ def top_base(op: Op) -> Fraction:
 
 
 def _trained_router(op: Op) -> bool:
-    """Whether a trained parameter computes the route's scores."""
+    """Whether a trained parameter is upstream of the route's scores."""
     from ..solve import upstream_ops
     return any(o.param is not None and o.param.trainable for o in upstream_ops([op.inputs[0]]))
 
@@ -194,7 +194,7 @@ class Route(Primitive):
         "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
-    assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, BOUNDARY_AVOIDANCE, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
+    assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
 
     rule_set = rulelang.RuleSet(
         "route",
@@ -239,6 +239,7 @@ class Route(Primitive):
         return (self.assumes + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ROUTE_MARGIN, ROUTE_CROSSING, EXPERT_CONTRAST) if flips else ())
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
+                + (() if op.attrs["selects_all"] else (BOUNDARY_AVOIDANCE,))  # the free steps re-select, held or not
                 + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
                 + ((ROUTER_OWN_DESCENT,) if split else ())
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] else ())

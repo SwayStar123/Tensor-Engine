@@ -579,8 +579,8 @@ EXPERT_CONTRAST = Stated(
 
 ROUTER_MAXIMALITY = Stated(
     "router's own maximality",
-    "a route's router lr is sized by its scores' own Theta(1) step (the per-parameter maximal update), a convention: "
-    "the routed output's maximality alone does not force it (p22 Theorem 13)")
+    "a trained parameter upstream of a route's scores is sized by its own output's Theta(1) step (the per-parameter "
+    "maximal update), a convention: the routed output's maximality alone does not force it (p22 Theorem 13)")
 
 BOUNDARY_AVOIDANCE = Stated(
     "boundary avoidance",

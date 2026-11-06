@@ -761,7 +761,8 @@ def test_a_route_selecting_every_member_has_no_flip_term(every):
     assert op.attrs["selects_all"] == every
     assert (terms(False) == terms(True)) == every, (terms(False), terms(True))
     flips = {"route margin", "route crossing", "expert contrast"}
-    assert flips.isdisjoint(s.name for s in of(op).stated(op, Assumptions())) == every
+    names = {s.name for s in of(op).stated(op, Assumptions())}
+    assert (flips.isdisjoint(names) and "boundary avoidance" not in names) if every else flips | {"boundary avoidance"} <= names
 
 
 def test_held_reading_takes_the_held_changes_and_keeps_the_gradients():

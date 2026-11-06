@@ -41,6 +41,7 @@ from .init_law import InitLaw
 from .onset import forward_sweep, onset
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .primitives import of
+from .rules import operands
 from .primitives.keymask import objective
 from .solve import Derivation, derive_for, evaluate_resolved
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
@@ -713,7 +714,9 @@ def held_reading(d: Derivation) -> Derivation:
     executes them (`HeldSelection`): the held evaluation's change rows (exponent, attainment, unsoundness, crossovers,
     streams, own part) and statements; its forward, gradient and parameter rows stay ``d``'s, since the steps before
     the measured one re-select freely."""
-    if d.assumptions.held_selection:
+    # the flag is read only by a ranking rule's flip term (`route.FLIP`): without a route that can re-select, d is held
+    if d.assumptions.held_selection or not any(len(operands(op)) > len(op.inputs) and not op.attrs["selects_all"]
+                                               for op in d.graph.ops):
         return d
     assumptions = replace(d.assumptions, held_selection=True)
     held = evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors)
