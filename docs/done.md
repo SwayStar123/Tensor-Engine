@@ -1,4 +1,12 @@
 # Done
+- **Task 80 activation claims and Lean (2026-11-06).** Every claim the act rule routes to names the activation's
+  executed op: `ACT_BACKWARD` is generated from each activation's Lean backward map (`Activation.lean_vjp`), all
+  differential-tested; new Lean VJPs (identity, hardswish, tanh GELU, sin, decay gate, leaky ReLU, sqrt) and
+  `Ops.hardSwish`. Attainment reads only a row's own entries; the AbsInt lower moments (gelu_tanh, hardswish, relu6,
+  sin) are ActMoments claims ATTAINS cites. leaky_relu is one family over its slope (claims for every slope in
+  [0, 1]; 0 is relu, 1 the identity, others refused). sqrt runs on an input the graph floors at a positive constant
+  (`entry_floor`: h * h + c, a positive activation of a bounded input), claims on [m, inf) proved; refused elsewhere.
+  exp's range M is reported by the Lipschitz certificate (`Certificate.ranges`).
 - **Task 80 fourth review fixes (2026-11-06).** A graph input has an origin (`INPUT_ORIGINS`): only data is read
   bounded under `bounded_data`; a fixed projection `x @ B` derives no tail, a feature map through a capped activation
   is bounded. A `max_norm` lookup's own renormalisation is not an in-place write; `x *= c` on an input is refused.

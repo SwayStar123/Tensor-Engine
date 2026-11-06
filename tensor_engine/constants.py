@@ -27,13 +27,18 @@ _INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
 ACTIVATIONS = numpy_functions()      # name -> numpy function (`activations.ACTIVATIONS`)
 
 
-def _numpy(fn: str):
-    """The numpy function of ``fn`` (a family member's key: `activations.key`); a floored activation (sqrt) has no
-    Gaussian-input constant: its input is floored, not Gaussian."""
+def _gaussian(fn: str):
+    """The registry activation ``fn`` (a family member's key: `activations.key`) whose constants are read at a Gaussian
+    input; a floored one (sqrt) has none: its input is floored, not Gaussian."""
     if REGISTRY[fn].floored:
         raise ValueError(f"{fn}: no Gaussian-input constant: its input is floored at a positive constant "
                          "(`Activation.floored`), not Gaussian")
-    return ACTIVATIONS[fn] if fn in ACTIVATIONS else REGISTRY[fn].numpy
+    return REGISTRY[fn]
+
+
+def _numpy(fn: str):
+    """The numpy function of ``fn`` (`_gaussian`)."""
+    return ACTIVATIONS[fn] if fn in ACTIVATIONS else _gaussian(fn).numpy
 
 
 def _panel_edges(feature: float, breaks) -> np.ndarray:
@@ -109,7 +114,7 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     (`Activation.second_moment_claim`, e.g. relu: claims.ACT_RELU_FORWARD, E[relu(z)^2] = 1 / 2); the others by
     composite Gauss-Legendre quadrature at the activation's own length scale (O(1) in x, so 1 / input_rms in z):
     accurate at every input scale (`gaussian_mean`)."""
-    claim = REGISTRY[fn].second_moment_claim
+    claim = _gaussian(fn).second_moment_claim
     if claim is not None:
         return input_rms * math.sqrt(float(getattr(claims, claim).value("second_moment")))
     return math.sqrt(act_moment(fn, 2, input_rms))
@@ -122,7 +127,7 @@ def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
     f = _numpy(fn)
     if r == 0:
         return float(f(np.array(0.0))) ** p
-    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
     return gaussian_mean(lambda z: f(r * z) ** p, feature=1.0 / r, breaks=breaks)
 
 
@@ -130,7 +135,7 @@ def act_corr(fn: str, input_rms: float, rho: float) -> float:
     """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs
     (RMS input_rms) have correlation rho. Computed by feature-scale quadrature."""
     return _remembered("act_corr", fn, input_rms, rho, lambda: scalar_moments(
-        fn, _numpy(fn), input_rms, rho, REGISTRY[fn].breakpoints, act_rms(fn, input_rms) ** 2)[1])
+        fn, _numpy(fn), input_rms, rho, _gaussian(fn).breakpoints, act_rms(fn, input_rms) ** 2)[1])
 
 
 # (reading, activation, input RMS, rho, its declared breakpoints and value at zero, the quadrature's constants, the ids
@@ -141,7 +146,7 @@ _CORRELATIONS: dict = {}
 
 def _remembered(reading: str, fn: str, input_rms: float, rho: float, compute):
     kept = (_numpy(fn), _GL_NODES, _GL_WEIGHTS, quad)
-    declared = REGISTRY[fn]
+    declared = _gaussian(fn)
     key = (reading, fn, input_rms, rho, declared.breakpoints, declared.derivative_at_zero, GL_ORDER, PANEL, TAIL,
            _INV_SQRT_2PI, *map(id, kept))
     if key not in _CORRELATIONS:
@@ -267,11 +272,11 @@ def _derivative_corr(fn: str, input_rms: float, rho: float) -> float:
         return (f(x + h) - f(x - h)) / (2 * h)
 
     if r == 0:
-        value = REGISTRY[fn].derivative_at_zero
+        value = _gaussian(fn).derivative_at_zero
         if value == 0:
             raise ValueError(f"act_corr_map is undefined for {fn} at zero input RMS")
         return 1.0
-    points = tuple(point + offset for point in REGISTRY[fn].breakpoints for offset in (-h, 0.0, h))
+    points = tuple(point + offset for point in _gaussian(fn).breakpoints for offset in (-h, 0.0, h))
     norm = gaussian_mean(lambda z: g(r * z) ** 2, feature=1.0 / r, breaks=tuple(point / r for point in points))
     if norm == 0:
         raise ValueError(f"act_corr_map is undefined for {fn}: activation second moment is zero")
@@ -308,7 +313,7 @@ def act_abs(fn: str, input_rms: float = 1.0) -> float:
     if r == 0:
         return abs(float(_numpy(fn)(np.array(0.0))))
     f = _numpy(fn)
-    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
     return gaussian_mean(lambda z: np.abs(f(r * z)), feature=1.0 / r, breaks=breaks)
 
 
@@ -319,9 +324,9 @@ def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
     sqrt(1/2) (the Gaussian is symmetric)."""
     r = abs(input_rms)
     if r == 0:
-        return abs(REGISTRY[fn].derivative_at_zero)
+        return abs(_gaussian(fn).derivative_at_zero)
     f, h = _numpy(fn), 1e-5
-    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
     return math.sqrt(gaussian_mean(lambda z: ((f(r * z + h) - f(r * z - h)) / (2 * h)) ** 2,
                                    feature=1.0 / r, breaks=breaks))
 
@@ -347,9 +352,9 @@ def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
     `act_derivative_rms`): the mean |.| of a gradient passed through it is its mean |.| times this (independent factors)."""
     r = abs(input_rms)
     if r == 0:
-        return abs(REGISTRY[fn].derivative_at_zero)
+        return abs(_gaussian(fn).derivative_at_zero)
     f, h = _numpy(fn), 1e-5
-    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
     return gaussian_mean(lambda z: np.abs((f(r * z + h) - f(r * z - h)) / (2 * h)),
                          feature=1.0 / r, breaks=breaks)
 
@@ -360,7 +365,7 @@ def act_kurtosis(fn: str, input_rms: float = 1.0) -> float:
     f = _numpy(fn)
     if r == 0:
         return 1.0 if float(f(np.array(0.0))) else 3.0
-    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
     m2 = act_moment(fn, 2, r)
     return act_moment(fn, 4, r) / m2 ** 2 if m2 > 0 else 3.0
 
@@ -373,6 +378,6 @@ def act_derivative_kurtosis(fn: str, input_rms: float = 1.0) -> float:
     if r == 0:
         return 1.0
     d = lambda z: (f(r * z + h) - f(r * z - h)) / (2 * h)  # noqa: E731
-    breaks = tuple(x / r for x in REGISTRY[fn].breakpoints)
+    breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
     m2 = gaussian_mean(lambda z: d(z) ** 2, feature=1.0 / r, breaks=breaks)
     return gaussian_mean(lambda z: d(z) ** 4, feature=1.0 / r, breaks=breaks) / m2 ** 2 if m2 > 0 else 1.0

@@ -373,10 +373,12 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "hardswish": Activation("bounded_input", "torch.nn.functional.hardswish", _hardswish,
                             modules=("torch.nn.Hardswish",), functions=("torch.nn.functional.hardswish",),
                             forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5, breakpoints=(-3.0, 3.0),
-                            gaussian_mean_nonzero=True, lipschitz=1.5, magnitude=(0.0, 1.0, None), lean_vjp="Ops.hardSwishVjp"),
+                            gaussian_mean_nonzero=True, lipschitz=1.5, magnitude=(0.0, 1.0, None),
+                            lean_vjp="Ops.hardSwishVjp"),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
-                       forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0), lean_vjp="Ops.tanhVjp"),
+                       forward_claim="ACT_BOUNDED_FORWARD", lipschitz=1.0, magnitude=(0.0, 1.0, 1.0),
+                       lean_vjp="Ops.tanhVjp"),
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
                        modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
@@ -384,7 +386,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.geluVjp", "Coefficients.measurable_geluD", "Coefficients.geluD_neg",
                            "Coefficients.geluD_ge_half", "Coefficients.geluD_abs"),
-                       gaussian_mean_nonzero=True, lipschitz=GELU_LIPSCHITZ, magnitude=(0.0, 1.0, None), lean_vjp="Ops.geluVjp"),
+                       gaussian_mean_nonzero=True, lipschitz=GELU_LIPSCHITZ, magnitude=(0.0, 1.0, None),
+                       lean_vjp="Ops.geluVjp"),
     # tanh-approximated GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))): within 0.0005 of exact GELU,
     # |gelu_tanh z| <= |z| and the same O(1)-input behaviour; like sin it has no Lean claim of its own (output ~ input).
     # phi'(z) + phi'(-z) = 1, so sup |phi'| = phi'(1.41850...) = 1.1289931 (the root of phi''), rounded up.
@@ -399,12 +402,14 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.siluVjp", "Coefficients.measurable_siluD", "Coefficients.siluD_neg",
                            "Coefficients.siluD_ge_half", "Coefficients.siluD_abs"),
-                       gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None), lean_vjp="Ops.siluVjp"),
+                       gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None),
+                       lean_vjp="Ops.siluVjp"),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",), monotone=True, one_signed=True, forward_claim="ACT_SIGMOID_FORWARD",
                           zero_at_zero=False,
-                          derivative_at_zero=0.25, positive_floor="bounded_input", strictly_positive=True, gaussian_mean_nonzero=True,
+                          derivative_at_zero=0.25, positive_floor="bounded_input", strictly_positive=True,
+                          gaussian_mean_nonzero=True,
                           lipschitz=0.25, magnitude=(0.5, 0.25, 1.0), lean_vjp="Ops.sigmoidVjp"),
     # |c z| = c |z| (claims.ACT_ABS_FORWARD): positively homogeneous like relu, E|z|^2 = 1 exactly; even, one-signed and
     # not monotone; torch's abs'(0) = sgn(0) = 0
@@ -418,7 +423,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # claims
     "exp": Activation("bounded_input", "torch.exp", np.exp, functions=("torch.exp",), methods=("exp",), monotone=True,
                       one_signed=True, forward_claim="ACT_EXP_FORWARD", zero_at_zero=False,
-                      lipschitz_claim="ACT_EXP_LIPSCHITZ", backward_claim="ACT_EXP_BACKWARD", positive_floor="bounded_input", strictly_positive=True,
+                      lipschitz_claim="ACT_EXP_LIPSCHITZ", backward_claim="ACT_EXP_BACKWARD",
+                      positive_floor="bounded_input", strictly_positive=True,
                       gaussian_mean_nonzero=True, on_range=lambda m: m.exp(), lean_vjp="Ops.expVjp"),
     # |sin z| <= min(|z|, 1), |sin'| <= 1: the bounds the bounded-input rules use for tanh (output ~ input for an O(1)
     # input, 1-Lipschitz, derivative O(1)); for a large input it is not even monotone, hence the O(1)-input requirement.
@@ -430,7 +436,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 functions=("tensor_engine.activations.bounded_decay",), monotone=True, one_signed=True,
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5),
-                                positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197, magnitude=(1.0, 0.0, 1.0),
+                                positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,
+                                magnitude=(1.0, 0.0, 1.0),
                                 lean_vjp="Ops.boundedDecayVjp"),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2; for a large input
     # softplus is linear and for a very negative one exponentially small, hence the O(1)-input requirement. Executed as
@@ -439,7 +446,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                            functions=("torch.nn.functional.softplus",), monotone=True, one_signed=True,
                            forward_claim="ACT_SOFTPLUS_FORWARD",
                            zero_at_zero=False, derivative_at_zero=0.5, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
-                           backward_claim="ACT_SOFTPLUS_BACKWARD", positive_floor="bounded_input", gaussian_mean_nonzero=True,
+                           backward_claim="ACT_SOFTPLUS_BACKWARD", positive_floor="bounded_input",
+                           gaussian_mean_nonzero=True,
                            lipschitz=1.0, magnitude=(math.log(2), 1.0, None)),
     "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
                                 functions=("tensor_engine.activations.sqrt_softplus",), monotone=True, one_signed=True,
