@@ -1381,7 +1381,7 @@ def test_top_level_frequency_buffer_serves_every_block():
 def test_einsum_with_a_summed_label_of_size_above_one_is_not_rope():
     """``ik,jk->ij`` sums k over 5 positions of the first factor: 5 t f, not a product of the two."""
     angles = lambda positions, frequencies: torch.einsum(  # noqa: E731
-        "ik,jk->ij", positions[:, None].float().expand(-1, 5), frequencies[:, None].expand(-1, 5))
+        "ik,jk->ij", positions[:, None].float().expand(-1, 5), frequencies[:, None])
     with pytest.raises(FrontendError, match="its angle table is not cat.f, f. over the last axis"):
         trace(lambda width: _Rotary(width, angles=angles), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
 
@@ -1882,6 +1882,21 @@ class _InBatch(nn.Module):
         return torch.einsum("bf,cf->bc", i, t) if self.spelling == "einsum" else i @ t.t()
 
 
+class _Broadcast(nn.Module):
+    """A gate's one feature contracted with a readout's ``width``: einsum broadcasts the size-1 label."""
+
+    def __init__(self, width, spelling):
+        super().__init__()
+        self.width, self.spelling = width, spelling
+        self.gate = nn.Linear(width, 1, bias=False)
+        self.readout = nn.Parameter(torch.randn(width, width) / width)
+
+    def forward(self, x):
+        g = self.gate(x)
+        return torch.einsum("btk,ok->bto", g if self.spelling == "einsum" else g.expand(-1, -1, self.width),
+                            self.readout)
+
+
 def _exponent_table(graph, optimizer):
     from tensor_engine import derive_for, parameterize
     return {name: (rule.multiplier, rule.init_std, rule.lr, rule.eps, rule.weight_decay)
@@ -1891,7 +1906,8 @@ def _exponent_table(graph, optimizer):
 @pytest.mark.parametrize("model, example, layouts, spellings", [
     (_Spelled, TOKENS, {"x": "BTF"}, ("matmul", "linear")),
     (_InBatch, lambda m: (torch.randn(4, 6), torch.randn(4, 5)), {"image": "BF", "text": "BF"}, ("matmul",)),
-], ids=["attention_and_readout", "in_batch_logits"])
+    (_Broadcast, TOKENS, {"x": "BTF"}, ("expanded",)),
+], ids=["attention_and_readout", "in_batch_logits", "broadcast_contracted_label"])
 def test_einsum_derives_as_its_matmul_spelling(model, example, layouts, spellings):
     """``einsum`` is its definition, a batched matmul between permutations; a parameter readout ``x @ W.t()`` is
     ``F.linear(x, W)``."""
@@ -1902,6 +1918,48 @@ def test_einsum_derives_as_its_matmul_spelling(model, example, layouts, spelling
     for optimizer in (ADAM, MUON):
         tables = {s: _exponent_table(graph, optimizer) for s, graph in graphs.items()}
         assert all(tables[s] == tables["einsum"] for s in spellings)
+
+
+@pytest.mark.parametrize("equation, shapes", [
+    ("btk,ok->bto", ((2, 3, 1), (4, 5))), ("bqd,bkd->bqk", ((2, 3, 5), (2, 4, 1))), ("ik,jk->ij", ((3, 1), (4, 1))),
+], ids=["first", "second", "both"])
+def test_einsum_lowering_broadcasts_a_size_one_contracted_label(equation, shapes):
+    """einsum broadcasts a size-1 contracted label against the other operand's; the lowering expands it to match."""
+    class Einsum(nn.Module):
+        def forward(self, a, b):
+            return torch.einsum(equation, a, b)
+
+    inputs = tuple(torch.randn(shape) for shape in shapes)
+    gm = _symbolic_trace(Einsum(), inputs)
+    assert not any(node.target is torch.einsum for node in gm.graph.nodes)
+    torch.testing.assert_close(gm(*inputs), torch.einsum(equation, *inputs))
+
+
+def test_einsum_lowerings_keep_the_users_node_names():
+    """The lowered einsum and parameter matmul nodes keep the names the user's own FX trace gives them, so engine
+    tensors and errors name them."""
+    import torch.fx as fx
+
+    for spelling in ("einsum", "matmul"):
+        model = _Spelled(8, spelling)
+        user = [n.name for n in fx.symbolic_trace(model).graph.nodes
+                if n.target in (torch.einsum, operator.matmul)]
+        assert set(user) <= {n.name for n in _symbolic_trace(model, TOKENS(model)).graph.nodes}
+        traced = trace(lambda width: _Spelled(width, spelling), TOKENS, (8, 16), {"x": "BTF"})
+        assert traced.linear_nodes["readout"][1] == user[-1]
+
+    class Pairs(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width, self.proj = width, nn.Linear(width, width, bias=False)
+
+        def forward(self, x):
+            h = self.proj(x)
+            return torch.einsum("btf,btg->bfg", h, h)
+
+    (node,) = [n.name for n in fx.symbolic_trace(Pairs(8)).graph.nodes if n.target is torch.einsum]
+    with pytest.raises(FrontendError, match=f"^{node}: "):
+        trace(Pairs, TOKENS, (8, 16), {"x": "BTF"})
 
 
 @pytest.mark.parametrize("equation, reason", [

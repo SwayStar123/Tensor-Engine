@@ -110,9 +110,10 @@ class FeatureReduce(Primitive):
                          operation=operation, reduce_axes=axes, keepdim=keepdim)
 
     def entry_tail(self, op, tails):
-        # over a fixed count ||sum_j x_j||_psi2 <= sum_j ||x_j||_psi2 (kept up to the multiplier); over a growing one a
-        # sum of sub-Gaussian entries independent given their producer's inputs (the induction of
-        # `assumptions.subgaussian_input`) is sub-Gaussian of proxy the sum of theirs, which scales with its mean square
+        # over a fixed count ||sum_j x_j||_psi2 <= sum_j ||x_j||_psi2 (kept up to the multiplier); over a growing one,
+        # given their producer's inputs, the entries' centred parts sum to a sub-Gaussian of proxy the sum of theirs and
+        # their conditional means add coherently into a sub-Gaussian function of those inputs (the induction of
+        # `assumptions.subgaussian_input`): the sum's proxy scales with its mean square
         if not provenance.count_grows(total_size(op.attrs["over"])):
             return scaled_tail(op, tails[0])
         return SUBGAUSSIAN if tails[0] == SUBGAUSSIAN else None

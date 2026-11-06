@@ -1081,6 +1081,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                        _rotary_candidates(gms, models, exact_records), redraw, pretrained)
     builder.result.build_axes = tuple(base)
     builder.run()
+    for name, (kind, _) in builder.result.base_init.items():
+        if name in builder.g.params:
+            builder.g.params[name].init_law = kind
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a) for a in sorted(set(stacks.values())))
     if probe_loss is not None:
@@ -1711,7 +1714,7 @@ def _out_of_place_augmented(gm: fx.GraphModule, record: Mapping[str, Any]) -> bo
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                     leaf_modules: tuple[str, ...] = ()) -> fx.GraphModule:
     """FX trace (`_fx_trace`) with einsums lowered to matmuls."""
-    return _einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules))
+    return _einsums_as_matmul(_fx_trace(m, inputs, use_export=use_export, leaf_modules=leaf_modules), inputs)
 
 
 def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
@@ -1855,9 +1858,12 @@ def _einsum_plan(name: str, equation: str, count: int) -> tuple | None:
             tuple(result.index(label) for label in output))
 
 
-def _einsums_as_matmul(gm: fx.GraphModule) -> fx.GraphModule:
-    """Rewrite ``torch.einsum`` to its definition: operands permuted for one batched ``matmul`` (`_einsum_plan`), then the
-    output permuted, keeping the einsum's name; a one-operand einsum is its permutation."""
+def _einsums_as_matmul(gm: fx.GraphModule, inputs: tuple = ()) -> fx.GraphModule:
+    """Rewrite ``torch.einsum`` to its definition: operands permuted for one batched ``matmul`` (`_einsum_plan`), a
+    size-1 contracted label expanded to the other operand's (einsum broadcasts it), then the output permuted; the
+    einsum's node computes the last step, keeping its name. A one-operand einsum is its permutation. Operand shapes
+    come from the trace's metadata or, given ``inputs``, a fake-tensor run (`_fake_shapes`); without either (a
+    structural comparison) nothing is expanded, and a run of a broadcast contraction fails at its matmul."""
     def permuted(x, order, created):
         if order == tuple(range(len(order))):
             return x
@@ -1866,32 +1872,80 @@ def _einsums_as_matmul(gm: fx.GraphModule) -> fx.GraphModule:
                        gm.graph.call_method("permute", (x, *order)))
         return created[-1]
 
-    for node in list(gm.graph.nodes):
+    def shape(operand):
+        return getattr(operand.meta.get("val", operand.meta.get("example_value")), "shape", None) \
+            if isinstance(operand, fx.Node) else None
+
+    def extent(operand, axis):
+        return None if shape(operand) is None else shape(operand)[axis]
+
+    def expanded(x, at, rank, other, axis, created):
+        created.append(gm.graph.call_method("size", (other, axis)))
+        sizes = [-1] * rank
+        sizes[at] = created[-1]
+        created.append(gm.graph.call_method("expand", (x, *sizes)))
+        return created[-1]
+
+    def operands_of(node):
+        operands = node.args[1:]
+        return list(operands[0]) if len(operands) == 1 and isinstance(operands[0], (tuple, list)) else list(operands)
+
+    plans = {}
+    for node in gm.graph.nodes:
         if node.op != "call_function" or node.target is not torch.einsum:
             continue
-        equation, *operands = node.args
-        if len(operands) == 1 and isinstance(operands[0], (tuple, list)):
-            operands = list(operands[0])
-        if node.kwargs or not isinstance(equation, str):
+        if node.kwargs or not isinstance(node.args[0], str):
             raise FrontendError(f"{node.name}: einsum needs a literal equation and no keyword arguments")
-        plan = _einsum_plan(node.name, equation, len(operands))
-        if plan is None:
-            continue
-        orders, output = plan
+        plan = _einsum_plan(node.name, node.args[0], len(operands_of(node)))
+        if plan is not None:
+            plans[node] = plan
+    if inputs and any(shape(operand) is None for node in plans if len(operands_of(node)) == 2
+                      for operand in operands_of(node)):
+        _fake_shapes(gm, inputs)
+    for node, (orders, output) in plans.items():
+        operands = operands_of(node)
         created = []
         with gm.graph.inserting_before(node):
             parts = [permuted(operand, order, created) for operand, order in zip(operands, orders)]
             if len(parts) == 2:
-                created.append(gm.graph.call_function(operator.matmul, tuple(parts)))
-            last = permuted(created[-1] if created else parts[0], output or (), created)
+                (a, b), (first, second) = parts, orders
+                ka, kb = extent(operands[0], first[-1]), extent(operands[1], second[-2])
+                if ka == 1 and kb != 1:
+                    a = expanded(a, -1, len(first), operands[1], second[-2], created)
+                elif kb == 1 and ka != 1:
+                    b = expanded(b, -2, len(second), operands[0], first[-1], created)
+                created.append(gm.graph.call_function(operator.matmul, (a, b)))
+            permuted(created[-1] if created else parts[0], output or (), created)
         for new in created:
-            new.meta = dict(node.meta)
-        node.replace_all_uses_with(last)
-        gm.graph.erase_node(node)
+            new.meta = {key: value for key, value in node.meta.items() if key not in ("val", "example_value")}
         if created:
-            last._rename(node.name)
+            _computed_by(node, created[-1])
+        else:
+            node.replace_all_uses_with(parts[0])
+            gm.graph.erase_node(node)
     gm.recompile()
     return gm
+
+
+def _fake_shapes(gm: fx.GraphModule, inputs: tuple) -> None:
+    """Every node's ``meta["val"]``, from a run on fake tensors with symbolic sizes (data-dependent ones unbacked): no
+    parameter, buffer or random state changes."""
+    from torch._subclasses.fake_tensor import FakeTensorMode
+    from torch.fx.experimental.symbolic_shapes import ShapeEnv
+    from torch.fx.passes.fake_tensor_prop import FakeTensorProp
+    try:
+        FakeTensorProp(gm, FakeTensorMode(allow_non_fake_inputs=True, shape_env=ShapeEnv())).propagate(*inputs)
+    except Exception as error:
+        raise FrontendError(f"einsum lowering reads its operands' shapes (a size-1 contracted label is broadcast) from "
+                            f"a fake-tensor run, which failed: {error}") from error
+
+
+def _computed_by(node: fx.Node, new: fx.Node) -> None:
+    """Make ``node`` compute what ``new`` (inserted before it, unused) computes, keeping ``node``'s name and users, and
+    erase ``new``: an FX name, once used, is never handed out again."""
+    node.op, node.target = new.op, new.target
+    node.args, node.kwargs = new.args, new.kwargs
+    node.graph.erase_node(new)
 
 
 def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
@@ -2080,12 +2134,7 @@ def _parameter_matmuls_as_linear(gm: fx.GraphModule) -> None:
         else:
             continue
         with gm.graph.inserting_before(node):
-            linear = gm.graph.call_function(F.linear, (x, weight))
-        linear.meta = dict(node.meta)
-        node.replace_all_uses_with(linear)
-        name = node.name
-        gm.graph.erase_node(node)
-        linear._rename(name)
+            _computed_by(node, gm.graph.call_function(F.linear, (x, weight)))
         if view is not None and not view.users:
             gm.graph.erase_node(view)
     gm.recompile()
@@ -5733,10 +5782,10 @@ class _Builder:
             raise FrontendError(f"{n.name}: adding a fixed table with non-finite entries (e.g. an additive -inf mask)")
         if all(not torch.any(r[source.name] != 0) for r in self.records):
             return x
-        table = self.records[0][table_node.name]
-        lead = len(x.axes) - table.dim()
+        traced_tables = [record[table_node.name] for record in self.records]
+        lead = len(x.axes) - traced_tables[0].dim()
         if any(x.axes[lead + k].role == "batch" and not torch.equal(table, table.narrow(k, 0, 1).expand_as(table))
-               for k in range(table.dim())):
+               for table in traced_tables for k in range(table.dim())):
             raise FrontendError(f"{n.name}: a fixed table that varies along a batch axis gives each traced row its own "
                                 "entries (e.g. a shifted-window attention mask over windows split back out of the "
                                 "batch, which the layout no longer reads as positions); added to scores before a softmax "
@@ -6232,7 +6281,7 @@ class _Builder:
         axes, i, j, flattened = [], 0, 0, False
         while i < len(ins) or j < len(outs):
             if i < len(ins) and ins[i] == one and (j >= len(outs) or outs[j] != one):
-                if isinstance(x.axes[i].runtime_position, tuple):
+                if isinstance(x.axes[i].runtime_position, tuple):     # an int is a fixed extent, which cannot grow
                     raise FrontendError(f"{n.name}: a position axis of traced extent 1 that its runtime extent can grow "
                                         "(e.g. one window at the traced size) is merged away; trace at an input size "
                                         "where it exceeds 1")
@@ -6280,6 +6329,13 @@ class _Builder:
                                 if isinstance(shape_args[k], int) and shape_args[k] == -1]
             if runtime_inputs and not runtime_outputs and len(inferred_outputs) == 1:
                 # the inferred extent: the merged inputs' over the other outputs'
+                fixed = [ins[k] for k in group_in if not x.axes[k].runtime_position]
+                divisors = [outs[k] for k in group_out if k != inferred_outputs[0]]
+                if len({Fraction(math.prod(sizes[b] for sizes in fixed), math.prod(sizes[b] for sizes in divisors))
+                        for b in range(len(self.records))}) != 1:
+                    raise FrontendError(f"{n.name}: reshape infers an extent merged with a runtime position axis, "
+                                        "times the merged fixed axes over the other outputs, a ratio that differs "
+                                        "between the traced builds, so no one runtime expression gives it")
                 extents = [x.axes[k].runtime_position or ins[k][0] for k in group_in]
                 extent = extents[0] if len(extents) == 1 else ("mul", *extents)
                 others = math.prod(outs[k][0] for k in group_out if k != inferred_outputs[0])

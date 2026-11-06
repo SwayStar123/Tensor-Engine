@@ -6,8 +6,8 @@ from ..assumptions import PRODUCT_CHANGE_MOMENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
-from .base import (KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive, Sums,
-                   init_value, mapped_parameter, passes, rescaled, weight_gradient)
+from .base import (BOUNDED, KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
+                   Sums, init_value, mapped_parameter, passes, rescaled, weight_gradient)
 from .dependence import param_copies, pointwise
 
 
@@ -57,9 +57,15 @@ class Gain(Primitive):
         return laws[0]
 
     def entry_tail(self, op, tails):
-        # x * w, w a constant at init (ones times a derived scale, `constant_param`): a derived multiplier keeps only a
-        # sub-Gaussian tail (`scaled_tail`); a pretrained w has no init law
-        return SUBGAUSSIAN if op.param.pretrained is None and tails[0] == SUBGAUSSIAN else None
+        # x * w, w at init a constant (`init`: ones times a derived scale, kept only sub-Gaussian as `scaled_tail`) or a
+        # traced draw: a bounded x times sub-Gaussian entries (a constant or a Gaussian draw) is sub-Gaussian; a
+        # sub-Gaussian x times a Gaussian draw is sub-exponential only. A pretrained or kept module w has no init law
+        law = op.param.init_law
+        if op.param.pretrained is not None or law == "rescaled":
+            return None
+        if tails[0] == BOUNDED or tails[0] == SUBGAUSSIAN and law in (None, "const"):
+            return SUBGAUSSIAN
+        return None
 
     def parameter_multiplied_inputs(self, op):
         return (0,)

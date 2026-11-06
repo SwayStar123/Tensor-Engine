@@ -697,12 +697,14 @@ def _attention_checks(edit=lambda rules: rules):
     return _measured_module(Attending, EXAMPLES["TF"], {"x": "TF"}, (32, 64), GRAPH_ATTENTION_SEEDS, (1, 2, 4), edit)
 
 
+@pytest.mark.slow           # ~15 s: 163 seeds
 def test_frontend_grouped_softmax_node_map_conformance():
     """Graph attention over a fixed graph: scores contracted with a learned vector, a softmax over each node's incoming
     edges (`feature_softmax` over fixed groups), the weighted messages summed, measured as derived."""
     assert off(_attention_checks(), GRAPH_SIZES) == []
 
 
+@pytest.mark.slow           # ~15 s: 163 seeds
 def test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule():
     """The same measurement flags the score vector with its init raised by n^1."""
     def mutate(rules):
@@ -710,6 +712,18 @@ def test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule()
         return rules
 
     assert any(f.startswith("forward sum_1 ") for f in validate.fired(_attention_checks(mutate), GRAPH_SIZES))
+
+
+@pytest.mark.slow           # ~15 s: 163 seeds
+def test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule():
+    """The same measurement flags the grouped softmax's own forward rule lowered by n^1/2, at its weights."""
+    from experiments.fuzz.mutants import Mutant, planted
+    from tests.test_frontend_gather import EXAMPLES, Attending
+    traced = trace(Attending, EXAMPLES["TF"], (32, 64), {"x": "TF"})
+    (weights,) = [op.output.name for op in traced.graph.ops if op.kind == "feature_softmax"]
+    with planted(Mutant("feature_softmax", "forward", Fraction(-1, 2))):
+        checks = _attention_checks()
+    assert any(f.startswith(f"forward {weights} ") for f in validate.fired(checks, GRAPH_SIZES))
 
 
 @pytest.mark.parametrize("rank", [1, 3])

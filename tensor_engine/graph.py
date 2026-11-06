@@ -197,6 +197,8 @@ class Param:
     # fans (and every per-matrix rule: init, update geometry, Muon's orthogonalisation, a sphere) are a member's
     group_dims: tuple[Dim, ...] = ()
     ball: NormBall | None = None    # the columns' norm ball (`Graph.limit_columns`)
+    # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
+    init_law: str | None = None
 
     @property
     def is_matrix(self) -> bool:

@@ -523,3 +523,27 @@ def test_softmax_shift_is_an_invariance_cut(mask):
     shifted = graph.bias(graph.contract(hidden, hidden, over=head_dim, name="scores"), "score_shift", dims=(heads,))
     graph.loss(graph.softmax(shifted, "probabilities", mask=mask))
     assert check(graph).reasons == {"score_shift__0": (Cut("invariant", "softmax 'probabilities'@0"),)}
+
+
+def test_lint_reads_a_gain_through_its_row_view_of_a_matrix_parameter():
+    """``h * att[0]`` reads row 0 of a (2, width) parameter through a view (`ParameterMap`): liveness runs the gain on
+    that row, and row 1, which no op reads, is dead."""
+    from torch import nn
+
+    from tensor_engine import lint
+    from tensor_engine.frontend import trace
+
+    class RowGain(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width, self.proj, self.head = width, nn.Linear(width, width, bias=False), nn.Linear(width, 4)
+            self.att = nn.Parameter(torch.randn(2, width))
+
+        def forward(self, x):
+            return self.head(self.proj(x) * self.att[0])
+
+    traced = trace(RowGain, lambda m: (torch.randn(2, 4, m.width),), (8, 16), {"x": "BTF"})
+    (gain,) = [op for op in traced.graph.ops if op.kind == "gain"]
+    dead = [f for f in lint(traced) if f.kind == "dead"]
+    assert [(f.params, f.reason) for f in dead] == [
+        (("att",), f"never reaches the loss (axis 0 [1]): gain '{gain.output.name}'@0 reads only part of its parameter")]

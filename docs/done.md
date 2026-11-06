@@ -1,4 +1,9 @@
 # Done
+- **Task 80 Y/Z review fixes (2026-11-06).** A gain's entry tail reads its init law from the IR (`Param.init_law`):
+  a sub-Gaussian input times a random gain is refused at exp. einsum broadcasts a size-1 contracted label (expanded
+  from operand shapes, by fake tensors where the trace has none); the einsum and parameter-matmul lowerings keep the
+  user's node names. The grouped softmax states `coupled_examples` and its mutated forward rule fires. A reshape's
+  inferred extent and a batch-varying fixed table are checked in every build.
 - **Size-1 broadcasts and GAT (task 80 Y, 2026-11-06).** A size-1 feature axis times a tensor is `expand` (copies,
   backward summed) then `mul` (audit F-8: per-token gates, `.expand`). `exp(s) / segment_sum(exp(s))[idx]` at one
   fixed index table is a softmax over fixed groups (`Graph.group_softmax`, feature_softmax's rules at fixed N). Entry

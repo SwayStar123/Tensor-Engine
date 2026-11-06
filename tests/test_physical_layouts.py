@@ -347,6 +347,40 @@ class MaskedTokens(nn.Module):
         return self.head(((q @ k.transpose(-1, -2)) + self.mask).softmax(-1) @ v)
 
 
+class BuildMaskedWindows(MaskedWindows):
+    """The shifted-window mask at width 16 and over; at the base width every window has window 1's entries."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        if width < 16:
+            self.mask[0] = self.mask[1]
+
+
+def test_a_fixed_table_varying_along_a_batch_axis_in_any_build_is_refused():
+    """The base build's table is equal along the windows; the other builds' vary along them."""
+    with pytest.raises(FrontendError, match="a fixed table that varies along a batch axis"):
+        trace(BuildMaskedWindows, IMAGES, (8, 16), {"x": "BCHW"})
+
+
+class Pairs(nn.Module):
+    """The grid's rows (runtime extents) merged with the features into rows of 4 (``reshape(b, -1, 4)``): the inferred
+    extent is hh ww c / 4, which no runtime expression of the grid gives at every width."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.patch = nn.Conv2d(3, width, 2, stride=2, bias=False)
+        self.head = nn.Linear(4, 4, bias=False)
+
+    def forward(self, x):
+        h = self.patch(x).permute(0, 2, 3, 1)
+        return self.head(h.reshape(h.shape[0], -1, 4)).mean(1)
+
+
+def test_an_inferred_extent_merging_runtime_positions_with_growing_features_is_refused():
+    with pytest.raises(FrontendError, match="a ratio that differs between the traced builds"):
+        trace(Pairs, IMAGES, (8, 16), {"x": "BCHW"})
+
+
 SCORE_TABLE = r"softmax of scores with a fixed table '\w+' added \(an additive mask or position bias\) is not modelled"
 
 

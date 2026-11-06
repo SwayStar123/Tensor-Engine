@@ -24,7 +24,8 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
-from .base import POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums, gradient_formed, own_first
+from .base import (POSITION_WISE, SCALE, Dependence, PositionMap, Primitive, Sums, coupled_examples, gradient_formed,
+                   own_first)
 from .softmax import mean_sum_p2, softmax_draws, softmax_sums
 
 SPREAD_MEMBERS = Stated(
@@ -54,7 +55,8 @@ class FeatureSoftmax(Primitive):
         return PositionMap(changes=True) if "groups" in op.attrs else POSITION_WISE
 
     def stated(self, op, assumptions=None):
-        return () if "groups" in op.attrs else super().stated(op, assumptions)      # fixed N: its factor is a constant
+        # fixed N: its factor is a constant, so only `coupled_examples` remains
+        return coupled_examples(op) if "groups" in op.attrs else super().stated(op, assumptions)
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None

@@ -17,7 +17,7 @@ from tensor_engine.assumptions import ExactRank, bounded_data, bounded_input_ran
 from tensor_engine.calculus import Chain, Kronecker, Orthogonal
 from tensor_engine.codegen import generate
 from experiments.models.vit import ViT
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph, _is_interpolate_target, _is_pad_target,
                                     _parameter_operation, _symbolic_trace, _validate_gqa_heads, multiplier,
                                     runtime_mask_reason, trace)
@@ -4918,6 +4918,35 @@ def test_reduction_gain_and_gather_entry_tails():
     assert [entry_tail(op.output) for op in kinds["feature_reduce"]] == [SUBGAUSSIAN, None, BOUNDED]
     (name,) = [op.output.name for op in traced.graph.ops if op.attrs.get("fn") == "exp"]
     assert _ranges(derive(traced.graph)) == {subgaussian_input(name, "exp", EXP_CLAIMS), bounded_data("x")}
+
+
+class Scaled(nn.Module):
+    """exp of a gain times a sub-Gaussian map (fc) or a bounded one (its tanh), the gain at a constant or random init."""
+    def __init__(self, width: int, init, bounded: bool):
+        super().__init__()
+        self.fc, self.head, self.bounded = nn.Linear(16, width, bias=False), nn.Linear(width, 4, bias=False), bounded
+        self.g = nn.Parameter(init(width))
+
+    def forward(self, x):
+        h = self.fc(x)
+        return self.head(torch.exp((torch.tanh(h) if self.bounded else h) * self.g))
+
+
+@pytest.mark.parametrize(("init", "bounded", "tail"), (
+    (torch.ones, False, SUBGAUSSIAN), (torch.randn, True, SUBGAUSSIAN), (torch.randn, False, None)))
+def test_a_gain_keeps_a_sub_gaussian_tail_only_under_its_init_law(init, bounded, tail):
+    """x * w at init: a sub-Gaussian x times a constant w, or a bounded x times Gaussian entries, is sub-Gaussian; a
+    sub-Gaussian x times a Gaussian draw is sub-exponential only, so exp of it is refused."""
+    traced = trace(lambda w: Scaled(w, init, bounded), lambda m: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"})
+    (gain,) = [op for op in traced.graph.ops if op.kind == "gain"]
+    assert gain.param.init_law == traced.base_init["g"][0]
+    assert entry_tail(gain.output) == tail
+    if tail is None:
+        with pytest.raises(DerivationError, match="nor a sub-Gaussian law at init for its input"):
+            derive(traced.graph)
+    else:
+        (name,) = [op.output.name for op in traced.graph.ops if op.attrs.get("fn") == "exp"]
+        assert subgaussian_input(name, "exp", EXP_CLAIMS) in derive(traced.graph).stated
 
 
 GATES = {
