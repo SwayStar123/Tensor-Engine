@@ -14,11 +14,22 @@ None.
     fixed-β averaging);
   - 80 (`cl-reach-r1`): reach R1 (elementwise ops, non-token layouts, fixed-index gather);
   - 81 (`cl-tp-reference`): the TP limit as the reference for local exponent rules.
-- Codex Cloud, Sinkhorn Lean lemmas from `research/spectral_view.md` §1 (apply into a worktree, push `cl-codex-<name>`,
-  review, merge): `sinkhorn_cross_ratio_invariant` (task_e_6aed94e1…), `sinkhorn_round_osc` (task_e_6aed94e7…),
-  `sinkhorn_step_weighted_contraction` (task_e_6aed94ee…).
-- gpt-6-pro, waiting for the user to paste: P18 (mHC cycle weights w_k, the DeepSeek gate 1a.1 blocker) and P19
-  (Sinkhorn column sensitivity, S5b / S3); answers go to `results/pro_answers/p18.txt`, `p19.txt`.
+- 82 (`cl-codex-sinkhorn`): verify and land Codex's four Sinkhorn lemmas.
+- 83 (`cl-sinkhorn-sensitivity`, local Codex-backed lead): formalise p19 (S5b, S3, H_osc) on `Ops.sinkhorn`.
+- 84 (`cl-paired-verdicts`): paired, calibrated release verdicts in place of `within_seed_noise`'s range rule.
+- 85 (local, `cl-moon-*`): moonshots lead 2 on p18 / p20–p22. 86 (`cl-route-flips`): p22 in the MoE rules.
+  87 (`cl-mhc-depth`): p21 in the hyper-residual rules.
+- gpt-6-pro p20–p22 answered (`origin/pro-answers`): readouts need a two-level certificate (p20); the
+  executed mHC leaks mass, and b = 0 gives one-block consensus (p21); top-k flips scale as √p (p22).
+- gpt-6-pro p16–p19 answered (`origin/pro-answers`), all unverified until formalised:
+  - p16: the normalised-step lr is Θ(√(h/K)), B-free; sent to task 79;
+  - p17: the SCG question was ill-posed (e(a) ≡ 0); sent to task 79;
+  - p18: the mHC cycle weights are not init-determined, and RMS² is a Gram polynomial in z of degree ≤ 2L; sent to
+    task 78;
+  - p19: S5b holds for 0 < ε ≤ ½, n-free; task 83.
+
+- 90–92: generality audit 2 (#126) groups 8, 4 and 6. Groups 1, 2, 3, 5, 7 and 9 wait for tasks 77, 79,
+  80, 86, 87 and 89, whose files they share.
 
 ## Queued (agreed; they edit frontend / primitives broadly)
 In `docs/todo.md`'s "Now" order:
