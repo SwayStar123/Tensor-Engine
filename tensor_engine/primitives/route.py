@@ -43,7 +43,7 @@ from ..crossover import BaseCount, Crossover
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
-from ..param_geometry import UNRECORDED, Share, routed_share, use_terms
+from ..param_geometry import op_share, routed_share, use_terms
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input, Need,
                         Not, Str, Sub, Sum, SumGains, Under, Var, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
@@ -503,9 +503,7 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
     power -1, unit constants); none for an unrecorded exposure (its growth unknown: stated only)."""
     if op.param is None or "support_over" not in op.attrs:
         return ()
-    share = Share(op.attrs.get("exposure_scale"), op.attrs.get("exposure_constant"))
-    terms = use_terms(op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name),
-                      UNRECORDED if None in (share.scale, share.constant) else share)
+    terms = use_terms(op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name), op_share(op))
     if terms is None:
         return ()
     size, base = terms

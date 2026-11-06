@@ -1244,12 +1244,11 @@ FLAT_GRADIENT_SPECTRUM = Stated(
     consequence=("flat_singular_value",))
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
-    "Each step's gradient has rank R >= every fan: per-step batch x positions at least both fans, and inputs and "
-    "backward signals spanning them (a fixed-size input set such as vocab < width, or few output classes, caps R). "
-    "Where the graph declares the counts that cap R (the uses per step a trace or measurement records, the distinct "
-    "inputs) the rank is read off them instead (`declared_rank`); with the distinct inputs alone it is checked against "
-    "them (`full_rank_reading`); with neither it is stated. Declared counts are read even where the rule asks "
-    "rank=\"full\".")
+    "Each step's gradient has rank R >= every fan: uses per step at least both fans, with inputs and backward "
+    "signals spanning them (a fixed-size input set such as vocab < width caps R). Where the graph declares the "
+    "counts that cap R (uses per step, distinct inputs) the rank is read off them, even for rank=\"full\" "
+    "(`declared_rank`); the distinct inputs alone are checked against it (`full_rank_reading`); with neither it "
+    "is stated.")
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
     "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "

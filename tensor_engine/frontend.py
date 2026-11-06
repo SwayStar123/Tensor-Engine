@@ -901,6 +901,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     Depth axes get no third build: they are read from the block structure, not from sizes
     (`assumptions.structural_depth`).
 
+    The example's batch x positions are read as the training step's uses per step (``base_uses`` of each linear) and
+    cap gradient ranks wherever a rule rests on a full rank (`calculus.declared_rank`), so trace with the training
+    step's shape: uses below the width read rank one.
+
     ``scale_bases`` records absolute base values for training axes that tracing cannot infer, such as effective
     ``batch`` and total ``tokens``. Stack-axis bases are recorded as one.
 

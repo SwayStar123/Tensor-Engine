@@ -335,9 +335,8 @@ TRAINING_GRADIENT_LR = Stated(
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
-    "the loss's gradient is Theta(1) in each coordinate of its input (`Graph.loss`); over a dim that scales this is a "
-    "loss summed over its coordinates, not cross-entropy with them as classes, whose p - onehot has l1 norm <= 2: RMS "
-    "classes^-1/2, its sums over the classes O(1)")
+    "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim has "
+    "RMS classes^-1/2 (its l1 norm is at most 2)")
 
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
@@ -557,11 +556,9 @@ BALANCED_EXPOSURE = Stated(
 
 ROUTED_SELECTION = Stated(
     "routed member selected every step",
-    "Each member of a top-k route is selected at every step, so `balanced exposure`'s reading given a selected "
-    "position is every step's. Under it a member is selected with probability 1 - (1 - k / N)^P, between c / (1 + c) "
-    "and 2 c / (1 + c), c = P k / N: where c falls along an axis (the experts at a fixed number of tokens per step) "
-    "its expected change falls with it, which no rule reads. Its change rows are crossed where c's share of that "
-    "factor moves the slope by the tolerance compared at (`route.selection_crossovers`, `Crossover.max_ratio`).")
+    "Each member of a top-k route is selected at every step. In truth it is selected with probability between "
+    "c / (1 + c) and 2 c / (1 + c), c = P k / N, so where c falls along an axis its expected change falls with it, "
+    "which no rule reads; its change rows are crossed there (`route.selection_crossovers`).")
 
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
