@@ -21,7 +21,8 @@ def _rms(rng, count, noise=NOISE):
 def _rows(rng, count, quantities=("x", "y")):
     """A judged gate run at ``count`` seeds: one row per quantity, each with the gate's own low-side fit."""
     rows = [{"arm": "engine", "quantity": "forward", "tensor": q, "undetermined": None, "reported": False,
-             "slope_holds": True, "low_side": [coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, count))]}
+             "direction": None, "measured": 0.0, "predicted": 0.0, "slope": {"se": 0.0, "seeds": count},
+             "low_side": [coord.low_side(0.0, 2, [1.0], RATIOS, _rms(rng, count))]}
             for q in quantities]
     return coord.judge(rows)
 
@@ -110,12 +111,25 @@ def test_refuses_an_undetermined_row_but_ignores_a_reported_one():
     rows = _rows(rng, 30)
     unidentifiable = coord.low_side(0.0, 2, [1.0], RATIOS[:2], _rms(rng, 30))["unidentifiable"]
     bad = {"arm": "engine", "quantity": "delta", "tensor": "z", "undetermined": unidentifiable, "reported": False,
-           "low_side": []}
+           "slope": None, "low_side": []}
     n, reasons = seeds.seed_count(rows + [bad])
     assert n is None
     assert len(reasons) == 1 and "engine delta z" in reasons[0] and unidentifiable in reasons[0]
     reported = dict(bad, reported=True)
     assert seeds.seed_count(rows + [reported])[0] == seeds.seed_count(rows)[0] is not None
+
+
+def test_seed_count_brings_every_slope_margin_within_the_allowance():
+    """A slope whose seeds spread so that its margin exceeds SLOPE_TOLERANCE at the pilot's count is underpowered
+    (`coord.judge`): the count grows until the margin, scaled to it, is within SLOPE_TOLERANCE."""
+    rows = _rows(np.random.default_rng(7), 30)
+    rows[0]["slope"]["se"] = 0.4 / math.sqrt(30)      # per-seed spread 0.4
+    coord.judge(rows)
+    n, _ = seeds.seed_count(rows)
+    level = coord.slope_level(2)
+    check = coord.slope_check(rows[0])
+    assert not rows[0]["slope_powered"] and rows[0]["slope_seeds_needed"] is not None
+    assert check.margin(level, n) <= coord.SLOPE_TOLERANCE < check.margin(level, n - 1)
 
 
 def test_fails_regardless_marks_a_slope_failure_and_a_lack_of_fit():
