@@ -1,0 +1,1404 @@
+## Main result — PROVED
+
+**Both (i) and (ii) are true for sign and polar, under the hypotheses in the question.** No additional restriction on the rate of \(Kh_K\to\infty\), or on \(B_K\), is needed.
+
+In fact, the following stronger statement holds. For nonnegative step sizes, define
+\[
+r_K=\frac{\eta_K}{c\sqrt{h_K/K}}.
+\]
+Then
+\[
+\boxed{
+\text{The path laws are nondegenerate}
+\quad\Longleftrightarrow\quad
+0<\liminf_{K\to\infty}r_K
+\le \limsup_{K\to\infty}r_K<\infty.
+}
+\tag{A}
+\]
+Thus “up to a constant” means two-sided comparability; the ratio need not converge to a single constant.
+
+There is one qualification concerning the optional limit-process question:
+
+> **\(Kh_K\to\infty\) does not by itself determine a unique limiting SDE.** Its coefficients also depend on the subsequential limit of \(h_K\). Every such limit is nevertheless nondegenerate.
+
+The proof below establishes:
+
+- exact cancellation of \(B_K\);
+- finite, strictly positive Gaussian susceptibility for polar;
+- uniform moment estimates for the moving average, including its initial transient;
+- both directions of (ii), without extrapolating linear response to large states;
+- the coupled limit for finite \(\lambda\);
+- the SDE limits for \(\lambda=\infty\), with a proof valid even when \(Kh_K\) diverges arbitrarily slowly.
+
+All path-space statements use the usual Skorokhod \(J_1\) topology. At continuous limits, the convergence can equivalently be expressed using the uniform topology.
+
+---
+
+## 1. Gaussian response and covariance of the normalizer — PROVED
+
+Identify \(V\) with \(\mathbb R^p\), using its Euclidean or Frobenius coordinates. Write \(f=N\), and let \(G,G'\) be independent standard Gaussian vectors in \(V\).
+
+For polar, define \(f=0\) on the rank-deficient set. This is a bounded, measurable extension; its values there do not affect any result below.
+
+Put \(s=\min(n,m)\) in the polar case. The constants we need are:
+
+| Map | \(p\) | \(L:=\sup_z\|f(z)\|\) | \(\nu:=\mathbb E f(G)_i^2\) | \(\alpha\), defined by \(\mathbb E[f(G)G^\top]=\alpha I\) |
+|---|---:|---:|---:|---:|
+| sign | \(d\) | \(\sqrt d\) | \(1\) | \(\sqrt{2/\pi}\) |
+| polar | \(nm\) | \(\sqrt s\) | \(s/p\) | \(\mathbb E\|G\|_*/p\) |
+
+Here \(\|\cdot\|_*\) is the nuclear norm. Each coordinate satisfies \(|f_i|\le1\), and
+\[
+L^2=p\nu.
+\]
+
+### Lemma 1.1: Polar susceptibility is finite and positive
+
+For polar,
+\[
+\boxed{
+\frac1{\sqrt{p+2}}
+\le \alpha
+\le \sqrt{\frac{s}{p}}.
+}
+\tag{1.1}
+\]
+
+Moreover, for either map and every \(\tau>0\),
+\[
+F_\tau(u):=\mathbb E f(\tau G+u)
+\]
+is smooth, with
+\[
+\boxed{
+DF_\tau(0)=\frac{\alpha}{\tau}I.
+}
+\tag{1.2}
+\]
+It has the global remainder estimate
+\[
+\boxed{
+\left\|F_\tau(u)-\frac{\alpha}{\tau}u\right\|
+\le \frac{L}{\sqrt6}\frac{\|u\|^3}{\tau^3}.
+}
+\tag{1.3}
+\]
+
+#### Proof
+
+For sign, Gaussian independence gives
+\[
+\mathbb E[f_i(G)G_j]=\delta_{ij}\mathbb E|G_i|
+=\delta_{ij}\sqrt{2/\pi}.
+\]
+
+For polar, independent row and column sign changes force
+\[
+\mathbb E[f(G)_{ij}G_{kl}]=0
+\quad\text{unless }i=k,\ j=l.
+\]
+Row and column permutations make the remaining entries equal. Consequently,
+\[
+\mathbb E[f(G)G^\top]=\alpha I
+\]
+when matrices are viewed as vectors. Taking its trace,
+\[
+p\alpha=\mathbb E\langle f(G),G\rangle
+=\mathbb E\|G\|_*.
+\]
+Likewise, \(\|f(G)\|_F^2=s\) almost surely and the same symmetries give
+\[
+\mathbb E[f(G)f(G)^\top]=\frac{s}{p}I.
+\]
+
+Let \(R=\|G\|_F\). Then
+\[
+\mathbb ER^2=p,\qquad \mathbb ER^4=p(p+2).
+\]
+Hölder gives
+\[
+\mathbb ER^2
+\le(\mathbb ER)^{2/3}(\mathbb ER^4)^{1/3},
+\]
+hence
+\[
+\mathbb ER\ge \frac p{\sqrt{p+2}}.
+\]
+Using
+\[
+R\le\|G\|_*\le\sqrt s\,R,\qquad \mathbb ER\le\sqrt p
+\]
+proves (1.1).
+
+For the response, homogeneity gives \(F_\tau(u)=F_1(u/\tau)\). Differentiating the Gaussian density, rather than \(f\), gives
+\[
+DF_1(0)[u]=\mathbb E[f(G)\langle G,u\rangle]=\alpha u.
+\]
+Every differentiation is justified by boundedness of \(f\): on a compact set of shifts, the differentiated integrands are bounded by a polynomial times an integrable Gaussian density.
+
+Oddness implies \(F_1(0)=0\) and \(D^2F_1(0)=0\). For a unit vector \(v\),
+\[
+D_v^3F_1(z)
+=\mathbb E\!\left[
+f(G+z)\bigl((v\cdot G)^3-3(v\cdot G)\bigr)
+\right].
+\]
+Since
+\[
+\mathbb E(Z^3-3Z)^2=6,
+\]
+its norm is at most \(L\sqrt6\). Taylor’s formula along the line through \(u\) proves (1.3). \(\square\)
+
+**This resolves the polar integrability issue.** The relevant susceptibility is the derivative of a Gaussian convolution. No expectation of an inverse singular value is required.
+
+One must not automatically replace this susceptibility by \(\mathbb E Df(G)\): for sign, \(Df(G)=0\) almost surely, although (1.2) is strictly positive.
+
+### Lemma 1.2: Gaussian covariance expansion
+
+There are numbers \(\gamma_j\ge0\), \(j\ge1\), such that
+\[
+\gamma_1=\alpha^2,\qquad
+\gamma_j=0\quad(j\text{ even}),\qquad
+\sum_{j\ge1}\gamma_j=\nu,
+\tag{1.4}
+\]
+and
+\[
+\mathbb E\!\left[
+f(G)f\!\left(\rho G+\sqrt{1-\rho^2}G'\right)^\top
+\right]
+=\Gamma(\rho)I,
+\]
+where
+\[
+\Gamma(\rho)=\sum_{j\ge1}\gamma_j\rho^j,\qquad 0\le\rho\le1.
+\tag{1.5}
+\]
+In particular,
+\[
+\boxed{
+\alpha^2\rho\le\Gamma(\rho)\le\nu\rho.
+}
+\tag{1.6}
+\]
+
+#### Proof
+
+Expand \(f\) in the normalized tensor Hermite basis of Gaussian \(L^2\). The underlying basis completeness and Ornstein–Uhlenbeck eigenvalue identity are standard Gaussian Hilbert-space facts. [ocw.mit.edu](https://ocw.mit.edu/courses/res-18-015-topics-in-fourier-analysis-spring-2024/mitres_18_015_s24_lec10.pdf?utm_source=chatgpt.com)
+
+For completeness, the correlation identity used here follows by comparing coefficients in
+\[
+\mathbb E\!\left[
+e^{t\cdot G-\|t\|^2/2}
+e^{u\cdot(\rho G+\sqrt{1-\rho^2}G')-\|u\|^2/2}
+\right]
+=e^{\rho t\cdot u}.
+\]
+Normalized Hermite polynomials of total degree \(j\) therefore have correlation multiplier \(\rho^j\).
+
+If \(C_j\) is the covariance matrix of the degree-\(j\) projection of \(f\), then \(C_j\succeq0\). The coordinate symmetries used in Lemma 1.1 commute with projection onto a fixed Hermite degree, so \(C_j=\gamma_jI\). Oddness removes even degrees. The degree-one projection is \(\alpha G\), giving \(\gamma_1=\alpha^2\). Parseval gives \(\sum_j\gamma_j=\nu\).
+
+The series converges absolutely, including at \(\rho=1\), because its coefficients are nonnegative and summable. Equation (1.6) follows immediately. \(\square\)
+
+The same expansion also proves the conditional-expectation inequality
+\[
+\boxed{
+\|P_\rho g\|_{L^2}\le\rho\|g\|_{L^2}
+\quad\text{if }\mathbb Eg(G)=0,
+}
+\tag{1.7}
+\]
+where
+\[
+P_\rho g(z)=\mathbb E g(\rho z+\sqrt{1-\rho^2}G').
+\]
+
+---
+
+## 2. Exact removal of batch size and feedback — PROVED
+
+Define
+\[
+z_k=\frac{\sqrt B}{\sigma}m_k,
+\qquad
+b(x)=\frac1\sigma H_0(x-x_*),
+\qquad
+\rho=1-h.
+\]
+The original recursion becomes exactly
+\[
+z_{k+1}=\rho z_k+h\left(\zeta_k+\frac{b(x_k)}{\sqrt K}\right),
+\qquad
+x_{k+1}=x_k-\eta f(z_{k+1}),
+\tag{2.1}
+\]
+where \(\zeta_k\) are iid standard Gaussian.
+
+Thus **\(B\) disappears exactly**, before taking any limit.
+
+### Lemma 2.1: Exact discrete Gaussian change of measure
+
+Under a reference law \(Q\), generate the zero-force recursion
+\[
+z_{k+1}=\rho z_k+h\zeta_k,\qquad
+x_{k+1}=x_k-\eta f(z_{k+1}).
+\tag{2.2}
+\]
+For any predictable vectors \(b_k\), define
+\[
+R_J=
+\exp\left\{
+\frac1{\sqrt K}\sum_{k=0}^{J-1}b_k\cdot\zeta_k
+-\frac1{2K}\sum_{k=0}^{J-1}\|b_k\|^2
+\right\}.
+\tag{2.3}
+\]
+Then \(\mathbb E_QR_J=1\). Under \(R_JQ\),
+\[
+\zeta_k-\frac{b_k}{\sqrt K}
+\]
+are standard Gaussian innovations.
+
+In particular, taking \(b_k=b(x_k)\) reproduces the original process.
+
+If \(\|b_k\|\le M\), then
+\[
+\boxed{
+\mathbb E_QR_J^q
+\le
+\exp\left(\frac{q(q-1)M^2J}{2K}\right),
+\qquad q\ge1.
+}
+\tag{2.4}
+\]
+
+#### Proof
+
+Condition on the history before \(\zeta_k\). Multiplication of its standard Gaussian density by
+\[
+\exp\left(
+b_k\cdot\zeta_k/\sqrt K-\|b_k\|^2/(2K)
+\right)
+\]
+shifts its mean to \(b_k/\sqrt K\) and preserves its covariance. Iterating conditional expectations proves the assertions.
+
+For (2.4), factor \(R_J^q\) into the mean-one Gaussian exponential with coefficients \(qb_k\), times
+\[
+\exp\left(
+\frac{q(q-1)}{2K}\sum_{k<J}\|b_k\|^2
+\right).
+\]
+Bound the second factor deterministically. \(\square\)
+
+We also use its continuous counterpart: for bounded predictable \(b_t\),
+\[
+R_t=\exp\left(\int_0^t b_s\cdot dW_s
+-\frac12\int_0^t\|b_s\|^2ds\right)
+\]
+has mean one, and under \(R_tQ\), \(W-\int b\,ds\) is Brownian.
+
+This bounded version follows directly from Itô’s formula: \(dR=Rb\cdot dW\), localization and the second-moment bound give uniform integrability, and the product rule shows that the shifted process is a continuous local martingale with quadratic variation \(tI\). Brownian characterization completes the argument. If
+\[
+\int_0^t\|b_s\|^2ds\le U_t
+\]
+deterministically, the same exponential factorization gives
+\[
+\mathbb ER_t^2\le e^{U_t},
+\qquad
+\mathbb ER_t^{-2}\le e^{3U_t}.
+\tag{2.5}
+\]
+
+---
+
+## 3. Uniform estimates for the zero-force moving average — PROVED
+
+These estimates include the entire initial transient and are uniform over \(0<h\le1\).
+
+Under \(Q\), write
+\[
+U_j=h\sum_{i=1}^j\rho^{j-i}G_i,
+\qquad
+S_J=\sum_{j=1}^J f_a(U_j),
+\]
+where \(f_a\) is any fixed coordinate of \(f\). Define
+\[
+T_J=J\min(J,1/h).
+\]
+
+### Lemma 3.1: Variance, fourth moment and anti-concentration
+
+For every \(J\ge1\),
+\[
+\boxed{
+\mathbb ES_J^2\ge\frac{\alpha^2}{32}T_J,
+\qquad
+\mathbb ES_J^4\le24T_J^2.
+}
+\tag{3.1}
+\]
+Consequently,
+\[
+\boxed{
+Q\left(|S_J|\ge\frac{\alpha}{8}\sqrt{T_J}\right)
+\ge p_0,
+\qquad
+p_0:=\frac{\alpha^4}{2^{17}}.
+}
+\tag{3.2}
+\]
+
+#### Proof of the variance bound
+
+Put
+\[
+A_j=\sum_{\ell=0}^{j-1}\rho^{2\ell},
+\qquad
+Y_j=\frac{U_j}{h\sqrt{A_j}}.
+\]
+Each \(Y_j\) is standard Gaussian, and homogeneity gives \(f(U_j)=f(Y_j)\). For \(i\le j\),
+\[
+c_{ij}:=\operatorname{Corr}(Y_i,Y_j)
+=\rho^{j-i}\sqrt{\frac{A_i}{A_j}}.
+\tag{3.3}
+\]
+Because the geometric summands decrease,
+\[
+\frac{A_i}{A_j}\ge\frac ij.
+\]
+
+Restrict the variance sum to the final \(\ell=\lceil J/2\rceil\) indices. On this set,
+\[
+c_{ij}\ge\frac1{\sqrt2}\rho^{|i-j|}.
+\]
+All omitted covariances are nonnegative by (1.5), so
+\[
+\mathbb ES_J^2
+\ge\frac{\alpha^2}{\sqrt2}
+\sum_{i,j=1}^{\ell}\rho^{|i-j|}.
+\tag{3.4}
+\]
+
+Let \(R_\ell=(\rho^{|i-j|})\). The Gaussian AR density gives
+\[
+\mathbf1^\top R_\ell^{-1}\mathbf1
+=1+\frac{(\ell-1)(1-\rho)^2}{1-\rho^2}
+=\frac{\ell h+2\rho}{1+\rho}
+\le\ell h+2.
+\]
+Cauchy–Schwarz in the \(R_\ell\) inner product yields
+\[
+\mathbf1^\top R_\ell\mathbf1
+\ge\frac{\ell^2}{\ell h+2}
+\ge\frac13\ell\min(\ell,1/h).
+\]
+Since \(\ell\ge J/2\),
+\[
+\mathbb ES_J^2
+\ge\frac{\alpha^2}{12\sqrt2}T_J
+\ge\frac{\alpha^2}{32}T_J.
+\]
+
+#### Proof of the fourth-moment bound
+
+The standardized process \(Y_j\) is a time-inhomogeneous Gaussian Markov chain with standard Gaussian marginals.
+
+For \(i\le j\le k\le l\), conditional independence of past and future gives
+\[
+\mathbb E[f_i f_j f_k f_l]
+=
+\mathbb E\!\left[
+(P_{c_{ij}}f_a)(Y_j)\,f_a(Y_j)\,
+f_a(Y_k)\,(P_{c_{kl}}f_a)(Y_k)
+\right],
+\]
+where \(f_i=f_a(Y_i)\).
+
+Using \(|f_a|\le1\), Cauchy–Schwarz and (1.7),
+\[
+|\mathbb E[f_i f_j f_k f_l]|
+\le \nu c_{ij}c_{kl}
+\le \rho^{j-i+l-k}.
+\tag{3.5}
+\]
+This remains valid when indices coincide.
+
+Summing ordered quadruples and accounting for at most \(24\) permutations,
+\[
+\mathbb ES_J^4\le24J^2/h^2.
+\]
+Also \(|S_J|\le J\), so \(\mathbb ES_J^4\le J^4\). These imply the second inequality in (3.1).
+
+Finally, Paley–Zygmund applied to \(S_J^2\) gives
+\[
+Q\left(S_J^2\ge\tfrac12\mathbb ES_J^2\right)
+\ge
+\frac{(\mathbb ES_J^2)^2}{4\mathbb ES_J^4}
+\ge\frac{\alpha^4}{98304}
+\ge p_0.
+\]
+The threshold is at least \(\alpha^2T_J/64\), proving (3.2). \(\square\)
+
+### Lemma 3.2: Uniform maximal fourth moment
+
+For the vector partial sums,
+\[
+\boxed{
+\mathbb E_Q\max_{j\le K}
+\left\|\sum_{i=1}^j f(U_i)\right\|^4
+\le 2^{19}p^2(K/h)^2.
+}
+\tag{3.6}
+\]
+
+#### Proof
+
+The fourth-moment argument above applies to every interval of \(j\) consecutive indices. Thus
+\[
+\mathbb E\left\|\sum_{\text{interval}}f(U_i)\right\|^4
+\le24p^2(j/h)^2.
+\tag{3.7}
+\]
+Here we used \((\sum_a x_a^2)^2\le p\sum_a x_a^4\).
+
+Extend to a dyadic horizon \(K\le N<2K\). Every prefix is a union of at most one dyadic block at each scale. Minkowski’s inequality and then the bound of a maximum by a sum give
+\[
+\left\|\max_{j\le N}\left\|\sum_{i\le j}f(U_i)\right\|\right\|_{L^4}
+\le
+24^{1/4}\sqrt p\,\sqrt{N/h}
+\sum_{\ell\ge0}2^{-\ell/4}.
+\]
+The geometric sum is at most \(8\). Raising to the fourth power and using \(N<2K\) gives (3.6). \(\square\)
+
+We will also use the simpler increment bound
+\[
+\boxed{
+\mathbb E_Q\left\|\sum_{i=j+1}^k f(U_i)\right\|^2
+\le 2L^2(k-j)/h.
+}
+\tag{3.8}
+\]
+It follows by summing \(\Gamma(c_{uv})\le\nu\rho^{|u-v|}\).
+
+---
+
+## 4. Both directions of claim (ii) — PROVED
+
+These proofs work for every \(h\in[1/K,1]\), without requiring \(Kh\) to converge.
+
+### 4.1. If \(r_K\to0\), the paths converge uniformly to \(x_0\)
+
+Fix \(\varepsilon>0\). Stop the force after the first exit from
+\[
+\|x-x_0\|<\varepsilon.
+\]
+Before that exit,
+\[
+\|b(x)\|\le M_\varepsilon,
+\qquad
+M_\varepsilon=
+\frac{\|H_0\|}{\sigma}
+(\|x_0-x_*\|+\varepsilon).
+\]
+
+The stopped process and the original process have the same exit event \(E_\varepsilon\). By (2.4), Cauchy–Schwarz and (3.6),
+\[
+\begin{aligned}
+P(E_\varepsilon)
+&\le e^{M_\varepsilon^2/2}Q(E_\varepsilon)^{1/2}\\
+&\le
+e^{M_\varepsilon^2/2}
+\left(
+\frac{2^{19}p^2\eta^4(K/h)^2}{\varepsilon^4}
+\right)^{1/2}.
+\end{aligned}
+\]
+Substituting \(\eta=c\sqrt{h/K}\,r_K\),
+\[
+\boxed{
+P\left(\sup_{t\le1}\|X_t^K-x_0\|\ge\varepsilon\right)
+\le
+\frac{2^{19/2}p\,c^2r_K^2}{\varepsilon^2}
+e^{M_\varepsilon^2/2}.
+}
+\tag{4.1}
+\]
+The right side tends to zero. This proves uniform convergence in probability, hence the requested convergence in law.
+
+The proof also permits signed \(r_K\to0\).
+
+### 4.2. If \(r_K\to\infty\), the path laws are not tight
+
+Set
+\[
+R=\frac{\alpha}{8},
+\qquad
+p_0=\frac{\alpha^4}{2^{17}},
+\qquad
+M_R=\frac{\|H_0\|}{\sigma}(\|x_0-x_*\|+R).
+\]
+
+For \(cr_K\ge1\), choose the smallest integer \(J\le K\) satisfying
+\[
+\eta^2J\min(J,1/h)\ge1.
+\tag{4.2}
+\]
+It exists because the expression at \(J=K\) equals \(c^2r_K^2\).
+
+Moreover,
+\[
+\boxed{
+\frac JK\le\frac1{cr_K}+\frac1K.
+}
+\tag{4.3}
+\]
+Indeed, \(J_0=\lceil K/(cr_K)\rceil\le K\) works: for \(j\le K\), using \(Kh\ge1\),
+\[
+\min(j,1/h)\ge\frac jK\min(K,1/h)=\frac{j}{Kh},
+\]
+so
+\[
+\eta^2j\min(j,1/h)
+\ge c^2r_K^2(j/K)^2.
+\]
+
+Under the zero-force law, Lemma 3.1 gives
+\[
+Q\left(\|x_J-x_0\|\ge R\right)\ge p_0.
+\tag{4.4}
+\]
+
+Now stop the force **before** the first exit from the radius-\(R\) ball. Its normalized norm is bounded by \(M_R\), even if the exit step overshoots by a large amount. Through \(J\) steps, the relative entropy satisfies
+\[
+D_{\mathrm{KL}}(P_{\rm stop}\|Q)
+\le\frac{M_R^2J}{2K}.
+\]
+Pinsker’s inequality gives
+\[
+d_{\rm TV}(P_{\rm stop},Q)
+\le\frac{M_R}{2}\sqrt{J/K}.
+\]
+The stopped and original laws agree on the exit event. Therefore
+\[
+\boxed{
+P\left(\sup_{t\le J/K}\|X_t^K-x_0\|\ge R\right)
+\ge
+p_0-\frac{M_R}{2}\sqrt{J/K}.
+}
+\tag{4.5}
+\]
+In particular, this probability is at least \(p_0/2\) whenever
+\[
+M_R\sqrt{\frac1{cr_K}+\frac1K}\le p_0.
+\tag{4.6}
+\]
+
+But \(J/K\to0\). A tight family in \(D([0,1];V)\) with deterministic initial value \(x_0\) cannot make an \(R\)-sized excursion in a time tending to zero with probability bounded away from zero: compact subsets of \(D\) have uniformly vanishing initial oscillation.
+
+Thus the laws are not tight. This proof covers all sizes of \(\eta_K\); no assumption \(\eta_K\to0\) is needed. \(\square\)
+
+---
+
+## 5. The finite-\(\lambda\) limit and its nondegeneracy — PROVED
+
+Assume
+\[
+Kh_K\to\lambda\in[1,\infty),
+\qquad
+\eta_K=c\sqrt{h_K/K}.
+\]
+Put
+\[
+v=c\sqrt\lambda,
+\qquad
+Y_k^K=\sqrt{BK}\,m_k.
+\]
+
+### Theorem 5.1: Coupled limit
+
+The joint paths converge to the unique-in-law solution
+\[
+\boxed{
+\begin{aligned}
+dX_t&=-v f(Y_t)\,dt,\\
+dY_t&=\lambda\bigl[H_0(X_t-x_*)-Y_t\bigr]\,dt
++\lambda\sigma\,dW_t,\\
+X_0&=x_0,\qquad Y_0=0.
+\end{aligned}
+}
+\tag{5.1}
+\]
+Its paths satisfy
+\[
+\|X_t-x_0\|\le vLt.
+\tag{5.2}
+\]
+
+#### Proof
+
+Under the zero-force law, couple
+\[
+\zeta_k=\sqrt K\bigl(W_{(k+1)/K}-W_{k/K}\bigr).
+\]
+Writing \(\lambda_K=Kh_K\), the memory recursion is
+\[
+Y_{k+1}^K=(1-h_K)Y_k^K
++\lambda_K\sigma\bigl(W_{(k+1)/K}-W_{k/K}\bigr).
+\]
+Discrete summation by parts yields
+\[
+Y_k^K=\lambda_K\sigma\left[
+W_{k/K}
+-h_K\sum_{j=1}^{k-1}(1-h_K)^{k-1-j}W_{j/K}
+\right].
+\tag{5.3}
+\]
+For \(0<h\le1/2\),
+\[
+0\le-\log(1-h)-h\le h^2.
+\]
+Thus the geometric kernels in (5.3) converge uniformly to the exponential kernel. Uniform Riemann-sum convergence along each continuous Brownian path gives
+\[
+Y^K\to Y,\qquad
+Y_t=\lambda\sigma\int_0^t e^{-\lambda(t-s)}\,dW_s,
+\]
+uniformly almost surely under \(Q\).
+
+The discontinuity set of \(f\) is Lebesgue-null. For every \(t>0\), \(Y_t\) has a density. Fubini therefore implies that \(Y\) spends zero Lebesgue time in that discontinuity set. Boundedness of \(f\) and dominated convergence give
+\[
+X^K\to X,\qquad
+X_t=x_0-v\int_0^t f(Y_s)\,ds,
+\]
+uniformly almost surely under \(Q\).
+
+Since \(K\eta_K\to v\), the paths \(X^K\) are deterministically bounded. Hence the predictable integrands
+\[
+b_k=H_0(X_k^K-x_*)/\sigma
+\]
+are uniformly bounded. Itô isometry gives convergence of the stochastic sums in \(\log R_K\) to
+\[
+\int_0^1 b(X_t)\cdot dW_t.
+\]
+The quadratic sums converge as ordinary Riemann sums. The uniform second-moment bound (2.4) makes the likelihoods uniformly integrable, so the tilted path laws converge.
+
+The continuous change of measure in Section 2 turns the zero-force OU equation into (5.1).
+
+For uniqueness in law, any solution of (5.1) satisfies (5.2). The reverse bounded change of measure therefore removes \(H_0(X-x_*)\) from the memory equation. Under the resulting law, \(Y\) has the specified OU law and \(X\) is its specified integral functional. Reversing the change of measure determines the original joint law uniquely. \(\square\)
+
+### Lemma 5.2: Positive definite covariance at every \(t>0\)
+
+Define
+\[
+u_\lambda(s)
+=\sqrt{\frac2\lambda\tanh\frac{\lambda s}{2}},
+\]
+and
+\[
+U_t=\frac{\|H_0\|^2}{\sigma^2}
+\left[
+\|x_0-x_*\|^2t
++vL\|x_0-x_*\|t^2
++\frac{v^2L^2}{3}t^3
+\right].
+\]
+For every unit vector \(a\in V\),
+\[
+\boxed{
+\operatorname{Var}(a\cdot X_t)
+\ge
+\frac{
+v^2\alpha^2\left(\int_0^t u_\lambda(s)\,ds\right)^2
+}{
+\sqrt3\,t\,e^{3U_t/2}
+}>0.
+}
+\tag{5.4}
+\]
+
+#### Proof
+
+Under the zero-force reference law, Gaussian conditioning gives
+\[
+\mathbb E_Q\left[
+\left(\int_0^t f(Y_s)\,ds\right)W_t^\top
+\right]
+=
+\alpha\int_0^t u_\lambda(s)\,ds\,I.
+\tag{5.5}
+\]
+Indeed,
+\[
+\operatorname{Cov}(Y_s,W_t)=\sigma(1-e^{-\lambda s})I,
+\]
+and
+\[
+\operatorname{Var}(Y_s)
+=\frac{\lambda\sigma^2}{2}(1-e^{-2\lambda s})I.
+\]
+
+The likelihood energy through time \(t\) is at most \(U_t\), by (5.2), so
+\[
+\mathbb E_QR_t^{-2}\le e^{3U_t}.
+\]
+Let \(F=a\cdot X_t\), \(Z=a\cdot W_t\), and \(\mu=\mathbb E_PF\). Since \(\mathbb E_QZ=0\), weighted Cauchy–Schwarz gives
+\[
+\left|\mathbb E_Q[(F-\mu)Z]\right|^2
+\le
+\operatorname{Var}_P(F)\,
+\mathbb E_Q(Z^2/R_t).
+\]
+A second Cauchy–Schwarz inequality gives
+\[
+\mathbb E_Q(Z^2/R_t)
+\le(\mathbb EZ^4)^{1/2}
+(\mathbb ER_t^{-2})^{1/2}
+\le\sqrt3\,t\,e^{3U_t/2}.
+\]
+Substitution of (5.5) proves (5.4). \(\square\)
+
+### Lemma 5.3: The mean moves away from \(x_0\)
+
+Let
+\[
+F_0=H_0(x_0-x_*)\ne0,
+\qquad
+A=\frac{\|H_0\|vL}{\sigma},
+\]
+and
+\[
+C=L\left[
+\frac{\|F_0\|^3}{\sqrt6\,\sigma^3}
++A\sqrt{\frac e3}
+\right].
+\]
+Define the explicit positive threshold
+\[
+t_*=
+\min\left\{
+1,\frac1\lambda,
+\left(\frac3{A^2}\right)^{1/3},
+\frac{\alpha\|F_0\|}{2\sqrt2\,\sigma C}
+\right\}.
+\tag{5.6}
+\]
+Then for \(0<t\le t_*\),
+\[
+\boxed{
+\left\langle
+\frac{F_0}{\|F_0\|},
+\mathbb EX_t-x_0
+\right\rangle
+\le
+-\frac{v\alpha\|F_0\|}{3\sqrt2\,\sigma}t^{3/2}<0.
+}
+\tag{5.7}
+\]
+
+More precisely, whenever
+\[
+t\le\min\left\{1,\lambda^{-1},(3/A^2)^{1/3}\right\},
+\]
+\[
+\boxed{
+\left\|
+\mathbb EX_t-x_0
++\frac{2v\alpha}{3\sigma}F_0t^{3/2}
+\right\|
+\le
+\frac{2vC}{5}t^{5/2}
++\frac{v\alpha\|F_0\|\lambda^2}{42\sigma}t^{7/2}.
+}
+\tag{5.8}
+\]
+
+#### Proof
+
+Compare with the frozen-force Gaussian system
+\[
+dY_t=\lambda(F_0-Y_t)\,dt+\lambda\sigma\,dW_t,
+\qquad
+X_t=x_0-v\int_0^t f(Y_s)\,ds.
+\]
+The Brownian drift change required to recover the full system is
+\[
+\frac{H_0(X_s-x_0)}{\sigma},
+\]
+whose norm is at most \(As\). The likelihood bound therefore gives
+\[
+\left\|
+\mathbb E_{\rm full}f(Y_s)
+-\mathbb E_{\rm frozen}f(Y_s)
+\right\|
+\le L\sqrt{e^{A^2s^3/3}-1}
+\le LA\sqrt{e/3}\,s^{3/2}
+\]
+when \(A^2s^3/3\le1\).
+
+Under the frozen law, homogeneity gives
+\[
+\mathbb E_{\rm frozen}f(Y_s)
+=F_1\left(\frac{F_0}{\sigma}u_\lambda(s)\right).
+\]
+Using (1.3) and \(u_\lambda(s)\le\sqrt s\),
+\[
+\left\|
+\mathbb E_{\rm full}f(Y_s)
+-\frac{\alpha F_0}{\sigma}u_\lambda(s)
+\right\|
+\le Cs^{3/2}.
+\tag{5.9}
+\]
+For \(\lambda s\le1\),
+\[
+u_\lambda(s)\ge\sqrt{s/2}.
+\]
+The threshold (5.6) makes the directional error in (5.9) at most half of this positive leading term. Integration in
+\[
+\mathbb EX_t-x_0=-v\int_0^t\mathbb Ef(Y_s)\,ds
+\]
+proves (5.7).
+
+Finally, \(\tanh z\le z\) and \(\tanh z\ge z-z^3/3\) imply
+\[
+0\le\sqrt s-u_\lambda(s)
+\le\frac{\lambda^2}{12}s^{5/2}.
+\]
+Integrating this error together with (5.9) proves (5.8). \(\square\)
+
+Equations (5.2), (5.4) and (5.7) prove all parts of nondegeneracy for finite \(\lambda\).
+
+---
+
+## 6. Fast-memory covariance constants — PROVED
+
+For \(0<h\le1\), define
+\[
+\boxed{
+q(h)
+=h\left[\nu+2\sum_{\ell\ge1}\Gamma((1-h)^\ell)\right].
+}
+\tag{6.1}
+\]
+Equivalently,
+\[
+q(h)=
+\sum_{j\ge1}\gamma_j
+h\frac{1+(1-h)^j}{1-(1-h)^j}.
+\tag{6.2}
+\]
+At \(h=0\), define
+\[
+\boxed{
+q(0)=2\sum_{j\ge1}\frac{\gamma_j}{j}
+=2\int_0^\infty\Gamma(e^{-s})\,ds.
+}
+\tag{6.3}
+\]
+Also put
+\[
+j(h)=\alpha\sqrt{2-h}.
+\tag{6.4}
+\]
+
+These functions are continuous on \([0,1]\), and
+\[
+\boxed{
+(2-h)\alpha^2\le q(h)\le(2-h)\nu.
+}
+\tag{6.5}
+\]
+
+Indeed, the multiplier in (6.2) is at most \(2-h\), its value for \(j=1\) is \(2-h\), and its limit at \(h=0\) is \(2/j\). Domination by \(2\gamma_j\) justifies the limit and continuity.
+
+The series also have explicit truncation bounds:
+\[
+0\le
+q(h)-h\left[\nu+2\sum_{\ell=1}^{M}\Gamma((1-h)^\ell)\right]
+\le2\nu(1-h)^{M+1},
+\tag{6.6}
+\]
+and
+\[
+0\le q(0)-2\sum_{j=1}^{M}\frac{\gamma_j}{j}
+\le\frac{2\nu}{M+1}.
+\tag{6.7}
+\]
+
+---
+
+## 7. The fast-memory functional limit — PROVED
+
+Assume
+\[
+Kh_K\to\infty,
+\qquad
+h_K\to\bar h\in[0,1].
+\tag{7.1}
+\]
+
+### Lemma 7.1: Joint zero-force limit
+
+Under the zero-force law, standardize the stationary memory as
+\[
+Y_k=\rho Y_{k-1}+\sqrt{1-\rho^2}\,\zeta_k,
+\qquad Y_0\sim N(0,I),
+\]
+and define
+\[
+A_K(t)=\sqrt{\frac hK}\sum_{k\le Kt}f(Y_k),
+\qquad
+W_K(t)=\frac1{\sqrt K}\sum_{k\le Kt}\zeta_k.
+\]
+The same conclusion holds from \(Y_0=0\).
+
+Then
+\[
+(A_K,W_K)\Rightarrow(A,W),
+\tag{7.2}
+\]
+where \((A,W)\) is a joint Brownian motion with covariance per unit time
+\[
+\boxed{
+\begin{pmatrix}
+q(\bar h)I & j(\bar h)I\\
+j(\bar h)I & I
+\end{pmatrix}.
+}
+\tag{7.3}
+\]
+
+#### Proof: exact block covariances
+
+For a block of \(\ell\) consecutive indices,
+\[
+\operatorname{Cov}(A_{\rm block})
+=\frac hK\left[
+\ell\nu+2\sum_{r=1}^{\ell-1}(\ell-r)\Gamma(\rho^r)
+\right]I.
+\tag{7.4}
+\]
+Also, Gaussian conditioning gives
+\[
+\mathbb E[f(Y_i)\zeta_j^\top]
+=
+\alpha\sqrt{1-\rho^2}\,\rho^{i-j}I
+\quad(j\le i),
+\]
+and zero for \(j>i\). Therefore
+\[
+\operatorname{Cov}(A_{\rm block},W_{\rm block})
+=
+j(h)\left[
+\frac{\ell}{K}
+-\frac{\rho(1-\rho^\ell)}{Kh}
+\right]I.
+\tag{7.5}
+\]
+Finally,
+\[
+\operatorname{Cov}(W_{\rm block})=\frac{\ell}{K}I.
+\]
+
+Writing \(T=Kh\), the errors relative to \((\ell/K)\) times (7.3), with \(h\) in place of \(\bar h\), obey
+\[
+\left\|\operatorname{Cov}(A_{\rm block})
+-\frac{\ell}{K}q(h)I\right\|
+\le\frac{2\nu}{T},
+\tag{7.6}
+\]
+\[
+\left\|\operatorname{Cov}(A_{\rm block},W_{\rm block})
+-\frac{\ell}{K}j(h)I\right\|
+\le\frac{\sqrt2\alpha}{T}.
+\tag{7.7}
+\]
+For (7.6), use \(\Gamma(\rho^r)\le\nu\rho^r\) and
+\[
+\sum_{r\ge1}r\rho^r=\rho/h^2.
+\]
+
+#### Proof: blocking, with no hidden rate condition
+
+For \(T\ge64\), choose retained-block and gap lengths
+\[
+\ell=\left\lceil\frac{T^{1/3}}h\right\rceil,
+\qquad
+g=\left\lceil\frac{T^{1/6}}h\right\rceil.
+\tag{7.8}
+\]
+There are at most \(T^{2/3}\) retained blocks.
+
+The fraction of discarded indices, including a final remainder, tends to zero. A bound sufficient here, also allowing the initial burn-in used below, is
+\[
+\delta_T\le8T^{-1/6}.
+\tag{7.9}
+\]
+For any discarded set \(I\),
+\[
+\mathbb E\left\|
+\sqrt{\frac hK}\sum_{k\in I}f(Y_k)
+\right\|^2
+\le2L^2\frac{|I|}{K},
+\qquad
+\mathbb E\left\|
+\frac1{\sqrt K}\sum_{k\in I}\zeta_k
+\right\|^2
+=p\frac{|I|}{K}.
+\tag{7.10}
+\]
+Thus removing these indices costs \(o(1)\) in \(L^2\).
+
+Across a gap, the state correlation is at most
+\[
+\rho^g\le e^{-T^{1/6}}.
+\]
+For standard \(p\)-dimensional Gaussian states with scalar correlation \(a\), their relative entropy against independence is
+\[
+-\frac p2\log(1-a^2).
+\]
+Pinsker’s inequality, the Gaussian Markov property and sequential replacement of blocks therefore give
+\[
+\boxed{
+d_{\rm TV}\bigl(
+\text{retained blocks},
+\text{independent copies of those blocks}
+\bigr)
+\le
+\sqrt p\,T^{2/3}e^{-T^{1/6}}.
+}
+\tag{7.11}
+\]
+When including innovations in a block, include the state immediately before it; the separating state correlation is still bounded by \(\rho^g\).
+
+For a retained block, its \(A\)-part is bounded by
+\[
+L\sqrt{\frac hK}\,\ell
+\le2L T^{-1/6},
+\tag{7.12}
+\]
+and its \(W\)-part is Gaussian with covariance at most
+\[
+2T^{-2/3}I.
+\]
+For fixed vectors \(u,v\), let \(Z_b\) be the scalar projection
+\[
+Z_b=u\cdot A_{\rm block}+v\cdot W_{\rm block}.
+\]
+Using (7.10), the bound in (7.12), Gaussian third moments, and
+\(|a+b|^3\le4(|a|^3+|b|^3)\), one obtains
+\[
+\boxed{
+\sum_b\mathbb E|Z_b|^3
+\le
+32\sqrt p\,(\|u\|+\|v\|)^3T^{-1/6}.
+}
+\tag{7.13}
+\]
+
+Equations (7.6)–(7.7) show that the covariance sum of the independent blocks differs from the required covariance by at most
+\[
+(2\nu+2\sqrt2\alpha)T^{-1/3}+3\delta_T
+\tag{7.14}
+\]
+in operator norm, before taking \(h\to\bar h\).
+
+The elementary characteristic-function remainder
+\[
+\left|
+\mathbb Ee^{itZ}-1+\frac{t^2}{2}\mathbb EZ^2
+\right|
+\le\frac{|t|^3}{6}\mathbb E|Z|^3
+\]
+now proves the independent-block central limit theorem: the sum of third-order errors tends to zero, while the product of the quadratic terms tends to the Gaussian characteristic function.
+
+The same construction on any fixed finite collection of time intervals—discarding blocks that cross their endpoints—proves the finite-dimensional convergence to independent Gaussian increments. Equations (7.10) and (7.11) transfer this conclusion back to the original blocks.
+
+Every error is controlled by \(T=Kh\) alone. Thus no condition such as \(Kh\gg\log K\) is used.
+
+#### Proof: tightness
+
+The fourth-moment argument in Section 3 applies to stationary and zero-start memory, and gives
+\[
+\mathbb E\left\|
+\sqrt{\frac hK}\sum_{\text{an interval of }r\text{ indices}}f(Y_i)
+\right\|^4
+\le24p^2(r/K)^2.
+\tag{7.15}
+\]
+For polygonal interpolation, this implies
+\[
+\mathbb E\|\widehat A_K(t)-\widehat A_K(s)\|^4
+\le512p^2|t-s|^2.
+\tag{7.16}
+\]
+To see the bound at intervals shorter than one grid cell, use the deterministic bound on the slope. For longer intervals, separate the two boundary fragments and the complete grid interval, and apply Minkowski’s inequality.
+
+The analogous Gaussian fourth-moment bound holds for \(\widehat W_K\). The fourth-moment tightness criterion therefore gives tightness with continuous limits. The grid-to-polygonal discrepancy for \(A_K\) is at most \(L/\sqrt K\); for \(W_K\), it tends to zero in probability.
+
+#### Proof: zero initial memory
+
+Remove the first
+\[
+b_0=\left\lceil T^{1/6}/h\right\rceil
+\]
+indices. Their \(A\)-contribution is bounded deterministically by
+\[
+L(T^{-1/3}+T^{-1/2}),
+\]
+and their \(W\)-contribution tends to zero in \(L^2\).
+
+At time \(b_0\), zero-start standardized memory has covariance
+\[
+(1-\rho^{2b_0})I.
+\]
+Its total variation distance from \(N(0,I)\) is at most
+\[
+\sqrt p\,e^{-2T^{1/6}},
+\]
+by the Gaussian relative-entropy formula and Pinsker. Future innovations are independent of this state, so the same bound applies to the entire future joint path. This completes the proof of (7.2). \(\square\)
+
+---
+
+## 8. Feedback in the fast-memory limit — PROVED
+
+### Theorem 8.1: Limiting SDE
+
+Under (7.1),
+\[
+\boxed{
+dX_t
+=
+-\kappa_{\bar h}H_0(X_t-x_*)\,dt
++c\sqrt{q(\bar h)}\,dB_t,
+\qquad
+\kappa_{\bar h}
+=\frac{c\alpha\sqrt{2-\bar h}}{\sigma}.
+}
+\tag{8.1}
+\]
+
+#### Proof
+
+Under the zero-force law,
+\[
+X^K=x_0-cA_K.
+\]
+The joint convergence in Lemma 7.1 therefore identifies the joint limit of \((X^K,W_K)\).
+
+First replace \(b(x)=H_0(x-x_*)/\sigma\) by a bounded Lipschitz function \(b_R\) agreeing with it on the radius-\(R\) ball about \(x_0\). One explicit choice is
+\[
+b_R(x)=\frac1\sigma H_0(\pi_R(x)-x_*),
+\]
+where \(\pi_R\) is Euclidean projection onto that ball.
+
+We must justify convergence of the likelihood’s stochastic sum; joint path convergence alone is insufficient. Freeze \(b_R(X_k)\) on a deterministic time mesh of size \(\delta\). Predictability and Itô isometry, together with (3.8), give
+\[
+\boxed{
+\mathbb E_Q|M_K-M_{K,\delta}|^2
+\le
+2c^2L^2\operatorname{Lip}(b_R)^2(\delta+1/K),
+}
+\tag{8.2}
+\]
+where
+\[
+M_K=\frac1{\sqrt K}\sum_{k<K}b_R(X_k)\cdot\zeta_k.
+\]
+For fixed \(\delta\), the frozen sums converge by the joint functional limit theorem. Letting \(\delta\downarrow0\) identifies the limit as
+\[
+\int_0^1 b_R(X_t)\cdot dW_t.
+\]
+The quadratic likelihood term converges by ordinary Riemann-sum convergence.
+
+Moreover,
+\[
+\mathbb E_QR_K^2\le e^{\|b_R\|_\infty^2},
+\]
+so the likelihoods are uniformly integrable. The tilted laws therefore converge.
+
+Under the limiting tilt, the Brownian \(A\) acquires drift
+\[
+j(\bar h)b_R(X_t)\,dt
+\]
+because its cross quadratic variation with \(W\) is \(j(\bar h)I\,dt\). Since \(X=x_0-cA\), the cutoff limit is
+\[
+dX=-c\,j(\bar h)b_R(X)\,dt
++c\sqrt{q(\bar h)}\,dB.
+\tag{8.3}
+\]
+
+It remains to remove the cutoff. The discrete original and cutoff processes can be coupled identically until their first exit from the radius-\(R\) ball. The limiting cutoff SDE likewise agrees with (8.1) until that exit.
+
+To bound exits explicitly, let
+\[
+\mu_{\min}=\lambda_{\min}(H_0),\qquad
+\mu_{\max}=\lambda_{\max}(H_0),\qquad
+\chi=\mu_{\max}/\mu_{\min}.
+\]
+For the OU process (8.1), integration by parts in its stochastic convolution gives
+\[
+\sup_{t\le1}\|X_t-x_0\|
+\le
+\|x_0-x_*\|
++c\sqrt{q(\bar h)}(1+\chi)\sup_{t\le1}\|B_t\|.
+\]
+Doob’s inequality then yields
+\[
+\boxed{
+P\left(\sup_{t\le1}\|X_t-x_0\|\ge R\right)
+\le
+\frac{
+2\|x_0-x_*\|^2
++8pc^2q(\bar h)(1+\chi)^2
+}{R^2}.
+}
+\tag{8.4}
+\]
+Convergence of the cutoff laws and the closed-set inequality imply that the limsup of the discrete exit probabilities is bounded by this OU exit probability. It tends to zero as \(R\to\infty\). Coupling before exit removes the cutoff and proves (8.1). \(\square\)
+
+### Nondegeneracy of the fast-memory limits
+
+For \(e_0=x_0-x_*\),
+\[
+\boxed{
+\mathbb EX_t=x_*+e^{-\kappa_{\bar h}H_0t}e_0,
+}
+\tag{8.5}
+\]
+and
+\[
+\boxed{
+\operatorname{Cov}(X_t)
+=c^2q(\bar h)\int_0^t e^{-2\kappa_{\bar h}H_0s}\,ds.
+}
+\tag{8.6}
+\]
+Thus, for every \(t>0\),
+\[
+\|\mathbb EX_t-x_0\|
+\ge
+(1-e^{-\kappa_{\bar h}\mu_{\min}t})\|e_0\|>0,
+\]
+and
+\[
+\lambda_{\min}(\operatorname{Cov}(X_t))
+\ge
+c^2q(\bar h)
+\frac{1-e^{-2\kappa_{\bar h}\mu_{\max}t}}
+{2\kappa_{\bar h}\mu_{\max}}
+>0.
+\]
+All moments are finite.
+
+If \(h_K\) does not converge, every subsequence has a further subsequence with \(h_K\to\bar h\in[0,1]\). The preceding theorem gives convergence on each such subsequence to a nondegenerate OU law. This proves tightness and the required property of every subsequential limit, completing claim (i) for \(\lambda=\infty\).
+
+---
+
+## 9. Explicit sign limits and a stronger statement that is false — PROVED / REFUTED
+
+### Explicit coefficients for sign — PROVED
+
+Using the Gaussian sign correlation,
+\[
+\Gamma(\rho)=\frac2\pi\arcsin\rho,
+\]
+we obtain
+\[
+q(h)
+=h\left[
+1+\frac4\pi\sum_{\ell\ge1}\arcsin((1-h)^\ell)
+\right].
+\tag{9.1}
+\]
+In particular,
+\[
+q(1)=1,\qquad q(0)=2\log2.
+\tag{9.2}
+\]
+For the latter,
+\[
+q(0)=\frac4\pi\int_0^1\frac{\arcsin u}{u}\,du.
+\]
+Substitute \(u=\sin\theta\) and integrate by parts:
+\[
+\int_0^1\frac{\arcsin u}{u}\,du
+=-\int_0^{\pi/2}\log(\sin\theta)\,d\theta
+=\frac\pi2\log2.
+\]
+The last identity follows by comparing the integral with its cosine counterpart and applying the double-angle formula.
+
+Consequently:
+
+- If \(h_K\to1\),
+  \[
+  dX_t
+  =-\frac{c\sqrt{2/\pi}}{\sigma}H_0(X_t-x_*)\,dt
+  +c\,dB_t.
+  \]
+
+- If \(h_K\to0\) and \(Kh_K\to\infty\),
+  \[
+  \boxed{
+  dX_t
+  =-\frac{2c}{\sigma\sqrt\pi}H_0(X_t-x_*)\,dt
+  +c\sqrt{2\log2}\,dB_t.
+  }
+  \tag{9.3}
+  \]
+
+### “\(\lambda=\infty\) specifies a unique limit” — REFUTED
+
+Take scalar sign with
+\[
+H_0=1,\qquad c=\sigma=1,\qquad x_0=1,\quad x_*=0,
+\]
+and
+\[
+h_K=
+\begin{cases}
+1,&K\text{ even},\\
+K^{-1/2},&K\text{ odd}.
+\end{cases}
+\]
+Then \(Kh_K\to\infty\), but the even subsequence converges to
+\[
+dX=-\sqrt{2/\pi}\,X\,dt+dB,
+\]
+whereas the odd subsequence converges to
+\[
+dX=-\frac2{\sqrt\pi}X\,dt+\sqrt{2\log2}\,dB.
+\]
+Their mean functions differ, so there is no single limiting law.
+
+This refutes only that stronger uniqueness statement. Both numbered claims in the question remain true.
+
+---
+
+## 10. Exact characterization and exponent — PROVED
+
+For nonnegative \(\eta_K\), the equivalence (A) now follows.
+
+**Sufficiency.** If \(r_K\) stays bounded above and away from zero, every subsequence has a further subsequence with \(r_K\to r\in(0,\infty)\). The finite- and infinite-memory proofs apply with \(c\) replaced by \(cr\). Every resulting limit has finite moments, a nonconstant mean, and positive definite covariance.
+
+**Necessity.** If \(\liminf r_K=0\), a subsequence converges uniformly to the constant path by Section 4.1. If \(\limsup r_K=\infty\), a subsequence fails tightness by Section 4.2.
+
+The assumption that \(Kh_K\) itself converges can also be dropped from this characterization: extract a subsequence with \(Kh_K\) converging in the extended interval \([1,\infty]\), and apply the corresponding theorem.
+
+Therefore the necessary and sufficient scale is
+\[
+\boxed{
+\eta_K=\Theta\!\left(\sqrt{\frac{h_K}{K}}\right)
+=\Theta\!\left(\sqrt{\frac{h_KB_K}{D_K}}\right).
+}
+\]
+
+For a power-law memory \(h_K\asymp K^{-\gamma}\), \(0\le\gamma\le1\), this becomes
+\[
+\boxed{
+\eta_K\asymp K^{-(1+\gamma)/2}.
+}
+\]
+It gives exponent \(-1/2\) for fixed memory and exponent \(-1\) when memory spans a fixed fraction of the run.
+
+The nonzero-force assumption supplies the mean-motion part of your definition. Your given zero-force theorem establishes the fluctuation part; by itself, a zero-force limit would retain mean \(x_0\).

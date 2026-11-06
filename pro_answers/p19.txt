@@ -1,0 +1,1653 @@
+## Result
+
+**Proved.** S5b is true. In fact, it holds for **every \(0<\varepsilon<1\)**, with explicit constants independent of \(n\) in the maximum-entry operator norm. The same argument proves S3, the summable weight-change condition, and an exponentially decaying bound for the second derivative of the column sums.
+
+There are two distinctions that matter for the scaling engine:
+
+- **Proved:** the limiting column sums are \(1-\varepsilon\), independently of \(Z\).
+- **Proved:** for every finite \(K\), the column sums can have a nonzero derivative in \(Z\). This occurs even at exactly uniform logits. Thus the finite executed map permits a certified approximation to input independence, but not an exact constant-column-sum rule.
+
+All results and estimates below are **proved**. No numerical or heuristic step is used.
+
+---
+
+# 1. Complete theorem and explicit constants
+
+For matrices, use the maximum-entry norm. For a derivative, use the induced norm
+\[
+\|Dc_K\|_{\infty\to\infty}
+:=
+\sup_{\|E\|_\infty\le1}\|Dc_K[E]\|_\infty.
+\]
+Equivalently,
+\[
+\|Dc_K\|_{\infty\to\infty}
+=
+\max_j\sum_{i,\ell}
+\left|\frac{\partial c_{K,j}}{\partial Z_{i\ell}}\right|.
+\]
+For a Hessian, use the bilinear norm induced by the same norms.
+
+Assume
+\[
+n\ge1,\qquad H\ge0,\qquad \|Z\|_\infty\le H,\qquad 0<\varepsilon<1.
+\]
+
+Define
+\[
+R=e^{2H},\qquad
+\tau=\frac{R-1}{R+1}=\tanh H,
+\]
+\[
+D=\log R+
+\max\left\{
+-\log(1-\varepsilon),\,
+\log(1+\varepsilon R)
+\right\},
+\]
+and
+\[
+h=(1-\varepsilon)e^{-D}.
+\]
+
+The contraction constants are
+\[
+\boxed{
+\delta=
+\left(\frac{h}{h+\varepsilon}\right)^2(1-\tau),
+\qquad
+q=1-\delta,
+\qquad
+\rho=1-\frac{\delta}{2}.
+}
+\tag{1}
+\]
+They satisfy
+\[
+0<q<\rho<1.
+\]
+
+For the derivative constants, set
+\[
+U=1+\frac4\delta,\qquad
+L=3+\frac4\delta,\qquad
+A_0=2+\frac4\delta,\qquad
+V=\frac{10U^2}{\delta},
+\]
+\[
+B_0=D(V+50U^2)+2LA_0,
+\]
+\[
+T_1=A_0+DL\left(\frac12+\frac2\delta\right),
+\]
+\[
+T_2=
+2+V
++B_0\left(\frac12+\frac2\delta\right)
++DL^2\left(\frac2\delta+\frac8{\delta^2}\right).
+\]
+
+Finally define
+\[
+\boxed{
+C_1=
+\max\left\{
+2R,\,
+\frac{2T_1}{(h+\varepsilon)\rho}
+\right\},
+}
+\tag{2}
+\]
+\[
+\boxed{
+C_2=
+\max\left\{
+10R,\,
+\frac{4(T_2+T_1^2)+2T_1}
+     {(h+\varepsilon)\rho}
+\right\}.
+}
+\tag{3}
+\]
+
+### Theorem S5b, including the Hessian — **proved**
+
+For every integer \(K\ge1\),
+\[
+\boxed{
+\|Dc_K\|_{\infty\to\infty}
+\le \varepsilon C_1\rho^{K-1},
+}
+\tag{4}
+\]
+and
+\[
+\boxed{
+\|D^2c_K\|_{\infty,\infty\to\infty}
+\le \varepsilon C_2\rho^{K-1}.
+}
+\tag{5}
+\]
+
+The constants in (1)–(3) depend on \(H,\varepsilon\), but **not on \(n\) or \(K\)**.
+
+### Theorem S3, including the Hessian — **proved**
+
+For every \(K\ge1\),
+\[
+\boxed{
+\|D\log M_K\|_{\infty\to\infty}\le 2U
+=2+\frac8\delta,
+}
+\tag{6}
+\]
+and
+\[
+\boxed{
+\|D^2\log M_K\|_{\infty,\infty\to\infty}
+\le 4V+2U.
+}
+\tag{7}
+\]
+
+These are uniform in \(K\) for every fixed \(H\) and \(0<\varepsilon<1\).
+
+### Theorem \(H_{\mathrm{osc}}\) — **proved**
+
+Include the initial column normalization and then all row and column normalizations. Let \(r_t\) denote the elementwise ratio of the new matrix to the preceding matrix at each such step. Then
+\[
+\boxed{
+\sum_t\operatorname{osc}(\log r_t)
+\le
+D_\infty
+:=
+2H+\frac{2(1+q)D}{\delta}
+\le 2H+\frac{4D}{\delta}.
+}
+\tag{8}
+\]
+
+The same bound applies if the row and column steps are grouped into full rounds.
+
+The proof occupies §§3–7. First, here is an explicit closed \(\varepsilon\)-range.
+
+---
+
+# 2. An explicit \(\varepsilon_0\), uniform also in \(\varepsilon\)
+
+### Corollary UniformSmallEpsilon — **proved**
+
+One may take
+\[
+\boxed{\varepsilon_0(n,H)=\frac12.}
+\]
+
+Moreover, throughout \(0<\varepsilon\le\frac12\), all constants can be chosen independently of \(\varepsilon\).
+
+Define
+\[
+\bar D=\log\bigl(R(R+2)\bigr),\qquad
+\bar h=\frac1{2R(R+2)},
+\]
+\[
+\boxed{
+\bar\delta=\frac{2}{(R+1)^5},
+\qquad
+\bar\rho=1-\frac1{(R+1)^5}.
+}
+\tag{9}
+\]
+
+In the definitions above, replace \(D,\delta,\rho\) by
+\(\bar D,\bar\delta,\bar\rho\), and replace the denominator
+\(h+\varepsilon\) in (2)–(3) by \(\bar h\). The resulting constants, denoted
+\(\bar C_1(H),\bar C_2(H)\), satisfy
+\[
+\|Dc_K\|\le\varepsilon\bar C_1(H)\bar\rho^{K-1},
+\]
+\[
+\|D^2c_K\|\le\varepsilon\bar C_2(H)\bar\rho^{K-1}
+\]
+simultaneously for every \(n\ge1\), \(K\ge1\), and \(0<\varepsilon\le1/2\).
+
+**Proof.** For \(\varepsilon\le1/2\),
+\[
+D\le \log R+\log(R+2)=\bar D,
+\]
+so \(h\ge\bar h\). Therefore
+\[
+\frac{h}{h+\varepsilon}
+\ge
+\frac{\bar h}{\bar h+1/2}
+=
+\frac1{(R+1)^2}.
+\]
+Since \(1-\tau=2/(R+1)\), this gives
+\[
+\delta\ge\frac2{(R+1)^5}=\bar\delta.
+\]
+Every estimate below remains valid when a contraction gap is replaced by a smaller positive gap, a distance bound by a larger bound, and a marginal floor by a smaller floor. ∎
+
+The \(\varepsilon\)-dependent constants in §1 are usually better than this uniform corollary.
+
+---
+
+# 3. Positive scaling, an invariant order interval, and the floor bridge
+
+## 3.1 Cross ratios imply a stochastic contraction
+
+### Lemma CrossRatioTV — **proved**
+
+Let \(p,q\) be strictly positive probability vectors satisfying
+\[
+p_jq_k\le R^2q_jp_k
+\qquad\text{for all }j,k.
+\]
+Then
+\[
+\operatorname{TV}(p,q)\le \frac{R-1}{R+1}=\tau.
+\]
+
+**Proof.** If \(p=q\), the result is immediate. Otherwise put
+\[
+S=\{j:p_j>q_j\},\quad
+P=p(S),\quad Q=q(S),\quad d=P-Q.
+\]
+Then \(d=\operatorname{TV}(p,q)\in(0,1)\).
+
+Summing the assumed inequality over \(j\in S,k\notin S\) gives
+\[
+P(1-Q)\le R^2Q(1-P).
+\]
+But
+\[
+P(1-Q)=Q(1-P)+d
+\]
+and
+\[
+Q(1-P)=Q(1-Q-d)\le\frac{(1-d)^2}{4}.
+\]
+Consequently
+\[
+R^2\ge 1+\frac{4d}{(1-d)^2}
+=\left(\frac{1+d}{1-d}\right)^2.
+\]
+Taking square roots and rearranging proves \(d\le\tau\). ∎
+
+### Corollary DobrushinOscillation — **proved**
+
+If a row-stochastic matrix \(P\) has total-variation distance at most \(\tau\) between every pair of rows, then
+\[
+\operatorname{osc}(Pv)\le\tau\operatorname{osc}(v).
+\]
+
+**Proof.** Subtract \(\min v\) and divide by \(\operatorname{osc}(v)\), unless the latter is zero. The resulting vector has entries in \([0,1]\), and the difference between its expectations under two probability vectors is bounded by their total variation. ∎
+
+For the present input,
+\[
+\frac{A_{ij}}{A_{ik}}\le e^{2H}=R.
+\]
+Indeed, this holds for row softmax, and adding the same nonnegative number to numerator and denominator cannot increase a ratio already bounded above by \(R\ge1\).
+
+Thus the cross ratios of \(A\) are at most \(R^2\). By the given S1, the same cross-ratio bound holds for every executed state. It also holds for the row- and column-conditional probability vectors obtained from those states.
+
+---
+
+## 3.2 Signed potentials
+
+Put
+\[
+B=\log A.
+\]
+Represent a positive diagonal scaling of \(A\) as
+\[
+X_{ij}=\exp(B_{ij}-x_i+y_j).
+\]
+
+One full row-then-column round is the map
+\[
+F_B(x,y)=(\mathcal R,\mathcal G),
+\]
+where
+\[
+\mathcal R_i
+=
+\log\left(
+\sum_j e^{B_{ij}+y_j}
++\varepsilon e^{x_i}
+\right),
+\tag{10}
+\]
+\[
+\mathcal G_j
+=
+-\log\left(
+\sum_i e^{B_{ij}-\mathcal R_i}
++\varepsilon e^{-y_j}
+\right).
+\tag{11}
+\]
+
+The initial column step is represented by
+\[
+z_0=(0,y_0),\qquad
+(y_0)_j=-\log\left(\sum_iA_{ij}+\varepsilon\right).
+\tag{12}
+\]
+Then
+\[
+z_k=F_B^k(z_0)
+\quad\text{represents }M_{k+1}.
+\]
+
+### Lemma GaugeAndMonotonicity — **proved**
+
+The full map and each half-step are coordinatewise monotone and satisfy
+\[
+F_B(z+a\mathbf1)=F_B(z)+a\mathbf1.
+\]
+
+**Proof.** These statements follow directly from (10)–(11). Increasing \(x\) or \(y\) increases \(\mathcal R\). Increasing \(\mathcal R\) or \(y\) decreases the positive sum inside the negative logarithm defining \(\mathcal G\), and hence increases \(\mathcal G\). The common-shift identity follows by factoring \(e^a\) or \(e^{-a}\) from the sums. ∎
+
+Work on
+\[
+\mathcal Q=\mathbb R^{2n}/\operatorname{span}\{\mathbf1\}
+\]
+with norm
+\[
+\|[z]\|_{\mathcal Q}=\operatorname{osc}(z).
+\]
+This is a norm because oscillation vanishes exactly on the common-shift subspace.
+
+For two potential states,
+\[
+\left\|\log X-\log X'\right\|_\infty
+\le \operatorname{osc}(z-z').
+\tag{13}
+\]
+
+---
+
+## 3.3 Existence and identification of the fixed point
+
+### Lemma PositiveBalancedScaling — **proved**
+
+There is a unique positive doubly stochastic diagonal scaling \(P\) of \(A\).
+
+**Proof.** Apply ordinary, denominator-unregularized Sinkhorn to this fixed positive \(A\). This is an auxiliary construction; its input is still the present \(A\).
+
+For \(\varepsilon=0\) in the normalization denominators, the signed-potential Jacobian acts as
+\[
+(v_x,v_y)\longmapsto(P_Rv_y,Q_CP_Rv_y),
+\]
+where \(P_R,Q_C\) are stochastic conditional-probability matrices.
+
+By CrossRatioTV,
+\[
+\operatorname{osc}(P_Rv_y)\le\tau\operatorname{osc}(v_y).
+\]
+Every entry of \(Q_CP_Rv_y\) lies between the minimum and maximum entries of \(P_Rv_y\). Therefore the combined \(2n\)-vector has oscillation at most
+\[
+\tau\operatorname{osc}(v_x,v_y).
+\]
+Integration along line segments gives a global contraction with factor \(\tau<1\) on \(\mathcal Q\).
+
+For completeness, consecutive iterates satisfy
+\[
+\|z_{k+1}-z_k\|_{\mathcal Q}
+\le \tau^k\|z_1-z_0\|_{\mathcal Q},
+\]
+and hence, for \(m>k\),
+\[
+\|z_m-z_k\|_{\mathcal Q}
+\le
+\frac{\tau^k}{1-\tau}\|z_1-z_0\|_{\mathcal Q}.
+\]
+The finite-dimensional quotient is complete, so the iterates converge to a unique quotient fixed point. A fixed gauge gives a finite potential representative, hence a positive limiting matrix.
+
+That matrix is fixed by a full ordinary normalization round and has column sums one. Positivity forces the products of its row and column normalization divisors to equal one entrywise. Hence all row divisors are equal. Equality of total row and column mass then makes the common row sum one. Thus the matrix is doubly stochastic.
+
+Uniqueness follows from the quotient contraction. ∎
+
+### Lemma RegularizedFixedPoint — **proved**
+
+The executed map has the positive fixed point
+\[
+\boxed{M_*=(1-\varepsilon)P.}
+\tag{14}
+\]
+Every positive fixed point has all row and column sums equal to \(1-\varepsilon\).
+
+**Proof.** The matrix in (14) is fixed because every row and column normalization denominator is
+\[
+(1-\varepsilon)+\varepsilon=1.
+\]
+
+Conversely, suppose a positive \(X\) is fixed by a full round. Let its row divisors be \(d_i=r_i+\varepsilon\), and the subsequent column divisors be \(e_j=s_j+\varepsilon\). Positivity gives
+\[
+d_ie_j=1
+\]
+for all \(i,j\), so \(d_i=d\) and \(e_j=1/d\).
+
+Its row sums are \(d-\varepsilon\), while its column sums after the full round are
+\[
+\frac{s_j}{s_j+\varepsilon}=1-d\varepsilon.
+\]
+Equality of total row and column mass gives
+\[
+d-\varepsilon=1-d\varepsilon,
+\]
+hence \(d=1\). Both margins are \(1-\varepsilon\).
+
+Dividing by \(1-\varepsilon\) gives a doubly stochastic scaling of \(A\), so uniqueness follows from PositiveBalancedScaling. ∎
+
+---
+
+## 3.4 A dimension-free invariant order interval
+
+Write
+\[
+(M_*)_{ij}=\frac{A_{ij}}{p_i^*q_j^*},
+\qquad
+x_i^*=\log p_i^*,\quad y_j^*=-\log q_j^*,
+\]
+and choose the gauge \(\min_i p_i^*=1\).
+
+### Lemma FixedPotentialRatios — **proved**
+
+\[
+1\le p_i^*\le R,\qquad
+\frac{\max_jq_j^*}{\min_jq_j^*}\le R.
+\]
+
+**Proof.** The fixed margins imply
+\[
+(1-\varepsilon)p_i^*=\sum_j A_{ij}/q_j^*,
+\]
+\[
+(1-\varepsilon)q_j^*=\sum_i A_{ij}/p_i^*.
+\]
+The within-row ratio bound \(A_{ij}/A_{ik}\le R\) gives the ratio bound on \(q^*\).
+
+All rows of \(A\) have the same sum
+\[
+t=1+n\varepsilon.
+\]
+Therefore every entry of \(A(1/q^*)\) lies between
+\(t/\max q^*\) and \(t/\min q^*\), proving the ratio bound on \(p^*\). ∎
+
+Let \(s_j=\sum_iA_{ij}\). Then
+\[
+\frac{s_j}{R(1-\varepsilon)}
+\le q_j^*
+\le\frac{s_j}{1-\varepsilon},
+\qquad
+s_j\ge \frac{1+n\varepsilon}{R}.
+\tag{15}
+\]
+
+### Lemma InitialDistanceAndOrderInterval — **proved**
+
+The initial post-column state satisfies
+\[
+\operatorname{osc}(z_0-z_*)\le D.
+\tag{16}
+\]
+Moreover, all subsequent full and half-step potential states lie in a common coordinate interval
+\[
+z_*+[a,b]^{2n},
+\qquad b-a\le D.
+\tag{17}
+\]
+
+**Proof.** We have
+\[
+x_{0,i}-x_i^*\in[-\log R,0].
+\]
+Using (12) and (15),
+\[
+y_{0,j}-y_j^*
+=
+\log(q_j^*/s_j)-\log(1+\varepsilon/s_j).
+\]
+Put
+\[
+a_0=-\log(1-\varepsilon),\qquad
+b_0=\log\left(1+\frac{\varepsilon R}{1+n\varepsilon}\right).
+\]
+The \(y\)-differences lie in
+\[
+[-\log R+a_0-b_0,\ a_0].
+\]
+The oscillation of the combined \(x,y\) differences is therefore at most
+\[
+\log R+\max(a_0,b_0)\le D.
+\]
+
+Take \(a=\min(z_0-z_*)\), \(b=\max(z_0-z_*)\). Monotonicity, common-shift equivariance, and fixedness of \(z_*\) show that every half-step preserves the interval (17). ∎
+
+### Lemma MarginalAndEntryFloors — **proved**
+
+At every point of (17), including every line segment used below,
+\[
+e^{-D}M_*\le X\le e^DM_*.
+\tag{18}
+\]
+Consequently, every row and column sum is at least
+\[
+h=(1-\varepsilon)e^{-D}.
+\tag{19}
+\]
+
+Also, every post-column and post-row entry satisfies
+\[
+\boxed{
+\frac{h}{nR^2}
+\le X_{ij}
+\le
+\frac{(1-\varepsilon)e^DR^2}{n}.
+}
+\tag{20}
+\]
+
+**Proof.** The logarithm of the entrywise ratio in (18) is
+\[
+-(x_i-x_i^*)+(y_j-y_j^*),
+\]
+which lies in \([-D,D]\). Summing proves (19).
+
+Within each row, \(P\) has entry ratio at most \(R^2\): one factor \(R\) comes from \(A\), and one from \(q^*\). Since its row sums are one,
+\[
+\frac1{nR^2}\le P_{ij}\le\frac{R^2}{n}.
+\]
+Combine this with (18). ∎
+
+Thus there are explicit post-row floors for all \(0<\varepsilon<1\), without the small-\(\varepsilon\) restriction of the supplied executed floor.
+
+---
+
+## 3.5 The requested direct floor bridge
+
+### Lemma PostRowFloorBridge — **proved**
+
+If
+\[
+\frac{\ell}{n}\le X_{ij}\le\frac{u}{n},
+\]
+then
+\[
+\boxed{
+\frac{\ell}{n(u+\varepsilon)}
+\le (R_\varepsilon X)_{ij}
+\le
+\frac{u}{n(\ell+\varepsilon)}.
+}
+\tag{21}
+\]
+
+**Proof.** Each row sum lies in \([\ell,u]\). Substitute these bounds into the normalization denominator. ∎
+
+Applied directly to the given executed floor, let \(E=e^{8H}\). If
+\[
+\varepsilon\le\frac1{4E},
+\]
+then
+\[
+\boxed{
+(R_\varepsilon M_K)_{ij}\ge \frac1{9E^2n},
+\qquad
+(R_\varepsilon M_K)_{ij}\le\frac{8E^2}{n}.
+}
+\tag{22}
+\]
+Indeed,
+\[
+2E+\varepsilon\le 2E+\frac1{4E}\le\frac94E.
+\]
+
+This supplies exactly the requested post-column-to-post-row bridge.
+
+---
+
+# 4. Contraction of the executed map and \(H_{\mathrm{osc}}\)
+
+## 4.1 The stochastic Jacobian
+
+### Lemma ExecutedPotentialContraction — **proved**
+
+On the invariant interval (17),
+\[
+\boxed{
+\operatorname{osc}(D_zF_B[v])
+\le q\,\operatorname{osc}(v).
+}
+\tag{23}
+\]
+
+**Proof.** Write \(Y=R_\varepsilon X\), and define the conditional stochastic matrices
+\[
+P_{ij}=\frac{X_{ij}}{\sum_kX_{ik}},
+\qquad
+Q_{ji}=\frac{Y_{ij}}{\sum_kY_{kj}}.
+\]
+Put
+\[
+\alpha_i=\frac{\varepsilon}{\sum_jX_{ij}+\varepsilon},
+\qquad
+\beta_j=\frac{\varepsilon}{\sum_iY_{ij}+\varepsilon}.
+\]
+For a state direction \((v_x,v_y)\),
+\[
+v_x'=D_\alpha v_x+(I-D_\alpha)Pv_y,
+\tag{24}
+\]
+\[
+v_y'=D_\beta v_y+(I-D_\beta)Qv_x'.
+\tag{25}
+\]
+Thus the full \(2n\times2n\) state Jacobian is row-stochastic.
+
+By (19),
+\[
+\alpha_i,\beta_j\le \frac{\varepsilon}{h+\varepsilon}.
+\]
+Set
+\[
+b_*=\left(\frac{h}{h+\varepsilon}\right)^2.
+\]
+
+Every row of the full Jacobian contains at least mass \(b_*\) on the old \(y\)-coordinates, distributed according to some probability vector in the convex hull of the rows of \(P\):
+
+- For a top row, its mass on these coordinates is \(1-\alpha_i\ge b_*\).
+- For a bottom row, the mass passing through \(P\) is
+  \[
+  (1-\beta_j)\sum_iQ_{ji}(1-\alpha_i)\ge b_*.
+  \]
+
+The total-variation diameter of the convex hull of the rows of \(P\) is at most \(\tau\). To verify this, write two convex combinations and bound their difference by the corresponding convex combination of pairwise row differences.
+
+Therefore two full Jacobian rows have total variation at most
+\[
+b_*\tau+(1-b_*)=1-b_*(1-\tau)=q.
+\]
+Apply DobrushinOscillation. ∎
+
+Integration along a segment in the invariant interval gives the corresponding finite-difference contraction. In particular,
+\[
+\boxed{
+\operatorname{osc}(z_k-z_*)\le Dq^k.
+}
+\tag{26}
+\]
+
+---
+
+## 4.2 Summable weight changes
+
+Let
+\[
+d^R_{k,i}=\sum_j(M_k)_{ij}+\varepsilon,\qquad
+d^C_{k,j}=\sum_i(R_\varepsilon M_k)_{ij}+\varepsilon.
+\]
+The potential increments satisfy
+\[
+x_{k}-x_{k-1}=\log d^R_k,\qquad
+y_{k}-y_{k-1}=-\log d^C_k.
+\]
+
+### Lemma SummableNormalizationOscillations — **proved**
+
+\[
+\sum_{k\ge1}
+\left[
+\operatorname{osc}_i\log d^R_{k,i}
++
+\operatorname{osc}_j\log d^C_{k,j}
+\right]
+\le\frac{2(1+q)D}{\delta}.
+\tag{27}
+\]
+
+**Proof.** From (26),
+\[
+\operatorname{osc}(z_k-z_{k-1})
+\le
+\operatorname{osc}(z_k-z_*)+
+\operatorname{osc}(z_{k-1}-z_*)
+\le (1+q)Dq^{k-1}.
+\]
+Each of the two within-block oscillations is at most the oscillation of the combined vector. Sum the resulting geometric series. ∎
+
+The initial column divisor has ratio at most \(R\), so its log oscillation is at most \(\log R=2H\). This proves (8).
+
+For a full round,
+\[
+\log\frac{(M_{k+1})_{ij}}{(M_k)_{ij}}
+=-\log d^R_{k,i}-\log d^C_{k,j}.
+\]
+Since the indices vary independently,
+\[
+\operatorname{osc}_{i,j}
+\log\frac{(M_{k+1})_{ij}}{(M_k)_{ij}}
+=
+\operatorname{osc}_i\log d^R_{k,i}
++
+\operatorname{osc}_j\log d^C_{k,j}.
+\]
+Thus grouping half-steps into rounds gives the same bound.
+
+### Corollary WeightedNormComparison — **proved**
+
+Oscillation controls relative weights; common scalar changes must be tracked separately.
+
+For positive arrays \(X,Y\), let \(r=Y/X\), and normalize the weights to total mass one:
+\[
+\widehat X=\frac{X}{\sum X},\qquad
+\widehat Y=\frac{Y}{\sum Y}.
+\]
+Then
+\[
+e^{-\operatorname{osc}(\log r)}
+\|W\|_{\widehat X}^2
+\le
+\|W\|_{\widehat Y}^2
+\le
+e^{\operatorname{osc}(\log r)}
+\|W\|_{\widehat X}^2.
+\tag{28}
+\]
+
+**Proof.** The ratio \(\widehat Y/\widehat X\) equals \(r\) divided by its \(X\)-weighted mean. That mean lies between \(\min r\) and \(\max r\). ∎
+
+Consequently, all weight-comparison factors along the executed sequence multiply to at most \(e^{D_\infty}\) for squared normalized weighted norms. For unnormalized weights, additionally retain the explicit total-mass ratio. This is the norm-comparison consequence needed to combine \(H_{\mathrm{osc}}\) with the supplied S2′(a).
+
+---
+
+# 5. Derivative calculus for the potential map
+
+This section supplies the quantitative estimates needed to differentiate convergence.
+
+## 5.1 Log-sum-exp bounds
+
+### Lemma LogSumExpDerivatives — **proved**
+
+For
+\[
+\Lambda(u)=\log\sum_\ell w_\ell e^{u_\ell},
+\qquad w_\ell\ge0,\quad \sum_\ell w_\ell>0,
+\]
+let \(p_\ell=w_\ell e^{u_\ell}/\sum_mw_me^{u_m}\). Direct differentiation gives
+\[
+D\Lambda[a]=\mathbb E_p a,
+\]
+\[
+D^2\Lambda[a,b]=\operatorname{Cov}_p(a,b),
+\]
+\[
+D^3\Lambda[a,b,c]
+=
+\mathbb E_p[(a-\mathbb Ea)(b-\mathbb Eb)(c-\mathbb Ec)].
+\]
+
+Therefore
+\[
+|D^2\Lambda[a,b]|
+\le\frac14\operatorname{osc}(a)\operatorname{osc}(b),
+\tag{29}
+\]
+\[
+|D^3\Lambda[a,b,c]|
+\le
+\operatorname{osc}(a)\operatorname{osc}(b)\operatorname{osc}(c).
+\tag{30}
+\]
+
+**Proof.** For a variable in \([m,M]\),
+\[
+\operatorname{Var}(X)
+\le \mathbb E\left(X-\frac{m+M}{2}\right)^2
+\le\frac{(M-m)^2}{4}.
+\]
+Cauchy–Schwarz proves (29). Each centered factor is bounded in absolute value by its oscillation, proving (30). ∎
+
+### Lemma LogInputDerivatives — **proved**
+
+For \(B(Z)=\log(\operatorname{softmax}_{\rm row}Z+\varepsilon)\),
+\[
+\|DB[E]\|_\infty\le2\|E\|_\infty,
+\tag{31}
+\]
+\[
+\|D^2B[E,F]\|_\infty
+\le2\|E\|_\infty\|F\|_\infty,
+\tag{32}
+\]
+and
+\[
+\|D^3B[E,F,G]\|_\infty
+\le16\|E\|_\infty\|F\|_\infty\|G\|_\infty.
+\tag{33}
+\]
+
+**Proof.** Entrywise,
+\[
+B_{ij}
+=
+\log\left((1+\varepsilon)e^{Z_{ij}}
++\varepsilon\sum_{\ell\ne j}e^{Z_{i\ell}}\right)
+-
+\log\left(\sum_\ell e^{Z_{i\ell}}\right).
+\]
+Apply the preceding lemma to the two terms. A sup-norm bounded direction has oscillation at most twice its sup norm. ∎
+
+---
+
+## 5.2 Global mixed-derivative bounds
+
+For a direction \(a=(E,w)\) of \((B,z)\), put
+\[
+N(a)=\|E\|_\infty+\operatorname{osc}(w).
+\]
+
+### Lemma PotentialDerivativeBounds — **proved**
+
+For a pure state direction \(v\), write \(d=\operatorname{osc}(v)\). Then
+\[
+\operatorname{osc}(D_BF[E])\le4\|E\|_\infty,
+\tag{34}
+\]
+\[
+\boxed{
+\|D^2F[(0,v),(E,w)]\|_\infty
+\le
+\frac d2\left(\operatorname{osc}(w)+3\|E\|_\infty\right),
+}
+\tag{35}
+\]
+\[
+\boxed{
+\operatorname{osc}(D^2F[a_1,a_2])
+\le10N(a_1)N(a_2),
+}
+\tag{36}
+\]
+and
+\[
+\boxed{
+\|D^3F[(0,v),a_1,a_2]\|_\infty
+\le25dN(a_1)N(a_2).
+}
+\tag{37}
+\]
+The oscillation versions of (35) and (37) have constants \(1\) and \(50\), respectively.
+
+**Proof.** Let
+\[
+e=\|E\|_\infty,\qquad s=\operatorname{osc}(w).
+\]
+
+In the first log-sum-exp (10), the argument-direction range is at most \(s+2e\). Its derivative lies between
+\(\min w-e\) and \(\max w+e\).
+
+In the outer log-sum-exp (11), the argument-direction range is at most \(s+4e\). For a pure state direction, both ranges are at most \(d\).
+
+Thus the mixed second derivative of \(\mathcal R\) is bounded by
+\[
+\frac d4(s+2e),
+\]
+and that of \(\mathcal G\) by
+\[
+\frac d4(s+2e)+\frac d4(s+4e)
+=
+\frac d2(s+3e).
+\]
+This proves (35).
+
+For two general directions, the corresponding bounds are
+\[
+|\mathcal R''|\le N_1N_2,\qquad
+|\mathcal G''|\le N_1N_2+4N_1N_2=5N_1N_2,
+\]
+which proves (36).
+
+For the third derivative with one pure state direction:
+
+- the inner third-derivative contribution is at most \(4dN_1N_2\);
+- the three covariance contributions are at most
+  \(dN_1N_2,dN_1N_2,\frac12dN_1N_2\);
+- the outer third central moment is at most \(16dN_1N_2\).
+
+Their sum is \(\frac{45}{2}dN_1N_2\), so the round constant \(25\) is valid.
+
+Finally, with \(w=0\), the first derivatives of \(\mathcal R,\mathcal G\) have absolute values at most \(e,2e\), respectively. This gives (34). ∎
+
+---
+
+## 5.3 Smoothness of the fixed point, with an explicit local neighborhood
+
+### Lemma SmoothFixedPoint — **proved**
+
+The quotient fixed point \(z_*(B)\) is smooth. At a base point satisfying the preceding bounds,
+\[
+\|(I-J_*)^{-1}\|\le\frac1\delta,
+\qquad J_*=D_zF_B(z_*).
+\tag{38}
+\]
+
+One explicit neighborhood sufficient for the local fixed-point construction is
+\[
+\|B'-B\|_\infty\le\frac{\delta^2}{64},
+\qquad
+\|z-z_*\|_{\mathcal Q}\le\frac\delta4.
+\tag{39}
+\]
+
+**Proof.** By (35), changing state and parameter changes the state Jacobian norm by at most
+\[
+\|z-z_*\|_{\mathcal Q}+3\|B'-B\|_\infty.
+\]
+On (39), its norm is therefore at most
+\[
+q+\frac\delta4+\frac{3\delta^2}{64}
+\le 1-\frac\delta2.
+\]
+Also, by (34),
+\[
+\|F_{B'}(z_*)-z_*\|_{\mathcal Q}
+\le4\|B'-B\|_\infty
+\le\frac{\delta^2}{16}.
+\]
+Hence this map sends the closed state ball of radius \(\delta/4\) into itself and is a contraction there.
+
+The Neumann series
+\[
+(I-J_*)^{-1}=\sum_{m=0}^\infty J_*^m
+\]
+converges in operator norm, with tail at most \(q^{N+1}/\delta\), proving (38).
+
+For an explicit differentiability argument, the local contraction first gives
+\[
+\|z_*(B+E)-z_*(B)\|_{\mathcal Q}
+\le \frac8\delta\|E\|_\infty.
+\]
+Taylor expansion of the fixed-point equation, using (36), then gives a first-order remainder bounded by
+\[
+\frac5\delta\left(1+\frac8\delta\right)^2\|E\|_\infty^2.
+\]
+Thus
+\[
+Dz_*[E]=(I-J_*)^{-1}D_BF[E].
+\]
+Differentiating this identity, using smoothness of \(F\) and the inverse, gives
+\[
+D^2z_*[E,F]
+=
+(I-J_*)^{-1}
+D^2F[(E,Dz_*E),(F,Dz_*F)].
+\]
+The same argument iterates to higher derivatives. ∎
+
+---
+
+# 6. Uniform derivatives and differentiated convergence
+
+In this section derivatives are initially with respect to \(B\), treated as an independent matrix.
+
+Fix directions \(E_1,E_2\) of sup norm at most one. Write
+\[
+w_{i,k}=Dz_k[E_i],\qquad w_i^*=Dz_*[E_i],
+\]
+\[
+v_k=D^2z_k[E_1,E_2],\qquad
+v_*=D^2z_*[E_1,E_2].
+\]
+
+All norms on potential vectors below mean oscillation.
+
+## 6.1 Uniform first and second derivatives
+
+### Lemma UniformPotentialDerivatives — **proved**
+
+For every \(k\ge0\),
+\[
+\|w_{i,k}\|,\|w_i^*\|\le\frac4\delta,
+\tag{40}
+\]
+\[
+\|v_k\|,\|v_*\|\le V.
+\tag{41}
+\]
+
+**Proof.** From the explicit initialization,
+\[
+\|w_{i,0}\|\le2,\qquad \|v_0\|\le2.
+\]
+The first derivative recurrence and (34) give
+\[
+\|w_{i,k+1}\|\le q\|w_{i,k}\|+4.
+\]
+Since \(2\le4/\delta\), induction gives (40). The fixed-point bound follows from (38).
+
+For the Hessian,
+\[
+v_{k+1}
+=
+J_kv_k+
+F_k''[(E_1,w_{1,k}),(E_2,w_{2,k})].
+\]
+Each full direction has \(N\le U\), so
+\[
+\|v_{k+1}\|\le q\|v_k\|+10U^2.
+\]
+Because \(V=10U^2/\delta\ge2\), induction proves (41). The fixed-point equation gives the same bound for \(v_*\). ∎
+
+Since
+\[
+\log M_{k+1}=B-x_k+y_k,
+\]
+we obtain
+\[
+\|D_B\log M_{k+1}\|\le U,\qquad
+\|D_B^2\log M_{k+1}\|\le V.
+\]
+Composing with (31)–(32) proves (6)–(7).
+
+---
+
+## 6.2 First derivative convergence
+
+### Lemma FirstDerivativeError — **proved**
+
+For \(k\ge0\),
+\[
+\boxed{
+\|w_{i,k}-w_i^*\|
+\le
+A_0q^k+DL\,kq^{k-1}.
+}
+\tag{42}
+\]
+The second term is defined to be zero at \(k=0\).
+
+**Proof.** Subtract the finite and fixed derivative equations. The homogeneous difference is contracted by \(q\).
+
+The remaining difference of first-derivative operators is bounded by integrating (35) along the segment from \(z_*\) to \(z_k\). Using (26) and (40), it is at most
+\[
+Dq^k\left(\frac4\delta+3\right)=DLq^k.
+\]
+Thus, with \(e_k=\|w_{i,k}-w_i^*\|\),
+\[
+e_{k+1}\le qe_k+DLq^k,\qquad e_0\le A_0.
+\]
+Solving this scalar recurrence gives (42). ∎
+
+This is where the factor \(k\) appears. It cannot simply be omitted when passing from primal convergence to derivative convergence.
+
+---
+
+## 6.3 Second derivative convergence
+
+### Lemma SecondDerivativeError — **proved**
+
+For \(k\ge0\),
+\[
+\boxed{
+\|v_k-v_*\|
+\le
+(2+V)q^k+
+B_0kq^{k-1}
++
+DL^2k(k-1)q^{k-2}.
+}
+\tag{43}
+\]
+Terms with \(k\) or \(k(k-1)\) are zero when their integer factors vanish.
+
+**Proof.** Subtract the Hessian recurrences and split the difference into
+\[
+J_k(v_k-v_*),
+\]
+\[
+(J_k-J_*)v_*,
+\]
+\[
+(F_k''-F_*'')[(E_1,w_1^*),(E_2,w_2^*)],
+\]
+\[
+F_k''[(0,w_{1,k}-w_1^*),(E_2,w_{2,k})],
+\]
+\[
+F_k''[(E_1,w_1^*),(0,w_{2,k}-w_2^*)].
+\]
+
+The five bounds are, respectively,
+\[
+q\|v_k-v_*\|,
+\]
+\[
+DVq^k,
+\]
+\[
+50DU^2q^k,
+\]
+\[
+L\|w_{1,k}-w_1^*\|,
+\qquad
+L\|w_{2,k}-w_2^*\|.
+\]
+Here the third uses (37) integrated along the state segment.
+
+Apply (42). If \(f_k=\|v_k-v_*\|\), then
+\[
+f_{k+1}
+\le qf_k+B_0q^k+2DL^2kq^{k-1},
+\]
+with \(f_0\le2+V\).
+
+Summing this recurrence gives (43), since
+\[
+2\sum_{j=0}^{k-1}j=k(k-1).
+\]
+∎
+
+---
+
+# 7. Column readout: proof of S5b and the Hessian bound
+
+Define
+\[
+t_j(B,z)=\mathcal G_j(B,z)-y_j.
+\tag{44}
+\]
+This function is invariant under the common-shift gauge.
+
+If \(s_j\) is the pre-column sum after the row step, then
+\[
+e^{t_j}=\frac1{s_j+\varepsilon},
+\]
+and therefore
+\[
+\boxed{
+c_{k+2,j}=1-\varepsilon e^{t_j(B,z_k)}.
+}
+\tag{45}
+\]
+
+At the fixed point, \(t_j(B,z_*(B))=0\) identically. All its total parameter derivatives are consequently zero.
+
+### Lemma ReadoutDerivativeError — **proved**
+
+For unit \(B\)-directions,
+\[
+|Dt_j(B,z_k)|
+\le
+\left(A_0+\frac{DL}{2}\right)q^k
++DL\,kq^{k-1},
+\tag{46}
+\]
+and
+\[
+|D^2t_j(B,z_k)|
+\le
+\|v_k-v_*\|
++\frac{B_0}{2}q^k
++DL^2kq^{k-1}.
+\tag{47}
+\]
+
+**Proof.** Subtract the identically zero fixed-point derivatives.
+
+For the first derivative, the leading term is a coordinate of
+\[
+(J_k-I)(w_k-w_*).
+\]
+Because \(J_k\) is stochastic,
+\[
+|((J_k-I)v)_j|\le\operatorname{osc}(v).
+\]
+The remaining term is bounded by the coordinate version of (35), giving \(DLq^k/2\). Apply (42).
+
+For the second derivative, use the same five-term split as in the proof of (43), with \(J_k\) replaced by \(J_k-I\) in the first term. The coordinate bounds for the other four terms are one half of their preceding oscillation bounds. Substituting (42) yields (47). ∎
+
+### Lemma PolynomialAbsorption — **proved**
+
+For \(\rho=q+\delta/2\),
+\[
+kq^{k-1}\le\frac2\delta\rho^k,
+\qquad
+k(k-1)q^{k-2}\le\frac8{\delta^2}\rho^k.
+\tag{48}
+\]
+
+**Proof.** In the binomial expansion of
+\[
+\rho^k=(q+\delta/2)^k,
+\]
+retain respectively the terms with one and two factors of \(\delta/2\). ∎
+
+Combining (43), (46)–(48) gives
+\[
+|Dt_j(B,z_k)|\le T_1\rho^k,
+\tag{49}
+\]
+\[
+|D^2t_j(B,z_k)|\le T_2\rho^k.
+\tag{50}
+\]
+
+By the marginal floor,
+\[
+e^{t_j}\le\frac1{h+\varepsilon}.
+\]
+Differentiate (45), and use \(\rho^{2k}\le\rho^k\):
+\[
+\|D_Bc_K\|
+\le
+\frac{\varepsilon T_1}{h+\varepsilon}\rho^{K-2},
+\qquad K\ge2,
+\tag{51}
+\]
+\[
+\|D_B^2c_K\|
+\le
+\frac{\varepsilon(T_2+T_1^2)}
+     {h+\varepsilon}\rho^{K-2}.
+\tag{52}
+\]
+
+Composing with \(B(Z)\), using (31)–(32), gives
+\[
+\|D_Zc_K\|
+\le
+\frac{2\varepsilon T_1}{h+\varepsilon}\rho^{K-2},
+\tag{53}
+\]
+\[
+\|D_Z^2c_K\|
+\le
+\frac{\varepsilon[4(T_2+T_1^2)+2T_1]}
+     {h+\varepsilon}\rho^{K-2}.
+\tag{54}
+\]
+
+For \(K=1\), write
+\[
+c_{1,j}=f(\log s_j),
+\qquad f(u)=\frac{e^u}{e^u+\varepsilon},
+\qquad s_j=\sum_iA_{ij}\ge1/R.
+\]
+The first two derivatives of \(f\) satisfy
+\[
+|f'|,\ |f''|\le\frac{\varepsilon}{s_j}\le\varepsilon R.
+\]
+The first derivative of \(\log s_j\) in a unit \(B\)-direction is at most one, and its mixed second derivative is a covariance of magnitude at most one. Hence
+\[
+\|D_Bc_1\|\le\varepsilon R,\qquad
+\|D_B^2c_1\|\le2\varepsilon R.
+\]
+After composition with \(B(Z)\),
+\[
+\|D_Zc_1\|\le2\varepsilon R,\qquad
+\|D_Z^2c_1\|\le10\varepsilon R.
+\]
+Together with (53)–(54), these are exactly (2)–(5). ∎
+
+### Corollary ColumnValueError — **proved**
+
+For \(K\ge2\),
+\[
+\boxed{
+\|c_K-(1-\varepsilon)\mathbf1\|_\infty
+\le
+\frac{\varepsilon D}{h+\varepsilon}q^{K-2}.
+}
+\tag{55}
+\]
+
+**Proof.** The state derivative of \(t_j\) is a coordinate of \(J-I\), so its norm is at most one in the quotient oscillation norm. Thus
+\[
+|t_j(B,z_k)|\le Dq^k.
+\]
+Apply the mean-value theorem to (45). Along the state segment, \(e^{t_j}\le1/(h+\varepsilon)\). ∎
+
+In particular, the defect from **one** tends to \(-\varepsilon\); it is the defect from \(1-\varepsilon\), and the input sensitivity, that decay to zero.
+
+---
+
+# 8. An explicit second-order Taylor remainder
+
+The Hessian bounds above already control first-order remainders. The following supplies a cubic remainder for a genuine second-order expansion.
+
+### Lemma UniformThirdDerivative — **proved**
+
+Define
+\[
+W_3=\frac{3VL+160U^3}{\delta},
+\qquad
+T_{\log}=8W_3+12V+16U.
+\tag{56}
+\]
+Then
+\[
+\|D^3\log M_K\|\le T_{\log}
+\]
+uniformly in \(K\).
+
+**Proof.** The same log-sum-exp calculation gives, for three general directions,
+\[
+\operatorname{osc}(D^3F[a_1,a_2,a_3])
+\le160N(a_1)N(a_2)N(a_3).
+\]
+Here the inner third-derivative bound is \(8N_1N_2N_3\); the outer third central moment contributes at most \(64N_1N_2N_3\); and the three covariance terms contribute at most \(6N_1N_2N_3\). Doubling the resulting coordinate bound \(78N_1N_2N_3\) gives a bound below \(160N_1N_2N_3\).
+
+The third derivative recurrence for \(z_k(B)\) therefore has homogeneous contraction \(q\), and forcing bounded by
+\[
+3VL+160U^3.
+\]
+Its initial norm is at most \(16\), which is dominated by \(W_3\). Induction gives a uniform third \(B\)-derivative bound \(W_3\).
+
+The third-order chain rule with (31)–(33) then gives
+\[
+8W_3+3(2)(2)V+16U=T_{\log}.
+\]
+∎
+
+Put
+\[
+J=2U,\qquad H_2=4V+2U,
+\]
+\[
+J_r=2J,\qquad
+H_r=2H_2+J^2,\qquad
+T_r=2T_{\log}+3JH_2+8J^3,
+\]
+and
+\[
+\boxed{
+B_3=\frac{T_r+6J_rH_r+12J_r^3}{h}.
+}
+\tag{57}
+\]
+
+### Corollary ColumnTaylorRemainder — **proved**
+
+\[
+\|D^3c_K\|\le\varepsilon B_3.
+\tag{58}
+\]
+Consequently, if the segment \(Z+tE\), \(0\le t\le1\), lies in \(\|Z+tE\|_\infty\le H\), then
+\[
+\boxed{
+\left\|
+c_K(Z+E)-c_K(Z)-Dc_K(Z)[E]
+-\frac12D^2c_K(Z)[E,E]
+\right\|_\infty
+\le
+\frac{\varepsilon B_3}{6}\|E\|_\infty^3.
+}
+\tag{59}
+\]
+
+**Proof.** A log-normalization subtracts a log-sum-exp. Its first, second and third derivative formulas give the stated bounds \(J_r,H_r,T_r\) for the pre-column log entries.
+
+For their column log-sum \(\ell=\log s\),
+\[
+|D\ell|\le J_r,\quad
+|D^2\ell|\le H_r+J_r^2,
+\]
+\[
+|D^3\ell|\le T_r+3J_rH_r+8J_r^3.
+\]
+For \(f(\ell)=e^\ell/(e^\ell+\varepsilon)\), its first three derivatives have absolute value at most \(\varepsilon/h\). The third-order chain rule yields (57)–(58).
+
+For \(K=1\), the initial log-input derivative bounds are smaller than these constants, and its pre-column sums are at least \(1/R\ge h\). Thus the same estimate applies. The integral Taylor remainder proves (59). ∎
+
+---
+
+# 9. Exact finite-\(K\) nonzero sensitivity
+
+### Proposition UniformLogitCounterexample — **proved**
+
+Assume \(n\ge2\). At \(Z=0\), choose a nonzero direction
+\[
+E_{ij}=e_j,\qquad \sum_je_j=0.
+\]
+
+Let
+\[
+r=1+n\varepsilon,\qquad b_0=r,
+\qquad
+b_{t+1}=\frac{b_t}{b_t+\varepsilon}.
+\]
+Then
+\[
+\boxed{
+Dc_K[E]_j
+=
+\frac{e_j}{r}\,b_{2K-1}
+\prod_{a=0}^{K-1}
+\frac{\varepsilon}{b_{2a}+\varepsilon}.
+}
+\tag{60}
+\]
+
+Every factor multiplying \(e_j\) is strictly positive. Thus the derivative is nonzero for every finite \(K\).
+
+**Proof.** At uniform logits,
+\[
+A=\frac rn\mathbf1\mathbf1^\top,
+\qquad
+DB[E]_{ij}=\frac{e_j}{r}.
+\]
+At the base point every normalization preserves the uniform matrix shape, and its common row and column sum evolves by \(b\mapsto b/(b+\varepsilon)\).
+
+The log perturbation is constant across rows and has zero sum across columns. A row normalization therefore leaves it unchanged. A column normalization multiplies it by
+\[
+\frac{\varepsilon}{b+\varepsilon}.
+\]
+There are \(K\) column steps, with pre-column masses \(b_0,b_2,\ldots,b_{2K-2}\). Multiplying the final log perturbation by the final column mass gives (60). ∎
+
+The scalar recurrence also has the exact solution
+\[
+b_t=\frac{1-\varepsilon}{1-\gamma\varepsilon^t},
+\qquad
+\gamma=\frac{(n+1)\varepsilon}{1+n\varepsilon}.
+\tag{61}
+\]
+This follows by solving
+\[
+b_{t+1}^{-1}=1+\varepsilon b_t^{-1}.
+\]
+
+For exactly uniform logits, the asymptotic ratio of successive nonzero column-sensitivity magnitudes is therefore \(\varepsilon\).
+
+---
+
+# 10. Sharper local rates and the relation to \(\tanh^2H\)
+
+The rate in (1) is a global certificate. It is deliberately different from the sharp local spectral rate.
+
+### Proposition FixedPointSpectrum — **proved**
+
+At \(M_*=(1-\varepsilon)P\), the signed-potential Jacobian is
+\[
+J_*=
+\begin{pmatrix}
+\varepsilon I&(1-\varepsilon)P\\
+\varepsilon(1-\varepsilon)P^\top&
+\varepsilon I+(1-\varepsilon)^2P^\top P
+\end{pmatrix}.
+\tag{62}
+\]
+
+For a singular value \(\sigma\) of \(P\), the corresponding two eigenvalues satisfy
+\[
+\lambda^2-
+\left[2\varepsilon+(1-\varepsilon)^2\sigma^2\right]\lambda
++\varepsilon^2=0.
+\]
+The larger one is
+\[
+\boxed{
+\lambda_+(\varepsilon,\sigma)
+=
+\left(
+\frac{
+\sqrt{(1-\varepsilon)^2\sigma^2+4\varepsilon}
++(1-\varepsilon)\sigma
+}{2}
+\right)^2.
+}
+\tag{63}
+\]
+
+The singular value \(1\) gives the gauge eigenvalue \(1\) and a scalar-mass eigenvalue \(\varepsilon^2\). Every other singular value obeys
+\[
+\sigma\le\tau.
+\]
+Thus the quotient spectral radius is at most
+\[
+\lambda_+(\varepsilon,\tau)<1,
+\]
+and
+\[
+\lim_{\varepsilon\downarrow0}\lambda_+(\varepsilon,\tau)
+=\tau^2=\tanh^2H.
+\tag{64}
+\]
+
+**Proof.** Substituting the fixed margins into (24)–(25) gives (62). Restricting to a left/right singular-vector pair gives a \(2\times2\) matrix with the displayed trace and determinant, yielding (63).
+
+Both \(P\) and \(P^\top\) contract oscillation by \(\tau\). Hence \(P^\top P\) contracts it by \(\tau^2\). Apply this to any nonconstant eigenvector of \(P^\top P\) to obtain \(\sigma^2\le\tau^2\).
+
+For \(\sigma<1\), the quadratic has positive roots, product \(\varepsilon^2<1\), and value at \(1\)
+\[
+(1-\varepsilon)^2(1-\sigma^2)>0.
+\]
+The roots cannot straddle \(1\), and cannot both exceed \(1\), so both lie below \(1\). The limit in (64) follows directly from (63). ∎
+
+The \(\tanh^2H\) limit is the classical Hilbert-metric mechanism behind the Franklin–Lorenz analysis of ordinary Sinkhorn. The denominator-regularized calculation above supplies the additional \(\varepsilon\)-dependence. [ScienceDirect](https://www.sciencedirect.com/science/article/pii/0024379589904904?utm_source=chatgpt.com)
+
+The observed rates for particular logits depend on the balanced matrix \(P\), through its nontrivial singular values. They are not determined by the logit range alone. Also, the derivative estimates naturally contain \(Kq^{K-1}\) and \(K^2q^{K-2}\); the enlargement from \(q\) to \(\rho\) explicitly absorbs these factors.
+
+---
+
+# 11. Mixed \(K,n\) limits and the scaling-engine consequence
+
+## 11.1 An additional width factor
+
+### Proposition DimensionRefinement — **proved**
+
+Define
+\[
+\theta_n=\frac{R}{R+n\varepsilon}.
+\]
+Then the first-derivative estimate improves to
+\[
+\boxed{
+\|Dc_K\|_{\infty\to\infty}
+\le
+\varepsilon\theta_n C_1\rho^{K-1}.
+}
+\tag{65}
+\]
+
+**Proof.** For a row softmax probability \(p_j\),
+\[
+DB_j[E]
+=
+\frac{p_j}{p_j+\varepsilon}
+\left(E_j-\sum_\ell p_\ell E_\ell\right).
+\]
+Since \(p_j\le R/n\),
+\[
+\frac{p_j}{p_j+\varepsilon}\le\theta_n.
+\]
+Thus (31) improves to
+\[
+\|DB[E]\|_\infty\le2\theta_n\|E\|_\infty.
+\]
+The first-derivative proof is homogeneous in this input direction, giving (65). ∎
+
+In particular, on \(0<\varepsilon\le1/2\),
+\[
+\boxed{
+\|Dc_K\|
+\le
+\bar C_1(H)
+\min\left\{\varepsilon,\frac{e^{2H}}n\right\}
+\bar\rho^{K-1}.
+}
+\tag{66}
+\]
+
+This extra \(n\)-dependence is caused by the executed entrywise addition:
+\[
+\frac{A}{1+n\varepsilon}
+=
+\frac1{1+n\varepsilon}\operatorname{softmax}_{\rm row}(Z)
++
+\frac{n\varepsilon}{1+n\varepsilon}\frac{\mathbf1\mathbf1^\top}{n}.
+\]
+For fixed \(\varepsilon>0\), increasing \(n\) eventually makes the uniform component dominate.
+
+## 11.2 Explicit iteration thresholds
+
+### Corollary IterationThreshold — **proved**
+
+To guarantee \(\|Dc_K\|\le\eta\), it is sufficient that
+\[
+\boxed{
+K\ge
+1+
+\max\left\{
+0,\,
+\left\lceil
+\frac{\log(\varepsilon C_1/\eta)}
+{-\log\rho}
+\right\rceil
+\right\}.
+}
+\tag{67}
+\]
+One may replace \(\varepsilon C_1\) by \(\varepsilon\theta_nC_1\).
+
+For a target \(n^{-p}\), a sufficient threshold is
+\[
+K\ge
+1+
+\max\left\{
+0,\,
+\left\lceil
+\frac{p\log n+\log(\varepsilon C_1)}
+{-\log\rho}
+\right\rceil
+\right\}.
+\tag{68}
+\]
+
+Thus, at bounded \(H\) and with \(\varepsilon\) in a fixed subinterval of \((0,1)\), \(K=O(\log n)\) is sufficient for any prescribed polynomial suppression. Equation (66) provides an additional \(1/n\) suppression when \(n\varepsilon\) is large.
+
+For a Euclidean output norm and Frobenius input norm, the directly implied bound is
+\[
+\|Dc_K\|_{F\to2}\le
+\sqrt n\,\varepsilon C_1\rho^{K-1}.
+\]
+The dimension-free assertion in the theorem is specifically for the stated maximum-entry operator norm.
+
+## 11.3 What the gate may conclude
+
+**Proved.** For a fixed number of hyper-connection streams, fixed \(\varepsilon>0\), and fixed finite \(K\), the column-sum derivative is generally a nonzero quantity. A small coefficient does not make it an identically zero term in a model-width calculation.
+
+The exact rule is
+\[
+c_{K,j}
+=
+\frac{s_{K,j}}{s_{K,j}+\varepsilon},
+\qquad
+Dc_{K,j}
+=
+\frac{\varepsilon}{(s_{K,j}+\varepsilon)^2}\,Ds_{K,j}.
+\]
+
+The scaling engine can attach the certified first- and second-derivative error bounds (4)–(5), or choose \(K\) using (67). It can replace the column sums by an exact constant only in the given \(\varepsilon=0\) case, or after passing to the proved \(K\to\infty\) limit, where that constant is \(1-\varepsilon\).

@@ -1,0 +1,416 @@
+## Answer: every momentum exponent has \(e(a)=0\)
+
+**PROVED.** For the class exactly as stated, and any positive dimension \(d\),
+\[
+\boxed{e(a)=0\qquad\text{for every }a\le 0.}
+\]
+
+More precisely, define the positive constant
+\[
+\delta
+:=
+\min\!\left\{
+\Delta e^{-\mu R},
+\frac{L}{\mu^{2}}e^{-2\mu R}
+\right\}.
+\]
+Then, for every budget and every momentum exponent,
+\[
+\boxed{\delta\le E_T(a)\le\Delta.}
+\tag{1}
+\]
+Consequently, the full limit defining the exponent exists and equals zero.
+
+The obstruction is that **the class permits a global minimizer outside the radius-\(R\) ball, with a strictly positive objective gap everywhere inside that ball**. The local gradient inequality does not exclude this. The construction below works for every positive choice of \(L,\mu,R,\Delta\), including arbitrarily large \(\mu R\), and is convex with a deterministic oracle.
+
+Thus the answers are:
+
+| Question | Status | Conclusion |
+|---|---|---|
+| 1. Determine \(e(a)\). | **PROVED** | \(e(a)=0\) for every \(a\le0\). |
+| 2. Is the maximum attained exactly at \(a=b-\frac23\)? | **REFUTED** | Every \(a\le0\) is a maximizer. |
+| 3. Does \(a=-(1-b)\) have a strictly smaller exponent? | **REFUTED** | Its exponent is also zero. |
+
+No additional hypothesis is used beyond \(d\ge1\). In fact, neither the restriction \(0<b<2/3\) nor the particular form of the momentum schedule is needed for (1).
+
+---
+
+## 1. An explicit admissible objective
+
+### Lemma 1 — A smooth scalar construction: **PROVED**
+
+Set
+\[
+A:=\min\!\left\{\Delta,\frac{L}{\mu^2}e^{-\mu R}\right\}>0
+\]
+and define \(h:\mathbb R\to\mathbb R\) by
+\[
+h(t)=
+\begin{cases}
+A e^{\mu R}
+\left[
+1-\mu(t+R)+\dfrac{\mu^2}{2}(t+R)^2
+\right],
+& t\le -R,\\[2mm]
+A e^{-\mu t},
+& -R\le t\le R,\\[2mm]
+A e^{-\mu R}
+\left[
+1-\dfrac{\mu}{2}(t-R)
+\right]^2,
+& t\ge R.
+\end{cases}
+\tag{2}
+\]
+
+Then:
+
+1. \(h\) is continuously differentiable.
+2. \(h'\) is globally Lipschitz with constant
+   \[
+   M:=\mu^2 A e^{\mu R}\le L.
+   \]
+3. \(h\) is convex and nonnegative.
+4. Its unique scalar minimizer is
+   \[
+   t_*:=R+\frac2\mu,
+   \qquad h(t_*)=0.
+   \]
+5. On \([-R,R]\),
+   \[
+   |h'(t)|=\mu h(t).
+   \]
+
+**Proof.** At the two junctions, the adjoining values and derivatives agree:
+\[
+\bigl(h(-R),h'(-R)\bigr)
+=
+\bigl(Ae^{\mu R},-\mu Ae^{\mu R}\bigr),
+\]
+\[
+\bigl(h(R),h'(R)\bigr)
+=
+\bigl(Ae^{-\mu R},-\mu Ae^{-\mu R}\bigr).
+\]
+Thus \(h\in C^1(\mathbb R)\).
+
+Away from the junctions,
+\[
+h''(t)=
+\begin{cases}
+\mu^2Ae^{\mu R},&t<-R,\\
+\mu^2Ae^{-\mu t},&-R<t<R,\\
+\dfrac{\mu^2}{2}Ae^{-\mu R},&t>R.
+\end{cases}
+\tag{3}
+\]
+Every expression lies in \([0,M]\). For any \(s<t\), partition \([s,t]\) at the junctions it contains. On each resulting interval, the mean value theorem bounds the change in \(h'\) by \(M\) times the interval length. Continuity of \(h'\) at the junctions and summation give
+\[
+|h'(t)-h'(s)|\le M|t-s|.
+\]
+The choice of \(A\) ensures \(M\le L\).
+
+Equation (3), together with continuity of \(h'\), also shows that \(h'\) is nondecreasing, so \(h\) is convex.
+
+For \(t\le -R\), write \(z=t+R\le0\). Then
+\[
+1-\mu z+\frac{\mu^2}{2}z^2\ge1.
+\]
+The middle branch is strictly positive. The right branch is a nonnegative square, vanishing exactly at \(t=R+2/\mu\). This proves the assertions about the minimum.
+
+Finally, throughout \([-R,R]\), including the endpoints by differentiability,
+\[
+h'(t)=-\mu Ae^{-\mu t}=-\mu h(t).
+\]
+\(\square\)
+
+### Lemma 2 — The construction belongs to the stated class: **PROVED**
+
+Choose \(q\in\mathbb R^d\) with
+\[
+\|q\|_*=1,
+\]
+and define
+\[
+f(x):=h(\langle q,x\rangle).
+\tag{4}
+\]
+Use the deterministic oracle
+\[
+g(x)=\nabla f(x).
+\tag{5}
+\]
+
+Then this same pair belongs to \(\mathcal F_B\) for every \(B>0\).
+
+**Proof.**
+
+**Global smoothness.** By the chain rule,
+\[
+\nabla f(x)=h'(\langle q,x\rangle)q.
+\]
+Therefore,
+\[
+\begin{aligned}
+\|\nabla f(x)-\nabla f(y)\|_*
+&=
+\left|h'(\langle q,x\rangle)-h'(\langle q,y\rangle)\right|\|q\|_*\\
+&\le M|\langle q,x-y\rangle|\\
+&\le M\|x-y\|\\
+&\le L\|x-y\|.
+\end{aligned}
+\tag{6}
+\]
+
+**Attainment of the global minimum.** Lemma 1 gives \(h\ge0\). Since \(q\ne0\), there exists \(x_*\) with
+\[
+\langle q,x_*\rangle=R+\frac2\mu.
+\]
+For example, one can take
+\[
+x_*=\frac{R+2/\mu}{\|q\|_2^2}q.
+\]
+Then \(f(x_*)=0\), so \(f^*=0\) is attained.
+
+Every global minimizer satisfies
+\[
+\langle q,x_*\rangle=R+\frac2\mu.
+\]
+Duality consequently gives
+\[
+\|x_*\|\ge R+\frac2\mu>R.
+\tag{7}
+\]
+
+**Local gradient inequality.** For \(\|x\|\le R\),
+\[
+|\langle q,x\rangle|\le\|q\|_*\|x\|\le R.
+\]
+Hence the middle branch of (2) applies, and
+\[
+f(x)=Ae^{-\mu\langle q,x\rangle},
+\qquad
+\nabla f(x)=-\mu f(x)q.
+\]
+It follows that
+\[
+\boxed{\|\nabla f(x)\|_*=\mu f(x)=\mu(f(x)-f^*)}
+\qquad(\|x\|\le R).
+\tag{8}
+\]
+The required inequality holds with equality.
+
+**Initial gap.**
+\[
+f(0)-f^*=A\le\Delta.
+\tag{9}
+\]
+
+**Oracle conditions.** The oracle (5) is unbiased and has variance zero:
+\[
+\mathbb E g(x)=\nabla f(x),
+\qquad
+\mathbb E\|g(x)-\nabla f(x)\|_2^2=0
+\le\frac{\sigma_*^2}{B}.
+\]
+A deterministic oracle satisfies the required independence condition. Thus the pair is admissible for every batch size. \(\square\)
+
+The objective is convex because \(h\) is convex and its argument in (4) is linear. The obstruction therefore occurs within the convex, noiseless subclass.
+
+---
+
+## 2. A lower bound for the actual minimax problem
+
+### Lemma 3 — Every allowed trajectory has a fixed positive gap on this instance: **PROVED**
+
+For the instance (4)–(5), every allowed trajectory satisfies
+\[
+f(x_K)-f^*\ge\delta,
+\]
+where
+\[
+\delta=Ae^{-\mu R}
+=
+\min\!\left\{
+\Delta e^{-\mu R},
+\frac{L}{\mu^2}e^{-2\mu R}
+\right\}>0.
+\tag{10}
+\]
+
+**Proof.** First, the algorithm preserves its radius bound. Since \(x_0=0\), and every allowed direction satisfies \(\|d_{k+1}\|\le1\),
+\[
+\|x_{k+1}\|
+\le
+(1-\beta)\|x_k\|+\beta\eta.
+\]
+Induction gives
+\[
+\|x_k\|\le\eta\le R
+\qquad\text{for every }k.
+\tag{11}
+\]
+
+For every \(x\) in this ball,
+\[
+\langle q,x\rangle\le R,
+\]
+and therefore
+\[
+f(x)-f^*
+=
+Ae^{-\mu\langle q,x\rangle}
+\ge Ae^{-\mu R}
+=\delta.
+\tag{12}
+\]
+Apply (12) to \(x_K\). This is a pointwise bound, so it also holds in expectation. \(\square\)
+
+In particular, for every allowed \(\beta,\eta\),
+\[
+\sup_{\mathcal F_B}\mathbb E[f(x_K)-f^*]\ge\delta.
+\]
+Taking the infimum gives
+\[
+\boxed{E_T(a)\ge\delta.}
+\tag{13}
+\]
+
+This lower bound uses **one fixed admissible objective and oracle**, independent of \(T,B,K,a,\beta,\eta\). It also holds for every choice in the linear minimization oracle. Indeed, it applies to any algorithm whose output remains in the radius-\(R\) ball.
+
+---
+
+## 3. A uniform upper bound
+
+To identify the exponent exactly, we also need a finite upper bound uniform over the whole class.
+
+### Lemma 4 — Norm-smoothness and the initial gap bound the initial gradient: **PROVED**
+
+For every member of \(\mathcal F_B\),
+\[
+\|\nabla f(0)\|_*\le\sqrt{2L\Delta}.
+\tag{14}
+\]
+
+**Proof.** The smoothness assumption implies, for all \(x,v\),
+\[
+\left|
+f(x+v)-f(x)-\langle\nabla f(x),v\rangle
+\right|
+\le\frac L2\|v\|^2.
+\tag{15}
+\]
+For completeness, the fundamental theorem of calculus and duality give
+\[
+\begin{aligned}
+&\left|
+f(x+v)-f(x)-\langle\nabla f(x),v\rangle
+\right|\\
+&\quad=
+\left|
+\int_0^1
+\langle\nabla f(x+tv)-\nabla f(x),v\rangle\,dt
+\right|\\
+&\quad\le
+\int_0^1 Lt\|v\|^2\,dt
+=
+\frac L2\|v\|^2.
+\end{aligned}
+\]
+
+Write \(G=\|\nabla f(0)\|_*\). Compactness of the norm unit ball gives \(u\) with
+\[
+\|u\|\le1,
+\qquad
+\langle\nabla f(0),u\rangle=G.
+\]
+Applying (15) at \(x=0\), with \(v=-(G/L)u\), yields
+\[
+f^*
+\le f\!\left(-\frac GLu\right)
+\le f(0)-\frac{G^2}{L}+\frac{G^2}{2L}
+=f(0)-\frac{G^2}{2L}.
+\]
+Thus
+\[
+G^2\le2L(f(0)-f^*)\le2L\Delta.
+\]
+\(\square\)
+
+### Lemma 5 — Uniform minimax upper bound: **PROVED**
+
+For every budget and momentum exponent,
+\[
+E_T(a)\le\Delta.
+\tag{16}
+\]
+
+**Proof.** For any \(\|x\|\le\eta\), equations (14)–(15) imply
+\[
+\begin{aligned}
+f(x)-f^*
+&\le f(0)-f^*+\langle\nabla f(0),x\rangle+\frac L2\|x\|^2\\
+&\le\Delta+\sqrt{2L\Delta}\,\eta+\frac L2\eta^2.
+\end{aligned}
+\tag{17}
+\]
+
+By (11), this applies to \(x_K\) for every oracle outcome and every choice of minimizing direction. It is uniform over the entire class.
+
+Fix, for example, \(\beta=1/2\). For every \(\eta\in(0,R]\),
+\[
+E_T(a)
+\le
+\Delta+\sqrt{2L\Delta}\,\eta+\frac L2\eta^2.
+\]
+Taking \(\eta\downarrow0\) proves (16). This uses the infimum in the definition of \(E_T\); it does not assert that \(\eta=0\) is an allowed choice or that the infimum is attained. \(\square\)
+
+Combining (13) and (16) proves the two-sided estimate (1).
+
+---
+
+## 4. Exact exponent and the two proposed schedules
+
+### Theorem — The exponent is identically zero: **PROVED**
+
+For every \(a\le0\),
+\[
+\lim_{T\to\infty}\frac{-\log E_T(a)}{\log T}=0.
+\]
+
+**Proof.** For \(T>1\), equation (1) gives
+\[
+-\frac{\log\Delta}{\log T}
+\le
+-\frac{\log E_T(a)}{\log T}
+\le
+-\frac{\log\delta}{\log T}.
+\]
+Both endpoints tend to zero because \(\delta,\Delta\) are fixed positive constants. The squeeze theorem proves the full limit, and hence the stated liminf. \(\square\)
+
+### Question 2 — Unique or exclusive optimality of \(a=b-\frac23\): **REFUTED**
+
+The maximizer set is exactly
+\[
+\boxed{\operatorname*{arg\,max}_{a\le0}e(a)=(-\infty,0].}
+\]
+In particular, \(a=b-\frac23\) is a maximizer, but every other allowed exponent is also a maximizer.
+
+### Question 3 — Strict inferiority of memory proportional to the run: **REFUTED**
+
+For \(a=-(1-b)\),
+\[
+\boxed{
+e\bigl(-(1-b)\bigr)
+=
+e\!\left(b-\frac23\right)
+=
+\max_{a\le0}e(a)
+=
+0.
+}
+\]
+
+These equalities concern the precise worst-case exponent you defined. They follow from a persistent gap caused by the feasible radius.
+
+A nontrivial necessity question for the momentum schedule would first need assumptions excluding this obstruction—for example, a condition ensuring that a global minimizer is accessible within the allowed ball, or a different benchmark using the minimum over that ball. The stated local gradient inequality alone does not supply that condition.

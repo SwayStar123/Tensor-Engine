@@ -1,0 +1,1354 @@
+**The initialization-only target is false, including for the executed Sinkhorn map with \(n=4\), \(\varepsilon=10^{-6}\), and \(K=20\).** Identical initialization, input law, optimizer, learning rates, and width exponents can produce different positive feedback weights after one training step.
+
+There is, however, a complete replacement result:
+
+- At any specified training step, the executed stream change has an **exact finite expansion indexed by the number of mixer-feedback occurrences**.
+- For \(L\) blocks, that expansion has at most \(L\) feedback occurrences. A cycle in the scaling engine’s dependency graph does not create infinitely many traversals in an executed forward pass.
+- The exact coefficient data for RMS are generally **path inner products**, rather than nonnegative scalar weights.
+- These coefficients admit explicit truncation bounds. A cutoff independent of depth requires a bound on the **cumulative feedback gain**, which does not follow from \(\alpha=0.01\).
+- The executed Sinkhorn map has explicit, width-independent derivative and column-leakage bounds. I derive them below.
+
+I retain your engine’s exponent rules. The counterexample below even has genuinely positive scalar weights, so the impossibility result does **not** depend on rejecting your stipulated positive-sum representation.
+
+**Labels:** All mathematical results below are **proved**, under their stated hypotheses. There are no heuristic or empirical numerical claims. Decimal constants below are proved bounds.
+
+---
+
+# 1. The exact finite-depth expansion
+
+Write
+\[
+E_d=\mathbb R^{n\times d},\qquad
+\langle U,V\rangle_d=\frac{\langle U,V\rangle_F}{nd},
+\qquad
+|U|_d=\sqrt{\langle U,U\rangle_d}.
+\]
+Thus \(|U|_d\) is the stream RMS.
+
+Write a block as
+\[
+\mathcal F_\ell(X;\theta)
+=M_\ell(X;\theta)^\top X+W_\ell(X;\theta),
+\]
+where
+\[
+W_{\ell,k}(X;\theta)
+=c_{\ell,k}(X;\theta)\,
+F_\ell\!\left(\sum_j a_{\ell,j}(X;\theta)X_j;\theta\right).
+\]
+
+The following construction applies either to consecutive optimizer snapshots or to any two parameter snapshots.
+
+## Lemma 1 — Exact secant recurrence **[proved]**
+
+Consider two executed forward passes
+\[
+X_{\ell+1}^{\pm}
+=\mathcal F_\ell(X_\ell^\pm;\theta_\ell^\pm).
+\]
+Set
+\[
+\Delta_\ell=X_\ell^+-X_\ell^-,
+\qquad
+X_\ell(s)=X_\ell^-+s\Delta_\ell.
+\]
+
+Assume \(X\mapsto\mathcal F_\ell(X;\theta_\ell^+)\) is continuously differentiable on this segment. Define the parameter-change source
+\[
+f_\ell
+=
+\mathcal F_\ell(X_\ell^-;\theta_\ell^+)
+-\mathcal F_\ell(X_\ell^-;\theta_\ell^-),
+\]
+and the linear operators
+\[
+\begin{aligned}
+A_\ell U
+&=
+\int_0^1
+\left[
+M_\ell(X_\ell(s);\theta_\ell^+)^\top U
++D_XW_\ell(X_\ell(s);\theta_\ell^+)[U]
+\right]\,ds,\\
+B_\ell U
+&=
+\int_0^1
+\left[D_XM_\ell(X_\ell(s);\theta_\ell^+)[U]\right]^\top
+X_\ell(s)\,ds.
+\end{aligned}
+\]
+Then
+\[
+\boxed{\Delta_{\ell+1}=(A_\ell+B_\ell)\Delta_\ell+f_\ell.}
+\tag{1}
+\]
+
+**Proof.** Add and subtract
+\(\mathcal F_\ell(X_\ell^-;\theta_\ell^+)\), apply the fundamental theorem of calculus to the input difference, and use
+\[
+D_X(M(X)^\top X)[U]
+=M(X)^\top U+DM(X)[U]^\top X.
+\]
+This gives (1). ∎
+
+This is an exact identity for a finite optimizer update. A maximal update can have an order-one effect, so replacing these integrals by derivatives at initialization would require a separate remainder bound.
+
+For an infinitesimal perturbation, the same identity holds with derivatives evaluated at the current state and
+\[
+f_\ell=D_\theta\mathcal F_\ell(X_\ell;\theta_\ell)[\dot\theta_\ell].
+\]
+
+## Theorem 2 — Explicit coefficients by feedback count **[proved]**
+
+Freeze \(A_\ell,B_\ell,f_\ell\) from (1). Introduce a formal scalar \(z\) that marks feedback occurrences:
+\[
+\Delta_{\ell+1}(z)
+=(A_\ell+zB_\ell)\Delta_\ell(z)+f_\ell,
+\qquad
+\Delta_0(z)=\Delta_0.
+\]
+
+Define \(V_{\ell,k}=0\) for \(k<0\) or \(k>\ell\), and
+\[
+V_{0,0}=\Delta_0,
+\]
+\[
+\boxed{
+V_{\ell+1,k}
+=A_\ell V_{\ell,k}
++B_\ell V_{\ell,k-1}
++\mathbf1_{\{k=0\}}f_\ell.
+}
+\tag{2}
+\]
+Then
+\[
+\boxed{\Delta_L(z)=\sum_{k=0}^{L}z^kV_{L,k}.}
+\tag{3}
+\]
+
+**Proof.** Substitute the polynomial at layer \(\ell\) into the recurrence and collect equal powers of \(z\). Induction proves (3). No commutation of operators is used. ∎
+
+For a fully expanded formula, put \(f_{-1}=\Delta_0\). For a source index \(r\in\{-1,\ldots,L-1\}\) and a subset
+\[
+S\subseteq\{r+1,\ldots,L-1\},
+\]
+define \(C_i(S)=B_i\) when \(i\in S\), and \(C_i(S)=A_i\) otherwise. Then
+\[
+\boxed{
+V_{L,k}
+=
+\sum_{r=-1}^{L-1}
+\ \sum_{\substack{S\subseteq\{r+1,\ldots,L-1\}\\|S|=k}}
+C_{L-1}(S)\cdots C_{r+1}(S)f_r.
+}
+\tag{4}
+\]
+Empty products are identities.
+
+Equation (2) computes the same coefficients without enumerating individual paths.
+
+### What this says about the cycle
+
+**Proved.** For one forward comparison, the number of residual-mixer feedback occurrences is at most \(L\). Training time changes the operators and sources; it does not change this bound for a comparison of two \(L\)-block forward passes.
+
+If the engine also unfolds optimizer dynamics, the relevant bound is the number of tagged operations in that unfolded computation. It depends on the optimizer and its number of gradient evaluations.
+
+To use your notation, set
+\[
+z=y^{\mu/p}.
+\]
+This identifies the formal path variable with the engine’s scale factor **provided the remaining coefficients have the factorization the engine assumes**. Changing width can also change \(A_\ell,B_\ell,f_\ell\); their convergence is a separate question addressed in §7.
+
+---
+
+# 2. What the weights actually need to encode
+
+Write \(V_k=V_{L,k}\).
+
+## Theorem 3 — Exact RMS coefficient statistic **[proved]**
+
+Define the path Gram matrix
+\[
+G_{ij}=\langle V_i,V_j\rangle_d,
+\qquad 0\le i,j\le L.
+\]
+Then \(G\succeq0\), and
+\[
+\boxed{
+|\Delta_L(z)|_d
+=
+\sqrt{\sum_{i,j=0}^{L}G_{ij}z^{i+j}}.
+}
+\tag{5}
+\]
+
+**Proof.** Expand the squared norm of (3). Positive semidefiniteness follows from
+\[
+a^\top Ga
+=\left|\sum_i a_iV_i\right|_d^2\ge0.
+\]
+∎
+
+The universally valid nonnegative scalar bound is
+\[
+\boxed{
+|\Delta_L(z)|_d
+\le\sum_{k=0}^{L}|z|^k|V_k|_d.
+}
+\tag{6}
+\]
+
+For \(z>0\), equality in (6) holds exactly when all nonzero \(V_k\) lie on a common nonnegative ray.
+
+**Proof of the equality characterization.** Subtract the squared norm from the square of the right-hand side:
+\[
+2\sum_{i<j}z^{i+j}
+\left(|V_i|_d|V_j|_d-\langle V_i,V_j\rangle_d\right).
+\]
+Every summand is nonnegative by Cauchy–Schwarz. Equality forces equality in every relevant Cauchy–Schwarz inequality with positive sign. ∎
+
+Thus, under this alignment condition, the requested weights are explicitly
+\[
+\boxed{w_k=|V_k|_d,}
+\tag{7}
+\]
+with \(V_k\) given by (2) or (4).
+
+Without alignment, examples already occur with two paths:
+\[
+|e_1+ze_2|=\sqrt{1+z^2},
+\qquad
+|e_1-ze_1|=|1-z|.
+\]
+Consequently, identifying a positive scalar sum with executed RMS needs additional structure. If your positive-sum formula is imposed independently as an engine axiom, the counterexample in §3 still applies inside that axiom.
+
+Also, a scalar identity at one positive \(z\) cannot identify its coefficients: both \(w_0=R,w_1=0\) and \(w_0=0,w_1=R/z\) represent the same value \(R\).
+
+## Corollary 3.1 — Minimal statistic for the whole scalar curve **[proved]**
+
+For a single common scale variable \(z\), define
+\[
+\boxed{
+h_s=\sum_{i+j=s}G_{ij},
+\qquad 0\le s\le2L.
+}
+\tag{8}
+\]
+Then
+\[
+|\Delta_L(z)|_d=\sqrt{\sum_{s=0}^{2L}h_sz^s}.
+\]
+
+The vector \((h_0,\ldots,h_{2L})\) is necessary and sufficient to determine this entire RMS curve on any open interval of positive \(z\).
+
+**Proof.** Sufficiency is immediate. Conversely, knowing the RMS curve determines its square. Two polynomials agreeing on an open interval have identical coefficients. ∎
+
+This is the precise minimality statement: any statistic that determines the whole curve must determine these coefficients. The full Gram matrix is more informative and convenient for error bounds, but is not literally minimal for this one-variable curve.
+
+## Corollary 3.2 — Any two-path tie **[proved]**
+
+For a part \(U\) that does not read the scaled claim and a part \(V\) that does,
+\[
+\boxed{
+|U+zV|_d^2
+=A+2Cz+Bz^2,
+}
+\tag{9}
+\]
+where
+\[
+A=|U|_d^2,\qquad B=|V|_d^2,\qquad C=\langle U,V\rangle_d.
+\]
+
+These three quantities are necessary and sufficient. If \(A,B\) are already known, the missing statistic is the signed correlation
+\[
+\rho_{UV}=\frac{C}{\sqrt{AB}}
+\]
+when \(AB>0\).
+
+**Proof.** Expansion proves sufficiency; uniqueness of quadratic coefficients proves necessity. The three statistics vary independently subject to \(C^2\le AB\): for \(A>0\),
+\[
+U=(\sqrt A,0),\qquad
+V=\left(C/\sqrt A,\sqrt{B-C^2/A}\right)
+\]
+realizes every feasible triple. ∎
+
+This resolves the non-cyclic version of your question: local exponents and path magnitudes do not determine a tie’s weights without its cross-correlation.
+
+---
+
+# 3. Explicit identical-initialization counterexample
+
+This construction uses the **executed finite Sinkhorn**, works for every even \(n\), including \(n=4\), and is exact at every width.
+
+## Lemma 4 — A closed-form Sinkhorn subfamily **[proved]**
+
+Let \(\sigma\in\{-1,1\}^n\) be balanced:
+\[
+\mathbf1^\top\sigma=0.
+\]
+Put
+\[
+J_0=\mathbf1\mathbf1^\top,\qquad T=\sigma\sigma^\top.
+\]
+For logits \(Z=zT\),
+\[
+\operatorname{softmax}_{\rm row}(zT)
+=\frac1nJ_0+\frac{\tanh z}{n}T.
+\]
+
+Let
+\[
+J=2K-1,\qquad r_0=1+n\varepsilon,\qquad
+r_j=\frac{r_{j-1}}{r_{j-1}+\varepsilon},
+\qquad
+\kappa=\frac{r_J}{1+n\varepsilon}.
+\]
+Then the executed map is
+\[
+\boxed{
+M(z)=\frac{r_J}{n}J_0+\frac{\kappa}{n}\tanh(z)T.
+}
+\tag{10}
+\]
+Furthermore,
+\[
+\boxed{
+r_J^{-1}
+=\sum_{j=0}^{J-1}\varepsilon^j
++\frac{\varepsilon^J}{1+n\varepsilon}.
+}
+\tag{11}
+\]
+For \(0\le\varepsilon<1\),
+\[
+1-\varepsilon\le r_J\le1,
+\qquad
+\boxed{1-(n+1)\varepsilon\le\kappa\le1.}
+\tag{12}
+\]
+
+**Proof.** Each row contains \(n/2\) copies of \(e^z\) and \(n/2\) copies of \(e^{-z}\), giving the softmax formula. After adding the entry floor, every row and column has sum \(r_0\). Every subsequent normalization therefore multiplies the whole matrix by a scalar, proving (10).
+
+The reciprocal recurrence is \(r_j^{-1}=1+\varepsilon r_{j-1}^{-1}\), proving (11). The map \(r\mapsto r/(r+\varepsilon)\) is increasing and fixes \(1-\varepsilon\); induction gives the bounds on \(r_J\). Finally,
+\[
+\kappa\ge\frac{1-\varepsilon}{1+n\varepsilon}
+\ge1-(n+1)\varepsilon.
+\]
+∎
+
+For your \(n=4,\varepsilon=10^{-6}\),
+\[
+0.999995\le\kappa\le1.
+\]
+
+The column sums in this subfamily are exactly the constant \(r_J\). Thus their derivatives vanish exactly, despite \(\varepsilon>0\).
+
+## Theorem 5 — Same initialization and optimizer, different trained weights **[proved]**
+
+Let \(v=\mathbf1_d\), and define
+\[
+E_j=v,\qquad H_j=\sigma_jv.
+\]
+Then
+\[
+|E|_d=|H|_d=1,\qquad \langle E,H\rangle_d=0.
+\]
+
+Allow any RMSNorm damping \(\delta\ge0\):
+\[
+R_\delta(X)=\frac{X}{\sqrt{|X|_d^2+\delta}},
+\qquad
+r=\sqrt{1+\delta},\quad R=\sqrt{2+\delta}.
+\]
+
+Use the same input law in two training problems:
+\[
+\Pr(X=H)=\Pr(X=-H)=\frac14,\qquad
+\Pr(X=E+H)=\frac12.
+\]
+
+Initialize the fully untied projection, bias, and gate identically:
+\[
+\Phi_0=0,\qquad b_0=0,\qquad \alpha_0=10^{-2}.
+\]
+The logits are
+\[
+Z(X)=\alpha\,\operatorname{mat}\!\left(
+\operatorname{vec}(R_\delta(X))^\top\Phi
+\right)+b.
+\]
+
+Take a zero block write with equal post weights, and use the fixed scalar readout
+\[
+g(X)=\langle H,M(X)^\top X\rangle_d.
+\]
+
+For \(\tau\in\{1,2\}\), choose targets
+\[
+Y_\tau(H)=Y_\tau(-H)=\tau,\qquad Y_\tau(E+H)=0,
+\]
+with loss
+\[
+\mathcal L_\tau
+=\frac12\mathbb E_X[(g(X)-Y_\tau(X))^2].
+\]
+
+Both worlds use full-batch SGD with the same projection learning rate
+\[
+\boxed{\eta_\Phi=\frac{2n}{d}.}
+\tag{13}
+\]
+
+### Step 1: calculate the gradient
+
+At uniform logits, for every perturbation \(Q\),
+\[
+\sigma^\top D\mathcal S(0)[Q]\sigma
+=\frac{\kappa}{n}\sigma^\top Q\sigma.
+\tag{14}
+\]
+
+To prove (14), the row-softmax derivative at zero is
+\[
+Q\longmapsto Q\left(I-\frac{J_0}{n}\right)/n.
+\]
+Since \(\sigma\perp\mathbf1\), sandwiching by \(\sigma\) removes the projection. At each later normalization, the correction term has an all-ones factor on one side and vanishes under this sandwich. The surviving scalar factors multiply to \(\kappa\).
+
+It follows that
+\[
+\nabla_Zg(\pm H)=\pm\frac{\kappa}{n^2}T.
+\]
+Writing \(w=\operatorname{vec}H\) and \(t=\operatorname{vec}T\), we get
+\[
+\boxed{
+\nabla_\Phi\mathcal L_\tau
+=-\frac{\tau\alpha_0\kappa}{2n^2r}\,wt^\top.
+}
+\tag{15}
+\]
+
+The bias gradients from \(H\) and \(-H\) cancel. The alpha gradient is zero because \(\Phi_0=0\). The \(E+H\) example has zero residual. The contrast readout also makes the initial block gradients zero when post weights are equal.
+
+Thus the exact first update is
+\[
+\boxed{
+\Phi_1^{(\tau)}
+=\frac{\beta_\tau}{nd}wt^\top,\qquad
+\beta_\tau=\frac{\tau\alpha_0\kappa}{r}.
+}
+\tag{16}
+\]
+
+This is a maximal-update width scaling: the learning rate is proportional to \(d^{-1}\), and the induced logits and stream effects are nonzero constants independent of width.
+
+### Step 2: calculate the exact finite stream change
+
+Put
+\[
+q_\tau=\alpha_0\beta_\tau
+=\frac{\tau\alpha_0^2\kappa}{r}.
+\]
+On the family \(X(u)=E+uH\), equations (10) and (16) give
+\[
+\boxed{
+M_\tau(X(u))^\top X(u)
+=
+r_JE+
+\kappa u\tanh\!\left(
+\frac{q_\tau u}{\sqrt{1+u^2+\delta}}
+\right)H.
+}
+\tag{17}
+\]
+
+At the positive-probability input \(X_*=E+H\), the exact change after the first optimizer step has RMS
+\[
+\boxed{
+\left|
+M_\tau(X_*)^\top X_*-M_0(X_*)^\top X_*
+\right|_d
+=
+\kappa\tanh(q_\tau/R).
+}
+\tag{18}
+\]
+Since \(q_2=2q_1>0\), the two stream changes differ at every width.
+
+### Step 3: calculate genuinely positive feedback weights
+
+At the updated state, perturb \(X_*\) in direction \(H\). Split transport and feedback:
+\[
+AH=M(X_*)^\top H,\qquad
+BH=DM(X_*)[H]^\top X_*.
+\]
+Equation (17) gives
+\[
+AH=a(q)H,\qquad BH=b(q)H,
+\]
+where
+\[
+a(q)=\kappa\tanh(q/R),
+\]
+\[
+\boxed{
+b(q)=
+\kappa q\frac{1+\delta}{R^3}
+\operatorname{sech}^2(q/R).
+}
+\tag{19}
+\]
+Both are positive. Therefore, for every \(z\ge0\),
+\[
+\boxed{|(A+zB)H|_d=a(q)+zb(q).}
+\tag{20}
+\]
+These are actual positive scalar weights:
+\[
+w_0=a(q),\qquad w_1=b(q).
+\]
+
+They differ between the two training problems. Indeed,
+\[
+0<q_\tau\le2\cdot10^{-4},
+\]
+and
+\[
+b'(q)=
+\kappa\frac{1+\delta}{R^3}\operatorname{sech}^2(q/R)
+\left[1-\frac{2q}{R}\tanh(q/R)\right].
+\]
+Using \(\tanh x\le x\) and \(R^2\ge2\),
+\[
+1-\frac{2q}{R}\tanh(q/R)\ge1-q^2>0
+\quad\text{for }0<q\le\tfrac12.
+\]
+Hence
+\[
+\boxed{w_1^{(2)}>w_1^{(1)}.}
+\tag{21}
+\]
+
+### Finite incoming changes give the same obstruction
+
+This is not limited to infinitesimal perturbations. Consider the finite incoming change \(X(1)\to X(2)\). Its exact secant coefficients are positive multiples of \(H\):
+\[
+\bar a(q)=
+\int_1^2
+\kappa\tanh\!\left(\frac{qu}{\sqrt{1+u^2+\delta}}\right)\,du,
+\]
+\[
+\bar b(q)=
+\int_1^2
+\kappa q u\frac{1+\delta}{(1+u^2+\delta)^{3/2}}
+\operatorname{sech}^2\!\left(
+\frac{qu}{\sqrt{1+u^2+\delta}}
+\right)\,du.
+\]
+Thus the frozen secant response is
+\[
+\bar a(q)+z\bar b(q).
+\]
+Both coefficients increase strictly over \(0<q\le2\cdot10^{-4}\): differentiation of the second integrand produces a positive factor times
+\[
+1-2x\tanh x\ge1-2q^2>0,
+\qquad
+x=\frac{qu}{\sqrt{1+u^2+\delta}}\le q.
+\]
+∎
+
+**What this proves:** the listed initialization quantities do not determine trained weights. The two worlds agree even on the realized initialization and optimizer; their targets differ. Their different coefficients survive \(d\to\infty\), because every displayed coefficient is exactly independent of \(d\).
+
+If “known at initialization” instead includes the entire initial parameter realization, every optimizer equation, every future training example and target, and all random seeds, then the trajectory is determined by finite composition. The impossibility concerns the smaller collection you specified, and deterministic coefficients inferred from laws alone.
+
+---
+
+# 4. Small \(\alpha\) does not imply small feedback
+
+## Theorem 6 — Arbitrary feedback gain at \(\alpha=0.01\) **[proved]**
+
+Keep the symmetric Sinkhorn family above and \(X_*=E+H\). Define
+\[
+h_C(X)=C\langle H-E,R_\delta(X)\rangle_d,
+\qquad
+Z(X)=\alpha h_C(X)T.
+\]
+This is precisely a gated linear projection of RMSNorm.
+
+At \(X_*\),
+\[
+h_C(X_*)=0,\qquad
+Dh_C(X_*)[H]=C/R.
+\]
+Consequently,
+\[
+\boxed{BH=\frac{\kappa\alpha C}{R}H.}
+\tag{22}
+\]
+
+For any prescribed \(g>0\), choose
+\[
+\boxed{C=\frac{gR}{\kappa\alpha}.}
+\]
+Then
+\[
+BH=gH,\qquad B^kH=g^kH.
+\]
+
+Nevertheless,
+\[
+\|M(z_1)-M(z_0)\|_{\rm op}
+=
+\kappa|\tanh z_1-\tanh z_0|
+\le2.
+\]
+Column-sum changes are exactly zero, and for each fixed \(C\), \(B\to0\) as \(\alpha\to0\).
+
+The projection entries scale as \(d^{-1}\), so its width exponent and the feedback gain exponent are unchanged as \(g\) varies. ∎
+
+Therefore all of the following are compatible:
+
+- feedback exponent zero;
+- \(\alpha=0.01\);
+- \(\|\Delta M\|_{\rm op}\le2\);
+- feedback disappearing as \(\alpha\to0\);
+- a numerical feedback gain larger than one.
+
+The finite-change bound \(\|\Delta M\|\le2\) bounds amplitude. It does not bound the ratio between mixer change and incoming stream change.
+
+---
+
+# 5. General mixer bounds, with Sinkhorn specifics isolated
+
+This section supplies explicit constants that can enter a gate.
+
+## Lemma 7 — RMSNorm derivative **[proved]**
+
+Let \(N=nd\), \(x=\operatorname{vec}X\), and
+\[
+s(x)=\sqrt{\|x\|_2^2/N+\delta}>0,\qquad R(x)=x/s(x).
+\]
+Then
+\[
+\boxed{
+DR(x)[u]
+=\frac{u}{s(x)}
+-\frac{x\langle x,u\rangle}{Ns(x)^3},
+\qquad
+\|DR(x)\|_{\rm op}\le\frac1{s(x)}.
+}
+\tag{23}
+\]
+
+**Proof.** Differentiate directly. On \(x^\perp\), the derivative has eigenvalue \(1/s(x)\); in the radial direction it has eigenvalue \(\delta/s(x)^3\), which lies in \([0,1/s(x)]\). ∎
+
+Any fixed RMSNorm gain can be absorbed into the projection.
+
+## Lemma 8 — General centered-feedback bound **[proved]**
+
+Let the mixer be
+\[
+M(X)=\mathcal S\!\left(\alpha\Phi R(\operatorname{vec}X)+b\right),
+\]
+where \(\Phi\) is viewed as a Euclidean linear map into \(n\times n\) logits.
+
+Suppose
+\[
+\|D\mathcal S(Z)[Q]\|_F\le C_M\|Q\|_F,
+\]
+\[
+\|(D\mathcal S(Z)[Q])^\top\mathbf1\|_2
+\le C_1\|Q\|_F.
+\]
+Write
+\[
+m=\frac1n\sum_jX_j,\qquad
+E_X=X-\mathbf1m^\top.
+\]
+Then
+\[
+\boxed{
+\|B_X\|_{\rm op}
+\le
+\frac{|\alpha|\|\Phi\|_{\rm op}}{s(x)}
+\left(
+C_M\|E_X\|_{\rm op}+C_1\|m\|_2
+\right),
+}
+\tag{24}
+\]
+where \(B_XU=DM(X)[U]^\top X\). The operator norm is the same whether the domain and codomain use Frobenius norm or stream RMS.
+
+**Proof.**
+\[
+DM[U]^\top X
+=
+DM[U]^\top E_X
++\bigl(DM[U]^\top\mathbf1\bigr)m^\top.
+\]
+Apply the stated derivative bounds and (23). ∎
+
+For exact column conservation, \(C_1=0\). This is the general result for any differentiable gated residual mixer.
+
+Notice that the bound depends on projection size, deviation size, and their actual interaction. The value of \(\alpha\) alone controls none of these.
+
+## Lemma 9 — Executed Sinkhorn derivative bound **[proved]**
+
+For the executed map in the question, let \(J=2K-1\). For every \(Z,Q\),
+\[
+\boxed{
+\|D\mathcal S_{\varepsilon,K}(Z)[Q]\|_F
+\le C_S\|Q\|_F,\qquad
+C_S=2J\sqrt{2n}.
+}
+\tag{25}
+\]
+This holds for every \(\varepsilon\ge0\), without a logit bound.
+
+**Proof.** Let
+\[
+A^{(0)}_{ij}=p_{ij}+\varepsilon,
+\qquad p_{i,:}=\operatorname{softmax}(Z_{i,:}).
+\]
+Its logarithmic derivative is
+\[
+h^{(0)}_{ij}
+=
+\frac{p_{ij}}{p_{ij}+\varepsilon}
+\left(Q_{ij}-\sum_a p_{ia}Q_{ia}\right).
+\]
+If
+\[
+R_Q=\max_i\left(\max_jQ_{ij}-\min_jQ_{ij}\right),
+\]
+then
+\[
+\|h^{(0)}\|_\infty\le R_Q\le\sqrt2\|Q\|_F.
+\]
+
+Every iterate is a diagonal scaling:
+\[
+A^{(s)}_{ij}=A^{(0)}_{ij}e^{r_i^{(s)}+c_j^{(s)}}.
+\]
+For a row normalization with incoming row sum \(a\),
+\[
+\dot r_i^+
+=
+\frac{\varepsilon}{a+\varepsilon}\dot r_i
+-\sum_j\frac{A_{ij}}{a+\varepsilon}
+\bigl(h^{(0)}_{ij}+\dot c_j\bigr).
+\]
+Hence
+\[
+\|\dot r^+\|_\infty
+\le
+\max\{\|\dot r\|_\infty,R_Q+\|\dot c\|_\infty\}.
+\]
+The column formula is identical.
+
+Starting from zero multipliers, alternating updates imply that after \(s\) normalizations the most recently updated multiplier is bounded by \(sR_Q\), and the other by \((s-1)R_Q\). Therefore
+\[
+\|D\log A^{(s)}[Q]\|_\infty\le2sR_Q.
+\]
+
+The final columns sum to at most one, so
+\[
+\|A^{(J)}\|_F^2
+\le\sum_j\left(\sum_iA^{(J)}_{ij}\right)^2\le n.
+\]
+Multiplying the entrywise relative-derivative bound by \(A^{(J)}\) gives (25). ∎
+
+Integration along a segment also gives
+\[
+\|\mathcal S(Z')-\mathcal S(Z)\|_F
+\le C_S\|Z'-Z\|_F.
+\]
+
+For \(n=4,K=20\),
+\[
+\boxed{C_S=78\sqrt8<221.}
+\tag{26}
+\]
+
+## Lemma 10 — Column leakage and entry floor **[proved]**
+
+Assume
+\[
+\varepsilon>0,\qquad K\ge2,\qquad
+\varepsilon(n+\varepsilon)\le\frac1{n+1}.
+\tag{27}
+\]
+Define
+\[
+q_0=\frac n{n+1},\qquad
+a_0=\frac{q_0}{n+\varepsilon},\qquad
+\eta=\frac{\varepsilon}{a_0+\varepsilon}.
+\]
+Then
+\[
+1-\eta\le\sum_i\mathcal S(Z)_{ij}\le1,
+\tag{28}
+\]
+and
+\[
+\boxed{
+\|(D\mathcal S(Z)[Q])^\top\mathbf1\|_2
+\le C_{\rm col}\|Q\|_F,
+}
+\]
+where
+\[
+\boxed{
+C_{\rm col}
+=
+2(J-1)\sqrt{2n}\,
+\frac{\varepsilon a_0}{(a_0+\varepsilon)^2}.
+}
+\tag{29}
+\]
+Also,
+\[
+\boxed{
+\mathcal S(Z)_{ij}
+\ge
+\left(\frac{\varepsilon}{1+\varepsilon}\right)^2
+\frac{q_0^2}{n(n+\varepsilon)}.
+}
+\tag{30}
+\]
+
+**Proof of the sum bounds.** After the first column normalization, column sums are at least \(q_0\), because the incoming column sums are at least \(n\varepsilon\). Row sums are at least
+\[
+\frac{1+n\varepsilon}{n+(n+1)\varepsilon}
+\ge a_0.
+\]
+After any normalization, total mass is at most \(n\), so every next denominator is at most \(n+\varepsilon\). Thus the untouched orientation has sums at least \(a_0\). The newly normalized orientation has sums at least
+\[
+\frac{a_0}{a_0+\varepsilon}\ge q_0
+\]
+by (27). Induction proves these bounds.
+
+Immediately before the final column normalization, each column sum \(s_j\ge a_0\). Its final sum is
+\[
+c_j=\frac{s_j}{s_j+\varepsilon},
+\]
+giving (28).
+
+**Proof of the derivative bound.** Exactly,
+\[
+Dc_j[Q]=\frac{\varepsilon\,Ds_j[Q]}{(s_j+\varepsilon)^2}.
+\]
+The logarithmic-derivative argument above gives
+\[
+|Ds_j[Q]|\le2(J-1)R_Qs_j.
+\]
+Condition (27) implies \(a_0\ge\varepsilon\), and
+\(s\mapsto\varepsilon s/(s+\varepsilon)^2\) decreases for \(s\ge\varepsilon\). Summing the squared column bounds proves (29).
+
+**Proof of the entry floor.** Diagonal scaling preserves cross-ratios. Since
+\(A^{(0)}_{ij}\in[\varepsilon,1+\varepsilon]\),
+\[
+\mathcal S_{ij}\mathcal S_{k\ell}
+\ge
+\left(\frac{\varepsilon}{1+\varepsilon}\right)^2
+\mathcal S_{i\ell}\mathcal S_{kj}.
+\]
+Sum over \(k,\ell\), and use total mass at most \(n\), row sums at least \(a_0\), and column sums at least \(q_0\). ∎
+
+For the requested constants,
+\[
+\boxed{
+\eta<5\cdot10^{-6},
+\qquad
+C_{\rm col}<\frac{43}{40000}=0.001075.
+}
+\tag{31}
+\]
+For \(\varepsilon=0\), the column derivative is exactly zero.
+
+These lemmas isolate the Sinkhorn-specific inputs to the general feedback bound (24): \(C_M=C_S\), \(C_1=C_{\rm col}\), and the explicit entry floor.
+
+---
+
+# 6. A truncation theorem with explicit error and cutoff
+
+## Theorem 11 — Certified finite-path truncation **[proved]**
+
+For the exact recurrence (1), choose bounds
+\[
+a_\ell\ge\max\{1,\|A_\ell\|\},\qquad
+b_\ell\ge\|B_\ell\|.
+\]
+Define
+\[
+P=\prod_{\ell=0}^{L-1}a_\ell,\qquad
+\lambda=\sum_{\ell=0}^{L-1}\frac{b_\ell}{a_\ell},
+\qquad
+S=|\Delta_0|_d+\sum_{\ell=0}^{L-1}|f_\ell|_d.
+\]
+Then
+\[
+\boxed{
+|V_k|_d
+\le SP\,e_k\!\left(\frac{b_0}{a_0},\ldots,
+                  \frac{b_{L-1}}{a_{L-1}}\right)
+\le SP\frac{\lambda^k}{k!}.
+}
+\tag{32}
+\]
+
+Consequently, for \(0\le r<L\), \(z\ge0\),
+\[
+\boxed{
+\left|\Delta_L(z)-\sum_{k=0}^{r}z^kV_k\right|_d
+\le
+SPe^{z\lambda}\frac{(z\lambda)^{r+1}}{(r+1)!}.
+}
+\tag{33}
+\]
+At \(r=L\), the error is zero.
+
+If \(r+2>z\lambda\), a sharper bound is
+\[
+\boxed{
+\left|\Delta_L(z)-\sum_{k=0}^{r}z^kV_k\right|_d
+\le
+SP\frac{(z\lambda)^{r+1}}{(r+1)!}
+\frac1{1-z\lambda/(r+2)}.
+}
+\tag{34}
+\]
+
+**Proof.** Apply operator norms to every ordered product in (4). Each source’s product of \(a_\ell\)'s is at most \(P\), because \(a_\ell\ge1\). Summing over feedback subsets gives the elementary symmetric polynomial.
+
+In the expansion of \((\sum_\ell b_\ell/a_\ell)^k\), terms with distinct indices contribute exactly \(k!e_k\); all remaining terms are nonnegative. This proves (32).
+
+Sum the norm bounds for \(k>r\). For (33), use
+\[
+(r+1+j)!\ge(r+1)!j!.
+\]
+For (34), the ratio of consecutive tail terms is at most \(z\lambda/(r+2)\). ∎
+
+### Explicit cutoff
+
+**Proved.** Suppose \(SP>0\), and require absolute error at most \(\tau>0\), uniformly for \(0\le z\le Z\). It suffices to retain through \(r\), where either \(r=L\), or the integer \(R=r+1\) satisfies
+\[
+\boxed{
+R\ge
+\max\left\{
+1,\ 6Z\lambda,\ \log_2\frac{2SP}{\tau}
+\right\}.
+}
+\tag{35}
+\]
+
+Indeed,
+\[
+R!\ge(R/e)^R,\qquad e<3,
+\]
+so \(R\ge6Z\lambda\) makes the first omitted term at most \(SP\,2^{-R}\), and the remaining tail is less than twice that term. The factorial bound follows by integrating \(\log x\) below \(\sum_{j=1}^R\log j\).
+
+A relative error certificate additionally needs a noncancellation bound. If the prefix RMS is \(R_r\) and its certified tail is \(E_r<R_r\), then
+\[
+\boxed{
+|\Delta_L|_d\ge R_r-E_r,
+\qquad
+\frac{|\Delta_L-\Delta_L^{(\le r)}|_d}{|\Delta_L|_d}
+\le\frac{E_r}{R_r-E_r}.
+}
+\tag{36}
+\]
+
+## Corollary 11.1 — A cutoff uniform in depth **[proved]**
+
+Suppose uniformly in \(d,L\),
+\[
+\sum_\ell(a_\ell-1)\le A,\qquad
+\sum_\ell b_\ell\le B,\qquad
+S\le S_0.
+\]
+Then
+\[
+\boxed{
+E_r(z)\le
+S_0e^{A+zB}\frac{(zB)^{r+1}}{(r+1)!},
+}
+\tag{37}
+\]
+independently of depth.
+
+**Proof.** \(P\le e^A\) and \(\lambda\le B\); substitute into (33). ∎
+
+For example, sufficient depth scalings are
+\[
+\|A_\ell\|\le1+A/L,\qquad
+\|B_\ell\|\le B/L,\qquad
+|f_\ell|_d\le Q/L.
+\]
+
+By contrast, even if one separately proves
+\[
+\|B_\ell\|\le C\alpha,
+\]
+a fixed \(\alpha=0.01\) gives only
+\[
+\lambda\le0.01CL.
+\]
+It gives no cutoff uniform in \(L\).
+
+## Lemma 12 — Combinatorial obstruction **[proved]**
+
+For the scalar recurrence
+\[
+\Delta_{\ell+1}=(1+b)\Delta_\ell,\qquad \Delta_0=1,
+\]
+the feedback-count coefficients are
+\[
+V_k=\binom Lk b^k.
+\]
+Thus each individual path pays \(b^k\), but the aggregate has \(\binom Lk\) paths.
+
+Normalized by \((1+b)^L\), these coefficients form a binomial distribution with
+\[
+p=\frac b{1+b}.
+\]
+For any integer \(r\ge0\) and \(0<\rho<1\), if
+\[
+\boxed{
+L\ge
+\max\left\{
+\frac{2r}{p},
+\frac{4(1-p)}{\rho p}
+\right\},
+}
+\tag{38}
+\]
+then the total relative contribution of \(k\le r\) is at most \(\rho\).
+
+**Proof.** For \(N\sim\operatorname{Binomial}(L,p)\), Chebyshev gives
+\[
+\Pr(N\le r)
+\le\frac{Lp(1-p)}{(Lp-r)^2}
+\le\frac{4(1-p)}{Lp}\le\rho.
+\]
+∎
+
+This is why “one factor of \(\alpha\) per pass” is insufficient by itself: path multiplicity and propagation between occurrences also enter.
+
+---
+
+# 7. Initialization and the width limit
+
+## 7.1 Zero-initialized projections
+
+## Corollary 13 — Initial feedback vanishes for \(\Phi=0\) **[proved]**
+
+If every residual projection is zero at initialization, then
+\[
+D_XM_\ell=0,\qquad B_\ell=0
+\]
+for the initial forward-pass tangent recurrence. Consequently,
+\[
+V_k=0\qquad(k\ge1).
+\tag{39}
+\]
+
+**Proof.** The state-dependent logit derivative contains the factor \(\alpha\Phi\). ∎
+
+The published mHC pseudocode uses a zero-initialized projection, so this case is directly relevant to that initialization. [openreview.net](https://openreview.net/attachment?id=mDhyxu8WRb\&name=originally_submitted_PDF\&utm_source=chatgpt.com)
+
+This result concerns the initial tangent. For a finite first optimizer step, the exact secant operators use the updated projection and can already have nonzero feedback. Theorem 5 makes that distinction explicit.
+
+## 7.2 A fixed number of logits need not concentrate
+
+## Theorem 14 — Initialization can retain random coefficients at infinite width **[proved]**
+
+Take any even \(n\), \(L=1\), \(F=0\), \(b=0\), and \(X=H\) from §3. Let the projection entries be independent
+\[
+\Phi_{ij}\sim N(0,1/(nd)).
+\]
+Put
+\[
+a=\frac{\alpha}{\sqrt{1+\delta}}.
+\]
+The \(n^2\) logits are then independent \(N(0,a^2)\), **exactly for every \(d\)**.
+
+For incoming tangent \(U_0=H\), the zero-feedback coefficient is
+\[
+V_0=M(Z)^\top H.
+\]
+Therefore
+\[
+G_{00}=|M(Z)^\top H|_d^2
+\]
+has a law independent of \(d\). That law is nonconstant: at \(Z=0\), it is zero, while at \(Z=aT\), it equals
+\[
+\kappa^2\tanh^2a>0.
+\]
+
+Here is an explicit nonconcentration inequality. Assume
+\[
+0<a\le1,\qquad
+0<\varepsilon\le\frac1{n+2}.
+\]
+Let \(C_S\) be (25), and define
+\[
+h=\frac{a}{16nC_S},
+\qquad
+p_*=
+\left(\frac1{8nC_S\sqrt{2\pi}}\right)^{n^2}
+e^{-2n^2}.
+\]
+Then for every deterministic \(g\in\mathbb R\) and every width \(d\),
+\[
+\boxed{
+\Pr\left(|G_{00}-g|\ge\frac{a^2}{64}\right)\ge p_*.
+}
+\tag{40}
+\]
+
+**Proof.** Consider max-entry boxes of radius \(h\) around \(0\) and \(aT\). The RMS map \(M\mapsto|M^\top H|_d\) is 1-Lipschitz in Frobenius norm. Equation (25) therefore bounds its variation inside either box by
+\[
+C_Snh=a/16.
+\]
+
+Condition on \(\varepsilon\) gives \(\kappa\ge1/2\). Also \(\tanh a\ge a/2\) for \(0\le a\le1\): use \(\tanh a\le a\), then integrate
+\((\tanh a)'=1-\tanh^2a\ge1-a^2\).
+Thus the RMS is at most \(a/16\) in the first box and at least \(3a/16\) in the second.
+
+Every coordinate in either box has magnitude at most \(2a\). The Gaussian density is consequently at least
+\[
+(a\sqrt{2\pi})^{-n^2}e^{-2n^2}.
+\]
+Multiplication by box volume \((2h)^{n^2}\) gives probability at least \(p_*\) for each box.
+
+The corresponding intervals for \(G_{00}\) are separated by \(a^2/32\). Any deterministic \(g\) is at distance at least \(a^2/64\) from one of them. ∎
+
+Thus an initialization law can determine a **distribution** of coefficients without producing deterministic coefficients as \(d\to\infty\).
+
+## 7.3 The precise sufficient width theorem
+
+## Theorem 15 — Gram convergence transfers to RMS **[proved]**
+
+Let \(G_d,G_\infty\succeq0\), and suppose
+\[
+\max_{i,j}|G_{ij,d}-G_{ij,\infty}|\le\eta.
+\]
+For \(0\le z\le Z\), write
+\[
+S_Z=\sum_{k=0}^{L}Z^k.
+\]
+Then, uniformly on this interval,
+\[
+\boxed{
+|Q_d(z)-Q_\infty(z)|\le\eta S_Z^2,
+}
+\tag{41}
+\]
+\[
+\boxed{
+|\sqrt{Q_d(z)}-\sqrt{Q_\infty(z)}|
+\le\sqrt\eta\,S_Z.
+}
+\tag{42}
+\]
+If \(Q_\infty(z)\ge\gamma^2>0\), then
+\[
+\boxed{
+\left|\frac{\sqrt{Q_d(z)}}{\sqrt{Q_\infty(z)}}-1\right|
+\le\frac{\eta S_Z^2}{\gamma^2}.
+}
+\tag{43}
+\]
+
+**Proof.** Expand the quadratic form and take absolute values. Then use
+\[
+|\sqrt a-\sqrt b|\le\sqrt{|a-b|}
+\]
+and
+\[
+|\sqrt a-\sqrt b|
+=\frac{|a-b|}{\sqrt a+\sqrt b}.
+\]
+∎
+
+For an explicit probabilistic threshold, suppose a latent variable \(\Lambda\) exists such that
+\[
+\mathbb E[G_{ij,d}\mid\Lambda]=G_{ij,\infty}(\Lambda),
+\qquad
+\operatorname{Var}(G_{ij,d}\mid\Lambda)\le V/d.
+\tag{44}
+\]
+Let
+\[
+N_L=\frac{(L+1)(L+2)}2.
+\]
+Conditional Chebyshev, a union bound, and integration over \(\Lambda\) give
+\[
+\boxed{
+\Pr\!\left(\max_{i\le j}|G_{ij,d}-G_{ij,\infty}|>\eta\right)
+\le\frac{N_LV}{d\eta^2}.
+}
+\tag{45}
+\]
+Hence relative RMS error at most \(\tau\), with failure probability at most \(\rho\), is certified by
+\[
+\boxed{
+d\ge
+\left\lceil
+\frac{N_LV S_Z^4}{\rho\tau^2\gamma^4}
+\right\rceil.
+}
+\tag{46}
+\]
+
+These are explicit sufficient hypotheses, not properties supplied automatically by maximal-update exponents. Trained coordinates need not be independent, and finite-dimensional mixer randomness may remain in \(\Lambda\).
+
+For joint width/depth control, combine a depth-uniform truncation such as (37) with bounds like (44) for the retained coefficients, uniformly over depth. A further \(L\to\infty\) limit also needs convergence of those retained coefficients. The assumptions in the question do not imply either requirement.
+
+Tensor Programs can be used to establish an appropriate limiting joint law once the complete architecture and training process are specified. For adaptive optimizers, the relevant literature introduces the nonlinear-outer-product extension of Tensor Programs precisely to express optimizer updates; naming NETSOR\(^{\top}\) alone does not specify those dynamics. No Tensor Programs theorem is being assumed in the proofs above. [arxiv.org](https://arxiv.org/html/2308.01814v2?utm_source=chatgpt.com)
+
+---
+
+# 8. A smaller statistic for a genuine repeated feedback operator
+
+The path Gram statistic answers the general finite-depth question. There is also useful extra structure in the mixer feedback itself.
+
+## Lemma 16 — Feedback has a fixed-dimensional factorization **[proved]**
+
+At a fixed state define
+\[
+\mathcal U_X(Q)=Q^\top X,\qquad
+J_X=D\mathcal S(Z),\qquad
+\mathcal C_X=\alpha\Phi DR(x).
+\]
+Then
+\[
+B_X=\mathcal U_XJ_X\mathcal C_X.
+\]
+Put \(\mathcal R_X=\mathcal U_XJ_X\). For every \(k\ge1\),
+\[
+\boxed{
+B_X^k
+=
+\mathcal R_X
+(\mathcal C_X\mathcal R_X)^{k-1}
+\mathcal C_X.
+}
+\tag{47}
+\]
+
+**Proof.** Associativity and induction. ∎
+
+The repeated-pass matrix
+\[
+T_X=\mathcal C_X\mathcal R_X
+\]
+acts on \(\mathbb R^{n^2}\), independently of width.
+
+For a true implicit loop \(u=f+B_Xu\), if
+\[
+\|T_X\|\le\rho<1,
+\]
+then its Neumann expansion converges and
+\[
+\boxed{
+\left|\sum_{k=r+1}^{\infty}B_X^kf\right|_d
+\le
+\|\mathcal R_X\|\,\|\mathcal C_Xf\|
+\frac{\rho^r}{1-\rho}.
+}
+\tag{48}
+\]
+This follows immediately from (47) and the geometric series.
+
+For this fixed-operator problem, the entire RMS response is determined by the finite-dimensional data
+\[
+T_X,\quad
+\mathcal C_Xf,\quad
+\mathcal R_X^*\mathcal R_X,\quad
+\mathcal R_X^*f,\quad
+|f|_d^2.
+\tag{49}
+\]
+These determine every inner product between \(f,B_Xf,B_X^2f,\ldots\).
+
+This can yield a stronger certificate than bounding the full operator norm \(\|B_X\|\). But it requires measuring or deriving the projected feedback matrix; \(\alpha\) alone does not bound it.
+
+For the exact secant operator, a similar factorization has dimension at most \(2n^2\):
+\[
+B_\ell U
+=
+\left(\int_0^1DM_s[U]\,ds\right)^\top X_\ell^-
++
+\left(\int_0^1s\,DM_s[U]\,ds\right)^\top\Delta_\ell.
+\]
+Thus the finite-update analysis also retains a bounded-rank structure.
+
+---
+
+# 9. Dependence on training time and what the gate must measure
+
+## Proposition 17 — Current response statistics are not a closed training state **[proved]**
+
+Even the current Gram matrix generally does not determine its future.
+
+For example, let
+\[
+\dot V=HV,\qquad H=\operatorname{diag}(1,0).
+\]
+The states \(V=e_1\) and \(V=e_2\) have the same Gram scalar \(\|V\|^2=1\), but
+\[
+\frac{d}{dt}\|V\|^2=2\langle V,HV\rangle
+\]
+is respectively \(2\) and \(0\). ∎
+
+Consequently, predicting the time evolution of the path statistics requires additional alignment with the optimizer’s update directions, or a separately proved closed limiting state.
+
+The fully specified training state is always sufficient. If
+\[
+S_{t+1}=\mathcal T_t(S_t,\omega_t)
+\]
+contains model parameters, optimizer state, and the sampled training information, and the coefficient extractor is \(\mathcal H\), then
+\[
+h^{(t)}
+=
+\mathcal H\!\left(
+\mathcal T_{t-1}(\cdots\mathcal T_0(S_0,\omega_0)\cdots,\omega_{t-1})
+\right).
+\tag{50}
+\]
+This determines realized coefficients when the arguments are specified, and their pushforward distribution when their joint law is specified. Maximal-update exponents do not supply the omitted training information.
+
+### Measurement for a concrete gate
+
+At the training snapshot and input population to which the claim applies:
+
+1. **Fix the coefficient convention.** Use the tangent recurrence for infinitesimal sensitivity, or Lemma 1 for an actual finite optimizer step.
+2. **Compute the retained \(V_{\ell,k}\)** using (2), with Jacobian-vector products for tangent operators or certified secant operators for finite changes.
+3. **Compute their normalized inner products.** The resulting Gram matrix gives the exact retained RMS polynomial.
+4. **Certify the omitted tail** using (33), (34), or a stronger projected-feedback bound.
+5. **For width transfer, certify coefficient convergence and noncancellation.** Equations (41)–(46) state exactly what such a certificate must establish.
+6. **Recompute or bound drift after training changes the state.** The initial values alone do not provide later values.
+
+If
+\[
+Q_r(z)=\sum_{i,j=0}^{r}G_{ij}z^{i+j}
+\]
+and \(E_r(z)\) is a certified tail bound, the final gate receives the explicit interval
+\[
+\boxed{
+\bigl(\sqrt{Q_r(z)}-E_r(z)\bigr)_+
+\ \le\
+\operatorname{RMS}(\Delta_L(z))
+\ \le\
+\sqrt{Q_r(z)}+E_r(z),
+\qquad z=y^{\mu/p}.
+}
+\tag{51}
+\]
+
+Under positive alignment, this reduces to your desired finite sum of powers with \(w_k=|V_k|_d\). In general, the finite quadratic form is the exact replacement.
+
+**The missing information is therefore specific:** the directional response and correlation of the executed paths, together with the training process that changes them. The initialization gate value and width exponents do not determine that information. A gate can certify the result once those statistics and their bounds are supplied; when they are absent, it must report that the transfer claim is undecided.
