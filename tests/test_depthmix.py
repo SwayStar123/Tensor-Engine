@@ -168,34 +168,41 @@ def test_zero_query_reads_of_a_tied_stack_take_the_convex_bound():
 
 @pytest.mark.slow
 def test_measured_zero_query_reads_of_a_tied_stack_do_not_shrink():
-    """Executor at init (`attnres_graph`, depths 2 .. 32, seeds 3-5; both graphs run the untied parameterization):
-    log-log slope of RMS(read) / RMS(embedding) for the last block's first read and the final read. The engine reads
-    them L^0 tied, L^-1/2 untied; criterion: the midpoint -1/4 (chosen after exploring seeds 0-2). Measured
-    (read_attn0 / read_out): tied +0.17 / +0.15, untied -0.37 / -0.34; tied reads reach the entries' scale by L = 256."""
-    import numpy as np
-
+    """Executor at init (`attnres_graph`, depths 2 .. 32, one seed per seed set; both graphs run the untied
+    parameterization): log-log slope of RMS(read) / RMS(embedding) for the last block's first read and the final read,
+    at the exponent the engine derives for each graph at that parameterization (tied L^0, untied L^-1/2) and rejecting
+    the other graph's. Tied reads reach the entries' scale by L = 256."""
+    from tensor_engine.solve import evaluate
     from tensor_engine.torch_model import GraphModel, Shape
     from tensor_engine.validate import _inputs, _ratios
-    depths = (2, 4, 8, 16, 32)
+    from tests.slope_null import SETS, Mean, log_slope, misses
+    depths, names = (2, 4, 8, 16, 32), ("read_attn0", "read_out")
     d = derive_for(attnres_graph(), ADAM, init_independent_of=("depth",))
     rules_ = parameterize(d, ADAM)
-    for graph, tied in ((attnres_graph(), False), (_tied_attnres(), True)):
-        sizes = {name: [] for name in ("read_attn0", "read_out")}
-        for depth in depths:
-            acc = {name: [] for name in sizes}
-            for seed in (3, 4, 5):
+    graphs = {"untied": attnres_graph(), "tied": _tied_attnres()}
+    engine = {}
+    for label, graph in graphs.items():
+        forward = evaluate(graph, d.scales, Assumptions(), d.evaluated_factors).forward
+        engine.update({(label, name): float((forward[name] - forward["embed"]).get("depth")) for name in names})
+    measured = {}
+    for label, graph in graphs.items():
+        runs = []
+        for seed in range(SETS):
+            sizes = {name: [] for name in names}
+            for depth in depths:
                 torch.manual_seed(seed)
                 shape = Shape(dict(ATTNRES_BASE), _ratios("depth", depth / 2), {"stack": 2})
                 with torch.no_grad():
                     _, rec = GraphModel(graph, d, rules_, shape)(None, record=True, inputs=_inputs(graph, shape, 2, 8))
                 embed = rec["embed"][0].pow(2).mean().sqrt()
-                for name in acc:
-                    acc[name].append((rec[name][-1].pow(2).mean().sqrt() / embed).item())
-            for name in sizes:
-                sizes[name].append(np.mean(acc[name]))
-        for name, values in sizes.items():
-            slope = np.polyfit(np.log(depths), np.log(values), 1)[0]
-            assert slope > -0.25 if tied else slope < -0.25, (name, tied, slope)
+                for name in names:
+                    sizes[name].append((rec[name][-1].pow(2).mean().sqrt() / embed).item())
+            runs.append(sizes)
+        (other,) = set(graphs) - {label}
+        for name in names:
+            measured[label, name] = Mean.of([log_slope(depths, run[name]) for run in runs])
+            assert measured[label, name].rejects(engine[other, name], at=engine[label, name]), (label, name, measured)
+    assert not misses(measured, engine)
 
 
 def test_query_update_moves_the_weights_like_a_readout():

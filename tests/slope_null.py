@@ -7,7 +7,7 @@ import numpy as np
 from scipy import integrate, stats
 
 from tensor_engine.solve import evaluate
-from tensor_engine.validate import Check, module_conformance
+from tensor_engine.validate import SMALL_SIZES, Check, module_conformance, off
 
 SETS = 8        # independent seed sets per null: enough for every detector here to reach POWER (`Mean.rejects`)
 LEVEL = 0.997   # two-sided coverage of the null band
@@ -72,11 +72,6 @@ class Mean:
 
         return 1 - integrate.quad(inside, 0, math.inf)[0]
 
-    def check(self, quantity: str, name: str, engine: float) -> Check:
-        """As a `validate.Check` of ``engine``'s exponent: for `validate.gate` at a stated finite-size allowance, where
-        subleading terms bias a slope at small sizes beyond the seed-set band."""
-        return Check(quantity, name, engine, self.value, self.se, self.df + 1)
-
     def rejects(self, exponent: float, *, at: float) -> bool:
         """Outside ``exponent``'s band, from a test with at least POWER against a slope at ``at`` (the competing
         exponent): an underpowered detector fails loudly rather than pass or fail by chance."""
@@ -86,11 +81,18 @@ class Mean:
         return not self.within(exponent)
 
 
+def misses(measured: dict, engine: dict, allowance: float = SMALL_SIZES) -> list[str]:
+    """The slopes (`Mean`s by key) off the engine's exponent of the same key at a stated finite-size ``allowance``
+    (subleading terms bias a slope at small sizes beyond its seed-set band), or underpowered for it (`validate.off`)."""
+    return off([Check("slope", str(key), engine[key], m.value, m.se, m.df + 1) for key, m in measured.items()],
+               allowance)
+
+
 def predicted(derivation, scales: dict, axis: str = "width", **assumptions) -> dict:
     """{(quantity, tensor): exponent along ``axis``} of the derivation's graph with ``scales`` replacing some
     parameters' (sigma, mu) and ``assumptions`` some of its assumptions: what the engine predicts for a deliberately
     wrong rule or a competing reading (`solve.evaluate`)."""
-    a = replace(derivation.assumptions, propagation=None, grown_starts=None, **assumptions)
+    a = replace(derivation.assumptions, **{"propagation": None, "grown_starts": None, **assumptions})
     e = evaluate(derivation.graph, {**derivation.scales, **scales}, a, derivation.evaluated_factors)
     return {**{("forward", name): float(m.get(axis)) for name, m in e.forward.items() if m is not None},
             **{("delta", name): float(m.get(axis)) for name, m in e.delta.items() if m is not None}}
@@ -100,6 +102,11 @@ def shifted(derivation, name: str, lr) -> dict:
     """``name``'s scales with its lr exponent moved by ``lr`` (every step is linear in the lr: mu moves with it)."""
     s = derivation.scales[name]
     return {name: replace(s, mu=s.mu + lr, grown=s.mu + lr)}
+
+
+def alone(derivation, name: str) -> dict:
+    """Every parameter but ``name`` frozen with nothing grown: the scales of a first step of ``name`` by itself."""
+    return {other: replace(s, mu=None, grown=None) for other, s in derivation.scales.items() if other != name}
 
 
 def lowered(*modules: str, quantities=("forward", "grad", "delta")) -> set[tuple[str, str]]:

@@ -18,11 +18,11 @@ from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.torch_ops import dropout as dropout_op
-from tensor_engine.validate import SMALL_SIZES, measure_noise, measure_noise_layers, off
+from tensor_engine.validate import measure_noise, measure_noise_layers
 
 from tensor_engine.model_zoo.models import dropout_mlp, dropout_stack
 from tests.cached import copied
-from tests.slope_null import SETS, Mean
+from tests.slope_null import SETS, Mean, misses
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -160,12 +160,11 @@ def test_free_ratio_is_a_constant_rate(graph):
 
 
 # ----- numerical conformance --------------------------------------------------------------------------------------------
-GATED_SEEDS = 4     # seeds of a run gated by `validate.off`, which fails an underpowered check
+GATED_SEEDS = 4     # seeds of a run gated by `slope_null.misses`, which fails an underpowered check
 
 
 def fitted(xs, runs) -> Mean:
-    """The log-log slope of noise / signal vs ``xs`` over seed sets (runs: seed set -> [(noise, signal) per x]), gated
-    against the engine at the stated finite-size allowance (`validate.off`)."""
+    """The log-log slope of noise / signal vs ``xs`` over seed sets (runs: seed set -> [(noise, signal) per x])."""
     return Mean.of([slope(xs, [n / s for n, s in run]) for run in runs])
 
 
@@ -210,9 +209,10 @@ def test_mlp_width_noise_conformance(per):
             per_w["trained"].append(measure(model, probe, names, 4))
         for phase in runs:
             runs[phase].append(per_w[phase])
-    checks = [fitted(widths, [[(m[n][0], m[n][1]) for m in run] for run in runs[phase]]).check(phase, n, engine[phase][n])
-              for phase in runs for n in (at_init if phase == "init" else names)]
-    assert not off(checks, SMALL_SIZES), (per, off(checks, SMALL_SIZES))
+    keys = [(phase, n) for phase in runs for n in (at_init if phase == "init" else names)]
+    measured = {(phase, n): fitted(widths, [[(m[n][0], m[n][1]) for m in run] for run in runs[phase]])
+                for phase, n in keys}
+    assert not misses(measured, {(phase, n): engine[phase][n] for phase, n in keys}), per
 
 
 @pytest.mark.slow
@@ -236,8 +236,7 @@ def test_stack_depth_noise_conformance(alpha):
             per_l["trained"].append(measure(model, probe, ["res"], 4)["res"][2:])
         for phase in runs:
             runs[phase].append(per_l[phase])
-    checks = [fitted(depths, runs[phase]).check(phase, "res", expected) for phase in runs]
-    assert not off(checks, SMALL_SIZES), (alpha, off(checks, SMALL_SIZES))
+    assert not misses({phase: fitted(depths, runs[phase]) for phase in runs}, dict.fromkeys(runs, expected)), alpha
 
 
 def test_backward_includes_the_ratio_term_for_a_growing_ratio():
@@ -291,15 +290,14 @@ def test_sp_init_is_lazy_under_the_pure_order_and_learns_under_the_desiderata():
                                                               ("default", Assumptions()))}
     engine = {label: {n: float((d.delta[n] - d.forward[n]).get("width")) for n in names}
               for label, d in derivations.items()}
-    checks = []
+    measured = {}
     for label, d in derivations.items():
         runs = [[_relative_feature_change(d, seed, w) for w in widths] for seed in range(GATED_SEEDS)]
         (other,) = set(engine) - {label}
         for n in names:
-            mean = Mean.of([slope(widths, [r[n] for r in run]) for run in runs])
-            checks.append(mean.check(label, n, engine[label][n]))
-            assert mean.rejects(engine[other][n], at=engine[label][n]), (label, n, mean, engine)
-    assert not off(checks, SMALL_SIZES), off(checks, SMALL_SIZES)
+            measured[label, n] = Mean.of([slope(widths, [r[n] for r in run]) for run in runs])
+            assert measured[label, n].rejects(engine[other][n], at=engine[label][n]), (label, n, measured, engine)
+    assert not misses(measured, {(label, n): engine[label][n] for label in engine for n in names})
 
 
 # ----- the frontend traces dropout --------------------------------------------------------------------------------------
@@ -488,11 +486,12 @@ def test_attention_probability_noise_ratio_scales_as_the_inverse_square_root_of_
     1 / K terms). Sharp (O(1) keys carry the weight, no averaging): the engine's exponent is rejected."""
     from tensor_engine.model_zoo.models import dropout_attention
     engine = float(ratios(derive_for(dropout_attention(), ADAM), "seq")["attn"])
-    spread, spread_formula = (Mean.of(s) for s in zip(*(_probs_noise_slopes(0.5, seed) for seed in range(SETS))))
-    assert (spread - spread_formula).within(0) and not off([spread.check("noise ratio", "attn", engine)], SMALL_SIZES)
-    measured, formula = (Mean.of(s) for s in zip(*(_probs_noise_slopes(30.0, seed) for seed in range(SETS))))
-    assert (measured - formula).within(0), (measured, formula)
-    assert measured.rejects(engine, at=formula.value), (measured, engine, formula)
+    pairs = {scale: [_probs_noise_slopes(scale, seed) for seed in range(SETS)] for scale in (0.5, 30.0)}
+    for scale, slopes in pairs.items():
+        assert Mean.of([m - f for m, f in slopes]).within(0), (scale, slopes)
+    spread, (sharp, formula) = Mean.of([m for m, _ in pairs[0.5]]), (Mean.of(s) for s in zip(*pairs[30.0]))
+    assert not misses({"attn": spread}, {"attn": engine})
+    assert sharp.rejects(engine, at=formula.value), (sharp, engine, formula)
 
 
 def test_engine_derives_the_attention_probability_rule_from_the_primitive_rules():
@@ -527,8 +526,7 @@ def test_attention_probability_noise_conformance_along_the_sequence():
             run.append(measure_noise(model, {"tokens": tokens}, ["attn"], pairs=4)["attn"])
         runs.append(run)
     expected = float(d.noise["attn"].get("seq") - d.forward["attn"].get("seq"))
-    checks = [fitted(lengths, runs).check("noise ratio", "attn", expected)]
-    assert not off(checks, SMALL_SIZES), off(checks, SMALL_SIZES)
+    assert not misses({"attn": fitted(lengths, runs)}, {"attn": expected})
 
 
 @pytest.mark.parametrize("unit", [False, True])
