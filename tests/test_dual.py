@@ -346,7 +346,7 @@ def test_slow_muon_and_slow_dual_derive_from_their_executed_beta1():
     ran)."""
     scale = TrainingScale.weak_force()
     for transform in (param.values[0] for param in SLOW_MOMENTUM):
-        assert _filter_gain(transform_rule_data(transform), Mono.of(batch=1, tokens=-1))[1] is None
+        assert _filter_gain(transform_rule_data(transform), (Mono.of(batch=1, tokens=-1),) * 2)[1] is None
         rule = schedule(transform_rule_data(transform), scale)
         assert rule.lr == Mono.of(batch=1, tokens=-1) and rule.one_minus_beta1 == Mono.of(batch=1, tokens=-1)
         assert rule.weight_decay == Mono()

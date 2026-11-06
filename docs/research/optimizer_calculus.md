@@ -125,19 +125,20 @@ shrink like K^-1/2. Open (the K0 = 2048 run exceeded its time box). Fixed Lion a
 under an uncalibrated null (`results/fuzz/REPORT.md` A10, "Scope of the null"). Exact-polar Muon is not measured.
 
 **Shipped (task 79).** `sde.schedule` at the weak force (A = σ D^-1/2 with the per-step noise dominant): the law
-above for every class, v read exactly off the executed filter at the declared clocks (`_squared_weight_ratio`: each
-tap and tail coefficient's leading monomial in the gaps 1 − β_i, its integer orders read and checked at probes, then
-Σf and Σf² in closed form with Fraction arithmetic; non-monomial coefficients and possible cancellations refused). A
-nonlinear readout of a filter faster than the run, in every class (hybrid too), derives only under the certificate
-(degree 0, declared monotone, a unit ball's LMO, nonnegative taps as leading monomials, or on a fixed filter at the
-executed base betas, else a stated nonzero long-run covariance). Derived now: fixed Lion / sign / `Dual(sign / rows /
-columns)` (one ball, no max of uses) / exact-polar Muon / MARS-Lion, intermediate clocks. Refused: quintic NS (its
-refutation stated; the isotropic-law option is not built), hybrid NorMuon / AdaMuon (no monotone map declared),
-MARS-Lion on moving clocks (its second tap is a difference of monomials). The narrowing to the weak force: with A
-below σ D^-1/2 the drift vanishes and p16 (A) gives no class a nondegenerate scale, so the earlier noise-matched
-slow / hybrid rule (lr = h − u) stays as a convention and fixed memory stays refused; with the mean dominant (4.7)
-stands. Extending the joint law there would either change every golden slow line or derive fixed memory where no
-joint limit exists.
+above for every class. v is read off the executed filter at symbolic betas (`gap_orders`): every weight and tail
+coefficient is an exact rational function of the gaps 1 − β_i, whose order on the clocks is the least k·p over its
+monomials and whose leading sign is certified on (0, 1)^n (Bernstein) or read at the given base betas; Σf and Σf²
+sum the heads exactly and each tail over the run (min(K, 1/(1 − r)), claim `sde_filter_partial_sum`, so a clock
+slower than the run is truncated, not capped), refusing ties of mixed or open sign. `_filter_gain` reads the same sum.
+A nonlinear readout of a filter faster than the run, in every class (hybrid too), derives only under the certificate
+(degree 0, declared monotone, a unit ball's LMO, nonnegative weights at leading order, or on a fixed filter a stated
+nonzero long-run covariance). Derived now: fixed Lion / sign / `Dual(sign / rows / columns)` (one ball, no max of
+uses) / exact-polar Muon / MARS-Lion, intermediate clocks. Refused: quintic NS (its refutation stated; the
+isotropic-law option is not built), hybrid NorMuon / AdaMuon (no monotone map declared), MARS-Lion where its second
+weight (1 + g) β1 (1 − β2) − g (1 − β1) leads negative (a1 < a2) or with a sign set by the base betas (a1 = a2 < 1,
+unless they are given and make it positive). The narrowing to the weak force: with A below σ D^-1/2 the drift
+vanishes and p16 (A) gives no nondegenerate scale to any class, and with the mean dominant p15 (4.7) is the
+drift-only rule; neither is the joint law, so the earlier per-class rules stand there.
 
 **Recommended engine changes.**
 1. `sde.schedule` at noise-dominated scales (`TrainingScale._dominant`): one branch for every class with the formula

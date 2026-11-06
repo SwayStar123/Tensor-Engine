@@ -966,19 +966,25 @@ def test_a_constructed_filter_leaves_the_transform_registry_as_it_was():
 def test_shipped_momentum_forms_have_a_partial_sum_gain(form, lasting):
     # on the slow clock B/D the partial sum is min(k, 1/(1 - beta1)) = D/B, times c: Theta(1) or Theta(1 - beta1)
     filtered = _sgd_filtered(lambda beta: (form.filter(beta).taps[0], form.filter(beta).tails[0][0]))
-    assert _filter_gain(transform_rule_data(filtered), DRIFT) == ((-DRIFT) if lasting else Mono(), None)
+    assert _filter_gain(transform_rule_data(filtered), (DRIFT, DRIFT)) == ((-DRIFT) if lasting else Mono(), None)
 
 
-@pytest.mark.parametrize("coefficients", [
-    lambda beta: (1.0, (1 - beta) ** 2),        # a and c of different exponents
-    lambda beta: ((1 - beta) ** 2, (1 - beta) ** 2),   # a shared exponent other than 0 or 1
-    lambda beta: (-1.0, 1.0),                   # a negative tap
-    lambda beta: (0.0, 1.0),                    # no head tap
+@pytest.mark.parametrize("coefficients, gain", [
+    # h_0 = a, h_j = c beta^j on the clock B/D: the gain is the least of a's order and c's minus the run's K steps
+    (lambda beta: (1.0, (1 - beta) ** 2), Mono()),          # a = 1 leads c K = (B/D)^1
+    (lambda beta: ((1 - beta) ** 2, (1 - beta) ** 2), DRIFT),   # c K = B/D leads a = (B/D)^2
+    (lambda beta: (-1.0, 1.0), -DRIFT),                     # c K = D/B leads the negative tap
+    (lambda beta: (0.0, 1.0), -DRIFT),                      # no head tap
 ], ids=["mixed", "squared", "negative", "zero"])
-def test_filters_outside_the_partial_sum_claim_are_refused(coefficients):
-    gain, error = _filter_gain(transform_rule_data(_sgd_filtered(coefficients)), DRIFT)
-    assert gain is None and "coefficient" in error
-    assert isinstance(schedule(_sgd_filtered(coefficients), WEAK).lr, Undetermined)
+def test_a_filters_gain_is_read_from_its_exact_leading_parts(coefficients, gain):
+    assert _filter_gain(transform_rule_data(_sgd_filtered(coefficients)), (DRIFT, DRIFT)) == (gain, None)
+
+
+def test_a_gain_whose_leading_parts_may_cancel_is_refused():
+    # h_0 = -1 against c K = beta / (1 - beta) (1 - beta) = Theta(1): the sum -(1 - beta) cancels at leading order
+    gain, error = _filter_gain(transform_rule_data(_sgd_filtered(lambda beta: (-1.0, 1 - beta))), (DRIFT, DRIFT))
+    assert gain is None and "may cancel" in error
+    assert isinstance(schedule(_sgd_filtered(lambda beta: (-1.0, 1 - beta)), WEAK).lr, Undetermined)
 
 
 POINTS = ((16, 2048), (64, 2048), (16, 8192), (64, 32768))      # B, D: k = D/B from 32 to 512 steps
@@ -1096,28 +1102,42 @@ def _clocked(transform, first, second=None):
 QUARTERS = [Fraction(1, 4), Fraction(1, 2), Fraction(3, 4), Fraction(1), Fraction(2)]
 
 
-@pytest.mark.parametrize("a1, a2", [(a, a) for a in QUARTERS] + [(Fraction(1, 4), Fraction(1)),
-                                                                   (Fraction(1, 2), Fraction(1, 4))])
+def _lion_alpha(a1, a2):
+    """Lion's argument on clocks (B/D)^a1, (B/D)^a2 over K = D/B steps: sum f ~ (1 - b1) + (1 - b2) min(K, 1/(1 - b2))
+    and sum f^2 ~ (1 - b1)^2 + (1 - b2)^2 min(K, 1/(1 - b2)) (p15 (7.20) for a2 <= 1, unverified), so alpha =
+    min(2 a1, 2 a2 - min(a2, 1)) - 2 min(a1, a2 - min(a2, 1)), within [0, 1]."""
+    run = a2 - min(a2, 1)
+    return min(max(min(2 * a1, 2 * a2 - min(a2, 1)) - 2 * min(a1, run), 0), 1)
+
+
+@pytest.mark.parametrize("a1, a2", [(a, a) for a in QUARTERS] + [
+    (Fraction(1, 4), Fraction(1)), (Fraction(1, 2), Fraction(1, 4)), (Fraction(1, 12), Fraction(1, 12)),
+    # mixed with a clock slower than the run, whose tail the run truncates
+    (Fraction(1, 4), Fraction(5, 4)), (Fraction(1, 2), Fraction(5, 4)), (Fraction(1), Fraction(2)),
+    (Fraction(5, 4), Fraction(2))], ids=str)
 @pytest.mark.parametrize("transform, alpha", [
-    # an EMA and heavy ball: sum f^2 / (sum f)^2 = (1 - beta)/(1 + beta), alpha = a1
-    (Elementwise(), lambda a1, a2: a1),
-    (Identity(), lambda a1, a2: a1),
-    # Lion's argument b1 m + (1 - b1) g: (1 - b1)^2 + b1^2 (1 - b2)/(1 + b2), alpha = min(2 a1, a2) (p15 (7.20))
-    (Elementwise(damped=False), lambda a1, a2: min(2 * a1, a2)),
+    # an EMA and heavy ball: (1 - beta)^2 + (1 - beta)^2 min(K, 1/(1 - beta)) over (1 + ...)^2, alpha = min(a1, 1)
+    (Elementwise(), lambda a1, a2: min(a1, 1)),
+    (Identity(), lambda a1, a2: min(a1, 1)),
+    (Elementwise(damped=False), _lion_alpha),
 ], ids=["ema", "heavy_ball", "lion_argument"])
 def test_the_squared_weight_ratio_reads_each_filters_alpha(transform, alpha, a1, a2):
     """v = alpha B/D, capped at the run (B/D), from the executed filter's closed-form ratio (docstring per case); the
     taps' signs are read as leading monomials, with no base betas."""
     v, negative, error = _squared_weight_ratio(_clocked(transform, a1, a2), (DRIFT * a1, DRIFT * a2), None)
     assert error is None and negative is False
-    assert v == DRIFT * min(alpha(a1, a2), 1)
+    assert v == DRIFT * alpha(a1, a2)
 
 
 def test_a_fixed_clock_has_no_accumulated_covariance_and_reads_its_taps_at_the_executed_betas():
     for transform in (Elementwise(), Elementwise(damped=False), Orthogonal(), Identity()):
         data = _clocked(transform, 0)
         assert _squared_weight_ratio(data, (Mono(), Mono()), (0.9, 0.99)) == (Mono(), False, None)
-        assert _squared_weight_ratio(data, (Mono(), Mono()), None) == (Mono(), None, None)      # taps unchecked
+        assert _squared_weight_ratio(data, (Mono(), Mono()), None) == (Mono(), False, None)     # signed on (0, 1)
+    # MARS-Lion's second weight (1 + g) b1 (1 - b2) - g (1 - b1) is negative at (0.9, 0.99), positive at (0.95, 0.95)
+    mars = transform_rule_data(Corrected(Elementwise(damped=False)))
+    assert [_squared_weight_ratio(mars, (Mono(), Mono()), betas)[1] for betas in ((0.9, 0.99), (0.95, 0.95), None)] \
+        == [True, False, None]
 
 
 @pytest.mark.parametrize("a", [Fraction(1, 12), Fraction(5, 12), Fraction(7, 9)], ids=str)
@@ -1193,17 +1213,28 @@ def test_a_fixed_filter_states_a_nonzero_long_run_covariance_where_its_taps_are_
     assert min(mars.momentum_filter((0.9, 0.99)).taps) < 0
     fixed = schedule(mars, WEAK, betas=(0.9, 0.99))
     assert fixed.lr == JOINT_CLOCK_ALGEBRA.exponent(kappa=Mono(), unit=DRIFT)[0]
-    assert "a negative tap at the executed base betas (0.9, 0.99)" in _long_run(fixed)
-    assert "were not checked" in _long_run(schedule(LION.transform, WEAK))
-    assert "Mehler covariance sandwich" in {s.name for s in schedule(LION.transform, WEAK, betas=(0.9, 0.99)).assumes}
+    assert "a negative weight at the executed base betas (0.9, 0.99)" in _long_run(fixed)
+    assert "depends on base betas not given" in _long_run(schedule(mars, WEAK))
+    assert "Mehler covariance sandwich" in {s.name for s in schedule(LION.transform, WEAK).assumes}
 
 
-def test_a_coefficient_that_is_no_monomial_in_the_gaps_is_refused():
-    """MARS-Lion's second tap (1 + g) b1 (1 - b2) - g (1 - b1) is a difference of monomials of one order on slow or
-    intermediate clocks: its order (and sign) is not read exactly, so the filter's alpha is refused."""
-    slow = schedule(replace(Corrected(Elementwise(damped=False)), inner=Elementwise(damped=False, memory_class="slow")),
-                    WEAK)
-    assert isinstance(slow.lr, Undetermined) and "vanishes or changes sign near beta = 1" in slow.lr.reason
+@pytest.mark.parametrize("a1, a2, betas, outcome", [
+    (1, 1, None, DRIFT),                                   # the run's filter (v = B/D): no certificate needed
+    (1, Fraction(1, 2), None, DRIFT * Fraction(3, 4)),     # h_1 led by +(1 + g) (1 - b2): weights nonnegative
+    (Fraction(1, 4), Fraction(1, 2), None, "a negative weight"),     # h_1 led by -g (1 - b1)
+    (Fraction(1, 2), Fraction(1, 2), None, "depends on base betas"),  # one order: the sign is the constants'
+    (Fraction(1, 2), Fraction(1, 2), (0.95, 0.95), DRIFT * Fraction(3, 4)),   # and positive at these
+], ids=["slow", "fast_first", "negative", "open", "open_at_betas"])
+def test_mars_lions_second_weight_is_read_per_clock(a1, a2, betas, outcome):
+    """MARS-Lion's corrected argument, h_1 = (1 + g) b1 (1 - b2) - g (1 - b1): lr = (B/D)^((1 + alpha)/2) where its
+    weights are nonnegative at leading order, refused where one is negative or its sign needs base betas."""
+    slow = replace(Corrected(Elementwise(damped=False)), inner=Elementwise(damped=False, memory_class="slow"))
+    clocks = MemoryClocks(DRIFT * a1, DRIFT * a2)
+    rule = schedule(transform_rule_data(slow, memory_clocks=clocks), WEAK, betas=betas)
+    if isinstance(outcome, Mono):
+        assert rule.lr == outcome
+    else:
+        assert isinstance(rule.lr, Undetermined) and outcome in rule.lr.reason
 
 
 def test_a_negative_tap_between_fixed_and_the_run_is_refused():
@@ -1216,7 +1247,7 @@ def test_a_negative_tap_between_fixed_and_the_run_is_refused():
                 gap = 1 - betas[0]
                 return Filter((gap, -2 * gap), ((gap, betas[0]),))
     rule = schedule(_clocked(Dipped(damped=False), Fraction(1, 2)), WEAK)
-    assert isinstance(rule.lr, Undetermined) and "negative tap as the leading monomials" in rule.lr.reason
+    assert isinstance(rule.lr, Undetermined) and "a negative weight" in rule.lr.reason
     assert rule.response_source == "underived"
 
 

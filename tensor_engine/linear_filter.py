@@ -14,24 +14,32 @@ from __future__ import annotations
 
 import itertools
 import math
+import numbers
 from dataclasses import dataclass
 
 import numpy as np
 
 
+def _value(x):
+    """A real coefficient as a float; a symbolic one (`gap_orders.Gaps`, exact betas) as it is."""
+    return float(x) if isinstance(x, numbers.Real) else x
+
+
 @dataclass(frozen=True)
 class Filter:
-    """h_k as above; ``tails`` are (c_i, r_i) pairs with |r_i| < 1 (a tail with c = 0 or r = 0 is dropped)."""
+    """h_k as above; ``tails`` are (c_i, r_i) pairs with |r_i| < 1 (a tail with c = 0 or r = 0 is dropped). The
+    coefficients are floats, or exact functions of symbolic betas (`gap_orders`), on which only its construction
+    (sums, scaling, `convolved`) runs."""
     taps: tuple[float, ...]
     tails: tuple[tuple[float, float], ...] = ()
 
     def __post_init__(self):
         if not self.taps:
             raise ValueError("a filter has at least its leading tap h_0")
-        tails = tuple((float(c), float(r)) for c, r in self.tails if c != 0 and r != 0)
-        if any(abs(r) >= 1 for _, r in tails):
+        tails = tuple((_value(c), _value(r)) for c, r in self.tails if c != 0 and r != 0)
+        if any(isinstance(r, float) and abs(r) >= 1 for _, r in tails):
             raise ValueError(f"filter {self}: a geometric tail with |r| >= 1 is not summable")
-        taps = tuple(float(x) for x in self.taps)
+        taps = tuple(_value(x) for x in self.taps)
         while len(taps) > 1 and taps[-1] == 0:
             taps = taps[:-1]
         object.__setattr__(self, "taps", taps)
