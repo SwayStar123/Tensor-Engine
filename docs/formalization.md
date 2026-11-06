@@ -439,8 +439,11 @@ three. By area:
   derivative and Lipschitz bound. Column-substochastic transport (max over streams forward, sum over streams
   backward, products); the streams' deviation from copies contracts by
   1 - n delta - eta_lo with forcing (eta_hi - eta_lo) |mean| (`hyper_stream_deviation`); a change splits into its
-  action on the deviation and its column sums times the mean (`fixed_sum_annihilation`). The full logit-Jacobian
-  remains open; its fixed-iteration bound is the rule's stated hypothesis.
+  action on the deviation and its column sums times the mean (`fixed_sum_annihilation`). Spectral view
+  (`spectral_view.md` §1, 2026-11-06): S1 cross-ratio invariance of `Ops.sinkhorn`, the ε step's log-derivative and
+  its weighted-L2 nonexpansiveness (S2′(a)), S2's one-round oscillation recursion with its floors on the executed
+  ε = 0 states and the uniform-in-K invariant. The full logit-Jacobian remains open (S2 composed over rounds, S3, (H_osc));
+  its fixed-iteration bound is the rule's stated hypothesis.
 - **Recurrence:** the scan's exact unrolling; the erasure's contraction (0 <= e beta, e beta |k|^2 <= 2); the state
   bound; the readout's moment; the VJPs in q, v, k, beta, decay; short-conv window moments; the bounded-decay gate.
   Lean covers the uncapped real core; Python tests cover the executed cap.

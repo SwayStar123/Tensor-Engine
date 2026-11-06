@@ -410,10 +410,13 @@ CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, 
           HYPER_DEPTH_SUM_COHERENT)
 
 # further Lean theorems whose axioms the tests check
+# spectral_view.md §1 (S1, S2, S2′(a)); not read by a rule
 EXTRA_THEOREMS: tuple[str, ...] = (
     "sinkhorn_cross_ratio_invariant",
     "sinkhorn_eps_step_hasDerivAt",
     "sinkhorn_round_osc",
+    "sinkhorn_round_osc_executed",
+    "sinkhorn_round_osc_invariant",
     "sinkhorn_step_weighted_contraction",
 )
 
