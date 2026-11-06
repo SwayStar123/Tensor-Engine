@@ -29,24 +29,25 @@ derived leaves it undetermined; SP's rows resting on violated requirements are r
 the row mixes powers of the claim with weights not derived (findings 2026-11-06), so the pilot supports no count; (ii)
 module conformance, 273 checks (P0.10.2; task 38, `docs/cloud_leads/38.md`).
 
-## Decided: fit the weighted mix of path terms
-Decided (user, 2026-11-06): fit the weighted mix of path terms directly (the derived law with several terms, as the low
-side already fits the derived law), for every tied row, not only cycles: a finite tie of a claim-free part with a
-claim-reading one is the same mix, so `Reach.law`'s single power is exact only for a row that is a pure power of the
-claim. A dedicated follow-up task, general across rows; the extra widths (to 2048) registered in PROTOCOL before any
-stage. It needs each path's coefficient kμ: the hops (`solve._hop_rates`) give μ, at ≈ 9 s of a DeepSeek arm's 61 s
-probe (8 crossovers × 32 hops, measured 2026-11-06).
+## Mix law (task 78, done)
+Tied and gain-1-cycle rows are fitted as RMS² in the dropped-term ratio u to the highest order the widths identify,
+at least the second (third at 128–2048; PROTOCOL change log 2026-11-06, mix law; findings 2026-11-06). Open:
+- detection of slow decay rests on the lack-of-fit F alone, which the power rule does not power (llama's real arm with
+  lr ∝ width^−0.3 fires at 30 seeds, the rule gives 4): power the F against a stated slowest decay, or accept it;
+- calibration holds to slopes ≈ −0.13 (equal ties) / −0.31 (decaying cycles); a steeper mixed row can false-fail;
+- the cumulative feedback gain λ (P18 Theorem 11, bounds the cycle's truncation) could be measured on CPU as a labelled
+  gate statistic, never an engine input.
 
 ## Probe cost
 (PROTOCOL change log 2026-11-05.) DeepSeek's derivations and probes take ≈ 55 min per coord run on 4 CPUs, ≈ 51 of
 them SP's unsettled derivation; open: reuse a probe's unaffected upstream values (≈ 34%), cut a diverging raised sweep
 early, and stop an unsettled derivation sooner.
 
-## Module conformance in 1a.1
-Moves to the calibrated gate (`validate.off`, allowance 0.4) with its seed count from the registered power rule at the
-0.05 rate, as the low side's (decided by the user 2026-11-06; a follow-up task after train 11). Until then it keeps
-|error| ≤ 0.4 at 3 seeds on the mean per-seed slope.
+## Module conformance in 1a.1 (task 78, done)
+`validate.gate` at 0.4 with a χ²-powered count from the pilot, one 0.05 family with the low side (PROTOCOL change log
+2026-11-06, conformance). Llama: 15 seeds on CPU (204 checks). Open: DeepSeek's count (its CPU conformance does not fit
+15 GB); the count is per check, not joint.
 
 ## Also open
-The joint law omits the cross terms of crossovers acting multiplicatively (stated, `coord.low_side`); gradient rules'
+An unmixed row's joint law omits the cross terms of crossovers acting multiplicatively (stated, unsigned bias); gradient rules'
 claim readings are not recorded as crossovers; `BaseCount` matches a claim argument by name and exponent.
