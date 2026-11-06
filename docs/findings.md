@@ -485,7 +485,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [A wrong rule of a primitive's own fails its case except in six directions, one of which hints at an engine error](findings_log.md#2026-11-06--a-wrong-rule-of-a-primitives-own-fails-its-case-except-in-six-directions-one-of-which-hints-at-an-engine-error)
+- [A wrong rule of a primitive's own fails its case except in seven directions, one of which hints at an engine error](findings_log.md#2026-11-06--a-wrong-rule-of-a-primitives-own-fails-its-case-except-in-seven-directions-one-of-which-hints-at-an-engine-error)
 - [Attention-mask nulls: 213 of 240 powered, 17 unresolved and stated by their rules, none contradicted](findings_log.md#2026-11-06--attention-mask-nulls-213-of-240-powered-17-unresolved-and-stated-by-their-rules-none-contradicted)
 - [The release "write" role was gauge-dependent: under unit scaling the lr-sign rule called residual writes "hidden"](findings_log.md#2026-11-06--the-release-write-role-was-gauge-dependent-under-unit-scaling-the-lr-sign-rule-called-residual-writes-hidden)
 - [Measured slopes sit off their exponents at small sizes beyond the seed-set band](findings_log.md#2026-11-06--measured-slopes-sit-off-their-exponents-at-small-sizes-beyond-the-seed-set-band)
