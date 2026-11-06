@@ -39,6 +39,11 @@
   extents or input values, a segment sum into zeros wider than its source, a runtime pad
   of an axis without a runtime extent, one coordinate of a width-scaling axis (`x[..., k]`, now Ellipsis-expanded, or
   `unbind`); crops are checked per build and at runtime (crossed bounds); one guarded parameter-row lookup.
+- **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
+  or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails
+  (`tests/test_generality_audit_*.py`) for every reproducible rank 1–2 item.
+  Decided (S-5): in the unit gauge every stored tensor is Θ(1) at all times; a weight with no init scale takes its
+  multiplier from its trained scale (audit group 9 implements it).
 - **DeepSeek's stream rows diagnosed (task 75, 2026-11-06).** A raised crossover probe lifting a gain-1 cycle is
   hopped from the derived fixed point and records its growth per hop (`crossover.CYCLE_RATE`, a labelled convention);
   the row's law is a mixture of powers with weights not derived, so gate 1a.1 reads it undetermined. Copy deviations
