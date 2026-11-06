@@ -439,12 +439,12 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     step-0 gradient rows are judged against it, every other row against ``derivation``. ``robust``: the full-count
     replica seeds of the particle-noise test (`particle_noise`, on the rows larger than the engine's order), 0 for
     none. A derivation in another rank regime than the limit's (`rank_regime_mismatches`) is NotImplementedError."""
+    if isinstance(robust, bool) or not isinstance(robust, int) or robust < 0 or robust == 1:
+        raise ValueError(f"robust={robust!r}: a count of replica seeds, 0 (no particle-noise test) or at least 2")
     mismatched = rank_regime_mismatches(derivation, ratios)
     if mismatched:
         raise NotImplementedError("rank regime mismatch: " + "; ".join(f"{name}: {why}"
                                                                       for name, why in mismatched.items()))
-    if isinstance(robust, bool) or not isinstance(robust, int) or robust < 0 or robust == 1:
-        raise ValueError(f"robust={robust!r}: a count of replica seeds, 0 (no particle-noise test) or at least 2")
     limit = (graph, derivation, rules, optimizer, base, base_depth, ratios)
     data = {"tokens": tokens, "targets": targets, "steps": steps, "inputs": inputs, "noise": noise}
     model, trace, rows = limit_rows(*limit, **data, **limit_kwargs)
