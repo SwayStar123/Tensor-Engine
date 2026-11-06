@@ -174,6 +174,12 @@ def invariances(graph: Graph, copies: dict[str, frozenset[str]] | None = None
     return kinds_of, null, frozenset(null_uses)
 
 
+def loss_ignored(graph: Graph) -> frozenset[str]:
+    """Tensors the loss is invariant to whatever their values (`invariances`: `ANY`): their gradient is identically
+    zero, by a cancellation (`cancelled`)."""
+    return frozenset(t for t, kinds in invariances(graph)[0].items() if ANY in kinds)
+
+
 def first_block_null(graph: Graph) -> frozenset[str]:
     """Parameters whose gradient is identically zero in the first block of their stream (and not in every block) by copy
     symmetry: the stream starts as identical copies, a normalising consumer ignores a weighted read's scalar, so the
@@ -188,15 +194,18 @@ def cancelled(graph: Graph) -> frozenset[str]:
     return invariant_params(graph, _copies(graph))
 
 
-def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
-                    null: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
+def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool], null: frozenset[str] = frozenset(),
+                    ignored: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
     """Parameters whose loss gradient is not identically zero (a shared parameter: any use; not a ``null`` one, whose
-    gradient is zero by invariance), and the zero flags of every tensor's loss gradient."""
+    gradient is zero by invariance), and the zero flags of every tensor's loss gradient (an ``ignored`` tensor's, one
+    the loss is invariant to, is zero)."""
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
         gzero[t.name] = False
     live = set()
     for op in reversed(graph.ops):
+        if op.output.name in ignored:
+            gzero[op.output.name] = True
         if gzero[op.output.name]:
             continue
         flags, param_zero = of(op).backward_zero(op, [z[t.name] for t in op.inputs],
@@ -270,7 +279,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
-    null = invariant_params(graph)
+    null, ignored = invariant_params(graph), loss_ignored(graph)
     states = []                                     # (param zero flags, tensor zero flags) at theta_j
     j = 0
     while True:
@@ -278,7 +287,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
         z = _zeros(graph, pzero)
         states.append((pzero, z))
         new = False
-        live, gzero = _live_gradients(graph, z, pzero, null)
+        live, gzero = _live_gradients(graph, z, pzero, null, ignored)
         for t, is_zero in gzero.items():
             if not is_zero and grad[t] is None:
                 grad[t] = j + 1
@@ -308,7 +317,8 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
         for t, flag in flags.items():
             if flag and change[t] is None:
                 change[t] = k
-    used, _ = _live_gradients(graph, {t: False for t in graph.tensors}, {p: False for p in graph.params}, null)
+    used, _ = _live_gradients(graph, {t: False for t in graph.tensors}, {p: False for p in graph.params}, null,
+                              ignored)
     init_zero = states[0][1]
     eps_dominated = [op.output.name for op in graph.ops
                      if of(op).eps_dominated(op, [init_zero[t.name] for t in op.inputs])]

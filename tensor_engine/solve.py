@@ -4849,12 +4849,15 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
       (the largest over its stream ops; iterated to a fixed point, like the stream's change in `_propagate`): what
       the representative block's consumers send to the stream reaches the stream's later ops too (e.g. a stream
       update passing the stream's gradient on to the tensor it writes)."""
+    from .onset import loss_ignored           # cycle: onset imports solve
     repeated = _repeated_reads(graph, ctx.assumptions)
     stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
     streams: dict = {}               # stream -> gradient; (stream, axis) -> centered part
     growth = None
+    ignored = loss_ignored(graph)
     for _ in range(MAX_STREAM_ITERATIONS):
-        grad, centered = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, seeds, symmetry)
+        grad, centered = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, ignored, seeds,
+                                         symmetry)
         updated: dict = {}
         for op, stream in stream_of.items():
             values = [(stream, grad[op.output])] + [((stream, a), v) for (t, a), v in centered.items() if t is op.output]
@@ -4879,8 +4882,9 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
 
 
 def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: dict, streams: dict,
-                    seeds: dict[Tensor, list[Mono]] | None = None, symmetry=None):
-    """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep."""
+                    ignored: frozenset[str], seeds: dict[Tensor, list[Mono]] | None = None, symmetry=None):
+    """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep; the
+    tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
     parts: dict[tuple, list[Mono]] = {}           # (tensor, axis) -> centered contributions
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
@@ -4893,6 +4897,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     grad: dict[Tensor, Mono | None] = {}
     centered: dict[tuple, Mono | None] = {}
     for op in reversed(graph.ops):
+        if op.output.name in ignored:
+            grad[op.output] = None
+            centered.update({(op.output, a): None for a in axes(op.output)})
+            continue
         typical = streams.get(stream_of[op]) if op in stream_of else None
         g = mono_max(contributions[op.output] + ([typical] if typical is not None else []))
         grad[op.output] = g

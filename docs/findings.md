@@ -169,6 +169,7 @@ The 2026-10-05 frontier-replica table is stale. The trace fix of 2026-10-08 and 
 rows: a fixed norm ε the limit resolves and the engine assumed away (now reported per op), plus 14 first-step Adam-ε
 rows ([log](findings_log.md#2026-10-14--k3s-step-0-tp-rows-are-a-fixed-norm-eps-the-limits-eps-handling-hinges-on-a-tolerance)).
 A feature reduction is LLN or CLT per summed dim (TP fixed); the engine's single coherence flag reads a copied centred sum as LLN over all its dims (n^0 vs n^-1/2, an upper bound) and an exactly centred one as CLT ([log](findings_log.md#2026-11-06--a-feature-reductions-coherence-is-per-summed-dim-the-engine-reads-it-for-all-of-them)).
+Normalised top-1 routing (k fixed at 1) gives the router an exactly zero gradient for any expert count: the engine now derives no rule for it; the zoo's `topk_moe` had this dead router and now uses unnormalised gates ([log](findings_log.md#2026-11-06--normalised-top-1-routing-gives-the-router-no-gradient-the-zoos-top-k-moe-had-a-dead-router)).
 Onset over-predicts layer 0's step-1 attention-score change (r^0 vs TP n^-1/2) but not layer 1's; no derived condition isolates it, so the aligned upper reading stays ([log](findings_log.md#2026-11-06--onsets-step-1-attention-score-change-a-layer-0-deficit-no-derived-condition-isolates)).
 Replica runs report `Trace.fill`, but no bound yet connects it to verdict error
 ([log](findings_log.md#2026-10-22--norm-epsilon-is-exact-frontier-fill-remains-diagnostic)).

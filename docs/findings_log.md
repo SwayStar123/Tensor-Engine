@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-06 — Normalised top-1 routing gives the router no gradient; the zoo's top-k MoE had a dead router
+
+TP sweep F9: `topk_moe` (sigmoid gates renormalised over k = 1 selected expert) read its router's gradient exactly zero
+while the engine derived an lr (45 rows). The weight s_e / s_e is the constant 1, so the scores' gradient cancels for
+any N (in floats a rounding residue, `exact cancellation`); k = N > 1 normalised is live (only the scores' scale is
+invisible). `Route.invariance` now gives the scores `ALL` when k is fixed at base 1 (`route.constant_weight`), and a
+tensor the loss ignores carries no gradient in onset and in the derivation (`onset.loss_ignored`): the router gets no
+rule ("does not affect the loss", as behind a stop-gradient) and the executors refuse it. The zoo model now weights
+by the gates themselves (MSSP's, `docs/papers/moe_mss.md`; μP-MoE's top-k of a softmax is unnormalised too); its router
+rules, hence the paper comparisons, are unchanged. Left on it: step-1 `delta gate/scores` r^0 vs TP n^-1/2 (the
+transient orders read the steady propagation share), and a no-gradient parameter keeps an LP update variable.
+
 ## 2026-11-06 — A feature reduction's coherence is per summed dim; the engine reads it for all of them
 
 Fuzz V3: the TP limit of `feature_reduce` mapped the particles (no count factor, a centred sum's Monte Carlo residue

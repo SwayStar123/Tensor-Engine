@@ -273,6 +273,8 @@ class LimitModel:
         geometry = param_geometry(graph)
         self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)
         for name, p in graph.params.items():
+            if name not in rules:       # as the executor (`GraphModel`): a parameter the derivation gave no rule
+                raise ValueError(f"missing rule for parameter {name!r}")
             r = rules[name]
             if not p.trainable:             # frozen: kept at its init, never stepped (`step`)
                 self.hyper[name] = Hyper(None, None, None, to_scalar(r.multiplier, self.ratios), betas)
