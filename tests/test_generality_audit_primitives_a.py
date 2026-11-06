@@ -130,8 +130,9 @@ def _gram_roundtrip(trained_input: bool) -> Graph:
 
 
 @pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="GA2-A2-3 (rank 1): W^T (W c) on a trained c is read at CLT size, so SGD sizes W by an n^1/2 too-large gradient")
+                   reason="GA2-A2-3 (rank 1): a trained c moves W's SGD lr / wd in W^T (W c) to n^-1/2, n^1/2; cause open")
 def test_gram_roundtrip_on_a_trained_input_keeps_ws_rule():
-    """E W^T W = n sigma^2 I whatever produced c, so a trained c changes no rule of W (control: c a graph input)."""
+    """E W^T W = n sigma^2 I whatever produced c, so a trained c changes no rule of W (control: c a graph input).
+    Both state `vanishing Z-dot`; the cause is open (detail: docs/research/generality_audit_detail.md)."""
     control, trained = (parameterize(derive_for(_gram_roundtrip(t), SGD), SGD)["W"] for t in (False, True))
     assert (trained.lr, trained.weight_decay) == (control.lr, control.weight_decay)
