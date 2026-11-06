@@ -441,8 +441,8 @@ three. By area:
   1 - n delta - eta_lo with forcing (eta_hi - eta_lo) |mean| (`hyper_stream_deviation`); a change splits into its
   action on the deviation and its column sums times the mean (`fixed_sum_annihilation`). Spectral view
   (`spectral_view.md` §1, 2026-11-06): S1 cross-ratio invariance of `Ops.sinkhorn`, the ε step's log-derivative and
-  its weighted-L2 nonexpansiveness (S2′(a)), S2's one-round oscillation recursion with its floors on the executed
-  ε = 0 states and its round-to-round invariant. The full logit-Jacobian remains open (S2 composed over rounds, S3, (H_osc));
+  its weighted-L2 nonexpansiveness (S2′(a)), S2's one-round oscillation recursion, its round-to-round invariant and
+  its kernel floors on the executed ε = 0 states. The full logit-Jacobian remains open (S2 composed over rounds, S3, (H_osc));
   its fixed-iteration bound is the rule's stated hypothesis.
 - **Recurrence:** the scan's exact unrolling; the erasure's contraction (0 <= e beta, e beta |k|^2 <= 2); the state
   bound; the readout's moment; the VJPs in q, v, k, beta, decay; short-conv window moments; the bounded-decay gate.
