@@ -12,8 +12,8 @@ import tensor_engine
 from tensor_engine import ADAM, DUAL, LARS, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Propagation, Stated
-from tensor_engine.claims.core import (_TERMS_USED, _USED, claim_reads, claim_terms_used, claims_used, log_claim_reads,
-                                       read_under, regimes_read)
+from tensor_engine.claims.core import (_TERMS_USED, _USED, Claim, claim_reads, claim_terms_used, claims_used,
+                                       log_claim_reads, read_under, regimes_read, shifted)
 from tensor_engine.claims.linear import LINEAR_INIT_FORWARD
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Envelope, Mono, ONE
@@ -113,6 +113,23 @@ def test_a_rule_that_raises_leaves_no_claim_log_set(monkeypatch):
     with pytest.raises(DerivationError, match="a rule that fails"):
         derive_for(free_multiplier_case()[0], ADAM)
     assert _USED.get() is None and _TERMS_USED.get() is None
+
+
+def test_a_rule_patched_between_two_calls_reaches_the_second(monkeypatch):
+    """No memo outlives the `derive` or `evaluate` call that opened it: a rule patched between two calls (a public
+    `evaluate` has no `provenance.memoized` state to key them apart) changes the second, which equals its unmemoised
+    result under the patch."""
+    graph = tied_depth_stack_case()[0]
+    derived = derive_for(graph, ADAM)
+    runs = [lambda: derive_for(graph, ADAM),
+            lambda: solve.evaluate(graph, derived.scales, derived.assumptions, derived.factors)]
+    before = [observed(run)[1] for run in runs]
+    linear = type(tensor_engine.primitives.PRIMITIVES["linear"])
+    forward = linear.forward
+    monkeypatch.setattr(linear, "forward", lambda self, op, xs, p, ctx: [t + L for t in forward(self, op, xs, p, ctx)])
+    patched = [observed(run)[1] for run in runs]
+    memo_off(monkeypatch)
+    assert all(map(str.__ne__, patched, before)) and patched == [observed(run)[1] for run in runs]
 
 
 @pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)
@@ -510,6 +527,39 @@ def test_forward_and_once_calls_inside_regimes_read_run_each_time():
         calls.clear()
         with rule_memo.scope():
             assert call() == call() and len(calls) == 1
+
+
+def test_calls_inside_a_shifted_block_are_neither_replayed_nor_recorded():
+    """A `shifted` block moves the claims' readings (`crossover.probe`): a forward rule, a delta rule or a `once` value
+    inside it runs each time, and what it read there is not replayed after the block."""
+    claim = Claim("shifted_reading_test", "", "", terms=((("x", F(1)),),), lean_identity="", counts=(),
+                  terms_kind="alternatives")
+    graph = Graph()
+    op = graph.scale(graph.input("x", graph.dim("d", width=1)), None, "s").producer
+    calls = []
+
+    def read():
+        calls.append(1)
+        return claim.exponent(x=MONO)
+
+    def delta(op, xs, change, live, frozen, ctx):
+        ctx.emitted = {c: [] for c in CHANGE_CHANNELS}
+        terms = read()
+        return {c: terms for c in CHANGE_CHANNELS}
+
+    def ctx():
+        return SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", channel=CHANGE_CHANNELS[0], emitted=None)
+    change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
+    runs = (lambda: rule_memo.forward_terms(lambda *args: read(), op, [ONE], None, ctx()),
+            lambda: rule_memo.delta_terms(delta, op, [ONE], change, None, None, ctx())[CHANGE_CHANNELS[0]],
+            lambda: rule_memo.once(("shifted",), None, read))
+    for run in runs:
+        calls.clear()
+        with rule_memo.scope():
+            assert run() == [MONO]
+            with shifted(lambda claim, inputs, terms: [term + L for term in terms]):
+                assert run() == run() == [MONO + L]
+            assert run() == [MONO] and len(calls) == 3
 
 
 def test_the_unattained_gradients_memo_hits_equal_fresh_and_a_changed_key_misses(monkeypatch):
