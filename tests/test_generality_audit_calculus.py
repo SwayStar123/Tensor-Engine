@@ -32,7 +32,7 @@ def _executed_state(optimizer, d, name):
     return state.get("inner", state)
 
 
-@pytest.mark.xfail(strict=True, reason="GA2-O-1a (rank 1, range report only): a step that executes a running second moment v is reported without "
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-O-1a (rank 1, range report only): a step that executes a running second moment v is reported without "
                                        "one on a fixed-radius manifold or under a weight-relative normalisation")
 @pytest.mark.parametrize("optimizer", [Sphere(ADAM, step="raw"), Sphere(ADAM), LAMB], ids=lambda o: o.name)
 def test_range_lists_the_executed_second_moment(optimizer):
@@ -43,7 +43,7 @@ def test_range_lists_the_executed_second_moment(optimizer):
     assert ("second moment", "W_h1") in {(t.kind.value, t.name) for t in rows}
 
 
-@pytest.mark.xfail(strict=True, reason="GA2-O-1b (rank 2): a raw sphere step is Adam's step, yet its schedule drops "
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-O-1b (rank 2): a raw sphere step is Adam's step, yet its schedule drops "
                                        "MOVING_BETA_STEP_BOUND")
 def test_raw_sphere_adam_schedule_states_the_moving_beta_bound():
     """A raw step is the transform's own (Manifold docstring), so it rests on what unconstrained Adam's schedule does."""
@@ -66,7 +66,8 @@ def test_hybrid_adam_on_a_raw_sphere_is_scheduled_like_hybrid_adam():
                                                                   plain.one_minus_beta2)
 
 
-@pytest.mark.xfail(strict=True, reason="GA2-O-2: rank='full' is asserted, not checked against the graph's declared "
+@pytest.mark.xfail(strict=True, raises=AssertionError,
+                   reason="GA2-O-2: rank='full' is asserted, not checked against the graph's declared "
                                        "base counts (8 uses per step < width 1024)")
 def test_full_rank_default_is_checked_against_declared_counts():
     """With base uses declared, R >= every fan is decidable: the engine refuses 'full' or derives the read rank's rule."""
@@ -76,12 +77,12 @@ def test_full_rank_default_is_checked_against_declared_counts():
     try:
         got = parameterize(derive_for(graph, SHAMPOO2), SHAMPOO2)["W_h1"]
     except (ValueError, DerivationError) as refusal:
-        assert "rank" in str(refusal), refusal
+        assert "rank 'full'" in str(refusal), refusal
         return
     assert (got.lr, got.eps) == (expected.lr, expected.eps)
 
 
-@pytest.mark.xfail(strict=True, reason="GA2-O-3: a slow-memory Orthogonal's lag response reads the fixed momentum "
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="GA2-O-3: a slow-memory Orthogonal's lag response reads the fixed momentum "
                                        "0.95, not the beta1 it executes")
 def test_slow_orthogonal_lag_response_is_not_the_fixed_momentum():
     """Only the crossover validity range (RankReading.bounds) reads this, no emitted coefficient.
