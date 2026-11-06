@@ -15,25 +15,20 @@ as for linear's `W_random @ dx`: now upper_only, and two shortconv change rows w
 
 ## 2026-11-06 — Executed softplus is not Lipschitz: a 2e-9 jump at torch's threshold; [dx] rests on no straddle
 
-`F.softplus` (threshold 20) returns x above 20 and log1p(e^x) at 20, a jump of τ = log(1 + e^-20) ≈ 2.06e-9
-(ulp at 20 is 3.6e-15); sqrt_softplus jumps by at most τ / (2√20) ≈ 2.3e-10. So neither executed op is Lipschitz:
-ACT_SOFTPLUS_LIPSCHITZ proves |f(a) − f(b)| ≤ c|a − b| + τ_f (c = 1, 1/2) and ms(Δ) ≤ 2c² ms(d) + 2τ_f², whose
-exponent is max(2δ, 0): an entry straddling 20 moves by ~τ for any d, and for an O(1) Gaussian input the straddle
-fraction ~|d| makes that ~N^δ ≫ N^{2δ} for δ < 0. The delta rule's [dx] is the floor-free ms(Δ) ≤ c² ms(d), proved
-under no straddle (x_i, x_i + d_i on one side of 20), which every softplus act op states
-(`activations.SOFTPLUS_NO_STRADDLE`). The backward maps (ATen's
-softplus_backward, now `Ops.softplusVjp` / `Ops.sqrtSoftplusVjp`) keep |vjp| ≤ |dy|, |dy| / 2 and are the
-derivative off x = 20. In float64 torch, softplus(−745) can underflow to 0 depending on the exp kernel, making
-sqrt_softplus' gradient inf there (the ℝ claims do not see it).
+`F.softplus` (threshold 20) returns x above 20 and log1p(e^x) at 20, a jump of τ = log(1 + e^-20) ≈ 2.06e-9;
+sqrt_softplus jumps by at most 2.3e-10. ACT_SOFTPLUS_LIPSCHITZ therefore proves |f(a) − f(b)| ≤ c|a − b| + τ_f, whose
+ms(Δ) exponent is max(2δ, 0): an entry straddling 20 moves by ~τ for any d. The delta rule's [dx] is the floor-free
+ms(Δ) ≤ c² ms(d) under no straddle, which every softplus act op states (`activations.SOFTPLUS_NO_STRADDLE`). The
+backward maps (`Ops.softplusVjp` / `sqrtSoftplusVjp`, ATen's formula) keep |vjp| ≤ |dy|, |dy| / 2. In float64 torch,
+softplus(−745) can underflow to 0, making sqrt_softplus' gradient inf there (the ℝ claims do not see it).
 
 ## 2026-11-06 — Attainment no longer borrows other roles' rows: relu6 / hardswish / hardsigmoid networks derive
 
 `attainment` used to fall back to every ATTAINS row of a claim term when none matched the row's role. With the
-fallback removed (GA2 L-2) and the new lower-moment claims (L-3): (a) a pre-norm transformer with relu6, hardswish or
-hardsigmoid used to raise `DerivationError: … has 0 matching positivity classifications` (no ATTAINS row for those
-activations) and now derives (exponents as for gelu); (b) gelu_tanh before a norm no longer states `attained divisors`:
-ACT_GELU_TANH_LOWER proves it (exponents unchanged); (c) in nondegeneracy reports, rows that were "attained" or
-"upper_only" only through a borrowed entry lost that status (now cited by dataflow: entry above), and a
+fallback removed (GA2 L-2) and the lower-moment claims (L-3): (a) pre-norm transformers with relu6, hardswish or
+hardsigmoid used to raise `DerivationError: … 0 matching positivity classifications` and now derive (exponents as for
+gelu); (b) gelu_tanh before a norm no longer states `attained divisors` (ACT_GELU_TANH_LOWER; exponents unchanged); (c)
+nondegeneracy rows that were "attained" / "upper_only" only through a borrowed entry lost that status, and a
 trained-scale row T[x] is a definition.
 
 ## 2026-11-06 — A gain-1 cycle leaves a row's law undetermined: DeepSeek's stream rows have no 1a.1 verdict

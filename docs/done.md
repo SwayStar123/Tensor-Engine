@@ -1,16 +1,16 @@
 # Done
-- **GA2 L-1b (2026-11-06).** Softplus' delta / backward claims state the executed ops: a Lipschitz bound plus the
-  threshold's 2e-9 jump (not 1-Lipschitz), new `Ops.softplusVjp` / `sqrtSoftplusVjp` (ATen's formula, differential
-  arms, Link8 `actVjp` arms); ACT_SOFTPLUS_FORWARD adds ms(φ(x)) ≤ K(1 + ms x), proved once and read by AbsInt.
-- **GA2 L-2 / L-3 / L-5 (2026-11-06).** Attainment rows no longer borrow other roles' entries (unmatched rows are
-  uncited and flagged; L-2b open); relu6, gelu_tanh, hardswish and sin forward cite new lower-moment claims, proved once
-  (`Proofs/ActLower/Moments`) and read by AbsInt's witnesses. Pre-norm relu6 / hardswish / hardsigmoid networks now
-  derive (they raised); gelu_tanh before a norm no longer states `attained divisors`.
+- **GA2 L-2b (2026-11-06).** Witness rows and the solver's forward classification cite ATTAINS keys by dataflow through
+  one symbolic attribution (`attainment.Symbolic`); uncited rows 3202 -> 0.
+- **GA2 L-1b (2026-11-06).** Softplus' delta / backward claims state the executed ops: Lipschitz bound plus the
+  threshold's 2e-9 jump, no-straddle hypothesis for [dx], `Ops.softplusVjp` / `sqrtSoftplusVjp`, Link8 forward / delta /
+  backward links; ms(softplus x) bound proved once, read by AbsInt.
+- **GA2 L-2 / L-3 / L-5 (2026-11-06).** Attainment rows no longer borrow other roles' entries; relu6, gelu_tanh,
+  hardswish and sin forward cite new lower-moment claims (`Proofs/ActLower/Moments`) read by AbsInt. Pre-norm relu6 /
+  hardswish / hardsigmoid networks now derive; gelu_tanh before a norm no longer states `attained divisors`.
 - **GA2 L-6 / L-7 / L-8 (2026-11-06).** One reader scan shared by the "Read by" lines and the formalization map; a
   resolver test for `used_by` references; stale sweep-cap and claim prose fixed.
 - **GA2 L-1 (2026-11-06).** Every claim the act rule reads states each routed activation's executed op (12 backward /
-  Lipschitz conjuncts, relu6 / hardswish forward, the capped `Ops.boundedDecay`, `Ops.softplus`); softplus' delta /
-  backward stay open (L-1b).
+  Lipschitz conjuncts, relu6 / hardswish forward, `Ops.boundedDecay`, `Ops.softplus`).
 - **Generality audit 2 (task 88, 2026-11-06).** Eight areas audited for what is hardcoded, narrower than its theory
   or resting on an avoidable assumption; ranked in `research/generality_audit.md`, with strict xfails
   (`tests/test_generality_audit_*.py`) for every reproducible rank 1–2 item.

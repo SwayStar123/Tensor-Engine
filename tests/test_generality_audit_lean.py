@@ -114,9 +114,10 @@ def test_link5_uniform_change_bound_covers_every_constant():
     assert max(value for _, value in ACT_LIPSCHITZ.constants) <= Fraction(int(num), int(den))
 
 
-@pytest.mark.parametrize("path, anchor", [("TensorEngine/Proofs/RuleCheck/LinkBundlesBasic.lean", "theorem actFn_zero "),
-                                          ("TensorEngine/Proofs/RuleCheck/LinkBundles.lean",
-                                           "theorem reluClaims_of_real ")])
+@pytest.mark.parametrize("path, anchor", [
+    ("TensorEngine/Proofs/RuleCheck/LinkBundlesBasic.lean", "theorem actFn_zero "),
+    ("TensorEngine/Proofs/RuleCheck/LinkBundles.lean", "theorem reluClaims_of_real "),
+])
 def test_relu_claims_links_are_the_lipschitz_activations_vanishing_at_zero(path, anchor):
     """`ReluClaims` (forward from ACT_LIPSCHITZ at the base point 0) is derived for exactly the activations routed to
     ACT_LIPSCHITZ with phi(0) = 0."""

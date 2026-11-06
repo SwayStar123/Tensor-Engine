@@ -718,7 +718,8 @@ theorem act_softplus_forward_identity_holds : act_softplus_forward_identity := b
     have h0 := (Ops.softplus_pos (x i)).le
     have h1 := exec_softplus_le (x i)
     nlinarith [sq_nonneg (Real.log 2 - |x i|), sq_abs (x i), abs_nonneg (x i)]
-  · refine (meanSquare_le_mul_add _ x (a := 1 / 2) (b := Real.log 2 + 1 / 2) (by positivity) fun i => ?_).trans_eq (by ring)
+  · refine (meanSquare_le_mul_add _ x (a := 1 / 2) (b := Real.log 2 + 1 / 2) (by positivity)
+      fun i => ?_).trans_eq (by ring)
     rw [Ops.sqrtSoftplus_real, Real.sq_sqrt (Ops.softplus_pos (x i)).le]
     nlinarith [exec_softplus_le (x i), sq_nonneg (|x i| - 1), sq_abs (x i)]
   intro n R x hn hx

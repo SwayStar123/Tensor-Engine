@@ -206,7 +206,8 @@ ACT_GELU_BACKWARD_LOWER = Claim(
 
 def _moment_lower(fn: str, executed: str, op: str, a: F, b: F, hi: F, derivation: str) -> Claim:
     """On z ~ N(0, v): l a v <= E[phi(z)^2] + l^2 b v^2 for every l in [0, 1], and E[phi(z)^2] <= hi v (AbsInt's
-    `quadMoments`). The reading's constant is max over l of (l a - l^2 b), at every scale when b = 0, else for v <= 1."""
+    `quadMoments`). The reading's constant is max over l of (l a - l^2 b), at every scale when b = 0, else for
+    v <= 1."""
     best = min(F(1), a / (2 * b)) if b else F(1)
     lower = best * a - best ** 2 * b
     if b:

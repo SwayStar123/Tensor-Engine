@@ -103,7 +103,8 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   gelu: bounds and brackets. `act_lipschitz` / `act_backward`: one constant and conjunct per activation the rule routes
   to them, over its executed op / VJP (identity, relu, relu6, hardsigmoid, hardswish, tanh, gelu, gelu_tanh, silu,
   sigmoid, sin, bounded_decay); `act_bounded_forward` also covers relu6 and hardswish (upper bound only; hardswish
-  two-sided for R ≤ 3); `bounded_decay_forward` the executed capped gate. Open: softplus' delta / backward (GA2-L-1b).
+  two-sided for R ≤ 3); `bounded_decay_forward` the executed capped gate.
+  `act_softplus_lipschitz`: the executed softplus under no threshold straddle.
   Exact gelu (round 3): x Φ(x) with Φ' = φ, VJP = Φ + xφ, −1/4 ≤ gelu' ≤ 5/4
   (`act_gelu_exact`); in `act_bounded_forward`, `act_lipschitz`, `act_backward(_adjoint)`, `act_kernel_pos`
 - [x] norm (RMSNorm): mean(out²) = g² · ms/(ms+ε) ≤ g² (uniform gain; `rms_norm_output`)

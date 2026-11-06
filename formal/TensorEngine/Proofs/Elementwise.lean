@@ -244,7 +244,8 @@ private lemma hardswish_hasDerivAt (dy x : ℝ) (h : x ≠ -3 ∧ x ≠ 3) :
       (by rw [ite_eq_right (not_le.2 h1), ite_eq_left h2]; ring)
     filter_upwards [Ioo_mem_nhds h1 h2] with y hy
     rw [hardswish_real, max_eq_left (by linarith [hy.1]), min_eq_left (by linarith [hy.2])]
-  · refine hasDerivAt_scaled (hasDerivAt_id' x) ?_ (by rw [ite_eq_right (by linarith), ite_eq_right (not_lt.2 h2.le)]; ring)
+  · refine hasDerivAt_scaled (hasDerivAt_id' x) ?_
+      (by rw [ite_eq_right (by linarith), ite_eq_right (not_lt.2 h2.le)]; ring)
     filter_upwards [eventually_gt_nhds h2] with y hy
     rw [hardswish_real, max_eq_left (by linarith), min_eq_right (by linarith)]
     ring

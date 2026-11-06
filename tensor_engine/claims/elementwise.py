@@ -170,8 +170,8 @@ ACT_BACKWARD_ADJOINT = Claim(
              "routed to act_backward, off their kinks)"),
     statement=("The executed backward maps of the activations act_backward bounds (identity's `id`, `Ops.tanhVjp`, "
                "`Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`, `Ops.reluVjp`, `Ops.sinVjp`, `Ops.geluTanhVjp`, "
-               "`Ops.relu6Vjp`, `Ops.hardswishVjp`, `Ops.hardSigmoidVjp`, `Ops.boundedDecayVjp`; what torch autograd of "
-               "`torch_ops.act` computes, checked by tests/test_lean_differential_elementwise.py) are the "
+               "`Ops.relu6Vjp`, `Ops.hardswishVjp`, `Ops.hardSigmoidVjp`, `Ops.boundedDecayVjp`; what torch autograd "
+               "of `torch_ops.act` computes, checked by tests/test_lean_differential_elementwise.py) are the "
                "vector-Jacobian products of the executed activations: for every direction v, the derivative at t = 0 "
                "of t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt). Off the kinks only, "
                "where torch's subgradient choice is not a derivative: relu needs x_i != 0, relu6 x_i not in {0, 6}, "
@@ -261,8 +261,8 @@ ACT_BACKWARD = Claim(
 
 ACT_GAUSSIAN_MOMENTS = Claim(
     name="act_gaussian_moments",
-    used_by=("tests/test_claims_elementwise.py (provable brackets for the quadrature constants of tanh / silu / sigmoid "
-             "/ gelu that constants.act_rms computes; the engine reads nothing from this claim)"),
+    used_by=("tests/test_claims_elementwise.py (provable brackets for the quadrature constants of tanh / silu / "
+             "sigmoid / gelu that constants.act_rms computes; the engine reads nothing from this claim)"),
     statement=("For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py) and the "
                "activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v "
                "(|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = "

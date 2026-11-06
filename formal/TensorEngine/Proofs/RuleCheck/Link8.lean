@@ -206,8 +206,8 @@ theorem act_vjp_le {f : String} {v : ℝ → ℝ → ℝ} (hf : actVjp f = some 
   · exact key (c := 1) (by norm_num) (by norm_num) (h13.trans_eq (by rw [one_pow, one_mul]))
   · exact key (by norm_num) (by norm_num) h14
 
-/-- An activation claims.ACT_BACKWARD or ACT_SOFTPLUS_BACKWARD covers (`actVjp op.fn = some v`): the input gradient is its executed backward
-    map at the input. -/
+/-- An activation claims.ACT_BACKWARD or ACT_SOFTPLUS_BACKWARD covers (`actVjp op.fn = some v`): the input
+    gradient is its executed backward map at the input. -/
 theorem bwdHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act") {v : ℝ → ℝ → ℝ} (hf : actVjp op.fn = some v)
     {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp} (n : ℝ → ℕ)
     (X Gy : ∀ N, Ω N → Fin (n N) → ℝ) (hGy : MsInt Ω n Gy) :

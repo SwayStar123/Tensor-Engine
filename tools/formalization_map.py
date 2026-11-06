@@ -199,7 +199,11 @@ ASSUMPTION_DISPOSITIONS = {
         "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
-    "no threshold straddle": "conditional numerical regime — `claims.ACT_SOFTPLUS_LIPSCHITZ` proves the floor-free bound under it and the unconditional bound with a log(1 + e^-20)^2 floor; an entry crossing torch's softplus threshold within a step breaks it",
+    "no threshold straddle": (
+        "conditional numerical regime — `claims.ACT_SOFTPLUS_LIPSCHITZ` proves the floor-free bound under it and the "
+        "unconditional bound with a log(1 + e^-20)^2 floor; an entry crossing torch's softplus threshold within a step "
+        "breaks it"
+    ),
     "LayerNorm uncorrelated coordinates": "conditional modelling assumption: LayerNorm's centring correction assumes a zero off-diagonal sum sum_{i != j} E[x_i x_j]; moment propagation and the backward's centring term remain open (P0.10.1)",
     "random backward independence": "conditional modelling assumption — the CLT size of W0^T g needs the backward signal's dependence on W0 neither to add a larger Z-dot term nor to cancel it; Lean proves width-limit special cases at Gaussian init",
     "backward alignment": "conditional modelling assumption — a grown part's output side need not be aligned with the current backward signal; Lean proves only the exact rank-one identity",
