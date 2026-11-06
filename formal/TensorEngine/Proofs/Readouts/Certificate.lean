@@ -1,7 +1,11 @@
 import Mathlib.MeasureTheory.Function.ConvergenceInMeasure
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.Basic
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
+<<<<<<< ours
 import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
+=======
+import Mathlib.MeasureTheory.Function.UniformIntegrable
+>>>>>>> theirs
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import TensorEngine.Proofs.Readouts.UniformLimits
 
@@ -34,6 +38,7 @@ theorem uniform_limit_in_probability {X : Type*} [MetricSpace X] [CompactSpace X
       ∀ η > 0, Tendsto (fun d => μ {ω | ∃ x, η < |B d ω x - b x|}) atTop (𝓝 0) := by
   sorry
 
+-- The pointwise PSD hypothesis records that each `Kd` is a covariance and bounds the integrands.
 /-- Lemma 4.2, finite-dimensional laws: if `Y_d` is conditionally centred Gaussian given `𝓑_d` with
 covariance `K_d` (its conditional characteristic function is `exp(-½ tᵀ K_d t)`) and `K_d → K` in
 probability entrywise, the characteristic functions converge to `exp(-½ tᵀ K t)`. -/
@@ -44,10 +49,155 @@ theorem charFun_tendsto_of_conditional_gaussian {k : ℕ} (𝓑 : ℕ → Measur
     (hcond : ∀ d (t : Fin k → ℝ),
       μ[fun ω => Complex.exp (Complex.I * ∑ i, t i * Y d ω i) | 𝓑 d] =ᵐ[μ]
         fun ω => Complex.exp (-(∑ i, ∑ j, t i * Kd d ω i j * t j : ℝ) / 2))
-    (hK : ∀ i j, TendstoInMeasure μ (fun d ω => Kd d ω i j) atTop (fun _ => K i j)) (t : Fin k → ℝ) :
+    (hK : ∀ i j, TendstoInMeasure μ (fun d ω => Kd d ω i j) atTop (fun _ => K i j))
+    (hKd_psd : ∀ d ω (u : Fin k → ℝ), 0 ≤ ∑ i, ∑ j, u i * Kd d ω i j * u j) (t : Fin k → ℝ) :
     Tendsto (fun d => ∫ ω, Complex.exp (Complex.I * ∑ i, t i * Y d ω i) ∂μ) atTop
       (𝓝 (Complex.exp (-(∑ i, ∑ j, t i * K i j * t j : ℝ) / 2))) := by
-  sorry
+  let Qd : ℕ → Ω → ℝ := fun d ω => ∑ i, ∑ j, t i * Kd d ω i j * t j
+  let Q : ℝ := ∑ i, ∑ j, t i * K i j * t j
+  have add_tendsto {f g : ℕ → Ω → ℝ} {F G : Ω → ℝ}
+      (hf : TendstoInMeasure μ f atTop F) (hg : TendstoInMeasure μ g atTop G) :
+      TendstoInMeasure μ (fun n ω => f n ω + g n ω) atTop (fun ω => F ω + G ω) := by
+    rw [tendstoInMeasure_iff_norm]
+    intro ε hε
+    have hf' := (tendstoInMeasure_iff_norm.mp hf) (ε / 2) (half_pos hε)
+    have hg' := (tendstoInMeasure_iff_norm.mp hg) (ε / 2) (half_pos hε)
+    convert tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hf'.add hg')
+      (fun _ => by simp) (fun n => ?_) using 1 <;> simp
+    calc
+      μ {ω | ε ≤ ‖(f n ω + g n ω) - (F ω + G ω)‖} ≤
+          μ ({ω | ε / 2 ≤ ‖f n ω - F ω‖} ∪ {ω | ε / 2 ≤ ‖g n ω - G ω‖}) := by
+            apply measure_mono
+            intro ω hω
+            by_contra hnot
+            simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_le] at hnot
+            have htri : ‖(f n ω + g n ω) - (F ω + G ω)‖ ≤
+                ‖f n ω - F ω‖ + ‖g n ω - G ω‖ := by
+              convert norm_add_le (f n ω - F ω) (g n ω - G ω) using 1
+              ring_nf
+            simp only [Set.mem_setOf_eq] at hω
+            linarith
+      _ ≤ μ {ω | ε / 2 ≤ ‖f n ω - F ω‖} + μ {ω | ε / 2 ≤ ‖g n ω - G ω‖} :=
+        measure_union_le _ _
+  have smul_tendsto (c : ℝ) {f : ℕ → Ω → ℝ} {F : Ω → ℝ}
+      (hf : TendstoInMeasure μ f atTop F) :
+      TendstoInMeasure μ (fun n ω => c * f n ω) atTop (fun ω => c * F ω) := by
+    by_cases hc : c = 0
+    · rw [tendstoInMeasure_iff_norm]
+      intro ε hε
+      simp [hc, not_le_of_gt hε]
+    rw [tendstoInMeasure_iff_norm]
+    intro ε hε
+    convert (tendstoInMeasure_iff_norm.mp hf) (ε / |c|) (div_pos hε (abs_pos.mpr hc)) using 1
+    ext n
+    congr 1
+    ext ω
+    simp only [Set.mem_setOf_eq]
+    rw [← mul_sub, norm_mul, Real.norm_eq_abs]
+    constructor <;> intro h
+    · apply (div_le_iff₀' (abs_pos.mpr hc)).mpr
+      simpa [mul_comm] using h
+    · simpa [mul_comm] using (div_le_iff₀' (abs_pos.mpr hc)).mp h
+  have hQ : TendstoInMeasure μ Qd atTop (fun _ => Q) := by
+    dsimp [Qd, Q]
+    classical
+    have inner (i : Fin k) : TendstoInMeasure μ
+        (fun d ω => ∑ j, t i * t j * Kd d ω i j) atTop
+        (fun _ => ∑ j, t i * t j * K i j) := by
+      have H : ∀ s : Finset (Fin k), TendstoInMeasure μ
+          (fun d ω => ∑ j ∈ s, t i * t j * Kd d ω i j) atTop
+          (fun _ => ∑ j ∈ s, t i * t j * K i j) := by
+        intro s
+        induction s using Finset.induction_on with
+        | empty =>
+          rw [tendstoInMeasure_iff_norm]
+          intro ε hε
+          simp [not_le_of_gt hε]
+        | insert j s hjs hs =>
+          simp only [Finset.sum_insert hjs]
+          exact add_tendsto (smul_tendsto (t i * t j) (hK i j)) hs
+      simpa using H Finset.univ
+    have H : ∀ s : Finset (Fin k), TendstoInMeasure μ
+        (fun d ω => ∑ i ∈ s, ∑ j, t i * t j * Kd d ω i j) atTop
+        (fun _ => ∑ i ∈ s, ∑ j, t i * t j * K i j) := by
+      intro s
+      induction s using Finset.induction_on with
+      | empty =>
+        rw [tendstoInMeasure_iff_norm]
+        intro ε hε
+        simp [not_le_of_gt hε]
+      | insert i s his hs =>
+        simp only [Finset.sum_insert his]
+        exact add_tendsto (inner i) hs
+    simpa [mul_assoc, mul_left_comm, mul_comm] using H Finset.univ
+  let E : ℝ → ℂ := fun x => Complex.exp (-(x : ℂ) / 2)
+  have hE : TendstoInMeasure μ (fun d ω => E (Qd d ω)) atTop (fun _ => E Q) := by
+    rw [tendstoInMeasure_iff_norm]
+    intro ε hε
+    have hcont : ContinuousAt E Q := by fun_prop
+    obtain ⟨δ, hδ, hmap⟩ := Metric.continuousAt_iff.mp hcont ε hε
+    have hq := (tendstoInMeasure_iff_dist.mp hQ) δ hδ
+    apply tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hq
+    · exact fun _ => bot_le
+    intro d
+    apply measure_mono
+    intro ω hω
+    contrapose! hω
+    have := hmap (by simpa only [Set.mem_setOf_eq, not_le] using hω)
+    simpa [dist_eq_norm] using this
+  have hmeasE : ∀ d, AEStronglyMeasurable (fun ω => E (Qd d ω)) μ := by
+    intro d
+    apply Measurable.aestronglyMeasurable
+    apply Complex.continuous_exp.measurable.comp
+    fun_prop
+  have hbound : ∀ d, (fun ω => ‖E (Qd d ω)‖) ≤ᵐ[μ] fun _ => (1 : ℝ) := by
+    intro d
+    filter_upwards [] with ω
+    simp only [E, Complex.norm_exp]
+    norm_num
+    exact div_nonpos_of_nonpos_of_nonneg (neg_nonpos.mpr (hKd_psd d ω t)) (by norm_num)
+  have hui : UnifIntegrable (fun d ω => E (Qd d ω)) 1 μ := by
+    have hcui : UnifIntegrable (fun _ : ℕ => fun _ : Ω => (1 : ℂ)) 1 μ :=
+      unifIntegrable_const le_rfl ENNReal.one_ne_top
+        (memLp_const (μ := μ) (c := (1 : ℂ)))
+    apply hcui.ae_mono hmeasE
+    intro d
+    filter_upwards [hbound d] with ω hω
+    simpa [enorm_eq_nnnorm] using (show ‖E (Qd d ω)‖₊ ≤ 1 by exact_mod_cast hω)
+  have hlimit_mem : MemLp (fun _ : Ω => E Q) 1 μ :=
+    memLp_const (μ := μ) (c := E Q)
+  have hlp := tendsto_Lp_finite_of_tendstoInMeasure le_rfl ENNReal.one_ne_top hmeasE
+    hlimit_mem hui hE
+  have hint : Tendsto (fun d => ∫ ω, E (Qd d ω) ∂μ) atTop (𝓝 (E Q)) := by
+    have hlpr : Tendsto (fun d => (eLpNorm (fun ω => E (Qd d ω) - E Q) 1 μ).toReal)
+        atTop (𝓝 0) := (ENNReal.tendsto_toReal ENNReal.zero_ne_top).comp hlp
+    have hnorm : Tendsto (fun d => ‖∫ ω, E (Qd d ω) ∂μ - E Q‖) atTop (𝓝 0) := by
+      refine squeeze_zero' (Eventually.of_forall fun d => norm_nonneg _) ?_ hlpr
+      filter_upwards [] with d
+      have hEd : Integrable (fun ω => E (Qd d ω)) μ :=
+        Integrable.mono' (integrable_const (c := (1 : ℝ))) (hmeasE d) (hbound d)
+      have hEc : Integrable (fun _ : Ω => E Q) μ := hlimit_mem.integrable le_rfl
+      have hc : ∫ _ : Ω, E Q ∂μ = E Q := by simp
+      calc
+        ‖∫ ω, E (Qd d ω) ∂μ - E Q‖ = ‖∫ ω, E (Qd d ω) - E Q ∂μ‖ := by
+          rw [integral_sub hEd hEc, hc]
+        _ ≤ ∫ ω, ‖E (Qd d ω) - E Q‖ ∂μ := norm_integral_le_integral_norm _
+        _ = (eLpNorm (fun ω => E (Qd d ω) - E Q) 1 μ).toReal := by
+          have hm : AEStronglyMeasurable (fun ω => E (Qd d ω) - E Q) μ :=
+            (hmeasE d).sub hlimit_mem.aestronglyMeasurable
+          rw [integral_norm_eq_lintegral_enorm hm, ← eLpNorm_one_eq_lintegral_enorm hm]
+    exact tendsto_iff_norm_sub_tendsto_zero.mpr hnorm
+  rw [← show E Q = Complex.exp (-(Q : ℂ) / 2) by rfl]
+  apply hint.congr'
+  filter_upwards [] with d
+  calc
+    ∫ ω, E (Qd d ω) ∂μ =
+        ∫ ω, μ[fun ω => Complex.exp (Complex.I * ∑ i, t i * Y d ω i) | 𝓑 d] ω ∂μ := by
+      simpa [E, Qd] using integral_congr_ae (hcond d t).symm
+    _ = ∫ ω, Complex.exp (Complex.I * ∑ i, t i * Y d ω i) ∂μ :=
+      integral_condExp (h𝓑 d)
+
+
 
 /-- (4.8)'s engine: the mean of the largest of `N` nonnegative variables is at most `N^{1/q}` times
 their largest `L^q` norm (`E max ≤ (E max^q)^{1/q} ≤ (Σ_i E Z_i^q)^{1/q}`). -/
