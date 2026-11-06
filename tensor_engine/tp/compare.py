@@ -607,11 +607,8 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                 r.verdict, r.kind = "agree", "agree"
                 _add_note(r, "at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs "
                           "alignment")
-    out = _bound_rows(_first_steps(out, ahead, ratios, derivation.param_stated), derivation)
-    return rows
-
-
-    out = _past_crossovers(_first_steps(out, ahead, ratios), derivation)
+    out = _past_crossovers(_bound_rows(_first_steps(out, ahead, ratios, derivation.param_stated), derivation),
+                           derivation)
     if trace.resolution is not None and trace.resolution.tested:
         out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree", f"{trace.resolution} (`nulltest`)"))
         floors = trace.resolution.floors
