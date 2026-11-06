@@ -83,6 +83,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 | 86 | routing flips and the router's zero gradient in the MoE rules (p22) |
 | 87 | mHC depth behaviour in the engine: leakage, consensus, depth exponents (p21) |
 | 88 | generality audit 2: hardcoded, narrow or avoidable-assumption spots, ranked, with xfail evidence |
+| 89 | engine speed (P0.12): rule closures, one HiGHS model, fewer re-sweeps, DeepSeek's derivation cost |
 
 3 and 4 both touch `torch_optim.py` / `calculus.py`. Whichever lands second merges master first.
 
