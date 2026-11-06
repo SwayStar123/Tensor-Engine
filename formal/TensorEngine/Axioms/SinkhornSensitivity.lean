@@ -11,5 +11,11 @@ namespace TensorEngine
 #print axioms SinkhornSensitivity.sinkhorn_divisor_osc_summable
 #print axioms SinkhornSensitivity.sinkhorn_initial_divisor_osc
 #print axioms SinkhornSensitivity.sinkhorn_column_sensitivity
+#print axioms SinkhornSensitivity.sinkGap_general
+#print axioms SinkhornSensitivity.sinkGap_ge
+#print axioms SinkhornSensitivity.sinkC1_le_bar
+#print axioms SinkhornSensitivity.sinkhorn_rows_floor
+#print axioms SinkhornSensitivity.sinkhorn_column_value
+#print axioms SinkhornSensitivity.sinkhorn_log_sensitivity
 
 end TensorEngine

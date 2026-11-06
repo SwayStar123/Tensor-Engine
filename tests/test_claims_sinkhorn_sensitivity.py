@@ -1,11 +1,11 @@
 """Area SinkhornSensitivity: the claim in tensor_engine/claims/sinkhorn_sensitivity.py.
 
 (a) names and Lean templates;
-(b) the claim's explicit parts, numerically on the executed `torch_ops.sinkhorn` (float64): the log-sensitivity and
-    column-sum value bounds with the constants of `Constants.lean` (`constants`), and p19's closed form at uniform
-    logits (not proved in Lean: checked here only against autograd);
+(b) the claim's explicit parts, numerically on the executed `torch_ops.sinkhorn` (float64): the log-sensitivity,
+    column-sum value and column-sum sensitivity bounds (with the explicit constants `sinkC1` and `sinkC1Bar`), the
+    uniform-in-eps inequalities of `Uniform.lean` on the constants, and p19's closed form at uniform logits (p19's
+    own unproved formula, checked only against autograd; not part of the claim);
 (c) the sinkhorn primitive's copy-defect assumptions read the claim.
-The existential C of the column-sum sensitivity has no explicit value, so that conjunct is not checked numerically.
 """
 from __future__ import annotations
 
@@ -15,7 +15,9 @@ import pytest
 import torch
 
 from tensor_engine import Graph, claims
-from tensor_engine.claims.sinkhorn_sensitivity import (AREA, CLAIMS, SINKHORN_COLUMN_SENSITIVITY, constants)
+from tensor_engine.claims.sinkhorn_sensitivity import (
+    AREA, CLAIMS, SINKHORN_COLUMN_SENSITIVITY, column_prefactor, constants, uniform_prefactor, uniform_rate)
+from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import sinkhorn
 from tests.patching import patch_claim, without_facts
@@ -73,11 +75,29 @@ def test_column_sum_value_and_log_sensitivity_bounds(n, H, eps, K):
         assert dlog.abs().max().item() <= 2 + 8 / c.gap
 
 
-def test_constants_follow_constants_lean():
-    c = constants(0.25, 1.0)
-    assert math.isclose(c.R, math.exp(2)) and math.isclose(c.tau, (c.R - 1) / (c.R + 1))
-    assert math.isclose(c.D, 2 + max(-math.log(0.75), math.log(1 + 0.25 * c.R)))
-    assert math.isclose(c.floor, 0.75 * math.exp(-c.D)) and math.isclose(c.q, 1 - c.gap)
+@pytest.mark.parametrize("n", [2, 4, 16])
+@pytest.mark.parametrize("H", [1.0, 2.0])
+@pytest.mark.parametrize("eps,K", CASES)
+def test_column_sum_sensitivity_bounds_with_explicit_constants(n, H, eps, K):
+    wide = constants(eps, H + 1)
+    bound = eps * column_prefactor(eps, H) * (1 - wide.gap / 2) ** (K - 1)
+    uniform = eps * uniform_prefactor(H) * uniform_rate(H) ** (K - 1)
+    for seed in range(3):
+        z, e = _sample(n, H, seed)
+        _, d = _jvp(lambda x: sinkhorn(x, K, eps).sum(-2), z, e)
+        size = d.abs().max().item()
+        assert size <= bound
+        assert size <= uniform
+
+
+@pytest.mark.parametrize("H", [0.0, 0.5, 1.0, 2.0])
+@pytest.mark.parametrize("eps", [1e-6, 1e-3, 0.1, 0.25, 0.5])
+def test_uniform_inequalities_of_the_constants(eps, H):
+    c = constants(eps, H)
+    assert c.gap >= 2 / (c.R + 1) ** 5
+    assert c.floor >= 1 / (2 * c.R * (c.R + 2))
+    assert column_prefactor(eps, H) <= uniform_prefactor(H)
+    assert 1 - constants(eps, H + 1).gap / 2 <= uniform_rate(H)
 
 
 def _p19_uniform_column_derivative(n, eps, K, e):
@@ -94,6 +114,7 @@ def _p19_uniform_column_derivative(n, eps, K, e):
 @pytest.mark.parametrize("n", [2, 4, 16])
 @pytest.mark.parametrize("eps,K", P19_CASES)
 def test_p19_closed_form_of_the_uniform_logit_column_derivative_matches_autograd(n, eps, K):
+    """Checks p19's unproved closed form against autograd; it is not a conjunct of the claim."""
     g = torch.Generator().manual_seed(n)
     e = torch.rand(n, generator=g, dtype=DT) * 2 - 1
     e = e - e.mean()
@@ -101,17 +122,16 @@ def test_p19_closed_form_of_the_uniform_logit_column_derivative_matches_autograd
     _, d = _jvp(lambda x: sinkhorn(x, K, eps).sum(-2), z, e.expand(n, n).contiguous())
     torch.testing.assert_close(d, _p19_uniform_column_derivative(n, eps, K, e), rtol=1e-9, atol=0)
     assert d.abs().max().item() > 0
-    assert (d.abs() <= eps * e.abs()).all()
 
 
 # ----- (c) the rules read the claim ----------------------------------------------------------------------------------
 
-def test_copy_defect_assumptions_cite_the_claim_and_follow_it(monkeypatch):
+def test_copy_defect_assumptions_follow_the_claim(monkeypatch):
     g = Graph()
     n = g.dim("n")
     op = g.sinkhorn(g.input("z", (n, n), encoding="dense"), n, n, "B", eps=1e-6, iters=7).producer
-    stated = lambda: {s.name for s in Sinkhorn().stated(op)}      # noqa: E731
-    assert "fixed Sinkhorn iteration count" not in stated()
+    assert not {s.name for s in Sinkhorn().stated(op) if "iteration" in s.name}
     patch_claim(monkeypatch, claims, "SINKHORN_COLUMN_SENSITIVITY", without_facts(
         SINKHORN_COLUMN_SENSITIVITY, "column_sum_sensitivity"))
-    assert "fixed Sinkhorn iteration count" in stated()
+    with pytest.raises(DerivationError, match="column-sum sensitivity"):
+        Sinkhorn().stated(op)

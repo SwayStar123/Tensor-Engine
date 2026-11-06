@@ -347,13 +347,12 @@ def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration(monkeypatc
     declared = names(regularised, decay)
     assert "width: 1/2" in declared["declared Sinkhorn iteration growth"]
     assert "SINKHORN_COLUMN_SENSITIVITY" in declared["declared Sinkhorn iteration growth"]
-    # without it, the defect's sensitivity is a stated hypothesis
+    # the rule reads the claim: without its column-sum sensitivity there is no derivation
     patch_claim(monkeypatch, claims, "SINKHORN_COLUMN_SENSITIVITY", without_facts(
         claims.SINKHORN_COLUMN_SENSITIVITY, "column_sum_sensitivity"))
-    fixed = names(regularised)
-    assert "K=7" in fixed["fixed Sinkhorn iteration count"] and "unproved" in fixed["fixed Sinkhorn iteration count"]
-    declared = names(regularised, decay)
-    assert "fixed Sinkhorn iteration count" not in declared and "unproved" in declared["declared Sinkhorn iteration growth"]
+    for assumptions in (None, decay):
+        with pytest.raises(DerivationError, match="column-sum sensitivity"):
+            names(regularised, assumptions)
 
 
 def test_sinkhorn_defect_bound_reads_the_matrix_size_from_structure():

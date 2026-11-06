@@ -19,12 +19,12 @@ BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
     "the logits satisfy |Z_ij| <= H with H bounded independently of the scaling axes, and positive epsilon satisfies "
     "4 exp(8 H) eps <= 1; then every executed entry is Theta(1/n) uniformly in the iteration count "
-    "(claims.SINKHORN_EXECUTED). The derivative's constant is the one of claims.SINKHORN_STEP_DERIVATIVE, "
-    "proved for pure normalisations; an executed eps > 0 step changes an entry's relative size by at most a factor "
-    "of two per normalisation (the log-ratio lemmas of claims.SINKHORN_EXECUTED), so for the fixed iters the "
-    "constant is O(1) (4^iters-type), not iteration-uniform; the column-sum defect's sensitivity is "
-    "eps C rho^(K-1) for eps <= 1/2 (claims.SINKHORN_COLUMN_SENSITIVITY); logits whose range grows "
-    "(a sharpening assignment) make the entries and the derivative rules under-estimates",
+    "(claims.SINKHORN_EXECUTED). The step derivative's constant (claims.SINKHORN_STEP_DERIVATIVE, proved for pure "
+    "normalisations; an executed eps > 0 step changes an entry's relative size by at most a factor of two per "
+    "normalisation) is O(1) for a fixed iteration count, 4^iters-type, not iteration-uniform; the column-sum "
+    "defect's sensitivity is eps C rho^(K-1) with C independent of n and K, uniform in eps only for eps <= 1/2 and "
+    "with the rate at H + 1 (claims.SINKHORN_COLUMN_SENSITIVITY; real arithmetic, float rounding is not covered); "
+    "logits whose range grows (a sharpening assignment) make the entries and the derivative rules under-estimates",
     consequence=("sinkhorn_executed", "sinkhorn_column_sensitivity"))
 
 POSITIVE_EPS_TRANSFER = Stated(
@@ -34,29 +34,22 @@ POSITIVE_EPS_TRANSFER = Stated(
 
 
 def _copy_defect(op, decay) -> tuple[Stated, ...]:
-    """What the copy rule assumes about the executed column sums of identical input copies at ``op``: nothing for a
-    growing matrix without a declared decay, whose defect the whole gradient bounds (`Sinkhorn._source_constant`).
-    The limiting column sums are 1 - eps (defect eps, inside SINKHORN_EXECUTED's band [eps / (T + eps), eps / (m +
-    eps)]) and the defect's sensitivity is eps C rho^(K-1), C and rho < 1 independent of n, K and eps <= 1/2
-    (SINKHORN_COLUMN_SENSITIVITY, at the H of BOUNDED_LOGITS)."""
-    iters, eps = op.attrs["iters"], op.attrs["eps"]
-    proved = "column_sum_sensitivity" in SINKHORN_COLUMN_SENSITIVITY.facts
-    source = ("claims.SINKHORN_COLUMN_SENSITIVITY: eps C rho^(K-1), eps <= 1/2" if proved else
-              "C and rho < 1 are unproved: executed column-sum sensitivity <= eps C rho^(K-1)")
-    if decay.powers:
-        gamma = ", ".join(f"{a}: {p}" for a, p in decay.powers)
-        return (Stated("declared Sinkhorn iteration growth",
-                       "the iteration count grows with the scaling axes so that C rho^(K-1) <= c prod "
-                       f"N_axis^(-gamma_axis) (C with any matrix-size factor), gamma = {{{gamma}}} "
-                       f"(Assumptions.sinkhorn_defect_decay); the traced K={iters} is the model's count at the traced "
-                       "size and is not checked against it; on copied input streams the copy rule's source-constant "
-                       f"term takes the eps scale minus gamma; {source}"),)
-    if proved or op.attrs["rows"].size.powers:
+    """The copy rule's assumptions on the column sums of identical input copies at ``op``. The defect's sensitivity
+    is eps C rho^(K-1) (SINKHORN_COLUMN_SENSITIVITY: H of BOUNDED_LOGITS, rate at H + 1, eps <= 1/2), so a fixed
+    iteration count states nothing; only a declared growth of the count does."""
+    if "column_sum_sensitivity" not in SINKHORN_COLUMN_SENSITIVITY.facts:
+        raise DerivationError("the sinkhorn copy rule needs the column-sum sensitivity of "
+                              "claims.SINKHORN_COLUMN_SENSITIVITY")
+    if not decay.powers:
         return ()
-    return (Stated("fixed Sinkhorn iteration count",
-                   f"the column-sum defect eps C rho^(K-1) of identical input copies (K={iters}, eps={eps:g}) is fixed "
-                   f"along every scaling axis, so the copy rule bounds the source-constant term without the factor "
-                   f"rho^(K-1) (an upper bound: executed, it contracts like rho^(K-1)); {source}"),)
+    gamma = ", ".join(f"{a}: {p}" for a, p in decay.powers)
+    return (Stated("declared Sinkhorn iteration growth",
+                   "the iteration count grows with the scaling axes so that C rho^(K-1) <= c prod "
+                   f"N_axis^(-gamma_axis) (C with any matrix-size factor), gamma = {{{gamma}}} "
+                   f"(Assumptions.sinkhorn_defect_decay); the traced K={op.attrs['iters']} is the model's count "
+                   "at the traced size and is not checked against it; on copied input streams the copy rule's "
+                   "source-constant term takes the eps scale minus gamma; claims.SINKHORN_COLUMN_SENSITIVITY: "
+                   "eps C rho^(K-1), eps <= 1/2"),)
 
 
 class Sinkhorn(Primitive):
