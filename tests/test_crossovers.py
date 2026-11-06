@@ -275,12 +275,14 @@ def _stream_derivation():
 
 def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     """The raised claim lifts a cycle of gain 1, so the raised sweep has no fixed point; the row's coefficient is the
-    growth per hop, a stated convention (`crossover.CYCLE_RATE`). Each hop adds the raised mixing change once:
+    growth per hop, a stated convention (`crossover.CYCLE_RATE`), marked as a cycle's: a cycle's reach without one is
+    refused and it has no law. Each hop adds the raised mixing change once:
     hyper_residual's change rule reads the mixing's change acting on the stream's own change
     (`FIXED_SUM_ANNIHILATION`), so the per-hop rise is 1."""
     d, reached = _stream_derivation()
     for key in (("delta", "res"), ("delta", "collapse")):
-        assert reached[key] and all(r.direction == LOWERS and r.coefficient == 1 and r.why is None for r in reached[key])
+        assert reached[key]
+        assert all(r.direction == LOWERS and r.coefficient == 1 and r.why is None for r in reached[key])
         assert {r.crossover.tensor for r in reached[key]} >= {"W_res", "W_post"}
     assert CYCLE_RATE in d.stated
     c = next(c for c in d.crossovers["delta", "res"]
@@ -294,15 +296,12 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     own = [r for r in reached["delta", "res"] if r.crossover == c]
     assert own and all(r.cycle for r in own)
     assert rows["delta", "res"] == base["delta", "res"] + PROBE * (c.leading - c.dropped)
-
-
-def test_the_stream_rows_cycle_reaches_record_the_growth_per_hop_as_a_convention():
-    """A cycle's reach carries its growth per hop, marked as a cycle's; a cycle's reach without one is refused."""
-    _, reached = _stream_derivation()
     cycles = [r for key in (("delta", "res"), ("delta", "collapse")) for r in reached[key] if r.cycle]
     assert cycles and all(r.coefficient == 1 for r in cycles)
     with pytest.raises(ValueError, match="growth per hop"):
         Reach(cycles[0].crossover, MIXED, None, "a test", cycle=True)
+    with pytest.raises(ValueError, match="convention, not a law"):
+        cycles[0].law()
 
 
 def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
@@ -318,25 +317,25 @@ def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
     assert CYCLE_RATE not in d.stated
 
 
+def _run_copy_deviations(**options):
+    """The mHC stream's copy deviations (`copies.deviations` with ``options``) on a fresh context; the context."""
+    along = provenance.along_axis(derive_for(conformance_graph(), ADAM, init_independent_of=("depth",)), "width")
+    graph, scales = along.graph, along.scales
+    (flow,) = copies.flows(graph)
+    updates = {name: scales[name].mu for name in flow.per_copy}
+    ctx, fwd, change, _ = solve._sweep(graph, scales, along.assumptions, along.evaluated_factors)
+    trained = {t: solve._trained_scale(fwd[t], change[t]) for t in fwd}
+    copies.deviations(graph, flow, trained, scales, updates, ctx, **options)
+    return ctx
+
+
 def test_copy_deviations_that_do_not_settle_within_their_sweeps_unsettle_their_context():
     """The mHC stream's copy deviations (the stream's deviation feeds its own blocks) need three passes: with fewer the
     context is unsettled, naming the sweeps; with three it settles."""
-    along = provenance.along_axis(derive_for(conformance_graph(), ADAM, init_independent_of=("depth",)), "width")
-    graph, scales, assumptions, factors = along.graph, along.scales, along.assumptions, along.evaluated_factors
-    (flow,) = copies.flows(graph)
-    updates = {name: scales[name].mu for name in flow.per_copy}
-
-    def run(sweeps):
-        ctx, fwd, change, _ = solve._sweep(graph, scales, assumptions, factors)
-        trained = {t: solve._trained_scale(fwd[t], change[t]) for t in fwd}
-        copies.deviations(graph, flow, trained, scales, updates, ctx, sweeps=sweeps)
-        return ctx
-
-    issue = "copy deviations along n did not reach a fixed point within 2 sweeps"
-    short = run(2)
+    short = _run_copy_deviations(sweeps=2)
     assert short.settled is False
-    assert any(issue in i for i in short.issues)
-    enough = run(3)
+    assert any("copy deviations along n did not reach a fixed point within 2 sweeps" in i for i in short.issues)
+    enough = _run_copy_deviations(sweeps=3)
     assert enough.settled is True
     assert not any("did not reach a fixed point" in i for i in enough.issues)
 
@@ -344,20 +343,9 @@ def test_copy_deviations_that_do_not_settle_within_their_sweeps_unsettle_their_c
 def test_copy_deviations_default_to_the_stream_iteration_cap_and_unsettle_past_it(monkeypatch):
     """Without ``sweeps`` the cap is `solve.MAX_STREAM_ITERATIONS`: the mHC stream's deviations, needing three passes,
     run out at 2 and unsettle the context (they were once cut off there silently)."""
-    along = provenance.along_axis(derive_for(conformance_graph(), ADAM, init_independent_of=("depth",)), "width")
-    graph, scales, assumptions, factors = along.graph, along.scales, along.assumptions, along.evaluated_factors
-    (flow,) = copies.flows(graph)
-    updates = {name: scales[name].mu for name in flow.per_copy}
-
-    def run():
-        ctx, fwd, change, _ = solve._sweep(graph, scales, assumptions, factors)
-        trained = {t: solve._trained_scale(fwd[t], change[t]) for t in fwd}
-        copies.deviations(graph, flow, trained, scales, updates, ctx)
-        return ctx
-
-    assert run().settled is True
+    assert _run_copy_deviations().settled is True
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 2)
-    ctx = run()
+    ctx = _run_copy_deviations()
     assert ctx.settled is False
     assert any("did not reach a fixed point within 2 sweeps" in issue for issue in ctx.issues)
 
@@ -388,11 +376,16 @@ def test_periodic_rates_read_growth_per_period():
 
 def test_periodic_rates_find_no_period_for_irregular_rows():
     """`solve._periodic_rates`: growth that does not repeat at every hop of the window has no rates (an irregular
-    phase, a one-off None); a growing row whose base has no change has none."""
+    phase, a one-off None). A growing row whose base has no change reads its last slope, which `crossover.reach` reads
+    mixed."""
     assert solve._periodic_rates([{"a": n * n} for n in range(14)], {"a": 0}) is None
     odd_phase = [{"a": n if n % 2 == 0 else 100 + n * n} for n in range(15)]
     assert solve._periodic_rates(odd_phase, {"a": 0}) is None
     flipping = [{"a": 3} for _ in range(14)]
     flipping[-2] = {"a": None}
     assert solve._periodic_rates(flipping, {"a": 0}) is None
-    assert solve._periodic_rates([{"a": n} for n in range(14)], {"a": None}) == ({"a": None}, {"a"})
+    no_base = solve._periodic_rates([{"a": n} for n in range(14)], {"a": None})
+    assert no_base == ({"a": 13}, {"a"})
+    target = _stream_derivation()[1]["delta", "res"][0].crossover
+    reached = reach(target, None, None, no_base[0]["a"], None)
+    assert reached.direction == MIXED and "under some probes of the claim and not under others" in reached.why

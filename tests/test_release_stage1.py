@@ -556,6 +556,8 @@ def test_coord_reads_a_row_on_a_gain_one_cycle_as_undetermined():
                    np.random.default_rng(0))
     assert row["passed"] is False and "gain-1 cycles" in row["undetermined"]
     assert crossover.CYCLE_RATE.name in row["stated"]
+    _, reasons = seed_count([{**row, "arm": "mup", "reported": False}])
+    assert any(row["undetermined"] in reason and "gain-1 cycles" in reason for reason in reasons)
 
 
 @pytest.mark.parametrize("widths", [GATE_WIDTHS, GATE_WIDTHS[:3]])
@@ -730,18 +732,28 @@ def test_coord_refuses_to_skip_conformance_for_the_gate(tmp_path, capsys):
     assert not (tmp_path / "coord.json").exists()
 
 
-def test_coord_skips_conformance_in_a_cpu_check_and_says_so(tmp_path, capsys):
-    """A diagnostic run with --skip-conformance never runs module conformance and says so; without it conformance runs."""
+def test_coord_skips_conformance_in_a_cpu_check_and_has_no_result(tmp_path, capsys):
+    """A run with --skip-conformance never runs module conformance, so it has no check result (exit 1, `checks_passed`
+    None) and says so; its lines carry the run's kind unless it is the gate. Without the flag conformance runs."""
     ran = []
     patches = {**_ALL_PASS, "engine_conformance": lambda cfg, **options: ran.append(cfg) or {}}
     _invoke_coord(tmp_path / "full", "128,256", 1, ["--seeds", "2"], WIDTHS=(128, 256), STEPS=1, **patches)
     assert ran and "NOT run" not in capsys.readouterr().out
     ran.clear()
-    code, out = _invoke_coord(tmp_path / "skipped", "128,256", 1, ["--seeds", "2", "--skip-conformance"],
-                              WIDTHS=(128, 256), STEPS=1, **patches)
+    count = _count_file(tmp_path)
+    code, out = _invoke_coord(tmp_path / "skipped", "128,256", 1, ["--count", str(count), "--skip-conformance"],
+                              WIDTHS=(128, 256, 512), STEPS=1, **patches)
     result = json.loads(out.read_text())
-    assert code == 0 and not ran and result["kind"] == "diagnostic" and result["conformance_failures"] is None
-    assert "module conformance NOT run (--skip-conformance)" in capsys.readouterr().out
+    assert code == 1 and not ran and result["kind"] == "CPU check"
+    assert result["skip_conformance"] is True and result["checks_passed"] is None
+    assert result["conformance_failures"] is None
+    lines = capsys.readouterr().out.splitlines()
+    assert any("CPU check: NO RESULT, module conformance NOT run (--skip-conformance)" in line for line in lines)
+    rows = [line for line in lines if " derived " in line]
+    assert rows and all(line.startswith("[CPU check] ") for line in rows)
+    _invoke_coord(tmp_path / "diagnostic", "128,256", 1, ["--seeds", "2", "--skip-conformance"], WIDTHS=(128, 256),
+                  STEPS=1, **patches)
+    assert "[diagnostic] engine " in capsys.readouterr().out
 
 
 def test_coord_diagnostic_is_no_verdict_even_at_the_registered_widths(tmp_path, capsys):

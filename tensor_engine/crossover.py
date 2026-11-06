@@ -96,17 +96,14 @@ CROSSOVER_PROBE = Stated(
     "A crossover's reach (`Derivation.crossover_reach`) is read off the derivation's sweep with the claim's value "
     "probed down and up by 1/1024 of its gap and down by the whole gap: a row's response is taken monotone between "
     "the probes and linear over the small ones, so their signs give its direction and their common slope its "
-    "coefficient; a raised sweep that does not settle is read hop by hop (`CYCLE_RATE`), or, where its rows do not grow "
-    "periodically, for its sign only. Where the two small probes move a row by different amounts (a breakpoint), the "
-    "coefficient is not derived.")
+    "coefficient; a raised sweep that does not settle is hopped (`CYCLE_RATE`), or, where its rows do not grow "
+    "periodically, read for its sign only. Where the two small probes move a row by different amounts (a breakpoint), "
+    "the coefficient is not derived.")
 CYCLE_RATE = Stated(
     "crossover cycle rate",
-    "A raised probe lifting a cycle of gain 1 at the derived fixed point (e.g. a mixing's change acting on its stream's "
-    "own change) has no fixed point: hopped from the derived one (one sweep of every fixed-point loop), a row on the "
-    "cycle grows by mu per hop, recorded as its coefficient by convention. The row sums the paths through the cycle "
-    "k = 0, 1, ... times, path k reading the claim with coefficient k mu, weighted by the cycle's O(1) constant (not "
-    "derived): a mixture of powers whose effective power no structure bounds, so its law, and the gate's verdict on "
-    "it, are undetermined (`coord.row_law`).")
+    "A raised probe lifting a cycle of gain 1 has no fixed point; hopped from the derived one, a row on the cycle "
+    "grows by mu per hop, recorded by convention. The row mixes paths through the cycle k = 0, 1, ... times (path k "
+    "reading the claim with coefficient k mu) with weights not derived, so no single power law describes it.")
 
 
 @dataclass(frozen=True)
@@ -132,9 +129,10 @@ class Reach:
         """(q, g) of the row's two-term law RMS^q = a r^(q e) + b r^(q (e - g)): the claim's power-p sum of terms
         ``gap`` apart read through the row's power law RMS ~ value^coefficient (q = p / coefficient, g = coefficient
         gap; q < 0 where the dropped term raises the row)."""
+        if self.cycle:
+            raise ValueError(f"a gain-1 cycle's growth per hop is a convention, not a law (CYCLE_RATE): {self}")
         c = self.crossover
         return Fraction(c.power) / self.coefficient, self.coefficient * (c.leading - c.dropped)
-
 
 
 def probe(carried: set, tensor: str, quantity: str, share: Fraction, counts: tuple[BaseCount, ...],
@@ -166,8 +164,8 @@ def reach(target: Crossover, base, lowered, raised, far, diverging: bool = False
     down / up by `PROBE` of its gap and ``far`` with it lowered by the whole gap (each None: no row): None where none
     moves it (`CROSSOVER_PROBE`). The coefficient is the side that moves (a tie moves on one side only); where both
     move by different amounts (a breakpoint: the row carries both sides' terms, which one law does not describe), it
-    is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`) and its hops do not grow
-    periodically (`CYCLE_RATE`), so ``raised`` gives only the sign of the response and the coefficient is not derived."""
+    is not derived. ``diverging``: the raised sweep did not settle (`solve.PROBE_SWEEPS`) nor its hops grow
+    periodically (`CYCLE_RATE`): ``raised`` gives only the sign of the response, and the coefficient is not derived."""
     if base is None or None in (lowered, raised, far):
         if (base, lowered, raised, far) == (None,) * 4:
             return None

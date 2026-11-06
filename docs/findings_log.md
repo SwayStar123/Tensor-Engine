@@ -7,18 +7,17 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 DeepSeek's stream changes were undetermined in gate 1a.1: the raised probe of the hc mixers' crossovers never
 settled. Cause: hyper_residual's change rule reads the mixing's change acting on the stream's own change
-(FIXED_SUM_ANNIHILATION), exponent gain 0 at the derived point; the raised claim lifts it, so the cycle has no
-fixed point. Hopped from the derived fixed point (one sweep of every loop per hop), the streams rise by exactly one
-probe step per hop after 1–2 hops (both arms; the small mHC graph alike), recorded as the coefficient by convention
-(`crossover.CYCLE_RATE`). That is not the row's law. The row sums the paths through the cycle k = 0, 1, … times,
-path k reading the claim with coefficient kμ, weighted by the cycle's O(1) constant (∝ the mHC gate α, not derived).
-The mixture's best-fit power for RMS^q = a + b/n (p = 2, μ = 1, widths 1–8×): 0.41 with all weight on paths 0 and 4,
-2.6 for paths 0 and 1 equal, 8.4 at 10:1, → ∞ as the claim-free path dominates, so neither [p/(Kμ), p/μ] nor any
-range from structure bounds it. No theory-only bound narrows it: the mixing's change has operator norm ≤ 2 (an upper
-bound on deep paths only), and α → 0 removes the cycle. Refitting the CPU check's stream rows at κ = 1/16 … 8: they
-pass at κ ≥ 1/4 and fail at 1/16 (both arms), so the verdict is not invariant: undetermined. The same mixture applies
-to any tie of a claim-free part with a claim-reading one (a finite tie, not only a cycle): there `Reach.law`'s power
-is exact only for a row that is a pure power of the claim (open).
+(FIXED_SUM_ANNIHILATION), exponent gain 0 at the derived point; the raised claim lifts it, so the cycle has no fixed
+point. Hopped from the derived fixed point (one sweep of every loop per hop), the streams rise by exactly one probe
+step per hop after 1–2 hops (both arms; the small mHC graph alike), recorded as the coefficient by convention
+(`crossover.CYCLE_RATE`). That is not the row's law. With y = claim^p (the claim's two-term power-p sum), the row is
+RMS = Σ_k w_k y^(kμ/p), path k passing the cycle k times, w_k ≥ 0 set by the cycle's O(1) constant (∝ the mHC gate
+α), not derived. A sum of distinct powers of y is no single power of y, so no law RMS^q = a + b n^(−p·gap) is exact
+for it, and its best-fit q moves with the weights without bound (→ ∞ as w_0 dominates). No theory-only bound fixes
+the weights: the mixing's change has operator norm ≤ 2 (an upper bound on deep paths only), and α → 0 removes the
+cycle. So the row's law and its 1a.1 verdict are undetermined. The same mixture holds for any tie of a claim-free part
+with a claim-reading one (not only a cycle): `Reach.law`'s power is exact only for a row that is a pure power of the
+claim. Decided (user): fit the mixture directly, for every tied row (todo 27).
 
 ## 2026-11-06 — Copy deviations capped silently at 200 sweeps, and the probe read the cap as a coefficient
 

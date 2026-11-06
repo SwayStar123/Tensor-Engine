@@ -635,20 +635,6 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   (with them two gaps leave no fit to test at four widths): stated, it biases toward failing. `seeds.py` records the
   pilot's device in the count, and `coord.py --count` refuses a count from a pilot not on a GPU for the gate (a CPU
   chain still runs, as a CPU check). Arms, widths, levels and thresholds unchanged.
-- 2026-11-06, before any stage ran (user decision: keep the convention, make the verdict independent of it): a row a
-  gain-1 cycle reaches is undetermined. It sums the paths through the cycle k = 0, 1, ... times (path k reads the claim
-  with coefficient kμ), weighted by the cycle's O(1) constant, which no structure bounds: the mixture's effective law
-  power ranges from below the deepest path's to ∞ (claim-free path dominating), and the CPU check's stream rows flip
-  inside that range (fail at power 32, pass at 0.25–8), so no admissible range exists. The growth per hop stays recorded as a labelled convention
-  (`crossover.CYCLE_RATE`). `coord.py --skip-conformance` runs a CPU check without module_conformance (refused for
-  the gate) and says so. Arms, widths, levels and thresholds unchanged.
-- 2026-11-05, before any stage ran (user decision (b): derive DeepSeek's stream-row coefficient): a raised probe that
-  lifts a cycle of gain 1 at the derived fixed point (DeepSeek's hc mixers: the mixing's change acting on the stream's
-  own change) has no fixed point; it is iterated hop by hop from the derived one, and a row growing periodically records
-  its growth per hop as its coefficient (`crossover.CYCLE_RATE`; superseded for the verdict by 2026-11-06). Rows whose
-  hops do not grow periodically stay underived; failing hops leave them mixed. Copy deviations that do not settle
-  now unsettle the derivation (they capped silently at 200 sweeps). DeepSeek's stream changes got the law
-  RMS² = a + b n⁻¹ (Engine, μP; superseded 2026-11-06). Arms, widths, levels and thresholds unchanged.
 - 2026-11-05, before any stage ran: the crossover probe's cost, measured per coord run on a 4-CPU box (derivation /
   probe): Llama 1 s / 0.4 s per arm; DeepSeek Engine 59–86 s / 72–74 s, μP 71 s / 82 s (54 crossovers, 162 probe
   sweeps; the 8 diverging raised sweeps are 57% of it), SP 3055 s / 1444 s. SP's derivation does not settle, so its
@@ -656,3 +642,12 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   without probing (the same verdict, and SP's rows are reported, not gated), which saves ≈ 24 min per DeepSeek coord
   run, ≈ 48 min per chain. Open: reusing the unaffected upstream values (≈ 34% of a probe) and an earlier divergence
   cutoff. Arms, widths, levels and thresholds unchanged.
+- 2026-11-06, before any stage ran (user decisions: derive DeepSeek's stream-row coefficient, then keep the
+  convention but make the verdict independent of it): a raised probe that lifts a cycle of gain 1 at the derived fixed
+  point (DeepSeek's hc mixers: the mixing's change acting on the stream's own change) has no fixed point; it is hopped
+  from the derived one and records a row's growth per hop (`crossover.CYCLE_RATE`, a labelled convention). Such a row
+  sums the paths through the cycle k = 0, 1, ... times, path k reading the claim with coefficient k mu, with weights
+  (the cycle's O(1) constant) not derived, so no single power law describes it and no structure bounds its effective
+  power: it is undetermined. Copy deviations that run out of sweeps unsettle the derivation (they capped silently at
+  200). `coord.py --skip-conformance` runs a CPU check without module_conformance (refused for the gate): no check
+  result, exit 1, its lines tagged with the run's kind. Arms, widths, levels and thresholds unchanged.

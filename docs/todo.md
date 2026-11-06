@@ -1623,7 +1623,8 @@ Ranked. Paths under `tensor_engine/` unless given; probes and discarded candidat
       as the low side already fits the derived law), for every tied row, not only cycles: a finite tie of a
       claim-free part with a claim-reading one is the same mix, so `Reach.law`'s single power is exact only for a row
       that is a pure power of the claim. A dedicated follow-up task, general across rows; the extra widths (to 2048)
-      registered in PROTOCOL before any stage.
+      registered in PROTOCOL before any stage. It needs each path's coefficient kμ: the hops (`solve._hop_rates`) give
+      μ, at ≈ 9 s of a DeepSeek arm's 61 s probe (8 crossovers × 32 hops, measured 2026-11-06).
     - Probe cost (PROTOCOL change log 2026-11-05): DeepSeek's derivations and probes take ≈ 55 min per coord run on 4
       CPUs, ≈ 51 of them SP's unsettled derivation; open: reuse a probe's unaffected upstream values (≈ 34%), cut a
       diverging raised sweep early, and stop an unsettled derivation sooner.

@@ -277,8 +277,9 @@ def row_law(reached):
             f"{r.crossover} ({r.direction})" for r in reached))
     cycles = [str(r.crossover) for r in reached if r.cycle]
     if cycles:
-        return None, None, (), ("it rests on gain-1 cycles, whose paths mix powers of the claim with weights not derived, "
-                                "so no power law is derived for it (crossover.CYCLE_RATE): " + "; ".join(cycles))
+        return None, None, (), ("it rests on gain-1 cycles, whose paths mix powers of the claim with weights not "
+                                "derived, so no power law is derived for it (crossover.CYCLE_RATE): "
+                                + "; ".join(cycles))
     laws = dict.fromkeys(r.law() for r in reached)
     powers = {q for q, _ in laws}
     if len(powers) > 1:
@@ -471,8 +472,9 @@ def main():
         rows += criteria(arm, derivation, widths, rms)
     judge(rows)
     failures = None if args.pilot or args.skip_conformance else conformance_failures(args, widths)  # None: not run
+    tag = "" if kind == "gate" else f"[{kind}] "     # a line read out of context still says it is not the gate
     for failure in failures or []:
-        print(f"conformance FAIL {failure}")
+        print(f"{tag}conformance FAIL {failure}")
     for row in rows:
         verdict = ("PASS" if row["passed"] else f"REPORTED ({row['undetermined']})" if row["reported"]
                    else f"UNDETERMINED ({row['undetermined']})" if row["undetermined"] else "FAIL")
@@ -481,24 +483,27 @@ def main():
         predicted_slope = ("n/a" if row["predicted"] is None
                            else f"{row['predicted']:+.3f}" + bound.get(row["direction"], ""))
         measured_slope = "n/a" if row["measured"] is None else f"{row['measured']:+.3f}"
-        print(f"{row['arm']:6s} {row['quantity']:7s} {row['tensor']:24s} derived {predicted_slope} "
+        print(f"{tag}{row['arm']:6s} {row['quantity']:7s} {row['tensor']:24s} derived {predicted_slope} "
               f"measured {measured_slope} {verdict}")
         for fit in row["low_side"]:
-            print(f"       low side {fit['law']}: a = {fit['a']:.4g} ± {fit['se']:.2g}, t = {fit['t']:.2f} "
+            print(f"{tag}       low side {fit['law']}: a = {fit['a']:.4g} ± {fit['se']:.2g}, t = {fit['t']:.2f} "
                   f"vs ≥ {fit['threshold']:.2f} (df {fit['df']}); fit F = {fit['F']:.2f} "
                   f"vs ≤ {fit['F_threshold']:.2f} (df {fit['F_df'][0]}, {fit['F_df'][1]}); level {fit['level']:.2g}, "
                   f"term cosine {fit['cosine']:.3f}: {'PASS' if fit['passed'] else 'FAIL'}")
     missing = sorted({(arm, quantity, tensor) for arm in ARMS for quantity in QUANTITIES for tensor in gated[arm]}
                      - {(row["arm"], row["quantity"], row["tensor"]) for row in rows})
     for arm, quantity, tensor in missing:
-        print(f"{arm:6s} {quantity:7s} {tensor:24s} MISSING")
-    checks_passed = (all(gated.values()) and not missing and all(row["passed"] or row["reported"] for row in rows)
-                     and not failures)
-    if not args.pilot:
+        print(f"{tag}{arm:6s} {quantity:7s} {tensor:24s} MISSING")
+    rows_passed = all(gated.values()) and not missing and all(row["passed"] or row["reported"] for row in rows)
+    # without module_conformance a run has no check result, only its rows'
+    checks_passed = None if args.pilot or args.skip_conformance else rows_passed and not failures
+    if args.skip_conformance:
+        print(f"{kind}: NO RESULT, module conformance NOT run (--skip-conformance); the slope and low-side rows "
+              f"{'all pass' if rows_passed else 'do not all pass'} at seeds 1..{len(seeds)}, widths {widths}, "
+              f"{args.steps} steps (not the registered gate: no verdict)")
+    elif not args.pilot:
         print(f"{kind}: {'PASS' if checks_passed else 'FAIL'} at seeds 1..{len(seeds)}, widths {widths}, "
-              f"{args.steps} steps" + ("" if kind == "gate" else " (not the registered gate: no verdict)")
-              + (", module conformance NOT run (--skip-conformance): the slope and low-side rows only"
-                 if args.skip_conformance else ""))
+              f"{args.steps} steps" + ("" if kind == "gate" else " (not the registered gate: no verdict)"))
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
         json.dumps(
@@ -514,14 +519,15 @@ def main():
                 "criteria": rows,
                 "issues": issues,
                 "conformance_failures": failures,
-                "checks_passed": None if args.pilot else checks_passed,
+                "skip_conformance": args.skip_conformance,
+                "checks_passed": checks_passed,
                 "passed": checks_passed if kind == "gate" else None,
             },
             indent=2,
         )
         + "\n"
     )
-    return 0 if args.pilot else int(not checks_passed)
+    return 0 if args.pilot else int(not checks_passed)    # a run without module_conformance exits 1
 
 
 if __name__ == "__main__":

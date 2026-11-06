@@ -172,7 +172,8 @@ def deviation_of(op: Op, out_scale, xs: list, devs: list, p, update, ctx, flow: 
     return mono_max(deviation_terms(op, xs, devs, p, update, ctx, flow))
 
 
-def deviations(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dict, ctx, sweeps: int | None = None) -> dict:
+def deviations(graph: Graph, flow: Flow, scale: dict, scales: dict, updates: dict, ctx,
+               sweeps: int | None = None) -> dict:
     """Return tensor deviations along one copy flow, iterated to their fixed point (a stream's deviation feeds its own
     blocks) within ``sweeps`` (default `solve.MAX_STREAM_ITERATIONS`); one that does not settle unsettles ``ctx``."""
     from .solve import MAX_STREAM_ITERATIONS
