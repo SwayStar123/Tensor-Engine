@@ -167,7 +167,7 @@ def _ablations(derivation: Derivation):
     }
     for item in fields(assumptions):
         name = item.name
-        if name == "desiderata":
+        if name in ("desiderata", "held_selection"):   # desiderata below; held selections are a measurement's reading
             continue
         value = getattr(assumptions, name)
         if name == "update_alignment" and set(parameters) <= set(dict(assumptions.structures)):
