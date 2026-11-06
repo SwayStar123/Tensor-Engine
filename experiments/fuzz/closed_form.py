@@ -9,9 +9,9 @@ import numpy as np
 import torch
 from scipy.optimize import minimize_scalar
 
-from experiments.fuzz.optimum import base_centre, optimum
-from experiments.fuzz.quadratic import (PATHS, Condition, Measure, Quadratic, Rendered, exponent_along, layout, path,
-                                        render)
+from experiments.fuzz.optimum import Optimum, base_centre, optimum
+from experiments.fuzz.quadratic import (Condition, Measure, Quadratic, Rendered, exponent_along, layout, path,
+                                        render, variable)
 from tensor_engine import Mono
 from tensor_engine.calculus import Chain
 from tensor_engine.torch_optim import EngineOptimizer
@@ -53,22 +53,34 @@ def exact_loss(quad: Quadratic, condition: Condition, base: Condition, lr: float
     return total / (float((h * offset2).sum()) / 2) if math.isfinite(total) else math.inf
 
 
-def exact_measure(rendered: Rendered, quad: Quadratic, condition: Condition, base: Condition) -> Measure:
-    """`measured`'s infinite-seed limit for heavy ball: the closed form at each grid point (one column)."""
-    lr, beta = rendered.group["lr"], rendered.group["betas"][0]
+def _hyper(rendered: Rendered, quantity: str, m: float, lr_log2: float) -> tuple[float, float]:
+    """Heavy ball's (lr, beta) with ``quantity`` ("lr" or "one_minus_beta1") times 2^m and lr times 2^lr_log2."""
+    lr, beta = rendered.group["lr"] * 2.0 ** lr_log2, rendered.group["betas"][0]
+    if quantity == "lr":
+        return lr * 2.0 ** m, beta
+    if quantity != "one_minus_beta1":
+        raise ValueError(f"the closed form scales lr or one_minus_beta1, not {quantity}")
+    return lr, 1 - (1 - beta) * 2.0 ** m
 
+
+def _log_loss(quad: Quadratic, condition: Condition, base: Condition, lr: float, beta: float) -> float:
+    return math.log(exact_loss(quad, condition, base, lr, beta)) if 0 <= beta < 1 else math.inf
+
+
+def exact_measure(rendered: Rendered, quad: Quadratic, condition: Condition, base: Condition, quantity: str = "lr",
+                  lr_log2: float = 0.0) -> Measure:
+    """`measured`'s infinite-seed limit for heavy ball: the closed form at each grid point (one column)."""
     def measure(grid):
-        return np.array([[exact_loss(quad, condition, base, lr * 2.0 ** m, beta)] for m in grid])
+        return np.exp([[_log_loss(quad, condition, base, *_hyper(rendered, quantity, m, lr_log2))] for m in grid])
 
     return measure
 
 
-def exact_optimum(quad: Quadratic, condition: Condition, base: Condition, rendered: Rendered) -> float:
-    """log2 of the exact optimal lr multiplier on the rendered heavy-ball group."""
-    lr, beta = rendered.group["lr"], rendered.group["betas"][0]
-
+def exact_optimum(quad: Quadratic, condition: Condition, base: Condition, rendered: Rendered, quantity: str = "lr",
+                  lr_log2: float = 0.0) -> float:
+    """log2 of the exact optimal multiplier of ``quantity`` on the rendered heavy-ball group."""
     def loss(m):
-        return math.log(exact_loss(quad, condition, base, lr * 2.0 ** m, beta))
+        return _log_loss(quad, condition, base, *_hyper(rendered, quantity, m, lr_log2))
 
     grid = np.arange(-20.0, 10.01, 0.5)
     i = int(np.argmin([loss(m) for m in grid]))
@@ -78,31 +90,44 @@ def exact_optimum(quad: Quadratic, condition: Condition, base: Condition, render
                                  options={"xatol": 1e-6}).x)
 
 
+def _estimated(measure: Measure, quantity: str) -> Optimum:
+    """The estimator's infinite-seed optimum of ``measure`` (`optimum` from `base_centre`)."""
+    return optimum(measure, base_centre(measure, quantity), np.random.default_rng(0))
+
+
 @dataclass(frozen=True)
 class Exact:
-    """A heavy-ball chain's lr residual along a path, in closed form."""
-    predicted: Fraction | None      # the engine's lr exponent (None: undetermined; residuals are then raw slopes)
+    """A heavy-ball chain's residual of one quantity along a path, in closed form."""
+    predicted: Fraction | None      # the engine's exponent (None: undetermined; residuals are then raw slopes)
     exact: float                    # slope of log2 c* at the exact optimum
     estimate: float                 # slope of the estimator's infinite-seed limit (same grids, parabola, re-centring)
     optima: tuple[float, ...]       # exact log2 c* per condition
 
 
 def exact_residuals(chain: Chain, quad: Quadratic, kind: str, base: Condition, factors=(1, 2, 4),
-                    mutant: dict[str, Mono] | None = None) -> Exact:
+                    mutant: dict[str, Mono] | None = None, quantity: str = "lr") -> Exact:
+    """For a quantity other than lr, lr stays at the estimator's infinite-seed limit of the base optimum (`slope`
+    holds it at the estimated one), for the exact optima and the estimate alike."""
     conditions = path(kind, base, factors)
     training = quad.training(conditions, base)
     rendered = [render(chain, quad, c, base, training, mutant) for c in conditions]
     _heavy_ball(rendered[0], quad)
-    measures = [exact_measure(r, quad, c, base) for r, c in zip(rendered, conditions)]
-    centre = base_centre(measures[0], "lr")
+    lr_log2 = 0.0
+    if quantity != "lr":
+        lr = _estimated(exact_measure(rendered[0], quad, base, base), "lr")
+        if lr.reason:
+            raise ValueError(f"the estimator's limit of the base lr has no interior optimum: {lr.reason}")
+        lr_log2 = lr.log2_c
+    measures = [exact_measure(r, quad, c, base, quantity, lr_log2) for r, c in zip(rendered, conditions)]
+    centre = base_centre(measures[0], quantity)
     estimates = [optimum(m, centre, np.random.default_rng(0)) for m in measures]
     if any(o.reason for o in estimates):
         raise ValueError(f"the estimator's limit has no interior optimum: {[o.reason for o in estimates]}")
-    optima = tuple(exact_optimum(quad, c, base, r) for r, c in zip(rendered, conditions))
-    x = np.log2([getattr(c, PATHS[kind]) for c in conditions])
+    optima = tuple(exact_optimum(quad, c, base, r, quantity, lr_log2) for r, c in zip(rendered, conditions))
+    x = np.log2([getattr(c, variable(kind)) for c in conditions])
 
     def fit(y):
         return float(np.polyfit(x, y, 1)[0])
 
-    return Exact(exponent_along(rendered[0], "lr", kind, mutant)[0], fit(optima), fit([o.log2_c for o in estimates]),
-                 optima)
+    return Exact(exponent_along(rendered[0], quantity, kind, mutant)[0], fit(optima),
+                 fit([o.log2_c for o in estimates]), optima)

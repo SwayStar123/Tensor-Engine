@@ -27,6 +27,11 @@
   hf_transfer provenance keeps torch's PEP 440 local label. Follow-up: far seeds trimmed only under a stated
   re-selection mechanism (MoE powered at 37-49 seeds), its full mean gated in the slow tier with the routed cases'
   full runs (a fast route experts / Muon run stays); Adam-mini's one-use block step in closed form (an engine fix).
+- **SCG batch rules against the engine (task 73, 2026-11-05).** Source-anchored entries for arXiv 2603.21191 and
+  2503.12645; `SCG_BATCH` records and the reader's family compared with `schedule` per transform and memory class;
+  `docs/research/scg_batch.md` classifies each mismatch; `experiments/fuzz/clocks.py` measures the momentum clock on
+  frozen quadratics (findings 2026-11-05). Fixed: slow `Orthogonal` / `Dual` execute and declare the emitted β1
+  (`Dual` gains `memory_class`), so slow Muon and slow `Dual` derive.
 - **Theory fuzzer (2026-11-04, task 69).** `experiments/fuzz/`: random graphs over every primitive kind and random
   optimizer chains, measured against the derivation and the TP limit with a calibrated gate (band 0.20; held-out 0/20
   conformance runs, 0/11 kinds fire; planted mutants recovered 168/171 at ±1/2, 153/171 at ±1/4), ddmin shrinking.

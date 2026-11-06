@@ -3,13 +3,14 @@ import pytest
 import torch
 
 from tensor_engine import MUON, Mono, Sphere, derive_for, parameterize
-from tensor_engine.calculus import executed_transforms
+from tensor_engine.calculus import Momentum, Orthogonal, executed_transforms, transform_rule_data
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import conformance_cases
+from tensor_engine.sde import TrainingScale, _filter_gain, schedule
 from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -313,3 +314,60 @@ def test_grouped_heads_crossover_settles_to_the_engines_exponent():
     kwargs = {**dict(case.kwargs), "ratios": (16, 32, 64)}
     (check,) = [c for c in conformance(case.graph(), DUAL, "groups", **kwargs) if (c.quantity, c.name) == ("delta", "W_o")]
     assert off([check], SETTLED_SIZES) == [], check
+
+
+SLOW_MOMENTUM = ([pytest.param(Orthogonal(memory_class="slow", form=form), id=f"muon-{form.value}")
+                  for form in Momentum] +
+                 [pytest.param(Dual(kind=kind, memory_class="slow"), id=f"dual-{kind}")
+                  for kind in ("spectral", "columns", "rows", "sign")])
+
+
+@pytest.mark.parametrize("transform", SLOW_MOMENTUM)
+@pytest.mark.parametrize("betas", [(0.9, 0.99), (0.5, 0.99)])
+def test_slow_memory_executes_and_declares_the_emitted_beta1(transform, betas):
+    """Slow memory runs the momentum at beta1 (not the fixed ``momentum``), and declares that filter."""
+    torch.manual_seed(3)
+    gradients = [torch.randn(4, 6, dtype=torch.double) for _ in range(3)]
+    state, expected = {}, {}
+    for g in gradients:
+        got = transform.filtered(g, state, betas)
+        want = transform.form.step(g, expected, betas[0]) if isinstance(transform, Orthogonal) \
+            else Orthogonal().form.step(g, expected, betas[0])
+        torch.testing.assert_close(got, want)
+    filter_ = transform.momentum_filter(betas)
+    assert [rate for _, rate in filter_.tails] == [betas[0]]
+    fixed = Dual(kind="sign") if isinstance(transform, Dual) else Orthogonal()
+    assert [rate for _, rate in fixed.momentum_filter(betas).tails] == [fixed.momentum]
+
+
+def test_slow_muon_and_slow_dual_derive_from_their_executed_beta1():
+    """The executed momentum is geometric in beta1, so `_filter_gain` accepts it (checked directly: `schedule` skips it
+    for Dual(sign)): slow Muon and every slow Dual kind derive (they were refused, or derived from a filter that never
+    ran)."""
+    scale = TrainingScale.weak_force()
+    for transform in (param.values[0] for param in SLOW_MOMENTUM):
+        assert _filter_gain(transform_rule_data(transform), Mono.of(batch=1, tokens=-1))[1] is None
+        rule = schedule(transform_rule_data(transform), scale)
+        assert rule.lr == Mono.of(batch=1, tokens=-1) and rule.one_minus_beta1 == Mono.of(batch=1, tokens=-1)
+        assert rule.weight_decay == Mono()
+
+
+def test_a_slow_dual_checks_its_memory_like_muon():
+    with pytest.raises(ValueError, match="hybrid"):
+        Dual(memory_class="hybrid")
+
+
+@pytest.mark.parametrize("make", [lambda **k: Orthogonal(**k), lambda **k: Dual(kind="sign", **k)], ids=["muon", "dual"])
+def test_slow_memory_refuses_an_explicit_momentum(make):
+    """Slow memory runs the emitted beta1, so a momentum other than the fixed default is refused, not ignored."""
+    with pytest.raises(ValueError, match="momentum applies to fixed memory only"):
+        make(memory_class="slow", momentum=0.9)
+    assert make(memory_class="fixed", momentum=0.9).momentum == 0.9
+
+
+def test_engine_optimizer_refuses_a_momentum_for_slow_muon():
+    group = {"params": [torch.nn.Parameter(torch.randn(4, 6))], "transform": Orthogonal(memory_class="slow"),
+             "betas": (0.9, 0.99), "lr": 0.01, "eps": 1e-8}
+    with pytest.raises(ValueError, match="momentum applies to fixed memory only"):
+        EngineOptimizer([group], momentum=0.9)
+    EngineOptimizer([dict(group, transform=Orthogonal(memory_class="fixed"))], momentum=0.9)

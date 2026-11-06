@@ -27,7 +27,8 @@ _MACROS = {
 _MACRO = re.compile("(?:" + "|".join(re.escape(m) for m in sorted(_MACROS, key=len, reverse=True)) + ")(?![A-Za-z])")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # Layout and colour commands: the tokens that style the next group, and those that take arguments of their own.
-_STYLE = {"$", "*", "--", r"\,", r"\cdot", r"\times", r"\!", r"\begingroup", r"\endgroup", r"\hl", r"\ll", r"\textbf"}
+_STYLE = {"$", "*", "--", r"\,", r"\cdot", r"\times", r"\!", r"\begingroup", r"\endgroup", r"\hl", r"\ll", r"\textbf",
+          r"\right"}
 _DISCARDED_GROUPS = {
     r"\multirow": 2, r"\multicolumn": 2, r"\color": 1, r"\textcolor": 1, r"\textsuperscript": 1, r"\phantom": 1,
     r"\rule": 2, r"\completepprevious": 1,
@@ -49,6 +50,18 @@ def _group(tokens):
     while depth:
         token = tokens.pop(0)
         depth += (token == "{") - (token == "}")
+        group.append(token)
+    return group[:-1]
+
+
+def _parenthesised(tokens):
+    """Remove and return the entries of the `\\left(...\\right)` group whose opener was just consumed."""
+    group, depth = [], 1
+    while depth:
+        if not tokens:
+            raise ValueError("unbalanced parentheses")
+        token = tokens.pop(0)
+        depth += (token == "(") - (token == ")")
         group.append(token)
     return group[:-1]
 
@@ -128,6 +141,9 @@ def _scale(tokens, symbols):
         elif token == "{":
             tokens.insert(0, token)
             value = _scale(_group(tokens), symbols)
+        elif token == r"\left" and tokens[:1] == ["("]:
+            tokens.pop(0)
+            value = _scale(_parenthesised(tokens), symbols)
         elif token in symbols and isinstance(symbols[token], Mono):
             value = symbols[token]
         elif token in symbols and not isinstance(symbols[token], Fraction):
@@ -331,7 +347,14 @@ def test_parser_reads_extremes_monomial_symbols_and_equations(tmp_path):
     assert parse(r"T^{-0.5}", bind=(("T", Mono.of(tokens=1, parameters=-1)),)) == Mono.of(tokens="-1/2", parameters="1/2")
     assert parse(r"$x_{a}=1/\sqrt{A}$", term=r"x_{a}=1/\sqrt{A}", bind=width) == Mono.of(width="-1/2")
     assert parse(r"$A^\top$", bind=width) == Mono.of(width=1)  # a transpose, not a power
+    assert parse(r"\cdot \left(\frac{B}{A}\right)^{2/3}", bind=width + (("B", None),)) == Mono.of(width="-2/3")
     assert parse(r"inversely proportional to $\sqrt{A}$", bind=width) == Mono.of(width="-1/2")
+    symbols = width + (("B", None), (r"\sigma", None))
+    for bare in (r"\sigma(B)", r"(A)"):  # only a balanced \left( ... \right) group is a factor
+        with pytest.raises(ValueError, match="undefined symbol"):
+            parse(bare, bind=symbols)
+    with pytest.raises(ValueError, match="unbalanced"):
+        parse(r"\left(A", bind=symbols)
     with pytest.raises(ValueError, match="not a number"):
         parse(r"$2^{A}$", bind=width)
     half = width + (("a", ref.Number("f.md", "t:1", "a=1/2")),)

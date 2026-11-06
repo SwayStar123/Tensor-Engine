@@ -192,6 +192,47 @@ routed-MoE changes under Muon are too heavy-tailed to power at affordable seeds 
 seeds trimmed where a mechanism is stated). At power-rule seeds
 two first-step gain predictions miss by 20-26% (Adam-mini batch 1 `W_out` 1.26, Adafactor batch 8 `W_h1` 1.20; se ≤
 0.02), which the old 3·se band hid; open (todo, generality audit item 2).
+## 2026-11-05 — SCG's batch rules against the engine: decay and lr powers agree, the momentum clock does not
+
+arXiv 2603.21191 (`docs/papers/scg_batch.md`) against `sde.schedule` (`docs/research/scg_batch.md`):
+- **Agree, slow class only:** lr·wd = β ~ 1/steps (the engine's `weight_decay_decoupled` B/D); wd fixed (w = 0, up to
+  the paper's log; the full theorem admits every w ≥ 0 only under its literal global A3, which leaves constant f; A3 on
+  the iterate ball forces w = 0, by an unreviewed argument that also leaves only vanishing-Δ problems in the class). At
+  the paper's own point (fixed memory, BS ~ T^2/3) the engine refuses (A10): an engine gap.
+- **Same power, different clocks:** the paper's lr ~ K^-1 holds at its own momentum clock (fixed force saturates the
+  response); the engine's K^-1 holds only at the slow clock under weak force (p9 Thm 14).
+- **Differing assumption:** momentum 1 − β1: paper B·D^-2/3 (constant at BS ~ T^2/3, and with full constants exactly
+  1), engine slow B/D. The paper minimises a worst-case bound for a fixed problem as T → ∞; the engine matches
+  trajectories under weak force. Each is inapplicable in the other's family.
+- **Paper errors:** A1 + A3 globally force constant f; on the iterate ball the theorem needs μη ≥ 3e·log(2Δ/ε) (derived
+  here, unreviewed: then Δ ≲ ε^0.8 for ‖x0‖ ≤ η/2, ε^0.89 from x0 = 0, so no fixed problem qualifies as ε → 0). No
+  manifold variant exists in either paper.
+- **Engine gaps / bug:** fixed-memory Lion / Muon refused (A10); the β1 check sits inside the gain test
+  (sde.py:558), so a slow step without one is derived unchecked (slow Muon / `Dual` executed a constant 0.95 momentum
+  until fixed: they now execute β1).
+
+**β-clock measurement** (`python -m experiments.fuzz.clocks {calibrate,bias,measure,transfer}`; EMA-then-sign,
+β1 = β2: SCG's sign step without the FW decay; 128 seeds). Gates: heavy ball's closed-form null per base (B = 1, K = 1024:
+FP 0/60, coverage 60/60, power 20/20 at ±1/4, ±1/3; B = 64: no power, so no "consistent" verdicts); Lion's own bias
+from a brute-force optimum (4096 seeds) gives its band (0.048 at B = 1, K = 1024; 0.038 at K = 4096; |bias| ≤ 0.04
+at B = 1); Holm (0.05) over all verdicts.
+- force family (the engine's assumption): K^-1.02 [−1.07, −0.97] (brute force −0.99), consistent with B/D; along B
+  both clocks predict 0 (B^+0.01), so the data cannot separate them there.
+- fixed problem (the paper's setting): K^-0.55 [−0.59, −0.51] (brute −0.50) and B^+0.44 (brute +0.49): along K the
+  engine's −1 and the paper's −2/3 both mismatch (residual 0.12 > Lion band 0.048), surviving Holm; along B the
+  paper's constant-sensitive 0 / 1/3 are both rejected (residual ≥ 0.109; Holm only at K = 4096, 0.172 > 0.038). On
+  the BST ray (B ∝ T^2/3, K ∝ T^1/3): T^0.175 [0.163, 0.188] (brute 0.183), the fit's T^1/6; engine T^-1/3 and both
+  of the paper's constant forms (O −2/9, full 0) rejected, surviving Holm. Transfer by 16×: the paper's clock ends
+  19–36% lower than the engine's; both undershoot the far optimum.
+- fixed tokens at B = 1: B^+0.99 (engine 1, consistent).
+- B = 64 (brute force; the estimator has no shown power there): fixed K^−0.52, B^+0.36, fixed tokens B^−0.80 (both
+  families); at fixed tokens the paper's +1 is rejected (Holm) against the Lion band 0.227, and so is the engine's
+  own slow clock B/D (also +1; its rule is Undetermined at this base, so the residual 1.8 is not a gated verdict).
+- β optima are measured at the engine's slow lr (B/D), which A3 flags in the fixed family. With the paper's full
+  constants only its fixed-token exponent stays constant-sensitive (2/3 vs 1); its K-path −2/3 is robust in the fixed problem.
+A test of the clocks as loss-optimal rules, not of the paper's theorem. The fixed-problem ≈ B^1/2 K^-1/2 at B = 1 is an
+open engine finding beside A3 / A5. Slow Muon was not measured.
+
 ## 2026-11-04 — Sign after a slow EMA needs lr ∝ K^-1: measured −1.00
 
 The undamped sign step (Lion's) with slow memory, β1 = β2, on a frozen quadratic with force, fixed B along K: the

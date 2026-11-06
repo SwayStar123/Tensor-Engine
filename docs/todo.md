@@ -122,6 +122,30 @@ IDs and minimal cases are in `results/fuzz/REPORT.md`; each line is one follow-u
 - **Theory:** Q1 (fixed-filter sign / polar batch rule), Q2 (zero-init depth read), and the α = 1 stream `delta` decay
   along depth.
 
+
+## SCG batch comparison (2026-11-05), for the optimizer-calculus upgrade
+
+From `docs/research/scg_batch.md` (§4) and the β-clock check (findings 2026-11-05):
+- Extend Q1 (A10): lr ∝ (h1·B/D)^1/2 for a step normalised after a filter of first clock h1 ∈ [B/D, 1] (heuristic,
+  §7); gate on Q1′ (§9; prompt `results/pro_prompts/P16_normalised_step_any_clock.md`).
+- Fuzzer-bug-fix task: `schedule` runs the β1 check (`_filter_gain`) only when output[0] or damping[0] is nonzero
+  (sde.py:558). Repro: `_filter_gain(transform_rule_data(Elementwise(damped=False, memory_class="slow")), Mono.of(batch=1,
+  tokens=-1))` returns "first-moment filter ... is not geometric in beta1" (Lion's tail rate is β2), yet `schedule` derives
+  slow Lion. Checking every non-fixed class refuses slow Lion, so the check needs a per-transform statement of which beta
+  its first-moment filter follows (a new declaration on the filter), not a gate change.
+- Sphere: derive slow normalised sphere steps (as slow Lion is) or refuse with the real reason
+  (`Assignment.memory_class_for` forces fixed).
+- Emit `weight_decay_decoupled` = B/D also when lr is Undetermined (the shrinkage clock does not use the response).
+- With A3 / A5: `ISO_HORIZON` states that a fixed problem with T → ∞ is outside it; there the measured optimal slow
+  1 − β is ≈ B^1/2 K^-1/2 at B = 1, not B/D (open, beside A3).
+- β-clock check at B ≳ 50 (the paper's middle regime): the brute force already gives exponents at B = 64 (findings
+  2026-11-05); what is missing is estimator power (heavy ball's null fires 0/20 at every planted offset), i.e. an
+  optimum estimator robust to heavy ball's non-parabolic loss in β.
+- Fixed Muon / `Dual` execute their constant `momentum` and ignore the emitted β1, while fixed Lion executes the
+  emitted betas: a design asymmetry; unifying it changes the execution golden, so it goes with this upgrade.
+- `parameter_schedules` refuses slow `Dual(sign)` at every rank: its vector block's cap is one (`Dual.cap`), read as a
+  counted rank the lag count lifts; sign has no lift, so probably an over-refusal.
+
 ## P0 — generality and verification (in progress)
 
 1. **Normalised-stream leftovers** (`docs/research/normalized_stream.md`; findings 2026-10-14, 2026-10-28 to
