@@ -2,10 +2,11 @@
 
 A transform's declared filter (`linear_filter.Filter`) is evaluated at symbolic betas beta_i = 1 - g_i: every
 coefficient comes out an exact rational function of the gaps g_i with rational coefficients (`Gaps`). On clocks
-g_i = c_i t^p_i (t = B/D, the base constants c_i = 1 - beta_i in (0, 1)) a polynomial's order is the least k . p over
+g_i = c_i t^p_i (t = B/D, the base constants c_i = 1 - beta_i in (0, 1]) a polynomial's order is the least k . p over
 its monomials, and its leading part the polynomial in the c_i of the monomials tying there: never identically zero (the
-monomials differ), so the order holds for every base constant off the zero set of that polynomial, and its sign is read exactly: certified on all of (0, 1)^n by its Bernstein
-coefficients, else at the executed base constants, else left open (`lead`).
+monomials differ), so the order holds for every base constant off the zero set of that polynomial. Its sign is read
+exactly: at the executed base constants where they are given (a leading part vanishing there is refused,
+`VanishingLead`), else certified on all of (0, 1)^n by its Bernstein coefficients, else left open (`lead`).
 """
 from __future__ import annotations
 
@@ -16,6 +17,10 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 MAX_DEGREE = 64     # a gap power above this is refused (its expansion is not worth certifying)
+
+
+class VanishingLead(ValueError):
+    """A leading part vanishing at the given base betas: the order there is higher and is not read."""
 
 
 def _add(p: dict, q: dict) -> dict:
@@ -58,11 +63,7 @@ class Gaps:
         return tuple(cls({one: 1, tuple(int(j == i) for j in range(size)): -1}, size=size) for i in range(size))
 
     def _lift(self, other) -> Gaps:
-        if isinstance(other, Gaps):
-            return other
-        if isinstance(other, numbers.Real):
-            return Gaps({(0,) * self.size: Fraction(other)}, size=self.size)      # a float is read exactly
-        return NotImplemented
+        return as_gaps(other, self.size) if isinstance(other, (Gaps, numbers.Real)) else NotImplemented
 
     def __add__(self, other):
         other = self._lift(other)
@@ -102,6 +103,8 @@ class Gaps:
 
     def __pow__(self, n: int):
         if n < 0:
+            if not self.num:
+                raise ZeroDivisionError("a negative power of an identically zero gap function")
             return Gaps(self.den, self.num, self.size) ** -n
         return Gaps(_pow(self.num, n), _pow(self.den, n), self.size)
 
@@ -112,7 +115,16 @@ class Gaps:
         return _mul(self.num, other.den) == _mul(other.num, self.den)
 
     def __hash__(self):
-        return 0        # no canonical form: equal functions only need equal hashes
+        # no canonical form: a constant hashes as its value (as an equal number does), any other function alike
+        reference = next(iter(self.den))
+        value = self.num.get(reference, Fraction(0)) / self.den[reference]
+        return hash(value) if _mul(self.den, {(0,) * self.size: value}) == self.num else 0
+
+    def evaluate(self, gaps):
+        """Its value at numeric gaps (any number type closed under + * /, e.g. mpmath's)."""
+        def at(p):
+            return sum(a * math.prod(g ** x for g, x in zip(gaps, k)) for k, a in p.items())
+        return at(self.num) / at(self.den)
 
     def __repr__(self):
         return f"Gaps({self.num} / {self.den})"
@@ -120,8 +132,8 @@ class Gaps:
 
 @dataclass(frozen=True)
 class Lead:
-    """A quantity's leading order in t = B/D and the sign of its leading part: +1, -1, None (it depends on base
-    constants that were not given) or 0 (it vanishes at the given ones: the order there is higher, not read)."""
+    """A quantity's leading order in t = B/D and the sign of its leading part: +1, -1 or None (it depends on base
+    constants that were not given)."""
     order: Fraction
     sign: int | None
 
@@ -146,25 +158,31 @@ def _poly_lead(p: dict, powers, constants) -> Lead:
     orders = {k: sum(Fraction(x) * q for x, q in zip(k, powers)) for k in p}
     least = min(orders.values())
     group = {k: a for k, a in p.items() if orders[k] == least}
-    sign = _bernstein_sign(group)
-    if sign is None and constants is not None:
-        value = sum(a * math.prod(c ** x for c, x in zip(constants, k)) for k, a in group.items())
-        sign = (value > 0) - (value < 0)
-    return Lead(least, sign)
+    if constants is None:
+        return Lead(least, _bernstein_sign(group))
+    value = sum(a * math.prod(c ** x for c, x in zip(constants, k)) for k, a in group.items())
+    return Lead(least, (value > 0) - (value < 0))
 
 
 def lead(x: Gaps, powers, constants=None) -> Lead | None:
-    """``x``'s leading order and sign on clocks g_i = c_i t^powers_i, the c_i the ``constants`` if given; None: zero."""
+    """``x``'s leading order and sign on clocks g_i = c_i t^powers_i, the c_i the ``constants`` if given; None: zero.
+    Raises `VanishingLead` where its numerator's or denominator's leading part vanishes at the given constants."""
     if not x.num:
         return None
     top, bottom = _poly_lead(x.num, powers, constants), _poly_lead(x.den, powers, constants)
+    if 0 in (top.sign, bottom.sign):
+        raise VanishingLead(f"the leading part of {x} vanishes at the given betas")
     sign = None if None in (top.sign, bottom.sign) else top.sign * bottom.sign
     return Lead(top.order - bottom.order, sign)
 
 
 def as_gaps(x, size: int = 2) -> Gaps:
-    """A filter coefficient as a gap function (a float one is a constant, read exactly)."""
-    return x if isinstance(x, Gaps) else Gaps({(0,) * size: Fraction(x)}, size=size)
+    """A filter coefficient as a gap function: a real one is a constant, read exactly."""
+    if isinstance(x, Gaps):
+        return x
+    if not isinstance(x, numbers.Real):
+        raise TypeError(f"a filter coefficient {x!r} is neither real nor a gap function")
+    return Gaps({(0,) * size: Fraction(x)}, size=size)
 
 
 def depends_on(x: Gaps, i: int) -> bool:

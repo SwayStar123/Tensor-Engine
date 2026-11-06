@@ -78,7 +78,8 @@ only the upper bound.
 **α of executed filters** (exponent of (Σf)²/Σf² in K, capped at 1; 1 − β_i ≍ h^{a_i}): EMA fixed / gap h^a / slow:
 0 / a / 1 (slow: [p9 Thm 14]); beyond the horizon: 1 (bias-corrected [p15 Lemma 3]; uncorrected adds gain K^(1−a));
 heavy ball and shipped Muon's Nesterov (taps 1+β, tails β·β^j): a, sum-type (DC gain 1/(1−β), u = −a/2 if linear);
-Lion's argument β1 m + (1−β1) g: min(2a1, a2, 1) [(7.20)]; hybrid: 0 (v = 0 for the fast m). The class is the
+Lion's argument β1 m + (1−β1) g: min(2a1, a2) for a2 ≤ 1 [(7.20)], beyond it the run truncates the tail ((1/4, 5/4):
+0); hybrid: 0 (v = 0 for the fast m). The class is the
 readout's α, not a state's β: Lion with fixed β1 and slow β2 is α = 0.
 
 **Engine today** (`schedule(transform_rule_data(T, memory_class=m), TrainingScale.weak_force())`). Every determined

@@ -1,11 +1,15 @@
 """`symbolic_betas`: exact orders of filter coefficients on beta clocks, and `sde._squared_weight_ratio` built on them."""
 import dataclasses
+import itertools
 from fractions import Fraction
 from unittest import mock
 
+import mpmath
+import pytest
+
 from tensor_engine import calculus
-from tensor_engine.calculus import Elementwise, MemoryClocks, transform_rule_data
-from tensor_engine.symbolic_betas import Gaps, Lead, lead
+from tensor_engine.calculus import Elementwise, MemoryClocks, executed_transforms, transform_rule_data, with_settings
+from tensor_engine.symbolic_betas import Gaps, Lead, VanishingLead, as_gaps, lead
 from tensor_engine.linear_filter import Filter
 from tensor_engine.sde import H, _squared_weight_ratio
 
@@ -25,7 +29,8 @@ def test_a_leading_sign_is_certified_on_the_unit_box_or_read_at_the_given_consta
     mixed = 3 * G2 - G1
     assert lead(mixed, (1, 1)) == Lead(Fraction(1), None)
     assert lead(mixed, (1, 1), (Fraction(1, 2), Fraction(1, 2))).sign == 1
-    assert lead(mixed, (1, 1), (Fraction(3, 4), Fraction(1, 4))).sign == 0      # vanishes there: not read
+    with pytest.raises(VanishingLead):          # vanishes there: the order is higher, not read
+        lead(mixed, (1, 1), (Fraction(3, 4), Fraction(1, 4)))
 
 
 def test_exact_arithmetic_cancels_exactly():
@@ -56,3 +61,71 @@ def test_a_filter_too_large_to_expand_is_refused():
     transform = _constructed(lambda b: Filter((b[0] ** 46500,), ((1 - b[0], b[0]),)))
     v, _, error = _squared_weight_ratio(transform_rule_data(transform, memory_clocks=MemoryClocks(H, H)), (H, H), None)
     assert v is None and "not evaluated at symbolic betas" in error
+
+
+def test_a_constant_hashes_as_its_value_and_a_negative_power_of_zero_raises():
+    assert as_gaps(1.5) == 1.5 and hash(as_gaps(1.5)) == hash(1.5) and hash(B1 / B1) == hash(1)
+    with pytest.raises(ZeroDivisionError):
+        (G1 - G1) ** -1
+    with pytest.raises(TypeError):
+        Filter((1j,))
+
+
+def _x(b):
+    return 3 * (1 - b[1]) - (1 - b[0]) + (1 - b[0]) ** 2       # leading part 3 g2 - g1: zero at betas (0.25, 0.75)
+
+
+@pytest.mark.parametrize("momentum_filter, clocks, betas", [
+    (lambda b: Filter((_x(b), -_x(b) + (1 - b[0]) ** 3), (((1 - b[0]) ** 5, b[0]),)), (H / 4, H / 4), (0.25, 0.75)),
+    (lambda b: Filter((_x(b), -_x(b) + (1 - b[0]) ** 3)), (H / 4, H / 4), (0.25, 0.75)),
+    (lambda b: Filter((1 - b[1],), (((1 - b[0]) ** 3 / (3 * (1 - b[1]) ** 2 - (1 - b[0]) + (1 - b[0]) ** 2), b[0]),)),
+     (H / 4, H / 8), (0.25, 0.5)),
+], ids=["head", "heads_only", "denominator"])
+def test_a_leading_part_vanishing_at_the_given_betas_is_refused(momentum_filter, clocks, betas):
+    data = transform_rule_data(_constructed(momentum_filter), memory_clocks=MemoryClocks(*clocks))
+    v, _, error = _squared_weight_ratio(data, clocks, betas)
+    assert v is None and "vanishes at the given betas" in error
+
+
+DIGITS = 120
+PROBES = (mpmath.mpf(10) ** -40, mpmath.mpf(10) ** -46)     # t = B/D, corrections O(t^(1/4)) <= 1e-10
+GRID = (Fraction(0), Fraction(1, 4), Fraction(1, 2), Fraction(1), Fraction(5, 4), Fraction(2))
+
+
+def _truncated_ratio(filt, gaps, steps):
+    """sum f^2 / (sum f)^2 over the run's K steps, exactly: the heads and each tail's (pair's) truncated geometric sum."""
+    taps = [as_gaps(x).evaluate(gaps) for x in filt.taps]
+    tails = [(as_gaps(c).evaluate(gaps), as_gaps(r).evaluate(gaps)) for c, r in filt.tails]
+    heads = [tap + (sum(c * r ** k for c, r in tails) if k else 0) for k, tap in enumerate(taps)]
+    length = len(heads)
+    total = sum(heads) + sum(c * (r ** length - r ** steps) / (1 - r) for c, r in tails)
+    squares = sum(h * h for h in heads) + sum(c * d * ((r * q) ** length - (r * q) ** steps) / (1 - r * q)
+                                              for c, r in tails for d, q in tails)
+    return squares / total ** 2
+
+
+def _slow(transform):
+    try:
+        return with_settings(transform, memory_class="slow")
+    except ValueError:
+        return transform
+
+
+@pytest.mark.parametrize("transform", [_slow(t) for t in executed_transforms()], ids=lambda t: t.name)
+def test_the_read_alpha_is_the_exact_truncated_ratios_exponent(transform):
+    """Against the exact quantity: log max(sum f^2 / (sum f)^2, B/D) between two tiny B/D, f the executed filter at the
+    gaps (1 - base) (B/D)^p, its sums truncated at K = D/B steps, for every clock pair the reader derives."""
+    with mpmath.workdps(DIGITS):
+        for (a1, a2), betas in itertools.product(itertools.product(GRID, GRID), (None, (0.9, 0.99))):
+            if a1 == a2 == 0:
+                continue
+            data = transform_rule_data(transform, memory_clocks=MemoryClocks(H * a1, H * a2))
+            v, _, error = _squared_weight_ratio(data, (H * a1, H * a2), betas)
+            if error:
+                continue
+            filt = data.momentum_filter(Gaps.betas())
+            base = [mpmath.mpf(1) - mpmath.mpf(b) for b in (betas or (0.9, 0.99))]
+            logs = [mpmath.log(max(_truncated_ratio(filt, [c * t ** float(p) for c, p in zip(base, (a1, a2))],
+                                                    int(1 / t)), t)) for t in PROBES]
+            exact = (logs[0] - logs[1]) / (mpmath.log(PROBES[0]) - mpmath.log(PROBES[1]))
+            assert abs(exact - v.get("batch")) < 1e-3, (a1, a2, betas, v, exact)

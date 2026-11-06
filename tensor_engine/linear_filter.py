@@ -19,10 +19,16 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .symbolic_betas import Gaps
+
 
 def _value(x):
     """A real coefficient as a float; a symbolic one (`symbolic_betas.Gaps`, exact betas) as it is."""
-    return float(x) if isinstance(x, numbers.Real) else x
+    if isinstance(x, Gaps):
+        return x
+    if not isinstance(x, numbers.Real):
+        raise TypeError(f"a filter coefficient {x!r} is neither real nor a gap function")
+    return float(x)
 
 
 @dataclass(frozen=True)

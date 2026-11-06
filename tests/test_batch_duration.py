@@ -1102,14 +1102,6 @@ def _clocked(transform, first, second=None):
 QUARTERS = [Fraction(1, 4), Fraction(1, 2), Fraction(3, 4), Fraction(1), Fraction(2)]
 
 
-def _lion_alpha(a1, a2):
-    """Lion's argument on clocks (B/D)^a1, (B/D)^a2 over K = D/B steps: sum f ~ (1 - b1) + (1 - b2) min(K, 1/(1 - b2))
-    and sum f^2 ~ (1 - b1)^2 + (1 - b2)^2 min(K, 1/(1 - b2)) (p15 (7.20) for a2 <= 1, unverified), so alpha =
-    min(2 a1, 2 a2 - min(a2, 1)) - 2 min(a1, a2 - min(a2, 1)), within [0, 1]."""
-    run = a2 - min(a2, 1)
-    return min(max(min(2 * a1, 2 * a2 - min(a2, 1)) - 2 * min(a1, run), 0), 1)
-
-
 @pytest.mark.parametrize("a1, a2", [(a, a) for a in QUARTERS] + [
     (Fraction(1, 4), Fraction(1)), (Fraction(1, 2), Fraction(1, 4)), (Fraction(1, 12), Fraction(1, 12)),
     # mixed with a clock slower than the run, whose tail the run truncates
@@ -1119,11 +1111,11 @@ def _lion_alpha(a1, a2):
     # an EMA and heavy ball: (1 - beta)^2 + (1 - beta)^2 min(K, 1/(1 - beta)) over (1 + ...)^2, alpha = min(a1, 1)
     (Elementwise(), lambda a1, a2: min(a1, 1)),
     (Identity(), lambda a1, a2: min(a1, 1)),
-    (Elementwise(damped=False), _lion_alpha),
-], ids=["ema", "heavy_ball", "lion_argument"])
+], ids=["ema", "heavy_ball"])
 def test_the_squared_weight_ratio_reads_each_filters_alpha(transform, alpha, a1, a2):
-    """v = alpha B/D, capped at the run (B/D), from the executed filter's closed-form ratio (docstring per case); the
-    taps' signs are read as leading monomials, with no base betas."""
+    """v = alpha B/D, capped at the run (B/D), from the executed filter's closed-form ratio; the weights' signs are
+    certified with no base betas. Every executed filter is checked against the exact truncated ratio in
+    tests/test_symbolic_betas.py."""
     v, negative, error = _squared_weight_ratio(_clocked(transform, a1, a2), (DRIFT * a1, DRIFT * a2), None)
     assert error is None and negative is False
     assert v == DRIFT * alpha(a1, a2)

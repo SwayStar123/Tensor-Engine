@@ -16,7 +16,7 @@ from .claims import (SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEG
                      SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError
 from .exponents import Mono
-from .symbolic_betas import Gaps, Lead, as_gaps, depends_on, lead
+from .symbolic_betas import Gaps, Lead, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
 
 if TYPE_CHECKING:
@@ -468,14 +468,18 @@ def _filter_gain(data: TransformRuleData, clocks: tuple[Mono, Mono]) -> tuple[Mo
         filt = data.step_scale_filter(Gaps.betas())
     except NotImplementedError:
         return None, f"transform {data.transform.name} declares no executed momentum filter"
+    except (ValueError, ZeroDivisionError) as reason:
+        return None, f"transform {data.transform.name}: its filter is not evaluated at symbolic betas ({reason})"
     parts = _filter_parts(filt, powers, None)
     if isinstance(parts, str):
         return None, f"transform {data.transform.name}: first-moment filter: {parts}"
-    heads, head_sum, tails = parts
+    _, head_sum, tails = parts
     total = _leading([head for head in (head_sum,) if head] + [_run_sum(*tail) for tail in tails],
                      "its sum over the run")
-    if isinstance(total, str) or total.sign != 1:
-        return None, f"transform {data.transform.name}: first-moment filter: {total if isinstance(total, str) else 'its sum over the run is not positive'}"
+    if isinstance(total, Lead) and total.sign != 1:
+        total = "its sum over the run is not positive"
+    if isinstance(total, str):
+        return None, f"transform {data.transform.name}: first-moment filter: {total}"
     return H * total.order, None
 
 
@@ -513,19 +517,24 @@ def _filter_parts(filt, powers, constants) -> tuple[list[Lead], Lead | None, lis
     """A symbolic filter's leading parts on the clocks (`symbolic_betas.lead`): each head weight h_k = taps[k] +
     sum_j c_j r_j^k (k < len(taps)), their exact sum, and each tail's coefficient c_j with the order of 1 - r_j."""
     weights = [tap + sum((c * r ** k for c, r in filt.tails), 0) if k else tap for k, tap in enumerate(filt.taps)]
-    heads = [found for found in (lead(as_gaps(w), powers, constants) for w in weights) if found is not None]
-    tails = []
-    for c, r in filt.tails:
-        decay, ratio = lead(1 - as_gaps(r), powers, constants), lead(as_gaps(r), powers, constants)
-        if decay.order < 0 or decay.sign != 1 or ratio.order != 0 or ratio.sign != 1:
-            return f"a tail ratio {r} is not in (0, 1) near beta = 1"
-        tails.append((lead(as_gaps(c), powers, constants), decay.order))
-    return heads, lead(sum((as_gaps(w) for w in weights), as_gaps(0)), powers, constants), tails
+    try:
+        heads = [found for found in (lead(as_gaps(w), powers, constants) for w in weights) if found is not None]
+        tails = []
+        for c, r in filt.tails:
+            decay, ratio = lead(1 - as_gaps(r), powers, constants), lead(as_gaps(r), powers, constants)
+            if decay.order < 0 or decay.sign != 1 or ratio.order != 0 or ratio.sign != 1:
+                return f"a tail ratio {r} is not in (0, 1) near beta = 1"
+            tails.append((lead(as_gaps(c), powers, constants), decay.order))
+        return heads, lead(sum((as_gaps(w) for w in weights), as_gaps(0)), powers, constants), tails
+    except VanishingLead as reason:
+        return str(reason)
 
 
 def _leading(terms: list[Lead], what: str) -> Lead | str:
     """The leading part of a sum of terms, or why it is not read: terms tying at the least order with signs that are
     mixed or open may cancel."""
+    if not terms:
+        return f"{what} vanishes identically"
     least = min(term.order for term in terms)
     signs = {term.sign for term in terms if term.order == least}
     if len(signs) != 1 or None in signs or 0 in signs:
@@ -557,6 +566,8 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
     if powers[0] and not any(depends_on(x, 0) for x in coefficients):
         return None, None, f"transform {name}: its executed filter does not follow its declared first-moment clock " \
                            f"{clocks[0]}"
+    if betas is not None and not all(0 <= beta < 1 for beta in betas):
+        return None, None, f"base betas {betas} are not in [0, 1)"
     constants = None if betas is None else tuple(1 - Fraction(beta) for beta in betas)
     parts = _filter_parts(filt, powers, constants)
     if isinstance(parts, str):
@@ -567,11 +578,12 @@ def _squared_weight_ratio(data: TransformRuleData, clocks: tuple[Mono, Mono],
     if not any(powers):
         return Mono(), negative, None
     total = _leading([head for head in (head_sum,) if head] + [_run_sum(*tail) for tail in tails], "its sum")
+    # a diagonal pair c_j^2 is positive whatever c_j's sign; 1 - r_j r_l's order is the least of its two decays'
     pairs = [_run_sum(Lead(first.order + second.order,
-                           None if None in (first.sign, second.sign) else first.sign * second.sign),
-                      lead(1 - as_gaps(r) * as_gaps(q), powers).order)
-             for (first, _), (_, r) in zip(tails, filt.tails) for (second, _), (_, q) in zip(tails, filt.tails)]
-    squares = _leading([Lead(2 * head.order, 1) for head in heads if head.sign != 0] + pairs, "its sum of squares")
+                           1 if j == l else None if None in (first.sign, second.sign) else first.sign * second.sign),
+                      min(decay, other))
+             for j, (first, decay) in enumerate(tails) for l, (second, other) in enumerate(tails)]
+    squares = _leading([Lead(2 * head.order, 1) for head in heads] + pairs, "its sum of squares")
     for found in (total, squares):
         if isinstance(found, str):
             return None, None, f"transform {name}: {found}"
@@ -793,8 +805,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
         moment_error = moment_error or f"executed first moment: {gain_error}"
         gain = Mono()
     v = negative_tap = None
+    # v enters m and Gamma only through (p_a - 1) f and 2 p_a f - v with f = b + gamma + v/2: for p_a = 1 it cancels,
+    # and with no first-grade damping eps does not read f either; a hybrid linear readout is not gated (`fast`), so
+    # nothing reads its v (its first moment runs on the fixed clock: v = 0)
     if weak and memory is MemoryClass.HYBRID and grade.first == 1 and not first_damped:
-        v = Mono()      # a linear readout's m and Gamma do not read v, and its first moment runs on the fixed clock
+        v = Mono()
     elif weak:
         v, negative_tap, v_error = _squared_weight_ratio(data, (beta1, beta2), betas)
         if v_error:
@@ -874,7 +889,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale = Tr
                 assumptions.extend((CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY))
         elif not linear and v is not None and data.monotonicity is not None and data.monotonicity.monotone:
             fixed_filter = beta1 == beta2 == Mono()
-            taps = ((f"at the executed base betas {betas}" if betas else None) if fixed_filter else
+            taps = ((f"at the executed base betas {betas}" if betas else "certified on (0, 1)^n for every base beta")
+                    if fixed_filter else
                     "as exact leading parts on the declared clocks"
                     + (f", at base betas {betas} where a sign depends on them" if betas else ""))
             certificate, refusal = _readout_certificate(data, grade, v, negative_tap, scale, taps)
