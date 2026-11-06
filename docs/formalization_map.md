@@ -55,15 +55,15 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
 **Headlines (hand-written declaration lines reachable from the corresponding roots):**
-- **single-source (claims the engine reads): 7%** (23659 of 319947 lines); **claim-count share: 20%** (199 of 1004 claims).
-- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (45602 of 319947 lines).
-The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 22%; 22% including TP. Generated Lean is not counted in those hand-written shares: 36520 lines, of which 19828 are verified by a certificate bridge.
+- **single-source (claims the engine reads): 7%** (23689 of 319977 lines); **claim-count share: 20%** (199 of 1004 claims).
+- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a differential test (sampled, not proved): 14%** (45602 of 319977 lines).
+The line volume is dominated by a few large files. All bridge figures describe code reachable from roots, not a fraction of engine behavior proved. The five engine-related bridges total 22%; 22% including TP. Generated Lean is not counted in those hand-written shares: 36524 lines, of which 19828 are verified by a certificate bridge.
 
 ### Volume by bridge
 
 | bridge | lines | share | what ties it to the engine |
 |---|---:|---:|---|
-| rule | 23659 | 7.4% | claims -> rule (single-source; the rule computes from the claim) |
+| rule | 23689 | 7.4% | claims -> rule (single-source; the rule computes from the claim) |
 | executor | 0 | 0.0% | claims -> executor (the training code reads the claim) |
 | rule model | 45602 | 14.3% | Lean rule model (and theorems whose statements are about it) + differential test against `rules.py` |
 | ops | 61 | 0.0% | executable ops + differential test against `torch_ops.py` |
@@ -143,7 +143,7 @@ Lines are the lines hand-written declarations span (their doc comments included;
 | Schedules | 784 | 71% | rule | 12 / 14 | calculus, sde | 191 (0) |
 | ErfBridge | 783 | 0% | research | 0 / 6 | - | 50 (0) |
 | Pairing | 779 | 0% | research | 0 / 14 | - | 172 (0) |
-| Routing | 700 | 98% | rule | 12 / 12 | primitives | 179 (0) |
+| Routing | 730 | 98% | rule | 12 / 12 | primitives | 183 (0) |
 | ShiftExp | 609 | 0% | research | 0 / 7 | - | 81 (0) |
 | Gaussian | 523 | 0% | extra | 0 / 4 | - | 58 (0) |
 | Precision | 488 | 95% | rule | 2 / 2 | precision | 32 (0) |
