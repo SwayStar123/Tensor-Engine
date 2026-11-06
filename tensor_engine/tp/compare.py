@@ -20,9 +20,10 @@ order of the width series (the largest exponent with a nonzero term) and its coe
                too small to resolve at this N), from ``robust`` independent replica seeds at N and `FEWER_SEEDS` times
                as many at N / `FEWER` (particles and coordinate sample; `particle_noise`, `nulltest`); the row keeps
                its verdict after the prefix; only with ``robust``;
-* nondegeneracy: TP smaller where the engine's order rests on a stated training-built mean (`onset.common_parts`) and
-               the limit's sums there were tested against zero at its particle count: below that floor the run
-               cannot tell the mean from zero (`_nondegeneracy`);
+* nondegeneracy: open, not agreement: TP smaller where the engine's order rests on a training-built mean it states
+               (`onset.common_parts`) and the limit's sums there were tested against zero at that step: below the
+               floor the run cannot tell the mean from zero (`_nondegeneracy`). Such a mean's size is not derived; it
+               can be far below the copies' spread (a scalar gate read through a final norm);
 * unresolved:  a full-count replica seed leads the row at a larger order than this run (seeds disagree on the order);
                that order is still judged against the engine's, so a "TP LARGER" it shows stays reported.
 
@@ -415,27 +416,39 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None) -> list[Row
     return rows
 
 
+def _floor(floors: dict, step: int, tensors=(), params=()) -> float | None:
+    """The weakest mean the run's null tests at training state ``step`` resolve in the sums of these tensors' (tape
+    nodes ``name@layer``) or parameters' (``name__layer``) gradients; None: none of them was tested there."""
+    def read(node: str) -> bool:
+        return node.rsplit("@", 1)[0] in tensors or node.rsplit("__", 1)[0] in params
+    return max((f for (node, s), f in floors.items() if s == step and read(node)), default=None)
+
+
 def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors: dict,
                    ratios: dict | None = None) -> list[Row]:
-    """Kind "nondegeneracy" for each real row smaller than the engine's order that the engine itself predicts at this
-    step once one stated training-built mean is zero (`onset.common_parts`: the order rests on that mean being nonzero,
-    which nothing derives), where the limit's sums reading the mean were tested against zero (a resolution floor, not a
-    parity zero): this run cannot tell the stated mean from zero below its floor."""
+    """Kind "nondegeneracy" (open, not agreement) for each real row smaller than the engine's order where the engine's
+    order rests on a training-built mean it states on its parameters (`onset.common_parts`): the engine's own orders
+    with that mean zero give the limit's order, and the limit tested the sums reading the mean against zero at the
+    gradient's training state (a resolution floor there, not a parity zero). The run cannot tell such a mean from zero
+    below its floor, so the row is neither confirmed nor refuted."""
+    parts = common_parts(derivation)
     alternatives: dict[str, Orders] = {}
     for r in rows:
         if r.kind != "real" or r.quantity not in STEP_QUANTITIES or not r.verdict.startswith("TP smaller"):
             continue
         quantity, shift = STEP_QUANTITIES[r.quantity]
-        for part in common_parts(derivation):
-            floor = max((f for node, f in floors.items()
-                         if {node.rsplit("@", 1)[0], node.rsplit("__", 1)[0]} & set(part.summed)), default=None)
+        k = r.step - shift              # the step whose gradient, at theta_(k-1), the row reads
+        for part in parts:
+            floor = _floor(floors, k - 1, part.tensors, part.params_summed)
             if floor is None:
                 continue
             if part.stated not in alternatives:
                 alternatives[part.stated] = orders(derivation, optimizer, damping, reading=part.without)
-            if scalar_exp(alternatives[part.stated].at(quantity, r.name, r.step - shift), ratios) == r.tp:
+            if scalar_exp(alternatives[part.stated].at(quantity, r.name, k), ratios) == r.tp:
                 r.kind = "nondegeneracy"
-                _add_note(r, f"rests on '{part.stated}': the limit's sums there resolve means above {floor:.2g} sd")
+                below = ("cannot resolve any mean of its sums at this particle count" if floor == float("inf") else
+                         f"does not tell its mean from zero below {floor:.2g} sd at this step")
+                _add_note(r, f"open: rests on '{part.stated}'; the limit {below}")
                 break
     return rows
 
@@ -517,9 +530,8 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     if trace.resolution is not None and trace.resolution.tested:
         out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree", f"{trace.resolution} (`nulltest`)"))
         floors = trace.resolution.floors
-        for r in out:       # the floor of the sums that built a tensor's gradient
-            r.floor = max((f for node, f in floors.items() if node.rsplit("@", 1)[0] == r.name), default=None) \
-                if r.quantity == "grad" else None
+        for r in out:       # the floor of the sums that built a tensor's gradient at that step
+            r.floor = _floor(floors, r.step, tensors=(r.name,)) if r.quantity == "grad" else None
         out = _nondegeneracy(out, derivation, optimizer, limit_kwargs.get("base_eps", BASE_EPS) is not None, floors,
                              ratios)
     if robust:

@@ -89,15 +89,16 @@ def resolution_floor(z: float, terms: int) -> float:
 
 class Resolution:
     """The tests of one run: how many entries were tested and how many were not told from zero, the epoch spending
-    (module docstring), the thresholds used, and the floor of each tensor's sums (the largest over its tests: the weakest
-    mean it can resolve)."""
+    (module docstring), the thresholds used, and the floor of each tensor's sums per training state (``step``, set by
+    the run: theta_step's forward and backward; the largest over its tests: the weakest mean it can resolve)."""
 
     def __init__(self, alpha: float = ALPHA):
         self.alpha = alpha
         self.epoch, self.budget, self.used = 0, FIRST_BUDGET, 0
         self.families = self.tested = self.unresolved = 0
         self.z_min, self.z_max = math.inf, 0.0
-        self.floors: dict[str, float] = {}
+        self.step = 0
+        self.floors: dict[tuple[str, int], float] = {}
 
     def level(self, entries: int) -> float:
         """The threshold of a family of ``entries`` tests, which the current epoch holds (a later one if it is full)."""
@@ -116,7 +117,8 @@ class Resolution:
         self.tested += mask.numel()
         self.unresolved += int((~mask).sum())
         self.z_min, self.z_max = min(self.z_min, z), max(self.z_max, z)
-        self.floors[name] = max(self.floors.get(name, 0.0), resolution_floor(z, terms))
+        key = (name, self.step)
+        self.floors[key] = max(self.floors.get(key, 0.0), resolution_floor(z, terms))
         return mask
 
     def __str__(self) -> str:

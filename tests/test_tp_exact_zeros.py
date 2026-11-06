@@ -228,7 +228,8 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optim
         assert all((name, 0) not in grads for name in ("A", "S_pre", "W_pre")), step
         assert updates["S_pre__0"] is None and updates["W_pre__0"] is None, step
         assert ("S_pre", 1) in grads and updates["S_pre__1"] is not None, step
-    assert "A@0" not in trace.resolution.floors and "A@1" in trace.resolution.floors
+    tested = {name for name, _ in trace.resolution.floors}
+    assert "A@0" not in tested and "A@1" in tested
 
 
 @pytest.mark.slow
@@ -346,7 +347,7 @@ def test_a_scale_between_the_weighted_sum_and_the_norm_keeps_the_radial_moment()
     radial moment (only the norm's moment is tested, not the weights' sums) and is the eps term."""
     copies = _random((2, 3, 1, 32), 0).expand(2, 3, 3, 32).clone()
     tape, w = _copies_case(1e-3, Series.of(copies), growing=True)
-    assert w.grad is not None and "w" not in tape.resolution.floors and "x" in tape.resolution.floors
+    assert w.grad is not None and ("w", 0) not in tape.resolution.floors and ("x", 0) in tape.resolution.floors
 
 
 @pytest.mark.parametrize("eps, reported", [(1e-12, True), (1e-2, False)])

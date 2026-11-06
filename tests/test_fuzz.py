@@ -153,6 +153,8 @@ def test_summary_is_consistent_with_the_records(swept):
         assert s["tp_rows"] == Counter((t["optimizer"], row["kind"]) for r in records for t in r["tp"]
                                        for row in t.get("rows", []))
         assert s["tp_status"] == Counter((t["optimizer"], t["status"]) for r in records for t in r["tp"])
+        assert len(s["tp_open"]) == sum(n for (_, kind), n in s["tp_rows"].items() if kind == "nondegeneracy")
+        assert all(f"TP {r['tp']}: {r['note']}" in text for r in s["tp_open"])
         assert s["tp_no_width"] == {}
 
 
