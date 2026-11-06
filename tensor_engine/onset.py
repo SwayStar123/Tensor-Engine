@@ -193,11 +193,12 @@ def loss_read(graph: Graph) -> frozenset[str]:
 
 
 def untrained(graph: Graph) -> frozenset[str]:
-    """Trainable parameters the loss reads (`loss_read`) whose every use gets no gradient (it passes a stop-gradient or
-    a tensor the loss ignores, `loss_ignored`): never stepped, they keep their init as a frozen one."""
+    """Trainable parameters the loss reads (`loss_read`) whose gradient is identically zero at every block (every use
+    passes a stop-gradient or a tensor the loss ignores, `loss_ignored`, or the loss is invariant to the parameter,
+    `invariant_params`; not `first_block_null`'s): never stepped, they keep their init as a frozen one."""
     def compute():
         reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors, False), dict.fromkeys(graph.params, False),
-                                     ignored=loss_ignored(graph))
+                                     invariant_params(graph), loss_ignored(graph))
         return frozenset(p for p in loss_read(graph) - reached if graph.params[p].trainable)
     return rule_memo.once(("untrained", graph), graph, compute)
 

@@ -417,8 +417,9 @@ def test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims(graph
 # ----- invariances: a loss shift-invariant parameter never moves -------------------------------------------------------
 def test_a_key_bias_is_invariant_through_the_softmax():
     """A bias on the keys adds q . b0 to every score of a query: softmax shift invariance, so its gradient is exactly zero
-    (the executed graph agrees); the query and value biases are not invariant, and neither is a key bias that is rotated
-    (rope) or normalised after the bias."""
+    (the executed graph agrees) and it is held at its init with no lr, as a frozen parameter (`onset.untrained`); the
+    query and value biases are not invariant, and neither is a key bias that is rotated (rope) or normalised after the
+    bias."""
     import torch
 
     from tensor_engine.parameterization import parameterize
@@ -428,6 +429,11 @@ def test_a_key_bias_is_invariant_through_the_softmax():
     graph = gpt(2)
     assert nd.onset(graph).unused == ["b_k0", "b_k1"]
     d = derive_for(graph, ADAM)
+    held = parameterize(d, ADAM)
+    for name in ("b_k0", "b_k1"):
+        assert d.params[name].mu is None and d.params[name].grad is None and held[name].lr is None
+        assert f"parameter {name} gets an identically zero gradient: held at its init (no step)" in d.issues
+    assert all(held[name].lr is not None for name in ("b_q0", "b_v0", "b_q1", "b_v1"))
     base = {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     torch.manual_seed(0)
     model = GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {})).double()

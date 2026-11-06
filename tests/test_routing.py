@@ -206,8 +206,8 @@ def _executed_score_gradient(experts: int, k: int, normalize: bool) -> float:
     (False, True, False), (True, True, False), (False, False, False), (True, False, False), (True, True, True)])
 def test_a_normalised_single_selection_gives_the_router_no_gradient(growing_experts, normalize, growing_topk):
     """One selected member at every size (k fixed at base 1) with weights renormalised over the selection: the weight
-    s_e / s_e is the constant 1, so the router's gradient cancels exactly (executed: a rounding residue, `exact
-    cancellation`), for any number of experts; onset, the transient orders and the derivation agree, and the router is
+    s_e / s_e is the constant 1, so the router's gradient cancels exactly (executed: a rounding residue, which no step
+    amplifies), for any number of experts; onset, the transient orders and the derivation agree, and the router is
     held at its init like a frozen parameter (it still selects). Unnormalised gates, or k growing, keep it trained."""
     graph = topk_moe(growing_experts, growing_topk=growing_topk, normalize=normalize)
     dead = normalize and not growing_topk
@@ -222,7 +222,7 @@ def test_a_normalised_single_selection_gives_the_router_no_gradient(growing_expe
     assert (d.params["gate"].mu is None) is dead and (d.params["gate"].grad is None) is dead
     assert (d.grad["scores"] is None) is dead
     assert ("parameter gate gets an identically zero gradient: held at its init (no step)" in d.issues) is dead
-    assert (EXACT_CANCELLATION in d.param_stated["gate"]) is dead
+    assert EXACT_CANCELLATION not in d.param_stated["gate"]      # held, it takes no step to amplify a residue
     assert all((orders(d, ADAM).at("tensor_grad", "scores", step) is None) is dead for step in (1, 2, 3))
     rule = parameterize(d, ADAM)["gate"]
     assert rule.init_std is not None and (rule.lr is None) is dead and (rule.eps is None) is dead

@@ -8,7 +8,7 @@ import pytest
 from experiments.tp_engine_check import base_lr
 from experiments.tp_reference import zoo
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, limit_reference, parameterize
-from tensor_engine.onset import cancelled, onset
+from tensor_engine.onset import untrained
 from tensor_engine.tp.compare import DOWNSTREAM, EXACT, GROWN, init_bounds
 
 CHEAP = {"steps": 2, "robust": 0, "virtual": 32, "sample": 128}
@@ -129,23 +129,19 @@ def test_a_zero_op_is_exactly_zero_at_init_as_the_engine_predicts():
     assert planted[("forward", "W", 0)] == "real"
 
 
-def test_a_cancelled_key_bias_is_zero_at_every_step_as_the_engine_predicts():
+@pytest.mark.parametrize(("optimizer", "lr"), [(ADAM, 0.02), (SGD, 0.5)], ids=["adam", "sgd"])
+def test_a_cancelled_key_bias_is_held_at_its_init_and_the_limit_agrees(optimizer, lr):
+    """The loss is invariant to b_k (`onset.invariant_params`): it is untrained, held at its zero init with no lr
+    (`onset.untrained`), so it has no update rows and the limit agrees on every row; a planted fault still fires."""
     g = key_bias()
-    d = derive_for(g, ADAM)
-    assert "b_k" in cancelled(g) and onset(g, [], strict=False).update["b_k"] is None
+    d = derive_for(g, optimizer)
+    assert "b_k" in untrained(g) and d.params["b_k"].mu is None and parameterize(d, optimizer)["b_k"].lr is None
     base = {"vocab": 8, "d": 128, "heads": 16, "head_dim": 8}
-    rows = kinds(reference(d, base, lr=0.02))
-    assert rows[("update", "b_k", 1)] == rows[("update", "b_k", 2)] == "onset"
+    rows = kinds(reference(d, base, lr=lr))
+    assert not any(quantity == "update" and name == "b_k" for quantity, name, _ in rows)
     assert [key for key, kind in rows.items() if kind == "real"] == []
-    planted = kinds(reference(d, base, lr=0.02, planted={"W_v": Fraction(1, 2)}))
+    planted = kinds(reference(d, base, lr=lr, planted={"W_v": Fraction(1, 2)}))
     assert planted[("forward", "W_v", 0)] == "real"
-
-
-def test_a_cancelled_key_bias_without_a_stated_cancellation_stays_real():
-    """SGD's update is linear in the gradient, so no cancellation is stated (`solve`): the steady r^0 is a claim."""
-    d = derive_for(key_bias(), SGD)
-    rows = kinds(reference(d, {"vocab": 8, "d": 128, "heads": 16, "head_dim": 8}, lr=0.5))
-    assert rows[("update", "b_k", 1)] == "real"
 
 
 def test_saturation_at_step_zero_is_a_real_row():
